@@ -13,26 +13,27 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { applyTextTransform, getLinkHref, getTransformRange, type TransformMode } from "@/lib/text-transform";
-import { openExternalUrl } from "@/lib/open-url";
 
 interface EditorContextMenuProps {
   editor: Editor | null;
   locale: string;
   onInsertLink: () => void;
+  onOpenLink: (href: string) => void;
   children: ReactNode;
 }
 
 interface MenuState {
   hasSelection: boolean;
   href: string | null;
+  inTable: boolean;
 }
 
 function exec(command: "cut" | "copy" | "paste") {
   document.execCommand(command);
 }
 
-export function EditorContextMenu({ editor, locale, onInsertLink, children }: EditorContextMenuProps) {
-  const [menu, setMenu] = useState<MenuState>({ hasSelection: false, href: null });
+export function EditorContextMenu({ editor, locale, onInsertLink, onOpenLink, children }: EditorContextMenuProps) {
+  const [menu, setMenu] = useState<MenuState>({ hasSelection: false, href: null, inTable: false });
 
   function transform(mode: TransformMode) {
     if (editor) applyTextTransform(editor, mode, locale);
@@ -46,6 +47,7 @@ export function EditorContextMenu({ editor, locale, onInsertLink, children }: Ed
           setMenu({
             hasSelection: Boolean(editor && getTransformRange(editor)),
             href: editor ? getLinkHref(editor) : null,
+            inTable: Boolean(editor?.isActive("table")),
           });
         }}
       >
@@ -78,12 +80,38 @@ export function EditorContextMenu({ editor, locale, onInsertLink, children }: Ed
         <ContextMenuItem onSelect={onInsertLink}>{menu.href ? "Editar enlace" : "Insertar enlace"}</ContextMenuItem>
         {menu.href ? (
           <>
-            <ContextMenuItem onSelect={() => void openExternalUrl(menu.href!)}>Abrir enlace</ContextMenuItem>
+            <ContextMenuItem onSelect={() => onOpenLink(menu.href!)}>Abrir enlace</ContextMenuItem>
             <ContextMenuItem onSelect={() => void navigator.clipboard.writeText(menu.href!)}>
               Copiar enlace
             </ContextMenuItem>
           </>
         ) : null}
+        <ContextMenuSeparator />
+        {menu.inTable ? (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>Tabla</ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              <ContextMenuItem onSelect={() => editor?.chain().focus().addRowBefore().run()}>Insertar fila encima</ContextMenuItem>
+              <ContextMenuItem onSelect={() => editor?.chain().focus().addRowAfter().run()}>Insertar fila debajo</ContextMenuItem>
+              <ContextMenuItem onSelect={() => editor?.chain().focus().addColumnBefore().run()}>
+                Insertar columna a la izquierda
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => editor?.chain().focus().addColumnAfter().run()}>
+                Insertar columna a la derecha
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem onSelect={() => editor?.chain().focus().deleteRow().run()}>Eliminar fila</ContextMenuItem>
+              <ContextMenuItem onSelect={() => editor?.chain().focus().deleteColumn().run()}>Eliminar columna</ContextMenuItem>
+              <ContextMenuItem onSelect={() => editor?.chain().focus().deleteTable().run()}>Eliminar tabla</ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        ) : (
+          <ContextMenuItem
+            onSelect={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+          >
+            Insertar tabla
+          </ContextMenuItem>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   );

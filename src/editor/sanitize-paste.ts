@@ -23,7 +23,21 @@ const ALLOWED_TAGS = new Set([
   "PRE",
   "CODE",
   "A",
+  "TABLE",
+  "THEAD",
+  "TBODY",
+  "TFOOT",
+  "TR",
+  "TH",
+  "TD",
 ]);
+
+function spanAttributes(element: HTMLElement): string {
+  if (!(element instanceof HTMLTableCellElement)) return "";
+  const colspan = element.colSpan > 1 ? ` colspan="${element.colSpan}"` : "";
+  const rowspan = element.rowSpan > 1 ? ` rowspan="${element.rowSpan}"` : "";
+  return colspan + rowspan;
+}
 
 function headingTag(tag: string): string {
   if (tag === "H1" || tag === "H2" || tag === "H3") return tag.toLowerCase();
@@ -92,7 +106,7 @@ function serialize(node: Node, options: SanitizeOptions): string {
   if (tag === "DIV") {
     const inner = Array.from(node.childNodes).map((child) => serialize(child, options)).join("");
     const hasBlock = Array.from(node.children).some((child) =>
-      ["P", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "BLOCKQUOTE", "PRE", "DIV"].includes(
+      ["P", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "BLOCKQUOTE", "PRE", "DIV", "TABLE"].includes(
         child.tagName,
       ),
     );
@@ -108,7 +122,7 @@ function serialize(node: Node, options: SanitizeOptions): string {
       : inner;
   }
 
-  return `<${name}${alignmentStyle(node)}>${inner}</${name}>`;
+  return `<${name}${spanAttributes(node)}${alignmentStyle(node)}>${inner}</${name}>`;
 }
 
 interface SanitizeOptions {

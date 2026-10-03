@@ -1,7 +1,7 @@
 {
   "name": "doclight",
   "private": true,
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "A lightweight, minimal local document editor for Windows",
   "author": "sergiiopm",
   "license": "MIT",
@@ -29,6 +29,7 @@
     "@tauri-apps/plugin-opener": "^2.5.5",
     "@tiptap/extension-link": "^3.31.3",
     "@tiptap/extension-placeholder": "^3.31.3",
+    "@tiptap/extension-table": "^3.31.3",
     "@tiptap/extension-text-align": "^3.31.3",
     "@tiptap/extension-text-style": "^3.31.3",
     "@tiptap/pm": "^3.31.3",

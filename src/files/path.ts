@@ -35,3 +35,28 @@ export function defaultFileName(format: DocumentFormat): string {
       return "Documento.txt";
   }
 }
+
+/**
+ * Resolves a relative link (`../src/page.ts#L10`) against the folder of the
+ * document that contains it. Returns a Windows-style absolute path.
+ */
+export function resolveRelativePath(documentPath: string, href: string): string {
+  let target = href.replace(/[?#].*$/, "");
+  try {
+    target = decodeURIComponent(target);
+  } catch {
+    // Keep the raw value when it is not valid percent-encoding.
+  }
+
+  const segments = documentPath.replaceAll("\\", "/").split("/");
+  segments.pop();
+  for (const segment of target.replaceAll("\\", "/").split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (segments.length > 1) segments.pop();
+    } else {
+      segments.push(segment);
+    }
+  }
+  return segments.join("\\");
+}

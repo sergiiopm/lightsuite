@@ -182,6 +182,75 @@
   color: #93c5fd;
 }
 
+.paper-editor .tiptap code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 0.88em;
+  padding: 0.12em 0.35em;
+  border-radius: 4px;
+  background: var(--muted);
+}
+
+.paper-editor .tiptap pre {
+  margin: 0 0 0.85em;
+  padding: 0.75em 1em;
+  border-radius: 6px;
+  background: var(--muted);
+  overflow-x: auto;
+  line-height: 1.5;
+}
+
+.paper-editor .tiptap pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.85em;
+}
+
+.paper-editor .tiptap .tableWrapper {
+  margin: 0 0 0.85em;
+  overflow-x: auto;
+}
+
+.paper-editor .tiptap table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: 0.92em;
+  line-height: 1.5;
+}
+
+.paper-editor .tiptap th,
+.paper-editor .tiptap td {
+  position: relative;
+  min-width: 3em;
+  padding: 0.35em 0.6em;
+  border: 1px solid oklch(0.86 0.004 286.32);
+  vertical-align: top;
+  text-align: left;
+}
+
+.dark .paper-editor .tiptap th,
+.dark .paper-editor .tiptap td {
+  border-color: oklch(1 0 0 / 18%);
+}
+
+.paper-editor .tiptap th {
+  font-weight: 600;
+  background: var(--muted);
+}
+
+.paper-editor .tiptap th p,
+.paper-editor .tiptap td p {
+  margin: 0;
+}
+
+.paper-editor .tiptap .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: oklch(0.62 0.19 260 / 15%);
+}
+
 .paper-editor .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;

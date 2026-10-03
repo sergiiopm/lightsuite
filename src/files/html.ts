@@ -32,6 +32,16 @@ export function htmlToPlainText(html: string): string {
       return;
     }
 
+    if (node instanceof HTMLTableElement) {
+      if (parts.length > 0 && !parts[parts.length - 1]?.endsWith("\n")) parts.push("\n");
+      for (const row of Array.from(node.rows)) {
+        const cells = Array.from(row.cells).map((cell) => htmlToPlainText(cell.innerHTML).replace(/\s*\n\s*/g, " "));
+        parts.push(`${cells.join("\t")}\n`);
+      }
+      parts.push("\n");
+      return;
+    }
+
     const isBlock = BLOCK_TAGS.has(node.tagName);
     if (isBlock && parts.length > 0 && !parts[parts.length - 1]?.endsWith("\n")) {
       parts.push("\n");

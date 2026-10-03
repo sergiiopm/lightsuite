@@ -1,4 +1,5 @@
 import Link from "@tiptap/extension-link";
+import { TableKit } from "@tiptap/extension-table";
 import Placeholder from "@tiptap/extension-placeholder";
 import TextAlign from "@tiptap/extension-text-align";
 import { BackgroundColor, Color, TextStyle } from "@tiptap/extension-text-style";
@@ -7,7 +8,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { sanitizePastedHtml } from "@/editor/sanitize-paste";
 import { stripColorsFromSlice } from "@/editor/strip-colors";
 import { getCopyMode } from "@/lib/copy-mode";
-import { openExternalUrl, sanitizeHref } from "@/lib/open-url";
+import { sanitizeDocumentHref } from "@/lib/open-url";
 
 export function createEditorExtensions() {
   return [
@@ -23,7 +24,10 @@ export function createEditorExtensions() {
       HTMLAttributes: {
         rel: "noopener noreferrer",
       },
-      isAllowedUri: (url) => Boolean(sanitizeHref(url)),
+      isAllowedUri: (url) => Boolean(sanitizeDocumentHref(url)),
+    }),
+    TableKit.configure({
+      table: { resizable: false },
     }),
     TextAlign.configure({
       types: ["heading", "paragraph"],
@@ -37,24 +41,31 @@ export function createEditorExtensions() {
   ];
 }
 
-export const editorProps = {
-  attributes: {
-    spellcheck: "true",
-    lang: "es",
-  },
-  transformPastedHTML(html: string) {
-    return sanitizePastedHtml(html, { keepColors: getCopyMode() === "doc" });
-  },
-  transformCopied(slice: Slice) {
-    return getCopyMode() === "doc" ? slice : stripColorsFromSlice(slice);
-  },
-  handleClick(_view: unknown, _pos: number, event: MouseEvent) {
-    if (!(event.ctrlKey || event.metaKey)) return false;
-    const target = event.target as HTMLElement | null;
-    const href = sanitizeHref(target?.closest("a")?.getAttribute("href"));
-    if (!href) return false;
-    event.preventDefault();
-    void openExternalUrl(href);
-    return true;
-  },
-};
+interface EditorPropsOptions {
+  /** Opens a link: web URLs in the browser, relative paths next to the document. */
+  onOpenLink: (href: string) => void;
+}
+
+export function createEditorProps({ onOpenLink }: EditorPropsOptions) {
+  return {
+    attributes: {
+      spellcheck: "true",
+      lang: "es",
+    },
+    transformPastedHTML(html: string) {
+      return sanitizePastedHtml(html, { keepColors: getCopyMode() === "doc" });
+    },
+    transformCopied(slice: Slice) {
+      return getCopyMode() === "doc" ? slice : stripColorsFromSlice(slice);
+    },
+    handleClick(_view: unknown, _pos: number, event: MouseEvent) {
+      if (!(event.ctrlKey || event.metaKey)) return false;
+      const target = event.target as HTMLElement | null;
+      const href = sanitizeDocumentHref(target?.closest("a")?.getAttribute("href"));
+      if (!href) return false;
+      event.preventDefault();
+      onOpenLink(href);
+      return true;
+    },
+  };
+}

@@ -8,14 +8,18 @@ import {
   Paragraph,
   type ParagraphChild,
   ShadingType,
+  Table,
+  TableCell,
+  TableRow,
   TextRun,
   type IRunOptions,
   UnderlineType,
+  WidthType,
 } from "docx";
 import mammoth from "mammoth";
 import { applyDocxColors, cssColorToHex, highlightNameForHex, prepareDocxColors } from "@/files/docx-colors";
 import { getTextAlign, parseHtml } from "@/files/html";
-import { sanitizeHref } from "@/lib/open-url";
+import { sanitizeDocumentHref } from "@/lib/open-url";
 
 interface Marks {
   bold: boolean;
@@ -96,7 +100,7 @@ function nextMarks(node: HTMLElement, marks: Marks): Marks {
   if (color) next.color = color;
   const background = cssColorToHex(node.style.backgroundColor);
   if (background) next.background = background;
-  if (tag === "A" && sanitizeHref(node.getAttribute("href"))) {
+  if (tag === "A" && sanitizeDocumentHref(node.getAttribute("href"))) {
     next.link = true;
   }
   return next;
@@ -108,7 +112,7 @@ function collectChildren(node: Node, marks: Marks, locale: string): ParagraphChi
   }
 
   if (node instanceof HTMLElement && node.tagName === "A") {
-    const href = sanitizeHref(node.getAttribute("href"));
+    const href = sanitizeDocumentHref(node.getAttribute("href"));
     const next = nextMarks(node, marks);
     const runs = Array.from(node.childNodes).flatMap((child) => collectRuns(child, next, locale));
     if (!href) return runs;
@@ -128,6 +132,14 @@ function collectChildren(node: Node, marks: Marks, locale: string): ParagraphChi
   return collectRuns(node, marks, locale);
 }
 
+/** How the paragraphs of a block are written: body text or the inside of a table cell. */
+interface BlockStyle {
+  bold: boolean;
+  spacingAfter: number;
+}
+
+const BODY_STYLE: BlockStyle = { bold: false, spacingAfter: 200 };
+
 function paragraphFromElement(
   element: HTMLElement,
   locale: string,
@@ -135,26 +147,61 @@ function paragraphFromElement(
     heading?: (typeof HeadingLevel)[keyof typeof HeadingLevel];
     numbering?: { reference: string; level: number };
   } = {},
+  style: BlockStyle = BODY_STYLE,
 ): Paragraph {
-  const children = collectChildren(element, { bold: false, italics: false, underline: false, link: false }, locale);
+  const children = collectChildren(element, { bold: style.bold, italics: false, underline: false, link: false }, locale);
   return new Paragraph({
     heading: options.heading,
     numbering: options.numbering,
     alignment: alignmentOf(element),
     children: children.length > 0 ? children : [new TextRun("")],
-    spacing: { after: 200 },
+    spacing: { after: style.spacingAfter },
   });
 }
 
-function convertBlocks(nodes: NodeListOf<ChildNode> | ChildNode[], locale: string, listLevel = 0): Paragraph[] {
-  const paragraphs: Paragraph[] = [];
+function tableFromElement(table: HTMLTableElement, locale: string): Table {
+  const rows = Array.from(table.rows).map((row, index) => {
+    const isHeader = Array.from(row.cells).every((cell) => cell.tagName === "TH");
+    return new TableRow({
+      tableHeader: index === 0 && isHeader,
+      children: Array.from(row.cells).map((cell) => {
+        const style: BlockStyle = { bold: cell.tagName === "TH", spacingAfter: 0 };
+        const blocks = convertBlocks(cell.childNodes, locale, 0, style);
+        // Word requires every cell to end with a paragraph.
+        if (blocks.length === 0 || blocks[blocks.length - 1] instanceof Table) {
+          blocks.push(new Paragraph({}));
+        }
+        return new TableCell({
+          children: blocks,
+          columnSpan: cell.colSpan > 1 ? cell.colSpan : undefined,
+          rowSpan: cell.rowSpan > 1 ? cell.rowSpan : undefined,
+          shading: cell.tagName === "TH" ? { type: ShadingType.CLEAR, fill: "F2F2F2", color: "auto" } : undefined,
+          margins: { top: 60, bottom: 60, left: 100, right: 100 },
+        });
+      }),
+    });
+  });
+
+  return new Table({
+    rows,
+    width: { size: 100, type: WidthType.PERCENTAGE },
+  });
+}
+
+function convertBlocks(
+  nodes: NodeListOf<ChildNode> | ChildNode[],
+  locale: string,
+  listLevel = 0,
+  style: BlockStyle = BODY_STYLE,
+): Array<Paragraph | Table> {
+  const blocks: Array<Paragraph | Table> = [];
 
   for (const node of Array.from(nodes)) {
     if (node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim()) {
-      paragraphs.push(
+      blocks.push(
         new Paragraph({
-          children: [new TextRun(node.textContent ?? "")],
-          spacing: { after: 200 },
+          children: [new TextRun({ text: node.textContent ?? "", bold: style.bold || undefined })],
+          spacing: { after: style.spacingAfter },
         }),
       );
       continue;
@@ -164,13 +211,17 @@ function convertBlocks(nodes: NodeListOf<ChildNode> | ChildNode[], locale: strin
 
     const tag = node.tagName;
     if (tag === "H1") {
-      paragraphs.push(paragraphFromElement(node, locale, { heading: HeadingLevel.HEADING_1 }));
+      blocks.push(paragraphFromElement(node, locale, { heading: HeadingLevel.HEADING_1 }, style));
     } else if (tag === "H2") {
-      paragraphs.push(paragraphFromElement(node, locale, { heading: HeadingLevel.HEADING_2 }));
+      blocks.push(paragraphFromElement(node, locale, { heading: HeadingLevel.HEADING_2 }, style));
     } else if (tag === "H3" || tag === "H4" || tag === "H5" || tag === "H6") {
-      paragraphs.push(paragraphFromElement(node, locale, { heading: HeadingLevel.HEADING_3 }));
+      blocks.push(paragraphFromElement(node, locale, { heading: HeadingLevel.HEADING_3 }, style));
     } else if (tag === "P") {
-      paragraphs.push(paragraphFromElement(node, locale));
+      blocks.push(paragraphFromElement(node, locale, {}, style));
+    } else if (node instanceof HTMLTableElement) {
+      blocks.push(tableFromElement(node, locale));
+      // Two consecutive tables would merge in Word.
+      blocks.push(new Paragraph({}));
     } else if (tag === "UL" || tag === "OL") {
       const reference = tag === "UL" ? "bullets" : "numbers";
       for (const item of Array.from(node.children)) {
@@ -184,26 +235,26 @@ function convertBlocks(nodes: NodeListOf<ChildNode> | ChildNode[], locale: strin
             nested.remove();
           }
         }
-        paragraphs.push(
+        blocks.push(
           paragraphFromElement(content, locale, {
             numbering: { reference, level: Math.min(listLevel, 2) },
-          }),
+          }, style),
         );
         for (const nested of nestedLists) {
-          paragraphs.push(...convertBlocks([nested], locale, listLevel + 1));
+          blocks.push(...convertBlocks([nested], locale, listLevel + 1, style));
         }
       }
     } else if (tag === "BLOCKQUOTE" || tag === "DIV" || tag === "SECTION") {
-      const nested = convertBlocks(node.childNodes, locale, listLevel);
+      const nested = convertBlocks(node.childNodes, locale, listLevel, style);
       if (nested.length > 0) {
-        paragraphs.push(...nested);
+        blocks.push(...nested);
       } else {
-        paragraphs.push(paragraphFromElement(node, locale));
+        blocks.push(paragraphFromElement(node, locale, {}, style));
       }
     }
   }
 
-  return paragraphs;
+  return blocks;
 }
 
 export async function htmlToDocxBytes(html: string, locale = "es-ES"): Promise<Uint8Array> {

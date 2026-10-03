@@ -1,6 +1,6 @@
 [package]
 name = "doclight"
-version = "0.2.5"
+version = "0.2.6"
 description = "A lightweight, minimal local document editor"
 authors = ["sergiiopm"]
 license = "MIT"

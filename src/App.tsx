@@ -199,6 +199,7 @@ export default function App() {
               zoom={zoom.zoom}
               locale={languageState.language.locale}
               onInsertLink={() => setLinkOpen(true)}
+              onOpenLink={(href) => session.openLink(tab.id, href)}
             />
           </div>
         ))}

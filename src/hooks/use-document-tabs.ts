@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor } from "@tiptap/react";
 import { bytesToHtml, htmlToBytes } from "@/files/document-io";
 import { isTauri } from "@/lib/is-tauri";
-import { createEditorExtensions, editorProps } from "@/editor/extensions";
+import { createEditorExtensions, createEditorProps } from "@/editor/extensions";
+import { isRelativeHref, openExternalUrl } from "@/lib/open-url";
 import {
   downloadBytes,
   pickBrowserFiles,
@@ -11,7 +12,7 @@ import {
   readPathBytes,
   writePathBytes,
 } from "@/files/native";
-import { defaultFileName, formatLabel, getFileName, getFormatFromPath } from "@/files/path";
+import { defaultFileName, formatLabel, getFileName, getFormatFromPath, resolveRelativePath } from "@/files/path";
 import { EMPTY_DOCUMENT_HTML, type DocumentFormat } from "@/files/types";
 
 let launchPathsPromise: Promise<string[]> | null = null;
@@ -71,6 +72,7 @@ export function useDocumentTabs({ onError, locale = "es-ES" }: UseDocumentTabsOp
   const openQueueRef = useRef<Promise<void>>(Promise.resolve());
   const localeRef = useRef(locale);
   localeRef.current = locale;
+  const openLinkRef = useRef<(tabId: string, href: string) => void>(() => undefined);
 
   const [tabs, setTabsState] = useState<DocumentTab[]>([]);
   const [activeId, setActiveIdState] = useState("");
@@ -91,7 +93,7 @@ export function useDocumentTabs({ onError, locale = "es-ES" }: UseDocumentTabsOp
     const editor = new Editor({
       extensions: createEditorExtensions(),
       content: html,
-      editorProps,
+      editorProps: createEditorProps({ onOpenLink: (href) => openLinkRef.current(id, href) }),
     });
     savedHtmlRef.current.set(id, editor.getHTML());
     createdEditorsRef.current.set(id, editor);
@@ -189,6 +191,33 @@ export function useDocumentTabs({ onError, locale = "es-ES" }: UseDocumentTabsOp
       openQueueRef.current = openQueueRef.current.then(() => openPath(path));
     }
   }, [openPath]);
+
+  /** Web links open in the browser; relative links are resolved next to the document. */
+  const openLink = useCallback((tabId: string, href: string) => {
+    if (!isRelativeHref(href)) {
+      void openExternalUrl(href);
+      return;
+    }
+    const tab = tabsRef.current.find((item) => item.id === tabId);
+    if (!tab?.path) {
+      onError("Guarda el documento para poder abrir enlaces a otros archivos.");
+      return;
+    }
+    if (!isTauri()) {
+      onError("Los enlaces a archivos locales solo se abren en la aplicación de escritorio.");
+      return;
+    }
+    const target = resolveRelativePath(tab.path, href);
+    if (getFormatFromPath(target)) {
+      openPaths([target]);
+      return;
+    }
+    // Other file types are shown in the Explorer instead of being executed.
+    void import("@tauri-apps/plugin-opener")
+      .then(({ revealItemInDir }) => revealItemInDir(target))
+      .catch(() => onError(`No se encontró «${getFileName(target)}».`));
+  }, [onError, openPaths]);
+  openLinkRef.current = openLink;
 
   const openDocument = useCallback(async () => {
     try {
@@ -404,6 +433,7 @@ export function useDocumentTabs({ onError, locale = "es-ES" }: UseDocumentTabsOp
     activate,
     newDocument,
     openDocument: () => void openDocument(),
+    openLink,
     closeTab,
     closeActiveTab: () => closeTab(activeTab.id),
     nextTab: () => cycle(1),
