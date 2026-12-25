@@ -51,6 +51,12 @@ opt-level = 3
 panic = "unwind"
 strip = true
 
+# What `npm run bench` measures: as fast as a release in practice, and much quicker to build.
+[profile.quick]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+
 # Engine benchmarks vs the PLAN targets (WS5): `cargo bench --bench engine`.
 [[bench]]
 name = "engine"

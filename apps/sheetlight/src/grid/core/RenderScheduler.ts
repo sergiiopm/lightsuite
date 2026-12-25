@@ -50,6 +50,8 @@ export class RenderScheduler {
   private lastBaseLayout: GridLayout | null = null;
   private lastBaseGeomVersion = -1;
   private loadedKeys: BlockKey[] = [];
+  /** The sheet has not been seen whole yet. */
+  private fresh = true;
   /** Fires after each frame that drew the cell layer (benchmarks / readiness). */
   onFrameRendered: ((missingBlocks: number) => void) | null = null;
 
@@ -85,6 +87,7 @@ export class RenderScheduler {
   reset(): void {
     this.lastBaseLayout = null;
     this.loadedKeys = [];
+    this.fresh = true;
     this.invalidate(LAYER_ALL);
   }
 
@@ -275,7 +278,14 @@ export class RenderScheduler {
     }
     this.stats.record({ t: now, totalMs: performance.now() - t0, baseMs, overlayMs, missingBlocks: missing, texts, baseDrawn: drewBase });
     if (L) this.host.afterFrame(L, drewBase, missing);
-    if (drewBase) this.onFrameRendered?.(missing);
+    if (drewBase) {
+      if (this.fresh && missing === 0) {
+        this.fresh = false;
+        // When a sheet can be read, for `npm run bench`.
+        performance.mark("sheetlight:sheet-drawn");
+      }
+      this.onFrameRendered?.(missing);
+    }
     if (again) this.requestFrame();
   };
 }

@@ -16,6 +16,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "bench": "node tests/bench/run.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
