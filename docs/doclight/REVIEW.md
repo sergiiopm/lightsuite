@@ -134,6 +134,9 @@ mutated files caused no panic, so the risk is low. **Fix:** `panic = "unwind"` i
 
 13. **Comments and changes are signed "Doclight"** until a name is set (`src/features/settings/store.ts:55`). A contract would
     reach the other party like that. Ask for the name the first time. Confirmed.
+    **Answer:** fixed in 139ee6c. The first note signed "Doclight" has a field for the name, in the margin, and the keys stay in the text or the comment. The
+    name also signs what was written before since the app opened, in every open document. Tests "asks for the name in the first comment or change" in
+    `tests/features/app.browser.test.ts`, "signs" in `tests/features/palette.test.ts`, and `src-tauri/tests/app/contract.mjs`, that reads the authors in the file.
 14. **Merged documents have no recovery copy** until they are edited (`files.ts:362` follows changes only). From the code.
     **Answer:** fixed in 5d44841. Any document that starts with unsaved work gets its copy after 3 s, templates too. Part of the test
     "merged letters have the images" in `tests/app/leaving.test.ts`.
@@ -163,11 +166,25 @@ mutated files caused no panic, so the risk is low. **Fix:** `panic = "unwind"` i
 22. **No automatic corrections:** straight quotes, `--`, `(c)`. Lists with `- ` and `1. ` do work.
     **Answer:** done in 609306a, each with its own Ctrl+Z. Test "corrections while typing" in `tests/editor/browser/typing.test.ts`. Quotes follow the language of the
     text, measured in Word. Capitals are off by default. The core has the option `autoCorrect`. The setting in the interface is pending.
+    The settings have a tab "Writing" since 139ee6c, with one box for each correction. Test "changes settings at once" in `tests/features/tools.browser.test.ts`.
 23. **The palette is literal:** "page number" gives "Section and page numbers" first, and "plantillas" and "administrar estilos" give nothing.
+    **Answer:** fixed in 494c9d8. It compares the start of each word without accents or endings, and each action has other names in both languages. "page
+    number" gives "Insert page number" first, "plantillas" the templates and "administrar estilos" the styles. Tests `tests/features/palette.test.ts` and "finds" in
+    `tests/features/app.browser.test.ts`.
 24. **Contrast in the light theme:** 3.7 to 1 in the text of the empty outline, 4.1 in "Mixed styles" and in the "Ctrl K" hint. The dark theme passes.
+    **Answer:** fixed in 494c9d8, changing `--ink-3`. The dark theme also had one text at 3.7, the keys of the marked row of the palette. A test measures
+    every text of the window over the color behind it, in both themes, with 4.5 as the least. It is in `tests/features/app.browser.test.ts`.
 25. **No key goes from the text to the bar.** F6, Alt and Alt+F10 do nothing. The palette covers most of it.
     **Answer:** fixed in 5d44841. F6 goes from the text to the bar, the outline, the open panel, the status bar and the tabs. Shift+F6 goes back, and Escape returns to
     the text. Alt and Alt+F10 still do nothing. Test "F6 goes from the text to the bar" in `tests/app/editing.test.ts`.
+
+Found afterwards by the tests of real use:
+
+26. **Text after a footnote is still written as its mark** if one writes something in the note, and so are the paragraphs that follow. Finding 4 again.
+    Writing the note clears the stored format, and `paragraphMarkPlugin` does not set it again. Test "the text goes on as normal after a footnote" in `proposal.mjs`.
+27. **A double click took the space after the word**, as WebView2 does on Windows, and typing over it joined two words.
+    **Answer:** fixed in 609306a. Test "suggests changes" in `contract.mjs`.
+28. **Suggesting 950 over 900 keeps the 9**, and marks "00" and "50". Word marks both numbers whole. The text is right after accepting or rejecting. Same test.
 
 ## Safety with hostile files
 
@@ -198,6 +215,9 @@ page could read the user's files. Accept only paths that came from a dialog, a d
 - Test suite: 595 pass, 1 skipped (`tests/layout/word.test.ts`, when the engine CLI is not built).
 - The tests go around the shell where it fails: findings 1 to 5 live between the tested functions and the app.
   Write a proposal, a contract and a merge in the real app, and check the saved file.
+  **Answer:** written in 7e8dbf1, `proposal.mjs`, `contract.mjs` and `merge.mjs` in `src-tauri/tests/app`. They use the keyboard, the mouse and the file dialogs of the hidden
+  Windows app, and read the saved file with their own code. At 47f1b13 they fail for findings 1 to 5. At 17598d4 findings 1, 2, 3 and 5 pass, and they found
+  that finding 4 was still there when one writes the note (see 26).
 
 ## Public repository
 
@@ -205,6 +225,7 @@ page could read the user's files. Accept only paths that came from a dialog, a d
 - **Local paths:** `doclight.exe` holds about 200 paths with the Windows user name, from Rust. Build with `--remap-path-prefix`.
 - **Notices:** there is no list of third-party licenses, and MIT, BSD and MPL ask for their notices with the binary. The licenses
   themselves are compatible, and the font has its OFL file.
+  **Answer:** the settings open the list since 139ee6c, "Third-party licenses". The list itself is of the native side.
 - **Development tools:** `npm audit` reports `vite` (critical) and `source-map-js` (high). Neither ships in the app.
 
 ## Not checked

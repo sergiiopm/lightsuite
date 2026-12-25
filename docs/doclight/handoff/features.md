@@ -33,6 +33,19 @@ The template of the minutes changed its margins on Letter afterwards; Letter was
 right click and its shortcut, and checks that the keys go back to the text. It also changes tab and closes every document with
 the symbol, merge, object, find and crop panels open.
 
+## Tests of real use in the Windows app
+`src-tauri/tests/app/proposal.mjs`, `contract.mjs` and `merge.mjs`, with the helpers of `document.mjs`. Build with
+`npx tauri build --debug --no-bundle` and `cargo build --example hidden`, then `node src-tauri/tests/app/contract.mjs --debug` from `apps/doclight`.
+`DOCLIGHT_EXE` tries another build and `DOCLIGHT_SHOTS=<folder>` keeps a picture of each failure. No window is shown.
+- They fail at 47f1b13 for findings 1 to 5 of `REVIEW.md`. At 17598d4 two steps still fail, findings 26 and 28, both in the core.
+- For 200 ms after the text gets the focus, ProseMirror undoes a jump to the start. A test that presses Ctrl+Home must wait.
+
+## Findings of the review
+- **13, name.** `settings/sign.ts` signs with the name what was written as "Doclight" since the app opened. `review/Note.tsx` asks for it.
+- **22, corrections, and licenses.** In the settings. Only what the person changed is stored, so the defaults stay in the editor.
+- **23, palette.** `palette/search.ts` and `palette/synonyms.ts`, used by `src/shell/Palette.tsx`. A new action works without synonyms.
+- **24, contrast.** `--ink-3` in `src/ui/tokens.css`, with a test that measures every text of the window.
+
 ## Findings of Word QA
 - **12, contents without a control.** The dialog and F9 use `findToc` of the core, which already recognises it. The first update puts it in a
   content control, and there is never a second one.
@@ -53,7 +66,6 @@ the symbol, merge, object, find and crop panels open.
 ## Not checked, and gaps
 - Of the findings above, only the 4 has been opened in Word again. The others have tests.
 - In a letter with several sections, Word prints the endnotes at the end of each section and not of the letter.
-- The application was tested in Chromium with the browser backend, not in the Windows package.
 - `IF`, `NEXT` and `ADDRESSBLOCK` merge fields are kept as they are. Old .xls files are refused with an explanation.
 
 ## Requests
