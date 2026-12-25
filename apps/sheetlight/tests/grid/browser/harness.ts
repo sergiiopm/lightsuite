@@ -69,7 +69,7 @@ class Harness {
       onEditRequest: (r) => log.edits.push(r),
       onUnhandledKey: (e) => log.keys.push(`${e.ctrlKey ? "Ctrl+" : ""}${e.key}`),
       onContextMenu: (e) => log.menus.push(e),
-      onFilterButton: (col) => log.filters.push(col),
+      onFilterButton: (_row, col) => log.filters.push(col),
       onViewportChange: (v) => log.views.push(v),
     };
     const grid = new Grid(host, props, { incrementalRender: o.incremental !== false, theme: LIGHT_THEME });

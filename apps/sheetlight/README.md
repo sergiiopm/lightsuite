@@ -46,6 +46,8 @@ npm test
 
 ```bash
 npm run tauri build
+node src-tauri/release.mjs           # the same for publishing: no local paths in the exe
+node src-tauri/release.mjs --beta    # "Sheetlight Beta", a separate app that lives beside Sheetlight
 ```
 
 The NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. The executable is named **Sheetlight**.
