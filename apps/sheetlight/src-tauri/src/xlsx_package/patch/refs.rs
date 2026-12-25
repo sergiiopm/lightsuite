@@ -133,13 +133,20 @@ impl Part {
     fn cells(&self, shift: &Shift, r: CellRange) -> Vec<CellRange> {
         let mut out = Vec::new();
         match *self {
-            Part::Band(from, to) if shift.insert => {
+            Part::Band(from, to) => {
                 let band = if shift.axis == Axis::Row { CellRange { r0: 0, c0: from, r1: MAX_ROWS - 1, c1: to } } else { CellRange { r0: from, c0: 0, r1: to, c1: MAX_COLS - 1 } };
-                if inside(r, band) || common(r, band).is_none() {
+                let Some(cells) = common(r, band) else { return vec![r] };
+                // Excel leaves the rule where cells are deleted from the middle of its range.
+                let last = shift.index + shift.count - 1;
+                let deleted = if shift.axis == Axis::Row { cells.r0 >= shift.index && cells.r1 <= last } else { cells.c0 >= shift.index && cells.c1 <= last };
+                if cells != r && !shift.insert && deleted {
+                    return vec![r];
+                }
+                if cells == r {
                     return self.range(shift, r).into_iter().collect();
                 }
                 without(r, band, &mut out);
-                out.extend(common(r, band).and_then(|c| self.range(shift, c)));
+                out.extend(self.range(shift, cells));
             }
             Part::Moved(from, rows, cols) => {
                 if let Some(rest) = trimmed(r, by(from, rows, cols), true) {
@@ -1120,6 +1127,21 @@ mod tests {
     fn sheet_names_are_quoted_when_needed() {
         for (name, want) in [("Hoja1", "Hoja1!"), ("Hoja 1", "'Hoja 1'!"), ("2026", "'2026'!"), ("It's", "'It''s'!"), ("A1", "'A1'!"), ("R1C1", "'R1C1'!"), ("Año", "Año!")] {
             assert_eq!(sheet_prefix(name), want);
+        }
+    }
+
+    #[test]
+    fn rules_go_with_the_cells_that_move_when_others_are_deleted() {
+        // Measured in Excel, deleting B4:C5 with the cells on the right moving, or the ones below.
+        let left = Shift { part: Some(Part::Band(3, 4)), ..Shift::new(Axis::Col, false, 1, 2) };
+        let up = Shift { part: Some(Part::Band(1, 2)), ..Shift::new(Axis::Row, false, 3, 2) };
+        for (before, shift, want) in [
+            ("D2:D6", left, "D2:D3 D6 B4:B5"), ("B2:B6", left, "B2:B6"), ("C4:C5", left, ""), ("A2:A6", left, "A2:A6"),
+            ("B2:B6", up, "B2:B4"), ("A2:D8", up, "A2:A8 D2:D8 B2:C6"), ("D2:D6", up, "D2:D6"),
+            ("A2:C4", Shift { part: Some(Part::Band(2, 2)), ..Shift::new(Axis::Col, false, 0, 1) }, "A2:C2 A3:B3 A4:C4"),
+        ] {
+            let set = |text: &str| { let mut list: Vec<String> = text.split(' ').map(str::to_string).collect(); list.sort(); list };
+            assert_eq!(set(&shift_rule_cells(before, &[shift]).unwrap_or_default()), set(want), "{before} {shift:?}");
         }
     }
 
