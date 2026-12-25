@@ -11,6 +11,8 @@ use super::styles::{display_num_fmt, resolve_color, to_cell_style};
 use super::units::{chars_to_px, points_to_px, DEFAULT_COL_PX, DEFAULT_ROW_PX};
 use super::{ic_col, ic_row, parse_a1, WorkbookBackend};
 use crate::engine::blocks::BlockCells;
+use crate::csv_store::write::{self, CsvTarget, EncodedWriter};
+use super::number_format;
 use crate::engine::types::*;
 
 /// Inclusive 1-based rectangle.
@@ -81,6 +83,9 @@ pub(crate) fn used_bounds(ws: &Worksheet) -> Option<Rect> {
     let dim = ws.dimension();
     Some(Rect { r0: dim.min_row, c0: dim.min_column, r1: dim.max_row, c1: dim.max_column })
 }
+
+/// For a CSV with a decimal point.
+const POINT: number_format::Regional = number_format::Regional { language: number_format::Language::Es, ..number_format::EN };
 
 impl WorkbookBackend {
     pub(crate) fn sheet_metas(&self) -> Vec<SheetMeta> {
@@ -616,15 +621,12 @@ impl WorkbookBackend {
 
     pub(crate) fn write_csv_impl(&self, sheet: SheetId, out: &mut dyn std::io::Write, options: &CsvOptions) -> EngineResult<()> {
         let ws = self.worksheet(sheet)?;
-        let delimiter = options.delimiter.as_deref().and_then(|d| d.bytes().next()).unwrap_or(b';');
-        let dot_decimal = options.decimal.as_deref() == Some(".");
-        let en = ironcalc_base::locale::get_locale("en").ok();
+        let target = CsvTarget::for_workbook(options)?;
+        let delimiter = char::from(target.delim);
+        let dot_decimal = target.decimal == '.';
         let shared = &self.model().workbook.shared_strings;
-        let mut writer = csv::WriterBuilder::new()
-            .delimiter(delimiter)
-            .terminator(csv::Terminator::CRLF)
-            .from_writer(out);
-        let io_err = |e: csv::Error| EngineError::io(format!("No se pudo escribir el CSV: {e}"));
+        let mut writer = EncodedWriter::new(out, target.enc).map_err(write::io)?;
+        let mut line = String::new();
         if let Some(bounds) = used_bounds(ws) {
             let width = bounds.c1.max(1) as usize;
             let mut record: Vec<String> = vec![String::new(); width];
@@ -635,19 +637,26 @@ impl WorkbookBackend {
                 for (col, cell) in ws.sheet_data.cells_in_row_between(row, 1, bounds.c1) {
                     let raw = raw_value(&cell, shared);
                     let info = self.xf_info(cell.get_style());
-                    let text: Cow<'_, str> = match (&raw, dot_decimal, en) {
-                        (RawValue::Number(n), true, Some(en)) => {
-                            Cow::Owned(ironcalc_base::formatter::format::format_number(*n, &info.num_fmt, en).text)
+                    let text: Cow<'_, str> = match (&raw, dot_decimal) {
+                        (RawValue::Number(n), true) => {
+                            Cow::Owned(number_format::of(&info.num_fmt).number(*n, POINT).0)
                         }
                         _ => display::display(&raw, &info.num_fmt).text,
                     };
                     record[(col - 1) as usize] = text.into_owned();
                 }
-                writer.write_record(&record).map_err(io_err)?;
+                line.clear();
+                for (i, field) in record.iter().enumerate() {
+                    if i > 0 {
+                        line.push(delimiter);
+                    }
+                    write::push_field(&mut line, field, delimiter);
+                }
+                line.push_str("\r\n");
+                writer.write_str(&line).map_err(write::io)?;
             }
         }
-        writer.flush().map_err(|e| EngineError::io(format!("No se pudo escribir el CSV: {e}")))?;
-        Ok(())
+        writer.finish().map_err(write::io)
     }
 }
 

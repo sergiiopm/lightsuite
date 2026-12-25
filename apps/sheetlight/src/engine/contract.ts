@@ -362,7 +362,7 @@ export interface CsvOptions {
   /** null = auto-detect. */
   readonly delimiter: "," | ";" | "\t" | "|" | null;
   /** null = auto-detect (UTF-8 with/without BOM, UTF-16, Windows-1252). */
-  readonly encoding: "utf-8" | "utf-16le" | "windows-1252" | null;
+  readonly encoding: "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "windows-1252" | null;
   /** Decimal separator used when parsing numbers; null = auto-detect. */
   readonly decimal: "." | "," | null;
 }

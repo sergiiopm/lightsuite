@@ -23,7 +23,7 @@ mod ops;
 mod parse;
 mod query;
 mod value;
-mod write;
+pub(crate) mod write;
 
 #[cfg(test)]
 mod tests;
@@ -102,6 +102,11 @@ pub fn detect(sample: &[u8], options: &CsvOptions, whole_file: bool) -> EngineRe
     let enc = match options.encoding.as_deref() {
         Some(name) => Enc::from_name(name).ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, format!("Codificación no admitida: {name}.")))?,
         None => parse::detect_encoding(sample),
+    };
+    let enc = match enc {
+        // Chosen by hand: the mark at the start is kept anyway.
+        Enc::Utf8 if sample.starts_with(&[0xEF, 0xBB, 0xBF]) => Enc::Utf8Bom,
+        enc => enc,
     };
     let (text, _, _) = enc.encoding().decode(sample);
     // `decode` sniffs BOMs itself; drop a possibly cut last line.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import corpus, edits, roundtrip, selftest, values
+from . import corpus, display, edits, roundtrip, selftest, values
 from .excelapp import sweep
 from .recipes import RECIPES
 
@@ -27,6 +27,7 @@ def main() -> int:
             command.add_argument("--only", action="append", choices=list(edits.EDITS), help="one kind of edit")
             command.add_argument("--fresh", action="store_true", help="forget what Excel did last time")
             command.add_argument("--shard", default="1/1", help="1/2 and 2/2 share the work between two runs")
+    commands.add_parser("display", help="write down what Excel shows with each number format, for the Rust tests")
     commands.add_parser("selftest", help="damaged files must be noticed")
     commands.add_parser("cleanup", help="close the Excel processes that a broken run left")
     options = parser.parse_args()
@@ -36,6 +37,8 @@ def main() -> int:
         return 0
     if options.command == "selftest":
         return selftest.run()
+    if options.command == "display":
+        return display.run()
     everything = sorted(n for n, info in RECIPES.items() if options.command in ("corpus", "values") or not info["generated"])
     names = [n for n in everything if not options.files or any(n.startswith(f) for f in options.files)]
     if options.command == "corpus":

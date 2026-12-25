@@ -605,7 +605,7 @@ fn export_cells_and_csv() {
     b.export_cells(s, &mut |row, col, input| seen.push((row, col, input.to_string()))).unwrap();
     assert_eq!(seen, vec![(0, 0, "a;b".to_string()), (0, 1, "1.5".to_string()), (1, 1, "=B1*2".to_string())]);
     let mut out = Vec::new();
-    let options = CsvOptions { delimiter: Some(";".into()), encoding: None, decimal: Some(",".into()) };
+    let options = CsvOptions { delimiter: Some(";".into()), encoding: Some("utf-8".into()), decimal: Some(",".into()) };
     b.write_csv(s, &mut out, &options).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "\"a;b\";1,5\r\n;3\r\n");
 }

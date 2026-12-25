@@ -491,7 +491,7 @@ pub struct FidelityWarning {
 pub struct CsvOptions {
     #[serde(default)]
     pub delimiter: Option<String>,
-    /// `utf-8` | `utf-16le` | `windows-1252`
+    /// `utf-8` | `utf-8-bom` | `utf-16le` | `utf-16be` | `windows-1252`
     #[serde(default)]
     pub encoding: Option<String>,
     /// `.` | `,`

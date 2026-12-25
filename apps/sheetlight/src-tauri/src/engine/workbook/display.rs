@@ -1,30 +1,21 @@
 //! Locale layer: display strings for the `es` locale and canonical inputs.
 //!
 //! The IronCalc model runs with locale/language `en` so formulas stay en-US
-//! (`=SUM(A1:A3,2)`). Everything the user *sees* is formatted here with
-//! IronCalc's public formatter and the `es` locale (`1.234,56 €`,
-//! `14/02/2025`). Booleans display `VERDADERO`/`FALSO`; errors keep the Excel
+//! (`=SUM(A1:A3,2)`). Everything the user *sees* is formatted here in Spanish
+//! by `number_format` (`1.234,56 €`, `14/02/2025`). Booleans display `VERDADERO`/`FALSO`; errors keep the Excel
 //! codes (`#DIV/0!`), which Spanish Excel also shows.
 
 use std::borrow::Cow;
 
-use ironcalc_base::number_format::to_excel_precision;
 use ironcalc_base::expressions::token::Error as IcError;
-use ironcalc_base::formatter::format::format_number;
-use ironcalc_base::locale::{get_locale, Locale};
 use ironcalc_base::number_format::to_excel_precision_str;
 use ironcalc_base::types::{Cell, FormulaValue, SpillValue};
 
+use super::number_format;
 use crate::engine::types::{CellKind, CellValue};
 
 pub const TRUE_ES: &str = "VERDADERO";
 pub const FALSE_ES: &str = "FALSO";
-
-/// The display locale (Spanish).
-pub fn es_locale() -> &'static Locale {
-    #[allow(clippy::expect_used)]
-    get_locale("es").expect("IronCalc ships the es locale")
-}
 
 /// Raw value of a cell, borrowed when possible (shared strings are not cloned).
 #[derive(Debug, Clone, PartialEq)]
@@ -103,8 +94,12 @@ pub fn display<'a>(value: &'a RawValue<'a>, num_fmt: &str) -> Shown<'a> {
         RawValue::Bool(false) => Shown { text: Cow::Borrowed(FALSE_ES), color: None },
         RawValue::Error(e) => Shown { text: Cow::Owned(e.to_string()), color: None },
         RawValue::Text(t) => {
-            // A 4th format section (`;;;@`, `"x"@`) applies to text too; the
-            // common case (`General`, `@`, number formats) shows the text as is.
+            // Few formats say anything about texts.
+            if num_fmt != "@" && (num_fmt.contains('@') || num_fmt.contains(";;") || num_fmt.matches(';').count() > 2) {
+                if let Some((text, color)) = number_format::of(num_fmt).text(t) {
+                    return Shown { text: Cow::Owned(text), color };
+                }
+            }
             Shown { text: Cow::Borrowed(t.as_ref()), color: None }
         }
         RawValue::Number(n) => {
@@ -117,80 +112,20 @@ pub fn display<'a>(value: &'a RawValue<'a>, num_fmt: &str) -> Shown<'a> {
 /// Formats a number with an Excel format code in the es locale.
 pub fn format_number_es(value: f64, num_fmt: &str) -> (String, Option<&'static str>) {
     if is_general(num_fmt) {
-        if let Some(text) = general_fast(value) {
-            return (text, None);
+        if value.fract() == 0.0 && value.abs() < 1.0e11 {
+            return (format!("{}", value as i64), None);
         }
+        return (number_format::general(value, number_format::ES), None);
     }
-    let formatted = format_number(as_shown(value, num_fmt), num_fmt, es_locale());
-    let color = formatted.color.and_then(format_color);
-    (formatted.text, color)
-}
-
-/// Excel rounds the 15 digits it keeps and not the binary number, which is often a little under
-/// them: 4048.395 is 4.048,40 and 0.47916666666666663 is 11:30, not 11:29.
-fn as_shown(value: f64, num_fmt: &str) -> f64 {
-    if value.fract() == 0.0 || !value.is_finite() || is_general(num_fmt) {
-        return value;
-    }
-    let value = to_excel_precision(value, 15);
-    if let Some(steps) = steps_per_day(num_fmt) {
-        // A little over it, because the formatter drops what is left.
-        return (value * steps).round() / steps + 1e-9;
-    }
-    // Two steps of the binary number: less than half of the 15th digit.
-    f64::from_bits(value.to_bits() + 2)
-}
-
-/// How many different times of a day a format can tell apart, when it shows the time.
-fn steps_per_day(num_fmt: &str) -> Option<f64> {
-    let mut quoted = false;
-    let code: String = num_fmt.to_ascii_lowercase().chars().filter(|c| { quoted ^= *c == '"'; !quoted }).collect();
-    if !code.contains(['h', 's']) || code.contains(['#', '?']) {
-        return None;
-    }
-    let whole_seconds = code.contains('s') && !code.contains("s.0");
-    Some(if whole_seconds { 86_400.0 } else { 86_400_000.0 })
+    number_format::of(num_fmt).number(value, number_format::ES)
 }
 
 pub fn is_general(num_fmt: &str) -> bool {
     num_fmt.eq_ignore_ascii_case("general")
 }
 
-/// Fast path for `General` (same output as IronCalc's formatter for values in
-/// `[1e-8, 1e11)`, with a decimal comma).
-fn general_fast(value: f64) -> Option<String> {
-    if value == 0.0 {
-        return Some("0".to_string());
-    }
-    let abs = value.abs();
-    if !(1.0e-8..1.0e11).contains(&abs) {
-        return None;
-    }
-    if value.fract() == 0.0 && abs < 1.0e15 {
-        return Some(format!("{}", value as i64));
-    }
-    let mut text = format!("{value:.9}");
-    while text.ends_with('0') {
-        text.pop();
-    }
-    if text.ends_with('.') {
-        text.pop();
-    }
-    Some(text.replace('.', ","))
-}
-
-/// IronCalc color token index → `#rrggbb`. Names map to 0..=6 (black, white,
-/// red, green, blue, yellow, magenta); `[ColorN]` maps to N (Excel palette).
-fn format_color(index: i32) -> Option<&'static str> {
-    const NAMED: [&str; 7] = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff"];
-    if (0..7).contains(&index) {
-        return Some(NAMED[index as usize]);
-    }
-    EXCEL_PALETTE.get((index - 1) as usize).copied()
-}
-
 /// Excel's legacy 56-color palette (`[Color1]`..`[Color56]`).
-const EXCEL_PALETTE: [&str; 56] = [
+pub(super) const EXCEL_PALETTE: [&str; 56] = [
     "#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#800000", "#008000",
     "#000080", "#808000", "#800080", "#008080", "#c0c0c0", "#808080", "#9999ff", "#993366", "#ffffcc", "#ccffff",
     "#660066", "#ff8080", "#0066cc", "#ccccff", "#000080", "#ff00ff", "#ffff00", "#00ffff", "#800080", "#800000",
@@ -303,15 +238,6 @@ mod tests {
     }
 
     #[test]
-    fn general_fast_path_matches_ironcalc() {
-        for v in [0.5, 1.25, 123456.789, -0.001, 99999999999.0, 3.0e-7, 1.0 / 7.0, 1e10 + 0.5] {
-            let fast = general_fast(v).unwrap();
-            let slow = format_number(v, "general", es_locale()).text;
-            assert_eq!(fast, slow, "value {v}");
-        }
-    }
-
-    #[test]
     fn rounds_what_it_shows_as_excel_does() {
         for (value, format, shown) in [
             (4048.395, "#,##0.00", "4.048,40"),
@@ -321,7 +247,8 @@ mod tests {
             (0.999999999999999, "0.000000000000000", "0,999999999999999"),
             (9.5 / 24.0, "hh:mm", "09:30"),
             (1.0 / 3.0, "h:mm:ss", "8:00:00"),
-            (11.499_99 / 24.0, "hh:mm", "11:29"),
+            (11.499_8 / 24.0, "hh:mm", "11:29"),
+            (11.499_99 / 24.0, "hh:mm", "11:30"),
             (0.999_997, "[h]:mm:ss", "24:00:00"),
             (46_000.0 + 11.0 / 24.0, "dd/mm/yyyy h:mm", "09/12/2025 11:00"),
         ] {

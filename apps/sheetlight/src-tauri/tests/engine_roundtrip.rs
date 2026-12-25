@@ -433,3 +433,49 @@ fn saving_to_a_missing_folder_fails_in_spanish_and_keeps_the_document() {
     assert!(!err.message.is_ascii() || err.message.contains("No se"), "Spanish message: {}", err.message);
     assert!(actor.info(info.doc).dirty, "a failed save keeps the document dirty");
 }
+
+/// A CSV without changes is saved byte for byte. With changes it keeps its encoding, unless there
+/// is something in it that the encoding does not have.
+#[test]
+fn csv_keeps_its_bytes_and_its_encoding() {
+    let dir = scratch_dir("csv-bytes");
+    let text = "código;importe;nombre\n00123;1,50;\"Muñoz\"\n2;2,00;Peña\n";
+    let utf16: Vec<u8> = std::iter::once(0xfeff).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    let latin: Vec<u8> = text.chars().map(|c| c as u8).collect();
+    let bom = |t: &str| [&[0xef, 0xbb, 0xbf], t.as_bytes()].concat();
+    for (name, bytes) in [("utf8", text.as_bytes().to_vec()), ("bom", bom(text)), ("utf16", utf16), ("latin", latin)] {
+        let actor = Actor::start();
+        let path = dir.join(format!("{name}.csv"));
+        std::fs::write(&path, &bytes).unwrap();
+        let info = actor.open(&path).unwrap();
+        let copy = dir.join(format!("{name}-copy.csv"));
+        actor.save_as(info.doc, &copy, SaveFormat::Csv);
+        assert_eq!(std::fs::read(&copy).unwrap(), bytes, "{name}: without changes");
+
+        actor.set(info.doc, info.active_sheet, 2, 2, "Güell €5");
+        actor.save_as(info.doc, &copy, SaveFormat::Csv);
+        let saved = std::fs::read(&copy).unwrap();
+        let want = "código;importe;nombre\r\n00123;1,5;Muñoz\r\n2;2;Güell €5\r\n";
+        let want: Vec<u8> = match name {
+            "utf8" => want.into(),
+            "bom" => bom(want),
+            "utf16" => std::iter::once(0xfeff).chain(want.encode_utf16()).flat_map(u16::to_le_bytes).collect(),
+            _ => want.chars().map(|c| if c == '€' { 0x80 } else { c as u8 }).collect(),
+        };
+        assert_eq!(saved, want, "{name}: with a change");
+
+        if name == "latin" {
+            actor.set(info.doc, info.active_sheet, 2, 2, "مرحبا");
+            actor.save_as(info.doc, &copy, SaveFormat::Csv);
+            assert_eq!(std::fs::read(&copy).unwrap(), bom("código;importe;nombre\r\n00123;1,5;Muñoz\r\n2;2;مرحبا\r\n"));
+        }
+        // The same from a workbook, once something has been done that only a workbook can.
+        let bold = StylePatch { bold: Some(true), ..StylePatch::default() };
+        actor.apply(info.doc, vec![EngineOp::SetStyle { sheet: info.active_sheet, ranges: vec![CellRange { r0: 0, c0: 0, r1: 0, c1: 2 }], patch: bold }]).unwrap();
+        actor.set(info.doc, info.active_sheet, 2, 2, "Güell €5");
+        actor.save_as(info.doc, &copy, SaveFormat::Csv);
+        let saved = std::fs::read(&copy).unwrap();
+        let want = if name == "latin" { bom("código;importe;nombre\r\n00123;1,5;Muñoz\r\n2;2;Güell €5\r\n") } else { want };
+        assert_eq!(saved, want, "{name}: from a workbook");
+    }
+}

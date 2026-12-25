@@ -55,6 +55,8 @@ pub struct Document {
     pub path: Option<String>,
     pub warnings: Vec<FidelityWarning>,
     pub csv: Option<CsvOptions>,
+    /// The file a CSV was read from, while nothing has been changed in the document.
+    pub untouched: Option<(String, (u64, std::time::SystemTime))>,
     pub original: Option<OriginalPackage>,
     pub dirty: bool,
     /// Set by the CSV store's sink until its `loadProgress { done }`.
@@ -149,38 +151,10 @@ pub fn write_atomic(path: &str, bytes: &[u8]) -> EngineResult<()> {
     Ok(())
 }
 
-/// Encodes UTF-8 text for a CSV file.
-fn encode_csv(text: &str, encoding: Option<&str>) -> Vec<u8> {
-    match encoding {
-        Some("utf-16le") => {
-            let mut out = vec![0xff, 0xfe];
-            for unit in text.encode_utf16() {
-                out.extend_from_slice(&unit.to_le_bytes());
-            }
-            out
-        }
-        Some("windows-1252") => text.chars().map(encode_1252).collect(),
-        // UTF-8 with BOM: Excel needs the BOM to read accents correctly.
-        _ => {
-            let mut out = vec![0xef, 0xbb, 0xbf];
-            out.extend_from_slice(text.as_bytes());
-            out
-        }
-    }
-}
-
-fn encode_1252(c: char) -> u8 {
-    const HIGH: [(char, u8); 27] = [
-        ('€', 0x80), ('‚', 0x82), ('ƒ', 0x83), ('„', 0x84), ('…', 0x85), ('†', 0x86), ('‡', 0x87), ('ˆ', 0x88),
-        ('‰', 0x89), ('Š', 0x8a), ('‹', 0x8b), ('Œ', 0x8c), ('Ž', 0x8e), ('‘', 0x91), ('’', 0x92), ('“', 0x93),
-        ('”', 0x94), ('•', 0x95), ('–', 0x96), ('—', 0x97), ('˜', 0x98), ('™', 0x99), ('š', 0x9a), ('›', 0x9b),
-        ('œ', 0x9c), ('ž', 0x9e), ('Ÿ', 0x9f),
-    ];
-    let code = c as u32;
-    if code < 0x80 || (0xa0..=0xff).contains(&code) {
-        return code as u8;
-    }
-    HIGH.iter().find(|(ch, _)| *ch == c).map(|(_, b)| *b).unwrap_or(b'?')
+/// Size and time of a file, to know whether it is still the one that was read.
+fn stamp(path: &str) -> Option<(u64, std::time::SystemTime)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
 }
 
 impl EngineState {
@@ -222,6 +196,7 @@ impl EngineState {
             path,
             warnings: Vec::new(),
             csv: None,
+            untouched: None,
             original: None,
             dirty: false,
             loading: Arc::new(AtomicBool::new(false)),
@@ -275,6 +250,7 @@ impl EngineState {
     }
 
     fn open_csv(&mut self, path: &str, options: &CsvOptions) -> EngineResult<DocumentInfo> {
+        let read = stamp(path);
         let id = self.reserve_id();
         let loading = Arc::new(AtomicBool::new(true));
         let sink = {
@@ -305,6 +281,7 @@ impl EngineState {
             path: Some(path.to_string()),
             warnings: Vec::new(),
             csv: Some(used),
+            untouched: read.map(|stamp| (path.to_string(), stamp)),
             original: None,
             dirty: false,
             loading,
@@ -342,15 +319,30 @@ impl EngineState {
                 let sheet = options.sheet.unwrap_or_else(|| backend.active_sheet());
                 let base = doc.csv.clone().unwrap_or_default();
                 let requested = options.csv.clone().unwrap_or_default();
-                let resolved = CsvOptions {
-                    delimiter: requested.delimiter.or(base.delimiter).or_else(|| Some(";".to_string())),
-                    encoding: requested.encoding.or(base.encoding).or_else(|| Some("utf-8".to_string())),
-                    decimal: requested.decimal.or(base.decimal).or_else(|| Some(",".to_string())),
+                let mut resolved = CsvOptions {
+                    delimiter: requested.delimiter.or(base.delimiter.clone()).or_else(|| Some(";".to_string())),
+                    encoding: requested.encoding.or(base.encoding.clone()).or_else(|| Some("utf-8-bom".to_string())),
+                    decimal: requested.decimal.or(base.decimal.clone()).or_else(|| Some(",".to_string())),
                 };
-                let mut text = Vec::new();
-                backend.write_csv(sheet, &mut text, &resolved)?;
-                let text = String::from_utf8_lossy(&text);
-                write_atomic(path, &encode_csv(&text, resolved.encoding.as_deref()))?;
+                // Without changes the file stays as it was, with its quotes and its zeros.
+                let same = doc.untouched.as_ref().filter(|(from, read)| resolved == base && stamp(from) == Some(*read));
+                let mut bytes = Vec::new();
+                if let Some((from, _)) = same {
+                    bytes = read_file(from)?;
+                } else {
+                    let written = backend.write_csv(sheet, &mut bytes, &resolved);
+                    if written.as_ref().is_err_and(|e| e.code == EngineErrorCode::Unsupported) {
+                        // There is a character that this encoding does not have. Better to change it
+                        // than to write a question mark in its place.
+                        bytes.clear();
+                        resolved.encoding = Some("utf-8-bom".to_string());
+                        backend.write_csv(sheet, &mut bytes, &resolved)?;
+                    } else {
+                        written?;
+                    }
+                }
+                write_atomic(path, &bytes)?;
+                drop(bytes);
                 // Everything but the values of one sheet is dropped.
                 let mut lost: Vec<FidelityFeature> = doc.warnings.iter().map(|w| w.feature).collect();
                 if let Backend::Workbook(wb) = &doc.backend {
@@ -362,6 +354,11 @@ impl EngineState {
                     lost.push(FidelityFeature::Other);
                 }
                 lost.dedup();
+                let doc = self.doc_mut(id)?;
+                if doc.csv.is_some() {
+                    doc.csv = Some(resolved);
+                }
+                doc.untouched = None;
                 lost
             }
         };
@@ -403,6 +400,7 @@ impl EngineState {
         let backend = workbook::import_workbook(imported, &name)?;
         doc.backend = Backend::Workbook(Box::new(backend));
         doc.dirty = true;
+        doc.untouched = None;
         let backend = doc.backend.get();
         let sheets = backend.sheets();
         let active_sheet = backend.active_sheet();
@@ -496,6 +494,7 @@ impl EngineState {
     fn finish(&mut self, id: DocumentId, outcome: ApplyOutcome, started: Instant, changed: bool) -> EngineResult<ApplyResult> {
         let doc = self.doc_mut(id)?;
         if changed {
+            doc.untouched = None;
             doc.dirty = true;
         }
         let backend = doc.backend.get();
@@ -839,6 +838,7 @@ mod tests {
             path: Some("ventas.csv".into()),
             warnings: Vec::new(),
             csv: Some(CsvOptions::default()),
+            untouched: None,
             original: None,
             dirty: false,
             loading: Arc::new(AtomicBool::new(false)),

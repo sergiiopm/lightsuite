@@ -195,14 +195,14 @@ pub fn decode_text(bytes: &[u8], encoding: Option<&str>) -> (String, &'static st
     match encoding {
         Some("utf-16le") => return (utf16(bytes.strip_prefix(&[0xff, 0xfe]).unwrap_or(bytes)), "utf-16le"),
         Some("windows-1252") => return (decode_1252(bytes), "windows-1252"),
-        Some("utf-8") => {
+        Some("utf-8" | "utf-8-bom") => {
             let data = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
-            return (String::from_utf8_lossy(data).into_owned(), "utf-8");
+            return (String::from_utf8_lossy(data).into_owned(), if data.len() < bytes.len() { "utf-8-bom" } else { "utf-8" });
         }
         _ => {}
     }
     if let Some(rest) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
-        return (String::from_utf8_lossy(rest).into_owned(), "utf-8");
+        return (String::from_utf8_lossy(rest).into_owned(), "utf-8-bom");
     }
     if let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) {
         return (utf16(rest), "utf-16le");
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn decodes_bom_and_1252() {
-        assert_eq!(decode_text(&[0xef, 0xbb, 0xbf, b'a'], None), ("a".to_string(), "utf-8"));
+        assert_eq!(decode_text(&[0xef, 0xbb, 0xbf, b'a'], None), ("a".to_string(), "utf-8-bom"));
         assert_eq!(decode_text(&[0xff, 0xfe, b'h', 0, b'i', 0], None).0, "hi");
         assert_eq!(decode_text(&[b'A', 0xf1, 0x80], None), ("Añ€".to_string(), "windows-1252"));
     }

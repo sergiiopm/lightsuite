@@ -94,14 +94,19 @@ impl CsvTarget {
         Ok(Self { enc, delim, decimal })
     }
 
-    /// Default target for workbooks saved as CSV (Spanish Excel: `;` + `,`).
-    #[allow(dead_code)] // For the workbook backend's `write_csv` (WS2).
+    /// Default target for workbooks saved as CSV (Spanish Excel: `;` + `,`, and the mark that tells
+    /// Excel it is UTF-8).
     pub fn for_workbook(options: &CsvOptions) -> EngineResult<Self> {
-        Self::resolve(options, Resolved { enc: Enc::Utf8Bom, delim: b';', decimal: b',' })
+        let detected = Resolved { enc: Enc::Utf8Bom, delim: b';', decimal: b',' };
+        // The same decimal mark and delimiter is no trouble: those numbers go in quotes.
+        let decimal = options.decimal.as_deref().and_then(|d| d.chars().next()).unwrap_or(',');
+        let target = Self::resolve(&CsvOptions { decimal: Some(if options.delimiter.as_deref() == Some(",") { "." } else { "," }.into()), ..options.clone() }, detected)?;
+        Ok(Self { decimal, ..target })
     }
 }
 
-/// Encodes UTF-8 text into the target encoding as it is written.
+/// Encodes UTF-8 text into the target encoding as it is written. A character that the encoding
+/// does not have is an `InvalidData` error.
 pub struct EncodedWriter<'a> {
     out: std::io::BufWriter<&'a mut dyn Write>,
     enc: Enc,
@@ -147,10 +152,9 @@ impl<'a> EncodedWriter<'a> {
                     let s = ch.encode_utf8(&mut buf);
                     let (bytes, _, unmappable) = encoding_rs::WINDOWS_1252.encode(s);
                     if unmappable {
-                        self.scratch.push(b'?');
-                    } else {
-                        self.scratch.extend_from_slice(&bytes);
+                        return Err(std::io::ErrorKind::InvalidData.into());
                     }
+                    self.scratch.extend_from_slice(&bytes);
                 }
                 self.out.write_all(&self.scratch)
             }
@@ -162,7 +166,10 @@ impl<'a> EncodedWriter<'a> {
     }
 }
 
-fn io(e: std::io::Error) -> EngineError {
+pub(crate) fn io(e: std::io::Error) -> EngineError {
+    if e.kind() == std::io::ErrorKind::InvalidData {
+        return EngineError::new(EngineErrorCode::Unsupported, "Hay caracteres que no existen en la codificación elegida.");
+    }
     EngineError::io(format!("No se pudo escribir el CSV: {e}"))
 }
 

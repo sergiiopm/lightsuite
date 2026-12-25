@@ -7,6 +7,7 @@
 
 mod clipboard;
 mod display;
+pub(crate) mod number_format;
 mod fill;
 mod formulas;
 mod functions;

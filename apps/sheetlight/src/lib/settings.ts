@@ -59,7 +59,7 @@ function defaultStorage(): SettingsStorage {
 }
 
 const DELIMITERS = new Set([",", ";", "\t", "|"]);
-const ENCODINGS = new Set(["utf-8", "utf-16le", "windows-1252"]);
+const ENCODINGS = new Set(["utf-8", "utf-8-bom", "utf-16le", "utf-16be", "windows-1252"]);
 
 function pick<T>(value: unknown, allowed: Set<unknown>, fallback: T): T {
   return allowed.has(value) ? (value as T) : fallback;

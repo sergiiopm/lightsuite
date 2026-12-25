@@ -21,8 +21,10 @@ export const CSV_DELIMITERS: ReadonlyArray<Choice<CsvDelimiter>> = [
 
 export const CSV_ENCODINGS: ReadonlyArray<Choice<CsvEncoding>> = [
   { value: "utf-8", label: "Unicode (UTF-8)" },
+  { value: "utf-8-bom", label: "Unicode con marca BOM (UTF-8)" },
   { value: "windows-1252", label: "Europeo occidental (Windows-1252)" },
   { value: "utf-16le", label: "Unicode (UTF-16)" },
+  { value: "utf-16be", label: "Unicode big-endian (UTF-16)" },
 ];
 
 export const CSV_DECIMALS: ReadonlyArray<Choice<CsvDecimal>> = [

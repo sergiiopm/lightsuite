@@ -2,6 +2,7 @@
 //! and allocation-free display formatting that matches the workbook engine
 //! (IronCalc's `General` and date formats rendered for the `es` locale).
 
+use crate::engine::workbook::number_format;
 use std::fmt::Write as _;
 
 /// Number format of a numeric cell. Kept tiny (`u8`) because it is stored per
@@ -495,35 +496,6 @@ pub fn civil_from_serial(serial: i64) -> (i32, u32, u32) {
 // Formatting
 // ---------------------------------------------------------------------------
 
-/// IronCalc's `General` rendering (see `formatter::format::format_number`),
-/// written into `out` without allocating. `decimal` replaces `.`.
-pub fn write_general(value: f64, decimal: char, out: &mut String) {
-    let start = out.len();
-    let abs = value.abs();
-    if (1.0e-8..1.0e+11).contains(&abs) {
-        let _ = write!(out, "{value:.9}");
-        let trimmed = out[start..].trim_end_matches('0').trim_end_matches('.').len();
-        out.truncate(start + trimmed);
-    } else if abs == 0.0 {
-        out.push('0');
-        return;
-    } else {
-        let exponent = abs.log10().floor();
-        let mantissa = value / 10.0_f64.powf(exponent);
-        let _ = write!(out, "{mantissa:.5}");
-        let trimmed = out[start..].trim_end_matches('0').trim_end_matches('.').len();
-        out.truncate(start + trimmed);
-        let sign = if exponent < 0.0 { '-' } else { '+' };
-        let _ = write!(out, "E{sign}{:02}", exponent.abs());
-    }
-    if decimal != '.' {
-        // Only ASCII in the buffer: replace in place.
-        if let Some(pos) = out[start..].find('.') {
-            out.replace_range(start + pos..start + pos + 1, decimal.encode_utf8(&mut [0; 4]));
-        }
-    }
-}
-
 fn push2(out: &mut String, v: u32) {
     out.push(char::from(b'0' + (v / 10 % 10) as u8));
     out.push(char::from(b'0' + (v % 10) as u8));
@@ -587,17 +559,8 @@ fn write_time(out: &mut String, precision: u8, h: u32, m: u32, s: u32) {
 /// Display string of a numeric cell for the es locale.
 pub fn write_number_display(value: f64, fmt: Fmt, out: &mut String) {
     match fmt {
-        Fmt::General => write_general(value, ',', out),
-        Fmt::Percent0 | Fmt::Percent2 => {
-            let locale = ironcalc_base::locale::get_locale("es").ok();
-            match locale {
-                Some(locale) => {
-                    let formatted = ironcalc_base::formatter::format::format_number(value, fmt.code(), locale);
-                    out.push_str(&formatted.text);
-                }
-                None => write_general(value * 100.0, ',', out),
-            }
-        }
+        Fmt::General => out.push_str(&number_format::general(value, number_format::ES)),
+        Fmt::Percent0 | Fmt::Percent2 => out.push_str(&number_format::of(fmt.code()).number(value, number_format::ES).0),
         _ => write_date_display(value, fmt, out),
     }
 }
@@ -617,37 +580,17 @@ pub const FALSE_DISPLAY: &str = "FALSO";
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ironcalc_base::formatter::format::format_number;
-    use ironcalc_base::locale::get_locale;
-
-    fn general(v: f64) -> String {
-        let mut s = String::new();
-        write_general(v, ',', &mut s);
-        s
-    }
-
     #[test]
-    fn general_matches_ironcalc_es() {
-        let es = get_locale("es").unwrap();
-        for v in [
-            0.0, 1.0, -1.0, 1234.56, -1234.56, 0.1 + 0.2, 1e-9, 1.5e-8, 123456789012.0, 1e15, -2.5e20, 1.234567891234,
-            99999999999.0, 1e11, 0.000123, 45678.0, 7.0 / 3.0, 1e-300, 1e300,
-        ] {
-            assert_eq!(general(v), format_number(v, "general", es).text, "value {v}");
-        }
-    }
-
-    #[test]
-    fn dates_match_ironcalc_es() {
-        let es = get_locale("es").unwrap();
+    fn dates_are_the_same_as_in_a_workbook() {
+        let shown = |serial, code| number_format::of(code).number(serial, number_format::ES).0;
         for serial in [61.0, 367.0, 45678.0, 2_958_465.0, 44_000.0] {
             let mut s = String::new();
             write_date_display(serial, Fmt::DateDmy, &mut s);
-            assert_eq!(s, format_number(serial, "dd/mm/yyyy", es).text);
+            assert_eq!(s, shown(serial, "dd/mm/yyyy"));
         }
         let mut s = String::new();
         write_date_display(45678.75, Fmt::DateTimeSecDmy, &mut s);
-        assert_eq!(s, format_number(45678.75, "dd/mm/yyyy hh:mm:ss", es).text);
+        assert_eq!(s, shown(45678.75, "dd/mm/yyyy hh:mm:ss"));
     }
 
     #[test]
