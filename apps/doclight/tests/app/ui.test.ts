@@ -11,7 +11,7 @@ beforeAll(async () => {
   ({ page, errors } = await session.open({ viewport: { width: 1000, height: 640 } }));
   await page.waitForSelector(".ui-tool");
 }, 60_000);
-afterAll(() => session.close());
+afterAll(() => session.close(), 60_000);
 
 const focused = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent || "");
 const menu = () => page.locator(".ui-pop:popover-open[role=menu]");

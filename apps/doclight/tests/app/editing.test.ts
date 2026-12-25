@@ -202,3 +202,21 @@ it.concurrent("changes theme, zoom, view and language", async ({ expect }) => {
   await page.keyboard.press("Control+l");
   expect(await app.dirty()).toBe(true);
 });
+
+it.concurrent("the page stays still when the first change appears and the last one goes", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  const place = async () => Math.round((await page.locator(".dl-sheet").first().boundingBox())!.x);
+  const before = await place();
+  await app.tool("Sugerir cambios").click();
+  await page.locator(".scroll .ProseMirror").first().focus();
+  await page.keyboard.type("Nuevo");
+  await page.locator(".fx-note").first().waitFor();
+  expect(await place()).toBe(before);
+  // And the note fits beside it.
+  const note = (await page.locator(".fx-note").first().boundingBox())!;
+  expect(note.x + note.width).toBeLessThanOrEqual(1440);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => page.locator(".fx-note").count()).toBe(0);
+  expect(await place()).toBe(before);
+  expect(errors).toEqual([]);
+});

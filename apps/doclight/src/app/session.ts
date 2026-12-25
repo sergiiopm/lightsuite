@@ -7,6 +7,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { backend, type DocxContent, type OpenedFile, type TextContent, type TextEncoding, type LineEnding } from "@/app/backend";
+import { keepPagePlace } from "@/app/page-room";
 import { prefs } from "@/app/prefs";
 import { createStore, sameShape } from "@/app/store";
 import {
@@ -212,6 +213,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
     },
     destroy() {
       target.story?.close();
+      release();
       editor.destroy();
       element.remove();
     },
@@ -275,6 +277,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
     },
   });
   (target as { editor: Editor }).editor = editor;
+  const release = keepPagePlace(element, holder);
   open.set(key, target);
   savedDoc = editor.state.doc;
   savedParts = getParts(editor.state);

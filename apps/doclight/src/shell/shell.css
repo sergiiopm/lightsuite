@@ -92,7 +92,7 @@ body {
 .color-letter i { width: 16px; height: 4px; display: block; }
 .where { color: var(--ink-3); padding: 0 8px 0 4px; }
 .tool-suggest { padding: 0 8px; }
-.tool-suggest:has(.ui-tool-text) { box-shadow: inset 0 0 0 1px var(--hair); padding: 0 10px 0 8px; margin-right: 4px; }
+.tool-suggest:has(.ui-tool-text) { padding: 0 10px 0 8px; margin-right: 4px; }
 .tool-search { color: var(--ink-2); gap: 10px; }
 .tool-search:has(kbd) { padding: 0 9px; }
 .more-tools { max-width: 420px; padding: 8px; }
@@ -167,7 +167,7 @@ body {
   text-align: left; cursor: pointer; border-radius: 6px;
 }
 .palette-list button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.palette-list [aria-selected="true"] { background: var(--hover); box-shadow: inset 3px 0 0 var(--ink); border-radius: 3px 6px 6px 3px; }
+.palette-list [aria-selected="true"] { background: var(--hover); }
 
 :is(.mark, .tab, .status button):focus-visible { outline: 2px solid var(--ink); }
 .tab:focus-within .tab-close { opacity: 1; }

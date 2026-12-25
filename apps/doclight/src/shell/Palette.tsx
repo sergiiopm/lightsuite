@@ -26,7 +26,13 @@ function nameOf({ id, label }: AppCommand): string {
   return id.startsWith("insert.") ? t("shell.insertThing", { name: text[0].toLocaleLowerCase() + text.slice(1) }) : text;
 }
 
-/** Better matches first: at the start, at the start of a word, anywhere. */
+/** 0 at the start, 1 at the start of a word, 2 inside one, 3 nowhere. */
+function place(text: string, part: string): number {
+  const at = text.indexOf(part);
+  return at === 0 ? 0 : at < 0 ? 3 : /\W/.test(text[at - 1]) ? 1 : 2;
+}
+
+/** Better matches first: everything as it was written, and then where the first word is. */
 function search(entries: Entry[], query: string, limit: number): Entry[] {
   const terms = fold(query).split(/\s+/).filter(Boolean);
   if (!terms.length) return entries.slice(0, limit);
@@ -35,8 +41,7 @@ function search(entries: Entry[], query: string, limit: number): Entry[] {
     const text = fold(entry.text);
     const words = `${text} ${fold(entry.words ?? "")}`;
     if (!terms.every((term) => words.includes(term))) continue;
-    const at = text.indexOf(terms[0]);
-    scored.push({ entry, score: at === 0 ? 0 : at > 0 && /\W/.test(text[at - 1]) ? 1 : at > 0 ? 2 : 3 });
+    scored.push({ entry, score: place(text, terms.join(" ")) * 4 + place(text, terms[0]) });
   }
   return scored.sort((a, b) => a.score - b.score).slice(0, limit).map(({ entry }) => entry);
 }

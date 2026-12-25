@@ -73,11 +73,12 @@ function useReorder() {
       const center = box.left + box.width / 2 + dx;
       now.to = boxes.reduce((found, other, index) => (index < from ? center < other.left + other.width / 2 && index < found ? index : found
         : index > from && center > other.left + other.width / 2 ? index : found), from);
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
       items.forEach((item, index) => {
         if (index === from) item.style.transform = `translateX(${dx}px)`;
         else {
           const shift = index > from && index <= now.to ? -box.width : index < from && index >= now.to ? box.width : 0;
-          item.style.transition = "transform 160ms cubic-bezier(.77, 0, .175, 1)";
+          item.style.transition = still ? "" : "transform 160ms cubic-bezier(.77, 0, .175, 1)";
           item.style.transform = shift ? `translateX(${shift}px)` : "";
         }
       });

@@ -75,9 +75,11 @@ Word compatibility is intentionally basic:
 
 ## Architecture
 
-- `src/editor` — Tiptap / ProseMirror editor
-- `src/files` — opening, saving and converting formats
-- `src/components` — user interface
+- `src/app` — open documents, files, commands, settings and languages
+- `src/editor/core` — Tiptap / ProseMirror editor
+- `src/layout` — pages on the screen and on paper
+- `src/features` — comments, changes, find, styles, equations and dialogs
+- `src/shell`, `src/ui` — user interface and its controls
 - `src-tauri` — native window, file associations and local file I/O
 
 ## License

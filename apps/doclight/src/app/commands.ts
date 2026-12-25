@@ -2,7 +2,7 @@
  * Every action of the app, in one place. The bar, the menus, the shortcuts and
  * the command palette all read from here, so none of them can drift apart.
  */
-import type { Editor } from "@tiptap/react";
+import type { Editor } from "@tiptap/core";
 import type { IconName } from "@/ui/icons";
 
 export interface CommandContext {

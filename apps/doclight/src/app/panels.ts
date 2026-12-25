@@ -1,6 +1,6 @@
 /** Dialogs and panels by name, so features can add theirs without touching the shell. */
 import type { ComponentType } from "react";
-import type { Editor } from "@tiptap/react";
+import type { Editor } from "@tiptap/core";
 
 export interface PanelProps<T = unknown> {
   editor: Editor;
