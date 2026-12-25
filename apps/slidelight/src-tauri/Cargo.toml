@@ -1,0 +1,66 @@
+[package]
+name = "slidelight"
+version = "0.0.1"
+description = "A light presentation editor for Windows"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[lib]
+name = "slidelight_lib"
+crate-type = ["rlib"]
+
+[[example]]
+name = "hidden"
+path = "../../doclight/src-tauri/examples/hidden.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+pptx = { path = "../../../crates/pptx" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+# The same versions Tauri uses, for what it does not cover.
+webview2-com = "0.38"
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_LibraryLoader",
+  "Win32_System_RestartManager",
+  "Win32_System_Threading",
+  "Win32_UI_Controls",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Only for the example `hidden`.
+[dev-dependencies]
+windows = { version = "0.61", features = ["Win32_Security", "Win32_System_StationsAndDesktops"] }
+
+# Disk is short on the machines this is built on.
+[profile.dev]
+debug = false
+incremental = false
+
+[profile.dev.package.pptx]
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+# A panic in the engine is an error in one tab, not the end of the app.
+panic = "unwind"
+strip = true
+
+[profile.release.package.pptx]
+opt-level = 3
