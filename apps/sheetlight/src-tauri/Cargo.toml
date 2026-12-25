@@ -25,8 +25,8 @@ base64 = "0.22"
 tauri-plugin-single-instance = "2"
 # Formula engine: our copy of IronCalc with corrections (docs/sheetlight/IRONCALC.md).
 # `test` is what gives the workbook with the results of the file, before working them out.
-ironcalc = { git = "https://github.com/sergiiopm/IronCalc", rev = "5980b0c175badec8acd71ce50210aebd14e2fe54", features = ["test"] }
-ironcalc_base = { git = "https://github.com/sergiiopm/IronCalc", rev = "5980b0c175badec8acd71ce50210aebd14e2fe54" }
+ironcalc = { git = "https://github.com/sergiiopm/IronCalc", rev = "f59f299080788ef10e91b40dec0b4e3fa2c0a039", features = ["test"] }
+ironcalc_base = { git = "https://github.com/sergiiopm/IronCalc", rev = "f59f299080788ef10e91b40dec0b4e3fa2c0a039" }
 # Files (WS3). zip: used by the xlsx fidelity layer (IronCalc links a newer one).
 # calamine: legacy .xls import only (LTO strips its
 # xlsx/ods readers). encoding_rs: CSV Windows-1252/UTF-16 decode+encode.

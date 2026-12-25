@@ -29,8 +29,8 @@ to go are the wrong values that come **without an error**, because nobody notice
 
 ## State
 
-25 December 2026. `Cargo.toml` points to the copy, commit `5980b0c175badec8acd71ce50210aebd14e2fe54`:
-IronCalc 0.9.1 (`119aada6`) and the 13 corrections below. Built from there, all the tests pass, and so
+25 December 2026. `Cargo.toml` points to the copy, commit `f59f299080788ef10e91b40dec0b4e3fa2c0a039`:
+IronCalc 0.9.1 (`119aada6`) and the 14 corrections below. Built from there, all the tests pass, and so
 do `qa.ps1 roundtrip` (28 of 28) and `edit` (223 pairs, none refused or repaired by Excel).
 
 The pull requests are not sent, and only the branch `sheetlight` is on GitHub: the branches `pr/…` are in
@@ -46,7 +46,7 @@ Different from Excel, with `qa.ps1 values`:
 |---|---|---|
 | 341ec87, the one before | 40 | 800 |
 | 0.9.1, `119aada6` | 28 | 452 |
-| The copy, `5980b0c1` | 17 | 111 |
+| The copy, `f59f2990` | 17 | 111 |
 
 Going from 341ec87 to 0.9.1 broke nothing: it needed small changes in seven files, and all the tests pass.
 
@@ -71,6 +71,7 @@ and passes the tests by itself.
 | 11 | `texts-as-numbers` | `VALUE("16:48")`, `"(5)"`, `"1 1/2"`, dates with names | no | 10 | ready |
 | 12 | `offset-rank-sheet` | `OFFSET` with negative sizes, `RANK`, `SHEET(ref)`, `CELL("address")` | no | 7 | ready |
 | 13 | `empty-cells` | `MIN(IF(…))`, `AVERAGE(IF(…))` skipped the empty cells | yes | 8 | ready |
+| 14 | `power-parentheses` | `2^3^2` was written `(2^3)^2`, and a long chain overflowed the stack | no | | ready |
 
 0.9.1 already corrected `CONVERT` of temperatures, `SECOND`, `AGGREGATE`, `AREAS`, unions and
 intersections, `LOOKUP(2,1/(…))`, `UPPER("ß")` and dates of 1900.
@@ -86,9 +87,7 @@ limit in the parser would turn the formula into an error. Two things were left:
 - Chains such as `----1` pass that limit up to 32 KB, and with 64 MB of stack about 32,000 levels
   brought the app down, with the old engine and with ours. The stack is now 256 MB (`ENGINE_STACK`).
 - The engine wrote `2^3^2` as `(2^3)^2`, so a long chain of powers became nested parentheses. It is
-  corrected in the local branch `power-parentheses` of the clone, commit `f59f2990`, on top of
-  `sheetlight`. **To do:** publish it and change the `rev`. Until then `tests/hostile.rs` of the
-  fixes overflows with `1^1^1…` in a debug build, and not with the engine optimized.
+  corrected in the copy (number 14).
 
 ## Speed
 
