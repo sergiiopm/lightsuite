@@ -145,8 +145,9 @@ describe("SessionManager: dirty state, save and close", () => {
     files.savePath = "C:\\x.xlsx";
     await manager.confirmPending("save");
     expect(manager.sessions).not.toContain(session);
-    // Always one workbook open.
-    expect(manager.sessions).toHaveLength(1);
+    // Without workbooks the window shows how to open one.
+    expect(manager.sessions).toHaveLength(0);
+    expect(manager.active).toBeNull();
   });
 
   it("walks every unsaved workbook before closing the window", async () => {

@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ChartSeries, ChartSpec, ChartType, RangeValues, SheetMeta, WorkbookEngine } from "@/engine/contract";
 import type { CellRange, DocumentId, SheetId } from "@/engine/types";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { t } from "@/app/i18n";
+import { Dialog, IconButton, Select, TextField } from "@/ui";
+import { OkCancel, Radios } from "@/shell/dialogs/parts";
 import { ChartPreview } from "@/charts/ChartPreview";
 import { resolveChartData, type ChartData, type ChartLook } from "@/charts/data";
 import { inferSeries, type SeriesOrientation } from "@/charts/infer";
@@ -37,23 +36,8 @@ export interface ChartDialogProps {
   readonly onSubmit: (fields: ChartDraftFields, source: { sheet: SheetId; range: CellRange } | null) => void;
 }
 
-const LEGEND_OPTIONS: ReadonlyArray<{ value: ChartSpec["legend"]; label: string }> = [
-  { value: "none", label: "Ninguna" },
-  { value: "right", label: "Derecha" },
-  { value: "bottom", label: "Abajo" },
-  { value: "top", label: "Arriba" },
-  { value: "left", label: "Izquierda" },
-];
-
-const COMBO_OPTIONS: ReadonlyArray<{ value: ChartType | ""; label: string }> = [
-  { value: "", label: "Igual que el gráfico" },
-  { value: "column", label: "Columnas" },
-  { value: "line", label: "Líneas" },
-  { value: "area", label: "Áreas" },
-];
-
-const selectClass =
-  "flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+const LEGENDS = { none: "chart.legendNone", right: "chart.legendRight", bottom: "chart.legendBottom", top: "chart.legendTop", left: "chart.legendLeft" } as const;
+const COMBOS = { "": "chart.sameType", column: "chart.comboColumn", line: "chart.comboLine", area: "chart.comboArea" } as const;
 
 interface FormState {
   variant: ChartVariant;
@@ -69,7 +53,7 @@ function sheetNameOf(sheets: ReadonlyArray<SheetMeta>, id: SheetId): string {
 }
 
 function defaultTitle(series: ReadonlyArray<ChartSeries>): string {
-  return series.length === 1 ? "" : "Título del gráfico";
+  return series.length === 1 ? "" : t("chart.title");
 }
 
 export function ChartDialog({ engine, doc, sheet, sheets, request, onCancel, onSubmit }: ChartDialogProps) {
@@ -104,7 +88,7 @@ export function ChartDialog({ engine, doc, sheet, sheets, request, onCancel, onS
     const timer = window.setTimeout(async () => {
       const areas = resolveRef(rangeText, sheets, sheet);
       if (!areas || areas.length !== 1) {
-        setRangeError("Escriba un rango válido, por ejemplo A1:C13.");
+        setRangeError(t("chart.rangeError"));
         setSource(null);
         return;
       }
@@ -115,7 +99,7 @@ export function ChartDialog({ engine, doc, sheet, sheets, request, onCancel, onS
         setRangeError(null);
         setSource({ sheet: area.sheet, range: area.range, values });
       } catch {
-        if (!cancelled) setRangeError("No se pudo leer el rango.");
+        if (!cancelled) setRangeError(t("chart.rangeUnread"));
       }
     }, 150);
     return () => {
@@ -215,183 +199,81 @@ export function ChartDialog({ engine, doc, sheet, sheets, request, onCancel, onS
   };
 
   const thumbData = data ?? SAMPLE_DATA;
-  const axisLabels = isScatter
-    ? { x: "Título del eje X", y: "Título del eje Y" }
-    : { x: "Título del eje de categorías", y: "Título del eje de valores" };
+  const pick = (variant: ChartVariant) => setForm((f) => ({ ...f, variant, legend: isPieLike(variant.type) && f.legend === "none" ? "bottom" : f.legend }));
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent
-        data-chart-ui=""
-        className="max-h-[92vh] max-w-[880px] overflow-y-auto"
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && canSubmit) {
-            e.preventDefault();
-            submit();
-          }
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{isInsert ? "Crear gráfico" : "Editar gráfico"}</DialogTitle>
-          <DialogDescription>Elija el tipo de gráfico, los datos y los títulos.</DialogDescription>
-        </DialogHeader>
-
-        <div role="radiogroup" aria-label="Tipo de gráfico" className="grid grid-cols-7 gap-1.5">
-          {CHART_VARIANTS.map((v) => {
-            const active = v.id === form.variant.id;
+    <div data-chart-ui="">
+      <Dialog title={t(isInsert ? "chart.create" : "chart.edit")} width={860} onClose={onCancel} onSubmit={submit}
+        footer={<OkCancel onClose={onCancel} ok={isInsert ? t("chart.createButton") : undefined} disabled={!canSubmit} />}>
+        <div role="radiogroup" aria-label={t("chart.type")} className="chart-types" onKeyDown={(event) => {
+          const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[event.key];
+          if (!step) return;
+          event.preventDefault();
+          const at = (CHART_VARIANTS.findIndex(({ id }) => id === form.variant.id) + step + CHART_VARIANTS.length) % CHART_VARIANTS.length;
+          pick(CHART_VARIANTS[at]);
+          event.currentTarget.querySelectorAll<HTMLElement>("[role=radio]")[at].focus();
+        }}>
+          {CHART_VARIANTS.map((variant) => {
+            const active = variant.id === form.variant.id;
             return (
-              <button
-                key={v.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                title={v.label}
-                onClick={() => setForm((f) => ({ ...f, variant: v, legend: isPieLike(v.type) && f.legend === "none" ? "bottom" : f.legend }))}
-                className={cn(
-                  "flex flex-col items-center gap-1 rounded-md border p-1 text-[11px] leading-tight transition-colors",
-                  active ? "border-brand bg-brand/10 ring-1 ring-brand" : "border-border hover:bg-accent",
-                )}
-              >
-                <ChartPreview
-                  look={{ type: v.type, grouping: v.grouping, title: null, legend: "none", xAxisTitle: null, yAxisTitle: null }}
-                  data={retypeData(thumbData, v.type)}
-                  width={92}
-                  height={56}
-                  compact
-                  className="overflow-hidden rounded-sm"
-                />
-                <span className="line-clamp-2 h-7 text-center text-muted-foreground">{v.label}</span>
+              <button key={variant.id} type="button" role="radio" aria-checked={active} tabIndex={active ? 0 : -1} data-autofocus={active ? "" : undefined} onClick={() => pick(variant)}>
+                <ChartPreview look={{ type: variant.type, grouping: variant.grouping, title: null, legend: "none", xAxisTitle: null, yAxisTitle: null }}
+                  data={retypeData(thumbData, variant.type)} width={92} height={56} compact />
+                <span>{variant.label}</span>
               </button>
             );
           })}
         </div>
-
-        <div className="grid grid-cols-[440px_1fr] gap-4">
-          <div className="flex flex-col gap-2">
-            <div className="overflow-hidden rounded-md border bg-white">
-              <ChartPreview look={previewLook} data={data} width={438} height={270} />
-            </div>
-            {form.series.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                No hay series numéricas en el rango. Seleccione celdas con números (y, opcionalmente, rótulos).
-              </p>
-            )}
+        <div className="chart-page">
+          <div className="stack">
+            <ChartPreview look={previewLook} data={data} width={438} height={270} className="chart-preview" />
+            {form.series.length === 0 && <p className="ui-note">{t("chart.noSeries")}</p>}
           </div>
-
-          <div className="flex flex-col gap-3 text-sm">
+          <div className="stack">
             {isInsert && (
-              <div className="flex flex-col gap-1">
-                <label htmlFor="chart-range" className="text-xs font-medium">
-                  Rango de datos
-                </label>
-                <Input id="chart-range" value={rangeText} onChange={(e) => setRangeText(e.target.value)} spellCheck={false} />
-                {rangeError && <p className="text-xs text-destructive">{rangeError}</p>}
-                <div className="flex items-center gap-3 pt-1 text-xs" role="radiogroup" aria-label="Series en">
-                  <span className="text-muted-foreground">Series en:</span>
-                  {(["cols", "rows"] as const).map((o) => (
-                    <label key={o} className="flex items-center gap-1">
-                      <input type="radio" name="chart-orientation" checked={orientation === o} onChange={() => setOrientation(o)} />
-                      {o === "cols" ? "Columnas" : "Filas"}
-                    </label>
-                  ))}
+              <>
+                <TextField label={t("chart.range")} value={rangeText} onChange={setRangeText} error={rangeError} />
+                <div className="series-in">
+                  <span className="field-name">{t("chart.seriesIn")}</span>
+                  <Radios<SeriesOrientation> inline label={t("chart.seriesIn")} value={orientation ?? "cols"} onChange={setOrientation} options={[{ value: "cols", label: t("chart.columns") }, { value: "rows", label: t("chart.rows") }]} />
                 </div>
-              </div>
+              </>
             )}
-
-            <div className="flex flex-col gap-1">
-              <label htmlFor="chart-title" className="text-xs font-medium">
-                Título del gráfico
-              </label>
-              <Input
-                id="chart-title"
-                value={form.title}
-                placeholder={data?.series.length === 1 ? data.series[0].name : "Sin título"}
-                onChange={(e) => {
-                  setTitleTouched(true);
-                  setForm((f) => ({ ...f, title: e.target.value }));
-                }}
-              />
+            <div className="pair">
+              <TextField label={t("chart.title")} value={form.title} placeholder={data?.series.length === 1 ? data.series[0].name : t("chart.untitled")} onChange={(title) => {
+                setTitleTouched(true);
+                setForm((f) => ({ ...f, title }));
+              }} />
+              <Select label={t("chart.legend")} value={form.legend} options={(Object.keys(LEGENDS) as (keyof typeof LEGENDS)[]).map((value) => ({ value, label: t(LEGENDS[value]) }))}
+                onChange={(legend) => setForm((f) => ({ ...f, legend }))} />
+              {!pie && (
+                <>
+                  <TextField label={t(isScatter ? "chart.xTitle" : "chart.categoryTitle")} value={form.xAxisTitle} onChange={(xAxisTitle) => setForm((f) => ({ ...f, xAxisTitle }))} />
+                  <TextField label={t(isScatter ? "chart.yTitle" : "chart.valueTitle")} value={form.yAxisTitle} onChange={(yAxisTitle) => setForm((f) => ({ ...f, yAxisTitle }))} />
+                </>
+              )}
             </div>
-
-            <div className="flex flex-col gap-1">
-              <label htmlFor="chart-legend" className="text-xs font-medium">
-                Leyenda
-              </label>
-              <select
-                id="chart-legend"
-                className={selectClass}
-                value={form.legend}
-                onChange={(e) => setForm((f) => ({ ...f, legend: e.target.value as ChartSpec["legend"] }))}
-              >
-                {LEGEND_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {!pie && (
-              <div className="grid grid-cols-2 gap-2">
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="chart-x-title" className="text-xs font-medium">
-                    {axisLabels.x}
-                  </label>
-                  <Input id="chart-x-title" value={form.xAxisTitle} onChange={(e) => setForm((f) => ({ ...f, xAxisTitle: e.target.value }))} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="chart-y-title" className="text-xs font-medium">
-                    {axisLabels.y}
-                  </label>
-                  <Input id="chart-y-title" value={form.yAxisTitle} onChange={(e) => setForm((f) => ({ ...f, yAxisTitle: e.target.value }))} />
-                </div>
-              </div>
-            )}
-
             {form.series.length > 0 && (
-              <div className="flex flex-col gap-1">
-                <span className="text-xs font-medium">Series</span>
-                <ul className="flex max-h-44 flex-col gap-1 overflow-y-auto pr-1">
-                  {form.series.map((s, i) => {
-                    const resolvedName = data?.series[i]?.name ?? s.name ?? `Serie${i + 1}`;
-                    const color = normalizeColor(s.color) ?? paletteColor(i);
+              <div className="ui-field">
+                <span className="field-name">{t("chart.series")}</span>
+                <ul className="series">
+                  {form.series.map((series, index) => {
+                    const n = index + 1;
+                    const name = data?.series[index]?.name ?? series.name ?? t("chart.seriesName", { n });
                     return (
-                      <li key={i} className="flex items-center gap-1.5" title={s.valuesRef}>
+                      <li key={index} title={series.valuesRef}>
                         {!pie && (
-                          <input
-                            type="color"
-                            aria-label={`Color de ${resolvedName}`}
-                            value={color.toLowerCase()}
-                            onChange={(e) => updateSeries(i, { color: e.target.value.toUpperCase() })}
-                            className="h-7 w-8 shrink-0 cursor-pointer rounded border border-input bg-background p-0.5"
-                          />
+                          <input type="color" className="color-sample" aria-label={t("chart.colorOf", { name })} value={(normalizeColor(series.color) ?? paletteColor(index)).toLowerCase()}
+                            onChange={(event) => updateSeries(index, { color: event.target.value.toUpperCase() })} />
                         )}
-                        <Input
-                          aria-label={`Nombre de la serie ${i + 1}`}
-                          value={s.nameRef ? resolvedName : (s.name ?? "")}
-                          placeholder={`Serie${i + 1}`}
-                          onChange={(e) => updateSeries(i, { nameRef: null, name: e.target.value || null })}
-                          className="h-7"
-                        />
+                        <TextField aria-label={t("chart.seriesNameOf", { n })} value={series.nameRef ? name : (series.name ?? "")} placeholder={t("chart.seriesName", { n })}
+                          onChange={(text) => updateSeries(index, { nameRef: null, name: text || null })} />
                         {canCombo && form.series.length > 1 && (
-                          <select
-                            aria-label={`Tipo de la serie ${i + 1}`}
-                            className={cn(selectClass, "h-7 w-36 shrink-0 text-xs")}
-                            value={s.chartType && s.chartType !== form.variant.type ? s.chartType : ""}
-                            onChange={(e) => updateSeries(i, { chartType: (e.target.value || null) as ChartType | null })}
-                          >
-                            {COMBO_OPTIONS.map((o) => (
-                              <option key={o.value} value={o.value}>
-                                {o.label}
-                              </option>
-                            ))}
-                          </select>
+                          <Select aria-label={t("chart.seriesTypeOf", { n })} value={(series.chartType && series.chartType !== form.variant.type ? series.chartType : "") as keyof typeof COMBOS}
+                            options={(Object.keys(COMBOS) as (keyof typeof COMBOS)[]).map((value) => ({ value, label: t(COMBOS[value]) }))}
+                            onChange={(type) => updateSeries(index, { chartType: (type || null) as ChartType | null })} />
                         )}
-                        {!pie && s.color && (
-                          <Button type="button" variant="ghost" size="sm" className="h-7 px-1.5" onClick={() => updateSeries(i, { color: null })}>
-                            Auto
-                          </Button>
-                        )}
+                        {!pie && series.color && <IconButton icon="undo" label={t("chart.autoColor")} onClick={() => updateSeries(index, { color: null })} />}
                       </li>
                     );
                   })}
@@ -400,16 +282,7 @@ export function ChartDialog({ engine, doc, sheet, sheets, request, onCancel, onS
             )}
           </div>
         </div>
-
-        <DialogFooter>
-          <Button type="button" variant="ghost" onClick={onCancel}>
-            Cancelar
-          </Button>
-          <Button type="button" onClick={submit} disabled={!canSubmit}>
-            {isInsert ? "Crear" : "Aceptar"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </Dialog>
+    </div>
   );
 }

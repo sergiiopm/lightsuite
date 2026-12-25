@@ -29,6 +29,8 @@ async function destroyWindow(): Promise<void> {
 }
 
 export function getAppController(): Promise<AppController> {
+  // The headers of the grid are painted once with their font, not twice.
+  const font = Promise.all([document.fonts.load("500 11px 'Schibsted Grotesk'"), document.fonts.load("650 11px 'Schibsted Grotesk'")]).catch(() => undefined);
   controllerPromise ??= getEngine().then(async (engine) => {
     const controller = new AppController({
       engine,
@@ -39,7 +41,7 @@ export function getAppController(): Promise<AppController> {
     });
     registerShellCommands(controller);
     installCharts(controller);
-    await controller.manager.ensureOne();
+    await Promise.all([controller.manager.ensureOne(), font]);
     return controller;
   });
   return controllerPromise;

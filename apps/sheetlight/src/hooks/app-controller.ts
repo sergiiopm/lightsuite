@@ -137,7 +137,7 @@ export class AppController {
   readonly renamingSheet = createStore<SheetId | null>(null);
   /** Last colors / border used by the split buttons. */
   readonly lastFontColor = createStore("#c00000");
-  readonly lastFill = createStore("#ffff00");
+  readonly lastFill = createStore("#d9d9d9");
   readonly lastBorder = createStore<BorderChoice>({ preset: "bottom", style: "thin", color: "#000000" });
 
   private readonly refreshDelay: number;

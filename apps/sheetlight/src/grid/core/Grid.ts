@@ -165,7 +165,7 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
 
   private watchAppTheme(): void {
     const obs = new MutationObserver(() => this.setTheme(currentAppTheme()));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     this.cleanups.push(() => obs.disconnect());
   }
 

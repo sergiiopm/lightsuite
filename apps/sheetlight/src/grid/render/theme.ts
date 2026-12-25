@@ -1,7 +1,7 @@
 /**
  * Visual constants of the grid. Sizes are CSS px at zoom 100% unless noted.
- * Colors are concrete (canvas needs them); they follow the app palette in
- * `src/index.css` (zinc neutrals + the green `--brand` accent).
+ * Colors are concrete (canvas needs them): the neutral ones of the suite, in
+ * `ui/tokens.css` of Doclight. The selection is ink, never an accent.
  */
 export interface GridTheme {
   readonly name: "light" | "dark";
@@ -39,80 +39,80 @@ export interface GridTheme {
 }
 
 const FONT = 'Calibri, Carlito, "Segoe UI", sans-serif';
-const HEADER_FONT = '"Segoe UI", system-ui, sans-serif';
+const HEADER_FONT = '"Schibsted Grotesk", "Segoe UI", sans-serif';
 
 export const LIGHT_THEME: GridTheme = {
   name: "light",
   background: "#ffffff",
-  gridline: "#e1e1e3",
-  placeholder: "#f4f4f5",
-  headerBg: "#f4f4f5",
-  headerText: "#52525b",
-  headerLine: "#d4d4d8",
+  gridline: "#e6e7e9",
+  placeholder: "#f0f1f2",
+  headerBg: "#f7f7f8",
+  headerText: "#5b5e63",
+  headerLine: "#d9dbde",
   headerFont: HEADER_FONT,
   headerFontSizePx: 11,
   headerHeight: 20,
-  hiddenMarker: "#71717b",
-  frozenLine: "#a1a1aa",
+  hiddenMarker: "#5b5e63",
+  frozenLine: "#9a9ea5",
   defaultFontFamily: FONT,
   defaultFontSizePt: 11,
   defaultTextColor: "#000000",
   cellPaddingX: 3,
   cellPaddingY: 2,
-  selectionFill: "rgba(37, 152, 77, 0.12)",
-  selectionBorder: "#1f8a45",
-  headerSelectedBg: "#d6eedd",
-  headerSelectedText: "#14532d",
-  headerSelectedLine: "#1f8a45",
-  headerAllSelectedBg: "#c3e6cd",
+  selectionFill: "rgba(23, 24, 26, 0.08)",
+  selectionBorder: "#17181a",
+  headerSelectedBg: "#dcdee1",
+  headerSelectedText: "#17181a",
+  headerSelectedLine: "#17181a",
+  headerAllSelectedBg: "#cfd1d5",
   fillHandleRing: "#ffffff",
-  fillPreview: "#71717b",
-  resizeGuide: "#1f8a45",
-  marquee: "#1f8a45",
+  fillPreview: "#5b5e63",
+  resizeGuide: "#17181a",
+  marquee: "#17181a",
   filterButtonBg: "#ffffff",
-  filterButtonBorder: "#a1a1aa",
-  filterButtonGlyph: "#3f3f46",
-  filterActiveGlyph: "#1f8a45",
+  filterButtonBorder: "#9a9ea5",
+  filterButtonGlyph: "#5b5e63",
+  filterActiveGlyph: "#17181a",
   overlayHostBg: "transparent",
 };
 
 export const DARK_THEME: GridTheme = {
   name: "dark",
-  background: "#1c1c1f",
-  gridline: "#323236",
-  placeholder: "#26262a",
-  headerBg: "#232327",
-  headerText: "#a1a1aa",
-  headerLine: "#3a3a3f",
+  background: "#1f2124",
+  gridline: "#2e3035",
+  placeholder: "#26282c",
+  headerBg: "#1a1b1e",
+  headerText: "#a7abb2",
+  headerLine: "#33363b",
   headerFont: HEADER_FONT,
   headerFontSizePx: 11,
   headerHeight: 20,
-  hiddenMarker: "#a1a1aa",
-  frozenLine: "#6b6b73",
+  hiddenMarker: "#a7abb2",
+  frozenLine: "#6b6f76",
   defaultFontFamily: FONT,
   defaultFontSizePt: 11,
-  defaultTextColor: "#ececee",
+  defaultTextColor: "#eeeff1",
   cellPaddingX: 3,
   cellPaddingY: 2,
-  selectionFill: "rgba(83, 190, 112, 0.18)",
-  selectionBorder: "#53be70",
-  headerSelectedBg: "#22402c",
-  headerSelectedText: "#b7ebc5",
-  headerSelectedLine: "#53be70",
-  headerAllSelectedBg: "#2a5236",
-  fillHandleRing: "#1c1c1f",
-  fillPreview: "#a1a1aa",
-  resizeGuide: "#53be70",
-  marquee: "#53be70",
-  filterButtonBg: "#2a2a2e",
-  filterButtonBorder: "#5a5a61",
-  filterButtonGlyph: "#d4d4d8",
-  filterActiveGlyph: "#53be70",
+  selectionFill: "rgba(238, 239, 241, 0.12)",
+  selectionBorder: "#eeeff1",
+  headerSelectedBg: "#3b3e44",
+  headerSelectedText: "#eeeff1",
+  headerSelectedLine: "#eeeff1",
+  headerAllSelectedBg: "#4a4e55",
+  fillHandleRing: "#1f2124",
+  fillPreview: "#a7abb2",
+  resizeGuide: "#eeeff1",
+  marquee: "#eeeff1",
+  filterButtonBg: "#26282c",
+  filterButtonBorder: "#6b6f76",
+  filterButtonGlyph: "#a7abb2",
+  filterActiveGlyph: "#eeeff1",
   overlayHostBg: "transparent",
 };
 
-/** Theme matching the app (`dark` class on `<html>`, see `src/lib/theme.ts`). */
+/** Theme matching the app (`data-theme` on `<html>`, see `src/lib/theme.ts`). */
 export function currentAppTheme(): GridTheme {
   if (typeof document === "undefined") return LIGHT_THEME;
-  return document.documentElement.classList.contains("dark") ? DARK_THEME : LIGHT_THEME;
+  return document.documentElement.dataset.theme === "dark" ? DARK_THEME : LIGHT_THEME;
 }

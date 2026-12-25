@@ -32,8 +32,8 @@
 import { t } from "@/app/i18n";
 
 export { CellEditor, DEFAULT_CELL_FONT_FAMILY, DEFAULT_CELL_FONT_SIZE_PT, type CellEditorProps } from "@/editor/CellEditor";
-export { FormulaBar, type FormulaBarProps } from "@/editor/FormulaBar";
-export { NameBox, type NameBoxProps } from "@/editor/NameBox";
+export { FormulaBar } from "@/editor/FormulaBar";
+export { NameBox } from "@/editor/NameBox";
 export {
   EditSession,
   MAX_FILL_CELLS,

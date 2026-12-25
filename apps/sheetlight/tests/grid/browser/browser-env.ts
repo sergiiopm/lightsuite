@@ -13,6 +13,7 @@ import type { ViteDevServer } from "vite";
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../..");
+const doclight = path.resolve(repo, "../doclight/src");
 
 function candidates(): string[] {
   const out: string[] = [];
@@ -57,8 +58,15 @@ export async function startBrowserEnv(executablePath: string): Promise<BrowserEn
     configFile: false,
     root: here,
     logLevel: "error",
-    resolve: { alias: { "@": path.join(repo, "src") } },
-    server: { port: 0, host: "127.0.0.1", strictPort: false, fs: { allow: [repo] }, hmr: false, watch: null },
+    resolve: {
+      alias: [
+        { find: "@/ui/icons", replacement: path.join(repo, "src/shell/icons.ts") },
+        { find: "@/ui", replacement: path.join(doclight, "ui") },
+        { find: "@/app", replacement: path.join(doclight, "app") },
+        { find: "@", replacement: path.join(repo, "src") },
+      ],
+    },
+    server: { port: 0, host: "127.0.0.1", strictPort: false, fs: { allow: [repo, doclight] }, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   await server.listen();

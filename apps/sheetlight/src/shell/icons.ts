@@ -28,6 +28,7 @@ export const ICONS = {
   collapse: { s: "M5 12H15L10 7Z" },
   pencil: { h: "M2.5 17.5H17.5", s: "M12.5 2 16 5.5 7 14.5H3.5V11Z" },
   copy: { h: "M6.5 2.5H17.5V13.5H6.5Z", s: "M2 6H4V16H14V18H2Z" },
+  painter: { h: "M17.5 5.5H19.5V9.5H10.5V11", s: "M3 3H17V8H3ZM9 11H12V18H9Z" },
   trash: { h: "M4.5 7V17.5H15.5V7M8.5 9.5V15M11.5 9.5V15", s: "M7 2H13V4H17V6H3V4H7Z" },
 } satisfies Record<string, IconShape>;
 

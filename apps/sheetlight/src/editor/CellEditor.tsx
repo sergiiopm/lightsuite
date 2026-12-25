@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { t } from "@/app/i18n";
 import type { CellStyle } from "@/engine/contract";
 import type { GridHandle } from "@/grid/api";
 import { EditErrorDialog, EditorPopups } from "@/editor/EditorPopups";
@@ -126,16 +127,15 @@ export function CellEditor({ session, grid, defaultFontFamily = DEFAULT_CELL_FON
     <>
       <div
         ref={boxRef}
-        className="z-40 overflow-hidden border-2 border-[#217346] shadow-sm"
+        className="cell-editor"
         style={{
           ...boxStyle,
-          background: style.fill ?? "var(--background)",
-          color: style.color ?? "var(--foreground)",
+          background: style.fill ?? "var(--paper)",
+          color: style.color ?? (style.fill ? "#000" : "var(--ink)"),
           font,
           lineHeight: `${lineHeight}px`,
           textAlign,
           textDecoration: decoration || undefined,
-          boxSizing: "border-box",
         }}
         data-sheetlight-editor=""
       >
@@ -145,8 +145,7 @@ export function CellEditor({ session, grid, defaultFontFamily = DEFAULT_CELL_FON
           state={state}
           surface="cell"
           wrap={wrap}
-          ariaLabel="Editor de celda"
-          className="h-full w-full"
+          ariaLabel={t("ed.cellEditor")}
           style={{ padding: `${PAD_Y}px ${PAD_X - 2}px` }}
         />
       </div>

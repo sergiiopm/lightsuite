@@ -9,6 +9,8 @@ import { onChartInsertRequest, type ChartInsertRequest } from "@/charts/commands
 import { ChartLayerController } from "@/charts/controller";
 import { anchorNextTo } from "@/charts/geometry";
 import { currentRegion, trimEmpty } from "@/charts/infer";
+import { CHART_VARIANTS, variantOf } from "@/charts/variants";
+import type { SelectedChart } from "@/hooks/chart-integration";
 
 export interface ChartLayerProps {
   readonly engine: WorkbookEngine;
@@ -18,6 +20,8 @@ export interface ChartLayerProps {
   readonly readOnly?: boolean;
   /** Optional sink for user-facing errors (Spanish). */
   readonly onError?: (message: string) => void;
+  /** The chart that has the selection, for the bar. */
+  readonly onSelect?: (chart: SelectedChart | null) => void;
 }
 
 type DialogState = { request: ChartDialogInsert | ChartDialogEdit; sheets: ReadonlyArray<SheetMeta> };
@@ -53,12 +57,14 @@ async function sourceBlock(engine: WorkbookEngine, doc: DocumentId, sheet: Sheet
  * with the grid's handle; it renders nothing in React except the chart dialog
  * and context menu (chart elements live in `grid.getOverlayHost()`).
  */
-export function ChartLayer({ engine, doc, sheet, grid, readOnly = false, onError }: ChartLayerProps) {
+export function ChartLayer({ engine, doc, sheet, grid, readOnly = false, onError, onSelect }: ChartLayerProps) {
   const controllerRef = useRef<ChartLayerController | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
 
   const openEdit = useCallback(async (chart: ChartSpec) => {
     const sheets = controllerRef.current?.getSheets() ?? (await engine.getDocumentInfo(doc)).sheets;
@@ -77,12 +83,29 @@ export function ChartLayer({ engine, doc, sheet, grid, readOnly = false, onError
         onEdit: (chart) => void openEdit(chart),
         onContextMenu: (chart, x, y) => setMenu({ chart, x, y }),
         onError: (message) => onErrorRef.current?.(message),
+        onSelectionChange: (id) => onSelectRef.current?.(id === null ? null : {
+          get variant() {
+            const chart = controller.getChart(id);
+            return chart ? variantOf(chart.type, chart.grouping).id : null;
+          },
+          edit: () => {
+            const chart = controller.getChart(id);
+            if (chart) void openEdit(chart);
+          },
+          setVariant: (variant) => {
+            const to = CHART_VARIANTS.find((item) => item.id === variant);
+            if (to) void controller.changeType(id, to.type, to.grouping);
+          },
+          copyImage: () => void controller.copyAsImage(id),
+          remove: () => void controller.deleteChart(id),
+        }),
       },
     });
     controllerRef.current = controller;
     controller.start();
     return () => {
       controller.dispose();
+      onSelectRef.current?.(null);
       if (controllerRef.current === controller) controllerRef.current = null;
       setMenu(null);
     };

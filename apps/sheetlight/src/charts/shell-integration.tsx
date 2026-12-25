@@ -2,7 +2,7 @@ import { t } from "@/app/i18n";
 import { useMemo, useRef } from "react";
 import type { WorkbookEngine } from "@/engine/contract";
 import type { AppController } from "@/hooks/app-controller";
-import type { ChartLayerProps as ShellChartLayerProps, ShellApply } from "@/hooks/chart-integration";
+import type { ChartLayerProps as ShellChartLayerProps, SelectedChart, ShellApply } from "@/hooks/chart-integration";
 import { ChartLayer } from "@/charts/ChartLayer";
 import { requestChartInsert } from "@/charts/commands";
 
@@ -27,18 +27,24 @@ function shellEngine(engine: WorkbookEngine, apply: ShellApply): WorkbookEngine 
   });
 }
 
-function ShellChartLayer({ engine, doc, sheet, grid, apply }: ShellChartLayerProps) {
+interface Sinks { onError(message: string): void; onSelect(chart: SelectedChart | null): void }
+
+function ShellChartLayer({ engine, doc, sheet, grid, apply, ...sinks }: ShellChartLayerProps & Sinks) {
   // The shell passes a fresh `apply` each render; keep the engine view stable
   // so the layer does not rebuild its controller.
   const applyRef = useRef(apply);
   applyRef.current = apply;
   const proxied = useMemo(() => shellEngine(engine, (ops) => applyRef.current(ops)), [engine]);
-  return <ChartLayer engine={proxied} doc={doc} sheet={sheet} grid={grid} />;
+  return <ChartLayer engine={proxied} doc={doc} sheet={sheet} grid={grid} {...sinks} />;
 }
 
 /** Plugs charts into the shell: overlay layer and "Insertar > Gráfico". */
 export function installCharts(controller: AppController): void {
-  controller.charts.setLayer(ShellChartLayer);
+  const sinks: Sinks = {
+    onError: (message) => controller.notify(message, "error"),
+    onSelect: (chart) => controller.charts.selected.set(chart),
+  };
+  controller.charts.setLayer((props) => <ShellChartLayer {...props} {...sinks} />);
   controller.charts.setInsertHandler(({ doc, sheet, selection }) => {
     if (!requestChartInsert({ doc, sheet, ranges: selection.ranges, active: selection.active })) {
       controller.notify(t("chart.notHere"), "info");

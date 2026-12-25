@@ -1,6 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import type { EditState, EditSession, EditSurface } from "@/editor/session";
-import { cn } from "@/lib/utils";
 
 /**
  * A textarea bound to the edit session. For formulas it renders the text
@@ -75,12 +74,12 @@ export const EditorTextarea = forwardRef<EditorTextareaHandle, EditorTextareaPro
   };
 
   return (
-    <div className={cn("relative min-w-0", className)} style={style} data-sheetlight-editor="">
+    <div className={`edit-text ${className ?? ""}`} style={style} data-sheetlight-editor="">
       {colored && (
         <div
           ref={mirrorRef}
           aria-hidden
-          className="pointer-events-none absolute inset-0 overflow-hidden"
+          className="edit-mirror"
           style={{ ...textStyle, padding: "inherit", font: "inherit", lineHeight: "inherit", textAlign: "inherit", letterSpacing: "inherit" }}
         >
           {mirror}
@@ -96,7 +95,6 @@ export const EditorTextarea = forwardRef<EditorTextareaHandle, EditorTextareaPro
         rows={rows ?? 1}
         readOnly={readOnly || (!editing && onIdleFocus === undefined)}
         value={value}
-        className="relative block h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 outline-none"
         style={{
           ...textStyle,
           font: "inherit",
@@ -143,8 +141,8 @@ export const EditorTextarea = forwardRef<EditorTextareaHandle, EditorTextareaPro
             keyCode: e.keyCode,
           });
           if (handled) e.preventDefault();
-          // Keys typed in the editor never reach the grid or global shortcuts.
-          e.stopPropagation();
+          // What is typed never reaches the grid. Shortcuts of the window (save, palette, areas) do.
+          if (handled || !(e.ctrlKey || e.metaKey || e.key === "F6")) e.stopPropagation();
         }}
       />
     </div>
@@ -165,7 +163,7 @@ function renderTokens(state: EditState): ReactNode[] {
       );
     } else if (t.type === "string") {
       out.push(
-        <span key={t.start} className="text-[#a3480f] dark:text-[#e8a06b]">
+        <span key={t.start} className="edit-string">
           {t.text}
         </span>,
       );

@@ -165,7 +165,7 @@ export class SessionManager {
     }
   }
 
-  /** Makes sure at least one workbook is open (start-up, after closing the last tab). */
+  /** Makes sure at least one workbook is open (start-up). */
   async ensureOne(): Promise<void> {
     if (this.sessions.length === 0) await this.newWorkbook();
   }
@@ -330,7 +330,6 @@ export class SessionManager {
     this.state.set({ sessions: remaining, activeId: nextActive });
     session.grid = null;
     await this.engine.closeDocument(session.doc).catch(() => undefined);
-    await this.ensureOne();
   }
 
   /**
