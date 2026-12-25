@@ -1,7 +1,7 @@
 /* What Slidelight adds to the window of the suite. Looks and measures from docs/slidelight/design. */
 :root { --rule: color-mix(in srgb, var(--ink) 18%, transparent); }
 body { user-select: none; }
-.work { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); container: work / size; }
+.work { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); container: work / size; }
 .work[data-side] { grid-template-columns: 236px minmax(0, 1fr); }
 .work[data-side][data-scripted] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
 .work:not([data-side]) > :is(.script, .thumbs, .side) { display: none; }

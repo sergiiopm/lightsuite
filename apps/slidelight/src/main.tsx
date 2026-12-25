@@ -15,6 +15,7 @@ import "~/words/commands";
 import "~/looks/commands";
 import "~/present/commands";
 import "~/print/commands";
+import "~/comments/commands";
 import { decks } from "~/app/session";
 import { leave } from "~/present/show";
 import { installKeys } from "~/shell/keys";

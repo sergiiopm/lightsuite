@@ -7,6 +7,7 @@ use drawing::{error, geometry, ns, package, xml};
 
 mod arrange;
 mod clip;
+mod comments;
 mod compose;
 mod deck;
 mod find;
@@ -28,6 +29,7 @@ mod text;
 
 pub use arrange::{End, Kind, ShapeView, Shift, Stack, To};
 pub use clip::Clip;
+pub use comments::Remark;
 pub use deck::Deck;
 pub use drawing::fonts::{local_faces, office_faces, office_font};
 pub use error::{Error, Result};

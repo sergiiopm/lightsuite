@@ -391,6 +391,10 @@ impl Store {
         lock(&self.get(id).ok()?.session).deck().media(part)
     }
 
+    pub fn remarks(&self, id: &str) -> Result<Vec<(u32, Vec<pptx::Remark>)>> {
+        Ok(lock(&self.get(id)?.session).deck().remarks()?)
+    }
+
     /// Slide by slide, as `lacks`.
     pub fn reels(&self, id: &str) -> Result<Vec<ReelAt>> {
         let mut all = Vec::new();

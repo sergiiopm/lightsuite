@@ -230,6 +230,13 @@ pub async fn deck_reels(id: String, store: Documents<'_>) -> Result<Vec<ReelAt>>
     work(move || store.reels(&id)).await
 }
 
+/// The comments of the slides that have any.
+#[tauri::command]
+pub async fn deck_remarks(id: String, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.remarks(&id)?)).await
+}
+
 #[tauri::command]
 pub async fn save_snapshot(id: String, title: String, store: Documents<'_>) -> Result<()> {
     let store = store.inner().clone();

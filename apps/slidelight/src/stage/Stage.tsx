@@ -9,6 +9,7 @@ import { slideGaps } from "~/order/script";
 import { header, headersOf, moveSlides } from "~/order/sections";
 import type { Section } from "~/app/model";
 import { Live } from "./live";
+import { Marks } from "~/comments/Marks";
 
 /** A drawing that React only gives a place to. */
 export function Frame({ html, size }: { html: string; size: readonly [number, number] }) {
@@ -137,7 +138,7 @@ export function Stage({ deck }: { deck: Deck }) {
   return (
     <div className="show" onPointerDown={(event) => { if (event.target === event.currentTarget) deck.pick(null); }}>
       <div className="show-in" style={{ ["--ratio" as string]: w / h }}>
-        <div className="show-live" ref={place} hidden={failed} />
+        <div className="show-live" ref={place} hidden={failed}><Marks deck={deck} /></div>
         {failed && <p className="show-failed" style={{ aspectRatio: `${w} / ${h}` }}>{t("stage.failed")}</p>}
         {deck.scripted ? <Compositions deck={deck} /> : <Notes deck={deck} />}
       </div>
