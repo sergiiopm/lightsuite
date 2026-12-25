@@ -35,7 +35,7 @@ function AppMenu() {
           <MenuSeparator />
           <CommandItem id="file.print" />
           <MenuSeparator />
-          <CommandItem id="show.start" /><CommandItem id="show.here" />
+          <CommandItem id="show.start" /><CommandItem id="show.here" /><CommandItem id="show.script" />
         </>
       )}
     </Menu>

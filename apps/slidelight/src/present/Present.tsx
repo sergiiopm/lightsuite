@@ -6,6 +6,7 @@ import { Button } from "@/ui";
 import { plain } from "~/app/model";
 import { Picture } from "~/stage/drawing";
 import { blankTo, ended } from "./run";
+import { isStill } from "./motion";
 import { leave, presenting, type Show, type ShowView } from "./show";
 import { shyPointer, Surface } from "./surface";
 
@@ -94,6 +95,7 @@ function Presenter({ show, state: { run, frame, next, screens } }: { show: Show;
   const { deck } = show;
   const roll = useRef<HTMLDivElement>(null);
   const over = ended(run);
+  const still = isStill(deck.slides.get(run.order[run.at]));
   const current = run.order[Math.min(run.at, run.order.length - 1)];
   // What is said now is always at the same height, so the eyes do not travel.
   useLayoutEffect(() => {
@@ -113,6 +115,7 @@ function Presenter({ show, state: { run, frame, next, screens } }: { show: Show;
         <Clock show={show} />
         <span className="present-where">{over ? t("stage.end") : t("app.slide", { at: run.at + 1, total: run.order.length })}</span>
         {!screens?.audience && <span className="present-alone">{t("show.alone")}</span>}
+        {still && !over && <span className="present-alone">{t("show.still")}</span>}
         <i />
         <Button aria-pressed={run.blank === "black"} data-tip={`${t("show.blankTip")} (B)`} onClick={() => show.move(blankTo(run, "black"))}>{t("show.blank")}</Button>
         {screens?.audience ? <Button onClick={() => show.swap()}>{t("show.swap")}</Button> : <Button data-tip={`${t("show.slide")} (V)`} onClick={() => show.toggleView()}>{t("show.slide")}</Button>}

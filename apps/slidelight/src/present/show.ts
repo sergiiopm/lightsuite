@@ -21,6 +21,10 @@ export interface ShowView {
   screens: Screens | null;
 }
 
+/** The windows go back to their places before the next presentation takes them: both at once, the last to end would win. */
+let ending: Promise<unknown> = Promise.resolve();
+const endWindows = (): void => void (ending = backend.showEnd().catch(() => undefined));
+
 export class Show {
   readonly state;
   readonly started = createStore(Date.now());
@@ -46,11 +50,13 @@ export class Show {
     void this.draw();
     let screens: Screens | null = null;
     try {
+      await ending;
+      if (this.over) return;
       screens = await backend.showStart();
     } catch {
       // In its window it can also be presented.
     }
-    if (this.over) return void backend.showEnd().catch(() => undefined);
+    if (this.over) return endWindows();
     if (screens) await this.arrange(screens);
     else this.set({ view: this.script ? "script" : "slide" });
   }
@@ -131,17 +137,19 @@ export class Show {
     const before = this.state.get().run;
     if (run === before) return;
     this.set({ run });
-    if (run.at !== before.at || run.blank !== before.blank) void this.draw();
+    // Only going on, as in PowerPoint: whoever goes back or looks for a slide wants to see it now.
+    if (run.at !== before.at || run.blank !== before.blank) void this.draw(!before.blank && run.order[run.at] === following(before));
   }
-  private async draw(): Promise<void> {
+  private async draw(on = false): Promise<void> {
     const turn = ++this.turn;
     const { run } = this.state.get();
     const last = ended(run);
     const html = last ? "" : await this.deck.draw(run.order[run.at]).catch(() => "");
     if (turn !== this.turn || this.over) return;
     const frame: Frame = { number: run.at + 1, html, blank: run.blank, end: last ? [t("stage.end"), t("stage.ended")] : null };
-    this.set({ frame });
-    this.tell({ type: "frame", frame });
+    const pass = on && !last ? this.deck.slides.get(run.order[run.at])?.transition : undefined;
+    this.set({ frame: { ...frame, pass } });
+    this.tell({ type: "frame", frame: { ...frame, pass } });
     const id = following(run);
     const next = id === null ? null : await this.deck.draw(id).catch(() => "");
     if (turn !== this.turn || this.over) return;
@@ -152,7 +160,7 @@ export class Show {
     this.over = true;
     this.stops.forEach((stop) => stop());
     this.line.close();
-    void backend.showEnd().catch(() => undefined);
+    endWindows();
   }
 }
 

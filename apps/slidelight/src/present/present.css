@@ -8,7 +8,8 @@
 .present-all { height: 100%; }
 .surface { position: relative; height: 100%; overflow: hidden; display: grid; place-items: center; }
 .surface > * { grid-area: 1 / 1; }
-.surface > .slide { width: min(100vw, 100vh * var(--ratio)); }
+.scene { width: min(100vw, 100vh * var(--ratio)); aspect-ratio: var(--ratio); display: grid; overflow: hidden; }
+.scene > .slide { grid-area: 1 / 1; min-width: 0; }
 .surface[data-blank="black"]::after, .surface[data-blank="white"]::after { content: ""; position: absolute; inset: 0; background: #000; }
 .surface[data-blank="white"]::after { background: #fff; }
 .present-end { text-align: center; font-size: 15px; line-height: 1.6; }
@@ -52,3 +53,5 @@
   .present-roll p { font-size: 28px; }
   .present-alone { display: none; }
 }
+@media (max-width: 860px) { .tool-search kbd { display: none; } }
+.present-more { min-width: 22px; padding: 0; margin-left: -2px; }

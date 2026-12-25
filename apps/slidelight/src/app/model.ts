@@ -32,6 +32,10 @@ export interface Theme { colors: string[]; fonts: [string, string] }
 export interface LayoutView { part: string; name: string }
 
 export interface Thing { id: number; nth: number; kind: string; name: string }
+/** The ones that are made here. `other` is one that only PowerPoint plays. */
+export type Passing = "none" | "fade" | "push";
+/** `dir`: where the slides of a push go. */
+export interface Transition { kind: Passing | "other"; dir: "l" | "r" | "u" | "d"; ms: number }
 export interface SlideInfo {
   id: number;
   /** Changes whenever the slide is drawn in another way. */
@@ -49,6 +53,10 @@ export interface SlideInfo {
   pictures: PictureInfo[];
   /** Passed over when presenting. */
   hidden: boolean;
+  /** How it comes in. */
+  transition: Transition;
+  /** Something of it moves in PowerPoint, and here it is shown at once. */
+  animated: boolean;
 }
 export interface Changed {
   order: number[];
@@ -108,7 +116,9 @@ export type Edit =
   | { type: "layout"; slide: number; layout: string }
   | { type: "theme"; theme: Theme }
   | { type: "delete"; slide: number }
-  | { type: "hide"; slide: number; on: boolean };
+  | { type: "hide"; slide: number; on: boolean }
+  /** Slides with a transition of others keep it. */
+  | { type: "transition"; slides: number[]; kind: Passing };
 export interface Fitted { id: number; nth: number; scale: number; less: number }
 
 export const plain = (runs: readonly Run[]): string => runs.map(({ text }) => text).join("");

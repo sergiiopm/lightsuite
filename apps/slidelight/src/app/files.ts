@@ -5,6 +5,7 @@ import { formatDate, t } from "@/app/i18n";
 import { ask, askAbout, dismiss, dismissTag, notify } from "@/app/messages";
 import { BackendError, backend, describeError, type OpenedDeck, type Recovery } from "./backend";
 import { takeDropped } from "~/looks/pictures";
+import { tellStill } from "~/present/motion";
 import type { Deck } from "./deck";
 import { activate, activeDeck, addDeck, allDecks, decks, edited, getDeck, removeDeck } from "./session";
 
@@ -35,6 +36,7 @@ function show(file: OpenedDeck, title = file.name ? titleOf(file.name) : untitle
       actions: [{ label: t("files.saveAs"), run: () => void saveAs(deck) }],
     });
   }
+  tellStill(deck);
   focus(deck);
   return deck;
 }

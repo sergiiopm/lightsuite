@@ -125,23 +125,24 @@ fn close_audience(app: &AppHandle) {
 }
 
 /// Looks at the screens until the presentation ends. The computer does not go to sleep meanwhile.
-fn watch(app: AppHandle, turn: u64) {
+/// `told`: what the page knows, so that nothing that changes from then on is missed.
+fn watch(app: AppHandle, turn: u64, told: Screens) {
     std::thread::spawn(move || {
         unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) };
-        let mut last = look(&app).ok();
+        let mut last = told;
         while known(&app).turn.load(Ordering::SeqCst) == turn {
             std::thread::sleep(LOOK);
             let Ok(now) = look(&app) else { continue };
             if known(&app).turn.load(Ordering::SeqCst) != turn {
                 break;
             }
-            if last.as_ref().is_some_and(|l| l.list == now.list && l.own == now.own) {
+            if last.list == now.list && last.own == now.own {
                 continue;
             }
-            settle(&app, last.as_ref(), &now);
+            settle(&app, &last, &now);
             if let Ok(now) = look(&app) {
                 let _ = app.emit("screens-changed", &now);
-                last = Some(now);
+                last = now;
             }
         }
         unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
@@ -149,7 +150,7 @@ fn watch(app: AppHandle, turn: u64) {
 }
 
 /// Both windows after a change of the screens. Windows moves the ones whose screen is gone.
-fn settle(app: &AppHandle, before: Option<&Screens>, now: &Screens) {
+fn settle(app: &AppHandle, before: &Screens, now: &Screens) {
     let find = |screens: &Screens, name: &str| screens.list.iter().find(|s| s.name == name).cloned();
     let audience = known(app).places().audience.clone();
     if let Some(had) = audience {
@@ -165,7 +166,7 @@ fn settle(app: &AppHandle, before: Option<&Screens>, now: &Screens) {
         }
     }
     let own = find(now, &now.own);
-    if own != before.and_then(|b| find(b, &b.own)) {
+    if own != find(before, &before.own) {
         if let (Some(screen), Ok(window)) = (own, main(app)) {
             let _ = cover(&window, &screen);
         }
@@ -190,7 +191,7 @@ pub async fn show_start(app: AppHandle) -> Result<Screens> {
     let _ = app.run_on_main_thread(snap::remove);
     window.set_fullscreen(true).map_err(Error::unknown)?;
     let screens = look(&app)?;
-    watch(inner, turn);
+    watch(inner, turn, screens.clone());
     Ok(screens)
 }
 
