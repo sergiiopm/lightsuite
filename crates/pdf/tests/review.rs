@@ -491,12 +491,13 @@ fn drawn(w: usize, h: usize, ink: impl Fn(usize, usize) -> bool) -> Vec<u8> {
 
 #[test]
 fn f14_a_fax_keeps_its_lines_and_a_gray_of_dots_its_dots() {
-    // 600 by 300 for each inch, with thick strokes. The lines are as many as before.
-    let fax = drawn(2500, 1250, |x, y| (x + y / 20 * 7919 % 977) % 47 < 14 && y % 20 < 13);
+    // 600 by 300 for each inch, with thick strokes here and there. The lines are as many as before.
+    let word = |x: usize, y: usize| (x / 30 * 7919 + y / 30 * 104_729) % 97 < 40;
+    let fax = drawn(2500, 1250, |x, y| word(x, y) && x % 30 < 14 && y % 15 < 9);
     assert_eq!(width_and_height(&reduce(&fax, None, MEDIUM).unwrap().bytes), (1250, 1250));
     let dots = drawn(2500, 2500, |x, y| (x + y) % 2 == 0 && x > 500 && y > 500);
     assert_eq!(width_and_height(&reduce(&dots, None, MEDIUM).unwrap().bytes), (2500, 2500));
-    let strokes = drawn(2500, 2500, |x, y| (x + y / 40 * 7919 % 977) % 47 < 14 && y % 40 < 30);
+    let strokes = drawn(2500, 2500, |x, y| word(x, y) && x % 30 < 14 && y % 30 < 18);
     assert_eq!(width_and_height(&reduce(&strokes, None, MEDIUM).unwrap().bytes), (1250, 1250));
 }
 
