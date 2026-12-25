@@ -64,6 +64,8 @@ export async function place(exe) {
           assert.fail("the app did not start");
         }
         await new Promise((resolve) => setTimeout(resolve, 100));
+        // Playwright does not notice a page that comes back from a crash.
+        if (i % 10 === 9) browser = void browser?.close().catch(() => {});
       }
       return browser.contexts()[0].pages()[0];
     };

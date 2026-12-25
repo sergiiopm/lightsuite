@@ -12,6 +12,7 @@
 //! - `answer <path>`: writes the path in the file dialog and accepts it.
 //! - `dismiss`: closes the open dialog.
 //! - `run <file>`: starts the app again with a file, and waits for it to end.
+//! - `twin <folder>|<file>`: the same, with another way to write its data folder.
 //! - `restart`: kills the app and starts it again at once, with no file. Answers its `pid <n>`.
 //!
 //! The app is killed when the input ends.
@@ -173,6 +174,19 @@ fn main() -> windows::core::Result<()> {
         if let Some(file) = line.strip_prefix("run ") {
             let ended = start(&place, &exe, [file.to_string()].into_iter())
                 .map(|p| unsafe { WaitForSingleObject(p.hProcess, 20_000) } == WAIT_OBJECT_0);
+            println!("{}", ended.unwrap_or(false));
+            continue;
+        }
+        if let Some((folder, file)) = line.strip_prefix("twin ").and_then(|l| l.split_once('|')) {
+            const DATA: &str = "DOCLIGHT_DATA_DIR";
+            let before = std::env::var_os(DATA).unwrap_or_default();
+            std::env::set_var(DATA, folder);
+            let ended = start(&place, &exe, [file.to_string()].into_iter()).map(|p| unsafe {
+                let ended = WaitForSingleObject(p.hProcess, 20_000) == WAIT_OBJECT_0;
+                let _ = TerminateProcess(p.hProcess, 1);
+                ended
+            });
+            std::env::set_var(DATA, before);
             println!("{}", ended.unwrap_or(false));
             continue;
         }

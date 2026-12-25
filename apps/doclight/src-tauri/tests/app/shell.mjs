@@ -6,8 +6,7 @@
  *   node src-tauri/tests/app/shell.mjs  from apps/doclight
  */
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFile } from "node:child_process";
 import { cp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -168,7 +167,7 @@ async function output() {
       await t.stop();
       const next = await open(at);
       await next.page.locator("dialog[open] button").last().click();
-      await isTab(next, "doc");
+      await until(async () => /^doc \(\w+\)$/.test(await next.tab()), "not recovered");
       assert((await next.text.textContent()).includes("Sin guardar") && (await next.dirty()));
       return next;
     },
@@ -294,12 +293,8 @@ async function twins() {
   const failed = await run("twins", {
     async "hands its files over, however the folder is written"(t) {
       const other = `${path.dirname(at.data)}\\.\\DATA\\`;
-      const env = { ...process.env, DOCLIGHT_DATA_DIR: other };
-      const second = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [exe, at.file("notes.md")], { env, stdio: ["pipe", "pipe", "inherit"] });
-      const pid = Number(String((await once(second.stdout, "data"))[0]).split(" ")[1]);
-      await until(() => !alive(pid), "both are running");
+      assert.equal(await t.ask(`twin ${other}|${at.file("notes.md")}`), "true", "both were running");
       await isTab(t, "notes.md").catch(() => isTab(t, "notes"));
-      second.stdin.end();
     },
   }, await open(at));
   await at.clean();
@@ -325,14 +320,14 @@ async function panic() {
       await t.page.locator(".notice, .notices > *").first().waitFor();
       assert(alive(t.pid) && (await t.dirty()));
       assert.deepEqual(await readFile(at.file("two.docx")), before);
-      await t.page.locator(".tab", { hasText: "one" }).click();
+      await t.page.locator(".tab-name", { hasText: "one" }).click();
       await isTab(t, "one");
       await t.text.locator("p").first().click();
       await t.page.keyboard.type("Sigue ");
       await t.page.keyboard.press("Control+s");
       await isClean(t);
       // And the one that failed can be saved once it has nothing to fail for.
-      await t.page.locator(".tab", { hasText: "two" }).click();
+      await t.page.locator(".tab-name", { hasText: "two" }).click();
       await isTab(t, "two");
       await t.page.keyboard.press("Control+z");
       await t.page.keyboard.type("Bien ");
