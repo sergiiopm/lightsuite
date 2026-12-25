@@ -5,7 +5,7 @@ use std::io::Cursor;
 
 use ironcalc::export::save_xlsx_to_writer;
 use ironcalc_base::formatter::dates::{serial_to_date, ymd_to_serial};
-use ironcalc_base::types::{Cell, DateSystem, Workbook};
+use ironcalc_base::types::{Cell, DateSystem, Styles, Workbook};
 use ironcalc_base::Model;
 
 use super::display::RawValue;
@@ -16,6 +16,7 @@ use crate::engine::types::*;
 use crate::xlsx_package::package::Package;
 use crate::xlsx_package::patch::styles::mark;
 use crate::xlsx_package::patch::without_data_tables;
+use crate::xlsx_package::xml;
 
 /// Model locale: `en` keeps formulas in en-US syntax (`,` separates arguments).
 pub const MODEL_LOCALE: &str = "en";
@@ -68,6 +69,7 @@ pub fn load_with(pkg: &Package, name: &str, dates_from_1904: bool, look: impl Fn
     let readable = without_data_tables(pkg);
     let pkg = readable.as_ref().unwrap_or(pkg);
     let mut workbook = super::read::workbook(pkg, name)?;
+    say_switches_off(pkg, &mut workbook.styles);
     mark(&mut workbook.styles);
     workbook.settings.date_system = DATES;
     if dates_from_1904 {
@@ -79,6 +81,45 @@ pub fn load_with(pkg: &Package, name: &str, dates_from_1904: bool, look: impl Fn
     let mut model = Model::from_workbook(workbook, MODEL_LANGUAGE).map_err(parse_error)?;
     model.evaluate();
     Ok(model)
+}
+
+/// The importer takes `<i val="0"/>` for an italic. Excel writes it in the format of nearly every
+/// rule, and others in the fonts of the cells.
+fn say_switches_off(pkg: &Package, styles: &mut Styles) {
+    let Some(text) = pkg.text("xl/styles.xml") else { return };
+    let elems = xml::elements(&text);
+    let list = |name: &str| elems.iter().find(|e| e.local() == name).map(|list| xml::children(&elems, list).collect::<Vec<_>>()).unwrap_or_default();
+    let off = |font: &xml::Elem<'_>| -> Vec<String> {
+        let is_off = |e: &&xml::Elem<'_>| e.attr("val").is_some_and(|v| matches!(&*v, "0" | "false" | "none"));
+        xml::children(&elems, font).filter(is_off).map(|e| e.local().to_owned()).collect()
+    };
+    let fonts = list("fonts");
+    if fonts.len() == styles.fonts.len() {
+        for (font, e) in styles.fonts.iter_mut().zip(fonts) {
+            for name in off(e) {
+                match name.as_str() {
+                    "b" => font.b = false,
+                    "i" => font.i = false,
+                    "u" => font.u = false,
+                    "strike" => font.strike = false,
+                    _ => {}
+                }
+            }
+        }
+    }
+    // After the ones of the file come those that the sheets have inside.
+    for (format, e) in styles.dxfs.iter_mut().zip(list("dxfs")) {
+        let Some(font) = &mut format.font else { continue };
+        for name in xml::children(&elems, e).filter(|e| e.local() == "font").flat_map(off) {
+            match name.as_str() {
+                "b" => font.b = Some(false),
+                "i" => font.i = Some(false),
+                "u" => font.u = Some(false),
+                "strike" => font.strike = Some(false),
+                _ => {}
+            }
+        }
+    }
 }
 
 fn move_dates(workbook: &mut Workbook) {
