@@ -16,7 +16,9 @@ import { withLastParagraph, withRtfPictures } from "../convert/word-html";
 import { markdownToDocument } from "../convert/markdown";
 import { blocksToText, textToBlocks } from "../convert/text";
 import { getParts, nextId, setPart } from "../parts";
-import { maxObjectWidth, sectionIdAt } from "../commands/insert";
+import { maxObjectWidth } from "../commands/insert";
+import { isTied, mapMedia, mediaOf, moveMedia } from "../media";
+import { sectionsOf, withInherited } from "../plugins/sections";
 import { EMU_PER_PX } from "../units";
 
 export const SLICE_MIME = "application/x-doclight+json";
@@ -36,6 +38,8 @@ export interface ClipboardOptions {
   addMedia?: (image: Blob) => Promise<MediaInfo>;
   /** Copies an image from another open document. */
   transferMedia?: (mediaId: string, fromDocument: string) => Promise<MediaInfo | null>;
+  /** Pieces that stayed out because they only work in the document they come from. */
+  onNotPasted?: (count: number) => void;
   /** Address to use in copied HTML, usually a data URL already in memory. */
   copyMediaUrl?: (mediaId: string) => string | null;
 }
@@ -54,16 +58,6 @@ interface Payload {
 }
 
 const AREAS = ["headers", "footers"] as const;
-const KINDS = ["default", "first", "even"] as const;
-/** The headers that a section shows, with those it takes from the ones before it. */
-function withInherited(section: Section, before: Section[]): Section {
-  const inherited = (area: (typeof AREAS)[number]) => Object.assign({}, ...before.map((one) => one[area]), section[area]) as Section["headers"];
-  return { ...section, headers: inherited("headers"), footers: inherited("footers") };
-}
-/** All the sections in the order of the text. */
-const sectionsOf = (doc: PmNode, parts: DocumentParts): Section[] =>
-  [...doc.children.map((node) => node.attrs.sectionId as string | null), parts.finalSectionId].flatMap((id) => (id && parts.sections[id]) || []);
-
 function walk(nodes: NodeJson[], visit: (node: NodeJson) => void) {
   for (const node of nodes) {
     visit(node);
@@ -226,36 +220,12 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
       const raw = section.raw?.replace(/<w:printerSettings\b[^>]*?(?:\/>|>.*?<\/w:printerSettings>)/gs, "");
       builder.set(["sections", own], { ...section, id: own, headers, footers, ...(raw && { raw }), dirty: true });
     }
-    keepHeaders(state, builder, [...sections.values()]);
   }
   const content = adopt(payload.content);
   const fragment = Fragment.fromJSON(state.schema, content);
   const probe = Slice.maxOpen(fragment);
   const slice = new Slice(fragment, Math.min(payload.openStart, probe.openStart), Math.min(payload.openEnd, probe.openEnd));
   return { slice, patches: builder.patches, content };
-}
-
-/** The section it is pasted in would now take the headers of the pasted ones, so it keeps its own by name. */
-function keepHeaders(state: EditorState, builder: PartsBuilder, pasted: string[]) {
-  const id = sectionIdAt(state);
-  const all = sectionsOf(state.doc, builder.parts);
-  const at = all.findIndex((section) => section.id === id);
-  if (at < 0) return;
-  const shown = withInherited(all[at], all.slice(0, at));
-  const next = { ...all[at], headers: { ...all[at].headers }, footers: { ...all[at].footers }, dirty: true };
-  let changed = false;
-  for (const area of AREAS) {
-    for (const kind of KINDS) {
-      if (next[area][kind] || !pasted.some((one) => builder.parts.sections[one][area][kind])) continue;
-      changed = true;
-      next[area][kind] = shown[area][kind];
-      if (next[area][kind]) continue;
-      const empty = `pasted${nextId(Object.keys(builder.parts.stories).map((key) => key.replace(/\D/g, "")))}`;
-      builder.set(["stories", empty], { kind: area === "headers" ? "header" : "footer", doc: { type: "doc", content: [{ type: "paragraph" }] } } satisfies Story);
-      next[area][kind] = empty;
-    }
-  }
-  if (changed) builder.set(["sections", id], next);
 }
 
 function applyPatches(state: EditorState, tr: Transaction, patches: Converted["patches"]) {
@@ -427,16 +397,35 @@ function pasteImages(view: EditorView, files: File[], options: ClipboardOptions)
   });
 }
 
+/** Kept XML of the document, which goes on meaning the same if it is pasted again. */
+function keptIn(state: EditorState): Set<string> {
+  const found = new Set<string>();
+  const add = (node: NodeJson) => (found.add(String(node.attrs?.xml)), node);
+  mapMedia(state.doc.toJSON() as NodeJson, add);
+  for (const story of Object.values(getParts(state).stories)) mapMedia(story.doc, add);
+  return found;
+}
+
 function pastePayload(view: EditorView, payload: Payload, options: ClipboardOptions) {
+  const isForeign = payload.documentId !== (options.documentId ?? null) && Boolean(options.transferMedia && payload.documentId);
   const apply = (media: Map<string, MediaInfo> = new Map()) => {
     const { state } = view;
-    const swap = (nodes: NodeJson[]): NodeJson[] => nodes.map((node) => ({
-      ...node,
-      ...(node.type === "image" && media.has(String(node.attrs?.mediaId)) && { attrs: { ...node.attrs, mediaId: media.get(String(node.attrs!.mediaId))!.id } }),
-      ...(node.content && { content: swap(node.content) }),
-    }));
+    let known: Set<string> | null = null;
+    let lost = 0;
+    const bring = (node: NodeJson): NodeJson | null => {
+      const stays = node.type === "image" ? mediaOf(node).every((id) => media.has(id) || getParts(state).media[id])
+        : !isTied(node, (id) => media.has(id)) || (known ??= keptIn(state)).has(String(node.attrs?.xml));
+      if (stays) return moveMedia(node, (id) => media.get(id)?.id);
+      lost += 1;
+      const text = String(node.attrs?.text ?? "");
+      const line = text ? [{ type: "text", text }] : [];
+      return node.type === "rawBlock" ? { type: "paragraph", content: line } : line[0] ?? null;
+    };
+    const swap = (nodes: NodeJson[]): NodeJson[] => (isForeign ? nodes.flatMap((node) => mapMedia(node, bring) ?? []) : nodes);
     const stories = payload.stories && Object.fromEntries(Object.entries(payload.stories).map(([id, story]) => [id, { ...story, doc: swap([story.doc])[0] }]));
-    const { slice, patches } = adoptPayload({ ...payload, content: swap(payload.content), ...(stories && { stories }) }, state, options);
+    const notes = Object.fromEntries(Object.entries(payload.notes).map(([kind, all]) =>
+      [kind, Object.fromEntries(Object.entries(all).map(([id, note]) => [id, swap([note])[0]]))])) as Payload["notes"];
+    const { slice, patches } = adoptPayload({ ...payload, content: swap(payload.content), notes, ...(stories && { stories }) }, state, options);
     if (state.selection instanceof CellSelection || (isInTable(state) && /table/.test(slice.content.firstChild?.type.name ?? ""))) {
       if (pasteCells(view, new Event("paste") as ClipboardEvent, slice)) return;
     }
@@ -447,15 +436,15 @@ function pastePayload(view: EditorView, payload: Payload, options: ClipboardOpti
     if (first && !first.isInline && slice.openStart === 0 && slice.openEnd === 0) insertBlocks(state, tr, slice.content.toJSON());
     else replaceWithBlocks(tr, slice).scrollIntoView();
     view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste"));
+    if (lost) options.onNotPasted?.(lost);
   };
   const foreign = new Set<string>();
-  if (payload.documentId !== (options.documentId ?? null)) {
-    walk([...payload.content, ...Object.values(payload.stories ?? {}).map((story) => story.doc)], (node) => {
-      if (node.type === "image" && node.attrs?.mediaId) foreign.add(String(node.attrs.mediaId));
-    });
+  if (isForeign) {
+    const all = [...payload.content, ...Object.values(payload.stories ?? {}).map((story) => story.doc), ...Object.values(payload.notes).flatMap((notes) => Object.values(notes))];
+    for (const node of all) mapMedia(node, (one) => (mediaOf(one).forEach((id) => foreign.add(id)), one));
   }
-  if (!foreign.size || !options.transferMedia || !payload.documentId) return apply();
-  void Promise.all([...foreign].map(async (id) => [id, await options.transferMedia!(id, payload.documentId!)] as const))
+  if (!foreign.size) return apply();
+  void Promise.all([...foreign].map(async (id) => [id, await options.transferMedia!(id, payload.documentId!).catch(() => null)] as const))
     .then((pairs) => apply(new Map(pairs.filter((pair): pair is [string, MediaInfo] => pair[1] !== null))));
 }
 

@@ -77,6 +77,33 @@ await check("beta", {
     assert(wide(saved.document).includes(true));
     assert(textOf(saved.document).startsWith("Antes"));
   },
+  async "over the end of a section, the next one keeps its page and its footer"() {
+    const target = await openFile("21-sections-es.docx");
+    const { document } = await readDocx(target);
+    const last = document.match(/<w:sectPr.*?<\/w:sectPr>/gs).at(-1);
+    await copyAll();
+    await paste();
+    await page.waitForTimeout(500);
+    const saved = await t.save(target);
+    assert.equal(saved.document.match(/<w:sectPr.*?<\/w:sectPr>/gs).length, document.match(/<w:sectPr.*?<\/w:sectPr>/gs).length);
+    const margins = (xml) => /<w:pgSz[^>]*>|<w:pgMar[^>]*>/.exec(xml)[0];
+    assert.equal(margins(saved.document.match(/<w:sectPr.*?<\/w:sectPr>/gs).at(-1)), margins(last));
+  },
+  async "what is typed while a file is loaded again goes to it"() {
+    const file = t.at.file("21-sections-es.docx");
+    await t.press("Control+Home");
+    await page.waitForTimeout(300);
+    await copyFile(path.join(corpus, "21-sections-es.docx"), file);
+    const again = page.locator(".notice").getByRole("button", { name: "Volver a cargar" });
+    await again.waitFor({ timeout: 20_000 });
+    const shown = () => page.locator(".scroll:not(.is-hidden)").getAttribute("data-document");
+    const old = await shown();
+    await again.click();
+    await page.keyboard.type("Nadah");
+    await t.press("Backspace");
+    await until(async () => (await shown()) !== old, "it was not loaded again");
+    await until(async () => /Nada(?!h)/.test(await t.text.textContent()), "what was typed is lost");
+  },
   async "the styles of the contents are not there twice"() {
     await openFile("25-toc-es.docx");
     await copyAll();

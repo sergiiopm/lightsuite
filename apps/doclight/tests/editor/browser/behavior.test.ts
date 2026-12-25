@@ -366,7 +366,7 @@ describe("clipboard", () => {
       dl.select(dl.find("Antes", 5) + 2);
       fire("paste", data);
       const parts = core.getParts(dl.editor.state);
-      const header = (id: string) => parts.stories[parts.sections[id].headers.default!]?.doc.content?.[0].content?.[0]?.text ?? "";
+      const header = (id: string) => parts.stories[parts.sections[id].headers.default!]?.doc.content?.[0].content?.[0]?.text ?? "as before";
       const show = (text: string, id: string, style?: string) => [text, id === own.id ? "own" : parts.sections[id].page.orientation, header(id), style ?? null];
       return {
         sections: [...dl.editor.state.doc.children.filter((node) => node.attrs.sectionId).map((node) => show(node.textContent, node.attrs.sectionId, node.attrs.styleId)), show("", parts.finalSectionId)],
@@ -375,9 +375,73 @@ describe("clipboard", () => {
       };
     });
     expect(result).toEqual({
-      sections: [["Uno", "portrait", "Cabecera uno", "TOC1"], ["Ancho", "landscape", "Cabecera ancha", null], ["", "own", "", null]],
+      sections: [["Uno", "portrait", "Cabecera uno", "TOC1"], ["Ancho", "landscape", "Cabecera ancha", null], ["", "own", "as before", null]],
       left: true, texts: ["Antes", "Uno", "Ancho", "Final", "Despues"], styles: ["TOC1"],
     });
+  });
+
+  it("pasting over the end of a section leaves the next one with its footer, as Word does", async () => {
+    const paste = (from: string, to: string) => page().evaluate(({ from, to }) => {
+      const { dl } = window;
+      const { core, build: { p, doc } } = dl;
+      const fire = (type: string, data: DataTransfer) =>
+        dl.editor.view.dom.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+      const base = core.createParts();
+      const own = Object.values(base.sections)[0];
+      const story = (text: string) => ({ kind: "footer" as const, doc: doc(p(text)) });
+      dl.open(doc(p("Ese", { sectionId: "s" }), p("Te")), {
+        ...base, stories: { f1: story("Pie S") }, sections: { s: { ...own, id: "s", footers: { default: "f1" } }, [own.id]: own },
+      }, { documentId: "a" });
+      dl.select(1, dl.editor.state.doc.content.size - 1);
+      const data = new DataTransfer();
+      fire("copy", data);
+      dl.open(doc(p("Uno fin", { sectionId: "a" }), p("Dos fin", { sectionId: "b" }), p("Tres fin")), {
+        ...base, stories: { fa: story("Pie A"), fb: story("Pie B") },
+        sections: { a: { ...own, id: "a", footers: { default: "fa" } }, b: { ...own, id: "b", footers: { default: "fb" } }, [own.id]: own },
+      }, { documentId: "b" });
+      dl.select(dl.find(from, 4), dl.find(to, 4));
+      fire("paste", data);
+      const parts = core.getParts(dl.editor.state);
+      const footer = (id: string) => parts.stories[parts.sections[id].footers.default!]?.doc.content?.[0].content?.[0]?.text ?? "as before";
+      return [...dl.editor.state.doc.children.filter((node) => node.attrs.sectionId).map((node) => footer(node.attrs.sectionId)), footer(parts.finalSectionId)];
+    }, { from, to });
+    expect(await paste("Dos fin", "Tres fin")).toEqual(["Pie A", "Pie S", "Pie B"]);
+    expect(await paste("Uno fin", "Tres fin")).toEqual(["Pie S", "Pie B"]);
+    expect(await paste("Uno fin", "Dos fin")).toEqual(["Pie S", "Pie B", "as before"]);
+    expect(await paste("Tres fin", "Tres fin")).toEqual(["Pie A", "Pie B", "Pie S", "as before"]);
+  });
+
+  it("brings the images of what it keeps as it came, and says what could not come", async () => {
+    const result = await page().evaluate(async () => {
+      const { dl } = window;
+      const { core, build: { doc } } = dl;
+      const fire = (type: string, data: DataTransfer) =>
+        dl.editor.view.dom.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+      const raw = (label: string, xml: string, media: Record<string, string> | null) => ({ type: "rawInline", attrs: { label, xml, text: "", media } });
+      const mark = raw("image", '<w:r><w:pict><v:shape id="WordPictureWatermark1"><v:imagedata r:id="rId1"/></v:shape></w:pict></w:r>', { rId1: "word/media/image1.png" });
+      const chart = raw("chart", '<w:r><w:drawing><c:chart r:id="rId2"/></w:drawing></w:r>', null);
+      const base = core.createParts();
+      const own = Object.values(base.sections)[0];
+      const line = (...content: object[]) => ({ type: "paragraph", content }) as never;
+      dl.open(doc(line({ type: "text", text: "Uno" }, chart, mark), line({ type: "text", text: "Fin" })), base, { documentId: "a" });
+      dl.editor.view.dispatch(dl.editor.state.tr.setNodeAttribute(0, "sectionId", "s"));
+      const parts = { ...base, stories: { h1: { kind: "header" as const, doc: doc(line(mark)) } }, sections: { s: { ...own, id: "s", headers: { default: "h1" } }, [own.id]: own } };
+      dl.editor.view.dispatch(core.replaceParts(dl.editor.state.tr, parts));
+      dl.select(1, dl.editor.state.doc.content.size - 1);
+      const data = new DataTransfer();
+      fire("copy", data);
+      const told: number[] = [];
+      dl.open(doc(line({ type: "text", text: "Mio" })), base, {
+        documentId: "b", onNotPasted: (count) => told.push(count),
+        transferMedia: async (id) => ({ id: id.replace("image1", "image7"), mime: "image/png" }) as never,
+      });
+      dl.select(2);
+      fire("paste", data);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const kept = (node: unknown) => [...JSON.stringify(node).replaceAll('\\"', "'").matchAll(/r:id='([^']*)'/g)].map((match) => match[1]);
+      return { body: kept(dl.editor.state.doc.toJSON()), headers: kept(core.getParts(dl.editor.state).stories), told };
+    });
+    expect(result).toEqual({ body: ["word/media/image7.png"], headers: ["word/media/image7.png"], told: [1] });
   });
 
   it("pastes a whole list in an empty paragraph as a list", async () => {

@@ -386,6 +386,34 @@ describe("objects and references", () => {
     expect(bookmarkText(editor.state.doc, "_Ref2")).toBe("abc");
   });
 
+  it("a section goes on showing its headers when the break before it goes, as in Word", () => {
+    const parts = createParts();
+    const { final } = parts.sections;
+    const story = (text: string) => ({ kind: "footer" as const, doc: doc(p(text)) });
+    const start = (middle: boolean) => new Harness(doc(p("Uno fin", { sectionId: "a" }), p("Dos fin", { sectionId: "b" }), p("Tres fin")), {
+      ...parts, stories: { fa: story("Pie A"), fb: story("Pie B") },
+      sections: { a: { ...final, id: "a", footers: { default: "fa" } }, b: { ...final, id: "b", footers: middle ? { default: "fb" } : {} }, final },
+    });
+    /** The footer of its own of each section. Without one, it shows that of the one before. */
+    const footers = ({ state, parts: { sections, stories, finalSectionId } }: Harness) =>
+      [...state.doc.children.flatMap((node) => (node.attrs.sectionId as string | null) ?? []), finalSectionId].map((id) => {
+        const own = sections[id].footers.default;
+        return own ? stories[own].doc.content![0].content![0].text : "";
+      });
+    const change = (editor: Harness, from: string, to: string) => {
+      editor.selectRange(editor.find(from, 4), editor.find(to, to.length - 4)).undoable(() => editor.type("X"));
+      expect(editor.texts).toContain(`${from.slice(0, 4)}X fin`);
+      return footers(editor);
+    };
+    expect(change(start(true), "Dos fin", "Tres fin")).toEqual(["Pie A", "Pie B"]);
+    expect(change(start(true), "Uno fin", "Dos fin")).toEqual(["Pie B", ""]);
+    expect(change(start(true), "Uno fin", "Tres fin")).toEqual(["Pie B"]);
+    // The middle one took it from the first, which goes.
+    expect(change(start(false), "Uno fin", "Dos fin")).toEqual(["Pie A", ""]);
+    // The first is still there, and shows it.
+    expect(change(start(false), "Dos fin", "Tres fin")).toEqual(["Pie A", ""]);
+  });
+
   it("breaks, sections and page setup", () => {
     const editor = new Harness(doc(p("onetwo"), p("three")));
     editor.cursor("two").undoable(() => editor.run(insertLineBreak, insertPageBreak));

@@ -14,6 +14,7 @@ import { autoCorrectPlugin, type AutoCorrectOption } from "./plugins/autocorrect
 import { doclightKeymap } from "./plugins/keymap";
 import { findPlugin } from "./plugins/find";
 import { referencesPlugin } from "./plugins/references";
+import { sectionsPlugin } from "./plugins/sections";
 import { structurePlugin } from "./plugins/structure";
 import { stylesheetPlugin } from "./plugins/stylesheet";
 import { TabView, tabsPlugin } from "./plugins/tabs";
@@ -141,7 +142,7 @@ function nestedPlugins(outer: EditorView, options: DoclightOptions): Plugin[] {
 export function createStatePlugins(parts: DocumentParts): Plugin[] {
   return [
     partsPlugin(parts), referencesPlugin(), structurePlugin(), findPlugin(), history({ newGroupDelay: 500 }), tableEditing(),
-    paragraphMarkPlugin(), controlsPlugin(), pairsPlugin(),
+    paragraphMarkPlugin(), controlsPlugin(), pairsPlugin(), sectionsPlugin(),
   ];
 }
 

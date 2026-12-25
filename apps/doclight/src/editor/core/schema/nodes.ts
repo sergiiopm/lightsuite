@@ -162,7 +162,7 @@ export const RawBlock = Node.create({
   group: "block",
   atom: true,
   selectable: true,
-  addAttributes: () => attrs({ xml: "", label: "", text: "" }),
+  addAttributes: () => attrs({ xml: "", label: "", text: "", media: null }),
   renderHTML: ({ node }) => ["div", { class: "dl-raw-block", title: node.attrs.label }, node.attrs.text || node.attrs.label],
 });
 
@@ -287,7 +287,7 @@ export const RawInline = Node.create({
   group: "inline",
   inline: true,
   atom: true,
-  addAttributes: () => attrs({ xml: "", label: "", text: "" }),
+  addAttributes: () => attrs({ xml: "", label: "", text: "", media: null }),
   renderHTML: ({ node }) => rawInlineDom(node.attrs as { xml: string; label: string; text: string }),
 });
 

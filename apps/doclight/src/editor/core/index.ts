@@ -6,6 +6,7 @@ export {
 export { PartStep, getAt, getParts, partsAfter, partsKey, replaceParts, setAt, setPart, type PartPath } from "./parts";
 export { NO_NUMBERING, attrsToParagraphProps, marksToRunProps, runPropsToMarkJson, runPropsToMarks } from "./props";
 export * from "./units";
+export { mapMedia, mediaOf, moveMedia } from "./media";
 
 export {
   BUILT_IN_STYLES, createListLevels, createParts, createStyleSheet, type ListKind,
