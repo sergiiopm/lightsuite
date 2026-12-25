@@ -99,9 +99,14 @@ const hash = await git("rev-parse", `${commit}^{commit}`);
 if (existsSync(tree)) {
   const top = await git("-C", root, "rev-parse", "--show-toplevel");
   if (path.resolve(top) !== root) throw new Error(`${root} is not a worktree`);
-  const [branch, changed] = [await git("-C", root, "branch", "--show-current"), await git("-C", root, "status", "--porcelain")];
+  const branch = await git("-C", root, "branch", "--show-current");
+  const changed = await git("-C", root, "diff", "HEAD", "--numstat") + await git("-C", root, "ls-files", "--others", "--exclude-standard");
   if (branch || changed) throw new Error(`${root} is somebody's: ${branch || changed}`);
-  if (!only) await git("-C", root, "checkout", "--quiet", "--detach", hash);
+  if (!only) {
+    // Tauri writes the ends of the lines of Cargo.toml again, and nothing else.
+    await git("-C", root, "checkout", "--quiet", "--", ".");
+    await git("-C", root, "checkout", "--quiet", "--detach", hash);
+  }
 } else await git("worktree", "add", "--quiet", "--detach", root, hash);
 await mkdir(logs, { recursive: true });
 
