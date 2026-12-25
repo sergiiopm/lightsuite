@@ -144,7 +144,7 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
         clearTimeout(timer);
         timer = window.setTimeout(commit, PAUSE);
       }
-      refresh();
+      refresh(transaction.docChanged);
     },
   });
   saved = editor.state.doc;

@@ -2,7 +2,7 @@ import type { Mark } from "@tiptap/pm/model";
 import { useState, type MouseEvent } from "react";
 import { formatNumber, getLanguage, t, useLanguage } from "@/app/i18n";
 import { prefs, setPrefs } from "@/app/prefs";
-import { activeDocument, activeEditor, documents, useActive } from "@/app/session";
+import { activeDocument, activeEditor, documents, useActive, useQuiet } from "@/app/session";
 import { useStore } from "@/app/store";
 import { isDark } from "@/app/theme";
 import { getCommand } from "@/app/commands";
@@ -59,9 +59,8 @@ function GoToPage({ page, pages, close }: { page: number; pages: number; close()
 }
 
 function Words() {
-  const { words, selected } = useActive((_document, editor) => ({
-    words: getDocumentCounts(activeDocument()!.editor.state).words, selected: getSelectionCounts(editor.state)?.words ?? 0,
-  }), { words: 0, selected: 0 });
+  const words = useQuiet(({ editor }) => getDocumentCounts(editor.state).words, 0);
+  const selected = useActive((_document, editor) => getSelectionCounts(editor.state)?.words ?? 0, 0);
   const text = selected ? t("shell.selectedWords", { selected: formatNumber(selected), count: words }) : t("shell.words", { count: words });
   return getCommand("tools.wordCount") ? <button type="button" onClick={() => execute("tools.wordCount")}>{text}</button> : <span>{text}</span>;
 }

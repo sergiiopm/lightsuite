@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { t, useLanguage } from "@/app/i18n";
-import { activeDocument, documents, useActive, type OpenDocument } from "@/app/session";
+import { activeDocument, documents, onRefresh, useQuiet, type OpenDocument } from "@/app/session";
 import { useStore } from "@/app/store";
-import { getOutline } from "@/editor/core";
+import { getOutline, type OutlineItem } from "@/editor/core";
+import type { Node as PmNode } from "@tiptap/pm/model";
 
 /** Room left over a heading after jumping to it. */
 const ABOVE = 60;
+
+const outlines = new WeakMap<PmNode, readonly OutlineItem[]>();
+/** The outline of a long document takes a while, and scrolling asks for it all the time. */
+function outlineOf({ editor: { state } }: OpenDocument): readonly OutlineItem[] {
+  let outline = outlines.get(state.doc);
+  if (!outline) outlines.set(state.doc, (outline = getOutline(state)));
+  return outline;
+}
 
 const headingBox = ({ editor }: OpenDocument, pos: number) => (editor.view.nodeDOM(pos) as HTMLElement | null)?.getBoundingClientRect?.();
 
@@ -23,7 +32,7 @@ export function goToHeading(target: OpenDocument, index: number): void {
 /** The heading of the cursor while it is in sight, and of the top of the window when it is not. */
 function currentHeading(target: OpenDocument): number {
   const { editor, element } = target;
-  const outline = getOutline(editor.state);
+  const outline = outlineOf(target);
   if (!outline.length) return -1;
   const frame = element.getBoundingClientRect();
   const { from } = editor.state.selection;
@@ -50,8 +59,7 @@ export function Outline() {
   useLanguage();
   const key = useStore(documents, ({ active }) => active);
   // Without positions, which move with every key.
-  const items = useActive(({ editor }) => getOutline(editor.state).map(({ level, text, label }) => ({ level, text, label })), []);
-  const selection = useActive(({ editor }) => editor.state.selection.from, 0);
+  const items = useQuiet((target) => outlineOf(target).map(({ level, text, label }) => ({ level, text, label })), []);
   const [current, setCurrent] = useState(-1);
   const list = useRef<HTMLElement>(null);
 
@@ -59,18 +67,29 @@ export function Outline() {
     const target = activeDocument();
     if (!target) return;
     let handle = 0;
+    let seen: unknown[] = [];
     const update = () => {
       handle = 0;
       setCurrent(currentHeading(target));
     };
+    // Typing does not leave the heading. When it makes or removes one, `items` changes.
+    const moved = () => {
+      const { doc, selection } = target.editor.state;
+      const typed = doc !== seen[0];
+      if (!typed && selection.from === seen[1]) return;
+      seen = [doc, selection.from];
+      if (!typed) soon();
+    };
     const soon = () => { handle ||= requestAnimationFrame(update); };
     soon();
+    const stop = onRefresh(moved);
     target.element.addEventListener("scroll", soon, { passive: true });
     return () => {
       cancelAnimationFrame(handle);
+      stop();
       target.element.removeEventListener("scroll", soon);
     };
-  }, [key, items, selection]);
+  }, [key, items]);
   useEffect(() => { list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }); }, [current]);
 
   const top = Math.min(...items.map(({ level }) => level));

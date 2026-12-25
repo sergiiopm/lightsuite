@@ -245,7 +245,7 @@ const table: AppCommand[] = [
       return false;
     },
   }),
-  edit("table.distribute", "shell.distribute", distributeColumns),
+  edit("table.distribute", "shell.distribute", distributeColumns, { enabled: inTable }),
   edit("table.banded", "shell.bandedRows", toggleTableRegion("band1Horz")),
   edit("table.top", "shell.cellTop", setCells({ vAlign: "top" }), { enabled: inTable, active: cellAlign("top") }),
   edit("table.middle", "shell.cellMiddle", setCells({ vAlign: "center" }), { enabled: inTable, active: cellAlign("center") }),

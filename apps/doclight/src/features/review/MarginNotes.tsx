@@ -113,12 +113,12 @@ export default function MarginNotes({ editor }: { editor: Editor }) {
     setActiveKey(draft ? "draft" : itemAt(entries as ReviewItem[], from, to)?.key ?? null);
   }, [editor, stage, draft, showResolved]);
 
-  // Reading positions waits for the layout, and in a long review for a pause in the typing.
-  const count = useRef(0);
-  count.current = frame.entries.length;
+  // Reading positions waits for the layout, and for a pause in the typing: each reading draws the
+  // margin again, and then React walks the whole text to keep the selection.
   useEffect(() => {
     let handle = 0;
     let timer = 0;
+    let typing = 0;
     let { parts, doc } = { parts: getParts(editor.state), doc: editor.state.doc };
     const soon = () => {
       cancelAnimationFrame(handle);
@@ -130,8 +130,14 @@ export default function MarginNotes({ editor }: { editor: Editor }) {
       doc = state.doc;
       parts = getParts(state);
       clearTimeout(timer);
-      if (typed && count.current > 40) timer = window.setTimeout(soon, 120);
-      else soon();
+      if (typed) {
+        const now = performance.now();
+        typing ||= now;
+        timer = window.setTimeout(() => {
+          typing = 0;
+          soon();
+        }, Math.max(0, Math.min(120, typing + 500 - now)));
+      } else soon();
     };
     editor.on("transaction", onTransaction);
     const resized = new ResizeObserver(soon);

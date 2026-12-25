@@ -91,35 +91,65 @@ export function updateView(target: OpenDocument, patch: Partial<DocumentView>): 
   documents.set((value) => ({ ...value, list: value.list.map((view) => (view.key === target.key ? target.view : view)) }));
 }
 
+/** Grows when the document has been still for a moment, for what walks all of it. */
+const quiet = createStore(0);
+const PAUSE = 160;
+const LONGEST_PAUSE = 1000;
+let pause = 0;
+let movingSince = 0;
+function soonQuiet(): void {
+  const now = performance.now();
+  if (!pause) movingSince = now;
+  clearTimeout(pause);
+  pause = window.setTimeout(() => {
+    pause = 0;
+    requestIdleCallback(() => quiet.set((value) => value + 1), { timeout: 300 });
+  }, Math.max(0, Math.min(PAUSE, movingSince + LONGEST_PAUSE - now)));
+}
+
 let scheduled = false;
+let idle = 0;
 const channel = new MessageChannel();
-channel.port1.onmessage = () => {
+const announce = () => {
   scheduled = false;
+  cancelIdleCallback(idle);
+  idle = 0;
   revision.set((value) => value + 1);
 };
-/** After the next paint, once per frame, so the interface adds nothing to the time of a key press. */
-export function refresh(): void {
+channel.port1.onmessage = announce;
+/**
+ * After the next paint, once per frame, so the interface adds nothing to the time of a key press.
+ * While typing it also waits for a free moment, to leave the next key its place.
+ */
+export function refresh(typing = false): void {
+  soonQuiet();
   if (scheduled) return;
+  if (typing) {
+    idle ||= requestIdleCallback(announce, { timeout: 120 });
+    return;
+  }
   scheduled = true;
   if (document.visibilityState === "hidden") channel.port2.postMessage(0);
   else requestAnimationFrame(() => channel.port2.postMessage(0));
 }
+/** Calls after each change or movement in the active document, without drawing anything in React. */
+export const onRefresh = revision.subscribe;
 
 /**
  * Something about the active document. It is read again after each change, and the
  * component renders only when the result differs.
  */
-export function useActive<T>(select: (document: OpenDocument, editor: Editor) => T, fallback: T, equal: (a: T, b: T) => boolean = sameShape): T {
+export function useActive<T>(select: (document: OpenDocument, editor: Editor) => T, fallback: T, equal: (a: T, b: T) => boolean = sameShape, when = revision): T {
   const last = useRef<{ value: T } | null>(null);
   const seen = useRef<unknown[]>([]);
   const subscribe = useCallback((listener: () => void) => {
-    const stop = [revision.subscribe(listener), documents.subscribe(listener)];
+    const stop = [when.subscribe(listener), documents.subscribe(listener)];
     return () => stop.forEach((end) => end());
   }, []);
   return useSyncExternalStore(subscribe, () => {
     const current = activeDocument();
     const editor = activeEditor();
-    const stamp = [revision.get(), documents.get(), current, editor, select];
+    const stamp = [when.get(), documents.get(), current, editor, select];
     if (last.current && stamp.every((item, index) => item === seen.current[index])) return last.current.value;
     seen.current = stamp;
     const value = current && editor ? select(current, editor) : fallback;
@@ -127,6 +157,9 @@ export function useActive<T>(select: (document: OpenDocument, editor: Editor) =>
     return last.current.value;
   });
 }
+
+/** The same for what reads the whole document: it waits for a pause in the typing. */
+export const useQuiet = <T,>(select: (document: OpenDocument, editor: Editor) => T, fallback: T): T => useActive(select, fallback, sameShape, quiet);
 
 const extension = /\.(docx|docm|dotx|dotm)$/i;
 export const titleOf = (name: string): string => name.replace(extension, "");
@@ -273,7 +306,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
         check();
         if (documents.get().active === key) contentRevision.set((value) => value + 1);
       }
-      if (documents.get().active === key) refresh();
+      if (documents.get().active === key) refresh(transaction.docChanged);
     },
   });
   (target as { editor: Editor }).editor = editor;

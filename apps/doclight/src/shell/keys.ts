@@ -15,6 +15,8 @@ const isFree = (id: string) => id === "find.previous" && !Object.values(openPane
 export function installKeys(): () => void {
   const onKey = (event: KeyboardEvent) => {
     if (event.isComposing) return;
+    // Letters are the many, and no shortcut is a letter alone.
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) return;
     const inPalette = document.querySelector("dialog.palette[open]");
     if (!inPalette && document.querySelector("dialog[open]")) return;
     const target = event.target as HTMLElement;
