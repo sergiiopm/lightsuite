@@ -101,6 +101,8 @@ pub struct Style {
     pub baseline: f64,
     /// As in [`Letters`]. None is what the master leaves to PowerPoint, or a filling that is not one color.
     pub color: Option<String>,
+    /// What a text that shrinks to fit its box leaves of the sizes.
+    pub scale: f64,
 }
 
 /// One paragraph of a slide, as the bar has to show it.
@@ -495,7 +497,7 @@ struct Flow {
 
 impl Flow {
     fn new() -> Flow {
-        let style = Style { font: "+mn-lt".into(), size: 18.0, bold: false, italic: false, underline: false, strike: false, baseline: 0.0, color: None };
+        let style = Style { font: "+mn-lt".into(), size: 18.0, bold: false, italic: false, underline: false, strike: false, baseline: 0.0, color: None, scale: 1.0 };
         Flow { style, align: "l".into(), given: Given::default(), line: Some(1.0), before: (0.0, false), after: (0.0, false) }
     }
 
@@ -594,6 +596,12 @@ fn given(slide: &Slide, line: &[(Src, Id)], p: Id, level: usize) -> Flow {
         let (s, n) = line[i];
         flow.level(s, path(s.doc, n, &["txBody", "lstStyle"]), level);
     }
+    let fit = (0..line.len()).filter(|&i| slide.gives_text(line, i)).find_map(|i| {
+        let (s, n) = line[i];
+        let body = path(s.doc, n, &["txBody", "bodyPr"])?;
+        s.doc.elements(body).find(|&c| matches!(s.doc.local(c), "normAutofit" | "spAutoFit" | "noAutofit")).map(|c| (s, c))
+    });
+    flow.style.scale = fit.filter(|(s, c)| s.doc.local(*c) == "normAutofit").and_then(|(s, c)| num(s, c, "fontScale")).map_or(1.0, |v| v / 100_000.0);
     flow
 }
 

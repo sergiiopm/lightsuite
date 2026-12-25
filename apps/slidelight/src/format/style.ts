@@ -14,7 +14,10 @@ export const wearOf = ({ bold, italic, look }: Omit<Run, "text">): Wear => ({ bo
 export const givenBy = ({ bold, italic, underline, strike, baseline }: Style): string[] =>
   Object.entries({ bold, italic, underline, strike, baseline }).filter(([, on]) => on).map(([name]) => name);
 /** For a text that nobody has looked at yet. */
-export const PLAIN: Style = { font: "+mn-lt", size: 18, bold: false, italic: false, underline: false, strike: false, baseline: 0, color: null };
+export const PLAIN: Style = { font: "+mn-lt", size: 18, bold: false, italic: false, underline: false, strike: false, baseline: 0, color: null, scale: 1 };
+
+/** The size that is seen. In a text that shrinks to fit its box PowerPoint says it in whole points, and goes on from there. */
+export const sizeSeen = ({ size, scale }: Style): number => (scale < 1 ? Math.round(size * scale) : size);
 
 /** The sizes of PowerPoint's own steps. */
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -64,7 +67,7 @@ export function summary(taken: readonly Taken[]): Shown {
   const all = <K extends keyof Styled>(name: K) => shared(lines.map(({ para }) => para[name]));
   const points = (value: number | null) => value && Math.round(value * 10) / 10;
   return {
-    font: of("font"), size: of("size"), bold: of("bold"), italic: of("italic"), underline: of("underline"), strike: of("strike"),
+    font: of("font"), size: shared(styles.map(sizeSeen)), bold: of("bold"), italic: of("italic"), underline: of("underline"), strike: of("strike"),
     raised: shared(styles.map(({ baseline }) => Math.sign(baseline))), color: shared(styles.map(({ color }) => color ?? "")),
     align: all("align"), list: all("list"), level: all("level"), spacing: all("spacing"), before: points(all("before")), after: points(all("after")),
   };

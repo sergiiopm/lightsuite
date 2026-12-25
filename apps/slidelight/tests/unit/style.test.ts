@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Run, Style, Styled } from "~/app/model";
 import { seen, themeColors } from "~/format/colors";
-import { copyLetters, lettersOf, piecesOf, PLAIN, placesOf, stepSize, summary, type Taken } from "~/format/style";
+import { copyLetters, lettersOf, piecesOf, PLAIN, placesOf, sizeSeen, stepSize, summary, type Taken } from "~/format/style";
 
 const taken = (runs: Run[], index = 0, base: Partial<Style> = {}, id = 7): Taken => {
   const pieces = piecesOf(runs);
@@ -18,6 +18,11 @@ test("what is mixed is said by nobody", () => {
   // An empty line among others says nothing.
   expect(summary([taken([{ text: "a" }], 0, { size: 30 }), taken([], 1)]).size).toBe(30);
   expect(summary([{ ...taken([], 0, { size: 24 }), pieces: [{ wear: { bold: false, italic: false, look: null }, from: 0, to: 0 }] }]).size).toBe(24);
+});
+test("a text that shrinks says what is seen, in whole points", () => {
+  const line = taken([{ text: "a" }], 0, { size: 32, scale: 0.475 });
+  expect(summary([line]).size).toBe(15);
+  expect(sizeSeen({ ...PLAIN, size: 38.6 })).toBe(38.6);
 });
 test("what the place puts on has to be taken off aloud", () => {
   expect(lettersOf({ ...PLAIN, bold: true }, {}, () => ({ bold: false }))).toEqual({ bold: false, given: ["bold"] });

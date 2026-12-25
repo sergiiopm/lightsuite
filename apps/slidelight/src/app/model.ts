@@ -181,7 +181,7 @@ export interface Block { align?: Align; list?: ListKind; step?: number; line?: n
 /** Where a change goes. Without a paragraph, all of the shape. */
 export interface Dress extends Picked { slide: number; para?: number; from?: number; to?: number; letters?: Letters; block?: Block }
 /** Letters with all that they inherit. */
-export interface Style { font: string; size: number; bold: boolean; italic: boolean; underline: boolean; strike: boolean; baseline: number; color: string | null }
+export interface Style { font: string; size: number; bold: boolean; italic: boolean; underline: boolean; strike: boolean; baseline: number; color: string | null; /** What a text that shrinks to fit leaves of its sizes. */ scale: number }
 export interface Styled extends Picked {
   /** Which one of the shape, those of its cells too. */
   para: number;
