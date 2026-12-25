@@ -9,6 +9,7 @@ pub(crate) mod a1;
 mod drawing;
 mod deflate;
 mod inspect;
+pub(crate) mod limits;
 pub(crate) mod package;
 pub(crate) mod patch;
 mod xls;
@@ -70,7 +71,9 @@ pub fn inspect(bytes: &[u8]) -> EngineResult<OriginalPackage> {
 
 /// The same, with the package read: it takes much more memory than the file.
 pub(crate) fn inspect_package(bytes: &[u8]) -> EngineResult<(OriginalPackage, package::Package)> {
-    inspect::inspect(bytes)
+    let found = inspect::inspect(bytes)?;
+    limits::check(&found.1)?;
+    Ok(found)
 }
 
 /// The same for a package that is being saved.

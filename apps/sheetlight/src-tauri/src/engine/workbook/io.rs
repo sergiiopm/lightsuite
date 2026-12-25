@@ -106,6 +106,9 @@ pub fn import_workbook(imported: ImportedWorkbook, name: &str) -> EngineResult<W
             if *row >= MAX_ROWS || *col >= MAX_COLS {
                 continue;
             }
+            if input.starts_with('=') {
+                crate::xlsx_package::limits::check_typed(input)?;
+            }
             let _ = model.set_user_input(index, *row as i32 + 1, *col as i32 + 1, input.clone());
         }
         for (col, px) in &sheet.col_widths {

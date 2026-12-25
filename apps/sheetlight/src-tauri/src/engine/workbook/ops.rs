@@ -97,6 +97,10 @@ impl WorkbookBackend {
     /// Whether IronCalc would read `text` as something other than plain text
     /// (number, date, percent, currency, boolean, error, formula).
     pub(crate) fn text_needs_quote(&self, text: &str) -> bool {
+        // No number or date is that long, and the engine reads some texts as formulas.
+        if text.len() > 8192 {
+            return true;
+        }
         let trimmed = text.trim_start();
         let Some(first) = trimmed.chars().next() else { return false };
         let suspicious = first.is_ascii_digit()
@@ -169,6 +173,7 @@ impl WorkbookBackend {
         let mut value = self.ic_input(input);
         let is_formula = value.starts_with('=');
         if is_formula {
+            crate::xlsx_package::limits::check_typed(&value)?;
             let sheet = self.sheet_id_at(sheet_index).unwrap_or(0);
             if let Some(new) = super::formulas::Constants::of(&self.model().workbook, sheet).put_in(&value) {
                 value = new;
@@ -547,6 +552,10 @@ impl WorkbookBackend {
         let index = self.sheet_index(sheet)?;
         if range.r0 == range.r1 && range.c0 == range.c1 {
             return Ok(());
+        }
+        // A file with more than that could not be opened again.
+        if u64::from(range.r1 - range.r0 + 1) * u64::from(range.c1 - range.c0 + 1) > crate::xlsx_package::limits::MAX_MERGED {
+            return Err(EngineError::new(EngineErrorCode::TooLarge, "El rango es demasiado grande para combinarlo."));
         }
         // Like Excel, merging keeps only the first value (per row for "across").
         let groups: Vec<CellRange> = if mode == MergeMode::MergeAcross {

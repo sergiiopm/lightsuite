@@ -19,6 +19,8 @@ pub const CT_CHART: &str = "application/vnd.openxmlformats-officedocument.drawin
 
 /// Uncompressed size above which a package is rejected (zip bomb guard).
 const MAX_TOTAL_BYTES: u64 = 2 << 30;
+/// What deflate can shrink at most.
+const MAX_RATIO: u64 = 1032;
 
 pub fn parse_error() -> EngineError {
     EngineError::new(EngineErrorCode::Parse, "El archivo no es un libro de Excel válido o está dañado.")
@@ -51,6 +53,10 @@ impl Package {
     }
 
     pub fn read_shared(bytes: Arc<Vec<u8>>) -> EngineResult<Package> {
+        Self::read_up_to(bytes, MAX_TOTAL_BYTES)
+    }
+
+    fn read_up_to(bytes: Arc<Vec<u8>>, max_total: u64) -> EngineResult<Package> {
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|_| parse_error())?;
         let mut package = Package { source: bytes.clone(), ..Package::default() };
         let mut total: u64 = 0;
@@ -59,13 +65,14 @@ impl Package {
             if file.is_dir() {
                 continue;
             }
-            total += file.size();
-            if total > MAX_TOTAL_BYTES {
+            let name = file.name().trim_start_matches('/').to_string();
+            // The size the file declares may be a lie: what counts is what is read.
+            let mut data = Vec::with_capacity(file.size().min(file.compressed_size().saturating_mul(MAX_RATIO)).min(64 << 20) as usize);
+            (&mut file).take(max_total - total + 1).read_to_end(&mut data).map_err(|_| parse_error())?;
+            total += data.len() as u64;
+            if total > max_total {
                 return Err(EngineError::new(EngineErrorCode::TooLarge, "El archivo es demasiado grande."));
             }
-            let name = file.name().trim_start_matches('/').to_string();
-            let mut data = Vec::with_capacity(file.size().min(64 << 20) as usize);
-            file.read_to_end(&mut data).map_err(|_| parse_error())?;
             package.set(&name, data);
             if let Some(&at) = package.index.get(&name) {
                 package.entries[at].raw = Some(i);
@@ -446,6 +453,21 @@ mod tests {
         for (src, dst) in [("xl/worksheets/sheet1.xml", "xl/comments1.xml"), ("xl/charts/chart1.xml", "xl/charts/colors1.xml"), ("xl/drawings/d.xml", "xl/media/image1.png")] {
             assert_eq!(resolve_target(src, &relative_target(src, dst)), dst);
         }
+    }
+
+    /// A size of ten bytes is declared for a part of a million.
+    #[test]
+    fn what_counts_is_what_is_read() {
+        let mut package = Package::default();
+        package.set("xl/a.xml", vec![b' '; 1_000_000]);
+        let mut bytes = package.write().unwrap();
+        let real = 1_000_000u32.to_le_bytes();
+        while let Some(at) = memchr::memmem::find(&bytes, &real) {
+            bytes[at..at + 4].copy_from_slice(&10u32.to_le_bytes());
+        }
+        let bytes = Arc::new(bytes);
+        assert_eq!(Package::read_up_to(bytes.clone(), 500_000).unwrap_err().code, EngineErrorCode::TooLarge);
+        assert_eq!(Package::read_up_to(bytes, 1_000_000).unwrap().get("xl/a.xml").unwrap().len(), 1_000_000);
     }
 
     #[test]
