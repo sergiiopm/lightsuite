@@ -49,6 +49,7 @@ export async function place(exe) {
     const exited = once(host, "exit");
     const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
     const pid = Number((await lines.next()).value.split(" ")[1]);
+    const launched = Date.now();
     const ask = async (line) => {
       host.stdin.write(`${line}\n`);
       return (await lines.next()).value;
@@ -70,7 +71,7 @@ export async function place(exe) {
       const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
       await until(free, "WebView2 did not end");
     };
-    return { pid, port, ask, page: browser.contexts()[0].pages()[0], stop };
+    return { pid, launched, port, ask, page: browser.contexts()[0].pages()[0], stop };
   }
 
   const clean = () => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});

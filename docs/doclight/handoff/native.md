@@ -1,10 +1,81 @@
 # Native side handoff
 
-Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`.
+Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`
+(see [docx.md](docx.md)).
 
-## Done
-- `src/app/backend.ts`: the typed API, with es and en error texts (`describeError`). `backend.native.ts`
-  calls Rust, `backend.browser.ts` runs on JSON fixtures and is driven by tests through `window.doclight`.
+## Build, start and test
+From `apps/doclight`, after `npm install`:
 
-## Half done
-- The Rust commands behind `backend.native.ts` do not exist yet.
+```
+npx tauri dev                        with hot reload
+npx tauri build --no-bundle          target/release/doclight.exe
+npx tauri build                      also the installer, in target/release/bundle/nsis
+npx tauri build --debug --no-bundle  builds in seconds, runs slower
+```
+
+- **Set `DOCLIGHT_DATA_DIR` to a new folder to run a build next to the installed app.** It has
+  its own data, WebView2 profile and single instance, and stays out of the taskbar menu. Without
+  it, a build shares the identifier `com.doclight.app` with the installed app and hands its files to it.
+- To look inside, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` and
+  Playwright's `connectOverCDP`.
+
+Tests, none of which shows a window (`examples/hidden.rs` runs the app on a hidden desktop):
+
+```
+cargo test --lib                          from src-tauri: files, errors, recovery
+npx vitest run tests/app/backend.test.ts  the browser fallback
+node src-tauri/tests/app/native.mjs       every call of backend.ts in the real app
+cargo build --example hidden              once, from src-tauri, for the next one
+node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, files, window or clipboard
+node src-tauri/tests/app/start.mjs        time until the window and the text, release build
+```
+
+`native.mjs` replaces `target/debug/doclight.exe` with one that has a test page. Close every test
+process before building again, or the exe is locked.
+
+Measured on 0.2.6 (commit 0a98cc4): `doclight.exe` 7.0 MB, installer 2.6 MB. Counted from the start of the
+process, the window shows after 0.4 to 0.65 s and the text of a document is painted after 0.7 to 0.9 s
+(medians of several rounds, with other work using about 60 % of the CPU). The files were already in memory: the
+first start after turning on the PC takes longer and is not measured.
+
+**Never tried**: installing, uninstalling, updating from 0.2.x and the registry keys of `windows/hooks.nsh`,
+adding a word to the dictionary, printing on paper, network drives, and the Snap Layouts menu with a real mouse
+(only the answer to Windows is tested).
+
+## How it works
+- **One API**, `src/app/backend.ts`. `backend.native.ts` calls the commands of `src/commands.rs`,
+  `backend.browser.ts` runs on fixtures. ARCHITECTURE calls the commands `docx_open`, `docx_save`...;
+  the real names are private to `backend.native.ts`.
+- **Saving**: parse and write on a worker thread, compare the file with the one that was read, write a
+  temporary file, flush it, and swap both with `ReplaceFileW`. A failure leaves the old file whole.
+- **Images** go through `http://doclight-media.localhost`, never as base64.
+- **Changes on disk**: date and size every 2 s, which also works on network and cloud folders. `reload(id)`
+  returns the document again with a new id, and leaves the old one open if the file cannot be read.
+- **Recovery**: `saveSnapshot` keeps a real `.docx` in `<data>/recovery`. Saving, closing or accepting to
+  close the window deletes it. A page that hangs can be closed on the second try and keeps its snapshots.
+- **PDF** uses DevTools `Page.printToPDF`, the engine of `PrintToPdf`, because it respects the size of each
+  `@page` and adds the outline and the accessibility tags.
+- **Snap Layouts**: an invisible child window over the maximize button tells Windows what it is
+  (`src/snap.rs`). It needs `supportedOS` in `windows/app.manifest`. The page paints the states from
+  `onMaximizeButton`.
+- **Spelling**: `checkWord(word, language)` and `addToDictionary` ask the checker of Windows, the one behind
+  WebView2's underlines. `ContextMenuRequested` was tried first: its suggestions arrive with no text,
+  because WebView2 fills them in later.
+- **File types**: `windows/hooks.nsh` adds Doclight to "Open with" and to Default apps and takes no type from
+  Word. Do not use `fileAssociations` of `tauri.conf.json`, which does take them.
+- If WebView2 does not start in 30 s, a message says so and the app ends. It used to stay alive without a
+  window, taking the files of every later launch.
+- `icons/build.mjs` makes the icon from `packages/brand/marks`.
+
+## For the shell
+- Spelling in the menu: on `contextmenu`, take the word under the pointer and the language of its run, and
+  call `checkWord`. Null means it is well written. Then the menu with Ctrl is not needed.
+- `reload` in `src/app/files.ts` opens the file twice to be safe. `backend.reload(id)` does it in one step.
+- `region()` gives the country of Windows and the language of its menus.
+
+## For the editor
+- `tableRow` and `tableCell` have `lock` (`ControlLock` in `document.ts`), from the content controls around
+  them: `contentLocked` protects the content, `sdtLocked` the row or cell, `sdtContentLocked` both. It is read
+  only. An editor that drops it changes nothing in the file.
+- Changing the structure of a table still loses the controls around its rows and cells.
+- `rawRPr` now also has a `w:b`, `w:i` or `w:sz` that came without its complex-script twin.
