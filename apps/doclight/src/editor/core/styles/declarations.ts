@@ -1,7 +1,7 @@
 /** Contract properties to CSS declarations. Shared by the generated stylesheet and inline direct formatting. */
 import type { Border, CellMargins, ParagraphProps, RunProps, TableBorders } from "@/model/document";
 import { colorCss, inkCss, paperCss } from "./colors";
-import { fontFamilyCss, fontRatio } from "./fonts";
+import { fontFamilyCss, fontRatioCss } from "./fonts";
 import { pt, twipsCss } from "../units";
 
 const HIGHLIGHTS: Record<string, string> = {
@@ -39,7 +39,7 @@ export function decorationCss(run: RunProps): string {
 
 export function runCss(run: RunProps, options: { decoration?: boolean } = {}): string {
   let css = "";
-  if (run.font) css += `font-family:${fontFamilyCss(run.font)};--dl-fr:${fontRatio(run.font)};`;
+  if (run.font) css += `font-family:${fontFamilyCss(run.font)};--dl-fr:${fontRatioCss(run.font)};`;
   if (run.size) css += `font-size:${pt(run.size / 2)};`;
   if (run.bold !== undefined) css += `font-weight:${run.bold ? "bold" : "normal"};`;
   if (run.italic !== undefined) css += `font-style:${run.italic ? "italic" : "normal"};`;

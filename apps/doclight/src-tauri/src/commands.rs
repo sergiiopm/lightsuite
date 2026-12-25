@@ -15,6 +15,7 @@ use crate::disk;
 use crate::documents::{Edited, Format, Opened, Recovery, Saved, Snapshot, Store};
 use crate::error::{Code, Error, Result};
 use crate::media::percent_decode;
+use crate::office_fonts::{Found, OfficeFonts};
 use crate::page::{self, Drops};
 use crate::recent::{Recent, RecentFiles};
 use crate::spelling::{self, Misspelled};
@@ -303,6 +304,13 @@ pub async fn discard_recovery(key: String, store: Documents<'_>) -> Result<()> {
 #[tauri::command]
 pub async fn installed_fonts() -> Result<Vec<String>> {
     work(|| Ok(system::fonts())).await
+}
+
+/// Of the fonts of a document, which are on this PC and which come from Office.
+#[tauri::command]
+pub async fn find_fonts(fonts: State<'_, Arc<OfficeFonts>>, names: Vec<String>) -> Result<Vec<Found>> {
+    let fonts = fonts.inner().clone();
+    work(move || Ok(fonts.find(names, system::has_font))).await
 }
 
 #[tauri::command]

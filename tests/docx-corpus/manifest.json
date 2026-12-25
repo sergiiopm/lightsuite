@@ -729,6 +729,57 @@
       "committed": true
     },
     {
+      "name": "43-aptos-en",
+      "file": "files/43-aptos-en.docx",
+      "language": "en",
+      "title": "Report in Aptos",
+      "features": [
+        "cloudFont",
+        "toc",
+        "headings",
+        "bullets",
+        "table"
+      ],
+      "pages": 13,
+      "bytes": 17198,
+      "sha256": "e4c12ff80056eb1cf2a315d1a8524119ad70c0f51870a8f9b29d8a56caeb336e",
+      "committed": true
+    },
+    {
+      "name": "44-aptos-display-es",
+      "file": "files/44-aptos-display-es.docx",
+      "language": "es",
+      "title": "Informe en Aptos Display",
+      "features": [
+        "cloudFont",
+        "toc",
+        "headings",
+        "bullets",
+        "table"
+      ],
+      "pages": 12,
+      "bytes": 17361,
+      "sha256": "f1e8d5a650adad85834bf2fc04bcaeec704be2dcfee79bb1c71e57ad51fef8a1",
+      "committed": true
+    },
+    {
+      "name": "45-aptos-narrow-en",
+      "file": "files/45-aptos-narrow-en.docx",
+      "language": "en",
+      "title": "Report in Aptos Narrow",
+      "features": [
+        "cloudFont",
+        "toc",
+        "headings",
+        "bullets",
+        "table"
+      ],
+      "pages": 11,
+      "bytes": 17186,
+      "sha256": "ca09eee839412831466d2e44a946d47fc95756c4e0fc3026456ff091ea4082ff",
+      "committed": true
+    },
+    {
       "name": "50-contract-es",
       "file": "files/50-contract-es.docx",
       "language": "es",

@@ -36,6 +36,25 @@ pub fn fonts() -> Vec<String> {
     names
 }
 
+/// Whether Windows knows a family by this name, also by one of the old ones it translates.
+pub fn has_font(name: &str) -> bool {
+    unsafe extern "system" fn found(_: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, any: LPARAM) -> i32 {
+        unsafe { *(any.0 as *mut bool) = true };
+        0
+    }
+    let mut wanted = LOGFONTW { lfCharSet: DEFAULT_CHARSET, ..Default::default() };
+    // Windows cuts longer names, and always leaves a zero at the end.
+    let end = wanted.lfFaceName.len() - 1;
+    wanted.lfFaceName.iter_mut().zip(name.encode_utf16().take(end)).for_each(|(to, from)| *to = from);
+    let mut any = false;
+    unsafe {
+        let dc = GetDC(None);
+        EnumFontFamiliesExW(dc, &wanted, Some(found), LPARAM(&raw mut any as isize), 0);
+        ReleaseDC(None, dc);
+    }
+    any && !name.is_empty()
+}
+
 #[derive(Debug, serde::Serialize)]
 pub struct Region {
     /// Country chosen in Windows, for example "ES". Empty if it has no code of two letters.
@@ -150,6 +169,18 @@ mod tests {
         assert!(fonts.iter().any(|f| f == "Arial"), "{fonts:?}");
         assert!(fonts.is_sorted_by_key(|f| f.to_lowercase()));
         assert!(fonts.windows(2).all(|w| w[0] != w[1]) && fonts.iter().all(|f| !f.starts_with('@')));
+    }
+
+    #[test]
+    fn knows_which_fonts_are_there() {
+        for name in ["Arial", "times new roman", "Helvetica"] {
+            assert!(has_font(name), "{name}");
+        }
+        for name in ["", "No Such Font", "Arial Nowhere"] {
+            assert!(!has_font(name), "{name}");
+        }
+        // The names of the list are the ones asked for.
+        assert!(fonts().iter().all(|name| has_font(name)));
     }
 
     #[test]

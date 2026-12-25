@@ -98,6 +98,10 @@ export const native: Backend = {
 
   region: () => call("region"),
   installedFonts: () => call("installed_fonts"),
+  findFonts: async (names) => {
+    const found = await call<{ name: string; installed: boolean; faces: { id: string; bold: boolean; italic: boolean; line: number }[] }[]>("find_fonts", { names });
+    return found.map((font) => ({ ...font, faces: font.faces.map(({ id, ...face }) => ({ ...face, url: `${MEDIA}/font/office/${id}` })) }));
+  },
   checkWord: (word, language) => call("check_word", { word, language }),
   addToDictionary: (word, language) => call("add_to_dictionary", { word, language }),
   openExternal: (url) => call("open_external", { url }),

@@ -19,7 +19,7 @@ import type { TableAttrs } from "../schema/shapes";
 import { listLabelClass } from "../styles/classes";
 import { inkCss } from "../styles/colors";
 import { borderCss, decorationCss } from "../styles/declarations";
-import { fontRatio } from "../styles/fonts";
+import { fontRatioCss } from "../styles/fonts";
 import { defaultRun, getResolver, type StyleResolver, type TableContext } from "../styles/resolve";
 import { pt } from "../units";
 import { BlockDecorations } from "./block-decorations";
@@ -114,7 +114,7 @@ function strutStyle(node: PmNode, resolver: StyleResolver): string {
     const base = resolver.style(resolver.paragraphStyleId(node.attrs)).run.size ?? defaultRun(resolver.sheet).size!;
     if (size >= base) return "";
   }
-  return (size ? `font-size:${pt(size / 2)};` : "") + (font ? `--dl-fr:${fontRatio(font)};` : "");
+  return (size ? `font-size:${pt(size / 2)};` : "") + (font ? `--dl-fr:${fontRatioCss(font)};` : "");
 }
 
 /** Label formatting that comes from the paragraph mark. */

@@ -6,6 +6,7 @@ import {
   batch, bookmarkText, findBookmark, findToc, getDocumentCounts, getParts, insertToc, listLabelAt, run, updateFields, type Command,
 } from "@/editor/core";
 import { getLayout } from "@/layout";
+import { getFeatureHost } from "../host";
 import { formatDate } from "./dates";
 
 export interface FieldCode {
@@ -145,12 +146,22 @@ export function tocCommand({ levels, title }: TocChoice, pageOf: PageOf): Comman
 
 /** Writes the table of contents, and its pages again once it has pushed the text down. */
 export async function writeToc(editor: Editor, choice: TocChoice): Promise<boolean> {
-  if (!run(editor, tocCommand(choice, pagesOf(editor)))) return false;
+  if (!(await getFeatureHost().confirmPages(editor)) || !run(editor, tocCommand(choice, pagesOf(editor)))) return false;
   await settlePages(editor);
   return true;
 }
 
+function hasPageNumbers({ doc }: EditorState): boolean {
+  let found = Boolean(findToc(doc));
+  doc.descendants((node) => {
+    found ||= node.type.name === "field" && parseField(String(node.attrs.instr ?? "")).name === "PAGEREF";
+    return !found;
+  });
+  return found;
+}
+
 export async function updateAllFields(editor: Editor): Promise<void> {
+  if (hasPageNumbers(editor.state) && !(await getFeatureHost().confirmPages(editor))) return;
   const pageOf = pagesOf(editor);
   const toc = findToc(editor.state.doc);
   run(editor, batch(

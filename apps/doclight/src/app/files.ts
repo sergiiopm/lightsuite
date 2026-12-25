@@ -6,6 +6,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { backend, describeError, type DocxContent, type DocxFile, type OpenedFile, type Recovery, type SavedFile, type SaveOptions } from "@/app/backend";
 import { BackendError } from "@/app/backend.error";
 import { withoutSources } from "@/app/content";
+import { confirmFonts, prepareFonts } from "@/app/fonts";
 import { holdKeys } from "@/app/hold";
 import { formatDate, t, translate } from "@/app/i18n";
 import { mediaIds, withMedia } from "@/app/media";
@@ -58,6 +59,13 @@ function show(file: OpenedFile, title = file.name ? titleOf(file.name) : untitle
   return target;
 }
 
+/** With its fonts on the page, so that it is drawn once. */
+async function withFonts(reading: Promise<OpenedFile>): Promise<OpenedFile> {
+  const file = await reading;
+  if (file.format === "docx") await prepareFonts(file);
+  return file;
+}
+
 /** An empty document always ready, so the first letter after Ctrl+N already goes to the new one. */
 let spare: DocxFile | null = null;
 function prepareSpare(): void {
@@ -90,7 +98,7 @@ export async function newDocument(): Promise<void> {
 export async function openPaths(paths: readonly string[]): Promise<void> {
   for (const path of paths) {
     try {
-      show(await backend.open(path));
+      show(await withFonts(backend.open(path)));
     } catch (error) {
       const already = error instanceof BackendError && error.code === "alreadyOpen" ? byId(error.documentId) : undefined;
       if (already) activate(already.key);
@@ -283,7 +291,7 @@ export async function saveAs(target = activeDocument()): Promise<boolean> {
       await backend.close(file.id);
     }
     // Opened again, so the images on the page are those of the package.
-    const next = show(await backend.open(saved.path), undefined, target.key);
+    const next = show(await withFonts(backend.open(saved.path)), undefined, target.key);
     tellLost(next, lost);
     return true;
   } catch (error) {
@@ -364,7 +372,7 @@ export async function reload(target: OpenDocument): Promise<void> {
   }
   try {
     // If the file cannot be read, what is open stays as it was.
-    const file = await backend.reload(target.id);
+    const file = await withFonts(backend.reload(target.id));
     if (getDocument(target.key) !== target) return void backend.close(file.id);
     const { scrollTop } = target.element;
     const at = target.editor.state.selection.from;
@@ -471,7 +479,7 @@ async function recover(): Promise<void> {
     }
     for (const item of picked) {
       try {
-        const file = await backend.openRecovery(item.key);
+        const file = await withFonts(backend.openRecovery(item.key));
         const { key } = show(file, recoveredTitle(item));
         if (item.path && !file.path) notify({ document: key, tag: "recovered", lasting: true, text: t("files.recoveredCopy", { name: nameOf(item.path) }) });
       } catch (error) {
@@ -520,7 +528,7 @@ export async function print(target = activeDocument()): Promise<void> {
 }
 
 export async function exportPdf(target = activeDocument()): Promise<void> {
-  if (!target) return;
+  if (!target || !(await confirmFonts(target, "pdf"))) return;
   const { path, title } = target.view;
   const suggested = `${(path ?? title).replace(/\.(docx|docm|dotx|dotm|md|markdown|txt)$/i, "")}.pdf`;
   const chosen = await backend.pickSave({ suggested, formats: ["pdf"] });

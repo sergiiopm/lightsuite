@@ -1,0 +1,236 @@
+//! Fonts that Office downloads for itself. Windows does not know them, Aptos among them, so Doclight
+//! reads them where Office keeps them. Their license allows no copy: they are never written anywhere,
+//! and the page gets the bytes of one only through `media.rs`.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use crate::error::{Code, Error, Result};
+
+const TRUETYPE: [&[u8]; 3] = [&[0, 1, 0, 0], b"OTTO", b"true"];
+/// Of the tables read here. Real ones are far smaller.
+const LONGEST_TABLE: u32 = 1 << 20;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Face {
+    /// For the address of the font. It says nothing about the disk.
+    id: String,
+    bold: bool,
+    italic: bool,
+    /// Height of a line as a multiple of the size of the font.
+    line: f64,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct Found {
+    name: String,
+    installed: bool,
+    /// Those of Office when Windows does not have the font. Neither: it is not on this PC.
+    faces: Vec<Face>,
+}
+
+struct Font {
+    families: Vec<String>,
+    revision: u32,
+    face: Face,
+}
+
+pub struct OfficeFonts {
+    folder: Option<PathBuf>,
+    files: Mutex<HashMap<String, PathBuf>>,
+}
+
+impl OfficeFonts {
+    pub fn new(folder: Option<PathBuf>) -> Self {
+        OfficeFonts { folder, files: Mutex::default() }
+    }
+
+    pub fn default_folder() -> Option<PathBuf> {
+        Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\FontCache\4\CloudFonts"))
+    }
+
+    /// Where each font of a document is. The folder is only looked at if Windows lacks one.
+    pub fn find(&self, names: Vec<String>, is_installed: impl Fn(&str) -> bool) -> Vec<Found> {
+        let installed: Vec<bool> = names.iter().map(|name| is_installed(name)).collect();
+        let fonts = if installed.contains(&false) { self.scan() } else { Vec::new() };
+        names
+            .into_iter()
+            .zip(installed)
+            .map(|(name, installed)| Found { faces: if installed { Vec::new() } else { faces_of(&name, &fonts) }, name, installed })
+            .collect()
+    }
+
+    /// Only the fonts found in the folder have an address, so no other file can be asked for.
+    pub fn read(&self, id: &str) -> Result<(Vec<u8>, String)> {
+        let path = self.files.lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned().ok_or(Code::NotFound)?;
+        Ok((std::fs::read(path).map_err(|e| Error::new(Code::NotFound, e))?, "font/ttf".into()))
+    }
+
+    fn scan(&self) -> Vec<Font> {
+        // Resolved, so that a link inside the folder cannot lead out of it.
+        let Some(root) = self.folder.as_ref().and_then(|folder| folder.canonicalize().ok()) else { return Vec::new() };
+        let inside = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+        let mut files = HashMap::new();
+        let mut fonts = Vec::new();
+        for path in inside(&root).filter(|path| path.is_dir()).flat_map(|family| inside(&family)) {
+            let Some(path) = path.canonicalize().ok().filter(|path| path.starts_with(&root) && path.is_file()) else { continue };
+            // The same every time, for the fonts that a page has not asked for yet.
+            let mut hash = DefaultHasher::new();
+            path.hash(&mut hash);
+            let id = format!("{:x}", hash.finish());
+            if let Some(font) = File::open(&path).ok().and_then(|mut file| read_font(&mut file, &id)) {
+                files.insert(id, path);
+                fonts.push(font);
+            }
+        }
+        *self.files.lock().unwrap_or_else(PoisonError::into_inner) = files;
+        fonts
+    }
+}
+
+/// Office keeps old versions next to the new ones.
+fn faces_of(name: &str, fonts: &[Font]) -> Vec<Face> {
+    let mut best: Vec<&Font> = Vec::new();
+    for font in fonts.iter().filter(|font| font.families.iter().any(|family| family.to_lowercase() == name.to_lowercase())) {
+        match best.iter_mut().find(|other| (other.face.bold, other.face.italic) == (font.face.bold, font.face.italic)) {
+            Some(other) if other.revision < font.revision => *other = font,
+            Some(_) => {}
+            None => best.push(font),
+        }
+    }
+    best.into_iter().map(|font| font.face.clone()).collect()
+}
+
+fn read_font(file: &mut (impl Read + Seek), id: &str) -> Option<Font> {
+    let mut start = [0; 12];
+    file.read_exact(&mut start).ok()?;
+    if !TRUETYPE.contains(&&start[..4]) {
+        return None;
+    }
+    let mut list = vec![0; usize::from(short(&start, 4)?) * 16];
+    file.read_exact(&mut list).ok()?;
+    let mut table = |name: &[u8]| -> Option<Vec<u8>> {
+        let entry = list.chunks(16).find(|entry| &entry[..4] == name)?;
+        let (offset, length) = (long(entry, 8)?, long(entry, 12)?);
+        let mut bytes = vec![0; (length <= LONGEST_TABLE).then_some(length as usize)?];
+        file.seek(SeekFrom::Start(offset.into())).ok()?;
+        file.read_exact(&mut bytes).ok()?;
+        Some(bytes)
+    };
+    let (names, head, os2, hhea) = (table(b"name")?, table(b"head")?, table(b"OS/2")?, table(b"hhea")?);
+    let style = short(&os2, 62)?;
+    // Some fonts ask for the measures of `OS/2` instead of the usual ones.
+    let (measures, at) = if style & 0x80 != 0 { (&os2, 68) } else { (&hhea, 4) };
+    let signed = |at: usize| Some(f64::from(short(measures, at)? as i16));
+    let line = (signed(at)? - signed(at + 2)? + signed(at + 4)?) / f64::from(short(&head, 18)?);
+    let face = Face { id: id.into(), italic: style & 1 != 0, bold: style & 0x20 != 0, line };
+    Some(Font { families: families(&names), revision: long(&head, 4)?, face }).filter(|font| !font.families.is_empty() && line > 0.0 && line.is_finite())
+}
+
+/// Family names as Word lists them, in every language.
+fn families(names: &[u8]) -> Vec<String> {
+    const WINDOWS: u16 = 3;
+    const FAMILY: u16 = 1;
+    let (count, texts) = (short(names, 2).unwrap_or(0), usize::from(short(names, 4).unwrap_or(0)));
+    let read = |at: usize| {
+        if short(names, at)? != WINDOWS || short(names, at + 6)? != FAMILY {
+            return None;
+        }
+        let from = texts + usize::from(short(names, at + 10)?);
+        let bytes = names.get(from..from + usize::from(short(names, at + 8)?))?;
+        Some(String::from_utf16_lossy(&bytes.chunks_exact(2).map(|b| u16::from_be_bytes([b[0], b[1]])).collect::<Vec<_>>()))
+    };
+    (0..usize::from(count)).filter_map(|i| read(6 + 12 * i)).collect()
+}
+
+fn short(bytes: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+}
+fn long(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::disk::tests::Folder;
+
+    /// The tables that are read, and nothing to draw.
+    pub fn font(family: &str, revision: u32, style: u16) -> Vec<u8> {
+        let text: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let mut name = [0u16, 1, 18, 3, 1, 0x409, 1, text.len() as u16, 0].map(u16::to_be_bytes).concat();
+        name.extend(text);
+        let mut head = vec![0; 54];
+        head[4..8].copy_from_slice(&revision.to_be_bytes());
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+        let mut os2 = vec![0; 78];
+        os2[62..64].copy_from_slice(&style.to_be_bytes());
+        os2[68..74].copy_from_slice(&[900i16, -300, 80].map(i16::to_be_bytes).concat());
+        let mut hhea = vec![0; 36];
+        hhea[4..10].copy_from_slice(&[800i16, -200, 0].map(i16::to_be_bytes).concat());
+        let tables = [(b"name", name), (b"head", head), (b"OS/2", os2), (b"hhea", hhea)];
+        let mut bytes = vec![0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0];
+        let mut at = 12 + 16 * tables.len();
+        for (tag, table) in &tables {
+            bytes.extend([tag.as_slice(), &[0; 4], &(at as u32).to_be_bytes(), &(table.len() as u32).to_be_bytes()].concat());
+            at += table.len();
+        }
+        tables.into_iter().for_each(|(_, table)| bytes.extend(table));
+        bytes
+    }
+
+    fn cache() -> Folder {
+        let dir = Folder::new();
+        for family in ["Aptos", "Catalog"] {
+            std::fs::create_dir(dir.0.join(family)).unwrap();
+        }
+        dir.file(r"Aptos\1.ttf", &font("Aptos", 2 << 16, 0xc0));
+        dir.file(r"Aptos\2.ttf", &font("Aptos", (2 << 16) + 9, 0xc0));
+        dir.file(r"Aptos\3.ttf", &font("Aptos", 2 << 16, 0x21));
+        dir.file(r"Aptos\4.ttf", &font("Aptos", 2 << 16, 0x21)[..100]);
+        dir.file(r"Catalog\notes.txt", b"not a font at all");
+        dir
+    }
+
+    #[test]
+    fn finds_the_newest_file_of_each_face() {
+        let dir = cache();
+        let fonts = OfficeFonts::new(Some(dir.0.clone()));
+        let mut found = fonts.find(vec!["aptos".into(), "Arial".into(), "Nowhere".into()], |name| name == "Arial");
+        let faces = std::mem::take(&mut found[0].faces);
+        assert_eq!(faces.iter().map(|f| (f.bold, f.italic, f.line)).collect::<Vec<_>>(), [(false, false, 1.28), (true, true, 1.0)]);
+        assert_eq!(fonts.read(&faces[0].id).unwrap().0, std::fs::read(dir.0.join(r"Aptos\2.ttf")).unwrap());
+        assert_eq!(found.iter().map(|f| (f.installed, f.faces.len())).collect::<Vec<_>>(), [(false, 0), (true, 0), (false, 0)]);
+    }
+
+    #[test]
+    fn a_pc_without_office_has_none() {
+        for folder in [None, Some(PathBuf::from(r"C:\nowhere\fonts"))] {
+            let found = OfficeFonts::new(folder).find(vec!["Aptos".into()], |_| false);
+            assert!(!found[0].installed && found[0].faces.is_empty());
+        }
+    }
+
+    #[test]
+    fn nothing_outside_the_folder_has_an_address() {
+        let dir = cache();
+        let outside = Folder::new();
+        std::fs::create_dir(outside.0.join("Aptos")).unwrap();
+        outside.file(r"Aptos\9.ttf", &font("Outside", 1, 0x40));
+        // A junction needs no permission.
+        let link = dir.0.join("Linked");
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&link, &outside.0.join("Aptos")]).output().unwrap();
+        assert!(made.status.success());
+        let fonts = OfficeFonts::new(Some(dir.0.clone()));
+        assert!(fonts.read("0").is_err(), "nothing was looked for yet");
+        assert!(fonts.find(vec!["Outside".into()], |_| false)[0].faces.is_empty());
+        for id in ["9.ttf", "..", "1.ttf", r"..\..\a.ttf", r"C:\Windows\Fonts\arial.ttf", r"Catalog\notes.txt", "-1", "99", ""] {
+            assert_eq!(fonts.read(id).unwrap_err().code, Code::NotFound, "{id}");
+        }
+        std::fs::remove_dir(link).unwrap();
+    }
+}
