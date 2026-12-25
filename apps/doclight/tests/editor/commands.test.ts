@@ -200,6 +200,25 @@ describe("tables", () => {
     expect(editor.table.child(0).children.map((cell) => cell.firstChild!.attrs.align)).toEqual([null, "right", "right", null]);
   });
 
+  it("a cell split again gives each paragraph back to its column, as Word does", () => {
+    const paragraphs = (editor: ReturnType<typeof grid>) =>
+      editor.table.child(0).children.map((cell) => cell.children.map((node) => `${node.textContent}:${node.attrs.align}`).join(" "));
+    const editor = grid();
+    editor.cursor("b").run(setParagraph({ align: "right" }));
+    editor.cursor("c").run(setParagraph({ align: "center" }));
+    const before = paragraphs(editor);
+    editor.selectCells([0, 0], [0, 2]).run(mergeCells);
+    editor.undoable(() => editor.run(splitCell));
+    expect(paragraphs(editor)).toEqual(before);
+    // More paragraphs than cells: the first ones take one more.
+    editor.selectCells([0, 0], [0, 2]).run(mergeCells);
+    editor.cursor("a").run(enter, splitCell);
+    expect(paragraphs(editor)).toEqual([":null a:null", "b:right", "c:center"]);
+    // Fewer: the last one gives its format to the empty ones.
+    editor.selectCells([0, 1], [1, 1]).run(mergeCells, splitCell);
+    expect(editor.table.child(1).child(1).firstChild!.attrs.align).toBe("right");
+  });
+
   it("draws borders on both sides of a shared edge", () => {
     const editor = grid();
     editor.cursor("e").undoable(() => editor.run(setCellBorders("left", { style: "single", size: 8, color: "FF0000" })));

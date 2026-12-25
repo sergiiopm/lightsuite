@@ -249,17 +249,25 @@ export const splitCell: Command = unlessLocked((state, dispatch) => {
   const rect = selectedRect(state);
   return pmSplit(state, dispatch && ((tr) => {
     applyWidths(tr, rect.tableStart - 1, columnWidths(rect.table));
-    // The new cells are written like the one they come from.
-    const origin = rect.table.nodeAt(rect.map.map[rect.top * rect.map.width + rect.left])!.firstChild;
+    // As in Word, the paragraphs go along the first row, and a cell left without one is written like the last of
+    // them. Those of the rows below are written like the first.
     const table = tr.doc.nodeAt(rect.tableStart - 1)!;
-    const cells = TableMap.get(table).cellsInRect(rect).slice(1);
-    for (const pos of cells) setAttrs(tr, rect.tableStart + pos, settleProperties(table.nodeAt(pos)!, true));
-    for (const pos of origin?.type.name === "paragraph" ? cells : []) {
-      const paragraph = table.nodeAt(pos)!.firstChild!;
-      if (table.nodeAt(pos)!.childCount === 1 && paragraph.content.size === 0) {
-        setAttrs(tr, rect.tableStart + pos + 1, { ...origin!.attrs, sectionId: null, change: null });
-      }
-    }
+    const cells = TableMap.get(table).cellsInRect(rect);
+    const blocks = table.nodeAt(cells[0])!.children;
+    const columns = rect.right - rect.left;
+    const start = (column: number) => column * Math.floor(blocks.length / columns) + Math.min(column, blocks.length % columns);
+    const empty = (like: PmNode) => state.schema.nodes.paragraph.create(like.type.name === "paragraph" ? { ...like.attrs, sectionId: null, change: null } : null);
+    cells.map((pos, index) => ({ pos, index })).reverse().forEach(({ pos, index }) => {
+      const cell = table.nodeAt(pos)!;
+      const at = rect.tableStart + pos;
+      const own = index < columns ? blocks.slice(start(index), start(index + 1)) : [];
+      if (!own.length) own.push(empty(index < columns ? blocks[blocks.length - 1] : blocks[0]));
+      // A cell cannot end in a table.
+      else if (!own[own.length - 1].isTextblock) own.push(state.schema.nodes.paragraph.create());
+      if (index) tr.replaceWith(at + 1, at + cell.nodeSize - 1, own);
+      else if (columns > 1 && blocks.length > 1) tr.replaceWith(at + 1 + own.reduce((size, node) => size + node.nodeSize, 0), at + cell.nodeSize - 1, []);
+      if (index) setAttrs(tr, at, settleProperties(cell, true));
+    });
     dispatch(hasLocks(rect) ? tr.setMeta(BREAKS_LOCK, true) : tr);
   }));
 });
