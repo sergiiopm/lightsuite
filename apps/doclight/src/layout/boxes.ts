@@ -43,6 +43,7 @@ interface BaseBox {
   mark?: boolean;
   /** Footnotes anywhere inside, in order. */
   notes: string[];
+  endnotes: string[];
   /** Inline objects with an anchor: offsets from `pos`. */
   anchors: number[];
 }

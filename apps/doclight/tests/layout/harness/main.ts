@@ -17,6 +17,7 @@ interface Harness {
   layout: LayoutEngine;
   infos: LayoutInfo[];
   edits: unknown[];
+  noteClicks: unknown[];
   content: typeof content;
   timings: { dom: number; first: number; complete: number };
   open(doc: NodeJson, parts: DocumentParts, config?: PaginationConfig, wait?: boolean): Promise<void>;
@@ -42,6 +43,7 @@ const page: Harness = {
   layout: null as unknown as LayoutEngine,
   infos: [],
   edits: [],
+  noteClicks: [],
   content,
   timings: { dom: 0, first: 0, complete: 0 },
   async open(json, parts, config = {}, wait = true) {
@@ -50,6 +52,7 @@ const page: Harness = {
     scroller.scrollTop = 0;
     harness.infos = [];
     harness.edits = [];
+    harness.noteClicks = [];
     const element = document.createElement("div");
     mount.append(element);
     const started = performance.now();
@@ -59,6 +62,7 @@ const page: Harness = {
         scroller: () => scroller,
         onChange: (info) => harness.infos.push(info),
         onEditStory: ({ event: _event, ...request }) => harness.edits.push(request),
+        onNoteClick: ({ event: _event, ...request }) => harness.noteClicks.push(request),
         ...config,
       })],
     });

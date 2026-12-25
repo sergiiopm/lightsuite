@@ -166,10 +166,11 @@ export class Measurer {
     const fitLead = Math.abs(lead - own) < 0.1 ? own : quarter(lead);
     const base = {
       node, index: 0, pos, h, fit: quarter(h), lead, fitLead, before: css.before, after: css.after,
-      keepNext: false, breakBefore: false, sectionEnd: null, notes: [] as string[], anchors: [] as number[],
+      keepNext: false, breakBefore: false, sectionEnd: null, notes: [] as string[], endnotes: [] as string[], anchors: [] as number[],
     };
     node.descendants((child, rel) => {
       if (child.type.name === "footnoteRef") base.notes.push(String(child.attrs.noteId));
+      else if (child.type.name === "endnoteRef") base.endnotes.push(String(child.attrs.noteId));
       else if (child.attrs.anchor && child.isInline) base.anchors.push(rel + 1);
     });
     if (isText) {
@@ -465,7 +466,7 @@ export function onlyTextDiffers(a: PmNode, b: PmNode): boolean {
 function plain(block: PmNode): boolean {
   let found = true;
   block.descendants((node) => {
-    if (!node.isText && (node.attrs.anchor || /^(?:footnoteRef|pageBreak|columnBreak)$/.test(node.type.name))) found = false;
+    if (!node.isText && (node.attrs.anchor || /^(?:footnoteRef|endnoteRef|pageBreak|columnBreak)$/.test(node.type.name))) found = false;
     return found;
   });
   return found;

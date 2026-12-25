@@ -5,6 +5,7 @@
  */
 import type { Section } from "@/model/document";
 import type { Box, Cell, TableBox } from "./boxes";
+import type { PlacedEndnotes } from "./endnotes";
 import { fill, headerHeightOf, topSpace, type Cursor, type FillResult, type RawBreak, type TopSpace } from "./fill";
 import { storyVariant, type PageGeometry, type Variant } from "./geometry";
 import { NoteRoom, type NoteLookup, type NoteSlice } from "./notes";
@@ -88,6 +89,9 @@ export interface PageLayout {
   placed: PlacedBox[];
   breaks: Break[];
   notes: NoteSlice[];
+  endnotes: PlacedEndnotes | null;
+  /** Added after the text for the endnotes. */
+  tail?: boolean;
   /** Offset from the left of the widest page to the text of this one. */
   x: number;
 }
@@ -165,7 +169,7 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
   const pitch = pagePitch(geometry, env.pageGap);
   const page: PageLayout = {
     start, section, number: start.number, variant, geometry, bodyTop: area.top, bodyBottom: area.bottom,
-    blank: Boolean(start.blank), regions: [], placed: [], breaks: [], notes: [], x: 0,
+    blank: Boolean(start.blank), regions: [], placed: [], breaks: [], notes: [], endnotes: null, x: 0,
   };
   const follow = (extra: Partial<PageStart>): PageStart => ({
     box: null, carry: [], section, sectionPage: start.sectionPage + 1, number: start.number + 1, top: "none",

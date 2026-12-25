@@ -35,6 +35,7 @@ export interface PageInfo {
   bodyBottom: number;
   regions: number;
   notes: { id: string; from: number; to: number }[];
+  endnotes: { id: string; from: number; to: number }[];
   /** Document positions where the page starts and where its last block ends. -1 without text. */
   from: number;
   to: number;
@@ -50,6 +51,15 @@ export interface StoryEditRequest {
   /** Comes from an earlier section; editing it changes both. */
   inherited: boolean;
   event: MouseEvent | null;
+}
+
+export type NoteKind = "footnote" | "endnote";
+
+export interface NoteRequest {
+  kind: NoteKind;
+  id: string;
+  page: number;
+  event: MouseEvent;
 }
 
 export interface PaginationOptions {
@@ -69,6 +79,8 @@ export interface PaginationOptions {
   onChange?(info: LayoutInfo): void;
   /** Double click on a header or footer. */
   onEditStory?(request: StoryEditRequest): void;
+  /** Click on the text of a note at the bottom of a page or at the end. `beginNoteEdit` opens it. */
+  onNoteClick?(request: NoteRequest): void;
   renderStory?: StoryRenderer;
 }
 

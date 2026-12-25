@@ -5,7 +5,7 @@ import { groupLines } from "./measure";
 import type { NoteInfo } from "./notes";
 
 export interface StoryContext {
-  kind: "header" | "footer" | "footnote";
+  kind: "header" | "footer" | "footnote" | "endnote";
   id: string;
   /** Number or symbol of a note. */
   label?: string;
@@ -37,6 +37,8 @@ export function fillFields(root: HTMLElement, values: PageValues): void {
   }
 }
 
+const isNote = ({ kind }: StoryContext) => kind === "footnote" || kind === "endnote";
+
 export class Stories {
   private readonly entries = new Map<string, Entry>();
   private separator: number | null = null;
@@ -66,7 +68,7 @@ export class Stories {
       }
       for (const paragraph of element.querySelectorAll("p:empty")) paragraph.append(document.createElement("br"));
       const first = element.querySelector("p");
-      if (context.kind === "footnote" && first && !first.querySelector(".dl-note-ref")) {
+      if (isNote(context) && first && !first.querySelector(".dl-note-ref")) {
         const label = document.createElement("sup");
         label.className = "dl-note-num";
         label.textContent = context.label ?? "";
@@ -88,19 +90,19 @@ export class Stories {
     if (known && known.doc === doc && known.label === context.label) return known;
     const element = this.draw(doc, context);
     element.style.width = `${width}px`;
-    if (context.kind !== "footnote") fillFields(element, { page: "1", pages: "1" });
+    if (!isNote(context)) fillFields(element, { page: "1", pages: "1" });
     const host = this.host();
     host.append(element);
     const height = element.getBoundingClientRect().height / this.scale();
     const entry: Entry = { doc, width, label: context.label, element, height, lines: null };
-    if (context.kind === "footnote") entry.lines = this.lines(element, height);
+    if (isNote(context)) entry.lines = this.lines(element, height);
     element.remove();
     this.entries.set(key, entry);
     return entry;
   }
 
-  note(doc: NodeJson, id: string, label: string, width: number): NoteInfo {
-    return { lines: this.get(doc, { kind: "footnote", id, label }, width).lines ?? [] };
+  note(kind: "footnote" | "endnote", doc: NodeJson, id: string, label: string, width: number): NoteInfo {
+    return { lines: this.get(doc, { kind, id, label }, width).lines ?? [] };
   }
 
   private lines(element: HTMLElement, height: number): number[] {

@@ -12,7 +12,8 @@
 .dl-page{position:absolute;overflow:visible}
 .dl-story{position:absolute!important;display:flow-root}
 .dl-story-hit{position:absolute;pointer-events:auto;cursor:default}
-.dl-note-slice{position:absolute;overflow:hidden;pointer-events:auto;cursor:default}
+.dl-note-slice{position:absolute;overflow:hidden;pointer-events:auto;cursor:text}
+.dl-story-editor[data-kind$=note]{background:var(--dl-paper,#fff);z-index:1}
 .dl-note-slice>*{position:absolute;left:0;right:0}
 .dl-note-num{line-height:0;font-size:.65em;vertical-align:super}
 .dl-note-rule{position:absolute;height:0;border-top:.75px solid var(--dl-auto-color,#000)}

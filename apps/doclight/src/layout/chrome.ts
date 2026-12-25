@@ -2,20 +2,21 @@
 import type { TableBox } from "./boxes";
 import type { StoryKind } from "./geometry";
 import type { PageLayout } from "./paginate";
-import type { NoteSlice } from "./notes";
+import type { NoteKind } from "./types";
 
 export interface ChromeSource {
   pages(): readonly PageLayout[];
   pageTop(index: number): number;
   /** Rendered header or footer of a page, not attached anywhere. */
   story(page: PageLayout, kind: StoryKind): { element: HTMLElement; height: number; id: string } | null;
-  note(page: PageLayout, slice: NoteSlice): HTMLElement | null;
+  note(kind: NoteKind, page: PageLayout, slice: { id: string; from: number }): HTMLElement | null;
   noteSeparator(): number;
   tableElement(box: TableBox): HTMLTableElement | null;
   revision(): number;
   /** Classes the document stylesheet hangs from. */
   rootClass(): string;
   onStory(page: number, kind: StoryKind, event: MouseEvent): void;
+  onNote(page: number, kind: NoteKind, id: string, event: MouseEvent): void;
 }
 
 function div(name: string, x: number, y: number, width?: number, height?: number): HTMLElement {
@@ -89,11 +90,11 @@ export class Chrome {
   }
 
   /** Draws pages `from` to `to`, both included, and drops the others. */
-  show(from: number, to: number, busy: (index: number, kind: StoryKind) => boolean, scale: number): void {
+  show(from: number, to: number, busy: (index: number) => boolean, scale: number): void {
     const pages = this.source.pages();
     for (const [index, item] of this.shown) {
       if (index >= from && index <= to && index < pages.length) continue;
-      if (busy(index, "header") || busy(index, "footer")) continue;
+      if (busy(index)) continue;
       item.sheet.remove();
       item.page.remove();
       this.shown.delete(index);
@@ -104,7 +105,7 @@ export class Chrome {
       const key = `${this.source.revision()}|${top}|${pages.length}|${page.number}|${page.x}`;
       const known = this.shown.get(index);
       if (known && known.key === key && known.page.dataset.start === startKey(page, pages[index + 1])) continue;
-      if (known && (busy(index, "header") || busy(index, "footer"))) continue;
+      if (known && busy(index)) continue;
       known?.sheet.remove();
       known?.page.remove();
       const sheet = div("dl-sheet", page.x, top, page.geometry.width, page.geometry.height);
@@ -140,7 +141,7 @@ export class Chrome {
       element.dataset.story = story.id;
       root.append(element);
     }
-    this.notes(page, root);
+    this.notes(page, index, root);
     for (const region of page.regions) {
       if (!region.columns.separator || region.columns.count < 2) continue;
       for (let column = 1; column < region.columns.count; column += 1) {
@@ -186,23 +187,37 @@ export class Chrome {
     root.append(line);
   }
 
-  private notes(page: PageLayout, root: HTMLElement): void {
-    if (page.notes.length === 0) return;
-    const { geometry } = page;
+  private notes(page: PageLayout, index: number, root: HTMLElement): void {
     const separator = this.source.noteSeparator();
-    const total = page.notes.reduce((sum, slice) => sum + slice.height, 0);
-    let y = page.bodyBottom - total;
-    const continued = page.notes[0].from > 0;
-    root.append(div("dl-note-rule", geometry.left, y - separator / 2, continued ? geometry.contentWidth : Math.min(192, geometry.contentWidth)));
-    for (const slice of page.notes) {
-      const element = this.source.note(page, slice);
-      if (element) {
-        const box = div("dl-note-slice", geometry.left, y, geometry.contentWidth, slice.height);
-        box.dataset.note = slice.id;
-        box.append(element);
-        root.append(box);
-      }
-      y += slice.height;
+    if (page.notes.length) {
+      let y = page.bodyBottom - page.notes.reduce((sum, slice) => sum + slice.height, 0);
+      const slices = page.notes.map((slice) => {
+        const placed = { ...slice, y };
+        y += slice.height;
+        return placed;
+      });
+      this.noteList("footnote", page, index, root, slices[0].y - separator / 2, slices);
+    }
+    if (page.endnotes) this.noteList("endnote", page, index, root, page.endnotes.top + separator / 2, page.endnotes.slices);
+  }
+
+  private noteList(
+    kind: NoteKind, page: PageLayout, index: number, root: HTMLElement, rule: number,
+    slices: { id: string; from: number; y: number; height: number }[],
+  ): void {
+    const { geometry } = page;
+    // Word draws a long rule over what goes on from the page before.
+    const continued = slices[0].from > 0 || Boolean(page.tail && this.source.pages()[index - 1]?.endnotes);
+    root.append(div("dl-note-rule", geometry.left, rule, continued ? geometry.contentWidth : Math.min(192, geometry.contentWidth)));
+    for (const slice of slices) {
+      const element = this.source.note(kind, page, slice);
+      if (!element) continue;
+      const box = div("dl-note-slice", geometry.left, slice.y, geometry.contentWidth, slice.height);
+      box.dataset.note = slice.id;
+      box.dataset.kind = kind;
+      box.addEventListener("click", (event) => this.source.onNote(index, kind, slice.id, event));
+      box.append(element);
+      root.append(box);
     }
   }
 }
@@ -212,7 +227,8 @@ const breaksKey = (page: PageLayout) => page.breaks
 
 const startKey = (page: PageLayout, next: PageLayout | undefined): string =>
   `${next ? breaksKey(next) : ""}|${breaksKey(page)}|${page.notes
-    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}|${page.section}${page.variant}|${page.regions
+    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}|${page.endnotes ? `${Math.round(page.endnotes.top)}:${page.endnotes.slices
+    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}` : ""}|${page.section}${page.variant}|${page.regions
     .map((region) => `${Math.round(region.top)}-${Math.round(region.bottom)}`).join()}`;
 
 function tableEdge(table: HTMLTableElement, row: number): { css: string; width: number } | null {
