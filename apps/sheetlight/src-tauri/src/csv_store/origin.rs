@@ -81,6 +81,21 @@ impl Origin {
         }
     }
 
+    /// How many fields the record of a row had, where the columns are now.
+    pub fn fields(&self, row: u32) -> usize {
+        let row = match self.rows.as_ref().map(|rows| rows.get(row as usize)) {
+            None => row,
+            Some(Some(row)) if *row != NEW => *row,
+            _ => return usize::MAX,
+        };
+        let fields = self.shared.data.read().unwrap_or_else(|e| e.into_inner()).view.least_fields(row);
+        match &self.cols {
+            Some(cols) if fields != u32::MAX => cols.iter().rposition(|col| *col < fields).map_or(0, |last| last + 1),
+            _ if fields == u32::MAX => usize::MAX,
+            _ => fields as usize,
+        }
+    }
+
     /// The line break of the file, and whether the last line has none.
     pub fn line_ends(&self) -> (&'static str, bool) {
         let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());

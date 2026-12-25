@@ -330,6 +330,8 @@ impl EngineState {
     }
 
     pub fn save_document(&mut self, id: DocumentId, path: &str, options: SaveOptions) -> EngineResult<SaveResult> {
+        let named = if options.format == SaveFormat::Xlsx { self.workbook_path(id, path)? } else { path.to_string() };
+        let path = named.as_str();
         if let Some(question) = self.before_saving(id, path, &options)? {
             return Ok(question);
         }
@@ -408,6 +410,21 @@ impl EngineState {
         self.drop_copy(id);
         self.emit(state);
         Ok(SaveResult { path: path.to_string(), format: options.format, lost, question: None, attached: true })
+    }
+
+    /// `x.xls` or `x.txt` as `x.xls.xlsx`, like Excel, which does not open a workbook with the
+    /// extension of another kind of file without a warning.
+    fn workbook_path(&self, id: DocumentId, path: &str) -> EngineResult<String> {
+        if matches!(extension(path).as_str(), "" | "xlsx" | "xlsm" | "xltx" | "xltm") {
+            return Ok(path.to_string());
+        }
+        let named = format!("{path}.xlsx");
+        let own = self.doc(id)?.disk.as_ref().is_some_and(|d| d.is_at(&named));
+        // The dialog of Windows asked for the other name.
+        if !own && Path::new(&named).exists() {
+            return Err(EngineError::new(EngineErrorCode::InvalidOp, format!("Ya hay un archivo {}.xlsx. Elige otro nombre.", Path::new(path).file_name().unwrap_or_default().to_string_lossy())));
+        }
+        Ok(named)
     }
 
     /// What has to be known before writing, or an error when it cannot be written there at all.
@@ -647,7 +664,9 @@ impl EngineState {
             self.promote(id)?;
         }
         let outcome = self.doc_mut(id)?.backend.get_mut().apply(ops)?;
-        let changed = !outcome.events.is_empty() || !outcome.created.is_empty();
+        // To look at another sheet is not a change that has to be saved.
+        let looks = ops.iter().all(|op| matches!(op, EngineOp::SetActiveSheet { .. }));
+        let changed = !looks && (!outcome.events.is_empty() || !outcome.created.is_empty());
         self.finish(id, outcome, started, changed)
     }
 

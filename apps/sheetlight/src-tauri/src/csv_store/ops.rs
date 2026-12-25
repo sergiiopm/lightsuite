@@ -581,6 +581,10 @@ fn sort(data: &mut Data, range: CellRange, keys: &[SortKey], has_header: bool, u
     if perm.iter().enumerate().all(|(i, p)| i as u32 == *p) {
         return Ok(());
     }
+    let before = data.view.clone();
+    if data.view.fields.even(start, end) {
+        undo.push(Undo::View(Box::new(before)));
+    }
     let c1 = range.c1.min(ncols.saturating_sub(1));
     for col in range.c0..=c1 {
         if let Some(c) = data.cols.get_mut(col as usize) {

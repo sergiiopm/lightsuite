@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::column::{hash_str, Column, Strings};
-use super::data::Data;
+use super::data::{Data, Fields};
 use super::parse::{decimal_evidence, field_text, parse_record, Enc, FieldSpan};
 use super::value::{type_field, Src, Typed, Val};
 use super::{Resolved, Shared};
@@ -46,13 +46,14 @@ struct Chunk {
     arena: String,
     /// Fields of the longest record.
     width: u32,
+    fields: Fields,
     /// First number that shows the decimal separator, while it is a guess.
     evidence: Option<u8>,
 }
 
 impl Chunk {
     fn new(first_row: u32) -> Self {
-        Self { first_row, rows: 0, cols: Vec::new(), texts: Vec::new(), arena: String::new(), width: 0, evidence: None }
+        Self { first_row, rows: 0, cols: Vec::new(), texts: Vec::new(), arena: String::new(), width: 0, fields: Fields::default(), evidence: None }
     }
 
     fn reset(&mut self, first_row: u32) {
@@ -63,6 +64,7 @@ impl Chunk {
         }
         self.texts.clear();
         self.arena.clear();
+        self.fields = Fields::default();
     }
 
     fn keep(&mut self, text: &str) -> u32 {
@@ -74,6 +76,7 @@ impl Chunk {
 
     fn push_record(&mut self, buf: &[u8], fields: &[FieldSpan], format: &Resolved, scratch: &mut String) {
         self.width = self.width.max(fields.len() as u32);
+        self.fields.push(self.first_row + self.rows, fields.len() as u32);
         let local_row = self.rows as usize;
         let n = fields.len().min(MAX_COLS as usize);
         // A blank line is one empty field: keeps an empty row.
@@ -149,6 +152,7 @@ impl Chunk {
         }
         data.rows = data.rows.max(self.first_row + self.rows);
         data.view.width = data.view.width.max(self.width.min(MAX_COLS));
+        data.view.fields.append(&self.fields, self.first_row + self.rows);
     }
 }
 

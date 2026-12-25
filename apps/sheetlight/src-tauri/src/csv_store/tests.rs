@@ -297,6 +297,38 @@ fn saved(s: &CsvStore) -> String {
     String::from_utf8(out).unwrap()
 }
 
+#[test]
+fn short_records_stay_short() {
+    let text = "Informe de ventas\n\nid;zona;total;\n1;Norte;5;\n2;Sur;3;\nTotal;;8\n";
+    let mut s = store(text);
+    set(&mut s, &[(3, 1, "Este")]);
+    assert_eq!(saved(&s), text.replace("Norte", "Este"));
+    // What is written further on is kept, and the others do not change.
+    set(&mut s, &[(0, 2, "2026")]);
+    assert_eq!(saved(&s), text.replace("Norte", "Este").replace("ventas", "ventas;;2026"));
+    s.undo().unwrap();
+    // The new rows are whole, and the others go with theirs.
+    s.apply(&[EngineOp::InsertRows { sheet: 1, index: 1, count: 1 }, EngineOp::DeleteRows { sheet: 1, index: 4, count: 1 }]).unwrap();
+    assert_eq!(saved(&s), "Informe de ventas\n;;;\n\nid;zona;total;\n2;Sur;3;\nTotal;;8\n");
+    s.undo().unwrap();
+    s.apply(&[EngineOp::InsertCols { sheet: 1, index: 1, count: 1 }]).unwrap();
+    assert_eq!(saved(&s), "Informe de ventas\n\nid;;zona;total;\n1;;Este;5;\n2;;Sur;3;\nTotal;;;8\n");
+    s.apply(&[EngineOp::DeleteCols { sheet: 1, index: 0, count: 2 }]).unwrap();
+    assert_eq!(saved(&s), "\n\nzona;total;\nEste;5;\nSur;3;\n;8\n");
+    s.undo().unwrap();
+    s.undo().unwrap();
+    // A new column is for all the rows of the table.
+    set(&mut s, &[(2, 4, "nota")]);
+    assert_eq!(saved(&s), "Informe de ventas\n\nid;zona;total;;nota\n1;Este;5;;\n2;Sur;3;;\nTotal;;8\n");
+    s.undo().unwrap();
+    // Sorted, they are no longer where they were.
+    let range = CellRange { r0: 3, c0: 0, r1: 5, c1: 3 };
+    s.apply(&[EngineOp::Sort { sheet: 1, range, keys: vec![SortKey { col: 2, ascending: true }], has_header: false }]).unwrap();
+    assert_eq!(saved(&s), "Informe de ventas\n\nid;zona;total;\n2;Sur;3;\n1;Este;5;\nTotal;;8;\n");
+    s.undo().unwrap();
+    assert_eq!(saved(&s), text.replace("Norte", "Este"));
+}
+
 /// S2 of the review: whole thousands are thousands, and the file keeps its texts.
 #[test]
 fn cells_nobody_edits_keep_their_text() {

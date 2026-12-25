@@ -29,8 +29,8 @@ to go are the wrong values that come **without an error**, because nobody notice
 
 ## State
 
-25 December 2026. `Cargo.toml` points to the copy, commit `36025d15d89bf4eb6f4de1a55d8e86db6fec5712`:
-IronCalc 0.9.1 (`119aada6`) and the 18 corrections below. Built from there, all the tests pass, and so
+25 December 2026. `Cargo.toml` points to the copy, commit `a3e36092deed627b21f9f6680c15214672f3077d`:
+IronCalc 0.9.1 (`119aada6`) and the 19 corrections below. Built from there, all the tests pass, and so
 do `qa.ps1 roundtrip` (28 of 28) and `edit` (223 pairs, none refused or repaired by Excel).
 
 The pull requests are not sent, and only the branch `sheetlight` is on GitHub: the branches `pr/…` are in
@@ -76,6 +76,7 @@ and passes the tests by itself.
 | 16 | `table-references` | `T[]`, `[ [#All], [c] ]`, capitals, columns with a new line; `SHEET(T[])` | no | | only in `sheetlight` |
 | 17 | `formula-at` | A formula that is not in a cell (data validations), and tables that change | — | 16 | only in `sheetlight` |
 | 18 | `rules-without-format` | A conditional format without a format of its own painted with the first one of the workbook | yes | | only in `sheetlight` |
+| 19 | `single-values` | `@` before `ROUND(name,2)` and `INDEX` with `MATCH`; typed, they were saved as dynamic arrays | no | 6 | only in `sheetlight` |
 
 0.9.1 already corrected `CONVERT` of temperatures, `SECOND`, `AGGREGATE`, `AREAS`, unions and
 intersections, `LOOKUP(2,1/(…))`, `UPPER("ß")` and dates of 1900.
