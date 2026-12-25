@@ -18,3 +18,10 @@
 .p .w { display: inline-block; text-indent: 0; tab-size: 0; }
 /* What is not drawn. `data-lacks` says its kind, and the page puts the words. */
 .x0 { position: absolute; inset: 0; border: 1px dashed #999; color: #777; font: 14px sans-serif; display: grid; place-items: center; }
+/* Text of Word. The lines are as tall as their fonts say (line-height of each run), and --z is again the size in points. */
+.wp { position: relative; flex: none; white-space: pre-wrap; overflow-wrap: break-word; font-variant-ligatures: none; }
+.wp, .wp span { font-size: calc(var(--z) * 1.33333px); }
+.wp .b { display: inline-block; white-space: pre; text-indent: 0; }
+.wp .w { display: inline-block; text-indent: 0; tab-size: 0; }
+.wp .o { display: inline-block; position: relative; text-indent: 0; }
+.g { border-collapse: collapse; table-layout: fixed; flex: none; }

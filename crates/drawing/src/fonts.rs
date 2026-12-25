@@ -23,12 +23,14 @@ const LONGEST_NAME: u16 = 256;
 pub struct Metrics {
     pub ascent: f64,
     pub descent: f64,
+    /// What Word leaves between two lines besides them.
+    pub gap: f64,
     /// Width of a usual letter.
     pub average: f64,
 }
 
 /// Those of Arial, for when nothing is known.
-const USUAL: Metrics = Metrics { ascent: 0.905, descent: 0.212, average: 0.441 };
+const USUAL: Metrics = Metrics { ascent: 0.905, descent: 0.212, gap: 0.033, average: 0.441 };
 
 struct Face {
     /// For the address of the font. It says nothing about the disk.
@@ -188,6 +190,12 @@ pub fn office_faces(address: impl Fn(&str, &Path) -> String) -> String {
     all.into_iter().flat_map(|(name, faces)| faces.iter().map(move |f| rule(name, f))).collect()
 }
 
+/// A file of this PC, for a page that is a file too.
+pub fn file_address(file: &Path) -> String {
+    let text = file.to_string_lossy();
+    format!("file:///{}", text.trim_start_matches(r"\\?\").replace('\\', "/").replace('#', "%23"))
+}
+
 /// The bytes of one of Office's. Only those that were found have an id, so no other file can be asked for.
 pub fn office_font(id: &str) -> Option<Vec<u8>> {
     let face = here().office.values().flatten().find(|f| f.id == id)?;
@@ -305,7 +313,12 @@ fn read_font(file: &mut (impl Read + Seek)) -> Option<(Vec<String>, u32, bool, b
     let (up, down) = if style & 0x80 != 0 { (68, 70) } else { (74, 76) };
     let em = f64::from(short(&head, 18)?);
     let part = |at: usize| short(&os2, at).map(|v| f64::from(v as i16).abs() / em);
-    let metrics = Metrics { ascent: part(up)?, descent: part(down)?, average: part(2)? };
+    let (ascent, descent) = (part(up)?, part(down)?);
+    // As Windows gives it: what the letters of `hhea` leave, once those of Windows are taken away.
+    let hhea = table(b"hhea").unwrap_or_default();
+    let own = |at: usize| short(&hhea, at).map_or(0.0, |v| f64::from(v as i16) / em);
+    let gap = (own(8) - (ascent + descent - own(4) + own(6))).max(0.0);
+    let metrics = Metrics { ascent, descent, gap, average: part(2)? };
     let good = !families.is_empty() && metrics.ascent + metrics.descent > 0.0 && em > 0.0;
     good.then_some((families, long(&head, 4)?, style & 0x20 != 0, style & 1 != 0, metrics))
 }
@@ -376,9 +389,9 @@ mod system {
             let (font, measures, all) = unsafe { (&*font, &*measures, &mut *(given as *mut HashMap<String, Metrics>)) };
             let end = font.name.iter().position(|&c| c == 0).unwrap_or(font.name.len());
             // Height, ascent, descent, what of the height is not letters, and the width of a usual letter.
-            let [height, up, down, inside, _, average, _] = measures.map(f64::from);
+            let [height, up, down, inside, gap, average, _] = measures.map(f64::from);
             let em = (height - inside).max(1.0);
-            all.entry(String::from_utf16_lossy(&font.name[..end]).to_lowercase()).or_insert(Metrics { ascent: up / em, descent: down / em, average: average / em });
+            all.entry(String::from_utf16_lossy(&font.name[..end]).to_lowercase()).or_insert(Metrics { ascent: up / em, descent: down / em, gap: gap / em, average: average / em });
             1
         }
         const ANY_CHARSET: u8 = 1;

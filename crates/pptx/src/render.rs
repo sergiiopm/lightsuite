@@ -58,7 +58,7 @@ impl Deck {
         let (section, media, _) = self.draw(index, None)?;
         let lower = section.to_lowercase();
         let used = |rule: &str| rule.split('\'').nth(1).is_some_and(|name| lower.contains(&format!("'{name}'")));
-        let faces = fonts::local_faces() + &fonts::office_faces(|_, file| address(file));
+        let faces = fonts::local_faces() + &fonts::office_faces(|_, file| fonts::file_address(file));
         let faces: String = faces.split_inclusive('}').filter(|rule| used(rule)).collect();
         let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{faces}body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
         let media = media.into_iter().filter_map(|(part, name)| Some((name, metafile::drawable(self.bytes(&part).ok()??, String::new()).0))).collect();
@@ -168,12 +168,6 @@ fn known_tables(slide: &str) -> String {
         out.push_str(&format!("<a:tblStyle styleId=\"{name}\">{body}"));
     }
     out + "</a:tblStyleLst>"
-}
-
-/// Of a file of this PC, for a page that is a file too.
-fn address(file: &std::path::Path) -> String {
-    let text = file.to_string_lossy();
-    format!("file:///{}", text.trim_start_matches(r"\\?\").replace('\\', "/").replace('#', "%23"))
 }
 
 /// Fonts that travel in the file, which nobody reads yet.

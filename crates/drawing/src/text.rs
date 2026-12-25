@@ -28,6 +28,8 @@ pub struct Run {
     pub font: Rc<Family>,
     /// Colors along the text, instead of one.
     pub shade: Option<Rc<String>>,
+    /// Whatever else is said of it, as CSS.
+    pub more: String,
 }
 
 pub struct Family {
@@ -48,10 +50,12 @@ pub struct Family {
 }
 
 /// A bit of a paragraph with its look. A line break is `\n`.
-struct Piece {
-    run: Run,
-    text: String,
-    link: String,
+pub(crate) struct Piece {
+    pub run: Run,
+    pub text: String,
+    pub link: String,
+    /// HTML to put instead of the text.
+    pub whole: Option<String>,
 }
 
 #[derive(Clone)]
@@ -229,6 +233,7 @@ impl Canvas<'_> {
             highlight: None,
             font: self.family("+mn-lt"),
             shade: None,
+            more: String::new(),
         };
         Para {
             align: "l".into(),
@@ -252,8 +257,7 @@ impl Canvas<'_> {
         let gives = |i: &usize| self.host.gives_text(line, *i);
         let bodies: Vec<(Src, Id)> = (0..line.len()).filter(gives).filter_map(|i| Some((line[i].0, child(line[i].0.doc, line[i].1, "txBody")?))).collect();
         let props: Vec<(Src, Id)> = bodies.iter().filter_map(|(s, b)| Some((*s, child(s.doc, *b, "bodyPr")?))).collect();
-        let get = |n: &str| props.iter().find_map(|(s, b)| s.doc.plain(*b, n));
-        let inset = |n: &str, d: f64| get(n).and_then(|v| v.parse().ok()).unwrap_or(d);
+        let get = |n: &str| props.iter().find_map(|(s, b)| s.doc.plain(*b, n).map(|v| v.into_owned()));
         let fit = props.iter().find_map(|(s, b)| {
             s.doc.elements(*b).find(|&c| matches!(s.doc.local(c), "normAutofit" | "spAutoFit" | "noAutofit")).map(|c| (*s, c))
         });
@@ -264,7 +268,7 @@ impl Canvas<'_> {
             _ => (1.0, 0.0),
         };
         let edges = on_text(get("spcFirstLastPara").as_deref());
-        let paragraphs = self.paragraphs(s, body, edges, |lvl, para| {
+        let html = self.paragraphs(s, body, edges, |lvl, para| {
             self.host.text_look(self, line, lvl, para);
             if base.is_some() {
                 para.run.color = base;
@@ -273,33 +277,9 @@ impl Canvas<'_> {
                 self.level(*s, child(s.doc, *b, "lstStyle"), lvl, para);
             }
         });
-        if paragraphs.is_empty() {
+        if html.is_empty() {
             return String::new();
         }
-        let (mut x, mut y, mut w, mut h) = (rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]);
-        let mut turn = get("rot").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 60_000.0;
-        match get("vert").as_deref() {
-            Some("vert" | "eaVert") => turn += 90.0,
-            Some("vert270") => turn += 270.0,
-            _ => {}
-        }
-        if p.flip_v {
-            turn += 180.0;
-        }
-        if (turn / 90.0).round() as i64 % 2 != 0 {
-            (x, y) = (x + (w - h) / 2.0, y + (h - w) / 2.0);
-            (w, h) = (h, w);
-        }
-        let anchor = match get("anchor").as_deref() {
-            Some("ctr") => "center",
-            Some("b") => "flex-end",
-            _ => "flex-start",
-        };
-        let nowrap = if get("wrap").as_deref() == Some("none") { ";white-space:nowrap;--w:pre" } else { "" };
-        let center = if on_text(get("anchorCtr").as_deref()) { ";align-items:center" } else { "" };
-        let turn = if turn == 0.0 { String::new() } else { format!(";transform:rotate({turn}deg)") };
-        let html =
-            if nowrap.is_empty() { paragraphs } else { paragraphs.replace(" style=\"--l:", " style=\"white-space:pre;--l:") };
         let how = fit.map_or("none", |(s, f)| match s.doc.local(f) {
             "normAutofit" => "text",
             "spAutoFit" => "shape",
@@ -310,18 +290,7 @@ impl Canvas<'_> {
             (1.0, r) => format!(";--r:{r}"),
             (k, r) => format!(";--k:{k};--r:{r};--q:1"),
         };
-        let columns = get("numCol").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
-        let html = if columns > 1 {
-            let gap = px(inset("spcCol", 0.0));
-            format!("<div style=\"flex:1;min-height:0;column-fill:auto;column-count:{columns};column-gap:{gap}px\">{html}</div>")
-        } else {
-            html
-        };
-        format!(
-            "<div class=\"t{}\" data-fit=\"{how}\" style=\"left:{}px;top:{}px;width:{}px;height:{}px;padding:{}px {}px {}px {}px;justify-content:{anchor}{center}{turn}{shrunk}\">{html}</div>",
-            if edges { " e1" } else { "" }, px(x), px(y), px(w), px(h),
-            px(inset("tIns", 45_720.0)), px(inset("rIns", 91_440.0)), px(inset("bIns", 45_720.0)), px(inset("lIns", 91_440.0))
-        )
+        text_area(html, &get, edges, (how, &shrunk), rect, p)
     }
 
     /// `edges`: the space before the first paragraph counts.
@@ -391,14 +360,14 @@ impl Canvas<'_> {
                 if pieces.is_empty() {
                     beside = plain.flatten();
                 }
-                pieces.push(Piece { run, text, link });
+                pieces.push(Piece { run, text, link, whole: None });
             }
             let small = pieces.iter().map(|p| p.run.size).fold(f64::INFINITY, f64::min);
             let empty = pieces.is_empty();
             let first = pieces.first().map_or_else(end, |p| p.run.clone());
             // The browser gives no line to a break at the end.
             if pieces.last().is_some_and(|p| p.text.ends_with('\n')) {
-                pieces.push(Piece { run: end(), text: "\u{200b}".into(), link: String::new() });
+                pieces.push(Piece { run: end(), text: "\u{200b}".into(), link: String::new(), whole: None });
             }
             let small = small.min(pieces.last().map_or(small, |p| p.run.size));
             counts.retain(|c| c.0 < lvl || (c.0 == lvl && matches!(&para.bullet, Bullet::Number(k, _) if *k == c.1)));
@@ -483,6 +452,48 @@ fn on_text(v: Option<&str>) -> bool {
     matches!(v, Some("1" | "true"))
 }
 
+/// The box of a text inside its shape. `get`: attributes of `bodyPr`; `fit`: what happens when it does not fit, and the
+/// CSS of what already happened.
+pub(crate) fn text_area(html: String, get: &dyn Fn(&str) -> Option<String>, edges: bool, (how, shrunk): (&str, &str), rect: [f64; 4], p: &Place) -> String {
+    let inset = |n: &str, d: f64| get(n).and_then(|v| v.parse().ok()).unwrap_or(d);
+    let (mut x, mut y, mut w, mut h) = (rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]);
+    let mut turn = get("rot").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 60_000.0;
+    match get("vert").as_deref() {
+        Some("vert" | "eaVert") => turn += 90.0,
+        Some("vert270") => turn += 270.0,
+        _ => {}
+    }
+    if p.flip_v {
+        turn += 180.0;
+    }
+    if (turn / 90.0).round() as i64 % 2 != 0 {
+        (x, y) = (x + (w - h) / 2.0, y + (h - w) / 2.0);
+        (w, h) = (h, w);
+    }
+    let anchor = match get("anchor").as_deref() {
+        Some("ctr") => "center",
+        Some("b") => "flex-end",
+        _ => "flex-start",
+    };
+    let nowrap = if get("wrap").as_deref() == Some("none") { ";white-space:nowrap;--w:pre" } else { "" };
+    let center = if on_text(get("anchorCtr").as_deref()) { ";align-items:center" } else { "" };
+    let turn = if turn == 0.0 { String::new() } else { format!(";transform:rotate({turn}deg)") };
+    let html =
+        if nowrap.is_empty() { html } else { html.replace(" style=\"--l:", " style=\"white-space:pre;--l:") };
+    let columns = get("numCol").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+    let html = if columns > 1 {
+        let gap = px(inset("spcCol", 0.0));
+        format!("<div style=\"flex:1;min-height:0;column-fill:auto;column-count:{columns};column-gap:{gap}px\">{html}</div>")
+    } else {
+        html
+    };
+    format!(
+        "<div class=\"t{}\" data-fit=\"{how}\" style=\"left:{}px;top:{}px;width:{}px;height:{}px;padding:{}px {}px {}px {}px;justify-content:{anchor}{center}{turn}{shrunk}\">{html}</div>",
+        if edges { " e1" } else { "" }, px(x), px(y), px(w), px(h),
+        px(inset("tIns", 45_720.0)), px(inset("rIns", 91_440.0)), px(inset("bIns", 45_720.0)), px(inset("lIns", 91_440.0))
+    )
+}
+
 pub fn gradient_css(stops: &[(f64, Color)], way: &Way) -> String {
     let list: Vec<_> = stops.iter().map(|(p, c)| format!("{} {:.1}%", c.css(), p * 100.0)).collect();
     match way {
@@ -493,8 +504,11 @@ pub fn gradient_css(stops: &[(f64, Color)], way: &Way) -> String {
 
 /// The spans of a paragraph. The browser counts tab stops from where the paragraph begins and knows none of its own,
 /// so what is before a tab goes in a box that ends at the stop.
-fn lay_out(pieces: &[Piece], para: &Para, bullet: bool) -> String {
-    let span = |p: &Piece, text: &str| format!("<span{} style=\"{}\">{}</span>", p.link, run_css(&p.run), escape_text(text));
+pub(crate) fn lay_out(pieces: &[Piece], para: &Para, bullet: bool) -> String {
+    let span = |p: &Piece, text: &str| match &p.whole {
+        Some(html) => html.clone(),
+        None => format!("<span{} style=\"{}\">{}</span>", p.link, run_css(&p.run), escape_text(text)),
+    };
     if !pieces.iter().any(|p| p.text.contains('\t')) {
         return pieces.iter().map(|p| span(p, &p.text)).collect();
     }
@@ -538,7 +552,7 @@ fn lay_out(pieces: &[Piece], para: &Para, bullet: bool) -> String {
     out + &open
 }
 
-fn run_css(r: &Run) -> String {
+pub(crate) fn run_css(r: &Run) -> String {
     let small = r.baseline != 0.0;
     let size = r.size * if small { 2.0 / 3.0 } else { 1.0 };
     let mut css = format!("font-family:{};--z:{size:.4};", r.font.css);
@@ -566,6 +580,7 @@ fn run_css(r: &Run) -> String {
     if r.font.carried || r.kern.is_none_or(|from| from == 0.0 || from > r.size) {
         css.push_str("font-kerning:none;");
     }
+    css.push_str(&r.more);
     if let Some(shade) = &r.shade {
         css.push_str(&format!("background:{shade};background-clip:text;color:transparent;"));
         return css;
@@ -579,7 +594,7 @@ fn run_css(r: &Run) -> String {
     css
 }
 
-fn number(kind: &str, n: usize) -> String {
+pub(crate) fn number(kind: &str, n: usize) -> String {
     let letters = || {
         let c = char::from(b'a' + ((n.max(1) - 1) % 26) as u8);
         c.to_string().repeat((n.max(1) - 1) / 26 + 1)
