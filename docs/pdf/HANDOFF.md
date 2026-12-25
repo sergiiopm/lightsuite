@@ -30,16 +30,22 @@ chosen a mockup **and** Doclight has delivered its beta 3. The beta was delivere
 |---|---|---|
 | Research, engine | `docs/pdf/PDF.md` | done and reviewed. The decision stands: PDFium to read, `lopdf` and our own code to write |
 | Research, tools and sizes | `docs/pdf/TOOLS.md` | done. The first version counts 33 points with Página, 38 with Mesa, 40 with Receta |
-| Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | done. The review found 25 faults, 8 of them high. The agent "PDF: motor, prueba técnica y evidencia" is fixing them |
-| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | done by the agent "PDF: maquetas Página, Mesa y Receta". The coordinator asked for 11 corrections and has checked them in a browser |
+| Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | done. The review found 25 faults, 24 fixed and one announced. Then 252 public files that nobody had used found six more, two of them high, and the agent "PDF: motor, prueba técnica y evidencia" is fixing those |
+| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | done by the agent "PDF: maquetas Página, Mesa y Receta". Two rounds of corrections, checked in a browser by the coordinator |
 | Names, marks and colors | in `docs/pdf/design/index.html` | done |
-| Independent review | `docs/pdf/REVIEW.md` | engine done. The mockups are in hand, in `docs/pdf/design/REVIEW.md`, same reviewer, "PDF: revisión independiente" |
+| Independent review | `docs/pdf/REVIEW.md` | done, by "PDF: revisión independiente", with the answers at the end. The one of the mockups is in `docs/pdf/design/REVIEW.md`, 28 findings, and it is looking at them a second time |
 
 What is left, in this order:
-1. Fix what the reviewer finds in the mockups.
-2. Show the mockups to the owner, in a few lines: which one is recommended and why, where to open them and what has to be
-   decided. The recommendation is Página, with the table of Mesa seen when stepping back.
-3. The engine agent answers each fault at the end of `REVIEW.md`. The coordinator checks it and runs the whole judge.
+1. Show the mockups to the owner when the second look of the reviewer passes, in a few lines: which one is recommended and
+   why, where to open them and what has to be decided. The recommendation is Página, with the table of Mesa seen when stepping back.
+2. The engine agent fixes what the new files found. The coordinator checks it with the whole judge, and with files nobody has used.
+3. The owner chooses mockup, name, mark and color. Then the plan of the app, starting with what the mockups do not draw:
+   opening with a password, refusals, damaged files, progress, pictures to PDF and back, and splitting every so many pages.
+
+How to look for faults that the tests do not have. The judge passes with zero wrong over the files it was written with, so that
+number says little. Each round takes files from repositories nobody has used, runs the same judge over them, and looks at each
+bad row by hand, because some are of the judge. The first round were 252 files of 11 projects and 50 bad rows in 14 files.
+Links written inside the page, and not as an object of their own, had been lost since the first day and no test had one.
 
 ## Decided, not open
 
