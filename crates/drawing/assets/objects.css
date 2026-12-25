@@ -16,4 +16,5 @@
 .p .b { display: inline-block; line-height: 0 !important; white-space: pre; text-indent: 0; user-select: none; }
 .p .z { display: inline-block; width: 0; white-space: pre; }
 .p .w { display: inline-block; text-indent: 0; tab-size: 0; }
+/* What is not drawn. `data-lacks` says its kind, and the page puts the words. */
 .x0 { position: absolute; inset: 0; border: 1px dashed #999; color: #777; font: 14px sans-serif; display: grid; place-items: center; }

@@ -14,7 +14,7 @@ use crate::package::{resolve_target, Rel};
 use crate::paint::{self, px, Fill, Head, HeadKind, Line, Way};
 use crate::place::{self, Place, Space};
 use crate::text::{Family, Para};
-use crate::xml::{escape_attr, escape_text, Doc, Id};
+use crate::xml::{escape_attr, Doc, Id};
 
 /// A document and the part it comes from, to follow its relationships.
 #[derive(Clone, Copy)]
@@ -76,7 +76,7 @@ pub trait Host {
 pub struct Lacks {
     /// Fonts with text that this PC does not have. A similar one is drawn.
     pub fonts: Vec<String>,
-    /// Kinds of the objects shown as an empty box, one for each.
+    /// Kinds of the objects shown as an empty box, one for each. Those of charts are `radar`, `stock`, `surface`...
     pub objects: Vec<String>,
 }
 
@@ -97,6 +97,8 @@ pub struct Canvas<'a> {
     pub(crate) families: RefCell<HashMap<String, Rc<Family>>>,
     ids: Cell<usize>,
     undrawn: RefCell<Vec<String>>,
+    /// The kind of the last chart that was not drawn.
+    pub(crate) unknown: RefCell<Option<String>>,
 }
 
 pub fn num(s: Src, id: Id, name: &str) -> Option<f64> {
@@ -121,6 +123,7 @@ impl<'a> Canvas<'a> {
             families: RefCell::default(),
             ids: Cell::new(0),
             undrawn: RefCell::default(),
+            unknown: RefCell::default(),
         }
     }
 
@@ -481,8 +484,15 @@ impl<'a> Canvas<'a> {
             }
             _ => {}
         }
-        self.undrawn.borrow_mut().push(kind.clone());
-        format!("<div class=\"x0\">{}</div>", escape_text(&kind))
+        self.missing(&kind)
+    }
+
+    /// The box left for what is not drawn. It has no words, because the page knows its language.
+    fn missing(&self, kind: &str) -> String {
+        let kind = self.unknown.take().unwrap_or_else(|| kind.into());
+        let html = format!("<div class=\"x0\" data-lacks=\"{}\"></div>", escape_attr(&kind));
+        self.undrawn.borrow_mut().push(kind);
+        html
     }
 
     /// Office keeps the drawing of a SmartArt next to its data.

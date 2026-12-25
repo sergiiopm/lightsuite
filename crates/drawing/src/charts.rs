@@ -528,7 +528,11 @@ impl<'a> Canvas<'a> {
         let kinds: Vec<Id> = d.elements(area).filter(|&e| d.local(e).ends_with("Chart")).collect();
         let mut groups = Vec::new();
         for id in kinds {
-            groups.push(self.group(s, id)?);
+            let Some(group) = self.group(s, id) else {
+                self.unknown.replace(Some(d.local(id).trim_end_matches("Chart").trim_end_matches("3D").into()));
+                return None;
+            };
+            groups.push(group);
         }
         let count: usize = groups.iter().map(|g| g.series.len()).sum();
         for g in &mut groups {
