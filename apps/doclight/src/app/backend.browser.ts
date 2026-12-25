@@ -242,6 +242,8 @@ const methods: Backend = {
     }));
   },
   holdCopied: async (id) => void (held = { id, document: entry(id) }),
+  // Here the images are files with an address of their own.
+  holdPrinted: async () => {},
 
   readFile: async (path) => {
     const saved = files.get(path);

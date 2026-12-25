@@ -20,6 +20,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 docx = { path = "../../../crates/docx" }
+drawing = { path = "../../../crates/drawing" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
@@ -46,7 +47,12 @@ windows = { version = "0.61", features = [
 
 # Only for examples/hidden.rs.
 [dev-dependencies]
-windows = { version = "0.61", features = ["Win32_Security", "Win32_System_StationsAndDesktops"] }
+windows = { version = "0.61", features = [
+  "Win32_Security",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_ProcessStatus",
+  "Win32_System_StationsAndDesktops",
+] }
 
 [profile.release]
 codegen-units = 1

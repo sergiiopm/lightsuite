@@ -182,8 +182,9 @@ describe("whatever fails", () => {
 
   it("finishes the PDF of a document that is closed meanwhile, and still says what is missing in it", async ({ expect }) => {
     const { page, app, errors } = await openApp(session, [], { path: "" });
-    const waiting: (() => void)[] = [];
-    await page.route("**/media/52-long-report-es/**", (route) => void waiting.push(() => void route.fulfill({ contentType: "image/png", body: "no" })));
+    let answer = () => {};
+    const closed = new Promise<void>((resolve) => { answer = resolve; });
+    await page.route("**/media/52-long-report-es/**", async (route) => { await closed; await route.fulfill({ contentType: "image/png", body: "no" }); });
     await page.goto(`${session.url}?open=12-tables-basic-en.docx&open=${REPORT}`);
     await app.text().waitFor();
     await app.answer("a.pdf");
@@ -191,7 +192,7 @@ describe("whatever fails", () => {
     await expect.poll(() => page.locator("html.dl-printing").count()).toBe(1);
     await page.keyboard.press("Control+w");
     await expect.poll(() => page.locator(".tab").count()).toBe(1);
-    for (const answer of waiting) answer();
+    answer();
     await notice(page, "Se ha creado a.pdf").waitFor();
     await notice(page, "no se han podido leer").waitFor();
     expect(errors).toEqual([]);

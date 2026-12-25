@@ -9,7 +9,7 @@ import { activeDocument, type OpenDocument } from "@/app/session";
 import { undrawnIn } from "@/app/undrawn";
 import { TooLong, within } from "@/app/wait";
 import { getParts } from "@/editor/core";
-import { getLayout, printPages } from "@/layout";
+import { getLayout, printPages, WORD_RESOLUTION } from "@/layout";
 
 type Use = "pdf" | "print";
 
@@ -74,7 +74,7 @@ async function output(target: OpenDocument, use: Use, work: () => Promise<void>)
   }
 }
 
-async function withPages(target: OpenDocument, work: () => Promise<void>): Promise<void> {
+async function withPages(target: OpenDocument, work: () => Promise<void>, resolution?: number): Promise<void> {
   if (target.editor.isDestroyed) throw new Closed();
   // Those that no browser reads were in the question.
   const known = undrawnIn(target.editor.state.doc.toJSON(), getParts(target.editor.state)).get("oldImage") ?? 0;
@@ -85,10 +85,14 @@ async function withPages(target: OpenDocument, work: () => Promise<void>): Promi
     target.story?.close();
     if (mode === "web") layout?.setMode("pages");
     layout?.flush();
-    const lost = await printPages(target.editor.view, work);
+    // The pictures come a few at a time, and the document may be closed before the last one.
+    await backend.holdPrinted(target.id);
+    if (target.editor.isDestroyed) throw new Closed();
+    const lost = await printPages(target.editor.view, work, { resolution });
     if (lost > known) notify({ tone: "error", document: target.editor.isDestroyed ? undefined : target.key, text: t("output.pictures", { count: lost - known }) });
   } finally {
     clearTimeout(slow);
+    void backend.holdPrinted(null).catch(() => undefined);
     if (mode === "web" && !target.editor.isDestroyed) layout?.setMode("web");
   }
 }
@@ -100,7 +104,8 @@ export async function print(target = activeDocument()): Promise<void> {
   });
 }
 
-export async function exportPdf(target = activeDocument()): Promise<void> {
+/** With the pictures at the resolution that Word gives them, or as they are in the document. */
+export async function exportPdf(target = activeDocument(), pictures: "reduced" | "original" = "reduced"): Promise<void> {
   if (!target) return;
   await output(target, "pdf", async () => {
     if (!(await confirmOutput(target, "pdf"))) return;
@@ -111,6 +116,6 @@ export async function exportPdf(target = activeDocument()): Promise<void> {
     await withPages(target, async () => {
       const saved = await within(PDF_LIMIT, backend.exportPdf(chosen));
       notify({ text: t("files.pdfDone", { name: saved.name }), actions: [{ label: t("files.show"), run: () => void backend.showInFolder(saved.path) }] });
-    });
+    }, pictures === "reduced" ? WORD_RESOLUTION : undefined);
   });
 }

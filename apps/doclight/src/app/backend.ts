@@ -158,6 +158,8 @@ export interface Backend {
   copyParts(from: string, to: string, ids: string[]): Promise<(MediaInfo | null)[]>;
   /** Something of this document was copied: what it needs has to be there to paste it, even once it is closed. */
   holdCopied(id: string): Promise<void>;
+  /** The images of this document have an address even once it is closed, until it is called with null. */
+  holdPrinted(id: string | null): Promise<void>;
 
   // Files outside the open documents. `readFile`, `exportText` and `exportPdf` only take paths that came
   // from a dialog, a drop, the command line or the recent files, or right inside a folder that was picked.

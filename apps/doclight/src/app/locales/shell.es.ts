@@ -13,7 +13,7 @@ export const es = {
   palettePlaceholder: "Busca una acción o un título", actions: "Acciones", inDocument: "En este documento", nothing: "Nada con ese nombre. Prueba con otra palabra.",
   // File
   new: "Nuevo", open: "Abrir…", recent: "Recientes", noRecent: "Aún no has abierto ningún archivo", clearRecent: "Vaciar la lista", save: "Guardar", saveAs: "Guardar como…",
-  exportPdf: "Exportar a PDF…", print: "Imprimir…", close: "Cerrar documento", showInFolder: "Mostrar en la carpeta", nextTab: "Documento siguiente", previousTab: "Documento anterior",
+  exportPdf: "Exportar a PDF…", exportPdfOriginal: "PDF con las imágenes originales…", print: "Imprimir…", close: "Cerrar documento", showInFolder: "Mostrar en la carpeta", nextTab: "Documento siguiente", previousTab: "Documento anterior",
   nextArea: "Ir a la zona siguiente", previousArea: "Ir a la zona anterior",
   // Edit
   undo: "Deshacer", redo: "Rehacer", cut: "Cortar", copy: "Copiar", copyPlain: "Copiar sin colores", paste: "Pegar", pastePlain: "Pegar solo el texto", selectAll: "Seleccionar todo",
