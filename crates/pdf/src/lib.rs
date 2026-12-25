@@ -1,1 +1,80 @@
+//! Technical test of the PDF app. PDFium draws, finds and reads text; `lopdf` holds the objects of
+//! the file, and everything that changes it is written here. See `docs/pdf/PDF.md`.
+//!
+//! Rules every operation follows:
+//! - without a change the file is returned with the same bytes;
+//! - what fits as an incremental update is appended and the rest of the file is not touched;
+//! - what cannot be kept is returned in [`Outcome::lost`], never left out in silence.
 
+pub mod child;
+pub mod compose;
+pub mod edit;
+pub mod object;
+pub mod pdfium;
+pub mod protect;
+pub mod reduce;
+
+use std::fmt;
+
+/// Limits against hostile files. A page over them is refused or drawn smaller, never tried.
+pub mod limits {
+    /// Bytes one stream may inflate to.
+    pub const STREAM: usize = 256 << 20;
+    /// Pixels of one drawn page.
+    pub const PIXELS: u64 = 100_000_000;
+    /// Pixels of one picture inside the file that reducing decodes.
+    pub const PICTURE: u64 = 200_000_000;
+    pub const PAGES: usize = 100_000;
+    /// Levels of any tree in the file: bookmarks, fields, tags, forms inside forms.
+    pub const DEPTH: usize = 256;
+    /// Memory of the process that reads.
+    pub const MEMORY: usize = 1536 << 20;
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    /// The file is protected and the password is missing or wrong.
+    Password,
+    /// The operation is not allowed for this file, and why.
+    Refused(String),
+    Damaged(String),
+    Engine(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Io(e) => write!(f, "{e}"),
+            Error::Password => write!(f, "password missing or wrong"),
+            Error::Refused(why) => write!(f, "refused: {why}"),
+            Error::Damaged(why) => write!(f, "damaged file: {why}"),
+            Error::Engine(why) => write!(f, "engine: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Error::Io(e)
+    }
+}
+
+impl From<lopdf::Error> for Error {
+    fn from(e: lopdf::Error) -> Self {
+        match e {
+            lopdf::Error::InvalidPassword | lopdf::Error::Decryption(_) => Error::Password,
+            other => Error::Damaged(other.to_string()),
+        }
+    }
+}
+
+/// A saved file and what it no longer has.
+pub struct Outcome {
+    pub bytes: Vec<u8>,
+    pub lost: Vec<String>,
+}

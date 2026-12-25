@@ -1,0 +1,548 @@
+//! Changes that are appended as an incremental update: turn a page, fill in a form, highlight,
+//! comment and draw a signature. The original bytes stay at the start of the file, untouched.
+
+use crate::object::{array, dict, inherited, is_name, key, one, open, root, sub, text, text_string, Append};
+use crate::pdfium::Rect;
+use crate::{limits, Error, Outcome, Result};
+use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
+use std::collections::HashMap;
+
+struct Editing {
+    file: Append,
+    pages: Vec<ObjectId>,
+    lost: Vec<String>,
+}
+
+/// What a signature of the file says about later changes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Signed {
+    No,
+    /// Signed without a rule. The signed version stays valid, and viewers show that it changed later.
+    Approval,
+    /// Certified: 1 nothing may change, 2 forms and signatures, 3 also comments.
+    Certified(i64),
+}
+
+pub fn signed(doc: &Document) -> Signed {
+    let is_signature = |d: &Dictionary| d.has(b"ByteRange") && d.has(b"Contents");
+    let certified = doc.catalog().ok().and_then(|c| sub(doc, sub(doc, c, b"Perms")?, b"DocMDP")).and_then(|sig| {
+        array(doc, sig, b"Reference").iter().filter_map(|r| dict(doc, r)).find(|r| is_name(doc, r, b"TransformMethod", b"DocMDP")).map(|r| {
+            sub(doc, r, b"TransformParams").and_then(|p| key(doc, p, b"P").as_i64().ok()).unwrap_or(2)
+        })
+    });
+    // Rights to use Reader features (UR3) are not a signature of the content.
+    let rights = doc.catalog().ok().and_then(|c| sub(doc, c, b"Perms")?.get(b"UR3").ok()?.as_reference().ok());
+    match certified {
+        Some(level) => Signed::Certified(level),
+        None if doc.objects.iter().any(|(id, o)| Some(*id) != rights && o.as_dict().is_ok_and(is_signature)) => Signed::Approval,
+        None => Signed::No,
+    }
+}
+
+impl Editing {
+    /// `needs` is the least level of a certified file that allows the change.
+    fn start(bytes: &[u8], password: Option<&str>, needs: i64) -> Result<Self> {
+        let doc = open(bytes, password)?;
+        let mut lost = Vec::new();
+        match signed(&doc) {
+            Signed::Certified(level) if level < needs => {
+                return Err(Error::Refused(format!("the author certified the file and does not allow this change (level {level}); save a copy without the signature")));
+            }
+            Signed::Approval => lost.push("the file was signed: the signature covers the version before this change, and viewers will say so".into()),
+            _ => {}
+        }
+        let pages = doc.get_pages().into_values().collect();
+        Ok(Editing { file: Append::new(bytes, doc)?, pages, lost })
+    }
+
+    fn page(&self, page: usize) -> Result<ObjectId> {
+        self.pages.get(page).copied().ok_or_else(|| Error::Refused(format!("there is no page {}", page + 1)))
+    }
+
+    /// Adds a note to a page, touching only the list of notes when that list is an object of its own.
+    fn annotate(&mut self, page: ObjectId, note: Dictionary) -> Result<ObjectId> {
+        let id = self.file.add(note);
+        let list = self.file.before().get_dictionary(page)?.get(b"Annots").ok().and_then(|a| a.as_reference().ok());
+        let owned = match list {
+            Some(list) => Some(self.file.edit_object(list)?),
+            None => {
+                let page = self.file.edit(page)?;
+                if page.get(b"Annots").and_then(Object::as_array).is_err() {
+                    page.set("Annots", Vec::<Object>::new());
+                }
+                page.get_mut(b"Annots").ok()
+            }
+        };
+        match owned.map(Object::as_array_mut) {
+            Some(Ok(items)) => items.push(id.into()),
+            _ => return Err(Error::Damaged("the notes of the page are not a list".into())),
+        }
+        Ok(id)
+    }
+
+    fn finish(self) -> Result<Outcome> {
+        Ok(Outcome { bytes: self.file.finish()?, lost: self.lost })
+    }
+}
+
+/// Turns pages by a multiple of 90 degrees. Nothing else in the file moves.
+pub fn turn(bytes: &[u8], password: Option<&str>, pages: &[usize], degrees: i64) -> Result<Outcome> {
+    if degrees % 90 != 0 {
+        return Err(Error::Refused("a page turns by 90 degrees at a time".into()));
+    }
+    if degrees % 360 == 0 || pages.is_empty() {
+        return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
+    }
+    let mut edit = Editing::start(bytes, password, 4)?;
+    for &page in pages {
+        let id = edit.page(page)?;
+        let now = inherited(edit.file.before(), id, b"Rotate").and_then(|r| r.as_i64().ok()).unwrap_or(0);
+        edit.file.edit(id)?.set("Rotate", (now + degrees).rem_euclid(360));
+    }
+    edit.finish()
+}
+
+// ---------------------------------------------------------------- forms
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Text,
+    Check,
+    Radio,
+    Button,
+    Choice,
+    Signature,
+}
+
+#[derive(Debug, Clone)]
+pub struct Field {
+    pub name: String,
+    pub kind: Kind,
+    pub value: String,
+    pub read_only: bool,
+    /// States of a check or radio button, or the values of a list.
+    pub options: Vec<String>,
+    id: ObjectId,
+    boxes: Vec<ObjectId>,
+    flags: i64,
+    look: String,
+    align: i64,
+    limit: Option<i64>,
+    calculated: bool,
+}
+
+/// The value that leaves a check box or radio button empty.
+pub const OFF: &str = "Off";
+
+pub fn fields(doc: &Document) -> Vec<Field> {
+    struct Above {
+        name: String,
+        kind: Vec<u8>,
+        flags: i64,
+        value: String,
+        look: String,
+        align: i64,
+    }
+    fn plain(doc: &Document, value: &Object) -> String {
+        match value {
+            Object::String(s, _) => text(s),
+            Object::Name(n) => text(n),
+            Object::Stream(s) => s.get_plain_content_with_limit(1 << 20).map_or(String::new(), |b| text(&b)),
+            Object::Array(a) => a.iter().map(|v| plain(doc, crate::object::get(doc, v))).collect::<Vec<_>>().join("\n"),
+            _ => String::new(),
+        }
+    }
+    fn states(doc: &Document, widget: &Dictionary) -> Vec<String> {
+        let normal = sub(doc, widget, b"AP").and_then(|ap| sub(doc, ap, b"N"));
+        normal.into_iter().flat_map(|n| n.iter()).map(|(k, _)| text(k)).filter(|k| k != OFF).collect()
+    }
+    fn walk(doc: &Document, id: ObjectId, up: &Above, depth: usize, out: &mut Vec<Field>) {
+        let Ok(d) = doc.get_dictionary(id) else { return };
+        if depth > limits::DEPTH || out.len() > 200_000 {
+            return;
+        }
+        let part = key(doc, d, b"T").as_str().map(text).unwrap_or_default();
+        let here = Above {
+            name: match (up.name.is_empty(), part.is_empty()) {
+                (true, _) => part,
+                (_, true) => up.name.clone(),
+                _ => format!("{}.{part}", up.name),
+            },
+            kind: key(doc, d, b"FT").as_name().map_or_else(|_| up.kind.clone(), <[u8]>::to_vec),
+            flags: key(doc, d, b"Ff").as_i64().unwrap_or(up.flags),
+            value: if d.has(b"V") { plain(doc, key(doc, d, b"V")) } else { up.value.clone() },
+            look: key(doc, d, b"DA").as_str().map_or_else(|_| up.look.clone(), text),
+            align: key(doc, d, b"Q").as_i64().unwrap_or(up.align),
+        };
+        let kids: Vec<ObjectId> = array(doc, d, b"Kids").iter().filter_map(|k| k.as_reference().ok()).collect();
+        let named = |id: &ObjectId| doc.get_dictionary(*id).is_ok_and(|d| d.has(b"T"));
+        if kids.iter().any(named) {
+            kids.into_iter().for_each(|kid| walk(doc, kid, &here, depth + 1, out));
+            return;
+        }
+        let kind = match (here.kind.as_slice(), here.flags) {
+            (b"Tx", _) => Kind::Text,
+            (b"Ch", _) => Kind::Choice,
+            (b"Sig", _) => Kind::Signature,
+            (b"Btn", f) if f & (1 << 16) != 0 => Kind::Button,
+            (b"Btn", f) if f & (1 << 15) != 0 => Kind::Radio,
+            (b"Btn", _) => Kind::Check,
+            _ => return,
+        };
+        let boxes = if kids.is_empty() { vec![id] } else { kids };
+        let mut options: Vec<String> = match kind {
+            Kind::Choice => array(doc, d, b"Opt")
+                .iter()
+                .map(|o| match crate::object::get(doc, o) {
+                    Object::Array(pair) => pair.first().map_or(String::new(), |v| plain(doc, crate::object::get(doc, v))),
+                    one => plain(doc, one),
+                })
+                .collect(),
+            Kind::Check | Kind::Radio => boxes.iter().filter_map(|b| doc.get_dictionary(*b).ok()).flat_map(|w| states(doc, w)).collect(),
+            _ => Vec::new(),
+        };
+        options.dedup();
+        out.push(Field {
+            name: here.name,
+            kind,
+            value: here.value,
+            read_only: here.flags & 1 != 0,
+            options,
+            id,
+            boxes,
+            flags: here.flags,
+            look: here.look,
+            align: here.align,
+            limit: key(doc, d, b"MaxLen").as_i64().ok(),
+            calculated: sub(doc, d, b"AA").is_some_and(|a| a.has(b"C")),
+        });
+    }
+    let mut out = Vec::new();
+    let Some(form) = doc.catalog().ok().and_then(|c| sub(doc, c, b"AcroForm")) else { return out };
+    let top = Above {
+        name: String::new(),
+        kind: Vec::new(),
+        flags: 0,
+        value: String::new(),
+        look: key(doc, form, b"DA").as_str().map(text).unwrap_or_default(),
+        align: key(doc, form, b"Q").as_i64().unwrap_or(0),
+    };
+    for field in array(doc, form, b"Fields") {
+        if let Ok(id) = field.as_reference() {
+            walk(doc, id, &top, 0, &mut out);
+        }
+    }
+    out
+}
+
+pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -> Result<Outcome> {
+    if values.is_empty() {
+        return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
+    }
+    let mut edit = Editing::start(bytes, password, 2)?;
+    let known: HashMap<String, Field> = fields(edit.file.before()).into_iter().map(|f| (f.name.clone(), f)).collect();
+    let calculated = known.values().filter(|f| f.calculated).count();
+    if calculated > 0 {
+        edit.lost.push(format!("{calculated} fields that the form calculates with a script: they keep their old value"));
+    }
+    let mut undrawn = false;
+    for (name, value) in values {
+        let field = known.get(name).ok_or_else(|| Error::Refused(format!("there is no field \"{name}\"")))?;
+        if field.read_only {
+            return Err(Error::Refused(format!("the field \"{name}\" is read only")));
+        }
+        match field.kind {
+            Kind::Text | Kind::Choice => undrawn |= !set_text(&mut edit, field, value)?,
+            Kind::Check | Kind::Radio => set_state(&mut edit, field, value)?,
+            Kind::Button | Kind::Signature => return Err(Error::Refused(format!("the field \"{name}\" does not take a value"))),
+        }
+    }
+    let catalog = root(edit.file.before()).ok_or_else(|| Error::Damaged("no catalog".into()))?;
+    let before = edit.file.before().catalog()?;
+    let form = sub(edit.file.before(), before, b"AcroForm").cloned().unwrap_or_default();
+    let rights = sub(edit.file.before(), before, b"Perms").is_some_and(|p| p.has(b"UR3") || p.has(b"UR"));
+    if form.has(b"XFA") {
+        edit.file.edit_sub(catalog, b"AcroForm")?.remove(b"XFA");
+        edit.lost.push("XFA version of the form, which would show the old values: the normal fields stay".into());
+    }
+    if undrawn {
+        edit.file.edit_sub(catalog, b"AcroForm")?.set("NeedAppearances", true);
+        edit.lost.push("letters the font of the form does not have: the value is saved, and each viewer draws it in its own way".into());
+    }
+    if rights {
+        edit.file.edit(catalog)?.remove(b"Perms");
+        edit.lost.push("special rights for Adobe Reader, which end when the file changes".into());
+    }
+    edit.finish()
+}
+
+fn set_state(edit: &mut Editing, field: &Field, value: &str) -> Result<()> {
+    if value != OFF && !field.options.iter().any(|o| o == value) {
+        return Err(Error::Refused(format!("\"{value}\" is not a state of \"{}\": {}", field.name, field.options.join(", "))));
+    }
+    let name = |v: &str| Object::Name(v.chars().map(|c| c as u8).collect());
+    edit.file.edit(field.id)?.set("V", name(value));
+    for &widget in &field.boxes {
+        let doc = edit.file.before();
+        let has = doc.get_dictionary(widget).ok().and_then(|w| sub(doc, sub(doc, w, b"AP")?, b"N")).is_some_and(|n| n.iter().any(|(k, _)| text(k) == value));
+        edit.file.edit(widget)?.set("AS", name(if has { value } else { OFF }));
+    }
+    Ok(())
+}
+
+/// Sets the value and draws it. False when the font cannot draw it and the viewer has to.
+fn set_text(edit: &mut Editing, field: &Field, value: &str) -> Result<bool> {
+    if field.limit.is_some_and(|max| value.chars().count() as i64 > max) {
+        return Err(Error::Refused(format!("\"{}\" takes {} letters at most", field.name, field.limit.unwrap_or(0))));
+    }
+    let combo_free = field.flags & (1 << 18) != 0;
+    if field.kind == Kind::Choice && !combo_free && !field.options.iter().any(|o| o == value) {
+        return Err(Error::Refused(format!("\"{value}\" is not in the list of \"{}\"", field.name)));
+    }
+    let target = edit.file.edit(field.id)?;
+    target.set("V", text_string(value));
+    target.remove(b"RV");
+    target.remove(b"I");
+    let mut drawn = true;
+    for &widget in &field.boxes {
+        match appearance(edit.file.before(), widget, field, value) {
+            Some(look) => {
+                let look = edit.file.add(look);
+                edit.file.edit(widget)?.set("AP", one("N", look));
+            }
+            None => {
+                edit.file.edit(widget)?.remove(b"AP");
+                drawn = false;
+            }
+        }
+    }
+    Ok(drawn)
+}
+
+/// Widths of Helvetica from the space to the tilde, in thousandths.
+#[rustfmt::skip]
+const HELVETICA: [u16; 95] = [
+    278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,
+    1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,
+    333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,
+];
+
+fn win_ansi(c: char) -> Option<u8> {
+    const HIGH: &str = "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ";
+    match c as u32 {
+        32..=126 | 160..=255 => Some(c as u8),
+        _ => HIGH.chars().position(|h| h == c).map(|i| 128 + i as u8),
+    }
+}
+
+fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str) -> Option<Stream> {
+    let d = doc.get_dictionary(widget).ok()?;
+    let rect: Vec<f64> = array(doc, d, b"Rect").iter().filter_map(|n| crate::object::get(doc, n).as_float_f64().ok()).collect();
+    let [x1, y1, x2, y2] = rect[..] else { return None };
+    let (mut w, mut h) = ((x2 - x1).abs(), (y2 - y1).abs());
+    let style = sub(doc, d, b"MK");
+    let turned = style.map_or(0, |s| key(doc, s, b"R").as_i64().unwrap_or(0)).rem_euclid(360);
+    if turned % 180 != 0 {
+        (w, h) = (h, w);
+    }
+    let look = key(doc, d, b"DA").as_str().map_or_else(|_| field.look.clone(), text);
+    let parts: Vec<&str> = look.split_whitespace().collect();
+    let at = parts.iter().position(|p| *p == "Tf")?;
+    let name = parts.get(at.checked_sub(2)?)?.trim_start_matches('/');
+    let wanted: f64 = parts[at - 1].parse().ok()?;
+    let color: String = parts.iter().enumerate().filter(|(i, _)| *i > at || *i + 2 < at).map(|(_, p)| format!("{p} ")).collect();
+
+    let form = sub(doc, doc.catalog().ok()?, b"AcroForm")?;
+    let fonts = sub(doc, form, b"DR").and_then(|r| sub(doc, r, b"Font"));
+    let font = fonts.and_then(|f| f.get(name.as_bytes()).ok());
+    let detail = font.and_then(|f| dict(doc, f));
+    if detail.is_some_and(|f| is_name(doc, f, b"Subtype", b"Type0")) {
+        return None;
+    }
+    let lines: Option<Vec<Vec<u8>>> = value.replace("\r\n", "\n").split(['\n', '\r']).map(|l| l.chars().map(win_ansi).collect()).collect();
+    let lines = lines?;
+    let first = detail.map_or(0, |f| key(doc, f, b"FirstChar").as_i64().unwrap_or(0));
+    let widths = detail.map_or(&[][..], |f| array(doc, f, b"Widths"));
+    let advance = |c: u8| {
+        let own = widths.get((c as i64 - first).max(0) as usize).and_then(|w| crate::object::get(doc, w).as_float_f64().ok());
+        own.unwrap_or_else(|| HELVETICA.get((c as usize).wrapping_sub(32)).copied().unwrap_or(556) as f64) / 1000.0
+    };
+    let measure = |line: &[u8]| line.iter().map(|&c| advance(c)).sum::<f64>();
+
+    let multiline = field.kind == Kind::Text && field.flags & (1 << 12) != 0;
+    let comb = field.flags & (1 << 24) != 0 && field.limit.is_some_and(|m| m > 0) && !multiline;
+    let hidden = field.flags & (1 << 13) != 0;
+    let lines: Vec<Vec<u8>> = if hidden { vec![vec![b'*'; value.chars().count()]] } else { lines };
+    let room = (w - 4.0).max(1.0);
+    let wrap = |size: f64| -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        for line in &lines {
+            let mut now: Vec<u8> = Vec::new();
+            for word in line.split_inclusive(|&c| c == b' ') {
+                if !now.is_empty() && (measure(&now) + measure(word)) * size > room {
+                    out.push(std::mem::take(&mut now));
+                }
+                now.extend(word);
+            }
+            out.push(now);
+        }
+        out
+    };
+    let (size, lines) = if multiline {
+        let mut size = if wanted > 0.0 { wanted } else { 12.0 };
+        while wanted <= 0.0 && size > 4.0 && wrap(size).len() as f64 * size * 1.15 > h - 4.0 {
+            size -= 0.5;
+        }
+        (size, wrap(size))
+    } else {
+        let line = lines.join(&b' ');
+        let fits = (room / measure(&line).max(0.01)).min((h - 2.0) / 1.15).clamp(4.0, 12.0);
+        (if wanted > 0.0 { wanted } else { fits }, vec![line])
+    };
+
+    let colors = |name: &[u8]| -> Option<String> {
+        let c: Vec<String> = array(doc, style?, name).iter().filter_map(|n| n.as_float_f64().ok()).map(|n| format!("{n} ")).collect();
+        (!c.is_empty()).then(|| c.concat())
+    };
+    let paint = |c: &str, ops: [&str; 3]| format!("{c}{}", ops[match c.split_whitespace().count() { 1 => 0, 3 => 1, _ => 2 }]);
+    let mut out = String::from("q\n");
+    if let Some(c) = colors(b"BG") {
+        out += &format!("{} 0 0 {w:.2} {h:.2} re f\n", paint(&c, ["g", "rg", "k"]));
+    }
+    if let Some(c) = colors(b"BC") {
+        out += &format!("{} 0.5 0.5 {:.2} {:.2} re S\n", paint(&c, ["G", "RG", "K"]), w - 1.0, h - 1.0);
+    }
+    out += &format!("Q\n/Tx BMC\nq\n1 1 {:.2} {:.2} re W n\nBT\n{color}/{name} {size:.2} Tf\n", (w - 2.0).max(0.0), (h - 2.0).max(0.0));
+    let mut content = out.into_bytes();
+    let mut show = |x: f64, y: f64, line: &[u8]| {
+        content.extend(format!("1 0 0 1 {x:.2} {y:.2} Tm (").bytes());
+        for &c in line {
+            if matches!(c, b'(' | b')' | b'\\') {
+                content.push(b'\\');
+            }
+            content.push(c);
+        }
+        content.extend(b") Tj\n");
+    };
+    let start = |line: &[u8]| match field.align {
+        1 => (w - measure(line) * size) / 2.0,
+        2 => w - 2.0 - measure(line) * size,
+        _ => 2.0,
+    };
+    let middle = (h - size * 0.72) / 2.0;
+    if comb {
+        let cell = w / field.limit.unwrap_or(1) as f64;
+        for (i, &c) in lines[0].iter().enumerate() {
+            show(cell * i as f64 + (cell - advance(c) * size) / 2.0, middle, &[c]);
+        }
+    } else if multiline {
+        for (i, line) in lines.iter().enumerate() {
+            show(start(line), h - 2.0 - size * (0.95 + 1.15 * i as f64), line);
+        }
+    } else {
+        show(start(&lines[0]), middle, &lines[0]);
+    }
+    content.extend(b"ET\nQ\nEMC\n");
+
+    let mut resource = Dictionary::new();
+    let known = font.cloned().unwrap_or_else(|| {
+        Dictionary::from_iter([("Type", "Font"), ("Subtype", "Type1"), ("BaseFont", "Helvetica"), ("Encoding", "WinAnsiEncoding")].map(|(k, v)| (k, Object::from(v)))).into()
+    });
+    resource.set("Font", Dictionary::from_iter([(name, known)]));
+    let mut dict = Dictionary::from_iter([("Type", Object::from("XObject")), ("Subtype", "Form".into()), ("Resources", resource.into())]);
+    dict.set("BBox", [0.0, 0.0, w, h].map(Object::from).to_vec());
+    let matrix = match turned {
+        90 => Some([0.0, 1.0, -1.0, 0.0, h, 0.0]),
+        180 => Some([-1.0, 0.0, 0.0, -1.0, w, h]),
+        270 => Some([0.0, -1.0, 1.0, 0.0, 0.0, w]),
+        _ => None,
+    };
+    if let Some(m) = matrix {
+        dict.set("Matrix", m.map(Object::from).to_vec());
+    }
+    Some(Stream::new(dict, content))
+}
+
+// ---------------------------------------------------------------- notes
+
+fn bounds(points: impl Iterator<Item = (f64, f64)>, margin: f64) -> [f64; 4] {
+    let start = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let b = points.fold(start, |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]);
+    [b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin]
+}
+
+fn note(kind: &str, page: ObjectId, rect: [f64; 4], color: [f64; 3]) -> Dictionary {
+    let mut d = Dictionary::from_iter([("Type", Object::from("Annot")), ("Subtype", kind.into())]);
+    d.set("Rect", rect.map(Object::from).to_vec());
+    d.set("P", page);
+    d.set("F", 4);
+    d.set("C", color.map(Object::from).to_vec());
+    d
+}
+
+fn drawing(rect: [f64; 4], content: String, extra: Dictionary) -> Stream {
+    let mut d = Dictionary::from_iter([("Type", Object::from("XObject")), ("Subtype", "Form".into())]);
+    d.set("BBox", rect.map(Object::from).to_vec());
+    d.set("Resources", extra);
+    Stream::new(d, content.into_bytes())
+}
+
+/// Highlights boxes of text, with a comment if there is one. Boxes come from a search or a selection.
+pub fn highlight(bytes: &[u8], password: Option<&str>, marks: &[(usize, Vec<Rect>)], color: [f64; 3], comment: Option<&str>) -> Result<Outcome> {
+    if marks.iter().all(|m| m.1.is_empty()) {
+        return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
+    }
+    let mut edit = Editing::start(bytes, password, 3)?;
+    for (page, rects) in marks.iter().filter(|m| !m.1.is_empty()) {
+        let page = edit.page(*page)?;
+        let area = bounds(rects.iter().flat_map(|r| [(r[0], r[1]), (r[2], r[3])]), 0.0);
+        let mut d = note("Highlight", page, area, color);
+        // Upper left, upper right, lower left, lower right: the order viewers use, not the one in the standard.
+        d.set("QuadPoints", rects.iter().flat_map(|&[l, b, r, t]| [l, t, r, t, l, b, r, b]).map(Object::from).collect::<Vec<_>>());
+        if let Some(comment) = comment {
+            d.set("Contents", text_string(comment));
+        }
+        let [r, g, b] = color;
+        let boxes: String = rects.iter().map(|q| format!("{:.2} {:.2} {:.2} {:.2} re\n", q[0], q[1], q[2] - q[0], q[3] - q[1])).collect();
+        let multiply = Dictionary::from_iter([("Type", Object::from("ExtGState")), ("BM", "Multiply".into())]);
+        let state = one("ExtGState", one("G0", multiply));
+        let mut look = drawing(area, format!("/G0 gs {r} {g} {b} rg\n{boxes}f\n"), state);
+        look.dict.set("Group", Dictionary::from_iter([("S", Object::from("Transparency"))]));
+        let look = edit.file.add(look);
+        d.set("AP", one("N", look));
+        edit.annotate(page, d)?;
+    }
+    edit.finish()
+}
+
+/// A signature drawn by hand, as vector ink. It proves nothing about who signed: it is a drawing.
+pub fn ink(bytes: &[u8], password: Option<&str>, page: usize, strokes: &[Vec<(f64, f64)>], width: f64) -> Result<Outcome> {
+    let strokes: Vec<&Vec<(f64, f64)>> = strokes.iter().filter(|s| s.len() > 1).collect();
+    if strokes.is_empty() {
+        return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
+    }
+    let mut edit = Editing::start(bytes, password, 3)?;
+    let page = edit.page(page)?;
+    let area = bounds(strokes.iter().flat_map(|s| s.iter().copied()), width);
+    let mut content = format!("0 0 0.35 RG {width} w 1 J 1 j\n");
+    for stroke in &strokes {
+        content += &format!("{:.2} {:.2} m\n", stroke[0].0, stroke[0].1);
+        // Smooth curve through the points (Catmull-Rom), so that few points are enough.
+        for i in 0..stroke.len() - 1 {
+            let at = |k: isize| stroke[(i as isize + k).clamp(0, stroke.len() as isize - 1) as usize];
+            let (a, b, c, d) = (at(-1), at(0), at(1), at(2));
+            content += &format!(
+                "{:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c\n",
+                b.0 + (c.0 - a.0) / 6.0, b.1 + (c.1 - a.1) / 6.0, c.0 - (d.0 - b.0) / 6.0, c.1 - (d.1 - b.1) / 6.0, c.0, c.1
+            );
+        }
+        content += "S\n";
+    }
+    let look = edit.file.add(drawing(area, content, Dictionary::new()));
+    let mut d = note("Ink", page, area, [0.0, 0.0, 0.35]);
+    d.set("InkList", strokes.iter().map(|s| Object::Array(s.iter().flat_map(|&(x, y)| [x, y]).map(Object::from).collect())).collect::<Vec<_>>());
+    d.set("BS", Dictionary::from_iter([("W", Object::from(width))]));
+    d.set("AP", one("N", look));
+    edit.annotate(page, d)?;
+    edit.finish()
+}
