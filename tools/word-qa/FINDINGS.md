@@ -39,8 +39,8 @@ Word or on the image and found harmless, or made by the check itself, are listed
 | printing, up to the dialog of Windows, with no picture blank | 50 of 50 |
 | whole document to an empty one, twice to an empty one, to the end of file 51 | 51 of 51 each |
 | three blocks copied inside a file | 50 of 50 |
-| clicks beside the text and typing, 5 places | 50 of 50 |
-| two cells merged and split again, changes not tracked | 15 of 15, the original comes back |
+| clicks beside the text and typing, 5 places | 50 of 50. In seven the test expected another place, and it was the cell, column, note or shape beside the click, a footer, or a page still moving |
+| two cells merged and split again, changes not tracked | 14 of 14, the original comes back. 44 was not reached by the test, its row goes over two pages |
 | the same with changes tracked, 33 and 50 | 0 of 2, see 26 |
 | join tracked and then accepted, or rejected, against Word doing the same | 27 of 27 each |
 | F9 6 of 6, row and column just added 17 of 17 each, comment cards 6 of 6 | all |
