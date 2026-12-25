@@ -75,10 +75,14 @@ fn too_large() -> Error {
     Error::Refused(format!("a part of it takes more than the {} MB allowed", limits::STREAM >> 20))
 }
 
+/// Whether it begins as the streams of zlib do.
+pub fn is_zlib(input: &[u8]) -> bool {
+    input.len() > 1 && input[0] & 15 == 8 && (usize::from(input[0]) << 8 | usize::from(input[1])).is_multiple_of(31)
+}
+
 /// A stream of zlib without looking at its checksum, and how many of its bytes it took.
 pub fn zlib(input: &[u8], limit: usize) -> Result<(Unpacked, usize)> {
-    let named = |i: &[u8]| i.len() > 1 && i[0] & 15 == 8 && (usize::from(i[0]) << 8 | usize::from(i[1])).is_multiple_of(31);
-    let start = if named(input) { 2 } else { 0 };
+    let start = if is_zlib(input) { 2 } else { 0 };
     let mut decoder = Decompress::new(false);
     let mut bytes = Vec::with_capacity(input.len().saturating_mul(4).clamp(1 << 12, 1 << 24).min(limit.max(1)));
     loop {

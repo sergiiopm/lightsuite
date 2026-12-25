@@ -99,6 +99,8 @@ pub struct Seen {
     /// A summary of its text, and how many letters it has.
     pub text: u64,
     pub letters: u64,
+    /// The same letters in any order, without spaces. Turning a page changes where PDFium sees the lines end.
+    pub loose: u64,
     /// How many notes and fields of each kind, by the numbers of PDFium.
     pub notes: BTreeMap<i64, u64>,
     /// The page to which each link leads. -1 is none, and -2 something that is not a page of this file.
@@ -295,7 +297,12 @@ impl Reader<'_> {
         let text = self.text(page)?;
         let mut sum = DefaultHasher::new();
         text.hash(&mut sum);
-        let mut seen = Seen { text: sum.finish(), letters: text.chars().count() as u64, ..Seen::default() };
+        let loose = text.chars().filter(|c| c.is_alphanumeric()).fold(0u64, |all, c| {
+            let mut one = DefaultHasher::new();
+            c.hash(&mut one);
+            all.wrapping_add(one.finish())
+        });
+        let mut seen = Seen { text: sum.finish(), letters: text.chars().count() as u64, loose, ..Seen::default() };
         let page = self.page(page)?;
         // SAFETY: the notes and links are used while their page is open.
         unsafe {

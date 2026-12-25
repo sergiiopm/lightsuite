@@ -1,6 +1,6 @@
 //! Command line of the technical test. `pdf-spike help` lists what it does.
 
-use pdf::child::{own_peak, write, Child, Lock, MEMORY};
+use pdf::child::{own_peak, write, write_unchecked, Child, Lock, MEMORY};
 use pdf::object::Right;
 use pdf::pdfium::Engine;
 use pdf::work::{pages, Work};
@@ -28,6 +28,7 @@ const HELP: &str = "pdf-spike <command>. Pages count from 1, as 1-3,7. Every com
   rescue <in> <out>                          PDFium writes again a file too damaged for the rest
   bench <in> <words> <runs>                  times, in process
   bench-child <in> <runs>                    times of the process apart
+  bench-check <in> <runs>                    what comparing each result with the original adds
   isolate <in> [none|low|no-win32k] [MB] [ms]  draws page 1 apart with those limits, and says how it ended
   crash-child <in>                           breaks the child on purpose";
 
@@ -147,6 +148,7 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
         }
         ["bench", input, words, runs] => bench(input, words, runs.parse().unwrap_or(5), password)?,
         ["bench-child", input, runs] => bench_child(input, runs.parse().unwrap_or(5), password)?,
+        ["bench-check", input, runs] => bench_check(input, runs.parse().unwrap_or(3), password)?,
         ["isolate", input, ref rest @ ..] => {
             let lock = match rest.first() {
                 Some(&"none") => Lock::None,
@@ -243,6 +245,23 @@ fn bench(input: &str, words: &str, runs: usize, password: Option<&str>) -> Resul
         Ok(())
     })?;
     println!("search {} pages\t{search:.1}\nhits\t{hits}\npeak MB\t{}", reader.pages(), own_peak() >> 20);
+    Ok(())
+}
+
+fn bench_check(input: &str, runs: usize, password: Option<&str>) -> Result<()> {
+    let (program, pdfium, files) = (std::env::current_exe()?, library(), [std::fs::read(input)?]);
+    let work = |words: &[&str]| Work {
+        words: words.iter().map(|w| w.to_string()).collect(),
+        files: Vec::new(),
+        password: password.map(str::to_owned),
+        pdfium: &pdfium,
+    };
+    println!("operation\talone\tand compared (ms)");
+    for words in [&["turn", "1", "90"][..], &["order", "1-z"], &["reduce", "lossless"]] {
+        let alone = timed(runs, || write_unchecked(&program, work(words), &files, |_| Ok(())))?;
+        let both = timed(runs, || write(&program, Work { files: files.to_vec(), ..work(words) }, |_| Ok(())))?;
+        println!("{}\t{alone:.0}\t{both:.0}", words[0]);
+    }
     Ok(())
 }
 

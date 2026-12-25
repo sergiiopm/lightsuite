@@ -182,7 +182,8 @@ impl<'a> Originals<'a> {
         if result.first.pages != picks.len() {
             return wrong(format!("it has {} pages and had to have {}", result.first.pages, picks.len()));
         }
-        let chosen = sample(picks.len(), &touched(self.words, picks.len()));
+        let moved = touched(self.words, picks.len());
+        let chosen = sample(picks.len(), &moved);
         let there = match result.read(&chosen, &AtomicBool::new(false)) {
             Ok(there) => there,
             Err(why) => return wrong(format!("PDFium does not read it ({why})")),
@@ -198,7 +199,8 @@ impl<'a> Originals<'a> {
             let Some(Some(was)) = self.pages[pick.source].get(&pick.page) else { continue };
             let named = page + 1;
             let Some(Some(is)) = there.get(&page) else { return wrong(format!("page {named} cannot be read")) };
-            if (was.text, was.letters) != (is.text, is.letters) {
+            let turned = word == "turn" && moved.contains(&page);
+            if if turned { was.loose != is.loose } else { (was.text, was.letters) != (is.text, is.letters) } {
                 return wrong(format!("the text of page {named} had {} letters and has {}", was.letters, is.letters));
             }
             for (&kind, &had) in &was.notes {

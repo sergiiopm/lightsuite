@@ -903,3 +903,24 @@ fn values_of_a_list_can_be_apart() {
     let page = turned.get_dictionary(turned.get_pages()[&1]).unwrap();
     assert_eq!(key(&turned, page, b"Rotate").as_i64().unwrap(), 180);
 }
+
+#[test]
+fn g_looking_for_wrong_checksums_changes_nothing_else() {
+    // Text that is no pack, in a file that says `#` near it, as those that qpdf writes to be read by people. Each letter
+    // begins what deflate could take for a block, and what comes after it is a link.
+    for first in 0..=255u8 {
+        let text = [&[first][..], b"\nq\nBT\n  /F1 24 Tf\n  72 720 Td\n  (Potato) Tj\nET\nQ\n"].concat();
+        let bytes = pages(
+            1,
+            "",
+            |_| "/Contents 20 0 R/Annots[21 0 R]".into(),
+            vec![
+                stream(20, "/Some#20name 1/X/ObjStm", &text),
+                text_of(21, "<</Type/Annot/Subtype/Link/Rect[0 0 9 9]/A<</S/URI/URI(https://example.com)>>>>"),
+            ],
+        );
+        let doc = load(&bytes);
+        assert!(doc.objects.len() == 5 && doc.get_object((20, 0)).unwrap().as_stream().unwrap().content == text, "{first}");
+        assert_eq!(links(&bytes), [["https://example.com"]]);
+    }
+}

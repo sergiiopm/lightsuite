@@ -310,7 +310,12 @@ fn packed_objects(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
                     };
                     total.fetch_add(pack.bytes.len(), Ordering::Relaxed);
                     let (end, sum) = (start + size, checksum(&pack.bytes));
-                    if (clear || index) && pack.whole && size > 2 && bytes.get(end..end + 4).is_some_and(|there| there != sum) {
+                    // Plain text can look like a pack, so it has to begin and to end as one. A mistake here would write on
+                    // some other object.
+                    let begins = crate::unpack::is_zlib(&bytes[start..]);
+                    let ends = |rest: &[u8]| rest.trim_ascii_start().starts_with(b"endstream");
+                    let there = bytes.get(end..end + 4).filter(|_| begins && ends(&bytes[end + 4..]));
+                    if (clear || index) && pack.whole && there.is_some_and(|there| there != sum) {
                         wrong.lock().unwrap().push((end, sum));
                     }
                 }

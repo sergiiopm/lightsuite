@@ -336,7 +336,7 @@ impl Child {
         let answer = self.ask(request(SEEN, page, &[]))?;
         let mut numbers = answer.as_chunks::<8>().0.iter().map(|n| u64::from_le_bytes(*n));
         let mut next = || numbers.next().ok_or_else(|| Error::Engine("the reading process gave half an answer".into()));
-        let mut seen = Seen { text: next()?, letters: next()?, ..Seen::default() };
+        let mut seen = Seen { text: next()?, letters: next()?, loose: next()?, ..Seen::default() };
         for _ in 0..next()? {
             seen.notes.insert(next()? as i64, next()?);
         }
@@ -654,8 +654,10 @@ fn answer(reader: &Reader, request: &[u8], canvas: &mut [u8]) -> Result<Vec<u8>>
         SEEN => {
             let seen = reader.seen(page)?;
             let notes = seen.notes.iter().flat_map(|(&kind, &count)| [kind as u64, count]);
-            let numbers =
-                [seen.text, seen.letters, seen.notes.len() as u64].into_iter().chain(notes).chain(seen.leads.iter().map(|&l| l as u64));
+            let numbers = [seen.text, seen.letters, seen.loose, seen.notes.len() as u64]
+                .into_iter()
+                .chain(notes)
+                .chain(seen.leads.iter().map(|&l| l as u64));
             Ok(numbers.flat_map(u64::to_le_bytes).collect())
         }
         TEXT => Ok(reader.text(page)?.into_bytes()),
