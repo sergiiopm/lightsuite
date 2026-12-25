@@ -58,6 +58,12 @@ passed to `save`.
 unknown element, a repeated shape id, a section list that disagrees or a slide
 without content type. Nothing was lost in those cases, and the lint sees the last two.
 
+## What `canvas.py` checks
+
+`hidden.py canvas.py <folder> [text...]` opens each deck in PowerPoint and compares the place, size, turn and
+order of every shape with what the engine reads. With texts, only the files whose name has one
+of them, and it leaves their pictures. The decks come from `PPTX_CASES` or `canvas.test.mjs --shots`.
+
 ## Living with the user's PowerPoint
 
 PowerPoint is single instance. The tools refuse to start while a POWERPNT.EXE

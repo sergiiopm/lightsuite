@@ -43,13 +43,13 @@ one line in `shell/commands.ts`. Changes to another area are asked for, not made
 
 What phase 1 left short, and whose it is:
 
-- A: empty placeholders of imported slides cannot be clicked, shapes of a group move one by one,
-  a shape cannot be deleted, boxes that grow with their text (`spAutoFit`) do not.
+- A: **done**, see `HANDOFF.md`. Left: routing bent connectors, copy and paste between slides, colors of shapes.
 - B: an imported deck cannot get a new slide, only a duplicate.
-- D: hidden slides are shown when presenting.
+- D: hidden slides are passed over already.
 - E: autofit of imported texts keeps the stored step until they change.
 
-A and E both touch what is drawn, but A never writes `render.rs`: it reads `data-id` and the places.
+A and E both touch what is drawn. A reads `data-id` and the places. It wrote three small things in files of E:
+`sites()` in `geometry.rs`, and in `render.rs` the count behind `data-nth` and the reading of `spAutoFit`.
 
 ### 3. Hardening
 Independent review, real decks, speed, accessibility, installer, first beta.
@@ -57,7 +57,7 @@ Independent review, real decks, speed, accessibility, installer, first beta.
 ## Needed for a first beta
 - [ ] Everything of phase 1 passes in the real app on real decks (so far on our samples)
 - [ ] Pictures: insert, replace, crop, With picture
-- [ ] Canvas: resize, align, text boxes and basic shapes
+- [x] Canvas: resize, align, text boxes and basic shapes
 - [ ] Order of slides by dragging, sections, find
 - [ ] Presenter view with the script on a second screen
 - [ ] PDF
