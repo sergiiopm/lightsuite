@@ -24,19 +24,23 @@ Approved:
 ## This phase
 
 Research, a small technical test and three mockups. **The app is not built** until the owner has
-chosen a mockup **and** Doclight has delivered its beta 3. The thread of the suite says when.
+chosen a mockup **and** Doclight has delivered its beta 3. The beta was delivered on 25 December 2026, so only the choice is missing.
 
 | Part | Where | State |
 |---|---|---|
-| Research, engine | `docs/pdf/PDF.md` | in hand, agent "PDF: motor, prueba técnica y evidencia" |
-| Research, tools | `docs/pdf/TOOLS.md` | done. Moves into `PDF.md` when the engine is decided, with the sizes of the features |
-| Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | in hand, same agent |
-| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | in hand, agent "PDF: maquetas Página, Mesa y Receta". The shared core and Página are done and reviewed by the coordinator, with 14 corrections asked for. Mesa, Receta and `index.html` come next |
-| Names, marks and colors | `design/src/marks.js` and `marca.*` | done, to be placed in `index.html` |
-| Independent review | `docs/pdf/REVIEW.md` | waits for the others |
+| Research, engine | `docs/pdf/PDF.md` | done and reviewed. The decision stands: PDFium to read, `lopdf` and our own code to write |
+| Research, tools and sizes | `docs/pdf/TOOLS.md` | done. The first version counts 33 points with Página, 38 with Mesa, 40 with Receta |
+| Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | done. The review found 25 faults, 8 of them high. The agent "PDF: motor, prueba técnica y evidencia" is fixing them |
+| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | done. The agent "PDF: maquetas Página, Mesa y Receta" is making the last 11 corrections of the coordinator |
+| Names, marks and colors | in `docs/pdf/design/index.html` | done |
+| Independent review | `docs/pdf/REVIEW.md` | engine done. The mockups go next, to the same reviewer, "PDF: revisión independiente" |
 
-At the end the owner is told in a few lines which mockup is recommended and why, where to open
-them and what has to be decided.
+What is left, in this order:
+1. Check the 11 corrections of the mockups in a real browser, at 1440 and 820 px, light and dark.
+2. The reviewer goes over the mockups. Fix what it finds.
+3. Show the mockups to the owner, in a few lines: which one is recommended and why, where to open them and what has to be
+   decided. The recommendation is Página, with the table of Mesa seen when stepping back.
+4. The engine agent answers each fault at the end of `REVIEW.md`. The coordinator checks it and runs the whole judge.
 
 ## Decided, not open
 
@@ -47,7 +51,8 @@ them and what has to be decided.
   blurred shadows, dirty tones, yellow accents, boxes everywhere. The skills of Emil Kowalski are
   mandatory. Interface in Spanish and English, following Windows.
 - **Licenses.** The suite is MIT. MuPDF and Ghostscript are AGPL and cannot be used.
-- **Passwords.** One is only taken off by who knows it. None is ever forced.
+- **Passwords.** One is only taken off by who knows it. None is ever forced. What the owner of a file forbids is respected in every
+  operation, joining and taking pages out included, and what was protected stays protected.
 - **Signed files.** Changing the pages of one, or reducing it, breaks its signature, so the app warns before and offers to save
   a copy. The signed original is never written over without asking.
 - **Closing with changes asks**, as in the other apps.
@@ -65,13 +70,14 @@ them and what has to be decided.
   touch `apps/doclight`, `crates/docx` or what is already in `packages`. Shared changes are
   asked for in the thread of the suite.
 - The coordinator runs with maximum effort. Agents run on Opus 5.6 with medium effort, two at most at the
-  same time, and one heavy process between all of them (`cargo` with `-j 6`).
+  same time, and one heavy process between all of them (`cargo` with `-j 6`, everything heavy with `nice -n 10`).
+  They take turns with a small script outside the repo, `heavy.sh` in the temporary folder of the tests.
 - The PC is shared and Doclight goes first. A test that fails with the processor loaded is repeated alone.
   Speed measured on a busy PC is a hint and not a measure.
 - Do not close programs that others opened, do not open windows on the screen, do not install anything and do
   not change which program opens a PDF.
 - No personal files. Test PDFs are public and live in a temporary folder. One enters the repo only
   if its license allows it, and that is written down.
-- The repo is public. No personal data, names or local paths in files, metadata or commits.
+- The repo is public. No personal data, names or local paths in files, metadata or commits, nor in the reports of reviewers.
 - Code, comments and technical docs in English. Small Conventional Commits with explicit paths. No push,
   no merge, no release until the owner says so.

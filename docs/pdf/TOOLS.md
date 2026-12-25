@@ -1,10 +1,12 @@
 # What iLovePDF does, and what we do about it
 
 The menu of [ilovepdf.com](https://www.ilovepdf.com/) and the page of each tool, read on 25 December 2026.
-It has 33 tools. This list moves to `PDF.md` when the engine is decided.
+It has 33 tools. The engine, and what each operation keeps and loses, are in `PDF.md`.
 
 **First** is the first version, **later** comes after it, **no** is left out. Sizes are S, M, L and XL, as in
 the plan of Slidelight (S counts 1, M 2, L 4, XL 8). They are judgements and only compare rows. Risk goes from 1 to 5.
+The size of a row is that of the tool alone, from nothing. They share most of the work and the spike did a part, so
+they do not add up. The total is in "Size of the first version".
 
 | Tool of iLovePDF | What it offers there | Here | Size | Risk | How, or why not |
 |---|---|---|---|---|---|
@@ -58,6 +60,60 @@ Three rows are counted twice because iLovePDF puts two different things under on
 Around the tools it has workflows (several tools in a row, kept with a name, only for those who pay), several files
 at once, and the right button of the Explorer in its app for Windows. Repeating the same on several files is what the
 mockup Receta is about. The right button can come later (S), without taking over who opens a PDF.
+
+## Size of the first version
+
+Judgements, counted as in the plan of Slidelight, whose first version is 36 to 53. S is a detail of the spike finished.
+
+| What every proposal needs | Size |
+|---|---|
+| Reading in a separate process: orders, limits, several pages at once, starting again after a fall | M |
+| The page: scrolling through a thousand of them, zoom, pieces, a rough picture first | L |
+| Selecting and copying text, search with every hit, outline, links | M |
+| One function that saves: appended or whole, signed files, limits of the owner, recovery, writing in its own process | M |
+| Pages: turn, delete, order, take out, join. The writer is the spike's | M |
+| Undo across pages, notes and fields; clipboard | M |
+| Reduce, with before and after on the page | M |
+| Forms with the usual formats, and writing on top | M |
+| Highlight, strike, comment | M |
+| Drawn signature, kept for the next time | S |
+| Pictures to PDF and back | S |
+| Passwords | S |
+| Printing | M |
+| Shell: tabs, files, recent ones, palette, settings, two languages | M |
+| Tests in the real app and against other readers, Acrobat among them | M |
+| **Total** | **29 points** |
+
+| Proposal | What it adds | Size | Risk |
+|---|---|---|---|
+| **Página** | Strip of pages: pick several, drag, see it while dragging | M | 2 |
+| | The line and the gap where another PDF is dropped | S | 2 |
+| | Taking pages out from there | S | 1 |
+| **Mesa** | Table of live sheets, from hundreds of them to one in a single movement | L | 3 |
+| | Several files at once, dragging between them | M | 2 |
+| | PDFs that are born on the table, with their name and what is not saved | M | 2 |
+| | From the table to reading and back without losing the place | S | 2 |
+| **Receta** | Any step can be corrected, moved or removed, and the rest is worked out again | L | 4 |
+| | Steps as sentences whose parts can be changed | M | 2 |
+| | Following a page through the steps | M | 3 |
+| | Keeping the steps and using them with other files, saying what does not fit | M | 3 |
+| | What enters and what leaves, always in sight | S | 1 |
+
+| | Página | Mesa | Receta |
+|---|---|---|---|
+| Added | 4 | 9 | 11 |
+| First version | 33 | 38 | 40 |
+| Against Página | | 15 % more | 20 % more |
+| Highest risk it adds | 2 | 3 | 4 |
+
+- **Mesa, live sheets.** The engine draws one page at a time in each process, 5 to 30 ms for a small one. Hundreds of
+  sheets need small pictures kept on disk and a rough one while the good one arrives. Its speed was not measured.
+- **Receta, working out again.** Each step has to be repeated from the original after any correction, and a
+  step can stop making sense, such as deleting page 12 of a file that now has 9.
+- **Página with the table of Mesa for one file**, seen when stepping back, adds about 3 points to Página.
+
+After the first version, by size: page numbers S, watermark S, crop S, right button of the Explorer S, several files at once M,
+scanner M, reaching everything by keyboard and screen reader M, OCR L, certificate L, redaction L, PDF/A L, creating fields L, comparing L.
 
 ## What is around
 
