@@ -41,6 +41,7 @@ node src-tauri/tests/app/native.mjs       every call of backend.ts in the real a
 cargo build --example hidden              once, from src-tauri, for the next one
 node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, clipboard, restart, crash, twins, licenses
 node src-tauri/tests/app/fonts.mjs        Aptos with the fonts of Office, without them and damaged: add --debug
+node src-tauri/tests/app/output.mjs       PDF and printing with far, broken and 200 big pictures, and what is not drawn: add --debug
 node src-tauri/tests/app/marks.mjs        page borders, line numbers and drop caps: add --debug
 node src-tauri/tests/app/start.mjs        time until the window and the text, release build
 ```

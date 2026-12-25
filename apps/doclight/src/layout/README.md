@@ -109,7 +109,8 @@ Options of `pagination`: `mode` (`pages` or `web`), `zoom`, `pageGap`, `webWidth
 | `whenComplete()`, `flush()` | Wait for all pages, or finish them now. |
 | `invalidate()`, `invalidateAt(pos)` | Measure again after something the editor cannot see. |
 
-`printPages(view)` prints. The second argument replaces `window.print()`.
+`printPages(view)` prints. The second argument replaces `window.print()`. It brings the pictures that the screen has not needed yet and
+resolves with how many are missing: a broken one, or those of which there is no news in 15 seconds. It never waits for ever.
 
 ## Agreement with Word
 

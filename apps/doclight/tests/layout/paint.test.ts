@@ -145,6 +145,21 @@ describe("tables with a style", () => {
   });
 });
 
+it.skipIf(!cli)("prints no empty page after a picture whose paragraph started on the page before", async () => {
+  const { body, parts, pages } = { ...corpusFiles(["18"])[0].read(), pages: corpusFiles(["18"])[0].reference.pages };
+  await page().evaluate(async ([body, parts]) => {
+    await harness.open(body as never, parts as never);
+    void harness.print();
+    while (document.documentElement.dataset.print !== "ready") await new Promise((resolve) => setTimeout(resolve, 5));
+  }, [body, parts] as const);
+  const pdf = (await page().pdf({ preferCSSPageSize: true, printBackground: true })).toString("latin1");
+  await page().evaluate(() => {
+    harness.endPrint();
+    delete document.documentElement.dataset.print;
+  });
+  expect(pdf.match(/\/MediaBox ?\[/g)).toHaveLength(pages);
+});
+
 it("puts the text of a shape in its color and its place", async () => {
   const shape = (more: object) => page().evaluate(async (more) => {
     const { content } = harness;

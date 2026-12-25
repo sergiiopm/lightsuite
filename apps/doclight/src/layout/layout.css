@@ -90,7 +90,8 @@
   .dl-printing,.dl-printing>body{margin:0!important;padding:0!important;height:auto!important;overflow:visible!important;background:#fff!important}
 }
 @media screen{.dl-print-root{position:absolute;left:-100000px;top:0;visibility:hidden}}
-.dl-print-page{position:relative;overflow:hidden;break-after:page;break-inside:avoid;contain:layout paint;background:#fff}
+/* With the size contained, nothing inside can ask for another page. */
+.dl-print-page{position:relative;overflow:hidden;break-after:page;break-inside:avoid;contain:size layout paint;background:#fff}
 .dl-print-page:last-child{break-after:auto}
 .dl-print-page>*{position:absolute;text-rendering:geometricPrecision}
 .dl-print-text.ProseMirror{isolation:isolate;box-sizing:border-box;display:flow-root}
