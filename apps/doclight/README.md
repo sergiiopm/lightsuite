@@ -33,7 +33,7 @@ A Word file is saved by changing only the parts you edited. What Doclight does n
 - It is compared with Word on a set of test files, not on every kind of document, and pages can break at different places.
 - It does not open old `.doc` files or files with a password.
 - Saving as `.md` or `.txt` leaves out the formatting those files cannot hold.
-- Fonts that Office downloads for itself, such as Aptos, are used only if Office has them on that PC. Without a font, the closest one is used, pages can break elsewhere, and a notice says so.
+- Fonts that Office downloads for itself, such as Aptos, are used only if Office has them on that PC. Without a font, the closest one is used, and pages can break elsewhere. When that happens in a Word file, a notice names the font.
 - Spelling uses the languages that Windows has installed.
 
 ## Shortcuts

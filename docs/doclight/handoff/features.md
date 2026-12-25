@@ -51,6 +51,9 @@ The answers are in `REVIEW-BETA.md`, 3, 5, 6, 7 and 8. The real app tests are `s
 - **Rule for what floats.** Nothing that opens by itself covers the text. Without margin, `MarginNotes` draws in `.fx-dock`, a row of `.canvas`, as the notices do.
   `keepFocus` of `src/ui/focus.ts` goes on any piece that must not take the keys from the text.
 - **Name of the build.** `product` in `src/app/product.ts`, read from Tauri. In the browser, `?product=Doclight Beta` in the address tries it.
+- **Sections.** `plugins/sections.ts` of the core has the rule of Word for a deleted section end. No command has to think of it.
+- **Kept XML and images.** `media` on `rawInline` and `rawBlock` gives the images that the XML names. Anything that moves content to another document goes through `mapMedia` and `moveMedia`.
+- **Keys that wait.** `holdKeys` around anything that changes the document under the person. A synthetic key does nothing by itself, so `hold.ts` does what the browser would.
 - **Proposal for the icon, not done.** The same page and fold for the beta, drawn as an outline in ink instead of filled in blue. It is told apart in the
   taskbar by its shape, also in grey, without a badge or a new color. It is one more icon in `beta.conf.json`, with a light version if the taskbar is dark.
 

@@ -226,3 +226,24 @@ True, with 51 documents in the corpus, except for two phrases. "Several windows"
 - Real Ctrl+C and Ctrl+V with whole documents. The page got its own clipboard, so as not to touch the owner's. `shell.mjs clipboard` uses the real one, apart, with a short text.
 - Pasting sections with tracked changes on, borders measured from the text in own documents, and side panels other than cards, find and notices.
 - `native.mjs`, which needs another build, `start.mjs`, the `panic` and `licenses` groups, and the whole suite of the interface. 118 of its tests were run, in eight files, and the 69 of `crates/docx`. All pass.
+
+### Answers, for beta 3
+
+Checked in the real app, hidden, with a build that has these corrections. Without its correction, each of the new tests below was run and fails, except the
+steps added to `beta.mjs` and `fonts.mjs`, which were only run with it.
+
+- **A.** Fixed in d94c22a. A face that ends in "error" makes its font count as missing, with the same notice and the same question before F9, the table of contents
+  and the PDF. The question about page numbers now also comes in a document that was never saved, because the numbers stay in it. With the `PMingLiU` of this PC, the
+  notice and the question appear. `tests/app/fonts.test.ts` and `fonts.mjs`.
+- **D.** Fixed in 47de74b. The keys wait and are repeated in the document that was read, with the cursor where it was, or in the one that was open if the file cannot be
+  read. The same when a text file becomes a `.docx`. Backspace, Delete, the arrows and what is pasted with the keys were lost in every wait of this kind, also in a new document, and
+  now they are repeated. Not covered: text composed with an input method, as in Chinese or Japanese. `tests/app/files.test.ts` and `beta.mjs`. The arrows and the paste are only tried in the first.
+- **C.** Fixed in e53feb7 and 7ba4ebe. The images that a kept piece names are copied with it, in the text, headers and notes. A picture watermark pasted with its header is in the
+  saved file, and Word shows it. What needs more than images, as a chart or an embedded object, stays out, and a notice says how many. Before, it was shown
+  and disappeared on saving. `features.rs` of `crates/docx` and `behavior.test.ts`, whose test of the images was not run without the correction.
+- **B.** Fixed in 7ba4ebe. Measured in Word through its own commands, without the clipboard. When the end of a section is deleted, by a paste, a key or typing over it, the section that
+  follows keeps its page setup, and also the headers and footers it was taking from the ones before. Doclight does the same, in `plugins/sections.ts`, for all of them. Typing over the end of a
+  section left the text in the section before, and that is fixed too. **One change to what this review called right:** pasting sections without a selection. In Word, a section that takes its
+  footer from the one before then shows that of the pasted one, and now it does here. `commands.test.ts`, `behavior.test.ts` and `beta.mjs`.
+- **Tests.** `keepHeaders` is gone, and what replaces it fails without it. In 613275d, `uncover`, `keepLineInSight` and the check of the tables of a font have theirs.
+- **The READMEs.** Corrected both phrases.

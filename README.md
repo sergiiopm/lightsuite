@@ -21,8 +21,8 @@ keeps images, headers and comments when it saves a Word file. Work on copies of
 your files.
 
 - **Tested in the real Windows app**, by automatic tests: opening, editing and
-  saving, tracked changes, mail merge, the clipboard, PDF, several windows
-  and documents, and recovery after a crash
+  saving, tracked changes, mail merge, the clipboard, PDF, several documents
+  at once, opening Doclight a second time, and recovery after a crash
 - **Compared with Microsoft Word**: the pages of a set of 51 documents, and the
   files that Doclight saves
 - **Not tested**: installing, updating and uninstalling, "Open with", printing

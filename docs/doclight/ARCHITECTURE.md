@@ -44,7 +44,7 @@ means inherited. Names and units match `ParagraphProps` / `RunProps`.
   prosemirror-tables expects; the engine writes the width from it only when it
   differs from `width`), `width` (twips), `borders`, `shading`, `margins`,
   `vAlign`, `rawTcPr`, `lock` (`ControlLock`, read only), `controls`
-- `rawBlock` (atom): `xml`, `label`, `text`. Anything unknown at block level
+- `rawBlock` (atom): `xml`, `label`, `text`, `media`. Anything unknown at block level
 - `sdtBlock`: `block+`. attrs: `rawSdtPr`, `kind` ("toc" or null),
   `instr` (field code when Doclight generated the contents and `rawSdtPr` is null)
 
@@ -61,7 +61,8 @@ means inherited. Names and units match `ParagraphProps` / `RunProps`.
   mergeField, other), `dirty`, `raw`
 - `footnoteRef`, `endnoteRef` (atoms): `noteId`, `customMark`
 - `bookmarkStart`, `bookmarkEnd` (atoms): `id`, `name`
-- `rawInline` (atom): `xml`, `label`, `text`
+- `rawInline` (atom): `xml`, `label`, `text`, `media` (images its XML names,
+  by the value in the XML. In another document they go by the id of the image)
 
 ### Marks
 `bold`, `italic`, `strike`, `doubleStrike`, `caps`, `smallCaps`, `hidden` each
