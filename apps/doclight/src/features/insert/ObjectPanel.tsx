@@ -6,7 +6,7 @@ import {
 } from "@/editor/core";
 import { Button, Checkbox, NumberField, Select, SidePanel, TextField } from "@/ui";
 import { ColorField, LengthField, Row } from "../shared/controls";
-import { useEditorValue } from "../shared/use-editor";
+import { isNewRequest, useEditorValue } from "../shared/use-editor";
 import "./insert.css";
 import { pickImage, replaceImage } from "./media";
 import "./messages";
@@ -31,8 +31,8 @@ export default function ObjectPanel({ editor, props, close }: PanelProps<ObjectP
   const focus = props?.focus;
   useEffect(() => {
     const field = body.current?.querySelector<HTMLElement>(`[data-part="${focus}"] :is(textarea,select,input,button)`);
-    field?.focus();
-  }, [focus]);
+    if (isNewRequest(props)) field?.focus();
+  }, [props]);
   if (!node) return <SidePanel title={t("insert.object.image")} onClose={close}><p className="ui-note">{t("insert.object.none")}</p></SidePanel>;
   return <Fields key={node.type.name} {...{ editor, node, body, close }} />;
 }

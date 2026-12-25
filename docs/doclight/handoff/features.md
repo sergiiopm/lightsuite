@@ -10,7 +10,7 @@ Owns `apps/doclight/src/features/**` and `apps/doclight/tests/features/**`, exce
 | `insert/` | `link`, `reference`, `caption`, `bookmark`, `toc`, `date`, `symbol`, `crop`, `object`, `table` | `insert.*` not in the shell, `image.*`, `shape.format`, `table.properties` |
 | `format/` | `font`, `paragraph`, `styles`, `lists` | `format.*` dialogs |
 | `page/` | `page` | `page.setup`, `page.columns` |
-| `math/` | `equation` | `insert.equation`, `equation.edit` |
+| `math/` | `equation` | `insert.equation`, `equation.edit` (the selected equation) |
 | `merge/` | `merge` | `file.merge` |
 | `templates/` | `templates` | `file.templates` |
 | `settings/`, `tools/` | `settings`, `wordCount` | `file.settings`, `tools.wordCount` |
@@ -25,17 +25,35 @@ Owns `apps/doclight/src/features/**` and `apps/doclight/tests/features/**`, exce
   `DOCLIGHT_SHOTS=<folder>` saves screenshots in light and dark.
 
 ## Checked in Word
-The six templates in both languages, written by `crates/docx`, open and give the same pages as Doclight. Heading pages match.
+The six templates in both languages on A4, written by `crates/docx`, open and give the same pages as Doclight. Heading pages match.
+The template of the minutes changed its margins on Letter afterwards; Letter was laid out in Doclight only.
+
+## Checked in the application
+`tests/features/app.browser.test.ts` opens every panel of the shell with two documents open, from the bar, the menus, the palette, the
+right click and its shortcut, and checks that the keys go back to the text. It also changes tab and closes every document with
+the symbol, merge, object, find and crop panels open.
+
+## Paper of the templates
+Letter or A4 comes from the time zone (`templates/paper.ts`), because the web view only knows the language of Windows, not its region.
 
 ## Not checked, and gaps
-- Merged documents, and what the dialogs write, have not been opened in Word. The flows ran in the harness, not in the packaged application.
+- Merged documents, and what the dialogs write, have not been opened in Word.
+- The application was tested in Chromium with the browser backend, not in the Windows package.
 - `IF`, `NEXT` and `ADDRESSBLOCK` merge fields are kept as they are. Old .xls files are refused with an explanation.
-- Letter paper in the English templates has not been laid out.
 
 ## Requests
-- **Layout.** Tabs in headers and footers are drawn with a fixed width, so `Text<tab right>1 of 2` does not reach the right margin. Word does it well.
-- **Core.** Export from the index `selectedParagraphs`, `ParagraphPatch`, `mergeRun` and `mergeParagraph`; features imports them from
-  `commands/util` and `styles/resolve`.
-- **Core.** Callback for a double click on an equation, for instance `onEditEquation({ pos })`, to open the `equation` panel.
+- **Shell, dialogs.** `ui/Dialog.tsx` gives the focus back with `before.focus()`, and with an image or equation selected the browser moves
+  the cursor to the start of the document. `shared/lazy.tsx` repairs it for the panels of features; the dialogs of the shell need the same.
+- **Shell, writes in the wrong place.** `PanelOf` in `src/shell/Panels.tsx` always gives the panels `getDocument(key).editor`, the body. With a
+  header, footer or note open, `insert.date` (which is in the bar of the header), `format.font`, `format.paragraph`, `insert.symbol`, `insert.link`
+  and the rest change the body instead. `openPanel(name, props)` should keep the editor of the command context and `PanelOf` pass that one,
+  falling back to the body when the tab changes or the story closes. `contextFor` already gives the body to `find`, `page`, `file` and `tools`.
+  The `it.fails` test of `app.browser.test.ts` starts failing when this is done: change it to `it`.
+- **Shell.** In the status bar, the button of the word count takes the focus, so after closing the dialog the keys do not go back to the text.
+  Add `onMouseDown={(event) => event.preventDefault()}`, as in `.mark`.
+- **Core, color of the deletions.** `src/editor/core/styles/css.ts` lines 66 to 71 use the same `--dl-change` for both, and the shell sets it to `--ins`.
+  Exact change, in the core: `.dl-del{color:var(--dl-deletion,#b42318)}` and `.dl-ins{color:var(--dl-insertion,#0b6b4f)}`, and the same split for
+  `.dl-mark-del::after` and `.dl-mark-ins::after`. In `src/shell/shell.css` line 22, `--dl-insertion: var(--ins); --dl-deletion: var(--del);` instead of
+  `--dl-change`, and in line 190, for paper and print, `--dl-insertion: #0b6b4f; --dl-deletion: #b3261e;`.
+- **Shell.** `backend.region()` with the region of Windows (`GetUserDefaultGeoName`) would replace the time zone for the paper size.
 - **Docx.** A style deleted with `setPart(state, tr, ["styles", "styles", id], undefined)` must also disappear from the saved file.
-- **Shell.** `AppCommand.icon` only accepts the icons of the shell.

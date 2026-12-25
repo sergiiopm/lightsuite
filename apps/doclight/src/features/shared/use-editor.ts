@@ -30,3 +30,15 @@ export function runAndFocus(editor: Editor, command: Command): boolean {
 }
 
 export const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+const seen = new WeakSet<object>();
+/**
+ * Whether the panel was opened with these props for the first time. Changing tab mounts it again
+ * with the same ones, and then the keys must stay in the text.
+ */
+export function isNewRequest(props: object | undefined): boolean {
+  if (!props) return true;
+  const fresh = !seen.has(props);
+  seen.add(props);
+  return fresh;
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createStatePlugins, doclightSchema, findToc, getOutline } from "@/editor/core";
 import { TEMPLATE_IDS, buildTemplate } from "@/features/templates/templates";
+import { paperOf } from "@/features/templates/paper";
 import type { NodeJson } from "@/model/document";
 import { EditorState } from "@tiptap/pm/state";
 
@@ -30,4 +31,9 @@ describe.each(TEMPLATE_IDS.flatMap((id) => (["es", "en"] as const).map((language
     expect(all).not.toMatch(/[«»]/);
     expect(parts.settings.language).toBe(language === "es" ? "es-ES" : "en-GB");
   });
+});
+
+it("chooses the paper of the region", () => {
+  expect(["Europe/Madrid", "Atlantic/Canary", "America/Argentina/Cordoba", "America/Sao_Paulo", "Europe/London", ""].map(paperOf)).toEqual(Array(6).fill("a4"));
+  expect(["America/New_York", "America/Mexico_City", "America/Bogota", "America/Toronto", "Pacific/Honolulu", "Asia/Manila"].map(paperOf)).toEqual(Array(6).fill("letter"));
 });

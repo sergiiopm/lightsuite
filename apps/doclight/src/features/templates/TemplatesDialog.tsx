@@ -7,6 +7,7 @@ import { getFeatureHost } from "../host";
 import { DocPreview } from "../shared/DocPreview";
 import type { Language, Template } from "./build";
 import "./messages";
+import { systemPaper } from "./paper";
 import "./templates.css";
 import { TEMPLATE_IDS, buildTemplate, type TemplateId } from "./templates";
 
@@ -21,7 +22,7 @@ function Thumbnail({ body, parts }: Template) {
     return end > 0 ? { ...body, content: body.content!.slice(0, end) } : body;
   }, [body]);
   const px = (twips: number) => `${twips / 15}px`;
-  return <DocPreview className="fx-page" doc={first} parts={parts} zoom={WIDTH / (page.width / 15)} style={{ width: WIDTH, height: Math.round((WIDTH * page.height) / page.width) }}
+  return <DocPreview className="fx-thumb" doc={first} parts={parts} zoom={WIDTH / (page.width / 15)} style={{ width: WIDTH, height: Math.round((WIDTH * page.height) / page.width) }}
     padding={`${px(margins.top)} ${px(margins.right)} 0 ${px(margins.left)}`} />;
 }
 
@@ -30,8 +31,7 @@ export default function TemplatesDialog({ close }: PanelProps) {
   const [chosen, setChosen] = useState<TemplateId>("blank");
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLDivElement>(null);
-  const paper = language === "en" && /-(US|CA)$/i.test(navigator.language) ? "letter" : "a4";
-  const templates = useMemo(() => TEMPLATE_IDS.map((id) => ({ id, ...buildTemplate(id, language, { paper }) })), [language, paper]);
+  const templates = useMemo(() => TEMPLATE_IDS.map((id) => ({ id, ...buildTemplate(id, language, { paper: systemPaper() }) })), [language]);
 
   const create = async (id: TemplateId) => {
     if (busy) return;

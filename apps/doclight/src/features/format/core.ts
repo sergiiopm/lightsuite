@@ -1,8 +1,6 @@
 /** Small readings of the editor that the style manager needs. */
 import type { EditorState } from "@tiptap/pm/state";
-import { attrsToParagraphProps, directRun, selectedRuns } from "@/editor/core";
-import { selectedParagraphs } from "@/editor/core/commands/util";
-import { mergeParagraph, mergeRun } from "@/editor/core/styles/resolve";
+import { attrsToParagraphProps, directRun, mergeParagraph, mergeRun, selectedParagraphs, selectedRuns } from "@/editor/core";
 import type { ParagraphProps, RunProps, Style, StyleSheet } from "@/model/document";
 
 export { getFormatting, getParts, getResolver, run } from "@/editor/core";

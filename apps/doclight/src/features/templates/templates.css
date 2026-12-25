@@ -1,10 +1,10 @@
 .fx-templates { display: grid; grid-template-columns: repeat(3, 188px); justify-content: space-between; gap: 18px 0; padding: 4px; }
 .fx-templates button { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; outline: none; }
 .fx-templates span { display: block; padding-top: 8px; }
-.fx-page { overflow: hidden; background: var(--paper); box-shadow: 0 0 0 1px var(--hair); }
-.fx-templates [aria-checked="true"] .fx-page { box-shadow: 0 0 0 2px var(--ink); }
+.fx-thumb { overflow: hidden; background: var(--paper); box-shadow: 0 0 0 1px var(--hair); }
+.fx-templates [aria-checked="true"] .fx-thumb { box-shadow: 0 0 0 2px var(--ink); }
 .fx-templates [aria-checked="true"] span { font-weight: 650; }
-.fx-templates button:focus-visible .fx-page { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--ink); }
+.fx-templates button:focus-visible .fx-thumb { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--ink); }
 .fx-templates-foot { display: flex; align-items: center; gap: 18px; padding: 14px 4px 0; min-height: 50px; }
 .fx-templates-foot p { flex: 1; margin: 0; }
-@media (hover: hover) and (pointer: fine) { .fx-templates button:not([aria-checked="true"]):hover .fx-page { box-shadow: 0 0 0 1px var(--ink-2); } }
+@media (hover: hover) and (pointer: fine) { .fx-templates button:not([aria-checked="true"]):hover .fx-thumb { box-shadow: 0 0 0 1px var(--ink-2); } }

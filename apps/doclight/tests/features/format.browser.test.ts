@@ -50,7 +50,7 @@ describe("font and paragraph", () => {
     const before = await json();
     await run("format.paragraph");
     await label("Alineación").selectOption("justify");
-    await label("Primera línea").selectOption("hanging");
+    await label("Sangría especial").selectOption("hanging");
     await label("Cuánto").fill("1");
     await label("Interlineado").selectOption("exact");
     await label("Valor").fill("18");

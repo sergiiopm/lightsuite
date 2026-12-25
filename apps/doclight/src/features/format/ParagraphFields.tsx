@@ -1,7 +1,7 @@
 /** Paragraph formatting in sections, for the paragraph dialog and the styles. */
 import { useState, type CSSProperties } from "react";
 import { t } from "@/app/i18n";
-import type { ParagraphPatch } from "@/editor/core/commands/util";
+import type { ParagraphPatch } from "@/editor/core";
 import type { Border, ParagraphProps, TabStop } from "@/model/document";
 import { Button, Checkbox, IconButton, NumberField, Select } from "@/ui";
 import { ColorField, LengthField, LineFields, Row, isLine, lineCss } from "../shared/controls";

@@ -81,7 +81,7 @@ export default function StylesDialog({ editor, props, close }: PanelProps<Styles
     </>}>
       <div className="fx-manager">
         <div>
-          <TextField value={query} onChange={setQuery} placeholder={t("format.st.search")} aria-label={t("format.st.search")} />
+          <TextField value={query} onChange={setQuery} placeholder={t("format.st.search")} aria-label={t("format.st.search")} data-autofocus={(style && builtIn) || undefined} />
           <ListBox label={t("format.st.title")} height={452} value={style.id} onChange={setId} empty={t("common.noResults")}
             items={shown.map(({ style: item, name: label }) => {
               const { run: look } = resolver.style(item.id);
@@ -94,7 +94,7 @@ export default function StylesDialog({ editor, props, close }: PanelProps<Styles
           <div className="fx-tab" role="tabpanel">
             {active === "general" && (
               <>
-                <TextField label={t("format.st.name")} value={builtIn ? styleName(style) : style.name} disabled={builtIn} error={error} onChange={(value) => change({ ...style, name: value })} data-autofocus />
+                <TextField label={t("format.st.name")} value={builtIn ? styleName(style) : style.name} disabled={builtIn} error={error} onChange={(value) => change({ ...style, name: value })} data-autofocus={!builtIn || undefined} />
                 <Row>
                   <Select label={t("format.st.kind")} value={style.type} disabled={Boolean(parts.styles.styles[style.id])} onChange={(type) => change({ ...style, type, basedOn: type === "character" ? undefined : sheet.defaultParagraphStyle })}
                     options={(["paragraph", "character"] as const).map((value) => ({ value, label: t(`format.st.${value}`) })) as { value: Style["type"]; label: string }[]} />

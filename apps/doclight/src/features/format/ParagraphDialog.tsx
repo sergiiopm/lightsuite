@@ -4,7 +4,7 @@ import type { PanelProps } from "@/app/panels";
 import {
   batch, getFormatting, getParts, getResolver, run, setParagraph, setPart, type Command,
 } from "@/editor/core";
-import { selectedParagraphs, type ParagraphPatch } from "@/editor/core/commands/util";
+import { selectedParagraphs, type ParagraphPatch } from "@/editor/core";
 import type { NodeJson, ParagraphProps } from "@/model/document";
 import { Button, Dialog } from "@/ui";
 import { DocPreview } from "../shared/DocPreview";

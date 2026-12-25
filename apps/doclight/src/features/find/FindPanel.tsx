@@ -5,7 +5,7 @@ import { formatShortcut } from "@/app/shortcuts";
 import { getFind, replaceAll, replaceCurrent, run, setFindQuery, type FindQuery } from "@/editor/core";
 import { IconButton } from "@/ui";
 import { FeatureIcon } from "../shared/FeatureIcon";
-import { useEditorValue } from "../shared/use-editor";
+import { isNewRequest, useEditorValue } from "../shared/use-editor";
 import "./find.css";
 import "./messages";
 import { lastQuery, repeat, search, selectedText } from "./query";
@@ -39,10 +39,12 @@ export default function FindPanel({ editor, props, close }: PanelProps<FindProps
 
   // Every time it is asked for, also when it is already open.
   useEffect(() => {
-    const text = selectedText(editor);
+    const asked = isNewRequest(props);
+    const text = asked && selectedText(editor);
     if (text && text !== query.text) change({ text });
     else search(editor, query);
     setReplacing(Boolean(props?.replace));
+    if (!asked) return;
     input.current?.focus();
     input.current?.select();
   }, [props]);

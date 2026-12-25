@@ -32,23 +32,24 @@ it("creates from the keyboard, with the button and with a double click", async (
 }, 20_000);
 
 it.each(["letter", "report", "proposal", "contract", "minutes"] as const)("lays out %s", async (id) => {
-  for (const language of ["es", "en"] as const) {
-    const pages = await f.page.evaluate(async ([name, lang]) => {
+  for (const [language, paper] of [["es", "a4"], ["en", "a4"], ["en", "letter"]] as const) {
+    const pages = await f.page.evaluate(async ([name, lang, size]) => {
       const { buildTemplate } = await window.h.templates();
-      const { body, parts } = buildTemplate(name, lang);
+      const { body, parts } = buildTemplate(name, lang, { paper: size });
       await window.h.open(body, parts);
       const layout = window.h.layout();
       await layout.whenComplete();
-      const headings = window.h.core.getOutline(window.h.editor.state).filter((item) => item.level < 2).map((item) => layout.pageInfo(layout.pageAt(item.pos)).label);
+      const headings = window.h.core.getOutline(window.h.editor.state).filter((item) => item.level < 2).map((item) => layout.pageInfo(layout.pageAt(item.pos))!.label);
       const toc = window.h.core.findToc(window.h.editor.state.doc);
       const written: string[] = [];
       toc?.node.descendants((node) => { if (node.type.name === "field") written.push(node.textContent); });
       return { count: layout.info.pageCount, headings, written };
-    }, [id, language] as const);
+    }, [id, language, paper] as const);
+    expect(pages.count).toBe({ letter: 1, minutes: 1, report: 2, proposal: 2, contract: 2 }[id]);
     if (id === "report") expect(pages.written).toEqual(pages.headings);
     for (let page = 0; page < pages.count; page += 1) {
       await f.page.evaluate((index) => window.h.showPage(index), page + 1);
-      await f.shot(`template-${id}-${language}-${page + 1}`);
+      await f.shot(`template-${id}-${language}-${paper}-${page + 1}`);
     }
   }
   expect(f.errors).toEqual([]);

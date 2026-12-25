@@ -66,7 +66,7 @@ describe("links and references", () => {
     await expect.poll(async () => (await link())?.anchor).toMatch(/^_Ref\d+$/);
     await undo();
     expect((await link())?.href).toBe("https://ejemplo.com/a");
-    await run("insert.unlink");
+    await f.page.evaluate(() => void window.h.core.run(window.h.editor, window.h.core.removeLink));
     expect(await link()).toBeNull();
     expect(f.errors).toEqual([]);
   });

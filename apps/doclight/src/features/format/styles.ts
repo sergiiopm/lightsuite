@@ -1,6 +1,5 @@
 /** Draft of the style sheet while it is edited, and how it becomes one undo step. */
-import { BUILT_IN_STYLES, applyStyle, getParts, setPart, type Command, type RunPatch } from "@/editor/core";
-import type { ParagraphPatch } from "@/editor/core/commands/util";
+import { BUILT_IN_STYLES, applyStyle, getParts, setPart, type Command, type ParagraphPatch, type RunPatch } from "@/editor/core";
 import type { Style, StyleSheet } from "@/model/document";
 
 export type Draft = Record<string, Style | null>;

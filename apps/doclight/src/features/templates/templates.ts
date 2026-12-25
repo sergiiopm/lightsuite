@@ -176,7 +176,7 @@ const contract = ({ t, date, ...context }: Context): Template => {
 
 const minutes = ({ t, date, ...context }: Context): Template => {
   const parts = sheet({
-    ...context, look: { body: "Calibri", heading: "Calibri", size: 22, line: 264 }, footer: t("Acta de [nombre de la reunión]", "Minutes of [name of the meeting]"),
+    ...context, look: { body: "Calibri", heading: "Calibri", size: 22, line: 264, margins: context.paper === "letter" ? { top: 1080, bottom: 1200 } : {} }, footer: t("Acta de [nombre de la reunión]", "Minutes of [name of the meeting]"),
     styles: { Title: { run: { size: 48 } }, Subtitle: { run: { size: 26 }, paragraph: { spaceAfter: 240 } }, Heading1: { run: { size: 28 }, paragraph: { spaceBefore: 360 } } },
   });
   const width = textWidth(parts);
