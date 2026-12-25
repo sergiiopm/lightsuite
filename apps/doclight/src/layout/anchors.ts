@@ -28,7 +28,7 @@ const aligned = (align: string | undefined, from: number, to: number, size: numb
 /** Page coordinates of an object. `paragraph` is the block that holds it. */
 export function objectArea(
   anchor: AnchorAttrs, size: { width: number; height: number }, page: PageLayout,
-  column: { left: number; width: number }, paragraph: { left: number; top: number },
+  column: { left: number; width: number }, paragraph: { left: number; top: number; line?: number },
 ): Area {
   const { geometry } = page;
   const even = page.number % 2 === 0;
@@ -45,7 +45,7 @@ export function objectArea(
     outsideMargin: [geometry.bottom, geometry.height],
   };
   const [x0, x1] = spansH[anchor.hRel ?? "column"] ?? [column.left, column.left + column.width];
-  const [y0, y1] = spansV[anchor.vRel ?? "paragraph"] ?? [paragraph.top, geometry.height];
+  const [y0, y1] = spansV[anchor.vRel ?? "paragraph"] ?? [anchor.vRel === "line" ? (paragraph.line ?? paragraph.top) : paragraph.top, geometry.height];
   const left = anchor.hAlign
     ? aligned(anchor.hAlign, x0, x1, size.width, even)
     : x0 + (anchor.hOffset ?? 0) * PX_PER_EMU;

@@ -59,8 +59,7 @@ function lastInline(paragraph: PmNode, offset: number): { from: number; to: numb
   return found;
 }
 
-/** `overhang` is what a float beside the last lines sticks out below them: the space starts there. */
-export function breakDecorations(brk: Break, into: Wanted[], until: number | null = null, overhang = 0): void {
+export function breakDecorations(brk: Break, into: Wanted[], until: number | null = null): void {
   const { box, gap, shift } = brk;
   if (brk.at === "block") {
     // Positive margins collapse with the one above; negative ones add to it.
@@ -78,8 +77,8 @@ export function breakDecorations(brk: Break, into: Wanted[], until: number | nul
       if (last) {
         const from = base + last.from;
         const to = base + last.to;
-        const style = `--dl-gap:${pxText(Math.max(0, gap - overhang))}`;
-        const key = `line|${style}|${pxText(gap)}`;
+        const style = `--dl-gap:${pxText(gap)}`;
+        const key = `line|${style}`;
         into.push({
           from, to, key,
           make: () => Decoration.inline(from, to, { nodeName: "span", class: "dl-line-gap", style }, { dl: "gap", key, lineGap: gap } satisfies LayoutSpec),

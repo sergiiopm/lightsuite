@@ -7,7 +7,8 @@ import type { EditorView } from "@tiptap/pm/view";
 import type { ParagraphProps } from "@/model/document";
 import { floatingOf } from "./floating";
 import { flowBottom, flowTop, frameOf } from "./frames";
-import { readFlow, slotsAround, type TextFlow } from "./flow";
+import { MIN_STRIP } from "./anchors";
+import { readFlow, type Beside, type Tabs, type TextFlow } from "./flow";
 import { moveBox, type AtomBox, type Box, type Cell, type ForcedBreak, type Line, type Row, type TableBox, type TextBox } from "./boxes";
 
 export interface LineGap {
@@ -22,6 +23,8 @@ export interface MeasureHost {
   view: EditorView;
   scale(): number;
   props(node: PmNode): ParagraphProps;
+  /** Distance between the default tab stops, pixels. */
+  tabStop(): number;
   /** Spacers inside a paragraph, as they are in the DOM now. */
   lineGaps(from: number, to: number): LineGap[];
   /** The block carries a spacer above it. */
@@ -49,11 +52,26 @@ const num = (value: string) => Number.parseFloat(value) || 0;
 export const NATURAL = "dl-natural";
 const LAYOUT_CLASS = /\bdl-(?:brk|inset|narrow|anchored-host)\b/g;
 /** Wider than any column. */
+const BESIDE = ".dl-lead,.dl-fill,.dl-spread,.dl-rise";
 const COPY_WIDTH = 4000;
 /** Letters from which a paragraph is long, and cuts from which it is worth keeping them after an edit. */
 const LONG_TEXT = 4000;
 const MANY_CUTS = 3;
 const isBookmark = (node: PmNode) => node.type.name === "bookmarkStart" || node.type.name === "bookmarkEnd";
+
+/** Pictures, equations and the like among the text. */
+function holdsObjects(node: PmNode): boolean {
+  let found = false;
+  node.descendants((child) => { found ||= child.isLeaf && /^(?:image|shape|math|raw)/.test(child.type.name) && !floatingOf(child); });
+  return found;
+}
+
+/** Without anything that takes room in a line. */
+function isBare(node: PmNode): boolean {
+  let bare = true;
+  node.forEach((child) => { bare &&= isBookmark(child) || floatingOf(child) !== null; });
+  return bare;
+}
 
 /** Groups the rectangles of a paragraph, in text order, into lines. */
 export function groupLines(rects: readonly { top: number; bottom: number }[]): { top: number; bottom: number; first: number }[] {
@@ -194,6 +212,11 @@ export class Measurer {
     const base = {
       node, index: 0, pos, h, fit: quarter(h), lead, fitLead, before: css.before, after: css.after,
       keepNext: false, breakBefore: false, sectionEnd: null, notes: [] as string[], endnotes: [] as string[], anchors: [] as number[],
+      across: () => {
+        if (isText) return { left: 0, right: isBare(node) ? MIN_STRIP : Infinity };
+        const left = num(getComputedStyle(el).marginLeft);
+        return { left, right: left + el.getBoundingClientRect().width / host.scale() };
+      },
     };
     node.descendants((child, rel) => {
       if (child.type.name === "footnoteRef") base.notes.push(String(child.attrs.noteId));
@@ -202,7 +225,8 @@ export class Measurer {
     });
     if (isText) {
       const box = this.textBox(base, node, el, css);
-      box.split = gaps.some((gap) => !gap.manual);
+      // Measured with the spaces that take the text around an object that may be gone.
+      if (!nested && el.querySelector(BESIDE)) box.plan = { flow: null, lines: [], widths: [] };
       if (isSectionMark(node) && previous?.box.kind === "text" && !previous.box.sectionEnd) {
         box.mark = true;
         box.fit = 0;
@@ -250,23 +274,43 @@ export class Measurer {
     const box: TextBox = {
       ...base, kind: "text", uniform, line: css.line, padTop: css.top,
       fit: uniform ? count * css.line + css.top + css.bottom : base.fit,
-      keepNext: Boolean(props.keepNext), keepLines: Boolean(props.keepLines), split: false, widow: props.widowControl !== false, head: 0,
+      keepNext: Boolean(props.keepNext), keepLines: Boolean(props.keepLines), widow: props.widowControl !== false, head: 0,
       breakBefore: Boolean(props.pageBreakBefore), sectionEnd: (node.attrs.sectionId as string | null) ?? null,
       forced, painted: css.painted,
       lines: () => this.detail(box, el, css).lines,
       forcedLine: (index) => this.detail(box, el, css).forcedLines[index],
       lineStart: (index) => this.lineStart(box, el, css, index),
-      reflow: (width, from) => this.reflow(box, el, css, unit, width, from),
+      reflow: (width, from, around) => this.reflow(box, el, css, unit, width, from, around),
+      lineOf: (offset) => (box.plan?.flow ? box.plan.flow.lineAt(box.plan.lines, offset) : 0),
     };
     return box;
   }
 
   /** Lines of a paragraph for a column of its section, without asking the browser to lay it out. */
-  private reflow(box: TextBox, el: HTMLElement, css: BlockCss, unit: number, width: number, from: number): void {
-    const flow = box.forced.length || box.frame || box.anchors.length || !box.uniform ? null : this.flowOf(box.node, box.pos, el);
+  private reflow(
+    box: TextBox, el: HTMLElement, css: BlockCss, unit: number, width: number, from: number, around?: { beside: Beside; top: number },
+  ): void {
+    // The lines are not all the same with something in them that is not text, whatever the height of the paragraph.
+    const even = box.uniform && !holdsObjects(box.node);
+    let flow = box.frame || box.mark ? null : this.flowOf(box.node, box.pos, el, even);
     const kept = box.plan?.lines.slice(0, from) ?? [];
     const widths = box.plan?.widths.slice(0, from) ?? [];
-    const lines = flow?.lines(() => slotsAround(width - flow.insets, [], 0), kept) ?? null;
+    let lines = null;
+    for (let tries = 0; flow && !lines && tries < 2; tries += 1) {
+      // A word wider than the column is cut.
+      if (tries) flow = this.flowOf(box.node, box.pos, el, even, width - flow.insets);
+      if (!flow) break;
+      // Lines kept from a paragraph that had no plan until now are those of its own width.
+      if (kept.length < from) {
+        kept.push(...(flow.around(width - flow.insets, unit, 0, () => [], 0) ?? []).slice(kept.length, from));
+        while (widths.length < kept.length) widths.push(width);
+      }
+      const inset = around ? this.contentLeft(el) : 0;
+      const beside: Beside = around
+        ? (top, bottom) => around.beside(top, bottom).map((span) => ({ ...span, left: span.left - inset, right: span.right - inset }))
+        : () => [];
+      lines = flow.around(width - flow.insets, unit, (around?.top ?? 0) + (from ? 0 : css.top), beside, around ? MIN_STRIP : 0, kept);
+    }
     if (!flow || !lines) {
       box.plan = { flow: null, lines: [], widths: [width] };
       if (box.frame || box.forced.length || box.mark) return;
@@ -279,15 +323,16 @@ export class Measurer {
     while (widths.length < lines.length) widths.push(width);
     box.plan = { flow, lines, widths };
     const count = lines.length;
-    box.h = count * unit + css.top + css.bottom;
-    box.fit = count * css.line + css.top + css.bottom;
-    const made = lines.map((_line, index): Line => {
-      const last = index === count - 1;
-      return {
-        top: index ? css.top + index * unit : 0, bottom: last ? box.h : css.top + (index + 1) * unit,
-        fitTop: index ? css.top + index * css.line : 0, fitBottom: last ? box.fit : css.top + (index + 1) * css.line, notes: [],
-      };
+    let [y, fitY] = [css.top, css.top];
+    const made = lines.map(({ rise = 0, height }, index): Line => {
+      const [top, fitTop] = index ? [y, fitY] : [0, 0];
+      y += rise + (height ?? unit);
+      fitY += rise + (height === undefined ? css.line : quarter(height));
+      const below = index === count - 1 ? css.bottom : 0;
+      return { top, bottom: y + below, fitTop, fitBottom: fitY + below, notes: [] };
     });
+    box.h = y + css.bottom;
+    box.fit = fitY + css.bottom;
     if (box.notes.length) {
       box.node.descendants((child, rel) => {
         if (child.type.name !== "footnoteRef") return;
@@ -298,15 +343,25 @@ export class Measurer {
     }
     box.lines = () => made;
     box.lineStart = (index) => (index < count ? lines[index].start : box.node.content.size);
+    box.forcedLine = (index) => {
+      const line = lines.findIndex(({ start }) => start > box.forced[index].rel);
+      return line < 0 ? count : line;
+    };
   }
 
-  private readonly flows = new WeakMap<PmNode, { flow: TextFlow | null; round: number }>();
+  /** From the left of the column to the text of a paragraph. */
+  contentLeft(el: HTMLElement): number {
+    const style = getComputedStyle(el);
+    return num(style.marginLeft) + num(style.borderLeftWidth) + num(style.paddingLeft);
+  }
+
+  private readonly flows = new WeakMap<PmNode, { flow: TextFlow | null; round: number; most: number }>();
   private round = 0;
 
   /** Words of a paragraph, or null when its lines cannot be worked out. */
-  flowOf(node: PmNode, pos: number, el: HTMLElement): TextFlow | null {
+  flowOf(node: PmNode, pos: number, el: HTMLElement, uniform = true, most = Infinity): TextFlow | null {
     const known = this.flows.get(node);
-    if (known && known.round === this.round) return known.flow;
+    if (known && known.round === this.round && known.most === most) return known.flow;
     const copy = this.copy(el, COPY_WIDTH);
     // The style rules for spaces go by the alignment.
     copy.style.setProperty("--dl-ws", getComputedStyle(el).getPropertyValue("--dl-ws"));
@@ -314,10 +369,18 @@ export class Measurer {
     const flow = readFlow(node, copy, COPY_WIDTH, (rel) => {
       const dom = this.host.view.nodeDOM(pos + 1 + rel);
       return dom instanceof HTMLElement && el.contains(dom) ? twin(dom, el, copy) : null;
-    });
+    }, { heights: !uniform, tabs: this.tabsOf(node), most });
     copy.parentElement!.remove();
-    this.flows.set(node, { flow, round: this.round });
+    this.flows.set(node, { flow, round: this.round, most });
     return flow;
+  }
+
+  private tabsOf(node: PmNode): Tabs {
+    const { tabs = [], indentLeft = 0 } = this.host.props(node);
+    const px = (twips: number) => twips / 15;
+    return {
+      stops: tabs.filter(({ align }) => align !== "bar").map(({ pos, align }) => ({ at: px(pos), align })), indent: px(indentLeft), every: this.host.tabStop(),
+    };
   }
 
   private heightAt(el: HTMLElement, width: number): number {
@@ -332,9 +395,9 @@ export class Measurer {
     Object.assign(room.style, { width: `${width}px`, whiteSpace: "pre-wrap" });
     const copy = el.cloneNode(true) as HTMLElement;
     copy.classList.remove("dl-brk", "dl-narrow", "dl-inset", "dl-col");
-    for (const mark of copy.querySelectorAll<HTMLElement>(".dl-spread,.dl-fill,.dl-lead,.dl-shift,.dl-line-gap")) {
+    for (const mark of copy.querySelectorAll<HTMLElement>(".dl-spread,.dl-fill,.dl-lead,.dl-shift,.dl-line-gap,.dl-rise")) {
       if (mark.classList.contains("dl-spread")) mark.style.removeProperty("--dl-ws");
-      mark.classList.remove("dl-spread", "dl-fill", "dl-lead", "dl-shift", "dl-line-gap");
+      mark.classList.remove("dl-spread", "dl-fill", "dl-lead", "dl-shift", "dl-line-gap", "dl-rise");
     }
     room.append(copy);
     this.host.copyHost().append(room);

@@ -44,9 +44,7 @@ const framed = (framePr: string, first: string, before = 2, mark = {}) => page()
   layout.flush();
   const frame = document.querySelector<HTMLElement>(".ProseMirror .dl-frame")!.getBoundingClientRect();
   const beside = document.querySelector<HTMLElement>(".ProseMirror .dl-frame ~ p:not(.dl-frame)")!;
-  const range = document.createRange();
-  range.selectNodeContents(beside);
-  const lines = [...range.getClientRects()].filter((rect) => rect.width > 10).map((rect) => Math.round(rect.left - beside.getBoundingClientRect().left));
+  const lines = harness.flowLines().filter(({ text }) => text.startsWith("beside")).map(({ left }) => Math.round(left));
   const info = layout.pageInfo(layout.pageAt(harness.posOf("beside")))!;
   const stage = view.dom.getBoundingClientRect();
   return {

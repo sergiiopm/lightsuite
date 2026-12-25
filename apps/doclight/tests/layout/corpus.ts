@@ -24,6 +24,18 @@ export interface Reference {
 }
 export interface CorpusFile { name: string; sha256: string; reference: Reference; read(): { body: NodeJson; parts: DocumentParts } }
 
+/** A file as the app reads it. */
+export function readDocx(source: string): { body: NodeJson; parts: DocumentParts } {
+  const folder = mkdtempSync(path.join(tmpdir(), "dl-corpus-"));
+  try {
+    const target = path.join(folder, "model.json");
+    execFileSync(cli!, [source, target], { stdio: "ignore" });
+    return JSON.parse(readFileSync(target, "utf8"));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 export function corpusFiles(prefixes: string[] = []): CorpusFile[] {
   return readdirSync(path.join(corpus, "files")).filter((file) => file.endsWith(".docx"))
     .map((file) => ({ file, name: file.slice(0, -5) }))
@@ -33,16 +45,7 @@ export function corpusFiles(prefixes: string[] = []): CorpusFile[] {
       return {
         name, sha256: createHash("sha256").update(readFileSync(source)).digest("hex"),
         reference: JSON.parse(readFileSync(path.join(corpus, "reference", `${name}.json`), "utf8")) as Reference,
-        read() {
-          const folder = mkdtempSync(path.join(tmpdir(), "dl-corpus-"));
-          try {
-            const target = path.join(folder, "model.json");
-            execFileSync(cli!, [source, target], { stdio: "ignore" });
-            return JSON.parse(readFileSync(target, "utf8"));
-          } finally {
-            rmSync(folder, { recursive: true, force: true });
-          }
-        },
+        read: () => readDocx(source),
       };
     });
 }

@@ -94,7 +94,7 @@ describe("endnotes", () => {
   const geometry = pageGeometry(section());
   const env = {
     sections: [section()], geometries: [geometry], evenAndOdd: false, storyHeight: () => 0, note: () => null, endnote: () => null, sectionNotes: () => [], notesBeneath: () => false, noteSeparator: 10, pageGap: 24,
-    snap: (value: number) => value,
+    snap: (value: number) => value, objects: () => [], reach: () => null,
   } satisfies LayoutEnv;
   const last = (bottom: number) => ({
     start: { number: 3, sectionPage: 3 }, section: 0, number: 3, geometry, bodyTop: 100, bodyBottom: 200, regions: [{ bottom }],
