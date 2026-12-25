@@ -50,6 +50,9 @@ export const NATURAL = "dl-natural";
 const LAYOUT_CLASS = /\bdl-(?:brk|inset|narrow|anchored-host)\b/g;
 /** Wider than any column. */
 const COPY_WIDTH = 4000;
+/** Letters from which a paragraph is long, and cuts from which it is worth keeping them after an edit. */
+const LONG_TEXT = 4000;
+const MANY_CUTS = 3;
 const isBookmark = (node: PmNode) => node.type.name === "bookmarkStart" || node.type.name === "bookmarkEnd";
 
 /** Groups the rectangles of a paragraph, in text order, into lines. */
@@ -343,6 +346,24 @@ export class Measurer {
   private readonly rowHeights = new Map<number, number>();
   private readonly details = new WeakMap<TextBox, { lines: Line[]; forcedLines: number[]; starts: Map<number, number> }>();
 
+  /** The spacers of a paragraph are found once for each state of the document: there may be hundreds. */
+  private spacers: { box: TextBox; state: unknown; scale: number; gaps: { after: number; gap: number }[] } | null = null;
+
+  private spacersOf(box: TextBox, top: number): { after: number; gap: number }[] {
+    const { view } = this.host;
+    const scale = this.host.scale();
+    const known = this.spacers;
+    if (known && known.box === box && known.state === view.state && known.scale === scale) return known.gaps;
+    const gaps = this.host.lineGaps(box.pos, box.pos + box.node.nodeSize).map(({ pos, gap, manual }) => {
+      const rect = view.coordsAtPos(pos, -1);
+      // A manual break is as tall as its own gap; any other gap comes under the line of `pos`.
+      const middle = manual ? rect.top : (rect.top + rect.bottom) / 2;
+      return { after: middle - top + (gap * scale) / 2, gap };
+    });
+    this.spacers = { box, state: view.state, scale, gaps };
+    return gaps;
+  }
+
   /** Client coordinates to a height inside the box, without the spacers above that point. */
   private reader(box: TextBox, el: HTMLElement): (y: number) => number {
     // Lines moved to another column are out of order on screen.
@@ -350,15 +371,10 @@ export class Measurer {
     const scale = this.host.scale();
     const { top } = el.getBoundingClientRect();
     if (this.natural) return (y) => (y - top) / scale;
-    const gaps = this.host.lineGaps(box.pos, box.pos + box.node.nodeSize).map(({ pos, gap, manual }) => {
-      const rect = this.host.view.coordsAtPos(pos, -1);
-      // A manual break is as tall as its own gap; any other gap comes under the line of `pos`.
-      const top = manual ? rect.top : (rect.top + rect.bottom) / 2;
-      return { after: top + (gap * scale) / 2, gap };
-    });
+    const gaps = this.spacersOf(box, top);
     return (y) => {
       let value = (y - top) / scale;
-      for (const gap of gaps) if (y > gap.after) value -= gap.gap;
+      for (const gap of gaps) if (y - top > gap.after) value -= gap.gap;
       return value;
     };
   }
@@ -413,21 +429,87 @@ export class Measurer {
     return detail;
   }
 
-  /** Offset in the paragraph where a line starts, by bisection on the vertical place of each position. */
+  /** Where the lines of a paragraph started before an edit, for the paragraph it became. */
+  private readonly before = new WeakMap<TextBox, { starts: Map<number, number>; lines: number; same: number; grown: number; size: number }>();
+
+  /** `box` is `old` after an edit of its text. The lines above the edit have not moved and the rest are near where they were. */
+  inherit(box: Box, old: Box): void {
+    if (box.kind !== "text" || old.kind !== "text" || box.node.attrs !== old.node.attrs) return;
+    const known = this.details.get(old);
+    if (!known || known.starts.size < MANY_CUTS) return;
+    const same = box.node.content.findDiffStart(old.node.content);
+    if (same === null) return;
+    const { size } = old.node.content;
+    this.before.set(box, { starts: known.starts, lines: known.lines.length, same, grown: box.node.content.size - size, size });
+  }
+
+  /** Whether the place is certain, and if not, how far it can be expected. */
+  private expect(box: TextBox, index: number, lines: number): { at: number; exact: boolean; step: number } | null {
+    const old = this.before.get(box);
+    const start = old?.starts.get(index);
+    if (!old || start === undefined) return null;
+    // With a later line above the edit, nothing before that line has changed.
+    if (start < old.same) for (const [line, at] of old.starts) if (line > index && at <= old.same) return { at: start, exact: true, step: 1 };
+    const shift = old.grown - Math.round(((lines - old.lines) * old.size) / old.lines);
+    return { at: start < old.same ? start : start + shift, exact: false, step: lines === old.lines ? 1 : 16 };
+  }
+
+  /**
+   * Offset in the paragraph where a line starts, by bisection on the vertical place of each
+   * position. Every look costs more the longer the paragraph is, so in long ones it begins
+   * around where the line should be.
+   */
   private lineStart(box: TextBox, el: HTMLElement, css: BlockCss, index: number): number {
     const detail = this.detail(box, el, css);
     const known = detail.starts.get(index);
     if (known !== undefined) return known;
     const { view } = this.host;
-    const read = this.reader(box, el);
-    const limit = detail.lines[index]?.top ?? Infinity;
     const size = box.node.content.size;
     let low = 0;
     let high = size;
+    if (size > LONG_TEXT) {
+      const expected = this.expect(box, index, detail.lines.length);
+      if (expected?.exact) {
+        detail.starts.set(index, expected.at);
+        return expected.at;
+      }
+    }
+    const read = this.reader(box, el);
+    const limit = detail.lines[index]?.top ?? Infinity;
+    const reaches = (offset: number) => {
+      const rect = view.coordsAtPos(box.pos + 1 + offset, 1);
+      return read((rect.top + rect.bottom) / 2) > limit;
+    };
+    if (size > LONG_TEXT) {
+      let line = 0;
+      let ending = detail.lines.length;
+      for (const [at, start] of detail.starts) {
+        if (at < index && at > line) [line, low] = [at, start];
+        if (at > index && at < ending) [ending, high] = [at, start];
+      }
+      const expected = this.expect(box, index, detail.lines.length);
+      const guess = expected?.at ?? Math.round(low + ((high - low) * (index - line)) / (ending - line));
+      let step = expected?.step ?? 16;
+      const at = Math.min(Math.max(guess, low), high - 1);
+      if (reaches(at)) {
+        high = at;
+        while (high - step > low && reaches(high - step)) {
+          high -= step;
+          step *= 4;
+        }
+        low = Math.max(low, high - step + 1);
+      } else {
+        low = at + 1;
+        while (low + step < high && !reaches(low + step)) {
+          low += step + 1;
+          step *= 4;
+        }
+        high = Math.min(high, low + step);
+      }
+    }
     while (low < high) {
       const middle = (low + high) >> 1;
-      const rect = view.coordsAtPos(box.pos + 1 + middle, 1);
-      if (read((rect.top + rect.bottom) / 2) > limit) high = middle;
+      if (reaches(middle)) high = middle;
       else low = middle + 1;
     }
     detail.starts.set(index, low);

@@ -68,7 +68,7 @@
 .dl-doc .dl-table>tbody>tr>td::after{content:"";display:block;height:max(0px,-1*var(--dl-snap,0px));margin-top:min(0px,-1*var(--dl-snap,0px))}
 .dl-exclusion{pointer-events:none;user-select:none}
 /* The second one is for Tiptap, which draws the document once before it adds the plugins and their classes. */
-.dl-pending>:nth-child(n+200),.ProseMirror:not(.dl-doc)>:nth-child(n+200){content-visibility:hidden;contain-intrinsic-size:auto 24px}
+.dl-long>*,.dl-pending>:nth-child(n+200),.ProseMirror:not(.dl-doc)>:nth-child(n+200){content-visibility:hidden;contain-intrinsic-size:auto 24px}
 
 /* Continuous view */
 .dl-stage.dl-web>.ProseMirror{position:relative;min-height:0!important}

@@ -27,6 +27,10 @@ import type { LayoutInfo, LayoutMeta, LayoutPluginState, NoteKind, PageInfo, Pag
 const FIRST_BLOCKS = 120;
 const CHUNK_MS = 12;
 export const PENDING_MIN = 260;
+/** Letters from which no block at all is laid out by the browser until the engine measures it. */
+export const LONG_DOCUMENT = 200_000;
+/** For finding where the pages of very long paragraphs start, before the window gets a turn. */
+const CUTS_MS = 24;
 const MAX_PASSES = 6;
 /** From this many blocks, the ones far from the window are not painted. */
 const FAR_MIN = 400;
@@ -81,6 +85,9 @@ export class LayoutEngine {
   private full = true;
   private dirty: { from: number; to: number } | null = null;
   private relayPages = false;
+  /** Pages laid out whose spacers wait for the rest of a very long paragraph. */
+  private waitingCuts: { from: number; to: number } | null = null;
+  private slices = false;
   private recordTable = false;
   private scrollAfter = false;
   private zoom: number;
@@ -182,7 +189,7 @@ export class LayoutEngine {
     clearTimeout(this.farPause);
     this.farStyle.remove();
     this.spaceStyle.remove();
-    dom.classList.remove("dl-far", "dl-pending");
+    dom.classList.remove("dl-far", "dl-pending", "dl-long");
     document.fonts?.removeEventListener("loadingdone", this.onFonts);
     window.removeEventListener("resize", this.onResize);
     this.scroller?.removeEventListener("scroll", this.onScroll);
@@ -320,7 +327,7 @@ export class LayoutEngine {
   }
 
   get complete(): boolean {
-    return !this.full && this.boxes.length === this.total;
+    return !this.full && this.boxes.length === this.total && !this.waitingCuts;
   }
 
   whenComplete(): Promise<void> {
@@ -372,7 +379,7 @@ export class LayoutEngine {
     this.tops = [];
     this.exclusions = [];
     this.full = true;
-    if (mode === "web") this.view.dom.classList.remove("dl-pending");
+    if (mode === "web") this.view.dom.classList.remove("dl-pending", "dl-long");
     this.schedule();
   }
 
@@ -724,9 +731,11 @@ export class LayoutEngine {
       }
       this.unscale();
       if (this.full) this.restart();
+      this.slices = !sync;
       const change = this.sync();
       if (change) this.layoutFrom(change.from, change.to);
-      if (this.boxes.length < this.total) this.measureChunk(sync);
+      else if (this.waitingCuts) this.finishPages(this.waitingCuts.from, this.waitingCuts.to);
+      if (this.boxes.length < this.total && !this.waitingCuts) this.measureChunk(sync);
       this.rememberTable();
       this.unscaled = false;
       this.afterLayout();
@@ -767,6 +776,7 @@ export class LayoutEngine {
     this.full = false;
     this.dirty = null;
     this.relayPages = false;
+    this.waitingCuts = null;
     this.ratio = window.devicePixelRatio || 1;
     this.boxes = [];
     this.pages = [];
@@ -863,6 +873,7 @@ export class LayoutEngine {
     if (!this.uniform) this.fixInsets(from, added);
     if (removed.some((box) => this.exclusions.some(({ affected }) => affected.includes(box)))) this.closeLines(added);
     const fresh = this.measureRange(added, from, boxes[from - 1] ?? null);
+    if (removed.length === 1 && fresh.length === 1) this.measurer.inherit(fresh[0], removed[0]);
     const simple = removed.length === 1 && fresh.length === 1 && !this.dirty && this.sameLayout(removed[0], fresh[0]);
     if (simple && this.replaceInPlace(from, removed[0], fresh[0])) return null;
     for (const box of removed) box.index = -1;
@@ -1074,7 +1085,7 @@ export class LayoutEngine {
       const marks = fresh.some((box) => box.notes.length || box.endnotes.length) ? this.countNotes() : null;
       this.layoutFrom(Math.max(0, Math.min(from - 1, marks?.from ?? from)), this.boxes.length);
       size = 80;
-    } while (this.boxes.length < this.total && performance.now() - started < CHUNK_MS && !sync);
+    } while (this.boxes.length < this.total && performance.now() - started < CHUNK_MS && !sync && !this.waitingCuts);
     if (this.boxes.length >= this.total) this.reveal(Infinity);
   }
 
@@ -1086,6 +1097,7 @@ export class LayoutEngine {
   private reveal(count: number): void {
     const { dom } = this.view;
     if (!dom.classList.contains("dl-pending")) return;
+    dom.classList.remove("dl-long");
     if (count === Infinity || count >= this.view.state.doc.childCount) {
       dom.classList.remove("dl-pending");
       this.pendingStyle.remove();
@@ -1172,6 +1184,19 @@ export class LayoutEngine {
     if (ending.length && boxes.length === this.total) placeEndnotes(pages, ending, env.endnote, env.noteSeparator, boxes.at(-1)?.after ?? 0, env);
     this.pages = pages;
     this.refreshTops(first);
+    this.finishPages(first, last);
+  }
+
+  /** Spacers, objects and numbers of pages just laid out. In slices when some paragraph is so long that the window would stop. */
+  private finishPages(from: number, to: number): void {
+    const { boxes, waitingCuts: before } = this;
+    const first = before ? Math.min(from, before.from) : from;
+    const last = before ? this.pages.length - 1 : to;
+    this.waitingCuts = null;
+    if (this.slices && !this.findCuts(first, last)) {
+      this.waitingCuts = { from: first, to: last };
+      return;
+    }
     this.applyBreaks(first, last);
     if (this.exclusions.length || boxes.some((box) => box.anchors.length || box.frame)) this.placeObjects(first, last);
     if (this.notesByPage && !this.renumbering) this.renumber();
@@ -1180,6 +1205,7 @@ export class LayoutEngine {
   /** Numbers that start again in each page wait for the pages, and their width can move the text. */
   private renumber(): void {
     this.renumbering = true;
+    this.slices = false;
     try {
       for (let pass = 0; pass < 3; pass += 1) {
         const range = this.markNotes();
@@ -1245,13 +1271,36 @@ export class LayoutEngine {
       .map((decoration) => ({ pos: decoration.to, gap: specOf(decoration).lineGap!, manual: !specOf(decoration).key.startsWith("line|") }));
   }
 
-  private applyBreaks(first: number, last: number): void {
+  /** The pages with every piece of the blocks in them. */
+  private wholeBlocks(first: number, last: number): [from: number, to: number] {
     const { pages } = this;
     let from = first;
     let to = last;
     const continues = (page: PageLayout | undefined) => Boolean(page && (page.blank || page.start.text || page.start.row));
     while (from > 0 && continues(pages[from])) from -= 1;
     while (to + 1 < pages.length && continues(pages[to + 1])) to += 1;
+    return [from, to];
+  }
+
+  /** Reads where the pages start in the text, until the time is over. Nothing changes on screen, so what it found stays good. */
+  private findCuts(first: number, last: number): boolean {
+    const [from, to] = this.wholeBlocks(first, last);
+    let end = 0;
+    for (let index = from; index <= to; index += 1) {
+      for (const { at, box, line } of this.pages[index].breaks) {
+        if (at !== "line" || box.kind !== "text") continue;
+        if (end && performance.now() > end) return false;
+        box.lineStart(line!);
+        // The first one also lays out the paragraph.
+        end ||= performance.now() + CUTS_MS;
+      }
+    }
+    return true;
+  }
+
+  private applyBreaks(first: number, last: number): void {
+    const { pages } = this;
+    const [from, to] = this.wholeBlocks(first, last);
     const wanted: Wanted[] = [];
     let start = Infinity;
     let end = 0;
@@ -1390,6 +1439,7 @@ export class LayoutEngine {
 
   private layoutPagesOnly(from: number, to: number): void {
     const anchored = this.placeObjects;
+    this.slices = false;
     // Objects are placed by the loop that called us.
     this.placeObjects = () => {};
     try {
@@ -1605,7 +1655,7 @@ export class LayoutEngine {
 
   private rootClass(): string {
     const names = [...this.view.dom.classList].filter((name) =>
-      !/^(?:ProseMirror|ProseMirror-focused|dl-pending|dl-natural|dl-far|resize-cursor)$/.test(name));
+      !/^(?:ProseMirror|ProseMirror-focused|dl-pending|dl-long|dl-natural|dl-far|resize-cursor)$/.test(name));
     return names.join(" ");
   }
 

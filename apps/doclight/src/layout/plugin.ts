@@ -5,7 +5,7 @@ import { getParts } from "@/editor/core/parts";
 import { getResolver } from "@/editor/core/styles/resolve";
 import type { DocumentParts } from "@/model/document";
 import { staticDecorations } from "./decorations";
-import { LayoutEngine, PENDING_MIN } from "./engine";
+import { LONG_DOCUMENT, LayoutEngine, PENDING_MIN } from "./engine";
 import { installFastDecorations } from "./fast-decorations";
 import "./layout.css";
 import type { LayoutMeta, LayoutPluginState, PaginationOptions } from "./types";
@@ -82,8 +82,9 @@ export function pagination(config: PaginationConfig = {}): Plugin<LayoutPluginSt
       // From the first render: something else may ask for a size before the engine exists, and
       // the browser would lay out the whole document. The engine takes the class away.
       attributes: (state): Record<string, string> => {
-        const pending = current ? current.pending : options.mode !== "web" && state.doc.childCount > PENDING_MIN;
-        return pending ? { class: "dl-pending" } : {};
+        const long = !current && state.doc.content.size > LONG_DOCUMENT;
+        const pending = current ? current.pending : options.mode !== "web" && (long || state.doc.childCount > PENDING_MIN);
+        return pending ? { class: long ? "dl-pending dl-long" : "dl-pending" } : {};
       },
     },
     view(view) {
