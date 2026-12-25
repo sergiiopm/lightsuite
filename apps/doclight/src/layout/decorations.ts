@@ -7,7 +7,7 @@ import { frameOf } from "./frames";
 import { isSectionMark } from "./measure";
 import type { Break, PageLayout } from "./paginate";
 
-export type SpecKind = "gap" | "static" | "inset" | "anchor" | "exclusion" | "wrap" | "mark";
+export type SpecKind = "gap" | "static" | "inset" | "anchor" | "wrap" | "mark";
 export interface LayoutSpec {
   dl: SpecKind;
   key: string;
