@@ -119,6 +119,10 @@ input.color-sample:focus-visible { outline: 2px solid var(--ink); outline-offset
 .filter-value small { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .filter-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 4px 4px; border-top: 1px solid var(--hair); }
 
+/* Over the sheet: in the flow, as in Doclight, they would resize it. */
+.work > .notices { position: absolute; left: 0; right: 0; bottom: 14px; z-index: 5; padding: 0 16px; border: 0; pointer-events: none; }
+.work > .notices > * { pointer-events: auto; }
+
 /* No workbook */
 .work > .empty { flex: none; width: 360px; max-width: calc(100% - 48px); margin: auto; }
 .empty h1 { margin: 0; font: 700 20px/1.3 var(--ui); letter-spacing: -.01em; }
