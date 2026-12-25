@@ -1,17 +1,20 @@
 /* How a slide is drawn. Written by render.rs, and used as it is by the page and by the tests.
    A box of text has --k, the scale of its letters, and --r, what each line loses. Once letters shrink
-   PowerPoint rounds them to whole points (--q). A run has --z, its size in points, and --l its spacing. */
+   PowerPoint rounds them to whole points (--q). A run has --z, its size in points, and --l its spacing.
+   The letters of a line stand where PowerPoint puts them: nine tenths of the size under its top for each hundred per
+   cent of spacing, or a bit lower, as the font wants (--b), when it is not more than one. --a is where the browser puts them. */
 section { position: relative; overflow: hidden; background: #fff; color: #000; text-align: left; text-rendering: geometricPrecision; }
 section *, section { box-sizing: content-box; }
 section div.s, section svg { position: absolute; overflow: visible; }
 .t { position: absolute; display: flex; flex-direction: column; box-sizing: border-box !important; --k: 1; --r: 0; --q: .01; }
 .p { position: relative; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 96px; font-kerning: normal; font-variant-ligatures: none; line-height: 0; flex: none;
-  top: calc((var(--l) - var(--r) - 1) * .6em * var(--f, 1)); }
+  --n: calc(var(--l) - var(--r)); top: calc((max(var(--b) + min(var(--n) - 1, 0) * 1.2, var(--n) * .9) - var(--n) * .6 - var(--a)) * 1em * var(--f, 1)); }
 .p, .p span { font-size: calc(round(var(--z) * var(--k), var(--q)) * 1.33333px); }
 .p span, .p.e { line-height: calc((var(--l) - var(--r)) * 1.2); }
-.p.x { top: 0; }
+.p.x { top: calc((var(--l) / var(--z) / var(--k) / 4 - var(--a) * var(--f, 1)) * 1em); }
 .p.x span, .p.x.e { line-height: calc(var(--l) * 1.33333px); }
-.p .b { display: inline-block; white-space: pre; text-indent: 0; user-select: none; }
+.p .b { display: inline-block; line-height: 0 !important; white-space: pre; text-indent: 0; user-select: none; }
+.p .w { display: inline-block; text-indent: 0; tab-size: 0; }
 section table { position: absolute; border-collapse: collapse; table-layout: fixed; --k: 1; --r: 0; --q: .01; }
 section td { overflow: hidden; }
 .x0 { position: absolute; inset: 0; border: 1px dashed #999; color: #777; font: 14px sans-serif; display: grid; place-items: center; }

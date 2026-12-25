@@ -25,6 +25,7 @@ mod fonts;
 mod geometry;
 mod lines;
 mod media;
+mod metafile;
 mod motion;
 mod paint;
 mod para;

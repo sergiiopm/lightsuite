@@ -18,6 +18,18 @@ const LARGEST_FONT: u64 = 64 << 20;
 /// Bytes of a family name. Many records can share the same text, so a damaged font could ask for gigabytes.
 const LONGEST_NAME: u16 = 256;
 
+/// Of a font, as parts of the size of its letters.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Metrics {
+    pub ascent: f64,
+    pub descent: f64,
+    /// Width of a usual letter.
+    pub average: f64,
+}
+
+/// Those of Arial, for when nothing is known.
+const USUAL: Metrics = Metrics { ascent: 0.905, descent: 0.212, average: 0.441 };
+
 struct Face {
     /// For the address of the font. It says nothing about the disk.
     id: String,
@@ -25,18 +37,37 @@ struct Face {
     revision: u32,
     bold: bool,
     italic: bool,
+    metrics: Metrics,
 }
 
 #[derive(Default)]
 struct Fonts {
     /// In lower case.
-    installed: HashSet<String>,
+    installed: HashMap<String, Metrics>,
     office: HashMap<String, Vec<Face>>,
 }
 
 fn here() -> &'static Fonts {
     static FONTS: OnceLock<Fonts> = OnceLock::new();
     FONTS.get_or_init(|| Fonts::new(system::families(), &system::office_folders()))
+}
+
+pub fn metrics(name: &str) -> Metrics {
+    let (fonts, name) = (here(), name.to_lowercase());
+    let office = || fonts.office.get(&name).and_then(|faces| faces.iter().min_by_key(|f| (f.bold, f.italic))).map(|f| f.metrics);
+    fonts.installed.get(&name).copied().or_else(office).unwrap_or(USUAL)
+}
+
+/// Around how wide a text is, in parts of the size of its letters. The page knows better, but this says which tab stop comes next.
+pub fn width(text: &str, metrics: Metrics) -> f64 {
+    // Thousandths of Arial, from the space to the tilde.
+    const ARIAL: [u16; 95] = [
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+        1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+        333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+    ];
+    let of = |c: char| (c as usize).checked_sub(32).and_then(|i| ARIAL.get(i)).map_or(0.556, |w| f64::from(*w) / 1000.0);
+    text.chars().map(of).sum::<f64>() * metrics.average / USUAL.average
 }
 
 pub fn is_here(name: &str) -> bool {
@@ -91,7 +122,7 @@ impl Face {
 }
 
 impl Fonts {
-    fn new(installed: HashSet<String>, folders: &[PathBuf]) -> Fonts {
+    fn new(installed: HashMap<String, Metrics>, folders: &[PathBuf]) -> Fonts {
         let mut fonts = Fonts { installed, office: HashMap::new() };
         for root in folders.iter().filter_map(|f| f.canonicalize().ok()) {
             fonts.scan(&root, &root, 1);
@@ -100,7 +131,7 @@ impl Fonts {
     }
 
     fn has(&self, name: &str) -> bool {
-        self.installed.contains(name) || self.office.contains_key(name)
+        self.installed.contains_key(name) || self.office.contains_key(name)
     }
 
     /// `deeper`: folders below this one. Office keeps each family of its cloud in a folder of its own.
@@ -114,16 +145,16 @@ impl Fonts {
                 }
                 continue;
             }
-            let Some((families, revision, bold, italic)) = File::open(&path).ok().and_then(|mut f| read_font(&mut f)) else { continue };
+            let Some((families, revision, bold, italic, metrics)) = File::open(&path).ok().and_then(|mut f| read_font(&mut f)) else { continue };
             // The same every time, for the pages that ask later.
             let mut hash = DefaultHasher::new();
             path.hash(&mut hash);
             let id = format!("{:x}", hash.finish());
             for name in families.iter().map(|n| n.to_lowercase()).collect::<HashSet<_>>() {
-                if self.installed.contains(&name) {
+                if self.installed.contains_key(&name) {
                     continue;
                 }
-                let face = Face { id: id.clone(), path: path.clone(), revision, bold, italic };
+                let face = Face { id: id.clone(), path: path.clone(), revision, bold, italic, metrics };
                 let faces = self.office.entry(name).or_default();
                 // Old versions stay next to the new ones.
                 match faces.iter_mut().find(|f| (f.bold, f.italic) == (bold, italic)) {
@@ -155,8 +186,8 @@ fn instead_of(name: &str, embedded: bool) -> &'static str {
     BY_NAME.iter().find(|(start, _)| name.starts_with(start)).map_or("Calibri", |(_, font)| font)
 }
 
-/// Families, revision, bold and italic. None if it is not a font, or if a part is missing, as in a download that was cut.
-fn read_font(file: &mut (impl Read + Seek)) -> Option<(Vec<String>, u32, bool, bool)> {
+/// Families, revision, bold, italic and measures. None if it is not a font, or if a part is missing, as in a download that was cut.
+fn read_font(file: &mut (impl Read + Seek)) -> Option<(Vec<String>, u32, bool, bool, Metrics)> {
     let size = file.seek(SeekFrom::End(0)).ok().filter(|size| *size <= LARGEST_FONT)?;
     file.rewind().ok()?;
     let mut start = [0; 12];
@@ -180,7 +211,13 @@ fn read_font(file: &mut (impl Read + Seek)) -> Option<(Vec<String>, u32, bool, b
     let (names, head, os2) = (table(b"name")?, table(b"head")?, table(b"OS/2")?);
     let style = short(&os2, 62)?;
     let families = families(&names);
-    (!families.is_empty()).then_some((families, long(&head, 4)?, style & 0x20 != 0, style & 1 != 0))
+    // Some fonts ask for the measures of typographers instead of those of Windows.
+    let (up, down) = if style & 0x80 != 0 { (68, 70) } else { (74, 76) };
+    let em = f64::from(short(&head, 18)?);
+    let part = |at: usize| short(&os2, at).map(|v| f64::from(v as i16).abs() / em);
+    let metrics = Metrics { ascent: part(up)?, descent: part(down)?, average: part(2)? };
+    let good = !families.is_empty() && metrics.ascent + metrics.descent > 0.0 && em > 0.0;
+    good.then_some((families, long(&head, 4)?, style & 0x20 != 0, style & 1 != 0, metrics))
 }
 
 /// Family names as Office lists them, in every language.
@@ -211,7 +248,8 @@ fn long(bytes: &[u8], at: usize) -> Option<u32> {
 
 #[cfg(windows)]
 mod system {
-    use std::collections::HashSet;
+    use super::Metrics;
+    use std::collections::HashMap;
     use std::ffi::c_void;
     use std::path::PathBuf;
 
@@ -225,7 +263,7 @@ mod system {
         rest: [u8; 4],
         name: [u16; 32],
     }
-    type Each = unsafe extern "system" fn(*const LogFont, *const c_void, u32, isize) -> i32;
+    type Each = unsafe extern "system" fn(*const LogFont, *const [i32; 7], u32, isize) -> i32;
     #[link(name = "gdi32")]
     extern "system" {
         fn EnumFontFamiliesExW(dc: *mut c_void, wanted: *const LogFont, each: Each, given: isize, flags: u32) -> i32;
@@ -237,17 +275,20 @@ mod system {
     }
 
     /// Families as Windows tells old programs, and Office, about them. In lower case.
-    pub fn families() -> HashSet<String> {
-        unsafe extern "system" fn each(font: *const LogFont, _: *const c_void, _: u32, given: isize) -> i32 {
-            // SAFETY: Windows gives a whole LOGFONTW, and `given` is the set below, alive during the call.
-            let (font, all) = unsafe { (&*font, &mut *(given as *mut HashSet<String>)) };
+    pub fn families() -> HashMap<String, Metrics> {
+        unsafe extern "system" fn each(font: *const LogFont, measures: *const [i32; 7], _: u32, given: isize) -> i32 {
+            // SAFETY: Windows gives a whole LOGFONTW and a whole TEXTMETRICW, and `given` is the map below, alive during the call.
+            let (font, measures, all) = unsafe { (&*font, &*measures, &mut *(given as *mut HashMap<String, Metrics>)) };
             let end = font.name.iter().position(|&c| c == 0).unwrap_or(font.name.len());
-            all.insert(String::from_utf16_lossy(&font.name[..end]).to_lowercase());
+            // Height, ascent, descent, what of the height is not letters, and the width of a usual letter.
+            let [height, up, down, inside, _, average, _] = measures.map(f64::from);
+            let em = (height - inside).max(1.0);
+            all.entry(String::from_utf16_lossy(&font.name[..end]).to_lowercase()).or_insert(Metrics { ascent: up / em, descent: down / em, average: average / em });
             1
         }
         const ANY_CHARSET: u8 = 1;
         let wanted = LogFont { numbers: [0; 5], italic: 0, underline: 0, strike: 0, charset: ANY_CHARSET, rest: [0; 4], name: [0; 32] };
-        let mut all = HashSet::new();
+        let mut all = HashMap::new();
         // SAFETY: the structures are those Windows documents, and nothing is kept after the call.
         unsafe {
             let dc = GetDC(std::ptr::null_mut());
@@ -273,7 +314,7 @@ mod system {
 
 #[cfg(not(windows))]
 mod system {
-    pub fn families() -> std::collections::HashSet<String> {
+    pub fn families() -> std::collections::HashMap<String, super::Metrics> {
         Default::default()
     }
     pub fn office_folders() -> Vec<std::path::PathBuf> {
@@ -291,8 +332,9 @@ mod tests {
         let mut name = [0u16, 1, 18, 3, 1, 0x409, 1, text.len() as u16, 0].map(u16::to_be_bytes).concat();
         name.extend(text);
         let mut head = vec![0; 54];
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
         head[4..8].copy_from_slice(&revision.to_be_bytes());
-        let mut os2 = vec![0; 78];
+        let mut os2 = vec![1; 78];
         os2[62..64].copy_from_slice(&style.to_be_bytes());
         let tables = [(b"name", name), (b"head", head), (b"OS/2", os2)];
         let mut bytes = vec![0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0];
@@ -319,7 +361,7 @@ mod tests {
         ] {
             std::fs::write(dir.join("Aptos").join(file), bytes).unwrap();
         }
-        let fonts = Fonts::new(HashSet::from(["arial".to_string()]), std::slice::from_ref(&dir));
+        let fonts = Fonts::new(HashMap::from([("arial".to_string(), USUAL)]), std::slice::from_ref(&dir));
         assert!(fonts.has("aptos") && fonts.has("arial") && !fonts.has("nowhere"));
         assert_eq!(fonts.office.len(), 1, "what Windows has is not taken from Office");
         let mut faces: Vec<_> = fonts.office["aptos"].iter().map(|f| (f.revision, f.bold, f.italic)).collect();
@@ -362,5 +404,7 @@ mod tests {
     fn knows_the_fonts_of_windows() {
         assert!(["Arial", "times new roman", "Segoe UI"].iter().all(|n| stand_in(n, false).is_none()));
         assert_eq!(stand_in("No Such Font", false), Some("Calibri"));
+        let arial = metrics("Arial");
+        assert!((arial.ascent - USUAL.ascent).abs() < 0.01 && (arial.descent - USUAL.descent).abs() < 0.01 && (arial.average - USUAL.average).abs() < 0.01, "{arial:?}");
     }
 }

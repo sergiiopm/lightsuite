@@ -4,15 +4,16 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::color::{number_of, Color, Palette};
 use crate::deck::{child, parse, path, Deck};
 use crate::error::Result;
-use crate::fonts;
+use crate::fonts::{self, Metrics};
 use crate::geometry::{self, Outline};
 use crate::ns::{rel_kind, Ns};
 use crate::package::resolve_target;
-use crate::paint::{self, px, Fill, Head, HeadKind, Line, Way};
+use crate::paint::{self, px, PX, Fill, Head, HeadKind, Line, Way};
 use crate::shapes::{self, Place, Space};
 use crate::xml::{escape_attr, escape_text, Doc, Id};
 
@@ -41,8 +42,22 @@ struct Run {
     spacing: f64,
     color: Option<Color>,
     highlight: Option<Color>,
+    font: Rc<Family>,
+    /// Colors along the text, instead of one.
+    shade: Option<Rc<String>>,
+}
+
+struct Family {
     /// As the page writes it.
-    font: String,
+    css: String,
+    metrics: Metrics,
+}
+
+/// A bit of a paragraph with its look. A line break is `\n`.
+struct Piece {
+    run: Run,
+    text: String,
+    link: String,
 }
 
 #[derive(Clone)]
@@ -64,7 +79,11 @@ struct Para {
     bullet: Bullet,
     bullet_color: Option<Color>,
     bullet_size: f64,
-    bullet_font: Option<String>,
+    bullet_font: Option<Rc<Family>>,
+    /// Tab stops of its own: place and side.
+    tabs: Vec<(f64, char)>,
+    /// How far apart the usual ones are.
+    tab: f64,
     run: Run,
 }
 
@@ -73,7 +92,8 @@ struct Ctx<'a> {
     theme: Src<'a>,
     master: Option<Src<'a>>,
     main: Src<'a>,
-    tables: Option<Src<'a>>,
+    /// Table styles: those of the file, and those it only names.
+    tables: [Src<'a>; 2],
     palette: Palette,
     /// Fonts the deck says it carries, in lower case.
     embedded: Vec<String>,
@@ -85,7 +105,7 @@ struct Ctx<'a> {
     /// Drawing the slide itself, and not what it takes from its layout and master.
     own: Cell<bool>,
     /// Those already looked for, by name.
-    families: RefCell<HashMap<String, String>>,
+    families: RefCell<HashMap<String, Rc<Family>>>,
     out: RefCell<Out>,
 }
 
@@ -105,7 +125,7 @@ impl Deck {
         let used = |rule: &str| rule.split('\'').nth(1).is_some_and(|name| lower.contains(&format!("'{name}'")));
         let office: String = fonts::office_faces(|_, file| address(file)).split_inclusive('}').filter(|rule| used(rule)).collect();
         let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{FACES}{office}body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
-        let media = media.into_iter().filter_map(|(part, name)| Some((name, self.bytes(&part).ok()??))).collect();
+        let media = media.into_iter().filter_map(|(part, name)| Some((name, crate::metafile::drawable(self.bytes(&part).ok()??, String::new()).0))).collect();
         Ok(Rendered { html, media })
     }
 
@@ -129,6 +149,8 @@ impl Deck {
         let tables_part = self.related(&self.main, "tableStyles").unwrap_or_default();
         let tables_text = self.text(&tables_part).unwrap_or_else(|_| "<none/>".into());
         let tables = parse(&tables_part, &tables_text)?;
+        let known_text = known_tables(&texts[0]);
+        let known = parse("", &known_text)?;
 
         let mut maps = Vec::new();
         for d in &docs {
@@ -142,7 +164,7 @@ impl Deck {
             theme: Src { doc: &theme, part: &theme_part },
             master: srcs.get(2).copied(),
             main: Src { doc: &main, part: &self.main },
-            tables: Some(Src { doc: &tables, part: &tables_part }),
+            tables: [Src { doc: &tables, part: &tables_part }, Src { doc: &known, part: "" }],
             palette: Palette::new(&theme, &maps),
             number: index + 1,
             size: (w, h),
@@ -183,6 +205,26 @@ pub const FACES: &str = "@font-face{font-family:'Franklin Gothic Medium';src:loc
 
 /// How a slide is drawn. The page uses the same file, so what is measured there is what is drawn here.
 pub const STYLE: &str = include_str!("../assets/slide.css");
+
+/// The styles every Office has, of those that a slide names. Files leave them out sometimes.
+fn known_tables(slide: &str) -> String {
+    const ALL: &str = include_str!("../assets/tableStyles.xml");
+    let mut out = String::from("<a:tblStyleLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">");
+    let mut done: Vec<&str> = Vec::new();
+    for name in slide.split("<a:tableStyleId>").skip(1).filter_map(|t| t.split('<').next()) {
+        let id = name.trim_matches(['{', '}']);
+        if id.len() != 36 || done.contains(&id) {
+            continue;
+        }
+        done.push(id);
+        let Some(line) = ALL.lines().find(|l| l.contains(id)) else { continue };
+        let Some((head, body)) = line.split_once("\">") else { continue };
+        let accent = head.split(id).nth(1).and_then(|t| t.as_bytes().get(1)).map_or(0, |b| b - b'0');
+        let body = body.replace("ACC", &format!("accent{accent}")).replace("SEC", &format!("accent{}", accent + 1));
+        out.push_str(&format!("<a:tblStyle styleId=\"{name}\">{body}"));
+    }
+    out + "</a:tblStyleLst>"
+}
 
 /// Of a file of this PC, for a page that is a file too.
 fn address(file: &std::path::Path) -> String {
@@ -293,6 +335,16 @@ impl<'a> Ctx<'a> {
         let list = path(t.doc, t.doc.root()?, &["themeElements", "fmtScheme", list])?;
         let f = t.doc.elements(list).nth(i)?;
         self.fill_of(t, f, self.palette.of(s.doc, r, None), &None)
+    }
+
+    /// Line number `idx` of the theme.
+    fn theme_line(&self, s: Src, r: Id) -> Option<Line> {
+        let t = self.theme;
+        let list = path(t.doc, t.doc.root()?, &["themeElements", "fmtScheme", "lnStyleLst"])?;
+        let ln = t.doc.elements(list).nth((num(s, r, "idx")? as usize).checked_sub(1)?)?;
+        let mut line = Line::default();
+        self.line(t, ln, self.palette.of(s.doc, r, None), &mut line);
+        Some(line)
     }
 
     fn line(&self, s: Src, ln: Id, ph: Option<Color>, into: &mut Line) {
@@ -486,13 +538,8 @@ impl<'a> Ctx<'a> {
             };
         }
         let mut stroke = Line::default();
-        if let Some(r) = style.and_then(|st| child(d, st, "lnRef")) {
-            let t = self.theme;
-            let list = t.doc.root().and_then(|root| path(t.doc, root, &["themeElements", "fmtScheme", "lnStyleLst"]));
-            let ln = num(s, r, "idx").and_then(|i| (i as usize).checked_sub(1)).and_then(|i| t.doc.elements(list?).nth(i));
-            if let Some(ln) = ln {
-                self.line(t, ln, self.palette.of(d, r, None), &mut stroke);
-            }
+        if let Some(line) = style.and_then(|st| child(d, st, "lnRef")).and_then(|r| self.theme_line(s, r)) {
+            stroke = line;
         }
         for i in (0..line.len()).rev() {
             if let Some((s, ln)) = props(i).and_then(|(s, pr)| Some((s, child(s.doc, pr, "ln")?))) {
@@ -640,19 +687,21 @@ impl<'a> Ctx<'a> {
 
     /// A font as the page writes it: the one PowerPoint draws when this PC does not have it. The name itself is not
     /// written then, because the browser may find something with it, such as `Segoe UI Regular`.
-    fn family(&self, name: &str) -> String {
+    fn family(&self, name: &str) -> Rc<Family> {
         let name = self.font(name);
-        if let Some(css) = self.families.borrow().get(&name) {
-            return css.clone();
+        if let Some(known) = self.families.borrow().get(&name) {
+            return known.clone();
         }
         let clean = name.replace(['\'', '"', '<', '&', '\\'], "");
-        let css = match fonts::stand_in(&name, self.embedded.contains(&name.to_lowercase())) {
+        let other = fonts::stand_in(&name, self.embedded.contains(&name.to_lowercase()));
+        let css = match other {
             Some(other) if fonts::is_here(other) => format!("'{other}'"),
             Some(other) => format!("'{other}','Arial'"),
             None => format!("'{clean}'"),
         };
-        self.families.borrow_mut().insert(name, css.clone());
-        css
+        let family = Rc::new(Family { css, metrics: fonts::metrics(other.unwrap_or(&name)) });
+        self.families.borrow_mut().insert(name, family.clone());
+        family
     }
 
     fn run_props(&self, s: Src, r: Id, run: &mut Run) {
@@ -678,9 +727,11 @@ impl<'a> Ctx<'a> {
             run.spacing = v / 100.0;
         }
         match self.fill(s, r, None, &None) {
-            Some(Fill::Solid(c)) => run.color = Some(c),
-            // A gradient on text is drawn in its first color.
-            Some(Fill::Gradient { stops, .. }) => run.color = stops.first().map(|s| s.1),
+            Some(Fill::Solid(c)) => (run.color, run.shade) = (Some(c), None),
+            Some(Fill::Gradient { stops, way, .. }) => {
+                run.color = stops.first().map(|s| s.1);
+                run.shade = Some(Rc::new(gradient_css(&stops, &way)));
+            }
             _ => {}
         }
         if let Some(h) = child(d, r, "highlight") {
@@ -698,6 +749,7 @@ impl<'a> Ctx<'a> {
         }
         para.left = num(s, p, "marL").unwrap_or(para.left);
         para.indent = num(s, p, "indent").unwrap_or(para.indent);
+        para.tab = num(s, p, "defTabSz").filter(|v| *v > 0.0).unwrap_or(para.tab);
         for c in d.elements(p) {
             // Percent of a line, or points as negative numbers.
             let space = || {
@@ -721,6 +773,11 @@ impl<'a> Ctx<'a> {
                 "buSzTx" => para.bullet_size = 1.0,
                 "buFont" => para.bullet_font = d.plain(c, "typeface").map(|f| self.family(&f)),
                 "buFontTx" => para.bullet_font = None,
+                "tabLst" => {
+                    let stop = |t| Some((num(s, t, "pos")?, d.plain(t, "algn").and_then(|a| a.chars().next()).unwrap_or('l')));
+                    para.tabs = d.elements(c).filter_map(stop).collect();
+                    para.tabs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                }
                 "defRPr" => self.run_props(s, c, &mut para.run),
                 _ => {}
             }
@@ -750,6 +807,7 @@ impl<'a> Ctx<'a> {
             color: None,
             highlight: None,
             font: self.family("+mn-lt"),
+            shade: None,
         };
         Para {
             align: "l".into(),
@@ -762,6 +820,8 @@ impl<'a> Ctx<'a> {
             bullet_color: None,
             bullet_size: 1.0,
             bullet_font: None,
+            tabs: Vec::new(),
+            tab: 914_400.0,
             run,
         }
     }
@@ -870,9 +930,15 @@ impl<'a> Ctx<'a> {
             if let Some(ppr) = ppr {
                 self.para_props(s, ppr, &mut para);
             }
-            let mut spans = String::new();
-            let mut first: Option<Run> = None;
-            let mut small = f64::INFINITY;
+            let mut pieces: Vec<Piece> = Vec::new();
+            // Without text at the end, the line after the last break is as tall as what would be written there.
+            let end = || {
+                let mut run = para.run.clone();
+                if let Some(e) = child(d, p, "endParaRPr") {
+                    self.run_props(s, e, &mut run);
+                }
+                run
+            };
             for r in d.elements(p) {
                 let text = match d.local(r) {
                     "r" => child(d, r, "t").map(|t| d.text_of(t).into_owned()).unwrap_or_default(),
@@ -899,18 +965,22 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 any |= !text.trim().is_empty();
-                spans.push_str(&format!("<span{link} style=\"{}\">{}</span>", run_css(&run), escape_text(&text)));
-                small = small.min(run.size);
-                first.get_or_insert(run);
-            }
-            let empty = first.is_none();
-            let first = first.unwrap_or_else(|| {
-                let mut run = para.run.clone();
-                if let Some(e) = child(d, p, "endParaRPr") {
-                    self.run_props(s, e, &mut run);
+                // A break adds nothing to the height of a line with text.
+                if text == "\n" {
+                    if let Some(before) = pieces.last().filter(|p| !p.text.ends_with('\n')) {
+                        run = before.run.clone();
+                    }
                 }
-                run
-            });
+                pieces.push(Piece { run, text, link });
+            }
+            let small = pieces.iter().map(|p| p.run.size).fold(f64::INFINITY, f64::min);
+            let empty = pieces.is_empty();
+            let first = pieces.first().map_or_else(end, |p| p.run.clone());
+            // The browser gives no line to a break at the end.
+            if pieces.last().is_some_and(|p| p.text.ends_with('\n')) {
+                pieces.push(Piece { run: end(), text: "\u{200b}".into(), link: String::new() });
+            }
+            let small = small.min(pieces.last().map_or(small, |p| p.run.size));
             counts.retain(|c| c.0 < lvl || (c.0 == lvl && matches!(&para.bullet, Bullet::Number(k, _) if *k == c.1)));
             let mark = match &para.bullet {
                 Bullet::Char(c) => Some(c.clone()),
@@ -936,6 +1006,7 @@ impl<'a> Ctx<'a> {
                 run.color = para.bullet_color.or(run.color);
                 run.underline = false;
                 run.font = para.bullet_font.clone().filter(|_| matches!(para.bullet, Bullet::Char(_))).unwrap_or(run.font);
+                run.shade = None;
                 bullet = format!(
                     "<span class=\"b\" contenteditable=\"false\" style=\"min-width:{}px;{}\">{}</span>",
                     px((-para.indent).max(0.0)),
@@ -947,8 +1018,9 @@ impl<'a> Ctx<'a> {
             let ratio = if empty { 1.0 } else { first.size / small };
             let mut own = first.clone();
             own.size /= ratio;
-            // Spacing in points shrinks with the letters; a percent is of the letters already.
-            let gap = |v: f64| if v >= 0.0 { format!("{:.3}em", v * 1.2 * ratio) } else { format!("calc({:.3}px*var(--k,1))", -v * 4.0 / 3.0) };
+            own.shade = None;
+            // A percent is of the letters, also when they shrink. Points stay.
+            let gap = |v: f64| if v >= 0.0 { format!("{:.3}em", v * 1.2 * ratio) } else { format!("{:.3}px", -v * 4.0 / 3.0) };
             let before = if i == 0 && !edges { "0".into() } else { gap(para.before) };
             let class = match (para.line > 0.0, empty) {
                 (true, false) => "p",
@@ -962,9 +1034,11 @@ impl<'a> Ctx<'a> {
                 "just" | "dist" => "justify",
                 _ => "left",
             };
+            let spans = lay_out(&pieces, &para, !bullet.is_empty());
+            let Metrics { ascent, descent, .. } = first.font.metrics;
             out.push_str(&format!(
-                "<div class=\"{class}\" style=\"--l:{:.4};{}margin:{before} 0 {} {}px;text-indent:{}px;text-align:{align};{}\">{bullet}{spans}{}</div>",
-                para.line.abs(), if ratio == 1.0 { String::new() } else { format!("--f:{ratio:.4};") }, gap(para.after), px(para.left), px(para.indent), run_css(&own), if empty { "\u{200b}" } else { "" }
+                "<div class=\"{class}\" style=\"--l:{:.4};--a:{:.3};--b:{:.3};{}margin:{before} 0 {} {}px;text-indent:{}px;text-align:{align};{}\">{bullet}{spans}{}</div>",
+                para.line.abs(), (ascent - descent) / 2.0, 1.2 * ascent / (ascent + descent), if ratio == 1.0 { String::new() } else { format!("--f:{ratio:.4};") }, gap(para.after), px(para.left), px(para.indent), run_css(&own), if empty { "\u{200b}" } else { "" }
             ));
         }
         if any {
@@ -981,7 +1055,7 @@ impl<'a> Ctx<'a> {
         let pr = child(d, tbl, "tblPr");
         let has = |n: &str| pr.and_then(|p| on(s, p, n)).unwrap_or(false);
         let style = pr.and_then(|p| child(d, p, "tableStyleId")).map(|i| d.text_of(i).into_owned());
-        let style = self.tables.and_then(|t| {
+        let style = self.tables.iter().find_map(|&t| {
             let root = t.doc.root()?;
             let found = t.doc.elements(root).find(|&e| t.doc.plain(e, "styleId").map(|v| v.into_owned()) == style)?;
             Some((t, found))
@@ -991,6 +1065,8 @@ impl<'a> Ctx<'a> {
         let mut out = format!("<table style=\"left:0;top:0;width:{}px\"><colgroup>", px(cols.iter().sum()));
         cols.iter().for_each(|w| out.push_str(&format!("<col style=\"width:{}px\">", px(*w))));
         out.push_str("</colgroup>");
+        // Lines after each cell and under it. Those before it and over it are of its neighbors.
+        let mut after: HashMap<(usize, usize), [Option<Line>; 2]> = HashMap::new();
         for (ri, &row) in rows.iter().enumerate() {
             out.push_str(&format!("<tr style=\"height:{}px\">", px(num(s, row, "h").unwrap_or(0.0))));
             for (ci, tc) in d.elements(row).filter(|&c| d.local(c) == "tc").enumerate() {
@@ -1031,50 +1107,59 @@ impl<'a> Ctx<'a> {
                 let mut css = match &fill {
                     Some(Fill::Solid(c)) => format!("background:{};", c.css()),
                     Some(Fill::Gradient { stops, way, .. }) => {
-                        let angle = if let Way::Line { angle, .. } = way { *angle } else { None };
-                        let list: Vec<_> = stops.iter().map(|(p, c)| format!("{} {:.1}%", c.css(), p * 100.0)).collect();
-                        format!("background:linear-gradient({}deg,{});", angle.unwrap_or(0.0) + 90.0, list.join(","))
+                        format!("background:{};", gradient_css(stops, way))
                     }
                     Some(Fill::Image { href, .. }) => format!("background:url({href}) 0 0/100% 100%;"),
                     _ => String::new(),
                 };
-                for (side, own, edge, name, inside) in [
-                    ("left", "lnL", left, "left", "insideV"),
-                    ("right", "lnR", right, "right", "insideV"),
-                    ("top", "lnT", top, "top", "insideH"),
-                    ("bottom", "lnB", bottom, "bottom", "insideH"),
-                ] {
+                let line_of = |own: &str, edge: bool, name: &str, inside: &str| -> Option<Line> {
                     let mut line = Line::default();
                     if let Some(ln) = tcpr.and_then(|p| child(d, p, own)) {
                         self.line(s, ln, None, &mut line);
-                    } else {
-                        let found = regions.iter().find_map(|n| {
-                            let (t, r) = region(n)?;
-                            let borders = path(t.doc, r, &["tcStyle", "tcBdr"])?;
-                            let whole = *n == "wholeTbl";
-                            let b = child(t.doc, borders, if edge || !whole { name } else { inside })?;
-                            Some((t, b))
-                        });
-                        if let Some((t, b)) = found {
-                            if let Some(ln) = child(t.doc, b, "ln") {
-                                self.line(t, ln, None, &mut line);
-                            } else if let Some(c) = child(t.doc, b, "lnRef").and_then(|r| self.palette.of(t.doc, r, None)) {
-                                line.fill = Some(Fill::Solid(c));
-                            }
-                        }
+                        return Some(line);
                     }
-                    if let Some(Fill::Solid(c)) = line.fill {
-                        css.push_str(&format!("border-{side}:{}px solid {};", px(line.width.unwrap_or(12_700.0)), c.css()));
+                    let (t, b) = regions.iter().find_map(|n| {
+                        let (t, r) = region(n)?;
+                        let borders = path(t.doc, r, &["tcStyle", "tcBdr"])?;
+                        Some((t, child(t.doc, borders, if edge || *n != "wholeTbl" { name } else { inside })?))
+                    })?;
+                    if let Some(ln) = child(t.doc, b, "ln") {
+                        self.line(t, ln, None, &mut line);
+                    } else if let Some(r) = child(t.doc, b, "lnRef") {
+                        line = self.theme_line(t, r).unwrap_or_default();
+                    }
+                    Some(line)
+                };
+                let lines = [
+                    if left { line_of("lnL", true, "left", "insideV") } else { after.get(&(ri, ci - 1)).and_then(|l| l[0].clone()) },
+                    line_of("lnR", right, "right", "insideV"),
+                    if top { line_of("lnT", true, "top", "insideH") } else { after.get(&(ri - 1, ci)).and_then(|l| l[1].clone()) },
+                    line_of("lnB", bottom, "bottom", "insideH"),
+                ];
+                for r in ri..ri + rs.max(1) {
+                    for c in ci..ci + cs.max(1) {
+                        after.insert((r, c), [lines[1].clone(), lines[3].clone()]);
                     }
                 }
-                let ins = |n: &str, v: f64| px(tcpr.and_then(|p| num(s, p, n)).unwrap_or(v));
-                css.push_str(&format!(
-                    "padding:{}px {}px {}px {}px;",
-                    ins("marT", 45_720.0),
-                    ins("marR", 91_440.0),
-                    ins("marB", 45_720.0),
-                    ins("marL", 91_440.0)
-                ));
+                let mut wide = [0.0; 4];
+                for ((side, line), wide) in ["left", "right", "top", "bottom"].into_iter().zip(&lines).zip(&mut wide) {
+                    if let Some(Line { fill: Some(Fill::Solid(c)), width, dash, .. }) = line {
+                        // The browser draws whole pixels, and puts them between the cells.
+                        *wide = (width.unwrap_or(12_700.0) / PX).max(1.0).floor() * PX;
+                        let kind = match dash.first() {
+                            None => "solid",
+                            Some(n) if *n <= 1.0 => "dotted",
+                            _ => "dashed",
+                        };
+                        css.push_str(&format!("border-{side}:{}px {kind} {};", px(*wide), c.css()));
+                    }
+                }
+                // In PowerPoint lines take no room, so the margins give theirs.
+                let ins = |n: &str, v: f64, line: f64| tcpr.and_then(|p| num(s, p, n)).unwrap_or(v) - line / 2.0;
+                let (mt, mr) = (ins("marT", 45_720.0, wide[2]), ins("marR", 91_440.0, wide[1]));
+                let (mb, ml) = (ins("marB", 45_720.0, wide[3]), ins("marL", 91_440.0, wide[0]));
+                css.push_str(&format!("padding:{}px {}px {}px {}px;", px(mt.max(0.0)), px(mr.max(0.0)), px(mb.max(0.0)), px(ml.max(0.0))));
+                let short = mt.min(0.0) + mb.min(0.0);
                 css.push_str(match tcpr.and_then(|p| d.plain(p, "anchor")).as_deref() {
                     Some("ctr") => "vertical-align:middle",
                     Some("b") => "vertical-align:bottom",
@@ -1093,7 +1178,8 @@ impl<'a> Ctx<'a> {
                         self.level(s, child(d, b, "lstStyle"), lvl, para);
                     })
                 });
-                out.push_str(&format!("<td colspan=\"{cs}\" rowspan=\"{rs}\" style=\"{css}\">{}</td>", text.unwrap_or_default()));
+                let less = if short < 0.0 { format!("<div style=\"margin-top:{}px\"></div>", px(short)) } else { String::new() };
+                out.push_str(&format!("<td colspan=\"{cs}\" rowspan=\"{rs}\" style=\"{css}\">{}{less}</td>", text.unwrap_or_default()));
             }
             out.push_str("</tr>");
         }
@@ -1105,10 +1191,62 @@ fn on_text(v: Option<&str>) -> bool {
     matches!(v, Some("1" | "true"))
 }
 
+fn gradient_css(stops: &[(f64, Color)], way: &Way) -> String {
+    let list: Vec<_> = stops.iter().map(|(p, c)| format!("{} {:.1}%", c.css(), p * 100.0)).collect();
+    match way {
+        Way::Line { angle, .. } => format!("linear-gradient({}deg,{})", angle.unwrap_or(0.0) + 90.0, list.join(",")),
+        _ => format!("radial-gradient({})", list.join(",")),
+    }
+}
+
+/// The spans of a paragraph. The browser counts tab stops from where the paragraph begins and knows none of its own,
+/// so what is before a tab goes in a box that ends at the stop.
+fn lay_out(pieces: &[Piece], para: &Para, bullet: bool) -> String {
+    let span = |p: &Piece, text: &str| format!("<span{} style=\"{}\">{}</span>", p.link, run_css(&p.run), escape_text(text));
+    if !pieces.iter().any(|p| p.text.contains('\t')) {
+        return pieces.iter().map(|p| span(p, &p.text)).collect();
+    }
+    let edge = para.left;
+    let begin = if bullet { edge.max(edge + para.indent) } else { edge + para.indent };
+    let (mut out, mut open) = (String::new(), String::new());
+    // Where the box began, and about where its text ends.
+    let (mut from, mut at) = (begin, begin);
+    for (i, p) in pieces.iter().enumerate() {
+        let wide = |text: &str| fonts::width(text, p.run.font.metrics) * p.run.size * 12_700.0 + p.run.spacing * 12_700.0 * text.chars().count() as f64;
+        let mut parts = p.text.split_inclusive(['\t', '\n']).peekable();
+        while let Some(part) = parts.next() {
+            at += wide(part.trim_end_matches(['\t', '\n']));
+            open.push_str(&span(p, part));
+            if part.ends_with('\n') {
+                out.push_str(&std::mem::take(&mut open));
+                (from, at) = (edge, edge);
+            } else if part.ends_with('\t') {
+                let own = para.tabs.iter().copied().find(|(place, _)| *place > at + 1.0);
+                // The left edge of the text is a stop for its first line.
+                let hang = (edge > at + 1.0).then_some((edge, 'l'));
+                let usual = || (((at + 1.0) / para.tab).floor() + 1.0) * para.tab;
+                let (mut stop, side) = match (own, hang) {
+                    (Some(o), Some(h)) => if o.0 < h.0 { o } else { h },
+                    (one, other) => one.or(other).unwrap_or_else(|| (usual(), 'l')),
+                };
+                if side != 'l' {
+                    // What comes after, until the next tab, ends at the stop or is around it.
+                    let rest: String = parts.peek().iter().map(|t| t.to_string()).chain(pieces[i + 1..].iter().map(|p| p.text.clone())).collect();
+                    let next = wide(rest.split(['\t', '\n']).next().unwrap_or_default());
+                    stop = (stop - if side == 'c' { next / 2.0 } else { next }).max(at);
+                }
+                out.push_str(&format!("<span class=\"w\" style=\"min-width:{}px\">{}</span>", px(stop - from), std::mem::take(&mut open)));
+                (from, at) = (stop, stop);
+            }
+        }
+    }
+    out + &open
+}
+
 fn run_css(r: &Run) -> String {
     let small = r.baseline != 0.0;
     let size = r.size * if small { 2.0 / 3.0 } else { 1.0 };
-    let mut css = format!("font-family:{};--z:{size:.4};", r.font);
+    let mut css = format!("font-family:{};--z:{size:.4};", r.font.css);
     css.push_str(if r.bold { "font-weight:700;" } else { "font-weight:400;" });
     if r.italic {
         css.push_str("font-style:italic;");
@@ -1129,6 +1267,10 @@ fn run_css(r: &Run) -> String {
     }
     if r.spacing != 0.0 {
         css.push_str(&format!("letter-spacing:{:.2}px;", r.spacing * 4.0 / 3.0));
+    }
+    if let Some(shade) = &r.shade {
+        css.push_str(&format!("background:{shade};background-clip:text;color:transparent;"));
+        return css;
     }
     if let Some(c) = r.color {
         css.push_str(&format!("color:{};", c.css()));

@@ -562,11 +562,11 @@ impl Deck {
         self.edits = edits;
     }
 
-    /// An image of the package, by its part, and nothing else.
+    /// An image of the package, by its part, and nothing else, as the page can draw it.
     pub fn media(&self, part: &str) -> Option<(Vec<u8>, String)> {
         let types = ContentTypes::parse(self.text(CONTENT_TYPES).ok()?).ok()?;
         let kind = types.of(part).filter(|t| t.starts_with("image/"))?.to_string();
-        Some((self.bytes(part).ok()??, kind))
+        Some(crate::metafile::drawable(self.bytes(part).ok()??, kind))
     }
 
     /// The next slide id, or the lowest free one when a slide holds the last.
