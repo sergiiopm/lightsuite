@@ -18,33 +18,36 @@ use std::sync::{Condvar, Mutex};
 pub struct Level {
     /// Points per inch a photograph keeps at the largest size it is shown. None leaves the pictures.
     pub photo: Option<f64>,
+    /// The same for a picture that fills its page. It is usually a scan, and its small print needs more.
+    pub page: f64,
     pub quality: u8,
     /// The same for black and white.
     pub scan: f64,
 }
 
-const fn level(photo: f64, quality: u8, scan: f64) -> Level {
-    Level { photo: Some(photo), quality, scan }
+const fn level(photo: f64, page: f64, quality: u8, scan: f64) -> Level {
+    Level { photo: Some(photo), page, quality, scan }
 }
 
 /// Only packs the file tighter. No picture changes.
-pub const LOSSLESS: Level = Level { photo: None, quality: 100, scan: f64::MAX };
-pub const LIGHT: Level = level(200.0, 85, 400.0);
-pub const MEDIUM: Level = level(150.0, 75, 300.0);
+pub const LOSSLESS: Level = Level { photo: None, page: f64::MAX, quality: 100, scan: f64::MAX };
+pub const LIGHT: Level = level(200.0, 200.0, 85, 400.0);
+/// At 150 a printed 6 of five points looks like an 8, so a scan of a page keeps 200.
+pub const MEDIUM: Level = level(150.0, 200.0, 75, 300.0);
 /// Black and white stays at 300: at 200 a small 6 already looks like an 8.
-pub const STRONG: Level = level(100.0, 60, 300.0);
+pub const STRONG: Level = level(100.0, 100.0, 60, 300.0);
 
 /// Steps for a target size, from the least to the most damage.
 const LADDER: [Level; 9] = [
     LOSSLESS,
-    level(300.0, 90, 600.0),
+    level(300.0, 300.0, 90, 600.0),
     LIGHT,
-    level(175.0, 80, 400.0),
+    level(175.0, 200.0, 80, 400.0),
     MEDIUM,
-    level(125.0, 65, 300.0),
+    level(125.0, 150.0, 65, 300.0),
     STRONG,
-    level(85.0, 45, 200.0),
-    level(72.0, 30, 150.0),
+    level(85.0, 85.0, 45, 200.0),
+    level(72.0, 72.0, 30, 150.0),
 ];
 
 pub struct Reduced {
@@ -88,7 +91,7 @@ pub fn reduce_to(bytes: &[u8], password: Option<&str>, target: usize) -> Result<
     Ok(best.expect("the last step is always tried when no other fits"))
 }
 
-fn run(original: &[u8], mut doc: Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Level) -> Result<Outcome> {
+fn run(original: &[u8], mut doc: Document, sizes: &HashMap<ObjectId, Shown>, level: Level) -> Result<Outcome> {
     let mut lost = Vec::new();
     let signatures = crate::object::signatures(&doc);
     if signatures > 0 {
@@ -172,7 +175,7 @@ enum Made {
     Same(Option<&'static str>),
 }
 
-fn pictures(doc: &mut Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Level, lost: &mut Vec<String>) {
+fn pictures(doc: &mut Document, sizes: &HashMap<ObjectId, Shown>, level: Level, lost: &mut Vec<String>) {
     let masks: HashSet<ObjectId> =
         doc.objects.values().filter_map(|o| o.as_stream().ok()?.dict.get(b"SMask").ok()?.as_reference().ok()).collect();
     let jobs: Vec<ObjectId> = doc
@@ -250,7 +253,7 @@ fn cost(doc: &Document, stream: &Stream) -> Option<usize> {
     pixels.checked_mul(if one { 2 } else { 6 }).map(|b| b + stream.content.len()).filter(|b| *b <= limits::PICTURES)
 }
 
-fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Level) -> Made {
+fn picture(doc: &Document, stream: &Stream, shown: Option<Shown>, level: Level) -> Made {
     let d = &stream.dict;
     let side = |name: &[u8]| key(doc, d, name).as_i64().ok().filter(|v| (1..=100_000).contains(v)).map(|v| v as usize);
     let (Some(width), Some(height)) = (side(b"Width"), side(b"Height")) else { return Made::Same(Some("no size")) };
@@ -271,15 +274,28 @@ fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Leve
         return Made::Same(Some("unusual color range"));
     }
     // Without a known size on the page the pixels stay: it may be shown larger than it seems.
-    let density = shown.map_or(0.0, |[w, h]| (width as f64 / w).max(height as f64 / h) * 72.0);
     let bits = matches!(picture.samples, Samples::Bits(_));
-    let wanted = if bits { level.scan } else { level.photo.unwrap_or(f64::MAX) };
-    let ratio = if density > wanted * 1.2 { wanted / density } else { 1.0 };
-    let (w, h) = (((width as f64 * ratio).round() as usize).max(1), ((height as f64 * ratio).round() as usize).max(1));
+    let full = shown.is_some_and(|s| s.fills);
+    let wanted = if bits { level.scan } else { level.photo.map_or(f64::MAX, |photo| if full { level.page } else { photo }) };
+    // Each direction on its own: a fax has twice as many dots across as down, and those down are all needed.
+    let fewer = |pixels: usize, points: f64| {
+        let density = pixels as f64 / points * 72.0;
+        if density > wanted * 1.2 {
+            ((pixels as f64 * wanted / density).round() as usize).max(1)
+        } else {
+            pixels
+        }
+    };
+    let (w, h) = shown.map_or((width, height), |s| (fewer(width, s.points[0]), fewer(height, s.points[1])));
+    let smaller = (w, h) != (width, height);
 
+    let mut size = (w, h);
     let (filter, params, content) = match &picture.samples {
         Samples::Bits(bits) => {
-            let bits = if ratio < 1.0 { shrink_bits(bits, width, height, w, h, black(doc, d)) } else { bits.clone() };
+            // A gray made of dots would become a stain, so those keep all their pixels.
+            let fewer = if smaller { shrink_bits(bits, width, height, w, h, black(doc, d)) } else { None };
+            let (bits, w, h) = fewer.map_or_else(|| (bits.clone(), width, height), |bits| (bits, w, h));
+            size = (w, h);
             match jbig2(&bits, w, h) {
                 Some(data) => ("JBIG2Decode", None::<Object>, data),
                 None => return Made::Same(Some("the black and white encoder failed its own check")),
@@ -289,7 +305,7 @@ fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Leve
             if few_colors(data, *channels) {
                 return Made::Same(Some("drawings with few colors, which JPEG would smear"));
             }
-            let data = if ratio < 1.0 { shrink(data, *channels, width, height, w, h) } else { data.clone() };
+            let data = if smaller { shrink(data, *channels, width, height, w, h) } else { data.clone() };
             match jpeg(&data, w, h, *channels, level.quality) {
                 Some(data) => ("DCTDecode", None, data),
                 None => return Made::Same(Some("too large for JPEG")),
@@ -304,8 +320,8 @@ fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Leve
     dict.remove(b"DecodeParms");
     dict.remove(b"DL");
     dict.set("Filter", filter);
-    dict.set("Width", w as i64);
-    dict.set("Height", h as i64);
+    dict.set("Width", size.0 as i64);
+    dict.set("Height", size.1 as i64);
     if let Some(params) = params {
         dict.set("DecodeParms", params);
     }
@@ -359,6 +375,15 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
             };
             if (info.width as usize, info.height as usize) != (width, height) {
                 return bad;
+            }
+            // Its colors may mean something else than gray or RGB: a palette, or an ink.
+            if self::channels(doc, d.get(b"ColorSpace").unwrap_or(&Object::Null)) != Some(channels) {
+                return Err(Some("special colors"));
+            }
+            let turned = decoder.input_colorspace() == Some(ColorSpace::YCbCr);
+            let asked = params.and_then(|p| key(doc, p, b"ColorTransform").as_i64().ok());
+            if channels == 3 && asked.is_some_and(|asked| (asked != 0) != turned) {
+                return Err(Some("colors kept in an unusual way"));
             }
             decoder.set_options(DecoderOptions::default().jpeg_set_out_colorspace(out));
             match decoder.decode() {
@@ -577,10 +602,25 @@ fn shrink(data: &[u8], channels: usize, w: usize, h: usize, nw: usize, nh: usize
     out
 }
 
-/// A new pixel is ink when ink covers four tenths of it, a bit less than half, so thin strokes stay.
-fn shrink_bits(bits: &[u8], w: usize, h: usize, nw: usize, nh: usize, black: u8) -> Vec<u8> {
+/// A new pixel is ink when ink covers four tenths of it, a bit less than half, so thin strokes stay. None when that makes
+/// parts of the picture much darker or lighter: there the gray was made of dots.
+fn shrink_bits(bits: &[u8], w: usize, h: usize, nw: usize, nh: usize, black: u8) -> Option<Vec<u8>> {
+    const SIDE: usize = 16;
     let ink: Vec<u8> = bits.iter().map(|&b| if b == black { 255 } else { 0 }).collect();
-    shrink(&ink, 1, w, h, nw, nh).into_iter().map(|v| if v >= 102 { black } else { 1 - black }).collect()
+    let gray = shrink(&ink, 1, w, h, nw, nh);
+    let inked = |v: u8| v >= 102;
+    // The cover of each square before and after, in ink of 255.
+    let across = nw.div_ceil(SIDE);
+    let mut squares = vec![(0u32, 0u32); across * nh.div_ceil(SIDE)];
+    for (i, &v) in gray.iter().enumerate() {
+        let square = &mut squares[i / nw / SIDE * across + i % nw / SIDE];
+        square.0 += u32::from(v);
+        square.1 += if inked(v) { 255 } else { 0 };
+    }
+    let whole = (SIDE * SIDE * 255) as u32;
+    let used = squares.iter().filter(|s| s.0 > whole / 50).count();
+    let stained = squares.iter().filter(|s| s.0.abs_diff(s.1) > whole / 5).count();
+    (stained * 200 < used.max(400)).then(|| gray.into_iter().map(|v| if inked(v) { black } else { 1 - black }).collect())
 }
 
 fn jpeg(data: &[u8], w: usize, h: usize, channels: usize, quality: u8) -> Option<Vec<u8>> {
@@ -618,12 +658,25 @@ fn unjbig2(data: &[u8], globals: Option<&[u8]>, settings: &hayro_jbig2::DecodeSe
 
 // ---------------------------------------------------------------- how large each picture is shown
 
-/// Width and height in points of each picture where it is shown largest, reading what pages draw.
-fn shown_sizes(doc: &Document) -> HashMap<ObjectId, [f64; 2]> {
-    let mut walk = Sizes { doc, sizes: HashMap::new(), steps: 0 };
+/// Where a picture is shown largest, in points, and whether it fills a page there.
+#[derive(Clone, Copy)]
+struct Shown {
+    points: [f64; 2],
+    fills: bool,
+}
+
+/// How large each picture is shown, reading what pages draw.
+fn shown_sizes(doc: &Document) -> HashMap<ObjectId, Shown> {
+    let mut walk = Sizes { doc, sizes: HashMap::new(), steps: 0, area: f64::MAX };
     for page in doc.get_pages().into_values() {
         let unit = doc.get_dictionary(page).ok().and_then(|d| key(doc, d, b"UserUnit").as_float_f64().ok()).unwrap_or(1.0);
         let start = [unit, 0.0, 0.0, unit, 0.0, 0.0];
+        let area = ["CropBox", "MediaBox"].iter().find_map(|name| {
+            let area = crate::object::inherited(doc, page, name.as_bytes())?;
+            let n: Vec<f64> = get(doc, &area).as_array().ok()?.iter().filter_map(|n| get(doc, n).as_float_f64().ok()).collect();
+            <[f64; 4]>::try_from(n).ok().map(|[a, b, c, d]| ((c - a) * (d - b)).abs() * unit * unit)
+        });
+        walk.area = area.unwrap_or(f64::MAX);
         if let Ok(content) = doc.get_page_content_with_limit(page, limits::STREAM) {
             let resources =
                 crate::object::inherited(doc, page, b"Resources").and_then(|r| crate::object::dict(doc, &r).cloned()).unwrap_or_default();
@@ -651,8 +704,10 @@ const FORM: usize = 500;
 
 struct Sizes<'a> {
     doc: &'a Document,
-    sizes: HashMap<ObjectId, [f64; 2]>,
+    sizes: HashMap<ObjectId, Shown>,
     steps: usize,
+    /// Of the page being read, in square points.
+    area: f64,
 }
 
 type Matrix = [f64; 6];
@@ -723,8 +778,10 @@ impl Sizes<'_> {
         }
         if let Ok(id) = target.as_reference() {
             let size = [now[0].hypot(now[1]).max(0.01), now[2].hypot(now[3]).max(0.01)];
-            let known = self.sizes.entry(id).or_insert(size);
-            *known = [known[0].max(size[0]), known[1].max(size[1])];
+            let fills = size[0] * size[1] > self.area * 0.8;
+            let known = self.sizes.entry(id).or_insert(Shown { points: size, fills });
+            known.points = [known.points[0].max(size[0]), known.points[1].max(size[1])];
+            known.fills |= fills;
         }
     }
 }

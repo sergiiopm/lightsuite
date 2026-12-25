@@ -452,3 +452,76 @@ fn f12_a_field_that_a_signature_closed_is_not_filled_in() {
         assert_eq!(matches!(made, Err(Error::Refused(_))), shut, "{rule} {lock}");
     }
 }
+
+// ---------------------------------------------------------------- what reducing keeps
+
+fn width_and_height(bytes: &[u8]) -> (i64, i64) {
+    let made = picture(bytes);
+    (made.dict.get(b"Width").unwrap().as_i64().unwrap(), made.dict.get(b"Height").unwrap().as_i64().unwrap())
+}
+
+#[test]
+fn f13_a_scan_of_a_page_keeps_more_than_a_photograph_in_it() {
+    // 900 pixels in 216 points are 300 for each inch.
+    let file = with_picture("/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/FlateDecode", &deflate(&photo()), vec![]);
+    let shown = |side: u32, page: u32| {
+        let content = format!("q {side} 0 0 {side} 0 0 cm /I Do Q");
+        let file = replace(&file, b"q 300 0 0 300 0 0 cm /I Do Q", format!("{content:<28}").as_bytes());
+        let file = replace(&file, b"[0 0 300 300]", format!("[0 0 {page} {page}]").as_bytes());
+        width_and_height(&reduce(&file, None, MEDIUM).unwrap().bytes).0
+    };
+    assert_eq!((shown(216, 216), shown(216, 999)), (600, 450));
+}
+
+/// Changes a text by another of the same length.
+fn replace(bytes: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    assert_eq!(old.len(), new.len());
+    let at = bytes.windows(old.len()).position(|w| w == old).unwrap();
+    [&bytes[..at], new, &bytes[at + old.len()..]].concat()
+}
+
+/// A picture in black and white, shown at 300 points, with what `ink` says of each point.
+fn drawn(w: usize, h: usize, ink: impl Fn(usize, usize) -> bool) -> Vec<u8> {
+    let mut data = vec![0xFFu8; w.div_ceil(8) * h];
+    for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| ink(x, y)) {
+        data[y * w.div_ceil(8) + x / 8] &= !(0x80 >> (x % 8));
+    }
+    with_picture(&format!("/Width {w}/Height {h}/ColorSpace/DeviceGray/BitsPerComponent 1/Filter/FlateDecode"), &deflate(&data), vec![])
+}
+
+#[test]
+fn f14_a_fax_keeps_its_lines_and_a_gray_of_dots_its_dots() {
+    // 600 by 300 for each inch, with thick strokes. The lines are as many as before.
+    let fax = drawn(2500, 1250, |x, y| (x + y / 20 * 7919 % 977) % 47 < 14 && y % 20 < 13);
+    assert_eq!(width_and_height(&reduce(&fax, None, MEDIUM).unwrap().bytes), (1250, 1250));
+    let dots = drawn(2500, 2500, |x, y| (x + y) % 2 == 0 && x > 500 && y > 500);
+    assert_eq!(width_and_height(&reduce(&dots, None, MEDIUM).unwrap().bytes), (2500, 2500));
+    let strokes = drawn(2500, 2500, |x, y| (x + y / 40 * 7919 % 977) % 47 < 14 && y % 40 < 30);
+    assert_eq!(width_and_height(&reduce(&strokes, None, MEDIUM).unwrap().bytes), (1250, 1250));
+}
+
+#[test]
+fn f15_a_jpeg_that_means_other_colors_stays() {
+    let mut jpeg = Vec::new();
+    let encoder = jpeg_encoder::Encoder::new(&mut jpeg, 97);
+    encoder.encode(&photo(), SIDE as u16, SIDE as u16, jpeg_encoder::ColorType::Rgb).unwrap();
+    // Without the mark that says how its colors are kept, so that the setting of the PDF counts.
+    let jfif = jpeg.windows(4).position(|w| w == b"JFIF").unwrap() - 4;
+    let size = 2 + u16::from_be_bytes([jpeg[jfif + 2], jpeg[jfif + 3]]) as usize;
+    jpeg.drain(jfif..jfif + size);
+    let mut gray = Vec::new();
+    let shades: Vec<u8> = photo().iter().step_by(3).copied().collect();
+    jpeg_encoder::Encoder::new(&mut gray, 97).encode(&shades, SIDE as u16, SIDE as u16, jpeg_encoder::ColorType::Luma).unwrap();
+    let palette: String = (0..256).map(|i| format!("{i:02X}{:02X}10", 255 - i)).collect();
+    let rgb = "/Filter/DCTDecode/BitsPerComponent 8/ColorSpace/DeviceRGB";
+    for (entries, data, changes) in [
+        (rgb.to_string(), &jpeg, true),
+        (format!("{rgb}/DecodeParms<</ColorTransform 1>>"), &jpeg, true),
+        (format!("{rgb}/DecodeParms<</ColorTransform 0>>"), &jpeg, false),
+        (format!("/Filter/DCTDecode/BitsPerComponent 8/ColorSpace[/Indexed/DeviceRGB 255<{palette}>]"), &gray, false),
+        ("/Filter/DCTDecode/BitsPerComponent 8/ColorSpace/DeviceGray".to_string(), &gray, true),
+    ] {
+        let made = picture(&reduce(&with_picture(&entries, data, vec![]), None, MEDIUM).unwrap().bytes);
+        assert_eq!(made.content != *data, changes, "{}", &entries[..60.min(entries.len())]);
+    }
+}
