@@ -7,8 +7,9 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 
 use crate::deck::child;
+use crate::links::Links;
 use crate::text::OBJECT;
-use crate::xml::{escape_text, Doc, Id};
+use crate::xml::{escape_text, unescape, Doc, Id};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
@@ -17,6 +18,9 @@ pub struct Run {
     pub bold: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub italic: bool,
+    /// An address, or `#` and the number of a slide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -40,6 +44,8 @@ struct Letter {
     c: char,
     props: Rc<str>,
     solid: Option<Rc<Solid>>,
+    /// Where it goes, when the script can say it.
+    link: Option<Rc<str>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -74,17 +80,17 @@ impl Para {
                     if broken.is_none() {
                         sizes.push(attribute(&props, "sz").and_then(|v| v.parse::<u32>().ok()));
                     }
-                    out.letters.extend(text().chars().map(|c| Letter { c, props: props.clone(), solid: None }));
+                    out.letters.extend(text().chars().map(|c| Letter { c, props: props.clone(), solid: None, link: None }));
                 }
                 "br" => {
                     broken = broken.or(Some(out.letters.len()));
-                    out.letters.push(Letter { c: '\u{b}', props: props(), solid: None });
+                    out.letters.push(Letter { c: '\u{b}', props: props(), solid: None, link: None });
                 }
                 kind => {
                     let text = if kind == "fld" { text() } else { OBJECT.to_string() };
                     let solid = Rc::new(Solid { raw: raw(n), letters: text.chars().count() });
                     sizes.push(None);
-                    out.letters.extend(text.chars().map(|c| Letter { c, props: props(), solid: Some(solid.clone()) }));
+                    out.letters.extend(text.chars().map(|c| Letter { c, props: props(), solid: Some(solid.clone()), link: None }));
                 }
             }
         }
@@ -125,7 +131,7 @@ impl Para {
             } else {
                 // It looks like what is around it, so nothing splits there.
                 let props = p.letters.first().or(out.letters.last()).map_or_else(|| run_props(&p.end).into(), |l| Rc::<str>::from(without_link(&l.props)));
-                out.letters.push(Letter { c: between, props, solid: None });
+                out.letters.push(Letter { c: between, props, solid: None, link: None });
             }
             out.letters.extend(p.letters);
             if out.end.is_empty() {
@@ -212,8 +218,8 @@ impl Para {
         for l in &self.letters {
             let (bold, italic) = (is_on(&l.props, "b"), is_on(&l.props, "i"));
             match out.last_mut() {
-                Some(r) if r.bold == bold && r.italic == italic => r.text.push(l.c),
-                _ => out.push(Run { text: l.c.into(), bold, italic }),
+                Some(r) if r.bold == bold && r.italic == italic && r.link.as_deref() == l.link.as_deref() => r.text.push(l.c),
+                _ => out.push(Run { text: l.c.into(), bold, italic, link: l.link.as_deref().map(String::from) }),
             }
         }
         out
@@ -235,6 +241,7 @@ impl Para {
     pub fn unlink(&mut self) {
         for l in &mut self.letters {
             l.props = without_link(&l.props).into();
+            l.link = None;
             if l.solid.as_ref().is_some_and(|s| s.raw.contains("r:")) {
                 l.solid = None;
             }
@@ -242,21 +249,57 @@ impl Para {
         self.letters.retain(|l| l.c != OBJECT || l.solid.is_some());
     }
 
+    /// Finds out where its links go.
+    pub fn find_links(&mut self, links: &Links) {
+        let mut last: Option<(Rc<str>, Option<Rc<str>>)> = None;
+        for l in self.letters.iter_mut().filter(|l| l.props.contains("hlinkClick")) {
+            if last.as_ref().is_none_or(|(p, _)| *p != l.props) {
+                let tag = format!("<{}>", link(&l.props).unwrap_or_default());
+                let to = attribute(&tag, "r:id").and_then(|id| links.address(&unescape(id), attribute(&tag, "action")));
+                last = Some((l.props.clone(), to.map(Rc::from)));
+            }
+            l.link = last.as_ref().and_then(|l| l.1.clone());
+        }
+    }
+
+    /// Other letters from one place to another, in UTF-16 units. They look like the first one that goes.
+    pub fn splice(&mut self, from: usize, to: usize, with: &str) -> Option<()> {
+        let mut places = vec![0];
+        for l in &self.letters {
+            places.push(places[places.len() - 1] + l.c.len_utf16());
+        }
+        let (from, to) = (places.iter().position(|&p| p == from)?, places.iter().position(|&p| p == to)?);
+        if from > to {
+            return None;
+        }
+        let like = self.letters.get(from).or_else(|| self.letters.last());
+        let (props, link) = like.map_or_else(|| (run_props(&self.end).into(), None), |l| (l.props.clone(), l.link.clone()));
+        let new: Vec<Letter> = with.chars().filter(|&c| allowed(c)).map(|c| Letter { c, props: props.clone(), solid: None, link: link.clone() }).collect();
+        self.letters.splice(from..to, new);
+        Some(())
+    }
+
     /// Types: letters that stay keep their properties, new ones take those of their neighbour.
+    #[cfg(test)]
     pub fn set_runs(&mut self, runs: &[Run]) {
+        self.set_linked(runs, &mut |_| None);
+    }
+
+    /// The same, with what makes the element of a link from its address.
+    pub fn set_linked(&mut self, runs: &[Run], element: &mut dyn FnMut(&str) -> Option<String>) {
         let want: Vec<(char, bool, bool)> =
             runs.iter().flat_map(|r| r.text.chars().filter(|&c| allowed(c)).map(|c| (c, r.bold, r.italic))).collect();
         let head = self.letters.iter().zip(&want).take_while(|(l, w)| l.c == w.0).count();
         let tail = self.letters[head..].iter().rev().zip(want[head..].iter().rev()).take_while(|(l, w)| l.c == w.0).count();
         let host = head.checked_sub(1).or((!self.letters.is_empty()).then_some(0)).map(|i| &self.letters[i]);
         let next = self.letters.get(head);
-        let props: Rc<str> = match host {
+        let (props, inside): (Rc<str>, Option<Rc<str>>) = match host {
             // Between two letters of one link the text joins it, at its edge it does not.
-            Some(l) if next.is_some_and(|n| link(&n.props) == link(&l.props)) && head > 0 => l.props.clone(),
-            Some(l) => without_link(&l.props).into(),
-            None => run_props(&self.end).into(),
+            Some(l) if next.is_some_and(|n| link(&n.props) == link(&l.props)) && head > 0 => (l.props.clone(), l.link.clone()),
+            Some(l) => (without_link(&l.props).into(), None),
+            None => (run_props(&self.end).into(), None),
         };
-        let fresh = want[head..want.len() - tail].iter().filter(|w| w.0 != OBJECT).map(|w| (Letter { c: w.0, props: props.clone(), solid: None }, *w));
+        let fresh = want[head..want.len() - tail].iter().filter(|w| w.0 != OBJECT).map(|w| (Letter { c: w.0, props: props.clone(), solid: None, link: inside.clone() }, *w));
         let old = self.letters.len();
         let mut all: Vec<(Letter, (char, bool, bool))> = self.letters[..head].iter().cloned().zip(want[..head].iter().copied()).collect();
         all.extend(fresh);
@@ -274,6 +317,24 @@ impl Para {
                 l
             })
             .collect();
+        // Links go last, when every letter is in its place.
+        let want = runs.iter().flat_map(|r| r.text.chars().filter(|&c| allowed(c)).map(|c| (c, r.link.as_deref()))).filter(|w| w.0 != OBJECT);
+        let mut done: Option<(Rc<str>, Option<&str>, Rc<str>, Option<Rc<str>>)> = None;
+        for (l, (_, to)) in self.letters.iter_mut().filter(|l| l.c != OBJECT).zip(want) {
+            if l.link.as_deref() == to {
+                continue;
+            }
+            if done.as_ref().is_none_or(|d| d.0 != l.props || d.1 != to) {
+                let bare = without_link(&l.props);
+                let made = to.and_then(&mut *element);
+                let link = made.as_ref().and(to).map(Rc::from);
+                done = Some((l.props.clone(), to, made.map_or(bare.clone(), |e| with_link(&bare, &e)).into(), link));
+            }
+            if let Some((_, _, props, link)) = &done {
+                (l.props, l.link) = (props.clone(), link.clone());
+                l.solid = None;
+            }
+        }
     }
 
     pub fn set_list(&mut self, list: List, level: u8) {
@@ -512,6 +573,20 @@ fn without_link(props: &str) -> String {
     out
 }
 
+/// Puts the element of a link in its place among the others.
+fn with_link(props: &str, element: &str) -> String {
+    let a = if props.is_empty() { prefix(element) } else { prefix(props) };
+    let props = if props.is_empty() { format!("<{a}rPr/>") } else { props.to_string() };
+    if let Some(open) = props.strip_suffix("/>").filter(|_| children(&props).is_empty()) {
+        return format!("{open}>{element}</{a}rPr>");
+    }
+    let after = children(&props).into_iter().find(|c| matches!(c.0.as_str(), "rtl" | "extLst")).and_then(|c| props.rfind(&c.1));
+    match after.or_else(|| props.rfind("</")) {
+        Some(at) => format!("{}{element}{}", &props[..at], &props[at..]),
+        None => props,
+    }
+}
+
 fn big_props(props: &str, size: u32, a: &str) -> String {
     let out = set_attribute(props, "sz", Some(&size.to_string()), a);
     match out.strip_suffix("/>") {
@@ -554,7 +629,7 @@ mod tests {
     }
 
     fn run(text: &str, bold: bool) -> Run {
-        Run { text: text.into(), bold, italic: false }
+        Run { text: text.into(), bold, italic: false, link: None }
     }
 
     const RICH: &str = "<a:p><a:pPr algn=\"ctr\"/><a:r><a:rPr lang=\"es-ES\" b=\"1\"><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill></a:rPr><a:t>Red</a:t></a:r><a:r><a:rPr lang=\"es-ES\"/><a:t> and &lt;black&gt;</a:t></a:r><a:endParaRPr lang=\"es-ES\"/></a:p>";

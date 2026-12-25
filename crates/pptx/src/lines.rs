@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::deck::{a_prefix, child, parse, path, qualified, Deck};
 use crate::error::{Error, Result};
+use crate::links::Links;
 use crate::ns::rel_kind;
 use crate::package::rels_path;
 use crate::para::{List, Para, Run};
@@ -191,6 +192,17 @@ fn items(doc: &Doc, tree: Id, boxes: &[TextBox]) -> Vec<Item> {
     out
 }
 
+/// The title of a slide, and the paragraph or the row that says each line of its script.
+pub(crate) fn places(doc: &Doc, ids: &[u32]) -> Result<(Option<Id>, Vec<(Id, u32)>)> {
+    let tree = tree(doc)?;
+    let boxes = boxes(doc, tree);
+    let all = items(doc, tree, &boxes).into_iter().zip(ids).filter_map(|(item, id)| match item {
+        Item::Para { node, .. } | Item::Row { node, .. } => Some((node, *id)),
+        Item::Pic(_) => None,
+    });
+    Ok((title_of(doc, tree), all.collect()))
+}
+
 /// Whether a frame is not where its layout puts it.
 fn frame_moved(doc: &Doc, frame: Id, hole: Option<[i64; 4]>) -> bool {
     let (Some(x), Some(hole)) = (child(doc, frame, "xfrm"), hole) else { return false };
@@ -200,19 +212,21 @@ fn frame_moved(doc: &Doc, frame: Id, hole: Option<[i64; 4]>) -> bool {
 }
 
 /// The title is one line: paragraphs that PowerPoint lets it have are read as breaks.
-fn title_runs(doc: &Doc, sp: Id) -> Vec<Run> {
+fn title_runs(doc: &Doc, sp: Id, links: &Links) -> Vec<Run> {
     let a = a_prefix(doc);
     let mut out: Vec<Run> = Vec::new();
     for (i, p) in paragraphs(doc, sp).into_iter().enumerate() {
         if i > 0 {
             match out.last_mut() {
                 Some(r) => r.text.push('\u{b}'),
-                None => out.push(Run { text: "\u{b}".into(), bold: false, italic: false }),
+                None => out.push(Run { text: "\u{b}".into(), bold: false, italic: false, link: None }),
             }
         }
-        for r in Para::read(doc, p, &a).runs() {
+        let mut para = Para::read(doc, p, &a);
+        para.find_links(links);
+        for r in para.runs() {
             match out.last_mut() {
-                Some(l) if l.bold == r.bold && l.italic == r.italic => l.text.push_str(&r.text),
+                Some(l) if l.bold == r.bold && l.italic == r.italic && l.link == r.link => l.text.push_str(&r.text),
                 _ => out.push(r),
             }
         }
@@ -323,6 +337,7 @@ impl Deck {
         let a = a_prefix(&doc);
         let title = title_of(&doc, tree);
         let boxes = boxes(&doc, tree);
+        let links = self.links(slide)?;
         let mut ids = ids.iter().copied();
         let mut lines = Vec::new();
         let mut nodes: Vec<(Id, u32)> = Vec::new();
@@ -331,7 +346,7 @@ impl Deck {
                 *next += 1;
                 *next
             });
-            let para = match item {
+            let mut para = match item {
                 Item::Pic(node) => {
                     nodes.push((node, id));
                     lines.push(Line { id, runs: Vec::new(), list: List::None, level: 0, picture: Some(id) });
@@ -340,6 +355,7 @@ impl Deck {
                 Item::Para { node, .. } => Para::read(&doc, node, &a),
                 Item::Row { node, .. } => table::read(&doc, node, &a).0,
             };
+            para.find_links(&links);
             let (list, level) = para.list();
             lines.push(Line { id, runs: para.runs(), list, level, picture: None });
         }
@@ -366,7 +382,7 @@ impl Deck {
             }
         }
         Ok(Reading {
-            title: title.map(|t| title_runs(&doc, t)).unwrap_or_default(),
+            title: title.map(|t| title_runs(&doc, t, &links)).unwrap_or_default(),
             lines,
             notes: self.notes(slide)?,
             composition: layout.as_ref().and_then(|l| self.composition_of(l)).map(|c| c.0),
@@ -386,14 +402,19 @@ impl Deck {
         let a = a_prefix(&doc);
         let tree = tree(&doc)?;
         let boxes = boxes(&doc, tree);
+        let links = self.links(part)?;
+        let known = |mut para: Para| {
+            para.find_links(&links);
+            para
+        };
         for (id, item) in ids.iter().zip(items(&doc, tree, &boxes)) {
             let old = match item {
                 Item::Para { at, node, trail } => {
-                    Old { slide, raw: doc.src[doc.span(node)].to_string(), para: Para::read(&doc, node, &a), row: None, pic: None, at, trail }
+                    Old { slide, raw: doc.src[doc.span(node)].to_string(), para: known(Para::read(&doc, node, &a)), row: None, pic: None, at, trail }
                 }
                 Item::Row { at, node } => {
                     let (para, row) = table::read(&doc, node, &a);
-                    Old { slide, raw: String::new(), para, row: Some(row), pic: None, at, trail: String::new() }
+                    Old { slide, raw: String::new(), para: known(para), row: Some(row), pic: None, at, trail: String::new() }
                 }
                 Item::Pic(node) => {
                     let pic = self.lift(part, &doc, node);
@@ -433,6 +454,7 @@ impl Deck {
         let title_node = title_of(&doc, tree);
         let have = boxes(&doc, tree);
         let props = format!("<{a}rPr lang=\"{lang}\"/>");
+        let mut links = self.links(part)?;
 
         // A slide whose texts were placed by hand, or with a layout from elsewhere, keeps its boxes.
         let by_hand = by_hand(&doc, tree, &have, title_node, || self.holes(&layout));
@@ -517,7 +539,7 @@ impl Deck {
                 para.set_look(String::new());
             }
             if para.runs() != line.runs {
-                para.set_runs(&line.runs);
+                para.set_linked(&line.runs, &mut |to| links.element(to, &a));
                 changed = true;
             }
             let level = if line.list == List::None { 0 } else { line.level.min(4) };
@@ -574,10 +596,11 @@ impl Deck {
         // The title.
         match title_node {
             Some(node) => {
-                if title_runs(&doc, node) != title {
+                if title_runs(&doc, node, &links) != title {
                     let first = paragraphs(&doc, node).first().copied();
                     let mut para = first.map(|p| Para::read(&doc, p, &a)).unwrap_or_else(|| Para::after(None, &a, &props));
-                    para.set_runs(title);
+                    para.find_links(&links);
+                    para.set_linked(title, &mut |to| links.element(to, &a));
                     set_paragraphs(&doc, &mut patch, node, &para.write())?;
                 }
                 if matches!(arrange, Arrange::As(_)) {
@@ -586,11 +609,13 @@ impl Deck {
             }
             None if target.is_some() || !title.is_empty() => {
                 let mut para = Para::after(None, &a, &props);
-                para.set_runs(title);
+                para.set_linked(title, &mut |to| links.element(to, &a));
                 added.push_str(&new_shape(&mut next_id, if es { "Título" } else { "Title" }, &format!("<{p}ph type=\"title\"/>"), &para.write()));
             }
             None => {}
         }
+
+        self.keep_links(&links)?;
 
         // The boxes: those with the same number, then the ones left in order, then new ones.
         let mut pairs: Vec<Option<usize>> = vec![None; filled.len()];

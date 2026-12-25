@@ -14,11 +14,13 @@ use crate::clip::Clip;
 use crate::compose::{LayoutView, Theme, LOOKS};
 use crate::deck::{parse, Deck};
 use crate::error::{Error, Result};
+use crate::find::{Rewrite, TextAt};
 use crate::lines::{guess, Arrange, Compositions, Line, Old, Reading};
 use crate::media::{Media, Pic};
 use crate::motion::Passing;
 use crate::package::rels_path;
 use crate::para::Run;
+use crate::sections::Section;
 use crate::shapes::ShapeKey;
 use crate::template::{self, Composition};
 
@@ -77,6 +79,10 @@ pub enum Edit {
     },
     Notes { slide: u32, text: String },
     Order { order: Vec<u32> },
+    /// The slides in this order, each in its section. Without sections the order stays.
+    Sections { sections: Vec<Section> },
+    /// Other letters here and there, which look like the ones that go.
+    Rewrite { changes: Vec<Rewrite> },
     Duplicate { slide: u32, copy: u32 },
     Delete { slide: u32 },
     /// A picture from [`Session::stash`]. In a script it is one more line, after another one.
@@ -143,6 +149,7 @@ pub struct Changed {
     pub caret: Option<String>,
     /// Shapes that this change made, to go on with them.
     pub made: Vec<ShapeKey>,
+    pub sections: Vec<Section>,
 }
 
 #[derive(Clone, Default)]
@@ -291,6 +298,7 @@ impl Session {
             redo: !self.redo.is_empty(),
             caret,
             made: std::mem::take(&mut self.made),
+            sections: self.deck.sections()?,
         })
     }
 
@@ -530,6 +538,36 @@ impl Session {
             }
             Edit::Notes { slide, text } => self.deck.set_notes(&self.part(slide)?, &text),
             Edit::Order { order } => self.sort(&order),
+            Edit::Sections { sections } => {
+                if !sections.is_empty() {
+                    let order: Vec<u32> = sections.iter().flat_map(|s| s.slides.iter().copied()).collect();
+                    let have: BTreeSet<u32> = self.deck.order()?.iter().map(|s| s.0).collect();
+                    if order.len() != have.len() || order.iter().copied().collect::<BTreeSet<_>>() != have {
+                        return Err(Error::Invalid("sections need every slide, each once".into()));
+                    }
+                    self.sort(&order)?;
+                }
+                self.deck.set_sections(&sections)
+            }
+            Edit::Rewrite { changes } => {
+                let slides: BTreeSet<u32> = changes.iter().map(|c| c.slide).collect();
+                for slide in slides {
+                    let mine: Vec<&Rewrite> = changes.iter().filter(|c| c.slide == slide).collect();
+                    let emptied = self.deck.rewrite(self.index(slide)?, &self.part(slide)?, &mine)?;
+                    if emptied {
+                        self.state.lines.remove(&slide);
+                    }
+                    let keys: Vec<ShapeKey> = mine.iter().filter(|c| !c.notes).map(|c| ShapeKey { id: c.id, nth: c.nth }).collect();
+                    if keys.is_empty() {
+                        continue;
+                    }
+                    self.touch(slide, &keys);
+                    if self.state.auto.contains(&slide) {
+                        self.compose(slide, None)?;
+                    }
+                }
+                Ok(())
+            }
             Edit::Duplicate { slide, copy } => {
                 let index = self.index(slide)?;
                 self.deck.duplicate_slide_as(index, Some(copy))?;
@@ -799,6 +837,11 @@ impl Session {
                 all.push(*k);
             }
         }
+    }
+
+    /// The texts of a slide with their places.
+    pub fn texts(&self, slide: u32) -> Result<Vec<TextAt>> {
+        self.deck.texts(&self.part(slide)?, self.state.lines.get(&slide).map_or(&[], Vec::as_slice))
     }
 
     /// The shapes of a slide, for the canvas.

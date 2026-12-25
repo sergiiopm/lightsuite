@@ -7,6 +7,7 @@
 #[allow(dead_code)]
 #[path = "../../docx/src/error.rs"]
 mod error;
+mod find;
 #[allow(dead_code)]
 #[path = "../../docx/src/ns.rs"]
 mod ns;
@@ -24,11 +25,13 @@ mod compose;
 mod deck;
 mod geometry;
 mod lines;
+mod links;
 mod media;
 mod motion;
 mod para;
 mod render;
 mod script;
+mod sections;
 mod session;
 mod shapes;
 mod table;
@@ -39,12 +42,14 @@ pub use arrange::{End, Kind, ShapeView, Shift, Stack, To};
 pub use clip::Clip;
 pub use deck::Deck;
 pub use error::{Error, Result};
+pub use find::{Rewrite, Role, TextAt};
 pub use compose::{LayoutView, Look, Theme, LOOKS};
 pub use media::{Media, Picture};
 pub use lines::{Line as ScriptLine, Reading, Thing};
 pub use motion::{Passing, Transition};
 pub use para::{List, Run};
 pub use render::{Rendered, FACES, STYLE};
+pub use sections::Section;
 pub use session::{Changed, Edit, Fitted, Session, SlideView, Written};
 pub use script::{Line, Script, Verdict};
 pub use shapes::{Place, Shape, ShapeKey};
