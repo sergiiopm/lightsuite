@@ -35,6 +35,9 @@ pub enum Part {
     Left(CellRange, u32, i32, i32),
     /// Under cells that came from another sheet.
     Covered(CellRange),
+    /// Nothing moves: a table without totals (all its cells, and whether the first ones are headers)
+    /// takes these many rows under it, or columns on its right.
+    Grown { table: CellRange, header: bool, rows: u32, cols: u32 },
 }
 
 fn inside(r: CellRange, of: CellRange) -> bool {
@@ -117,6 +120,12 @@ impl Part {
             }
             Part::Left(from, ..) => trimmed(r, from, false),
             Part::Covered(under) => trimmed(r, under, true),
+            // What refers to all the rows of data, with or without the headers, refers to the new ones.
+            Part::Grown { table, header, rows, .. } => {
+                let all = r.r1 == table.r1 && (r.r0 == table.r0 || (header && r.r0 == table.r0 + 1));
+                let grows = all && table.c0 <= r.c0 && r.c1 <= table.c1;
+                Some(CellRange { r1: r.r1 + if grows { rows } else { 0 }, ..r })
+            }
         }
     }
 
@@ -349,6 +358,12 @@ impl Reference {
     }
 
     fn shifted(&self, log: &[Shift]) -> Option<Reference> {
+        // A single cell does not become a range, even if it is all the data of a table.
+        let still = |s: &Shift| matches!(s.part, Some(Part::Grown { .. })) && self.last.is_none();
+        if log.iter().any(still) {
+            let log: Vec<Shift> = log.iter().filter(|s| !still(s)).copied().collect();
+            return self.placed(shift_range(self.range(), &log)?);
+        }
         self.placed(shift_range(self.range(), log)?)
     }
 
@@ -577,7 +592,7 @@ pub fn rewrite(formula: &str, mut visit: impl FnMut(SheetPart<'_>, &Reference) -
 }
 
 /// Rewrites structured references. `visit` gets the table name and the bracket group that
-/// follows it, and returns their replacements.
+/// follows it, and returns their replacements. The name is empty for a group on its own (`[Price]`).
 pub fn rewrite_tables(formula: &str, mut visit: impl FnMut(&str, &str) -> Option<(String, String)>) -> Option<String> {
     let mut out = String::new();
     let (mut copied, mut i) = (0, 0);
@@ -585,7 +600,16 @@ pub fn rewrite_tables(formula: &str, mut visit: impl FnMut(&str, &str) -> Option
         let rest = &formula[i..];
         match rest.as_bytes()[0] {
             quote @ (b'"' | b'\'') => i += quoted(rest, quote),
-            b'[' => i += brackets(rest),
+            b'[' => {
+                let len = brackets(rest);
+                if let Some((name, columns)) = visit("", &rest[..len]) {
+                    out.push_str(&formula[copied..i]);
+                    out.push_str(&name);
+                    out.push_str(&columns);
+                    copied = i + len;
+                }
+                i += len;
+            }
             _ => {
                 let len = word(rest);
                 if len == 0 {

@@ -18,11 +18,13 @@ pub struct Regional {
     pub language: Language,
     pub order: DateOrder,
     pub date_separator: char,
+    pub currency: char,
+    pub currency_before: bool,
 }
 
-pub const ES: Regional = Regional { decimal: ',', thousands: '.', language: Language::Es, order: DateOrder::Dmy, date_separator: '/' };
+pub const ES: Regional = Regional { decimal: ',', thousands: '.', language: Language::Es, order: DateOrder::Dmy, date_separator: '/', currency: '€', currency_before: false };
 #[cfg(test)]
-pub const EN: Regional = Regional { decimal: '.', thousands: ',', language: Language::En, order: DateOrder::Mdy, date_separator: '/' };
+pub const EN: Regional = Regional { decimal: '.', thousands: ',', language: Language::En, order: DateOrder::Mdy, date_separator: '/', currency: '$', currency_before: true };
 
 thread_local! {
     /// The one in use. Everything that shows a value does it in the thread of the engine.
@@ -42,6 +44,8 @@ pub fn set_region(new: Regional) {
 /// number: each system shows them with its own short date.
 pub const SHORT_DATE: &str = "mm-dd-yy";
 pub const SHORT_DATE_TIME: &str = "m/d/yy h:mm";
+/// The one that the engine has for the built-in format 8, with the currency of the system.
+pub const CURRENCY_RED: &str = "$#,##0.00_);[Red]($#,##0.00)";
 
 impl Regional {
     /// `None` when its numbers could not be read again.
@@ -49,7 +53,16 @@ impl Regional {
         let only = |text: &str| text.chars().next().filter(|c| !c.is_ascii_alphanumeric() && *c != '-' && *c != '+');
         let (decimal, thousands) = (only(&region.decimal)?, only(&region.thousands)?);
         let date_separator = region.date_separator.chars().next().filter(|c| !c.is_alphanumeric())?;
-        (decimal != thousands).then_some(Regional { decimal, thousands, language: Language::Es, order: region.date_order, date_separator })
+        let currency = region.currency.as_ref();
+        (decimal != thousands).then_some(Regional {
+            decimal,
+            thousands,
+            language: Language::Es,
+            order: region.date_order,
+            date_separator,
+            currency: currency.map_or(Some(ES.currency), |c| c.symbol.chars().next().filter(|c| !c.is_ascii_digit()))?,
+            currency_before: currency.map_or(ES.currency_before, |c| c.before),
+        })
     }
 
     /// The same with other marks, for a file whose numbers are written in one way whatever the region.
@@ -65,12 +78,53 @@ impl Regional {
         }
     }
 
+    /// The built-in formats 5 to 8 and 37 to 44, by the code that the engine has for them. With the
+    /// currency before the number, a negative one goes between parentheses.
+    fn own_number(&self, code: &str) -> Option<String> {
+        let mark = format!("\"{}\"", self.currency);
+        let (digits, red, money) = match code {
+            "$#,##0_);($#,##0)" => ("#,##0", "", true),
+            "$#,##0_);[Red]($#,##0)" => ("#,##0", "[Red]", true),
+            "$#,##0.00_);($#,##0.00)" => ("#,##0.00", "", true),
+            CURRENCY_RED => ("#,##0.00", "[Red]", true),
+            "#,##0_);(#,##0)" => ("#,##0", "", false),
+            "#,##0_);[Red](#,##0)" => ("#,##0", "[Red]", false),
+            "#,##0.00_);(#,##0.00)" => ("#,##0.00", "", false),
+            "#,##0.00_);[Red](#,##0.00)" => ("#,##0.00", "[Red]", false),
+            _ => {
+                let code = code.replace('\\', "");
+                let (digits, dash, money) = match code.as_str() {
+                    "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)" => ("#,##0", "\"-\"", false),
+                    "_(\"$\"* #,##0_);_(\"$\"* (#,##0);_(\"$\"* \"-\"_);_(@_)" => ("#,##0", "\"-\"", true),
+                    "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)" => ("#,##0.00", "\"-\"??", false),
+                    "_(\"$\"* #,##0.00_);_(\"$\"* (#,##0.00);_(\"$\"* \"-\"??_);_(@_)" => ("#,##0.00", "\"-\"??", true),
+                    _ => return None,
+                };
+                return Some(match (self.currency_before, money) {
+                    (true, true) => code.replace("\"$\"", &mark),
+                    (true, false) => return None,
+                    (false, _) => {
+                        // The place of the currency is kept for the numbers that do not have it.
+                        let after = if money { format!(" {mark}_-") } else { format!(" _{}_-", self.currency) };
+                        format!("_-* {digits}{after};-* {digits}{after};_-* {dash}{after};_-@_-")
+                    }
+                });
+            }
+        };
+        Some(match (self.currency_before, money) {
+            (true, true) => format!("{mark}{digits}_);{red}({mark}{digits})"),
+            (true, false) => return None,
+            (false, true) => format!("{digits} {mark};{red}-{digits} {mark}"),
+            (false, false) => format!("{digits} _{0};{red}-{digits} _{0}", self.currency),
+        })
+    }
+
     /// A format that depends on the system, as this one has it.
     fn own(&self, code: &str) -> Option<String> {
         match code {
             SHORT_DATE => Some(self.short_date().to_string()),
             SHORT_DATE_TIME => Some(format!("{} h:mm", self.short_date())),
-            _ => None,
+            _ => self.own_number(code),
         }
     }
 }
@@ -1018,9 +1072,9 @@ mod tests {
 
     #[test]
     fn follows_the_region() {
-        let usa = Region { decimal: ".".into(), thousands: ",".into(), date_order: DateOrder::Mdy, date_separator: "/".into() };
-        let german = Region { decimal: ",".into(), thousands: ".".into(), date_order: DateOrder::Dmy, date_separator: ".".into() };
-        let iso = Region { decimal: ".".into(), thousands: " ".into(), date_order: DateOrder::Ymd, date_separator: "-".into() };
+        let usa = Region { decimal: ".".into(), thousands: ",".into(), date_order: DateOrder::Mdy, date_separator: "/".into(), currency: None };
+        let german = Region { decimal: ",".into(), thousands: ".".into(), date_order: DateOrder::Dmy, date_separator: ".".into(), currency: None };
+        let iso = Region { decimal: ".".into(), thousands: " ".into(), date_order: DateOrder::Ymd, date_separator: "-".into(), currency: None };
         let day = 46115.75;
         for (region, code, shown) in [
             (None, SHORT_DATE, "03/04/2026"),

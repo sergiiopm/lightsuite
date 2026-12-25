@@ -191,6 +191,10 @@ impl WorkbookBackend {
                 break;
             }
         }
+        if failure.is_none() {
+            failure = self.tell_filters(&mut batch).err();
+            batch.recalc |= self.tell_tables();
+        }
         if let Some(error) = failure {
             let changed = batch.changed();
             loop {
@@ -319,11 +323,12 @@ impl WorkbookBackend {
             result.and_then(|()| self.replay_iron(step.iron, &step.repairs, false))
         };
         let _ = self.um.flush_send_queue();
+        self.meta = if undo { step.meta_before.clone() } else { step.meta_after.clone() };
+        let tables = self.tell_tables();
         self.um.resume_evaluation();
-        if iron > 0 && step.recalc {
+        if tables || (iron > 0 && step.recalc) {
             self.um.evaluate();
         }
-        self.meta = if undo { step.meta_before.clone() } else { step.meta_after.clone() };
         self.set_active(if undo { step.active_before } else { step.active_after });
         result
     }

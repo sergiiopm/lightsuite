@@ -447,6 +447,15 @@ pub struct Region {
     pub thousands: String,
     pub date_order: DateOrder,
     pub date_separator: String,
+    /// The one of the built-in formats of currency. The euro, after the number, when it is not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Currency>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Currency {
+    pub symbol: String,
+    pub before: bool,
 }
 
 // ---------------------------------------------------------------------------

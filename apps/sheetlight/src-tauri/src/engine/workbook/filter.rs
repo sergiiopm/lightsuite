@@ -4,6 +4,9 @@
 
 use std::collections::HashMap;
 
+use ironcalc_base::autofilters::types::{AutoFilter as EngineFilter, Filter, FilterColumn};
+use ironcalc_base::types::Workbook;
+
 use super::display::RawValue;
 use super::history::Batch;
 use super::ops::{invalid, runs};
@@ -11,8 +14,56 @@ use super::queries::{hidden_rows, used_bounds};
 use super::{ic_col, ic_row, number_format, AutoFilter, WorkbookBackend};
 use crate::engine::types::*;
 use crate::engine::visible::Filtered;
+use crate::xlsx_package::package::Package;
+use crate::xlsx_package::xml;
+
+/// What the engine has as the filter of a sheet where some list is filtered: with it, the rows that
+/// are hidden do not count in `SUBTOTAL`. Over one cell, it does not hide rows by itself.
+fn filter_mark() -> EngineFilter {
+    let nothing = Filter::Custom { and: true, conditions: Vec::new() };
+    EngineFilter { range: "A1:A1".to_string(), sort: None, columns: vec![FilterColumn { column: 0, filter: nothing }] }
+}
+
+/// Marks the sheets of a file that have something filtered, in the sheet or in a table.
+pub(super) fn say_filters(pkg: &Package, workbook: &mut Workbook) {
+    let tables: Vec<String> = workbook.tables.values().filter(|t| t.has_filters).map(|t| t.sheet_name.clone()).collect();
+    workbook.tables.values_mut().for_each(|t| t.has_filters = false);
+    let paths = pkg.worksheets();
+    for (index, ws) in workbook.worksheets.iter_mut().enumerate() {
+        let filtered = ws.auto_filter.take().is_some_and(|filter| {
+            // The engine does not know every kind of criterion.
+            !filter.columns.is_empty() || paths.get(index).and_then(|(_, path)| pkg.view(path)).is_some_and(|text| has_criteria(&text))
+        });
+        if filtered || tables.contains(&ws.name) {
+            ws.auto_filter = Some(filter_mark());
+        }
+    }
+}
+
+fn has_criteria(sheet: &str) -> bool {
+    let elems = xml::elements_upto(sheet, 1);
+    let Some(filter) = elems.iter().find(|e| e.depth == 1 && e.local() == "autoFilter") else { return false };
+    let text = filter.text(sheet);
+    let inside = xml::elements(text);
+    inside.iter().any(|e| e.local() == "filterColumn" && xml::children(&inside, e).next().is_some())
+}
 
 impl WorkbookBackend {
+    /// Marks the sheets that have something filtered, and only them.
+    pub(super) fn tell_filters(&mut self, b: &mut Batch) -> EngineResult<()> {
+        let sheets = self.model().workbook.worksheets.iter().enumerate();
+        let wrong: Vec<(u32, SheetId, bool)> = sheets
+            .map(|(index, ws)| (index as u32, ws.sheet_id, ws.auto_filter.is_some(), self.extra(ws.sheet_id).is_some_and(|e| e.filters().any(AutoFilter::active))))
+            .filter(|(_, _, marked, filtered)| marked != filtered)
+            .map(|(index, sheet, _, filtered)| (index, sheet, filtered))
+            .collect();
+        for (index, sheet, filtered) in wrong {
+            self.ic(b, |um| if filtered { um.set_auto_filter(index, filter_mark()) } else { um.delete_auto_filter(index) })?;
+            b.data(sheet);
+        }
+        Ok(())
+    }
+
     /// Whether a cell (0-based) holds a non-empty value.
     pub(crate) fn has_value(&self, sheet_index: u32, row: u32, col: u32) -> bool {
         let ws = &self.model().workbook.worksheets[sheet_index as usize];

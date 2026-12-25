@@ -9,6 +9,7 @@ use ironcalc_base::types::{Link, Style};
 
 use super::clipboard::{take_clip, Clip};
 use super::display::is_error_code;
+use super::formulas::moved;
 use super::history::Batch;
 use super::move_cells::Going;
 use super::locale_in::{parse_local, LocalValue};
@@ -259,15 +260,16 @@ impl WorkbookBackend {
                         let text = super::formulas::transposed(text, (src_rect.0 + i as i32, src_rect.1 + j as i32), pos);
                         named.push(((target.r0 + j as u32, target.c0 + i as u32), text));
                     }
-                    let text = match (cell.input.starts_with('='), source_index) {
-                        (true, Some(_)) => super::formulas::transposed(&cell.input, (src_rect.0 + i as i32, src_rect.1 + j as i32), pos),
-                        (true, None) => {
+                    let text = match (cell.input.starts_with('='), source_index.is_some() || cell.alone) {
+                        _ if cell.is_spill && cell.alone => String::new(),
+                        (true, true) => super::formulas::transposed(&cell.input, (src_rect.0 + i as i32, src_rect.1 + j as i32), pos),
+                        (true, false) => {
                             b.as_values += 1;
                             cell.value_input.clone()
                         }
                         _ => cell.input.clone(),
                     };
-                    block.insert(pos, CellData { text, style: cell.style.clone(), link: cell.link.clone(), is_spill: cell.is_spill });
+                    block.insert(pos, CellData { text, style: cell.style.clone(), link: cell.link.clone(), is_spill: cell.is_spill && (source_index.is_some() || cell.alone) });
                 }
             }
             self.write_block_in_place(b, index, rect, &block)?;
@@ -327,13 +329,16 @@ impl WorkbookBackend {
                             };
                             let (key, text) = match source_index {
                                 Some(_) => ((src_rect.0 + i as i32, src_rect.1 + j as i32), cell.input.clone()),
+                                None if cell.is_spill && cell.alone => (dst, String::new()),
+                                None if cell.alone => (dst, moved(&cell.input, (dst.0 - src_rect.0 - i as i32, dst.1 - src_rect.1 - j as i32))),
                                 None if cell.input.starts_with('=') => {
                                     b.as_values += 1;
                                     (dst, cell.value_input.clone())
                                 }
                                 None => (dst, cell.input.clone()),
                             };
-                            cells.insert(key, CellData { text, style, link: cell.link.clone(), is_spill: cell.is_spill });
+                            // Without its formula, a result is a value.
+                            cells.insert(key, CellData { text, style, link: cell.link.clone(), is_spill: cell.is_spill && (source_index.is_some() || cell.alone) });
                         }
                     }
                     match source_index {

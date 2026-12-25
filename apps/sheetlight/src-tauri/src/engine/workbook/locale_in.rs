@@ -6,6 +6,7 @@
 use super::io::serial_of;
 
 use super::display::is_error_code;
+use super::number_format::{SHORT_DATE, SHORT_DATE_TIME};
 use super::outside::Writing;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -252,11 +253,16 @@ fn parse_date_time(text: &str, month_first: bool) -> Option<Local> {
     };
     let serial = serial_of(day, month, year)?;
     let mut value = f64::from(serial);
-    let mut fmt = if month_first { "mm/dd/yyyy" } else { "dd/mm/yyyy" }.to_string();
+    let mut fmt = SHORT_DATE.to_string();
     if let Some(time) = time_part {
         let (fraction, seconds) = parse_time(time)?;
         value += fraction;
-        fmt.push_str(if seconds { " hh:mm:ss" } else { " hh:mm" });
+        // Excel does not show the seconds, but here they are not lost from sight.
+        fmt = match (seconds, month_first) {
+            (false, _) => SHORT_DATE_TIME.to_string(),
+            (true, true) => "mm/dd/yyyy hh:mm:ss".to_string(),
+            (true, false) => "dd/mm/yyyy hh:mm:ss".to_string(),
+        };
     }
     Some(Local { value: LocalValue::Number(value), num_fmt: Some(fmt) })
 }
@@ -281,7 +287,7 @@ mod tests {
         assert_eq!(value("1\u{202f}234,5", ',', '\u{a0}'), LocalValue::Number(1234.5));
         assert_eq!(value("1\u{2019}234.5", '.', '\u{2019}'), LocalValue::Number(1234.5));
         let march = f64::from(super::super::io::serial_of(5, 3, 2025).unwrap());
-        assert_eq!(read("3/5/2025", '.', ',', true), Local { value: LocalValue::Number(march), num_fmt: Some("mm/dd/yyyy".into()) });
+        assert_eq!(read("3/5/2025", '.', ',', true), Local { value: LocalValue::Number(march), num_fmt: Some("mm-dd-yy".into()) });
         assert_eq!(read("2025-03-05", '.', ',', true).value, LocalValue::Number(march));
     }
 
@@ -316,9 +322,9 @@ mod tests {
     #[test]
     fn dates_and_times() {
         let feb14 = f64::from(serial_of(14, 2, 2025).unwrap());
-        assert_eq!(number("14/02/2025"), (feb14, Some("dd/mm/yyyy".into())));
-        assert_eq!(number("14/2/25"), (feb14, Some("dd/mm/yyyy".into())));
-        assert_eq!(number("2025-02-14"), (feb14, Some("dd/mm/yyyy".into())));
+        assert_eq!(number("14/02/2025"), (feb14, Some("mm-dd-yy".into())));
+        assert_eq!(number("14/2/25"), (feb14, Some("mm-dd-yy".into())));
+        assert_eq!(number("2025-02-14"), (feb14, Some("mm-dd-yy".into())));
         assert_eq!(number("14/02/2025 12:00").0, feb14 + 0.5);
         assert_eq!(number("13:30"), (13.5 / 24.0, Some("hh:mm".into())));
         assert!(matches!(parse_local("32/13/2025").value, LocalValue::Text(_)));

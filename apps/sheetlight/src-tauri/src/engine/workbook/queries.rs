@@ -313,7 +313,7 @@ impl WorkbookBackend {
                     _ => None,
                 };
                 let input = if cell.has_formula() {
-                    model.get_localized_cell_content(sheet_index, row, col).unwrap_or_default()
+                    self.formula_input(sheet_index, sheet, row, col)
                 } else if spill_anchor.is_some() {
                     String::new()
                 } else {
@@ -583,6 +583,10 @@ impl WorkbookBackend {
         Ok(out)
     }
 
+    fn formula_input(&self, sheet_index: u32, sheet: SheetId, row: i32, col: i32) -> String {
+        self.shown_formula(sheet, row, col).unwrap_or_else(|| self.model().get_localized_cell_content(sheet_index, row, col).unwrap_or_default())
+    }
+
     /// Canonical input of an existing cell (formula en-US or value).
     pub(crate) fn cell_input(&self, sheet_index: u32, ws: &Worksheet, row: i32, col: i32) -> String {
         let model = self.model();
@@ -590,7 +594,7 @@ impl WorkbookBackend {
             None => String::new(),
             Some(cell) => {
                 if cell.has_formula() {
-                    model.get_localized_cell_content(sheet_index, row, col).unwrap_or_default()
+                    self.formula_input(sheet_index, ws.sheet_id, row, col)
                 } else if matches!(&*cell, Cell::SpillCell { .. }) {
                     String::new()
                 } else {

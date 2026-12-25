@@ -29,12 +29,12 @@ to go are the wrong values that come **without an error**, because nobody notice
 
 ## State
 
-25 December 2026. `Cargo.toml` points to the copy, commit `f59f299080788ef10e91b40dec0b4e3fa2c0a039`:
-IronCalc 0.9.1 (`119aada6`) and the 14 corrections below. Built from there, all the tests pass, and so
+25 December 2026. `Cargo.toml` points to the copy, commit `cfa508e755367f171b0911d51eda09c3687e57e0`:
+IronCalc 0.9.1 (`119aada6`) and the 17 corrections below. Built from there, all the tests pass, and so
 do `qa.ps1 roundtrip` (28 of 28) and `edit` (223 pairs, none refused or repaired by Excel).
 
 The pull requests are not sent, and only the branch `sheetlight` is on GitHub: the branches `pr/…` are in
-the clone. The owner decides when to write to the authors.
+the clone. Nothing is written to the authors without the maintainer deciding it.
 
 After changing the `rev`: `cargo test`, and take out of `apps/sheetlight/tests/corpus/known-gaps.json` what
 the tests say that passes now. `whole_ranges`, in `engine/workbook/formulas.rs`, was for ranges that the
@@ -72,6 +72,9 @@ and passes the tests by itself.
 | 12 | `offset-rank-sheet` | `OFFSET` with negative sizes, `RANK`, `SHEET(ref)`, `CELL("address")` | no | 7 | ready |
 | 13 | `empty-cells` | `MIN(IF(…))`, `AVERAGE(IF(…))` skipped the empty cells | yes | 8 | ready |
 | 14 | `power-parentheses` | `2^3^2` was written `(2^3)^2`, and a long chain overflowed the stack | no | | ready |
+| 15 | `filtered-rows` | `SUBTOTAL(9, …)` counted the rows hidden by hand in a sheet with a filter | yes | | only in `sheetlight` |
+| 16 | `table-references` | `T[]`, `[ [#All], [c] ]`, capitals, columns with a new line; `SHEET(T[])` | no | | only in `sheetlight` |
+| 17 | `formula-at` | A formula that is not in a cell (data validations), and tables that change | — | 16 | only in `sheetlight` |
 
 0.9.1 already corrected `CONVERT` of temperatures, `SECOND`, `AGGREGATE`, `AREAS`, unions and
 intersections, `LOOKUP(2,1/(…))`, `UPPER("ß")` and dates of 1900.

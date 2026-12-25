@@ -15,7 +15,7 @@ use super::history::Batch;
 use super::{ic_col, ic_row, WorkbookBackend};
 use crate::engine::types::*;
 use crate::xlsx_package::package::Package;
-use crate::xlsx_package::patch::refs::{move_calculated, rewrite_tables, sheet_prefix, shift_cell, translate, Fate, Fates};
+use crate::xlsx_package::patch::refs::{move_calculated, rewrite_tables, sheet_prefix, shift_cell, translate, Fate, Fates, Part};
 use crate::xlsx_package::patch::structure::table_shape;
 use crate::xlsx_package::patch::{table_headers, Shift};
 use crate::xlsx_package::{a1, xml};
@@ -55,6 +55,17 @@ impl Table {
     }
 }
 
+/// The cells that a table takes when it grows.
+fn fresh_cells(shift: &Shift) -> Option<CellRange> {
+    let Some(Part::Grown { table: t, rows, cols, .. }) = shift.part else { return None };
+    Some(if rows > 0 { CellRange { r0: t.r1 + 1, r1: t.r1 + rows, ..t } } else { CellRange { c0: t.c1 + 1, c1: t.c1 + cols, ..t } })
+}
+
+/// What the engine does on its own, which knows nothing of the tables.
+fn plainly(shift: Shift) -> Vec<Shift> {
+    if shift.part.is_some() { Vec::new() } else { vec![Shift { table: None, ..shift }] }
+}
+
 /// `Columna1`, `Columna2`… The first one that is free.
 pub fn new_column(taken: &mut HashSet<String>) -> String {
     let name = (1..).map(|n| format!("Columna{n}")).find(|n| !taken.contains(&n.to_lowercase())).unwrap_or_default();
@@ -71,6 +82,8 @@ struct Asked {
     totals: bool,
     this_row: bool,
     columns: Option<(String, String)>,
+    /// Whether they are said as `[a]:[b]`.
+    span: bool,
 }
 
 impl Asked {
@@ -88,7 +101,7 @@ impl Asked {
                 "#data" => out.data = true,
                 "#totals" => out.totals = true,
                 "#this row" => out.this_row = true,
-                _ if text.starts_with(['#', '@']) => return None,
+                _ if text.starts_with('#') => return None,
                 _ => names.push(unescaped(text)),
             }
             Some(())
@@ -103,6 +116,7 @@ impl Asked {
         } else if !inner.is_empty() {
             item(inner)?;
         }
+        out.span = names.len() == 2;
         out.columns = match names.len() {
             0 => None,
             1 => Some((names[0].clone(), names[0].clone())),
@@ -167,6 +181,68 @@ fn cells_of(table: &Table, group: &str, row: u32) -> Option<(CellRange, bool)> {
     Some((CellRange { r0, c0, r1, c1 }, asked.this_row))
 }
 
+fn escaped(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if matches!(c, '[' | ']' | '#' | '\'') {
+            out.push('\'');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A group as Excel writes it in a file (all of it measured): `[]` for the whole table, `[[#This
+/// Row],[c]]` for `[@c]`, the names as the table has them, and no more brackets than needed.
+fn written(table: &Table, group: &str) -> Option<String> {
+    let long = group.strip_prefix("[@").map(|rest| match rest.strip_suffix(']') {
+        Some("") | None => "[#This Row]".to_string(),
+        Some(columns) if columns.starts_with('[') => format!("[[#This Row],{columns}]"),
+        Some(column) => format!("[[#This Row],[{column}]]"),
+    });
+    let asked = Asked::read(long.as_deref().unwrap_or(group))?;
+    let items = [(asked.all, "#All"), (asked.this_row, "#This Row"), (asked.headers, "#Headers"), (asked.data, "#Data"), (asked.totals, "#Totals")];
+    let mut parts: Vec<String> = items.iter().filter(|(is, _)| *is).map(|(_, item)| item.to_string()).collect();
+    if let Some((first, last)) = &asked.columns {
+        let find = |name: &str| table.columns.iter().find(|c| c.to_lowercase() == name.to_lowercase()).map(|c| escaped(c));
+        let (first, last) = (find(first)?, find(last)?);
+        parts.push(if asked.span { format!("{first}]:[{last}") } else { first });
+    }
+    Some(match parts.as_slice() {
+        [one] if !asked.span => format!("[{one}]"),
+        _ if parts.is_empty() => "[]".to_string(),
+        _ => format!("[[{}]]", parts.join("],[")),
+    })
+}
+
+/// A formula as it is typed, with its references to tables as Excel writes them in a file. `own` is
+/// the table that the cell is in, which can go without its name.
+pub(super) fn canonical(formula: &str, tables: &[Table], own: Option<&str>) -> Option<String> {
+    rewrite_tables(formula, |name, group| {
+        let name = if name.is_empty() { own? } else { name };
+        let table = tables.iter().find(|t| t.name.to_lowercase() == name.to_lowercase())?;
+        Some((table.name.clone(), written(table, group)?))
+    })
+}
+
+/// The same formula as Excel shows it: `Table` for `Table[]` and `[@Price]` for `[[#This Row],[Price]]`.
+pub(super) fn shown(formula: &str, own: Option<&str>) -> String {
+    let short = |name: &str, group: &str| {
+        if group == "[]" {
+            return Some((name.to_string(), String::new()));
+        }
+        if let Some(rest) = group.strip_prefix("[@") {
+            // A column that starts with it.
+            return Some((name.to_string(), format!("['@{rest}")));
+        }
+        let columns = if group == "[#This Row]" { "" } else { group.strip_prefix("[[#This Row],")?.strip_suffix(']')? };
+        let name = if own.is_some_and(|own| own.eq_ignore_ascii_case(name)) { "" } else { name };
+        let bare = columns.strip_prefix('[').and_then(|c| c.strip_suffix(']')).filter(|c| c.chars().all(|c| c.is_alphanumeric() || c == '_'));
+        Some((name.to_string(), format!("[@{}]", bare.unwrap_or(columns))))
+    };
+    rewrite_tables(formula, short).unwrap_or_else(|| formula.to_string())
+}
+
 /// The formula as it is when it is dragged `cols` columns to the side: a column that is named alone
 /// goes on to the next ones and starts again after the last. Columns named with `:` stay.
 pub(super) fn dragged(formula: &str, tables: &[Table], cols: i64) -> String {
@@ -178,19 +254,35 @@ pub(super) fn dragged(formula: &str, tables: &[Table], cols: i64) -> String {
         }
         let at = table.columns.iter().position(|c| c.to_lowercase() == one.to_lowercase())? as i64;
         let column = &table.columns[(at + cols).rem_euclid(table.columns.len() as i64) as usize];
-        let mut escaped = String::new();
-        for c in column.chars() {
-            if matches!(c, '[' | ']' | '#' | '\'' | '@') {
-                escaped.push('\'');
-            }
-            escaped.push(c);
-        }
+        let escaped = escaped(column);
         // The name of the column goes last.
         let many = group.starts_with("[[");
         let start = if many { group.rfind(",[").map_or(1, |p| p + 1) } else { 0 };
         Some((name.to_string(), format!("{}[{escaped}]{}", &group[..start], if many { "]" } else { "" })))
     };
     rewrite_tables(formula, next).unwrap_or_else(|| formula.to_string())
+}
+
+/// `((x))` as `(x)`, which is how the engine writes it.
+fn without_double_parentheses(formula: &str) -> String {
+    let (mut open, mut twice, mut text) = (Vec::new(), HashSet::new(), false);
+    // The last pair that was closed, to see whether the next one is just around it.
+    let mut last = None;
+    for (i, c) in formula.char_indices() {
+        match c {
+            '"' => text = !text,
+            '(' if !text => open.push(i),
+            ')' if !text => {
+                let Some(start) = open.pop() else { continue };
+                if last == Some((start + 1, i.wrapping_sub(1))) {
+                    twice.extend([start, i]);
+                }
+                last = Some((start, i));
+            }
+            _ => {}
+        }
+    }
+    formula.char_indices().filter(|(i, _)| !twice.contains(i)).map(|(_, c)| c).collect()
 }
 
 /// The same formula without what changes from one way of writing it to another.
@@ -207,6 +299,7 @@ fn plain(formula: &str) -> String {
             out.extend(c.to_uppercase());
         }
     }
+    out = without_double_parentheses(&out);
     for prefix in ["_XLFN.", "_XLWS.", "_XLPM."] {
         out = out.replace(prefix, "");
     }
@@ -292,6 +385,32 @@ impl WorkbookBackend {
         self.meta.tables = Arc::new(tables);
     }
 
+    /// Says to the engine where the tables are now, for the names that stand for one and for
+    /// `INDIRECT`. The formulas of the cells are kept right by this module.
+    pub(super) fn tell_tables(&mut self) -> bool {
+        let now = &self.model().workbook.tables;
+        let mut tables = HashMap::new();
+        for table in self.meta.tables.iter() {
+            let Some(old) = now.values().find(|t| t.display_name.eq_ignore_ascii_case(&table.name)) else { continue };
+            let Ok(ws) = self.worksheet(table.sheet) else { continue };
+            let mut new = old.clone();
+            new.sheet_name = ws.name.clone();
+            new.reference = a1::format_range(table.range);
+            new.header_row_count = u32::from(table.header);
+            new.totals_row_count = u32::from(table.totals);
+            if new.columns.len() != table.columns.len() || new.columns.iter().zip(&table.columns).any(|(c, name)| c.name != *name) {
+                let id = 1 + new.columns.iter().map(|c| c.id).max().unwrap_or(0);
+                new.columns = (id..).zip(&table.columns).map(|(id, name)| ironcalc_base::types::TableColumn { id, name: name.clone(), ..Default::default() }).collect();
+            }
+            tables.insert(new.name.clone(), new);
+        }
+        let changed = tables != *now;
+        if changed {
+            self.um.set_tables(tables);
+        }
+        changed
+    }
+
     /// A formula with the cells that its tables stand for, seen from a row of a sheet. `None` when it
     /// names no table, or something the table does not have.
     pub(super) fn without_tables(&self, formula: &str, tables: &[Table], sheet: SheetId, row: u32) -> Option<String> {
@@ -322,6 +441,12 @@ impl WorkbookBackend {
         let now = self.model().get_cell_formula(index, ic_row(row), ic_col(col)).ok().flatten()?;
         let same = plain(&self.without_tables(text, &self.meta.tables, sheet, row)?) == plain(&now);
         same.then(|| text.clone())
+    }
+
+    /// The formula of a cell (1-based) as Excel shows it, when it names a table.
+    pub(super) fn shown_formula(&self, sheet: SheetId, row: i32, col: i32) -> Option<String> {
+        let text = self.named_formula(sheet, (row - 1) as u32, (col - 1) as u32)?;
+        Some(shown(&text, self.table_at(sheet, row, col).as_deref()))
     }
 
     /// Remembers that a formula was written with tables.
@@ -381,7 +506,8 @@ impl WorkbookBackend {
         let mut formulas = HashMap::new();
         let log = [shift];
         // What the engine will do, which knows nothing of the tables.
-        let plainly = [Shift { table: None, ..shift }];
+        let plainly = plainly(shift);
+        let fresh = fresh_cells(&shift).filter(|_| shift.part.is_some());
         let new: Arc<Vec<Table>> = if old.iter().any(|t| t.sheet == sheet) {
             Arc::new(old.iter().filter_map(|t| if t.sheet == sheet { t.shifted(&shift) } else { Some(t.clone()) }).collect())
         } else {
@@ -402,7 +528,7 @@ impl WorkbookBackend {
         }
         let mut engine_fates = Fates::default();
         engine_fates.insert(&self.worksheet(sheet)?.name, Fate { log: plainly.to_vec(), ..Fate::default() });
-        if shift.table.is_some() {
+        if shift.table.is_some() || shift.part.is_some() {
             self.grow_with_table(sheet, shift, &fates, &engine_fates, &mut repair)?;
         }
         for ws in &self.model().workbook.worksheets {
@@ -412,7 +538,9 @@ impl WorkbookBackend {
             let mut moved = Named::new();
             for ((row, col), text) in named.iter() {
                 let Some((r, c)) = shift_cell(*row, *col, own) else { continue };
-                let after_text = fates.rewrite(text, own).map_or_else(|| text.clone(), Arc::from);
+                // What is written in the new cells was written with the table as it was.
+                let is_new = id == sheet && fresh.is_some_and(|f| f.contains(*row, *col));
+                let after_text = if is_new { None } else { fates.rewrite(text, own) }.map_or_else(|| text.clone(), Arc::from);
                 moved.insert((r, c), after_text.clone());
                 let (Some(before), Some(after)) = (self.without_tables(text, &old, id, *row), self.without_tables(&after_text, &new, id, r)) else { continue };
                 let engine = engine_fates.rewrite(&before, if id == sheet { &plainly } else { &[] }).unwrap_or_else(|| before.clone());
@@ -426,6 +554,10 @@ impl WorkbookBackend {
                 repair.before.retain(|k| (k.sheet, k.row, k.col) != (id, ic_row(*row), ic_col(*col)));
                 let kept = Kept { sheet: id, row: ic_row(r), col: ic_col(c), held: self.held_formula(index, ic_row(*row), ic_col(*col), after) };
                 repair.after.push(kept);
+                if is_new {
+                    // Before, there was nothing.
+                    continue;
+                }
                 repair.before.push(Kept { sheet: id, row: ic_row(*row), col: ic_col(*col), held: self.held_formula(index, ic_row(*row), ic_col(*col), now) });
             }
             formulas.insert(id, Arc::new(moved));
@@ -445,11 +577,12 @@ impl WorkbookBackend {
     /// The formulas that refer to all the rows of the table by their cells.
     fn grow_with_table(&self, sheet: SheetId, shift: Shift, fates: &Fates, engine: &Fates, repair: &mut Repair) -> EngineResult<()> {
         let model = self.model();
-        let (log, plainly) = ([shift], [Shift { table: None, ..shift }]);
+        let (log, plainly) = ([shift], plainly(shift));
+        let fresh = fresh_cells(&shift).filter(|_| shift.part.is_some());
         for (index, ws) in model.workbook.worksheets.iter().enumerate() {
             let own = ws.sheet_id == sheet;
             for (row, col, cell) in ws.sheet_data.cells() {
-                if cell.get_formula().is_none() {
+                if cell.get_formula().is_none() || (own && fresh.is_some_and(|f| f.contains((row - 1) as u32, (col - 1) as u32))) {
                     continue;
                 }
                 let Ok(Some(text)) = model.get_cell_formula(index as u32, row, col) else { continue };
@@ -469,6 +602,7 @@ impl WorkbookBackend {
     }
 
     /// The new rows of a table get the formulas of its calculated columns, as in Excel.
+    /// The cells that already have something keep it.
     pub(super) fn fill_calculated(&mut self, b: &mut Batch, sheet: SheetId, first: u32, count: u32) -> EngineResult<()> {
         let index = self.sheet_index(sheet)?;
         for table in self.meta.tables.clone().iter().filter(|t| t.sheet == sheet) {
@@ -490,12 +624,151 @@ impl WorkbookBackend {
                 };
                 let Some((text, from)) = model else { continue };
                 for row in first..first + count {
+                    if !self.is_blank(sheet, row, col)? {
+                        continue;
+                    }
                     let input = translate(&text, i64::from(row) - i64::from(from), 0);
                     if self.write_input(b, index, ic_row(row), ic_col(col), &input).is_err() {
                         self.ic(b, |um| um.set_user_input(index, ic_row(row), ic_col(col), ""))?;
                     }
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn is_blank(&self, sheet: SheetId, row: u32, col: u32) -> EngineResult<bool> {
+        Ok(!matches!(self.worksheet(sheet)?.cell(ic_row(row), ic_col(col)).as_deref(), Some(cell) if !matches!(cell, Cell::EmptyCell { .. })))
+    }
+
+    /// After typing or pasting in some cells: a table takes them when they are right under it or
+    /// right beside it, as in Excel.
+    pub(super) fn grow_tables(&mut self, b: &mut Batch, sheet: SheetId, written: CellRange, pasted: bool) -> EngineResult<()> {
+        let grown = |t: &Table| {
+            let r = t.range;
+            let wide = r.c0 <= written.c0 && written.c1 <= r.c1;
+            let tall = r.r0 <= written.r0 && written.r1 <= r.r1;
+            if wide && !t.totals && (r.r0..=r.r1 + 1).contains(&written.r0) && written.r1 > r.r1 {
+                Some((written.r1 - r.r1, 0))
+            } else if tall && (r.c0..=r.c1 + 1).contains(&written.c0) && written.c1 > r.c1 {
+                Some((0, written.c1 - r.c1))
+            } else {
+                None
+            }
+        };
+        let Some((table, (rows, cols))) = self.meta.tables.iter().filter(|t| t.sheet == sheet).find_map(|t| Some((t.clone(), grown(t)?))) else { return Ok(()) };
+        let shift = Shift::of(Part::Grown { table: table.range, header: table.header, rows, cols });
+        let Some(fresh) = fresh_cells(&shift) else { return Ok(()) };
+        let meets = |r: &CellRange| r.r0 <= fresh.r1 && fresh.r0 <= r.r1 && r.c0 <= fresh.c1 && fresh.c0 <= r.c1;
+        let new = CellRange { r0: fresh.r0.max(written.r0), c0: fresh.c0.max(written.c0), ..written };
+        let mut empty = true;
+        for row in new.r0..=new.r1 {
+            for col in new.c0..=new.c1 {
+                empty = empty && self.is_blank(sheet, row, col)?;
+            }
+        }
+        let merged = self.worksheet(sheet)?.merged_cells.iter().any(|m| {
+            meets(&CellRange { r0: (m.row - 1) as u32, c0: (m.column - 1) as u32, r1: (m.last_row() - 1) as u32, c1: (m.last_column() - 1) as u32 })
+        });
+        if empty || merged || self.meta.tables.iter().any(|t| t.sheet == sheet && meets(&t.range)) || self.pivots(sheet).iter().any(meets) {
+            return Ok(());
+        }
+
+        let (repair, tables, named) = self.plan_tables(sheet, shift)?;
+        let mut fates = Fates::default();
+        fates.insert(&self.worksheet(sheet)?.name, Fate { log: vec![shift], ..Fate::default() });
+        self.follow_references(b, sheet, shift, &fates)?;
+        self.shift_names(b, sheet, shift)?;
+        self.shift_meta(sheet, shift);
+        self.meta.tables = tables;
+        for (id, formulas) in named {
+            self.extra_mut(id).named = formulas;
+        }
+        if rows > 0 {
+            self.format_new_rows(b, &table, fresh, pasted.then_some(written))?;
+            self.fill_calculated(b, sheet, fresh.r0, rows)?;
+        } else {
+            self.name_new_columns(b, &table, fresh)?;
+        }
+        // At the end: undoing goes the other way round.
+        if let Some(repair) = repair {
+            self.repair(&repair, false)?;
+            b.repairs.push(repair);
+        }
+        b.data(sheet);
+        b.scope.info.insert(sheet);
+        Ok(())
+    }
+
+    /// The new rows look like the ones before them, when most of those look the same. Something that
+    /// was pasted keeps its own format.
+    fn format_new_rows(&mut self, b: &mut Batch, table: &Table, fresh: CellRange, pasted: Option<CellRange>) -> EngineResult<()> {
+        let index = self.sheet_index(table.sheet)?;
+        let (first, last) = table.data();
+        let rows = first.max((last + 1).saturating_sub(5))..=last;
+        let base = self.base_style.clone();
+        let mut like = Vec::new();
+        for col in fresh.c0..=fresh.c1 {
+            let styles: Vec<_> = rows.clone().filter_map(|row| self.model().get_style_for_cell(index, ic_row(row), ic_col(col)).ok()).collect();
+            let mut style = base.clone();
+            // The one that more than half of them have.
+            macro_rules! most {
+                ($($part:ident),*) => {$(
+                    if let Some(s) = styles.iter().find(|s| styles.iter().filter(|o| o.$part == s.$part).count() * 2 > styles.len()) {
+                        style.$part = s.$part.clone();
+                    }
+                )*};
+            }
+            most!(num_fmt, font, fill, border, alignment);
+            like.push(style);
+        }
+        if like.iter().all(|s| *s == base) {
+            return Ok(());
+        }
+        self.write_styles(b, index, fresh, |row, col, style| {
+            let own = pasted.is_some_and(|p| p.contains(row, col));
+            let Some(new) = like.get((col - fresh.c0) as usize) else { return Ok(()) };
+            macro_rules! take {
+                ($($part:ident),*) => {$(
+                    if new.$part != base.$part && !(own && style.$part != base.$part) {
+                        style.$part = new.$part.clone();
+                    }
+                )*};
+            }
+            take!(num_fmt, font, fill, border, alignment);
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// The names of the new columns are what their headers show, or `Columna1`.
+    fn name_new_columns(&mut self, b: &mut Batch, table: &Table, fresh: CellRange) -> EngineResult<()> {
+        if !table.header {
+            return Ok(());
+        }
+        let index = self.sheet_index(table.sheet)?;
+        let mut names = table.columns.clone();
+        for col in fresh.c0..=fresh.c1 {
+            let (row, ic) = (ic_row(fresh.r0), ic_col(col));
+            let ws = self.worksheet(table.sheet)?;
+            let is_text = matches!(ws.cell(row, ic).as_deref(), Some(Cell::SharedString { .. }));
+            let shown = self.value_display(ws, row, ic).1;
+            let taken = |name: &str| names.iter().any(|n| n.to_lowercase() == name.to_lowercase());
+            let name = if shown.is_empty() {
+                new_column(&mut names.iter().map(|n| n.to_lowercase()).collect())
+            } else if taken(&shown) {
+                (2..).map(|n| format!("{shown}{n}")).find(|n| !taken(n)).unwrap_or_default()
+            } else {
+                shown.clone()
+            };
+            if name != shown || !is_text {
+                let input = self.retype(&super::display::RawValue::Text(name.as_str().into()));
+                self.write_raw(b, index, row, ic, &input)?;
+            }
+            names.push(name);
+        }
+        if let Some(t) = Arc::make_mut(&mut self.meta.tables).iter_mut().find(|t| t.name == table.name) {
+            t.columns = names;
         }
         Ok(())
     }
@@ -539,6 +812,30 @@ mod tests {
         assert_eq!(at("[[#Headers],[#Data],[Total]]").as_deref(), Some("D3:D10"));
         assert_eq!(at("[[#This Row],[Total]]").as_deref(), Some("D6"));
         assert_eq!(at("[Otra]"), None);
+    }
+
+    #[test]
+    fn references_are_written_as_excel_does() {
+        let tables = [table()];
+        for (typed, file, seen) in [
+            ("=ROWS(ventas)", "=ROWS(Ventas[])", "=ROWS(Ventas)"),
+            ("=ROWS(Ventas[])", "=ROWS(Ventas[])", "=ROWS(Ventas)"),
+            ("=SUM(Ventas[[total]])", "=SUM(Ventas[Total])", "=SUM(Ventas[Total])"),
+            ("=SUM(Ventas[ [#all] , [UDS '[X']] ])", "=SUM(Ventas[[#All],[Uds '[x']]])", "=SUM(Ventas[[#All],[Uds '[x']]])"),
+            ("=SUM(Ventas[[#Data],[#Headers],[Fecha]:[Total]])", "=SUM(Ventas[[#Headers],[#Data],[Fecha]:[Total]])", "=SUM(Ventas[[#Headers],[#Data],[Fecha]:[Total]])"),
+            ("=[@Total]*Ventas[@[uds '[x']]]", "=Ventas[[#This Row],[Total]]*Ventas[[#This Row],[Uds '[x']]]", "=[@Total]*[@[Uds '[x']]]"),
+            ("=SUM([@])+SUM([Total])", "=SUM(Ventas[#This Row])+SUM(Ventas[Total])", "=SUM([@])+SUM(Ventas[Total])"),
+            ("=SUM(Ventas[@[Fecha]:[Total]])", "=SUM(Ventas[[#This Row],[Fecha]:[Total]])", "=SUM([@[Fecha]:[Total]])"),
+            ("=\"Ventas[@Total]\"&Otra[@Total]&[1]Hoja!A1", "=\"Ventas[@Total]\"&Otra[@Total]&[1]Hoja!A1", "=\"Ventas[@Total]\"&Otra[@Total]&[1]Hoja!A1"),
+        ] {
+            let written = canonical(typed, &tables, Some("Ventas")).unwrap_or_else(|| typed.to_string());
+            assert_eq!(written, file);
+            if !typed.contains("Otra") {
+                assert_eq!(shown(&written, Some("Ventas")), seen);
+                assert_eq!(canonical(seen, &tables, Some("Ventas")).unwrap_or_else(|| seen.to_string()), file);
+            }
+        }
+        assert_eq!(shown("=Ventas[[#This Row],[Total]]", None), "=Ventas[@Total]");
     }
 
     #[test]

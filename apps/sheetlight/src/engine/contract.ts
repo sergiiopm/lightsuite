@@ -366,6 +366,8 @@ export interface Region {
   readonly thousands: string;
   readonly dateOrder: "dmy" | "mdy" | "ymd";
   readonly dateSeparator: string;
+  /** Of the built-in currency formats. The euro, after the number, when it is not said. */
+  readonly currency?: { readonly symbol: string; readonly before: boolean };
 }
 
 /** The one of the engine until `setRegion` is called. */

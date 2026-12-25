@@ -46,7 +46,7 @@ fn a_formula_typed_for_its_row_can_be_copied() {
     let sheet = info.sheets[0].id;
     actor.set(info.doc, sheet, 4, 9, "=Pedidos[@Unidades]*2");
     let input = actor.cell(info.doc, sheet, 4, 9).input;
-    assert_eq!(input, "=$D5*2");
+    assert_eq!(input, "=Pedidos[@Unidades]*2");
 }
 
 #[test]
@@ -85,15 +85,15 @@ fn totals_follow_their_table() {
         CellValue::Number { value } => value,
         other => panic!("{other:?}"),
     };
-    assert_eq!(formula(21, 3), "=SUBTOTAL(109,$D$2:$D$21)");
+    assert_eq!(formula(21, 3), "=SUBTOTAL(109,Pedidos[Unidades])");
     let total = number(21, 3);
     let insert = |index: u32| EngineOp::InsertRows { sheet, index, count: 1 };
 
     // Just before the totals, and just after the header.
     actor.apply(info.doc, vec![insert(21)]).unwrap();
-    assert_eq!(formula(22, 3), "=SUBTOTAL(109,$D$2:$D$22)");
+    assert_eq!(formula(22, 3), "=SUBTOTAL(109,Pedidos[Unidades])");
     actor.apply(info.doc, vec![insert(1)]).unwrap();
-    assert_eq!(formula(23, 3), "=SUBTOTAL(109,$D$2:$D$23)");
+    assert_eq!(formula(23, 3), "=SUBTOTAL(109,Pedidos[Unidades])");
     actor.set(info.doc, sheet, 22, 3, "1000");
     actor.set(info.doc, sheet, 1, 3, "500");
     assert_eq!(number(23, 3), total + 1500.0);
@@ -110,10 +110,10 @@ fn totals_follow_their_table() {
     for _ in 0..5 {
         actor.undo(info.doc);
     }
-    assert_eq!(formula(21, 3), "=SUBTOTAL(109,$D$2:$D$21)");
+    assert_eq!(formula(21, 3), "=SUBTOTAL(109,Pedidos[Unidades])");
     actor.redo(info.doc);
     actor.redo(info.doc);
-    assert_eq!(formula(23, 3), "=SUBTOTAL(109,$D$2:$D$23)");
+    assert_eq!(formula(23, 3), "=SUBTOTAL(109,Pedidos[Unidades])");
 }
 
 /// A total typed over leaves Excel without the file when the table still says the old one.
@@ -159,7 +159,6 @@ fn new_rows_of_a_table_are_calculated() {
     assert_eq!(formula(35, 5), "");
     actor.redo(info.doc);
     assert_eq!(formula(34, 5), amount);
-    assert!(amount.contains("35"), "{amount}");
     // A range that is all the data of the table grows with it, and one that is not does not.
     assert_eq!(formula(38, 1), "=SUM(D4:D35)");
     actor.set(info.doc, sheet, 38, 8, "=SUM(D5:D35)");
