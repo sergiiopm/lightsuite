@@ -44,6 +44,7 @@ const ENGLISH: ReadonlyArray<readonly [es: string, en: string]> = [
   ["Todavía no disponible: {e}.", "Not available yet: {e}."],
   ["No hay ningún filtro activo en la hoja.", "The sheet has no active filter."],
   ["La hoja no tiene filtro.", "The sheet has no filter."],
+  ["La imagen no está en el libro.", "The picture is not in the workbook."],
   ["La tabla no tiene filtro.", "The table has no filter."],
   ["La celda no está en una tabla con encabezados.", "The cell is not in a table with headers."],
   ["La columna está fuera del rango filtrado.", "The column is outside the filtered range."],

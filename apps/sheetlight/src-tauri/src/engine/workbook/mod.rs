@@ -121,6 +121,8 @@ pub struct SheetExtra {
     pub is_copy: bool,
     /// Rows and columns inserted and deleted since the file was opened.
     pub log: Vec<Shift>,
+    /// Pictures of the file.
+    pub pictures: Vec<PictureSpec>,
     /// Ids of the charts of the original sheet, in its order.
     pub file_charts: Vec<ChartId>,
     /// Charts edited by the user, not just moved along with the cells.
@@ -300,6 +302,11 @@ impl WorkbookBackend {
                 extra.charts.push(spec);
             }
         }
+        for (sheet, picture) in &original.pictures {
+            if let Some(extra) = extras.get_mut(*sheet) {
+                extra.pictures.push(picture.clone());
+            }
+        }
         let mut backend = Self::from_model(model, extras);
         backend.different_results = different;
         backend.read_tables(pkg);
@@ -408,6 +415,10 @@ impl WorkbookBackend {
     fn render_style_id_for(&self, style: &Style, nf_color: Option<&'static str>) -> StyleId {
         let cell_style = styles::to_cell_style(style, &self.base_style, &self.model().workbook.theme, nf_color);
         self.styles.borrow_mut().intern(cell_style)
+    }
+
+    pub fn pictures(&self, sheet: SheetId) -> Vec<PictureSpec> {
+        self.extra(sheet).map(|e| e.pictures.clone()).unwrap_or_default()
     }
 
     pub fn charts(&self, sheet: SheetId) -> Vec<ChartSpec> {

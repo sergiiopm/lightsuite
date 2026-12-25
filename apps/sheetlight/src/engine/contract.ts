@@ -305,6 +305,22 @@ export interface ChartAnchor {
   readonly to: CellAddress & { readonly dx: number; readonly dy: number };
 }
 
+/** A picture of the file. It is shown where it is, and nothing else. */
+export interface PictureSpec {
+  /** Its part in the package, for `getPicture`. */
+  readonly part: string;
+  readonly anchor: ChartAnchor;
+  /** CSS px at 100% zoom, for the ones that do not end in a cell. */
+  readonly size: readonly [number, number] | null;
+  /** What is cut from each side: left, top, right and bottom, from 0 to 1. */
+  readonly crop: readonly [number, number, number, number];
+  /** Degrees, clockwise. */
+  readonly rotation: number;
+  /** Sideways and upside down. */
+  readonly flip: readonly [boolean, boolean];
+  readonly description: string;
+}
+
 export interface ChartSpec {
   readonly id: ChartId;
   readonly sheet: SheetId;
@@ -686,6 +702,9 @@ export interface WorkbookEngine {
   /** `row` is that of the header of the filter. */
   getFilterValues(doc: DocumentId, sheet: SheetId, row: number, col: number, limit: number): Promise<FilterValue[]>;
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]>;
+  /** From the one at the back to the one in front. */
+  getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]>;
+  getPicture(doc: DocumentId, part: string): Promise<ArrayBuffer>;
 
   // mutations
   apply(doc: DocumentId, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult>;

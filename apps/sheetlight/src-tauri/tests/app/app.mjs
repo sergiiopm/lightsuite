@@ -201,6 +201,26 @@ const tests = {
     assert.match(await checked.first().textContent(), /Norte/);
   },
 
+  async "the pictures of a workbook are seen, and go with their cells"({ start, file }) {
+    await cp(path.join(workbooks, "09-images-shapes.xlsx"), file("fotos.xlsx"));
+    const app = await start(file("fotos.xlsx"));
+    await app.opened("fotos.xlsx");
+    const drawn = () => app.page.locator(".sl-pictures img").evaluateAll((all) => all.map((one) => one.naturalWidth > 0));
+    await until(async () => String(await drawn()) === "true,true", "they are not drawn");
+    if (process.env.SHOTS) await app.page.screenshot({ path: path.join(process.env.SHOTS, "pictures.png") });
+    const top = () => app.page.locator(".sl-pictures > div").first().evaluate((one) => one.getBoundingClientRect().top);
+    const before = await top();
+    // The one below is typed in through the picture.
+    await app.page.locator(".sl-pictures > div").first().evaluate((one) => {
+      const box = one.getBoundingClientRect();
+      if (document.elementFromPoint(box.x + 5, box.y + 5)?.closest(".sl-pictures")) throw new Error("it takes the pointer");
+    });
+    await app.go("A1:A2");
+    await app.keys.press("Shift+Space");
+    await app.keys.press("Control+Shift+Equal");
+    await until(async () => (await top()) > before + 20, "it did not move");
+  },
+
   async "H4 what Excel copies keeps its values, and goes back to it with them"({ start, file }) {
     const app = await start();
     const example = (name) => readFile(path.join(tauri, "tests/clipboard", name), "utf8");

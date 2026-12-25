@@ -176,6 +176,17 @@ pub async fn engine_get_charts(engine: State<'_, Engine>, doc: DocumentId, sheet
 }
 
 #[tauri::command]
+pub async fn engine_get_pictures(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<PictureSpec>> {
+    engine.call(move |s| s.pictures(doc, sheet)).await
+}
+
+/// The bytes of a picture, as they are in the file.
+#[tauri::command]
+pub async fn engine_get_picture(engine: State<'_, Engine>, doc: DocumentId, part: String) -> EngineResult<Response> {
+    engine.call(move |s| s.picture(doc, &part)).await.map(Response::new)
+}
+
+#[tauri::command]
 pub async fn engine_apply(engine: State<'_, Engine>, doc: DocumentId, ops: Vec<EngineOp>) -> EngineResult<ApplyResult> {
     engine.call(move |s| s.apply(doc, &ops)).await
 }

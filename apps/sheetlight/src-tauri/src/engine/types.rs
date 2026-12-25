@@ -417,6 +417,35 @@ pub struct ChartSpec {
     pub from_file: bool,
 }
 
+/// A picture of the file. It is shown where it is, and nothing else.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PictureSpec {
+    /// Its part in the package.
+    pub part: String,
+    pub anchor: ChartAnchor,
+    /// CSS px, for the ones that do not end in a cell.
+    pub size: Option<(f64, f64)>,
+    /// What is cut from each side: left, top, right and bottom, from 0 to 1.
+    pub crop: [f64; 4],
+    /// Degrees, clockwise.
+    pub rotation: f64,
+    pub flip: (bool, bool),
+    /// The alternative text.
+    pub description: String,
+    /// What it does when its cells move.
+    #[serde(skip)]
+    pub follows: Follows,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Follows {
+    /// Moves and changes its size with them.
+    Both,
+    Moves,
+    Nothing,
+}
+
 /// Chart with id but without `fromFile` (as sent by `updateChart`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChartUpdate {

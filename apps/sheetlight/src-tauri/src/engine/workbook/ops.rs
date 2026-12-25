@@ -32,6 +32,36 @@ pub(crate) fn runs(indices: &[u32]) -> Vec<(u32, u32)> {
     out
 }
 
+/// As the file will have it, see `Rewriter::move_anchor`.
+fn move_picture(picture: &mut PictureSpec, shift: &Shift) {
+    if picture.follows == Follows::Nothing {
+        return;
+    }
+    let edge = |at: u32| {
+        if at < shift.index {
+            (at, true)
+        } else if shift.insert {
+            (at + shift.count, true)
+        } else if at < shift.index + shift.count {
+            (shift.index, false)
+        } else {
+            (at - shift.count, true)
+        }
+    };
+    let ChartAnchor { from, to } = &mut picture.anchor;
+    let sides = if shift.axis == Axis::Row { [(&mut from.row, &mut from.dy), (&mut to.row, &mut to.dy)] } else { [(&mut from.col, &mut from.dx), (&mut to.col, &mut to.dx)] };
+    let [(first, first_gap), (last, last_gap)] = sides;
+    let (start, alive) = edge(*first);
+    let (end, end_alive) = if picture.follows == Follows::Both { edge(*last) } else { ((*last + start).saturating_sub(*first), true) };
+    if !alive {
+        *first_gap = 0.0;
+    }
+    if !end_alive {
+        *last_gap = 0.0;
+    }
+    (*first, *last) = (start, end);
+}
+
 fn grow(bounds: &mut Option<CellRange>, cell: &CellInput) {
     let r = bounds.unwrap_or(CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col });
     *bounds = Some(CellRange { r0: r.r0.min(cell.row), c0: r.c0.min(cell.col), r1: r.r1.max(cell.row), c1: r.c1.max(cell.col) });
@@ -772,6 +802,9 @@ impl WorkbookBackend {
             filter.range.r1 = filter.range.r1.max(filter.range.r0 + 1);
             stays
         });
+        for picture in &mut extra.pictures {
+            move_picture(picture, &whole);
+        }
         for chart in &mut extra.charts {
             let anchor = &mut chart.draft.anchor;
             if axis == Axis::Row {

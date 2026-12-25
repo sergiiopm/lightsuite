@@ -26,6 +26,15 @@ pub fn parse_error() -> EngineError {
     EngineError::new(EngineErrorCode::Parse, "El archivo no es un libro de Excel válido o está dañado.")
 }
 
+/// One part of a package, without reading the others. `None` when it is not there or is larger than `limit`.
+pub fn read_part(bytes: &[u8], path: &str, limit: u64) -> Option<Vec<u8>> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let name = archive.file_names().find(|n| n.trim_start_matches('/') == path)?.to_string();
+    let mut data = Vec::new();
+    archive.by_name(&name).ok()?.take(limit + 1).read_to_end(&mut data).ok()?;
+    (data.len() as u64 <= limit).then_some(data)
+}
+
 /// All entries of a zip package, in their original order. Entries nobody
 /// changes are written back exactly as they were compressed.
 #[derive(Debug, Default, Clone)]

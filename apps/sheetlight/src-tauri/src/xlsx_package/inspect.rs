@@ -157,7 +157,11 @@ pub fn scan(package: &Package) -> OriginalPackage {
                     }
                     counts.add(FidelityFeature::Charts, OnSave::Preserved, 1);
                 }
-                AnchorKind::Image => counts.add(FidelityFeature::Images, OnSave::Preserved, 1),
+                AnchorKind::Image => {
+                    let picture = drawing::picture(&dxml, anchor, |id| drels.iter().find(|r| r.id == id && !r.external).map(|r| package::resolve_target(&part, &r.target)));
+                    out.pictures.extend(picture.map(|p| (index, p)));
+                    counts.add(FidelityFeature::Images, OnSave::Preserved, 1);
+                }
                 AnchorKind::Shape | AnchorKind::Other => counts.add(FidelityFeature::Shapes, OnSave::Preserved, 1),
                 // Counted in the sheet.
                 AnchorKind::Slicer => {}

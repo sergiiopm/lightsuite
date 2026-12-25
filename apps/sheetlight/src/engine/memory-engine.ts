@@ -12,6 +12,7 @@ import {
   type CellStyle,
   type CellValue,
   type ChartSpec,
+  type PictureSpec,
   type ClipboardData,
   type DocumentInfo,
   type EngineEvent,
@@ -384,6 +385,14 @@ export class MemoryEngine implements WorkbookEngine {
 
   async getFilterValues(): Promise<FilterValue[]> {
     return [];
+  }
+
+  async getPictures(): Promise<PictureSpec[]> {
+    return [];
+  }
+
+  async getPicture(): Promise<ArrayBuffer> {
+    return new ArrayBuffer(0);
   }
 
   async getCharts(): Promise<ChartSpec[]> {

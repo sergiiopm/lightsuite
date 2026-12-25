@@ -562,6 +562,22 @@ impl EngineState {
         }
     }
 
+    pub fn pictures(&self, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<PictureSpec>> {
+        match &self.doc(doc)?.backend {
+            Backend::Workbook(wb) => Ok(wb.pictures(sheet)),
+            Backend::Other(_) => Ok(Vec::new()),
+        }
+    }
+
+    /// The file with a picture of the document.
+    pub fn picture(&self, doc: DocumentId, part: &str) -> EngineResult<Vec<u8>> {
+        const LARGEST: u64 = 256 << 20;
+        let original = self.doc(doc)?.original.as_ref().filter(|o| o.pictures.iter().any(|(_, p)| p.part == part));
+        original
+            .and_then(|o| xlsx_package::package::read_part(&o.bytes, part, LARGEST))
+            .ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, "La imagen no está en el libro."))
+    }
+
     // ----- mutations -----------------------------------------------------------
 
     fn finish(&mut self, id: DocumentId, outcome: ApplyOutcome, started: Instant, changed: bool) -> EngineResult<ApplyResult> {

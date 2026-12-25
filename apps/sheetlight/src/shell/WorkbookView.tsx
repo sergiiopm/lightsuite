@@ -8,6 +8,7 @@ import { openFilterMenu } from "@/hooks/actions/data-actions";
 import { useStore } from "@/hooks/store";
 import { useSettings } from "@/hooks/use-settings";
 import type { WorkbookSession } from "@/hooks/workbook-session";
+import { PictureLayer } from "@/pictures/PictureLayer";
 import { Button, IconButton } from "@/ui";
 import { useController } from "./context";
 
@@ -73,6 +74,7 @@ export function WorkbookView({ session }: { session: WorkbookSession }) {
           onViewportChange={(view) => session.setViewport(view)}
         />
         <CellEditor session={editor} grid={grid} defaultFontFamily={defaultFont.family} defaultFontSizePt={defaultFont.size} />
+        <PictureLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} />
         {ChartLayer && <ChartLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} apply={(ops) => controller.manager.apply(session, ops)} />}
       </div>
     </main>
