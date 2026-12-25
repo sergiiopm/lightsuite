@@ -39,11 +39,13 @@ the symbol, merge, object, find and crop panels open.
 - **15, locked fields.** `refresh` in `insert/fields.ts` reads `w:fldLock` from the `raw` of the field, or from the `fieldStart` of the
   contents, so nothing is needed from the engine. A locked caption still counts for the ones after it.
 - **16 and 18.** "más atrás" and "más adelante", and a number only loses its last dot.
-- **4, notes of merged letters.** `mergeAll` writes `footnotePr` and `endnotePr` in each section. **It does nothing until the engine saves them**,
-  see Requests.
+- **4, notes of merged letters.** `mergeAll` writes `footnotes` and `endnotes` in each section, with `restart: "eachSect"`, and the endnotes at the end
+  of the section in the settings. A letter with several sections gives each one a `start` after the notes of the one before.
+  Opened in Word with two letters of two sections, the notes are 1, 2, 3 in both.
 
 ## Not checked, and gaps
-- The fixes of the findings above have tests but have not been opened in Word again.
+- Of the findings above, only the 4 has been opened in Word again. The others have tests.
+- In a letter with several sections, Word prints the endnotes at the end of each section and not of the letter.
 - The application was tested in Chromium with the browser backend, not in the Windows package.
 - `IF`, `NEXT` and `ADDRESSBLOCK` merge fields are kept as they are. Old .xls files are refused with an explanation.
 
@@ -56,10 +58,6 @@ the symbol, merge, object, find and crop panels open.
   Exact change, in the core: `.dl-del{color:var(--dl-deletion,#b42318)}` and `.dl-ins{color:var(--dl-insertion,#0b6b4f)}`, and the same split for
   `.dl-mark-del::after` and `.dl-mark-ins::after`. In `src/shell/shell.css` line 22, `--dl-insertion: var(--ins); --dl-deletion: var(--del);` instead of
   `--dl-change`, and in line 190, for paper and print, `--dl-insertion: #0b6b4f; --dl-deletion: #b3261e;`.
-- **Docx and layout, numbers of notes (finding 4).** `mergeAll` already writes this in `Section`, both optional, with the names of `pageNumbers`:
-  `footnotePr?: { restart?: "continuous" | "eachSect" | "eachPage"; start?: number; format?: string }` and the same for `endnotePr`.
-  They are `w:numRestart`, `w:numStart` and `w:numFmt` of the `w:footnotePr` and `w:endnotePr` of `w:sectPr`. A letter with several sections gives the
-  second one a `start` after the notes of the first. With other names, change `noteNumbers` in `merge/merge.ts`. The layout has to number with them too.
-- **Docx, place of the endnotes.** All the endnotes of merged letters print together at the end. It needs `w:pos w:val="sectEnd"` in the
-  `w:endnotePr` of the settings.
+- **Layout.** Number the notes with `Section.footnotes` and `endnotes` (`restart`, `start`, `format`), and place the endnotes with
+  `settings.endnotes.position`. If it does not, merged letters show other numbers on screen than in Word.
 - **Docx.** A style deleted with `setPart(state, tr, ["styles", "styles", id], undefined)` must also disappear from the saved file.

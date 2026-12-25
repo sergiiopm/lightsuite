@@ -1,6 +1,6 @@
 /** Builds the documents of a mailing from the open one. Works on the JSON, so nothing on the screen changes. */
 import { NO_NUMBERING, getResolver, isNumbered } from "@/editor/core";
-import type { DocumentParts, MarkJson, NodeJson, NumberingList } from "@/model/document";
+import type { DocumentParts, MarkJson, NodeJson, NumberingList, Section } from "@/model/document";
 import { parseField } from "../insert/fields";
 import { mergeText, type Lookup } from "./data";
 
@@ -101,29 +101,28 @@ export function mergeOne({ body, parts }: Letter, find: Lookup, language: string
   };
 }
 
-interface NoteNumbers { restart?: string; start?: number }
-type NotedSection = DocumentParts["sections"][string] & { footnotePr?: NoteNumbers; endnotePr?: NoteNumbers };
+type SectionNotes = Pick<Section, "footnotes" | "endnotes">;
 
 /**
  * Numbers of the notes for each section of a letter. Word can only start again at a section, so the
  * second section of a letter starts where the first one ended.
  */
-function noteNumbers(body: NodeJson, { sections, finalSectionId }: DocumentParts): Map<string, Pick<NotedSection, "footnotePr" | "endnotePr">> {
-  const result = new Map<string, Pick<NotedSection, "footnotePr" | "endnotePr">>();
-  const inside = { footnotePr: 0, endnotePr: 0 };
-  const before = { footnotePr: 0, endnotePr: 0 };
+function noteNumbers(body: NodeJson, { sections, settings, finalSectionId }: DocumentParts): Map<string, SectionNotes> {
+  const result = new Map<string, SectionNotes>();
+  const inside = { footnotes: 0, endnotes: 0 };
+  const before = { footnotes: 0, endnotes: 0 };
   const count = (node: NodeJson) => {
     // A note with its own mark takes no number.
-    if ((node.type === "footnoteRef" || node.type === "endnoteRef") && node.attrs?.customMark == null) inside[node.type === "footnoteRef" ? "footnotePr" : "endnotePr"] += 1;
+    if ((node.type === "footnoteRef" || node.type === "endnoteRef") && node.attrs?.customMark == null) inside[node.type === "footnoteRef" ? "footnotes" : "endnotes"] += 1;
     node.content?.forEach(count);
   };
   const close = (id: string) => {
-    const section = sections[id] as NotedSection;
-    const own: Pick<NotedSection, "footnotePr" | "endnotePr"> = {};
-    for (const kind of ["footnotePr", "endnotePr"] as const) {
-      const given = section[kind];
-      const isOwn = given?.restart === "eachSect" || given?.restart === "eachPage";
-      if (!isOwn) own[kind] = { ...given, restart: "eachSect", start: (given?.start ?? 1) + before[kind] };
+    const own: SectionNotes = {};
+    for (const kind of ["footnotes", "endnotes"] as const) {
+      const { position: _, ...general } = settings[kind] ?? {};
+      const given = { ...general, ...sections[id][kind] };
+      const isOwn = given.restart === "eachSect" || given.restart === "eachPage";
+      if (!isOwn) own[kind] = { ...given, restart: "eachSect", start: (given.start ?? 1) + before[kind] };
       before[kind] = isOwn ? 0 : before[kind] + inside[kind];
       inside[kind] = 0;
     }
@@ -140,7 +139,10 @@ function noteNumbers(body: NodeJson, { sections, finalSectionId }: DocumentParts
 /** All the letters one after another. Each starts on a new page and counts its pages, notes and lists from one. */
 export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], language: string): Letter {
   const resolver = getResolver(parts);
-  const result: DocumentParts = { ...parts, comments: {}, sections: {}, stories: { ...parts.stories }, footnotes: {}, endnotes: {}, numbering: { lists: { ...parts.numbering.lists } } };
+  const result: DocumentParts = { ...parts, comments: {},
+    // The endnotes of a letter go with it, not after the last one.
+    settings: { ...parts.settings, endnotes: { ...parts.settings.endnotes, position: "sectEnd" } },
+    sections: {}, stories: { ...parts.stories }, footnotes: {}, endnotes: {}, numbering: { lists: { ...parts.numbering.lists } } };
   const content: NodeJson[] = [];
   const order: string[] = [];
   body.content?.forEach((node) => { if (node.attrs?.sectionId) order.push(String(node.attrs.sectionId)); });
