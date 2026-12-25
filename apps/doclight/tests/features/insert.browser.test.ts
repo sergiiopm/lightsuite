@@ -3,7 +3,7 @@ import { openFeatures, type FeaturePage } from "./session";
 
 let f: FeaturePage;
 beforeAll(async () => { f = await openFeatures({ width: 1280, height: 860 }); }, 90_000);
-afterAll(() => f?.close());
+afterAll(() => f?.close(), 40_000);
 const press = (key: string) => f.page.keyboard.press(key);
 const type = (text: string) => f.page.keyboard.type(text);
 const run = (id: string) => f.page.evaluate((command) => void window.h.run(command), id);

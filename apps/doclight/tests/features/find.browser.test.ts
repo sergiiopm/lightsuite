@@ -3,7 +3,7 @@ import { openFeatures, type FeaturePage } from "./session";
 
 let f: FeaturePage;
 beforeAll(async () => { f = await openFeatures({ width: 1200, height: 760 }); }, 90_000);
-afterAll(() => f?.close());
+afterAll(() => f?.close(), 40_000);
 const press = (key: string) => f.page.keyboard.press(key);
 const status = () => f.page.locator(".fx-find-box span").innerText();
 const selected = () => f.page.evaluate(() => {

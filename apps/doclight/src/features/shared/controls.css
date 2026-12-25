@@ -20,7 +20,6 @@
 .fx-swatches button { height: 24px; border: 0; padding: 0; border-radius: 4px; cursor: pointer; box-shadow: inset 0 0 0 1px rgb(128 128 128 / .3); }
 .fx-swatches button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--pop), 0 0 0 2px var(--ink); }
 .fx-preview { overflow: hidden; background: var(--paper); box-shadow: inset 0 0 0 1px var(--hair); border-radius: 5px; position: relative; }
-.fx-preview .ProseMirror { outline: none; transform-origin: 0 0; pointer-events: none; }
 .fx-list { overflow: auto; scrollbar-width: thin; box-shadow: inset 0 0 0 1px var(--hair); border-radius: 5px; padding: 4px; background: var(--paper); }
 .fx-list > button {
   display: block; width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; padding: 6px 9px; border-radius: 4px; cursor: pointer;
@@ -37,3 +36,4 @@
   .fx-tabs button:hover { color: var(--ink); }
 }
 .fx-tab { display: flex; flex-direction: column; gap: 18px; min-height: 372px; }
+.ui-dialog-foot > .ui-check { align-self: center; margin-right: 8px; }

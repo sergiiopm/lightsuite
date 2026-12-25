@@ -3,7 +3,7 @@ import { openFeatures, type FeaturePage } from "./session";
 
 let f: FeaturePage;
 beforeAll(async () => { f = await openFeatures(); }, 90_000);
-afterAll(() => f?.close());
+afterAll(() => f?.close(), 40_000);
 
 const notes = () => f.page.locator(".fx-note");
 const press = (key: string) => f.page.keyboard.press(key);
