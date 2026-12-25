@@ -3,7 +3,7 @@ import { TableMap } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import {
   acceptAllChanges, acceptAtSelection, acceptChange, addColumn, addComment, addRow, backspace, blocksToText, deleteForward, deleteRow, enter, getChanges,
-  getDocumentCounts, goToChange, mergeCells, rejectAllChanges, rejectChange, setParagraph, setParagraphStyle, setRun,
+  getDocumentCounts, getParts, goToChange, mergeCells, rejectAllChanges, rejectChange, setParagraph, setParagraphStyle, setRun,
   insertColumnBreak, insertNote, insertPageBreak, insertSectionBreak, setTrackChanges, toggleList, toggleRun,
 } from "@/editor/core";
 import type { NodeJson } from "@/model/document";
@@ -385,6 +385,23 @@ describe("changes made in Word", () => {
         editor.cursor("two").run(command);
         expect(shown(editor)).toEqual([on && command === enter ? "one+¶~" : expect.stringMatching(/^one(\+¶)?~$/), "two-¶~"]);
       }
+    }
+  });
+
+  it("a picture keeps the letters of its paragraph when the join is settled, as Word does", () => {
+    for (const [change, settle] of [["deletion", acceptAllChanges], ["insertion", rejectAllChanges]] as const) {
+      const image = { type: "image", attrs: { mediaId: "a", width: 9, height: 9 }, marks: [{ type: "italic", attrs: { on: true } }] };
+      const editor = tracked(
+        p([t("one "), image as never], { styleId: "Title", change: { [change]: { id: "7", author: "Luis" } } }), p([t("two"), image as never], { styleId: "Heading2" }),
+      );
+      const { styles } = getParts(editor.state).styles;
+      editor.undoable(() => editor.run(settle));
+      const [line] = editor.state.doc.children;
+      expect(line.attrs.styleId).toBe("Heading2");
+      const formats = line.children.map((node) => Object.fromEntries(node.marks.map((mark) => [mark.type.name, mark.attrs.value ?? mark.attrs.on ?? mark.attrs.name])));
+      expect(formats[1].size).toBe(styles.Title.run!.size);
+      expect(formats[1].italic).toBe(true);
+      expect(formats.filter((_, index) => index !== 1).every((format) => !("size" in format))).toBe(true);
     }
   });
 
