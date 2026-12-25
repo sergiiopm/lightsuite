@@ -12,7 +12,7 @@ Scope: `apps/doclight/src/editor/core/**` and `apps/doclight/tests/editor/**`. N
 
 ## Half done
 
-- `tests/editor/browser/behavior.test.ts` is **not committed**. It runs in headless Chromium. It typechecks. The typing and tracked changes groups pass (10 of 10, three runs in a row), including IME composition with and without tracking.
+- `tests/editor/browser/behavior.test.ts` is committed with 3 known failures. It runs in headless Chromium. It typechecks. The typing and tracked changes groups pass (10 of 10, three runs in a row), including IME composition with and without tracking.
 - `src/editor/core/README.md` is not written.
 
 ## Known failures

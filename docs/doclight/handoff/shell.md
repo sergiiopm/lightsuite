@@ -10,7 +10,7 @@ State on 2026-12-25, 02:00. The app still runs the old editor: `App.tsx`, `src/c
 - `src/app/shortcuts.ts`: `formatShortcut` and `matchesShortcut` for "Mod+Shift+K".
 - `tests/app/i18n.test.ts` covers the three.
 
-## Half done, on disk and not committed
+## Half done
 Everything below passes `tsc` and has never been rendered or tested. Nothing imports it yet.
 - `src/ui/Button.tsx`: `Button`, `IconButton` (tooltip, pressed or mixed, caret).
 - `src/ui/Popover.tsx`: `Popover`, `Menu`, `MenuItem`, `MenuLabel`, `MenuSeparator`, over the native popover.

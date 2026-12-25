@@ -44,7 +44,7 @@ State on 2026-12-25, 01:56. Owner paths: `apps/doclight/src/layout/**`, `apps/do
 - **No automated tests**: there is no `*.test.ts` in `tests/layout`. `tests/layout/word.ts` (pairs paragraphs with
   Word's) is ready and unused by any test.
 - **`src/layout/README.md` is missing**. The task requires the decision record and the benchmark there.
-- `tests/layout/tools/` is uncommitted: working scripts copied from a temporary folder. `run.mjs <file.js>` works
+- `tests/layout/tools/` holds working scripts copied from a temporary folder. `run.mjs <file.js>` works
   as is. In `fuzz.js` replace `SEED` with a number. `w2.mjs`, `dbg.mjs`, `lines.mjs` and `first.mjs` read the
   corpus converted to JSON from a `json/` folder next to them, which was not copied: create it with
   `docx2json in.docx out.json` (`crates/docx/src/bin/docx2json.rs`).

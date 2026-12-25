@@ -1,0 +1,9 @@
+# Test files must keep their exact bytes
+*.csv -text
+*.docx binary
+*.xlsx binary
+*.xls binary
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary

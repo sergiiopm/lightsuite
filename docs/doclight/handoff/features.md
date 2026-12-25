@@ -15,7 +15,7 @@ Equation logic, no interface yet, in `src/features/equation/`:
 Nothing. Everything else in the brief is not started: no `index.ts`, no `registerFeatures()`, no panel, no harness.
 
 ## Next steps, in order
-1. Read `handoff/shell.md`, `src/app/i18n.ts` and `src/ui/index.ts`. The primitives were still uncommitted at 02:00.
+1. Read `handoff/shell.md`, `src/app/i18n.ts` and `src/ui/index.ts`.
 2. `src/features/host.ts`: interface the shell implements (add media, media URL, open new document, save many files),
    with an in-memory default for the harness.
 3. Logic with vitest: margin note placement, comment and change collection cached per top-level block, CSV and XLSX
