@@ -79,9 +79,16 @@ intersections, `LOOKUP(2,1/(…))`, `UPPER("ß")` and dates of 1900.
 
 In [`FINDINGS.md`](../../apps/sheetlight/docs/qa/FINDINGS.md), "Open: results", with how each one is noticed.
 
-A formula with 20,000 nested parentheses overflows the stack of the parser. It is limited in Sheetlight
-(`xlsx_package/limits.rs`, branch `feat/sheetlight-review-fixes`), for what is typed and for files, with
-the limits of Excel, so the copy is not changed.
+A formula with 20,000 nested parentheses overflows the stack of the parser. The limit is in Sheetlight
+(`xlsx_package/limits.rs`, branch `feat/sheetlight-review-fixes`), which says why it refuses the file. A
+limit in the parser would turn the formula into an error. Two things were left:
+
+- Chains such as `----1` pass that limit up to 32 KB, and with 64 MB of stack about 32,000 levels
+  brought the app down, with the old engine and with ours. The stack is now 256 MB (`ENGINE_STACK`).
+- The engine wrote `2^3^2` as `(2^3)^2`, so a long chain of powers became nested parentheses. It is
+  corrected in the local branch `power-parentheses` of the clone, commit `f59f2990`, on top of
+  `sheetlight`. **To do:** publish it and change the `rev`. Until then `tests/hostile.rs` of the
+  fixes overflows with `1^1^1…` in a debug build, and not with the engine optimized.
 
 ## Speed
 
