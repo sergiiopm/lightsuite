@@ -134,13 +134,14 @@ export function Stage({ deck }: { deck: Deck }) {
   }, [deck]);
   const state = useDeck(({ current, slide, chosen, drawing }) => `${current}/${slide?.rev}/${drawing}/${chosen.map(({ id, nth }) => `${id}.${nth}`)}`, "");
   useEffect(() => live.current?.update(), [state]);
+  const damaged = useDeck(({ slide }) => slide?.damaged ?? false, false);
   const [w, h] = deck.size;
   return (
     <div className="show" onPointerDown={(event) => { if (event.target === event.currentTarget) deck.pick(null); }}>
       <div className="show-in" style={{ ["--ratio" as string]: w / h }}>
         <div className="show-live" ref={place} hidden={failed}><Marks deck={deck} /></div>
-        {failed && <p className="show-failed" style={{ aspectRatio: `${w} / ${h}` }}>{t("stage.failed")}</p>}
-        {deck.scripted ? <Compositions deck={deck} /> : <Notes deck={deck} />}
+        {failed && <p className="show-failed" style={{ aspectRatio: `${w} / ${h}` }}>{t(damaged ? "stage.damaged" : "stage.failed")}</p>}
+        {deck.scripted ? <Compositions deck={deck} /> : !damaged && <Notes deck={deck} />}
       </div>
     </div>
   );
@@ -221,21 +222,23 @@ function useDrawing(deck: Deck, id: number, rev: number | undefined, place: { re
   }, [deck, id, rev, near]);
   return html;
 }
+/** In the place of one that cannot be read. */
+const Broken = ({ size: [w, h] }: { size: readonly [number, number] }) => <span className="slide-broken" style={{ aspectRatio: `${w} / ${h}` }}>{t("stage.broken")}</span>;
 /** A slide in the place of its text. */
 export function Mini({ deck, id, name }: { deck: Deck; id: number; name: string }) {
-  const rev = useDeck(({ slides }) => slides.get(id)?.rev ?? 0, 0);
+  const { rev, damaged } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev ?? 0, damaged: slides.get(id)?.damaged ?? false }), { rev: 0, damaged: false });
   const place = useRef<HTMLSpanElement>(null);
   const html = useDrawing(deck, id, rev, place);
-  return <span className="mini" ref={place} role="img" aria-label={name}><Frame html={html} size={deck.size} /></span>;
+  return <span className="mini" ref={place} role="img" aria-label={damaged ? t("stage.damaged") : name}>{damaged ? <Broken size={deck.size} /> : <Frame html={html} size={deck.size} />}</span>;
 }
 function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: number; current: boolean }) {
-  const { rev, title, hidden } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, hidden: slides.get(id)?.hidden ?? false, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "", hidden: false });
+  const { rev, title, hidden, damaged } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, damaged: slides.get(id)?.damaged ?? false, hidden: slides.get(id)?.hidden ?? false, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "", hidden: false, damaged: false });
   const place = useRef<HTMLButtonElement>(null);
   const html = useDrawing(deck, id, rev, place);
   return (
     <li className="thumb">
-      <button ref={place} onPointerDown={(event) => takeSlide(deck, id, event)} type="button" data-hidden={hidden || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${title || t("app.untitled")}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`} onClick={() => activeDeck()?.go(id)}>
-        <i>{index + 1}</i><Frame html={html} size={deck.size} />
+      <button ref={place} onPointerDown={(event) => takeSlide(deck, id, event)} type="button" data-hidden={hidden || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${damaged ? t("stage.broken") : title || t("app.untitled")}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`} onClick={() => activeDeck()?.go(id)}>
+        <i>{index + 1}</i>{damaged ? <Broken size={deck.size} /> : <Frame html={html} size={deck.size} />}
       </button>
     </li>
   );

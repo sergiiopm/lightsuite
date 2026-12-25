@@ -10,6 +10,6 @@ export const print = {
 /** What is not drawn, by its kind. */
 export const lacks = {
   radar: "Gráfico radial", stock: "Gráfico de cotizaciones", surface: "Gráfico de superficie", bubble: "Gráfico de burbujas", ofPie: "Gráfico circular con subgráfico", chart: "Gráfico", chartex: "Gráfico de tipo nuevo",
-  diagram: "SmartArt", ole: "Objeto incrustado", table: "Tabla", other: "Objeto", slide: "La diapositiva entera",
-  title: "Una diapositiva no sale completa|{count} diapositivas no salen completas", why: "Slidelight todavía no dibuja esto y queda un hueco. PowerPoint sí lo muestra.", at: "Diapositiva {at}", more: "y una más|y {count} más",
+  diagram: "SmartArt", ole: "Objeto incrustado", table: "Tabla", other: "Objeto", slide: "La diapositiva entera", layout: "Falta su diseño", theme: "Falta su tema", picture: "Falta la imagen", linked: "Imagen enlazada de fuera",
+  title: "Una diapositiva no sale completa|{count} diapositivas no salen completas", why: "Slidelight todavía no dibuja esto y queda un hueco. PowerPoint sí lo muestra.", whyMissing: "Hay cosas que no están dentro del archivo y no se pueden mostrar.", at: "Diapositiva {at}", more: "y una más|y {count} más",
 };

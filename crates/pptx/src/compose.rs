@@ -147,6 +147,9 @@ impl Deck {
             for e in doc.elements(list) {
                 let rel = doc.attr(e, Ns::R, "id").and_then(|id| rels.iter().find(|r| r.id == id));
                 let Some(part) = rel.map(|r| resolve_target(&master, &r.target)) else { continue };
+                if !self.sound(&part) {
+                    continue;
+                }
                 let name = self.text(&part).ok().and_then(|t| {
                     let doc = parse(&part, &t).ok()?;
                     let name = doc.plain(child(&doc, doc.root()?, "cSld")?, "name")?.into_owned();

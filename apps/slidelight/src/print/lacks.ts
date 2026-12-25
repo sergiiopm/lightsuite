@@ -4,7 +4,9 @@ import { t, type MessageKey } from "@/app/i18n";
 import { backend, type Lacks } from "~/app/backend";
 import type { Deck } from "~/app/deck";
 
-const KINDS = ["radar", "stock", "surface", "bubble", "ofPie", "chart", "chartex", "diagram", "ole", "table", "slide"];
+const KINDS = ["radar", "stock", "surface", "bubble", "ofPie", "chart", "chartex", "diagram", "ole", "table", "slide", "layout", "theme", "picture", "linked"];
+/** Not in the file, so PowerPoint does not have them either. */
+export const MISSING: readonly string[] = ["layout", "theme", "picture", "linked"];
 /** Of a kind that the engine says. New ones have a name too. */
 export const lackName = (kind: string): string => t(`lacks.${KINDS.includes(kind) ? kind : "other"}` as MessageKey);
 /** For the boxes of the slide, which are drawn by the engine and know no language. */

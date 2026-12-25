@@ -24,6 +24,8 @@ pub enum Code {
     PasswordProtected,
     LegacyFormat,
     NotPptx,
+    /// It is a presentation, and a part it needs is not in the file.
+    MissingPart,
     Damaged,
     TooLarge,
     UnsupportedFormat,
@@ -97,9 +99,10 @@ pub fn is_read_only(path: &Path) -> bool {
 impl From<pptx::Error> for Error {
     fn from(error: pptx::Error) -> Self {
         let code = match error {
+            pptx::Error::MissingPart(part) => return Error::new(Code::MissingPart, part),
             pptx::Error::Encrypted => Code::PasswordProtected,
             pptx::Error::Legacy => Code::LegacyFormat,
-            pptx::Error::NotDocx | pptx::Error::MissingPart(_) => Code::NotPptx,
+            pptx::Error::NotDocx => Code::NotPptx,
             pptx::Error::TooLarge => Code::TooLarge,
             pptx::Error::Xml { .. } => Code::Damaged,
             pptx::Error::MissingMedia(_) => Code::MissingImage,

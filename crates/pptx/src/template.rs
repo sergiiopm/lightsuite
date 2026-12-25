@@ -405,6 +405,11 @@ pub fn slide() -> String {
     format!("{DECL}<p:sld {NS}><p:cSld><p:spTree>{TREE}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>")
 }
 
+/// For the slides of a deck that lost its own, only to show them.
+pub fn master() -> String {
+    master_xml(0)
+}
+
 pub fn theme() -> String {
     theme_xml()
 }

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { getLanguage, t } from "@/app/i18n";
 import type { Lacks } from "~/app/backend";
 import type { Deck } from "~/app/deck";
-import { lackName, lacksOf } from "./lacks";
+import { lackName, lacksOf, MISSING } from "./lacks";
 
 /** Lines that fit without a bar of their own. */
 const MOST = 4;
@@ -29,7 +29,8 @@ export function Gaps({ deck, hidden }: { deck: Deck; hidden: boolean }) {
         {shown.map(([slide, kinds]) => <li key={slide}><span>{t("lacks.at", { at: deck.order.indexOf(slide) + 1 })}</span>{names(kinds)}</li>)}
         {shown.length < found.length && <li>{t("lacks.more", { count: found.length - shown.length })}</li>}
       </ul>
-      <p>{t("lacks.why")}</p>
+      {found.some(([, kinds]) => kinds.some((kind) => !MISSING.includes(kind))) && <p>{t("lacks.why")}</p>}
+      {found.some(([, kinds]) => kinds.some((kind) => MISSING.includes(kind))) && <p>{t("lacks.whyMissing")}</p>}
     </div>
   );
 }

@@ -10,6 +10,6 @@ export const print = {
 /** What is not drawn, by its kind. */
 export const lacks = {
   radar: "Radar chart", stock: "Stock chart", surface: "Surface chart", bubble: "Bubble chart", ofPie: "Pie of pie chart", chart: "Chart", chartex: "Chart of a new kind",
-  diagram: "SmartArt", ole: "Embedded object", table: "Table", other: "Object", slide: "The whole slide",
-  title: "One slide does not come out complete|{count} slides do not come out complete", why: "Slidelight does not draw this yet and leaves a gap. PowerPoint does show it.", at: "Slide {at}", more: "and one more|and {count} more",
+  diagram: "SmartArt", ole: "Embedded object", table: "Table", other: "Object", slide: "The whole slide", layout: "Its layout is missing", theme: "Its theme is missing", picture: "The picture is missing", linked: "Picture linked from outside",
+  title: "One slide does not come out complete|{count} slides do not come out complete", why: "Slidelight does not draw this yet and leaves a gap. PowerPoint does show it.", whyMissing: "Some things are not in the file and cannot be shown.", at: "Slide {at}", more: "and one more|and {count} more",
 };

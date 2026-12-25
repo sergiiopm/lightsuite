@@ -54,7 +54,7 @@ pub struct Thing {
 }
 
 /// A slide as the script reads it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reading {
     pub title: Vec<Run>,
@@ -331,6 +331,11 @@ impl Deck {
         read().unwrap_or_default()
     }
 
+    /// Whether a slide can be read at all.
+    pub(crate) fn legible(&self, slide: &str) -> bool {
+        self.text(slide).is_ok_and(|t| parse(slide, &t).is_ok_and(|d| tree(&d).is_ok()))
+    }
+
     /// Reads a slide. Lines get the numbers of `ids`, and new ones from `next` when those run out.
     pub fn reading(&self, slide: &str, ids: &[u32], next: &mut u32) -> Result<Reading> {
         let text = self.text(slide)?;
@@ -386,7 +391,7 @@ impl Deck {
         Ok(Reading {
             title: title.map(|t| title_runs(&doc, t, &links)).unwrap_or_default(),
             lines,
-            notes: self.notes(slide)?,
+            notes: self.notes(slide).unwrap_or_default(),
             composition: layout.as_ref().and_then(|l| self.composition_of(l)).map(|c| c.0),
             by_hand: by_hand(&doc, tree, &boxes, title, || layout.map(|l| self.holes(&l)).unwrap_or_default()),
             things,

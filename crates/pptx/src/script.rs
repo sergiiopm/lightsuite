@@ -104,7 +104,7 @@ impl Deck {
         let (width, height) = (width as f64, height as f64);
         let mut parts = self.chain(&slide);
         parts.push(self.main.clone());
-        let texts = parts.iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&parts)?;
         let docs = parts.iter().zip(&texts).map(|(p, t)| parse(p, t)).collect::<Result<Vec<_>>>()?;
         let (main, chain) = docs.split_last().unwrap_or((&docs[0], &docs[..]));
         let chain: Vec<&Doc> = chain.iter().collect();
@@ -263,7 +263,7 @@ impl Deck {
             let text = b.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
             Line { text, level: 0, from: b.lines[0].from.filter(|_| b.lines.len() == 1) }
         });
-        Ok(Script { title, heading, lines, things, labels: labels_out, notes: self.notes(&slide)?, verdict, why })
+        Ok(Script { title, heading, lines, things, labels: labels_out, notes: self.notes(&slide).unwrap_or_default(), verdict, why })
     }
 
     /// The title (0) or a line (from 1) of a script.

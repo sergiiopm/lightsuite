@@ -43,8 +43,10 @@ export class Show {
   private swapAgain = false;
 
   constructor(readonly deck: Deck, from: number | null, private readonly script: boolean) {
-    const hidden = new Set(deck.order.filter((id) => deck.slides.get(id)?.hidden));
+    const hidden = new Set(deck.order.filter((id) => deck.slides.get(id)?.hidden || deck.slides.get(id)?.damaged));
     // Hidden ones can be all there is.
+    // From one that is damaged, the next one that can be seen.
+    if (from !== null && deck.slides.get(from)?.damaged) from = deck.order.slice(deck.order.indexOf(from)).find((id) => !hidden.has(id)) ?? null;
     const run = begin(deck.order, hidden.size === deck.order.length ? new Set() : hidden, from, new Map([...deck.slides.values()].flatMap(({ id, play }) => (play?.clicks.length ? [[id, play.clicks.length] as const] : []))));
     this.state = createStore<ShowView>({ run, frame: null, next: null, view: null, screens: null });
     this.reels = reelsOf(deck).then(({ urls }) => urls);

@@ -41,6 +41,8 @@ export interface SlideInfo {
   id: number;
   /** Changes whenever the slide is drawn in another way. */
   rev: number;
+  /** It cannot be read. It stays as it is in the file. */
+  damaged?: boolean;
   /** The composition follows the text. */
   auto: boolean;
   /** The only texts to measure, on slides of others. */
