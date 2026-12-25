@@ -5,6 +5,7 @@
  *   cargo build --example hidden             from src-tauri
  *   node src-tauri/tests/app/app.mjs [part of a title]
  *
+ * `cargo test` leaves in its place an exe that looks for the development server: build it again after it.
  * `SHEETLIGHT_EXE` tests another build.
  */
 import assert from "node:assert/strict";
@@ -168,6 +169,57 @@ const tests = {
     await app.keys.press("Delete");
     await pause(300);
     assert.deepEqual([await app.read("C5"), await app.read("C6"), await app.read("C7")], ["", before[1], ""]);
+  },
+
+  async "a table is filtered by its buttons, and saved so"({ start, file }) {
+    await cp(path.join(workbooks, "06-tables.xlsx"), file("tabla.xlsx"));
+    const app = await start(file("tabla.xlsx"));
+    await app.opened("tabla.xlsx");
+    // The one of "Región", with the keyboard as in Excel.
+    await app.go("B1");
+    await app.keys.press("Alt+ArrowDown");
+    const search = app.page.locator(".filter-menu .ui-input");
+    await search.waitFor();
+    await app.page.locator(".filter-value").first().waitFor();
+    await search.fill("Norte");
+    await app.keys.press("Enter");
+    await until(app.dirty, "not filtered");
+    // Rows 3 and 4 are hidden.
+    const before = [await app.read("D3"), await app.read("D4")];
+    await app.go("D2:D5");
+    await app.keys.press("Delete");
+    await pause(300);
+    assert.deepEqual([await app.read("D2"), await app.read("D3"), await app.read("D4"), await app.read("D5")], ["", ...before, ""]);
+    await app.save();
+    await app.close();
+    await app.ended();
+    const again = await start(file("tabla.xlsx"));
+    await again.opened("tabla.xlsx");
+    await again.go("B1");
+    await again.keys.press("Alt+ArrowDown");
+    const checked = again.page.locator(".filter-value:has(:checked), .filter-value:has([aria-checked=true])");
+    await until(async () => (await checked.count()) === 1, "the filter did not come back");
+    assert.match(await checked.first().textContent(), /Norte/);
+  },
+
+  async "the pictures of a workbook are seen, and go with their cells"({ start, file }) {
+    await cp(path.join(workbooks, "09-images-shapes.xlsx"), file("fotos.xlsx"));
+    const app = await start(file("fotos.xlsx"));
+    await app.opened("fotos.xlsx");
+    const drawn = () => app.page.locator(".sl-pictures img").evaluateAll((all) => all.map((one) => one.naturalWidth > 0));
+    await until(async () => String(await drawn()) === "true,true", "they are not drawn");
+    if (process.env.SHOTS) await app.page.screenshot({ path: path.join(process.env.SHOTS, "pictures.png") });
+    const top = () => app.page.locator(".sl-pictures > div").first().evaluate((one) => one.getBoundingClientRect().top);
+    const before = await top();
+    // The one below is typed in through the picture.
+    await app.page.locator(".sl-pictures > div").first().evaluate((one) => {
+      const box = one.getBoundingClientRect();
+      if (document.elementFromPoint(box.x + 5, box.y + 5)?.closest(".sl-pictures")) throw new Error("it takes the pointer");
+    });
+    await app.go("A1:A2");
+    await app.keys.press("Shift+Space");
+    await app.keys.press("Control+Shift+Equal");
+    await until(async () => (await top()) > before + 20, "it did not move");
   },
 
   async "H4 what Excel copies keeps its values, and goes back to it with them"({ start, file }) {

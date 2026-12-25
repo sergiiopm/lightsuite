@@ -29,6 +29,10 @@ single failure below.
 
 Fix: a small set of tests that starts the app and does open, type, Ctrl+S, close, and reads the file.
 
+**Answer:** done in db67a17 and 173fcc6. `src-tauri/tests/app/app.mjs` starts the real app hidden, with its own data and clipboard, and types,
+saves, closes and reads the file (`npm run test:app`). There is one atomic save (`atomic_write`) and one function for the options of a
+CSV. The copies that the app did not use are gone.
+
 ## Serious: data lost or falsified in everyday use
 
 ### S1. Ctrl+S rewrites comma and tab CSV files with semicolons. Confirmed
@@ -38,6 +42,9 @@ Open a CSV with commas and press Ctrl+S, without editing. `1,"Peña, SL",12.50,0
 - Fix: send none when the file already was a CSV (the engine keeps the detected one), and use the
   setting only for new files. `csvSaveOptions` already does this.
 
+**Answer:** fixed in 173fcc6. A CSV that was already a file keeps its delimiter, and the setting is only for new ones. In the app: "S1 a comma CSV
+is saved with commas" and "S1 Ctrl+S without edits leaves a tab CSV as it was".
+
 ### S2. A CSV with whole thousands is read 1,000 times smaller, and saved wrong. Confirmed
 `Alquiler;1.234` and `Obra;2.500` (Spanish thousands, no decimals in the file) are opened as 1.234 and
 2.5. Sums are wrong without a warning. After editing any other cell and saving, `2.500` is `2.5` in the
@@ -46,6 +53,9 @@ file.
   a test asserts it. It also looks only at the first 200 records, so a decimal comma further down is missed (by reading).
 - Fix: with `;` and nothing but ambiguous numbers, assume the decimal comma; look at the whole file while
   it loads. When saving, write the cells that were not edited with their original text.
+
+**Answer:** fixed in 93f2e8f. With `;` and only ambiguous numbers the comma is the decimal one, and the whole file is looked at while it loads.
+Cells that were not edited are saved with the text they had. In the app: "S2 whole thousands are thousands, and stay as they were".
 
 ### S3. Excel cannot open the workbook after inserting a row at the edge of a table with totals. Confirmed
 Table with a header in row 3 and totals in row 34. Insert a row just before the totals (the natural way
@@ -57,6 +67,10 @@ so are tables without totals.
   formula (`src-tauri/src/xlsx_package/patch/structure.rs:756`). Add both positions to `qa.ps1 edit`:
   its insertions do not touch the edges.
 
+**Answer:** fixed in 641817f. The formulas keep the names of the tables, totals typed over are told to the table part, and what covers a whole
+column of the table grows with it, as in Excel. New workbook `31-table-totals` and edits `table-first`, `table-last` and `totals` in
+`qa.ps1 edit`.
+
 ### S4. Delete on a filtered range also clears the hidden rows. Confirmed
 Filter a list, select the visible cells of a column, press Delete, remove the filter: the hidden cells
 are empty too. Excel clears only the visible ones (known behaviour of its interface; its automation,
@@ -64,6 +78,10 @@ which clears all, cannot show it). Deleting rows, filling and copying do not ski
 - Cause: `op_clear` and `op_insert_delete` (`src-tauri/src/engine/workbook/ops.rs:295` and `:603`) and the
   internal copy know nothing about the filter.
 - Fix: when a filter is on, resolve the selection to its visible rows before every operation of the interface.
+
+**Answer:** fixed in 25d98ab. Clearing, deleting rows, formats, heights, filling, copying, pasting one row, replacing and typing in a selection
+work on the rows in sight, in workbooks and in CSV files (`src/engine/visible.rs`, `tests/filtered_rows.rs`). Shifting some cells of a filtered list is
+refused. The rows that the filter of a table hides count too since 181df4e. In the app: "S4 Delete and copy in a filtered list leave its hidden rows".
 
 ### S5. Saving or closing while typing in a cell loses what was typed. Confirmed
 Type in a cell without pressing Enter.
@@ -73,16 +91,25 @@ Type in a cell without pressing Enter.
   never reach the window. `onCloseRequested` in `src/hooks/use-app-controller.ts:146` looks only at `anyDirty`.
 - Fix: let through the keys of `GLOBAL_COMMANDS`; on closing, settle the edit first, wait for the engine, then look.
 
+**Answer:** fixed in 173fcc6, and checked again on the new interface. Shortcuts reach the window while typing, and saving, closing the window,
+closing the tab and going to another one settle the cell first. In the app: the four tests "S5".
+
 ### S6. A file changed by another program is overwritten without asking. Confirmed
 Open a workbook, change the file from outside (Excel, a synchronised folder), edit and press Ctrl+S: the
 other changes are gone.
 - Fix: keep size, time and a hash on opening and saving, compare in `write_atomic`, and offer to save apart.
+
+**Answer:** fixed in e84cc49. Size, time and hash are kept on opening and saving and compared before writing. If the file is another one, the app
+asks whether to replace it or save apart. In the app: "S6 a file changed by another program is asked about", and `tests/saving.rs`.
 
 ### S7. A CSV over 1,048,576 rows loses the rest when it is saved. Confirmed
 A file of 1,048,700 lines, one cell edited, saved: 1,048,576 lines. The status bar says that only the
 first rows were loaded, but the save goes ahead over the original and reports nothing lost. An error of
 reading halfway takes the same path (`src-tauri/src/csv_store/loader.rs:253`, by reading).
 - Fix: an incomplete document must not be saved over its own file.
+
+**Answer:** fixed in e84cc49. A document of which only a part was opened is not saved over its file, neither with too many rows nor after an error of reading. It can be saved
+apart, and the question says that it is incomplete. Test `a_file_that_does_not_fit_is_saved_apart`.
 
 ### S8. Sums keep the wrong range after deleting or inserting cells. Confirmed
 `=SUM(A1:A5)`, delete A3 moving cells up: Sheetlight keeps `A1:A5` and takes in the next cell (1,120), Excel
@@ -91,9 +118,16 @@ not follow either. The wrong formula is saved, so it is wrong in Excel too.
 - Cause: `op_shift_cells` (`src-tauri/src/engine/workbook/paste.rs:425`) moves the block as a cut.
 - Fix: adjust ranges as with whole rows. Until then, refuse it when a formula reads part of the block.
 
+**Answer:** fixed in 1619985. References, names, conditional formats, validation and charts follow the cells that move, in all the sheets. What
+cannot be done safely is refused with a message: some cells of a table or of a pivot table, half a merged cell, half an array. `tests/moved_cells.rs`, four edits
+in `qa.ps1 edit`, and `moves.py`, which compares made-up moves with Excel.
+
 ### S9. Cutting a cell that has a name leaves the name behind. Confirmed
 The name `IVA` is `Resumen!F1`. Cut F1 to another sheet: `=B2*IVA` gives 0, and Excel 170.33. Saved like that.
 - Fix: move names, and their ranges in conditional formats, validation and charts, along with a cut.
+
+**Answer:** fixed in 1619985, with S8. The name goes with its cell, also to another sheet, and so do ranges in formats, validation and
+charts. Test `a_name_goes_with_its_cell` and three kinds of cut in `qa.ps1 edit`.
 
 ## High
 
@@ -105,14 +139,26 @@ The name `IVA` is `Resumen!F1`. Cut F1 to another sheet: `=B2*IVA` gives 0, and 
   opened with 829 MB of memory. Count the bytes really read.
 - Rejected properly: truncated files, garbage, entity bombs, external entities.
 
+**Answer:** fixed in bb11fac and d0a5a94. Formulas too deep, merges too large and packages that lie about their size are refused with a message (`tests/hostile.rs`).
+Unsaved documents are copied while the engine rests and offered on the next start after a bad end. In the app: "H1 what was not saved comes back after the app is
+killed", and "H1 what the user discards when closing is not offered". What was being typed in a cell and the undo history are not recovered. A CSV that had
+become a workbook comes back as a new workbook.
+
 ### H2. One `TODAY()` or `NOW()` silences the warning of different results. Confirmed
 A workbook with 7 wrong formulas warns of 7; with a `TODAY()` in any cell it warns of 1.
 - Cause: `changes_every_time` (`src-tauri/src/engine/workbook/save.rs:395`) gives up on the whole workbook.
 - Fix: leave out only the formulas that depend on a volatile one. The warning should also say which cells they are.
 
+**Answer:** fixed in b632f50. Only the formulas that depend on a volatile one are left out, and the warning says which cells differ. Test
+`a_date_does_not_silence_the_others`.
+
 ### H3. Formulas typed in Sheetlight never warn. Confirmed
 The comparison needs the result saved by Excel. `=COUNTIF(A1:A6,"<>x")` typed in the app gives 2 (Excel 4), and nothing
 says so. Fix the first functions of the table below, and mark the other ones when they are typed.
+
+**Answer:** done as a warning in b4e0c2e and 92f08bc. Typing a formula with one of the cases of the table below says that Excel may give another result. The
+functions themselves are corrected in `feat/sheetlight-ironcalc`. When it is merged, the rules of what it corrects have to leave
+`src/engine/workbook/doubtful.rs`.
 
 ### H4. Pasting from Excel changes values. Confirmed with HTML written by Excel
 Text `08001` becomes 8001 and a 19-digit text loses its last digits (`mso-number-format:"\@"` is
@@ -122,13 +168,23 @@ ignored); `'00123` becomes 123; 0.12345 shown as 12% becomes 0.12. In the other 
 - Cause: `parse_css` and `parse_html_table` (`src-tauri/src/engine/workbook/paste.rs:752`, `:829`), `css_of` in `clipboard.rs`.
 - Fix: read and write `mso-number-format` and `x:num`; take separators from Windows for what comes from outside.
 
+**Answer:** fixed in 7dd1b6c. The formats and exact values of what Excel copies are read (`XML Spreadsheet`, `x:num`, `mso-number-format`), and
+written on copying. The separators are decided for the whole block from what it has, and otherwise they are those of Windows. Checked with files written by Excel, and
+Excel opened what Sheetlight writes with the same values. In the app, with a clipboard of its own: "H4 what Excel copies keeps its values, and goes back to it with
+them". The clipboard shared with a running Excel was not tried, not to disturb that of the PC.
+
 ### H5. Saving a workbook as CSV throws away formulas and other sheets, and closes clean. By reading, and in the engine
 The notice comes after the save, does not name formulas, and the tab becomes the CSV without unsaved changes: closing it
 does not ask. Excel warns first. Fix: ask before writing, and leave the workbook as unsaved.
 
+**Answer:** fixed in e84cc49. The app asks before writing and names what the CSV will not hold, formulas included. The tab goes on being the
+workbook, and unsaved. In the app: "H5 a CSV with a formula asks before losing them".
+
 ### H6. A document can be saved over a file that is open in another tab. Confirmed in the engine
 The other tab does not find out, so its next save would write over the first (S6). The native dialog was not driven.
 Fix: refuse it, as Excel does.
+
+**Answer:** fixed in e84cc49. It is refused, with a message. Test `a_file_open_in_another_tab_is_not_written`.
 
 ## Medium and low
 
@@ -145,6 +201,23 @@ Fix: refuse it, as Excel does.
 | Low | Editing a CSV with LF line endings writes CRLF | Confirmed |
 | Low | Filling `T1` goes on to `T5` | Confirmed |
 | Low | The message for a read-only file does not say that it is read-only | Confirmed |
+
+**Answer:** all corrected, in the order of the table.
+
+1. Calculated columns: 641817f. New rows of a table get its formulas.
+2. Structured references: 1619985 when shifting and cutting, dd5754a when copying, dragging and sorting (`tests/copied_tables.rs`).
+3. Slicers of a duplicated sheet: 291d6fb. The operation says that they are not in the copy. They are still lost.
+4. Power cut: 173fcc6. The file goes to disk before it takes the place of the old one, with a temporary name of its own.
+5. `1234.5` typed: b59891d. It is a text, as in Spanish Excel.
+6. Deleted sheet: 518407d. The formulas say `#REF!`.
+7. Long numbers and zeros at the start: b59891d. The result is that of Excel, with a notice, and in cells with text format nothing is lost.
+8. Content policy, unused commands and permission: d384c87. The file commands had gone in 173fcc6.
+9. LF line endings: 93f2e8f.
+10. Filling `T1`: 2a12458. `T4` goes on to `T1`.
+11. Read-only file: d384c87. The message says so.
+
+Found on the way and corrected too: a whole row pasted was repeated along the sheet, a block over a very large destination was pasted only once (both 291d6fb), and
+files without all the lists of formats did not open (c22dd27).
 
 ## Functions
 
@@ -163,6 +236,8 @@ Another 246 formulas were made with the most used functions. 7 differ, and these
 (Excel 18); `SUMIF` and `SUMIFS` with `<>text` (49.75 for 45.75).
 
 Correct first: `<>text`, `SUMPRODUCT(1/COUNTIF())`, `LOOKUP(2,1/…)`, `AGGREGATE`, `HOUR` and `SECOND`, `CONVERT`.
+
+**Answer:** not touched here. See `feat/sheetlight-ironcalc` and H3.
 
 ## Claims
 
@@ -186,6 +261,9 @@ The 12 commits and the tree have no personal addresses, names or local user path
 workbooks says only "Sheetlight corpus" or "Sheetlight QA" (search by patterns). Two things to do:
 there is no file with the licenses of third parties, and `npm audit` reports a critical advisory of Vite
 (GHSA-p4f5-76q4-ffq7, development server exposed to the network; it does not reach the installed app). `npm audit fix` solves it.
+
+**Answer:** done in 38baf4d. `src-tauri/THIRD-PARTY-NOTICES.txt`, with 237 components, goes in the installer. `src-tauri/notices.mjs` writes it and
+`--check` says whether it is old. Vite is 8.4.6, and `npm audit` finds nothing.
 
 ## Not checked
 

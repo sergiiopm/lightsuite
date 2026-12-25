@@ -552,8 +552,8 @@ impl EngineState {
         self.doc(doc)?.backend.get().find(query)
     }
 
-    pub fn filter_values(&self, doc: DocumentId, sheet: SheetId, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
-        self.doc(doc)?.backend.get().filter_values(sheet, col, limit)
+    pub fn filter_values(&self, doc: DocumentId, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
+        self.doc(doc)?.backend.get().filter_values(sheet, row, col, limit)
     }
 
     pub fn charts(&self, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<ChartSpec>> {
@@ -561,6 +561,22 @@ impl EngineState {
             Backend::Workbook(wb) => Ok(wb.charts(sheet)),
             Backend::Other(_) => Ok(Vec::new()),
         }
+    }
+
+    pub fn pictures(&self, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<PictureSpec>> {
+        match &self.doc(doc)?.backend {
+            Backend::Workbook(wb) => Ok(wb.pictures(sheet)),
+            Backend::Other(_) => Ok(Vec::new()),
+        }
+    }
+
+    /// The file with a picture of the document.
+    pub fn picture(&self, doc: DocumentId, part: &str) -> EngineResult<Vec<u8>> {
+        const LARGEST: u64 = 256 << 20;
+        let original = self.doc(doc)?.original.as_ref().filter(|o| o.pictures.iter().any(|(_, p)| p.part == part));
+        original
+            .and_then(|o| xlsx_package::package::read_part(&o.bytes, part, LARGEST))
+            .ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, "La imagen no está en el libro."))
     }
 
     // ----- mutations -----------------------------------------------------------
@@ -896,8 +912,8 @@ mod tests {
         fn find(&self, query: &FindQuery) -> EngineResult<Vec<FindMatch>> {
             self.0.find(query)
         }
-        fn filter_values(&self, sheet: SheetId, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
-            self.0.filter_values(sheet, col, limit)
+        fn filter_values(&self, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
+            self.0.filter_values(sheet, row, col, limit)
         }
         fn supports(&self, op: &EngineOp) -> bool {
             matches!(op, EngineOp::SetCells { cells, .. } if cells.iter().all(|c| !c.input.starts_with('=')))

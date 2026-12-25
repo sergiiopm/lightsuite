@@ -20,6 +20,7 @@ import {
   type FindQuery,
   type FunctionName,
   type OpenOptions,
+  type PictureSpec,
   type RangeValues,
   type Recovery,
   type SaveOptions,
@@ -130,12 +131,20 @@ export class TauriEngine implements WorkbookEngine {
     return call("engine_find", { doc, query });
   }
 
-  getFilterValues(doc: DocumentId, sheet: SheetId, col: number, limit: number): Promise<FilterValue[]> {
-    return call("engine_get_filter_values", { doc, sheet, col, limit });
+  getFilterValues(doc: DocumentId, sheet: SheetId, row: number, col: number, limit: number): Promise<FilterValue[]> {
+    return call("engine_get_filter_values", { doc, sheet, row, col, limit });
   }
 
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]> {
     return call("engine_get_charts", { doc, sheet });
+  }
+
+  getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]> {
+    return call("engine_get_pictures", { doc, sheet });
+  }
+
+  getPicture(doc: DocumentId, part: string): Promise<ArrayBuffer> {
+    return call("engine_get_picture", { doc, part });
   }
 
   apply(doc: DocumentId, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {

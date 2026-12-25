@@ -156,10 +156,9 @@ impl WorkbookBackend {
                 c1: (m.last_column() - 1) as u32,
             })
             .collect();
-        let auto_filter = self.extra(sheet).and_then(|e| e.filter.as_ref()).map(|f| AutoFilterInfo {
-            range: f.range,
-            filtered_cols: f.criteria.keys().copied().collect(),
-        });
+        let info = |f: &super::AutoFilter| AutoFilterInfo { range: f.range, filtered_cols: f.filtered_cols(), no_button: f.no_button.iter().copied().collect() };
+        let auto_filter = self.extra(sheet).and_then(|e| e.filter.as_ref()).map(info);
+        let table_filters = self.extra(sheet).map(|e| e.table_filters.iter().map(info).collect()).unwrap_or_default();
         Ok(SheetInfo {
             sheet,
             row_count: MAX_ROWS,
@@ -174,6 +173,8 @@ impl WorkbookBackend {
             frozen_cols: ws.frozen_columns.max(0) as u32,
             show_grid_lines: ws.show_grid_lines,
             auto_filter,
+            table_filters,
+            tables: self.table_lists(sheet),
             version: self.info_version(sheet),
         })
     }
@@ -396,15 +397,14 @@ impl WorkbookBackend {
     pub(crate) fn selection_stats_impl(&self, sheet: SheetId, ranges: &[CellRange]) -> EngineResult<SelectionStats> {
         let ws = self.worksheet(sheet)?;
         let shared = &self.model().workbook.shared_strings;
-        let filtered = self.extra(sheet).and_then(|e| e.filter.as_ref()).is_some_and(|f| !f.criteria.is_empty());
-        let hidden = if filtered { hidden_rows(ws) } else { HashSet::new() };
+        let filtered = self.filtered(sheet);
         let mut stats = SelectionStats::default();
         let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
         for range in ranges {
             let range = super::norm(*range);
             let (c0, c1) = (ic_col(range.c0), ic_col(range.c1));
             for row in rows_between(ws, ic_row(range.r0), ic_row(range.r1)) {
-                if filtered && hidden.contains(&row) {
+                if filtered.as_ref().is_some_and(|f| f.hides((row - 1) as u32)) {
                     continue;
                 }
                 if let Some(numbers) = ws.sheet_data.numbers_in_row_between(row, c0, c1) {

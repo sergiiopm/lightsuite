@@ -72,6 +72,8 @@ export interface MenuAnchor {
 export interface FilterMenuState {
   readonly sessionId: string;
   readonly sheet: SheetId;
+  /** The header of the filter. */
+  readonly row: number;
   readonly col: number;
   readonly anchor: MenuAnchor;
 }

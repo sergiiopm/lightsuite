@@ -177,6 +177,8 @@ pub fn run() {
             engine::commands::engine_find,
             engine::commands::engine_get_filter_values,
             engine::commands::engine_get_charts,
+            engine::commands::engine_get_pictures,
+            engine::commands::engine_get_picture,
             engine::commands::engine_apply,
             engine::commands::engine_undo,
             engine::commands::engine_redo,

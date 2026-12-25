@@ -1,5 +1,6 @@
 import { openFilterMenu } from "@/hooks/actions/data-actions";
 import type { AppController } from "@/hooks/app-controller";
+import { filterAt, hasButton } from "@/lib/filters";
 
 /** F6 goes round the areas of the window, as in Excel, and Escape goes back to the cells. */
 const AREAS = [".bar", ".formula", ".find", ".status", ".title"];
@@ -23,10 +24,10 @@ export function moveArea(controller: AppController, direction: 1 | -1): void {
 
 function openFilterOfCell(controller: AppController): void {
   const cell = controller.selection?.active;
-  const range = controller.sheetInfo.get()?.autoFilter?.range;
+  const filter = cell && filterAt(controller.sheetInfo.get(), cell.row, cell.col);
   const anchor = cell && controller.session?.grid?.getCellRect(cell);
-  if (!anchor || !range || cell.row !== range.r0 || cell.col < range.c0 || cell.col > range.c1) return;
-  openFilterMenu(controller, cell.col, { x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height });
+  if (!anchor || !filter || !hasButton(filter, cell.col)) return;
+  openFilterMenu(controller, cell.row, cell.col, { x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height });
 }
 
 /** Returns whether the key was for moving between areas. */

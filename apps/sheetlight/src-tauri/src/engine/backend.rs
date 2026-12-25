@@ -106,7 +106,8 @@ pub trait DocumentBackend: Send {
     fn range_values(&self, sheet: SheetId, range: CellRange) -> EngineResult<RangeValues>;
     fn selection_stats(&self, sheet: SheetId, ranges: &[CellRange]) -> EngineResult<SelectionStats>;
     fn find(&self, query: &FindQuery) -> EngineResult<Vec<FindMatch>>;
-    fn filter_values(&self, sheet: SheetId, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>>;
+    /// `row` says which filter: that of its header, or the one of the sheet.
+    fn filter_values(&self, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>>;
 
     // ----- mutations ---------------------------------------------------------
     /// Whether this backend can apply `op` itself (CSV store: values, clear,

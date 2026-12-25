@@ -22,7 +22,7 @@ mod tests;
 use std::sync::Arc;
 
 use crate::engine::backend::ImportedWorkbook;
-use crate::engine::types::{CellRange, ChartSpec, EngineResult, FidelityWarning};
+use crate::engine::types::{CellRange, ChartSpec, EngineResult, FidelityWarning, PictureSpec};
 
 /// A filter found in the file.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -30,6 +30,7 @@ pub struct FileFilter {
     pub range: CellRange,
     /// By absolute column; `None` for the kinds Sheetlight does not have.
     pub columns: Vec<(u32, Option<FileCriteria>)>,
+    pub no_button: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -56,8 +57,12 @@ pub struct FileChart {
 pub struct OriginalPackage {
     pub warnings: Vec<FidelityWarning>,
     pub charts: Vec<FileChart>,
+    /// By sheet index, from the one at the back to the one in front.
+    pub pictures: Vec<(usize, PictureSpec)>,
     /// By sheet index.
     pub auto_filters: Vec<(usize, FileFilter)>,
+    /// Those of the tables, with the sheet and the part of each one.
+    pub table_filters: Vec<(usize, String, FileFilter)>,
     /// Data-validation ranges by sheet index (for `cell_flag::VALIDATION`).
     pub data_validations: Vec<(usize, Vec<CellRange>)>,
     pub bytes: Arc<Vec<u8>>,

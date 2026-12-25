@@ -8,6 +8,7 @@ import { openFilterMenu } from "@/hooks/actions/data-actions";
 import { useStore } from "@/hooks/store";
 import { useSettings } from "@/hooks/use-settings";
 import type { WorkbookSession } from "@/hooks/workbook-session";
+import { PictureLayer } from "@/pictures/PictureLayer";
 import { Button, IconButton } from "@/ui";
 import { useController } from "./context";
 
@@ -66,13 +67,14 @@ export function WorkbookView({ session }: { session: WorkbookSession }) {
           onEditRequest={editor.start}
           onUnhandledKey={(event) => { controller.handleKey(event, "grid"); }}
           onContextMenu={(event) => controller.openContextMenu(event)}
-          onFilterButton={(col, { left: x, top: y, width, height }) => {
+          onFilterButton={(row, col, { left: x, top: y, width, height }) => {
             // It comes on pressing. Open before the release, the browser would take that release for a click outside.
-            window.addEventListener("pointerup", () => setTimeout(() => openFilterMenu(controller, col, { x, y, width, height })), { once: true });
+            window.addEventListener("pointerup", () => setTimeout(() => openFilterMenu(controller, row, col, { x, y, width, height })), { once: true });
           }}
           onViewportChange={(view) => session.setViewport(view)}
         />
         <CellEditor session={editor} grid={grid} defaultFontFamily={defaultFont.family} defaultFontSizePt={defaultFont.size} />
+        <PictureLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} />
         {ChartLayer && <ChartLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} apply={(ops) => controller.manager.apply(session, ops)} />}
       </div>
     </main>

@@ -163,15 +163,27 @@ pub async fn engine_get_filter_values(
     engine: State<'_, Engine>,
     doc: DocumentId,
     sheet: SheetId,
+    row: Option<u32>,
     col: u32,
     limit: u32,
 ) -> EngineResult<Vec<FilterValue>> {
-    engine.call(move |s| s.filter_values(doc, sheet, col, limit)).await
+    engine.call(move |s| s.filter_values(doc, sheet, row, col, limit)).await
 }
 
 #[tauri::command]
 pub async fn engine_get_charts(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<ChartSpec>> {
     engine.call(move |s| s.charts(doc, sheet)).await
+}
+
+#[tauri::command]
+pub async fn engine_get_pictures(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<PictureSpec>> {
+    engine.call(move |s| s.pictures(doc, sheet)).await
+}
+
+/// The bytes of a picture, as they are in the file.
+#[tauri::command]
+pub async fn engine_get_picture(engine: State<'_, Engine>, doc: DocumentId, part: String) -> EngineResult<Response> {
+    engine.call(move |s| s.picture(doc, &part)).await.map(Response::new)
 }
 
 #[tauri::command]

@@ -55,6 +55,8 @@ pub struct SheetChanges {
     pub notes: Vec<((u32, u32), sheet::NoteChange)>,
     /// `Some(None)` removes the filter.
     pub filter: Option<Option<Filter>>,
+    /// The same for its tables, by their part.
+    pub table_filters: Vec<(String, Option<Filter>)>,
     pub charts: Vec<ChartChange>,
     pub tables: Vec<TableRename>,
 }
@@ -209,9 +211,12 @@ pub fn write(pkg: &mut Package, paths: &[String], changes: &WorkbookChanges) -> 
 
     for (at, (path, sheet)) in paths.iter().zip(&changes.sheets).enumerate() {
         let selected = changes.active.map(|active| active == at);
-        let other_parts = !sheet.links.is_empty() || !sheet.notes.is_empty() || sheet.filter.is_some() || !sheet.charts.is_empty();
+        let other_parts = !sheet.links.is_empty() || !sheet.notes.is_empty() || sheet.filter.is_some() || !sheet.table_filters.is_empty() || !sheet.charts.is_empty();
         if !sheet.touches_sheet() && !other_parts && selected.is_none() {
             continue;
+        }
+        for (part, filter) in &sheet.table_filters {
+            set_table_filter(pkg, part, filter.as_ref());
         }
         let Some(before) = pkg.text(path) else { continue };
         let mut text = if sheet.touches_sheet() { write_cells(&before, sheet, dynamic) } else { before.clone() };
@@ -309,6 +314,19 @@ fn write_cells(text: &str, sheet: &SheetChanges, dynamic: Option<u32>) -> String
     out
 }
 
+/// Writes the filter of a table, or removes it with its buttons.
+fn set_table_filter(pkg: &mut Package, part: &str, filter: Option<&Filter>) {
+    let Some(table) = pkg.text(part) else { return };
+    let elems = xml::elements_upto(&table, 1);
+    let Some(root) = xml::root(&elems) else { return };
+    let old = xml::children(&elems, &root).find(|e| e.local() == "autoFilter");
+    let new = filter.map_or(String::new(), |f| sheet::filter_xml(old.map(|e| e.text(&table)), f, &sheet::prefix_of(&table)));
+    let at = old.map_or((root.open_end, root.open_end), |e| (e.start, e.end));
+    let mut edits = Edits::default();
+    edits.push(at.0, at.1, new);
+    pkg.set_text(part, edits.apply(&table));
+}
+
 /// The filter goes in the sheet, or in the table it is over.
 fn set_filter(pkg: &mut Package, path: &str, rels: &[Rel], text: String, filter: Option<&Filter>, lost: &mut Vec<FidelityFeature>) -> String {
     let p = sheet::prefix_of(&text);
@@ -332,14 +350,7 @@ fn set_filter(pkg: &mut Package, path: &str, rels: &[Rel], text: String, filter:
             }
             let totals = root.attr("totalsRowCount").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
             let area = Filter { range: CellRange { r1: range.r1 - totals, ..range }, columns: filter.columns.clone() };
-            let old = xml::children(&elems, &root).find(|e| e.local() == "autoFilter");
-            let new = sheet::filter_xml(old.map(|e| e.text(&table)), &area, &sheet::prefix_of(&table));
-            let mut edits = Edits::default();
-            match old {
-                Some(e) => edits.push(e.start, e.end, new),
-                None => edits.push(root.open_end, root.open_end, new),
-            }
-            pkg.set_text(&part, edits.apply(&table));
+            set_table_filter(pkg, &part, Some(&area));
         }
     }
     let new = match filter {

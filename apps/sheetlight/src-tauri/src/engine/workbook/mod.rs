@@ -70,6 +70,40 @@ pub struct AutoFilter {
     /// Columns that still have the criterion of the file. Those not in `criteria` have one of a
     /// kind Sheetlight does not have.
     pub kept: BTreeSet<u32>,
+    /// Columns without a button.
+    pub no_button: BTreeSet<u32>,
+}
+
+impl AutoFilter {
+    pub fn new(range: CellRange) -> AutoFilter {
+        AutoFilter { range, criteria: BTreeMap::new(), kept: BTreeSet::new(), no_button: BTreeSet::new() }
+    }
+
+    pub fn active(&self) -> bool {
+        !self.criteria.is_empty() || !self.kept.is_empty()
+    }
+
+    /// Whether it is the one of the header in this cell.
+    pub fn has_button(&self, row: u32, col: u32) -> bool {
+        self.range.r0 == row && (self.range.c0..=self.range.c1).contains(&col)
+    }
+
+    /// Whether it has criteria that only the file knows.
+    pub fn unknown(&self) -> bool {
+        self.kept.iter().any(|c| !self.criteria.contains_key(c))
+    }
+
+    /// Columns with a criterion of any kind.
+    pub fn filtered_cols(&self) -> Vec<u32> {
+        self.criteria.keys().chain(&self.kept).copied().collect::<BTreeSet<u32>>().into_iter().collect()
+    }
+}
+
+impl SheetExtra {
+    /// The filter of the sheet and those of its tables.
+    pub fn filters(&self) -> impl Iterator<Item = &AutoFilter> {
+        self.filter.iter().chain(&self.table_filters)
+    }
 }
 
 /// Sheetlight-owned data of one sheet. Cloned into undo snapshots.
@@ -78,6 +112,8 @@ pub struct SheetExtra {
     /// (row, col) → note text.
     pub comments: BTreeMap<(u32, u32), String>,
     pub filter: Option<AutoFilter>,
+    /// Those of its tables, from the header to the last row of data. The place says which table it is.
+    pub table_filters: Vec<AutoFilter>,
     pub charts: Vec<ChartSpec>,
     /// Index of the sheet in the original xlsx package (None for new sheets).
     pub original_index: Option<usize>,
@@ -85,6 +121,8 @@ pub struct SheetExtra {
     pub is_copy: bool,
     /// Rows and columns inserted and deleted since the file was opened.
     pub log: Vec<Shift>,
+    /// Pictures of the file.
+    pub pictures: Vec<PictureSpec>,
     /// Ids of the charts of the original sheet, in its order.
     pub file_charts: Vec<ChartId>,
     /// Charts edited by the user, not just moved along with the cells.
@@ -264,6 +302,11 @@ impl WorkbookBackend {
                 extra.charts.push(spec);
             }
         }
+        for (sheet, picture) in &original.pictures {
+            if let Some(extra) = extras.get_mut(*sheet) {
+                extra.pictures.push(picture.clone());
+            }
+        }
         let mut backend = Self::from_model(model, extras);
         backend.different_results = different;
         let _ = backend.um.set_selected_sheet(save::active_tab(pkg));
@@ -274,6 +317,12 @@ impl WorkbookBackend {
             let filter = backend.import_filter(ws, file);
             let sheet = ws.sheet_id;
             backend.extra_mut(sheet).filter = Some(filter);
+        }
+        for (index, _, file) in &original.table_filters {
+            let Some(ws) = backend.model().workbook.worksheets.get(*index) else { continue };
+            let filter = backend.import_filter(ws, file);
+            let sheet = ws.sheet_id;
+            backend.extra_mut(sheet).table_filters.push(filter);
         }
         Ok(backend)
     }
@@ -367,6 +416,10 @@ impl WorkbookBackend {
     fn render_style_id_for(&self, style: &Style, nf_color: Option<&'static str>) -> StyleId {
         let cell_style = styles::to_cell_style(style, &self.base_style, &self.model().workbook.theme, nf_color);
         self.styles.borrow_mut().intern(cell_style)
+    }
+
+    pub fn pictures(&self, sheet: SheetId) -> Vec<PictureSpec> {
+        self.extra(sheet).map(|e| e.pictures.clone()).unwrap_or_default()
     }
 
     pub fn charts(&self, sheet: SheetId) -> Vec<ChartSpec> {
@@ -489,8 +542,8 @@ impl DocumentBackend for WorkbookBackend {
         self.find_impl(query)
     }
 
-    fn filter_values(&self, sheet: SheetId, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
-        self.filter_values_impl(sheet, col, limit)
+    fn filter_values(&self, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
+        self.filter_values_impl(sheet, row, col, limit)
     }
 
     fn supports(&self, _op: &EngineOp) -> bool {

@@ -368,7 +368,9 @@ impl DocumentBackend for CsvStore {
             frozen_rows: view.frozen_rows,
             frozen_cols: view.frozen_cols,
             show_grid_lines: view.show_grid_lines,
-            auto_filter: view.auto_filter.map(|range| AutoFilterInfo { range, filtered_cols: view.filters.keys().copied().collect() }),
+            auto_filter: view.auto_filter.map(|range| AutoFilterInfo { range, filtered_cols: view.filters.keys().copied().collect(), no_button: Vec::new() }),
+            table_filters: Vec::new(),
+            tables: Vec::new(),
             version: data.info_version,
         })
     }
@@ -419,7 +421,7 @@ impl DocumentBackend for CsvStore {
         Ok(query::find(&self.read(), query))
     }
 
-    fn filter_values(&self, sheet: SheetId, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
+    fn filter_values(&self, sheet: SheetId, _row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
         Self::check_sheet(sheet)?;
         Ok(query::filter_values(&self.read(), col, limit))
     }

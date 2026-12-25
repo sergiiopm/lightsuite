@@ -405,7 +405,7 @@ fn autofilter_hides_rows_and_reports_values() {
     apply(&mut b, vec![EngineOp::SetAutoFilter { sheet: s, range: Some(r(0, 0, 0, 0)) }]);
     let info = b.sheet_info(s).unwrap();
     assert_eq!(info.auto_filter.as_ref().map(|f| f.range), Some(r(0, 0, 3, 0)));
-    let values = b.filter_values(s, 0, 100).unwrap();
+    let values = b.filter_values(s, None, 0, 100).unwrap();
     let madrid = values.iter().find(|v| v.value == "Madrid").expect("madrid");
     assert_eq!(madrid.count, 2);
     let criteria = FilterCriteria { values: vec!["Sevilla".into()] };

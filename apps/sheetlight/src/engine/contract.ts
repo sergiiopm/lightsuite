@@ -103,6 +103,8 @@ export interface AutoFilterInfo {
   readonly range: CellRange;
   /** Columns (absolute indices) that currently have a filter applied. */
   readonly filteredCols: ReadonlyArray<number>;
+  /** Columns whose button the file hides. */
+  readonly noButton?: ReadonlyArray<number>;
 }
 
 export interface SheetMeta {
@@ -129,6 +131,10 @@ export interface SheetInfo {
   readonly frozenCols: number;
   readonly showGridLines: boolean;
   readonly autoFilter: AutoFilterInfo | null;
+  /** Those of the tables of the workbook, from the header to the last row of data. */
+  readonly tableFilters?: ReadonlyArray<AutoFilterInfo>;
+  /** Tables with a header, with their totals. */
+  readonly tables?: ReadonlyArray<CellRange>;
   /** Increases on every change to anything in this struct. */
   readonly version: number;
 }
@@ -297,6 +303,22 @@ export interface ChartSeries {
 export interface ChartAnchor {
   readonly from: CellAddress & { readonly dx: number; readonly dy: number };
   readonly to: CellAddress & { readonly dx: number; readonly dy: number };
+}
+
+/** A picture of the file. It is shown where it is, and nothing else. */
+export interface PictureSpec {
+  /** Its part in the package, for `getPicture`. */
+  readonly part: string;
+  readonly anchor: ChartAnchor;
+  /** CSS px at 100% zoom, for the ones that do not end in a cell. */
+  readonly size: readonly [number, number] | null;
+  /** What is cut from each side: left, top, right and bottom, from 0 to 1. */
+  readonly crop: readonly [number, number, number, number];
+  /** Degrees, clockwise. */
+  readonly rotation: number;
+  /** Sideways and upside down. */
+  readonly flip: readonly [boolean, boolean];
+  readonly description: string;
 }
 
 export interface ChartSpec {
@@ -533,6 +555,10 @@ export type EngineOp =
   // filter
   | { readonly type: "setAutoFilter"; readonly sheet: SheetId; readonly range: CellRange | null }
   | { readonly type: "filterColumn"; readonly sheet: SheetId; readonly col: number; readonly criteria: FilterCriteria | null }
+  /** The buttons of the table that the cell is in. */
+  | { readonly type: "setTableFilter"; readonly sheet: SheetId; readonly row: number; readonly col: number; readonly on: boolean }
+  /** `row` is that of the header of the table. */
+  | { readonly type: "filterTable"; readonly sheet: SheetId; readonly row: number; readonly col: number; readonly criteria: FilterCriteria | null }
   // charts
   | { readonly type: "addChart"; readonly chart: Omit<ChartSpec, "id" | "fromFile"> }
   | { readonly type: "updateChart"; readonly chart: Omit<ChartSpec, "fromFile"> }
@@ -673,8 +699,12 @@ export interface WorkbookEngine {
   getRangeValues(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<RangeValues>;
   getSelectionStats(doc: DocumentId, sheet: SheetId, ranges: ReadonlyArray<CellRange>): Promise<SelectionStats>;
   find(doc: DocumentId, query: FindQuery): Promise<FindMatch[]>;
-  getFilterValues(doc: DocumentId, sheet: SheetId, col: number, limit: number): Promise<FilterValue[]>;
+  /** `row` is that of the header of the filter. */
+  getFilterValues(doc: DocumentId, sheet: SheetId, row: number, col: number, limit: number): Promise<FilterValue[]>;
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]>;
+  /** From the one at the back to the one in front. */
+  getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]>;
+  getPicture(doc: DocumentId, part: string): Promise<ArrayBuffer>;
 
   // mutations
   apply(doc: DocumentId, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult>;
