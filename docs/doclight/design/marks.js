@@ -1,70 +1,39 @@
-/* Suite marks on a 32 grid. Each system keeps one idea across the three apps.
-   --m: app color, --m2: lit part, --m3: shaded part, --mp: light on a solid tile. */
-const MARKS = (() => {
-  let n = 0;
-  const p = (d, c = "m") => `<path d="${d}" fill="var(--${c})"/>`;
-  const pane = (x0, x1, y0, y1, o = 1) => {
-    const s = (x) => (x - 16) * 0.34;
-    return `<path d="M${x0} ${y0 + s(x0)}L${x1} ${y0 + s(x1)}V${y1 + s(x1)}L${x0} ${y1 + s(x0)}Z" fill="var(--mp)" opacity="${o}"/>`;
-  };
-  const tile = (inner) => `<rect width="32" height="32" rx="6" fill="var(--m)"/>${inner}`;
-  const disc = (inner) => { const id = "mk" + ++n; return `<clipPath id="${id}"><circle cx="16" cy="16" r="14"/></clipPath><g clip-path="url(#${id})">${inner}</g>`; };
-  return {
-    piezas: {
-      name: "Piezas", idea: "Las mismas piezas, colocadas como lo que haces en cada app. Líneas, celdas y una pantalla con sus miniaturas.",
-      doc: () => p("M4 4H28V10H4ZM4 13H28V19H4Z") + p("M4 22H18V28H4Z", "m2"),
-      sheet: () => p("M4 4H28V10H4ZM4 13H14.5V19H4ZM17.5 13H28V19H17.5ZM4 22H14.5V28H4Z") + p("M17.5 22H28V28H17.5Z", "m2"),
-      slide: () => p("M4 4H28V19H4ZM4 22H15V28H4Z") + p("M17 22H28V28H17Z", "m2"),
-    },
-    pliegue: {
-      name: "Pliegue", idea: "Una hoja doblada que recibe luz. Un pliegue es un documento, cuatro caras una hoja de cálculo, tres un pase de diapositivas.",
-      doc: () => p("M4 4 16 8V29L4 25Z") + p("M28 4 16 8V29L28 25Z", "m2"),
-      sheet: () => p("M4 4 16 8V18.5L4 14.5Z") + p("M28 4 16 8V18.5L28 14.5Z", "m2") + p("M4 14.5 16 18.5V29L4 25Z", "m3") + p("M28 14.5 16 18.5V29L28 25Z"),
-      slide: () => p("M1 7 11 10.5V27L1 23.5Z") + p("M21 7 11 10.5V27L21 23.5Z", "m2") + p("M21 7 31 10.5V27L21 23.5Z"),
-    },
-    disco: {
-      name: "Disco", idea: "Un punto de luz cortado de tres maneras. En renglones, en celdas y en dos mitades que se deslizan.",
-      doc: () => disc(p("M0 0H32V10.5H0ZM0 13H32V19.5H0Z") + p("M0 22H19V32H0Z", "m2")),
-      sheet: () => disc(p("M0 0H15V15H0ZM17 0H32V15H17ZM0 17H15V32H0Z") + p("M17 17H32V32H17Z", "m2")),
-      slide: () => p("M15 2V26A12 12 0 0 1 15 2Z") + p("M17 6A12 12 0 0 1 17 30Z", "m2"),
-    },
-    ventana: {
-      name: "Ventana", idea: "La luz que entra por una abertura. Una puerta, una ventana de cuatro cristales y una pantalla panorámica.",
-      doc: () => tile(pane(10, 22, 5, 27)),
-      sheet: () => tile(pane(6, 15, 6, 15) + pane(17, 26, 6, 15) + pane(6, 15, 17, 26) + pane(17, 26, 17, 26, 0.5)),
-      slide: () => tile(pane(4, 28, 10, 22)),
-    },
-    pagina: {
-      name: "Página", idea: "El formato de cada archivo con la misma esquina cortada. Es la que ya veías en la maqueta, llevada a toda la suite.",
-      doc: () => p("M5 1H18V10H27V31H5Z") + p("M20 1 27 8H20Z", "m2"),
-      sheet: () => p("M3 3H20V12H29V17H3ZM3 19H15V29H3ZM17 19H29V29H17Z") + p("M22 3 29 10H22Z", "m2"),
-      slide: () => p("M1 5H22V14H31V27H1Z") + p("M24 5 31 12H24Z", "m2"),
-    },
-  };
-})();
-const markSvg = (system, app, size) => `<svg class="mk" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true">${MARKS[system][app]()}</svg>`;
-
-/* [id, name, document, spreadsheet, presentation] */
+/* Lightsuite marks: paper strips, 11 wide, 2.6 apart, on a 64 grid.
+   Flat color only. Overlaps are cut, never shaded. --a: main strip, --b: second strip. */
+const SHAPES = {
+  /* A page. The second strip is the folded corner. */
+  doc: {
+    a: "M9 4H34.4L29.84 15H20V49H44V29.16L55 24.6V60H9Z",
+    b: "M37 4 55 22 44 26.56 32.44 15Z",
+  },
+  /* Rows woven through columns. */
+  sheet: {
+    a: "M15.5 4H26.5V34.9H15.5ZM15.5 51.1H26.5V60H15.5ZM37.5 4H48.5V12.9H37.5ZM37.5 29.1H48.5V60H37.5Z",
+    b: "M4 15.5H12.9V26.5H4ZM29.1 15.5H60V26.5H29.1ZM4 37.5H34.9V48.5H4ZM51.1 37.5H60V48.5H51.1Z",
+  },
+  /* A slide in front of the next one. */
+  slide: {
+    a: "M3 21.6H47.4V57H3ZM14 32.6V46H36.4V32.6Z",
+    b: "M16.6 8H61V43.4H50V19H16.6Z",
+  },
+};
+const FINISHES = {
+  tinta: { name: "Tinta y color", idea: "Negro como el texto y una sola tira de color. Es la que más se parece a la interfaz." },
+  uno: { name: "Un color", idea: "Todo en el color de la app. La más sencilla y la más fácil de reconocer de lejos." },
+  dos: { name: "Dos tonos", idea: "Dos tonos planos del mismo color. Conserva la idea de papel doblado sin sombras." },
+  ficha: { name: "Con fondo", idea: "Blanco sobre un fondo liso. Pesa igual que los demás iconos de la barra de tareas." },
+};
+/* [id, name, then per app: color, deep tone, bright tone] */
 const PALETTES = [
-  ["tinta", "Sin color", "#17181a", "#17181a", "#17181a"],
-  ["azul", "Azul tinta", "#1d4ed0", "#0d7a4f", "#d2451e"],
-  ["cobalto", "Cobalto para todas", "#2a3bea", "#2a3bea", "#2a3bea"],
-  ["petroleo", "Petróleo", "#0a5c70", "#5a7a12", "#b8501a"],
-  ["botella", "Verde botella", "#0f6b4a", "#8a6a00", "#a8324a"],
-  ["granate", "Granate", "#8f1d3c", "#1e6a50", "#b86a00"],
-  ["teja", "Teja", "#b83f12", "#2f6b3a", "#22579c"],
-  ["ciruela", "Ciruela", "#6a2a5b", "#2c6a5e", "#c25a2a"],
-  ["pizarra", "Pizarra", "#3f566b", "#4f6b4a", "#8a4f45"],
+  ["vivos", "Vivos", ["#2456f5", "#1737b0", "#6f97ff"], ["#00965a", "#00613c", "#45c98c"], ["#f4511e", "#b32f07", "#ff9163"]],
+  ["primarios", "Imprenta", ["#1f3fd1", "#14277f", "#7f98ff"], ["#0f7d5c", "#07523c", "#5cc7a2"], ["#d92b2b", "#971414", "#ff8078"]],
+  ["frambuesa", "Frambuesa", ["#d11f56", "#8f0f38", "#ff7ba3"], ["#0a8576", "#04574d", "#4fc9b8"], ["#e07a00", "#9c5200", "#ffb454"]],
+  ["unico", "Uno para toda la suite", ["#2456f5", "#1737b0", "#6f97ff"], ["#2456f5", "#1737b0", "#6f97ff"], ["#2456f5", "#1737b0", "#6f97ff"]],
 ];
-/* [id, name, stack, note] */
-const FACES = [
-  ["segoe", "Segoe UI Variable", '"Segoe UI Variable Text","Segoe UI"', "La de Windows 11. No pesa nada y se integra con el sistema."],
-  ["instrument", "Instrument Sans", '"Instrument Sans"', "Algo estrecha y con carácter. Cabe más en la barra."],
-  ["geist", "Geist", '"Geist"', "Geométrica y muy limpia. Se ve mucho en herramientas de programación."],
-  ["figtree", "Figtree", '"Figtree"', "Redonda y amable. La menos técnica."],
-  ["plex", "IBM Plex Sans", '"IBM Plex Sans"', "Rasgos de máquina de escribir. Seria y reconocible."],
-  ["atkinson", "Atkinson Hyperlegible", '"Atkinson Hyperlegible Next"', "Pensada para leerse bien en pequeño. Letras muy distintas entre sí."],
-  ["onest", "Onest", '"Onest"', "Neutra, con curvas suaves. Buen punto medio."],
-  ["hanken", "Hanken Grotesk", '"Hanken Grotesk"', "Neutra y ancha, tipo suiza."],
-  ["schibsted", "Schibsted Grotesk", '"Schibsted Grotesk"', "La primera de la maqueta."],
-];
+const APPS = ["doc", "sheet", "slide"];
+const markSvg = (finish, app, size, pal = PALETTES[0]) => {
+  const [c, deep, bright] = pal[2 + APPS.indexOf(app)], s = SHAPES[app], tile = finish === "ficha";
+  const [a, b] = { tinta: ["var(--mark-ink)", c], uno: [c, c], dos: [`color-mix(in oklab,${deep},#fff var(--mark-lift))`, bright], ficha: ["#fff", `color-mix(in oklab,${c} 38%,#fff)`] }[finish];
+  const body = `<path fill-rule="evenodd" d="${s.a}" style="fill:${a}"/><path d="${s.b}" style="fill:${b}"/>`;
+  return `<svg class="mk" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">${tile ? `<rect x="1" y="1" width="62" height="62" rx="13" fill="${c}"/><g transform="translate(12.2 12.2) scale(.62)">${body}</g>` : body}</svg>`;
+};

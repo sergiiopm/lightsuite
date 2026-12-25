@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lightsuite, isotipos, colores y letras</title>
+<title>Lightsuite, isotipos</title>
 <style>
 /*@@FACES@@*/
 :root{color-scheme:light;--bg:#f7f7f8;--pop:#fff;--ink:#17181a;--ink-2:#5b5e63;--hair:#d9dbde;--hover:#e9eaec;--on:#dcdee1}
 [data-theme=dark]{color-scheme:dark;--bg:#1a1b1e;--pop:#26282c;--ink:#eeeff1;--ink-2:#a7abb2;--hair:#33363b;--hover:#2a2c30;--on:#3b3e44}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:500 14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 14px/1.5 "Schibsted Grotesk","Segoe UI",system-ui,sans-serif}
 button{font:inherit;color:inherit;background:none;border:0;border-radius:6px;cursor:pointer}
 :focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 main{max-width:1120px;margin:0 auto;padding:0 28px 90px}
@@ -21,11 +21,8 @@ h2+p{margin:0 0 20px;color:var(--ink-2);max-width:66ch}
 .pal i{display:flex}.pal i b{width:9px;height:16px;background:var(--c)}
 .pal:hover{background:var(--hover)}.pal[aria-pressed=true]{background:var(--on)}
 #dark{margin-left:auto;height:34px;padding:0 10px}#dark:hover{background:var(--hover)}
-.app{--mp:#fff;--m:var(--c);--m2:color-mix(in oklab,var(--c) 45%,#fff);--m3:color-mix(in oklab,var(--c) 74%,#000)}
-[data-theme=dark] .app,.darkbar .app{--m:color-mix(in oklab,var(--c) 62%,#fff);--m2:color-mix(in oklab,var(--c) 22%,#fff);--m3:color-mix(in oklab,var(--c) 88%,#fff);--mp:#17181a}
-[data-theme=dark] .tb:not(.darkbar) .app{--m:var(--c);--m2:color-mix(in oklab,var(--c) 45%,#fff);--m3:color-mix(in oklab,var(--c) 74%,#000);--mp:#fff}
-[data-pal=tinta] .app{--m2:#8b8f96;--m3:#000}
-[data-pal=tinta][data-theme=dark] .app,[data-pal=tinta] .darkbar .app{--m:#eeeff1;--m2:#8b8f96;--m3:#c4c7cc}
+:root,[data-theme=dark] .tb:not(.darkbar){--mark-ink:#17181a;--mark-lift:0%}
+[data-theme=dark],.darkbar{--mark-ink:#f1f2f3;--mark-lift:32%}
 .mk{display:block;flex:none}
 .sys{display:grid;grid-template-columns:230px minmax(0,1fr) 250px;gap:32px;align-items:center;padding:30px 0;border-top:1px solid var(--hair)}
 .sys h3{margin:0 0 4px;font-size:16px;font-weight:650}.sys p{margin:0;color:var(--ink-2);font-size:13px}
@@ -49,21 +46,19 @@ h2+p{margin:0 0 20px;color:var(--ink-2);max-width:66ch}
 <body>
 <div class="top"><div id="pals"></div></div>
 <main>
-<section><h2>Isotipos</h2><p>Cada fila es una familia con la misma regla en las tres apps. A la derecha, a 24 y 16 píxeles, como se ven en la barra de tareas y en la pestaña.</p><div id="sys"></div></section>
-<section><h2>Letras de la interfaz</h2><p>El mismo trozo de Doclight con cada una, al tamaño real. No afecta a la letra de tus documentos.</p><div id="faces"></div></section>
+<section><h2>Cinta, redibujada</h2><p>Tiras de papel del mismo ancho y con la misma separación en las tres apps. Colores planos, sin sombras ni degradados. Cada fila es el mismo dibujo con otro acabado.</p><div id="sys"></div></section>
+
 </main>
 <script>
 /*@@MARKS@@*/
-const $=s=>document.querySelector(s),root=document.documentElement;let pal=PALETTES[1];
-const apps=[["doc","Doclight",2],["sheet","Sheetlight",3],["slide","Slidelight",4]];
-const wrap=(sys,k,size,i)=>`<span class="app" style="--c:${pal[i]}">${markSvg(sys,k,size)}</span>`;
-function draw(){root.dataset.pal=pal[0];
- $("#pals").innerHTML=PALETTES.map(p=>`<button class="pal" data-p="${p[0]}" aria-pressed="${p===pal}"><i>${[2,3,4].map(i=>`<b style="--c:${p[i]}"></b>`).join("")}</i>${p[1]}</button>`).join("")+`<button id="dark">${root.dataset.theme==="dark"?"Claro":"Oscuro"}</button>`;
- $("#sys").innerHTML=Object.entries(MARKS).map(([id,s])=>{const small=[24,16].map(z=>`<div class="s">${apps.map(a=>wrap(id,a[0],z,a[2])).join("")}</div>`).join('<i class="sep"></i>');
-  return `<div class="sys"><div><h3>${s.name}</h3><p>${s.idea}</p></div><div class="big">${apps.map(a=>`<span>${wrap(id,a[0],76,a[2])}${a[1]}</span>`).join("")}</div><div class="bars"><div class="tb">${small}</div><div class="tb darkbar">${small}</div></div></div>`}).join("");
+const $=s=>document.querySelector(s),root=document.documentElement;let pal=PALETTES[0];
+const names={doc:"Doclight",sheet:"Sheetlight",slide:"Slidelight"};
+function draw(){
+ $("#pals").innerHTML=PALETTES.map(p=>`<button class="pal" data-p="${p[0]}" aria-pressed="${p===pal}"><i>${[2,3,4].map(i=>`<b style="--c:${p[i][0]}"></b>`).join("")}</i>${p[1]}</button>`).join("")+`<button id="dark">${root.dataset.theme==="dark"?"Claro":"Oscuro"}</button>`;
+ $("#sys").innerHTML=Object.entries(FINISHES).map(([id,f])=>{const small=[24,16].map(z=>`<div class="s">${APPS.map(a=>markSvg(id,a,z,pal)).join("")}</div>`).join('<i class="sep"></i>');
+  return `<div class="sys"><div><h3>${f.name}</h3><p>${f.idea}</p></div><div class="big">${APPS.map(a=>`<span>${markSvg(id,a,104,pal)}${names[a]}</span>`).join("")}</div><div class="bars"><div class="tb">${small}</div><div class="tb darkbar">${small}</div></div></div>`}).join("");
  document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{pal=PALETTES.find(p=>p[0]===b.dataset.p);draw();$(`[data-p=${pal[0]}]`).focus()});
  $("#dark").onclick=()=>{root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";draw()}}
 draw();
-$("#faces").innerHTML=FACES.map(f=>`<div class="face"><div><h3>${f[1]}</h3><p>${f[3]}</p></div><div class="demo" style='font-family:${f[2]}'><div><b>Título 1</b><span>Calibri</span><span>11</span><span class="on"><b>N</b></span><i>K</i><u>S</u><span>Insertar</span><span>Combinar celdas</span><span class="r">Sugerir cambios</span></div><div><span>Página 12 de 148</span><span>36.927 palabras</span><span>Español</span><span class="r">Guardado a las 10:42</span><span>100 %</span></div></div></div>`).join("");
 </script>
 </body></html>
