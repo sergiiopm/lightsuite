@@ -1,5 +1,6 @@
 /** Opens documents in the editor exactly as the app creates it, for run.mjs to edit and export. */
 import { Editor, Extension } from "@tiptap/core";
+import { contentOf } from "@/app/content";
 import * as core from "@/editor/core";
 import { parseLatex, toLatex } from "@/features/equation/latex";
 import { fromOmml, toOmml } from "@/features/equation/omml";
@@ -43,8 +44,8 @@ const page = {
     editor = create(body, parts, paged);
     editor.state.doc.check();
   },
-  /** What the app would send to the engine. */
-  save: () => ({ body: editor.state.doc.toJSON() as NodeJson, parts: core.partsForSaving(editor.state) }),
+  /** What the app sends to the engine, with its own function. */
+  save: () => contentOf(editor),
 
   /**
    * A word in the middle of a paragraph of the body, or of a table cell. "split" is a body

@@ -82,6 +82,10 @@ export const t = (key: MessageKey, params?: Params): string => translate(key, pa
 
 export const formatNumber = (value: number, options?: Intl.NumberFormatOptions): string => value.toLocaleString(current, options);
 
+/** Day and time, such as "25 dic, 12:31". */
+export const formatDate = (value: number): string =>
+  new Date(value).toLocaleString(current, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
 /** Re-renders when the language changes. */
 export const useLanguage = (): Language =>
   useSyncExternalStore((listener) => {

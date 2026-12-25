@@ -27,13 +27,15 @@ export interface FeatureHost {
    */
   openDocument(document: FeatureDocument, source?: Editor): Promise<void>;
   /**
-   * Asks for a folder and writes one .docx per document. `make` is called one at a time, so a
-   * thousand letters are never in memory together. Resolves to null when the user cancels.
+   * Asks for a folder and writes one .docx for each name, which is a valid file name without extension
+   * and different from the others. Asks before replacing files. `make` is called one at a time, so a
+   * thousand letters are never in memory together. Resolves to null when the user cancels, and `failed`
+   * says why it stopped before the end.
    */
   saveDocuments(
-    total: number, make: (index: number) => FeatureDocument, source: Editor,
+    names: readonly string[], make: (index: number) => Omit<FeatureDocument, "title">, source: Editor,
     options: { onProgress(progress: SaveProgress): void; signal: AbortSignal },
-  ): Promise<{ saved: number; folder: string } | null>;
+  ): Promise<{ saved: number; folder: string; failed?: string } | null>;
 }
 
 async function imageSize(file: Blob): Promise<{ width: number; height: number } | null> {
@@ -67,10 +69,11 @@ export function createMemoryHost(): MemoryHost {
     },
     mediaUrl: (_editor, id) => host.urls.get(id) ?? null,
     async openDocument(document) { host.opened.push(document); },
-    async saveDocuments(total, make, _source, { onProgress, signal }) {
+    async saveDocuments(names, make, _source, { onProgress, signal }) {
+      const total = names.length;
       let done = 0;
       for (; done < total && !signal.aborted; done += 1) {
-        host.saved.push(make(done));
+        host.saved.push({ title: names[done], ...make(done) });
         onProgress({ done: done + 1, total });
       }
       return { saved: done, folder: "" };

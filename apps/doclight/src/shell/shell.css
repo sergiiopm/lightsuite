@@ -35,6 +35,8 @@ body {
 .notice p { margin: 5px 10px 5px 0; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
 .notice[data-tone="error"] p { color: var(--del); }
 .question-items { overflow-wrap: anywhere; margin: 0; padding: 0 0 0 18px; line-height: 1.6; }
+.question-options { display: grid; gap: 10px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; padding: 3px; margin: 0 -3px; }
+.question-options small { display: block; color: var(--ink-2); font-size: 12px; }
 
 /* Title */
 .title { grid-row: 1; display: flex; align-items: stretch; padding-left: 6px; min-width: 0; }

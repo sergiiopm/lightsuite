@@ -3,6 +3,7 @@ import { allCommands } from "@/app/commands";
 import { openPanels } from "@/app/panel-state";
 import { prefs, setPrefs, clampZoom } from "@/app/prefs";
 import { matchesShortcut } from "@/app/shortcuts";
+import { leaveArea } from "./areas";
 import { WORKS_IN_FIELDS } from "./commands";
 import { execute } from "./context";
 
@@ -28,9 +29,14 @@ export function installKeys(): () => void {
       menu.hidePopover();
       return;
     }
+    if (event.key === "Escape" && leaveArea(target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const field = target.closest("input,textarea,select,[contenteditable]:not(.ProseMirror)") !== null;
-    const command = allCommands().find(({ id, shortcut }) =>
-      shortcut && matchesShortcut(event, shortcut) && !isFree(id) && (!field || WORKS_IN_FIELDS.test(id)) && (!inPalette || id === "view.palette"));
+    const command = allCommands().find(({ id, shortcut, alias }) =>
+      [shortcut, alias].some((keys) => keys && matchesShortcut(event, keys)) && !isFree(id) && (!field || WORKS_IN_FIELDS.test(id)) && (!inPalette || id === "view.palette"));
     if (command) {
       event.preventDefault();
       event.stopPropagation();

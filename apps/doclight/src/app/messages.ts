@@ -5,27 +5,41 @@ export interface Choice<T extends string = string> {
   value: T;
   label: string;
   variant?: "plain" | "primary" | "danger";
+  /** Off while no option is marked. */
+  needsOptions?: boolean;
+}
+export interface Option {
+  key: string;
+  label: string;
+  detail?: string;
 }
 export interface Question {
+  id: number;
   title: string;
   text?: string;
   items?: string[];
+  /** With a box each to choose which ones the answer is about. All start marked. */
+  options?: Option[];
   choices: Choice[];
   /** Answer of Escape. */
   cancel: string;
-  answer(value: string): void;
+  answer(value: string, chosen: string[]): void;
 }
 export const question = createStore<Question | null>(null);
 
 let last: Promise<unknown> = Promise.resolve();
+let asked = 0;
+type Asking<T extends string> = Omit<Question, "id" | "answer" | "choices" | "cancel"> & { choices: Choice<T>[]; cancel: NoInfer<T> };
 /** Modal question. Two at the same time wait for each other. */
-export function ask<T extends string>(options: Omit<Question, "answer" | "choices" | "cancel"> & { choices: Choice<T>[]; cancel: NoInfer<T> }): Promise<T> {
-  const next = last.then(() => new Promise<T>((resolve) => {
+export const ask = <T extends string>(options: Asking<T>): Promise<T> => askAbout(options).then(({ answer }) => answer);
+/** The same about some of the `options`. */
+export function askAbout<T extends string>(options: Asking<T>): Promise<{ answer: T; chosen: string[] }> {
+  const next = last.then(() => new Promise<{ answer: T; chosen: string[] }>((resolve) => {
     question.set({
-      ...options,
-      answer(value) {
+      ...options, id: (asked += 1),
+      answer(value, chosen) {
         question.set(null);
-        resolve(value as T);
+        resolve({ answer: value as T, chosen });
       },
     });
   }));

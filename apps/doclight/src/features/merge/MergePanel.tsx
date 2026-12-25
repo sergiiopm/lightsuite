@@ -1,9 +1,10 @@
 import type { Editor } from "@tiptap/core";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { describeError } from "@/app/backend";
+import { contentOf } from "@/app/content";
 import { formatNumber, t } from "@/app/i18n";
 import type { PanelProps } from "@/app/panels";
-import { getParts, insertField, run, updateFields } from "@/editor/core";
-import type { NodeJson } from "@/model/document";
+import { insertField, run, updateFields } from "@/editor/core";
 import { Button, Checkbox, NumberField, Select, SidePanel, TextField } from "@/ui";
 import { getFeatureHost } from "../host";
 import { documentLanguage, parseField } from "../insert/fields";
@@ -43,7 +44,10 @@ export default function MergePanel({ editor, close }: PanelProps) {
   const stop = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const body = useEditorValue(editor, (state) => state.doc);
-  const fields = useMemo(() => mergeFields(body.toJSON() as NodeJson, getParts(editor.state)), [body]);
+  const fields = useMemo(() => {
+    const letter = contentOf(editor);
+    return mergeFields(letter.body, letter.parts);
+  }, [body]);
 
   const save = (next: Memory) => {
     memory.set(editor, next);
@@ -91,7 +95,7 @@ export default function MergePanel({ editor, close }: PanelProps) {
   const finish = async () => {
     if (!data || !names) return;
     setMessage(null);
-    const letter = { body: editor.getJSON() as NodeJson, parts: getParts(editor.state) };
+    const letter = contentOf(editor);
     const language = documentLanguage(editor.state);
     const host = getFeatureHost();
     const total = to - from + 1;
@@ -102,11 +106,11 @@ export default function MergePanel({ editor, close }: PanelProps) {
         await host.openDocument({ title: t("merge.result", { title: now!.source.name.replace(/\.\w+$/, "") }), ...merged }, editor);
       } else {
         setProgress({ done: 0, total });
-        const done = await host.saveDocuments(total, (at) => ({ title: names(at), ...mergeOne(letter, find(from - 1 + at), language) }), editor, { onProgress: setProgress, signal: abort.signal });
-        if (done) setMessage(t("merge.saved", { count: done.saved }));
+        const done = await host.saveDocuments(Array.from({ length: total }, (_, at) => names(at)), (at) => mergeOne(letter, find(from - 1 + at), language), editor, { onProgress: setProgress, signal: abort.signal });
+        if (done) setMessage([t("merge.saved", { count: done.saved }), done.failed].filter(Boolean).join(". "));
       }
     } catch (reason) {
-      setMessage(`${t("merge.failed")}. ${reason instanceof Error ? reason.message : String(reason)}`);
+      setMessage(`${t("merge.failed")}. ${describeError(reason)}`);
     } finally {
       setProgress(null);
     }

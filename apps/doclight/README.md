@@ -31,11 +31,13 @@ A Word file is saved by changing only the parts you edited. What Doclight does n
 
 ## Shortcuts
 
-They follow Word in each language, so some letters change. Press `Ctrl+K` to search any command and see its keys.
+They follow Word in each language, so some letters change. `Ctrl+S`, `Ctrl+N` and `Ctrl+B` always save, start a document and make bold, although Spanish Word uses other letters. In Spanish `Ctrl+G` saves too. Press `Ctrl+K` to search any command and see its keys.
 
 | Action | Spanish | English |
 | --- | --- | --- |
+| Save | `Ctrl+S` or `Ctrl+G` | `Ctrl+S` |
 | Command palette | `Ctrl+K` | `Ctrl+K` |
+| Go from the text to the bar and the other areas | `F6` | `F6` |
 | Insert a link | `Ctrl+Shift+K` | `Ctrl+Shift+K` |
 | Find, replace | `Ctrl+F`, `Ctrl+H` | `Ctrl+F`, `Ctrl+H` |
 | Align left, center, right | `Ctrl+Q`, `Ctrl+T`, `Ctrl+D` | `Ctrl+L`, `Ctrl+E`, `Ctrl+R` |

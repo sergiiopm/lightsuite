@@ -13,6 +13,8 @@ export type ErrorCode =
   | "tooLarge"
   | "unsupportedFormat"
   | "unsupportedImage"
+  /** The content shows an image that the package does not have. Nothing was written. */
+  | "missingImage"
   | "notEncodable"
   | "blockedLink"
   | "closed"

@@ -18,6 +18,8 @@ export interface AppCommand {
   icon?: IconName;
   /** e.g. "Mod+Shift+K". Shown localized. */
   shortcut?: string;
+  /** Other keys that do the same and are not shown. */
+  alias?: string;
   /** Extra i18n key with search words for the palette. */
   keywords?: string;
   /** Left out of the palette, e.g. for commands that need a value. */

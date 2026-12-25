@@ -125,7 +125,10 @@ export interface Backend {
   reload(id: string): Promise<OpenedFile>;
   newDocx(): Promise<DocxFile>;
   newText(format: "md" | "txt"): Promise<TextFile>;
-  /** Saves and makes `path` the document's file. The ids in `body` and `parts` stay valid. */
+  /**
+   * Saves and makes `path` the document's file. The ids in `body` and `parts` stay valid.
+   * Rejects with `missingImage`, and writes nothing, if an image is not in the package.
+   */
   saveDocx(id: string, path: string, content: DocxContent, options?: SaveOptions): Promise<SavedFile>;
   saveText(id: string, path: string, content: TextContent, options?: SaveOptions): Promise<SavedFile>;
   /** Writes a text file that is not an open document, for example an export to Markdown. */
@@ -146,6 +149,8 @@ export interface Backend {
   pickOpen(options?: OpenDialog): Promise<string[]>;
   pickSave(options: SaveDialog): Promise<string | null>;
   pickFolder(): Promise<string | null>;
+  /** Those that already exist, as they were given. Ask before writing over them. */
+  existing(paths: string[]): Promise<string[]>;
   /** Paths of files dropped on the window, in order. Take them inside the `drop` handler. */
   droppedPaths(files: FileList | File[]): Promise<string[]>;
 
@@ -228,6 +233,7 @@ const es: Record<ErrorCode, string> = {
   tooLarge: "El documento es demasiado grande para abrirlo.",
   unsupportedFormat: "Doclight abre archivos .docx, .md y .txt. Abre este en su programa y guárdalo en uno de esos formatos.",
   unsupportedImage: "Este archivo no es una imagen que el documento pueda guardar.",
+  missingImage: "Falta una de las imágenes del documento. Quítala o vuelve a insertarla.",
   notEncodable: "Algunos caracteres no existen en la codificación del archivo. Guárdalo en UTF-8 para no perderlos.",
   blockedLink: "Este tipo de enlace no se abre por seguridad.",
   closed: "El documento ya está cerrado.",
@@ -248,6 +254,7 @@ const en: Record<ErrorCode, string> = {
   tooLarge: "The document is too large to open.",
   unsupportedFormat: "Doclight opens .docx, .md and .txt files. Open this one in its own program and save it in one of those formats.",
   unsupportedImage: "This file is not an image the document can store.",
+  missingImage: "One of the images of the document is missing. Remove it or insert it again.",
   notEncodable: "Some characters don't exist in the file's encoding. Save it as UTF-8 to keep them.",
   blockedLink: "This kind of link is not opened, for safety.",
   closed: "The document is already closed.",

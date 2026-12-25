@@ -7,6 +7,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { backend, type DocxContent, type OpenedFile, type TextContent, type TextEncoding, type LineEnding } from "@/app/backend";
+import { contentOf } from "@/app/content";
 import { lockNotice } from "@/app/locked";
 import { keepPagePlace } from "@/app/page-room";
 import { prefs } from "@/app/prefs";
@@ -233,7 +234,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
     get untouched() {
       return !everDirty && !target.view.path;
     },
-    content: () => ({ body: editor.state.doc.toJSON() as NodeJson, parts: getParts(editor.state) }),
+    content: () => contentOf(editor),
     textContent(format = file.format === "txt" ? "txt" : "md") {
       const { body: { content = [] }, parts: current } = target.content();
       const text = format === "md" ? blocksToMarkdown(content, current) : blocksToText(content, current);

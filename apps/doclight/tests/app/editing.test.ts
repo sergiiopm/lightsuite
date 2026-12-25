@@ -545,3 +545,23 @@ it.concurrent("a panel whose code is still loading gets the keys that opened it 
   expect(await app.text().textContent()).toMatch(/^Sea .*\+.* un número$/);
   expect(errors).toEqual([]);
 });
+
+it.concurrent("F6 goes from the text to the bar and round the window, and Escape comes back", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["50-contract-es.docx"]);
+  const area = () => page.evaluate(() => [".bar", ".outline", ".status", ".title", ".ProseMirror"].find((name) => document.activeElement?.closest(name)));
+  const seen: (string | undefined)[] = [];
+  for (let index = 0; index < 5; index += 1) {
+    await page.keyboard.press("F6");
+    seen.push(await area());
+  }
+  expect(seen).toEqual([".bar", ".outline", ".status", ".title", ".ProseMirror"]);
+  await page.keyboard.press("Shift+F6");
+  expect(await area()).toBe(".title");
+  await page.keyboard.press("Escape");
+  expect(await area()).toBe(".ProseMirror");
+  await page.keyboard.press("F6");
+  await page.keyboard.press("Escape");
+  await page.keyboard.type("Sigo ");
+  expect(await app.text().textContent()).toContain("Sigo ");
+  expect(errors).toEqual([]);
+});

@@ -76,6 +76,7 @@ export const native: Backend = {
     return call("pick_save", { suggested, filters: ordered.flatMap((format) => dialogFilters(format)) });
   },
   pickFolder: () => call("pick_folder"),
+  existing: (paths) => call("existing_files", { paths }),
   droppedPaths: async (files) => {
     const host = (window as unknown as WebViewHost).chrome?.webview;
     if (!host?.postMessageWithAdditionalObjects || files.length === 0) return [];
