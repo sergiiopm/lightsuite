@@ -33,6 +33,8 @@ export class Show {
   private turn = 0;
   private over = false;
   private opening = false;
+  /** Asked again while the windows were still on their way. */
+  private swapAgain = false;
 
   constructor(readonly deck: Deck, from: number | null, private readonly script: boolean) {
     const hidden = new Set(deck.order.filter((id) => deck.slides.get(id)?.hidden));
@@ -95,11 +97,15 @@ export class Show {
       notify({ tone: "error", document: this.deck.key, tag: "show", text: t("show.noScreen", { reason: describeError(error) }) });
     } finally {
       this.opening = false;
+      const again = this.swapAgain && !this.over;
+      this.swapAgain = false;
+      if (again) this.swap();
     }
   }
   /** The slide to the screen of the script, and the script to the one of the slide, or to the next one that there is. */
   swap(): void {
     const { screens } = this.state.get();
+    if (this.opening) this.swapAgain = !this.swapAgain;
     if (!screens?.audience || this.opening) return;
     const { list, own, audience } = screens;
     const others = list.filter(({ name }) => name !== audience);
