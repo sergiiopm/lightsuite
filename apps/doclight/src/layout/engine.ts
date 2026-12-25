@@ -528,6 +528,7 @@ export class LayoutEngine {
     const at = slices.findIndex((slice) => slice.id === id);
     const sides = `position:absolute;left:${geometry.left}px;width:${geometry.contentWidth}px;pointer-events:auto;user-select:text;`;
     if (at < 0) return;
+    const label = this.noteLabel(kind, id);
     if (kind === "footnote" && page.notesTop !== null) {
       const above = slices.slice(0, at).reduce((sum, slice) => sum + slice.height, 0);
       host.style.cssText = `${sides}top:${page.notesTop + above}px;min-height:${slices[at].height}px`;
@@ -538,6 +539,10 @@ export class LayoutEngine {
       const slice = endnotesOf(page).flatMap((group) => group.slices)[at];
       host.style.cssText = `${sides}top:${slice.y}px;min-height:${slice.height}px`;
     }
+    // Drawn by the style sheet, so it is never part of the text of the note.
+    if (label === null) delete host.dataset.number;
+    else host.dataset.number = label;
+    host.style.setProperty("--dl-note-label", `"${(label ?? "").replace(/["\\\n]/g, "\\$&")}"`);
     for (const box of host.parentElement?.querySelectorAll<HTMLElement>(".dl-note-slice") ?? []) {
       box.style.visibility = box.dataset.note === id && box.dataset.kind === kind ? "hidden" : "";
     }
@@ -581,6 +586,10 @@ export class LayoutEngine {
 
   private noteDoc(kind: NoteKind, id: string): NodeJson | undefined {
     return (kind === "footnote" ? this.parts.footnotes : this.parts.endnotes)[id];
+  }
+  /** The mark that goes before the text of a note, or null when its own text already has it. */
+  private noteLabel(kind: NoteKind, id: string): string | null {
+    return this.noteFor(kind, { id, from: 0 })?.querySelector(".dl-note-num")?.textContent ?? null;
   }
   private noteFor(kind: NoteKind, slice: { id: string; from: number }): HTMLElement | null {
     const doc = this.noteDoc(kind, slice.id);

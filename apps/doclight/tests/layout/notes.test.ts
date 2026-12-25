@@ -154,3 +154,38 @@ describe("endnotes of each section", () => {
     expect(await drift()).toBeLessThan(0.4);
   });
 });
+
+describe("a note that is being written", () => {
+  it.each(["from a file", "new", "with its own mark"])("keeps its number, %s, and it is not text", async (origin) => {
+    await open("footnote", [{ lines: 9, every: 4, mark: origin === "with its own mark" ? { 1: "*" } : {} }]);
+    const found = await page().evaluate(async (origin) => {
+      const { core, content, layout, editor } = harness;
+      const text = content.text("The text of the note");
+      const own = { type: "rawInline", attrs: { label: "noteNumber", text: "", xml: "<w:r><w:footnoteRef/></w:r>" }, marks: [{ type: "charStyle", attrs: { styleId: "FootnoteReference" } }] };
+      const inline = origin === "new" ? [text] : origin === "from a file" ? [own, text] : [content.text("*"), text];
+      core.run(editor, core.setStory("footnotes", "2", content.doc(content.p(inline))));
+      layout.flush();
+      const place = (root: Element) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (node) =>
+          node.parentElement!.closest(".dl-note-num") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+        const range = document.createRange();
+        range.selectNode(walker.nextNode()!);
+        const { left, top } = range.getBoundingClientRect();
+        return [left, top];
+      };
+      const before = place(document.querySelector('.dl-note-slice[data-note="2"]')!);
+      const host = layout.beginNoteEdit("footnote", "2")!;
+      const { extensions, ...rest } = core.createDoclightEditorOptions(core.getParts(harness.view.state).footnotes["2"], { parts: core.getParts(harness.view.state) });
+      const Editor = editor.constructor as new (options: object) => typeof editor;
+      const inner = new Editor({ element: host, ...rest, extensions });
+      const drawn = [...host.querySelectorAll("*")].map((element) => getComputedStyle(element, "::before").content).filter((value) => /^"/.test(value));
+      const result = { moved: place(host).map((value, index) => value - before[index]), drawn, text: inner.state.doc.textContent };
+      inner.destroy();
+      layout.endNoteEdit();
+      return result;
+    }, origin);
+    expect(found.drawn).toEqual(origin === "with its own mark" ? [] : ['"2"']);
+    expect(found.text).toBe(origin === "with its own mark" ? "*The text of the note" : "The text of the note");
+    for (const by of found.moved) expect(Math.abs(by)).toBeLessThan(0.6);
+  });
+});
