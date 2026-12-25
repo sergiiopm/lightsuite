@@ -31,7 +31,7 @@ to go are the wrong values that come **without an error**, because nobody notice
 
 25 December 2026. `Cargo.toml` points to the copy, commit `a3e36092deed627b21f9f6680c15214672f3077d`:
 IronCalc 0.9.1 (`119aada6`) and the 19 corrections below. Built from there, all the tests pass, and so
-do `qa.ps1 roundtrip` (28 of 28) and `edit` (223 pairs, none refused or repaired by Excel).
+do `qa.ps1 roundtrip` (33 of 33) and `edit` (505 pairs, none refused or repaired by Excel).
 
 The pull requests are not sent, and only the branch `sheetlight` is on GitHub: the branches `pr/…` are in
 the clone. Nothing is written to the authors without the maintainer deciding it.
@@ -46,7 +46,7 @@ Different from Excel, with `qa.ps1 values`:
 |---|---|---|
 | 341ec87, the one before | 40 | 800 |
 | 0.9.1, `119aada6` | 28 | 452 |
-| The copy, `f59f2990` | 17 | 111 |
+| The copy, `a3e36092` | 17 | 111 |
 
 Going from 341ec87 to 0.9.1 broke nothing: it needed small changes in seven files, and all the tests pass.
 
