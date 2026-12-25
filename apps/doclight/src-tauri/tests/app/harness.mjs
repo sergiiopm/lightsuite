@@ -70,7 +70,7 @@ export async function place(exe) {
       const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
       await until(free, "WebView2 did not end");
     };
-    return { pid, ask, page: browser.contexts()[0].pages()[0], stop };
+    return { pid, port, ask, page: browser.contexts()[0].pages()[0], stop };
   }
 
   const clean = () => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});

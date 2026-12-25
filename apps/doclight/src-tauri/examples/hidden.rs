@@ -26,6 +26,7 @@ use windows::Win32::System::StationsAndDesktops::{
 use windows::Win32::System::Threading::{
     CreateProcessW, TerminateProcess, WaitForSingleObject, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW,
 };
+use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 fn text(read: impl Fn(&mut [u16]) -> i32) -> String {
@@ -81,19 +82,16 @@ fn dialog(desktop: HDESK, line: &str) -> Option<String> {
     let dialog = visible.into_iter().find(|w| w.class == "#32770")?.hwnd;
     let press = |id: i32| unsafe { PostMessageW(Some(dialog), WM_COMMAND, WPARAM(id as usize), LPARAM(0)) }.ok();
     if let Some(path) = line.strip_prefix("answer ") {
-        let (wide, name) = (HSTRING::from(path), name_box(dialog)?);
-        // The dialog writes its own suggestion when it finishes loading, and accepting
-        // that one would leave a file wherever the user was last.
-        for _ in 0..20 {
-            unsafe { SendMessageW(name, WM_SETTEXT, None, Some(LPARAM(wide.as_ptr() as isize))) };
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            let mut now = [0u16; 512];
-            let length = unsafe { SendMessageW(name, WM_GETTEXT, Some(WPARAM(now.len())), Some(LPARAM(now.as_mut_ptr() as isize))) }.0;
-            if String::from_utf16_lossy(&now[..length as usize]) == path {
-                return press(IDOK.0).map(|()| "ok".into());
-            }
-        }
-        return Some("refused".into());
+        let name = name_box(dialog)?;
+        let send = |message, w: usize, l: isize| unsafe { SendMessageW(name, message, Some(WPARAM(w)), Some(LPARAM(l))) }.0;
+        // The dialog writes its own suggestion when it finishes loading.
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        // Typed, because the dialog does not notice a text that is set, and would save
+        // with its suggestion wherever the user was last.
+        send(EM_SETSEL, 0, -1);
+        path.encode_utf16().for_each(|c| _ = send(WM_CHAR, c.into(), 0));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        return press(IDOK.0).map(|()| "ok".into());
     }
     press(IDCANCEL.0).map(|()| "ok".into())
 }

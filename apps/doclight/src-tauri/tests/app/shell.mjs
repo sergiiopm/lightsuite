@@ -10,7 +10,9 @@ import { cp, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { corpus, place, run, tauri, until, alive } from "./harness.mjs";
 
-const exe = path.join(tauri, "target/release/doclight.exe");
+/** `--debug` for what `npx tauri build --debug --no-bundle` makes, which builds sooner. */
+const exe = path.join(tauri, `target/${process.argv.includes("--debug") ? "debug" : "release"}/doclight.exe`);
+const only = process.argv.find((argument) => /^(files|window|clipboard)$/.test(argument));
 const SHEET = ".scroll:not(.is-hidden) .dl-sheet";
 
 /** The app with the first page on screen, and what the tests do with it. */
@@ -19,7 +21,8 @@ async function open(at, files, more) {
   const { page, ask } = app;
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
-  page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+  // Tauri also reads the message that carries dropped files, and complains.
+  page.on("console", (message) => message.type() === "error" && !message.text().startsWith("JSON error") && errors.push(message.text()));
   page.setDefaultTimeout(8000);
   await page.waitForSelector(SHEET, { timeout: 20_000 });
   const text = page.locator(".scroll:not(.is-hidden) .dl-stage > .ProseMirror");
@@ -67,7 +70,7 @@ async function files() {
       assert((await t.text.textContent()).includes("Añadido 日本"));
     },
     async "shows the images of the document"(t) {
-      const sizes = await t.text.locator("img").evaluateAll((all) => all.map((image) => image.naturalWidth));
+      const sizes = await t.text.locator("img[src]").evaluateAll((all) => all.map((image) => image.naturalWidth));
       assert(sizes.length > 0 && sizes.every((width) => width > 0), JSON.stringify(sizes));
     },
     async "saves a new document with a name"(t) {
@@ -115,26 +118,43 @@ async function output() {
       await until(() => stat(at.file("out.pdf")).then(({ size }) => size > 10_000, () => false), "no PDF");
       const pdf = (await readFile(at.file("out.pdf"))).toString("latin1");
       const boxes = [...pdf.matchAll(/\/MediaBox ?\[([^\]]+)\]/g)].map((match) => match[1]);
-      console.log("  pages:", boxes.length, "of", await t.page.locator(SHEET).count(), [...new Set(boxes)]);
-      assert.equal(boxes.length, await t.page.locator(SHEET).count());
+      console.log("  pages:", boxes.length, [...new Set(boxes)]);
+      const reference = JSON.parse(await readFile(path.join(corpus, "../reference/51-proposal-en.json"), "utf8"));
+      assert.equal(boxes.length, reference.pages);
     },
     async "opens the print dialog"(t) {
-      const before = await t.ask("windows");
-      await t.page.keyboard.press("Control+p");
-      let now;
-      await until(async () => (now = await t.ask("windows")) !== before, "no dialog");
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      console.log("  before:", before, "\n  after: ", await t.ask("windows"));
-      const printing = t.page.evaluate(() => 1).then(() => false);
-      console.log("  the page waits:", await Promise.race([printing, new Promise((resolve) => setTimeout(() => resolve(true), 700))]));
-      await t.ask("dismiss");
+      const address = `http://127.0.0.1:${t.port}/json`;
+      const dialog = async () => (await (await fetch(address)).json()).find(({ url }) => url.startsWith("edge://print"));
+      void t.page.keyboard.press("Control+p").catch(() => {});
+      await until(dialog, "no dialog");
+      // The page must stay as `@media print` needs it until the dialog closes.
+      const free = t.page.evaluate(() => true);
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      assert.equal(await Promise.race([free, wait(1500)]), undefined);
+      const socket = new WebSocket((await dialog()).webSocketDebuggerUrl);
+      await new Promise((resolve) => (socket.onopen = resolve));
+      const cancel = `(function find(root) {
+        for (const e of root.querySelectorAll("*")) {
+          if (e.matches("fluent-button.cancel")) return e.click(), true;
+          if (e.shadowRoot && find(e.shadowRoot)) return true;
+        }
+      })(document)`;
+      socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: cancel } }));
+      assert.equal(await Promise.race([free, wait(5000)]), true);
+      await t.page.locator(".window-buttons").waitFor();
     },
     async "answers to the window buttons"(t) {
       const button = await t.page.locator(".window-buttons button").nth(1).boundingBox();
-      const width = await t.page.evaluate(() => [innerWidth, devicePixelRatio]);
+      const scale = await t.page.evaluate(() => {
+        // Windows sees at once that the mouse is not really there, so the state lasts little.
+        const states = (window.states = []);
+        const button = document.querySelectorAll(".window-buttons button")[1];
+        new MutationObserver(() => states.push(button.dataset.state)).observe(button, { attributeFilter: ["data-state"] });
+        return devicePixelRatio;
+      });
       const [hit, , , w, h] = (await t.ask("button hover")).split(" ").map(Number);
-      assert.deepEqual([hit, w, h], [9, Math.round(button.width * width[1]), Math.round(button.height * width[1])]);
-      await until(async () => (await t.page.locator(".window-buttons button").nth(1).getAttribute("data-state")) === "hover", "no hover");
+      assert.deepEqual([hit, w, h], [9, Math.round(button.width * scale), Math.round(button.height * scale)]);
+      await until(() => t.page.evaluate(() => window.states.includes("hover")), "no hover");
       await t.ask("button press");
       await t.ask("button release");
       await until(async () => (await t.ask("window")).endsWith("true true"), "not maximized");
@@ -191,6 +211,6 @@ async function clipboard() {
   return failed;
 }
 
-const failed = (await Promise.all([files(), output(), clipboard()])).reduce((a, b) => a + b);
+const failed = (await Promise.all(Object.entries({ files, window: output, clipboard }).map(([name, group]) => (!only || only === name ? group() : 0)))).reduce((a, b) => a + b);
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

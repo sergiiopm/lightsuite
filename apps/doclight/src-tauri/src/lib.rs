@@ -13,6 +13,7 @@ mod system;
 mod text;
 mod window;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -97,8 +98,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn run() {
     let mut context = tauri::generate_context!();
-    if std::env::var_os(DATA_FOLDER).is_some() {
-        context.config_mut().identifier.push_str(".test");
+    if let Some(folder) = std::env::var_os(DATA_FOLDER) {
+        let mut hash = DefaultHasher::new();
+        folder.hash(&mut hash);
+        context.config_mut().identifier.push_str(&format!(".test{:x}", hash.finish()));
     }
     tauri::Builder::default()
         // First, so that a second launch ends before doing anything else.
