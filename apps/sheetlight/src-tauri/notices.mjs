@@ -100,6 +100,8 @@ entries.push(
   { name: "Microsoft Edge WebView2 loader", license: "BSD-3-Clause", home: "https://www.nuget.org/packages/Microsoft.Web.WebView2", texts: [WEBVIEW2_LOADER] },
   { name: "Schibsted Grotesk", license: "OFL-1.1", home: "https://github.com/schibsted/schibsted-grotesk",
     texts: [await readFile(path.join(app, "../doclight/src/assets/schibsted-grotesk-OFL.txt"), "utf8")] },
+  { name: "Apache POI (styles of tables)", license: "Apache-2.0", home: "https://github.com/apache/poi",
+    texts: await Promise.all(["LICENSE-APACHE-2.0.txt", "NOTICE.txt"].map((name) => readFile(path.join(tauri, "assets/table-styles", name), "utf8"))) },
 );
 
 /** Same text, same section, whatever its line breaks. */

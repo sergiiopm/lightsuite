@@ -34,6 +34,7 @@ mod sheets;
 mod shift;
 mod sort;
 mod styles;
+mod table_styles;
 mod tables;
 mod units;
 mod volatile;
@@ -192,6 +193,8 @@ pub struct WorkbookBackend {
     rules: rules::Rules,
     /// What they draw in each sheet, until something changes.
     marks: HashMap<SheetId, Arc<marks::SheetMarks>>,
+    /// The same for the look of its tables.
+    worked: RefCell<table_styles::Worked>,
 }
 
 static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -292,6 +295,7 @@ impl WorkbookBackend {
             many: bulk::MANY,
             rules: rules::Rules::default(),
             marks: HashMap::new(),
+            worked: RefCell::default(),
         }
     }
 
@@ -402,6 +406,12 @@ impl WorkbookBackend {
         self.info_versions.get(&sheet).copied().unwrap_or(0)
     }
 
+    /// What is drawn besides the cells may be another after a change.
+    fn forget_drawn(&mut self) {
+        self.marks.clear();
+        self.worked.take();
+    }
+
     /// Number format and quote-prefix flag of an IronCalc style index.
     fn xf_info(&self, xf: i32) -> XfInfo {
         if let Some(info) = self.xf_cache.borrow().get(&xf) {
@@ -414,16 +424,22 @@ impl WorkbookBackend {
     }
 
     /// Render style id of an IronCalc style index (+ number-format color).
-    fn render_style_id(&self, xf: i32, nf_color: Option<&'static str>) -> StyleId {
+    fn render_style_id(&self, xf: i32, nf_color: Option<&'static str>, worn: Option<usize>) -> StyleId {
+        let own = || {
+            let model = self.model();
+            let style = styles::style_at(&model.workbook.styles, xf).unwrap_or_default();
+            styles::to_cell_style(&style, &self.base_style, &model.workbook.theme, nf_color)
+        };
+        if let Some(worn) = worn {
+            return self.dressed_style(worn, Some((xf, nf_color)), own);
+        }
         if xf == 0 && nf_color.is_none() {
             return 0;
         }
         if let Some(id) = self.styles.borrow().cached_xf(xf, nf_color) {
             return id;
         }
-        let model = self.model();
-        let style = styles::style_at(&model.workbook.styles, xf).unwrap_or_default();
-        let cell_style = styles::to_cell_style(&style, &self.base_style, &model.workbook.theme, nf_color);
+        let cell_style = own();
         let mut table = self.styles.borrow_mut();
         let id = table.intern(cell_style);
         table.cache_xf(xf, nf_color, id);
@@ -431,8 +447,11 @@ impl WorkbookBackend {
     }
 
     /// Render style id of a fully resolved style (conditional formatting).
-    fn render_style_id_for(&self, style: &Style, nf_color: Option<&'static str>) -> StyleId {
+    fn render_style_id_for(&self, style: &Style, nf_color: Option<&'static str>, worn: Option<usize>) -> StyleId {
         let cell_style = styles::to_cell_style(style, &self.base_style, &self.model().workbook.theme, nf_color);
+        if let Some(worn) = worn {
+            return self.dressed_style(worn, None, || cell_style);
+        }
         self.styles.borrow_mut().intern(cell_style)
     }
 
@@ -587,17 +606,17 @@ impl DocumentBackend for WorkbookBackend {
     }
 
     fn apply(&mut self, ops: &[EngineOp]) -> EngineResult<ApplyOutcome> {
-        self.marks.clear();
+        self.forget_drawn();
         self.apply_batch(ops)
     }
 
     fn undo(&mut self) -> EngineResult<ApplyOutcome> {
-        self.marks.clear();
+        self.forget_drawn();
         self.undo_impl()
     }
 
     fn redo(&mut self) -> EngineResult<ApplyOutcome> {
-        self.marks.clear();
+        self.forget_drawn();
         self.redo_impl()
     }
 

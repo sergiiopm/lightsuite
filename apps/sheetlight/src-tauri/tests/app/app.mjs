@@ -116,7 +116,8 @@ const tests = {
     await app.keys.type("escrito");
     await app.close();
     await app.dialog.waitFor();
-    await app.keys.press("Enter");
+    // The window may be gone before the key is answered.
+    await app.keys.press("Enter").catch(() => {});
     await app.ended();
     assert.equal(await text(file("notas.csv")), "a;b\r\n1;escrito\r\n");
   },

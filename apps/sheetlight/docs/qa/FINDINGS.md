@@ -76,6 +76,7 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 | Importance | Difference | Workbook |
 |---|---|---|
 | Medium | A duplicated sheet does not take its slicers, which is said, nor a copy of its pivot table | 07, 12, 13, 27 |
+| High | Conditional formats of cells copied or filled are not saved, and copied bars and icons are not shown | rules of the app tests |
 | Medium | Deleting a column of a table turns the formulas that named it into ordinary references | 06 |
 | Low | In a workbook that counts from 1904, a plain number of 1,462 or more typed in a cell of dates is taken as one that counts from 1900. Dates typed as dates and smaller numbers are right | 24 |
 | Low | New rows do not extend sparklines | 14 |
@@ -101,6 +102,7 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 - Pictures are shown where they are, turned and cropped. Shapes, text boxes, grouped or linked pictures and
   EMF, WMF and TIFF ones are kept but not shown.
 
+- The styles of tables are shown; those of pivot tables are kept but not shown. The style of a table cannot be changed.
 - `.xls` files: only the formats of dates are read, not the other formats nor colours. The document
   says so, and the original is left alone because it is saved apart as `.xlsx`.
 - `=INDEX(…)` in old workbooks appears as `=@INDEX(…)`, and the engine drops parentheses that are not

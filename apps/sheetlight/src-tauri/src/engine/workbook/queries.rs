@@ -216,6 +216,8 @@ impl WorkbookBackend {
             .collect();
         let comments = self.extra(sheet).map(|e| &e.comments);
         let marks = self.marks.get(&sheet).filter(|m| !m.is_empty());
+        let dressed = self.dressed(sheet, CellRange { r0: (r0 - 1) as u32, c0: (c0 - 1) as u32, r1: (r1 - 1) as u32, c1: (c1 - 1) as u32 });
+        let worn = |row: i32, col: i32| if dressed.is_empty() { None } else { self.worn_in(&dressed, (row - 1) as u32, (col - 1) as u32) };
 
         let mut filled = [false; BLOCK_SIZE];
         for row in r0..=r1 {
@@ -232,12 +234,12 @@ impl WorkbookBackend {
                     match model.get_extended_style_for_cell(sheet_index, row, col) {
                         Ok(ext) => {
                             drawn = Self::draws(&ext);
-                            self.render_style_id_for(&ext.style, shown.color)
+                            self.render_style_id_for(&ext.style, shown.color, worn(row, col))
                         }
-                        Err(_) => self.render_style_id(xf, shown.color),
+                        Err(_) => self.render_style_id(xf, shown.color, worn(row, col)),
                     }
                 } else {
-                    self.render_style_id(xf, shown.color)
+                    self.render_style_id(xf, shown.color, worn(row, col))
                 };
                 let mut flags = 0u8;
                 match &*cell {
@@ -268,7 +270,7 @@ impl WorkbookBackend {
 
         // Styled cells without an entry (row / column styles), comments and
         // conditional formats on empty cells.
-        if !row_styles.is_empty() || any_col_style || !cf_rects.is_empty() {
+        if !row_styles.is_empty() || any_col_style || !cf_rects.is_empty() || !dressed.is_empty() {
             for row in r0..=r1 {
                 let row_style = row_styles.iter().find(|(r, _)| *r == row).map(|(_, s)| *s);
                 for col in c0..=c1 {
@@ -277,13 +279,14 @@ impl WorkbookBackend {
                         continue;
                     }
                     let xf = row_style.unwrap_or(col_styles[(col - c0) as usize]);
+                    let worn = worn(row, col);
                     let style_id = if cf_rects.iter().any(|r| r.contains(row, col)) {
                         match model.get_extended_style_for_cell(sheet_index, row, col) {
-                            Ok(ext) => self.render_style_id_for(&ext.style, None),
-                            Err(_) => self.render_style_id(xf, None),
+                            Ok(ext) => self.render_style_id_for(&ext.style, None, worn),
+                            Err(_) => self.render_style_id(xf, None, worn),
                         }
-                    } else if xf != 0 {
-                        self.render_style_id(xf, None)
+                    } else if xf != 0 || worn.is_some() {
+                        self.render_style_id(xf, None, worn)
                     } else {
                         continue;
                     };
@@ -590,7 +593,8 @@ impl WorkbookBackend {
             let info = self.xf_info(xf);
             let raw = raw_value(&cell, &model.workbook.shared_strings);
             let shown = display::display(&raw, &info.num_fmt);
-            let style_id = self.render_style_id(xf, shown.color);
+            let worn = self.worn_at(sheet, (row - 1) as u32, col);
+            let style_id = self.render_style_id(xf, shown.color, worn);
             out.push(TextSample { text: shown.text.into_owned(), style_id });
         }
         Ok(out)

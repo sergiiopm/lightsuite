@@ -33,7 +33,8 @@ pub(super) fn workbook(pkg: &Package, name: &str) -> EngineResult<Workbook> {
     let mut rest: HashMap<&str, Vec<u8>> = HashMap::new();
     for (_, path) in &sheets {
         let split = pkg.get(path).filter(|_| !rest.contains_key(path.as_str())).and_then(split_sheet);
-        plain.push(split.map(|(text, rows)| {
+        plain.push(split.map(|(mut text, rows)| {
+            leave_out_switches(&mut text);
             rest.insert(path, text);
             rows
         }));
@@ -89,6 +90,20 @@ pub(super) fn workbook(pkg: &Package, name: &str) -> EngineResult<Workbook> {
         }
     }
     Ok(workbook)
+}
+
+/// The importer takes `<i val="0"/>` for an italic: here, in the rules that keep their format in the
+/// sheet, and in `io` for the ones of the styles.
+fn leave_out_switches(text: &mut Vec<u8>) {
+    if memchr::memmem::find(text, b":dxf>").is_none() {
+        return;
+    }
+    let Ok(said) = std::str::from_utf8(text) else { return };
+    let mut out = said.to_owned();
+    for off in [r#"<b val="0"/>"#, r#"<i val="0"/>"#, r#"<strike val="0"/>"#, r#"<u val="none"/>"#] {
+        out = out.replace(off, "");
+    }
+    *text = out.into_bytes();
 }
 
 #[derive(Clone, Copy)]

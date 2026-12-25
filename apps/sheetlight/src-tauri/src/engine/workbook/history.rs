@@ -407,6 +407,8 @@ impl WorkbookBackend {
             // So can a conditional format, whose colors depend on other cells.
             data.extend(self.model().workbook.worksheets.iter().filter(|ws| !ws.conditional_formatting.is_empty()).map(|ws| ws.sheet_id));
         }
+        // Rows that hide or tables that grow change the stripes of the ones under them.
+        data.extend(info.iter().copied().filter(|sheet| self.has_dressed_table(*sheet)));
         let mut cells: BTreeMap<SheetId, Vec<CellRange>> = BTreeMap::new();
         for (sheet, ranges) in &scope.cells {
             if (any_formulas && recalc) || reverse || data.contains(sheet) {
