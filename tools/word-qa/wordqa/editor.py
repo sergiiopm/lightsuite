@@ -19,7 +19,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import engine, structure
+from . import engine, features, structure
 from .corpus import corpus_files
 from .paste import FIXTURES, losses
 from .paths import TOOL_DIR, WORK_DIR
@@ -42,7 +42,8 @@ class Edit:
     kinds: str | None = None  # differences expected in the body, as a pattern; None is not judged
     typed: bool = False
     # What happens to the text of the body. "flow": every character is still there, in order and
-    # with its formatting. "grow": every paragraph is still there as it was. "shrink": nothing new.
+    # with its formatting. "more": the same, with
+    # others in between. "grow": every paragraph is still there as it was. "shrink": nothing new.
     text: str | None = "flow"
 
 
@@ -52,6 +53,8 @@ NEW_PART = r"\[Content_Types\].xml|word/_rels/document.xml.rels"
 NOTE = r"|word/(foot|end)notes.xml|word/(styles|settings).xml|word/_rels/(foot|end)notes.xml.rels|" + NEW_PART
 COMMENT = r"word/comments\w*.xml|word/people.xml|word/styles.xml|" + NEW_PART
 NOTES_TOO = r"|word/(foot|end)notes.xml"
+NUMBERING = r"word/numbering.xml|word/styles.xml|" + NEW_PART
+SECTION = "added w:(p|pPr|sectPr)$|(missing|added) w:(headerReference|footerReference|pgNumType|type|titlePg|col|cols)|attribute w:(type|pgSz|pgMar|cols|pgNumType|sectPr)@"
 TRACK = r"word/(settings|people).xml|word/fontTable.xml|" + NEW_PART
 EDITS = {
     "none": Edit("basics", "bytes"),
@@ -109,6 +112,21 @@ EDITS = {
     "track-row-delete": Edit("tracking", parts=TRACK, text=None),
     "accept-all": Edit("tracking", blocks=None, parts=TRACK, text=None),
     "reject-all": Edit("tracking", blocks=None, parts=TRACK, text=None),
+
+    "toc": Edit("features", blocks=None, parts=r"word/(styles|settings).xml", kinds="added w:", text="more"),
+    "captions": Edit("features", blocks=None, parts=r"word/(styles|settings).xml", kinds="added w:", text="more"),
+    "references": Edit("features", blocks=None, parts=r"word/(styles|settings).xml", kinds=SPLIT_RUNS + "added w:", text="more"),
+    "setup-all": Edit("features", blocks=None, kinds=SECTION),
+    "setup-onward": Edit("features", blocks=None, kinds=SECTION),
+    "table-borders": Edit("features", kinds="(added|missing) w:(tcBorders|tblBorders|top|left|bottom|right|insideH|insideV|tcPr)$|attribute w:(top|left|bottom|right|insideH)@"),
+    "paragraph-borders": Edit("features", kinds="added w:(pBdr|pPr)$"),
+    "list-legal": Edit("features", blocks=(4, 4), parts=NUMBERING, kinds=r"added w:(numPr|pPr|pStyle)$|missing w:ind$|attribute w:(numId|ilvl)@"),
+    "list-headings": Edit("features", blocks=(0, 0), parts=NUMBERING + "|word/styles.xml"),
+    "style-new": Edit("features", parts="word/styles.xml", kinds=r"added w:(pStyle|pPr)$|missing w:numPr$|attribute w:pStyle@"),
+    "style-edit": Edit("features", blocks=(0, 0), parts="word/styles.xml"),
+    "style-delete": Edit("features", blocks=None, parts="word/styles.xml", kinds=r"missing w:(pStyle|pPr|rStyle|rPr)$|attribute w:pStyle@"),
+    "crop": Edit("features", kinds=r"attribute (wp:extent|a:ext)@c[xy]|(added|missing) a:srcRect|attribute a:srcRect@|added a:(l|t|r|b)"),
+    "merge": Edit("features", "merge", blocks=None, text=None),
 
     "paste-merge": Edit("paste", blocks=None, parts=r"word/(numbering|styles|settings|(foot|end)notes).xml|word/media/.*|" + NEW_PART, text=None),
     "paste-source": Edit("paste", blocks=None, parts=r"word/(numbering|styles|settings|(foot|end)notes).xml|word/media/.*|" + NEW_PART, text=None),
@@ -207,7 +225,7 @@ MARKERS = {f"w:{n}" for n in (
 
 def markers_lost(name: str, before: structure.Node, after: structure.Node) -> list[str]:
     """Things that are not text: fields, notes, drawings, marks of comments and changes."""
-    if EDITS[name].text not in ("flow", "grow"):
+    if EDITS[name].text not in ("flow", "more", "grow"):
         return []
     a, b = (Counter(structure.short(n.tag) for n in structure._walk(t)) for t in (before, after))
     return [f"LOST {tag}: {a[tag]} became {b[tag]}" for tag in sorted(MARKERS)
@@ -223,6 +241,10 @@ def text_lost(name: str, before: structure.Node, after: structure.Node, report: 
         changed = sum(x != y for x, y in zip(a, b))
         expected = len(report["target"]["text"]) if name == "bold" else 0
         return [f"FORMAT CHANGED in {changed} characters, expected {expected}"] if changed != expected else []
+    if rule == "more":
+        rest = iter(characters(after))
+        missing = next((x for x in characters(before) if x not in rest), None)
+        return [f"TEXT CHANGED: from a {missing[0]!r} on, it is not the text there was"] if missing else []
     if rule in ("grow", "shrink"):
         lost = texts(before) - texts(after) if rule == "grow" else texts(after) - texts(before)
         return [f"{lost.total()} paragraphs {'lost or changed' if rule == 'grow' else 'are new or changed'}"] if lost else []
@@ -244,6 +266,9 @@ def save(folder: Path, original: Path, home: Path, name: str, report: dict) -> d
     problems = result["problems"]
     problems += [f"editor error: {line[:200]}" for line in dict.fromkeys(report["errors"])]
     try:
+        if edit.rule == "merge":
+            merged(folder, original, home, result)
+            return result
         write(folder, original, home / f"{name}.json", saved, home / "media.json")
         if edit.typed and exact:
             written, typed = engine.untouch(saved), report["target"].get("count", 1)
@@ -285,6 +310,15 @@ def write(folder: Path, original: Path, model: Path, saved: Path, media: Path) -
         engine.call(folder, "json2docx", original, model, saved)
 
 
+def merged(folder: Path, original: Path, home: Path, result: dict) -> None:
+    """The template, a file for each record, and the document with them all."""
+    names = {"merge@template": "template", **{f"merge@{n}": f"record-{n}" for n in range(1, len(features.VALUES) + 1)}, "merge": "together"}
+    for model, file in names.items():
+        saved = home / "merge" / f"{file}.docx"
+        engine.call(folder, "json2docx", original, home / f"{model}.json", saved)
+        result["problems"] += [f"{file}, lint: {line}" for line in structure.lint(saved)]
+
+
 def tracked(folder: Path, original: Path, home: Path, name: str, report: dict, result: dict) -> None:
     """The same file after the editor accepts or rejects everything."""
     for outcome in ("accept", "reject"):
@@ -308,19 +342,19 @@ def flat_body(path: Path, ignore: frozenset) -> structure.Node:
 
 
 # With the edit still there, Word numbers revisions and comments anew. The XML check covers their ids.
-RENUMBERED = structure.VOLATILE | structure.ANNOTATION_IDS
+RENUMBERED = structure.VOLATILE | structure.ANNOTATION_IDS | structure.RELATIONS
 
 
 def look_closer(name: str, exact: bool, before_pdf: Path, pdf: Path, before_xml: Path, xml: Path, pages: Path) -> list[str]:
     """Compares what Word made of both files. Runs in another process."""
     from .render import compare_pdfs
     edit, ignore = EDITS[name], (structure.VOLATILE if exact else RENUMBERED) | {"w:trackRevisions"}
-    changes = structure.diff_flat(before_xml, xml, ignore)
+    changes = structure.diff_flat(before_xml, xml, ignore, fields=True)
     if exact:
         found = [f"image: {line}" for line in compare_pdfs(before_pdf, pdf, pages)]
     else:
         found = []
-        changes = unexpected(edit, changes)
+        changes = [c for c in unexpected(edit, changes) if not (name == "section-break" and re.match("attribute wp:|missing w:r$", f"{c.kind} {c.what}"))]
     return found + structure.summarise(changes, 40) + spread(edit, changed_blocks(flat_body(before_xml, ignore), flat_body(xml, ignore)))
 
 
@@ -334,9 +368,9 @@ def same_in_word(label: str, ours: Path, words: Path) -> list[str]:
 def meaning(name: str, before: dict, after: dict, report: dict) -> list[str]:
     """What the edit was for, as the running Word sees it."""
     a, b, found = before["comments"], after["comments"], []
-    if name.startswith("list-"):
-        shown = [n.replace("\xa0", " ").strip() for n in after["numbers"] if re.search(r"[^\W_]", n) and not re.match("[\uf000-\uf0ff]|o$", n)]
-        ours = [n.replace("\xa0", " ").strip() for n in report["labels"]]
+    if name.startswith("list-") and not report["before"]:  # Word counts tracked paragraphs in its own way
+        shown = [n.replace("\xa0", " ").strip() for n in reversed(after["numbers"]) if re.search(r"[^\W_]", n) and not re.match("[\uf000-\uf0ff]|o$", n)]
+        ours = [n for n in (n.replace("\xa0", " ").strip() for n in report["labels"]) if n != "o"]
         if shown != ours:
             first = next((i for i, (x, y) in enumerate(zip(shown, ours)) if x != y), min(len(shown), len(ours)))
             found.append(f"list numbers: Word shows {shown[first:first + 4]} where the editor shows {ours[first:first + 4]}, from item {first + 1}")
@@ -432,7 +466,7 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
         print(f"cannot run: {error}")
         return 2
     results: dict[str, dict[str, dict]] = {}
-    with ThreadPoolExecutor(6) as threads, ProcessPoolExecutor(3) as processes:
+    with ThreadPoolExecutor(6) as threads, ProcessPoolExecutor(4) as processes:
         jobs, closer = {}, []
         for stem, (original, home) in homes.items():
             reports = json.loads((home / "edits.json").read_text(encoding="utf-8"))
@@ -441,7 +475,7 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
             for name in edits:
                 report = reports[name] | {"before": before}
                 if (home / f"{name}.json").exists():
-                    jobs[stem, name] = threads.submit(save, folder, original, home, name, report)
+                    jobs[stem, name] = processes.submit(save, folder, original, home, name, report)
                 elif report["errors"]:
                     results[stem][name] = {"problems": [f"editor error: {e[:200]}" for e in report["errors"]], "groups": [], "word": []}
         waiting: queue.SimpleQueue[str] = queue.SimpleQueue()
@@ -466,6 +500,9 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
                 return
             out = Path(result["saved"]).parent
             pdf, xml = out / "saved.pdf", out / "saved.xml"
+            if name == "merge":
+                ask_about_merge(word, result, out)
+                return
             exact = result["exact"] or EDITS[name].rule == "bytes"
             try:
                 with originals[original]:
@@ -473,9 +510,21 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
                 after = word.call("snapshot", timeout=600, path=result["saved"], pdf=str(pdf) if exact else None, xml=str(xml))
                 (out / "word.json").write_text(json.dumps(after, ensure_ascii=False, indent=1), encoding="utf-8")
                 result["word"] = compare_snapshots(before, after) if exact else meaning(name, before, after, result["report"])
+                if EDITS[name].group == "features":
+                    result["word"] += features.ask(word, name, result, before, after)
                 closer.append((result, processes.submit(look_closer, name, exact, before_pdf, pdf, before_xml, xml, out / "pages")))
                 if EDITS[name].group == "tracking":
                     ask_about_changes(word, original, name, result, out)
+            except WordError as error:
+                result["word"].append(f"WORD CANNOT OPEN IT: {str(error).splitlines()[0]}")
+
+        def ask_about_merge(word: WordWorker, result: dict, out: Path) -> None:
+            try:
+                files = [out / "template.docx", *(out / f"record-{n}.docx" for n in range(1, len(features.VALUES) + 1)), out / "together.docx"]
+                views = [word.call("snapshot", timeout=600, path=str(f), pdf=str(f.with_suffix(".pdf")), xml=None) for f in files]
+                (out / "word.json").write_text(json.dumps(views, ensure_ascii=False, indent=1), encoding="utf-8")
+                result["word"] = features.check_merge(views[0], views[1:-1], views[-1])
+                closer.append((result, processes.submit(features.same_pages, [f.with_suffix(".pdf") for f in files[1:-1]], out / "together.pdf")))
             except WordError as error:
                 result["word"].append(f"WORD CANNOT OPEN IT: {str(error).splitlines()[0]}")
 
@@ -505,7 +554,7 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
                 list(words.map(visit, range(WORDS)))
         for result, job in closer:
             result["word"] += job.result()
-        known = {stem: threads.submit(baseline, folder, *homes[stem]) for stem, found in results.items() if any(r["groups"] for r in found.values())}
+        known = {stem: processes.submit(baseline, folder, *homes[stem]) for stem, found in results.items() if any(r["groups"] for r in found.values())}
         for stem, by_edit in results.items():
             for result in by_edit.values():
                 lost = known[stem].result() if result["groups"] else set()

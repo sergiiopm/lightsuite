@@ -275,6 +275,75 @@ def resolve(word: Word, path: str, accept: bool | None, xml: str) -> int:
         return count
 
 
+def edge(border) -> list:
+    return [border.LineStyle, border.LineWidth, border.Color] if border.LineStyle else [0, 0, 0]
+
+
+def examine(word: Word, path: str, style: str | int | None = None, update: bool = False, detail: bool = False) -> dict:
+    """What the dialogs of the app set, asked to the running Word. See features.py."""
+    with Markup(word, path) as doc:
+        result: dict = {"fields": [], "contents": [], "style": None, "paragraphs": [], "table": None}
+        if update:
+            for field in doc.Fields:
+                result["fields"].append({"code": field.Code.Text.strip(), "before": field.Result.Text or ""})
+            tables = list(doc.TablesOfContents)
+            contents = [{"before": t.Range.Text} for t in tables]
+            for field, entry in zip(list(doc.Fields), result["fields"]):
+                if entry["code"].split(" ")[0] in ("SEQ", "REF", "PAGEREF"):
+                    field.Update()
+                entry["after"] = field.Result.Text or ""
+            for table, entry in zip(tables, contents):
+                table.Update()
+                entry["after"] = table.Range.Text
+            result["contents"] = contents
+        setups = []
+        for section in doc.Sections:
+            setup, numbers = section.PageSetup, section.Footers(1).PageNumbers
+            columns = setup.TextColumns
+            setups.append({
+                "width": setup.PageWidth, "height": setup.PageHeight, "landscape": setup.Orientation == 1,
+                "top": setup.TopMargin, "right": setup.RightMargin, "bottom": setup.BottomMargin, "left": setup.LeftMargin,
+                "columns": [columns.Count, columns.Spacing if columns.Count > 1 else 0, bool(columns.LineBetween)],
+                "title_page": bool(setup.DifferentFirstPageHeaderFooter),
+                "numbers": [bool(numbers.RestartNumberingAtSection), numbers.StartingNumber, numbers.NumberStyle],
+            })
+        result["sections"] = setups
+        if style is not None:
+            try:
+                found = doc.Styles(style)
+                result["style"] = {
+                    "name": found.NameLocal, "bold": bool(found.Font.Bold), "italic": bool(found.Font.Italic), "size": found.Font.Size, "color": found.Font.Color,
+                } | ({"align": found.ParagraphFormat.Alignment, "before": found.ParagraphFormat.SpaceBefore} if found.Type == 1 else {})
+            except pywintypes.com_error:
+                pass  # there is no such style
+        if detail:
+            for paragraph in doc.Paragraphs:
+                result["paragraphs"].append({
+                    "text": (paragraph.Range.Text or "")[:60], "style": str(paragraph.Style),
+                    "borders": [edge(paragraph.Borders(-1)), edge(paragraph.Borders(-3))],
+                })
+        table = next((t for t in doc.Tables if t.Range.Cells.Count > 3), None)
+        if table:
+            cells = table.Range.Cells
+            first, last = cells(1), cells(cells.Count)
+            result["table"] = {
+                "top": edge(first.Borders(-1)), "left": edge(first.Borders(-2)), "bottom": edge(last.Borders(-3)), "right": edge(last.Borders(-4)),
+                "between": edge(first.Borders(-3)),
+            }
+        crops = []
+        for shape in [*doc.InlineShapes, *doc.Shapes]:
+            if shape.Type not in (3, 13):  # inline and floating pictures
+                continue
+            picture = shape.PictureFormat
+            crop = picture.Crop
+            across, down = crop.ShapeWidth / crop.PictureWidth, crop.ShapeHeight / crop.PictureHeight
+            left = 0.5 - across / 2 - crop.PictureOffsetX / crop.PictureWidth
+            top = 0.5 - down / 2 - crop.PictureOffsetY / crop.PictureHeight
+            crops.append({"size": [shape.Width, shape.Height], "shares": [round(100 * x, 1) for x in (left, top, 1 - left - across, 1 - top - down)]})
+        result["crops"] = crops
+        return result
+
+
 HTML_FORMAT = "HTML Format"
 
 
@@ -297,4 +366,4 @@ def clipboard_html(word: Word, path: str) -> str:
     return data[data.index(b"<html"):].decode("utf-8")
 
 
-OPERATIONS = {f.__name__: f for f in (whoami, make_base, build, measure, snapshot, resolve, clipboard_html)}
+OPERATIONS = {f.__name__: f for f in (whoami, make_base, build, measure, snapshot, examine, resolve, clipboard_html)}

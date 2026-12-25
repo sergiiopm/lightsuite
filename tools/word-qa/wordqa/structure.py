@@ -247,7 +247,9 @@ VOLATILE = PARAGRAPH_IDS | {"wp14:anchorId", "wp14:editId", "w14:anchorId", "w16
 ANNOTATION_IDS = frozenset(f"w:{n}@w:id" for n in (
     "ins del moveFrom moveTo moveFromRangeStart moveFromRangeEnd moveToRangeStart moveToRangeEnd comment commentRangeStart "
     "commentRangeEnd commentReference bookmarkStart bookmarkEnd rPrChange pPrChange sectPrChange tblPrChange tblGridChange "
-    "trPrChange tcPrChange tblPrExChange numberingChange cellIns cellDel cellMerge").split())
+    "trPrChange tcPrChange tblPrExChange numberingChange cellIns cellDel cellMerge footnoteReference endnoteReference").split())
+# And the relations: one more part moves them. That each leads to the same part is checked in the file itself.
+RELATIONS = frozenset({"r:id", "r:embed", "r:link", "r:pict"})
 
 
 def spell_out_fields(root) -> None:

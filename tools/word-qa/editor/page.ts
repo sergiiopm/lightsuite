@@ -1,11 +1,13 @@
 /** Opens documents in the editor exactly as the app creates it, for run.mjs to edit and export. */
-import { Editor } from "@tiptap/core";
+import { Editor, Extension } from "@tiptap/core";
 import * as core from "@/editor/core";
 import { parseLatex, toLatex } from "@/features/equation/latex";
 import { fromOmml, toOmml } from "@/features/equation/omml";
+import { getLayout, pagination } from "@/layout";
 import type { DocumentParts, MediaInfo, NodeJson } from "@/model/document";
 import { COMMANDS, allStories, labels, outline, storyPath, type Did, type Store } from "./edits";
 import { EQUATIONS } from "./equations";
+import { FEATURES, merge } from "./features";
 
 interface Target { from: number; to: number; text: string }
 
@@ -15,28 +17,28 @@ let story: { editor: Editor; path: string[] } | null = null;
 let media: MediaInfo | null = null;
 let pasteMode: core.PasteMode = "merge";
 
-function create(body: NodeJson, parts: DocumentParts): Editor {
+function create(body: NodeJson, parts: DocumentParts, paged = false): Editor {
   const element = document.querySelector("#mount")!.appendChild(document.createElement("div"));
-  return new Editor({
-    element,
-    ...core.createDoclightEditorOptions(body, {
-      parts, author: () => "QA", documentId: "qa", pasteMode: () => pasteMode,
-      addMedia: async () => {
-        if (!media) throw new Error("no image to give");
-        return media;
-      },
-    }),
+  const { extensions, ...rest } = core.createDoclightEditorOptions(body, {
+    parts, author: () => "QA", documentId: "qa", pasteMode: () => pasteMode,
+    addMedia: async () => {
+      if (!media) throw new Error("no image to give");
+      return media;
+    },
   });
+  const pages = Extension.create({ name: "pages", addProseMirrorPlugins: () => [pagination({ scroller: () => document.documentElement, zoom: 1, mode: "pages", pageGap: 22 })] });
+  return new Editor({ element, ...rest, extensions: paged ? [...extensions, pages] : extensions });
 }
 const active = () => story?.editor ?? editor;
 
 const page = {
-  open(body: NodeJson, parts: DocumentParts) {
+  /** `paged` breaks it into pages, which only what asks for page numbers needs. */
+  open(body: NodeJson, parts: DocumentParts, paged = false) {
     story?.editor.destroy();
     story = null;
     editor?.destroy();
     document.querySelector("#mount")!.replaceChildren();
-    editor = create(body, parts);
+    editor = create(body, parts, paged);
     editor.state.doc.check();
   },
   /** What the app would send to the engine. */
@@ -82,9 +84,17 @@ const page = {
     active().commands.setTextSelection({ from, to });
     active().view.focus();
   },
-  command(name: string, image: MediaInfo | null): Did {
+  async command(name: string, image: MediaInfo | null): Promise<Did> {
     media = image;
-    return COMMANDS[name](editor, image);
+    await getLayout(editor.view)?.whenComplete();
+    return (FEATURES[name] ?? COMMANDS[name])(editor, image);
+  },
+  /** The merged document goes through the editor, which opens it; one file per record goes straight to the engine. */
+  merge() {
+    const made = merge(editor);
+    if (!made) return null;
+    page.open(made.all.body, made.all.parts);
+    return { template: made.template, ones: made.ones, fields: made.fields };
   },
   setTracking(on: boolean) {
     core.run(editor, core.setTrackChanges(on));

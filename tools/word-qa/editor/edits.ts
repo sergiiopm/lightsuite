@@ -14,7 +14,7 @@ interface Place { node: PmNode; pos: number }
 
 export const COMMENTER = { name: "QA", initials: "QA" };
 
-const all = (editor: Editor, wanted: (node: PmNode, parent: PmNode | null) => boolean): Place[] => {
+export const places = (editor: Editor, wanted: (node: PmNode, parent: PmNode | null) => boolean): Place[] => {
   const found: Place[] = [];
   editor.state.doc.descendants((node, pos, parent) => {
     if (wanted(node, parent)) found.push({ node, pos });
@@ -22,14 +22,14 @@ const all = (editor: Editor, wanted: (node: PmNode, parent: PmNode | null) => bo
   return found;
 };
 /** Paragraphs of the body, outside tables, with some words. */
-const paragraphs = (editor: Editor) =>
-  all(editor, (node, parent) => node.isTextblock && parent?.type.name === "doc" && /\p{L}{3,}.*\s.*\p{L}{3,}/u.test(node.textContent));
-const cursor = (editor: Editor, at: number) => editor.commands.setTextSelection(at);
+export const paragraphs = (editor: Editor) =>
+  places(editor, (node, parent) => node.isTextblock && parent?.type.name === "doc" && /\p{L}{3,}.*\s.*\p{L}{3,}/u.test(node.textContent));
+export const cursor = (editor: Editor, at: number) => editor.commands.setTextSelection(at);
 const did = (editor: Editor, command: Parameters<typeof core.run>[1], report: Record<string, unknown> = {}): Did =>
   (core.run(editor, command) ? report : null);
 
-function table(editor: Editor): (Place & { map: TableMap; cell: (row: number, col: number) => number }) | null {
-  const place = all(editor, (node) => node.type.name === "table")
+export function table(editor: Editor): (Place & { map: TableMap; cell: (row: number, col: number) => number }) | null {
+  const place = places(editor, (node) => node.type.name === "table")
     .find(({ node }) => TableMap.get(node).width > 1 && TableMap.get(node).height > 1);
   if (!place) return null;
   const map = TableMap.get(place.node);
@@ -69,11 +69,11 @@ const merge = (down: boolean) => inTable((editor, place) => {
 });
 
 /** Items of numbered lists: their labels have letters or digits. */
-const numbered = (editor: Editor) => all(editor, (node) => node.isTextblock)
+const numbered = (editor: Editor) => places(editor, (node) => node.isTextblock)
   .filter(({ pos }) => /[\p{L}\p{N}]/u.test(core.listLabelAt(editor.state, pos) ?? ""));
 
 const threads = (editor: Editor) => core.getCommentThreads(editor.state).filter(({ pos }) => pos !== null);
-const at = (list: Place[], share: number) => list[Math.floor((list.length - 1) * share)];
+export const at = (list: Place[], share: number) => list[Math.floor((list.length - 1) * share)];
 
 export const COMMANDS: Record<string, (editor: Editor, media: MediaInfo | null) => Did> = {
   "row-insert": inTable((editor) => did(editor, core.addRow("after"))),
@@ -92,7 +92,7 @@ export const COMMANDS: Record<string, (editor: Editor, media: MediaInfo | null) 
     return did(editor, core.insertImage({ media, alt: "QA image" }));
   },
   "image-resize": (editor) => {
-    const place = all(editor, (node) => node.type.name === "image")[0];
+    const place = places(editor, (node) => node.type.name === "image")[0];
     if (!place) return null;
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, place.pos)));
     return did(editor, core.resizeObject({ width: Math.round(place.node.attrs.width * 0.8) }));

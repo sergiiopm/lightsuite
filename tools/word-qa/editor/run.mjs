@@ -137,6 +137,14 @@ const EDITS = {
   },
   "paste-merge": paste("merge"),
   "paste-source": paste("source"),
+  merge: async (home) => {
+    const made = await page.evaluate(() => JSON.stringify(window.qa.merge()));
+    const { template, ones, fields } = JSON.parse(made) ?? {};
+    if (!template) return null;
+    await fs.writeFile(path.join(home, "merge@template.json"), JSON.stringify(template));
+    for (const [index, one] of ones.entries()) await fs.writeFile(path.join(home, `merge@${index + 1}.json`), JSON.stringify(one));
+    return { fields, records: ones.length };
+  },
   all: () => page.evaluate((mark) => ({ count: window.qa.typeEverywhere(mark) }), MARK),
 };
 
@@ -149,10 +157,10 @@ const split = async (where) => {
 };
 for (const name of ["type", "delete", "bold", "enter"]) EDITS[`track-${name}`] = tracked(() => EDITS[name]());
 
-const open = (text) => page.evaluate((json) => {
+const open = (text, paged = false) => page.evaluate(([json, withPages]) => {
   const { body, parts } = JSON.parse(json);
-  window.qa.open(body, parts);
-}, text);
+  window.qa.open(body, parts, withPages);
+}, [text, paged]);
 const save = async (home, edit) => {
   const saved = await page.evaluate(() => JSON.stringify(window.qa.save()));
   await fs.writeFile(path.join(home, `${edit}.json`), saved);
@@ -182,7 +190,7 @@ try {
       for (const edit of wanted) {
         errors = [];
         try {
-          await open(source);
+          await open(source, /^(toc|captions|references)$/.test(edit));
           if (!/^(none|undo|control-enter|track-.*|accept-all|reject-all)$/.test(edit)) await page.evaluate(() => window.qa.setTracking(false));
           const target = await (EDITS[edit] ?? command(edit))(home, media);
           report[edit] = {
