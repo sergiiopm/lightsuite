@@ -10,6 +10,7 @@ import type { DocumentParts, NodeJson } from "@/model/document";
 import { clipboardPlugin, type ClipboardOptions } from "./clipboard/plugin";
 import { lockTest } from "./commands/locks";
 import { getParts, partsPlugin } from "./parts";
+import { clicksPlugin } from "./plugins/clicks";
 import { autoCorrectPlugin, type AutoCorrectOption } from "./plugins/autocorrect";
 import { doclightKeymap } from "./plugins/keymap";
 import { findPlugin } from "./plugins/find";
@@ -163,6 +164,7 @@ export function createDoclightExtensions(options: DoclightOptions) {
         keymap({ ...doclightKeymap, ...linkShortcut(options), ...options.shortcuts }),
         homeKey(),
         wordSelectionPlugin(),
+        clicksPlugin(options.inStory),
         columnWidthPlugin(),
         columnResizing({ View: null, handleWidth: 5, cellMinWidth: 20 }),
         tabsPlugin(),
