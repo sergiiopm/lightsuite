@@ -24,4 +24,4 @@ mod write;
 mod xml;
 
 pub use error::{Error, Result};
-pub use session::{new_blank, open, Session};
+pub use session::{new_blank, open, Format, SaveOptions, Session};

@@ -55,7 +55,10 @@ impl Changes {
 impl Package {
     pub fn read(bytes: Arc<[u8]>) -> Result<Package> {
         if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
-            return Err(Error::LegacyOrEncrypted);
+            // The directory of the container names the stream in UTF-16.
+            let name: Vec<u8> = "EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let encrypted = bytes.windows(name.len()).any(|w| w == name);
+            return Err(if encrypted { Error::Encrypted } else { Error::Legacy });
         }
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| Error::NotDocx)?;
         if archive.len() > MAX_ENTRIES {
@@ -485,7 +488,10 @@ mod tests {
             "\u{feff}<?xml version=\"1.0\" encoding=\"UTF-16\"?><a>é</a>".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert!(decode_xml(utf16, "x").unwrap().ends_with("<a>é</a>"));
         assert!(matches!(Package::read(Arc::from(&b"PK\x03\x04junk"[..])), Err(Error::NotDocx)));
-        assert!(matches!(Package::read(Arc::from(&[0xD0u8, 0xCF, 0x11, 0xE0, 1][..])), Err(Error::LegacyOrEncrypted)));
+        assert!(matches!(Package::read(Arc::from(&[0xD0u8, 0xCF, 0x11, 0xE0, 1][..])), Err(Error::Legacy)));
+        let mut locked = vec![0xD0u8, 0xCF, 0x11, 0xE0, 1];
+        locked.extend("EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes));
+        assert!(matches!(Package::read(locked.into()), Err(Error::Encrypted)));
     }
 
     #[test]

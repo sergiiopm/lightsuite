@@ -677,3 +677,48 @@ fn everything_from_scratch() {
     let numbers: Vec<_> = again.body.content.iter().filter_map(|b| b.attrs.get("numbering")).filter(|n| n.is_object()).collect();
     assert_eq!(numbers.len(), 5);
 }
+
+#[test]
+fn the_format_follows_the_file_name() {
+    let vba = "<w:x/>";
+    let types = |kind: &str| -> Vec<u8> {
+        let mut files =
+            unzip(&package("<w:p/>", &[("http://schemas.microsoft.com/office/2006/relationships/vbaProject", "vbaProject.bin", vba)]));
+        let text = String::from_utf8(files["[Content_Types].xml"].clone()).unwrap();
+        let text = text.replace("application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml", kind);
+        files.insert("[Content_Types].xml".into(), text.into_bytes());
+        let parts: Vec<(&str, &str)> = files.iter().map(|(n, d)| (n.as_str(), std::str::from_utf8(d).unwrap())).collect();
+        zip(&parts)
+    };
+    let macros = types("application/vnd.ms-word.document.macroEnabled.main+xml");
+    let o = docx::open(macros.clone()).unwrap();
+    let save = |format| {
+        let options = docx::SaveOptions { format: Some(format), modified: None };
+        o.0.save_as(o.1.body.clone(), o.1.parts.clone(), &options).unwrap()
+    };
+    assert!(save(docx::Format::Docm) == macros, "nothing to change");
+    let plain = save(docx::Format::Docx);
+    assert!(part(&plain, "[Content_Types].xml").contains("wordprocessingml.document.main+xml"));
+    assert!(!unzip(&plain).contains_key("word/vbaProject.bin"));
+    assert!(!part(&plain, "word/_rels/document.xml.rels").contains("vbaProject"));
+    assert!(part(&save(docx::Format::Dotm), "[Content_Types].xml").contains("macroEnabledTemplate"));
+}
+
+#[test]
+fn an_edit_dates_the_document_and_names_nobody() {
+    let path = corpus().into_iter().find(|p| p.ends_with("51-proposal-en.docx")).unwrap();
+    let bytes = std::fs::read(path).unwrap();
+    let o = docx::open(bytes.clone()).unwrap();
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_709_210_096);
+    let options = docx::SaveOptions { format: Some(docx::Format::Docx), modified: Some(time) };
+    let save = |body| o.0.save_as(body, o.1.parts.clone(), &options).unwrap();
+    assert!(save(o.1.body.clone()) == bytes, "an untouched document keeps its date");
+    let mut body = o.1.body.clone();
+    body.content.push(Node::new("paragraph"));
+    let saved = save(body);
+    let expected =
+        part(&bytes, "docProps/core.xml").replace("2026-01-16T09:00:00Z</dcterms:modified>", "2024-02-29T12:34:56Z</dcterms:modified>");
+    assert_eq!(part(&saved, "docProps/core.xml"), expected);
+    let blank = docx::new_blank().unwrap();
+    assert!(!part(&blank.0.save(blank.1.body, blank.1.parts).unwrap(), "docProps/core.xml").contains("creator"));
+}

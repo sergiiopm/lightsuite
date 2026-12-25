@@ -5,8 +5,10 @@ use std::fmt;
 pub enum Error {
     /// Not a zip package, or the package is damaged.
     NotDocx,
-    /// An OLE container: a legacy `.doc` or a password-protected `.docx`.
-    LegacyOrEncrypted,
+    /// Protected with a password: an encrypted package inside an OLE container.
+    Encrypted,
+    /// Any other OLE container, usually a Word 97-2003 `.doc`.
+    Legacy,
     /// Over the size limits that guard against zip bombs.
     TooLarge,
     /// A required part is missing.
@@ -23,7 +25,8 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::NotDocx => write!(f, "not a valid .docx package"),
-            Error::LegacyOrEncrypted => write!(f, "legacy .doc or password-protected document"),
+            Error::Encrypted => write!(f, "password-protected document"),
+            Error::Legacy => write!(f, "legacy .doc document"),
             Error::TooLarge => write!(f, "document exceeds the size limits"),
             Error::MissingPart(part) => write!(f, "missing part {part}"),
             Error::Xml { part, message } => write!(f, "invalid XML in {part}: {message}"),

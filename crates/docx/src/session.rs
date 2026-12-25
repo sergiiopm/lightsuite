@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use crate::error::{Error, Result};
 use crate::hash::identity;
@@ -358,17 +359,22 @@ impl Session {
 
     /// Applies the edited document to the original package.
     pub fn save(&self, body: Node, parts: DocumentParts) -> Result<Vec<u8>> {
-        self.save_with(body, parts, true)
+        self.save_with(body, parts, &SaveOptions::default(), true)
+    }
+
+    /// Like [`Session::save`], with what depends on the file it goes to.
+    pub fn save_as(&self, body: Node, parts: DocumentParts, options: &SaveOptions) -> Result<Vec<u8>> {
+        self.save_with(body, parts, options, true)
     }
 
     /// Like [`Session::save`], but writes every story from the model alone, so
     /// that tests can check nothing depends on copying the original.
     #[doc(hidden)]
     pub fn save_rebuilt(&self, body: Node, parts: DocumentParts) -> Result<Vec<u8>> {
-        self.save_with(body, parts, false)
+        self.save_with(body, parts, &SaveOptions::default(), false)
     }
 
-    fn save_with(&self, body: Node, parts: DocumentParts, reuse: bool) -> Result<Vec<u8>> {
+    fn save_with(&self, body: Node, parts: DocumentParts, options: &SaveOptions, reuse: bool) -> Result<Vec<u8>> {
         on_large_stack(move || {
             let sources = self.sources()?;
             let original = self.read(&sources)?;
@@ -376,6 +382,7 @@ impl Session {
                 session: self,
                 sources: &sources,
                 original: &original,
+                options,
                 reuse,
                 changes: Changes::default(),
                 types: Vec::new(),
@@ -412,10 +419,53 @@ fn drop_note_refs(body: &mut Node, old: &DocumentParts, parts: &DocumentParts) {
     });
 }
 
+/// What a document file is, by its extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Docx,
+    Docm,
+    Dotx,
+    Dotm,
+}
+
+impl Format {
+    pub fn from_extension(extension: &str) -> Option<Format> {
+        Some(match extension.to_ascii_lowercase().as_str() {
+            "docx" => Format::Docx,
+            "docm" => Format::Docm,
+            "dotx" => Format::Dotx,
+            "dotm" => Format::Dotm,
+            _ => return None,
+        })
+    }
+
+    fn has_macros(self) -> bool {
+        matches!(self, Format::Docm | Format::Dotm)
+    }
+
+    fn content_type(self) -> &'static str {
+        match self {
+            Format::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+            Format::Docm => "application/vnd.ms-word.document.macroEnabled.main+xml",
+            Format::Dotx => "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+            Format::Dotm => "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SaveOptions {
+    /// Type of the resulting file. `None` keeps the one it had.
+    pub format: Option<Format>,
+    /// New modification date. Ignored when nothing else changed.
+    pub modified: Option<SystemTime>,
+}
+
 struct Saver<'s> {
     session: &'s Session,
     sources: &'s Sources,
     original: &'s Original<'s>,
+    options: &'s SaveOptions,
     /// Copy unchanged blocks from the source.
     reuse: bool,
     changes: Changes,
@@ -808,11 +858,123 @@ impl<'s> Saver<'s> {
         if types.changed() {
             self.changes.set(CONTENT_TYPES, types.write().into_bytes());
         }
+        if let Some(format) = self.options.format {
+            self.set_format(format)?;
+        }
         if self.changes.parts.is_empty() {
             return Ok(self.session.bytes.to_vec());
         }
+        if let Some(time) = self.options.modified {
+            self.set_modified(time);
+        }
         package.write(&self.changes)
     }
+
+    /// Current text of a part, with the changes made so far.
+    fn current(&self, name: &str) -> Result<Option<String>> {
+        match self.changes.get(name) {
+            Some(data) => Ok(Some(String::from_utf8_lossy(data).into_owned())),
+            None => self.session.package.text(name),
+        }
+    }
+
+    /// Word refuses a file whose extension disagrees with the type of its main
+    /// part. Formats without macros also lose the macro project.
+    fn set_format(&mut self, format: Format) -> Result<()> {
+        let main = &self.session.main;
+        let mut gone: Vec<String> = Vec::new();
+        if !format.has_macros() {
+            let path = rels_path(main);
+            let path = self.session.package.stored_name(&path).unwrap_or(&path).to_string();
+            if let Some(text) = self.current(&path)? {
+                let doc = Doc::parse(&text).map_err(|e| xml_error(&path, e))?;
+                let mut patch = Patch::new(&doc);
+                for r in doc.root().into_iter().flat_map(|r| doc.elements(r)) {
+                    if doc.plain(r, "Type").is_some_and(|t| ns::rel_kind(&t) == "vbaProject") {
+                        let part = resolve_target(main, &doc.plain(r, "Target").unwrap_or_default());
+                        gone.extend(self.session.package.rels(&part).iter().map(|r| resolve_target(&part, &r.target)));
+                        gone.push(rels_path(&part));
+                        gone.push(part);
+                        patch.remove(r);
+                    }
+                }
+                if !patch.is_empty() {
+                    self.changes.set(&path, patch.finish().into_bytes());
+                }
+            }
+        }
+        let text = self.current(CONTENT_TYPES)?.ok_or_else(|| Error::MissingPart(CONTENT_TYPES.into()))?;
+        let doc = Doc::parse(&text).map_err(|e| xml_error(CONTENT_TYPES, e))?;
+        let mut patch = Patch::new(&doc);
+        let mut found = false;
+        for e in doc.root().into_iter().flat_map(|r| doc.elements(r)) {
+            let Some(name) = doc.plain(e, "PartName") else { continue };
+            let name = name.trim_start_matches('/');
+            if name.eq_ignore_ascii_case(main) {
+                found = true;
+                if doc.plain(e, "ContentType").as_deref() != Some(format.content_type()) {
+                    patch.set_attr(e, "ContentType", format.content_type());
+                }
+            } else if gone.iter().any(|g| g.eq_ignore_ascii_case(name)) {
+                patch.remove(e);
+            }
+        }
+        if !patch.is_empty() {
+            self.changes.set(CONTENT_TYPES, patch.finish().into_bytes());
+        } else if !found {
+            let mut types = ContentTypes::parse(text.clone())?;
+            types.ensure(main, format.content_type());
+            if types.changed() {
+                self.changes.set(CONTENT_TYPES, types.write().into_bytes());
+            }
+        }
+        self.changes.removed.extend(gone);
+        Ok(())
+    }
+
+    /// Dates the document in `docProps/core.xml`, if it has one. The names of its
+    /// authors stay as they were. A part that cannot be read is left alone.
+    fn set_modified(&mut self, time: SystemTime) {
+        let package = &self.session.package;
+        let Some(rel) = package.rels("").into_iter().find(|r| r.rel_type.ends_with("/metadata/core-properties") && !r.external) else {
+            return;
+        };
+        let target = resolve_target("", &rel.target);
+        let Some(name) = package.stored_name(&target).map(str::to_string) else { return };
+        let Ok(Some(text)) = package.text(&name) else { return };
+        let Ok(doc) = Doc::parse(&text) else { return };
+        let Some(root) = doc.root() else { return };
+        let mut patch = Patch::new(&doc);
+        match doc.elements(root).find(|&e| doc.local(e) == "modified") {
+            Some(e) => patch.set_inner(e, &w3c_date(time)),
+            None => patch.append(root, &modified_element(time)),
+        }
+        self.changes.set(&name, patch.finish().into_bytes());
+    }
+}
+
+fn modified_element(time: SystemTime) -> String {
+    format!(
+        "<dcterms:modified xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"dcterms:W3CDTF\">{}</dcterms:modified>",
+        w3c_date(time)
+    )
+}
+
+/// `2026-01-15T09:00:00Z`.
+pub(crate) fn w3c_date(time: SystemTime) -> String {
+    let seconds = time.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, rest) = (seconds / 86_400, seconds % 86_400);
+    // Days to a civil date, counting years from March so that leap days come last.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3_600, rest / 60 % 60, rest % 60)
 }
 
 /// Word threads have one level: a reply to a reply answers the first comment.
