@@ -68,11 +68,11 @@ mockup Receta is about. The right button can come later (S), without taking over
 | PDFsam Basic 6.0.11 | AGPL-3.0 | About 95 MB (figure of its Linux and Mac packages) | Joins, splits, turns, extracts |
 | PDF Arranger 1.14.0 | GPL-3.0 | 60 MB | A table of pages |
 | Paperlight 1.1.0 | AGPL-3.0 | 63 MB | Reader and 36 tools, in Python. The nearest to this idea, two months old |
-| SumatraPDF 3.6.1 | GPL-3.0 | Not in its GitHub releases | The light reader everybody knows. It reads, and little else |
+| SumatraPDF 3.6.1 | GPL-3.0 | 10.6 MB | The light reader everybody knows. It reads and annotates. No tools for pages or size |
 
-Sizes are those of the last release on GitHub on 25 December 2026. Doclight has an installer of 2.7 MB, and the engine
-that draws PDFs adds about 4, so an app under 10 MB is within reach. None of the light ones works on the page, and
-none of the ones with tools is light.
+Sizes are those of the last release on 25 December 2026, from GitHub or their own site. Doclight has an installer of 2.7 MB, and the engine
+that draws PDFs adds about 4, so an app under 10 MB is within reach. The light one has no tools, and the ones with
+tools weigh 60 MB or more.
 
 ## Passwords
 
