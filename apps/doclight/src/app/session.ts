@@ -38,6 +38,8 @@ export interface StoryEditor {
   editor: Editor;
   request: StoryEditRequest | null;
   id: string;
+  /** Passes to the document what is only in this editor so far. */
+  commit(): void;
   close(): void;
 }
 
@@ -133,7 +135,7 @@ let nextKey = 1;
 export interface MountOptions {
   title: string;
   onEditStory?(document: OpenDocument, request: StoryEditRequest): void;
-  onOpenNote?(document: OpenDocument, note: { kind: "footnote" | "endnote"; id: string }): void;
+  onOpenNote?(document: OpenDocument, note: { kind: "footnote" | "endnote"; id: string; event?: MouseEvent }): void;
   onOpenLink?(document: OpenDocument, link: { href: string | null; anchor: string | null }): void;
 }
 
@@ -259,6 +261,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
         if (documents.get().active === key) refresh();
       },
       onEditStory: (request) => hooks.onEditStory?.(target, request),
+      onNoteClick: (note) => hooks.onOpenNote?.(target, note),
     })],
   });
   const editor = new Editor({

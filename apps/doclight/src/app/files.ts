@@ -124,7 +124,7 @@ const extensionOf = (path: string) => /\.(\w+)$/.exec(path)?.[1].toLowerCase() ?
 const formatOf = (path: string) => (/^(md|markdown)$/.test(extensionOf(path)) ? "md" : extensionOf(path) === "txt" ? "txt" : "docx");
 
 async function write(target: OpenDocument, path: string, options: SaveOptions & { utf8?: boolean }): Promise<boolean> {
-  target.story?.close();
+  target.story?.commit();
   const { state } = target.editor;
   let saved: SavedFile;
   if (target.view.format === "docx") saved = await backend.saveDocx(target.id, path, target.content(), options);
@@ -205,6 +205,7 @@ export async function save(target = activeDocument()): Promise<boolean> {
 
 export async function saveAs(target = activeDocument()): Promise<boolean> {
   if (!target) return false;
+  target.story?.commit();
   const { view } = target;
   const path = await backend.pickSave({ suggested: view.path ?? (view.format === "docx" ? `${view.title}.docx` : view.title) });
   if (!path) return false;
@@ -338,6 +339,7 @@ export function keepSnapshots(): () => void {
     requestIdleCallback(() => {
       if (getDocument(key) !== target || !target.view.dirty || writing.has(key)) return;
       kept.add(key);
+      target.story?.commit();
       const content = target.view.format === "docx" ? target.content() : target.textContent();
       backend.saveSnapshot(target.id, target.view.title, content).then(() => { failed = false; }, (error: unknown) => {
         if (failed || codeOf(error) === "closed") return;

@@ -37,6 +37,7 @@ export const en: typeof es = {
   wrap: "Text wrapping", wrapInline: "In line with text", wrapSquare: "Text around", wrapTop: "Text above and below", wrapBehind: "Behind the text", wrapFront: "In front of the text",
   changeImage: "Change image", change: "Change", crop: "Crop", caption: "Caption", alt: "Description", fill: "Fill", outlineColor: "Outline", editEquation: "Edit", removeObject: "Delete",
   firstPage: "Different first page", evenPages: "Different odd and even pages", pageCount: "Page count", numbering: "Numbering", done: "Done", unlink: "Separate from the previous section", noteEmpty: "Write the note",
+  portrait: "Portrait page", landscape: "Landscape page", tableOptions: "Table options", allFonts: "Type a font name", 
   theme: "Switch between light and dark", zoomIn: "Zoom in", zoomOut: "Zoom out", zoomReset: "Zoom to 100%", webView: "Switch between pages and web", toggleOutline: "Show or hide the outline", palette: "Search actions",
   uiSpanish: "Interface in Spanish", uiEnglish: "Interface in English", openLink: "Open link", editLink: "Edit link…", removeLink: "Remove link",
 };

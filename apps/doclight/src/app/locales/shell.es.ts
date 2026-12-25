@@ -47,6 +47,7 @@ export const es = {
   // Headers, footers and notes
   firstPage: "Primera página diferente", evenPages: "Pares e impares diferentes", pageCount: "Número de páginas", numbering: "Numeración", done: "Listo", unlink: "Separar de la sección anterior", noteEmpty: "Escribe la nota",
   // View
+  portrait: "Página vertical", landscape: "Página horizontal", tableOptions: "Opciones de tabla", allFonts: "Escribe un nombre de fuente", 
   theme: "Cambiar entre claro y oscuro", zoomIn: "Acercar", zoomOut: "Alejar", zoomReset: "Zoom al 100 %", webView: "Cambiar entre páginas y web", toggleOutline: "Mostrar u ocultar el índice", palette: "Buscar acción",
   uiSpanish: "Interfaz en español", uiEnglish: "Interfaz en inglés", openLink: "Abrir enlace", editLink: "Editar enlace…", removeLink: "Quitar enlace",
 };

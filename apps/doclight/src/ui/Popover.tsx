@@ -168,6 +168,9 @@ export interface MenuTriggerProps {
   onClick(): void;
 }
 
+/** The contents are only worked out while the menu is open. */
+const MenuBody = ({ render, close }: { render(close: () => void): ReactNode; close(): void }) => render(close);
+
 /** A button and the popover it opens. */
 export function Menu({ trigger, children, role = "menu", onOpen, ...rest }: MenuProps) {
   const [open, setOpen] = useState(false);
@@ -191,7 +194,7 @@ export function Menu({ trigger, children, role = "menu", onOpen, ...rest }: Menu
         },
       })}
       <Popover open={open} onClose={close} anchor={anchor} role={role} {...rest}>
-        {typeof children === "function" ? children(close) : children}
+        {typeof children === "function" ? <MenuBody render={children} close={close} /> : children}
       </Popover>
     </>
   );

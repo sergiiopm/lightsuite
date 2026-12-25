@@ -4,19 +4,26 @@ import { acceptDrops, closeAll, keepSnapshots, openLink, openPaths, start, watch
 import { host } from "@/app/host";
 import { getLanguage } from "@/app/i18n";
 import { documents, setDocumentHooks } from "@/app/session";
+import { editNote, editStory } from "@/app/story";
 import { followTheme } from "@/app/theme";
 import { goToBookmark, run } from "@/editor/core";
+import { registerShellCommands } from "@/shell/commands";
 import { registerFeatures, setFeatureHost } from "@/features";
+import { installKeys } from "@/shell/keys";
 import { installTooltips } from "@/ui/tooltip";
 
 document.documentElement.lang = getLanguage();
 followTheme();
 setFeatureHost(host);
 registerFeatures();
+registerShellCommands();
 
 export async function startApp(): Promise<void> {
   installTooltips();
+  installKeys();
   setDocumentHooks({
+    onEditStory: editStory,
+    onOpenNote: editNote,
     onOpenLink({ editor }, { href, anchor }) {
       if (href) void openLink(anchor ? `${href}#${anchor}` : href);
       else if (anchor && run(editor, goToBookmark(anchor))) editor.view.focus();
