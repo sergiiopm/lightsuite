@@ -1,6 +1,7 @@
 /** Clean HTML: semantic tags, and inline styles only for formatting that has no tag. */
 import type { DocumentParts, NodeJson } from "@/model/document";
-import { colorCss, highlightCss } from "../styles/declarations";
+import { colorCss } from "../styles/colors";
+import { highlightCss } from "../styles/declarations";
 import { SOURCE_MEDIA } from "./builder";
 import { DocumentReader, inlineText, isDeleted } from "./lists";
 import { ommlToMathml } from "../views/omml";

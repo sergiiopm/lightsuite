@@ -17,7 +17,8 @@ import { getParts } from "../parts";
 import { charStyleOf, marksToRunProps } from "../props";
 import type { TableAttrs } from "../schema/shapes";
 import { listLabelClass } from "../styles/classes";
-import { borderCss, colorCss, decorationCss } from "../styles/declarations";
+import { inkCss } from "../styles/colors";
+import { borderCss, decorationCss } from "../styles/declarations";
 import { fontRatio } from "../styles/fonts";
 import { getResolver, type StyleResolver, type TableContext } from "../styles/resolve";
 import { pt } from "../units";
@@ -122,7 +123,7 @@ function labelStyle(markRun: RunProps | null): string {
   let css = "";
   if (markRun.bold !== undefined) css += `--dl-lw:${markRun.bold ? "bold" : "normal"};`;
   if (markRun.italic !== undefined) css += `--dl-li:${markRun.italic ? "italic" : "normal"};`;
-  if (markRun.color) css += `--dl-lc:${colorCss(markRun.color, "var(--dl-auto-color,#000)")};`;
+  if (markRun.color) css += `--dl-lc:${inkCss(markRun.color, "var(--dl-auto-color,#000)")};`;
   if (markRun.size) css += `--dl-ls:${pt(markRun.size / 2)};`;
   return css;
 }

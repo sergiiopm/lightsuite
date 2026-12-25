@@ -1,5 +1,6 @@
 /** Contract properties to CSS declarations. Shared by the generated stylesheet and inline direct formatting. */
 import type { Border, CellMargins, ParagraphProps, RunProps, TableBorders } from "@/model/document";
+import { colorCss, inkCss, paperCss } from "./colors";
 import { fontFamilyCss, fontRatio } from "./fonts";
 import { pt, twipsCss } from "../units";
 
@@ -10,12 +11,9 @@ const HIGHLIGHTS: Record<string, string> = {
   none: "transparent",
 };
 
-const HEX = /^[0-9a-f]{6}$/i;
-
-export function colorCss(value: string | undefined | null, auto: string): string {
-  return value && HEX.test(value) ? `#${value}` : auto;
-}
 export const highlightCss = (value: string): string => HIGHLIGHTS[value] ?? colorCss(value, "transparent");
+const highlightPaper = (value: string): string =>
+  (value === "none" ? "transparent" : paperCss((HIGHLIGHTS[value] ?? value).replace("#", ""), "transparent"));
 
 const UNDERLINES: Record<string, string> = {
   single: "solid", words: "solid", double: "double", thick: "solid", dotted: "dotted", dottedHeavy: "dotted",
@@ -35,7 +33,7 @@ export function decorationCss(run: RunProps): string {
   const style = underline ? (UNDERLINES[underline.style] ?? "solid") : run.doubleStrike ? "double" : "solid";
   if (style !== "solid") css += `text-decoration-style:${style};`;
   if (underline && HEAVY.test(underline.style)) css += "text-decoration-thickness:2px;";
-  if (underline?.color && HEX.test(underline.color)) css += `text-decoration-color:#${underline.color};`;
+  if (underline?.color && underline.color !== "auto") css += `text-decoration-color:${inkCss(underline.color, "currentColor")};`;
   return css;
 }
 
@@ -45,9 +43,9 @@ export function runCss(run: RunProps, options: { decoration?: boolean } = {}): s
   if (run.size) css += `font-size:${pt(run.size / 2)};`;
   if (run.bold !== undefined) css += `font-weight:${run.bold ? "bold" : "normal"};`;
   if (run.italic !== undefined) css += `font-style:${run.italic ? "italic" : "normal"};`;
-  if (run.color) css += `color:${colorCss(run.color, "var(--dl-auto-color,#000)")};`;
-  if (run.highlight && run.highlight !== "none") css += `background-color:${highlightCss(run.highlight)};`;
-  else if (run.shading) css += `background-color:${colorCss(run.shading, "transparent")};`;
+  if (run.color) css += `color:${inkCss(run.color, "var(--dl-auto-color,#000)")};`;
+  if (run.highlight && run.highlight !== "none") css += `background-color:${highlightPaper(run.highlight)};`;
+  else if (run.shading) css += `background-color:${paperCss(run.shading, "transparent")};`;
   else if (run.highlight === "none") css += "background-color:transparent;";
   if (run.caps !== undefined) css += `text-transform:${run.caps ? "uppercase" : "none"};`;
   if (run.smallCaps !== undefined) css += `font-variant-caps:${run.smallCaps ? "small-caps" : "normal"};`;
@@ -69,7 +67,7 @@ export function borderCss(border: Border): string {
   const style = BORDER_STYLES[border.style] ?? "solid";
   // Eighths of a point; a double border is drawn as three lines of that width.
   const width = (border.size / 8) * (style === "double" ? 3 : 1);
-  return `${pt(Math.max(width, 0.25))} ${style} ${colorCss(border.color, "var(--dl-auto-color,#000)")}`;
+  return `${pt(Math.max(width, 0.25))} ${style} ${inkCss(border.color, "var(--dl-auto-color,#000)")}`;
 }
 
 const SIDES = ["top", "right", "bottom", "left"] as const;
@@ -91,7 +89,7 @@ export function paragraphCss(props: ParagraphProps): string {
     if (rule === "auto") css += `--dl-lm:${Math.round((value / 240) * 10000) / 10000};--dl-lf:0pt;`;
     else css += `--dl-lm:${rule === "exact" ? 0 : 1};--dl-lf:${twipsCss(value)};`;
   }
-  if (props.shading) css += `background-color:${colorCss(props.shading, "transparent")};`;
+  if (props.shading) css += `background-color:${paperCss(props.shading, "transparent")};`;
   for (const side of SIDES) {
     const border = props.borders?.[side];
     if (!border) continue;

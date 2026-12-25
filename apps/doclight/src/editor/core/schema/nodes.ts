@@ -5,7 +5,8 @@ import { NO_NUMBERING, PARAGRAPH_KEYS, attrsToParagraphProps } from "../props";
 import {
   DEFAULT_PARAGRAPH_CLASS, DEFAULT_TABLE_CLASS, listClass, paragraphStyleClass, tableStyleClass,
 } from "../styles/classes";
-import { cellBordersCss, cellMarginsCss, colorCss, paragraphCss, tableBordersCss } from "../styles/declarations";
+import { paperCss } from "../styles/colors";
+import { cellBordersCss, cellMarginsCss, paragraphCss, tableBordersCss } from "../styles/declarations";
 import { emuCss, twipsCss } from "../units";
 import { rawCellCss, rawInlineDom, rawParagraphClass } from "./raw";
 import type { ImageAttrs, ShapeAttrs, TableAttrs, TableCellAttrs, TableRowAttrs } from "./shapes";
@@ -119,7 +120,7 @@ export const TableRow = Node.create({
 export function cellDomAttrs(node: PmNode): Record<string, string> {
   const { colspan, rowspan, borders, shading, margins, vAlign } = node.attrs as TableCellAttrs;
   let style = "";
-  if (shading) style += `background-color:${colorCss(shading, "transparent")};`;
+  if (shading) style += `background-color:${paperCss(shading, "transparent")};`;
   if (borders) style += cellBordersCss(borders);
   if (margins) {
     for (const side of ["top", "right", "bottom", "left"] as const) {

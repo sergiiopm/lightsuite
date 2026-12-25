@@ -21,7 +21,10 @@ export function fontFamilyCss(name: string): string {
   return `"${name.replace(/["\\;{}<>\n]/g, "")}",${generic}`;
 }
 
-/** Measures in the page when there is one, so that installed font versions and fallbacks are honored. */
+/**
+ * Measures in the page when there is one, so that installed font versions and fallbacks are honored.
+ * The size is large because browsers round the parts of a line to whole pixels.
+ */
 export function fontRatio(name: string): number {
   const key = name.toLowerCase();
   const cached = measured.get(key);
@@ -30,10 +33,10 @@ export function fontRatio(name: string): number {
   if (typeof document !== "undefined" && document.body) {
     const probe = document.createElement("div");
     probe.style.cssText =
-      `position:absolute;visibility:hidden;white-space:nowrap;line-height:normal;font-size:200px;padding:0;border:0;font-family:${fontFamilyCss(name)}`;
+      `position:absolute;visibility:hidden;white-space:nowrap;line-height:normal;font-size:2048px;padding:0;border:0;font-family:${fontFamilyCss(name)}`;
     probe.textContent = "Hg";
     document.body.append(probe);
-    ratio = probe.getBoundingClientRect().height / 200;
+    ratio = probe.getBoundingClientRect().height / 2048;
     probe.remove();
   }
   if (!ratio) return KNOWN[key] ?? DEFAULT_RATIO;

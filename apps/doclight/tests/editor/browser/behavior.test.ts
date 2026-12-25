@@ -198,6 +198,38 @@ describe("drawing", () => {
     expect(second).toBeLessThan(600);
   });
 
+  it("keeps text readable on a dark page, without changing the document", async () => {
+    const run = (color: string, extra: NodeJson["marks"] = []): NodeJson =>
+      ({ type: "text", text: "x", marks: [{ type: "color", attrs: { value: color } }, ...extra] });
+    await open(doc(
+      ...["0F4761", "000000", "C00000", "808080", "0563C1", "FFFFFF"].map((color) => ({ type: "paragraph", content: [run(color)] })),
+      { type: "paragraph", content: [run("000000", [{ type: "highlight", attrs: { value: "yellow" } }])] },
+      { type: "paragraph", attrs: { shading: "1F3864" }, content: [run("FFFFFF")] },
+    ));
+    const measure = (scheme: string) => page().evaluate((scheme) => {
+      const root = document.querySelector<HTMLElement>(".ProseMirror")!;
+      root.style.colorScheme = scheme;
+      const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      const luminance = (color: string) => {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((value) => value / 255)
+          .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const paper = scheme === "dark" ? "#1e1e1e" : "#ffffff";
+      return [...root.querySelectorAll("p")].map((paragraph) => {
+        const spans = [paragraph, ...paragraph.querySelectorAll("span")];
+        const fill = spans.map((node) => getComputedStyle(node).backgroundColor).filter((color) => color !== "rgba(0, 0, 0, 0)").at(-1);
+        const color = getComputedStyle(spans.at(-1)!).color;
+        const [a, b] = [luminance(color), luminance(fill ?? paper)].sort((x, y) => y - x);
+        return { color, contrast: (a + 0.05) / (b + 0.05) };
+      });
+    }, scheme);
+    expect((await measure("light"))[0].color).toBe("rgb(15, 71, 97)");
+    for (const { contrast } of await measure("dark")) expect(contrast).toBeGreaterThan(4.5);
+  });
+
   it("draws equations as MathML", async () => {
     await open(doc({
       type: "paragraph",

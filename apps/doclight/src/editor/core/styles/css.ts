@@ -10,7 +10,8 @@ import {
   DEFAULT_PARAGRAPH_CLASS, DEFAULT_TABLE_CLASS, charStyleClass, listClass, listLabelClass, paragraphStyleClass,
   tableStyleClass,
 } from "./classes";
-import { borderCss, cellMarginsCss, colorCss, paragraphCss, runCss, tableBordersCss } from "./declarations";
+import { paperCss } from "./colors";
+import { borderCss, cellMarginsCss, paragraphCss, runCss, tableBordersCss } from "./declarations";
 import { REGION_ORDER, getResolver, isNumbered, type StyleResolver } from "./resolve";
 import { twipsCss } from "../units";
 
@@ -159,7 +160,7 @@ function tableRules(resolver: StyleResolver, id: string, isDefault: boolean): st
     runCss(run) + paragraphCss(paragraph) +
       (table.borders ? tableBordersCss(table.borders) : "") +
       (table.cellMargins ? cellMarginsCss(table.cellMargins) : "") +
-      (table.shading ? `background-color:${colorCss(table.shading, "transparent")};` : ""),
+      (table.shading ? `background-color:${paperCss(table.shading, "transparent")};` : ""),
   );
   for (const region of REGION_ORDER) {
     const props = table.regions?.[region];
@@ -168,7 +169,7 @@ function tableRules(resolver: StyleResolver, id: string, isDefault: boolean): st
     css += rule(
       cell,
       runCss(props.run ?? {}) + paragraphCss(props.paragraph ?? {}) +
-        (props.shading ? `background-color:${colorCss(props.shading, "transparent")};` : "") +
+        (props.shading ? `background-color:${paperCss(props.shading, "transparent")};` : "") +
         edgeBorders(props.borders, region),
     );
     if (/Row|Horz/.test(region)) {

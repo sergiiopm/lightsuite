@@ -12,7 +12,8 @@ export {
 } from "./styles/defaults";
 export { StyleResolver, getResolver, isNumbered, type ResolvedStyle, type ResolvedTableStyle, type TableContext } from "./styles/resolve";
 export { BASE_CSS, documentCss } from "./styles/css";
-export { borderCss, colorCss, paragraphCss, runCss } from "./styles/declarations";
+export { colorCss, inkCss, paperCss } from "./styles/colors";
+export { borderCss, paragraphCss, runCss } from "./styles/declarations";
 export { clearFontMetrics, fontRatio } from "./styles/fonts";
 export { formatNumber, labelText } from "./numbering/format";
 export { ListCounter, type ListItem } from "./numbering/counter";

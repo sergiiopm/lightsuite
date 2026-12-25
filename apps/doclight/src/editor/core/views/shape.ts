@@ -4,7 +4,7 @@ import { EditorView, type NodeView } from "@tiptap/pm/view";
 import type { NodeJson } from "@/model/document";
 import { PartStep, getParts, replaceParts } from "../parts";
 import type { ShapeAttrs } from "../schema/shapes";
-import { colorCss } from "../styles/declarations";
+import { inkCss, paperCss } from "../styles/colors";
 import { shouldTrack, trackTransaction } from "../track/rewrite";
 import { EMU_PER_PT } from "../units";
 import { ResizeHandles, placeObject } from "./object";
@@ -66,7 +66,7 @@ export class ShapeView implements NodeView {
         ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" overflow="visible"><path vector-effect="non-scaling-stroke" d="${PATHS[geometry]}"/></svg>`
         : '<rect width="100%" height="100%"/>';
     this.drawing.innerHTML =
-      `<svg width="100%" height="100%" overflow="visible" fill="${colorCss(fill, "none")}" stroke="${colorCss(stroke?.color, stroke ? "currentColor" : "none")}" stroke-width="${width}pt">${path}</svg>`;
+      `<svg width="100%" height="100%" overflow="visible" fill="${paperCss(fill, "none")}" stroke="${inkCss(stroke?.color, stroke ? "currentColor" : "none")}" stroke-width="${width}pt">${path}</svg>`;
     if (!textDoc) {
       this.close();
       this.text?.remove();
