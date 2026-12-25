@@ -171,6 +171,7 @@ export function addColumn(side: "before" | "after"): Command {
     const scale = total / (total + width);
     applyWidths(tr, tr.mapping.map(tableStart - 1, -1), next.map((value) => Math.round(value * scale)));
     if (first >= 0) cursorNear(tr, first + 2).scrollIntoView();
+    tr.setMeta(MOVES_ONLY, true);
     return true;
   });
 }
@@ -206,11 +207,11 @@ export const deleteRow: Command = unlessLocked((state, dispatch) => {
 export const deleteColumn: Command = unlessLocked((state, dispatch) => {
   if (!isInTable(state)) return false;
   const rect = selectedRect(state);
-  if (rect.left === 0 && rect.right === rect.map.width) return deleteTable(state, dispatch);
+  if (rect.left === 0 && rect.right === rect.map.width) return deleteTable(state, dispatch && ((tr) => dispatch(tr.setMeta(MOVES_ONLY, true))));
   const widths = columnWidths(rect.table);
   return pmDeleteColumn(state, dispatch && ((tr) => {
     setGrid(tr, rect, [...widths.slice(0, rect.left), ...widths.slice(rect.right)]);
-    dispatch(tr);
+    dispatch(tr.setMeta(MOVES_ONLY, true));
   }));
 });
 
@@ -239,7 +240,18 @@ export const mergeCells: Command = unlessLocked((state, dispatch) => {
   const rect = selectedRect(state);
   const width = columnWidths(rect.table).slice(rect.left, rect.right).reduce((sum, value) => sum + value, 0);
   return pmMerge(state, dispatch && ((tr) => {
-    setAttrs(tr, tr.selection.ranges[0].$from.before(), { width, colwidth: null });
+    const cell = tr.selection.ranges[0].$from.before();
+    setAttrs(tr, cell, { width, colwidth: null });
+    // Whole rows become one.
+    if (rect.left === 0 && rect.right === rect.map.width && rect.bottom - rect.top > 1) {
+      const table = tr.doc.nodeAt(rect.tableStart - 1)!;
+      const from = tr.doc.resolve(cell).after();
+      let to = from;
+      for (let row = rect.top + 1; row < rect.bottom; row += 1) to += table.child(row).nodeSize;
+      tr.delete(from, to);
+      setAttrs(tr, cell, { rowspan: 1 });
+    }
+    tr.setMeta(MOVES_ONLY, true);
     dispatch(hasLocks(rect) ? tr.setMeta(BREAKS_LOCK, true) : tr);
   }));
 });
@@ -255,20 +267,20 @@ export const splitCell: Command = unlessLocked((state, dispatch) => {
     const cells = TableMap.get(table).cellsInRect(rect);
     const blocks = table.nodeAt(cells[0])!.children;
     const columns = rect.right - rect.left;
+    // With a table among them, all of them stay where they are.
+    const isWhole = blocks.some((block) => block.type.name === "table");
     const start = (column: number) => column * Math.floor(blocks.length / columns) + Math.min(column, blocks.length % columns);
     const empty = (like: PmNode) => state.schema.nodes.paragraph.create(like.type.name === "paragraph" ? { ...like.attrs, sectionId: null, change: null } : null);
     cells.map((pos, index) => ({ pos, index })).reverse().forEach(({ pos, index }) => {
       const cell = table.nodeAt(pos)!;
       const at = rect.tableStart + pos;
-      const own = index < columns ? blocks.slice(start(index), start(index + 1)) : [];
+      if (!index && isWhole) return;
+      const own = index < columns && !isWhole ? blocks.slice(start(index), start(index + 1)) : [];
       if (!own.length) own.push(empty(index < columns ? blocks[blocks.length - 1] : blocks[0]));
-      // A cell cannot end in a table.
-      else if (!own[own.length - 1].isTextblock) own.push(state.schema.nodes.paragraph.create());
       if (index) tr.replaceWith(at + 1, at + cell.nodeSize - 1, own);
       else if (columns > 1 && blocks.length > 1) tr.replaceWith(at + 1 + own.reduce((size, node) => size + node.nodeSize, 0), at + cell.nodeSize - 1, []);
       if (index) setAttrs(tr, at, settleProperties(cell, true));
     });
-    // Nothing is deleted or written, and Word does not track it either.
     tr.setMeta(MOVES_ONLY, true);
     dispatch(hasLocks(rect) ? tr.setMeta(BREAKS_LOCK, true) : tr);
   }));

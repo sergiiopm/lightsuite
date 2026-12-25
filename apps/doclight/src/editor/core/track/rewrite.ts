@@ -16,7 +16,7 @@ import { withoutFormat } from "./change";
 import { FORMAT_MARKS, PARAGRAPH_KEYS, attrsToParagraphProps, charStyleOf, marksToRunProps } from "../props";
 
 export const SKIP_TRACKING = "skipTracking";
-/** The same for what only moves content. Unlike the other, the locks still look at it. */
+/** Merging and splitting cells, and adding and removing columns, which Word does not mark. Unlike the other, the locks still look at it. */
 export const MOVES_ONLY = "movesOnly";
 /** Meta with the rows a command deletes: merged cells across them change too, so the document alone does not show it. */
 export const DELETED_ROWS = "deletedRows";
