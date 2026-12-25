@@ -4,6 +4,7 @@ import type { RunProps } from "@/model/document";
 import { TOGGLE_KEYS, markToRunValue, type RunKey } from "../props";
 import { charStyleClass } from "../styles/classes";
 import { runCss } from "../styles/declarations";
+import { rawRunCss } from "./raw";
 
 const attr = (value: unknown) => ({ default: value, rendered: false as const });
 
@@ -90,7 +91,10 @@ export const FormatChange = Mark.create({
 export const RawRPr = Mark.create({
   name: "rawRPr",
   addAttributes: () => ({ xml: attr("") }),
-  renderHTML: () => ["span", 0],
+  renderHTML: ({ mark }) => {
+    const style = rawRunCss(mark.attrs.xml);
+    return ["span", style ? { style } : {}, 0];
+  },
 });
 
 /** Order is nesting order: size sits outside what is drawn relative to it (highlight, underline, superscript). */

@@ -7,6 +7,7 @@ import {
 } from "../styles/classes";
 import { cellBordersCss, cellMarginsCss, colorCss, paragraphCss, tableBordersCss } from "../styles/declarations";
 import { emuCss, twipsCss } from "../units";
+import { rawCellCss, rawInlineDom, rawParagraphClass } from "./raw";
 import type { ImageAttrs, ShapeAttrs, TableAttrs, TableCellAttrs, TableRowAttrs } from "./shapes";
 
 type AttrSpec = Record<string, { default: unknown; rendered: false }>;
@@ -34,7 +35,8 @@ export function paragraphDomAttrs(node: PmNode): Record<string, string> {
     if (change.deletion) classes.push("dl-mark-del");
     if (change.format) classes.push("dl-fmt");
   }
-  return compact({ class: classes.join(" "), style: paragraphCss(attrsToParagraphProps(node.attrs)) });
+  if (node.attrs.rawPPr) classes.push(rawParagraphClass(node.attrs.rawPPr));
+  return compact({ class: classes.join(" ").trim(), style: paragraphCss(attrsToParagraphProps(node.attrs)) });
 }
 
 /** Attributes for paragraphs in HTML from elsewhere. Pasting uses the richer converter in `clipboard/`. */
@@ -126,6 +128,7 @@ export function cellDomAttrs(node: PmNode): Record<string, string> {
     }
   }
   if (vAlign && vAlign !== "top") style += `vertical-align:${vAlign === "center" ? "middle" : "bottom"};`;
+  if (node.attrs.rawTcPr) style += rawCellCss(node.attrs.rawTcPr);
   return compact({
     colspan: colspan > 1 && String(colspan),
     rowspan: rowspan > 1 && String(rowspan),
@@ -284,7 +287,7 @@ export const RawInline = Node.create({
   inline: true,
   atom: true,
   addAttributes: () => attrs({ xml: "", label: "", text: "" }),
-  renderHTML: ({ node }) => ["span", { class: "dl-raw-inline", title: node.attrs.label }, node.attrs.text || ""],
+  renderHTML: ({ node }) => rawInlineDom(node.attrs as { xml: string; label: string; text: string }),
 });
 
 export const nodeExtensions = [

@@ -14,7 +14,7 @@ import { structurePlugin } from "./plugins/structure";
 import { stylesheetPlugin } from "./plugins/stylesheet";
 import { TabView, tabsPlugin } from "./plugins/tabs";
 import { compositionPlugin } from "./plugins/tracking";
-import { columnWidthPlugin, listShortcuts, paragraphMarkPlugin } from "./plugins/typing";
+import { columnWidthPlugin, directTextPlugin, listShortcuts, paragraphMarkPlugin } from "./plugins/typing";
 import { schemaExtensions } from "./schema";
 import { shouldTrack, trackTransaction } from "./track/rewrite";
 import { ImageView, type MediaResolver } from "./views/image";
@@ -125,6 +125,7 @@ export function createDoclightExtensions(options: DoclightOptions) {
         dropCursor({ color: "var(--dl-accent,#2563eb)", width: 2 }),
         gapCursor(),
         interactionPlugin(options),
+        directTextPlugin(),
       ];
     },
     dispatchTransaction({ transaction, next }) {

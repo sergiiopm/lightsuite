@@ -1,6 +1,6 @@
 /** Small helpers while typing: list shortcuts, formatting of empty paragraphs and dragged columns. */
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
-import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { Plugin, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { columnResizingPluginKey } from "@tiptap/pm/tables";
 import { addList } from "../commands/lists";
 import { applyWidths, columnWidths } from "../commands/tables";
@@ -30,6 +30,28 @@ function listRule(pattern: RegExp, kind: ListKind) {
 export const listShortcuts = (): Plugin => inputRules({
   rules: [listRule(/^[-*•]\s$/, "bullet"), listRule(/^(\d{1,3})[.)]\s$/, "decimal")],
 });
+
+/**
+ * Text goes straight to the document. Left to the browser, each character first runs its
+ * own editing command, which takes most of a frame in a long document. Composition does
+ * not come through here.
+ */
+export function directTextPlugin(): Plugin {
+  return new Plugin({
+    props: {
+      handleKeyPress(view, event) {
+        const text = String.fromCharCode(event.charCode);
+        const { selection } = view.state;
+        if (view.composing || !(selection instanceof TextSelection) || /[\p{Cc}\p{Cs}]/u.test(text)) return false;
+        const insert = () => view.state.tr.insertText(text).scrollIntoView();
+        if (!view.someProp("handleTextInput", (handle) => handle(view, selection.from, selection.to, text, insert))) {
+          view.dispatch(insert());
+        }
+        return true;
+      },
+    },
+  });
+}
 
 /** Text typed in an empty paragraph takes the formatting of its paragraph mark. */
 export function paragraphMarkPlugin(): Plugin {

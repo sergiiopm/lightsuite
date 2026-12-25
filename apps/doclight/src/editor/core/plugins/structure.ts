@@ -21,6 +21,7 @@ import { borderCss, colorCss, decorationCss } from "../styles/declarations";
 import { fontRatio } from "../styles/fonts";
 import { getResolver, type StyleResolver, type TableContext } from "../styles/resolve";
 import { pt } from "../units";
+import { BlockDecorations } from "./block-decorations";
 
 interface Spec {
   /** Offset from the start of the top-level block. */
@@ -67,6 +68,8 @@ interface Entry {
   info: BlockInfo;
   specs: Spec[];
   key: string;
+  outer: Decoration | null;
+  inner: DecorationSet;
 }
 
 export interface StructureState {
@@ -80,7 +83,6 @@ export interface StructureState {
 export const structureKey = new PluginKey<StructureState>("doclight-structure");
 
 const CHECKPOINT_EVERY = 256;
-const REBUILD_OVER = 150;
 
 const bordersKey = (borders: ParagraphProps["borders"]): string => {
   if (!borders) return "";
@@ -380,14 +382,20 @@ const toLowerRoman = (value: number) => {
 const specsKey = (specs: Spec[]) =>
   specs.length ? specs.map((spec) => `${spec.rel},${spec.size},${JSON.stringify(spec.attrs)}`).join(";") : "";
 
-const toDecorations = (specs: Spec[], pos: number) =>
-  specs.map(({ rel, size, attrs, inline }) =>
-    inline
-      ? Decoration.inline(pos + rel, pos + rel + size, attrs)
-      : Decoration.node(pos + rel, pos + rel + size, attrs));
+function createEntry(node: PmNode, info: BlockInfo, specs: Spec[], key: string): Entry {
+  let outer: Decoration | null = null;
+  const inside: Decoration[] = [];
+  for (const { rel, size, attrs, inline } of specs) {
+    if (rel === 0) outer = Decoration.node(0, node.nodeSize, attrs);
+    else inside.push(inline ? Decoration.inline(rel - 1, rel - 1 + size, attrs) : Decoration.node(rel - 1, rel - 1 + size, attrs));
+  }
+  return { node, info, specs, key, outer, inner: inside.length ? DecorationSet.create(node, inside) : DecorationSet.empty };
+}
+
+const draw = (doc: PmNode, entries: Entry[]) => new BlockDecorations(doc, (index) => entries[index]);
 
 function compute(
-  doc: PmNode, resolver: StyleResolver, old: StructureState | null, mapped: DecorationSet | null,
+  doc: PmNode, resolver: StyleResolver, old: StructureState | null,
   firstChanged: number, suffix: number,
 ): StructureState {
   const analyzer = analyzerFor(resolver);
@@ -411,9 +419,6 @@ function compute(
   }
   const lone = (info: BlockInfo | undefined) => (info?.lone ? info.paragraphs[0] : null);
 
-  let pos = 0;
-  for (let index = 0; index < from.index; index += 1) pos += doc.child(index).nodeSize;
-  const changed: { pos: number; size: number; specs: Spec[] }[] = [];
   for (let index = from.index; index < count; index += 1) {
     if (index % CHECKPOINT_EVERY === 0 && index > (checkpoints.at(-1)?.index ?? -1)) {
       checkpoints.push({ index, lists: counters.lists.clone(), footnotes: counters.footnotes, endnotes: counters.endnotes });
@@ -431,36 +436,10 @@ function compute(
       const before = at > 0 ? lone(infos[at - 1]) : paragraphAt(entries[index - 1]);
       const specs = buildSpecs({ info }, before, lone(infos[at + 1]), counters);
       const key = specsKey(specs);
-      if (previousEntry && previousEntry.key === key) {
-        entries.push(previousEntry);
-      } else {
-        entries.push({ node, info, specs, key });
-        changed.push({ pos, size: node.nodeSize, specs });
-      }
+      entries.push(previousEntry && previousEntry.key === key ? previousEntry : createEntry(node, info, specs, key));
     }
-    pos += node.nodeSize;
   }
-
-  let decorations: DecorationSet;
-  if (!mapped || changed.length > REBUILD_OVER) {
-    const all: Decoration[] = [];
-    let at = 0;
-    entries.forEach((entry, index) => {
-      if (entry.specs.length) all.push(...toDecorations(entry.specs, at));
-      at += doc.child(index).nodeSize;
-    });
-    decorations = DecorationSet.create(doc, all);
-  } else {
-    decorations = mapped;
-    for (const block of changed) {
-      const end = block.pos + block.size;
-      const stale = decorations.find(block.pos, end).filter((deco) => deco.from >= block.pos && deco.to <= end);
-      if (stale.length) decorations = decorations.remove(stale);
-    }
-    const added = changed.flatMap((block) => toDecorations(block.specs, block.pos));
-    if (added.length) decorations = decorations.add(doc, added);
-  }
-  return { resolver, entries, decorations, checkpoints };
+  return { resolver, entries, decorations: draw(doc, entries), checkpoints };
 }
 
 /** Whether every change happened inside the text of a paragraph, leaving block positions in place. */
@@ -489,7 +468,6 @@ export function updateStructure(tr: Transaction, state: StructureState): Structu
   ) suffix += 1;
   if (first === doc.childCount && first === oldDoc.childCount) return state;
 
-  const mapped = state.decorations.map(tr.mapping, doc);
   const single = doc.childCount === oldDoc.childCount && first + suffix === doc.childCount - 1;
   if (single) {
     const node = doc.child(first);
@@ -504,21 +482,21 @@ export function updateStructure(tr: Transaction, state: StructureState): Structu
         return { ...spec, rel, size: place(spec.rel + spec.size, -1) - rel };
       });
       const entries = state.entries.slice();
-      entries[first] = { node, info, specs, key: "" };
-      return { ...state, entries, decorations: mapped };
+      entries[first] = createEntry(node, info, specs, "");
+      return { ...state, entries, decorations: draw(doc, entries) };
     }
   }
-  return compute(doc, state.resolver, state, mapped, first, suffix);
+  return compute(doc, state.resolver, state, first, suffix);
 }
 
 export function structurePlugin(): Plugin<StructureState> {
   return new Plugin<StructureState>({
     key: structureKey,
     state: {
-      init: (_config, state) => compute(state.doc, getResolver(getParts(state)), null, null, 0, 0),
+      init: (_config, state) => compute(state.doc, getResolver(getParts(state)), null, 0, 0),
       apply(tr, value, _old, state) {
         const resolver = getResolver(getParts(state));
-        if (resolver !== value.resolver) return compute(tr.doc, resolver, null, null, 0, 0);
+        if (resolver !== value.resolver) return compute(tr.doc, resolver, null, 0, 0);
         return tr.docChanged ? updateStructure(tr, value) : value;
       },
     },

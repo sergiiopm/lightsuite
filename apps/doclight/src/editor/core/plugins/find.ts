@@ -3,6 +3,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { TRACK_MARKS } from "../track/rewrite";
+import { BlockDecorations, type DrawnBlock } from "./block-decorations";
 
 export interface FindQuery {
   text: string;
@@ -24,12 +25,14 @@ export interface FindState {
 
 export const findKey = new PluginKey<FindState>("doclight-find");
 const EMPTY: FindState = { query: null, error: null, matches: [], current: -1, decorations: DecorationSet.empty };
-/** Beyond this only the matches around the current one are painted. */
+/** Beyond about this many, only the matches around the current one are painted. */
 const MAX_PAINTED = 2000;
 
 interface Matcher {
   pattern: RegExp;
   cache: WeakMap<PmNode, FindMatch[]>;
+  /** Drawing of blocks without the current match. */
+  drawn: WeakMap<PmNode, DrawnBlock>;
 }
 const matchers = new WeakMap<FindQuery, Matcher>();
 
@@ -38,7 +41,7 @@ function compile(query: FindQuery): Matcher {
   if (!matcher) {
     let source = query.regex ? query.text : query.text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&").replace(/ /g, "[ \\u00a0]");
     if (query.wholeWord) source = `(?<![\\p{L}\\p{N}_])(?:${source})(?![\\p{L}\\p{N}_])`;
-    matcher = { pattern: new RegExp(source, `gu${query.matchCase ? "" : "i"}`), cache: new WeakMap() };
+    matcher = { pattern: new RegExp(source, `gu${query.matchCase ? "" : "i"}`), cache: new WeakMap(), drawn: new WeakMap() };
     matchers.set(query, matcher);
   }
   return matcher;
@@ -48,8 +51,6 @@ const isDeleted = (node: PmNode) => node.marks.some((mark) => mark.type.name ===
 
 /** Matches in a paragraph, relative to its content. Marks, bookmarks and fields do not interrupt a match. */
 function matchParagraph(node: PmNode, matcher: Matcher): FindMatch[] {
-  let found = matcher.cache.get(node);
-  if (found) return found;
   let text = "";
   /** Where each piece of `text` sits in the paragraph. */
   const pieces: { at: number; pos: number; length: number }[] = [];
@@ -59,7 +60,7 @@ function matchParagraph(node: PmNode, matcher: Matcher): FindMatch[] {
     pieces.push({ at: text.length, pos, length: value.length });
     text += value;
   });
-  found = [];
+  const found: FindMatch[] = [];
   if (text) {
     const place = (index: number, end: boolean) => {
       const piece = pieces.filter((candidate) => (end ? candidate.at < index : candidate.at <= index)).at(-1)!;
@@ -74,7 +75,25 @@ function matchParagraph(node: PmNode, matcher: Matcher): FindMatch[] {
       found.push({ from: place(match.index, false), to: place(match.index + match[0].length, true) });
     }
   }
-  matcher.cache.set(node, found);
+  return found;
+}
+
+/** Matches in a top-level block, relative to its start. */
+function matchBlock(block: PmNode, matcher: Matcher): FindMatch[] {
+  let found = matcher.cache.get(block);
+  if (!found) {
+    found = [];
+    if (block.isTextblock) {
+      for (const { from, to } of matchParagraph(block, matcher)) found.push({ from: from + 1, to: to + 1 });
+    } else {
+      block.descendants((node, pos) => {
+        if (!node.isTextblock) return true;
+        for (const { from, to } of matchBlock(node, matcher)) found!.push({ from: pos + 1 + from, to: pos + 1 + to });
+        return false;
+      });
+    }
+    matcher.cache.set(block, found);
+  }
   return found;
 }
 
@@ -82,23 +101,39 @@ export function findMatches(doc: PmNode, query: FindQuery): FindMatch[] {
   if (!query.text) return [];
   const matcher = compile(query);
   const matches: FindMatch[] = [];
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return true;
-    for (const { from, to } of matchParagraph(node, matcher)) matches.push({ from: pos + 1 + from, to: pos + 1 + to });
-    return false;
+  doc.forEach((block, pos) => {
+    for (const { from, to } of matchBlock(block, matcher)) matches.push({ from: pos + from, to: pos + to });
   });
   return matches;
 }
 
-function paint(doc: PmNode, matches: FindMatch[], current: number): DecorationSet {
-  let visible = matches;
-  let offset = 0;
-  if (matches.length > MAX_PAINTED) {
-    offset = Math.max(0, Math.min(current - MAX_PAINTED / 2, matches.length - MAX_PAINTED));
-    visible = matches.slice(offset, offset + MAX_PAINTED);
-  }
-  return DecorationSet.create(doc, visible.map(({ from, to }, index) =>
-    Decoration.inline(from, to, { class: index + offset === current ? "dl-find dl-find-current" : "dl-find" })));
+function drawBlock(block: PmNode, matches: FindMatch[], current: number): DrawnBlock {
+  return {
+    outer: null,
+    inner: DecorationSet.create(block, matches.map(({ from, to }, index) =>
+      Decoration.inline(from - 1, to - 1, { class: index === current ? "dl-find dl-find-current" : "dl-find" }))),
+  };
+}
+
+function paint(doc: PmNode, query: FindQuery, current: number): DecorationSet {
+  const matcher = compile(query);
+  const blocks: (DrawnBlock | null)[] = [];
+  let seen = 0;
+  doc.forEach((block) => {
+    const matches = matchBlock(block, matcher);
+    const first = seen;
+    seen += matches.length;
+    if (!matches.length || seen < current - MAX_PAINTED / 2 || first > Math.max(current, 0) + MAX_PAINTED / 2) {
+      blocks.push(null);
+    } else if (current >= first && current < seen) {
+      blocks.push(drawBlock(block, matches, current - first));
+    } else {
+      let drawn = matcher.drawn.get(block);
+      if (!drawn) matcher.drawn.set(block, (drawn = drawBlock(block, matches, -1)));
+      blocks.push(drawn);
+    }
+  });
+  return new BlockDecorations(doc, (index) => blocks[index]);
 }
 
 function search(state: EditorState, query: FindQuery | null, near: number): FindState {
@@ -107,7 +142,7 @@ function search(state: EditorState, query: FindQuery | null, near: number): Find
     const matches = findMatches(state.doc, query);
     const next = matches.findIndex((match) => match.from >= near);
     const current = matches.length ? Math.max(0, next) : -1;
-    return { query, error: null, matches, current, decorations: paint(state.doc, matches, current) };
+    return { query, error: null, matches, current, decorations: paint(state.doc, query, current) };
   } catch (error) {
     return { ...EMPTY, query, error: (error as Error).message };
   }
@@ -123,14 +158,15 @@ export function findPlugin(): Plugin<FindState> {
       apply(tr, value, _old, state) {
         const meta = tr.getMeta(findKey) as Meta | undefined;
         if (meta && "query" in meta) return search(state, meta.query, state.selection.from);
-        if (meta) return { ...value, current: meta.current, decorations: paint(tr.doc, value.matches, meta.current) };
+        if (meta && !value.query) return value;
+        if (meta) return { ...value, current: meta.current, decorations: paint(tr.doc, value.query!, meta.current) };
         if (!tr.docChanged || !value.query?.text || value.error) return value;
         const matches = findMatches(tr.doc, value.query);
         const at = value.matches[value.current];
         const near = at ? tr.mapping.map(at.from) : state.selection.from;
         const next = matches.findIndex((match) => match.from >= near);
         const current = matches.length ? (next < 0 ? 0 : next) : -1;
-        return { ...value, matches, current, decorations: paint(tr.doc, matches, current) };
+        return { ...value, matches, current, decorations: paint(tr.doc, value.query, current) };
       },
     },
     props: { decorations: (state) => findKey.getState(state)?.decorations },

@@ -71,7 +71,7 @@ function layout(paragraph: Pending, defaultStop: number, scale: number) {
 }
 
 function decimalWidth(range: Range, scale: number): number {
-  const at = range.toString().search(/[.,]\d/);
+  const at = range.toString().search(/[.,]\d*\D*$/);
   const full = range.getBoundingClientRect().width / scale;
   if (at < 0) return full;
   const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);

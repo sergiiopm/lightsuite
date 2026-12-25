@@ -122,11 +122,34 @@ const deleteAtEnd: Command = (state, dispatch, view) => {
   }), view);
 };
 
+/** Characters that may belong to a larger one, which the browser knows how to delete. */
+const COMPLEX = /[\p{M}\p{Cf}\u{10000}-\u{10ffff}\ud800-\udfff\ufe00-\ufe0f\u1100-\u11ff]/u;
+
+/** Deletes one plain character without going through the browser, for the same reason. */
+export const deleteCharacter = (direction: -1 | 1): Command => (state, dispatch, view) => {
+  const { selection } = state;
+  if (!(selection instanceof TextSelection) || !selection.empty || view?.composing) return false;
+  const node = direction < 0 ? selection.$from.nodeBefore : selection.$from.nodeAfter;
+  if (!node?.isText) return false;
+  // With the neighbours, because a mark or joiner after the character changes what is deleted.
+  const { parent, parentOffset } = selection.$from;
+  if (COMPLEX.test(parent.textBetween(Math.max(0, parentOffset - 2), Math.min(parent.content.size, parentOffset + 2), "", " "))) return false;
+  const { head } = selection;
+  if (dispatch) {
+    const tr = state.tr.delete(Math.min(head, head + direction), Math.max(head, head + direction));
+    // An emptied paragraph goes on with the formatting it had.
+    if (parent.content.size === 1) tr.ensureMarks(withoutContentMarks(node.marks));
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
 export const backspace: Command = chainCommands(
   undoInputRule, deleteCellSelection, deleteSelection, backspaceAtStart, joinBackward, selectNodeBackward,
+  deleteCharacter(-1),
 );
 export const deleteForward: Command = chainCommands(
-  deleteCellSelection, deleteSelection, deleteAtEnd, joinForward, selectNodeForward,
+  deleteCellSelection, deleteSelection, deleteAtEnd, joinForward, selectNodeForward, deleteCharacter(1),
 );
 
 export const tab: Command = (state, dispatch, view) => {

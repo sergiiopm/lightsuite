@@ -32,18 +32,23 @@ export const BASE_CSS = `
 .dl-doc .dl-table{--dl-ct:0pt;--dl-cr:5.4pt;--dl-cb:0pt;--dl-cl:5.4pt;--dl-bt:none;--dl-bb:none;--dl-bl:none;--dl-br:none;--dl-bh:none;--dl-bv:none;border-collapse:collapse;border-spacing:0;color:var(--dl-auto-color,#000)}
 .dl-doc .dl-table.dl-fixed{table-layout:fixed}
 .dl-doc .dl-table>tbody>tr>td{box-sizing:border-box;position:relative;vertical-align:top;padding:var(--dl-ct) var(--dl-cr) var(--dl-cb) var(--dl-cl);border-style:none}
-.dl-doc .dl-link{cursor:text}
+.dl-doc .dl-link{cursor:text;color:inherit;text-decoration:none}
 .dl-doc .dl-hidden{display:none}
 .dl-doc.dl-show-marks .dl-hidden{display:inline;border-bottom:1px dotted currentColor}
-.dl-doc .dl-tab{display:inline-block;white-space:pre;overflow:hidden;text-indent:0;width:35.4pt;vertical-align:bottom;tab-size:1}
-.dl-doc .dl-tab[data-leader]{background:radial-gradient(circle,currentColor .6pt,transparent .7pt) left bottom .25em/3pt 1.6pt repeat-x}
+.dl-doc .dl-tab{display:inline-block;white-space:pre;overflow:hidden;text-indent:0;width:35.4pt;height:.6em;line-height:0;vertical-align:baseline}
+.dl-doc .dl-tab[data-leader]{background:radial-gradient(circle,currentColor .6pt,transparent .7pt) left bottom/3pt 1.6pt repeat-x}
 .dl-doc .dl-tab[data-leader=hyphen]{background:linear-gradient(90deg,currentColor 60%,transparent 0) left 60%/4pt .6pt repeat-x}
-.dl-doc .dl-tab[data-leader=underscore]{background:linear-gradient(currentColor,currentColor) left bottom .1em/100% .6pt no-repeat}
+.dl-doc .dl-tab[data-leader=underscore]{background:linear-gradient(currentColor,currentColor) left bottom/100% .6pt no-repeat}
 .dl-doc .dl-page-break,.dl-doc .dl-column-break{display:inline}
 .dl-doc .dl-bookmark{display:inline}
 .dl-doc .dl-note-ref{line-height:0;cursor:pointer;vertical-align:baseline;font-size:inherit}
 .dl-doc .dl-note-ref::before{content:attr(data-mark)}
 .dl-doc .dl-raw-block{margin:4pt 0;padding:4pt 8pt;border:1px dashed currentColor;opacity:.7}
+.dl-doc .dl-raw-object{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;max-width:100%;border:1px solid var(--dl-object-line,#c4c4c4);background:var(--dl-object,#f6f6f6);color:var(--dl-object-text,#6b6b6b);font:9pt system-ui,sans-serif;vertical-align:baseline}
+.dl-doc .dl-raw-object::before{content:attr(data-label)}
+.dl-doc p.dl-dropcap{float:left;padding-right:3pt;margin-bottom:0}
+.dl-doc p.dl-dropcap-margin{float:none;position:absolute;right:100%}
+.dl-doc .dl-math math{font-family:"Cambria Math","STIX Two Math",math}
 .dl-doc .dl-shape,.dl-doc .dl-image-box,.dl-doc .dl-math{display:inline-block;position:relative;text-indent:0;vertical-align:baseline}
 .dl-doc .dl-math[data-display]{display:block;text-align:center}
 .dl-doc .dl-textbox{position:absolute;inset:0;overflow:hidden;padding:3.6pt 7.2pt;box-sizing:border-box;white-space:pre-wrap}
@@ -63,6 +68,7 @@ export const BASE_CSS = `
 .dl-doc .dl-row-del>td{box-shadow:inset 0 0 0 99em rgb(220 38 38/.1)}
 .dl-doc .dl-mark-ins::after,.dl-doc .dl-mark-del::after{content:"¶";color:var(--dl-change,#b42318);text-decoration:underline}
 .dl-doc .dl-mark-del::after{text-decoration:line-through}
+.dl-doc p:is(.dl-mark-ins,.dl-mark-del):has(>br:only-child)::after{position:absolute;margin-top:calc(-1*max(var(--dl-fr)*var(--dl-lm)*1em,var(--dl-lf)))}
 .dl-doc .dl-comment{background-color:var(--dl-comment,rgb(250 204 21/.3))}
 .dl-doc .dl-comment.dl-active{background-color:var(--dl-comment-active,rgb(250 204 21/.65))}
 .dl-doc .dl-find{background-color:var(--dl-find,#fde68a)}
