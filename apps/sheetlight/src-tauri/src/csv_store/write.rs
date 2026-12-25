@@ -5,7 +5,7 @@ use std::io::Write;
 
 use super::data::Data;
 use super::parse::Enc;
-use super::value::{self, Fmt, Val};
+use super::value::{self, Fmt, Src, Val};
 use super::Resolved;
 use crate::engine::types::{CellRange, CsvOptions, EngineError, EngineErrorCode, EngineResult};
 
@@ -36,7 +36,7 @@ pub fn export_number_formats(data: &Data, visit: &mut dyn FnMut(CellRange, &str)
         for row in 0..=extent {
             let fmt = if row < extent {
                 match col.get(row) {
-                    Val::Num(_, f) if f != Fmt::General => Some(f),
+                    Val::Num(_, f, _) if f != Fmt::General => Some(f),
                     _ => None,
                 }
             } else {
@@ -65,10 +65,12 @@ pub struct CsvTarget {
     pub enc: Enc,
     pub delim: u8,
     pub decimal: char,
+    pub newline: &'static str,
 }
 
 impl CsvTarget {
-    /// Explicit options win; missing ones fall back to what was detected on open.
+    /// Explicit options win; missing ones fall back to what was detected on open. When the decimal
+    /// mark is also the delimiter, those numbers go in quotes.
     pub fn resolve(options: &CsvOptions, detected: Resolved) -> EngineResult<Self> {
         let enc = match options.encoding.as_deref() {
             Some(name) => Enc::from_name(name).ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, format!("Codificación no admitida: {name}.")))?,
@@ -88,20 +90,13 @@ impl CsvTarget {
             Some(other) => return Err(EngineError::new(EngineErrorCode::InvalidOp, format!("Separador decimal no admitido: {other}."))),
             None => char::from(detected.decimal),
         };
-        if decimal == char::from(delim) {
-            return Err(EngineError::new(EngineErrorCode::InvalidOp, "El separador decimal no puede ser igual al separador de campos."));
-        }
-        Ok(Self { enc, delim, decimal })
+        Ok(Self { enc, delim, decimal, newline: detected.newline })
     }
 
     /// Default target for workbooks saved as CSV (Spanish Excel: `;` + `,`, and the mark that tells
     /// Excel it is UTF-8).
     pub fn for_workbook(options: &CsvOptions) -> EngineResult<Self> {
-        let detected = Resolved { enc: Enc::Utf8Bom, delim: b';', decimal: b',' };
-        // The same decimal mark and delimiter is no trouble: those numbers go in quotes.
-        let decimal = options.decimal.as_deref().and_then(|d| d.chars().next()).unwrap_or(',');
-        let target = Self::resolve(&CsvOptions { decimal: Some(if options.delimiter.as_deref() == Some(",") { "." } else { "," }.into()), ..options.clone() }, detected)?;
-        Ok(Self { decimal, ..target })
+        Self::resolve(options, Resolved::default())
     }
 }
 
@@ -173,9 +168,9 @@ pub(crate) fn io(e: std::io::Error) -> EngineError {
     EngineError::io(format!("No se pudo escribir el CSV: {e}"))
 }
 
-/// Appends `field` to `line`, quoting when needed (RFC 4180).
+/// Appends `field` to `line`, quoting when needed (RFC 4180, and as Excel does).
 pub fn push_field(line: &mut String, field: &str, delim: char) {
-    let needs = field.contains([delim, '"', '\n', '\r']) || field.starts_with(' ') || field.ends_with(' ');
+    let needs = field.contains([delim, '"', '\n', '\r']);
     if needs {
         line.push('"');
         for ch in field.chars() {
@@ -190,49 +185,33 @@ pub fn push_field(line: &mut String, field: &str, delim: char) {
     }
 }
 
-/// CSV text of a value: numbers in full precision with the target decimal
-/// separator, dates in their source style, booleans TRUE/FALSE, raw text.
-fn write_value(data: &Data, val: Val, decimal: char, out: &mut String) {
+/// CSV text of a value: the one of the file while nobody edits it, and else in full precision with
+/// the target decimal separator.
+pub(super) fn write_value(data: &Data, val: Val, target: &CsvTarget, out: &mut String) {
+    let same_mark = target.decimal == char::from(data.format.decimal);
     match val {
         Val::Empty => {}
-        Val::Num(v, fmt) => match fmt {
-            Fmt::General => {
-                let start = out.len();
-                value::write_canonical_number(v, out);
-                if decimal != '.' {
-                    if let Some(p) = out[start..].find('.') {
-                        out.replace_range(start + p..start + p + 1, ",");
-                    }
-                }
-            }
-            Fmt::Percent0 | Fmt::Percent2 => {
-                let start = out.len();
-                value::write_canonical_number(v * 100.0, out);
-                if let Some(p) = out[start..].find('.') {
-                    // Trim float noise (12.300000000000001 -> 12.3).
-                    let digits = out.len() - (start + p + 1);
-                    if digits > 10 {
-                        let rounded = (v * 100.0 * 1e10).round() / 1e10;
-                        out.truncate(start);
-                        value::write_canonical_number(rounded, out);
-                    }
-                }
-                if decimal != '.' {
-                    if let Some(p) = out[start..].find('.') {
-                        out.replace_range(start + p..start + p + 1, ",");
-                    }
-                }
-                out.push('%');
-            }
-            _ => value::write_date_source(v, fmt, out),
+        Val::Num(v, fmt, src) => match src.text_id() {
+            Some(id) if same_mark || fmt.is_date() => out.push_str(data.strings.get(id)),
+            Some(_) => value::write_number_source(v, fmt, Src::PLAIN, target.decimal, false, out),
+            None => value::write_number_source(v, fmt, src, target.decimal, same_mark, out),
         },
-        Val::Bool(b) => out.push_str(if b { "TRUE" } else { "FALSE" }),
+        Val::Bool(b, src) => out.push_str(match src.text_id() {
+            Some(id) => data.strings.get(id),
+            None if b => "TRUE",
+            None => "FALSE",
+        }),
         Val::Text(id) => out.push_str(data.strings.get(id)),
     }
 }
 
-/// Writes the store as CSV. Rows are padded to the used width (like Excel);
-/// line breaks are CRLF.
+/// A number with all its digits and the decimal separator of the target.
+pub(crate) fn write_plain(value: f64, target: &CsvTarget, out: &mut String) {
+    value::write_number_source(value, Fmt::General, Src::PLAIN, target.decimal, false, out);
+}
+
+/// Writes the store as CSV. Rows are padded to the width of the file (like Excel); the line breaks
+/// are those of the file.
 pub fn write_csv(data: &Data, out: &mut dyn Write, target: CsvTarget) -> EngineResult<()> {
     let mut writer = EncodedWriter::new(out, target.enc).map_err(io)?;
     let delim = char::from(target.delim);
@@ -241,15 +220,17 @@ pub fn write_csv(data: &Data, out: &mut dyn Write, target: CsvTarget) -> EngineR
         let mut field = String::new();
         for row in 0..=used.r1 {
             line.clear();
-            for col in 0..=used.c1 {
+            for col in 0..(used.c1 + 1).max(data.view.width) {
                 if col > 0 {
                     line.push(delim);
                 }
                 field.clear();
-                write_value(data, data.get(row, col), target.decimal, &mut field);
+                write_value(data, data.get(row, col), &target, &mut field);
                 push_field(&mut line, &field, delim);
             }
-            line.push_str("\r\n");
+            if row < used.r1 || !data.open_end {
+                line.push_str(target.newline);
+            }
             writer.write_str(&line).map_err(io)?;
         }
     }

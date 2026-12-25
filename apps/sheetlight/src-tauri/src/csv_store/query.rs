@@ -14,7 +14,7 @@ fn kind_of(val: Val) -> CellKind {
     match val {
         Val::Empty => CellKind::Empty,
         Val::Num(..) => CellKind::Number,
-        Val::Bool(_) => CellKind::Bool,
+        Val::Bool(..) => CellKind::Bool,
         Val::Text(_) => CellKind::Text,
     }
 }
@@ -151,15 +151,15 @@ pub fn column_text_samples(data: &Data, col: u32, limit: u32) -> Vec<TextSample>
 pub fn cell_value(data: &Data, val: Val) -> CellValue {
     match val {
         Val::Empty => CellValue::Empty,
-        Val::Num(v, _) => CellValue::Number { value: v },
-        Val::Bool(b) => CellValue::Bool { value: b },
+        Val::Num(v, ..) => CellValue::Number { value: v },
+        Val::Bool(b, _) => CellValue::Bool { value: b },
         Val::Text(id) => CellValue::Text { value: data.strings.get(id).to_string() },
     }
 }
 
 fn num_fmt(val: Val) -> &'static str {
     match val {
-        Val::Num(_, fmt) => fmt.code(),
+        Val::Num(_, fmt, _) => fmt.code(),
         _ => Fmt::General.code(),
     }
 }
@@ -255,7 +255,7 @@ pub fn selection_stats(data: &Data, ranges: &[CellRange]) -> SelectionStats {
                 }
                 match column.get(row) {
                     Val::Empty => {}
-                    Val::Num(v, _) => {
+                    Val::Num(v, ..) => {
                         s.count += 1;
                         s.numeric_count += 1;
                         s.sum += v;
@@ -388,7 +388,7 @@ fn class_of(val: Val) -> u8 {
     match val {
         Val::Num(..) => 0,
         Val::Text(_) => 1,
-        Val::Bool(_) => 2,
+        Val::Bool(..) => 2,
         Val::Empty => 3,
     }
 }
@@ -412,8 +412,8 @@ pub fn filter_values(data: &Data, col: u32, limit: u32) -> Vec<FilterValue> {
             let val = column.map_or(Val::Empty, |c| c.get(row));
             let key = match val {
                 Val::Empty => (3, 0),
-                Val::Num(v, fmt) => (0, v.to_bits() ^ ((fmt as u64) << 56)),
-                Val::Bool(b) => (2, u64::from(b)),
+                Val::Num(v, fmt, _) => (0, v.to_bits() ^ ((fmt as u64) << 56)),
+                Val::Bool(b, _) => (2, u64::from(b)),
                 Val::Text(id) => (1, u64::from(id)),
             };
             counts.entry(key).or_insert((val, 0)).1 += 1;
@@ -431,7 +431,7 @@ pub fn filter_values(data: &Data, col: u32, limit: u32) -> Vec<FilterValue> {
         let ca = class_of(a.1);
         let cb = class_of(b.1);
         ca.cmp(&cb).then_with(|| match (a.1, b.1) {
-            (Val::Num(x, _), Val::Num(y, _)) => x.total_cmp(&y),
+            (Val::Num(x, ..), Val::Num(y, ..)) => x.total_cmp(&y),
             _ => super::ops::collate(&a.0, &b.0),
         })
     });

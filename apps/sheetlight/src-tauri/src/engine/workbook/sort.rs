@@ -102,6 +102,9 @@ impl WorkbookBackend {
 
         // Notes travel with their row.
         let extra = self.extra_mut(sheet);
+        if let Some(csv) = extra.csv.as_mut() {
+            csv.permute(&moves);
+        }
         let mut moved_notes = Vec::new();
         for (dest, src) in &moves {
             for ((_, col), text) in extra.comments.range((*src, range.c0)..=(*src, range.c1)) {

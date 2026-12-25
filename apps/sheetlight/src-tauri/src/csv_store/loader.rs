@@ -1,16 +1,16 @@
 //! Background loading: streams the file in chunks, decodes it to UTF-8,
 //! parses records outside the lock and publishes them in batches.
 
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::column::{hash_str, Column};
+use super::column::{hash_str, Column, Strings};
 use super::data::Data;
-use super::parse::{field_text, parse_record, Enc, FieldSpan};
-use super::value::{type_field, Typed, Val};
-use super::Shared;
+use super::parse::{decimal_evidence, field_text, parse_record, Enc, FieldSpan};
+use super::value::{type_field, Src, Typed, Val};
+use super::{Resolved, Shared};
 use crate::engine::backend::EventSink;
 use crate::engine::types::{CellRange, DocumentId, EngineEvent, MAX_COLS, MAX_ROWS};
 
@@ -22,11 +22,16 @@ const TICK: Duration = Duration::from_millis(100);
 /// values is new (checked after `DEDUPE_PROBE` values).
 const DEDUPE_PROBE: u32 = 20_000;
 
+/// Text the string table can address, with room for what is typed later.
+const MAX_TEXT: usize = 3 << 30;
+
+/// The file, or a text in memory.
+pub trait Source: Read + Seek + Send {}
+impl<T: Read + Seek + Send> Source for T {}
+
 pub struct LoadParams {
     pub doc: DocumentId,
-    pub enc: Enc,
-    pub delim: u8,
-    pub decimal: u8,
+    pub format: Resolved,
     pub bytes_total: u64,
     pub events: EventSink,
 }
@@ -39,11 +44,15 @@ struct Chunk {
     cols: Vec<Vec<Val>>,
     texts: Vec<(u32, u32, u64)>,
     arena: String,
+    /// Fields of the longest record.
+    width: u32,
+    /// First number that shows the decimal separator, while it is a guess.
+    evidence: Option<u8>,
 }
 
 impl Chunk {
     fn new(first_row: u32) -> Self {
-        Self { first_row, rows: 0, cols: Vec::new(), texts: Vec::new(), arena: String::new() }
+        Self { first_row, rows: 0, cols: Vec::new(), texts: Vec::new(), arena: String::new(), width: 0, evidence: None }
     }
 
     fn reset(&mut self, first_row: u32) {
@@ -56,7 +65,15 @@ impl Chunk {
         self.arena.clear();
     }
 
-    fn push_record(&mut self, buf: &[u8], fields: &[FieldSpan], decimal: u8, scratch: &mut String) {
+    fn keep(&mut self, text: &str) -> u32 {
+        let start = self.arena.len() as u32;
+        self.arena.push_str(text);
+        self.texts.push((start, self.arena.len() as u32, hash_str(text)));
+        self.texts.len() as u32 - 1
+    }
+
+    fn push_record(&mut self, buf: &[u8], fields: &[FieldSpan], format: &Resolved, scratch: &mut String) {
+        self.width = self.width.max(fields.len() as u32);
         let local_row = self.rows as usize;
         let n = fields.len().min(MAX_COLS as usize);
         // A blank line is one empty field: keeps an empty row.
@@ -65,16 +82,16 @@ impl Chunk {
         }
         for (c, span) in fields.iter().take(n).enumerate() {
             let text = field_text(buf, *span, scratch);
-            let val = match type_field(text, decimal) {
+            if !format.decided && self.evidence.is_none() {
+                self.evidence = decimal_evidence(text);
+            }
+            let val = match type_field(text, format.decimal) {
                 Typed::Empty => continue,
-                Typed::Num(v, f) => Val::Num(v, f),
-                Typed::Bool(b) => Val::Bool(b),
-                Typed::Text => {
-                    let start = self.arena.len() as u32;
-                    self.arena.push_str(text);
-                    self.texts.push((start, self.arena.len() as u32, hash_str(text)));
-                    Val::Text(self.texts.len() as u32 - 1)
-                }
+                Typed::Num(v, f, Src::OWN) => Val::Num(v, f, Src::text(self.keep(text))),
+                Typed::Num(v, f, src) => Val::Num(v, f, src),
+                Typed::Bool(b, Src::OWN) => Val::Bool(b, Src::text(self.keep(text))),
+                Typed::Bool(b, src) => Val::Bool(b, src),
+                Typed::Text => Val::Text(self.keep(text)),
             };
             let col = &mut self.cols[c];
             if col.len() < local_row {
@@ -102,29 +119,36 @@ impl Chunk {
             }
             let Data { cols, strings, .. } = data;
             let col = &mut cols[c];
+            let usual = col.src();
+            let mut keep = |local: u32, col: &mut Column| {
+                let (start, end, hash) = self.texts[local as usize];
+                let text = &self.arena[start as usize..end as usize];
+                let (id, new) = strings.intern_hashed(text, hash, col.dedupe);
+                if col.dedupe {
+                    col.text_seen += 1;
+                    col.text_new += u32::from(new);
+                    if col.text_seen >= DEDUPE_PROBE && col.text_new * 2 > col.text_seen {
+                        col.dedupe = false;
+                    }
+                }
+                id
+            };
             for (i, val) in vals.iter().enumerate() {
                 let row = self.first_row + i as u32;
                 let val = match *val {
                     Val::Empty => continue,
-                    Val::Text(local) => {
-                        let (start, end, hash) = self.texts[local as usize];
-                        let text = &self.arena[start as usize..end as usize];
-                        let (id, new) = strings.intern_hashed(text, hash, col.dedupe);
-                        if col.dedupe {
-                            col.text_seen += 1;
-                            col.text_new += u32::from(new);
-                            if col.text_seen >= DEDUPE_PROBE && col.text_new * 2 > col.text_seen {
-                                col.dedupe = false;
-                            }
-                        }
-                        Val::Text(id)
-                    }
-                    other => other,
+                    Val::Text(local) => Val::Text(keep(local, col)),
+                    Val::Num(v, f, src) => Val::Num(v, f, match src.text_id() {
+                        Some(local) => Src::text(keep(local, col)),
+                        None => src.settle(usual),
+                    }),
+                    Val::Bool(b, src) => Val::Bool(b, src.text_id().map_or(src, |local| Src::text(keep(local, col)))),
                 };
                 col.push_at(row, val);
             }
         }
         data.rows = data.rows.max(self.first_row + self.rows);
+        data.view.width = data.view.width.max(self.width.min(MAX_COLS));
     }
 }
 
@@ -138,15 +162,18 @@ impl Decoder {
         Self { inner: enc.encoding().new_decoder_with_bom_removal() }
     }
 
-    fn decode(&mut self, src: &[u8], dst: &mut String, last: bool) {
+    /// Whether every byte had its character.
+    fn decode(&mut self, src: &[u8], dst: &mut String, last: bool) -> bool {
         let mut src = src;
+        let mut clean = true;
         loop {
             let needed = self.inner.max_utf8_buffer_length(src.len()).unwrap_or(src.len() * 3 + 16);
             dst.reserve(needed);
-            let (result, read, _) = self.inner.decode_to_string(src, dst, last);
+            let (result, read, bad) = self.inner.decode_to_string(src, dst, last);
             src = &src[read..];
+            clean &= !bad;
             if result == encoding_rs::CoderResult::InputEmpty {
-                break;
+                return clean;
             }
         }
     }
@@ -167,9 +194,12 @@ fn parse_available(
     let buf = text.as_bytes();
     let mut pos = 0;
     while pos < buf.len() && chunk.rows < limit && *next_row < MAX_ROWS {
-        match parse_record(buf, pos, params.delim, eof, fields) {
+        match parse_record(buf, pos, params.format.delim, eof, fields) {
             Some(next) => {
-                chunk.push_record(buf, fields, params.decimal, scratch);
+                chunk.push_record(buf, fields, &params.format, scratch);
+                if chunk.evidence.is_some_and(|d| d != params.format.decimal) {
+                    break;
+                }
                 *next_row += 1;
                 pos = next;
             }
@@ -181,13 +211,33 @@ fn parse_available(
 
 /// Loads the whole file. Runs on its own thread; errors are reported through
 /// the final `LoadProgress` event.
-pub fn run(shared: Arc<Shared>, mut reader: Box<dyn Read + Send>, params: LoadParams) {
+pub fn run(shared: Arc<Shared>, mut source: Box<dyn Source>, mut params: LoadParams) {
     let started = Instant::now();
-    let result = load(&shared, &mut *reader, &params);
+    let result = loop {
+        match load(&shared, &mut *source, &mut params) {
+            // The first bytes led to a wrong guess: read it again from the start.
+            Ok(End::Again(format)) => {
+                params.format = format;
+                shared.restart(&params);
+                if let Err(e) = source.seek(SeekFrom::Start(0)) {
+                    break Err(format!("No se pudo leer el archivo: {e}"));
+                }
+            }
+            Ok(End::Done(state)) => break Ok(state),
+            Err(message) => break Err(message),
+        }
+    };
     {
         let mut data = shared.data.write().unwrap_or_else(|e| e.into_inner());
         data.loading = false;
         data.est_rows = data.rows;
+        match &result {
+            Ok(state) => {
+                data.incomplete = state.warning.is_some();
+                data.open_end = state.open_end;
+            }
+            Err(_) => data.incomplete = true,
+        }
         for col in &mut data.cols {
             col.shrink();
         }
@@ -221,11 +271,18 @@ pub fn run(shared: Arc<Shared>, mut reader: Box<dyn Read + Send>, params: LoadPa
 
 struct LoadState {
     bytes_read: u64,
+    /// Something of the file is not in the sheet.
     warning: Option<String>,
+    open_end: bool,
 }
 
-fn load(shared: &Shared, file: &mut dyn Read, params: &LoadParams) -> Result<LoadState, String> {
-    let mut decoder = Decoder::new(params.enc);
+enum End {
+    Done(LoadState),
+    Again(Resolved),
+}
+
+fn load(shared: &Shared, file: &mut dyn Source, params: &mut LoadParams) -> Result<End, String> {
+    let mut decoder = Decoder::new(params.format.enc);
     let mut raw = vec![0u8; READ_SIZE];
     let mut text = String::new();
     let mut chunk = Chunk::new(0);
@@ -237,19 +294,40 @@ fn load(shared: &Shared, file: &mut dyn Read, params: &LoadParams) -> Result<Loa
     let mut limit = FIRST_CHUNK_ROWS;
     let mut eof = false;
     let mut truncated = false;
+    let mut warning = None;
+    let mut open_end = false;
     loop {
         if shared.cancel.load(Ordering::Relaxed) {
-            return Ok(LoadState { bytes_read, warning: None });
+            return Ok(End::Done(LoadState { bytes_read, warning: None, open_end }));
         }
         if !eof {
-            let n = file.read(&mut raw).map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
+            let n = match file.read(&mut raw) {
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(format!("No se pudo leer el archivo: {e}")),
+            };
             bytes_read += n as u64;
             eof = n == 0;
-            decoder.decode(&raw[..n], &mut text, eof);
+            let clean = decoder.decode(&raw[..n], &mut text, eof);
+            if !clean && params.format.guessed && params.format.enc == Enc::Utf8 {
+                return Ok(End::Again(Resolved { enc: Enc::Windows1252, ..params.format }));
+            }
+            if !clean {
+                warning = Some("El archivo tiene caracteres dañados y no se puede leer entero.");
+            }
+            if let Some(last) = text.as_bytes().last() {
+                open_end = !matches!(last, b'\r' | b'\n');
+            }
         }
         loop {
             let consumed = parse_available(&text, eof, params, &mut chunk, &mut fields, &mut scratch, &mut next_row, limit);
             text.drain(..consumed);
+            if let Some(decimal) = chunk.evidence.filter(|_| !params.format.decided) {
+                if decimal != params.format.decimal {
+                    return Ok(End::Again(Resolved { decimal, decided: true, ..params.format }));
+                }
+                params.format.decided = true;
+            }
             if next_row >= MAX_ROWS && !text.trim_matches(['\r', '\n']).is_empty() {
                 truncated = true;
             }
@@ -259,6 +337,10 @@ fn load(shared: &Shared, file: &mut dyn Read, params: &LoadParams) -> Result<Loa
                 publish(shared, &chunk, bytes_read, params);
                 chunk.reset(next_row);
                 limit = CHUNK_ROWS;
+                if shared.text_len() > MAX_TEXT {
+                    warning = Some("El archivo es demasiado grande; solo se ha cargado una parte.");
+                    truncated = true;
+                }
             }
             if ticked {
                 last_tick = Instant::now();
@@ -272,10 +354,12 @@ fn load(shared: &Shared, file: &mut dyn Read, params: &LoadParams) -> Result<Loa
             break;
         }
     }
-    let warning = truncated.then(|| {
-        "El archivo tiene más de 1.048.576 filas; solo se han cargado las primeras 1.048.576.".to_string()
-    });
-    Ok(LoadState { bytes_read, warning })
+    if truncated {
+        warning = warning.or(Some("El archivo tiene más de 1.048.576 filas; solo se han cargado las primeras 1.048.576."));
+    } else if chunk.width > MAX_COLS {
+        warning = Some("El archivo tiene más de 16.384 columnas; solo se han cargado las primeras 16.384.");
+    }
+    Ok(End::Done(LoadState { bytes_read, warning: warning.map(str::to_string), open_end }))
 }
 
 fn publish(shared: &Shared, chunk: &Chunk, bytes_read: u64, params: &LoadParams) {
@@ -290,6 +374,23 @@ fn publish(shared: &Shared, chunk: &Chunk, bytes_read: u64, params: &LoadParams)
 }
 
 impl Shared {
+    fn text_len(&self) -> usize {
+        self.data.read().map_or(0, |d| d.strings.text_len())
+    }
+
+    /// Drops what was loaded, to read the file again with `params.format`.
+    fn restart(&self, params: &LoadParams) {
+        {
+            let mut data = self.data.write().unwrap_or_else(|e| e.into_inner());
+            data.cols.clear();
+            data.strings = Strings::default();
+            data.rows = 0;
+            data.format = params.format;
+        }
+        self.notified_rows.store(0, Ordering::Relaxed);
+        (params.events)(EngineEvent::SheetData { doc: params.doc, sheet: super::SHEET_ID });
+    }
+
     /// Throttled progress: `Cells` for newly loaded rows, `LoadProgress` and
     /// `SheetInfo` (the used range grows while loading).
     fn tick(&self, params: &LoadParams, bytes_read: u64) {

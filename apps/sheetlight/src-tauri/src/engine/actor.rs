@@ -65,6 +65,11 @@ pub struct Document {
 }
 
 impl Document {
+    /// How the CSV is written: as it was saved, or as the file it comes from.
+    fn csv_format(&self) -> Option<CsvOptions> {
+        self.csv.clone().or_else(|| self.backend.get().csv_options())
+    }
+
     fn info(&self) -> DocumentInfo {
         let backend = self.backend.get();
         DocumentInfo {
@@ -75,7 +80,7 @@ impl Document {
             sheets: backend.sheets(),
             active_sheet: backend.active_sheet(),
             warnings: self.warnings.clone(),
-            csv: self.csv.clone(),
+            csv: self.csv_format(),
             loading: self.loading.load(Ordering::Relaxed),
             dirty: self.dirty,
             can_undo: backend.can_undo(),
@@ -241,14 +246,14 @@ impl EngineState {
             });
             sink
         };
-        let (store, used) = crate::csv_store::open(path, options, id, sink)?;
+        let (store, _) = crate::csv_store::open(path, options, id, sink)?;
         let doc = Document {
             id,
             backend: Backend::Other(store),
             source_format: SourceFormat::Csv,
             path: Some(path.to_string()),
             warnings: Vec::new(),
-            csv: Some(used),
+            csv: None,
             untouched: read.map(|stamp| (path.to_string(), stamp)),
             original: None,
             dirty: false,
@@ -285,7 +290,7 @@ impl EngineState {
                 let doc = self.doc(id)?;
                 let backend = doc.backend.get();
                 let sheet = options.sheet.unwrap_or_else(|| backend.active_sheet());
-                let base = doc.csv.clone().unwrap_or_default();
+                let base = doc.csv_format().unwrap_or_default();
                 let requested = options.csv.clone().unwrap_or_default();
                 let mut resolved = CsvOptions {
                     delimiter: requested.delimiter.or(base.delimiter.clone()).or_else(|| Some(";".to_string())),
@@ -360,10 +365,12 @@ impl EngineState {
                 sheet.col_widths = info.col_overrides.iter().filter_map(|o| o.size.map(|s| (o.index, s))).collect();
                 sheet.merges = info.merges.clone();
             }
+            sheet.csv = other.csv_origin();
             imported.sheets.push(sheet);
         }
         let name = doc.path.as_deref().map(file_stem).unwrap_or_else(|| "Libro1".to_string());
         let backend = workbook::import_workbook(imported, &name)?;
+        doc.csv = doc.csv_format();
         doc.backend = Backend::Workbook(Box::new(backend));
         doc.dirty = true;
         doc.untouched = None;
@@ -832,6 +839,40 @@ mod tests {
         };
         state.apply(info.doc, &[paste]).unwrap();
         assert_eq!(state.cell(info.doc, sheet, CellAddress { row: 5, col: 0 }).unwrap().input, "4");
+    }
+
+    /// A formula turns the CSV into a workbook, and the cells nobody edits keep their texts even in
+    /// another place.
+    #[test]
+    fn a_csv_that_became_a_workbook_keeps_its_texts() {
+        let (sink, _) = collecting();
+        let mut state = EngineState::new(sink);
+        let path = temp_path("textos.csv");
+        let text = "id;importe;fecha;medida;\nb;1.234;2025-02-14;1234567,1234567;\na;12,50;2025-03-01;+7;\nc;0,30;1/2/2025;true;\n";
+        std::fs::write(&path, text).unwrap();
+        let info = state.open_document(&path, None).unwrap();
+        while state.document_info(info.doc).unwrap().loading {
+            std::thread::yield_now();
+        }
+        let sheet = info.active_sheet;
+        let save = |state: &mut EngineState| {
+            state.save_document(info.doc, &path, SaveOptions { format: SaveFormat::Csv, sheet: None, csv: None }).unwrap();
+            String::from_utf8(std::fs::read(&path).unwrap()).unwrap()
+        };
+        state.apply(info.doc, &[set(sheet, 1, 4, "=1+1")]).unwrap();
+        assert_eq!(state.document_info(info.doc).unwrap().backend, BackendKind::Workbook);
+        let sheet = state.document_info(info.doc).unwrap().active_sheet;
+        assert_eq!(save(&mut state), text.replace("1234567;", "1234567;2"));
+
+        let sort = EngineOp::Sort { sheet, range: CellRange { r0: 0, c0: 0, r1: 3, c1: 4 }, keys: vec![SortKey { col: 0, ascending: true }], has_header: true };
+        state.apply(info.doc, &[EngineOp::InsertRows { sheet, index: 0, count: 1 }]).unwrap();
+        state.undo(info.doc).unwrap();
+        state.apply(info.doc, &[sort, EngineOp::DeleteCols { sheet, index: 0, count: 1 }, EngineOp::InsertRows { sheet, index: 2, count: 1 }]).unwrap();
+        state.apply(info.doc, &[set(sheet, 4, 0, "0.25")]).unwrap();
+        assert_eq!(
+            save(&mut state),
+            "importe;fecha;medida;\n12,50;2025-03-01;+7;\n;;;\n1.234;2025-02-14;1234567,1234567;2\n0,25;1/2/2025;true;\n"
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::column::Column;
 use super::data::{Data, View};
-use super::value::{type_input, Fmt, Typed, Val};
+use super::value::{type_input, Fmt, Src, Typed, Val};
 use super::SHEET_ID;
 use crate::engine::backend::ApplyOutcome;
 use crate::engine::types::*;
@@ -131,7 +131,8 @@ fn apply_one(data: &mut Data, op: &EngineOp, undo: &mut Vec<Undo>, out: &mut App
             for cell in cells {
                 let val = input_value(data, cell);
                 let prev = data.get(cell.row, cell.col);
-                if prev == val {
+                // Entered again as it was: the file keeps its text.
+                if prev.same_as(&val) {
                     continue;
                 }
                 old.push((cell.row, cell.col, prev));
@@ -164,7 +165,7 @@ fn apply_one(data: &mut Data, op: &EngineOp, undo: &mut Vec<Undo>, out: &mut App
                         let next = match (what, prev) {
                             (_, Val::Empty) => continue,
                             (ClearWhat::Contents | ClearWhat::All, _) => Val::Empty,
-                            (ClearWhat::Formats, Val::Num(v, f)) if f != Fmt::General => Val::Num(v, Fmt::General),
+                            (ClearWhat::Formats, Val::Num(v, f, _)) if f != Fmt::General => Val::Num(v, Fmt::General, Src::PLAIN),
                             _ => continue,
                         };
                         old.push((row, col, prev));
@@ -328,12 +329,12 @@ fn input_value(data: &mut Data, cell: &CellInput) -> Val {
     let fmt = cell.num_fmt.as_deref().and_then(Fmt::from_code);
     match type_input(&cell.input).unwrap_or(Typed::Text) {
         Typed::Empty => Val::Empty,
-        Typed::Bool(b) => Val::Bool(b),
-        Typed::Num(v, f) => {
+        Typed::Bool(b, src) => Val::Bool(b, src),
+        Typed::Num(v, f, src) => {
             let mut fmt = fmt.unwrap_or(f);
             // Keep the source style of an ISO date column for CSV saves.
             if fmt.is_date() {
-                if let Some(Val::Num(_, existing)) = data.cols.get(cell.col as usize).map(|c| c.get(cell.row)) {
+                if let Some(Val::Num(_, existing, _)) = data.cols.get(cell.col as usize).map(|c| c.get(cell.row)) {
                     if existing.is_date() && existing.as_iso() == existing {
                         fmt = fmt.as_iso();
                     }
@@ -344,7 +345,7 @@ fn input_value(data: &mut Data, cell: &CellInput) -> Val {
                     }
                 }
             }
-            Val::Num(v, fmt)
+            Val::Num(v, fmt, src)
         }
         Typed::Text => {
             let text = cell.input.strip_prefix('\'').unwrap_or(&cell.input);
@@ -493,9 +494,9 @@ fn sort(data: &mut Data, range: CellRange, keys: &[SortKey], has_header: bool, u
         let column = data.cols.get(k.col as usize);
         let vec: Vec<Key> = (start..=end)
             .map(|row| match column.map_or(Val::Empty, |c| c.get(row)) {
-                Val::Num(v, _) => Key { class: 0, value: v },
+                Val::Num(v, ..) => Key { class: 0, value: v },
                 Val::Text(id) => Key { class: 1, value: ranks[&id] },
-                Val::Bool(b) => Key { class: 2, value: f64::from(u8::from(b)) },
+                Val::Bool(b, _) => Key { class: 2, value: f64::from(u8::from(b)) },
                 Val::Empty => Key { class: 3, value: 0.0 },
             })
             .collect();

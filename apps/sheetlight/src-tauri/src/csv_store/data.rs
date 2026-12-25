@@ -154,6 +154,8 @@ pub struct View {
     pub filters: BTreeMap<u32, Vec<String>>,
     /// Rows hidden by the autofilter.
     pub filter_hidden: BitSet,
+    /// Fields of the longest record of the file: its empty columns at the end are kept.
+    pub width: u32,
 }
 
 impl Default for View {
@@ -169,6 +171,7 @@ impl Default for View {
             auto_filter: None,
             filters: BTreeMap::new(),
             filter_hidden: BitSet::default(),
+            width: 0,
         }
     }
 }
@@ -193,6 +196,9 @@ impl View {
 
     pub fn shift_cols(&mut self, index: u32, count: u32, insert: bool) {
         self.col_widths = shift_map(&self.col_widths, index, count, insert);
+        if index < self.width {
+            self.width = if insert { self.width + count } else { self.width - count.min(self.width - index) };
+        }
         let hidden: Vec<u32> = self.hidden_cols.iter().copied().collect();
         self.hidden_cols = hidden
             .into_iter()
@@ -233,13 +239,19 @@ pub struct Data {
     /// Estimated total rows while loading (for `Pending` placeholders).
     pub est_rows: u32,
     pub loading: bool,
+    /// Part of the file could not be loaded.
+    pub incomplete: bool,
+    /// How the file is written.
+    pub format: super::Resolved,
+    /// The file does not end with a line break.
+    pub open_end: bool,
     pub view: View,
     pub info_version: u32,
 }
 
 impl Default for Data {
     fn default() -> Self {
-        Self { cols: Vec::new(), strings: Strings::default(), rows: 0, est_rows: 0, loading: false, view: View::default(), info_version: 1 }
+        Self { cols: Vec::new(), strings: Strings::default(), rows: 0, est_rows: 0, loading: false, incomplete: false, format: super::Resolved::default(), open_end: false, view: View::default(), info_version: 1 }
     }
 }
 
@@ -278,8 +290,8 @@ impl Data {
     pub fn write_display(&self, val: Val, out: &mut String) {
         match val {
             Val::Empty => {}
-            Val::Num(v, fmt) => value::write_number_display(v, fmt, out),
-            Val::Bool(b) => out.push_str(if b { value::TRUE_DISPLAY } else { value::FALSE_DISPLAY }),
+            Val::Num(v, fmt, _) => value::write_number_display(v, fmt, out),
+            Val::Bool(b, _) => out.push_str(if b { value::TRUE_DISPLAY } else { value::FALSE_DISPLAY }),
             Val::Text(id) => out.push_str(self.strings.get(id)),
         }
     }
@@ -288,8 +300,8 @@ impl Data {
     pub fn write_input(&self, val: Val, out: &mut String) {
         match val {
             Val::Empty => {}
-            Val::Num(v, _) => value::write_canonical_number(v, out),
-            Val::Bool(b) => out.push_str(if b { "TRUE" } else { "FALSE" }),
+            Val::Num(v, ..) => value::write_canonical_number(v, out),
+            Val::Bool(b, _) => out.push_str(if b { "TRUE" } else { "FALSE" }),
             Val::Text(id) => super::write_text_input(self.strings.get(id), out),
         }
     }

@@ -133,6 +133,10 @@ pub fn import_workbook(imported: ImportedWorkbook, name: &str) -> EngineResult<W
     let without_formula = keep_results(&mut model, &imported);
     let mut backend = WorkbookBackend::from_model(model, Vec::new());
     backend.without_formula = without_formula;
+    let ids: Vec<_> = super::DocumentBackend::sheets(&backend).iter().map(|s| s.id).collect();
+    for (id, sheet) in ids.into_iter().zip(imported.sheets) {
+        backend.extra_mut(id).csv = sheet.csv;
+    }
     Ok(backend)
 }
 

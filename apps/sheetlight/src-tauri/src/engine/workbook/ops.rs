@@ -666,6 +666,9 @@ impl WorkbookBackend {
         };
         let extra = self.extra_mut(sheet);
         extra.log.push(Shift { axis, insert, index, count });
+        if let Some(csv) = extra.csv.as_mut() {
+            csv.shift(axis, insert, index, count);
+        }
         let comments = std::mem::take(&mut extra.comments);
         for ((row, col), text) in comments {
             let moved = if axis == Axis::Row { shift(row).map(|r| (r, col)) } else { shift(col).map(|c| (row, c)) };

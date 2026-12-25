@@ -49,6 +49,7 @@ pub struct ImportedSheet {
     pub number_formats: Vec<(CellRange, String)>,
     /// (row, col, result) of the formulas, as the program that wrote the file left them.
     pub results: Vec<(u32, u32, CellValue)>,
+    pub csv: Option<crate::csv_store::Origin>,
 }
 
 pub trait DocumentBackend: Send {
@@ -58,6 +59,20 @@ pub trait DocumentBackend: Send {
     /// True while rows are still streaming in (CSV store). `DocumentInfo.loading`.
     fn loading(&self) -> bool {
         false
+    }
+
+    /// Part of the file could not be loaded: it must not be written over.
+    fn incomplete(&self) -> bool {
+        false
+    }
+    /// How the file it comes from is written (CSV store).
+    fn csv_options(&self) -> Option<CsvOptions> {
+        None
+    }
+
+    /// The file it comes from, to keep its texts when this becomes a workbook (CSV store).
+    fn csv_origin(&self) -> Option<crate::csv_store::Origin> {
+        None
     }
 
     // ----- grid data ---------------------------------------------------------

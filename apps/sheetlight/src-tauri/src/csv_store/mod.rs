@@ -20,6 +20,7 @@ mod column;
 mod data;
 mod loader;
 mod ops;
+mod origin;
 mod parse;
 mod query;
 mod value;
@@ -28,7 +29,7 @@ pub(crate) mod write;
 #[cfg(test)]
 mod tests;
 
-use std::io::Read;
+use std::io::Read as _;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock, RwLockReadGuard};
 
@@ -37,6 +38,7 @@ use crate::engine::blocks::BlockCells;
 use crate::engine::types::*;
 
 use data::Data;
+pub use origin::Origin;
 use parse::Enc;
 
 /// The CSV store has exactly one sheet.
@@ -67,6 +69,18 @@ pub struct Resolved {
     pub enc: Enc,
     pub delim: u8,
     pub decimal: u8,
+    pub newline: &'static str,
+    /// The encoding was not given: it comes from the first bytes.
+    pub guessed: bool,
+    /// The decimal separator was given, or a number of the file shows it.
+    pub decided: bool,
+}
+
+/// What a workbook saved as CSV uses (Excel in Spanish, and the mark that tells it is UTF-8).
+impl Default for Resolved {
+    fn default() -> Self {
+        Self { enc: Enc::Utf8Bom, delim: b';', decimal: b',', newline: "\r\n", guessed: false, decided: true }
+    }
 }
 
 impl Resolved {
@@ -115,11 +129,12 @@ pub fn detect(sample: &[u8], options: &CsvOptions, whole_file: bool) -> EngineRe
         Some(d) => delimiter_from(Some(d)).ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, format!("Separador no admitido: {d}.")))?,
         None => parse::detect_delimiter(text, whole_file),
     };
-    let decimal = match options.decimal.as_deref() {
-        Some(d) => decimal_from(Some(d)).ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, format!("Separador decimal no admitido: {d}.")))?,
+    let (decimal, decided) = match options.decimal.as_deref() {
+        Some(d) => (decimal_from(Some(d)).ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, format!("Separador decimal no admitido: {d}.")))?, true),
         None => parse::detect_decimal(text, delim, whole_file),
     };
-    Ok(Resolved { enc, delim, decimal })
+    let newline = parse::detect_newline(text, delim);
+    Ok(Resolved { enc, delim, decimal, newline, guessed: options.encoding.is_none(), decided })
 }
 
 /// Opens `path` as a CSV store. Returns immediately after detection; rows keep
@@ -182,7 +197,6 @@ pub struct CsvStore {
     shared: Arc<Shared>,
     doc: DocumentId,
     name: String,
-    resolved: Resolved,
     undo: Vec<ops::Step>,
     redo: Vec<ops::Step>,
 }
@@ -194,10 +208,10 @@ impl Drop for CsvStore {
 }
 
 impl CsvStore {
-    fn start(file: Box<dyn Read + Send>, name: String, resolved: Resolved, doc: DocumentId, bytes_total: u64, events: EventSink) -> Self {
-        let data = Data { loading: true, ..Data::default() };
+    fn start(file: Box<dyn loader::Source>, name: String, resolved: Resolved, doc: DocumentId, bytes_total: u64, events: EventSink) -> Self {
+        let data = Data { loading: true, format: resolved, ..Data::default() };
         let shared = Arc::new(Shared::new(data, false));
-        let params = loader::LoadParams { doc, enc: resolved.enc, delim: resolved.delim, decimal: resolved.decimal, bytes_total, events };
+        let params = loader::LoadParams { doc, format: resolved, bytes_total, events };
         let thread_shared = shared.clone();
         let spawned = std::thread::Builder::new().name("csv-loader".into()).spawn(move || loader::run(thread_shared, file, params));
         if spawned.is_err() {
@@ -205,14 +219,14 @@ impl CsvStore {
             data.loading = false;
             *shared.done.lock().unwrap_or_else(|e| e.into_inner()) = true;
         }
-        Self { shared, doc, name, resolved, undo: Vec::new(), redo: Vec::new() }
+        Self { shared, doc, name, undo: Vec::new(), redo: Vec::new() }
     }
 
     /// Builds a store synchronously from in-memory text (tests, paste-as-new).
     #[allow(dead_code)] // Public API for the engine; used by tests.
     pub fn from_text(text: &str, name: &str, options: &CsvOptions) -> EngineResult<Self> {
         let resolved = detect(text.as_bytes(), options, true)?;
-        let resolved = Resolved { enc: Enc::Utf8, ..resolved };
+        let resolved = Resolved { enc: Enc::Utf8, guessed: false, ..resolved };
         let events: EventSink = Arc::new(|_| {});
         let reader = std::io::Cursor::new(text.as_bytes().to_vec());
         let store = Self::start(Box::new(reader), name.to_string(), resolved, 0, text.len() as u64, events);
@@ -241,7 +255,7 @@ impl CsvStore {
 
     #[allow(dead_code)] // Public API; used by tests.
     pub fn resolved(&self) -> Resolved {
-        self.resolved
+        self.read().format
     }
 
     /// Blocks until the background load finished.
@@ -286,6 +300,18 @@ impl DocumentBackend for CsvStore {
 
     fn loading(&self) -> bool {
         self.read().loading
+    }
+
+    fn incomplete(&self) -> bool {
+        self.read().incomplete
+    }
+
+    fn csv_origin(&self) -> Option<Origin> {
+        Some(Origin::new(self.shared.clone()))
+    }
+
+    fn csv_options(&self) -> Option<CsvOptions> {
+        Some(self.resolved().to_options())
     }
 
     fn sheet_info(&self, sheet: SheetId) -> EngineResult<SheetInfo> {
@@ -456,7 +482,7 @@ impl DocumentBackend for CsvStore {
     fn write_csv(&self, sheet: SheetId, out: &mut dyn std::io::Write, options: &CsvOptions) -> EngineResult<()> {
         Self::check_sheet(sheet)?;
         self.wait_loaded();
-        let target = write::CsvTarget::resolve(options, self.resolved)?;
+        let target = write::CsvTarget::resolve(options, self.resolved())?;
         write::write_csv(&self.read(), out, target)
     }
 }

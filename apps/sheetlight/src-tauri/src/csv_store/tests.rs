@@ -273,7 +273,7 @@ fn csv_round_trip_with_options() {
     s.write_csv(1, &mut out, &CsvOptions::default()).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "nombre;importe;fecha\r\n\"Pérez; Juan\";1234,56;2025-02-14\r\n\"Ana \"\"la\"\"\";2;14/02/2025\r\n"
+        "nombre;importe;fecha\n\"Pérez; Juan\";1.234,56;2025-02-14\n\"Ana \"\"la\"\"\";2;14/02/2025\n"
     );
     let mut out = Vec::new();
     let opts = CsvOptions { delimiter: Some(",".into()), encoding: Some("utf-8-bom".into()), decimal: Some(".".into()) };
@@ -284,8 +284,62 @@ fn csv_round_trip_with_options() {
     let opts = CsvOptions { delimiter: None, encoding: Some("windows-1252".into()), decimal: None };
     s.write_csv(1, &mut out, &opts).unwrap();
     assert!(out.windows(2).any(|w| w == [b'P', 0xE9]), "é encoded as 0xE9");
-    let bad = CsvOptions { delimiter: Some(",".into()), encoding: None, decimal: Some(",".into()) };
-    assert!(s.write_csv(1, &mut Vec::new(), &bad).is_err());
+    // The decimal mark is the delimiter: in quotes, as Excel does.
+    let mut out = Vec::new();
+    let same = CsvOptions { delimiter: Some(",".into()), encoding: None, decimal: Some(",".into()) };
+    s.write_csv(1, &mut out, &same).unwrap();
+    assert!(String::from_utf8_lossy(&out).contains("Pérez; Juan,\"1.234,56\",2025-02-14"));
+}
+
+fn saved(s: &CsvStore) -> String {
+    let mut out = Vec::new();
+    s.write_csv(1, &mut out, &CsvOptions::default()).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+/// S2 of the review: whole thousands are thousands, and the file keeps its texts.
+#[test]
+fn cells_nobody_edits_keep_their_text() {
+    let text = "concepto;importe;tasa;fecha;ok;\nAlquiler;1.234;12,50%;2025-02-14T08:30;true;\nObra;2.500;7%;2025-02-15T09:00;false;\nLuz;80;+1,5;1/2/2025;TRUE;\nAgua;999,90;1e3;;;";
+    let mut s = store(text);
+    assert_eq!(s.selection_stats(1, &[CellRange { r0: 1, c0: 1, r1: 3, c1: 1 }]).unwrap().sum, 3814.0);
+    assert_eq!(saved(&s), text);
+    // Entered again as it is: nothing changes.
+    assert_eq!(input(&s, 1, 1), "1234");
+    set(&mut s, &[(1, 1, "1234")]);
+    assert_eq!(saved(&s), text);
+    set(&mut s, &[(2, 1, "2600.5")]);
+    assert_eq!(saved(&s), text.replace("2.500", "2600,5"));
+    s.undo().unwrap();
+    assert_eq!(saved(&s), text);
+}
+
+/// Longer than the first bytes that are looked at.
+#[test]
+fn the_whole_file_decides_the_decimal_and_the_encoding() {
+    let mut text = String::from("id;importe\n");
+    for i in 0..40_000 {
+        text.push_str(&format!("{i};1.234\n"));
+    }
+    assert!(text.len() > SNIFF_BYTES);
+    text.push_str("fin;0.5\n");
+    let s = store(&text);
+    assert_eq!(input(&s, 1, 1), "1.234");
+    assert_eq!(s.sheet_info(1).unwrap().used_range, Some(CellRange { r0: 0, c0: 0, r1: 40_001, c1: 1 }));
+    assert_eq!(saved(&s), text);
+
+    let mut bytes = text.replace("0.5", "0,5").into_bytes();
+    bytes.extend_from_slice(b"a\xf1o;1\n");
+    let path = temp_file("late.csv", &bytes);
+    let (backend, first) = open(path.to_str().unwrap(), &CsvOptions::default(), 9, Arc::new(|_| {})).unwrap();
+    assert_eq!(first.encoding.as_deref(), Some("utf-8"));
+    let mut out = Vec::new();
+    backend.write_csv(1, &mut out, &CsvOptions::default()).unwrap();
+    assert!(out == bytes, "the same file");
+    assert_eq!(backend.csv_options().unwrap().encoding.as_deref(), Some("windows-1252"));
+    assert_eq!(backend.cell_details(1, CellAddress { row: 40_002, col: 0 }).unwrap().display, "año");
+    assert_eq!(backend.cell_details(1, CellAddress { row: 1, col: 1 }).unwrap().input, "1234");
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -448,5 +502,8 @@ fn big_csv_bench() {
         stats.sum
     );
     println!("{}", backend.cell_details(1, CellAddress { row: 1_000_000, col: 9 }).unwrap().display);
+    let t = std::time::Instant::now();
+    backend.write_csv(1, &mut std::io::sink(), &CsvOptions::default()).unwrap();
+    println!("saved in {:?}", t.elapsed());
     println!("heap estimate: {} MB", backend.heap_bytes() / (1 << 20));
 }

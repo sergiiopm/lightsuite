@@ -83,6 +83,8 @@ pub struct SheetExtra {
     pub file_charts: Vec<ChartId>,
     /// Charts edited by the user, not just moved along with the cells.
     pub edited_charts: BTreeSet<ChartId>,
+    /// The CSV file the sheet comes from.
+    pub csv: Option<crate::csv_store::Origin>,
 }
 
 /// Metadata snapshot used by undo/redo.

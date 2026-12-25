@@ -621,14 +621,19 @@ impl WorkbookBackend {
 
     pub(crate) fn write_csv_impl(&self, sheet: SheetId, out: &mut dyn std::io::Write, options: &CsvOptions) -> EngineResult<()> {
         let ws = self.worksheet(sheet)?;
-        let target = CsvTarget::for_workbook(options)?;
+        let mut target = CsvTarget::for_workbook(options)?;
+        let origin = self.meta.sheets.get(&sheet).and_then(|e| e.csv.as_ref());
+        let mut open_end = false;
+        if let Some(origin) = origin {
+            (target.newline, open_end) = origin.line_ends();
+        }
         let delimiter = char::from(target.delim);
         let dot_decimal = target.decimal == '.';
         let shared = &self.model().workbook.shared_strings;
         let mut writer = EncodedWriter::new(out, target.enc).map_err(write::io)?;
         let mut line = String::new();
         if let Some(bounds) = used_bounds(ws) {
-            let width = bounds.c1.max(1) as usize;
+            let width = bounds.c1.max(origin.map_or(1, |o| o.width().min(MAX_COLS) as i32)) as usize;
             let mut record: Vec<String> = vec![String::new(); width];
             for row in 1..=bounds.r1 {
                 for field in record.iter_mut() {
@@ -637,6 +642,17 @@ impl WorkbookBackend {
                 for (col, cell) in ws.sheet_data.cells_in_row_between(row, 1, bounds.c1) {
                     let raw = raw_value(&cell, shared);
                     let info = self.xf_info(cell.get_style());
+                    if let Some(origin) = origin.filter(|_| !cell.has_formula()) {
+                        let field = &mut record[(col - 1) as usize];
+                        if origin.text((row - 1) as u32, (col - 1) as u32, &raw.to_contract(), &info.num_fmt, &target, field) {
+                            continue;
+                        }
+                        // Edited: with every digit, as the same cell before becoming a workbook.
+                        if let (RawValue::Number(n), true) = (&raw, info.num_fmt.eq_ignore_ascii_case("general")) {
+                            write::write_plain(*n, &target, field);
+                            continue;
+                        }
+                    }
                     let text: Cow<'_, str> = match (&raw, dot_decimal) {
                         (RawValue::Number(n), true) => {
                             Cow::Owned(number_format::of(&info.num_fmt).number(*n, POINT).0)
@@ -652,7 +668,9 @@ impl WorkbookBackend {
                     }
                     write::push_field(&mut line, field, delimiter);
                 }
-                line.push_str("\r\n");
+                if row < bounds.r1 || !open_end {
+                    line.push_str(target.newline);
+                }
                 writer.write_str(&line).map_err(write::io)?;
             }
         }
