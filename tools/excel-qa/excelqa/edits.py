@@ -286,6 +286,52 @@ def copied(source: str, target: str, names: tuple[str, ...]):
     return edit
 
 
+# Sheet position and cells with conditional formats and validations, and where they are copied to.
+RULES = {
+    "04-conditional-formats": (1, "A1:L5", 1, "N3"),
+    "05-validation": (1, "A2:E20", 1, "H3"),
+    "34-validations": (0, "B2:B60", 0, "BD2"),
+    "35-bars-icons": (0, "A2:G6", 0, "J10"),
+}
+# The same to another sheet.
+RULES_AWAY = {"04-conditional-formats": (1, "A1:L15", 0, "C3"), "05-validation": (1, "A2:E20", 0, "H3"), "35-bars-icons": (0, "A2:G6", 1, "J10")}
+# Sheet position, cells and how far they are dragged.
+RULES_FILLED = {"04-conditional-formats": (1, "A14:L15", "A14:L18"), "05-validation": (1, "A19:E20", "A19:E24"), "35-bars-icons": (0, "A5:G6", "A5:G9")}
+
+
+def area_of(ref: str) -> dict:
+    (r0, c0), (r1, c1) = (zero(part) for part in ref.split(":"))
+    return {"r0": r0, "c0": c0, "r1": r1, "c1": c1}
+
+
+def copied_rules(cases: dict):
+    def edit(name: str) -> Edit | None:
+        if name not in cases:
+            return None
+        sheet, source, to, target = cases[name]
+        row, col = zero(target)
+
+        def excel(app, wb):
+            wb.Worksheets(sheet + 1).Range(source).Copy(wb.Worksheets(to + 1).Range(target))
+
+        paste = {"type": "paste", "sheet": f"#{to}", "target": {"r0": row, "c0": col, "r1": row, "c1": col}, "source": {"kind": "internal", "clipId": 0, "cut": False}, "mode": "all"}
+        return [{"copy": {"sheet": f"#{sheet}", "range": area_of(source)}}, [paste]], excel
+
+    return edit
+
+
+def filled_rules(name: str) -> Edit | None:
+    if name not in RULES_FILLED:
+        return None
+    sheet, source, target = RULES_FILLED[name]
+
+    def excel(app, wb):
+        ws = wb.Worksheets(sheet + 1)
+        ws.Range(source).AutoFill(ws.Range(target))
+
+    return [[{"type": "fill", "sheet": f"#{sheet}", "source": area_of(source), "target": area_of(target)}]], excel
+
+
 EDITS = {
     "cell": edit_cell,
     "format": edit_format,
@@ -308,6 +354,9 @@ EDITS = {
     "table-no-filter": table_filter(False),
     "copy-in-table": copied("F2:F4", "H40", ("06-tables",)),
     "copy-row": copied("A3:XFD3", "A60", ("02-styles", "06-tables", "26-report")),
+    "copy-rules": copied_rules(RULES),
+    "copy-rules-sheet": copied_rules(RULES_AWAY),
+    "fill-rules": filled_rules,
     "rename": edit_rename,
     "duplicate": edit_duplicate,
     "delete-sheet": edit_delete_sheet,
@@ -354,12 +403,27 @@ OWN_WAY = re.compile(r"^\s*(off|ext) (x|cx)=|^\s*extLst$|^\s*graphicFrameLocks$"
 NUMBERS = re.compile(r"\bcacheId=\d+|_xlchart\.v\d\.\d+")
 
 
+# Excel gives a new identifier to each rule that is copied, and numbers all of them again: what counts
+# is their order.
+IDENTIFIER = re.compile(r"\{[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}\}")
+PRIORITY = re.compile(r"(?<=\bpriority=)\d+")
+CELLS = re.compile(r"(?<=\bsqref: ).+")
+
+
+def rules(text: str) -> str:
+    order = {number: str(rank) for rank, number in enumerate(sorted({int(n) for n in PRIORITY.findall(text)}), 1)}
+    text = PRIORITY.sub(lambda m: order[int(m[0])], IDENTIFIER.sub("{}", text))
+    return CELLS.sub(lambda m: " ".join(sorted(m[0].split())), text)
+
+
 def differences(expected: Path, obtained: Path) -> list[tuple[str, str, str]]:
     out = []
     for key, a, b in compare(Book(expected), Book(obtained)):
         if "/vbaProject" in key or "_xlchart" in key:
             continue
         a, b = ("\n".join(NUMBERS.sub("#", line) for line in text.splitlines() if not OWN_WAY.match(line)) for text in (a, b))
+        if key.endswith(("/conditionalFormatting", "/extLst")):
+            a, b = rules(a), rules(b)
         if a != b:
             out.append((key, a, b))
     return out

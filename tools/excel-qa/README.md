@@ -24,7 +24,8 @@ Python 3.12, Rust and Excel. The first run creates `.venv`. Sheetlight is run wi
 
 - **roundtrip**: the saved file has the same parts, byte for byte, and Excel opens it.
 - **edit**: Sheetlight edits a cell, changes a format, inserts and deletes rows and a column,
-  sorts, and renames, moves, duplicates and deletes a sheet. Excel does the same to the original.
+  sorts, copies and fills cells with rules, and renames, moves, duplicates and deletes a sheet.
+  Excel does the same to the original.
   Both files are compared part by part, whatever the order and the numbers of styles, and Excel
   opens ours without repairing it. `opens, Excel refused the edit` is for edits that Excel does not
   allow in that workbook, such as inserting through a pivot table.
