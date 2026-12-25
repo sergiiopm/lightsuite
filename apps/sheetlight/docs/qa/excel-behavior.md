@@ -73,7 +73,7 @@ Run: `npm test` (sel/int/brw/ses/ref/aut; brw needs a Chromium, see
 | F1 | Formula syntax en-US (`,` separator, `.` decimal); ~150 most-used functions give Excel's results | ok | fn `functions_return_excel_results` (≈300 formulas, 250+ functions), `every_tested_function_is_listed` |
 | F2 | Errors: `#DIV/0!`, `#N/A`, `#VALUE!`, `#NAME?`, `#REF!`, `#NUM!` where Excel gives them | ok | fn (error rows); eb `delete_referenced_row_gives_ref_error` |
 | F3 | Reference intersection (`A1:A5 A3:B3`) and union (`(A1:A2,B1:B2)`) | **bug** | fn `KNOWN`, strict `functions_return_excel_results_strict` |
-| F4 | Range arguments in WORKDAY holidays / WEEKDAY inside SUMPRODUCT evaluate as ranges, not implicit intersection | **bug** | corpus `horario_calendario.xlsx` K16/K18/K19 (known-gaps `workbook`) |
+| F4 | Range arguments in WORKDAY holidays / WEEKDAY inside SUMPRODUCT evaluate as ranges, not implicit intersection | ok | corpus `horario_calendario.xlsx` K16/K18/K19 |
 | F5 | The formula bar shows the formula as typed (function names upper-cased) | ok / **bug** for legacy `INDEX` (`=@INDEX`) and dropped parentheses | fn `formulas_keep_their_en_us_text`; corpus known gaps |
 | F6 | Invalid formula: the editor stays open with a Spanish message | ok | ses "keeps the editor open with a Spanish message on an invalid formula", "reopens the editor when the engine rejects the formula" |
 | F7 | Missing closing parentheses are added on commit | ok | ses "auto-closes parentheses on commit"; ref "closes parentheses and strings" |
@@ -108,7 +108,7 @@ Run: `npm test` (sel/int/brw/ses/ref/aut; brw needs a Chromium, see
 | C4 | Cut + paste moves the cells; formulas pointing at them follow | ok | eb `cut_paste_moves_and_dependents_follow` |
 | C5 | Pasting one cell into a bigger selection fills all of it | ok | eb `paste_single_cell_into_a_range_fills_it` |
 | C6 | Paste special: values; transpose | ok | eb `paste_values_and_transpose` |
-| C7 | Transpose also transposes formula references | **bug** | eb `transpose_paste_transposes_formula_references` (ignored) |
+| C7 | Transpose also transposes formula references | ok | eb `transpose_paste_transposes_formula_references` |
 | C8 | Text from Excel es / Google Sheets / LibreOffice (TSV and HTML) is typed with the es locale (dates, `1.234,5`, VERDADERO) | ok | eb `paste_text_from_excel_es_types_values`; wb `paste_text_from_other_apps`, `paste.rs` `excel_html`, `google_sheets_html`, `libreoffice_html`, `tsv_with_quotes_and_newlines` |
 
 ## 7. Structure, sort, filter, find
@@ -120,7 +120,7 @@ Run: `npm test` (sel/int/brw/ses/ref/aut; brw needs a Chromium, see
 | T3 | Frozen panes stay put while scrolling | ok | brw "frozen panes: cells in the frozen area stay put while scrolling" |
 | T4 | Sort ascending: numbers, then text (case-insensitive), blanks always last; descending reverses but blanks stay last; header row kept | ok | eb `sort_orders_numbers_text_then_blanks`; wb `sort_with_header_and_undo` |
 | T5 | Autofilter: value list with counts, filtering hides rows, the column shows a filter mark | ok | wb `autofilter_hides_rows_and_reports_values`; brw "autofilter buttons report their column" |
-| T6 | A file's active filter opens filtered, with the filter mark | **bug** | corpus known gap `clientes_inventario.xlsx|Clientes!@filteredCols` |
+| T6 | A file's active filter opens filtered, with the filter mark | ok | corpus `clientes_inventario.xlsx` |
 | T7 | Find: case-insensitive by default; "whole cell" and "match case" options | ok | eb `find_respects_whole_cell_and_case`; wb `find_and_replace`, `find.rs` `replaces_case_insensitively` |
 | T8 | Ctrl+wheel zooms 50 %–200 % (Excel 10 %–400 %) | decision | brw "wheel scrolls, Ctrl+wheel zooms within 50%..200%" |
 
@@ -129,8 +129,8 @@ Run: `npm test` (sel/int/brw/ses/ref/aut; brw needs a Chromium, see
 | # | Excel behavior | Status | Test |
 |---|---|---|---|
 | D1 | Numbers, currency, percent, dates and times display like Excel es-ES (`1.234,50 €`, `12,5%`, `14/02/2025`) | ok | corpus `engine_corpus.rs` `workbook_backend_matches_corpus_expectations`; wb `number_formats_display_in_spanish`, `display.rs` `spanish_number_formats` |
-| D2 | Values are rounded to 15 significant digits before formatting (times built with `TIME()` show `11:30`, not `11:29`) | **bug** | corpus known gaps (`Horario!A5…`) |
-| D3 | `[$€-C0A]` currency tokens (Excel es-ES "Moneda") show `9.360,00 €` | **bug** | corpus known gaps (`Presupuesto 2025!N5…`) |
+| D2 | Values are rounded to 15 significant digits before formatting (times built with `TIME()` show `11:30`, not `11:29`) | ok | `display.rs` `rounds_what_it_shows_as_excel_does` |
+| D3 | `[$€-C0A]` currency tokens (Excel es-ES "Moneda") show `9.360,00 €` | ok | `number_format.rs` `shows_what_excel_shows` |
 | D4 | Near-zero results snap to 0 (`718,8 - 59,9*12` shows `0,00 €`) | **bug** | corpus known gap `Presupuesto 2025!S16` |
 | D5 | `[Red]` sections color negative numbers | ok | wb `number_format_patch_and_negative_red`, `display.rs` `number_format_colors` |
 
@@ -138,12 +138,12 @@ Run: `npm test` (sel/int/brw/ses/ref/aut; brw needs a Chromium, see
 
 | # | Excel behavior | Status | Test |
 |---|---|---|---|
-| X1 | CSV dialect detection: `;` vs `,` vs tab, decimal comma, UTF-8 (BOM), UTF-16, Windows-1252, quoted line breaks | ok / **bug** (`utf-8-bom` is outside the contract) | `corpus_files.rs` `csv_store_detects_options_and_reads_expected_cells` |
+| X1 | CSV dialect detection: `;` vs `,` vs tab, decimal comma, UTF-8 (BOM), UTF-16, Windows-1252, quoted line breaks | ok | `corpus_files.rs` `csv_store_detects_options_and_reads_expected_cells` |
 | X2 | Formula-looking text in a CSV stays text (CSV injection) | ok | corpus `columnas_mixtas.csv` |
-| X3 | Saving a CSV keeps its encoding, delimiter and decimal separator | **bug** (double encoding) | rt `csv_open_edit_save_csv_reopen` (known gaps `roundtrip_csv`) |
+| X3 | Saving a CSV keeps its encoding, delimiter and decimal separator | ok | rt `csv_open_edit_save_csv_reopen`, `csv_keeps_its_bytes_and_its_encoding` |
 | X4 | Saving as .xlsx keeps values, formulas, formats, merges, frozen panes, hidden rows/columns, filters, and re-inserts charts, images, comments and validation | ok | rt `xlsx_open_edit_save_reopen`, `saving_twice_is_stable` |
 | X5 | Opening a file with features that will be lost warns first; a save reports what was lost | ok | `engine_corpus.rs` `open_reports_fidelity_warnings`; rt `saving_a_workbook_as_csv_reports_what_is_lost` |
-| X6 | `.xls` opens (read-only) and saves as `.xlsx` | ok / **bug** (3-D refs, number formats) | rt `xls_open_edit_save_as_xlsx_reopen`; known gaps `nominas_legacy.xls|…` |
+| X6 | `.xls` opens (read-only) and saves as `.xlsx` | ok / **bug** (number formats) | rt `xls_open_edit_save_as_xlsx_reopen`; known gaps `nominas_legacy.xls|…` |
 
 ## Open gaps
 

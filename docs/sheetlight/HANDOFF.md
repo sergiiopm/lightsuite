@@ -56,4 +56,33 @@ Not yet: no interface redesign (it comes later, reusing Doclight's `src/ui`).
 
 ## State
 
-Just started: nothing done yet.
+25 December 2026. The three goals are done as far as this branch goes.
+
+- **Comparison**: `tools/excel-qa` (README there). 28 of 28 workbooks open and save the same;
+  11 kinds of edits give files that Excel opens without repairing, with the small differences
+  listed in `apps/sheetlight/docs/qa/FINDINGS.md`; 562 of 602 formulas equal.
+- **Fixes**: saving patches the original package; CSV files keep their encoding; texts that look
+  like numbers stay texts; tables, notes, `.xls` formulas and transposing corrected; number formats
+  written by Sheetlight itself and checked against Excel. Each with a test.
+- **Speed**: `npm run bench` in `apps/sheetlight` measures everything. All the targets of the plan
+  are met on this PC, which was in use: the numbers that count are the ones of an idle one.
+
+### Next
+
+1. Decide what to do with the functions that IronCalc works out wrong or does not know (`CONVERT`,
+   `COUNTIF "<>…"`, `LOOKUP(2,1/…)`, `AGGREGATE`…). They are inside the engine: correct them
+   upstream, or keep a fork. The recommendation is a fork that sends its corrections upstream.
+2. Deleting a table column should keep structured references; duplicated sheets should take their
+   slicers and names.
+3. Formats of `.xls` files (calamine does not give them).
+4. The size of the installer, and the benchmark with `--release` on an idle PC.
+5. The interface redesign, reusing `src/ui` of Doclight.
+
+### Good to know
+
+- Where things are: `src-tauri/src/xlsx_package/{structure,patch}` (saving),
+  `src-tauri/src/engine/workbook/{save,read,bulk,number_format}.rs`.
+- `cargo test` compares the fast ways with the slow ones on the corpus. With
+  `SHEETLIGHT_WORKBOOKS=<folder>` the same tests run on any other folder of workbooks.
+- After touching saving, run `qa.ps1 roundtrip` and `qa.ps1 edit` (two shards, under a minute).
+- `cargo bench` with the release profile takes over 10 minutes to link. `npm run bench` does not.

@@ -81,7 +81,7 @@ Reports: `docs/spikes/ironcalc-engine.md`, `docs/spikes/canvas-grid.md`.
   specific IronCalc git `main` commit (0.8.3 crashes on deep reverse chains and uses ~1 GB to open a 15 MB file).
   One engine thread (actor) holds a model per document; the TS `WorkbookEngine` contract stays async.
 - **Fidelity layer** owned by Sheetlight: IronCalc drops charts, images, comments, data validation and autofilter
-  on save → detect + warn on open, re-insert original parts on save, model autofilter/validation ourselves.
+  on save → the original package is patched with what was edited (see `ARCHITECTURE.md`), autofilter/validation modelled ourselves.
 - **Locale layer**: model runs with locale `en` (English formulas); values are formatted for es via IronCalc's
   native formatter; Sheetlight owns parsing of locale-style typed input.
 - **Large CSV fast path**: native typed-column store (engine would use ~940 MB for 1M rows); promote to an
@@ -106,6 +106,6 @@ Reports: `docs/spikes/ironcalc-engine.md`, `docs/spikes/canvas-grid.md`.
 
 ## Risks
 - IronCalc is 0.x: gaps / API churn → Phase 0 validation, swappable contract, fallback ready.
-- .xlsx save fidelity (charts, images, pivots, cond. formats may be dropped) → detect & warn; consider preserving unknown parts of the original package.
+- .xlsx save fidelity (charts, images, pivots, cond. formats may be dropped) → solved by patching the original package; checked against Excel with `tools/excel-qa`.
 - Large CSV memory use in engine → possible columnar fast path for CSV.
 - Excel-like interaction details (IME, selection, clipboard) → dedicated QA workstream with Excel behavior spec.

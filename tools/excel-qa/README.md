@@ -1,0 +1,49 @@
+# Excel QA
+
+Judges Sheetlight against Microsoft Excel: what Excel does with a workbook is the truth.
+What it found is in [`FINDINGS.md`](../../apps/sheetlight/docs/qa/FINDINGS.md).
+
+```powershell
+.\tools\excel-qa\qa.ps1 roundtrip            # open and save every workbook: nothing may change
+.\tools\excel-qa\qa.ps1 edit                 # the same edits in Sheetlight and in Excel, compared
+.\tools\excel-qa\qa.ps1 edit --only sort 06  # one kind of edit, one workbook
+.\tools\excel-qa\qa.ps1 values               # the results of the formulas
+.\tools\excel-qa\qa.ps1 display              # write down what Excel shows with each number format
+.\tools\excel-qa\qa.ps1 corpus               # make the workbooks again with Excel
+.\tools\excel-qa\qa.ps1 selftest             # damaged files must be noticed
+.\tools\excel-qa\qa.ps1 cleanup              # close the Excel processes that a broken run left
+```
+
+Names are prefixes (`roundtrip 12 13`), `-v` shows every difference, and `edit --shard 1/2` and
+`2/2` share the work between two runs. The exit code is 1 when something fails. It needs Windows,
+Python 3.12, Rust and Excel. The first run creates `.venv`. Sheetlight is run without a window, by
+`apps/sheetlight/src-tauri/examples/qa.rs`, through the same engine as the app.
+
+## What is checked
+
+- **roundtrip**: the saved file has the same parts, byte for byte, and Excel opens it.
+- **edit**: Sheetlight edits a cell, changes a format, inserts and deletes rows and a column,
+  sorts, and renames, moves, duplicates and deletes a sheet. Excel does the same to the original.
+  Both files are compared part by part, whatever the order and the numbers of styles, and Excel
+  opens ours without repairing it. `opens, Excel refused the edit` is for edits that Excel does not
+  allow in that workbook, such as inserting through a pivot table.
+- **values**: every formula worked out by Sheetlight against the result that Excel saved, and the
+  functions that Sheetlight does not know. `30-functions` has 600 formulas.
+- **display**: writes `apps/sheetlight/tests/corpus/number-formats.json`, about 1,900 cells, which
+  the Rust tests compare with the formatter of Sheetlight.
+
+What Excel did is kept in `.work` (`edit --fresh` asks it again).
+
+## Corpus
+
+`corpus/` holds workbooks made by Excel from `excelqa/recipes.py`: formats, borders and merges,
+conditional formats, validation, tables, names, charts, images and shapes, notes and comments,
+links, pivot tables, slicers, sparklines, filters, printing, protection, outlines, several sheets,
+dynamic and matrix formulas, external links, macros, dates from 1904, rich text, Arabic and emoji.
+The big ones (functions, many rows) are made when needed and not committed. The content is
+fictional, and authors, dates and paths are taken out.
+
+## Excel
+
+Always a new hidden Excel, never one that was already open: the process is noted in `.work` with its
+time of creation and only that one is closed. Nothing is changed in its options.

@@ -19,7 +19,7 @@ on `main`.
 ┌──────────────────────────────▼ Rust (src-tauri) ────────────────────────────┐
 │ engine/   actor thread · DocumentBackend trait · IronCalc workbook backend  │
 │ csv_store/  typed-column store for big CSVs (implements DocumentBackend)    │
-│ xlsx_package/  fidelity layer (inspect / post_process) · .xls import        │
+│ xlsx_package/  fidelity layer (inspect / patch)        · .xls import        │
 │ charts/   DrawingML chart XML <-> ChartDraft                                │
 │ files.rs, lib.rs  window, single instance, "Open with", dialogs             │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -44,7 +44,7 @@ Key decisions (details in `docs/spikes/`):
 | Binary blocks | `src/engine/block-codec.ts` ⇄ `src-tauri/src/engine/blocks.rs` | golden fixture `tests/fixtures/blocks-golden.bin` checked by both |
 | Backend seam | `src-tauri/src/engine/backend.rs` | `DocumentBackend` trait, `EventSink`, `ImportedWorkbook` |
 | Tauri commands | `src-tauri/src/engine/commands.rs` | `engine_<method>` per `WorkbookEngine` method; event `engine://event` |
-| Fidelity / xls | `src-tauri/src/xlsx_package/mod.rs` | `inspect`, `post_process`, `import_xls` |
+| Fidelity / xls | `src-tauri/src/xlsx_package/mod.rs` | `inspect`, `structure`, `patch`, `import_xls` |
 | Chart XML | `src-tauri/src/charts/mod.rs` | `parse_chart_xml`, `write_chart_xml` |
 | Selection | `src/model/selection.ts` | `SelectionState` (Excel semantics) + `SelectionStore` |
 | Commands | `src/model/commands.ts` | `CommandRegistry`, stable ids, `Mod+B` shortcut syntax |
@@ -88,9 +88,13 @@ Integration (Phase 3) is done by the orchestrator on `main`.
 ## 4. Data flows
 
 **Open:** shell `engine.openDocument(path)` → Rust actor: by extension → xlsx:
-read bytes, `xlsx_package::inspect`, IronCalc load → workbook backend; csv:
+read bytes, `xlsx_package::inspect`, `workbook/read.rs` → workbook backend; csv:
 `csv_store::open` (streams, emits `loadProgress`); xls: `import_xls` → workbook.
 Returns `DocumentInfo` with `warnings`; shell shows the fidelity banner.
+`workbook/read.rs` reads plain cells and repeated formulas itself, in several
+threads, and leaves the rest of the package to IronCalc's importer. A sheet
+with anything unusual goes whole to the importer, and a test checks that both
+ways give the same workbook.
 
 **Render:** grid computes visible block keys → `fetchBlocks` (binary) →
 `BlockCache` → canvas. Unknown style ids → `getStyles`. On `engine://event`
@@ -101,9 +105,21 @@ Returns `DocumentInfo` with `warnings`; shell shows the fidelity banner.
 IronCalc recalculates (full recalc, ~150 ms worst case on 2M cells) → events
 → grid refetch. `ApplyResult` updates dirty/undo state.
 
-**Save:** `saveDocument(path, {format})` → xlsx: IronCalc writes fresh bytes →
-`xlsx_package::post_process` re-inserts preserved parts + charts → atomic
-write (temp file + rename). csv: `backend.write_csv`.
+Sorting, inserting and deleting move the cells in a copy of the workbook
+(`workbook/bulk.rs`) instead of typing them again: it is much faster, texts stay
+texts, and undoing goes back to the workbook there was.
+
+**Display:** `workbook/number_format.rs` writes what a cell shows. IronCalc's
+formatter is only used by its own `TEXT()`.
+
+**Save:** `saveDocument(path, {format})` → xlsx: without changes, the original
+bytes. Otherwise the original package is **patched**: `xlsx_package::structure`
+repeats the inserted, deleted and moved rows, columns and sheets in its XML, the
+result is loaded by the same engine, and only what differs from the document
+(`workbook/save.rs`) is written by `xlsx_package::patch`. Parts and elements that
+were not edited are copied as they were. New workbooks start from an empty
+package. csv: `backend.write_csv`, already encoded. Both end in an atomic write
+(temp file + rename).
 
 ## 5. Conventions for all workstreams
 

@@ -1,5 +1,13 @@
 # Benchmarks
 
+```bash
+npm run bench                  # everything: builds, engine, and the app itself
+npm run bench -- --no-build    # with the last build
+```
+
+`run.mjs` does the whole benchmark in one command (Windows). Measuring takes about a
+minute, and building about five after a change. See `docs/qa/benchmarks.md`.
+
 The engine benchmarks live in `src-tauri/benches/engine.rs` (Rust, through
 the engine actor) and generate their own big files at bench time; results and
 targets are in `docs/qa/benchmarks.md`.
