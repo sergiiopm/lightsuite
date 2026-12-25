@@ -167,7 +167,7 @@ worse. The rule about Aptos and tables of contents is no longer needed.
 
 | # | State | How it was checked here |
 |---|---|---|
-| 1 | **Partly** | A report of 15 pages in Aptos with a table of contents, three sections and notes: F9 changes none of its 64 entries. See A |
+| 1 | **Partly** | A report of 15 pages in Aptos with a table of contents, three sections and notes: F9 changes none of its 32 entries. See A |
 | 2 | Closed | Four sections, with and without borders and numbers, every 1 or 5 lines, by page or continuous. In the PDF the seven pages have Word's numbers on Word's lines. A double border is a little heavier |
 | 3 | Closed | Own contract at 820 and 1180 px, page at 100 and 150 %, screen at 150 %, and `cards.mjs`, which also covers a screen at 100 %. Three of its steps fail with the exe of beta.1 |
 | 4 | Closed | Own drop cap beside the PDF of Word |
@@ -180,8 +180,8 @@ worse. The rule about Aptos and tables of contents is no longer needed.
 
 **A. Important, rare. A font of Office that the browser refuses is replaced without a notice, and it need not be damaged.** `src/app/fonts.ts` (`look`), `src/editor/core/styles/font-faces.ts` (`loadFonts`).
 `PMingLiU`, as Office keeps it on this PC, passes the checks of `office_fonts.rs`, and WebView2 refuses it (`FontFace.status` is "error"). A document of 12 pages in Word has 10 here. There is no
-notice, F9 does not ask, and it writes wrong numbers: chapter 6 goes from page 6 to 5, and chapter 12 from 12 to 10. Export goes through the same check. This is finding 1 again, for one font.
-The handoff knows it as "a font damaged inside", but here the file is the one Office downloaded and Word uses it. All the other faces that the test asked for, from 28 families, load, Aptos included, so few
+notice, F9 does not ask, and it writes wrong numbers in 8 of 12 entries: chapter 3 goes from page 3 to 2, and chapter 12 from 11 to 10. Export goes through the same check. This is finding 1 again, for one font.
+The handoff knows it as "a font damaged inside", but here the file is the one Office downloaded and Word uses it. Every other face that the test asked for, from the 28 families in that folder, loads, Aptos included, so few
 people will see it. **Fix:** after `loadFonts`, count as missing a font whose face ended in "error". The notice and the question then work as they are. Until then the README is not exact when it says that a notice names every missing font.
 
 **B. Minor. Pasting over a selection that includes a section break changes the footer of the last section.** `keepHeaders` in `src/editor/core/clipboard/plugin.ts` protects the section where the selection starts, which
@@ -208,7 +208,7 @@ Three documents open at once, each edited and saved, with nothing of one in anot
 
 ### Tests
 
-Each fix was undone in a copy of the repository, and its tests run again. Those of sections, styles, rows, columns, borders, numbers, drop caps, late fonts, missing fonts, the name of the build and the notices fail, as they should.
+Eighteen pieces of the fixes were undone one by one in a copy of the repository, and their tests run again. Those of `crates/docx` passed, but were not tried without their fix. Those of sections, styles, rows, columns, borders, numbers, drop caps, late fonts, missing fonts, the name of the build and the notices fail, as they should.
 In `office_fonts.rs`, compiled apart, so do those of links, replaced files and versions. These pass without their fix, so nothing protects it:
 
 - `keepHeaders`: `behavior.test.ts` passes without it, which is how B went unseen.
