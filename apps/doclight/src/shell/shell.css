@@ -152,7 +152,7 @@ body {
 
 /* Palette. Opened from the keyboard all day long: it is just there. */
 .palette {
-  border: 0; padding: 0; margin: 13vh auto 0; width: min(580px, 92vw); background: var(--pop); color: var(--ink); border-radius: 12px;
+  border: 0; padding: 0; margin: 13vh auto 0; width: min(580px, 92vw); background: var(--pop); color: var(--ink); --hover: var(--pop-hover); border-radius: 12px;
   box-shadow: var(--pop-shadow); overflow: hidden;
 }
 .palette::backdrop { background: rgb(10 11 13 / .22); }

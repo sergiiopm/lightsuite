@@ -27,7 +27,7 @@ kbd { font: 500 11px/1 var(--ui); color: var(--ink-3); }
 /* Popovers fade, faster on the way out. */
 .ui-pop {
   position: fixed; inset: auto; margin: 0; border: 0; padding: 5px; min-width: 200px; max-width: calc(100vw - 16px); overflow: auto;
-  overscroll-behavior: contain; scrollbar-width: thin; background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); border-radius: 9px;
+  overscroll-behavior: contain; scrollbar-width: thin; background: var(--pop); color: var(--ink); --hover: var(--pop-hover); box-shadow: var(--pop-shadow); border-radius: 9px;
   opacity: 0; transition: opacity 80ms var(--ease-out), overlay 80ms allow-discrete, display 80ms allow-discrete;
 }
 .ui-pop:popover-open { opacity: 1; transition-duration: 120ms; }
@@ -50,7 +50,7 @@ kbd { font: 500 11px/1 var(--ui); color: var(--ink-3); }
 .ui-tip kbd { margin-left: 9px; color: inherit; opacity: .65; }
 
 .ui-dialog {
-  border: 0; padding: 0; margin: auto; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px); background: var(--pop); color: var(--ink);
+  border: 0; padding: 0; margin: auto; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px); background: var(--pop); color: var(--ink); --hover: var(--pop-hover);
   border-radius: 12px; box-shadow: var(--pop-shadow); overflow: visible; opacity: 1; transition: opacity 140ms var(--ease-out);
 }
 .ui-dialog::backdrop { background: rgb(10 11 13 / .28); transition: opacity 140ms var(--ease-out); }
@@ -85,7 +85,7 @@ textarea.ui-input { height: auto; padding-block: 7px; resize: vertical; line-hei
 .ui-select { appearance: base-select; display: inline-flex; align-items: center; cursor: pointer; }
 .ui-select::picker-icon { content: ""; width: 7px; height: 4px; background: currentColor; opacity: .55; clip-path: polygon(0 0, 100% 0, 50% 100%); align-self: center; }
 .ui-select::picker(select) {
-  appearance: base-select; border: 0; padding: 5px; margin-top: 4px; border-radius: 9px; background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow);
+  appearance: base-select; border: 0; padding: 5px; margin-top: 4px; border-radius: 9px; background: var(--pop); color: var(--ink); --hover: var(--pop-hover); box-shadow: var(--pop-shadow);
   font: 500 13px/1.4 var(--ui); scrollbar-width: thin;
 }
 .ui-select option { min-height: 32px; padding: 0 9px; border-radius: 5px; gap: 8px; }

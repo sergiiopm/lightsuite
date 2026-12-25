@@ -12,7 +12,7 @@ await mkdir(folder, { recursive: true });
 
 type Scene = { open: string[]; act?(page: Page): Promise<unknown> };
 const scenes: Record<string, Scene> = {
-  text: { open: ["52-long-report-es.docx", "50-contract-es.docx", "51-proposal-en.docx"], act: async (page) => { await page.locator(".tab").first().click(); await page.locator(".outline button").nth(2).click({ timeout: 1500 }); } },
+  text: { open: ["52-long-report-es.docx", "50-contract-es.docx", "51-proposal-en.docx"], act: async (page) => { await page.locator(".tab").first().click(); if (page.viewportSize()!.width >= 1100) await page.locator(".outline button").nth(2).click({ timeout: 1500 }); } },
   table: { open: ["12-tables-basic-en.docx"], act: (page) => page.locator(".dl-doc td").nth(4).click() },
   image: { open: ["17-images-inline-es.docx"], act: (page) => page.locator(".dl-doc .dl-image-box").first().click() },
   comments: { open: ["30-comments-threads-en.docx"], act: (page) => page.locator(".dl-doc .dl-comment").first().click() },
