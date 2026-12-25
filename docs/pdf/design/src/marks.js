@@ -4,7 +4,7 @@
 const BRAND = {
   names: [
     { id: "prooflight", name: "Prooflight", idea: "Proof es la prueba de imprenta, la versión que ya no cambia. También es una prueba, como un contrato firmado.",
-      found: "Dos proyectos muy pequeños en GitHub que hacen otra cosa. Ninguna app en las tiendas. El dominio .com está en venta." },
+      found: "Tres proyectos muy pequeños en GitHub que hacen otra cosa. Ninguna app en las tiendas. El dominio .com está cogido." },
     { id: "foliolight", name: "Foliolight", idea: "El folio de toda la vida. Es el único que se entiende igual en español y en inglés.",
       found: "Hay un proyecto en GitHub con ese nombre desde noviembre, y también es un visor de documentos. El dominio .com está cogido." },
     { id: "stamplight", name: "Stamplight", idea: "Stamp es el sello que se pone en un papel cuando está terminado.",
