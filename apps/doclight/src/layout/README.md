@@ -61,6 +61,7 @@ Headers, footers and notes have no columns and still use floats (`story-objects.
 - Objects are placed one by one, in the order of the text, where the text is without them, and stay there when it moves.
 - One with text around it that does not fit under its paragraph takes its line to the next column or page. One with text
   above and below, at an edge of its column, goes alone to the next column.
+- Whether an object fits is measured from the top of its paragraph, also when its line goes under it.
 - A line where no word fits goes under the object. A strip narrower than a quarter of an inch stays empty.
 - Tight wrapping follows the outline of the object.
 

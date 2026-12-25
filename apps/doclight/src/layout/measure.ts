@@ -66,6 +66,9 @@ function holdsObjects(node: PmNode): boolean {
   return found;
 }
 
+/** Their elements. */
+const OBJECTS = ".dl-image-box,.dl-shape,.dl-raw-object,.dl-drawn,.dl-math";
+
 /** Without anything that takes room in a line. */
 function isBare(node: PmNode): boolean {
   let bare = true;
@@ -453,16 +456,15 @@ export class Measurer {
         if (rect.height > 0) rects.push({ top: read(rect.top), bottom: read(rect.bottom) });
       }
     };
-    if (box.anchors.length) {
-      // Objects out of the flow do not make lines.
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_ALL, (candidate) =>
-        candidate instanceof Element && candidate.classList.contains("dl-anchored")
-          ? NodeFilter.FILTER_REJECT
-          : candidate.firstChild ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT);
-      while (walker.nextNode()) {
-        range.selectNode(walker.currentNode);
+    if (box.anchors.length || holdsObjects(box.node)) {
+      // One by one: what is around several objects is only as tall as its letters. Those out of the flow do not make lines.
+      const visit = (node: Node) => {
+        if (node instanceof Element && node.classList.contains("dl-anchored")) return;
+        if (node.firstChild && !(node instanceof Element && node.matches(OBJECTS))) return node.childNodes.forEach(visit);
+        range.selectNode(node);
         collect();
-      }
+      };
+      el.childNodes.forEach(visit);
     } else {
       range.selectNodeContents(el);
       collect();

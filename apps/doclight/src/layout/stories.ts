@@ -1,10 +1,10 @@
 /** Headers, footers and notes: rendered from their JSON, measured once per width, cloned per page. */
 import { DOMSerializer, Node as PmNode, type Schema } from "@tiptap/pm/model";
-import { picturesIn } from "@/editor/core/views/drawing";
+import { DRAWN, picturesIn } from "@/editor/core/views/drawing";
 import type { NodeJson, ParagraphProps } from "@/model/document";
 import { groupLines } from "./measure";
 import type { NoteInfo } from "./notes";
-import type { PageGeometry } from "./geometry";
+import { formatPageNumber, type PageGeometry } from "./geometry";
 import { isPicture } from "./decorations";
 import { markFrame, markObject, placeStoryObjects, type StoryPlace } from "./story-objects";
 import { layoutTabs, markTabs, pairParagraphs } from "./story-tabs";
@@ -36,7 +36,25 @@ export interface ObjectSource {
   loaded(): void;
 }
 
-export interface PageValues { page: string; pages: string }
+export interface PageValues {
+  page: string;
+  pages: string;
+  /** What only drawings show, as numbers. */
+  numbers?: Record<"PAGE" | "NUMPAGES" | "SECTION" | "SECTIONPAGES", number>;
+}
+
+const FORMATS: Record<string, string> = {
+  roman: "lowerRoman", ROMAN: "upperRoman", alphabetic: "lowerLetter", ALPHABETIC: "upperLetter", arabic: "decimal", arabicdash: "numberInDash",
+};
+/** The value of a field from its instruction, such as `PAGE \* roman`. Null for one that is not of pages. */
+function fieldText(instruction: string, { page, numbers }: PageValues): string | null {
+  const name = /^\s*(\w+)/.exec(instruction)?.[1].toUpperCase();
+  const value = numbers?.[name as keyof typeof numbers];
+  if (value === undefined) return null;
+  const formats = [...instruction.matchAll(/\\\*\s*(\w+)/g)].map(([, format]) => FORMATS[format] ?? FORMATS[format.toLowerCase()]);
+  const format = formats.find(Boolean);
+  return format || name !== "PAGE" ? formatPageNumber(value, format) : page;
+}
 
 export function fillFields(root: HTMLElement, values: PageValues): void {
   for (const field of root.querySelectorAll<HTMLElement>(".dl-field[data-kind=page],.dl-field[data-kind=numPages]")) {
@@ -48,6 +66,12 @@ export function fillFields(root: HTMLElement, values: PageValues): void {
       if (el !== target && !el.contains(target)) el.remove();
     });
     target.textContent = text;
+  }
+  for (const { shadowRoot } of [root, ...root.querySelectorAll(`.${DRAWN}`)]) {
+    for (const field of shadowRoot?.querySelectorAll<HTMLElement>("[data-field]") ?? []) {
+      const text = fieldText(field.dataset.field!, values);
+      if (text !== null) field.textContent = text;
+    }
   }
 }
 

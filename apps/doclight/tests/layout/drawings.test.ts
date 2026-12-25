@@ -45,6 +45,7 @@ describe("drawings of kept objects", () => {
     ["in the line", "content.doc(content.p([content.text('a'), objects[0], content.text('b')]))", INLINE],
     ["floating, with text around", "content.doc(content.p([objects[0], content.text('word '.repeat(200))]), ...content.lines(3))", FLOATING],
     ["alone in its paragraph", "content.doc(content.p([objects[0]]), ...content.lines(3))", INLINE],
+    ["with text of its own", "(objects[0].attrs.text = 'inside', content.doc(content.p([content.text('a'), objects[0], content.text('b')])))", INLINE.replace("</wp:inline>", '<w:sym w:char="F0FC"/></wp:inline>')],
   ])("%s, in the size of the document, the same early or late", async (_name, make, xml) => {
     await open(make, [raw(xml)]);
     expect(await boxes(TEXT)).toEqual([DRAWN]);
@@ -81,6 +82,26 @@ describe("drawings of kept objects", () => {
     };
     const [left, text, below] = await at("");
     expect(await at('<wp:effectExtent l="38100" t="95250" r="47625" b="190500"/>')).toEqual([left + 4, text + 9, below + 30]);
+  });
+
+  it.each(["a drawing", "a picture"])("goes whole to the next page, with others like %s in its paragraph", async (kind) => {
+    const object = kind === "a drawing" ? raw(INLINE.replace(EXTENT, '<wp:extent cx="3810000" cy="3810000"/>')) : { type: "image", attrs: { mediaId: "none", width: 3810000, height: 3810000 } };
+    // Too wide to share a line, and only two fit in a page. What is around the three is only as tall as its letters.
+    await open("content.doc(content.p([objects[0], objects[0], objects[0]]))", [{ ...object, marks: [{ type: "bold" }] }]);
+    const place = await page().evaluate((text) => {
+      const sheets = [...document.querySelectorAll(".dl-sheet")].map((sheet) => sheet.getBoundingClientRect());
+      return [...document.querySelectorAll(`${text} :is(.dl-drawn, .dl-image-box)`)].map((item) => {
+        const { top, bottom } = item.getBoundingClientRect();
+        return sheets.findIndex((sheet) => top > sheet.top && bottom < sheet.bottom);
+      });
+    }, TEXT);
+    expect(place).toEqual([0, 0, 1]);
+  });
+
+  it("above and below the text, stays in the page where it fits when its paragraph has nothing else", async () => {
+    const xml = FLOATING.replace(EXTENT, '<wp:extent cx="3810000" cy="4762500"/>').replace('<wp:wrapSquare wrapText="bothSides"/>', "<wp:wrapTopAndBottom/>");
+    await open("content.doc(...content.lines(5), content.p([objects[0]]), ...content.lines(3))", [raw(xml)]);
+    expect(await page().evaluate(() => harness.layout.info.pageCount)).toBe(1);
   });
 
   it("in a cell", async () => {
@@ -125,6 +146,42 @@ describe("drawings of kept objects", () => {
     const make = "(parts.stories = { h: { kind: 'header', doc: content.doc(content.p([objects[0]])) } }, parts.sections.final = { ...parts.sections.final, headers: { default: 'h' } }, content.doc(content.p('one'), content.p('two', { pageBreakBefore: true })))";
     await open(make, [raw()], { late: true });
     await expect.poll(() => boxes(".dl-page .dl-story")).toEqual([DRAWN, DRAWN]);
+  });
+
+  it("in a footer, says the numbers of each page, also when there are more", async () => {
+    await page().evaluate(async (object) => {
+      const { content } = harness;
+      const field = (code: string) => `<b data-field="${code}">9</b>`;
+      harness.drawing = () => ({
+        html: ["PAGE", "PAGE \\* roman", "PAGE \\* Arabic \\* MERGEFORMAT", "NUMPAGES", "SECTION", "SECTIONPAGES", "AUTHOR"].map(field).join(" "), width: 200, height: 100, lacks: [],
+      });
+      const parts = content.plainParts();
+      parts.stories = { f: { kind: "footer", doc: content.doc(content.p([object as never])) } };
+      const { final } = parts.sections;
+      parts.sections = { first: { ...final, id: "first", footers: { default: "f" } }, final: { ...final, pageNumbers: { format: "upperRoman", start: 4 } } };
+      await harness.open(content.doc(content.p("one"), content.p("two", { pageBreakBefore: true, sectionId: "first" }), content.p("three")), parts);
+      harness.layout.flush();
+    }, raw());
+    const text = (where: string) => page().evaluate((where) => [...document.querySelectorAll(`${where} .dl-drawn`)].map((host) => host.shadowRoot!.querySelector(".dl-in")!.textContent), where);
+    // Only the pages near the window are there.
+    const said = async () => {
+      const found = [];
+      for (let number = 1; number <= await page().evaluate(() => harness.layout.info.pageCount); number += 1) {
+        await page().evaluate((number) => harness.layout.scrollToPage(number), number);
+        found.push(...await text(`.dl-page[data-page="${number}"] .dl-story`));
+      }
+      return found;
+    };
+    expect(await said()).toEqual(["1 i 1 3 1 2 9", "2 ii 2 3 1 2 9", "IV iv 4 3 2 1 9"]);
+    await page().evaluate(() => {
+      harness.view.dispatch(harness.view.state.tr.insertText("word ".repeat(1000), 2));
+      harness.layout.flush();
+    });
+    expect(await said()).toEqual(["1 i 1 4 1 3 9", "2 ii 2 4 1 3 9", "3 iii 3 4 1 3 9", "IV iv 4 4 2 1 9"]);
+    await page().evaluate(() => { void harness.print(); });
+    await page().waitForFunction(() => document.documentElement.dataset.print === "ready");
+    expect(await text("body>:last-child")).toEqual(["1 i 1 4 1 3 9", "2 ii 2 4 1 3 9", "3 iii 3 4 1 3 9", "IV iv 4 4 2 1 9"]);
+    await page().evaluate(() => { harness.endPrint(); delete document.documentElement.dataset.print; });
   });
 
   it("goes to paper, and printing waits for it", async () => {

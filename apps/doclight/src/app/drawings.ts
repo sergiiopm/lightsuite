@@ -11,7 +11,25 @@ import { refresh, type OpenDocument } from "@/app/session";
 import type { Drawing, DrawingSource } from "@/editor/core";
 
 /** What is drawn, by the label that the engine gives. The rest stays as a grey box, and is named before a PDF. */
-const DRAWN: ReadonlySet<string> = new Set(["chart", "smartArt"]);
+const DRAWN: ReadonlySet<string> = new Set(["chart", "smartArt", "group", "canvas"]);
+
+const PAGE_FIELD = /^\s*(?:PAGE|NUMPAGES|SECTIONPAGES|SECTION)\b/i;
+/** With `{ IF { PAGE } = 1 ... }`, a drawing has the result that was last saved, which can be false in a page. */
+function dependsOnPage(xml: string): boolean {
+  // The instructions of the fields that are open, null once their result begins.
+  const open: (string | null)[] = [];
+  for (const [, mark, simple, piece] of xml.matchAll(/<w:fldChar\b[^>]*\bw:fldCharType="(\w+)"|<w:fldSimple\b[^>]*\bw:instr="([^"]*)"|<w:instrText\b[^>]*>([^<]*)/g)) {
+    const last = open.length - 1;
+    if (mark === "begin") open.push("");
+    else if (piece !== undefined && typeof open[last] === "string") open[last] += piece;
+    const own = simple ?? open[last];
+    if (own && PAGE_FIELD.test(own) && open.slice(0, simple === undefined ? last : undefined).some((outer) => outer !== null)) return true;
+    if (mark === "separate") open[last] = null;
+    else if (mark === "end") open.pop();
+  }
+  return false;
+}
+const isDrawn = ({ label, xml }: DrawingSource): boolean => DRAWN.has(label) && !dependsOnPage(xml);
 
 /** While they are drawn, nothing can be added to the document in the backend. */
 const AT_ONCE = 4;
@@ -44,10 +62,10 @@ const of = (target: OpenDocument): Known => {
 const keyOf = ({ xml, links }: DrawingSource) => `${JSON.stringify(links ?? null)}${xml}`;
 
 export function drawingOf(target: OpenDocument, source: DrawingSource, host: HTMLElement): Drawing | null | Promise<Drawing | null> {
-  if (!DRAWN.has(source.label)) return null;
   const { drawings, queue } = of(target);
   const key = keyOf(source);
   const found = drawings.get(key);
+  if (found === undefined && !isDrawn(source)) return null;
   if (found instanceof Promise) queue.find((item) => keyOf(item.source) === key)?.hosts.push(host);
   if (found !== undefined) return found;
   const drawing = new Promise<Drawing | null>((resolve) => queue.push({ source, hosts: [host], isNear: false, resolve }));
@@ -59,7 +77,7 @@ export function drawingOf(target: OpenDocument, source: DrawingSource, host: HTM
 
 /** Only one that is already there. */
 export const drawnIn = (target: OpenDocument) => (source: DrawingSource): Drawing | null => {
-  const found = DRAWN.has(source.label) && known.get(target)?.drawings.get(keyOf(source));
+  const found = known.get(target)?.drawings.get(keyOf(source));
   return !found || found instanceof Promise ? null : found;
 };
 export const fontsMissingIn = (target: OpenDocument): string[] => [...(known.get(target)?.missing ?? [])];

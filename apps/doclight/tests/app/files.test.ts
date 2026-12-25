@@ -187,6 +187,27 @@ it.concurrent("a file that cannot be read again leaves the text open, with what 
   await expect.poll(() => app.text().textContent()).toMatch(/^Sigo /);
 });
 
+it.concurrent("a key that moves the cursor just as the text gets the focus is not undone", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  await page.keyboard.type("Uno dos");
+  await page.keyboard.press("Home");
+  await page.waitForTimeout(300);
+  await app.text().evaluate(async (dom: HTMLElement & { editor?: { view: { focus(): void } } }) => {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    dom.blur();
+    await wait(50);
+    // The browser says that the cursor moved when it has time for it.
+    const late = (event: Event) => event.isTrusted && event.stopImmediatePropagation();
+    window.addEventListener("selectionchange", late, true);
+    dom.editor!.view.focus();
+    getSelection()!.modify("move", "forward", "lineboundary");
+    await wait(60);
+    window.removeEventListener("selectionchange", late, true);
+  });
+  await page.keyboard.type(" tres");
+  await expect.poll(() => app.text().textContent()).toBe("Uno dos tres");
+});
+
 it.concurrent("what is typed while a text file becomes a .docx goes to it", async ({ expect }) => {
   const { page, app, errors } = await openApp(session);
   await page.evaluate(() => {

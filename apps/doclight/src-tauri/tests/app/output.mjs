@@ -59,7 +59,7 @@ async function start(name, bytes) {
 
 let failed = 0;
 for (const [name, objects] of Object.entries({
-  "18-images-floating-en": null, "52-long-report-es": null, "35-shapes-es": "1 grupo de formas y 1 texto de WordArt",
+  "18-images-floating-en": null, "52-long-report-es": null, "35-shapes-es": "1 texto de WordArt",
   "36-smartart-en": null, "37-charts-es": null, "38-ole-en": "1 objeto incrustado", "51-proposal-en": null,
 })) {
   if (!asked(name)) continue;

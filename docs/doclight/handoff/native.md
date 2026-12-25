@@ -22,6 +22,8 @@ npx tauri build --debug --no-bundle  builds in seconds, runs slower
   `HKCU\Software\doclight`. The spelling dictionary of Windows is the only thing they share.
 - `DOCLIGHT_EXE=<path>` runs every test of `tests/app` on another exe, except `native.mjs`, which needs its own page.
   `beta.mjs` also wants `DOCLIGHT_EDITION="Doclight Beta 1.0.0-beta.3"`.
+- **Drawings** (`src/drawings.rs`): `draw_objects` draws a few objects of an open document outside its thread, and `drawing_rules` gives the
+  style and the fonts that all share. Nothing here changes a document.
 - **Fonts of Office** (`src/office_fonts.rs`): the page asks by a number, which only a font found inside the folder has. On each
   request the file must still be there, not be a link, and still be a whole font. A cut font counts as missing, so the notice appears.
   One damaged inside is refused by the browser: the text goes in another font, and no notice says so.
@@ -43,6 +45,7 @@ node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or
 node src-tauri/tests/app/fonts.mjs        Aptos with the fonts of Office, without them and damaged: add --debug
 node src-tauri/tests/app/output.mjs       PDF and printing with far, broken and 200 big pictures, what is not drawn, and the memory: add --debug
 node src-tauri/tests/app/selected.mjs     keys with a chart, a diagram, an embedded file or a block selected: add --debug
+node src-tauri/tests/app/pickers.mjs      font, page and link: they open with the focus where one writes: add --debug
 node src-tauri/tests/app/measure.mjs      memory, time and size of the PDF of an album of 60 photographs, or as many as you say
 node src-tauri/tests/app/marks.mjs        page borders, line numbers and drop caps: add --debug
 node src-tauri/tests/app/start.mjs        time until the window and the text, release build

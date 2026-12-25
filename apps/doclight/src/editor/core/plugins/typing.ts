@@ -92,7 +92,12 @@ export function wordSelectionPlugin(): Plugin {
 export function directTextPlugin(): Plugin {
   return new Plugin({
     props: {
-      handleDOMEvents: { keydown: readSelection, keypress: readSelection },
+      handleDOMEvents: {
+        keydown: readSelection, keypress: readSelection,
+        // ProseMirror writes its selection again 20 ms after the focus. The browser says late that a key moved the cursor,
+        // so an End pressed just as a document opens was undone. This one, asked for before, goes first and reads it.
+        focus: (view) => void setTimeout(() => { if (!view.isDestroyed && view.hasFocus()) readSelection(view); }, 20),
+      },
       handleKeyPress(view, event) {
         const text = String.fromCharCode(event.charCode);
         const { selection } = view.state;

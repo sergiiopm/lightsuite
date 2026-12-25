@@ -79,7 +79,7 @@ export class RawView implements NodeView {
     this.dom.contentEditable = "false";
     if (!this.dom.classList.contains("dl-raw-object")) return;
     this.dom.role = "img";
-    this.dom.ariaLabel = describedIn(xml) || name;
+    this.dom.ariaLabel = describedIn(xml) || [name, text.trim()].filter(Boolean).join(", ");
     if (!resolve) return;
     const extent = /<wp:extent\b[^>]*>/.exec(xml)?.[0] ?? "";
     const side = (name: string) => Number(new RegExp(`\\s${name}="(\\d+)"`).exec(extent)?.[1] ?? 0) / EMU_PER_PX;
