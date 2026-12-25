@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -30,14 +29,6 @@ export const alive = (pid) => {
   }
 };
 
-const freePort = async () => {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-};
-
 /** A place for one run: `file(name)` for its documents, `data` for what the app keeps. */
 export async function place(exe = app) {
   const folder = await mkdtemp(path.join(tmpdir(), "slidelight-app-"));
@@ -45,8 +36,10 @@ export async function place(exe = app) {
   await mkdir(data);
 
   async function start(files = [], { lang = "es-ES", ...more } = {}, program = exe) {
-    const port = await freePort();
-    const env = { ...process.env, SLIDELIGHT_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=${lang}`, ...more };
+    // WebView2 picks the port and writes it in its own folder, so tests side by side never share a window.
+    const active = path.join(data, "EBWebView/DevToolsActivePort");
+    await rm(active, { force: true });
+    const env = { ...process.env, SLIDELIGHT_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=0 --lang=${lang}`, ...more };
     const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [program, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
     const exited = once(host, "exit");
     const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
@@ -60,7 +53,8 @@ export async function place(exe = app) {
     const connect = async () => {
       browser = undefined;
       for (let i = 0; !browser?.contexts()[0]?.pages()[0]; i++) {
-        browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
+        const port = Number((await readFile(active, "utf8").catch(() => "")).split("\n")[0]);
+        if (port) browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
         if (i > 200) {
           host.stdin.end();
           assert.fail("the app did not start");
@@ -75,12 +69,14 @@ export async function place(exe = app) {
     const stop = async () => {
       host.stdin.end();
       await exited;
+      // On a busy PC it can take long to notice that the app is gone.
+      await browser.newBrowserCDPSession().then((session) => session.send("Browser.close")).catch(() => {});
       await browser.close().catch(() => {});
       // A browser that is still ending would refuse the next one, whose port is another.
       const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
       await until(free, "WebView2 did not end");
     };
-    return { pid, launched, port, ask, page, connect, stop };
+    return { pid, launched, ask, page, connect, stop };
   }
 
   const clean = () => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
@@ -133,7 +129,7 @@ export function hands(t) {
     tabs: () => page.evaluate(() => [...document.querySelectorAll(".tab")].map((tab) => `${tab.ariaSelected === "true" ? "*" : ""}${tab.querySelector(".tab-name").textContent}${tab.querySelector(".tab-dot") ? " +" : ""}`).join(" | ")),
     tabsAre: (expected) => says(() => page.evaluate(() => [...document.querySelectorAll(".tab")].map((tab) => `${tab.ariaSelected === "true" ? "*" : ""}${tab.querySelector(".tab-name").textContent}${tab.querySelector(".tab-dot") ? " +" : ""}`).join(" | ")), expected),
     choose: (label) => page.click(`.ui-dialog .ui-button:text-is("${label}")`),
-    answer: (file) => until(async () => (await t.ask(`answer ${file}`)) === "ok", "no file dialog"),
+    answer: (file) => until(async () => (await t.ask(`answer ${file}`)) === "ok", "no file dialog").catch(async (error) => { throw new Error(`${error.message}, only ${await t.ask("windows")}`); }),
     clean: () => until(async () => !(await page.evaluate(() => document.querySelector(".tab[aria-selected=true] .tab-dot"))) , "still unsaved"),
   };
 }

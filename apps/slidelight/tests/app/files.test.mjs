@@ -1,6 +1,6 @@
 /** Decks made by others, tabs, closing, recovery and changes from outside. */
 import assert from "node:assert/strict";
-import { copyFile, readFile, utimes, writeFile } from "node:fs/promises";
+import { copyFile, readdir, readFile, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { decks, hands, place, parts, readDeck, run, until } from "./harness.mjs";
 
@@ -84,6 +84,11 @@ export const failed = await run("files", {
     await until(async () => (await t.status()) === `Diapositiva 3 de ${total}`, `not deleted: ${await t.status()}`);
     await t.press("ArrowUp");
     await until(async () => (await t.status()) === `Diapositiva 2 de ${total}`, "the arrow did nothing");
+    // Without waiting for one before the next.
+    await t.press("Control+d", "Alt+ArrowUp", "Alt+ArrowUp", "Delete");
+    await until(async () => (await t.status()) === `Diapositiva 1 de ${total}`, `not in order: ${await t.status()}`);
+    await t.press("Control+z", "Control+z", "Control+z", "Control+z");
+    await until(async () => (await t.status()) === `Diapositiva 2 de ${total}`, `not undone: ${await t.status()}`);
   },
   async "keys typed right after Ctrl+N go to the new deck"(t) {
     await t.press("Control+n");
@@ -123,7 +128,9 @@ export const failed = await run("files", {
     await t.type("Sin guardar");
     await t.press("Enter");
     await t.type("a medias");
-    await t.page.waitForTimeout(4500);
+    // The copy is written 3 s after the last letter; it is there when its description is, and holds the last words.
+    await t.page.waitForTimeout(3500);
+    await until(async () => (await readdir(path.join(p.data, "recovery")).catch(() => [])).filter((name) => name.endsWith(".json")).length === 2, "no recovery copies");
     process.kill(t.pid);
     await t.stop();
     const next = await start();
@@ -142,6 +149,7 @@ export const failed = await run("files", {
     await t.page.waitForTimeout(200);
     await t.choose("No guardar");
     await until(() => { try { process.kill(t.pid, 0); return false; } catch { return true; } }, "the window did not close");
+    await t.stop();
     const next = await start();
     assert.equal(await next.page.locator(".ui-dialog").count(), 0, "it offers what was discarded");
     return next;

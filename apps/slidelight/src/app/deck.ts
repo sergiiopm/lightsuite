@@ -227,6 +227,8 @@ export class Deck {
   /** A change that is not of the text of the script. */
   async edit(edit: Edit, merge = false): Promise<boolean> {
     if (edit.type !== "text" && edit.type !== "notes") this.commit();
+    // The next key may be about the order of the slides, which is not known until this is done.
+    const release = ["order", "duplicate", "delete"].includes(edit.type) ? holdKeys() : null;
     try {
       await this.run(async () => {
         await this.send();
@@ -240,6 +242,8 @@ export class Deck {
     } catch (error) {
       this.failed(error);
       return false;
+    } finally {
+      release?.(true);
     }
   }
   /** Keys wait, because the text they are for may be about to change. */

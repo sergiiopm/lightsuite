@@ -85,6 +85,14 @@ function thingsOf(host: ScriptHost, { id, things }: SlideInfo): HTMLElement {
   return row;
 }
 
+function tooMuch(): HTMLElement {
+  const text = document.createElement("div");
+  text.className = "full";
+  text.contentEditable = "false";
+  text.textContent = t("script.full");
+  return text;
+}
+
 function decorate(host: ScriptHost, state: EditorState): DecorationSet {
   const found: Decoration[] = [];
   const current = slideAt(state.selection.$head).pos;
@@ -98,6 +106,7 @@ function decorate(host: ScriptHost, state: EditorState): DecorationSet {
     const note = node.lastChild!;
     const noteAt = pos + node.nodeSize - 1 - note.nodeSize;
     if (!note.content.size) found.push(Decoration.node(noteAt, noteAt + note.nodeSize, { class: "nil" }));
+    if (full) found.push(Decoration.widget(pos + node.nodeSize - 1, tooMuch, { side: 1, ignoreSelection: true, key: `full-${id}` }));
     const info = host.slide(id);
     if (info?.things.length) {
       found.push(Decoration.widget(noteAt, () => thingsOf(host, info), { side: -1, ignoreSelection: true, key: `things-${id}-${info.things.map((thing) => `${thing.id}.${thing.nth}.${thing.name}`).join()}` }));
@@ -167,6 +176,12 @@ export class ScriptEditor {
         if (transaction.selectionSet || transaction.docChanged) host.moved();
       },
     });
+    // With another size of the window the caret is still in sight.
+    let size = 0;
+    new ResizeObserver(([{ contentRect: { width, height } }]) => {
+      if (size && width * height && size !== width * height) this.view.dispatch(this.view.state.tr.scrollIntoView().setMeta(FROM_ENGINE, true));
+      size = width * height;
+    }).observe(this.element);
   }
 
   /** Runs a command of the script and leaves the caret there. */

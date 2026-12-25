@@ -45,8 +45,7 @@ body { user-select: none; }
 .ti.nil::before { content: var(--say-title); }
 .no.nil::before { content: var(--say-note); }
 .blk:not(.cur) > .no.nil { display: none; }
-.blk.over > .no::after { content: var(--say-full); display: block; margin: 10px 0 0 -14px; padding-left: 11px; border-left: 3px solid var(--ink); color: var(--ink); font-size: 12.5px; user-select: none; }
-.blk.over:not(.cur) > .no.nil { display: block; border: 0; } .blk.over:not(.cur) > .no.nil::before { content: none; }
+.full { position: sticky !important; bottom: 0; margin-top: 8px !important; padding: 8px 0 8px 11px; border-left: 3px solid var(--ink); background: var(--paper); font: 500 12.5px/1.5 var(--ui); user-select: none; cursor: default; }
 .things { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 4px 0 0 -7px !important; user-select: none; }
 .things button {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; max-width: 100%; padding: 0 7px; border: 0; border-radius: 5px; background: none; color: var(--ink-2);

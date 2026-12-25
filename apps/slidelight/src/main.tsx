@@ -15,7 +15,6 @@ import "~/index.css";
 
 document.documentElement.lang = getLanguage();
 for (const key of ["title", "note"] as const) document.documentElement.style.setProperty(`--say-${key}`, JSON.stringify(t(`script.${key}`)));
-document.documentElement.style.setProperty("--say-full", JSON.stringify(t("script.full")));
 followTheme();
 void prepare();
 flushSync(() => createRoot(document.getElementById("root")!).render(<App />));

@@ -1,12 +1,12 @@
 /** Presenting, the palette, the theme and the areas. `--shots <folder>` also leaves pictures of the window. */
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { decks, hands, place, run, until } from "./harness.mjs";
 
 const at = process.argv.indexOf("--shots");
 const shots = at > 0 ? path.resolve(process.argv[at + 1]) : null;
-if (shots) await mkdir(shots, { recursive: true });
+if (shots) await mkdir(shots, { recursive: true }).then(() => rm(path.join(shots, "guion.pptx"), { force: true }));
 const p = await place();
 const start = async (files, more) => {
   const t = hands(await p.start(files, more));
@@ -74,6 +74,11 @@ export const failed = await run("show", {
     await t.page.click(".blk:nth-child(2) .ti");
     await t.lookIs("columns");
     await shoot(t, "guion");
+  },
+  async "is saved for PowerPoint to look at"(t) {
+    await t.press("Control+s");
+    await t.answer(shots ? path.join(shots, "guion.pptx") : p.file("guion.pptx"));
+    await t.clean();
   },
   async "presents from the start, there and back, and leaves where it was"(t) {
     await t.press("F5");
