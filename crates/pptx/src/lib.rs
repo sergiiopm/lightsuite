@@ -27,6 +27,7 @@ mod session;
 mod shapes;
 mod stream;
 mod table;
+mod tables;
 mod template;
 mod text;
 

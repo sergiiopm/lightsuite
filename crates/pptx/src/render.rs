@@ -97,7 +97,7 @@ impl Deck {
         let tables_part = self.related(&self.main, "tableStyles").unwrap_or_default();
         let tables_text = read(&tables_part)?;
         let tables = parse(&tables_part, &tables_text)?;
-        let known_text = known_tables(&texts[0]);
+        let known_text = crate::tables::named_in(&texts[0]);
         let known = parse("", &known_text)?;
 
         let mut maps = Vec::new();
@@ -176,26 +176,6 @@ impl Deck {
 
 /// How a slide is drawn. The page uses the same text, so what is measured there is what is drawn here.
 pub const STYLE: &str = concat!(include_str!("../../drawing/assets/objects.css"), include_str!("../assets/slide.css"));
-
-/// The styles every Office has, of those that a slide names. Files leave them out sometimes.
-fn known_tables(slide: &str) -> String {
-    const ALL: &str = include_str!("../assets/tableStyles.xml");
-    let mut out = String::from("<a:tblStyleLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">");
-    let mut done: Vec<&str> = Vec::new();
-    for name in slide.split("<a:tableStyleId>").skip(1).filter_map(|t| t.split('<').next()) {
-        let id = name.trim_matches(['{', '}']);
-        if id.len() != 36 || done.contains(&id) {
-            continue;
-        }
-        done.push(id);
-        let Some(line) = ALL.lines().find(|l| l.contains(id)) else { continue };
-        let Some((head, body)) = line.split_once("\">") else { continue };
-        let accent = head.split(id).nth(1).and_then(|t| t.as_bytes().get(1)).map_or(0, |b| b - b'0');
-        let body = body.replace("ACC", &format!("accent{accent}")).replace("SEC", &format!("accent{}", accent + 1));
-        out.push_str(&format!("<a:tblStyle styleId=\"{name}\">{body}"));
-    }
-    out + "</a:tblStyleLst>"
-}
 
 /// Fonts that travel in the file, which nobody reads yet.
 fn embedded(main: &Doc) -> Vec<String> {
