@@ -5,9 +5,9 @@ PowerPoint 16 for Windows is the judge in all of them.
 ## 1. A text that fits as in PowerPoint
 
 **Holds.** Over 90 boxes (4 fonts, 14 to 60 pt, 1 to 10 paragraphs, three line spacings, wide
-and narrow) our page chooses the same step of autofit as PowerPoint in 84, and one step
-away in the other 6. Letters and lines drawn at the same step take the same height within
-2 pt in 75 of 90; the rest wrap one word differently, mostly in Franklin Gothic.
+and narrow) our page chooses the same step of autofit as PowerPoint in 85, and one step
+away in the other 5. Letters and lines drawn at the same step take the same height within
+2 pt in 78 of 90; the rest wrap one word differently, mostly in Franklin Gothic.
 
 What PowerPoint does, and `apps/slidelight/src/stage/fit.ts` with it:
 
@@ -22,3 +22,41 @@ we save is what is seen there.
 
     cd tools/pptx-qa && python hidden.py fit.py make 90      # about 1 min
     cd apps/slidelight && node tests/fit/compare.mjs         # 20 s
+
+## 2. Compositions that PowerPoint edits as its own
+
+**Holds.** The deck of `pptx-spike sample` has the four compositions as six real layouts.
+PowerPoint opens it without repair, and there we typed in a title and in a list, added a slide from
+"3 columnas" and filled its four placeholders, gave another layout to a slide of ours, moved
+a box, and saved. Reopened here, every slide reads right, the new one included, and the tag
+that says "this deck has a script" is still there.
+
+- A composition is known by the numbers of its placeholders, not by its name. A layout from
+  elsewhere has none, and its slide keeps its boxes.
+- A figure ("42 stalls open" with a big 42) is one paragraph: the number has its own size and a
+  line break takes the place of the space. PowerPoint keeps it when the layout changes.
+- Theme fonts are Franklin Gothic Medium and Arial, which come with every Windows. Chromium needs
+  `local()` for the first: by family it takes a heavier one.
+
+    cd tools/pptx-qa && mkdir -p .work/compose
+    ../../crates/pptx/target/release/pptx-spike sample .work/compose/ours.pptx
+    python hidden.py compose.py                                      # 15 s
+    ../../crates/pptx/target/release/pptx-spike read .work/compose/theirs.pptx
+    cd ../../apps/slidelight && node tests/fit/side.mjs              # ours next to PowerPoint's
+
+## 3. Script and shapes in step
+
+**Holds**, because there is nothing to keep in step: the package is the only copy and the script is
+read from it. `crates/pptx/tests/session.rs` covers it through the calls the app makes:
+
+- Lines, lists and notes come back the same after saving and reopening, and the bytes too.
+- On a slide arranged by hand each line stays in its box, a new one joins the box of the line above,
+  and an emptied box stays in its place, also after reopening.
+- A line moved to another slide takes its formatting along, but not its links.
+- One undo covers script, slides, notes and caret; undoing everything gives the first bytes back.
+
+What is not saved, on purpose:
+
+- Whether a slide was "automatic". On opening, one arranged as its text asks is taken as such. So a
+  composition chosen by hand that is also the one the text asks for follows the text again.
+- Empty lines of the script. They exist while they are being written.

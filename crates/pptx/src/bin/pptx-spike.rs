@@ -1,5 +1,7 @@
 //! `pptx-spike list deck.pptx`
 //! `pptx-spike script deck.pptx`, the deck as an outline with a verdict per slide
+//! `pptx-spike sample out.pptx`, a deck written here with every composition
+//! `pptx-spike read deck.pptx`, what the script of the app shows of a deck
 //! `pptx-spike render deck.pptx <folder>`
 //! `pptx-spike edit deck.pptx out.pptx <edit>...`, slides counted from 1:
 //! `text:<slide>:<shape id>:<new text>` (`\n` paragraph, `\v` break),
@@ -18,6 +20,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
         ["list", file] => list(file),
+        ["sample", out] => sample(out),
+        ["read", file] => read(file),
         ["script", file] => script(file),
         ["render", file, folder] => render(file, Path::new(folder)),
         ["edit", file, out, ref edits @ ..] => {
@@ -29,6 +33,59 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => Err("usage: pptx-spike list|render|edit, see the source".into()),
     }
+}
+
+/// `- ` opens a bullet, `1. ` a number and `*` a line in bold.
+fn sample(out: &str) -> Result<(), Box<dyn Error>> {
+    let slides: [(&str, &[&str], &str); 7] = [
+        ("El mercado abre por la tarde", &["Propuesta de reforma para el mercado de Abastos de Villaluz"], "Buenas tardes.\nEn dieciocho minutos os enseño cómo."),
+        ("A las dos, la plaza se vacía", &["31 grados en la plaza a las tres de la tarde", "0 sitios donde sentarse a comer", "9 puestos quieren abrir después de comer"], "No es falta de clientes."),
+        ("Una luz que cae donde se compra", &["38 % menos consumo eléctrico que hoy, según el estudio de octubre"], ""),
+        ("Lo que hace falta para abrir en mayo", &["*Antes del 15 de enero tiene que estar firmado el visto bueno del ayuntamiento", "- Acceso a la azotea desde el 25 de enero", "- Un punto de agua en la plaza", "1. La lista de puestos que quieren mesa", "1. El permiso de ocupación", "Lo demás puede esperar a febrero sin que se retrase nada de la obra"], ""),
+        ("Dos turnos", &["Mañana", "- De siete a dos", "- Todos los puestos", "Tarde", "- De cinco a nueve", "- Nueve puestos"], ""),
+        ("Cuatro barrios", &["1.200 vecinos en el centro", "840 vecinos en el puerto", "310 vecinos en la estación", "95 vecinos en la huerta"], ""),
+        ("Catorce semanas de obra, de lunes a jueves, sin que los puestos pierdan una sola mañana de venta", &["Los puestos no pierden ninguna mañana de venta porque la obra empieza a las tres, cuando el mercado ya está recogido, y termina a las nueve de la noche", "La cubierta se cambia por mitades y cada mitad queda cerrada antes del viernes, que es cuando llega la mercancía del fin de semana y hacen falta todos los pasillos", "La marquesina se monta en el taller y llega entera, así que la plaza solo se corta dos tardes, y el autobús sigue parando en el mismo sitio de siempre", "La iluminación va al final, puesto a puesto, y cada uno elige qué tarde le viene mejor entre las tres que se le proponen con dos semanas de antelación"], ""),
+    ];
+    let mut s = pptx::Session::new("es-ES")?;
+    let mut line = 0;
+    let all = slides.iter().enumerate().map(|(i, (title, lines, notes))| pptx::Written {
+        id: 256 + i as u32,
+        title: vec![pptx::Run { text: title.to_string(), bold: false, italic: false }],
+        lines: lines
+            .iter()
+            .map(|t| {
+                line += 1;
+                let (list, t) = match (t.strip_prefix("- "), t.strip_prefix("1. ")) {
+                    (Some(t), _) => (pptx::List::Bullet, t),
+                    (_, Some(t)) => (pptx::List::Number, t),
+                    _ => (pptx::List::None, *t),
+                };
+                let bold = t.starts_with('*');
+                pptx::ScriptLine { id: line, runs: vec![pptx::Run { text: t.trim_start_matches('*').into(), bold, italic: false }], list, level: 0 }
+            })
+            .collect(),
+        notes: notes.to_string(),
+    });
+    let slides: Vec<_> = all.collect();
+    let order = Some(slides.iter().map(|s| s.id).collect());
+    s.apply(pptx::Edit::Script { order, slides }, false, None, None)?;
+    Ok(fs::write(out, s.bytes()?)?)
+}
+
+fn read(file: &str) -> Result<(), Box<dyn Error>> {
+    let mut s = pptx::Session::open(fs::read(file)?)?;
+    println!("script: {}", s.scripted());
+    for v in s.everything()?.slides {
+        let r = v.reading;
+        let text = |runs: &[pptx::Run]| runs.iter().map(|r| if r.bold { format!("*{}*", r.text) } else { r.text.clone() }).collect::<String>();
+        println!("{} {:?}{}{} {}", v.id, r.composition, if v.auto { " auto" } else { "" }, if r.by_hand { " by hand" } else { "" }, text(&r.title));
+        r.lines.iter().for_each(|l| println!("  {:?} {} {}", l.list, l.level, text(&l.runs)));
+        r.things.iter().for_each(|t| println!("  [{} {}]", t.kind, t.name));
+        if !r.notes.is_empty() {
+            println!("  > {}", r.notes.replace('\n', " / "));
+        }
+    }
+    Ok(())
 }
 
 fn apply(deck: &mut pptx::Deck, edit: &str) -> Result<(), Box<dyn Error>> {

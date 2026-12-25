@@ -6,7 +6,7 @@ section *, section { box-sizing: content-box; }
 section div.s, section svg { position: absolute; overflow: visible; }
 .t { position: absolute; display: flex; flex-direction: column; box-sizing: border-box !important; --k: 1; --r: 0; --q: .01; }
 .p { position: relative; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 96px; font-kerning: normal; font-variant-ligatures: none; line-height: 0; flex: none;
-  top: calc((var(--l) - var(--r) - 1) * .6em); }
+  top: calc((var(--l) - var(--r) - 1) * .6em * var(--f, 1)); }
 .p, .p span { font-size: calc(round(var(--z) * var(--k), var(--q)) * 1.33333px); }
 .p span, .p.e { line-height: calc((var(--l) - var(--r)) * 1.2); }
 .p.x { top: 0; }

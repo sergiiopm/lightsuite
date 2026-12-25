@@ -111,7 +111,7 @@ impl Deck {
     /// A slide as a page of its own.
     pub fn render(&self, index: usize) -> Result<Rendered> {
         let (section, media) = self.draw(index, None)?;
-        let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
+        let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{FACES}body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
         let media = media.into_iter().filter_map(|(part, name)| Some((name, self.bytes(&part).ok()??))).collect();
         Ok(Rendered { html, media })
     }
@@ -176,7 +176,10 @@ impl Deck {
     }
 }
 
-/// The page uses the same file, so what is measured there is what is drawn here.
+/// The family alone gives Chromium a heavier member of Franklin Gothic. Faces have to be declared in the page.
+pub const FACES: &str = "@font-face{font-family:'Franklin Gothic Medium';src:local('Franklin Gothic Medium')}";
+
+/// How a slide is drawn. The page uses the same file, so what is measured there is what is drawn here.
 pub const STYLE: &str = include_str!("../assets/slide.css");
 
 fn px(v: f64) -> String {
@@ -814,6 +817,7 @@ impl<'a> Ctx<'a> {
             }
             let mut spans = String::new();
             let mut first: Option<Run> = None;
+            let mut small = f64::INFINITY;
             for r in d.elements(p) {
                 let text = match d.local(r) {
                     "r" => child(d, r, "t").map(|t| d.text_of(t).into_owned()).unwrap_or_default(),
@@ -832,6 +836,7 @@ impl<'a> Ctx<'a> {
                 }
                 any |= !text.trim().is_empty();
                 spans.push_str(&format!("<span style=\"{}\">{}</span>", run_css(&run), escape_text(&text)));
+                small = small.min(run.size);
                 first.get_or_insert(run);
             }
             let empty = first.is_none();
@@ -874,8 +879,12 @@ impl<'a> Ctx<'a> {
                     escape_text(&mark)
                 );
             }
+            // The paragraph takes the smallest size, or its larger letters would push every line apart.
+            let ratio = if empty { 1.0 } else { first.size / small };
+            let mut own = first.clone();
+            own.size /= ratio;
             // Spacing in points shrinks with the letters; a percent is of the letters already.
-            let gap = |v: f64| if v >= 0.0 { format!("{:.3}em", v * 1.2) } else { format!("calc({:.3}px*var(--k,1))", -v * 4.0 / 3.0) };
+            let gap = |v: f64| if v >= 0.0 { format!("{:.3}em", v * 1.2 * ratio) } else { format!("calc({:.3}px*var(--k,1))", -v * 4.0 / 3.0) };
             let before = if i == 0 { "0".into() } else { gap(para.before) };
             let class = match (para.line > 0.0, empty) {
                 (true, false) => "p",
@@ -890,8 +899,8 @@ impl<'a> Ctx<'a> {
                 _ => "left",
             };
             out.push_str(&format!(
-                "<div class=\"{class}\" style=\"--l:{:.4};margin:{before} 0 {} {}px;text-indent:{}px;text-align:{align};{}\">{bullet}{spans}{}</div>",
-                para.line.abs(), gap(para.after), px(para.left), px(para.indent), run_css(&first), if empty { "\u{200b}" } else { "" }
+                "<div class=\"{class}\" style=\"--l:{:.4};{}margin:{before} 0 {} {}px;text-indent:{}px;text-align:{align};{}\">{bullet}{spans}{}</div>",
+                para.line.abs(), if ratio == 1.0 { String::new() } else { format!("--f:{ratio:.4};") }, gap(para.after), px(para.left), px(para.indent), run_css(&own), if empty { "\u{200b}" } else { "" }
             ));
         }
         if any {

@@ -256,7 +256,7 @@ impl Deck {
         self.set_text(index, key, &lines.join("\n"))
     }
 
-    fn notes(&self, slide: &str) -> Result<String> {
+    pub(crate) fn notes(&self, slide: &str) -> Result<String> {
         let Some(part) = self.related(slide, "notesSlide") else { return Ok(String::new()) };
         let text = self.text(&part)?;
         let doc = parse(&part, &text)?;
