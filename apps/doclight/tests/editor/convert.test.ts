@@ -6,7 +6,7 @@ import {
   ommlToMathml, serializeSlice, setPart, textToDocument, type Converted,
 } from "@/editor/core";
 import type { NodeJson } from "@/model/document";
-import { rtfPictures, withRtfPictures } from "@/editor/core/convert/word-html";
+import { lastRtfParagraph, rtfPictures, withLastParagraph, withRtfPictures } from "@/editor/core/convert/word-html";
 import { Harness, doc, p, t } from "./helpers";
 
 const check = (converted: Converted) => {
@@ -163,6 +163,48 @@ describe("what Word adds to its HTML", () => {
     expect(content[1].content![0].marks).toBeUndefined();
     expect(content[2].attrs).toEqual({ styleId: "TOC2" });
     expect(content[2].content!.map((node) => node.marks!.map((mark) => mark.type))).toEqual([["link", "charStyle"], ["link"], ["link"]]);
+  });
+
+  describe("the last paragraph, which has no mark in the HTML of a whole document", () => {
+    const styles = "{\\stylesheet{\\ql Normal;}{\\s1\\ql \\sbasedon0 heading 1;}{\\s30\\li720 List Paragraph;}{\n\\s37\\ql \\i \n\\styrsid10 caption;}}";
+    const rtf = (...paragraphs: string[]) =>
+      `{\\rtf1{\\fonttbl{\\f3\\froman{\\*\\panose 0505}Symbol;}{\\f46\\fswiss{\\*\\panose 00}Segoe UI Symbol;}}\n${styles}${paragraphs.join("\\par ")}}{\\*\\themedata 5c{\\pard\\ls8}}`;
+    const label = (text: string, font = 0) => `{\\listtext\\pard\\plain\\ltrpar \\s30 \\f${font}\\fs22 \\hich\\f${font} ${text}\\tab}`;
+    const list = (id: number, level: number) => `\\pard \\ltrpar\\s30\\ql \\fi-360{\\*\\pn \\ilvl0\\ls${id}{\\pntxta .}}\\ls${id}\\ilvl${level}\\adjustright `;
+    const paste = (html: string, source: string) => fromHtml(withLastParagraph(`<div><!--StartFragment-->${html}<!--EndFragment--></div>`, () => source));
+    const shape = ({ content }: ReturnType<typeof fromHtml>) =>
+      content.map((block) => [block.attrs?.styleId ?? null, block.attrs?.numbering ?? null, block.content!.map((node) => node.text).join("")]);
+
+    it("goes on with its list", () => {
+      const converted = paste(`${item(1, "lfo2", "1.")}<span style='mso-ansi-language:ES'>Last <b>one</b></span>`,
+        rtf(`${label("1.")}${list(2, 0)}{x}`, `${label("1.1.")}${list(2, 1)}{Last one{\\footnote \\pard\\s37 {note\\par }}}`));
+      const [first, last] = shape(converted);
+      expect(last).toEqual(["ListParagraph", { numId: (first[1] as { numId: string }).numId, level: 1 }, "Last one"]);
+      expect(levels(converted).slice(0, 2)).toEqual([["decimal", "%1.", 1], ["decimal", "%1.%2.", 1]]);
+    });
+
+    it("has a list of its own", () => {
+      const converted = paste("<p class=MsoNormal>One</p>Two", rtf("\\pard\\plain {One}", `${label("\\u8594\\'3f", 46)}${list(4, 0)}{Two}`));
+      expect(shape(converted)).toEqual([[null, null, "One"], ["ListParagraph", { numId: "1", level: 0 }, "Two"]]);
+      expect(converted.parts.numbering.lists["1"].levels[0]).toMatchObject({ format: "bullet", text: "→", run: { font: "Segoe UI Symbol" } });
+    });
+
+    it("has its style and alignment", () => {
+      const caption = paste("<p class=MsoNormal>One</p><i>Two</i>", rtf("\\pard {One}", "\\pard\\plain \\ltrpar\\s37\\qc {Two}"));
+      expect(caption.content[1]).toEqual({ type: "paragraph", attrs: { styleId: "Caption", align: "center" }, content: [{ type: "text", text: "Two" }] });
+      expect(shape(paste("<p class=MsoNormal>One</p>Two", rtf("\\pard {One}", "\\pard\\s1 {Two}")))[1][0]).toBe("Heading1");
+    });
+
+    it("stays before the notes, and nothing else changes", () => {
+      const notes = "<div style='mso-element:footnote-list'><p>Note</p></div>";
+      expect(shape(paste(`<p class=MsoNormal>One</p>Two${notes}`, rtf("\\pard {One}", "\\pard\\s1 {Two}")))).toEqual([[null, null, "One"], ["Heading1", null, "Two"]]);
+      const unread = () => { throw new Error("not needed"); };
+      // Part of one paragraph, a copy that ends with a mark, and a page that is not from Word.
+      for (const html of ["<span style='mso-x:y'>a</span>", "<p class=MsoNormal>a</p>\n<!--EndFragment-->", "<p>a</p>b"]) expect(withLastParagraph(html, unread)).toBe(html);
+      const word = "<p class=MsoNormal>a</p>b";
+      expect(withLastParagraph(word, () => "")).toBe(word);
+      expect(lastRtfParagraph("{\\rtf1 {\\pard")).toBeNull();
+    });
   });
 
   it("takes from the RTF the pictures that the HTML only names", () => {

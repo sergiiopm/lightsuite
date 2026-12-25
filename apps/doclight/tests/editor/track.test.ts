@@ -381,6 +381,15 @@ describe("changes made in Word", () => {
     }
   });
 
+  it("a section break before a deleted mark leaves the deletion on the old mark, as Word does", () => {
+    for (const command of [enter, insertSectionBreak()]) {
+      const editor = tracked(p("one", { change: { deletion: { id: "8", author: "Luis" } } }), p("two"));
+      editor.run(setTrackChanges(false));
+      editor.cursor("one", 3).run(command);
+      expect(editor.state.doc.children.map((node) => [node.textContent, node.attrs.change?.deletion?.id ?? null])).toEqual([["one", null], ["", "8"], ["two", null]]);
+    }
+  });
+
   it("a join keeps the format of the second paragraph", () => {
     const editor = tracked(p("one", { align: "center" }), p("two", { styleId: "Quote" }));
     editor.cursor("two").run(backspace, acceptAllChanges);

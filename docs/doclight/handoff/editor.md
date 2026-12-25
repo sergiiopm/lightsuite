@@ -4,7 +4,7 @@ Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/
 
 ## State
 
-Everything is committed. 241 of 241 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. 246 of 246 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
 
 ## Requests for the engine
 
@@ -25,6 +25,8 @@ Tested in Word: 3, 6, 7, 8, 9, 10, 12 and 13 are fixed, and so are the ends of m
   sequences with rows, merged cells, styles and section breaks (150 in the test). `track/properties.ts` settles `tblPrChange`, `trPrChange`
   and `tcPrChange`, listed as one change with the new `target: "table"`. Enter at the end of a heading also records the change of style
   of the old mark, as rejecting needs it.
+- **Finding 9, section break in 31, is not a loss.** The deletion stays on the old mark, now of the empty paragraph after the break. Word writes
+  the same XML for the same edit, and so does Enter. A test keeps it.
 - **With tracking on,** a section break goes after the selected text instead of replacing it, and Enter over text and part of a table only deletes.
 - **Contents without a control.** `findToc` returns them as if they were in one, plus `end`. Rebuilding puts them in a control. A title
   is added only when asked for.
@@ -32,8 +34,10 @@ Tested in Word: 3, 6, 7, 8, 9, 10, 12 and 13 are fixed, and so are the ends of m
   and tracked changes as if accepted, like Word does. Pictures the HTML only names come from `text/rtf`. Checked with the real RTF of files
   17, 28 and 51, and in Chromium with a made clipboard, not in WebView2.
 
-For QA: the paste of 17, 28 and 51 needs the RTF in the fixtures and an image in `addMedia`. In 10, 11 and 03 the last paragraph loses its label or style
-because Word leaves its mark out of the HTML. In 31 the deleted text is meant to go. In 25 and 51 `toc` replaces the old table, so its paragraphs differ.
+For QA: the paste of 17, 28 and 51 needs the RTF in the fixtures and an image in `addMedia`. A copy that reaches the end of a document has no mark for its last paragraph in the HTML, so 03, 10 and 11 lost its style or number. `withLastParagraph`
+takes them from the RTF, and **the fixtures of 03, 10 and 11 need their RTF** to show it. With the RTF of all 16, 12 arrive whole in both modes.
+The other four are 28 (link mark on an image), 31, 40 (the source outline leaves the symbol out) and 51 (chart as a picture, and bold of the table style as direct).
+In 31 the deleted text is meant to go. In 25 and 51 `toc` replaces the old table, so its paragraphs differ.
 `row-insert` in 33 reports 7 revisions as 8. The XML has the same changes, but Word counts the formatting of the table in two parts because the
 new row, which has none, is between them. Merging and splitting again (12, 51) gives both cells the alignment of the first.
 

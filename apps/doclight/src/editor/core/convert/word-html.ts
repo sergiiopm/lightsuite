@@ -201,3 +201,79 @@ export function withRtfPictures(html: string, readRtf: () => string): string {
     return tag.replace(/(\ssrc\s*=\s*)(["'])file:[^"']*\2/i, (_, before: string) => `${before}"${dataUrl(pictures[index])}"`);
   });
 }
+
+/** What an RTF says about its last paragraph. */
+interface RtfParagraph {
+  /** English name of the style, in lower case. */
+  style: string;
+  align: string;
+  list: { id: number; level: number; label: string; font: string } | null;
+}
+
+/** The last paragraph of the text itself, not of a note or a label: its properties are at the first level of groups. */
+export function lastRtfParagraph(rtf: string): RtfParagraph | null {
+  const end = rtf.search(/\{\\\*\\(?:themedata|colorschememapping|latentstyles|datastore)\b/);
+  const body = end < 0 ? rtf : rtf.slice(0, end);
+  let depth = 0;
+  let start = -1;
+  let mark = 0;
+  for (const token of body.matchAll(/[{}]|\\(?:(pard?)(?![a-z0-9])|[^a-z])/g)) {
+    if (token[0] === "{") depth += 1;
+    else if (token[0] === "}") depth -= 1;
+    else if (token[1] === "pard" && depth === 1) start = token.index;
+    else if (token[1] === "par" && depth <= 2) mark = token.index;
+  }
+  if (start < 0) return null;
+  let header = body.slice(start);
+  while (/\{\\\*[^{}]*\}|\{\\pntx[^{}]*\}/.test(header)) header = header.replace(/\{\\\*[^{}]*\}|\{\\pntx[^{}]*\}/g, " ");
+  // A list with old properties leaves its group open around another one, which is gone by now.
+  header = header.split("{")[0];
+  const number = (name: string) => Number(new RegExp(`\\\\${name}(\\d+)`).exec(header)?.[1] ?? 0);
+  // "{\\f3\\froman{\\*\\panose 05}Symbol;}", in the tables of fonts and styles.
+  const named = (group: string) => {
+    const entry = new RegExp(`\\{\\s*\\\\${group}(?!\\d)((?:[^{};]|\\{[^{}]*\\})*);\\}`).exec(body)?.[1] ?? "";
+    return rtfText(entry.replace(/\{[^{}]*\}/g, " "));
+  };
+  const id = number("ls");
+  const label = /\{\\(?:listtext|pntext)\b([^{}]*)\}/.exec(body.slice(mark))?.[1] ?? "";
+  return {
+    style: number("s") ? named(`s${number("s")}`).toLowerCase() : "",
+    align: { c: "center", r: "right", j: "justify" }[/\\q([crj])(?![a-z])/.exec(header)?.[1] ?? ""] ?? "",
+    list: id && label ? { id, level: number("ilvl"), label: rtfText(label), font: named(`f${/.*\\f(\d+)/s.exec(label)?.[1] ?? 0}`) } : null,
+  };
+}
+
+const rtfText = (rtf: string) => rtf.replace(/(\\[a-z]+-?\d*)[\r\n]+/gi, "$1 ").replace(/[\r\n]+/g, "")
+  .replace(/\\u(-?\d+) ?(?:\\'[0-9a-f]{2}|\?)?|\\'([0-9a-f]{2})|\\[a-z]+-?\d* ?|\\(.)/gi, (_, code?: string, hex?: string, char?: string) =>
+    (code ? String.fromCharCode(Number(code) & 0xffff) : hex ? String.fromCharCode(parseInt(hex, 16)) : char ?? "")).trim();
+
+const STYLE_CLASS: Record<string, string> = { title: "MsoTitle", subtitle: "MsoSubtitle", quote: "MsoQuote", "intense quote": "MsoIntenseQuote", caption: "MsoCaption" };
+
+/**
+ * When a copy reaches the end of the document, Word leaves the mark of the last paragraph out of the
+ * HTML, and with it the style and the number of its text. The RTF of the same copy has them.
+ */
+export function withLastParagraph(html: string, readRtf: () => string): string {
+  const stop = /<!--\s*EndFragment|<div\b[^>]*mso-element:\s*(?:foot|end)note-list/i.exec(html)?.index ?? html.length;
+  const body = html.slice(0, stop);
+  const block = [...body.matchAll(/<\/(?:p|h[1-6]|table|div)>/gi)].at(-1);
+  if (!block || !/\bmso-|\bMso/.test(html)) return html;
+  const from = block.index + block[0].length;
+  const tail = body.slice(from);
+  if (!tail.replace(/<!--[\s\S]*?-->|<[^>]*>|&nbsp;|\s/g, "")) return html;
+  const last = lastRtfParagraph(readRtf());
+  if (!last) return html;
+  const { style, align, list } = last;
+  const tag = /^heading ([1-6])$/.exec(style)?.[1];
+  let label = "";
+  const styles = align ? [`text-align:${align}`] : [];
+  if (list) {
+    // Both number the lists of a copy the same way.
+    const known = new RegExp(`mso-list:\\s*(l\\d+)\\s+level\\d+\\s+lfo${list.id}(?!\\d)`).exec(html)?.[1] ?? `l9${list.id}`;
+    styles.push(`mso-list:${known} level${list.level + 1} lfo${list.id}`);
+    label = `<span style="font-family:'${escapeXml(list.font.replace(/'/g, ""))}'"><span style="mso-list:Ignore">${escapeXml(list.label)}</span></span>`;
+  }
+  const name = STYLE_CLASS[style] ?? (/^toc [1-9]$/.test(style) ? `MsoToc${style.at(-1)}` : "MsoNormal");
+  const open = `<${tag ? `h${tag}` : "p"} class="${name}" style="${styles.join(";")}">`;
+  return `${html.slice(0, from)}${open}${label}${tail}</${tag ? `h${tag}` : "p"}>${html.slice(stop)}`;
+}
