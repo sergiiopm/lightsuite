@@ -1,0 +1,46 @@
+# Slidelight
+
+A light app for presentations on Windows. It opens and saves `.pptx` files on your own computer, with no account and no cloud.
+
+## State
+
+**In development. Work on copies of your files.** There is no download yet.
+
+A deck written here is one text, the script, and its slides compose themselves from it. A deck made in PowerPoint is edited on the slide. When it is saved, only what you touched changes. What Slidelight does not understand stays in the file, and it tells you when it cannot show something.
+
+## What it does
+
+- Script with a live slide, compositions, looks and colors
+- Letters, paragraphs, shapes, lines and pictures on the slide, with guides, alignment and groups
+- Zoom, sections, find and replace, links, spelling with the dictionaries of Windows
+- Footer, date and number, in one slide or in all of them
+- Presenting on one or two screens, with the script, transitions, animations, videos and sounds
+- Comments, to read
+- PDF and printing, also with notes or several slides on a page
+- Recovery after a crash, tabs, light and dark, Spanish and English
+
+## Known limits
+
+- Charts, SmartArt and embedded objects are drawn but not edited. Some kinds of chart, 3D and equations are not drawn. A box says what is missing, and the PDF and the print dialog warn before going on.
+- Animations play as entrances and exits. Emphasis, paths and those that start with another object stay still, and Slidelight says how many.
+- Videos and sounds play when Windows can play them in a web page, which leaves out WMV and AVI. Those linked from the network or the internet are not opened.
+- Comments cannot be written or answered.
+- It does not open old `.ppt` files or files with a password.
+
+The whole list is in the [handoff](../../docs/slidelight/HANDOFF.md).
+
+## Shortcuts
+
+| Action | Keys |
+| --- | --- |
+| Command palette | `Ctrl+K` |
+| New slide | `Ctrl+M` |
+| Present from the start, from this slide | `F5`, `Shift+F5` |
+| Zoom in, zoom out, see the whole slide | `Ctrl` `+`, `Ctrl` `-`, `Ctrl+0`, or `Ctrl` and the wheel |
+| Find, replace | `Ctrl+F`, `Ctrl+H` |
+| PDF and print | `Ctrl+P` |
+| Go to the next part of the window | `F6` |
+
+## Development
+
+See [how to build and test it](../../docs/slidelight/HANDOFF.md#build-open-and-test).

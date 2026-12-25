@@ -60,9 +60,17 @@ Independent review, real decks, speed, accessibility, installer, first beta.
 - [ ] Everything of phase 1 passes in the real app on real decks (so far on our samples)
 - [x] Pictures: insert, replace, crop, With picture
 - [x] Canvas: resize, align, text boxes and basic shapes
+- [x] Format of text: font, size, bold, italic, underline, color, alignment, bullets, levels and spacing, in the script and on the slide
+- [x] Fill and line of shapes
+- [ ] Write in the cells of tables of others
 - [x] Order of slides by dragging, sections, find
 - [x] Presenter view with the script on a second screen
-- [x] PDF
+- [x] PDF, which says before what it does not draw
+- [x] Videos, sounds and animations by click when presenting
+- [x] Comments are seen
+- [x] A damaged slide does not close the deck
+- [x] Footer, date and number
+- [x] Zoom of the slide
 - [ ] Bar, line, pie and scatter charts are drawn. A deck with others says so when it opens
 - [x] At least one theme besides the first
 - [x] Animated paragraphs are renumbered when lines come or go

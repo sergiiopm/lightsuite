@@ -210,7 +210,7 @@ export class Live {
       hole.className = "hole";
       hole.dataset.id = String(shape.id);
       hole.dataset.nth = String(shape.nth);
-      hole.textContent = shape.empty || t(/^(pic|clipArt)$/.test(shape.placeholder ?? "") ? "pictures.insert" : /itle/.test(shape.placeholder ?? "") ? "stage.emptyTitle" : "stage.emptyText");
+      hole.textContent = shape.empty || t(/^(pic|clipArt)$/.test(shape.placeholder ?? "") ? "pictures.insert" : /^(title|ctrTitle)$/.test(shape.placeholder ?? "") ? "stage.emptyTitle" : "stage.emptyText");
       this.place(hole, this.boxOf(shape));
       return hole;
     }));
