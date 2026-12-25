@@ -189,7 +189,7 @@ describe.skipIf(!cli)("what the pages leave out", () => {
       return [file.name.slice(0, 2), Object.fromEntries(undrawnIn(body as NodeJson & { type: string }, parts))];
     }).filter(([, kinds]) => Object.keys(kinds).length));
     expect(found).toEqual({
-      35: { group: 1, wordArt: 1 }, 36: { smartArt: 2 }, 37: { chart: 2 }, 38: { ole: 1 }, 41: { wordArt: 1 }, 47: { pageBorder: 1 }, 51: { chart: 1 },
+      35: { group: 1, wordArt: 1, shape: 4 }, 36: { smartArt: 2 }, 37: { chart: 2 }, 38: { ole: 1 }, 41: { wordArt: 1 }, 47: { pageBorder: 1 }, 51: { chart: 1 },
     });
   }, 60_000);
 });

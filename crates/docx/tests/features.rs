@@ -1756,6 +1756,44 @@ fn old_objects_are_drawn() {
 }
 
 #[test]
+fn a_shape_is_drawn_as_it_would_be_saved() {
+    let o = corpus_file("35");
+    fn shapes(v: &Value, out: &mut Vec<Value>) {
+        if v["type"] == "shape" {
+            out.push(v["attrs"].clone());
+        }
+        match v {
+            Value::Object(m) => m.values().for_each(|v| shapes(v, out)),
+            Value::Array(l) => l.iter().for_each(|v| shapes(v, out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    shapes(&serde_json::to_value(&o.1.body).unwrap(), &mut found);
+    let session = o.0.objects();
+    let ellipse = found.iter().find(|s| s["geometry"] == "ellipse").unwrap();
+    let drawn = session.shape(ellipse, "a").unwrap();
+    assert!(drawn.html.contains("linearGradient"), "{}", drawn.html);
+    let line = session.shape(found.iter().find(|s| s["geometry"] == "line").unwrap(), "a").unwrap();
+    let mut plain = found.iter().find(|s| s["geometry"] == "line").unwrap().clone();
+    plain["raw"] = Value::Null;
+    assert!(line.html.matches("<path").count() > session.shape(&plain, "a").unwrap().html.matches("<path").count(), "{}", line.html);
+
+    // What was changed here wins, and the text is never in it.
+    let mut changed = ellipse.clone();
+    changed["fill"] = "00FF00".into();
+    changed["width"] = 1_905_000.into();
+    let drawn = session.shape(&changed, "a").unwrap();
+    assert!(drawn.html.contains("#00ff00") && !drawn.html.contains("linearGradient") && drawn.width == 200.0, "{}", drawn.html);
+    let boxed = found.iter().find(|s| !s["textDoc"].is_null()).unwrap();
+    assert!(!session.shape(boxed, "a").unwrap().html.contains("wp\""));
+    let new = json!({"geometry": "star5", "width": 952500, "height": 952500, "fill": "FFC000", "stroke": null});
+    assert!(session.shape(&new, "a").unwrap().html.contains("#ffc000"));
+    // A damaged one is saved as a new one.
+    assert!(session.shape(&json!({"raw": "<w:drawing", "geometry": 3}), "a").is_some());
+}
+
+#[test]
 fn the_preview_of_an_embedded_object_is_drawn() {
     let o = corpus_file("38");
     let session = o.0.objects();

@@ -12,7 +12,7 @@ import { refresh, type OpenDocument } from "@/app/session";
 import type { Drawing, DrawingSource } from "@/editor/core";
 
 /** What is drawn, by the label that the engine gives. The rest stays as a grey box, and is named before a PDF. */
-const DRAWN: ReadonlySet<string> = new Set(["chart", "smartArt", "group", "canvas", "textBox", "image", "ole", "drawing"]);
+const DRAWN: ReadonlySet<string> = new Set(["chart", "smartArt", "group", "canvas", "textBox", "image", "ole", "drawing", "shape"]);
 
 const PAGE_FIELD = /^\s*(?:PAGE|NUMPAGES|SECTIONPAGES|SECTION)\b/i;
 /** With `{ IF { PAGE } = 1 ... }`, a drawing has the result that was last saved, which can be false in a page. */
@@ -60,7 +60,7 @@ const of = (target: OpenDocument): Known => {
   if (!found) known.set(target, (found = { drawings: new Map(), queue: [], isRunning: false, missing: new Set() }));
   return found;
 };
-const keyOf = ({ xml, links }: DrawingSource) => `${JSON.stringify(links ?? null)}${xml}`;
+const keyOf = ({ xml, links, shape }: DrawingSource) => (shape ? JSON.stringify(shape) : `${JSON.stringify(links ?? null)}${xml}`);
 
 export function drawingOf(target: OpenDocument, source: DrawingSource, host: HTMLElement): Drawing | null | Promise<Drawing | null> {
   const { drawings, queue } = of(target);
@@ -142,7 +142,7 @@ async function run(target: OpenDocument): Promise<void> {
 
 async function draw(target: OpenDocument, state: Known, batch: Waiting[]): Promise<void> {
   try {
-    const objects = batch.map(({ source: { xml, links } }) => ({ xml, links, name: `o${++count}` }));
+    const objects = batch.map(({ source: { xml, links, shape } }) => ({ xml, links, shape, name: `o${++count}` }));
     const [{ style, faces }, drawn] = await Promise.all([rules(), backend.drawObjects(target.id, objects)]);
     const fonts = new Set(drawn.flatMap((object) => (object ? fontsOf(object) : [])));
     declareFaces(faces, fonts);

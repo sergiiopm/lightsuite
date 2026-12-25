@@ -150,7 +150,7 @@ export class Stories {
           image.loading = "eager";
           image.addEventListener("load", () => this.objects?.loaded(), { once: true });
         }
-        if (name === "rawInline") element.addEventListener("load", () => this.objects?.loaded(), { once: true });
+        if (name !== "image") element.addEventListener("load", () => this.objects?.loaded(), { once: true });
         if (floating) markObject(element, node);
         return element;
       };

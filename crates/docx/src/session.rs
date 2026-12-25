@@ -187,6 +187,13 @@ impl Session {
         Ok(Some(Source { name: name.to_string(), text, rels: RelTable::new(name, self.package.rels(name), strict) }))
     }
 
+    /// The colors that the shapes of the document were read with.
+    pub(crate) fn theme(&self) -> Theme {
+        let rels = RelTable::new(&self.main, self.package.rels(&self.main), self.is_strict());
+        let part = rels.find_kind("theme").and_then(|r| rels.target(&r.id)).and_then(|name| self.source(&name, self.is_strict()).ok()?);
+        part.map(|s| Theme::parse(&s.text)).unwrap_or_default()
+    }
+
     fn sources(&self) -> Result<Sources> {
         let strict = self.is_strict();
         let body = self.source(&self.main, strict)?.ok_or_else(|| Error::MissingPart(self.main.clone()))?;

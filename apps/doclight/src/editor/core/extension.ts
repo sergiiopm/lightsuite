@@ -96,6 +96,7 @@ function interactionPlugin(options: DoclightOptions): Plugin {
         tab: (_node, view) => new TabView(view),
         shape: (node, view, getPos) => new ShapeView(node, view, getPos, {
           author: authorOf(options),
+          resolveDrawing: options.resolveDrawing,
           objects,
           plugins: () => nestedPlugins(view, options),
         }),

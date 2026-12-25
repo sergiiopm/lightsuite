@@ -19,6 +19,7 @@ export const en: typeof es = {
   wordArt: "{count} WordArt text|{count} WordArt texts",
   textBox: "{count} old text box|{count} old text boxes",
   drawing: "{count} drawing|{count} drawings",
+  shape: "{count} shape as it is|{count} shapes as they are",
   oldImage: "{count} image in an old format|{count} images in an old format",
   pageBorder: "a page border made of pictures|a page border made of pictures",
 };
