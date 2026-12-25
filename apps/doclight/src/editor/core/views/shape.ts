@@ -60,7 +60,7 @@ export class ShapeView implements NodeView {
   }
 
   private render() {
-    const { geometry, fill, stroke, textDoc } = this.node.attrs as ShapeAttrs;
+    const { geometry, fill, stroke, textDoc, textColor, textAnchor } = this.node.attrs as ShapeAttrs;
     placeObject(this.dom, this.node);
     const width = stroke ? stroke.width / EMU_PER_PT : 0;
     const path = ROUND.has(geometry)
@@ -80,6 +80,9 @@ export class ShapeView implements NodeView {
       this.text = this.dom.appendChild(this.dom.ownerDocument.createElement("div"));
       this.text.className = "dl-textbox";
     }
+    this.text.style.color = textColor ? inkCss(textColor, "") : "";
+    // `safe`: what does not fit goes out at the bottom, never at the top.
+    this.text.style.alignContent = textAnchor ? `safe ${textAnchor === "middle" ? "center" : "end"}` : "";
     if (this.inner) this.syncInner(textDoc);
     else this.renderStatic(textDoc);
   }

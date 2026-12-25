@@ -1,6 +1,7 @@
 //! Story reader: WordprocessingML blocks to document nodes, remembering where
 //! each block came from so that untouched ones can be written back verbatim.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
@@ -215,6 +216,14 @@ pub fn field_code(raw: &str) -> String {
     out
 }
 
+/// Word gives this name to the shapes of its watermarks, with text or with a picture.
+fn is_watermark(doc: &Doc, id: Id) -> bool {
+    ["shape", "rect"].into_iter().filter_map(|name| doc.find(id, Ns::V, name)).any(|shape| {
+        let named = |attr: Option<Cow<str>>| attr.is_some_and(|v| v.to_ascii_lowercase().contains("watermark"));
+        named(doc.plain(shape, "id")) || named(doc.attr(shape, Ns::O, "spid"))
+    })
+}
+
 fn field_kind(instr: &str) -> &'static str {
     match instr.split_whitespace().next().unwrap_or("").to_ascii_uppercase().as_str() {
         "PAGE" => "page",
@@ -262,6 +271,21 @@ impl<'r, 'a> Reader<'r, 'a> {
 
     fn feature(&mut self, kind: &'static str) {
         *self.found.features.entry(kind).or_default() += 1;
+    }
+
+    /// What the relationships of a kept piece lead to, so that it means the same anywhere.
+    fn links_in(&mut self, id: Id) -> Option<Value> {
+        let doc = self.doc;
+        let mut found = serde_json::Map::new();
+        for a in doc.descendants(id).filter(|&c| doc.is_element(c)).flat_map(|c| doc.attrs(c)).filter(|a| a.ns == Ns::R) {
+            let rel = doc.attr_value(a).into_owned();
+            let Some(link) = self.rels.link_of(&rel) else { continue };
+            if self.rels.get(&rel).is_some_and(|r| !r.external && crate::ns::rel_kind(&r.rel_type) == "image") {
+                self.found.media.insert(link.clone());
+            }
+            found.insert(rel, link.into());
+        }
+        (!found.is_empty()).then_some(Value::Object(found))
     }
 
     fn keep(&mut self, raw: &str) {
@@ -344,6 +368,7 @@ impl<'r, 'a> Reader<'r, 'a> {
         }
         let text = self.visible_text(c);
         let mut node = Node::new("rawBlock").with("xml", xml).with("label", label).with("text", text);
+        node.set("links", self.links_in(c));
         let at = self.found.events.len();
         let span = self.doc.span(c);
         node.origin =
@@ -1046,8 +1071,15 @@ impl<'r, 'a> Reader<'r, 'a> {
                         "sym" => ("symbol", symbol(doc, k)),
                         "ptab" => ("tab", "\t".into()),
                         "pict" => {
-                            self.feature("other");
-                            (if doc.find(k, Ns::V, "imagedata").is_some() { "image" } else { "textBox" }, self.visible_text(k))
+                            let image = doc.find(k, Ns::V, "imagedata").is_some();
+                            self.feature(if is_watermark(doc, k) {
+                                "watermark"
+                            } else if image {
+                                "oldImage"
+                            } else {
+                                "drawing"
+                            });
+                            (if image { "image" } else { "textBox" }, self.visible_text(k))
                         }
                         "object" => {
                             self.feature("ole");
@@ -1060,7 +1092,9 @@ impl<'r, 'a> Reader<'r, 'a> {
                         "br" => ("break", "\n".into()),
                         _ => ("unknown", self.visible_text(k)),
                     };
-                    raw_inline(piece(doc.raw(k)), label, text, marks)
+                    let mut node = raw_inline(piece(doc.raw(k)), label, text, marks);
+                    node.set("links", self.links_in(k));
+                    node
                 }
             };
             if let Some(xml) = node.str("xml").or(node.str("raw")).map(str::to_string) {
@@ -1087,12 +1121,16 @@ impl<'r, 'a> Reader<'r, 'a> {
                 self.feature(match label {
                     "chart" => "chart",
                     "smartArt" => "smartArt",
-                    _ => "other",
+                    _ if is_watermark(doc, k) => "watermark",
+                    _ => "drawing",
                 });
-                return raw_inline(format!("<w:r>{props}{}</w:r>", doc.raw(k)), label, self.visible_text(k), marks);
+                let mut node = raw_inline(format!("<w:r>{props}{}</w:r>", doc.raw(k)), label, self.visible_text(k), marks);
+                node.set("links", self.links_in(k));
+                return node;
             }
         };
         node.set("raw", doc.raw(k));
+        node.set("links", self.links_in(k));
         node.marks = marks;
         node
     }

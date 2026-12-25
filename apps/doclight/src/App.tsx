@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/app/i18n";
-import { prefs } from "@/app/prefs";
+import { prefs, setPrefs } from "@/app/prefs";
 import { useStore } from "@/app/store";
 import { Canvas } from "@/shell/Canvas";
 import { OUTLINE_ROOM } from "@/shell/commands";
@@ -22,6 +22,22 @@ export default function App() {
     window.addEventListener("resize", check);
     return () => window.removeEventListener("resize", check);
   }, []);
+  // Without room the outline is over the page, so it goes away as soon as one is back in the text.
+  const floating = !wide && outline === true;
+  useEffect(() => { if (!wide && prefs.get().outline) setPrefs({ outline: null }); }, [wide]);
+  useEffect(() => {
+    if (!floating) return;
+    const leave = (event: PointerEvent | KeyboardEvent) => {
+      const typed = event instanceof KeyboardEvent && (event.ctrlKey || event.altKey || event.metaKey || event.key === "F6" || event.key === "Shift");
+      if (!typed && (event.target as Element).closest?.(".canvas")) setPrefs({ outline: null });
+    };
+    addEventListener("pointerdown", leave, true);
+    addEventListener("keydown", leave, true);
+    return () => {
+      removeEventListener("pointerdown", leave, true);
+      removeEventListener("keydown", leave, true);
+    };
+  }, [floating]);
   return (
     <>
       <TitleBar />

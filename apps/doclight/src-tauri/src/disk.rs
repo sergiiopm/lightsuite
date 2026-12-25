@@ -208,7 +208,9 @@ fn replace(
     // It failed half way: the target has already changed its name. An antivirus or a
     // sync client usually lets go of the new file soon.
     let start = Instant::now();
-    while result.is_err() && matches!(target.try_exists(), Ok(false)) && start.elapsed() < PATIENCE {
+    let mut tries = 0;
+    while result.is_err() && matches!(target.try_exists(), Ok(false)) && (tries < LEAST_TRIES || start.elapsed() < PATIENCE) {
+        tries += 1;
         std::thread::sleep(Duration::from_millis(50));
         result = rename(temp, target);
     }
@@ -221,6 +223,8 @@ fn replace(
 }
 
 const PATIENCE: Duration = Duration::from_secs(1);
+/// On a busy PC that time may be over before the first one.
+const LEAST_TRIES: u32 = 3;
 
 /// `ReplaceFileW`, which unlike a rename keeps permissions, creation date and alternate
 /// streams. Some network drives don't support it. Without a name for the old file, its

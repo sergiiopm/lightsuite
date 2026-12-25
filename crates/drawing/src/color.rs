@@ -1,6 +1,6 @@
 //! Theme colors and the transforms DrawingML puts on them.
 
-use crate::deck::{child, path};
+use crate::dom::{child, path};
 use crate::xml::{Doc, Id};
 
 #[derive(Debug, Clone, Copy, PartialEq)]

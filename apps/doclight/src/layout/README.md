@@ -56,6 +56,18 @@ same ones. A strip narrower than a quarter of an inch stays empty, and tight wra
 the object, both as measured in Word. A paragraph cut beside an object keeps the cut decided with the object
 there, although the rest takes less room on the next page.
 
+`page-marks.ts` reads page borders and line numbers from `Section.raw`, and `chrome.ts` draws them. Measured in Word 365:
+
+- Tables, notes, frames and the mark that only ends a section have no numbers and are not counted. Empty paragraphs are.
+- `w:start` is one less than the first number. The numbers of a section without numbers in between are forgotten, and in the middle of a page only
+  `newSection` starts again.
+- Without a distance, a number ends 18 pt before the text, or 9 pt in columns.
+- A border measured from the page has its outer edge at that distance. One measured from the text has its inner edge there, and goes around the header
+  and footer if the page has them and the settings do not say otherwise.
+- A border measured from the page without the one at its end reaches the edge of the paper.
+
+Fonts that Office keeps, or that are missing, are declared in `src/editor/core/styles/font-faces.ts`. When one arrives, the pages are laid out again.
+
 Frames and drop caps (`frames.ts`) stay in the flow without height and are drawn in their place. Headers,
 footers and notes are laid out with their tabs (`story-tabs.ts`), objects and frames (`story-objects.ts`).
 Over footnotes, the space after a paragraph has to fit too.
@@ -97,15 +109,16 @@ Options of `pagination`: `mode` (`pages` or `web`), `zoom`, `pageGap`, `webWidth
 | `whenComplete()`, `flush()` | Wait for all pages, or finish them now. |
 | `invalidate()`, `invalidateAt(pos)` | Measure again after something the editor cannot see. |
 
-`printPages(view)` prints. The second argument replaces `window.print()`.
+`printPages(view)` prints. The second argument replaces `window.print()`. It brings the pictures that the screen has not needed yet and
+resolves with how many are missing: a broken one, or those of which there is no news in 15 seconds. It never waits for ever.
 
 ## Agreement with Word
 
-`tests/docx-corpus` holds 46 documents with Word's own layout. Measured on 2026-12-25 with
+`tests/docx-corpus` holds 51 documents with Word's own layout. Measured on 2026-12-25 with
 `tools/word-qa/qa.ps1 layout`:
 
-- All 46 have Word's page count and every page break at the same character, the 300-page one included.
-  `word.test.ts` fails if one break differs.
+- All 51 have Word's page count and every page break at the same character, the 300-page one included.
+  `word.test.ts` fails if one break differs. The three in Aptos need the fonts of Office, and it says so when they are not there.
 - The lines of `22-columns-en`, with columns of different width, end at the same words as in Word.
 - Ten documents made to test notes (all numberings, both places of endnotes, 41 pages) match Word in every mark
   and in the place of every line, except endnotes in columns, below.
@@ -145,6 +158,11 @@ the same time. `word.test.ts` needs `docx2json` and is skipped without it. The t
 
 ## Gaps
 
+- To fit one more word in a justified line, Word narrows its spaces only if that is less than about half of what the shorter line would stretch.
+  The second half of the rule is missing: in `44-aptos-display-es` 375 of 392 lines end where Word's do. All its page breaks agree.
+- Word puts the extra of a "multiple" line spacing under the line, and CSS half above and half below, so the text looks a few points lower.
+- `w:suppressLineNumbers` works in a paragraph, not in a style.
+- Page borders made of pictures are not drawn. Waves and lines of three or more are drawn as single or double.
 - Text goes only on the wider side of an object when a paragraph beside it has tabs or lines of different
   height, when a table is beside it, or when two objects share a paragraph.
 - In columns of different width, paragraphs with tabs, floating objects or lines of different height are not cut between

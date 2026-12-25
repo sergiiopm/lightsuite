@@ -41,7 +41,7 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
         if not dates:
             found.append("the date is not there")
         same(f"merged amount in {expect['language']}", "12.345,50" if expect["language"].startswith("es") else "12,345.50", expect["amount"])
-    if name in ("toc", "captions", "references"):
+    if name in ("toc", "captions", "references", "f9"):
         for field in seen["fields"]:
             old, new = clean(field["before"]), clean(field["after"])
             if re.search("Error!|¡Error", new):
@@ -50,8 +50,9 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
                 continue
             elif field["code"].startswith(("SEQ", "REF")):
                 same(f"{{{field['code']}}}", old, new)
-    if name == "toc":
-        same("tables of contents", expect["tables"], len(seen["contents"]))
+    if name in ("toc", "f9"):
+        if name == "toc":
+            same("tables of contents", expect["tables"], len(seen["contents"]))
         for table in seen["contents"]:
             ours, words = ([clean(x) if paged else without_page(x) for x in table[k].split("\r") if clean(x)] for k in ("before", "after"))
             words = [x for x in words if x != "/" and not re.fullmatch(r"/ \d+", x)]  # a page ends inside the table
@@ -120,7 +121,7 @@ def question(name: str, target: dict) -> dict:
     """What `examine` needs to know."""
     expect = target.get("expect", {})
     style = expect.get("style", {}).get("name") or expect.get("gone")
-    return {"style": style, "update": name.removeprefix("app-") in ("toc", "captions", "references", "language"), "detail": name in ("paragraph-borders", "style-new")}
+    return {"style": style, "update": name.removeprefix("app-") in ("toc", "captions", "references", "language", "f9"), "detail": name in ("paragraph-borders", "style-new"), "text": expect.get("text")}
 
 
 # Mail merge -----------------------------------------------------------------------

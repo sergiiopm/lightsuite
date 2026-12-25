@@ -5,6 +5,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+pub(crate) use drawing::dom::{child, parse, path};
+
 use crate::arrange::Shift;
 use crate::error::{Error, Result};
 use crate::ns::{rel_kind, Ns};
@@ -566,7 +568,7 @@ impl Deck {
     pub fn media(&self, part: &str) -> Option<(Vec<u8>, String)> {
         let types = ContentTypes::parse(self.text(CONTENT_TYPES).ok()?).ok()?;
         let kind = types.of(part).filter(|t| t.starts_with("image/"))?.to_string();
-        Some(crate::metafile::drawable(self.bytes(part).ok()??, kind))
+        Some(drawing::metafile::drawable(self.bytes(part).ok()??, kind))
     }
 
     /// The next slide id, or the lowest free one when a slide holds the last.
@@ -775,23 +777,8 @@ fn section_entry(doc: &Doc, id: u32) -> Option<Id> {
     })
 }
 
-pub(crate) fn parse<'a>(part: &str, text: &'a str) -> Result<Doc<'a>> {
-    Doc::parse(text).map_err(|e| Error::Xml { part: part.into(), message: format!("{} at {}", e.message, e.offset) })
-}
-
 fn doc_local(text: &str, id: Id) -> String {
     Doc::parse(text).map(|d| d.local(id).to_string()).unwrap_or_default()
-}
-
-/// Child by local name. Structure tells `p:` from the rest, so the spike does
-/// without a namespace for PresentationML in the shared module.
-pub(crate) fn child(doc: &Doc, id: Id, local: &str) -> Option<Id> {
-    doc.elements(id).find(|&c| doc.local(c) == local)
-}
-
-/// Follows child names.
-pub(crate) fn path(doc: &Doc, id: Id, names: &[&str]) -> Option<Id> {
-    names.iter().try_fold(id, |at, n| child(doc, at, n))
 }
 
 pub(crate) fn qualified<'a>(doc: &Doc<'a>, id: Id) -> &'a str {

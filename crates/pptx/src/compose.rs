@@ -178,10 +178,10 @@ impl Deck {
             // The size of a hint says nothing on a slide.
             let attrs: String = doc.attrs(ph).iter().filter(|a| a.name != "hasCustomPrompt").map(|a| format!(" {}=\"{}\"", a.name, escape_attr(&doc.attr_value(a)))).collect();
             let name = nv.and_then(|v| child(doc, v, "cNvPr")).and_then(|c| doc.plain(c, "name")).unwrap_or_default().into_owned();
-            let at = shapes::xfrm(doc, n).and_then(|x| shapes::read_place(doc, x, shapes::Space::SLIDE)).or_else(|| {
+            let at = shapes::xfrm(doc, n).and_then(|x| shapes::read_place(doc, x, shapes::Space::PAGE)).or_else(|| {
                 let m = all.get(1)?;
                 let up = shapes::inherited(m, &(kind.clone(), idx), true)?;
-                shapes::read_place(m, shapes::xfrm(m, up)?, shapes::Space::SLIDE)
+                shapes::read_place(m, shapes::xfrm(m, up)?, shapes::Space::PAGE)
             });
             out.push(Hole { kind, idx, ph: attrs, name, at });
         }
@@ -334,7 +334,7 @@ impl Deck {
                         ("sp", Some(x), Some(_)) => patch.remove(x),
                         // A picture keeps its shape inside its new place.
                         ("pic" | "graphicFrame", Some(x), Some(at)) => {
-                            if let Some(was) = shapes::read_place(&doc, x, shapes::Space::SLIDE) {
+                            if let Some(was) = shapes::read_place(&doc, x, shapes::Space::PAGE) {
                                 if matches!(doc.local(h.node), "pic") {
                                     let k = (at.w / was.w.max(1.0)).min(at.h / was.h.max(1.0));
                                     let (w, high) = (was.w * k, was.h * k);

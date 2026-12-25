@@ -1,18 +1,19 @@
 //! `http://doclight-media.localhost`: images go to the page as bytes, never as base64.
 //!
-//! `/part/<document>/<media id>` is an image of a `.docx`, and
-//! `/near/<document>/<relative path>` one next to a Markdown file.
+//! `/part/<document>/<media id>` is an image of a `.docx`, `/near/<document>/<relative path>` one next
+//! to a Markdown file, and `/font/office/<id>` a font that Office downloaded (see `office_fonts.rs`).
 
 use tauri::http::{header, Request, Response, StatusCode};
 
 use crate::documents::Store;
 use crate::error::{Code, Error, Result};
+use crate::office_fonts::OfficeFonts;
 
 pub const SCHEME: &str = "doclight-media";
 
-pub fn respond(store: &Store, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+pub fn respond(store: &Store, fonts: &OfficeFonts, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let builder = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*").header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
-    let response = match find(store, request.uri().path()) {
+    let response = match find(store, fonts, request.uri().path()) {
         Ok((bytes, mime)) => builder
             .header(header::CONTENT_TYPE, mime)
             // An SVG opened on its own could run scripts. As an image it never does.
@@ -27,7 +28,7 @@ pub fn respond(store: &Store, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     response.unwrap_or_default()
 }
 
-fn find(store: &Store, path: &str) -> Result<(Vec<u8>, String)> {
+fn find(store: &Store, fonts: &OfficeFonts, path: &str) -> Result<(Vec<u8>, String)> {
     let mut steps = path.trim_start_matches('/').splitn(3, '/');
     let (Some(kind), Some(id), Some(rest)) = (steps.next(), steps.next(), steps.next()) else { return Err(Code::NotFound.into()) };
     let name = percent_decode(rest);
@@ -38,6 +39,7 @@ fn find(store: &Store, path: &str) -> Result<(Vec<u8>, String)> {
             false => Err(Error::new(Code::NotFound, mime)),
         }),
         "near" => store.near_image(id, &name),
+        "font" => fonts.read(&name),
         _ => Err(Code::NotFound.into()),
     }
 }
@@ -83,12 +85,12 @@ mod tests {
         let id = store.open(&source, false).unwrap().id;
         let get = |path: &str| {
             let request = Request::builder().uri(format!("http://doclight-media.localhost{path}")).body(Vec::new()).unwrap();
-            respond(&store, &request)
+            respond(&store, &OfficeFonts::new(None), &request)
         };
         let image = get(&format!("/part/{id}/word%2Fmedia%2Fimage1.png"));
         assert_eq!((image.status().as_u16(), image.headers()["content-type"].to_str().unwrap()), (200, "image/png"));
         assert!(image.body().starts_with(b"\x89PNG"));
-        let bad = ["part/ID/word%2Fdocument.xml", "part/ID/none.png", "near/ID/..%2F..%2FREADME.md", "part/x/y", "other/ID/x", ""];
+        let bad = ["part/ID/word%2Fdocument.xml", "part/ID/none.png", "near/ID/..%2F..%2FREADME.md", "part/x/y", "other/ID/x", "font/office/x", "font/office/..%2Fx", ""];
         for path in bad.map(|p| format!("/{}", p.replace("ID", &id))) {
             assert_eq!(get(&path).status().as_u16(), 404, "{path}");
         }

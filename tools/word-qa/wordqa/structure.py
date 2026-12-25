@@ -192,6 +192,19 @@ def diff_nodes(part: str, a: Node, b: Node, where: str, out: list[Change]) -> No
 
 def _diff_block(part, left, right, base, where, out) -> None:
     """Pair changed siblings by tag, in order; what is left was added or lost."""
+    if len(left) != len(right) and left and right:
+        # With something in between, the ones with the same words are the same.
+        words = [[(c.tag, "".join(n.text for n in _walk(c)) or None) for c in side] for side in (left, right)]
+        same = [m for m in SequenceMatcher(None, *words, autojunk=False).get_matching_blocks() if m.size and any(t for _, t in words[0][m.a:m.a + m.size])]
+        if same:
+            i = j = 0
+            for match in (*same, None):
+                a, b = (match.a, match.b) if match else (len(left), len(right))
+                _diff_block(part, left[i:a], right[j:b], base + i, where, out)
+                for step in range(match.size if match else 0):
+                    diff_nodes(part, left[a + step], right[b + step], f"{where}/{short(left[a + step].tag)}[{base + a + step}]", out)
+                i, j = (a + match.size, b + match.size) if match else (a, b)
+            return
     matcher = SequenceMatcher(None, [c.tag for c in left], [c.tag for c in right], autojunk=False)
     for op, i1, i2, j1, j2 in matcher.get_opcodes():
         if op == "equal":

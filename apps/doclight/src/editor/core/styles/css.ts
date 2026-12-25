@@ -3,7 +3,7 @@
  * page through tables, paragraph and character styles, so CSS inheritance and custom
  * properties give Word's precedence and nothing is computed per paragraph.
  */
-import type { DocumentParts, NumberingLevel, RunProps, TableBorders, TableRegion } from "@/model/document";
+import type { DocumentParts, NumberingLevel, RunProps, TableBorders, TableRegion, TableStyleProps } from "@/model/document";
 import { replacesSymbolFont } from "../numbering/format";
 import { TOGGLE_KEYS, type ToggleKey } from "../props";
 import {
@@ -18,6 +18,8 @@ import { twipsCss } from "../units";
 const ROOT = ".dl-doc";
 const rule = (selector: string, css: string) => (css ? `${selector}{${css}}\n` : "");
 
+// Cells are not positioned: Chromium would paint their shading after the lines of the table, and the programs that show
+// a PDF then hide part of them. Only while a border is dragged, for its handle.
 export const BASE_CSS = `
 .dl-doc,.dl-textbox,.dl-doc .dl-table{--dl-il:0pt;--dl-ir:0pt;--dl-fi:0pt;--dl-sb:0pt;--dl-sa:0pt;--dl-lm:1;--dl-lf:0pt;--dl-pt:0pt;--dl-pr:0pt;--dl-pb:0pt;--dl-pl:0pt;--dl-fr:1.17;font-size:10pt;font-weight:normal;font-style:normal;text-align:left;text-indent:0;letter-spacing:normal;text-transform:none;font-variant-caps:normal}
 .dl-doc{position:relative;white-space:pre-wrap;overflow-wrap:break-word;color:var(--dl-auto-color,#000);font-variant-ligatures:none;font-kerning:none}
@@ -29,10 +31,10 @@ export const BASE_CSS = `
 .dl-doc p.dl-join-before{margin-top:0;border-top:var(--dl-between,none)}
 .dl-doc p.dl-join-after{margin-bottom:0;border-bottom:none;padding-bottom:var(--dl-sa)}
 .dl-doc p.dl-nodeco{text-decoration:none}
-.dl-doc p.dl-num::before{content:attr(data-num);box-sizing:border-box;display:inline-block;white-space:pre;text-indent:0;text-decoration:none;min-width:max(-1*var(--dl-fi),0pt);font-weight:var(--dl-lw,inherit);font-style:var(--dl-li,inherit);color:var(--dl-lc,inherit);font-size:var(--dl-ls,inherit)}
+.dl-doc p.dl-num::before{content:attr(data-num);box-sizing:border-box;display:inline-block;white-space:pre;text-indent:0;text-decoration:none;min-width:max(-1*var(--dl-fi),0pt);font-weight:var(--dl-lw,inherit);font-style:var(--dl-li,inherit);color:var(--dl-lc,inherit);font-size:var(--dl-ls,inherit);font-family:var(--dl-ln,inherit)}
 .dl-doc .dl-table{--dl-ct:0pt;--dl-cr:5.4pt;--dl-cb:0pt;--dl-cl:5.4pt;--dl-bt:none;--dl-bb:none;--dl-bl:none;--dl-br:none;--dl-bh:none;--dl-bv:none;border-collapse:collapse;border-spacing:0;color:var(--dl-auto-color,#000)}
 .dl-doc .dl-table.dl-fixed{table-layout:fixed}
-.dl-doc .dl-table>tbody>tr>td{box-sizing:border-box;position:relative;vertical-align:top;padding:var(--dl-ct) var(--dl-cr) var(--dl-cb) var(--dl-cl);border-style:none}
+.dl-doc .dl-table>tbody>tr>td{box-sizing:border-box;vertical-align:top;padding:var(--dl-ct) var(--dl-cr) var(--dl-cb) var(--dl-cl);border-style:none}
 .dl-doc .dl-link{cursor:text;color:inherit;text-decoration:none}
 .dl-doc .dl-hidden{display:none}
 .dl-doc.dl-show-marks .dl-hidden{display:inline;border-bottom:1px dotted currentColor}
@@ -61,6 +63,7 @@ export const BASE_CSS = `
 .dl-doc .dl-resize{position:absolute;width:8px;height:8px;margin:-4px;box-sizing:border-box;border:1px solid var(--dl-accent,#2563eb);background:#fff;border-radius:50%}
 .dl-doc .ProseMirror-selectednode{outline:1.5px solid var(--dl-accent,#2563eb)}
 .dl-doc .selectedCell::after{content:"";position:absolute;inset:0;background:var(--dl-accent,#2563eb);opacity:.16;pointer-events:none}
+.dl-doc.resize-cursor .dl-table>tbody>tr>td{position:relative}
 .dl-doc .column-resize-handle{position:absolute;right:-2px;top:0;bottom:0;width:4px;background:var(--dl-accent,#2563eb);pointer-events:none;z-index:2}
 .dl-doc.resize-cursor{cursor:col-resize}
 .dl-doc .dl-ins{color:var(--dl-insertion,#0b6b4f);text-decoration:underline}
@@ -152,6 +155,22 @@ function cellBorderRules(table: string): string {
   );
 }
 
+const isDrawn = (border: TableBorders["top"]): boolean => Boolean(border) && border!.style !== "nil" && border!.style !== "none";
+
+/** The line of the header and of the total crosses a first or last column that says it has no borders. */
+function rowLines(cell: string, regions: TableStyleProps["regions"]): string {
+  let css = "";
+  for (const [row, side] of [["firstRow", "bottom"], ["lastRow", "top"]] as const) {
+    const line = regions?.[row]?.borders?.[side];
+    if (!line || !isDrawn(line)) continue;
+    for (const column of ["firstCol", "lastCol"] as const) {
+      const own = regions?.[column]?.borders?.[side];
+      if (own && !isDrawn(own)) css += rule(`${cell}.tr-${row}.tr-${column}`, `border-${side}:${borderCss(line)};`);
+    }
+  }
+  return css;
+}
+
 function tableRules(resolver: StyleResolver, id: string, isDefault: boolean): string {
   const { run, paragraph, table } = resolver.tableStyle(id);
   const selector = isDefault ? `:is(.${tableStyleClass(id)},.${DEFAULT_TABLE_CLASS})` : `.${tableStyleClass(id)}`;
@@ -159,9 +178,10 @@ function tableRules(resolver: StyleResolver, id: string, isDefault: boolean): st
     `${ROOT} .dl-table${selector}`,
     runCss(run) + paragraphCss(paragraph) +
       (table.borders ? tableBordersCss(table.borders) : "") +
-      (table.cellMargins ? cellMarginsCss(table.cellMargins) : "") +
-      (table.shading ? `background-color:${paperCss(table.shading, "transparent")};` : ""),
+      (table.cellMargins ? cellMarginsCss(table.cellMargins) : ""),
   );
+  // On the cells: on the table it would show around those that have another one.
+  if (table.shading) css += rule(`${ROOT} .dl-table${selector}>tbody>tr>td`, `background-color:${paperCss(table.shading, "transparent")};`);
   for (const region of REGION_ORDER) {
     const props = table.regions?.[region];
     if (!props) continue;
@@ -177,7 +197,7 @@ function tableRules(resolver: StyleResolver, id: string, isDefault: boolean): st
       if (props.borders?.right) css += rule(`${cell}.e-r`, `border-right:${borderCss(props.borders.right)};`);
     }
   }
-  return css;
+  return css + rowLines(`${ROOT} .dl-table${selector}>tbody>tr>td`, table.regions);
 }
 
 function labelRun(level: NumberingLevel): RunProps {

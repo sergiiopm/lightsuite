@@ -12,6 +12,7 @@ use crate::xml::{escape_attr, Doc, Patch};
 pub const CONTENT_TYPES: &str = "[Content_Types].xml";
 pub const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const REL_BASE_STRICT: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships/";
+const EXTERNAL: &str = "external ";
 const XML_DECL: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
 /// Uncompressed size of a whole package, and of one XML part.
@@ -322,6 +323,7 @@ impl RelTable {
     }
 
     fn full_type(&self, kind: &str) -> String {
+        let kind = [REL_BASE, REL_BASE_STRICT].iter().find_map(|base| kind.strip_prefix(base)).unwrap_or(kind);
         if kind.contains(':') {
             return kind.to_string();
         }
@@ -344,6 +346,35 @@ impl RelTable {
 
     pub fn link_external(&mut self, kind: &str, target: &str) -> String {
         self.add(self.full_type(kind), target.to_string(), true)
+    }
+
+    /// What a relationship leads to: the name of a part, or the type and the address of
+    /// something outside. Content that goes to another story or document carries it.
+    pub fn link_of(&self, id: &str) -> Option<String> {
+        let rel = self.get(id)?;
+        if rel.external {
+            Some(format!("{EXTERNAL}{} {}", rel.rel_type, rel.target))
+        } else {
+            self.target(id)
+        }
+    }
+
+    /// A relationship for what [`RelTable::link_of`] gave. `kind` tells the type of a part.
+    pub fn link(&mut self, link: &str, kind: impl Fn(&str) -> Option<String>) -> Option<String> {
+        if let Some((kind, target)) = link.strip_prefix(EXTERNAL).and_then(|l| l.split_once(' ')) {
+            return Some(self.link_external(kind, target));
+        }
+        Some(self.link_part(&kind(link)?, link))
+    }
+
+    /// Takes out relationships added since the original.
+    pub fn forget(&mut self, gone: impl Fn(&Rel) -> bool) {
+        let mut at = 0;
+        let original = self.original;
+        self.rels.retain(|r| {
+            at += 1;
+            at <= original || !gone(r)
+        });
     }
 
     pub fn changed(&self) -> bool {

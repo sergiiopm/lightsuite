@@ -22,17 +22,21 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const BROWSER: &str = "msedgewebview2.exe";
 
 /// Waits until no browser uses the data folder, ending the one that takes too long. Only
-/// for the single instance of the app: any browser there has lost its window.
-pub fn clear(data: &Path) {
+/// for the single instance of the app: any browser there has lost its window. Gives the times
+/// that it waited.
+pub fn clear(data: &Path) -> u32 {
     let lock = data.join("EBWebView").join("lockfile");
     let start = Instant::now();
+    let mut waits = 0;
     // The browser keeps this file open while it lives, and nobody can delete it.
     while std::fs::remove_file(&lock).is_err_and(|e| e.kind() != ErrorKind::NotFound) && start.elapsed() < PATIENCE {
         if start.elapsed() > GRACE {
             users_of(&lock).into_iter().for_each(end_browser);
         }
         std::thread::sleep(Duration::from_millis(15));
+        waits += 1;
     }
+    waits
 }
 
 /// The processes that have a file open.
@@ -114,8 +118,13 @@ mod tests {
 
     #[test]
     fn a_free_folder_does_not_wait() {
-        let start = Instant::now();
-        clear(Path::new("C:\\no\\such\\folder"));
-        assert!(start.elapsed() < GRACE);
+        // Not measured with a clock, which on a busy PC also counts what the others do.
+        assert_eq!(clear(Path::new("C:\\no\\such\\folder")), 0);
+        let folder = crate::disk::tests::Folder::new();
+        std::fs::create_dir(folder.0.join("EBWebView")).unwrap();
+        folder.file("EBWebView\\lockfile", b"");
+        // An antivirus may look at it first, so here the times do not matter.
+        clear(&folder.0);
+        assert!(!folder.0.join("EBWebView\\lockfile").exists());
     }
 }

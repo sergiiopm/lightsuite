@@ -1,9 +1,21 @@
 //! Charts, as SVG. Where everything goes was measured on what PowerPoint draws and says about its own charts: the
 //! margins, the marks of an axis, when labels turn or wrap. Everything here is in points.
 
-use super::*;
-use crate::geometry::Piece as Outlined;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::canvas::{num, on, Canvas, Src};
+use crate::color::{Color, Palette};
+use crate::dom::{child, parse, path};
+use crate::fonts;
+use crate::geometry::{Outline, Piece as Outlined};
+use crate::ns::{rel_kind, Ns};
 use crate::numbers;
+use crate::package::resolve_target;
+use crate::paint::{px, Fill, Line};
+use crate::place::Place;
+use crate::text::Run;
+use crate::xml::{escape_attr, escape_text, Doc, Id};
 
 /// Between the edge of a chart and its title or its legend.
 const EDGE: f64 = 6.0;
@@ -475,32 +487,32 @@ fn code_of(s: Src, holder: Option<Id>) -> String {
     cache.and_then(|c| child(s.doc, c, "formatCode")).map(|c| say(s.doc, c)).unwrap_or_default()
 }
 
-impl<'a> Ctx<'a> {
+impl<'a> Canvas<'a> {
     /// None when it is of a kind that is not drawn here.
-    pub(super) fn chart(&self, s: Src, data: Id, p: &Place) -> Option<String> {
+    pub(crate) fn chart(&self, s: Src, data: Id, p: &Place) -> Option<String> {
         let rel = s.doc.attr(child(s.doc, data, "chart")?, Ns::R, "id")?;
-        let rels = self.deck.rels(s.part);
+        let rels = self.host.rels(s.part);
         let part = resolve_target(s.part, &rels.iter().find(|r| r.id == rel)?.target);
-        let text = self.deck.text(&part).ok()?;
+        let text = self.host.text(&part).ok()?;
         let doc = parse(&part, &text).ok()?;
         let own = Src { doc: &doc, part: &part };
         let root = doc.root()?;
         // A chart brought from another deck can carry its colors.
-        let theme = self.deck.rels(&part).iter().find(|r| rel_kind(&r.rel_type) == "themeOverride").map(|r| resolve_target(&part, &r.target));
-        let theme = theme.and_then(|t| Some((self.deck.text(&t).ok()?, t)));
+        let theme = self.host.rels(&part).iter().find(|r| rel_kind(&r.rel_type) == "themeOverride").map(|r| resolve_target(&part, &r.target));
+        let theme = theme.and_then(|t| Some((self.host.text(&t).ok()?, t)));
         let theme = theme.as_ref().and_then(|(text, part)| parse(part, text).ok());
         let map = child(&doc, root, "clrMapOvr").filter(|&m| doc.plain(m, "bg1").is_some());
         let before = self.palette();
         if theme.is_some() || map.is_some() {
             let map: Vec<(&Doc, Id)> = map.iter().map(|m| (&doc, *m)).collect();
-            self.palette.replace(Rc::new(before.over(theme.as_ref(), &map)));
+            self.repaint(Rc::new(before.over(theme.as_ref(), &map)));
         }
         if let Some(t) = &theme {
             let font = |list| path(t, t.root()?, &["fontScheme", list, "latin"]).and_then(|f| t.plain(f, "typeface")).map(|f| f.into_owned());
             self.chart_fonts.replace(["majorFont", "minorFont"].map(font));
         }
         let html = self.draw_chart(own, root, p.w / POINT, p.h / POINT);
-        self.palette.replace(before);
+        self.repaint(before);
         self.chart_fonts.take();
         html
     }
@@ -576,9 +588,9 @@ impl<'a> Ctx<'a> {
     fn on_top(&self, s: Src, root: Id, w: f64, h: f64) -> String {
         let mut html = String::new();
         let rel = child(s.doc, root, "userShapes").and_then(|u| s.doc.attr(u, Ns::R, "id"));
-        let rels = self.deck.rels(s.part);
+        let rels = self.host.rels(s.part);
         let Some(part) = rel.and_then(|id| rels.iter().find(|r| r.id == id).map(|r| resolve_target(s.part, &r.target))) else { return html };
-        let Ok(text) = self.deck.text(&part) else { return html };
+        let Ok(text) = self.host.text(&part) else { return html };
         let Ok(doc) = parse(&part, &text) else { return html };
         let own = Src { doc: &doc, part: &part };
         let Some(root) = doc.root() else { return html };

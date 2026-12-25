@@ -14,7 +14,7 @@ from win32com.client import dynamic
 
 from . import injected
 from .builder import (
-    BLUE, CAPTION, EMPHASIS, GREEN, GREY, H1, H2, H3, H4, INTENSE_QUOTE, LIST_BULLET, LIST_NUMBER,
+    BLUE, CAPTION, EMPHASIS, GREEN, GREY, H1, H2, H3, H4, INTENSE_QUOTE, LIST_BULLET, LIST_NUMBER, NORMAL,
     QUOTE, RED, STRONG, SUBTITLE, TITLE, Builder, rgb,
 )
 
@@ -934,6 +934,123 @@ def _(b):
     for _i in range(10):
         b.lorem(6, para={"Alignment": 3})
     b.table([["Old", "mode"], ["Word", "2007"]])
+
+
+# Fonts of Office that Windows does not have. They only exist in the cloud fonts of Word.
+def cloud_font_report(b, body, headings, size, align=0):
+    """What a Word of today makes by default: these fonts, 8 pt after and lines of 1.16, with a table of contents."""
+    normal = b.doc.Styles(NORMAL)
+    normal.Font.Name, normal.Font.Size = body, size
+    normal.ParagraphFormat.SpaceAfter, normal.ParagraphFormat.Alignment = 8, align
+    normal.ParagraphFormat.LineSpacingRule, normal.ParagraphFormat.LineSpacing = 5, 12 * 278 / 240
+    for style, points in ((TITLE, 28), (H1, 20), (H2, 16), (H3, 14)):
+        b.doc.Styles(style).Font.Name, b.doc.Styles(style).Font.Size = headings, points
+    spanish = b.language == "es"
+    b.p("Informe de actividad" if spanish else "Activity report", TITLE)
+    toc_at = b.p("")
+    b.tail().InsertBreak(7)
+    names = (("Antecedentes", "Mercado", "Operaciones", "Personas", "Finanzas", "Conclusiones") if spanish
+             else ("Background", "Market", "Operations", "People", "Finance", "Conclusions"))
+    for number, name in enumerate(names):
+        b.p(name, H1)
+        b.lorem(7)
+        for topic in (("Alcance", "Medios", "Resultados") if spanish else ("Scope", "Means", "Results")):
+            b.p(f"{topic} · {name}", H2)
+            b.lorem(9)
+            words = b.prose.sentence().split(" ")
+            b.p([(" ".join(words[:3]), {"Bold": True}), (" " + " ".join(words[3:7]), {"Italic": True}), (" " + " ".join(words[7:]) + " " + b.prose.paragraph(5), {})])
+            if topic == "Medios" or topic == "Means":
+                for _ in range(3):
+                    b.p(b.prose.paragraph(2), LIST_BULLET)
+        if number % 2:
+            b.table([[b.prose.sentence() for _ in range(3)] for _ in range(4)])
+            b.lorem(3)
+    b.doc.TablesOfContents.Add(b.doc.Range(toc_at.Start, toc_at.Start), True, 1, 3, UseHyperlinks=True)
+    b.doc.Repaginate()
+    b.doc.TablesOfContents(1).Update()
+
+
+@recipe("43-aptos-en", "en", "Report in Aptos", "cloudFont toc headings bullets table", timeout=180)
+def _(b):
+    cloud_font_report(b, "Aptos", "Aptos Display", 12)
+
+
+@recipe("44-aptos-display-es", "es", "Informe en Aptos Display", "cloudFont toc headings bullets table", timeout=180)
+def _(b):
+    cloud_font_report(b, "Aptos Display", "Aptos Display", 11, 3)
+
+
+@recipe("45-aptos-narrow-en", "en", "Report in Aptos Narrow", "cloudFont toc headings bullets table", timeout=180)
+def _(b):
+    cloud_font_report(b, "Aptos Narrow", "Aptos", 11)
+
+
+@recipe("46-dropcaps-en", "en", "Drop caps of several sizes", "dropCap lineSpacing")
+def _(b):
+    normal = b.doc.Styles(NORMAL)
+    normal.ParagraphFormat.SpaceAfter = 8
+    normal.ParagraphFormat.LineSpacingRule, normal.ParagraphFormat.LineSpacing = 5, 12 * 278 / 240
+    b.p("Drop caps", H1)
+    for lines, spacing, font, before in ((3, None, None, 0), (2, None, "Georgia", 0), (4, 12 * 1.5, None, 6), (5, None, "Cambria", 12)):
+        b.p("The line above the drop cap has letters that go down, such as g, p and y.")
+        block = b.lorem(6, para={"SpaceBefore": before, **({"LineSpacing": spacing} if spacing else {})}, **({"Name": font} if font else {}))
+        cap = block.Paragraphs(1).DropCap
+        cap.Position, cap.LinesToDrop = 1, lines
+
+
+@recipe("47-page-borders-line-numbers-en", "en", "Page borders and line numbers", "pageBorders lineNumbers section columns footnotes table header footer")
+def _(b):
+    b.p("Border from the page, numbers on every page", H1)
+    b.lorem(3)
+    b.p("")
+    b.lorem(3, para={"NoLineNumber": True})
+    noted = b.lorem(3, para={"SpaceBefore": 18, "SpaceAfter": 18})
+    b.doc.Footnotes.Add(b.find(".", noted), Text="A note has no line numbers.")
+    b.table([["A table has", "no numbers"], ["in Word", "either"]])
+    b.lorem(3, Size=20)
+    b.lorem(3, para={"LineSpacingRule": 2})
+    for _i in range(7):
+        b.lorem(5)
+    b.section_break(2)
+    b.p("Border around the text, every five lines", H1)
+    for _i in range(12):
+        b.lorem(5)
+    b.section_break(2)
+    b.p("Only on the first page, two columns", H1)
+    for _i in range(16):
+        b.lorem(5)
+    b.section_break(2)
+    b.p("All but the first page, no numbers", H1)
+    for _i in range(11):
+        b.lorem(5)
+    b.section_break(2)
+    b.p("Pictures as a border", H1)
+    b.lorem(3)
+    sections = b.doc.Sections
+    sections(1).Headers(1).Range.Text = "Header of the document"
+    sections(1).Footers(1).Range.Text = "Footer of the document"
+    sections(3).PageSetup.TextColumns.SetCount(2)
+    yield Phase(page_marks)
+
+
+def page_marks(parts):
+    """Page borders and line numbers of each section. Setting them through automation hangs Word."""
+    def borders(attributes, val, size, space, color, sides=("top", "left", "bottom", "right")):
+        return f"<w:pgBorders {attributes}>" + "".join(f'<w:{side} w:val="{val}" w:sz="{size}" w:space="{space}" w:color="{color}"/>' for side in sides) + "</w:pgBorders>"
+
+    marks = [
+        borders('w:offsetFrom="page"', "single", 6, 24, "auto") + '<w:lnNumType w:countBy="1"/>',
+        borders('w:offsetFrom="text"', "double", 12, 6, "2E74B5") + '<w:lnNumType w:countBy="5" w:distance="720" w:restart="continuous"/>',
+        borders('w:display="firstPage" w:offsetFrom="page"', "dashed", 12, 15, "C00000") + '<w:lnNumType w:countBy="2" w:start="9" w:restart="newSection"/>',
+        borders('w:display="notFirstPage" w:offsetFrom="page"', "single", 36, 20, "548235", ("top", "bottom")),
+        borders('w:offsetFrom="page"', "apples", 20, 24, "auto"),
+    ]
+    xml = parts["word/document.xml"]
+    text = xml.decode("utf-8") if isinstance(xml, bytes) else xml
+    pieces = re.split(r"(<w:pgMar [^>]*/>)", text)
+    assert len(pieces) == 2 * len(marks) + 1
+    text = "".join(piece + (marks[i // 2] if i % 2 else "") for i, piece in enumerate(pieces))
+    parts["word/document.xml"] = text.encode("utf-8") if isinstance(xml, bytes) else text
 
 
 # Realistic ----------------------------------------------------------------------

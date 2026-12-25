@@ -39,7 +39,7 @@ one line in `shell/commands.ts`. Changes to another area are asked for, not made
 | **B. Pictures and compositions** | `crates/pptx/src/{compose,template,media}.rs`, `src/looks` | insert, crop, replace pictures; With picture, Quote and Table; theme colors and fonts; change layout in imported decks |
 | **C. Script** | `src/script`, `crates/pptx/src/lines.rs` | sections, drag to reorder, links, find and replace, spelling, script beside imported decks to read and move |
 | **D. Presenting and output** | `src/present`, `src/print`, `src-tauri/src/{screens,page}.rs` | second screen with the script as teleprompter, basic transitions, PDF and printing |
-| **E. Fidelity** | `crates/pptx/src/{render,geometry,color,charts}.rs`, `tools/pptx-qa` | charts, tables, metafiles, tabs, right to left, substitute fonts, autofit on imported decks |
+| **E. Fidelity** | `crates/drawing`, `crates/pptx/src/render.rs`, `tools/pptx-qa` | charts, tables, metafiles, tabs, right to left, substitute fonts, autofit on imported decks |
 
 What phase 1 left short, and whose it is:
 

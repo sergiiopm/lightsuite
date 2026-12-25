@@ -1,4 +1,5 @@
 /** The backend of the app: thin calls to the Rust commands in `src-tauri`. */
+import { getName, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Backend, ButtonArea, DocumentFormat, FileFilter, OpenDialog, Unlisten } from "./backend";
@@ -63,6 +64,8 @@ export const native: Backend = {
   mediaUrl: (id, mediaId) => `${MEDIA}/part/${id}/${encodeURIComponent(mediaId)}`,
   relativeImageUrl: (id, source) => `${MEDIA}/near/${id}/${encodeURIComponent(source)}`,
   addMedia: (id, bytes) => call("add_media", bytes, { id }),
+  copyParts: (from, to, ids) => call("copy_parts", { from, to, ids }),
+  holdCopied: (id) => call("hold_copied", { id }),
 
   readFile: async (path) => new Uint8Array(await call<ArrayBuffer>("read_file", { path })),
   pickOpen: (options: OpenDialog = {}) => {
@@ -98,6 +101,10 @@ export const native: Backend = {
 
   region: () => call("region"),
   installedFonts: () => call("installed_fonts"),
+  findFonts: async (names) => {
+    const found = await call<{ name: string; installed: boolean; faces: { id: string; bold: boolean; italic: boolean; line: number }[] }[]>("find_fonts", { names });
+    return found.map((font) => ({ ...font, faces: font.faces.map(({ id, ...face }) => ({ ...face, url: `${MEDIA}/font/office/${id}` })) }));
+  },
   checkWord: (word, language) => call("check_word", { word, language }),
   addToDictionary: (word, language) => call("add_to_dictionary", { word, language }),
   openExternal: (url) => call("open_external", { url }),
@@ -112,6 +119,10 @@ export const native: Backend = {
   onFileChanged: (listener) => on("file-changed", listener),
 
   setTitle: (title) => call("window_title", { title }),
+  product: async () => {
+    const [name, version] = await Promise.all([getName(), getVersion()]);
+    return { name, version };
+  },
   minimize: () => call("window_minimize"),
   toggleMaximize: () => call("window_toggle_maximize"),
   requestClose: () => call("window_request_close"),

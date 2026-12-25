@@ -729,6 +729,91 @@
       "committed": true
     },
     {
+      "name": "43-aptos-en",
+      "file": "files/43-aptos-en.docx",
+      "language": "en",
+      "title": "Report in Aptos",
+      "features": [
+        "cloudFont",
+        "toc",
+        "headings",
+        "bullets",
+        "table"
+      ],
+      "pages": 13,
+      "bytes": 17198,
+      "sha256": "e4c12ff80056eb1cf2a315d1a8524119ad70c0f51870a8f9b29d8a56caeb336e",
+      "committed": true
+    },
+    {
+      "name": "44-aptos-display-es",
+      "file": "files/44-aptos-display-es.docx",
+      "language": "es",
+      "title": "Informe en Aptos Display",
+      "features": [
+        "cloudFont",
+        "toc",
+        "headings",
+        "bullets",
+        "table"
+      ],
+      "pages": 12,
+      "bytes": 17361,
+      "sha256": "f1e8d5a650adad85834bf2fc04bcaeec704be2dcfee79bb1c71e57ad51fef8a1",
+      "committed": true
+    },
+    {
+      "name": "45-aptos-narrow-en",
+      "file": "files/45-aptos-narrow-en.docx",
+      "language": "en",
+      "title": "Report in Aptos Narrow",
+      "features": [
+        "cloudFont",
+        "toc",
+        "headings",
+        "bullets",
+        "table"
+      ],
+      "pages": 11,
+      "bytes": 17186,
+      "sha256": "ca09eee839412831466d2e44a946d47fc95756c4e0fc3026456ff091ea4082ff",
+      "committed": true
+    },
+    {
+      "name": "46-dropcaps-en",
+      "file": "files/46-dropcaps-en.docx",
+      "language": "en",
+      "title": "Drop caps of several sizes",
+      "features": [
+        "dropCap",
+        "lineSpacing"
+      ],
+      "pages": 1,
+      "bytes": 12419,
+      "sha256": "cd46f6ca9b6e42c0965603bf1f334d8a1127a9ca8500410e6a1e2dd9124b83e1",
+      "committed": true
+    },
+    {
+      "name": "47-page-borders-line-numbers-en",
+      "file": "files/47-page-borders-line-numbers-en.docx",
+      "language": "en",
+      "title": "Page borders and line numbers",
+      "features": [
+        "pageBorders",
+        "lineNumbers",
+        "section",
+        "columns",
+        "footnotes",
+        "table",
+        "header",
+        "footer"
+      ],
+      "pages": 9,
+      "bytes": 17715,
+      "sha256": "1a5a9f8b2b55158fff7ef2c8656640c2331673fcf35eab9808a9c4cfb21ddf22",
+      "committed": true
+    },
+    {
       "name": "50-contract-es",
       "file": "files/50-contract-es.docx",
       "language": "es",

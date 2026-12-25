@@ -69,5 +69,8 @@ export function notify(notice: Omit<Notice, "id" | "tone"> & { tone?: Notice["to
   return item.id;
 }
 export const dismiss = (id: number): void => notices.set((list) => (list.some((item) => item.id === id) ? list.filter((item) => item.id !== id) : list));
-export const dismissTag = (tag: string, document: string): void =>
-  notices.set((list) => (list.some((item) => item.tag === tag && item.document === document) ? list.filter((item) => item.tag !== tag || item.document !== document) : list));
+/** Those of one document, or of all of them. */
+export function dismissTag(tag: string, document?: string): void {
+  const goes = (item: Notice) => item.tag === tag && (!document || item.document === document);
+  notices.set((list) => (list.some(goes) ? list.filter((item) => !goes(item)) : list));
+}

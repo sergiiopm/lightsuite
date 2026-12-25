@@ -1,7 +1,7 @@
 /**
  * What the person reads and where the keys go when a file cannot be used as usual, in the real app.
  *
- *   npx tauri build --debug --no-bundle
+ *   npx tauri build --debug --no-bundle, or `DOCLIGHT_EXE` for another build
  *   node src-tauri/tests/app/messages.mjs [screenshots folder]     from apps/doclight
  */
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { chmod, cp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { corpus, place, run, tauri, until } from "./harness.mjs";
 
-const exe = path.join(tauri, "target/debug/doclight.exe");
+const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, "target/debug/doclight.exe");
 const shots = process.argv[2];
 const document = (name) => path.join(corpus, name);
 

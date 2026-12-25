@@ -1,0 +1,667 @@
+{
+ "two cells of a row": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "merge",
+    0,
+    0,
+    0,
+    1
+   ]
+  ],
+  "pending": [
+   "a1/b1 x2 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1/b1 x2 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1/b1 x2 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "two cells of a column": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "merge",
+    0,
+    0,
+    1,
+    0
+   ]
+  ],
+  "pending": [
+   "a1/a2 | b1 | c1",
+   "^ | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1/a2 | b1 | c1",
+   "^ | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1/a2 | b1 | c1",
+   "^ | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "two by two cells": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "merge",
+    0,
+    0,
+    1,
+    1
+   ]
+  ],
+  "pending": [
+   "a1/b1/a2/b2 x2 | c1",
+   "^ x2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1/b1/a2/b2 x2 | c1",
+   "^ x2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1/b1/a2/b2 x2 | c1",
+   "^ x2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "a whole row": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "merge",
+    0,
+    0,
+    0,
+    2
+   ]
+  ],
+  "pending": [
+   "a1/b1/c1 x3",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1/b1/c1 x3",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1/b1/c1 x3",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "whole rows": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "merge",
+    0,
+    0,
+    1,
+    2
+   ]
+  ],
+  "pending": [
+   "a1/b1/c1/a2/b2/c2 x3",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1/b1/c1/a2/b2/c2 x3",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1/b1/c1/a2/b2/c2 x3",
+   "a3 | b3 | c3"
+  ]
+ },
+ "with an empty cell": {
+  "steps": [
+   [
+    "erase",
+    0,
+    0
+   ],
+   [
+    "track"
+   ],
+   [
+    "merge",
+    0,
+    0,
+    0,
+    1
+   ]
+  ],
+  "pending": [
+   "b1 x2 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "b1 x2 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "b1 x2 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "with pending text": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "type",
+    0,
+    0,
+    "new "
+   ],
+   [
+    "erase",
+    0,
+    1
+   ],
+   [
+    "merge",
+    0,
+    0,
+    0,
+    1
+   ]
+  ],
+  "pending": [
+   "[+new ]a1/[-b1] x2 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "new a1/ x2 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1/b1 x2 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "cells of a new row": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "addRow",
+    0,
+    0
+   ],
+   [
+    "merge",
+    1,
+    0,
+    1,
+    1
+   ]
+  ],
+  "pending": [
+   "a1 | b1 | c1",
+   " x2 |  = ins",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1 | b1 | c1",
+   " x2 | ",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "with a cell of a new row": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "addRow",
+    0,
+    0
+   ],
+   [
+    "merge",
+    0,
+    0,
+    1,
+    0
+   ]
+  ],
+  "pending": [
+   "a1 | b1 | c1",
+   "^ |  |  = ins",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1 | b1 | c1",
+   "^ |  | ",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "cells of a deleted row": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "deleteRow",
+    1,
+    0
+   ],
+   [
+    "merge",
+    1,
+    0,
+    1,
+    1
+   ]
+  ],
+  "pending": [
+   "a1 | b1 | c1",
+   "[-a2]/[-b2] x2 | [-c2] = del",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1 | b1 | c1",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2/b2 x2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "split": {
+  "steps": [
+   [
+    "merge",
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    "track"
+   ],
+   [
+    "split",
+    0,
+    0
+   ]
+  ],
+  "pending": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "merge and split": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "merge",
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    "split",
+    0,
+    0
+   ]
+  ],
+  "pending": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "split with pending text": {
+  "steps": [
+   [
+    "merge",
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    "track"
+   ],
+   [
+    "type",
+    0,
+    0,
+    "new "
+   ],
+   [
+    "split",
+    0,
+    0
+   ]
+  ],
+  "pending": [
+   "[+new ]a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "new a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "new column": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "addColumn",
+    0,
+    0
+   ]
+  ],
+  "pending": [
+   "a1 |  | b1 | c1",
+   "a2 |  | b2 | c2",
+   "a3 |  | b3 | c3"
+  ],
+  "accepted": [
+   "a1 |  | b1 | c1",
+   "a2 |  | b2 | c2",
+   "a3 |  | b3 | c3"
+  ],
+  "rejected": [
+   "a1 |  | b1 | c1",
+   "a2 |  | b2 | c2",
+   "a3 |  | b3 | c3"
+  ]
+ },
+ "deleted column": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "deleteColumn",
+    0,
+    1
+   ]
+  ],
+  "pending": [
+   "a1 | c1",
+   "a2 | c2",
+   "a3 | c3"
+  ],
+  "accepted": [
+   "a1 | c1",
+   "a2 | c2",
+   "a3 | c3"
+  ],
+  "rejected": [
+   "a1 | c1",
+   "a2 | c2",
+   "a3 | c3"
+  ]
+ },
+ "deleted column with pending text": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "type",
+    0,
+    1,
+    "new "
+   ],
+   [
+    "erase",
+    1,
+    1
+   ],
+   [
+    "deleteColumn",
+    0,
+    1
+   ]
+  ],
+  "pending": [
+   "a1 | c1",
+   "a2 | c2",
+   "a3 | c3"
+  ],
+  "accepted": [
+   "a1 | c1",
+   "a2 | c2",
+   "a3 | c3"
+  ],
+  "rejected": [
+   "a1 | c1",
+   "a2 | c2",
+   "a3 | c3"
+  ]
+ },
+ "new row": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "addRow",
+    0,
+    0
+   ]
+  ],
+  "pending": [
+   "a1 | b1 | c1",
+   " |  |  = ins",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1 | b1 | c1",
+   " |  | ",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "new row deleted": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "addRow",
+    0,
+    0
+   ],
+   [
+    "deleteRow",
+    1,
+    0
+   ]
+  ],
+  "pending": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "deleted row": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "deleteRow",
+    1,
+    0
+   ]
+  ],
+  "pending": [
+   "a1 | b1 | c1",
+   "[-a2] | [-b2] | [-c2] = del",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1 | b1 | c1",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "new row below a merged cell": {
+  "steps": [
+   [
+    "merge",
+    0,
+    0,
+    1,
+    0
+   ],
+   [
+    "track"
+   ],
+   [
+    "addRow",
+    1,
+    1
+   ]
+  ],
+  "pending": [
+   "a1/a2 | b1 | c1",
+   "^ | b2 | c2",
+   " |  |  = ins",
+   "a3 | b3 | c3"
+  ],
+  "accepted": [
+   "a1/a2 | b1 | c1",
+   "^ | b2 | c2",
+   " |  | ",
+   "a3 | b3 | c3"
+  ],
+  "rejected": [
+   "a1/a2 | b1 | c1",
+   "^ | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ },
+ "deleted table": {
+  "steps": [
+   [
+    "track"
+   ],
+   [
+    "deleteTable"
+   ]
+  ],
+  "pending": [
+   "[-a1] | [-b1] | [-c1] = del",
+   "[-a2] | [-b2] | [-c2] = del",
+   "[-a3] | [-b3] | [-c3] = del"
+  ],
+  "accepted": [],
+  "rejected": [
+   "a1 | b1 | c1",
+   "a2 | b2 | c2",
+   "a3 | b3 | c3"
+  ]
+ }
+}

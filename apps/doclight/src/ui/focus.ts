@@ -8,3 +8,8 @@ export function giveFocus(element: HTMLElement | null): void {
   if (editor && !editor.isDestroyed && editor.view.dom === element) editor.view.focus();
   else element.focus({ preventScroll: true });
 }
+
+/** For what is drawn beside or over the text: a press outside its buttons and fields leaves the focus in the text. */
+export function keepFocus(event: { target: EventTarget | null; preventDefault(): void }): void {
+  if (!(event.target as Element).closest("button, input, textarea, select, a[href]")) event.preventDefault();
+}

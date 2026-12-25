@@ -3,11 +3,12 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { TableMap, removeRow as pmRemoveRow } from "@tiptap/pm/tables";
 import type { MapResult } from "@tiptap/pm/transform";
-import type { ChangeInfo, ParagraphChange, RowChange } from "@/model/document";
+import type { ChangeInfo, DocumentParts, ParagraphChange, RowChange } from "@/model/document";
 import { lockTest } from "../commands/locks";
 import { deleteText } from "../commands/util";
 import { getParts, partsKey, setAt } from "../parts";
 import { FORMAT_MARKS, PARAGRAPH_KEYS, runPropsToMarks } from "../props";
+import { getResolver } from "../styles/resolve";
 import { propertyChange, settleProperties } from "./properties";
 import { SKIP_TRACKING, TRACK_MARKS, type RunBefore } from "./rewrite";
 
@@ -116,8 +117,28 @@ function without(change: ParagraphChange & RowChange, ...keys: ("insertion" | "d
   return Object.keys(next).length ? next : null;
 }
 
+/**
+ * The text of a paragraph that is joined takes the style of the next one, but Word leaves its pictures and other
+ * objects with the letters they had, which count for the height of their line.
+ */
+function keepObjectFormat(tr: Transaction, pos: number, node: PmNode, next: PmNode, parts: DocumentParts) {
+  const resolver = getResolver(parts);
+  const [old, given] = [node, next].map(({ attrs }) => resolver.style(resolver.paragraphStyleId(attrs)).run as Record<string, unknown>);
+  const lost = Object.fromEntries(Object.entries(old).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(given[key])));
+  const marks = runPropsToMarks(node.type.schema, lost);
+  if (!marks.length) return;
+  node.descendants((child, offset) => {
+    const isObject = ["image", "shape"].includes(child.type.name) || /<w:(?:drawing|pict|object)\b/.test(String(child.attrs.xml ?? ""));
+    if (!isObject) return !child.isLeaf;
+    const own = new Set(child.marks.map(({ type }) => type.name));
+    const all = marks.filter(({ type }) => !own.has(type.name)).reduce((set, mark) => mark.addToSet(set), child.marks);
+    tr.setNodeMarkup(pos + 1 + offset, undefined, child.attrs, all);
+    return false;
+  });
+}
+
 /** Removes the mark of the paragraph at `pos`, joining it with the next one, whose mark and format stay, as in Word. */
-function removeParagraphMark(tr: Transaction, pos: number) {
+function removeParagraphMark(tr: Transaction, pos: number, parts: DocumentParts) {
   const node = tr.doc.nodeAt(pos);
   if (!node) return;
   const end = pos + node.nodeSize;
@@ -126,6 +147,7 @@ function removeParagraphMark(tr: Transaction, pos: number) {
   if (node.content.size === 0 && $end.parent.childCount > 1 && (next || $end.nodeBefore === node)) {
     tr.delete(pos, end);
   } else if (next?.isTextblock) {
+    keepObjectFormat(tr, pos, node, next, parts);
     tr.join(end);
     tr.setNodeMarkup(pos, undefined, next.attrs);
   } else {
@@ -217,7 +239,7 @@ export function resolveChanges(accept: boolean, matches: Matcher, range?: { from
       if (!current || current.type !== node.type) continue;
       if (removes) {
         if (change.target === "row") removeRow(tr, pos);
-        else removeParagraphMark(tr, pos);
+        else removeParagraphMark(tr, pos, getParts(state));
         continue;
       }
       if (change.target === "table") {

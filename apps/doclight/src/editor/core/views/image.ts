@@ -1,5 +1,5 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
-import type { EditorView, NodeView } from "@tiptap/pm/view";
+import type { EditorView, NodeView, ViewMutationRecord } from "@tiptap/pm/view";
 import type { ImageAttrs } from "../schema/shapes";
 import { ResizeHandles, placeObject } from "./object";
 
@@ -70,7 +70,8 @@ export class ImageView implements NodeView {
   stopEvent(event: Event) {
     return this.handles.owns(event.target);
   }
-  ignoreMutation() {
-    return true;
+  /** A click can leave the caret of the browser in here, and the document has to know. */
+  ignoreMutation({ type }: ViewMutationRecord) {
+    return type !== "selection";
   }
 }

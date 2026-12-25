@@ -916,7 +916,7 @@ impl Deck {
                     return invalid("that is not a group");
                 }
                 ids.extend(shapes::shape_id(doc, g).map(|i| i.to_string()));
-                let space = shapes::group_space(doc, g, Space::SLIDE);
+                let space = shapes::group_space(doc, g, Space::PAGE);
                 let props = child(doc, g, "grpSpPr");
                 let fills = ["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"];
                 let fill = props.and_then(|p| doc.elements(p).find(|&f| fills.contains(&doc.local(f)))).map(|f| doc.src[doc.span(f)].to_string());
@@ -1102,7 +1102,7 @@ fn style(p: &str, a: &str, line: &str, fill: &str, text: &str) -> String {
 fn around(doc: &Doc, nodes: &[Id]) -> Option<[f64; 4]> {
     let mut out: Option<[f64; 4]> = None;
     for &n in nodes {
-        let b = shapes::read_place(doc, shapes::xfrm(doc, n)?, Space::SLIDE)?.bounds();
+        let b = shapes::read_place(doc, shapes::xfrm(doc, n)?, Space::PAGE)?.bounds();
         out = Some(out.map_or(b, |o| [o[0].min(b[0]), o[1].min(b[1]), o[2].max(b[2]), o[3].max(b[3])]));
     }
     out

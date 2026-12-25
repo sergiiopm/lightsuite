@@ -1,3 +1,4 @@
+import type { Command } from "@tiptap/pm/state";
 import { TableMap } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import type { NodeJson } from "@/model/document";
@@ -168,6 +169,21 @@ describe("tables", () => {
     expect(editor.table.childCount).toBe(3);
   });
 
+  it("goes on in the row or the column that it adds, as Word does", () => {
+    const rows = (command: Command, at: string) => {
+      const editor = grid();
+      editor.cursor(at).run(command);
+      editor.type("X");
+      return editor.table.children.map((row) => row.children.map((cell) => cell.textContent).join());
+    };
+    // Measured in Word 365 with the cursor in the cell of the middle.
+    expect(rows(addRow("after"), "e")).toEqual(["a,b,c", "d,e,f", "X,,", "g,h,i"]);
+    expect(rows(addRow("before"), "e")).toEqual(["a,b,c", "X,,", "d,e,f", "g,h,i"]);
+    expect(rows(addColumn("after"), "e")).toEqual(["a,b,X,c", "d,e,,f", "g,h,,i"]);
+    expect(rows(addColumn("before"), "e")).toEqual(["a,X,b,c", "d,,e,f", "g,,h,i"]);
+    expect(rows(tab, "i")).toEqual(["a,b,c", "d,e,f", "g,h,i", "X,,"]);
+  });
+
   it("merges, inserts through a merged cell and splits", () => {
     const editor = grid();
     editor.selectCells([0, 0], [1, 1]).undoable(() => editor.run(mergeCells));
@@ -182,6 +198,25 @@ describe("tables", () => {
     editor.selectCells([0, 1], [0, 2]).run(setParagraph({ align: "right" }), mergeCells);
     editor.undoable(() => editor.run(splitCell));
     expect(editor.table.child(0).children.map((cell) => cell.firstChild!.attrs.align)).toEqual([null, "right", "right", null]);
+  });
+
+  it("a cell split again gives each paragraph back to its column, as Word does", () => {
+    const paragraphs = (editor: ReturnType<typeof grid>) =>
+      editor.table.child(0).children.map((cell) => cell.children.map((node) => `${node.textContent}:${node.attrs.align}`).join(" "));
+    const editor = grid();
+    editor.cursor("b").run(setParagraph({ align: "right" }));
+    editor.cursor("c").run(setParagraph({ align: "center" }));
+    const before = paragraphs(editor);
+    editor.selectCells([0, 0], [0, 2]).run(mergeCells);
+    editor.undoable(() => editor.run(splitCell));
+    expect(paragraphs(editor)).toEqual(before);
+    // More paragraphs than cells: the first ones take one more.
+    editor.selectCells([0, 0], [0, 2]).run(mergeCells);
+    editor.cursor("a").run(enter, splitCell);
+    expect(paragraphs(editor)).toEqual([":null a:null", "b:right", "c:center"]);
+    // Fewer: the last one gives its format to the empty ones.
+    editor.selectCells([0, 1], [1, 1]).run(mergeCells, splitCell);
+    expect(editor.table.child(1).child(1).firstChild!.attrs.align).toBe("right");
   });
 
   it("draws borders on both sides of a shared edge", () => {
@@ -368,6 +403,34 @@ describe("objects and references", () => {
     editor.dispatch(tr);
     expect(bookmarkText(editor.state.doc, "_Ref1")).toBe("b");
     expect(bookmarkText(editor.state.doc, "_Ref2")).toBe("abc");
+  });
+
+  it("a section goes on showing its headers when the break before it goes, as in Word", () => {
+    const parts = createParts();
+    const { final } = parts.sections;
+    const story = (text: string) => ({ kind: "footer" as const, doc: doc(p(text)) });
+    const start = (middle: boolean) => new Harness(doc(p("Uno fin", { sectionId: "a" }), p("Dos fin", { sectionId: "b" }), p("Tres fin")), {
+      ...parts, stories: { fa: story("Pie A"), fb: story("Pie B") },
+      sections: { a: { ...final, id: "a", footers: { default: "fa" } }, b: { ...final, id: "b", footers: middle ? { default: "fb" } : {} }, final },
+    });
+    /** The footer of its own of each section. Without one, it shows that of the one before. */
+    const footers = ({ state, parts: { sections, stories, finalSectionId } }: Harness) =>
+      [...state.doc.children.flatMap((node) => (node.attrs.sectionId as string | null) ?? []), finalSectionId].map((id) => {
+        const own = sections[id].footers.default;
+        return own ? stories[own].doc.content![0].content![0].text : "";
+      });
+    const change = (editor: Harness, from: string, to: string) => {
+      editor.selectRange(editor.find(from, 4), editor.find(to, to.length - 4)).undoable(() => editor.type("X"));
+      expect(editor.texts).toContain(`${from.slice(0, 4)}X fin`);
+      return footers(editor);
+    };
+    expect(change(start(true), "Dos fin", "Tres fin")).toEqual(["Pie A", "Pie B"]);
+    expect(change(start(true), "Uno fin", "Dos fin")).toEqual(["Pie B", ""]);
+    expect(change(start(true), "Uno fin", "Tres fin")).toEqual(["Pie B"]);
+    // The middle one took it from the first, which goes.
+    expect(change(start(false), "Uno fin", "Dos fin")).toEqual(["Pie A", ""]);
+    // The first is still there, and shows it.
+    expect(change(start(false), "Dos fin", "Tres fin")).toEqual(["Pie A", ""]);
   });
 
   it("breaks, sections and page setup", () => {

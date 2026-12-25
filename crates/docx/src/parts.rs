@@ -678,6 +678,8 @@ pub fn read_settings(doc: Option<&Doc>, styles: &StyleSheet) -> Settings {
     s.endnotes = notes("endnotePr");
     s.track_changes = flag(doc, root, "trackRevisions");
     s.even_and_odd_headers = flag(doc, root, "evenAndOddHeaders");
+    s.borders_skip_header = flag(doc, root, "bordersDoNotSurroundHeader");
+    s.borders_skip_footer = flag(doc, root, "bordersDoNotSurroundFooter");
     if let Some(v) = doc.wchild(root, "defaultTabStop").and_then(|c| int_attr(doc, c, "val")) {
         s.default_tab_stop = v;
     }

@@ -161,7 +161,7 @@ to `opened` and `learned` in that folder (`trouble.rs`).
     target/release/slidelight.exe
 
     npm test                                                             # script editor and canvas arithmetic
-    cargo test                                                           # src-tauri; with --release in crates/pptx
+    cargo test                                                           # src-tauri; with --release in crates/pptx and crates/drawing
     npm run test:app                                                     # real app, five windows at a time (JOBS), 80 s; what it needs is in tests/app/all.mjs
     node tests/app/reading.test.mjs --shots <folder> --deck <file>       # the script beside another deck, in pictures
     node tests/app/show.test.mjs --shots <folder>                        # pictures of the window

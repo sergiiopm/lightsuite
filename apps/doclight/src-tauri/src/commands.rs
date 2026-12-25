@@ -15,6 +15,7 @@ use crate::disk;
 use crate::documents::{Edited, Format, Opened, Recovery, Saved, Snapshot, Store};
 use crate::error::{Code, Error, Result};
 use crate::media::percent_decode;
+use crate::office_fonts::{Found, OfficeFonts};
 use crate::page::{self, Drops};
 use crate::recent::{Recent, RecentFiles};
 use crate::spelling::{self, Misspelled};
@@ -162,6 +163,18 @@ pub async fn add_media(request: Request<'_>, store: Documents<'_>) -> Result<Med
 }
 
 #[tauri::command]
+pub async fn copy_parts(from: String, to: String, ids: Vec<String>, store: Documents<'_>) -> Result<Vec<Option<MediaInfo>>> {
+    let store = store.inner().clone();
+    work(move || store.copy_parts(&from, &to, &ids)).await
+}
+
+/// Not in the background, so that a document closed right after is still found.
+#[tauri::command]
+pub fn hold_copied(id: String, store: Documents<'_>) -> Result<()> {
+    store.hold_copied(&id)
+}
+
+#[tauri::command]
 pub async fn read_file(path: PathBuf, allowed: Permits<'_>, recent: Recents<'_>) -> Result<Response> {
     let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
     work(move || {
@@ -303,6 +316,13 @@ pub async fn discard_recovery(key: String, store: Documents<'_>) -> Result<()> {
 #[tauri::command]
 pub async fn installed_fonts() -> Result<Vec<String>> {
     work(|| Ok(system::fonts())).await
+}
+
+/// Of the fonts of a document, which are on this PC and which come from Office.
+#[tauri::command]
+pub async fn find_fonts(fonts: State<'_, Arc<OfficeFonts>>, names: Vec<String>) -> Result<Vec<Found>> {
+    let fonts = fonts.inner().clone();
+    work(move || Ok(fonts.find(names, system::has_font))).await
 }
 
 #[tauri::command]

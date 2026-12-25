@@ -11,6 +11,7 @@
  * `describeError` gives the text to show.
  */
 import { registerMessages, translate } from "@/app/i18n";
+import type { FontSource } from "@/editor/core/styles/font-faces";
 import type { DocumentParts, MediaInfo, NodeJson, OpenedDocument } from "@/model/document";
 import { browser } from "./backend.browser";
 import { BackendError, type ErrorCode } from "./backend.error";
@@ -110,6 +111,11 @@ export interface ButtonArea {
 
 export type Unlisten = () => void;
 
+export interface Product {
+  name: string;
+  version: string;
+}
+
 export interface Backend {
   /** False in the browser fallback. */
   readonly isNative: boolean;
@@ -144,6 +150,15 @@ export interface Backend {
   /** Any PNG, JPEG, GIF, BMP, TIFF, SVG, WebP or metafile. Rejects with `unsupportedImage` otherwise. */
   addMedia(id: string, bytes: Uint8Array): Promise<MediaInfo>;
 
+  /**
+   * Brings images, charts, diagrams and embedded files of a document to another, with all the parts they need.
+   * Gives them in order as they are there, or null for what cannot come. The document they come from has to be
+   * open, or be the one of the last `holdCopied`.
+   */
+  copyParts(from: string, to: string, ids: string[]): Promise<(MediaInfo | null)[]>;
+  /** Something of this document was copied: what it needs has to be there to paste it, even once it is closed. */
+  holdCopied(id: string): Promise<void>;
+
   // Files outside the open documents. `readFile`, `exportText` and `exportPdf` only take paths that came
   // from a dialog, a drop, the command line or the recent files, or right inside a folder that was picked.
   // Others reject with `accessDenied`.
@@ -175,6 +190,8 @@ export interface Backend {
   region(): Promise<{ country: string; language: string }>;
   /** Font family names, sorted. */
   installedFonts(): Promise<string[]>;
+  /** Where each of these fonts is: in Windows, among those Office keeps for itself, or nowhere on this PC. */
+  findFonts(names: string[]): Promise<FontSource[]>;
   /**
    * Null if the word is well written, otherwise up to five suggestions, the best first.
    * `language` is the tag of the text ("es-ES"); without it, or if Windows cannot check
@@ -203,6 +220,8 @@ export interface Backend {
 
   // Window
   setTitle(title: string): Promise<void>;
+  /** From the build configuration. */
+  product(): Promise<Product>;
   minimize(): Promise<void>;
   toggleMaximize(): Promise<void>;
   /** Same as the close button: goes through `onCloseRequested`. */

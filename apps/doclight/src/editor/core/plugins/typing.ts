@@ -135,9 +135,14 @@ export function columnWidthPlugin(): Plugin {
     props: {
       handleDOMEvents: {
         // Dragging does not move the focus, and without it Ctrl+Z would not undo the new width.
-        mousedown(view) {
+        mousedown(view, event) {
           const { activeHandle } = (columnResizingPluginKey.getState(view.state) ?? { activeHandle: -1 }) as { activeHandle: number };
-          if (activeHandle > -1 && !view.hasFocus()) view.focus();
+          if (activeHandle < 0) return false;
+          if (!view.hasFocus()) view.focus();
+          // A click that does not move the border is not an edit of its table.
+          view.dom.ownerDocument.defaultView?.addEventListener("mouseup", ({ clientX }) => {
+            if (clientX === event.clientX) view.dispatch(view.state.tr.setMeta(columnResizingPluginKey, { setDragging: null }));
+          }, { capture: true, once: true });
           return false;
         },
       },

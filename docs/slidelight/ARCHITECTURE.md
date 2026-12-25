@@ -150,7 +150,8 @@ edit changes the order of the slides are held and given back, so none works on t
 | Path | Owns |
 |---|---|
 | `crates/pptx/src/{deck,text,shapes,arrange}.rs` | package edits |
-| `crates/pptx/src/render.rs`, `geometry.rs`, `color.rs` | drawing |
+| `crates/pptx/src/render.rs` | a slide: background, master, layout, placeholders, tables |
+| `crates/drawing` | shapes and their text, SmartArt, charts, colors, fonts; for every application |
 | `crates/pptx/src/{lines,para,template}.rs` | script, compositions, new decks |
 | `crates/pptx/src/session.rs` | commands, history, the one way out |
 | `apps/slidelight/src-tauri` | files, window, recovery |
