@@ -1,5 +1,6 @@
 /** What the engine says of a deck. Mirrors `crates/pptx/src/{session,lines,para}.rs`. */
-export interface Run { text: string; bold?: boolean; italic?: boolean }
+/** `link`: an address, or "#" and the number of a slide. */
+export interface Run { text: string; bold?: boolean; italic?: boolean; link?: string }
 export type ListKind = "none" | "bullet" | "number";
 export interface Line {
   id: number;
@@ -71,7 +72,10 @@ export interface Changed {
   caret: string | null;
   /** Shapes that this change made. */
   made: Picked[];
+  sections: Section[];
 }
+/** A name for a stretch of slides. All of them are in one, or there are none. */
+export interface Section { id: string; name: string; slides: number[] }
 /** A shape of a slide. PowerPoint lets several have the same id: `nth` counts those before it. */
 export interface Picked { id: number; nth: number }
 /** Distances in EMU of the slide, 9525 a pixel, and degrees. */
@@ -109,6 +113,7 @@ export type Edit =
   | { type: "line"; slide: number; line?: Picked; arrow?: boolean; ends: [End, End] }
   | { type: "notes"; slide: number; text: string }
   | { type: "order"; order: number[] }
+  | { type: "sections"; sections: Section[] }
   | { type: "duplicate"; slide: number; copy: number }
   | { type: "picture"; slide: number; line: number; after?: number; media: number; name: string; alt: string }
   | { type: "replace"; slide: number; id: number; nth: number; media: number; name: string; alt: string }

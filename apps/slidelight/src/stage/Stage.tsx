@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { t, useLanguage } from "@/app/i18n";
 import { activeDeck, useDeck } from "~/app/session";
 import type { Deck } from "~/app/deck";
 import type { Composition } from "~/app/model";
 import { Picture } from "./drawing";
+import { drag } from "~/order/drag";
+import { slideGaps } from "~/order/script";
+import { header, headersOf, moveSlides } from "~/order/sections";
+import type { Section } from "~/app/model";
 import { Live } from "./live";
 
 /** A drawing that React only gives a place to. */
@@ -144,7 +148,7 @@ export function Stage({ deck }: { deck: Deck }) {
 /** Slides of a deck without a script. Drawn when they come near. */
 export function Thumbs({ deck }: { deck: Deck }) {
   useLanguage();
-  const { order, current } = useDeck((value) => ({ order: value.order, current: value.current }), { order: [], current: 0 });
+  const { order, current, sections } = useDeck((value) => ({ order: value.order, current: value.current, sections: value.sections }), { order: [], current: 0, sections: [] });
   const list = useRef<HTMLOListElement>(null);
   /** The keys are in the list, also when the slide that had them has just gone. */
   const mine = useRef(false);
@@ -155,7 +159,7 @@ export function Thumbs({ deck }: { deck: Deck }) {
   }, [current, order]);
   return (
     <ol className="thumbs" ref={list} aria-label={t("app.slides")} onFocus={() => { mine.current = true; }} onBlur={(event) => { if (event.relatedTarget && !list.current!.contains(event.relatedTarget)) mine.current = false; }} onKeyDown={(event) => {
-      if (event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.ctrlKey || event.altKey || event.metaKey || event.target instanceof HTMLInputElement) return;
       const at = order.indexOf(current);
       const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 5, PageUp: at - 5, Home: 0, End: order.length - 1 }[event.key];
       if (to === undefined) {
@@ -164,9 +168,32 @@ export function Thumbs({ deck }: { deck: Deck }) {
       } else deck.go(order[Math.max(0, Math.min(order.length - 1, to))]);
       event.preventDefault();
     }}>
-      {order.map((id, index) => <Thumb key={id} deck={deck} id={id} index={index} current={id === current} />)}
+      {order.map((id, index) => (
+        <Fragment key={id}>
+          {headersOf(sections, id).map((section) => <SectionRow key={`${section.id}-${section.name}`} deck={deck} section={section} />)}
+          <Thumb deck={deck} id={id} index={index} current={id === current} />
+        </Fragment>
+      ))}
     </ol>
   );
+}
+function SectionRow({ deck, section }: { deck: Deck; section: Section }) {
+  const place = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const made = header(deck, section, () => place.current!.closest<HTMLElement>(".thumbs")!);
+    place.current!.append(made);
+    return () => made.remove();
+  }, [deck, section.id, section.name]);
+  return <li className="sec-row" ref={place} />;
+}
+/** Taken by hand to another place. */
+function takeSlide(deck: Deck, id: number, press: React.PointerEvent<HTMLElement>): void {
+  const row = press.currentTarget;
+  const list = row.closest<HTMLElement>(".thumbs")!;
+  drag(press.nativeEvent, list, () => {
+    row.dataset.away = "";
+    return { gaps: slideGaps(deck, list, 40, (spot) => { deck.go(id); moveSlides(deck, [id], spot); }), end: () => delete row.dataset.away };
+  });
 }
 function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: number; current: boolean }) {
   const { rev, title, hidden } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, hidden: slides.get(id)?.hidden ?? false, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "", hidden: false });
@@ -189,8 +216,8 @@ function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: nu
     };
   }, [deck, id, rev, near]);
   return (
-    <li>
-      <button ref={place} type="button" data-hidden={hidden || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${title || t("app.untitled")}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`} onClick={() => activeDeck()?.go(id)}>
+    <li className="thumb">
+      <button ref={place} onPointerDown={(event) => takeSlide(deck, id, event)} type="button" data-hidden={hidden || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${title || t("app.untitled")}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`} onClick={() => activeDeck()?.go(id)}>
         <i>{index + 1}</i><Frame html={html} size={deck.size} />
       </button>
     </li>

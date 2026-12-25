@@ -279,18 +279,6 @@ export const hasMark = (state: EditorState, mark: "strong" | "em"): boolean => {
   return all;
 };
 
-export const moveSlide = (by: 1 | -1): Command => (state, dispatch) => {
-  const { $head } = state.selection;
-  const { node, pos, index } = slideAt($head);
-  const to = index + by;
-  if (to < 0 || to >= state.doc.childCount) return false;
-  const inside = (pictureIn(state)?.pos ?? $head.pos) - pos;
-  const tr = state.tr.delete(pos, pos + node.nodeSize);
-  const at = startOf(tr.doc, to);
-  tr.insert(at, node).setMeta(APART, true);
-  dispatch?.(pictureIn(state) ? tr.setSelection(NodeSelection.create(tr.doc, at + inside)).scrollIntoView() : caret(tr, at + inside));
-  return true;
-};
 export const deleteSlide: Command = (state, dispatch) => {
   const { node, pos, index } = slideAt(state.selection.$head);
   const { tr, doc } = state;

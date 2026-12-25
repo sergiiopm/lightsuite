@@ -10,7 +10,7 @@ export const app: typeof es.app = {
   undo: "Undo", redo: "Redo", bold: "Bold", italic: "Italic", bullets: "Bullets", numbers: "Numbering", indentMore: "Increase level", indentLess: "Decrease level",
   boldLetter: "B", italicLetter: "I",
   newSlide: "New slide", duplicate: "Duplicate slide", deleteSlide: "Delete slide", hideSlide: "Hide or show when presenting", hiddenSlide: "Hidden when presenting", slideUp: "Move slide up", slideDown: "Move slide down",
-  nextSlide: "Next slide", previousSlide: "Previous slide", script: "Show or hide the script", list: "Show or hide the slides", theme: "Switch between light and dark",
+  lineUp: "Move line up", lineDown: "Move line down", nextSlide: "Next slide", previousSlide: "Previous slide", script: "Show or hide the script", list: "Show or hide the slides", theme: "Switch between light and dark",
   auto: "Automatic", autoTip: "The composition follows the text", present: "Present", presentTip: "Present from the beginning", presentHere: "Present from this slide",
   nextArea: "Go to the next area",
   slide: "Slide {at} of {total}", saving: "Saving…", dark: "Dark", light: "Light",
@@ -63,4 +63,8 @@ export const words: typeof es.words = {
   duplicate: "copy slide", deleteSlide: "remove", hideSlide: "hidden slide, skip", present: "full screen, slideshow, play", presentHere: "full screen, slideshow", theme: "dark mode, light mode, night",
   compose: "composition, layout, design, template", auto: "automatic composition, layout", script: "text, panel",
   insert: "add, draw, shape, box", align: "place, position, spread", order: "layer, above, below", copy: "copy shape", remove: "delete shape, erase",
+};
+export const sections = {
+  new: "New section here", rename: "Rename section", remove: "Remove section", removeTip: "Remove the section and keep its slides", up: "Move section up", down: "Move section down",
+  name: "Name of the section", untitled: "Untitled section", first: "Default section", words: "chapter, part, group of slides",
 };

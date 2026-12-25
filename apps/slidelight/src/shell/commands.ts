@@ -11,8 +11,9 @@ import { COMPOSITIONS } from "~/app/model";
 import { prefs, setPrefs, toggleTheme } from "~/app/prefs";
 import { activate, activeDeck, decks } from "~/app/session";
 import { openLayouts } from "~/looks/open";
+import { canMoveSection, canStep, inSection, newSection, removeSection, renameSection, stepSection, stepSlide } from "~/order/sections";
 import { present } from "~/present/show";
-import { bold, deleteSlide, hasMark, italic, linesIn, moveSlide, newSlide, shiftLevel, toggleList } from "~/script/commands";
+import { bold, deleteSlide, hasMark, italic, linesIn, newSlide, shiftLevel, toggleList } from "~/script/commands";
 import type { GlyphName } from "./icons";
 
 export interface AppCommand {
@@ -50,18 +51,11 @@ export const nameOf = ({ label, of }: AppCommand): string => (of ? t(of, { name:
 export const paletteOpen = createStore(false);
 
 const inScript = ({ script, draft }: Deck) => script !== null && draft === null;
+const picked = ({ script }: Deck) => script !== null && script.picture !== null;
 const lists = (deck: Deck) => inScript(deck) && linesIn(deck.script!.view.state).length > 0;
 const step = (by: number) => (deck: Deck) => {
   const next = deck.order[deck.index + by];
   if (next !== undefined) deck.go(next);
-};
-const move = (by: 1 | -1) => (deck: Deck) => {
-  if (deck.script) return void deck.script.run(moveSlide(by));
-  const { index } = deck;
-  const order = [...deck.order];
-  if (index + by < 0 || index + by >= order.length) return;
-  order.splice(index + by, 0, ...order.splice(index, 1));
-  void deck.edit({ type: "order", order });
 };
 const tab = (by: number) => () => {
   const { list, active } = decks.get();
@@ -95,8 +89,15 @@ registerCommands([
     else void deck.edit({ type: "delete", slide: deck.current });
   } },
   { id: "slide.hide", label: "app.hideSlide", words: "words.hideSlide", active: ({ slide }) => slide?.hidden ?? false, run: (deck) => void deck.edit({ type: "hide", slide: deck.current, on: !deck.slide?.hidden }) },
-  { id: "slide.up", label: "app.slideUp", shortcut: "Alt+ArrowUp", enabled: ({ index }) => index > 0, run: move(-1) },
-  { id: "slide.down", label: "app.slideDown", shortcut: "Alt+ArrowDown", enabled: ({ index, order }) => index < order.length - 1, run: move(1) },
+  { id: "slide.up", label: "app.slideUp", shortcut: "Alt+ArrowUp", enabled: (deck) => canStep(deck, -1), run: (deck) => stepSlide(deck, -1) },
+  { id: "slide.down", label: "app.slideDown", shortcut: "Alt+ArrowDown", enabled: (deck) => canStep(deck, 1), run: (deck) => stepSlide(deck, 1) },
+  { id: "text.up", label: "app.lineUp", shortcut: "Alt+Shift+ArrowUp", enabled: (deck) => lists(deck) || picked(deck), run: ({ script }) => void script!.stepLines(-1) },
+  { id: "text.down", label: "app.lineDown", shortcut: "Alt+Shift+ArrowDown", enabled: (deck) => lists(deck) || picked(deck), run: ({ script }) => void script!.stepLines(1) },
+  { id: "section.new", label: "sections.new", words: "sections.words", run: (deck) => void newSection(deck) },
+  { id: "section.rename", label: "sections.rename", words: "sections.words", enabled: inSection, run: renameSection },
+  { id: "section.remove", label: "sections.remove", words: "sections.words", enabled: inSection, run: (deck) => removeSection(deck) },
+  { id: "section.up", label: "sections.up", words: "sections.words", enabled: (deck) => canMoveSection(deck, -1), run: (deck) => stepSection(deck, -1) },
+  { id: "section.down", label: "sections.down", words: "sections.words", enabled: (deck) => canMoveSection(deck, 1), run: (deck) => stepSection(deck, 1) },
   { id: "slide.next", label: "app.nextSlide", enabled: ({ index, order }) => index < order.length - 1, run: step(1) },
   { id: "slide.previous", label: "app.previousSlide", enabled: ({ index }) => index > 0, run: step(-1) },
   {
