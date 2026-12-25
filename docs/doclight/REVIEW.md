@@ -183,9 +183,11 @@ Found afterwards by the tests of real use:
 
 26. **Text after a footnote is still written as its mark** if one writes something in the note, and so are the paragraphs that follow. Finding 4 again.
     Writing the note clears the stored format, and `paragraphMarkPlugin` does not set it again. Test "the text goes on as normal after a footnote" in `proposal.mjs`.
+    **Answer:** fixed in 8fb7cd2, and that test passes in the Windows app.
 27. **A double click took the space after the word**, as WebView2 does on Windows, and typing over it joined two words.
     **Answer:** fixed in 609306a. Test "suggests changes" in `contract.mjs`.
 28. **Suggesting 950 over 900 keeps the 9**, and marks "00" and "50". Word marks both numbers whole. The text is right after accepting or rejecting. Same test.
+    **Answer:** fixed in 8fb7cd2, and that test passes in the Windows app.
 
 ## Safety with hostile files
 
@@ -218,8 +220,8 @@ page could read the user's files. Accept only paths that came from a dialog, a d
 - The tests go around the shell where it fails: findings 1 to 5 live between the tested functions and the app.
   Write a proposal, a contract and a merge in the real app, and check the saved file.
   **Answer:** written in 7e8dbf1, `proposal.mjs`, `contract.mjs` and `merge.mjs` in `src-tauri/tests/app`. They use the keyboard, the mouse and the file dialogs of the hidden
-  Windows app, and read the saved file with their own code. At 47f1b13 they fail for findings 1 to 5. At 17598d4 findings 1, 2, 3 and 5 pass, and they found
-  that finding 4 was still there when one writes the note (see 26).
+  Windows app, and read the saved file with their own code. At 47f1b13 they fail for findings 1 to 5. They found 26 to 28 on the way, and
+  every step passes at 8fb7cd2.
 
 ## Public repository
 

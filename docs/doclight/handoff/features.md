@@ -37,7 +37,7 @@ the symbol, merge, object, find and crop panels open.
 `src-tauri/tests/app/proposal.mjs`, `contract.mjs` and `merge.mjs`, with the helpers of `document.mjs`. Build with
 `npx tauri build --debug --no-bundle` and `cargo build --example hidden`, then `node src-tauri/tests/app/contract.mjs --debug` from `apps/doclight`.
 `DOCLIGHT_EXE` tries another build and `DOCLIGHT_SHOTS=<folder>` keeps a picture of each failure. No window is shown.
-- They fail at 47f1b13 for findings 1 to 5 of `REVIEW.md`. At 17598d4 two steps still fail, findings 26 and 28, both in the core.
+- They fail at 47f1b13 for findings 1 to 5 of `REVIEW.md`. At 8fb7cd2 every step passes.
 - For 200 ms after the text gets the focus, ProseMirror undoes a jump to the start. A test that presses Ctrl+Home must wait.
 
 ## Findings of the review
