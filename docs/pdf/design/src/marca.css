@@ -1,0 +1,42 @@
+/* Choosing name, mark and color, live. Part of index.html. */
+.br{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,560px);gap:0 72px;align-items:start}
+.br fieldset{border:0;margin:0 0 36px;padding:0;min-width:0}
+.br legend{padding:0;margin:0 0 12px;font-size:13px;color:var(--ink-3)}
+.br label{position:relative;display:block;cursor:pointer}
+.br input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.br label:has(:focus-visible){outline:2px solid var(--ink);outline-offset:6px}
+/* The line with a marker of the suite says which one is chosen. */
+.br .names label{display:grid;grid-template-columns:190px minmax(0,1fr);gap:0 24px;padding:10px 0 12px 20px;border-left:1px solid var(--rule)}
+.br .names label::before{content:"";position:absolute;left:-2px;top:0;bottom:0;width:3px}
+.br .names label:has(:checked)::before{background:var(--ink)}
+.br .names strong{font:700 24px/1.25 "Schibsted Grotesk","Segoe UI",sans-serif;letter-spacing:-.012em;color:var(--ink-2)}
+.br .names label:has(:checked) strong{color:var(--ink)}
+.br .names span{padding-top:4px}
+.br .names small,.br .marks small,.br .colors small{display:block;font-size:13px;line-height:1.45;color:var(--ink-2)}
+.br .names small{margin-top:3px}
+.br .marks,.br .colors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px}
+.br .marks legend,.br .colors legend{grid-column:1/-1}
+.br .marks svg{display:block;margin:0 0 14px}
+.br .colors i{display:block;height:11px;margin:0 0 14px;background:var(--c)}
+.br :is(.marks,.colors) b{display:inline-block;font-weight:600;color:var(--ink-2);padding-bottom:3px;margin-bottom:5px;border-bottom:2px solid transparent}
+.br :is(.marks,.colors) label:has(:checked) b{color:var(--ink);font-weight:700;border-color:var(--ink)}
+
+.see{position:sticky;top:28px;font-size:13px}
+.see .four{display:grid;grid-template-columns:repeat(4,1fr);justify-items:center;padding:6px 0 26px}
+.see .four span{display:grid;justify-items:center;gap:12px;font-weight:650}
+.see .surf{color:var(--k);background:var(--s);white-space:nowrap;overflow:hidden}
+.see .lt{--s:#f7f7f8;--k:#17181a;--k2:#5b5e63;--l:#d9dbde;--bar:#e3e6ea}
+.see .dk{--s:#1a1b1e;--k:#eeeff1;--k2:#a7abb2;--l:#33363b;--bar:#26282c}
+.see .win{border:1px solid var(--l)}
+.see .ttl{display:flex;align-items:center;height:40px;padding:0 0 0 13px}
+.see .ttl svg{flex:none;margin-right:12px}
+.see .ttl b{position:relative;padding:0 10px 0 12px;font-weight:650;line-height:40px}
+.see .ttl b::after{content:"";position:absolute;left:12px;right:12px;bottom:5px;height:2px;background:var(--k)}
+.see .ttl span{padding:0 12px;color:var(--k2)}
+.see .files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 0 12px;border-top:1px solid var(--l)}
+.see .files span{display:flex;align-items:center;gap:8px;height:26px;padding-left:16px}
+.see .task{display:flex;justify-content:center;gap:22px;align-items:center;height:48px;background:var(--bar)}
+.see .dk{margin-top:14px}
+@media(hover:hover) and (pointer:fine){.br label:hover :is(strong,b){color:var(--ink)}}
+@media(max-width:1180px){.br{grid-template-columns:minmax(0,1fr);gap:0}.see{position:static;order:-1;margin-bottom:40px}}
+@media(max-width:700px){.br .names label{grid-template-columns:minmax(0,1fr)}}
