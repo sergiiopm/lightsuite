@@ -584,6 +584,17 @@ fn images_and_shapes() {
 }
 
 #[test]
+fn says_what_it_keeps_by_name() {
+    let pict = |shape: &str| format!("<w:p><w:r><w:pict xmlns:v=\"urn:schemas-microsoft-com:vml\">{shape}</w:pict></w:r></w:p>");
+    let kinds = |shape: &str| open(&pict(shape), &[]).1.preserved.into_iter().map(|f| (f.kind, f.count)).collect::<Vec<_>>();
+    let one = |kind: &str| vec![(kind.to_string(), 1)];
+    assert_eq!(kinds("<v:shape id=\"PowerPlusWaterMarkObject1\"><v:textpath string=\"BORRADOR\"/></v:shape>"), one("watermark"));
+    assert_eq!(kinds("<v:shape id=\"WordPictureWatermark2\"><v:imagedata/></v:shape>"), one("watermark"));
+    assert_eq!(kinds("<v:shape id=\"a\"><v:imagedata/></v:shape>"), one("oldImage"));
+    assert_eq!(kinds("<v:rect id=\"a\"/>"), one("drawing"));
+}
+
+#[test]
 fn raw_content_moved_to_a_header_takes_its_relationships() {
     let header = format!("<w:hdr xmlns:w=\"{W}\"><w:p/></w:hdr>");
     let x = "<w:p><w:r><w:object><o:OLEObject xmlns:o=\"urn:schemas-microsoft-com:office:office\" r:id=\"rId2\"/></w:object></w:r></w:p>";
