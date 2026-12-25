@@ -4,6 +4,7 @@
  */
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
+import { contentOf } from "@/app/content";
 import * as core from "@/editor/core";
 import { presetLevels, saveList } from "@/features/format/lists";
 import { editParagraph, editRun, freeId, isBuiltIn, saveStyles, settleIds, type Draft } from "@/features/format/styles";
@@ -218,7 +219,7 @@ export function merge(editor: Editor): Merged | null {
   const letter = { body: editor.getJSON() as NodeJson, parts: core.getParts(editor.state) };
   const finds = DATA.records.map((record) => lookup(DATA, record));
   return {
-    template: { body: letter.body, parts: core.partsForSaving(editor.state) }, all: mergeAll(letter, finds, "en-US"),
+    template: contentOf(editor), all: mergeAll(letter, finds, "en-US"),
     ones: finds.map((find) => mergeOne(letter, find, "en-US")), fields: mergeFields(letter.body, letter.parts),
   };
 }
