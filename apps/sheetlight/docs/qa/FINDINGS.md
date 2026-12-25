@@ -7,7 +7,7 @@ Last run: 25 December 2026.
 | Check | Result |
 |---|---|
 | Open and save without edits | 29 of 29 workbooks the same, and CSV files byte for byte |
-| 25 kinds of edits against the same ones in Excel | 432 pairs, none repaired or refused by Excel: 299 the same, 83 with the differences below, 40 that Excel does not allow, 10 that Sheetlight refuses with a message |
+| 25 kinds of edits against the same ones in Excel | 432 pairs, none repaired or refused by Excel: 300 the same, 82 with the differences below (12 are only the address of a linked file), 40 that Excel does not allow, 10 that Sheetlight refuses with a message |
 | Results of formulas | 585 of 602 in `30-functions` and 4,156 of 4,267 in `31-edge-cases`. Half of the rest is not a fault: the Excel of the tests does not have `TEXTSPLIT` and the like |
 | What cells show | every cell written down from Excel, except one odd format and the short Spanish names of months and days, which depend on Windows |
 
