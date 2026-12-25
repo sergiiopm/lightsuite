@@ -2,6 +2,7 @@
 //! the colors of `settings.xml` and the styles of `styles.xml`.
 
 mod text;
+mod vml;
 
 use std::cell::OnceCell;
 
@@ -36,6 +37,7 @@ pub struct Document {
     tab: f64,
     /// Up to Word 2010 the text of a table is in line with that around it, and since then its edge is.
     outdent: bool,
+    whole: OnceCell<String>,
     styles: OnceCell<String>,
     numbering: OnceCell<String>,
 }
@@ -53,6 +55,7 @@ impl Document {
             map: color_map(&settings),
             tab: tab_stop(&settings),
             outdent: mode(&settings) < 15,
+            whole: OnceCell::new(),
             styles: OnceCell::new(),
             numbering: OnceCell::new(),
         }
@@ -74,12 +77,13 @@ impl Document {
             host,
             tab: self.tab,
             outdent: self.outdent,
+            types: &|| self.whole.get_or_init(|| host.text(&self.main).unwrap_or_default()),
             styles: &|| styles.get_or_init(|| read(self.part(host, &self.styles, "styles"))).as_ref(),
             numbering: &|| numbering.get_or_init(|| read(self.part(host, &self.numbering, "numbering"))).as_ref(),
         };
         let maps = [(&map, map.root()?)];
         let canvas = Canvas::new(&page, Src { doc: &theme, part: &self.theme_part }, Palette::new(&theme, &maps), prefix.into());
-        let (html, w, h) = drawn(&canvas, Src { doc: &doc, part }, doc.elements(0).next()?)?;
+        let (html, w, h) = drawn(&page, &canvas, Src { doc: &doc, part }, doc.elements(0).next()?)?;
         let lacks = canvas.lacks();
         Some(Object { html, width: w / PX, height: h / PX, lacks })
     }
@@ -137,6 +141,8 @@ struct Page<'a> {
     host: &'a dyn Host,
     tab: f64,
     outdent: bool,
+    /// The text of the document, read only when an object needs something of another.
+    types: &'a dyn Fn() -> &'a str,
     styles: &'a dyn Fn() -> Option<&'a Doc<'a>>,
     numbering: &'a dyn Fn() -> Option<&'a Doc<'a>>,
 }
@@ -172,6 +178,15 @@ impl Host for Page<'_> {
         let rect = if p.flip_v { [p.w - rect[2], rect[1], p.w - rect[0], rect[3]] } else { rect };
         let props = child(s.doc, shape, "bodyPr");
         let get = |n: &str| props.and_then(|b| s.doc.plain(b, n)).map(|v| v.into_owned());
+        let grows = props.is_some_and(|b| child(s.doc, b, "spAutoFit").is_some());
+        self.write(canvas, s, body, &get, grows, rect, p, [base, ground])
+    }
+}
+
+impl Page<'_> {
+    /// The text of a shape in its room. `get`: attributes of `bodyPr`; `grows`: the shape is as tall as its text.
+    #[allow(clippy::too_many_arguments)]
+    fn write(&self, canvas: &Canvas, s: Src, body: Id, get: &dyn Fn(&str) -> Option<String>, grows: bool, rect: [f64; 4], p: &Place, [base, ground]: [Option<Color>; 2]) -> String {
         // Where nothing makes the lines break, letters a bit wider than those of Word must not do it.
         let slack = if get("wrap").as_deref() == Some("none") { p.w.max(p.h) * 0.03 } else { 0.0 };
         let html = text::Words { page: self, canvas, base, ground, slack }.story(s, body);
@@ -185,7 +200,6 @@ impl Host for Page<'_> {
             _ => String::new(),
         };
         // Unless the shape is as tall as its text, or the letters are others and take more room than they should.
-        let grows = props.is_some_and(|b| child(s.doc, b, "spAutoFit").is_some());
         if !grows && !canvas.makes_do() {
             let side = match get("vert").as_deref() {
                 Some("vert" | "eaVert") => "lIns",
@@ -196,18 +210,22 @@ impl Host for Page<'_> {
             let under = get(side).and_then(|v| v.parse().ok()).unwrap_or(usual);
             css.push_str(&format!(";clip-path:inset(-999px -999px {}px -999px)", px(under)));
         }
-        crate::text::text_area(html, &get, true, ("none", &css), rect, p)
+        crate::text::text_area(html, get, true, ("none", &css), rect, p)
     }
 }
 
 /// The HTML of an object, and its size.
-fn drawn<'a>(canvas: &Canvas<'a>, s: Src<'a>, n: Id) -> Option<(String, f64, f64)> {
+fn drawn<'a>(page: &Page, canvas: &Canvas<'a>, s: Src<'a>, n: Id) -> Option<(String, f64, f64)> {
     let d = s.doc;
     if d.is(n, Ns::Mc, "AlternateContent") {
-        return drawn(canvas, s, d.elements(place::choice(d, n, &KNOWN)?).next()?);
+        return drawn(page, canvas, s, d.elements(place::choice(d, n, &KNOWN)?).next()?);
     }
     match d.local(n) {
-        "r" => d.elements(n).find_map(|c| drawn(canvas, s, c)),
+        "r" => d.elements(n).find_map(|c| drawn(page, canvas, s, c)),
+        "pict" | "object" => match d.elements(n).find(|&c| d.local(c) == "drawing") {
+            Some(drawing) => drawn(page, canvas, s, drawing),
+            None => vml::drawn(page, canvas, s, n),
+        },
         "drawing" => frame(canvas, s, d.elements(n).find(|&c| matches!(d.local(c), "inline" | "anchor"))?),
         _ => None,
     }

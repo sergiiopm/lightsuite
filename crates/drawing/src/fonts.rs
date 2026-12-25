@@ -60,6 +60,17 @@ pub fn metrics(name: &str) -> Metrics {
     fonts.installed.get(&name).copied().or_else(office).unwrap_or(USUAL)
 }
 
+/// The outline of a letter, in parts of its size, with its base at zero and down as more. None without Windows.
+pub(crate) fn letter(c: char, name: &str, bold: bool, italic: bool) -> Option<Vec<crate::warp::Step>> {
+    let office = here().office.get(&name.to_lowercase()).and_then(|f| f.iter().find(|f| (f.bold, f.italic) == (bold, italic)).or(f.first()));
+    system::letter(c, name, bold, italic, office.map(|f| f.path.as_path()))
+}
+
+/// How much some pairs of letters move, in parts of their size.
+pub(crate) fn kerning(name: &str, bold: bool, italic: bool) -> HashMap<(char, char), f64> {
+    system::kerning(name, bold, italic)
+}
+
 /// How wide a text is, in parts of the size of its letters. The page knows better, but this says which tab stop comes next.
 pub fn width(text: &str, name: &str, bold: bool, italic: bool) -> f64 {
     /// Of each letter that was measured, by font. Asking Windows takes longer than drawing all the rest of a chart.
@@ -356,6 +367,8 @@ mod system {
     use std::ffi::c_void;
     use std::path::PathBuf;
 
+    use crate::warp::Step;
+
     #[repr(C)]
     struct LogFont {
         numbers: [i32; 5],
@@ -372,6 +385,15 @@ mod system {
         fn CreateFontIndirectW(font: *const LogFont) -> *mut c_void;
         fn SelectObject(dc: *mut c_void, object: *mut c_void) -> *mut c_void;
         fn DeleteObject(object: *mut c_void) -> i32;
+        fn GetKerningPairsW(dc: *mut c_void, many: u32, pairs: *mut Pair) -> u32;
+        fn SetBkMode(dc: *mut c_void, mode: i32) -> i32;
+        fn SetTextAlign(dc: *mut c_void, how: u32) -> u32;
+        fn BeginPath(dc: *mut c_void) -> i32;
+        fn EndPath(dc: *mut c_void) -> i32;
+        fn TextOutW(dc: *mut c_void, x: i32, y: i32, text: *const u16, length: i32) -> i32;
+        fn GetPath(dc: *mut c_void, points: *mut [i32; 2], kinds: *mut u8, room: i32) -> i32;
+        fn CreateCompatibleDC(dc: *mut c_void) -> *mut c_void;
+        fn DeleteDC(dc: *mut c_void) -> i32;
         fn GetTextExtentPoint32W(dc: *mut c_void, text: *const u16, length: i32, size: *mut [i32; 2]) -> i32;
         fn AddFontResourceExW(file: *const u16, how: u32, reserved: *mut c_void) -> i32;
         fn EnumFontFamiliesExW(dc: *mut c_void, wanted: *const LogFont, each: Each, given: isize, flags: u32) -> i32;
@@ -435,25 +457,122 @@ mod system {
         all
     }
 
-    /// `file`: where the font is, when Windows does not have it.
-    pub fn width(text: &str, name: &str, bold: bool, italic: bool, file: Option<&std::path::Path>) -> Option<f64> {
-        use std::os::windows::ffi::OsStrExt;
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Pair {
+        first: u16,
+        second: u16,
+        by: i32,
+    }
+
+    pub fn kerning(name: &str, bold: bool, italic: bool) -> HashMap<(char, char), f64> {
         const EM: i32 = 1000;
-        if let Some(file) = file {
-            const ONLY_HERE: u32 = 0x10;
-            static KNOWN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
-            let mut known = KNOWN.lock().ok()?;
-            if !known.iter().any(|f| f == file) {
-                let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
-                // SAFETY: the path ends in a zero. The font is for this process, and goes with it.
-                unsafe { AddFontResourceExW(path.as_ptr(), ONLY_HERE, std::ptr::null_mut()) };
-                known.push(file.to_path_buf());
-            }
+        let font = sized(name, EM, bold, italic);
+        let mut pairs = Vec::new();
+        // SAFETY: what is made here is given back here, and the list has the room that Windows is told.
+        unsafe {
+            let dc = CreateCompatibleDC(std::ptr::null_mut());
+            let made = CreateFontIndirectW(&font);
+            let before = SelectObject(dc, made);
+            let many = GetKerningPairsW(dc, 0, std::ptr::null_mut());
+            pairs.resize(many as usize, Pair { first: 0, second: 0, by: 0 });
+            GetKerningPairsW(dc, many, pairs.as_mut_ptr());
+            SelectObject(dc, before);
+            DeleteObject(made);
+            DeleteDC(dc);
         }
+        let letter = |c: u16| char::from_u32(u32::from(c));
+        pairs.iter().filter_map(|p| Some(((letter(p.first)?, letter(p.second)?), f64::from(p.by) / f64::from(EM)))).collect()
+    }
+
+    /// Lends Windows, only for this process, a font that is in a file.
+    fn bring(file: &std::path::Path) -> Option<()> {
+        use std::os::windows::ffi::OsStrExt;
+        const ONLY_HERE: u32 = 0x10;
+        static KNOWN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+        let mut known = KNOWN.lock().ok()?;
+        if !known.iter().any(|f| f == file) {
+            let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+            // SAFETY: the path ends in a zero. The font is for this process, and goes with it.
+            unsafe { AddFontResourceExW(path.as_ptr(), ONLY_HERE, std::ptr::null_mut()) };
+            known.push(file.to_path_buf());
+        }
+        Some(())
+    }
+
+    fn sized(name: &str, em: i32, bold: bool, italic: bool) -> LogFont {
         let mut font = named(name);
-        font.numbers[0] = -EM;
+        font.numbers[0] = -em;
         font.numbers[4] = if bold { 700 } else { 400 };
         font.italic = u8::from(italic);
+        font
+    }
+
+    pub fn letter(c: char, name: &str, bold: bool, italic: bool, file: Option<&std::path::Path>) -> Option<Vec<Step>> {
+        const EM: i32 = 4096;
+        const TRANSPARENT: i32 = 1;
+        const AT_BASE: u32 = 24;
+        if let Some(file) = file {
+            bring(file)?;
+        }
+        let font = sized(name, EM, bold, italic);
+        let mut room = [0u16; 2];
+        let text = c.encode_utf16(&mut room);
+        let (mut points, mut kinds) = (Vec::new(), Vec::new());
+        // SAFETY: what is made here is given back here, and the lists have the room that Windows is told.
+        unsafe {
+            let dc = CreateCompatibleDC(std::ptr::null_mut());
+            let made = CreateFontIndirectW(&font);
+            let before = SelectObject(dc, made);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextAlign(dc, AT_BASE);
+            BeginPath(dc);
+            TextOutW(dc, 0, 0, text.as_ptr(), text.len() as i32);
+            EndPath(dc);
+            let many = GetPath(dc, std::ptr::null_mut(), std::ptr::null_mut(), 0).max(0);
+            if many > 0 {
+                points.resize(many as usize, [0; 2]);
+                kinds.resize(many as usize, 0u8);
+                GetPath(dc, points.as_mut_ptr(), kinds.as_mut_ptr(), many);
+            }
+            SelectObject(dc, before);
+            DeleteObject(made);
+            DeleteDC(dc);
+        }
+        const CLOSES: u8 = 1;
+        const LINE: u8 = 2;
+        const CURVE: u8 = 4;
+        const MOVE: u8 = 6;
+        let at = |i: usize| points.get(i).map_or((0.0, 0.0), |p| (f64::from(p[0]) / f64::from(EM), f64::from(p[1]) / f64::from(EM)));
+        let mut out = Vec::new();
+        let mut i = 0;
+        while let Some(&kind) = kinds.get(i) {
+            let mut last = kind;
+            match kind & !CLOSES {
+                MOVE => out.push(Step::Move(at(i))),
+                LINE => out.push(Step::Line(at(i))),
+                CURVE => {
+                    out.push(Step::Curve(at(i), at(i + 1), at(i + 2)));
+                    i += 2;
+                    last = kinds.get(i).copied().unwrap_or(CLOSES);
+                }
+                _ => {}
+            }
+            if last & CLOSES != 0 {
+                out.push(Step::Close);
+            }
+            i += 1;
+        }
+        Some(out)
+    }
+
+    /// `file`: where the font is, when Windows does not have it.
+    pub fn width(text: &str, name: &str, bold: bool, italic: bool, file: Option<&std::path::Path>) -> Option<f64> {
+        const EM: i32 = 1000;
+        if let Some(file) = file {
+            bring(file)?;
+        }
+        let font = sized(name, EM, bold, italic);
         let text: Vec<u16> = text.encode_utf16().collect();
         let mut size = [0, 0];
         // SAFETY: what is made here is given back here.
@@ -491,6 +610,12 @@ mod system {
     }
     pub fn faces(_: &str) -> Vec<(String, i32, bool)> {
         Vec::new()
+    }
+    pub fn kerning(_: &str, _: bool, _: bool) -> std::collections::HashMap<(char, char), f64> {
+        Default::default()
+    }
+    pub fn letter(_: char, _: &str, _: bool, _: bool, _: Option<&std::path::Path>) -> Option<Vec<crate::warp::Step>> {
+        None
     }
     pub fn width(_: &str, _: &str, _: bool, _: bool, _: Option<&std::path::Path>) -> Option<f64> {
         None

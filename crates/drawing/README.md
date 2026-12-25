@@ -57,7 +57,8 @@ On a page with other things, `drawing::style_inside(".object")` gives the style 
 | `geometry`, `place` | preset and custom outlines; where a shape is inside its groups |
 | `color`, `paint` | colors of the theme and their changes; SVG of fills, lines and effects |
 | `fonts` | fonts of this PC, their measures, and what replaces the ones it lacks |
-| `word` | objects of Word: their frames, and text written as Word does |
+| `word` | objects of Word: their frames, and text written as Word does; `word/vml` the ones of before 2010, with their text boxes, WordArt and embedded objects |
+| `warp` | letters as outlines, bent to follow the lines of a WordArt |
 | `metafile` | EMF, WMF and TIFF as PNG, drawn by Windows |
 
 `xml`, `package`, `ns` and `error` are the files of `crates/docx`, compiled from there.

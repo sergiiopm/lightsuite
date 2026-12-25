@@ -77,7 +77,7 @@ def isolate(source, out):
             size = [int(extent.get(n)) / 12700 for n in ("cx", "cy")]
             alone(frame)
         else:
-            shape = next((s for s in node.iter() if isinstance(s.tag, str) and s.tag.startswith(V) and s.tag != V + "shapetype"), None)
+            shape = next((s for s in node if isinstance(s.tag, str) and s.tag.startswith(V) and s.tag != V + "shapetype"), None)
             if size is None and shape is not None:
                 if shape.get("{urn:schemas-microsoft-com:office:office}hr"):
                     continue

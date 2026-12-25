@@ -24,6 +24,7 @@ mod numbers;
 pub mod paint;
 pub mod place;
 pub mod text;
+mod warp;
 pub mod word;
 
 pub use canvas::{Canvas, Host, Lacks, Src};

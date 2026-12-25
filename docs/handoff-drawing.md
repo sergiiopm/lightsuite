@@ -8,7 +8,7 @@ How it is used is in [its README](../crates/drawing/README.md). Branch `feat/dra
 | Step | |
 | --- | --- |
 | 1. The move out of `crates/pptx` | done |
-| 2. What only Word has | charts, SmartArt, groups, canvases and shapes with their text done; previews of embedded objects, WordArt and VML missing |
+| 2. What only Word has | done, but for the WordArt of DrawingML (`a:prstTxWarp`) and outlined letters |
 | 3. One function in `crates/docx` that gives the drawing of an object | done, see below |
 | 4. Compared with Word | `tools/word-qa/objects.py`; unseen documents not measured yet |
 
@@ -42,6 +42,22 @@ Cambria, which the browser draws 2 % wider. What was found in Word and is easy t
 
 Both Word and PowerPoint mix a gradient of two colors at 0 and 100 % in linear light along a normal curve; any other
 mixes as numbers. `satMod` goes over 100 %, and only the color that comes out is limited.
+
+## Old objects (VML)
+
+`w:pict` and `w:object`: shapes, groups, text boxes, pictures, previews of embedded objects, watermarks and WordArt. Of 203
+shapes and WordArt made with Word 164 are as it draws them, and 29 of 38 written by hand. What is left: extrusion is drawn flat,
+the shades of the action buttons and of the curved arrows, patterns, pictures as tiles, double lines, radial gradients,
+and `polyline`, `arc` and `curve`, which are not drawn. What was found in Word:
+
+- The ink of the whole text fills the room between the two lines of a WordArt, from the top of its tallest letter to the
+  bottom of its lowest one. Over one line alone the letters keep their form, and the line goes through the middle of
+  the em counted from the descent.
+- In a path with `limo` the numbers past that point are moved by what the shape is longer than its proportions; what
+  comes from `width` and `height` in the formulas already has the real size.
+- The angles of `ae` and `al` go counterclockwise.
+- The text of a turned shape does not turn, and its margins begin at the inner edge of the line.
+- A `shapetype` can be with another object of the document, the first that used it.
 
 ## Step 1
 

@@ -166,7 +166,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// The address of a picture, from its relationship.
-    fn image(&self, s: Src, rel: &str) -> Option<String> {
+    pub(crate) fn image(&self, s: Src, rel: &str) -> Option<String> {
         let rels = self.host.rels(s.part);
         let r = rels.iter().find(|r| r.id == rel && !r.external)?;
         self.host.picture(&resolve_target(s.part, &r.target))
@@ -505,7 +505,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// The box left for what is not drawn. It has no words, because the page knows its language.
-    fn missing(&self, kind: &str) -> String {
+    pub(crate) fn missing(&self, kind: &str) -> String {
         let kind = self.unknown.take().unwrap_or_else(|| kind.into());
         let html = format!("<div class=\"x0\" data-lacks=\"{}\"></div>", escape_attr(&kind));
         self.undrawn.borrow_mut().push(kind);
