@@ -5,6 +5,18 @@ decided and where the work is, so that it can go on after the PC is switched off
 
 Branch `feat/pdf-discovery`, from local `main` at cccfe11. Nothing is pushed or merged.
 
+## Start here (26 December 2026, 00:55, the PC was switched off)
+
+- **The owner chose Página with the table of Mesa on stepping back.** Name, mark and color are still open. Building starts tomorrow.
+- **Engine, `crates/pdf`.** Faults A to L fixed, and PDFium compares each result with the originals before it is given. `cargo test` passes.
+- **Known fault in `20f0c68`, no test sees it.** On joining, some fields lose their `/DA` (font and size). It is in `merge_form`, `compose.rs`.
+- **Known fault, silent.** On rescuing `Broken_Offsets` the properties go and the warning of `work.rs` is not given.
+- **Half done, not committed:** the judge, `tools/pdf-qa` (`README.md`, `pdfqa/{facts,judge,make,selftest,capped,odd}.py`). The new `odd.py` and the 48 cases of `selftest` have not been run whole.
+- **To verify** with odd files: notes of `comments~direct.pdf` after joining, a link in `file_pdfjs_form~direct.pdf`, page labels with an indirect `/St`.
+- **Mockups** finished and committed. Mesa no longer loses its sheets when coming closer.
+- **First step tomorrow:** a failing test for the lost `/DA`, fix `merge_form`, run the judge. At the same time merge local `main` into this branch
+  (no conflicts on 26 December), write `docs/pdf/ARCHITECTURE.md` and start `apps/pdf` from Slidelight's native layer.
+
 ## What the owner asked for
 
 A PDF viewer that also does what iLovePDF does, such as reducing, joining and splitting.
@@ -23,29 +35,51 @@ Approved:
 
 ## This phase
 
-Research, a small technical test and three mockups. **The app is not built** until the owner has
-chosen a mockup **and** Doclight has delivered its beta 3. The beta was delivered on 25 December 2026, so only the choice is missing.
+Research, a small technical test and three mockups, all done. The owner has chosen and Doclight delivered its beta 3 on 25 December 2026,
+so the app can be built.
 
 | Part | Where | State |
 |---|---|---|
 | Research, engine | `docs/pdf/PDF.md` | done and reviewed. The decision stands: PDFium to read, `lopdf` and our own code to write |
 | Research, tools and sizes | `docs/pdf/TOOLS.md` | done. The first version counts 33 points with Página, 38 with Mesa, 40 with Receta |
-| Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | done. The review found 25 faults, 24 fixed and one announced. Then 252 public files that nobody had used found six more, two of them high, and the agent "PDF: motor, prueba técnica y evidencia" is fixing those |
-| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | done by the agent "PDF: maquetas Página, Mesa y Receta". Two rounds of corrections, checked in a browser by the coordinator |
+| Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | working, with faults being fixed. The review found 25, 24 fixed and one announced. Then 679 public files that nobody had used, in two rounds, found twelve more, four of them high. The agent "PDF: motor, prueba técnica y evidencia" has fixed the first six and is with the others, listed below |
+| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | done by the agent "PDF: maquetas Página, Mesa y Receta", reviewed twice, checked in a browser by the coordinator, and ready to be shown |
 | Names, marks and colors | in `docs/pdf/design/index.html` | done |
-| Independent review | `docs/pdf/REVIEW.md` | done, by "PDF: revisión independiente", with the answers at the end. The one of the mockups is in `docs/pdf/design/REVIEW.md`, 28 findings, and it is looking at them a second time |
+| Independent review | `docs/pdf/REVIEW.md` | done, by "PDF: revisión independiente", with the answers at the end. The one of the mockups is in `docs/pdf/design/REVIEW.md`, 28 findings, a second look that says that they can be shown, and the answers to both |
 
 What is left, in this order:
-1. Show the mockups to the owner when the second look of the reviewer passes, in a few lines: which one is recommended and
-   why, where to open them and what has to be decided. The recommendation is Página, with the table of Mesa seen when stepping back.
-2. The engine agent fixes what the new files found. The coordinator checks it with the whole judge, and with files nobody has used.
-3. The owner chooses mockup, name, mark and color. Then the plan of the app, starting with what the mockups do not draw:
-   opening with a password, refusals, damaged files, progress, pictures to PDF and back, and splitting every so many pages.
+1. The mockup is chosen, Página with the table of Mesa on stepping back. The owner still has to choose name, mark and color, in
+   `docs/pdf/design/index.html`.
+2. The engine agent fixes the second list. The coordinator checks it with the whole judge, with the two rounds of files again, and with
+   files nobody has used. Then the reviewer looks at the fixes.
+3. The plan of the app, starting with what the mockups do not draw: the mix of Página and Mesa, opening with a password, refusals, damaged
+   files, progress, pictures to PDF and back, and splitting every so many pages, by chapters or by size.
+
+The second list of faults, December 2026, all with a real public file behind:
+
+| | Fault | Weight |
+|---|---|---|
+| G | Reducing cuts a stream at 32 KB when its checksum is wrong. `lopdf` gives back the part it read and says that all is well. Nine of the ten pages of a paper lost half their text | high |
+| I | A picture with a predictor comes out broken, because the old parameters stay next to the new filter | high |
+| J | A file whose owner password is empty is opened, and its protection taken off, without knowing any password | medium |
+| H | A result with an empty page in the tree, which other programs refuse to open | medium |
+| K | A JPEG 2000 that does not start at zero moves two pixels, and tiny pictures become a JPEG that is not worth it | low |
+| L | Fields that are in no page go away without a word | low |
+
+G is the reason of a new rule. **No file is handed over before looking at it.** After writing, another process opens the result with PDFium and
+compares pages, text, notes and fields with the original. If something that should be there is not, nothing is saved and it is said.
 
 How to look for faults that the tests do not have. The judge passes with zero wrong over the files it was written with, so that
-number says little. Each round takes files from repositories nobody has used, runs the same judge over them, and looks at each
-bad row by hand, because some are of the judge. The first round were 252 files of 11 projects and 50 bad rows in 14 files.
-Links written inside the page, and not as an object of their own, had been lost since the first day and no test had one.
+number says little. Two ways have worked:
+
+- **Files nobody has used.** Each round takes files from repositories that were never touched, runs the same judge over them, and looks at each
+  bad row by hand, because some are of the judge. The first round were 252 files of 11 projects and 50 bad rows in 14 files. The second,
+  427 files of 18 projects. Links written inside the page, and not as an object of their own, had been lost since the first day and no test had one.
+- **The same file written another way.** A PDF can say the same thing in many valid ways. `odd.py` writes one again with its values inside the
+  page or apart, with another tree of pages, other numbers, other cuts in the streams or saved in several times. The result has to be the same.
+
+What a run of the judge needs, learned the hard way: a limit of time for each program it calls (`pdftotext` never ends with one public file), and
+a limit of memory for each process (one took 12 GB).
 
 ## Decided, not open
 

@@ -136,3 +136,26 @@ of the judge.
 
 The two remarks on the comparison are in `PDF.md`. Of the suspicions, the clipboard is noted there as not tried. Scripts that name a field by
 its old name stay as they are after a clash, and that is not said yet.
+
+## Second set of new files
+
+681 files that the code had never seen, 252 and then 429, gave twelve faults. Four of them were serious, and none showed in the 167 files known
+until then. Each has a test that failed before.
+
+| # | Severity | Fault | What was done | Commit |
+|---|---|---|---|---|
+| A | High | Notes written inside their page changed links with those of another file, or were lost | They get a number of their own before anything moves | `d6157c1` |
+| B | High | With the identity of the file kept apart, the result with password did not open | The identity is resolved first | `d6157c1` |
+| C | Medium | Of two fields with one full name, only one was filled in | All that share the name are filled in, as readers do | `d6157c1` |
+| D | Medium | Changing a page that the tree has twice changed both | The repeated page gets a copy | `d6157c1` |
+| E | Low | An object with the number 0 was written, and others do not open that | It goes | `d6157c1` |
+| F | Low | A place with the number of a page that does not exist | It leads nowhere, as before | `d6157c1` |
+| G | High | A wrong checksum in a stream cut the text of each page, in silence | One unpacker of our own, which says whether it got to the end. What cannot be read whole is copied as it was. Wrong checksums in the packs of objects are mended before reading | `7d75810`, `b4dfc4c` |
+| H | Medium | A damaged table of objects left a hole in the tree of pages | It is searched for again, or repaired by PDFium, or refused | `7d75810` |
+| I | High | Settings left from a filter that was no longer there spoiled the stream packed again | They go wherever the filter changes | `7d75810` |
+| J | Medium | A password that PDFium asks for was not asked for by the writer | Both follow the same rule, and a wrong one is always refused | `7d75810` |
+| K | Low | JPEG 2000 with its parts moved, and tiny pictures, came out worse as JPEG | They are left as they were | `7d75810` |
+| L | Low | Fields that are on no page vanished without a word | They stay. One that lost its only visible box goes | `7d75810`, `20f0c68` |
+
+Besides, no result is given now before PDFium has compared it with the originals (`ac48653`). That net caught a fault of this same round: the
+search for wrong checksums took plain text for a pack and wrote over a link (`b4dfc4c`).
