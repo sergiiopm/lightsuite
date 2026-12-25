@@ -164,7 +164,7 @@ export function clicksPlugin(inStory = false): Plugin {
         if (!view.dom.contains(target)) {
           // The page and what is around it. Notes answer on their own, and so do scroll bars. A header only opens with a
           // double click, and one leaves the cursor in the nearest line of its page.
-          if (inStory || !(target.contains(view.dom) || target.closest(".dl-pages")) || target.closest(".dl-note-slice")) return;
+          if (inStory || !(target.contains(view.dom) || target.closest(".dl-layer")) || target.closest(".dl-note-slice")) return;
           const box = target.getBoundingClientRect();
           if (event.clientX - box.left > target.clientLeft + target.clientWidth || event.clientY - box.top > target.clientTop + target.clientHeight) return;
           if (target === page.documentElement || target === page.body) return;

@@ -133,6 +133,8 @@ describe.each(Object.keys(ACTIONS))("a click and then %s", (action) => {
     const changed = before.slice(first, before.length - last).map(({ text }) => text.slice(0, 20));
     const about = `${changed.join(" | ")} -> ${after.slice(first, after.length - last).map(({ text }) => text.slice(0, 20)).join(" | ")}`;
     if (action === "nothing") return expect(after, about).toEqual(before);
+    // What is typed is never lost, except in a note, which opens with its click, and in a block, which is selected and has no text.
+    if (/letter|paste/.test(action) && lands.length && spot.on !== ".dl-raw-block") expect(changed, "it went nowhere").not.toEqual([]);
     // Enter at an end only adds a paragraph, and Backspace at the start of one joins it to the one before.
     if (changed.length === 0) return expect(after.length === before.length || isLanding(first) || isLanding(first - 1), about).toBe(true);
     const isJoin = action === "Backspace" && changed.length === 2 && isLanding(first + 1);
