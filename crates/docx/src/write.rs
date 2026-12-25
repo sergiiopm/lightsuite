@@ -38,6 +38,10 @@ pub struct Shared<'s> {
     pub controls: HashSet<String>,
     pub next_control: i32,
     pub known_media: &'s dyn Fn(&str) -> bool,
+    /// Images the file already lacked when it was opened. They stay as they were.
+    pub lost_media: HashSet<String>,
+    /// The first image that the package does not have. The save fails.
+    pub missing_media: Option<String>,
 }
 
 /// First and last inline node of a comment.
@@ -784,7 +788,10 @@ impl<'w, 's> Writer<'w, 's> {
         let raw = n.str("raw").filter(|r| !r.is_empty()).and_then(|r| self.adopt(r));
         if n.kind == "image" {
             match n.str("mediaId") {
-                Some(m) if !(self.shared.known_media)(m) => return None,
+                Some(m) if !(self.shared.known_media)(m) && !(raw.is_some() && self.shared.lost_media.contains(m)) => {
+                    self.shared.missing_media.get_or_insert_with(|| m.to_string());
+                    return None;
+                }
                 None if raw.is_none() => return None,
                 _ => {}
             }

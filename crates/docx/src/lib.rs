@@ -21,6 +21,7 @@ mod props;
 mod read;
 mod session;
 mod theme;
+mod unused;
 mod write;
 mod xml;
 

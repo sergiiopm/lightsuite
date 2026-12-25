@@ -16,6 +16,7 @@ use crate::package::{relative_target, rels_path, resolve_target, Changes, Conten
 use crate::parts::*;
 use crate::read::{raw_inline, Found, Reader};
 use crate::theme::Theme;
+use crate::unused;
 use crate::write::{Shared, Writer};
 use crate::xml::{canonicalize, escape_attr, seal, Doc, Id, Patch};
 
@@ -531,6 +532,8 @@ impl<'s> Saver<'s> {
             controls: HashSet::new(),
             next_control: 1_730_000_000,
             known_media: &known,
+            lost_media: original.all_parts().flat_map(|p| &p.found.media).filter(|m| !known(m)).cloned().collect(),
+            missing_media: None,
         };
 
         // Body
@@ -594,6 +597,9 @@ impl<'s> Saver<'s> {
         let end =
             self.notes("endnote", &original.endnotes, &old.endnotes, &parts.endnotes, &own_marks, same_comments, &mut shared, &mut main)?;
         self.comments(&parts, &mut shared, &mut main)?;
+        if let Some(id) = shared.missing_media {
+            return Err(Error::MissingMedia(id));
+        }
 
         // Styles, numbering, settings
         if let (Some(source), Some(doc)) = (&sources.styles, &original.styles) {
@@ -889,6 +895,13 @@ impl<'s> Saver<'s> {
     fn finish(mut self) -> Result<Vec<u8>> {
         let package = &self.session.package;
         let mut types = ContentTypes::parse(package.text(CONTENT_TYPES)?.ok_or_else(|| Error::MissingPart(CONTENT_TYPES.into()))?)?;
+        for rels in &mut self.rels {
+            let Some(text) = self.changes.get(&rels.part) else { continue };
+            if let Some(part) = self.original.all_parts().find(|p| p.source.name == rels.part) {
+                unused::drop_relationships(package, &part.doc, &String::from_utf8_lossy(text), rels)?;
+            }
+        }
+        unused::remove_parts(package, &self.rels, &mut self.changes, &mut types)?;
         for rels in &self.rels {
             if !rels.changed() {
                 continue;

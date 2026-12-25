@@ -23,14 +23,18 @@ fn p(text: &str) -> Value {
 fn save(o: &Opened, body: Node, parts: DocumentParts) -> Vec<u8> {
     let bytes = o.0.save(body, parts).unwrap();
     docx::open(bytes.clone()).unwrap();
+    keep(&bytes);
+    bytes
+}
+
+fn keep(bytes: &[u8]) {
     // `DOCX_SAVED=<folder>` keeps every result, to open them all in Word.
     if let Ok(folder) = std::env::var("DOCX_SAVED") {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let test = std::thread::current().name().unwrap_or("test").to_string();
-        std::fs::write(std::path::Path::new(&folder).join(format!("{test}-{n}.docx")), &bytes).unwrap();
+        std::fs::write(std::path::Path::new(&folder).join(format!("{test}-{n}.docx")), bytes).unwrap();
     }
-    bytes
 }
 
 /// Saves the body as edited and returns `word/document.xml`.
@@ -1081,4 +1085,177 @@ fn controls_stay_around_the_rows_and_cells_of_a_changed_table() {
     let out = document(&o, body);
     assert_eq!(out.matches("<w:alias w:val=\"c1\"/>").count(), 2, "{out}");
     assert!(out.matches("<w:id w:val=\"1\"/>").count() == 1 && !out.contains("tblGridChange"), "{out}");
+}
+
+#[test]
+fn an_image_the_package_lacks_is_an_error() {
+    let mut o = docx::new_blank().unwrap();
+    let image = |id: &str| json!({"type": "paragraph", "content": [{"type": "image", "attrs": {"mediaId": id, "width": 100, "height": 100}}]});
+    let with = |v: Value| -> Node { serde_json::from_value(json!({"type": "doc", "content": [v]})).unwrap() };
+    let lost = Err(docx::Error::MissingMedia("word/media/image9.png".into()));
+    let bad = image("word/media/image9.png");
+    assert_eq!(o.0.save(with(bad.clone()), o.1.parts.clone()), lost);
+    // Also inside a shape, a header, a note or a comment.
+    let story = |v: &Value| -> Node { serde_json::from_value(json!({"type": "doc", "content": [v]})).unwrap() };
+    let shape = json!({"type": "paragraph", "content": [{"type": "shape", "attrs": {"geometry": "rect", "width": 9, "height": 9, "textDoc": story(&bad)}}]});
+    assert_eq!(o.0.save(with(shape), o.1.parts.clone()), lost);
+    let mut parts = o.1.parts.clone();
+    parts.stories.insert("new".into(), Story { kind: StoryKind::Header, doc: story(&bad) });
+    let id = parts.final_section_id.clone();
+    parts.sections.get_mut(&id).unwrap().headers.insert("default".into(), "new".into());
+    assert_eq!(o.0.save(with(p("a")), parts), lost);
+    let mut parts = o.1.parts.clone();
+    parts.footnotes.insert("n1".into(), story(&bad));
+    let note = json!({"type": "paragraph", "content": [{"type": "footnoteRef", "attrs": {"id": "n1"}}]});
+    assert_eq!(o.0.save(with(note), parts), lost);
+    let good = image(&with_media(&mut o.0));
+    save(&o, with(good), o.1.parts.clone());
+
+    // A file that came without one of its images can still be edited and saved.
+    let file = corpus_file("17-");
+    let bytes = file.0.save(file.1.body.clone(), file.1.parts.clone()).unwrap();
+    let mut files = unzip(&bytes);
+    let gone = files.keys().find(|n| n.contains("media/")).unwrap().clone();
+    files.remove(&gone);
+    let o = docx::open(zip_bytes(&files)).unwrap();
+    let mut body = o.1.body.clone();
+    body.content.push(Node::new("paragraph"));
+    save(&o, body, o.1.parts.clone());
+}
+
+fn with_media(session: &mut docx::Session) -> String {
+    session.add_media(PNG.to_vec()).unwrap().id
+}
+
+fn zip_bytes(files: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+    use std::io::Write;
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, data) in files {
+        out.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+        out.write_all(data).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+/// Relationships as `(part, kind, target)`, after checking that each one leads somewhere.
+fn relationships(files: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<(String, String, String)> {
+    let mut all = Vec::new();
+    for (name, data) in files.iter().filter(|(n, _)| n.ends_with(".rels")) {
+        let text = String::from_utf8_lossy(data);
+        let (folder, file) = name.split_once("_rels/").unwrap();
+        for rel in text.split("Relationship ").skip(1) {
+            let get = |a: &str| rel.split(&format!(" {a}=\"")).nth(1).or(rel.strip_prefix(&format!("{a}=\""))).map(|v| v.split('"').next().unwrap());
+            let target = get("Target").unwrap().to_string();
+            let kind = get("Type").unwrap().rsplit('/').next().unwrap().to_string();
+            all.push((format!("{folder}{}", file.trim_end_matches(".rels")), kind, target));
+        }
+    }
+    all
+}
+
+#[test]
+fn what_is_deleted_leaves_the_file() {
+    each_file(|_, bytes| {
+        let before = unzip(&bytes);
+        let o = docx::open(bytes).map_err(|e| e.to_string())?;
+        let mut body = o.1.body.clone();
+        body.content = blocks(json!([p("nothing")]));
+        let mut parts = o.1.parts.clone();
+        for list in [&mut parts.footnotes, &mut parts.endnotes] {
+            list.clear();
+        }
+        parts.comments.clear();
+        parts.stories.clear();
+        for section in parts.sections.values_mut() {
+            section.headers.clear();
+            section.footers.clear();
+        }
+        let out = o.0.save(body, parts).map_err(|e| e.to_string())?;
+        keep(&out);
+        docx::open(out.clone()).map_err(|e| e.to_string())?;
+        let after = unzip(&out);
+        let content = ["media/", "charts/", "diagrams/", "embeddings/", "header", "footer", "ink/"];
+        let left: Vec<&String> = after.keys().filter(|n| n.starts_with("word/") && content.iter().any(|c| n.contains(c))).collect();
+        // Bullets with a picture are of the list, and pictures of the theme are of the theme.
+        let owners = relationships(&after);
+        let owned = |n: &str| {
+            let file = n.rsplit('/').next().unwrap();
+            owners.iter().any(|(part, _, target)| target.ends_with(file) && !part.ends_with("document.xml"))
+        };
+        let left: Vec<&String> = left.into_iter().filter(|n| !owned(n)).collect();
+        if !left.is_empty() {
+            return Err(format!("left: {left:?}"));
+        }
+        if let Some(link) = owners.iter().find(|(_, kind, _)| kind == "hyperlink") {
+            return Err(format!("left: {link:?}"));
+        }
+        let types = String::from_utf8_lossy(&after["[Content_Types].xml"]).into_owned();
+        for gone in before.keys().filter(|n| !after.contains_key(*n)) {
+            if types.contains(&format!("\"/{gone}\"")) {
+                return Err(format!("type of {gone}"));
+            }
+        }
+        Ok(())
+    });
+}
+
+/// Deletes one top block after another: nothing that is still used may leave.
+#[test]
+fn what_stays_keeps_its_parts() {
+    each_file(|name, bytes| {
+        let o = docx::open(bytes).map_err(|e| e.to_string())?;
+        let step = (o.1.body.content.len() / 6).max(1);
+        for skip in (0..o.1.body.content.len()).step_by(step) {
+            let mut body = o.1.body.clone();
+            body.content.remove(skip);
+            let mut expected = body.clone();
+            let out = o.0.save(body, o.1.parts.clone()).map_err(|e| e.to_string())?;
+            if skip == step {
+                keep(&out);
+            }
+            let after = unzip(&out);
+            let (_, again) = docx::open(out).map_err(|e| e.to_string())?;
+            let media = |n: &Node| {
+                fn walk(n: &Node, out: &mut Vec<String>) {
+                    out.extend(n.str("mediaId").map(str::to_string));
+                    n.content.iter().for_each(|c| walk(c, out));
+                }
+                let mut all = Vec::new();
+                walk(n, &mut all);
+                all
+            };
+            expected.content.retain(|n| n.kind != "sectionBreak");
+            for m in media(&again.body) {
+                if !after.contains_key(&m) && unzip_has(name, &m) {
+                    return Err(format!("without block {skip}, {m} is missing"));
+                }
+            }
+            if media(&again.body) != media(&expected) {
+                return Err(format!("without block {skip}, other images"));
+            }
+            for (part, kind, target) in relationships(&after) {
+                let file = target.rsplit('/').next().unwrap().to_ascii_lowercase();
+                let is_part = !target.contains(':') && !target.contains('#') && kind != "hyperlink" && kind != "attachedTemplate";
+                if is_part && !after.keys().any(|k| k.to_ascii_lowercase().ends_with(&file)) {
+                    return Err(format!("without block {skip}, {part} points to {target}"));
+                }
+            }
+            // Every relationship named in the text exists.
+            let rels = String::from_utf8_lossy(&after["word/_rels/document.xml.rels"]).into_owned();
+            let text = String::from_utf8_lossy(&after["word/document.xml"]).into_owned();
+            for name in ["r:id", "r:embed", "r:link", "r:dm", "r:pict"] {
+                for id in text.split(&format!(" {name}=\"")).skip(1).map(|t| t.split('"').next().unwrap()) {
+                    if !id.is_empty() && !rels.contains(&format!("\"{id}\"")) {
+                        return Err(format!("without block {skip}, no relationship {id}"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    });
+}
+
+fn unzip_has(name: &str, part: &str) -> bool {
+    let path = corpus().into_iter().find(|f| f.file_stem().is_some_and(|n| n.to_string_lossy() == name)).unwrap();
+    unzip(&std::fs::read(path).unwrap()).contains_key(part)
 }

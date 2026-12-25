@@ -9,7 +9,7 @@ use crate::ns::{rel_kind, Ns};
 use crate::package::{relative_target, rels_path, resolve_target, Changes, ContentTypes, Package, Rel, RelTable};
 use crate::xml::{Doc, Id, Patch};
 
-const DATA: &str = "diagramData";
+pub const DATA: &str = "diagramData";
 const OWNED: &[&str] = &["chart", "chartEx", DATA, "diagramLayout", "diagramQuickStyle", "diagramColors"];
 /// What the copies of a part can go on sharing.
 const SHARED: &[&str] = &["image", "hyperlink"];
@@ -52,7 +52,7 @@ fn uses(doc: &Doc, rels: &RelTable) -> Vec<Use> {
 
 /// The drawing Word keeps ready for a diagram. Its data names it by a relationship of
 /// the story, not of its own: `(relationship, part)`.
-fn drawn(package: &Package, data: &str, home: &RelTable) -> Result<Option<(Rel, String)>> {
+pub fn drawn(package: &Package, data: &str, home: &RelTable) -> Result<Option<(Rel, String)>> {
     let Some(text) = package.text(data)? else { return Ok(None) };
     let Ok(doc) = Doc::parse(&text) else { return Ok(None) };
     let id = doc.descendants(0).filter(|&e| doc.is_element(e) && doc.local(e) == "dataModelExt").find_map(|e| doc.plain(e, "relId"));
