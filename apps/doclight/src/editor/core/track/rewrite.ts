@@ -5,10 +5,12 @@
  * transaction, undo needs no special handling.
  */
 import { ChangeSet, type Change } from "@tiptap/pm/changeset";
-import type { Attrs, Mark, Node as PmNode } from "@tiptap/pm/model";
+import type { Attrs, Mark, Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { TableMap, removeRow } from "@tiptap/pm/tables";
 import type { ChangeInfo, ParagraphChange, RunProps } from "@/model/document";
+import { clearSelection, crossesField } from "../commands/controls";
+import { deleteText } from "../commands/util";
 import { PartStep, getParts } from "../parts";
 import { withoutFormat } from "./change";
 import { FORMAT_MARKS, PARAGRAPH_KEYS, attrsToParagraphProps, charStyleOf, marksToRunProps } from "../props";
@@ -43,26 +45,38 @@ interface Placed {
 }
 
 type Replaced = Pick<Change, "fromA" | "toA" | "fromB" | "toB">;
+/** `at` is where the new text goes. */
+type Whole = Replaced & { at: number };
 
-/** Deleting such a selection joins what is left in ways that cannot be compared, so it is read from the selection. */
-function unevenReplacement(state: EditorState, tr: Transaction): Replaced | null {
+/**
+ * What replaces a selection is read from the selection. Comparing the texts would keep the 9 of 900 when 950 is typed over
+ * it, and could not follow what is joined between a cell and the text before it, or around a field that is cut.
+ */
+function replacedSelection(state: EditorState, tr: Transaction): Whole | null {
   const { selection } = state;
-  if (!(selection instanceof TextSelection) || selection.$from.depth === selection.$to.depth || tr.steps.length !== 1) return null;
-  let start = -1;
-  tr.mapping.maps[0].forEach((oldStart) => {
-    if (start < 0) start = oldStart;
-  });
-  const { $head } = tr.selection;
-  const fromB = selection.from;
-  if (start !== fromB || $head.pos < fromB || !$head.parent.isTextblock || $head.start() > fromB) return null;
-  return { fromA: selection.from, toA: selection.to, fromB, toB: $head.pos };
+  if (!(selection instanceof TextSelection) || selection.empty) return null;
+  const { $from, $to, from, to } = selection;
+  const cleared = clearSelection(state.tr);
+  // What comes after deleting can only be something written at the cursor.
+  if (!cleared.steps.every((step, index) => JSON.stringify(step) === JSON.stringify(tr.steps[index]))) return null;
+  const fromB = cleared.selection.from;
+  const toB = tr.selection.head;
+  if (toB < fromB || !tr.doc.resolve(toB).sameParent(tr.doc.resolve(fromB)) || tr.doc.content.size - cleared.doc.content.size !== toB - fromB) return null;
+  if (!tr.doc.eq(cleared.replace(fromB, fromB, tr.doc.slice(fromB, toB)).doc)) return null;
+  const range = { fromA: from, toA: to, fromB, toB };
+  if ($from.sameParent($to)) return { ...range, at: to };
+  const inField = ({ parent }: ResolvedPos) => parent.type.name === "field";
+  const first = !inField($from) ? from : $from.parentOffset ? $from.after() : $from.before();
+  const last = !inField($to) ? to : $to.parentOffset === $to.parent.content.size ? $to.after() : $to.before();
+  // New text goes after what it replaces, if that is in the same kind of place, and never into a field.
+  return { ...range, at: state.doc.resolve(last).depth === tr.selection.$head.depth ? last : first };
 }
 
 class Rewriter {
   readonly out: Transaction;
   private readonly changes: readonly Replaced[];
-  /** The whole edit replaced a selection that starts and ends at different depths, such as a cell and the text before it. */
-  private readonly uneven: boolean;
+  /** Set when all the edit does is to replace the selection. */
+  private readonly whole: Whole | null;
   private readonly placed = new Map<Replaced, Placed>();
   private readonly insertion: ChangeInfo;
   private readonly deletion: ChangeInfo;
@@ -76,9 +90,8 @@ class Rewriter {
     const date = new Date().toISOString();
     this.insertion = { id: newId(), author, date };
     this.deletion = { id: newId(), author, date };
-    const uneven = unevenReplacement(state, tr);
-    this.uneven = uneven !== null;
-    this.changes = uneven ? [uneven] : ChangeSet.create(state.doc).addSteps(tr.doc, tr.mapping.maps, 0).changes;
+    this.whole = replacedSelection(state, tr);
+    this.changes = this.whole ? [this.whole] : ChangeSet.create(state.doc).addSteps(tr.doc, tr.mapping.maps, 0).changes;
   }
 
   run(): Transaction {
@@ -90,7 +103,7 @@ class Rewriter {
     }
     // Right to left, so positions before the change being made stay as they were.
     for (const change of [...this.changes].reverse()) this.replace(change);
-    if (!this.uneven) this.syncFormatting();
+    if (!this.whole) this.syncFormatting();
     this.restoreSelection();
     return this.finish();
   }
@@ -102,10 +115,7 @@ class Rewriter {
     if (toB <= fromB) return;
     // New text goes after what it replaces.
     const slice = this.tr.doc.slice(fromB, toB);
-    let at = this.out.mapping.slice(steps).map(toA);
-    const isText = this.tr.doc.resolve(fromB).parent.isTextblock && this.tr.doc.resolve(fromB).sameParent(this.tr.doc.resolve(toB));
-    // A selection that ends inside a table is replaced where it starts.
-    if (isText && this.out.doc.resolve(at).depth !== this.tr.doc.resolve(toB).depth) at = fromA;
+    const at = this.out.mapping.slice(steps).map(this.whole?.at ?? toA);
     const $at = this.out.doc.resolve(at);
     if (slice.openEnd > $at.depth || slice.openStart > $at.depth || this.tr.doc.resolve(toB).depth !== $at.depth) throw new Untrackable();
     const size = this.out.doc.content.size;
@@ -136,6 +146,7 @@ class Rewriter {
     const removals: { from: number; to: number }[] = [];
     const joins: number[] = [];
     const rows: number[] = [];
+    const fields: number[] = [];
     // Removing cells one by one is a column operation, which has no tracked form.
     if (out.doc.resolve(from).parent.type.name === "tableRow") throw new Untrackable();
     const info = this.reuse(from, to, "deletion") ?? schema.marks.deletion.create(this.deletion);
@@ -143,7 +154,10 @@ class Rewriter {
       const end = pos + node.nodeSize;
       const covered = pos >= from && end <= to;
       if (node.isInline) {
-        if (!node.isLeaf) return true;
+        if (!node.isLeaf) {
+          fields.push(pos);
+          return true;
+        }
         const range = { from: Math.max(pos, from), to: Math.min(end, to) };
         if (this.isOwn(schema.marks.insertion.isInSet(node.marks)?.attrs)) removals.push(range);
         else if (!schema.marks.deletion.isInSet(node.marks)) out.addMark(range.from, range.to, info);
@@ -170,9 +184,15 @@ class Rewriter {
     });
     const steps = out.steps.length;
     const map = (pos: number, assoc: number) => out.mapping.slice(steps).map(pos, assoc);
-    for (const range of removals.reverse()) out.delete(map(range.from, 1), map(range.to, -1));
+    for (const range of removals.reverse()) deleteText(out, map(range.from, 1), map(range.to, -1));
     for (const pos of joins.reverse()) this.joinNext(map(pos, 1));
     for (const pos of rows.reverse()) this.removeOwnRow(map(pos, 1));
+    // A field without any text left goes too, code and all. Word mixes both up otherwise.
+    for (const field of fields) {
+      const { pos, deletedAfter } = out.mapping.slice(steps).mapResult(field, 1);
+      const node = deletedAfter ? null : out.doc.nodeAt(pos);
+      if (node?.isInline && !node.isLeaf && node.children.every((child) => schema.marks.deletion.isInSet(child.marks))) out.addNodeMark(pos, info);
+    }
   }
 
   /** Marks the rows as deleted. Those this author had just inserted go away. */
@@ -245,7 +265,13 @@ class Rewriter {
     out.addMark(from, to, mark);
     const nodes: { pos: number; change: object | null }[] = [];
     out.doc.nodesBetween(from, to, (node, pos) => {
-      if (node.isInline) return false;
+      if (node.isInline) {
+        if (!node.isLeaf && pos >= from) {
+          for (const old of node.marks.filter(isTrackMark)) out.removeNodeMark(pos, old);
+          out.addNodeMark(pos, mark);
+        }
+        return !node.isLeaf;
+      }
       const end = pos + node.nodeSize;
       if (node.isTextblock) {
         // The first half of a paragraph split in two keeps its pending format change.
@@ -432,6 +458,11 @@ const sameRun = (a: RunBefore | null, b: RunBefore) => {
  * (columns, merged cells) are applied as they are.
  */
 export function trackTransaction(state: EditorState, tr: Transaction, author: string): Transaction {
+  // The browser's own way to delete across the edge of a field moves text into it.
+  if (tr.steps.length === 1 && crossesField(state) && tr.doc.eq(state.tr.deleteSelection().doc)) {
+    const { meta } = tr as unknown as { meta: Record<string, unknown> };
+    tr = Object.entries(meta).reduce((next, [key, value]) => next.setMeta(key, value), clearSelection(state.tr));
+  }
   try {
     return new Rewriter(state, tr, author).run();
   } catch (error) {

@@ -4,7 +4,7 @@ Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/
 
 ## State
 
-Everything is committed. 310 of 310 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. 328 of 328 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
 
 ## Typing as in Word (findings 4, 5, 7 and 22 of REVIEW.md)
 
@@ -17,6 +17,19 @@ Everything is committed. 310 of 310 tests under `tests/editor` (the browser ones
   With tracking on, a break goes after the selected text instead of replacing it, so that it can be rejected.
 - **Compared with Word.** `tests/editor/word/play_in_word.py` types 42 scenarios in Word, one of them a whole document, and keeps the
   result in `scenarios.json`. `browser/typing.test.ts` types the same with the keyboard and compares the structure.
+
+## Losses with tracked changes, fixed
+
+- **A deletion that cuts a field, 26.** It was applied without tracking, and with or without it the field swallowed the text beside it. Each
+  field now keeps what was not selected (`clearAcrossFields` in `commands/controls.ts`). Use `clearSelection(tr)`, never `tr.deleteSelection()`.
+- **Bookmarks in a joined paragraph, 25 and 27.** `plugins/pairs.ts` puts back the end a deletion took when the other one is still there, also
+  for fields across paragraphs. A bookmark that is deleted whole goes away, as in Word.
+- **A field deleted or inserted whole** carries the mark itself, as the engine already wrote it. Before, Word brought back its text when accepting.
+- **A word typed over another** is one deletion and one insertion. "950" over "900" kept the 9.
+- **Writing a note** made the text after its mark take the style of the mark, because changing the parts dropped the stored marks.
+- The random tests also run on a document with fields, bookmarks, notes and comments, and check that no pair is broken and no field is empty.
+- `track-join` passes in 25, 26 and 27. What is left in 28 and 50 is not a loss. Word drops an empty bookmark, and rejecting
+  inserted text takes its comment with it.
 
 ## Option for the features agent: automatic corrections
 

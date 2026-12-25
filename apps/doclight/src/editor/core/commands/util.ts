@@ -6,7 +6,7 @@ import { PARAGRAPH_KEYS, runPropsToMarks } from "../props";
 import { BUILT_IN_STYLES } from "../styles/defaults";
 import { getResolver, type StyleResolver, type TableContext } from "../styles/resolve";
 import { tableContext } from "../plugins/structure";
-import { leaveLocked } from "./controls";
+import { clearSelection, leaveLocked } from "./controls";
 import { SKIP_LOCKS } from "./locks";
 
 export type { Command };
@@ -33,6 +33,15 @@ export function selectedParagraphs(state: Pick<EditorState, "doc" | "selection">
     });
   }
   return found;
+}
+
+/** Deletes text, and the field that is left without any, which nobody would see. */
+export function deleteText(tr: Transaction, from: number, to: number): Transaction {
+  return dropEmptyField(tr.delete(from, to), from);
+}
+export function dropEmptyField(tr: Transaction, at: number): Transaction {
+  const $at = tr.doc.resolve(at);
+  return $at.parent.type.name === "field" && $at.parent.content.size === 0 ? deleteText(tr, $at.before(), $at.after()) : tr;
 }
 
 /** Paragraph around the cursor, also when the cursor is inside a field. */
@@ -146,6 +155,7 @@ export const withoutContentMarks = (marks: readonly Mark[]) => marks.filter((mar
 /** Inserts an inline node with the formatting at the cursor and leaves the cursor after it, so typing goes on. */
 export function insertInline(state: EditorState, tr: Transaction, node: PmNode): Transaction {
   const marks = withoutContentMarks(activeMarks(state));
+  if (tr.selection instanceof TextSelection) clearSelection(tr);
   const { from } = leaveLocked(leaveObject(tr)).selection;
   const steps = tr.steps.length;
   tr.replaceSelectionWith(node.mark(marks), false);

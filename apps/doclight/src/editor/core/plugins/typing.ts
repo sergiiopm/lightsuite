@@ -111,8 +111,12 @@ export function directTextPlugin(): Plugin {
 /** Text typed in an empty paragraph takes the formatting of its paragraph mark, and beside a note mark or a link, that of the text. */
 export function paragraphMarkPlugin(): Plugin {
   return new Plugin({
-    appendTransaction(_transactions, old, state) {
+    appendTransaction(transactions, old, state) {
       const { selection, storedMarks } = state;
+      // Writing a note changes only the parts, but it is a step, and those forget the marks of what comes next.
+      if (!storedMarks && old.storedMarks && old.doc === state.doc && old.selection.eq(selection) && !transactions.some((tr) => tr.storedMarksSet)) {
+        return state.tr.setStoredMarks(old.storedMarks);
+      }
       if (storedMarks || !selection.empty || (old.selection.eq(selection) && old.doc === state.doc)) return null;
       const { parent } = selection.$from;
       if (!parent.isTextblock) return null;

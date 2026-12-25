@@ -1,3 +1,4 @@
+import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
 import { TableMap } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import {
@@ -79,6 +80,12 @@ describe("typing", () => {
     expect(shown(editor)).toEqual(["one [-two-][+2x+] three"]);
     editor.run(acceptAllChanges);
     expect(editor.texts).toEqual(["one 2x three"]);
+  });
+
+  it("replaces the whole word, also when the new one has letters of the old", () => {
+    const editor = tracked(p("es de 900 euros"));
+    editor.select("900").type("950");
+    expect(shown(editor)).toEqual(["es de [-900-][+950+] euros"]);
   });
 
   it("does not inherit another author's change", () => {
@@ -412,14 +419,50 @@ describe("changes made in Word", () => {
   });
 });
 
-describe("random edits with merged cells, rows and styles", () => {
-  const tall = (): NodeJson => ({ type: "tableCell", attrs: { rowspan: 3 }, content: [p("tall"), p("cell", { styleId: "Quote" })] });
-  const original = () => [
+const tall = (): NodeJson => ({ type: "tableCell", attrs: { rowspan: 3 }, content: [p("tall"), p("cell", { styleId: "Quote" })] });
+const field = (text: string, instr = "REF one"): NodeJson => ({ type: "field", attrs: { instr, kind: "ref" }, content: [t(text)] });
+const mark = (edge: "Start" | "End", id: string): NodeJson => ({ type: `bookmark${edge}`, attrs: { id, name: edge === "Start" ? `b${id}` : null } });
+const noted = (id: string): NodeJson => ({ type: "footnoteRef", attrs: { noteId: id } });
+const commented = (text: string, id: string) => t(text, {}, [{ type: "comment", attrs: { id } }]);
+const edge = (label: string): NodeJson => ({ type: "rawInline", attrs: { label, xml: `<w:r><w:t>${label}</w:t></w:r>`, text: "" } });
+
+const ORIGINALS: Record<string, () => NodeJson[]> = {
+  "merged cells, rows and styles": () => [
     p("alpha beta"), p("gamma", { align: "center" }),
     table([["a1", "a2"], ["b1", tall()], ["c1"], ["d1"], ["e1", "e2"]]),
     p("delta epsilon", { styleId: "Quote" }), p("zeta"),
-  ];
+  ],
+  "fields, bookmarks, notes and comments": () => [
+    p([mark("Start", "1"), t("alpha "), field("12"), t(" beta"), mark("End", "1")], { styleId: "Heading1" }),
+    p([t("ga"), mark("Start", "2"), commented("mm", "7"), noted("1"), t("a "), field("see one")], { align: "center" }),
+    p([commented("de", "7"), mark("End", "2"), field("3", "PAGE"), mark("Start", "3"), t("lta"), mark("End", "3"), noted("2")]),
+    p([edge("fieldStart"), t("list "), mark("Start", "4"), t("one"), mark("End", "4")]),
+    p([t("list two"), edge("fieldEnd")]),
+    table([[{ type: "tableCell", content: [p([mark("Start", "5"), field("4"), t("cell")])] }, "a2"], ["b1", "b2"]]),
+    p([t("ep"), mark("End", "5"), noted("3"), t("silon", { bold: true }), field("99")], { styleId: "Quote" }), p("zeta"),
+  ],
+};
 
+/** Bookmarks and long fields have both ends, in order, and no field is left without text. */
+function brokenPairs(root: PmNode): string[] {
+  const broken: string[] = [];
+  const open = new Set<string>();
+  root.descendants((node) => {
+    const { name } = node.type;
+    if (name === "field" && node.content.size === 0) broken.push("empty field");
+    const label = String(node.attrs.label ?? name);
+    if (!/^(?:bookmark|field)(?:Start|End)$/.test(label)) return;
+    const id = label.replace(/Start|End/, "") + (node.attrs.id ?? "");
+    if (label.endsWith("Start")) open.add(id);
+    else if (!open.delete(id)) broken.push(`${id} has no start`);
+  });
+  return [...broken, ...[...open].map((id) => `${id} has no end`)];
+}
+
+/** Whether both ends are in the same cell, or both outside tables. */
+const blockDepth = ($from: ResolvedPos, to: number) => $from.sharedDepth(to) >= $from.depth - ($from.parent.isTextblock ? 1 : 2);
+
+describe.each(Object.keys(ORIGINALS))("random edits with %s", (kind) => {
   // In groups, so that a slow computer has time for each.
   it.each([0, 1, 2, 3, 4])("reject gives back the original and accept leaves nothing pending, group %i", (group) => {
     const actions: Record<string, (editor: Harness, random: (limit: number) => number) => unknown> = {
@@ -442,15 +485,15 @@ describe("random edits with merged cells, rows and styles", () => {
     for (let seed = group * 30 + 1; seed <= group * 30 + 30; seed += 1) {
       let value = seed * 104729;
       const random = (limit: number) => (value = (value * 16807) % 2147483647) % limit;
-      const editor = tracked(...original());
+      const editor = tracked(...ORIGINALS[kind]());
       const start = editor.state.doc;
       const log: string[] = [];
       for (let step = 0; step < 20; step += 1) {
         const size = editor.state.doc.content.size;
         const $from = editor.state.doc.resolve(1 + random(size - 2));
-        if (!$from.parent.isTextblock) continue;
+        if (!$from.parent.inlineContent) continue;
         const $to = editor.state.doc.resolve(Math.min(size - 1, $from.pos + random(20)));
-        const isWhole = $to.parent.isTextblock && $from.sharedDepth($to.pos) >= $from.depth - 1;
+        const isWhole = $to.parent.inlineContent && blockDepth($from, $to.pos);
         editor.selectRange($from.pos, isWhole && random(2) ? $to.pos : $from.pos);
         const name = names[random(names.length)];
         log.push(`${name}@${editor.state.selection.from}-${editor.state.selection.to}`);
@@ -460,6 +503,7 @@ describe("random edits with merged cells, rows and styles", () => {
       const accepted = new Harness(editor.state.doc.toJSON(), editor.parts);
       accepted.run(acceptAllChanges);
       expect(getChanges(accepted.state), about).toEqual([]);
+      expect(brokenPairs(accepted.state.doc), about).toEqual([]);
       accepted.state.doc.descendants((node) => {
         if (node.type.name === "table") expect(TableMap.get(node).problems, about).toBeNull();
       });

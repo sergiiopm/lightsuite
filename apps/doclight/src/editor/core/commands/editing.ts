@@ -11,6 +11,7 @@ import { changeListLevel, removeList } from "./lists";
 import { addRow } from "./tables";
 import {
   CLEARED_PARAGRAPH, activeMarks, currentParagraph, cursorNear, insertInline, leaveObject, resolverOf, selectedParagraphs, setAttrs, withoutContentMarks,
+  deleteText, dropEmptyField,
 } from "./util";
 import { partsAfter } from "../parts";
 import { marksToRunProps } from "../props";
@@ -81,7 +82,7 @@ export const insertLineBreak = insertLeaf("hardBreak");
  * A break between two paragraphs, as Word does: a page break has one of its own, plain, and a column
  * break starts the second. In a table or a content control, where the text cannot be parted, it is one more character.
  */
-const insertBreak = (name: "pageBreak" | "columnBreak"): Command => (state, dispatch, view) => {
+const insertBreak = (name: "pageBreak" | "columnBreak"): Command => (state, dispatch) => {
   const { tr, schema } = state;
   if (!currentParagraph(state)) return false;
   const marks = withoutContentMarks(activeMarks(state));
@@ -89,11 +90,13 @@ const insertBreak = (name: "pageBreak" | "columnBreak"): Command => (state, disp
   if (partsAfter(state, tr).settings.trackChanges && state.selection instanceof TextSelection) tr.setSelection(TextSelection.create(tr.doc, tr.selection.to));
   clearSelection(leaveObject(tr));
   let { $from } = tr.selection;
-  for (let depth = $from.depth; depth > 0; depth -= 1) if ($from.node(depth).type.name === "tableCell") return insertLeaf(name)(state, dispatch, view);
-  if (controlAt(tr) || $from.parent.type.name !== "paragraph" || !canSplit(tr.doc, $from.pos)) {
-    return insertLeaf(name)(state, dispatch, view);
-  }
   if (!dispatch) return true;
+  let inCell = false;
+  for (let depth = $from.depth; depth > 0; depth -= 1) inCell ||= $from.node(depth).type.name === "tableCell";
+  if (inCell || controlAt(tr) || $from.parent.type.name !== "paragraph" || !canSplit(tr.doc, $from.pos)) {
+    dispatch(insertInline(state, tr, schema.nodes[name].create()));
+    return true;
+  }
   const run = marksToRunProps(marks);
   const markRun = Object.keys(run).length ? run : null;
   // Column breaks one after another share their paragraph.
@@ -187,7 +190,7 @@ export const deleteCharacter = (direction: -1 | 1): Command => (state, dispatch,
   if (COMPLEX.test(parent.textBetween(Math.max(0, parentOffset - 2), Math.min(parent.content.size, parentOffset + 2), "", " "))) return false;
   const { head } = selection;
   if (dispatch) {
-    const tr = state.tr.delete(Math.min(head, head + direction), Math.max(head, head + direction));
+    const tr = deleteText(state.tr, Math.min(head, head + direction), Math.max(head, head + direction));
     // An emptied paragraph goes on with the formatting it had.
     if (parent.content.size === 1) tr.ensureMarks(withoutContentMarks(node.marks));
     dispatch(tr.scrollIntoView());
@@ -197,7 +200,10 @@ export const deleteCharacter = (direction: -1 | 1): Command => (state, dispatch,
 
 const deleteSelected: Command = (state, dispatch) => {
   if (state.selection.empty) return false;
-  dispatch?.(clearSelection(state.tr).scrollIntoView());
+  if (dispatch) {
+    const tr = clearSelection(state.tr);
+    dispatch(dropEmptyField(tr, tr.selection.from).scrollIntoView());
+  }
   return true;
 };
 

@@ -2,8 +2,10 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { TableMap, removeRow as pmRemoveRow } from "@tiptap/pm/tables";
+import type { MapResult } from "@tiptap/pm/transform";
 import type { ChangeInfo, ParagraphChange, RowChange } from "@/model/document";
 import { lockTest } from "../commands/locks";
+import { deleteText } from "../commands/util";
 import { getParts, partsKey, setAt } from "../parts";
 import { FORMAT_MARKS, PARAGRAPH_KEYS, runPropsToMarks } from "../props";
 import { propertyChange, settleProperties } from "./properties";
@@ -40,10 +42,11 @@ function visit(doc: PmNode, from: number, to: number, add: (change: TrackedChang
       if (!groups.has(key)) groups.set(key, `table${properties.id}`);
       push({ ...properties, id: groups.get(key)! }, "format", "table", pos, end, "", node);
     }
-    if (node.isInline && node.isLeaf) {
+    if (node.isInline) {
       for (const mark of node.marks) {
         if (TRACK_MARKS.includes(mark.type.name)) {
-          push(mark.attrs as ChangeInfo, kindOf(mark.type.name), "text", pos, end, node.text ?? node.type.spec.leafText?.(node) ?? "", node);
+          // Of a field, its code. Its text has marks of its own.
+          push(mark.attrs as ChangeInfo, kindOf(mark.type.name), "text", pos, node.isLeaf ? end : pos + 1, node.text ?? node.type.spec.leafText?.(node) ?? "", node);
         }
       }
     } else if (node.attrs.change) {
@@ -85,6 +88,26 @@ function restoreRun(tr: Transaction, from: number, to: number, before: RunBefore
   const { charStyle, ...run } = before ?? {};
   for (const mark of runPropsToMarks(schema, run)) tr.addMark(from, to, mark);
   if (charStyle) tr.addMark(from, to, schema.marks.charStyle.create({ styleId: charStyle }));
+}
+
+/** A field that was inserted or deleted, once its text is settled. It stays when somebody else wrote in it. */
+function resolveField(tr: Transaction, at: MapResult, { kind, id }: TrackedChange, old: PmNode, accept: boolean, removes: boolean) {
+  const node = at.deletedAfter ? null : tr.doc.nodeAt(at.pos);
+  if (node?.type !== old.type) return;
+  if (removes && node.content.size === 0) {
+    tr.delete(at.pos, at.pos + node.nodeSize);
+    return;
+  }
+  const mark = node.marks.find((item) => TRACK_MARKS.includes(item.type.name) && kindOf(item.type.name) === kind && String(item.attrs.id) === id);
+  if (!mark) return;
+  let marks = mark.removeFromSet(node.marks);
+  if (kind === "format" && !accept) {
+    const { charStyle, ...run } = (mark.attrs.before ?? {}) as RunBefore;
+    marks = marks.filter(({ type }) => type.name === "rawRPr" || !FORMAT_MARKS.includes(type.name));
+    marks = runPropsToMarks(tr.doc.type.schema, run).reduce((set, item) => item.addToSet(set), marks);
+    if (charStyle) marks = tr.doc.type.schema.marks.charStyle.create({ styleId: charStyle }).addToSet(marks);
+  }
+  tr.setNodeMarkup(at.pos, undefined, node.attrs, marks);
 }
 
 function without(change: ParagraphChange & RowChange, ...keys: ("insertion" | "deletion" | "format")[]) {
@@ -172,11 +195,15 @@ export function resolveChanges(accept: boolean, matches: Matcher, range?: { from
       const removes = change.kind !== "format" && (change.kind === "deletion") === accept;
       if (change.target === "text") {
         if (deletedLeaves.has(change.from)) continue;
+        if (!node.isLeaf) {
+          resolveField(tr, tr.mapping.mapResult(change.from, 1), change, node, accept, removes);
+          continue;
+        }
         const from = tr.mapping.map(change.from, 1);
         const to = tr.mapping.map(change.to, -1);
         if (removes) {
           deletedLeaves.add(change.from);
-          tr.delete(from, to);
+          deleteText(tr, from, to);
         } else {
           const name = change.kind === "format" ? "formatChange" : change.kind;
           const mark = node.marks.find((candidate) => candidate.type.name === name)!;

@@ -78,11 +78,20 @@ export function leaveLocked(tr: Transaction): Transaction {
   return tr.setStoredMarks(storedMarks);
 }
 
+/** The same, and out of a field from its end or its start. */
+function pastEdges(doc: PmNode, pos: number, direction: -1 | 1): number {
+  for (;;) {
+    const $pos = doc.resolve(pastMarkers(doc, pos, direction));
+    if ($pos.parent.type.name !== "field" || $pos.parentOffset !== (direction < 0 ? 0 : $pos.parent.content.size)) return $pos.pos;
+    pos = direction < 0 ? $pos.before() : $pos.after();
+  }
+}
+
 /** Backspace and Delete look past markers for what to delete. */
 export const acrossMarkers = (direction: -1 | 1, command: Command): Command => (state, dispatch, view) => {
   const { selection } = state;
   if (!(selection instanceof TextSelection) || !selection.empty) return command(state, dispatch, view);
-  const pos = pastMarkers(state.doc, selection.head, direction);
+  const pos = pastEdges(state.doc, selection.head, direction);
   if (pos === selection.head) return command(state, dispatch, view);
   const move = state.tr.setSelection(TextSelection.create(state.doc, pos));
   if (command(state.apply(move), dispatch, view)) return true;
@@ -146,6 +155,36 @@ export const stopAtControl = (direction: -1 | 1): Command => (state, dispatch) =
   return true;
 };
 
+const fieldDepth = ($pos: ResolvedPos) => {
+  for (let depth = 1; depth <= $pos.depth; depth += 1) if ($pos.node(depth).type.name === "field") return depth;
+  return -1;
+};
+/** Whether the selection ends in another field than it starts, or only one of its ends is in one. */
+export function crossesField({ selection }: Pick<Transaction, "selection">): boolean {
+  const { $from, $to } = selection;
+  const [first, last] = [fieldDepth($from), fieldDepth($to)];
+  return selection instanceof TextSelection && (first > 0 || last > 0) && !(first > 0 && last > 0 && $from.before(first) === $to.before(last));
+}
+
+/**
+ * Deletes a selection that cuts fields. Each one keeps what was not selected, and nothing from outside
+ * goes into it, because updating the field would lose it.
+ */
+function clearAcrossFields(tr: Transaction): Transaction {
+  const { $from, $to, from, to } = tr.selection;
+  const [first, last] = [fieldDepth($from), fieldDepth($to)];
+  let [start, end] = [from, to];
+  if (last > 0) {
+    end = to === $to.end(last) ? $to.after(last) : $to.before(last);
+    if (end < to) tr.delete($to.start(last), to);
+  }
+  if (first > 0) start = from === $from.start(first) ? $from.before(first) : $from.after(first);
+  if (end > start) clearSelection(tr.setSelection(TextSelection.create(tr.doc, start, end)));
+  else tr.setSelection(TextSelection.create(tr.doc, start));
+  if (first > 0 && start > from) tr.delete(from, $from.end(first));
+  return tr;
+}
+
 /** Deletes the selection without dissolving a block control. */
 export function clearSelection(tr: Transaction): Transaction {
   separateSelection(tr);
@@ -157,6 +196,7 @@ export function clearSelection(tr: Transaction): Transaction {
  * each side stays on its side, because joining them would dissolve the control.
  */
 export function separateSelection(tr: Transaction): Transaction {
+  if (crossesField(tr)) return clearAcrossFields(tr);
   const { selection } = tr;
   const { $from, $to } = selection;
   if (!(selection instanceof TextSelection) || blockControl($from) === blockControl($to)) return tr;
