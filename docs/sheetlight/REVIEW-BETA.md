@@ -28,6 +28,11 @@ formulas that name a whole table. None of them says anything, except the last on
   `DEFAULT_LOCALE` is always es-ES (`src/lib/locale.ts:87`).
 - Fix: that key writes a comma in a value and a point inside a formula, in the grid, the cell and the formula bar. Test it with key events.
 
+**Corrected.** The key writes the decimal mark of the region (`src/lib/keypad.ts`): in the grid, the cell, the formula bar and every field where
+numbers are written or looked for. In a formula too, because its marks are those of the region now (B9). Without NumLock it still deletes. The
+region comes from Windows, as in Excel, or is chosen in the settings ("Formato de números y fechas"): marks, dates and separators of formulas and CSV.
+Test: `B1 …` and `the region of Windows …` in `src-tauri/tests/app/typing.mjs`, with the key as "." and as ",", and with both regions.
+
 ### B2. SUBTOTAL counts the rows that a filter set in Sheetlight hides. Confirmed
 
 Stock list, filter Familia by "Fresco": `=SUBTOTAL(9,H2:H31)` stays at 16.592,75. Excel gives 5.092,25. In a table, 24.490,11 for 4.822,05.
@@ -71,6 +76,10 @@ Excel gives number format 14 to every date typed in it. 3 April 2026 is shown as
 to choose from either. The rule is kept in the file. FINDINGS does not tell it.
 - Fix: check what is typed. Until then, say it on opening and in FINDINGS.
 
+**Corrected in the interface.** Arrow in the active cell, Alt+Down, keyboard and mouse in the list, the message next to the cell, and the three kinds
+of refusal of Excel (`src/shell/CellRule.tsx`, `BreachDialog` in `src/editor/EditorPopups.tsx`). What a rule accepts is said by the engine
+(`rules.rs`). Test: `B7 …` in `src-tauri/tests/app/rules.mjs`.
+
 ### B8. Rows typed under a table stay out of it. Confirmed
 Typed below the last row of `Clientes`, the saved table is still `$A$1:$C$7`. Excel makes it grow while typing, so here sums and lookups by the name of the
 table skip the new rows. Inserting a row inside is right, calculated columns included.
@@ -81,28 +90,40 @@ accepted, give `#NAME?` and are saved so. `=SUM(A1*1,21)` gives another number, 
 - Fix: the least is a message that says "function names in English, commas between arguments, point for decimals", and offers `SUM` for `SUMA`. The Spanish names
   are already in `src/editor/functions.ts`.
 
+**Corrected, going further.** Formulas are typed and shown as Excel in Spanish does, `=SUMA(1;2)` or `=SUMA(1,2)` according to the region, with
+`VERDADERO`, `#N/D` and `{1\2;3\4}`. The engine and the files stay in English (`src/editor/language.ts`). The 521 names come from Excel
+(`qa.ps1 names`), and the translation is checked both ways with every formula of the corpora. English is understood where it can only be read that
+way; the setting "Funciones" puts it back. What is not understood says which part it is and offers the likely name. "Buscar y reemplazar" looks in what
+the formula bar shows. Test: `B9 …`, `tests/editor/language.test.ts`.
+
 ### B10. Light fills cannot be read in the dark theme. Confirmed
 Text without a colour of its own is drawn white, also over light fills: rows marked by a conditional format (#FFCCCC), headers in light blue. Nothing in `src/grid`
 looks at the fill. Fix: dark text over light fills.
+
+**Corrected.** Text without a colour of its own is dark or light by what is under it: fills, conditional formats, table styles, colour scales and
+data bars (`src/lib/contrast.ts`). `tests/unit/contrast.test.ts` measures the contrast, and `B10 …` looks at the pixels in both themes.
 
 ## Medium and low
 
 | Level | Problem | State |
 |---|---|---|
-| Medium | Name box: `Resumen!B9` and Enter changes sheet, but the focus stays in the box, and what is typed next is lost. Always. `navigateTo` returns without `grid.focus()` (`src/editor/session.ts:818`) | Confirmed |
-| Medium | Data bars and icon sets are kept but not drawn, and neither the app nor FINDINGS says so | Confirmed |
-| Medium | A date typed in a column of normal width shows `#######`. Excel widens the column | Confirmed; Excel by its known behaviour |
-| Medium | `12.5` with the point of the main keyboard is 12 May, and `9.99` a text. In Spanish regions Excel does the same; with the region of this PC it reads numbers. It is a decision, but it is not told to the user | Confirmed |
+| Medium | Name box: `Resumen!B9` and Enter changes sheet, but the focus stays in the box, and what is typed next is lost. Always. `navigateTo` returns without `grid.focus()` (`src/editor/session.ts:818`) | Corrected, with 26 other ways out of a box, menu or dialog. Test: `after any box …` |
+| Medium | Data bars and icon sets are kept but not drawn, and neither the app nor FINDINGS says so | Corrected: drawn as in pictures of Excel, the 20 icon sets included (`src/grid/render/marks.ts`) |
+| Medium | A date typed in a column of normal width shows `#######`. Excel widens the column | Corrected with the rule measured in Excel: dates, amounts and formulas widen a column whose width nobody chose; a General number first gives decimals away. Undone with what was typed |
+| Medium | `12.5` with the point of the main keyboard is 12 May, and `9.99` a text. In Spanish regions Excel does the same; with the region of this PC it reads numbers. It is a decision, but it is not told to the user | Corrected: it follows the region of Windows |
 | Medium | `A1="VERDADERO"` is false and `A1&""` gives `TRUE`, without a notice. `COUNTIF(A:A,"VERDADERO")` gives 0 with one. FINDINGS has both | Confirmed |
 | Low | The notice of `COUNTIF` also comes up with `COUNTIF(A:A,TRUE)`, which is right | Confirmed |
-| Low | "No se pudo guardar" stays on screen after the next save goes well, and notices pile up | Confirmed |
-| Low | In a cell with text format, `0012` is kept as it is, but the notice says that it was saved as a number | Confirmed |
+| Low | "No se pudo guardar" stays on screen after the next save goes well, and notices pile up | Corrected. Test: `notices go …` |
+| Low | In a cell with text format, `0012` is kept as it is, but the notice says that it was saved as a number | Corrected |
 | Low | Looking at another sheet marks the workbook as unsaved, and closing asks. A habit of saying "No guardar" is dangerous | Confirmed |
-| Low | Save as `x.xls` or `x.txt` writes an `.xlsx` with that name; Excel warns of the extension. `.xlsm` and names without extension are right | Confirmed |
+| Low | Save as `x.xls` or `x.txt` writes an `.xlsx` with that name; Excel warns of the extension. `.xlsm` and names without extension are right | Corrected: it says so and asks again with `.xlsx` |
 | Low | `'007` is repeated when filling. Excel goes on with 008 | Confirmed |
 | Low | Editing one cell of a CSV with a short heading adds `;;;;` to the lines of the heading | Confirmed |
 | Low | Formulas with a name inside appear as `=@ROUND(…)`. Excel gets them right | Confirmed |
 | Low | `The owner decides when to write to the authors` in `IRONCALC.md`: a name in a public repository | By reading |
+
+Found while correcting, and corrected: columns of a file were 5 px wider than in Excel, and those changed here 5 px narrower in it; `12,5%` got one decimal
+and not two; `Alt+Down` or a click just after moving found the list of the cell before.
 
 ## Old findings
 

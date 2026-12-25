@@ -43,6 +43,7 @@ export const typing = {
       // F2, and the key in the middle.
       await app.go("B1");
       await app.keys.press("F2");
+      await until(async () => (await app.page.locator(".formula textarea").inputValue()) === `7${mark}5`, "F2 did not open the cell");
       await app.keys.press("Home");
       await app.keypad(".");
       assert.equal(await app.page.locator(".formula textarea").inputValue(), `${mark}7${mark}5`);
@@ -338,6 +339,25 @@ export const typing = {
       await pause(60);
     }
     assert.deepEqual(lost, []);
+  },
+
+  async "B5 formulas that cannot go to another workbook arrive as values, and it is said"({ start }) {
+    const app = await start();
+    const { keys, page } = app;
+    await keys.press("Shift+F11");
+    const own = await page.locator(".sheet[aria-selected=true]").textContent();
+    const other = await page.locator(".sheet").evaluateAll((all) => all.find((one) => one.getAttribute("aria-selected") !== "true").textContent);
+    assert.notEqual(own, other);
+    await app.type("A1", `='${other}'!C3+7`);
+    await app.type("A2", `='${other}'!C4+8`);
+    await app.go("A1:A2");
+    await keys.press("Control+c");
+    await keys.press("Control+n");
+    await until(async () => (await app.tabs()) === 2, "no new workbook");
+    await app.go("B2");
+    await keys.press("Control+v");
+    await until(async () => /2 fórmulas/.test(await app.said()), "nothing was said");
+    assert.equal(await app.read("B3"), "8");
   },
 
   async "notices go when they are no longer true, and do not pile up"({ start, file }) {

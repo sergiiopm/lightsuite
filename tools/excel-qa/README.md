@@ -34,6 +34,10 @@ Python 3.12, Rust and Excel. The first run creates `.venv`. Sheetlight is run wi
 - **display**: writes `apps/sheetlight/tests/corpus/number-formats.json`, about 1,900 cells, which
   the Rust tests compare with the formatter of Sheetlight.
 
+- **names**: asks Excel for the name of every function, error, logical value and part of a table in Spanish, by writing
+  it in `Formula` and reading `FormulaLocal`, and writes `apps/sheetlight/src/editor/excel-names.json` and
+  `apps/sheetlight/tests/editor/excel-formulas.json`. It needs Excel in Spanish.
+
 What Excel did is kept in `.work` (`edit --fresh` asks it again).
 
 ## Corpus

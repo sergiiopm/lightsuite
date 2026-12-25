@@ -30,6 +30,14 @@ be trusted with real files.
 - Do not touch the installed Sheetlight, its data or associations, nor an Office that someone else started. No
   push, no versions, nothing installed.
 
+## After the review of the beta
+
+[REVIEW-BETA.md](REVIEW-BETA.md), in two halves: the engine in `feat/sheetlight-ironcalc`, the interface and the build in `feat/sheetlight-beta2`.
+The answers are under each finding.
+
+`src-tauri/tests/app/day.mjs` is a day of work with the keyboard and the mouse, and the same steps done by Excel (`files/day.py` writes `files/day.json`).
+With `SHEETLIGHT_KEEP=file.xlsx` it leaves what it saved, and `python day.py check file.xlsx` opens it in Excel and says what is different.
+
 ## State
 
 | | |

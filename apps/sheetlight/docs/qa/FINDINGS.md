@@ -97,6 +97,8 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 
 ## Open: what is shown
 
+- With the region of the USA, amounts typed with `$` that are negative show `-$5` where Excel shows `($5)` in red.
+
 - Pictures are shown where they are, turned and cropped. Shapes, text boxes, grouped or linked pictures and
   EMF, WMF and TIFF ones are kept but not shown.
 
