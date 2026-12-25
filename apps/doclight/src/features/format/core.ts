@@ -1,12 +1,13 @@
 /** Small readings of the editor that the style manager needs. */
 import type { EditorState } from "@tiptap/pm/state";
 import { attrsToParagraphProps, directRun, mergeParagraph, mergeRun, selectedParagraphs, selectedRuns } from "@/editor/core";
+import { defaultRun } from "@/editor/core/styles/resolve";
 import type { ParagraphProps, RunProps, Style, StyleSheet } from "@/model/document";
 
 export { getFormatting, getParts, getResolver, run } from "@/editor/core";
 
 export const mergeStyle = (defaults: StyleSheet["defaults"], style: { run: RunProps; paragraph: ParagraphProps }) => ({
-  run: mergeRun(defaults.run, style.run), paragraph: mergeParagraph(defaults.paragraph, style.paragraph),
+  run: mergeRun(defaultRun({ defaults }), style.run), paragraph: mergeParagraph(defaults.paragraph, style.paragraph),
 });
 
 /** Direct formatting of the selection, as the properties of a style based on the one it has. */

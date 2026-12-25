@@ -10,6 +10,7 @@
  *   mode before 15 do not have it.
  */
 import { DEFAULT_PARAGRAPH_CLASS, paragraphStyleClass, tableStyleClass } from "@/editor/core/styles/classes";
+import { defaultRun } from "@/editor/core/styles/resolve";
 import type { Border, DocumentParts, ParagraphProps, RunProps, Style } from "@/model/document";
 
 const SQUEEZE = 0.25;
@@ -29,7 +30,7 @@ export function spaceCss(parts: DocumentParts, scope: string, spaceWidth: (font:
       if (value !== undefined) return value;
       seen.add(at);
     }
-    return read(defaults);
+    return read({ ...defaults, run: defaultRun(parts.styles) });
   };
   const rule = (selector: string, style: Style | undefined) => {
     const font = find(style, ({ run }) => run?.font);

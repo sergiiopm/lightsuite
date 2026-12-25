@@ -51,6 +51,12 @@ export function mergeRun(base: RunProps, next: RunProps | undefined): RunProps {
   return merged;
 }
 
+/** What Word uses for text when the file names no font or size. */
+const WORD_RUN: RunProps = { font: "Times New Roman", size: 20 };
+
+/** Defaults in effect. The sheet keeps only what the file says, so that saving adds nothing. */
+export const defaultRun = ({ defaults }: Pick<StyleSheet, "defaults">): RunProps => mergeRun(WORD_RUN, defaults.run);
+
 export interface ResolvedStyle {
   run: RunProps;
   /** Includes the indents of the list the style is linked to. */
@@ -64,13 +70,16 @@ export const isNumbered = (
 ): numbering is { numId: string; level: number } => Boolean(numbering && numbering.numId !== NO_NUMBERING);
 
 export class StyleResolver {
+  private readonly defaultRun: RunProps;
   private readonly resolved = new Map<string, ResolvedStyle>();
   private readonly tables = new Map<string, ResolvedTableStyle>();
 
   constructor(
     readonly sheet: StyleSheet,
     readonly numbering: Numbering,
-  ) {}
+  ) {
+    this.defaultRun = defaultRun(sheet);
+  }
 
   /** From the root of the `basedOn` chain to the style itself. */
   chain(id: string | null | undefined): Style[] {
@@ -177,13 +186,12 @@ export class StyleResolver {
   }
 
   resolveRun(attrs: Attrs, direct: RunProps, charStyle?: string | null, table?: TableContext | null): RunProps {
-    const { defaults } = this.sheet;
     const levels = [
       this.tableLevel(table).run,
       this.style(this.paragraphStyleId(attrs)).run,
       charStyle ? this.style(charStyle).run : {},
     ];
-    let run = defaults.run;
+    let run = this.defaultRun;
     for (const level of levels) run = mergeRun(run, level);
     // Toggle properties switch off when two style levels both turn them on.
     for (const key of TOGGLE_KEYS) {
