@@ -11,10 +11,16 @@ npx tauri dev                        with hot reload
 npx tauri build --no-bundle          target/release/doclight.exe
 npx tauri build                      also the installer, in target/release/bundle/nsis
 node src-tauri/release.mjs           the same for publishing: no local paths in the exe
+node src-tauri/release.mjs --beta    "Doclight Beta", a separate app
 node src-tauri/notices.mjs           after changing a dependency: writes THIRD-PARTY-NOTICES.txt
 npx tauri build --debug --no-bundle  builds in seconds, runs slower
 ```
 
+- **The beta** is the same code with `beta.conf.json` on top: name, `com.doclight.beta`, version, `doclight-beta.exe` and
+  publisher. The installer takes from them its folder, shortcuts, uninstaller and keys, and `windows/hooks.nsh` its own, so
+  it lives beside Doclight. The publisher matters: Tauri would take "doclight" from the identifier, and share
+  `HKCU\Software\doclight`. The spelling dictionary of Windows is the only thing they share.
+- `DOCLIGHT_EXE=<path>` runs `shell.mjs`, `start.mjs`, `contract.mjs`, `merge.mjs` and `proposal.mjs` on another exe.
 - **Set `DOCLIGHT_DATA_DIR` to a new folder to run a build next to the installed app.** It has
   its own data, WebView2 profile and single instance, and stays out of the taskbar menu. Without
   it, a build shares the identifier `com.doclight.app` with the installed app and hands its files to it.
@@ -28,7 +34,7 @@ cargo test --lib                          from src-tauri: files, errors, recover
 npx vitest run tests/app/backend.test.ts  the browser fallback
 node src-tauri/tests/app/native.mjs       every call of backend.ts in the real app
 cargo build --example hidden              once, from src-tauri, for the next one
-node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, clipboard, restart, crash, twins
+node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, clipboard, restart, crash, twins, licenses
 node src-tauri/tests/app/start.mjs        time until the window and the text, release build
 ```
 

@@ -73,7 +73,9 @@ pub fn open_text(path: &Path) -> Result<()> {
     if !path.is_file() {
         return Err(Error::new(Code::NotFound, path.display()));
     }
-    launch(&HSTRING::from(path))
+    // Tauri gives a path that starts with `\\?\`, which not every program understands.
+    let text = path.to_string_lossy();
+    launch(&HSTRING::from(text.strip_prefix(r"\\?\").filter(|p| p.as_bytes().get(1) == Some(&b':')).unwrap_or(&text)))
 }
 
 fn launch(what: &HSTRING) -> Result<()> {

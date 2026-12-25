@@ -7,14 +7,14 @@
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { corpus, place, run, tauri, until, alive } from "./harness.mjs";
 
-/** `--debug` for what `npx tauri build --debug --no-bundle` makes, which builds sooner. */
-const exe = path.join(tauri, `target/${process.argv.includes("--debug") ? "debug" : "release"}/doclight.exe`);
-const only = process.argv.find((argument) => /^(files|window|clipboard|restart|crash|twins|panic)$/.test(argument));
+/** `DOCLIGHT_EXE`, or `--debug` for what `npx tauri build --debug --no-bundle` makes, which builds sooner. */
+const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, `target/${process.argv.includes("--debug") ? "debug" : "release"}/doclight.exe`);
+const only = process.argv.find((argument) => /^(files|window|clipboard|restart|crash|twins|licenses|panic)$/.test(argument));
 const SHEET = ".scroll:not(.is-hidden) .dl-sheet";
 
 /** The app with the first page on screen, and what the tests do with it. */
@@ -343,7 +343,30 @@ async function panic() {
   return failed;
 }
 
-const groups = { files, window: output, clipboard, restart, crash, twins, ...(only === "panic" && { panic }) };
+/** The button of the settings. Never with the licenses in place: they would open on the screen of the user. */
+async function licenses() {
+  const at = await place(exe);
+  // Alone in a folder with a space, as when it is installed.
+  const alone = at.file("Doclight Beta/app.exe");
+  await mkdir(path.dirname(alone));
+  await cp(exe, alone);
+  const { start } = at;
+  const failed = await run("licenses", {
+    async "looks for them next to the exe, and says if they are not there"(t) {
+      await t.page.keyboard.press("Control+Comma");
+      const dialog = t.page.locator("dialog[open]");
+      await dialog.getByRole("button", { name: /Licencias de terceros|Third-party licenses/ }).click();
+      await t.page.locator(".notice", { hasText: /No se encuentra|can't be found/ }).waitFor();
+      const error = await t.page.evaluate(() => window.__TAURI_INTERNALS__.invoke("show_notices").catch((e) => e));
+      assert.equal(error.code, "notFound");
+      assert.equal(error.detail.replace("\\\\?\\", "").toLowerCase(), path.join(path.dirname(alone), "THIRD-PARTY-NOTICES.txt").toLowerCase());
+    },
+  }, await open({ ...at, start: (files, more) => start(files, more, alone) }));
+  await at.clean();
+  return failed;
+}
+
+const groups = { licenses, files, window: output, clipboard, restart, crash, twins, ...(only === "panic" && { panic }) };
 const failed = (await Promise.all(Object.entries(groups).map(([name, group]) => (!only || only === name ? group() : 0)))).reduce((a, b) => a + b);
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

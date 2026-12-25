@@ -42,10 +42,10 @@ export async function place(exe) {
   const data = path.join(folder, "data");
   await mkdir(data);
 
-  async function start(files = [], more = {}) {
+  async function start(files = [], more = {}, program = exe) {
     const port = await freePort();
     const env = { ...process.env, DOCLIGHT_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, ...more };
-    const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [exe, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
+    const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [program, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
     const exited = once(host, "exit");
     const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
     const pid = Number((await lines.next()).value.split(" ")[1]);

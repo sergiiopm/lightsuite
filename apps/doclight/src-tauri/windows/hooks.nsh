@@ -4,6 +4,16 @@
 !define DOCLIGHT_EXE "$INSTDIR\${MAINBINARYNAME}.exe"
 !define DOCLIGHT_APP "Software\Classes\Applications\${MAINBINARYNAME}.exe"
 
+!define DOCLIGHT_KEY "Software\${PRODUCTNAME}"
+
+; Every name comes from the product, so that the beta (beta.conf.json) and Doclight can be
+; installed at once without touching each other. The types are "Doclight.Docx" and "DoclightBeta.Docx".
+!macro DOCLIGHT_NAMES
+  !ifndef DOCLIGHT_ID
+    !searchreplace DOCLIGHT_ID "${PRODUCTNAME}" " " ""
+  !endif
+!macroend
+
 ; Texts of the file types, in the language of the installer (1034 is Spanish).
 !macro DOCLIGHT_TYPE PROGID SPANISH ENGLISH
   ${If} $LANGUAGE == 1034
@@ -18,7 +28,7 @@
 !macro DOCLIGHT_EXTENSION EXTENSION PROGID
   WriteRegStr SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids" "${PROGID}" ""
   WriteRegStr SHCTX "${DOCLIGHT_APP}\SupportedTypes" "${EXTENSION}" ""
-  WriteRegStr SHCTX "Software\Doclight\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
+  WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
 !macroend
 
 !macro DOCLIGHT_FORGET EXTENSION PROGID
@@ -33,41 +43,45 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  WriteRegStr SHCTX "${DOCLIGHT_APP}" "FriendlyAppName" "Doclight"
+  !insertmacro DOCLIGHT_NAMES
+  WriteRegStr SHCTX "${DOCLIGHT_APP}" "FriendlyAppName" "${PRODUCTNAME}"
   WriteRegStr SHCTX "${DOCLIGHT_APP}\DefaultIcon" "" "${DOCLIGHT_EXE},0"
   WriteRegStr SHCTX "${DOCLIGHT_APP}\shell\open\command" "" '"${DOCLIGHT_EXE}" "%1"'
 
-  !insertmacro DOCLIGHT_TYPE "Doclight.Docx" "Documento de Word" "Word document"
-  !insertmacro DOCLIGHT_TYPE "Doclight.Markdown" "Documento Markdown" "Markdown document"
-  !insertmacro DOCLIGHT_TYPE "Doclight.Txt" "Documento de texto" "Text document"
-  !insertmacro DOCLIGHT_EXTENSION ".docx" "Doclight.Docx"
-  !insertmacro DOCLIGHT_EXTENSION ".docm" "Doclight.Docx"
-  !insertmacro DOCLIGHT_EXTENSION ".dotx" "Doclight.Docx"
-  !insertmacro DOCLIGHT_EXTENSION ".dotm" "Doclight.Docx"
-  !insertmacro DOCLIGHT_EXTENSION ".md" "Doclight.Markdown"
-  !insertmacro DOCLIGHT_EXTENSION ".markdown" "Doclight.Markdown"
-  !insertmacro DOCLIGHT_EXTENSION ".txt" "Doclight.Txt"
+  !insertmacro DOCLIGHT_TYPE "${DOCLIGHT_ID}.Docx" "Documento de Word" "Word document"
+  !insertmacro DOCLIGHT_TYPE "${DOCLIGHT_ID}.Markdown" "Documento Markdown" "Markdown document"
+  !insertmacro DOCLIGHT_TYPE "${DOCLIGHT_ID}.Txt" "Documento de texto" "Text document"
+  !insertmacro DOCLIGHT_EXTENSION ".docx" "${DOCLIGHT_ID}.Docx"
+  !insertmacro DOCLIGHT_EXTENSION ".docm" "${DOCLIGHT_ID}.Docx"
+  !insertmacro DOCLIGHT_EXTENSION ".dotx" "${DOCLIGHT_ID}.Docx"
+  !insertmacro DOCLIGHT_EXTENSION ".dotm" "${DOCLIGHT_ID}.Docx"
+  !insertmacro DOCLIGHT_EXTENSION ".md" "${DOCLIGHT_ID}.Markdown"
+  !insertmacro DOCLIGHT_EXTENSION ".markdown" "${DOCLIGHT_ID}.Markdown"
+  !insertmacro DOCLIGHT_EXTENSION ".txt" "${DOCLIGHT_ID}.Txt"
 
-  WriteRegStr SHCTX "Software\Doclight\Capabilities" "ApplicationName" "Doclight"
-  WriteRegStr SHCTX "Software\Doclight\Capabilities" "ApplicationDescription" "A light document editor"
-  WriteRegStr SHCTX "Software\Doclight\Capabilities" "ApplicationIcon" "${DOCLIGHT_EXE},0"
-  WriteRegStr SHCTX "Software\RegisteredApplications" "Doclight" "Software\Doclight\Capabilities"
+  WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities" "ApplicationDescription" "A light document editor"
+  WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities" "ApplicationIcon" "${DOCLIGHT_EXE},0"
+  WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${DOCLIGHT_KEY}\Capabilities"
   !insertmacro DOCLIGHT_REFRESH
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  !insertmacro DOCLIGHT_FORGET ".docx" "Doclight.Docx"
-  !insertmacro DOCLIGHT_FORGET ".docm" "Doclight.Docx"
-  !insertmacro DOCLIGHT_FORGET ".dotx" "Doclight.Docx"
-  !insertmacro DOCLIGHT_FORGET ".dotm" "Doclight.Docx"
-  !insertmacro DOCLIGHT_FORGET ".md" "Doclight.Markdown"
-  !insertmacro DOCLIGHT_FORGET ".markdown" "Doclight.Markdown"
-  !insertmacro DOCLIGHT_FORGET ".txt" "Doclight.Txt"
-  DeleteRegKey SHCTX "Software\Classes\Doclight.Docx"
-  DeleteRegKey SHCTX "Software\Classes\Doclight.Markdown"
-  DeleteRegKey SHCTX "Software\Classes\Doclight.Txt"
+  !insertmacro DOCLIGHT_NAMES
+  !insertmacro DOCLIGHT_FORGET ".docx" "${DOCLIGHT_ID}.Docx"
+  !insertmacro DOCLIGHT_FORGET ".docm" "${DOCLIGHT_ID}.Docx"
+  !insertmacro DOCLIGHT_FORGET ".dotx" "${DOCLIGHT_ID}.Docx"
+  !insertmacro DOCLIGHT_FORGET ".dotm" "${DOCLIGHT_ID}.Docx"
+  !insertmacro DOCLIGHT_FORGET ".md" "${DOCLIGHT_ID}.Markdown"
+  !insertmacro DOCLIGHT_FORGET ".markdown" "${DOCLIGHT_ID}.Markdown"
+  !insertmacro DOCLIGHT_FORGET ".txt" "${DOCLIGHT_ID}.Txt"
+  DeleteRegKey SHCTX "Software\Classes\${DOCLIGHT_ID}.Docx"
+  DeleteRegKey SHCTX "Software\Classes\${DOCLIGHT_ID}.Markdown"
+  DeleteRegKey SHCTX "Software\Classes\${DOCLIGHT_ID}.Txt"
   DeleteRegKey SHCTX "${DOCLIGHT_APP}"
-  DeleteRegValue SHCTX "Software\RegisteredApplications" "Doclight"
-  DeleteRegKey SHCTX "Software\Doclight"
+  DeleteRegValue SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}"
+  ; The installer keeps its own values under the same key.
+  DeleteRegKey SHCTX "${DOCLIGHT_KEY}\Capabilities"
+  DeleteRegKey /ifempty SHCTX "${DOCLIGHT_KEY}"
   !insertmacro DOCLIGHT_REFRESH
 !macroend

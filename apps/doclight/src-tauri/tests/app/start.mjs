@@ -14,7 +14,7 @@ import { createInterface } from "node:readline";
 import { corpus, place, tauri } from "./harness.mjs";
 
 const file = path.resolve(process.argv[2] ?? path.join(corpus, "51-proposal-en.docx"));
-const exe = path.join(tauri, "target/release/doclight.exe");
+const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, "target/release/doclight.exe");
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const report = (what, [first, ...rest]) => {
   rest.sort((a, b) => a - b);
