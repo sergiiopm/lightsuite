@@ -6,9 +6,10 @@
  * This module also contains a small formatter used ONLY for the live preview
  * in the format dialog. It covers the common subset of Excel codes (sections,
  * colors, digits, thousands, scaling, %, scientific, fractions, dates/times,
- * literals) and renders with Spanish separators.
+ * literals) and renders with the marks of the region.
  */
 import { t } from "@/app/i18n";
+import { TYPED_CURRENCY, TYPED_CURRENCY_CENTS, TYPED_DATE, TYPED_DATE_TIME, currentLocale, localNumber } from "@/lib/locale";
 
 // ---------------------------------------------------------------------------
 // Presets
@@ -49,16 +50,25 @@ export const NUMBER_FORMAT_PRESETS: ReadonlyArray<NumberFormatPreset> = [
   { id: "number", code: "#,##0.00" },
   { id: "currency", code: '#,##0.00\\ "€"' },
   { id: "accounting", code: ACCOUNTING_EUR },
-  { id: "shortDate", code: "dd/mm/yyyy" },
-  { id: "longDate", code: 'dddd, d" de "mmmm" de "yyyy' },
+  // Each computer shows it with its own short date.
+  { id: "shortDate", code: TYPED_DATE },
+  // As the long date of Windows is in the most usual regions.
+  { id: "longDate", get code() { return longDate(); } },
   { id: "time", code: "h:mm:ss" },
   { id: "percent", code: "0.00%" },
   { id: "fraction", code: "# ?/?" },
   { id: "scientific", code: "0.00E+00" },
   { id: "text", code: "@" },
-].map((preset) => ({ ...preset, command: `format.numFmt.${preset.id}` }));
+].map((preset) => ({ id: preset.id, get code() { return preset.code; }, command: `format.numFmt.${preset.id}` }));
+
+function longDate(): string {
+  const { tag, dateOrder } = currentLocale();
+  if (tag.startsWith("es")) return 'dddd, d" de "mmmm" de "yyyy';
+  return dateOrder === "MDY" ? "dddd, mmmm d, yyyy" : "dddd, d mmmm yyyy";
+}
 
 export const DATE_CODES: ReadonlyArray<string> = [
+  TYPED_DATE,
   "dd/mm/yyyy",
   "d/m/yy",
   "dd/mm/yy",
@@ -69,7 +79,7 @@ export const DATE_CODES: ReadonlyArray<string> = [
   "mmm-yy",
   "mmmm-yy",
   "yyyy-mm-dd",
-  "dd/mm/yyyy h:mm",
+  TYPED_DATE_TIME,
 ];
 
 export const TIME_CODES: ReadonlyArray<string> = ["h:mm:ss", "h:mm", "hh:mm:ss", "h:mm AM/PM", "h:mm:ss AM/PM", "[h]:mm:ss", "mm:ss"];
@@ -105,22 +115,22 @@ export const CUSTOM_CODES: ReadonlyArray<string> = [
   "0.00%",
   "0.00E+00",
   "# ?/?",
-  "dd/mm/yyyy",
+  TYPED_DATE,
   "d-mmm-yy",
   "h:mm",
   "h:mm:ss",
   "[h]:mm:ss",
-  "dd/mm/yyyy h:mm",
+  TYPED_DATE_TIME,
   "@",
 ];
 
 export type NegativeStyle = "minus" | "red" | "parens" | "redParens";
 
 export const NEGATIVE_STYLES: ReadonlyArray<{ id: NegativeStyle; label: string }> = [
-  { id: "minus", label: "-1.234,10" },
-  choice({ id: "red" }, () => `1.234,10 ${t("dlg.red")}`),
-  { id: "parens", label: "(1.234,10)" },
-  choice({ id: "redParens" }, () => `(1.234,10) ${t("dlg.red")}`),
+  choice({ id: "minus" }, () => `-${localNumber(1234.1, 2)}`),
+  choice({ id: "red" }, () => `${localNumber(1234.1, 2)} ${t("dlg.red")}`),
+  choice({ id: "parens" }, () => `(${localNumber(1234.1, 2)})`),
+  choice({ id: "redParens" }, () => `(${localNumber(1234.1, 2)}) ${t("dlg.red")}`),
 ];
 
 export const CURRENCY_SYMBOLS: ReadonlyArray<{ id: string; label: string; suffix: boolean }> = [
@@ -289,7 +299,7 @@ function findSymbol(section: Token[]): string {
 
 export function analyzeFormat(code: string): FormatAnalysis {
   const base: FormatAnalysis = { category: "custom", decimals: 2, thousands: false, symbol: "€", negative: "minus" };
-  const trimmed = code.trim();
+  const trimmed = ownCode(code.trim());
   if (trimmed === "" || trimmed.toLowerCase() === "general") return { ...base, category: "general" };
   const sections = splitSections(tokenize(trimmed));
   const first = sections[0];
@@ -331,7 +341,7 @@ export function analyzeFormat(code: string): FormatAnalysis {
  * active cell) as the starting point, like Excel.
  */
 export function adjustDecimals(code: string, delta: 1 | -1, displayDecimals = 0): string {
-  const trimmed = code.trim();
+  const trimmed = ownCode(code.trim());
   if (trimmed === "" || trimmed.toLowerCase() === "general") {
     const next = Math.max(0, displayDecimals + delta);
     return next === 0 ? "0" : `0.${"0".repeat(next)}`;
@@ -365,43 +375,66 @@ export function adjustDecimals(code: string, delta: 1 | -1, displayDecimals = 0)
   return out.join(";");
 }
 
-/** Number of decimals shown in a Spanish display string ("1.234,50" -> 2). */
+/** Number of decimals that a cell shows (with a decimal comma, "1.234,50" -> 2). */
 export function displayDecimals(display: string): number {
-  const match = /,(\d+)/.exec(display);
-  return match ? match[1].length : 0;
+  const at = display.lastIndexOf(currentLocale().decimal);
+  return at < 0 ? 0 : (/^\d*/.exec(display.slice(at + 1))?.[0].length ?? 0);
 }
 
 // ---------------------------------------------------------------------------
-// Localized display of codes (es): "#,##0.00\ "€"" <-> "#.##0,00 €"
+// Codes with the marks of the region: "#,##0.00\ "€"" <-> "#.##0,00 €"
 // ---------------------------------------------------------------------------
 
-/** Excel ES shows codes with swapped separators and simplified literals. */
+/** What the formats that depend on the system are here. Changed in anything, they no longer do, so it starts from this. */
+function ownCode(code: string): string {
+  if (code === TYPED_DATE) return ownDate();
+  if (code === TYPED_DATE_TIME) return `${ownDate()} h:mm`;
+  const digits = { [TYPED_CURRENCY]: "#,##0", [TYPED_CURRENCY_CENTS]: "#,##0.00" }[code];
+  if (!digits) return code;
+  const { symbol, before } = currentLocale().currency;
+  return before ? `"${symbol}"${digits}_);[Red]("${symbol}"${digits})` : `${digits}\\ "${symbol}";[Red]\\-${digits}\\ "${symbol}"`;
+}
+
+/** The short date of the region, as a code. */
+const ownDate = () => currentLocale().date.toLowerCase();
+
+/** Excel shows codes with the marks of the region and simplified literals. */
 export function localizeCode(code: string): string {
-  return tokenize(code)
+  if (code === TYPED_DATE || code === TYPED_DATE_TIME) return ownCode(code);
+  const { decimal, group, functions } = currentLocale();
+  return tokenize(ownCode(code))
     .map((t) => {
-      if (t.kind === "literal") return t.text === "," ? "." : t.text === "." ? "," : t.text;
+      if (t.kind === "literal") return t.text === "," ? group : t.text === "." ? decimal : t.text;
       if (t.kind === "escaped" && t.text === " ") return " ";
       if (t.kind === "quoted" && /^[€$£¥]$/.test(t.text)) return t.text;
       return t.raw;
     })
     .join("")
-    .replace(/^General$/i, "Estándar");
+    .replace(/^General$/i, functions === "es" ? "Estándar" : "General");
 }
 
 /** Inverse of `localizeCode` (equivalent, not necessarily identical, code). */
 export function delocalizeCode(text: string): string {
-  if (/^est[aá]ndar$/i.test(text.trim())) return "General";
-  return tokenize(text)
+  const typed = text.trim();
+  if (/^(est[aá]ndar|general)$/i.test(typed)) return "General";
+  if (typed.toLowerCase() === ownDate()) return TYPED_DATE;
+  if (typed.toLowerCase() === `${ownDate()} h:mm`) return TYPED_DATE_TIME;
+  for (const code of [TYPED_CURRENCY, TYPED_CURRENCY_CENTS]) if (typed === localizeCode(code)) return code;
+  const { decimal, group } = currentLocale();
+  const parts = splitSections(tokenize(text)).map((section) => ({ section, date: isDateSection(section) }));
+  const back = ({ section, date }: (typeof parts)[number]) => section
     .map((t) => {
       if (t.kind === "literal") {
-        if (t.text === ",") return ".";
-        if (t.text === ".") return ",";
+        // A date has points that are not of a number: `dd.mm.yyyy`.
+        if (t.text === decimal && !date) return ".";
+        if (t.text === group && !date) return ",";
         if (/[€£¥]/.test(t.text)) return `"${t.text}"`;
         return t.text;
       }
       return t.raw;
     })
     .join("");
+  return parts.map(back).join(";");
 }
 
 // ---------------------------------------------------------------------------
@@ -431,16 +464,13 @@ const COLORS: Record<string, string> = {
   cyan: "#00c0c0",
 };
 
-const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-const DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-
 function roundTo(value: number, decimals: number): number {
   if (decimals > 15) return value;
   return Number(`${Math.round(Number(`${value}e${decimals}`))}e-${decimals}`);
 }
 
 function groupThousands(digits: string): string {
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, () => currentLocale().group);
 }
 
 export function formatGeneral(value: number): string {
@@ -449,12 +479,12 @@ export function formatGeneral(value: number): string {
   const abs = Math.abs(value);
   if (abs >= 1e11 || abs < 1e-9) {
     const [m, e] = value.toExponential(5).split("e");
-    const mantissa = m.replace(/\.?0+$/, "").replace(".", ",");
+    const mantissa = m.replace(/\.?0+$/, "").replace(".", currentLocale().decimal);
     const exp = Number(e);
     return `${mantissa}E${exp < 0 ? "-" : "+"}${String(Math.abs(exp)).padStart(2, "0")}`;
   }
   const text = String(Number(value.toPrecision(10)));
-  return text.replace(".", ",");
+  return text.replace(".", currentLocale().decimal);
 }
 
 /** Excel serial date -> parts (1900 date system, with the 1900 leap-year bug). */
@@ -535,6 +565,10 @@ function dateItems(section: Token[]): DateItem[] {
 
 function formatDate(value: number, section: Token[]): string {
   const parts = serialToDate(value);
+  const { tag, ...names } = currentLocale();
+  const cased = (list: ReadonlyArray<string>) => (/^(en|de)/.test(tag) ? list.map((name) => name[0].toUpperCase() + name.slice(1)) : list);
+  const [MONTHS, monthAbbr, DAYS] = [names.monthNames, names.monthAbbr, names.dayNames].map(cased);
+  const spanish = tag.startsWith("es");
   const items = dateItems(section);
   const codes = items.map((item) => ("code" in item ? item.code : null));
   const hasAmPm = codes.includes("ampm") || codes.includes("ap");
@@ -550,7 +584,7 @@ function formatDate(value: number, section: Token[]): string {
     const next = codes.slice(index + 1).find((c) => c !== null) ?? "";
     switch (code) {
       case "ampm":
-        text += parts.h < 12 ? "a. m." : "p. m.";
+        text += spanish ? (parts.h < 12 ? "a. m." : "p. m.") : parts.h < 12 ? "AM" : "PM";
         return;
       case "ap":
         text += parts.h < 12 ? "a" : "p";
@@ -581,7 +615,7 @@ function formatDate(value: number, section: Token[]): string {
         text += String(parts.s).padStart(2, "0");
         return;
       case "mmm":
-        text += MONTHS[parts.m - 1].slice(0, 3);
+        text += monthAbbr[parts.m - 1];
         return;
       case "mmmm":
         text += MONTHS[parts.m - 1];
@@ -692,7 +726,7 @@ function formatNumberSection(value: number, section: Token[], hasExplicitNegativ
       exp += 1;
       mantissa /= 10;
     }
-    const m = roundTo(mantissa, decimals).toFixed(decimals).replace(".", ",");
+    const m = roundTo(mantissa, decimals).toFixed(decimals).replace(".", currentLocale().decimal);
     const expText = String(Math.abs(exp)).padStart(pattern.exponent.digits, "0");
     body = `${m}E${exp < 0 ? "-" : pattern.exponent.sign === "+" ? "+" : ""}${expText}`;
     isZero = n === 0;
@@ -714,7 +748,7 @@ function formatNumberSection(value: number, section: Token[], hasExplicitNegativ
       dec = dec.slice(0, -1);
       if (pattern.decDigits[k] === "?") pad += " ";
     }
-    body = intPart + (pattern.decDigits.length > 0 ? `,${dec}${pad}` : "");
+    body = intPart + (pattern.decDigits.length > 0 ? `${currentLocale().decimal}${dec}${pad}` : "");
   }
   const sign = value < 0 && !hasExplicitNegative && !isZero ? "-" : "";
   return `${sign}${renderLiterals(section.slice(0, start))}${body}${renderLiterals(section.slice(end + 1))}`;
@@ -768,11 +802,11 @@ function renderLiterals(section: Token[]): string {
 }
 
 /**
- * Formats `value` with an Excel number format code, Spanish separators.
+ * Formats `value` with an Excel number format code and the marks of the region.
  * Used for previews only; the engine is the source of truth for cell display.
  */
 export function formatPreview(value: number | string, code: string): FormattedPreview {
-  const trimmed = code.trim();
+  const trimmed = ownCode(code.trim());
   if (typeof value === "string") {
     const sections = splitSections(tokenize(trimmed));
     const textSection = sections.find((s) => bareText(s).includes("@"));

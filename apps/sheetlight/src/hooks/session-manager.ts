@@ -12,7 +12,9 @@ import {
   type WorkbookEngine,
 } from "@/engine/contract";
 import type { SheetId } from "@/engine/types";
+import { functionName } from "@/editor/language";
 import { csvSaveOptions } from "@/files/csv";
+import { currentLocale } from "@/lib/locale";
 import { featureLabel, joinList } from "@/files/fidelity";
 import { getFileName, getFormatFromPath, samePath } from "@/files/path";
 import type { FileGateway, PickedFile } from "@/hooks/file-gateway";
@@ -49,7 +51,10 @@ export interface Question {
 }
 
 export interface SessionManagerHooks {
-  onError(message: string): void;
+  /** `about` is what failed, when it can be tried again. */
+  onError(message: string, about?: string): void;
+  /** What had failed is right now. */
+  onSettled?(about: string): void;
   onInfo(message: string): void;
   /** A document was opened from or saved to `path` (recent files). */
   onPathUsed?(path: string): void;
@@ -58,7 +63,7 @@ export interface SessionManagerHooks {
   /** CSV defaults from settings (null fields = auto-detect). */
   csvDefaults?(): Partial<CsvOptions>;
   /** Delimiter for CSV saves. */
-  csvSaveDelimiter?(): NonNullable<CsvOptions["delimiter"]>;
+  csvSaveDelimiter?(): CsvOptions["delimiter"];
 }
 
 /** How long closing the window waits for the engine (ms). */
@@ -81,7 +86,8 @@ function nextUntitled(sessions: ReadonlyArray<WorkbookSession>): number {
 
 function withExtension(name: string, ext: string): string {
   const dot = name.lastIndexOf(".");
-  return `${dot > 0 ? name.slice(0, dot) : name}.${ext}`;
+  // The point may be of a folder.
+  return `${dot > Math.max(name.lastIndexOf("\\"), name.lastIndexOf("/")) + 1 ? name.slice(0, dot) : name}.${ext}`;
 }
 
 export class SessionManager {
@@ -327,11 +333,16 @@ export class SessionManager {
     const suggestedName = !as && (format === "xlsx" || format === "csv") ? current : withExtension(current, "xlsx");
     const suggested = session.info.path && session.info.path !== current ? session.info.path.replace(/[^\\/]+$/, suggestedName) : suggestedName;
     try {
-      const target = this.files.native ? await this.files.pickSavePath(suggested, format === "csv" ? "csv" : "xlsx") : suggested;
+      let target = this.files.native ? await this.files.pickSavePath(suggested, format === "csv" ? "csv" : "xlsx") : suggested;
+      // `.xls`, `.txt`…: an Excel workbook with that name would not open. It is asked again, because `name.xlsx` may exist already.
+      while (target && !["xlsx", "csv"].includes(getFormatFromPath(target) ?? "")) {
+        this.hooks.onInfo(t("msg.saveFormats", { name: getFileName(target) }));
+        target = await this.files.pickSavePath(withExtension(target, "xlsx"), "xlsx");
+      }
       if (!target) return false;
       return await this.write(session, target, getFormatFromPath(target) === "csv" ? "csv" : "xlsx");
     } catch (error) {
-      this.hooks.onError(errorMessage(error, t("msg.saveFailed")));
+      this.hooks.onError(errorMessage(error, t("msg.saveFailed")), `save ${session.id}`);
       return false;
     }
   }
@@ -343,15 +354,16 @@ export class SessionManager {
       const saving = this.engine.saveDocument(session.doc, path, {
         format,
         sheet: format === "csv" ? session.activeSheet : undefined,
-        csv: format === "csv" ? csvSaveOptions(session.info, this.hooks.csvSaveDelimiter?.() ?? ";") : undefined,
+        csv: format === "csv" ? csvSaveOptions(session.info, this.hooks.csvSaveDelimiter?.() ?? null) : undefined,
         agreed,
       });
       result = await session.track(saving);
     } catch (error) {
-      this.hooks.onError(t("msg.saveFailedName", { name, error: errorMessage(error, "") }).trim());
+      this.hooks.onError(t("msg.saveFailedName", { name, error: errorMessage(error, "") }).trim(), `save ${session.id}`);
       return false;
     }
     if (result.question) return this.beforeWriting(session, result, format, agreed);
+    this.hooks.onSettled?.(`save ${session.id}`);
     const sheet = session.info.sheets.find((s) => s.id === session.activeSheet)?.name ?? "";
     if (!result.attached) {
       this.hooks.onInfo(t("msg.csvValues", { name, sheet }));
@@ -494,10 +506,19 @@ export class SessionManager {
    * already moved the selection) and rethrows errors so the editor reopens
    * with the Spanish message.
    */
-  async applyEdit(session: WorkbookSession, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {
-    return session.track(this.engine.apply(session.doc, ops).then((result) => {
+  async applyEdit(session: WorkbookSession, ops: ReadonlyArray<EngineOp> | Promise<ReadonlyArray<EngineOp>>): Promise<ApplyResult | null> {
+    let sent: Promise<{ readonly result: Promise<ApplyResult> } | null>;
+    if (!(ops instanceof Promise) && !session.typing) sent = Promise.resolve({ result: this.engine.apply(session.doc, ops) });
+    else {
+      // The entries reach the engine in the order in which they were typed.
+      sent = Promise.all([ops, session.typing]).then(([list]) => (list.length ? { result: this.engine.apply(session.doc, list) } : null));
+      const typing = sent.then(() => undefined, () => undefined).then(() => { if (session.typing === typing) session.typing = null; });
+      session.typing = typing;
+    }
+    return session.track(sent.then((entry) => entry?.result ?? null).then((result) => {
+      if (!result) return result;
       session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
-      if (result.doubtful?.length) this.hooks.onInfo(t("msg.doubtful", { count: result.doubtful.length, list: joinList(result.doubtful) }));
+      if (result.doubtful?.length) this.hooks.onInfo(t("msg.doubtful", { count: result.doubtful.length, list: joinList(result.doubtful.map((name) => functionName(name, currentLocale().functions))) }));
       return result;
     }));
   }
@@ -517,7 +538,7 @@ export class SessionManager {
 
   private async run(session: WorkbookSession, change: () => Promise<ApplyResult>): Promise<ApplyResult | null> {
     try {
-      return await session.track(change().then(async (result) => {
+      return await session.track(session.after(change).then(async (result) => {
         await this.afterApply(session, result);
         return result;
       }));
@@ -530,6 +551,7 @@ export class SessionManager {
   private async afterApply(session: WorkbookSession, result: ApplyResult): Promise<void> {
     session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
     if (result.lost?.length) this.hooks.onInfo(t("msg.copyWithout", { list: joinList(result.lost.map((feature) => featureLabel(feature, 2))) }));
+    if (result.asValues) this.hooks.onInfo(t("msg.asValues", { count: result.asValues }));
     const hint = result.selection;
     if (!hint) return;
     if (hint.sheet !== session.activeSheet) await this.setActiveSheet(session, hint.sheet);

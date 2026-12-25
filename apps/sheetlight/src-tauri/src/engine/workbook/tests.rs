@@ -170,7 +170,7 @@ fn blocks_carry_display_kind_style_and_flags() {
     assert_eq!(block.text(1), "1234,5");
     assert_eq!(block.kind(1), CellKind::Number as u8);
     let i = BLOCK_COLS as usize;
-    assert_eq!(block.text(i), "#DIV/0!", "error codes stay en-US like formulas");
+    assert_eq!(block.text(i), "#¡DIV/0!");
     assert_eq!(block.kind(i), CellKind::Error as u8);
     assert_eq!(block.flags(i) & cell_flag::FORMULA, cell_flag::FORMULA);
     // Cell (70, 17) lives in block (1, 1) at (6, 1).
@@ -319,6 +319,35 @@ fn sizes_hidden_frozen_and_grid_lines() {
     assert!(info.version > version, "version is monotonic across undo");
 }
 
+#[test]
+fn a_column_widened_for_what_was_typed_is_undone_with_it() {
+    let (mut b, s) = wb();
+    let width = |b: &WorkbookBackend| b.sheet_info(s).unwrap().col_overrides.iter().find(|o| o.index == 0).and_then(|o| o.size);
+    apply(&mut b, vec![cells(s, &[(0, 0, "1")])]);
+    apply(&mut b, vec![cells(s, &[(1, 0, "46370.4")])]);
+    apply(&mut b, vec![EngineOp::FitColumn { sheet: s, col: 0, size: 110.0 }]);
+    assert_eq!(width(&b), Some(110.0));
+    b.undo().unwrap();
+    assert_eq!((width(&b).unwrap_or(64.0), column(&b, s, 0, 2)), (64.0, vec!["1".to_string(), String::new()]));
+    b.redo().unwrap();
+    assert_eq!((width(&b), column(&b, s, 0, 2)), (Some(110.0), vec!["1".to_string(), "46370.4".to_string()]));
+    b.undo().unwrap();
+    b.undo().unwrap();
+    assert!(!b.can_undo());
+}
+
+#[test]
+fn blocks_say_which_numbers_are_general() {
+    let (mut b, s) = wb();
+    apply(&mut b, vec![cells(s, &[(0, 0, "0.5"), (1, 0, "texto"), (2, 0, "=1/3")])]);
+    let percent = CellInput { row: 3, col: 0, input: "0.5".to_string(), num_fmt: Some("0%".to_string()), typed: None };
+    apply(&mut b, vec![EngineOp::SetCells { sheet: s, cells: vec![percent] }]);
+    let mut block = BlockCells::new();
+    b.write_block(s, BlockKey { br: 0, bc: 0 }, &mut block).unwrap();
+    let general = |row: usize| block.flags(row * BLOCK_COLS as usize) & cell_flag::GENERAL != 0;
+    assert_eq!([general(0), general(1), general(2), general(3)], [true, false, true, false]);
+}
+
 // ----- sort, find, fill, filter ---------------------------------------------------
 
 #[test]
@@ -337,6 +366,29 @@ fn sort_with_header_and_undo() {
     assert_eq!(column(&b, s, 0, 4), vec!["Nombre", "Carmen", "álvaro", "Beatriz"]);
 }
 
+/// What the interface may look for in its own language: formulas always, and numbers and words by how they may be written.
+#[test]
+fn candidates_of_a_search_hold_what_is_in_the_cell() {
+    let (mut b, s) = wb();
+    let date = CellInput { row: 4, col: 0, input: "46381".into(), num_fmt: Some("mm-dd-yy".into()), typed: None };
+    apply(&mut b, vec![
+        cells(s, &[(0, 0, "=SUM(B1:B2)"), (1, 0, "1.5"), (2, 0, "TRUE"), (3, 0, "Resumen"), (5, 0, "270")]),
+        EngineOp::SetCells { sheet: s, cells: vec![date] },
+    ]);
+    let rows = |text: &str| {
+        let mut rows: Vec<u32> = b.find(&FindQuery { candidates: true, limit: 1, ..query(text) }).unwrap().iter().map(|m| m.row).collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(rows("suma"), [0, 2]);
+    assert_eq!(rows("sum"), [0, 2, 3]);
+    assert_eq!(rows("1,5"), [0, 1, 2, 4]);
+    assert_eq!(rows("25/12"), [0, 2, 4]);
+    let found = b.find(&FindQuery { candidates: true, ..query("25/12") }).unwrap();
+    let written = found.iter().find(|m| m.row == 4).and_then(|m| m.written.clone()).unwrap();
+    assert_eq!((written.input.as_str(), written.num_fmt.as_str(), written.filtered), ("46381", "mm-dd-yy", false));
+}
+
 fn query(text: &str) -> FindQuery {
     FindQuery {
         text: text.into(),
@@ -346,6 +398,7 @@ fn query(text: &str) -> FindQuery {
         sheet: None,
         within: None,
         by_columns: None,
+        candidates: false,
         limit: 100,
     }
 }

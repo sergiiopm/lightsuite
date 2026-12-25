@@ -74,7 +74,7 @@ fn a_rule_goes_with_its_cells() {
 fn accepts_what_excel_accepts() {
     let actor = Actor::start();
     // Excel had the marks of English when it was made.
-    let region = Region { decimal: ".".into(), thousands: ",".into(), date_order: DateOrder::Dmy, date_separator: "/".into(), currency: None };
+    let region = Region { decimal: ".".into(), thousands: ",".into(), date_order: DateOrder::Dmy, date_separator: "/".into(), ..Region::default() };
     actor.call(move |s| s.set_region(&region)).unwrap();
     let info = actor.open(&std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tools/excel-qa/corpus/34-validations.xlsx")).unwrap();
     let doc = info.doc;

@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 use ironcalc_base::expressions::types::CellReferenceIndex;
 use ironcalc_base::FormulaValue;
 
-use super::display::{self, canonical_value_input, parse_canonical, raw_value, Parsed, RawValue, FALSE_ES, TRUE_ES};
+use super::display::{self, canonical_value_input, parse_canonical, raw_value, Parsed, RawValue};
 use super::locale_in::{parse_local, LocalValue};
 use super::number_format::{general, region};
 use super::outside::Writing;
@@ -93,7 +93,7 @@ impl Value {
                 let percent = || entry.strip_suffix('%').and_then(number).map(|p| p / 100.0);
                 general(*n, region()) == entry || number(entry).or_else(percent).is_some_and(|e| same_number(e, *n) && !entry.contains(['e', 'E', '+']))
             }
-            Value::Bool(b) => entry == if *b { TRUE_ES } else { FALSE_ES },
+            Value::Bool(b) => entry == display::bool_word(*b),
             Value::Empty | Value::Error => false,
         }
     }
@@ -104,7 +104,7 @@ impl Value {
             Value::Empty | Value::Error => 0,
             Value::Number(n) => general(*n, region()).encode_utf16().count(),
             Value::Text(t) => t.encode_utf16().count(),
-            Value::Bool(b) => if *b { TRUE_ES } else { FALSE_ES }.len(),
+            Value::Bool(b) => display::bool_word(*b).len(),
         }
     }
 }
@@ -128,7 +128,7 @@ fn entry_input(entry: &str) -> String {
     }
     match parse_local(entry, Writing::of_windows()).value {
         LocalValue::Text(_) => entry.to_string(),
-        LocalValue::Bool(b) if entry == TRUE_ES || entry == FALSE_ES => if b { "TRUE" } else { "FALSE" }.to_string(),
+        LocalValue::Bool(b) if entry == display::bool_word(b) => if b { "TRUE" } else { "FALSE" }.to_string(),
         LocalValue::Empty => String::new(),
         _ => format!("'{entry}"),
     }
@@ -347,7 +347,7 @@ impl WorkbookBackend {
             return Ok(match self.with_input(sheet, cell, &first, input)? {
                 Some(Value::Number(n)) => n != 0.0,
                 Some(Value::Bool(b)) => b,
-                Some(Value::Text(t)) => t.eq_ignore_ascii_case(TRUE_ES),
+                Some(Value::Text(t)) => t.eq_ignore_ascii_case(&display::bool_word(true)),
                 Some(Value::Empty | Value::Error) => false,
                 None => true,
             });

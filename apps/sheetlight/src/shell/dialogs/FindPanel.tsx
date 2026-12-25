@@ -54,13 +54,13 @@ export function FindPanel({ tab, onClose }: CloseProps & { tab: "find" | "replac
     }}>
       <form onSubmit={(event) => { event.preventDefault(); void run(() => findNext(controller, options)); }}>
         <div className="find-row">
-          <TextField ref={input} aria-label={t("dlg.findWhat")} placeholder={t("dlg.findWhat")} value={options.text} onChange={(text) => set({ text })} />
+          <TextField ref={input} data-numbers aria-label={t("dlg.findWhat")} placeholder={t("dlg.findWhat")} value={options.text} onChange={(text) => set({ text })} />
           <IconButton icon="collapse" label={t("dlg.previous")} disabled={idle} onClick={() => void run(() => findNext(controller, options, true))} />
           <IconButton icon="expand" label={t("dlg.next")} disabled={idle} onClick={() => void run(() => findNext(controller, options))} />
           <IconButton icon="x" label={t("common.close")} onClick={onClose} />
         </div>
         {replacing && (
-          <TextField aria-label={t("dlg.replaceWith")} placeholder={t("dlg.replaceWith")} value={replacement} onChange={(text) => {
+          <TextField data-numbers aria-label={t("dlg.replaceWith")} placeholder={t("dlg.replaceWith")} value={replacement} onChange={(text) => {
             lastReplacement = text;
             setReplacement(text);
           }} />

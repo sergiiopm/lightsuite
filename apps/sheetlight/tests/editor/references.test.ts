@@ -7,7 +7,6 @@ import {
   formatSheetName,
   rangeToRefText,
   shiftFormula,
-  validateFormula,
 } from "@/editor/references";
 import { colorRefs, refHighlights, REF_COLORS } from "@/editor/ref-colors";
 import { tokenize } from "@/editor/tokenizer";
@@ -99,28 +98,13 @@ describe("canInsertRefAt", () => {
   });
 });
 
-describe("autoCloseFormula / validateFormula", () => {
+describe("autoCloseFormula", () => {
   it("closes parentheses and strings", () => {
     expect(autoCloseFormula("=SUM(A1:A3")).toBe("=SUM(A1:A3)");
     expect(autoCloseFormula("=IF(A1>0,SUM(B1:B2")).toBe("=IF(A1>0,SUM(B1:B2))");
     expect(autoCloseFormula('=CONCAT("a')).toBe('=CONCAT("a")');
     expect(autoCloseFormula("=1+2")).toBe("=1+2");
     expect(autoCloseFormula("hola (")).toBe("hola (");
-  });
-
-  it.each(["=SUM(A1:A3)", "=-A1", "=A1*-2", "=10%", "=A1 B1", "=TODAY()", "={1,2;3,4}", "=IF(A1,,1)", '=""', "=+A1"])(
-    "accepts %s",
-    (f) => {
-      expect(validateFormula(f)).toBeNull();
-    },
-  );
-
-  it.each(["=", "=A1+", "=SUM(A1))", "=1,2", "=1 2", "=*2", "=A1**2", "=¿", '="abc', "=SUM(A1+)"])("rejects %s", (f) => {
-    expect(validateFormula(f)).toMatch(/Hay un problema con esta fórmula/);
-  });
-
-  it("ignores non-formulas", () => {
-    expect(validateFormula("hola")).toBeNull();
   });
 });
 

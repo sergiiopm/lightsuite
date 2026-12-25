@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { t } from "@/app/i18n";
 import type { AppController } from "@/hooks/app-controller";
 import { useStore } from "@/hooks/store";
+import { useLocale } from "@/hooks/use-locale";
 import { useAppController } from "@/hooks/use-app-controller";
 import { areaKey } from "@/shell/areas";
 import { BottomBar } from "@/shell/BottomBar";
@@ -25,6 +26,8 @@ export default function App() {
 /** Title with the workbooks, tools of what is selected, workbook, and one bar at the bottom. */
 function Shell({ controller }: { controller: AppController }) {
   const { sessions, activeId } = useStore(controller.manager.state);
+  // The numbers of the bars and the dialogs follow it.
+  useLocale();
   const active = sessions.find(({ id }) => id === activeId) ?? null;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => { if (areaKey(controller, event)) event.preventDefault(); };

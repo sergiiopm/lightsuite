@@ -1,10 +1,13 @@
-import { BLOCK_COLS, BLOCK_ROWS, CellKind, type AutoFilterInfo, type BlockKey, type BorderSpec, type HAlign } from "@/engine/contract";
+import { BLOCK_COLS, BLOCK_ROWS, CellFlag, CellKind, type AutoFilterInfo, type BlockKey, type BorderSpec, type CellMark, type HAlign } from "@/engine/contract";
 import { colName, type CellRange } from "@/engine/types";
+import { inkOn } from "@/lib/contrast";
 import type { BlockCache } from "../data/BlockCache";
 import type { GridBlock } from "../data/GridBlock";
 import type { SheetGeometry } from "../geometry/SheetGeometry";
 import { blitCompatible, devX, devY, overflowColumns, paneDeviceRect, paneDomain } from "../geometry/layout";
 import type { DeviceRect, GridLayout, Pane } from "../geometry/layout";
+import { shorterForms } from "./general";
+import { barColorAt, drawBar, drawIcon, iconInset, placeBar } from "./marks";
 import type { ResolvedStyle, StyleResolver } from "./StyleResolver";
 import type { TextMeasurer } from "./TextMeasurer";
 import type { GridTheme } from "./theme";
@@ -28,6 +31,13 @@ export interface BaseRenderStats {
 type BlockSlot = GridBlock | null | undefined;
 
 type Align = "left" | "center" | "right";
+
+/** A stretch of a row where a text has one colour, in device px. */
+interface InkSpan {
+  readonly x0: number;
+  readonly x1: number;
+  readonly color: string;
+}
 
 /**
  * How far (in line widths) a cell border can paint outside its cell: borders
@@ -64,6 +74,8 @@ export class BaseRenderer {
   private textCols = new Int32Array(512);
   private mergeSpans: number[] = [];
   private borderCells: number[] = [];
+  /** Colours of the text being drawn, when what is behind it changes along the text. */
+  private ink: ReadonlyArray<InkSpan> | null = null;
   private theme: GridTheme;
   /** Blocks referenced by merges outside the visible set that are not loaded. */
   readonly missing: BlockKey[] = [];
@@ -416,7 +428,8 @@ export class BaseRenderer {
       const sid = slot.styleIds[i];
       const text = slot.texts[i];
       const kind = slot.kinds[i];
-      if (sid === 0 && text === null && kind !== CellKind.Pending) continue;
+      const mark = slot.marks?.get(i);
+      if (sid === 0 && text === null && kind !== CellKind.Pending && !mark) continue;
       if (hasMerges && this.inMerge(c)) continue;
       this.stats.cells++;
       const x0 = xs[c - ce0];
@@ -438,7 +451,8 @@ export class BaseRenderer {
         }
         if (st.hasBorders) this.borderCells.push(r, c, sid, y0, y1);
       }
-      if (text !== null) textCols[nText++] = c;
+      if (mark && x1 > clipL && x0 < clipR && x1 > x0) this.drawMark(ctx, mark, styles.get(sid), kind, x0, y0, x1 - lw, y1 - lw, lw, L.dpr * L.zoom);
+      if (text !== null && !hidesValue(mark)) textCols[nText++] = c;
     }
 
     // Pass 2: text.
@@ -459,16 +473,20 @@ export class BaseRenderer {
       const align = effectiveAlign(st.hAlign, kind);
       const fm = measurer.fontMetrics(st.font);
       const indent = st.indent * Math.round(9 * s);
-      const availL = cx0 + padX + (align === "left" ? indent : 0);
+      const mark = slot.marks?.get(i);
+      const taken = mark?.icon ? iconInset(s) + this.iconSize(st, s) : 0;
+      const availL = cx0 + padX + (align === "left" ? indent : 0) + (align === "center" ? 0 : taken);
       const availR = cx1 - lw - padX - (align === "right" ? indent : 0);
       const avail = availR - availL;
       const baseline = baselineY(st, fm.ascent, fm.descent, y0, y1 - lw, padY);
+      this.ink = mark?.bar && st.autoColor ? this.inkOverBar(mark, st, cx0, cx1 - lw, s) : null;
 
       if (st.rotation !== 0) {
         if (visible) this.drawRotated(ctx, st, text, align, cx0, cx1 - lw, y0, y1 - lw, padX, padY);
         continue;
       }
-      if (st.wrap) {
+      // Numbers are never written in several lines.
+      if (st.wrap && kind !== CellKind.Number) {
         if (visible) this.drawWrapped(ctx, st, text, align, cx0, cx1 - lw, y0, y1 - lw, padX, padY, fm.ascent, fm.descent);
         continue;
       }
@@ -493,8 +511,8 @@ export class BaseRenderer {
       }
       if (kind === CellKind.Number) {
         if (!visible) continue;
-        const n = Math.max(1, Math.floor(avail / fm.hashW));
-        this.drawClipped(ctx, st, "#".repeat(n), "left", availL, availR, baseline, cx0, cx1 - lw, y0, y1 - lw);
+        const fitting = this.fittingNumber(st, text, slot.flags[i], avail);
+        this.drawClipped(ctx, st, fitting ?? this.hashes(st, avail), fitting === null ? "left" : align, availL, availR, baseline, cx0, cx1 - lw, y0, y1 - lw);
         continue;
       }
 
@@ -532,12 +550,83 @@ export class BaseRenderer {
           ctx.fillRect(xs[cc - ce0 + 1] - lw, y0, lw, y1 - y0 - lw);
         }
       }
+      this.ink = st.autoColor && (cl < c || cr > c) ? this.inkOverCells(r, cl, cr, ce0, bc0, band) : null;
       const textL = align === "right" ? availR : availL;
       const fitsSpan =
         align === "left" ? availL + w <= spanR - lw : align === "right" ? availR - w >= spanL : (cx0 + cx1 - lw) / 2 - w / 2 >= spanL && (cx0 + cx1 - lw) / 2 + w / 2 <= spanR - lw;
       if (fitsSpan && !short) this.drawText(ctx, st, text, align, textL, availR, baseline, w);
       else this.drawClipped(ctx, st, text, align, availL, availR, baseline, spanL, spanR - lw, y0, y1 - lw);
     }
+    this.ink = null;
+  }
+
+  /** The number with fewer digits, when its format is General and something of it fits; null when it is `####`. */
+  private fittingNumber(st: ResolvedStyle, text: string, flags: number, avail: number): string | null {
+    if (!(flags & CellFlag.General)) return null;
+    for (const form of shorterForms(text)) if (this.deps.measurer.measure(st.font, form) <= avail) return form;
+    return null;
+  }
+
+  private hashes(st: ResolvedStyle, avail: number): string {
+    return "#".repeat(Math.max(1, Math.floor(avail / this.deps.measurer.fontMetrics(st.font).hashW)));
+  }
+
+  // ------------------------------------------------------- bars and icons
+
+  /** An icon grows with the text of its cell. In Excel it is one point taller than the font, 16 px with one of 11 pt. */
+  private iconSize(st: ResolvedStyle, s: number): number {
+    return Math.max(1, Math.round(st.fontPx + (4 / 3) * s));
+  }
+
+  /** Draws the bar and the icon of a cell whose inside is (x0, y0)..(x1, y1). */
+  private drawMark(ctx: CanvasRenderingContext2D, mark: CellMark, st: ResolvedStyle, kind: number, x0: number, y0: number, x1: number, y1: number, lw: number, s: number): void {
+    const dark = this.theme.name === "dark";
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    ctx.clip();
+    if (mark.bar) {
+      // The black axis of the file would not be seen over the dark paper.
+      const axisColor = dark && st.fill === null && mark.bar.axisColor === "#000000" ? this.theme.defaultTextColor : mark.bar.axisColor;
+      drawBar(ctx, { ...mark.bar, axisColor }, placeBar(mark.bar, x0, y0, x1, y1, s), y0, y1, lw, this.theme.background);
+    }
+    if (mark.icon) {
+      const size = this.iconSize(st, s);
+      const inset = iconInset(s);
+      // Alone, it is placed as the number would be, but at the left when the cell says nothing.
+      const align = mark.icon.hideValue && st.hAlign !== "general" ? effectiveAlign(st.hAlign, kind) : "left";
+      const x = align === "left" ? x0 + inset : align === "right" ? x1 - inset - size : Math.round((x0 + x1 - size) / 2);
+      const y = st.vAlign === "top" ? y0 + inset : st.vAlign === "middle" ? Math.round((y0 + y1 - size) / 2) : y1 - Math.max(1, Math.round(s)) - size;
+      drawIcon(ctx, mark.icon, x, y, size, dark);
+    }
+    this.restore(ctx);
+  }
+
+  /** The colours of a text over the bar of its cell: the ones that are read in each stretch. */
+  private inkOverBar(mark: CellMark, st: ResolvedStyle, x0: number, x1: number, s: number): InkSpan[] | null {
+    const bar = mark.bar;
+    if (!bar) return null;
+    const place = placeBar(bar, x0, 0, x1, 0, s);
+    const spans: InkSpan[] = [{ x0: -Infinity, x1: place.x0, color: st.color }];
+    const steps = bar.gradient ? 12 : 1;
+    const width = place.x1 - place.x0;
+    for (let i = 0; i < steps; i++) {
+      const color = inkOn(barColorAt(bar, (i + 0.5) / steps, this.theme.background));
+      spans.push({ x0: place.x0 + Math.round((width * i) / steps), x1: place.x0 + Math.round((width * (i + 1)) / steps), color });
+    }
+    spans.push({ x0: place.x1, x1: Infinity, color: st.color });
+    return joinSpans(spans);
+  }
+
+  /** The colours of a text that runs over the cells `cl`..`cr`, each with its own fill. */
+  private inkOverCells(r: number, cl: number, cr: number, ce0: number, bc0: number, band: number): InkSpan[] | null {
+    const spans: InkSpan[] = [];
+    for (let c = cl; c <= cr; c++) {
+      const fill = this.fillOfCell(r, c, bc0, band);
+      const color = fill === null ? this.theme.defaultTextColor : inkOn(fill);
+      spans.push({ x0: c === cl ? -Infinity : this.xs[c - ce0], x1: c === cr ? Infinity : this.xs[c - ce0 + 1], color });
+    }
+    return joinSpans(spans);
   }
 
   private drawText(
@@ -550,6 +639,24 @@ export class BaseRenderer {
     baseline: number,
     knownWidth: number,
   ): void {
+    const ink = this.ink;
+    if (ink && st.rotation === 0) {
+      // The same text once per colour, each time only where it is that colour.
+      this.ink = null;
+      const { a, d, e } = ctx.getTransform();
+      for (const span of ink) {
+        ctx.save();
+        ctx.beginPath();
+        const x0 = Math.max(span.x0, 0);
+        const x1 = Math.min(span.x1, ctx.canvas.width);
+        ctx.rect((x0 - e) / a, -ctx.canvas.height / d, (x1 - x0) / a, (3 * ctx.canvas.height) / d);
+        ctx.clip();
+        this.drawText(ctx, { ...st, color: span.color }, text, align, availL, availR, baseline, knownWidth);
+        this.restore(ctx);
+      }
+      this.ink = ink;
+      return;
+    }
     this.stats.texts++;
     this.setFont(ctx, st.font);
     this.setFill(ctx, st.color);
@@ -792,21 +899,30 @@ export class BaseRenderer {
       const st = styles.get(sid);
       this.setFill(ctx, block === undefined ? theme.placeholder : (st.fill ?? theme.background));
       ctx.fillRect(mx0, my0, mx1 - mx0 - lw, my1 - my0 - lw);
+      const mark = block?.marks?.get(i);
+      if (mark) this.drawMark(ctx, mark, st, block ? block.kinds[i] : CellKind.Number, mx0, my0, mx1 - lw, my1 - lw, lw, s);
+      this.ink = mark?.bar && st.autoColor ? this.inkOverBar(mark, st, mx0, mx1 - lw, s) : null;
       const ownsText = m.r0 >= dom.rMin && m.r0 <= dom.rMax && m.c0 >= dom.cMin && m.c0 <= dom.cMax;
-      if (text && ownsText) {
+      if (text && ownsText && !hidesValue(mark)) {
         const fm = measurer.fontMetrics(st.font);
         const align = effectiveAlign(st.hAlign, block ? block.kinds[i] : CellKind.Text);
         const baseline = baselineY(st, fm.ascent, fm.descent, my0, my1 - lw, padY);
         if (st.rotation !== 0) {
           this.drawRotated(ctx, st, text, align, mx0, mx1 - lw, my0, my1 - lw, padX, padY);
-        } else if (st.wrap) {
+        } else if (st.wrap && block?.kinds[i] !== CellKind.Number) {
           this.drawWrapped(ctx, st, text, align, mx0, mx1 - lw, my0, my1 - lw, padX, padY, fm.ascent, fm.descent);
         } else {
-          const w = st.shrink ? measurer.measure(st.font, text) : 0;
-          if (w > mx1 - lw - 2 * padX - mx0) this.drawShrunk(ctx, st, text, align, mx0 + padX, mx1 - lw - padX, baseline, w, mx0, mx1 - lw, my0, my1 - lw);
+          const room = mx1 - lw - 2 * padX - mx0;
+          const isNumber = block?.kinds[i] === CellKind.Number;
+          const w = st.shrink || isNumber ? measurer.measure(st.font, text) : 0;
+          if (w > room && !st.shrink) {
+            const fitting = this.fittingNumber(st, text, block?.flags[i] ?? 0, room);
+            this.drawClipped(ctx, st, fitting ?? this.hashes(st, room), fitting === null ? "left" : align, mx0 + padX, mx1 - lw - padX, baseline, mx0, mx1 - lw, my0, my1 - lw);
+          } else if (w > room) this.drawShrunk(ctx, st, text, align, mx0 + padX, mx1 - lw - padX, baseline, w, mx0, mx1 - lw, my0, my1 - lw);
           else this.drawClipped(ctx, st, text, align, mx0 + padX, mx1 - lw - padX, baseline, mx0, mx1 - lw, my0, my1 - lw);
         }
       }
+      this.ink = null;
       if (st.hasBorders) {
         const sides = (r0 === m.r0 ? 1 : 0) | (c1 === m.c1 ? 2 : 0) | (r1 === m.r1 ? 4 : 0) | (c0 === m.c0 ? 8 : 0);
         drawCellBorders(ctx, st, mx0, my0, mx1, my1, lw, sides, (color) => this.setFill(ctx, color));
@@ -979,6 +1095,20 @@ export class BaseRenderer {
 export function filterButtonRect(x0: number, y0: number, x1: number, y1: number, lw: number, scale: number): { x: number; y: number; size: number } {
   const size = Math.max(0, Math.min(Math.round(16 * scale), y1 - y0 - lw - 2, x1 - x0 - lw - 2));
   return { x: x1 - lw - 1 - size, y: y1 - lw - 1 - size, size };
+}
+
+const hidesValue = (mark: CellMark | undefined): boolean => mark !== undefined && (mark.bar?.hideValue === true || mark.icon?.hideValue === true);
+
+/** Joins the stretches of the same colour; null when there is only one, the usual text. */
+function joinSpans(spans: ReadonlyArray<InkSpan>): InkSpan[] | null {
+  const out: InkSpan[] = [];
+  for (const span of spans) {
+    if (span.x1 <= span.x0) continue;
+    const last = out[out.length - 1];
+    if (last?.color === span.color) out[out.length - 1] = { ...last, x1: span.x1 };
+    else out.push(span);
+  }
+  return out.length > 1 ? out : null;
 }
 
 export function effectiveAlign(h: HAlign, kind: number): Align {

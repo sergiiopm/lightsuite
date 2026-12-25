@@ -254,6 +254,9 @@ impl WorkbookBackend {
                 if !ws.links.is_empty() && ws.links.contains_key(&(row, col)) {
                     flags |= cell_flag::HYPERLINK;
                 }
+                if matches!(value.kind(), CellKind::Number) && display::is_general(&info.num_fmt) {
+                    flags |= cell_flag::GENERAL;
+                }
                 cells.set(index, &shown.text, value.kind(), style_id, flags);
                 if let (Some(marks), RawValue::Number(n)) = (marks, &value) {
                     if let Some(mark) = marks.of(&model.workbook.theme, (row - 1) as u32, (col - 1) as u32, *n, drawn) {

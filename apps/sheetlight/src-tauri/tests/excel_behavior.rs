@@ -341,6 +341,7 @@ fn find_respects_whole_cell_and_case() {
             sheet: None,
             within: None,
             by_columns: None,
+            candidates: false,
             limit: 100,
         };
         let doc = s.doc;

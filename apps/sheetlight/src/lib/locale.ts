@@ -3,12 +3,15 @@
  *
  * The engine stores canonical inputs (en-US numbers `1234.5`, `TRUE`, Excel
  * date serials) and formulas in en-US syntax. Users type values in their
- * locale (es-ES by default): `1.234,56`, `14/02/2025`, `12,5 %`, `VERDADERO`.
+ * locale: `1.234,56`, `14/02/2025`, `12,5 %`, `VERDADERO`.
  * `parseUserInput` converts what the user typed into a canonical input plus
  * the number format Excel would apply; `toEditText` does the reverse for the
  * editor when an existing cell is edited.
  *
- * Pure and framework-free; heavily unit-tested in `locale.test.ts`.
+ * A locale is two things that go apart, as in Excel: the marks and dates of a region, and the
+ * language of the functions. `currentLocale` is the one of the settings (`lib/region.ts`).
+ *
+ * Framework-free; heavily unit-tested in `locale.test.ts`.
  *
  * Decisions (mirroring Excel with Spanish regional settings):
  * - `1.234` is 1234 (valid thousands grouping) with format `#,##0`.
@@ -16,29 +19,71 @@
  *   separator: 1 May of the current year (`d-mmm`). `1.2345` is text.
  * - `1234.5` (dot decimal in es) is text, as in Excel es.
  * - Two-digit years: 00–29 → 2000–2029, 30–99 → 1930–1999.
- * - Formulas are always en-US and are passed through untouched: in
- *   `=A1*1,5` the comma is an argument separator.
+ * - Formulas are passed through untouched: `editor/language.ts` reads them.
  * - `+`/`-` followed by a formula-like expression (`-A1`, `+SUM(A1:A3)`,
  *   `-5+3`) becomes a formula (`=-A1`) like Excel; `- comprar pan` stays text.
  */
 
-export type LocaleId = "es-ES" | "en-US";
+import { errorOf, showFormula, shownWord } from "@/editor/language";
+
+export type FunctionsLanguage = "es" | "en";
+
+/** The symbol, and whether it goes before the number. */
+export interface RegionCurrency {
+  readonly symbol: string;
+  readonly before: boolean;
+}
+
+/** How a region writes numbers and dates, with the patterns of Windows. */
+export interface RegionMarks {
+  /** `es-ES`: for the names of the months. */
+  readonly tag: string;
+  readonly decimal: string;
+  readonly group: string;
+  /** Between the arguments of a formula and the fields of a CSV. */
+  readonly list: string;
+  /** `dd/MM/yyyy` */
+  readonly date: string;
+  /** `H:mm:ss` or `h:mm:ss tt` */
+  readonly time: string;
+  readonly currency: RegionCurrency;
+}
 
 export interface Locale {
-  readonly id: LocaleId;
-  readonly decimal: "," | ".";
-  readonly group: "." | ",";
+  readonly tag: string;
+  readonly functions: FunctionsLanguage;
+  readonly decimal: string;
+  readonly group: string;
+  /** Between the arguments of a formula. */
+  readonly list: string;
+  /** Between the columns of an array constant. Between rows it is always `;`. */
+  readonly arrayCol: string;
   /** Order of numeric date parts (ISO `yyyy-mm-dd` is always accepted). */
-  readonly dateOrder: "DMY" | "MDY";
+  readonly dateOrder: "DMY" | "MDY" | "YMD";
+  readonly dateSeparator: string;
+  /** The short date of the region, with the whole year: `dd/MM/yyyy`. */
+  readonly date: string;
+  /** Hours go up to 12, with AM or PM. */
+  readonly hour12: boolean;
+  readonly currency: RegionCurrency;
   readonly trueWord: string;
   readonly falseWord: string;
   /** Lower-case month names (index 0 = January). */
   readonly monthNames: ReadonlyArray<string>;
   readonly monthAbbr: ReadonlyArray<string>;
-  readonly currencySymbol: string;
-  /** Excel number format for a typed full date. */
-  readonly dateFormat: string;
+  /** Lower-case, from Sunday. */
+  readonly dayNames: ReadonlyArray<string>;
 }
+
+/**
+ * Built-in formats 14 and 22, which Excel gives to a typed date and to one with its hour. They are
+ * shown with the short date of each region, whatever their code says.
+ */
+export const TYPED_DATE = "mm-dd-yy";
+export const TYPED_DATE_TIME = "m/d/yy h:mm";
+/** Built-in formats 6 and 8, for an amount in the currency of the region: it is shown in its place, and red when it is negative. */
+export const TYPED_CURRENCY = "$#,##0_);[Red]($#,##0)";
+export const TYPED_CURRENCY_CENTS = "$#,##0.00_);[Red]($#,##0.00)";
 
 const ES_MONTHS = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -51,36 +96,89 @@ const EN_MONTHS = [
 ];
 const EN_ABBR = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-export const ES_ES: Locale = {
-  id: "es-ES",
-  decimal: ",",
-  group: ".",
-  dateOrder: "DMY",
-  trueWord: "VERDADERO",
-  falseWord: "FALSO",
-  monthNames: ES_MONTHS,
-  monthAbbr: ES_ABBR,
-  currencySymbol: "€",
-  dateFormat: "dd/mm/yyyy",
-};
+export const SPAIN: RegionMarks = { tag: "es-ES", decimal: ",", group: ".", list: ";", date: "dd/MM/yyyy", time: "H:mm:ss", currency: { symbol: "€", before: false } };
+export const UNITED_STATES: RegionMarks = { tag: "en-US", decimal: ".", group: ",", list: ",", date: "M/d/yyyy", time: "h:mm:ss tt", currency: { symbol: "$", before: true } };
 
-export const EN_US: Locale = {
-  id: "en-US",
-  decimal: ".",
-  group: ",",
-  dateOrder: "MDY",
-  trueWord: "TRUE",
-  falseWord: "FALSE",
-  monthNames: EN_MONTHS,
-  monthAbbr: EN_ABBR,
-  currencySymbol: "$",
-  dateFormat: "m/d/yyyy",
-};
+function monthsOf(tag: string, month: "long" | "short"): ReadonlyArray<string> {
+  const language = tag.toLowerCase().split("-")[0];
+  if (language === "es") return month === "long" ? ES_MONTHS : ES_ABBR;
+  if (language === "en") return month === "long" ? EN_MONTHS : EN_ABBR;
+  try {
+    const format = new Intl.DateTimeFormat(tag, { month, timeZone: "UTC" });
+    return EN_MONTHS.map((_, at) => format.format(Date.UTC(2025, at, 15)).toLowerCase().replace(/\.$/, ""));
+  } catch {
+    return month === "long" ? EN_MONTHS : EN_ABBR;
+  }
+}
 
-export const DEFAULT_LOCALE: Locale = ES_ES;
+const ES_DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const EN_DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-export function getLocale(id: LocaleId): Locale {
-  return id === "en-US" ? EN_US : ES_ES;
+function daysOf(tag: string): ReadonlyArray<string> {
+  const language = tag.toLowerCase().split("-")[0];
+  if (language === "es") return ES_DAYS;
+  if (language === "en") return EN_DAYS;
+  try {
+    const format = new Intl.DateTimeFormat(tag, { weekday: "long", timeZone: "UTC" });
+    // 5 January 2025 was a Sunday.
+    return EN_DAYS.map((_, at) => format.format(Date.UTC(2025, 0, 5 + at)));
+  } catch {
+    return EN_DAYS;
+  }
+}
+
+/** The marks of a region with the functions in a language: Excel in Spanish in a PC with the region of the US has both. */
+export function makeLocale(region: RegionMarks, functions: FunctionsLanguage): Locale {
+  const decimal = region.decimal === "," ? "," : ".";
+  const list = region.list.trim()[0] ?? ",";
+  const parts = region.date.replace(/'[^']*'/g, "").replace(/[^dMy]+/g, "").replace(/(.)\1+/g, "$1");
+  const spanish = functions === "es";
+  return {
+    tag: region.tag,
+    functions,
+    decimal,
+    group: region.group && region.group !== decimal ? region.group : decimal === "," ? "." : ",",
+    // The same mark cannot do both.
+    list: list !== decimal ? list : decimal === "," ? ";" : ",",
+    arrayCol: decimal === "," ? "\\" : ",",
+    dateOrder: parts.startsWith("d") ? "DMY" : parts.startsWith("y") ? "YMD" : "MDY",
+    dateSeparator: /[^dMy'\s]/.exec(region.date.replace(/'[^']*'/g, ""))?.[0] ?? "/",
+    date: region.date.replace(/y+/, "yyyy"),
+    hour12: /t/.test(region.time),
+    currency: region.currency,
+    trueWord: spanish ? "VERDADERO" : "TRUE",
+    falseWord: spanish ? "FALSO" : "FALSE",
+    monthNames: monthsOf(region.tag, "long"),
+    monthAbbr: monthsOf(region.tag, "short"),
+    dayNames: daysOf(region.tag),
+  };
+}
+
+export const ES_ES: Locale = makeLocale(SPAIN, "es");
+export const EN_US: Locale = makeLocale(UNITED_STATES, "en");
+
+let current: Locale = ES_ES;
+const listeners = new Set<() => void>();
+
+/** What the settings say. It changes while workbooks are open. */
+export const currentLocale = (): Locale => current;
+
+export function setCurrentLocale(locale: Locale): void {
+  if (JSON.stringify(locale) === JSON.stringify(current)) return;
+  current = locale;
+  for (const listener of [...listeners]) listener();
+}
+
+/** A number for the interface (status bar, axes of charts) with the marks of the region. */
+export function localNumber(value: number, minDecimals: number, maxDecimals = minDecimals, grouping = true): string {
+  const { decimal, group } = current;
+  const text = value.toLocaleString("en-US", { minimumFractionDigits: minDecimals, maximumFractionDigits: maxDecimals, useGrouping: grouping });
+  return text.replace(/[.,]/g, (mark) => (mark === "." ? decimal : group));
+}
+
+export function subscribeLocale(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +332,7 @@ function splitSections(fmt: string): string[] {
 // parseUserInput
 // ---------------------------------------------------------------------------
 
-export type ParsedKind = "empty" | "formula" | "number" | "bool" | "date" | "time" | "text";
+export type ParsedKind = "empty" | "formula" | "number" | "bool" | "date" | "time" | "text" | "error";
 
 export interface ParsedInput {
   /** Canonical input for `CellInput.input`. */
@@ -261,7 +359,7 @@ export interface ParseOptions {
 const ENGINE_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
 /** Converts what the user typed into the canonical cell input. */
-export function parseUserInput(text: string, locale: Locale = DEFAULT_LOCALE, options: ParseOptions = {}): ParsedInput {
+export function parseUserInput(text: string, locale: Locale = currentLocale(), options: ParseOptions = {}): ParsedInput {
   if (text === "") return { input: "", kind: "empty" };
   const first = text[0];
   if (first === "'") return { input: text, kind: "text" };
@@ -274,12 +372,16 @@ export function parseUserInput(text: string, locale: Locale = DEFAULT_LOCALE, op
   if (upper === locale.trueWord || upper === "TRUE") return { input: "TRUE", kind: "bool" };
   if (upper === locale.falseWord || upper === "FALSE") return { input: "FALSE", kind: "bool" };
 
+  const error = first === "#" ? errorOf(trimmed) : null;
+  if (error) return { input: error, kind: "error" };
+
   const number = parseLocaleNumber(trimmed, locale);
   if (number) {
     const parsed = applyCellFormat({ input: canonicalNumber(number.value), numFmt: number.numFmt, kind: "number" }, number.value, number.numFmt, options);
     const code = /^(0*)(\d+)$/.exec(trimmed);
     const shortened = code !== null && (code[1] !== "" || (code[2].length > 15 && !/^\d{15}0*$/.test(code[2])));
-    return shortened ? { ...parsed, shortened } : parsed;
+    // A cell of texts keeps what was typed.
+    return shortened && classifyNumFmt(options.cellNumFmt) !== "text" ? { ...parsed, shortened } : parsed;
   }
 
   const date = parseDateTime(trimmed, locale, options.today ?? new Date());
@@ -322,12 +424,14 @@ interface NumberParse {
 const coreRegexCache = new Map<string, RegExp>();
 
 function coreNumberRegex(locale: Locale): RegExp {
-  let re = coreRegexCache.get(locale.id);
+  const key = `${locale.decimal}${locale.group}`;
+  let re = coreRegexCache.get(key);
   if (!re) {
-    const g = escapeRegExp(locale.group);
+    // The narrow space of some regions is typed with the usual one.
+    const g = locale.group === "" ? "(?!)" : /\s/.test(locale.group) ? "\\s" : escapeRegExp(locale.group);
     const d = escapeRegExp(locale.decimal);
     re = new RegExp(`^(?:(\\d{1,3}(?:${g}\\d{3})+|\\d+)(?:${d}(\\d*))?|${d}(\\d+))(?:[eE]([+-]?\\d+))?$`);
-    coreRegexCache.set(locale.id, re);
+    coreRegexCache.set(key, re);
   }
   return re;
 }
@@ -398,8 +502,8 @@ export function parseLocaleNumber(text: string, locale: Locale): NumberParse | n
   const intPart = match[1] ?? "0";
   const frac = match[2] ?? match[3] ?? "";
   const exp = match[4];
-  const grouped = intPart.includes(locale.group);
-  const digits = intPart.split(locale.group).join("");
+  const digits = intPart.replace(/\D/g, "");
+  const grouped = digits !== intPart;
   const expValue = exp !== undefined ? Number(exp) : 0;
   let value = Number(`${digits}.${frac || "0"}e${percent ? expValue - 2 : expValue}`);
   if (!Number.isFinite(value)) return null;
@@ -408,9 +512,10 @@ export function parseLocaleNumber(text: string, locale: Locale): NumberParse | n
   const decimals = Math.min(frac.length, 30);
   let numFmt: string | undefined;
   if (percent) {
-    numFmt = `${grouped ? "#,##0" : "0"}${decimals > 0 ? "." + "0".repeat(decimals) : ""}%`;
+    // Two decimals or none, and no thousands, as Excel does.
+    numFmt = decimals > 0 ? "0.00%" : "0%";
   } else if (currency) {
-    numFmt = currencyFormat(currency, decimals > 0);
+    numFmt = currencyFormat(currency, decimals > 0, locale);
   } else if (exp !== undefined) {
     numFmt = "0.00E+00";
   } else if (grouped) {
@@ -419,7 +524,8 @@ export function parseLocaleNumber(text: string, locale: Locale): NumberParse | n
   return { value: roundSignificant(value), numFmt };
 }
 
-function currencyFormat(symbol: string, decimals: boolean): string {
+function currencyFormat(symbol: string, decimals: boolean, locale: Locale): string {
+  if (symbol === locale.currency.symbol) return decimals ? TYPED_CURRENCY_CENTS : TYPED_CURRENCY;
   const body = decimals ? "#,##0.00" : "#,##0";
   return symbol === "€" ? `${body}\\ "€"` : `"${symbol}"${body}`;
 }
@@ -457,8 +563,7 @@ export function parseDateTime(text: string, locale: Locale, today: Date = new Da
     const d = parseDate(m[1], locale, today);
     const t = parseTime(m[2]);
     if (d && t && t.fraction < 1) {
-      const timeFmt = t.numFmt.startsWith("[h]") ? "h:mm:ss" : t.numFmt;
-      return { value: d.serial + t.fraction, numFmt: `${locale.dateFormat} ${timeFmt}`, kind: "date" };
+      return { value: d.serial + t.fraction, numFmt: TYPED_DATE_TIME, kind: "date" };
     }
   }
   return null;
@@ -512,7 +617,7 @@ function parseDate(s: string, locale: Locale, today: Date): DateOnly | null {
   let m = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(s);
   if (m) {
     const serial = dateToSerial(Number(m[1]), Number(m[3]), Number(m[4]));
-    return serial === null ? null : { serial, numFmt: locale.dateFormat };
+    return serial === null ? null : { serial, numFmt: TYPED_DATE };
   }
 
   // Numeric: a/b/c, a/b (same separator)
@@ -522,9 +627,9 @@ function parseDate(s: string, locale: Locale, today: Date): DateOnly | null {
     const b = Number(m[3]);
     if (m[4] !== undefined) {
       if (m[3].length > 2 || m[4].length === 3) return null;
-      const [d, mo] = locale.dateOrder === "DMY" ? [a, b] : [b, a];
-      const serial = dateToSerial(expandYear(m[4]), mo, d);
-      return serial === null ? null : { serial, numFmt: locale.dateFormat };
+      const [d, mo, y] = locale.dateOrder === "DMY" ? [a, b, m[4]] : locale.dateOrder === "MDY" ? [b, a, m[4]] : [Number(m[4]), b, m[1]];
+      const serial = dateToSerial(expandYear(y), mo, d);
+      return serial === null ? null : { serial, numFmt: TYPED_DATE };
     }
     if (m[3].length === 4 && m[2] !== ".") {
       // month/yyyy → first day of that month
@@ -589,7 +694,7 @@ function parseDate(s: string, locale: Locale, today: Date): DateOnly | null {
 // +/- formula detection
 // ---------------------------------------------------------------------------
 
-const REF_OR_CALL = /(\$?[A-Za-z]{1,3}\$?\d{1,7}|[A-Za-z][A-Za-z0-9._]*\()/;
+const REF_OR_CALL = /(\$?[A-Za-z]{1,3}\$?\d{1,7}|[A-Za-zÀ-ÿ][A-Za-z0-9._À-ÿ]*\()/;
 
 /**
  * Whether the text after a leading `+`/`-` is a formula-like expression
@@ -599,10 +704,10 @@ function looksLikeFormulaTail(rest: string): boolean {
   const t = rest.trim();
   if (t === "") return false;
   // Whitespace is only allowed next to operators, parentheses and commas.
-  const compact = t.replace(/\s*([-+*/^&=<>(),:])\s*/g, "$1");
+  const compact = t.replace(/\s*([-+*/^&=<>(),;:])\s*/g, "$1");
   if (/\s/.test(compact)) return false;
-  if (!/^[A-Za-z0-9_$.:!(),+\-*/^&%<>="'#]+$/.test(compact)) return false;
-  if (!/^[A-Za-z0-9$('"]/.test(compact)) return false;
+  if (!/^[A-Za-z0-9_À-ÿ$.:!(),;+\-*/^&%<>="'#]+$/.test(compact)) return false;
+  if (!/^[A-Za-z0-9À-ÿ$('"]/.test(compact)) return false;
   if (REF_OR_CALL.test(compact)) return true;
   // numeric expression with an operator after the first operand: "-5+3"
   return /^[\d.(]+.*[-+*/^&]/.test(compact);
@@ -630,30 +735,36 @@ function pad2(n: number): string {
 /** Date part as typed in the locale (`14/02/2025`, `2/14/2025`). */
 export function formatEditDate(serial: number, locale: Locale): string {
   const p = serialToDate(serial);
-  return locale.dateOrder === "DMY" ? `${pad2(p.d)}/${pad2(p.m)}/${p.y}` : `${p.m}/${p.d}/${p.y}`;
+  return locale.date.replace(/'([^']*)'|d+|M+|y+/g, (part, literal?: string) => {
+    if (literal !== undefined) return literal;
+    if (part[0] === "y") return String(p.y);
+    const value = part[0] === "d" ? p.d : p.m;
+    return part.length > 1 ? pad2(value) : String(value);
+  });
 }
 
-/** Time part as Excel shows it while editing (`9:30:00`). */
-export function formatEditTime(serial: number): string {
+/** Time part as Excel shows it while editing (`9:30:00`, `9:30:00 AM`). */
+export function formatEditTime(serial: number, locale: Locale): string {
   const p = serialToDate(serial);
+  if (locale.hour12) return `${p.hh % 12 || 12}:${pad2(p.mi)}:${pad2(p.ss)} ${p.hh < 12 ? "AM" : "PM"}`;
   return `${p.hh}:${pad2(p.mi)}:${pad2(p.ss)}`;
 }
 
 /**
- * Text the editor shows when editing an existing cell: formulas as stored,
+ * Text the editor shows when editing an existing cell: formulas in the language of the locale,
  * numbers in the locale without grouping (`1234,5`), dates `14/02/2025`,
  * percentages `12,5%`, booleans `VERDADERO`.
  */
-export function toEditText(details: EditTextSource, locale: Locale = DEFAULT_LOCALE): string {
+export function toEditText(details: EditTextSource, locale: Locale = currentLocale()): string {
   const { input, value } = details;
-  if (input.startsWith("=")) return input;
+  if (input.startsWith("=")) return showFormula(input, locale);
   switch (value.type) {
     case "empty":
       return input;
     case "bool":
       return value.value ? locale.trueWord : locale.falseWord;
     case "error":
-      return input;
+      return shownWord(input.toUpperCase(), locale.functions);
     case "text": {
       if (input.startsWith("'")) return input;
       const text = input !== "" ? input : value.value;
@@ -667,10 +778,10 @@ export function toEditText(details: EditTextSource, locale: Locale = DEFAULT_LOC
       if (kind === "percent") return `${formatEditNumber(n * 100, locale)}%`;
       if ((kind === "date" || kind === "datetime") && n >= 0 && n <= MAX_DATE_SERIAL + 1) {
         const hasTime = n !== Math.floor(n) || kind === "datetime";
-        return hasTime ? `${formatEditDate(n, locale)} ${formatEditTime(n)}` : formatEditDate(n, locale);
+        return hasTime ? `${formatEditDate(n, locale)} ${formatEditTime(n, locale)}` : formatEditDate(n, locale);
       }
       if (kind === "time" && n >= 0 && n <= MAX_DATE_SERIAL + 1) {
-        return n < 1 ? formatEditTime(n) : `${formatEditDate(n, locale)} ${formatEditTime(n)}`;
+        return n < 1 ? formatEditTime(n, locale) : `${formatEditDate(n, locale)} ${formatEditTime(n, locale)}`;
       }
       return formatEditNumber(n, locale);
     }

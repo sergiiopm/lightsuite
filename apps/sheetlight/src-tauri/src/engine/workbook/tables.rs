@@ -614,22 +614,24 @@ impl WorkbookBackend {
             for (i, formula) in table.calculated.iter().enumerate() {
                 let Some(formula) = formula.as_ref().filter(|f| !f.contains("#REF!")) else { continue };
                 let col = table.range.c0 + i as u32;
-                // The formula of the table is said from its first row. One without tables may be old:
-                // the one of a neighbour counts.
-                let model = if formula.contains('[') {
-                    Some((formula.clone(), top))
-                } else {
-                    [first + count, first.wrapping_sub(1)].into_iter().filter(|r| (top..=bottom).contains(r)).find_map(|r| {
-                        self.model().get_cell_formula(index, ic_row(r), ic_col(col)).ok().flatten().map(|f| (f, r))
-                    })
-                };
-                let Some((text, from)) = model else { continue };
+                // The formula of the table is said from its first row. One without tables may be old, and one
+                // of another program may not be read (`[[#This Row],Uds]`): the one of a neighbour counts.
+                let neighbour = [first + count, first.wrapping_sub(1)].into_iter().filter(|r| (top..=bottom).contains(r)).find_map(|r| {
+                    let ws = self.worksheet(sheet).ok()?;
+                    let input = self.cell_input(index, ws, ic_row(r), ic_col(col));
+                    input.starts_with('=').then_some((input, r))
+                });
+                let own = formula.contains('[').then(|| (formula.clone(), top));
+                let models: Vec<(String, u32)> = own.into_iter().chain(neighbour).collect();
                 for row in first..first + count {
                     if !self.is_blank(sheet, row, col)? {
                         continue;
                     }
-                    let input = translate(&text, i64::from(row) - i64::from(from), 0);
-                    if self.write_input(b, index, ic_row(row), ic_col(col), &input).is_err() {
+                    for (text, from) in &models {
+                        let input = translate(text, i64::from(row) - i64::from(*from), 0);
+                        if self.write_input(b, index, ic_row(row), ic_col(col), &input).is_ok() {
+                            break;
+                        }
                         self.ic(b, |um| um.set_user_input(index, ic_row(row), ic_col(col), ""))?;
                     }
                 }

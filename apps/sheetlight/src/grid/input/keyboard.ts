@@ -3,6 +3,8 @@ import type { SheetGeometry } from "../geometry/SheetGeometry";
 import { focusOf } from "../selection/selection";
 import type { GridInteractions } from "./GridInteractions";
 import type { SelectionState } from "@/model/selection";
+import { isKeypadDecimal } from "@/lib/keypad";
+import { currentLocale } from "@/lib/locale";
 
 const ARROWS: Record<string, Direction> = {
   ArrowUp: "up",
@@ -136,7 +138,7 @@ export function handleKeyDown(k: KeyboardContext, e: KeyboardEvent): KeyResult {
       break;
   }
   if (isTypingKey(e)) {
-    g.requestEdit("type", e.key);
+    g.requestEdit("type", isKeypadDecimal(e) ? currentLocale().decimal : e.key);
     return "handled";
   }
   return "unhandled";

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { EN_US, ES_ES, TYPED_CURRENCY, TYPED_CURRENCY_CENTS, setCurrentLocale } from "@/lib/locale";
 import {
   ACCOUNTING_EUR,
   NUMBER_FORMAT_PRESETS,
@@ -23,7 +24,7 @@ describe("number format presets", () => {
     const byId = Object.fromEntries(NUMBER_FORMAT_PRESETS.map((p) => [p.id, p.code]));
     expect(byId.currency).toBe('#,##0.00\\ "€"');
     expect(byId.percent).toBe("0.00%");
-    expect(byId.shortDate).toBe("dd/mm/yyyy");
+    expect(byId.shortDate).toBe("mm-dd-yy");
     expect(byId.text).toBe("@");
     expect(NUMBER_FORMAT_PRESETS.every((p) => p.command === `format.numFmt.${p.id}`)).toBe(true);
   });
@@ -151,5 +152,19 @@ describe("localized codes", () => {
     expect(delocalizeCode("#.##0,00 €")).toBe('#,##0.00 "€"');
     expect(delocalizeCode("Estándar")).toBe("General");
     expect(fmt(1234.5, delocalizeCode("#.##0,00 €"))).toBe("1.234,50 €");
+  });
+});
+
+describe("the built-in formats of currency", () => {
+  afterEach(() => setCurrentLocale(ES_ES));
+
+  it("are those of the region wherever they are read or changed", () => {
+    expect(localizeCode(TYPED_CURRENCY_CENTS)).toBe("#.##0,00 €;[Red]\\-#.##0,00 €");
+    expect(delocalizeCode(localizeCode(TYPED_CURRENCY_CENTS))).toBe(TYPED_CURRENCY_CENTS);
+    expect(adjustDecimals(TYPED_CURRENCY, 1)).toBe('#,##0.0\\ "€";[Red]\\-#,##0.0\\ "€"');
+    expect(analyzeFormat(TYPED_CURRENCY)).toMatchObject({ category: "currency", symbol: "€", decimals: 0, thousands: true });
+    setCurrentLocale(EN_US);
+    expect(adjustDecimals(TYPED_CURRENCY, 1)).toBe('"$"#,##0.0_);[Red]("$"#,##0.0)');
+    expect(analyzeFormat(TYPED_CURRENCY_CENTS)).toMatchObject({ category: "currency", symbol: "$", decimals: 2, negative: "redParens" });
   });
 });

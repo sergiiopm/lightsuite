@@ -50,6 +50,8 @@ export const CellFlag = {
   Validation: 1 << 2,
   Spill: 1 << 3,
   Hyperlink: 1 << 4,
+  /** A number with the General format, which gives digits away when the column is narrow. */
+  General: 1 << 5,
 } as const;
 
 export interface BlockKey {
@@ -299,6 +301,11 @@ export interface FindQuery {
   /** Restrict to these ranges (e.g. current multi-cell selection). */
   readonly within?: ReadonlyArray<CellRange>;
   readonly byColumns?: boolean;
+  /**
+   * Every cell that may have the text once it is written as the formula bar shows it, each with what it holds and in
+   * no order. Who asks decides. The limit does not count.
+   */
+  readonly candidates?: boolean;
   /** Maximum matches to return. */
   readonly limit: number;
 }
@@ -308,6 +315,14 @@ export interface FindMatch {
   readonly row: number;
   readonly col: number;
   readonly display: string;
+  /** Only with `candidates`. */
+  readonly written?: {
+    readonly input: string;
+    readonly value: CellValue;
+    readonly numFmt: string;
+    /** A filter hides its row, so it is not replaced with the rest. */
+    readonly filtered: boolean;
+  };
 }
 
 export interface FilterValue {
@@ -366,6 +381,12 @@ export interface Region {
   readonly thousands: string;
   readonly dateOrder: "dmy" | "mdy" | "ymd";
   readonly dateSeparator: string;
+  /** The pattern of the short date of Windows (`d.M.yyyy`); without it, the usual one of the order. */
+  readonly shortDate?: string;
+  /** `en-US`: for the names of months and days. Spanish without it. */
+  readonly language?: string;
+  /** The one of errors and booleans: `#N/D` or `#N/A`. Spanish without it. */
+  readonly functions?: "es" | "en";
   /** Of the built-in currency formats. The euro, after the number, when it is not said. */
   readonly currency?: { readonly symbol: string; readonly before: boolean };
 }
@@ -651,6 +672,8 @@ export type EngineOp =
   | { readonly type: "deleteCells"; readonly sheet: SheetId; readonly range: CellRange; readonly shift: "left" | "up" }
   /** `size` null = back to default size. */
   | { readonly type: "setRowHeights"; readonly sheet: SheetId; readonly rows: ReadonlyArray<number>; readonly size: number | null }
+  /** Widens a column for what was typed just before. It is undone with it. */
+  | { readonly type: "fitColumn"; readonly sheet: SheetId; readonly col: number; readonly size: number }
   | { readonly type: "setColWidths"; readonly sheet: SheetId; readonly cols: ReadonlyArray<number>; readonly size: number | null }
   | { readonly type: "setHidden"; readonly sheet: SheetId; readonly axis: "row" | "col"; readonly indices: ReadonlyArray<number>; readonly hidden: boolean }
   | { readonly type: "setFrozen"; readonly sheet: SheetId; readonly rows: number; readonly cols: number }

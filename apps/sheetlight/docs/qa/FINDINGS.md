@@ -97,6 +97,7 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 
 ## Open: what is shown
 
+
 - Pictures are shown where they are, turned and cropped. Shapes, text boxes, grouped or linked pictures and
   EMF, WMF and TIFF ones are kept but not shown.
 

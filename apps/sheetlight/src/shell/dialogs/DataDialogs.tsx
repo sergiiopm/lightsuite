@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { getLanguageChoice, setLanguage, t, useLanguage, type LanguageChoice } from "@/app/i18n";
+import { getLanguage, getLanguageChoice, setLanguage, t, useLanguage, type LanguageChoice } from "@/app/i18n";
 import type { CsvOptions, SortKey } from "@/engine/contract";
 import { colName, rangeName } from "@/engine/types";
 import { autoLabel, CSV_DECIMALS, CSV_DELIMITERS, CSV_ENCODINGS, describeCsvOptions } from "@/files/csv";
 import { prepareSort, sortRange, type SortSetup } from "@/hooks/actions/data-actions";
 import { useSettings } from "@/hooks/use-settings";
-import type { ThemePreference } from "@/lib/settings";
+import type { FunctionsLanguage } from "@/lib/locale";
+import type { RegionChoice, ThemePreference } from "@/lib/settings";
 import { Button, Checkbox, Dialog, IconButton, Select } from "@/ui";
 import { useController } from "../context";
 import { familiesWith } from "../fonts";
@@ -96,7 +97,7 @@ const SIZES = [8, 9, 10, 11, 12, 14, 16];
 
 export function OptionsDialog({ onClose }: CloseProps) {
   useLanguage();
-  const { theme, defaultFont, csv } = useSettings();
+  const { theme, defaultFont, csv, region, functions } = useSettings();
   const { settings } = useController();
   const setCsv = (patch: Partial<typeof csv>) => settings.update({ csv: { ...csv, ...patch } });
   const sizes = SIZES.includes(defaultFont.size) ? SIZES : [defaultFont.size, ...SIZES];
@@ -105,19 +106,27 @@ export function OptionsDialog({ onClose }: CloseProps) {
       <div className="pair">
         <Select label={t("dlg.theme")} value={theme} onChange={(next: ThemePreference) => settings.update({ theme: next })}
           options={[{ value: "system", label: t("dlg.system") }, { value: "light", label: t("dlg.light") }, { value: "dark", label: t("dlg.dark") }]} />
-        <Select label={t("dlg.language")} value={getLanguageChoice()} onChange={(next: LanguageChoice) => setLanguage(next)}
+        <Select label={t("dlg.language")} value={getLanguageChoice()} onChange={(next: LanguageChoice) => {
+          setLanguage(next);
+          // The names of the functions follow it.
+          settings.update({});
+        }}
           options={[{ value: "system", label: t("dlg.languageSystem") }, { value: "es", label: "Español" }, { value: "en", label: "English" }]} />
         <Select label={t("dlg.defaultFont")} hint={t("dlg.defaultFontHint")} value={defaultFont.family} onChange={(family) => settings.update({ defaultFont: { ...defaultFont, family } })}
           options={familiesWith(defaultFont.family).map((font) => ({ value: font, label: font }))} />
         <Select label={t("dlg.defaultSize")} value={String(defaultFont.size)} onChange={(size) => settings.update({ defaultFont: { ...defaultFont, size: Number(size) } })}
           options={sizes.map((size) => ({ value: String(size), label: String(size) }))} />
+        <Select label={t("dlg.region")} value={region} onChange={(next: RegionChoice) => settings.update({ region: next })}
+          options={[{ value: "system", label: t("dlg.regionSystem") }, { value: "es", label: t("dlg.spanish") }, { value: "en", label: t("dlg.english") }]} />
+        <Select label={t("dlg.functions")} value={functions ?? getLanguage()} onChange={(next: FunctionsLanguage) => settings.update({ functions: next })}
+          options={[{ value: "es", label: t("dlg.spanish") }, { value: "en", label: t("dlg.english") }]} />
       </div>
       <h3>{t("dlg.csvFiles")}</h3>
       <div className="pair">
         <Select label={t("dlg.openDelimiter")} value={toToken(csv.delimiter)} options={choices(CSV_DELIMITERS)} onChange={(token) => setCsv({ delimiter: fromToken(token) })} />
         <Select label={t("dlg.openEncoding")} value={toToken(csv.encoding)} options={choices(CSV_ENCODINGS)} onChange={(token) => setCsv({ encoding: fromToken(token) })} />
         <Select label={t("dlg.openDecimal")} value={toToken(csv.decimal)} options={choices(CSV_DECIMALS)} onChange={(token) => setCsv({ decimal: fromToken(token) })} />
-        <Select label={t("dlg.saveDelimiter")} value={toToken(csv.saveDelimiter)} options={choices(CSV_DELIMITERS, false)} onChange={(token) => setCsv({ saveDelimiter: fromToken(token) ?? ";" })} />
+        <Select label={t("dlg.saveDelimiter")} value={toToken(csv.saveDelimiter)} options={[{ value: AUTO, label: t("dlg.regionList") }, ...choices(CSV_DELIMITERS, false)]} onChange={(token) => setCsv({ saveDelimiter: fromToken(token) })} />
       </div>
     </Dialog>
   );

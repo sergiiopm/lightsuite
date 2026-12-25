@@ -1,4 +1,4 @@
-import type { EngineOp, WorkbookEngine } from "@/engine/contract";
+import type { CellStyle, EngineOp, WorkbookEngine } from "@/engine/contract";
 import type { CellAddress, CellRange, DocumentId, SheetId } from "@/engine/types";
 import type { SelectionStore } from "@/model/selection";
 
@@ -83,6 +83,8 @@ export interface GridHandle {
   setCursorMode(mode: "default" | "formatPainter"): void;
   /** Measures text and returns the best width for columns (CSS px @100%), for autofit commands. */
   measureAutofit(cols: ReadonlyArray<number>): Promise<ReadonlyArray<number>>;
+  /** Width that a text needs in a column (CSS px @100%), and the width of the column; `usual` when nobody chose it. */
+  roomFor(col: number, text: string, style: CellStyle): { readonly needed: number; readonly width: number; readonly usual: boolean };
   /**
    * Rectangle of a range in overlay-host coordinates (see `getOverlayHost`),
    * also for ranges outside the viewport. Used to place floating objects

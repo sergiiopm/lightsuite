@@ -39,19 +39,31 @@ async function freePort() {
   return port;
 }
 
+/** What Windows says of a region, for `start({ region })`. */
+export const SPAIN = "es-ES|,|.|;|dd/MM/yyyy|H:mm:ss|€|3";
+export const UNITED_STATES = "en-US|.|,|,|M/d/yyyy|h:mm:ss tt|$|0";
+
 /** A place for one run: `file(name)` for its documents, `data` for what the app keeps. */
 export async function place(exe) {
   const folder = await mkdtemp(path.join(tmpdir(), "sheetlight-app-"));
   const data = path.join(folder, "data");
   await mkdir(data);
 
-  async function start(...files) {
+  /**
+   * With files to open, and `{ region }` when it is not the one of Spain. `{ dialogs: true }` is for tests that answer the
+   * dialogs of Windows, which are not found where the app has a clipboard of its own: those tests must not copy or paste.
+   */
+  async function start(...given) {
+    const files = given.filter((one) => typeof one === "string");
+    const { region = SPAIN, dialogs = false } = given.find((one) => typeof one === "object") ?? {};
     const port = await freePort();
     const env = {
       ...process.env,
       SHEETLIGHT_DATA_DIR: data,
+      // Not the one of who runs the tests.
+      SHEETLIGHT_REGION: region,
       // A clipboard of its own: that of the user is not touched.
-      DOCLIGHT_OWN_CLIPBOARD: "1",
+      ...(!dialogs && { DOCLIGHT_OWN_CLIPBOARD: "1" }),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=es`,
     };
     const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [exe, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
@@ -116,8 +128,30 @@ function actions(page, ask) {
     const first = cell.split("!").pop().split(":")[0];
     await until(async () => (await name.inputValue()) === first, `the cell is not ${cell}`);
   };
+  /** Keys of the numeric keypad. The layout of the keyboard decides what the decimal key says: `mark`. "Delete" is that key without NumLock. */
+  const keypad = async (text, mark = ".") => {
+    const session = await page.context().newCDPSession(page);
+    for (const key of text === "Delete" ? [text] : text) {
+      const point = key === "." || key === "Delete";
+      const said = key === "." ? mark : key;
+      const code = point ? "NumpadDecimal" : `Numpad${key}`;
+      const event = { key: said, code, location: 3, isKeypad: true, windowsVirtualKeyCode: key === "Delete" ? 46 : point ? 110 : 96 + Number(key) };
+      await session.send("Input.dispatchKeyEvent", { type: "keyDown", ...event, ...(key !== "Delete" && { text: said }) });
+      await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+    }
+    await session.detach();
+  };
   return {
     go,
+    keypad,
+    /** What the active cell shows, from the layer for screen readers. */
+    shown: async () => page.locator("[role=gridcell]").textContent(),
+    /** A click on a cell in sight, in a sheet that has the usual sizes and has not scrolled. */
+    clickCell: async (cell, options) => {
+      const [, letter, row] = /^([A-Z])(\d+)$/.exec(cell);
+      const { x, y } = await page.locator("[data-grid-host]").boundingBox();
+      await page.mouse.click(x + 38 + (letter.charCodeAt(0) - 64.5) * 64, y + 20 + (Number(row) - 0.5) * 20, options);
+    },
     tab,
     dirty,
     said,
@@ -173,6 +207,8 @@ export async function run(exe, tests, only) {
       console.log(`ok    ${title} (${Date.now() - begin} ms)`);
     } catch (error) {
       failed++;
+      const pictures = process.env.SHEETLIGHT_SHOTS;
+      for (const [i, app] of running.entries()) if (pictures) await app.page.screenshot({ path: path.join(pictures, `failed-${title.replace(/\W+/g, "-").slice(0, 40)}-${i}.png`), timeout: 3000 }).catch(() => {});
       console.log(`FAIL  ${title}\n${error.stack}`);
     }
     clearTimeout(timer);

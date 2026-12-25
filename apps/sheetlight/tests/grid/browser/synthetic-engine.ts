@@ -6,6 +6,7 @@ import {
   type AxisOverride,
   type BlockRequest,
   type CellBlock,
+  type CellMark,
   type CellStyle,
   type SheetInfo,
   type TextSample,
@@ -29,6 +30,15 @@ export interface SyntheticOptions {
   readonly frozenCols?: number;
   /** Max artificial latency per `fetchBlocks` (ms). 0 = resolve on the next microtask. */
   readonly latencyMs?: number;
+  /** Only these cells, with their styles, instead of the synthetic data. */
+  readonly scene?: Scene;
+}
+
+export interface Scene {
+  readonly styles: ReadonlyArray<CellStyle>;
+  /** Row, column, what it shows, kind, index of its style and what a conditional format draws. */
+  readonly cells: ReadonlyArray<readonly [number, number, string, number, number, CellMark?]>;
+  readonly merges?: ReadonlyArray<CellRange>;
 }
 
 const STYLES: ReadonlyArray<CellStyle> = [
@@ -50,6 +60,15 @@ const STYLES: ReadonlyArray<CellStyle> = [
 
 const WORDS = ["Ventas", "Enero", "Total general", "Madrid", "Barcelona", "Producto", "Descripción larga que desborda", "x", "Año"];
 
+/** Data bars and icons, in some of the numbers. */
+function markOf(r: number, c: number): CellMark | null {
+  if (c % 5 !== 1 || r === 0) return null;
+  if (r % 4 === 1) return { icon: { set: "5Arrows", index: r % 5, hideValue: r % 3 === 0 } };
+  if (r % 4 !== 2) return null;
+  const left = r % 8 === 2;
+  return { bar: { from: left ? 0.1 : 0.4, to: left ? 0.4 : 0.9, color: left ? "#ff0000" : "#1f3864", gradient: r % 3 !== 0, border: left ? null : "#1f3864", leftwards: left, axis: 0.4, axisColor: "#000000", hideValue: false } };
+}
+
 export class SyntheticEngine extends MemoryEngine {
   readonly rows: number;
   readonly cols: number;
@@ -57,6 +76,7 @@ export class SyntheticEngine extends MemoryEngine {
   private readonly frozenCols: number;
   private readonly latencyMs: number;
   private seq = 0;
+  private readonly scene: Scene | undefined;
   /** Every `fetchBlocks` request (tests inspect priorities / knownVersions). */
   readonly requests: BlockRequest[] = [];
 
@@ -67,6 +87,7 @@ export class SyntheticEngine extends MemoryEngine {
     this.frozenRows = options.frozenRows ?? 0;
     this.frozenCols = options.frozenCols ?? 0;
     this.latencyMs = options.latencyMs ?? 3;
+    this.scene = options.scene;
   }
 
   private delay(): Promise<void> {
@@ -77,6 +98,10 @@ export class SyntheticEngine extends MemoryEngine {
 
   /** Content of a cell: [text, kind, styleId] or null when empty. */
   cell(r: number, c: number): readonly [string, number, StyleId] | null {
+    if (this.scene) {
+      const found = this.scene.cells.find(([row, col]) => row === r && col === c);
+      return found ? [found[2], found[3], found[4]] : null;
+    }
     if (r >= this.rows || c >= this.cols) return null;
     if (r === 0) return [c % 3 === 0 ? `Encabezado de columna ${c}` : `Col ${c}`, CellKind.Text, 9];
     const h = (r * 31 + c * 17) % 23;
@@ -98,6 +123,7 @@ export class SyntheticEngine extends MemoryEngine {
 
   override async getSheetInfo(doc: DocumentId, sheet: SheetId): Promise<SheetInfo> {
     const base = await super.getSheetInfo(doc, sheet);
+    if (this.scene) return { ...base, rowCount: MAX_ROWS, colCount: MAX_COLS, usedRange: { r0: 0, c0: 0, r1: 99, c1: 29 }, merges: this.scene.merges ?? [] };
     const rowOverrides: AxisOverride[] = [
       { index: 6, size: 42 },
       { index: 9, hidden: true },
@@ -139,13 +165,24 @@ export class SyntheticEngine extends MemoryEngine {
           cells.push(v ? { text: v[0], kind: v[1], styleId: v[2], flags: 0 } : null);
         }
       }
-      return buildBlock(req.sheet, br, bc, 1, cells);
+      const block = buildBlock(req.sheet, br, bc, 1, cells);
+      const marks = new Map<number, CellMark>();
+      for (let r = 0; !this.scene && r < BLOCK_ROWS; r++) {
+        for (let c = 0; c < BLOCK_COLS; c++) {
+          const mark = markOf(br * BLOCK_ROWS + r, bc * BLOCK_COLS + c);
+          if (mark && this.cell(br * BLOCK_ROWS + r, bc * BLOCK_COLS + c)) marks.set(r * BLOCK_COLS + c, mark);
+        }
+      }
+      for (const [row, col, , , , mark] of this.scene?.cells ?? []) {
+        if (mark && Math.floor(row / BLOCK_ROWS) === br && Math.floor(col / BLOCK_COLS) === bc) marks.set((row % BLOCK_ROWS) * BLOCK_COLS + (col % BLOCK_COLS), mark);
+      }
+      return marks.size > 0 ? { ...block, marks } : block;
     });
   }
 
   override async getStyles(_doc: DocumentId, ids: ReadonlyArray<StyleId>): Promise<ReadonlyArray<readonly [StyleId, CellStyle]>> {
     await this.delay();
-    return ids.map((id) => [id, STYLES[id] ?? {}] as const);
+    return ids.map((id) => [id, (this.scene?.styles ?? STYLES)[id] ?? {}] as const);
   }
 
   override async findDataEdge(_doc: DocumentId, _sheet: SheetId, from: CellAddress, dir: Direction): Promise<CellAddress> {

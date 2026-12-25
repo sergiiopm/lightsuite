@@ -1,5 +1,5 @@
 import { t } from "@/app/i18n";
-import type { ApplyResult, EngineOp, SheetInfo, SortKey } from "@/engine/contract";
+import type { ApplyResult, EngineOp, RuleEntry, SheetInfo, SortKey } from "@/engine/contract";
 import { colName, rangeContains, type CellRange, type SheetId } from "@/engine/types";
 import { filterAt, filtersOf, tableAt } from "@/lib/filters";
 import type { AppController, MenuAnchor } from "@/hooks/app-controller";
@@ -69,7 +69,7 @@ async function sheetInfo(c: AppController): Promise<SheetInfo | null> {
   const session = c.session;
   if (!session) return null;
   try {
-    return await c.engine.getSheetInfo(session.doc, session.activeSheet);
+    return await session.after(() => c.engine.getSheetInfo(session.doc, session.activeSheet));
   } catch {
     return null;
   }
@@ -98,7 +98,7 @@ export async function prepareSort(c: AppController): Promise<SortSetup | null> {
   let hasHeader = false;
   let headerLabels: string[] = [];
   try {
-    const top = await c.engine.getRangeValues(session.doc, s.sheet, { ...range, r1: Math.min(range.r1, range.r0 + 1) });
+    const top = await session.after(() => c.engine.getRangeValues(session.doc, s.sheet, { ...range, r1: Math.min(range.r1, range.r0 + 1) }));
     hasHeader = guessHasHeader(top);
     headerLabels = [...(top.display[0] ?? [])];
   } catch {
@@ -181,6 +181,14 @@ export function openFilterMenu(c: AppController, row: number, col: number, ancho
   c.filterMenu.set({ sessionId: session.id, sheet: session.activeSheet, row, col, anchor });
 }
 
+/** Puts an entry of the list of the active cell in it. */
+export async function enterRuleEntry(c: AppController, entry: RuleEntry): Promise<void> {
+  const found = c.cellRule.get();
+  if (!found) return;
+  const { row, col } = found.cell;
+  await c.apply([{ type: "setCells", sheet: found.sheet, cells: [{ row, col, input: entry.input, ...(entry.numFmt && { numFmt: entry.numFmt }) }] }]);
+}
+
 /** Sorts the range of the filter by one column (buttons in the filter menu). */
 export async function sortFilterColumn(c: AppController, row: number, col: number, ascending: boolean): Promise<void> {
   const info = await sheetInfo(c);
@@ -194,8 +202,8 @@ export async function sortFilterColumn(c: AppController, row: number, col: numbe
 /** Excel shows row heights in points and column widths in characters (Calibri 11). */
 export const pxToPoints = (px: number) => Math.round(px * 0.75 * 100) / 100;
 export const pointsToPx = (points: number) => Math.round(points / 0.75);
-export const pxToChars = (px: number) => Math.max(0, Math.round(((px - 5) / 7) * 100) / 100);
-export const charsToPx = (chars: number) => Math.round(chars * 7 + 5);
+export const pxToChars = (px: number) => Math.max(0, Math.round((px < 12 ? px / 12 : (px - 5) / 7) * 100) / 100);
+export const charsToPx = (chars: number) => Math.round(chars < 1 ? chars * 12 : chars * 7 + 5);
 
 function axisLimit(info: SheetInfo | null, axis: "row" | "col"): number {
   const used = info?.usedRange;

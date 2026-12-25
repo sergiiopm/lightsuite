@@ -74,6 +74,19 @@ impl Book {
     }
 }
 
+/// The table that xlsxwriter makes of `=[@Unidades]*[@Precio]`: Excel reads its formula, the engine does not.
+#[test]
+fn a_calculated_column_of_another_program_goes_on() {
+    let actor = Actor::start();
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/app/files/day.xlsx");
+    let info = actor.open(&file).unwrap();
+    let book = Book { doc: info.doc, sheet: info.sheets[0].id, actor };
+    book.set("C8", "12");
+    book.set("D8", "10");
+    assert_eq!(book.get("E8").value, CellValue::Number { value: 120.0 });
+    assert_eq!(book.input("E8"), "=[@Unidades]*[@Precio]");
+}
+
 #[test]
 fn a_row_typed_under_it_is_of_the_table() {
     let book = Book::table();

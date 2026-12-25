@@ -4,6 +4,7 @@ import type {
   BorderPreset,
   BorderStyle,
   CellDetails,
+  CellRule,
   EngineOp,
   PasteMode,
   SheetInfo,
@@ -60,6 +61,8 @@ export interface Notice {
   readonly id: number;
   readonly kind: "error" | "info";
   readonly message: string;
+  /** What it is about, so that what happens next can take it away: saving a workbook. */
+  readonly about?: string;
 }
 
 export interface MenuAnchor {
@@ -135,6 +138,9 @@ export class AppController {
   readonly activeCell = createStore<CellDetails | null>(null);
   /** Info of the active sheet (frozen panes, grid lines, autofilter). */
   readonly sheetInfo = createStore<SheetInfo | null>(null);
+  /** The data validation of the active cell, and whether its list is open. */
+  readonly cellRule = createStore<{ readonly sheet: SheetId; readonly cell: CellAddress; readonly rule: CellRule | null } | null>(null);
+  readonly ruleList = createStore(false);
   readonly painter = createStore<PainterState | null>(null);
   /** Sheet whose tab is in inline-rename mode (double click, "Cambiar nombre"). */
   readonly renamingSheet = createStore<SheetId | null>(null);
@@ -159,7 +165,8 @@ export class AppController {
     this.refreshDelay = deps.refreshDelayMs ?? 60;
     this.pasteFallbackMs = deps.pasteFallbackMs ?? 120;
     this.manager = new SessionManager(deps.engine, deps.files, {
-      onError: (message) => this.notify(message, "error"),
+      onError: (message, about) => this.notify(message, "error", about),
+      onSettled: (about) => this.notices.update((list) => (list.some((n) => n.about === about) ? list.filter((n) => n.about !== about) : list)),
       onInfo: (message) => this.notify(message, "info"),
       onPathUsed: (path) => this.settings.addRecentFile(path),
       destroyWindow: deps.destroyWindow,
@@ -206,9 +213,14 @@ export class AppController {
 
   // ----- notices & dialogs ---------------------------------------------------
 
-  notify(message: string, kind: Notice["kind"] = "info"): void {
-    const notice: Notice = { id: nextNoticeId++, kind, message };
-    this.notices.update((list) => [...list.filter((n) => n.message !== message), notice].slice(-4));
+  /** They do not pile up: one with information, one for each thing that failed, and never more than two of those. */
+  notify(message: string, kind: Notice["kind"] = "info", about?: string): void {
+    const notice: Notice = { id: nextNoticeId++, kind, message, about };
+    this.notices.update((list) => {
+      const rest = list.filter((n) => n.message !== message && (kind === "info" ? n.kind !== "info" : about === undefined || n.about !== about));
+      const errors = [...rest, notice].filter((n) => n.kind === "error").slice(-2);
+      return [...rest, notice].filter((n) => n.kind === "info" || errors.includes(n));
+    });
   }
 
   dismissNotice(id: number): void {
@@ -254,6 +266,8 @@ export class AppController {
     this.unbindSession?.();
     this.boundSession = session;
     this.activeCell.set(null);
+    this.cellRule.set(null);
+    this.ruleList.set(false);
     this.sheetInfo.set(null);
     if (!session) {
       this.unbindSession = null;
@@ -263,7 +277,10 @@ export class AppController {
     let lastSheet = session.activeSheet;
     let lastUndo = `${session.info.canUndo}/${session.info.canRedo}/${session.info.backend}`;
     const unsubs = [
-      session.selection.subscribe(() => this.scheduleRefresh(false)),
+      session.selection.subscribe(() => {
+        this.leaveRule(session.selection.get());
+        this.scheduleRefresh(false);
+      }),
       session.meta.subscribe(() => {
         const undo = `${session.info.canUndo}/${session.info.canRedo}/${session.info.backend}`;
         if (session.activeSheet !== lastSheet) {
@@ -308,19 +325,42 @@ export class AppController {
     const selection = session.selection.get();
     const sheet = selection.sheet;
     try {
-      const [cell, info] = await Promise.all([
+      const [cell, info, rule] = await Promise.all([
         this.engine.getCell(session.doc, sheet, selection.active),
         sheetToo || !this.sheetInfo.get() || this.sheetInfo.get()?.sheet !== sheet
           ? this.engine.getSheetInfo(session.doc, sheet)
           : Promise.resolve(this.sheetInfo.get()),
+        this.engine.cellRule(session.doc, sheet, selection.active),
       ]);
       if (token !== this.refreshToken || this.session !== session) return;
       this.activeCell.set(cell);
       this.sheetInfo.set(info);
+      // The last one: with it, all of this is known of the active cell.
+      this.cellRule.set({ sheet, cell: selection.active, rule });
       this.registry.changed();
     } catch {
       // Document closed or sheet deleted meanwhile: the next refresh fixes it.
     }
+  }
+
+  /** The arrow and the list of a cell go at once with it: used a moment later, they would be those of another. */
+  private leaveRule({ sheet, active }: SelectionState): void {
+    const found = this.cellRule.get();
+    if (found && found.sheet === sheet && found.cell.row === active.row && found.cell.col === active.col) return;
+    this.ruleList.set(false);
+    this.cellRule.set(null);
+  }
+
+  /** Does something when the active cell and its sheet are known, unless another one is active by then. */
+  whenCellKnown(act: () => void): void {
+    if (this.cellRule.get()) return act();
+    const selection = this.selection?.active;
+    const stop = this.cellRule.subscribe(() => {
+      if (!this.cellRule.get()) return;
+      stop();
+      const now = this.selection?.active;
+      if (now && now.row === selection?.row && now.col === selection.col) act();
+    });
   }
 
   // ----- mutations & navigation -------------------------------------------------
@@ -458,7 +498,7 @@ export class AppController {
     }
     const range = activeRangeOf(selection);
     try {
-      const data = await this.engine.copy(session.doc, selection.sheet, range);
+      const data = await session.after(() => this.engine.copy(session.doc, selection.sheet, range));
       this.clipboard.remember({ sessionId: session.id, doc: session.doc, sheet: selection.sheet, range, clipId: data.clipId, cut, text: data.text });
       try {
         await this.clipboard.system.write(data.text, data.html);

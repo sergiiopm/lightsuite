@@ -1,13 +1,15 @@
-import { FUNCTIONS, genericFunctionInfo, getFunctionInfo, type FunctionInfo } from "@/editor/functions";
+import { FUNCTIONS, genericFunctionInfo, getFunctionInfo, shownName, type FunctionInfo } from "@/editor/functions";
 import { isInString, prevSignificant, type Token } from "@/editor/tokenizer";
+import type { FunctionsLanguage } from "@/lib/locale";
 
 /**
  * Formula autocomplete (function names), signature help (current argument)
  * and Excel-style value completion from the same column.
  */
 
-/** Functions offered by autocomplete: catalog ∩ engine, plus engine-only names without docs. */
-export function buildFunctionList(engineNames: ReadonlyArray<string> | null): FunctionInfo[] {
+/** Functions offered by autocomplete: catalog ∩ engine, plus engine-only names without docs. In the order of their names. */
+export function buildFunctionList(engineNames: ReadonlyArray<string> | null, language: FunctionsLanguage): FunctionInfo[] {
+  const byName = (a: FunctionInfo, b: FunctionInfo) => shownName(a, language).localeCompare(shownName(b, language), "en");
   if (!engineNames) return [...FUNCTIONS].sort(byName);
   const out: FunctionInfo[] = [];
   const seen = new Set<string>();
@@ -18,10 +20,6 @@ export function buildFunctionList(engineNames: ReadonlyArray<string> | null): Fu
     out.push(getFunctionInfo(name) ?? genericFunctionInfo(name));
   }
   return out.sort(byName);
-}
-
-function byName(a: FunctionInfo, b: FunctionInfo): number {
-  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }
 
 export interface CompletionContext {
@@ -44,9 +42,9 @@ export function completionContext(text: string, caret: number, tokens: ReadonlyA
   const tok = tokens.find((t) => t.end === caret && t.start < caret);
   if (!tok || (tok.type !== "name" && tok.type !== "ref" && tok.type !== "bool")) return null;
   const prefix = tok.text;
-  if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(prefix)) return null;
+  if (!/^[A-Za-z_À-ÿ][A-Za-z0-9_.À-ÿ]*$/.test(prefix)) return null;
   const next = text[caret];
-  if (next !== undefined && /[A-Za-z0-9_.(]/.test(next)) return null;
+  if (next !== undefined && /[A-Za-z0-9_.(À-ÿ]/.test(next)) return null;
   const prev = prevSignificant(tokens, tok.start);
   if (prev < 0) return null;
   const p = tokens[prev];
@@ -55,22 +53,24 @@ export function completionContext(text: string, caret: number, tokens: ReadonlyA
 }
 
 /**
- * Functions matching a prefix: en-US name starts with it (alphabetical), then
- * Spanish Excel name starts with it (`BUSCARV` → VLOOKUP), then (3+ chars)
- * en-US names containing it.
+ * Functions matching a prefix: those whose name starts with it, then those
+ * whose name in the other language does (`VLOO` → BUSCARV), then (3+ chars)
+ * those whose name contains it. Accents do not count.
  */
-export function filterFunctions(prefix: string, list: ReadonlyArray<FunctionInfo>): FunctionInfo[] {
-  const p = prefix.toUpperCase();
+export function filterFunctions(prefix: string, list: ReadonlyArray<FunctionInfo>, language: FunctionsLanguage): FunctionInfo[] {
+  const plain = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  const p = plain(prefix);
   if (p === "") return [...list];
   const starts: FunctionInfo[] = [];
-  const spanish: FunctionInfo[] = [];
+  const other: FunctionInfo[] = [];
   const contains: FunctionInfo[] = [];
   for (const fn of list) {
-    if (fn.name.startsWith(p)) starts.push(fn);
-    else if (fn.es !== "" && fn.es.startsWith(p)) spanish.push(fn);
-    else if (p.length >= 3 && fn.name.includes(p)) contains.push(fn);
+    const name = plain(shownName(fn, language));
+    if (name.startsWith(p)) starts.push(fn);
+    else if (plain(shownName(fn, language === "es" ? "en" : "es")).startsWith(p)) other.push(fn);
+    else if (p.length >= 3 && name.includes(p)) contains.push(fn);
   }
-  return [...starts, ...spanish, ...contains];
+  return [...starts, ...other, ...contains];
 }
 
 export interface SignatureContext {

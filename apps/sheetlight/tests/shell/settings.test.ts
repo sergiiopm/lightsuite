@@ -37,7 +37,15 @@ describe("settings", () => {
     expect(parsed.theme).toBe("system");
     expect(parsed.recentFiles).toEqual(["C:\\a.xlsx"]);
     expect(parsed.defaultFont).toEqual({ family: "Arial", size: 11 });
-    expect(parsed.csv).toEqual({ delimiter: ";", encoding: null, decimal: ",", saveDelimiter: ";" });
+    expect(parsed.csv).toEqual({ delimiter: ";", encoding: null, decimal: ",", saveDelimiter: null });
+    expect([parsed.region, parsed.functions]).toEqual(["system", null]);
+  });
+
+  it("follows the region where the delimiter was the one that everybody had", () => {
+    const old = { csv: { saveDelimiter: ";" } };
+    expect(parseSettings(old).csv.saveDelimiter).toBeNull();
+    expect(parseSettings({ ...old, region: "system" }).csv.saveDelimiter).toBe(";");
+    expect(parseSettings({ csv: { saveDelimiter: "|" } }).csv.saveDelimiter).toBe("|");
   });
 
   it("migrates the scaffold theme key", () => {

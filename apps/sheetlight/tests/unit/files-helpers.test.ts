@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { AUTO_CSV_OPTIONS, csvSaveOptions, describeCsvOptions } from "@/files/csv";
 import type { DocumentInfo } from "@/engine/contract";
+import { EN_US, ES_ES, setCurrentLocale } from "@/lib/locale";
 import { describeWarning, summarizeFidelity } from "@/files/fidelity";
 
 describe("csv options", () => {
@@ -15,7 +16,15 @@ describe("csv options", () => {
   it("saves a CSV as it was read, and anything else with the delimiter of the settings", () => {
     const info = { csv: { delimiter: ",", encoding: "utf-8", decimal: "." } } as DocumentInfo;
     expect(csvSaveOptions(info, ";")).toBeUndefined();
-    expect(csvSaveOptions({ ...info, csv: null }, ";")).toEqual({ delimiter: ";" });
+    expect(csvSaveOptions({ ...info, csv: null }, ";")).toEqual({ delimiter: ";", decimal: "," });
+  });
+
+  it("without a delimiter, one with those of the region", () => {
+    const info = { csv: null } as DocumentInfo;
+    expect(csvSaveOptions(info, null)).toEqual({ delimiter: ";", decimal: "," });
+    setCurrentLocale(EN_US);
+    expect(csvSaveOptions(info, null)).toEqual({ delimiter: ",", decimal: "." });
+    setCurrentLocale(ES_ES);
   });
 });
 

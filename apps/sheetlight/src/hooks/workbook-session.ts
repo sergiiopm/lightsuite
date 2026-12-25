@@ -117,6 +117,17 @@ export class WorkbookSession {
     return sent;
   }
 
+  /** Columns that were widened for what was typed, by sheet and column, with the width they got. */
+  readonly fitted = new Map<string, number>();
+
+  /** What was typed is on its way to the engine. What comes after has to be sent after it. */
+  typing: Promise<void> | null = null;
+
+  /** Sends something to the engine after all that was typed. */
+  after<T>(send: () => Promise<T>): Promise<T> {
+    return this.typing ? this.typing.then(send) : send();
+  }
+
   /** Whether something typed is not in its cell yet. */
   get unsettled(): boolean {
     return this.waiting > 0 || Boolean(this.editor?.isEditing());

@@ -65,6 +65,7 @@ pub mod cell_flag {
     pub const VALIDATION: u8 = 1 << 2;
     pub const SPILL: u8 = 1 << 3;
     pub const HYPERLINK: u8 = 1 << 4;
+    pub const GENERAL: u8 = 1 << 5;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,15 +312,33 @@ pub struct FindQuery {
     pub within: Option<Vec<CellRange>>,
     #[serde(default)]
     pub by_columns: Option<bool>,
+    /// Every cell that may have the text once it is written as the formula bar shows it, in the language and
+    /// with the marks of the user, which only the interface knows. The limit does not count here.
+    #[serde(default)]
+    pub candidates: bool,
     pub limit: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FindMatch {
     pub sheet: SheetId,
     pub row: u32,
     pub col: u32,
     pub display: String,
+    /// Only with `candidates`: what is in the cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<Written>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Written {
+    pub input: String,
+    pub value: CellValue,
+    pub num_fmt: String,
+    /// A filter hides its row, so it is not replaced with the rest.
+    pub filtered: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -431,22 +450,32 @@ pub struct RuleBreach {
 // Region
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DateOrder {
+    #[default]
     Dmy,
     Mdy,
     Ymd,
 }
 
 /// How numbers and dates are written where a format leaves it to the system.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Region {
     pub decimal: String,
     pub thousands: String,
     pub date_order: DateOrder,
     pub date_separator: String,
+    /// The pattern of the short date of Windows, such as `d.M.yyyy`. Without it, the usual one of the order.
+    #[serde(default)]
+    pub short_date: Option<String>,
+    /// `en-US`: for the names of months and days. Spanish without it.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// `en` shows `TRUE` and `#N/A`; anything else, `VERDADERO` and `#N/D`.
+    #[serde(default)]
+    pub functions: Option<String>,
     /// The one of the built-in formats of currency. The euro, after the number, when it is not said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<Currency>,
@@ -924,6 +953,8 @@ pub enum EngineOp {
     InsertCells { sheet: SheetId, range: CellRange, shift: ShiftDir },
     DeleteCells { sheet: SheetId, range: CellRange, shift: ShiftDir },
     SetRowHeights { sheet: SheetId, rows: Vec<u32>, size: Option<f64> },
+    /// Widens a column for what was typed just before. It is undone with it.
+    FitColumn { sheet: SheetId, col: u32, size: f64 },
     SetColWidths { sheet: SheetId, cols: Vec<u32>, size: Option<f64> },
     SetHidden { sheet: SheetId, axis: Axis, indices: Vec<u32>, hidden: bool },
     SetFrozen { sheet: SheetId, rows: u32, cols: u32 },

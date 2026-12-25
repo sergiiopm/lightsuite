@@ -124,6 +124,19 @@ describe("SessionManager: dirty state, save and close", () => {
     expect(suggested).toBe("C:\\viejo.xlsx");
   });
 
+  it("asks again when the name says a format that it does not write", async () => {
+    const { manager, files, engine } = await setup();
+    const suggested: string[] = [];
+    const answers = ["C:\\Mis.datos\\ventas.txt", "C:\\Mis.datos\\ventas.xls", "C:\\Mis.datos\\ventas", "C:\\Mis.datos\\ventas.xlsx"];
+    files.pickSavePath = async (name) => {
+      suggested.push(name);
+      return answers.shift() ?? null;
+    };
+    expect(await manager.saveAs(manager.active!)).toBe(true);
+    expect(suggested.slice(1)).toEqual(Array(3).fill("C:\\Mis.datos\\ventas.xlsx"));
+    expect(engine.saved).toEqual([{ path: "C:\\Mis.datos\\ventas.xlsx", format: "xlsx" }]);
+  });
+
   it("asks before a CSV that does not hold the workbook, which stays unsaved", async () => {
     const { manager, files, engine, hooks } = await setup();
     const session = manager.active!;
@@ -266,7 +279,7 @@ describe("SessionManager: dirty state, save and close", () => {
     const apply = engine.apply.bind(engine);
     engine.apply = async (...args) => ({ ...(await apply(...args)), doubtful: ["COUNTIF"] });
     await manager.applyEdit(session, [{ type: "setCells", sheet: session.activeSheet, cells: [{ row: 0, col: 0, input: "=COUNTIF(A1:A9,\"<>x\")" }] }]);
-    expect(hooks.infos.join()).toContain("COUNTIF");
+    expect(hooks.infos.join()).toContain("CONTAR.SI");
   });
 
   it("closes the window directly when nothing is dirty", async () => {

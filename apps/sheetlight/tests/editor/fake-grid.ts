@@ -23,6 +23,9 @@ export class FakeGrid implements GridHandle {
     if (x < 40 || y < 20) return null;
     return rect(x, y, 80, 20);
   }
+  roomFor(_col: number, text: string) {
+    return { needed: text.length * 7, width: 80, usual: true };
+  }
   scrollIntoView(cell: CellAddress): void {
     this.scrolledTo.push(cell);
   }

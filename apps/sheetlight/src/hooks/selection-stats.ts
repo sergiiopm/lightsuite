@@ -1,4 +1,5 @@
 import { t } from "@/app/i18n";
+import { currentLocale, localNumber } from "@/lib/locale";
 import type { SelectionStats, WorkbookEngine } from "@/engine/contract";
 import type { CellRange } from "@/engine/types";
 import type { SelectionState } from "@/model/selection";
@@ -25,16 +26,14 @@ export function wantsStats(selection: SelectionState): boolean {
   return selection.ranges.length > 1 || selectionCellCount(selection.ranges) > 1;
 }
 
-const STAT_FORMAT = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 10, useGrouping: true });
-
-/** Spanish number for the status bar ("1.234,5"); keeps up to 10 decimals like Excel's General. */
+/** Number for the status bar ("1.234,5" with a decimal comma); keeps up to 10 decimals like Excel's General. */
 export function formatStatNumber(value: number): string {
   if (!Number.isFinite(value)) return "#¡NUM!";
   const abs = Math.abs(value);
   if (abs !== 0 && (abs >= 1e15 || abs < 1e-9)) {
-    return value.toExponential(5).replace(".", ",").replace(/e\+?/, "E+").replace("E+-", "E-");
+    return value.toExponential(5).replace(".", currentLocale().decimal).replace(/e\+?/, "E+").replace("E+-", "E-");
   }
-  return STAT_FORMAT.format(value);
+  return localNumber(value, 0, 10);
 }
 
 export interface StatItem {
@@ -53,7 +52,7 @@ export function statItems(stats: SelectionStats | null): StatItem[] {
   if (stats.numericCount > 0 && stats.average !== null) {
     items.push({ id: "average", label: t("shell.average"), value: formatStatNumber(stats.average) });
   }
-  items.push({ id: "count", label: t("shell.count"), value: stats.count.toLocaleString("es-ES") });
+  items.push({ id: "count", label: t("shell.count"), value: localNumber(stats.count, 0) });
   if (stats.numericCount > 0) items.push({ id: "sum", label: t("shell.sum"), value: formatStatNumber(stats.sum) });
   return items;
 }
@@ -70,7 +69,7 @@ export function loadLabel(load: LoadState | null): string | null {
   if (!load) return null;
   if (load.error) return t("shell.loadError", { error: load.error });
   if (load.done) return null;
-  const rows = t("shell.rows", { count: load.rowsLoaded }).replace(/^\d\S*/, load.rowsLoaded.toLocaleString("es-ES"));
+  const rows = t("shell.rows", { count: load.rowsLoaded }).replace(/^\d\S*/, localNumber(load.rowsLoaded, 0));
   const percent = loadPercent(load);
   return percent === null ? t("shell.loadingRows", { rows }) : t("shell.loadingPercent", { rows, percent });
 }
