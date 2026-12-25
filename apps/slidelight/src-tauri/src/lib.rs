@@ -6,9 +6,12 @@
 #[path = "../../../doclight/src-tauri/src/allowed.rs"]
 mod allowed;
 mod commands;
+mod dialogs;
+/// Reading and writing files without ever leaving one half written. See `build.rs`.
 #[allow(dead_code)]
-#[path = "../../../doclight/src-tauri/src/disk.rs"]
-mod disk;
+mod disk {
+    include!(concat!(env!("OUT_DIR"), "/disk.rs"));
+}
 mod documents;
 mod error;
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]
@@ -23,6 +26,7 @@ mod recent;
 #[path = "../../../doclight/src-tauri/src/snap.rs"]
 mod snap;
 mod system;
+mod trouble;
 #[path = "../../../doclight/src-tauri/src/window.rs"]
 mod window;
 
@@ -140,7 +144,6 @@ pub fn run() {
             }
             window::focus(app);
         }))
-        .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, |context, request, responder| {
             let store = context.app_handle().state::<Arc<Store>>().inner().clone();
             tauri::async_runtime::spawn_blocking(move || responder.respond(media::respond(&store, &request)));

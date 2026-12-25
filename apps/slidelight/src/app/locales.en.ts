@@ -38,6 +38,7 @@ export const files: typeof es.files = {
   recover: "Recover", discard: "Discard", later: "Not now", recovered: "recovered", keep: "Keep",
   recoveredCopy: "This is the recovered copy, with the changes that were not saved. {name} is open in another tab.",
   discardTitle: "Discard this copy?|Discard these {count} copies?", discardText: "They are deleted for good, with the changes that were not saved.",
+  retry: "Try again", slowSave: "{name} is still being saved. The disk is slow to answer. Don't close Slidelight.", unexpected: "Something failed. {reason}",
   autosaveFailed: "The recovery copy can't be saved. Save the presentation yourself. {reason}", editFailed: "The change was not made. {reason}",
 };
 export const error: typeof es.error = {
@@ -48,7 +49,8 @@ export const error: typeof es.error = {
   passwordProtected: "It has a password. Open it in PowerPoint and save it without one.", legacyFormat: "It is an old presentation (.ppt). Save it as .pptx in PowerPoint.",
   notPptx: "It is not a PowerPoint presentation.", damaged: "The file is damaged.", tooLarge: "The file is too large.",
   unsupportedFormat: "Slidelight saves each file with the type it had.", missingImage: "A picture is missing.",
-  closed: "The presentation is already closed.", unknown: "Something went wrong.",
+  closed: "The presentation is already closed.", notWritten: "The disk did not store the file correctly. Try another folder.",
+  noDialog: "Windows could not show the window to choose the file.", notTaken: "The last thing you wrote could not be added.", unknown: "Something went wrong.",
 };
 export const words: typeof es.words = {
   new: "create, document", open: "load, file", save: "store", saveAs: "copy, export, rename", bullets: "list, points", numbers: "numbered list", newSlide: "add, insert, page",

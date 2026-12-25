@@ -36,6 +36,7 @@ export const files = {
   recover: "Recuperar", discard: "Descartar", later: "Ahora no", recovered: "recuperada", keep: "Conservar",
   recoveredCopy: "Es la copia recuperada, con los cambios que no se guardaron. {name} está abierta en otra pestaña.",
   discardTitle: "¿Descartar esta copia?|¿Descartar estas {count} copias?", discardText: "Se borran para siempre, con los cambios que no se guardaron.",
+  retry: "Reintentar", slowSave: "{name} se está guardando todavía. El disco tarda en responder. No cierres Slidelight.", unexpected: "Algo ha fallado. {reason}",
   autosaveFailed: "No se puede guardar la copia de recuperación. Guarda la presentación a mano. {reason}", editFailed: "No se ha hecho el cambio. {reason}",
 };
 export const error = {
@@ -46,7 +47,8 @@ export const error = {
   passwordProtected: "Tiene contraseña. Ábrela en PowerPoint y guárdala sin ella.", legacyFormat: "Es una presentación antigua (.ppt). Guárdala como .pptx en PowerPoint.",
   notPptx: "No es una presentación de PowerPoint.", damaged: "El archivo está dañado.", tooLarge: "El archivo es demasiado grande.",
   unsupportedFormat: "Slidelight guarda cada archivo con el tipo que tenía.", missingImage: "Falta una imagen.",
-  closed: "La presentación ya está cerrada.", unknown: "Ha ocurrido un error.",
+  closed: "La presentación ya está cerrada.", notWritten: "El disco no ha guardado bien el archivo. Prueba en otra carpeta.",
+  noDialog: "Windows no ha podido mostrar la ventana para elegir el archivo.", notTaken: "Lo último que escribiste no se ha podido añadir.", unknown: "Ha ocurrido un error.",
 };
 /** What people call things, for the palette. */
 export const words = {

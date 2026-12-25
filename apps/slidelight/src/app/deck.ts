@@ -29,7 +29,7 @@ export interface Hooks { pulse(): void; view(): void; edited(): void }
 /** A shape of the current slide. */
 export interface Picked { id: number; nth: number }
 /** Something half written outside the script: a text on the slide or the notes. */
-export interface Draft { commit(): void; close(): void }
+export interface Draft { commit(): void; close(): void; pending(): boolean }
 
 /** Typing again before this goes to the same entry of the history. */
 const TOGETHER = 900;
@@ -56,10 +56,17 @@ export class Deck {
   private drawings = new Map<number, { rev: number; html: string }>();
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
+  /** The engine has something that is not in the file. */
+  private unsaved = false;
+  /** Changes that the engine did not take. */
+  private refused = 0;
 
   // The script on its way to the engine.
   private sent: Node | null = null;
+  /** The script says something that the engine has not taken yet. */
   private waiting = false;
+  /** Sending it is already in the queue. */
+  private called = false;
   private joins = false;
   /** The next letter starts an entry of the history. */
   private apart = true;
@@ -73,6 +80,7 @@ export class Deck {
     this.scripted = file.scripted;
     this.kind = file.kind;
     this.view = { key, title, path: file.path, access: file.access, dirty: file.deck.dirty, saving: false };
+    this.unsaved = file.deck.dirty;
     this.first = file.deck.revision;
     this.learn(file.deck);
     [this.current = 0] = this.order;
@@ -110,6 +118,19 @@ export class Deck {
     if (!Object.entries(patch).some(([name, value]) => this.view[name as keyof DeckView] !== value)) return;
     this.view = { ...this.view, ...patch };
     this.hooks.view();
+  }
+  private mark(): void {
+    this.set({ dirty: this.unsaved || this.waiting || (this.draft?.pending() ?? false) });
+  }
+  /** A letter in something half written. It counts at once, so that closing asks and the copy is made. */
+  wrote(): void {
+    this.mark();
+    this.hooks.edited();
+  }
+  /** The file is not there any more. */
+  lost(): void {
+    this.unsaved = true;
+    this.mark();
   }
   focus(): void {
     if (this.script) this.script.view.focus();
@@ -164,7 +185,8 @@ export class Deck {
       const place = changed.caret ? Number(changed.caret) : this.current;
       this.current = this.slides.has(place) ? place : this.order[Math.min(Math.max(at, 0), this.order.length - 1)];
     }
-    this.set({ dirty: changed.dirty || this.waiting });
+    this.unsaved = changed.dirty;
+    this.mark();
     this.hooks.edited();
     this.hooks.pulse();
   }
@@ -178,6 +200,9 @@ export class Deck {
       this.joins = !this.apart && !more && now - this.typedAt < TOGETHER;
       this.caretBefore = this.script!.caret(before);
       this.waiting = true;
+    }
+    if (!this.called) {
+      this.called = true;
       void this.run(() => this.send()).catch((error: unknown) => this.failed(error));
     }
     this.apart = Boolean(more);
@@ -186,10 +211,11 @@ export class Deck {
     if (more) this.order = this.script!.order;
     this.canUndo = true;
     this.canRedo = false;
-    if (!this.view.dirty) this.set({ dirty: true });
+    if (!this.view.dirty) this.mark();
   }
   /** Inside the queue only. */
   private async send(): Promise<void> {
+    this.called = false;
     if (!this.script || !this.waiting) return;
     this.waiting = false;
     const { doc } = this.script.view.state;
@@ -203,8 +229,9 @@ export class Deck {
     try {
       this.take(await backend.edit(this.id, { type: "script", slides, ...(!sameOrder && { order }) }, this.joins, this.caretBefore, this.script.caret()), false);
     } catch (error) {
-      // The engine is as it was. Everything goes again with the next letter.
+      // The engine is as it was. All of it goes again with the next letter, and before saving.
       this.sent = null;
+      this.waiting = true;
       throw error;
     }
   }
@@ -234,7 +261,10 @@ export class Deck {
         await this.send();
         const caret = this.script?.caret() ?? String(this.current);
         const after = edit.type === "duplicate" && !this.script ? String(edit.copy) : caret;
-        const changed = await backend.edit(this.id, edit, merge, caret, after);
+        const changed = await backend.edit(this.id, edit, merge, caret, after).catch((error: unknown) => {
+          this.refused += 1;
+          throw error;
+        });
         this.apart = true;
         this.take(edit.type === "duplicate" && !this.script ? { ...changed, caret: after } : changed, true);
       });
@@ -325,8 +355,11 @@ export class Deck {
    * for the file and for the recovery copy.
    */
   async flush(): Promise<void> {
+    const { refused } = this;
     this.commit();
     await this.run(() => this.send());
+    // Saving without it would say that all is safe.
+    if (this.refused !== refused) throw new BackendError("notTaken");
     const tried = new Set<number>();
     for (;;) {
       const next = [...this.unfit].find((id) => !tried.has(id));
@@ -337,7 +370,15 @@ export class Deck {
     }
   }
   saved(path: string, title: string, revision: number): void {
-    this.set({ path, title, access: "write", dirty: this.waiting || this.revision !== revision });
+    this.unsaved = this.revision !== revision;
+    this.set({ path, title, access: "write" });
+    this.mark();
+  }
+  /** Until what is written, even a moment ago, counts in `view.dirty`. */
+  async settled(): Promise<void> {
+    this.commit();
+    await this.run(() => this.send()).catch(() => undefined);
+    this.mark();
   }
   destroy(): void {
     this.closed = true;

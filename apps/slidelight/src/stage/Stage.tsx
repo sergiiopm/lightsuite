@@ -83,10 +83,12 @@ function NotesOf({ deck, id, notes }: { deck: Deck; id: number; notes: string })
   const commit = () => {
     clearTimeout(pause.current);
     if (now.current === known.current) return;
-    known.current = now.current;
-    void deck.edit({ type: "notes", slide: id, text: now.current });
+    const before = known.current;
+    const sent = (known.current = now.current);
+    // What was not taken is still to be sent.
+    void deck.edit({ type: "notes", slide: id, text: sent }).then((done) => { if (!done && known.current === sent) known.current = before; });
   };
-  const draft = useRef({ commit, close: () => undefined });
+  const draft = useRef({ commit, close: () => undefined, pending: () => now.current !== known.current });
   draft.current.commit = commit;
   const leave = () => {
     commit();
@@ -103,6 +105,7 @@ function NotesOf({ deck, id, notes }: { deck: Deck; id: number; notes: string })
           setValue(event.target.value);
           clearTimeout(pause.current);
           pause.current = window.setTimeout(commit, 900);
+          deck.wrote();
         }} />
     </label>
   );

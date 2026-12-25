@@ -5,18 +5,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use pptx::{Changed, Composition, Edit, Fitted};
-use serde::Deserialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, State, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::allowed::Allowed;
+use crate::dialogs::{self, Filter};
 use crate::disk;
 use crate::documents::{Opened, Recovery, Saved, Store};
 use crate::error::{Error, Result};
 use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
-use crate::{snap, system, window};
+use crate::{snap, system, trouble, window};
 
 type Documents<'a> = State<'a, Arc<Store>>;
 type Recents<'a> = State<'a, Arc<RecentFiles>>;
@@ -97,7 +96,11 @@ pub async fn deck_edit(
     store: Documents<'_>,
 ) -> Result<Changed> {
     let store = store.inner().clone();
-    work(move || store.edit(&id, edit, merge, before, after)).await
+    work(move || {
+        trouble::refuse()?;
+        store.edit(&id, edit, merge, before, after)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -152,51 +155,36 @@ pub fn window_fullscreen(on: bool, window: WebviewWindow) -> Result<()> {
     window.set_fullscreen(on).map_err(Error::unknown)
 }
 
-#[derive(Deserialize)]
-pub struct Filter {
-    name: String,
-    extensions: Vec<String>,
-}
-
-fn dialog(window: &WebviewWindow, filters: &[Filter]) -> FileDialogBuilder<tauri::Wry> {
-    filters.iter().fold(window.dialog().file().set_parent(window), |dialog, filter| {
-        let extensions: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
-        dialog.add_filter(&filter.name, &extensions)
-    })
-}
-
-fn paths(chosen: impl IntoIterator<Item = FilePath>) -> Vec<PathBuf> {
-    chosen.into_iter().filter_map(|p| p.into_path().ok()).collect()
-}
-
 /// Those that exist. One that cannot be looked at counts, so that nobody writes over it unasked.
 #[tauri::command]
 pub async fn existing_files(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     work(move || Ok(disk::existing(paths))).await
 }
 
+fn handle(window: &WebviewWindow) -> Result<isize> {
+    Ok(window.hwnd().map_err(Error::unknown)?.0 as isize)
+}
+
 #[tauri::command]
 pub async fn pick_open(window: WebviewWindow, filters: Vec<Filter>, multiple: bool, allowed: Permits<'_>) -> Result<Vec<PathBuf>> {
-    let allowed = allowed.inner().clone();
+    let (allowed, parent) = (allowed.inner().clone(), handle(&window)?);
     work(move || {
-        let dialog = dialog(&window, &filters);
-        let chosen = if multiple { paths(dialog.blocking_pick_files().unwrap_or_default()) } else { paths(dialog.blocking_pick_file()) };
+        trouble::no_dialog()?;
+        let chosen = dialogs::open(parent, filters, multiple)?;
         allowed.add(&chosen);
         Ok(chosen)
     })
     .await
 }
 
+/// Null only when the person cancels. A dialog that does not come up is an error.
 #[tauri::command]
 pub async fn pick_save(window: WebviewWindow, suggested: PathBuf, filters: Vec<Filter>, allowed: Permits<'_>) -> Result<Option<PathBuf>> {
-    let allowed = allowed.inner().clone();
+    let (allowed, parent) = (allowed.inner().clone(), handle(&window)?);
     work(move || {
-        let mut dialog = dialog(&window, &filters).set_file_name(crate::documents::name(&suggested));
-        if let Some(folder) = suggested.parent().filter(|p| p.is_dir()) {
-            dialog = dialog.set_directory(folder);
-        }
-        let chosen = paths(dialog.blocking_save_file()).pop();
-        allowed.add(&chosen);
+        trouble::no_dialog()?;
+        let chosen = dialogs::save(parent, suggested, filters)?;
+        allowed.add(chosen.as_slice());
         Ok(chosen)
     })
     .await

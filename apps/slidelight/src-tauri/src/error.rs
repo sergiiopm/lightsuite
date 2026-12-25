@@ -16,6 +16,10 @@ pub enum Code {
     /// The old file is gone and the new one could not take its place: `detail` is where it is.
     CopyKept,
     ChangedOnDisk,
+    /// The disk took the file and does not give it back the same.
+    NotWritten,
+    /// Windows did not show the dialog. Not the same as cancelling it.
+    NoDialog,
     AlreadyOpen,
     PasswordProtected,
     LegacyFormat,
