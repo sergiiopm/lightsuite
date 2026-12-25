@@ -19,8 +19,9 @@ use super::types::*;
 use super::workbook::{self, WorkbookBackend};
 use crate::xlsx_package::{self, OriginalPackage};
 
-/// Engine thread stack: IronCalc evaluation recurses on long reference chains.
-const ENGINE_STACK: usize = 64 * 1024 * 1024;
+/// Engine thread stack: IronCalc evaluation recurses on long reference chains, and its parser on
+/// long formulas. Memory is only taken as it is used.
+const ENGINE_STACK: usize = 256 * 1024 * 1024;
 /// Largest range `copy` / `getRangeValues` accept (cells).
 const MAX_RANGE_CELLS: u64 = 5_000_000;
 
