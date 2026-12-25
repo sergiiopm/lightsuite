@@ -3,7 +3,7 @@
  *
  *   node src-tauri/tests/app/beta.mjs   from apps/doclight, with the builds of shell.mjs
  *
- * With `DOCLIGHT_EDITION="Doclight Beta 1.0.0-beta.1"` it wants that name and that version on the window.
+ * With `DOCLIGHT_EDITION="Doclight Beta 1.0.0-beta.2"` it wants that name and that version on the window.
  */
 import assert from "node:assert/strict";
 import { copyFile } from "node:fs/promises";
