@@ -3,10 +3,10 @@
 const INK = { thick: 3.5, thin: 1.15, step: 1.3 };
 const f1 = n => Math.round(n * 100) / 100, grow = (b, x, y, r) => [Math.min(b[0], x - r), Math.min(b[1], y - r), Math.max(b[2], x + r), Math.max(b[3], y + r)], airy = (b, n) => [b[0] - n, b[1] - n, b[2] + n, b[3] + n].map(f1);
 class Stroke {
-  constructor(k = 1) { this.k = k; this.p = []; this.done = ""; this.w = INK.thick * .72; this.last = null; this.v = 0; this.edge = [1e9, 1e9, -1e9, -1e9]; }
+  constructor(k = 1) { this.k = k; this.p = []; this.done = ""; this.w = INK.thick * .72; this.last = null; this.v = 0; this.len = 0; this.edge = [1e9, 1e9, -1e9, -1e9]; }
   add(x, y, t, press) {
     const p = this.p, q = p.at(-1); if (q && Math.hypot(x - q.x, y - q.y) < .7 / this.k) return;
-    if (q) { const v = Math.hypot(x - q.x, y - q.y) * this.k / Math.max(1, t - q.t); this.v += (v - this.v) * .35; }
+    if (q) { this.len += Math.hypot(x - q.x, y - q.y); const v = Math.hypot(x - q.x, y - q.y) * this.k / Math.max(1, t - q.t); this.v += (v - this.v) * .35; }
     p.push({ x, y, t, v: this.v, press }); const n = p.length;
     if (n === 1) { this.dab(x, y, this.w / this.k); return; }
     /* From the middle of the last pair to the middle of this one, bending at the point between them. */
@@ -21,6 +21,9 @@ class Stroke {
   /* The tip reaches the pointer with a straight piece, which the next point replaces by the curve. */
   get d() { const e = this.p.at(-1), l = this.last; return this.p.length < 2 || !l ? this.done : this.done + this.piece(l, e.x, e.y, l.r); } /* The outline of all that is drawn, that last piece too. */ get box() { const e = this.p.at(-1); return this.p.length < 2 || !this.last ? this.edge : grow(this.edge, e.x, e.y, this.last.r); }
 }
+/* The box of some strokes, and whether they are a signature. A press or a short line is not one, and it never takes the place of the one that is kept. */
+const boxOf = l => l.reduce((a, s) => { const q = s.box; return [Math.min(a[0], q[0]), Math.min(a[1], q[1]), Math.max(a[2], q[2]), Math.max(a[3], q[3])]; }, [1e9, 1e9, -1e9, -1e9]);
+const isInk = l => { if (!l?.length) return false; const b = boxOf(l); return l.reduce((a, s) => a + s.len, 0) >= 60 && Math.max(b[2] - b[0], b[3] - b[1]) >= 24; }, SHORT = "Eso es muy corto para ser una firma. Sigue firmando.";
 /* A signature kept from another day: a path walked at the speed of a hand, slower where it turns. */
 function handwrite(path, scale = 1) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "path"); let d = "", box = [1e9, 1e9, -1e9, -1e9];

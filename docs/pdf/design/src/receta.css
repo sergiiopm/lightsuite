@@ -112,6 +112,9 @@ body:not(.noside,.slim) .notice{left:calc(432px + (100% - 432px)/2);max-width:mi
 .slim .mid{flex:0 1 auto}.slim .idx{min-height:0;columns:2;column-gap:28px}.slim .idx>button{break-inside:avoid}.slim .idx:has(.mini){columns:1}.slim .mini{grid-template-columns:repeat(7,82px)}
 .slim .thread:has(~.mid .idx:not([hidden])){display:none}.slim .idx{padding-left:20px}
 .slim :is(.sale){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end}.slim .sale>small{grid-column:1/-1}.slim .save{margin:0 20px 6px 0;max-width:330px}.slim .o9{display:none}
+/* The field to write in stays at hand when the window is low. */
+.slim .addhome{position:sticky;bottom:0;margin-left:46px;padding:4px 20px 12px 6px;background:var(--chrome)}.slim .mid{scroll-padding-bottom:60px}
+@media(max-height:640px){.slim .sale{padding:6px 0 4px}.slim .sale>small{display:none}.slim .side{max-height:72vh}.slim .heads{height:36px}}
 .slim .slip{max-width:360px}.slim .found{max-height:220px}
 .slim.finding .side{max-height:230px}.slim.finding .mid{overflow:auto}
 @media(hover:hover) and (pointer:fine){

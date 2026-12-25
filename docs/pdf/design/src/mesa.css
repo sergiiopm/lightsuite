@@ -6,6 +6,7 @@
 .col{position:relative}
 .sh{position:absolute;outline:none;translate:var(--off,0px) 0;touch-action:pan-x pan-y}
 .sh>.leaf{transform-origin:0 0}
+.far{position:absolute;left:0;top:0;transform-origin:0 0}.near .far .nb,.near .far .pt,.near .far .hx{display:none}
 .carrying.pointer .sh{transition:translate 180ms var(--ease-out)}
 body:not(.near) .sh>.leaf{box-shadow:0 0 0 1px rgb(20 22 26/.07),0 1px 2px rgb(20 22 26/.1)}
 [data-theme=dark] body:not(.near) .sh>.leaf{box-shadow:none}

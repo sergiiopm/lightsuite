@@ -37,10 +37,13 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:miter}
 /* title row */
 .title{display:flex;align-items:stretch;padding-left:6px;min-width:0}
 .mark{width:36px;display:grid;place-items:center;align-self:center;height:32px;flex:none}
-.tabs{display:flex;align-items:stretch;min-width:0;margin-left:4px}
+/* The tabs shrink as far as a name can be told, and then they scroll. The buttons of the window are never covered. */
+.tabs{position:relative;display:flex;align-items:stretch;min-width:0;margin-left:4px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.tabsall{align-self:center;width:24px;height:28px;display:grid;place-items:center;color:var(--ink-2);flex:none}.tabsall[aria-expanded=true]{background:var(--press)}
+#p-tabs{max-width:min(460px,calc(100vw - 16px))}#p-tabs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#p-tabs [aria-checked=true]{font-weight:700}#p-tabs .dot{width:5px;height:5px;margin-left:auto;background:currentColor;flex:none}
 .tab{position:relative;display:flex;align-items:center;gap:5px;padding:0 6px 0 12px;color:var(--ink-2);min-width:92px;max-width:280px;cursor:pointer;border-radius:5px;outline-offset:-3px;touch-action:none}
 .tab>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tab[aria-selected=true]{color:var(--ink);font-weight:650;flex-shrink:0}
+.tab[aria-selected=true]{color:var(--ink);font-weight:650}
 .tab[aria-selected=true]::after{content:"";position:absolute;left:12px;right:31px;bottom:5px;height:2px;background:var(--ink)}
 .tab .end{position:relative;width:20px;height:20px;flex:none}
 .tab .dot{position:absolute;left:7px;top:8px;width:5px;height:5px;background:currentColor}
@@ -57,7 +60,7 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:miter}
 .b:has(>.lbl){padding:0 9px 0 7px}
 .b[aria-pressed=true]{background:var(--on)}
 .b[aria-expanded=true]{background:var(--press)}
-.b:active:not(:disabled),.mark:active,.newtab:active,.foot button:active,.go:active{background:var(--press)}
+.b:active:not(:disabled),.mark:active,.newtab:active,.tabsall:active,.foot button:active,.go:active{background:var(--press)}
 .b:disabled{opacity:.38;cursor:default}
 .go{height:32px;padding:0 13px;font-weight:600;box-shadow:inset 0 0 0 1px var(--hair);flex:none}
 .go.main{background:var(--ink);color:var(--pop);box-shadow:none}
@@ -76,6 +79,8 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:miter}
 @container bar (max-width:1180px){.o3{display:none!important}}
 @container bar (max-width:1010px){.o2{display:none!important}.lbl:not(.keep){display:none}.b:has(>.lbl:not(.keep)){padding:0 6px}}
 @container bar (max-width:880px){.o1{display:none!important}.gap{width:6px}}
+/* A window of 720 px is what is left of one of 1440 at 200 %. What answers first in a bar goes last. */
+@container bar (max-width:760px){.b:has(>.lbl){padding:0 7px 0 5px}.gap{width:2px}.squeezing .bar>.b{display:none}.lim{gap:4px;padding-left:4px}.lbl kbd{display:none}}
 
 /* status bar */
 .foot{display:flex;align-items:center;justify-content:space-between;padding:0 8px;color:var(--ink-2);font-size:12px;border-top:1px solid var(--hair);white-space:nowrap}
@@ -112,7 +117,7 @@ body:not(.pointer) .ob:focus{outline:calc(2px/var(--k)) solid #17181a;outline-of
 .pop{position:fixed;margin:0;border:0;padding:5px;background:var(--pop);color:var(--ink);--hover:color-mix(in srgb,var(--ink) 9%,var(--pop));box-shadow:var(--pop-shadow);border-radius:9px;min-width:200px;max-width:calc(100vw - 16px);max-height:calc(100vh - 110px);inset:auto;overflow:auto;scrollbar-width:thin;
   opacity:0;transition:opacity 80ms var(--ease-out),overlay 80ms allow-discrete,display 80ms allow-discrete}
 .pop:popover-open{opacity:1;transition-duration:120ms;@starting-style{opacity:0}}
-.pop.now{transition:none}
+.pop.now,body:not(.pointer) :is(.pop,.ask){transition:none!important}
 .it{display:flex;width:100%;align-items:center;gap:10px;min-height:32px;padding:0 9px;text-align:left}
 .it small{margin-left:auto;padding-left:26px;font-size:12px;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .it kbd{margin-left:auto;padding-left:26px}
@@ -144,6 +149,7 @@ dialog.ask::backdrop{background:rgb(10 11 13/.22)}
 .ask h2{margin:0;font:700 17px/1.35 var(--ui);text-wrap:balance}
 .ask p{margin:8px 0 0;line-height:1.5;color:var(--ink-2);text-wrap:pretty}
 .ask div{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.ask .ask1{display:flex;align-items:center;gap:12px;margin-top:16px}.ask .ask1 input{flex:1;--pop:var(--chrome)}
 .ask .go:last-child{margin-left:auto;box-shadow:none}
 
 /* what has just happened, and how to go back */
@@ -156,12 +162,12 @@ dialog.ask::backdrop{background:rgb(10 11 13/.22)}
 /* comments in the margin */
 .cmt{border-left:3px solid var(--rail);padding:0 0 0 14px;font:500 13px/1.45 var(--ui);user-select:text}
 .cmt.on{border-left-color:var(--ink)}
-.cmt b{font-weight:700}.cmt time{color:var(--ink-2);margin-left:6px}.cmt p{margin:2px 0 4px;text-wrap:pretty;overflow-wrap:anywhere}
+.cmt b{font-weight:700}.cmt time{color:var(--ink-2);margin-left:6px}.cmt p{margin:2px 0 4px;text-wrap:pretty;overflow-wrap:anywhere;max-height:min(260px,38vh);overflow:auto;scrollbar-width:thin}
 .cmt button{height:26px;padding:0 7px;color:var(--ink-2)}.cmt button:first-of-type{margin-left:-7px}
 .cmt textarea{display:block;width:100%;height:64px;resize:none;border:0;border-radius:5px;background:var(--pop);box-shadow:inset 0 0 0 1px var(--hair);padding:7px 9px;margin:4px 0;font:inherit}
 
 @media(hover:hover) and (pointer:fine){
-  .b:hover:not([aria-pressed=true],[aria-expanded=true],:disabled),.mark:hover,.newtab:hover,.win button:hover,.foot button:hover,.it:hover,.go:not(.main):hover,.tab .shut:hover{background-color:var(--hover)}
+  .b:hover:not([aria-pressed=true],[aria-expanded=true],:disabled),.mark:hover,.newtab:hover,.tabsall:hover,.win button:hover,.foot button:hover,.it:hover,.go:not(.main):hover,.tab .shut:hover{background-color:var(--hover)}
   .cmt button:hover{background:var(--press);color:var(--ink)}
   .go.main:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 88%,var(--pop))}
   .tab:hover{color:var(--ink)}.tab:hover .shut{opacity:1}.tab:hover .dot{opacity:0}.win .x:hover{background:#c42b1c;color:#fff}
