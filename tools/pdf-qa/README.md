@@ -36,18 +36,20 @@ From this folder, with the Python of the venv:
 python -m pdfqa             everything, about 15 minutes; tables in out/report.txt
 python -m pdfqa --quick     without the files over 20 MB, reducing and speed
 python -m pdfqa.judge made- irs-w9 --ops join,turn     some files, some operations
+python -m pdfqa.judge --folder <folder>                the PDFs of a folder, which nobody prepared
 ```
 
 | Part | What it does |
 |---|---|
 | `fetch` | Downloads the 81 files of `files.json` and checks their sha256 |
-| `make` | Makes 18 files: known passwords, signatures with our own certificate, names that clash, scans, damage, bombs |
-| `judge` | Every operation on every file. Works out from the original what must be there and compares |
-| `selftest` | Breaks 19 good results on purpose. The judge must see all of them |
-| `fuzz` | Damages files at random. The spike may refuse them, never fall |
+| `make` | Makes 25 files: known passwords, signatures with our own certificate, names that clash, scans, odd values, damage, bombs |
+| `judge` | Every operation on every file. Works out from the original what must be there and compares. Pictures in color, all the pages up to 12 and five of longer files |
+| `selftest` | Breaks 45 good results on purpose. The judge must see all of them, and say nothing of the same results untouched |
+| `fuzz` | Damages files at random and builds others with deep trees, loops and shared nodes. The spike may refuse them, never fall |
 | `conform` | veraPDF before and after. A file must not claim a standard it lost. Needs the judge's files |
 | `fidelity` | The same pages by PDFium, pdf.js and hayro, compared. Sheets in `out/fidelity` |
 | `reduce` | Size per level and for a size asked for |
+| `notices` | Writes the licenses for the installer, `crates/pdf/THIRD-PARTY-NOTICES.txt` |
 | `sizes`, `bench` | Size of each engine, and speed on this PC |
 | `pdfium_probe`, `js/ops.mjs` | What PDFium and pdf.js lose when they do the writing |
 

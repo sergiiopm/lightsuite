@@ -12,7 +12,7 @@ STEPS = [
     ("Files downloaded", ["fetch"]), ("Files made here", ["make"]), ("The judge can fail", ["selftest"]),
     ("Operations", ["judge", "--jobs", "6"]), ("Operations on files over 20 MB", ["judge", "nasa-scan", "govinfo-fr", "intel-sdm", "pdf32000", "--jobs", "2"]),
     ("Damaged at random", ["fuzz", "3000"]), ("Conformance", ["conform"]), ("Pictures of three engines", ["fidelity"]), ("Reducing", ["reduce"]),
-    ("Sizes", ["sizes"]), ("Speed", ["bench", "3"]),
+    ("Sizes", ["sizes"]), ("Licenses up to date", ["notices", "--check"]), ("Speed", ["bench", "3"]),
 ]
 SLOW = ("Operations on files over 20 MB", "Speed", "Reducing")
 
