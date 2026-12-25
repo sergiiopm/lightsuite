@@ -1,0 +1,71 @@
+//! What the cells show when the region changes.
+
+mod common;
+
+use common::actor::{scratch_dir, Actor};
+use sheetlight_lib::engine::types::*;
+
+fn region(decimal: &str, thousands: &str, date_order: DateOrder, date_separator: &str) -> Region {
+    Region { decimal: decimal.into(), thousands: thousands.into(), date_order, date_separator: date_separator.into() }
+}
+
+fn change(actor: &Actor, region: Region) {
+    actor.call(move |s| s.set_region(&region)).unwrap();
+}
+
+fn put(actor: &Actor, doc: DocumentId, sheet: SheetId, row: u32, input: &str, format: &str) {
+    let cells = vec![CellInput { row, col: 0, input: input.into(), num_fmt: Some(format.into()), typed: None }];
+    actor.apply(doc, vec![EngineOp::SetCells { sheet, cells }]).unwrap();
+}
+
+#[test]
+fn every_open_workbook_follows_the_region() {
+    let actor = Actor::start();
+    let info = actor.new_document();
+    let (doc, sheet) = (info.doc, info.sheets[0].id);
+    for (row, (input, format)) in [("46115", "mm-dd-yy"), ("46115.75", "m/d/yy h:mm"), ("1234567.5", "#,##0.00"), ("46115", "dd/mm/yyyy"), ("0.5", "General")].into_iter().enumerate() {
+        put(&actor, doc, sheet, row as u32, input, format);
+    }
+    let shown = || (0..5).map(|row| actor.cell(doc, sheet, row, 0).display).collect::<Vec<_>>();
+    assert_eq!(shown(), ["03/04/2026", "03/04/2026 18:00", "1.234.567,50", "03/04/2026", "0,5"]);
+    actor.take_events();
+    change(&actor, region(".", ",", DateOrder::Mdy, "/"));
+    assert_eq!(shown(), ["4/3/2026", "4/3/2026 18:00", "1,234,567.50", "03/04/2026", "0.5"]);
+    assert!(actor.take_events().iter().any(|e| matches!(e, EngineEvent::SheetData { doc: d, .. } if *d == doc)));
+    change(&actor, region(",", " ", DateOrder::Ymd, "-"));
+    assert_eq!(shown(), ["2026-04-03", "2026-04-03 18:00", "1 234 567,50", "03-04-2026", "0,5"]);
+    assert!(actor.call(|s| s.set_region(&region(",", ",", DateOrder::Dmy, "/"))).is_err());
+}
+
+#[test]
+fn a_csv_and_its_filter_follow_the_region() {
+    let actor = Actor::start();
+    let path = scratch_dir("region").join("datos.csv");
+    std::fs::write(&path, "Fecha;Importe\n03/04/2026;1234,5\n04/04/2026;2\n").unwrap();
+    let info = actor.open(&path).unwrap();
+    let (doc, sheet) = (info.doc, info.sheets[0].id);
+    actor.apply(doc, vec![EngineOp::SetAutoFilter { sheet, range: Some(CellRange { r0: 0, c0: 0, r1: 2, c1: 1 }) }]).unwrap();
+    let criteria = Some(FilterCriteria { values: vec![actor.cell(doc, sheet, 1, 0).display] });
+    actor.apply(doc, vec![EngineOp::FilterColumn { sheet, col: 0, criteria }]).unwrap();
+    change(&actor, region(".", ",", DateOrder::Mdy, "/"));
+    assert_eq!(actor.cell(doc, sheet, 1, 0).display, "4/3/2026");
+    let values = actor.call(move |s| s.filter_values(doc, sheet, Some(0), 0, 100)).unwrap();
+    assert_eq!(values.iter().map(|v| (v.value.as_str(), v.selected)).collect::<Vec<_>>(), [("4/3/2026", true), ("4/4/2026", false)]);
+}
+
+#[test]
+fn a_paste_says_how_many_formulas_it_could_not_bring() {
+    let actor = Actor::start();
+    let (one, two) = (actor.new_document(), actor.new_document());
+    let (from, to) = (one.sheets[0].id, two.sheets[0].id);
+    actor.apply(one.doc, vec![EngineOp::AddSheet { name: Some("Otra".into()), index: None }]).unwrap();
+    actor.set(one.doc, from, 0, 0, "=Otra!A1*2");
+    actor.set(one.doc, from, 0, 1, "7");
+    let doc = one.doc;
+    let clip = actor.call(move |s| s.copy(doc, from, CellRange { r0: 0, c0: 0, r1: 0, c1: 1 })).unwrap();
+    let paste = |mode| {
+        let source = PasteSource::Internal { clip_id: clip.clip_id, cut: false };
+        actor.apply(two.doc, vec![EngineOp::Paste { sheet: to, target: CellRange { r0: 0, c0: 0, r1: 0, c1: 0 }, source, mode }]).unwrap().as_values
+    };
+    assert_eq!((paste(PasteMode::All), paste(PasteMode::Values), paste(PasteMode::Transpose)), (1, 0, 1));
+}

@@ -68,6 +68,8 @@ pub(crate) struct Batch {
     pub affected: u64,
     /// Functions of what was typed that may not give the result of Excel.
     pub doubtful: Vec<&'static str>,
+    /// Copied formulas that were pasted as their result.
+    pub as_values: u32,
     /// What a copy does not have.
     pub lost: Vec<FidelityFeature>,
     /// Values may have changed: recalculate at the end.
@@ -132,6 +134,11 @@ pub(crate) struct History {
 impl History {
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
+    }
+
+    /// Every state that can come back.
+    pub fn metas(&mut self) -> impl Iterator<Item = &mut Meta> {
+        self.undo.iter_mut().chain(&mut self.redo).flat_map(|s| [&mut s.meta_before, &mut s.meta_after])
     }
 
     /// Whether the document is as it was opened.
@@ -244,6 +251,7 @@ impl WorkbookBackend {
             created: batch.created,
             affected: batch.affected,
             doubtful: batch.doubtful,
+            as_values: batch.as_values,
             lost: batch.lost,
             events,
         })

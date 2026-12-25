@@ -5,19 +5,75 @@
 //! put before the number. This one is checked against 1,700 cells written down from Excel
 //! (`tests/corpus/number-formats.json`, made by `tools/excel-qa display`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// The marks of numbers and the language of the names of months and days.
+use crate::engine::types::{DateOrder, Region};
+
+/// The marks of numbers and dates, and the language of the names of months and days.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Regional {
     pub decimal: char,
     pub thousands: char,
     pub language: Language,
+    pub order: DateOrder,
+    pub date_separator: char,
 }
 
-pub const ES: Regional = Regional { decimal: ',', thousands: '.', language: Language::Es };
-pub const EN: Regional = Regional { decimal: '.', thousands: ',', language: Language::En };
+pub const ES: Regional = Regional { decimal: ',', thousands: '.', language: Language::Es, order: DateOrder::Dmy, date_separator: '/' };
+#[cfg(test)]
+pub const EN: Regional = Regional { decimal: '.', thousands: ',', language: Language::En, order: DateOrder::Mdy, date_separator: '/' };
+
+thread_local! {
+    /// The one in use. Everything that shows a value does it in the thread of the engine.
+    static REGION: Cell<Regional> = const { Cell::new(ES) };
+}
+
+pub fn region() -> Regional {
+    REGION.get()
+}
+
+pub fn set_region(new: Regional) {
+    REGION.set(new);
+    LAST.with_borrow_mut(Vec::clear);
+}
+
+/// The codes that the engine has for the built-in formats 14 and 22. The file says only their
+/// number: each system shows them with its own short date.
+pub const SHORT_DATE: &str = "mm-dd-yy";
+pub const SHORT_DATE_TIME: &str = "m/d/yy h:mm";
+
+impl Regional {
+    /// `None` when its numbers could not be read again.
+    pub fn of(region: &Region) -> Option<Regional> {
+        let only = |text: &str| text.chars().next().filter(|c| !c.is_ascii_alphanumeric() && *c != '-' && *c != '+');
+        let (decimal, thousands) = (only(&region.decimal)?, only(&region.thousands)?);
+        let date_separator = region.date_separator.chars().next().filter(|c| !c.is_alphanumeric())?;
+        (decimal != thousands).then_some(Regional { decimal, thousands, language: Language::Es, order: region.date_order, date_separator })
+    }
+
+    /// The same with other marks, for a file whose numbers are written in one way whatever the region.
+    pub fn with_decimal(self, decimal: char) -> Regional {
+        Regional { decimal, thousands: if decimal == '.' { ',' } else { '.' }, ..self }
+    }
+
+    fn short_date(&self) -> &'static str {
+        match self.order {
+            DateOrder::Dmy => "dd/mm/yyyy",
+            DateOrder::Mdy => "m/d/yyyy",
+            DateOrder::Ymd => "yyyy/mm/dd",
+        }
+    }
+
+    /// A format that depends on the system, as this one has it.
+    fn own(&self, code: &str) -> Option<String> {
+        match code {
+            SHORT_DATE => Some(self.short_date().to_string()),
+            SHORT_DATE_TIME => Some(format!("{} h:mm", self.short_date())),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
@@ -335,12 +391,12 @@ impl Section {
             }
             i += 1;
         }
-        section.settle();
+        section.settle(regional);
         section
     }
 
     /// Tells minutes from months, and dates from numbers.
-    fn settle(&mut self) {
+    fn settle(&mut self, regional: Regional) {
         use Token as T;
         self.is_date = self.tokens.iter().any(|t| matches!(t, T::Year(_) | T::Month(_) | T::Day(_) | T::Hour(_) | T::Second(_) | T::Elapsed(..) | T::HalfDay(_)));
         if !self.is_date {
@@ -357,7 +413,8 @@ impl Section {
         }
         for token in &mut self.tokens {
             let sign = match token {
-                T::Slash => "/",
+                // The mark of the system, unless it is written as a text.
+                T::Slash => &regional.date_separator.to_string(),
                 T::Point => ".",
                 T::Comma => ",",
                 T::Percent => "%",
@@ -371,7 +428,8 @@ impl Section {
 
 impl Format {
     pub fn parse(code: &str, regional: Regional) -> Format {
-        let parts = split(code);
+        let own = regional.own(code);
+        let parts = split(own.as_deref().unwrap_or(code));
         let mut sections: Vec<Section> = parts.iter().map(|p| Section::parse(p, regional)).collect();
         let is_text = |s: &Section| s.tokens.contains(&Token::Content);
         let text = if sections.len() >= 4 || sections.last().is_some_and(is_text) { sections.pop() } else { None };
@@ -882,11 +940,12 @@ fn date(section: &Section, value: f64, regional: Regional) -> String {
     out
 }
 
+thread_local! {
+    static LAST: RefCell<Vec<(String, Rc<Format>)>> = const { RefCell::new(Vec::new()) };
+}
+
 /// The format of a code. The last one is kept, because the cells of a column share theirs.
 pub fn of(code: &str) -> Rc<Format> {
-    thread_local! {
-        static LAST: RefCell<Vec<(String, Rc<Format>)>> = const { RefCell::new(Vec::new()) };
-    }
     LAST.with_borrow_mut(|last| {
         if let Some(i) = last.iter().position(|(known, _)| known == code) {
             return last[i].1.clone();
@@ -894,7 +953,7 @@ pub fn of(code: &str) -> Rc<Format> {
         if last.len() == 16 {
             last.remove(0);
         }
-        let format = Rc::new(Format::parse(code, ES));
+        let format = Rc::new(Format::parse(code, region()));
         last.push((code.to_string(), format.clone()));
         format
     })
@@ -955,6 +1014,29 @@ mod tests {
         ] {
             assert_eq!(Format::parse(code, ES).number(value, ES).0, shown, "{code}");
         }
+    }
+
+    #[test]
+    fn follows_the_region() {
+        let usa = Region { decimal: ".".into(), thousands: ",".into(), date_order: DateOrder::Mdy, date_separator: "/".into() };
+        let german = Region { decimal: ",".into(), thousands: ".".into(), date_order: DateOrder::Dmy, date_separator: ".".into() };
+        let iso = Region { decimal: ".".into(), thousands: " ".into(), date_order: DateOrder::Ymd, date_separator: "-".into() };
+        let day = 46115.75;
+        for (region, code, shown) in [
+            (None, SHORT_DATE, "03/04/2026"),
+            (None, SHORT_DATE_TIME, "03/04/2026 18:00"),
+            (Some(&usa), SHORT_DATE, "4/3/2026"),
+            (Some(&usa), SHORT_DATE_TIME, "4/3/2026 18:00"),
+            (Some(&german), SHORT_DATE, "03.04.2026"),
+            (Some(&german), "d/m/yy", "3.4.26"),
+            (Some(&german), r"d\/m", "3/4"),
+            (Some(&iso), SHORT_DATE, "2026-04-03"),
+            (Some(&iso), "#,##0.0", "46 115.8"),
+        ] {
+            let regional = region.map_or(ES, |r| Regional::of(r).unwrap());
+            assert_eq!(Format::parse(code, regional).number(day, regional).0, shown, "{code}");
+        }
+        assert_eq!(Regional::of(&Region { thousands: ".".into(), ..usa }), None);
     }
 
     #[test]

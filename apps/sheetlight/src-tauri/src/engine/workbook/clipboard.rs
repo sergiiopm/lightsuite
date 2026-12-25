@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use ironcalc_base::types::{Cell, Link, Style};
 
 use super::display::{self, raw_value};
+use super::number_format::region;
 use super::outside::format_to_css;
 use super::styles::to_cell_style;
 use super::{ic_col, ic_row, norm, WorkbookBackend};
@@ -87,11 +88,15 @@ fn escape_html(text: &str) -> String {
 }
 
 /// The start of the HTML. It says how the numbers that are shown are written, for Excel.
-const HTML_START: &str = concat!(
-    "<html xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><head><meta charset=\"utf-8\"><style>",
-    "table {mso-displayed-decimal-separator:\"\\,\"; mso-displayed-thousand-separator:\"\\.\";}",
-    "</style></head><body>"
-);
+fn html_start() -> String {
+    let region = region();
+    format!(
+        "<html xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><head><meta charset=\"utf-8\"><style>\
+         table {{mso-displayed-decimal-separator:\"\\{}\"; mso-displayed-thousand-separator:\"\\{}\";}}\
+         </style></head><body>",
+        region.decimal, region.thousands
+    )
+}
 
 /// What a cell has, for the programs that would otherwise guess it from what it shows.
 fn exact(value: &CellValue) -> String {
@@ -212,7 +217,8 @@ impl WorkbookBackend {
         let mut cells = Vec::new();
         let mut text = String::new();
         let mut html = format!(
-            "{HTML_START}<table border=\"0\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
+            "{}<table border=\"0\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
+            html_start()
         );
         let hidden = super::queries::hidden_rows(ws);
         let filtered = self.filtered(sheet);
@@ -292,7 +298,7 @@ impl WorkbookBackend {
 /// unstyled internal clip from the values of the range.
 pub fn copy_values(owner: u64, sheet: SheetId, asked: CellRange, values: &RangeValues, filtered: Option<&Filtered>) -> ClipboardData {
     let mut text = String::new();
-    let mut html = format!("{HTML_START}<table>");
+    let mut html = format!("{}<table>", html_start());
     let mut cells = Vec::with_capacity(values.values.len());
     for (row, (row_values, row_display)) in values.values.iter().zip(&values.display).enumerate() {
         if filtered.is_some_and(|f| f.hides(values.range.r0 + row as u32)) {

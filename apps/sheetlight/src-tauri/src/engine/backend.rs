@@ -27,6 +27,8 @@ pub struct ApplyOutcome {
     pub affected: u64,
     /// Functions of what was typed that may not give the result of Excel.
     pub doubtful: Vec<&'static str>,
+    /// Copied formulas that were pasted as their result.
+    pub as_values: u32,
     /// What a copy does not have.
     pub lost: Vec<FidelityFeature>,
     /// Invalidation events to emit (cells / sheetData / sheetInfo / structure /
@@ -108,6 +110,22 @@ pub trait DocumentBackend: Send {
     fn find(&self, query: &FindQuery) -> EngineResult<Vec<FindMatch>>;
     /// `row` says which filter: that of its header, or the one of the sheet.
     fn filter_values(&self, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>>;
+
+    /// The data validation of a cell.
+    fn cell_rule(&mut self, sheet: SheetId, cell: CellAddress) -> EngineResult<Option<CellRule>> {
+        let _ = (sheet, cell);
+        Ok(None)
+    }
+    /// What is wrong with an input for the data validation of its cell.
+    fn check_rule(&mut self, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Option<RuleBreach>> {
+        let _ = (sheet, cell, input);
+        Ok(None)
+    }
+    /// Another region is going to be used to show numbers and dates: what is known by how it is
+    /// shown, as the values of a filter, has to be said in the new one.
+    fn change_region(&mut self, region: &Region) {
+        let _ = region;
+    }
 
     // ----- mutations ---------------------------------------------------------
     /// Whether this backend can apply `op` itself (CSV store: values, clear,

@@ -2,6 +2,7 @@
 //! and allocation-free display formatting that matches the workbook engine
 //! (IronCalc's `General` and date formats rendered for the `es` locale).
 
+use crate::engine::types::DateOrder;
 use crate::engine::workbook::number_format;
 use std::fmt::Write as _;
 
@@ -607,15 +608,31 @@ fn split_serial(serial: f64) -> (i64, u32, u32, u32) {
     (days, (rest / 3600) as u32, (rest / 60 % 60) as u32, (rest % 60) as u32)
 }
 
-/// Writes a date serial using `fmt` (display: always `dd/mm/yyyy[ hh:mm[:ss]]`).
-pub fn write_date_display(serial: f64, fmt: Fmt, out: &mut String) {
+/// Writes a date serial with the short date of a region, and the hour of `fmt`.
+fn write_date(serial: f64, fmt: Fmt, region: &number_format::Regional, out: &mut String) {
     let (days, h, m, s) = split_serial(serial);
     let (y, mo, d) = civil_from_serial(days);
-    push2(out, d);
-    out.push('/');
-    push2(out, mo);
-    out.push('/');
-    push4(out, y);
+    let mark = region.date_separator;
+    match region.order {
+        DateOrder::Dmy => {
+            push2(out, d);
+            out.push(mark);
+            push2(out, mo);
+            out.push(mark);
+            push4(out, y);
+        }
+        DateOrder::Mdy => {
+            let _ = write!(out, "{mo}{mark}{d}{mark}");
+            push4(out, y);
+        }
+        DateOrder::Ymd => {
+            push4(out, y);
+            out.push(mark);
+            push2(out, mo);
+            out.push(mark);
+            push2(out, d);
+        }
+    }
     write_time(out, fmt.time_precision(), h, m, s);
 }
 
@@ -663,7 +680,7 @@ pub fn write_number_source(value: f64, fmt: Fmt, src: Src, decimal: char, groupi
 /// Writes a date in its source style (ISO or dd/mm/yyyy), used by CSV export.
 pub fn write_date_source(serial: f64, fmt: Fmt, out: &mut String) {
     if !fmt.is_iso() {
-        write_date_display(serial, fmt, out);
+        write_date(serial, fmt, &number_format::ES, out);
         return;
     }
     let (days, h, m, s) = split_serial(serial);
@@ -690,12 +707,12 @@ fn write_time(out: &mut String, precision: u8, h: u32, m: u32, s: u32) {
     }
 }
 
-/// Display string of a numeric cell for the es locale.
-pub fn write_number_display(value: f64, fmt: Fmt, out: &mut String) {
+/// What a numeric cell shows in a region.
+pub fn write_number_display(value: f64, fmt: Fmt, region: number_format::Regional, out: &mut String) {
     match fmt {
-        Fmt::General => out.push_str(&number_format::general(value, number_format::ES)),
-        Fmt::Percent0 | Fmt::Percent2 => out.push_str(&number_format::of(fmt.code()).number(value, number_format::ES).0),
-        _ => write_date_display(value, fmt, out),
+        Fmt::General => out.push_str(&number_format::general(value, region)),
+        Fmt::Percent0 | Fmt::Percent2 => out.push_str(&number_format::of(fmt.code()).number(value, region).0),
+        _ => write_date(value, fmt, &region, out),
     }
 }
 
@@ -719,11 +736,11 @@ mod tests {
         let shown = |serial, code| number_format::of(code).number(serial, number_format::ES).0;
         for serial in [61.0, 367.0, 45678.0, 2_958_465.0, 44_000.0] {
             let mut s = String::new();
-            write_date_display(serial, Fmt::DateDmy, &mut s);
+            write_date(serial, Fmt::DateDmy, &number_format::ES, &mut s);
             assert_eq!(s, shown(serial, "dd/mm/yyyy"));
         }
         let mut s = String::new();
-        write_date_display(45678.75, Fmt::DateTimeSecDmy, &mut s);
+        write_date(45678.75, Fmt::DateTimeSecDmy, &number_format::ES, &mut s);
         assert_eq!(s, shown(45678.75, "dd/mm/yyyy hh:mm:ss"));
     }
 
@@ -734,7 +751,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let mut s = String::new();
-        write_number_display(serial, fmt, &mut s);
+        write_number_display(serial, fmt, number_format::ES, &mut s);
         assert_eq!(s, "14/02/2025 12:30");
         s.clear();
         write_date_source(serial, fmt, &mut s);

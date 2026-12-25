@@ -2,7 +2,7 @@
 //! specified in `src/engine/block-codec.ts` (the TypeScript decoder); both
 //! sides are checked against `tests/fixtures/blocks-golden.bin`.
 
-use super::types::{BlockKey, CellKind, SheetId, BLOCK_SIZE};
+use super::types::{BlockKey, CellKind, CellMark, SheetId, BLOCK_SIZE};
 
 pub const BLOCKS_MAGIC: u32 = 0x3142_4C53; // "SLB1"
 pub const BLOCK_STATE_FULL: u32 = 0;
@@ -15,6 +15,8 @@ pub struct BlockCells {
     style_ids: Vec<u32>,
     kinds: Vec<u8>,
     flags: Vec<u8>,
+    /// Data bars and icons, by the index of their cell.
+    marks: Vec<(usize, CellMark)>,
     non_empty: bool,
 }
 
@@ -31,6 +33,7 @@ impl BlockCells {
             style_ids: vec![0; BLOCK_SIZE],
             kinds: vec![0; BLOCK_SIZE],
             flags: vec![0; BLOCK_SIZE],
+            marks: Vec::new(),
             non_empty: false,
         }
     }
@@ -43,6 +46,7 @@ impl BlockCells {
         self.style_ids.fill(0);
         self.kinds.fill(0);
         self.flags.fill(0);
+        self.marks.clear();
         self.non_empty = false;
     }
 
@@ -65,6 +69,19 @@ impl BlockCells {
         if flags != 0 {
             self.non_empty = true;
         }
+    }
+
+    /// A data bar or an icon in a cell.
+    pub fn mark(&mut self, index: usize, mark: CellMark) {
+        self.marks.push((index, mark));
+        self.non_empty = true;
+    }
+
+    fn marks_json(&self) -> Vec<u8> {
+        if self.marks.is_empty() {
+            return Vec::new();
+        }
+        serde_json::to_vec(&self.marks).unwrap_or_default()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -106,6 +123,7 @@ impl BlockCells {
             feed(&[0xff, self.kinds[i], self.flags[i]]);
             feed(&self.style_ids[i].to_le_bytes());
         }
+        feed(&self.marks_json());
         hash
     }
 }
@@ -127,11 +145,11 @@ impl BlocksWriter {
     }
 
     pub fn unchanged(&mut self, key: BlockKey, version: u32) {
-        self.header(key, version, BLOCK_STATE_UNCHANGED, 0);
+        self.header(key, version, BLOCK_STATE_UNCHANGED, 0, 0);
     }
 
     pub fn empty(&mut self, key: BlockKey, version: u32) {
-        self.header(key, version, BLOCK_STATE_EMPTY, 0);
+        self.header(key, version, BLOCK_STATE_EMPTY, 0, 0);
     }
 
     /// Writes a block; uses the compact `empty` state when nothing is set.
@@ -141,7 +159,8 @@ impl BlocksWriter {
             return;
         }
         let text_bytes: usize = cells.texts.iter().map(String::len).sum();
-        self.header(key, version, BLOCK_STATE_FULL, text_bytes as u32);
+        let marks = cells.marks_json();
+        self.header(key, version, BLOCK_STATE_FULL, text_bytes as u32, marks.len() as u32);
 
         // UTF-16 offsets so JS can slice the decoded string directly.
         let mut offset: u32 = 0;
@@ -158,6 +177,12 @@ impl BlocksWriter {
         for text in &cells.texts {
             self.buf.extend_from_slice(text.as_bytes());
         }
+        self.pad();
+        self.buf.extend_from_slice(&marks);
+        self.pad();
+    }
+
+    fn pad(&mut self) {
         while !self.buf.len().is_multiple_of(4) {
             self.buf.push(0);
         }
@@ -168,13 +193,13 @@ impl BlocksWriter {
         self.buf
     }
 
-    fn header(&mut self, key: BlockKey, version: u32, state: u32, text_bytes: u32) {
+    fn header(&mut self, key: BlockKey, version: u32, state: u32, text_bytes: u32, mark_bytes: u32) {
         put_u32(&mut self.buf, key.br);
         put_u32(&mut self.buf, key.bc);
         put_u32(&mut self.buf, version);
         put_u32(&mut self.buf, state);
         put_u32(&mut self.buf, text_bytes);
-        put_u32(&mut self.buf, 0);
+        put_u32(&mut self.buf, mark_bytes);
         self.count += 1;
     }
 }
@@ -214,6 +239,24 @@ mod tests {
         let mut writer = BlocksWriter::new(1);
         writer.block(BlockKey { br: 0, bc: 0 }, 1, &BlockCells::new());
         assert_eq!(writer.finish().len(), 16 + 24);
+    }
+
+    #[test]
+    fn marks_go_after_the_text() {
+        let icon = CellMark { icon: Some(crate::engine::types::CellIcon { set: "3Arrows".into(), index: 2, hide_value: true }), bar: None };
+        let mut cells = BlockCells::new();
+        cells.set(1, "ab", CellKind::Text, 0, 0);
+        let plain = cells.content_hash();
+        cells.mark(3, icon);
+        assert_ne!(cells.content_hash(), plain);
+        let mut writer = BlocksWriter::new(1);
+        writer.block(BlockKey { br: 0, bc: 0 }, 1, &cells);
+        let bytes = writer.finish();
+        let json = br#"[[3,{"icon":{"set":"3Arrows","index":2,"hideValue":true}}]]"#;
+        assert_eq!(bytes[16 + 20..16 + 24], (json.len() as u32).to_le_bytes());
+        assert!(bytes[bytes.len() - json.len() - 3..].windows(json.len()).any(|w| w == json));
+        cells.clear();
+        assert!(cells.is_empty());
     }
 
     #[test]

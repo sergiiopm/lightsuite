@@ -294,6 +294,16 @@ impl DocumentBackend for CsvStore {
         vec![SheetMeta { id: SHEET_ID, name: self.name.clone(), hidden: false, color: None }]
     }
 
+    fn change_region(&mut self, region: &Region) {
+        let Some(new) = crate::engine::workbook::number_format::Regional::of(region) else { return };
+        let texts = self.read().other_texts(new);
+        if texts.is_empty() {
+            return;
+        }
+        self.shared.data.write().unwrap_or_else(|e| e.into_inner()).view.change_texts(&texts);
+        self.undo.iter_mut().chain(&mut self.redo).for_each(|step| step.change_texts(&texts));
+    }
+
     fn filtered(&self, _sheet: SheetId) -> Option<crate::engine::visible::Filtered> {
         ops::filtered(&self.read())
     }

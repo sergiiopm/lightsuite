@@ -103,21 +103,21 @@ pub fn display<'a>(value: &'a RawValue<'a>, num_fmt: &str) -> Shown<'a> {
             Shown { text: Cow::Borrowed(t.as_ref()), color: None }
         }
         RawValue::Number(n) => {
-            let (text, color) = format_number_es(*n, num_fmt);
+            let (text, color) = format_number(*n, num_fmt);
             Shown { text: Cow::Owned(text), color }
         }
     }
 }
 
-/// Formats a number with an Excel format code in the es locale.
-pub fn format_number_es(value: f64, num_fmt: &str) -> (String, Option<&'static str>) {
+/// Formats a number with an Excel format code, in Spanish and with the marks of the region.
+pub fn format_number(value: f64, num_fmt: &str) -> (String, Option<&'static str>) {
     if is_general(num_fmt) {
         if value.fract() == 0.0 && value.abs() < 1.0e11 {
             return (format!("{}", value as i64), None);
         }
-        return (number_format::general(value, number_format::ES), None);
+        return (number_format::general(value, number_format::region()), None);
     }
-    number_format::of(num_fmt).number(value, number_format::ES)
+    number_format::of(num_fmt).number(value, number_format::region())
 }
 
 pub fn is_general(num_fmt: &str) -> bool {
@@ -227,14 +227,14 @@ mod tests {
 
     #[test]
     fn spanish_number_formats() {
-        assert_eq!(format_number_es(1234.56, "#,##0.00 \"€\"").0, "1.234,56 €");
-        assert_eq!(format_number_es(45702.0, "dd/mm/yyyy").0, "14/02/2025");
-        assert_eq!(format_number_es(0.256, "0.0%").0, "25,6%");
-        assert_eq!(format_number_es(1234.5, "general").0, "1234,5");
-        assert_eq!(format_number_es(1234.5, "General").0, "1234,5");
-        assert_eq!(format_number_es(-3.0, "0.00").0, "-3,00");
-        assert_eq!(format_number_es(1.0 / 3.0, "general").0, "0,333333333");
-        assert_eq!(format_number_es(42.0, "general").0, "42");
+        assert_eq!(format_number(1234.56, "#,##0.00 \"€\"").0, "1.234,56 €");
+        assert_eq!(format_number(45702.0, "dd/mm/yyyy").0, "14/02/2025");
+        assert_eq!(format_number(0.256, "0.0%").0, "25,6%");
+        assert_eq!(format_number(1234.5, "general").0, "1234,5");
+        assert_eq!(format_number(1234.5, "General").0, "1234,5");
+        assert_eq!(format_number(-3.0, "0.00").0, "-3,00");
+        assert_eq!(format_number(1.0 / 3.0, "general").0, "0,333333333");
+        assert_eq!(format_number(42.0, "general").0, "42");
     }
 
     #[test]
@@ -252,16 +252,16 @@ mod tests {
             (0.999_997, "[h]:mm:ss", "24:00:00"),
             (46_000.0 + 11.0 / 24.0, "dd/mm/yyyy h:mm", "09/12/2025 11:00"),
         ] {
-            assert_eq!(format_number_es(value, format).0, shown, "{value} {format}");
+            assert_eq!(format_number(value, format).0, shown, "{value} {format}");
         }
     }
 
     #[test]
     fn number_format_colors() {
-        let (text, color) = format_number_es(-5.0, "0;[Red]-0");
+        let (text, color) = format_number(-5.0, "0;[Red]-0");
         assert_eq!(text, "-5");
         assert_eq!(color, Some("#ff0000"));
-        assert_eq!(format_number_es(5.0, "0;[Red]-0").1, None);
+        assert_eq!(format_number(5.0, "0;[Red]-0").1, None);
     }
 
     #[test]

@@ -354,10 +354,11 @@ impl EngineState {
                 let sheet = options.sheet.unwrap_or_else(|| backend.active_sheet());
                 let base = doc.csv_format().unwrap_or_default();
                 let requested = options.csv.clone().unwrap_or_default();
+                let comma = workbook::number_format::region().decimal == ',';
                 let mut resolved = CsvOptions {
-                    delimiter: requested.delimiter.or(base.delimiter.clone()).or_else(|| Some(";".to_string())),
+                    delimiter: requested.delimiter.or(base.delimiter.clone()).or_else(|| Some(if comma { ";" } else { "," }.to_string())),
                     encoding: requested.encoding.or(base.encoding.clone()).or_else(|| Some("utf-8-bom".to_string())),
-                    decimal: requested.decimal.or(base.decimal.clone()).or_else(|| Some(",".to_string())),
+                    decimal: requested.decimal.or(base.decimal.clone()).or_else(|| Some(if comma { "," } else { "." }.to_string())),
                 };
                 // Without changes the file stays as it was, with its quotes and its zeros.
                 let same = doc.untouched.as_ref().filter(|(from, read)| resolved == base && stamp(from) == Some(*read));
@@ -556,6 +557,32 @@ impl EngineState {
         self.doc(doc)?.backend.get().filter_values(sheet, row, col, limit)
     }
 
+    pub fn cell_rule(&mut self, doc: DocumentId, sheet: SheetId, cell: CellAddress) -> EngineResult<Option<CellRule>> {
+        self.doc_mut(doc)?.backend.get_mut().cell_rule(sheet, cell)
+    }
+
+    pub fn check_rule(&mut self, doc: DocumentId, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Option<RuleBreach>> {
+        self.doc_mut(doc)?.backend.get_mut().check_rule(sheet, cell, input)
+    }
+
+    /// How numbers and dates are shown from now on, in every document.
+    pub fn set_region(&mut self, region: &Region) -> EngineResult<()> {
+        let new = workbook::number_format::Regional::of(region).ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, "No se pudo completar la operación."))?;
+        if new == workbook::number_format::region() {
+            return Ok(());
+        }
+        for doc in self.docs.values_mut() {
+            doc.backend.get_mut().change_region(region);
+        }
+        workbook::number_format::set_region(new);
+        for doc in self.docs.values() {
+            for sheet in doc.backend.get().sheets() {
+                self.emit(EngineEvent::SheetData { doc: doc.id, sheet: sheet.id });
+            }
+        }
+        Ok(())
+    }
+
     pub fn charts(&self, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<ChartSpec>> {
         match &self.doc(doc)?.backend {
             Backend::Workbook(wb) => Ok(wb.charts(sheet)),
@@ -597,6 +624,7 @@ impl EngineState {
             created: outcome.created,
             affected: outcome.affected,
             doubtful: outcome.doubtful.iter().map(ToString::to_string).collect(),
+            as_values: outcome.as_values,
             lost: outcome.lost,
             elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
         };

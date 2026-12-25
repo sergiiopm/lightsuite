@@ -84,9 +84,6 @@ pub(crate) fn used_bounds(ws: &Worksheet) -> Option<Rect> {
     Some(Rect { r0: dim.min_row, c0: dim.min_column, r1: dim.max_row, c1: dim.max_column })
 }
 
-/// For a CSV with a decimal point.
-const POINT: number_format::Regional = number_format::Regional { language: number_format::Language::Es, ..number_format::EN };
-
 impl WorkbookBackend {
     pub(crate) fn sheet_metas(&self) -> Vec<SheetMeta> {
         let model = self.model();
@@ -628,7 +625,7 @@ impl WorkbookBackend {
             (target.newline, open_end) = origin.line_ends();
         }
         let delimiter = char::from(target.delim);
-        let dot_decimal = target.decimal == '.';
+        let decimal = target.decimal;
         let shared = &self.model().workbook.shared_strings;
         let mut writer = EncodedWriter::new(out, target.enc).map_err(write::io)?;
         let mut line = String::new();
@@ -653,9 +650,9 @@ impl WorkbookBackend {
                             continue;
                         }
                     }
-                    let text: Cow<'_, str> = match (&raw, dot_decimal) {
-                        (RawValue::Number(n), true) => {
-                            Cow::Owned(number_format::of(&info.num_fmt).number(*n, POINT).0)
+                    let text: Cow<'_, str> = match &raw {
+                        RawValue::Number(n) if decimal != number_format::region().decimal => {
+                            Cow::Owned(number_format::of(&info.num_fmt).number(*n, number_format::region().with_decimal(decimal)).0)
                         }
                         _ => display::display(&raw, &info.num_fmt).text,
                     };

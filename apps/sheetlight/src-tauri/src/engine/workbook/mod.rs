@@ -24,6 +24,7 @@ mod paste;
 mod queries;
 mod bulk;
 mod read;
+mod rules;
 mod save;
 mod sheets;
 mod shift;
@@ -180,6 +181,8 @@ pub struct WorkbookBackend {
     pub(crate) without_formula: u32,
     /// Cells that are many to move one by one.
     many: usize,
+    /// The data validations and conditional formats of the file.
+    rules: rules::Rules,
 }
 
 static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -278,6 +281,7 @@ impl WorkbookBackend {
             different_results: Vec::new(),
             without_formula: 0,
             many: bulk::MANY,
+            rules: rules::Rules::default(),
         }
     }
 
@@ -314,6 +318,7 @@ impl WorkbookBackend {
         let _ = backend.um.set_selected_sheet(save::active_tab(pkg));
         backend.read_tables(pkg);
         backend.read_pivots(pkg);
+        backend.rules = rules::Rules::of(pkg);
         for (index, file) in &original.auto_filters {
             let Some(ws) = backend.model().workbook.worksheets.get(*index) else { continue };
             let filter = backend.import_filter(ws, file);
@@ -547,6 +552,20 @@ impl DocumentBackend for WorkbookBackend {
 
     fn filter_values(&self, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
         self.filter_values_impl(sheet, row, col, limit)
+    }
+
+    fn cell_rule(&mut self, sheet: SheetId, cell: CellAddress) -> EngineResult<Option<CellRule>> {
+        self.cell_rule_impl(sheet, cell)
+    }
+
+    fn check_rule(&mut self, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Option<RuleBreach>> {
+        self.check_rule_impl(sheet, cell, input)
+    }
+
+    fn change_region(&mut self, region: &Region) {
+        if let Some(new) = number_format::Regional::of(region) {
+            self.change_filter_texts(new);
+        }
     }
 
     fn supports(&self, _op: &EngineOp) -> bool {
