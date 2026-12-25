@@ -7,6 +7,7 @@ import * as core from "@/editor/core";
 import { getLayout, pagination, printPages, type LayoutEngine, type LayoutInfo, type PaginationConfig } from "@/layout";
 import type { DocumentParts, NodeJson } from "@/model/document";
 import * as content from "./content";
+import { exportLayout, type ExportedLayout } from "./export";
 
 interface Harness {
   core: typeof core;
@@ -29,6 +30,7 @@ interface Harness {
   redo(): void;
   print(): Promise<void>;
   endPrint(): void;
+  exportLayout(): ExportedLayout;
 }
 
 const scroller = document.querySelector<HTMLElement>("#scroller")!;
@@ -108,6 +110,7 @@ const page: Harness = {
     document.documentElement.dataset.print = "ready";
   })),
   endPrint: () => {},
+  exportLayout: () => exportLayout(harness.view, harness.layout),
 };
 
 declare global {

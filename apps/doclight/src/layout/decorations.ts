@@ -131,6 +131,17 @@ export function clipDecoration(box: Box, bands: [top: number, bottom: number][],
   into.push(node("gap", box, "dl-clip", `--dl-clip:polygon(${points.join(",")})`));
 }
 
+/** Inline images and nothing else. */
+function isPicture(textblock: PmNode): boolean {
+  let images = 0;
+  for (let index = 0; index < textblock.childCount; index += 1) {
+    const child = textblock.child(index);
+    if (child.type.name === "image" && !child.attrs.anchor) images += 1;
+    else if (!child.type.name.startsWith("bookmark")) return false;
+  }
+  return images > 0;
+}
+
 /** Marks that do not depend on where pages break: objects out of the flow and breaks inside the text. */
 export function staticDecorations(block: PmNode, pos: number): Decoration[] {
   const found: Decoration[] = [];
@@ -138,6 +149,7 @@ export function staticDecorations(block: PmNode, pos: number): Decoration[] {
     Decoration.node(from, from + child.nodeSize, { class: name }, { dl: "static", key: name } satisfies LayoutSpec),
   );
   const visit = (textblock: PmNode, start: number) => {
+    if (isPicture(textblock)) add(start, textblock, "dl-picture");
     textblock.descendants((child, rel) => {
       const from = start + 1 + rel;
       if (child.attrs.anchor) add(from, child, child.attrs.anchor.behind ? "dl-anchored dl-behind" : "dl-anchored");

@@ -2,7 +2,7 @@
 import type { Node as PmNode, Schema } from "@tiptap/pm/model";
 import type { EditorState, PluginKey, Transaction } from "@tiptap/pm/state";
 import { Decoration, type DecorationSet, type EditorView } from "@tiptap/pm/view";
-import type { DocumentParts, NodeJson, Section } from "@/model/document";
+import type { DocumentParts, NodeJson, Section, Settings } from "@/model/document";
 import { columnArea, exclusionElement, exclusionFor, objectArea, type AnchorAttrs, type Exclusion } from "./anchors";
 import { moveBox, type Box, type TableBox } from "./boxes";
 import { Chrome } from "./chrome";
@@ -28,7 +28,13 @@ const MAX_PASSES = 6;
 const FAR_MIN = 400;
 const JUMP_KEYS = /^(?:Home|End|PageUp|PageDown|a|A)$/;
 
+/** Top-level blocks, both ends included. */
+type Range = [from: number, to: number];
 type DescElement = HTMLElement & { pmViewDesc?: { node?: PmNode } };
+
+/** Tracking changes or the language have no effect on pages. */
+const sameSettings = (a: Settings, b: Settings) => a === b ||
+  (a.evenAndOddHeaders === b.evenAndOddHeaders && a.defaultTabStop === b.defaultTabStop && a.compatibilityMode === b.compatibilityMode);
 
 export class LayoutEngine {
   private boxes: Box[] = [];
@@ -52,7 +58,7 @@ export class LayoutEngine {
   private readonly pendingStyle = document.createElement("style");
   private readonly farStyle = document.createElement("style");
   private readonly spaceStyle = document.createElement("style");
-  private far: { from: number; to: number } | null = null;
+  private far: Range[] | null = null;
   private farPause: ReturnType<typeof setTimeout> | undefined;
   private exclusions: (Exclusion & { id: string })[] = [];
   private scheduled = false;
@@ -136,6 +142,12 @@ export class LayoutEngine {
 
   noteTransaction(tr: Transaction): void {
     if (tr.scrolledIntoView && tr.docChanged) this.scrollAfter = true;
+    // Putting the caret in a hidden block makes Chromium look through the whole document for a visible place.
+    if (!this.far || !(tr.selectionSet || tr.docChanged)) return;
+    const { $anchor, $head } = tr.selection;
+    const ends = [$anchor.index(0), $head.index(0)];
+    if (ends.every((index) => this.isNear(index))) return;
+    this.showOnly([...this.far, ...ends.map((index): Range => [index, index + this.exclusions.length])]);
   }
 
   destroy(): void {
@@ -201,15 +213,34 @@ export class LayoutEngine {
     const [first, last] = this.visibleRange();
     const from = this.pages[first]?.placed[0]?.box ?? this.boxes[0];
     const to = this.pages[last]?.placed.at(-1)?.box ?? this.boxes.at(-1)!;
-    const head = selection.$head.index(0);
     // Exclusions are elements too, so leave a margin wider than any page has of them.
-    const low = Math.min(this.topLevelIndex(from.pos), head);
-    const high = Math.max(this.topLevelIndex(to.pos), head) + this.exclusions.length;
-    if (this.far && low >= this.far.from && high <= this.far.to && this.far.to - this.far.from < (high - low) * 2 + 160) return;
-    this.far = { from: low - 30, to: high + 30 };
+    const wanted: Range[] = [
+      [this.topLevelIndex(from.pos), this.topLevelIndex(to.pos) + this.exclusions.length],
+      [selection.$head.index(0), selection.$head.index(0) + this.exclusions.length],
+    ];
+    const size = (ranges: Range[]) => ranges.reduce((sum, [low, high]) => sum + high - low, 0);
+    if (this.far && wanted.every(([low, high]) => this.isNear(low) && this.isNear(high)) && size(this.far) < size(wanted) * 2 + 220) return;
+    this.showOnly(wanted);
+  }
+
+  private isNear(index: number): boolean {
+    return Boolean(this.far?.some(([low, high]) => index >= low && index <= high));
+  }
+
+  /** Hides every block out of these ranges and a margin around them. */
+  private showOnly(ranges: Range[]): void {
+    const merged: Range[] = [];
+    for (const [from, to] of ranges.map(([low, high]): Range => [Math.max(0, low - 30), high + 30]).sort((a, b) => a[0] - b[0])) {
+      const last = merged.at(-1);
+      if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+      else merged.push([from, to]);
+    }
+    this.far = merged;
     if (!this.farStyle.isConnected) this.stage?.append(this.farStyle);
-    this.farStyle.textContent = `.ProseMirror.dl-far>:nth-child(-n+${Math.max(0, this.far.from)}),` +
-      `.ProseMirror.dl-far>:nth-child(n+${this.far.to + 2}){visibility:hidden}`;
+    // `nth-child` counts from 1.
+    const hidden = [`:nth-child(-n+${merged[0][0]})`, ...merged.map(([, to], index) =>
+      `:nth-child(n+${to + 2})${merged[index + 1] ? `:nth-child(-n+${merged[index + 1][0]})` : ""}`)];
+    this.farStyle.textContent = `${hidden.map((selector) => `.ProseMirror.dl-far>${selector}`).join()}{visibility:hidden}`;
     this.view.dom.classList.add("dl-far");
   }
 
@@ -563,7 +594,7 @@ export class LayoutEngine {
     const old = this.parts;
     this.parts = parts;
     if (old.styles !== parts.styles) this.renderSpaces();
-    if (old.styles !== parts.styles || old.numbering !== parts.numbering || old.settings !== parts.settings) this.invalidate();
+    if (old.styles !== parts.styles || old.numbering !== parts.numbering || !sameSettings(old.settings, parts.settings)) this.invalidate();
     else if (old.sections !== parts.sections || old.finalSectionId !== parts.finalSectionId) this.invalidate();
     else if (old.stories !== parts.stories || old.footnotes !== parts.footnotes || old.endnotes !== parts.endnotes || old.media !== parts.media) {
       this.stories.clear();
