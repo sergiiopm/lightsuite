@@ -11,6 +11,7 @@
 //! Whatever Sheetlight does not know is in neither side of the comparison, and stays as it was.
 
 pub mod cells;
+pub mod copied;
 mod grid;
 pub(crate) mod refs;
 pub mod rewrite;

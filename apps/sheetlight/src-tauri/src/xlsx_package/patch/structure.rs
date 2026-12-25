@@ -8,7 +8,7 @@ use crate::xlsx_package::package::{self, ContentTypes, Package, Rel, CONTENT_TYP
 use crate::xlsx_package::{a1, xml};
 
 use super::refs::{Fate, Fates, Part, Shift};
-use super::cells::set_child;
+use super::copied::{Arrived, BroughtRules};
 use super::rewrite::{shift_cols, Edits, Rewriter};
 
 const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -27,14 +27,23 @@ pub struct SheetPlan {
     pub copy: bool,
     /// Rows and columns inserted and deleted since then.
     pub log: Vec<Shift>,
+    /// The rules that cells of other sheets and workbooks brought.
+    pub brought: BroughtRules,
 }
 
-/// Applies the plan. Returns the part of each sheet, in order, and whether anything changed.
+impl SheetPlan {
+    /// Whether some cell is in another place.
+    fn moves(&self) -> bool {
+        self.log.iter().any(|s| !matches!(s.part, Some(Part::Copied(_) | Part::Cleared(..))))
+    }
+}
+
+/// Applies the plan. Returns the part of each sheet, in order, and whether sheets or cells are in
+/// another place.
 pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
     let originals = pkg.worksheets();
-    let same = plan.len() == originals.len()
-        && plan.iter().enumerate().all(|(i, s)| s.source == Some(i) && !s.copy && s.log.is_empty() && s.name == originals[i].0);
-    if same {
+    let moved = plan.len() != originals.len() || !plan.iter().enumerate().all(|(i, s)| s.source == Some(i) && !s.copy && !s.moves() && s.name == originals[i].0);
+    if !moved && plan.iter().all(|s| s.log.is_empty() && s.brought.is_empty()) {
         return (originals.into_iter().map(|(_, path)| path).collect(), false);
     }
 
@@ -96,21 +105,15 @@ pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
     work.drop_unreachable(&dead);
     work.drop_calc_chain(&workbook);
 
-    // Formats and validations of cells that went to another sheet.
-    let taken: Vec<(usize, Taken)> = plan
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.log.iter().any(|s| matches!(s.part, Some(Part::Left(..)))))
-        .flat_map(|(at, s)| {
-            let name = s.source.and_then(|i| originals.get(i)).map_or(s.name.as_str(), |o| o.0.as_str());
-            work.pkg.text(&paths[at]).map(|text| taken_away(&text, name, s, plan, &fates)).unwrap_or_default()
-        })
-        .collect();
-
     // Every sheet with its own parts.
     let mut done: HashSet<String> = HashSet::new();
     for (at, sheet) in plan.iter().enumerate() {
-        let Some(source) = sheet.source else { continue };
+        let Some(source) = sheet.source else {
+            if let Some(new) = Arrived::read(work.pkg, &paths[at], sheet, plan, &fates) {
+                new.write(work.pkg, &paths[at]);
+            }
+            continue;
+        };
         let tables = copied_tables.get(&at).cloned().unwrap_or_default();
         let own_fates;
         let fates = if sheet.copy {
@@ -123,11 +126,10 @@ pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
             &fates
         };
         let rewriter = Rewriter { own: &sheet.log, fates, tables: &tables };
+        let arrived = Arrived::read(work.pkg, &paths[at], sheet, plan, fates);
         work.rewrite_sheet(&paths[at], &rewriter, &mut done);
-    }
-    for (at, taken) in taken {
-        if let Some(text) = work.pkg.text(&paths[at]) {
-            work.pkg.set_text(&paths[at], receive(&text, &taken));
+        if let Some(new) = arrived {
+            new.write(work.pkg, &paths[at]);
         }
     }
     // Parts no sheet owns: chart sheets, pivot caches.
@@ -151,79 +153,7 @@ pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
     let mut ct = ct;
     ct.overrides.retain(|(part, _)| present.contains(&part.to_ascii_lowercase()));
     pkg.set_text(CONTENT_TYPES, ct.write());
-    (paths, true)
-}
-
-/// A conditional format or a validation that some cells took to another sheet.
-enum Taken {
-    Format(String),
-    Validation(String),
-}
-
-/// What the cells that left a sheet took with them, by the position of the sheet where they are.
-/// `text` is the original, and `name` its name then.
-fn taken_away(text: &str, name: &str, sheet: &SheetPlan, plan: &[SheetPlan], fates: &Fates) -> Vec<(usize, Taken)> {
-    let mut out = Vec::new();
-    let elems = xml::elements(text);
-    for e in elems.iter().filter(|e| (e.local() == "conditionalFormatting" && e.depth == 1) || (e.local() == "dataValidation" && e.depth == 2)) {
-        let old: Vec<_> = e.attr("sqref").unwrap_or_default().split_ascii_whitespace().filter_map(a1::parse_range).collect();
-        let mut settled: BTreeMap<u32, Vec<crate::engine::types::CellRange>> = BTreeMap::new();
-        for (to, range) in fates.settled(&old, &sheet.log) {
-            settled.entry(to).or_default().push(range);
-        }
-        for (to, ranges) in settled {
-            let Some(at) = plan.iter().position(|s| s.id == to) else { continue };
-            let first = (ranges[0].r0, ranges[0].c0);
-            let mut edits = Edits::default();
-            for inner in elems.iter().filter(|i| e.contains(i)) {
-                if matches!(inner.local(), "formula" | "formula1" | "formula2") {
-                    let formula = xml::unescape(inner.inner(text));
-                    if let Some(new) = fates.taken_relative(&formula, &old, first, &sheet.log, name, (to, &plan[at].name)) {
-                        edits.push(inner.open_end, inner.close_start, xml::escape(&new));
-                    }
-                } else if inner.local() == "extLst" {
-                    // It is the other half of something of the sheet.
-                    edits.push(inner.start, inner.end, "");
-                }
-            }
-            let cells = ranges.iter().map(|r| a1::format_range(*r)).collect::<Vec<_>>().join(" ");
-            let (start, end) = (e.start, e.end);
-            edits.push(start, e.open_end, xml::set_attr(&text[start..e.open_end], "sqref", &cells));
-            let whole = format!("{}{}", " ".repeat(start), &text[start..end]);
-            let piece = edits.apply(&whole)[start..].to_string();
-            out.push((at, if e.local() == "dataValidation" { Taken::Validation(piece) } else { Taken::Format(piece) }));
-        }
-    }
-    out
-}
-
-/// A sheet with a format or validation that comes from another one.
-fn receive(text: &str, taken: &Taken) -> String {
-    let elems = xml::elements_upto(text, 2);
-    match taken {
-        Taken::Validation(piece) => {
-            let Some(list) = elems.iter().find(|e| e.local() == "dataValidations") else {
-                return set_child(text, "dataValidations", &format!("<dataValidations count=\"1\">{piece}</dataValidations>"));
-            };
-            let count = xml::children(&elems, list).count() + 1;
-            let tag = xml::set_attr(&text[list.start..list.open_end], "count", &count.to_string());
-            set_child(text, "dataValidations", &format!("{tag}{}{piece}</{}>", list.inner(text), list.name))
-        }
-        Taken::Format(piece) => {
-            // Each rule of a sheet has its own priority.
-            let last = elems.iter().filter(|e| e.local() == "cfRule").filter_map(|e| e.attr("priority")?.parse::<u32>().ok()).max().unwrap_or(0);
-            let rules = xml::elements(piece);
-            let mut edits = Edits::default();
-            for (rule, priority) in rules.iter().filter(|e| e.local() == "cfRule").zip(last + 1..) {
-                edits.push(rule.start, rule.open_end, xml::set_attr(&piece[rule.start..rule.open_end], "priority", &priority.to_string()));
-            }
-            let piece = edits.apply(piece);
-            match elems.iter().rfind(|e| e.local() == "conditionalFormatting" && e.depth == 1) {
-                Some(other) => format!("{}{piece}{}", &text[..other.end], &text[other.end..]),
-                None => set_child(text, "conditionalFormatting", &piece),
-            }
-        }
-    }
+    (paths, moved)
 }
 
 /// `(part path, sheetId)` of every `<sheet>`, chart sheets included.

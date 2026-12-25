@@ -38,6 +38,125 @@ pub enum Part {
     /// Nothing moves: a table without totals (all its cells, and whether the first ones are headers)
     /// takes these many rows under it, or columns on its right.
     Grown { table: CellRange, header: bool, rows: u32, cols: u32 },
+    /// Nothing moves: some cells got the conditional formats and validations of others of this sheet.
+    Copied(Copied),
+    /// Nothing moves: some cells lost their conditional formats and, with `true`, their validations.
+    Cleared(CellRange, bool),
+}
+
+/// Cells copied, as many times as they fit in `under`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Copied {
+    pub from: CellRange,
+    pub under: CellRange,
+    /// Filled from the cells beside them, which count from there.
+    pub fill: bool,
+    /// Rows as columns.
+    pub turned: bool,
+    /// Validations too, not only formats.
+    pub all: bool,
+}
+
+/// Where the lines `a..=b` of each `size` ones land between `first` and `last`.
+fn repeated((a, b): (u32, u32), size: u32, anchor: u32, (first, last): (u32, u32), fill: bool) -> Vec<(u32, u32)> {
+    if a == 0 && b + 1 == size {
+        return vec![(first, last)];
+    }
+    // Without the rows that a filter hid, nobody knows which ones these are.
+    if !fill && size > last - first + 1 {
+        return Vec::new();
+    }
+    let (size, low, high) = (i64::from(size), i64::from(first), i64::from(last));
+    let mut at = low - (low - i64::from(anchor)).rem_euclid(size);
+    let mut out = Vec::new();
+    while at <= high {
+        let (start, end) = ((at + i64::from(a)).max(low), (at + i64::from(b)).min(high));
+        if start <= end {
+            out.push((start as u32, end as u32));
+        }
+        at += size;
+    }
+    out
+}
+
+impl Copied {
+    /// The cells that get what these ones had.
+    pub fn images(&self, cells: &[CellRange]) -> Vec<CellRange> {
+        /// More pieces than this are not a rule that anybody could read.
+        const MOST: usize = 5_000;
+        let mut out = Vec::new();
+        for r in cells.iter().filter_map(|r| common(*r, self.from)) {
+            let mut lines = [
+                ((r.r0 - self.from.r0, r.r1 - self.from.r0), self.from.r1 - self.from.r0 + 1),
+                ((r.c0 - self.from.c0, r.c1 - self.from.c0), self.from.c1 - self.from.c0 + 1),
+            ];
+            if self.turned {
+                lines.swap(0, 1);
+            }
+            let anchor = if self.fill { self.from } else { self.under };
+            let rows = repeated(lines[0].0, lines[0].1, anchor.r0, (self.under.r0, self.under.r1), self.fill);
+            let cols = repeated(lines[1].0, lines[1].1, anchor.c0, (self.under.c0, self.under.c1), self.fill);
+            if out.len() + rows.len() * cols.len() > MOST {
+                return Vec::new();
+            }
+            out.extend(rows.iter().flat_map(|(r0, r1)| cols.iter().map(|(c0, c1)| CellRange { r0: *r0, c0: *c0, r1: *r1, c1: *c1 })));
+        }
+        joined(out)
+    }
+
+    /// Whether the cells go to the rule of the ones copied, instead of getting another one like it:
+    /// when they were in it already, or are just under it or over it.
+    pub fn widens(&self, rule: &[CellRange]) -> bool {
+        self.fill
+            || rule.iter().any(|r| common(*r, self.under).is_some())
+            || self.images(rule).iter().any(|i| rule.iter().any(|r| (i.c0, i.c1) == (r.c0, r.c1) && (i.r0 == r.r1 + 1 || i.r1 + 1 == r.r0)))
+    }
+}
+
+/// The cells of a list that are not in `hole`.
+fn outside(cells: &[CellRange], hole: CellRange) -> Vec<CellRange> {
+    let mut out = Vec::new();
+    cells.iter().for_each(|r| without(*r, hole, &mut out));
+    out
+}
+
+/// The cells of a rule after copying or clearing some. `None` for the other changes.
+fn copied_rule(rule: &[CellRange], shift: &Shift, validation: bool) -> Option<Vec<CellRange>> {
+    match shift.part? {
+        Part::Copied(c) if c.all || !validation => {
+            let mut now = outside(rule, c.under);
+            if c.widens(rule) {
+                now.extend(c.images(rule));
+            }
+            Some(joined(now))
+        }
+        Part::Cleared(under, all) if all || !validation => Some(outside(rule, under)),
+        Part::Copied(_) | Part::Cleared(..) => Some(rule.to_vec()),
+        _ => None,
+    }
+}
+
+impl Shift {
+    /// Whether it may change the cells of a rule. Only for the changes that copy or clear.
+    pub fn reaches(&self, rule: &[CellRange]) -> bool {
+        match self.part {
+            Some(Part::Copied(c)) => rule.iter().any(|r| common(*r, c.under).is_some() || common(*r, c.from).is_some()),
+            Some(Part::Cleared(under, _)) => rule.iter().any(|r| common(*r, under).is_some()),
+            _ => true,
+        }
+    }
+}
+
+/// Where a cell of a rule is now, if it has not lost it.
+pub fn shift_rule_cell(cell: (u32, u32), log: &[Shift], validation: bool) -> Option<(u32, u32)> {
+    let mut at = CellRange { r0: cell.0, c0: cell.1, r1: cell.0, c1: cell.1 };
+    for shift in log {
+        at = match shift.part {
+            Some(Part::Copied(Copied { under, all, .. }) | Part::Cleared(under, all)) if all || !validation => common(at, under).is_none().then_some(at)?,
+            _ => *shift_cells(at, std::slice::from_ref(shift)).first()?,
+        };
+    }
+    Some((at.r0, at.c0))
 }
 
 fn inside(r: CellRange, of: CellRange) -> bool {
@@ -49,7 +168,7 @@ fn by(r: CellRange, rows: i32, cols: i32) -> CellRange {
     CellRange { r0: step(r.r0, rows), c0: step(r.c0, cols), r1: step(r.r1, rows), c1: step(r.c1, cols) }
 }
 
-fn common(a: CellRange, b: CellRange) -> Option<CellRange> {
+pub fn common(a: CellRange, b: CellRange) -> Option<CellRange> {
     let r = CellRange { r0: a.r0.max(b.r0), c0: a.c0.max(b.c0), r1: a.r1.min(b.r1), c1: a.c1.min(b.c1) };
     (r.r0 <= r.r1 && r.c0 <= r.c1).then_some(r)
 }
@@ -120,6 +239,7 @@ impl Part {
             }
             Part::Left(from, ..) => trimmed(r, from, false),
             Part::Covered(under) => trimmed(r, under, true),
+            Part::Copied(_) | Part::Cleared(..) => Some(r),
             // What refers to all the rows of data, with or without the headers, refers to the new ones.
             Part::Grown { table, header, rows, .. } => {
                 let all = r.r1 == table.r1 && (r.r0 == table.r0 || (header && r.r0 == table.r0 + 1));
@@ -289,15 +409,41 @@ fn taken_after(r: CellRange, shift: &Shift) -> Option<CellRange> {
     }
 }
 
+/// As `sqref` says them.
+pub fn write_cells(cells: &[CellRange]) -> String {
+    cells.iter().map(|r| a1::format_range(*r)).collect::<Vec<_>>().join(" ")
+}
+
 /// The cells of a conditional format or a validation, which also take what is inserted after them.
-pub fn shift_rule_cells(text: &str, log: &[Shift]) -> Option<String> {
+pub fn shift_rule_cells(text: &str, log: &[Shift], validation: bool) -> Option<String> {
     let mut now = Cow::Borrowed(text);
-    for shift in log {
+    let only_rules = |s: &Shift| matches!(s.part, Some(Part::Copied(_) | Part::Cleared(..)));
+    let mut rest = log;
+    while let Some(shift) = rest.first() {
+        let many = rest.iter().take_while(|s| only_rules(s)).count();
+        if many > 0 {
+            let old: Vec<CellRange> = now.split_ascii_whitespace().filter_map(a1::parse_range).collect();
+            let mut rule = old.clone();
+            for shift in &rest[..many] {
+                if shift.reaches(&rule) {
+                    rule = copied_rule(&rule, shift, validation).unwrap_or(rule);
+                }
+            }
+            if rule.is_empty() {
+                return None;
+            }
+            if rule != old {
+                now = write_cells(&rule).into();
+            }
+            rest = &rest[many..];
+            continue;
+        }
+        rest = &rest[1..];
         let more: Vec<CellRange> = now.split_ascii_whitespace().filter_map(a1::parse_range).filter_map(|r| taken_after(r, shift)).collect();
         let mut moved = shift_sqref(&now, std::slice::from_ref(shift))?;
         if !more.is_empty() {
             let cells: Vec<CellRange> = moved.split_ascii_whitespace().filter_map(a1::parse_range).chain(more).collect();
-            moved = joined(cells).into_iter().map(a1::format_range).collect::<Vec<_>>().join(" ");
+            moved = write_cells(&joined(cells));
         }
         now = moved.into();
     }
@@ -762,22 +908,6 @@ impl Fates {
         self.by_name.is_empty()
     }
 
-    /// Where the cells of a sheet with this log went, in another sheet.
-    pub fn settled(&self, ranges: &[CellRange], log: &[Shift]) -> Vec<(u32, CellRange)> {
-        let mut out = Vec::new();
-        for (at, shift) in log.iter().enumerate() {
-            let Some(Part::Left(from, to, rows, cols)) = shift.part else { continue };
-            let Some((_, there)) = self.homes.get(&to) else { continue };
-            let after: Vec<Shift> = there.iter().filter(|s| s.time > shift.time).copied().collect();
-            for range in ranges.iter().flat_map(|r| shift_cells(*r, &log[..at])).filter_map(|r| common(r, from)) {
-                let range = by(range, rows, cols);
-                out.extend(shift_cells(range, &after).into_iter().map(|r| (to, r)));
-                out.extend(self.settled(&[range], &after));
-            }
-        }
-        out
-    }
-
     /// A formula of a cell that went to the sheet `to` and its place there: what it had in its sheet
     /// is now in another one.
     pub fn taken(&self, formula: &str, from: &str, to: &str) -> String {
@@ -792,23 +922,6 @@ impl Fates {
             _ => Rewrite::Keep,
         });
         own.unwrap_or(formula)
-    }
-
-    /// Where a cell is now, if it went to the sheet `to`.
-    fn landed(&self, cell: (u32, u32), log: &[Shift], to: u32) -> Option<(u32, u32)> {
-        let one = CellRange { r0: cell.0, c0: cell.1, r1: cell.0, c1: cell.1 };
-        self.settled(&[one], log).into_iter().find(|(sheet, _)| *sheet == to).map(|(_, r)| (r.r0, r.c0))
-    }
-
-    /// The formula of a format or validation of `old` cells, for the ones that are now in the sheet
-    /// `to`, of which the first is `new`.
-    pub fn taken_relative(&self, formula: &str, old: &[CellRange], new: (u32, u32), log: &[Shift], from: &str, to: (u32, &str)) -> Option<String> {
-        let base = old.first()?;
-        let mut cells = old.iter().flat_map(|r| (r.r0..=r.r1).flat_map(|row| (r.c0..=r.c1).map(move |col| (row, col)))).take(10_000);
-        let (seen, there) = cells.find_map(|cell| Some((cell, self.landed(cell, log, to.0)?)))?;
-        let step = |a: u32, b: u32| i64::from(b) - i64::from(a);
-        let formula = translate(formula, step(base.r0, seen.0), step(base.c0, seen.1));
-        Some(translate(&self.taken(&formula, from, to.1), step(there.0, new.0), step(there.1, new.1)))
     }
 
     /// What a reference is after a log, and the sheet it is in when it is another one.
@@ -1040,7 +1153,6 @@ mod tests {
         fates.insert("Datos", Fate { log: log.to_vec(), ..Fate::default() });
         fates.home(2, "Otra hoja", &there);
         assert_eq!(fates.rewrite("Datos!$A$3+Datos!A4", &[]).as_deref(), Some("'Otra hoja'!$B$4+Datos!A9"));
-        assert_eq!(fates.settled(&[CellRange { r0: 0, r1: 4, ..gone }], &log), [(2, CellRange { r0: 3, c0: 1, r1: 3, c1: 1 })]);
     }
 
     fn rows(insert: bool, index: u32, count: u32) -> Vec<Shift> {
@@ -1141,8 +1253,46 @@ mod tests {
             ("A2:C4", Shift { part: Some(Part::Band(2, 2)), ..Shift::new(Axis::Col, false, 0, 1) }, "A2:C2 A3:B3 A4:C4"),
         ] {
             let set = |text: &str| { let mut list: Vec<String> = text.split(' ').map(str::to_string).collect(); list.sort(); list };
-            assert_eq!(set(&shift_rule_cells(before, &[shift]).unwrap_or_default()), set(want), "{before} {shift:?}");
+            assert_eq!(set(&shift_rule_cells(before, &[shift], false).unwrap_or_default()), set(want), "{before} {shift:?}");
         }
+    }
+
+    #[test]
+    fn rules_of_copied_cells() {
+        // Measured in Excel, with `A1:A5` in a rule and other cells copied, filled and cleared.
+        let r = |text: &str| a1::parse_range(text).unwrap();
+        let copy = |from: &str, under: &str| Copied { from: r(from), under: r(under), fill: false, turned: false, all: true };
+        let fill = |from: &str, under: &str| Copied { fill: true, ..copy(from, under) };
+        for (shift, itself, another) in [
+            (copy("A1:B5", "G1:H5"), "A1:A5", "G1:G5"),
+            (copy("A2:B3", "G1:H4"), "A1:A5", "G1:G4"),
+            (copy("A2:B3", "G1:J4"), "A1:A5", "G1:G4 I1:I4"),
+            (copy("A4:A7", "G1:G8"), "A1:A5", "G1:G2 G5:G6"),
+            (copy("F1:F3", "A2:A4"), "A1 A5", ""),
+            (copy("A1:B5", "A6:B10"), "A1:A10", ""),
+            (copy("A2:A3", "A6:A7"), "A1:A7", ""),
+            (copy("A1:A5", "A3:A7"), "A1:A7", ""),
+            (copy("A1:B5", "A7:B11"), "A1:A5", "A7:A11"),
+            (copy("A1:A5", "B1:B5"), "A1:A5", "B1:B5"),
+            (Copied { turned: true, ..copy("A1:B3", "G1:I2") }, "A1:A5", "G1:I1"),
+            (fill("A5:B5", "A6:B7"), "A1:A7", ""),
+            (fill("A2:B2", "A3:B3"), "A1:A5", ""),
+            (fill("A3", "B3:F3"), "A1:A5 B3:F3", ""),
+            (fill("F1:F3", "A1:A3"), "A4:A5", ""),
+        ] {
+            let log = [Shift::of(Part::Copied(shift))];
+            assert_eq!(shift_rule_cells("A1:A5", &log, false).as_deref(), Some(itself), "{shift:?}");
+            let rule = [r("A1:A5")];
+            let new = if shift.widens(&rule) { String::new() } else { write_cells(&shift.images(&rule)) };
+            assert_eq!(new, another, "{shift:?}");
+        }
+        // One in two of the cells it is filled from.
+        assert_eq!(shift_rule_cells("D1:D9", &[Shift::of(Part::Copied(fill("D9:D10", "D11:D12")))], true).as_deref(), Some("D1:D9 D11"));
+        assert_eq!(shift_rule_cells("D9", &[Shift::of(Part::Copied(fill("D8:D9", "D4:D7")))], true).as_deref(), Some("D9 D5 D7"));
+        let cleared = |all: bool| [Shift::of(Part::Cleared(r("A2:B3"), all))];
+        assert_eq!(shift_rule_cells("A1:A5", &cleared(false), false).as_deref(), Some("A1 A4:A5"));
+        assert_eq!(shift_rule_cells("A1:A5", &cleared(false), true).as_deref(), Some("A1:A5"));
+        assert_eq!(shift_rule_cells("A2:A3", &cleared(true), true), None);
     }
 
     #[test]
@@ -1157,7 +1307,7 @@ mod tests {
             ("B2:C4", cells(Axis::Row, 4, 2, 1, 1), "B2:C4 B5:B6"), ("B2:C4", cells(Axis::Row, 4, 2, 0, 3), "B2:C6"),
             ("B2:B4", cells(Axis::Col, 2, 1, 1, 1), "B2:B4 C2"), ("B2:C4", cells(Axis::Col, 3, 1, 1, 1), "B2:C4 D2"),
         ] {
-            assert_eq!(shift_rule_cells(before, &[shift]).as_deref(), Some(want), "{before} {shift:?}");
+            assert_eq!(shift_rule_cells(before, &[shift], true).as_deref(), Some(want), "{before} {shift:?}");
         }
     }
 

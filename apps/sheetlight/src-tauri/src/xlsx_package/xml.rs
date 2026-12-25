@@ -258,14 +258,21 @@ pub fn root<'a>(elems: &[Elem<'a>]) -> Option<Elem<'a>> {
     elems.iter().find(|e| e.depth == 0).copied()
 }
 
+/// What is inside `parent`, of a list in document order.
+pub fn within<'a, 'b>(elems: &'b [Elem<'a>], parent: &Elem<'a>) -> &'b [Elem<'a>] {
+    let first = elems.partition_point(|e| e.start <= parent.start);
+    let count = elems[first..].partition_point(|e| e.start < parent.end);
+    &elems[first..first + count]
+}
+
 /// Direct children of `parent`.
 pub fn children<'a, 'b>(elems: &'b [Elem<'a>], parent: &'b Elem<'a>) -> impl Iterator<Item = &'b Elem<'a>> + 'b {
-    elems.iter().filter(move |e| e.depth == parent.depth + 1 && parent.contains(e) && e.start != parent.start)
+    within(elems, parent).iter().filter(move |e| e.depth == parent.depth + 1)
 }
 
 /// Descendants of `parent` with local name `name`.
 pub fn descendants<'a, 'b>(elems: &'b [Elem<'a>], parent: &'b Elem<'a>, name: &'b str) -> impl Iterator<Item = &'b Elem<'a>> + 'b {
-    elems.iter().filter(move |e| e.depth > parent.depth && parent.contains(e) && e.local() == name)
+    within(elems, parent).iter().filter(move |e| e.local() == name)
 }
 
 /// Text content of the first descendant named `name` (e.g. `<xdr:col>3</xdr:col>`).
