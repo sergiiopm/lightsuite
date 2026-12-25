@@ -37,6 +37,8 @@ pub struct Document {
     tab: f64,
     /// Up to Word 2010 the text of a table is in line with that around it, and since then its edge is.
     outdent: bool,
+    /// Of the program, for the titles that Office writes on its own.
+    pub language: String,
     whole: OnceCell<String>,
     styles: OnceCell<String>,
     numbering: OnceCell<String>,
@@ -55,6 +57,7 @@ impl Document {
             map: color_map(&settings),
             tab: tab_stop(&settings),
             outdent: mode(&settings) < 15,
+            language: "en".into(),
             whole: OnceCell::new(),
             styles: OnceCell::new(),
             numbering: OnceCell::new(),
@@ -77,6 +80,7 @@ impl Document {
             host,
             tab: self.tab,
             outdent: self.outdent,
+            language: &self.language,
             types: &|| self.whole.get_or_init(|| host.text(&self.main).unwrap_or_default()),
             styles: &|| styles.get_or_init(|| read(self.part(host, &self.styles, "styles"))).as_ref(),
             numbering: &|| numbering.get_or_init(|| read(self.part(host, &self.numbering, "numbering"))).as_ref(),
@@ -84,6 +88,7 @@ impl Document {
         let maps = [(&map, map.root()?)];
         let canvas = Canvas::new(&page, Src { doc: &theme, part: &self.theme_part }, Palette::new(&theme, &maps), prefix.into());
         let (html, w, h) = drawn(&page, &canvas, Src { doc: &doc, part }, doc.elements(0).next()?)?;
+        canvas.look_over(Src { doc: &doc, part }, 0);
         let lacks = canvas.lacks();
         Some(Object { html, width: w / PX, height: h / PX, lacks })
     }
@@ -141,6 +146,7 @@ struct Page<'a> {
     host: &'a dyn Host,
     tab: f64,
     outdent: bool,
+    language: &'a str,
     /// The text of the document, read only when an object needs something of another.
     types: &'a dyn Fn() -> &'a str,
     styles: &'a dyn Fn() -> Option<&'a Doc<'a>>,
@@ -165,6 +171,9 @@ impl Host for Page<'_> {
     }
     fn link(&self, part: &str, rel: &str, action: Option<&str>) -> Option<String> {
         self.host.link(part, rel, action)
+    }
+    fn language(&self) -> &str {
+        self.language
     }
     fn framed(&self) -> bool {
         true

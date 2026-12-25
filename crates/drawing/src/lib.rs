@@ -23,6 +23,7 @@ pub mod metafile;
 mod numbers;
 pub mod paint;
 pub mod place;
+mod simpler;
 pub mod text;
 mod warp;
 pub mod word;
