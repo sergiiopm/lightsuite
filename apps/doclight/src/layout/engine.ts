@@ -7,13 +7,14 @@ import { MIN_STRIP, columnArea, exclusionElement, exclusionFor, objectArea, type
 import { moveBox, type Box, type TableBox } from "./boxes";
 import { Chrome } from "./chrome";
 import {
-  breakDecorations, clipDecoration, columnDecoration, difference, insetDecoration, narrowDecoration, specOf, type LayoutSpec, type Wanted,
+  breakDecorations, clipDecoration, columnDecoration, difference, insetDecoration, markDecoration, narrowDecoration, specOf, type LayoutSpec, type Wanted,
 } from "./decorations";
 import {
   PX_PER_TWIP, formatPageNumber, pageGeometry, resolveStory, storyVariant, type PageGeometry, type StoryKind, type Variant,
 } from "./geometry";
 import { Measurer, blockElement, flatten, onlyTextDiffers, type FlatBlock, type LineGap } from "./measure";
-import { placeEndnotes } from "./endnotes";
+import { endnotesOf, placeEndnotes } from "./endnotes";
+import { beneathText, endnotesBySection, numberNotes, type NoteRef } from "./note-numbers";
 import { floatingOf, wrapOutline, wrapSide } from "./floating";
 import { flowDecorations, outlineSpan, slotsAround, type FlowStyle } from "./flow";
 import { firstBaseline, flowBottom, flowTop } from "./frames";
@@ -37,7 +38,8 @@ type DescElement = HTMLElement & { pmViewDesc?: { node?: PmNode } };
 
 /** Tracking changes or the language have no effect on pages. */
 const sameSettings = (a: Settings, b: Settings) => a === b ||
-  (a.evenAndOddHeaders === b.evenAndOddHeaders && a.defaultTabStop === b.defaultTabStop && a.compatibilityMode === b.compatibilityMode);
+  (a.evenAndOddHeaders === b.evenAndOddHeaders && a.defaultTabStop === b.defaultTabStop && a.compatibilityMode === b.compatibilityMode &&
+    a.endnotes?.position === b.endnotes?.position);
 
 export class LayoutEngine {
   private boxes: Box[] = [];
@@ -53,7 +55,14 @@ export class LayoutEngine {
   private parts: DocumentParts;
   private noteLabels = { footnote: new Map<string, string>(), endnote: new Map<string, string>() };
   /** In reading order. */
-  private endnotes: string[] = [];
+  private noteRefs: (NoteRef & { pos: number })[] = [];
+  private readonly noteOf = new Map<string, NoteRef>();
+  /** Endnotes after each section. */
+  private endnotes: string[][] = [];
+  private notesByPage = false;
+  private renumbering = false;
+  /** The endnotes changed, and may go pages after their references. */
+  private endnotesMoved = false;
   private readonly measurer: Measurer;
   private readonly stories: Stories;
   private readonly chrome: Chrome;
@@ -126,7 +135,7 @@ export class LayoutEngine {
       pages: () => this.pages,
       pageTop: (index) => this.tops[index] ?? 0,
       story: (page, kind) => this.storyFor(page, kind),
-      note: (kind, page, slice) => this.noteFor(kind, page, slice),
+      note: (kind, _page, slice) => this.noteFor(kind, slice),
       noteSeparator: () => this.stories.noteSeparator(),
       tableElement: (box) => this.elementOf(box) as HTMLTableElement | null,
       revision: () => this.revision,
@@ -410,7 +419,7 @@ export class LayoutEngine {
       top: this.tops[page - 1], left: layout.x, width: geometry.width, height: geometry.height,
       bodyTop: layout.bodyTop, bodyBottom: layout.bodyBottom, regions: regions.length,
       notes: layout.notes.map(({ id, from, to }) => ({ id, from, to })),
-      endnotes: (layout.endnotes?.slices ?? []).map(({ id, from, to }) => ({ id, from, to })),
+      endnotes: endnotesOf(layout).flatMap(({ slices }) => slices).map(({ id, from, to }) => ({ id, from, to })),
       from: first ? this.startPos(layout) : -1, to: last ? last.pos + last.node.nodeSize : -1,
     };
   }
@@ -506,7 +515,7 @@ export class LayoutEngine {
   }
 
   private slicesOf(page: PageLayout, kind: NoteKind): readonly { id: string; from: number; to: number; height: number }[] {
-    return kind === "footnote" ? page.notes : page.endnotes?.slices ?? [];
+    return kind === "footnote" ? page.notes : endnotesOf(page).flatMap((group) => group.slices);
   }
 
   private placeNoteEditor(): void {
@@ -519,11 +528,14 @@ export class LayoutEngine {
     const at = slices.findIndex((slice) => slice.id === id);
     const sides = `position:absolute;left:${geometry.left}px;width:${geometry.contentWidth}px;pointer-events:auto;user-select:text;`;
     if (at < 0) return;
-    if (kind === "footnote") {
+    if (kind === "footnote" && page.notesTop !== null) {
+      const above = slices.slice(0, at).reduce((sum, slice) => sum + slice.height, 0);
+      host.style.cssText = `${sides}top:${page.notesTop + above}px;min-height:${slices[at].height}px`;
+    } else if (kind === "footnote") {
       const below = slices.slice(at + 1).reduce((sum, slice) => sum + slice.height, 0);
       host.style.cssText = `${sides}bottom:${geometry.height - page.bodyBottom + below}px;min-height:${slices[at].height}px`;
     } else {
-      const slice = page.endnotes!.slices[at];
+      const slice = endnotesOf(page).flatMap((group) => group.slices)[at];
       host.style.cssText = `${sides}top:${slice.y}px;min-height:${slice.height}px`;
     }
     for (const box of host.parentElement?.querySelectorAll<HTMLElement>(".dl-note-slice") ?? []) {
@@ -570,39 +582,75 @@ export class LayoutEngine {
   private noteDoc(kind: NoteKind, id: string): NodeJson | undefined {
     return (kind === "footnote" ? this.parts.footnotes : this.parts.endnotes)[id];
   }
-  private noteFor(kind: NoteKind, page: PageLayout, slice: { id: string; from: number }): HTMLElement | null {
+  private noteFor(kind: NoteKind, slice: { id: string; from: number }): HTMLElement | null {
     const doc = this.noteDoc(kind, slice.id);
     if (!doc) return null;
-    const context: StoryContext = { kind, id: slice.id, label: this.noteLabels[kind].get(slice.id) ?? "" };
-    const entry = this.stories.get(doc, context, page.geometry.contentWidth);
+    const ref = this.noteOf.get(`${kind}|${slice.id}`);
+    const context: StoryContext = { kind, id: slice.id, label: this.noteLabels[kind].get(slice.id) ?? "", custom: Boolean(ref?.custom) };
+    const entry = this.stories.get(doc, context, this.noteWidth(ref));
     const element = entry.element.cloneNode(true) as HTMLElement;
     element.style.top = `${-(slice.from > 0 ? (entry.lines?.[slice.from - 1] ?? 0) : 0)}px`;
     return element;
   }
 
-  private countNotes(): void {
-    const labels = { footnote: new Map<string, string>(), endnote: new Map<string, string>() };
-    const count = { footnote: 0, endnote: 0 };
-    const endnotes: string[] = [];
+  /** Finds the notes and numbers them. Returns the blocks where a mark got another width, measured again. */
+  private countNotes(): { from: number; to: number } | null {
+    const refs: typeof this.noteRefs = [];
+    let section = 0;
     for (const box of this.boxes) {
-      if (!box.notes.length && !box.endnotes.length) continue;
-      box.node.descendants((node) => {
-        const kind = node.type.name === "footnoteRef" ? "footnote" : node.type.name === "endnoteRef" ? "endnote" : null;
-        if (!kind) return;
-        const id = String(node.attrs.noteId);
-        const mark = node.attrs.customMark as string | null;
-        labels[kind].set(id, mark ?? formatPageNumber((count[kind] += 1), kind === "endnote" ? "lowerRoman" : "decimal"));
-        if (kind === "endnote") endnotes.push(id);
-      });
+      if (box.notes.length || box.endnotes.length) {
+        box.node.descendants((node, rel) => {
+          const kind = node.type.name === "footnoteRef" ? "footnote" : node.type.name === "endnoteRef" ? "endnote" : null;
+          if (kind) refs.push({ id: String(node.attrs.noteId), kind, section, custom: node.attrs.customMark as string | null, pos: box.pos + 1 + rel });
+        });
+      }
+      if (box.sectionEnd) section = Math.min(section + 1, this.sections.length - 1);
     }
-    // Pages already drawn may show a number that changed.
-    const same = (kind: NoteKind) => [...labels[kind]].every(([id, label]) => (this.noteLabels[kind].get(id) ?? label) === label);
-    if (!same("footnote") || !same("endnote")) this.revision += 1;
-    this.noteLabels = labels;
+    this.noteRefs = refs;
+    this.noteOf.clear();
+    for (const ref of refs) this.noteOf.set(`${ref.kind}|${ref.id}`, ref);
+    const endnotes = endnotesBySection(refs, this.sections, this.parts.settings.endnotes?.position === "sectEnd");
+    if (endnotes.length > 1 && JSON.stringify(endnotes) !== JSON.stringify(this.endnotes)) this.endnotesMoved = true;
     this.endnotes = endnotes;
+    return this.markNotes();
   }
 
-  // ---------------------------------------------------------------- scheduling
+  private markNotes(): { from: number; to: number } | null {
+    const { noteRefs: refs } = this;
+    const pages = new Map<string, number>();
+    if (this.notesByPage) this.pages.forEach((page, index) => page.notes.forEach(({ id, from }) => from || pages.set(id, index)));
+    const { labels, plain, byPage } = numberNotes(refs, this.sections, (id) => pages.get(id));
+    this.notesByPage = byPage;
+    const next = { footnote: new Map<string, string>(), endnote: new Map<string, string>() };
+    const wanted: Wanted[] = [];
+    const narrow = (label: string) => (/^\d+$/.test(label) ? "0".repeat(label.length) : label);
+    const wider: number[] = [];
+    refs.forEach(({ id, kind, pos }, index) => {
+      const label = labels[index];
+      const old = this.noteLabels[kind].get(id);
+      next[kind].set(id, label);
+      if (label !== plain[index]) wanted.push(markDecoration(pos, label));
+      // Pages already drawn may show a number that changed.
+      if (old !== undefined && old !== label) this.revision += 1;
+      if (narrow(label) !== narrow(old ?? plain[index])) wider.push(this.boxAt(pos));
+    });
+    this.noteLabels = next;
+    const { add, remove } = difference(this.set, wanted, 0, this.view.state.doc.content.size, "mark");
+    if (add.length || remove.length) this.dispatch(add, remove);
+    const blocks = [...new Set(wider)].filter((index) => index >= 0);
+    if (!blocks.length) return null;
+    for (const index of blocks) this.remeasure(index, index);
+    return { from: Math.min(...blocks), to: Math.max(...blocks) + 1 };
+  }
+
+  private noteInfo(kind: NoteKind, id: string) {
+    const doc = this.noteDoc(kind, id);
+    const ref = this.noteOf.get(`${kind}|${id}`);
+    return doc ? this.stories.note(kind, doc, id, this.noteLabels[kind].get(id) ?? "", Boolean(ref?.custom), this.noteWidth(ref)) : null;
+  }
+  private noteWidth(ref: NoteRef | undefined): number {
+    return (this.geometries[ref?.section ?? 0] ?? this.geometries[0]).contentWidth;
+  }
 
   private schedule(): void {
     if (this.scheduled || this.destroyed) return;
@@ -716,6 +764,9 @@ export class LayoutEngine {
     this.tops = [];
     this.exclusions = [];
     this.endnotes = [];
+    this.noteRefs = [];
+    this.noteLabels = { footnote: new Map(), endnote: new Map() };
+    this.revision += 1;
     const remove = this.set.find(undefined, undefined, (spec) => spec.dl !== "static");
     this.collectSections();
     const add = this.uniform ? [] : this.insets();
@@ -811,11 +862,11 @@ export class LayoutEngine {
     const after = boxes[to];
     if (after) this.refreshLead(after);
     if (from > 0) this.refreshLead(boxes[from - 1]);
-    if (removed.concat(fresh).some((box) => box.notes.length || box.endnotes.length)) this.countNotes();
+    const marks = removed.concat(fresh).some((box) => box.notes.length || box.endnotes.length) ? this.countNotes() : null;
     const { dirty } = this;
     this.dirty = null;
     if (dirty) this.remeasure(Math.min(dirty.from, from), Math.max(dirty.to, to));
-    return { from: Math.max(0, from - 1), to };
+    return { from: Math.max(0, Math.min(from - 1, marks?.from ?? from)), to: Math.max(to, marks?.to ?? to) };
   }
 
   private fixInsets(index: number, added: FlatBlock[]): void {
@@ -1011,8 +1062,8 @@ export class LayoutEngine {
         // Blocks without an element cannot be laid out; do not wait for them.
         this.total = this.boxes.length;
       }
-      if (fresh.some((box) => box.notes.length || box.endnotes.length)) this.countNotes();
-      this.layoutFrom(Math.max(0, from - 1), this.boxes.length);
+      const marks = fresh.some((box) => box.notes.length || box.endnotes.length) ? this.countNotes() : null;
+      this.layoutFrom(Math.max(0, Math.min(from - 1, marks?.from ?? from)), this.boxes.length);
       size = 80;
     } while (this.boxes.length < this.total && performance.now() - started < CHUNK_MS && !sync);
     if (this.boxes.length >= this.total) this.reveal(Infinity);
@@ -1044,10 +1095,10 @@ export class LayoutEngine {
       geometries: this.geometries,
       evenAndOdd: this.parts.settings.evenAndOddHeaders,
       storyHeight: (section, kind, variant) => this.storyHeight(section, kind, variant),
-      note: (id) => {
-        const doc = this.noteDoc("footnote", id);
-        return doc ? this.stories.note("footnote", doc, id, this.noteLabels.footnote.get(id) ?? "", this.geometries[0].contentWidth) : null;
-      },
+      note: (id) => this.noteInfo("footnote", id),
+      endnote: (id) => this.noteInfo("endnote", id),
+      sectionNotes: (section) => (section < this.sections.length - 1 ? (this.endnotes[section] ?? []) : []),
+      notesBeneath: (section) => beneathText(this.sections[section]),
       noteSeparator: this.boxes.some((box) => box.notes.length || box.endnotes.length) ? this.stories.noteSeparator() : 0,
       pageGap: this.options.pageGap ?? 24,
       snap: (value) => Math.round(value * 64 * ratio) / (64 * ratio),
@@ -1061,8 +1112,10 @@ export class LayoutEngine {
   }
 
   /** Lays out again from the page before block `from`, until the pages repeat after block `to`. */
-  private layoutFrom(from: number, to: number): void {
+  private layoutFrom(from: number, until: number): void {
     const { boxes } = this;
+    const to = this.endnotesMoved ? boxes.length : until;
+    this.endnotesMoved = false;
     const env = this.env();
     const old = this.pages.filter((page) => !page.tail);
     for (const page of old) page.endnotes = null;
@@ -1106,17 +1159,27 @@ export class LayoutEngine {
       start = next;
     }
     const last = resumedAt < 0 ? pages.length - 1 : resumedAt - 1;
-    if (this.endnotes.length && boxes.length === this.total) {
-      const width = this.geometries[0].contentWidth;
-      placeEndnotes(pages, this.endnotes, (id) => {
-        const doc = this.noteDoc("endnote", id);
-        return doc ? this.stories.note("endnote", doc, id, this.noteLabels.endnote.get(id) ?? "", width) : null;
-      }, env.noteSeparator, boxes.at(-1)?.after ?? 0, env);
-    }
+    const ending = this.endnotes.at(-1) ?? [];
+    if (ending.length && boxes.length === this.total) placeEndnotes(pages, ending, env.endnote, env.noteSeparator, boxes.at(-1)?.after ?? 0, env);
     this.pages = pages;
     this.refreshTops(first);
     this.applyBreaks(first, last);
     if (this.exclusions.length || boxes.some((box) => box.anchors.length || box.frame)) this.placeObjects(first, last);
+    if (this.notesByPage && !this.renumbering) this.renumber();
+  }
+
+  /** Numbers that start again in each page wait for the pages, and their width can move the text. */
+  private renumber(): void {
+    this.renumbering = true;
+    try {
+      for (let pass = 0; pass < 3; pass += 1) {
+        const range = this.markNotes();
+        if (!range) return;
+        this.layoutFrom(range.from, range.to);
+      }
+    } finally {
+      this.renumbering = false;
+    }
   }
 
   private lastPageBefore(index: number): number {
@@ -1729,7 +1792,7 @@ export class LayoutEngine {
       page.placed.map((placed) => [placed.box.index, Math.round(placed.x), Math.round(placed.y * 4) / 4]),
       page.breaks.map((brk) => [brk.at, brk.line, brk.row, Math.round(brk.gap * 4) / 4]),
       page.notes.map((slice) => [slice.id, slice.from, slice.to]),
-      page.endnotes?.slices.map((slice) => [slice.id, slice.from, slice.to, Math.round(slice.y * 4) / 4]) ?? null,
+      endnotesOf(page).flatMap(({ slices }) => slices.map((slice) => [slice.id, slice.from, slice.to, Math.round(slice.y * 4) / 4])),
     ]));
     return signature;
   }

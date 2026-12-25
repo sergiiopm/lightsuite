@@ -13,6 +13,8 @@ export interface StoryContext {
   id: string;
   /** Number or symbol of a note. */
   label?: string;
+  /** The mark was chosen for this note. */
+  custom?: boolean;
 }
 /** Draws a story. The default serializes the document with the editor's schema. */
 export type StoryRenderer = (doc: NodeJson, context: StoryContext) => HTMLElement;
@@ -91,7 +93,8 @@ export class Stories {
         let mark: Element | null = first.querySelector("[title=noteNumber]");
         while (mark && mark.parentElement !== first) mark = mark.parentElement;
         if (mark) mark.replaceWith(label);
-        else first.prepend(label);
+        // A note with a mark of its own has it as text.
+        else if (!context.custom || !first.textContent?.trimStart().startsWith(context.label ?? "")) first.prepend(label);
       } else if (context.label) {
         first?.querySelectorAll(".dl-note-ref").forEach((ref) => ref.setAttribute("data-mark", context.label!));
       }
@@ -170,8 +173,8 @@ export class Stories {
     if (element.querySelector(".dl-exclusion")) layoutTabs(element);
   }
 
-  note(kind: "footnote" | "endnote", doc: NodeJson, id: string, label: string, width: number): NoteInfo {
-    return { lines: this.get(doc, { kind, id, label }, width).lines ?? [] };
+  note(kind: "footnote" | "endnote", doc: NodeJson, id: string, label: string, custom: boolean, width: number): NoteInfo {
+    return { lines: this.get(doc, { kind, id, label, custom }, width).lines ?? [] };
   }
 
   private lines(element: HTMLElement, height: number): number[] {

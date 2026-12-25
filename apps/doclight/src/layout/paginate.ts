@@ -5,7 +5,7 @@
  */
 import type { Section } from "@/model/document";
 import type { Box, Cell, TableBox } from "./boxes";
-import type { PlacedEndnotes } from "./endnotes";
+import { fillEndnotes, type NoteCursor, type PlacedEndnotes } from "./endnotes";
 import { fill, headerHeightOf, topSpace, type Cursor, type FillResult, type RawBreak, type TopSpace } from "./fill";
 import { storyVariant, type PageGeometry, type Variant } from "./geometry";
 import { NoteRoom, type NoteLookup, type NoteSlice } from "./notes";
@@ -26,6 +26,8 @@ export interface PageStart {
   /** What the previous page left to be moved here. */
   pending: Pending | null;
   blank?: boolean;
+  /** The section before has endnotes left, which go first. `section` is still that one. */
+  sectionNotes?: NoteCursor;
 }
 
 /** A break waiting for the place where its content goes on. */
@@ -90,6 +92,10 @@ export interface PageLayout {
   breaks: Break[];
   notes: NoteSlice[];
   endnotes: PlacedEndnotes | null;
+  /** Endnotes after a section that ends here. */
+  sectionNotes: PlacedEndnotes[];
+  /** Top of the footnotes when they go right under the text. */
+  notesTop: number | null;
   /** Added after the text for the endnotes. */
   tail?: boolean;
   /** Offset from the left of the widest page to the text of this one. */
@@ -103,6 +109,10 @@ export interface LayoutEnv {
   /** Height of header or footer content for a section and variant. */
   storyHeight(section: number, kind: "header" | "footer", variant: Variant): number;
   note: NoteLookup;
+  endnote: NoteLookup;
+  /** Endnotes to place after a section that is not the last one. */
+  sectionNotes(section: number): readonly string[];
+  notesBeneath(section: number): boolean;
   noteSeparator: number;
   pageGap: number;
   /** Rounds a place on the page to what the browser can represent. */
@@ -169,7 +179,7 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
   const pitch = pagePitch(geometry, env.pageGap);
   const page: PageLayout = {
     start, section, number: start.number, variant, geometry, bodyTop: area.top, bodyBottom: area.bottom,
-    blank: Boolean(start.blank), regions: [], placed: [], breaks: [], notes: [], endnotes: null, x: 0,
+    blank: Boolean(start.blank), regions: [], placed: [], breaks: [], notes: [], endnotes: null, sectionNotes: [], notesTop: null, x: 0,
   };
   const follow = (extra: Partial<PageStart>): PageStart => ({
     box: null, carry: [], section, sectionPage: start.sectionPage + 1, number: start.number + 1, top: "none",
@@ -190,6 +200,11 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
   let shift = NO_SHIFT;
   /** The browser already puts the next block in its place. */
   let natural = false;
+
+  if (start.sectionNotes && cursor) {
+    const result = afterSection(area.top, start.sectionNotes);
+    if (result) return result;
+  }
 
   while (cursor) {
     const { columns } = env.geometries[section];
@@ -260,44 +275,68 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
     cursor = last.next;
     if (!cursor) break;
     if (last.reason === "section") {
-      const next = env.sections[section + 1];
-      const samePaper = next && env.geometries[section + 1].width === geometry.width &&
-        env.geometries[section + 1].height === geometry.height;
-      section = Math.min(section + 1, env.sections.length - 1);
-      if (flowsOn && samePaper) {
-        const box = boxes[cursor.index];
-        if (!box.breakBefore && area.bottom - region.bottom - room.height > 1) {
-          y = region.bottom;
-          atTop = false;
-          top = "lead";
-          natural = !wasColumns && env.geometries[section].left === env.geometries[section - 1].left;
-          continue;
-        }
-      }
-      const number = env.sections[section].pageNumbers?.start ?? start.number + 1;
-      const type = env.sections[section].type;
-      // The blank page takes the number before it.
-      const blank = (type === "evenPage" && number % 2 === 1) || (type === "oddPage" && number % 2 === 0);
-      return finish(follow({
-        section, sectionPage: 1, number, top: "section", blank,
-      }));
+      const result = afterSection(region.bottom, null, wasColumns);
+      if (result) return result;
+      continue;
     }
     return finish(follow({ top: "none" }));
   }
   if (room.carry.length) {
-    page.notes = [...room.slices];
+    placeNotes();
     return { page, next: follow({ carry: [...room.carry] }) };
   }
-  page.notes = [...room.slices];
+  placeNotes();
   return { page, next: null };
 
-  function finish(next: PageStart): PageResult {
+  function placeNotes(): void {
     page.notes = [...room.slices];
+    if (!page.notes.length || !env.notesBeneath(page.section) || page.sectionNotes.length) return;
+    const last = page.placed.at(-1)?.box;
+    const text = Math.max(area.top, ...page.regions.map((item) => item.bottom)) + (pending?.raw.at !== "line" && pending?.raw.at !== "row" ? (last?.after ?? 0) : 0);
+    const height = room.height - env.noteSeparator;
+    page.notesTop = Math.min(area.bottom - height, text + env.noteSeparator);
+  }
+
+  /** The endnotes of the section that ends at `bottom`, and the way into the next one. Null when that one goes on in this page. */
+  function afterSection(bottom: number, from: NoteCursor | null, wasColumns = false): PageResult | null {
+    const ids = env.sectionNotes(section);
+    let end = bottom;
+    if (ids.length) {
+      const above = boxes[cursor!.index - 1];
+      const after = (above?.mark ? boxes[cursor!.index - 2] : above)?.after ?? 0;
+      const result = fillEndnotes(ids, from ?? { index: 0, line: 0 }, env.endnote, {
+        top: from ? bottom : bottom + after, limit: area.bottom - room.height, separator: env.noteSeparator, alone: Boolean(from),
+      });
+      if (result.placed) page.sectionNotes.push(result.placed);
+      if (result.next) return finish(follow({ sectionNotes: result.next }));
+      end = result.bottom;
+    }
+    const type = env.sections[section + 1]?.type;
+    const flowsOn = type === "continuous" || (type === "nextColumn" && env.geometries[section].columns.count === 1);
+    const paper = env.geometries[section + 1];
+    section = Math.min(section + 1, env.sections.length - 1);
+    if (flowsOn && paper.width === geometry.width && paper.height === geometry.height &&
+      !boxes[cursor!.index].breakBefore && area.bottom - end - room.height > 1) {
+      y = env.snap(end);
+      atTop = false;
+      top = ids.length ? "full" : "lead";
+      natural = !ids.length && !wasColumns && env.geometries[section].left === env.geometries[section - 1].left;
+      return null;
+    }
+    const number = env.sections[section].pageNumbers?.start ?? start.number + 1;
+    // The blank page takes the number before it.
+    const blank = (type === "evenPage" && number % 2 === 1) || (type === "oddPage" && number % 2 === 0);
+    return finish(follow({ section, sectionPage: 1, number, top: "section", blank }));
+  }
+
+  function finish(next: PageStart): PageResult {
+    placeNotes();
     next.box = boxes[cursor!.index];
     next.text = cursor!.text;
     next.row = cursor!.row;
     next.carry = [...room.carry];
-    if (pending) next.pending = { ...pending, toNextPage: pitch - pending.bottom };
+    // Nothing else on this page: what waited for it waits for the next one.
+    if (pending) next.pending = { ...pending, toNextPage: pending === start.pending ? pending.toNextPage + pitch : pitch - pending.bottom };
     return { page, next };
   }
 }
@@ -360,6 +399,7 @@ const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
 /** Whether two pages that start like this have the same content. `number` counts when anything depends on it. */
 export function sameStart(a: PageStart, b: PageStart, numbers: boolean): boolean {
   if (a.box !== b.box || a.section !== b.section || a.top !== b.top || Boolean(a.blank) !== Boolean(b.blank)) return false;
+  if (a.sectionNotes?.index !== b.sectionNotes?.index || a.sectionNotes?.line !== b.sectionNotes?.line) return false;
   if ((a.sectionPage === 1) !== (b.sectionPage === 1) || (numbers && a.number !== b.number)) return false;
   if (!sameInner(a, b) || a.carry.length !== b.carry.length) return false;
   if (a.carry.some((slice, index) => slice.id !== b.carry[index].id || slice.from !== b.carry[index].from)) return false;

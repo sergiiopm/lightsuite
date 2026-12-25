@@ -7,7 +7,7 @@ import { frameOf } from "./frames";
 import { isSectionMark } from "./measure";
 import type { Break, PageLayout } from "./paginate";
 
-export type SpecKind = "gap" | "static" | "inset" | "anchor" | "exclusion" | "wrap";
+export type SpecKind = "gap" | "static" | "inset" | "anchor" | "exclusion" | "wrap" | "mark";
 export interface LayoutSpec {
   dl: SpecKind;
   key: string;
@@ -185,6 +185,12 @@ export const insetDecoration = (box: { pos: number; node: PmNode }, inset: numbe
   node("inset", box, "dl-inset", `--dl-sr:${pxText(inset)}`);
 
 export const narrowDecoration = (box: Box, by: number): Wanted => node("gap", box, "dl-narrow", `--dl-sn:${pxText(by)}`);
+
+/** Mark of a note where it is not the one the editor counts. */
+export const markDecoration = (pos: number, label: string): Wanted => ({
+  from: pos, to: pos + 1, key: label,
+  make: () => Decoration.node(pos, pos + 1, { "data-note": label }, { dl: "mark", key: label } satisfies LayoutSpec),
+});
 
 /** What to add and remove so that `set` has exactly `wanted` between two positions. */
 export function difference(

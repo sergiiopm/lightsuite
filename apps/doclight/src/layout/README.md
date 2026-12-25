@@ -31,7 +31,20 @@ fixed box per page, so the PDF cannot have other breaks, and its text is vector 
 5. `engine.ts` joins it all. Typing in a paragraph or cell that keeps its height ends before step 2.
 
 Footnotes do not oscillate because a line is placed only together with the start of its notes, and notes
-are never taken away from a page (`notes.ts`). Endnotes are placed after all the text (`endnotes.ts`).
+are never taken away from a page (`notes.ts`). A cut leaves two lines of the note on each side. Endnotes are
+placed after all the text, or after each section as part of its pages (`endnotes.ts`).
+
+`note-numbers.ts` numbers the notes. Numbers that start again in each page wait for the pages, and the text is
+measured again where a mark changes. The marks are attributes of decorations and never enter the document.
+Measured in Word 365:
+
+- Only the numbering of the section counts. Word ignores format, start and restart in the settings.
+- Without a restart, a note takes the start of its section plus every numbered note before it, also those of
+  sections that count apart. With start 10 after nine notes, the next one is 19.
+- A restart in each page begins at 1 whatever the start says, and sections in the same page go on counting.
+- Notes with a mark of their own take no number.
+- Endnotes at the end of the section are read from the settings, footnotes right under the text only from the
+  section (`beneathText`, in `Section.raw`). `w:noEndnote` leaves the notes to the next section.
 
 `spaces.ts` makes the browser break lines at the same words as Word. Word kerns, joins letters, and in
 justified text narrows spaces by up to a quarter to fit one more word. It also gives table cells what the
@@ -88,8 +101,9 @@ Options of `pagination`: `mode` (`pages` or `web`), `zoom`, `pageGap`, `webWidth
 
 - All 46 have Word's page count and every page break at the same character, the 300-page one included.
   `word.test.ts` fails if one break differs.
-- 16 paragraphs outside the 300-page document have lines that end at another word. Three are in columns of
-  different width (`22-columns-en`), which match once the engine reads the widths.
+- The lines of `22-columns-en`, with columns of different width, end at the same words as in Word.
+- Ten documents made to test notes (all numberings, both places of endnotes, 41 pages) match Word in every mark
+  and in the place of every line, except endnotes in columns, below.
 
 Checked directly in Word: chains of "keep with next" longer than a page, rows that must not be cut and are
 taller than a page, space above a paragraph with a page break before. Text at both sides of an object breaks as
@@ -126,7 +140,6 @@ the same time. `word.test.ts` needs `docx2json` and is skipped without it. The t
 
 ## Gaps
 
-- The engine does not read the widths of unequal columns yet, so such files still open with equal ones.
 - Text goes only on the wider side of an object when a paragraph beside it has tabs or lines of different
   height, when a table is beside it, or when two objects share a paragraph.
 - In columns of different width, paragraphs with tabs, floating objects or lines of different height are not cut between
@@ -134,7 +147,7 @@ the same time. `word.test.ts` needs `docx2json` and is skipped without it. The t
 - What follows a section with levelled columns can be 8 pt lower than in Word (`22-columns-en`).
 - Rows are not cut inside columns.
 - PAGE and NUMPAGES in the body keep the value of the file. `pageAt` gives the right one.
-- Endnotes always go at the end of the document, never at the end of a section.
+- Endnotes at the end of a section with columns take the whole width. Word puts those of each column under it.
 - The last line of a justified paragraph has slightly tight spaces.
 - Blocks far from the window are not in the accessibility tree in long documents.
 - `fast-decorations.ts` replaces `DecorationSet.prototype.forChild` of prosemirror-view, a private method.

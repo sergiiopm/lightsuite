@@ -4,10 +4,11 @@ import { getSchema } from "@tiptap/core";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Section } from "@/model/document";
 import { createParts } from "@/editor/core/styles/defaults";
-import { placeEndnotes } from "@/layout/endnotes";
+import { fillEndnotes, placeEndnotes } from "@/layout/endnotes";
 import { installFastDecorations, slowForChild } from "@/layout/fast-decorations";
 import { formatPageNumber, pageGeometry, resolveStory, storyVariant } from "@/layout/geometry";
 import { groupLines, lineBoxes } from "@/layout/measure";
+import { beneathText, endnotesBySection, formatNote, numberNotes, type NoteRef } from "@/layout/note-numbers";
 import { NoteRoom } from "@/layout/notes";
 import type { LayoutEnv, PageLayout } from "@/layout/paginate";
 import { spaceCss } from "@/layout/spaces";
@@ -53,7 +54,7 @@ describe("lines", () => {
 });
 
 describe("room for footnotes", () => {
-  const notes: Record<string, number[]> = { a: [10], b: [10, 20, 30], c: [10, 20] };
+  const notes: Record<string, number[]> = { a: [10], b: [10, 20, 30, 40], c: [10, 20] };
   const lookup = (id: string) => ({ lines: notes[id] });
 
   it("takes the separator once", () => {
@@ -69,7 +70,13 @@ describe("room for footnotes", () => {
     expect(room.carry).toMatchObject([{ id: "b", from: 2 }]);
     const next = new NoteRoom(lookup, 5);
     next.resume(room.carry, 100, 20);
-    expect(next.slices).toEqual([{ id: "b", from: 2, to: 3, height: 10 }]);
+    expect(next.slices).toEqual([{ id: "b", from: 2, to: 4, height: 20 }]);
+  });
+  it("never leaves one line of a note alone, so a note of two lines is not cut", () => {
+    const room = new NoteRoom(lookup, 5);
+    expect(room.add(80, 100, ["c"])).toBe(false);
+    expect(room.add(60, 100, ["b"])).toBe(true);
+    expect(room.slices).toMatchObject([{ from: 0, to: 2 }]);
   });
   it("refuses a line without room for its note and stays as it was", () => {
     const room = new NoteRoom(lookup, 5);
@@ -86,7 +93,7 @@ describe("room for footnotes", () => {
 describe("endnotes", () => {
   const geometry = pageGeometry(section());
   const env = {
-    sections: [section()], geometries: [geometry], evenAndOdd: false, storyHeight: () => 0, note: () => null, noteSeparator: 10, pageGap: 24,
+    sections: [section()], geometries: [geometry], evenAndOdd: false, storyHeight: () => 0, note: () => null, endnote: () => null, sectionNotes: () => [], notesBeneath: () => false, noteSeparator: 10, pageGap: 24,
     snap: (value: number) => value,
   } satisfies LayoutEnv;
   const last = (bottom: number) => ({
@@ -99,6 +106,53 @@ describe("endnotes", () => {
     placeEndnotes(pages, ["a"], () => ({ lines: [10, 20, 30, 40, 50] }), 10, 0, env);
     expect(pages.map((page) => page.endnotes!.slices.map(({ from, to }) => [from, to]))).toEqual([[[0, 3]], [[3, 5]]]);
     expect(pages[1]).toMatchObject({ tail: true, number: 4 });
+  });
+  it("goes on where the page before stopped", () => {
+    const lookup = () => ({ lines: [10, 20] });
+    const area = { top: 100, limit: 135, separator: 10, alone: false };
+    const first = fillEndnotes(["a", "b"], { index: 0, line: 0 }, lookup, area);
+    expect(first).toMatchObject({ next: { index: 1, line: 0 }, bottom: 130, placed: { continued: false } });
+    expect(fillEndnotes(["a", "b"], first.next!, lookup, area)).toMatchObject({ next: null, placed: { continued: true, slices: [{ id: "b", y: 110 }] } });
+    expect(fillEndnotes(["a"], { index: 0, line: 0 }, lookup, { ...area, limit: 110 })).toMatchObject({ placed: null, bottom: 100 });
+  });
+});
+
+/** All measured in Word 365. */
+describe("numbers of notes", () => {
+  const refs = (kind: NoteRef["kind"], ...counts: number[]): NoteRef[] =>
+    counts.flatMap((count, index) => Array.from({ length: count }, (_, at) => ({ id: `${index}.${at}`, kind, section: index, custom: null })));
+  const labels = (list: NoteRef[], sections: Section[], pageOf?: (id: string) => number) => numberNotes(list, sections, pageOf).labels.join(" ");
+
+  it("adds the start of a section to every note before it, also those counted apart", () => {
+    const sections = [
+      section({ footnotes: { format: "lowerLetter", start: 3 } }), section({ footnotes: { format: "upperRoman", start: 5, restart: "eachSect" } }),
+      section(), section({ footnotes: { start: 10 } }),
+    ];
+    expect(labels(refs("footnote", 3, 3, 3, 2), sections)).toBe("c d e V VI VII 7 8 9 19 20");
+  });
+  it("starts at one in every page, and sections in the same page go on", () => {
+    const sections = [section({ footnotes: { restart: "eachPage", start: 4 } }), section({ footnotes: { restart: "eachPage" } })];
+    const pages: Record<string, number> = { "0.0": 0, "0.1": 0, "0.2": 1, "1.0": 1, "1.1": 2 };
+    expect(labels(refs("footnote", 3, 2), sections, (id) => pages[id])).toBe("1 2 1 2 1");
+    expect(numberNotes(refs("footnote", 1), sections).byPage).toBe(true);
+  });
+  it("gives no number to a note with its own mark", () => {
+    const list = refs("endnote", 3);
+    list[1].custom = "*";
+    expect(labels(list, [section()])).toBe("i * ii");
+  });
+  it("repeats the symbols after the fourth", () => {
+    expect([1, 2, 3, 4, 5, 9].map((value) => formatNote(value, "chicago"))).toEqual(["*", "†", "‡", "§", "**", "***"]);
+  });
+  it("puts endnotes after their section, unless it leaves them to the next", () => {
+    const list = refs("endnote", 1, 1, 1);
+    const sections = [section({ raw: "<w:noEndnote/>" }), section(), section()];
+    expect(endnotesBySection(list, sections, true)).toEqual([[], ["0.0", "1.0"], ["2.0"]]);
+    expect(endnotesBySection(list, sections, false)).toEqual([[], [], ["0.0", "1.0", "2.0"]]);
+  });
+  it("reads footnotes under the text from the section", () => {
+    expect(beneathText(section({ raw: '<w:footnotePr><w:pos w:val="beneathText"/></w:footnotePr>' }))).toBe(true);
+    expect(beneathText(section({ raw: '<w:footnotePr/><w:endnotePr><w:pos w:val="beneathText"/></w:endnotePr>' }))).toBe(false);
   });
 });
 

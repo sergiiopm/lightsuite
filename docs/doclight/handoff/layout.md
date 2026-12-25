@@ -1,41 +1,42 @@
 # Handoff: pagination layer
 
-State on 2026-12-25, third session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
+State on 2026-12-25, fourth session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
 How it works, API, figures and known gaps are in `apps/doclight/src/layout/README.md`.
 
 ## State
 
-137 of 137 tests pass (36 s on a busy PC). All 46 corpus documents break every page where Word does.
+150 of 150 tests pass (16 s). All 46 corpus documents break every page where Word does.
 
 | Asked for | Result |
 | --- | --- |
 | Tabs in headers, footers and notes | Center, right, decimal and leader tabs, as in the body. |
 | Drop caps and frames | Placed, with the text beside them. |
 | Text at both sides of an object | Done, square and tight. |
-| Columns of different width | Done in the layout. Needs the widths from the engine, see below. |
+| Columns of different width | Done. `22-columns-en` has the same lines as Word. |
+| Numbers and places of notes | As in Word: restart by section or page, own marks, formats, endnotes after each section. |
 | Building the editor, 503 ms | 347 ms. The rest is not layout, see below. |
 | Picture over the table of contents, page 1 of `60-300-pages-en` | Word prints the same: the picture is inside that entry. The later breaks differed because of kerning, table borders and the space over footnotes. Fixed. |
 
-## Needed from the Rust engine (`crates/docx`)
+## For the model, the engine and mail merge
 
-The contract already has these fields, all optional.
+Measured in Word 365 with files made for it:
 
-1. `Section.columns.widths: { width, space }[]`, twips. Read and write `<w:cols w:equalWidth="0">` with its
-   `<w:col w:w w:space>`. Until then such files open with equal columns. Check that saving keeps the original ones.
-2. `RunProps.kern` (`w:kern`, half-points) and `RunProps.ligatures` (`w14:ligatures`, false for `none`), in the
-   document defaults and in styles. When a file lacks them, write `kern: 0` and `ligatures: false`: absent means
-   "not read", and is taken as on.
-3. New blank documents should carry `w:kern` and `w14:ligatures` in the defaults, as those of Word do.
+- Word ignores `format`, `start` and `restart` of `settings.footnotes` and `settings.endnotes`. Only
+  `settings.endnotes.position` works. The comments of `Section.footnotes` and `Settings.footnotes` in
+  `document.ts` say that a section without its own takes them. It does not.
+- `beneathText` is ignored in the settings and works in the section. The model keeps it only in `Section.raw`, and
+  the layout reads it there. A `position` in `Section.footnotes` would be cleaner.
+- `noteNumbers` in `features/merge/merge.ts` differs from Word in two points. It mixes in the numbering of the
+  settings, and a section that counts apart sets `before` to zero, while Word goes on counting its notes.
 
 ## For the editor and the shell
 
 - Tiptap draws the document once before it adds the plugins and again after. Passing the plugins when the editor is
   created, or mounting it on a detached element, would save most of the 347 ms.
 - The links of the table of contents are blue and underlined here, black in Word.
-- `PageDialog` could offer columns of different width once the engine reads them.
+- `PageDialog` could offer columns of different width. The engine reads and writes them.
 
 ## Not checked
 
 - A real input method, a real printer or the print dialog.
-- Endnotes against Word beyond `24-endnotes-en`, where they fit on the last page.
 - Tight wrapping of rotated objects.

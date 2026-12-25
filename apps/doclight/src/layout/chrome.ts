@@ -1,5 +1,6 @@
 /** What is drawn around the text: sheets, headers, footers, notes, repeated table rows. Only for pages in view. */
 import type { TableBox } from "./boxes";
+import { endnotesOf } from "./endnotes";
 import type { StoryKind } from "./geometry";
 import type { PageLayout } from "./paginate";
 import type { NoteKind } from "./types";
@@ -208,24 +209,23 @@ export class Chrome {
   private notes(page: PageLayout, index: number, root: HTMLElement): void {
     const separator = this.source.noteSeparator();
     if (page.notes.length) {
-      let y = page.bodyBottom - page.notes.reduce((sum, slice) => sum + slice.height, 0);
+      let y = page.notesTop ?? page.bodyBottom - page.notes.reduce((sum, slice) => sum + slice.height, 0);
       const slices = page.notes.map((slice) => {
         const placed = { ...slice, y };
         y += slice.height;
         return placed;
       });
-      this.noteList("footnote", page, index, root, slices[0].y - separator / 2, slices);
+      this.noteList("footnote", page, index, root, slices[0].y - separator / 2, slices, slices[0].from > 0);
     }
-    if (page.endnotes) this.noteList("endnote", page, index, root, page.endnotes.top + separator / 2, page.endnotes.slices);
+    for (const { top, slices, continued } of endnotesOf(page)) this.noteList("endnote", page, index, root, top + separator / 2, slices, continued);
   }
 
   private noteList(
     kind: NoteKind, page: PageLayout, index: number, root: HTMLElement, rule: number,
-    slices: { id: string; from: number; y: number; height: number }[],
+    slices: { id: string; from: number; y: number; height: number }[], continued: boolean,
   ): void {
     const { geometry } = page;
     // Word draws a long rule over what goes on from the page before.
-    const continued = slices[0].from > 0 || Boolean(page.tail && this.source.pages()[index - 1]?.endnotes);
     root.append(div("dl-note-rule", geometry.left, rule, continued ? geometry.contentWidth : Math.min(192, geometry.contentWidth)));
     for (const slice of slices) {
       const element = this.source.note(kind, page, slice);
@@ -245,8 +245,8 @@ const breaksKey = (page: PageLayout) => page.breaks
 
 const startKey = (page: PageLayout, next: PageLayout | undefined): string =>
   `${next ? breaksKey(next) : ""}|${breaksKey(page)}|${page.notes
-    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}|${page.endnotes ? `${Math.round(page.endnotes.top)}:${page.endnotes.slices
-    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}` : ""}|${page.section}${page.variant}|${page.regions
+    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}${Math.round(page.notesTop ?? 0)}|${endnotesOf(page).map(({ top, slices }) => `${Math.round(top)}:${slices
+    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}`).join()}|${page.section}${page.variant}|${page.regions
     .map((region) => `${Math.round(region.top)}-${Math.round(region.bottom)}`).join()}`;
 
 function tableEdge(table: HTMLTableElement, row: number): { css: string; width: number } | null {

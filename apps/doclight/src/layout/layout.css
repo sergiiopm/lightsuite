@@ -54,6 +54,8 @@
 /* Word draws the mark of an empty paragraph that ends a section on the line above it. */
 .ProseMirror p:not(.dl-section-end)+p.dl-section-mark{height:0!important;margin-bottom:0!important;padding:0!important;border:0!important;line-height:0!important}
 .ProseMirror p:not(.dl-section-end)+p.dl-section-mark:not(.dl-brk){margin-top:0!important}
+/* See note-numbers.ts */
+.ProseMirror .dl-note-ref[data-note]::before{content:attr(data-note)}
 /* A line of images alone has no room below for the descenders of letters, only the extra of "multiple" spacing. */
 .dl-doc p.dl-picture .dl-image-box{vertical-align:bottom;margin-bottom:calc(max(0,var(--dl-lm) - 1)*var(--dl-fr)*1em)}
 /* Frames and drop caps: in the flow without height, drawn where they belong. */
