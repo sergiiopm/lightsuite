@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "baseUrl": "../..", "rootDir": "../..", "types": ["node", "vite/client"] },
+  "include": [".", "../../src/editor/core", "../../src/vite-env.d.ts"],
+  "references": []
+}

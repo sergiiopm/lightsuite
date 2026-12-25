@@ -175,6 +175,10 @@ export interface NumberingLevel {
   start: number;
   /** Set when the list restarts from a `w:startOverride`. */
   startOverride?: number;
+  /** `w:lvlRestart`: the 1-based level that restarts this one; 0 never restarts. Absent: any higher level. */
+  restartAfter?: number;
+  /** `w:isLgl`: show every number of the label as decimal. */
+  legal?: boolean;
   suffix: "tab" | "space" | "nothing";
   align: "left" | "center" | "right";
   paragraph?: ParagraphProps;
@@ -231,4 +235,26 @@ export interface Settings {
 export interface PreservedFeature {
   kind: "chart" | "smartArt" | "ole" | "macro" | "contentControl" | "signature" | "columns" | "other";
   count: number;
+}
+
+/** Who made a tracked change. `raw` is the original element when it came from the file. */
+export interface ChangeInfo {
+  id: string;
+  author: string;
+  date?: string | null;
+  raw?: string | null;
+}
+/**
+ * `change` attribute of a paragraph. `insertion` and `deletion` are about the paragraph
+ * mark; `format` keeps the direct properties before the change.
+ */
+export interface ParagraphChange {
+  insertion?: ChangeInfo;
+  deletion?: ChangeInfo;
+  format?: ChangeInfo & { before: ParagraphProps & { styleId?: string } };
+}
+/** `change` attribute of a table row. */
+export interface RowChange {
+  insertion?: ChangeInfo;
+  deletion?: ChangeInfo;
 }

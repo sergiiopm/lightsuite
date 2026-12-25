@@ -33,18 +33,20 @@ means inherited. Names and units match `ParagraphProps` / `RunProps`.
 - `doc`: `block+`
 - `paragraph`: `inline*`. attrs: `styleId`, every `ParagraphProps` key,
   `markRun` (RunProps of the paragraph mark), `sectionId` (this paragraph ends
-  that section), `rawPPr`, `change`
+  that section), `rawPPr`, `change` (`ParagraphChange`). In the attribute,
+  `numbering` null is inherited and `{numId:"0"}` removes the inherited one
 - `table`: `tableRow+`. attrs: `styleId`, `grid` (twips[]), `width`
   `{value,type:"dxa"|"pct"|"auto"}`, `align`, `indent`, `layout`, `borders`,
   `cellMargins`, `look` (string[] of enabled regions), `rawTblPr`
 - `tableRow`: `tableCell+`. attrs: `height {value,rule}`, `header`,
-  `cantSplit`, `rawTrPr`, `change`
+  `cantSplit`, `rawTrPr`, `change` (`RowChange`)
 - `tableCell`: `block+`. attrs: `colspan`, `rowspan`, `colwidth` (px[], as
   prosemirror-tables expects; the engine writes the width from it only when it
   differs from `width`), `width` (twips), `borders`, `shading`, `margins`,
   `vAlign`, `rawTcPr`
 - `rawBlock` (atom): `xml`, `label`, `text`. Anything unknown at block level
-- `sdtBlock`: `block+`. attrs: `rawSdtPr`, `kind` ("toc" or null)
+- `sdtBlock`: `block+`. attrs: `rawSdtPr`, `kind` ("toc" or null),
+  `instr` (field code when Doclight generated the contents and `rawSdtPr` is null)
 
 ### Inline
 - `text`
@@ -68,7 +70,9 @@ have `{on: boolean}` because Word can switch off a style's formatting.
 `shading {value}`, `font {name}`, `size {value}`, `vertAlign {value}`,
 `letterSpacing {value}`, `lang {value}`, `charStyle {styleId}`,
 `link {href, anchor, tooltip}`, `comment {id}` (several may overlap),
-`insertion` / `deletion` / `formatChange` `{id, author, date, raw}`,
+`insertion` / `deletion` / `formatChange` `{id, author, date, raw}`
+(`formatChange` also has `before`: RunProps plus `charStyle`, the direct
+formatting before the change; the reader fills it so it can be rejected),
 `rawRPr {xml}` for unknown run properties.
 
 ## 4. Preservation
