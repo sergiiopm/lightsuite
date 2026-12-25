@@ -41,7 +41,10 @@ the symbol, merge, object, find and crop panels open.
 - **16 and 18.** "más atrás" and "más adelante", and a number only loses its last dot.
 - **4, notes of merged letters.** `mergeAll` writes `footnotes` and `endnotes` in each section, with `restart: "eachSect"`, and the endnotes at the end
   of the section in the settings. A letter with several sections gives each one a `start` after the notes of the one before.
-  Opened in Word with two letters of two sections, the notes are 1, 2, 3 in both.
+  The numbers of the settings are ignored and the notes of every section count, as measured by the layout. Opened in Word with two letters
+  of five sections with different numbering, each letter has the notes of the document of one letter.
+  The only difference is an endnote that restarts in each page, which Word does not offer. Word writes 8 and 8 in the single document, and the
+  merged one goes on counting, as the layout does.
 
 - **Captions of merged letters.** From the second letter, the first `SEQ` of each label gets `\r 1`. Updating the fields of file 25 in Word gives
   1, 2, 3 in both letters. References and links already point to the bookmarks of their letter.
@@ -62,6 +65,4 @@ the symbol, merge, object, find and crop panels open.
   Exact change, in the core: `.dl-del{color:var(--dl-deletion,#b42318)}` and `.dl-ins{color:var(--dl-insertion,#0b6b4f)}`, and the same split for
   `.dl-mark-del::after` and `.dl-mark-ins::after`. In `src/shell/shell.css` line 22, `--dl-insertion: var(--ins); --dl-deletion: var(--del);` instead of
   `--dl-change`, and in line 190, for paper and print, `--dl-insertion: #0b6b4f; --dl-deletion: #b3261e;`.
-- **Layout.** Number the notes with `Section.footnotes` and `endnotes` (`restart`, `start`, `format`), and place the endnotes with
-  `settings.endnotes.position`. If it does not, merged letters show other numbers on screen than in Word.
 - **Docx.** A style deleted with `setPart(state, tr, ["styles", "styles", id], undefined)` must also disappear from the saved file.

@@ -114,9 +114,10 @@ type SectionNotes = Pick<Section, "footnotes" | "endnotes">;
 
 /**
  * Numbers of the notes for each section of a letter. Word can only start again at a section, so the
- * second section of a letter starts where the first one ended.
+ * second section of a letter starts where the first one ended. As in `layout/note-numbers.ts`, Word ignores
+ * the numbers of the settings and counts the notes of every section, also of those that start again.
  */
-function noteNumbers(body: NodeJson, { sections, settings, finalSectionId }: DocumentParts): Map<string, SectionNotes> {
+function noteNumbers(body: NodeJson, { sections, finalSectionId }: DocumentParts): Map<string, SectionNotes> {
   const result = new Map<string, SectionNotes>();
   const inside = { footnotes: 0, endnotes: 0 };
   const before = { footnotes: 0, endnotes: 0 };
@@ -128,11 +129,11 @@ function noteNumbers(body: NodeJson, { sections, settings, finalSectionId }: Doc
   const close = (id: string) => {
     const own: SectionNotes = {};
     for (const kind of ["footnotes", "endnotes"] as const) {
-      const { position: _, ...general } = settings[kind] ?? {};
-      const given = { ...general, ...sections[id][kind] };
-      const isOwn = given.restart === "eachSect" || given.restart === "eachPage";
-      if (!isOwn) own[kind] = { ...given, restart: "eachSect", start: (given.start ?? 1) + before[kind] };
-      before[kind] = isOwn ? 0 : before[kind] + inside[kind];
+      const given = sections[id][kind];
+      // Endnotes cannot start again in each page.
+      const isOwn = given?.restart === "eachSect" || (given?.restart === "eachPage" && kind === "footnotes");
+      if (!isOwn) own[kind] = { ...given, restart: "eachSect", start: (given?.start ?? 1) + before[kind] };
+      before[kind] += inside[kind];
       inside[kind] = 0;
     }
     result.set(id, own);

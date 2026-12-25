@@ -5,6 +5,7 @@ import { decodeText, findDelimiter, parseCsv } from "@/features/merge/csv";
 import { fileNames, formatAmount, lookup, mergeText, parseAmount, parseDate, toDataSet } from "@/features/merge/data";
 import { mergeAll, mergeFields, mergeOne } from "@/features/merge/merge";
 import { readXlsx, serialToText } from "@/features/merge/xlsx";
+import { numberNotes, type NoteRef } from "@/layout/note-numbers";
 import type { NodeJson } from "@/model/document";
 import { doc, footnote, p, section, text } from "../layout/harness/content";
 
@@ -129,5 +130,37 @@ describe("letters", () => {
       [" SEQ Figura \\* ARABIC ", "SEQ Figura \\* ARABIC", "SEQ Tabla", "SEQ Figura \\c", "SEQ Otra \\r 5", " REF _Ref1 \\h ", 'HYPERLINK \\l "_Ref1"', 'HYPERLINK "https://a.es" \\o "x"'],
       [" SEQ Figura \\* ARABIC \\r 1 ", "SEQ Figura \\* ARABIC", "SEQ Tabla \\r 1 ", "SEQ Figura \\c", "SEQ Otra \\r 5", " REF _Ref1_2 \\h ", 'HYPERLINK \\l "_Ref1_2"', 'HYPERLINK "https://a.es" \\o "x"'],
     ]);
+  });
+
+  it("numbers the notes of sections with different settings as in the document of one letter", () => {
+    const end = (noteId: string): NodeJson => ({ type: "endnoteRef", attrs: { noteId } });
+    const notes = [footnote("1"), footnote("2"), end("1"), end("2")];
+    const sections = {
+      a: { ...section("a"), footnotes: { format: "upperLetter" } },
+      b: { ...section("b"), footnotes: { restart: "eachSect" as const, start: 5 }, endnotes: { restart: "eachSect" as const } },
+      c: { ...section("c"), footnotes: { start: 3 }, endnotes: { restart: "eachPage" as const } },
+      d: { ...section("d"), footnotes: { restart: "eachPage" as const } },
+      final: section("final"),
+    };
+    const long = doc(...["a", "b", "c", "d"].map((sectionId) => p(notes, { sectionId })), p(notes));
+    const parts = createParts({ sections });
+    // Word does not look at these.
+    parts.settings = { ...parts.settings, footnotes: { format: "lowerRoman", start: 9, restart: "eachPage" }, endnotes: { start: 9 } };
+    const labels = ({ body: root, parts: { sections: all, finalSectionId } }: { body: NodeJson; parts: typeof parts }) => {
+      const order: string[] = [];
+      const refs: NoteRef[] = [];
+      for (const block of root.content!) {
+        for (const { type, attrs } of block.content ?? []) {
+          if (type === "footnoteRef" || type === "endnoteRef") refs.push({ id: `${refs.length}`, kind: type === "footnoteRef" ? "footnote" : "endnote", section: order.length, custom: null });
+          expect(attrs?.noteId).toBeTruthy();
+        }
+        if (block.attrs?.sectionId) order.push(String(block.attrs.sectionId));
+      }
+      order.push(finalSectionId);
+      return numberNotes(refs, order.map((id) => all[id]), (id) => refs[Number(id)].section).labels;
+    };
+    const one = labels({ body: long, parts });
+    expect(one.join(" ")).toBe("A B i ii 5 6 i ii 7 8 v vi 1 2 vii viii 9 10 ix x");
+    expect(labels(mergeAll({ body: long, parts }, [find(0), find(1)], "es"))).toEqual([...one, ...one]);
   });
 });
