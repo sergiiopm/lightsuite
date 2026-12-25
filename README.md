@@ -4,28 +4,31 @@ Light, fast, local office apps for Windows. No accounts, no cloud, no waiting.
 
 | App | For | Status |
 |---|---|---|
-| <img src="packages/brand/marks/doclight.svg" width="20" alt=""> [Doclight](apps/doclight) | Documents: `.docx`, `.md`, `.txt` | Being rebuilt, not ready for real work |
+| <img src="packages/brand/marks/doclight.svg" width="20" alt=""> [Doclight](apps/doclight) | Documents: `.docx`, `.md`, `.txt` | 1.0 in pre-beta, not ready for real work |
 | <img src="packages/brand/marks/sheetlight.svg" width="20" alt=""> [Sheetlight](apps/sheetlight) | Spreadsheets: `.xlsx`, `.csv` | 1.0 |
 | <img src="packages/brand/marks/slidelight.svg" width="20" alt=""> Slidelight | Presentations | Planned |
 
 Each app installs and starts on its own. They share design and file code.
 
-![Doclight design](docs/doclight/design/shots/doclight.png)
+![Doclight with a long report open](apps/doclight/docs/screenshot.png)
 
-*Design mockup of the new Doclight.*
+*The new Doclight, running in a browser during development.*
 
 ## Doclight today
 
-The new engine works, but the app does not use it yet: running `apps/doclight`
-still opens the previous, simpler editor, which **drops images, headers and
-comments when it saves a Word file**. Use copies until the first beta.
+Doclight is **pre-beta**. The app now uses the new engine, which keeps images,
+headers and comments when it saves a Word file. It is tested in a browser with
+sample documents, and it has not been tested yet as a Windows app. Work on
+copies of your files.
 
-What already exists:
+What it is made of:
 
 - **`crates/docx`** reads and saves `.docx` by patching the original file, so
   whatever Doclight does not understand is kept
 - **`apps/doclight/src/editor/core`** is the editor: styles, lists, tables,
   comments, tracked changes, find and replace
+- **`apps/doclight/src/shell`** and **`src/features`** are the interface and its
+  dialogs
 - **`apps/doclight/src/layout`** breaks text into real pages
 - **`tools/word-qa`** compares the results with Microsoft Word on 46 test files
 
@@ -50,8 +53,8 @@ cd crates/docx
 cargo test
 ```
 
-Code, comments and docs are in English; the apps are in Spanish, and Doclight
-will also be in English. Commits follow
+Code, comments and docs are in English. Sheetlight is in Spanish, and Doclight
+is in Spanish and English. Commits follow
 [Conventional Commits](https://www.conventionalcommits.org).
 
 ## License

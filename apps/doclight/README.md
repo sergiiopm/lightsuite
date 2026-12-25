@@ -1,86 +1,70 @@
 # Doclight
 
-A lightweight, minimal local document editor for Windows.
+A light word processor for Windows. It opens and saves `.docx`, `.md` and `.txt` files on your own computer, with no account and no cloud.
 
-Open a document, read it, edit text with basic formatting, copy and paste, and save it. No accounts, no cloud, no ribbon. It is not meant to replace Microsoft Word.
+![Doclight with a long report open](docs/screenshot.png)
 
-![Doclight](docs/screenshot.png)
+*The picture comes from the development version in a browser.*
 
-> The app interface is currently in Spanish.
+## State
 
-## Features
+**Pre-beta.** Version 1.0 is a new app that replaces the simple editor of 0.2. Its interface is tested in a browser with sample documents. It has not been tested yet as an installed Windows app, so window controls, printing, PDF export, the clipboard and "Open with" may fail there. Work on copies of your files.
 
-- Opens and saves `.docx`, `.txt` and `.md`
-- Headings (H1–H3), bold, italic, underline, lists, alignment and links
-- Clean pasting from web pages and chat assistants
-- Find in document
-- Light and dark themes
-- Zoom
-- Registers itself under **Open with** for `.docx`, `.txt` and `.md`, and can be set as the default app from Windows
+The [releases page](https://github.com/sergiiopm/doclight/releases) still has 0.2, which loses images, headers and comments when it saves a Word file.
 
-## Download
+## What it does
 
-Grab the latest installer from the [Releases](https://github.com/sergiiopm/doclight/releases) page.
+- Real pages while you write, with headers, footers, footnotes, endnotes, columns and sections
+- Styles, lists, tables, images, shapes, equations, links and a table of contents
+- Comments and tracked changes, shown beside the page
+- Find and replace, an outline of the headings, and a palette with every command
+- Several documents in tabs, a light and a dark theme, Spanish and English
 
-## Requirements (for building)
+A Word file is saved by changing only the parts you edited. What Doclight does not understand stays in the file, and it tells you when it finds something it cannot show.
 
-- Node.js 18 or later
-- Rust (stable, MSVC toolchain on Windows)
-- Visual Studio Build Tools with C++
+## Known limits
+
+- It is compared with Word on a set of test files, not on every kind of document, and pages can break at different places.
+- It does not open old `.doc` files or files with a password.
+- Saving as `.md` or `.txt` leaves out the formatting those files cannot hold.
+- Spelling suggestions come from the system menu, with Ctrl and right click.
+
+## Shortcuts
+
+They follow Word in each language, so some letters change. Press `Ctrl+K` to search any command and see its keys.
+
+| Action | Spanish | English |
+| --- | --- | --- |
+| Command palette | `Ctrl+K` | `Ctrl+K` |
+| Insert a link | `Ctrl+Shift+K` | `Ctrl+Shift+K` |
+| Find, replace | `Ctrl+F`, `Ctrl+H` | `Ctrl+F`, `Ctrl+H` |
+| Align left, center, right | `Ctrl+Q`, `Ctrl+T`, `Ctrl+D` | `Ctrl+L`, `Ctrl+E`, `Ctrl+R` |
+| Insert a footnote | `Ctrl+Alt+O` | `Ctrl+Alt+F` |
+| Change case | `Shift+F3` | `Shift+F3` |
+| Copy without colors | `Ctrl+Shift+C` | `Ctrl+Shift+C` |
+
+`Shift+F3` goes to the previous match while the search is open.
 
 ## Development
 
+You need Node.js 24, stable Rust with the MSVC toolchain, and Visual Studio Build Tools with C++.
+
 ```bash
 npm install
-npm run tauri dev
+npm run dev          # interface in a browser, with sample documents
+npm run tauri dev    # the Windows app
+npx playwright install chromium
+npm test
 ```
 
-## Building the installer
-
-```bash
-npm run tauri build
-```
-
-The NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. The executable is named **Doclight**.
-
-## Keyboard shortcuts
-
-| Shortcut | Action |
+| Folder | Contents |
 | --- | --- |
-| `Ctrl+N` | New |
-| `Ctrl+O` | Open |
-| `Ctrl+S` | Save |
-| `Ctrl+Shift+S` | Save as |
-| `Ctrl+Z` | Undo |
-| `Ctrl+Y` | Redo |
-| `Ctrl+B` | Bold |
-| `Ctrl+I` | Italic |
-| `Ctrl+U` | Underline |
-| `Ctrl+K` | Insert or edit link |
-| `Ctrl+F` | Find |
-| `Ctrl++` / `Ctrl+-` | Zoom in / out |
-| `Ctrl+0` | Reset zoom |
-| `Shift+F3` | Capitalize the first letter of the selection |
-
-Right-clicking a selection opens **Transform text** (uppercase, lowercase, title case and sentence case). `Ctrl+click` opens a link in the browser.
-
-## `.docx` limitations
-
-Word compatibility is intentionally basic:
-
-- Paragraphs, H1–H3, bold, italic, underline, lists, alignment and links are preserved.
-- Images, tables, headers, footers, comments, complex styles, columns and tracked changes are not imported or exported.
-- Re-saving a `.docx` created in Word simplifies it to the subset Doclight understands.
-- Underline works fine inside Doclight, but may be lost when exporting to `.docx` in some cases (mostly inside lists). Bold, italic, headings, lists and links are kept.
-
-## Architecture
-
-- `src/app` — open documents, files, commands, settings and languages
-- `src/editor/core` — Tiptap / ProseMirror editor
-- `src/layout` — pages on the screen and on paper
-- `src/features` — comments, changes, find, styles, equations and dialogs
-- `src/shell`, `src/ui` — user interface and its controls
-- `src-tauri` — native window, file associations and local file I/O
+| `src/app` | Open documents, files, commands, settings and languages |
+| `src/editor/core` | The editor, on Tiptap and ProseMirror |
+| `src/layout` | Pages on the screen and on paper |
+| `src/features` | Comments, changes, find, styles, equations and dialogs |
+| `src/shell`, `src/ui` | The interface and its controls |
+| `src-tauri` | The Windows side, with files and the window |
 
 ## License
 

@@ -31,7 +31,8 @@ Without that import they can go.
 - The page keeps the room for the notes from the start (`src/app/page-room.ts`), so it does not move when
   the first comment appears. Below that width it is centered and the notes open from a mark.
 - Tests: `tests/app` (Playwright and fixtures, no Tauri). Pictures `node tests/app/shots.ts <folder> [name]`,
-  typing `node tests/app/typing.ts`, size and start `node tests/app/start.ts` after a build.
+  the worst
+  realistic data `node tests/app/stress.ts <folder>`, typing `node tests/app/typing.ts`, size and start `node tests/app/start.ts` after a build.
 - Measured in headless Chromium: from the key to the frame p95 under 25 ms in 309 pages, blank page ready in
   237 ms (median, without the start of the window), 1009 kB of code at start, 324 kB compressed.
 
@@ -42,7 +43,6 @@ the clipboard permission and `appearance: base-select` in WebView2.
 ## Gaps
 - Backend: `reload(id)` to read again a file that changed outside, spelling suggestions of `ContextMenuRequested`
   (Ctrl and right click shows the menu of the system meanwhile).
-- `Shift+F3` finds the previous match, and wins over the change of case of the editor core.
-- Page number fields show the stored value inside the editor of the header.
-- The choice between copying with or without the colors of the document, in 0.2, is not in the new editor.
-- `README.md` of the app still describes the features and limits of 0.2.
+- Page numbers in an open footnote show the stored value. In headers and footers they show the real page.
+- `Shift+F3` is given to the editor unless the search is open (`src/shell/keys.ts`), although its command still
+  shows the shortcut. Copying without colors is `edit.copyPlain` (`src/app/copy.ts`).
