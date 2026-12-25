@@ -1,0 +1,3 @@
+const r=c.report(20);await h.open(r.doc,r.parts);h.layout.flush();const L=h.layout;const a=L.audit();
+const out=[];let prev=0;for(let i=0;i<120;i++){const b=L.boxes[i];const el=L.elementOf(b);const pg=L.pagesOf(i)[0];const pl=L.pages[pg].placed.find(p=>p.box===b);const e=(el.getBoundingClientRect().top-h.view.dom.getBoundingClientRect().top)-(L.tops[pg]+pl.y);if(Math.abs(e-prev)>.004)out.push([i,pg+1,b.kind,+(e-prev).toFixed(4),'prev',L.boxes[i-1]?.kind,'h',L.boxes[i-1]?.h,'real',i?L.elementOf(L.boxes[i-1]).getBoundingClientRect().height:0,'lead',b.lead,b.before,L.boxes[i-1]?.after,'split',i?L.pagesOf(i-1).length:0, getComputedStyle(el).marginTop,L.boxes[i-1]?.lines?.().length].join(' '));prev=e}
+return {a,out:out.slice(0,14)}
