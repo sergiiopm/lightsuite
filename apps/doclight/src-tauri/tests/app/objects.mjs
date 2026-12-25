@@ -38,7 +38,7 @@ async function copyAll() {
   }, "nothing was copied");
 }
 /** What the text shows: the objects kept as they came, the shapes and the pictures. */
-const shown = () => t.text.evaluate((root) => root.querySelectorAll(".dl-raw-object, .dl-shape, .dl-image").length);
+const shown = () => t.text.evaluate((root) => root.querySelectorAll(".dl-raw-object, .dl-drawn, .dl-shape, .dl-image").length);
 async function newDocument() {
   const before = await page.locator("[role=tab]").count();
   await t.press("Control+n");
