@@ -279,10 +279,15 @@ fn between(p: &Place, a: (f64, f64), b: (f64, f64)) -> Place {
 
 /// Takes the shapes out of the animations, and the ones that are left with nothing.
 fn forget_timing(doc: &Doc, patch: &mut Patch, ids: &BTreeSet<String>) {
+    forget_targets(doc, patch, |t| doc.plain(t, "spid").is_some_and(|v| ids.contains(v.as_ref())), ids);
+}
+
+/// The same for some of the targets. `ids`: shapes that are left without any.
+pub(crate) fn forget_targets(doc: &Doc, patch: &mut Patch, of: impl Fn(Id) -> bool, ids: &BTreeSet<String>) {
     let named = |n: Id| doc.plain(n, "spid").is_some_and(|v| ids.contains(v.as_ref()));
     for timing in doc.descendants(0).filter(|&n| doc.is_element(n) && doc.local(n) == "timing") {
         let mut dead: BTreeSet<Id> = BTreeSet::new();
-        for t in doc.descendants(timing).filter(|&n| doc.is_element(n) && doc.local(n) == "spTgt" && named(n)) {
+        for t in doc.descendants(timing).filter(|&n| doc.is_element(n) && doc.local(n) == "spTgt" && of(n)) {
             // The effect it is of, or the media it plays, or what its click starts.
             let mut at = doc.parent(t);
             let mut last = None;
