@@ -295,6 +295,11 @@ pub async fn show_in_folder(path: PathBuf) -> Result<()> {
 }
 
 #[tauri::command]
+pub async fn open_link(url: String) -> Result<()> {
+    work(move || system::open_link(&url)).await
+}
+
+#[tauri::command]
 pub fn window_ready(window: WebviewWindow) {
     window::show(&window);
 }

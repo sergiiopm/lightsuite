@@ -31,6 +31,7 @@ body { user-select: none; }
 .li { font: 500 15px/1.5 var(--ui); padding: 2px 0; }
 .text strong { font-weight: 750; }
 .li:not([data-list="none"]) { padding-left: 20px; }
+.link { text-decoration: underline; text-decoration-color: var(--ink-3); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .li[data-level="1"] { margin-left: 20px; } .li[data-level="2"] { margin-left: 40px; } .li[data-level="3"] { margin-left: 60px; } .li[data-level="4"] { margin-left: 80px; }
 .li[data-list="bullet"]::before { content: ""; position: absolute; left: 4px; top: 12px; width: 5px; height: 5px; background: currentColor; }
 /* Each run of numbers starts again, as on the slide. */
@@ -114,6 +115,7 @@ body { user-select: none; }
 }
 
 @media (max-width: 1000px) {
+  .bar [data-command="slide.auto"] .ui-tool-text { display: none; }
   .work[data-side][data-scripted] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .work[data-side]:not([data-scripted]) { grid-template-columns: 168px minmax(0, 1fr); }
   .work[data-side][data-scripted] .show { order: -1; container: none; padding: 18px 24px 14px; border-bottom: 1px solid var(--hair); }

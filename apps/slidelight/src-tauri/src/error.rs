@@ -29,6 +29,8 @@ pub enum Code {
     UnsupportedFormat,
     MissingImage,
     Closed,
+    /// A link of a kind that could run something.
+    BlockedLink,
     Unknown,
 }
 

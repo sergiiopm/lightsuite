@@ -19,7 +19,8 @@ export const prepare = (given?: readonly [string, string]): Promise<void> => (re
   written = style;
   declared = faces;
   sheet.replaceSync(`:host { display: block; position: relative; overflow: hidden; contain: strict; }
-    section { position: absolute !important; left: 0; top: 0; transform-origin: 0 0; } ${style}`);
+    section { position: absolute !important; left: 0; top: 0; transform-origin: 0 0; }
+    :host-context([data-pointer]) [data-link] { cursor: pointer; } ${style}`);
   const element = document.createElement("style");
   element.textContent = faces;
   document.head.append(element);

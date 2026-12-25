@@ -6,7 +6,7 @@ import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { t } from "@/app/i18n";
 import type { PictureInfo, Section, SlideInfo, Thing } from "~/app/model";
 import { ICONS, type GlyphName } from "~/shell/icons";
-import { APART, backspace, breakLine, del, enter, isWide, listFromTyping, newSlide, paste, pictureIn, removed, shiftLevel, slideAt, startOf, tab, typed } from "./commands";
+import { addressIn, APART, backspace, breakLine, del, enter, isWide, linkFromTyping, listFromTyping, newSlide, paste, pictureIn, removed, setLink, shiftLevel, slideAt, startOf, tab, typed } from "./commands";
 import { clipOf, deckOf, readHtml, readOwn } from "./html";
 import { parseText, toText, type Pasted, type PlainLine } from "./paste";
 import { isItem, newLineId, runsOf, schema, slideNode, written } from "./schema";
@@ -30,6 +30,9 @@ export interface ScriptHost {
   openPicture(): void;
   /** Pictures that were in what was pasted and are not at hand. */
   leftPictures(): void;
+  /** What a link says of itself, and going where it goes. */
+  linkName(href: string): string;
+  follow(href: string): void;
   /** These lines were copied, with this key. */
   copied(key: string, lines: number[]): void;
   /** Pictures of another deck, as pairs of the line there and the new one here. Answers the new ones there are. */
@@ -185,8 +188,14 @@ const looksPlugin = (host: ScriptHost, away: () => ReadonlySet<string>) => new P
   props: { decorations: (state) => looks.getState(state) },
 });
 
+/** What ends a word may end an address. */
+const after = (command: Command): Command => (state, dispatch, view) => {
+  const link = state.selection.empty ? linkFromTyping(state) : null;
+  if (link && view) view.dispatch(link);
+  return command(view?.state ?? state, dispatch, view);
+};
 const KEYS: Record<string, Command> = {
-  Enter: enter, "Shift-Enter": breakLine, Backspace: backspace, "Shift-Backspace": backspace, Delete: del, Tab: tab,
+  Enter: after(enter), "Shift-Enter": after(breakLine), Backspace: backspace, "Shift-Backspace": backspace, Delete: del, Tab: tab,
   "Shift-Tab": (state, dispatch) => shiftLevel(-1)(state, dispatch) || true, "Mod-Enter": newSlide,
 };
 function onKey(view: EditorView, event: KeyboardEvent): boolean {
@@ -267,6 +276,21 @@ export class ScriptEditor {
       state: state.apply(state.tr.setSelection(TextSelection.create(state.doc, 2))),
       attributes: { class: "text", role: "textbox", "aria-multiline": "true", "aria-label": t("script.label"), spellcheck: "true" },
       nodeViews: { picture: (node) => new PictureView(node, host) },
+      markViews: {
+        link: (mark) => {
+          const dom = document.createElement("span");
+          dom.className = "link";
+          dom.dataset.href = mark.attrs.href as string;
+          // The title of a slide may be another one by then.
+          dom.addEventListener("pointerover", () => Object.assign(dom.dataset, { tip: host.linkName(mark.attrs.href as string), key: t("links.open") }));
+          return { dom, ignoreMutation: ({ type }) => type === "attributes" };
+        },
+      },
+      handleClick: (_view, _pos, event) => {
+        const link = event.ctrlKey && event.button === 0 ? (event.target as Element).closest<HTMLElement>(".link") : null;
+        if (link) host.follow(link.dataset.href!);
+        return link !== null;
+      },
       handleKeyDown: onKey,
       handleDoubleClickOn: (_view, _pos, node) => {
         if (node.type !== schema.nodes.picture) return false;
@@ -280,7 +304,11 @@ export class ScriptEditor {
         }
         const tr = listFromTyping(view.state, from, to, text);
         if (tr) view.dispatch(tr);
-        return tr !== null;
+        if (tr) return true;
+        if (text !== " " || from !== to || !linkFromTyping(view.state, from)) return false;
+        view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+        view.dispatch(linkFromTyping(view.state, from)!);
+        return true;
       },
       handlePaste: (_view, event) => {
         this.paste(event.clipboardData!);
@@ -318,7 +346,11 @@ export class ScriptEditor {
           first?.setAttribute?.("data-ends", [$from.parentOffset > 0 && $from.depth > 1, $to.parentOffset < $to.parent.content.size && $to.depth > 1].map((inside) => (inside ? "in" : "out")).join(" "));
           return done;
         }
-      })(DOMSerializer.nodesFromSchema(schema), DOMSerializer.marksFromSchema(schema)),
+      })(DOMSerializer.nodesFromSchema(schema), {
+        ...DOMSerializer.marksFromSchema(schema),
+        // Elsewhere it is a link like any other.
+        link: ({ attrs: { href } }) => ["a", { href: href as string, ...(/^#/.test(href as string) && { "data-jump": (href as string).slice(1) }) }, 0],
+      }),
       clipboardTextSerializer: (slice) => textOf(slice),
       dispatchTransaction: (transaction) => {
         const before = this.view.state;
@@ -346,7 +378,15 @@ export class ScriptEditor {
     const from = deckOf(html);
     let read: Pasted = from === null ? { slides: [] } : readOwn(html);
     // Code is copied with the colors of its editor, line by line. The text says it better.
+    const address = from === null ? addressIn(text) : null;
+    if (address && !this.view.state.selection.empty && !isWide(this.view.state) && setLink(address)(this.view.state, this.view.dispatch, this.view)) return;
     if (from === null && html && !data.types.includes("vscode-editor-data")) read = readHtml(html);
+    // The browser may have copied its title. Without one, it says itself.
+    if (address && !read.slides.some(({ title, lines }) => title || lines.some(({ text: said }) => said !== text.trim()))) {
+      read = { slides: [{ lines: [{ text: text.trim(), runs: [{ text: text.trim(), link: address }], list: "none", level: 0 }], notes: "" }] };
+    }
+    // The slides of another deck are not here.
+    if (from !== null && from !== this.host.key) for (const run of read.slides.flatMap(({ title = [], lines }) => [...title, ...lines.flatMap(({ runs = [] }) => runs)])) if (run.link?.startsWith("#")) delete run.link;
     const lines = read.slides.flatMap((slide) => slide.lines).filter((line) => line.picture !== undefined);
     if (from !== null && from !== this.host.key && lines.length) return void this.bring(read, lines, clipOf(html), text);
     this.put(read, text);

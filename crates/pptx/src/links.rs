@@ -33,19 +33,22 @@ impl Links {
 
     /// The element that goes to an address, or nothing when there is no such place.
     pub fn element(&mut self, to: &str, a: &str) -> Option<String> {
+        // It keeps the color of its text, because the one of the links of a theme does not read on every background.
+        const TEXT_COLOR: &str = "ext uri=\"{A12FA001-AC4F-418D-AE19-62706E023703}\"><ahyp:hlinkClr xmlns:ahyp=\"http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor\" val=\"tx\"/>";
         const R: &str = "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+        let color = format!("<{a}extLst><{a}{TEXT_COLOR}</{a}ext></{a}extLst>");
         if let Some(slide) = to.strip_prefix('#') {
             let id = slide.parse::<u32>().ok()?;
             let part = self.slides.iter().find(|s| s.0 == id)?.1.clone();
             let rel = self.table.link_part("slide", &part);
-            return Some(format!("<{a}hlinkClick {R} r:id=\"{rel}\" action=\"{JUMP}\"/>"));
+            return Some(format!("<{a}hlinkClick {R} r:id=\"{rel}\" action=\"{JUMP}\">{color}</{a}hlinkClick>"));
         }
         let scheme = to.trim().split(':').next().unwrap_or_default().to_ascii_lowercase();
         if to.trim().is_empty() || matches!(scheme.as_str(), "javascript" | "vbscript" | "data") {
             return None;
         }
         let rel = self.table.link_external("hyperlink", to);
-        Some(format!("<{a}hlinkClick {R} r:id=\"{}\"/>", escape_attr(&rel)))
+        Some(format!("<{a}hlinkClick {R} r:id=\"{}\">{color}</{a}hlinkClick>", escape_attr(&rel)))
     }
 }
 

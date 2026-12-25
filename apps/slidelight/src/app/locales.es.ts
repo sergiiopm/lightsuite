@@ -54,7 +54,7 @@ export const error = {
   notPptx: "No es una presentación de PowerPoint.", damaged: "El archivo está dañado.", tooLarge: "El archivo es demasiado grande.",
   unsupportedFormat: "Slidelight guarda cada archivo con el tipo que tenía.", missingImage: "Falta una imagen.",
   closed: "La presentación ya está cerrada.", notWritten: "El disco no ha guardado bien el archivo. Prueba en otra carpeta.",
-  noDialog: "Windows no ha podido mostrar la ventana para elegir el archivo.", notTaken: "Lo último que escribiste no se ha podido añadir.", unknown: "Ha ocurrido un error.",
+  blockedLink: "Solo se abren direcciones web, de correo y de teléfono.", noDialog: "Windows no ha podido mostrar la ventana para elegir el archivo.", notTaken: "Lo último que escribiste no se ha podido añadir.", unknown: "Ha ocurrido un error.",
 };
 /** What people call things, for the palette. */
 export const words = {

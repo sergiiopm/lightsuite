@@ -9,9 +9,9 @@ export const schema = new Schema({
       content: "title (line | picture)* note", attrs: { id: { default: 0 } }, isolating: true,
       toDOM: () => ["section", { class: "blk" }, 0], parseDOM: [{ tag: "section.blk" }],
     },
-    title: { content: "inline*", marks: "strong em", defining: true, toDOM: () => ["h2", { class: "ti" }, 0], parseDOM: [{ tag: "h2.ti" }] },
+    title: { content: "inline*", marks: "link strong em", defining: true, toDOM: () => ["h2", { class: "ti" }, 0], parseDOM: [{ tag: "h2.ti" }] },
     line: {
-      content: "inline*", marks: "strong em", attrs: { id: { default: 0 }, list: { default: "none" }, level: { default: 0 } },
+      content: "inline*", marks: "link strong em", attrs: { id: { default: 0 }, list: { default: "none" }, level: { default: 0 } },
       toDOM: ({ attrs: { list, level } }) => ["p", { class: "li", "data-list": list, "data-level": level }, 0],
       parseDOM: [{ tag: "p.li", getAttrs: (dom) => ({ list: dom.dataset.list ?? "none", level: Number(dom.dataset.level ?? 0) }) }],
     },
@@ -27,19 +27,21 @@ export const schema = new Schema({
     br: { inline: true, group: "inline", selectable: false, linebreakReplacement: true, toDOM: () => ["br"], parseDOM: [{ tag: "br" }], leafText: () => "\n" },
   },
   marks: {
+    /** An address, or "#" and the number of a slide. What is typed after it is not part of it. */
+    link: { attrs: { href: {} }, inclusive: false, toDOM: ({ attrs: { href } }) => ["span", { class: "link", "data-href": href as string }, 0], parseDOM: [{ tag: "span.link", getAttrs: (dom) => ({ href: dom.dataset.href }) }] },
     strong: { toDOM: () => ["strong", 0], parseDOM: [{ tag: "strong" }, { tag: "b" }] },
     em: { toDOM: () => ["em", 0], parseDOM: [{ tag: "em" }, { tag: "i" }] },
   },
 });
 const { slide, title, line, picture, note, br } = schema.nodes;
-const { strong, em } = schema.marks;
+const { strong, em, link } = schema.marks;
 
 /** Numbers for new lines. The engine gives low ones, so these never meet. */
 let lastLine = 2 ** 31;
 export const newLineId = (): number => (lastLine += 1);
 
-export const inline = (runs: readonly Run[]): Node[] => runs.flatMap(({ text, bold, italic }) => {
-  const marks = [...(bold ? [strong.create()] : []), ...(italic ? [em.create()] : [])];
+export const inline = (runs: readonly Run[]): Node[] => runs.flatMap(({ text, bold, italic, link: href }) => {
+  const marks = [...(href ? [link.create({ href })] : []), ...(bold ? [strong.create()] : []), ...(italic ? [em.create()] : [])];
   return text.split("\v").flatMap((piece, index) => [...(index ? [br.create(null, null, marks)] : []), ...(piece ? [schema.text(piece, marks)] : [])]);
 });
 export const runsOf = (node: Node): Run[] => {
@@ -48,9 +50,10 @@ export const runsOf = (node: Node): Run[] => {
     const text = child.isText ? child.text! : "\v";
     const bold = strong.isInSet(child.marks) !== undefined;
     const italic = em.isInSet(child.marks) !== undefined;
+    const href = link.isInSet(child.marks)?.attrs.href as string | undefined;
     const last = runs.at(-1);
-    if (last && Boolean(last.bold) === bold && Boolean(last.italic) === italic) last.text += text;
-    else runs.push({ text, ...(bold && { bold }), ...(italic && { italic }) });
+    if (last && Boolean(last.bold) === bold && Boolean(last.italic) === italic && last.link === href) last.text += text;
+    else runs.push({ text, ...(bold && { bold }), ...(italic && { italic }), ...(href && { link: href }) });
   });
   return runs;
 };

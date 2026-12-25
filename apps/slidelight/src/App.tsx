@@ -5,6 +5,7 @@ import { QuestionDialog } from "@/shell/Question";
 import type { Deck } from "~/app/deck";
 import { prefs } from "~/app/prefs";
 import { decks, getDeck } from "~/app/session";
+import { LinkPanel } from "~/links/LinkPanel";
 import { Looks } from "~/looks/Looks";
 import { Present } from "~/present/Present";
 import { Print } from "~/print/Print";
@@ -54,6 +55,7 @@ export default function App() {
       <Palette />
       <QuestionDialog />
       <Looks />
+      <LinkPanel />
       <Print />
       <Present />
     </>

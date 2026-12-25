@@ -1,6 +1,6 @@
 /**
  * What Word, the web and other decks leave on the clipboard, as slides. Only what a script can say comes in:
- * lines, lists, bold and italic, tables as rows with tabs, and headings, which start a slide.
+ * lines, lists, bold, italic and links, tables as rows with tabs, and headings, which start a slide.
  */
 import type { ListKind, Run } from "~/app/model";
 import type { Pasted, PlainLine, PlainSlide } from "./paste";
@@ -13,7 +13,13 @@ const isBlock = (node: Node): boolean => BLOCKS.has(node.nodeName);
 const isGone = (element: Element): boolean =>
   NOTHING.has(element.nodeName.toUpperCase()) || element.hasAttribute("hidden") || styleOf(element, "display") === "none" || styleOf(element, "mso-hide") === "all";
 
-interface Look { bold: boolean; italic: boolean; exact: boolean }
+interface Look { bold: boolean; italic: boolean; exact: boolean; link?: string }
+/** Places inside a page mean nothing here. A slide of a script says its number. */
+const hrefOf = (element: Element): string | undefined => {
+  const jump = element.getAttribute("data-jump");
+  const href = element.getAttribute("href")?.trim() ?? "";
+  return jump ? `#${jump}` : /^(https?|mailto|tel):/i.test(href) ? href : undefined;
+};
 function lookOf(element: Element, look: Look): Look {
   let { bold, italic } = look;
   if (/^(B|STRONG|TH)$/.test(element.nodeName)) bold = true;
@@ -22,17 +28,18 @@ function lookOf(element: Element, look: Look): Look {
   if (weight) bold = /bold/.test(weight) || Number(weight) >= 600;
   const slant = styleOf(element, "font-style");
   if (slant) italic = slant !== "normal";
-  return { bold, italic, exact: look.exact || element.nodeName === "PRE" || /^pre/.test(styleOf(element, "white-space")) };
+  const link = element.nodeName === "A" ? hrefOf(element) ?? look.link : look.link;
+  return { bold, italic, link, exact: look.exact || element.nodeName === "PRE" || /^pre/.test(styleOf(element, "white-space")) };
 }
 
 /** The text of an element, without the blocks inside it unless `whole`. */
 function runsIn(element: Element, look: Look, whole = false): Run[] {
   const runs: Run[] = [];
-  const add = (text: string, { bold, italic }: Look) => {
+  const add = (text: string, { bold, italic, link }: Look) => {
     if (!text) return;
     const last = runs.at(-1);
-    if (last && Boolean(last.bold) === bold && Boolean(last.italic) === italic) last.text += text;
-    else runs.push({ text, ...(bold && { bold }), ...(italic && { italic }) });
+    if (last && Boolean(last.bold) === bold && Boolean(last.italic) === italic && last.link === link) last.text += text;
+    else runs.push({ text, ...(bold && { bold }), ...(italic && { italic }), ...(link && { link }) });
   };
   const walk = (parent: Element, now: Look) => {
     for (const node of parent.childNodes) {

@@ -8,7 +8,7 @@ import { Picture } from "~/stage/drawing";
 import { blankTo, ended } from "./run";
 import { isStill } from "./motion";
 import { leave, presenting, type Show, type ShowView } from "./show";
-import { shyPointer, Surface } from "./surface";
+import { linkIn, shyPointer, Surface } from "./surface";
 
 export function Present() {
   const show = useStore(presenting);
@@ -62,7 +62,11 @@ function Alone({ show, state: { frame } }: { show: Show; state: ShowView }) {
   useEffect(() => { if (frame) void surface.current!.show(frame); }, [frame]);
   return (
     <>
-      <div ref={place} className="present-all" onClick={() => show.step(1)} onContextMenu={(event) => { event.preventDefault(); show.step(-1); }} />
+      <div ref={place} className="present-all" onClick={(event) => {
+        const to = linkIn(event.nativeEvent);
+        if (to) show.follow(to);
+        else show.step(1);
+      }} onContextMenu={(event) => { event.preventDefault(); show.step(-1); }} />
       <div className="present-tools" {...quiet}><Button onClick={() => show.toggleView()}>{t("show.script")}</Button><Button onClick={leave}>{t("show.end")}</Button></div>
     </>
   );

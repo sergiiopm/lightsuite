@@ -192,6 +192,7 @@ pub fn run() {
             commands::open_recovery,
             commands::discard_recovery,
             commands::show_in_folder,
+            commands::open_link,
             commands::window_ready,
             commands::startup_files,
             commands::window_title,

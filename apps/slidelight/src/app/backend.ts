@@ -7,7 +7,7 @@ import "./locales";
 
 export type ErrorCode =
   | "notFound" | "inUse" | "readOnly" | "accessDenied" | "diskFull" | "copyKept" | "changedOnDisk" | "notWritten" | "noDialog" | "notTaken" | "alreadyOpen" | "passwordProtected"
-  | "legacyFormat" | "notPptx" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "unknown";
+  | "legacyFormat" | "notPptx" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "blockedLink" | "unknown";
 
 export class BackendError extends Error {
   readonly code: ErrorCode;
@@ -158,6 +158,7 @@ export const backend = {
     void call<boolean>("window_is_maximized").then(listener);
     return stop;
   },
+  openLink: (url: string) => call<void>("open_link", { url }),
   setMaximizeButton: (area: { x: number; y: number; width: number; height: number } | null) => call<void>("window_maximize_button", { area }),
   onMaximizeButton: (listener: (state: string) => void) => on("maximize-button", listener),
 };

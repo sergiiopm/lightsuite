@@ -42,6 +42,7 @@ export function Bar() {
               <div className="tool-group" data-gap="">
                 <Tool id="text.bold"><span className="glyph">{t("app.boldLetter")}</span></Tool>
                 <Tool id="text.italic"><span className="glyph glyph-italic">{t("app.italicLetter")}</span></Tool>
+                <Tool id="text.link" />
                 <Tool id="text.bullets" /><Tool id="text.numbers" />
               </div>
               <div className="tool-group" data-gap=""><Tool id="slide.auto" icon="comp" label={t("app.autoTip")} text={t("app.auto")} /></div>

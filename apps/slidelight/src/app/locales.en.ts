@@ -56,7 +56,7 @@ export const error: typeof es.error = {
   notPptx: "It is not a PowerPoint presentation.", damaged: "The file is damaged.", tooLarge: "The file is too large.",
   unsupportedFormat: "Slidelight saves each file with the type it had.", missingImage: "A picture is missing.",
   closed: "The presentation is already closed.", notWritten: "The disk did not store the file correctly. Try another folder.",
-  noDialog: "Windows could not show the window to choose the file.", notTaken: "The last thing you wrote could not be added.", unknown: "Something went wrong.",
+  blockedLink: "Only web, mail and phone addresses are opened.", noDialog: "Windows could not show the window to choose the file.", notTaken: "The last thing you wrote could not be added.", unknown: "Something went wrong.",
 };
 export const words: typeof es.words = {
   new: "create, document", open: "load, file", save: "store", saveAs: "copy, export, rename", bullets: "list, points", numbers: "numbered list", newSlide: "add, insert, page",

@@ -2,10 +2,11 @@
 
 use std::path::Path;
 
-use windows::core::{w, HSTRING};
+use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
-use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems, ShellExecuteW};
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND, SW_SHOWNORMAL};
 
 use crate::error::{Code, Error, Result};
 
@@ -18,6 +19,35 @@ pub fn show_in_folder(path: &Path) -> Result<()> {
         let shown = SHOpenFolderAndSelectItems(item, None, 0).map_err(Error::unknown);
         ILFree(Some(item));
         shown
+    }
+}
+
+/// Links come from decks, so only the kinds that cannot run anything.
+fn is_safe_link(url: &str) -> bool {
+    let Some((scheme, _)) = url.split_once(':') else { return false };
+    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "mailto" | "tel") && !url.chars().any(char::is_control)
+}
+
+/// In the browser or the mail program of the user.
+pub fn open_link(url: &str) -> Result<()> {
+    if !is_safe_link(url) {
+        return Err(Error::new(Code::BlockedLink, url));
+    }
+    if crate::trouble::keeps_link(url) {
+        return Ok(());
+    }
+    // The shell asks for it.
+    let ready = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    let failure = windows::core::Error::from_win32();
+    if ready {
+        unsafe { CoUninitialize() };
+    }
+    // By contract, values up to 32 are errors.
+    if result.0 as usize > 32 {
+        Ok(())
+    } else {
+        Err(Error::unknown(failure))
     }
 }
 
@@ -34,4 +64,19 @@ pub fn stop_without_webview(detail: &str) -> ! {
     let text = HSTRING::from(format!("{text}\n\n{detail}").trim_end());
     unsafe { MessageBoxW(None, &text, w!("Slidelight"), MB_ICONERROR | MB_SETFOREGROUND) };
     std::process::exit(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_harmless_links_leave_the_app() {
+        for url in ["https://example.com/?a=1&b=2", "HTTP://a.b", "mailto:a@b.c", "tel:+34600"] {
+            assert!(is_safe_link(url), "{url}");
+        }
+        for url in ["file:///C:/a.exe", "C:\\a.exe", "calc.exe", "javascript:x", "ms-msdt:/id", "\\\\server\\a", "https", "http://a\r\nb"] {
+            assert_eq!(open_link(url).unwrap_err().code, Code::BlockedLink, "{url}");
+        }
+    }
 }

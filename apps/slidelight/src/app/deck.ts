@@ -9,6 +9,7 @@ import type { EditorState, Transaction } from "prosemirror-state";
 import { holdKeys } from "@/app/hold";
 import { t } from "@/app/i18n";
 import { notify } from "@/app/messages";
+import { follow, nameOf } from "~/links/links";
 import { editPicture } from "~/looks/open";
 import { APART, pictureIn } from "~/script/commands";
 import { header, headersOf } from "~/order/sections";
@@ -116,6 +117,8 @@ export class Deck {
         pictureUrl: (part) => backend.mediaUrl(file.id, part),
         openPicture: () => editPicture(this),
         leftPictures: () => notify({ document: this.key, tag: "pictures", text: t("pictures.left") }),
+        linkName: (href) => nameOf(this, href),
+        follow: (href) => follow(this, href),
         copied: (key, lines) => copy(this.query(() => backend.copy(this.id, key, { lines }))),
         adopt: (key, lines) => this.adopt(key, lines),
         headers: (slide) => headersOf(this.sections, slide),

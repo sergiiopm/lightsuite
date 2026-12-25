@@ -5,6 +5,7 @@ import { createStore } from "@/app/store";
 import { notify } from "@/app/messages";
 import { backend, describeError, type Screens } from "~/app/backend";
 import type { Deck } from "~/app/deck";
+import { jumpOf, openAddress } from "~/links/links";
 import { getDeck } from "~/app/session";
 import { faces, prepare, styles } from "~/stage/drawing";
 import { channel, type FromAudience, type ToAudience } from "./channel";
@@ -44,6 +45,7 @@ export class Show {
     this.line.onmessage = ({ data }: MessageEvent<FromAudience>) => {
       if (data.type === "hello") void this.greet();
       else if (data.type === "key") this.press(data.press);
+      else if (data.type === "link") this.follow(data.to);
       else this.step(data.by);
     };
     this.stops = [backend.onScreens((screens) => void this.arrange(screens)), backend.onShowLeave(() => leave())];
@@ -138,6 +140,12 @@ export class Show {
   }
   go(id: number): void {
     this.move(goTo(this.state.get().run, id));
+  }
+  /** A link of the slide: another one of the deck, or an address. */
+  follow(to: string): void {
+    const slide = jumpOf(to);
+    if (slide === null) openAddress(to, this.deck.key);
+    else if (this.deck.slides.has(slide)) this.go(slide);
   }
   move(run: Run): void {
     const before = this.state.get().run;

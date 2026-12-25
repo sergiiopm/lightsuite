@@ -219,10 +219,10 @@ impl<'a> Ctx<'a> {
         Some(format!("media/{name}"))
     }
 
-    /// Where a link goes outside the file, for a PDF. The slide itself does not open anything.
+    /// Where a link goes, for a PDF and for who presents: an address, or `#` and the number of a slide.
     fn link(&self, s: Src, click: Id) -> String {
-        let to = s.doc.attr(click, Ns::R, "id").and_then(|id| self.deck.rels(s.part).into_iter().find(|r| r.id == id && r.external));
-        to.map(|r| format!(" data-link=\"{}\"", escape_attr(&r.target))).unwrap_or_default()
+        let to = s.doc.attr(click, Ns::R, "id").and_then(|id| self.deck.links(s.part).ok()?.address(&id, s.doc.plain(click, "action").as_deref()));
+        to.map(|to| format!(" data-link=\"{}\"", escape_attr(&to))).unwrap_or_default()
     }
 
     // Fills and lines.
@@ -879,7 +879,11 @@ impl<'a> Ctx<'a> {
                     if let Some(click) = child(d, rpr, "hlinkClick") {
                         link = self.link(s, click);
                         run.underline = true;
-                        run.color = self.palette.style_link().or(run.color);
+                        // Written here, or by who gave it a color of its own.
+                        let own = child(d, click, "extLst").into_iter().flat_map(|l| d.elements(l)).flat_map(|e| d.elements(e));
+                        if !own.into_iter().any(|e| d.local(e) == "hlinkClr" && d.plain(e, "val").is_some_and(|v| v == "tx")) {
+                            run.color = self.palette.style_link().or(run.color);
+                        }
                     }
                 }
                 any |= !text.trim().is_empty();

@@ -10,10 +10,11 @@ import { closeDeck, newDeck, openWithDialog, save, saveAs } from "~/app/files";
 import { COMPOSITIONS } from "~/app/model";
 import { prefs, setPrefs, toggleTheme } from "~/app/prefs";
 import { activate, activeDeck, decks } from "~/app/session";
+import { linking } from "~/links/links";
 import { openLayouts } from "~/looks/open";
 import { canMoveSection, canStep, inSection, newSection, removeSection, renameSection, stepSection, stepSlide } from "~/order/sections";
 import { present } from "~/present/show";
-import { bold, deleteSlide, hasMark, italic, linesIn, newSlide, shiftLevel, toggleList } from "~/script/commands";
+import { bold, canLink, deleteSlide, hasMark, italic, linesIn, linkAt, newSlide, shiftLevel, toggleList } from "~/script/commands";
 import type { GlyphName } from "./icons";
 
 export interface AppCommand {
@@ -77,6 +78,7 @@ registerCommands([
 
   { id: "text.bold", label: "app.bold", shortcut: "Mod+B", enabled: inScript, active: ({ script }) => script !== null && hasMark(script.view.state, "strong"), run: ({ script }) => void script!.run(bold) },
   { id: "text.italic", label: "app.italic", shortcut: "Mod+I", enabled: inScript, active: ({ script }) => script !== null && hasMark(script.view.state, "em"), run: ({ script }) => void script!.run(italic) },
+  { id: "text.link", label: "links.tool", words: "links.words", icon: "link", shortcut: "Mod+Shift+K", enabled: (deck) => inScript(deck) && canLink(deck.script!.view.state), active: ({ script }) => script !== null && linkAt(script.view.state) !== null, run: (deck) => linking.set(deck) },
   { id: "text.bullets", label: "app.bullets", words: "words.bullets", icon: "bullets", shortcut: "Mod+Shift+8", enabled: lists, active: (deck) => isList(deck, "bullet"), run: ({ script }) => void script!.run(toggleList("bullet")) },
   { id: "text.numbers", label: "app.numbers", words: "words.numbers", icon: "numbers", shortcut: "Mod+Shift+7", enabled: lists, active: (deck) => isList(deck, "number"), run: ({ script }) => void script!.run(toggleList("number")) },
   { id: "text.more", label: "app.indentMore", shortcut: "Tab", quietKey: true, enabled: (deck) => lists(deck) && shiftLevel(1)(deck.script!.view.state), run: ({ script }) => void script!.run(shiftLevel(1)) },
