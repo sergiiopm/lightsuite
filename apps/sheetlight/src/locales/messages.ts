@@ -36,7 +36,7 @@ const texts = {
   reopenFailed: ["No se pudo volver a abrir el CSV. {error}", "The CSV could not be opened again. {error}"],
   saveFailed: ["No se pudo guardar el libro.", "The workbook could not be saved."],
   saveFailedName: ["No se pudo guardar \"{name}\". {error}", "\"{name}\" could not be saved. {error}"],
-  csvOneSheet: ["CSV solo guarda una hoja. Se ha guardado \"{name}\".", "CSV keeps a single sheet. \"{name}\" was saved."],
+  csvValues: ["Los valores de la hoja \"{sheet}\" están en \"{name}\". El libro sigue abierto con sus cambios sin guardar.", "The values of the sheet \"{sheet}\" are in \"{name}\". The workbook is still open with its changes not saved."],
   savedLost: ["\"{name}\" se ha guardado, pero se han perdido {list}.", "\"{name}\" was saved, but these were lost: {list}."],
   filterSheets: ["Hojas de cálculo", "Spreadsheets"],
   filterXlsx: ["Libro de Excel", "Excel workbook"],
@@ -73,6 +73,7 @@ const texts = {
   other: ["otro elemento|otros elementos", "other item|other items"],
   formulas: ["fórmula|fórmulas", "formula|formulas"],
   formatting: ["formato|formatos", "format|formats"],
+  sheets: ["hoja|otras hojas", "sheet|other sheets"],
   // CSV
   semicolon: ["Punto y coma (;)", "Semicolon (;)"],
   comma: ["Coma (,)", "Comma (,)"],

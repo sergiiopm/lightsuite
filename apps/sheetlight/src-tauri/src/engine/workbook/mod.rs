@@ -346,6 +346,37 @@ impl WorkbookBackend {
         self.extra(sheet).map(|e| e.charts.clone()).unwrap_or_default()
     }
 
+    /// What a CSV of one sheet does not hold: only the values of its cells are written.
+    pub fn csv_losses(&self, sheet: SheetId) -> Vec<FidelityFeature> {
+        use ironcalc_base::types::Cell;
+        let workbook = &self.model().workbook;
+        let others = workbook.worksheets.iter().filter(|ws| ws.sheet_id != sheet);
+        let sheets = others.clone().any(|ws| ws.sheet_data.cells().next().is_some());
+        // Fonts, fills and borders. Numbers are written as they are shown.
+        let look = |index: i32| workbook.styles.cell_xfs.get(index as usize).map(|x| (x.font_id, x.fill_id, x.border_id));
+        let plain = look(0);
+        let looks: Vec<bool> = (0..workbook.styles.cell_xfs.len()).map(|i| look(i as i32) != plain).collect();
+        let (mut formulas, mut formats) = (false, false);
+        for ws in &workbook.worksheets {
+            for (_, _, cell) in ws.sheet_data.cells() {
+                formulas |= cell.has_formula();
+                formats |= !matches!(&*cell, Cell::EmptyCell { .. }) && looks.get(cell.get_style() as usize) == Some(&true);
+                if formulas && formats {
+                    break;
+                }
+            }
+        }
+        let extras = || self.meta.sheets.values();
+        let found = [
+            (FidelityFeature::Sheets, sheets),
+            (FidelityFeature::Formulas, formulas),
+            (FidelityFeature::Formatting, formats),
+            (FidelityFeature::Charts, extras().any(|e| !e.charts.is_empty())),
+            (FidelityFeature::Comments, extras().any(|e| !e.comments.is_empty())),
+        ];
+        found.into_iter().filter(|(_, any)| *any).map(|(feature, _)| feature).collect()
+    }
+
     pub fn all_charts(&self) -> Vec<ChartSpec> {
         let mut charts = Vec::new();
         for ws in &self.model().workbook.worksheets {

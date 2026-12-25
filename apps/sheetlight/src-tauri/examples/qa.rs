@@ -90,7 +90,7 @@ fn edit_and_save(actor: &Actor, job: &Value, info: &DocumentInfo) -> Result<Valu
     let mut result = json!({});
     if let Some(out) = job.get("out").and_then(Value::as_str) {
         let started = Instant::now();
-        let options = SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None };
+        let options = SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None, agreed: Vec::new() };
         let saved = actor.save(info.doc, Path::new(out), options).map_err(|e| format!("save: {e}"))?;
         result["saveMs"] = json!(started.elapsed().as_secs_f64() * 1000.0);
         result["lost"] = json!(saved.lost);

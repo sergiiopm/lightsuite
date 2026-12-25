@@ -110,6 +110,56 @@ pub fn atomic_write_with(path: impl AsRef<Path>, fill: impl FnOnce(&mut std::fs:
     }
 }
 
+/// What a file was like when it was read or written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OnDisk {
+    path: PathBuf,
+    len: u64,
+    time: std::time::SystemTime,
+    hash: Option<u64>,
+}
+
+fn hash(bytes: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    hasher.write(bytes);
+    hasher.finish()
+}
+
+fn real_path(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Whether two paths are the same file, also written in another way.
+pub fn same_file(a: impl AsRef<Path>, b: impl AsRef<Path>) -> bool {
+    let plain = |p: &Path| real_path(p).to_string_lossy().replace('/', "\\").to_lowercase();
+    plain(a.as_ref()) == plain(b.as_ref())
+}
+
+impl OnDisk {
+    /// `bytes` when all of it is at hand: a file with another date and the same contents has not changed.
+    pub fn of(path: impl AsRef<Path>, bytes: Option<&[u8]>) -> Option<OnDisk> {
+        let meta = std::fs::metadata(path.as_ref()).ok()?;
+        Some(OnDisk { path: real_path(path.as_ref()), len: meta.len(), time: meta.modified().ok()?, hash: bytes.map(hash) })
+    }
+
+    pub fn is_at(&self, path: impl AsRef<Path>) -> bool {
+        same_file(&self.path, path)
+    }
+
+    /// Whether another program has written the file. One that is no longer there has nothing to lose.
+    pub fn changed(&self) -> bool {
+        let Some(now) = OnDisk::of(&self.path, None) else { return false };
+        if (now.len, now.time) == (self.len, self.time) {
+            return false;
+        }
+        match self.hash {
+            Some(old) if now.len == self.len => std::fs::read(&self.path).map_or(true, |bytes| hash(&bytes) != old),
+            _ => true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

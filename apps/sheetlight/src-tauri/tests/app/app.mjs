@@ -109,6 +109,57 @@ const tests = {
     await app.save();
     assert.equal(await text(file("gastos.csv")), "concepto;importe\r\nAlquiler;1.234\r\nObra;2.500\r\nAgua;3.000\r\n");
   },
+
+  async "S4 Delete and copy in a filtered list leave its hidden rows"({ start, file }) {
+    await cp(path.join(workbooks, "15-filter-views.xlsx"), file("filtro.xlsx"));
+    const app = await start(file("filtro.xlsx"));
+    await app.opened("filtro.xlsx");
+    // Row 6 is hidden.
+    const before = [await app.read("C5"), await app.read("C6"), await app.read("C7")];
+    await app.go("C5:C7");
+    await app.keys.press("Control+c");
+    await app.go("K1");
+    await app.keys.press("Control+v");
+    await until(app.dirty, "not pasted");
+    assert.deepEqual([await app.read("K1"), await app.read("K2"), await app.read("K3")], [before[0], before[2], ""]);
+    await app.go("C5:C7");
+    await app.keys.press("Delete");
+    await pause(300);
+    assert.deepEqual([await app.read("C5"), await app.read("C6"), await app.read("C7")], ["", before[1], ""]);
+  },
+
+  async "S6 a file changed by another program is asked about"({ start, file }) {
+    await writeFile(file("lista.csv"), "a;b\r\n1;2\r\n");
+    const app = await start(file("lista.csv"));
+    await app.opened("lista.csv");
+    await app.type("B2", "mío");
+    const other = "a;b\r\n1;2\r\n5;6\r\n";
+    await writeFile(file("lista.csv"), other);
+    await app.keys.press("Control+s");
+    await app.dialog.waitFor();
+    await app.keys.press("Escape");
+    await app.dialog.waitFor({ state: "detached" });
+    assert.equal(await text(file("lista.csv")), other);
+    assert.equal(await app.dirty(), true);
+    await app.keys.press("Control+s");
+    await app.dialog.getByRole("button", { name: "Sobrescribir" }).click();
+    await until(async () => (await text(file("lista.csv"))) === "a;b\r\n1;mío\r\n", "not overwritten");
+  },
+
+  async "H5 a CSV with a formula asks before losing them"({ start, file }) {
+    await writeFile(file("lista.csv"), "a;b\r\n1;2\r\n");
+    const app = await start(file("lista.csv"));
+    await app.opened("lista.csv");
+    await app.type("C2", "=A2+B2");
+    await app.keys.press("Control+s");
+    await app.dialog.waitFor();
+    assert.equal(await text(file("lista.csv")), "a;b\r\n1;2\r\n");
+    await app.dialog.getByRole("button", { name: "Guardar solo los valores" }).click();
+    await until(async () => (await text(file("lista.csv"))) === "a;b;\r\n1;2;3\r\n", "values not saved");
+    // The formula is only here.
+    assert.equal(await app.dirty(), true);
+    assert.equal(await app.read("C2"), "=A2+B2");
+  },
 };
 
 process.exit((await run(exe, tests, process.argv[2])) ? 1 : 0);

@@ -240,7 +240,7 @@ export class AppController {
   get modalOpen(): boolean {
     const dialog = this.dialog.get();
     // "Buscar y reemplazar" is modeless (like Excel): the grid keeps working.
-    return (dialog !== null && dialog.kind !== "find") || this.palette.get() || this.manager.pending.get() !== null;
+    return (dialog !== null && dialog.kind !== "find") || this.palette.get() || this.manager.pending.get() !== null || this.manager.question.get() !== null;
   }
 
   // ----- active session tracking -----------------------------------------------

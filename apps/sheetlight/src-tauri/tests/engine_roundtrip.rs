@@ -220,7 +220,7 @@ fn saving_a_workbook_as_csv_reports_what_is_lost() {
     for w in &info.warnings {
         assert!(saved.lost.contains(&w.feature), "{:?} must be reported lost by a CSV save", w.feature);
     }
-    assert!(saved.lost.contains(&FidelityFeature::Other), "other sheets are lost");
+    assert!(saved.lost.contains(&FidelityFeature::Sheets), "other sheets are lost");
     let text = std::fs::read(&out).unwrap();
     assert!(!text.is_empty(), "CSV written");
 }
@@ -305,6 +305,7 @@ fn csv_saved_with_explicit_options_reopens_with_them() {
         format: SaveFormat::Csv,
         sheet: None,
         csv: Some(CsvOptions { delimiter: Some(",".into()), encoding: Some("utf-8".into()), decimal: Some(".".into()) }),
+        agreed: Vec::new(),
     };
     actor.save(info.doc, &out, options).expect("save with options");
     let text = std::fs::read_to_string(&out).unwrap();
@@ -428,7 +429,7 @@ fn saving_to_a_missing_folder_fails_in_spanish_and_keeps_the_document() {
     let info = actor.open(&files_dir().join("facturas.xlsx")).unwrap();
     actor.set(info.doc, info.active_sheet, 0, 30, "x");
     let target = scratch_dir("missing").join("no").join("existe").join("f.xlsx");
-    let err = actor.save(info.doc, &target, SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None }).expect_err("missing folder");
+    let err = actor.save(info.doc, &target, SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None, agreed: Vec::new() }).expect_err("missing folder");
     assert_eq!(err.code, EngineErrorCode::NotFound, "{err}");
     assert_eq!(err.message, "La carpeta de destino no existe.");
     assert!(actor.info(info.doc).dirty, "a failed save keeps the document dirty");

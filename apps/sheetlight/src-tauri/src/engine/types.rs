@@ -468,6 +468,8 @@ pub enum FidelityFeature {
     Formulas,
     /// Fonts, fills, borders and number formats (of an `.xls`).
     Formatting,
+    /// Sheets that a CSV does not hold.
+    Sheets,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -529,6 +531,21 @@ pub struct SaveOptions {
     pub sheet: Option<SheetId>,
     #[serde(default)]
     pub csv: Option<CsvOptions>,
+    /// What the user has already said yes to.
+    #[serde(default)]
+    pub agreed: Vec<SaveQuestion>,
+}
+
+/// Something to ask before a file is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SaveQuestion {
+    /// Another program has changed the file since it was opened or saved.
+    Changed,
+    /// The format does not hold what is in `SaveResult::lost`.
+    Losses,
+    /// The document has only part of the file. There is no yes to this one: it is saved apart.
+    Incomplete,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -536,6 +553,11 @@ pub struct SaveResult {
     pub path: String,
     pub format: SaveFormat,
     pub lost: Vec<FidelityFeature>,
+    /// Nothing has been written: this has to be asked first.
+    pub question: Option<SaveQuestion>,
+    /// Whether the document is now that file. When something was left out it is not: it keeps the
+    /// file it had and its unsaved changes.
+    pub attached: bool,
 }
 
 // ---------------------------------------------------------------------------

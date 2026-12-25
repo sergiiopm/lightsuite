@@ -191,7 +191,7 @@ export class MemoryEngine implements WorkbookEngine {
     doc.path = path;
     doc.dirty = false;
     this.emitDocState(doc);
-    return { path, format: options.format, lost: [] };
+    return { path, format: options.format, lost: [], question: null, attached: true };
   }
 
   async closeDocument(id: DocumentId): Promise<void> {

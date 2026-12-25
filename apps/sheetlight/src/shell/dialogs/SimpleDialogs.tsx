@@ -148,3 +148,23 @@ export function UnsavedDialog() {
     </Dialog>
   );
 }
+
+/** Something to decide before going on. */
+export function QuestionDialog() {
+  const question = useStore(useController().manager.question);
+  if (!question) return null;
+  const { title, text, choices, answer } = question;
+  const others = choices.slice(0, -1);
+  const main = choices[choices.length - 1];
+  return (
+    <Dialog key={title} alert title={title} onClose={() => answer(null)} onSubmit={() => answer(main.id)} footer={(
+      <>
+        <Button onClick={() => answer(null)}>{t("common.cancel")}</Button>
+        {others.map(({ id, label, danger }) => <Button key={id} variant={danger ? "danger" : undefined} onClick={() => answer(id)}>{label}</Button>)}
+        <Button type="submit" variant="primary" data-autofocus="">{main.label}</Button>
+      </>
+    )}>
+      <p>{text}</p>
+    </Dialog>
+  );
+}

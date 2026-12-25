@@ -17,7 +17,7 @@ use super::backend::{ApplyOutcome, DocumentBackend, EventSink, ImportedSheet, Im
 use super::blocks::{BlockCells, BlocksWriter};
 use super::types::*;
 use super::workbook::{self, WorkbookBackend};
-use crate::files::atomic_write;
+use crate::files::{atomic_write, same_file, OnDisk};
 use crate::xlsx_package::{self, OriginalPackage};
 
 /// Engine thread stack: IronCalc evaluation recurses on long reference chains.
@@ -59,6 +59,12 @@ pub struct Document {
     /// The file a CSV was read from, while nothing has been changed in the document.
     pub untouched: Option<(String, (u64, std::time::SystemTime))>,
     pub original: Option<OriginalPackage>,
+    /// Its file, as this document left it or found it.
+    pub disk: Option<OnDisk>,
+    /// Only part of its file could be loaded.
+    pub incomplete: bool,
+    /// Saved since then, so its file does have all of it.
+    pub whole: bool,
     pub dirty: bool,
     /// Set by the CSV store's sink until its `loadProgress { done }`.
     pub loading: Arc<AtomicBool>,
@@ -68,6 +74,19 @@ impl Document {
     /// How the CSV is written: as it was saved, or as the file it comes from.
     fn csv_format(&self) -> Option<CsvOptions> {
         self.csv.clone().or_else(|| self.backend.get().csv_options())
+    }
+
+    /// What a CSV of one of its sheets leaves out.
+    fn csv_losses(&self, sheet: SheetId) -> Vec<FidelityFeature> {
+        let Backend::Workbook(workbook) = &self.backend else { return Vec::new() };
+        let mut lost = workbook.csv_losses(sheet);
+        let known = [FidelityFeature::Formulas, FidelityFeature::Formatting];
+        for warning in self.warnings.iter().filter(|w| !known.contains(&w.feature)) {
+            if !lost.contains(&warning.feature) {
+                lost.push(warning.feature);
+            }
+        }
+        lost
     }
 
     fn info(&self) -> DocumentInfo {
@@ -180,6 +199,9 @@ impl EngineState {
             csv: None,
             untouched: None,
             original: None,
+            disk: None,
+            incomplete: false,
+            whole: false,
             dirty: false,
             loading: Arc::new(AtomicBool::new(false)),
         }
@@ -221,6 +243,7 @@ impl EngineState {
         let backend = WorkbookBackend::open_package(&original, &package, name)?;
         drop(package);
         let mut doc = Self::workbook_doc(backend, SourceFormat::Xlsx, path);
+        doc.disk = doc.path.as_ref().and_then(|p| OnDisk::of(p, Some(bytes)));
         doc.warnings = original.warnings.clone();
         if let Backend::Workbook(workbook) = &doc.backend {
             if workbook.different_results > 0 {
@@ -233,6 +256,7 @@ impl EngineState {
 
     fn open_csv(&mut self, path: &str, options: &CsvOptions) -> EngineResult<DocumentInfo> {
         let read = stamp(path);
+        let disk = OnDisk::of(path, None);
         let id = self.reserve_id();
         let loading = Arc::new(AtomicBool::new(true));
         let sink = {
@@ -256,6 +280,9 @@ impl EngineState {
             csv: None,
             untouched: read.map(|stamp| (path.to_string(), stamp)),
             original: None,
+            disk,
+            incomplete: false,
+            whole: false,
             dirty: false,
             loading,
         };
@@ -273,6 +300,10 @@ impl EngineState {
     }
 
     pub fn save_document(&mut self, id: DocumentId, path: &str, options: SaveOptions) -> EngineResult<SaveResult> {
+        if let Some(question) = self.before_saving(id, path, &options)? {
+            return Ok(question);
+        }
+        let written;
         let lost = match options.format {
             SaveFormat::Xlsx => {
                 self.promote(id)?;
@@ -284,6 +315,7 @@ impl EngineState {
                 let (bytes, mut lost) = wb.save_xlsx(doc.original.as_ref(), macros)?;
                 lost.extend(doc.warnings.iter().filter(|w| w.on_save == OnSave::Lost).map(|w| w.feature));
                 atomic_write(path, &bytes)?;
+                written = OnDisk::of(path, Some(&bytes));
                 lost
             }
             SaveFormat::Csv => {
@@ -315,18 +347,17 @@ impl EngineState {
                     }
                 }
                 atomic_write(path, &bytes)?;
+                written = OnDisk::of(path, Some(&bytes));
                 drop(bytes);
-                // Everything but the values of one sheet is dropped.
-                let mut lost: Vec<FidelityFeature> = doc.warnings.iter().map(|w| w.feature).collect();
-                if let Backend::Workbook(wb) = &doc.backend {
-                    if !wb.all_charts().is_empty() && !lost.contains(&FidelityFeature::Charts) {
-                        lost.push(FidelityFeature::Charts);
+                let lost = doc.csv_losses(sheet);
+                if !lost.is_empty() {
+                    // The values are in the file, and the rest only here.
+                    let doc = self.doc_mut(id)?;
+                    if doc.disk.as_ref().is_some_and(|d| d.is_at(path)) {
+                        doc.disk = written;
                     }
+                    return Ok(SaveResult { path: path.to_string(), format: options.format, lost, question: None, attached: false });
                 }
-                if backend.sheets().len() > 1 {
-                    lost.push(FidelityFeature::Other);
-                }
-                lost.dedup();
                 let doc = self.doc_mut(id)?;
                 doc.csv = Some(resolved);
                 doc.untouched = None;
@@ -340,9 +371,40 @@ impl EngineState {
         }
         doc.dirty = false;
         doc.path = Some(path.to_string());
+        doc.disk = written;
+        doc.whole = true;
         let state = doc.doc_state();
         self.emit(state);
-        Ok(SaveResult { path: path.to_string(), format: options.format, lost })
+        Ok(SaveResult { path: path.to_string(), format: options.format, lost, question: None, attached: true })
+    }
+
+    /// What has to be known before writing, or an error when it cannot be written there at all.
+    fn before_saving(&self, id: DocumentId, path: &str, options: &SaveOptions) -> EngineResult<Option<SaveResult>> {
+        if self.docs.values().any(|other| other.id != id && other.path.as_ref().is_some_and(|p| same_file(p, path))) {
+            return Err(EngineError::new(EngineErrorCode::InvalidOp, "Ese archivo está abierto en otra pestaña. Ciérralo antes o elige otro nombre."));
+        }
+        let doc = self.doc(id)?;
+        let backend = doc.backend.get();
+        if doc.loading.load(Ordering::Relaxed) || backend.loading() {
+            return Err(EngineError::new(EngineErrorCode::InvalidOp, "Espera a que termine de cargarse el archivo para guardarlo."));
+        }
+        let ask = |question: SaveQuestion, lost: Vec<FidelityFeature>| {
+            Ok(Some(SaveResult { path: path.to_string(), format: options.format, lost, question: Some(question), attached: false }))
+        };
+        let own = doc.disk.as_ref().filter(|d| d.is_at(path));
+        if own.is_some() && !doc.whole && (doc.incomplete || backend.incomplete()) {
+            return ask(SaveQuestion::Incomplete, Vec::new());
+        }
+        if own.is_some_and(OnDisk::changed) && !options.agreed.contains(&SaveQuestion::Changed) {
+            return ask(SaveQuestion::Changed, Vec::new());
+        }
+        if options.format == SaveFormat::Csv && !options.agreed.contains(&SaveQuestion::Losses) {
+            let lost = doc.csv_losses(options.sheet.unwrap_or_else(|| backend.active_sheet()));
+            if !lost.is_empty() {
+                return ask(SaveQuestion::Losses, lost);
+            }
+        }
+        Ok(None)
     }
 
     /// Converts a non-workbook backend into a workbook (first op the CSV store
@@ -356,6 +418,7 @@ impl EngineState {
                 "Espera a que termine de cargarse el archivo para hacer este cambio.",
             ));
         }
+        let other_incomplete = other.incomplete();
         let mut imported = ImportedWorkbook::default();
         for meta in other.sheets() {
             let mut sheet = ImportedSheet { name: meta.name.clone(), ..ImportedSheet::default() };
@@ -376,6 +439,7 @@ impl EngineState {
             backend.set_view(&other.view_ops(sheet.id))?;
         }
         doc.csv = doc.csv_format();
+        doc.incomplete |= other_incomplete;
         doc.backend = Backend::Workbook(Box::new(backend));
         doc.dirty = true;
         doc.untouched = None;
@@ -693,7 +757,7 @@ mod tests {
         let sheet = info.active_sheet;
         state.apply(info.doc, &[set(sheet, 0, 0, "1,5 kg"), set(sheet, 0, 1, "2.5"), set(sheet, 1, 1, "=B1*2")]).unwrap();
         let xlsx = temp_path("libro.xlsx");
-        let saved = state.save_document(info.doc, &xlsx, SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None }).unwrap();
+        let saved = state.save_document(info.doc, &xlsx, SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None, agreed: vec![SaveQuestion::Losses] }).unwrap();
         assert!(saved.lost.is_empty());
         assert!(!state.document_info(info.doc).unwrap().dirty);
         assert!(matches!(events.lock().unwrap().last(), Some(EngineEvent::DocState { dirty: false, .. })));
@@ -706,7 +770,7 @@ mod tests {
         assert_eq!(cell.value, CellValue::Number { value: 5.0 });
 
         let csv = temp_path("datos.csv");
-        state.save_document(info.doc, &csv, SaveOptions { format: SaveFormat::Csv, sheet: None, csv: None }).unwrap();
+        state.save_document(info.doc, &csv, SaveOptions { format: SaveFormat::Csv, sheet: None, csv: None, agreed: vec![SaveQuestion::Losses] }).unwrap();
         let bytes = std::fs::read(&csv).unwrap();
         assert_eq!(&bytes[..3], &[0xef, 0xbb, 0xbf]);
         assert_eq!(String::from_utf8_lossy(&bytes[3..]), "1,5 kg;2,5\r\n;5\r\n");
@@ -823,6 +887,9 @@ mod tests {
             csv: Some(CsvOptions::default()),
             untouched: None,
             original: None,
+            disk: None,
+            incomplete: false,
+            whole: false,
             dirty: false,
             loading: Arc::new(AtomicBool::new(false)),
         };
@@ -866,7 +933,7 @@ mod tests {
         }
         let sheet = info.active_sheet;
         let save = |state: &mut EngineState| {
-            state.save_document(info.doc, &path, SaveOptions { format: SaveFormat::Csv, sheet: None, csv: None }).unwrap();
+            state.save_document(info.doc, &path, SaveOptions { format: SaveFormat::Csv, sheet: None, csv: None, agreed: vec![SaveQuestion::Losses] }).unwrap();
             String::from_utf8(std::fs::read(&path).unwrap()).unwrap()
         };
         state.apply(info.doc, &[set(sheet, 1, 4, "=1+1")]).unwrap();

@@ -101,7 +101,7 @@ impl Actor {
     }
 
     pub fn save_as(&self, doc: DocumentId, path: &Path, format: SaveFormat) -> SaveResult {
-        self.save(doc, path, SaveOptions { format, sheet: None, csv: None })
+        self.save(doc, path, SaveOptions { format, sheet: None, csv: None, agreed: vec![SaveQuestion::Losses] })
             .unwrap_or_else(|e| panic!("save {}: {e}", path.display()))
     }
 

@@ -344,7 +344,8 @@ export type FidelityFeature =
   /** Formulas with another result than the one Excel left in the file or, when `lost`, read as their last result. */
   | "formulas"
   /** Fonts, fills, borders and number formats (of an `.xls`). */
-  | "formatting";
+  | "formatting"
+  | "sheets";
 
 export interface FidelityWarning {
   readonly feature: FidelityFeature;
@@ -394,13 +395,25 @@ export interface SaveOptions {
   /** CSV writes only this sheet (default: active sheet). */
   readonly sheet?: SheetId;
   readonly csv?: Partial<CsvOptions>;
+  /** What the user has already said yes to. */
+  readonly agreed?: ReadonlyArray<SaveQuestion>;
 }
+
+/**
+ * Something to ask before a file is written: another program changed it, the format does not hold
+ * what is in `SaveResult.lost`, or the document has only part of it (there is no yes to this one).
+ */
+export type SaveQuestion = "changed" | "losses" | "incomplete";
 
 export interface SaveResult {
   readonly path: string;
   readonly format: SaveFormat;
   /** Features that were dropped by this save (empty when nothing was lost). */
   readonly lost: ReadonlyArray<FidelityFeature>;
+  /** Nothing has been written: this has to be asked first. */
+  readonly question: SaveQuestion | null;
+  /** Whether the document is now that file. Otherwise it keeps its own, and its unsaved changes. */
+  readonly attached: boolean;
 }
 
 // ---------------------------------------------------------------------------

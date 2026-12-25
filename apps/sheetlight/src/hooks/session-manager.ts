@@ -7,6 +7,7 @@ import {
   type EngineOp,
   type OpenOptions,
   type SaveFormat,
+  type SaveQuestion,
   type SaveResult,
   type WorkbookEngine,
 } from "@/engine/contract";
@@ -36,6 +37,15 @@ export interface PendingClose {
   readonly sessionId: string;
   /** Closing the whole window (walks every unsaved document). */
   readonly closeWindow: boolean;
+}
+
+/** A question to the user in the middle of something. `answer` gets the id of a choice, or null. */
+export interface Question {
+  readonly title: string;
+  readonly text: string;
+  /** In the order of the buttons. The last one is the recommended one. */
+  readonly choices: ReadonlyArray<{ readonly id: string; readonly label: string; readonly danger?: boolean }>;
+  readonly answer: (choice: string | null) => void;
 }
 
 export interface SessionManagerHooks {
@@ -77,6 +87,8 @@ function withExtension(name: string, ext: string): string {
 export class SessionManager {
   readonly state: Store<SessionsState> = createStore<SessionsState>({ sessions: [], activeId: null });
   readonly pending: Store<PendingClose | null> = createStore<PendingClose | null>(null);
+
+  readonly question: Store<Question | null> = createStore<Question | null>(null);
 
   private openQueue: Promise<unknown> = Promise.resolve();
   private readonly skippedOnClose = new Set<string>();
@@ -275,11 +287,19 @@ export class SessionManager {
     return this.write(session, path, format);
   }
 
-  async saveAs(session: WorkbookSession): Promise<boolean> {
+  /** Asks one thing at a time. Null when the dialog is closed. */
+  ask(question: Omit<Question, "answer">): Promise<string | null> {
+    this.question.get()?.answer(null);
+    return new Promise((resolve) => {
+      this.question.set({ ...question, answer: (choice) => { this.question.set(null); resolve(choice); } });
+    });
+  }
+
+  async saveAs(session: WorkbookSession, as?: "xlsx"): Promise<boolean> {
     if (!(await session.settle())) return false;
     const current = sessionFileName(session.meta.get());
-    const format = getFormatFromPath(current);
-    const suggestedName = format === "xlsx" || format === "csv" ? current : withExtension(current, "xlsx");
+    const format = as ?? getFormatFromPath(current);
+    const suggestedName = !as && (format === "xlsx" || format === "csv") ? current : withExtension(current, "xlsx");
     const suggested = session.info.path && session.info.path !== current ? session.info.path.replace(/[^\\/]+$/, suggestedName) : suggestedName;
     try {
       const target = this.files.native ? await this.files.pickSavePath(suggested, format === "csv" ? "csv" : "xlsx") : suggested;
@@ -291,7 +311,7 @@ export class SessionManager {
     }
   }
 
-  private async write(session: WorkbookSession, path: string, format: SaveFormat): Promise<boolean> {
+  private async write(session: WorkbookSession, path: string, format: SaveFormat, agreed: ReadonlyArray<SaveQuestion> = []): Promise<boolean> {
     const name = getFileName(path);
     let result: SaveResult;
     try {
@@ -299,25 +319,48 @@ export class SessionManager {
         format,
         sheet: format === "csv" ? session.activeSheet : undefined,
         csv: format === "csv" ? csvSaveOptions(session.info, this.hooks.csvSaveDelimiter?.() ?? ";") : undefined,
+        agreed,
       });
       result = await session.track(saving);
     } catch (error) {
       this.hooks.onError(t("msg.saveFailedName", { name, error: errorMessage(error, "") }).trim());
       return false;
     }
+    if (result.question) return this.beforeWriting(session, result, format, agreed);
+    const sheet = session.info.sheets.find((s) => s.id === session.activeSheet)?.name ?? "";
+    if (!result.attached) {
+      this.hooks.onInfo(t("msg.csvValues", { name, sheet }));
+      return true;
+    }
     const sourceFormat = format === "csv" ? "csv" : "xlsx";
     session.patchInfo({ path: result.path, dirty: false, sourceFormat });
     session.source = { kind: "path", path: result.path };
     this.hooks.onPathUsed?.(result.path);
-    const visibleSheets = session.info.sheets.filter((s) => !s.hidden).length;
-    if (format === "csv" && visibleSheets > 1) {
-      const sheetName = session.info.sheets.find((s) => s.id === session.activeSheet)?.name ?? "";
-      this.hooks.onInfo(t("msg.csvOneSheet", { name: sheetName }));
-    }
     if (result.lost.length > 0) {
       this.hooks.onInfo(t("msg.savedLost", { name, list: joinList(result.lost.map((feature) => featureLabel(feature, 2))) }));
     }
     return true;
+  }
+
+  /** The engine has written nothing, because there is something to decide. */
+  private async beforeWriting(session: WorkbookSession, { question, path, lost }: SaveResult, format: SaveFormat, agreed: ReadonlyArray<SaveQuestion>): Promise<boolean> {
+    if (!question) return false;
+    const name = getFileName(path);
+    const sheet = session.info.sheets.find((s) => s.id === session.activeSheet)?.name ?? "";
+    const apart = { id: "apart", label: t("dlg.saveApart") };
+    const choice = await this.ask({
+      changed: { title: t("dlg.changedTitle"), text: t("dlg.changedText", { name }), choices: [{ id: "go", label: t("dlg.overwrite"), danger: true }, apart] },
+      losses: {
+        title: t("dlg.lossesTitle"),
+        text: t("dlg.lossesText", { name, sheet, list: joinList(lost.map((feature) => featureLabel(feature, 2))) }),
+        choices: [{ id: "go", label: t("dlg.saveValues") }, { id: "excel", label: t("dlg.saveExcel") }],
+      },
+      incomplete: { title: t("dlg.incompleteTitle"), text: t("dlg.incompleteText", { name }), choices: [apart] },
+    }[question]);
+    if (choice === "go") return this.write(session, path, format, [...agreed, question]);
+    if (choice === "apart") return this.saveAs(session);
+    if (choice === "excel") return this.saveAs(session, "xlsx");
+    return false;
   }
 
   // ----- close -----------------------------------------------------------------
@@ -353,7 +396,7 @@ export class SessionManager {
   async requestCloseWindow(): Promise<boolean> {
     if (this.allowWindowClose) return true;
     // Already asking.
-    if (this.pending.get()) return false;
+    if (this.pending.get() || this.question.get()) return false;
     const { active } = this;
     if (active && !this.skippedOnClose.has(active.id)) {
       const settled = await Promise.race([active.settle(), new Promise<null>((resolve) => setTimeout(() => resolve(null), ENGINE_PATIENCE))]);
