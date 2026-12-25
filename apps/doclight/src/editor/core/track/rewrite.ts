@@ -16,6 +16,8 @@ import { withoutFormat } from "./change";
 import { FORMAT_MARKS, PARAGRAPH_KEYS, attrsToParagraphProps, charStyleOf, marksToRunProps } from "../props";
 
 export const SKIP_TRACKING = "skipTracking";
+/** The same for what only moves content. Unlike the other, the locks still look at it. */
+export const MOVES_ONLY = "movesOnly";
 /** Meta with the rows a command deletes: merged cells across them change too, so the document alone does not show it. */
 export const DELETED_ROWS = "deletedRows";
 export interface DeletedRows { tableStart: number; top: number; bottom: number }
@@ -31,7 +33,7 @@ const newId = () => String((lastId += 1));
 export function shouldTrack(state: EditorState, tr: Transaction): boolean {
   return tr.steps.some((step) => !(step instanceof PartStep)) &&
     getParts(state).settings.trackChanges &&
-    !tr.getMeta(SKIP_TRACKING) && !tr.getMeta("history$");
+    !tr.getMeta(SKIP_TRACKING) && !tr.getMeta(MOVES_ONLY) && !tr.getMeta("history$");
 }
 
 class Untrackable extends Error {}

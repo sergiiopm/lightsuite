@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   acceptAllChanges, acceptAtSelection, acceptChange, addColumn, addComment, addRow, backspace, blocksToText, deleteForward, deleteRow, enter, getChanges,
   getDocumentCounts, getParts, goToChange, mergeCells, rejectAllChanges, rejectChange, setParagraph, setParagraphStyle, setRun,
-  insertColumnBreak, insertNote, insertPageBreak, insertSectionBreak, setTrackChanges, toggleList, toggleRun,
+  insertColumnBreak, insertNote, insertPageBreak, insertSectionBreak, setTrackChanges, splitCell, toggleList, toggleRun,
 } from "@/editor/core";
 import type { NodeJson } from "@/model/document";
 import { Harness, doc, p, t, table } from "./helpers";
@@ -197,6 +197,17 @@ describe("tables", () => {
     expect(editor.table.firstChild!.childCount).toBe(3);
     editor.selectCells([0, 0], [0, 1]).run(mergeCells);
     expect(editor.table.firstChild!.childCount).toBe(2);
+  });
+
+  it("moves the paragraphs of a cell that is split without marking them", () => {
+    const editor = tracked(table([["a", "b"]]), p("end"));
+    editor.selectCells([0, 0], [0, 1]).run(mergeCells, splitCell);
+    expect(editor.table.firstChild!.childCount).toBe(2);
+    const before = editor.state.doc.toJSON();
+    expect(editor.texts).toEqual(["a", "b", "end"]);
+    expect(getChanges(editor.state)).toEqual([]);
+    editor.run(rejectAllChanges);
+    expect(editor.state.doc.toJSON()).toEqual(before);
   });
 });
 

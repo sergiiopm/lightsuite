@@ -8,7 +8,7 @@ import {
 import type { Border, CellMargins, TableBorders, TableRegion } from "@/model/document";
 import { partsAfter } from "../parts";
 import type { TableAttrs, TableCellAttrs, TableRowAttrs } from "../schema/shapes";
-import { DELETED_ROWS, type DeletedRows } from "../track/rewrite";
+import { DELETED_ROWS, type DeletedRows, MOVES_ONLY } from "../track/rewrite";
 import { settleProperties } from "../track/properties";
 import { BREAKS_LOCK, lockOfCell, sharedControls, unlessLocked } from "./locks";
 import { cursorNear, currentParagraph, ensureStyle, setAttrs } from "./util";
@@ -268,6 +268,8 @@ export const splitCell: Command = unlessLocked((state, dispatch) => {
       else if (columns > 1 && blocks.length > 1) tr.replaceWith(at + 1 + own.reduce((size, node) => size + node.nodeSize, 0), at + cell.nodeSize - 1, []);
       if (index) setAttrs(tr, at, settleProperties(cell, true));
     });
+    // Nothing is deleted or written, and Word does not track it either.
+    tr.setMeta(MOVES_ONLY, true);
     dispatch(hasLocks(rect) ? tr.setMeta(BREAKS_LOCK, true) : tr);
   }));
 });
