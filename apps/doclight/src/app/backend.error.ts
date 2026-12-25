@@ -1,0 +1,32 @@
+export type ErrorCode =
+  | "notFound"
+  | "inUse"
+  | "readOnly"
+  | "accessDenied"
+  | "diskFull"
+  | "changedOnDisk"
+  | "alreadyOpen"
+  | "passwordProtected"
+  | "legacyFormat"
+  | "notDocx"
+  | "damaged"
+  | "tooLarge"
+  | "unsupportedFormat"
+  | "unsupportedImage"
+  | "notEncodable"
+  | "blockedLink"
+  | "closed"
+  | "unknown";
+
+export class BackendError extends Error {
+  readonly code: ErrorCode;
+  /** With `alreadyOpen`, the document that has the file. */
+  readonly documentId?: string;
+
+  constructor(code: ErrorCode, detail = "", documentId?: string) {
+    super(detail || code);
+    this.name = "BackendError";
+    this.code = code;
+    this.documentId = documentId;
+  }
+}

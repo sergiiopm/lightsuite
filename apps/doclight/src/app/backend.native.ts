@@ -1,0 +1,132 @@
+/** The backend of the app: thin calls to the Rust commands in `src-tauri`. */
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { Backend, ButtonArea, DocumentFormat, FileFilter, OpenDialog, Unlisten } from "./backend";
+import { BackendError, type ErrorCode } from "./backend.error";
+import { dialogFilters } from "./backend.filters";
+
+const MEDIA = "http://doclight-media.localhost";
+
+interface Failure {
+  code: ErrorCode;
+  detail?: string;
+  documentId?: string;
+}
+
+async function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
+  try {
+    return await invoke<T>(command, args, headers ? { headers } : undefined);
+  } catch (error) {
+    const failure = error as Failure;
+    if (failure && typeof failure === "object" && "code" in failure) {
+      throw new BackendError(failure.code, failure.detail, failure.documentId);
+    }
+    throw new BackendError("unknown", String(error));
+  }
+}
+
+/** Documents travel as bytes so that Rust parses them off the UI thread. Headers only hold ASCII. */
+const send = <T>(command: string, content: unknown, headers: Record<string, string>): Promise<T> =>
+  call(
+    command,
+    new TextEncoder().encode(JSON.stringify(content)),
+    Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, encodeURIComponent(value)])),
+  );
+
+/** `listen` answers later than an effect may clean up, so stopping waits for it. */
+function on<T>(event: string, listener: (payload: T) => void): Unlisten {
+  let stopped = false;
+  const listening = listen<T>(event, (message) => {
+    if (!stopped) listener(message.payload);
+  });
+  return () => {
+    stopped = true;
+    void listening.then((stop) => stop());
+  };
+}
+
+type WebViewHost = { chrome?: { webview?: { postMessageWithAdditionalObjects?(message: string, objects: ArrayLike<File>): void } } };
+let drops = 0;
+
+export const native: Backend = {
+  isNative: true,
+
+  open: (path, options) => call("open_document", { path, asTemplate: options?.asTemplate ?? false }),
+  newDocx: () => call("new_docx"),
+  newText: (format) => call("new_text", { format }),
+  saveDocx: (id, path, content, options) => send("save_docx", content, { id, path, overwrite: String(options?.overwrite ?? false) }),
+  saveText: (id, path, content, options) => send("save_text", content, { id, path, overwrite: String(options?.overwrite ?? false) }),
+  exportText: (path, content) => send("export_text", content, { path }),
+  close: (id) => call("close_document", { id }),
+
+  mediaUrl: (id, mediaId) => `${MEDIA}/part/${id}/${encodeURIComponent(mediaId)}`,
+  relativeImageUrl: (id, source) => `${MEDIA}/near/${id}/${encodeURIComponent(source)}`,
+  addMedia: (id, bytes) => call("add_media", bytes, { id }),
+
+  readFile: async (path) => new Uint8Array(await call<ArrayBuffer>("read_file", { path })),
+  pickOpen: (options: OpenDialog = {}) => {
+    const filters: FileFilter[] = dialogFilters(options.type ?? "documents");
+    return call("pick_open", { filters, multiple: options.multiple ?? false });
+  },
+  pickSave: ({ suggested, formats = ["docx", "md", "txt"] as (DocumentFormat | "pdf")[] }) => {
+    const extension = suggested.slice(suggested.lastIndexOf(".") + 1).toLowerCase();
+    // The dialog starts on the first filter.
+    const ordered = [...formats].sort((a, b) => Number(b === extension) - Number(a === extension));
+    return call("pick_save", { suggested, filters: ordered.flatMap((format) => dialogFilters(format)) });
+  },
+  pickFolder: () => call("pick_folder"),
+  droppedPaths: async (files) => {
+    const host = (window as unknown as WebViewHost).chrome?.webview;
+    if (!host?.postMessageWithAdditionalObjects || files.length === 0) return [];
+    const ticket = `drop-${++drops}`;
+    // Only the browser process knows the paths, so the files go to it as they are.
+    host.postMessageWithAdditionalObjects(`doclight:${ticket}`, files);
+    return call("dropped_paths", { ticket });
+  },
+
+  recentFiles: () => call("recent_files"),
+  forgetRecent: (path) => call("forget_recent", { path }),
+  clearRecent: () => call("clear_recent"),
+
+  saveSnapshot: (id, title, content) => send("save_snapshot", content, { id, title }),
+  discardSnapshot: (id) => call("discard_snapshot", { id }),
+  recoveries: () => call("recoveries"),
+  openRecovery: (key) => call("open_recovery", { key }),
+  discardRecovery: (key) => call("discard_recovery", { key }),
+
+  installedFonts: () => call("installed_fonts"),
+  openExternal: (url) => call("open_external", { url }),
+  showInFolder: (path) => call("show_in_folder", { path }),
+  print: () => call("print_page"),
+  exportPdf: (path) => call("export_pdf", { path }),
+
+  ready: () => call("window_ready"),
+  startupFiles: () => call("startup_files"),
+  onOpenFiles: (listener) => on("open-files", listener),
+  onFileChanged: (listener) => on("file-changed", listener),
+
+  setTitle: (title) => call("window_title", { title }),
+  minimize: () => call("window_minimize"),
+  toggleMaximize: () => call("window_toggle_maximize"),
+  requestClose: () => call("window_request_close"),
+  onCloseRequested: (listener) => {
+    void call("window_guard_close", { guarded: true });
+    const stop = on("close-requested", async () => {
+      // Answering at once tells Rust that the page is alive; if it hangs, a second try closes.
+      void call("window_close_seen");
+      if (await listener()) void call("window_destroy");
+    });
+    return () => {
+      stop();
+      void call("window_guard_close", { guarded: false });
+    };
+  },
+  onMaximizedChange: (listener) => {
+    const stop = on("window-maximized", listener);
+    void call<boolean>("window_is_maximized").then(listener);
+    return stop;
+  },
+  setMaximizeButton: (area: ButtonArea | null) =>
+    call("window_maximize_button", { area: area && { x: area.x, y: area.y, width: area.width, height: area.height } }),
+  onMaximizeButton: (listener) => on("maximize-button", listener),
+};

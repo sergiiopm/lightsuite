@@ -1,0 +1,255 @@
+/**
+ * Everything the interface asks from the system. In the app it calls the Rust side
+ * (`src-tauri`); in a plain browser it runs on JSON fixtures, for development and
+ * Playwright (see `backend.browser.ts`).
+ *
+ *   const file = await backend.open(path);
+ *   if (file.format === "docx") show(file.body, file.parts);
+ *   await backend.saveDocx(file.id, path, { body, parts });
+ *
+ * Every call rejects with a `BackendError`. Its `code` says what to do next, and
+ * `describeError` gives the text to show.
+ */
+import { registerMessages, translate } from "@/app/i18n";
+import type { DocumentParts, MediaInfo, NodeJson, OpenedDocument } from "@/model/document";
+import { browser } from "./backend.browser";
+import { BackendError, type ErrorCode } from "./backend.error";
+import { native } from "./backend.native";
+
+export type DocumentFormat = "docx" | "md" | "txt";
+export type TextEncoding = "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "windows-1252";
+export type LineEnding = "crlf" | "lf" | "cr";
+
+/** A document open in the backend. Use `id` in every later call and `close` it with its tab. */
+export interface DocumentFile {
+  id: string;
+  /** Null until it is saved for the first time. */
+  path: string | null;
+  /** File name with its extension, empty when never saved. */
+  name: string;
+  /** `inUse`: another program has it locked, usually Word. Both others can still be saved elsewhere. */
+  access: "write" | "readOnly" | "inUse";
+  /** Comes from a recovery snapshot, so it has unsaved changes. */
+  recovered: boolean;
+}
+export interface DocxFile extends DocumentFile, OpenedDocument {
+  format: "docx";
+}
+export interface TextFile extends DocumentFile, TextContent {
+  format: "md" | "txt";
+}
+export type OpenedFile = DocxFile | TextFile;
+
+export interface DocxContent {
+  body: NodeJson;
+  parts: DocumentParts;
+}
+export interface TextContent {
+  /** Lines are separated by "\n", whatever the file uses. */
+  text: string;
+  encoding: TextEncoding;
+  eol: LineEnding;
+}
+
+export interface SaveOptions {
+  /** Save even if the file changed on disk since it was read (after asking). */
+  overwrite?: boolean;
+}
+export interface SavedFile {
+  path: string;
+  name: string;
+}
+
+export interface RecentFile {
+  path: string;
+  name: string;
+  /** Folder, for the second line of the list. */
+  folder: string;
+  /** Milliseconds since 1970. */
+  openedAt: number;
+}
+
+/** Unsaved work left by a session that did not end well. */
+export interface Recovery {
+  key: string;
+  format: DocumentFormat;
+  /** Null for a document that was never saved. */
+  path: string | null;
+  name: string;
+  savedAt: number;
+}
+
+export interface FileChange {
+  id: string;
+  kind: "changed" | "removed";
+}
+
+export interface FileFilter {
+  name: string;
+  extensions: string[];
+}
+export interface OpenDialog {
+  /** `documents` (default): .docx, .md and .txt. `images`: what a document can hold. */
+  type?: "documents" | "images" | "docx" | FileFilter[];
+  multiple?: boolean;
+}
+export interface SaveDialog {
+  /** Suggested name or full path. Its extension selects the filter. */
+  suggested: string;
+  /** Formats offered. By default .docx, .md and .txt. */
+  formats?: (DocumentFormat | "pdf")[];
+}
+
+/** Area of the maximize button in CSS pixels, as `getBoundingClientRect` gives it. */
+export interface ButtonArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type Unlisten = () => void;
+
+export interface Backend {
+  /** False in the browser fallback. */
+  readonly isNative: boolean;
+
+  // Documents
+  /** `asTemplate` opens a copy with no path. Rejects with `alreadyOpen` and its `documentId` if a tab has it. */
+  open(path: string, options?: { asTemplate?: boolean }): Promise<OpenedFile>;
+  newDocx(): Promise<DocxFile>;
+  newText(format: "md" | "txt"): Promise<TextFile>;
+  /** Saves and makes `path` the document's file. The ids in `body` and `parts` stay valid. */
+  saveDocx(id: string, path: string, content: DocxContent, options?: SaveOptions): Promise<SavedFile>;
+  saveText(id: string, path: string, content: TextContent, options?: SaveOptions): Promise<SavedFile>;
+  /** Writes a text file that is not an open document, for example an export to Markdown. */
+  exportText(path: string, content: TextContent): Promise<SavedFile>;
+  /** Forgets the document and its recovery snapshot. */
+  close(id: string): Promise<void>;
+
+  // Media of a .docx
+  /** Address for `<img src>` or `fetch`. Always the same for one image. */
+  mediaUrl(id: string, mediaId: string): string;
+  /** Address of an image referenced by a Markdown file, relative to its folder. */
+  relativeImageUrl(id: string, source: string): string;
+  /** Any PNG, JPEG, GIF, BMP, TIFF, SVG, WebP or metafile. Rejects with `unsupportedImage` otherwise. */
+  addMedia(id: string, bytes: Uint8Array): Promise<MediaInfo>;
+
+  // Files outside the open documents
+  readFile(path: string): Promise<Uint8Array>;
+  pickOpen(options?: OpenDialog): Promise<string[]>;
+  pickSave(options: SaveDialog): Promise<string | null>;
+  pickFolder(): Promise<string | null>;
+  /** Paths of files dropped on the window, in order. Take them inside the `drop` handler. */
+  droppedPaths(files: FileList | File[]): Promise<string[]>;
+
+  // Recent files. Opening and saving add to the list.
+  recentFiles(): Promise<RecentFile[]>;
+  forgetRecent(path: string): Promise<void>;
+  clearRecent(): Promise<void>;
+
+  // Recovery
+  /** Keeps unsaved work in case the app or the PC stops. Call it a few seconds after an edit. */
+  saveSnapshot(id: string, title: string, content: DocxContent | TextContent): Promise<void>;
+  /** Drops the snapshot, for example after undoing back to the saved state. Saving and closing do it too. */
+  discardSnapshot(id: string): Promise<void>;
+  recoveries(): Promise<Recovery[]>;
+  openRecovery(key: string): Promise<OpenedFile>;
+  discardRecovery(key: string): Promise<void>;
+
+  // System
+  /** Font family names, sorted. */
+  installedFonts(): Promise<string[]>;
+  /** Opens http, https, mailto and tel links outside the app. Others reject with `blockedLink`. */
+  openExternal(url: string): Promise<void>;
+  showInFolder(path: string): Promise<void>;
+  /** Opens the print dialog for the page as `@media print` leaves it. */
+  print(): Promise<void>;
+  /** Writes the page as `@media print` leaves it. Paper size and margins come from CSS `@page`. */
+  exportPdf(path: string): Promise<SavedFile>;
+
+  // Startup
+  /** Shows the window. Call it once the first screen is painted. */
+  ready(): Promise<void>;
+  /** Files given at startup. Later ones arrive through `onOpenFiles`. */
+  startupFiles(): Promise<string[]>;
+  onOpenFiles(listener: (paths: string[]) => void): Unlisten;
+  onFileChanged(listener: (change: FileChange) => void): Unlisten;
+
+  // Window
+  setTitle(title: string): Promise<void>;
+  minimize(): Promise<void>;
+  toggleMaximize(): Promise<void>;
+  /** Same as the close button: goes through `onCloseRequested`. */
+  requestClose(): Promise<void>;
+  /** Return false to keep the window open. Without a listener it closes. */
+  onCloseRequested(listener: () => boolean | Promise<boolean>): Unlisten;
+  /** Called at once and on every change. */
+  onMaximizedChange(listener: (maximized: boolean) => void): Unlisten;
+  /**
+   * Where the maximize button is, so Windows can offer Snap Layouts on it. Send it
+   * again when it moves. The button gets no mouse events of its own: paint its state
+   * with `onMaximizeButton`. Drag areas use the `data-tauri-drag-region` attribute.
+   */
+  setMaximizeButton(area: ButtonArea | null): Promise<void>;
+  onMaximizeButton(listener: (state: "idle" | "hover" | "pressed") => void): Unlisten;
+}
+
+export { BackendError, type ErrorCode } from "./backend.error";
+
+const es: Record<ErrorCode, string> = {
+  notFound: "No se encuentra el archivo o la carpeta. Puede que se haya movido o eliminado.",
+  inUse: "Otro programa tiene abierto el archivo. Ciérralo allí o guarda una copia con otro nombre.",
+  readOnly: "El archivo es de solo lectura. Guarda una copia con otro nombre.",
+  accessDenied: "No tienes permiso para usar esta ubicación. Elige otra carpeta.",
+  diskFull: "No queda espacio en el disco. El archivo anterior sigue intacto.",
+  changedOnDisk: "Otro programa ha cambiado el archivo desde que lo abriste.",
+  alreadyOpen: "El documento ya está abierto.",
+  passwordProtected: "El documento está protegido con contraseña. Quítasela en Word para abrirlo aquí.",
+  legacyFormat: "Es un documento de Word 97-2003 (.doc). Guárdalo como .docx en Word para abrirlo aquí.",
+  notDocx: "El archivo no es un documento de Word, aunque su nombre lo indique.",
+  damaged: "El documento está dañado y no se puede leer.",
+  tooLarge: "El documento es demasiado grande para abrirlo.",
+  unsupportedFormat: "Doclight abre archivos .docx, .md y .txt.",
+  unsupportedImage: "Este archivo no es una imagen que el documento pueda guardar.",
+  notEncodable: "Algunos caracteres no existen en la codificación del archivo. Guárdalo en UTF-8 para no perderlos.",
+  blockedLink: "Este tipo de enlace no se abre por seguridad.",
+  closed: "El documento ya está cerrado.",
+  unknown: "Algo ha fallado.",
+};
+const en: Record<ErrorCode, string> = {
+  notFound: "The file or folder can't be found. It may have been moved or deleted.",
+  inUse: "Another program has the file open. Close it there or save a copy with another name.",
+  readOnly: "The file is read-only. Save a copy with another name.",
+  accessDenied: "You don't have permission to use this location. Choose another folder.",
+  diskFull: "The disk is full. The previous file is intact.",
+  changedOnDisk: "Another program changed the file since you opened it.",
+  alreadyOpen: "The document is already open.",
+  passwordProtected: "The document is password protected. Remove the password in Word to open it here.",
+  legacyFormat: "This is a Word 97-2003 document (.doc). Save it as .docx in Word to open it here.",
+  notDocx: "The file is not a Word document, whatever its name says.",
+  damaged: "The document is damaged and can't be read.",
+  tooLarge: "The document is too large to open.",
+  unsupportedFormat: "Doclight opens .docx, .md and .txt files.",
+  unsupportedImage: "This file is not an image the document can store.",
+  notEncodable: "Some characters don't exist in the file's encoding. Save it as UTF-8 to keep them.",
+  blockedLink: "This kind of link is not opened, for safety.",
+  closed: "The document is already closed.",
+  unknown: "Something went wrong.",
+};
+declare module "@/app/i18n" {
+  interface Messages {
+    backend: typeof es;
+  }
+}
+registerMessages("backend", { es, en });
+
+/** Text for the user, in the current language. Unknown errors include the technical detail. */
+export function describeError(error: unknown): string {
+  if (!(error instanceof BackendError)) return `${translate("backend.unknown")} ${error instanceof Error ? error.message : String(error)}`;
+  const text = translate(`backend.${error.code}`);
+  return error.code === "unknown" && error.message !== "unknown" ? `${text} ${error.message}` : text;
+}
+
+export const isNative = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const backend: Backend = isNative ? native : browser;

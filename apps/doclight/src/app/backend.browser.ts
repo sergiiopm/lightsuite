@@ -1,0 +1,312 @@
+/**
+ * The backend without the app, for `npm run dev` in a browser and Playwright.
+ *
+ * Paths are names. `open("51-proposal-en.docx")` reads `src-tauri/fixtures/51-proposal-en.json`,
+ * made with `docx2json` (see the README there); text files come from `apps/doclight/samples`.
+ * What is saved stays in memory and can be opened again. Tests drive it with `window.doclight`:
+ *
+ *   await page.evaluate(() => window.doclight.failNext("saveDocx", "changedOnDisk"));
+ *   await page.evaluate(() => window.doclight.files.get("a.docx"));
+ */
+import type { MediaInfo } from "@/model/document";
+import type { Backend, DocumentFormat, DocxContent, DocxFile, FileChange, OpenedFile, RecentFile, Recovery, SavedFile, TextContent } from "./backend";
+import { BackendError, type ErrorCode } from "./backend.error";
+import { dialogFilters } from "./backend.filters";
+
+const FIXTURES = "/src-tauri/fixtures";
+
+type Listener<T> = (value: T) => unknown;
+class Signal<T> {
+  readonly listeners = new Set<Listener<T>>();
+  on = (listener: Listener<T>) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+  emit = (value: T) => this.listeners.forEach((listener) => listener(value));
+}
+
+interface Open {
+  path: string | null;
+  format: DocumentFormat;
+  /** Fixture the document came from, to find its images. */
+  fixture: string;
+  media: Map<string, string>;
+}
+
+export interface BrowserControls {
+  /** Everything saved, by path. */
+  files: Map<string, DocxContent | TextContent | Uint8Array>;
+  /** What the next dialogs answer, in order. Without it a file input is shown, or the suggested name is used. */
+  dialogs: (string | string[] | null)[];
+  /** Commands the interface called, for example "minimize" or "openExternal https://…". */
+  log: string[];
+  failNext(method: keyof Backend, code: ErrorCode): void;
+  /** As if the files were opened from Explorer. */
+  openFiles(paths: string[]): void;
+  changeOnDisk(change: FileChange): void;
+  requestClose(): Promise<boolean>;
+}
+declare global {
+  interface Window {
+    doclight?: BrowserControls;
+  }
+}
+
+const opened = new Map<string, Open>();
+const picked = new Map<string, File>();
+const snapshots = new Map<string, Recovery & { content: DocxContent | TextContent; fixture: string }>();
+const failures = new Map<string, ErrorCode>();
+const opening = new Signal<string[]>();
+const changes = new Signal<FileChange>();
+const closing = new Signal<void>();
+const maximizing = new Signal<boolean>();
+let recent: RecentFile[] = [];
+let maximized = false;
+let next = 1;
+
+const nameOf = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+const formatOf = (path: string): DocumentFormat => {
+  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  if (extension === "md" || extension === "markdown") return "md";
+  if (extension === "txt") return "txt";
+  if (["docx", "docm", "dotx"].includes(extension)) return "docx";
+  throw new BackendError("unsupportedFormat");
+};
+
+function remember(path: string) {
+  const folder = path.slice(0, -nameOf(path).length).replace(/[\\/]$/, "");
+  recent = [{ path, name: nameOf(path), folder, openedAt: Date.now() }, ...recent.filter((file) => file.path !== path)].slice(0, 20);
+}
+
+function register(path: string | null, format: DocumentFormat, fixture = "") {
+  const id = `browser-${next++}`;
+  opened.set(id, { path, format, fixture, media: new Map() });
+  return { id, path, name: path ? nameOf(path) : "", access: "write" as const, recovered: false };
+}
+
+function entry(id: string): Open {
+  const found = opened.get(id);
+  if (!found) throw new BackendError("closed");
+  return found;
+}
+
+async function fetchFile(url: string): Promise<Response> {
+  const response = await fetch(url);
+  // Vite answers unknown addresses with index.html.
+  if (!response.ok || response.headers.get("content-type")?.includes("text/html")) throw new BackendError("notFound", url);
+  return response;
+}
+
+async function fixtureDocx(name: string, path: string | null): Promise<DocxFile> {
+  const { body, parts, preserved } = await (await fetchFile(`${FIXTURES}/${name}.json`)).json();
+  return { ...register(path, "docx", name), format: "docx", body, parts, preserved };
+}
+
+function textOf(bytes: Uint8Array): TextContent {
+  const text = new TextDecoder().decode(bytes);
+  return { text: text.replace(/\r\n?/g, "\n"), encoding: "utf-8", eol: text.includes("\r\n") ? "crlf" : "lf" };
+}
+
+/** Copied, as Rust would do, so later edits don't change what was saved. */
+const copy = <T>(value: T): T => structuredClone(value);
+
+async function read(path: string, target: string | null): Promise<OpenedFile> {
+  const format = formatOf(path);
+  const saved = files.get(path);
+  if (format === "docx") {
+    if (saved && "body" in saved) return { ...register(target, "docx"), format, ...copy(saved), preserved: [] };
+    return fixtureDocx(nameOf(path).replace(/\.\w+$/, ""), target);
+  }
+  if (saved && "text" in saved) return { ...register(target, format), format, ...saved };
+  const file = picked.get(path);
+  const bytes = file ? await file.arrayBuffer() : await (await fetchFile(`/samples/${encodeURIComponent(nameOf(path))}`)).arrayBuffer();
+  return { ...register(target, format), format, ...textOf(new Uint8Array(bytes)) };
+}
+
+function store(id: string, path: string, content: DocxContent | TextContent): SavedFile {
+  const document = entry(id);
+  files.set(path, copy(content));
+  document.path = path;
+  snapshots.delete(id);
+  remember(path);
+  return { path, name: nameOf(path) };
+}
+
+function chooseFiles(accept: string, multiple: boolean): Promise<string[]> {
+  return new Promise((resolve) => {
+    const input = Object.assign(document.createElement("input"), { type: "file", accept, multiple });
+    input.addEventListener("change", () => {
+      const chosen = Array.from(input.files ?? []);
+      chosen.forEach((file) => picked.set(file.name, file));
+      resolve(chosen.map((file) => file.name));
+    });
+    input.addEventListener("cancel", () => resolve([]));
+    input.click();
+  });
+}
+
+const placeholder = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><path fill="#ddd" d="M0 0h4v3H0z"/></svg>')}`;
+const files: BrowserControls["files"] = new Map();
+const dialogs: BrowserControls["dialogs"] = [];
+const log: string[] = [];
+
+const methods: Backend = {
+  isNative: false,
+
+  open: async (path, options) => {
+    const same = [...opened].find(([, document]) => document.path === path);
+    if (same && !options?.asTemplate) throw new BackendError("alreadyOpen", "", same[0]);
+    const file = await read(path, options?.asTemplate ? null : path);
+    if (!options?.asTemplate) remember(path);
+    return file;
+  },
+  newDocx: () => fixtureDocx("blank", null),
+  newText: async (format) => ({ ...register(null, format), format, text: "", encoding: "utf-8", eol: "crlf" }),
+  saveDocx: async (id, path, content) => store(id, path, content),
+  saveText: async (id, path, content) => store(id, path, content),
+  exportText: async (path, content) => {
+    files.set(path, copy(content));
+    return { path, name: nameOf(path) };
+  },
+  close: async (id) => {
+    opened.get(id)?.media.forEach((url) => URL.revokeObjectURL(url));
+    opened.delete(id);
+    snapshots.delete(id);
+  },
+
+  mediaUrl: (id, mediaId) => {
+    const document = opened.get(id);
+    return document?.media.get(mediaId) ?? (document?.fixture ? `${FIXTURES}/media/${document.fixture}/${nameOf(mediaId)}` : placeholder);
+  },
+  relativeImageUrl: () => placeholder,
+  addMedia: async (id, bytes) => {
+    const document = entry(id);
+    const mime = await imageType(bytes);
+    const blob = new Blob([bytes.slice().buffer], { type: mime });
+    const bitmap = await createImageBitmap(blob).catch(() => null);
+    const info: MediaInfo = { id: `word/media/added${next++}.${mime.split("/")[1]}`, mime, width: bitmap?.width, height: bitmap?.height };
+    document.media.set(info.id, URL.createObjectURL(blob));
+    return info;
+  },
+
+  readFile: async (path) => {
+    const saved = files.get(path);
+    if (saved instanceof Uint8Array) return saved;
+    const file = picked.get(path);
+    if (!file) throw new BackendError("notFound", path);
+    return new Uint8Array(await file.arrayBuffer());
+  },
+  pickOpen: async (options = {}) => {
+    const answer = dialogs.shift();
+    if (answer !== undefined) return answer === null ? [] : [answer].flat();
+    const extensions = dialogFilters(options.type ?? "documents").flatMap((filter) => filter.extensions);
+    return chooseFiles(extensions.map((extension) => `.${extension}`).join(), options.multiple ?? false);
+  },
+  pickSave: async ({ suggested }) => {
+    const answer = dialogs.shift();
+    return answer === undefined ? suggested : ([answer].flat()[0] ?? null);
+  },
+  pickFolder: async () => [dialogs.shift() ?? null].flat()[0] ?? null,
+  droppedPaths: async (dropped) =>
+    Array.from(dropped, (file) => {
+      picked.set(file.name, file);
+      return file.name;
+    }),
+
+  recentFiles: async () => recent,
+  forgetRecent: async (path) => void (recent = recent.filter((file) => file.path !== path)),
+  clearRecent: async () => void (recent = []),
+
+  saveSnapshot: async (id, title, content) => {
+    const { path, format, fixture } = entry(id);
+    snapshots.set(id, { key: id, format, path, name: title, savedAt: Date.now(), content: copy(content), fixture });
+  },
+  discardSnapshot: async (id) => void snapshots.delete(id),
+  recoveries: async () =>
+    [...snapshots.values()]
+      .filter(({ key }) => !opened.has(key))
+      .map(({ key, format, path, name, savedAt }) => ({ key, format, path, name, savedAt })),
+  openRecovery: async (key) => {
+    const found = snapshots.get(key);
+    if (!found) throw new BackendError("notFound");
+    snapshots.delete(key);
+    const file = { ...register(found.path, found.format, found.fixture), recovered: true, format: found.format, ...found.content };
+    return (found.format === "docx" ? { ...file, preserved: [] } : file) as OpenedFile;
+  },
+  discardRecovery: async (key) => void snapshots.delete(key),
+
+  installedFonts: async () => ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Georgia", "Segoe UI", "Times New Roman", "Verdana"],
+  openExternal: async (url) => {
+    if (!/^(https?:|mailto:|tel:)/i.test(url)) throw new BackendError("blockedLink", url);
+  },
+  showInFolder: async () => {},
+  print: async () => window.print(),
+  exportPdf: async (path) => ({ path, name: nameOf(path) }),
+
+  ready: async () => {},
+  /** `?open=a.docx&open=b.md` in the address opens those files. */
+  startupFiles: async () => new URLSearchParams(location.search).getAll("open"),
+  onOpenFiles: opening.on,
+  onFileChanged: changes.on,
+
+  setTitle: async (title) => void (document.title = title),
+  minimize: async () => {},
+  toggleMaximize: async () => maximizing.emit((maximized = !maximized)),
+  requestClose: async () => void (await controls.requestClose()),
+  onCloseRequested: (listener) => closing.on(listener),
+  onMaximizedChange: (listener) => {
+    listener(maximized);
+    return maximizing.on(listener);
+  },
+  setMaximizeButton: async () => {},
+  onMaximizeButton: () => () => {},
+};
+
+/** Resolves true if the window would have closed. */
+async function requestClose(): Promise<boolean> {
+  const answers = await Promise.all([...closing.listeners].map((listener) => listener()));
+  return answers.every(Boolean);
+}
+
+async function imageType(bytes: Uint8Array): Promise<string> {
+  const head = Array.from(bytes.subarray(0, 12), (byte) => String.fromCharCode(byte)).join("");
+  if (head.startsWith("\x89PNG")) return "image/png";
+  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (head.startsWith("GIF8")) return "image/gif";
+  if (head.startsWith("BM")) return "image/bmp";
+  if (head.startsWith("RIFF") && head.endsWith("WEBP")) return "image/webp";
+  if (new TextDecoder().decode(bytes.subarray(0, 1024)).includes("<svg")) return "image/svg+xml";
+  throw new BackendError("unsupportedImage");
+}
+
+const controls: BrowserControls = {
+  files,
+  dialogs,
+  log,
+  failNext: (method, code) => void failures.set(method, code),
+  openFiles: opening.emit,
+  changeOnDisk: changes.emit,
+  requestClose,
+};
+
+/** The methods above, logged and able to fail on demand. Those that return a value at once are left as they are. */
+const IMMEDIATE = new Set(["mediaUrl", "relativeImageUrl"]);
+export const browser = Object.fromEntries(
+  Object.entries(methods).map(([name, method]) => {
+    if (typeof method !== "function" || name.startsWith("on") || IMMEDIATE.has(name)) return [name, method];
+    return [
+      name,
+      async (...args: unknown[]) => {
+        log.push([name, ...args.filter((arg) => typeof arg === "string")].join(" "));
+        const failure = failures.get(name);
+        if (failure) {
+          failures.delete(name);
+          throw new BackendError(failure);
+        }
+        return (method as (...args: unknown[]) => unknown)(...args);
+      },
+    ];
+  }),
+) as unknown as Backend;
+
+if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) window.doclight = controls;
