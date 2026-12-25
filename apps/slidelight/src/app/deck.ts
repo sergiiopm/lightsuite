@@ -15,11 +15,12 @@ import { APART, pictureIn } from "~/script/commands";
 import { header, headersOf } from "~/order/sections";
 import { installGrip } from "~/order/script";
 import { ScriptEditor } from "~/script/editor";
+import { learnLooks } from "~/script/looks";
 import { written } from "~/script/schema";
 import { copied, copy, pasteShapes } from "~/stage/clipboard";
 import { bringFonts, isTooMuch, measure, prepare } from "~/stage/drawing";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
-import type { Changed, Edit, Picked, PictureInfo, Section, ShapeInfo, SlideInfo } from "./model";
+import { COLOR_NAMES, type Changed, type Edit, type Picked, type PictureInfo, type Section, type ShapeInfo, type SlideInfo, type Theme } from "./model";
 
 /** What the interface shows of a deck in its tab. Replaced, never changed. */
 export interface DeckView {
@@ -65,6 +66,8 @@ export class Deck {
   canUndo = false;
   canRedo = false;
   revision = 0;
+  /** Its colors and fonts, to offer them. */
+  theme: Theme | null = null;
   readonly script: ScriptEditor | null = null;
   draft: Draft | null = null;
 
@@ -130,6 +133,7 @@ export class Deck {
       this.sent = this.script.view.state.doc;
       installGrip(this);
     }
+    void this.askTheme();
   }
 
   /** Never touched and never saved: opening a file takes its place. */
@@ -182,6 +186,14 @@ export class Deck {
     else document.querySelector<HTMLElement>(".thumbs [aria-current], .read [aria-current], .live")?.focus();
   }
 
+  private async askTheme(): Promise<void> {
+    const theme = await this.run(() => backend.theme(this.id)).catch(() => null);
+    if (!theme || this.closed) return;
+    this.theme = theme;
+    COLOR_NAMES.forEach((names, index) => { for (const name of names) this.script?.element.style.setProperty(`--deck-${name}`, `#${theme.colors[index]}`); });
+    this.hooks.pulse();
+  }
+
   // ---------------------------------------------------------------- the queue
 
   private works = new Set<Promise<unknown>>();
@@ -211,6 +223,7 @@ export class Deck {
   }
 
   private learn(changed: Changed): void {
+    learnLooks(changed.looks);
     this.order = changed.order;
     // The same ones keep their place in memory, so nothing is drawn again for them.
     if (JSON.stringify(changed.sections) !== JSON.stringify(this.sections)) this.sections = changed.sections;
@@ -353,6 +366,7 @@ export class Deck {
       return false;
     } finally {
       release?.(true);
+      if (edit.type === "theme") void this.askTheme();
     }
   }
   /** Keys wait, because the text they are for may be about to change. */
@@ -372,6 +386,7 @@ export class Deck {
       this.failed(error);
     } finally {
       release(true);
+      void this.askTheme();
     }
   }
 

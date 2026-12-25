@@ -1,6 +1,10 @@
 /** What the engine says of a deck. Mirrors `crates/pptx/src/{session,lines,para}.rs`. */
-/** `link`: an address, or "#" and the number of a slide. */
-export interface Run { text: string; bold?: boolean; italic?: boolean; link?: string }
+import type { Look } from "~/script/looks";
+
+/** `link`: an address, or "#" and the number of a slide. `look`: the key of everything else that they look like. */
+export interface Run { text: string; bold?: boolean; italic?: boolean; link?: string; look?: string }
+export const looksSame = (a: Omit<Run, "text">, b: Omit<Run, "text">): boolean =>
+  Boolean(a.bold) === Boolean(b.bold) && Boolean(a.italic) === Boolean(b.italic) && a.link === b.link && a.look === b.look;
 export type ListKind = "none" | "bullet" | "number";
 export interface Line {
   id: number;
@@ -30,6 +34,8 @@ export interface PictureInfo {
 }
 /** Twelve colors as "RRGGBB": text, background, the second of each, six accents and two of links. Fonts of titles and of text. */
 export interface Theme { colors: string[]; fonts: [string, string] }
+/** The names that a file has for each of them. */
+export const COLOR_NAMES: readonly (readonly string[])[] = [["tx1", "dk1"], ["bg1", "lt1"], ["tx2", "dk2"], ["bg2", "lt2"], ...[1, 2, 3, 4, 5, 6].map((number) => [`accent${number}`]), ["hlink"], ["folHlink"]];
 export interface LayoutView { part: string; name: string }
 
 export interface Thing { id: number; nth: number; kind: string; name: string }
@@ -73,6 +79,8 @@ export interface Changed {
   /** Shapes that this change made. */
   made: Picked[];
   sections: Section[];
+  /** What is behind the keys of the letters of these slides. */
+  looks: Record<string, Look>;
 }
 /** A name for a stretch of slides. All of them are in one, or there are none. */
 export interface Section { id: string; name: string; slides: number[] }

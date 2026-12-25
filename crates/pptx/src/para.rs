@@ -8,10 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::deck::child;
 use crate::links::Links;
+use crate::looks;
 use crate::text::OBJECT;
 use crate::xml::{escape_text, unescape, Doc, Id};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
     pub text: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -21,6 +22,9 @@ pub struct Run {
     /// An address, or `#` and the number of a slide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// Everything else that makes these letters look as they do, see `looks.rs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -30,6 +34,22 @@ pub enum List {
     None,
     Bullet,
     Number,
+}
+
+/// Looks by their key, those of the part that is being written before all others.
+pub type Looks<'l> = &'l dyn Fn(&str) -> Option<Rc<str>>;
+
+/// Bold, italic and the look of the properties asked last, because the letters of a run have the same ones.
+#[derive(Default)]
+struct Keys(Option<(Rc<str>, bool, bool, Option<String>)>);
+
+impl Keys {
+    fn of(&mut self, props: &Rc<str>) -> (bool, bool, Option<&str>) {
+        if !self.0.as_ref().is_some_and(|k| Rc::ptr_eq(&k.0, props) || k.0 == *props) {
+            self.0 = Some((props.clone(), is_on(props, "b"), is_on(props, "i"), looks::key(props)));
+        }
+        self.0.as_ref().map_or((false, false, None), |k| (k.1, k.2, k.3.as_deref()))
+    }
 }
 
 /// A field or an object, written back as it came while all of it is there.
@@ -215,11 +235,12 @@ impl Para {
 
     pub fn runs(&self) -> Vec<Run> {
         let mut out: Vec<Run> = Vec::new();
+        let mut keys = Keys::default();
         for l in &self.letters {
-            let (bold, italic) = (is_on(&l.props, "b"), is_on(&l.props, "i"));
+            let (bold, italic, look) = keys.of(&l.props);
             match out.last_mut() {
-                Some(r) if r.bold == bold && r.italic == italic && r.link.as_deref() == l.link.as_deref() => r.text.push(l.c),
-                _ => out.push(Run { text: l.c.into(), bold, italic, link: l.link.as_deref().map(String::from) }),
+                Some(r) if r.bold == bold && r.italic == italic && r.link.as_deref() == l.link.as_deref() && r.look.as_deref() == look => r.text.push(l.c),
+                _ => out.push(Run { text: l.c.into(), bold, italic, link: l.link.as_deref().map(String::from), look: look.map(String::from) }),
             }
         }
         out
@@ -282,13 +303,12 @@ impl Para {
     /// Types: letters that stay keep their properties, new ones take those of their neighbour.
     #[cfg(test)]
     pub fn set_runs(&mut self, runs: &[Run]) {
-        self.set_linked(runs, &mut |_| None);
+        self.set_linked(runs, &mut |_| None, &looks::known);
     }
 
-    /// The same, with what makes the element of a link from its address.
-    pub fn set_linked(&mut self, runs: &[Run], element: &mut dyn FnMut(&str) -> Option<String>) {
-        let want: Vec<(char, bool, bool)> =
-            runs.iter().flat_map(|r| r.text.chars().filter(|&c| allowed(c)).map(|c| (c, r.bold, r.italic))).collect();
+    /// The same, with what makes the element of a link from its address, and what is behind the key of a look.
+    pub fn set_linked(&mut self, runs: &[Run], element: &mut dyn FnMut(&str) -> Option<String>, looks: Looks) {
+        let want: Vec<(char, &Run)> = runs.iter().flat_map(|r| r.text.chars().filter(|&c| allowed(c)).map(move |c| (c, r))).collect();
         let head = self.letters.iter().zip(&want).take_while(|(l, w)| l.c == w.0).count();
         let tail = self.letters[head..].iter().rev().zip(want[head..].iter().rev()).take_while(|(l, w)| l.c == w.0).count();
         let host = head.checked_sub(1).or((!self.letters.is_empty()).then_some(0)).map(|i| &self.letters[i]);
@@ -301,18 +321,34 @@ impl Para {
         };
         let fresh = want[head..want.len() - tail].iter().filter(|w| w.0 != OBJECT).map(|w| (Letter { c: w.0, props: props.clone(), solid: None, link: inside.clone() }, *w));
         let old = self.letters.len();
-        let mut all: Vec<(Letter, (char, bool, bool))> = self.letters[..head].iter().cloned().zip(want[..head].iter().copied()).collect();
+        let mut all: Vec<(Letter, (char, &Run))> = self.letters[..head].iter().cloned().zip(want[..head].iter().copied()).collect();
         all.extend(fresh);
         all.extend(self.letters[old - tail..].iter().cloned().zip(want[want.len() - tail..].iter().copied()));
+        let a = self.a.clone();
+        let mut keys = Keys::default();
+        // What it was, what it had to be, and what it is.
+        let mut done: Option<(Rc<str>, *const Run, Rc<str>)> = None;
         self.letters = all
             .into_iter()
-            .map(|(mut l, (_, bold, italic))| {
-                if is_on(&l.props, "b") != bold || is_on(&l.props, "i") != italic {
-                    l.props = set_flag(&set_flag(&l.props, "b", bold), "i", italic).into();
+            .map(|(mut l, (_, run))| {
+                if done.as_ref().is_none_or(|d| !std::ptr::eq(d.1, run) || d.0 != l.props) {
+                    let (bold, italic, look) = keys.of(&l.props);
+                    let mut props = l.props.clone();
+                    if look != run.look.as_deref() {
+                        let look = run.look.as_deref().and_then(looks);
+                        props = looks::dress(&props, look.as_deref(), &a).into();
+                    }
+                    if bold != run.bold || italic != run.italic {
+                        props = set_flag(&set_flag(&props, "b", run.bold), "i", run.italic).into();
+                    }
+                    done = Some((l.props.clone(), run, props));
+                }
+                if let Some((was, _, props)) = &done {
                     // A field that changes its look is written again as text.
-                    if l.c != OBJECT {
+                    if was != props && l.c != OBJECT {
                         l.solid = None;
                     }
+                    l.props = props.clone();
                 }
                 l
             })
@@ -452,7 +488,7 @@ pub fn number(text: &str) -> Option<usize> {
 // Properties are kept as the text they had; these read and change that text.
 
 /// Name and raw value of the attributes of the first tag.
-fn attributes(xml: &str) -> Vec<(&str, &str)> {
+pub(crate) fn attributes(xml: &str) -> Vec<(&str, &str)> {
     let Some(start) = xml.find(|c: char| c.is_ascii_whitespace()).filter(|&i| i < xml.find('>').unwrap_or(0)) else { return Vec::new() };
     let mut rest = &xml[start..];
     let mut out = Vec::new();
@@ -470,7 +506,7 @@ fn attributes(xml: &str) -> Vec<(&str, &str)> {
     }
 }
 
-fn attribute<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn attribute<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     attributes(xml).into_iter().find(|(n, _)| *n == name).map(|(_, v)| v)
 }
 
@@ -479,7 +515,7 @@ fn is_on(props: &str, name: &str) -> bool {
 }
 
 /// Raw children of an element, with their local names.
-fn children(xml: &str) -> Vec<(String, String)> {
+pub(crate) fn children(xml: &str) -> Vec<(String, String)> {
     if xml.is_empty() {
         return Vec::new();
     }
@@ -542,7 +578,7 @@ fn no_content(props: &str) -> String {
     }
 }
 
-fn prefix(props: &str) -> String {
+pub(crate) fn prefix(props: &str) -> String {
     let name = props.trim_start_matches('<').split(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>').next().unwrap_or_default();
     name.split_once(':').map_or(String::new(), |(p, _)| format!("{p}:"))
 }
@@ -629,7 +665,14 @@ mod tests {
     }
 
     fn run(text: &str, bold: bool) -> Run {
-        Run { text: text.into(), bold, italic: false, link: None }
+        Run { text: text.into(), bold, italic: false, link: None, look: None }
+    }
+
+    /// The first run of [`RICH`].
+    fn red() -> Run {
+        let red = read(RICH).runs().remove(0);
+        assert!(red.look.is_some());
+        red
     }
 
     const RICH: &str = "<a:p><a:pPr algn=\"ctr\"/><a:r><a:rPr lang=\"es-ES\" b=\"1\"><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill></a:rPr><a:t>Red</a:t></a:r><a:r><a:rPr lang=\"es-ES\"/><a:t> and &lt;black&gt;</a:t></a:r><a:endParaRPr lang=\"es-ES\"/></a:p>";
@@ -637,7 +680,8 @@ mod tests {
     #[test]
     fn what_is_not_touched_comes_back_as_it_was() {
         assert_eq!(read(RICH).write(), RICH);
-        assert_eq!(read(RICH).runs(), [run("Red", true), run(" and <black>", false)]);
+        let red = red();
+        assert_eq!(read(RICH).runs(), [red.clone(), run(" and <black>", false)]);
         let field = "<a:p><a:fld id=\"{1}\" type=\"slidenum\"><a:rPr/><a:t>14</a:t></a:fld><a:br><a:rPr/></a:br><a:r><a:t>x</a:t></a:r></a:p>";
         assert_eq!(read(field).write(), field);
         let mut p = read(field);
@@ -650,13 +694,28 @@ mod tests {
     #[test]
     fn typing_keeps_the_look_around() {
         let mut p = read(RICH);
-        p.set_runs(&[run("Reds", true), run(" and <black>", false)]);
+        p.set_runs(&[Run { text: "Reds".into(), ..red() }, run(" and <black>", false)]);
         assert_eq!(p.write(), RICH.replace(">Red<", ">Reds<"));
-        p.set_runs(&[run("Reds and <black>", false)]);
+        p.set_runs(&[Run { text: "Reds and <black>".into(), bold: false, ..red() }]);
         assert!(p.write().contains("<a:rPr lang=\"es-ES\"><a:solidFill>"), "{}", p.write());
+        // Said without a look, it has the one of its place.
+        p.set_runs(&[run("Reds", false)]);
+        assert_eq!(p.write(), "<a:p><a:pPr algn=\"ctr\"/><a:r><a:rPr lang=\"es-ES\"/><a:t>Reds</a:t></a:r><a:endParaRPr lang=\"es-ES\"/></a:p>");
         let mut empty = read("<a:p><a:endParaRPr lang=\"es-ES\" sz=\"900\"/></a:p>");
         empty.set_runs(&[run("a", false), run("b\u{1}", true)]);
-        assert_eq!(empty.write(), "<a:p><a:r><a:rPr lang=\"es-ES\" sz=\"900\"/><a:t>a</a:t></a:r><a:r><a:rPr lang=\"es-ES\" sz=\"900\" b=\"1\"/><a:t>b</a:t></a:r><a:endParaRPr lang=\"es-ES\" sz=\"900\"/></a:p>");
+        assert_eq!(empty.write(), "<a:p><a:r><a:rPr lang=\"es-ES\"/><a:t>a</a:t></a:r><a:r><a:rPr lang=\"es-ES\" b=\"1\"/><a:t>b</a:t></a:r><a:endParaRPr lang=\"es-ES\" sz=\"900\"/></a:p>");
+    }
+
+    #[test]
+    fn a_line_below_starts_without_the_bold_of_the_one_above() {
+        let mut above = read(RICH);
+        above.set_runs(&[red()]);
+        let mut p = Para::after(Some(&above), "a:", "<a:rPr lang=\"es-ES\"/>");
+        assert!(p.end.contains("solidFill") && !p.end.contains("b=\"1\""), "{}", p.end);
+        p.set_runs(&[run("below", false)]);
+        assert_eq!(p.runs(), [run("below", false)]);
+        p.set_runs(&[Run { bold: false, ..red() }]);
+        assert!(!p.write().contains("b=\"1\"") && p.write().contains("solidFill"));
     }
 
     #[test]

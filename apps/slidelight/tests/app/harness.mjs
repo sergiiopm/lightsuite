@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 import { chromium } from "playwright";
 
 export const tauri = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src-tauri");
@@ -191,4 +191,40 @@ export async function parts(file) {
     at += 46 + names + extra + note;
   }
   return list;
+}
+
+/** Writes a package again with other text in some of its parts, as another program would leave it. */
+export async function doctor(file, changes, to = file) {
+  const list = await parts(file);
+  const [body, index] = [[], []];
+  let at = 0;
+  for (const [name, content] of list) {
+    const change = changes[name];
+    const data = change ? Buffer.from(change(Buffer.from(content, "latin1").toString("utf8")), "utf8") : Buffer.from(content, "latin1");
+    const title = Buffer.from(name, "utf8");
+    const head = Buffer.alloc(26);
+    head.writeUInt16LE(20, 0);
+    head.writeUInt32LE(crc32(data), 10);
+    head.writeUInt32LE(data.length, 14);
+    head.writeUInt32LE(data.length, 18);
+    head.writeUInt16LE(title.length, 22);
+    const place = Buffer.alloc(12);
+    place.writeUInt32LE(at, 8);
+    body.push(Buffer.from("PK\x03\x04", "latin1"), head, title, data);
+    index.push(Buffer.from("PK\x01\x02\x14\x00", "latin1"), head, Buffer.alloc(2), place.subarray(0, 8), place.subarray(8), title);
+    at += 30 + title.length + data.length;
+  }
+  const middle = Buffer.concat(index);
+  const end = Buffer.alloc(18);
+  end.writeUInt16LE(list.length, 4);
+  end.writeUInt16LE(list.length, 6);
+  end.writeUInt32LE(middle.length, 8);
+  end.writeUInt32LE(at, 12);
+  await writeFile(to, Buffer.concat([...body, middle, Buffer.from("PK\x05\x06", "latin1"), end]));
+}
+/** The letters of a part with the look of each run: `text{attributes and children}`, a line for each paragraph. */
+export async function letters(file, part) {
+  const xml = Buffer.from((await parts(file)).find(([name]) => name === part)[1], "latin1").toString("utf8");
+  const look = (props) => props.replace(/ (?:lang|altLang|dirty|err|smtClean)="[^"]*"/g, "").replace(/^<a:rPr ?/, "").replace(/^\/?>|\/>$|<\/a:rPr>$/g, "").trim();
+  return [...xml.matchAll(/<a:p>(.*?)<\/a:p>/gs)].map(([, p]) => [...p.matchAll(/<a:r>(<a:rPr.*?(?:\/>(?=<a:t)|<\/a:rPr>))?<a:t>(.*?)<\/a:t>/gs)].map(([, props = "", text]) => (look(props) ? `${text}{${look(props)}}` : text)).join("")).filter(Boolean).join("\n");
 }

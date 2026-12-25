@@ -16,6 +16,7 @@ use crate::deck::{parse, Deck};
 use crate::error::{Error, Result};
 use crate::find::{Rewrite, TextAt};
 use crate::lines::{guess, Arrange, Compositions, Line, Old, Reading};
+use crate::looks::{self, Look};
 use crate::media::{Media, Pic};
 use crate::motion::Passing;
 use crate::package::rels_path;
@@ -151,6 +152,8 @@ pub struct Changed {
     /// Shapes that this change made, to go on with them.
     pub made: Vec<ShapeKey>,
     pub sections: Vec<Section>,
+    /// What is behind the keys of the letters of these slides.
+    pub looks: BTreeMap<String, Look>,
 }
 
 #[derive(Clone, Default)]
@@ -289,7 +292,11 @@ impl Session {
             let touched = (!self.scripted).then(|| self.state.touched.get(&id).cloned().unwrap_or_default());
             slides.push(SlideView { id, rev: self.revs.get(&id).copied().unwrap_or(0), auto: self.state.auto.contains(&id), touched, reading });
         }
+        let runs = slides.iter().flat_map(|s| s.reading.lines.iter().flat_map(|l| &l.runs).chain(&s.reading.title));
+        let keys: BTreeSet<&str> = runs.filter_map(|r| r.look.as_deref()).collect();
+        let looks = looks::describe(keys.into_iter());
         Ok(Changed {
+            looks,
             order: self.deck.slide_ids()?.into_iter().map(|s| s.0).collect(),
             slides,
             unfit: self.unfit(),

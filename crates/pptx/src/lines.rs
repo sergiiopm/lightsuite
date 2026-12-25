@@ -1,7 +1,9 @@
 //! The script of a slide: reading it from its placeholders, and writing it back
 //! while choosing how the slide arranges it.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use crate::deck::{a_prefix, child, parse, path, qualified, Deck};
 use crate::error::{Error, Result};
 use crate::links::Links;
-use crate::ns::rel_kind;
+use crate::looks;
+use crate::ns::{rel_kind, Ns};
 use crate::package::rels_path;
 use crate::para::{List, Para, Run};
 use crate::media::{self, Pic, Picture, Spot};
@@ -219,14 +222,14 @@ fn title_runs(doc: &Doc, sp: Id, links: &Links) -> Vec<Run> {
         if i > 0 {
             match out.last_mut() {
                 Some(r) => r.text.push('\u{b}'),
-                None => out.push(Run { text: "\u{b}".into(), bold: false, italic: false, link: None }),
+                None => out.push(Run { text: "\u{b}".into(), bold: false, italic: false, link: None, look: None }),
             }
         }
         let mut para = Para::read(doc, p, &a);
         para.find_links(links);
         for r in para.runs() {
             match out.last_mut() {
-                Some(l) if l.bold == r.bold && l.italic == r.italic && l.link == r.link => l.text.push_str(&r.text),
+                Some(l) if l.bold == r.bold && l.italic == r.italic && l.link == r.link && l.look == r.look => l.text.push_str(&r.text),
                 _ => out.push(r),
             }
         }
@@ -455,6 +458,15 @@ impl Deck {
         let have = boxes(&doc, tree);
         let props = format!("<{a}rPr lang=\"{lang}\"/>");
         let mut links = self.links(part)?;
+        // Those of this slide come as they are, with what only it has.
+        let here = OnceCell::<HashMap<String, Rc<str>>>::new();
+        let looks = |key: &str| {
+            let all = here.get_or_init(|| {
+                let raw = doc.descendants(tree).filter(|&n| doc.is(n, Ns::A, "rPr")).map(|n| &doc.src[doc.span(n)]);
+                raw.filter_map(|r| Some((looks::key(r)?, Rc::from(r)))).collect()
+            });
+            all.get(key).cloned().or_else(|| looks::known(key))
+        };
 
         // A slide whose texts were placed by hand, or with a layout from elsewhere, keeps its boxes.
         let by_hand = by_hand(&doc, tree, &have, title_node, || self.holes(&layout));
@@ -539,7 +551,7 @@ impl Deck {
                 para.set_look(String::new());
             }
             if para.runs() != line.runs {
-                para.set_linked(&line.runs, &mut |to| links.element(to, &a));
+                para.set_linked(&line.runs, &mut |to| links.element(to, &a), &looks);
                 changed = true;
             }
             let level = if line.list == List::None { 0 } else { line.level.min(4) };
@@ -600,7 +612,7 @@ impl Deck {
                     let first = paragraphs(&doc, node).first().copied();
                     let mut para = first.map(|p| Para::read(&doc, p, &a)).unwrap_or_else(|| Para::after(None, &a, &props));
                     para.find_links(&links);
-                    para.set_linked(title, &mut |to| links.element(to, &a));
+                    para.set_linked(title, &mut |to| links.element(to, &a), &looks);
                     set_paragraphs(&doc, &mut patch, node, &para.write())?;
                 }
                 if matches!(arrange, Arrange::As(_)) {
@@ -609,7 +621,7 @@ impl Deck {
             }
             None if target.is_some() || !title.is_empty() => {
                 let mut para = Para::after(None, &a, &props);
-                para.set_linked(title, &mut |to| links.element(to, &a));
+                para.set_linked(title, &mut |to| links.element(to, &a), &looks);
                 added.push_str(&new_shape(&mut next_id, if es { "Título" } else { "Title" }, &format!("<{p}ph type=\"title\"/>"), &para.write()));
             }
             None => {}

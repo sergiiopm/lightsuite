@@ -5,7 +5,7 @@ use std::sync::Arc;
 use pptx::{Changed, Composition, Edit, List, Media, Run, ScriptLine, Session, ShapeKey, SlideView, Theme, Written, LOOKS};
 
 fn run(text: &str) -> Vec<Run> {
-    if text.is_empty() { Vec::new() } else { vec![Run { text: text.into(), bold: false, italic: false, link: None }] }
+    if text.is_empty() { Vec::new() } else { vec![Run { text: text.into(), bold: false, italic: false, link: None, look: None }] }
 }
 fn line(id: u32, text: &str) -> ScriptLine {
     ScriptLine { id, runs: run(text), list: List::None, level: 0, picture: None }
