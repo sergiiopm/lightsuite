@@ -52,8 +52,8 @@ export function runCss(run: RunProps, options: { decoration?: boolean } = {}): s
   if (run.caps !== undefined) css += `text-transform:${run.caps ? "uppercase" : "none"};`;
   if (run.smallCaps !== undefined) css += `font-variant-caps:${run.smallCaps ? "small-caps" : "normal"};`;
   if (run.letterSpacing !== undefined) css += `letter-spacing:${twipsCss(run.letterSpacing)};`;
-  if (run.vertAlign === "superscript") css += "vertical-align:super;font-size:.65em;";
-  if (run.vertAlign === "subscript") css += "vertical-align:sub;font-size:.65em;";
+  if (run.vertAlign === "superscript") css += "vertical-align:super;font-size:.65em;line-height:0;";
+  if (run.vertAlign === "subscript") css += "vertical-align:sub;font-size:.65em;line-height:0;";
   if (options.decoration !== false) css += decorationCss(run);
   return css;
 }

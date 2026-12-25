@@ -1,0 +1,189 @@
+// @vitest-environment happy-dom
+import { Slice } from "@tiptap/pm/model";
+import { describe, expect, it } from "vitest";
+import {
+  blocksToHtml, blocksToMarkdown, blocksToText, createParts, doclightSchema, htmlToBlocks, insertBlocks, looksLikeMarkdown, markdownToDocument,
+  ommlToMathml, serializeSlice, setPart, textToDocument, type Converted,
+} from "@/editor/core";
+import type { NodeJson } from "@/model/document";
+import { Harness, doc, p, t } from "./helpers";
+
+const check = (converted: Converted) => {
+  doclightSchema().nodeFromJSON({ type: "doc", content: converted.content }).check();
+  return converted;
+};
+const fromHtml = (html: string, formatting: "merge" | "source" = "merge") => check(htmlToBlocks(html, createParts(), { formatting }));
+const roundTrip = (markdown: string) => {
+  const { content, parts } = check(markdownToDocument(markdown));
+  return blocksToMarkdown(content, parts);
+};
+/** Style, list position and text of each paragraph. */
+const outline = ({ content }: Converted) => content.map((block) => {
+  const list = block.attrs?.numbering as { numId: string; level: number } | undefined;
+  return [block.attrs?.styleId ?? null, list ? `${list.numId}/${list.level}` : null, blocksToText([{ ...block, attrs: {} }], createParts())];
+});
+
+describe("Markdown", () => {
+  const samples: Record<string, string> = {
+    headings: "# One\n\n## Two **bold**\n\ntext\n",
+    emphasis: "a **b** *c* ***d*** ~~e~~ `f*g` <u>h</u> H<sub>2</sub>O\n",
+    lists: "- a\n- b\n  - c\n    1. d\n    2. e\n- f\n\n3. x\n4. y\n",
+    tasks: "- [ ] todo\n- [x] done\n",
+    code: "```\nconst a = `1`;\n\n  indented\n```\n",
+    quote: "> one\n>\n> two\n",
+    table: "| a | b |\n| --- | ---: |\n| **1** | x\\|y |\n",
+    links: "[site](https://a.test/x) and ![alt](img/a.png)\n",
+    rule: "a\n\n---\n\nb\n",
+    escapes: "1\\. not a list\n\n\\# not a heading\n\n2 \\* 3 \\* 4 snake\\_case\n",
+    footnotes: "text[^1] more[^2]\n\n[^1]: first *note*\n[^2]: second\n",
+    front: "---\ntitle: x\n---\n\n# T\n",
+    comments: "<!-- keep me -->\n\ntext\n",
+    breaks: "one\\\ntwo\n",
+    continued: "1. one\n\n   more\n2. two\n",
+  };
+  it.each(Object.entries(samples))("%s survive a round trip", (_name, markdown) => expect(roundTrip(markdown)).toBe(markdown));
+
+  it("is stable on a second pass whatever the input", () => {
+    const messy = "Title\n=====\n* a\n* b\n\n  para in item\n\n+ other\n\n1) one\n1) two\n\n<div align=center><b>hi</b></div>\n\n<details>\n\nA  &amp; B\n";
+    const once = roundTrip(messy);
+    expect(roundTrip(once)).toBe(once);
+  });
+
+  it("recognizes Markdown in plain text without false alarms", () => {
+    expect(looksLikeMarkdown("# Title\n\nSome **bold** text")).toBe(true);
+    expect(looksLikeMarkdown("- a\n- b\n- c")).toBe(true);
+    expect(looksLikeMarkdown("Precio - 3 * 4 = 12\n1. algo")).toBe(false);
+    expect(looksLikeMarkdown("just a line")).toBe(false);
+  });
+});
+
+describe("plain text", () => {
+  it("round-trips exactly", () => {
+    const text = "one\n\n\ttwo\tx\n  three \n";
+    const { content, parts } = textToDocument(text);
+    expect(blocksToText(content, parts)).toBe(text);
+  });
+});
+
+describe("HTML from Word", () => {
+  const word = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{margin:0}</style></head><body lang=ES><!--StartFragment-->
+<h1>Informe<o:p></o:p></h1>
+<p class=MsoNormal>Texto <b>en
+negrita</b> y <span style='color:red;font-size:14.0pt;mso-ansi-language:ES'>rojo</span><o:p></o:p></p>
+<p class=MsoListParagraphCxSpFirst style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>·<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;</span></span></span><![endif]>Punto</p>
+<p class=MsoListParagraphCxSpMiddle style='margin-left:72.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span><span style='mso-list:Ignore'>o<span>&nbsp;</span></span></span><![endif]>Sub</p>
+<p class=MsoListParagraph style='mso-list:l1 level1 lfo2'><![if !supportLists]><span><span style='mso-list:Ignore'>a)<span>&nbsp;</span></span></span><![endif]>Letra</p>
+<table class=MsoTableGrid border=1 style='border:none'><tr><td width=100 colspan=2 style='border:solid 1pt;background:#D9E2F3'><p class=MsoNormal align=center>A</p></td></tr><tr><td><p>B</p></td><td><p>C</p></td></tr></table>
+<!--EndFragment--></body></html>`;
+
+  it("keeps headings, lists with their numbering, and tables", () => {
+    const converted = fromHtml(word);
+    expect(outline(converted).slice(0, 5)).toEqual([
+      ["Heading1", null, "Informe"], [null, null, "Texto en negrita y rojo"], ["ListParagraph", "1/0", "Punto"], ["ListParagraph", "1/1", "Sub"],
+      ["ListParagraph", "2/0", "Letra"],
+    ]);
+    expect(converted.parts.numbering.lists["1"].levels[0].format).toBe("bullet");
+    expect(converted.parts.numbering.lists["2"].levels[0]).toMatchObject({ format: "lowerLetter", text: "%1)" });
+    const table = converted.content[5];
+    expect(table.content![0].content![0].attrs).toMatchObject({ colspan: 2, shading: "D9E2F3" });
+    expect(table.content![0].content![0].content![0].attrs).toMatchObject({ align: "center" });
+    expect(JSON.stringify(converted.content[1])).not.toContain("color");
+    expect(JSON.stringify(fromHtml(word, "source").content[1])).toContain('"value":"FF0000"');
+  });
+});
+
+describe("HTML from other places", () => {
+  it("reads Google Docs", () => {
+    const converted = fromHtml(`<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-1"><h2 dir="ltr"><span style="font-weight:400">Título</span></h2><p dir="ltr"><span style="font-weight:700;font-style:italic">fuerte</span><span style="font-weight:400"> normal</span></p><ul><li dir="ltr" aria-level="1"><p role="presentation"><span>uno</span></p></li><ul><li aria-level="2"><p><span>dos</span></p></li></ul></ul></b>`);
+    expect(outline(converted)).toEqual([["Heading2", null, "Título"], [null, null, "fuerte normal"], ["ListParagraph", "1/0", "uno"], ["ListParagraph", "1/1", "dos"]]);
+    expect(converted.content[1].content!.map((node) => node.marks?.map((mark) => mark.type) ?? [])).toEqual([["bold", "italic"], []]);
+  });
+
+  it("collapses spaces and splits blocks as a page does", () => {
+    const converted = fromHtml("<div>  one\n  <b> two </b> <span>three</span><p>four</p>five<br></div><pre>a\n  b</pre><script>x()</script>");
+    expect(outline(converted).map((row) => row[2])).toEqual(["one two three", "four", "five", "a\n  b"]);
+  });
+
+  it("nests and mixes lists", () => {
+    const converted = fromHtml("<ol start=3><li>a<ul><li>b</li></ul></li><li><p>c</p><p>d</p></li></ol>");
+    expect(outline(converted)).toEqual([["ListParagraph", "1/0", "a"], ["ListParagraph", "1/1", "b"], ["ListParagraph", "1/0", "c"], ["ListParagraph", null, "d"]]);
+    expect(converted.parts.numbering.lists["1"].levels.slice(0, 2).map((level) => [level.format, level.start])).toEqual([["decimal", 3], ["bullet", 1]]);
+  });
+
+  it("drops what is unsafe", () => {
+    const json = JSON.stringify(fromHtml(`<a href="javascript:alert(1)">x</a><img src="file:///c:/a.png" alt="foto"><p style="display:none">hidden</p><a href="https://ok.test/?a=1&amp;b=2">y</a>`).content);
+    expect(json).not.toMatch(/javascript|file:|hidden/);
+    expect(json).toContain("https://ok.test/?a=1&b=2");
+  });
+
+  it("handles row spans when counting columns", () => {
+    const { content } = fromHtml("<table><tr><td rowspan=2>a</td><td>b</td></tr><tr><td>c</td></tr></table>");
+    expect(content[0].attrs!.grid).toHaveLength(2);
+  });
+});
+
+describe("clean HTML out", () => {
+  it("uses tags, nests lists and escapes", () => {
+    const { content, parts } = markdownToDocument("# T <x>\n\n- a\n  1. b\n- c\n\n**d** & e");
+    expect(blocksToHtml(content, parts)).toBe("<h1>T </h1><ul><li>a<ol><li>b</li></ol></li><li>c</li></ul><p><strong>d</strong> &amp; e</p>");
+    expect(blocksToHtml([p([t("<b>", { color: "FF0000" })])], createParts())).toBe('<p><span style="color:#FF0000;">&lt;b&gt;</span></p>');
+  });
+  it("can be pasted back", () => {
+    const source = markdownToDocument("## H\n\n1. a\n2. b\n   - c\n\n| x | y |\n| --- | --- |\n| 1 | 2 |");
+    const again = htmlToBlocks(blocksToHtml(source.content, source.parts), createParts());
+    expect(blocksToMarkdown(again.content, again.parts)).toBe(blocksToMarkdown(source.content, source.parts));
+  });
+});
+
+describe("clipboard", () => {
+  const paste = (editor: Harness, content: NodeJson[]) => editor.dispatch(insertBlocks(editor.state, editor.state.tr, content));
+  it("puts text in the line and blocks as paragraphs", () => {
+    const editor = new Harness(doc(p([t("ab", { bold: true })])));
+    editor.cursor("ab", 1);
+    paste(editor, [p("X")]);
+    expect(editor.texts).toEqual(["aXb"]);
+    expect(editor.paragraph(0).childCount).toBe(1);
+    paste(editor, [p("one"), p("two", { styleId: "Heading1" }), p("three")]);
+    expect(editor.texts).toEqual(["aXone", "two", "threeb"]);
+    expect(editor.paragraph(1).attrs.styleId).toBe("Heading1");
+  });
+  it("replaces an empty paragraph and keeps the section end", () => {
+    const editor = new Harness(doc(p("", { sectionId: "s1" }), p("z")));
+    editor.selectRange(1);
+    paste(editor, [p("H", { styleId: "Heading1" }), p("x")]);
+    expect(editor.state.doc.children.map((node) => [node.textContent, node.attrs.styleId, node.attrs.sectionId])).toEqual([["H", "Heading1", null], ["x", null, "s1"], ["z", null, null]]);
+  });
+  it("serializes a partial selection", () => {
+    const editor = new Harness(doc(p("hello"), p("world")));
+    editor.select("llo", "wor");
+    const slice: Slice = editor.state.selection.content();
+    const { html, text } = serializeSlice(slice, editor.parts);
+    expect(html).toBe("<p>llo</p><p>wor</p>");
+    expect(text).toBe("llo\nwor");
+  });
+  it("keeps patches undoable with the content", () => {
+    const editor = new Harness(doc(p("")));
+    const { content, patches } = markdownToDocument("- a", editor.parts);
+    editor.selectRange(1).undoable(() => {
+      const { tr } = editor.state;
+      for (const { path, value } of patches) setPart(editor.state, tr, path, value);
+      editor.dispatch(insertBlocks(editor.state, tr, content));
+    });
+    expect(Object.keys(editor.parts.numbering.lists)).toHaveLength(1);
+  });
+});
+
+describe("OMML", () => {
+  const run = (text: string) => `<m:r><m:t>${text}</m:t></m:r>`;
+  it("converts fractions, roots, scripts and n-ary operators", () => {
+    const mathml = ommlToMathml(`<m:oMath><m:f><m:num>${run("a+1")}</m:num><m:den>${run("2")}</m:den></m:f><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>${run("x")}</m:e></m:rad><m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub>${run("i")}</m:sub><m:sup>${run("n")}</m:sup><m:e><m:sSup><m:e>${run("x")}</m:e><m:sup>${run("2")}</m:sup></m:sSup></m:e></m:nary></m:oMath>`);
+    expect(mathml).toContain("<mfrac><mrow><mi>a</mi><mo>+</mo><mn>1</mn></mrow><mrow><mn>2</mn></mrow></mfrac>");
+    expect(mathml).toContain("<msqrt><mrow><mi>x</mi></mrow></msqrt>");
+    expect(mathml).toContain('<munderover><mo largeop="true">∑</mo>');
+    expect(mathml).toContain("<msup><mrow><mi>x</mi></mrow><mrow><mn>2</mn></mrow></msup>");
+  });
+  it("escapes text and tolerates broken XML", () => {
+    expect(ommlToMathml(`<m:oMath>${run("a&lt;b")}</m:oMath>`)).toContain("&lt;");
+    expect(ommlToMathml("<m:oMath><broken")).toBe("");
+  });
+});

@@ -1,1 +1,55 @@
+/** Public API of the editor core. See README.md. */
 export * from "./schema";
+export {
+  can, createDoclightEditorOptions, createDoclightExtensions, createStatePlugins, run, type DoclightOptions,
+} from "./extension";
+export { PartStep, getAt, getParts, partsAfter, partsKey, replaceParts, setAt, setPart, type PartPath } from "./parts";
+export { NO_NUMBERING, attrsToParagraphProps, marksToRunProps, runPropsToMarkJson, runPropsToMarks } from "./props";
+export * from "./units";
+
+export {
+  BUILT_IN_STYLES, createListLevels, createParts, createStyleSheet, type ListKind,
+} from "./styles/defaults";
+export { StyleResolver, getResolver, isNumbered, type ResolvedStyle, type ResolvedTableStyle, type TableContext } from "./styles/resolve";
+export { BASE_CSS, documentCss } from "./styles/css";
+export { borderCss, colorCss, paragraphCss, runCss } from "./styles/declarations";
+export { clearFontMetrics, fontRatio } from "./styles/fonts";
+export { formatNumber, labelText } from "./numbering/format";
+export { ListCounter, type ListItem } from "./numbering/counter";
+export { structureKey, type StructureState } from "./plugins/structure";
+
+export { batch, type Command } from "./commands/util";
+export * from "./commands/run";
+export * from "./commands/paragraph";
+export * from "./commands/lists";
+export {
+  backspace, deleteForward, enter, insertColumnBreak, insertLineBreak, insertNoBreakHyphen, insertPageBreak, insertSoftHyphen,
+  insertTab, shiftTab, splitParagraph, tab,
+} from "./commands/editing";
+export * from "./commands/tables";
+export * from "./commands/insert";
+export * from "./commands/comments";
+export {
+  SKIP_TRACKING, runBefore, shouldTrack, trackTransaction, type RunBefore,
+} from "./track/rewrite";
+export {
+  acceptAllChanges, acceptAtSelection, acceptChange, getChanges, goToChange, rejectAllChanges, rejectAtSelection, rejectChange,
+  resolveChanges, setTrackChanges, type ChangeKind, type TrackedChange,
+} from "./track/review";
+export {
+  findMatches, findNext, getFind, replaceAll, replaceCurrent, setFindQuery, type FindMatch, type FindQuery, type FindState,
+} from "./plugins/find";
+export * from "./queries";
+export { redo, undo } from "@tiptap/pm/history";
+export { doclightKeymap } from "./plugins/keymap";
+
+export {
+  insertBlocks, looksLikeMarkdown, pasteHtml, pasteText, serializeSlice, type ClipboardOptions, type PasteMode,
+} from "./clipboard/plugin";
+export { PartsBuilder, SOURCE_MEDIA, type Converted } from "./convert/builder";
+export { htmlToBlocks, type HtmlImportOptions } from "./convert/html-import";
+export { blocksToHtml, type HtmlExportOptions } from "./convert/html-export";
+export { blocksToMarkdown, markdownToDocument } from "./convert/markdown";
+export { blocksToText, textToBlocks, textToDocument } from "./convert/text";
+export { ommlToMathml } from "./views/omml";
+export type { MediaResolver } from "./views/image";

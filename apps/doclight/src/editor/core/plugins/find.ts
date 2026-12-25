@@ -1,0 +1,205 @@
+/** Find and replace. Matches are cached per paragraph, so typing with the search open re-reads one paragraph. */
+import type { Node as PmNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { TRACK_MARKS } from "../track/rewrite";
+
+export interface FindQuery {
+  text: string;
+  matchCase?: boolean;
+  wholeWord?: boolean;
+  regex?: boolean;
+}
+export interface FindMatch { from: number; to: number }
+
+export interface FindState {
+  query: FindQuery | null;
+  /** Set when the regular expression is not valid. */
+  error: string | null;
+  matches: FindMatch[];
+  /** Index of the current match, or -1. */
+  current: number;
+  decorations: DecorationSet;
+}
+
+export const findKey = new PluginKey<FindState>("doclight-find");
+const EMPTY: FindState = { query: null, error: null, matches: [], current: -1, decorations: DecorationSet.empty };
+/** Beyond this only the matches around the current one are painted. */
+const MAX_PAINTED = 2000;
+
+interface Matcher {
+  pattern: RegExp;
+  cache: WeakMap<PmNode, FindMatch[]>;
+}
+const matchers = new WeakMap<FindQuery, Matcher>();
+
+function compile(query: FindQuery): Matcher {
+  let matcher = matchers.get(query);
+  if (!matcher) {
+    let source = query.regex ? query.text : query.text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&").replace(/ /g, "[ \\u00a0]");
+    if (query.wholeWord) source = `(?<![\\p{L}\\p{N}_])(?:${source})(?![\\p{L}\\p{N}_])`;
+    matcher = { pattern: new RegExp(source, `gu${query.matchCase ? "" : "i"}`), cache: new WeakMap() };
+    matchers.set(query, matcher);
+  }
+  return matcher;
+}
+
+const isDeleted = (node: PmNode) => node.marks.some((mark) => mark.type.name === "deletion");
+
+/** Matches in a paragraph, relative to its content. Marks, bookmarks and fields do not interrupt a match. */
+function matchParagraph(node: PmNode, matcher: Matcher): FindMatch[] {
+  let found = matcher.cache.get(node);
+  if (found) return found;
+  let text = "";
+  /** Where each piece of `text` sits in the paragraph. */
+  const pieces: { at: number; pos: number; length: number }[] = [];
+  node.descendants((child, pos) => {
+    const value = child.isText ? child.text! : child.isLeaf ? child.type.spec.leafText?.(child) ?? (child.type.name.startsWith("bookmark") ? "" : "\uFFFC") : "";
+    if (!value || isDeleted(child)) return;
+    pieces.push({ at: text.length, pos, length: value.length });
+    text += value;
+  });
+  found = [];
+  if (text) {
+    const place = (index: number, end: boolean) => {
+      const piece = pieces.filter((candidate) => (end ? candidate.at < index : candidate.at <= index)).at(-1)!;
+      return piece.pos + index - piece.at;
+    };
+    matcher.pattern.lastIndex = 0;
+    for (let match = matcher.pattern.exec(text); match; match = matcher.pattern.exec(text)) {
+      if (!match[0]) {
+        matcher.pattern.lastIndex += 1;
+        continue;
+      }
+      found.push({ from: place(match.index, false), to: place(match.index + match[0].length, true) });
+    }
+  }
+  matcher.cache.set(node, found);
+  return found;
+}
+
+export function findMatches(doc: PmNode, query: FindQuery): FindMatch[] {
+  if (!query.text) return [];
+  const matcher = compile(query);
+  const matches: FindMatch[] = [];
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    for (const { from, to } of matchParagraph(node, matcher)) matches.push({ from: pos + 1 + from, to: pos + 1 + to });
+    return false;
+  });
+  return matches;
+}
+
+function paint(doc: PmNode, matches: FindMatch[], current: number): DecorationSet {
+  let visible = matches;
+  let offset = 0;
+  if (matches.length > MAX_PAINTED) {
+    offset = Math.max(0, Math.min(current - MAX_PAINTED / 2, matches.length - MAX_PAINTED));
+    visible = matches.slice(offset, offset + MAX_PAINTED);
+  }
+  return DecorationSet.create(doc, visible.map(({ from, to }, index) =>
+    Decoration.inline(from, to, { class: index + offset === current ? "dl-find dl-find-current" : "dl-find" })));
+}
+
+function search(state: EditorState, query: FindQuery | null, near: number): FindState {
+  if (!query?.text) return { ...EMPTY, query };
+  try {
+    const matches = findMatches(state.doc, query);
+    const next = matches.findIndex((match) => match.from >= near);
+    const current = matches.length ? Math.max(0, next) : -1;
+    return { query, error: null, matches, current, decorations: paint(state.doc, matches, current) };
+  } catch (error) {
+    return { ...EMPTY, query, error: (error as Error).message };
+  }
+}
+
+type Meta = { query: FindQuery | null } | { current: number };
+
+export function findPlugin(): Plugin<FindState> {
+  return new Plugin<FindState>({
+    key: findKey,
+    state: {
+      init: () => EMPTY,
+      apply(tr, value, _old, state) {
+        const meta = tr.getMeta(findKey) as Meta | undefined;
+        if (meta && "query" in meta) return search(state, meta.query, state.selection.from);
+        if (meta) return { ...value, current: meta.current, decorations: paint(tr.doc, value.matches, meta.current) };
+        if (!tr.docChanged || !value.query?.text || value.error) return value;
+        const matches = findMatches(tr.doc, value.query);
+        const at = value.matches[value.current];
+        const near = at ? tr.mapping.map(at.from) : state.selection.from;
+        const next = matches.findIndex((match) => match.from >= near);
+        const current = matches.length ? (next < 0 ? 0 : next) : -1;
+        return { ...value, matches, current, decorations: paint(tr.doc, matches, current) };
+      },
+    },
+    props: { decorations: (state) => findKey.getState(state)?.decorations },
+  });
+}
+
+export const getFind = (state: EditorState): FindState => findKey.getState(state) ?? EMPTY;
+
+/** Starts a search, or ends it with `null`. */
+export const setFindQuery = (query: FindQuery | null): Command => (state, dispatch) => {
+  dispatch?.(state.tr.setMeta(findKey, { query: query && { ...query } }));
+  return true;
+};
+
+export function findNext(direction: 1 | -1 = 1): Command {
+  return (state, dispatch) => {
+    const { matches, current } = getFind(state);
+    if (!matches.length) return false;
+    const next = (current + direction + matches.length) % matches.length;
+    const { from, to } = matches[next];
+    dispatch?.(state.tr.setMeta(findKey, { current: next })
+      .setSelection(TextSelection.create(state.doc, from, to)).scrollIntoView());
+    return true;
+  };
+}
+
+function replacementFor(state: EditorState, query: FindQuery, match: FindMatch, replacement: string): string {
+  if (!query.regex) return replacement;
+  const text = state.doc.textBetween(match.from, match.to, undefined, (leaf) => leaf.type.spec.leafText?.(leaf) ?? "");
+  // `$1` and friends. Look-around is satisfied by the full paragraph, so only the match itself is rewritten here.
+  const { pattern } = compile(query);
+  return text.replace(new RegExp(pattern.source, pattern.flags.replace("g", "")), replacement);
+}
+
+function replaceMatch(state: EditorState, tr: Transaction, { from, to }: FindMatch, text: string) {
+  const marks = (state.doc.nodeAt(from)?.marks ?? []).filter((mark) => !TRACK_MARKS.includes(mark.type.name));
+  if (text) tr.replaceWith(from, to, state.schema.text(text, marks));
+  else tr.delete(from, to);
+}
+
+/** Replaces the current match and moves to the next one. */
+export function replaceCurrent(replacement: string): Command {
+  return (state, dispatch) => {
+    const { matches, current, query } = getFind(state);
+    const match = matches[current];
+    if (!match || !query) return false;
+    if (dispatch) {
+      const { tr } = state;
+      const text = replacementFor(state, query, match, replacement);
+      replaceMatch(state, tr, match, text);
+      tr.setSelection(TextSelection.create(tr.doc, match.from + text.length));
+      dispatch(tr.setMeta(findKey, { query }).scrollIntoView());
+    }
+    return true;
+  };
+}
+
+export function replaceAll(replacement: string): Command {
+  return (state, dispatch) => {
+    const { matches, query } = getFind(state);
+    if (!matches.length || !query) return false;
+    if (dispatch) {
+      const { tr } = state;
+      // From the end, so earlier positions hold and mapping stays cheap with thousands of matches.
+      for (let index = matches.length - 1; index >= 0; index -= 1) {
+        replaceMatch(state, tr, matches[index], replacementFor(state, query, matches[index], replacement));
+      }
+      dispatch(tr.setMeta(findKey, { query }));
+    }
+    return true;
+  };
+}

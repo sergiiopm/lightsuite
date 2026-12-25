@@ -1,0 +1,158 @@
+import { Extension, type Editor, type EditorOptions } from "@tiptap/core";
+import { dropCursor } from "@tiptap/pm/dropcursor";
+import { gapCursor } from "@tiptap/pm/gapcursor";
+import { history } from "@tiptap/pm/history";
+import { keymap } from "@tiptap/pm/keymap";
+import { Plugin, type Command } from "@tiptap/pm/state";
+import { columnResizing, tableEditing } from "@tiptap/pm/tables";
+import type { DocumentParts, NodeJson } from "@/model/document";
+import { clipboardPlugin, type ClipboardOptions } from "./clipboard/plugin";
+import { getParts, partsPlugin } from "./parts";
+import { doclightKeymap } from "./plugins/keymap";
+import { findPlugin } from "./plugins/find";
+import { structurePlugin } from "./plugins/structure";
+import { stylesheetPlugin } from "./plugins/stylesheet";
+import { TabView, tabsPlugin } from "./plugins/tabs";
+import { compositionPlugin } from "./plugins/tracking";
+import { columnWidthPlugin, listShortcuts, paragraphMarkPlugin } from "./plugins/typing";
+import { schemaExtensions } from "./schema";
+import { shouldTrack, trackTransaction } from "./track/rewrite";
+import { ImageView, type MediaResolver } from "./views/image";
+import { MathView } from "./views/math";
+import { ShapeView } from "./views/shape";
+import { TableNodeView } from "./views/table";
+
+export interface DoclightOptions extends ClipboardOptions {
+  parts: DocumentParts;
+  /** Name on comments and tracked changes. Read each time, so it can change. */
+  author?: () => string;
+  /** URL to show for a media id. */
+  resolveMedia?: MediaResolver;
+  /** Replaces or adds shortcuts. */
+  shortcuts?: Record<string, Command>;
+  /** Start lists from "- " and "1. ". Default true. */
+  listShortcuts?: boolean;
+  /** Ctrl+click on a link. */
+  onOpenLink?: (link: { href: string | null; anchor: string | null }) => void;
+  /** Click on a note reference. */
+  onOpenNote?: (note: { kind: "footnote" | "endnote"; id: string }) => void;
+  /** Called after an edit that changed the parts. */
+  onPartsChange?: (parts: DocumentParts) => void;
+}
+
+const authorOf = (options: DoclightOptions) => () => options.author?.() || "Doclight";
+
+function interactionPlugin(options: DoclightOptions): Plugin {
+  return new Plugin({
+    props: {
+      nodeViews: {
+        table: (node, view) => new TableNodeView(node, view),
+        image: (node, view, getPos) => new ImageView(node, view, getPos, options.resolveMedia ?? (() => null)),
+        math: (node, view) => new MathView(node, view),
+        tab: (_node, view) => new TabView(view),
+        shape: (node, view, getPos) => new ShapeView(node, view, getPos, {
+          author: authorOf(options),
+          plugins: () => nestedPlugins(getParts(view.state), options),
+        }),
+      },
+      handleClick(_view, _pos, event) {
+        if (!(event.ctrlKey || event.metaKey)) return false;
+        const link = (event.target as HTMLElement).closest?.("a.dl-link");
+        if (!link || !options.onOpenLink) return false;
+        const [href, anchor] = (link.getAttribute("href") ?? "").split("#");
+        event.preventDefault();
+        options.onOpenLink({ href: href || null, anchor: anchor || null });
+        return true;
+      },
+      handleClickOn(_view, _pos, node, _nodePos, _event, direct) {
+        const kind = node.type.name === "footnoteRef" ? "footnote" : node.type.name === "endnoteRef" ? "endnote" : null;
+        if (!direct || !kind || !options.onOpenNote) return false;
+        options.onOpenNote({ kind, id: node.attrs.noteId });
+        return true;
+      },
+      // Links are edited, not followed, so the browser must not navigate.
+      handleDOMEvents: {
+        click(_view, event) {
+          if ((event.target as HTMLElement).closest?.("a")) event.preventDefault();
+          return false;
+        },
+      },
+    },
+    view: (view) => {
+      let parts = getParts(view.state);
+      return {
+        update() {
+          const next = getParts(view.state);
+          if (next === parts) return;
+          parts = next;
+          options.onPartsChange?.(next);
+        },
+      };
+    },
+  });
+}
+
+/** For text inside shapes. History stays in the document's editor. */
+function nestedPlugins(parts: DocumentParts, options: DoclightOptions): Plugin[] {
+  const { "Mod-z": _undo, "Mod-y": _redo, "Mod-Shift-z": _again, "Mod-Alt-f": _note, "Mod-Alt-d": _endnote, ...keys } = doclightKeymap;
+  return [partsPlugin(parts), structurePlugin(), clipboardPlugin(options), keymap(keys), paragraphMarkPlugin()];
+}
+
+/** Plugins without a view of their own, enough to run and test commands on a bare state. */
+export function createStatePlugins(parts: DocumentParts): Plugin[] {
+  return [
+    partsPlugin(parts), structurePlugin(), findPlugin(), history({ newGroupDelay: 500 }), tableEditing(),
+    paragraphMarkPlugin(),
+  ];
+}
+
+export function createDoclightExtensions(options: DoclightOptions) {
+  const behavior = Extension.create({
+    name: "doclight",
+    // Before Tiptap's own plugins, so these shortcuts win.
+    priority: 1000,
+    addProseMirrorPlugins() {
+      return [
+        ...createStatePlugins(options.parts),
+        stylesheetPlugin(),
+        clipboardPlugin(options),
+        compositionPlugin(authorOf(options)),
+        ...(options.listShortcuts === false ? [] : [listShortcuts()]),
+        keymap({ ...doclightKeymap, ...options.shortcuts }),
+        columnResizing({ View: null, handleWidth: 5, cellMinWidth: 20 }),
+        columnWidthPlugin(),
+        tabsPlugin(),
+        dropCursor({ color: "var(--dl-accent,#2563eb)", width: 2 }),
+        gapCursor(),
+        interactionPlugin(options),
+      ];
+    },
+    dispatchTransaction({ transaction, next }) {
+      const { state } = this.editor;
+      next(shouldTrack(state, transaction) ? trackTransaction(state, transaction, authorOf(options)()) : transaction);
+    },
+  });
+  return [...schemaExtensions, behavior];
+}
+
+/** Options for `new Editor()` or `useEditor()`. */
+export function createDoclightEditorOptions(
+  body: NodeJson, options: DoclightOptions,
+): Pick<EditorOptions, "extensions" | "content" | "enableCoreExtensions" | "enableInputRules" | "enablePasteRules" | "coreExtensionOptions"> {
+  return {
+    extensions: createDoclightExtensions(options),
+    content: body,
+    // Replaced by the plugins above. `delete` would walk the document after every change.
+    enableCoreExtensions: { keymap: false, delete: false, clipboardTextSerializer: false, textDirection: false },
+    enableInputRules: false,
+    enablePasteRules: false,
+    coreExtensionOptions: {},
+  };
+}
+
+/** Runs a command in an editor. */
+export function run(editor: Editor, command: Command): boolean {
+  return command(editor.state, (tr) => editor.view.dispatch(tr), editor.view);
+}
+/** Whether a command would do anything, to enable or disable its button. */
+export const can = (editor: Editor, command: Command): boolean => command(editor.state);

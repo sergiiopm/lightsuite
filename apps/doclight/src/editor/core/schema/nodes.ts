@@ -81,10 +81,9 @@ export function tableDomAttrs(node: PmNode): Record<string, string> {
   });
 }
 
-const role = (tableRole: string): Partial<NodeConfig> => ({
-  extendNodeSchema(extension) {
-    return extension.name === this.name ? { tableRole } : {};
-  },
+/** Tiptap calls this for every node, with `this.name` of the node being built, so the owner is named here. */
+const role = (name: string, tableRole: string): Partial<NodeConfig> => ({
+  extendNodeSchema: (extension) => (extension.name === name ? { tableRole } : {}),
 });
 
 export const Table = Node.create({
@@ -92,7 +91,7 @@ export const Table = Node.create({
   group: "block",
   content: "tableRow+",
   isolating: true,
-  ...role("table"),
+  ...role("table", "table"),
   addAttributes: () =>
     nulls("styleId", "grid", "width", "align", "indent", "layout", "borders", "cellMargins", "look", "rawTblPr"),
   parseHTML: () => [{ tag: "table" }],
@@ -102,7 +101,7 @@ export const Table = Node.create({
 export const TableRow = Node.create({
   name: "tableRow",
   content: "tableCell+",
-  ...role("row"),
+  ...role("tableRow", "row"),
   addAttributes: () => nulls("height", "header", "cantSplit", "rawTrPr", "change"),
   parseHTML: () => [{ tag: "tr" }],
   renderHTML: ({ node }) => {
@@ -138,7 +137,7 @@ export const TableCell = Node.create({
   name: "tableCell",
   content: "block+",
   isolating: true,
-  ...role("cell"),
+  ...role("tableCell", "cell"),
   addAttributes: () => ({
     ...attrs({ colspan: 1, rowspan: 1 }),
     ...nulls("colwidth", "width", "borders", "shading", "margins", "vAlign", "rawTcPr"),
