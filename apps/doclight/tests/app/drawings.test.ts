@@ -17,7 +17,7 @@ const drawn = (page: Page, where = TEXT) => page.locator(`${where} .dl-drawn`).c
 const batches = async (log: Promise<string[]>) => (await log).filter((line) => line.startsWith("drawObjects")).length;
 
 /** A document of objects, each in a page of its own, whose drawings are a box with the number of the object. */
-async function openObjects(page: Page, objects: { label?: string; about?: string; text?: string; inside?: string; isLeft?: boolean; lacks?: string; font?: string }[], name = "objects.docx") {
+async function openObjects(page: Page, objects: { label?: string; about?: string; text?: string; inside?: string; isLeft?: boolean; lacks?: string; simpler?: string[]; font?: string }[], name = "objects.docx") {
   await page.evaluate(async ({ objects, name }) => {
     const { parts } = await (await fetch("/src-tauri/fixtures/blank.json")).json();
     const box = (index: number, about = "", inside = "") =>
@@ -26,11 +26,11 @@ async function openObjects(page: Page, objects: { label?: string; about?: string
     window.doclight!.draw ??= ({ xml, name }) => {
       const index = Number(/name="n(\d+)"/.exec(xml)![1]);
       window.drawnNames.push(`${index} ${name}`);
-      const { lacks, font, isLeft } = objects[index];
+      const { lacks, simpler, font, isLeft } = objects[index];
       if (isLeft) return null;
       return {
         html: `<svg width="200" height="100"><text y="20" style="font:400 10px '${font ?? "Calibri"}'">object ${index}</text></svg>${lacks ? `<div data-lacks="${lacks}"></div>` : ""}`,
-        width: 200, height: 100, lacks: lacks ? [lacks] : [], fonts: font ? [font] : [],
+        width: 200, height: 100, lacks: lacks ? [lacks] : [], simpler, fonts: font ? [font] : [],
       };
     };
     const content = objects.map(({ label = "chart", about, text = "", inside }, index) => ({
@@ -83,6 +83,15 @@ it("names before a PDF only what is still not drawn, also a part of a drawing", 
   expect(await page.locator(`${TEXT} .dl-drawn`).nth(1).evaluate((host) => host.shadowRoot!.querySelector("[data-lacks]")!.textContent)).toBe("Gráfico");
   await app.command("Exportar a PDF");
   await app.dialog().getByText("En el PDF no saldrán 1 gráfico y 1 objeto incrustado").waitFor();
+});
+
+it("says apart before a PDF what is drawn simpler than in Word", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  await openObjects(page, [{ simpler: ["dataTable", "3d"] }, { simpler: ["displayUnits"] }]);
+  await expect.poll(() => drawn(page)).toBe(2);
+  await app.command("Exportar a PDF");
+  await app.dialog().getByText("En el PDF algún dibujo se verá más sencillo que en Word").waitFor();
+  expect(await app.dialog().textContent()).toContain("sin el efecto 3D y la tabla de datos del gráfico. En el documento no cambia nada. Un gráfico tiene las cifras en miles");
 });
 
 it("leaves the box of a group with a result that depends on the page and was last saved", async ({ expect }) => {

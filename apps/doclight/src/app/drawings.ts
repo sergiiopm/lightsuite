@@ -6,7 +6,7 @@
 import "@/app/locales/drawings";
 import { backend, type DrawnObject } from "@/app/backend";
 import { look } from "@/app/fonts";
-import { t } from "@/app/i18n";
+import { getLanguage, t } from "@/app/i18n";
 import { notify } from "@/app/messages";
 import { refresh, type OpenDocument } from "@/app/session";
 import type { Drawing, DrawingSource } from "@/editor/core";
@@ -143,13 +143,13 @@ async function run(target: OpenDocument): Promise<void> {
 async function draw(target: OpenDocument, state: Known, batch: Waiting[]): Promise<void> {
   try {
     const objects = batch.map(({ source: { xml, links, shape } }) => ({ xml, links, shape, name: `o${++count}` }));
-    const [{ style, faces }, drawn] = await Promise.all([rules(), backend.drawObjects(target.id, objects)]);
+    const [{ style, faces }, drawn] = await Promise.all([rules(), backend.drawObjects(target.id, objects, getLanguage())]);
     const fonts = new Set(drawn.flatMap((object) => (object ? fontsOf(object) : [])));
     declareFaces(faces, fonts);
     await look([...fonts]).catch(() => undefined);
     batch.forEach(({ resolve }, index) => {
       const object = drawn[index];
-      resolve(object && { html: object.html, width: object.width, height: object.height, lacks: object.lacks, css: style });
+      resolve(object && { html: object.html, width: object.width, height: object.height, lacks: object.lacks, simpler: object.simpler, css: style });
     });
     const missing = state.missing.size;
     for (const object of drawn) for (const font of object?.fonts ?? []) state.missing.add(font);

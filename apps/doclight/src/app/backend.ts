@@ -95,6 +95,8 @@ export interface DrawnObject {
   height: number;
   /** Kinds of what is left as an empty box. */
   lacks: string[];
+  /** Kinds of what is drawn, but simpler than Word does. */
+  simpler?: string[];
   /** Fonts that this PC does not have. */
   fonts: string[];
 }
@@ -181,7 +183,7 @@ export interface Backend {
   holdPrinted(id: string | null): Promise<void>;
 
   /** Draws objects of a document, in order. Null for one that cannot be drawn. */
-  drawObjects(id: string, objects: KeptObject[]): Promise<(DrawnObject | null)[]>;
+  drawObjects(id: string, objects: KeptObject[], language: string): Promise<(DrawnObject | null)[]>;
   /** Rules for all the drawings, and those for fonts of Windows that a browser does not find by their name. */
   drawingRules(): Promise<{ style: string; faces: string }>;
 
