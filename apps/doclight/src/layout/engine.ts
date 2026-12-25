@@ -1,22 +1,24 @@
 /** Keeps the pages of an editor view up to date: what to measure, what to lay out again and when. */
 import type { Node as PmNode, Schema } from "@tiptap/pm/model";
 import type { EditorState, PluginKey, Transaction } from "@tiptap/pm/state";
-import { Decoration, type DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { DocumentParts, NodeJson, Section, Settings } from "@/model/document";
-import { columnArea, exclusionElement, exclusionFor, objectArea, type AnchorAttrs, type Exclusion } from "./anchors";
+import { columnArea, exclusionElement, exclusionFor, objectArea, type Exclusion } from "./anchors";
 import { moveBox, type Box, type TableBox } from "./boxes";
 import { Chrome } from "./chrome";
 import {
   breakDecorations, clipDecoration, columnDecoration, difference, insetDecoration, specOf, type LayoutSpec, type Wanted,
 } from "./decorations";
 import {
-  PX_PER_EMU, formatPageNumber, pageGeometry, resolveStory, storyVariant, type PageGeometry, type StoryKind, type Variant,
+  PX_PER_TWIP, formatPageNumber, pageGeometry, resolveStory, storyVariant, type PageGeometry, type StoryKind, type Variant,
 } from "./geometry";
 import { Measurer, blockElement, flatten, onlyTextDiffers, type FlatBlock, type LineGap } from "./measure";
 import { placeEndnotes } from "./endnotes";
-import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout } from "./paginate";
+import { floatingOf } from "./floating";
+import { firstBaseline, flowBottom, flowTop } from "./frames";
+import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout, type PlacedBox } from "./paginate";
 import { buildPrint } from "./print";
-import { spaceCss } from "./spaces";
+import { measureSpace, spaceCss, tableCss } from "./spaces";
 import { Stories, type StoryContext } from "./stories";
 import type { LayoutInfo, LayoutMeta, LayoutPluginState, NoteKind, PageInfo, PaginationOptions, StoryEditRequest, ViewMode } from "./types";
 
@@ -111,6 +113,12 @@ export class LayoutEngine {
     this.stories = new Stories(view.state.schema, () => this.attachHost(), () => this.rootClass(), () => 1, options.renderStory, {
       props: (node) => this.options.paragraphProps(node, this.parts),
       defaultStop: () => this.parts.settings.defaultTabStop,
+    }, {
+      draw: (node) => this.drawObject(node),
+      loaded: () => {
+        this.revision += 1;
+        this.onScroll();
+      },
     });
     this.chrome = new Chrome({
       pages: () => this.pages,
@@ -252,8 +260,10 @@ export class LayoutEngine {
     this.invalidateAt(this.view.state.selection.head);
   };
   private readonly onResize = () => {
-    if (window.devicePixelRatio !== this.ratio && this.pages.length) this.invalidate();
-    else this.onScroll();
+    if (window.devicePixelRatio !== this.ratio && this.pages.length) {
+      this.renderSpaces();
+      this.invalidate();
+    } else this.onScroll();
   };
   private onLateResize(entries: ResizeObserverEntry[]): void {
     if (this.destroyed || this.mode === "web") return;
@@ -457,6 +467,7 @@ export class LayoutEngine {
     if (!root) return null;
     const shown = root.querySelector<HTMLElement>(`.dl-story[data-kind=${kind}]`);
     if (shown) shown.style.visibility = "hidden";
+    this.chrome.hideBehind(index, kind);
     const id = resolveStory(this.sections, layout.section, kind, layout.variant) ?? "";
     const host = document.createElement("div");
     host.className = "dl-story-editor";
@@ -535,12 +546,23 @@ export class LayoutEngine {
     const id = resolveStory(this.sections, page.section, kind, page.variant);
     const story = id ? this.parts.stories[id] : undefined;
     if (!id || !story) return null;
-    const entry = this.stories.get(story.doc, { kind, id }, page.geometry.contentWidth);
+    const entry = this.stories.get(story.doc, { kind, id }, page.geometry.contentWidth, page.geometry);
     const element = this.stories.copy(entry, {
       page: formatPageNumber(page.number, this.sections[page.section]?.pageNumbers?.format),
       pages: String(this.pages.length),
     });
     return { element, height: entry.height, id };
+  }
+
+  /** Images and shapes, drawn by the editor's own views. */
+  private drawObject(node: PmNode): HTMLElement | null {
+    const view = this.view.someProp("nodeViews", (views) => views[node.type.name]);
+    try {
+      const drawn = view?.(node, this.view, () => undefined, [], DecorationSet.empty).dom;
+      return drawn instanceof HTMLElement ? drawn : null;
+    } catch {
+      return null;
+    }
   }
 
   private noteDoc(kind: NoteKind, id: string): NodeJson | undefined {
@@ -822,7 +844,7 @@ export class LayoutEngine {
             row.cantSplit === other.cantSplit;
         });
     }
-    return a.kind === "text" && b.kind === "text" && a.node.attrs === b.node.attrs && a.uniform && b.uniform &&
+    return a.kind === "text" && b.kind === "text" && !a.frame && !b.frame && a.node.attrs === b.node.attrs && a.uniform && b.uniform &&
       Math.abs(a.fit - b.fit) < 0.01 && Math.abs(a.h - b.h) < 0.01 && Math.abs(a.lead - b.lead) < 0.01 &&
       a.before === b.before && a.after === b.after && !a.notes.length && !b.notes.length && !a.endnotes.length && !b.endnotes.length &&
       !a.anchors.length && !b.anchors.length && !a.forced.length && !b.forced.length;
@@ -918,7 +940,7 @@ export class LayoutEngine {
       return;
     }
     const measured = above && !gap
-      ? (el.getBoundingClientRect().top - above.getBoundingClientRect().bottom) / this.scale : undefined;
+      ? (flowTop(el, this.scale) - flowBottom(above, this.scale)) / this.scale : undefined;
     box.lead = measured === undefined || Math.abs(measured - own) < 0.1 ? this.measurer.leadFor(own, measured) : measured;
     box.fitLead = Math.abs(box.lead - own) < 0.1 ? own : Math.round(box.lead * 4) / 4;
   }
@@ -1024,7 +1046,7 @@ export class LayoutEngine {
   private storyHeight(section: number, kind: StoryKind, variant: Variant): number {
     const id = resolveStory(this.sections, section, kind, variant);
     const story = id ? this.parts.stories[id] : undefined;
-    return id && story ? this.stories.get(story.doc, { kind, id }, this.geometries[section].contentWidth).height : 0;
+    return id && story ? this.stories.get(story.doc, { kind, id }, this.geometries[section].contentWidth, this.geometries[section]).height : 0;
   }
 
   /** Lays out again from the page before block `from`, until the pages repeat after block `to`. */
@@ -1083,7 +1105,7 @@ export class LayoutEngine {
     this.pages = pages;
     this.refreshTops(first);
     this.applyBreaks(first, last);
-    if (boxes.some((box) => box.anchors.length)) this.placeObjects(first, last);
+    if (boxes.some((box) => box.anchors.length || box.frame)) this.placeObjects(first, last);
   }
 
   private lastPageBefore(index: number): number {
@@ -1264,32 +1286,34 @@ export class LayoutEngine {
         const { box } = placed;
         start = Math.min(start, box.pos);
         end = Math.max(end, box.pos + box.node.nodeSize);
+        if (box.frame) this.placeFrame(page, placed, anchors, found);
         if (!box.anchors.length) continue;
         if (this.pagesOf(box.index)[0] !== index) continue;
         for (const rel of box.anchors) {
           const pos = box.pos + rel;
           const node = this.view.state.doc.nodeAt(pos);
           const dom = this.view.nodeDOM(pos);
-          if (!node || !(dom instanceof HTMLElement)) continue;
-          const anchor = node.attrs.anchor as AnchorAttrs;
+          const floating = node && floatingOf(node);
+          if (!floating || !(dom instanceof HTMLElement)) continue;
+          const { anchor } = floating;
           const host = dom.closest("p") ?? dom.parentElement!;
           const rect = host.getBoundingClientRect();
           const hostLeft = (rect.left - origin.left) / zoom;
           const hostTop = (rect.top - origin.top) / zoom;
-          const size = { width: Number(node.attrs.width) * PX_PER_EMU, height: Number(node.attrs.height) * PX_PER_EMU };
           const column = columnArea(page.geometry, placed.x);
           const top = this.tops[index];
           const paragraph = { left: hostLeft - page.x, top: hostTop - top };
           const cell = dom.closest("td");
-          const area = objectArea(anchor, size, page, cell ? { left: paragraph.left, width: rect.width / zoom } : column, paragraph);
-          const style = `--dl-ax:${fix(area.left + page.x - hostLeft)}px;--dl-ay:${fix(area.top + top - hostTop)}px`;
+          const area = objectArea(anchor, floating, page, cell ? { left: paragraph.left, width: rect.width / zoom } : column, paragraph);
+          const style = `--dl-ax:${fix(area.left + page.x - hostLeft)}px;--dl-ay:${fix(area.top + top - hostTop)}px` +
+            (node.type.name === "rawInline" ? `;width:${fix(floating.width)}px;height:${fix(floating.height)}px;max-width:none` : "");
           const key = `anchor|${style}`;
           anchors.push({
             from: pos, to: pos + node.nodeSize, key,
             make: () => Decoration.node(pos, pos + node.nodeSize, { style }, { dl: "anchor", key } satisfies LayoutSpec),
           });
           if (cell) continue;
-          const blocks = page.placed.filter((item) => item.x === placed.x);
+          const blocks = page.placed.filter((item) => item.x === placed.x && !item.box.frame);
           const exclusion = exclusionFor(anchor, area, column, blocks, (host) => this.floatTop(host, page));
           if (exclusion) found.push({ ...exclusion, id: `${pos}|${exclusion.host.box.pos}|${exclusion.key}` });
         }
@@ -1324,6 +1348,55 @@ export class LayoutEngine {
     return indexes.length ? { from: Math.min(...indexes), to: Math.max(...indexes) } : null;
   }
 
+  /** A frame of one or more paragraphs, seen from the first one. */
+  private placeFrame(page: PageLayout, placed: PlacedBox, anchors: Wanted[], found: (Exclusion & { id: string })[]): void {
+    const frame = placed.box.frame!;
+    const at = page.placed.indexOf(placed);
+    const { key } = frame;
+    if (!frame.dropLines && page.placed[at - 1]?.box.frame?.key === key) return;
+    const parts: { box: Box; el: HTMLElement; y: number }[] = [];
+    let next = at;
+    let height = 0;
+    let width = 0;
+    for (; page.placed[next]?.box.frame?.key === key && (next === at || !frame.dropLines); next += 1) {
+      const { box } = page.placed[next];
+      const el = this.elementOf(box);
+      if (!el) return;
+      parts.push({ box, el, y: height });
+      width = Math.max(width, el.getBoundingClientRect().width / this.scale);
+      height += el.scrollHeight;
+    }
+    const column = columnArea(page.geometry, placed.x);
+    const paragraph = { left: column.left, top: placed.y };
+    let area = objectArea(frame.anchor, { width, height: Math.max(height, (frame.height ?? 0) * PX_PER_TWIP) }, page, column, paragraph);
+    let shift = 0;
+    const follower = page.placed[next];
+    if (frame.dropLines) {
+      // The letter stands on the line it reaches down to.
+      const text = follower?.box.kind === "text" ? this.elementOf(follower.box) : null;
+      const line = text ? Number.parseFloat(getComputedStyle(text).lineHeight) : 0;
+      const letter = firstBaseline(parts[0].el);
+      const words = text && firstBaseline(text);
+      if (line && letter && words) {
+        const wanted = follower.y + (words.y - text.getBoundingClientRect().top) + (frame.dropLines - 1) * line;
+        const now = placed.y + letter.y - parts[0].el.getBoundingClientRect().top;
+        shift = wanted - now;
+        area = { ...area, top: follower.y, bottom: follower.y + frame.dropLines * line - 1 };
+      }
+      if (frame.anchor.wrap === "none") area = { ...area, left: area.left - width, right: area.left };
+    }
+    for (const { box, y } of parts) {
+      const style = `--dl-ax:${fix(area.left - column.left)}px;--dl-ay:${fix(frame.dropLines ? shift : area.top + y - placed.y)}px` +
+        (frame.width ? `;--dl-fw:${fix(frame.width * PX_PER_TWIP)}px` : "");
+      const id = `anchor|${style}`;
+      const end = box.pos + box.node.nodeSize;
+      anchors.push({ from: box.pos, to: end, key: id, make: () => Decoration.node(box.pos, end, { style }, { dl: "anchor", key: id } satisfies LayoutSpec) });
+    }
+    const blocks = page.placed.filter((item) => item.x === placed.x && !item.box.frame);
+    const exclusion = exclusionFor(frame.anchor, area, column, blocks, (host) => this.floatTop(host, page));
+    if (exclusion) found.push({ ...exclusion, id: `${placed.box.pos}|${exclusion.host.box.pos}|${exclusion.key}` });
+  }
+
   /** Where a float before a block starts, in its page: right after the margin of the block above. */
   private floatTop(host: { box: Box; y: number }, page: PageLayout): number {
     const brk = page.breaks.find((item) => item.box === host.box && item.at === "block");
@@ -1343,7 +1416,7 @@ export class LayoutEngine {
   private renderSpaces(): void {
     const scope = this.rootClass().split(" ").find((name) => name.startsWith("dl-scope-")) ?? "ProseMirror";
     if (!this.spaceStyle.isConnected) document.head.append(this.spaceStyle);
-    this.spaceStyle.textContent = spaceCss(this.parts, scope);
+    this.spaceStyle.textContent = spaceCss(this.parts, scope, measureSpace) + tableCss(this.parts, scope, window.devicePixelRatio || 1);
   }
 
   private attachHost(): HTMLElement {
@@ -1508,6 +1581,7 @@ export class LayoutEngine {
       scale: this.zoom,
       element: (box) => this.elementOf(box),
       overlay: (page, index) => this.chrome.draw(page, index, this.zoom),
+      behind: (overlay) => this.chrome.behind(overlay),
     });
   }
 
@@ -1538,7 +1612,7 @@ export class LayoutEngine {
         seen.add(placed.box);
         const el = this.elementOf(placed.box);
         if (!el) continue;
-        const off = Math.abs(this.toStage(el.getBoundingClientRect().top) - this.tops[index] - placed.y);
+        const off = Math.abs(this.toStage(flowTop(el, this.scale)) - this.tops[index] - placed.y);
         if (off > worst) {
           worst = off;
           at = placed.box.index;

@@ -4,9 +4,6 @@ import { describe, expect, it } from "vitest";
 import { cli, corpusFiles, type CorpusFile } from "./corpus";
 import { browserSuite } from "./suite";
 
-/** Where Doclight still differs: page breaks that are not exact, at most. */
-const KNOWN: Record<string, number> = { "52-long-report-es": 1, "60-300-pages-en": 125 };
-
 const { page, session } = browserSuite();
 
 describe.skipIf(!cli)("Word corpus", () => {
@@ -22,7 +19,7 @@ describe.skipIf(!cli)("Word corpus", () => {
       }, [body, parts] as const);
       const places = new Map(got.breaks.map(({ page, paragraph, offset }) => [page, `${paragraph}/${offset}`]));
       const missed = reference.breaks.filter(({ page, paragraph, offset }) => places.get(page) !== `${paragraph}/${offset}`).length;
-      if (got.pages !== reference.pages || missed > (KNOWN[name] ?? 0)) wrong.push(`${name}: ${got.pages} pages for ${reference.pages}, ${missed} breaks differ`);
+      if (got.pages !== reference.pages || missed) wrong.push(`${name}: ${got.pages} pages for ${reference.pages}, ${missed} breaks differ`);
       if (got.drift > 0.4) wrong.push(`${name}: text is ${got.drift} px away from the layout`);
     };
     const work = async (target: ReturnType<typeof page>) => {

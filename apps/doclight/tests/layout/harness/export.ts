@@ -2,6 +2,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import type { LayoutEngine } from "@/layout";
+import { floatingOf } from "@/layout/floating";
 
 export interface ExportedParagraph { i: number; page: number; y: number; lines: number[]; text: string }
 export interface ExportedLayout { pages: number; breaks: { page: number; paragraph: number; offset: number }[]; paragraphs: ExportedParagraph[] }
@@ -43,7 +44,7 @@ function paragraphs(doc: PmNode): { node: PmNode; pos: number; i: number }[] {
 
 /** UTF-16 units Word counts for something that is not text. */
 function units(node: PmNode): number {
-  if (/^bookmark/.test(node.type.name) || node.attrs.anchor) return 0;
+  if (/^bookmark/.test(node.type.name) || floatingOf(node)) return 0;
   if (node.type.name === "rawInline") return node.attrs.title === "noteNumber" ? 1 : String(node.attrs.text ?? "").length;
   if (node.type.name === "math") return [...String(node.attrs.omml).matchAll(/<m:t[^>]*>([^<]*)/g)].reduce((sum, [, text]) => sum + text.length, 0);
   return node.content.size ? 0 : 1;
@@ -122,7 +123,12 @@ export function exportLayout(view: EditorView, layout: LayoutEngine): ExportedLa
       }
       if (isBreak) broken = true;
     });
-    const own = view.coordsAtPos(pos + 1, 1);
+    // An object out of the flow says nothing about where the first line is.
+    let first = 0;
+    while (first < node.childCount - 1 && floatingOf(node.child(first))) first += 1;
+    let lead = 0;
+    for (let index = 0; index < first; index += 1) lead += node.child(index).nodeSize;
+    const own = view.coordsAtPos(pos + 1 + lead, 1);
     const last = node.lastChild?.type.name;
     if (!lines.length) lines.push({ offset: 0, top: own.top, bottom: own.bottom });
     else if (last === "hardBreak") {

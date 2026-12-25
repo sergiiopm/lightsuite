@@ -113,10 +113,27 @@ export class Chrome {
       const element = this.draw(page, index, scale);
       element.style.top = `${top}px`;
       element.dataset.start = startKey(page, pages[index + 1]);
+      sheet.append(...this.behind(element));
       this.under.append(sheet);
       this.over.append(element);
       this.shown.set(index, { key, sheet, page: element });
     }
+  }
+
+  /** Copies of the headers and footers that only show their objects: Word draws those under the text. */
+  behind(overlay: HTMLElement): HTMLElement[] {
+    return [...overlay.querySelectorAll<HTMLElement>(":scope > .dl-story")].filter((story) => story.querySelector(".dl-anchored"))
+      .map((story) => {
+        const copy = story.cloneNode(true) as HTMLElement;
+        copy.classList.add("dl-story-behind");
+        return copy;
+      });
+  }
+
+  /** While a story is edited, the editor draws its objects. */
+  hideBehind(index: number, kind: StoryKind): void {
+    const copy = this.shown.get(index)?.sheet.querySelector<HTMLElement>(`.dl-story-behind[data-kind=${kind}]`);
+    if (copy) copy.style.display = "none";
   }
 
   /** Everything over the text of one page, at the origin. */

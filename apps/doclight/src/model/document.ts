@@ -92,6 +92,10 @@ export interface RunProps {
   hidden?: boolean;
   /** Twips. */
   letterSpacing?: number;
+  /** Half-points. Pairs of letters are kerned from this size up, 0 never. Absent: not read from the file, taken as kerned. */
+  kern?: number;
+  /** Standard ligatures (`w14:ligatures`). Absent: not read from the file, taken as on. */
+  ligatures?: boolean;
   lang?: string;
 }
 

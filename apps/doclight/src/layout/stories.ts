@@ -3,7 +3,10 @@ import { DOMSerializer, Node as PmNode, type Schema } from "@tiptap/pm/model";
 import type { NodeJson, ParagraphProps } from "@/model/document";
 import { groupLines } from "./measure";
 import type { NoteInfo } from "./notes";
-import { layoutTabs, markTabs } from "./story-tabs";
+import type { PageGeometry } from "./geometry";
+import { isPicture } from "./decorations";
+import { markFrame, markObject, placeStoryObjects, type StoryPlace } from "./story-objects";
+import { layoutTabs, markTabs, pairParagraphs } from "./story-tabs";
 
 export interface StoryContext {
   kind: "header" | "footer" | "footnote" | "endnote";
@@ -21,6 +24,13 @@ interface Entry {
   element: HTMLElement;
   height: number;
   lines: number[] | null;
+  place: StoryPlace | null;
+}
+
+export interface ObjectSource {
+  draw(node: PmNode): HTMLElement | null;
+  /** An image arrived: copies already drawn lack it. */
+  loaded(): void;
 }
 
 export interface PageValues { page: string; pages: string }
@@ -51,6 +61,7 @@ export class Stories {
     private readonly scale: () => number,
     private readonly render: StoryRenderer | undefined,
     private readonly paragraphs: { props(node: PmNode): ParagraphProps; defaultStop(): number },
+    private readonly objects?: ObjectSource,
   ) {}
 
   clear(): void {
@@ -69,7 +80,7 @@ export class Stories {
     }
     if (this.render) element.append(this.render(doc, context));
     else {
-      if (node) element.append(DOMSerializer.fromSchema(this.schema).serializeFragment(node.content));
+      if (node) element.append(this.serializer(!isNote(context)).serializeFragment(node.content));
       for (const paragraph of element.querySelectorAll("p:empty")) paragraph.append(document.createElement("br"));
       const first = element.querySelector("p");
       if (isNote(context) && first && !first.querySelector(".dl-note-ref")) {
@@ -85,12 +96,45 @@ export class Stories {
         first?.querySelectorAll(".dl-note-ref").forEach((ref) => ref.setAttribute("data-mark", context.label!));
       }
     }
-    if (node) markTabs(element, node, this.paragraphs.props, this.paragraphs.defaultStop());
+    if (node) {
+      const paragraphs = pairParagraphs(element, node);
+      markTabs(paragraphs, this.paragraphs.props, this.paragraphs.defaultStop());
+      for (const [child, el] of paragraphs) {
+        if (isPicture(child)) el.classList.add("dl-picture");
+        if (!isNote(context) && el.parentElement === element) markFrame(el, child);
+      }
+    }
     return element;
   }
 
-  get(doc: NodeJson, context: StoryContext, width: number): Entry {
-    const key = `${context.kind}|${context.id}|${width}`;
+  /** The schema's own, except for the objects, which only the editor's views know how to draw. */
+  private serializer(floating: boolean): DOMSerializer {
+    const base = DOMSerializer.fromSchema(this.schema);
+    const nodes = { ...base.nodes };
+    for (const name of ["image", "shape", "rawInline"]) {
+      const own = base.nodes[name];
+      if (!own) continue;
+      nodes[name] = (node) => {
+        const drawn = name === "rawInline" ? null : this.objects?.draw(node);
+        const element = drawn ?? (DOMSerializer.renderSpec(document, own(node)).dom as HTMLElement);
+        for (const image of element.querySelectorAll("img")) {
+          // Off the page, a lazy image never arrives.
+          image.loading = "eager";
+          image.addEventListener("load", () => this.objects?.loaded(), { once: true });
+        }
+        if (floating) markObject(element, node);
+        return element;
+      };
+    }
+    return new DOMSerializer(nodes, base.marks);
+  }
+
+  /** `geometry` is for headers and footers, whose objects are placed on the page. */
+  get(doc: NodeJson, context: StoryContext, width: number, geometry?: PageGeometry): Entry {
+    const { kind } = context;
+    const place = geometry && (kind === "header" || kind === "footer") ? { kind, geometry } : null;
+    const paper = place && [geometry!.width, geometry!.height, geometry!.left, geometry!.top, geometry!.bottom, geometry!.headerTop, geometry!.footerBottom].join();
+    const key = `${kind}|${context.id}|${width}|${paper ?? ""}`;
     const known = this.entries.get(key);
     if (known && known.doc === doc && known.label === context.label) return known;
     const element = this.draw(doc, context);
@@ -98,9 +142,9 @@ export class Stories {
     if (!isNote(context)) fillFields(element, { page: "1", pages: "1" });
     const host = this.host();
     host.append(element);
-    layoutTabs(element);
+    this.settle(element, place);
     const height = element.getBoundingClientRect().height / this.scale();
-    const entry: Entry = { doc, width, label: context.label, element, height, lines: null };
+    const entry: Entry = { doc, width, label: context.label, element, height, lines: null, place };
     if (isNote(context)) entry.lines = this.lines(element, height);
     element.remove();
     this.entries.set(key, entry);
@@ -108,15 +152,22 @@ export class Stories {
   }
 
   /** A copy for one page. */
-  copy({ element }: Entry, values: PageValues): HTMLElement {
+  copy({ element, place }: Entry, values: PageValues): HTMLElement {
     const copy = element.cloneNode(true) as HTMLElement;
     fillFields(copy, values);
-    if (copy.querySelector("p[data-tabs] .dl-field")) {
+    if (copy.querySelector("p[data-tabs] .dl-field,.dl-story-frame .dl-field")) {
       this.host().append(copy);
-      layoutTabs(copy);
+      this.settle(copy, place);
       copy.remove();
     }
     return copy;
+  }
+
+  private settle(element: HTMLElement, place: StoryPlace | null): void {
+    layoutTabs(element);
+    if (!place || !element.querySelector("[data-float]")) return;
+    placeStoryObjects(element, place);
+    if (element.querySelector(".dl-exclusion")) layoutTabs(element);
   }
 
   note(kind: "footnote" | "endnote", doc: NodeJson, id: string, label: string, width: number): NoteInfo {

@@ -107,7 +107,9 @@ describe("spaces", () => {
     const parts = createParts();
     parts.styles.styles.Base = { id: "Base", name: "Base", type: "paragraph", paragraph: { align: "justify" } };
     parts.styles.styles.Child = { id: "Child", name: "Child", type: "paragraph", basedOn: "Base" };
-    expect(spaceCss(parts, "x")).toMatch(/s_Child\{--dl-ws:-\.06em\}/);
+    expect(spaceCss(parts, "x", () => 0.28)).toMatch(/s_Child\{--dl-sq:-0\.0687em;--dl-sl:0\.0013em;--dl-ws:var\(--dl-sq\);font-kerning:normal;font-variant-ligatures:common-ligatures\}/);
+    parts.styles.styles.Base.run = { kern: 28, size: 24, ligatures: false };
+    expect(spaceCss(parts, "x")).toMatch(/s_Child\{[^}]*font-kerning:none;font-variant-ligatures:none\}/);
   });
 });
 

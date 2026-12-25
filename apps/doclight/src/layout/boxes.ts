@@ -4,6 +4,7 @@
  * that do not depend on the pixel ratio, and decide where pages break.
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
+import type { Frame } from "./frames";
 
 export interface Line {
   /** From the top of the box. */
@@ -41,6 +42,8 @@ interface BaseBox {
   sectionEnd: string | null;
   /** An empty paragraph that only ends a section: Word draws it on the last line above, without height. */
   mark?: boolean;
+  /** Placed out of the flow, so it takes no height. */
+  frame?: Frame;
   /** Footnotes anywhere inside, in order. */
   notes: string[];
   endnotes: string[];
@@ -52,6 +55,8 @@ export interface TextBox extends BaseBox {
   kind: "text";
   keepLines: boolean;
   widow: boolean;
+  /** Lines it needs before a break, to hold a drop cap. */
+  head: number;
   /** Every line has the same, known height. */
   uniform: boolean;
   forced: ForcedBreak[];

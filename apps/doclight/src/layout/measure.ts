@@ -5,6 +5,8 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import type { ParagraphProps } from "@/model/document";
+import { floatingOf } from "./floating";
+import { flowBottom, flowTop, frameOf } from "./frames";
 import { moveBox, type AtomBox, type Box, type Cell, type ForcedBreak, type Line, type Row, type TableBox, type TextBox } from "./boxes";
 
 export interface LineGap {
@@ -98,6 +100,7 @@ export class Measurer {
   clearCache(): void {
     this.css.clear();
     this.heights.clear();
+    this.rowHeights.clear();
     this.leads.clear();
   }
 
@@ -146,6 +149,21 @@ export class Measurer {
     return measured;
   }
 
+  /**
+   * The same for the height of rows: far down, a row measures a few hundredths more or less
+   * than its twin near the top, and over hundreds of tables that adds up.
+   */
+  private settled(height: number): number {
+    if (!Number.isInteger(devicePixelRatio)) return height;
+    const step = Math.round(height * 16);
+    for (const key of [step, step - 1, step + 1]) {
+      const known = this.rowHeights.get(key);
+      if (known !== undefined && Math.abs(known - height) < 0.04) return known;
+    }
+    this.rowHeights.set(step, height);
+    return height;
+  }
+
   /** `previous` is the box above in the same flow; `origin`, the top of the cell when there is none. */
   box(node: PmNode, pos: number, el: HTMLElement, previous: { box: Box; el: HTMLElement } | null, origin: number | null, nested = false): Box {
     const { host } = this;
@@ -159,7 +177,7 @@ export class Measurer {
     const h = rect.height / scale - gaps.reduce((sum, gap) => sum + gap.gap, 0);
     const own = Math.max(css.before, previous?.box.after ?? 0);
     let lead = this.leadFor(own);
-    if (previous && (!topGap || this.natural)) lead = (rect.top - previous.el.getBoundingClientRect().bottom) / scale;
+    if (previous && (!topGap || this.natural)) lead = (flowTop(el, scale) - flowBottom(previous.el, scale)) / scale;
     else if (!previous) lead = origin === null ? css.before : (rect.top - origin) / scale;
     if (previous && Math.abs(lead - own) < 0.1) lead = this.leadFor(own, lead);
     // Margins that no longer look like the styles say belong to an object beside the text.
@@ -171,7 +189,7 @@ export class Measurer {
     node.descendants((child, rel) => {
       if (child.type.name === "footnoteRef") base.notes.push(String(child.attrs.noteId));
       else if (child.type.name === "endnoteRef") base.endnotes.push(String(child.attrs.noteId));
-      else if (child.attrs.anchor && child.isInline) base.anchors.push(rel + 1);
+      else if (child.isInline && floatingOf(child)) base.anchors.push(rel + 1);
     });
     if (isText) {
       const box = this.textBox(base, node, el, css);
@@ -179,6 +197,11 @@ export class Measurer {
         box.mark = true;
         box.fit = 0;
       }
+      const frame = nested ? null : frameOf(node);
+      if (frame) {
+        const line: Line = { top: 0, bottom: 0, fitTop: 0, fitBottom: 0, notes: box.notes };
+        Object.assign(box, { frame, h: 0, fit: 0, keepNext: true, keepLines: true, lines: () => [line] } satisfies Partial<TextBox>);
+      } else if (previous?.box.frame) box.head = previous.box.frame.dropLines;
       return box;
     }
     if (node.type.name === "table" && el instanceof HTMLTableElement) return this.tableBox(base, node, el);
@@ -215,7 +238,7 @@ export class Measurer {
     const box: TextBox = {
       ...base, kind: "text", uniform,
       fit: uniform ? count * css.line + css.top + css.bottom : base.fit,
-      keepNext: Boolean(props.keepNext), keepLines: Boolean(props.keepLines), widow: props.widowControl !== false,
+      keepNext: Boolean(props.keepNext), keepLines: Boolean(props.keepLines), widow: props.widowControl !== false, head: 0,
       breakBefore: Boolean(props.pageBreakBefore), sectionEnd: (node.attrs.sectionId as string | null) ?? null,
       forced, painted: css.painted,
       lines: () => this.detail(box, el, css).lines,
@@ -227,6 +250,7 @@ export class Measurer {
 
   private readonly leads = new Map<number, number>();
   private readonly heights = new Map<string, number>();
+  private readonly rowHeights = new Map<number, number>();
   private readonly details = new WeakMap<TextBox, { lines: Line[]; forcedLines: number[]; starts: Map<number, number> }>();
 
   /** Client coordinates to a height inside the box, without the spacers above that point. */
@@ -343,8 +367,10 @@ export class Measurer {
     };
     node.forEach((row, offset, index) => {
       const rect = el.rows[index]?.getBoundingClientRect();
-      const rowTop = rect ? (rect.top - top) / scale : 0;
-      const rowBottom = rect ? (rect.bottom - top) / scale : rowTop;
+      const above = rows.at(-1);
+      const start = rect ? (rect.top - top) / scale : 0;
+      const rowTop = above && Math.abs(start - above.bottom) < 0.1 ? above.bottom : start;
+      const rowBottom = rowTop + (rect ? this.settled((rect.bottom - rect.top) / scale) : 0);
       const fitTop = fitBottom;
       fitBottom += quarter(rowBottom - rowTop);
       starts.push(offset);
@@ -374,6 +400,8 @@ export class Measurer {
       });
     });
     if (headerRows === rows.length) headerRows = 0;
+    const end = rows.at(-1)?.bottom ?? 0;
+    if (Math.abs(end - base.h) < 0.1) base.h = end;
     const box: TableBox = {
       ...base, kind: "table", rows, headerRows, keepNext: rows.at(-1)?.keepNext ?? false,
       move(by) {

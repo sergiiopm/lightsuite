@@ -1,0 +1,140 @@
+// @vitest-environment node
+/** Frames, drop caps and the objects of headers and footers. */
+import { describe, expect, it } from "vitest";
+import { parseFloating } from "@/layout/floating";
+import { parseFrame } from "@/layout/frames";
+import type { NodeJson } from "@/model/document";
+import { browserSuite } from "./suite";
+
+const { page, drift } = browserSuite();
+
+const WATERMARK = '<w:r><w:pict><v:shape style="position:absolute;margin-left:0;margin-top:0;width:300pt;height:75pt;rotation:315;z-index:-5;' +
+  'mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" ' +
+  'fillcolor="silver" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Calibri&quot;" string="DRAFT"/></v:shape></w:pict></w:r>';
+
+describe("objects kept as XML", () => {
+  it("reads drawings", () => {
+    const xml = '<w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="9525" behindDoc="1"><wp:positionH relativeFrom="page"><wp:align>right</wp:align></wp:positionH>' +
+      '<wp:positionV relativeFrom="paragraph"><wp:posOffset>-9525</wp:posOffset></wp:positionV><wp:extent cx="952500" cy="1905000"/><wp:wrapSquare wrapText="bothSides"/></wp:anchor></w:drawing>';
+    expect(parseFloating(xml)).toEqual({
+      width: 100, height: 200,
+      anchor: { wrap: "square", hRel: "page", vRel: "paragraph", hAlign: "right", vOffset: -9525, behind: true, dist: { t: 0, r: 9525, b: 0, l: 114300 } },
+    });
+  });
+  it("reads old drawings, but not the old copy of an inline one", () => {
+    expect(parseFloating(WATERMARK)).toMatchObject({
+      width: 400, height: 100, anchor: { wrap: "none", hRel: "margin", vRel: "margin", hAlign: "center", vAlign: "center", behind: true },
+    });
+    expect(parseFloating(`<mc:Choice><wp:inline/></mc:Choice>${WATERMARK}`)).toBeNull();
+    expect(parseFloating("<w:object/>")).toBeNull();
+  });
+  it("reads frames", () => {
+    expect(parseFrame('<w:framePr w:dropCap="drop" w:lines="4" w:hSpace="60" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>'))
+      .toMatchObject({ dropLines: 4, anchor: { wrap: "square", hRel: "column", vRel: "paragraph", dist: { r: 38100 } } });
+    expect(parseFrame('<w:framePr w:w="2000" w:wrap="around" w:hAnchor="margin" w:vAnchor="text" w:xAlign="right" w:y="1"/>'))
+      .toMatchObject({ dropLines: 0, width: 2000, anchor: { hRel: "margin", hAlign: "right", vOffset: 635 } });
+  });
+});
+
+const framed = (framePr: string, first: string, before = 2, mark = {}) => page().evaluate(async ({ framePr, first, before, mark }) => {
+  const { content } = harness;
+  const letter = content.p([{ type: "text", text: first, marks: [{ type: "fontSize", attrs: mark }].filter(() => Object.keys(mark).length) }], { rawPPr: framePr } as never);
+  await harness.open(content.doc(...content.lines(before), letter, content.p("beside ".repeat(100).trim()), ...content.lines(4, "After")), content.plainParts());
+  const { view, layout } = harness;
+  layout.flush();
+  const frame = document.querySelector<HTMLElement>(".ProseMirror .dl-frame")!.getBoundingClientRect();
+  const beside = document.querySelector<HTMLElement>(".ProseMirror .dl-frame ~ p:not(.dl-frame)")!;
+  const range = document.createRange();
+  range.selectNodeContents(beside);
+  const lines = [...range.getClientRects()].filter((rect) => rect.width > 10).map((rect) => Math.round(rect.left - beside.getBoundingClientRect().left));
+  const info = layout.pageInfo(layout.pageAt(harness.posOf("beside")))!;
+  const stage = view.dom.getBoundingClientRect();
+  return {
+    lines, page: info.page, framePage: layout.pageAt(harness.posOf(first)), width: frame.width, left: frame.left - beside.getBoundingClientRect().left,
+    x: frame.left - stage.left - info.left, y: frame.top - stage.top - info.top,
+  };
+}, { framePr, first, before, mark });
+
+describe("frames", () => {
+  it("wraps as many lines as the drop cap takes", async () => {
+    const { lines, width } = await framed('<w:pPr><w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/></w:pPr>', "X");
+    expect(lines.slice(0, 5)).toEqual([Math.round(width), Math.round(width), Math.round(width), 0, 0]);
+    expect(await drift()).toBeLessThan(0.2);
+  });
+  it("leaves the text alone when the letter is in the margin", async () => {
+    const { lines, left, width } = await framed('<w:pPr><w:framePr w:dropCap="margin" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="page"/></w:pPr>', "X");
+    expect(new Set(lines)).toEqual(new Set([0]));
+    expect(left).toBeCloseTo(-width, 0);
+  });
+  it("never leaves the letter on the page before", async () => {
+    for (const before of [47, 48, 49, 50, 51]) {
+      const found = await framed('<w:pPr><w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/></w:pPr>', "X", before);
+      expect(found.framePage).toBe(found.page);
+      expect(await drift()).toBeLessThan(0.2);
+    }
+  });
+  it("places a frame on the page", async () => {
+    const found = await framed('<w:pPr><w:framePr w:w="1500" w:h="600" w:hRule="exact" w:wrap="around" w:vAnchor="page" w:hAnchor="page" w:x="3000" w:y="12000"/></w:pPr>', "X");
+    expect([found.x, found.y, found.width].map(Math.round)).toEqual([200, 800, 100]);
+  });
+});
+
+const story = (paragraphs: NodeJson[], kind: "header" | "footer" = "header") => page().evaluate(async ({ paragraphs, kind }) => {
+  const { content } = harness;
+  const parts = content.plainParts();
+  parts.stories = { s: { kind, doc: content.doc(...paragraphs) } };
+  parts.sections.final = { ...parts.sections.final, [kind === "header" ? "headers" : "footers"]: { default: "s" } };
+  await harness.open(content.doc(...content.lines(3)), parts);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const sheet = document.querySelector(".dl-sheet")!;
+  const origin = sheet.getBoundingClientRect();
+  const place = (el: Element | null | undefined) => {
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return { x: Math.round(rect.left - origin.left), y: Math.round(rect.top - origin.top), width: Math.round(rect.width), height: Math.round(rect.height) };
+  };
+  const over = document.querySelector<HTMLElement>(`.dl-over .dl-story[data-kind=${kind}]`)!;
+  const info = harness.layout.pageInfo(1)!;
+  return {
+    text: place(over.querySelector("p:not(.dl-story-frame)")), over: place(over), frame: place(over.querySelector(".dl-story-frame")),
+    object: place(sheet.querySelector(".dl-anchored")), drawn: sheet.querySelector(".dl-anchored svg text")?.textContent ?? null,
+    images: over.querySelectorAll("img").length, hidden: [...over.querySelectorAll(".dl-anchored")].every((el) => getComputedStyle(el).visibility === "hidden"),
+    bodyTop: Math.round(info.bodyTop), printed: harness.layout.buildPrint().querySelectorAll(".dl-print-page > .dl-story-behind .dl-anchored").length,
+  };
+}, { paragraphs, kind });
+const para = (content: NodeJson[], attrs = {}): NodeJson => ({ type: "paragraph", attrs, content });
+const image = (anchor: Record<string, unknown> | null): NodeJson => ({ type: "image", attrs: { mediaId: "x", width: 952500, height: 1905000, anchor } });
+
+describe("objects of headers and footers", () => {
+  it("draws a watermark under the text without taking room", async () => {
+    const found = await story([para([{ type: "rawInline", attrs: { xml: WATERMARK, label: "textBox", text: "" } }, { type: "text", text: "Head" }])]);
+    expect(found.bodyTop).toBe(94);
+    expect(found.drawn).toBe("DRAFT");
+    expect([found.object!.width, found.object!.height]).toEqual([400, 100]);
+    expect(found.hidden).toBe(true);
+    expect(found.printed).toBe(1);
+  });
+  it("draws inline images, which make the header taller", async () => {
+    const found = await story([para([image(null)])]);
+    expect(found.images).toBe(1);
+    expect(found.bodyTop).toBeGreaterThan(240);
+  });
+  it("places an image on the page and wraps the header beside it", async () => {
+    const dist = { t: 0, b: 0, l: 0, r: 95250 };
+    const free = await story([para([image({ wrap: "none", hRel: "page", vRel: "page", hOffset: 190500, vOffset: 285750 }), { type: "text", text: "Head" }])]);
+    expect(free.object).toEqual({ x: 20, y: 30, width: 100, height: 200 });
+    expect(free.bodyTop).toBe(94);
+    const square = await story([para([image({ wrap: "square", hRel: "margin", vRel: "paragraph", hOffset: 0, vOffset: 0, dist }), { type: "text", text: "Head" }])]);
+    expect(square.object!.x).toBe(113);
+  });
+  it("puts a framed page number at the side, on the line of the text", async () => {
+    const found = await story([
+      para([{ type: "field", attrs: { kind: "page", instr: "PAGE" }, content: [{ type: "text", text: "1" }] }],
+        { rawPPr: '<w:pPr><w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/></w:pPr>' }),
+      para([{ type: "text", text: "Foot" }]),
+    ], "footer");
+    expect(Math.abs(found.frame!.x + found.frame!.width - (794 - 113.5))).toBeLessThanOrEqual(1);
+    expect(Math.abs(found.frame!.y - found.text!.y)).toBeLessThanOrEqual(1);
+    expect(found.over!.height).toBeLessThan(25);
+  });
+});
