@@ -38,6 +38,8 @@ pub struct Clip {
     pub range: CellRange,
     /// All that was selected, which is what a cut moves.
     pub selected: CellRange,
+    /// Whole rows or whole columns, of which only what they have is here.
+    pub whole: (bool, bool),
     /// Row-major, `range` sized.
     pub cells: Vec<Vec<ClipCell>>,
 }
@@ -196,6 +198,7 @@ impl WorkbookBackend {
     pub fn copy(&self, sheet: SheetId, range: CellRange) -> EngineResult<ClipboardData> {
         let sheet_index = self.sheet_index(sheet)?;
         let mut range = norm(range);
+        let whole = (super::full_rows(&range), super::full_cols(&range));
         if super::full_cols(&range) || super::full_rows(&range) {
             range = self.clamp_to_used(sheet, range)?.unwrap_or(CellRange { r1: range.r0, c1: range.c0, ..range });
         }
@@ -280,14 +283,14 @@ impl WorkbookBackend {
         html.push_str("</table></body></html>");
         let id = NEXT_CLIP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let together = CellRange { r1: range.r0 + kept.max(1) - 1, ..range };
-        store(Clip { id, owner: self.token(), sheet, range: together, selected: range, cells });
+        store(Clip { id, owner: self.token(), sheet, range: together, selected: range, whole, cells });
         Ok(ClipboardData { clip_id: id, text, html })
     }
 }
 
 /// `engine.copy` for backends without IronCalc (CSV store): builds an
 /// unstyled internal clip from the values of the range.
-pub fn copy_values(owner: u64, sheet: SheetId, values: &RangeValues, filtered: Option<&Filtered>) -> ClipboardData {
+pub fn copy_values(owner: u64, sheet: SheetId, asked: CellRange, values: &RangeValues, filtered: Option<&Filtered>) -> ClipboardData {
     let mut text = String::new();
     let mut html = format!("{HTML_START}<table>");
     let mut cells = Vec::with_capacity(values.values.len());
@@ -321,7 +324,7 @@ pub fn copy_values(owner: u64, sheet: SheetId, values: &RangeValues, filtered: O
     }
     html.push_str("</table></body></html>");
     let id = NEXT_CLIP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    store(Clip { id, owner, sheet, range: CellRange { r1: values.range.r0 + (cells.len().max(1) as u32) - 1, ..values.range }, selected: values.range, cells });
+    store(Clip { id, owner, sheet, range: CellRange { r1: values.range.r0 + (cells.len().max(1) as u32) - 1, ..values.range }, selected: values.range, whole: (super::full_rows(&norm(asked)), super::full_cols(&norm(asked))), cells });
     ClipboardData { clip_id: id, text, html }
 }
 

@@ -580,6 +580,7 @@ impl EngineState {
             created: outcome.created,
             affected: outcome.affected,
             doubtful: outcome.doubtful.iter().map(ToString::to_string).collect(),
+            lost: outcome.lost,
             elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
         };
         let state = doc.doc_state();
@@ -626,7 +627,7 @@ impl EngineState {
             Backend::Other(other) => {
                 check_range_size(&range)?;
                 let values = other.range_values(sheet, range)?;
-                Ok(workbook::copy_values(csv_token(id), sheet, &values, other.filtered(sheet).as_ref()))
+                Ok(workbook::copy_values(csv_token(id), sheet, range, &values, other.filtered(sheet).as_ref()))
             }
         }
     }

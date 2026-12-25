@@ -93,6 +93,8 @@ pub struct SheetExtra {
     pub named: Arc<tables::Named>,
     /// Where the pivot tables of the file are in it.
     pub pivots: Arc<[CellRange]>,
+    /// It has slicers or timelines, which a copy does not get.
+    pub slicers: bool,
     /// The CSV file the sheet comes from.
     pub csv: Option<crate::csv_store::Origin>,
 }
@@ -251,6 +253,9 @@ impl WorkbookBackend {
         let different = save::different_results(&in_file, &model);
         let mut extras: Vec<SheetExtra> =
             (0..model.workbook.worksheets.len()).map(|i| SheetExtra { original_index: Some(i), ..SheetExtra::default() }).collect();
+        for (extra, (_, path)) in extras.iter_mut().zip(pkg.worksheets()) {
+            extra.slicers = pkg.rels(&path).iter().any(|rel| rel.rel_type.ends_with("/slicer") || rel.rel_type.ends_with("/timeline"));
+        }
         for chart in &original.charts {
             if let (Some(extra), Some(ws)) = (extras.get_mut(chart.sheet), model.workbook.worksheets.get(chart.sheet)) {
                 let mut spec = chart.spec.clone();

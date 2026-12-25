@@ -529,6 +529,7 @@ export class SessionManager {
 
   private async afterApply(session: WorkbookSession, result: ApplyResult): Promise<void> {
     session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
+    if (result.lost?.length) this.hooks.onInfo(t("msg.copyWithout", { list: joinList(result.lost.map((feature) => featureLabel(feature, 2))) }));
     const hint = result.selection;
     if (!hint) return;
     if (hint.sheet !== session.activeSheet) await this.setActiveSheet(session, hint.sheet);

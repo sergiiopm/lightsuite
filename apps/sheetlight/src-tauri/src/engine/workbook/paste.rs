@@ -140,32 +140,44 @@ impl WorkbookBackend {
     }
 
     /// Tile anchors for a paste of `h`×`w` into `target` (Excel: tile when
-    /// the target is a multiple of the source, else paste once).
-    fn anchors(target: CellRange, h: u32, w: u32) -> Vec<(u32, u32)> {
-        let (th, tw) = (target.r1 - target.r0 + 1, target.c1 - target.c0 + 1);
-        if (th > h || tw > w) && th % h == 0 && tw % w == 0 && u64::from(th / h) * u64::from(tw / w) <= 10_000 {
+    /// the target is a multiple of the source, else paste once). Whole rows go once on whole rows,
+    /// and whole columns on whole columns.
+    fn anchors(target: CellRange, h: u32, w: u32, whole: (bool, bool)) -> EngineResult<Vec<(u32, u32)>> {
+        let mut size = (target.r1 - target.r0 + 1, target.c1 - target.c0 + 1);
+        if whole.0 && super::full_rows(&target) {
+            size.1 = w;
+        }
+        if whole.1 && super::full_cols(&target) {
+            size.0 = h;
+        }
+        let (th, tw) = size;
+        if (th > h || tw > w) && th % h == 0 && tw % w == 0 {
+            let times = u64::from(th / h) * u64::from(tw / w);
+            if times > 100_000 {
+                return Err(EngineError::new(EngineErrorCode::TooLarge, "Lo copiado se repetiría demasiadas veces. Selecciona menos celdas de destino."));
+            }
             let mut out = Vec::new();
             for i in 0..th / h {
                 for j in 0..tw / w {
                     out.push((target.r0 + i * h, target.c0 + j * w));
                 }
             }
-            out
+            Ok(out)
         } else {
-            vec![(target.r0, target.c0)]
+            Ok(vec![(target.r0, target.c0)])
         }
     }
 
     /// One row pasted over several goes only to those that a filter leaves in sight. A block of several
     /// rows is written together, as in Excel.
-    fn visible_anchors(&self, sheet: SheetId, target: CellRange, h: u32, w: u32) -> Vec<(u32, u32)> {
-        let mut anchors = Self::anchors(target, h, w);
+    fn visible_anchors(&self, sheet: SheetId, target: CellRange, h: u32, w: u32, whole: (bool, bool)) -> EngineResult<Vec<(u32, u32)>> {
+        let mut anchors = Self::anchors(target, h, w, whole)?;
         if h == 1 && anchors.len() > 1 {
             if let Some(filtered) = self.filtered(sheet) {
                 anchors.retain(|(r, _)| !filtered.hides(*r));
             }
         }
-        anchors
+        Ok(anchors)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -264,7 +276,7 @@ impl WorkbookBackend {
             return Ok(());
         }
 
-        for (r0, c0) in self.visible_anchors(sheet, target, h, w) {
+        for (r0, c0) in self.visible_anchors(sheet, target, h, w, clip.whole)? {
             if !fits(r0, c0, h, w) {
                 return Err(invalid("El área de pegado no cabe en la hoja."));
             }
@@ -368,7 +380,7 @@ impl WorkbookBackend {
         }
         let transpose = mode == PasteMode::Transpose;
         let (dh, dw) = if transpose { (w, h) } else { (h, w) };
-        let anchors = if transpose { vec![(target.r0, target.c0)] } else { self.visible_anchors(sheet, target, h, w) };
+        let anchors = if transpose { vec![(target.r0, target.c0)] } else { self.visible_anchors(sheet, target, h, w, (true, true))? };
         let base = self.base_style.clone();
         let mut pasted = Vec::new();
         for (r0, c0) in anchors {

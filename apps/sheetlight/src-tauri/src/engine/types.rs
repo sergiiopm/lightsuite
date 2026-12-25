@@ -800,6 +800,8 @@ pub struct ApplyResult {
     pub affected: u64,
     /// Functions of what was typed that may not give the result of Excel.
     pub doubtful: Vec<String>,
+    /// What the copy of a sheet does not have.
+    pub lost: Vec<FidelityFeature>,
     pub elapsed_ms: f64,
 }
 

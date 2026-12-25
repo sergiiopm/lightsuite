@@ -111,6 +111,18 @@ fn dragging_to_the_side_goes_on_to_the_next_columns() {
 }
 
 #[test]
+fn a_copy_of_a_sheet_says_that_it_has_no_slicers() {
+    let actor = Actor::start();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tools/excel-qa/corpus/13-slicers.xlsx");
+    let info = actor.open(&path).unwrap();
+    let lost = |sheet: SheetId| actor.apply(info.doc, vec![EngineOp::DuplicateSheet { sheet }]).unwrap().lost;
+    let said: Vec<_> = info.sheets.iter().map(|s| lost(s.id)).collect();
+    assert!(said.iter().all(|l| *l == [FidelityFeature::Slicers]), "{said:?}");
+    let copy = actor.info(info.doc).sheets.iter().find(|s| info.sheets.iter().all(|o| o.id != s.id)).unwrap().id;
+    assert!(lost(copy).is_empty());
+}
+
+#[test]
 fn sorting_keeps_the_names() {
     let book = Book::open();
     let range = CellRange { r0: 0, c0: 0, r1: 20, c1: 5 };

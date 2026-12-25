@@ -179,6 +179,9 @@ impl WorkbookBackend {
         }
         let mut extra = self.extra(sheet).cloned().unwrap_or_default();
         extra.is_copy = extra.original_index.is_some();
+        if std::mem::take(&mut extra.slicers) {
+            b.lost.push(FidelityFeature::Slicers);
+        }
         for chart in &mut extra.charts {
             let old_id = std::mem::replace(&mut chart.id, self.next_chart_id);
             for id in extra.file_charts.iter_mut().filter(|id| **id == old_id) {

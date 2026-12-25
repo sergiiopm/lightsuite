@@ -558,6 +558,8 @@ export interface ApplyResult {
   readonly affected: number;
   /** Functions of what was typed that may not give the result of Excel. */
   readonly doubtful?: ReadonlyArray<string>;
+  /** What the copy of a sheet does not have. */
+  readonly lost?: ReadonlyArray<FidelityFeature>;
   /** Engine time spent, for diagnostics. */
   readonly elapsedMs: number;
 }

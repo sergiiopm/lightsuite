@@ -68,6 +68,8 @@ pub(crate) struct Batch {
     pub affected: u64,
     /// Functions of what was typed that may not give the result of Excel.
     pub doubtful: Vec<&'static str>,
+    /// What a copy does not have.
+    pub lost: Vec<FidelityFeature>,
     /// Values may have changed: recalculate at the end.
     pub recalc: bool,
     /// Sheet that should be active at the end of the batch.
@@ -242,6 +244,7 @@ impl WorkbookBackend {
             created: batch.created,
             affected: batch.affected,
             doubtful: batch.doubtful,
+            lost: batch.lost,
             events,
         })
     }
@@ -253,10 +256,8 @@ impl WorkbookBackend {
         self.replay(&mut step, true)?;
         let outcome = ApplyOutcome {
             selection: step.selection.clone(),
-            created: Vec::new(),
-            affected: 0,
-            doubtful: Vec::new(),
             events: self.scope_events(&step.scope, step.recalc, true),
+            ..ApplyOutcome::default()
         };
         self.history.redo.push(step);
         Ok(outcome)
@@ -269,10 +270,8 @@ impl WorkbookBackend {
         self.replay(&mut step, false)?;
         let outcome = ApplyOutcome {
             selection: step.selection.clone(),
-            created: Vec::new(),
-            affected: 0,
-            doubtful: Vec::new(),
             events: self.scope_events(&step.scope, step.recalc, false),
+            ..ApplyOutcome::default()
         };
         self.history.undo.push(step);
         Ok(outcome)

@@ -40,6 +40,7 @@ const texts = {
   recoverNew: ["un libro nuevo", "a new workbook"],
   recoveredApart: ["Los cambios de \"{name}\" están en un libro nuevo. Su archivo sigue como estaba.", "The changes of \"{name}\" are in a new workbook. Its file is as it was."],
   savedLost: ["\"{name}\" se ha guardado, pero se han perdido {list}.", "\"{name}\" was saved, but these were lost: {list}."],
+  copyWithout: ["La copia de la hoja no lleva las {list} de la original.", "The copy of the sheet does not have the {list} of the original."],
   filterSheets: ["Hojas de cálculo", "Spreadsheets"],
   filterXlsx: ["Libro de Excel", "Excel workbook"],
   filterXlsm: ["Libro de Excel habilitado para macros", "Excel macro-enabled workbook"],

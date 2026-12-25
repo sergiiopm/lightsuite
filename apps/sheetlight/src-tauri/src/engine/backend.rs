@@ -27,6 +27,8 @@ pub struct ApplyOutcome {
     pub affected: u64,
     /// Functions of what was typed that may not give the result of Excel.
     pub doubtful: Vec<&'static str>,
+    /// What a copy does not have.
+    pub lost: Vec<FidelityFeature>,
     /// Invalidation events to emit (cells / sheetData / sheetInfo / structure /
     /// sheets / charts). The actor adds `DocState` itself.
     pub events: Vec<EngineEvent>,
