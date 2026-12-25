@@ -118,6 +118,7 @@ saves it and Word compares. Name files first, then edits or groups:
 | objects | insert and resize an image, list level and restart, page and section break |
 | comments | add, reply, resolve, delete |
 | tracking | seven edits with changes tracked, then accept and reject all |
+| features | what the dialogs write: table of contents, captions, references, page setup, borders, lists, styles, crop, mail merge |
 | paste | Word's clipboard HTML of 16 corpus files into file 05, as "merge" and as "source" |
 
 What each may change is written in `EDITS`, in `wordqa/editor.py`:
@@ -128,6 +129,11 @@ What each may change is written in `EDITS`, in `wordqa/editor.py`:
   character of the body must still be there with its formatting, and fields,
   notes, drawings and marks may not decrease. Word must show what the edit was for,
   for example the same list numbers as the editor.
+
+In the features group the functions of the dialogs run with the arguments a dialog
+gives, `examine` asks Word about the result, and `wordqa/features.py` compares.
+`merge` saves the template, one file for each of three records and a document with
+all of them, which has to print the same words as the three files together.
 
 In the tracking group, Word rejects the changes and must give the original; the
 editor accepts and rejects them too and must agree with Word.

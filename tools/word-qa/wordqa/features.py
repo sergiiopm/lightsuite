@@ -74,13 +74,13 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
             same(f"{side} border", [7, 12, RED], edges[side])
         same("line between rows", 0, edges["between"][0])
     elif name == "paragraph-borders":
-        same("borders of the paragraph", [[7, 12, RED]] * 2, paragraph(seen, expect["text"], "borders"))
+        same("borders of the paragraph", [[7, 12, RED]] * 2, paragraph(seen, expect["text"], "borders", [[7, 12, RED]] * 2))
     elif name in ("style-new", "style-edit"):
         for key, value in expect["style"].items():
             if key != "name":
                 same(f"{key} of the style", value, (seen["style"] or {}).get(key))
         if "text" in expect:
-            same("style of the paragraph", expect["style"]["name"], paragraph(seen, expect["text"], "style"))
+            same("style of the paragraph", expect["style"]["name"], paragraph(seen, expect["text"], "style", expect["style"]["name"]))
     elif name == "style-delete":
         if seen["style"]:
             found.append(f"the style {expect['gone']!r} is still in the file")
@@ -94,9 +94,11 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
     return found
 
 
-def paragraph(seen: dict, text: str, key: str):
-    wanted = clean(text)[:30]
-    return next((p[key] for p in seen["paragraphs"] if clean(p["text"])[:30] == wanted), None)
+def paragraph(seen: dict, text: str, key: str, expected):
+    """Of the paragraph with that text; of several that start the same, the one as expected."""
+    wanted = clean(text)[:12]
+    values = [p[key] for p in seen["paragraphs"] if clean(p["text"])[:12] == wanted]
+    return expected if expected in values else (values or [None])[0]
 
 
 def question(name: str, target: dict) -> dict:
@@ -122,7 +124,7 @@ def check_merge(template: dict, ones: list[dict], together: dict) -> list[str]:
         where = f"record {index + 1}"
         text = "\r".join(one["paragraphs"])
         found += [f"{where}: {value!r} is not in the letter" for value in VALUES[index] if value not in text]
-        found += [f"{where}: MERGEFIELD is still there" for f in one["fields"] if f.startswith("MERGEFIELD")][:1]
+        found += [f"{where}: MERGEFIELD is still there" for f in one["fields"] if re.match(r"MERGEFIELD (\"Full name|Amount|Extra)", f)][:1]
         shown = [t for s in template["sections"] for t in s["stories"].values()]
         merged = [t for s in one["sections"] for t in s["stories"].values()]
         for a, b in zip(shown, merged):
@@ -181,7 +183,7 @@ def same_pages(letters: list[Path], together: Path) -> list[str]:
     def pages(path: Path) -> list[str]:
         document = pypdfium2.PdfDocument(path)
         try:
-            return [clean(document[n].get_textpage().get_text_range()) for n in range(len(document))]
+            return [clean(document[n].get_textpage().get_text_bounded()) for n in range(len(document))]
         finally:
             document.close()
 

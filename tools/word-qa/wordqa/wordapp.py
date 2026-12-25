@@ -204,6 +204,8 @@ def remember(record: dict) -> Path:
     PID_DIR.mkdir(parents=True, exist_ok=True)
     path = PID_DIR / f"{record['pid']}.json"
     path.write_text(json.dumps(record | {"owner": os.getppid()}), encoding="utf-8")
+    with (WORK_DIR / "word-history.log").open("a", encoding="utf-8") as log:  # to tell later whether one was ours
+        log.write(f"{record['pid']} {record['created']}\n")
     return path
 
 

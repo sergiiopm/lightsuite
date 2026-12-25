@@ -266,6 +266,11 @@ def spell_out_fields(root) -> None:
         text.set(XML_SPACE, "preserve")
         parent, at = field_.getparent(), field_.getparent().index(field_)
         parent[at:at + 1] = [mark("begin"), code, mark("separate"), *field_, mark("end")]
+    # A short field has nowhere to keep how its marks look, and nobody sees them.
+    for mark_ in list(root.iter(f"{{{W}}}fldChar")):
+        look = mark_.getparent().find(f"{{{W}}}rPr")
+        if look is not None:
+            mark_.getparent().remove(look)
 
 
 def diff_flat(before: Path, after: Path, ignore: frozenset = VOLATILE, fields: bool = False) -> list[Change]:
@@ -287,7 +292,7 @@ def diff_flat(before: Path, after: Path, ignore: frozenset = VOLATILE, fields: b
     out += [Change(n, "added", "", "part") for n in sorted(b.keys() - a.keys())]
     for name in sorted(a.keys() & b.keys()):
         diff_nodes(name, a[name], b[name], "", out)
-    return out
+    return [c for c in out if c.what != "w:proofState"]  # whether Word had time to check the spelling
 
 
 def summarise(changes: list[Change], limit: int = 12) -> list[str]:

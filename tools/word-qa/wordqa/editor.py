@@ -42,7 +42,7 @@ class Edit:
     kinds: str | None = None  # differences expected in the body, as a pattern; None is not judged
     typed: bool = False
     # What happens to the text of the body. "flow": every character is still there, in order and
-    # with its formatting. "more": the same, with
+    # with its formatting. "plain": the same characters. "more": as "flow", with
     # others in between. "grow": every paragraph is still there as it was. "shrink": nothing new.
     text: str | None = "flow"
 
@@ -92,6 +92,7 @@ EDITS = {
 
     "image-insert": Edit("objects", parts=r"word/media/.*|" + NEW_PART, kinds="added w:(r|drawing)$"),
     "image-resize": Edit("objects", kinds=r"attribute (wp:extent|a:ext)@c[xy]"),
+    "object-copy": Edit("objects", blocks=(1, 2), parts=NOTE[1:], kinds="added ", text="more"),
     "list-level": Edit("objects", kinds=r"attribute w:ilvl@|missing w:ind$|added w:numPr"),
     "list-restart": Edit("objects", blocks=None, parts="word/numbering.xml", kinds=r"attribute w:numId@|added w:numPr"),
     "page-break": Edit("objects", blocks=(1, 2), kinds=SPLIT_RUNS + "added w:(br|p|pPr)$"),
@@ -122,9 +123,9 @@ EDITS = {
     "paragraph-borders": Edit("features", kinds="added w:(pBdr|pPr)$"),
     "list-legal": Edit("features", blocks=(4, 4), parts=NUMBERING, kinds=r"added w:(numPr|pPr|pStyle)$|missing w:ind$|attribute w:(numId|ilvl)@"),
     "list-headings": Edit("features", blocks=(0, 0), parts=NUMBERING + "|word/styles.xml"),
-    "style-new": Edit("features", parts="word/styles.xml", kinds=r"added w:(pStyle|pPr)$|missing w:numPr$|attribute w:pStyle@"),
+    "style-new": Edit("features", parts="word/styles.xml", kinds=r"added w:(pStyle|pPr)$|missing w:(numPr|pBdr|tabs|jc|ind|spacing|rPr)$|attribute w:pStyle@", text="plain"),
     "style-edit": Edit("features", blocks=(0, 0), parts="word/styles.xml"),
-    "style-delete": Edit("features", blocks=None, parts="word/styles.xml", kinds=r"missing w:(pStyle|pPr|rStyle|rPr)$|attribute w:pStyle@"),
+    "style-delete": Edit("features", blocks=None, parts="word/(styles|numbering).xml", kinds=r"missing w:(pStyle|pPr|rStyle|rPr)$|attribute w:pStyle@", text="plain"),
     "crop": Edit("features", kinds=r"attribute (wp:extent|a:ext)@c[xy]|(added|missing) a:srcRect|attribute a:srcRect@|added a:(l|t|r|b)"),
     "merge": Edit("features", "merge", blocks=None, text=None),
 
@@ -225,7 +226,7 @@ MARKERS = {f"w:{n}" for n in (
 
 def markers_lost(name: str, before: structure.Node, after: structure.Node) -> list[str]:
     """Things that are not text: fields, notes, drawings, marks of comments and changes."""
-    if EDITS[name].text not in ("flow", "more", "grow"):
+    if EDITS[name].text not in ("flow", "plain", "more", "grow"):
         return []
     a, b = (Counter(structure.short(n.tag) for n in structure._walk(t)) for t in (before, after))
     return [f"LOST {tag}: {a[tag]} became {b[tag]}" for tag in sorted(MARKERS)
@@ -234,10 +235,12 @@ def markers_lost(name: str, before: structure.Node, after: structure.Node) -> li
 
 def text_lost(name: str, before: structure.Node, after: structure.Node, report: dict) -> list[str]:
     rule = EDITS[name].text
-    if rule == "flow":
+    if rule in ("flow", "plain"):
         a, b = characters(before), characters(after)
         if [x for x, _ in a] != [x for x, _ in b]:
             return [f"TEXT CHANGED: {len(a)} characters became {len(b)}"]
+        if rule == "plain":  # Word also drops the direct formatting of a paragraph that gets a style
+            return []
         changed = sum(x != y for x, y in zip(a, b))
         expected = len(report["target"]["text"]) if name == "bold" else 0
         return [f"FORMAT CHANGED in {changed} characters, expected {expected}"] if changed != expected else []
@@ -249,6 +252,14 @@ def text_lost(name: str, before: structure.Node, after: structure.Node, report: 
         lost = texts(before) - texts(after) if rule == "grow" else texts(after) - texts(before)
         return [f"{lost.total()} paragraphs {'lost or changed' if rule == 'grow' else 'are new or changed'}"] if lost else []
     return []
+
+
+def poorer_sections(before: Path, after: Path) -> list[str]:
+    """What every section had and a new one lacks: borders, line numbers, note numbering."""
+    a, b = ([{structure.short(c.tag) for c in s} for s in structure.parse(structure.read(p)[DOCUMENT]).iter(f"{{{structure.W}}}sectPr")] for p in (before, after))
+    ignored = {"w:headerReference", "w:footerReference", "w:type", "w:docGrid", "w:pgNumType"}
+    return [f"NEW SECTIONS LOSE {tag}: {sum(tag not in s for s in b)} of {len(b)} are without it"
+            for tag in sorted(set.intersection(*a) - ignored) if any(tag not in s for s in b)] if a else []
 
 
 def is_exact(edit: Edit, name: str, report: dict) -> bool:
@@ -291,6 +302,8 @@ def save(folder: Path, original: Path, home: Path, name: str, report: dict) -> d
         problems += spread(edit, changed_blocks(*trees))
         if edit.rule == "local":
             problems += text_lost(name, *trees, report) + markers_lost(name, *trees)
+        if name in ("section-break", "setup-onward"):
+            problems += poorer_sections(original, saved)
         if name.startswith("track-"):
             tracked(folder, original, home, name, report, result)
         if edit.group == "paste":
@@ -317,6 +330,7 @@ def merged(folder: Path, original: Path, home: Path, result: dict) -> None:
         saved = home / "merge" / f"{file}.docx"
         engine.call(folder, "json2docx", original, home / f"{model}.json", saved)
         result["problems"] += [f"{file}, lint: {line}" for line in structure.lint(saved)]
+    result["problems"] += poorer_sections(original, home / "merge" / "together.docx")
 
 
 def tracked(folder: Path, original: Path, home: Path, name: str, report: dict, result: dict) -> None:
@@ -394,6 +408,8 @@ def meaning(name: str, before: dict, after: dict, report: dict) -> list[str]:
         found.append("the new header is not there")
     elif name == "section-break" and len(after["sections"]) != len(before["sections"]) + 1:
         found.append(f"{len(before['sections'])} sections became {len(after['sections'])}")
+    elif name == "object-copy" and sum(len(after["objects"][k]) for k in ("inline", "floating")) <= sum(len(before["objects"][k]) for k in ("inline", "floating")):
+        found.append("the copy is not there")
     elif name == "image-insert" and len(after["objects"]["inline"]) != len(before["objects"]["inline"]) + 1:
         found.append("the new image is not there")
     if name not in ("comment-delete",) and not name.startswith(("track", "accept", "reject")) and len(before["revisions"]) != len(after["revisions"]):

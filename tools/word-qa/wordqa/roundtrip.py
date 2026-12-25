@@ -93,7 +93,7 @@ def look_closer(before_pdf: Path, pdf: Path, pages: Path, before_xml: Path, xml:
     from .render import compare_pdfs
     return {
         "image": compare_pdfs(before_pdf, pdf, pages),
-        "word": [f"as Word reads it, {line}" for line in structure.summarise(structure.diff_flat(before_xml, xml), 40)],
+        "word": [f"as Word reads it, {line}" for line in structure.summarise(structure.diff_flat(before_xml, xml, fields=True), 40)],
     }
 
 
