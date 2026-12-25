@@ -9,6 +9,8 @@ import { useTextTools } from "~/format/Tools";
 import { LooksTools, PictureTools } from "~/looks/Looks";
 import { pictureOf } from "~/looks/open";
 import { ALIGNMENTS, INSERTS, ORDERS } from "~/stage/commands";
+import { TableMenu, tableTools } from "~/table/Tools";
+import { tableOf } from "~/table/commands";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./icons";
 import { PresentMenu } from "~/present/Menu";
@@ -22,12 +24,12 @@ function ToolMenu({ name, icon, groups, pressed }: { name: string; icon: GlyphNa
   );
 }
 
-/** What the bar is about: a slide, letters, shapes, or a picture. */
-type Kind = "slide" | "text" | "shape" | "picture";
+/** What the bar is about: a slide, letters, shapes, a picture, or a table. */
+type Kind = "slide" | "text" | "shape" | "picture" | "table";
 
 function useGroups(kind: Kind, scripted: boolean, drawing: boolean): ToolGroup[] {
   const text = useTextTools(scripted && kind === "text");
-  const insert: ToolGroup = { id: "insert", priority: 8, gap: true, content: <><ToolMenu name={t("stage.insert")} icon="shape" groups={[INSERTS]} pressed={drawing || undefined} /><Tool id="picture.insert" /></> };
+  const insert: ToolGroup = { id: "insert", priority: 8, gap: true, content: <><ToolMenu name={t("stage.insert")} icon="shape" groups={[INSERTS]} pressed={drawing || undefined} /><Tool id="picture.insert" /><TableMenu /></> };
   const slides: ToolGroup[] = [
     { id: "new", priority: 9, gap: true, content: <Tool id="slide.new" /> },
     { id: "slide", priority: 3, content: <><Tool id="slide.duplicate" /><Tool id="slide.delete" /></> },
@@ -41,6 +43,7 @@ function useGroups(kind: Kind, scripted: boolean, drawing: boolean): ToolGroup[]
     case "slide": return [insert, ...slides];
     case "text": return [...text, insert, ...slides];
     case "shape": return [...text, { id: "paint", priority: 6, gap: true, content: <PaintTools /> }, place, { ...insert, priority: 5 }];
+    case "table": return [...tableTools(), ...text, place, { ...insert, priority: 5 }];
     case "picture": return [{ id: "picture", priority: 9, gap: true, content: <PictureTools /> }, place, insert];
   }
 }
@@ -58,7 +61,7 @@ export function Bar() {
   const [scripted, kind, drawing] = useDeck<[boolean, Kind, boolean]>((deck) => [
     deck.scripted,
     // While its text is written, the tools of the shape stay where they were.
-    deck.canvas?.writer ? "shape" : pictureOf(deck) ? "picture" : deck.taken.length ? "shape" : deck.scripted ? "text" : "slide",
+    tableOf(deck) ? "table" : deck.canvas?.writer ? "shape" : pictureOf(deck) ? "picture" : deck.taken.length ? "shape" : deck.scripted ? "text" : "slide",
     deck.drawing !== null,
   ], [true, "text", false]);
   const groups = useGroups(kind, scripted, drawing);

@@ -19,9 +19,10 @@ import { learnLooks } from "~/script/looks";
 import { written } from "~/script/schema";
 import { copied, copy, pasteShapes } from "~/stage/clipboard";
 import { bringFonts, isTooMuch, measure, prepare } from "~/stage/drawing";
+import type { CellPlace } from "~/stage/cells";
 import type { Writer } from "~/stage/text";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
-import { COLOR_NAMES, type Changed, type Coat, type Dress, type Edit, type Picked, type PictureInfo, type Section, type ShapeInfo, type SlideInfo, type Theme } from "./model";
+import { COLOR_NAMES, type Changed, type Coat, type Dress, type Edit, type Picked, type PictureInfo, type Section, type ShapeInfo, type SlideInfo, type TableChange, type Cell, type Theme } from "./model";
 
 /** What the interface shows of a deck in its tab. Replaced, never changed. */
 export interface DeckView {
@@ -34,7 +35,7 @@ export interface DeckView {
 }
 export interface Hooks { pulse(): void; view(): void; edited(): void }
 /** The canvas of the deck while it is on the screen. */
-export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void; /** The text that is being written has the keys again. False when there is none. */ resume(): boolean; /** What is being written. */ readonly writer: Writer | null; /** Changes the format of what is written, or of the shapes that are taken. */ format(places: Dress[]): Promise<void>; /** Changes the fill and the line of what is taken. `merge`: together with the change before. */ paint(coat: Coat, merge?: boolean): Promise<void> }
+export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void; /** The text that is being written has the keys again. False when there is none. */ resume(): boolean; /** What is being written. */ readonly writer: Writer | null; /** Changes the format of what is written, or of the shapes that are taken. */ format(places: Dress[]): Promise<void>; /** Changes the fill and the line of what is taken. `merge`: together with the change before. */ paint(coat: Coat, merge?: boolean): Promise<void>; /** The cell where one writes. */ readonly cell: CellPlace | null; /** Changes the table that is taken, and goes on writing in a cell of it. */ table(change: TableChange, next?: Cell): Promise<void>; insertTable(rows: number, columns: number): Promise<void> }
 /** What the next press on the slide draws. */
 export type Drawing = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow" | "line" | "arrow";
 export const sameShape = (a: Picked, b: Picked): boolean => a.id === b.id && a.nth === b.nth;
@@ -438,6 +439,10 @@ export class Deck {
   /** What is drawn, from the canvas. */
   drew(shapes: readonly ShapeInfo[]): void {
     this.shapes = shapes;
+    this.hooks.pulse();
+  }
+  /** The canvas began to write in something: what can be done now is another thing. */
+  writes(): void {
     this.hooks.pulse();
   }
   /** The next press on the slide draws this. */

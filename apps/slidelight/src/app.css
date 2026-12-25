@@ -118,6 +118,8 @@ body { user-select: none; }
 .over i[data-handle="turn"], .over i[data-handle^="end"] { border-radius: 50%; }
 .over i[data-handle="turn"] { margin-top: -30px; }
 .over i[data-handle="turn"]::before { content: ""; position: absolute; left: 4px; top: 10px; width: 1px; height: 13px; background: #17181a; box-shadow: 0 0 0 1px #fff; }
+.over b { position: absolute; pointer-events: auto; cursor: col-resize; }
+.over b[data-edge^="row"] { cursor: row-resize; }
 .live[data-drawing] .over * { pointer-events: none; }
 .hole { position: absolute; box-sizing: border-box; display: grid; place-content: center; padding: 4px 8px; overflow: hidden; border: 1px dashed #8a8f97; color: #5f646c; background: rgb(255 255 255 / .55); font: 500 13px/1.35 var(--ui); text-align: center; pointer-events: auto; cursor: text; }
 .guide { position: absolute; background: #17181a; box-shadow: 0 0 0 1px rgb(255 255 255 / .8); }

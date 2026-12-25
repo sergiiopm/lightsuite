@@ -127,7 +127,7 @@ export type Edit =
   | { type: "arrange"; slide: number; shapes: Shift[] }
   /** `grow`: how much a box that is as tall as its text goes down and gets taller. */
   /** `runs`: its letters by paragraphs, with their looks. `cell`: row and column, in a table. */
-  | { type: "text"; slide: number; id: number; nth: number; text: string; runs?: Run[][]; cell?: [number, number]; grow?: [number, number] }
+  | { type: "text"; slide: number; id: number; nth: number; text: string; runs?: Run[][]; cell?: Cell; grow?: [number, number] }
   | { type: "remove"; slide: number; shapes: Picked[] }
   | { type: "stack"; slide: number; shapes: Picked[]; to: Stack }
   | { type: "group"; slide: number; shapes: Picked[] }
@@ -155,7 +155,17 @@ export type Edit =
   /** Slides with a transition of others keep it. */
   | { type: "transition"; slides: number[]; kind: Passing }
   | { type: "format"; places: Dress[] }
-  | { type: "paint"; slide: number; shapes: Picked[]; coat: Coat };
+  | { type: "paint"; slide: number; shapes: Picked[]; coat: Coat }
+  | { type: "table"; slide: number; id: number; nth: number; change: TableChange }
+  | { type: "insertTable"; slide: number; rows: number; columns: number };
+/** Row and column of a cell as they are in the file, with those that another one covers. */
+export type Cell = readonly [number, number];
+/** `by`: in EMU. The edge after a column takes from the next one, and after the last one the table gets wider. */
+export type TableChange =
+  | { do: "addRow" | "addColumn"; at: Cell; after: boolean }
+  | { do: "removeRow" | "removeColumn"; at: number }
+  | { do: "edge"; column: number; by: number }
+  | { do: "height"; row: number; by: number };
 export interface Fitted { id: number; nth: number; scale: number; less: number }
 
 // ---------------------------------------------------------------- the format, of `crates/pptx/src/format.rs`

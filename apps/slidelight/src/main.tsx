@@ -22,6 +22,7 @@ import { installClipboard } from "~/stage/clipboard";
 import "~/stage/commands";
 import "~/format/commands";
 import "~/format/paint";
+import "~/table/commands";
 import { prepare } from "~/stage/drawing";
 import { followSpelling } from "~/words/spelling";
 import "~/index.css";

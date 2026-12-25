@@ -366,6 +366,7 @@ impl Deck {
         let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
         let docs: Vec<&Doc> = docs.iter().collect();
         let doc = docs[0];
+        let scripted = self.has_tag(crate::template::TAG);
         let mut out = Vec::new();
         for s in shapes::list(&docs) {
             let Some(p) = s.place else { continue };
@@ -422,7 +423,7 @@ impl Deck {
                 turns: !frame && s.kind != "contentPart",
                 groups: (s.placeholder.is_none() || s.kind == "pic") && s.kind != "table",
                 copies: !owns,
-                writes: s.kind == "sp" && !straight,
+                writes: s.kind == "sp" && !straight || s.kind == "table" && !(scripted && crate::lines::is_script_table(doc, node)),
                 placeholder: s.placeholder.map(|p| p.0),
                 joins: joins(doc, node).map(|j| j.map(|(id, site)| To { id, nth: 0, site })),
                 kind: s.kind,

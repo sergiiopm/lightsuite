@@ -1,10 +1,13 @@
 /** The live slide: it shows the current one, and its shapes are taken, placed and written on it. */
-import { t } from "@/app/i18n";
+import { t, type MessageKey } from "@/app/i18n";
+import { notify } from "@/app/messages";
 import { holdKeys } from "@/app/hold";
 import { sameShape, type Deck, type Drawing } from "~/app/deck";
-import { plain, type Coat, type Dress, type Edit, type End, type Picked, type Run, type ShapeInfo, type Shift, type Styled } from "~/app/model";
+import { plain, type Cell, type Coat, type Dress, type Edit, type End, type Picked, type Run, type ShapeInfo, type Shift, type Styled, type TableChange } from "~/app/model";
 import { dressBlock } from "~/format/apply";
 import { freshStyles, knownStyles } from "~/format/styles";
+import "~/table/locales";
+import { beside, cellAt, edgesOf, next, placeOf, seenAt, textOf, type CellPlace, type Entry, type Way } from "./cells";
 import { Picture } from "./drawing";
 import { openPlace, openThing } from "~/looks/stage";
 import { removePicture } from "~/looks/pictures";
@@ -26,6 +29,11 @@ const SIZES: Record<Drawing, [number, number]> = {
 };
 const EMPTY = "\u200b";
 
+/** How narrow a column can be made and how low a row, in pixels of the slide. */
+const LEAST = 16;
+/** What cannot be written here yet, by what it is. */
+const CLOSED: Record<string, MessageKey> = { chart: "tables.closedChart", diagram: "tables.closedDiagram" };
+interface Into { at?: Pick<MouseEvent, "clientX" | "clientY">; /** What was selected in it. */ reach?: Reach; cell?: Cell; entry?: Entry }
 interface Drag { move(by: Point, event: PointerEvent): void; end(moved: boolean, event: PointerEvent): void; cancel(): void }
 
 export class Live {
@@ -44,6 +52,10 @@ export class Live {
   writer: Writer | null = null;
   /** Another drawing of the text that is being written. */
   private rewrite: (() => Promise<void>) | null = null;
+  /** The cell that is being written. */
+  private inCell: Cell | null = null;
+  /** The last text sent, until the engine has it. */
+  private leaving: Promise<unknown> | null = null;
   /** Taller by this much while it is written. */
   private grown = 0;
   private stopDrag: (() => void) | null = null;
@@ -84,7 +96,7 @@ export class Live {
     });
     this.element.addEventListener("dblclick", (event) => {
       const leaf = this.leafAt(event);
-      if (leaf) void this.write(leaf, event);
+      if (leaf) void this.write(leaf, { at: event });
     });
     this.element.addEventListener("keydown", (event) => this.key(event));
     document.addEventListener("focusin", this.away);
@@ -101,6 +113,14 @@ export class Live {
   }
   private node(shape: Picked): HTMLElement | null {
     return this.picture.root.querySelector(`.s[data-id="${shape.id}"][data-nth="${shape.nth}"]`);
+  }
+  private tableOf(shape: Picked): HTMLTableElement | null {
+    return this.node(shape)?.querySelector("table") ?? null;
+  }
+  get cell(): CellPlace | null {
+    const table = this.inCell && this.deck.picked && this.tableOf(this.deck.picked);
+    const cell = table && seenAt(table, this.inCell!);
+    return cell ? placeOf(table, cell) : null;
   }
   private get isReady(): boolean {
     const { deck } = this;
@@ -137,7 +157,11 @@ export class Live {
     return this.shown === this.deck.current ? this.deck.taken : [];
   }
   private boxOf(shape: ShapeInfo): Box {
-    const box = this.going?.get(`${shape.id}/${shape.nth}`) ?? shape;
+    const going = this.going?.get(`${shape.id}/${shape.nth}`);
+    // Rows are as tall as their text, whatever the file says.
+    const rows = !going && shape.kind === "table" ? (this.tableOf(shape)?.offsetHeight ?? 0) * EMU : 0;
+    if (rows) return { ...shape, h: rows };
+    const box = going ?? shape;
     return this.writer && this.grown && this.deck.picked && sameShape(this.deck.picked, shape) ? { ...box, ...this.growing(shape, box) } : box;
   }
   private get slideBounds(): Bounds {
@@ -249,6 +273,7 @@ export class Live {
       ends.forEach(({ x, y }, index) => handle(null, `end${index}`, [x * zoom, y * zoom], "crosshair"));
     } else if (taken.length === 1) {
       const box = this.boxOf(one);
+      if (one.kind === "table" && one.resizes && !this.going) this.edges(one, box, marks);
       const node = frame(box, "frame");
       node.toggleAttribute("data-writing", writing);
       if (!writing && one.resizes) handles(node, box);
@@ -263,6 +288,21 @@ export class Live {
     this.marks.replaceChildren(...marks);
     this.element.toggleAttribute("data-chosen", taken.length > 0);
     this.element.setAttribute("aria-label", taken.length ? `${this.label}. ${taken.map(({ name }) => name).join(", ")}` : this.label);
+  }
+  /** What is dragged to give a table other columns and rows. */
+  private edges(shape: ShapeInfo, { x, y, w, h }: Box, marks: HTMLElement[]): void {
+    const table = this.tableOf(shape);
+    if (!table) return;
+    const { zoom } = this;
+    const { columns, rows } = edgesOf(table);
+    const strip = (name: string, left: number, top: number, wide: number, tall: number) => {
+      const node = document.createElement("b");
+      node.dataset.edge = name;
+      node.style.cssText = `left:${left}px;top:${top}px;width:${wide}px;height:${tall}px`;
+      marks.push(node);
+    };
+    rows.forEach((at, index) => strip(`row,${index}`, x * zoom, (y + at * EMU) * zoom - 3, w * zoom, 6));
+    columns.forEach((at, index) => strip(`column,${index}`, (x + at * EMU) * zoom - 3, y * zoom, 6, h * zoom));
   }
   private guide(guides: readonly Guide[], points: readonly Point[] = []): void {
     const { zoom } = this;
@@ -338,7 +378,8 @@ export class Live {
     this.focus();
     const { drawing } = this.deck;
     if (drawing) return this.make(event, drawing);
-    const handle = (this.hit(event) as HTMLElement | null)?.dataset?.handle;
+    const { handle, edge } = (this.hit(event) as HTMLElement | null)?.dataset ?? {};
+    if (edge) return this.pullEdge(event, edge);
     if (handle?.startsWith("end")) return this.pullEnd(event, Number(handle.slice(3)) as 0 | 1);
     if (handle === "turn") return this.pullTurn(event);
     if (handle) return this.pull(event, handle.split(",").map(Number) as unknown as Handle);
@@ -384,14 +425,16 @@ export class Live {
       end: (moved, now) => {
         if (!moved) {
           if (!more && openPlace(deck, this.node(leaf))) return this.outline();
+          // As everywhere, a click in a cell writes in it.
+          if (!more && leaf === shape && leaf.kind === "table" && leaf.writes) return void this.write(leaf, { at: now });
           if (more) {
             if (already) deck.pick(deck.chosen.filter((item) => !sameShape(item, shape)));
           } else if (already) {
             if (taken.length > 1) deck.pick(shape);
             else if (shape !== leaf) deck.pick(leaf);
             // A second click on the same text goes into it.
-            else if (leaf.empty !== null || this.node(leaf)?.querySelector(".t .p")) void this.write(leaf, now);
-          } else if (leaf.empty !== null && !deck.scripted) void this.write(leaf, now);
+            else if (leaf.empty !== null || this.node(leaf)?.querySelector(".t .p")) void this.write(leaf, { at: now });
+          } else if (leaf.empty !== null && !deck.scripted) void this.write(leaf, { at: now });
           return this.outline();
         }
         const [dx, dy] = by.map(Math.round);
@@ -567,6 +610,46 @@ export class Live {
     });
   }
 
+  /** The edge after a column or below a row. */
+  private pullEdge(event: PointerEvent, name: string): void {
+    const [one] = this.taken;
+    const table = one && this.tableOf(one);
+    if (!table) return;
+    const { deck } = this;
+    const [what, index] = [name.split(",")[0], Number(name.split(",")[1])];
+    const across = what === "row";
+    const ends = edgesOf(table)[across ? "rows" : "columns"];
+    const start = ends[index];
+    const least = LEAST - (start - (ends[index - 1] ?? 0));
+    const most = !across && index < ends.length - 1 ? ends[index + 1] - start - LEAST : Infinity;
+    // A row can be taller than it is said to be.
+    const more = across ? table.rows[index].offsetHeight - parseFloat(table.rows[index].style.height) : 0;
+    let by = 0;
+    const box = this.boxOf(one);
+    const edit = (): Edit => ({ type: "table", slide: deck.current, id: one.id, nth: one.nth, change: across ? { do: "height", row: index, by: Math.round((by + more) * EMU) } : { do: "edge", column: index, by: Math.round(by * EMU) } });
+    const show = () => {
+      const at = (across ? box.y : box.x) + (start + by) * EMU;
+      this.guide([across ? { at, from: box.x, to: box.x + box.w, across } : { at, from: box.y, to: box.y + box.h, across }]);
+    };
+    show();
+    this.drag(event, {
+      move: (to) => {
+        by = Math.min(Math.max(to[across ? 1 : 0] / EMU, least), most);
+        show();
+        this.preview(edit, () => {
+          // Its text says how low it can be.
+          const row = across && this.tableOf(one)?.rows[index];
+          if (row) by = Math.max(by, row.offsetHeight - (start - (ends[index - 1] ?? 0)));
+          show();
+          this.outline();
+          return false;
+        });
+      },
+      end: (moved) => { if (moved && by) void this.send(edit()); else if (moved) this.redraw(); },
+      cancel: () => this.redraw(),
+    });
+  }
+
   /** An end of a line, which joins the shape it is left on. */
   private pointed(event: PointerEvent, other: Point, moving: readonly Picked[]): { end: End; dots: Point[] } {
     const [x, y] = this.pointOf(event);
@@ -678,17 +761,69 @@ export class Live {
     if (info) await this.write(info);
     if (text && this.writer) this.writer.add(text);
   }
+  async insertTable(rows: number, columns: number): Promise<void> {
+    const { deck } = this;
+    const release = holdKeys();
+    try {
+      this.stop();
+      const slide = deck.current;
+      if (!await this.send({ type: "insertTable", slide, rows, columns }) || !await this.arrives(slide)) return;
+      const [made] = this.taken;
+      if (made) await this.write(made, { cell: [0, 0] });
+    } finally {
+      release(this.writer !== null);
+    }
+  }
+  /** Changes the table that is taken. `next`: the cell to go on writing in. */
+  async table(change: TableChange, next?: Cell, entry: Entry = "end"): Promise<void> {
+    const { deck } = this;
+    const [one] = this.taken;
+    if (!one) return;
+    const release = holdKeys();
+    try {
+      this.stop();
+      const [slide, key] = [deck.current, { id: one.id, nth: one.nth }];
+      const done = await this.send({ type: "table", slide, ...key, change });
+      if (!done || !await this.arrives(slide)) return;
+      const info = this.info(key);
+      if (info && next) await this.write(info, { cell: next, entry });
+      else this.focus();
+    } finally {
+      release(this.writer !== null);
+    }
+  }
+  /** From the cell that is being written to another one. False when there is none. */
+  private walk(to: HTMLTableCellElement | undefined, entry: Entry): boolean {
+    const [one] = this.taken;
+    if (!to || !one) return false;
+    const cell = cellAt(to);
+    const release = holdKeys();
+    this.stop();
+    void this.write(one, { cell, entry }).finally(() => release(this.writer !== null));
+    return true;
+  }
+  private leaveCell(way: Way | "next" | "previous", x = 0): boolean {
+    const { picked } = this.deck;
+    const table = picked && this.tableOf(picked);
+    const from = table && this.inCell && seenAt(table, this.inCell);
+    if (!from) return false;
+    if (way !== "next" && way !== "previous") return this.walk(next(table, from, way), way === "left" ? "end" : way === "right" ? "start" : { x, from: way === "up" ? "below" : "above" });
+    const to = beside(table, from, way === "next" ? 1 : -1);
+    // After the last one there is one more row.
+    if (!to && way === "next") void this.table({ do: "addRow", at: cellAt(from), after: true }, [table.rows.length, 0]);
+    return this.walk(to, "all");
+  }
   async open(slide: number, shape: Picked, para: number): Promise<void> {
     const { deck } = this;
     await this.arrives(slide);
     const info = deck.current === slide ? this.info(shape) : undefined;
     if (!info) return;
     this.focus();
-    await this.write(info);
-    const line = this.writer && this.node(shape)?.querySelectorAll(".p")[para];
-    if (!line) return;
-    document.getSelection()?.selectAllChildren(line);
-    document.getSelection()?.collapseToEnd();
+    const cells = info.kind === "table" ? (await this.parasOf(slide, shape)).flatMap(({ cell }) => (cell ? [cell] : [])) : [];
+    const cell = cells[para];
+    await this.write(info, { cell });
+    const at = cell ? para - cells.findIndex(([row, column]) => row === cell[0] && column === cell[1]) : para;
+    if (this.writer?.read()[at]) this.writer.select({ from: { para: at, at: Infinity }, to: { para: at, at: Infinity } });
   }
   /** The words of some shapes, from top to bottom of the stack. */
   textOf(shapes: readonly Picked[]): string {
@@ -698,6 +833,8 @@ export class Live {
   // ---------------------------------------------------------------- the keyboard
 
   private key(event: KeyboardEvent): void {
+    // The text already did something with it, and may have closed.
+    if (event.defaultPrevented) return;
     if (this.writer) {
       // A key that waited is repeated on the slide, and it is for the text.
       const box = this.picture.root.activeElement;
@@ -757,18 +894,31 @@ export class Live {
     const up = shape.rot || held === "center" ? 0.5 : held === "flex-end" ? 1 : 0;
     return { y: box.y - this.grown * EMU * up, h: box.h + this.grown * EMU };
   }
-  /** What the script says is written in the script. Any other text, on the slide. `reach`: what was selected in it. */
-  private async write(shape: ShapeInfo, at?: MouseEvent, reach?: Reach): Promise<void> {
+  /** What the script says is written in the script. Any other text, on the slide. */
+  private async write(shape: ShapeInfo, into: Into = {}): Promise<void> {
     const node = this.node(shape);
-    if (this.writer || (node && openThing(this.deck, node, at && this.hit(at)))) return;
-    if (!shape.writes) return;
+    const inTable = shape.kind === "table" && shape.writes;
+    const under = into.at && this.hit(into.at as MouseEvent);
+    if (this.writer || (node && !inTable && openThing(this.deck, node, under))) return;
     const { deck } = this;
+    if (!shape.writes) {
+      if (!shape.line && shape.kind !== "grpSp" && shape.kind !== "pic") notify({ document: deck.key, tag: "closed", text: t(CLOSED[shape.kind] ?? "tables.closedObject") });
+      return;
+    }
     const slide = deck.current;
     const key = { id: shape.id, nth: shape.nth };
-    const find = () => this.node(key)?.querySelector<HTMLElement>(":scope > .t") ?? null;
-    if (deck.script && deck.slide && find()) {
+    const table = inTable ? this.tableOf(key) : null;
+    const first = table && (under?.closest<HTMLTableCellElement>("td[data-cell]") ?? seenAt(table, into.cell ?? [0, 0]));
+    const cell = first ? cellAt(first) : null;
+    if (inTable && !cell) return;
+    const find = () => {
+      if (!cell) return this.node(key)?.querySelector<HTMLElement>(":scope > .t") ?? null;
+      const drawn = this.tableOf(key);
+      return drawn && textOf(seenAt(drawn, cell));
+    };
+    if (!cell && deck.script && deck.slide && find()) {
       const box = find()!;
-      const spot = at && this.hit(at)?.closest(".p");
+      const spot = under?.closest(".p");
       const paragraph = spot && box.contains(spot) ? spot : box.querySelector(".p");
       const clean = paragraph?.cloneNode(true) as Element | undefined;
       clean?.querySelector(".b")?.remove();
@@ -783,22 +933,26 @@ export class Live {
     // What is typed from now on is for this text.
     const release = holdKeys();
     try {
-      await this.opened(shape, slide, key, find, at, reach);
+      await this.opened(shape, slide, key, cell, find, into);
     } finally {
       release(this.writer !== null);
     }
   }
   /** The paragraphs of a text as the engine says that they look. */
-  private async parasOf(slide: number, { id, nth }: Picked): Promise<Styled[]> {
+  private async parasOf(slide: number, { id, nth }: Picked, cell: Cell | null = null): Promise<Styled[]> {
     await freshStyles(this.deck, [slide]).catch(() => undefined);
-    return knownStyles(this.deck, slide)?.paras.filter((para) => para.id === id && para.nth === nth) ?? [];
+    return knownStyles(this.deck, slide)?.paras.filter((para) => para.id === id && para.nth === nth && (!cell || (para.cell?.[0] === cell[0] && para.cell[1] === cell[1]))) ?? [];
   }
-  private async opened(shape: ShapeInfo, slide: number, key: Picked, find: () => HTMLElement | null, at?: MouseEvent, reach?: Reach): Promise<void> {
+  private async opened(given: ShapeInfo, slide: number, key: Picked, cell: Cell | null, find: () => HTMLElement | null, { at, reach, entry }: Into): Promise<void> {
     const { deck } = this;
+    // What was written before in another place has to be drawn.
+    if (!this.isReady && !await this.arrives(slide)) return;
+    const shape = this.info(key) ?? given;
+    const own = cell ? { ...key, cell } : key;
     const isHere = () => !this.writer && deck.current === slide && deck.picked !== null && sameShape(deck.picked, key);
     // Nothing is drawn of a shape without text. The engine says how a letter in it would be.
-    const withLetter = () => deck.preview(slide, { type: "text", slide, ...key, text: EMPTY }).catch(() => null);
-    const [paras, html] = await Promise.all([this.parasOf(slide, key), find()?.querySelector(".p") ? null : withLetter()]);
+    const withLetter = () => deck.preview(slide, { type: "text", slide, ...own, text: EMPTY }).catch(() => null);
+    const [paras, html] = await Promise.all([this.parasOf(slide, key, cell), find()?.querySelector(".p") ? null : withLetter()]);
     if (!isHere()) return;
     if (html !== null) {
       this.picture.root.innerHTML = html;
@@ -811,8 +965,11 @@ export class Live {
     let told = 0;
     let sent: [number, number] = [0, 0];
     let tall = parseFloat(text.style.height);
+    const table = cell && this.tableOf(key);
+    const rows = table?.offsetHeight ?? 0;
     this.grown = 0;
     const settle = () => {
+      if (table) this.grown = table.offsetHeight - rows;
       if (text.dataset.fit !== "shape") return;
       this.grown += growth(text);
       // Back where it was, and not almost.
@@ -836,12 +993,14 @@ export class Live {
       const grow: [number, number] | undefined = Math.abs(more) < 0.5 ? undefined : [whole[0] - sent[0], whole[1] - sent[1]];
       if (grow) sent = whole;
       // What was not taken is still to be sent.
-      void deck.edit({ type: "text", slide, ...key, text: runs.map(plain).join("\n"), ...(writer.sure && { runs }), grow }, merge).then((done) => {
+      const work = deck.edit({ type: "text", slide, ...own, text: runs.map(plain).join("\n"), ...(writer.sure && { runs }), grow }, merge).then((done) => {
         if (!done && last === now) ({ last, told, sent } = before);
+        if (this.leaving === work) this.leaving = null;
       });
+      this.leaving = work;
     };
     const stop = () => this.stop();
-    this.writer = writeIn(text, this.picture.root, paras, 0, {
+    this.writer = writeIn(text, this.picture.root, paras, paras[0]?.para ?? 0, {
       input: () => {
         clearTimeout(pause);
         pause = window.setTimeout(commit, 900);
@@ -851,19 +1010,24 @@ export class Live {
       },
       leave: stop,
       done: () => { stop(); this.focus(); },
+      ...(cell && { edge: (way: Way, x: number) => this.leaveCell(way, x) }),
       tab: (back, inside) => {
+        if (cell) return this.leaveCell(back ? "previous" : "next") || true;
         if (inside && !back) return false;
         void dressBlock(deck, { step: back ? -1 : 1 });
         return true;
       },
     });
+    this.inCell = cell;
     const { writer } = this;
     let last: string | null = JSON.stringify(writer.read());
     this.rewrite = async () => {
-      const [now, known] = await Promise.all([deck.draw(slide), this.parasOf(slide, key)]);
+      const [now, known] = await Promise.all([deck.draw(slide), this.parasOf(slide, key, cell)]);
       const page = document.createElement("template");
       const box = (from: string) => {
         page.innerHTML = from;
+        const drawnTable = cell && page.content.querySelector<HTMLTableElement>(`.s[data-id="${key.id}"][data-nth="${key.nth}"] table`);
+        if (drawnTable) return textOf(seenAt(drawnTable, cell));
         return page.content.querySelector<HTMLElement>(`.s[data-id="${key.id}"][data-nth="${key.nth}"] > .t`);
       };
       let drawn = box(now);
@@ -872,12 +1036,14 @@ export class Live {
       const drawnIn = drawn.parentElement!;
       const around = drawnIn.style.cssText;
       writer.refill(drawn, known);
-      const holder = text.parentElement!;
-      holder.style.cssText = around;
-      // Its fill and its line too.
-      for (const node of [...holder.childNodes]) if (node !== text) node.remove();
-      text.before(...[...drawnIn.childNodes].filter((node) => node !== drawn));
-      tall = parseFloat(text.style.height) - told;
+      if (!cell) {
+        const holder = text.parentElement!;
+        holder.style.cssText = around;
+        // Its fill and its line too.
+        for (const node of [...holder.childNodes]) if (node !== text) node.remove();
+        text.before(...[...drawnIn.childNodes].filter((node) => node !== drawn));
+        tall = parseFloat(text.style.height) - told;
+      }
       last = JSON.stringify(writer.read());
       settle();
       commit(true);
@@ -888,27 +1054,48 @@ export class Live {
       commit, close: stop, pending: () => this.writer !== null && JSON.stringify(this.writer.read()) !== last,
       again: () => {
         const where = writer.reach();
-        return () => this.back(slide, key, where);
+        return () => this.back(slide, key, { reach: where, ...(cell && { cell }) });
       },
       vanishes: () => this.fresh !== null && !writer.read().flat().length && deck.revision === this.fresh.revision,
     };
     text.focus({ preventScroll: true });
     const selection = document.getSelection();
-    const point = at && document.caretPositionFromPoint?.(at.clientX, at.clientY, { shadowRoots: [this.picture.root] });
+    const end = { para: Infinity, at: Infinity };
+    const where = typeof entry === "object" ? this.entering(text, entry) : at;
+    // The handles that the table had until now would be before its letters.
+    this.over.style.display = "none";
+    const point = where && document.caretPositionFromPoint?.(where.clientX, where.clientY, { shadowRoots: [this.picture.root] });
+    this.over.style.display = "";
     if (reach) writer.select(reach);
+    else if (entry === "start" || entry === "all") writer.select({ from: { para: 0, at: 0 }, to: entry === "all" ? end : { para: 0, at: 0 } });
     else if (point && text.contains(point.offsetNode)) selection?.collapse(point.offsetNode, point.offset);
     else {
       selection?.selectAllChildren(text);
       selection?.collapseToEnd();
     }
     this.outline();
+    deck.writes();
     document.dispatchEvent(new Event("selectionchange"));
   }
+  /** The first or the last line of a cell, under where the caret was. */
+  private entering(text: HTMLElement, { x, from }: Exclude<Entry, string>): Into["at"] {
+    const lines = [...text.querySelectorAll(".p")];
+    const range = document.createRange();
+    range.selectNodeContents(lines[from === "above" ? 0 : lines.length - 1]);
+    const all = [...range.getClientRects()].filter(({ width }) => width > 0);
+    if (!all.length) return undefined;
+    const middle = ({ top, bottom }: DOMRect) => (top + bottom) / 2;
+    const one = from === "above" ? all[0] : all[all.length - 1];
+    const line = all.filter((box) => Math.abs(middle(box) - middle(one)) < one.height / 2);
+    const [left, right] = [Math.min(...line.map((box) => box.left)), Math.max(...line.map((box) => box.right))];
+    // In the middle of its letters, where there is no doubt.
+    return { clientX: Math.min(Math.max(x, left + 0.5), right - 0.5), clientY: middle(one) };
+  }
   /** Goes on writing after the deck was drawn again. */
-  private async back(slide: number, key: Picked, reach: Reach): Promise<void> {
+  private async back(slide: number, key: Picked, into: Into): Promise<void> {
     if (!await this.arrives(slide)) return;
     const info = this.info(key);
-    if (info && !info.empty) await this.write(info, undefined, reach);
+    if (info && !info.empty) await this.write(info, into);
     else this.element.focus({ preventScroll: true });
   }
   /** Waits until a slide is drawn as it is now. */
@@ -953,6 +1140,7 @@ export class Live {
     deck.draft?.commit();
     this.writer = null;
     this.rewrite = null;
+    this.inCell = null;
     this.fresh = null;
     this.grown = 0;
     deck.draft = null;
@@ -961,8 +1149,18 @@ export class Live {
       // Nobody wrote in it: as if it had not been made.
       void deck.travel("undo");
     } else if (fresh && nothing) void deck.edit({ type: "remove", slide: deck.current, shapes: [fresh.shape] });
-    // Drawn again by the engine, also when nothing changed.
-    this.redraw();
+    // Drawn again by the engine, also when nothing changed. Until then what was written stays.
+    this.picture.forget();
+    const { leaving } = this;
+    const draw = () => {
+      if (this.writer) return;
+      this.asked = "";
+      this.update();
+    };
+    if (!leaving) return draw();
+    this.drawn = "";
+    this.outline();
+    void leaving.then(draw);
   }
 
   /** Writing in the script leaves the shapes. */

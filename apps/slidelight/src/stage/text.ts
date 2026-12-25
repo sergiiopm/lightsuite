@@ -4,6 +4,7 @@
  */
 import { looksSame, plain, type Run, type Styled, type Wear } from "~/app/model";
 import { piecesOf, PLAIN, wearOf, type Taken } from "~/format/style";
+import type { Way } from "./cells";
 import { fitBox } from "./fit";
 
 const EMPTY = "\u200b";
@@ -107,6 +108,8 @@ export interface Listeners {
   done(): void;
   /** `inside`: the caret is among the letters of one paragraph. True when it was of use. */
   tab(back: boolean, inside: boolean): boolean;
+  /** An arrow has nowhere to go in this text. `x`: where the caret is in the window. True when it goes to another one. */
+  edge?(way: Way, x: number): boolean;
 }
 /** Where a text goes on being written while the focus is there. */
 export const isTool = (node: EventTarget | null): boolean => node instanceof Element && node.closest(".bar, .ui-pop, dialog.palette") !== null;
@@ -308,8 +311,33 @@ export function writeIn(box: HTMLElement, root: ShadowRoot, given: readonly Styl
     caretAt(line.nextSibling!, 0);
     changed();
   };
+  const caretBox = (): DOMRect => {
+    const range = selection()!.getRangeAt(0);
+    const [seen] = range.getClientRects();
+    return seen ?? (paragraphOf(range.startContainer) ?? box).getBoundingClientRect();
+  };
+  /** An arrow that would go out of the text. */
+  const step = (event: KeyboardEvent): boolean => {
+    const side = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" }[event.key] as Way | undefined;
+    const now = selection();
+    if (!on.edge || !side || !now?.rangeCount || !now.isCollapsed || event.altKey || event.metaKey || event.shiftKey || event.ctrlKey) return false;
+    const { from } = reach();
+    const { left, top } = caretBox();
+    if (side === "left") return !from.para && !from.at && on.edge(side, left);
+    if (side === "right") {
+      const lines = linesOf(box);
+      return from.para === lines.length - 1 && from.at === plain(readRuns(lines[from.para])).length && on.edge(side, left);
+    }
+    // It is known by trying: a paragraph can take several lines.
+    now.modify("move", side === "up" ? "backward" : "forward", "line");
+    if (Math.abs(caretBox().top - top) > 1) return true;
+    select({ from, to: from });
+    on.edge(side, left);
+    return true;
+  };
   const onKey = (event: KeyboardEvent) => {
     if (event.isComposing) return;
+    if (step(event)) return event.preventDefault();
     if (event.key === "Escape" || (event.key === "Enter" && event.ctrlKey)) {
       event.preventDefault();
       event.stopPropagation();

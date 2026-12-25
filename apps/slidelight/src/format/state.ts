@@ -69,7 +69,7 @@ export function targetOf(deck: Deck): Target | null {
   // Notes that are being written have no format.
   if (draft) return null;
   if (chosen.length && !(script?.picture)) {
-    const all = deck.taken.flatMap((root) => familyOf(deck.shapes, root)).filter(({ writes, kind }) => writes || kind === "graphicFrame");
+    const all = deck.taken.flatMap((root) => familyOf(deck.shapes, root)).filter(({ writes, kind }) => writes || kind === "table");
     if (!all.length) return null;
     const styles = knownStyles(deck, current);
     wantStyles(deck, [current]);

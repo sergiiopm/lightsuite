@@ -170,6 +170,11 @@ fn boxes(doc: &Doc, tree: Id) -> Vec<TextBox> {
     out
 }
 
+/// Whether the rows of a table are lines of the script.
+pub(crate) fn is_script_table(doc: &Doc, frame: Id) -> bool {
+    placeholder(doc, frame).is_some_and(|p| p.1 == template::TABLE) && table::plain(doc, frame).is_some()
+}
+
 /// Pictures of the script: the ones that are not inside of anything.
 fn pics(doc: &Doc, tree: Id) -> Vec<Id> {
     doc.elements(tree).filter(|&n| media::is_picture(doc, n)).collect()

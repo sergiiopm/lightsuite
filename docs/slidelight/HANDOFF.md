@@ -1,5 +1,16 @@
 # Handoff: Slidelight
 
+**Paused 2026-12-26, phase 4 (format and tables).** Points 1 to 4 are committed; nothing is left uncommitted.
+- Tables: `tables.test.mjs` 12 of 12, engine and vitest pass. PowerPoint opened the edited decks without repair, except the two
+  newest cases, not judged yet: a table in an empty place and one in a deck of the script (`--keep <folder>`, then `judge.py`).
+- To rerun first: in the last whole run `find` (one test) and `format` (at start) failed waiting for the window to load. Cause not looked at.
+- Not begun, point 5, in `src/stage/live.ts`: typing over a taken shape (M1, `key()`), letters lost before the writer is ready
+  (M2, `insert()` and `late`), words of an empty subtitle (`outline()`, `/itle/` also matches `subTitle`).
+- Before `slidelight-candidate/slidelight-9.exe`: merge `feat/slidelight-show` (a3bc2d4), then `main`; show `Lacks.simpler`; `copyFormat`
+  (`src/format/apply.ts`) and every command that waits must read the selection before waiting; tables at 50 % and 200 % zoom; the panel
+  of thumbnails ends above the status bar in the test pictures; the whole suite; README, `REVIEW-APP.md`, list of what to try first.
+- Next step: rerun `find` and `format`, judge those two decks, then the merges.
+
 Branch `feat/slidelight`, from `main`. Never merge or push `feat/slidelight-discovery`:
 its history holds a font that is not ours to publish.
 

@@ -122,6 +122,10 @@ pub enum Edit {
     Format { places: Vec<Dress> },
     /// Changes the fill and the line of shapes.
     Paint { slide: u32, shapes: Vec<ShapeKey>, coat: crate::Coat },
+    /// Rows, columns and sizes of a table. Without its last row or column it goes.
+    Table { slide: u32, id: u32, nth: usize, change: crate::TableChange },
+    /// A new table, in the first empty place that takes one or in the middle.
+    InsertTable { slide: u32, rows: usize, columns: usize },
 }
 
 /// A text measured by the page.
@@ -494,9 +498,10 @@ impl Session {
                 if self.deck.text(&part)? != before {
                     self.state.lines.remove(&slide);
                 }
-                match grow {
-                    Some([dy, dh]) => self.deck.arrange(index, &[Shift { id, nth, dy, dh, ..Shift::default() }]),
-                    None => Ok(()),
+                match (grow, cell) {
+                    (Some([_, dh]), Some(cell)) => self.deck.grow_row(index, key, cell, dh),
+                    (Some([dy, dh]), None) => self.deck.arrange(index, &[Shift { id, nth, dy, dh, ..Shift::default() }]),
+                    (None, _) => Ok(()),
                 }
             }
             Edit::Remove { slide, shapes } => {
@@ -655,6 +660,22 @@ impl Session {
                 Ok(())
             }
             Edit::Paint { slide, shapes, coat } => self.deck.paint(self.index(slide)?, &shapes, &coat),
+            Edit::Table { slide, id, nth, change } => {
+                let (index, key) = (self.index(slide)?, ShapeKey { id, nth });
+                let sizes = matches!(change, crate::TableChange::Edge { .. } | crate::TableChange::Height { .. });
+                if self.scripted && !sizes && self.deck.listed(index, key)?.placeholder.is_some() {
+                    // Its rows are lines of the script.
+                    self.state.lines.remove(&slide);
+                }
+                if !self.deck.change_table(index, key, &change)? {
+                    self.deck.remove_shapes(index, &[key])?;
+                }
+                Ok(())
+            }
+            Edit::InsertTable { slide, rows, columns } => {
+                self.made = vec![self.deck.add_table(self.index(slide)?, rows, columns, &self.lang, self.scripted)?];
+                Ok(())
+            }
             Edit::Delete { slide } => {
                 self.deck.delete_slide(self.index(slide)?)?;
                 self.forget(slide);

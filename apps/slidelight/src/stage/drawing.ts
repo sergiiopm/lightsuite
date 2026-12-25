@@ -84,6 +84,10 @@ export class Picture {
     this.root.innerHTML = this.html;
     this.fit();
   }
+  /** What is on the page was changed by hand and stays until there is another drawing. */
+  forget(): void {
+    this.html = "";
+  }
   /** After its content was put by hand. */
   refit(): void {
     this.fit();
