@@ -1,3 +1,6 @@
+//! Commands of the old editor. Delete this file, `capabilities/legacy.json` and the
+//! `dialog` and `opener` plugins with it once the new interface replaces it.
+
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 #[tauri::command]
@@ -8,16 +11,18 @@ pub fn read_file_b64(path: String) -> Result<String, String> {
 
 #[tauri::command]
 pub fn write_file_b64(path: String, contents: String) -> Result<(), String> {
-    let bytes = STANDARD
-        .decode(contents.as_bytes())
-        .map_err(|error| format!("El contenido a guardar no es válido: {error}"))?;
+    let bytes = STANDARD.decode(contents.as_bytes()).map_err(|error| format!("El contenido a guardar no es válido: {error}"))?;
 
     if let Some(parent) = std::path::Path::new(&path).parent() {
         if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("No se pudo crear la carpeta: {error}"))?;
+            std::fs::create_dir_all(parent).map_err(|error| format!("No se pudo crear la carpeta: {error}"))?;
         }
     }
 
     std::fs::write(&path, bytes).map_err(|error| format!("No se pudo guardar el archivo: {error}"))
+}
+
+#[tauri::command]
+pub fn take_launch_paths(startup: tauri::State<'_, crate::commands::Startup>) -> Vec<String> {
+    crate::commands::startup_files(startup)
 }

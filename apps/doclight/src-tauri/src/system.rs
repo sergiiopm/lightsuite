@@ -1,0 +1,109 @@
+//! Fonts, links and folders, through Windows itself.
+
+use std::path::Path;
+
+use windows::core::{w, HSTRING, PCWSTR};
+use windows::Win32::Foundation::LPARAM;
+use windows::Win32::Graphics::Gdi::{EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW};
+use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::UI::Shell::{SHAddToRecentDocs, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW, SHARD_PATHW};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+use crate::error::{Code, Error, Result};
+
+/// Family names as Word lists them, "Calibri Light" apart from "Calibri".
+pub fn fonts() -> Vec<String> {
+    unsafe extern "system" fn add(font: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, names: LPARAM) -> i32 {
+        let (names, face) = unsafe { (&mut *(names.0 as *mut Vec<String>), &(*font).lfFaceName) };
+        let end = face.iter().position(|&c| c == 0).unwrap_or(face.len());
+        let name = String::from_utf16_lossy(&face[..end]);
+        // "@" marks the variant for vertical text.
+        if !name.is_empty() && !name.starts_with('@') {
+            names.push(name);
+        }
+        1
+    }
+    let mut names: Vec<String> = Vec::new();
+    let all = LOGFONTW { lfCharSet: DEFAULT_CHARSET, ..Default::default() };
+    unsafe {
+        let dc = GetDC(None);
+        EnumFontFamiliesExW(dc, &all, Some(add), LPARAM(&raw mut names as isize), 0);
+        ReleaseDC(None, dc);
+    }
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup();
+    names
+}
+
+/// Links come from documents, so only the kinds that cannot run anything.
+pub fn is_safe_link(url: &str) -> bool {
+    let Some((scheme, _)) = url.split_once(':') else { return false };
+    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "mailto" | "tel") && !url.chars().any(char::is_control)
+}
+
+pub fn open_link(url: &str) -> Result<()> {
+    if !is_safe_link(url) {
+        return Err(Error::new(Code::BlockedLink, url));
+    }
+    with_com(|| {
+        let url = HSTRING::from(url);
+        let result = unsafe { ShellExecuteW(None, w!("open"), &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        // By contract, values up to 32 are errors.
+        if result.0 as usize > 32 {
+            Ok(())
+        } else {
+            Err(Error::unknown(windows::core::Error::from_win32()))
+        }
+    })
+}
+
+pub fn show_in_folder(path: &Path) -> Result<()> {
+    if !path.exists() {
+        return Err(Code::NotFound.into());
+    }
+    with_com(|| unsafe {
+        let mut item = std::ptr::null_mut();
+        SHParseDisplayName(&HSTRING::from(path), None, &mut item, 0, None).map_err(Error::unknown)?;
+        let shown = SHOpenFolderAndSelectItems(item, None, 0).map_err(Error::unknown);
+        CoTaskMemFree(Some(item.cast()));
+        shown
+    })
+}
+
+/// Adds the file to the recent ones of the taskbar button.
+pub fn add_to_jump_list(path: &Path) {
+    let path = HSTRING::from(path);
+    unsafe { SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(path.as_ptr().cast())) };
+}
+
+fn with_com<T>(run: impl FnOnce() -> T) -> T {
+    let ready = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let result = run();
+    if ready {
+        unsafe { CoUninitialize() };
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fonts_are_sorted_and_unique() {
+        let fonts = fonts();
+        assert!(fonts.iter().any(|f| f == "Arial"), "{fonts:?}");
+        assert!(fonts.is_sorted_by_key(|f| f.to_lowercase()));
+        assert!(fonts.windows(2).all(|w| w[0] != w[1]) && fonts.iter().all(|f| !f.starts_with('@')));
+    }
+
+    #[test]
+    fn only_harmless_links_leave_the_app() {
+        for url in ["https://example.com/?a=1&b=2", "HTTP://a.b", "mailto:a@b.c", "tel:+34600"] {
+            assert!(is_safe_link(url), "{url}");
+        }
+        for url in ["file:///C:/a.exe", "C:\\a.exe", "calc.exe", "javascript:x", "ms-msdt:/id", "\\\\server\\a", "https", "http://a\r\nb"] {
+            assert_eq!(open_link(url).unwrap_err().code, Code::BlockedLink, "{url}");
+        }
+    }
+}

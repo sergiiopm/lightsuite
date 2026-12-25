@@ -25,3 +25,8 @@ mod xml;
 
 pub use error::{Error, Result};
 pub use session::{new_blank, open, Format, SaveOptions, Session};
+
+/// MIME type of an image a document can hold, from its first bytes.
+pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    media::sniff(bytes).map(|(mime, _)| mime)
+}
