@@ -10,10 +10,10 @@ import { place, run, tauri, until } from "./harness.mjs";
 export const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, `target/${process.argv.includes("--debug") ? "debug" : "release"}/doclight.exe`);
 const VIEW = ".scroll:not(.is-hidden)";
 
-/** The app in Spanish, whatever the language of Windows. */
-export async function open(files) {
+/** The app in Spanish, whatever the language of Windows. `env` adds to its environment. */
+export async function open(files, env) {
   const at = await place(exe);
-  const app = await at.start(files?.(at) ?? []);
+  const app = await at.start(files?.(at) ?? [], env);
   const { page, ask } = app;
   page.setDefaultTimeout(8000);
   await page.waitForSelector(`${VIEW} .dl-sheet`, { timeout: 30_000 });
