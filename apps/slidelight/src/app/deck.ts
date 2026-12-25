@@ -13,6 +13,7 @@ import { editPicture } from "~/looks/open";
 import { APART, pictureIn } from "~/script/commands";
 import { ScriptEditor } from "~/script/editor";
 import { written } from "~/script/schema";
+import { copied, copy, pasteShapes } from "~/stage/clipboard";
 import { isTooMuch, measure, prepare } from "~/stage/drawing";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
 import type { Changed, Edit, Picked, PictureInfo, ShapeInfo, SlideInfo } from "./model";
@@ -28,7 +29,7 @@ export interface DeckView {
 }
 export interface Hooks { pulse(): void; view(): void; edited(): void }
 /** The canvas of the deck while it is on the screen. */
-export interface Canvas { insert(drawing: Drawing): Promise<void>; focus(): void }
+export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; focus(): void }
 /** What the next press on the slide draws. */
 export type Drawing = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow" | "line" | "arrow";
 export const sameShape = (a: Picked, b: Picked): boolean => a.id === b.id && a.nth === b.nth;
@@ -112,6 +113,9 @@ export class Deck {
         pictureUrl: (part) => backend.mediaUrl(file.id, part),
         openPicture: () => editPicture(this),
         leftPictures: () => notify({ document: this.key, tag: "pictures", text: t("pictures.left") }),
+        copied: (key, lines) => copy(this.query(() => backend.copy(this.id, key, { lines }))),
+        adopt: (key, lines) => this.adopt(key, lines),
+        pasteShapes: (html) => pasteShapes(this, html),
       }, file.deck.slides);
       this.sent = this.script.view.state.doc;
     }
@@ -355,6 +359,20 @@ export class Deck {
       this.failed(error);
     } finally {
       release(true);
+    }
+  }
+
+  /** Pictures copied in another deck, for new lines of this script. Keys wait: what follows is written after them. */
+  private async adopt(key: string, lines: [number, number][]): Promise<ReadonlySet<number>> {
+    const release = holdKeys();
+    try {
+      await copied();
+      return new Set(await this.run(() => backend.adopt(this.id, key, lines)));
+    } catch {
+      return new Set();
+    } finally {
+      // After who waits for the answer.
+      setTimeout(() => release(true));
     }
   }
 

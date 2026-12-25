@@ -16,6 +16,7 @@ import "~/print/commands";
 import { decks } from "~/app/session";
 import { leave } from "~/present/show";
 import { installKeys } from "~/shell/keys";
+import { installClipboard } from "~/stage/clipboard";
 import "~/stage/commands";
 import { prepare } from "~/stage/drawing";
 import "~/index.css";
@@ -31,6 +32,7 @@ watchFiles();
 keepSnapshots();
 acceptDrops();
 installPictures();
+installClipboard();
 backend.onOpenFiles((paths) => void openPaths(paths));
 backend.onCloseRequested(() => {
   // Its questions would come up behind the presentation.

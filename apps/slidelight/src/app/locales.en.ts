@@ -28,7 +28,7 @@ export const stage: typeof es.stage = {
   line: "Line", arrow: "Line with arrow", align: "Align", order: "Order",
   alignLeft: "Align left", alignCentre: "Center horizontally", alignRight: "Align right", alignTop: "Align top", alignMiddle: "Center vertically", alignBottom: "Align bottom",
   spreadAcross: "Distribute horizontally", spreadDown: "Distribute vertically", front: "Bring to front", forward: "Bring forward", backward: "Send backward", back: "Send to back",
-  group: "Group", ungroup: "Ungroup", copy: "Duplicate", remove: "Delete",
+  group: "Group", ungroup: "Ungroup", copy: "Duplicate", remove: "Delete", noCopy: "An embedded object or a control cannot be copied.", copyFailed: "It could not be copied.",
   end: "End of the presentation", ended: "Go on or press Esc to leave",
 };
 export const files: typeof es.files = {

@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getLanguage, translate } from "@/app/i18n";
-import type { Changed, Composition, Edit, Fitted, LayoutView, ShapeInfo, Theme } from "./model";
+import type { Changed, Composition, Edit, Fitted, LayoutView, Picked, ShapeInfo, Theme } from "./model";
 import "./locales";
 
 export type ErrorCode =
@@ -99,6 +99,10 @@ export const backend = {
   layouts: (id: string, slide: number, filled: boolean) => call<[[LayoutView, string][], string | null]>("deck_layouts", { id, slide, with: filled }),
   shapes: (id: string, slide: number) => call<ShapeInfo[]>("deck_shapes", { id, slide }),
   preview: (id: string, slide: number, edit: Edit) => call<string>("deck_preview", { id, slide, edit }),
+  /** Keeps shapes of a slide, or pictures of the script by their lines, to be pasted in any deck. */
+  copy: (id: string, key: string, { slide, shapes = [], lines = [] }: { slide?: number; shapes?: readonly Picked[]; lines?: readonly number[] }) => call<void>("deck_copy", { id, key, slide, shapes, lines }),
+  /** Pictures copied elsewhere for lines that this script is about to have, as pairs of old and new. Answers the new ones there are. */
+  adopt: (id: string, key: string, lines: readonly [number, number][]) => call<number[]>("deck_adopt", { id, key, lines }),
   styles: () => call<[string, string]>("slide_styles"),
 
   pickOpen: () => call<string[]>("pick_open", { filters: filter(["pptx", "pptm", "ppsx", "potx"]), multiple: true }),

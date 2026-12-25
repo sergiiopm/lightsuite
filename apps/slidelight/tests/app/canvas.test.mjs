@@ -401,6 +401,80 @@ export const failed = await run("canvas", {
     assert.equal((await parts(file)).filter(([name]) => name.startsWith("ppt/media/")).length, 1);
     if (shots) await copyFile(file, path.join(shots, "imagenes.pptx"));
   },
+  async "shapes go to another slide and to another deck, and back with undo"() {
+    file = await t.open("03-drawing.pptx");
+    before = await parts(file);
+    const texts = () => t.page.evaluate(() => document.querySelector(".live .slide").shadowRoot.querySelectorAll(".s").length);
+    await t.click(100, 80);
+    await t.chosenIs("Rectángulo 1");
+    await t.press("Shift+Tab");
+    await t.click(100, 80);
+    const data = await t.clip("copy");
+    assert.match(data["text/html"], /data-slidelight-shapes/);
+    await t.clip("paste", data);
+    await until(async () => (await t.box(2)) && (await t.chosen()) === "Rectángulo 1", "not pasted here");
+    await t.press("Control+z");
+    await t.go(2);
+    const there = await texts();
+    await t.clip("paste", data);
+    await t.chosenIs("Rectángulo 1");
+    assert.equal(await texts(), there + 1);
+    // Pasting leaves the keys on the canvas, and what it cuts comes back somewhere else.
+    const cut = await t.clip("cut");
+    await until(async () => (await texts()) === there, "it was not cut");
+    await t.open("02-shapes.pptx");
+    const other = await texts();
+    await t.clip("paste", cut);
+    await t.chosenIs("Rectángulo 1");
+    assert.equal(await texts(), other + 1);
+    await t.shoot("pegada");
+    file = p.file("own-02-shapes.pptx");
+    await t.save();
+    assert.match(listDeck(file).split("\n2\t")[0], /Rectángulo 1/);
+    if (shots) await copyFile(file, path.join(shots, "pegada.pptx"));
+    // Words from elsewhere are a text of the slide.
+    await t.press("Escape");
+    await t.page.focus(".live");
+    await t.clip("paste", { "text/plain": "Dos líneas\r\nde fuera\r\n" });
+    await until(async () => (await t.slide()).endsWith("Dos líneas|de fuera"), "no text");
+    await t.press("Escape");
+    await t.press("Control+z");
+    await until(async () => !(await t.slide()).includes("de fuera"), "still there");
+  },
+  async "pictures of a script go to the script of another deck"() {
+    await t.press("Control+n");
+    await until(() => t.page.evaluate(() => document.activeElement?.classList.contains("ProseMirror")), "no focus");
+    await t.page.waitForTimeout(100);
+    const names = () => t.page.evaluate(() => [...document.querySelectorAll(".script .pic")].map((pic) => pic.textContent).join("|"));
+    await t.page.click('.tab:has-text("imagenes")');
+    // Apart from their group, they are lines again.
+    await t.page.waitForTimeout(200);
+    await t.press("Control+z");
+    await until(async () => (await names()) === "Plaza|Plaza", "").catch(async () => assert.equal(await names(), "Plaza|Plaza", await t.tabs()));
+    await t.page.click(".script .pic");
+    await t.press("Control+a");
+    const data = await t.clip("copy");
+    await t.page.click(".tab:has-text('Presentación')");
+    await until(async () => (await names()) === "", "not the new one");
+    await t.page.click(".script .ti");
+    await t.clip("paste", data);
+    await t.type("!");
+    await until(async () => (await names()) === "Plaza|Plaza", "no pictures");
+    await until(() => t.page.evaluate(() => document.querySelector(".live .slide").shadowRoot.querySelectorAll(".s image").length === 2), "not on the slide");
+    await t.press("Control+s");
+    file = p.file("copiadas.pptx");
+    await t.answer(file);
+    await t.clean();
+    assert.equal((await parts(file)).filter(([name]) => name.startsWith("ppt/media/")).length, 1);
+    if (shots) await copyFile(file, path.join(shots, "copiadas.pptx"));
+    // With what was copied after it, its pictures are gone, and the words still come.
+    await t.press("Control+z", "Control+z");
+    await until(async () => (await names()) === "", "not undone");
+    await t.clip("paste", { ...data, "text/html": data["text/html"].replace(/data-clip="[^"]*"/, 'data-clip="x"') });
+    await t.page.waitForSelector(".notice");
+    assert.match(await t.script(), /La plaza/);
+    assert.equal(await names(), "");
+  },
 }, t);
 async function saveNow() {
   await t.page.waitForTimeout(150);

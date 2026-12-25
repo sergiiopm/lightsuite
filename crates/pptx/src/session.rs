@@ -4,11 +4,13 @@
 //! the script is written to it at once, so undo has one thing to go back to.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::arrange::{holds_script, End, Kind, ShapeView, Shift, Stack};
+use crate::clip::Clip;
 use crate::compose::{LayoutView, Theme, LOOKS};
 use crate::deck::{parse, Deck};
 use crate::error::{Error, Result};
@@ -21,6 +23,8 @@ use crate::shapes::ShapeKey;
 use crate::template::{self, Composition};
 
 const HISTORY: usize = 500;
+/// Each session has a number, so that a clip knows whether it is at home.
+static SESSIONS: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Written {
@@ -58,6 +62,8 @@ pub enum Edit {
     Group { slide: u32, shapes: Vec<ShapeKey> },
     Ungroup { slide: u32, shapes: Vec<ShapeKey> },
     Copy { slide: u32, shapes: Vec<ShapeKey>, dx: i64, dy: i64 },
+    /// What is on the clipboard, by its key: see [`Session::offer`].
+    Paste { slide: u32, clip: String },
     /// Left, top, width and height, in EMU.
     Shape { slide: u32, kind: Kind, at: [i64; 4] },
     /// A new line, or the ends of one there is.
@@ -178,6 +184,8 @@ pub struct Session {
     /// Pictures that left the script, by their line: pasting brings them back.
     kept: HashMap<u32, Pic>,
     made: Vec<ShapeKey>,
+    number: u64,
+    clip: Option<(String, Arc<Clip>)>,
 }
 
 impl Session {
@@ -209,6 +217,8 @@ impl Session {
             stash: BTreeMap::new(),
             kept: HashMap::new(),
             made: Vec::new(),
+            number: SESSIONS.fetch_add(1, Ordering::Relaxed),
+            clip: None,
         };
         for (i, (id, part)) in s.deck.slide_ids()?.into_iter().enumerate() {
             let Ok(read) = s.deck.reading(&part, &[], &mut s.next_line) else { continue };
@@ -490,6 +500,20 @@ impl Session {
                 self.made = self.deck.duplicate_shapes(self.index(slide)?, &shapes, dx, dy)?;
                 Ok(())
             }
+            Edit::Paste { slide, clip } => {
+                let clip = self.clip.as_ref().filter(|c| c.0 == clip).map(|c| c.1.clone());
+                let clip = clip.ok_or_else(|| Error::Invalid("that is not on the clipboard any more".into()))?;
+                let same = clip.from == self.number;
+                self.made = self.deck.put_clip(self.index(slide)?, &clip, same)?;
+                let made = self.made.clone();
+                // Pictures are lines of the script.
+                self.by_hand(slide, &made)?;
+                if !same {
+                    // The letters may be others here.
+                    self.touch(slide, &made);
+                }
+                Ok(())
+            }
             Edit::Shape { slide, kind, at } => {
                 self.made = vec![self.deck.add_shape(self.index(slide)?, kind, at, &self.lang)?];
                 Ok(())
@@ -596,6 +620,55 @@ impl Session {
         self.counter
     }
 
+    /// Shapes of a slide for the clipboard. Nothing changes.
+    pub fn take(&mut self, slide: u32, shapes: &[ShapeKey]) -> Result<Clip> {
+        let index = self.index(slide)?;
+        let mut clip = self.deck.take(index, shapes)?;
+        clip.from = self.number;
+        Ok(clip)
+    }
+
+    /// Pictures of the script for the clipboard, by their lines.
+    pub fn take_lines(&self, lines: &[u32]) -> Result<Clip> {
+        let mut clip = Clip::default();
+        clip.from = self.number;
+        for &line in lines {
+            if let Some(pic) = self.picture_of(line)? {
+                clip.pictures.insert(line, pic);
+            }
+        }
+        Ok(clip)
+    }
+
+    /// The picture of a line, with its bytes, also when the line has gone.
+    fn picture_of(&self, line: u32) -> Result<Option<Pic>> {
+        let mut found = None;
+        if let Some((slide, ids)) = self.state.lines.iter().find(|(_, ids)| ids.contains(&line)) {
+            let mut there = HashMap::new();
+            self.deck.old_lines(*slide, &self.part(*slide)?, ids, &mut there)?;
+            found = there.remove(&line).and_then(|o| o.pic);
+        }
+        let mut found = found.or_else(|| self.kept.get(&line).cloned());
+        if let Some(pic) = &mut found {
+            self.deck.hold(pic);
+        }
+        Ok(found)
+    }
+
+    /// What the next [`Edit::Paste`] with this key puts. `lines` are pictures for lines that the script is about to have:
+    /// the number that each one had where it comes from, and the one it has here. Gives back the ones there are.
+    pub fn offer(&mut self, key: &str, clip: Arc<Clip>, lines: &[(u32, u32)]) -> Vec<u32> {
+        let mut here = Vec::new();
+        for (from, line) in lines {
+            if let Some(pic) = clip.pictures.get(from) {
+                self.kept.insert(*line, pic.clone());
+                here.push(*line);
+            }
+        }
+        self.clip = Some((key.to_string(), clip));
+        here
+    }
+
     fn stashed(&self, key: u64) -> Result<Media> {
         self.stash.get(&key).cloned().ok_or_else(|| Error::Invalid("that picture has not arrived".into()))
     }
@@ -670,15 +743,11 @@ impl Session {
         for l in slides.iter().flat_map(|s| &s.lines) {
             let Some(of) = l.picture.filter(|_| old.get(&l.id).is_none_or(|o| o.pic.is_none())) else { continue };
             for id in [l.id, of] {
-                let mut found = old.get(&id).and_then(|o| o.pic.clone());
-                if found.is_none() {
-                    if let Some((slide, ids)) = self.state.lines.iter().find(|(_, ids)| ids.contains(&id)) {
-                        let mut there = HashMap::new();
-                        self.deck.old_lines(*slide, &self.part(*slide)?, ids, &mut there)?;
-                        found = there.remove(&id).and_then(|o| o.pic);
-                    }
-                }
-                if let Some(mut pic) = found.or_else(|| self.kept.get(&id).cloned()) {
+                let found = match old.get(&id).and_then(|o| o.pic.clone()) {
+                    Some(pic) => Some(pic),
+                    None => self.picture_of(id)?,
+                };
+                if let Some(mut pic) = found {
                     self.deck.hold(&mut pic);
                     old.insert(l.id, Deck::fresh_line(pic));
                     break;

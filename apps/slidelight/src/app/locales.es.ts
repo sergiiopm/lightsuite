@@ -26,7 +26,7 @@ export const stage = {
   line: "Línea", arrow: "Línea con flecha", align: "Alinear", order: "Ordenar",
   alignLeft: "Alinear a la izquierda", alignCentre: "Centrar en horizontal", alignRight: "Alinear a la derecha", alignTop: "Alinear arriba", alignMiddle: "Centrar en vertical", alignBottom: "Alinear abajo",
   spreadAcross: "Distribuir en horizontal", spreadDown: "Distribuir en vertical", front: "Traer al frente", forward: "Traer adelante", backward: "Enviar atrás", back: "Enviar al fondo",
-  group: "Agrupar", ungroup: "Desagrupar", copy: "Duplicar", remove: "Eliminar",
+  group: "Agrupar", ungroup: "Desagrupar", copy: "Duplicar", remove: "Eliminar", noCopy: "Un objeto incrustado o un control no se puede copiar.", copyFailed: "No se ha podido copiar.",
   end: "Fin de la presentación", ended: "Avanza o pulsa Esc para salir",
 };
 export const files = {

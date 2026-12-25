@@ -103,6 +103,8 @@ export type Edit =
   | { type: "group"; slide: number; shapes: Picked[] }
   | { type: "ungroup"; slide: number; shapes: Picked[] }
   | { type: "copy"; slide: number; shapes: Picked[]; dx: number; dy: number }
+  /** What was copied with this key. */
+  | { type: "paste"; slide: number; clip: string }
   | { type: "shape"; slide: number; kind: ShapeKind; at: [number, number, number, number] }
   | { type: "line"; slide: number; line?: Picked; arrow?: boolean; ends: [End, End] }
   | { type: "notes"; slide: number; text: string }

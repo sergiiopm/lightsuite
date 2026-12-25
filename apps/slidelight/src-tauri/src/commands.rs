@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use pptx::{Changed, Composition, Edit, Fitted, Media, ShapeView, Theme};
+use pptx::{Changed, Composition, Edit, Fitted, Media, ShapeKey, ShapeView, Theme};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, State, WebviewWindow};
 
@@ -171,6 +171,19 @@ pub async fn deck_layouts(id: String, slide: u32, with: bool, store: Documents<'
 pub async fn deck_shapes(id: String, slide: u32, store: Documents<'_>) -> Result<Vec<ShapeView>> {
     let store = store.inner().clone();
     work(move || store.shapes(&id, slide)).await
+}
+
+/// Keeps what was copied, for a slide of any deck. Nothing changes in this one.
+#[tauri::command]
+pub async fn deck_copy(id: String, key: String, slide: Option<u32>, shapes: Vec<ShapeKey>, lines: Vec<u32>, store: Documents<'_>) -> Result<()> {
+    let store = store.inner().clone();
+    work(move || store.copy(&id, key, slide, &shapes, &lines)).await
+}
+
+#[tauri::command]
+pub async fn deck_adopt(id: String, key: String, lines: Vec<(u32, u32)>, store: Documents<'_>) -> Result<Vec<u32>> {
+    let store = store.inner().clone();
+    work(move || store.adopt(&id, &key, &lines)).await
 }
 
 /// The slide as an edit would leave it, while something is being dragged.

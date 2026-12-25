@@ -1,6 +1,8 @@
 //! Pictures, compositions, layouts and looks, through the calls the app makes.
 
-use pptx::{Changed, Composition, Edit, List, Media, Run, ScriptLine, Session, SlideView, Theme, Written, LOOKS};
+use std::sync::Arc;
+
+use pptx::{Changed, Composition, Edit, List, Media, Run, ScriptLine, Session, ShapeKey, SlideView, Theme, Written, LOOKS};
 
 fn run(text: &str) -> Vec<Run> {
     if text.is_empty() { Vec::new() } else { vec![Run { text: text.into(), bold: false, italic: false }] }
@@ -366,4 +368,33 @@ fn a_placed_picture_is_copied_and_grouped() {
     s.undo().unwrap();
     assert_eq!(place(&s).len(), 1);
     assert!(reopened(&s).shapes(256).is_ok());
+}
+
+#[test]
+fn a_copied_picture_is_a_line_of_the_other_script() {
+    let (mut a, mut b) = (Session::new("es-ES").unwrap(), Session::new("es-ES").unwrap());
+    write(&mut a, &[256], vec![slide(256, "Uno", vec![line(300, "Texto")])]);
+    insert(&mut a, 256, 900, Some(300), png(800, 500, 1), "Plaza");
+    write(&mut b, &[256], vec![slide(256, "Otro", vec![line(300, "Suyo")])]);
+    // From the slide.
+    let pic = &all(&mut a)[0].reading.pictures[0];
+    let shape = ShapeKey { id: pic.id, nth: pic.nth };
+    let clip = Arc::new(a.take(256, &[shape]).unwrap());
+    b.offer("k", clip, &[]);
+    let done = b.apply(Edit::Paste { slide: 256, clip: "k".into() }, false, None, None).unwrap();
+    assert_eq!(done.made.len(), 1);
+    assert_eq!(seen(&all(&mut b)[0]), ["Suyo", "[Plaza]"]);
+    // From the script, also when the line has gone from it.
+    write(&mut a, &[256], vec![slide(256, "Uno", vec![line(300, "Texto")])]);
+    let clip = Arc::new(a.take_lines(&[900, 901]).unwrap());
+    let mut c = Session::new("es-ES").unwrap();
+    assert_eq!(c.offer("l", clip, &[(900, 700), (901, 701)]), [700]);
+    write(&mut c, &[256], vec![slide(256, "Tres", vec![shown(700, 700), line(300, "Pie")])]);
+    assert_eq!(seen(&all(&mut c)[0]), ["[Plaza]", "Pie"]);
+    assert_eq!(media_parts(&c).len(), 1);
+    assert_eq!(seen(&all(&mut reopened(&c))[0]), ["[Plaza]", "Pie"]);
+    // Nothing stays in the file of what is undone, and an old key puts nothing.
+    b.undo().unwrap();
+    assert_eq!((seen(&all(&mut b)[0]), media_parts(&b).len()), (vec!["Suyo".to_string()], 0));
+    assert!(b.apply(Edit::Paste { slide: 256, clip: "old".into() }, false, None, None).is_err());
 }

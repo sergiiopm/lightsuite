@@ -7,8 +7,8 @@ import { t } from "@/app/i18n";
 import type { PictureInfo, SlideInfo, Thing } from "~/app/model";
 import { ICONS, type GlyphName } from "~/shell/icons";
 import { backspace, breakLine, del, enter, isWide, listFromTyping, newSlide, paste, pictureIn, removed, shiftLevel, slideAt, startOf, tab, typed } from "./commands";
-import { deckOf, readHtml, readOwn } from "./html";
-import { parseText, toText, type Pasted } from "./paste";
+import { clipOf, deckOf, readHtml, readOwn } from "./html";
+import { parseText, toText, type Pasted, type PlainLine } from "./paste";
 import { isItem, newLineId, runsOf, schema, slideNode, written } from "./schema";
 
 /** Set on changes that come from the engine, which already has them. */
@@ -28,8 +28,14 @@ export interface ScriptHost {
   picture(line: number): PictureInfo | undefined;
   pictureUrl(part: string): string;
   openPicture(): void;
-  /** Pictures that were in what was pasted, from a deck that is not this one. */
+  /** Pictures that were in what was pasted and are not at hand. */
   leftPictures(): void;
+  /** These lines were copied, with this key. */
+  copied(key: string, lines: number[]): void;
+  /** Pictures of another deck, as pairs of the line there and the new one here. Answers the new ones there are. */
+  adopt(key: string, lines: [number, number][]): Promise<ReadonlySet<number>>;
+  /** Shapes from a slide. False when it is something else. */
+  pasteShapes(html: string): boolean;
 }
 
 /** Every slide and line has a number of its own. In a copy, the first one keeps it, unless it is empty. */
@@ -277,6 +283,13 @@ export class ScriptEditor {
           const done = super.serializeFragment(fragment, options, target);
           const first = done.firstChild as HTMLElement | null;
           first?.setAttribute?.("data-slidelight", host.key);
+          const pictures: number[] = [];
+          fragment.descendants((node) => { if (node.type === schema.nodes.picture) pictures.push(node.attrs.id as number); });
+          if (pictures.length && !target) {
+            const key = crypto.randomUUID();
+            first?.setAttribute?.("data-clip", key);
+            host.copied(key, pictures);
+          }
           const { $from, $to } = editor.view.state.selection;
           first?.setAttribute?.("data-ends", [$from.parentOffset > 0 && $from.depth > 1, $to.parentOffset < $to.parent.content.size && $to.depth > 1].map((inside) => (inside ? "in" : "out")).join(" "));
           return done;
@@ -305,16 +318,29 @@ export class ScriptEditor {
   private paste(data: DataTransfer): void {
     const html = data.getData("text/html");
     const text = data.getData("text/plain");
-    const { state } = this.view;
+    if (this.host.pasteShapes(html)) return;
     const from = deckOf(html);
     let read: Pasted = from === null ? { slides: [] } : readOwn(html);
     // Code is copied with the colors of its editor, line by line. The text says it better.
     if (from === null && html && !data.types.includes("vscode-editor-data")) read = readHtml(html);
-    if (from !== null && from !== this.host.key && read.slides.some(({ lines }) => lines.some((line) => line.picture !== undefined))) {
-      // Their pictures are in another file.
-      for (const slide of read.slides) slide.lines = slide.lines.filter((line) => line.picture === undefined);
+    const lines = read.slides.flatMap((slide) => slide.lines).filter((line) => line.picture !== undefined);
+    if (from !== null && from !== this.host.key && lines.length) return void this.bring(read, lines, clipOf(html), text);
+    this.put(read, text);
+  }
+  /** Pictures of another deck get lines of this one before they are here. */
+  private async bring(read: Pasted, lines: PlainLine[], key: string, text: string): Promise<void> {
+    const pairs = [...new Set(lines.map((line) => line.picture!))].map((line): [number, number] => [line, newLineId()]);
+    const here = await this.host.adopt(key, pairs);
+    const numbers = new Map(pairs);
+    for (const line of lines) line.picture = numbers.get(line.picture!);
+    if (here.size < pairs.length) {
+      for (const slide of read.slides) slide.lines = slide.lines.filter((line) => line.picture === undefined || here.has(line.picture));
       this.host.leftPictures();
     }
+    this.put(read, text);
+  }
+  private put(read: Pasted, text: string): void {
+    const { state } = this.view;
     if (!read.slides.length) read = { slides: parseText(text) };
     const tr = paste(state, read, text);
     if (tr) this.view.dispatch(tr.setMeta("paste", true));

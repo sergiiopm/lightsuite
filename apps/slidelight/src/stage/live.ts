@@ -646,7 +646,7 @@ export class Live {
     });
   }
   /** Puts a new shape on the slide, in its middle when nobody says where. */
-  async insert(drawing: Drawing, at?: Box | [End, End]): Promise<void> {
+  async insert(drawing: Drawing, at?: Box | [End, End], text?: string): Promise<void> {
     const { deck } = this;
     this.stop();
     const [w, h] = SIZES[drawing].map((size) => size * EMU);
@@ -669,6 +669,11 @@ export class Live {
     this.fresh = { shape: picked, revision };
     const info = this.info(picked);
     if (info) await this.write(info);
+    if (text && this.writer) this.writer.add(text);
+  }
+  /** The words of some shapes, from top to bottom of the stack. */
+  textOf(shapes: readonly Picked[]): string {
+    return shapes.flatMap((shape) => [...this.node(shape)?.querySelectorAll(".p") ?? []]).map((line) => (line.textContent ?? "").replaceAll(EMPTY, "")).filter(Boolean).join("\n");
   }
 
   // ---------------------------------------------------------------- the keyboard

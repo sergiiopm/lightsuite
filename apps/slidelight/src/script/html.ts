@@ -213,6 +213,9 @@ export function readHtml(html: string): Pasted {
 /** Which deck this was copied from, or nothing when it was not in a script. */
 export const deckOf = (html: string): string | null => /data-slidelight="([^"]*)"/.exec(html)?.[1] ?? null;
 
+/** The key with which the engine keeps its pictures. */
+export const clipOf = (html: string): string => /data-clip="([^"]*)"/.exec(html)?.[1] ?? "";
+
 /** What was copied in a script. `data-ends` says whether each end was in the middle of a text. */
 export function readOwn(html: string): Pasted {
   const { body } = new DOMParser().parseFromString(html, "text/html");
