@@ -1,5 +1,6 @@
 import { t, useLanguage } from "@/app/i18n";
 import { useDeck } from "~/app/session";
+import { LooksTools, PictureTools } from "~/looks/Looks";
 import { Glyph } from "./Glyph";
 import { Tool, shortcutOf } from "./Tool";
 
@@ -15,8 +16,9 @@ export function Bar() {
             <Tool id="view.script" icon={scripted ? "script" : "list"} label={scripted ? undefined : t("app.list")} /><Tool id="edit.undo" /><Tool id="edit.redo" />
           </div>
           <div className="tool-group" data-gap="">
-            {scripted && <Tool id="slide.new" />}<Tool id="slide.duplicate" /><Tool id="slide.delete" />
+            <Tool id="slide.new" /><Tool id="slide.duplicate" /><Tool id="slide.delete" />
           </div>
+          <LooksTools />
           {scripted && (
             <>
               <div className="tool-group" data-gap="">
@@ -27,6 +29,7 @@ export function Bar() {
               <div className="tool-group" data-gap=""><Tool id="slide.auto" icon="comp" label={t("app.autoTip")} text={t("app.auto")} /></div>
             </>
           )}
+          <PictureTools />
         </div>
       </div>
       <Tool id="show.start" label={t("app.presentTip")} text={t("app.present")} />

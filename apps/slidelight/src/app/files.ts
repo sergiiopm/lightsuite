@@ -4,6 +4,7 @@ import { holdKeys } from "@/app/hold";
 import { formatDate, t } from "@/app/i18n";
 import { ask, askAbout, dismiss, dismissTag, notify } from "@/app/messages";
 import { BackendError, backend, describeError, type OpenedDeck, type Recovery } from "./backend";
+import { takeDropped } from "~/looks/pictures";
 import type { Deck } from "./deck";
 import { activate, activeDeck, addDeck, allDecks, decks, edited, getDeck, removeDeck } from "./session";
 
@@ -368,6 +369,7 @@ export function acceptDrops(): void {
     if (!hasFiles(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    backend.droppedPaths([...event.dataTransfer!.files]).then(openPaths, (error: unknown) => notify({ tone: "error", text: describeError(error) }));
+    // Pictures go to the open deck. What is left is opened.
+    backend.droppedPaths(takeDropped(event)).then(openPaths, (error: unknown) => notify({ tone: "error", text: describeError(error) }));
   }, true);
 }

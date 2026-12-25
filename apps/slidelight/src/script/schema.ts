@@ -6,7 +6,7 @@ export const schema = new Schema({
   nodes: {
     doc: { content: "slide+" },
     slide: {
-      content: "title line* note", attrs: { id: { default: 0 } }, isolating: true,
+      content: "title (line | picture)* note", attrs: { id: { default: 0 } }, isolating: true,
       toDOM: () => ["section", { class: "blk" }, 0], parseDOM: [{ tag: "section.blk" }],
     },
     title: { content: "inline*", marks: "strong em", defining: true, toDOM: () => ["h2", { class: "ti" }, 0], parseDOM: [{ tag: "h2.ti" }] },
@@ -14,6 +14,12 @@ export const schema = new Schema({
       content: "inline*", marks: "strong em", attrs: { id: { default: 0 }, list: { default: "none" }, level: { default: 0 } },
       toDOM: ({ attrs: { list, level } }) => ["p", { class: "li", "data-list": list, "data-level": level }, 0],
       parseDOM: [{ tag: "p.li", getAttrs: (dom) => ({ list: dom.dataset.list ?? "none", level: Number(dom.dataset.level ?? 0) }) }],
+    },
+    /** A picture has a line of its own. `of` is the line it comes from, for one that is copied or moved. */
+    picture: {
+      attrs: { id: { default: 0 }, of: { default: 0 } }, atom: true, selectable: true, draggable: false,
+      toDOM: ({ attrs: { of } }) => ["figure", { class: "pic", "data-of": of }],
+      parseDOM: [{ tag: "figure.pic", getAttrs: (dom) => ({ of: Number(dom.dataset.of ?? 0) }) }],
     },
     /** Its paragraphs are lines of the same text. */
     note: { content: "text*", marks: "", code: true, whitespace: "pre", toDOM: () => ["div", { class: "no", spellcheck: "true" }, 0], parseDOM: [{ tag: "div.no", preserveWhitespace: "full" }] },
@@ -25,7 +31,7 @@ export const schema = new Schema({
     em: { toDOM: () => ["em", 0], parseDOM: [{ tag: "em" }, { tag: "i" }] },
   },
 });
-const { slide, title, line, note, br } = schema.nodes;
+const { slide, title, line, picture, note, br } = schema.nodes;
 const { strong, em } = schema.marks;
 
 /** Numbers for new lines. The engine gives low ones, so these never meet. */
@@ -50,9 +56,12 @@ export const runsOf = (node: Node): Run[] => {
 };
 
 export const lineNode = (runs: readonly Run[], list: ListKind = "none", level = 0, id = newLineId()): Node => line.create({ id, list, level }, inline(runs));
+export const pictureNode = (id: number, of = id): Node => picture.create({ id, of });
+/** What goes between the title and the notes. */
+export const isItem = (node: Node): boolean => node.type === line || node.type === picture;
 export const noteNode = (text: string): Node => note.create(null, text ? schema.text(text) : null);
 export const slideNode = ({ id, title: head, lines, notes }: Pick<SlideInfo, "id" | "title" | "lines" | "notes">): Node =>
-  slide.create({ id }, Fragment.from([title.create(null, inline(head)), ...lines.map((item) => lineNode(item.runs, item.list, item.level, item.id)), noteNode(notes)]));
+  slide.create({ id }, Fragment.from([title.create(null, inline(head)), ...lines.map((item) => (item.picture === undefined ? lineNode(item.runs, item.list, item.level, item.id) : pictureNode(item.id, item.picture))), noteNode(notes)]));
 
 /** What the engine gets. It ignores empty lines, which exist only while one writes. */
 export function written(node: Node): Written {
@@ -61,6 +70,9 @@ export function written(node: Node): Written {
     if (child.type === line && child.content.size) {
       const { id, list, level } = child.attrs as Omit<Line, "runs">;
       lines.push({ id, runs: runsOf(child), list, level });
+    } else if (child.type === picture) {
+      const { id, of } = child.attrs as { id: number; of: number };
+      lines.push({ id, runs: [], list: "none", level: 0, picture: of });
     }
   });
   return { id: node.attrs.id as number, title: runsOf(node.firstChild!), lines, notes: node.lastChild!.textContent };

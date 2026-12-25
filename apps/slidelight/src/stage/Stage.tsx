@@ -7,7 +7,7 @@ import { Picture } from "./drawing";
 import { Live } from "./live";
 
 /** A drawing that React only gives a place to. */
-function Frame({ html, size }: { html: string; size: readonly [number, number] }) {
+export function Frame({ html, size }: { html: string; size: readonly [number, number] }) {
   const place = useRef<HTMLSpanElement>(null);
   const picture = useRef<Picture | null>(null);
   useEffect(() => {
@@ -20,7 +20,7 @@ function Frame({ html, size }: { html: string; size: readonly [number, number] }
   return <span ref={place} aria-hidden="true" />;
 }
 
-const NAMES = { cover: "stage.cover", text: "stage.titleText", columns: "stage.columns", figure: "stage.figure" } as const;
+const NAMES = { cover: "stage.cover", text: "stage.titleText", columns: "stage.columns", figure: "stage.figure", quote: "stage.quote", picture: "stage.picture", photo: "stage.photo", table: "stage.table" } as const;
 
 function Compositions({ deck }: { deck: Deck }) {
   const { id, rev, composition, byHand } = useDeck(({ current, slide }) => ({ id: current, rev: slide?.rev, composition: slide?.composition, byHand: slide?.byHand ?? false }), { id: 0, rev: 0, composition: null, byHand: false });

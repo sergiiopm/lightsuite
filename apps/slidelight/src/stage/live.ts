@@ -1,6 +1,7 @@
 /** The live slide: it shows the current one, and its shapes are taken, moved and written on it. */
 import type { Deck } from "~/app/deck";
 import { Picture } from "./drawing";
+import { clickPlace, openThing } from "~/looks/stage";
 import { readText, writeIn, type Writer } from "./text";
 
 const EMU = 9525;
@@ -30,6 +31,7 @@ export class Live {
     this.element.append(this.picture.host, this.frame);
     const { root } = this.picture;
     root.addEventListener("pointerdown", (event) => this.down(event as PointerEvent));
+    root.addEventListener("click", (event) => clickPlace(deck, event.target as Element));
     root.addEventListener("dblclick", (event) => this.write(this.shapeAt(event), event as MouseEvent));
     this.element.addEventListener("pointerdown", (event) => { if (!event.composedPath().includes(root)) deck.pick(null); });
     this.element.addEventListener("keydown", (event) => this.key(event));
@@ -158,6 +160,7 @@ export class Live {
 
   /** What the script says is written in the script. Any other text, on the slide. */
   private write(shape: HTMLElement | null, at?: MouseEvent): void {
+    if (shape && openThing(this.deck, shape, at)) return;
     const box = shape?.querySelector<HTMLElement>(":scope > .t");
     if (!shape || !box || this.writer || !box.querySelector(".p")) return;
     const { deck } = this;

@@ -61,3 +61,13 @@ export function fitBox(box: HTMLElement): Fit & { fits: boolean } {
   }
   return { ...STEPS.at(-1)!, fits: false };
 }
+
+/** Shrinks the letters of a table until its rows are in the room of its place. PowerPoint does not do it by itself. */
+export function fitTable(table: HTMLElement): number {
+  const room = Number(table.dataset.room) + 1;
+  for (const { scale } of STEPS) {
+    applyFit(table, { scale, less: 0 });
+    if (table.offsetHeight <= room) return scale;
+  }
+  return STEPS.at(-1)!.scale;
+}

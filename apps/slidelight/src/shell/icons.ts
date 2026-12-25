@@ -1,9 +1,9 @@
 /** Icons of Slidelight on the grid of the suite, see Doclight's `ui/icons.ts`, and those it takes from there. */
 import { ICONS as SHARED, type IconShape } from "@/ui/icons";
 
-const { plus, x, undo, redo, image, table, shape, search, bullets, numbers, min, max, restore } = SHARED;
+const { plus, x, undo, redo, image, crop, table, shape, search, bullets, numbers, min, max, restore } = SHARED;
 export const ICONS = {
-  plus, x, undo, redo, image, table, shape, search, bullets, numbers, min, max, restore,
+  plus, x, undo, redo, image, crop, table, shape, search, bullets, numbers, min, max, restore,
   script: { h: "M2.5 8.5H10.5M2.5 12.5H10.5M2.5 16.5H8.5", s: "M2 3H11V5H2ZM13 8H19V13H13Z" },
   list: { h: "M9.5 3.5H17.5V8.5H9.5ZM9.5 11.5H17.5V16.5H9.5Z", s: "M2 3H7V9H2ZM2 11H7V13H2Z" },
   slide: { h: "M2.5 4.5H17.5V15.5H2.5Z", s: "M9 7H11V9H13V11H11V13H9V11H7V9H9Z" },
@@ -12,5 +12,9 @@ export const ICONS = {
   present: { h: "M2.5 3.5H17.5V14.5H2.5ZM10.5 14.5V18.5", s: "M8 5.5 13.5 9 8 12.5Z" },
   comp: { h: "M2.5 3.5H17.5V16.5H2.5Z", s: "M4 5H9V15H4ZM11 5H16V9H11Z" },
   bars: { h: "M2.5 2.5V17.5H17.5", s: "M5 10H8V16H5ZM10 5H13V16H10ZM15 12H18V16H15Z" },
+  swap: { h: "M2.5 3.5H12.5V11.5H2.5Z", s: "M9 13H15V10.5L19 14 15 17.5V15H9Z" },
+  drop: { h: "M4.5 6.5H15.5V17.5H4.5ZM8.5 9V15M11.5 9V15", s: "M7 2H13V4H18V6H2V4H7Z" },
+  look: { h: "M2.5 2.5H17.5V17.5H2.5Z", s: "M4 4H9V9H4ZM11 11H16V16H11Z" },
+  layout: { h: "M2.5 3.5H17.5V16.5H2.5ZM2.5 7.5H17.5M9.5 7.5V16.5" },
 } satisfies Record<string, IconShape>;
 export type GlyphName = keyof typeof ICONS;

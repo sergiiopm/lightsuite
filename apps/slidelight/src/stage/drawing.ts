@@ -4,7 +4,7 @@
  */
 import { backend } from "~/app/backend";
 import type { Fitted } from "~/app/model";
-import { fitBox } from "./fit";
+import { fitBox, fitTable } from "./fit";
 
 const sheet = new CSSStyleSheet();
 let ready: Promise<void> | null = null;
@@ -91,6 +91,10 @@ export function measure(html: string): Measured {
     const { id, nth } = (box.parentElement as HTMLElement).dataset;
     const { scale, less } = fitBox(box);
     texts.push({ id: Number(id), nth: Number(nth), scale, less });
+  }
+  for (const table of bench.querySelectorAll<HTMLElement>(".s[data-id] table[data-room]")) {
+    const { id, nth } = table.closest<HTMLElement>(".s")!.dataset;
+    texts.push({ id: Number(id), nth: Number(nth), scale: fitTable(table), less: 0 });
   }
   const done = bench.innerHTML;
   bench.replaceChildren();

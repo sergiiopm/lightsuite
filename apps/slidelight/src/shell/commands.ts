@@ -10,6 +10,7 @@ import { closeDeck, newDeck, openWithDialog, save, saveAs } from "~/app/files";
 import { COMPOSITIONS } from "~/app/model";
 import { prefs, setPrefs, toggleTheme } from "~/app/prefs";
 import { activate, activeDeck, decks } from "~/app/session";
+import { openLayouts } from "~/looks/open";
 import { present } from "~/present/Present";
 import { bold, deleteSlide, hasMark, italic, linesIn, moveSlide, newSlide, shiftLevel, toggleList } from "~/script/commands";
 import type { GlyphName } from "./icons";
@@ -85,7 +86,7 @@ registerCommands([
   { id: "text.more", label: "app.indentMore", shortcut: "Tab", quietKey: true, enabled: (deck) => lists(deck) && shiftLevel(1)(deck.script!.view.state), run: ({ script }) => void script!.run(shiftLevel(1)) },
   { id: "text.less", label: "app.indentLess", shortcut: "Shift+Tab", quietKey: true, enabled: (deck) => lists(deck) && shiftLevel(-1)(deck.script!.view.state), run: ({ script }) => void script!.run(shiftLevel(-1)) },
 
-  { id: "slide.new", label: "app.newSlide", words: "words.newSlide", icon: "slide", shortcut: "Mod+M", enabled: ({ script }) => script !== null, run: ({ script }) => void script!.run(newSlide) },
+  { id: "slide.new", label: "app.newSlide", words: "words.newSlide", icon: "slide", shortcut: "Mod+M", run: (deck) => (deck.script ? void deck.script.run(newSlide) : openLayouts(deck, "insert")) },
   { id: "slide.duplicate", label: "app.duplicate", words: "words.duplicate", icon: "dup", shortcut: "Mod+D", run: duplicate },
   { id: "slide.delete", label: "app.deleteSlide", words: "words.deleteSlide", icon: "delSlide", enabled: ({ order, script }) => order.length > 1 || script !== null, run: (deck) => {
     if (deck.script) deck.script.run(deleteSlide);

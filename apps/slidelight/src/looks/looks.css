@@ -1,0 +1,56 @@
+/* Pictures, looks and layouts. */
+
+/* A picture is a line of the script. */
+.li { tab-size: 116px; }
+.pic { display: flex; align-items: center; gap: 12px; margin: 4px 0 4px -6px !important; padding: 6px; border-radius: 5px; user-select: none; cursor: default; }
+.pic img { display: block; height: 52px; min-width: 40px; max-width: 116px; object-fit: contain; background: #fff; box-shadow: 0 0 0 1px var(--rule); }
+.pic img[hidden] { display: none; }
+.pic span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font: 500 13.5px/1.4 var(--ui); color: var(--ink-2); }
+.pic span[data-named] { color: var(--ink-3); }
+.pic.ProseMirror-selectednode { background: var(--on); outline: none; }
+.pic.ProseMirror-selectednode span { color: var(--ink); }
+
+/* Framing */
+.crop { display: grid; place-items: center; height: 312px; overflow: hidden; background: var(--canvas); border-radius: 5px; outline: none; cursor: grab; touch-action: none; user-select: none; }
+.crop:active { cursor: grabbing; }
+.crop-place { position: relative; }
+.crop-place img { position: absolute; max-width: none; pointer-events: none; }
+.crop-place > img { opacity: .28; }
+.crop-in { position: absolute; inset: 0; overflow: hidden; background: #fff; }
+.crop-place::after { content: ""; position: absolute; inset: 0; box-shadow: 0 0 0 1.5px #17181a, 0 0 0 2.5px #fff; pointer-events: none; }
+.crop:focus-visible .crop-place::after { box-shadow: 0 0 0 3px #17181a, 0 0 0 4px #fff; }
+.crop-tools { display: flex; align-items: center; gap: 8px; }
+.crop-tools .ui-button[aria-pressed="true"] { background: var(--on); }
+.crop-tools label { flex: 1; display: flex; align-items: center; gap: 10px; margin-left: 12px; font-weight: 600; font-size: 12.5px; }
+.crop-tools input { flex: 1; min-width: 0; height: 20px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.crop-tools input::-webkit-slider-runnable-track { height: 2px; background: var(--rule); }
+.crop-tools input::-webkit-slider-thumb { appearance: none; width: 12px; height: 16px; margin-top: -7px; border-radius: 3px; background: var(--ink); }
+.crop-tools input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 3px; }
+
+/* Looks and layouts */
+.look-pop { width: 372px; padding: 12px 14px 14px; box-sizing: border-box; }
+.look-wait { width: 344px; height: 244px; }
+.look-grid, .layout-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; padding: 4px; }
+.layout-pop { padding: 12px 14px 14px; box-sizing: border-box; }
+.layout-grid { grid-template-columns: repeat(3, 156px); }
+:is(.look-grid, .layout-grid) button { padding: 0; border: 0; background: none; color: var(--ink-2); font: 500 12px/1.35 var(--ui); text-align: left; cursor: pointer; outline: none; min-width: 0; }
+:is(.look-grid, .layout-grid) .slide { margin-bottom: 7px; box-shadow: 0 0 0 1px var(--rule); }
+.layout-grid button > span:last-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.look-grid, .layout-grid) :is([aria-checked="true"], [aria-current]) { color: var(--ink); font-weight: 700; }
+:is(.look-grid, .layout-grid) :is([aria-checked="true"], [aria-current]) .slide { outline: 2px solid var(--ink); outline-offset: 3px; }
+:is(.look-grid, .layout-grid) button:focus-visible .slide { outline: 3px solid var(--ink); outline-offset: 3px; }
+.look-pop h3 { margin: 16px 4px 8px; font: 600 12.5px/1.3 var(--ui); }
+.look-colors { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; padding: 0 4px; }
+.look-colors input { appearance: none; width: 100%; height: 28px; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: inset 0 0 0 1px rgb(128 128 128 / .45); cursor: pointer; }
+.look-colors input::-webkit-color-swatch-wrapper { padding: 0; }
+.look-colors input::-webkit-color-swatch { border: 0; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(128 128 128 / .45); }
+.look-colors input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.look-fonts { display: grid; gap: 6px; padding: 0 4px; }
+.look-fonts .ui-field[data-inline] > label + * { width: 220px; }
+.layout-none { margin: 4px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .pic:not(.ProseMirror-selectednode):hover { background: var(--hover); }
+  :is(.look-grid, .layout-grid) button:hover { color: var(--ink); }
+  :is(.look-grid, .layout-grid) button:not([aria-checked="true"], [aria-current]):hover .slide { box-shadow: 0 0 0 1px var(--ink-2); }
+}

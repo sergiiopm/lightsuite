@@ -1,10 +1,10 @@
-import { EditorState, TextSelection, type Command, type Transaction } from "prosemirror-state";
+import { EditorState, NodeSelection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { describe, expect, test } from "vitest";
-import { backspace, bold, del, deleteSlide, enter, listFromTyping, moveSlide, newSlide, pasteText, shiftLevel, toggleList } from "~/script/commands";
+import { backspace, bold, del, deleteSlide, enter, listFromTyping, moveSlide, newSlide, pasteText, shiftLevel, tab, toggleList } from "~/script/commands";
 import { parseText, toText } from "~/script/paste";
-import { newLineId, noteNode, runsOf, schema, slideNode, written } from "~/script/schema";
+import { newLineId, noteNode, pictureNode, runsOf, schema, slideNode, written } from "~/script/schema";
 
-/** "|" is the caret, "§" separates slides, and lines go one below another. "> " is the note. */
+/** "|" is the caret, "§" separates slides, and lines go one below another. "> " is the note, "#" a picture and "#|" one selected. */
 function script(source: string): EditorState {
   const slides = source.split("§").map((part, index) => {
     const [title, ...rest] = part.split("\n");
@@ -17,16 +17,28 @@ function script(source: string): EditorState {
   });
   const state = EditorState.create({ doc: schema.node("doc", null, slides) });
   const at: number[] = [];
-  state.doc.descendants((node, pos) => { if (node.isText) [...node.text!].forEach((letter, index) => { if (letter === "|") at.push(pos + index); }); });
-  const tr = state.tr;
+  const { tr } = state;
+  let picked = false;
+  state.doc.descendants((node, pos) => {
+    if (!/^#\|?$/.test(node.textContent) || node.type !== schema.nodes.line) return;
+    const from = tr.mapping.map(pos);
+    tr.replaceWith(from, from + node.nodeSize, pictureNode(node.attrs.id));
+    if (node.textContent === "#") return;
+    picked = true;
+    tr.setSelection(NodeSelection.create(tr.doc, from));
+  });
+  if (picked) return state.apply(tr);
+  tr.doc.descendants((node, pos) => { if (node.isText) [...node.text!].forEach((letter, index) => { if (letter === "|") at.push(pos + index); }); });
   for (const pos of [...at].reverse()) tr.delete(pos, pos + 1);
   const [from, to = from + 1] = at;
   return state.apply(tr.setSelection(TextSelection.create(tr.doc, from, to - 1)));
 }
 function say(state: EditorState): string {
   const { from } = state.selection;
-  const marked = state.apply(state.tr.insertText("|", from, from));
+  const picked = state.selection instanceof NodeSelection ? state.selection.node : null;
+  const marked = picked ? state : state.apply(state.tr.insertText("|", from, from));
   return marked.doc.children.map((slide) => slide.children.map((node) => {
+    if (node.type === schema.nodes.picture) return node === picked ? "\n#|" : "\n#";
     const text = runsOf(node).map((run) => run.text.replace("\v", "/")).join("");
     return node.type === schema.nodes.note ? text && `\n${text.split("\n").map((line) => `> ${line}`).join("\n")}` : node.type === schema.nodes.title ? text : `\n${node.attrs.list === "none" ? "" : "- "}${text}`;
   }).join("")).join("§");
@@ -68,6 +80,19 @@ describe("keys of the script", () => {
     ["deletes a slide", "One§T|wo§Three", "One§|Three", [deleteSlide]],
     ["empties the only one", "T|wo\nb", "|", [deleteSlide]],
     ["lists for every line of the selection", "One\n|a\nb|", "One\n- |a\n- b", [toggleList("bullet")]],
+    ["enter on a picture is a line below", "One\n#|\na", "One\n#\n|\na", [enter]],
+    ["and once more a slide", "One\n#|\na", "One\n#§|\na", [enter, enter]],
+    ["typing after it", "One\n#|", "One\n#\nx|", [enter, type("x")]],
+    ["backspace below a picture selects it", "One\n#\n|a", "One\n#|\na", [backspace]],
+    ["and takes it the second time", "One\nb\n#\n|a", "One\nb\n|a", [backspace, backspace]],
+    ["an empty line goes first", "One\n#\n|", "One\n#|", [backspace]],
+    ["delete above a picture selects it", "One|\n#", "One\n#|", [del]],
+    ["slides that join keep their pictures", "One\n#§|Two\n#", "One\n#\n|Two\n#", [backspace]],
+    ["a slide with only a picture is not empty", "One§|\n#", "One|\n#", [backspace]],
+    ["a slide moves with its picture", "One\n#|§Two", "Two§One\n#|", [moveSlide(1)]],
+    ["tab separates cells", "One\na|", "One\na\t|", [tab]],
+    ["and goes in a level in a list", "One\n- a|", "One\n- a|", [tab]],
+    ["but not in a title", "One|", "One|", [tab]],
   ])("%s", (_name, before, expected, commands) => expect(say(after(script(before), ...commands))).toBe(expected));
 
   test("splitting at the start leaves the number with the text", () => {
@@ -117,6 +142,10 @@ describe("text from outside", () => {
     ["lines inside a line", "One\nab|cd\nz\n> n", "x\ny", "One\nab\nx\ny|\ncd\nz\n> n"],
     ["slides in the middle", "One\nab|cd\nz\n> n", "x\n\nTwo\ny\n> m", "One\nab\nx\n> n§Two\ny|\ncd\nz\n> m"],
     ["over a selection", "One\na|bc|d", "X", "One\naX|d"],
+    ["below a picture", "One\n#|\nz", "a\nb", "One\n#\na\nb|\nz"],
+    ["the pictures around stay", "One\n#\na|\n#", "x\n\nTwo", "One\n#\na\nx§Two|\n#"],
+    ["a table alone has no title", "|", "a\tb\nc\td", "\na\tb\nc\td|"],
+    ["and goes below the one there is", "One|", "a\tb", "One\na\tb|"],
     ["in a note", "One\n> n|", "a\n\nb\n", "One\n> na\n> \n> b|"],
   ])("%s", (_name, before, text, expected) => {
     const state = script(before);

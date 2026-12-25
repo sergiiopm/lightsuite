@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use pptx::{Changed, Composition, Edit, Fitted, Session};
+use pptx::{Changed, Composition, Edit, Fitted, LayoutView, Media, Session, Theme};
 use serde::{Deserialize, Serialize};
 
 use crate::disk::{self, Access, Stamp};
@@ -139,6 +139,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Address of the pictures of a deck.
+/// The layouts of a deck drawn, and the one a slide has.
+pub type Layouts = (Vec<(LayoutView, String)>, Option<String>);
+
 fn base(id: &str) -> String {
     format!("http://{}.localhost/{id}/", crate::media::SCHEME)
 }
@@ -249,6 +252,22 @@ impl Store {
 
     pub fn previews(&self, id: &str, slide: u32) -> Result<Vec<(Composition, String)>> {
         Ok(lock(&self.get(id)?.session).previews(slide, &base(id))?)
+    }
+
+    pub fn stash(&self, id: &str, media: Media) -> Result<u64> {
+        Ok(lock(&self.get(id)?.session).stash(media))
+    }
+
+    pub fn theme(&self, id: &str) -> Result<Theme> {
+        Ok(lock(&self.get(id)?.session).theme()?)
+    }
+
+    pub fn looks(&self, id: &str, slide: u32) -> Result<Vec<(&'static str, Theme, String)>> {
+        Ok(lock(&self.get(id)?.session).looks(slide, &base(id))?)
+    }
+
+    pub fn layouts(&self, id: &str, slide: u32, with: bool) -> Result<Layouts> {
+        Ok(lock(&self.get(id)?.session).layouts(slide, with, &base(id))?)
     }
 
     pub fn media(&self, id: &str, part: &str) -> Option<(Vec<u8>, String)> {

@@ -80,7 +80,7 @@ body { user-select: none; }
 .frame[data-writing] { border-width: 1px; box-shadow: 0 0 0 1px #fff; }
 .show-failed { margin: 0; display: grid; place-content: center; text-align: center; background: var(--paper); color: var(--ink-2); box-shadow: var(--paper-shadow); padding: 0 40px; }
 .looks { display: flex; gap: 14px; margin-top: 20px; min-height: 104px; }
-.looks button { width: calc((100% - 56px) / 5); max-width: 150px; padding: 0; border: 0; background: none; text-align: left; font: 500 12px/1.4 var(--ui); color: var(--ink-2); cursor: pointer; outline: none; }
+.looks button { flex: 1 1 0; min-width: 0; max-width: min(150px, (100% - 56px) / 5); padding: 0; border: 0; background: none; text-align: left; font: 500 12px/1.4 var(--ui); color: var(--ink-2); cursor: pointer; outline: none; }
 .looks .slide { margin-bottom: 8px; }
 .looks [aria-checked="true"] { color: var(--ink); font-weight: 700; cursor: default; }
 .looks button:focus-visible .slide { outline: 3px solid var(--ink); outline-offset: 3px; }
