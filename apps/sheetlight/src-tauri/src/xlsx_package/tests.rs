@@ -100,6 +100,9 @@ fn original() -> Vec<u8> {
         pkg.set(path, data.to_vec());
     }
     let workbook = pkg.workbook_path();
+    // A file that does not ask for a calculation yet, unlike the ones IronCalc writes.
+    let text = pkg.text(&workbook).unwrap().replace(r#" fullCalcOnLoad="1""#, "");
+    pkg.set(&workbook, text.into_bytes());
     let mut rels = pkg.rels(&workbook);
     rels.push(package::Rel { id: "rId90".into(), rel_type: "http://schemas.microsoft.com/office/2006/relationships/vbaProject".into(), target: "vbaProject.bin".into(), external: false });
     pkg.set_rels(&workbook, &rels);

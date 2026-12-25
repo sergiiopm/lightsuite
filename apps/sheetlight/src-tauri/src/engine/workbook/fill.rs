@@ -15,7 +15,7 @@
 //!
 //! Formats are copied from the source cells cyclically.
 
-use ironcalc_base::formatter::dates::{date_to_serial_number, from_excel_date};
+use super::io::{date_of, serial_of};
 use ironcalc_base::number_format::to_excel_precision;
 use ironcalc_base::types::Style;
 
@@ -228,7 +228,7 @@ fn detect(src: &[Src]) -> Series {
 fn month_step(values: &[f64]) -> Option<i32> {
     let dates: Option<Vec<chrono::NaiveDate>> = values
         .iter()
-        .map(|v| if v.fract() == 0.0 { from_excel_date(*v as i64).ok() } else { None })
+        .map(|v| if v.fract() == 0.0 { date_of(*v as i64) } else { None })
         .collect();
     let dates = dates?;
     let day = dates[0].day();
@@ -244,13 +244,13 @@ fn month_step(values: &[f64]) -> Option<i32> {
 }
 
 fn add_months(serial: f64, months: i32) -> Option<f64> {
-    let date = from_excel_date(serial as i64).ok()?;
+    let date = date_of(serial as i64)?;
     let total = date.year() * 12 + date.month0() as i32 + months;
     let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
     // Clamp the day to the length of the month (31 Jan + 1 month = 28/29 Feb).
     let mut day = date.day();
     loop {
-        if let Ok(serial) = date_to_serial_number(day, month, year) {
+        if let Some(serial) = serial_of(day, month, year) {
             return Some(f64::from(serial));
         }
         if day <= 28 {
@@ -481,12 +481,12 @@ mod tests {
         let s = detect(&[Src::Number { value: jan31, date: true }]);
         assert_eq!(values(&s, 1, 2), vec!["45689", "45690"]);
         // 15/01/2025 and 15/02/2025 → months.
-        let a = f64::from(date_to_serial_number(15, 1, 2025).unwrap());
-        let b = f64::from(date_to_serial_number(15, 2, 2025).unwrap());
+        let a = f64::from(serial_of(15, 1, 2025).unwrap());
+        let b = f64::from(serial_of(15, 2, 2025).unwrap());
         let s = detect(&[Src::Number { value: a, date: true }, Src::Number { value: b, date: true }]);
-        let expected = f64::from(date_to_serial_number(15, 3, 2025).unwrap());
+        let expected = f64::from(serial_of(15, 3, 2025).unwrap());
         assert_eq!(values(&s, 2, 1), vec![plain_number(expected)]);
-        assert_eq!(add_months(jan31, 1), Some(f64::from(date_to_serial_number(28, 2, 2025).unwrap())));
+        assert_eq!(add_months(jan31, 1), Some(f64::from(serial_of(28, 2, 2025).unwrap())));
         assert!(is_date_format("dd/mm/yyyy"));
         assert!(is_date_format("d \"de\" mmmm"));
         assert!(!is_date_format("#,##0.00 \"€\""));

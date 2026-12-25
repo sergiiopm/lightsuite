@@ -196,7 +196,7 @@ fn excel_made_chart_round_trips() {
     assert_eq!(back.series, expected.series);
     assert_eq!(back.legend, expected.legend);
     // IronCalc still reads the rewritten package.
-    load_from_xlsx_bytes(&edited, "libro", "en", "UTC").unwrap();
+    load_from_xlsx_bytes(&edited, "libro", "en", "UTC", "en").unwrap();
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! from other applications and small CSV imports; the editor has its own TS
 //! parser (`src/lib/locale.ts`) for typed input.
 
-use ironcalc_base::formatter::dates::date_to_serial_number;
+use super::io::serial_of;
 
 use super::display::is_error_code;
 
@@ -238,7 +238,7 @@ fn parse_date_time(text: &str) -> Option<Local> {
             year4(parts[2].parse::<i32>().ok()?, parts[2].len()),
         )
     };
-    let serial = date_to_serial_number(day, month, year).ok()?;
+    let serial = serial_of(day, month, year)?;
     let mut value = f64::from(serial);
     let mut fmt = "dd/mm/yyyy".to_string();
     if let Some(time) = time_part {
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn dates_and_times() {
-        let feb14 = f64::from(date_to_serial_number(14, 2, 2025).unwrap());
+        let feb14 = f64::from(serial_of(14, 2, 2025).unwrap());
         assert_eq!(number("14/02/2025"), (feb14, Some("dd/mm/yyyy".into())));
         assert_eq!(number("14/2/25"), (feb14, Some("dd/mm/yyyy".into())));
         assert_eq!(number("2025-02-14"), (feb14, Some("dd/mm/yyyy".into())));

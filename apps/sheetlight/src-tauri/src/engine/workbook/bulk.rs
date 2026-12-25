@@ -31,7 +31,7 @@ fn references(node: &Node, ok: &impl Fn(u32, (bool, i32), (bool, i32)) -> bool) 
     let one = |n: &Node| references(n, ok);
     let all = |nodes: &[Node]| nodes.iter().all(one);
     match node {
-        Node::BooleanKind(_) | Node::NumberKind(_) | Node::StringKind(_) | Node::ErrorKind(_) | Node::ArrayKind(_) | Node::EmptyArgKind | Node::DefinedNameKind(_) => true,
+        Node::BooleanKind(_) | Node::NumberKind(_) | Node::StringKind(_) | Node::ErrorKind(_) | Node::ArrayKind(_) | Node::EmptyArgKind | Node::DefinedNameKind { .. } => true,
         Node::ReferenceKind { sheet_index, absolute_row, absolute_column, row, column, .. } => ok(*sheet_index, (*absolute_row, *row), (*absolute_column, *column)),
         Node::RangeKind { sheet_index, absolute_row1, absolute_column1, row1, column1, absolute_row2, absolute_column2, row2, column2, .. } => {
             ok(*sheet_index, (*absolute_row1, *row1), (*absolute_column1, *column1)) && ok(*sheet_index, (*absolute_row2, *row2), (*absolute_column2, *column2))
@@ -65,10 +65,10 @@ fn with_cells(ws: &Worksheet, sheet_data: SheetData) -> Worksheet {
         comments: ws.comments.clone(),
         frozen_rows: ws.frozen_rows,
         frozen_columns: ws.frozen_columns,
-        views: ws.views.clone(),
         show_grid_lines: ws.show_grid_lines,
         conditional_formatting: ws.conditional_formatting.clone(),
         links: ws.links.clone(),
+        auto_filter: ws.auto_filter.clone(),
     }
 }
 
@@ -78,13 +78,13 @@ fn with_sheet(workbook: &Workbook, index: usize, sheet: Worksheet) -> Workbook {
     Workbook {
         shared_strings: workbook.shared_strings.clone(),
         defined_names: workbook.defined_names.clone(),
+        named_functions: workbook.named_functions.clone(),
         worksheets: workbook.worksheets.iter().enumerate().map(|(i, ws)| if i == index { sheet.take().unwrap_or_else(|| ws.clone()) } else { ws.clone() }).collect(),
         styles: workbook.styles.clone(),
         name: workbook.name.clone(),
         settings: workbook.settings.clone(),
         metadata: workbook.metadata.clone(),
         tables: workbook.tables.clone(),
-        views: workbook.views.clone(),
         theme: workbook.theme.clone(),
     }
 }
@@ -112,6 +112,8 @@ impl WorkbookBackend {
     /// Changes the model for another one, with what was known by its style numbers.
     pub(super) fn exchange(&mut self, other: &mut UserModel<'static>) {
         std::mem::swap(&mut self.um, other);
+        // The sheet on show is of the view, not of the workbook. It may be gone: then it is the first one.
+        let _ = self.um.set_selected_sheet(other.get_selected_sheet());
         self.xf_cache.borrow_mut().clear();
         self.styles.borrow_mut().forget_xf();
     }

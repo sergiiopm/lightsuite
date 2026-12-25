@@ -243,6 +243,7 @@ impl WorkbookBackend {
         }
         let mut backend = Self::from_model(model, extras);
         backend.different_results = different;
+        let _ = backend.um.set_selected_sheet(save::active_tab(pkg));
         for (index, file) in &original.auto_filters {
             let Some(ws) = backend.model().workbook.worksheets.get(*index) else { continue };
             let filter = backend.import_filter(ws, file);

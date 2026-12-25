@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::io::Cursor;
 
 use ironcalc::export::save_xlsx_to_writer;
-use ironcalc_base::types::{Cell, Workbook};
+use ironcalc_base::formatter::dates::{serial_to_date, ymd_to_serial};
+use ironcalc_base::types::{Cell, DateSystem, Workbook};
 use ironcalc_base::Model;
 
 use super::display::{parse_plain_number, RawValue};
@@ -38,7 +39,21 @@ fn empty_model(name: &str) -> EngineResult<Model<'static>> {
         .rename_sheet_by_index(0, FIRST_SHEET_NAME)
         .map_err(|e| EngineError::internal(format!("No se pudo crear el libro: {e}")))?;
     model.workbook.name = name.to_string();
+    model.workbook.settings.date_system = DATES;
     Ok(model)
+}
+
+/// How days are counted here: as Excel does.
+const DATES: DateSystem = DateSystem::Excel1900;
+
+/// The day of a whole number.
+pub(super) fn date_of(serial: i64) -> Option<chrono::NaiveDate> {
+    serial_to_date(serial, DATES).ok()
+}
+
+/// The number of a day that exists.
+pub(super) fn serial_of(day: u32, month: u32, year: i32) -> Option<i32> {
+    ymd_to_serial(day, month, year, DATES).ok().map(|serial| serial as i32)
 }
 
 /// A new, empty workbook with one sheet (`Hoja1`).
@@ -57,6 +72,7 @@ pub fn load_with(pkg: &Package, name: &str, dates_from_1904: bool, look: impl Fn
     let pkg = readable.as_ref().unwrap_or(pkg);
     let mut workbook = super::read::workbook(pkg, name)?;
     mark(&mut workbook.styles);
+    workbook.settings.date_system = DATES;
     if dates_from_1904 {
         move_dates(&mut workbook);
     }

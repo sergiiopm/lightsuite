@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use ironcalc::error::XlsxError;
-use ironcalc::import::load_from_xlsx_bytes;
+use ironcalc::import::load_from_xlsx_bytes_cached;
 use ironcalc_base::types::{Cell, FormulaValue, Workbook};
 
 use super::io::{parse_error, DEFAULT_TIMEZONE, MODEL_LOCALE};
@@ -44,7 +44,7 @@ pub(super) fn workbook(pkg: &Package, name: &str) -> EngineResult<Workbook> {
     if strings.is_some() {
         rest.insert(STRINGS, b"<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>".to_vec());
     }
-    let import = |bytes: &[u8]| load_from_xlsx_bytes(bytes, name, MODEL_LOCALE, DEFAULT_TIMEZONE).map_err(|e: XlsxError| parse_error(e.user_message()));
+    let import = |bytes: &[u8]| load_from_xlsx_bytes_cached(bytes, name, MODEL_LOCALE, DEFAULT_TIMEZONE).map_err(|e: XlsxError| parse_error(e.user_message()));
     let mut workbook = import(&pkg.write_replacing(&rest)?)?;
     // The importer may leave out a sheet that is damaged.
     if workbook.worksheets.len() != sheets.len() || workbook.worksheets.iter().zip(&sheets).any(|(ws, (name, _))| ws.name != *name) {
@@ -644,7 +644,7 @@ mod tests {
                 }
                 let Ok(pkg) = Package::read(&std::fs::read(&path).unwrap()) else { continue };
                 let pkg = crate::xlsx_package::patch::without_data_tables(&pkg).unwrap_or(pkg);
-                let alone = load_from_xlsx_bytes(&pkg.write_stored().unwrap(), "x", MODEL_LOCALE, DEFAULT_TIMEZONE);
+                let alone = load_from_xlsx_bytes_cached(&pkg.write_stored().unwrap(), "x", MODEL_LOCALE, DEFAULT_TIMEZONE);
                 let Ok(alone) = alone else {
                     assert!(workbook(&pkg, "x").is_err(), "{}", path.display());
                     continue;

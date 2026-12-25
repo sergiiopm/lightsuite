@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use ironcalc_base::expressions::utils::{column_to_number, number_to_column};
-use ironcalc_base::types::{Cell, Workbook};
+use ironcalc_base::types::{Cell, StoredFormula, Workbook};
 
 use crate::engine::types::{MAX_COLS, MAX_ROWS};
 use crate::xlsx_package::package::Package;
@@ -29,6 +29,7 @@ pub(super) fn fix(pkg: &Package, workbook: &mut Workbook) {
     for (index, id) in ids.into_iter().enumerate() {
         let constants = Constants::of(workbook, id);
         for formula in &mut workbook.worksheets[index].shared_formulas {
+            let StoredFormula::Valid(formula) = formula else { continue };
             if let Some(new) = constants.put_in(formula) {
                 *formula = new;
             }
@@ -67,13 +68,21 @@ fn cells_of_this_row(sheet: &str) -> Vec<(i32, i32)> {
     out
 }
 
+/// A formula in the notation the engine keeps, unless it could not be read.
+pub(super) fn text(formula: &StoredFormula) -> Option<&str> {
+    match formula {
+        StoredFormula::Valid(text) => Some(text),
+        StoredFormula::Invalid(_) => None,
+    }
+}
+
 fn relative_rows(sheet: &str, workbook: &mut Workbook, index: usize) {
     let cells = cells_of_this_row(sheet);
     let Some(ws) = workbook.worksheets.get_mut(index).filter(|_| !cells.is_empty()) else { return };
-    let mut known: HashMap<String, i32> = ws.shared_formulas.iter().enumerate().map(|(i, f)| (f.clone(), i as i32)).collect();
+    let mut known: HashMap<StoredFormula, i32> = ws.shared_formulas.iter().enumerate().map(|(i, f)| (f.clone(), i as i32)).collect();
     for (row, col) in cells {
         let Some(old) = ws.sheet_data.cell(row, col).and_then(|c| c.get_formula()) else { continue };
-        let Some(new) = ws.shared_formulas.get(old as usize).and_then(|f| relative_r1c1(f, row)) else { continue };
+        let Some(new) = ws.shared_formulas.get(old as usize).and_then(|f| relative_r1c1(text(f)?, row)).map(StoredFormula::Valid) else { continue };
         let formulas = &mut ws.shared_formulas;
         let at = *known.entry(new).or_insert_with_key(|new| {
             formulas.push(new.clone());

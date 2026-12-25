@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use ironcalc_base::expressions::parser::Node;
 use ironcalc_base::number_format::to_excel_precision;
+use ironcalc_base::DefinedNameEntry;
 use ironcalc_base::types::{ArrayKind, Cell, Link, Style};
 use ironcalc_base::UserModel;
 
@@ -228,7 +229,7 @@ impl WorkbookBackend {
     pub(crate) fn shift_names(&mut self, b: &mut Batch, sheet: SheetId, shift: Shift) -> EngineResult<()> {
         let mut fates = Fates::default();
         fates.insert(&self.worksheet(sheet)?.name, Fate { log: vec![shift], ..Fate::default() });
-        let names: Vec<(String, Option<u32>, String)> = {
+        let names: Vec<DefinedNameEntry> = {
             let model = self.model();
             model
                 .workbook
@@ -236,13 +237,13 @@ impl WorkbookBackend {
                 .iter()
                 .filter_map(|n| {
                     let scope = n.sheet_id.map(|id| self.sheet_index(id)).transpose().ok()?;
-                    Some((n.name.clone(), scope, fates.rewrite(&n.formula, &[])?))
+                    Some(DefinedNameEntry { name: n.name.clone(), scope, formula: fates.rewrite(&n.formula, &[])?, hidden: n.hidden, comment: n.comment.clone() })
                 })
                 .collect()
         };
-        for (name, scope, formula) in names {
+        for new in names {
             // The names of the file that the engine does not accept (print areas…) mean nothing to it.
-            let _ = self.ic(b, |um| um.update_defined_name(&name, scope, &name, scope, &formula));
+            let _ = self.ic(b, |um| um.update_defined_name(&new.name.clone(), new.scope, new));
         }
         Ok(())
     }

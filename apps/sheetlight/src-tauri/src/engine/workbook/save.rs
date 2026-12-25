@@ -23,7 +23,7 @@ use crate::xlsx_package::patch::sheet::{ChartChange, Filter, FilterColumn, NoteC
 use crate::xlsx_package::patch::structure::{self, SheetPlan};
 use crate::xlsx_package::patch::styles::StyleWriter;
 use crate::xlsx_package::patch::{self, SheetChanges, TableHeader, TableRename, WorkbookChanges};
-use crate::xlsx_package::{self, FileChart, FileFilter, OriginalPackage};
+use crate::xlsx_package::{self, xml, FileChart, FileFilter, OriginalPackage};
 
 /// Days between the two ways of counting dates.
 pub(crate) const DAYS_1904: f64 = 1462.0;
@@ -113,8 +113,7 @@ impl WorkbookBackend {
             }
             changes.sheets.push(sheet);
         }
-        let selected = |m: &Model<'_>| m.workbook.views.values().next().map_or(0, |v| v.sheet) as usize;
-        changes.active = Some(selected(self.model())).filter(|a| *a != selected(&baseline));
+        changes.active = Some(self.um.get_selected_sheet()).filter(|a| *a != active_tab(&pkg)).map(|a| a as usize);
         let Diff { styles, strings, .. } = diff;
         changes.styles = styles.finish();
         changes.strings = strings.added;
@@ -391,10 +390,17 @@ pub(super) fn file_results(workbook: &Workbook) -> HashMap<(usize, i32, i32), Va
     out
 }
 
+/// The sheet that the file opens on, by its place.
+pub(super) fn active_tab(pkg: &Package) -> u32 {
+    let text = pkg.view(&pkg.workbook_path());
+    let elements = text.as_deref().map(xml::elements).unwrap_or_default();
+    elements.iter().find(|e| e.local() == "workbookView").and_then(|v| v.attr("activeTab")?.parse().ok()).unwrap_or(0)
+}
+
 /// Whether something depends on the time or on chance.
 pub(super) fn changes_every_time(model: &Model<'_>) -> bool {
     const NAMES: [&str; 5] = ["TODAY(", "NOW(", "RAND(", "RANDBETWEEN(", "RANDARRAY("];
-    model.workbook.worksheets.iter().flat_map(|ws| &ws.shared_formulas).any(|f| NAMES.iter().any(|name| f.contains(name)))
+    model.workbook.worksheets.iter().flat_map(|ws| &ws.shared_formulas).filter_map(super::formulas::text).any(|f| NAMES.iter().any(|name| f.contains(name)))
 }
 
 /// How many formulas give something else here than what the file says, which Excel worked out.
@@ -514,7 +520,7 @@ impl Diff<'_> {
         };
         let text = |ws: &Worksheet, f: i32| ws.shared_formulas.get(f as usize).cloned();
         let node = self.now.parsed_formulas.get(sheet).and_then(|p| p.get(f as usize)).map(|p| p.0.clone());
-        let unreadable = matches!(node.as_deref(), Some(Node::ParseErrorKind { .. }) | None);
+        let unreadable = matches!(node.as_deref(), Some(Node::ParseErrorKind(_)) | None);
         if let Some((old_f, old_array)) = old_formula {
             let same = text(ws, f) == text(base, old_f) || unreadable;
             // The size of the block counts only for the formulas that choose it.
@@ -530,10 +536,10 @@ impl Diff<'_> {
         }
         let place = CellReferenceRC { sheet: ws.name.clone(), row: at.0, column: at.1 };
         let formula = match node.as_deref() {
-            Some(Node::ParseErrorKind { formula, .. }) => formula.clone(),
+            Some(Node::ParseErrorKind(error)) => error.formula.clone(),
             Some(node) if array.is_some() => to_excel_array_formula_string(node, &place),
             Some(node) => to_excel_string(node, &place),
-            None => text(ws, f).unwrap_or_default(),
+            None => text(ws, f).as_ref().and_then(super::formulas::text).unwrap_or_default().to_string(),
         };
         let block = array.map(|((width, height), dynamic)| {
             let (row, col) = ((at.0 - 1) as u32, (at.1 - 1) as u32);
