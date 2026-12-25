@@ -187,7 +187,7 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
       else if (!continuing && !forced && !(around && box.anchors.length) && box.notes.length === 0 && fitTop + box.fit + tail(box, room) <= available() + EPS) {
         accept(top + box.h, fitTop + box.fit);
       } else {
-        const result = placeText(box, resumed?.text, top, fitTop, limit, room, options.force && isFirst, isFirst, around);
+        const result = placeText(box, resumed?.text, top, fitTop, limit, room, options.force && isFirst, isFirst, around, top - lowered);
         if (result.line === null) {
           accept(result.bottom, result.fitBottom);
         } else if (result.placed) {
@@ -245,7 +245,7 @@ interface TextResult {
 
 function placeText(
   box: TextBox, cursor: TextCursor | undefined, top: number, fitTop: number, limit: number,
-  room: NoteRoom | null, force: boolean, atTop: boolean, around?: Around,
+  room: NoteRoom | null, force: boolean, atTop: boolean, around?: Around, objectsTop = top,
 ): TextResult {
   const lines = box.lines();
   const from = cursor?.line ?? 0;
@@ -259,13 +259,13 @@ function placeText(
   const bottomAt = (line: number) => (line === lines.length ? box.h : (lines[line - 1]?.bottom ?? 0)) - base;
   const fitAt = (line: number) => (line === lines.length ? box.fit : (lines[line - 1]?.fitBottom ?? 0)) - fitBase;
 
-  /** Lines whose object would not go in this frame: they wait for the next one, as in Word. */
+  /** Lines whose object would not go in this frame: they wait for the next one, as in Word. The objects stay when the text goes under them. */
   const waiting = new Set<number>();
   const banned = new Set<number>();
   for (const rel of around ? box.anchors : []) {
     const reach = around!.reach(box, rel, atTop);
     if (around!.banned.has(objectKey({ box, rel }))) banned.add(box.lineOf(rel - 1));
-    else if (reach !== null && top + reach > limit + EPS) waiting.add(box.lineOf(rel - 1));
+    else if (reach !== null && objectsTop + reach > limit + EPS) waiting.add(box.lineOf(rel - 1));
   }
 
   let line = from;

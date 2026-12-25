@@ -98,6 +98,12 @@ describe("drawings of kept objects", () => {
     expect(place).toEqual([0, 0, 1]);
   });
 
+  it("above and below the text, stays in the page where it fits when its paragraph has nothing else", async () => {
+    const xml = FLOATING.replace(EXTENT, '<wp:extent cx="3810000" cy="4762500"/>').replace('<wp:wrapSquare wrapText="bothSides"/>', "<wp:wrapTopAndBottom/>");
+    await open("content.doc(...content.lines(5), content.p([objects[0]]), ...content.lines(3))", [raw(xml)]);
+    expect(await page().evaluate(() => harness.layout.info.pageCount)).toBe(1);
+  });
+
   it("in a cell", async () => {
     await open("content.doc({type:'table',attrs:{grid:[6000]},content:[{type:'tableRow',content:[{type:'tableCell',content:[content.p([objects[0]])]}]}]}, content.p('x'))", [raw()]);
     expect(await boxes(`${TEXT} td`)).toEqual([DRAWN]);
