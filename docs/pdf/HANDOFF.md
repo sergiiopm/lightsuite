@@ -31,7 +31,7 @@ chosen a mockup **and** Doclight has delivered its beta 3. The thread of the sui
 | Research, engine | `docs/pdf/PDF.md` | in hand, agent "PDF: motor, prueba técnica y evidencia" |
 | Research, tools | `docs/pdf/TOOLS.md` | done. Moves into `PDF.md` when the engine is decided, with the sizes of the features |
 | Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | in hand, same agent |
-| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | in hand, agent "PDF: maquetas Página, Mesa y Receta". Stage 1 is the shared core and Página; the coordinator reviews it before Mesa and Receta |
+| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | in hand, agent "PDF: maquetas Página, Mesa y Receta". The shared core and Página are done and reviewed by the coordinator, with 14 corrections asked for. Mesa, Receta and `index.html` come next |
 | Names, marks and colors | `design/src/marks.js` and `marca.*` | done, to be placed in `index.html` |
 | Independent review | `docs/pdf/REVIEW.md` | waits for the others |
 
@@ -48,7 +48,9 @@ them and what has to be decided.
   mandatory. Interface in Spanish and English, following Windows.
 - **Licenses.** The suite is MIT. MuPDF and Ghostscript are AGPL and cannot be used.
 - **Passwords.** One is only taken off by who knows it. None is ever forced.
-- **Signed files.** Changing one breaks its signature, so the app warns before.
+- **Signed files.** Changing the pages of one, or reducing it, breaks its signature, so the app warns before and offers to save
+  a copy. The signed original is never written over without asking.
+- **Closing with changes asks**, as in the other apps.
 
 ## Lessons of the other apps
 
