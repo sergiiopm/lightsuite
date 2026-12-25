@@ -1,5 +1,14 @@
 # Sheetlight handoff
 
+**Now (26 December 2026, branch `feat/sheetlight-beta2`): S1 of REVIEW-BETA2.md is half done, and none of its code is committed.**
+- Rule: `engine/list.rs` (block, headers), `engine/workbook/lists.rs` (tables), `csv_store/query.rs`, sent by `engine_list_at`. Sort, filter and charts use it; the copies in `selection-ops.ts` and `charts/infer.ts` are gone.
+- Interface, also written: question before sorting part of the columns (`data-actions.ts`), notice about the header with a button (`Notices.tsx`, `app-controller.ts`).
+- Last runs: `cargo test --test lists` failed with 7 differences; `vitest run tests/shell tests/charts` 174 passed, 2 failed (`commands.test.ts`, new tests; look at the tests first). `tsc` has two unused helpers in `selection-ops.test.ts`.
+- Edited after that and neither compiled nor tested: capitals and the leading blank in `list.rs`; the guard in `tools/excel-qa/excelqa/excelapp.py`.
+- `tests/common/lists.xlsx` and `lists.json` are older than the cases in `excelqa/lists.py` (capitals, blanks, tables made after the loose cells). Make them again with `python -m excelqa.lists`.
+- To correct: with an empty active column, Excel sorts by the first column of the list (case "empty cell beside").
+- Next: those points, then the test that nothing outside the block changes (engine, and exe with the mouse), all the tests, a row in FINDINGS.md, commit. After it, "After S1" of the coordinator.
+
 Branch `feat/sheetlight-fidelity`, its own git worktree. Read this first, then
 `apps/sheetlight/CLAUDE.md`, `apps/sheetlight/docs/ARCHITECTURE.md` and
 `apps/sheetlight/docs/qa/FINDINGS.md`.
