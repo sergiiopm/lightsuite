@@ -13,7 +13,7 @@ A light word processor for Windows. It opens and saves `.docx`, `.md` and `.txt`
 | | |
 | --- | --- |
 | Tested in the real Windows app, by automatic tests | Opening, editing and saving, tracked changes, mail merge, the clipboard, PDF export, opening the print dialog, window controls, files changed or locked by other programs, and recovery after a crash |
-| Compared with Word | The pages of 51 documents, and the files that Doclight saves |
+| Compared with Word | The pages of 51 documents, and the files that Doclight saves. The last full comparison of those files was with 1.0.0-beta.2 |
 | Not tested | Installing, updating and uninstalling, "Open with", printing on paper, network and cloud folders, a full disk, and screen readers |
 
 There is no download of the beta yet. The [releases page](https://github.com/sergiiopm/doclight/releases) still has 0.2, which loses images, headers and comments when it saves a Word file.
@@ -32,6 +32,7 @@ A Word file is saved by changing only the parts you edited. What Doclight does n
 
 - It is compared with Word on a set of test files, not on every kind of document, and pages can break at different places.
 - It does not open old `.doc` files or files with a password.
+- Charts, SmartArt, embedded objects, WordArt, groups of shapes and images in old formats are not drawn. A grey box or a gap takes their place, also on paper and in a PDF, and Doclight says so before printing or exporting. They stay in the Word file.
 - Saving as `.md` or `.txt` leaves out the formatting those files cannot hold.
 - Fonts that Office downloads for itself, such as Aptos, are used only if Office has them on that PC. Without a font, the closest one is used, and pages can break elsewhere. When that happens in a Word file, a notice names the font.
 - Spelling uses the languages that Windows has installed.

@@ -21,7 +21,7 @@ npx tauri build --debug --no-bundle  builds in seconds, runs slower
   it lives beside Doclight. The publisher matters: Tauri would take "doclight" from the identifier, and share
   `HKCU\Software\doclight`. The spelling dictionary of Windows is the only thing they share.
 - `DOCLIGHT_EXE=<path>` runs every test of `tests/app` on another exe, except `native.mjs`, which needs its own page.
-  `beta.mjs` also wants `DOCLIGHT_EDITION="Doclight Beta 1.0.0-beta.2"`.
+  `beta.mjs` also wants `DOCLIGHT_EDITION="Doclight Beta 1.0.0-beta.3"`.
 - **Fonts of Office** (`src/office_fonts.rs`): the page asks by a number, which only a font found inside the folder has. On each
   request the file must still be there, not be a link, and still be a whole font. A cut font counts as missing, so the notice appears.
   One damaged inside is refused by the browser: the text goes in another font, and no notice says so.
