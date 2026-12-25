@@ -19,7 +19,7 @@ import type { TableAttrs } from "../schema/shapes";
 import { listLabelClass } from "../styles/classes";
 import { inkCss } from "../styles/colors";
 import { borderCss, decorationCss } from "../styles/declarations";
-import { fontRatioCss } from "../styles/fonts";
+import { fontFamilyCss, fontRatioCss } from "../styles/fonts";
 import { defaultRun, getResolver, type StyleResolver, type TableContext } from "../styles/resolve";
 import { pt } from "../units";
 import { BlockDecorations } from "./block-decorations";
@@ -96,31 +96,35 @@ const bordersKey = (borders: ParagraphProps["borders"]): string => {
  * font, so it is replaced where no visible text uses it.
  */
 function strutStyle(node: PmNode, resolver: StyleResolver): string {
-  let size = 0;
-  let font: string | undefined;
   if (node.childCount === 0) {
     const mark = node.attrs.markRun as RunProps | null;
-    if (!mark) return "";
-    size = mark.size ?? 0;
-    font = mark.font;
-  } else {
-    for (let index = 0; index < node.childCount; index += 1) {
-      const child = node.child(index);
-      if (child.type.name.startsWith("bookmark")) continue;
-      const own = child.marks.find((mark) => mark.type.name === "size")?.attrs.value as number | undefined;
-      if (!own) return "";
-      size = Math.max(size, own);
-    }
-    const base = resolver.style(resolver.paragraphStyleId(node.attrs)).run.size ?? defaultRun(resolver.sheet).size!;
-    if (size >= base) return "";
+    return strutCss(mark?.size, mark?.font);
   }
-  return (size ? `font-size:${pt(size / 2)};` : "") + (font ? `--dl-fr:${fontRatioCss(font)};` : "");
+  let size: number | undefined = 0;
+  let font: string | undefined;
+  let hasFont = true;
+  for (const child of node.children) {
+    if (child.type.name.startsWith("bookmark")) continue;
+    const value = (name: string, key: string) => child.marks.find((mark) => mark.type.name === name)?.attrs[key] as unknown;
+    const ownSize = value("size", "value") as number | undefined;
+    const ownFont = value("font", "name") as string | undefined;
+    size = ownSize && size !== undefined ? Math.max(size, ownSize) : undefined;
+    // Two fonts on one line share the baseline and make it higher, in Word too. The style's must not be a third one.
+    hasFont &&= Boolean(ownFont) && (!font || font === ownFont);
+    font = ownFont;
+    if (!size && !hasFont) return "";
+  }
+  const base = resolver.style(resolver.paragraphStyleId(node.attrs)).run.size ?? defaultRun(resolver.sheet).size!;
+  return strutCss(size && size < base ? size : undefined, hasFont ? font : undefined);
 }
+const strutCss = (size: number | undefined, font: string | undefined): string =>
+  (size ? `font-size:${pt(size / 2)};` : "") + (font ? `font-family:${fontFamilyCss(font)};--dl-fr:${fontRatioCss(font)};` : "");
 
 /** Label formatting that comes from the paragraph mark. */
-function labelStyle(markRun: RunProps | null): string {
-  if (!markRun) return "";
-  let css = "";
+function labelStyle(markRun: RunProps | null, styleFont: string): string {
+  // Not the one of the text, which the paragraph may have taken in `strutStyle`.
+  let css = `--dl-ln:${fontFamilyCss(markRun?.font ?? styleFont)};`;
+  if (!markRun) return css;
   if (markRun.bold !== undefined) css += `--dl-lw:${markRun.bold ? "bold" : "normal"};`;
   if (markRun.italic !== undefined) css += `--dl-li:${markRun.italic ? "italic" : "normal"};`;
   if (markRun.color) css += `--dl-lc:${inkCss(markRun.color, "var(--dl-auto-color,#000)")};`;
@@ -164,7 +168,7 @@ function paragraphInfo(node: PmNode, rel: number, resolver: StyleResolver): Para
     size: node.nodeSize,
     list,
     classes: decorationOverrides(node, resolver, inline, rel) ? "dl-nodeco" : "",
-    style: strutStyle(node, resolver) + (list ? labelStyle(attrs.markRun) : ""),
+    style: strutStyle(node, resolver) + (list ? labelStyle(attrs.markRun, resolver.style(styleId).run.font ?? defaultRun(resolver.sheet).font!) : ""),
     inline,
     styleId,
     contextual: (attrs.contextualSpacing ?? style.contextualSpacing ?? resolver.sheet.defaults.paragraph.contextualSpacing) === true,

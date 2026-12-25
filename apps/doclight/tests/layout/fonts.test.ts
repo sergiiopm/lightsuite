@@ -67,3 +67,19 @@ it("counts only the fonts of the text", async () => {
   expect(found).toEqual(expect.arrayContaining(["Mine italic", "Notes", "Titles bold"]));
   expect(found).not.toContain("Nobody");
 });
+
+it("gives a paragraph written in another font the lines of that font, and its number the font of the style", async () => {
+  const result = await page().evaluate(async () => {
+    const { content } = harness;
+    const text = "The harbour of Eastwick handles most of the freight. ".repeat(12).trim();
+    const written = (font: string | null) => ({ type: "paragraph", content: [{ type: "text", text, ...(font && { marks: [{ type: "font", attrs: { name: font } }] }) }] });
+    await harness.open(content.doc(written(null), written("Cambria"), written("Georgia")), content.plainParts());
+    return [...harness.view.dom.querySelectorAll("p")].map((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const lines = new Set([...range.getClientRects()].filter(({ width }) => width > 5).map(({ top }) => Math.round(top)));
+      return el.getBoundingClientRect().height / lines.size / Number.parseFloat(getComputedStyle(el).fontSize) / Number(getComputedStyle(el).getPropertyValue("--dl-lm"));
+    });
+  });
+  for (const [index, ratio] of [1.2207, 1.1724, 1.1362].entries()) expect(result[index]).toBeCloseTo(ratio, 2);
+});

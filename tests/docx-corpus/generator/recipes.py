@@ -985,6 +985,19 @@ def _(b):
     cloud_font_report(b, "Aptos Narrow", "Aptos", 11)
 
 
+@recipe("46-dropcaps-en", "en", "Drop caps of several sizes", "dropCap lineSpacing")
+def _(b):
+    normal = b.doc.Styles(NORMAL)
+    normal.ParagraphFormat.SpaceAfter = 8
+    normal.ParagraphFormat.LineSpacingRule, normal.ParagraphFormat.LineSpacing = 5, 12 * 278 / 240
+    b.p("Drop caps", H1)
+    for lines, spacing, font, before in ((3, None, None, 0), (2, None, "Georgia", 0), (4, 12 * 1.5, None, 6), (5, None, "Cambria", 12)):
+        b.p("The line above the drop cap has letters that go down, such as g, p and y.")
+        block = b.lorem(6, para={"SpaceBefore": before, **({"LineSpacing": spacing} if spacing else {})}, **({"Name": font} if font else {}))
+        cap = block.Paragraphs(1).DropCap
+        cap.Position, cap.LinesToDrop = 1, lines
+
+
 # Realistic ----------------------------------------------------------------------
 @recipe("50-contract-es", "es", "Contrato de prestación de servicios", "realistic multilevelList trackedInsert trackedDelete trackedRunFormat comments commentReplies header footer crossReference signatureTable twoAuthors", timeout=240)
 def _(b):

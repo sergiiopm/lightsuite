@@ -1,0 +1,22 @@
+{
+  "file": "46-dropcaps-en.docx",
+  "sha256": "cd46f6ca9b6e42c0965603bf1f334d8a1127a9ca8500410e6a1e2dd9124b83e1",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Drop caps"},
+    {"i": 1, "page": 1, "y": 120.0, "lines": [0], "text": "The line above the drop cap has letters"},
+    {"i": 2, "page": 1, "y": 143.25, "lines": [0], "text": "I"},
+    {"i": 3, "page": 1, "y": 143.25, "lines": [0, 99, 195, 290, 388], "text": "f conditions change, the schedule can be"},
+    {"i": 4, "page": 1, "y": 229.5, "lines": [0], "text": "The line above the drop cap has letters"},
+    {"i": 5, "page": 1, "y": 252.75, "lines": [0], "text": "T"},
+    {"i": 6, "page": 1, "y": 252.75, "lines": [0, 79, 166, 258, 350], "text": "he committee agreed to postpone the deci"},
+    {"i": 7, "page": 1, "y": 333.0, "lines": [0], "text": "The line above the drop cap has letters"},
+    {"i": 8, "page": 1, "y": 357.0, "lines": [0], "text": "T"},
+    {"i": 9, "page": 1, "y": 357.0, "lines": [0, 88, 178, 266, 350, 450], "text": "he committee agreed to postpone the deci"},
+    {"i": 10, "page": 1, "y": 486.0, "lines": [0], "text": "The line above the drop cap has letters"},
+    {"i": 11, "page": 1, "y": 513.0, "lines": [0], "text": "R"},
+    {"i": 12, "page": 1, "y": 513.0, "lines": [0, 85, 169, 258, 339, 424], "text": "esults from the second trial were consis"}
+  ]
+}

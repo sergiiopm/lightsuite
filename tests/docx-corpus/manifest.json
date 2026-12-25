@@ -780,6 +780,20 @@
       "committed": true
     },
     {
+      "name": "46-dropcaps-en",
+      "file": "files/46-dropcaps-en.docx",
+      "language": "en",
+      "title": "Drop caps of several sizes",
+      "features": [
+        "dropCap",
+        "lineSpacing"
+      ],
+      "pages": 1,
+      "bytes": 12419,
+      "sha256": "cd46f6ca9b6e42c0965603bf1f334d8a1127a9ca8500410e6a1e2dd9124b83e1",
+      "committed": true
+    },
+    {
       "name": "50-contract-es",
       "file": "files/50-contract-es.docx",
       "language": "es",
