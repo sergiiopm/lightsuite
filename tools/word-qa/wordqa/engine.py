@@ -114,6 +114,8 @@ def untouch(path: Path) -> int:
                 found += data.count(raw)
                 # With the mark at the end the engine had no trailing space to protect.
                 data = re.sub(rb"<w:(t|delText)>([^<]*\s)" + raw, rb'<w:\1 xml:space="preserve">\2', data)
+                if raw in data:  # a mark next to a picture had a run of its own
+                    data = re.sub(rb"<w:r(?: [^>]*)?>(?:<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t(?: [^>]*)?>" + raw + rb"</w:t></w:r>", b"", data, flags=re.S)
                 data = data.replace(raw, b"")
             package.writestr(name, data)
     return found
