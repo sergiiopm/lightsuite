@@ -43,6 +43,10 @@ the symbol, merge, object, find and crop panels open.
   of the section in the settings. A letter with several sections gives each one a `start` after the notes of the one before.
   Opened in Word with two letters of two sections, the notes are 1, 2, 3 in both.
 
+- **Captions of merged letters.** From the second letter, the first `SEQ` of each label gets `\r 1`. Updating the fields of file 25 in Word gives
+  1, 2, 3 in both letters. References and links already point to the bookmarks of their letter.
+- **Columns of different width.** Page setup keeps `columns.widths` unless the number of columns or the space changes.
+
 ## Not checked, and gaps
 - Of the findings above, only the 4 has been opened in Word again. The others have tests.
 - In a letter with several sections, Word prints the endnotes at the end of each section and not of the letter.

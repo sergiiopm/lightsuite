@@ -116,4 +116,18 @@ describe("letters", () => {
     const letter = [{ restart: "eachSect", start: 1 }, { restart: "eachSect", start: 3 }, { restart: "eachPage" }];
     expect(starts).toEqual([...letter, ...letter]);
   });
+
+  it("starts the captions again in each letter, with references to its own", () => {
+    const code = (instr: string): NodeJson => ({ type: "field", attrs: { kind: "other", instr }, content: [text("1")] });
+    const long = doc(p([
+      { type: "bookmarkStart", attrs: { id: "0", name: "_Ref1" } }, code(" SEQ Figura \\* ARABIC "), { type: "bookmarkEnd", attrs: { id: "0" } },
+      code("SEQ Figura \\* ARABIC"), code("SEQ Tabla"), code("SEQ Figura \\c"), code("SEQ Otra \\r 5"), code(" REF _Ref1 \\h "), code('HYPERLINK \\l "_Ref1"'), code('HYPERLINK "https://a.es" \\o "x"'),
+    ]));
+    const { body: all } = mergeAll({ body: long, parts: createParts() }, [find(0), find(1)], "es");
+    const codes = all.content!.map((node) => node.content!.filter((child) => child.type === "field").map((child) => child.attrs!.instr));
+    expect(codes).toEqual([
+      [" SEQ Figura \\* ARABIC ", "SEQ Figura \\* ARABIC", "SEQ Tabla", "SEQ Figura \\c", "SEQ Otra \\r 5", " REF _Ref1 \\h ", 'HYPERLINK \\l "_Ref1"', 'HYPERLINK "https://a.es" \\o "x"'],
+      [" SEQ Figura \\* ARABIC \\r 1 ", "SEQ Figura \\* ARABIC", "SEQ Tabla \\r 1 ", "SEQ Figura \\c", "SEQ Otra \\r 5", " REF _Ref1_2 \\h ", 'HYPERLINK \\l "_Ref1_2"', 'HYPERLINK "https://a.es" \\o "x"'],
+    ]);
+  });
 });

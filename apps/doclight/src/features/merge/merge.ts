@@ -36,6 +36,8 @@ interface Rename {
   inherited?(attrs: Record<string, unknown>): { numId: string; level: number } | null;
   bookmarkId?(id: string): string;
   bookmark?(name: string): string;
+  /** Code of the next caption number of a label. */
+  sequence?(label: string, instr: string): string;
 }
 const EMPTY = Symbol("empty");
 function convert(node: NodeJson, rename: Rename): NodeJson | typeof EMPTY {
@@ -54,7 +56,14 @@ function convert(node: NodeJson, rename: Rename): NodeJson | typeof EMPTY {
       patch.id = rename.bookmarkId?.(String(attrs.id)) ?? attrs.id;
       if (attrs.name) patch.name = rename.bookmark?.(String(attrs.name)) ?? attrs.name;
     }
-    if (node.type === "field" && rename.bookmark) patch.instr = String(attrs.instr).replace(/^(\s*(?:REF|PAGEREF|NOTEREF)\s+)([^\s\\]+)/i, (_whole, code: string, name: string) => code + rename.bookmark!(name));
+    if (node.type === "field" && (rename.bookmark || rename.sequence)) {
+      const instr = String(attrs.instr);
+      const { name, argument } = parseField(instr);
+      if (name === "SEQ") patch.instr = rename.sequence?.(argument.toLowerCase(), instr) ?? instr;
+      else if (rename.bookmark) {
+        patch.instr = instr.replace(/^(\s*(?:REF|PAGEREF|NOTEREF)\s+|\s*HYPERLINK\s.*?\\l\s+)("?)([^\s\\"]+)/i, (_whole, code: string, quote: string, target: string) => code + quote + rename.bookmark!(target));
+      }
+    }
     if (node.type === "paragraph" && rename.list) {
       const own = attrs.numbering as { numId: string; level: number } | null | undefined;
       const item = own ? (own.numId === NO_NUMBERING ? null : own) : rename.inherited?.(attrs) ?? null;
@@ -157,6 +166,7 @@ export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], lang
     const sections = new Map(order.map((id) => [id, index === finds.length - 1 && id === parts.finalSectionId ? id : `m${index}_${id}`]));
     const lists = new Map<string, string>();
     const marks = new Map<string, string>();
+    const started = new Set<string>();
     const rename: Rename = {
       find, language,
       section: (id) => sections.get(id) ?? id,
@@ -174,6 +184,12 @@ export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], lang
       // Names have forty characters at most.
       ...(index > 0 && {
         bookmark: (name: string) => `${name.slice(0, 39 - String(index + 1).length)}_${index + 1}`,
+        // Word counts captions along the whole document, so the first of each label starts again.
+        sequence(label: string, instr: string) {
+          if (started.has(label) || /\\c\b/i.test(instr)) return instr;
+          started.add(label);
+          return /\\r\s*\d/i.test(instr) ? instr : `${instr.trimEnd()} \\r 1 `;
+        },
         inherited: (attrs: Record<string, unknown>) => { const item = resolver.numberingOf(attrs); return isNumbered(item) ? item : null; },
         list(numId: string) {
           const list = parts.numbering.lists[numId];
