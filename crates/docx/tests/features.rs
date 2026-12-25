@@ -978,6 +978,30 @@ fn a_new_section_takes_what_the_model_does_not_know() {
 }
 
 #[test]
+fn page_borders_that_nobody_draws_are_told() {
+    let kinds = |style: &str| {
+        let border = format!(
+            "<w:pgBorders w:offsetFrom=\"page\"><w:top w:val=\"single\" w:sz=\"4\"/><w:left w:val=\"{style}\" w:sz=\"20\"/></w:pgBorders>"
+        );
+        open(&format!("<w:p/><w:sectPr>{border}<w:lnNumType w:countBy=\"5\"/></w:sectPr>"), &[])
+            .1
+            .preserved
+            .into_iter()
+            .map(|f| (f.kind, f.count))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kinds("apples"), [("pageBorder".to_string(), 1)]);
+    for line in ["double", "thinThickSmallGap", "dashSmallGap", "wave", "nil"] {
+        assert_eq!(kinds(line), [], "{line}");
+    }
+    let settings = |xml: &str| format!("<w:settings xmlns:w=\"{W}\">{xml}</w:settings>");
+    let read = |xml: &str| open("<w:p/>", &[("settings", "settings.xml", &settings(xml))]).1.parts.settings;
+    let around = read("<w:bordersDoNotSurroundHeader/>");
+    assert!(around.borders_skip_header && !around.borders_skip_footer);
+    assert!(!read("").borders_skip_header);
+}
+
+#[test]
 fn numbering_of_notes_in_the_settings() {
     let settings = format!("<w:settings xmlns:w=\"{W}\"><w:footnotePr><w:footnote w:id=\"-1\"/></w:footnotePr><w:compat/></w:settings>");
     let o = open("<w:p/>", &[("settings", "settings.xml", &settings)]);

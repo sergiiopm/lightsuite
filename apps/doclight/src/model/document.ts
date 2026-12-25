@@ -260,10 +260,13 @@ export interface Settings {
   /** For the sections that do not say theirs. */
   footnotes?: NoteNumbering;
   endnotes?: NoteNumbering;
+  /** Page borders measured from the text leave the header or the footer out. Read only. */
+  bordersSkipHeader?: boolean;
+  bordersSkipFooter?: boolean;
 }
 
 export interface PreservedFeature {
-  kind: "chart" | "smartArt" | "ole" | "macro" | "contentControl" | "signature" | "columns" | "watermark" | "drawing" | "oldImage" | "other";
+  kind: "chart" | "smartArt" | "ole" | "macro" | "contentControl" | "signature" | "columns" | "watermark" | "drawing" | "oldImage" | "pageBorder" | "other";
   count: number;
 }
 

@@ -794,6 +794,26 @@
       "committed": true
     },
     {
+      "name": "47-page-borders-line-numbers-en",
+      "file": "files/47-page-borders-line-numbers-en.docx",
+      "language": "en",
+      "title": "Page borders and line numbers",
+      "features": [
+        "pageBorders",
+        "lineNumbers",
+        "section",
+        "columns",
+        "footnotes",
+        "table",
+        "header",
+        "footer"
+      ],
+      "pages": 9,
+      "bytes": 17715,
+      "sha256": "1a5a9f8b2b55158fff7ef2c8656640c2331673fcf35eab9808a9c4cfb21ddf22",
+      "committed": true
+    },
+    {
       "name": "50-contract-es",
       "file": "files/50-contract-es.docx",
       "language": "es",

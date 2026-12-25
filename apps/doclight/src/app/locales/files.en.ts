@@ -54,6 +54,7 @@ export const en: typeof es = {
   ole: "{count} embedded object|{count} embedded objects",
   macro: "macros|macros",
   controls: "It has {count} content control. You can change its text here. Lists, dates and check boxes are changed in Word.|It has {count} content controls. You can change their text here. Lists, dates and check boxes are changed in Word.",
+  pageBorder: "It has a page border made of pictures. Doclight keeps it when saving, but doesn't show or print it.",
   watermark: "a watermark|a watermark",
   drawing: "{count} drawing|{count} drawings",
   oldImage: "{count} image in an old Word format|{count} images in an old Word format",

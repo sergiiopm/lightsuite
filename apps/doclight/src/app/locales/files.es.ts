@@ -52,6 +52,7 @@ export const es = {
   ole: "{count} objeto incrustado|{count} objetos incrustados",
   macro: "macros|macros",
   controls: "Tiene {count} control de contenido. Aquí puedes cambiar su texto. Las listas, las fechas y las casillas se cambian en Word.|Tiene {count} controles de contenido. Aquí puedes cambiar su texto. Las listas, las fechas y las casillas se cambian en Word.",
+  pageBorder: "Tiene un borde de página hecho con dibujos. Doclight lo conserva al guardar, pero no lo muestra ni lo imprime.",
   watermark: "una marca de agua|una marca de agua",
   drawing: "{count} dibujo|{count} dibujos",
   oldImage: "{count} imagen en un formato antiguo de Word|{count} imágenes en un formato antiguo de Word",

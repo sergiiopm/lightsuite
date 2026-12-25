@@ -358,6 +358,7 @@ impl Session {
         counts.insert("macro", names(|n| n.ends_with("vbaproject.bin")));
         counts.insert("signature", names(|n| n.starts_with("_xmlsignatures/") && n.ends_with(".xml") && !n.contains("_rels")));
         counts.insert("columns", o.parts.sections.values().filter(|s| s.columns.count > 1).count());
+        counts.insert("pageBorder", o.parts.sections.values().filter(|s| s.raw.as_deref().is_some_and(has_picture_border)).count());
         counts.into_iter().filter(|(_, n)| *n > 0).map(|(k, count)| PreservedFeature { kind: k.to_string(), count }).collect()
     }
 
@@ -403,6 +404,22 @@ impl<'a> Original<'a> {
     fn all_parts(&self) -> impl Iterator<Item = &Part<'a>> {
         std::iter::once(&self.body).chain(&self.stories).chain(&self.footnotes).chain(&self.endnotes).chain(&self.comments)
     }
+}
+
+/// The page borders that are lines. The other values of `w:ST_Border` are
+/// pictures, and so is what is not known.
+const LINE_BORDERS: &str =
+    " nil none single thick double dotted dashed dotDash dotDotDash triple wave doubleWave dashSmallGap dashDotStroked threeDEmboss threeDEngrave outset inset ";
+
+/// Whether a page border is made of pictures, which nothing here draws.
+fn has_picture_border(section: &str) -> bool {
+    let borders = section.split_once("pgBorders").and_then(|(_, rest)| rest.split_once("pgBorders"));
+    borders.is_some_and(|(borders, _)| {
+        borders.split(":val=\"").skip(1).filter_map(|rest| rest.split('"').next()).any(|style| {
+            let gap = style.ends_with("Gap") && (style.starts_with("thin") || style.starts_with("thick"));
+            !gap && !LINE_BORDERS.contains(&format!(" {style} "))
+        })
+    })
 }
 
 /// Removes the references to notes deleted from `parts`. Word refuses a file

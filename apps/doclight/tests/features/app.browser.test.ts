@@ -285,7 +285,7 @@ it("says what a document has and what can be done with it", async () => {
   const { page, app } = await openApp(session);
   await page.route("**/fixtures/controls.json", async (route) => {
     const blank = await (await route.fetch({ url: route.request().url().replace("controls", "blank") })).json();
-    await route.fulfill({ json: { ...blank, preserved: [{ kind: "contentControl", count: 4 }, { kind: "watermark", count: 3 }, { kind: "columns", count: 2 }] } });
+    await route.fulfill({ json: { ...blank, preserved: [{ kind: "contentControl", count: 4 }, { kind: "watermark", count: 3 }, { kind: "columns", count: 2 }, { kind: "pageBorder", count: 1 }] } });
   });
   await app.answer("controls.docx");
   await page.keyboard.press("Control+o");
@@ -293,6 +293,7 @@ it("says what a document has and what can be done with it", async () => {
   const notice = () => page.locator(".notice").allTextContents().then((all) => all.join());
   const text = await notice();
   expect(text).toMatch(/^Contiene una marca de agua\. Doclight lo conserva al guardar, pero no lo edita\. Tiene 4 controles de contenido\. Aquí puedes cambiar su texto\./);
+  expect(text).toContain("un borde de página hecho con dibujos. Doclight lo conserva al guardar, pero no lo muestra ni lo imprime.");
   // It takes its room from the page and leaves the keys in the text.
   const [page1, strip] = await Promise.all([page.locator(".canvas-documents").boundingBox(), page.locator(".notices").boundingBox()]);
   expect(page1!.y + page1!.height).toBeLessThanOrEqual(strip!.y);

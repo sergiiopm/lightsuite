@@ -77,15 +77,52 @@ export function firstBaseline(element: HTMLElement): { y: number; right: number;
     range.setEnd(node, 1);
     const rect = range.getBoundingClientRect();
     if (!rect.height) continue;
-    const style = getComputedStyle(node.parentElement!);
-    pen ??= document.createElement("canvas").getContext("2d");
-    if (!pen) return null;
-    pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = pen.measureText("x");
+    const ascent = ascentOf(node.parentElement!);
     range.selectNodeContents(element);
     const { left, right } = range.getBoundingClientRect();
-    return { y: rect.top + (rect.height * ascent) / (ascent + descent), left, right };
+    return { y: rect.top + rect.height * ascent, left, right };
   }
   return null;
+}
+
+/** Part of the height of the letters of an element that is above the baseline. */
+function ascentOf(element: Element): number {
+  const style = getComputedStyle(element);
+  pen ??= document.createElement("canvas").getContext("2d");
+  if (!pen) return 0.8;
+  pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = pen.measureText("x");
+  return ascent / (ascent + descent);
+}
+
+/** Client heights of the baselines of the lines of a paragraph, in reading order. */
+export function textBaselines(element: HTMLElement): number[] {
+  const lines: { top: number; bottom: number; height: number; y: number }[] = [];
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_ALL, (node) =>
+    node instanceof Element && node.classList.contains("dl-anchored") ? NodeFilter.FILTER_REJECT
+      : node.firstChild ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT);
+  const range = document.createRange();
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    range.selectNode(node);
+    let ascent: number | null = null;
+    for (const rect of range.getClientRects()) {
+      if (rect.height < 0.5) continue;
+      // What is not text sits on the baseline.
+      ascent ??= node instanceof Text || node instanceof HTMLBRElement ? ascentOf(node.parentElement!) : 1;
+      const y = rect.top + rect.height * ascent;
+      const middle = (rect.top + rect.bottom) / 2;
+      const line = lines.at(-1);
+      if (!line || middle > line.bottom || rect.bottom < line.top) {
+        lines.push({ top: rect.top, bottom: rect.bottom, height: rect.height, y });
+        continue;
+      }
+      line.top = Math.min(line.top, rect.top);
+      line.bottom = Math.max(line.bottom, rect.bottom);
+      // The tallest letters are the ones that are not raised.
+      if (rect.height > line.height) Object.assign(line, { height: rect.height, y });
+    }
+  }
+  return lines.map(({ y }) => y);
 }
 let pen: CanvasRenderingContext2D | null | undefined;

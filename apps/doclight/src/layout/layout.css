@@ -23,6 +23,12 @@
 .dl-table-repeat{position:absolute!important;overflow:hidden}
 .dl-table-repeat>table{margin:0!important;left:0!important;clip-path:none!important}
 .dl-edge{position:absolute;height:0}
+.dl-page-border{position:absolute;box-sizing:border-box}
+.dl-line-numbers{position:absolute;padding:0!important;margin:0!important;min-height:0!important;width:0!important;transform:none!important}
+/* The empty box makes the bottom of the line the baseline, and the line has no width, so the number ends at `left`. */
+.dl-line-number{position:absolute;width:0;height:40px;margin-top:-40px;line-height:0;white-space:nowrap;direction:rtl}
+.dl-line-number::before{content:"";display:inline-block;height:40px}
+.dl-line-number>span{unicode-bidi:isolate;direction:ltr}
 .dl-column-rule{position:absolute;width:0;border-left:.75px solid var(--dl-auto-color,#000)}
 
 .ProseMirror .dl-page-break.dl-break-mid,.ProseMirror .dl-column-break.dl-break-mid{display:block;height:0;overflow:hidden;line-height:0}

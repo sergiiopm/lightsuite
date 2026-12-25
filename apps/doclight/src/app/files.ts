@@ -49,11 +49,12 @@ function show(file: OpenedFile, title = file.name ? titleOf(file.name) : untitle
       actions: [{ label: t("files.saveAs"), run: () => void saveAs(target) }],
     });
   }
-  const kept = target.preserved.filter((feature) => !["columns", "contentControl"].includes(feature.kind) && feature.count > 0)
+  const kept = target.preserved.filter((feature) => !["columns", "contentControl", "pageBorder"].includes(feature.kind) && feature.count > 0)
     .map((feature) => translate(`files.${feature.kind}`, { count: feature.count }));
   const controls = target.preserved.find((feature) => feature.kind === "contentControl")?.count ?? 0;
+  const border = target.preserved.some((feature) => feature.kind === "pageBorder");
   const list = kept.length > 1 ? `${kept.slice(0, -1).join(", ")}${t("files.and")}${kept.at(-1)}` : kept[0];
-  const text = [list && t("files.preserved", { features: list }), controls && t("files.controls", { count: controls })].filter(Boolean).join(" ");
+  const text = [list && t("files.preserved", { features: list }), controls && t("files.controls", { count: controls }), border && t("files.pageBorder")].filter(Boolean).join(" ");
   if (text) notify({ document: key, tag: "preserved", lasting: true, text });
   target.editor.view.focus();
   return target;
