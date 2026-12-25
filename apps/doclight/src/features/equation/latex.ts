@@ -1,9 +1,9 @@
 /** LaTeX to the equation tree and back. The parser never fails: what it cannot read becomes text and one error. */
 import {
   ACCENTS, ACCENT_NAMES, ENDS_OPERAND, FROM_ALPHABET, FUNCTIONS, LIMIT_FUNCTIONS, MATRIX_FENCES, NAMES, NARY, NARY_NAMES, SYMBOLS,
-  isAlphabet, toAlphabet,
+  alphabetOf, toAlphabet,
 } from "./symbols";
-import type { MathItem, Row } from "./tree";
+import type { MathItem, Row, RunStyle } from "./tree";
 
 export interface LatexError {
   kind: "unknown" | "unclosed" | "unexpected";
@@ -27,7 +27,7 @@ function tokenize(source: string): Token[] {
   return tokens;
 }
 
-const run = (text: string, style?: "text" | "roman"): MathItem => (style ? { t: "run", text, style } : { t: "run", text });
+const run = (text: string, style?: RunStyle): MathItem => (style ? { t: "run", text, style } : { t: "run", text });
 const SPACES: Record<string, string> = { ",": "\u2009", ":": "\u205f", ";": "\u2004", " ": " ", quad: "\u2003", qquad: "\u2003\u2003", "!": "" };
 const ESCAPED = new Set(["{", "}", "%", "$", "&", "#", "_"]);
 const DELIMITERS: Record<string, string> = {
@@ -312,7 +312,8 @@ class Parser {
     if (SYMBOLS.has(name) && name !== "|") return run(SYMBOLS.get(name)!);
     if (name in SPACES) return SPACES[name] ? run(SPACES[name]) : null;
     if (ESCAPED.has(name)) return run(name);
-    if (isAlphabet(name)) return this.argument().map((item) => restyle(item, name));
+    const alphabet = alphabetOf(name);
+    if (alphabet) return this.argument().flatMap((item) => restyle(item, alphabet));
     if (ACCENTS[name]) return { t: "accent", chr: ACCENTS[name], e: this.argument() };
     switch (name) {
       case "frac": case "dfrac": case "tfrac": return { t: "frac", num: this.argument(), den: this.argument() };
@@ -358,10 +359,18 @@ class Parser {
   }
 }
 
-function restyle(item: MathItem, alphabet: string): MathItem {
-  if (item.t === "run") return { ...item, text: [...item.text].map((char) => toAlphabet(alphabet, char)).join("") };
-  if (item.t === "script") return { ...item, base: item.base.map((inner) => restyle(inner, alphabet)) };
-  return item;
+/** `\boldsymbol` also makes operators bold, the other alphabets only have letters. */
+function restyle(item: MathItem, alphabet: string): Row {
+  if (item.t === "run") {
+    const row: Row = [];
+    for (const char of item.text) {
+      const text = toAlphabet(alphabet, char);
+      push(row, { ...item, text, ...(alphabet === "boldsymbol" && !item.style && text === char && char.trim() && { style: "bold" as const }) });
+    }
+    return row;
+  }
+  if (item.t === "script") return [{ ...item, base: item.base.flatMap((inner) => restyle(inner, alphabet)) }];
+  return [item];
 }
 
 /** Neighbouring plain characters share a run, as Word writes them. */
@@ -392,16 +401,20 @@ function runLatex(text: string): string {
     if (SPACE_NAMES[char]) result += SPACE_NAMES[char];
     else if (char === "−") result += "-";
     else if (char === "·") result += "\\cdot ";
-    else if (styled) result += `\\${styled[0]}{${styled[1]}}`;
     else if (name) result += `\\${name} `;
+    else if (styled) result += `\\${styled[0]}{${NAMES.has(styled[1]) ? `\\${NAMES.get(styled[1])} ` : styled[1]}}`;
     else if (char === "‖") result += "\\|";
     else if ("{}%$&#_".includes(char)) result += `\\${char}`;
     else if (char === "\\") result += "\\backslash ";
     else result += char;
   }
-  return result.replace(/\\(math\w+)\{([^{}]+)\}(?:\\\1\{([^{}]+)\})+/g, (all, name: string) =>
-    `\\${name}{${[...all.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]).join("")}}`);
+  return joined(result);
 }
+
+/** Neighbouring letters of an alphabet share its command. */
+const joined = (latex: string): string =>
+  latex.replace(/\\(math\w+|boldsymbol)\{([^{}]+)\}(?:\\\1\{([^{}]+)\})+/g, (all, name: string) =>
+    `\\${name}{${[...all.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]).join("")}}`);
 
 const braces = (row: Row, raw: string[]) => `{${write(row, raw).trimEnd()}}`;
 /** One character or command needs no braces. */
@@ -416,7 +429,7 @@ function item(node: MathItem, raw: string[]): string {
     case "run":
       if (node.style === "text") return `\\text{${node.text.replace(/[{}%$&#_]/g, "\\$&")}}`;
       if (node.style === "roman") return FUNCTIONS.has(node.text) || LIMIT_FUNCTIONS.has(node.text) ? `\\${node.text} ` : `\\mathrm{${node.text}}`;
-      return runLatex(node.text);
+      return node.style === "bold" ? `\\boldsymbol{${runLatex(node.text)}}` : runLatex(node.text);
     case "frac":
       return `\\${node.kind === "lin" ? "sfrac" : node.kind === "noBar" ? "binom" : "frac"}${braces(node.num, raw)}${braces(node.den, raw)}`;
     case "script": {
@@ -477,13 +490,7 @@ const environment = (name: string, rows: Row[][], raw: string[]) =>
   `\\begin{${name}}${rows.map((cells) => cells.map((cell) => write(cell, raw).trimEnd()).join(" & ")).join(" \\\\ ")}\\end{${name}}`;
 
 function write(row: Row, raw: string[]): string {
-  let text = "";
-  for (const node of row) {
-    const next = item(node, raw);
-    // A command name must not run into a letter.
-    text += next;
-  }
-  return text;
+  return joined(row.map((node) => item(node, raw)).join(""));
 }
 
 export function toLatex(row: Row): { latex: string; raw: string[] } {

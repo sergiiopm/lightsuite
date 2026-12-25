@@ -42,7 +42,7 @@ const ALPHABETS: Record<string, Partial<Record<string, Alphabet>>> = {
 /** Letters that Unicode already had elsewhere, so the alphabets skip their place. */
 const ELSEWHERE: Record<number, string> = {
   0x1d49d: "ℬ", 0x1d4a0: "ℰ", 0x1d4a1: "ℱ", 0x1d4a3: "ℋ", 0x1d4a4: "ℐ", 0x1d4a7: "ℒ", 0x1d4a8: "ℳ", 0x1d4ad: "ℛ",
-  0x1d4ba: "ℯ", 0x1d4bc: "ℊ", 0x1d4c4: "ℴ", 0x1d506: "ℭ", 0x1d50b: "ℌ", 0x1d50c: "ℑ", 0x1d515: "ℜ", 0x1d51d: "ℨ",
+  0x1d4ba: "ℯ", 0x1d4bc: "ℊ", 0x1d4c1: "ℓ", 0x1d4c4: "ℴ", 0x1d506: "ℭ", 0x1d50b: "ℌ", 0x1d50c: "ℑ", 0x1d515: "ℜ", 0x1d51d: "ℨ",
   0x1d53a: "ℂ", 0x1d53f: "ℍ", 0x1d545: "ℕ", 0x1d547: "ℙ", 0x1d548: "ℚ", 0x1d549: "ℝ", 0x1d551: "ℤ",
 };
 const GREEK: Record<string, [upper: number, lower: number]> = { b: [0x1d6a8, 0x1d6c2], bi: [0x1d71c, 0x1d736] };

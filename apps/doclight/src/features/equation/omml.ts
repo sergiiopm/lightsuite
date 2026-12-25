@@ -1,5 +1,6 @@
 /** The equation tree to Office Math and back. */
-import type { MathItem, Row } from "./tree";
+import { ALPHABETS, FROM_ALPHABET, alphabetWith, toAlphabet } from "./symbols";
+import type { MathItem, Row, RunStyle } from "./tree";
 
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const FONT = '<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr>';
@@ -8,14 +9,38 @@ const val = (name: string, value: string) => `<m:${name} m:val="${escape(value)}
 const props = (name: string, content = "") => `<m:${name}Pr>${content}${CONTROL}</m:${name}Pr>`;
 const arg = (name: string, row: Row | undefined) => `<m:${name}>${(row ?? []).map(write).join("")}</m:${name}>`;
 
+const mathRun = (text: string, format = "") =>
+  `<m:r>${format && `<m:rPr>${format}</m:rPr>`}${FONT}<m:t xml:space="preserve">${escape(text)}</m:t></m:r>`;
+
+/**
+ * Letters of other alphabets are written as Word does, plain and with the alphabet as a property.
+ * When it saves, Word turns the characters into that, and forgets the bold ones.
+ */
+function writeRun(text: string, bold: boolean): string {
+  let [result, pending, alphabet] = ["", "", ""];
+  const flush = () => {
+    if (!pending) return;
+    const { scr, sty } = ALPHABETS[alphabet] ?? {};
+    result += mathRun(pending, sty ? (scr === "roman" ? "" : val("scr", scr)) + val("sty", sty) : "");
+    pending = "";
+  };
+  for (const char of text) {
+    const [name, plain] = FROM_ALPHABET.get(char) ?? [bold ? "boldsymbol" : "", char];
+    if (name !== alphabet) flush();
+    alphabet = name;
+    pending += plain;
+  }
+  flush();
+  return result;
+}
+
 const SUM_LIKE = /[∑∏∐⋃⋂⋁⋀]/u;
 
 function write(node: MathItem): string {
   switch (node.t) {
-    case "run": {
-      const style = node.style === "text" ? "<m:rPr><m:nor/></m:rPr>" : node.style === "roman" ? "<m:rPr><m:sty m:val=\"p\"/></m:rPr>" : "";
-      return `<m:r>${style}${FONT}<m:t xml:space="preserve">${escape(node.text)}</m:t></m:r>`;
-    }
+    case "run":
+      if (node.style === "text") return mathRun(node.text, "<m:nor/>");
+      return node.style === "roman" ? mathRun(node.text, val("sty", "p")) : writeRun(node.text, node.style === "bold");
     case "frac": return `<m:f>${props("f", node.kind ? val("type", node.kind) : "")}${arg("num", node.num)}${arg("den", node.den)}</m:f>`;
     case "script": {
       const name = node.sub && node.sup ? "sSubSup" : node.sub ? "sSub" : "sSup";
@@ -75,6 +100,21 @@ const inside = (element: Element, name: string): Row => readAll(childOf(element,
 /** Absent and empty differ: an empty limit is a box to fill. */
 const optional = (element: Element, name: string, hidden: string): Row | undefined => (isOn(property(element, hidden)) ? undefined : inside(element, name));
 
+/** The inverse of `writeRun`. Upright digits and operators look like any other. */
+function readRun(text: string, scr: string, sty: string): Row {
+  const alphabet = alphabetWith(scr, sty);
+  if (!alphabet) {
+    if (sty !== "p") return [{ t: "run", text }];
+    return text.split(/([A-Za-zΑ-Ωα-ω][A-Za-zΑ-Ωα-ω\d ]*)/u).flatMap((part, index): Row =>
+      (part ? [{ t: "run", text: part, ...(index % 2 && { style: "roman" as const }) }] : []));
+  }
+  return [...text].map((char): MathItem => {
+    const own = toAlphabet(alphabet, char);
+    const style: RunStyle | undefined = own === char && char.trim() && sty.startsWith("b") && !FROM_ALPHABET.has(char) ? "bold" : undefined;
+    return { t: "run", text: own, ...(style && { style }) };
+  });
+}
+
 function read(element: Element): Row {
   const e = () => inside(element, "e");
   switch (local(element)) {
@@ -85,11 +125,9 @@ function read(element: Element): Row {
     case "oMath": return readAll(element);
     case "r": {
       const text = childrenOf(element, "t").map((item) => item.textContent ?? "").join("");
-      const format = childOf(element, "rPr");
       if (!text) return [];
-      const style = childOf(format, "nor") ? "text" as const
-        : childOf(format, "sty")?.getAttribute("m:val") === "p" && /^[A-Za-z ]{2,}$/.test(text) ? "roman" as const : undefined;
-      return [style ? { t: "run", text, style } : { t: "run", text }];
+      if (childOf(childOf(element, "rPr"), "nor")) return [{ t: "run", text, style: "text" }];
+      return readRun(text, property(element, "scr") || "roman", property(element, "sty") || "i");
     }
     case "f": {
       const type = property(element, "type");

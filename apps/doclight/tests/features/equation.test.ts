@@ -14,7 +14,30 @@ const SAMPLES = [
   "\\sqrt[3]{x}+\\overline{AB}+\\vec{v}",
   "\\left\\lfloor \\frac{a}{b} \\right\\rfloor ",
   "\\binom{n}{k}", "\\mathbb{R}^n", "\\underbrace{a+b}_{\\text{dos sumas}}", "x_i^2",
+  "\\mathbf{xy1}+\\mathbf{\\alpha }", "\\mathbb{RCN1}", "\\mathcal{LFA}", "\\mathfrak{gC}", "\\ell +\\Re +\\Im ", "\\boldsymbol{x+y}=z",
+  "\\mathsf{A1}\\mathsfit{b}\\mathbfsf{C}\\mathbfsfit{d}\\mathtt{e2}\\mathbfcal{F}\\mathbffrak{g}", "\\mathrm{d}x+\\mathrm{kg}",
 ];
+
+const word = (text: string, format: string) => `<m:r><m:rPr>${format}</m:rPr><m:t>${text}</m:t></m:r>`;
+const scr = (name: string, sty = "p") => `<m:scr m:val="${name}"/><m:sty m:val="${sty}"/>`;
+
+describe("alphabets as Word stores them", () => {
+  it.each([
+    ["R", scr("double-struck"), "\\mathbb{R}"], ["LF", scr("script"), "\\mathcal{LF}"], ["g", scr("fraktur"), "\\mathfrak{g}"],
+    ["l", scr("script"), "\\ell"], ["R", scr("fraktur"), "\\Re"], ["I", scr("fraktur"), "\\Im"],
+    ["xy1", '<m:sty m:val="b"/>', "\\mathbf{xy1}"], ["x", '<m:sty m:val="bi"/>', "\\boldsymbol{x}"],
+    ["x+y", '<m:sty m:val="bi"/>', "\\boldsymbol{x+y}"], ["α", '<m:sty m:val="b"/>', "\\mathbf{\\alpha }"],
+    ["B", scr("script", "b"), "\\mathbfcal{B}"], ["B", scr("double-struck", "b"), "\\mathbb{B}"], ["a", '<m:scr m:val="sans-serif"/>', "\\mathsfit{a}"],
+    ["d", '<m:sty m:val="p"/>', "\\mathrm{d}"], ["2+", '<m:sty m:val="p"/>', "2+"], ["f", '<m:sty m:val="i"/>', "f"],
+  ])("%s with %s", (text, format, latex) => {
+    expect(toLatex(fromOmml(`<m:oMath>${word(text, format)}</m:oMath>`)).latex).toBe(latex);
+  });
+
+  it("writes plain letters and the alphabet as a property", () => {
+    const omml = toOmml(parseLatex("a\\mathbf{xy1}\\mathbb{R}").row, false).replace(/<w:rPr>.*?<\/w:rPr>| xml:space="preserve"/g, "");
+    expect(omml).toBe(`<m:oMath><m:r><m:t>a</m:t></m:r>${word("xy1", '<m:sty m:val="b"/>')}${word("R", scr("double-struck"))}</m:oMath>`);
+  });
+});
 
 describe("LaTeX", () => {
   it.each(SAMPLES)("%s survives the trip through Office Math", (source) => {

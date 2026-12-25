@@ -62,31 +62,72 @@ export const MATRIX_FENCES: Record<string, [string, string]> = {
 
 const HOLES: Record<string, Record<string, string>> = {
   mathbb: { C: "ℂ", H: "ℍ", N: "ℕ", P: "ℙ", Q: "ℚ", R: "ℝ", Z: "ℤ" },
-  mathcal: { B: "ℬ", E: "ℰ", F: "ℱ", H: "ℋ", I: "ℐ", L: "ℒ", M: "ℳ", R: "ℛ", e: "ℯ", g: "ℊ", o: "ℴ" },
+  mathcal: { B: "ℬ", E: "ℰ", F: "ℱ", H: "ℋ", I: "ℐ", L: "ℒ", M: "ℳ", R: "ℛ", e: "ℯ", g: "ℊ", l: "ℓ", o: "ℴ" },
   mathfrak: { C: "ℭ", H: "ℌ", I: "ℑ", R: "ℜ", Z: "ℨ" },
 };
-/** First code point of A, a and 0 in the mathematical alphabets. */
-const ALPHABETS: Record<string, [upper: number, lower: number, digit: number | null]> = {
-  mathbf: [0x1d400, 0x1d41a, 0x1d7ce], mathbb: [0x1d538, 0x1d552, 0x1d7d8], mathcal: [0x1d49c, 0x1d4b6, null], mathfrak: [0x1d504, 0x1d51e, null],
+interface Alphabet {
+  /** How Office Math says it, with plain letters: `m:scr` and `m:sty`. */
+  scr: string;
+  sty: "p" | "b" | "i" | "bi";
+  /** First code point of A and a, then of 0, Α and α when it has them. */
+  upper: number;
+  lower: number;
+  digit?: number;
+  greek?: [upper: number, lower: number];
+  /** The alphabet its digits come from. */
+  digits?: string;
+}
+export const ALPHABETS: Readonly<Record<string, Alphabet>> = {
+  mathbf: { scr: "roman", sty: "b", upper: 0x1d400, lower: 0x1d41a, digit: 0x1d7ce, greek: [0x1d6a8, 0x1d6c2] },
+  boldsymbol: { scr: "roman", sty: "bi", upper: 0x1d468, lower: 0x1d482, digits: "mathbf", greek: [0x1d71c, 0x1d736] },
+  mathbb: { scr: "double-struck", sty: "p", upper: 0x1d538, lower: 0x1d552, digit: 0x1d7d8 },
+  mathcal: { scr: "script", sty: "p", upper: 0x1d49c, lower: 0x1d4b6 },
+  mathbfcal: { scr: "script", sty: "b", upper: 0x1d4d0, lower: 0x1d4ea, digits: "mathbf" },
+  mathfrak: { scr: "fraktur", sty: "p", upper: 0x1d504, lower: 0x1d51e },
+  mathbffrak: { scr: "fraktur", sty: "b", upper: 0x1d56c, lower: 0x1d586, digits: "mathbf" },
+  mathsf: { scr: "sans-serif", sty: "p", upper: 0x1d5a0, lower: 0x1d5ba, digit: 0x1d7e2 },
+  mathsfit: { scr: "sans-serif", sty: "i", upper: 0x1d608, lower: 0x1d622, digits: "mathsf" },
+  mathbfsf: { scr: "sans-serif", sty: "b", upper: 0x1d5d4, lower: 0x1d5ee, digit: 0x1d7ec, greek: [0x1d756, 0x1d770] },
+  mathbfsfit: { scr: "sans-serif", sty: "bi", upper: 0x1d63c, lower: 0x1d656, digits: "mathbfsf", greek: [0x1d790, 0x1d7aa] },
+  mathtt: { scr: "monospace", sty: "p", upper: 0x1d670, lower: 0x1d68a, digit: 0x1d7f6 },
 };
-export const isAlphabet = (name: string): boolean => name in ALPHABETS;
+const ALPHABET_ALIASES: Record<string, string> = { bm: "boldsymbol", pmb: "boldsymbol", mathscr: "mathcal" };
+export const alphabetOf = (command: string): string | null => {
+  const name = ALPHABET_ALIASES[command] ?? command;
+  return Object.hasOwn(ALPHABETS, name) ? name : null;
+};
 
-/** Bold, blackboard, script and fraktur letters exist as characters, so they need no formatting. */
+/** The alphabet of a run with these properties. Only bold and sans-serif letters come in several styles. */
+export function alphabetWith(scr: string, sty: string): string | null {
+  const names = Object.keys(ALPHABETS).filter((name) => ALPHABETS[name].scr === scr);
+  const bold = sty === "b" || sty === "bi";
+  return names.find((name) => ALPHABETS[name].sty === sty)
+    ?? names.find((name) => scr !== "roman" && ALPHABETS[name].sty === (bold ? "b" : "p"))
+    ?? names.find((name) => ALPHABETS[name].sty === "p") ?? null;
+}
+
+/** A letter of another alphabet has its own character, and the tree keeps that one. */
 export function toAlphabet(name: string, char: string): string {
   const hole = HOLES[name]?.[char];
   if (hole) return hole;
-  const [upper, lower, digit] = ALPHABETS[name];
+  const { upper, lower, digit, greek, digits } = ALPHABETS[name];
   const code = char.charCodeAt(0);
   if (char >= "A" && char <= "Z") return String.fromCodePoint(upper + code - 65);
   if (char >= "a" && char <= "z") return String.fromCodePoint(lower + code - 97);
-  if (digit !== null && char >= "0" && char <= "9") return String.fromCodePoint(digit + code - 48);
+  if (char >= "0" && char <= "9") return digit ? String.fromCodePoint(digit + code - 48) : digits ? toAlphabet(digits, char) : char;
+  if (greek && char >= "Α" && char <= "Ω") return String.fromCodePoint(greek[0] + code - 0x391);
+  if (greek && char >= "α" && char <= "ω") return String.fromCodePoint(greek[1] + code - 0x3b1);
   return char;
 }
 
-export const FROM_ALPHABET: ReadonlyMap<string, [name: string, char: string]> = new Map(
-  Object.keys(ALPHABETS).flatMap((name) =>
-    [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"].flatMap((char): [string, [string, string]][] => {
+const PLAIN = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρςστυφχψω"];
+export const FROM_ALPHABET: ReadonlyMap<string, [name: string, char: string]> = (() => {
+  const map = new Map<string, [string, string]>();
+  for (const name of Object.keys(ALPHABETS)) {
+    for (const char of PLAIN) {
       const styled = toAlphabet(name, char);
-      return styled === char || (name === "mathfrak" && (char === "R" || char === "I")) ? [] : [[styled, [name, char]]];
-    })),
-);
+      if (styled !== char && !map.has(styled)) map.set(styled, [name, char]);
+    }
+  }
+  return map;
+})();
