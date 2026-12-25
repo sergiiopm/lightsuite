@@ -1,6 +1,6 @@
-import { EditorState, NodeSelection, TextSelection, type Command, type Transaction } from "prosemirror-state";
+import { AllSelection, EditorState, NodeSelection, Selection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { describe, expect, test } from "vitest";
-import { backspace, bold, del, deleteSlide, enter, listFromTyping, moveSlide, newSlide, pasteText, shiftLevel, tab, toggleList } from "~/script/commands";
+import { backspace, bold, breakLine, del, deleteSlide, enter, listFromTyping, moveSlide, newSlide, paste, pasteText, shiftLevel, tab, toggleList, typed } from "~/script/commands";
 import { parseText, toText } from "~/script/paste";
 import { newLineId, noteNode, pictureNode, runsOf, schema, slideNode, written } from "~/script/schema";
 
@@ -48,7 +48,7 @@ function after(state: EditorState, ...commands: Command[]): EditorState {
   state.doc.check();
   return state;
 }
-const type = (text: string): Command => (state, dispatch) => { dispatch?.(state.tr.insertText(text)); return true; };
+const type = (text: string): Command => (state, dispatch) => { dispatch?.(typed(state, text)); return true; };
 
 describe("keys of the script", () => {
   test.each<[string, string, string, Command[]]>([
@@ -70,8 +70,17 @@ describe("keys of the script", () => {
     ["does nothing at the start", "|One§Two", "|One§Two", [backspace]],
     ["delete brings the line below", "One\na|\nb", "One\na|b", [del]],
     ["and the slide below", "One\na|§Two\nb", "One\na|\nTwo\nb", [del]],
+    ["and from the notes", "One\n> n|§Two\nb", "One\nTwo\nb\n> n|", [del]],
     ["over slides", "O|ne\na§Tw|o\nb", "O|o\nb", [backspace]],
     ["typing over slides", "O|ne\na§Two\nb|b", "Ox|b", [type("x")]],
+    ["over a title and a note", "One\na§T|wo\nb\n> n|m§z", "One\na§T|\n> m§z", [backspace]],
+    ["from a note to the slide below", "One\n> n|m§Two\nb|c\nd", "One\n> n|§\nc\nd", [backspace]],
+    ["from a note to a title", "One\n> n|m§T|wo\nb", "One\n> n|§wo\nb", [backspace]],
+    ["from a note to a note", "One\n> n|m§Two\nb\n> a|c", "One\n> n|c", [backspace]],
+    ["over pictures", "One\na|b\n#\nc|d", "One\na|d", [backspace]],
+    ["whole slides leave an empty one", "|One\na§Two\nb|§z", "|§z", [backspace]],
+    ["a line break over a selection", "O|ne\na|b", "O/|b", [breakLine]],
+    ["a letter over a picture goes below", "One\n#|\na", "One\n#\nx|\na", [type("x")]],
     ["enter over a selection", "O|ne\na|b", "O\n|b", [enter]],
     ["enter over slides, twice", "O|ne\na§Two\nb|b", "O\n|b", [enter]],
     ["enter over the end of a slide", "One\na\n|b§Tw|\nz", "One\na§|\nz", [enter]],
@@ -94,6 +103,57 @@ describe("keys of the script", () => {
     ["and goes in a level in a list", "One\n- a|", "One\n- a|", [tab]],
     ["but not in a title", "One|", "One|", [tab]],
   ])("%s", (_name, before, expected, commands) => expect(say(after(script(before), ...commands))).toBe(expected));
+
+  test("a slide selected from its start is the one that goes", () => {
+    const state = script("|One\na§|Two\nb");
+    expect(after(state, backspace).doc.firstChild!.attrs.id).toBe(257);
+    expect(after(script("O|ne\na§|Two\nb"), backspace).doc.firstChild!.attrs.id).toBe(256);
+  });
+  test("everything selected leaves an empty slide", () => {
+    const state = script("One|\na\n#§Two\n> n");
+    expect(say(after(state.apply(state.tr.setSelection(new AllSelection(state.doc))), backspace))).toBe("|");
+    expect(say(after(state.apply(state.tr.setSelection(new AllSelection(state.doc))), type("x")))).toBe("x|");
+  });
+  test("no key loses a letter that was not selected, wherever it is", () => {
+    // The same numbers in every run.
+    let seed = 7;
+    const dice = (sides: number) => { seed = (seed * 48271) % 2147483647; return seed % sides; };
+    const letters = (state: EditorState) => state.doc.textBetween(0, state.doc.content.size);
+    const sorted = (text: string) => [...text.replace(/[\s>-]/g, "")].sort().join("");
+    const keys: Command[] = [enter, backspace, del, breakLine, tab, newSlide, toggleList("bullet"), shiftLevel(-1), moveSlide(1), bold];
+    let state = script("One|\na\n- bc\n#\n> n§Two§\n#\n#\nde\n> m\n> o§\n- x");
+    for (let step = 0; step < 6000; step += 1) {
+      const spots = [dice(state.doc.content.size + 1), dice(state.doc.content.size + 1)].sort((a, b) => a - b);
+      const [from, to] = spots.map((pos) => state.doc.resolve(pos));
+      const selection = dice(3) ? Selection.near(from, dice(2) ? 1 : -1) : TextSelection.between(from, to);
+      state = state.apply(state.tr.setSelection(selection));
+      const text = letters(state);
+      const isPicture = selection instanceof NodeSelection;
+      const [start, end] = isPicture ? [selection.to, selection.to] : [selection.from, selection.to];
+      const [head, rest] = [state.doc.textBetween(0, start), state.doc.textBetween(end, state.doc.content.size)];
+      if (dice(2)) {
+        const letter = String.fromCharCode(97 + dice(26));
+        state = after(state, type(letter));
+        expect(letters(state)).toBe(head + letter + rest);
+      } else if (dice(12) === 0) {
+        state = state.apply(pasteText(state, "P\n- q\n\nR\n> s")!);
+        state.doc.check();
+        expect(sorted(letters(state))).toBe(sorted(`${head}PqRs${rest}`));
+      } else {
+        const key = keys[dice(keys.length)];
+        const next = after(state, key);
+        const { $from, $to } = selection;
+        const cell = key === tab && $from.sameParent($to) && $from.parent.attrs.list === "none";
+        const wide = !selection.empty && !isPicture && ([enter, backspace, del, breakLine].includes(key) || cell);
+        expect(sorted(letters(next)), `step ${step}, key ${keys.indexOf(key)}`).toBe(sorted(wide ? head + rest : text));
+        state = next;
+      }
+      // It does not grow for ever.
+      if (state.doc.childCount > 14) state = after(state, deleteSlide);
+      if (!state.selection.empty || state.selection.$from.parent.inlineContent) continue;
+      throw new Error(`step ${step} left the caret nowhere`);
+    }
+  });
 
   test("splitting at the start leaves the number with the text", () => {
     const before = script("One\n|abc");
@@ -152,6 +212,25 @@ describe("text from outside", () => {
     const next = state.apply(pasteText(state, text)!);
     next.doc.check();
     expect(say(next)).toBe(expected);
+  });
+  const line = (text: string) => ({ text, list: "none" as const, level: 0 });
+  test("what was cut goes back where it was", () => {
+    const state = script("One\na|b§Two\nc|d\n> n");
+    const cut = after(state, backspace);
+    expect(say(cut)).toBe("One\na|d\n> n");
+    const next = cut.apply(paste(cut, { slides: [{ lines: [line("b")], notes: "" }, { title: [{ text: "Two" }], lines: [line("c")], notes: "" }], joins: [true, true] }, "b\n\nTwo\nc")!);
+    expect(say(next)).toBe("One\nab§Two\nc|d\n> n");
+  });
+  test("whole slides go after this one, or in its place if it is empty", () => {
+    const slides = [{ title: [{ text: "T" }], lines: [line("a")], notes: "n" }, { title: [], lines: [line("b")], notes: "" }];
+    const [full, bare] = [script("O|ne\nz§Two"), script("One§|")];
+    expect(say(full.apply(paste(full, { slides }, "")!))).toBe("One\nz§T\na\n> n§\nb|§Two");
+    expect(say(bare.apply(paste(bare, { slides }, "")!))).toBe("One§T\na\n> n§\nb|");
+  });
+  test("a word keeps its style, and its spaces", () => {
+    const state = script("One\na|b");
+    const next = state.apply(paste(state, { slides: [{ lines: [{ ...line("x"), runs: [{ text: "x", bold: true }] }], notes: "" }] }, " x ")!);
+    expect(written(next.doc.firstChild!).lines[0].runs).toEqual([{ text: "a" }, { text: " x ", bold: true }, { text: "b" }]);
   });
   test("nothing comes from nothing", () => expect(pasteText(script("One|"), " \n\n ")).toBeNull());
 });

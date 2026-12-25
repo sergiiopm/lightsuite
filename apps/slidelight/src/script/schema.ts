@@ -38,7 +38,7 @@ const { strong, em } = schema.marks;
 let lastLine = 2 ** 31;
 export const newLineId = (): number => (lastLine += 1);
 
-const inline = (runs: readonly Run[]): Node[] => runs.flatMap(({ text, bold, italic }) => {
+export const inline = (runs: readonly Run[]): Node[] => runs.flatMap(({ text, bold, italic }) => {
   const marks = [...(bold ? [strong.create()] : []), ...(italic ? [em.create()] : [])];
   return text.split("\v").flatMap((piece, index) => [...(index ? [br.create(null, null, marks)] : []), ...(piece ? [schema.text(piece, marks)] : [])]);
 });

@@ -164,12 +164,12 @@ export const failed = await run("pictures", {
   },
   async "cut and pasted in another slide it is the same one"(t) {
     await t.page.click(".pic >> nth=0");
-    await t.press("Control+x");
+    const cut = await t.clip("cut");
     await t.picturesAre("Plano|Imagen");
     await t.press("Control+End", "Control+Enter");
     await t.type("Vista desde la torre");
-    await t.press("Control+v");
-    await t.picturesAre("Plano|Imagen|La plaza vacía a las tres");
+    await t.clip("paste", cut);
+    await t.picturesAre("Plano|Imagen|La plaza vacía a las tres*");
     await t.lookIs("photo");
     await t.showsPictures(1);
     await t.shoot("grande");

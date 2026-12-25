@@ -12,7 +12,7 @@ import { notify } from "@/app/messages";
 import { editPicture } from "~/looks/open";
 import { APART, pictureIn } from "~/script/commands";
 import { ScriptEditor } from "~/script/editor";
-import { slideNode, written } from "~/script/schema";
+import { written } from "~/script/schema";
 import { isTooMuch, measure, prepare } from "~/stage/drawing";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
 import type { Changed, Edit, Picked, PictureInfo, ShapeInfo, SlideInfo } from "./model";
@@ -34,6 +34,9 @@ export type Drawing = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "
 export const sameShape = (a: Picked, b: Picked): boolean => a.id === b.id && a.nth === b.nth;
 /** Something half written outside the script: a text on the slide or the notes. */
 export interface Draft { commit(): void; close(): void; pending(): boolean }
+
+/** `joins`: it goes to the same entry of the history as the one before. */
+interface Step { doc: Node; joins: boolean; caret: string }
 
 /** Typing again before this goes to the same entry of the history. */
 const TOGETHER = 900;
@@ -73,15 +76,13 @@ export class Deck {
 
   // The script on its way to the engine.
   private sent: Node | null = null;
-  /** The script says something that the engine has not taken yet. */
-  private waiting = false;
+  /** What the script says that the engine has not taken yet: the text after each thing that is undone by itself. */
+  private steps: Step[] = [];
   /** Sending it is already in the queue. */
   private called = false;
-  private joins = false;
   /** The next letter starts an entry of the history. */
   private apart = true;
   private typedAt = 0;
-  private caretBefore: string | null = null;
   private lastSlide = 0;
   /** Pictures by their line, also of lines that went away and may be pasted again. */
   private byLine = new Map<number, PictureInfo>();
@@ -119,6 +120,9 @@ export class Deck {
   /** Never touched and never saved: opening a file takes its place. */
   get untouched(): boolean {
     return !this.view.path && !this.waiting && this.revision === this.first && !this.view.dirty;
+  }
+  private get waiting(): boolean {
+    return this.steps.length > 0;
   }
   get index(): number {
     return this.order.indexOf(this.current);
@@ -221,6 +225,8 @@ export class Deck {
         doc.forEach((node) => { if (!had.has(node)) newer.add(node.attrs.id as number); });
         this.script.take(changed.order, changed.slides, changed.caret, (id) => newer.has(id));
         if (!newer.size) this.sent = this.script.view.state.doc;
+        // What waits to be sent was written over the text before this answer.
+        if (this.steps.length) this.steps = [{ ...this.steps[0], doc: this.script.view.state.doc }];
       } else this.script.redraw();
       this.current = this.script.current;
       this.order = this.script.order;
@@ -242,11 +248,10 @@ export class Deck {
   private typed(transaction: Transaction, before: EditorState): void {
     const now = performance.now();
     const more = transaction.doc.childCount !== before.doc.childCount || transaction.getMeta("paste") || transaction.getMeta(APART) || pictureIn(before) !== null;
-    if (!this.waiting) {
-      this.joins = !this.apart && !more && now - this.typedAt < TOGETHER;
-      this.caretBefore = this.script!.caret(before);
-      this.waiting = true;
-    }
+    const joins = !this.apart && !more && now - this.typedAt < TOGETHER;
+    const last = this.steps.at(-1);
+    if (last && joins) last.doc = this.script!.view.state.doc;
+    else this.steps.push({ doc: this.script!.view.state.doc, joins, caret: this.script!.caret(before) });
     if (!this.called) {
       this.called = true;
       void this.run(() => this.send()).catch((error: unknown) => this.failed(error));
@@ -262,9 +267,10 @@ export class Deck {
   /** Inside the queue only. */
   private async send(): Promise<void> {
     this.called = false;
-    if (!this.script || !this.waiting) return;
-    this.waiting = false;
-    const { doc } = this.script.view.state;
+    for (let step = this.steps.shift(); step; step = this.steps.shift()) await this.sendStep(step);
+  }
+  private async sendStep(step: Step): Promise<void> {
+    const { doc } = step;
     const old = this.sent;
     const known = new Map(old?.children.map((node) => [node.attrs.id as number, node]));
     const slides = doc.children.filter((node) => known.get(node.attrs.id as number) !== node).map(written);
@@ -273,11 +279,11 @@ export class Deck {
     this.sent = doc;
     if (!slides.length && sameOrder) return;
     try {
-      this.take(await backend.edit(this.id, { type: "script", slides, ...(!sameOrder && { order }) }, this.joins, this.caretBefore, this.script.caret()), false);
+      this.take(await backend.edit(this.id, { type: "script", slides, ...(!sameOrder && { order }) }, step.joins, step.caret, this.steps[0]?.caret ?? this.script!.caret()), false);
     } catch (error) {
       // The engine is as it was. All of it goes again with the next letter, and before saving.
       this.sent = null;
-      this.waiting = true;
+      this.steps.unshift(step);
       throw error;
     }
   }
@@ -486,11 +492,3 @@ export class Deck {
     this.script?.destroy();
   }
 }
-
-/** For tests and the console: whether script and engine say the same. */
-export const agrees = (deck: Deck): boolean => !deck.script || deck.script.view.state.doc.children.every((node) => {
-  const info = deck.slides.get(node.attrs.id as number);
-  // A copied picture still says whose it is. The engine has it as one more.
-  const own = written(node);
-  return info !== undefined && slideNode(info).eq(slideNode({ ...own, lines: own.lines.map((item) => (item.picture === undefined ? item : { ...item, picture: item.id })) }));
-});

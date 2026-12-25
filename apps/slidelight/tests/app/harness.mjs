@@ -131,8 +131,15 @@ export function hands(t) {
   /** Every letter written on the live slide. */
   const slide = () => page.evaluate(() => [...(document.querySelector(".live .slide")?.shadowRoot.querySelectorAll(".p") ?? [])].map((p) => p.textContent.replaceAll("\u200b", "").replaceAll("\n", "/")).filter(Boolean).join("|"));
   const says = (read, expected) => until(async () => (await read()) === expected, `not what was expected: ${expected}`).catch(async (error) => { throw new Error(`${error.message}\nbut\n${await read()}`); });
+  /** On a clipboard of the page only: the one of Windows belongs to who uses the PC. Answers what is on it. */
+  const clip = (kind, types = {}) => page.evaluate(([event, given]) => {
+    const data = new DataTransfer();
+    for (const [name, text] of Object.entries(given)) data.setData(name, text);
+    (document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent(event, { clipboardData: data, bubbles: true, cancelable: true }));
+    return Object.fromEntries(data.types.map((name) => [name, data.getData(name)]));
+  }, [kind, types]);
   return {
-    ...t, press, type, command, script, slide,
+    ...t, press, type, command, script, slide, clip,
     scriptIs: (expected) => says(script, expected),
     slideIs: (expected) => says(slide, expected),
     look: () => page.evaluate(() => document.querySelector(".looks [aria-checked=true]")?.dataset.look ?? null),
