@@ -1,5 +1,15 @@
 # Drawing of Office objects
 
+**Where this stands (26 Dec 2026).** Done and in `main`: everything up to 60579ec.
+
+- Half done, **not committed**, in `crates/drawing/src/{charts,numbers,simpler}.rs` and `crates/docx/examples/objects.rs`: data table,
+  axis units, series of hidden cells, room of a legend placed by hand, small numbers. It builds and is measured against Word
+  (33 of 40 data tables, 7 of 12 axis units). No tests written or run, no clippy, and Slidelight's 2134 pages are dumped but not compared.
+- Next: compare those pages, write the tests, take `dataTable` and `displayUnits` out of the simpler kinds in the docs, commit, merge `main`.
+- Then: a small bitmap used as a fill shows as blocks in the PDF, because Chromium embeds it as it is (enlarge it smoothly in
+  `metafile.rs`). After it radar, bubble, stock and pie of pie; shadow of letters, outlined letters, bent WordArt; trend lines, error
+  bars, patterns, tiles; the language for Slidelight through `crates/pptx`; public documents not seen before.
+
 One crate, `crates/drawing`, draws shapes with their text, groups, SmartArt and charts for every application.
 How it is used is in [its README](../crates/drawing/README.md). Branch `feat/drawing-crate`.
 
