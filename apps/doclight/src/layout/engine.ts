@@ -93,6 +93,7 @@ export class LayoutEngine {
       lineGaps: (from, to) => this.lineGaps(from, to),
       hasTopGap: (pos) => this.set.find(pos, pos + 1, (spec) => (spec as LayoutSpec).top === true).some((d) => d.from === pos),
       floor: (value) => Math.floor(value * 64 * this.ratio + 0.001) / (64 * this.ratio),
+      hasShift: (from, to) => this.set.find(from, to, (spec) => (spec as LayoutSpec).key?.startsWith("shift|")).some((d) => d.from > from),
       hasGaps: (from, to) => this.set.find(from, to, (spec) => spec.dl === "gap").some((d) => d.from > from && d.to < to),
     });
     this.stories = new Stories(view.state.schema, () => this.attachHost(), () => this.rootClass(), () => 1, options.renderStory);
@@ -937,7 +938,7 @@ export class LayoutEngine {
   private lineGaps(from: number, to: number): LineGap[] {
     return this.set.find(from, to, (spec) => (spec as LayoutSpec).lineGap !== undefined)
       .filter((decoration) => decoration.from >= from && decoration.to <= to)
-      .map((decoration) => ({ pos: decoration.to, gap: specOf(decoration).lineGap! }));
+      .map((decoration) => ({ pos: decoration.to, gap: specOf(decoration).lineGap!, manual: !specOf(decoration).key.startsWith("line|") }));
   }
 
   private applyBreaks(first: number, last: number): void {

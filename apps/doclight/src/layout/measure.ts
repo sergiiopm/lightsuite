@@ -11,6 +11,8 @@ export interface LineGap {
   /** Position after the last character of the line above. */
   pos: number;
   gap: number;
+  /** The gap is inside a manual break, not under a line. */
+  manual: boolean;
 }
 
 export interface MeasureHost {
@@ -22,6 +24,8 @@ export interface MeasureHost {
   /** The block carries a spacer above it. */
   hasTopGap(pos: number): boolean;
   hasGaps(from: number, to: number): boolean;
+  /** Whether part of a paragraph is drawn in another column. */
+  hasShift(from: number, to: number): boolean;
   /** Down to what the browser can represent. */
   floor(value: number): number;
 }
@@ -226,12 +230,16 @@ export class Measurer {
 
   /** Client coordinates to a height inside the box, without the spacers above that point. */
   private reader(box: TextBox, el: HTMLElement): (y: number) => number {
+    // Lines moved to another column are out of order on screen.
+    if (this.host.hasShift(box.pos, box.pos + box.node.nodeSize)) this.enterNatural();
     const scale = this.host.scale();
     const { top } = el.getBoundingClientRect();
     if (this.natural) return (y) => (y - top) / scale;
-    const gaps = this.host.lineGaps(box.pos, box.pos + box.node.nodeSize).map(({ pos, gap }) => {
+    const gaps = this.host.lineGaps(box.pos, box.pos + box.node.nodeSize).map(({ pos, gap, manual }) => {
       const rect = this.host.view.coordsAtPos(pos, -1);
-      return { after: (rect.top + rect.bottom) / 2 + (gap * scale) / 2, gap };
+      // A manual break is as tall as its own gap; any other gap comes under the line of `pos`.
+      const top = manual ? rect.top : (rect.top + rect.bottom) / 2;
+      return { after: top + (gap * scale) / 2, gap };
     });
     return (y) => {
       let value = (y - top) / scale;
