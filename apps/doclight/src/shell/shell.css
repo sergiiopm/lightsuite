@@ -19,7 +19,7 @@ body {
 
 /* What the document takes from the theme. The interface has no accent, so it is ink. */
 :root {
-  --dl-accent: var(--ink); --dl-auto-color: var(--ink); --dl-change: var(--ins);
+  --dl-accent: var(--ink); --dl-auto-color: var(--ink); --dl-insertion: var(--ins); --dl-deletion: var(--del);
   --dl-comment: color-mix(in srgb, var(--note) 80%, transparent); --dl-comment-active: color-mix(in srgb, var(--note) 88%, var(--ink) 12%);
   --dl-find: var(--note); --dl-find-current: color-mix(in srgb, var(--note) 55%, var(--ink) 45%);
 }
@@ -146,13 +146,14 @@ body {
 /* Status */
 .status {
   grid-row: 4; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; border-top: 1px solid var(--hair);
-  color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: var(--ink-2); font-size: 12px; white-space: nowrap;
 }
 .status > div { display: flex; align-items: center; min-width: 0; }
 .status > div > button { height: 22px; padding: 0 8px; border: 0; background: none; color: inherit; font: inherit; border-radius: 5px; cursor: pointer; }
 .status > div > span { padding: 0 8px; }
 .status > div > button:is(:active, [aria-expanded="true"]) { background: var(--press); }
-.status-zoom { min-width: 50px; }
+/* Not in the whole bar: the font also gives the comma of 1,038 the width of a digit. */
+.status-zoom { min-width: 50px; font-variant-numeric: tabular-nums; }
 
 /* Palette. Opened from the keyboard all day long: it is just there. */
 .palette {
@@ -187,6 +188,6 @@ body {
 @media not ((hover: hover) and (pointer: fine)) { .tab[aria-selected="true"] .tab-end:not([data-dirty]) .tab-close { opacity: 1; } }
 
 .dl-print-root {
-  color-scheme: light; --paper: #fff; --ink: #000; --note: #e3e5e8; --ins: #0b6b4f; --del: #b3261e; --dl-paper: #fff; --dl-auto-color: #000; --dl-change: #0b6b4f;
+  color-scheme: light; --paper: #fff; --ink: #000; --note: #e3e5e8; --ins: #0b6b4f; --del: #b3261e; --dl-paper: #fff; --dl-auto-color: #000; --dl-insertion: #0b6b4f; --dl-deletion: #b3261e;
   --dl-comment: transparent; --dl-comment-active: transparent; --dl-find: transparent; --dl-find-current: transparent;
 }

@@ -36,6 +36,9 @@ function setTextLanguage(lang: string): void {
   editor.view.focus();
 }
 
+/** The keys stay in the text. */
+const keep = { onMouseDown: (event: MouseEvent) => event.preventDefault() };
+
 function PageButton() {
   const { page, pages, web } = useActive(({ layout }) => ({ page: layout.currentPage, pages: layout.pageCount, web: layout.mode === "web" }), { page: 1, pages: 1, web: false });
   if (web) return null;
@@ -62,7 +65,7 @@ function Words() {
   const words = useQuiet(({ editor }) => getDocumentCounts(editor.state).words, 0);
   const selected = useActive((_document, editor) => getSelectionCounts(editor.state)?.words ?? 0, 0);
   const text = selected ? t("shell.selectedWords", { selected: formatNumber(selected), count: words }) : t("shell.words", { count: words });
-  return getCommand("tools.wordCount") ? <button type="button" onClick={() => execute("tools.wordCount")}>{text}</button> : <span>{text}</span>;
+  return getCommand("tools.wordCount") ? <button type="button" {...keep} onClick={() => execute("tools.wordCount")}>{text}</button> : <span>{text}</span>;
 }
 
 function TextLanguage() {
@@ -86,7 +89,6 @@ export function StatusBar() {
   useSettings();
   const { zoom, view } = useStore(prefs);
   const saving = useStore(documents, ({ list, active }) => list.find((item) => item.key === active)?.saving ?? false);
-  const keep = { onMouseDown: (event: MouseEvent) => event.preventDefault() };
   return (
     <footer className="status">
       <div>

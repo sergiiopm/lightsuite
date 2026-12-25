@@ -4,6 +4,7 @@ import {
 } from "react";
 import { Icon } from "@/ui/Icon";
 import type { IconName } from "@/ui/icons";
+import { giveFocus } from "@/ui/focus";
 import { fromKeyboard } from "@/ui/input-mode";
 
 export type PopoverAnchor = RefObject<Element | null> | { x: number; y: number };
@@ -81,7 +82,7 @@ export function Popover({ open, onClose, anchor, align = "start", role = "dialog
     return () => {
       window.removeEventListener("resize", resized);
       if (before?.isConnected && (element.contains(document.activeElement) || document.activeElement === document.body)) {
-        before.focus({ preventScroll: true });
+        giveFocus(before);
       }
     };
     // The anchor is read when it opens.

@@ -9,7 +9,7 @@
 .fx-find div.fx-find-box { display: flex; align-items: center; margin-right: 4px; }
 .fx-find div.fx-find-box:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
 .fx-find-box input { flex: 1; min-width: 0; width: 0; height: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; outline: none; }
-.fx-find-box span { padding-left: 8px; font-size: 12px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fx-find-box span { padding-left: 8px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 .fx-find-box[data-error] span { color: var(--del); }
 .fx-find .ui-tool { min-width: 30px; padding: 0 5px; }
 .fx-find-glyph { font: 600 13px/1 var(--ui); min-width: 18px; text-align: center; }

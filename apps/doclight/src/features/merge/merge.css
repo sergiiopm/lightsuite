@@ -12,5 +12,5 @@
 .fx-fields button:active { background: var(--press); }
 .fx-record { display: flex; align-items: center; gap: 2px; }
 .fx-record .ui-check { flex: 1; }
-.fx-record output { font-variant-numeric: tabular-nums; min-width: 58px; text-align: center; }
+.fx-record output { min-width: 58px; text-align: center; }
 @media (hover: hover) and (pointer: fine) { .fx-fields button:hover { background: var(--hover); } }

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react"
 import "@/app/locales/common";
 import { t } from "@/app/i18n";
 import { IconButton } from "@/ui/Button";
+import { giveFocus } from "@/ui/focus";
 import { fromKeyboard } from "@/ui/input-mode";
 
 export interface DialogProps {
@@ -36,7 +37,7 @@ export function Dialog({ title, onClose, onSubmit, footer, width = 440, alert, c
     if (first instanceof HTMLInputElement && /text|number|search|url/.test(first.type)) first.select();
     return () => {
       dialog.close();
-      before?.focus({ preventScroll: true });
+      giveFocus(before);
     };
   }, []);
 
