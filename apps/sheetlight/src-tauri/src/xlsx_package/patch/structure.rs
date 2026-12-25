@@ -747,24 +747,25 @@ fn sheet(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
     Some(out)
 }
 
-/// A table part, or `None` when none of its cells is left.
-fn table(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
-    let elems = xml::elements(text);
-    let root = xml::root(&elems)?;
-    let range = root.attr("ref").and_then(|r| a1::parse_range(&r))?;
-    let number = |name: &str, default: u32| root.attr(name).and_then(|v| v.parse::<u32>().ok()).unwrap_or(default);
-    let (header, totals) = (number("headerRowCount", 1), number("totalsRowCount", 0));
-    let mut now = super::refs::shift_range(range, rewriter.own)?;
-    let kept = |row: u32| rewriter.position(Axis::Row, row).is_some();
-    let new_header = u32::from(header > 0 && kept(range.r0));
-    let new_totals = u32::from(totals > 0 && kept(range.r1));
-    // A table has at least one row of data.
-    now.r1 = now.r1.max(now.r0 + new_header + new_totals);
+/// Where a table is after inserting and deleting.
+pub struct TableShape {
+    pub range: crate::engine::types::CellRange,
+    pub header: bool,
+    pub totals: bool,
+    /// Which of the old columns stay, and where there are new ones.
+    pub columns: Vec<Option<usize>>,
+}
 
-    // Its columns: which of the old ones stay, and where there are new ones.
+pub fn table_shape(range: crate::engine::types::CellRange, header: bool, totals: bool, log: &[Shift]) -> Option<TableShape> {
+    let mut now = super::refs::shift_range(range, log)?;
+    let rows: Vec<Shift> = log.iter().filter(|s| s.axis == Axis::Row).copied().collect();
+    let kept = |row: u32| super::refs::shift_cell(row, 0, &rows).is_some();
+    let (header, totals) = (header && kept(range.r0), totals && kept(range.r1));
+    // A table has at least one row of data.
+    now.r1 = now.r1.max(now.r0 + u32::from(header) + u32::from(totals));
     let mut columns: Vec<Option<usize>> = (0..(range.c1 - range.c0 + 1) as usize).map(Some).collect();
     let mut first = range.c0;
-    for shift in rewriter.own.iter().filter(|s| s.axis == Axis::Col) {
+    for shift in log.iter().filter(|s| s.axis == Axis::Col) {
         let end = first + columns.len() as u32;
         if shift.insert {
             if shift.index <= first {
@@ -783,8 +784,31 @@ fn table(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
             first -= shift.count.min(first.saturating_sub(shift.index));
         }
     }
+    Some(TableShape { range: now, header, totals, columns })
+}
 
-    let new = rewriter.xml(text).unwrap_or_else(|| text.to_string());
+/// A table part, or `None` when none of its cells is left.
+fn table(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
+    let elems = xml::elements(text);
+    let root = xml::root(&elems)?;
+    let range = root.attr("ref").and_then(|r| a1::parse_range(&r))?;
+    let number = |name: &str, default: u32| root.attr(name).and_then(|v| v.parse::<u32>().ok()).unwrap_or(default);
+    let (header, totals) = (number("headerRowCount", 1), number("totalsRowCount", 0));
+    let TableShape { range: now, header: has_header, totals: has_totals, columns } = table_shape(range, header > 0, totals > 0, rewriter.own)?;
+    let (new_header, new_totals) = (u32::from(has_header), u32::from(has_totals));
+
+    let mut new = rewriter.xml(text).unwrap_or_else(|| text.to_string());
+    let calculated = |elems: &[xml::Elem<'_>]| elems.iter().filter(|e| e.local() == "calculatedColumnFormula").map(|e| (e.open_end, e.close_start)).collect::<Vec<_>>();
+    let (was, is) = (calculated(&elems), calculated(&xml::elements(&new)));
+    if !rewriter.own.is_empty() && was.len() == is.len() {
+        let before = (range.r0 + header, range.r1.saturating_sub(totals));
+        let mut formulas = Edits::default();
+        for ((from, to), (start, end)) in was.into_iter().zip(is) {
+            let formula = super::refs::move_calculated(&xml::unescape(&text[from..to]), before, now.r0 + new_header, rewriter.own, |f| rewriter.formula(f));
+            formulas.push(start, end, xml::escape(&formula).into_owned());
+        }
+        new = formulas.apply(&new);
+    }
     let elems = xml::elements(&new);
     let root = xml::root(&elems)?;
     let mut edits = Edits::default();

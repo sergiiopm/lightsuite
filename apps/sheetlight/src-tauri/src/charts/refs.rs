@@ -15,6 +15,8 @@ pub struct RefShift {
     /// 0-based first row/column inserted or deleted.
     pub index: u32,
     pub count: u32,
+    /// The first and the last row of data of a table that grows with this insertion.
+    pub table: Option<(u32, u32)>,
 }
 
 /// Splits a union `(A!$B$2:$B$5,A!$C$2)` into areas, honoring quoted sheet names.
@@ -139,6 +141,9 @@ fn format_endpoint(e: &Endpoint) -> String {
 fn shift_interval(a: u32, z: u32, shift: &RefShift) -> Option<(u32, u32)> {
     let (index, count) = (shift.index, shift.count);
     if shift.insert {
+        if shift.table == Some((a, z)) {
+            return Some((a, z.saturating_add(count)));
+        }
         let a2 = if a >= index { a.saturating_add(count) } else { a };
         let z2 = if z >= index { z.saturating_add(count) } else { z };
         return Some((a2, z2));
@@ -308,11 +313,11 @@ mod tests {
     use super::*;
 
     const fn rows(insert: bool, index: u32, count: u32) -> RefShift {
-        RefShift { rows: true, insert, index, count }
+        RefShift { rows: true, insert, index, count, table: None }
     }
 
     const fn cols(insert: bool, index: u32, count: u32) -> RefShift {
-        RefShift { rows: false, insert, index, count }
+        RefShift { rows: false, insert, index, count, table: None }
     }
 
     fn shift(f: &str, s: RefShift) -> String {
@@ -359,7 +364,7 @@ mod tests {
         assert_eq!(shift_ref("$B$2:$B$5", "Otra", "Hoja1", &rows(true, 0, 1)), None);
         assert_eq!(shift_ref("$B$2:$B$5", "Hoja1", "hoja1", &rows(true, 0, 1)).as_deref(), Some("$B$3:$B$6"));
         // Quoted names and unions.
-        assert_eq!(shift("'Mi hoja'!$A$1:$A$3", RefShift { rows: true, insert: true, index: 0, count: 1 }), "'Mi hoja'!$A$1:$A$3");
+        assert_eq!(shift("'Mi hoja'!$A$1:$A$3", RefShift { rows: true, insert: true, index: 0, count: 1, table: None }), "'Mi hoja'!$A$1:$A$3");
         assert_eq!(
             shift_ref("'Mi hoja'!$A$1:$A$3", "X", "Mi hoja", &rows(true, 0, 1)).as_deref(),
             Some("'Mi hoja'!$A$2:$A$4")

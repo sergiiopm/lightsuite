@@ -78,14 +78,18 @@ pub struct WorkbookChanges {
     pub recalculate: bool,
 }
 
-/// Header cells and column names of a table, which have to say the same.
+/// Header cells and column names of a table, which have to say the same, and its row of totals.
 #[derive(Debug, Clone)]
 pub struct TableHeader {
     pub part: String,
     pub name: String,
-    pub row: u32,
+    /// `None` for a table without headers.
+    pub row: Option<u32>,
+    pub totals: Option<u32>,
     pub first_col: u32,
     pub columns: Vec<String>,
+    /// The formulas of the calculated columns.
+    pub calculated: Vec<Option<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -94,9 +98,21 @@ pub struct TableRename {
     pub table: String,
     /// `(old, new)` column names.
     pub columns: Vec<(String, String)>,
+    /// What the total of a column says now, by its position.
+    pub totals: Vec<(usize, Total)>,
 }
 
-/// The tables of a sheet with a header row.
+/// The total of a column. Excel does not open a file where it is not what the cell holds.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Total {
+    Nothing,
+    Label(String),
+    /// `sum`, `average`… The formula of the cell is the one Excel would write for it.
+    Function(&'static str),
+    Formula(String, bool),
+}
+
+/// The tables of a sheet.
 pub fn table_headers(pkg: &Package, path: &str) -> Vec<TableHeader> {
     let mut out = Vec::new();
     for rel in pkg.rels(path).iter().filter(|r| r.rel_type.ends_with("/table") && !r.external) {
@@ -104,12 +120,17 @@ pub fn table_headers(pkg: &Package, path: &str) -> Vec<TableHeader> {
         let Some(text) = pkg.text(&part) else { continue };
         let elems = xml::elements(&text);
         let Some(root) = xml::root(&elems) else { continue };
-        if root.attr("headerRowCount").as_deref() == Some("0") {
-            continue;
-        }
+        let header = root.attr("headerRowCount").as_deref() != Some("0");
+        let totals = root.attr("totalsRowCount").is_some_and(|n| n != "0");
         let (Some(range), Some(name)) = (root.attr("ref").and_then(|r| a1::parse_range(&r)), root.attr("displayName")) else { continue };
         let columns = elems.iter().filter(|e| e.local() == "tableColumn").map(|e| unescape_name(&e.attr("name").unwrap_or_default())).collect();
-        out.push(TableHeader { part, name: name.into_owned(), row: range.r0, first_col: range.c0, columns });
+        let calculated = elems.iter().filter(|e| e.local() == "tableColumn").map(|e| {
+            let formula = xml::children(&elems, e).find(|c| c.local() == "calculatedColumnFormula")?;
+            // A formula of arrays is not the same one in each row.
+            formula.attr("array").is_none().then(|| format!("={}", xml::unescape(formula.inner(&text))))
+        });
+        let calculated = calculated.collect();
+        out.push(TableHeader { part, name: name.into_owned(), row: header.then_some(range.r0), totals: totals.then_some(range.r1), first_col: range.c0, columns, calculated });
     }
     out
 }
@@ -230,8 +251,13 @@ pub fn write(pkg: &mut Package, paths: &[String], changes: &WorkbookChanges) -> 
         }
     }
     for sheet in &changes.sheets {
-        for table in sheet.tables.iter().filter(|t| !t.columns.is_empty()) {
-            rename_columns(pkg, table);
+        for table in &sheet.tables {
+            if !table.totals.is_empty() {
+                set_totals(pkg, table);
+            }
+            if !table.columns.is_empty() {
+                rename_columns(pkg, table);
+            }
         }
     }
     write_workbook(pkg, &workbook, paths, changes, edits_formulas);
@@ -411,6 +437,42 @@ fn dynamic_metadata(pkg: &mut Package, ct: &mut ContentTypes, workbook: &str) ->
 }
 
 /// Changes the name of columns of a table where the table says it and in every formula.
+fn set_totals(pkg: &mut Package, table: &TableRename) {
+    let Some(text) = pkg.text(&table.part) else { return };
+    let elems = xml::elements(&text);
+    let mut edits = Edits::default();
+    for (index, e) in elems.iter().filter(|e| e.local() == "tableColumn").enumerate() {
+        let Some((_, total)) = table.totals.iter().find(|(i, _)| *i == index) else { continue };
+        let mut tag = text[e.start..e.open_end].to_string();
+        for name in ["totalsRowLabel", "totalsRowFunction"] {
+            tag = xml::remove_attr(&tag, name);
+        }
+        let mut formula = String::new();
+        match total {
+            Total::Nothing => {}
+            Total::Label(label) => tag = xml::set_attr(&tag, "totalsRowLabel", &escape_name(label)),
+            Total::Function(name) => tag = xml::set_attr(&tag, "totalsRowFunction", name),
+            Total::Formula(text, array) => {
+                tag = xml::set_attr(&tag, "totalsRowFunction", "custom");
+                let p = e.prefix().map(|p| format!("{p}:")).unwrap_or_default();
+                let array = if *array { r#" array="1""# } else { "" };
+                formula = format!("<{p}totalsRowFormula{array}>{}</{p}totalsRowFormula>", xml::escape(text));
+            }
+        }
+        // `calculatedColumnFormula`, `totalsRowFormula`, and then the rest.
+        let children: Vec<&xml::Elem<'_>> = xml::children(&elems, e).collect();
+        let part = |own: bool| -> String {
+            let kept = children.iter().filter(|c| c.local() != "totalsRowFormula" && (c.local() == "calculatedColumnFormula") == own);
+            kept.map(|c| c.text(&text)).collect()
+        };
+        let inner = format!("{}{formula}{}", part(true), part(false));
+        let open = tag.trim_end_matches('>').trim_end_matches('/').trim_end();
+        let new = if inner.is_empty() { format!("{open}/>") } else { format!("{open}>{inner}</{}>", e.name) };
+        edits.push(e.start, e.end, new);
+    }
+    pkg.set_text(&table.part, edits.apply(&text));
+}
+
 fn rename_columns(pkg: &mut Package, table: &TableRename) {
     let new_name = |old: &str| table.columns.iter().find(|(o, _)| o == old).map(|(_, n)| n.clone());
     if let Some(text) = pkg.text(&table.part) {

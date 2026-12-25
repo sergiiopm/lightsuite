@@ -22,7 +22,7 @@ use crate::xlsx_package::patch::cells::{CellChange, ColChange, Content, Formula,
 use crate::xlsx_package::patch::sheet::{ChartChange, Filter, FilterColumn, NoteChange};
 use crate::xlsx_package::patch::structure::{self, SheetPlan};
 use crate::xlsx_package::patch::styles::StyleWriter;
-use crate::xlsx_package::patch::{self, SheetChanges, TableHeader, TableRename, WorkbookChanges};
+use crate::xlsx_package::patch::{self, SheetChanges, refs::rewrite_tables, TableHeader, TableRename, Total, WorkbookChanges};
 use crate::xlsx_package::{self, FileChart, FileFilter, OriginalPackage};
 
 /// Days between the two ways of counting dates.
@@ -86,6 +86,7 @@ impl WorkbookBackend {
         let styles_text = pkg.text("xl/styles.xml").unwrap_or_default();
 
         let mut diff = Diff {
+            doc: self,
             now: self.model(),
             base: &baseline,
             dates_1904: original.dates_from_1904,
@@ -364,6 +365,7 @@ impl Strings {
 }
 
 struct Diff<'a> {
+    doc: &'a WorkbookBackend,
     now: &'a Model<'a>,
     base: &'a Model<'a>,
     dates_1904: bool,
@@ -540,6 +542,7 @@ impl Diff<'_> {
             (CellRange { r0: row, c0: col, r1: row + height.max(1) as u32 - 1, c1: col + width.max(1) as u32 - 1 }, dynamic)
         });
         let value = self.value(&value, cell.get_style(), None);
+        let formula = self.doc.with_tables(ws.sheet_id, (at.0 - 1) as u32, (at.1 - 1) as u32, &formula).unwrap_or(formula);
         Some(Content::Formula(Formula { text: formula.trim_start_matches('=').to_string(), array: block }, value))
     }
 
@@ -627,10 +630,54 @@ impl Diff<'_> {
         }
     }
 
+    /// The totals of a table that say something else now.
+    fn totals(&self, ws: &Worksheet, table: &TableHeader, out: &mut SheetChanges) -> Vec<(usize, Total)> {
+        let mut changed = Vec::new();
+        let Some(row) = table.totals else { return changed };
+        for (i, name) in table.columns.iter().enumerate() {
+            let col = table.first_col + i as u32;
+            let Some(change) = out.cells.get_mut(&(row, col)) else { continue };
+            let total = match &change.content {
+                None if change.remove => Total::Nothing,
+                None | Some(Content::Result(_)) => continue,
+                Some(Content::Constant(Value::Empty)) => Total::Nothing,
+                Some(Content::Constant(value)) => {
+                    let cell = ws.sheet_data.cell(ic_row(row), ic_col(col));
+                    match cell.as_deref().map(|c| raw_value(c, &self.now.workbook.shared_strings)) {
+                        Some(RawValue::Text(text)) => Total::Label(text.into_owned()),
+                        // A total is a text or a formula. Excel would turn the number into text, and
+                        // the formulas that add it up would leave it out.
+                        _ => {
+                            let text = match value {
+                                Value::Number(n) => n.to_string(),
+                                Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
+                                Value::Error(e) => e.clone(),
+                                _ => continue,
+                            };
+                            change.content = Some(Content::Formula(Formula { text: text.clone(), array: None }, value.clone()));
+                            Total::Formula(text, false)
+                        }
+                    }
+                }
+                Some(Content::Formula(formula, _)) => match total_function(&formula.text, &table.name, name) {
+                    Some(function) => Total::Function(function),
+                    None => Total::Formula(formula.text.clone(), formula.array.is_some()),
+                },
+            };
+            changed.push((i, total));
+        }
+        changed
+    }
+
     /// Excel repairs a file where the headers of a table do not say the names of its columns.
     fn tables(&mut self, ws: &Worksheet, base: &Worksheet, headers: &[TableHeader], out: &mut SheetChanges, doc: &WorkbookBackend) {
         for table in headers {
-            let row = ic_row(table.row);
+            let totals = self.totals(ws, table, out);
+            if !totals.is_empty() {
+                out.tables.push(TableRename { part: table.part.clone(), table: table.name.clone(), columns: Vec::new(), totals });
+            }
+            let Some(header_row) = table.row else { continue };
+            let row = ic_row(header_row);
             let mut names = table.columns.clone();
             let mut renamed = Vec::new();
             for (i, name) in table.columns.iter().enumerate() {
@@ -657,7 +704,7 @@ impl Diff<'_> {
                 let new = if taken(&wanted) { (2..).map(|n| format!("{wanted}{n}")).find(|c| !taken(c)).unwrap_or_default() } else { wanted };
                 if new != text || !is_text {
                     let value = Value::Shared(self.strings.index(&new, ic_col(col)));
-                    let change = out.cells.entry((table.row, col)).or_default();
+                    let change = out.cells.entry((header_row, col)).or_default();
                     change.remove = false;
                     change.content = Some(Content::Constant(value));
                 }
@@ -667,10 +714,37 @@ impl Diff<'_> {
                 }
             }
             if !renamed.is_empty() {
-                out.tables.push(TableRename { part: table.part.clone(), table: table.name.clone(), columns: renamed });
+                out.tables.push(TableRename { part: table.part.clone(), table: table.name.clone(), columns: renamed, totals: Vec::new() });
             }
         }
     }
+}
+
+/// The function of a total, when the formula is the one Excel writes for it.
+fn total_function(formula: &str, table: &str, column: &str) -> Option<&'static str> {
+    let rest = formula.strip_prefix("SUBTOTAL(")?.strip_suffix(')')?;
+    let (code, cells) = rest.split_once(',')?;
+    let mut group = None;
+    let whole = rewrite_tables(cells, |name, columns| {
+        group = name.eq_ignore_ascii_case(table).then(|| columns.to_string());
+        Some((String::new(), String::new()))
+    });
+    let asked = group?;
+    let name: String = asked.strip_prefix('[')?.strip_suffix(']')?.replace('\'', "");
+    if whole.as_deref() != Some("") || name.to_lowercase() != column.replace('\'', "").to_lowercase() {
+        return None;
+    }
+    Some(match code.trim() {
+        "101" => "average",
+        "102" => "countNums",
+        "103" => "count",
+        "104" => "max",
+        "105" => "min",
+        "107" => "stdDev",
+        "109" => "sum",
+        "110" => "var",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

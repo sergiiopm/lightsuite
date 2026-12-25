@@ -6,7 +6,7 @@
 //! undoing a deletion does not bring the formulas back. This module knows what every one of
 //! those cells must hold and puts it right after the operation, its undo and its redo.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use ironcalc_base::expressions::parser::Node;
 use ironcalc_base::number_format::to_excel_precision;
@@ -20,7 +20,7 @@ use crate::xlsx_package::patch::refs::{shift_cell, Fate, Fates};
 use crate::xlsx_package::patch::Shift;
 
 #[derive(Debug, Clone, PartialEq)]
-enum Held {
+pub(super) enum Held {
     Text(String),
     Number(f64),
     Formula(String),
@@ -30,21 +30,23 @@ enum Held {
 
 /// What a cell (1-based) must hold.
 #[derive(Debug, Clone)]
-struct Kept {
-    sheet: SheetId,
-    row: i32,
-    col: i32,
-    held: Held,
+pub(super) struct Kept {
+    pub sheet: SheetId,
+    pub row: i32,
+    pub col: i32,
+    pub held: Held,
 }
 
 /// How things must be before and after a structural operation.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Repair {
-    sheet: SheetId,
-    before: Vec<Kept>,
-    after: Vec<Kept>,
-    links_before: HashMap<(i32, i32), Link>,
-    links_after: HashMap<(i32, i32), Link>,
+    pub(super) sheet: SheetId,
+    pub(super) before: Vec<Kept>,
+    pub(super) after: Vec<Kept>,
+    pub(super) links_before: HashMap<(i32, i32), Link>,
+    pub(super) links_after: HashMap<(i32, i32), Link>,
+    /// It says nothing of the links.
+    pub(super) only_cells: bool,
 }
 
 /// Cells sent to the model at once.
@@ -156,7 +158,11 @@ impl WorkbookBackend {
         let index = self.sheet_index(repair.sheet)?;
         let current = &self.worksheet(repair.sheet)?.links;
         let mut link_changes: Vec<((i32, i32), Option<Link>)> = links.iter().filter(|(c, l)| current.get(*c) != Some(*l)).map(|(c, l)| (*c, Some(l.clone()))).collect();
-        link_changes.extend(current.keys().filter(|c| !links.contains_key(*c)).map(|c| (*c, None)));
+        if repair.only_cells {
+            link_changes.clear();
+        } else {
+            link_changes.extend(current.keys().filter(|c| !links.contains_key(*c)).map(|c| (*c, None)));
+        }
         if wrong.is_empty() && link_changes.is_empty() {
             return Ok(());
         }
@@ -248,7 +254,8 @@ impl WorkbookBackend {
     }
 
     /// New rows and columns look like the ones before them, as in Excel.
-    pub(crate) fn inherit_format(&mut self, b: &mut Batch, sheet: SheetId, axis: Axis, index: u32, count: u32) -> EngineResult<()> {
+    /// The first row of a table (`first_of`) looks like the one that was the first, not like the headers.
+    pub(crate) fn inherit_format(&mut self, b: &mut Batch, sheet: SheetId, axis: Axis, index: u32, count: u32, first_of: Option<&(CellRange, BTreeMap<u32, i32>)>) -> EngineResult<()> {
         let Some(from) = index.checked_sub(1) else { return Ok(()) };
         let sheet_index = self.sheet_index(sheet)?;
         let ws = self.worksheet(sheet)?;
@@ -265,7 +272,12 @@ impl WorkbookBackend {
             }
         };
         if axis == Axis::Row {
-            ws.sheet_data.cells_in_row(line).into_iter().for_each(|(c, cell)| add((c - 1) as u32, cell.get_style()));
+            let mut styles: BTreeMap<u32, i32> = ws.sheet_data.cells_in_row(line).into_iter().map(|(c, cell)| ((c - 1) as u32, cell.get_style())).collect();
+            if let Some((table, first)) = first_of {
+                styles.retain(|c, _| !(table.c0..=table.c1).contains(c));
+                styles.extend(first);
+            }
+            styles.into_iter().for_each(|(c, style)| add(c, style));
         } else {
             for row in ws.sheet_data.rows() {
                 if let Some(cell) = ws.sheet_data.cell(row, line) {

@@ -15,9 +15,16 @@ pub struct Shift {
     /// 0-based first row or column.
     pub index: u32,
     pub count: u32,
+    /// The rows of data of a table that grows with this insertion, at one of its edges. What refers
+    /// to all of them refers to the new ones too.
+    pub table: Option<CellRange>,
 }
 
 impl Shift {
+    pub fn new(axis: Axis, insert: bool, index: u32, count: u32) -> Shift {
+        Shift { axis, insert, index, count, table: None }
+    }
+
     /// New `(first, last)` of an inclusive interval; `None` when all of it was deleted.
     fn interval(&self, first: u32, last: u32, max: u32) -> Option<(u32, u32)> {
         let (index, count) = (self.index, self.count);
@@ -47,6 +54,9 @@ pub fn shift_range(range: CellRange, log: &[Shift]) -> Option<CellRange> {
         // A whole column has every row whatever is inserted, and a whole row every column.
         Axis::Row if r.r0 == 0 && r.r1 == MAX_ROWS - 1 => Some(r),
         Axis::Col if r.c0 == 0 && r.c1 == MAX_COLS - 1 => Some(r),
+        Axis::Row if shift.table.is_some_and(|t| (t.r0, t.r1) == (r.r0, r.r1) && t.c0 <= r.c0 && r.c1 <= t.c1) => {
+            Some(CellRange { r1: r.r1 + shift.count, ..r })
+        }
         Axis::Row => shift.interval(r.r0, r.r1, MAX_ROWS).map(|(r0, r1)| CellRange { r0, r1, ..r }),
         Axis::Col => shift.interval(r.c0, r.c1, MAX_COLS).map(|(c0, c1)| CellRange { c0, c1, ..r }),
     })
@@ -416,6 +426,18 @@ pub fn translate(formula: &str, rows: i64, cols: i64) -> String {
     rewrite(formula, |_, r| Rewrite::To(None, Some(Reference { first: moved(r.first), last: r.last.map(moved) }))).unwrap_or_else(|| formula.to_string())
 }
 
+/// The formula of a calculated column, which is said from the first row of data, once the rows have
+/// moved: `before` and `after` are the rows of data, and `rewrite` what happens to a formula.
+pub fn move_calculated(formula: &str, before: (u32, u32), after: u32, log: &[Shift], rewrite: impl Fn(&str) -> Option<String>) -> String {
+    let rows: Vec<Shift> = log.iter().filter(|s| s.axis == Axis::Row).copied().collect();
+    // Seen from a row that is still there.
+    let Some((row, now)) = (before.0..=before.1).find_map(|r| Some((r, shift_cell(r, 0, &rows)?.0))) else {
+        return rewrite(formula).unwrap_or_else(|| formula.to_string());
+    };
+    let seen = translate(formula, i64::from(row) - i64::from(before.0), 0);
+    translate(&rewrite(&seen).unwrap_or(seen), i64::from(after) - i64::from(now), 0)
+}
+
 /// What happened to one sheet of the original workbook.
 #[derive(Debug, Clone, Default)]
 pub struct Fate {
@@ -551,11 +573,11 @@ mod tests {
     use super::*;
 
     fn rows(insert: bool, index: u32, count: u32) -> Vec<Shift> {
-        vec![Shift { axis: Axis::Row, insert, index, count }]
+        vec![Shift::new(Axis::Row, insert, index, count)]
     }
 
     fn cols(insert: bool, index: u32, count: u32) -> Vec<Shift> {
-        vec![Shift { axis: Axis::Col, insert, index, count }]
+        vec![Shift::new(Axis::Col, insert, index, count)]
     }
 
     fn own(formula: &str, log: &[Shift]) -> String {

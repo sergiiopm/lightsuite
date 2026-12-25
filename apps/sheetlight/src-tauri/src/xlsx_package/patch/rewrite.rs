@@ -524,10 +524,10 @@ mod tests {
         Rewriter { own, fates: &Fates::default(), tables: &[] }.xml(text).unwrap_or_else(|| text.to_string())
     }
 
-    const ROW_3: Shift = Shift { axis: Axis::Row, insert: true, index: 2, count: 1 };
-    const NO_ROW_3: Shift = Shift { axis: Axis::Row, insert: false, index: 2, count: 1 };
-    const COL_B: Shift = Shift { axis: Axis::Col, insert: true, index: 1, count: 1 };
-    const NO_COL_B: Shift = Shift { axis: Axis::Col, insert: false, index: 1, count: 1 };
+    const ROW_3: Shift = Shift { axis: Axis::Row, insert: true, index: 2, count: 1, table: None };
+    const NO_ROW_3: Shift = Shift { axis: Axis::Row, insert: false, index: 2, count: 1, table: None };
+    const COL_B: Shift = Shift { axis: Axis::Col, insert: true, index: 1, count: 1, table: None };
+    const NO_COL_B: Shift = Shift { axis: Axis::Col, insert: false, index: 1, count: 1, table: None };
 
     #[test]
     fn a_formula_inside_another_element() {

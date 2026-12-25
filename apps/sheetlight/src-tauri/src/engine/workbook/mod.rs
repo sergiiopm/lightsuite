@@ -26,6 +26,7 @@ mod sheets;
 mod shift;
 mod sort;
 mod styles;
+mod tables;
 mod units;
 
 #[cfg(test)]
@@ -33,6 +34,7 @@ mod tests;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use ironcalc_base::expressions::types::Area;
 use ironcalc_base::types::{Style, Worksheet};
@@ -83,6 +85,8 @@ pub struct SheetExtra {
     pub file_charts: Vec<ChartId>,
     /// Charts edited by the user, not just moved along with the cells.
     pub edited_charts: BTreeSet<ChartId>,
+    /// The formulas written with tables. One counts only while its cell has the same formula.
+    pub named: Arc<tables::Named>,
     /// The CSV file the sheet comes from.
     pub csv: Option<crate::csv_store::Origin>,
 }
@@ -91,6 +95,7 @@ pub struct SheetExtra {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Meta {
     pub sheets: HashMap<SheetId, SheetExtra>,
+    pub tables: Arc<Vec<tables::Table>>,
 }
 
 /// Per-xf (IronCalc style index) info cached for rendering.
@@ -245,6 +250,7 @@ impl WorkbookBackend {
         }
         let mut backend = Self::from_model(model, extras);
         backend.different_results = different;
+        backend.read_tables(pkg);
         for (index, file) in &original.auto_filters {
             let Some(ws) = backend.model().workbook.worksheets.get(*index) else { continue };
             let filter = backend.import_filter(ws, file);

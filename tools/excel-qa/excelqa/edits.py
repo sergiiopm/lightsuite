@@ -90,6 +90,54 @@ def structure(kind: str, index: int, count: int):
     return edit
 
 
+# Tables with totals: sheet position, first row of data and row of the totals, counted from 0, and
+# a column with a total and the text to type in the new row.
+TOTALS = {"06-tables": (0, 1, 21, 3, "1000"), "31-table-totals": (0, 3, 33, 3, "1000")}
+
+
+def table_row(place: str):
+    """A record added at one edge of a table with totals, and filled in."""
+
+    def edit(name: str) -> Edit | None:
+        if name not in TOTALS:
+            return None
+        sheet, first, totals, column, text = TOTALS[name]
+        index = first if place == "first" else totals
+
+        def excel(app, wb):
+            ws = wb.Worksheets(sheet + 1)
+            ws.Rows(index + 1).Insert()
+            ws.Cells(index + 1, column + 1).Value2 = float(text)
+
+        cells = [{"row": index, "col": column, "input": text}]
+        insert = {"type": "insertRows", "sheet": f"#{sheet}", "index": index, "count": 1}
+        return [[insert], [{"type": "setCells", "sheet": f"#{sheet}", "cells": cells}]], excel
+
+    return edit
+
+
+def edit_totals(name: str) -> Edit | None:
+    """The totals of a table typed over: a text, a number, another formula and nothing."""
+    if name not in TOTALS:
+        return None
+    sheet, first, row, _, _ = TOTALS[name]
+    typed = ["Suma", "x", "5", f"=SUM(D{first + 1}:D{row})*2", f"=SUM(E{first + 1}:E{row})", ""]
+
+    def excel(app, wb):
+        ws = wb.Worksheets(sheet + 1)
+        for col, text in enumerate(typed):
+            cell = ws.Cells(row + 1, col + 1)
+            if text.startswith("="):
+                cell.Formula = text
+            elif text:
+                cell.Value2 = float(text) if text.isdigit() else text
+            else:
+                cell.ClearContents()
+
+    cells = [{"row": row, "col": col, "input": text} for col, text in enumerate(typed)]
+    return [[{"type": "setCells", "sheet": f"#{sheet}", "cells": cells}]], excel
+
+
 def edit_rename(name: str) -> Edit:
     def excel(app, wb):
         wb.Worksheets(1).Name = "Nombre nuevo"
@@ -163,6 +211,9 @@ EDITS = {
     "delete-row": structure("deleteRows", 2, 1),
     "insert-col": structure("insertCols", 1, 1),
     "delete-col": structure("deleteCols", 1, 1),
+    "table-first": table_row("first"),
+    "table-last": table_row("last"),
+    "totals": edit_totals,
     "sort": edit_sort,
     "rename": edit_rename,
     "duplicate": edit_duplicate,

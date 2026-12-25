@@ -167,7 +167,12 @@ impl WorkbookBackend {
                 value = new;
             }
             if value.contains("[@") {
-                value = super::formulas::long_this_row(&value, self.table_at(sheet_index, row, col).as_deref());
+                value = super::formulas::long_this_row(&value, self.table_at(sheet, row, col).as_deref());
+            }
+            // The engine knows the tables only as they were in the file.
+            let (r, c) = ((row - 1) as u32, (col - 1) as u32);
+            if let Some(cells) = self.without_tables(&value, &self.meta.tables, sheet, r) {
+                self.set_named(sheet, r, c, std::mem::replace(&mut value, cells).into());
             }
         }
         self.ic(b, |um| um.set_user_input(sheet_index, row, col, &value))?;
@@ -184,13 +189,10 @@ impl WorkbookBackend {
     }
 
     /// The table a cell is in.
-    fn table_at(&self, sheet_index: u32, row: i32, col: i32) -> Option<String> {
-        let workbook = &self.model().workbook;
-        let sheet = &workbook.worksheets.get(sheet_index as usize)?.name;
-        let holds = |reference: &str| {
-            crate::xlsx_package::a1::parse_range(reference).is_some_and(|r| (r.r0..=r.r1).contains(&((row - 1) as u32)) && (r.c0..=r.c1).contains(&((col - 1) as u32)))
-        };
-        workbook.tables.values().find(|t| t.sheet_name == *sheet && holds(&t.reference)).map(|t| t.name.clone())
+    fn table_at(&self, sheet: SheetId, row: i32, col: i32) -> Option<String> {
+        let (row, col) = ((row - 1) as u32, (col - 1) as u32);
+        let holds = |r: &CellRange| (r.r0..=r.r1).contains(&row) && (r.c0..=r.c1).contains(&col);
+        self.meta.tables.iter().find(|t| t.sheet == sheet && holds(&t.range)).map(|t| t.name.clone())
     }
 
     /// Writes an IronCalc-ready input (already shifted / quoted).
@@ -617,7 +619,14 @@ impl WorkbookBackend {
                 }
             }
         }
-        let shift = Shift { axis, insert, index, count };
+        let table = if insert && axis == Axis::Row { self.growing_table(sheet, index) } else { None };
+        let first_row = table.filter(|t| t.r0 == index).map(|t| {
+            let cells = self.worksheet(sheet).map(|ws| ws.sheet_data.cells_in_row(at)).unwrap_or_default();
+            let styles = cells.into_iter().map(|(c, cell)| ((c - 1) as u32, cell.get_style())).filter(|(c, _)| (t.c0..=t.c1).contains(c));
+            (t, styles.collect())
+        });
+        let shift = Shift { table, ..Shift::new(axis, insert, index, count) };
+        let (table_cells, tables, named) = self.plan_tables(sheet, shift)?;
         let moved = self.take_out(b, sheet, shift)?;
         let repair = self.plan_repair(sheet, shift)?;
         match (axis, insert) {
@@ -630,13 +639,24 @@ impl WorkbookBackend {
         b.repairs.push(repair);
         self.shift_names(b, sheet, shift)?;
         if insert {
-            self.inherit_format(b, sheet, axis, index, count)?;
+            self.inherit_format(b, sheet, axis, index, count, first_row.as_ref())?;
         }
         if let Some(moved) = moved {
             self.put_back(b, sheet, moved)?;
         }
-        self.shift_meta(sheet, axis, insert, index, count);
-        self.shift_chart_refs(b, sheet, axis, insert, index, count);
+        if let Some(repair) = table_cells {
+            self.repair(&repair, false)?;
+            b.repairs.push(repair);
+        }
+        self.shift_meta(sheet, shift);
+        self.meta.tables = tables;
+        for (id, formulas) in named {
+            self.extra_mut(id).named = formulas;
+        }
+        if insert && axis == Axis::Row {
+            self.fill_calculated(b, sheet, index, count)?;
+        }
+        self.shift_chart_refs(b, sheet, shift);
         let op = if insert { StructureOp::Insert } else { StructureOp::Delete };
         b.scope.structure.push((sheet, axis, op, index, count));
         b.data(sheet);
@@ -652,7 +672,8 @@ impl WorkbookBackend {
     }
 
     /// Moves comments, the autofilter and chart anchors with inserted/deleted rows or columns.
-    pub(crate) fn shift_meta(&mut self, sheet: SheetId, axis: Axis, insert: bool, index: u32, count: u32) {
+    pub(crate) fn shift_meta(&mut self, sheet: SheetId, whole: Shift) {
+        let Shift { axis, insert, index, count, .. } = whole;
         let shift = |pos: u32| -> Option<u32> {
             if pos < index {
                 Some(pos)
@@ -665,7 +686,7 @@ impl WorkbookBackend {
             }
         };
         let extra = self.extra_mut(sheet);
-        extra.log.push(Shift { axis, insert, index, count });
+        extra.log.push(whole);
         if let Some(csv) = extra.csv.as_mut() {
             csv.shift(axis, insert, index, count);
         }
@@ -763,11 +784,12 @@ impl WorkbookBackend {
 
     /// Rewrites chart series references (on every sheet) that point into rows or
     /// columns inserted/deleted on `sheet`; IronCalc only rewrites cell formulas.
-    fn shift_chart_refs(&mut self, b: &mut Batch, sheet: SheetId, axis: Axis, insert: bool, index: u32, count: u32) {
+    fn shift_chart_refs(&mut self, b: &mut Batch, sheet: SheetId, shift: Shift) {
+        let Shift { axis, insert, index, count, table } = shift;
         let names: std::collections::HashMap<SheetId, String> =
             self.model().workbook.worksheets.iter().map(|ws| (ws.sheet_id, ws.name.clone())).collect();
         let Some(target) = names.get(&sheet) else { return };
-        let shift = crate::charts::RefShift { rows: axis == Axis::Row, insert, index, count };
+        let shift = crate::charts::RefShift { rows: axis == Axis::Row, insert, index, count, table: table.map(|t| (t.r0, t.r1)) };
         for (id, extra) in self.meta.sheets.iter_mut() {
             let Some(own) = names.get(id) else { continue };
             for chart in &mut extra.charts {
