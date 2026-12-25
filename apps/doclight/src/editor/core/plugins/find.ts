@@ -2,6 +2,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import type { NodeJson } from "@/model/document";
 import { lockTest } from "../commands/locks";
 import { TRACK_MARKS } from "../track/rewrite";
 import { BlockDecorations, type DrawnBlock } from "./block-decorations";
@@ -12,7 +13,12 @@ export interface FindQuery {
   wholeWord?: boolean;
   regex?: boolean;
 }
-export interface FindMatch { from: number; to: number }
+export interface FindMatch {
+  from: number;
+  to: number;
+  /** In the text of a box or a drawing, whose place is this one. It is found and not replaced. */
+  isInside?: boolean;
+}
 
 export interface FindState {
   query: FindQuery | null;
@@ -50,14 +56,27 @@ function compile(query: FindQuery): Matcher {
 
 const isDeleted = (node: PmNode) => node.marks.some((mark) => mark.type.name === "deletion");
 
+/** The text that an object has inside: that of a box, or that of a drawing. */
+export function textInside({ type, attrs }: PmNode): string {
+  if (type.name === "rawInline") return String(attrs.text ?? "");
+  if (type.name !== "shape" || !attrs.textDoc) return "";
+  const letters = ({ text, content }: NodeJson): string => text ?? (content ?? []).map(letters).join("");
+  return (attrs.textDoc as NodeJson).content?.map(letters).join("\n") ?? "";
+}
+
 /** Matches in a paragraph, relative to its content. Marks, bookmarks and fields do not interrupt a match. */
 function matchParagraph(node: PmNode, matcher: Matcher): FindMatch[] {
   let text = "";
   /** Where each piece of `text` sits in the paragraph. */
   const pieces: { at: number; pos: number; length: number }[] = [];
+  const inside: FindMatch[] = [];
   node.descendants((child, pos) => {
     const value = child.isText ? child.text! : child.isLeaf ? child.type.spec.leafText?.(child) ?? (child.type.name.startsWith("bookmark") ? "" : "\uFFFC") : "";
     if (!value || isDeleted(child)) return;
+    if (value === "\uFFFC") {
+      matcher.pattern.lastIndex = 0;
+      for (const [match] of textInside(child).matchAll(matcher.pattern)) if (match) inside.push({ from: pos, to: pos + 1, isInside: true });
+    }
     pieces.push({ at: text.length, pos, length: value.length });
     text += value;
   });
@@ -76,7 +95,7 @@ function matchParagraph(node: PmNode, matcher: Matcher): FindMatch[] {
       found.push({ from: place(match.index, false), to: place(match.index + match[0].length, true) });
     }
   }
-  return found;
+  return inside.length ? [...found, ...inside].sort((a, b) => a.from - b.from) : found;
 }
 
 /** Matches in a top-level block, relative to its start. */
@@ -85,11 +104,11 @@ function matchBlock(block: PmNode, matcher: Matcher): FindMatch[] {
   if (!found) {
     found = [];
     if (block.isTextblock) {
-      for (const { from, to } of matchParagraph(block, matcher)) found.push({ from: from + 1, to: to + 1 });
+      for (const match of matchParagraph(block, matcher)) found.push({ ...match, from: match.from + 1, to: match.to + 1 });
     } else {
       block.descendants((node, pos) => {
         if (!node.isTextblock) return true;
-        for (const { from, to } of matchBlock(node, matcher)) found!.push({ from: pos + 1 + from, to: pos + 1 + to });
+        for (const match of matchBlock(node, matcher)) found!.push({ ...match, from: pos + 1 + match.from, to: pos + 1 + match.to });
         return false;
       });
     }
@@ -103,7 +122,7 @@ export function findMatches(doc: PmNode, query: FindQuery): FindMatch[] {
   const matcher = compile(query);
   const matches: FindMatch[] = [];
   doc.forEach((block, pos) => {
-    for (const { from, to } of matchBlock(block, matcher)) matches.push({ from: pos + from, to: pos + to });
+    for (const match of matchBlock(block, matcher)) matches.push({ ...match, from: pos + match.from, to: pos + match.to });
   });
   return matches;
 }
@@ -214,7 +233,7 @@ export function replaceCurrent(replacement: string): Command {
     const { matches, current, query } = getFind(state);
     const match = matches[current];
     if (!match || !query) return false;
-    if (lockTest(state.doc)(match.from, match.to)) return findNext()(state, dispatch);
+    if (match.isInside || lockTest(state.doc)(match.from, match.to)) return findNext()(state, dispatch);
     if (dispatch) {
       const { tr } = state;
       const text = replacementFor(state, query, match, replacement);
@@ -231,7 +250,7 @@ export function replaceAll(replacement: string): Command {
   return (state, dispatch) => {
     const { matches: all, query } = getFind(state);
     const isLocked = lockTest(state.doc);
-    const matches = all.filter(({ from, to }) => !isLocked(from, to));
+    const matches = all.filter(({ from, to, isInside }) => !isInside && !isLocked(from, to));
     if (!matches.length || !query) return false;
     if (dispatch) {
       const { tr } = state;

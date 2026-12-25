@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** Frames, drop caps and the objects of headers and footers. */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { parseFloating } from "@/layout/floating";
 import { parseFrame } from "@/layout/frames";
 import type { NodeJson } from "@/model/document";
@@ -27,6 +27,10 @@ describe("objects kept as XML", () => {
     });
     expect(parseFloating(`<mc:Choice><wp:inline/></mc:Choice>${WATERMARK}`)).toBeNull();
     expect(parseFloating("<w:object/>")).toBeNull();
+  });
+  it("reads a line, which has two ends and no size", () => {
+    const line = '<w:pict><v:line style="position:absolute;z-index:1" from="1in,20pt" to="0,20pt"><v:stroke/></v:line></w:pict>';
+    expect(parseFloating(line)).toMatchObject({ width: 96, height: 1, anchor: { hOffset: 0, vOffset: 254000, behind: false } });
   });
   it("reads frames", () => {
     expect(parseFrame('<w:framePr w:dropCap="drop" w:lines="4" w:hSpace="60" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>'))
@@ -111,7 +115,7 @@ const story = (paragraphs: NodeJson[], kind: "header" | "footer" = "header") => 
   const info = harness.layout.pageInfo(1)!;
   return {
     text: place(over.querySelector("p:not(.dl-story-frame)")), over: place(over), frame: place(over.querySelector(".dl-story-frame")),
-    object: place(sheet.querySelector(".dl-anchored")), drawn: sheet.querySelector(".dl-anchored svg text")?.textContent ?? null,
+    object: place(sheet.querySelector(".dl-anchored")), drawn: sheet.querySelector(".dl-anchored")?.shadowRoot?.querySelector("text")?.textContent ?? null,
     images: over.querySelectorAll("img").length, hidden: [...over.querySelectorAll(".dl-anchored")].every((el) => getComputedStyle(el).visibility === "hidden"),
     bodyTop: Math.round(info.bodyTop), printed: harness.layout.buildPrint().querySelectorAll(".dl-print-page > .dl-story-behind .dl-anchored").length,
   };
@@ -120,7 +124,11 @@ const para = (content: NodeJson[], attrs = {}): NodeJson => ({ type: "paragraph"
 const image = (anchor: Record<string, unknown> | null): NodeJson => ({ type: "image", attrs: { mediaId: "x", width: 952500, height: 1905000, anchor } });
 
 describe("objects of headers and footers", () => {
+  afterEach(() => page().evaluate(() => { harness.drawing = null; }));
   it("draws a watermark under the text without taking room", async () => {
+    await page().evaluate(() => {
+      harness.drawing = async () => ({ html: "<svg><text>DRAFT</text></svg>", width: 400, height: 100, lacks: [] });
+    });
     const found = await story([para([{ type: "rawInline", attrs: { xml: WATERMARK, label: "textBox", text: "" } }, { type: "text", text: "Head" }])]);
     expect(found.bodyTop).toBe(94);
     expect(found.drawn).toBe("DRAFT");

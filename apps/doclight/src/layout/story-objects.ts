@@ -2,7 +2,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { exclusionElement, exclusionFor, objectArea, type AnchorAttrs, type Area } from "./anchors";
 import type { Box } from "./boxes";
-import { floatingOf, watermark } from "./floating";
+import { floatingOf } from "./floating";
 import { frameOf } from "./frames";
 import { PX_PER_TWIP, type PageGeometry, type StoryKind } from "./geometry";
 import type { PageLayout } from "./paginate";
@@ -19,10 +19,6 @@ export function markObject(element: HTMLElement, node: PmNode): void {
   element.dataset.float = JSON.stringify(floating satisfies Mark);
   if (node.type.name !== "rawInline") return;
   Object.assign(element.style, { width: `${floating.width}px`, height: `${floating.height}px`, maxWidth: "none" });
-  const drawn = watermark(String(node.attrs.xml));
-  if (!drawn) return;
-  element.className = "dl-anchored";
-  element.replaceChildren(drawn);
 }
 
 export function markFrame(element: HTMLElement, node: PmNode): void {

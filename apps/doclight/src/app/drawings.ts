@@ -7,11 +7,12 @@ import "@/app/locales/drawings";
 import { backend, type DrawnObject } from "@/app/backend";
 import { look } from "@/app/fonts";
 import { t } from "@/app/i18n";
+import { notify } from "@/app/messages";
 import { refresh, type OpenDocument } from "@/app/session";
 import type { Drawing, DrawingSource } from "@/editor/core";
 
 /** What is drawn, by the label that the engine gives. The rest stays as a grey box, and is named before a PDF. */
-const DRAWN: ReadonlySet<string> = new Set(["chart", "smartArt", "group", "canvas"]);
+const DRAWN: ReadonlySet<string> = new Set(["chart", "smartArt", "group", "canvas", "textBox", "image", "ole", "drawing"]);
 
 const PAGE_FIELD = /^\s*(?:PAGE|NUMPAGES|SECTIONPAGES|SECTION)\b/i;
 /** With `{ IF { PAGE } = 1 ... }`, a drawing has the result that was last saved, which can be false in a page. */
@@ -88,6 +89,9 @@ export function objectName(label: string): string {
   const name = NAMES.find((item) => item === label);
   return name ? t(`drawings.${name}`) : label;
 }
+
+/** It is only seen here, and nothing else on the page says so. */
+export const onOpenEmbedded = (): void => void notify({ tag: "embedded", text: t("drawings.embedded") });
 
 /** What waits for a frame does not wait for more: none comes while the window is hidden. */
 const soon = (when: (ready: () => void) => void) => new Promise<void>((resolve) => {

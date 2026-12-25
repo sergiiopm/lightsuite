@@ -8,4 +8,5 @@ export const es = {
   textBox: "Cuadro de texto",
   drawing: "Dibujo",
   image: "Imagen",
+  embedded: "Este objeto incrustado se ve aquí como una imagen. Para abrirlo o cambiarlo, usa Word.",
 };

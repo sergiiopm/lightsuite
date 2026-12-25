@@ -41,6 +41,8 @@ export interface DoclightOptions extends ClipboardOptions {
   resolveDrawing?: DrawingResolver;
   /** What an object is, for its box and for screen readers. Without it, its label. */
   objectName?: (label: string) => string;
+  /** A double click in an embedded file, which is only a picture here. */
+  onOpenEmbedded?: () => void;
   /** Replaces or adds shortcuts. */
   shortcuts?: Record<string, Command>;
   /** Start lists from "- " and "1. ". Default true. */
@@ -113,7 +115,11 @@ function interactionPlugin(options: DoclightOptions): Plugin {
         options.onOpenNote({ kind, id: node.attrs.noteId });
         return true;
       },
-      handleDoubleClickOn: (view, _pos, _node, nodePos, _event, direct) => direct && editEquation(view, nodePos, options),
+      handleDoubleClickOn(view, _pos, node, nodePos, _event, direct) {
+        if (!direct || node.type.name !== "rawInline" || node.attrs.label !== "ole") return direct && editEquation(view, nodePos, options);
+        options.onOpenEmbedded?.();
+        return true;
+      },
       // Links are edited, not followed, so the browser must not navigate.
       handleDOMEvents: {
         click(_view, event) {

@@ -43,7 +43,7 @@ export {
   resolveChanges, setTrackChanges, type ChangeKind, type TrackedChange,
 } from "./track/review";
 export {
-  findMatches, findNext, getFind, replaceAll, replaceCurrent, setFindQuery, type FindMatch, type FindQuery, type FindState,
+  findMatches, findNext, getFind, replaceAll, replaceCurrent, setFindQuery, textInside, type FindMatch, type FindQuery, type FindState,
 } from "./plugins/find";
 export * from "./queries";
 export { redo, undo } from "@tiptap/pm/history";
