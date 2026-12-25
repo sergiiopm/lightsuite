@@ -396,6 +396,7 @@ impl Store {
         };
         crate::trouble::slow_disk();
         let stamp = disk::write(path, &bytes)?;
+        crate::trouble::bad_disk(path);
         // Only what can be read back is saved.
         if !disk::read(path).is_ok_and(|(_, found)| found.same_content(&stamp)) {
             return Err(Code::NotWritten.into());

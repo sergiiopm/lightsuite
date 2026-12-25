@@ -99,6 +99,7 @@ pub async fn deck_edit(
     let store = store.inner().clone();
     work(move || {
         trouble::refuse()?;
+        trouble::slow_edit();
         store.edit(&id, edit, merge, before, after)
     })
     .await
