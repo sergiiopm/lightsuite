@@ -131,6 +131,18 @@ function hollow(family) {
     async "a cut font counts as missing"() {
       await t.page.locator(".notice", { hasText: "Aptos Display" }).waitFor();
     },
+    async "so does one that only the browser refuses"() {
+      await t.page.locator(".notice", { hasText: "Aptos y Aptos Display" }).waitFor();
+      const before = await t.toc();
+      await t.press("F9");
+      const dialog = t.page.locator("dialog[open]");
+      await dialog.getByText("Los números de página se calculan con una fuente parecida").waitFor();
+      await dialog.getByRole("button", { name: "Cancelar" }).click();
+      assert.deepEqual(await t.toc(), before);
+      await t.command("PDF");
+      await dialog.getByText("Faltan las fuentes Aptos y Aptos Display").waitFor();
+      await dialog.getByRole("button", { name: "Cancelar" }).click();
+    },
     async "the browser refuses the other, and the app goes on"() {
       const faces = await t.page.evaluate(() => [...document.fonts].filter(({ family }) => /^"?Aptos"?$/.test(family)).map(({ status }) => status));
       assert(faces.includes("error"), faces.join());

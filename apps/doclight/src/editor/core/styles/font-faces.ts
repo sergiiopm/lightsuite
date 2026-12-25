@@ -18,6 +18,8 @@ const SEGOE = { ascent: 0.939, descent: 0.2817 };
 const FACES = [["Segoe UI", "normal", "normal"], ["Segoe UI Bold", "bold", "normal"], ["Segoe UI Italic", "normal", "italic"], ["Segoe UI Bold Italic", "bold", "italic"]];
 
 const declared = new Set<string>();
+/** Those that come from a file of Office. */
+const given = new Set<string>();
 let substitutes: HTMLStyleElement | null = null;
 
 /**
@@ -30,6 +32,7 @@ export function declareFonts(sources: readonly FontSource[]): void {
     if (installed || declared.has(key)) continue;
     declared.add(key);
     if (faces.length) {
+      given.add(key);
       declareFontRatio(name, (faces.find(({ bold, italic }) => !bold && !italic) ?? faces[0]).line);
       for (const { url, bold, italic } of faces) {
         document.fonts.add(new FontFace(name, `url("${url}")`, { weight: bold ? "bold" : "normal", style: italic ? "italic" : "normal" }));
@@ -50,8 +53,14 @@ export function declareFonts(sources: readonly FontSource[]): void {
   }
 }
 
-/** Resolves when the page can draw these fonts. One that cannot be read leaves the next of its list. */
-export async function loadFonts(uses: Iterable<FontUse>): Promise<void> {
-  await Promise.all(Array.from(uses, ({ name, bold, italic }) =>
-    document.fonts.load(`${italic ? "italic " : ""}${bold ? "bold " : ""}16px "${name.replace(/["\\]/g, "")}"`).catch(() => [])));
+/**
+ * Resolves when the page can draw these fonts, with the names of those that the browser refuses, in lower case. They
+ * are drawn with the next of their list, as one that is not on this PC.
+ */
+export async function loadFonts(uses: Iterable<FontUse>): Promise<Set<string>> {
+  const refused = await Promise.all(Array.from(uses, ({ name, bold, italic }) =>
+    document.fonts.load(`${italic ? "italic " : ""}${bold ? "bold " : ""}16px "${name.replace(/["\\]/g, "")}"`)
+      .then(() => [], () => [name.toLowerCase()])));
+  // Only those given to the page can be refused. Those of Windows are its own.
+  return new Set(refused.flat().filter((name) => given.has(name)));
 }

@@ -40,6 +40,30 @@ it("names a missing font, and asks before the page numbers and the PDF", async (
   expect(errors).toEqual([]);
 });
 
+it("a font that the browser refuses counts as missing, also in a document without a file", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, [], { path: "?open=52-long-report-es.docx&brokenFont=Calibri" });
+  await page.locator(".notice", { hasText: "Este PC no tiene la fuente Calibri" }).waitFor();
+  await page.keyboard.press("F9");
+  await app.dialog().getByText("Falta la fuente Calibri").waitFor();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => app.dialog().count()).toBe(0);
+  expect(await app.dirty()).toBe(false);
+  await app.command("Exportar a PDF");
+  await app.dialog().getByText("Falta la fuente Calibri").waitFor();
+  await app.dialog().getByRole("button", { name: "Cancelar" }).click();
+
+  // The numbers written in one that was never saved stay in it too.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+n");
+  await expect.poll(app.tabs).toHaveLength(2);
+  await page.keyboard.press("Control+v");
+  await expect.poll(async () => (await app.text().textContent())!.length).toBeGreaterThan(1000);
+  await page.keyboard.press("F9");
+  await app.dialog().getByText("Falta la fuente Calibri").waitFor();
+  expect(errors).toEqual([]);
+});
+
 it("says nothing when the fonts are there or the document is new", async ({ expect }) => {
   const { page, app } = await openApp(session, [], { path: "?open=52-long-report-es.docx&missingFont=Aptos" });
   await page.keyboard.press("Control+n");

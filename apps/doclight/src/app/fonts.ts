@@ -28,9 +28,10 @@ async function look(names: string[]): Promise<void> {
   await Promise.all(names.map((name) => known.get(name.toLowerCase())));
 }
 
-async function bring(uses: FontUse[]): Promise<void> {
+/** Names of those that the browser refuses, though Office has them. */
+async function bring(uses: FontUse[]): Promise<Set<string>> {
   await look(uses.map(({ name }) => name));
-  await loadFonts(uses);
+  return loadFonts(uses);
 }
 
 /** A few milliseconds when the fonts are at hand. After this the document opens, and is laid out again when they arrive. */
@@ -42,12 +43,12 @@ export async function prepareFonts({ body, parts }: DocxContent): Promise<void> 
 
 const usesOf = ({ editor }: OpenDocument): FontUse[] => usedFonts(editor.state.doc, getParts(editor.state));
 
-/** Fonts of a document that are not on this PC, once its other fonts are on the page. */
+/** Fonts of a document that are drawn with another one, once the rest are on the page. */
 async function missingFonts(target: OpenDocument): Promise<string[]> {
   const uses = usesOf(target);
-  await bring(uses);
+  const refused = await bring(uses);
   const names = new Map(uses.map(({ name }) => [name.toLowerCase(), name]));
-  const missing = await Promise.all([...names.keys()].map((key) => known.get(key)));
+  const missing = await Promise.all([...names.keys()].map(async (key) => refused.has(key) || await known.get(key)));
   return [...names.values()].filter((_, index) => missing[index]).sort((a, b) => a.localeCompare(b));
 }
 
@@ -81,7 +82,8 @@ export async function confirmFonts(target: OpenDocument, use: "pages" | "pdf"): 
   const missing = await missingFonts(target).catch(() => []);
   await getLayout(target.editor.view)?.whenComplete();
   if (target.editor.isDestroyed) return false;
-  if (!missing.length || !target.view.path) return true;
+  // Without a file there are no pages of Word that the PDF should match, but the numbers stay in the document.
+  if (!missing.length || (use === "pdf" && !target.view.path)) return true;
   const key = `${use} ${missing.join("\n")}`;
   if (agreed.get(target)?.has(key)) return true;
   const answer = await ask({

@@ -47,6 +47,8 @@ export interface BrowserControls {
   misspelled: Map<string, string[]>;
   /** Fonts that this PC does not have. */
   missingFonts: Set<string>;
+  /** Fonts whose file the browser refuses. */
+  brokenFonts: Set<string>;
   failNext(method: keyof Backend, code: ErrorCode): void;
   /** As if the files were opened from Explorer. */
   openFiles(paths: string[]): void;
@@ -273,8 +275,11 @@ const methods: Backend = {
 
   region: async () => ({ country: /-([A-Z]{2})$/.exec(navigator.language)?.[1] ?? "", language: navigator.language }),
   installedFonts: async () => ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Georgia", "Segoe UI", "Times New Roman", "Verdana"],
-  /** `?missingFont=Calibri` in the address opens the page without that font. */
-  findFonts: async (names) => names.map((name) => ({ name, installed: !controls.missingFonts.has(name), faces: [] })),
+  /** `?missingFont=Calibri` in the address opens the page without that font, and `?brokenFont=Calibri` with a file that is not one. */
+  findFonts: async (names) => names.map((name) => {
+    const isBroken = controls.brokenFonts.has(name);
+    return { name, installed: !isBroken && !controls.missingFonts.has(name), faces: isBroken ? [{ url: "data:font/ttf;base64,AAEAAA==", bold: false, italic: false, line: 1.2 }] : [] };
+  }),
   checkWord: async (word) => (controls.misspelled.has(word) ? { suggestions: controls.misspelled.get(word)! } : null),
   addToDictionary: async (word) => void controls.misspelled.delete(word),
   openExternal: async (url) => {
@@ -323,12 +328,14 @@ async function imageType(bytes: Uint8Array): Promise<string> {
   throw new BackendError("unsupportedImage");
 }
 
+const named = (parameter: string) => new Set(new URLSearchParams(typeof location === "undefined" ? "" : location.search).getAll(parameter));
 const controls: BrowserControls = {
   files,
   dialogs,
   log,
   misspelled: new Map(),
-  missingFonts: new Set(new URLSearchParams(typeof location === "undefined" ? "" : location.search).getAll("missingFont")),
+  missingFonts: named("missingFont"),
+  brokenFonts: named("brokenFont"),
   failNext: (method, code) => void failures.set(method, code),
   openFiles: opening.emit,
   changeOnDisk: changes.emit,
