@@ -1,6 +1,9 @@
 //! What needs the WebView2 behind the page: PDF, and the paths of dropped files.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::io::Write;
+use std::path::Path;
 use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -15,31 +18,63 @@ use webview2_com::{take_pwstr, CallDevToolsProtocolMethodCompletedHandler, Proce
 use windows::core::{Interface, HSTRING, PWSTR};
 
 use crate::error::{Error, Result};
-use crate::system;
+use crate::{disk, system};
 
 const PDF_TIME: Duration = Duration::from_secs(300);
+/// Of the PDF in each answer. It is five times as much for a moment, in base64 and with two bytes for each letter.
+const PIECE: usize = 4 << 20;
 
 /// The page as `@media print` leaves it. The DevTools command is the same engine as
 /// `PrintToPdf`, but it also respects the size of each `@page`, so that a landscape
-/// section works, and adds the heading outline and the accessibility tags.
-pub fn pdf(window: &WebviewWindow) -> Result<Vec<u8>> {
+/// section works, and adds the heading outline and the accessibility tags. The browser
+/// keeps the PDF, which can be hundreds of megabytes, and gives it a piece at a time.
+pub fn write_pdf(window: &WebviewWindow, path: &Path) -> Result<()> {
     #[derive(serde::Deserialize)]
     struct Printed {
-        data: String,
+        stream: String,
     }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Piece<'a> {
+        #[serde(borrow)]
+        data: Cow<'a, str>,
+        #[serde(default)]
+        base64_encoded: bool,
+        eof: bool,
+    }
+    let limit = Instant::now() + PDF_TIME;
     let options = serde_json::json!({
         "preferCSSPageSize": true, "printBackground": true, "displayHeaderFooter": false,
         "marginTop": 0, "marginBottom": 0, "marginLeft": 0, "marginRight": 0,
-        "generateDocumentOutline": true, "generateTaggedPDF": true,
+        "generateDocumentOutline": true, "generateTaggedPDF": true, "transferMode": "ReturnAsStream",
     });
-    let answer = devtools(window, "Page.printToPDF", &options.to_string())?;
-    let printed: Printed = serde_json::from_str(&answer).map_err(Error::unknown)?;
-    STANDARD.decode(printed.data).map_err(Error::unknown)
+    let answer = devtools(window, "Page.printToPDF", &options, limit)?;
+    let Printed { stream } = serde_json::from_str(&answer).map_err(Error::unknown)?;
+    let next = serde_json::json!({ "handle": stream, "size": PIECE });
+    let written = disk::write_pieces(path, |file| loop {
+        let answer = devtools(window, "IO.read", &next, limit)?;
+        let piece: Piece = serde_json::from_str(&answer).map_err(Error::unknown)?;
+        let bytes = match piece.base64_encoded {
+            true => STANDARD.decode(piece.data.as_bytes()).map_err(Error::unknown)?,
+            false => piece.data.into_owned().into_bytes(),
+        };
+        file.write_all(&bytes).map_err(|e| Error::io(&e, path))?;
+        if piece.eof {
+            return Ok(());
+        }
+    });
+    // Without this the browser would keep it until it ends.
+    let closed = devtools(window, "IO.close", &serde_json::json!({ "handle": stream }), Instant::now() + Duration::from_secs(10));
+    if let Err(e) = closed {
+        eprintln!("the browser keeps a PDF: {e:?}");
+    }
+    written
 }
 
-fn devtools(window: &WebviewWindow, method: &'static str, parameters: &str) -> Result<String> {
+/// Asks the browser and waits for the answer, until `limit`.
+fn devtools(window: &WebviewWindow, method: &'static str, parameters: &serde_json::Value, limit: Instant) -> Result<String> {
     let (sender, receiver) = sync_channel::<std::result::Result<String, String>>(1);
-    let parameters = HSTRING::from(parameters);
+    let parameters = HSTRING::from(parameters.to_string());
     window
         .with_webview(move |webview| {
             let failed = sender.clone();
@@ -55,7 +90,7 @@ fn devtools(window: &WebviewWindow, method: &'static str, parameters: &str) -> R
             }
         })
         .map_err(Error::unknown)?;
-    receiver.recv_timeout(PDF_TIME).map_err(Error::unknown)?.map_err(Error::unknown)
+    receiver.recv_timeout(limit.saturating_duration_since(Instant::now())).map_err(Error::unknown)?.map_err(Error::unknown)
 }
 
 /// A page that dies takes the window with it, so it loads again. It then offers the

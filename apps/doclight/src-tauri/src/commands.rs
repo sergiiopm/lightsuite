@@ -174,6 +174,12 @@ pub fn hold_copied(id: String, store: Documents<'_>) -> Result<()> {
     store.hold_copied(&id)
 }
 
+/// The same reason.
+#[tauri::command]
+pub fn hold_printed(id: Option<String>, store: Documents<'_>) -> Result<()> {
+    store.hold_printed(id.as_deref())
+}
+
 #[tauri::command]
 pub async fn read_file(path: PathBuf, allowed: Permits<'_>, recent: Recents<'_>) -> Result<Response> {
     let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
@@ -362,7 +368,7 @@ pub async fn export_pdf(path: PathBuf, window: WebviewWindow, allowed: Permits<'
     let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
     work(move || {
         allowed.check(&path, &recent)?;
-        disk::write(&path, &page::pdf(&window)?)?;
+        page::write_pdf(&window, &path)?;
         Ok(Saved::new(&path))
     })
     .await

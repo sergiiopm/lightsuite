@@ -119,6 +119,7 @@ Options of `pagination`: `mode` (`pages` or `web`), `zoom`, `pageGap`, `webWidth
 
 `printPages(view)` prints. The second argument replaces `window.print()`. It brings the pictures that the screen has not needed yet and
 resolves with how many are missing: a broken one, or those of which there is no news in 15 seconds. It never waits for ever.
+With `resolution`, as in the PDF, the pictures of the copy that have many more pixels than they need are made smaller first, a few at a time.
 
 ## Agreement with Word
 

@@ -7,6 +7,7 @@ const SYNONYMS: Record<string, readonly [es: string, en: string]> = {
   "file.save": ["guardar documento, guardar archivo", "save document, save file"],
   "file.saveAs": ["guardar copia, cambiar nombre, renombrar, guardar con otro nombre", "save a copy, rename, save with another name"],
   "file.pdf": ["guardar como PDF, crear PDF, convertir a PDF", "save as PDF, create PDF, convert to PDF"],
+  "file.pdfOriginal": ["PDF en alta calidad, para imprenta, sin comprimir fotos", "high quality PDF, for a print shop, uncompressed photos"],
   "file.print": ["impresora, imprimir documento", "printer, print document"],
   "file.close": ["cerrar pestaña, cerrar archivo", "close tab, close file"],
   "file.reveal": ["abrir carpeta, ubicación del archivo, explorador", "open folder, file location, explorer"],

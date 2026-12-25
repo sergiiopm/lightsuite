@@ -39,6 +39,8 @@ export interface DoclightOptions extends ClipboardOptions {
   resolveMedia?: MediaResolver;
   /** Draws what the document keeps as XML. Without it, or when it gives nothing, a grey box says what it is. */
   resolveDrawing?: DrawingResolver;
+  /** What an object is, for its box and for screen readers. Without it, its label. */
+  objectName?: (label: string) => string;
   /** Replaces or adds shortcuts. */
   shortcuts?: Record<string, Command>;
   /** Start lists from "- " and "1. ". Default true. */
@@ -81,7 +83,7 @@ const authorOf = (options: DoclightOptions) => () => options.author?.() || "Docl
 function interactionPlugin(options: DoclightOptions): Plugin {
   const objects: Record<string, NodeViewConstructor> = {
     image: (node, view, getPos) => new ImageView(node, view, getPos, options.resolveMedia ?? (() => null)),
-    rawInline: (node) => new RawView(node, options.resolveDrawing),
+    rawInline: (node) => new RawView(node, options),
   };
   return new Plugin({
     props: {

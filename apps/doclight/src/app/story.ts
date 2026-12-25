@@ -5,6 +5,7 @@
 import { Editor, Extension } from "@tiptap/core";
 import { DOMSerializer, type Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { drawingOf, objectName } from "@/app/drawings";
 import { lockNotice } from "@/app/locked";
 import { contentRevision, editEquation, pasting, refresh, resolveMedia, updateView, type OpenDocument } from "@/app/session";
 import { PartStep, createDoclightEditorOptions, getParts, setPart, type PartPath } from "@/editor/core";
@@ -108,6 +109,8 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
     author: () => currentAuthor().name,
     autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (mediaId) => resolveMedia(target, mediaId),
+    resolveDrawing: (source, host) => drawingOf(target, source, host),
+    objectName,
     onLocked: () => locks.refused(editor),
     onEditEquation: editEquation,
     ...pasting(target),

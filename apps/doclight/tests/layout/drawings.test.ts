@@ -68,6 +68,21 @@ describe("drawings of kept objects", () => {
     expect(await lines(raw())).toBeCloseTo(await lines({ type: "image", attrs: { mediaId: "none", width: 1905000, height: 952500 } }), 1);
   });
 
+  it("in the line, leaves the room of its shadow as Word does", async () => {
+    const at = async (effect: string) => {
+      await open("content.doc(content.p([objects[0], content.text('b')]), ...content.lines(1))", [raw(INLINE.replace("<a:graphic>", `${effect}<a:graphic>`))]);
+      return page().evaluate((text) => {
+        const [object, next] = [document.querySelector(`${text} .dl-drawn`)!, document.querySelectorAll(`${text}>p`)[1]].map((item) => item.getBoundingClientRect());
+        const paragraph = document.querySelector(`${text}>p`)!.getBoundingClientRect();
+        const word = document.createRange();
+        word.selectNodeContents([...document.querySelector(`${text}>p`)!.childNodes].at(-1)!);
+        return [object.left - paragraph.left, word.getBoundingClientRect().left - paragraph.left, next.top - paragraph.top].map(Math.round);
+      }, TEXT);
+    };
+    const [left, text, below] = await at("");
+    expect(await at('<wp:effectExtent l="38100" t="95250" r="47625" b="190500"/>')).toEqual([left + 4, text + 9, below + 30]);
+  });
+
   it("in a cell", async () => {
     await open("content.doc({type:'table',attrs:{grid:[6000]},content:[{type:'tableRow',content:[{type:'tableCell',content:[content.p([objects[0]])]}]}]}, content.p('x'))", [raw()]);
     expect(await boxes(`${TEXT} td`)).toEqual([DRAWN]);

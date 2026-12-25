@@ -31,7 +31,7 @@ const PLACES = {
     "line over the notes": [[".dl-note-rule", 0], "Transporte"],
   },
   "37-charts-es.docx": {
-    "right of a grey box": [[".dl-raw-object", 0, 1, 0.5, 20], ""],
+    "right of a chart": [[".dl-drawn", 0, 1, 0.5, 20], ""],
   },
   "52-long-report-es.docx": {
     "header of a page": [[".dl-story-hit", 0], "Informe territorial"],

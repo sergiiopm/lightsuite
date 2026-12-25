@@ -4,7 +4,7 @@
  */
 import { DOMSerializer, type Node as PmNode } from "@tiptap/pm/model";
 import type { NodeView, ViewMutationRecord } from "@tiptap/pm/view";
-import { rawInlineDom } from "../schema/raw";
+import { attribute, rawInlineDom } from "../schema/raw";
 import { EMU_PER_PX } from "../units";
 
 export interface Drawing {
@@ -20,8 +20,8 @@ export interface Drawing {
 
 /** What an object needs to be drawn: its XML, and where its relationships lead. */
 export interface DrawingSource { xml: string; label: string; links: unknown }
-/** Null when nothing can be drawn, and the grey box stays. */
-export type DrawingResolver = (source: DrawingSource) => Drawing | null | Promise<Drawing | null>;
+/** Null when nothing can be drawn, and the grey box stays. `host` is its element, not on the page yet. */
+export type DrawingResolver = (source: DrawingSource, host: HTMLElement) => Drawing | null | Promise<Drawing | null>;
 
 /** On the element of an object, once its drawing is there. */
 export const DRAWN = "dl-drawn";
@@ -63,20 +63,30 @@ function show(dom: HTMLElement, { html, css, width, height }: Drawing, label: st
   dom.dispatchEvent(new Event("load"));
 }
 
+/** The alternative text of an object, or its title. */
+const describedIn = (xml: string): string =>
+  (attribute(xml, "docPr", "descr") || attribute(xml, "docPr", "title") || "").replace(/&#\w+;|\s+/g, " ").trim();
+
 export class RawView implements NodeView {
   readonly dom: HTMLElement;
 
-  constructor(private readonly node: PmNode, resolve: DrawingResolver | undefined) {
+  constructor(private readonly node: PmNode, { resolveDrawing: resolve, objectName = (label) => label }: {
+    resolveDrawing?: DrawingResolver; objectName?: (label: string) => string;
+  }) {
     const { xml, label, text, links } = node.attrs as DrawingSource & { text: string };
-    this.dom = DOMSerializer.renderSpec(document, rawInlineDom({ xml, label, text })).dom as HTMLElement;
+    const name = objectName(label);
+    this.dom = DOMSerializer.renderSpec(document, rawInlineDom({ xml, label: name, text })).dom as HTMLElement;
     this.dom.contentEditable = "false";
-    if (!resolve || !this.dom.classList.contains("dl-raw-object")) return;
+    if (!this.dom.classList.contains("dl-raw-object")) return;
+    this.dom.role = "img";
+    this.dom.ariaLabel = describedIn(xml) || name;
+    if (!resolve) return;
     const extent = /<wp:extent\b[^>]*>/.exec(xml)?.[0] ?? "";
     const side = (name: string) => Number(new RegExp(`\\s${name}="(\\d+)"`).exec(extent)?.[1] ?? 0) / EMU_PER_PX;
     if (extent) Object.assign(this.dom.dataset, { width: String(side("cx")), height: String(side("cy")) });
-    const found = resolve({ xml, label, links });
+    const found = resolve({ xml, label, links }, this.dom);
     const use = (drawing: Drawing | null) => {
-      if (drawing && drawing.width > 0 && drawing.height > 0) show(this.dom, drawing, label);
+      if (drawing && drawing.width > 0 && drawing.height > 0) show(this.dom, drawing, name);
     };
     if (!(found instanceof Promise)) {
       use(found);

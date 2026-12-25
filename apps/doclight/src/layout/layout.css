@@ -68,7 +68,7 @@
 /* See note-numbers.ts */
 .ProseMirror .dl-note-ref[data-note]::before{content:attr(data-note)}
 /* A line of images alone has no room below for the descenders of letters, only the extra of "multiple" spacing. */
-.dl-doc p.dl-picture :is(.dl-image-box,.dl-raw-object,.dl-drawn){vertical-align:bottom;margin-bottom:calc(max(0,var(--dl-lm) - 1)*var(--dl-fr)*1em)}
+.dl-doc p.dl-picture :is(.dl-image-box,.dl-raw-object,.dl-drawn){vertical-align:bottom;margin-bottom:calc(var(--dl-below,0px) + max(0,var(--dl-lm) - 1)*var(--dl-fr)*1em)!important}
 /* Frames and drop caps take no room and are drawn where they belong. Out of the flow, the paragraphs around them share their space as if there were nothing between. */
 .ProseMirror p.dl-frame{height:0!important;margin:var(--dl-ay,0) 0 0 var(--dl-ax,0)!important;width:var(--dl-fw,fit-content);float:none!important;padding-right:0!important;position:absolute!important;inset:auto!important;z-index:1}
 /* The first of a page pushes what follows to the next one. */

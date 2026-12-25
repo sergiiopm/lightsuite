@@ -811,6 +811,7 @@ version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
  "docx",
+ "drawing",
  "serde",
  "serde_json",
  "tauri",
