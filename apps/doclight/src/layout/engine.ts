@@ -17,12 +17,12 @@ import { placeEndnotes } from "./endnotes";
 import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout } from "./paginate";
 import { buildPrint } from "./print";
 import { spaceCss } from "./spaces";
-import { Stories, fillFields, type StoryContext } from "./stories";
+import { Stories, type StoryContext } from "./stories";
 import type { LayoutInfo, LayoutMeta, LayoutPluginState, NoteKind, PageInfo, PaginationOptions, StoryEditRequest, ViewMode } from "./types";
 
 const FIRST_BLOCKS = 120;
 const CHUNK_MS = 12;
-const PENDING_MIN = 260;
+export const PENDING_MIN = 260;
 const MAX_PASSES = 6;
 /** From this many blocks, the ones far from the window are not painted. */
 const FAR_MIN = 400;
@@ -108,7 +108,10 @@ export class LayoutEngine {
       hasShift: (from, to) => this.set.find(from, to, (spec) => (spec as LayoutSpec).key?.startsWith("shift|")).some((d) => d.from > from),
       hasGaps: (from, to) => this.set.find(from, to, (spec) => spec.dl === "gap").some((d) => d.from > from && d.to < to),
     });
-    this.stories = new Stories(view.state.schema, () => this.attachHost(), () => this.rootClass(), () => 1, options.renderStory);
+    this.stories = new Stories(view.state.schema, () => this.attachHost(), () => this.rootClass(), () => 1, options.renderStory, {
+      props: (node) => this.options.paragraphProps(node, this.parts),
+      defaultStop: () => this.parts.settings.defaultTabStop,
+    });
     this.chrome = new Chrome({
       pages: () => this.pages,
       pageTop: (index) => this.tops[index] ?? 0,
@@ -121,7 +124,6 @@ export class LayoutEngine {
       onStory: (page, kind, event) => this.openStory(page, kind, event),
       onNote: (page, kind, id, event) => this.options.onNoteClick?.({ kind, id, page: page + 1, event }),
     });
-    if (view.state.doc.childCount > PENDING_MIN && this.mode === "pages") view.dom.classList.add("dl-pending");
     view.dom.addEventListener("load", this.onLoad, true);
     view.dom.addEventListener("compositionend", this.onCompositionEnd);
     view.dom.addEventListener("keydown", this.onKeyDown, true);
@@ -289,6 +291,11 @@ export class LayoutEngine {
       currentPage: this.currentPage(),
       warnings: [],
     };
+  }
+
+  /** Blocks further down are not laid out by the browser yet. */
+  get pending(): boolean {
+    return this.view.dom.classList.contains("dl-pending");
   }
 
   get complete(): boolean {
@@ -529,8 +536,7 @@ export class LayoutEngine {
     const story = id ? this.parts.stories[id] : undefined;
     if (!id || !story) return null;
     const entry = this.stories.get(story.doc, { kind, id }, page.geometry.contentWidth);
-    const element = entry.element.cloneNode(true) as HTMLElement;
-    fillFields(element, {
+    const element = this.stories.copy(entry, {
       page: formatPageNumber(page.number, this.sections[page.section]?.pageNumbers?.format),
       pages: String(this.pages.length),
     });

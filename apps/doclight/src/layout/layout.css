@@ -46,7 +46,8 @@
 /* A line of images alone has no room below for the descenders of letters, only the extra of "multiple" spacing. */
 .dl-doc p.dl-picture .dl-image-box{vertical-align:bottom;margin-bottom:calc(max(0,var(--dl-lm) - 1)*var(--dl-fr)*1em)}
 .dl-exclusion{pointer-events:none;user-select:none}
-.dl-pending>:nth-child(n+200){content-visibility:hidden;contain-intrinsic-size:auto 24px}
+/* The second one is for Tiptap, which draws the document once before it adds the plugins and their classes. */
+.dl-pending>:nth-child(n+200),.ProseMirror:not(.dl-doc)>:nth-child(n+200){content-visibility:hidden;contain-intrinsic-size:auto 24px}
 
 /* Continuous view */
 .dl-stage.dl-web>.ProseMirror{position:relative;min-height:0!important}

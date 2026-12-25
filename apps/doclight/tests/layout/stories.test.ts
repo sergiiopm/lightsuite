@@ -148,6 +148,79 @@ describe("headers and footers", () => {
   });
 });
 
+describe("tab stops", () => {
+  /** Edges of the text after each tab, from the left margin, in twips. */
+  const edges = (selector: string) => page().evaluate((selector) => {
+    const paragraph = document.querySelector<HTMLElement>(selector)!;
+    const { left } = paragraph.getBoundingClientRect();
+    return [...paragraph.querySelectorAll<HTMLElement>(".dl-tab")].map((tab) => {
+      const range = document.createRange();
+      range.setStartAfter(tab);
+      const next = tab.parentElement!.querySelector(".dl-tab ~ .dl-tab");
+      if (next && next !== tab) range.setEndBefore(next);
+      else range.setEnd(paragraph, paragraph.childNodes.length);
+      const rects = [...range.getClientRects()].filter((rect) => rect.width);
+      return { from: Math.round((Math.min(...rects.map((rect) => rect.left)) - left) * 15), to: Math.round((Math.max(...rects.map((rect) => rect.right)) - left) * 15), leader: tab.dataset.leader };
+    });
+  }, selector);
+  const near = (value: number, wanted: number) => expect(Math.abs(value - wanted)).toBeLessThan(12);
+
+  it("reaches the right margin on every page, whatever the page number", async () => {
+    await page().evaluate(async () => {
+      const { content } = harness;
+      const parts = content.plainParts();
+      const base = parts.sections.final;
+      parts.sections.final = { ...base, footers: { default: "f" }, headers: { default: "h" } };
+      const width = base.page.width - base.margins.left - base.margins.right;
+      const field = (kind: string) => ({ type: "field", attrs: { kind, instr: kind }, content: [content.text("1")] });
+      const tab = { type: "tab" };
+      parts.stories = {
+        f: { kind: "footer", doc: content.doc(content.p([content.text("Text"), tab, field("page"), content.text(" of "), field("numPages")], { tabs: [{ pos: width, align: "right" }] })) },
+        h: { kind: "header", doc: content.doc(content.p([content.text("L"), tab, content.text("In the middle"), tab, content.text("Right")], { tabs: [{ pos: width / 2, align: "center" }, { pos: width, align: "right", leader: "dot" }] })) },
+      };
+      await harness.open(content.doc(...content.lines(560)), parts);
+    });
+    const width = await page().evaluate(() => harness.layout.pageInfo(1)!.width * 15 - 2 * 113.39 * 15);
+    for (const number of [1, 2, 11]) {
+      await page().evaluate((number) => harness.layout.scrollToPage(number), number);
+      const root = `.dl-over .dl-page[data-page="${number}"]`;
+      const [footer] = await edges(`${root} .dl-story[data-kind=footer] p`);
+      near(footer.to, width);
+      const [middle, right] = await edges(`${root} .dl-story[data-kind=header] p`);
+      near((middle.from + middle.to) / 2, width / 2);
+      near(right.to, width);
+      expect([middle.leader, right.leader]).toEqual([undefined, "dot"]);
+    }
+  });
+
+  it("follows decimal, default and hanging stops in notes", async () => {
+    await page().evaluate(async () => {
+      const { content } = harness;
+      const tab = { type: "tab" };
+      const footnotes = { a: content.doc(
+        content.p([content.text("n"), tab, content.text("1234.56")], { tabs: [{ pos: 4000, align: "decimal" }] }),
+        content.p([content.text("n"), tab, content.text("x")]),
+        content.p([content.text("n"), tab, content.text("x")], { indentLeft: 500, firstLine: -500, tabs: [{ pos: 3000, align: "right" }] }),
+      ) };
+      await harness.open(content.doc(content.p([content.text("x"), content.footnote("a")])), content.plainParts({ footnotes }));
+    });
+    const line = (index: number) => edges(`.dl-note-slice p:nth-of-type(${index})`);
+    const [number] = await line(1);
+    const point = await page().evaluate(() => {
+      const paragraph = document.querySelector(".dl-note-slice p")!;
+      const text = [...paragraph.childNodes].at(-1)!;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 4);
+      return Math.round((range.getBoundingClientRect().right - paragraph.getBoundingClientRect().left) * 15);
+    });
+    near(point, 4000);
+    expect(number.to).toBeGreaterThan(4100);
+    near((await line(2))[0].from, 708);
+    near((await line(3))[0].from, 500);
+  });
+});
+
 /** Lines of text; those listed have notes with so many lines. */
 const notes = (count: number, at: Record<number, number[]>, kind: "footnote" | "endnote" = "footnote") =>
   page().evaluate(async ({ count, at, kind }) => {

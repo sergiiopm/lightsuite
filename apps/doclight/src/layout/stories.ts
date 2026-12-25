@@ -1,8 +1,9 @@
 /** Headers, footers and notes: rendered from their JSON, measured once per width, cloned per page. */
 import { DOMSerializer, Node as PmNode, type Schema } from "@tiptap/pm/model";
-import type { NodeJson } from "@/model/document";
+import type { NodeJson, ParagraphProps } from "@/model/document";
 import { groupLines } from "./measure";
 import type { NoteInfo } from "./notes";
+import { layoutTabs, markTabs } from "./story-tabs";
 
 export interface StoryContext {
   kind: "header" | "footer" | "footnote" | "endnote";
@@ -49,6 +50,7 @@ export class Stories {
     private readonly rootClass: () => string,
     private readonly scale: () => number,
     private readonly render: StoryRenderer | undefined,
+    private readonly paragraphs: { props(node: PmNode): ParagraphProps; defaultStop(): number },
   ) {}
 
   clear(): void {
@@ -59,13 +61,15 @@ export class Stories {
   private draw(doc: NodeJson, context: StoryContext): HTMLElement {
     const element = document.createElement("div");
     element.className = `${this.rootClass()} dl-story`;
+    let node: PmNode | null = null;
+    try {
+      node = PmNode.fromJSON(this.schema, doc);
+    } catch {
+      // A story this version cannot read is left out.
+    }
     if (this.render) element.append(this.render(doc, context));
     else {
-      try {
-        element.append(DOMSerializer.fromSchema(this.schema).serializeFragment(PmNode.fromJSON(this.schema, doc).content));
-      } catch {
-        element.textContent = "";
-      }
+      if (node) element.append(DOMSerializer.fromSchema(this.schema).serializeFragment(node.content));
       for (const paragraph of element.querySelectorAll("p:empty")) paragraph.append(document.createElement("br"));
       const first = element.querySelector("p");
       if (isNote(context) && first && !first.querySelector(".dl-note-ref")) {
@@ -81,6 +85,7 @@ export class Stories {
         first?.querySelectorAll(".dl-note-ref").forEach((ref) => ref.setAttribute("data-mark", context.label!));
       }
     }
+    if (node) markTabs(element, node, this.paragraphs.props, this.paragraphs.defaultStop());
     return element;
   }
 
@@ -93,12 +98,25 @@ export class Stories {
     if (!isNote(context)) fillFields(element, { page: "1", pages: "1" });
     const host = this.host();
     host.append(element);
+    layoutTabs(element);
     const height = element.getBoundingClientRect().height / this.scale();
     const entry: Entry = { doc, width, label: context.label, element, height, lines: null };
     if (isNote(context)) entry.lines = this.lines(element, height);
     element.remove();
     this.entries.set(key, entry);
     return entry;
+  }
+
+  /** A copy for one page. */
+  copy({ element }: Entry, values: PageValues): HTMLElement {
+    const copy = element.cloneNode(true) as HTMLElement;
+    fillFields(copy, values);
+    if (copy.querySelector("p[data-tabs] .dl-field")) {
+      this.host().append(copy);
+      layoutTabs(copy);
+      copy.remove();
+    }
+    return copy;
   }
 
   note(kind: "footnote" | "endnote", doc: NodeJson, id: string, label: string, width: number): NoteInfo {
