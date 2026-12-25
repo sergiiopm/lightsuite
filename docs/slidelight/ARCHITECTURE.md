@@ -1,0 +1,123 @@
+# Slidelight architecture
+
+The interface is Guion (`design/guion.html`): the deck is one text, the script, and
+the slides compose themselves from it.
+
+## 1. One truth: the package
+
+The open `.pptx` in the Rust engine (`crates/pptx`) is the only document. The
+script is **a reading of it**, never a second copy saved somewhere else.
+
+| In the script | In the package |
+|---|---|
+| Title | Text of the title placeholder |
+| Line | One paragraph of a content placeholder, in reading order |
+| List and level | `buChar` or `buAutoNum`, and `lvl`, of that paragraph |
+| Bold, italic | `b`, `i` of its runs |
+| Note | Body of the slide's notes page |
+| Composition | The layout the slide uses |
+| "By hand" | A placeholder of the slide has a place of its own |
+
+So nothing has to be reconciled when the file is opened again, or after PowerPoint
+changed it. What the script does not show (pictures, loose boxes, charts) stays where it is.
+
+**How a line knows its paragraph.** While a deck is open every line has a number,
+given by the engine in reading order and kept in the session next to the package. The
+editor sends whole slides as `[{id, text, list, level}]`. A known id edits that
+paragraph and nothing else, a missing id removes it, a new one adds a paragraph after
+the line above. Numbers are not saved: on opening they are given again.
+
+**A figure is dressed, not split.** In Columns and Figure, "42 stalls open" shows a big
+42 over its text. That is still one paragraph: the first run is larger and a line break
+takes the place of the space. Reading undoes it.
+
+**Which decks have a script.** Those with the tag `SLIDELIGHT` (`custDataLst`, the tags
+of the PowerPoint object model, which PowerPoint keeps). Any other deck opens
+without a script and is edited on the slide.
+
+## 2. One way out
+
+Save, save as, the recovery copy and the tests call the same two steps, in this order:
+
+1. `flush()` in the page: waits for the queue of edits, and measures every slide that
+   changed and was not measured yet, on screen or not.
+2. `Session::bytes()` in the engine: the original package with the parts that changed.
+
+No other function may produce the bytes of a deck. (Lesson of Doclight's review: its tests
+saved in a way the app did not use.)
+
+## 3. Edits and undo
+
+- The page keeps the text being typed. After each change it sends the difference between
+  the last script sent and the current one. One request at a time; what is typed meanwhile
+  goes together in the next one. Typing never waits for the engine.
+- Every edit, of the script or of a shape, is one command and one entry of the history.
+  An entry holds the changed parts (shared, not copied), the ids of the lines, and the
+  caret. Undo swaps entries, so **one Ctrl+Z covers script, slides and notes**.
+- Typing within 900 ms joins the entry before. An edit that fails leaves nothing behind.
+- Undo answers with the slides whose parts changed; the page replaces those in the script.
+- Measuring results (`fit`) belong to the entry they came from and never make one.
+
+## 4. Drawing and measuring
+
+- The engine writes a slide as HTML and SVG at its real size, 96 px per inch. The page puts
+  it in a shadow root and scales it with a transform. The same HTML is the live slide,
+  the composition previews and the presentation.
+- Sizes are written as `calc(24px*var(--k))`, and line heights with `--r`. Fitting a text
+  changes two variables and reads one height.
+- **Autofit is measured in the page and stored in the file** (`normAutofit`), following the
+  steps PowerPoint uses. See `RISKS.md`.
+- Imported slides keep the scale PowerPoint stored until their text changes.
+
+## 5. Compositions
+
+Each composition is a layout of the deck with real placeholders, described as data in
+`crates/pptx/src/template.rs`. They are recognised by the placeholder numbers, which
+PowerPoint keeps, not by their name.
+
+| Composition | Placeholders | Takes |
+|---|---|---|
+| Cover | title, subtitle | any lines |
+| Title and text | title, body | any lines |
+| Columns (2, 3 or 4) | title, one per column | 2 to 4 lines, each with the list below it |
+| Figure | title, figure, body | first line short |
+
+A slide made here follows the script (**automatic**) until a composition is chosen
+or something is moved. By hand, a new line joins the box of the line above it.
+
+## 6. Processes and commands
+
+One window, one WebView2, the engine in the main process. Commands run on worker threads.
+
+`deck_new, deck_open, deck_save, deck_close, deck_snapshot`,
+`deck_edit(id, Edit) -> Changed`, `deck_undo, deck_redo`, `deck_render(id, slide)`,
+`deck_compositions(id, slide)`, and those of the window and the files, as in Doclight.
+Pictures come from `slidelight-media://<deck>/<part>`.
+
+## 7. Boundaries
+
+| Path | Owns |
+|---|---|
+| `crates/pptx/src/{deck,text,shapes}.rs` | package edits |
+| `crates/pptx/src/render.rs`, `geometry.rs`, `color.rs` | drawing |
+| `crates/pptx/src/{lines,compose,template}.rs` | script, compositions, new decks |
+| `crates/pptx/src/session.rs` | commands, history, the one way out |
+| `apps/slidelight/src-tauri` | files, window, recovery |
+| `apps/slidelight/src/script` | the editor of the script |
+| `apps/slidelight/src/stage` | live slide, fitting, selection, compositions |
+| `apps/slidelight/src/present` | presentation |
+| `apps/slidelight/src/shell`, `src/app` | window, bar, palette, files |
+
+## 8. Borrowed from Doclight
+
+`@/` in Slidelight is `apps/doclight/src`, and `~/` its own source. Used: `ui`, tokens, the
+font, `app/{i18n,store,messages,shortcuts,theme,hold}`, `shell/{Question,FileName}` and
+`shell.css`. In Rust, `#[path]` compiles `disk, allowed, recent, window, snap, leftover`
+from Doclight and `error, ns, package, xml` from `crates/docx`.
+
+To share for real once Doclight's beta is closed:
+- `packages/ui`: `src/ui`, tokens, font, `i18n`, `store`, `messages`, `shortcuts`,
+  `theme`, `hold`, title bar, question, notices, palette and its search.
+- `crates/opc`: the four files above, with the changes listed in `PPTX.md`.
+- `crates/desk`: the six Rust files of the window, with the app name as a parameter. Until then
+  temporary files are called `~doclight-*` and a rescued copy "(Doclight 1)".

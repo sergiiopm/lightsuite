@@ -1,0 +1,60 @@
+# Slidelight plan
+
+A light, open source alternative to PowerPoint for Windows, part of Lightsuite. MIT.
+Interface in Spanish and English, following Windows.
+
+## Principles
+- **Write first.** A deck written here is a text. Slides follow it.
+- **Never lose anything of a file.** Saving patches the original package.
+- **What it saves, PowerPoint edits normally.** Layouts and placeholders, not loose boxes.
+- **Quiet.** Neutral interface, one contextual bar, Ctrl+K, nothing from the keyboard moves.
+- Decks made by others open without a script and are edited on the slide.
+
+## Speed targets of the first version
+On an idle PC, release build. `apps/slidelight/tests/app/speed.mjs` measures them.
+
+| What | Target |
+|---|---|
+| Start until one can type | under 1 s |
+| Open 100 slides until the first is seen | under 1 s |
+| Letter in the script, 100 slides | under 16 ms, 95 % |
+| That letter on the slide | under 50 ms, 95 % |
+| Change slide | under 50 ms, 95 % |
+
+## Phases
+
+### 1. Base (this one)
+Model, the three risks, an app that runs end to end.
+
+### 2. In parallel, one agent for each area
+Each owns its paths. `session.rs` gets commands by adding variants to `Edit`; the page, by adding files and
+one line in `shell/commands.ts`. Changes to another area are asked for, not made.
+
+| Area | Owns | Delivers |
+|---|---|---|
+| **A. Slide canvas** | `src/stage`, `crates/pptx/src/{arrange,shapes}.rs` | resize, turn, snap, align, order, group, multiple selection, text boxes and shapes, connectors that follow |
+| **B. Pictures and compositions** | `crates/pptx/src/{compose,template,media}.rs`, `src/looks` | insert, crop, replace pictures; With picture, Quote and Table; theme colors and fonts; change layout in imported decks |
+| **C. Script** | `src/script`, `crates/pptx/src/lines.rs` | sections, drag to reorder, links, find and replace, spelling, script beside imported decks to read and move |
+| **D. Presenting and output** | `src/present`, `src/print`, `src-tauri/src/{screens,page}.rs` | second screen with the script as teleprompter, basic transitions, PDF and printing |
+| **E. Fidelity** | `crates/pptx/src/{render,geometry,color,charts}.rs`, `tools/pptx-qa` | charts, tables, metafiles, tabs, right to left, substitute fonts, autofit on imported decks |
+
+A and E both touch what is drawn, but A never writes `render.rs`: it reads `data-id` and the places.
+
+### 3. Hardening
+Independent review, real decks, speed, accessibility, installer, first beta.
+
+## Needed for a first beta
+- [ ] Everything of phase 1 passes in the real app on real decks
+- [ ] Pictures: insert, replace, crop, With picture
+- [ ] Canvas: resize, align, text boxes and basic shapes
+- [ ] Order of slides by dragging, sections, find
+- [ ] Presenter view with the script on a second screen
+- [ ] PDF
+- [ ] Bar, line, pie and scatter charts are drawn. A deck with others says so when it opens
+- [ ] At least one theme besides the first
+- [ ] Animated paragraphs are renumbered when lines come or go
+- [ ] Independent review without open serious findings
+- [ ] Installer beside PowerPoint, without taking the `.pptx` association
+
+## Not in 1.0
+Macros, cloud, live co-authoring, editing masters, SmartArt and 3D, morph.
