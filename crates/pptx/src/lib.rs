@@ -27,6 +27,7 @@ mod lines;
 mod media;
 mod metafile;
 mod motion;
+mod numbers;
 mod paint;
 mod para;
 mod render;

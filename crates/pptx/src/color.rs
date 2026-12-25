@@ -43,7 +43,7 @@ impl Palette {
     /// `maps` go from the most specific: the slide's override, then the master's.
     pub fn new(theme: &Doc, maps: &[(&Doc, Id)]) -> Palette {
         let mut colors = Vec::new();
-        if let Some(scheme) = theme.root().and_then(|r| path(theme, r, &["themeElements", "clrScheme"])) {
+        if let Some(scheme) = theme.root().and_then(|r| path(theme, r, &["themeElements", "clrScheme"]).or_else(|| child(theme, r, "clrScheme"))) {
             for slot in theme.elements(scheme) {
                 let value = theme.elements(slot).next().and_then(|c| theme.plain(c, "lastClr").or_else(|| theme.plain(c, "val")));
                 if let Some(c) = value.and_then(|v| Color::hex(&v)) {
@@ -117,6 +117,26 @@ impl Palette {
             }
         }
         Some(color)
+    }
+
+    /// The same with what a chart says: another theme, another map, or both.
+    pub fn over(&self, theme: Option<&Doc>, maps: &[(&Doc, Id)]) -> Palette {
+        let mut new = theme.map_or(Palette { colors: Vec::new(), map: Vec::new() }, |t| Palette::new(t, &[]));
+        if let Some((doc, map)) = maps.first() {
+            new.map = doc.attrs(*map).iter().map(|a| (a.name.to_string(), doc.attr_value(a).into_owned())).collect();
+        }
+        if new.colors.is_empty() {
+            new.colors = self.colors.clone();
+        }
+        if new.map.is_empty() {
+            new.map = self.map.clone();
+        }
+        new
+    }
+
+    /// A color of the theme, by the name that shapes use.
+    pub fn named(&self, name: &str) -> Option<Color> {
+        self.scheme(name)
     }
 
     pub fn style_link(&self) -> Option<Color> {

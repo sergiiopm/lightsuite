@@ -1,6 +1,6 @@
 //! The simplest drawing of a slide that can be put next to PowerPoint's own:
 //! boxes placed by us, outlines in SVG, text laid out by the browser.
-//! Charts, effects other than an outer shadow, and vector metafiles are not drawn.
+//! Charts are in `charts.rs`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -16,6 +16,9 @@ use crate::package::resolve_target;
 use crate::paint::{self, px, PX, Fill, Head, HeadKind, Line, Way};
 use crate::shapes::{self, Place, Space};
 use crate::xml::{escape_attr, escape_text, Doc, Id};
+
+#[path = "charts.rs"]
+mod charts;
 
 /// A page of its own. Pictures are files next to it.
 pub struct Rendered {
@@ -98,7 +101,10 @@ struct Ctx<'a> {
     main: Src<'a>,
     /// Table styles: those of the file, and those it only names.
     tables: [Src<'a>; 2],
-    palette: Palette,
+    /// A chart can bring its own.
+    palette: RefCell<Rc<Palette>>,
+    /// Fonts for the titles and for the rest, when a chart brings them.
+    chart_fonts: RefCell<[Option<String>; 2]>,
     /// Fonts the deck says it carries, in lower case.
     embedded: Vec<String>,
     number: usize,
@@ -170,7 +176,8 @@ impl Deck {
             master: srcs.get(2).copied(),
             main: Src { doc: &main, part: &self.main },
             tables: [Src { doc: &tables, part: &tables_part }, Src { doc: &known, part: "" }],
-            palette: Palette::new(&theme, &maps),
+            palette: RefCell::new(Rc::new(Palette::new(&theme, &maps))),
+            chart_fonts: RefCell::default(),
             number: index + 1,
             size: (w, h),
             back: Fill::None,
@@ -281,6 +288,10 @@ impl<'a> Ctx<'a> {
 
     // Fills and lines.
 
+    fn palette(&self) -> Rc<Palette> {
+        self.palette.borrow().clone()
+    }
+
     /// The fill written inside `holder`, if it says anything about it.
     fn fill(&self, s: Src, holder: Id, ph: Option<Color>, group: &Option<Fill>) -> Option<Fill> {
         s.doc.elements(holder).find_map(|f| self.fill_of(s, f, ph, group))
@@ -291,12 +302,12 @@ impl<'a> Ctx<'a> {
         Some(match d.local(f) {
             "noFill" => Fill::None,
             "grpFill" => group.clone().unwrap_or(Fill::None),
-            "solidFill" => self.palette.of(d, f, ph).map_or(Fill::None, Fill::Solid),
+            "solidFill" => self.palette().of(d, f, ph).map_or(Fill::None, Fill::Solid),
             "gradFill" => {
                 let list = child(d, f, "gsLst")?;
                 let mut stops: Vec<(f64, Color)> = d
                     .elements(list)
-                    .filter_map(|g| Some((num(s, g, "pos").unwrap_or(0.0) / 100_000.0, self.palette.of(d, g, ph)?)))
+                    .filter_map(|g| Some((num(s, g, "pos").unwrap_or(0.0) / 100_000.0, self.palette().of(d, g, ph)?)))
                     .collect();
                 stops.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let way = match (child(d, f, "path"), child(d, f, "lin")) {
@@ -312,8 +323,8 @@ impl<'a> Ctx<'a> {
                 Fill::Gradient { stops, way, over: None }
             }
             "pattFill" => {
-                let c = child(d, f, "fgClr").and_then(|c| self.palette.of(d, c, ph))?;
-                let b = child(d, f, "bgClr").and_then(|c| self.palette.of(d, c, ph)).unwrap_or(c);
+                let c = child(d, f, "fgClr").and_then(|c| self.palette().of(d, c, ph))?;
+                let b = child(d, f, "bgClr").and_then(|c| self.palette().of(d, c, ph)).unwrap_or(c);
                 Fill::Solid(Color { rgb: [0, 1, 2].map(|i| (c.rgb[i] + b.rgb[i]) / 2.0), a: 1.0 })
             }
             "blipFill" => {
@@ -336,7 +347,7 @@ impl<'a> Ctx<'a> {
         let t = self.theme;
         let list = path(t.doc, t.doc.root()?, &["themeElements", "fmtScheme", list])?;
         let f = t.doc.elements(list).nth(i)?;
-        self.fill_of(t, f, self.palette.of(s.doc, r, None), &None)
+        self.fill_of(t, f, self.palette().of(s.doc, r, None), &None)
     }
 
     /// Line number `idx` of the theme.
@@ -345,7 +356,7 @@ impl<'a> Ctx<'a> {
         let list = path(t.doc, t.doc.root()?, &["themeElements", "fmtScheme", "lnStyleLst"])?;
         let ln = t.doc.elements(list).nth((num(s, r, "idx")? as usize).checked_sub(1)?)?;
         let mut line = Line::default();
-        self.line(t, ln, self.palette.of(s.doc, r, None), &mut line);
+        self.line(t, ln, self.palette().of(s.doc, r, None), &mut line);
         Some(line)
     }
 
@@ -556,7 +567,7 @@ impl<'a> Ctx<'a> {
             let t = self.theme;
             let list = path(t.doc, t.doc.root()?, &["themeElements", "fmtScheme", "effectStyleLst"])?;
             let e = t.doc.elements(list).nth((num(s, r, "idx")? as usize).checked_sub(1)?)?;
-            self.shadow(t, child(t.doc, e, "effectLst")?, self.palette.of(d, r, None))
+            self.shadow(t, child(t.doc, e, "effectLst")?, self.palette().of(d, r, None))
         });
         let flip = match (p.flip_h, p.flip_v) {
             (false, false) => "",
@@ -584,7 +595,7 @@ impl<'a> Ctx<'a> {
                 (Some(t), Some(f)) => [t.x - f.x, t.y - f.y, t.x - f.x + t.w, t.y - f.y + t.h],
                 _ => outline.text,
             };
-            let base = self.palette.style_color(d, style, "fontRef");
+            let base = self.palette().style_color(d, style, "fontRef");
             out.push_str(&self.text_box(s, line, body, rect, p, base));
         }
         out
@@ -605,7 +616,7 @@ impl<'a> Ctx<'a> {
 
     fn shadow(&self, s: Src, effects: Id, ph: Option<Color>) -> Option<String> {
         let e = child(s.doc, effects, "outerShdw")?;
-        let c = self.palette.of(s.doc, e, ph)?;
+        let c = self.palette().of(s.doc, e, ph)?;
         let get = |n| num(s, e, n).unwrap_or(0.0);
         let (sin, cos) = (get("dir") / 60_000.0).to_radians().sin_cos();
         let dist = get("dist");
@@ -628,6 +639,11 @@ impl<'a> Ctx<'a> {
                 if let Some(pic) = s.doc.descendants(data).filter(|&c| s.doc.is_element(c) && s.doc.local(c) == "pic").last() {
                     self.shape(srcs, pic, Space::SLIDE, &None, out);
                     return String::new();
+                }
+            }
+            ("chart", Some(data)) => {
+                if let Some(html) = self.chart(s, data, p) {
+                    return html;
                 }
             }
             _ => {}
@@ -660,6 +676,18 @@ impl<'a> Ctx<'a> {
         Some(at)
     }
 
+    /// A shape of a chart, which is placed in parts of it.
+    fn over_chart<'b>(&'b self, s: Src<'b>, n: Id, from: (f64, f64), size: (f64, f64), out: &mut String) {
+        let ctx: &Ctx<'b> = self;
+        let Some(mut p) = shapes::placeless(size.0, size.1) else { return };
+        let own = shapes::xfrm(s.doc, n).and_then(|x| shapes::read_place(s.doc, x, Space::SLIDE));
+        (p.rot, p.flip_h, p.flip_v) = own.map_or((0.0, false, false), |o| (o.rot, o.flip_h, o.flip_v));
+        let rot = p.rot;
+        let inner = ctx.figure(&[s], &[(s, n)], n, &p, &None);
+        let turn = if rot == 0.0 { String::new() } else { format!(";transform:rotate({rot:.3}deg)") };
+        out.push_str(&format!("<div class=\"s\" style=\"left:{}px;top:{}px;width:{}px;height:{}px{turn}\">{inner}</div>", px(from.0), px(from.1), px(size.0), px(size.1)));
+    }
+
     /// Draws a document that lives shorter than the slide.
     fn nested(&self, s: Src, out: &mut String) {
         let ctx: &Ctx = self;
@@ -682,6 +710,9 @@ impl<'a> Ctx<'a> {
             "+mn-ea" => ("minorFont", "ea"),
             n => return n.to_string(),
         };
+        if let Some(own) = self.chart_fonts.borrow()[usize::from(list == "minorFont")].as_ref().filter(|_| slot == "latin") {
+            return own.clone();
+        }
         let t = self.theme.doc;
         let font = t.root().and_then(|r| path(t, r, &["themeElements", "fontScheme", list, slot]));
         font.and_then(|f| t.plain(f, "typeface")).unwrap_or_default().into_owned()
@@ -740,7 +771,7 @@ impl<'a> Ctx<'a> {
             _ => {}
         }
         if let Some(h) = child(d, r, "highlight") {
-            run.highlight = self.palette.of(d, h, None);
+            run.highlight = self.palette().of(d, h, None);
         }
         if let Some(f) = child(d, r, "latin").and_then(|f| d.plain(f, "typeface")) {
             run.font = self.family(&f);
@@ -772,7 +803,7 @@ impl<'a> Ctx<'a> {
                     let start = num(s, c, "startAt").unwrap_or(1.0) as usize;
                     para.bullet = Bullet::Number(d.plain(c, "type").unwrap_or_default().into_owned(), start);
                 }
-                "buClr" => para.bullet_color = self.palette.of(d, c, None),
+                "buClr" => para.bullet_color = self.palette().of(d, c, None),
                 "buClrTx" => para.bullet_color = None,
                 "buSzPct" => para.bullet_size = num(s, c, "val").unwrap_or(100_000.0) / 100_000.0,
                 "buSzTx" => para.bullet_size = 1.0,
@@ -970,7 +1001,7 @@ impl<'a> Ctx<'a> {
                         let own = d.descendants(click).any(|e| d.is_element(e) && d.local(e) == "hlinkClr" && d.plain(e, "val").as_deref() == Some("tx"));
                         plain = Some(run.color);
                         if !own {
-                            run.color = self.palette.style_link().or(run.color);
+                            run.color = self.palette().style_link().or(run.color);
                         }
                     }
                 }
@@ -1186,7 +1217,7 @@ impl<'a> Ctx<'a> {
                             let Some((t, st)) = region(n).and_then(|(t, r)| Some((t, child(t.doc, r, "tcTxStyle")?))) else { continue };
                             para.run.bold = on(t, st, "b").unwrap_or(para.run.bold);
                             para.run.italic = on(t, st, "i").unwrap_or(para.run.italic);
-                            para.run.color = self.palette.of(t.doc, st, None).or(para.run.color);
+                            para.run.color = self.palette().of(t.doc, st, None).or(para.run.color);
                         }
                         self.level(s, child(d, b, "lstStyle"), lvl, para);
                     })
