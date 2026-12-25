@@ -31,8 +31,9 @@ fn plain(format: SaveFormat) -> SaveOptions {
     SaveOptions { format, sheet: None, csv: None, agreed: Vec::new() }
 }
 
+/// Without those still being written.
 fn files(dir: &Path) -> usize {
-    std::fs::read_dir(dir).map_or(0, Iterator::count)
+    std::fs::read_dir(dir).map_or(0, |all| all.flatten().filter(|f| f.path().extension().is_some_and(|e| e != "tmp")).count())
 }
 
 #[test]
