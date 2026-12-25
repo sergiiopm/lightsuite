@@ -60,6 +60,16 @@ function show(file: OpenedFile, title = file.name ? titleOf(file.name) : untitle
   return target;
 }
 
+/** The file of an open document in its place, with the cursor where it was. */
+function showAgain(target: OpenDocument, file: OpenedFile): OpenDocument {
+  const { scrollTop } = target.element;
+  const at = target.editor.state.selection.from;
+  const next = show(file, undefined, target.key);
+  next.editor.commands.setTextSelection(Math.min(at, next.editor.state.doc.content.size));
+  next.element.scrollTop = scrollTop;
+  return next;
+}
+
 /** With its fonts on the page, so that it is drawn once. */
 async function withFonts(reading: Promise<OpenedFile>): Promise<OpenedFile> {
   const file = await reading;
@@ -282,7 +292,8 @@ export async function saveAs(target = activeDocument()): Promise<boolean> {
     }
     return false;
   }
-  // A text document becomes a .docx, with its images inside.
+  // A text document becomes a .docx, with its images inside. What is typed meanwhile goes to it.
+  const release = holdKeys();
   try {
     const { file, lost, adopt } = await packageFrom(target);
     let saved: SavedFile;
@@ -292,12 +303,13 @@ export async function saveAs(target = activeDocument()): Promise<boolean> {
       await backend.close(file.id);
     }
     // Opened again, so the images on the page are those of the package.
-    const next = show(await withFonts(backend.open(saved.path)), undefined, target.key);
-    tellLost(next, lost);
+    tellLost(showAgain(target, await withFonts(backend.open(saved.path))), lost);
     return true;
   } catch (error) {
     notify({ tone: "error", text: t("files.saveFailed", { name: nameOf(path), reason: describeError(error) }) });
     return false;
+  } finally {
+    release(true);
   }
 }
 
@@ -371,18 +383,17 @@ export async function reload(target: OpenDocument): Promise<void> {
     // The file is still different, so the notice stays.
     if (answer !== "reload") return tellOutside(target, "changed");
   }
+  // What is typed from now on goes to the new one, and to the old one if the file cannot be read.
+  const release = holdKeys();
   try {
-    // If the file cannot be read, what is open stays as it was.
     const file = await withFonts(backend.reload(target.id));
     if (getDocument(target.key) !== target) return void backend.close(file.id);
-    const { scrollTop } = target.element;
-    const at = target.editor.state.selection.from;
-    const next = show(file, undefined, target.key);
-    next.editor.commands.setTextSelection(Math.min(at, next.editor.state.doc.content.size));
-    next.element.scrollTop = scrollTop;
+    showAgain(target, file);
   } catch (error) {
     notify({ tone: "error", document: target.key, tag: "external", text: t("files.reloadFailed", { name: title, reason: whyNotOpened(error) }),
       actions: [{ label: t("files.reload"), run: () => void reload(target) }] });
+  } finally {
+    release(true);
   }
 }
 

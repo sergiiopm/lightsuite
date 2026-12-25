@@ -132,6 +132,65 @@ it.concurrent("tells when the file changed outside, and loads it again", async (
   expect(await app.tabs()).toEqual(["50-contract-es"]);
 });
 
+it.concurrent("what is typed while the file is read again goes to it", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.evaluate(() => {
+    window.doclight!.files.set("notas.md", { text: "Web nueva", encoding: "utf-8", eol: "lf" });
+    window.doclight!.openFiles(["notas.md"]);
+  });
+  await expect.poll(() => app.text().textContent()).toBe("Web nueva");
+  await page.evaluate(`import("/src/app/backend.ts").then(({ backend }) => {
+    const now = backend.reload;
+    backend.reload = (id) => new Promise((resolve) => setTimeout(resolve, 600)).then(() => now(id));
+  })`);
+  const first = () => app.text().locator("p").first().textContent();
+  // Just after the focus the editor does not follow the selection yet.
+  await page.waitForTimeout(250);
+  for (let index = 0; index < 3; index += 1) await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("ArrowLeft");
+  await page.evaluate(() => { for (let id = 1; id < 6; id += 1) window.doclight!.changeOnDisk({ id: `browser-${id}`, kind: "changed" }); });
+  const shown = () => page.locator(".scroll:not(.is-hidden)").getAttribute("data-document");
+  const old = await shown();
+  await page.locator(".notice").getByRole("button", { name: "Volver a cargar" }).click();
+  await page.keyboard.type("Hola");
+  for (const key of ["Backspace", "ArrowLeft", "X", "Control+v", "Delete", "!"]) await page.keyboard.press(key);
+  // The one that was open gets the same text if nothing holds the keys, so the new one has to be there first.
+  await expect.poll(shown).not.toBe(old);
+  await expect.poll(first).toBe("HoXWeb!Web nueva");
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("a file that cannot be read again leaves the text open, with what was typed", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["50-contract-es.docx"]);
+  await page.evaluate(() => { for (let id = 1; id < 6; id += 1) window.doclight!.changeOnDisk({ id: `browser-${id}`, kind: "changed" }); });
+  await app.fail("reload", "inUse");
+  await page.locator(".notice").getByRole("button", { name: "Volver a cargar" }).click();
+  await page.keyboard.type("Sigo ");
+  await expect.poll(() => app.text().textContent()).toMatch(/^Sigo /);
+});
+
+it.concurrent("what is typed while a text file becomes a .docx goes to it", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.evaluate(() => {
+    window.doclight!.files.set("notas.md", { text: "Uno dos", encoding: "utf-8", eol: "lf" });
+    window.doclight!.openFiles(["notas.md"]);
+  });
+  await expect.poll(() => app.text().textContent()).toBe("Uno dos");
+  await page.evaluate(`import("/src/app/backend.ts").then(({ backend }) => {
+    const now = backend.open;
+    backend.open = (...all) => new Promise((resolve) => setTimeout(resolve, 600)).then(() => now(...all));
+  })`);
+  await page.keyboard.press("End");
+  await app.answer("notas.docx");
+  await page.keyboard.press("Control+Shift+s");
+  await page.waitForTimeout(150);
+  await page.keyboard.type(" tres");
+  await expect.poll(app.tabs).toEqual(["notas"]);
+  await expect.poll(() => app.text().textContent()).toBe("Uno dos tres");
+  expect(errors).toEqual([]);
+});
+
 it.concurrent("a file that cannot be read gives a clear message", async ({ expect }) => {
   const { page, app } = await openApp(session);
   await app.fail("open", "passwordProtected");
