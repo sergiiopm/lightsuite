@@ -331,3 +331,39 @@ fn a_picture_goes_into_an_imported_slide() {
     assert!(s.deck().shapes(0).unwrap().len() >= shapes);
     assert!(reopened(&s).everything().unwrap().slides[0].reading.pictures.iter().any(|p| p.name == "plano"));
 }
+
+#[test]
+fn a_placed_picture_is_copied_and_grouped() {
+    let mut s = deck();
+    write(&mut s, &[256], vec![slide(256, "Plaza", vec![line(1, "Uno")])]);
+    insert(&mut s, 256, 2, Some(1), jpeg(1600, 900, 1), "foto");
+    let place = |s: &Session| s.shapes(256).unwrap().into_iter().filter(|v| v.kind == "pic").collect::<Vec<_>>();
+    let [first] = &place(&s)[..] else { panic!("one picture") };
+    assert!(first.copies && first.groups && first.placeholder.is_some());
+    let key = pptx::ShapeKey { id: first.id, nth: first.nth };
+    let (x, y, w, h) = (first.x, first.y, first.w, first.h);
+    let done = s.apply(Edit::Copy { slide: 256, shapes: vec![key], dx: 9525, dy: 9525 }, false, None, None).unwrap();
+    let all = place(&s);
+    assert_eq!(all.len(), 2);
+    let copy = all.iter().find(|v| v.id == done.made[0].id).unwrap();
+    assert_eq!((copy.x - x, copy.y - y, copy.w - w, copy.h - h), (9525.0, 9525.0, 0.0, 0.0));
+    assert!(copy.placeholder.is_none() && all.iter().any(|v| v.id == key.id && v.placeholder.is_some()));
+    // The script has both, and they share their bytes.
+    assert_eq!(seen(&done.slides[0]).iter().filter(|l| l.starts_with('[')).count(), 2);
+    assert_eq!(media_parts(&s).len(), 1);
+    assert!(!done.slides[0].auto);
+
+    let made = s.apply(Edit::Group { slide: 256, shapes: all.iter().map(|v| pptx::ShapeKey { id: v.id, nth: v.nth }).collect() }, false, None, None).unwrap();
+    let grouped = place(&s);
+    assert!(grouped.iter().all(|v| v.depth == 1 && v.placeholder.is_none()));
+    let old = grouped.iter().find(|v| v.id == key.id).unwrap();
+    assert!((old.x - x).abs() < 2.0 && (old.w - w).abs() < 2.0 && (old.h - h).abs() < 2.0);
+    assert!(seen(&made.slides[0]).iter().all(|l| !l.starts_with('[')));
+    if let Some(folder) = std::env::var_os("PPTX_CASES") {
+        std::fs::write(std::path::Path::new(&folder).join("placed-picture.pptx"), s.bytes().unwrap()).unwrap();
+    }
+    s.undo().unwrap();
+    s.undo().unwrap();
+    assert_eq!(place(&s).len(), 1);
+    assert!(reopened(&s).shapes(256).is_ok());
+}

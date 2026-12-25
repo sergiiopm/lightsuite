@@ -362,6 +362,45 @@ export const failed = await run("canvas", {
     assert.match(readDeck(file), /Una línea más/);
     if (shots) await copyFile(file, path.join(shots, "guion.pptx"));
   },
+  async "a picture of a composition is copied and grouped"() {
+    await t.press("Control+n");
+    await until(() => t.page.evaluate(() => document.activeElement?.classList.contains("ProseMirror")), "no focus");
+    await t.page.waitForTimeout(100);
+    await t.type("La plaza");
+    await t.press("Enter");
+    await t.type("Ni una sombra");
+    const photo = await t.page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(800, 500);
+      const c = canvas.getContext("2d");
+      [["#9fc4dc", 0], ["#d6b28c", 200], ["#465058", 400]].forEach(([color, top]) => { c.fillStyle = color; c.fillRect(top / 2, top, 800, 200); });
+      return btoa(String.fromCharCode(...new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg" })).arrayBuffer())));
+    });
+    const [chooser] = await Promise.all([t.page.waitForEvent("filechooser"), t.page.click('[data-command="picture.insert"]')]);
+    await chooser.setFiles({ name: "Plaza.jpg", mimeType: "image/jpeg", buffer: Buffer.from(photo, "base64") });
+    const pictures = () => t.page.evaluate(() => [...document.querySelector(".live .slide").shadowRoot.querySelectorAll(".s image")].map((image) => { const { x, y, width, height } = image.closest(".s").getBoundingClientRect(); return [x, y, width, height]; }));
+    await until(async () => (await pictures()).length === 1, "no picture");
+    const [[x, y, w, h]] = await pictures();
+    await t.page.mouse.click(x + w / 2, y + h / 2);
+    await t.chosenIs("Plaza");
+    await t.press("Control+d");
+    await until(async () => (await pictures()).length === 2, "no copy");
+    assert.equal(((await t.script()).match(/Plaza/g) ?? []).length, 2);
+    await t.press("Shift+ArrowUp");
+    await t.page.keyboard.down("Shift");
+    await t.page.mouse.click(x + 3, y + h / 4);
+    await t.page.keyboard.up("Shift");
+    await t.chosenIs("Plaza, Plaza");
+    await t.press("Control+g");
+    await until(async () => /^Grupo/.test(await t.chosen()), "no group");
+    near((await pictures()).find(([left]) => Math.abs(left - x) < 2), [x, y, w, h], 2);
+    await t.shoot("imagenes");
+    await t.press("Control+s");
+    file = p.file("imagenes.pptx");
+    await t.answer(file);
+    await t.clean();
+    assert.equal((await parts(file)).filter(([name]) => name.startsWith("ppt/media/")).length, 1);
+    if (shots) await copyFile(file, path.join(shots, "imagenes.pptx"));
+  },
 }, t);
 async function saveNow() {
   await t.page.waitForTimeout(150);

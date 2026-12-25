@@ -473,7 +473,7 @@ impl Session {
                 self.deck.stack(self.index(slide)?, &shapes, to)
             }
             Edit::Group { slide, shapes } => {
-                self.read_again(slide);
+                self.by_hand(slide, &shapes)?;
                 self.made = vec![self.deck.group(self.index(slide)?, &shapes, self.spanish())?];
                 Ok(())
             }
@@ -483,7 +483,7 @@ impl Session {
                 Ok(())
             }
             Edit::Copy { slide, shapes, dx, dy } => {
-                self.read_again(slide);
+                self.by_hand(slide, &shapes)?;
                 self.made = self.deck.duplicate_shapes(self.index(slide)?, &shapes, dx, dy)?;
                 Ok(())
             }
@@ -696,6 +696,15 @@ impl Session {
     /// Whether the script says what is in one of these shapes.
     fn says(&self, index: usize, keys: &[ShapeKey]) -> Result<bool> {
         Ok(self.scripted && self.deck.shapes(index)?.iter().any(|s| keys.contains(&s.key()) && (holds_script(s) || s.depth == 0 && s.kind == "pic")))
+    }
+
+    /// What takes a picture out of its place, or adds one, leaves the slide as the person arranged it.
+    fn by_hand(&mut self, slide: u32, shapes: &[ShapeKey]) -> Result<()> {
+        if self.says(self.index(slide)?, shapes)? {
+            self.state.auto.remove(&slide);
+        }
+        self.read_again(slide);
+        Ok(())
     }
 
     /// Pictures are lines of the script, so what adds, hides or sorts shapes may change which ones there are.
