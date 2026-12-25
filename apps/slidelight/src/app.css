@@ -25,6 +25,7 @@ body { user-select: none; }
   font-variant-numeric: tabular-nums;
 }
 .blk.cur::after { color: var(--ink); }
+.blk.skip::after { text-decoration: line-through; }
 .blk > * { position: relative; margin: 0; text-wrap: pretty; }
 .ti { font: 700 19px/1.3 var(--ui); letter-spacing: -.008em; padding-bottom: 4px; }
 .li { font: 500 15px/1.5 var(--ui); padding: 2px 0; }
@@ -62,6 +63,8 @@ body { user-select: none; }
 .thumbs button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 11px; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--ink-3); font: 600 12px/1.4 var(--ui); text-align: right; cursor: pointer; outline: none; }
 .thumbs i { font-style: normal; font-variant-numeric: tabular-nums; }
 .thumbs [aria-current] { color: var(--ink); }
+.thumbs [data-hidden] i { text-decoration: line-through; }
+.thumbs [data-hidden] .slide { opacity: .45; }
 .slide { background: #fff; }
 .thumbs .slide, .looks .slide { box-shadow: 0 0 0 1px var(--rule); }
 .thumbs [aria-current] .slide, .looks [aria-checked="true"] .slide { outline: 2px solid var(--ink); outline-offset: 3px; }

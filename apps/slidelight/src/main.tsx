@@ -5,7 +5,8 @@ import { createRoot } from "react-dom/client";
 import { getLanguage, t } from "@/app/i18n";
 import { installTooltips } from "@/ui/tooltip";
 import App from "~/App";
-import { backend } from "~/app/backend";
+import { notify } from "@/app/messages";
+import { BackendError, backend, describeError } from "~/app/backend";
 import { acceptDrops, closeAll, keepSnapshots, openPaths, start, watchFiles } from "~/app/files";
 import { followTheme } from "~/app/prefs";
 import { decks } from "~/app/session";
@@ -33,5 +34,10 @@ decks.subscribe(() => {
   if (next === title) return;
   title = next;
   void backend.setTitle(next);
+});
+// Nothing fails without a word, not even what nobody thought of.
+window.addEventListener("unhandledrejection", ({ reason }) => {
+  if (reason instanceof BackendError && reason.code === "closed") return;
+  notify({ tone: "error", tag: "unexpected", text: t("files.unexpected", { reason: describeError(reason) }) });
 });
 void start();

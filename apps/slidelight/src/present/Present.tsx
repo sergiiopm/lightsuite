@@ -7,11 +7,12 @@ import type { Deck } from "~/app/deck";
 import { getDeck } from "~/app/session";
 import { Picture } from "~/stage/drawing";
 
-export const presenting = createStore<{ key: string; from: number } | null>(null);
+export const presenting = createStore<{ key: string; from: number | null } | null>(null);
 
-export function present(deck: Deck, from: number): void {
+/** Hidden slides are passed over, but the one it starts from is shown even so. */
+export function present(deck: Deck, from: number | null): void {
   deck.commit();
-  presenting.set({ key: deck.key, from: Math.max(0, from) });
+  presenting.set({ key: deck.key, from });
 }
 
 export function Present() {
@@ -20,12 +21,12 @@ export function Present() {
   return deck ? <Showing deck={deck} from={now.from} /> : null;
 }
 
-function Showing({ deck, from }: { deck: Deck; from: number }) {
+function Showing({ deck, from }: { deck: Deck; from: number | null }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const place = useRef<HTMLDivElement>(null);
   const picture = useRef<Picture | null>(null);
-  const [at, setAt] = useState(from);
-  const [order] = useState(() => [...deck.order]);
+  const [order] = useState(() => deck.order.filter((id) => id === from || !deck.slides.get(id)?.hidden));
+  const [at, setAt] = useState(() => (from === null ? 0 : order.indexOf(from)));
   const ended = at >= order.length;
 
   useEffect(() => {
@@ -67,7 +68,7 @@ function Showing({ deck, from }: { deck: Deck; from: number }) {
   const leave = () => {
     const id = order[Math.min(at, order.length - 1)];
     presenting.set(null);
-    deck.go(id);
+    if (id !== undefined) deck.go(id);
   };
   const step = (by: number) => {
     if (at + by > order.length) leave();
@@ -82,14 +83,14 @@ function Showing({ deck, from }: { deck: Deck; from: number }) {
         if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"].includes(key)) step(1);
         else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p", "P"].includes(key)) step(-1);
         else if (key === "Home") setAt(0);
-        else if (key === "End") setAt(order.length - 1);
+        else if (key === "End") setAt(Math.max(0, order.length - 1));
         else if (key === "Escape") leave();
         else if (key !== "F5") return;
         event.preventDefault();
       }}>
       <div ref={place} className="present-slide" hidden={ended} style={{ ["--ratio" as string]: deck.size[0] / deck.size[1] }} />
       {ended && <div className="present-end"><p>{t("stage.end")}</p><p>{t("stage.ended")}</p></div>}
-      <div className="ui-hidden" aria-live="polite">{ended ? "" : t("app.slide", { at: at + 1, total: order.length })}</div>
+      <div className="ui-hidden" aria-live="polite">{ended ? "" : t("app.slide", { at: deck.order.indexOf(order[at]) + 1, total: deck.order.length })}</div>
     </dialog>
   );
 }

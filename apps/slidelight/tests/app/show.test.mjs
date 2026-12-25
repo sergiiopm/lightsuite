@@ -104,6 +104,29 @@ export const failed = await run("show", {
     await t.page.waitForSelector(".present[data-at='4']");
     await t.press("Escape");
   },
+  async "hidden slides are passed over, unless one starts there"(t) {
+    await t.page.click(".blk:nth-child(3) .ti");
+    await t.press("Control+k");
+    await t.type("ocultar");
+    await t.press("Enter");
+    await t.page.waitForSelector(".status-hidden");
+    assert.equal(await t.page.evaluate(() => document.querySelectorAll(".blk.skip").length), 1);
+    await t.press("F5");
+    await t.page.waitForSelector(".present[data-at='1']");
+    await t.press("ArrowRight", "ArrowRight");
+    await t.page.waitForSelector(".present[data-at='3']");
+    assert.equal(await shown(t), "Qué cambia");
+    await t.press("End");
+    await t.page.waitForSelector(".present[data-at='4']");
+    await t.press("Escape");
+    await t.page.click(".blk:nth-child(3) .ti");
+    await t.press("Shift+F5");
+    await t.page.waitForSelector(".present[data-at='3']");
+    assert.equal(await shown(t), "Siete de cada diez visitas llegan antes de las doce");
+    await t.press("Escape");
+    await t.press("Control+z");
+    await t.page.waitForSelector(".status-hidden", { state: "detached" });
+  },
   async "Ctrl+K finds actions and slides"(t) {
     await t.press("Control+k");
     await t.type("dos plaza");

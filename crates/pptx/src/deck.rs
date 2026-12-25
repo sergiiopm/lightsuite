@@ -171,6 +171,19 @@ impl Deck {
         self.slide_ids()?.into_iter().nth(index).ok_or_else(|| Error::Invalid(format!("no slide {}", index + 1)))
     }
 
+    pub(crate) fn set_hidden(&mut self, slide: &str, on: bool) -> Result<()> {
+        let text = self.text(slide)?;
+        let doc = parse(slide, &text)?;
+        let root = doc.root().unwrap_or(0);
+        if doc.plain(root, "show").is_some_and(|v| v == "0" || v == "false") == on {
+            return Ok(());
+        }
+        let mut patch = Patch::new(&doc);
+        patch.set_attr(root, "show", if on { "0" } else { "1" });
+        let out = patch.finish();
+        self.put(slide, out)
+    }
+
     /// Slide size in EMU.
     pub fn size(&self) -> Result<(i64, i64)> {
         let text = self.text(&self.main)?;

@@ -83,10 +83,12 @@ function NotesOf({ deck, id, notes }: { deck: Deck; id: number; notes: string })
   const commit = () => {
     clearTimeout(pause.current);
     if (now.current === known.current) return;
-    known.current = now.current;
-    void deck.edit({ type: "notes", slide: id, text: now.current });
+    const before = known.current;
+    const sent = (known.current = now.current);
+    // What was not taken is still to be sent.
+    void deck.edit({ type: "notes", slide: id, text: sent }).then((done) => { if (!done && known.current === sent) known.current = before; });
   };
-  const draft = useRef({ commit, close: () => undefined });
+  const draft = useRef({ commit, close: () => undefined, pending: () => now.current !== known.current });
   draft.current.commit = commit;
   const leave = () => {
     commit();
@@ -103,6 +105,7 @@ function NotesOf({ deck, id, notes }: { deck: Deck; id: number; notes: string })
           setValue(event.target.value);
           clearTimeout(pause.current);
           pause.current = window.setTimeout(commit, 900);
+          deck.wrote();
         }} />
     </label>
   );
@@ -166,7 +169,7 @@ export function Thumbs({ deck }: { deck: Deck }) {
   );
 }
 function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: number; current: boolean }) {
-  const { rev, title } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "" });
+  const { rev, title, hidden } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, hidden: slides.get(id)?.hidden ?? false, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "", hidden: false });
   const place = useRef<HTMLButtonElement>(null);
   const [near, setNear] = useState(false);
   const [html, setHtml] = useState("");
@@ -187,7 +190,7 @@ function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: nu
   }, [deck, id, rev, near]);
   return (
     <li>
-      <button ref={place} type="button" aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${title || t("app.untitled")}`} onClick={() => activeDeck()?.go(id)}>
+      <button ref={place} type="button" data-hidden={hidden || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${title || t("app.untitled")}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`} onClick={() => activeDeck()?.go(id)}>
         <i>{index + 1}</i><Frame html={html} size={deck.size} />
       </button>
     </li>

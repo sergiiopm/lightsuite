@@ -9,7 +9,7 @@ export const app: typeof es.app = {
   close: "Close presentation", showInFolder: "Show in folder", nextTab: "Next presentation", previousTab: "Previous presentation",
   undo: "Undo", redo: "Redo", bold: "Bold", italic: "Italic", bullets: "Bullets", numbers: "Numbering", indentMore: "Increase level", indentLess: "Decrease level",
   boldLetter: "B", italicLetter: "I",
-  newSlide: "New slide", duplicate: "Duplicate slide", deleteSlide: "Delete slide", slideUp: "Move slide up", slideDown: "Move slide down",
+  newSlide: "New slide", duplicate: "Duplicate slide", deleteSlide: "Delete slide", hideSlide: "Hide or show when presenting", hiddenSlide: "Hidden when presenting", slideUp: "Move slide up", slideDown: "Move slide down",
   nextSlide: "Next slide", previousSlide: "Previous slide", script: "Show or hide the script", list: "Show or hide the slides", theme: "Switch between light and dark",
   auto: "Automatic", autoTip: "The composition follows the text", present: "Present", presentTip: "Present from the beginning", presentHere: "Present from this slide",
   nextArea: "Go to the next area",
@@ -38,6 +38,7 @@ export const files: typeof es.files = {
   recover: "Recover", discard: "Discard", later: "Not now", recovered: "recovered", keep: "Keep",
   recoveredCopy: "This is the recovered copy, with the changes that were not saved. {name} is open in another tab.",
   discardTitle: "Discard this copy?|Discard these {count} copies?", discardText: "They are deleted for good, with the changes that were not saved.",
+  retry: "Try again", slowSave: "{name} is still being saved. The disk is slow to answer. Don't close Slidelight.", unexpected: "Something failed. {reason}",
   autosaveFailed: "The recovery copy can't be saved. Save the presentation yourself. {reason}", editFailed: "The change was not made. {reason}",
 };
 export const error: typeof es.error = {
@@ -48,10 +49,11 @@ export const error: typeof es.error = {
   passwordProtected: "It has a password. Open it in PowerPoint and save it without one.", legacyFormat: "It is an old presentation (.ppt). Save it as .pptx in PowerPoint.",
   notPptx: "It is not a PowerPoint presentation.", damaged: "The file is damaged.", tooLarge: "The file is too large.",
   unsupportedFormat: "Slidelight saves each file with the type it had.", missingImage: "A picture is missing.",
-  closed: "The presentation is already closed.", unknown: "Something went wrong.",
+  closed: "The presentation is already closed.", notWritten: "The disk did not store the file correctly. Try another folder.",
+  noDialog: "Windows could not show the window to choose the file.", notTaken: "The last thing you wrote could not be added.", unknown: "Something went wrong.",
 };
 export const words: typeof es.words = {
   new: "create, document", open: "load, file", save: "store", saveAs: "copy, export, rename", bullets: "list, points", numbers: "numbered list", newSlide: "add, insert, page",
-  duplicate: "copy slide", deleteSlide: "remove", present: "full screen, slideshow, play", presentHere: "full screen, slideshow", theme: "dark mode, light mode, night",
+  duplicate: "copy slide", deleteSlide: "remove", hideSlide: "hidden slide, skip", present: "full screen, slideshow, play", presentHere: "full screen, slideshow", theme: "dark mode, light mode, night",
   compose: "composition, layout, design, template", auto: "automatic composition, layout", script: "text, panel",
 };

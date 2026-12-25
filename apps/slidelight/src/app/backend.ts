@@ -6,7 +6,7 @@ import type { Changed, Composition, Edit, Fitted } from "./model";
 import "./locales";
 
 export type ErrorCode =
-  | "notFound" | "inUse" | "readOnly" | "accessDenied" | "diskFull" | "copyKept" | "changedOnDisk" | "alreadyOpen" | "passwordProtected"
+  | "notFound" | "inUse" | "readOnly" | "accessDenied" | "diskFull" | "copyKept" | "changedOnDisk" | "notWritten" | "noDialog" | "notTaken" | "alreadyOpen" | "passwordProtected"
   | "legacyFormat" | "notPptx" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "unknown";
 
 export class BackendError extends Error {

@@ -7,7 +7,7 @@ export const app = {
   close: "Cerrar presentación", showInFolder: "Mostrar en la carpeta", nextTab: "Presentación siguiente", previousTab: "Presentación anterior",
   undo: "Deshacer", redo: "Rehacer", bold: "Negrita", italic: "Cursiva", bullets: "Viñetas", numbers: "Numeración", indentMore: "Aumentar nivel", indentLess: "Reducir nivel",
   boldLetter: "N", italicLetter: "K",
-  newSlide: "Diapositiva nueva", duplicate: "Duplicar diapositiva", deleteSlide: "Eliminar diapositiva", slideUp: "Subir diapositiva", slideDown: "Bajar diapositiva",
+  newSlide: "Diapositiva nueva", duplicate: "Duplicar diapositiva", deleteSlide: "Eliminar diapositiva", hideSlide: "Ocultar o mostrar al presentar", hiddenSlide: "Oculta al presentar", slideUp: "Subir diapositiva", slideDown: "Bajar diapositiva",
   nextSlide: "Diapositiva siguiente", previousSlide: "Diapositiva anterior", script: "Mostrar u ocultar el guion", list: "Mostrar u ocultar las diapositivas", theme: "Cambiar entre claro y oscuro",
   auto: "Automática", autoTip: "La composición sigue al texto", present: "Presentar", presentTip: "Presentar desde el principio", presentHere: "Presentar desde esta diapositiva",
   nextArea: "Ir a la zona siguiente",
@@ -36,6 +36,7 @@ export const files = {
   recover: "Recuperar", discard: "Descartar", later: "Ahora no", recovered: "recuperada", keep: "Conservar",
   recoveredCopy: "Es la copia recuperada, con los cambios que no se guardaron. {name} está abierta en otra pestaña.",
   discardTitle: "¿Descartar esta copia?|¿Descartar estas {count} copias?", discardText: "Se borran para siempre, con los cambios que no se guardaron.",
+  retry: "Reintentar", slowSave: "{name} se está guardando todavía. El disco tarda en responder. No cierres Slidelight.", unexpected: "Algo ha fallado. {reason}",
   autosaveFailed: "No se puede guardar la copia de recuperación. Guarda la presentación a mano. {reason}", editFailed: "No se ha hecho el cambio. {reason}",
 };
 export const error = {
@@ -46,11 +47,12 @@ export const error = {
   passwordProtected: "Tiene contraseña. Ábrela en PowerPoint y guárdala sin ella.", legacyFormat: "Es una presentación antigua (.ppt). Guárdala como .pptx en PowerPoint.",
   notPptx: "No es una presentación de PowerPoint.", damaged: "El archivo está dañado.", tooLarge: "El archivo es demasiado grande.",
   unsupportedFormat: "Slidelight guarda cada archivo con el tipo que tenía.", missingImage: "Falta una imagen.",
-  closed: "La presentación ya está cerrada.", unknown: "Ha ocurrido un error.",
+  closed: "La presentación ya está cerrada.", notWritten: "El disco no ha guardado bien el archivo. Prueba en otra carpeta.",
+  noDialog: "Windows no ha podido mostrar la ventana para elegir el archivo.", notTaken: "Lo último que escribiste no se ha podido añadir.", unknown: "Ha ocurrido un error.",
 };
 /** What people call things, for the palette. */
 export const words = {
   new: "crear, documento", open: "cargar, archivo", save: "grabar", saveAs: "copia, exportar, renombrar", bullets: "lista, puntos", numbers: "lista numerada", newSlide: "añadir, insertar, página",
-  duplicate: "copiar diapositiva", deleteSlide: "borrar, quitar", present: "pantalla completa, proyectar, reproducir", presentHere: "pantalla completa, proyectar", theme: "modo oscuro, modo claro, noche",
+  duplicate: "copiar diapositiva", deleteSlide: "borrar, quitar", hideSlide: "diapositiva oculta, saltar", present: "pantalla completa, proyectar, reproducir", presentHere: "pantalla completa, proyectar", theme: "modo oscuro, modo claro, noche",
   compose: "composición, diseño, plantilla", auto: "composición automática, diseño", script: "texto, panel",
 };

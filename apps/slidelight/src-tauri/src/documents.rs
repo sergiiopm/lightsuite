@@ -126,6 +126,8 @@ struct Document {
 
 pub struct Store {
     documents: Mutex<HashMap<String, Arc<Document>>>,
+    /// Files being written, so that two decks never go to the same one at once.
+    taken: Mutex<HashSet<String>>,
     recovery: PathBuf,
     run: String,
     next: AtomicU64,
@@ -146,7 +148,7 @@ impl Store {
         // Never repeats, so that copies and addresses of two runs don't mix.
         let run = format!("{:x}", disk::now());
         disk::clean_own(&recovery);
-        Store { documents: Mutex::default(), recovery, run, next: AtomicU64::new(1) }
+        Store { documents: Mutex::default(), taken: Mutex::default(), recovery, run, next: AtomicU64::new(1) }
     }
 
     fn get(&self, id: &str) -> Result<Arc<Document>> {
@@ -263,6 +265,8 @@ impl Store {
         }
         let _writing = lock(&document.writing);
         let identity = disk::identity(path);
+        // First taken and then asked, so that of two that arrive together one sees the other.
+        let _taken = Taken::new(&self.taken, &identity).ok_or(Code::InUse)?;
         if let Some(other) = self.owner(&identity, &document.id) {
             return Err(Error::already_open(&other));
         }
@@ -288,7 +292,12 @@ impl Store {
             let session = lock(&document.session);
             (session.bytes()?, session.revision())
         };
+        crate::trouble::slow_disk();
         let stamp = disk::write(path, &bytes)?;
+        // Only what can be read back is saved.
+        if !disk::read(path).is_ok_and(|(_, found)| found.same_content(&stamp)) {
+            return Err(Code::NotWritten.into());
+        }
         lock(&document.session).mark_saved(revision);
         {
             let mut state = lock(&document.state);
@@ -413,6 +422,20 @@ impl Store {
     }
 }
 
+struct Taken<'a>(&'a Mutex<HashSet<String>>, String);
+
+impl<'a> Taken<'a> {
+    fn new(all: &'a Mutex<HashSet<String>>, identity: &str) -> Option<Self> {
+        lock(all).insert(identity.to_string()).then(|| Taken(all, identity.to_string()))
+    }
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        lock(self.0).remove(&self.1);
+    }
+}
+
 fn session(bytes: Vec<u8>) -> Result<Session> {
     let packaged = bytes.starts_with(b"PK");
     Session::open(bytes).map_err(|e| match e {
@@ -503,6 +526,42 @@ mod tests {
         let again = store.reload(&deck.id).unwrap();
         assert!(!again.scripted);
         assert_eq!(store.save(&deck.id, &path, true).unwrap_err().code, Code::Closed);
+    }
+
+    #[test]
+    fn two_decks_saved_at_once_never_share_a_file() {
+        let dir = Folder::new();
+        let store = Store::new(dir.0.join("recovery"));
+        let path = dir.0.join("same.pptx");
+        for _ in 0..20 {
+            let _ = std::fs::remove_file(&path);
+            let ids = ["Uno", "Dos"].map(|text| {
+                let id = store.new_deck("es-ES").unwrap().id;
+                store.edit(&id, title(256, text), false, None, None).unwrap();
+                id
+            });
+            let done = std::thread::scope(|s| ids.each_ref().map(|id| s.spawn(|| store.save(id, &path, false).is_ok())).map(|t| t.join().unwrap()));
+            assert_eq!(done.iter().filter(|&&ok| ok).count(), 1, "{done:?}");
+            ids.iter().for_each(|id| store.close(id));
+        }
+        assert_eq!(dir.names(), ["same.pptx"]);
+    }
+
+    #[test]
+    fn a_locked_file_is_not_saved_and_stays_dirty() {
+        let dir = Folder::new();
+        let store = Store::new(dir.0.join("recovery"));
+        let path = dir.file("b.pptx", &imported());
+        let id = store.open(&path).unwrap().id;
+        let edit = serde_json::from_value(serde_json::json!({ "type": "notes", "slide": 256, "text": "Nota" })).unwrap();
+        store.edit(&id, edit, false, None, None).unwrap();
+        let held = crate::disk::tests::lock(&path);
+        assert_eq!(store.save(&id, &path, false).unwrap_err().code, Code::InUse);
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), imported());
+        assert!(lock(&store.get(&id).unwrap().session).everything().unwrap().dirty);
+        store.save(&id, &path, false).unwrap();
+        assert_eq!(dir.names(), ["b.pptx"]);
     }
 
     #[test]

@@ -24,7 +24,8 @@ export function installKeys(): void {
     if (command) {
       event.preventDefault();
       event.stopPropagation();
-      execute(command.id);
+      // A key held down does not ask for the same file again and again.
+      if (!event.repeat || !command.id.startsWith("file.")) execute(command.id);
     } else if (BROWSER.some((shortcut) => matchesShortcut(event, shortcut))) event.preventDefault();
   }, true);
   window.addEventListener("wheel", (event) => { if (event.ctrlKey) event.preventDefault(); }, { passive: false });

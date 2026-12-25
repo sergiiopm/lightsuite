@@ -2,7 +2,7 @@
 import "./locales";
 import { holdKeys } from "@/app/hold";
 import { formatDate, t } from "@/app/i18n";
-import { ask, askAbout, dismissTag, notify } from "@/app/messages";
+import { ask, askAbout, dismiss, dismissTag, notify } from "@/app/messages";
 import { BackendError, backend, describeError, type OpenedDeck, type Recovery } from "./backend";
 import type { Deck } from "./deck";
 import { activate, activeDeck, addDeck, allDecks, decks, edited, getDeck, removeDeck } from "./session";
@@ -81,18 +81,54 @@ export async function openPaths(paths: readonly string[]): Promise<void> {
     }
   }
 }
-export const openWithDialog = async (): Promise<void> => openPaths(await backend.pickOpen());
+/** One dialog of Windows at a time: until the first one covers the window, a second Ctrl+S would bring another. */
+let picking: Promise<unknown> | null = null;
+let since = 0;
+const TWICE = 1000;
+async function pick<T>(show: () => Promise<T>): Promise<T | null> {
+  // The same key pressed twice. Later than that the window only has the keys if the dialog is gone and about to answer.
+  if (picking && performance.now() - since < TWICE) return null;
+  while (picking) await picking;
+  since = performance.now();
+  const shown = show();
+  picking = shown.catch(() => undefined).then(() => { picking = null; });
+  return shown;
+}
+export async function openWithDialog(): Promise<void> {
+  try {
+    await openPaths((await pick(() => backend.pickOpen())) ?? []);
+  } catch (error) {
+    notify({ tone: "error", tag: "dialog", text: describeError(error), actions: [{ label: t("files.retry"), run: () => void openWithDialog() }] });
+  }
+}
 
 // ---------------------------------------------------------------- saving
+//
+// A save ends in one of three ways: the file is on the disk and was read back, the person cancelled, or they
+// are told that it was not saved. What tells is never tied to a tab, because it may not be the one they look at.
 
 const writing = new Map<string, Promise<boolean>>();
+const SLOW = 6000;
+const told = new Map<string, number>();
+function tell(deck: Deck, name: string, error: unknown, again: () => void): void {
+  untell(deck);
+  told.set(deck.key, notify({ tone: "error", text: t("files.saveFailed", { name, reason: describeError(error) }), actions: getDeck(deck.key) && [{ label: t("files.retry"), run: again }] }));
+}
+function untell(deck: Deck): void {
+  dismiss(told.get(deck.key) ?? 0);
+  told.delete(deck.key);
+}
 /** One write at a time for each deck. */
 function queue(deck: Deck, work: () => Promise<boolean>): Promise<boolean> {
   const next = (writing.get(deck.key) ?? Promise.resolve(true)).catch(() => false).then(async () => {
     deck.set({ saving: true });
+    let slow = 0;
+    const timer = window.setTimeout(() => { slow = notify({ text: t("files.slowSave", { name: deck.view.title }), lasting: true }); }, SLOW);
     try {
       return await work();
     } finally {
+      clearTimeout(timer);
+      dismiss(slow);
       deck.set({ saving: false });
     }
   });
@@ -106,7 +142,8 @@ async function saveTo(deck: Deck, path: string, overwrite = false): Promise<bool
       await deck.flush();
       const saved = await backend.save(deck.id, path, overwrite);
       deck.saved(saved.path, titleOf(saved.name), saved.revision);
-      for (const tag of ["access", "external", "recovered", "save"]) dismissTag(tag, deck.key);
+      untell(deck);
+      for (const tag of ["access", "external", "recovered"]) dismissTag(tag, deck.key);
       return true;
     });
   } catch (error) {
@@ -129,7 +166,7 @@ async function saveTo(deck: Deck, path: string, overwrite = false): Promise<bool
       });
       return answer === "copy" && saveAs(deck);
     }
-    notify({ tone: "error", document: deck.key, tag: "save", text: t("files.saveFailed", { name, reason: describeError(error) }) });
+    tell(deck, name, error, () => void saveTo(deck, path, overwrite));
     return false;
   }
 }
@@ -140,16 +177,21 @@ export async function save(deck = activeDeck()): Promise<boolean> {
 }
 export async function saveAs(deck = activeDeck()): Promise<boolean> {
   if (!deck) return false;
-  const path = await backend.pickSave(deck.view.path ?? `${deck.view.title}.${deck.kind}`, deck.kind);
-  return path !== null && saveTo(deck, path);
+  try {
+    const path = await pick(() => backend.pickSave(deck.view.path ?? `${deck.view.title}.${deck.kind}`, deck.kind));
+    return path !== null && await saveTo(deck, path);
+  } catch (error) {
+    tell(deck, deck.view.title, error, () => void saveAs(deck));
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- closing
 
 /** Whether the deck can go away: it is saved, or its changes are not wanted. */
 async function settle(deck: Deck): Promise<boolean> {
-  deck.commit();
   await writing.get(deck.key)?.catch(() => undefined);
+  await deck.settled();
   if (!deck.view.dirty) return true;
   activate(deck.key, false);
   const answer = await ask({
@@ -222,7 +264,7 @@ export function watchFiles(): void {
     const deck = byId(id);
     if (!deck) return;
     tellOutside(deck, kind);
-    if (kind === "removed") deck.set({ dirty: true });
+    if (kind === "removed") deck.lost();
   });
 }
 
@@ -237,7 +279,9 @@ export function keepSnapshots(): void {
   const take = async (key: string) => {
     pending.delete(key);
     const deck = getDeck(key);
-    if (!deck || writing.has(key)) return;
+    if (!deck) return;
+    // If that save fails, this copy is all there is.
+    if (writing.has(key)) return void writing.get(key)!.catch(() => undefined).then(() => plan(key));
     try {
       if (!deck.view.dirty) return await backend.discardSnapshot(deck.id);
       await deck.flush();
@@ -250,14 +294,14 @@ export function keepSnapshots(): void {
       notify({ tone: "error", document: key, tag: "snapshot", text: t("files.autosaveFailed", { reason: describeError(error) }) });
     }
   };
-  edited.subscribe(() => {
-    const { key } = edited.get()!;
+  const plan = (key: string) => {
     const now = performance.now();
     const waiting = pending.get(key);
     const since = waiting?.since ?? now;
     clearTimeout(waiting?.timer);
     pending.set(key, { since, timer: window.setTimeout(() => void take(key), Math.max(0, Math.min(IDLE, since + LONGEST - now))) });
-  });
+  };
+  edited.subscribe(() => plan(edited.get()!.key));
 }
 
 /** Offers what a previous session left unsaved. What is not chosen stays for the next time. */

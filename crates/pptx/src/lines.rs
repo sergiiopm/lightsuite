@@ -62,6 +62,8 @@ pub struct Reading {
     pub by_hand: bool,
     pub things: Vec<Thing>,
     pub pictures: Vec<Picture>,
+    /// Passed over when presenting.
+    pub hidden: bool,
 }
 
 /// How to arrange the text that is being written.
@@ -367,6 +369,7 @@ impl Deck {
             by_hand: by_hand(&doc, tree, &boxes, title, || layout.map(|l| self.holes(&l)).unwrap_or_default()),
             things,
             pictures,
+            hidden: doc.root().and_then(|r| doc.plain(r, "show")).is_some_and(|v| v == "0" || v == "false"),
         })
     }
 

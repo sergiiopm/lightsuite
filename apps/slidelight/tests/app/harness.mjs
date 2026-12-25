@@ -14,8 +14,8 @@ export const tauri = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 export const app = path.join(tauri, "target/debug/slidelight.exe");
 export const decks = path.resolve(tauri, "../../../crates/pptx/tests/fixtures");
 
-export const until = async (check, message) => {
-  for (let i = 0; i < 100; i++) {
+export const until = async (check, message, seconds = 10) => {
+  for (let i = 0; i < seconds * 10; i++) {
     if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -78,7 +78,7 @@ export async function place(exe = app) {
       await browser.close().catch(() => {});
       // A browser that is still ending would refuse the next one, whose port is another.
       const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
-      await until(free, "WebView2 did not end");
+      await until(free, "WebView2 did not end", 30);
     };
     return { pid, launched, ask, page, connect, stop };
   }
@@ -87,7 +87,7 @@ export async function place(exe = app) {
     await Promise.all([...hosts].map((host) => { host.stdin.end(); return once(host, "exit"); }));
     // Deleting a folder in use tries again for every file in it. What stays is only a temporary folder.
     const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
-    if (await until(free, "").then(() => true, () => false)) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+    if (await until(free, "", 30).then(() => true, () => false)) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
   };
   return { data, file: (name) => path.join(folder, name), start, clean };
 }

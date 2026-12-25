@@ -176,27 +176,29 @@ export class Live {
     const slide = deck.current;
     const key = { id: Number(shape.dataset.id), nth: Number(shape.dataset.nth) };
     deck.pick(key);
-    let last = readText(box);
+    let last: string | null = readText(box);
     let pause = 0;
     const commit = () => {
       clearTimeout(pause);
       const text = this.writer?.read();
       if (text === undefined || text === last) return;
       last = text;
-      void deck.edit({ type: "text", slide, ...key, text });
+      // What was not taken is still to be sent.
+      void deck.edit({ type: "text", slide, ...key, text }).then((done) => { if (!done && last === text) last = null; });
     };
     const stop = () => this.stop();
     this.writer = writeIn(box, this.picture.root, {
       input: () => {
         clearTimeout(pause);
         pause = window.setTimeout(commit, 900);
+        deck.wrote();
         this.outline();
       },
       leave: stop,
       done: () => { stop(); this.element.focus({ preventScroll: true }); },
     });
     deck.draft?.close();
-    deck.draft = { commit, close: stop };
+    deck.draft = { commit, close: stop, pending: () => this.writer !== null && this.writer.read() !== last };
     box.focus({ preventScroll: true });
     const selection = document.getSelection();
     const point = at && document.caretPositionFromPoint?.(at.clientX, at.clientY, { shadowRoots: [this.picture.root] });

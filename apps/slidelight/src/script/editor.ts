@@ -100,7 +100,8 @@ function decorate(host: ScriptHost, state: EditorState): DecorationSet {
     const id = node.attrs.id as number;
     const isCurrent = pos === current;
     const full = host.isFull(id);
-    if (isCurrent || full) found.push(Decoration.node(pos, pos + node.nodeSize, { class: `${isCurrent ? "cur" : ""}${full ? " over" : ""}` }));
+    const hidden = host.slide(id)?.hidden;
+    if (isCurrent || full || hidden) found.push(Decoration.node(pos, pos + node.nodeSize, { class: `${isCurrent ? "cur" : ""}${full ? " over" : ""}${hidden ? " skip" : ""}` }));
     const head = node.firstChild!;
     if (!head.content.size) found.push(Decoration.node(pos + 1, pos + 1 + head.nodeSize, { class: "nil" }));
     const note = node.lastChild!;
