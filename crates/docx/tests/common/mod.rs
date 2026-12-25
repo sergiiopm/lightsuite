@@ -91,8 +91,17 @@ pub fn package(body: &str, extra: &[(&str, &str, &str)]) -> Vec<u8> {
         format!("<w:document xmlns:w=\"{W}\" xmlns:r=\"{R}\"><w:body>{body}</w:body></w:document>")
     };
     let names: Vec<String> = extra.iter().map(|(_, n, _)| format!("word/{n}")).collect();
+    let kind = |name: &str| {
+        let base = name.trim_start_matches("word/").trim_end_matches(".xml").trim_end_matches(|c: char| c.is_ascii_digit());
+        let base = if base == "document" { "document.main" } else { base };
+        format!(
+            "<Override PartName=\"/{name}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{base}+xml\"/>"
+        )
+    };
+    let overrides: String = names.iter().filter(|n| n.ends_with(".xml")).map(|n| kind(n)).collect();
+    let types = format!("<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>{}{overrides}</Types>", kind("word/document.xml"));
     let mut parts = vec![
-        ("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/></Types>"),
+        ("[Content_Types].xml", types.as_str()),
         ("_rels/.rels", root.as_str()),
         ("word/document.xml", document.as_str()),
         ("word/_rels/document.xml.rels", rels.as_str()),

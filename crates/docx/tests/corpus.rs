@@ -97,3 +97,20 @@ fn rebuilding_from_the_model_loses_nothing_it_holds() {
         check_reopened(saved, &opened.body, &opened.parts)
     });
 }
+
+/// The JSON other parts of Doclight can test against without this crate.
+/// `UPDATE_FIXTURES=1` rewrites it after an intended change.
+#[test]
+fn the_fixture_is_current() {
+    let path = corpus().into_iter().find(|p| p.ends_with("51-proposal-en.docx")).unwrap();
+    let (_, opened) = docx::open(std::fs::read(path).unwrap()).unwrap();
+    let mut value = serde_json::to_value(&opened).unwrap();
+    value["id"] = "51-proposal-en".into();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/51-proposal-en.json");
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::create_dir_all(fixture.parent().unwrap()).unwrap();
+        std::fs::write(&fixture, serde_json::to_string_pretty(&value).unwrap() + "\n").unwrap();
+    }
+    let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&fixture).unwrap()).unwrap();
+    assert!(saved == value, "run with UPDATE_FIXTURES=1 if the change is intended");
+}

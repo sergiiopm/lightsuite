@@ -1,0 +1,3541 @@
+{
+  "body": {
+    "content": [
+      {
+        "attrs": {
+          "spaceBefore": 4400,
+          "styleId": "Ttulo"
+        },
+        "content": [
+          {
+            "attrs": {
+              "anchor": {
+                "behind": true,
+                "dist": {
+                  "b": 0,
+                  "l": 114300,
+                  "r": 114300,
+                  "t": 0
+                },
+                "hOffset": 0,
+                "hRel": "page",
+                "vOffset": 0,
+                "vRel": "page",
+                "wrap": "none"
+              },
+              "height": 4191000,
+              "mediaId": "word/media/image1.png",
+              "raw": "<w:drawing><wp:anchor distT=\"0\" distB=\"0\" distL=\"114300\" distR=\"114300\" simplePos=\"0\" relativeHeight=\"251658240\" behindDoc=\"1\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\" wp14:anchorId=\"30000001\" wp14:editId=\"30000002\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"page\"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom=\"page\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"7556500\" cy=\"4191000\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"6350\" b=\"0\"/><wp:wrapNone/><wp:docPr id=\"79200678\" name=\"Imagen 1\"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"79200678\" name=\"\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rId7\"><a:extLst><a:ext uri=\"{28A0092B-C50C-407E-A947-70E740481C1C}\"><a14:useLocalDpi xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\" val=\"0\"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"7556500\" cy=\"4191000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic><wp14:sizeRelH relativeFrom=\"margin\"><wp14:pctWidth>0</wp14:pctWidth></wp14:sizeRelH><wp14:sizeRelV relativeFrom=\"margin\"><wp14:pctHeight>0</wp14:pctHeight></wp14:sizeRelV></wp:anchor></w:drawing>",
+              "width": 7556500
+            },
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              }
+            ],
+            "type": "image"
+          },
+          {
+            "text": "Website and signage renewal",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Subttulo"
+        },
+        "content": [
+          {
+            "text": "Prepared for Eastwick Harbour, January 2026",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "Contact: Nora Whitfield",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "type": "pageBreak"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Subttulo"
+        },
+        "content": [
+          {
+            "text": "Contents",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC1",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "attrs": {
+              "label": "fieldStart",
+              "text": "",
+              "xml": "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-2\" \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "type": "rawInline"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000001"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Summary",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000001"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000001 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000001 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000001"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "3",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000001"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC1",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000002"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Understanding",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000002"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000002 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000002 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000002"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "3",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000002"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC1",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000003"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Approach",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000003"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000003 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000003 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000003"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "3",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000003"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC2",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000004"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Discovery",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000004"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000004 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000004 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000004"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "3",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000004"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC2",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000005"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Design",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000005"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000005 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000005 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000005"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "3",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000005"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC2",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000006"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Delivery",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000006"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000006 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000006 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000006"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "3",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000006"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC1",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000007"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Schedule",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000007"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000007 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000007 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000007"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "4",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000007"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC1",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000008"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Budget",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000008"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000008 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000008 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000008"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "4",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000008"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC1",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000009"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Team",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000009"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000009 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000009 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000009"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "4",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000009"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC2",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000010"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Discovery",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000010"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000010 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000010 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000010"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "5",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000010"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC2",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000011"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Design",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000011"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000011 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000011 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000011"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "5",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000011"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC2",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000012"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Delivery",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000012"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000012 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000012 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000012"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "5",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000012"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "markRun": {
+            "lang": "es-ES",
+            "size": 24
+          },
+          "rawPPr": "<w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/><w:noProof/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"es-ES\" w:eastAsia=\"es-ES\"/></w:rPr>",
+          "styleId": "TDC1",
+          "tabs": [
+            {
+              "align": "right",
+              "leader": "dot",
+              "pos": 9062
+            }
+          ]
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000013"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "Next steps",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              },
+              {
+                "attrs": {
+                  "anchor": "_Toc200000013"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "tab"
+          },
+          {
+            "attrs": {
+              "instr": " PAGEREF _Toc200000013 \\h ",
+              "kind": "ref",
+              "raw": "<w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:instrText xml:space=\"preserve\"> PAGEREF _Toc200000013 \\h </w:instrText></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+            },
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "xml": "<w:noProof/>"
+                    },
+                    "type": "rawRPr"
+                  },
+                  {
+                    "attrs": {
+                      "anchor": "_Toc200000013"
+                    },
+                    "type": "link"
+                  }
+                ],
+                "text": "5",
+                "type": "text"
+              }
+            ],
+            "marks": [
+              {
+                "attrs": {
+                  "anchor": "_Toc200000013"
+                },
+                "type": "link"
+              }
+            ],
+            "type": "field"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "attrs": {
+              "label": "fieldEnd",
+              "text": "",
+              "xml": "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+            },
+            "type": "rawInline"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "type": "pageBreak"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo1"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "0",
+              "name": "_Toc200000001"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Summary",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "0"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "Maintenance windows are announced in advance and never exceed four hours. All names, places and figures in this document are fictional. If conditions change, the schedule can be adjusted without affecting the total price. Costs fell by 8.4% over the period, although travel remained above budget. The Northmere office opened its doors to visitors in early spring.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo1"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "1",
+              "name": "_Toc200000002"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Understanding",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "1"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "If conditions change, the schedule can be adjusted without affecting the total price. Suppliers will receive the revised specification before the end of the month. Costs fell by 8.4% over the period, although travel remained above budget. Two alternatives were rejected because they relied on a single vendor. The harbour of Eastwick handles most of the imaginary region's freight.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo1"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "2",
+              "name": "_Toc200000003"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Approach",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "2"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "Early feedback suggests that clear instructions matter more than extra features. Costs fell by 8.4% over the period, although travel remained above budget. The committee agreed to postpone the decision until the survey is complete. The warehouse layout was redesigned to shorten the most frequent routes. Two alternatives were rejected because they relied on a single vendor.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo2"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "3",
+              "name": "_Toc200000004"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Discovery",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "3"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "The archive holds more than 3,200 drawings, most of them in good condition. Each request is logged, reviewed and answered within two working days. All names, places and figures in this document are fictional. The committee agreed to postpone the decision until the survey is complete. The Northmere office opened its doors to visitors in early spring.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "We recommend keeping the current process while the new one is evaluated.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Suppliers will receive the revised specification before the end of the month.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Each request is logged, reviewed and answered within two working days.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo2"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "4",
+              "name": "_Toc200000005"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Design",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "4"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "Early feedback suggests that clear instructions matter more than extra features. If conditions change, the schedule can be adjusted without affecting the total price. Readers should treat these estimates as a starting point for discussion. Training sessions were short, practical and open to every department. Results from the second trial were consistent with those of the first.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "If conditions change, the schedule can be adjusted without affecting the total price.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "The archive holds more than 3,200 drawings, most of them in good condition.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Each request is logged, reviewed and answered within two working days.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo2"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "5",
+              "name": "_Toc200000006"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Delivery",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "5"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "Training sessions were short, practical and open to every department. Each request is logged, reviewed and answered within two working days. Two alternatives were rejected because they relied on a single vendor. Results from the second trial were consistent with those of the first. Early feedback suggests that clear instructions matter more than extra features.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Maintenance windows are announced in advance and never exceed four hours.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "The archive holds more than 3,200 drawings, most of them in good condition.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Early feedback suggests that clear instructions matter more than extra features.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo1"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "6",
+              "name": "_Toc200000007"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Schedule",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "6"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "The archive holds more than 3,200 drawings, most of them in good condition. Training sessions were short, practical and open to every department. A smaller team can deliver the first stage without additional equipment. Suppliers will receive the revised specification before the end of the month. Early feedback suggests that clear instructions matter more than extra features.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "attrs": {
+              "label": "chart",
+              "text": "",
+              "xml": "<w:r><w:rPr><w:noProof/></w:rPr><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" wp14:anchorId=\"30000003\" wp14:editId=\"30000004\"><wp:extent cx=\"5029200\" cy=\"2743200\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/><wp:docPr id=\"901\" name=\"Chart 1\" descr=\"Days per stage\"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId8\"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
+            },
+            "marks": [
+              {
+                "attrs": {
+                  "xml": "<w:noProof/>"
+                },
+                "type": "rawRPr"
+              }
+            ],
+            "type": "rawInline"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo1"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "7",
+              "name": "_Toc200000008"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Budget",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "7"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "The pilot covered three districts and lasted eleven weeks. If conditions change, the schedule can be adjusted without affecting the total price. Training sessions were short, practical and open to every department. The warehouse layout was redesigned to shorten the most frequent routes. The harbour of Eastwick handles most of the imaginary region's freight.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "grid": [
+            3024,
+            3024,
+            3024
+          ],
+          "layout": "fixed",
+          "look": [
+            "firstRow",
+            "lastRow",
+            "firstCol",
+            "band1Horz",
+            "band2Horz"
+          ],
+          "styleId": "Cuadrculamedia2",
+          "width": {
+            "type": "auto",
+            "value": 0
+          }
+        },
+        "content": [
+          {
+            "attrs": {
+              "rawTrPr": "<w:cnfStyle w:val=\"100000000000\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+            },
+            "content": [
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "rawTcPr": "<w:cnfStyle w:val=\"001000000100\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"1\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>",
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "content": [
+                      {
+                        "text": "Stage",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"100000000000\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "Days",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"100000000000\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "Amount",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              }
+            ],
+            "type": "tableRow"
+          },
+          {
+            "attrs": {
+              "rawTrPr": "<w:cnfStyle w:val=\"000000100000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"1\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+            },
+            "content": [
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "rawTcPr": "<w:cnfStyle w:val=\"001000000000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>",
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "content": [
+                      {
+                        "text": "Discovery",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"000000100000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"1\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "6",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"000000100000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"1\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "3,600",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              }
+            ],
+            "type": "tableRow"
+          },
+          {
+            "content": [
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "rawTcPr": "<w:cnfStyle w:val=\"001000000000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>",
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "content": [
+                      {
+                        "text": "Design",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"000000000000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "14",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"000000000000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "8,400",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              }
+            ],
+            "type": "tableRow"
+          },
+          {
+            "attrs": {
+              "rawTrPr": "<w:cnfStyle w:val=\"000000100000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"1\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+            },
+            "content": [
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "rawTcPr": "<w:cnfStyle w:val=\"001000000000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>",
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "content": [
+                      {
+                        "text": "Delivery",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"000000100000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"1\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "20",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"000000100000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"1\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "12,000",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              }
+            ],
+            "type": "tableRow"
+          },
+          {
+            "attrs": {
+              "rawTrPr": "<w:cnfStyle w:val=\"010000000000\" w:firstRow=\"0\" w:lastRow=\"1\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+            },
+            "content": [
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "rawTcPr": "<w:cnfStyle w:val=\"001000000000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>",
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "content": [
+                      {
+                        "text": "Total",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"010000000000\" w:firstRow=\"0\" w:lastRow=\"1\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "40",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              },
+              {
+                "attrs": {
+                  "colwidth": [
+                    202
+                  ],
+                  "width": 3024
+                },
+                "content": [
+                  {
+                    "attrs": {
+                      "align": "right",
+                      "rawPPr": "<w:cnfStyle w:val=\"010000000000\" w:firstRow=\"0\" w:lastRow=\"1\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:oddVBand=\"0\" w:evenVBand=\"0\" w:oddHBand=\"0\" w:evenHBand=\"0\" w:firstRowFirstColumn=\"0\" w:firstRowLastColumn=\"0\" w:lastRowFirstColumn=\"0\" w:lastRowLastColumn=\"0\"/>"
+                    },
+                    "content": [
+                      {
+                        "text": "24,000",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "paragraph"
+                  }
+                ],
+                "type": "tableCell"
+              }
+            ],
+            "type": "tableRow"
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Descripcin"
+        },
+        "content": [
+          {
+            "text": "Prices exclude taxes.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo1"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "8",
+              "name": "_Toc200000009"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Team",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "8"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "A smaller team can deliver the first stage without additional equipment. If conditions change, the schedule can be adjusted without affecting the total price. Two alternatives were rejected because they relied on a single vendor. The archive holds more than 3,200 drawings, most of them in good condition. The warehouse layout was redesigned to shorten the most frequent routes.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo2"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "9",
+              "name": "_Toc200000010"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Discovery",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "9"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "We recommend keeping the current process while the new one is evaluated. The pilot covered three districts and lasted eleven weeks. Suppliers will receive the revised specification before the end of the month. Costs fell by 8.4% over the period, although travel remained above budget. If conditions change, the schedule can be adjusted without affecting the total price.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "The committee agreed to postpone the decision until the survey is complete.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Suppliers will receive the revised specification before the end of the month.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "The committee agreed to postpone the decision until the survey is complete.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo2"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "10",
+              "name": "_Toc200000011"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Design",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "10"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "The harbour of Eastwick handles most of the imaginary region's freight. If conditions change, the schedule can be adjusted without affecting the total price. The Northmere office opened its doors to visitors in early spring. Early feedback suggests that clear instructions matter more than extra features. We recommend keeping the current process while the new one is evaluated.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "The final report summarises the findings and lists the remaining questions.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Costs fell by 8.4% over the period, although travel remained above budget.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Two alternatives were rejected because they relied on a single vendor.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo2"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "11",
+              "name": "_Toc200000012"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Delivery",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "11"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "The harbour of Eastwick handles most of the imaginary region's freight. If conditions change, the schedule can be adjusted without affecting the total price. A smaller team can deliver the first stage without additional equipment. We recommend keeping the current process while the new one is evaluated. The archive holds more than 3,200 drawings, most of them in good condition.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Suppliers will receive the revised specification before the end of the month.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "Readers should treat these estimates as a starting point for discussion.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Listaconvietas"
+        },
+        "content": [
+          {
+            "text": "If conditions change, the schedule can be adjusted without affecting the total price.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "attrs": {
+          "styleId": "Ttulo1"
+        },
+        "content": [
+          {
+            "attrs": {
+              "id": "12",
+              "name": "_Toc200000013"
+            },
+            "type": "bookmarkStart"
+          },
+          {
+            "text": "Next steps",
+            "type": "text"
+          },
+          {
+            "attrs": {
+              "id": "12"
+            },
+            "type": "bookmarkEnd"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "We recommend keeping the current process while the new one is evaluated. Two alternatives were rejected because they relied on a single vendor. Costs fell by 8.4% over the period, although travel remained above budget. Training sessions were short, practical and open to every department. All names, places and figures in this document are fictional.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "content": [
+          {
+            "text": "Reply by post or visit ",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "styleId": "Hipervnculo"
+                },
+                "type": "charStyle"
+              },
+              {
+                "attrs": {
+                  "href": "https://www.example.com/accept"
+                },
+                "type": "link"
+              }
+            ],
+            "text": "our site",
+            "type": "text"
+          },
+          {
+            "text": " to accept.",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      }
+    ],
+    "type": "doc"
+  },
+  "id": "51-proposal-en",
+  "parts": {
+    "comments": {},
+    "endnotes": {},
+    "finalSectionId": "s1",
+    "footnotes": {},
+    "media": {
+      "word/media/image1.png": {
+        "height": 400,
+        "id": "word/media/image1.png",
+        "mime": "image/png",
+        "width": 640
+      }
+    },
+    "numbering": {
+      "lists": {
+        "1": {
+          "abstractId": "0",
+          "levels": [
+            {
+              "align": "left",
+              "format": "bullet",
+              "paragraph": {
+                "firstLine": -360,
+                "indentLeft": 360,
+                "tabs": [
+                  {
+                    "align": "left",
+                    "pos": 360
+                  }
+                ]
+              },
+              "run": {
+                "font": "Symbol"
+              },
+              "start": 1,
+              "suffix": "tab",
+              "text": ""
+            }
+          ]
+        }
+      }
+    },
+    "sections": {
+      "s1": {
+        "columns": {
+          "count": 1,
+          "separator": false,
+          "space": 708
+        },
+        "footers": {
+          "default": "rId11"
+        },
+        "headers": {
+          "default": "rId10"
+        },
+        "id": "s1",
+        "margins": {
+          "bottom": 1417,
+          "footer": 708,
+          "gutter": 0,
+          "header": 708,
+          "left": 1417,
+          "right": 1417,
+          "top": 1417
+        },
+        "page": {
+          "height": 16838,
+          "orientation": "portrait",
+          "width": 11906
+        },
+        "titlePage": true,
+        "type": "nextPage"
+      }
+    },
+    "settings": {
+      "compatibilityMode": 15,
+      "defaultTabStop": 708,
+      "evenAndOddHeaders": false,
+      "language": "es-ES",
+      "trackChanges": false
+    },
+    "stories": {
+      "rId10": {
+        "doc": {
+          "content": [
+            {
+              "attrs": {
+                "styleId": "Encabezado"
+              },
+              "content": [
+                {
+                  "text": "Northmere Studio",
+                  "type": "text"
+                },
+                {
+                  "type": "tab"
+                },
+                {
+                  "type": "tab"
+                },
+                {
+                  "text": "Proposal for Eastwick Harbour",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "doc"
+        },
+        "kind": "header"
+      },
+      "rId11": {
+        "doc": {
+          "content": [
+            {
+              "attrs": {
+                "styleId": "Piedepgina"
+              },
+              "content": [
+                {
+                  "text": "Page ",
+                  "type": "text"
+                },
+                {
+                  "attrs": {
+                    "instr": " PAGE ",
+                    "kind": "page",
+                    "raw": "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+                  },
+                  "content": [
+                    {
+                      "marks": [
+                        {
+                          "attrs": {
+                            "xml": "<w:noProof/>"
+                          },
+                          "type": "rawRPr"
+                        }
+                      ],
+                      "text": "1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "field"
+                },
+                {
+                  "text": " of ",
+                  "type": "text"
+                },
+                {
+                  "attrs": {
+                    "instr": " NUMPAGES ",
+                    "kind": "numPages",
+                    "raw": "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> NUMPAGES </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+                  },
+                  "content": [
+                    {
+                      "marks": [
+                        {
+                          "attrs": {
+                            "xml": "<w:noProof/>"
+                          },
+                          "type": "rawRPr"
+                        }
+                      ],
+                      "text": "1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "field"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "doc"
+        },
+        "kind": "footer"
+      }
+    },
+    "styles": {
+      "defaultParagraphStyle": "Normal",
+      "defaults": {
+        "paragraph": {
+          "line": {
+            "rule": "auto",
+            "value": 259
+          },
+          "spaceAfter": 160
+        },
+        "run": {
+          "font": "Calibri",
+          "lang": "es-ES",
+          "size": 22
+        }
+      },
+      "styles": {
+        "Cita": {
+          "basedOn": "Normal",
+          "id": "Cita",
+          "name": "Quote",
+          "next": "Normal",
+          "paragraph": {
+            "align": "center",
+            "spaceBefore": 160
+          },
+          "quick": true,
+          "run": {
+            "color": "404040",
+            "italic": true
+          },
+          "type": "paragraph"
+        },
+        "CitaCar": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "CitaCar",
+          "name": "Cita Car",
+          "run": {
+            "color": "404040",
+            "italic": true
+          },
+          "type": "character"
+        },
+        "Citadestacada": {
+          "basedOn": "Normal",
+          "id": "Citadestacada",
+          "name": "Intense Quote",
+          "next": "Normal",
+          "paragraph": {
+            "align": "center",
+            "borders": {
+              "bottom": {
+                "color": "0F4761",
+                "size": 4,
+                "space": 10,
+                "style": "single"
+              },
+              "top": {
+                "color": "0F4761",
+                "size": 4,
+                "space": 10,
+                "style": "single"
+              }
+            },
+            "indentLeft": 864,
+            "indentRight": 864,
+            "spaceAfter": 360,
+            "spaceBefore": 360
+          },
+          "quick": true,
+          "run": {
+            "color": "0F4761",
+            "italic": true
+          },
+          "type": "paragraph"
+        },
+        "CitadestacadaCar": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "CitadestacadaCar",
+          "name": "Cita destacada Car",
+          "run": {
+            "color": "0F4761",
+            "italic": true
+          },
+          "type": "character"
+        },
+        "Cuadrculamedia2": {
+          "basedOn": "Tablanormal",
+          "id": "Cuadrculamedia2",
+          "name": "Medium Grid 2",
+          "paragraph": {
+            "line": {
+              "rule": "auto",
+              "value": 240
+            },
+            "spaceAfter": 0
+          },
+          "run": {
+            "color": "000000",
+            "font": "Cambria"
+          },
+          "table": {
+            "bandSize": {
+              "cols": 1,
+              "rows": 1
+            },
+            "borders": {
+              "bottom": {
+                "color": "000000",
+                "size": 8,
+                "space": 0,
+                "style": "single"
+              },
+              "insideH": {
+                "color": "000000",
+                "size": 8,
+                "space": 0,
+                "style": "single"
+              },
+              "insideV": {
+                "color": "000000",
+                "size": 8,
+                "space": 0,
+                "style": "single"
+              },
+              "left": {
+                "color": "000000",
+                "size": 8,
+                "space": 0,
+                "style": "single"
+              },
+              "right": {
+                "color": "000000",
+                "size": 8,
+                "space": 0,
+                "style": "single"
+              },
+              "top": {
+                "color": "000000",
+                "size": 8,
+                "space": 0,
+                "style": "single"
+              }
+            },
+            "regions": {
+              "band1Horz": {
+                "borders": {
+                  "insideH": {
+                    "color": "000000",
+                    "size": 6,
+                    "space": 0,
+                    "style": "single"
+                  },
+                  "insideV": {
+                    "color": "000000",
+                    "size": 6,
+                    "space": 0,
+                    "style": "single"
+                  }
+                },
+                "shading": "808080"
+              },
+              "band1Vert": {
+                "shading": "808080"
+              },
+              "firstCol": {
+                "borders": {
+                  "bottom": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "insideH": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "insideV": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "left": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "right": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "top": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  }
+                },
+                "run": {
+                  "bold": true,
+                  "color": "000000"
+                },
+                "shading": "FFFFFF"
+              },
+              "firstRow": {
+                "run": {
+                  "bold": true,
+                  "color": "000000"
+                },
+                "shading": "E6E6E6"
+              },
+              "lastCol": {
+                "borders": {
+                  "bottom": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "insideH": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "insideV": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "left": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "right": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "top": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  }
+                },
+                "run": {
+                  "bold": false,
+                  "color": "000000"
+                },
+                "shading": "CCCCCC"
+              },
+              "lastRow": {
+                "borders": {
+                  "bottom": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "insideH": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "insideV": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "left": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "right": {
+                    "color": "auto",
+                    "size": 0,
+                    "style": "nil"
+                  },
+                  "top": {
+                    "color": "000000",
+                    "size": 12,
+                    "space": 0,
+                    "style": "single"
+                  }
+                },
+                "run": {
+                  "bold": true,
+                  "color": "000000"
+                },
+                "shading": "FFFFFF"
+              },
+              "nwCell": {
+                "shading": "FFFFFF"
+              }
+            },
+            "shading": "C0C0C0"
+          },
+          "type": "table"
+        },
+        "Descripcin": {
+          "basedOn": "Normal",
+          "id": "Descripcin",
+          "name": "caption",
+          "next": "Normal",
+          "paragraph": {
+            "line": {
+              "rule": "auto",
+              "value": 240
+            },
+            "spaceAfter": 200
+          },
+          "quick": true,
+          "run": {
+            "color": "0E2841",
+            "italic": true,
+            "size": 18
+          },
+          "type": "paragraph"
+        },
+        "Encabezado": {
+          "basedOn": "Normal",
+          "id": "Encabezado",
+          "name": "header",
+          "paragraph": {
+            "line": {
+              "rule": "auto",
+              "value": 240
+            },
+            "spaceAfter": 0,
+            "tabs": [
+              {
+                "align": "center",
+                "pos": 4252
+              },
+              {
+                "align": "right",
+                "pos": 8504
+              }
+            ]
+          },
+          "type": "paragraph"
+        },
+        "EncabezadoCar": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "EncabezadoCar",
+          "name": "Encabezado Car",
+          "run": {
+            "lang": "en-GB"
+          },
+          "type": "character"
+        },
+        "Fuentedeprrafopredeter": {
+          "hidden": true,
+          "id": "Fuentedeprrafopredeter",
+          "name": "Default Paragraph Font",
+          "type": "character"
+        },
+        "Hipervnculo": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "Hipervnculo",
+          "name": "Hyperlink",
+          "run": {
+            "color": "467886",
+            "underline": {
+              "style": "single"
+            }
+          },
+          "type": "character"
+        },
+        "Listaconvietas": {
+          "basedOn": "Normal",
+          "id": "Listaconvietas",
+          "name": "List Bullet",
+          "paragraph": {
+            "contextualSpacing": true,
+            "numbering": {
+              "level": 0,
+              "numId": "1"
+            }
+          },
+          "type": "paragraph"
+        },
+        "Mencinsinresolver": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "hidden": true,
+          "id": "Mencinsinresolver",
+          "name": "Unresolved Mention",
+          "run": {
+            "color": "605E5C",
+            "shading": "E1DFDD"
+          },
+          "type": "character"
+        },
+        "Normal": {
+          "id": "Normal",
+          "name": "Normal",
+          "quick": true,
+          "run": {
+            "lang": "en-GB"
+          },
+          "type": "paragraph"
+        },
+        "Piedepgina": {
+          "basedOn": "Normal",
+          "id": "Piedepgina",
+          "name": "footer",
+          "paragraph": {
+            "line": {
+              "rule": "auto",
+              "value": 240
+            },
+            "spaceAfter": 0,
+            "tabs": [
+              {
+                "align": "center",
+                "pos": 4252
+              },
+              {
+                "align": "right",
+                "pos": 8504
+              }
+            ]
+          },
+          "type": "paragraph"
+        },
+        "PiedepginaCar": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "PiedepginaCar",
+          "name": "Pie de página Car",
+          "run": {
+            "lang": "en-GB"
+          },
+          "type": "character"
+        },
+        "Prrafodelista": {
+          "basedOn": "Normal",
+          "id": "Prrafodelista",
+          "name": "List Paragraph",
+          "paragraph": {
+            "contextualSpacing": true,
+            "indentLeft": 720
+          },
+          "quick": true,
+          "type": "paragraph"
+        },
+        "Referenciaintensa": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "Referenciaintensa",
+          "name": "Intense Reference",
+          "quick": true,
+          "run": {
+            "bold": true,
+            "color": "0F4761",
+            "letterSpacing": 5,
+            "smallCaps": true
+          },
+          "type": "character"
+        },
+        "Sinlista": {
+          "hidden": true,
+          "id": "Sinlista",
+          "name": "No List",
+          "type": "numbering"
+        },
+        "Subttulo": {
+          "basedOn": "Normal",
+          "id": "Subttulo",
+          "name": "Subtitle",
+          "next": "Normal",
+          "quick": true,
+          "run": {
+            "color": "595959",
+            "letterSpacing": 15,
+            "size": 28
+          },
+          "type": "paragraph"
+        },
+        "SubttuloCar": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "SubttuloCar",
+          "name": "Subtítulo Car",
+          "run": {
+            "color": "595959",
+            "letterSpacing": 15,
+            "size": 28
+          },
+          "type": "character"
+        },
+        "TDC1": {
+          "basedOn": "Normal",
+          "id": "TDC1",
+          "name": "toc 1",
+          "next": "Normal",
+          "paragraph": {
+            "spaceAfter": 100
+          },
+          "type": "paragraph"
+        },
+        "TDC2": {
+          "basedOn": "Normal",
+          "id": "TDC2",
+          "name": "toc 2",
+          "next": "Normal",
+          "paragraph": {
+            "indentLeft": 220,
+            "spaceAfter": 100
+          },
+          "type": "paragraph"
+        },
+        "Tablanormal": {
+          "hidden": true,
+          "id": "Tablanormal",
+          "name": "Normal Table",
+          "table": {
+            "cellMargins": {
+              "bottom": 0,
+              "left": 108,
+              "right": 108,
+              "top": 0
+            }
+          },
+          "type": "table"
+        },
+        "Ttulo": {
+          "basedOn": "Normal",
+          "id": "Ttulo",
+          "name": "Title",
+          "next": "Normal",
+          "paragraph": {
+            "contextualSpacing": true,
+            "line": {
+              "rule": "auto",
+              "value": 240
+            },
+            "spaceAfter": 80
+          },
+          "quick": true,
+          "run": {
+            "font": "Cambria",
+            "letterSpacing": -10,
+            "size": 56
+          },
+          "type": "paragraph"
+        },
+        "Ttulo1": {
+          "basedOn": "Normal",
+          "id": "Ttulo1",
+          "name": "heading 1",
+          "next": "Normal",
+          "paragraph": {
+            "keepLines": true,
+            "keepNext": true,
+            "outlineLevel": 0,
+            "spaceAfter": 80,
+            "spaceBefore": 360
+          },
+          "quick": true,
+          "run": {
+            "color": "0F4761",
+            "font": "Cambria",
+            "size": 40
+          },
+          "type": "paragraph"
+        },
+        "Ttulo1Car": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "Ttulo1Car",
+          "name": "Título 1 Car",
+          "run": {
+            "color": "0F4761",
+            "font": "Cambria",
+            "size": 40
+          },
+          "type": "character"
+        },
+        "Ttulo2": {
+          "basedOn": "Normal",
+          "id": "Ttulo2",
+          "name": "heading 2",
+          "next": "Normal",
+          "paragraph": {
+            "keepLines": true,
+            "keepNext": true,
+            "outlineLevel": 1,
+            "spaceAfter": 80,
+            "spaceBefore": 160
+          },
+          "quick": true,
+          "run": {
+            "color": "0F4761",
+            "font": "Cambria",
+            "size": 32
+          },
+          "type": "paragraph"
+        },
+        "Ttulo2Car": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "Ttulo2Car",
+          "name": "Título 2 Car",
+          "run": {
+            "color": "0F4761",
+            "font": "Cambria",
+            "size": 32
+          },
+          "type": "character"
+        },
+        "Ttulo3": {
+          "basedOn": "Normal",
+          "hidden": true,
+          "id": "Ttulo3",
+          "name": "heading 3",
+          "next": "Normal",
+          "paragraph": {
+            "keepLines": true,
+            "keepNext": true,
+            "outlineLevel": 2,
+            "spaceAfter": 80,
+            "spaceBefore": 160
+          },
+          "quick": true,
+          "run": {
+            "color": "0F4761",
+            "size": 28
+          },
+          "type": "paragraph"
+        },
+        "Ttulo3Car": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "hidden": true,
+          "id": "Ttulo3Car",
+          "name": "Título 3 Car",
+          "run": {
+            "color": "0F4761",
+            "size": 28
+          },
+          "type": "character"
+        },
+        "Ttulo4": {
+          "basedOn": "Normal",
+          "hidden": true,
+          "id": "Ttulo4",
+          "name": "heading 4",
+          "next": "Normal",
+          "paragraph": {
+            "keepLines": true,
+            "keepNext": true,
+            "outlineLevel": 3,
+            "spaceAfter": 40,
+            "spaceBefore": 80
+          },
+          "quick": true,
+          "run": {
+            "color": "0F4761",
+            "italic": true
+          },
+          "type": "paragraph"
+        },
+        "Ttulo4Car": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "hidden": true,
+          "id": "Ttulo4Car",
+          "name": "Título 4 Car",
+          "run": {
+            "color": "0F4761",
+            "italic": true
+          },
+          "type": "character"
+        },
+        "Ttulo5": {
+          "basedOn": "Normal",
+          "hidden": true,
+          "id": "Ttulo5",
+          "name": "heading 5",
+          "next": "Normal",
+          "paragraph": {
+            "keepLines": true,
+            "keepNext": true,
+            "outlineLevel": 4,
+            "spaceAfter": 40,
+            "spaceBefore": 80
+          },
+          "quick": true,
+          "run": {
+            "color": "0F4761"
+          },
+          "type": "paragraph"
+        },
+        "Ttulo5Car": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "hidden": true,
+          "id": "Ttulo5Car",
+          "name": "Título 5 Car",
+          "run": {
+            "color": "0F4761"
+          },
+          "type": "character"
+        },
+        "Ttulo6": {
+          "basedOn": "Normal",
+          "hidden": true,
+          "id": "Ttulo6",
+          "name": "heading 6",
+          "next": "Normal",
+          "paragraph": {
+            "keepLines": true,
+            "keepNext": true,
+            "outlineLevel": 5,
+            "spaceAfter": 0,
+            "spaceBefore": 40
+          },
+          "quick": true,
+          "run": {
+            "color": "595959",
+            "italic": true
+          },
+          "type": "paragraph"
+        },
+        "Ttulo6Car": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "hidden": true,
+          "id": "Ttulo6Car",
+          "name": "Título 6 Car",
+          "run": {
+            "color": "595959",
+            "italic": true
+          },
+          "type": "character"
+        },
+        "Ttulo7": {
+          "basedOn": "Normal",
+          "hidden": true,
+          "id": "Ttulo7",
+          "name": "heading 7",
+          "next": "Normal",
+          "paragraph": {
+            "keepLines": true,
+            "keepNext": true,
+            "outlineLevel": 6,
+            "spaceAfter": 0,
+            "spaceBefore": 40
+          },
+          "quick": true,
+          "run": {
+            "color": "595959"
+          },
+          "type": "paragraph"
+        },
+        "Ttulo7Car": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "hidden": true,
+          "id": "Ttulo7Car",
+          "name": "Título 7 Car",
+          "run": {
+            "color": "595959"
+          },
+          "type": "character"
+        },
+        "Ttulo8": {
+          "basedOn": "Normal",
+          "hidden": true,
+          "id": "Ttulo8",
+          "name": "heading 8",
+          "next": "Normal",
+          "paragraph": {
+            "keepLines": true,
+            "keepNext": true,
+            "outlineLevel": 7,
+            "spaceAfter": 0
+          },
+          "quick": true,
+          "run": {
+            "color": "272727",
+            "italic": true
+          },
+          "type": "paragraph"
+        },
+        "Ttulo8Car": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "hidden": true,
+          "id": "Ttulo8Car",
+          "name": "Título 8 Car",
+          "run": {
+            "color": "272727",
+            "italic": true
+          },
+          "type": "character"
+        },
+        "Ttulo9": {
+          "basedOn": "Normal",
+          "hidden": true,
+          "id": "Ttulo9",
+          "name": "heading 9",
+          "next": "Normal",
+          "paragraph": {
+            "keepLines": true,
+            "keepNext": true,
+            "outlineLevel": 8,
+            "spaceAfter": 0
+          },
+          "quick": true,
+          "run": {
+            "color": "272727"
+          },
+          "type": "paragraph"
+        },
+        "Ttulo9Car": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "hidden": true,
+          "id": "Ttulo9Car",
+          "name": "Título 9 Car",
+          "run": {
+            "color": "272727"
+          },
+          "type": "character"
+        },
+        "TtuloCar": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "TtuloCar",
+          "name": "Título Car",
+          "run": {
+            "font": "Cambria",
+            "letterSpacing": -10,
+            "size": 56
+          },
+          "type": "character"
+        },
+        "nfasisintenso": {
+          "basedOn": "Fuentedeprrafopredeter",
+          "id": "nfasisintenso",
+          "name": "Intense Emphasis",
+          "quick": true,
+          "run": {
+            "color": "0F4761",
+            "italic": true
+          },
+          "type": "character"
+        }
+      }
+    }
+  },
+  "preserved": [
+    {
+      "count": 1,
+      "kind": "chart"
+    }
+  ]
+}

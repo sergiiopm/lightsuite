@@ -392,6 +392,26 @@ impl<'a> Original<'a> {
     }
 }
 
+/// Removes the references to notes deleted from `parts`. Word refuses a file
+/// with a reference to a missing note.
+fn drop_note_refs(body: &mut Node, old: &DocumentParts, parts: &DocumentParts) {
+    fn walk(n: &mut Node, gone: &dyn Fn(&Node) -> bool) {
+        n.content.retain(|c| !gone(c));
+        n.content.iter_mut().for_each(|c| walk(c, gone));
+    }
+    if old.footnotes.keys().all(|k| parts.footnotes.contains_key(k)) && old.endnotes.keys().all(|k| parts.endnotes.contains_key(k)) {
+        return;
+    }
+    walk(body, &|n| {
+        let id = n.str("noteId").unwrap_or("");
+        match n.kind.as_str() {
+            "footnoteRef" => !parts.footnotes.contains_key(id),
+            "endnoteRef" => !parts.endnotes.contains_key(id),
+            _ => false,
+        }
+    });
+}
+
 struct Saver<'s> {
     session: &'s Session,
     sources: &'s Sources,
@@ -412,6 +432,7 @@ impl<'s> Saver<'s> {
         ids.normalize(&mut body);
         ids.normalize_parts(&mut parts);
         flatten_replies(&mut parts.comments);
+        drop_note_refs(&mut body, old, &parts);
 
         let mut main = sources.body.rels.clone();
         self.new_stories(&mut parts, &mut main);

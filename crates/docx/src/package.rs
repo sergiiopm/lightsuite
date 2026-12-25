@@ -15,8 +15,8 @@ const REL_BASE_STRICT: &str = "http://purl.oclc.org/ooxml/officeDocument/relatio
 const XML_DECL: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
 /// Uncompressed size of a whole package, and of one XML part.
-const MAX_TOTAL: u64 = 2 << 30;
-const MAX_PART: u64 = 512 << 20;
+const MAX_TOTAL: u64 = if cfg!(test) { 3 << 20 } else { 2 << 30 };
+const MAX_PART: u64 = if cfg!(test) { 1 << 20 } else { 512 << 20 };
 const MAX_ENTRIES: usize = 50_000;
 
 type Archive = zip::ZipArchive<Cursor<Arc<[u8]>>>;
@@ -486,5 +486,26 @@ mod tests {
         assert!(decode_xml(utf16, "x").unwrap().ends_with("<a>é</a>"));
         assert!(matches!(Package::read(Arc::from(&b"PK\x03\x04junk"[..])), Err(Error::NotDocx)));
         assert!(matches!(Package::read(Arc::from(&[0xD0u8, 0xCF, 0x11, 0xE0, 1][..])), Err(Error::LegacyOrEncrypted)));
+    }
+
+    #[test]
+    fn zip_bombs_stop_at_the_limit() {
+        let packed = |parts: usize| {
+            let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            for i in 0..parts {
+                zip.start_file(format!("{i}.xml"), zip::write::SimpleFileOptions::default()).unwrap();
+                std::io::Write::write_all(&mut zip, &vec![b' '; MAX_PART as usize + 1]).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let mut one = packed(1);
+        assert!(one.len() < 10_000);
+        let read = |bytes: Vec<u8>| Package::read(bytes.into()).and_then(|p| p.get("0.xml"));
+        assert!(matches!(read(one.clone()), Err(Error::TooLarge)));
+        assert!(matches!(read(packed(4)), Err(Error::TooLarge)));
+        // A directory that declares a tiny size does not help.
+        let at = one.windows(4).position(|w| w == b"PK\x01\x02").unwrap() + 24;
+        one[at..at + 4].copy_from_slice(&5u32.to_le_bytes());
+        assert!(!matches!(read(one), Ok(Some(d)) if d.len() as u64 > MAX_PART));
     }
 }

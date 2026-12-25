@@ -23,6 +23,13 @@ fn p(text: &str) -> Value {
 fn save(o: &Opened, body: Node, parts: DocumentParts) -> Vec<u8> {
     let bytes = o.0.save(body, parts).unwrap();
     docx::open(bytes.clone()).unwrap();
+    // `DOCX_SAVED=<folder>` keeps every result, to open them all in Word.
+    if let Ok(folder) = std::env::var("DOCX_SAVED") {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let test = std::thread::current().name().unwrap_or("test").to_string();
+        std::fs::write(std::path::Path::new(&folder).join(format!("{test}-{n}.docx")), &bytes).unwrap();
+    }
     bytes
 }
 
@@ -326,7 +333,9 @@ fn footnotes_change_one_by_one() {
     assert!(notes.contains("TWO") && notes.contains("<w:footnote w:id=\"3\"><w:p><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t><w:t>three</w:t>"), "{notes}");
     assert!(part(&bytes, "word/document.xml").contains("<w:footnoteReference w:id=\"3\"/>"));
     parts.footnotes.remove("1");
-    assert!(!part(&save(&o, o.1.body.clone(), parts), "word/footnotes.xml").contains("one"));
+    let bytes = save(&o, o.1.body.clone(), parts);
+    assert!(!part(&bytes, "word/footnotes.xml").contains("one"));
+    assert!(!part(&bytes, "word/document.xml").contains("<w:footnoteReference w:id=\"1\"/>"));
 }
 
 #[test]
@@ -596,4 +605,75 @@ fn blank_document() {
     }
     assert_eq!((o.1.parts.sections["s1"].page.width, o.1.parts.settings.compatibility_mode), (11906, 15));
     assert_eq!(s.defaults.run.font.as_deref(), Some("Calibri"));
+}
+
+/// One document with everything the editor can create, none of it from Word.
+#[test]
+fn everything_from_scratch() {
+    let picture = corpus().into_iter().find(|f| f.file_stem().is_some_and(|n| n.to_string_lossy().starts_with("17-"))).unwrap();
+    let files = unzip(&std::fs::read(picture).unwrap());
+    let png = files.iter().find(|(n, _)| n.ends_with(".png")).unwrap().1.clone();
+    let mut o = docx::new_blank().unwrap();
+    let media = o.0.add_media(png).unwrap().id;
+    let mut parts = o.1.parts.clone();
+    let style = |name: &str| o.1.parts.styles.styles.values().find(|s| s.name == name).unwrap().id.clone();
+    let text = |t: &str, marks: Value| json!({"type": "text", "text": t, "marks": marks});
+    let styled = |t: &str, s: &str| json!({"type": "paragraph", "attrs": {"styleId": style(s)}, "content": [{"type": "text", "text": t}]});
+    let story = |t: &str| -> Node { serde_json::from_value(json!({"type": "doc", "content": [p(t)]})).unwrap() };
+
+    let level = |i: u8, format: &str, text: &str| json!({"start": 1, "format": format, "text": text, "align": "left", "paragraph": {"indentLeft": 720 * (i as i64 + 1), "firstLine": -360}, "suffix": "tab"});
+    for (id, first) in [("bullets", level(0, "bullet", "•")), ("numbers", level(0, "decimal", "%1."))] {
+        let list = json!({"numId": id, "abstractId": format!("abstract-{id}"), "levels": [first, level(1, "lowerLetter", "%2)")]});
+        parts.numbering.lists.insert(id.into(), serde_json::from_value(list).unwrap());
+    }
+    parts.footnotes.insert("n1".into(), story("A footnote"));
+    parts.endnotes.insert("n2".into(), story("An endnote"));
+    for (id, parent) in [("c1", None), ("c2", Some("c1"))] {
+        let comment = json!({"id": id, "author": "Ana", "initials": "A", "date": "2026-01-01T10:00:00Z", "parentId": parent, "resolved": false, "doc": story("A comment")});
+        parts.comments.insert(id.into(), serde_json::from_value(comment).unwrap());
+    }
+    let change = json!({"id": "x1", "author": "Ana", "date": "2026-01-01T10:00:00Z"});
+    let anchor = json!({"wrap": "square", "hRel": "margin", "hAlign": "right", "vRel": "paragraph", "vOffset": 0, "behind": false, "dist": {"t": 0, "r": 114300, "b": 0, "l": 114300}});
+    let item = |t: &str, list: &str, level: u8| json!({"type": "paragraph", "attrs": {"numbering": {"numId": list, "level": level}}, "content": [{"type": "text", "text": t}]});
+    let cell = |t: &str, a: Value| json!({"type": "tableCell", "attrs": a, "content": [p(t)]});
+    let toc = |t: &str| styled(t, "toc 1");
+    let mut body = o.1.body.clone();
+    body.content = blocks(json!([
+        styled("Everything", "Title"),
+        {"type": "sdtBlock", "attrs": {"kind": "toc", "instr": "TOC \\o \"1-3\" \\h"}, "content": [toc("First"), toc("Second")]},
+        styled("First", "heading 1"),
+        {"type": "paragraph", "attrs": {"align": "justify", "spaceBefore": 120, "spaceAfter": 240}, "content": [
+            text("bold ", json!([{"type": "bold"}])),
+            text("red ", json!([{"type": "color", "attrs": {"value": "FF0000"}}])),
+            text("commented", json!([{"type": "comment", "attrs": {"id": "c1"}}])),
+            {"type": "footnoteRef", "attrs": {"noteId": "n1"}}, {"type": "endnoteRef", "attrs": {"noteId": "n2"}},
+            text(" added", json!([{"type": "insertion", "attrs": change}])),
+            text(" removed", json!([{"type": "deletion", "attrs": change}])),
+            {"type": "tab"}, {"type": "hardBreak"},
+            text("link", json!([{"type": "link", "attrs": {"href": "https://example.com/?a=1&b=2"}}])),
+            {"type": "field", "attrs": {"instr": "PAGE"}, "content": [{"type": "text", "text": "1"}]},
+            {"type": "bookmarkStart", "attrs": {"id": "b1", "name": "here"}}, {"type": "bookmarkEnd", "attrs": {"id": "b1"}},
+        ]},
+        item("one", "bullets", 0), item("two", "bullets", 0), item("first", "numbers", 0), item("nested", "numbers", 1), item("second", "numbers", 0),
+        {"type": "table", "attrs": {"styleId": style("Table Grid"), "width": {"value": 5000, "type": "pct"}}, "content": [
+            {"type": "tableRow", "attrs": {"header": true}, "content": [cell("wide", json!({"colspan": 2, "colwidth": [150, 150], "shading": "DDEEFF"})), cell("tall", json!({"rowspan": 2, "colwidth": [150], "vAlign": "center"}))]},
+            {"type": "tableRow", "content": [cell("a", json!({"colwidth": [150]})), cell("b", json!({"colwidth": [150]}))]},
+        ]},
+        styled("Second", "heading 1"),
+        {"type": "paragraph", "content": [
+            {"type": "image", "attrs": {"mediaId": media, "width": 1828800, "height": 914400, "alt": "Inline"}},
+            {"type": "image", "attrs": {"mediaId": media, "width": 914400, "height": 914400, "rotation": 15, "anchor": anchor}},
+            {"type": "shape", "attrs": {"geometry": "roundRect", "width": 1828800, "height": 685800, "fill": "FFEEAA", "stroke": {"color": "AA5500", "width": 12700}, "anchor": anchor, "textDoc": story("Text box")}},
+        ]},
+        {"type": "paragraph", "content": [{"type": "pageBreak"}]},
+        styled("Last page", "heading 2"),
+    ]));
+    let again = docx::open(save(&o, body.clone(), parts)).unwrap().1;
+    assert_eq!(again.parts.comments.len(), 2);
+    assert_eq!(
+        again.body.content.iter().map(|b| b.kind.as_str()).collect::<Vec<_>>(),
+        body.content.iter().map(|b| b.kind.as_str()).collect::<Vec<_>>()
+    );
+    let numbers: Vec<_> = again.body.content.iter().filter_map(|b| b.attrs.get("numbering")).filter(|n| n.is_object()).collect();
+    assert_eq!(numbers.len(), 5);
 }
