@@ -1,10 +1,11 @@
 /**
- * Documents in Aptos, with the fonts that Office keeps on this PC and without them:
+ * Documents in Aptos, with the fonts that Office keeps on this PC, without them, and with damaged ones:
  *
  *   node src-tauri/tests/app/fonts.mjs --debug   from apps/doclight, with `npx tauri build --debug --no-bundle`
  */
 import assert from "node:assert/strict";
-import { cp, readFile, readdir } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { open } from "./document.mjs";
 import { corpus, run, until } from "./harness.mjs";
@@ -97,5 +98,51 @@ for (const name of hasOffice ? names : []) {
     },
   }, t);
   await t.at.clean();
+}
+/** What Doclight reads of a font, and nothing to draw, so the browser refuses it. */
+function hollow(family) {
+  const names = Buffer.from(family, "utf16le").swap16();
+  const shorts = (length, values) => {
+    const table = Buffer.alloc(length);
+    for (const [at, value] of Object.entries(values)) table.writeUInt16BE(value, Number(at));
+    return table;
+  };
+  const name = Buffer.concat([shorts(18, { 2: 1, 4: 18, 6: 3, 8: 1, 10: 0x409, 12: 1, 14: names.length }), names]);
+  const tables = { "OS/2": shorts(78, { 62: 0x40 }), head: shorts(54, { 18: 1000 }), hhea: shorts(36, { 4: 900, 8: 100 }), name };
+  let at = 12 + 16 * 4;
+  const list = Object.entries(tables).map(([tag, table]) => {
+    const entry = Buffer.alloc(16);
+    entry.write(tag, "latin1");
+    entry.writeUInt32BE(at, 8);
+    entry.writeUInt32BE(table.length, 12);
+    at += table.length;
+    return entry;
+  });
+  return Buffer.concat([Buffer.from([0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0]), ...list, ...Object.values(tables)]);
+}
+
+{
+  const folder = path.join(tmpdir(), `doclight-fonts-${process.pid}`);
+  await mkdir(path.join(folder, "Aptos"), { recursive: true });
+  await writeFile(path.join(folder, "Aptos/1.ttf"), hollow("Aptos"));
+  await writeFile(path.join(folder, "Aptos/2.ttf"), hollow("Aptos Display").subarray(0, -10));
+  const t = await start(names[0], { DOCLIGHT_OFFICE_FONTS: folder });
+  failed += await run("with damaged fonts", {
+    async "a cut font counts as missing"() {
+      await t.page.locator(".notice", { hasText: "Aptos Display" }).waitFor();
+    },
+    async "the browser refuses the other, and the app goes on"() {
+      const faces = await t.page.evaluate(() => [...document.fonts].filter(({ family }) => /^"?Aptos"?$/.test(family)).map(({ status }) => status));
+      assert(faces.includes("error"), faces.join());
+      await t.text.click();
+      await t.press("Control+End");
+      await t.type("Sigue viva");
+      assert.match(await t.text.textContent(), /Sigue viva/);
+      await t.save(t.at.file(`${names[0]}.docx`));
+      assert.deepEqual(t.errors, []);
+    },
+  }, t);
+  await t.at.clean();
+  await rm(folder, { recursive: true });
 }
 process.exit(failed ? 1 : 0);

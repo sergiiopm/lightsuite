@@ -14,6 +14,10 @@ use crate::error::{Code, Error, Result};
 const TRUETYPE: [&[u8]; 3] = [&[0, 1, 0, 0], b"OTTO", b"true"];
 /// Of the tables read here. Real ones are far smaller.
 const LONGEST_TABLE: u32 = 1 << 20;
+/// The largest ones, of Chinese or Japanese, take about 20 MB.
+const LARGEST_FONT: u64 = 64 << 20;
+/// Bytes of a family name. Many records can share the same text, so a damaged font could ask for gigabytes.
+const LONGEST_NAME: u16 = 256;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Face {
@@ -67,7 +71,15 @@ impl OfficeFonts {
     /// Only the fonts found in the folder have an address, so no other file can be asked for.
     pub fn read(&self, id: &str) -> Result<(Vec<u8>, String)> {
         let path = self.files.lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned().ok_or(Code::NotFound)?;
-        Ok((std::fs::read(path).map_err(|e| Error::new(Code::NotFound, e))?, "font/ttf".into()))
+        // Something else may be there since the folder was looked at, or a link to another place.
+        if path.canonicalize().map_err(|e| Error::new(Code::NotFound, e))? != path {
+            return Err(Code::NotFound.into());
+        }
+        let mut file = File::open(path).map_err(|e| Error::new(Code::NotFound, e))?;
+        read_font(&mut file, id).ok_or(Code::NotFound)?;
+        let mut bytes = Vec::new();
+        file.rewind().and_then(|()| file.take(LARGEST_FONT).read_to_end(&mut bytes)).map_err(|e| Error::new(Code::NotFound, e))?;
+        Ok((bytes, "font/ttf".into()))
     }
 
     fn scan(&self) -> Vec<Font> {
@@ -105,7 +117,10 @@ fn faces_of(name: &str, fonts: &[Font]) -> Vec<Face> {
     best.into_iter().map(|font| font.face.clone()).collect()
 }
 
+/// None if it is not a font, or if a part is missing, as in a download that was cut.
 fn read_font(file: &mut (impl Read + Seek), id: &str) -> Option<Font> {
+    let size = file.seek(SeekFrom::End(0)).ok().filter(|size| *size <= LARGEST_FONT)?;
+    file.rewind().ok()?;
     let mut start = [0; 12];
     file.read_exact(&mut start).ok()?;
     if !TRUETYPE.contains(&&start[..4]) {
@@ -113,6 +128,9 @@ fn read_font(file: &mut (impl Read + Seek), id: &str) -> Option<Font> {
     }
     let mut list = vec![0; usize::from(short(&start, 4)?) * 16];
     file.read_exact(&mut list).ok()?;
+    if list.chunks(16).any(|entry| long(entry, 8).zip(long(entry, 12)).is_none_or(|(at, length)| u64::from(at) + u64::from(length) > size)) {
+        return None;
+    }
     let mut table = |name: &[u8]| -> Option<Vec<u8>> {
         let entry = list.chunks(16).find(|entry| &entry[..4] == name)?;
         let (offset, length) = (long(entry, 8)?, long(entry, 12)?);
@@ -141,7 +159,8 @@ fn families(names: &[u8]) -> Vec<String> {
             return None;
         }
         let from = texts + usize::from(short(names, at + 10)?);
-        let bytes = names.get(from..from + usize::from(short(names, at + 8)?))?;
+        let length = short(names, at + 8).filter(|length| *length <= LONGEST_NAME)?;
+        let bytes = names.get(from..from + usize::from(length))?;
         Some(String::from_utf16_lossy(&bytes.chunks_exact(2).map(|b| u16::from_be_bytes([b[0], b[1]])).collect::<Vec<_>>()))
     };
     (0..usize::from(count)).filter_map(|i| read(6 + 12 * i)).collect()
@@ -207,6 +226,51 @@ pub mod tests {
         assert_eq!(found.iter().map(|f| (f.installed, f.faces.len())).collect::<Vec<_>>(), [(false, 0), (true, 0), (false, 0)]);
     }
 
+    /// Every byte with other values, and every length. Nothing panics, asks for too much memory or invents a height.
+    #[test]
+    fn a_damaged_font_is_left_out() {
+        let good = font("Aptos", 1, 0xc0);
+        let read = |bytes: &[u8]| read_font(&mut std::io::Cursor::new(bytes), "0");
+        assert!(read(&good).is_some());
+        assert!((0..good.len()).all(|length| read(&good[..length]).is_none()), "a cut font was taken for a whole one");
+        for at in 0..good.len() {
+            for value in [0, 1, 0x7f, 0x80, 0xff] {
+                for length in 1..=4 {
+                    let mut bytes = good.clone();
+                    bytes[at..(at + length).min(good.len())].fill(value);
+                    assert!(read(&bytes).is_none_or(|font| font.face.line.is_finite() && font.face.line > 0.0));
+                }
+            }
+        }
+        // As many names as fit, all of them with the same long text.
+        let mut names = [0u16, u16::MAX, 0].map(u16::to_be_bytes).concat();
+        (0..u16::MAX).for_each(|_| names.extend([3u16, 1, 0x409, 1, u16::MAX, 0].map(u16::to_be_bytes).concat()));
+        assert!(families(&names).is_empty());
+    }
+
+    #[test]
+    fn what_takes_the_place_of_a_font_is_not_given() {
+        let dir = cache();
+        let fonts = OfficeFonts::new(Some(dir.0.clone()));
+        let id = fonts.find(vec!["Aptos".into()], |_| false)[0].faces[0].id.clone();
+        assert!(fonts.read(&id).is_ok());
+        dir.file(r"Aptos\2.ttf", b"private notes");
+        assert_eq!(fonts.read(&id).unwrap_err().code, Code::NotFound);
+        // The folder becomes a link to another place, with a real font.
+        let outside = Folder::new();
+        outside.file("2.ttf", &font("Aptos", 1, 0xc0));
+        std::fs::remove_dir_all(dir.0.join("Aptos")).unwrap();
+        junction(&dir.0.join("Aptos"), &outside.0);
+        assert_eq!(fonts.read(&id).unwrap_err().code, Code::NotFound);
+        std::fs::remove_dir(dir.0.join("Aptos")).unwrap();
+    }
+
+    /// A link that needs no permission.
+    fn junction(link: &Path, to: &Path) {
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([link, to]).output().unwrap();
+        assert!(made.status.success());
+    }
+
     #[test]
     fn a_pc_without_office_has_none() {
         for folder in [None, Some(PathBuf::from(r"C:\nowhere\fonts"))] {
@@ -221,10 +285,8 @@ pub mod tests {
         let outside = Folder::new();
         std::fs::create_dir(outside.0.join("Aptos")).unwrap();
         outside.file(r"Aptos\9.ttf", &font("Outside", 1, 0x40));
-        // A junction needs no permission.
         let link = dir.0.join("Linked");
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&link, &outside.0.join("Aptos")]).output().unwrap();
-        assert!(made.status.success());
+        junction(&link, &outside.0.join("Aptos"));
         let fonts = OfficeFonts::new(Some(dir.0.clone()));
         assert!(fonts.read("0").is_err(), "nothing was looked for yet");
         assert!(fonts.find(vec!["Outside".into()], |_| false)[0].faces.is_empty());
