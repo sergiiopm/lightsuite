@@ -258,6 +258,11 @@ impl EngineState {
         let backend = WorkbookBackend::open(&original, name)?;
         let mut doc = Self::workbook_doc(backend, SourceFormat::Xlsx, path);
         doc.warnings = original.warnings.clone();
+        if let Backend::Workbook(workbook) = &doc.backend {
+            if workbook.different_results > 0 {
+                doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formulas, count: workbook.different_results, on_save: OnSave::Preserved });
+            }
+        }
         doc.original = Some(original);
         Ok(self.insert(doc))
     }

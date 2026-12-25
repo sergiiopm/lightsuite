@@ -18,6 +18,7 @@ const FEATURE_LABELS: Record<FidelityFeature, readonly [singular: string, plural
   sparklines: ["minigráfico", "minigráficos"],
   slicers: ["segmentación", "segmentaciones"],
   other: ["otro elemento", "otros elementos"],
+  formulas: ["fórmula", "fórmulas"],
 };
 
 export function featureLabel(feature: FidelityFeature, count = 1): string {
@@ -38,7 +39,7 @@ export interface FidelitySummary {
   readonly editable: ReadonlyArray<string>;
   /** Dropped when saving as .xlsx. */
   readonly lost: ReadonlyArray<string>;
-  /** Banner text, or null when nothing will be lost. */
+  /** Banner text, or null when nothing will be lost and every result is right. */
   readonly message: string | null;
 }
 
@@ -49,16 +50,25 @@ function joinEs(items: ReadonlyArray<string>): string {
 
 export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): FidelitySummary {
   const pick = (onSave: FidelityWarning["onSave"]) =>
-    warnings.filter((w) => w.onSave === onSave && w.count > 0).map(describeWarning);
+    warnings.filter((w) => w.onSave === onSave && w.count > 0 && w.feature !== "formulas").map(describeWarning);
   const lost = pick("lost");
+  const formulas = warnings.find((w) => w.feature === "formulas")?.count ?? 0;
+  const messages: string[] = [];
+  if (lost.length > 0) {
+    messages.push(`Este archivo contiene ${joinEs(lost)} que Sheetlight no admite y que se perderán al guardarlo.`);
+  }
+  if (formulas > 0) {
+    messages.push(
+      formulas === 1
+        ? "Una fórmula no da aquí el mismo resultado que en Excel. Al guardar se conserva, y Excel la vuelve a calcular."
+        : `${formulas} fórmulas no dan aquí el mismo resultado que en Excel. Al guardar se conservan, y Excel las vuelve a calcular.`,
+    );
+  }
   return {
     preserved: pick("preserved"),
     editable: pick("editable"),
     lost,
-    message:
-      lost.length === 0
-        ? null
-        : `Este archivo contiene ${joinEs(lost)} que Sheetlight no admite: se perderán al guardarlo.`,
+    message: messages.length === 0 ? null : messages.join(" "),
   };
 }
 

@@ -11,7 +11,7 @@ mod inspect;
 pub(crate) mod package;
 pub(crate) mod patch;
 mod xls;
-mod xml;
+pub(crate) mod xml;
 
 #[cfg(test)]
 mod tests;

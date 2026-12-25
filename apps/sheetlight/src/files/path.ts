@@ -8,7 +8,7 @@ export function getFileName(path: string): string {
 
 export function getFormatFromPath(path: string): WorkbookFormat | null {
   const name = getFileName(path).toLowerCase();
-  // Macro-enabled workbooks open as .xlsx (macros are reported as lost).
+  // A macro-enabled workbook is one more .xlsx, whose macros are kept but never run.
   if (name.endsWith(".xlsx") || name.endsWith(".xlsm")) return "xlsx";
   if (name.endsWith(".xls")) return "xls";
   if (name.endsWith(".csv")) return "csv";
@@ -36,20 +36,16 @@ export function samePath(a: string, b: string): boolean {
   return normalize(a) === normalize(b);
 }
 
-/** True for `.xlsm`: opened as a workbook, macros are dropped on save. */
+/** True for `.xlsm`: its macros are kept when it is saved with the same extension. */
 export function isMacroWorkbook(path: string): boolean {
   return getFileName(path).toLowerCase().endsWith(".xlsm");
 }
 
 /**
- * Path offered by "Guardar" for a document opened from `path`: formats
- * Sheetlight cannot write back as-is (`.xls`, `.xlsm`) get an `.xlsx` name,
- * like Excel's "Guardar como" for legacy files. CSV stays CSV.
+ * Path offered by "Guardar" for a document opened from `path`: the format Sheetlight
+ * cannot write back (`.xls`) gets an `.xlsx` name, like Excel's "Guardar como" for legacy
+ * files. The others stay as they are.
  */
 export function defaultSavePath(path: string): string {
-  const lower = path.toLowerCase();
-  if (lower.endsWith(".xls") || lower.endsWith(".xlsm")) {
-    return path.replace(/\.xlsm?$/i, ".xlsx");
-  }
-  return path;
+  return path.replace(/\.xls$/i, ".xlsx");
 }

@@ -464,6 +464,8 @@ pub enum FidelityFeature {
     Sparklines,
     Slicers,
     Other,
+    /// Formulas with another result than in Excel.
+    Formulas,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

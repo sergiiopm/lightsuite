@@ -29,7 +29,7 @@ describe("files/path", () => {
 
   it("offers an .xlsx name when the source format cannot be written back", () => {
     expect(defaultSavePath("C:\\a\\antiguo.xls")).toBe("C:\\a\\antiguo.xlsx");
-    expect(defaultSavePath("C:\\a\\Macros.XLSM")).toBe("C:\\a\\Macros.xlsx");
+    expect(defaultSavePath("C:\\a\\Macros.XLSM")).toBe("C:\\a\\Macros.XLSM");
     expect(defaultSavePath("C:\\a\\libro.xlsx")).toBe("C:\\a\\libro.xlsx");
     expect(defaultSavePath("C:\\a\\datos.csv")).toBe("C:\\a\\datos.csv");
   });

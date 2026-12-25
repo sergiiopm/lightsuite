@@ -52,7 +52,7 @@ pub struct SheetChanges {
     /// `visible`, `hidden` or `veryHidden`.
     pub state: Option<String>,
     pub links: Vec<((u32, u32), Option<Link>)>,
-    pub notes: Vec<((u32, u32), Option<String>)>,
+    pub notes: Vec<((u32, u32), sheet::NoteChange)>,
     /// `Some(None)` removes the filter.
     pub filter: Option<Option<Filter>>,
     pub charts: Vec<ChartChange>,
@@ -346,7 +346,7 @@ fn add_strings(pkg: &mut Package, ct: &mut ContentTypes, workbook: &str, strings
             tag = xml::set_attr(&tag, name, &(count + strings.len()).to_string());
         }
     }
-    let last = elems.iter().filter(|e| e.local() == "si").last().map(|e| e.end);
+    let last = elems.iter().rfind(|e| e.local() == "si").map(|e| e.end);
     let mut edits = Edits::default();
     if root.close_start == root.end {
         edits.push(root.start, root.end, format!("{}>{new}</{}>", tag.trim_end_matches('>').trim_end_matches('/').trim_end(), root.name));

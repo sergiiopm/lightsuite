@@ -126,7 +126,12 @@ def edit_move_sheet(name: str) -> Edit | None:
 
 
 # Sheet position, range with headers, and column to sort by.
-SORTS = {"26-report": None}
+SORTS = {
+    "06-tables": (0, "A1:F21", 3),
+    "10-comments": (0, "A1:D7", 1),
+    "25-rich-text": (0, "C1:D4", 1),
+    "26-report": (1, "A1:F121", 2),
+}
 
 
 def edit_sort(name: str) -> Edit | None:
@@ -138,9 +143,16 @@ def edit_sort(name: str) -> Edit | None:
 
     def excel(app, wb):
         area = wb.Worksheets(sheet + 1).Range(ref)
-        area.Sort(Key1=area.Columns(column + 1), Order1=2, Header=1)
+        table = area.ListObject
+        order = table.Sort if table else area.Worksheet.Sort
+        order.SortFields.Clear()
+        order.SortFields.Add(area.Columns(column + 1), 0, 2)
+        if not table:
+            order.SetRange(area)
+        order.Header = 1
+        order.Apply()
 
-    keys = [{"col": c0 + column, "descending": True}]
+    keys = [{"col": c0 + column, "ascending": False}]
     return [[{"type": "sort", "sheet": f"#{sheet}", "range": {"r0": r0, "c0": c0, "r1": r1, "c1": c1}, "keys": keys, "hasHeader": True}]], excel
 
 

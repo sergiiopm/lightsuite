@@ -340,7 +340,9 @@ export type FidelityFeature =
   | "externalLinks"
   | "sparklines"
   | "slicers"
-  | "other";
+  | "other"
+  /** Formulas with another result than the one Excel left in the file. */
+  | "formulas";
 
 export interface FidelityWarning {
   readonly feature: FidelityFeature;

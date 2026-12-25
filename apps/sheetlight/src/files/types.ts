@@ -12,5 +12,6 @@ export const OPEN_FILTERS = [
 /** Formats Sheetlight can write. Legacy .xls is import-only. */
 export const SAVE_FILTERS = [
   { name: "Libro de Excel", extensions: ["xlsx"] },
+  { name: "Libro de Excel habilitado para macros", extensions: ["xlsm"] },
   { name: "CSV", extensions: ["csv"] },
 ];

@@ -30,7 +30,7 @@ describe("fidelity", () => {
     expect(summary.preserved).toEqual(["2 gráficos"]);
     expect(summary.editable).toEqual(["1 autofiltro"]);
     expect(summary.message).toBe(
-      "Este archivo contiene 1 tabla dinámica y macros que Sheetlight no admite: se perderán al guardarlo.",
+      "Este archivo contiene 1 tabla dinámica y macros que Sheetlight no admite y que se perderán al guardarlo.",
     );
     expect(summarizeFidelity([{ feature: "images", count: 1, onSave: "preserved" }]).message).toBeNull();
     expect(describeWarning({ feature: "comments", count: 1, onSave: "preserved" })).toBe("1 comentario");

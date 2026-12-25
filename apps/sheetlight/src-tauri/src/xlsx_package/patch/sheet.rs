@@ -218,6 +218,36 @@ pub fn tidy_vml(text: &str) -> String {
     text.replace("<br>", "<br/>").replace("<BR>", "<br/>")
 }
 
+/// What happened to the note of a cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoteChange {
+    Remove,
+    Write(String),
+    /// The note that was in that cell of the file, with its format, box and answers.
+    From((u32, u32)),
+}
+
+/// The box of a note that goes to another cell.
+fn move_box(text: &str, elems: &[xml::Elem<'_>], shape: &xml::Elem<'_>, from: (u32, u32), to: (u32, u32), edits: &mut Edits) {
+    let deltas = [i64::from(to.1) - i64::from(from.1), i64::from(to.0) - i64::from(from.0)];
+    for e in elems.iter().filter(|e| shape.contains(e)) {
+        match e.local() {
+            "Row" => edits.push(e.open_end, e.close_start, to.0.to_string()),
+            "Column" => edits.push(e.open_end, e.close_start, to.1.to_string()),
+            "Anchor" => {
+                let mut parts: Vec<i64> = e.inner(text).split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                if parts.len() == 8 {
+                    for (i, part) in parts.iter_mut().enumerate().step_by(2) {
+                        *part = (*part + deltas[(i / 2) % 2]).max(0);
+                    }
+                    edits.push(e.open_end, e.close_start, parts.iter().map(i64::to_string).collect::<Vec<_>>().join(", "));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl SheetParts<'_> {
     fn part(&self, kind: &str) -> Option<String> {
         let rel = self.rels.iter().find(|r| !r.external && r.rel_type.ends_with(kind))?;
@@ -231,17 +261,25 @@ impl SheetParts<'_> {
     }
 
     /// Adds, changes and removes notes. Returns the sheet.
-    pub fn set_notes(&mut self, sheet: String, changes: &[((u32, u32), Option<String>)]) -> String {
+    pub fn set_notes(&mut self, sheet: String, changes: &[((u32, u32), NoteChange)]) -> String {
         let cells: HashSet<(u32, u32)> = changes.iter().map(|c| c.0).collect();
         let at = |e: &xml::Elem<'_>| e.attr("ref").and_then(|r| a1::parse_range(&r)).map(|r| (r.r0, r.c0));
+
+        // Where a note goes: its own cell when nothing says otherwise.
+        let moved = |cell: (u32, u32)| changes.iter().find(|(_, c)| matches!(c, NoteChange::From(from) if *from == cell)).map(|(to, _)| *to);
 
         // Conversations are parts apart: a note that changes stops being one.
         if let Some(part) = self.part("/threadedComment") {
             let text = self.pkg.text(&part).unwrap_or_default();
             let elems = xml::elements(&text);
             let mut edits = Edits::default();
-            for e in elems.iter().filter(|e| e.local() == "threadedComment" && at(e).is_some_and(|c| cells.contains(&c))) {
-                edits.push(e.start, e.end, "");
+            for e in elems.iter().filter(|e| e.local() == "threadedComment") {
+                let Some(cell) = at(e) else { continue };
+                if let Some(to) = moved(cell) {
+                    edits.push(e.start, e.open_end, xml::set_attr(&text[e.start..e.open_end], "ref", &a1::cell_name(to.0, to.1)));
+                } else if cells.contains(&cell) {
+                    edits.push(e.start, e.end, "");
+                }
             }
             if !edits.is_empty() {
                 self.pkg.set_text(&part, edits.apply(&text));
@@ -271,11 +309,16 @@ impl SheetParts<'_> {
         let mut needs_author = false;
         for e in elems.iter().filter(|e| e.local() == "comment") {
             let Some(cell) = at(e) else { continue };
+            if let Some(to) = moved(cell) {
+                present.insert(to);
+                edits.push(e.start, e.open_end, xml::set_attr(&text[e.start..e.open_end], "ref", &a1::cell_name(to.0, to.1)));
+                continue;
+            }
             let Some((_, new)) = changes.iter().find(|(c, _)| *c == cell) else { continue };
-            present.insert(cell);
             match new {
-                None => edits.push(e.start, e.end, ""),
-                Some(new) => {
+                NoteChange::Remove | NoteChange::From(_) => edits.push(e.start, e.end, ""),
+                NoteChange::Write(new) => {
+                    present.insert(cell);
                     let of_conversation = e.attr("authorId").and_then(|a| a.parse::<usize>().ok()).and_then(|a| names.get(a)).is_some_and(|n| n.inner(&text).starts_with("tc="));
                     if of_conversation {
                         needs_author = true;
@@ -289,9 +332,10 @@ impl SheetParts<'_> {
             }
         }
         let mut added = String::new();
-        for (cell, new) in changes.iter().filter(|(c, new)| new.is_some() && !present.contains(c)) {
+        for (cell, new) in changes.iter().filter(|(c, _)| !present.contains(c)) {
+            let NoteChange::Write(new) = new else { continue };
             needs_author = true;
-            added.push_str(&format!("<{p}comment ref=\"{}\" authorId=\"{author}\">{}</{p}comment>", a1::cell_name(cell.0, cell.1), note_text(new.as_deref().unwrap_or_default(), "", &p)));
+            added.push_str(&format!("<{p}comment ref=\"{}\" authorId=\"{author}\">{}</{p}comment>", a1::cell_name(cell.0, cell.1), note_text(new, "", &p)));
         }
         if needs_author && ours.is_none() {
             let new = format!("<{p}author>{AUTHOR}</{p}author>");
@@ -309,12 +353,11 @@ impl SheetParts<'_> {
             }
         }
         self.pkg.set_text(&part, edits.apply(&text));
-        let wanted: Vec<((u32, u32), bool)> = changes.iter().map(|(c, new)| (*c, new.is_some())).collect();
-        self.note_boxes(sheet, &wanted)
+        self.note_boxes(sheet, changes)
     }
 
     /// The boxes of the notes, which are drawings of an older kind.
-    fn note_boxes(&mut self, sheet: String, wanted: &[((u32, u32), bool)]) -> String {
+    fn note_boxes(&mut self, sheet: String, changes: &[((u32, u32), NoteChange)]) -> String {
         let mut sheet = sheet;
         let part = {
             let id = child(&sheet, "legacyDrawing").and_then(|t| xml::elements(&t).first().and_then(|e| e.attr("r:id")).map(|v| v.into_owned()));
@@ -322,7 +365,7 @@ impl SheetParts<'_> {
         };
         let part = match part {
             Some(part) => part,
-            None if wanted.iter().all(|w| !w.1) => return sheet,
+            None if changes.iter().all(|c| c.1 == NoteChange::Remove) => return sheet,
             None => {
                 let part = package::free_name("xl/drawings/vmlDrawing1.vml", |p| self.pkg.contains(p));
                 // Each drawing of a workbook numbers its shapes from a different thousand.
@@ -347,13 +390,17 @@ impl SheetParts<'_> {
             let number = |name: &str| xml::child_text(&text, &elems, shape, name).and_then(|t| t.parse::<u32>().ok());
             let note = xml::descendants(&elems, shape, "ClientData").any(|d| d.attr("ObjectType").as_deref() == Some("Note"));
             let (true, Some(row), Some(col)) = (note, number("Row"), number("Column")) else { continue };
-            present.insert((row, col));
-            if wanted.contains(&((row, col), false)) {
+            if let Some(to) = changes.iter().find(|(_, c)| *c == NoteChange::From((row, col))).map(|(to, _)| *to) {
+                present.insert(to);
+                move_box(&text, &elems, shape, (row, col), to, &mut edits);
+            } else if changes.iter().any(|(c, new)| *c == (row, col) && !matches!(new, NoteChange::Write(_))) {
                 edits.push(shape.start, shape.end, "");
+            } else {
+                present.insert((row, col));
             }
         }
         let mut added = String::new();
-        for (cell, _) in wanted.iter().filter(|(c, on)| *on && !present.contains(c)) {
+        for (cell, _) in changes.iter().filter(|(c, new)| *new != NoteChange::Remove && !present.contains(c)) {
             last_id += 1;
             added.push_str(&note_box(last_id, cell.0, cell.1));
         }
@@ -522,19 +569,24 @@ mod tests {
         let mut pkg = Package::default();
         let (mut ct, mut rels) = (ContentTypes::default(), Vec::new());
         let path = "xl/worksheets/sheet1.xml";
-        let mut edit = |sheet: String, changes: &[((u32, u32), Option<String>)]| {
+        let mut edit = |sheet: String, changes: &[((u32, u32), NoteChange)]| {
             let new = SheetParts { pkg: &mut pkg, ct: &mut ct, path, rels: &mut rels }.set_notes(sheet, changes);
             (new, pkg.text("xl/comments1.xml").unwrap(), pkg.text("xl/drawings/vmlDrawing1.vml").unwrap())
         };
-        let (sheet, comments, boxes) = edit(SHEET.to_string(), &[((1, 1), Some("Hola <a>\nadiós".into())), ((4, 0), Some("Otra".into()))]);
+        let (sheet, comments, boxes) = edit(SHEET.to_string(), &[((1, 1), NoteChange::Write("Hola <a>\nadiós".into())), ((4, 0), NoteChange::Write("Otra".into()))]);
         assert!(sheet.contains("<legacyDrawing"));
         assert!(comments.contains(r#"<authors><author>Sheetlight</author></authors><commentList><comment ref="B2" authorId="0"><text><r><t xml:space="preserve">Hola &lt;a&gt;"#), "{comments}");
         assert_eq!(boxes.matches("<v:shape ").count(), 2);
-        let (again, comments, boxes) = edit(sheet.clone(), &[((1, 1), None), ((4, 0), Some("Cambiada".into()))]);
+        let (again, comments, boxes) = edit(sheet.clone(), &[((1, 1), NoteChange::Remove), ((4, 0), NoteChange::Write("Cambiada".into()))]);
         assert_eq!(again, sheet);
         assert!(comments.contains("Cambiada") && !comments.contains("Hola") && !comments.contains("Otra"));
         assert_eq!(boxes.matches("<v:shape ").count(), 1);
         assert!(boxes.contains("<x:Row>4</x:Row>"));
+        // The note that stays and another swap places.
+        let (_, comments, boxes) = edit(sheet, &[((4, 0), NoteChange::Write("Nueva".into())), ((7, 2), NoteChange::From((4, 0)))]);
+        assert!(comments.contains(r#"<comment ref="C8" authorId="0"><text><r><t xml:space="preserve">Cambiada"#), "{comments}");
+        assert!(comments.contains(r#"<comment ref="A5""#) && comments.matches("<comment ").count() == 2, "{comments}");
+        assert!(boxes.contains("<x:Row>7</x:Row>") && boxes.contains("<x:Row>4</x:Row>"), "{boxes}");
         assert_eq!(rels.len(), 2);
     }
 }

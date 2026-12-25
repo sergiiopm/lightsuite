@@ -8,6 +8,7 @@
 mod clipboard;
 mod display;
 mod fill;
+mod formulas;
 mod functions;
 mod filter;
 mod find;
@@ -110,6 +111,8 @@ pub struct WorkbookBackend {
     token: u64,
     /// Scratch model used to check how IronCalc would read a text input.
     scratch: RefCell<Model<'static>>,
+    /// Formulas of the file with another result than the one it says.
+    pub(crate) different_results: u32,
 }
 
 static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -204,13 +207,16 @@ impl WorkbookBackend {
             empty_queue_len,
             token: NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             scratch: RefCell::new(scratch),
+            different_results: 0,
         }
     }
 
     /// Opens an `.xlsx`: what the engine reads plus what `inspect` found.
     pub fn open(original: &OriginalPackage, name: &str) -> EngineResult<Self> {
         let bytes = original.engine_bytes.as_deref().unwrap_or(&original.bytes);
-        let model = io::load_model(bytes, name, original.dates_from_1904)?;
+        let mut in_file = HashMap::new();
+        let model = io::load_with(bytes, name, original.dates_from_1904, |workbook| in_file = save::file_results(workbook))?;
+        let different = save::different_results(&in_file, &model);
         let mut extras: Vec<SheetExtra> =
             (0..model.workbook.worksheets.len()).map(|i| SheetExtra { original_index: Some(i), ..SheetExtra::default() }).collect();
         for chart in &original.charts {
@@ -222,6 +228,7 @@ impl WorkbookBackend {
             }
         }
         let mut backend = Self::from_model(model, extras);
+        backend.different_results = different;
         for (index, file) in &original.auto_filters {
             let Some(ws) = backend.model().workbook.worksheets.get(*index) else { continue };
             let filter = backend.import_filter(ws, file);

@@ -49,17 +49,14 @@ pub fn new_workbook() -> EngineResult<WorkbookBackend> {
 ///
 /// The formats are marked with the one of the file they are (see `patch::styles`), and the dates
 /// that count from 1904 are moved to the ones the engine uses.
-pub fn load_model(bytes: &[u8], name: &str, dates_from_1904: bool) -> EngineResult<Model<'static>> {
-    load_with(bytes, name, dates_from_1904, |_| ())
-}
-
-/// `load_model`, showing the workbook before its formulas are worked out.
+/// `look` sees the workbook before its formulas are worked out.
 pub fn load_with(bytes: &[u8], name: &str, dates_from_1904: bool, look: impl FnOnce(&Workbook)) -> EngineResult<Model<'static>> {
     let mut workbook = load_from_xlsx_bytes(bytes, name, MODEL_LOCALE, DEFAULT_TIMEZONE).map_err(|e| parse_error(e.user_message()))?;
     mark(&mut workbook.styles);
     if dates_from_1904 {
         move_dates(&mut workbook);
     }
+    super::formulas::fix(bytes, &mut workbook);
     look(&workbook);
     let mut model = Model::from_workbook(workbook, MODEL_LANGUAGE).map_err(parse_error)?;
     model.evaluate();

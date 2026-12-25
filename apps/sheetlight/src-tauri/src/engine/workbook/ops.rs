@@ -135,13 +135,38 @@ impl WorkbookBackend {
 
     /// Writes one cell (1-based) from a canonical input; rejects broken formulas.
     pub(crate) fn write_input(&mut self, b: &mut Batch, sheet_index: u32, row: i32, col: i32, input: &str) -> EngineResult<()> {
-        let value = self.ic_input(input);
+        let mut value = self.ic_input(input);
         let is_formula = value.starts_with('=');
+        if is_formula {
+            let sheet = self.sheet_id_at(sheet_index).unwrap_or(0);
+            if let Some(new) = super::formulas::Constants::of(&self.model().workbook, sheet).put_in(&value) {
+                value = new;
+            }
+            if value.contains("[@") {
+                value = super::formulas::long_this_row(&value, self.table_at(sheet_index, row, col).as_deref());
+            }
+        }
         self.ic(b, |um| um.set_user_input(sheet_index, row, col, &value))?;
+        if is_formula && value.to_lowercase().contains("[#this row]") {
+            let written = self.model().get_cell_formula(sheet_index, row, col).ok().flatten();
+            if let Some(relative) = written.and_then(|f| super::formulas::relative_a1(&f, row)) {
+                self.ic(b, |um| um.set_user_input(sheet_index, row, col, &relative))?;
+            }
+        }
         if is_formula && self.has_parse_error(sheet_index, row, col) {
             return Err(EngineError::new(EngineErrorCode::InvalidFormula, "Hay un problema con esta fórmula."));
         }
         Ok(())
+    }
+
+    /// The table a cell is in.
+    fn table_at(&self, sheet_index: u32, row: i32, col: i32) -> Option<String> {
+        let workbook = &self.model().workbook;
+        let sheet = &workbook.worksheets.get(sheet_index as usize)?.name;
+        let holds = |reference: &str| {
+            crate::xlsx_package::a1::parse_range(reference).is_some_and(|r| (r.r0..=r.r1).contains(&((row - 1) as u32)) && (r.c0..=r.c1).contains(&((col - 1) as u32)))
+        };
+        workbook.tables.values().find(|t| t.sheet_name == *sheet && holds(&t.reference)).map(|t| t.name.clone())
     }
 
     /// Writes an IronCalc-ready input (already shifted / quoted).

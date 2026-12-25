@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import corpus, edits, roundtrip, selftest
+from . import corpus, edits, roundtrip, selftest, values
 from .excelapp import sweep
 from .recipes import RECIPES
 
@@ -16,6 +16,7 @@ def main() -> int:
     for name, text in {
         "corpus": "make the test files again with Excel",
         "roundtrip": "open and save must change nothing",
+        "values": "the results of the formulas, worked out by Sheetlight and by Excel",
         "edit": "the same edits in Sheetlight and in Excel",
     }.items():
         command = commands.add_parser(name, help=text)
@@ -34,12 +35,14 @@ def main() -> int:
         return 0
     if options.command == "selftest":
         return selftest.run()
-    everything = sorted(n for n, info in RECIPES.items() if options.command == "corpus" or not info["generated"])
+    everything = sorted(n for n, info in RECIPES.items() if options.command in ("corpus", "values") or not info["generated"])
     names = [n for n in everything if not options.files or any(n.startswith(f) for f in options.files)]
     if options.command == "corpus":
         return corpus.build(names)
     if options.command == "roundtrip":
         return roundtrip.run(names, options.verbose)
+    if options.command == "values":
+        return values.run([n for n in names if n != "29-many-rows"], options.verbose)
     if options.fresh:
         edits.clear_cache()
     part, parts = map(int, options.shard.split("/"))

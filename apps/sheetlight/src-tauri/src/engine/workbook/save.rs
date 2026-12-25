@@ -19,7 +19,7 @@ use super::{ic_col, ic_row, io, AutoFilter, SheetExtra, WorkbookBackend};
 use crate::engine::types::*;
 use crate::xlsx_package::package::Package;
 use crate::xlsx_package::patch::cells::{CellChange, ColChange, Content, Formula, RowChange, Value};
-use crate::xlsx_package::patch::sheet::{ChartChange, Filter, FilterColumn};
+use crate::xlsx_package::patch::sheet::{ChartChange, Filter, FilterColumn, NoteChange};
 use crate::xlsx_package::patch::structure::{self, SheetPlan};
 use crate::xlsx_package::patch::styles::StyleWriter;
 use crate::xlsx_package::patch::{self, SheetChanges, TableHeader, TableRename, WorkbookChanges};
@@ -135,7 +135,7 @@ impl WorkbookBackend {
         for ws in &self.model().workbook.worksheets {
             let mut sheet = SheetChanges { name: ws.name.clone(), ..SheetChanges::default() };
             if let Some(extra) = self.extra(ws.sheet_id) {
-                sheet.notes = extra.comments.iter().map(|(cell, text)| (*cell, Some(text.clone()))).collect();
+                sheet.notes = extra.comments.iter().map(|(cell, text)| (*cell, NoteChange::Write(text.clone()))).collect();
                 sheet.filter = self.filter_change(ws, extra.filter.as_ref(), None);
                 sheet.charts = extra.charts.iter().cloned().map(ChartChange::Add).collect();
             }
@@ -236,15 +236,20 @@ fn day_of(serial: f64) -> Option<(i32, u32, u32)> {
     Some((year as i32, month as u32, day as u32))
 }
 
-fn notes(extra: &SheetExtra, base: &Worksheet) -> Vec<((u32, u32), Option<String>)> {
+fn notes(extra: &SheetExtra, base: &Worksheet) -> Vec<((u32, u32), NoteChange)> {
     let old: BTreeMap<(u32, u32), &str> = base.comments.iter().filter_map(|c| Some((super::parse_a1(&c.cell_ref)?, c.text.as_str()))).collect();
+    // Notes that are no longer where they were: the same text in another cell is one of them.
+    let mut gone: Vec<(&(u32, u32), &str)> = old.iter().filter(|(cell, text)| extra.comments.get(*cell).map(String::as_str) != Some(**text)).map(|(c, t)| (c, *t)).collect();
     let mut out: Vec<_> = extra
         .comments
         .iter()
         .filter(|(cell, text)| old.get(*cell) != Some(&text.as_str()))
-        .map(|(cell, text)| (*cell, Some(text.clone())))
+        .map(|(cell, text)| match gone.iter().position(|(_, t)| t == text) {
+            Some(at) => (*cell, NoteChange::From(*gone.remove(at).0)),
+            None => (*cell, NoteChange::Write(text.clone())),
+        })
         .collect();
-    out.extend(old.keys().filter(|cell| !extra.comments.contains_key(*cell)).map(|cell| (*cell, None)));
+    out.extend(old.keys().filter(|cell| !extra.comments.contains_key(*cell)).map(|cell| (*cell, NoteChange::Remove)));
     out
 }
 
@@ -264,8 +269,8 @@ fn chart_changes(extra: &SheetExtra, file: &[&FileChart], sheet: SheetId) -> Vec
         if old == now.draft {
             continue;
         }
-        old.anchor = now.draft.anchor.clone();
-        out.push(if old == now.draft { ChartChange::Move(chart.anchor, now.draft.anchor.clone()) } else { ChartChange::Replace(chart.anchor, now.clone()) });
+        old.anchor = now.draft.anchor;
+        out.push(if old == now.draft { ChartChange::Move(chart.anchor, now.draft.anchor) } else { ChartChange::Replace(chart.anchor, now.clone()) });
     }
     out.extend(extra.charts.iter().filter(|c| !extra.file_charts.contains(&c.id)).cloned().map(ChartChange::Add));
     out
@@ -370,7 +375,7 @@ struct Diff<'a> {
 }
 
 /// The results the file has for its formulas.
-fn file_results(workbook: &Workbook) -> HashMap<(usize, i32, i32), Value> {
+pub(super) fn file_results(workbook: &Workbook) -> HashMap<(usize, i32, i32), Value> {
     let mut out = HashMap::new();
     for (sheet, ws) in workbook.worksheets.iter().enumerate() {
         for (row, col, cell) in ws.sheet_data.cells().filter(|c| c.2.has_formula()) {
@@ -385,6 +390,32 @@ fn file_results(workbook: &Workbook) -> HashMap<(usize, i32, i32), Value> {
         }
     }
     out
+}
+
+/// How many formulas give something else here than what the file says, which Excel worked out.
+pub(super) fn different_results(in_file: &HashMap<(usize, i32, i32), Value>, model: &Model<'_>) -> u32 {
+    // What depends on the time or on chance is different every time.
+    const EVERY_TIME: [&str; 5] = ["TODAY(", "NOW(", "RAND(", "RANDBETWEEN(", "RANDARRAY("];
+    let steady = !model.workbook.worksheets.iter().flat_map(|ws| &ws.shared_formulas).any(|f| EVERY_TIME.iter().any(|name| f.contains(name)));
+    let mut count = 0;
+    for (index, ws) in model.workbook.worksheets.iter().enumerate() {
+        for (row, col, cell) in ws.sheet_data.cells().filter(|c| c.2.has_formula()) {
+            let differs = match (in_file.get(&(index, row, col)), raw_value(&cell, &model.workbook.shared_strings)) {
+                (None | Some(Value::Empty), _) => false,
+                // The file has no results: it was not made by a spreadsheet program.
+                (Some(Value::Error(e)), _) if e == "#ERROR!" => false,
+                (Some(Value::Error(_)), now) => steady && !matches!(now, RawValue::Error(_)),
+                (Some(_), RawValue::Error(_)) => true,
+                (Some(Value::Number(a)), RawValue::Number(b)) => {
+                    let gap = (a - b).abs();
+                    steady && gap > a.abs().max(b.abs()).max(1e-3) * 1e-7 && gap != DAYS_1904
+                }
+                (Some(written), now) => steady && outdated(written, &now),
+            };
+            count += u32::from(differs);
+        }
+    }
+    count
 }
 
 /// Whether a result of the file is no longer true. The engine does not know every function
@@ -402,8 +433,11 @@ fn outdated(written: &Value, now: &RawValue<'_>) -> bool {
     }
 }
 
+/// Width and height of the block of an array formula, and whether the formula chooses them.
+type Block = ((i32, i32), bool);
+
 /// The formula of a cell in the engine's own notation, with the size of its block.
-fn formula_of(cell: &Cell) -> Option<(i32, Option<((i32, i32), bool)>)> {
+fn formula_of(cell: &Cell) -> Option<(i32, Option<Block>)> {
     match cell {
         Cell::CellFormula { f, .. } => Some((*f, None)),
         Cell::ArrayFormula { f, r, kind, .. } => Some((*f, Some((*r, *kind == ArrayKind::Dynamic)))),
@@ -482,7 +516,7 @@ impl Diff<'_> {
             let same = text(ws, f) == text(base, old_f) || unreadable;
             // The size of the block counts only for the formulas that choose it.
             // A dynamic array of one cell is the same as no array: the engine cannot tell.
-            let block = |a: Option<((i32, i32), bool)>| a.filter(|a| *a != ((1, 1), true));
+            let block = |a: Option<Block>| a.filter(|a| *a != ((1, 1), true));
             if same && block(old_array) == block(array) {
                 let changed = match self.results.get(&(sheet, at.0, at.1)) {
                     Some(written) => outdated(written, &value),

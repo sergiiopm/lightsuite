@@ -10,6 +10,9 @@ from datetime import date
 from pathlib import Path
 
 import pythoncom
+import pywintypes
+
+from . import formulas
 
 NONE = pythoncom.Missing  # an optional argument left out
 
@@ -654,6 +657,18 @@ def scenarios(app, wb, tmp):
     set_format(ws.Range("D1"), "@")
     ws.Range("D1").Value = "123"
     ws.Range("D1").Errors(3).Ignore = True
+
+
+@recipe("30-functions", "one formula for almost every function", generated=True)
+def functions(app, wb, tmp):
+    formulas.data(wb.Worksheets(1))
+    ws = wb.Worksheets.Add(NONE, wb.Worksheets(1))
+    ws.Name = "Funciones"
+    for i, formula in enumerate(formulas.cases(), 1):
+        try:
+            ws.Cells(i, 1).Formula2 = formula
+        except pywintypes.com_error:
+            ws.Cells(i, 1).Value = f"'rechazada {formula}"
 
 
 @recipe("29-many-rows", "100,000 rows by 20 columns with formulas", generated=True)

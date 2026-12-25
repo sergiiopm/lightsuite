@@ -66,6 +66,7 @@ const FEATURE_NAMES: Record<FidelityFeature, string> = {
   sparklines: "minigráficos",
   slicers: "segmentaciones",
   other: "otros elementos",
+  formulas: "las fórmulas",
 };
 
 export function featureName(feature: FidelityFeature): string {
