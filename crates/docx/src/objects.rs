@@ -23,6 +23,12 @@ impl Session {
 }
 
 impl Objects<'_> {
+    /// The language of the program, as `es`: Office writes in it the titles of charts that say nothing.
+    pub fn speaking(mut self, language: &str) -> Self {
+        self.document.language = language.into();
+        self
+    }
+
     /// Draws a node by its `xml` or its `raw`, and its `links`. `prefix`: letters and numbers of this object alone, for
     /// the ids of its drawing. None when it cannot be drawn: then its box stays.
     pub fn draw(&self, xml: &str, links: Option<&Value>, prefix: &str) -> Option<Object> {

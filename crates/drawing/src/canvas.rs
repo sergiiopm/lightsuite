@@ -12,6 +12,7 @@ use crate::geometry::{self, Outline};
 use crate::ns::Ns;
 use crate::package::{resolve_target, Rel};
 use crate::paint::{self, px, Fill, Head, HeadKind, Line, Way};
+use crate::simpler;
 use crate::place::{self, Place, Space};
 use crate::text::{Family, Para};
 use crate::xml::{escape_attr, Doc, Id};
@@ -38,6 +39,10 @@ pub trait Host {
     /// Where a link goes, given its relationship and its action.
     fn link(&self, _part: &str, _rel: &str, _action: Option<&str>) -> Option<String> {
         None
+    }
+    /// The language of the program, as `es` or `en-US`, for the titles that Office writes on its own.
+    fn language(&self) -> &str {
+        "en"
     }
     /// The text of a field, when it is not the one written in it.
     fn field(&self, _kind: &str) -> Option<String> {
@@ -95,6 +100,8 @@ pub struct Lacks {
     pub fonts: Vec<String>,
     /// Kinds of the objects shown as an empty box, one for each. Those of charts are `radar`, `stock`, `surface`...
     pub objects: Vec<String>,
+    /// What is drawn, but simpler than Office does, each kind once: `3d`, `textEffect`, `pattern`... See `simpler.rs`.
+    pub simpler: Vec<String>,
 }
 
 pub struct Canvas<'a> {
@@ -114,6 +121,7 @@ pub struct Canvas<'a> {
     pub(crate) families: RefCell<HashMap<String, Rc<Family>>>,
     ids: Cell<usize>,
     undrawn: RefCell<Vec<String>>,
+    simpler: RefCell<Vec<String>>,
     /// The kind of the last chart that was not drawn.
     pub(crate) unknown: RefCell<Option<String>>,
     /// Colors of the text of a SmartArt that its drawing leaves out, by the id of the shape.
@@ -142,6 +150,7 @@ impl<'a> Canvas<'a> {
             families: RefCell::default(),
             ids: Cell::new(0),
             undrawn: RefCell::default(),
+            simpler: RefCell::default(),
             unknown: RefCell::default(),
             letters: RefCell::default(),
         }
@@ -157,7 +166,12 @@ impl<'a> Canvas<'a> {
         let families = self.families.into_inner().into_iter();
         let mut fonts: Vec<String> = families.filter(|(_, f)| f.similar && f.used.get()).map(|(name, _)| name).collect();
         fonts.sort();
-        Lacks { fonts, objects: self.undrawn.into_inner() }
+        Lacks { fonts, objects: self.undrawn.into_inner(), simpler: self.simpler.into_inner() }
+    }
+
+    /// Notes what is under `n` that will be drawn simpler than Office does. Charts and SmartArt are looked at on their own.
+    pub fn look_over(&self, s: Src, n: Id) {
+        simpler::look(s, n, self.host.known(), &mut self.simpler.borrow_mut());
     }
 
     pub(crate) fn id(&self) -> String {
@@ -554,6 +568,7 @@ impl<'a> Canvas<'a> {
         let drawing_part = self.host.diagram(&model_part).or_else(named)?;
         let text = self.host.text(&drawing_part).ok()?;
         let doc = parse(&drawing_part, &text).ok()?;
+        self.look_over(Src { doc: &doc, part: &drawing_part }, doc.root()?);
         let bare = |e: Id| doc.local(e) == "fontRef" && doc.elements(e).next().is_none();
         if doc.descendants(0).any(|e| doc.is_element(e) && bare(e)) {
             let colors = s.doc.attr(ids, Ns::R, "cs").and_then(|id| part(&id));

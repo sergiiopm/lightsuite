@@ -1763,3 +1763,32 @@ fn the_preview_of_an_embedded_object_is_drawn() {
     assert!(!previews.is_empty());
     assert!(previews.iter().all(|p| p.html.contains("url(") || p.html.contains("href=\"")), "{}", previews[0].html);
 }
+
+/// The document of the charts with the first one changed.
+fn chart_with(change: impl Fn(String) -> String, language: &str) -> docx::Object {
+    let bytes = std::fs::read(std::fs::read_dir("../../tests/docx-corpus/files").unwrap().map(|f| f.unwrap().path()).find(|p| p.file_name().unwrap().to_str().unwrap().starts_with("37")).unwrap()).unwrap();
+    let mut files = unzip(&bytes);
+    let name = files.keys().find(|n| n.starts_with("word/charts/chart") && n.ends_with(".xml")).unwrap().clone();
+    let text = change(String::from_utf8(files[&name].clone()).unwrap());
+    files.insert(name, text.into_bytes());
+    let o = docx::open(zip_bytes(&files)).unwrap();
+    let (xml, links) = kept(&o).remove(0);
+    let session = o.0.objects().speaking(language);
+    session.draw(&xml, Some(&links), "a").unwrap()
+}
+
+#[test]
+fn charts_say_what_they_leave_out() {
+    let plain = chart_with(|c| c, "es");
+    assert!(plain.lacks.simpler.is_empty(), "{:?}", plain.lacks.simpler);
+    assert!(plain.html.contains(">Norte</text>"));
+    let hidden = chart_with(|c| c.replacen("<c:legendPos", "<c:legendEntry><c:idx val=\"0\"/><c:delete val=\"1\"/></c:legendEntry><c:legendPos", 1), "es");
+    assert_eq!(plain.html.matches("</text>").count(), hidden.html.matches("</text>").count() + 1);
+    let untitled = |language| {
+        chart_with(|c| { let (a, b) = (c.find("<c:title>").unwrap(), c.find("</c:title>").unwrap()); format!("{}<c:title>{}", &c[..a], &c[b..]) }, language).html
+    };
+    assert!(untitled("es").contains(">Título del gráfico</text>") && untitled("en-US").contains(">Chart Title</text>"));
+    let deep = chart_with(|c| c.replace("c:barChart>", "c:bar3DChart>"), "es");
+    assert_eq!(deep.lacks.simpler, ["3d"]);
+    assert!(deep.lacks.objects.is_empty());
+}

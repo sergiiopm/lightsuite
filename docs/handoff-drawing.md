@@ -59,6 +59,16 @@ and `polyline`, `arc` and `curve`, which are not drawn. What was found in Word:
 - The text of a turned shape does not turn, and its margins begin at the inner edge of the line.
 - A `shapetype` can be with another object of the document, the first that used it.
 
+## What is drawn simpler than Office does
+
+`Lacks.simpler` says it, one word for each kind, from `crates/drawing/src/simpler.rs`: `3d`, `dataTable`, `displayUnits`,
+`trendline`, `errorBars`, `chartLines` (up and down bars, high and low lines, drop lines, lines between piles), `pattern`,
+`tile`, `effect` (glow, reflection, blur), `textEffect`, `wordArt` (bent text of DrawingML), `doubleLine` and `shape`
+(three old kinds of VML). Whatever is left out has to be there. `Lacks.objects` is only for the empty boxes.
+
+Charts in 3D are drawn flat, with the axis they have in 3D: it ends at the highest value, without the room that flat ones leave.
+Files of Office 2007 do not say `roundedCorners`: they have none, and their lines are grey.
+
 ## Step 1
 
 Slidelight draws the same: the 2134 slides of 85 decks (74 public ones and our fixtures) are byte by byte equal before
