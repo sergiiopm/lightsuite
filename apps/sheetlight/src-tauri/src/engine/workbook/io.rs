@@ -146,7 +146,6 @@ pub fn import_workbook(imported: ImportedWorkbook, name: &str) -> EngineResult<W
 /// A formula whose result is not the one of the file was read badly, or is one the engine does not
 /// work out: the cell keeps the result. Returns how many.
 fn keep_results(model: &mut Model<'static>, imported: &ImportedWorkbook) -> u32 {
-    let steady = !super::save::changes_every_time(model);
     let mut total = 0;
     // The values change others that may have been right by chance: again until nothing changes.
     for _ in 0..20 {
@@ -157,9 +156,9 @@ fn keep_results(model: &mut Model<'static>, imported: &ImportedWorkbook) -> u32 
                 let at = (*row as i32 + 1, *col as i32 + 1);
                 let Some(cell) = ws.cell(at.0, at.1).filter(|c| c.has_formula()) else { continue };
                 let input = match (expected, super::display::raw_value(&cell, &model.workbook.shared_strings)) {
-                    (CellValue::Number { value: a }, RawValue::Number(b)) if !steady || (a - b).abs() <= a.abs().max(b.abs()).max(1e-3) * 1e-7 => continue,
-                    (CellValue::Text { value: a }, RawValue::Text(b)) if !steady || *a == b => continue,
-                    (CellValue::Bool { value: a }, RawValue::Bool(b)) if !steady || *a == b => continue,
+                    (CellValue::Number { value: a }, RawValue::Number(b)) if (a - b).abs() <= a.abs().max(b.abs()).max(1e-3) * 1e-7 => continue,
+                    (CellValue::Text { value: a }, RawValue::Text(b)) if *a == b => continue,
+                    (CellValue::Bool { value: a }, RawValue::Bool(b)) if *a == b => continue,
                     // Some programs do not write the results.
                     (CellValue::Text { value }, _) if value.is_empty() => continue,
                     (CellValue::Empty, _) | (CellValue::Error { .. }, RawValue::Error(_)) => continue,
@@ -168,15 +167,19 @@ fn keep_results(model: &mut Model<'static>, imported: &ImportedWorkbook) -> u32 
                     (CellValue::Bool { value }, _) => if *value { "TRUE" } else { "FALSE" }.to_string(),
                     (CellValue::Error { value }, _) => value.clone(),
                 };
-                wrong.push((index as u32, at, input));
+                wrong.push(((index, at.0, at.1), input));
             }
         }
+        // What depends on the time has another result today, and it is right.
+        let places: Vec<_> = wrong.iter().map(|w| w.0).collect();
+        let changing = super::volatile::changing(model, &places);
+        wrong.retain(|(place, _)| !changing.contains(place));
         if wrong.is_empty() {
             break;
         }
         total += wrong.len() as u32;
-        for (sheet, (row, col), input) in wrong {
-            let _ = model.set_user_input(sheet, row, col, input);
+        for ((sheet, row, col), input) in wrong {
+            let _ = model.set_user_input(sheet as u32, row, col, input);
         }
         model.evaluate();
     }

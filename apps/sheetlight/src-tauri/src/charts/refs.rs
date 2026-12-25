@@ -20,7 +20,7 @@ pub struct RefShift {
 }
 
 /// Splits a union `(A!$B$2:$B$5,A!$C$2)` into areas, honoring quoted sheet names.
-fn split_areas(formula: &str) -> Vec<&str> {
+pub(crate) fn split_areas(formula: &str) -> Vec<&str> {
     let text = formula.trim();
     let text = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(text);
     let mut parts = Vec::new();
@@ -41,7 +41,7 @@ fn split_areas(formula: &str) -> Vec<&str> {
 }
 
 /// `(sheet name unquoted, cells part)`; the sheet is None when unqualified.
-fn split_sheet(area: &str) -> (Option<String>, &str) {
+pub(crate) fn split_sheet(area: &str) -> (Option<String>, &str) {
     match area.rsplit_once('!') {
         Some((sheet, cells)) => {
             let sheet = sheet.trim();

@@ -51,6 +51,8 @@ const texts = {
     "Una fórmula no da aquí el mismo resultado que en Excel. Al guardar se conserva, y Excel la vuelve a calcular.|{count} fórmulas no dan aquí el mismo resultado que en Excel. Al guardar se conservan, y Excel las vuelve a calcular.",
     "One formula does not give the same result here as in Excel. It is kept when you save, and Excel calculates it again.|{count} formulas do not give the same result here as in Excel. They are kept when you save, and Excel calculates them again.",
   ],
+  formulasWhere: ["Está en {list}.|Están en {list}.", "It is in {list}.|They are in {list}."],
+  formulasSome: ["Una está en {list}.|Las primeras están en {list}.", "One is in {list}.|The first ones are in {list}."],
   xlsFormats: [
     "De los archivos .xls antiguos no se leen los formatos de las celdas. El original no cambia, porque se guarda aparte como .xlsx.",
     "Cell formats are not read from old .xls files. The original does not change, because it is saved separately as .xlsx.",

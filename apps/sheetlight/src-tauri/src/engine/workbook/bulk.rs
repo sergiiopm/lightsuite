@@ -358,7 +358,7 @@ mod tests {
                 });
                 let Ok(first) = open(0) else { continue };
                 let arrays = first.model().workbook.worksheets.iter().any(|ws| ws.sheet_data.cells().into_iter().any(|(_, _, c)| matches!(c.as_ref(), Cell::SpillCell { .. })));
-                if super::super::save::changes_every_time(first.model()) {
+                if super::super::volatile::any(first.model()) {
                     continue;
                 }
                 for sheet in first.model().workbook.worksheets.iter().map(|ws| ws.sheet_id).take(3) {

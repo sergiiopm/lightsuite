@@ -357,6 +357,8 @@ export interface FidelityWarning {
    * - `lost`: will be dropped when saving as .xlsx.
    */
   readonly onSave: "preserved" | "editable" | "lost";
+  /** Some of the cells, as `Sheet!A1`. */
+  readonly cells?: ReadonlyArray<string>;
 }
 
 export interface CsvOptions {

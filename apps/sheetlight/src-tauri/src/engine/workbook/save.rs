@@ -15,6 +15,7 @@ use ironcalc_base::Model;
 
 use super::display::{raw_value, RawValue};
 use super::fill::is_date_format;
+use super::volatile::{self, Place};
 use super::{ic_col, ic_row, io, AutoFilter, SheetExtra, WorkbookBackend};
 use crate::engine::types::*;
 use crate::xlsx_package::package::Package;
@@ -410,34 +411,37 @@ fn file_blocks(workbook: &Workbook) -> HashMap<(usize, i32, i32), (i32, i32)> {
         .collect()
 }
 
-/// Whether something depends on the time or on chance.
-pub(super) fn changes_every_time(model: &Model<'_>) -> bool {
-    const NAMES: [&str; 5] = ["TODAY(", "NOW(", "RAND(", "RANDBETWEEN(", "RANDARRAY("];
-    model.workbook.worksheets.iter().flat_map(|ws| &ws.shared_formulas).any(|f| NAMES.iter().any(|name| f.contains(name)))
-}
-
-/// How many formulas give something else here than what the file says, which Excel worked out.
-pub(super) fn different_results(in_file: &HashMap<(usize, i32, i32), Value>, model: &Model<'_>) -> u32 {
-    let steady = !changes_every_time(model);
-    let mut count = 0;
+/// The formulas that give something else here than what the file says, which Excel worked out.
+/// What depends on the time or on chance is not compared.
+pub(super) fn different_results(in_file: &HashMap<(usize, i32, i32), Value>, model: &Model<'_>) -> Vec<Place> {
+    let (mut sure, mut found) = (Vec::new(), Vec::new());
     for (index, ws) in model.workbook.worksheets.iter().enumerate() {
         for (row, col, cell) in ws.sheet_data.cells().filter(|c| c.2.has_formula()) {
-            let differs = match (in_file.get(&(index, row, col)), raw_value(&cell, &model.workbook.shared_strings)) {
+            let place = (index, row, col);
+            let differs = match (in_file.get(&place), raw_value(&cell, &model.workbook.shared_strings)) {
                 (None | Some(Value::Empty), _) => false,
                 // The file has no results: it was not made by a spreadsheet program.
                 (Some(Value::Error(e)), _) if e == "#ERROR!" => false,
-                (Some(Value::Error(_)), now) => steady && !matches!(now, RawValue::Error(_)),
-                (Some(_), RawValue::Error(_)) => true,
+                (Some(Value::Error(_)), now) => !matches!(now, RawValue::Error(_)),
+                (Some(_), RawValue::Error(_)) => {
+                    sure.push(place);
+                    false
+                }
                 (Some(Value::Number(a)), RawValue::Number(b)) => {
                     let gap = (a - b).abs();
-                    steady && gap > a.abs().max(b.abs()).max(1e-3) * 1e-7 && gap != DAYS_1904
+                    gap > a.abs().max(b.abs()).max(1e-3) * 1e-7 && gap != DAYS_1904
                 }
-                (Some(written), now) => steady && outdated(written, &now),
+                (Some(written), now) => outdated(written, &now),
             };
-            count += u32::from(differs);
+            if differs {
+                found.push(place);
+            }
         }
     }
-    count
+    let changing = volatile::changing(model, &found);
+    sure.extend(found.into_iter().filter(|place| !changing.contains(place)));
+    sure.sort_unstable();
+    sure
 }
 
 /// Whether a result of the file is no longer true. The engine does not know every function

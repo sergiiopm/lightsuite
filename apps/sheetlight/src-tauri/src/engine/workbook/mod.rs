@@ -29,6 +29,7 @@ mod sort;
 mod styles;
 mod tables;
 mod units;
+mod volatile;
 
 #[cfg(test)]
 mod tests;
@@ -130,7 +131,7 @@ pub struct WorkbookBackend {
     /// Scratch model used to check how IronCalc would read a text input.
     scratch: RefCell<Model<'static>>,
     /// Formulas of the file with another result than the one it says.
-    pub(crate) different_results: u32,
+    pub(crate) different_results: Vec<volatile::Place>,
     /// Formulas of an `.xls` that became their last result.
     pub(crate) without_formula: u32,
     /// Cells that are many to move one by one.
@@ -230,7 +231,7 @@ impl WorkbookBackend {
             former_token: None,
             token: NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             scratch: RefCell::new(scratch),
-            different_results: 0,
+            different_results: Vec::new(),
             without_formula: 0,
             many: bulk::MANY,
         }
@@ -271,6 +272,18 @@ impl WorkbookBackend {
 
     pub fn model(&self) -> &Model<'_> {
         self.um.get_model()
+    }
+
+    /// `Sheet!A1`, as they are written in a formula.
+    pub(crate) fn names_of(&self, places: &[volatile::Place]) -> Vec<String> {
+        let sheets = &self.model().workbook.worksheets;
+        places
+            .iter()
+            .filter_map(|&(sheet, row, col)| {
+                let cell = crate::xlsx_package::a1::cell_name((row - 1) as u32, (col - 1) as u32);
+                Some(format!("{}!{cell}", crate::charts::write::quote_sheet(&sheets.get(sheet)?.name)))
+            })
+            .collect()
     }
 
     pub fn token(&self) -> u64 {

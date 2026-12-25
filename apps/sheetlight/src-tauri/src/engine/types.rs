@@ -486,6 +486,9 @@ pub struct FidelityWarning {
     pub feature: FidelityFeature,
     pub count: u32,
     pub on_save: OnSave,
+    /// Some of the cells, as `Sheet!A1`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cells: Vec<String>,
 }
 
 /// `null` fields = auto-detect. On the wire `delimiter` is one of `,` `;` `\t` `|`.

@@ -16,8 +16,8 @@
 
 mod dom;
 mod parse;
-mod refs;
-mod write;
+pub(crate) mod refs;
+pub(crate) mod write;
 
 #[cfg(test)]
 mod package_tests;

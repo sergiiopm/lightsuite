@@ -25,6 +25,8 @@ use crate::xlsx_package::{self, OriginalPackage};
 const ENGINE_STACK: usize = 64 * 1024 * 1024;
 /// Largest range `copy` / `getRangeValues` accept (cells).
 const MAX_RANGE_CELLS: u64 = 5_000_000;
+/// Cells that a warning names.
+const NAMED_CELLS: usize = 5;
 
 type Job = Box<dyn FnOnce(&mut EngineState) + Send>;
 
@@ -246,9 +248,9 @@ impl EngineState {
                 let backend = workbook::import_workbook(imported, &file_stem(path))?;
                 let without_formula = backend.without_formula;
                 let mut doc = Self::workbook_doc(backend, SourceFormat::Xls, Some(path.to_string()));
-                doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formatting, count: 1, on_save: OnSave::Lost });
+                doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formatting, count: 1, on_save: OnSave::Lost, cells: Vec::new() });
                 if without_formula > 0 {
-                    doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formulas, count: without_formula, on_save: OnSave::Lost });
+                    doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formulas, count: without_formula, on_save: OnSave::Lost, cells: Vec::new() });
                 }
                 Ok(self.insert(doc))
             }
@@ -265,8 +267,13 @@ impl EngineState {
         doc.disk = doc.path.as_ref().and_then(|p| OnDisk::of(p, Some(bytes)));
         doc.warnings = original.warnings.clone();
         if let Backend::Workbook(workbook) = &doc.backend {
-            if workbook.different_results > 0 {
-                doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formulas, count: workbook.different_results, on_save: OnSave::Preserved });
+            if !workbook.different_results.is_empty() {
+                doc.warnings.push(FidelityWarning {
+                    feature: FidelityFeature::Formulas,
+                    count: workbook.different_results.len() as u32,
+                    on_save: OnSave::Preserved,
+                    cells: workbook.names_of(&workbook.different_results[..workbook.different_results.len().min(NAMED_CELLS)]),
+                });
             }
         }
         doc.original = Some(original);
