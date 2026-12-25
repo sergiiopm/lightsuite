@@ -322,7 +322,8 @@ pub fn in_file(sheet: &str, tables: &[Table]) -> Named {
         let Some(start) = sheet[..at].rfind('<').filter(|s| sheet[*s..].starts_with("<f>") || sheet[*s..].starts_with("<f ")) else { continue };
         let (Some(open), Some(end)) = (sheet[start..].find('>').map(|p| p + start), sheet[at..].find("</f>").map(|p| p + at)) else { continue };
         from = end;
-        let text = format!("={}", xml::unescape(&sheet[open + 1..end]));
+        // In XML, both ways of ending a line are the same.
+        let text = format!("={}", xml::unescape(&sheet[open + 1..end])).replace("\r\n", "\n");
         let mut any = false;
         rewrite_tables(&text, |name, _| {
             any |= tables.iter().any(|t| t.name.eq_ignore_ascii_case(name));

@@ -263,6 +263,40 @@ pub fn shift_cells(range: CellRange, log: &[Shift]) -> Vec<CellRange> {
     })
 }
 
+/// The new cells that take the rules of `r`: what is inserted looks like the row above it, or the
+/// column on its left.
+fn taken_after(r: CellRange, shift: &Shift) -> Option<CellRange> {
+    let new = |low: u32, high: u32| match shift.axis {
+        Axis::Row => CellRange { r0: shift.index, c0: low, r1: shift.index + shift.count - 1, c1: high },
+        Axis::Col => CellRange { r0: low, c0: shift.index, r1: high, c1: shift.index + shift.count - 1 },
+    };
+    let (low, high, last) = if shift.axis == Axis::Row { (r.c0, r.c1, r.r1) } else { (r.r0, r.r1, r.c1) };
+    if !shift.insert || last + 1 != shift.index {
+        return None;
+    }
+    match shift.part {
+        None if shift.table.is_some_and(|t| t.r0 == shift.index) => None,
+        None => Some(new(low, high)),
+        Some(Part::Band(from, to)) if from <= high && low <= to => Some(new(low.max(from), high.min(to))),
+        _ => None,
+    }
+}
+
+/// The cells of a conditional format or a validation, which also take what is inserted after them.
+pub fn shift_rule_cells(text: &str, log: &[Shift]) -> Option<String> {
+    let mut now = Cow::Borrowed(text);
+    for shift in log {
+        let more: Vec<CellRange> = now.split_ascii_whitespace().filter_map(a1::parse_range).filter_map(|r| taken_after(r, shift)).collect();
+        let mut moved = shift_sqref(&now, std::slice::from_ref(shift))?;
+        if !more.is_empty() {
+            let cells: Vec<CellRange> = moved.split_ascii_whitespace().filter_map(a1::parse_range).chain(more).collect();
+            moved = joined(cells).into_iter().map(a1::format_range).collect::<Vec<_>>().join(" ");
+        }
+        now = moved.into();
+    }
+    Some(now.into_owned())
+}
+
 /// `sqref` values. `None` when nothing is left.
 pub fn shift_sqref(text: &str, log: &[Shift]) -> Option<String> {
     let mut out: Vec<Cow<'_, str>> = Vec::new();
@@ -1086,6 +1120,22 @@ mod tests {
     fn sheet_names_are_quoted_when_needed() {
         for (name, want) in [("Hoja1", "Hoja1!"), ("Hoja 1", "'Hoja 1'!"), ("2026", "'2026'!"), ("It's", "'It''s'!"), ("A1", "'A1'!"), ("R1C1", "'R1C1'!"), ("Año", "Año!")] {
             assert_eq!(sheet_prefix(name), want);
+        }
+    }
+
+    #[test]
+    fn rules_take_what_is_inserted_after_them() {
+        // Measured in Excel, with a validation and with a conditional format.
+        let whole = |axis, index| Shift::new(axis, true, index, 2);
+        let cells = |axis, index, count, from, to| Shift { part: Some(Part::Band(from, to)), ..Shift::new(axis, true, index, count) };
+        for (before, shift, want) in [
+            ("B2", whole(Axis::Row, 2), "B2:B4"), ("B2", whole(Axis::Row, 1), "B4"), ("B2", whole(Axis::Row, 3), "B2"),
+            ("B2", whole(Axis::Col, 2), "B2:D2"), ("B2", whole(Axis::Col, 1), "D2"),
+            ("B2:B4", whole(Axis::Row, 4), "B2:B6"), ("B2:B4", whole(Axis::Row, 1), "B4:B6"), ("B2:C4", whole(Axis::Col, 3), "B2:E4"),
+            ("B2:C4", cells(Axis::Row, 4, 2, 1, 1), "B2:C4 B5:B6"), ("B2:C4", cells(Axis::Row, 4, 2, 0, 3), "B2:C6"),
+            ("B2:B4", cells(Axis::Col, 2, 1, 1, 1), "B2:B4 C2"), ("B2:C4", cells(Axis::Col, 3, 1, 1, 1), "B2:C4 D2"),
+        ] {
+            assert_eq!(shift_rule_cells(before, &[shift]).as_deref(), Some(want), "{before} {shift:?}");
         }
     }
 

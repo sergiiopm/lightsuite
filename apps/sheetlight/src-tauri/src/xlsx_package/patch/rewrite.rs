@@ -5,7 +5,7 @@ use crate::engine::types::Axis;
 use crate::xlsx_package::xml::{self, Elem};
 
 use super::grid;
-use super::refs::{self, shift_cell, shift_sqref, Fates, Shift};
+use super::refs::{self, shift_cell, shift_rule_cells, shift_sqref, Fates, Shift};
 
 /// `(element, attribute)` holding cell ranges of the sheet the part belongs to.
 const RANGE_ATTRS: [(&str, &str); 17] = [
@@ -197,7 +197,11 @@ impl Rewriter<'_> {
             if !self.own.is_empty() {
                 if let Some((_, name)) = RANGE_ATTRS.iter().find(|(element, name)| *element == local && e.attr(name).is_some()) {
                     let value = e.attr(name).unwrap_or_default();
-                    let moved = if *name == "sqref" { shift_sqref(&value, self.own) } else { shift_sqref(&value, &lines) };
+                    let moved = match *name {
+                        "sqref" if matches!(local, "conditionalFormatting" | "dataValidation") => shift_rule_cells(&value, self.own),
+                        "sqref" => shift_sqref(&value, self.own),
+                        _ => shift_sqref(&value, &lines),
+                    };
                     match moved {
                         Some(moved) if local == "mergeCell" && !moved.contains(':') => gone[i] = true,
                         Some(moved) if moved != *value => tag = xml::set_attr(&tag, name, &moved),
@@ -207,7 +211,8 @@ impl Rewriter<'_> {
                     }
                 }
                 if local == "sqref" {
-                    match shift_sqref(e.inner(text), self.own) {
+                    let of_rule = parents[i].is_some_and(|p| matches!(elems[p].local(), "conditionalFormatting" | "dataValidation"));
+                    match if of_rule { shift_rule_cells(e.inner(text), self.own) } else { shift_sqref(e.inner(text), self.own) } {
                         Some(moved) => edits.push(e.open_end, e.close_start, moved),
                         // The rule, validation or sparkline it belongs to.
                         None => gone[parents[i].unwrap_or(i)] = true,

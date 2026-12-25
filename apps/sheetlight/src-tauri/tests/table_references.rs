@@ -104,3 +104,18 @@ fn names_that_stand_for_a_table_follow_it() {
     actor.redo(doc);
     assert_eq!([number(0, 7), number(1, 7), number(2, 7)], after);
 }
+
+#[test]
+fn a_column_named_in_two_lines_is_still_named_after_moving_its_formula() {
+    let actor = Actor::start();
+    let info = actor.open(&file()).unwrap();
+    let (doc, sheet) = (info.doc, info.sheets.iter().find(|s| s.name == "Formas").unwrap().id);
+    let rows = actor.sheet_info(doc, sheet).used_range.unwrap().r1;
+    let row = (0..=rows).find(|row| actor.cell(doc, sheet, *row, 1).input.contains('\n')).unwrap();
+    let before = actor.cell(doc, sheet, row, 1).input;
+    actor.apply(doc, vec![EngineOp::InsertRows { sheet, index: 2, count: 1 }]).unwrap();
+    assert_eq!(actor.cell(doc, sheet, row + 1, 1).input, before);
+    let out = scratch_dir("table-references").join("two-lines.xlsx");
+    actor.save_as(doc, &out, SaveFormat::Xlsx);
+    assert_eq!(formula(&part(&out, "xl/worksheets/sheet1.xml"), &format!("B{}", row + 2)).replace("\r\n", "\n"), before.trim_start_matches('='));
+}
