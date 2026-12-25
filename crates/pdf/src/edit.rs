@@ -1,7 +1,7 @@
 //! Changes that are appended as an incremental update: turn a page, fill in a form, highlight,
 //! comment and draw a signature. The original bytes stay at the start of the file, untouched.
 
-use crate::object::{array, dict, inherited, is_name, key, one, open, root, sub, text, text_string, Append};
+use crate::object::{array, claims, dict, inherited, is_name, key, one, open, root, sub, text, text_string, unclaim, Append};
 use crate::pdfium::Rect;
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
@@ -89,6 +89,38 @@ impl Editing {
             _ => return Err(Error::Damaged("the notes of the page are not a list".into())),
         }
         Ok(id)
+    }
+
+    /// Takes off the claim to be PDF/A or PDF/UA that the change makes false, and says so.
+    fn breaks(&mut self, standard: &str, why: &str) -> Result<()> {
+        let doc = self.file.before();
+        let named = if standard == "pdfaid" { "PDF/A" } else { "PDF/UA" };
+        let Some(claim) = claims(doc).into_iter().find(|c| c.starts_with(named)) else { return Ok(()) };
+        let Some(id) = doc.catalog()?.get(b"Metadata").ok().and_then(|m| m.as_reference().ok()) else { return Ok(()) };
+        if let Object::Stream(xmp) = self.file.edit_object(id)? {
+            let plain = xmp.get_plain_content_with_limit(16 << 20)?;
+            xmp.dict.remove(b"Filter");
+            xmp.dict.remove(b"DecodeParms");
+            xmp.set_content(unclaim(&plain, standard));
+        }
+        self.lost.push(format!("the claim to be {claim}: {why}"));
+        Ok(())
+    }
+
+    /// PDF/A only allows plain RGB when the file says which RGB it means.
+    fn breaks_by_note(&mut self, transparent: bool) -> Result<()> {
+        let doc = self.file.before();
+        let catalog = doc.catalog()?;
+        let rgb = array(doc, catalog, b"OutputIntents").iter().filter_map(|i| dict(doc, i)).any(
+            |i| matches!(key(doc, i, b"DestOutputProfile"), Object::Stream(s) if key(doc, &s.dict, b"N").as_i64().is_ok_and(|n| n == 3)),
+        );
+        let first = claims(doc).iter().any(|c| c.starts_with("PDF/A-1"));
+        if transparent && first {
+            self.breaks("pdfaid", "it allows no transparency, and a highlight is transparent")?;
+        } else if !rgb {
+            self.breaks("pdfaid", "the file does not say which RGB it uses, and the drawing has color")?;
+        }
+        self.breaks("pdfuaid", "the new note has no tag")
     }
 
     fn finish(self) -> Result<Outcome> {
@@ -256,14 +288,17 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
     if calculated > 0 {
         edit.lost.push(format!("{calculated} fields that the form calculates with a script: they keep their old value"));
     }
-    let mut undrawn = false;
+    let (mut undrawn, mut foreign) = (false, false);
     for (name, value) in values {
         let field = known.get(name).ok_or_else(|| Error::Refused(format!("there is no field \"{name}\"")))?;
         if field.read_only {
             return Err(Error::Refused(format!("the field \"{name}\" is read only")));
         }
         match field.kind {
-            Kind::Text | Kind::Choice => undrawn |= !set_text(&mut edit, field, value)?,
+            Kind::Text | Kind::Choice => {
+                undrawn |= !set_text(&mut edit, field, value)?;
+                foreign |= !field.boxes.iter().all(|&b| has_font(edit.file.before(), b, field));
+            }
             Kind::Check | Kind::Radio => set_state(&mut edit, field, value)?,
             Kind::Button | Kind::Signature => return Err(Error::Refused(format!("the field \"{name}\" does not take a value"))),
         }
@@ -279,6 +314,11 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
     if undrawn {
         edit.file.edit_sub(catalog, b"AcroForm")?.set("NeedAppearances", true);
         edit.lost.push("letters the font of the form does not have: the value is saved, and each viewer draws it in its own way".into());
+    }
+    if undrawn || foreign {
+        for standard in ["pdfaid", "pdfuaid"] {
+            edit.breaks(standard, "the file does not carry the font of the form")?;
+        }
     }
     if rights {
         edit.file.edit(catalog)?.remove(b"Perms");
@@ -332,6 +372,19 @@ fn set_text(edit: &mut Editing, field: &Field, value: &str) -> Result<bool> {
         }
     }
     Ok(drawn)
+}
+
+/// Whether the file carries the font that draws the value, as PDF/A and PDF/UA ask.
+fn has_font(doc: &Document, widget: ObjectId, field: &Field) -> bool {
+    let own = doc.get_dictionary(widget).ok().and_then(|d| key(doc, d, b"DA").as_str().ok()).map(text);
+    let look = own.unwrap_or_else(|| field.look.clone());
+    let name = look.split_whitespace().find_map(|p| p.strip_prefix('/')).unwrap_or_default().to_owned();
+    let font = || {
+        let form = sub(doc, doc.catalog().ok()?, b"AcroForm")?;
+        let font = sub(doc, sub(doc, sub(doc, form, b"DR")?, b"Font")?, name.as_bytes())?;
+        sub(doc, font, b"FontDescriptor")
+    };
+    font().is_some_and(|f| [&b"FontFile"[..], b"FontFile2", b"FontFile3"].iter().any(|k| f.has(k)))
 }
 
 /// Widths of Helvetica from the space to the tilde, in thousandths.
@@ -546,6 +599,7 @@ pub fn highlight(
         d.set("AP", one("N", look));
         edit.annotate(page, d)?;
     }
+    edit.breaks_by_note(true)?;
     edit.finish()
 }
 
@@ -586,5 +640,6 @@ pub fn ink(bytes: &[u8], password: Option<&str>, page: usize, strokes: &[Vec<(f6
     d.set("BS", Dictionary::from_iter([("W", Object::from(width))]));
     d.set("AP", one("N", look));
     edit.annotate(page, d)?;
+    edit.breaks_by_note(false)?;
     edit.finish()
 }

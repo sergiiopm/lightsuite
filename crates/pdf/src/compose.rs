@@ -985,21 +985,8 @@ fn drop_claims(doc: &mut Document, report: &mut Report) {
     if claimed.is_empty() {
         return;
     }
-    let mut xmp = String::from_utf8_lossy(&xmp).into_owned();
-    for name in ["pdfaid:part", "pdfaid:conformance", "pdfaid:rev", "pdfaid:amd", "pdfaid:corr", "pdfuaid:part", "pdfuaid:rev"] {
-        while let Some(at) = xmp.find(&format!("<{name}>")) {
-            let close = format!("</{name}>");
-            let Some(end) = xmp[at..].find(&close) else { break };
-            xmp.replace_range(at..at + end + close.len(), "");
-        }
-        for quote in ['"', '\''] {
-            while let Some(at) = xmp.find(&format!("{name}={quote}")) {
-                let value = at + name.len() + 2;
-                let Some(end) = xmp[value..].find(quote) else { break };
-                xmp.replace_range(at..value + end + 1, "");
-            }
-        }
-    }
-    stream.set_plain_content(xmp.into_bytes());
+    let xmp = crate::object::unclaim(&xmp, "pdfaid");
+    let xmp = crate::object::unclaim(&xmp, "pdfuaid");
+    stream.set_plain_content(xmp);
     report.lost.push(format!("the claim to be {}: a joined file has to be converted again", claimed.join(" and ")));
 }

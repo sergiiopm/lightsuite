@@ -27,3 +27,10 @@ def corpus():
     if made.exists():
         entries += [dict(e, path=MADE / e["name"]) for e in json.loads(made.read_text(encoding="utf-8"))]
     return [e for e in entries if e["path"].exists()]
+
+
+def headless():
+    """The newest headless Chromium that Playwright left on this PC, or the one in PDFQA_CHROMIUM."""
+    given = os.environ.get("PDFQA_CHROMIUM")
+    found = sorted(Path(os.environ["LOCALAPPDATA"], "ms-playwright").glob("chromium_headless_shell-*/*/chrome-headless-shell.exe"))
+    return given or str(found[-1])

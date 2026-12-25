@@ -208,6 +208,26 @@ pub fn claims(doc: &Document) -> Vec<String> {
     out
 }
 
+/// The metadata without the claim to conform: `pdfaid` for PDF/A, `pdfuaid` for PDF/UA.
+pub fn unclaim(xmp: &[u8], standard: &str) -> Vec<u8> {
+    let mut xmp = String::from_utf8_lossy(xmp).into_owned();
+    for name in ["part", "conformance", "rev", "amd", "corr"].map(|n| format!("{standard}:{n}")) {
+        while let Some(at) = xmp.find(&format!("<{name}>")) {
+            let close = format!("</{name}>");
+            let Some(end) = xmp[at..].find(&close) else { break };
+            xmp.replace_range(at..at + end + close.len(), "");
+        }
+        for quote in ['"', '\''] {
+            while let Some(at) = xmp.find(&format!("{name}={quote}")) {
+                let value = at + name.len() + 2;
+                let Some(end) = xmp[value..].find(quote) else { break };
+                xmp.replace_range(at..value + end + 1, "");
+            }
+        }
+    }
+    xmp.into_bytes()
+}
+
 /// Writes the whole file again. Object streams make it smaller, but PDF/A-1 forbids them.
 pub fn write(doc: &mut Document) -> Result<Vec<u8>> {
     doc.trailer.remove(b"Prev");

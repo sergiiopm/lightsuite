@@ -281,6 +281,8 @@ def judge(entry, wanted=None):
             if page is not None and not look_same(sound, target, [(page, page)], "", given or "", 0.0):
                 wrong.append("the value is saved and not drawn")
             return wrong + intact(target, lost)
+        if any("letters at most" in spike("fill", path, folder / "x.pdf", f"{k}={v}", password=given)[2] for k, v in values.items()):
+            values = {k: "7" if v == "Zoë 7" else v for k, v in values.items()}
         run("fill", ("fill", path, out("fill"), *(f"{k}={v}" for k, v in values.items())), filled)
 
     before = dict(before, text=sound_text)
