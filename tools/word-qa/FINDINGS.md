@@ -75,6 +75,10 @@ Word or on the image and found harmless, or made by the check itself, are listed
 - **25. Not judged by QA, seen while testing 19. Typing after a click on the dots of a table of contents goes to the start of the document.**
   File 52. Click between an entry and its page number and type. The cursor of the browser is beside the tab, and that of the
   editor stays where it was. Owner **editor**.
+  **Fixed in ad835ef.** The tab, the picture and the equation told the editor to ignore any change inside them, the caret included. Its
+  relatives are fixed too: column borders, the grey area, the margin beside a table row, the blank end of a page and the line over the
+  notes. `tests/layout/clicks.test.ts` clicks on 50 places and then types a letter, Enter, Backspace or pastes, and
+  `src-tauri/tests/app/clicks.mjs` does it in the real app.
 
 ## Harmless
 

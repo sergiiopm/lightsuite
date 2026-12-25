@@ -23,6 +23,7 @@ const enabled = can(editor, mergeCells);
 
 ## How it works
 
+- **Clicks.** A click on what is not text goes to the nearest line of the same page (`plugins/clicks.ts`), and never leaves the old cursor for the next key. The `ignoreMutation` of a node view has to let `selection` through, or a click inside it is lost.
 - **Parts.** Styles, lists, notes, comments and sections live in a plugin (`getParts(state)`) and change through `setPart`, a ProseMirror step. Undo covers text and parts together. `replaceParts` changes them without an undo entry.
 - **Styles.** Named styles are a generated stylesheet and only direct formatting is inline. Changing a style never touches the document. The cascade is defaults, table style, style chain, numbering, direct formatting.
 - **Structure.** List labels, note numbers, table regions and contextual spacing are decorations, never text. They are cached per top-level block, and typing only looks at the block that changed (`plugins/structure.ts`, `plugins/block-decorations.ts`).

@@ -1,10 +1,19 @@
-# Editor core handoff (2026-12-25, sixth session)
+# Editor core handoff (2026-12-25, seventh session)
 
 Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/**` and their tests. No dependency was added. Usage is in `src/editor/core/README.md`.
 
 ## State
 
 Everything is committed. 328 of 328 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+
+## Clicks on what is not text (finding 25 of `tools/word-qa/FINDINGS.md`)
+
+- **Cause.** The views of tabs, pictures and equations ignored every mutation, and for ProseMirror that includes the caret of the browser. After
+  a click there it kept the old cursor, which in a file just opened is the start.
+- **Relatives.** Column borders and the grey area also kept the old cursor. The margin beside a row, the blank end of a page, the line over the
+  notes and the page border went to another row or page. `plugins/clicks.ts` settles all of them on the nearest line of the same page.
+- **A click on a column border** without moving it no longer edits the table.
+- **Tests.** `tests/layout/clicks.test.ts`, 50 places by 5 actions with real mouse and keys, and `src-tauri/tests/app/clicks.mjs` in the real app.
 
 ## Typing as in Word (findings 4, 5, 7 and 22 of REVIEW.md)
 
