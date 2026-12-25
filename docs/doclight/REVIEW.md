@@ -20,6 +20,10 @@ Confirmed. `src/app/host.ts:44`.
 letter corrected by hand. **Fix:** look for existing names before writing the first file, then ask once whether to
 replace them, or number the new ones.
 
+**Answer:** fixed in 5d44841 and 07c7571. All the names are looked for before the first file, and one question offers to replace them, to
+number the new ones or to cancel. If a file fails halfway, the panel says how many were saved and why it stopped. Test "one file per row asks once before
+replacing" in `tests/app/leaving.test.ts`. Numbering was also tried in the Windows app, and the old file kept its content.
+
 ### 2. Mail merge loses images that are not in the saved template
 Confirmed for both results. `src/app/host.ts:41-44`, `src/app/files.ts:89-94`.
 1. Open a saved `.docx` with merge fields, insert an image, do not save.
@@ -31,6 +35,11 @@ template on disk, which does not have the image yet. From the code, not run: wit
 header is lost too. **Fix:** make the copies from the open session instead of the disk. Also make the
 engine refuse a `mediaId` it does not have, so that a lost image is an error and never a silent save.
 
+**Answer:** fixed in 5d44841 and 5b6399a. The images come from the open session, also those of headers, notes and text boxes, and with a template
+never saved. The rest of the package still starts from the file on disk, if there is one. The engine refuses an image it does not have, and the app says so. Test "merged letters have the images of
+the open document" in `tests/app/leaving.test.ts`. In the Windows app, photo and logo were in every file, with a template saved and never saved.
+An image that a Markdown file cannot read, as those of the web, leaves its text in the Word copy, with a notice.
+
 ### 3. Deleted comments and footnotes stay inside the saved file
 Confirmed. `src/app/session.ts:236`.
 1. Open a file with a commented paragraph and a paragraph with a footnote.
@@ -41,6 +50,10 @@ A contract can reach the other party with an internal comment its author believe
 `partsForSaving` for exactly this, and the shell calls `getParts`. No product code calls `partsForSaving`. The tests
 and Word QA do (`tools/word-qa/editor/page.ts:45`), so they check a save that the app does not make. "Delete comment"
 removes its text (from the code). **Fix:** use `partsForSaving` in `content()`, and test through the app's own save.
+
+**Answer:** fixed in 5d44841. `contentOf` in `src/app/content.ts` is the only way out, for save, save as, recovery copies, text copies and merged
+letters, and Word QA saves with it too. Test "deleted comments and notes are in no file" in `tests/app/leaving.test.ts`. In the Windows app, the text of a
+deleted note and of a deleted comment is in no part of the saved file. Deleted images leave the package since 5b6399a.
 
 ### 4. Text typed after a footnote is written as superscript
 Confirmed. `src/editor/core/commands/insert.ts:176`.
@@ -78,6 +91,9 @@ word and the document stays unsaved. Ctrl+N is bold there and opens a tab here, 
 which invites those keys. The README says that the shortcuts follow Word in each language.
 **Fix:** at least make Ctrl+G save in Spanish. The rest is a decision for the owner.
 
+**Answer:** Ctrl+G saves in Spanish since 5d44841. Ctrl+S, Ctrl+N and Ctrl+B keep their universal meaning by decision of the
+owner, and the README says so. Test "Ctrl+G saves in Spanish" in `tests/app/files.test.ts`, and tried in the Windows app.
+
 ### 9. A rare failure of `ReplaceFileW` can delete both copies of a file
 From the code and Microsoft's documentation, not reproduced. `src-tauri/src/disk.rs:118` and `138`. Without a backup name, error
 1176 (`ERROR_UNABLE_TO_MOVE_REPLACEMENT`) means that the old file is already gone and the new one keeps its
@@ -114,12 +130,20 @@ mutated files caused no panic, so the risk is low. **Fix:** `panic = "unwind"` i
 13. **Comments and changes are signed "Doclight"** until a name is set (`src/features/settings/store.ts:55`). A contract would
     reach the other party like that. Ask for the name the first time. Confirmed.
 14. **Merged documents have no recovery copy** until they are edited (`files.ts:362` follows changes only). From the code.
+    **Answer:** fixed in 5d44841. Any document that starts with unsaved work gets its copy after 3 s, templates too. Part of the test
+    "merged letters have the images" in `tests/app/leaving.test.ts`.
 15. **A kill during a save leaves `~doclight-*.tmp`** beside the document for ever. Confirmed in 6 kills. The
     document was whole every time. Clean them on the next save.
 16. **"Discard" in the recovery question** deletes every document at once, with no dates, no choice for each one and no second question.
+    **Answer:** fixed in 5d44841. Each document has its date, its folder and a box. "Discard" asks again, Escape and "Not now" keep everything, and what is
+    not marked stays for the next time. Test "recovers the documents one chooses" in `tests/app/leaving.test.ts`.
 17. **Recovering a file that is already open** gives two tabs with the same name, and saving asks for a new
     one. Say in the tab that it is recovered. Confirmed.
+    **Answer:** fixed in 5d44841. The tab says "(recovered)" until it is saved, and a notice says that the file is open in another tab. Saving still asks for a
+    name, so that neither replaces the other. Test "a recovered file that is already open", and tried in the Windows app after killing it.
 18. **Pressing Alt+F4 several times** queues the same question as many times. Confirmed.
+    **Answer:** fixed in 5d44841. While it asks, closing again does nothing. Test "closing the window again while it asks" in
+    `tests/app/files.test.ts`.
 19. **Extreme documents freeze the window**, and the other tabs with it: one paragraph of 1.6 million letters, in a file
     of 4 kB. Tables of 2,500 rows and paragraphs of 72,000 letters are fast.
     **Answer:** much shorter, not gone. Commit bc12277, test `tests/layout/long.test.ts`. In the browser build, the longest stop
@@ -135,6 +159,8 @@ mutated files caused no panic, so the risk is low. **Fix:** `panic = "unwind"` i
 23. **The palette is literal:** "page number" gives "Section and page numbers" first, and "plantillas" and "administrar estilos" give nothing.
 24. **Contrast in the light theme:** 3.7 to 1 in the text of the empty outline, 4.1 in "Mixed styles" and in the "Ctrl K" hint. The dark theme passes.
 25. **No key goes from the text to the bar.** F6, Alt and Alt+F10 do nothing. The palette covers most of it.
+    **Answer:** fixed in 5d44841. F6 goes from the text to the bar, the outline, the open panel, the status bar and the tabs. Shift+F6 goes back, and Escape returns to
+    the text. Alt and Alt+F10 still do nothing. Test "F6 goes from the text to the bar" in `tests/app/editing.test.ts`.
 
 ## Safety with hostile files
 

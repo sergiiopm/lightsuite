@@ -80,6 +80,14 @@ and bar visible. 309 pages, 180 keys per place in 4 alternating runs, processor 
 - `DOCLIGHT_SLOW=6 npx vitest run` slows the processor of the pages, and the `slow` option of `openApp` delays files.
   Tests wait for an element with `waitFor`, because `expect.poll` gives up after one second.
 
+## What leaves the app
+- `contentOf` (`src/app/content.ts`) gives what is written, without deleted comments and notes. Never write `getParts` to a file.
+- `packageFrom` (`src/app/files.ts`) prepares the package for merged letters and copies, with the images of the open document. One package serves
+  all the letters, because a save never builds on the previous one.
+- `askAbout` (`src/app/messages.ts`) is a question with boxes. Recovery uses it.
+- In a browser, recovery copies last while the tab does, so loading the page again works as a crash (`tests/app/leaving.test.ts`).
+- `alias` in a command gives it other keys that are not shown. `src/shell/areas.ts` has the areas of F6.
+
 ## Not checked
 Opening, editing, saving and a second instance work in the Windows app. Not tried there: window buttons, snap layouts, drag
 and drop, printing, PDF, the language on a Windows in Spanish, the clipboard permission and `appearance: base-select` in WebView2.
