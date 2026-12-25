@@ -72,7 +72,6 @@ def pick(f, keep):
         bookmarks=prune(f["bookmarks"]),
         notes=[sorted([(k, r, lead(w, "links") if k == "/Link" else w) for k, r, w in f["notes"][p]], key=repr) for p in keep],
         fields=fields, tags=f["tags"] and [f["tags"][k] for k in keep], labels=f["labels"] and [f["labels"][k] for k in keep],
-        encrypted=False,
     ), said - {""}
 
 
@@ -154,10 +153,10 @@ def look_same(a, b, pairs, pw_a="", pw_b="", limit=0.05):
     return [f"picture: {worst:.2f} % of the pixels of a page differ"] if worst > limit else []
 
 
-def look_alike(a, b, pages):
+def look_alike(a, b, password, pages):
     """For pictures made smaller: each pixel may change a little, but no square of 8 by 8 may change much."""
     from .draw import draw, gap
-    worst = max((gap(x, y) for x, y in zip(draw(a, pages), draw(b, pages))), default=0)
+    worst = max((gap(x, y) for x, y in zip(draw(a, pages), draw(b, pages, password))), default=0)
     return [f"picture: {worst:.2f} % of a page looks different"] if worst > 0.2 else []
 
 
@@ -171,7 +170,8 @@ def judge(entry, wanted=None, spoil=None):
     """Rows (file, operation, status, seconds, detail) for one file.
 
     `spoil` breaks each result before it is checked, to prove that the judge sees it (selftest.py)."""
-    from .facts import facts, opens_in_pypdf, pdftotext, reference, signatures
+    from .draw import draw
+    from .facts import facts, opens_in_pypdf, pdftotext, plain, reference, signatures
     warnings.simplefilter("ignore")
     path, name, stem = entry["path"], entry["name"], entry["name"][:-4]
     given = entry.get("password")
@@ -188,7 +188,7 @@ def judge(entry, wanted=None, spoil=None):
         return [(name, "open", "both refuse" if code in (1, 3, 4) else "no judge opens it", 0, f"{type(error).__name__}; spike: {why}"[:160])]
     n = before["pages"]
     sound, bare = reference(path, folder / "sound.pdf", given), reference(path, folder / "bare.pdf", given, bare=True)
-    bare_text, sound_text = pdftotext(bare), pdftotext(sound)
+    bare_text, sound_text = (t + [""] * (n - len(t)) for t in (pdftotext(bare), pdftotext(sound)))
     with_xfa = pdftotext(reference(path, folder / "unsigned.pdf", given, bare=True, xfa=True))
     try:
         broken = len(syntax(path, given or ""))
@@ -198,6 +198,9 @@ def judge(entry, wanted=None, spoil=None):
         second_reader = opens_in_pypdf(path, given) == n
     except Exception:  # noqa: BLE001 pypdf cannot read the original either
         second_reader = False
+    # PDFium does not open what encrypts its content and not its strings, not even the original.
+    closed = bool(given) and draw(path, [0], given)[0] is None
+    seen = lambda target, password: (plain(target, password), "") if closed and password == given else (target, password)  # noqa: E731
     beta = next(e for e in corpus() if e["name"] == "made-beta.pdf")["path"]
     middle, every = sorted({0, n // 2, n - 1}), list(range(n))
 
@@ -207,7 +210,9 @@ def judge(entry, wanted=None, spoil=None):
         start = time.time()
         try:
             code, lost, error, _ = spike(*args, password=password)
-            if code == 0:
+            if entry.get("limited") and op != "save" and code != 5:
+                status, detail = "WRONG", f"exit {code}: did what the owner of the file does not allow"
+            elif code == 0:
                 target = out or folder / f"{op}.pdf"
                 if spoil:
                     lost = spoil(target, lost)
@@ -215,12 +220,14 @@ def judge(entry, wanted=None, spoil=None):
                 status = "fine" if not wrong else "WRONG"
                 detail = "; ".join(wrong) if wrong else ("said: " + " | ".join(lost) if lost else "")
             else:
-                status, detail = "refused" if code in (3, 4) or error.startswith("ERROR damaged") else "FELL", error
+                status, detail = "refused" if code in (3, 4, 5) or error.startswith("ERROR damaged") else "FELL", error
         except Exception:  # noqa: BLE001 a judge that falls is a result too
             status, detail = "JUDGE FELL", traceback.format_exc(limit=-2).replace("\n", " ")
         rows.append((name, op, status, round(time.time() - start, 1), detail[:400]))
 
-    def whole(target, want, said, lost, password="", pairs=(), limit=0.05, base=bare):
+    def whole(target, want, said, lost, password=None, pairs=(), limit=0.05, base=bare):
+        if password is None:  # what had a password must keep it
+            password = (given or "") if want["encrypted"] else ""
         got = facts(target, password)
         if base == bare and "XFA" not in " ".join(lost) and got["text"] != want["text"]:
             # The XFA form stayed, and pdftotext reads the values from it.
@@ -230,6 +237,7 @@ def judge(entry, wanted=None, spoil=None):
             wrong.append("pypdf counts other pages")
         if not broken and (problems := syntax(target, password)):
             wrong.append(f"qpdf: {problems[0]}")
+        target, password = seen(target, password)
         return wrong + look_same(base, target, list(pairs), "", password, limit)
 
     def intact(target, lost):
@@ -238,9 +246,8 @@ def judge(entry, wanted=None, spoil=None):
         return [] if same else ["the original bytes changed"]
 
     def appended(target, want, lost, password, pairs=(), said=()):
-        if any(l.startswith("the damaged file") for l in lost):
-            open_now = any(l.startswith("password protection") for l in lost)
-            want = dict(want, text=want["text"] if want["text"] != before["text"] else sound_text, encrypted=want["encrypted"] and not open_now)
+        if any(l.startswith("the damaged file") for l in lost) and want["text"] == before["text"]:
+            want = dict(want, text=sound_text)
         return intact(target, lost) + whole(target, want, set(said), lost, password, pairs, base=sound)
 
     out = lambda op: folder / f"{op}.pdf"  # noqa: E731
@@ -304,7 +311,6 @@ def judge(entry, wanted=None, spoil=None):
         run("fill", ("fill", path, out("fill"), *(f"{k}={v}" for k, v in values.items())), filled)
 
     before = dict(before, text=sound_text)
-    unsigned = dict(before, encrypted=False)
     for level in ("light", "medium", "strong"):
         def reduced(target, lost):
             if target.stat().st_size > len(data):
@@ -312,7 +318,7 @@ def judge(entry, wanted=None, spoil=None):
             if target.read_bytes() == data:
                 return []
             was_signed = any(v[0] == "/Sig" and v[1] for v in before["fields"].values())
-            return whole(target, unsigned, {"signature"} if was_signed else set(), lost) + look_alike(sound, target, middle)
+            return whole(target, before, {"signature"} if was_signed else set(), lost) + look_alike(sound, *seen(target, given or ""), middle)
         run(f"reduce-{level}", ("reduce", path, out(f"reduce-{level}"), level), reduced)
 
     def locked(target, lost):
@@ -324,7 +330,7 @@ def judge(entry, wanted=None, spoil=None):
             return compare(dict(before, encrypted=True), facts(target, "páss word"), set(), lost) + look_same(sound, target, [(0, 0)], "", "páss word")
     run("protect", ("protect", path, out("protect"), "páss word"), locked)
     if out("protect").exists() and (not wanted or "unprotect" in wanted):
-        run("unprotect", ("unprotect", out("protect"), out("unprotect")), lambda t, lost: whole(t, unsigned, set(), lost, pairs=[(0, 0)], base=sound), password="páss word")
+        run("unprotect", ("unprotect", out("protect"), out("unprotect")), lambda t, lost: whole(t, dict(before, encrypted=False), set(), lost, pairs=[(0, 0)], base=sound), password="páss word")
 
     if entry["category"] in ("signed", "signed-ours"):
         trust = MADE / "signer.pem" if entry["category"] == "signed-ours" else None

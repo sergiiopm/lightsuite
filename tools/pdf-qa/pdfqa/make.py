@@ -209,10 +209,11 @@ def signed(data):
     return made
 
 
-def encrypted(data, algorithm, user, owner):
+def encrypted(data, algorithm, user, owner, limited=False):
     from pypdf import PdfReader, PdfWriter
+    from pypdf.constants import UserAccessPermissions
     writer, out = PdfWriter(clone_from=PdfReader(io.BytesIO(data))), io.BytesIO()
-    writer.encrypt(user, owner, algorithm=algorithm)
+    writer.encrypt(user, owner, algorithm=algorithm, permissions_flag=UserAccessPermissions(0) if limited else UserAccessPermissions.all())
     writer.write(out)
     return out.getvalue()
 
@@ -233,6 +234,10 @@ def main():
     put("made-aes256.pdf", encrypted(one, "AES-256", "open sesame", "owner"), "encrypted", password="open sesame")
     put("made-aes128.pdf", encrypted(one, "AES-128", "contraseña", "owner"), "encrypted", password="contraseña")
     put("made-rc4.pdf", encrypted(one, "RC4-128", "abc", "owner"), "encrypted", password="abc")
+    # Opens without a password and allows nothing. With the password of its owner, everything.
+    put("made-limited.pdf", encrypted(one, "AES-256", "", "owner", limited=True), "encrypted", limited=True)
+    put("made-limited-rc4.pdf", encrypted(one, "RC4-128", "", "owner", limited=True), "encrypted", limited=True)
+    put("made-limited-owner.pdf", encrypted(one, "AES-256", "", "owner", limited=True), "encrypted", password="owner")
     put("made-scan-bw600.pdf", scan("1", 600, "Fictional contract"), "scan-bw")
     put("made-scan-color300.pdf", scan("RGB", 300, "Fictional invoice"), "scan-color")
     put("made-script.pdf", single(b"", catalog="/OpenAction << /S /JavaScript /JS (app.launchURL\\('https://example.com'\\)) >> "

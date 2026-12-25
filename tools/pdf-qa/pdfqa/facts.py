@@ -278,15 +278,21 @@ def reference(path, target, password="", bare=False, xfa=False):
     return target
 
 
+def plain(path, password):
+    """A copy by qpdf without its password, for the readers that do not know how it is encrypted."""
+    copy = path.with_suffix(".plain.pdf") if OUT in path.parents else OUT / f"{path.stem}.plain.pdf"
+    with pikepdf.open(path, password=password) as pdf:
+        pdf.save(copy, encryption=False)
+    return copy
+
+
 def facts(path, password=""):
     r = Reader(path, password)
-    if r.pdf.is_encrypted and r.pdf.encryption.R == 6:
-        # pdftotext 4.00 does not know AES-256. qpdf takes the password off a copy for it.
-        plain = path.with_suffix(".plain.pdf") if OUT in path.parents else OUT / f"{path.stem}.plain.pdf"
-        r.pdf.save(plain, encryption=False)
-        text = pdftotext(plain)
-    else:
-        text = pdftotext(path, password)
+    text = pdftotext(path, password)
+    if not text and r.pdf.is_encrypted:
+        # pdftotext 4.00 knows neither AES-256 nor what encrypts its content and not its strings.
+        text = pdftotext(plain(path, password))
+    text += [""] * (len(r.pages) - len(text))  # it says nothing of a file without a single letter
     return dict(
         pages=len(r.pages), boxes=r.boxes(), text=text, bookmarks=r.bookmarks(), notes=r.notes(),
         fields=r.fields(), field_pages=r.field_pages(), attachments=r.attachments(), layers=r.layers(), tags=r.tags(),

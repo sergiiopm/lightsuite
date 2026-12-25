@@ -114,6 +114,12 @@ def quiet(target, lost):
     return []
 
 
+def unlocked(target, lost):
+    with pikepdf.open(target, password="open sesame", allow_overwriting_input=True) as pdf:
+        pdf.save(target, encryption=False)
+    return lost
+
+
 CASES = [
     ("a bookmark missing", "made-alpha", "join", change(bookmark)), ("a bookmark that leads to another page", "made-alpha", "join", change(bookmark_target)),
     ("a link that leads to another page", "made-alpha", "join", change(link)), ("the attachments missing", "made-alpha", "join", change(attachment)),
@@ -125,6 +131,7 @@ CASES = [
     ("a gray square after reducing", "made-alpha", "reduce-medium", change(paint)),
     ("one bit of the original changed", "made-alpha", "highlight", byte), ("one bit changed when nothing was asked", "made-alpha", "save", byte),
     ("a signature lost in silence", "made-signed-approval", "join", quiet), ("links lost in silence", "made-alpha", "split", quiet),
+    ("the password gone", "made-aes256", "join", unlocked),
 ]
 
 

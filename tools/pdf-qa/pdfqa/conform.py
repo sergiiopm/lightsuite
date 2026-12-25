@@ -21,11 +21,11 @@ def ask(files, flavour):
     return out
 
 
-def claimed(path):
+def claimed(path, password=""):
     """The flavours that a file claims in its metadata."""
     import pikepdf
     try:
-        with pikepdf.open(path) as pdf, pdf.open_metadata() as meta:
+        with pikepdf.open(path, password=password) as pdf, pdf.open_metadata() as meta:
             a = (meta.get("pdfaid:part") or "") + (meta.get("pdfaid:conformance") or "").lower()
             return ([a] if a else []) + ([f"ua{meta['pdfuaid:part']}"] if "pdfuaid:part" in meta else [])
     except (pikepdf.PdfError, pikepdf.PasswordError, ValueError):
@@ -64,6 +64,11 @@ def main():
                     # A copy that no longer says it conforms does not lie.
                     bad += claims and not before
                     print(f"    {op}: {('LOST, and it still claims it' if not before else 'one more broken rule') if claims else 'claim taken off'} {new and new[:4]}")
+    # veraPDF does not open what has a password, and PDF/A does not allow one.
+    for e in {e["name"]: e for files in groups.values() for e, _ in files}.values():
+        if lies := [f for f in claimed(OUT / "judge" / e["name"][:-4] / "protect.pdf", "páss word") if not f.startswith("ua")]:
+            bad += 1
+            print(f"{e['name']}: protect claims {lies[0]} with a password")
     print(f"\n{sum(len(m) for f in groups.values() for _, m in f)} results, {bad} that claim a conformance they lost")
     return bool(bad)
 
