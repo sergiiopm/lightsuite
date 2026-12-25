@@ -98,7 +98,10 @@ export const failed = await run("write", {
     const at = await box.asElement().boundingBox();
     await t.page.mouse.move(at.x + 30, at.y + 30);
     await t.page.mouse.down();
+    // With Alt nothing pulls it to the others.
+    await t.page.keyboard.down("Alt");
     await t.page.mouse.move(at.x + 60, at.y - 10, { steps: 4 });
+    await t.page.keyboard.up("Alt");
     await t.page.mouse.up();
     await t.lookIs("byHand");
     const moved = await t.page.evaluate(() => { const { x, y } = document.querySelector(".live .slide").shadowRoot.querySelectorAll(".s[data-id]")[1].getBoundingClientRect(); return { x, y }; });

@@ -252,6 +252,7 @@ export class Live {
       if (taken.every(({ resizes }) => resizes)) handles(node, all);
     }
     this.marks.replaceChildren(...marks);
+    this.element.toggleAttribute("data-chosen", taken.length > 0);
     this.element.setAttribute("aria-label", taken.length ? `${this.label}. ${taken.map(({ name }) => name).join(", ")}` : this.label);
   }
   private guide(guides: readonly Guide[], points: readonly Point[] = []): void {

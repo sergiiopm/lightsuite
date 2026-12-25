@@ -75,7 +75,7 @@ body { user-select: none; }
 .show-in { --below: 200px; width: min(100%, (100cqh - var(--below)) * var(--ratio)); min-width: min(100%, 260px); display: flex; flex-direction: column; }
 .live { position: relative; outline: none; touch-action: none; }
 .live .slide { box-shadow: var(--paper-shadow); }
-.live:focus-visible .slide { outline: 2px solid var(--ink); outline-offset: 3px; }
+.live:focus-visible:not([data-chosen]) .slide { outline: 2px solid var(--ink); outline-offset: 3px; }
 .live[data-drawing] { cursor: crosshair; }
 /* Over the slide, which has its own colors: the marks are ink with a white edge in light and in dark. */
 .over, .over > div { position: absolute; inset: 0; pointer-events: none; }

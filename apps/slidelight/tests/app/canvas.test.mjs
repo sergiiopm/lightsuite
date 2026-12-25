@@ -304,9 +304,27 @@ export const failed = await run("canvas", {
     assert.deepEqual(await changed(before, await parts(file)), ["ppt/slides/slide1.xml"]);
     if (shots) await copyFile(file, path.join(shots, "hueco.pptx"));
   },
+  async "inserted, lined up and undone from the palette, without the mouse"() {
+    const find = async (text) => { await t.press("Control+k"); await t.type(text); await t.press("Enter"); };
+    await find("insertar elipse");
+    await until(async () => /^Elipse/.test(await t.chosen()), "no ellipse");
+    await find("alinear abajo");
+    await t.save();
+    const [id] = /\t(\d+)\tsp\tElipse/.exec(listDeck(file)).slice(1);
+    near(saved(file, 1, id), [560, 560, 160, 160, 0]);
+    await find("insertar cuadro");
+    await until(async () => (await t.page.locator(".frame[data-writing]").count()) === 1, "not writing");
+    await t.type("Desde el teclado");
+    await t.press("Escape");
+    await t.save();
+    assert.match(listDeck(file), /Desde el teclado/);
+  },
   async "in a deck with a script both say the same"() {
     await t.press("Control+n");
     await t.page.waitForSelector(".script-page .text");
+    // Playwright writes accents without a key, and the app could not hold them while the deck opens.
+    await until(() => t.page.evaluate(() => document.activeElement?.classList.contains("ProseMirror")), "no focus");
+    await t.page.waitForTimeout(100);
     await t.type("Portada");
     await t.press("Enter");
     await t.type("Un subtítulo");
