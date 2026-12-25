@@ -586,8 +586,9 @@ fn xlsx_round_trip_keeps_values_formulas_and_formats() {
     apply(&mut b, vec![cells(s, &[(0, 0, "1234.5"), (1, 0, "=A1*2"), (2, 0, "hola")])]);
     let patch = StylePatch { bold: Some(true), num_fmt: Some("#,##0.00".into()), ..StylePatch::default() };
     apply(&mut b, vec![EngineOp::SetStyle { sheet: s, ranges: vec![r(0, 0, 0, 0)], patch }]);
-    let bytes = b.xlsx_bytes().unwrap();
-    let back = WorkbookBackend::from_model(load_xlsx(&bytes, "prueba").unwrap(), Vec::new());
+    let (bytes, lost) = b.save_xlsx(None, false).unwrap();
+    assert!(lost.is_empty());
+    let back = WorkbookBackend::open(&crate::xlsx_package::inspect(&bytes).unwrap(), "prueba").unwrap();
     let s2 = back.active_sheet();
     assert_eq!(back.sheets()[0].name, "Hoja1");
     assert_eq!(input(&back, s2, 1, 0), "=A1*2");

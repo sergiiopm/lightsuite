@@ -16,8 +16,8 @@ use std::time::Instant;
 use super::backend::{ApplyOutcome, DocumentBackend, EventSink, ImportedSheet, ImportedWorkbook};
 use super::blocks::{BlockCells, BlocksWriter};
 use super::types::*;
-use super::workbook::{self, SheetExtra, WorkbookBackend};
-use crate::xlsx_package::{self, OriginalPackage, SheetSaveInfo};
+use super::workbook::{self, WorkbookBackend};
+use crate::xlsx_package::{self, OriginalPackage};
 
 /// Engine thread stack: IronCalc evaluation recurses on long reference chains.
 const ENGINE_STACK: usize = 64 * 1024 * 1024;
@@ -255,24 +255,7 @@ impl EngineState {
 
     pub fn open_xlsx_bytes(&mut self, bytes: &[u8], name: &str, path: Option<String>) -> EngineResult<DocumentInfo> {
         let original = xlsx_package::inspect(bytes)?;
-        let model = workbook::load_xlsx(bytes, name)?;
-        let sheet_ids: Vec<SheetId> = model.workbook.worksheets.iter().map(|ws| ws.sheet_id).collect();
-        let mut extras: Vec<SheetExtra> =
-            (0..sheet_ids.len()).map(|i| SheetExtra { original_index: Some(i), ..SheetExtra::default() }).collect();
-        for (index, range) in &original.auto_filters {
-            if let Some(extra) = extras.get_mut(*index) {
-                extra.filter = Some(workbook::AutoFilter { range: *range, criteria: Default::default() });
-            }
-        }
-        for (index, chart) in &original.charts {
-            if let (Some(extra), Some(id)) = (extras.get_mut(*index), sheet_ids.get(*index)) {
-                let mut chart = chart.clone();
-                chart.draft.sheet = *id;
-                chart.from_file = true;
-                extra.charts.push(chart);
-            }
-        }
-        let backend = WorkbookBackend::from_model(model, extras);
+        let backend = WorkbookBackend::open(&original, name)?;
         let mut doc = Self::workbook_doc(backend, SourceFormat::Xlsx, path);
         doc.warnings = original.warnings.clone();
         doc.original = Some(original);
@@ -335,17 +318,9 @@ impl EngineState {
                 let Backend::Workbook(wb) = &doc.backend else {
                     return Err(EngineError::internal("El libro no se pudo convertir."));
                 };
-                let fresh = wb.xlsx_bytes()?;
-                let sheets: Vec<SheetSaveInfo> = wb
-                    .save_sheets()
-                    .into_iter()
-                    .map(|(id, name, original_index, auto_filter)| SheetSaveInfo { id, name, original_index, auto_filter })
-                    .collect();
-                let bytes = xlsx_package::post_process(fresh, doc.original.as_ref(), &sheets, &wb.all_charts())?;
+                let macros = matches!(extension(path).as_str(), "xlsm" | "xltm");
+                let (bytes, lost) = wb.save_xlsx(doc.original.as_ref(), macros)?;
                 write_atomic(path, &bytes)?;
-                let mut lost: Vec<FidelityFeature> =
-                    doc.warnings.iter().filter(|w| w.on_save == OnSave::Lost).map(|w| w.feature).collect();
-                lost.dedup();
                 lost
             }
             SaveFormat::Csv => {

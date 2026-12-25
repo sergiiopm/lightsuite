@@ -17,6 +17,7 @@ mod locale_in;
 mod ops;
 mod paste;
 mod queries;
+mod save;
 mod sheets;
 mod sort;
 mod styles;
@@ -26,7 +27,7 @@ mod units;
 mod tests;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ironcalc_base::expressions::types::Area;
 use ironcalc_base::types::{Style, Worksheet};
@@ -35,10 +36,13 @@ use ironcalc_base::{Model, UserModel};
 use super::backend::{ApplyOutcome, DocumentBackend};
 use super::blocks::BlockCells;
 use super::types::*;
+use crate::xlsx_package::patch::Shift;
+use crate::xlsx_package::OriginalPackage;
 
 pub use clipboard::copy_values;
-pub use io::{import_csv_small, import_workbook, load_xlsx, new_workbook, MODEL_LANGUAGE, MODEL_LOCALE};
+pub use io::{import_csv_small, import_workbook, new_workbook, MODEL_LANGUAGE, MODEL_LOCALE};
 pub use functions::FUNCTION_NAMES;
+pub(crate) use styles::style_at;
 
 use history::History;
 use styles::StyleTable;
@@ -50,6 +54,9 @@ pub struct AutoFilter {
     pub range: CellRange,
     /// Absolute column → display values to keep visible ("" = blanks).
     pub criteria: BTreeMap<u32, Vec<String>>,
+    /// Columns that still have the criterion of the file. Those not in `criteria` have one of a
+    /// kind Sheetlight does not have.
+    pub kept: BTreeSet<u32>,
 }
 
 /// Sheetlight-owned data of one sheet. Cloned into undo snapshots.
@@ -61,6 +68,14 @@ pub struct SheetExtra {
     pub charts: Vec<ChartSpec>,
     /// Index of the sheet in the original xlsx package (None for new sheets).
     pub original_index: Option<usize>,
+    /// It is a copy of that sheet, not the sheet itself.
+    pub is_copy: bool,
+    /// Rows and columns inserted and deleted since the file was opened.
+    pub log: Vec<Shift>,
+    /// Ids of the charts of the original sheet, in its order.
+    pub file_charts: Vec<ChartId>,
+    /// Charts edited by the user, not just moved along with the cells.
+    pub edited_charts: BTreeSet<ChartId>,
 }
 
 /// Metadata snapshot used by undo/redo.
@@ -169,13 +184,7 @@ impl WorkbookBackend {
             }
             meta.sheets.insert(ws.sheet_id, extra);
         }
-        let mut next_chart_id = 1;
-        for extra in meta.sheets.values_mut() {
-            for chart in &mut extra.charts {
-                chart.id = next_chart_id;
-                next_chart_id += 1;
-            }
-        }
+        let next_chart_id = meta.sheets.values().flat_map(|e| &e.charts).map(|c| c.id + 1).max().unwrap_or(1);
         let mut um = UserModel::from_model(model);
         let _ = um.flush_send_queue();
         let empty_queue_len = um.flush_send_queue().len();
@@ -194,6 +203,30 @@ impl WorkbookBackend {
             token: NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             scratch: RefCell::new(scratch),
         }
+    }
+
+    /// Opens an `.xlsx`: what the engine reads plus what `inspect` found.
+    pub fn open(original: &OriginalPackage, name: &str) -> EngineResult<Self> {
+        let bytes = original.engine_bytes.as_deref().unwrap_or(&original.bytes);
+        let model = io::load_model(bytes, name, original.dates_from_1904)?;
+        let mut extras: Vec<SheetExtra> =
+            (0..model.workbook.worksheets.len()).map(|i| SheetExtra { original_index: Some(i), ..SheetExtra::default() }).collect();
+        for chart in &original.charts {
+            if let (Some(extra), Some(ws)) = (extras.get_mut(chart.sheet), model.workbook.worksheets.get(chart.sheet)) {
+                let mut spec = chart.spec.clone();
+                spec.draft.sheet = ws.sheet_id;
+                extra.file_charts.push(spec.id);
+                extra.charts.push(spec);
+            }
+        }
+        let mut backend = Self::from_model(model, extras);
+        for (index, file) in &original.auto_filters {
+            let Some(ws) = backend.model().workbook.worksheets.get(*index) else { continue };
+            let filter = backend.import_filter(ws, file);
+            let sheet = ws.sheet_id;
+            backend.extra_mut(sheet).filter = Some(filter);
+        }
+        Ok(backend)
     }
 
     pub fn model(&self) -> &Model<'_> {
@@ -287,29 +320,6 @@ impl WorkbookBackend {
             }
         }
         charts
-    }
-
-    /// (sheet id, name, original index, autofilter) in workbook order, for saving.
-    pub fn save_sheets(&self) -> Vec<(SheetId, String, Option<usize>, Option<CellRange>)> {
-        self.model()
-            .workbook
-            .worksheets
-            .iter()
-            .map(|ws| {
-                let extra = self.extra(ws.sheet_id);
-                (
-                    ws.sheet_id,
-                    ws.name.clone(),
-                    extra.and_then(|e| e.original_index),
-                    extra.and_then(|e| e.filter.as_ref().map(|f| f.range)),
-                )
-            })
-            .collect()
-    }
-
-    /// Fresh xlsx bytes from IronCalc (before `xlsx_package::post_process`).
-    pub fn xlsx_bytes(&self) -> EngineResult<Vec<u8>> {
-        io::export_xlsx(self.model())
     }
 }
 

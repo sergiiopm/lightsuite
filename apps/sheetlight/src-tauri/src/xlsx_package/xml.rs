@@ -134,7 +134,7 @@ fn find_after(xml: &str, from: usize, pat: &str) -> usize {
 }
 
 /// Offset of the `>` closing a tag that starts before `from`, skipping quoted values.
-fn tag_end(bytes: &[u8], from: usize) -> Option<usize> {
+pub fn tag_end(bytes: &[u8], from: usize) -> Option<usize> {
     let mut quote = 0u8;
     let mut i = from;
     while i < bytes.len() {
@@ -293,6 +293,33 @@ pub fn replace_attr(start_tag: &str, name: &str, value: &str) -> Option<String> 
     None
 }
 
+/// `start_tag` with attribute `name` set to `value`, adding it when absent.
+pub fn set_attr(start_tag: &str, name: &str, value: &str) -> String {
+    if let Some(replaced) = replace_attr(start_tag, name, value) {
+        return replaced;
+    }
+    let body = start_tag.strip_suffix("/>").or_else(|| start_tag.strip_suffix('>')).unwrap_or(start_tag);
+    let tail = &start_tag[body.len()..];
+    format!("{} {name}=\"{}\"{tail}", body.trim_end(), escape(value))
+}
+
+/// `start_tag` without attribute `name`.
+pub fn remove_attr(start_tag: &str, name: &str) -> String {
+    let mut search = 0;
+    while let Some(pos) = start_tag[search..].find(name) {
+        let at = search + pos;
+        let after = start_tag[at + name.len()..].trim_start();
+        if at > 0 && start_tag.as_bytes()[at - 1].is_ascii_whitespace() && after.starts_with('=') {
+            let value = after[1..].trim_start();
+            if let Some(close) = value.chars().next().and_then(|q| value[1..].find(q)) {
+                return format!("{}{}", start_tag[..at].trim_end(), &value[close + 2..]);
+            }
+        }
+        search = at + name.len();
+    }
+    start_tag.to_string()
+}
+
 /// `xmlns` / `xmlns:p` declarations of a start tag as `(attribute, value)`.
 pub fn namespace_decls(attrs: &str) -> Vec<(String, String)> {
     attr_iter(attrs).filter(|(k, _)| *k == "xmlns" || k.starts_with("xmlns:")).map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -331,6 +358,11 @@ mod tests {
         assert_eq!(e[0].attr("id").as_deref(), Some("rId2"));
         assert_eq!(e[0].attr("name").as_deref(), Some("a&b"));
         assert_eq!(replace_attr(tag, "r:id", "rId9").unwrap(), r#"<drawing r:id="rId9" name="a&amp;b"/>"#);
+        assert_eq!(set_attr(tag, "r:id", "rId9"), r#"<drawing r:id="rId9" name="a&amp;b"/>"#);
+        assert_eq!(set_attr("<c r=\"A1\">", "s", "3"), "<c r=\"A1\" s=\"3\">");
+        assert_eq!(set_attr("<c/>", "s", "3"), "<c s=\"3\"/>");
+        assert_eq!(remove_attr(r#"<c r="A1" s="3" t="s">"#, "s"), r#"<c r="A1" t="s">"#);
+        assert_eq!(remove_attr(r#"<c r="A1"/>"#, "s"), r#"<c r="A1"/>"#);
         assert_eq!(unescape("&#65;&#x42;&lt;&bogus;"), "AB<&bogus;");
     }
 

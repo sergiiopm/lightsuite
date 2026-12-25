@@ -7,14 +7,16 @@ use std::io::Cursor;
 
 use ironcalc::export::save_xlsx_to_writer;
 use ironcalc::import::load_from_xlsx_bytes;
+use ironcalc_base::types::{Cell, Workbook};
 use ironcalc_base::Model;
 
 use super::display::parse_plain_number;
 use super::locale_in::{parse_local, LocalValue};
 use super::units::px_to_chars;
-use super::{area, SheetExtra, WorkbookBackend};
+use super::{area, WorkbookBackend};
 use crate::engine::backend::ImportedWorkbook;
 use crate::engine::types::*;
+use crate::xlsx_package::patch::styles::mark;
 
 /// Model locale: `en` keeps formulas in en-US syntax (`,` separates arguments).
 pub const MODEL_LOCALE: &str = "en";
@@ -44,11 +46,37 @@ pub fn new_workbook() -> EngineResult<WorkbookBackend> {
 }
 
 /// Parses xlsx bytes into an IronCalc model (locale `en`).
-pub fn load_xlsx(bytes: &[u8], name: &str) -> EngineResult<Model<'static>> {
-    let workbook = load_from_xlsx_bytes(bytes, name, MODEL_LOCALE, DEFAULT_TIMEZONE).map_err(|e| parse_error(e.user_message()))?;
+///
+/// The formats are marked with the one of the file they are (see `patch::styles`), and the dates
+/// that count from 1904 are moved to the ones the engine uses.
+pub fn load_model(bytes: &[u8], name: &str, dates_from_1904: bool) -> EngineResult<Model<'static>> {
+    let mut workbook = load_from_xlsx_bytes(bytes, name, MODEL_LOCALE, DEFAULT_TIMEZONE).map_err(|e| parse_error(e.user_message()))?;
+    mark(&mut workbook.styles);
+    if dates_from_1904 {
+        move_dates(&mut workbook);
+    }
     let mut model = Model::from_workbook(workbook, MODEL_LANGUAGE).map_err(parse_error)?;
     model.evaluate();
     Ok(model)
+}
+
+fn move_dates(workbook: &mut Workbook) {
+    let is_date: Vec<bool> = (0..workbook.styles.cell_xfs.len())
+        .map(|i| super::style_at(&workbook.styles, i as i32).is_some_and(|s| super::fill::is_date_format(&s.num_fmt)))
+        .collect();
+    for ws in &mut workbook.worksheets {
+        let dates: Vec<(i32, i32)> = ws
+            .sheet_data
+            .cells()
+            .filter(|(_, _, c)| matches!(c.as_ref(), Cell::NumberCell { s, .. } if is_date.get(*s as usize) == Some(&true)))
+            .map(|(r, c, _)| (r, c))
+            .collect();
+        for (row, col) in dates {
+            if let Some(Cell::NumberCell { v, .. }) = ws.sheet_data.cell_mut(row, col) {
+                *v += super::save::DAYS_1904;
+            }
+        }
+    }
 }
 
 /// Fresh xlsx bytes for a model (IronCalc writes a brand-new package).
@@ -98,8 +126,7 @@ pub fn import_workbook(imported: ImportedWorkbook, name: &str) -> EngineResult<W
         return Ok(WorkbookBackend::from_model(model, Vec::new()));
     }
     model.evaluate();
-    let extras = (0..imported.sheets.len()).map(|i| SheetExtra { original_index: Some(i), ..SheetExtra::default() }).collect();
-    Ok(WorkbookBackend::from_model(model, extras))
+    Ok(WorkbookBackend::from_model(model, Vec::new()))
 }
 
 /// Result of a small CSV import into a workbook model.

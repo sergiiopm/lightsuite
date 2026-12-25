@@ -2,7 +2,7 @@
 //! keeps the range and per-column criteria in `SheetExtra` and implements the
 //! filtering itself by hiding rows (an IronCalc mutation, so undo works).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::display::RawValue;
 use super::history::Batch;
@@ -75,7 +75,7 @@ impl WorkbookBackend {
         let sheet_index = self.sheet_index(sheet)?;
         // Removing (or replacing) a filter shows the rows it hid.
         if let Some(old) = self.extra(sheet).and_then(|e| e.filter.clone()) {
-            if !old.criteria.is_empty() {
+            if !old.criteria.is_empty() || !old.kept.is_empty() {
                 self.set_filter_rows_visible(b, sheet_index, &old)?;
                 b.data(sheet);
             }
@@ -90,7 +90,7 @@ impl WorkbookBackend {
                         region.r1 += 1;
                     }
                 }
-                Some(AutoFilter { range: region, criteria: BTreeMap::new() })
+                Some(AutoFilter { range: region, criteria: BTreeMap::new(), kept: BTreeSet::new() })
             }
         };
         if let Some(f) = &filter {
@@ -115,6 +115,8 @@ impl WorkbookBackend {
         {
             filter.range.r1 += 1;
         }
+        let old = filter.clone();
+        filter.kept.remove(&col);
         match criteria {
             Some(c) => {
                 filter.criteria.insert(col, c.values.clone());
@@ -123,7 +125,7 @@ impl WorkbookBackend {
                 filter.criteria.remove(&col);
             }
         }
-        self.apply_filter(b, sheet_index, &filter)?;
+        self.apply_filter(b, sheet_index, &old, &filter)?;
         self.extra_mut(sheet).filter = Some(filter);
         b.data(sheet);
         b.scope.info.insert(sheet);
@@ -138,8 +140,9 @@ impl WorkbookBackend {
         self.ic(b, |um| um.set_rows_hidden(sheet_index, s, e, false))
     }
 
-    /// Hides the data rows that fail any criterion and shows the rest.
-    fn apply_filter(&mut self, b: &mut Batch, sheet_index: u32, filter: &AutoFilter) -> EngineResult<()> {
+    /// Hides the data rows that fail any criterion and shows the rest, except those a criterion
+    /// of a kind Sheetlight does not have was hiding.
+    fn apply_filter(&mut self, b: &mut Batch, sheet_index: u32, old: &AutoFilter, filter: &AutoFilter) -> EngineResult<()> {
         if filter.range.r1 <= filter.range.r0 {
             return Ok(());
         }
@@ -148,9 +151,11 @@ impl WorkbookBackend {
         {
             let ws = &self.model().workbook.worksheets[sheet_index as usize];
             let currently_hidden = hidden_rows(ws);
+            let unknown = filter.kept.iter().any(|c| !filter.criteria.contains_key(c));
             for row in filter.range.r0 + 1..=filter.range.r1 {
-                let visible = self.row_passes(ws, row, filter, None);
                 let hidden_now = currently_hidden.contains(&ic_row(row));
+                let by_others = unknown && hidden_now && self.row_passes(ws, row, old, None);
+                let visible = !by_others && self.row_passes(ws, row, filter, None);
                 if visible && hidden_now {
                     show.push(row);
                 } else if !visible && !hidden_now {

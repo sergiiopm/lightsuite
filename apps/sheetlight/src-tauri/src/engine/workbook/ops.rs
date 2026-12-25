@@ -10,6 +10,7 @@ use super::styles::{self, apply_patch, patch_to_paths};
 use super::units::{px_to_ic_col, px_to_ic_row, DEFAULT_COL_PX, DEFAULT_ROW_PX};
 use super::{area, full_cols, full_rows, ic_col, ic_row, norm, WorkbookBackend};
 use crate::engine::types::*;
+use crate::xlsx_package::patch::Shift;
 
 pub(crate) fn invalid(message: &str) -> EngineError {
     EngineError::new(EngineErrorCode::InvalidOp, message)
@@ -601,6 +602,7 @@ impl WorkbookBackend {
             }
         };
         let extra = self.extra_mut(sheet);
+        extra.log.push(Shift { axis, insert, index, count });
         let comments = std::mem::take(&mut extra.comments);
         for ((row, col), text) in comments {
             let moved = if axis == Axis::Row { shift(row).map(|r| (r, col)) } else { shift(col).map(|c| (row, c)) };
@@ -626,6 +628,7 @@ impl WorkbookBackend {
                                 filter.criteria.insert(c, values);
                             }
                         }
+                        filter.kept = filter.kept.iter().filter_map(|c| shift(*c)).collect();
                     }
                 }
                 _ => extra.filter = None,
@@ -737,6 +740,7 @@ impl WorkbookBackend {
         self.extra_mut(chart.draft.sheet)
             .charts
             .push(ChartSpec { id: chart.id, draft: chart.draft.clone(), from_file: false });
+        self.extra_mut(chart.draft.sheet).edited_charts.insert(chart.id);
         b.scope.charts.insert(old_sheet);
         b.scope.charts.insert(chart.draft.sheet);
         Ok(())

@@ -1,0 +1,605 @@
+//! Saving as `.xlsx`: finds what was edited and hands it to `xlsx_package::patch`.
+//!
+//! The document is compared with the *baseline*: the original file, with the same changes to
+//! sheets, rows and columns, loaded by the same engine. Whatever the engine reads badly or not at
+//! all is the same in both, so it does not count as edited and stays in the file as it was.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+
+use ironcalc_base::expressions::parser::stringify::{to_excel_array_formula_string, to_excel_string};
+use ironcalc_base::expressions::parser::Node;
+use ironcalc_base::expressions::types::CellReferenceRC;
+use ironcalc_base::types::{ArrayKind, Cell, Col, Row, Worksheet};
+use ironcalc_base::Model;
+
+use super::display::{raw_value, RawValue};
+use super::fill::is_date_format;
+use super::{ic_col, ic_row, io, AutoFilter, SheetExtra, WorkbookBackend};
+use crate::engine::types::*;
+use crate::xlsx_package::package::Package;
+use crate::xlsx_package::patch::cells::{CellChange, ColChange, Content, Formula, RowChange, Value};
+use crate::xlsx_package::patch::sheet::{ChartChange, Filter, FilterColumn};
+use crate::xlsx_package::patch::structure::{self, SheetPlan};
+use crate::xlsx_package::patch::styles::StyleWriter;
+use crate::xlsx_package::patch::{self, SheetChanges, TableHeader, TableRename, WorkbookChanges};
+use crate::xlsx_package::{self, FileChart, FileFilter, OriginalPackage};
+
+/// Days between the two ways of counting dates.
+pub(crate) const DAYS_1904: f64 = 1462.0;
+
+/// Width the engine gives to a column the file says nothing about.
+const DEFAULT_CHARS: f64 = 10.0;
+
+impl WorkbookBackend {
+    /// The document as an `.xlsx` (or `.xlsm`, with `macros`), and what it could not hold.
+    pub fn save_xlsx(&self, original: Option<&OriginalPackage>, macros: bool) -> EngineResult<(Vec<u8>, Vec<FidelityFeature>)> {
+        match original {
+            Some(original) => self.save_over(original, macros),
+            None => self.save_new(macros),
+        }
+    }
+
+    fn plan(&self) -> Vec<SheetPlan> {
+        self.model()
+            .workbook
+            .worksheets
+            .iter()
+            .map(|ws| {
+                let extra = self.extra(ws.sheet_id);
+                SheetPlan {
+                    name: ws.name.clone(),
+                    source: extra.and_then(|e| e.original_index),
+                    copy: extra.is_some_and(|e| e.is_copy),
+                    log: extra.map(|e| e.log.clone()).unwrap_or_default(),
+                }
+            })
+            .collect()
+    }
+
+    fn save_over(&self, original: &OriginalPackage, macros: bool) -> EngineResult<(Vec<u8>, Vec<FidelityFeature>)> {
+        let mut pkg = Package::read_shared(original.bytes.clone())?;
+        let mut lost = Vec::new();
+        let kind_changed = {
+            let before = pkg.content_types().of(&pkg.workbook_path()).map(str::to_string);
+            if patch::set_macros(&mut pkg, macros) {
+                lost.push(FidelityFeature::Macros);
+            }
+            before.as_deref() != pkg.content_types().of(&pkg.workbook_path())
+        };
+        if self.history.pristine() {
+            let bytes = if kind_changed || !lost.is_empty() { pkg.write()? } else { original.bytes.to_vec() };
+            return Ok((bytes, lost));
+        }
+
+        let (paths, moved) = structure::apply(&mut pkg, &self.plan());
+        let baseline = {
+            let readable = if moved { Some(patch::without_data_tables(&pkg).unwrap_or_else(|| pkg.clone()).write_stored()?) } else { None };
+            let bytes = readable.as_deref().or(original.engine_bytes.as_deref()).unwrap_or(&original.bytes);
+            io::load_model(bytes, "base", original.dates_from_1904)?
+        };
+        let found = xlsx_package::scan(&pkg);
+        let headers: Vec<Vec<TableHeader>> = paths.iter().map(|p| patch::table_headers(&pkg, p)).collect();
+        let styles_text = pkg.text("xl/styles.xml").unwrap_or_default();
+
+        let mut diff = Diff {
+            now: self.model(),
+            base: &baseline,
+            dates_1904: original.dates_from_1904,
+            styles: StyleWriter::new(&styles_text, &baseline.workbook.styles),
+            strings: Strings::new(&pkg, &baseline),
+        };
+        let mut changes = WorkbookChanges::default();
+        for (index, ws) in self.model().workbook.worksheets.iter().enumerate() {
+            let Some(base) = baseline.workbook.worksheets.get(index) else {
+                return Err(EngineError::internal("El archivo guardado no tendría las mismas hojas."));
+            };
+            let mut sheet = SheetChanges { name: ws.name.clone(), ..SheetChanges::default() };
+            diff.cells(index, ws, base, &mut sheet);
+            diff.rows(ws, base, &mut sheet);
+            diff.cols(ws, base, &mut sheet);
+            diff.tables(ws, base, &headers[index], &mut sheet, self);
+            view(ws, base, &mut sheet);
+            if let Some(extra) = self.extra(ws.sheet_id) {
+                sheet.notes = notes(extra, base);
+                let old = found.auto_filters.iter().find(|(i, _)| *i == index).map(|(_, f)| f);
+                sheet.filter = self.filter_change(ws, extra.filter.as_ref(), old);
+                let charts: Vec<&FileChart> = found.charts.iter().filter(|c| c.sheet == index).collect();
+                sheet.charts = chart_changes(extra, &charts, ws.sheet_id);
+            }
+            changes.sheets.push(sheet);
+        }
+        let selected = |m: &Model<'_>| m.workbook.views.values().next().map_or(0, |v| v.sheet) as usize;
+        changes.active = Some(selected(self.model())).filter(|a| *a != selected(&baseline));
+        let Diff { styles, strings, .. } = diff;
+        changes.styles = styles.finish();
+        changes.strings = strings.added;
+        lost.extend(patch::write(&mut pkg, &paths, &changes)?);
+        lost.dedup();
+        Ok((pkg.write()?, lost))
+    }
+
+    /// A document that does not come from an `.xlsx`: the engine writes the file, and only what
+    /// it does not model is added.
+    fn save_new(&self, macros: bool) -> EngineResult<(Vec<u8>, Vec<FidelityFeature>)> {
+        let mut pkg = Package::read_shared(Arc::new(io::export_xlsx(self.model())?))?;
+        patch::set_macros(&mut pkg, macros);
+        let paths: Vec<String> = pkg.worksheets().into_iter().map(|(_, p)| p).collect();
+        let mut changes = WorkbookChanges::default();
+        for ws in &self.model().workbook.worksheets {
+            let mut sheet = SheetChanges { name: ws.name.clone(), ..SheetChanges::default() };
+            if let Some(extra) = self.extra(ws.sheet_id) {
+                sheet.notes = extra.comments.iter().map(|(cell, text)| (*cell, Some(text.clone()))).collect();
+                sheet.filter = self.filter_change(ws, extra.filter.as_ref(), None);
+                sheet.charts = extra.charts.iter().cloned().map(ChartChange::Add).collect();
+            }
+            changes.sheets.push(sheet);
+        }
+        let lost = patch::write(&mut pkg, &paths, &changes)?;
+        Ok((pkg.write()?, lost))
+    }
+
+    fn filter_change(&self, ws: &Worksheet, now: Option<&AutoFilter>, old: Option<&FileFilter>) -> Option<Option<Filter>> {
+        let Some(now) = now else { return old.map(|_| None) };
+        let columns: BTreeSet<u32> = now.kept.iter().chain(now.criteria.keys()).copied().collect();
+        if let Some(old) = old {
+            let before: BTreeSet<u32> = old.columns.iter().map(|c| c.0).collect();
+            if old.range == now.range && before == columns && columns.iter().all(|c| now.kept.contains(c)) {
+                return None;
+            }
+        }
+        let columns = columns
+            .into_iter()
+            .map(|col| (col, (!now.kept.contains(&col)).then(|| self.filter_column(ws, now, col))))
+            .collect();
+        Some(Some(Filter { range: now.range, columns }))
+    }
+
+    /// Dates go by day, and the rest by the text that is shown.
+    fn filter_column(&self, ws: &Worksheet, filter: &AutoFilter, col: u32) -> FilterColumn {
+        let wanted: HashSet<&str> = filter.criteria.get(&col).into_iter().flatten().map(String::as_str).collect();
+        let mut days: BTreeMap<String, (i32, u32, u32)> = BTreeMap::new();
+        for row in filter.range.r0 + 1..=filter.range.r1 {
+            let Some(cell) = ws.sheet_data.cell(ic_row(row), ic_col(col)) else { continue };
+            if !is_date_format(&self.xf_info(cell.get_style()).num_fmt) {
+                continue;
+            }
+            let (raw, text) = self.value_display(ws, ic_row(row), ic_col(col));
+            if let (RawValue::Number(n), true) = (raw, wanted.contains(text.as_str())) {
+                if let Some(day) = day_of(n) {
+                    days.insert(text, day);
+                }
+            }
+        }
+        let mut out = FilterColumn { blank: wanted.contains(""), ..FilterColumn::default() };
+        out.values = filter.criteria.get(&col).into_iter().flatten().filter(|v| !v.is_empty() && !days.contains_key(*v)).cloned().collect();
+        out.days = days.into_values().collect::<BTreeSet<_>>().into_iter().collect();
+        out
+    }
+
+    /// The criteria of the file as the texts Sheetlight filters by.
+    pub(crate) fn import_filter(&self, ws: &Worksheet, file: &FileFilter) -> AutoFilter {
+        let mut filter = AutoFilter { range: file.range, criteria: BTreeMap::new(), kept: file.columns.iter().map(|c| c.0).collect() };
+        for (col, criteria) in &file.columns {
+            let Some(criteria) = criteria else { continue };
+            let mut texts: BTreeSet<String> = criteria.values.iter().cloned().collect();
+            if criteria.blank {
+                texts.insert(String::new());
+            }
+            for row in file.range.r0 + 1..=file.range.r1 {
+                let (raw, text) = self.value_display(ws, ic_row(row), ic_col(*col));
+                let passes = match raw {
+                    RawValue::Number(n) => {
+                        let by_date = day_of(n).is_some_and(|(y, m, d)| criteria.dates.iter().any(|w| w.0 == y && (w.1 == 0 || w.1 == m) && (w.2 == 0 || w.2 == d)));
+                        // Excel compares the value too, not only how it looks.
+                        by_date || criteria.values.iter().any(|v| v.parse::<f64>().is_ok_and(|v| v == n))
+                    }
+                    RawValue::Text(ref t) => criteria.values.iter().any(|v| v.eq_ignore_ascii_case(t)),
+                    _ => false,
+                };
+                if passes {
+                    texts.insert(text);
+                }
+            }
+            filter.criteria.insert(*col, texts.into_iter().collect());
+        }
+        filter
+    }
+}
+
+/// Year, month and day of a date serial.
+fn day_of(serial: f64) -> Option<(i32, u32, u32)> {
+    if !(1.0..2_958_466.0).contains(&serial) {
+        return None;
+    }
+    let mut days = serial.floor() as i64;
+    // Excel has a 29 February 1900 that never was.
+    if days < 60 {
+        days += 1;
+    }
+    // Days from 0000-03-01 (Howard Hinnant's `civil_from_days`).
+    let z = days - 25_569 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    Some((year as i32, month as u32, day as u32))
+}
+
+fn notes(extra: &SheetExtra, base: &Worksheet) -> Vec<((u32, u32), Option<String>)> {
+    let old: BTreeMap<(u32, u32), &str> = base.comments.iter().filter_map(|c| Some((super::parse_a1(&c.cell_ref)?, c.text.as_str()))).collect();
+    let mut out: Vec<_> = extra
+        .comments
+        .iter()
+        .filter(|(cell, text)| old.get(*cell) != Some(&text.as_str()))
+        .map(|(cell, text)| (*cell, Some(text.clone())))
+        .collect();
+    out.extend(old.keys().filter(|cell| !extra.comments.contains_key(*cell)).map(|cell| (*cell, None)));
+    out
+}
+
+fn chart_changes(extra: &SheetExtra, file: &[&FileChart], sheet: SheetId) -> Vec<ChartChange> {
+    let mut out = Vec::new();
+    for (position, chart) in file.iter().enumerate() {
+        let id = extra.file_charts.get(position);
+        let Some(now) = id.and_then(|id| extra.charts.iter().find(|c| c.id == *id)) else {
+            out.push(ChartChange::Remove(chart.anchor));
+            continue;
+        };
+        if !extra.edited_charts.contains(&now.id) {
+            continue;
+        }
+        let mut old = chart.spec.draft.clone();
+        old.sheet = sheet;
+        if old == now.draft {
+            continue;
+        }
+        old.anchor = now.draft.anchor.clone();
+        out.push(if old == now.draft { ChartChange::Move(chart.anchor, now.draft.anchor.clone()) } else { ChartChange::Replace(chart.anchor, now.clone()) });
+    }
+    out.extend(extra.charts.iter().filter(|c| !extra.file_charts.contains(&c.id)).cloned().map(ChartChange::Add));
+    out
+}
+
+fn view(ws: &Worksheet, base: &Worksheet, out: &mut SheetChanges) {
+    let ranges = |ws: &Worksheet| -> Vec<CellRange> {
+        ws.merged_cells
+            .iter()
+            .map(|m| CellRange { r0: (m.row - 1) as u32, c0: (m.column - 1) as u32, r1: (m.last_row() - 1) as u32, c1: (m.last_column() - 1) as u32 })
+            .collect()
+    };
+    let (now, old) = (ranges(ws), ranges(base));
+    if now.len() != old.len() || now.iter().collect::<HashSet<_>>() != old.iter().collect::<HashSet<_>>() {
+        out.merges = Some(now);
+    }
+    if (ws.frozen_rows, ws.frozen_columns) != (base.frozen_rows, base.frozen_columns) {
+        out.frozen = Some((ws.frozen_rows.max(0) as u32, ws.frozen_columns.max(0) as u32));
+    }
+    if ws.show_grid_lines != base.show_grid_lines {
+        out.grid_lines = Some(ws.show_grid_lines);
+    }
+    if ws.color != base.color {
+        out.tab_color = Some(ws.color.clone());
+    }
+    if ws.state != base.state {
+        out.state = Some(match ws.state.to_string().as_str() {
+            "visible" => "visible".to_string(),
+            other => other.to_string(),
+        });
+    }
+    let place = |(r, c): (i32, i32)| ((r - 1) as u32, (c - 1) as u32);
+    for (cell, link) in &ws.links {
+        if base.links.get(cell) != Some(link) {
+            out.links.push((place(*cell), Some(link.clone())));
+        }
+    }
+    out.links.extend(base.links.keys().filter(|c| !ws.links.contains_key(*c)).map(|c| (place(*c), None)));
+    out.links.sort_by_key(|l| l.0);
+}
+
+/// The strings of the file and the ones to add.
+struct Strings {
+    /// How many the file has.
+    old: usize,
+    /// The ones with formats inside.
+    rich: HashSet<usize>,
+    /// Indexes by text.
+    by_text: HashMap<String, Vec<usize>>,
+    /// `(string, column)` of the cells with a formatted string.
+    used: HashSet<(usize, i32)>,
+    added: Vec<String>,
+}
+
+impl Strings {
+    fn new(pkg: &Package, base: &Model<'_>) -> Self {
+        let (old, rich) = patch::shared_strings(pkg);
+        let texts = &base.workbook.shared_strings;
+        let mut by_text: HashMap<String, Vec<usize>> = HashMap::with_capacity(old);
+        for (i, text) in texts.iter().take(old).enumerate() {
+            by_text.entry(text.clone()).or_default().push(i);
+        }
+        let mut used = HashSet::new();
+        if !rich.is_empty() {
+            for ws in &base.workbook.worksheets {
+                for (_, col, cell) in ws.sheet_data.cells() {
+                    if let Cell::SharedString { si, .. } = cell.as_ref() {
+                        if rich.contains(&(*si as usize)) {
+                            used.insert((*si as usize, col));
+                        }
+                    }
+                }
+            }
+        }
+        Strings { old, rich, by_text, used, added: Vec::new() }
+    }
+
+    /// Where a text is, for a cell of column `col`.
+    fn index(&mut self, text: &str, col: i32) -> usize {
+        if let Some(known) = self.by_text.get(text) {
+            // A text that was moved keeps the formats inside it; one that was typed has none.
+            let moved = known.iter().find(|i| self.rich.contains(i) && self.used.contains(&(**i, col)));
+            if let Some(at) = moved.or_else(|| known.iter().find(|i| !self.rich.contains(i))) {
+                return *at;
+            }
+        }
+        let at = self.old + self.added.len();
+        self.added.push(text.to_string());
+        self.by_text.entry(text.to_string()).or_default().push(at);
+        at
+    }
+}
+
+struct Diff<'a> {
+    now: &'a Model<'a>,
+    base: &'a Model<'a>,
+    dates_1904: bool,
+    styles: StyleWriter<'a>,
+    strings: Strings,
+}
+
+/// The formula of a cell in the engine's own notation, with the size of its block.
+fn formula_of(cell: &Cell) -> Option<(i32, Option<((i32, i32), bool)>)> {
+    match cell {
+        Cell::CellFormula { f, .. } => Some((*f, None)),
+        Cell::ArrayFormula { f, r, kind, .. } => Some((*f, Some((*r, *kind == ArrayKind::Dynamic)))),
+        _ => None,
+    }
+}
+
+fn same_value(a: &RawValue<'_>, b: &RawValue<'_>) -> bool {
+    match (a, b) {
+        (RawValue::Empty, RawValue::Empty) => true,
+        (RawValue::Number(a), RawValue::Number(b)) => a.to_bits() == b.to_bits() || a == b,
+        (RawValue::Bool(a), RawValue::Bool(b)) => a == b,
+        (RawValue::Error(a), RawValue::Error(b)) => a == b,
+        (RawValue::Text(a), RawValue::Text(b)) => a == b,
+        _ => false,
+    }
+}
+
+impl Diff<'_> {
+    fn style(&mut self, index: i32) -> u32 {
+        self.styles.index(index, &self.now.workbook.styles)
+    }
+
+    fn cells(&mut self, sheet: usize, ws: &Worksheet, base: &Worksheet, out: &mut SheetChanges) {
+        let mut now = ws.sheet_data.cells().peekable();
+        let mut old = base.sheet_data.cells().peekable();
+        loop {
+            let place = match (now.peek(), old.peek()) {
+                (None, None) => break,
+                (Some(n), None) => (n.0, n.1),
+                (None, Some(o)) => (o.0, o.1),
+                (Some(n), Some(o)) => (n.0, n.1).min((o.0, o.1)),
+            };
+            let cell = now.next_if(|c| (c.0, c.1) == place).map(|c| c.2);
+            let was = old.next_if(|c| (c.0, c.1) == place).map(|c| c.2);
+            let key = ((place.0 - 1) as u32, (place.1 - 1) as u32);
+            match (cell, was) {
+                (Some(cell), was) => {
+                    if let Some(change) = self.cell(sheet, ws, base, place, &cell, was.as_deref()) {
+                        out.cells.insert(key, change);
+                    }
+                }
+                (None, _) => {
+                    out.cells.insert(key, CellChange { remove: true, ..CellChange::default() });
+                }
+            }
+        }
+    }
+
+    fn cell(&mut self, sheet: usize, ws: &Worksheet, base: &Worksheet, at: (i32, i32), cell: &Cell, was: Option<&Cell>) -> Option<CellChange> {
+        let style = match was {
+            Some(was) if was.get_style() == cell.get_style() => None,
+            _ => {
+                let new = self.style(cell.get_style());
+                (was.map(|w| w.get_style() as u32) != Some(new)).then_some(new)
+            }
+        };
+        let content = self.content(sheet, ws, base, at, cell, was);
+        (style.is_some() || content.is_some() || was.is_none()).then_some(CellChange { content, style, remove: false })
+    }
+
+    fn content(&mut self, sheet: usize, ws: &Worksheet, base: &Worksheet, at: (i32, i32), cell: &Cell, was: Option<&Cell>) -> Option<Content> {
+        let value = raw_value(cell, &self.now.workbook.shared_strings);
+        let old = was.map_or(RawValue::Empty, |w| raw_value(w, &self.base.workbook.shared_strings));
+        let old_formula = was.and_then(formula_of);
+        let Some((f, array)) = formula_of(cell) else {
+            if old_formula.is_none() && same_value(&value, &old) {
+                return None;
+            }
+            return Some(Content::Constant(self.value(&value, cell.get_style(), Some(at.1))));
+        };
+        let text = |ws: &Worksheet, f: i32| ws.shared_formulas.get(f as usize).cloned();
+        let node = self.now.parsed_formulas.get(sheet).and_then(|p| p.get(f as usize)).map(|p| p.0.clone());
+        let unreadable = matches!(node.as_deref(), Some(Node::ParseErrorKind { .. }) | None);
+        if let Some((old_f, old_array)) = old_formula {
+            let same = text(ws, f) == text(base, old_f) || unreadable;
+            // The size of the block counts only for the formulas that choose it.
+            if same && old_array.map(|a| a.1) == array.map(|a| a.1) && old_array.map(|a| a.0) == array.map(|a| a.0) {
+                return (!same_value(&value, &old)).then(|| Content::Result(self.value(&value, cell.get_style(), None)));
+            }
+        }
+        let place = CellReferenceRC { sheet: ws.name.clone(), row: at.0, column: at.1 };
+        let formula = match node.as_deref() {
+            Some(Node::ParseErrorKind { formula, .. }) => formula.clone(),
+            Some(node) if array.is_some() => to_excel_array_formula_string(node, &place),
+            Some(node) => to_excel_string(node, &place),
+            None => text(ws, f).unwrap_or_default(),
+        };
+        let block = array.map(|((width, height), dynamic)| {
+            let (row, col) = ((at.0 - 1) as u32, (at.1 - 1) as u32);
+            (CellRange { r0: row, c0: col, r1: row + height.max(1) as u32 - 1, c1: col + width.max(1) as u32 - 1 }, dynamic)
+        });
+        let value = self.value(&value, cell.get_style(), None);
+        Some(Content::Formula(Formula { text: formula.trim_start_matches('=').to_string(), array: block }, value))
+    }
+
+    /// `col` for a constant: its text goes to the shared strings.
+    fn value(&mut self, value: &RawValue<'_>, style: i32, col: Option<i32>) -> Value {
+        match value {
+            RawValue::Empty => Value::Empty,
+            RawValue::Bool(b) => Value::Bool(*b),
+            RawValue::Error(e) => Value::Error(e.to_string()),
+            RawValue::Number(n) if self.dates_1904 && self.is_date(style) => Value::Number(n - DAYS_1904),
+            RawValue::Number(n) => Value::Number(*n),
+            RawValue::Text(t) => match col {
+                Some(col) => Value::Shared(self.strings.index(t, col)),
+                None => Value::Inline(t.to_string()),
+            },
+        }
+    }
+
+    fn is_date(&self, style: i32) -> bool {
+        super::style_at(&self.now.workbook.styles, style).is_some_and(|s| is_date_format(&s.num_fmt))
+    }
+
+    fn rows(&mut self, ws: &Worksheet, base: &Worksheet, out: &mut SheetChanges) {
+        let old: HashMap<i32, &Row> = base.rows.iter().map(|r| (r.r, r)).collect();
+        let mut seen = HashSet::with_capacity(ws.rows.len());
+        for row in &ws.rows {
+            seen.insert(row.r);
+            let mut change = RowChange::default();
+            let was = old.get(&row.r).copied();
+            if was == Some(row) {
+                continue;
+            }
+            let height = |r: &Row| (r.height, r.custom_height);
+            if was.map(height) != Some(height(row)) && (was.is_some() || row.custom_height) {
+                change.height = Some(height(row));
+            }
+            if was.is_some_and(|w| w.hidden) != row.hidden {
+                change.hidden = Some(row.hidden);
+            }
+            let style = |r: &Row| r.custom_format.then_some(r.s);
+            if was.and_then(style) != style(row) {
+                change.style = Some(style(row).map(|s| self.style(s)));
+            }
+            if change != RowChange::default() {
+                out.rows.insert((row.r - 1) as u32, change);
+            }
+        }
+        for row in base.rows.iter().filter(|r| !seen.contains(&r.r)) {
+            let change = RowChange { height: None, hidden: row.hidden.then_some(false), style: row.custom_format.then_some(None) };
+            if change != RowChange::default() {
+                out.rows.insert((row.r - 1) as u32, change);
+            }
+        }
+    }
+
+    fn cols(&mut self, ws: &Worksheet, base: &Worksheet, out: &mut SheetChanges) {
+        if ws.cols == base.cols {
+            return;
+        }
+        let edges: BTreeSet<i32> = ws.cols.iter().chain(&base.cols).flat_map(|c| [c.min, c.max + 1]).collect();
+        let edges: Vec<i32> = edges.into_iter().collect();
+        let find = |cols: &[Col], at: i32| cols.iter().find(|c| c.min <= at && at <= c.max).cloned();
+        let default = |at: i32| Col { min: at, max: at, width: DEFAULT_CHARS, custom_width: false, hidden: false, style: None };
+        for pair in edges.windows(2) {
+            let (first, last) = (pair[0], pair[1] - 1);
+            let (now, was) = (find(&ws.cols, first), find(&base.cols, first));
+            if now.is_none() && was.is_none() {
+                continue;
+            }
+            let missing = was.is_none();
+            let (now, was) = (now.unwrap_or_else(|| default(first)), was.unwrap_or_else(|| default(first)));
+            let mut change = ColChange::default();
+            if (now.width, now.custom_width) != (was.width, was.custom_width) && (!missing || now.custom_width) {
+                change.width = Some((now.width, now.custom_width));
+            }
+            if now.hidden != was.hidden {
+                change.hidden = Some(now.hidden);
+            }
+            if now.style.unwrap_or(0) != was.style.unwrap_or(0) {
+                change.style = Some(self.style(now.style.unwrap_or(0)));
+            }
+            if change != ColChange::default() {
+                out.cols.push(((first - 1) as u32, (last - 1) as u32, change));
+            }
+        }
+    }
+
+    /// Excel repairs a file where the headers of a table do not say the names of its columns.
+    fn tables(&mut self, ws: &Worksheet, base: &Worksheet, headers: &[TableHeader], out: &mut SheetChanges, doc: &WorkbookBackend) {
+        for table in headers {
+            let row = ic_row(table.row);
+            let mut names = table.columns.clone();
+            let mut renamed = Vec::new();
+            for (i, name) in table.columns.iter().enumerate() {
+                let col = table.first_col + i as u32;
+                let read = |ws: &Worksheet, model: &Model<'_>| {
+                    ws.sheet_data.cell(row, ic_col(col)).map(|c| {
+                        let text = matches!(c.as_ref(), Cell::SharedString { .. });
+                        let empty = raw_value(&c, &model.workbook.shared_strings).is_empty();
+                        (text, empty, if let RawValue::Text(t) = raw_value(&c, &model.workbook.shared_strings) { t.into_owned() } else { String::new() })
+                    })
+                };
+                let (is_text, empty, text) = read(ws, self.now).unwrap_or((false, true, String::new()));
+                if is_text && text == *name {
+                    continue;
+                }
+                let (was_text, was_empty, old) = read(base, self.base).unwrap_or((false, true, String::new()));
+                let agreed = was_text && old == *name;
+                // It already disagreed in the file.
+                if !agreed && !was_empty && (is_text, empty, &text) == (was_text, was_empty, &old) {
+                    continue;
+                }
+                let wanted = if is_text && !empty { text.clone() } else if empty { name.clone() } else { doc.value_display(ws, row, ic_col(col)).1 };
+                let taken = |candidate: &str| names.iter().enumerate().any(|(j, n)| j != i && n.to_lowercase() == candidate.to_lowercase());
+                let new = if taken(&wanted) { (2..).map(|n| format!("{wanted}{n}")).find(|c| !taken(c)).unwrap_or_default() } else { wanted };
+                if new != text || !is_text {
+                    let value = Value::Shared(self.strings.index(&new, ic_col(col)));
+                    let change = out.cells.entry((table.row, col)).or_default();
+                    change.remove = false;
+                    change.content = Some(Content::Constant(value));
+                }
+                if new != *name {
+                    renamed.push((name.clone(), new.clone()));
+                    names[i] = new;
+                }
+            }
+            if !renamed.is_empty() {
+                out.tables.push(TableRename { part: table.part.clone(), table: table.name.clone(), columns: renamed });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_of_serials() {
+        assert_eq!(day_of(1.0), Some((1900, 1, 1)));
+        assert_eq!(day_of(59.0), Some((1900, 2, 28)));
+        assert_eq!(day_of(61.0), Some((1900, 3, 1)));
+        assert_eq!(day_of(46_023.75), Some((2026, 1, 1)));
+        assert_eq!(day_of(45_351.0), Some((2024, 2, 29)));
+        assert_eq!(day_of(0.0), None);
+    }
+}

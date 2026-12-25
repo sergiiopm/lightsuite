@@ -1,65 +1,13 @@
 //! `inspect`: fidelity scan of the original package on open.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::engine::types::{CellRange, ChartSpec, EngineResult, FidelityFeature, FidelityWarning, OnSave};
 
-use super::a1;
-use super::drawing::{self, AnchorKind, Drawing};
-use super::package::{self, ContentTypes, Package, Rel, CONTENT_TYPES, REL_CHART, REL_DRAWING};
-use super::xml;
-use super::OriginalPackage;
-
-/// Worksheet children copied verbatim into the sheet IronCalc writes (when it
-/// did not write them itself). `drawing` / `legacyDrawing` / `tableParts`
-/// carry relationship ids that are remapped on save.
-pub const PRESERVED_ELEMENTS: [&str; 12] = [
-    "sheetProtection",
-    "dataValidations",
-    "printOptions",
-    "pageMargins",
-    "pageSetup",
-    "headerFooter",
-    "rowBreaks",
-    "colBreaks",
-    "ignoredErrors",
-    "drawing",
-    "legacyDrawing",
-    "tableParts",
-];
-
-/// `<ext>` blocks of the worksheet `extLst` that are re-inserted:
-/// sparkline groups and x14 data validations (lists from other sheets).
-/// x14 conditional formatting is written by IronCalc itself.
-pub const PRESERVED_EXT_URIS: [&str; 2] = ["{05C60535-1F16-4fd2-B633-F4F36F0B64E0}", "{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}"];
-
-/// Sheet relationship types (suffixes) whose targets are re-inserted.
-pub const PRESERVED_REL_SUFFIXES: [&str; 4] = ["/comments", "/vmlDrawing", "/table", "/drawing"];
-
-/// Everything `post_process` needs from the original package.
-#[derive(Debug, Default)]
-pub struct State {
-    /// Only the parts reachable from preserved relationships (plus their rels).
-    pub parts: Package,
-    pub content_types: ContentTypes,
-    pub sheets: Vec<SheetState>,
-}
-
-#[derive(Debug, Default, Clone)]
-pub struct SheetState {
-    /// Namespace declarations of the original `<worksheet>` root.
-    pub root_ns: Vec<(String, String)>,
-    /// `(local name, xml)` of `PRESERVED_ELEMENTS` found in the sheet.
-    pub fragments: Vec<(String, String)>,
-    /// `(uri, xml)` of preserved `<ext>` blocks.
-    pub exts: Vec<(String, String)>,
-    /// Original `<autoFilter>` (keeps filter criteria when the range is unchanged).
-    pub auto_filter: Option<(CellRange, String)>,
-    /// Preserved relationships of the sheet (targets resolved to part paths).
-    pub rels: Vec<Rel>,
-    /// Relationship id of the drawing and its parsed anchors.
-    pub drawing: Option<(String, Drawing)>,
-}
+use super::drawing::{self, AnchorKind};
+use super::package::{self, Package, REL_CHART, REL_DRAWING};
+use super::{a1, patch, xml, FileCriteria, FileFilter, FileChart, OriginalPackage};
 
 #[derive(Default)]
 struct Counts(BTreeMap<(u8, u8), u32>);
@@ -97,40 +45,39 @@ impl Counts {
 }
 
 pub fn inspect(bytes: &[u8]) -> EngineResult<OriginalPackage> {
-    let package = Package::read(bytes)?;
-    let content_types = package.text(CONTENT_TYPES).map(|t| ContentTypes::parse(&t)).unwrap_or_default();
+    let bytes = Arc::new(bytes.to_vec());
+    let package = Package::read_shared(bytes.clone())?;
+    let mut out = scan(&package);
+    if let Some(readable) = patch::without_data_tables(&package) {
+        out.engine_bytes = Some(readable.write_stored()?);
+    }
+    out.dates_from_1904 = patch::dates_from_1904(&package);
+    out.bytes = bytes;
+    Ok(out)
+}
+
+/// What the engine does not load. Nothing is lost on save (see `patch`): the warnings only say
+/// what there is and whether Sheetlight can edit it.
+pub fn scan(package: &Package) -> OriginalPackage {
     let mut counts = Counts::default();
     let mut out = OriginalPackage::default();
-    let mut keep: Vec<String> = Vec::new();
     let mut next_chart_id = 1;
 
-    workbook_level(&package, &mut counts);
+    workbook_level(package, &mut counts);
 
     for (index, (_, path)) in package.worksheets().into_iter().enumerate() {
-        let mut sheet = SheetState::default();
-        let Some(text) = package.text(&path) else {
-            out.state.sheets.push(sheet);
-            continue;
-        };
+        let Some(text) = package.text(&path) else { continue };
         // Depth 1 only: `sheetData` can hold millions of cells.
         let elems = xml::elements_upto(&text, 1);
-        let Some(root) = xml::root(&elems) else {
-            out.state.sheets.push(sheet);
-            continue;
-        };
-        sheet.root_ns = xml::namespace_decls(root.attrs);
-        let sheet_rels = package.rels(&path);
+        let Some(root) = xml::root(&elems) else { continue };
         let mut validations: Vec<CellRange> = Vec::new();
 
         for child in xml::children(&elems, &root) {
             let local = child.local();
-            let fragment = child.text(&text);
-            if PRESERVED_ELEMENTS.contains(&local) {
-                sheet.fragments.push((local.to_string(), fragment.to_string()));
-            }
             if local == "sheetData" {
                 continue;
             }
+            let fragment = child.text(&text);
             let sub = xml::elements(fragment);
             let Some(top) = xml::root(&sub) else { continue };
             match local {
@@ -141,20 +88,18 @@ pub fn inspect(bytes: &[u8]) -> EngineResult<OriginalPackage> {
                     }
                 }
                 "autoFilter" => {
-                    if let Some(range) = top.attr("ref").and_then(|r| a1::parse_range(&r)) {
-                        sheet.auto_filter = Some((range, fragment.to_string()));
-                        out.auto_filters.push((index, range));
+                    if let Some(filter) = filter(&sub, &top) {
+                        out.auto_filters.push((index, filter));
                         counts.add(FidelityFeature::AutoFilter, OnSave::Editable, 1);
                     }
                 }
                 "conditionalFormatting" => counts.add(FidelityFeature::ConditionalFormatting, OnSave::Editable, 1),
                 "oleObjects" | "controls" => {
                     let n = xml::children(&sub, &top).count().max(1) as u32;
-                    counts.add(FidelityFeature::Other, OnSave::Lost, n);
+                    counts.add(FidelityFeature::Other, OnSave::Preserved, n);
                 }
                 "extLst" => {
                     for ext in xml::children(&sub, &top).filter(|e| e.local() == "ext") {
-                        let uri = ext.attr("uri").unwrap_or_default().into_owned();
                         let sparklines = xml::descendants(&sub, ext, "sparklineGroup").count() as u32;
                         counts.add(FidelityFeature::Sparklines, OnSave::Preserved, sparklines);
                         for dv in xml::descendants(&sub, ext, "dataValidation") {
@@ -166,10 +111,7 @@ pub fn inspect(bytes: &[u8]) -> EngineResult<OriginalPackage> {
                         let x14_cf = xml::descendants(&sub, ext, "conditionalFormatting").count() as u32;
                         counts.add(FidelityFeature::ConditionalFormatting, OnSave::Editable, x14_cf);
                         let slicers = xml::descendants(&sub, ext, "slicer").count() as u32 + xml::descendants(&sub, ext, "timelineRef").count() as u32;
-                        counts.add(FidelityFeature::Slicers, OnSave::Lost, slicers);
-                        if PRESERVED_EXT_URIS.iter().any(|u| u.eq_ignore_ascii_case(&uri)) {
-                            sheet.exts.push((uri, ext.text(fragment).to_string()));
-                        }
+                        counts.add(FidelityFeature::Slicers, OnSave::Preserved, slicers);
                     }
                 }
                 _ => {}
@@ -179,61 +121,66 @@ pub fn inspect(bytes: &[u8]) -> EngineResult<OriginalPackage> {
             out.data_validations.push((index, validations));
         }
 
+        let sheet_rels = package.rels(&path);
         for rel in sheet_rels.iter().filter(|r| !r.external) {
             let target = package::resolve_target(&path, &rel.target);
             let t = rel.rel_type.as_str();
             if t.ends_with("/pivotTable") {
-                counts.add(FidelityFeature::PivotTables, OnSave::Lost, 1);
+                counts.add(FidelityFeature::PivotTables, OnSave::Preserved, 1);
             } else if t.ends_with("/table") {
                 counts.add(FidelityFeature::Tables, OnSave::Preserved, 1);
             } else if t.ends_with("/comments") {
                 let n = package.text(&target).map(|c| xml::elements(&c).iter().filter(|e| e.local() == "comment").count()).unwrap_or(0);
-                counts.add(FidelityFeature::Comments, OnSave::Preserved, n as u32);
-            }
-            if PRESERVED_REL_SUFFIXES.iter().any(|s| t.ends_with(s)) && package.contains(&target) {
-                sheet.rels.push(Rel { target: target.clone(), ..rel.clone() });
-                keep.push(target);
+                counts.add(FidelityFeature::Comments, OnSave::Editable, n as u32);
             }
         }
 
         // Drawing: classify anchors, model charts.
-        if let Some(rel) = sheet.rels.iter().find(|r| r.rel_type == REL_DRAWING) {
-            if let Some(dxml) = package.text(&rel.target) {
-                let drels = package.rels(&rel.target);
-                let mut anchors = drawing::parse(&dxml, |id| {
-                    drels.iter().find(|r| r.id == id && r.rel_type == REL_CHART && !r.external).map(|r| package::resolve_target(&rel.target, &r.target))
-                });
-                for anchor in &mut anchors {
-                    match anchor.kind {
-                        AnchorKind::Chart => {
-                            let position = drawing::chart_anchor(&dxml, anchor);
-                            if let Some(chart) = &mut anchor.chart {
-                                let draft = package.text(&chart.path).and_then(|x| crate::charts::parse_chart_xml(&x).ok().flatten());
-                                if let Some(mut draft) = draft {
-                                    draft.sheet = 0;
-                                    draft.anchor = position;
-                                    chart.model = Some(next_chart_id);
-                                    out.charts.push((index, ChartSpec { id: next_chart_id, draft, from_file: true }));
-                                    next_chart_id += 1;
-                                }
-                            }
-                            counts.add(FidelityFeature::Charts, OnSave::Preserved, 1);
-                        }
-                        AnchorKind::Image => counts.add(FidelityFeature::Images, OnSave::Preserved, 1),
-                        AnchorKind::Shape | AnchorKind::Other => counts.add(FidelityFeature::Shapes, OnSave::Preserved, 1),
-                        AnchorKind::Slicer => counts.add(FidelityFeature::Slicers, OnSave::Lost, 1),
+        let Some(rel) = sheet_rels.iter().find(|r| r.rel_type == REL_DRAWING && !r.external) else { continue };
+        let part = package::resolve_target(&path, &rel.target);
+        let Some(dxml) = package.text(&part) else { continue };
+        let drels = package.rels(&part);
+        let anchors = drawing::parse(&dxml, |id| drels.iter().find(|r| r.id == id && r.rel_type == REL_CHART && !r.external).map(|r| package::resolve_target(&part, &r.target)));
+        for (position, anchor) in anchors.iter().enumerate() {
+            match anchor.kind {
+                AnchorKind::Chart => {
+                    let draft = anchor.chart.as_ref().and_then(|c| package.text(&c.path)).and_then(|x| crate::charts::parse_chart_xml(&x).ok().flatten());
+                    if let Some(mut draft) = draft {
+                        draft.sheet = 0;
+                        draft.anchor = drawing::chart_anchor(&dxml, anchor);
+                        out.charts.push(FileChart { sheet: index, anchor: position, spec: ChartSpec { id: next_chart_id, draft, from_file: true } });
+                        next_chart_id += 1;
                     }
+                    counts.add(FidelityFeature::Charts, OnSave::Preserved, 1);
                 }
-                sheet.drawing = Some((rel.id.clone(), Drawing { path: rel.target.clone(), xml: dxml, anchors }));
+                AnchorKind::Image => counts.add(FidelityFeature::Images, OnSave::Preserved, 1),
+                AnchorKind::Shape | AnchorKind::Other => counts.add(FidelityFeature::Shapes, OnSave::Preserved, 1),
+                // Counted in the sheet.
+                AnchorKind::Slicer => {}
             }
         }
-        out.state.sheets.push(sheet);
     }
-
     out.warnings = counts.into_warnings();
-    out.state.parts = closure(&package, keep);
-    out.state.content_types = content_types;
-    Ok(out)
+    out
+}
+
+fn filter(elems: &[xml::Elem<'_>], root: &xml::Elem<'_>) -> Option<FileFilter> {
+    let range = a1::parse_range(&root.attr("ref")?)?;
+    let mut columns = Vec::new();
+    for column in xml::children(elems, root).filter(|e| e.local() == "filterColumn") {
+        let Some(id) = column.attr("colId").and_then(|v| v.parse::<u32>().ok()) else { continue };
+        let list = xml::children(elems, column).find(|e| e.local() == "filters");
+        let criteria = list.map(|list| {
+            let number = |e: &xml::Elem<'_>, name: &str| e.attr(name).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            FileCriteria {
+                values: xml::children(elems, list).filter(|e| e.local() == "filter").filter_map(|e| e.attr("val")).map(|v| v.into_owned()).collect(),
+                blank: matches!(list.attr("blank").as_deref(), Some("1" | "true")),
+                dates: xml::children(elems, list).filter(|e| e.local() == "dateGroupItem").map(|e| (number(e, "year") as i32, number(e, "month"), number(e, "day"))).collect(),
+            }
+        });
+        columns.push((range.c0 + id, criteria));
+    }
+    Some(FileFilter { range, columns })
 }
 
 /// Workbook-level features: macros, external links, pivot caches, slicers,
@@ -242,42 +189,19 @@ fn workbook_level(package: &Package, counts: &mut Counts) {
     let workbook = package.workbook_path();
     let rels = package.rels(&workbook);
     let has_vba = rels.iter().any(|r| r.rel_type.ends_with("/vbaProject")) || package.names().any(|n| n.eq_ignore_ascii_case("xl/vbaProject.bin"));
-    counts.add(FidelityFeature::Macros, OnSave::Lost, u32::from(has_vba));
+    counts.add(FidelityFeature::Macros, OnSave::Preserved, u32::from(has_vba));
     let external = rels.iter().filter(|r| r.rel_type.ends_with("/externalLink")).count() as u32;
-    counts.add(FidelityFeature::ExternalLinks, OnSave::Lost, external);
+    counts.add(FidelityFeature::ExternalLinks, OnSave::Preserved, external);
     if let Some(text) = package.text(&workbook) {
         let elems = xml::elements(&text);
         for sheet in elems.iter().filter(|e| e.local() == "sheet" && e.depth == 2) {
             let Some(id) = sheet.attr("r:id") else { continue };
             let Some(rel) = rels.iter().find(|r| r.id == id) else { continue };
             if rel.rel_type.ends_with("/chartsheet") {
-                counts.add(FidelityFeature::Charts, OnSave::Lost, 1);
+                counts.add(FidelityFeature::Charts, OnSave::Preserved, 1);
             } else if !rel.rel_type.ends_with("/worksheet") {
-                counts.add(FidelityFeature::Other, OnSave::Lost, 1);
+                counts.add(FidelityFeature::Other, OnSave::Preserved, 1);
             }
         }
     }
-}
-
-/// Copies `roots` and every internal part reachable from them through
-/// relationships (with the rels parts themselves) into a new package.
-fn closure(package: &Package, roots: Vec<String>) -> Package {
-    let mut out = Package::default();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut stack = roots;
-    while let Some(part) = stack.pop() {
-        if !seen.insert(part.clone()) {
-            continue;
-        }
-        let Some(data) = package.get(&part) else { continue };
-        out.set(&part, data.to_vec());
-        let rels_path = package::rels_path(&part);
-        if let Some(rels) = package.get(&rels_path) {
-            out.set(&rels_path, rels.to_vec());
-            for rel in package.rels(&part).into_iter().filter(|r| !r.external) {
-                stack.push(package::resolve_target(&part, &rel.target));
-            }
-        }
-    }
-    out
 }

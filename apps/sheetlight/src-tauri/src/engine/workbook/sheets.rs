@@ -173,9 +173,15 @@ impl WorkbookBackend {
             self.ic(b, |um| um.rename_sheet(new_index, &new_name))?;
         }
         let mut extra = self.extra(sheet).cloned().unwrap_or_default();
-        extra.original_index = None;
+        extra.is_copy = extra.original_index.is_some();
         for chart in &mut extra.charts {
-            chart.id = self.next_chart_id;
+            let old_id = std::mem::replace(&mut chart.id, self.next_chart_id);
+            for id in extra.file_charts.iter_mut().filter(|id| **id == old_id) {
+                *id = chart.id;
+            }
+            if extra.edited_charts.remove(&old_id) {
+                extra.edited_charts.insert(chart.id);
+            }
             self.next_chart_id += 1;
             chart.draft.sheet = id;
             chart.from_file = false;

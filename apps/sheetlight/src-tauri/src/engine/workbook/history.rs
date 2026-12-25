@@ -82,11 +82,18 @@ pub(crate) struct Step {
 pub(crate) struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// Some step was forgotten.
+    dropped: bool,
 }
 
 impl History {
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
+    }
+
+    /// Whether the document is as it was opened.
+    pub fn pristine(&self) -> bool {
+        self.undo.is_empty() && !self.dropped
     }
 
     pub fn can_redo(&self) -> bool {
@@ -164,6 +171,7 @@ impl WorkbookBackend {
                 // The IronCalc entries of the dropped step stay below ours and
                 // are never replayed.
                 self.history.undo.remove(0);
+                self.history.dropped = true;
             }
             self.history.redo.clear();
         }

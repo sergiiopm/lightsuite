@@ -333,7 +333,7 @@ fn xlsx_benches(filters: &[String]) -> Vec<Row> {
             target: "< 2000 ms (= open budget)",
             target_ms: Some(2000.0),
             median_ms: median(times),
-            detail: format!("IronCalc export + post_process + atomic write, {:.1} MB", std::fs::metadata(&target).unwrap().len() as f64 / 1e6),
+            detail: format!("edited cells patched into the original + atomic write, {:.1} MB", std::fs::metadata(&target).unwrap().len() as f64 / 1e6),
             peak_mb: mem::peak_mb(),
         });
     }

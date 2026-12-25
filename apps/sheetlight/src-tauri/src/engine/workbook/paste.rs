@@ -159,6 +159,17 @@ impl WorkbookBackend {
     ) -> EngineResult<()> {
         let (h, w) = (clip.height(), clip.width());
         let same_doc = clip.owner == self.token();
+        let adopted;
+        let clip = if same_doc {
+            clip
+        } else {
+            let mut cells = clip.cells.clone();
+            for cell in cells.iter_mut().flatten() {
+                crate::xlsx_package::patch::styles::adopt(&mut cell.style, &self.base_style);
+            }
+            adopted = Clip { cells, ..*clip };
+            &adopted
+        };
         let source_index = if same_doc { self.sheet_index(clip.sheet).ok() } else { None };
         let src_rect: Rect1 = (ic_row(clip.range.r0), ic_col(clip.range.c0), ic_row(clip.range.r1), ic_col(clip.range.c1));
         let fits = |r: u32, c: u32, hh: u32, ww: u32| r + hh <= MAX_ROWS && c + ww <= MAX_COLS;
@@ -277,7 +288,7 @@ impl WorkbookBackend {
                         for (j, cell) in line.iter().enumerate() {
                             let dst = (rect.0 + i as i32, rect.1 + j as i32);
                             let style = match &current {
-                                Some(cur) => cur.get(&dst).map(|c| c.style.clone()).unwrap_or_default(),
+                                Some(cur) => cur.get(&dst).map_or_else(|| self.base_style.clone(), |c| c.style.clone()),
                                 None => cell.style.clone(),
                             };
                             let (key, text) = match source_index {

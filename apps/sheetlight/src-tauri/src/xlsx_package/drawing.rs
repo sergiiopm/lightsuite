@@ -160,6 +160,22 @@ pub fn chart_anchor_xml(anchor: &ChartAnchor, rel_id: &str, shape_id: u32, name:
     )
 }
 
+/// The same anchor in another place, or `None` when it is not one over two cells.
+pub fn move_anchor_to(anchor: &str, to: &ChartAnchor) -> Option<String> {
+    let elems = xml::elements(anchor);
+    let root = xml::root(&elems).filter(|r| r.local() == "twoCellAnchor")?;
+    let mut out = anchor.to_string();
+    // Back to front, so that the spans stay valid.
+    for (name, point) in [("to", &to.to), ("from", &to.from)] {
+        let corner = xml::children(&elems, &root).find(|e| e.local() == name)?;
+        for (field, value) in [("rowOff", emu(point.dy)), ("row", i64::from(point.row)), ("colOff", emu(point.dx)), ("col", i64::from(point.col))] {
+            let e = xml::children(&elems, corner).find(|e| e.local() == field)?;
+            out.replace_range(e.open_end..e.close_start, &value.to_string());
+        }
+    }
+    Some(out)
+}
+
 pub fn empty_drawing_xml() -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<xdr:wsDr xmlns:xdr=\"{NS_XDR}\" xmlns:a=\"{NS_A}\" xmlns:r=\"{}\"></xdr:wsDr>",
@@ -231,5 +247,7 @@ mod tests {
         assert_eq!(anchors[0].chart.as_ref().unwrap().rel_id, "rId5");
         let back = chart_anchor(&drawing, &anchors[0]);
         assert_eq!(back, pos);
+        let other = ChartAnchor { from: AnchorPoint { row: 20, col: 0, dx: 0.0, dy: 1.0 }, to: AnchorPoint { row: 30, col: 5, dx: 2.0, dy: 0.0 } };
+        assert_eq!(move_anchor_to(&anchor, &other).unwrap(), chart_anchor_xml(&other, "rId5", 9, "Gráfico <1>"));
     }
 }

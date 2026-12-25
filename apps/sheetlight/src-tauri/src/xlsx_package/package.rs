@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
+use std::sync::Arc;
 
 use crate::engine::types::{EngineError, EngineErrorCode, EngineResult};
 
@@ -22,17 +23,35 @@ pub fn parse_error() -> EngineError {
     EngineError::new(EngineErrorCode::Parse, "El archivo no es un libro de Excel válido o está dañado.")
 }
 
-/// All entries of a zip package, in their original order.
+/// All entries of a zip package, in their original order. Entries nobody
+/// changes are written back exactly as they were compressed.
 #[derive(Debug, Default, Clone)]
 pub struct Package {
-    entries: Vec<(String, Vec<u8>)>,
+    entries: Vec<Entry>,
     index: HashMap<String, usize>,
+    source: Arc<Vec<u8>>,
+}
+
+#[derive(Debug, Clone)]
+struct Entry {
+    name: String,
+    data: Vec<u8>,
+    /// Position in `source` while the entry is as it was read.
+    raw: Option<usize>,
+}
+
+fn write_error<E>(_: E) -> EngineError {
+    EngineError::internal("No se pudo generar el archivo .xlsx.")
 }
 
 impl Package {
     pub fn read(bytes: &[u8]) -> EngineResult<Package> {
-        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| parse_error())?;
-        let mut package = Package::default();
+        Self::read_shared(Arc::new(bytes.to_vec()))
+    }
+
+    pub fn read_shared(bytes: Arc<Vec<u8>>) -> EngineResult<Package> {
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|_| parse_error())?;
+        let mut package = Package { source: bytes.clone(), ..Package::default() };
         let mut total: u64 = 0;
         for i in 0..archive.len() {
             let mut file = archive.by_index(i).map_err(|_| parse_error())?;
@@ -47,26 +66,49 @@ impl Package {
             let mut data = Vec::with_capacity(file.size().min(64 << 20) as usize);
             file.read_to_end(&mut data).map_err(|_| parse_error())?;
             package.set(&name, data);
+            if let Some(&at) = package.index.get(&name) {
+                package.entries[at].raw = Some(i);
+            }
         }
         Ok(package)
     }
 
     pub fn write(&self) -> EngineResult<Vec<u8>> {
-        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        let options = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        let fail = |_| EngineError::internal("No se pudo generar el archivo .xlsx.");
+        self.write_with(zip::CompressionMethod::Deflated)
+    }
+
+    /// Like `write`, without spending time compressing what changed.
+    pub fn write_stored(&self) -> EngineResult<Vec<u8>> {
+        self.write_with(zip::CompressionMethod::Stored)
+    }
+
+    fn write_with(&self, method: zip::CompressionMethod) -> EngineResult<Vec<u8>> {
+        let mut source = if self.entries.iter().any(|e| e.raw.is_some()) {
+            Some(zip::ZipArchive::new(Cursor::new(self.source.as_slice())).map_err(write_error)?)
+        } else {
+            None
+        };
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(self.source.len())));
+        let options = zip::write::FileOptions::default().compression_method(method);
         // `[Content_Types].xml` first, as Excel writes it.
-        let order = self.entries.iter().filter(|(n, _)| n == "[Content_Types].xml").chain(self.entries.iter().filter(|(n, _)| n != "[Content_Types].xml"));
-        for (name, data) in order {
-            zip.start_file(name.as_str(), options).map_err(fail)?;
-            zip.write_all(data).map_err(|_| EngineError::internal("No se pudo generar el archivo .xlsx."))?;
+        let (types, rest): (Vec<&Entry>, Vec<&Entry>) = self.entries.iter().partition(|e| e.name == CONTENT_TYPES);
+        for entry in types.into_iter().chain(rest) {
+            match (entry.raw, source.as_mut()) {
+                (Some(i), Some(archive)) => {
+                    let file = archive.by_index_raw(i).map_err(write_error)?;
+                    zip.raw_copy_file_rename(file, entry.name.as_str()).map_err(write_error)?;
+                }
+                _ => {
+                    zip.start_file(entry.name.as_str(), options.large_file(entry.data.len() as u64 > u64::from(u32::MAX) / 2)).map_err(write_error)?;
+                    zip.write_all(&entry.data).map_err(write_error)?;
+                }
+            }
         }
-        let cursor = zip.finish().map_err(fail)?;
-        Ok(cursor.into_inner())
+        Ok(zip.finish().map_err(write_error)?.into_inner())
     }
 
     pub fn get(&self, path: &str) -> Option<&[u8]> {
-        self.index.get(path).map(|&i| self.entries[i].1.as_slice())
+        self.index.get(path).map(|&i| self.entries[i].data.as_slice())
     }
 
     /// Part as text (lossy for invalid UTF-8; OOXML parts are UTF-8).
@@ -80,16 +122,45 @@ impl Package {
 
     pub fn set(&mut self, path: &str, data: Vec<u8>) {
         match self.index.get(path) {
-            Some(&i) => self.entries[i].1 = data,
+            Some(&i) => {
+                self.entries[i].data = data;
+                self.entries[i].raw = None;
+            }
             None => {
                 self.index.insert(path.to_string(), self.entries.len());
-                self.entries.push((path.to_string(), data));
+                self.entries.push(Entry { name: path.to_string(), data, raw: None });
+            }
+        }
+    }
+
+    pub fn set_text(&mut self, path: &str, text: String) {
+        self.set(path, text.into_bytes());
+    }
+
+    pub fn remove(&mut self, path: &str) {
+        if let Some(at) = self.index.remove(path) {
+            self.entries.remove(at);
+            for position in self.index.values_mut().filter(|p| **p > at) {
+                *position -= 1;
             }
         }
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.entries.iter().map(|(n, _)| n.as_str())
+        self.entries.iter().map(|e| e.name.as_str())
+    }
+
+    pub fn set_rels(&mut self, part: &str, rels: &[Rel]) {
+        let path = rels_path(part);
+        if rels.is_empty() {
+            self.remove(&path);
+        } else {
+            self.set_text(&path, write_rels(rels));
+        }
+    }
+
+    pub fn content_types(&self) -> ContentTypes {
+        self.text(CONTENT_TYPES).map(|t| ContentTypes::parse(&t)).unwrap_or_default()
     }
 
     /// Relationships of `part` (empty when it has none).
@@ -132,7 +203,8 @@ impl Package {
 pub fn decode_xml(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         let (text, _, _) = encoding_rs::UTF_16LE.decode(bytes);
-        return text.into_owned();
+        // It is written back as UTF-8.
+        return text.replacen("UTF-16", "UTF-8", 1).replacen("utf-16", "UTF-8", 1);
     }
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     String::from_utf8_lossy(bytes).into_owned()

@@ -24,7 +24,7 @@ pub struct CellAddress {
 }
 
 /// Inclusive, normalized range (r0 <= r1, c0 <= c1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CellRange {
     pub r0: u32,
     pub c0: u32,
