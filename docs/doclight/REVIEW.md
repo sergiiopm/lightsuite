@@ -122,8 +122,15 @@ mutated files caused no panic, so the risk is low. **Fix:** `panic = "unwind"` i
 18. **Pressing Alt+F4 several times** queues the same question as many times. Confirmed.
 19. **Extreme documents freeze the window**, and the other tabs with it: one paragraph of 1.6 million letters, in a file
     of 4 kB. Tables of 2,500 rows and paragraphs of 72,000 letters are fast.
+    **Answer:** much shorter, not gone. Commit bc12277, test `tests/layout/long.test.ts`. In the browser build, the longest stop
+    went from 2.7 s to 0.6 s when opening, and from about 2 s to 0.2 or 0.4 s for each key. Finding the pages now goes in slices. What is
+    left is Chromium laying out the paragraph again as one piece. It grows with the length and cannot be sliced.
 20. **Documents without fonts of their own** appear in the interface typeface, where Word uses Times New Roman, and the size box is empty. Confirmed.
+    **Answer:** fixed in 39db774, test "uses Word's own font and size" in `tests/editor/styles.test.ts`. Times New Roman 10 pt applies
+    on reading only, so saving adds nothing to the file.
 21. **The number of a footnote disappears** while the note is being written. Confirmed.
+    **Answer:** fixed in 6b339e2, test "a note that is being written" in `tests/layout/notes.test.ts`, with notes from a file, new ones
+    and those with their own mark. The number is drawn over the editor and is never text.
 22. **No automatic corrections:** straight quotes, `--`, `(c)`. Lists with `- ` and `1. ` do work.
 23. **The palette is literal:** "page number" gives "Section and page numbers" first, and "plantillas" and "administrar estilos" give nothing.
 24. **Contrast in the light theme:** 3.7 to 1 in the text of the empty outline, 4.1 in "Mixed styles" and in the "Ctrl K" hint. The dark theme passes.

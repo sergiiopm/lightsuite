@@ -64,6 +64,11 @@ In documents of 400 blocks or more, blocks far from the window and the caret are
 otherwise Chromium reads all the painted text on every frame for the input method. They come back before the
 caret reaches them.
 
+In a paragraph of hundreds of pages, looking for the place where each page starts is the slow part (`lineStart` in
+`measure.ts`). The search begins where the line should be, and after an edit, where it was. It goes in slices
+(`findCuts`) that only read. The spacers go in all together at the end, because each change makes the browser lay
+out the whole paragraph again.
+
 ## Use
 
 ```ts
@@ -146,6 +151,7 @@ the same time. `word.test.ts` needs `docx2json` and is skipped without it. The t
   columns, and tables keep their width.
 - What follows a section with levelled columns can be 8 pt lower than in Word (`22-columns-en`).
 - Rows are not cut inside columns.
+- The browser lays out a paragraph in one piece: with 1.6 million letters, 0.2 to 0.4 s for each key.
 - PAGE and NUMPAGES in the body keep the value of the file. `pageAt` gives the right one.
 - Endnotes at the end of a section with columns take the whole width. Word puts those of each column under it.
 - The last line of a justified paragraph has slightly tight spaces.

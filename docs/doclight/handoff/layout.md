@@ -1,11 +1,11 @@
 # Handoff: pagination layer
 
-State on 2026-12-25, fourth session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
+State on 2026-12-25, fifth session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
 How it works, API, figures and known gaps are in `apps/doclight/src/layout/README.md`.
 
 ## State
 
-150 of 150 tests pass (16 s). All 46 corpus documents break every page where Word does.
+156 of 156 tests pass (30 s on a busy PC). All 46 corpus documents break every page where Word does.
 
 | Asked for | Result |
 | --- | --- |
@@ -14,6 +14,7 @@ How it works, API, figures and known gaps are in `apps/doclight/src/layout/READM
 | Text at both sides of an object | Done, square and tight. |
 | Columns of different width | Done. `22-columns-en` has the same lines as Word. |
 | Numbers and places of notes | As in Word: restart by section or page, own marks, formats, endnotes after each section. |
+| One paragraph of 1.6 million letters | Pages found in slices. Longest stop 0.6 s, before 2.7. Finding 19 of `REVIEW.md`. |
 | Building the editor, 503 ms | 347 ms. The rest is not layout, see below. |
 | Picture over the table of contents, page 1 of `60-300-pages-en` | Word prints the same: the picture is inside that entry. The later breaks differed because of kerning, table borders and the space over footnotes. Fixed. |
 
@@ -26,8 +27,27 @@ Measured in Word 365 with files made for it:
   `document.ts` say that a section without its own takes them. It does not.
 - `beneathText` is ignored in the settings and works in the section. The model keeps it only in `Section.raw`, and
   the layout reads it there. A `position` in `Section.footnotes` would be cleaner.
-- `noteNumbers` in `features/merge/merge.ts` differs from Word in two points. It mixes in the numbering of the
-  settings, and a section that counts apart sets `before` to zero, while Word goes on counting its notes.
+
+## Splitting `engine.ts`
+
+Not done, on purpose. It has about 1,870 lines, and its parts share one state: `boxes`, `pages`, `tops` and the decoration set.
+Move one part at a time, in this order, each in a commit that changes no behavior, with the whole layout suite after it.
+
+1. `state.ts`: a `LayoutState` with boxes, pages, tops, sections and geometries, and the searches that only read it
+   (`boxAt`, `pagesOf`, `sectionOf`, `lastPageBefore`, `pageAtY`). Everything else receives it.
+2. `stage.ts`: the stage, zoom, scroller, visible range, current page and the blocks hidden far from the window.
+   It never changes boxes or pages, so it is the safest.
+3. `story-editing.ts`: opening headers, footers and notes, and their editors over the page.
+4. `note-marks.ts`: `countNotes`, `markNotes`, `renumber`, `noteInfo`.
+5. `break-spacers.ts`: `findCuts`, `applyBreaks`, `bands`, `fitColumn`, `overhang`. State in, wanted decorations out.
+6. `object-placement.ts`: `placeOnce`, `wrapBoth`, `placeFrame`, `floatTop`, `closeLines`.
+7. `sync.ts`: matching boxes with the document and the fast paths of typing. Last, because speed depends on it.
+   Run `perf.js` before and after.
+
+`engine.ts` keeps the order of the passes (`run`, `layoutFrom`, `finishPages`), the only `dispatch` and the public API: some
+500 lines. No part may dispatch or call another part. They return what they want, and the engine decides.
+Two places need care: `layoutPagesOnly` replaces `placeObjects` for a moment, better as a parameter, and
+`renumber` and `placeObjects` call `layoutFrom` again.
 
 ## For the editor and the shell
 
