@@ -33,12 +33,35 @@ Without that import they can go.
 - Tests: `tests/app` (Playwright and fixtures, no Tauri). Pictures `node tests/app/shots.ts <folder> [name]`,
   the worst
   realistic data `node tests/app/stress.ts <folder>`, typing `node tests/app/typing.ts`, size and start `node tests/app/start.ts` after a build.
-- Measured in headless Chromium: from the key to the frame p95 under 25 ms in 309 pages, blank page ready in
-  237 ms (median, without the start of the window), 1009 kB of code at start, 324 kB compressed.
+- Blank page ready in 237 ms (median, without the start of the window), 1009 kB of code at start, 324 kB compressed.
+- Panels follow the cursor (`src/shell/Panels.tsx`), so with a header or a note open they write there. Those of
+  `OVER_THE_DOCUMENT` in `src/shell/context.ts` always have the body.
+- `src/app/locked.ts` tells once for each visit to a locked control why nothing changes. `onEditEquation` runs `equation.edit`,
+  also in headers and notes.
+- The language follows `navigator.language` until one is chosen in the settings.
+
+## Typing latency
+`node tests/app/trace.ts <build> [<other build>]` splits a Chromium trace of each key, with outline, notes, word count
+and bar visible. 309 pages, 180 keys per place in 4 alternating runs, processor time in ms, computer between 15% and 100% load.
+
+| | Until paint, p50 / p95 before | After | Rest of the key, mean before | After |
+|---|---|---|---|---|
+| Body | 23.7 / 32.9 | 21.0 / 27.2 | 15.1 | 3.0 |
+| List | 22.5 / 37.5 | 21.4 / 27.7 | 14.7 | 3.7 |
+| Cell | 23.6 / 39.0 | 20.5 / 33.0 | 20.0 | 7.0 |
+
+- The target of 16 ms is not reached. `enabled` of `table.distribute` cost 3.3 ms per key in cells after the paint, and was
+  removed after this measurement.
+- What remains before the paint in the body is layout 5.5, `Editor::SyncSelection` 5.5, paint 4.9, scripts 4.9 and browser 0.9.
+  The first two happen inside `Selection.collapse`, called by prosemirror-view from `dispatchTransaction`. It forces the layout
+  of the page, and it costs the same at the start and at the end of the document.
+- `--bare` hides the interface. In the two places measured with a steady load, the start and the end of the document, the split
+  changes by less than 1 ms, so the rest belongs to the editor and the layout. The other places were too noisy to compare.
+- Any React commit with the focus in the text walks its whole DOM to save the selection, about 3.5 ms here. Nothing may render per key.
 
 ## Not checked
-Nothing here has run inside Tauri yet: window buttons, snap layouts, drag and drop, "Open with", printing, PDF,
-the clipboard permission and `appearance: base-select` in WebView2.
+Opening, editing, saving and a second instance work in the Windows app. Not tried there: window buttons, snap layouts, drag
+and drop, printing, PDF, the language on a Windows in Spanish, the clipboard permission and `appearance: base-select` in WebView2.
 
 ## Gaps
 - Backend: `reload(id)` to read again a file that changed outside, spelling suggestions of `ContextMenuRequested`
