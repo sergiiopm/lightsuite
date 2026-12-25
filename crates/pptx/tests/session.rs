@@ -326,7 +326,7 @@ fn animations_of_others_follow_their_paragraph() {
     let slides = all(&mut s);
     let kinds: Vec<Passing> = slides.iter().map(|v| v.reading.transition.kind).collect();
     assert_eq!(kinds, [Passing::Other, Passing::Other, Passing::Fade, Passing::None, Passing::Other, Passing::Other]);
-    assert_eq!(slides.iter().map(|v| v.reading.animated).collect::<Vec<_>>(), [true, true, false, false, false, false]);
+    assert_eq!(slides.iter().map(|v| v.reading.play.still).collect::<Vec<_>>(), [true, true, false, false, false, false]);
     let slide = slides[0].id;
     let was = ranges(&s);
     let last = was.iter().map(|r| r.1).max().unwrap();

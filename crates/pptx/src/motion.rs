@@ -68,11 +68,6 @@ pub(crate) fn transition(doc: &Doc) -> Transition {
     Transition { kind, dir, ms }
 }
 
-/// Whether something of the slide moves by itself or with a click.
-pub(crate) fn animated(doc: &Doc) -> bool {
-    doc.descendants(0).any(|n| doc.is_element(n) && doc.local(n) == "cTn" && doc.plain(n, "presetClass").is_some())
-}
-
 /// The paragraphs of each shape that some animation is about, as text. Only shapes with an animation are here.
 pub(crate) type Moving = BTreeMap<String, Vec<String>>;
 

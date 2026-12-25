@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { begin, ended, following, goTo, press, step, type Run } from "~/present/run";
+import { begin, ended, following, goTo, left, press, step, type Run } from "~/present/run";
 
 const five = (from: number | null = null, ...hidden: number[]) => begin([11, 12, 13, 14, 15], new Set(hidden), from);
 const keys = (run: Run, ...list: string[]) => list.reduce((now, key) => press(now, { key }) as Run, run);
@@ -57,5 +57,27 @@ describe("a presentation", () => {
     expect(press(five(), { key: "v" })).toBe("view");
     const run = five(13);
     expect(press(run, { key: "F5" })).toBe(run);
+  });
+});
+
+describe("the clicks of a slide", () => {
+  const run = begin([11, 12, 13], new Set(), null, new Map([[11, 2], [12, 1]]));
+  const where = ({ at, done, fresh }: Run) => [at, done, fresh];
+  it("come before the next slide, and going back undoes them", () => {
+    const list = [run];
+    for (let i = 0; i < 6; i++) list.push(step(list.at(-1)!, 1)!);
+    expect(list.map(({ at, done }) => [at, done])).toEqual([[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [2, 0], [3, 0]]);
+    let back = list.at(-1)!;
+    const seen = [];
+    for (let i = 0; i < 6; i++) seen.push(where(back = step(back, -1)!).slice(0, 2));
+    expect(seen).toEqual([[2, 0], [1, 1], [1, 0], [0, 2], [0, 1], [0, 0]]);
+    expect(step(back, -1)!.at).toBe(0);
+  });
+  it("start again when one goes to a slide by its number, and nothing begins by itself when one comes back", () => {
+    expect(where(keys(run, "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft"))).toEqual([0, 2, false]);
+    expect(where(keys(run, "ArrowRight", "2", "Enter"))).toEqual([1, 0, true]);
+    expect(where(keys(run, "ArrowRight", "Home"))).toEqual([0, 0, true]);
+    expect(left(run)).toBe(2);
+    expect(left(keys(run, "End"))).toBe(0);
   });
 });

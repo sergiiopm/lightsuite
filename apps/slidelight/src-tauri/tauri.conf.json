@@ -32,6 +32,7 @@
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob: http://slidelight-media.localhost",
+        "media-src": "http://slidelight-media.localhost",
         "font-src": "'self' data: http://slidelight-media.localhost",
         "connect-src": "'self' ipc: http://ipc.localhost",
         "base-uri": "'none'",

@@ -74,6 +74,8 @@ const parsed = async <T>(answer: Promise<unknown>): Promise<T> => {
 
 /** `objects`: slides with something that is not drawn, and its kinds. `slide` is one that cannot be drawn at all. */
 export interface Lacks { fonts: string[]; objects: [slide: number, kinds: string[]][] }
+/** `there`: it can be read, but only a player knows whether it plays. `away`: of the network or of the internet, and nobody looked. */
+export interface ReelAt extends Picked { slide: number; video: boolean; state: "there" | "type" | "missing" | "away"; url: string | null }
 export interface Screen { name: string; x: number; y: number; width: number; height: number; scale: number; primary: boolean }
 /** `own`: the one with this window. `audience`: the one with the slide alone, if there is. */
 export interface Screens { list: Screen[]; own: string; audience: string | null }
@@ -107,6 +109,8 @@ export const backend = {
   preview: (id: string, slide: number, edit: Edit) => call<string>("deck_preview", { id, slide, edit }),
   /** Goes through all the slides. */
   lacks: (id: string) => call<Lacks>("deck_lacks", { id }),
+  /** Its videos and sounds, looked for one by one. */
+  reels: (id: string) => call<ReelAt[]>("deck_reels", { id }),
   /** Keeps shapes of a slide, or pictures of the script by their lines, to be pasted in any deck. */
   copy: (id: string, key: string, { slide, shapes = [], lines = [] }: { slide?: number; shapes?: readonly Picked[]; lines?: readonly number[] }) => call<void>("deck_copy", { id, key, slide, shapes, lines }),
   /** Pictures copied elsewhere for lines that this script is about to have, as pairs of old and new. Answers the new ones there are. */

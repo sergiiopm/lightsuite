@@ -56,8 +56,30 @@ export interface SlideInfo {
   hidden: boolean;
   /** How it comes in. */
   transition: Transition;
+  /** What it does while it is presented. */
+  play?: Play;
+}
+/** Something that happens to some shapes, or to some paragraphs of them: the first one and the last one. */
+export interface Act {
+  shapes: Picked[];
+  paras?: [number, number];
+  /** Only the shape behind its text. */
+  back?: boolean;
+  what: "in" | "out" | "play" | "toggle" | "pause" | "stop";
+  look: "none" | "fade" | "wipe";
+  /** Side that a wipe starts from. */
+  dir: "l" | "r" | "u" | "d";
+  /** Milliseconds from the click, and how long it takes. */
+  delay: number; ms: number;
+}
+/** A video or a sound. `cut`: milliseconds that are left out at each end. */
+export interface Reel extends Picked { video: boolean; volume: number; muted: boolean; loops: boolean; cut: [number, number]; rewinds: boolean; hides: boolean }
+export interface Play {
+  start: Act[];
+  clicks: Act[][];
+  reels: Reel[];
   /** Something of it moves in PowerPoint, and here it is shown at once. */
-  animated: boolean;
+  still: boolean;
 }
 export interface Changed {
   order: number[];

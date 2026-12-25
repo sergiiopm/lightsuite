@@ -11,6 +11,7 @@ let surface: Surface | null = null;
 let begun: Promise<void> = Promise.resolve();
 line.onmessage = ({ data }: MessageEvent<ToAudience>) => {
   if (data.type === "next") void preload(data.html);
+  else if (data.type === "reel") surface?.toggle(data.reel);
   else if (data.type === "frame") void begun.then(() => surface?.show(data.frame));
   else {
     begun = prepare(data.styles).then(() => {
@@ -32,6 +33,7 @@ window.addEventListener("keydown", (event) => {
 });
 window.addEventListener("click", (event) => {
   const to = linkIn(event);
+  if (!to && surface?.press(event)) return;
   say(to ? { type: "link", to } : { type: "step", by: 1 });
 });
 window.addEventListener("contextmenu", (event) => {

@@ -6,6 +6,7 @@ import { ask, askAbout, dismiss, dismissTag, notify } from "@/app/messages";
 import { BackendError, backend, describeError, type OpenedDeck, type Recovery } from "./backend";
 import { takeDropped } from "~/looks/pictures";
 import { tellStill } from "~/present/motion";
+import { tellReels } from "~/present/reels";
 import { tellLacks } from "~/stage/lacks";
 import type { Deck } from "./deck";
 import { activate, activeDeck, addDeck, allDecks, decks, edited, getDeck, removeDeck } from "./session";
@@ -39,6 +40,7 @@ function show(file: OpenedDeck, title = file.name ? titleOf(file.name) : untitle
   }
   tellStill(deck);
   if (file.path || file.recovered) tellLacks(deck);
+  tellReels(deck);
   focus(deck);
   return deck;
 }

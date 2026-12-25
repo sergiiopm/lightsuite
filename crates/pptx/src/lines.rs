@@ -14,6 +14,7 @@ use crate::package::rels_path;
 use crate::para::{List, Para, Run};
 use crate::media::{self, Pic, Picture, Spot};
 use crate::motion::{self, Transition};
+use crate::play::Play;
 use crate::shapes::{self, placeholder};
 use crate::table;
 use crate::template::{self, Composition};
@@ -67,8 +68,9 @@ pub struct Reading {
     /// Passed over when presenting.
     pub hidden: bool,
     pub transition: Transition,
-    /// Has animations, which only PowerPoint plays.
-    pub animated: bool,
+    /// Its videos, its sounds and what moves with each click.
+    #[serde(skip_serializing_if = "Play::is_empty")]
+    pub play: Play,
 }
 
 /// How to arrange the text that is being written.
@@ -391,7 +393,7 @@ impl Deck {
             pictures,
             hidden: doc.root().and_then(|r| doc.plain(r, "show")).is_some_and(|v| v == "0" || v == "false"),
             transition: motion::transition(&doc),
-            animated: motion::animated(&doc),
+            play: self.play(slide, &doc),
         })
     }
 

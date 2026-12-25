@@ -18,6 +18,7 @@ mod error;
 mod leftover;
 mod media;
 mod output;
+mod reels;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/page.rs"]
 mod page;
@@ -185,6 +186,7 @@ pub fn run() {
             commands::deck_adopt,
             commands::slide_styles,
             commands::deck_lacks,
+            commands::deck_reels,
             commands::existing_files,
             commands::pick_open,
             commands::pick_save,

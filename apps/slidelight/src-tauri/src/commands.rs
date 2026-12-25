@@ -11,7 +11,7 @@ use tauri::{AppHandle, State, WebviewWindow};
 use crate::allowed::Allowed;
 use crate::dialogs::{self, Filter};
 use crate::disk;
-use crate::documents::{Lacks, Layouts, Opened, Recovery, Saved, Store};
+use crate::documents::{Lacks, Layouts, Opened, Recovery, ReelAt, Saved, Store};
 use crate::error::{Error, Result};
 use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
@@ -221,6 +221,13 @@ pub async fn slide_styles() -> Result<[String; 2]> {
 pub async fn deck_lacks(id: String, store: Documents<'_>) -> Result<Lacks> {
     let store = store.inner().clone();
     work(move || store.lacks(&id)).await
+}
+
+/// The videos and sounds of the deck, with whether each one can be reached.
+#[tauri::command]
+pub async fn deck_reels(id: String, store: Documents<'_>) -> Result<Vec<ReelAt>> {
+    let store = store.inner().clone();
+    work(move || store.reels(&id)).await
 }
 
 #[tauri::command]

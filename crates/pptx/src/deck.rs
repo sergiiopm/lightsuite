@@ -39,6 +39,8 @@ const SLIDE_IDS: std::ops::RangeInclusive<u32> = 256..=2_147_483_647;
 
 pub struct Deck {
     package: Package,
+    /// The file as it came, for what is read from it by pieces.
+    pub(crate) file: Arc<[u8]>,
     /// New or changed parts. `None` is a removed part.
     edits: BTreeMap<String, Option<Arc<[u8]>>>,
     pub(crate) main: String,
@@ -54,14 +56,15 @@ type KnownOrder = ([Edited; 2], Arc<Vec<(u32, String)>>);
 
 impl Deck {
     pub fn open(bytes: Vec<u8>) -> Result<Deck> {
-        let package = Package::read(Arc::from(bytes))?;
+        let file: Arc<[u8]> = bytes.into();
+        let package = Package::read(file.clone())?;
         let main = package
             .rels("")
             .iter()
             .find(|r| rel_kind(&r.rel_type) == "officeDocument" && !r.external)
             .map(|r| resolve_target("", &r.target))
             .ok_or_else(|| Error::MissingPart("presentation".into()))?;
-        let deck = Deck { package, edits: BTreeMap::new(), main, pictures: BTreeSet::new(), known_order: RefCell::new(None) };
+        let deck = Deck { package, file, edits: BTreeMap::new(), main, pictures: BTreeSet::new(), known_order: RefCell::new(None) };
         let text = deck.text(&deck.main)?;
         if parse(&deck.main, &text)?.root().is_none_or(|r| doc_local(&text, r) != "presentation") {
             return Err(Error::Invalid("not a presentation".into()));
