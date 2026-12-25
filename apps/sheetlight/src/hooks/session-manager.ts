@@ -1,4 +1,4 @@
-import { t } from "@/app/i18n";
+import { getLanguage, t } from "@/app/i18n";
 import {
   EngineError,
   type ApplyResult,
@@ -249,6 +249,31 @@ export class SessionManager {
     }
   }
 
+  /** Offers the changes that a previous run left unsaved. */
+  async recover(): Promise<void> {
+    const found = await this.engine.recoveries().catch(() => []);
+    if (!found.length) return;
+    const time = new Intl.DateTimeFormat(getLanguage(), { dateStyle: "short", timeStyle: "short" });
+    const names = found.map(({ path, savedAt }) => `${path ? `"${getFileName(path)}"` : t("msg.recoverNew")} (${time.format(savedAt)})`);
+    const choice = await this.ask({
+      title: t("dlg.recoverTitle"),
+      text: t("dlg.recoverText", { list: joinList(names) }),
+      choices: [{ id: "discard", label: t("dlg.discardRecovery"), danger: true }, { id: "recover", label: t("dlg.recover") }],
+    });
+    if (choice === "discard") await Promise.all(found.map(({ key }) => this.engine.discardRecovery(key).catch(() => undefined)));
+    if (choice !== "recover") return;
+    for (const { key, path } of found) {
+      const name = path ? getFileName(path) : t("msg.recoverNew");
+      try {
+        const info = await this.engine.openRecovery(key);
+        this.addSession(this.createSession(info, info.path ? { kind: "path", path: info.path } : { kind: "new" }), true);
+        if (path && !info.path) this.hooks.onInfo(t("msg.recoveredApart", { name }));
+      } catch (error) {
+        this.hooks.onError(t("msg.openFailedName", { name, error: errorMessage(error, "") }).trim());
+      }
+    }
+  }
+
   private openOptions(name: string, options?: OpenOptions): OpenOptions | undefined {
     if (options) return options;
     if (getFormatFromPath(name) !== "csv") return undefined;
@@ -414,6 +439,9 @@ export class SessionManager {
       return false;
     }
     this.allowWindowClose = true;
+    // Closing them removes the copies of what was not saved.
+    const closed = Promise.all(this.sessions.map((s) => this.engine.closeDocument(s.doc).catch(() => undefined)));
+    await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, ENGINE_PATIENCE))]);
     await this.hooks.destroyWindow?.();
     return true;
   }

@@ -8,7 +8,7 @@
  * `SHEETLIGHT_EXE` tests another build.
  */
 import assert from "node:assert/strict";
-import { cp, readFile, writeFile } from "node:fs/promises";
+import { cp, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pause, run, tauri, until, workbooks } from "./harness.mjs";
 
@@ -27,6 +27,40 @@ const tests = {
     const again = await start(file("Libro año.xlsx"));
     await again.opened("Libro año.xlsx");
     assert.equal(await again.read("K40"), "Peña 日本");
+  },
+
+  async "H1 what was not saved comes back after the app is killed"({ start, file, data }) {
+    await writeFile(file("ventas.csv"), "a;b\r\n1;2\r\n");
+    const app = await start(file("ventas.csv"));
+    await app.opened("ventas.csv");
+    await app.type("B2", "perdido");
+    const copies = path.join(data, "recovery");
+    await until(async () => (await readdir(copies)).length === 2, "no copy", 20);
+    await app.stop(true);
+    const again = await start();
+    await again.dialog.waitFor({ timeout: 20_000 });
+    assert.match(await again.dialog.textContent(), /ventas\.csv/);
+    await again.keys.press("Enter");
+    await again.opened("ventas.csv");
+    assert.equal(await again.dirty(), true);
+    assert.equal(await again.read("B2"), "perdido");
+    await again.save();
+    assert.equal(await text(file("ventas.csv")), "a;b\r\n1;perdido\r\n");
+    assert.deepEqual(await readdir(copies), []);
+    await again.close();
+    await again.ended();
+  },
+
+  async "H1 what the user discards when closing is not offered"({ start, file, data }) {
+    const app = await start();
+    await app.type("A1", "borrador");
+    const copies = path.join(data, "recovery");
+    await until(async () => (await readdir(copies)).length === 2, "no copy", 20);
+    await app.close();
+    await app.dialog.waitFor();
+    await app.dialog.locator("button.is-danger, button[data-variant=danger], button", { hasText: "No guardar" }).first().click();
+    await app.ended();
+    assert.deepEqual(await readdir(copies), []);
   },
 
   async "S1 a comma CSV is saved with commas"({ start, file }) {

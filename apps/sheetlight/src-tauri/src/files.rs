@@ -111,7 +111,7 @@ pub fn atomic_write_with(path: impl AsRef<Path>, fill: impl FnOnce(&mut std::fs:
 }
 
 /// What a file was like when it was read or written.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OnDisk {
     path: PathBuf,
     len: u64,

@@ -44,12 +44,22 @@ impl Default for Actor {
 
 impl Actor {
     pub fn start() -> Self {
+        Self::with(Engine::start)
+    }
+
+    /// Keeps copies of the unsaved documents in a folder.
+    pub fn start_with_recoveries(folder: &Path) -> Self {
+        let folder = folder.to_path_buf();
+        Self::with(move |sink| Engine::start_with_recoveries(sink, folder))
+    }
+
+    fn with(start: impl FnOnce(EventSink) -> Engine) -> Self {
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink: EventSink = {
             let events = events.clone();
             Arc::new(move |e| events.lock().unwrap().push(e))
         };
-        Self { engine: Engine::start(sink), events }
+        Self { engine: start(sink), events }
     }
 
     pub fn call<T: Send + 'static>(

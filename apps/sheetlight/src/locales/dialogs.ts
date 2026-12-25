@@ -20,6 +20,13 @@ const texts = {
   ],
   saveValues: ["Guardar solo los valores", "Save only the values"],
   saveExcel: ["Guardar como Excel", "Save as Excel"],
+  recoverTitle: ["Hay cambios sin guardar", "There are unsaved changes"],
+  recoverText: [
+    "Sheetlight se cerró sin guardar {list}. Si cancelas, se conservan para la próxima vez.",
+    "Sheetlight closed without saving {list}. If you cancel, they are kept for the next time.",
+  ],
+  recover: ["Recuperar", "Recover"],
+  discardRecovery: ["Descartar", "Discard"],
   incompleteTitle: ["Solo se ha abierto una parte", "Only part of it is open"],
   incompleteText: [
     "\"{name}\" no cabe entero en una hoja. Si se guardara encima, se perdería el resto. Guárdalo con otro nombre.",

@@ -21,6 +21,7 @@ import {
   type FunctionName,
   type OpenOptions,
   type RangeValues,
+  type Recovery,
   type SaveOptions,
   type SaveResult,
   type SelectionStats,
@@ -78,6 +79,18 @@ export class TauriEngine implements WorkbookEngine {
 
   closeDocument(doc: DocumentId): Promise<void> {
     return call("engine_close_document", { doc });
+  }
+
+  recoveries(): Promise<Recovery[]> {
+    return call("engine_recoveries");
+  }
+
+  openRecovery(key: string): Promise<DocumentInfo> {
+    return call("engine_open_recovery", { key });
+  }
+
+  discardRecovery(key: string): Promise<void> {
+    return call("engine_discard_recovery", { key });
   }
 
   getSheetInfo(doc: DocumentId, sheet: SheetId): Promise<SheetInfo> {

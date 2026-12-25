@@ -22,6 +22,7 @@ import {
   type FindQuery,
   type FunctionName,
   type RangeValues,
+  type Recovery,
   type SaveOptions,
   type SaveResult,
   type SelectionStats,
@@ -588,6 +589,16 @@ export class MemoryEngine implements WorkbookEngine {
     const html = `<table>${values.display.map((row) => `<tr>${row.map((v) => `<td>${v}</td>`).join("")}</tr>`).join("")}</table>`;
     return { clipId: 1, text, html };
   }
+
+  async recoveries(): Promise<Recovery[]> {
+    return [];
+  }
+
+  async openRecovery(): Promise<DocumentInfo> {
+    throw new EngineError("notFound", "");
+  }
+
+  async discardRecovery(): Promise<void> {}
 
   async listFunctions(): Promise<FunctionName[]> {
     return ["SUM", "AVERAGE", "COUNT", "COUNTA", "MIN", "MAX", "IF", "VLOOKUP", "XLOOKUP", "SUMIF", "SUMIFS", "ROUND", "TODAY"].map((name) => ({ name }));

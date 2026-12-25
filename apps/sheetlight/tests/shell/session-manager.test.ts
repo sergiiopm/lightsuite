@@ -238,6 +238,28 @@ describe("SessionManager: dirty state, save and close", () => {
     expect(manager.pending.get()).toEqual({ sessionId: session.id, closeWindow: false });
   });
 
+  it("offers what a previous run left unsaved, and opens it unsaved", async () => {
+    const { manager, engine } = await setup();
+    const left = [{ key: "a", path: "C:\\ventas.csv", savedAt: 0 }, { key: "b", path: null, savedAt: 0 }];
+    const discarded: string[] = [];
+    engine.recoveries = async () => left;
+    engine.discardRecovery = async (key?: string) => void discarded.push(key!);
+    engine.openRecovery = async () => ({ ...(await engine.newDocument()), dirty: true });
+    const answer = async (choice: string | null) => {
+      const done = manager.recover();
+      await vi.waitFor(() => expect(manager.question.get()).not.toBeNull());
+      expect(manager.question.get()!.text).toContain("ventas.csv");
+      manager.question.get()!.answer(choice);
+      await done;
+    };
+    await answer(null);
+    expect([manager.sessions.length, discarded]).toEqual([1, []]);
+    await answer("recover");
+    expect(manager.sessions.map((s) => s.info.dirty)).toEqual([true, true]);
+    await answer("discard");
+    expect(discarded).toEqual(["a", "b"]);
+  });
+
   it("closes the window directly when nothing is dirty", async () => {
     const { manager, hooks } = await setup();
     expect(await manager.requestCloseWindow()).toBe(true);

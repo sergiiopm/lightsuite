@@ -37,6 +37,8 @@ const texts = {
   saveFailed: ["No se pudo guardar el libro.", "The workbook could not be saved."],
   saveFailedName: ["No se pudo guardar \"{name}\". {error}", "\"{name}\" could not be saved. {error}"],
   csvValues: ["Los valores de la hoja \"{sheet}\" están en \"{name}\". El libro sigue abierto con sus cambios sin guardar.", "The values of the sheet \"{sheet}\" are in \"{name}\". The workbook is still open with its changes not saved."],
+  recoverNew: ["un libro nuevo", "a new workbook"],
+  recoveredApart: ["Los cambios de \"{name}\" están en un libro nuevo. Su archivo sigue como estaba.", "The changes of \"{name}\" are in a new workbook. Its file is as it was."],
   savedLost: ["\"{name}\" se ha guardado, pero se han perdido {list}.", "\"{name}\" was saved, but these were lost: {list}."],
   filterSheets: ["Hojas de cálculo", "Spreadsheets"],
   filterXlsx: ["Libro de Excel", "Excel workbook"],

@@ -331,7 +331,7 @@ fn the_whole_file_decides_the_decimal_and_the_encoding() {
     let mut bytes = text.replace("0.5", "0,5").into_bytes();
     bytes.extend_from_slice(b"a\xf1o;1\n");
     let path = temp_file("late.csv", &bytes);
-    let (backend, first) = open(path.to_str().unwrap(), &CsvOptions::default(), 9, Arc::new(|_| {})).unwrap();
+    let (backend, first) = open(path.to_str().unwrap(), &CsvOptions::default(), None, 9, Arc::new(|_| {})).unwrap();
     assert_eq!(first.encoding.as_deref(), Some("utf-8"));
     let mut out = Vec::new();
     backend.write_csv(1, &mut out, &CsvOptions::default()).unwrap();
@@ -350,7 +350,7 @@ fn opens_files_in_other_encodings_and_reports_progress() {
 
     // Windows-1252 with ';'.
     let path = temp_file("ansi.csv", b"a\xf1o;importe\n2025;1,5\n");
-    let (backend, opts) = open(path.to_str().unwrap(), &CsvOptions::default(), 7, sink.clone()).unwrap();
+    let (backend, opts) = open(path.to_str().unwrap(), &CsvOptions::default(), None, 7, sink.clone()).unwrap();
     assert_eq!(opts.encoding.as_deref(), Some("windows-1252"));
     assert_eq!(opts.delimiter.as_deref(), Some(";"));
     while backend.loading() {
@@ -367,7 +367,7 @@ fn opens_files_in_other_encodings_and_reports_progress() {
         bytes.extend_from_slice(&unit.to_le_bytes());
     }
     let path = temp_file("utf16.csv", &bytes);
-    let (backend, opts) = open(path.to_str().unwrap(), &CsvOptions::default(), 8, sink).unwrap();
+    let (backend, opts) = open(path.to_str().unwrap(), &CsvOptions::default(), None, 8, sink).unwrap();
     assert_eq!(opts.encoding.as_deref(), Some("utf-16le"));
     assert_eq!(opts.delimiter.as_deref(), Some("\t"));
     while backend.loading() {

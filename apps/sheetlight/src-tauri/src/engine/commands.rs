@@ -14,14 +14,16 @@ use tauri::{AppHandle, Emitter, State};
 
 use super::actor::{function_names, Engine};
 use super::backend::EventSink;
+use super::recovery::Recovery;
 use super::types::*;
 
 /// Starts the engine thread; its events go to the webview as `engine://event`.
-pub fn start_engine(app: AppHandle) -> Engine {
+/// `recovery` is the folder for the copies of the unsaved documents.
+pub fn start_engine(app: AppHandle, recovery: std::path::PathBuf) -> Engine {
     let sink: EventSink = Arc::new(move |event: EngineEvent| {
         let _ = app.emit(ENGINE_EVENT, event);
     });
-    Engine::start(sink)
+    Engine::start_with_recoveries(sink, recovery)
 }
 
 #[tauri::command]
@@ -61,6 +63,21 @@ pub async fn engine_close_document(engine: State<'_, Engine>, doc: DocumentId) -
             Ok(())
         })
         .await
+}
+
+#[tauri::command]
+pub async fn engine_recoveries(engine: State<'_, Engine>) -> EngineResult<Vec<Recovery>> {
+    engine.call(|s| Ok(s.recoveries())).await
+}
+
+#[tauri::command]
+pub async fn engine_open_recovery(engine: State<'_, Engine>, key: String) -> EngineResult<DocumentInfo> {
+    engine.call(move |s| s.open_recovery(&key)).await
+}
+
+#[tauri::command]
+pub async fn engine_discard_recovery(engine: State<'_, Engine>, key: String) -> EngineResult<()> {
+    engine.call(move |s| s.discard_recovery(&key)).await
 }
 
 #[tauri::command]

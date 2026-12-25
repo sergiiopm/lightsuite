@@ -628,6 +628,15 @@ export interface FunctionName {
   readonly name: string;
 }
 
+/** Changes that were not saved when the app ended. */
+export interface Recovery {
+  readonly key: string;
+  /** `null` for a workbook that was never saved. */
+  readonly path: string | null;
+  /** Milliseconds since 1970. */
+  readonly savedAt: number;
+}
+
 export interface WorkbookEngine {
   // documents
   newDocument(): Promise<DocumentInfo>;
@@ -637,6 +646,11 @@ export interface WorkbookEngine {
   getDocumentInfo(doc: DocumentId): Promise<DocumentInfo>;
   saveDocument(doc: DocumentId, path: string, options: SaveOptions): Promise<SaveResult>;
   closeDocument(doc: DocumentId): Promise<void>;
+  /** The newest first. */
+  recoveries(): Promise<Recovery[]>;
+  /** The document is open and unsaved. Without a path when it cannot take the place of its file. */
+  openRecovery(key: string): Promise<DocumentInfo>;
+  discardRecovery(key: string): Promise<void>;
 
   // grid data
   getSheetInfo(doc: DocumentId, sheet: SheetId): Promise<SheetInfo>;

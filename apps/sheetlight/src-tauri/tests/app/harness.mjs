@@ -76,13 +76,14 @@ export async function place(exe) {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     await page.waitForSelector("[data-grid-host] canvas", { timeout: 20_000 });
-    /** Kills the app, as a crash or a power cut would. */
+    /** Kills the app, as a crash or a power cut would. `at once` does not wait for WebView2. */
     let stopped = false;
-    const stop = async () => {
+    const stop = async (atOnce) => {
       if (stopped) return;
       stopped = true;
       host.stdin.end();
       await exited;
+      if (atOnce) return;
       await browser.close().catch(() => {});
       const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
       await until(free, "WebView2 did not end");

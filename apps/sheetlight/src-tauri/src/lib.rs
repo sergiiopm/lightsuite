@@ -13,6 +13,28 @@ mod files;
 #[cfg(windows)]
 #[path = "../../../doclight/src-tauri/src/snap.rs"]
 mod snap;
+#[cfg(windows)]
+#[path = "../../../doclight/src-tauri/src/leftover.rs"]
+mod leftover;
+/// What the tests of `leftover` take from Doclight.
+#[cfg(all(test, windows))]
+mod disk {
+    pub mod tests {
+        pub struct Folder(pub std::path::PathBuf);
+        impl Folder {
+            pub fn new() -> Self {
+                let folder = std::env::temp_dir().join(format!("sheetlight-leftover-{}", std::process::id()));
+                std::fs::create_dir_all(&folder).unwrap();
+                Self(folder)
+            }
+        }
+        impl Drop for Folder {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+    }
+}
 #[allow(dead_code)]
 #[doc(hidden)]
 pub mod xlsx_package;
@@ -113,7 +135,10 @@ pub fn run() {
             app.manage(LaunchState {
                 paths: Mutex::new(workbook_paths_from_args(&args)),
             });
-            app.manage(engine::commands::start_engine(app.handle().clone()));
+            let data = own.clone().map_or_else(|| app.path().app_local_data_dir(), Ok)?;
+            app.manage(engine::commands::start_engine(app.handle().clone(), data.join("recovery")));
+            #[cfg(windows)]
+            leftover::clear(&data);
             let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
             let mut window = WebviewWindowBuilder::from_config(app.handle(), config)?;
             if let Some(folder) = own {
@@ -139,6 +164,9 @@ pub fn run() {
             engine::commands::engine_get_document_info,
             engine::commands::engine_save_document,
             engine::commands::engine_close_document,
+            engine::commands::engine_recoveries,
+            engine::commands::engine_open_recovery,
+            engine::commands::engine_discard_recovery,
             engine::commands::engine_get_sheet_info,
             engine::commands::engine_fetch_blocks,
             engine::commands::engine_get_styles,
