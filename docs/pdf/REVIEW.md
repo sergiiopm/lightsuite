@@ -100,3 +100,39 @@ boxes that no field owns.
 - Speed: the PC was shared, so none of their times was confirmed or denied. The 225,000 lines of `pdfium-render`. That no text comes from `Windows.Data.Pdf`.
 - XFA was seen only in files of the original set. No office scanner file, Chinese form or InDesign file is among the 70. Two encrypted files were refused by the spike and the judge alike, because I had no password.
 - The full run on the 94 files, the 9,000 damaged copies and the 142 results of veraPDF were not repeated.
+
+## Answers
+
+Each attack was repeated first, to see it fail, and is now a test in `crates/pdf/tests/review.rs`, `tests/child.rs` or the self test
+of the judge.
+
+| # | What was done | Commit |
+|---|---|---|
+| 1 | Fixed. References in the filters are resolved on opening, and a picture whose decoded length is not exactly the expected one stays as it is | `ae37e5b` |
+| 2 | Fixed. Names are compared decoded, and the attachments are counted before and after. If the count is wrong, there is no result | `8756c83` |
+| 3 | Fixed. Explicit list of handles and a document to read only. The mapping also needed an empty access list, because the child could widen its own handle. The attack is an automatic test | `00a295b` |
+| 4 | Fixed. Places to sign that are empty stay | `8756c83` |
+| 5 | Fixed. Code and text are returned, the code is saved and the text drawn. List boxes are drawn whole, with the chosen option marked | `82ec32a` |
+| 6 | Fixed. Every walk of a tree has a limit of depth and visits each node once. The fuzzer builds deep trees, loops and shared nodes, and with them found one more, a reading of fields that never ended | `8756c83`, `886241c`, `f24ef2f` |
+| 7 | Fixed. Budgets for the whole file with a clear error, and writing in a process apart with a memory limit | `00a295b` |
+| 8 | Fixed. The self test has 45 cases, with the 12 that were missed among them. The false alarms are gone, and it checks that the results untouched give none. A fault of the judge itself now counts as wrong, because one had made it skip 14 files in silence | `f24ef2f`, `2132f05` |
+| 9 | Fixed, as 2 | `8756c83` |
+| 10 | Fixed. Places by number become references on opening | `8756c83` |
+| 11 | Announced. Doing `AFNumber`, `AFDate` and `AFSpecial` is left for the app, and `PDF.md` says so | `82ec32a` |
+| 12 | Fixed. `FieldMDP` and the lock of a signature are read, and filling in those fields is refused | `82ec32a` |
+| 13 | Fixed. A picture that fills its page keeps 200 dpi at medium | `ded71af` |
+| 14 | Fixed. One ratio for each direction, and grays made of dots keep all of them | `ded71af` |
+| 15 | Fixed. Those JPEG are left alone, and it says so | `ded71af` |
+| 16 | Fixed. A file with an encryption filter of its own is refused | `00a295b` |
+| 17 | Fixed. The portfolio view goes and it says so | `8756c83` |
+| 18 | Fixed. Own encoder, written from the standard without looking at that crate, which is no longer used. At most 0.8 % larger, usually under 0.3 % | `7f575b1` |
+| 19 | Fixed. The language goes to the tags of that file, or it says that it is lost | `8756c83`, `886241c` |
+| 20 | Fixed. Tags of a page that is gone go with it | `8756c83` |
+| 21 | Fixed. Popups and replies of a repeated page point to their own copies | `8756c83` |
+| 22 | Fixed. 30,000 equal names take under two seconds | `8756c83` |
+| 23 | Fixed. The scan is now a gray page with text and a stamp, and `PDF.md` has the new figures | `f24ef2f` |
+| 24 | Fixed. `crash-child` uses `PDFQA_WORK`. The stray file is out | `00a295b`, `2fcc750` |
+| 25 | Fixed. `THIRD-PARTY-NOTICES.txt` in `crates/pdf`, written by `python -m pdfqa.notices`. The app has to add it to its own | `0a59dce` |
+
+The two remarks on the comparison are in `PDF.md`. Of the suspicions, the clipboard is noted there as not tried. Scripts that name a field by
+its old name stay as they are after a clash, and that is not said yet.
