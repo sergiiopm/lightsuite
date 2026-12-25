@@ -30,7 +30,7 @@ your files.
 - **Not drawn yet**: charts, SmartArt, embedded objects and other drawings.
   They stay in the file, and Doclight warns before it prints or makes a PDF
 - **Not tested**: installing, updating and uninstalling, "Open with", printing
-  on paper, network and cloud folders, and screen readers
+  on paper, network and cloud folders, a full disk, and screen readers
 
 What it is made of:
 
