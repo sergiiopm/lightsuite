@@ -47,24 +47,34 @@ beforeEach(async () => {
 }, 30_000);
 
 describe("links and references", () => {
-  it("links a word, points it to a heading and removes the link", async () => {
+  const link = () => f.page.evaluate(() => window.h.core.getContext(window.h.editor.state).link);
+  /** Waits for it, because the panel may still be on its way. */
+  const linked = (to: "href" | "anchor") => f.page.waitForFunction((key) => window.h.core.getContext(window.h.editor.state).link?.[key], to);
+
+  it("links a word with what is typed right after the shortcut", async () => {
     await f.page.evaluate(() => window.h.select("ventas"));
+    await press("Control+Shift+k");
+    await type("ejemplo.com/a");
+    await press("Enter");
+    await linked("href");
+    expect(await link()).toMatchObject({ href: "https://ejemplo.com/a" });
+    expect(await text()).toContain("Las ventas crecen");
+    expect(await f.page.evaluate(() => window.h.editor.view.hasFocus())).toBe(true);
+    expect(f.errors).toEqual([]);
+  });
+
+  it("points a link to a heading and removes it", async () => {
+    await f.page.evaluate(() => { window.h.select("ventas"); window.h.core.run(window.h.editor, window.h.core.setLink({ href: "https://ejemplo.com/a" })); });
     await press("Control+Shift+k");
     await f.page.locator(".fx-link input:focus").waitFor();
     await f.shot("link");
-    await type("ejemplo.com/a");
-    await press("Enter");
-    const link = () => f.page.evaluate(() => window.h.core.getContext(window.h.editor.state).link);
-    await expect.poll(link).toMatchObject({ href: "https://ejemplo.com/a" });
-    expect(await f.page.evaluate(() => window.h.editor.view.hasFocus())).toBe(true);
-    await press("Control+Shift+k");
-    await f.page.locator(".fx-link input:focus").waitFor();
     await press("Control+a");
     await type("concl");
     await press("ArrowDown");
     await press("Enter");
     await button("Guardar").click();
-    await expect.poll(async () => (await link())?.anchor).toMatch(/^_Ref\d+$/);
+    await linked("anchor");
+    expect((await link())?.anchor).toMatch(/^_Ref\d+$/);
     await undo();
     expect((await link())?.href).toBe("https://ejemplo.com/a");
     await f.page.evaluate(() => void window.h.core.run(window.h.editor, window.h.core.removeLink));
