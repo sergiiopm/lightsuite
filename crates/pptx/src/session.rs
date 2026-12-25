@@ -8,9 +8,11 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::deck::Deck;
+use crate::compose::{LayoutView, Theme, LOOKS};
+use crate::deck::{parse, Deck};
 use crate::error::{Error, Result};
 use crate::lines::{guess, Arrange, Compositions, Line, Old, Reading};
+use crate::media::{Media, Pic};
 use crate::package::rels_path;
 use crate::para::Run;
 use crate::shapes::ShapeKey;
@@ -45,6 +47,26 @@ pub enum Edit {
     Order { order: Vec<u32> },
     Duplicate { slide: u32, copy: u32 },
     Delete { slide: u32 },
+    /// A picture from [`Session::stash`]. In a script it is one more line, after another one.
+    Picture {
+        slide: u32,
+        line: u32,
+        #[serde(default)]
+        after: Option<u32>,
+        media: u64,
+        name: String,
+        alt: String,
+    },
+    /// Another picture in the same frame.
+    Replace { slide: u32, id: u32, nth: usize, media: u64, name: String, alt: String },
+    /// Fractions cut from left, top, right and bottom.
+    Crop { slide: u32, id: u32, nth: usize, crop: [f64; 4] },
+    /// What a shape says to who does not see it.
+    Alt { slide: u32, id: u32, nth: usize, text: String },
+    /// A slide with the places of a layout of the deck.
+    Insert { slide: u32, layout: String, after: u32 },
+    Layout { slide: u32, layout: String },
+    Theme { theme: Theme },
 }
 
 /// A text measured by the page.
@@ -92,6 +114,8 @@ struct State {
     auto: BTreeSet<u32>,
     unfit: BTreeSet<u32>,
     revision: u64,
+    /// Layouts that are compositions.
+    known: Arc<Compositions>,
 }
 
 type Edits = BTreeMap<String, Option<Arc<[u8]>>>;
@@ -107,7 +131,6 @@ pub struct Session {
     /// Everything of the state but the edits, which live in the deck.
     state: State,
     scripted: bool,
-    known: Compositions,
     lang: String,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
@@ -115,6 +138,9 @@ pub struct Session {
     counter: u64,
     next_line: u32,
     saved: u64,
+    stash: BTreeMap<u64, Media>,
+    /// Pictures that left the script, by their line: pasting brings them back.
+    kept: HashMap<u32, Pic>,
 }
 
 impl Session {
@@ -122,7 +148,7 @@ impl Session {
         let mut s = Session::open(template::new_deck(lang)?)?;
         s.lang = lang.to_string();
         let (id, part) = s.deck.slide_ids()?.into_iter().next().ok_or(Error::Invalid("no slide".into()))?;
-        s.deck.write_lines(id, &part, &[], &[], &HashMap::new(), Arrange::Guess { first: true }, &s.known, lang)?;
+        s.deck.write_lines(id, &part, &[], &[], &HashMap::new(), Arrange::Guess { first: true }, &mut s.state.known, lang)?;
         s.state.auto.insert(id);
         Ok(s)
     }
@@ -134,9 +160,8 @@ impl Session {
         let lang = deck.language();
         let mut s = Session {
             deck,
-            state: State::default(),
+            state: State { known: Arc::new(known), ..State::default() },
             scripted,
-            known,
             lang,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -144,12 +169,14 @@ impl Session {
             counter: 0,
             next_line: 0,
             saved: 0,
+            stash: BTreeMap::new(),
+            kept: HashMap::new(),
         };
         for (i, (id, part)) in s.deck.slide_ids()?.into_iter().enumerate() {
             let Ok(read) = s.deck.reading(&part, &[], &mut s.next_line) else { continue };
             s.state.lines.insert(id, read.lines.iter().map(|l| l.id).collect());
             // Not written anywhere: a slide arranged as its text asks goes on doing so.
-            if s.scripted && !read.by_hand && read.composition == Some(guess(&read.lines, i == 0)) {
+            if s.scripted && !read.by_hand && read.composition == Some(guess(&read.title, &read.lines, i == 0)) {
                 s.state.auto.insert(id);
             }
         }
@@ -227,9 +254,22 @@ impl Session {
         let parts: BTreeSet<&String> =
             before.keys().chain(now.keys()).filter(|k| !same(before.get(*k), now.get(*k))).collect();
         let notes = parts.iter().any(|p| p.contains("notesSlide"));
+        // The theme, a master or a layout is part of every slide on it.
+        let above: Vec<&String> =
+            parts.iter().filter(|p| ["theme/", "slideMasters/", "slideLayouts/", "tableStyles"].iter().any(|d| p.contains(d))).copied().collect();
+        let mut chains: HashMap<String, bool> = HashMap::new();
         let mut out = Vec::new();
         for (id, part) in self.deck.slide_ids()? {
-            let own = parts.contains(&part) || parts.contains(&rels_path(&part));
+            let mut own = parts.contains(&part) || parts.contains(&rels_path(&part));
+            if !own && !above.is_empty() {
+                let layout = self.deck.related(&part, "slideLayout").unwrap_or_default();
+                own = *chains.entry(layout.clone()).or_insert_with(|| {
+                    let master = self.deck.related(&layout, "slideMaster").unwrap_or_default();
+                    let theme = self.deck.related(&master, "theme").unwrap_or_default();
+                    // A layout more in the list of the master does not change how the others look.
+                    above.iter().any(|p| **p == layout || **p == theme || (**p == master && !self.only_lists(before, p)))
+                });
+            }
             if own || (notes && self.deck.related(&part, "notesSlide").is_some_and(|n| parts.contains(&n))) {
                 out.push((id, part));
             }
@@ -330,8 +370,17 @@ impl Session {
     pub fn previews(&mut self, slide: u32, base: &str) -> Result<Vec<(Composition, String)>> {
         let old = self.snapshot();
         let mut out = Vec::new();
+        let read = self.deck.reading(&self.part(slide)?, &[], &mut self.next_line.clone())?;
+        let tabs = read.lines.iter().any(|l| l.text().contains('\t'));
+        let pictures = read.lines.iter().filter(|l| l.picture.is_some()).count();
         for c in Composition::ALL {
-            if !self.known.iter().any(|k| k.0 == c) {
+            // Those that have something to arrange.
+            let applies = match c {
+                Composition::Photo => pictures == 1,
+                Composition::Table => tabs,
+                _ => true,
+            };
+            if !applies && read.composition != Some(c) {
                 continue;
             }
             let drawn = self.compose(slide, Some(c)).and_then(|()| self.render(slide, base));
@@ -370,12 +419,177 @@ impl Session {
                 }
                 Ok(())
             }
+            Edit::Picture { slide, line, after, media, name, alt } => self.picture(slide, line, after, media, &name, &alt),
+            Edit::Replace { slide, id, nth, media, name, alt } => {
+                let (index, media) = (self.index(slide)?, self.stashed(media)?);
+                self.deck.replace_picture(index, ShapeKey { id, nth }, &media, &name, &alt)
+            }
+            Edit::Crop { slide, id, nth, crop } => {
+                let index = self.index(slide)?;
+                self.deck.set_picture_crop(index, ShapeKey { id, nth }, crop)
+            }
+            Edit::Alt { slide, id, nth, text } => {
+                let index = self.index(slide)?;
+                self.deck.set_alt(index, ShapeKey { id, nth }, &text)
+            }
+            Edit::Insert { slide, layout, after } => {
+                if self.scripted {
+                    return Err(Error::Invalid("slides of a script are written in it".into()));
+                }
+                self.deck.insert_from_layout(slide, &layout, after)
+            }
+            Edit::Layout { slide, layout } => {
+                if self.scripted {
+                    return Err(Error::Invalid("slides of a script have compositions".into()));
+                }
+                self.deck.change_layout(self.index(slide)?, &layout)?;
+                self.state.lines.remove(&slide);
+                self.state.unfit.insert(slide);
+                Ok(())
+            }
+            Edit::Theme { theme } => {
+                let fonts = self.deck.theme()?.fonts;
+                self.deck.set_theme(&theme)?;
+                if fonts != theme.fonts {
+                    // Every text has other widths now.
+                    let all: Vec<u32> = self.deck.slide_ids()?.into_iter().map(|s| s.0).collect();
+                    self.state.unfit.extend(all);
+                }
+                Ok(())
+            }
             Edit::Delete { slide } => {
                 self.deck.delete_slide(self.index(slide)?)?;
                 self.forget(slide);
                 Ok(())
             }
         }
+    }
+
+    /// Whether a master only has other layouts in its list than it had.
+    fn only_lists(&self, before: &Edits, part: &str) -> bool {
+        let without = |text: &str| -> Option<String> {
+            let doc = parse(part, text).ok()?;
+            let list = crate::deck::child(&doc, doc.root()?, "sldLayoutIdLst")?;
+            let mut patch = crate::xml::Patch::new(&doc);
+            patch.remove(list);
+            Some(patch.finish())
+        };
+        let old = match before.get(part) {
+            Some(Some(d)) => String::from_utf8(d.to_vec()).ok(),
+            _ => self.deck.original(part),
+        };
+        let now = self.deck.text(part).ok();
+        matches!((old, now), (Some(a), Some(b)) if without(&a).is_some() && without(&a) == without(&b))
+    }
+
+    /// Keeps the bytes of a picture until an edit puts it on a slide. The page has them ready before.
+    pub fn stash(&mut self, media: Media) -> u64 {
+        self.counter += 1;
+        self.stash.insert(self.counter, media);
+        // Only the last few: what is on a slide is in the package.
+        while self.stash.len() > 24 {
+            self.stash.pop_first();
+        }
+        self.counter
+    }
+
+    fn stashed(&self, key: u64) -> Result<Media> {
+        self.stash.get(&key).cloned().ok_or_else(|| Error::Invalid("that picture has not arrived".into()))
+    }
+
+    pub fn theme(&self) -> Result<Theme> {
+        self.deck.theme()
+    }
+
+    /// The slide drawn with the colors and fonts of each look.
+    pub fn looks(&mut self, slide: u32, base: &str) -> Result<Vec<(&'static str, Theme, String)>> {
+        let old = self.snapshot();
+        let mut out = Vec::new();
+        for look in &LOOKS {
+            let theme = Theme { colors: look.colors.map(String::from).to_vec(), fonts: look.fonts.map(String::from) };
+            let drawn = self.deck.set_theme(&theme).and_then(|()| self.render(slide, base));
+            self.restore(old.clone());
+            out.push((look.id, theme, drawn?));
+        }
+        Ok(out)
+    }
+
+    /// The layouts of the deck drawn: empty, or with what a slide has. The last one says which it has.
+    pub fn layouts(&mut self, slide: u32, with: bool, base: &str) -> Result<(Vec<(LayoutView, String)>, Option<String>)> {
+        let old = self.snapshot();
+        let index = self.index(slide)?;
+        let now = self.deck.related(&self.part(slide)?, "slideLayout");
+        let mut out = Vec::new();
+        for l in self.deck.layouts() {
+            let drawn = if with {
+                self.deck.change_layout(index, &l.part).and_then(|()| self.render(slide, base))
+            } else {
+                let id = (256..).find(|i| self.index(*i).is_err()).unwrap_or(u32::MAX);
+                self.deck.insert_from_layout(id, &l.part, slide).and_then(|()| self.render(id, base))
+            };
+            self.restore(old.clone());
+            // One that cannot be drawn is not offered.
+            out.extend(drawn.ok().map(|d| (l, d)));
+        }
+        Ok((out, now))
+    }
+
+    fn picture(&mut self, slide: u32, line: u32, after: Option<u32>, media: u64, name: &str, alt: &str) -> Result<()> {
+        let media = self.stashed(media)?;
+        let part = self.part(slide)?;
+        let pic = Pic::new(&media, name, alt, "p:", "a:");
+        if !self.scripted {
+            let index = self.index(slide)?;
+            return self.deck.place_picture(index, pic);
+        }
+        let ids = self.state.lines.get(&slide).cloned().unwrap_or_default();
+        let read = self.deck.reading(&part, &ids, &mut self.next_line)?;
+        let mut lines = read.lines;
+        let at = after.and_then(|a| lines.iter().position(|l| l.id == a)).map_or(lines.len(), |i| i + 1);
+        if ids.contains(&line) {
+            return Err(Error::Invalid("that line is there already".into()));
+        }
+        lines.insert(at, Line { id: line, runs: Vec::new(), list: Default::default(), level: 0, picture: Some(line) });
+        let mut old = HashMap::new();
+        self.deck.old_lines(slide, &part, &ids, &mut old)?;
+        old.insert(line, Deck::fresh_line(pic));
+        let first = self.index(slide)? == 0;
+        let arrange = if self.state.auto.contains(&slide) { Arrange::Guess { first } } else { Arrange::Keep };
+        self.deck.write_lines(slide, &part, &read.title, &lines, &old, arrange, &mut self.state.known, &self.lang)?;
+        self.state.lines.insert(slide, lines.iter().map(|l| l.id).collect());
+        self.state.unfit.insert(slide);
+        Ok(())
+    }
+
+    /// Finds the pictures of lines that are new where they are: from another slide, copied, or gone before.
+    fn bring(&mut self, slides: &[Written], old: &mut HashMap<u32, Old>) -> Result<()> {
+        for l in slides.iter().flat_map(|s| &s.lines) {
+            let Some(of) = l.picture.filter(|_| old.get(&l.id).is_none_or(|o| o.pic.is_none())) else { continue };
+            for id in [l.id, of] {
+                let mut found = old.get(&id).and_then(|o| o.pic.clone());
+                if found.is_none() {
+                    if let Some((slide, ids)) = self.state.lines.iter().find(|(_, ids)| ids.contains(&id)) {
+                        let mut there = HashMap::new();
+                        self.deck.old_lines(*slide, &self.part(*slide)?, ids, &mut there)?;
+                        found = there.remove(&id).and_then(|o| o.pic);
+                    }
+                }
+                if let Some(mut pic) = found.or_else(|| self.kept.get(&id).cloned()) {
+                    self.deck.hold(&mut pic);
+                    old.insert(l.id, Deck::fresh_line(pic));
+                    break;
+                }
+            }
+        }
+        // Those that leave their slide take their bytes with them.
+        for (id, o) in old.iter_mut() {
+            let stays = slides.iter().any(|s| s.id == o.slide && s.lines.iter().any(|l| l.id == *id));
+            if let Some(pic) = o.pic.as_mut().filter(|_| !stays && o.slide != 0) {
+                self.deck.hold(pic);
+                self.kept.insert(*id, pic.clone());
+            }
+        }
+        Ok(())
     }
 
     fn forget(&mut self, slide: u32) {
@@ -385,14 +599,17 @@ impl Session {
     }
 
     fn compose(&mut self, slide: u32, composition: Option<Composition>) -> Result<()> {
+        if !self.scripted {
+            return Err(Error::Invalid("the deck has no script".into()));
+        }
         let part = self.part(slide)?;
         let ids = self.state.lines.get(&slide).cloned().unwrap_or_default();
         let read = self.deck.reading(&part, &ids, &mut self.next_line)?;
         let first = self.index(slide)? == 0;
-        let arrange = Arrange::As(composition.unwrap_or_else(|| guess(&read.lines, first)));
+        let arrange = Arrange::As(composition.unwrap_or_else(|| guess(&read.title, &read.lines, first)));
         let mut old = HashMap::new();
         self.deck.old_lines(slide, &part, &ids, &mut old)?;
-        self.deck.write_lines(slide, &part, &read.title, &read.lines, &old, arrange, &self.known, &self.lang)?;
+        self.deck.write_lines(slide, &part, &read.title, &read.lines, &old, arrange, &mut self.state.known, &self.lang)?;
         match composition {
             Some(_) => self.state.auto.remove(&slide),
             None => self.state.auto.insert(slide),
@@ -419,8 +636,9 @@ impl Session {
                 self.deck.old_lines(*id, part, self.state.lines.get(id).map_or(&[], Vec::as_slice), &mut old)?;
             }
         }
+        self.bring(&slides, &mut old)?;
         for id in order.iter().filter(|id| !have.iter().any(|h| h.0 == **id)) {
-            let layout = self.known.first().map(|k| k.2.clone()).or_else(|| self.deck.related(&have[0].1, "slideLayout"));
+            let layout = self.state.known.first().map(|k| k.2.clone()).or_else(|| self.deck.related(&have[0].1, "slideLayout"));
             self.deck.insert_slide(*id, &layout.ok_or_else(|| Error::Invalid("no layout".into()))?)?;
             self.state.auto.insert(*id);
         }
@@ -428,9 +646,13 @@ impl Session {
             let part = self.part(s.id)?;
             let first = order.first() == Some(&s.id);
             let arrange = if self.state.auto.contains(&s.id) { Arrange::Guess { first } } else { Arrange::Keep };
-            self.deck.write_lines(s.id, &part, &s.title, &s.lines, &old, arrange, &self.known, &self.lang)?;
+            self.deck.write_lines(s.id, &part, &s.title, &s.lines, &old, arrange, &mut self.state.known, &self.lang)?;
             self.deck.set_notes(&part, &s.notes)?;
-            let ids = s.lines.iter().filter(|l| l.runs.iter().any(|r| !r.text.is_empty())).map(|l| l.id).collect();
+            let there = |l: &&Line| match l.picture {
+                Some(_) => old.get(&l.id).is_some_and(|o| o.pic.is_some()),
+                None => l.runs.iter().any(|r| !r.text.is_empty()),
+            };
+            let ids = s.lines.iter().filter(there).map(|l| l.id).collect();
             self.next_line = self.next_line.max(s.lines.iter().map(|l| l.id).filter(|&i| i < 1 << 31).max().unwrap_or(0));
             self.state.lines.insert(s.id, ids);
             self.state.unfit.insert(s.id);

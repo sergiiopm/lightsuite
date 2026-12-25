@@ -177,7 +177,7 @@ impl Deck {
 }
 
 /// The family alone gives Chromium a heavier member of Franklin Gothic. Faces have to be declared in the page.
-pub const FACES: &str = "@font-face{font-family:'Franklin Gothic Medium';src:local('Franklin Gothic Medium')}";
+pub const FACES: &str = "@font-face{font-family:'Franklin Gothic Medium';src:local('Franklin Gothic Medium')}@font-face{font-family:'Segoe UI Black';src:local('Segoe UI Black')}";
 
 /// How a slide is drawn. The page uses the same file, so what is measured there is what is drawn here.
 pub const STYLE: &str = include_str!("../assets/slide.css");
@@ -430,6 +430,14 @@ impl<'a> Ctx<'a> {
             "graphicFrame" => self.frame(srcs, n, &p, out),
             _ => self.figure(srcs, &line, n, &p, group),
         };
+        // The table of our composition is measured in the room its layout gives it.
+        let inner = match line.get(1).filter(|_| shapes::placeholder(d, n).is_some_and(|p| p.1 == crate::template::TABLE)) {
+            Some((s, m)) if inner.starts_with("<table") => {
+                let room = shapes::xfrm(s.doc, *m).and_then(|x| shapes::read_place(s.doc, x, Space::SLIDE)).map_or(0.0, |p| p.h);
+                inner.replacen("<table", &format!("<table data-room=\"{}\"", px(room)), 1)
+            }
+            _ => inner,
+        };
         if inner.is_empty() {
             return;
         }
@@ -503,7 +511,18 @@ impl<'a> Ctx<'a> {
             (false, true) => "transform:scaleY(-1);",
             _ => "transform:scale(-1);",
         };
-        let mut out = self.draw(&outline, &fill, &stroke, p.w, p.h, &shadow.unwrap_or_default(), flip);
+        let mut out = String::new();
+        if matches!(fill, Fill::Image { .. }) && d.local(n) == "pic" {
+            // What shows through it, and around it when it is whole.
+            let under = (0..line.len()).find_map(|i| props(i).and_then(|(s, pr)| self.fill(s, pr, None, group)));
+            if let Some(under @ (Fill::Solid(_) | Fill::Gradient { .. })) = under {
+                out = self.draw(&outline, &under, &Line::default(), p.w, p.h, "", flip);
+            }
+        }
+        out.push_str(&self.draw(&outline, &fill, &stroke, p.w, p.h, &shadow.unwrap_or_default(), flip));
+        if self.own.get() && d.local(n) == "sp" {
+            out.push_str(&self.hint(line));
+        }
         if let Some(body) = child(d, n, "txBody") {
             // SmartArt drawings say where the text goes.
             let own = child(d, n, "txXfrm").and_then(|x| shapes::read_place(d, x, Space::SLIDE));
@@ -516,6 +535,19 @@ impl<'a> Ctx<'a> {
             out.push_str(&self.text_box(s, line, body, rect, p, base));
         }
         out
+    }
+
+    /// The name of an empty place, for who edits. [`STYLE`] hides it, so it is not on the slide.
+    fn hint(&self, line: &[(Src<'a>, Id)]) -> String {
+        let (s, n) = line[0];
+        let Some((kind, _)) = shapes::placeholder(s.doc, n) else { return String::new() };
+        let written = child(s.doc, n, "txBody").is_some_and(|b| !crate::text::plain(s.doc, b).trim().is_empty());
+        if written || matches!(kind.as_str(), "dt" | "ftr" | "sldNum") {
+            return String::new();
+        }
+        let text = line.get(1).and_then(|(s, m)| child(s.doc, *m, "txBody").map(|b| crate::text::plain(s.doc, b))).unwrap_or_default();
+        let first = text.lines().next().unwrap_or_default();
+        format!("<div class=\"hint\" data-kind=\"{}\">{}</div>", escape_attr(&kind), escape_text(first))
     }
 
     fn shadow(&self, s: Src, effects: Id, ph: Option<Color>) -> Option<String> {

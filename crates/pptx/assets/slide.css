@@ -15,3 +15,4 @@ section div.s, section svg { position: absolute; overflow: visible; }
 section table { position: absolute; border-collapse: collapse; table-layout: fixed; }
 section td { overflow: hidden; }
 .x0 { position: absolute; inset: 0; border: 1px dashed #999; color: #777; font: 14px sans-serif; display: grid; place-items: center; }
+section .hint { display: none; }

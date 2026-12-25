@@ -18,7 +18,7 @@ fn line(id: u32, text: &str) -> ScriptLine {
     } else {
         (List::None, text)
     };
-    ScriptLine { id, runs: run(text), list, level: 0 }
+    ScriptLine { id, runs: run(text), list, level: 0, picture: None }
 }
 
 fn written(id: u32, title: &str, lines: &[(u32, &str)], notes: &str) -> Written {
@@ -186,19 +186,29 @@ fn a_slide_arranged_by_hand_keeps_its_places() {
     assert!(!c.slides[0].reading.by_hand && c.slides[0].auto);
 }
 
+fn without_ids(html: &str) -> String {
+    let mut parts = html.split("data-id=\"");
+    let first = parts.next().unwrap_or_default().to_string();
+    parts.fold(first, |out, p| out + p.split_once('"').map_or(p, |x| x.1))
+}
+
 #[test]
 fn every_composition_takes_the_same_lines_and_gives_them_back() {
     let mut s = deck();
     let before = seen(&all(&mut s)[1]);
     let previews = s.previews(300, "").unwrap();
-    assert_eq!(previews.len(), 4);
+    // A large picture and a table are offered to slides that have one.
+    assert_eq!(previews.len(), 6);
     assert_eq!(s.revision(), deck().revision());
     for c in Composition::ALL {
         let done = s.apply(Edit::Compose { slide: 300, composition: Some(c) }, false, None, None).unwrap();
         let v = &done.slides[0];
         assert_eq!((v.reading.composition, v.auto), (Some(c), false));
         assert_eq!((seen(v).1, seen(v).2), (before.1.clone(), before.2.clone()), "{c:?}");
-        assert_eq!(s.render(300, "").unwrap(), previews.iter().find(|p| p.0 == c).unwrap().1);
+        if let Some(p) = previews.iter().find(|p| p.0 == c) {
+            // Placeholders made anew have other ids, and nothing else.
+            assert_eq!(without_ids(&s.render(300, "").unwrap()), without_ids(&p.1));
+        }
     }
     s.apply(Edit::Compose { slide: 300, composition: None }, false, None, None).unwrap();
     assert_eq!(seen(&all(&mut s)[1]), before);

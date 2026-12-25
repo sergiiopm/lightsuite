@@ -12,10 +12,25 @@ pub enum Composition {
     Text,
     Columns,
     Figure,
+    Quote,
+    /// Text on the left and one to four pictures on the right.
+    Picture,
+    /// One picture, with its title below.
+    Photo,
+    Table,
 }
 
 impl Composition {
-    pub const ALL: [Composition; 4] = [Composition::Cover, Composition::Text, Composition::Columns, Composition::Figure];
+    pub const ALL: [Composition; 8] = [
+        Composition::Cover,
+        Composition::Text,
+        Composition::Columns,
+        Composition::Figure,
+        Composition::Quote,
+        Composition::Picture,
+        Composition::Photo,
+        Composition::Table,
+    ];
 }
 
 /// A box of a layout. Numbers in pixels of a slide of 1280 × 720.
@@ -38,10 +53,19 @@ struct Hole {
 pub const COLUMN: u32 = 21;
 pub const FIGURE: u32 = 31;
 pub const REST: u32 = 32;
+/// The text next to pictures, and the first of them.
+pub const BESIDE: u32 = 40;
+pub const PICTURE: u32 = 41;
+pub const PHOTO: u32 = 46;
+pub const CAPTION: u32 = 47;
+pub const AUTHOR: u32 = 51;
+pub const LEAD: u32 = 60;
+pub const TABLE: u32 = 61;
+pub const BELOW: u32 = 62;
 
 pub struct Layout {
     pub composition: Composition,
-    /// Boxes for lines, in reading order.
+    /// Boxes for lines, or for pictures in those that have them: it tells layouts of one composition apart.
     pub boxes: usize,
     names: [&'static str; 2],
     background: &'static str,
@@ -75,6 +99,29 @@ fn columns(n: i64, names: [&'static str; 2], size: u32) -> Layout {
         background: "bg2",
         holes: std::iter::once(title([64, 60, 1152, 200], 54, "tx2", "t")).chain((0..n).map(hole)).collect(),
         rules: (0..n).map(|i| ([x(i), 316, w, 6], "tx2")).collect(),
+    }
+}
+
+fn picture(idx: u32, at: [i64; 4]) -> Hole {
+    Hole { idx: Some(idx), kind: "pic", at, size: 16, color: "accent6", anchor: "t", spacing: 100, before: 0 }
+}
+
+/// The right half, whole or shared with a thin gap.
+fn pictures(n: usize, names: [&'static str; 2]) -> Layout {
+    let at: &[[i64; 4]] = match n {
+        1 => &[[640, 0, 640, 720]],
+        2 => &[[640, 0, 640, 356], [640, 364, 640, 356]],
+        3 => &[[640, 0, 640, 356], [640, 364, 316, 356], [964, 364, 316, 356]],
+        _ => &[[640, 0, 316, 356], [964, 0, 316, 356], [640, 364, 316, 356], [964, 364, 316, 356]],
+    };
+    let text = Hole { idx: Some(BESIDE), kind: "body", at: [64, 430, 512, 226], size: 22, color: "tx1", anchor: "t", spacing: 100, before: 8 };
+    Layout {
+        composition: Composition::Picture,
+        boxes: n,
+        names,
+        background: "bg1",
+        holes: [title([64, 60, 512, 344], 48, "tx2", "t"), text].into_iter().chain((PICTURE..).zip(at).map(|(i, r)| picture(i, *r))).collect(),
+        rules: vec![],
     }
 }
 
@@ -112,12 +159,68 @@ pub fn layouts() -> Vec<Layout> {
             ],
             rules: vec![],
         },
+        Layout {
+            composition: Composition::Quote,
+            boxes: 1,
+            names: ["Quote", "Cita"],
+            background: "tx2",
+            holes: vec![title([64, 72, 1120, 460], 60, "accent3", "b"), body(AUTHOR, "body", [64, 572, 1120, 88], 22, "bg1", 2)],
+            rules: vec![],
+        },
+        pictures(1, ["With picture", "Con imagen"]),
+        pictures(2, ["2 pictures", "2 imágenes"]),
+        pictures(3, ["3 pictures", "3 imágenes"]),
+        pictures(4, ["4 pictures", "4 imágenes"]),
+        Layout {
+            composition: Composition::Photo,
+            boxes: 1,
+            names: ["Large picture", "Imagen grande"],
+            background: "bg1",
+            holes: vec![
+                title([64, 588, 740, 92], 32, "tx2", "ctr"),
+                Hole { anchor: "ctr", ..body(CAPTION, "body", [836, 588, 380, 92], 16, "tx1", 2) },
+                picture(PHOTO, [0, 0, 1280, 556]),
+            ],
+            rules: vec![],
+        },
+        Layout {
+            composition: Composition::Table,
+            boxes: 1,
+            names: ["Table", "Tabla"],
+            background: "bg2",
+            holes: vec![
+                title([64, 56, 1152, 104], 40, "tx2", "t"),
+                body(LEAD, "body", [64, 168, 1152, 44], 20, "tx1", 0),
+                Hole { idx: Some(TABLE), kind: "tbl", at: [64, 226, 1152, 400], size: 24, color: "tx1", anchor: "t", spacing: 100, before: 0 },
+                body(BELOW, "body", [64, 642, 1152, 40], 16, "tx1", 2),
+            ],
+            rules: vec![],
+        },
     ]
 }
 
 /// Placeholder numbers for the lines of a layout, in reading order.
 pub fn numbers(layout: &Layout) -> Vec<(u32, &'static str)> {
-    layout.holes.iter().filter_map(|h| Some((h.idx?, h.kind))).collect()
+    layout.holes.iter().filter(|h| h.kind != "pic").filter_map(|h| Some((h.idx?, h.kind))).collect()
+}
+
+/// Number and place, in pixels, of what is not text.
+pub fn holes(composition: Composition, boxes: usize, kind: &str) -> Vec<(u32, [i64; 4])> {
+    let all = layouts();
+    let Some(l) = all.iter().find(|l| l.composition == composition && l.boxes == boxes) else { return Vec::new() };
+    l.holes.iter().filter(|h| h.kind == kind).filter_map(|h| Some((h.idx?, h.at))).collect()
+}
+
+/// Where a picture goes in a composition without a place for it: on what is left free, `nth` after the ones before.
+pub fn spare_place(composition: Option<Composition>, nth: usize) -> [i64; 4] {
+    let by = 24 * nth as i64;
+    let [x, y, w, h] = match composition {
+        Some(Composition::Text) => [64, 330, 500, 326],
+        Some(Composition::Cover | Composition::Quote) => [848, 56, 368, 240],
+        Some(_) => [896, 40, 320, 180],
+        None => [320, 160, 640, 400],
+    };
+    [x - by, y + by, w, h]
 }
 
 /// Which composition the placeholders of a layout make, and how many boxes for lines.
@@ -126,7 +229,7 @@ pub fn recognise(numbers: &[u32]) -> Option<(Composition, usize)> {
         .iter()
         .rev()
         .find(|l| {
-            let own = self::numbers(l);
+            let own: Vec<(u32, &str)> = l.holes.iter().filter_map(|h| Some((h.idx?, h.kind))).collect();
             own.len() == numbers.len() && own.iter().all(|(n, _)| numbers.contains(n))
         })
         .map(|l| (l.composition, l.boxes))
@@ -140,8 +243,8 @@ pub fn figure_size(composition: Composition, boxes: usize, letters: usize) -> u3
         (Composition::Columns, 3) => (96, 350.0),
         _ => (72, 250.0),
     };
-    // Digits of these fonts take about 0.56 of their size.
-    let fits = (width * 0.75 / (0.58 * letters.max(1) as f64)) as u32;
+    // Digits of the widest font of the looks take 0.62 of their size.
+    let fits = (width * 0.75 / (0.63 * letters.max(1) as f64)) as u32;
     (fits.min(max) / 4 * 4).max(20)
 }
 
@@ -200,10 +303,17 @@ fn layout_xml(l: &Layout, es: usize) -> String {
             None => "<p:ph type=\"title\"/>".to_string(),
             Some(i) => format!("<p:ph type=\"{}\" idx=\"{i}\"/>", h.kind),
         };
-        let word = PROMPTS[es][usize::from(h.idx.is_some())];
+        let word = match h.kind {
+            "title" => PROMPTS[es][0],
+            "pic" => ["Picture", "Imagen"][es],
+            "tbl" => ["Table", "Tabla"][es],
+            _ => PROMPTS[es][1],
+        };
+        // Air around a picture that is shown whole.
+        let panel = if h.kind == "pic" { fill("bg2") } else { String::new() };
         let font = if h.idx.is_none() { "+mj-lt" } else { "+mn-lt" };
         shapes.push_str(&format!(
-            "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{word} {id}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr>{}</p:spPr><p:txBody><a:bodyPr vert=\"horz\" wrap=\"square\" lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\" anchor=\"{}\"><a:normAutofit/></a:bodyPr><a:lstStyle>{}</a:lstStyle><a:p><a:pPr lvl=\"0\"/><a:r><a:rPr/><a:t>{word}</a:t></a:r></a:p></p:txBody></p:sp>",
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{word} {id}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr>{}{panel}</p:spPr><p:txBody><a:bodyPr vert=\"horz\" wrap=\"square\" lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\" anchor=\"{}\"><a:normAutofit/></a:bodyPr><a:lstStyle>{}</a:lstStyle><a:p><a:pPr lvl=\"0\"/><a:r><a:rPr/><a:t>{word}</a:t></a:r></a:p></p:txBody></p:sp>",
             xfrm(h.at),
             h.anchor,
             levels(h, font)
@@ -238,31 +348,17 @@ fn master_xml(count: usize) -> String {
     )
 }
 
-const COLORS: [(&str, &str); 12] = [
-    ("dk1", "12201C"),
-    ("lt1", "FFFFFF"),
-    ("dk2", "0F3D33"),
-    ("lt2", "DCEBE2"),
-    ("accent1", "0F3D33"),
-    ("accent2", "B3123F"),
-    ("accent3", "F4C7C1"),
-    ("accent4", "3F7D69"),
-    ("accent5", "E3A9A2"),
-    ("accent6", "5D6B66"),
-    ("hlink", "B3123F"),
-    ("folHlink", "5D6B66"),
-];
-
-/// Franklin Gothic Medium and Arial come with every Windows.
 fn theme_xml() -> String {
-    let colors: String = COLORS.iter().map(|(n, c)| format!("<a:{n}><a:srgbClr val=\"{c}\"/></a:{n}>")).collect();
+    let look = &crate::compose::LOOKS[0];
+    let colors: String =
+        crate::compose::SLOTS.iter().zip(look.colors).map(|(n, c)| format!("<a:{n}><a:srgbClr val=\"{c}\"/></a:{n}>")).collect();
     let ph = "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>";
     let line = |w: u32| format!("<a:ln w=\"{w}\" cap=\"flat\" cmpd=\"sng\" algn=\"ctr\">{ph}<a:prstDash val=\"solid\"/></a:ln>");
     let font = |tag: &str, name: &str| format!("<a:{tag}><a:latin typeface=\"{name}\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:{tag}>");
     format!(
         "{DECL}<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Slidelight\"><a:themeElements><a:clrScheme name=\"Slidelight\">{colors}</a:clrScheme><a:fontScheme name=\"Slidelight\">{}{}</a:fontScheme><a:fmtScheme name=\"Slidelight\"><a:fillStyleLst>{ph}{ph}{ph}</a:fillStyleLst><a:lnStyleLst>{}{}{}</a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst>{ph}{ph}{ph}</a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>",
-        font("majorFont", "Franklin Gothic Medium"),
-        font("minorFont", "Arial"),
+        font("majorFont", look.fonts[0]),
+        font("minorFont", look.fonts[1]),
         line(6350),
         line(12700),
         line(19050)
@@ -359,7 +455,7 @@ pub fn new_deck(lang: &str) -> Result<Vec<u8>> {
     ));
     parts.push(("ppt/presProps.xml".into(), format!("{DECL}<p:presentationPr {NS}/>")));
     parts.push(("ppt/viewProps.xml".into(), format!("{DECL}<p:viewPr {NS}/>")));
-    parts.push(("ppt/tableStyles.xml".into(), format!("{DECL}<a:tblStyleLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" def=\"{{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}}\"/>")));
+    parts.push(("ppt/tableStyles.xml".into(), format!("{DECL}<a:tblStyleLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" def=\"{TABLE_STYLE}\">{}</a:tblStyleLst>", table_style())));
     parts.push(("ppt/tags/tag1.xml".into(), format!("{DECL}<p:tagLst {NS}><p:tag name=\"{TAG}\" val=\"1\"/></p:tagLst>")));
     parts.push(("docProps/core.xml".into(), format!("{DECL}<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title></dc:title></cp:coreProperties>")));
     parts.push(("docProps/app.xml".into(), format!("{DECL}<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>Slidelight</Application></Properties>")));
@@ -372,6 +468,34 @@ pub fn new_deck(lang: &str) -> Result<Vec<u8>> {
     let mut list: Vec<(&str, &str)> = vec![(crate::package::CONTENT_TYPES, &all)];
     list.extend(parts.iter().map(|(n, x)| (n.as_str(), x.as_str())));
     crate::package::build(&list)
+}
+
+/// The look of our tables: rules and no boxes, in the colors of the theme.
+pub const TABLE_STYLE: &str = "{7C1D5E0A-93B4-4F62-8A0B-6E2F9D3C5A18}";
+pub fn table_style() -> String {
+    let none = |side: &str| format!("<a:{side}><a:ln><a:noFill/></a:ln></a:{side}>");
+    let rule = |side: &str, w: u32, alpha: &str| format!("<a:{side}><a:ln w=\"{w}\" cmpd=\"sng\"><a:solidFill><a:schemeClr val=\"tx2\">{alpha}</a:schemeClr></a:solidFill></a:ln></a:{side}>");
+    let soft = "<a:alpha val=\"30000\"/>";
+    let font = "<a:fontRef idx=\"minor\"><a:prstClr val=\"black\"/></a:fontRef>";
+    format!(
+        "<a:tblStyle styleId=\"{TABLE_STYLE}\" styleName=\"Slidelight\"><a:wholeTbl><a:tcTxStyle>{font}<a:schemeClr val=\"tx1\"/></a:tcTxStyle><a:tcStyle><a:tcBdr>{}{}{}{}{}{}</a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl><a:lastRow><a:tcTxStyle b=\"on\">{font}<a:schemeClr val=\"tx1\"/></a:tcTxStyle><a:tcStyle><a:tcBdr>{}</a:tcBdr></a:tcStyle></a:lastRow><a:firstRow><a:tcTxStyle b=\"on\">{font}<a:schemeClr val=\"tx2\"/></a:tcTxStyle><a:tcStyle><a:tcBdr>{}</a:tcBdr></a:tcStyle></a:firstRow></a:tblStyle>",
+        none("left"),
+        none("right"),
+        none("top"),
+        rule("bottom", 19_050, soft),
+        rule("insideH", 19_050, soft),
+        none("insideV"),
+        rule("top", 38_100, ""),
+        rule("bottom", 38_100, "")
+    )
+}
+
+/// The layout of a composition as a part, for decks that were written before it.
+pub fn layout_part(composition: Composition, boxes: usize, lang: &str) -> Option<(String, String)> {
+    let es = usize::from(lang.to_ascii_lowercase().starts_with("es"));
+    let all = layouts();
+    let l = all.iter().find(|l| l.composition == composition && l.boxes == boxes)?;
+    Some((layout_xml(l, es), format!("{PRES}.slideLayout+xml")))
 }
 
 /// Tag that says a deck was written here, so it has a script. PowerPoint keeps tags.

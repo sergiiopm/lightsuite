@@ -116,6 +116,58 @@ impl Para {
         out
     }
 
+    /// Several paragraphs as one, with a character between them. The first one gives its look.
+    pub fn join(paras: Vec<Para>, between: char, a: &str) -> Para {
+        let mut out = Para { a: a.to_string(), ..Para::default() };
+        for (i, p) in paras.into_iter().enumerate() {
+            if i == 0 {
+                out.ppr = p.ppr;
+            } else {
+                // It looks like what is around it, so nothing splits there.
+                let props = p.letters.first().or(out.letters.last()).map_or_else(|| run_props(&p.end).into(), |l| Rc::<str>::from(without_link(&l.props)));
+                out.letters.push(Letter { c: between, props, solid: None });
+            }
+            out.letters.extend(p.letters);
+            if out.end.is_empty() {
+                out.end = p.end;
+            }
+        }
+        out
+    }
+
+    /// The pieces between a character, all with the look of the whole.
+    pub fn split(&self, at: char) -> Vec<Para> {
+        self.letters.split(|l| l.c == at).map(|letters| Para { letters: letters.to_vec(), big: None, ..self.clone() }).collect()
+    }
+
+    /// `pPr`, or nothing.
+    pub fn look(&self) -> &str {
+        &self.ppr
+    }
+
+    pub fn set_look(&mut self, ppr: String) {
+        self.ppr = ppr;
+    }
+
+    /// Size of all its letters, in hundredths of a point; none leaves it to where they are.
+    pub fn set_size(&mut self, size: Option<u32>) {
+        let size = size.map(|s| s.to_string());
+        let mut done: Option<(Rc<str>, Rc<str>)> = None;
+        for l in &mut self.letters {
+            if let Some((_, new)) = done.as_ref().filter(|(old, _)| Rc::ptr_eq(old, &l.props) || *old == l.props) {
+                l.props = new.clone();
+                continue;
+            }
+            let new: Rc<str> = if attribute(&l.props, "sz") == size.as_deref() { l.props.clone() } else { set_attribute(&l.props, "sz", size.as_deref(), &self.a).into() };
+            done = Some((l.props.clone(), new.clone()));
+            l.props = new;
+        }
+        if attribute(&self.end, "sz") != size.as_deref() {
+            let end = if self.end.is_empty() { format!("<{}endParaRPr/>", self.a) } else { self.end.clone() };
+            self.end = set_attribute(&end, "sz", size.as_deref(), &self.a);
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.letters.is_empty()
     }
