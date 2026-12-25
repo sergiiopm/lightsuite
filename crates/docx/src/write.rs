@@ -16,7 +16,7 @@ use crate::package::RelTable;
 use crate::props::{
     cell_attrs, change_attrs, change_element, from_attr, render_cell, render_marks, render_paragraph_attrs, render_row, render_table,
 };
-use crate::read::{field_code, has_rels, marker_xml, CommentEvent, Found, Origin, MERGED, SKIP};
+use crate::read::{field_code, has_rels, marker_xml, CommentEvent, Found, Origin, Place, MERGED, SKIP};
 use crate::theme::Theme;
 use crate::xml::{escape_attr, escape_text, Doc, Patch};
 
@@ -76,8 +76,11 @@ enum Piece {
         outer: Outer,
         xml: String,
     },
-    /// Range markup, valid anywhere.
-    Marker(String),
+    /// Range markup, valid anywhere. `linked` when it belongs inside the link next to it.
+    Marker {
+        xml: String,
+        linked: bool,
+    },
     Open(String),
     Close(String),
 }
@@ -455,6 +458,18 @@ impl<'w, 's> Writer<'w, 's> {
     fn paragraph(&mut self, node: &Node, out: &mut String) {
         let sect = node.str("sectionId").and_then(|s| self.shared.sections.get(s)).cloned();
         let props = render_paragraph_attrs(&node.attrs, sect, self.shared.theme, self.shared.strict);
+        let mut content = &node.content[..];
+        let (mut after, mut after_count) = (String::new(), 0);
+        while let Some((first, rest)) = content.split_first().filter(|(n, _)| self.beside(n) == Some(Place::Before)) {
+            out.push_str(&range_xml(first));
+            content = rest;
+            self.leaf += 1;
+        }
+        while let Some((last, rest)) = content.split_last().filter(|(n, _)| self.beside(n) == Some(Place::After)) {
+            after.insert_str(0, &range_xml(last));
+            after_count += 1;
+            content = rest;
+        }
         let start = out.len();
         out.push_str("<w:p>");
         if !props.is_empty() {
@@ -462,7 +477,7 @@ impl<'w, 's> Writer<'w, 's> {
         }
         let inject = self.inject.remove(&std::ptr::from_ref(node)).unwrap_or_default();
         let mut pieces = Vec::new();
-        self.inline(&node.content, &mut pieces);
+        self.inline(content, &mut pieces);
         out.push_str(&inject.0);
         emit(pieces, out);
         out.push_str(&inject.1);
@@ -472,6 +487,18 @@ impl<'w, 's> Writer<'w, 's> {
         } else {
             out.push_str("</w:p>");
         }
+        self.leaf += after_count;
+        out.push_str(&after);
+    }
+
+    fn placed(&self, xml: &str) -> Option<Place> {
+        self.source.and_then(|(_, found)| found.places.get(xml)).copied()
+    }
+
+    /// On which side of its paragraph a range marker was.
+    fn beside(&self, n: &Node) -> Option<Place> {
+        let marker = matches!(n.kind.as_str(), "bookmarkStart" | "bookmarkEnd") || n.str("label") == Some("marker");
+        (marker && n.marks.is_empty()).then(|| self.placed(&range_xml(n))).flatten()
     }
 
     fn inline(&mut self, nodes: &[Node], out: &mut Vec<Piece>) {
@@ -479,14 +506,14 @@ impl<'w, 's> Writer<'w, 's> {
             let at = self.leaf;
             self.leaf += 1;
             for id in Self::within(&self.starts, &(at..at + 1)) {
-                out.push(Piece::Marker(format!("<w:commentRangeStart w:id=\"{id}\"/>")));
+                out.push(marker(format!("<w:commentRangeStart w:id=\"{id}\"/>")));
             }
             if !self.stray.contains(&at) {
                 self.inline_node(n, out);
             }
             // Comments that end with this node, content included.
             for id in Self::within(&self.ends, &(at..self.leaf)) {
-                out.push(Piece::Marker(format!("<w:commentRangeEnd w:id=\"{id}\"/>{}", self.comment_ref(&id))));
+                out.push(marker(format!("<w:commentRangeEnd w:id=\"{id}\"/>{}", self.comment_ref(&id))));
             }
         }
     }
@@ -605,7 +632,11 @@ impl<'w, 's> Writer<'w, 's> {
                     out.push(Piece::Whole { outer, xml: xml.to_string() });
                 }
             }
-            "bookmarkStart" | "bookmarkEnd" => out.push(Piece::Marker(marker_xml(n))),
+            "bookmarkStart" | "bookmarkEnd" => {
+                let xml = marker_xml(n);
+                let linked = self.placed(&xml) == Some(Place::Link);
+                out.push(Piece::Marker { xml, linked });
+            }
             "field" => self.field(n, outer, deleted, out),
             "rawInline" => {
                 let label = n.str("label").unwrap_or("");
@@ -633,7 +664,10 @@ impl<'w, 's> Writer<'w, 's> {
                         out.push(Piece::Close(close));
                         // The closing half waits right after its opening one.
                     }
-                    "marker" if !xml.contains("<w:r>") => out.push(Piece::Marker(xml)),
+                    "marker" if !xml.contains("<w:r>") => {
+                        let linked = self.placed(&xml) == Some(Place::Link);
+                        out.push(Piece::Marker { xml, linked });
+                    }
                     _ => out.push(Piece::Whole { outer, xml }),
                 }
             }
@@ -680,6 +714,10 @@ impl<'w, 's> Writer<'w, 's> {
             r if r.is_empty() => r,
             r => format!("<w:rPr>{r}</w:rPr>"),
         };
+        let (raw, own_end) = raw.map_or((None, None), |r| {
+            let (head, end) = split_field(r);
+            (Some(head), end)
+        });
         let mut head = match raw {
             Some(r) => with_dirty(r),
             None => {
@@ -696,7 +734,7 @@ impl<'w, 's> Writer<'w, 's> {
             Some(own) if rpr.is_empty() => own,
             _ => &rpr,
         };
-        out.push(Piece::Whole { outer, xml: fld_char("end", end) });
+        out.push(Piece::Whole { outer, xml: own_end.map_or_else(|| fld_char("end", end), str::to_string) });
     }
 
     fn drawing(&mut self, n: &Node) -> Option<String> {
@@ -764,6 +802,28 @@ impl<'w, 's> Writer<'w, 's> {
             }
         }
         Some(p.finish())
+    }
+}
+
+fn range_xml(n: &Node) -> String {
+    n.str("xml").map_or_else(|| marker_xml(n), str::to_string)
+}
+
+fn marker(xml: String) -> Piece {
+    Piece::Marker { xml, linked: false }
+}
+
+/// The source of a field kept in `raw`, as its start and the run that ends it.
+fn split_field(raw: &str) -> (&str, Option<&str>) {
+    let Ok(doc) = Doc::fragment(raw) else { return (raw, None) };
+    let end =
+        doc.elements(0).last().filter(|&r| doc.wchild(r, "fldChar").is_some_and(|c| doc.wattr(c, "fldCharType").as_deref() == Some("end")));
+    match end {
+        Some(r) => {
+            let (head, end) = raw.split_at(doc.span(r).start);
+            (head, Some(end))
+        }
+        None => (raw, None),
     }
 }
 
@@ -892,7 +952,7 @@ fn emit(pieces: Vec<Piece>, out: &mut String) {
         match p {
             Piece::Run { outer, .. } | Piece::Whole { outer, .. } => Some(Some(outer)),
             Piece::Open(_) | Piece::Close(_) => Some(None),
-            Piece::Marker(_) => None,
+            Piece::Marker { .. } => None,
         }
     }
     let none = Outer::default();
@@ -929,13 +989,18 @@ fn emit(pieces: Vec<Piece>, out: &mut String) {
                 switch(&mut current, outer, out);
                 out.push_str(xml);
             }
-            Piece::Marker(xml) => {
+            Piece::Marker { xml, linked } => {
                 // Stay inside a link or revision that goes on after the marker.
                 let next = pieces[i + 1..].iter().find_map(outer_of).flatten();
                 if next != Some(&current) {
-                    let link =
-                        Outer { link: current.link.clone().filter(|l| next.and_then(|n| n.link.as_ref()) == Some(l)), changes: Vec::new() };
-                    switch(&mut current, &link, out);
+                    let next = next.and_then(|n| n.link.as_ref());
+                    let link = match current.link.as_ref() {
+                        Some(l) if *linked || next == Some(l) => Some(l),
+                        None if *linked => next,
+                        _ => None,
+                    };
+                    let outer = Outer { link: link.cloned(), changes: Vec::new() };
+                    switch(&mut current, &outer, out);
                 }
                 out.push_str(xml);
             }

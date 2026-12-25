@@ -47,6 +47,17 @@ pub struct Origin {
     pub events: Range<usize>,
 }
 
+/// Where a range marker was, when the document model cannot say it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// Between two blocks. The model has it at the start of the second one.
+    Before,
+    /// After the last block of a container. The model has it at the end of that block.
+    After,
+    /// Inside a link.
+    Link,
+}
+
 /// Everything learned from one part, across its stories.
 #[derive(Default)]
 pub struct Found {
@@ -61,6 +72,8 @@ pub struct Found {
     /// Section ids with their `w:sectPr`, in order.
     pub sections: Vec<(String, Id)>,
     pub media: BTreeSet<String>,
+    /// By the XML of the marker.
+    pub places: HashMap<String, Place>,
     pub features: BTreeMap<&'static str, usize>,
 }
 
@@ -107,8 +120,27 @@ struct Frame {
     nodes: Vec<Node>,
 }
 
+/// What the content controls around a row or a cell do not allow.
+#[derive(Debug, Clone, Copy, Default)]
+struct Lock {
+    content: bool,
+    whole: bool,
+}
+
+impl Lock {
+    fn name(self) -> Option<&'static str> {
+        match (self.content, self.whole) {
+            (true, true) => Some("sdtContentLocked"),
+            (true, false) => Some("contentLocked"),
+            (false, true) => Some("sdtLocked"),
+            (false, false) => None,
+        }
+    }
+}
+
 struct SourceCell {
     id: Id,
+    lock: Lock,
     col: usize,
     span: usize,
     merge: Option<bool>,
@@ -328,6 +360,7 @@ impl<'r, 'a> Reader<'r, 'a> {
             }
             Some(_) if is_range_marker(self.doc, c) => {
                 let node = self.range_marker(c);
+                self.placed(&node, Place::Before);
                 self.pending.nodes.push(node);
             }
             _ => return false,
@@ -374,6 +407,7 @@ impl<'r, 'a> Reader<'r, 'a> {
         let own = self.pending.container.take() == Some(container);
         let end = self.doc.elements(container).filter(|&c| self.doc.w(c) != Some("sectPr")).last().map_or(start, |c| self.doc.span(c).end);
         if let Some(p) = out.last_mut().filter(|p| p.kind == "paragraph" && p.origin > 0) {
+            nodes.iter().for_each(|n| self.placed(n, Place::After));
             p.content.extend(nodes);
             let o = &mut self.found.origins[p.origin as usize - 1];
             o.verbatim &= own && o.span.end <= start;
@@ -446,9 +480,10 @@ impl<'r, 'a> Reader<'r, 'a> {
         }
         // First pass: the grid, without entering the cells.
         let mut rows: Vec<(Id, Vec<SourceCell>, usize)> = Vec::new();
+        let mut locks = Vec::new();
         let mut trs = Vec::new();
-        self.collect(c, "tr", &mut trs, &mut origin.shell);
-        for tr in trs {
+        self.collect(c, "tr", Lock::default(), &mut trs, &mut origin.shell);
+        for (tr, lock) in trs {
             let trpr = doc.wchild(tr, "trPr");
             let skip =
                 |n: &str| trpr.and_then(|p| doc.wchild(p, n)).and_then(|g| int_attr(doc, g, "val")).unwrap_or(0).clamp(0, 63) as usize;
@@ -456,17 +491,18 @@ impl<'r, 'a> Reader<'r, 'a> {
             let mut col = before;
             let mut cells = Vec::new();
             let mut tcs = Vec::new();
-            self.collect(tr, "tc", &mut tcs, &mut origin.shell);
-            for tc in tcs {
+            self.collect(tr, "tc", Lock::default(), &mut tcs, &mut origin.shell);
+            for (tc, lock) in tcs {
                 let p = doc.wchild(tc, "tcPr");
                 let span =
                     p.and_then(|p| doc.wchild(p, "gridSpan")).and_then(|g| int_attr(doc, g, "val")).unwrap_or(1).clamp(1, 1000) as usize;
                 let merge = p.and_then(|p| doc.wchild(p, "vMerge")).map(|m| doc.val(m).as_deref() == Some("restart"));
-                cells.push(SourceCell { id: tc, col, span, merge });
+                cells.push(SourceCell { id: tc, lock, col, span, merge });
                 col += span;
             }
             if !cells.is_empty() {
                 rows.push((tr, cells, before));
+                locks.push(lock);
             }
         }
         if rows.is_empty() {
@@ -514,6 +550,7 @@ impl<'r, 'a> Reader<'r, 'a> {
                 let raw = format!("{}{}", doc.raw(ex), row.str("rawTrPr").unwrap_or(""));
                 row.set("rawTrPr", raw);
             }
+            row.set("lock", locks[r].name());
             let row_events = self.found.events.len();
             // Reusable on its own only when no merge crosses it.
             let mut alone = doc.in_root_scope(*tr) && doc.parent(*tr) == c && self.pending.nodes.is_empty() && self.pending.start.is_none();
@@ -533,6 +570,7 @@ impl<'r, 'a> Reader<'r, 'a> {
                 if let Some(p) = p {
                     n.attrs = cell_attrs(doc, p, self.theme);
                 }
+                n.set("lock", cell.lock.name());
                 let mut raw = n.str("rawTcPr").unwrap_or("").to_string();
                 if cell.merge == Some(false) {
                     raw.push_str("<w:vMerge/>");
@@ -586,18 +624,23 @@ impl<'r, 'a> Reader<'r, 'a> {
     }
 
     /// Rows or cells, looking through content controls.
-    fn collect(&mut self, holder: Id, name: &str, out: &mut Vec<Id>, shell: &mut bool) {
+    fn collect(&mut self, holder: Id, name: &str, lock: Lock, out: &mut Vec<(Id, Lock)>, shell: &mut bool) {
         let doc = self.doc;
         for c in doc.elements(holder) {
             match doc.w(c) {
-                Some(n) if n == name => out.push(c),
+                Some(n) if n == name => out.push((c, lock)),
                 Some("sdt") => {
                     self.feature("contentControl");
                     if let Some(k) = doc.wchild(c, "sdtContent") {
-                        self.collect(k, name, out, shell);
+                        let kind = doc.wchild(c, "sdtPr").and_then(|p| str_val(doc, p, "lock")).unwrap_or_default();
+                        let lock = Lock {
+                            content: lock.content || matches!(kind.as_str(), "contentLocked" | "sdtContentLocked"),
+                            whole: lock.whole || matches!(kind.as_str(), "sdtLocked" | "sdtContentLocked"),
+                        };
+                        self.collect(k, name, lock, out, shell);
                     }
                 }
-                Some("customXml") => self.collect(c, name, out, shell),
+                Some("customXml") => self.collect(c, name, lock, out, shell),
                 Some("bookmarkStart" | "bookmarkEnd") => {
                     let node = self.range_marker(c);
                     self.pending.nodes.push(node);
@@ -752,6 +795,9 @@ impl<'r, 'a> Reader<'r, 'a> {
                 (Ns::W, "commentRangeStart" | "commentRangeEnd") if !self.in_text_box => self.comment_range(c),
                 (Ns::W, _) if is_range_marker(doc, c) => {
                     let n = self.range_marker(c);
+                    if outer.iter().any(|m| m.kind == "link") {
+                        self.placed(&n, Place::Link);
+                    }
                     out.push(Token::Node(n));
                 }
                 (Ns::M, "oMath" | "oMathPara") => {
@@ -812,6 +858,12 @@ impl<'r, 'a> Reader<'r, 'a> {
             self.open_comments.retain(|o| *o != id);
             self.found.events.push(CommentEvent::End(id));
         }
+    }
+
+    /// Remembers that a marker sat somewhere the document model cannot say.
+    fn placed(&mut self, node: &Node, place: Place) {
+        let xml = node.str("xml").map(str::to_string).unwrap_or_else(|| marker_xml(node));
+        self.found.places.insert(xml, place);
     }
 
     fn range_marker(&mut self, c: Id) -> Node {
@@ -1063,8 +1115,10 @@ impl<'r, 'a> Reader<'r, 'a> {
                 },
                 Token::End { xml, marks } => match stack.pop() {
                     Some(f) => {
-                        let raw = format!("{}{}", f.begin, f.code);
+                        let mut raw = format!("{}{}", f.begin, f.code);
                         let instr = field_code(&raw);
+                        // The formatting of this run is nowhere else.
+                        raw.push_str(&xml);
                         let mut n = Node::new("field").with("kind", field_kind(&instr)).with("instr", instr).with("raw", raw);
                         if f.dirty {
                             n.set("dirty", true);

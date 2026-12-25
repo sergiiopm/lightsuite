@@ -1018,11 +1018,7 @@ mod tests {
             let (p, s, raw) = marks_run(marks);
             render_run(s, &p, raw, Vec::new(), &theme(), false)
         };
-        assert_eq!(
-            render(&marks),
-            src.replace(r#"<w:b w:val="0"/>"#, r#"<w:b w:val="0"/><w:bCs w:val="0"/>"#)
-                .replace(r#"<w:sz w:val="22"/>"#, r#"<w:sz w:val="22"/><w:szCs w:val="22"/>"#)
-        );
+        assert_eq!(render(&marks), src);
         assert_eq!(marks.iter().find(|m| m.kind == "font").unwrap().str("name"), Some("Aptos"));
         for m in &mut marks {
             match m.kind.as_str() {
@@ -1034,6 +1030,28 @@ mod tests {
         let out = render(&marks);
         assert!(out.contains(r#"<w:rFonts w:eastAsia="MS Mincho" w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>"#), "{out}");
         assert!(out.contains(r#"<w:color w:val="00FF00"/>"#), "{out}");
+    }
+
+    #[test]
+    fn complex_script_twins_follow_only_the_user() {
+        let round = |src: &str, edit: &dyn Fn(&mut Vec<Mark>)| {
+            let mut marks = run_marks(&Doc::fragment(src).unwrap(), 0, &theme());
+            edit(&mut marks);
+            render_marks(&marks, &theme(), false)
+        };
+        for src in [
+            r#"<w:b/><w:i/><w:sz w:val="22"/>"#,
+            r#"<w:b/><w:bCs w:val="0"/><w:sz w:val="22"/><w:szCs w:val="40"/>"#,
+            r#"<w:bCs/><w:iCs/><w:szCs w:val="30"/>"#,
+            r#"<w:b/><w:bCs/><w:i w:val="0"/><w:sz w:val="22"/><w:szCs w:val="22"/>"#,
+        ] {
+            assert_eq!(round(src, &|_| {}), src);
+        }
+        let without = |kind: &'static str| move |marks: &mut Vec<Mark>| marks.retain(|m| m.kind != kind);
+        assert_eq!(round(r#"<w:b/><w:i/>"#, &without("bold")), r#"<w:i/>"#);
+        let bigger = |marks: &mut Vec<Mark>| marks.iter_mut().filter(|m| m.kind == "size").for_each(|m| m.attrs["value"] = json!(30));
+        assert_eq!(round(r#"<w:sz w:val="22"/>"#, &bigger), r#"<w:sz w:val="30"/><w:szCs w:val="30"/>"#);
+        assert_eq!(round("<w:i/>", &|marks| marks.push(Mark::new("bold").with("on", true))), "<w:b/><w:bCs/><w:i/>");
     }
 
     #[test]

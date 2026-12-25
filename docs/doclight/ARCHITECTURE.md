@@ -39,11 +39,11 @@ means inherited. Names and units match `ParagraphProps` / `RunProps`.
   `{value,type:"dxa"|"pct"|"auto"}`, `align`, `indent`, `layout`, `borders`,
   `cellMargins`, `look` (string[] of enabled regions), `rawTblPr`
 - `tableRow`: `tableCell+`. attrs: `height {value,rule}`, `header`,
-  `cantSplit`, `rawTrPr`, `change` (`RowChange`)
+  `cantSplit`, `rawTrPr`, `change` (`RowChange`), `lock` (`ControlLock`, read only)
 - `tableCell`: `block+`. attrs: `colspan`, `rowspan`, `colwidth` (px[], as
   prosemirror-tables expects; the engine writes the width from it only when it
   differs from `width`), `width` (twips), `borders`, `shading`, `margins`,
-  `vAlign`, `rawTcPr`
+  `vAlign`, `rawTcPr`, `lock` (`ControlLock`, read only)
 - `rawBlock` (atom): `xml`, `label`, `text`. Anything unknown at block level
 - `sdtBlock`: `block+`. attrs: `rawSdtPr`, `kind` ("toc" or null),
   `instr` (field code when Doclight generated the contents and `rawSdtPr` is null)

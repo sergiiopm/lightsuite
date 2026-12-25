@@ -179,6 +179,33 @@ fn a_cell_edit_keeps_the_table_source() {
 }
 
 #[test]
+fn rows_and_cells_say_what_their_controls_lock() {
+    let sdt = |lock: &str, x: &str| format!("<w:sdt><w:sdtPr><w:lock w:val=\"{lock}\"/></w:sdtPr><w:sdtContent>{x}</w:sdtContent></w:sdt>");
+    let cell = |t: &str| format!("<w:tc><w:p w:k=\"1\"><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>");
+    let row = |x: &str| format!("<w:tr>{x}</w:tr>");
+    let x = format!(
+        "<w:tbl>{}{}{}</w:tbl><w:p/>",
+        sdt("sdtLocked", &sdt("contentLocked", &row(&cell("a")))),
+        row(&format!("{}{}", cell("b"), sdt("contentLocked", &cell("c")))),
+        sdt("unlocked", &row(&cell("d")))
+    );
+    let o = open(&x, &[]);
+    let rows = &o.1.body.content[0].content;
+    let locks = |nodes: &[Node]| nodes.iter().map(|n| n.str("lock").map(str::to_string)).collect::<Vec<_>>();
+    assert_eq!(locks(rows), [Some("sdtContentLocked".to_string()), None, None]);
+    assert_eq!(locks(&rows[1].content), [None, Some("contentLocked".to_string())]);
+    // An editor that does not know them changes nothing.
+    let mut body = o.1.body.clone();
+    body.content[0].content.iter_mut().for_each(|r| {
+        r.attrs.remove("lock");
+        r.content.iter_mut().for_each(|c| _ = c.attrs.remove("lock"));
+    });
+    body.content[0].content[1].content[0].content[0].content[0].text = Some("edited".into());
+    let out = document(&o, body);
+    assert!(out.contains(&x.replace("<w:p w:k=\"1\"><w:r><w:t>b<", "<w:p><w:r><w:t>edited<")), "{out}");
+}
+
+#[test]
 fn structural_table_edits() {
     let o = open(MERGED, &[]);
     // A new row at the end: the others keep their merge and fillers.
@@ -246,6 +273,22 @@ fn links_fields_and_bookmarks() {
 }
 
 #[test]
+fn an_edit_moves_nothing_around_it() {
+    let x = "<w:p><w:r><w:t>a</w:t></w:r></w:p><w:moveFromRangeEnd w:id=\"1\"/><w:bookmarkEnd w:id=\"7\"/><w:p><w:hyperlink w:anchor=\"m\"><w:bookmarkStart w:id=\"2\" w:name=\"b\"/><w:r><w:t>link</w:t></w:r><w:bookmarkEnd w:id=\"2\"/></w:hyperlink><w:bookmarkStart w:id=\"3\" w:name=\"c\"/><w:hyperlink w:anchor=\"n\"><w:r><w:t>other</w:t></w:r></w:hyperlink><w:bookmarkEnd w:id=\"3\"/><w:r><w:rPr><w:b/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:fldChar w:fldCharType=\"end\"/></w:r></w:p><w:moveToRangeEnd w:id=\"4\"/>";
+    let o = open(x, &[]);
+    let mut body = o.1.body.clone();
+    body.content[0].content[0].text = Some("b".into());
+    body.content[1].content.push(Node::text("end", Vec::new()));
+    // The marker after the last paragraph stays the last one.
+    let last = body.content[1].content.len() - 2;
+    let marker = body.content[1].content.remove(last);
+    body.content[1].content.push(marker);
+    let out = document(&o, body);
+    let want = x.replace("<w:t>a<", "<w:t>b<").replace("</w:p><w:moveTo", "<w:r><w:t>end</w:t></w:r></w:p><w:moveTo");
+    assert!(out.contains(&want), "{out}");
+}
+
+#[test]
 fn half_deleted_fields_are_not_written() {
     let x = "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>TOC</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p><w:p/>";
     let o = open(x, &[]);
@@ -285,9 +328,9 @@ fn tracked_changes() {
     let marks = |i: usize| para.content[i].marks.iter().map(|m| m.kind.as_str()).collect::<Vec<_>>();
     assert_eq!(
         (marks(0), marks(1), marks(2), marks(3)),
-        (vec!["insertion"], vec!["insertion", "deletion"], vec!["deletion"], vec!["bold", "formatChange"])
+        (vec!["insertion"], vec!["insertion", "deletion"], vec!["deletion"], vec!["bold", "rawRPr", "formatChange"])
     );
-    assert_eq!(para.content[3].marks[1].attrs["before"], json!({"italic": true}));
+    assert_eq!(para.content[3].marks[2].attrs["before"], json!({"italic": true}));
     let mut body = o.1.body.clone();
     body.content[0].content.push(
         serde_json::from_value(json!({"type": "text", "text": "z", "marks": [

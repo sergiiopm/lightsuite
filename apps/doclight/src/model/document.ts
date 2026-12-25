@@ -196,7 +196,13 @@ export interface Section {
   /** Twips, as laid out (landscape already has width > height). */
   page: { width: number; height: number; orientation: "portrait" | "landscape" };
   margins: { top: number; right: number; bottom: number; left: number; header: number; footer: number; gutter: number };
-  columns: { count: number; space: number; separator: boolean };
+  columns: {
+    count: number;
+    space: number;
+    separator: boolean;
+    /** Twips, one per column (`w:equalWidth="0"`); `space` is the gap after it. Absent: all the same. */
+    widths?: { width: number; space: number }[];
+  };
   /** Story ids. Absent means inherited from the previous section. */
   headers: Partial<Record<"default" | "first" | "even", string>>;
   footers: Partial<Record<"default" | "first" | "even", string>>;
@@ -258,6 +264,13 @@ export interface ParagraphChange {
   format?: ChangeInfo & { before: ParagraphProps & { styleId?: string } };
 }
 /** `change` attribute of a table row. */
+/**
+ * `lock` of a `tableRow` or a `tableCell`: what the content controls around it do not allow, with
+ * the names of `w:lock`. `contentLocked` protects what it holds, `sdtLocked` the row or cell
+ * itself, and `sdtContentLocked` both. Read only: the writer takes the controls from the file.
+ */
+export type ControlLock = "contentLocked" | "sdtLocked" | "sdtContentLocked";
+
 export interface RowChange {
   insertion?: ChangeInfo;
   deletion?: ChangeInfo;

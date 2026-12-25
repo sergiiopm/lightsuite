@@ -178,7 +178,16 @@ const TOGGLES: &[&str] = &[
     "evenAndOddHeaders",
 ];
 
-/// Complex-script twins, written along with their Latin property.
+/// The complex-script property written along with a Latin one.
+fn twin(name: &str) -> Option<&'static str> {
+    match name {
+        "b" => Some("bCs"),
+        "i" => Some("iCs"),
+        "sz" => Some("szCs"),
+        _ => None,
+    }
+}
+
 fn is_twin(name: &str) -> bool {
     matches!(name, "bCs" | "iCs" | "szCs")
 }
@@ -226,7 +235,7 @@ pub fn same(e: &E, doc: &Doc, id: Id) -> bool {
             None => return false,
         }
     }
-    kids.iter().all(|k| is_twin(k.name))
+    kids.is_empty()
 }
 
 /// The children of `holder` that `canon` does not fully express, verbatim.
@@ -237,7 +246,10 @@ pub fn leftovers(canon: &[E], doc: &Doc, holder: Id, skip: &[&str]) -> String {
         if known && skip.contains(&doc.local(c)) {
             continue;
         }
-        if known && canon.iter().any(|e| same(e, doc, c)) {
+        // Without its twin it is kept, so that writing it does not add one: that would
+        // change Arabic and Hebrew text.
+        let alone = known && twin(doc.local(c)).is_some_and(|t| doc.wchild(holder, t).is_none());
+        if known && !alone && canon.iter().any(|e| same(e, doc, c)) {
             continue;
         }
         // An empty mark formatting says nothing.
