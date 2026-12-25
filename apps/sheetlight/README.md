@@ -58,7 +58,7 @@ The NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. The ex
 - `src/model` — commands, undo/redo, selection state, clipboard
 - `src/files` — opening and saving `.xlsx`, `.csv` and `.xls`
 - `src/charts` — chart model and renderer
-- `src/components` — toolbar, tabs, status bar, dialogs
+- `src/shell` — title bar, contextual bar, tabs, bottom bar, palette, dialogs
 - `src/lib` — number formats, locale, theme, utilities
 - `src-tauri` — native window, file associations and local file I/O
 - `tests` — unit tests, real-world workbook corpus, benchmarks

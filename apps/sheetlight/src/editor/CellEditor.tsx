@@ -157,7 +157,7 @@ export function CellEditor({ session, grid, defaultFontFamily = DEFAULT_CELL_FON
           surface="cell"
           wrap={wrap}
           ariaLabel={t("ed.cellEditor")}
-          style={{ padding: `${PAD_Y}px ${PAD_X - BORDER}px`, marginTop: layout?.shift }}
+          style={{ padding: `${PAD_Y}px ${PAD_X - BORDER}px`, marginTop: layout?.shift, height: `calc(100% - ${layout?.shift ?? 0}px)` }}
         />
       </div>
       {state.surface === "cell" && <EditorPopups session={session} state={state} anchor={layout ? anchor : null} />}

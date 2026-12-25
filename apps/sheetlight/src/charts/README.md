@@ -7,15 +7,9 @@ lives in `src-tauri/src/charts`.
 
 ## Integration (shell)
 
-```tsx
-import { ChartLayer, createChartFromSelection } from "@/charts";
-
-// Next to <SpreadsheetGrid ref={setGrid} …/>, once per open document:
-<ChartLayer engine={engine} doc={doc} sheet={activeSheet} grid={grid} readOnly={readOnly} onError={toast} />
-
-// "Insertar > Gráfico" handler (or `registerChartCommands(registry, getCtx)` for `chart.insert`):
-createChartFromSelection({ engine, doc, sheet: activeSheet, selection });
-```
+`installCharts(controller)` (`shell-integration.tsx`) registers `insert.chart` and gives the
+shell the layer that `WorkbookView` draws over the grid. The layer tells the controller
+which chart is selected (`controller.charts.selected`), and the contextual bar shows its tools.
 
 - `ChartLayer` puts one absolutely positioned element per chart in
   `grid.getOverlayHost()` and keeps it on its cell anchor through scroll, zoom

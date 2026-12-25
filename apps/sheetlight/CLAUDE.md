@@ -8,7 +8,7 @@ and the workstream rules live in `docs/ARCHITECTURE.md`. Read both before larger
 ## Stack
 
 - Tauri 2 (Rust, `src-tauri/`) + React 19 + TypeScript (strict) + Vite
-- Tailwind CSS 4, Radix primitives, shadcn-style components in `src/components/ui`, lucide-react icons
+- Interface pieces, tokens, fonts and texts system of Doclight, read from `../doclight/src` through aliases (`@/ui`, `@/app`, `@doclight`): never edit them from here. Rules and plan in `docs/sheetlight/DESIGN.md` of the repo
 - Vitest for unit tests
 - Formula engine: IronCalc, native in Rust (pinned git rev), always behind the `WorkbookEngine` contract
 
@@ -22,7 +22,8 @@ and the workstream rules live in `docs/ARCHITECTURE.md`. Read both before larger
 | `src/model` | Commands, undo/redo, selection state, clipboard, `GridModel` |
 | `src/files` | Open/save `.xlsx`, `.csv`, `.xls`; native byte I/O and dialogs |
 | `src/charts` | Chart model and renderer |
-| `src/components` | Toolbar, document and sheet tabs, formula bar shell, status bar, dialogs; `ui/` primitives |
+| `src/shell` | Title bar, contextual bar, sheet tabs, bottom bar, palette, menus, dialogs, icons and styles |
+| `src/locales` | Every text, in Spanish and English |
 | `src/hooks` | App-level React hooks (workbook tabs, shortcuts) |
 | `src/lib` | Number formats, locale, theme, small utilities |
 | `src-tauri` | Native window, single instance, file associations (NSIS hooks), local file I/O |
@@ -36,7 +37,7 @@ Each folder has a `README.md`; keep it current when its responsibility changes.
 npm install
 npm run tauri dev     # run the desktop app with hot reload
 npm run build         # type-check (tsc) + Vite build
-npm test              # Vitest (single run)
+npm test              # Vitest (single run). With SHEETLIGHT_CHROMIUM=<path of msedge.exe> also the grid and the interface in a browser
 npm run tauri build   # release build + NSIS installer in src-tauri/target/release/bundle/nsis/
 cd src-tauri && cargo test   # Rust unit tests
 ```
@@ -45,15 +46,15 @@ Before finishing a change, `npm run build` and `npm test` must pass.
 
 ## Conventions
 
-- **Language:** UI text is in **Spanish** (labels, tooltips, dialogs, error messages,
-  including errors returned by Rust commands). Code, identifiers, comments,
+- **Language:** UI text is in **Spanish and English** (`t("area.key")`, `src/locales`), following Windows.
+  Rust answers in Spanish and `src/locales/engine.ts` translates it; `tests/shell/texts.test.ts` finds what is missing. Code, identifiers, comments,
   commit messages and docs are in **English**.
 - **Formula syntax is en-US:** `=SUM(A1:A5,2)` — `,` separates arguments and `.`
   is the decimal separator inside formulas. Display and entry of cell values
   follow the locale setting (default: Windows regional settings, likely es-ES).
 - **TypeScript is strict** (`strict`, `noUnusedLocals`, `noUnusedParameters`).
   No `any` unless unavoidable and commented.
-- Import app code through the `@/` alias (`@/files/path`, `@/components/ui/button`).
+- Import app code through the `@/` alias (`@/files/path`, `@/ui`).
 - Performance matters (targets in `docs/PLAN.md`): no DOM-per-cell rendering,
   avoid per-cell allocations in hot paths, keep large data out of React state.
 - Modules talk through contracts (`WorkbookEngine`, `GridModel`, `Command`,
