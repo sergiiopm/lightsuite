@@ -14,7 +14,7 @@ const RULES: [Rule; 7] = [
     (&["HOUR", "MINUTE", "SECOND"], |_| true),
     (&["DATEDIF"], |args| args.to_ascii_lowercase().contains("\"yd\"")),
     (&["TEXT"], |args| ["?/", "#/", "@@"].iter().any(|format| args.contains(format))),
-    (&["BESSELJ", "BESSELY"], |_| true),
+    (&["BESSELJ"], |_| true),
 ];
 
 /// `"<>text"` or `"<>"&A1`.
@@ -69,7 +69,7 @@ mod tests {
     use crate::engine::types::*;
 
     /// What Excel gives with 1, 2, 3 and x in A1:A4, and x, y, nothing and x in B1:B4.
-    const EXCEL: [(&str, &str, &str); 18] = [
+    const EXCEL: [(&str, &str, &str); 17] = [
         ("COUNTIF", "=COUNTIF(B1:B4,\"<>x\")", "2"),
         ("COUNTIFS", "=COUNTIFS(B1:B4,\"<>\"&B1)", "2"),
         ("SUMIF", "=SUMIF(B1:B4,\"<>x\",A1:A4)", "5"),
@@ -87,7 +87,6 @@ mod tests {
         ("TEXT", "=TEXT(1.25,\"# ?/?\")", "1 1/4"),
         ("TEXT", "=TEXT(\"a\",\"@@\")", "aa"),
         ("BESSELJ", "=BESSELJ(1.9,2)", "0.3299258286697852"),
-        ("BESSELY", "=BESSELY(2.5,1)", "0.14591813750831"),
     ];
 
     /// A rule whose function already gives the result of Excel has to be taken out.

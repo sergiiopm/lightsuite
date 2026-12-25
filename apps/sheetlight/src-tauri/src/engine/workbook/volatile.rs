@@ -157,7 +157,7 @@ fn reach(model: &Model<'_>, cells: &[Place]) -> Option<HashSet<Place>> {
             continue;
         }
         let Some(formula) = cell.get_formula() else { continue };
-        let Some((node, _)) = model.parsed_formulas.get(sheet).and_then(|p| p.get(formula as usize)) else { return None };
+        let (node, _) = model.parsed_formulas.get(sheet).and_then(|p| p.get(formula as usize))?;
         let text = ws.shared_formulas.get(formula as usize);
         let volatile = text.is_none_or(|f| NAMES.iter().chain(&FROM_TEXT).any(|name| f.contains(name)));
         let mut reads = Reads { changes: volatile, ..Reads::default() };
