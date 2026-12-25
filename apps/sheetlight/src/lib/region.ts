@@ -18,6 +18,8 @@ interface SystemRegion {
   readonly list: string;
   readonly date: string;
   readonly time: string;
+  readonly currency: string;
+  readonly currencyBefore: boolean;
 }
 
 /** The region of Windows. It is read once: a change in Windows is followed at the next start. */
@@ -25,7 +27,7 @@ async function readRegion(): Promise<RegionMarks> {
   if (isTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
     const found = await invoke<SystemRegion | null>("system_region").catch(() => null);
-    if (found) return { tag: found.name, decimal: found.decimal, group: found.thousands, list: found.list, date: found.date, time: found.time };
+    if (found) return { tag: found.name, decimal: found.decimal, group: found.thousands, list: found.list, date: found.date, time: found.time, currency: { symbol: found.currency, before: found.currencyBefore } };
   }
   return typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("en") ? UNITED_STATES : SPAIN;
 }
@@ -50,7 +52,7 @@ export async function followRegion(engine: WorkbookEngine, settings: SettingsSto
 }
 
 async function tellEngine(engine: WorkbookEngine): Promise<void> {
-  const { decimal, group, dateOrder, dateSeparator, date, tag, functions } = currentLocale();
+  const { decimal, group, dateOrder, dateSeparator, date, tag, functions, currency } = currentLocale();
   const order = dateOrder.toLowerCase() as Lowercase<typeof dateOrder>;
-  await engine.setRegion({ decimal, thousands: group, dateOrder: order, dateSeparator, shortDate: date, language: tag, functions });
+  await engine.setRegion({ decimal, thousands: group, dateOrder: order, dateSeparator, shortDate: date, language: tag, functions, currency });
 }

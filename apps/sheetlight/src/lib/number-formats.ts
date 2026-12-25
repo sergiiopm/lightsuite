@@ -9,7 +9,7 @@
  * literals) and renders with the marks of the region.
  */
 import { t } from "@/app/i18n";
-import { TYPED_DATE, TYPED_DATE_TIME, currentLocale, localNumber } from "@/lib/locale";
+import { TYPED_CURRENCY, TYPED_CURRENCY_CENTS, TYPED_DATE, TYPED_DATE_TIME, currentLocale, localNumber } from "@/lib/locale";
 
 // ---------------------------------------------------------------------------
 // Presets
@@ -299,7 +299,7 @@ function findSymbol(section: Token[]): string {
 
 export function analyzeFormat(code: string): FormatAnalysis {
   const base: FormatAnalysis = { category: "custom", decimals: 2, thousands: false, symbol: "€", negative: "minus" };
-  const trimmed = code.trim();
+  const trimmed = ownCode(code.trim());
   if (trimmed === "" || trimmed.toLowerCase() === "general") return { ...base, category: "general" };
   const sections = splitSections(tokenize(trimmed));
   const first = sections[0];
@@ -341,7 +341,7 @@ export function analyzeFormat(code: string): FormatAnalysis {
  * active cell) as the starting point, like Excel.
  */
 export function adjustDecimals(code: string, delta: 1 | -1, displayDecimals = 0): string {
-  const trimmed = code.trim();
+  const trimmed = ownCode(code.trim());
   if (trimmed === "" || trimmed.toLowerCase() === "general") {
     const next = Math.max(0, displayDecimals + delta);
     return next === 0 ? "0" : `0.${"0".repeat(next)}`;
@@ -385,9 +385,14 @@ export function displayDecimals(display: string): number {
 // Codes with the marks of the region: "#,##0.00\ "€"" <-> "#.##0,00 €"
 // ---------------------------------------------------------------------------
 
-/** What the formats that depend on the system are here. */
+/** What the formats that depend on the system are here. Changed in anything, they no longer do, so it starts from this. */
 function ownCode(code: string): string {
-  return code === TYPED_DATE ? ownDate() : code === TYPED_DATE_TIME ? `${ownDate()} h:mm` : code;
+  if (code === TYPED_DATE) return ownDate();
+  if (code === TYPED_DATE_TIME) return `${ownDate()} h:mm`;
+  const digits = { [TYPED_CURRENCY]: "#,##0", [TYPED_CURRENCY_CENTS]: "#,##0.00" }[code];
+  if (!digits) return code;
+  const { symbol, before } = currentLocale().currency;
+  return before ? `"${symbol}"${digits}_);[Red]("${symbol}"${digits})` : `${digits}\\ "${symbol}";[Red]\\-${digits}\\ "${symbol}"`;
 }
 
 /** The short date of the region, as a code. */
@@ -395,10 +400,9 @@ const ownDate = () => currentLocale().date.toLowerCase();
 
 /** Excel shows codes with the marks of the region and simplified literals. */
 export function localizeCode(code: string): string {
-  if (code === TYPED_DATE) return ownDate();
-  if (code === TYPED_DATE_TIME) return `${ownDate()} h:mm`;
+  if (code === TYPED_DATE || code === TYPED_DATE_TIME) return ownCode(code);
   const { decimal, group, functions } = currentLocale();
-  return tokenize(code)
+  return tokenize(ownCode(code))
     .map((t) => {
       if (t.kind === "literal") return t.text === "," ? group : t.text === "." ? decimal : t.text;
       if (t.kind === "escaped" && t.text === " ") return " ";
@@ -415,6 +419,7 @@ export function delocalizeCode(text: string): string {
   if (/^(est[aá]ndar|general)$/i.test(typed)) return "General";
   if (typed.toLowerCase() === ownDate()) return TYPED_DATE;
   if (typed.toLowerCase() === `${ownDate()} h:mm`) return TYPED_DATE_TIME;
+  for (const code of [TYPED_CURRENCY, TYPED_CURRENCY_CENTS]) if (typed === localizeCode(code)) return code;
   const { decimal, group } = currentLocale();
   const parts = splitSections(tokenize(text)).map((section) => ({ section, date: isDateSection(section) }));
   const back = ({ section, date }: (typeof parts)[number]) => section

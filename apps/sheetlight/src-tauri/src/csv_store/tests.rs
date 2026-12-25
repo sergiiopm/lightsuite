@@ -47,7 +47,7 @@ fn loads_typed_values_with_spanish_display() {
     assert_eq!(display(&s, 2, 4), "FALSO");
     let details = s.cell_details(SHEET_ID, CellAddress { row: 1, col: 1 }).unwrap();
     assert_eq!(details.input, "45702");
-    assert_eq!(details.format.num_fmt, "dd/mm/yyyy");
+    assert_eq!(details.format.num_fmt, "mm-dd-yy");
     assert_eq!(details.value, CellValue::Number { value: 45702.0 });
     assert_eq!(input(&s, 1, 3), "1234.5");
     let info = s.sheet_info(SHEET_ID).unwrap();
@@ -263,7 +263,7 @@ fn export_for_promotion() {
     assert!(cells.contains(&(2, 2, "Sevilla, Triana".into())));
     let mut formats = Vec::new();
     s.export_number_formats(1, &mut |r, f| formats.push((r, f.to_string()))).unwrap();
-    assert_eq!(formats, vec![(CellRange { r0: 1, c0: 1, r1: 2, c1: 1 }, "dd/mm/yyyy".to_string())]);
+    assert_eq!(formats, vec![(CellRange { r0: 1, c0: 1, r1: 2, c1: 1 }, "mm-dd-yy".to_string())]);
 }
 
 #[test]

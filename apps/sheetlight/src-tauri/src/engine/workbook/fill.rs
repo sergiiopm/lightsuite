@@ -5,9 +5,9 @@
 //! row (horizontal fill) the source cells are classified:
 //! - 2+ numbers → linear trend (least squares, exact for arithmetic steps);
 //!   a single number is copied (Excel without Ctrl);
-//! - dates → +1 day for a single date; 2+ dates with the same day of month
-//!   step by months (or years), otherwise by days;
-//! - text ending in an integer (`Item 1`, `T3`) → increments;
+//! - dates → +1 day for a single date; 2+ dates with the same day of month, or all of them the last
+//!   of theirs, step by months (or years), otherwise by days;
+//! - text ending in an integer (`Item 1`, `T3`, `007`) → increments;
 //! - month / weekday names in Spanish or English, full or abbreviated
 //!   (`ene`, `enero`, `lun`, `Jan`, `Monday`…) → continue the list;
 //! - anything else (formulas, mixed) → repeats the source cyclically, shifting
@@ -42,8 +42,10 @@ enum Series {
     Copy,
     Linear { a: f64, b: f64 },
     Days { start: f64, step: f64 },
-    Months { start: f64, step: i32 },
+    Months { start: f64, step: i32, last_day: bool },
     TextNumber { prefix: String, suffix: String, start: i64, step: i64, width: usize },
+    /// Texts that do not go together: each one goes on by itself.
+    Each(Vec<Series>),
     /// `T1` to `T4`, and again.
     Quarter { prefix: String, suffix: String, start: i64, step: i64 },
     List { list: usize, start: usize, step: i64, case: Case },
@@ -129,17 +131,18 @@ impl Numbered<'_> {
     fn read(text: &str) -> Option<Numbered<'_>> {
         let last = text.chars().rev().take_while(char::is_ascii_digit).count();
         let first = text.chars().take_while(char::is_ascii_digit).count();
-        let (from, to) = if last > 0 {
-            (text.len() - last, text.len())
-        } else if first > 0 && text[first..].starts_with([' ', 'º', 'ª']) {
-            (0, first)
+        let (from, to, digits) = if first > 0 && text[first..].starts_with([' ', 'º', 'ª']) {
+            (0, first, 1)
+        } else if last > 0 {
+            (text.len() - last, text.len(), last)
         } else {
             return None;
         };
-        if to - from == text.len() || to - from > 15 {
+        if to - from > 15 {
             return None;
         }
-        Some(Numbered { prefix: &text[..from], number: text[from..to].parse().ok()?, digits: to - from, suffix: &text[to..] })
+        let suffix = &text[to..];
+        Some(Numbered { prefix: &text[..from], number: text[from..to].parse().ok()?, digits, suffix: if suffix.trim().is_empty() { "" } else { suffix } })
     }
 
     fn is_quarter(&self) -> bool {
@@ -157,7 +160,13 @@ pub(crate) fn is_date_format(fmt: &str) -> bool {
     while let Some(c) = chars.next() {
         match c {
             '"' => in_quotes = !in_quotes,
-            '[' if !in_quotes => in_brackets = true,
+            '[' if !in_quotes => {
+                in_brackets = true;
+                // `[h]`, `[m]` or `[s]`: what follows is a time.
+                if matches!(chars.clone().next(), Some('h' | 'H' | 'm' | 'M' | 's' | 'S')) && chars.clone().take_while(|c| *c != ']').all(|c| "hms".contains(c.to_ascii_lowercase())) {
+                    cleaned.push('s');
+                }
+            }
             ']' if !in_quotes => in_brackets = false,
             '\\' => {
                 chars.next();
@@ -169,7 +178,8 @@ pub(crate) fn is_date_format(fmt: &str) -> bool {
     cleaned.contains('d') || cleaned.contains('y') || (cleaned.contains('m') && !cleaned.contains('h') && !cleaned.contains('s'))
 }
 
-fn detect(src: &[Src]) -> Series {
+/// `one` is the step of a single cell: -1 when it is dragged up or to the left.
+fn detect(src: &[Src], one: i64) -> Series {
     if src.is_empty() {
         return Series::Copy;
     }
@@ -184,11 +194,20 @@ fn detect(src: &[Src]) -> Series {
     if numbers.len() == src.len() {
         let all_dates = numbers.iter().all(|(_, d)| *d);
         if numbers.len() == 1 {
-            return if all_dates { Series::Days { start: numbers[0].0, step: 1.0 } } else { Series::Copy };
+            return if all_dates { Series::Days { start: numbers[0].0, step: one as f64 } } else { Series::Copy };
         }
         if all_dates {
-            if let Some(step) = month_step(&numbers.iter().map(|(v, _)| *v).collect::<Vec<_>>()) {
-                return Series::Months { start: numbers[0].0, step };
+            let dates: Vec<f64> = numbers.iter().map(|(v, _)| *v).collect();
+            if let Some((step, last_day)) = month_step(&dates) {
+                return Series::Months { start: numbers[0].0, step, last_day };
+            }
+            // Months that are not kept up are no series, not even when the days are: 31/01, 28/02, 28/03.
+            if month_step(&dates[..2]).is_some() {
+                return Series::Copy;
+            }
+            let step = numbers[1].0 - numbers[0].0;
+            if numbers.windows(2).any(|w| (w[1].0 - w[0].0 - step).abs() > 1e-9) {
+                return Series::Copy;
             }
         }
         let n = numbers.len() as f64;
@@ -219,7 +238,7 @@ fn detect(src: &[Src]) -> Series {
             let Some(indices) = indices else { continue };
             let len = list.len() as i64;
             let step = if indices.len() == 1 {
-                1
+                one
             } else {
                 let step = (indices[1] as i64 - indices[0] as i64).rem_euclid(len);
                 let consistent = indices.windows(2).all(|w| (w[1] as i64 - w[0] as i64).rem_euclid(len) == step);
@@ -234,7 +253,7 @@ fn detect(src: &[Src]) -> Series {
         if let Some(parts) = parts {
             let Numbered { prefix, number: start, digits: width, suffix } = parts[0];
             if parts.iter().all(|p| (p.prefix, p.suffix) == (prefix, suffix)) {
-                let step = if parts.len() == 1 { 1 } else { parts[1].number - start };
+                let step = if parts.len() == 1 { one } else { parts[1].number - start };
                 let (prefix, suffix) = (prefix.to_string(), suffix.to_string());
                 let steps = |around: i64| parts.windows(2).all(|w| (w[1].number - w[0].number - step) % around == 0);
                 if parts.iter().all(Numbered::is_quarter) && steps(4) {
@@ -245,19 +264,24 @@ fn detect(src: &[Src]) -> Series {
                 }
             }
         }
+        if src.len() > 1 {
+            let each: Vec<Series> = src.iter().map(|s| detect(std::slice::from_ref(s), one)).collect();
+            if each.iter().any(|s| *s != Series::Copy) {
+                return Series::Each(each);
+            }
+        }
     }
     Series::Copy
 }
 
-/// Constant month step between dates that share the day of month.
-fn month_step(values: &[f64]) -> Option<i32> {
-    let dates: Option<Vec<chrono::NaiveDate>> = values
-        .iter()
-        .map(|v| if v.fract() == 0.0 { date_of(*v as i64) } else { None })
-        .collect();
+/// Constant month step between dates that share the day of month, or that are all the last day of
+/// theirs, which is what the series goes on with.
+fn month_step(values: &[f64]) -> Option<(i32, bool)> {
+    let dates: Option<Vec<chrono::NaiveDate>> = values.iter().map(|v| date_of(v.floor() as i64)).collect();
     let dates = dates?;
     let day = dates[0].day();
-    if !dates.iter().all(|d| d.day() == day) {
+    let last_day = dates.iter().all(|d| d.succ_opt().is_some_and(|next| next.day() == 1));
+    if !last_day && !dates.iter().all(|d| d.day() == day) {
         return None;
     }
     let months: Vec<i32> = dates.iter().map(|d| d.year() * 12 + d.month0() as i32).collect();
@@ -265,15 +289,15 @@ fn month_step(values: &[f64]) -> Option<i32> {
     if step == 0 || !months.windows(2).all(|w| w[1] - w[0] == step) {
         return None;
     }
-    Some(step)
+    Some((step, last_day))
 }
 
-fn add_months(serial: f64, months: i32) -> Option<f64> {
+fn add_months(serial: f64, months: i32, last_day: bool) -> Option<f64> {
     let date = date_of(serial as i64)?;
     let total = date.year() * 12 + date.month0() as i32 + months;
     let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
     // Clamp the day to the length of the month (31 Jan + 1 month = 28/29 Feb).
-    let mut day = date.day();
+    let mut day = if last_day { 31 } else { date.day() };
     loop {
         if let Some(serial) = serial_of(day, month, year) {
             return Some(f64::from(serial));
@@ -298,12 +322,19 @@ fn generate(series: &Series, k: usize, n: usize) -> Generated {
         Series::Copy => Generated::Source(k % n),
         Series::Linear { a, b } => Generated::Value(plain_number(to_excel_precision(a + b * kf, 15))),
         Series::Days { start, step } => Generated::Value(plain_number(to_excel_precision(start + step * kf, 15))),
-        Series::Months { start, step } => match add_months(*start, step * k as i32) {
+        Series::Months { start, step, last_day } => match add_months(*start, step * k as i32, *last_day) {
             Some(v) => Generated::Value(plain_number(v)),
             None => Generated::Source(k % n),
         },
+        Series::Each(each) => match generate(&each[k % n], k / n, 1) {
+            Generated::Source(_) => Generated::Source(k % n),
+            value => value,
+        },
         Series::TextNumber { prefix, suffix, start, step, width } => {
             let value = (start + step * k as i64).abs();
+            if value > 999_999_999_999_999 {
+                return Generated::Source(k % n);
+            }
             Generated::Value(format!("{prefix}{value:0width$}{suffix}"))
         }
         Series::Quarter { prefix, suffix, start, step } => {
@@ -426,7 +457,7 @@ impl WorkbookBackend {
                     })
                     .collect();
                 // Over the hidden rows of a filter, Excel copies instead of counting.
-                let series = if through { Series::Copy } else { detect(&src) };
+                let series = if through { Series::Copy } else { detect(&src, if forward { 1 } else { -1 }) };
                 for (j, pos) in dst_positions.iter().enumerate() {
                     let k = n + j;
                     let (r, c) = at(*pos);
@@ -434,7 +465,7 @@ impl WorkbookBackend {
                     style_map.push((r, c, sr, sc));
                     let value = match generate(&series, k, n) {
                         Generated::Value(v) => {
-                            if matches!(series, Series::TextNumber { .. } | Series::Quarter { .. } | Series::List { .. }) && self.text_needs_quote(&v) {
+                            if matches!(series, Series::TextNumber { .. } | Series::Quarter { .. } | Series::List { .. } | Series::Each(_)) && self.text_needs_quote(&v) {
                                 format!("'{v}")
                             } else {
                                 v
@@ -521,12 +552,12 @@ mod tests {
 
     #[test]
     fn numbers() {
-        assert_eq!(detect(&[num(5.0)]), Series::Copy);
-        let s = detect(&[num(1.0), num(3.0)]);
+        assert_eq!(detect(&[num(5.0)], 1), Series::Copy);
+        let s = detect(&[num(1.0), num(3.0)], 1);
         assert_eq!(values(&s, 2, 3), vec!["5", "7", "9"]);
-        let s = detect(&[num(0.1), num(0.2)]);
+        let s = detect(&[num(0.1), num(0.2)], 1);
         assert_eq!(values(&s, 2, 2), vec!["0.3", "0.4"]);
-        let s = detect(&[num(10.0), num(8.0), num(6.0)]);
+        let s = detect(&[num(10.0), num(8.0), num(6.0)], 1);
         assert_eq!(values(&s, 3, 2), vec!["4", "2"]);
     }
 
@@ -534,15 +565,15 @@ mod tests {
     fn dates() {
         // 31/01/2025 = 45688.
         let jan31 = 45688.0;
-        let s = detect(&[Src::Number { value: jan31, date: true }]);
+        let s = detect(&[Src::Number { value: jan31, date: true }], 1);
         assert_eq!(values(&s, 1, 2), vec!["45689", "45690"]);
         // 15/01/2025 and 15/02/2025 → months.
         let a = f64::from(serial_of(15, 1, 2025).unwrap());
         let b = f64::from(serial_of(15, 2, 2025).unwrap());
-        let s = detect(&[Src::Number { value: a, date: true }, Src::Number { value: b, date: true }]);
+        let s = detect(&[Src::Number { value: a, date: true }, Src::Number { value: b, date: true }], 1);
         let expected = f64::from(serial_of(15, 3, 2025).unwrap());
         assert_eq!(values(&s, 2, 1), vec![plain_number(expected)]);
-        assert_eq!(add_months(jan31, 1), Some(f64::from(serial_of(28, 2, 2025).unwrap())));
+        assert_eq!(add_months(jan31, 1, false), Some(f64::from(serial_of(28, 2, 2025).unwrap())));
         assert!(is_date_format("dd/mm/yyyy"));
         assert!(is_date_format("d \"de\" mmmm"));
         assert!(!is_date_format("#,##0.00 \"€\""));
@@ -551,32 +582,32 @@ mod tests {
 
     #[test]
     fn month_and_day_names() {
-        let s = detect(&[text("ene")]);
+        let s = detect(&[text("ene")], 1);
         assert_eq!(values(&s, 1, 3), vec!["feb", "mar", "abr"]);
-        let s = detect(&[text("Enero")]);
+        let s = detect(&[text("Enero")], 1);
         assert_eq!(values(&s, 1, 2), vec!["Febrero", "Marzo"]);
-        let s = detect(&[text("dic")]);
+        let s = detect(&[text("dic")], 1);
         assert_eq!(values(&s, 1, 1), vec!["ene"]);
-        let s = detect(&[text("lunes")]);
+        let s = detect(&[text("lunes")], 1);
         assert_eq!(values(&s, 1, 2), vec!["martes", "miércoles"]);
-        let s = detect(&[text("mar"), text("mié")]);
+        let s = detect(&[text("mar"), text("mié")], 1);
         assert_eq!(values(&s, 2, 1), vec!["jue"]);
-        let s = detect(&[text("Jan"), text("Mar")]);
+        let s = detect(&[text("Jan"), text("Mar")], 1);
         assert_eq!(values(&s, 2, 2), vec!["May", "Jul"]);
-        let s = detect(&[text("MONDAY")]);
+        let s = detect(&[text("MONDAY")], 1);
         assert_eq!(values(&s, 1, 1), vec!["TUESDAY"]);
-        let s = detect(&[text("sábado")]);
+        let s = detect(&[text("sábado")], 1);
         assert_eq!(values(&s, 1, 2), vec!["domingo", "lunes"]);
     }
 
     #[test]
     fn text_with_numbers_and_copies() {
-        let s = detect(&[text("Item 1")]);
+        let s = detect(&[text("Item 1")], 1);
         assert_eq!(values(&s, 1, 2), vec!["Item 2", "Item 3"]);
-        let s = detect(&[text("T01"), text("T03")]);
+        let s = detect(&[text("T01"), text("T03")], 1);
         assert_eq!(values(&s, 2, 1), vec!["T05"]);
         // Asked to Excel.
-        let go = |texts: &[&str], count| values(&detect(&texts.iter().map(|t| text(t)).collect::<Vec<_>>()), texts.len(), count).join(" ");
+        let go = |texts: &[&str], count| values(&detect(&texts.iter().map(|t| text(t)).collect::<Vec<_>>(), 1), texts.len(), count).join(" ");
         assert_eq!(go(&["T1"], 5), "T2 T3 T4 T1 T2");
         assert_eq!(go(&["t3"], 2), "t4 t1");
         assert_eq!(go(&["T1", "T3"], 3), "T1 T3 T1");
@@ -587,9 +618,9 @@ mod tests {
         assert_eq!([go(&["T5"], 1), go(&["Q4"], 1), go(&["AT4"], 1), go(&["Trimestral 4"], 1)], ["T6", "Q5", "AT5", "Trimestral 5"]);
         assert_eq!([go(&["1 item"], 1), go(&["3º"], 1), go(&["1T"], 1), go(&["Item 09"], 1)], ["2 item", "4º", "src0", "Item 10"]);
         assert_eq!(go(&["Q2", "Q1"], 3), "Q0 Q1 Q2");
-        let s = detect(&[text("hola")]);
+        let s = detect(&[text("hola")], 1);
         assert_eq!(values(&s, 1, 2), vec!["src0", "src0"]);
-        let s = detect(&[text("a"), num(1.0)]);
+        let s = detect(&[text("a"), num(1.0)], 1);
         assert_eq!(values(&s, 2, 3), vec!["src0", "src1", "src0"]);
     }
 }

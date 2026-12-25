@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use super::locale_in::LocalValue;
+use super::number_format::{SHORT_DATE, SHORT_DATE_TIME};
 use super::paste::{ExtCell, HtmlTable};
 use super::CellRange;
 use crate::xlsx_package::xml;
@@ -128,11 +129,11 @@ fn named_format(name: &str) -> &str {
         "Standard" => "#,##0.00",
         "Percent" => "0.00%",
         "Scientific" => "0.00E+00",
-        "Short Date" => "dd/mm/yyyy",
+        "Short Date" => SHORT_DATE,
         "Medium Date" => "d-mmm-yy",
         "Medium Time" => "h:mm AM/PM",
         "Short Time" => "h:mm",
-        "General Date" => "dd/mm/yyyy h:mm",
+        "General Date" => SHORT_DATE_TIME,
         other => other,
     }
 }
@@ -164,6 +165,12 @@ pub fn format_from_css(value: &str) -> String {
 /// `mso-number-format` for a format, inside an attribute between double quotes.
 pub fn format_to_css(format: &str) -> String {
     let mut out = String::from("mso-number-format:'");
+    // Those of the system go by their name: Excel would read their code as it is.
+    let format = match format {
+        SHORT_DATE => "Short Date",
+        SHORT_DATE_TIME => "General Date",
+        other => other,
+    };
     for c in format.chars() {
         match c {
             c if c.is_ascii_alphanumeric() || !c.is_ascii() => out.push(c),

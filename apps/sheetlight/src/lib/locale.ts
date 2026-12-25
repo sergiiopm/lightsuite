@@ -28,6 +28,12 @@ import { errorOf, showFormula, shownWord } from "@/editor/language";
 
 export type FunctionsLanguage = "es" | "en";
 
+/** The symbol, and whether it goes before the number. */
+export interface RegionCurrency {
+  readonly symbol: string;
+  readonly before: boolean;
+}
+
 /** How a region writes numbers and dates, with the patterns of Windows. */
 export interface RegionMarks {
   /** `es-ES`: for the names of the months. */
@@ -40,6 +46,7 @@ export interface RegionMarks {
   readonly date: string;
   /** `H:mm:ss` or `h:mm:ss tt` */
   readonly time: string;
+  readonly currency: RegionCurrency;
 }
 
 export interface Locale {
@@ -58,6 +65,7 @@ export interface Locale {
   readonly date: string;
   /** Hours go up to 12, with AM or PM. */
   readonly hour12: boolean;
+  readonly currency: RegionCurrency;
   readonly trueWord: string;
   readonly falseWord: string;
   /** Lower-case month names (index 0 = January). */
@@ -73,6 +81,9 @@ export interface Locale {
  */
 export const TYPED_DATE = "mm-dd-yy";
 export const TYPED_DATE_TIME = "m/d/yy h:mm";
+/** Built-in formats 6 and 8, for an amount in the currency of the region: it is shown in its place, and red when it is negative. */
+export const TYPED_CURRENCY = "$#,##0_);[Red]($#,##0)";
+export const TYPED_CURRENCY_CENTS = "$#,##0.00_);[Red]($#,##0.00)";
 
 const ES_MONTHS = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -85,8 +96,8 @@ const EN_MONTHS = [
 ];
 const EN_ABBR = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-export const SPAIN: RegionMarks = { tag: "es-ES", decimal: ",", group: ".", list: ";", date: "dd/MM/yyyy", time: "H:mm:ss" };
-export const UNITED_STATES: RegionMarks = { tag: "en-US", decimal: ".", group: ",", list: ",", date: "M/d/yyyy", time: "h:mm:ss tt" };
+export const SPAIN: RegionMarks = { tag: "es-ES", decimal: ",", group: ".", list: ";", date: "dd/MM/yyyy", time: "H:mm:ss", currency: { symbol: "€", before: false } };
+export const UNITED_STATES: RegionMarks = { tag: "en-US", decimal: ".", group: ",", list: ",", date: "M/d/yyyy", time: "h:mm:ss tt", currency: { symbol: "$", before: true } };
 
 function monthsOf(tag: string, month: "long" | "short"): ReadonlyArray<string> {
   const language = tag.toLowerCase().split("-")[0];
@@ -134,6 +145,7 @@ export function makeLocale(region: RegionMarks, functions: FunctionsLanguage): L
     dateSeparator: /[^dMy'\s]/.exec(region.date.replace(/'[^']*'/g, ""))?.[0] ?? "/",
     date: region.date.replace(/y+/, "yyyy"),
     hour12: /t/.test(region.time),
+    currency: region.currency,
     trueWord: spanish ? "VERDADERO" : "TRUE",
     falseWord: spanish ? "FALSO" : "FALSE",
     monthNames: monthsOf(region.tag, "long"),
@@ -503,7 +515,7 @@ export function parseLocaleNumber(text: string, locale: Locale): NumberParse | n
     // Two decimals or none, and no thousands, as Excel does.
     numFmt = decimals > 0 ? "0.00%" : "0%";
   } else if (currency) {
-    numFmt = currencyFormat(currency, decimals > 0);
+    numFmt = currencyFormat(currency, decimals > 0, locale);
   } else if (exp !== undefined) {
     numFmt = "0.00E+00";
   } else if (grouped) {
@@ -512,7 +524,8 @@ export function parseLocaleNumber(text: string, locale: Locale): NumberParse | n
   return { value: roundSignificant(value), numFmt };
 }
 
-function currencyFormat(symbol: string, decimals: boolean): string {
+function currencyFormat(symbol: string, decimals: boolean, locale: Locale): string {
+  if (symbol === locale.currency.symbol) return decimals ? TYPED_CURRENCY_CENTS : TYPED_CURRENCY;
   const body = decimals ? "#,##0.00" : "#,##0";
   return symbol === "€" ? `${body}\\ "€"` : `"${symbol}"${body}`;
 }

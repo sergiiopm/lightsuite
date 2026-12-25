@@ -25,6 +25,8 @@ pub struct ClipCell {
     pub style: Style,
     pub link: Option<Link>,
     pub is_spill: bool,
+    /// Whether the formula, or the one it is a result of, says the same in another workbook.
+    pub alone: bool,
     /// The formula with the tables it names.
     pub named: Option<Arc<str>>,
 }
@@ -277,7 +279,16 @@ impl WorkbookBackend {
                     }
                     html.push_str(&format!("<td{span}{} style=\"{css}\">{}</td>", exact(&value), escape_html(&shown)));
                 }
-                line.push(ClipCell { input, value_input, style, link: ws.links.get(&(r, c)).cloned(), is_spill, named: self.named_formula(sheet, row, col).map(|text| if gap == 0 { text } else { translate(&text, gap, 0).into() }) });
+                let named = self.named_formula(sheet, row, col).map(|text| if gap == 0 { text } else { translate(&text, gap, 0).into() });
+                // The formula of a spilled cell is the one of its first cell, which has to come too.
+                let formula = match ws.cell(r, c).as_deref() {
+                    Some(Cell::SpillCell { a, .. }) if a.0 >= ic_row(range.r0) && a.1 >= ic_col(range.c0) => ws.cell(a.0, a.1).and_then(|c| c.get_formula()),
+                    Some(cell) => cell.get_formula(),
+                    None => None,
+                };
+                let node = formula.and_then(|f| model.parsed_formulas.get(sheet_index as usize)?.get(f as usize));
+                let alone = named.is_none() && node.is_some_and(|(node, _)| super::bulk::stands_alone(node));
+                line.push(ClipCell { input, value_input, style, link: ws.links.get(&(r, c)).cloned(), is_spill, alone, named });
             }
             if visible {
                 html.push_str("</tr>");
@@ -321,7 +332,7 @@ pub fn copy_values(owner: u64, sheet: SheetId, asked: CellRange, values: &RangeV
             fields.push(tsv_field(shown));
             let align = if matches!(value, CellValue::Number { .. }) { " style=\"text-align:right\"" } else { "" };
             html.push_str(&format!("<td{}{align}>{}</td>", exact(value), escape_html(shown)));
-            line.push(ClipCell { value_input: input.clone(), input, style: Style::default(), link: None, is_spill: false, named: None });
+            line.push(ClipCell { value_input: input.clone(), input, style: Style::default(), link: None, is_spill: false, alone: false, named: None });
         }
         html.push_str("</tr>");
         text.push_str(&fields.join("\t"));

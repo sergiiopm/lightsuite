@@ -73,6 +73,7 @@ impl Going {
             Some(Part::Moved(from, ..) | Part::Left(from, ..) | Part::Covered(from)) => from,
             Some(Part::Band(a, b)) if self.shift.axis == Axis::Row => CellRange { r0: self.shift.index, c0: a, r1: MAX_ROWS - 1, c1: b },
             Some(Part::Band(a, b)) => CellRange { r0: a, c0: self.shift.index, r1: b, c1: MAX_COLS - 1 },
+            Some(Part::Grown { table, .. }) => table,
             None => CellRange { r0: 0, c0: 0, r1: MAX_ROWS - 1, c1: MAX_COLS - 1 },
         }
     }
@@ -101,7 +102,7 @@ impl Going {
             Part::Moved(_, rows, cols) | Part::Left(_, _, rows, cols) => back(i64::from(rows), i64::from(cols)),
             Part::Band(..) if axis == Axis::Row => back(by, 0),
             Part::Band(..) => back(0, by),
-            Part::Covered(_) => None,
+            Part::Covered(_) | Part::Grown { .. } => None,
         }?;
         let gone = matches!(self.shift.part, Some(Part::Band(..))) && !insert && (if axis == Axis::Row { r } else { c }) < index + count;
         (from.contains(r, c) && !gone).then_some((r, c))
@@ -285,21 +286,7 @@ impl WorkbookBackend {
         Ok(())
     }
 
-    /// Puts everything as it was planned, once the engine has moved the cells.
-    pub(super) fn finish_move(&mut self, b: &mut Batch, plan: Plan) -> EngineResult<()> {
-        let Plan { going, used, fates, repair, names, formats, taken, named } = plan;
-        self.repair(&repair, false)?;
-        b.repairs.push(repair);
-
-        for (name, scope, formula) in names {
-            let same = |n: &ironcalc_base::types::DefinedName| n.name == name && n.sheet_id == scope && n.formula != formula;
-            let Some(old) = self.model().workbook.defined_names.iter().find(|n| same(n)).cloned() else { continue };
-            let Ok(scope) = scope.map(|id| self.sheet_index(id)).transpose() else { continue };
-            let new = DefinedNameEntry { name: name.clone(), scope, formula, hidden: old.hidden, comment: old.comment };
-            // The names of the file that the engine does not accept mean nothing to it.
-            let _ = self.ic(b, |um| um.update_defined_name(&name, scope, new));
-        }
-
+    fn write_formats(&mut self, b: &mut Batch, formats: Vec<Format>) -> EngineResult<()> {
         for Format { sheet, index, now } in formats.into_iter().rev() {
             let at = self.sheet_index(sheet)?;
             let Some((range, rule)) = now else {
@@ -315,6 +302,50 @@ impl WorkbookBackend {
                 self.ic(b, |um| um.update_conditional_formatting(at, index as u32, &range, input))?;
             }
         }
+        Ok(())
+    }
+
+    /// The conditional formats and the charts of every sheet, when all that changed is what
+    /// references mean.
+    pub(super) fn follow_references(&mut self, b: &mut Batch, sheet: SheetId, shift: Shift, fates: &Fates) -> EngineResult<()> {
+        let mut formats = Vec::new();
+        for ws in &self.model().workbook.worksheets {
+            let log = if ws.sheet_id == sheet { vec![shift] } else { Vec::new() };
+            let rewriter = Rewriter { own: &log, fates, tables: &[] };
+            for (index, format) in ws.conditional_formatting.iter().enumerate() {
+                let rule = with_formulas(&format.cf_rule, &|f| rewriter.format_formula(f, &format.range));
+                formats.push(Format { sheet: ws.sheet_id, index, now: shift_sqref(&format.range, &log).map(|range| (range, rule)) });
+            }
+        }
+        self.write_formats(b, formats)?;
+        for (id, extra) in &mut self.meta.sheets {
+            let log = if *id == sheet { vec![shift] } else { Vec::new() };
+            for chart in &mut extra.charts {
+                if crate::charts::rewrite_chart_refs(&mut chart.draft, |r| fates.rewrite(r, &log)) {
+                    chart.from_file = false;
+                    b.scope.charts.insert(*id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts everything as it was planned, once the engine has moved the cells.
+    pub(super) fn finish_move(&mut self, b: &mut Batch, plan: Plan) -> EngineResult<()> {
+        let Plan { going, used, fates, repair, names, formats, taken, named } = plan;
+        self.repair(&repair, false)?;
+        b.repairs.push(repair);
+
+        for (name, scope, formula) in names {
+            let same = |n: &ironcalc_base::types::DefinedName| n.name == name && n.sheet_id == scope && n.formula != formula;
+            let Some(old) = self.model().workbook.defined_names.iter().find(|n| same(n)).cloned() else { continue };
+            let Ok(scope) = scope.map(|id| self.sheet_index(id)).transpose() else { continue };
+            let new = DefinedNameEntry { name: name.clone(), scope, formula, hidden: old.hidden, comment: old.comment };
+            // The names of the file that the engine does not accept mean nothing to it.
+            let _ = self.ic(b, |um| um.update_defined_name(&name, scope, new));
+        }
+
+        self.write_formats(b, formats)?;
         if let Some((to, _)) = going.to {
             let at = self.sheet_index(to)?;
             for (range, input) in taken {
@@ -407,7 +438,7 @@ impl WorkbookBackend {
     }
 
     /// Where the pivot tables of a sheet are.
-    fn pivots(&self, sheet: SheetId) -> Vec<CellRange> {
+    pub(super) fn pivots(&self, sheet: SheetId) -> Vec<CellRange> {
         let Some(extra) = self.extra(sheet) else { return Vec::new() };
         let lines: Vec<Shift> = extra.log.iter().filter(|s| s.part.is_none()).copied().collect();
         extra.pivots.iter().flat_map(|p| shift_cells(*p, &lines)).collect()

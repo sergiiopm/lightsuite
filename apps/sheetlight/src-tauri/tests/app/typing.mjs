@@ -104,6 +104,11 @@ export const typing = {
     await app.dialog.getByRole("button", { name: "Guardar solo los valores" }).click();
     const csv = await until(() => readFile(file("salida.csv"), "utf8"), "not saved");
     assert.deepEqual(csv.replace("\ufeff", "").split(/\r?\n/).slice(0, 3), ['"1,234.50",2.5', "3/4/2026,VERDADERO", "3,"], csv);
+    // Amounts with the currency of the region, and the negative ones in parentheses with their place kept.
+    await app.type("D1", "-$5.5");
+    await shows(app, "D1", "($5.50)");
+    await app.type("D2", "$1,234");
+    await shows(app, "D2", "$1,234 ");
   },
 
   async "numbers that do not fit give decimals away or widen the column, as in Excel"({ start }) {
@@ -345,6 +350,7 @@ export const typing = {
     const app = await start();
     const { keys, page } = app;
     await keys.press("Shift+F11");
+    await until(async () => (await page.locator(".sheet").count()) === 2, "no new sheet");
     const own = await page.locator(".sheet[aria-selected=true]").textContent();
     const other = await page.locator(".sheet").evaluateAll((all) => all.find((one) => one.getAttribute("aria-selected") !== "true").textContent);
     assert.notEqual(own, other);

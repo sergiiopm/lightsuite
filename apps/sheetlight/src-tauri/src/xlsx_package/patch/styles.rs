@@ -344,12 +344,17 @@ fn alignment_xml(old: &str, base: &Alignment, new: &Alignment, prefix: &str) -> 
     }
 }
 
-/// Formats every Excel knows by number (ECMA-376 Part 1, 18.8.30), the ones that are the same in all
-/// languages.
+/// Formats every Excel knows by number (ECMA-376 Part 1, 18.8.30). Those of dates and currency follow the
+/// region of who opens the file only by their number: with this code written they would be always American.
 fn built_in(code: &str) -> Option<u32> {
-    const CODES: [(u32, &str); 14] = [
+    const CODES: [(u32, &str); 35] = [
         (1, "0"), (2, "0.00"), (3, "#,##0"), (4, "#,##0.00"), (9, "0%"), (10, "0.00%"), (11, "0.00E+00"), (12, "# ?/?"), (13, "# ??/??"), (18, "h:mm AM/PM"),
-        (19, "h:mm:ss AM/PM"), (20, "h:mm"), (21, "h:mm:ss"), (49, "@"),
+        (19, "h:mm:ss AM/PM"), (20, "h:mm"), (21, "h:mm:ss"), (49, "@"), (5, "$#,##0_);($#,##0)"), (6, "$#,##0_);[Red]($#,##0)"), (7, "$#,##0.00_);($#,##0.00)"),
+        (8, "$#,##0.00_);[Red]($#,##0.00)"), (14, "mm-dd-yy"), (15, "d-mmm-yy"), (16, "d-mmm"), (17, "mmm-yy"), (22, "m/d/yy h:mm"),
+        (37, "#,##0_);(#,##0)"), (38, "#,##0_);[Red](#,##0)"), (39, "#,##0.00_);(#,##0.00)"), (40, "#,##0.00_);[Red](#,##0.00)"),
+        (41, "_(* #,##0_);_(* \\(#,##0\\);_(* \"-\"_);_(@_)"), (42, "_(\"$\"* #,##0_);_(\"$\"* \\(#,##0\\);_(\"$\"* \"-\"_);_(@_)"),
+        (43, "_(* #,##0.00_);_(* \\(#,##0.00\\);_(* \"-\"??_);_(@_)"), (44, "_(\"$\"* #,##0.00_);_(\"$\"* \\(#,##0.00\\);_(\"$\"* \"-\"??_);_(@_)"),
+        (45, "mm:ss"), (46, "[h]:mm:ss"), (47, "mmss.0"), (48, "##0.0E+0"),
     ];
     CODES.iter().find(|(_, c)| *c == code).map(|(id, _)| *id)
 }
@@ -393,6 +398,23 @@ mod tests {
             r#"<xf numFmtId="164" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1"><alignment horizontal="left" indent="3" textRotation="45"/><protection locked="0"/></xf></cellXfs>"#,
         ] {
             assert!(text.contains(part), "{part}\n{text}");
+        }
+    }
+
+    /// Excel shows them with the region of the PC only when the file has the number and no code.
+    #[test]
+    fn the_formats_of_excel_are_saved_by_their_number() {
+        let file = file();
+        for id in (1..=22).chain(37..=49) {
+            let code = ironcalc_base::number_format::get_num_fmt(id, &file.num_fmts);
+            let mut now = file.clone();
+            let mut style = crate::engine::workbook::style_at(&now, 0).unwrap();
+            style.num_fmt = code.clone();
+            let new = now.create_new_style(&style);
+            let mut writer = StyleWriter::new(STYLES, &file);
+            writer.index(new, &now);
+            let text = writer.finish().unwrap();
+            assert!(text.contains(&format!("<xf numFmtId=\"{id}\" ")) && !text.contains("<numFmt "), "{id} {code}\n{text}");
         }
     }
 

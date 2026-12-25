@@ -6,6 +6,7 @@ type library; the names in the comments are Excel's.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 
@@ -692,6 +693,145 @@ def table_totals(app, wb, tmp):
     other.Range("A1").Formula = "=SUM(Ventas[Importe '[€']])"
     other.Range("A2").Formula = '=SUMIFS(Ventas[Unidades],Ventas[Región],"Norte")'
     ws.Activate()
+
+
+TABLE_COLUMNS = ["Clave", "Uno dos", "a[b]", "a'b", "n#", "x@y", "p,q", "r:s", "(t)", "$u", "ñu", "v\nw", '"q"', "1er", "Doble"]
+# As they are typed. In the cell beside, what Excel makes of it.
+TABLE_FORMULAS = [
+    "=ROWS(Tabla1)", "=COLUMNS(Tabla1)", '=VLOOKUP("b",Tabla1,2,FALSE)', "=SUM(Tabla1)", "=SUM(tabla1)", "=ROWS(Tabla1[])", "=ROWS(Tabla1[#All])", "=ROWS(Tabla1[#Data])",
+    "=COUNTA(Tabla1[#Headers])", "=COUNTA(Tabla1[#Totals])", "=SUM(Tabla1[Uno dos])", "=SUM(Tabla1[[Uno dos]])", "=SUM(Tabla1[uno DOS])",
+    "=SUM(Tabla1[[Uno dos]:[n'#]])", "=SUM(Tabla1[[#All],[Uno dos]])", "=SUM(Tabla1[[#Data],[Uno dos]])", "=Tabla1[[#Headers],[Uno dos]]", "=Tabla1[[#Totals],[Uno dos]]",
+    "=SUM(Tabla1[[#All],[Uno dos]:[n'#]])", "=COUNTA(Tabla1[[#Headers],[#Data],[Uno dos]])", "=SUM(Tabla1[[#Data],[#Totals],[Uno dos]])", "=COUNTA(Tabla1[[#Headers],[#Data]])", "=COUNTA(Tabla1[[#Data],[#Totals]])",
+    "=COUNTA(Tabla1[[#Headers],[#Data],[Uno dos]:[n'#]])", "=SUM(Tabla1[a'[b']])", "=SUM(Tabla1[a''b])", "=SUM(Tabla1[n'#])", "=SUM(Tabla1[x'@y])", "=SUM(Tabla1[[p,q]])", "=SUM(Tabla1[[r:s]])", "=SUM(Tabla1[[(t)]])",
+    "=SUM(Tabla1[[$u]])", "=SUM(Tabla1[ñu])", '=SUM(Tabla1[["q"]])', "=SUM(Tabla1[1er])", "=SUM(Tabla1[v\nw])", "=SUM(Tabla1[[p,q]:[(t)]])", "=Tabla1[[#Headers],[a'[b']]]",
+    "=SUM(Tabla1[Uno dos],Tabla1[1er])", "=SUM(Tabla1[Uno dos]*Tabla1[1er])", "=INDEX(Tabla1[Clave],2)", "=INDEX(Tabla1,3,2)", '=SUMIFS(Tabla1[Uno dos],Tabla1[Clave],"b")', "=MATCH(\"c\",Tabla1[Clave],0)",
+    "=SUM(Tabla1[Uno dos]:Tabla1[n'#])", "=SUM(Tabla1[Uno dos] Tabla1[#Data])", "=SUM(INDIRECT(\"Tabla1[Uno dos]\"))", "=SUM(Tabla1[ [#All] , [Uno dos] ])", "=SUM(TodaLaTabla)", "=SUM(UnaColumna)", "=SUM(Tabla1[Doble])", "=ROWS(Otra)", "=SUM(Otra[Valor])",
+    "=SUM(Tabla1[[#Totals],[Uno dos]:[n'#]])", "=OFFSET(Tabla1[[#Headers],[Uno dos]],2,0)", "=ROWS((Tabla1[Uno dos]))", "=Tabla1[[#Totals],[Doble]]+1",
+]
+
+
+@recipe("32-table-references", "every form of a reference to a table, and columns with marks in their name")
+def table_references(app, wb, tmp):
+    ws = wb.Worksheets(1)
+    ws.Name = "Datos"
+    rows = [tuple(TABLE_COLUMNS[:-1])] + [tuple(["abcd"[r]] + [(r + 1) * 10 + c for c in range(1, 14)]) for r in range(4)]
+    put(ws, "A3", rows)
+    table = ws.ListObjects.Add(1, ws.Range("A3:N7"), NONE, 1)
+    table.Name = "Tabla1"
+    column = table.ListColumns.Add()
+    column.Name = "Doble"
+    column.DataBodyRange.Formula = "=[@[Uno dos]]*2+[@[a'[b']]]+[@1er]"
+    table.ShowTotals = True
+    table.ListColumns(2).TotalsCalculation = 1
+    put(ws, "Q3", [("Valor",), (1,), (2,)])
+    ws.ListObjects.Add(1, ws.Range("Q3:Q5"), NONE, 1).Name = "Otra"
+    ws.Range("S4").Formula2 = "=Tabla1[@[Uno dos]]"
+    ws.Range("S5").Formula2 = "=SUM(Tabla1[@])"
+    ws.Range("S6").Formula2 = "=SUM(Tabla1[@[Uno dos]:[n'#]])"
+    ws.Range("S7").Formula2 = "=Tabla1[[#This Row],[Clave]]"
+    ws.Range("S9").Formula2 = "=IFERROR(Tabla1[@Clave],\"fuera\")"
+    wb.Names.Add("TodaLaTabla", "=Tabla1")
+    wb.Names.Add("UnaColumna", "=Tabla1[Uno dos]")
+    other = wb.Worksheets.Add(NONE, ws)
+    other.Name = "Formas"
+    for row, formula in enumerate(TABLE_FORMULAS, 1):
+        other.Cells(row, 1).Value = "'" + formula
+        try:
+            other.Cells(row, 2).Formula2 = formula
+        except pywintypes.com_error:
+            other.Cells(row, 1).Value = f"'rechazada {formula}"
+
+
+@recipe("33-growing-table", "a table with cells free around it, and what refers to all its rows")
+def growing_table(app, wb, tmp):
+    ws = wb.Worksheets(1)
+    ws.Name = "Datos"
+    put(ws, "B3", [("Clave", "Uds", "Precio", "Total")] + [(f"k{i}", i, i * 1.5, None) for i in (1, 2, 3)])
+    table = ws.ListObjects.Add(1, ws.Range("B3:E6"), NONE, 1)
+    table.Name = "Tabla"
+    ws.Range("E4:E6").Formula = "=[@Uds]*[@Precio]"
+    ws.Range("D4:D6").NumberFormat = "0.00"
+    ws.Range("E4:E6").Interior.Color = 0x99FFFF
+    ws.Range("D4:D6").FormatConditions.Add(1, 5, "=2").Font.Bold = True
+    ws.Range("C4:C6").Validation.Add(1, 1, 1, "0", "1000")
+    put(ws, "J20", [(f,) for f in ("=SUM(C4:C6)", "=SUM(C3:C6)", "=SUM(C2:C6)", "=SUM(C5:C6)", "=SUM(B4:E6)", "=SUM($C$4:$C$6)", "=C6", "=SUM(Tabla[Uds])")])
+    put(ws, "K1", [("=ROWS(Tabla)",), ("=COLUMNS(Tabla)",)])
+    wb.Names.Add("Unidades", "=Datos!$C$4:$C$6")
+
+
+# What is typed in the cell of each rule of `34-validations`.
+RULE_INPUTS = [
+    "5", "5.5", "0", "-3", "1", "10", "11", "'5", "'10", "'abc", "'Sí", "'sí", "'Sí ", "'No", "'x", "'", "'  ", "'a;b",
+    "TRUE", "FALSE", "'VERDADERO", "#N/A", "45000", "45000.5", "45001", "0.5", "0.75", "=5", "=NA()", "=1=1", "", "1E+20", "0.1", "1.25", "'12345", "'Abierto",
+]
+# Type, operator, formulas, and whether blanks are allowed. The formulas are in the language of Excel.
+RULES = [
+    *[(1, op, "1", "10" if op < 3 else "", True) for op in range(1, 9)],
+    *[(2, op, "1.25", "10" if op < 3 else "", True) for op in range(1, 9)],
+    *[(4, op, "45000", "45001" if op < 3 else "", True) for op in range(1, 9)],
+    *[(5, op, "0.5", "0.75" if op < 3 else "", True) for op in range(1, 9)],
+    *[(6, op, "1", "3" if op < 3 else "", True) for op in range(1, 9)],
+    *[(kind, 1, "1", "10", False) for kind in (1, 2, 6)],
+    # The limits in cells: one that is relative, an empty one, a text, an error, a number as text.
+    (1, 1, "=$AA1", "=$AB1", True), (1, 1, "=Listas!$F$2", "=Listas!$F$1", True),
+    *[(kind, 5, limit, "", blank) for kind in (1, 2) for limit in ("=Listas!$C$1", "=Listas!$D$1", "=Listas!$E$1", "=Listas!$F$3") for blank in (True, False)],
+    (2, 1, "10", "=1", True), (2, 3, "=0.1", "", True), (2, 6, "=SUMA(Listas!$F$1:$F$2)", "", True), (1, 5, "=Listas!$F$1:$F$2", "", True),
+    # Lists.
+    *[(3, 1, "Sí, No,10,1.25,VERDADERO", "", blank) for blank in (True, False)],
+    *[(3, 1, source, "", blank) for source in ("=Listas!$A$1:$A$6", "=Listas!$B$1:$B$4", "=ConHuecos", "=Estados") for blank in (True, False)],
+    (3, 1, "=INDIRECTO(\"Tabla[Estado]\")", "", False), (3, 1, "=INDIRECTO(\"Listas!A1:A2\")", "", False), (3, 1, "=DESREF(Listas!$A$1,0,0,2)", "", False),
+    (3, 1, "=SI(Listas!$F$1=5,Listas!$A$1:$A$2,Listas!$B$1:$B$1)", "", False), (3, 1, "=Listas!$F$1", "", False), (3, 1, "=Listas!$A$1:$C$1", "", False),
+    (3, 1, "=Listas!$E$1", "", False), (3, 1, "=INDIRECTO(\"Nada\")", "", False), (3, 1, "=INDIRECTO(\"Nada\")", "", True),
+    # Formulas.
+    *[(7, 1, formula, "", blank) for formula in ("=ESNUMERO(B1)", "=B1", "=Listas!$C$1", "=B1>5", "=Listas!$C$1=1", "=\"VERDADERO\"", "=NOD()", "=LARGO(B1)=1") for blank in (True, False)],
+    (7, 1, "=CONTAR.SI($B$1:$B$200,B1)=1", "", False), (7, 1, "=SUMA($B$1:$B$200)<=10", "", False), (7, 1, "=Y(ESTEXTO(B1),IGUAL(B1,MAYUSC(B1)))", "", False), (7, 1, "={1,0}", "", False),
+]
+
+
+@recipe("34-validations", "what each kind of data validation accepts")
+def validations(app, wb, tmp):
+    lists = wb.Worksheets(1)
+    lists.Name = "Listas"
+    put(lists, "A1", [("Sí",), ("No",), (10,), (45000,), (True,), ("'5",)])
+    lists.Range("A4").NumberFormat = "dd/mm/yyyy"
+    put(lists, "B1", [("x",), (None,), ("y",), (3,)])
+    put(lists, "D1", [("texto",)])
+    put(lists, "E1", [("=NA()",)])
+    put(lists, "F1", [(5,), (1,), ("'3",)])
+    put(lists, "H1", [("Estado",), ("Abierto",), ("Cerrado",), (5,)])
+    lists.ListObjects.Add(1, lists.Range("H1:H4"), None, 1).Name = "Tabla"
+    wb.Names.Add("Estados", "=Tabla[Estado]")
+    wb.Names.Add("ConHuecos", "=Listas!$B$1:$B$4")
+    ws = wb.Worksheets.Add(NONE, lists)
+    ws.Name = "Reglas"
+    ws.Activate()
+    ws.Range("A1").Resize(1, 3).Value = [("Regla", "Celda", "Se acepta")]
+    for i, typed in enumerate(RULE_INPUTS):
+        ws.Cells(1, 4 + i).Value = "'" + typed
+    for row, (kind, operator, first, second, blank) in enumerate(RULES, 2):
+        cell = ws.Cells(row, 2)
+        cell.Select()
+        # Relative references are said from the first row, and are those of this one.
+        first = re.sub(r"(?<=[( ,=])B1\b", f"B{row}", first).replace("$AA1", f"$BA{row}").replace("$AB1", f"$BB{row}")
+        second = second.replace("$AB1", f"$BB{row}")
+        ws.Range(f"BA{row}:BB{row}").Value = [(1, 10)]
+        ws.Cells(row, 1).Value = f"'{kind} {operator} {first} {second} {blank}"
+        try:
+            cell.Validation.Add(kind, 1, operator, first, second or NONE)
+        except pywintypes.com_error:
+            ws.Cells(row, 1).Value = f"'rechazada {first}"
+            continue
+        cell.Validation.IgnoreBlank = blank
+        cell.Validation.ErrorTitle = f"Fila {row}"
+        accepted = []
+        for typed in RULE_INPUTS:
+            # `1E+20` leaves a format behind.
+            cell.NumberFormat = "General"
+            cell.Formula = typed
+            accepted.append(bool(cell.Validation.Value))
+        cell.ClearContents()
+        cell.NumberFormat = "General"
+        ws.Range(ws.Cells(row, 4), ws.Cells(row, 3 + len(RULE_INPUTS))).Value = [tuple(accepted)]
 
 
 @recipe("30-functions", "one formula for almost every function", generated=True)

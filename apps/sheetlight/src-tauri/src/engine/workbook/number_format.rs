@@ -23,11 +23,14 @@ pub struct Regional {
     pub date: Option<&'static str>,
     /// The language of the functions: that of errors and booleans.
     pub words: Language,
+    /// Of the built-in formats of currency.
+    pub currency: &'static str,
+    pub currency_before: bool,
 }
 
-pub const ES: Regional = Regional { decimal: ',', thousands: '.', language: Language::Es, order: DateOrder::Dmy, date_separator: '/', date: None, words: Language::Es };
+pub const ES: Regional = Regional { decimal: ',', thousands: '.', language: Language::Es, order: DateOrder::Dmy, date_separator: '/', date: None, words: Language::Es, currency: "€", currency_before: false };
 #[cfg(test)]
-pub const EN: Regional = Regional { decimal: '.', thousands: ',', language: Language::En, order: DateOrder::Mdy, date_separator: '/', date: None, words: Language::En };
+pub const EN: Regional = Regional { decimal: '.', thousands: ',', language: Language::En, order: DateOrder::Mdy, date_separator: '/', date: None, words: Language::En, currency: "$", currency_before: true };
 
 thread_local! {
     /// The one in use. Everything that shows a value does it in the thread of the engine.
@@ -47,24 +50,30 @@ pub fn set_region(new: Regional) {
 /// number: each system shows them with its own short date.
 pub const SHORT_DATE: &str = "mm-dd-yy";
 pub const SHORT_DATE_TIME: &str = "m/d/yy h:mm";
+/// The one that the engine has for the built-in format 8, with the currency of the system.
+pub const CURRENCY_RED: &str = "$#,##0.00_);[Red]($#,##0.00)";
 
-/// A date pattern of Windows as a format code, or `None` when it is not one. Only a few are ever
-/// used, and they are kept, so that a region can be copied.
-fn own_date(pattern: &str) -> Option<&'static str> {
+/// Texts of a region. Only a few are ever used, and they are kept, so that a region can be copied.
+fn kept(text: String) -> Option<&'static str> {
     static KNOWN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().ok()?;
+    if let Some(found) = known.iter().find(|one| **one == text) {
+        return Some(found);
+    }
+    let text: &'static str = Box::leak(text.into_boxed_str());
+    known.push(text);
+    Some(text)
+}
+
+/// A date pattern of Windows as a format code, or `None` when it is not one.
+fn own_date(pattern: &str) -> Option<&'static str> {
     let code = pattern.replace('\'', "\"").to_lowercase();
     let mut inside = false;
     let letters: String = code.chars().filter(|c| { inside ^= *c == '"'; !inside && c.is_alphabetic() }).collect();
     if code.len() > 40 || code.contains(';') || !['d', 'm', 'y'].iter().all(|c| letters.contains(*c)) || letters.contains(|c| !"dmy".contains(c)) {
         return None;
     }
-    let mut known = KNOWN.lock().ok()?;
-    if let Some(found) = known.iter().find(|one| **one == code) {
-        return Some(found);
-    }
-    let kept: &'static str = Box::leak(code.into_boxed_str());
-    known.push(kept);
-    Some(kept)
+    kept(code)
 }
 
 impl Regional {
@@ -76,7 +85,13 @@ impl Regional {
         let words = if region.functions.as_deref() == Some("en") { Language::En } else { Language::Es };
         let language = region.language.as_deref().map_or(Language::Es, Language::from_tag);
         let date = region.short_date.as_deref().and_then(own_date);
-        (decimal != thousands).then_some(Regional { decimal, thousands, language, order: region.date_order, date_separator, date, words })
+        let (currency, currency_before) = match &region.currency {
+            None => (ES.currency, ES.currency_before),
+            // One that a format could not hold does not spoil the rest.
+            Some(c) if c.symbol.is_empty() || c.symbol.len() > 12 || c.symbol.contains(|x: char| x.is_ascii_digit() || "\";\\".contains(x)) => (ES.currency, ES.currency_before),
+            Some(c) => (kept(c.symbol.clone())?, c.before),
+        };
+        (decimal != thousands).then_some(Regional { decimal, thousands, language, order: region.date_order, date_separator, date, words, currency, currency_before })
     }
 
     /// The same with other marks, for a file whose numbers are written in one way whatever the region.
@@ -95,12 +110,54 @@ impl Regional {
         }
     }
 
+    /// The built-in formats 5 to 8 and 37 to 44, by the code that the engine has for them. With the
+    /// currency before the number, a negative one goes between parentheses.
+    fn own_number(&self, code: &str) -> Option<String> {
+        let mark = format!("\"{}\"", self.currency);
+        let blank: String = self.currency.chars().flat_map(|c| ['_', c]).collect();
+        let (digits, red, money) = match code {
+            "$#,##0_);($#,##0)" => ("#,##0", "", true),
+            "$#,##0_);[Red]($#,##0)" => ("#,##0", "[Red]", true),
+            "$#,##0.00_);($#,##0.00)" => ("#,##0.00", "", true),
+            CURRENCY_RED => ("#,##0.00", "[Red]", true),
+            "#,##0_);(#,##0)" => ("#,##0", "", false),
+            "#,##0_);[Red](#,##0)" => ("#,##0", "[Red]", false),
+            "#,##0.00_);(#,##0.00)" => ("#,##0.00", "", false),
+            "#,##0.00_);[Red](#,##0.00)" => ("#,##0.00", "[Red]", false),
+            _ => {
+                let code = code.replace('\\', "");
+                let (digits, dash, money) = match code.as_str() {
+                    "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)" => ("#,##0", "\"-\"", false),
+                    "_(\"$\"* #,##0_);_(\"$\"* (#,##0);_(\"$\"* \"-\"_);_(@_)" => ("#,##0", "\"-\"", true),
+                    "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)" => ("#,##0.00", "\"-\"??", false),
+                    "_(\"$\"* #,##0.00_);_(\"$\"* (#,##0.00);_(\"$\"* \"-\"??_);_(@_)" => ("#,##0.00", "\"-\"??", true),
+                    _ => return None,
+                };
+                return Some(match (self.currency_before, money) {
+                    (true, true) => code.replace("\"$\"", &mark),
+                    (true, false) => return None,
+                    (false, _) => {
+                        // The place of the currency is kept for the numbers that do not have it.
+                        let after = if money { format!(" {mark}_-") } else { format!(" {blank}_-") };
+                        format!("_-* {digits}{after};-* {digits}{after};_-* {dash}{after};_-@_-")
+                    }
+                });
+            }
+        };
+        Some(match (self.currency_before, money) {
+            (true, true) => format!("{mark}{digits}_);{red}({mark}{digits})"),
+            (true, false) => return None,
+            (false, true) => format!("{digits} {mark};{red}-{digits} {mark}"),
+            (false, false) => format!("{digits} {blank};{red}-{digits} {blank}"),
+        })
+    }
+
     /// A format that depends on the system, as this one has it.
     fn own(&self, code: &str) -> Option<String> {
         match code {
             SHORT_DATE => Some(self.short_date().to_string()),
             SHORT_DATE_TIME => Some(format!("{} h:mm", self.short_date())),
-            _ => None,
+            _ => self.own_number(code),
         }
     }
 }

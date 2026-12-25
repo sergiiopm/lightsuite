@@ -874,36 +874,45 @@ pub struct TableShape {
 }
 
 pub fn table_shape(range: crate::engine::types::CellRange, header: bool, totals: bool, log: &[Shift]) -> Option<TableShape> {
-    // Cells that move on their own do not take the table with them.
-    let log: Vec<Shift> = log.iter().filter(|s| s.part.is_none()).copied().collect();
-    let mut now = super::refs::shift_range(range, &log)?;
-    let rows: Vec<Shift> = log.iter().filter(|s| s.axis == Axis::Row).copied().collect();
-    let kept = |row: u32| super::refs::shift_cell(row, 0, &rows).is_some();
-    let (header, totals) = (header && kept(range.r0), totals && kept(range.r1));
-    // A table has at least one row of data.
-    now.r1 = now.r1.max(now.r0 + u32::from(header) + u32::from(totals));
-    let mut columns: Vec<Option<usize>> = (0..(range.c1 - range.c0 + 1) as usize).map(Some).collect();
-    let mut first = range.c0;
-    for shift in log.iter().filter(|s| s.axis == Axis::Col) {
-        let end = first + columns.len() as u32;
-        if shift.insert {
-            if shift.index <= first {
-                first += shift.count;
-            } else if shift.index < end {
-                let at = (shift.index - first) as usize;
-                columns.splice(at..at, (0..shift.count).map(|_| None));
+    let columns = (0..(range.c1 - range.c0 + 1) as usize).map(Some).collect();
+    log.iter().try_fold(TableShape { range, header, totals, columns }, |shape, shift| shape.after(shift))
+}
+
+impl TableShape {
+    fn after(mut self, shift: &Shift) -> Option<TableShape> {
+        let old = self.range;
+        match shift.part {
+            Some(Part::Grown { table, rows, cols, .. }) if table == old => {
+                self.range.r1 += rows;
+                self.range.c1 += cols;
+                self.columns.extend((0..cols).map(|_| None));
+                return Some(self);
             }
-        } else {
-            let mut position = first;
-            columns.retain(|_| {
+            // Cells that move on their own do not take the table with them.
+            Some(_) => return Some(self),
+            None => {}
+        }
+        let log = std::slice::from_ref(shift);
+        self.range = super::refs::shift_range(old, log)?;
+        if shift.axis == Axis::Row {
+            let kept = |row: u32| super::refs::shift_cell(row, 0, log).is_some();
+            self.header &= kept(old.r0);
+            self.totals &= kept(old.r1);
+            // A table has at least one row of data.
+            self.range.r1 = self.range.r1.max(self.range.r0 + u32::from(self.header) + u32::from(self.totals));
+        } else if !shift.insert {
+            let mut position = old.c0;
+            self.columns.retain(|_| {
                 let gone = position >= shift.index && position < shift.index + shift.count;
                 position += 1;
                 !gone
             });
-            first -= shift.count.min(first.saturating_sub(shift.index));
+        } else if shift.index > old.c0 && shift.index <= old.c1 {
+            let at = (shift.index - old.c0) as usize;
+            self.columns.splice(at..at, (0..shift.count).map(|_| None));
         }
+        Some(self)
     }
-    Some(TableShape { range: now, header, totals, columns })
 }
 
 /// A table part, or `None` when none of its cells is left.

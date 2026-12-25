@@ -50,6 +50,49 @@ fn references(node: &Node, ok: &impl Fn(u32, (bool, i32), (bool, i32)) -> bool) 
     }
 }
 
+/// Whether a formula says the same in another workbook: it names only cells of its own sheet, and
+/// without the name of the sheet.
+pub(super) fn stands_alone(node: &Node) -> bool {
+    alone_with(node, &[])
+}
+
+/// `known` are the names that a `LET` around it defines. One that nobody defined is a
+/// variable too for the engine.
+fn alone_with(node: &Node, known: &[String]) -> bool {
+    let stands_alone = |node: &Node| alone_with(node, known);
+    let all = |nodes: &[Node]| nodes.iter().all(stands_alone);
+    match node {
+        Node::BooleanKind(_) | Node::NumberKind(_) | Node::StringKind(_) | Node::ErrorKind(_) | Node::ArrayKind(_) | Node::EmptyArgKind => true,
+        Node::ReferenceKind { sheet_name, .. } | Node::RangeKind { sheet_name, .. } => sheet_name.is_none(),
+        Node::OpRangeKind { left, right }
+        | Node::OpIntersectKind { left, right }
+        | Node::OpConcatenateKind { left, right }
+        | Node::OpSumKind { left, right, .. }
+        | Node::OpProductKind { left, right, .. }
+        | Node::OpPowerKind { left, right }
+        | Node::CompareKind { left, right, .. } => stands_alone(left) && stands_alone(right),
+        Node::UnaryKind { right, .. } => stands_alone(right),
+        Node::ImplicitIntersection { child, .. } | Node::SpillRangeOperator { child } => stands_alone(child),
+        Node::OpUnionKind(nodes) => all(nodes),
+        // The engine does not say which function it is in any other way.
+        Node::FunctionKind { kind, args } if format!("{kind:?}") == "Let" => {
+            let mut known = known.to_vec();
+            args.chunks(2).all(|pair| match pair {
+                [Node::NamedVariableKind { name, .. }, value] => {
+                    let alone = alone_with(value, &known);
+                    known.push(name.to_lowercase());
+                    alone
+                }
+                other => other.iter().all(|node| alone_with(node, &known)),
+            })
+        }
+        Node::FunctionKind { args, .. } => all(args),
+        Node::NamedVariableKind { name, .. } => known.contains(&name.to_lowercase()),
+        Node::LambdaCallKind { lambda, args } => stands_alone(lambda) && all(args),
+        _ => false,
+    }
+}
+
 /// The sheet with other cells.
 fn with_cells(ws: &Worksheet, sheet_data: SheetData) -> Worksheet {
     Worksheet {

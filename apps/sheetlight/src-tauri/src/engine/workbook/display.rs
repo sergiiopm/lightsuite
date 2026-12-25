@@ -118,6 +118,11 @@ pub fn shown_word(value: &RawValue<'_>, language: number_format::Language) -> Op
     }
 }
 
+/// `VERDADERO` or `TRUE`, by the language of the functions.
+pub fn bool_word(value: bool) -> Cow<'static, str> {
+    word(if value { "TRUE" } else { "FALSE" }, number_format::region().words)
+}
+
 /// Formats a value for the grid and the clipboard, as the region has it.
 pub fn display<'a>(value: &'a RawValue<'a>, num_fmt: &str) -> Shown<'a> {
     match value {

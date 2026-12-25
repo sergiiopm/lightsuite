@@ -87,3 +87,39 @@ fn a_paste_says_how_many_formulas_it_could_not_bring() {
     };
     assert_eq!((paste(PasteMode::All), paste(PasteMode::Values), paste(PasteMode::Transpose)), (1, 0, 1));
 }
+
+#[test]
+fn formulas_of_their_own_sheet_are_pasted_as_formulas() {
+    let actor = Actor::start();
+    let (one, two) = (actor.new_document(), actor.new_document());
+    let (from, to, doc) = (one.sheets[0].id, two.sheets[0].id, one.doc);
+    for (row, input) in ["=B1*2", "=SUM(B$1:$C2)+LET(x,B1,x+1)", "=SEQUENCE(2)", "", "=Hoja1!B1", "=Nadie"].iter().enumerate() {
+        actor.set(doc, from, row as u32, 0, input);
+    }
+    actor.set(doc, from, 0, 1, "4");
+    actor.set(two.doc, to, 10, 2, "5");
+    let copy = |r0, r1| actor.call(move |s| s.copy(doc, from, CellRange { r0, c0: 0, r1, c1: 0 })).unwrap().clip_id;
+    let paste = |clip_id, row, col, mode| {
+        let source = PasteSource::Internal { clip_id, cut: false };
+        actor.apply(two.doc, vec![EngineOp::Paste { sheet: to, target: CellRange { r0: row, c0: col, r1: row, c1: col }, source, mode }]).unwrap().as_values
+    };
+    let cell = |row, col| {
+        let cell = actor.cell(two.doc, to, row, col);
+        (cell.input, cell.display)
+    };
+    let is = |input: &str, display: &str| (input.to_string(), display.to_string());
+    let whole = copy(0, 5);
+    assert_eq!(paste(whole, 10, 1, PasteMode::All), 2);
+    assert_eq!(cell(10, 1), is("=C11*2", "10"));
+    assert_eq!(cell(11, 1), is("=SUM(C$1:$C12)+LET(x,C11,x+1)", "11"));
+    assert_eq!((cell(12, 1).1, cell(13, 1).1), ("1".into(), "2".into()));
+    assert_eq!(cell(14, 1), is("4", "4"));
+    assert_eq!(cell(15, 1).1, "#¿NOMBRE?");
+    // The result of a formula that stays behind.
+    assert_eq!(paste(copy(3, 3), 20, 1, PasteMode::All), 0);
+    assert_eq!(cell(20, 1), is("2", "2"));
+    assert_eq!(paste(copy(0, 0), 30, 1, PasteMode::Formulas), 0);
+    assert_eq!(cell(30, 1).0, "=C31*2");
+    assert_eq!(paste(copy(0, 1), 40, 1, PasteMode::Transpose), 0);
+    assert_eq!(cell(40, 1).0, "=B42*2");
+}

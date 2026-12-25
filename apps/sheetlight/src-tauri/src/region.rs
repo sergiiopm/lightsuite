@@ -15,6 +15,9 @@ pub struct SystemRegion {
     pub date: String,
     /// The pattern of the hour, such as `H:mm:ss`.
     pub time: String,
+    /// The symbol of the currency, and whether it goes before the number.
+    pub currency: String,
+    pub currency_before: bool,
 }
 
 /// Tests of the app put one here, with the fields in order and `|` between them.
@@ -30,15 +33,20 @@ pub fn system_region() -> Option<SystemRegion> {
 
 fn parse(text: &str) -> Option<SystemRegion> {
     let fields: Vec<&str> = text.split('|').collect();
-    let [name, decimal, thousands, list, date, time] = fields[..] else { return None };
-    let [name, decimal, thousands, list, date, time] = [name, decimal, thousands, list, date, time].map(ToString::to_string);
-    Some(SystemRegion { name, decimal, thousands, list, date, time })
+    let [name, decimal, thousands, list, date, time, currency, place] = fields[..] else { return None };
+    let [name, decimal, thousands, list, date, time, currency] = [name, decimal, thousands, list, date, time, currency].map(ToString::to_string);
+    Some(SystemRegion { name, decimal, thousands, list, date, time, currency, currency_before: before(place) })
+}
+
+/// `iCurrency`: 0 and 2 before the number, 1 and 3 after it.
+fn before(place: &str) -> bool {
+    matches!(place, "0" | "2")
 }
 
 #[cfg(windows)]
 fn read() -> Option<SystemRegion> {
     use windows::core::PCWSTR;
-    use windows::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SDECIMAL, LOCALE_SLIST, LOCALE_SSHORTDATE, LOCALE_STHOUSAND, LOCALE_STIMEFORMAT};
+    use windows::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_ICURRENCY, LOCALE_SCURRENCY, LOCALE_SDECIMAL, LOCALE_SLIST, LOCALE_SSHORTDATE, LOCALE_STHOUSAND, LOCALE_STIMEFORMAT};
 
     let text = |buffer: &[u16], length: i32| String::from_utf16_lossy(&buffer[..usize::try_from(length - 1).unwrap_or(0)]);
     // A null name is the user, with what they changed by hand.
@@ -58,6 +66,8 @@ fn read() -> Option<SystemRegion> {
         list: info(LOCALE_SLIST)?,
         date: info(LOCALE_SSHORTDATE)?,
         time: info(LOCALE_STIMEFORMAT)?,
+        currency: info(LOCALE_SCURRENCY)?,
+        currency_before: before(&info(LOCALE_ICURRENCY)?),
     })
 }
 
@@ -72,9 +82,10 @@ mod tests {
 
     #[test]
     fn one_of_a_test_is_read_in_order() {
-        let region = parse("es-ES|,|.|;|dd/MM/yyyy|H:mm:ss").unwrap();
+        let region = parse("es-ES|,|.|;|dd/MM/yyyy|H:mm:ss|€|3").unwrap();
         assert_eq!((region.decimal.as_str(), region.thousands.as_str(), region.list.as_str()), (",", ".", ";"));
         assert_eq!((region.name.as_str(), region.date.as_str(), region.time.as_str()), ("es-ES", "dd/MM/yyyy", "H:mm:ss"));
+        assert_eq!((region.currency.as_str(), region.currency_before), ("€", false));
         assert!(parse("es-ES|,").is_none());
     }
 

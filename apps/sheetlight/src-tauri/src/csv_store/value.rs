@@ -30,8 +30,8 @@ impl Fmt {
             Fmt::General => "General",
             Fmt::Percent0 => "0%",
             Fmt::Percent2 => "0.00%",
-            Fmt::DateDmy | Fmt::DateIso => "dd/mm/yyyy",
-            Fmt::DateTimeDmy | Fmt::DateTimeIso => "dd/mm/yyyy hh:mm",
+            Fmt::DateDmy | Fmt::DateIso => number_format::SHORT_DATE,
+            Fmt::DateTimeDmy | Fmt::DateTimeIso => number_format::SHORT_DATE_TIME,
             Fmt::DateTimeSecDmy | Fmt::DateTimeSecIso => "dd/mm/yyyy hh:mm:ss",
         }
     }
@@ -46,8 +46,8 @@ impl Fmt {
         Some(match code {
             "0%" => Fmt::Percent0,
             "0.00%" => Fmt::Percent2,
-            "dd/mm/yyyy" => Fmt::DateDmy,
-            "dd/mm/yyyy hh:mm" => Fmt::DateTimeDmy,
+            number_format::SHORT_DATE | "dd/mm/yyyy" => Fmt::DateDmy,
+            number_format::SHORT_DATE_TIME | "dd/mm/yyyy hh:mm" => Fmt::DateTimeDmy,
             "dd/mm/yyyy hh:mm:ss" => Fmt::DateTimeSecDmy,
             _ => return None,
         })

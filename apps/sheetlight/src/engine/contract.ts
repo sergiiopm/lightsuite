@@ -387,6 +387,8 @@ export interface Region {
   readonly language?: string;
   /** The one of errors and booleans: `#N/D` or `#N/A`. Spanish without it. */
   readonly functions?: "es" | "en";
+  /** Of the built-in currency formats. The euro, after the number, when it is not said. */
+  readonly currency?: { readonly symbol: string; readonly before: boolean };
 }
 
 /** The one of the engine until `setRegion` is called. */

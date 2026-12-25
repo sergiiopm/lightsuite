@@ -148,12 +148,6 @@ fn escapes(text: &str) -> String {
     out.replace("\r\n", "\n")
 }
 
-/// The entries of `"a,b,c"`.
-fn literal(formula: &str) -> Option<Vec<String>> {
-    let inner = formula.trim().strip_prefix('"')?.strip_suffix('"')?;
-    Some(inner.replace("\"\"", "\"").split(',').map(|entry| entry.trim().to_string()).collect())
-}
-
 impl WorkbookBackend {
     /// The rules of a sheet as they are now.
     pub(super) fn sheet_rules(&self, sheet: SheetId) -> EngineResult<Option<(Arc<Vec<SheetRules>>, usize)>> {
@@ -178,10 +172,10 @@ impl WorkbookBackend {
 
     pub(super) fn cell_rule_impl(&mut self, sheet: SheetId, cell: CellAddress) -> EngineResult<Option<CellRule>> {
         let Some(rule) = self.validation(sheet, cell)? else { return Ok(None) };
-        let entries = if rule.kind == RuleKind::List { literal(&rule.formulas[0]).unwrap_or_default() } else { Vec::new() };
+        let entries = if rule.kind == RuleKind::List { self.rule_entries(&rule, sheet, cell)? } else { Vec::new() };
         Ok(Some(CellRule {
             kind: rule.kind,
-            entries: entries.into_iter().map(|entry| RuleEntry { shown: entry.clone(), input: entry, num_fmt: None }).collect(),
+            entries,
             arrow: rule.kind == RuleKind::List && rule.arrow,
             prompt: rule.prompt,
         }))
@@ -190,10 +184,7 @@ impl WorkbookBackend {
     pub(super) fn check_rule_impl(&mut self, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Option<RuleBreach>> {
         let Some(rule) = self.validation(sheet, cell)? else { return Ok(None) };
         let Some(level) = rule.level else { return Ok(None) };
-        let accepted = match rule.kind {
-            RuleKind::List => literal(&rule.formulas[0]).is_none_or(|entries| input.is_empty() || entries.iter().any(|entry| entry == input)),
-            _ => true,
-        };
+        let accepted = self.accepts(&rule, sheet, cell, input)?;
         Ok((!accepted).then_some(RuleBreach { level, title: rule.title, text: rule.text }))
     }
 }

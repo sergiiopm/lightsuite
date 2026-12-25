@@ -123,7 +123,9 @@ data bars (`src/lib/contrast.ts`). `tests/unit/contrast.test.ts` measures the co
 | Low | `The owner decides when to write to the authors` in `IRONCALC.md`: a name in a public repository | By reading |
 
 Found while correcting, and corrected: columns of a file were 5 px wider than in Excel, and those changed here 5 px narrower in it; `12,5%` got one decimal
-and not two; `Alt+Down` or a click just after moving found the list of the cell before.
+and not two; `Alt+Down` or a click just after moving found the list of the cell before. Dates typed here, and amounts with the currency of the region,
+were saved with the code of their format and not with its number, so Excel showed `03-04-26` for `3/4/2026`. A calculated column written by another
+program did not go on in the new rows of its table.
 
 ## Old findings
 

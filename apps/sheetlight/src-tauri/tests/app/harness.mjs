@@ -40,8 +40,8 @@ async function freePort() {
 }
 
 /** What Windows says of a region, for `start({ region })`. */
-export const SPAIN = "es-ES|,|.|;|dd/MM/yyyy|H:mm:ss";
-export const UNITED_STATES = "en-US|.|,|,|M/d/yyyy|h:mm:ss tt";
+export const SPAIN = "es-ES|,|.|;|dd/MM/yyyy|H:mm:ss|€|3";
+export const UNITED_STATES = "en-US|.|,|,|M/d/yyyy|h:mm:ss tt|$|0";
 
 /** A place for one run: `file(name)` for its documents, `data` for what the app keeps. */
 export async function place(exe) {

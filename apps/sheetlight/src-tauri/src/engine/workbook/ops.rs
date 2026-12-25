@@ -11,6 +11,7 @@ use super::units::{px_to_ic_col, px_to_ic_row, DEFAULT_COL_PX, DEFAULT_ROW_PX};
 use super::{area, full_cols, full_rows, ic_col, ic_row, norm, AutoFilter, WorkbookBackend};
 use crate::engine::types::*;
 use crate::engine::visible::only_visible;
+use crate::xlsx_package::patch::refs::Part;
 use crate::xlsx_package::patch::Shift;
 
 pub(crate) fn invalid(message: &str) -> EngineError {
@@ -76,10 +77,22 @@ impl WorkbookBackend {
 
     pub(crate) fn apply_op(&mut self, op: &EngineOp, b: &mut Batch) -> EngineResult<()> {
         match op {
-            EngineOp::SetCells { sheet, cells } => self.op_set_cells(b, *sheet, cells),
+            EngineOp::SetCells { sheet, cells } => {
+                self.op_set_cells(b, *sheet, cells)?;
+                let mut bounds = None;
+                cells.iter().for_each(|c| grow(&mut bounds, c));
+                bounds.map_or(Ok(()), |range| self.grow_tables(b, *sheet, range, false))
+            }
             EngineOp::Clear { sheet, ranges, what } => self.op_clear(b, *sheet, ranges, *what),
-            EngineOp::Fill { sheet, source, target } => self.op_fill(b, *sheet, norm(*source), norm(*target)),
-            EngineOp::Paste { sheet, target, source, mode } => self.op_paste(b, *sheet, norm(*target), source, *mode),
+            EngineOp::Fill { sheet, source, target } => {
+                self.op_fill(b, *sheet, norm(*source), norm(*target))?;
+                self.grow_tables(b, *sheet, norm(*target), true)
+            }
+            EngineOp::Paste { sheet, target, source, mode } => {
+                self.op_paste(b, *sheet, norm(*target), source, *mode)?;
+                let written = b.selection.as_ref().filter(|s| s.sheet == *sheet).and_then(|s| s.ranges.first().copied());
+                written.map_or(Ok(()), |range| self.grow_tables(b, *sheet, range, true))
+            }
             EngineOp::Sort { sheet, range, keys, has_header } => self.op_sort(b, *sheet, norm(*range), keys, *has_header),
             EngineOp::Replace { query, replacement, all, at } => self.op_replace(b, query, replacement, *all, at.as_ref()),
             EngineOp::SetComment { sheet, row, col, text } => self.op_set_comment(b, *sheet, *row, *col, text.as_deref()),
@@ -210,19 +223,22 @@ impl WorkbookBackend {
         }
         let mut value = self.ic_input(input);
         let is_formula = value.starts_with('=');
+        let before = if is_formula { self.xf_info(self.model().get_cell_style_index(sheet_index, row, col).map_err(super::ic_error)?).num_fmt } else { String::new() };
+        let mut names_tables = false;
         if is_formula {
             crate::xlsx_package::limits::check_typed(&value)?;
             let sheet = self.sheet_id_at(sheet_index).unwrap_or(0);
             if let Some(new) = super::formulas::Constants::of(&self.model().workbook, sheet).put_in(&value) {
                 value = new;
             }
-            if value.contains("[@") {
-                value = super::formulas::long_this_row(&value, self.table_at(sheet, row, col).as_deref());
+            if let Some(new) = super::tables::canonical(&value, &self.meta.tables, self.table_at(sheet, row, col).as_deref()) {
+                value = new;
             }
             // The engine knows the tables only as they were in the file.
             let (r, c) = ((row - 1) as u32, (col - 1) as u32);
             if let Some(cells) = self.without_tables(&value, &self.meta.tables, sheet, r) {
                 self.set_named(sheet, r, c, std::mem::replace(&mut value, cells).into());
+                names_tables = true;
             }
         }
         self.ic(b, |um| um.set_user_input(sheet_index, row, col, &value))?;
@@ -235,11 +251,26 @@ impl WorkbookBackend {
         if is_formula && self.has_parse_error(sheet_index, row, col) {
             return Err(EngineError::new(EngineErrorCode::InvalidFormula, "Hay un problema con esta fórmula."));
         }
+        if is_formula {
+            // The engine gives formats of its own, also to a cell that has one.
+            let format = if !before.eq_ignore_ascii_case("general") {
+                before
+            } else if names_tables {
+                "general".to_string()
+            } else {
+                super::auto_format::of(self.model(), sheet_index, row, col).unwrap_or(before)
+            };
+            let now = self.xf_info(self.model().get_cell_style_index(sheet_index, row, col).map_err(super::ic_error)?).num_fmt;
+            if now != format {
+                let one = CellRange { r0: (row - 1) as u32, c0: (col - 1) as u32, r1: (row - 1) as u32, c1: (col - 1) as u32 };
+                self.ic(b, |um| um.update_range_style(&area(sheet_index, &one), "num_fmt", &format))?;
+            }
+        }
         Ok(())
     }
 
     /// The table a cell is in.
-    fn table_at(&self, sheet: SheetId, row: i32, col: i32) -> Option<String> {
+    pub(super) fn table_at(&self, sheet: SheetId, row: i32, col: i32) -> Option<String> {
         let (row, col) = ((row - 1) as u32, (col - 1) as u32);
         let holds = |r: &CellRange| (r.r0..=r.r1).contains(&row) && (r.c0..=r.c1).contains(&col);
         self.meta.tables.iter().find(|t| t.sheet == sheet && holds(&t.range)).map(|t| t.name.clone())
@@ -810,6 +841,12 @@ impl WorkbookBackend {
             // New rows between the data and the totals are of the table.
             let grows = axis == Axis::Row && index == data.r1 + 1 && whole.table == Some(data);
             let stays = moved(filter);
+            if let Some(Part::Grown { table, rows, cols, .. }) = whole.part {
+                if (table.r0, table.c0) == (filter.range.r0, filter.range.c0) {
+                    filter.range.r1 += rows;
+                    filter.range.c1 += cols;
+                }
+            }
             if grows {
                 filter.range.r1 += count;
             }
@@ -860,6 +897,10 @@ impl WorkbookBackend {
                 Axis::Row => self.ic(b, |um| um.set_rows_hidden(index, s, e, hidden))?,
                 Axis::Col => self.ic(b, |um| um.set_columns_hidden(index, s, e, hidden))?,
             }
+        }
+        if axis == Axis::Row {
+            // `SUBTOTAL(109, …)` leaves out what is not seen.
+            b.data(sheet);
         }
         b.scope.info.insert(sheet);
         Ok(())

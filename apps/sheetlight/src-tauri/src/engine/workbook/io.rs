@@ -74,6 +74,7 @@ pub fn load_with(pkg: &Package, name: &str, dates_from_1904: bool, look: impl Fn
         move_dates(&mut workbook);
     }
     super::formulas::fix(pkg, &mut workbook);
+    super::filter::say_filters(pkg, &mut workbook);
     look(&workbook);
     let mut model = Model::from_workbook(workbook, MODEL_LANGUAGE).map_err(parse_error)?;
     model.evaluate();

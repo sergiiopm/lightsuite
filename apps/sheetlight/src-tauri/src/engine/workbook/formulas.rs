@@ -194,6 +194,21 @@ impl Corner {
         self.col.is_none_or(|c| !c.1) && self.row.is_none_or(|r| !r.1)
     }
 
+    fn moved(&self, by: (i32, i32)) -> Option<String> {
+        let mut out = String::new();
+        if let Some((col, fixed)) = self.col {
+            let col = if fixed { col } else { col + by.1 };
+            out += if fixed { "$" } else { "" };
+            out += &(1..=MAX_COLS as i32).contains(&col).then(|| number_to_column(col))??;
+        }
+        if let Some((row, fixed)) = self.row {
+            let row = if fixed { row } else { row + by.0 };
+            out += if fixed { "$" } else { "" };
+            out += &(1..=MAX_ROWS as i32).contains(&row).then(|| row.to_string())?;
+        }
+        Some(out)
+    }
+
     /// The corner as far from `to` in rows as it is from `from` in columns, and the other way.
     fn turned(&self, from: (i32, i32), to: (i32, i32)) -> Option<String> {
         let mut out = String::new();
@@ -214,7 +229,28 @@ impl Corner {
 /// A formula of the cell `from` pasted transposed in the cell `to` (row, column). As in Excel, a
 /// reference turns when one of its corners is relative, and stays as it is otherwise.
 pub(super) fn transposed(formula: &str, from: (i32, i32), to: (i32, i32)) -> String {
-    let turned = replace(formula, |rest, previous| {
+    let turned = change(formula, |first, second| {
+        let corners = [Some(first), second];
+        let turns = match second {
+            Some(last) if !first.is_cell() => first.is_relative() && last.is_relative(),
+            _ => corners.iter().flatten().any(Corner::is_relative),
+        };
+        turns.then(|| corners.iter().flatten().map(|c| c.turned(from, to)).collect())
+    });
+    turned.unwrap_or_else(|| formula.to_string())
+}
+
+/// A formula pasted `by` (rows, columns) away: what is relative moves, and what falls out of the
+/// sheet is `#REF!`.
+pub(super) fn moved(formula: &str, by: (i32, i32)) -> String {
+    let new = change(formula, |first, second| Some([Some(first), second].iter().flatten().map(|c| c.moved(by)).collect()));
+    new.unwrap_or_else(|| formula.to_string())
+}
+
+/// The formula with other references. `to` gives the corners of the new one: `None` when it stays,
+/// and a corner that is `None` when it is out of the sheet.
+fn change(formula: &str, to: impl Fn(Corner, Option<Corner>) -> Option<Option<Vec<String>>>) -> Option<String> {
+    replace(formula, |rest, previous| {
         if matches!(previous, Some('$' | '[' | '@' | '#')) {
             return None;
         }
@@ -228,46 +264,15 @@ pub(super) fn transposed(formula: &str, from: (i32, i32), to: (i32, i32)) -> Str
         if rest[end..].starts_with(|c| word(c) || matches!(c, '(' | '!' | '[' | '$')) {
             return None;
         }
-        let corners = [Some(first), second.map(|(c, _)| c)];
-        let turns = match second {
-            Some((last, _)) if !first.is_cell() => first.is_relative() && last.is_relative(),
-            _ => corners.iter().flatten().any(Corner::is_relative),
-        };
-        if !turns {
-            // Taken whole, so that its second half is not looked at on its own.
-            return Some((end, rest[..end].to_string()));
-        }
-        let new: Option<Vec<String>> = corners.iter().flatten().map(|c| c.turned(from, to)).collect();
-        Some((end, new.map_or_else(|| "#REF!".to_string(), |c| c.join(":"))))
-    });
-    turned.unwrap_or_else(|| formula.to_string())
-}
-
-/// `Table[@Price]` and, inside the table, `[@Price]` written in full, as the engine wants them.
-pub(super) fn long_this_row(formula: &str, own: Option<&str>) -> String {
-    let mut out = String::new();
-    let mut rest = formula;
-    while let Some(at) = rest.find("[@") {
-        let body = &rest[at + 2..];
-        let mut depth = 0;
-        let end = body.char_indices().find(|(_, c)| {
-            depth += i32::from(*c == '[') - i32::from(*c == ']');
-            depth < 0
-        });
-        let Some((end, _)) = end else { break };
-        out.push_str(&rest[..at]);
-        if !rest[..at].ends_with(word) {
-            out.push_str(own.unwrap_or_default());
-        }
-        let column = &body[..end];
-        out.push_str(&match column {
-            "" => THIS_ROW.to_string(),
-            c if c.starts_with('[') => format!("[{THIS_ROW},{c}]"),
-            c => format!("[{THIS_ROW},[{c}]]"),
-        });
-        rest = &body[end + 1..];
-    }
-    out + rest
+        Some((
+            end,
+            match to(first, second.map(|(c, _)| c)) {
+                // Taken whole, so that its second half is not looked at on its own.
+                None => rest[..end].to_string(),
+                Some(corners) => corners.map_or_else(|| "#REF!".to_string(), |c| c.join(":")),
+            },
+        ))
+    })
 }
 
 /// The names that stand for a constant in the formulas of a sheet, in lower case.
@@ -381,9 +386,9 @@ mod tests {
     }
 
     #[test]
-    fn short_forms_of_this_row() {
-        assert_eq!(long_this_row("=[@Uds]*T[@[Precio neto]]", Some("P")), "=P[[#This Row],[Uds]]*T[[#This Row],[Precio neto]]");
-        assert_eq!(long_this_row("=SUM(T[@[a]:[b]])", None), "=SUM(T[[#This Row],[a]:[b]])");
+    fn references_move_with_a_copy() {
+        assert_eq!(moved("=B3*2+$B$3+B$3&\"B3\"+SUM(A1:B2,C:C,$4:5)+LOG10(A9)", (10, 1)), "=C13*2+$B$3+C$3&\"B3\"+SUM(B11:C12,D:D,$4:15)+LOG10(B19)");
+        assert_eq!(moved("=A1+B5+SUM(A2:B9)", (-2, 0)), "=#REF!+B3+SUM(#REF!)");
     }
 
     #[test]

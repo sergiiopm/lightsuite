@@ -476,6 +476,15 @@ pub struct Region {
     /// `en` shows `TRUE` and `#N/A`; anything else, `VERDADERO` and `#N/D`.
     #[serde(default)]
     pub functions: Option<String>,
+    /// The one of the built-in formats of currency. The euro, after the number, when it is not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Currency>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Currency {
+    pub symbol: String,
+    pub before: bool,
 }
 
 // ---------------------------------------------------------------------------

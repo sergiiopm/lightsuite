@@ -14,7 +14,7 @@ pub(crate) mod limits;
 pub(crate) mod package;
 pub(crate) mod patch;
 mod xls;
-pub(crate) mod xml;
+pub mod xml;
 
 #[cfg(test)]
 mod tests;

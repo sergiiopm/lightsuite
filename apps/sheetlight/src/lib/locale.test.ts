@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   EN_US,
   ES_ES,
+  TYPED_CURRENCY,
+  TYPED_CURRENCY_CENTS,
   UNITED_STATES,
   canonicalNumber,
   classifyNumFmt,
@@ -99,13 +101,13 @@ describe("parseUserInput (es-ES) — numbers", () => {
   });
 
   it.each([
-    ["1.234,56 €", "1234.56", '#,##0.00\\ "€"'],
-    ["€1.234,56", "1234.56", '#,##0.00\\ "€"'],
-    ["-5 €", "-5", '#,##0\\ "€"'],
-    ["5€", "5", '#,##0\\ "€"'],
-    ["-€5", "-5", '#,##0\\ "€"'],
-    ["€-5", "-5", '#,##0\\ "€"'],
-    ["(5 €)", "-5", '#,##0\\ "€"'],
+    ["1.234,56 €", "1234.56", TYPED_CURRENCY_CENTS],
+    ["€1.234,56", "1234.56", TYPED_CURRENCY_CENTS],
+    ["-5 €", "-5", TYPED_CURRENCY],
+    ["5€", "5", TYPED_CURRENCY],
+    ["-€5", "-5", TYPED_CURRENCY],
+    ["€-5", "-5", TYPED_CURRENCY],
+    ["(5 €)", "-5", TYPED_CURRENCY],
     ["$10,5", "10.5", '"$"#,##0.00'],
   ])("currency %s → %s", (text, input, numFmt) => {
     expect(es(text)).toEqual({ input, numFmt, kind: "number" });
@@ -262,7 +264,7 @@ describe("parseUserInput — target cell format", () => {
 
   it("overrides a different family", () => {
     expect(es("12%", { today, cellNumFmt: "mm-dd-yy" }).numFmt).toBe("0%");
-    expect(es("5 €", { today, cellNumFmt: "0.00" }).numFmt).toBe('#,##0\\ "€"');
+    expect(es("5 €", { today, cellNumFmt: "0.00" }).numFmt).toBe(TYPED_CURRENCY);
   });
 });
 
@@ -270,7 +272,7 @@ describe("parseUserInput (en-US)", () => {
   it("uses . as decimal and , as group", () => {
     expect(en("1,234.56")).toEqual({ input: "1234.56", numFmt: "#,##0.00", kind: "number" });
     expect(en("1.5")).toEqual({ input: "1.5", kind: "number" });
-    expect(en("$1,234.50")).toEqual({ input: "1234.5", numFmt: '"$"#,##0.00', kind: "number" });
+    expect(en("$1,234.50")).toEqual({ input: "1234.5", numFmt: TYPED_CURRENCY_CENTS, kind: "number" });
     expect(en("1,5").kind).toBe("text");
   });
 
