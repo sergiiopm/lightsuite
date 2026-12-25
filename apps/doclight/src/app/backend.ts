@@ -164,6 +164,8 @@ export interface Backend {
   discardRecovery(key: string): Promise<void>;
 
   // System
+  /** Country chosen in Windows ("ES", or "" if unknown) and language of its menus ("es-ES"). */
+  region(): Promise<{ country: string; language: string }>;
   /** Font family names, sorted. */
   installedFonts(): Promise<string[]>;
   /**

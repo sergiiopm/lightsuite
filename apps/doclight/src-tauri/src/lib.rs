@@ -145,6 +145,7 @@ pub fn run() {
             commands::installed_fonts,
             commands::open_external,
             commands::show_in_folder,
+            commands::region,
             commands::check_word,
             commands::add_to_dictionary,
             commands::export_pdf,

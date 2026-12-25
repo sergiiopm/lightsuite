@@ -145,17 +145,13 @@ async function output() {
     },
     async "answers to the window buttons"(t) {
       const button = await t.page.locator(".window-buttons button").nth(1).boundingBox();
-      const scale = await t.page.evaluate(() => {
-        // Windows sees at once that the mouse is not really there, so the state lasts little.
-        const states = (window.states = []);
-        const button = document.querySelectorAll(".window-buttons button")[1];
-        new MutationObserver(() => states.push(button.dataset.state)).observe(button, { attributeFilter: ["data-state"] });
-        return devicePixelRatio;
-      });
+      const scale = await t.page.evaluate(() => devicePixelRatio);
       const [hit, , , w, h] = (await t.ask("button hover")).split(" ").map(Number);
       assert.deepEqual([hit, w, h], [9, Math.round(button.width * scale), Math.round(button.height * scale)]);
-      await until(() => t.page.evaluate(() => window.states.includes("hover")), "no hover");
+      // The hover ends at once, because the mouse is not really there.
       await t.ask("button press");
+      const state = () => t.page.locator(".window-buttons button").nth(1).getAttribute("data-state");
+      await until(async () => (await state()) === "pressed", "the page does not follow the button");
       await t.ask("button release");
       await until(async () => (await t.ask("window")).endsWith("true true"), "not maximized");
       await t.ask("button leave");
@@ -166,7 +162,7 @@ async function output() {
       await t.text.locator("p").first().click();
       await t.page.keyboard.type("Sin guardar ");
       const { readdir } = await import("node:fs/promises");
-      await until(async () => (await readdir(path.join(at.data, "recovery")).catch(() => [])).length > 0, "no snapshot");
+      await until(async () => (await readdir(path.join(at.data, "recovery")).catch(() => [])).some((name) => name.endsWith(".json")), "no snapshot");
       await t.stop();
       const next = await open(at);
       await next.page.locator("dialog[open] button").last().click();

@@ -95,6 +95,7 @@ export const native: Backend = {
   openRecovery: (key) => call("open_recovery", { key }),
   discardRecovery: (key) => call("discard_recovery", { key }),
 
+  region: () => call("region"),
   installedFonts: () => call("installed_fonts"),
   checkWord: (word, language) => call("check_word", { word, language }),
   addToDictionary: (word, language) => call("add_to_dictionary", { word, language }),

@@ -102,6 +102,7 @@ const tests = {
     );
     assert.deepEqual([added.id, added.mime], ["word/media/image1.png", "image/png"]);
     assert((await t.call("installedFonts")).includes("Arial"));
+    assert((await t.call("region")).language.length >= 2);
     // Never adds a word: the dictionary is the user's.
     assert.equal(await t.call("checkWord", "world", "en-US"), null);
     const wrong = await t.call("checkWord", "wrold", "en-US");

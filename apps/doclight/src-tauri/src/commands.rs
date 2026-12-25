@@ -284,6 +284,11 @@ pub async fn show_in_folder(path: PathBuf) -> Result<()> {
 }
 
 #[tauri::command]
+pub fn region() -> system::Region {
+    system::region()
+}
+
+#[tauri::command]
 pub async fn check_word(word: String, language: Option<String>) -> Result<Option<Misspelled>> {
     work(move || Ok(spelling::check(&word, language.as_deref()))).await
 }

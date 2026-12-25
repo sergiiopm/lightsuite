@@ -244,6 +244,7 @@ const methods: Backend = {
   },
   discardRecovery: async (key) => void snapshots.delete(key),
 
+  region: async () => ({ country: /-([A-Z]{2})$/.exec(navigator.language)?.[1] ?? "", language: navigator.language }),
   installedFonts: async () => ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Georgia", "Segoe UI", "Times New Roman", "Verdana"],
   checkWord: async (word) => (controls.misspelled.has(word) ? { suggestions: controls.misspelled.get(word)! } : null),
   addToDictionary: async (word) => void controls.misspelled.delete(word),
