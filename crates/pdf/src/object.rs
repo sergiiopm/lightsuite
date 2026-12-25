@@ -7,7 +7,9 @@ use lopdf::{
     SaveOptions, Writer,
 };
 use std::collections::{BTreeMap, HashSet};
+use std::io::Read;
 use std::ops::Deref;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// An open file, and whether the password that opened it is the one that gives every right.
 #[derive(Clone)]
@@ -55,7 +57,7 @@ impl File {
         if fine {
             Ok(())
         } else {
-            Err(Error::Limits(what))
+            Err(Error::Limits(what.into()))
         }
     }
 }
@@ -77,10 +79,11 @@ fn is_owner(doc: &Document, state: &EncryptionState, password: &str) -> bool {
 }
 
 pub fn open(bytes: &[u8], password: Option<&str>) -> Result<File> {
+    packed_objects(bytes)?;
     let load = |rebuild: bool| {
         let options = LoadOptions {
             password: password.map(str::to_owned),
-            max_decompressed_size: Some(limits::STREAM),
+            max_decompressed_size: Some(limits::PACK),
             force_reconstruct: rebuild,
             ..LoadOptions::default()
         };
@@ -95,9 +98,7 @@ pub fn open(bytes: &[u8], password: Option<&str>) -> Result<File> {
         doc = load(true)?;
     }
     settle_filters(&mut doc);
-    if own_filters(&doc) {
-        return Err(Error::Refused("only some parts of the file are protected (its attachments), which is not supported yet".into()));
-    }
+    own_filters(&mut doc)?;
     // It also reads as empty a stream that does not say its length. Its content would be lost.
     if doc
         .objects
@@ -159,10 +160,91 @@ fn settle_filters(doc: &mut Document) {
     }
 }
 
-/// lopdf decrypts every stream the same way. Files that protect only their attachments would keep
-/// them scrambled without a word.
-fn own_filters(doc: &Document) -> bool {
-    doc.encryption_state.as_ref().is_some_and(|s| s.default_stream_filter() == b"Identity")
+/// Streams may ask for a protection of their own, or for none. lopdf knows how to read them, and the operations do not know
+/// how to keep them: once the rest changes its protection, theirs would be gibberish without a word.
+fn own_filters(doc: &mut Document) -> Result<()> {
+    let Some(state) = &doc.encryption_state else { return Ok(()) };
+    let refused = |what: &str| Err(Error::Refused(format!("{what}, which is not supported yet")));
+    let usual = state.default_stream_filter().to_vec();
+    if usual == b"Identity" {
+        return refused("only some parts of the file are protected (its attachments)");
+    }
+    let mut plain = Vec::new();
+    for (&id, object) in &doc.objects {
+        let Object::Stream(s) = object else { continue };
+        let Some(at) = s.filters().ok().and_then(|f| f.iter().position(|n| *n == b"Crypt")) else { continue };
+        let settings = match s.dict.get(b"DecodeParms") {
+            Ok(Object::Array(a)) => a.get(at).and_then(|p| p.as_dict().ok()),
+            Ok(Object::Dictionary(d)) => Some(d),
+            _ => None,
+        };
+        let name = settings.and_then(|d| d.get(b"Name").ok()?.as_name().ok()).unwrap_or(b"Identity");
+        // Leaving the metadata open is common, and it is written open again.
+        if name != usual && !(name == b"Identity" && is_name(doc, &s.dict, b"Type", b"Metadata")) {
+            return refused("some parts of the file have a protection of their own");
+        }
+        plain.push((id, at));
+    }
+    for (id, at) in plain {
+        let Some(d) = dict_mut(doc, id) else { continue };
+        for name in [&b"Filter"[..], b"DecodeParms"] {
+            match d.get_mut(name) {
+                Ok(Object::Array(a)) if at < a.len() => drop(a.remove(at)),
+                _ => drop(d.remove(name)),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Objects can go packed by the hundred, and lopdf unpacks every pack as soon as it opens a file. Each one has its limit,
+/// and here all of them together have another: a few kilobytes could ask for all the memory of the computer. Those of a
+/// protected file cannot be measured from outside, and only the limit of the process stops them.
+fn packed_objects(bytes: &[u8]) -> Result<()> {
+    let mut packs = Vec::new();
+    let mut from = 0;
+    while let Some(found) = find(&bytes[from..], b"stream") {
+        let at = from + found;
+        from = at + 6;
+        let before = &bytes[at.saturating_sub(1 << 16)..at];
+        let settings = &before[before.windows(4).rposition(|w| w == b" obj").unwrap_or(0)..];
+        // A name can be written with codes, as in `/Obj#53tm`.
+        if !before.ends_with(b"end") && (find(settings, b"ObjStm").is_some() || settings.contains(&b'#')) {
+            let start = from + bytes[from..].iter().take(2).take_while(|b| b"\r\n".contains(b)).count();
+            packs.push(&bytes[start..]);
+        }
+    }
+    let (next, total) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get().min(6)).min(packs.len()) {
+            scope.spawn(|| {
+                let mut room = vec![0; 1 << 16];
+                while let Some(pack) = packs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let mut decoder = flate2::read::ZlibDecoder::new(*pack);
+                    while let Ok(n @ 1..) = decoder.read(&mut room) {
+                        if total.fetch_add(n, Ordering::Relaxed) > limits::PACKS {
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+    });
+    if total.into_inner() > limits::PACKS {
+        return Err(Error::Refused(format!("it asks for more than {} MB of memory just to open it", limits::PACKS >> 20)));
+    }
+    Ok(())
+}
+
+pub fn find(bytes: &[u8], what: &[u8]) -> Option<usize> {
+    let mut from = 0;
+    loop {
+        from += bytes.get(from..)?.iter().position(|b| *b == what[0])?;
+        if bytes[from..].starts_with(what) {
+            return Some(from);
+        }
+        from += 1;
+    }
 }
 
 /// Signatures of the content. The rights that Adobe once sold for its Reader (UR3) look the same.

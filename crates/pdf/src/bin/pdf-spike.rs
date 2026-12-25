@@ -1,10 +1,10 @@
 //! Command line of the technical test. `pdf-spike help` lists what it does.
 
-use pdf::child::{own_peak, Child, Lock, MEMORY};
-use pdf::compose::{compose, Pick};
+use pdf::child::{own_peak, write, Child, Lock, MEMORY};
 use pdf::object::Right;
 use pdf::pdfium::Engine;
-use pdf::{edit, object, protect, reduce, Error, Outcome, Result};
+use pdf::work::{pages, Work};
+use pdf::{edit, object, Error, Outcome, Result};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -60,43 +60,20 @@ fn library() -> PathBuf {
     std::env::var_os("PDFIUM_DLL").map(PathBuf::from).or(beside).unwrap_or_else(|| "pdfium.dll".into())
 }
 
-fn pages(text: &str, count: usize) -> Result<Vec<usize>> {
-    let bad = || Error::Refused(format!("\"{text}\" is not a list of pages of a file with {count}"));
-    let mut out = Vec::new();
-    for part in text.split(',') {
-        let (from, to) = part.split_once('-').unwrap_or((part, part));
-        let number = |n: &str| if n == "z" { Ok(count) } else { n.parse::<usize>().map_err(|_| bad()) };
-        let (from, to) = (number(from)?, number(to)?);
-        if from == 0 || to > count || from > to {
-            return Err(bad());
-        }
-        out.extend(from - 1..to);
+/// Changes a file in a process apart. `PDF_SPIKE_HERE` does it in this one, to look for a fault or measure.
+fn change(words: &[&str], inputs: &[&str], password: Option<&str>, mut ready: impl FnMut(Outcome) -> Result<()>) -> Result<()> {
+    let files = inputs.iter().map(std::fs::read).collect::<std::io::Result<_>>()?;
+    let pdfium = library();
+    let words = words.iter().map(|w| w.to_string()).collect();
+    let work = Work { words, files, password: password.map(str::to_owned), pdfium: &pdfium };
+    let ready = |outcome: Outcome| {
+        outcome.lost.iter().for_each(|l| println!("lost\t{l}"));
+        ready(outcome)
+    };
+    if std::env::var_os("PDF_SPIKE_HERE").is_some() {
+        return work.run(ready);
     }
-    Ok(out)
-}
-
-/// The bytes to work on. A file too damaged for lopdf goes first through PDFium, which repairs more.
-fn load(path: &str, password: Option<&str>) -> Result<Vec<u8>> {
-    let bytes = std::fs::read(path)?;
-    match object::open(&bytes, password) {
-        Err(Error::Damaged(why)) => {
-            let rescued = Engine::load(&library())?.open(bytes, password)?.rescue()?;
-            object::open(&rescued, password)?;
-            println!("lost\tthe damaged file as it was: PDFium repaired it first ({why})");
-            Ok(rescued)
-        }
-        _ => Ok(bytes),
-    }
-}
-
-fn put(path: &str, outcome: Outcome) -> Result<()> {
-    std::fs::write(path, outcome.bytes)?;
-    outcome.lost.iter().for_each(|l| println!("lost\t{l}"));
-    Ok(())
-}
-
-fn picks(pages: Vec<usize>) -> Vec<Pick> {
-    pages.into_iter().map(|page| Pick { source: 0, page, turn: 0 }).collect()
+    write(&std::env::current_exe()?, work, ready)
 }
 
 fn run(args: &[String], password: Option<&str>) -> Result<()> {
@@ -146,90 +123,19 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
         }
         ["save", input, output] => std::fs::write(output, read(input)?)?,
         ["join", output, ref inputs @ ..] if inputs.len() > 1 => {
-            let mut sources = Vec::new();
-            for input in inputs {
-                sources.push(object::open(&load(input, password)?, password).or_else(|e| {
-                    if password.is_some() {
-                        object::open(&read(input)?, None)
-                    } else {
-                        Err(e)
-                    }
-                })?);
-            }
-            let all: Vec<Pick> = sources.iter().enumerate().flat_map(|(i, d)| Pick::all(i, d.get_pages().len())).collect();
-            put(output, compose(sources, &all)?)?;
+            change(&["join"], inputs, password, |o| Ok(std::fs::write(output, o.bytes)?))?
         }
         ["split", input, folder, ref groups @ ..] => {
-            let doc = object::open(&load(input, password)?, password)?;
             std::fs::create_dir_all(folder)?;
-            for (n, group) in groups.iter().enumerate() {
-                let wanted = picks(pages(group, doc.get_pages().len())?);
-                put(&format!("{folder}/{}.pdf", n + 1), compose(vec![doc.clone()], &wanted)?)?;
-            }
+            let mut n = 0;
+            change(&[&["split"], groups].concat(), &[input], password, |o| {
+                n += 1;
+                Ok(std::fs::write(format!("{folder}/{n}.pdf"), o.bytes)?)
+            })?;
         }
-        ["delete", input, output, list] => {
-            let doc = object::open(&load(input, password)?, password)?;
-            let count = doc.get_pages().len();
-            let out = pages(list, count)?;
-            put(output, compose(vec![doc], &picks((0..count).filter(|p| !out.contains(p)).collect()))?)?;
+        ["delete" | "order" | "turn" | "fill" | "highlight" | "sign" | "reduce" | "protect" | "unprotect", input, output, ref rest @ ..] => {
+            change(&[&args[..1], rest].concat(), &[input], password, |o| Ok(std::fs::write(output, o.bytes)?))?
         }
-        ["order", input, output, list] => {
-            let doc = object::open(&load(input, password)?, password)?;
-            let wanted = picks(pages(list, doc.get_pages().len())?);
-            put(output, compose(vec![doc], &wanted)?)?;
-        }
-        ["turn", input, output, list, degrees] => {
-            let bytes = load(input, password)?;
-            let count = object::open(&bytes, password)?.get_pages().len();
-            put(output, edit::turn(&bytes, password, &pages(list, count)?, degrees.parse().unwrap_or(1))?)?;
-        }
-        ["fill", input, output, ref values @ ..] => {
-            let values: Vec<(String, String)> =
-                values.iter().filter_map(|v| v.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect();
-            put(output, edit::fill(&load(input, password)?, password, &values)?)?;
-        }
-        ["highlight", input, output, words, ref comment @ ..] => {
-            let engine = Engine::load(&library())?;
-            let bytes = load(input, password)?;
-            let reader = engine.open(bytes.clone(), password)?;
-            let mut marks = Vec::new();
-            for page in 0..reader.pages() {
-                marks.push((page, reader.find(page, words)?.into_iter().flat_map(|h| h.rects).collect()));
-            }
-            put(output, edit::highlight(&bytes, password, &marks, [1.0, 0.86, 0.2], comment.first().copied())?)?;
-        }
-        ["sign", input, output, page, x, y] => {
-            let bytes = load(input, password)?;
-            let page = pages(page, object::open(&bytes, password)?.get_pages().len())?[0];
-            let at = |v: &str| v.parse::<f64>().unwrap_or(72.0);
-            let (x, y) = (at(x), at(y));
-            let loops: Vec<(f64, f64)> = (0..40)
-                .map(|i| i as f64 / 4.0)
-                .map(|t| (x + t * 9.0 + 6.0 * (t * 2.0).sin(), y + 14.0 * (t * 2.0).cos() * (1.0 - t / 14.0)))
-                .collect();
-            put(
-                output,
-                edit::ink(&bytes, password, page, &[loops, vec![(x - 4.0, y - 18.0), (x + 50.0, y - 15.0), (x + 98.0, y - 19.0)]], 1.4)?,
-            )?;
-        }
-        ["reduce", input, output, level] => {
-            let bytes = load(input, password)?;
-            let level = match level {
-                "lossless" => reduce::LOSSLESS,
-                "light" => reduce::LIGHT,
-                "medium" => reduce::MEDIUM,
-                "strong" => reduce::STRONG,
-                size => {
-                    let target = size.parse::<usize>().map_err(|_| Error::Refused(format!("\"{size}\" is not a level or a size")))? * 1024;
-                    let made = reduce::reduce_to(&bytes, password, target)?;
-                    println!("reached\t{}\t{:?}", made.reached, made.level);
-                    return put(output, made.outcome);
-                }
-            };
-            put(output, reduce::reduce(&bytes, password, level)?)?;
-        }
-        ["protect", input, output, new] => put(output, protect::protect(&load(input, password)?, password, new)?)?,
-        ["unprotect", input, output] => put(output, protect::unprotect(&load(input, password)?, password.unwrap_or(""))?)?,
         ["rescue", input, output] => {
             let engine = Engine::load(&library())?;
             let rescued = engine.open(read(input)?, password)?.rescue()?;
@@ -275,7 +181,8 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
                         continue;
                     }
                 };
-                let target = std::env::temp_dir().join("lightsuite-pdf").join("out").join("written-by-child.txt");
+                let work = std::env::var_os("PDFQA_WORK").map_or_else(|| std::env::temp_dir().join("lightsuite-pdf"), PathBuf::from);
+                let target = work.join("out").join("written-by-child.txt");
                 println!("{lock:?}: {}", child.probe(&target)?);
                 println!("  {}", child.crash().expect_err("it must fall"));
                 println!("  parent alive; another child draws: {}", self::child(input, password, lock, MEMORY)?.draw(0, 1.0).is_ok());

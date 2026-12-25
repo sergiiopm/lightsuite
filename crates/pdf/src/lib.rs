@@ -13,6 +13,7 @@ pub mod object;
 pub mod pdfium;
 pub mod protect;
 pub mod reduce;
+pub mod work;
 
 use std::fmt;
 
@@ -20,15 +21,26 @@ use std::fmt;
 pub mod limits {
     /// Bytes one stream may inflate to.
     pub const STREAM: usize = 256 << 20;
+    /// The same for one pack of objects or one index, and for all the packs of a file together.
+    pub const PACK: usize = 64 << 20;
+    pub const PACKS: usize = 256 << 20;
     /// Pixels of one drawn page.
     pub const PIXELS: u64 = 100_000_000;
     /// Pixels of one picture inside the file that reducing decodes.
     pub const PICTURE: u64 = 200_000_000;
+    /// Bytes that all the pictures being decoded at once may take.
+    pub const PICTURES: usize = 768 << 20;
     pub const PAGES: usize = 100_000;
     /// Levels of any tree in the file: bookmarks, fields, tags, forms inside forms.
     pub const DEPTH: usize = 256;
     /// Memory of the process that reads.
     pub const MEMORY: usize = 1536 << 20;
+
+    /// Memory of the process that writes, for the bytes of all its files. A large file needs several times its size, and
+    /// a small one has no reason to ask for more than this.
+    pub const fn writing(bytes: usize) -> usize {
+        MEMORY + bytes.saturating_mul(6)
+    }
 }
 
 #[derive(Debug)]
@@ -39,7 +51,7 @@ pub enum Error {
     /// The operation is not allowed for this file, and why.
     Refused(String),
     /// Whoever protected the file forbids it. The password of permissions is needed, and nothing else opens the way.
-    Limits(&'static str),
+    Limits(String),
     Damaged(String),
     Engine(String),
 }

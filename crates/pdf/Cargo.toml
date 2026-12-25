@@ -47,4 +47,8 @@ debug = 1
 name = "pdf-spike"
 path = "src/bin/pdf-spike.rs"
 
+[[test]]
+name = "child"
+harness = false
+
 [workspace]

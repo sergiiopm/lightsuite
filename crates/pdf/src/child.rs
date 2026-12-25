@@ -1,25 +1,32 @@
-//! Reading in a process apart. PDFium is C++ and opens files from strangers: if one breaks it or
-//! asks for all the memory, only the child dies, and the app says so and goes on.
+//! Reading and writing in processes apart. PDFium is C++ and opens files from strangers: if one breaks it or asks for all
+//! the memory, only the child dies, and the app says so and goes on. Writing is Rust, but a hostile file can still ask for
+//! more memory or more depth than there is.
 //!
-//! - The file goes in, and the pixels come out, by memory shared between both. Small answers go by pipe.
+//! - The files go in, and the pixels come out, by memory shared between both. Small answers and results go by pipe.
+//! - A child gets the handles of its own document, by name, and not one more. The document is for reading only.
 //! - A job object limits its memory, forbids it to start programs and ends it with its parent.
 //! - Before it sees one byte of the file, the child gives up its own rights (see [`Lock`]).
 
 #![cfg(windows)]
 
 use crate::pdfium::{Bitmap, Engine, Reader};
-use crate::{limits, Error, Result};
+use crate::work::Work;
+use crate::{limits, Error, Outcome, Result};
 use std::ffi::c_void;
+use std::fs::File;
 use std::io::{Read, Write};
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::FromRawHandle;
 use std::path::Path;
-use std::process::{ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::Mutex;
 use std::time::Duration;
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{CloseHandle, DuplicateHandle, GetLastError, DUPLICATE_SAME_ACCESS, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Memory::*;
+use windows_sys::Win32::System::Pipes::CreatePipe;
+use windows_sys::Win32::System::SystemServices::SECURITY_DESCRIPTOR_REVISION;
 use windows_sys::Win32::System::Threading::*;
 
 /// Shared pixels. A page that does not fit is drawn smaller.
@@ -46,7 +53,8 @@ fn os(what: &str) -> Error {
     Error::Engine(format!("{what}: Windows error {}", unsafe { GetLastError() }))
 }
 
-/// Memory both processes see. It has no name, so nobody else can open it: the child inherits it.
+/// Memory both processes see. It has no name, and no child inherits it unless [`Process::start`] gives it. Whoever holds
+/// a handle for reading cannot turn it into one for writing: the empty list of rights lets nobody ask for more.
 struct Shared {
     handle: Owned,
     view: *mut u8,
@@ -56,13 +64,20 @@ unsafe impl Send for Shared {}
 
 impl Shared {
     fn new(size: usize) -> Result<Shared> {
-        let inherit = SECURITY_ATTRIBUTES {
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: std::ptr::null_mut(),
-            bInheritHandle: 1,
+        let (mut nobody, mut rights): (ACL, SECURITY_DESCRIPTOR) = unsafe { std::mem::zeroed() };
+        let rights_ptr = (&raw mut rights).cast::<c_void>();
+        let made = unsafe {
+            InitializeAcl(&mut nobody, size_of::<ACL>() as u32, ACL_REVISION) != 0
+                && InitializeSecurityDescriptor(rights_ptr, SECURITY_DESCRIPTOR_REVISION) != 0
+                && SetSecurityDescriptorDacl(rights_ptr, 1, &nobody, 0) != 0
         };
+        if !made {
+            return Err(os("shared memory"));
+        }
+        let own =
+            SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: rights_ptr, bInheritHandle: 0 };
         let handle = unsafe {
-            CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, (size as u64 >> 32) as u32, size as u32, std::ptr::null())
+            CreateFileMappingW(INVALID_HANDLE_VALUE, &own, PAGE_READWRITE, (size as u64 >> 32) as u32, size as u32, std::ptr::null())
         };
         if handle.is_null() {
             return Err(os("shared memory"));
@@ -90,6 +105,142 @@ impl Drop for Shared {
     }
 }
 
+/// One process with a job around it, and pipes to talk.
+struct Process {
+    handle: Owned,
+    input: File,
+    output: Option<File>,
+    _job: Owned,
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        self.kill();
+        self.wait();
+    }
+}
+
+impl Process {
+    /// Starts `program` with `words`, and after them the number of each handle in `share`, which are the only ones of this
+    /// process that it gets. `std::process::Command` would give it every handle that can be inherited at that moment.
+    fn start(program: &Path, words: &[&std::ffi::OsStr], share: &[(HANDLE, u32)], memory: usize) -> Result<Process> {
+        // Between making the copies and closing them they could reach a child started from another thread.
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let job = job(memory)?;
+        let pipe = || {
+            let (mut read, mut write) = (std::ptr::null_mut(), std::ptr::null_mut());
+            if unsafe { CreatePipe(&mut read, &mut write, std::ptr::null(), 0) } == 0 {
+                return Err(os("pipe"));
+            }
+            Ok((Owned(read), Owned(write)))
+        };
+        // Copies that can be inherited, with the rights asked for or the same ones (0).
+        let copy = |handle: HANDLE, rights: u32| {
+            let (mut new, me) = (std::ptr::null_mut(), unsafe { GetCurrentProcess() });
+            let options = if rights == 0 { DUPLICATE_SAME_ACCESS } else { 0 };
+            if unsafe { DuplicateHandle(me, handle, me, &mut new, rights, 1, options) } == 0 {
+                return Err(os("handle for the process"));
+            }
+            Ok(Owned(new))
+        };
+        let ((their_input, input), (output, their_output)) = (pipe()?, pipe()?);
+        let given = [copy(their_input.0, 0)?, copy(their_output.0, 0)?];
+        let shared = share.iter().map(|&(h, rights)| copy(h, rights)).collect::<Result<Vec<Owned>>>()?;
+        let list: Vec<HANDLE> = given.iter().chain(&shared).map(|h| h.0).collect();
+
+        let mut line: Vec<u16> = Vec::new();
+        let numbers: Vec<std::ffi::OsString> = shared.iter().map(|h| (h.0 as usize).to_string().into()).collect();
+        for word in std::iter::once(program.as_os_str()).chain(words.iter().copied()).chain(numbers.iter().map(|n| n.as_os_str())) {
+            quote(&mut line, word);
+        }
+        line.push(0);
+        let program: Vec<u16> = program.as_os_str().encode_wide().chain([0]).collect();
+        let mut made: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+        unsafe {
+            let mut size = 0;
+            InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size);
+            let mut room = vec![0usize; size.div_ceil(size_of::<usize>())];
+            let attributes: LPPROC_THREAD_ATTRIBUTE_LIST = room.as_mut_ptr().cast();
+            if InitializeProcThreadAttributeList(attributes, 1, 0, &mut size) == 0 {
+                return Err(os("process"));
+            }
+            let bytes = size_of_val(&list[..]);
+            let only = PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize;
+            let (null, null_mut) = (std::ptr::null(), std::ptr::null_mut());
+            let set = UpdateProcThreadAttribute(attributes, 0, only, list.as_ptr().cast(), bytes, null_mut, null);
+            let mut start: STARTUPINFOEXW = std::mem::zeroed();
+            start.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+            start.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            start.StartupInfo.hStdInput = given[0].0;
+            start.StartupInfo.hStdOutput = given[1].0;
+            start.lpAttributeList = attributes;
+            // It waits, without having run anything, until it is inside the job.
+            let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | DETACHED_PROCESS;
+            let done = set != 0
+                && CreateProcessW(
+                    program.as_ptr(),
+                    line.as_mut_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    1,
+                    flags,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    (&raw const start).cast(),
+                    &mut made,
+                ) != 0;
+            let error = os("process");
+            DeleteProcThreadAttributeList(attributes);
+            if !done {
+                return Err(error);
+            }
+        }
+        let thread = Owned(made.hThread);
+        let file = |pipe: Owned| {
+            let handle = pipe.0;
+            std::mem::forget(pipe);
+            // SAFETY: the file is now the only owner of the handle.
+            unsafe { File::from_raw_handle(handle) }
+        };
+        let process = Process { handle: Owned(made.hProcess), input: file(input), output: Some(file(output)), _job: job };
+        if unsafe { AssignProcessToJobObject(process._job.0, process.handle.0) == 0 || ResumeThread(thread.0) == u32::MAX } {
+            return Err(os("job"));
+        }
+        Ok(process)
+    }
+
+    fn kill(&self) {
+        unsafe { TerminateProcess(self.handle.0, 1) };
+    }
+
+    /// Waits until it ends, and says with which code.
+    fn wait(&self) -> Option<i32> {
+        let mut code = 0;
+        unsafe {
+            (WaitForSingleObject(self.handle.0, 10_000) == 0 && GetExitCodeProcess(self.handle.0, &mut code) != 0).then_some(code as i32)
+        }
+    }
+}
+
+/// One word of a command line, as the programs of Windows take it apart.
+fn quote(line: &mut Vec<u16>, word: &std::ffi::OsStr) {
+    if !line.is_empty() {
+        line.push(b' '.into());
+    }
+    line.push(b'"'.into());
+    let mut slashes = 0;
+    for unit in word.encode_wide() {
+        if unit == u16::from(b'"') {
+            line.extend(std::iter::repeat_n(u16::from(b'\\'), slashes + 1));
+        }
+        slashes = if unit == u16::from(b'\\') { slashes + 1 } else { 0 };
+        line.push(unit);
+    }
+    line.extend(std::iter::repeat_n(u16::from(b'\\'), slashes));
+    line.push(b'"'.into());
+}
+
 /// How the child ends when it does not answer.
 #[derive(Debug)]
 pub enum Fall {
@@ -98,21 +249,12 @@ pub enum Fall {
 }
 
 pub struct Child {
-    process: std::process::Child,
-    input: ChildStdin,
+    process: Process,
     answers: Receiver<Vec<u8>>,
     canvas: Shared,
     pub pages: usize,
     pub patience: Duration,
     _file: Shared,
-    _job: Owned,
-}
-
-impl Drop for Child {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-    }
 }
 
 impl Child {
@@ -121,50 +263,36 @@ impl Child {
         let mut shared = Shared::new(file.len().max(1))?;
         shared.bytes()[..file.len()].copy_from_slice(file);
         let canvas = Shared::new(CANVAS)?;
-        let job = job(memory)?;
-        let mut process = Command::new(program)
-            .arg("child")
-            .arg(dll)
-            .args([shared.handle.0 as usize, file.len(), canvas.handle.0 as usize].map(|n| n.to_string()))
-            .arg(lock.name())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        // The child waits for the password before it touches the file, so it is inside the job by then.
-        if unsafe { AssignProcessToJobObject(job.0, process.as_raw_handle()) } == 0 {
-            let error = os("job");
-            let _ = process.kill();
-            return Err(error);
-        }
-        let (mut output, input) = (process.stdout.take().expect("piped"), process.stdin.take().expect("piped"));
+        let size = file.len().to_string();
+        let words = ["child".as_ref(), "read".as_ref(), dll.as_os_str(), lock.name().as_ref(), size.as_ref()];
+        let mut process = Process::start(program, &words, &[(shared.handle.0, FILE_MAP_READ), (canvas.handle.0, 0)], memory)?;
+        let mut output = process.output.take().expect("just started");
         let (send, answers) = channel();
         std::thread::spawn(move || {
-            while let Ok(frame) = receive(&mut output) {
+            while let Ok(frame) = receive(&mut output, CANVAS * 2) {
                 if send.send(frame).is_err() {
                     break;
                 }
             }
         });
-        let mut child = Child { process, input, answers, canvas, pages: 0, patience: Duration::from_secs(20), _file: shared, _job: job };
+        let mut child = Child { process, answers, canvas, pages: 0, patience: Duration::from_secs(20), _file: shared };
         let hello = child.ask(password.map_or(vec![0], |p| [&[1], p.as_bytes()].concat()))?;
         child.pages = number(&hello, 0);
         Ok(child)
     }
 
     fn ask(&mut self, request: Vec<u8>) -> Result<Vec<u8>> {
-        let sent = send(&mut self.input, &request);
+        let sent = send(&mut self.process.input, &request);
         let answer = if sent.is_ok() { self.answers.recv_timeout(self.patience) } else { Err(RecvTimeoutError::Disconnected) };
         match answer {
             Ok(frame) if frame.first() == Some(&0) => Ok(frame[1..].to_vec()),
-            Ok(frame) if frame.get(1) == Some(&b'P') => Err(Error::Password),
-            Ok(frame) => Err(Error::Engine(String::from_utf8_lossy(&frame[1..]).into_owned())),
+            Ok(frame) => Err(told(&frame)),
             Err(why) => {
                 let fall = if why == RecvTimeoutError::Timeout {
-                    let _ = self.process.kill();
+                    self.process.kill();
                     Fall::TooSlow
                 } else {
-                    Fall::Crashed(self.process.wait().ok().and_then(|s| s.code()))
+                    Fall::Crashed(self.process.wait())
                 };
                 Err(Error::Engine(format!("the reading process fell: {fall:?}")))
             }
@@ -208,8 +336,65 @@ impl Child {
 
     /// Most memory the child has used, in bytes.
     pub fn peak(&self) -> usize {
-        peak_of(self.process.as_raw_handle())
+        peak_of(self.process.handle.0)
     }
+}
+
+/// Does [`Work`] in a process apart, which may take [`limits::writing`] and nothing else: no other file, no other document
+/// and no program. Each result comes as soon as it is ready.
+pub fn write(program: &Path, mut work: Work, mut ready: impl FnMut(Outcome) -> Result<()>) -> Result<()> {
+    let files = std::mem::take(&mut work.files);
+    let total: usize = files.iter().map(Vec::len).sum();
+    let memory = limits::writing(total);
+    let mut shared = Vec::new();
+    let mut sizes = Vec::new();
+    for file in files {
+        let mut memory = Shared::new(file.len().max(1))?;
+        memory.bytes()[..file.len()].copy_from_slice(&file);
+        sizes.push(file.len().to_string());
+        shared.push(memory);
+    }
+    let sizes = sizes.join(",");
+    let words = ["child".as_ref(), "write".as_ref(), work.pdfium.as_os_str(), Lock::Low.name().as_ref(), sizes.as_ref()];
+    let share: Vec<_> = shared.iter().map(|s| (s.handle.0, FILE_MAP_READ)).collect();
+    let mut process = Process::start(program, &words, &share, memory)?;
+    send(&mut process.input, &work.password.map_or(vec![0], |p| [&[1], p.as_bytes()].concat()))?;
+    send(&mut process.input, &list(work.words.iter().map(String::as_bytes)))?;
+    let mut output = process.output.take().expect("just started");
+    loop {
+        match receive(&mut output, memory) {
+            Ok(frame) if frame[..] == [0] => return Ok(()),
+            Ok(frame) if frame.first() == Some(&2) => {
+                let mut parts = unlist(&frame[1..]);
+                let bytes = parts.pop().unwrap_or_default().to_vec();
+                let lost = parts.into_iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
+                ready(Outcome { bytes, lost })?;
+            }
+            Ok(frame) => return Err(told(&frame)),
+            Err(_) => {
+                let code = process.wait().map_or(String::new(), |c| format!(", code {c:x}"));
+                return Err(Error::Refused(format!(
+                    "the file broke the process that writes, or asked for more than the {} MB it may take{code}",
+                    memory >> 20
+                )));
+            }
+        }
+    }
+}
+
+/// Several pieces in one frame, each after its size.
+fn list<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
+    parts.into_iter().flat_map(|p| [&(p.len() as u64).to_le_bytes()[..], p].concat()).collect()
+}
+
+fn unlist(mut bytes: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    while bytes.len() >= 8 {
+        let size = number(bytes, 0).min(bytes.len() - 8);
+        out.push(&bytes[8..8 + size]);
+        bytes = &bytes[8 + size..];
+    }
+    out
 }
 
 pub fn own_peak() -> usize {
@@ -256,11 +441,11 @@ fn send(to: &mut impl Write, frame: &[u8]) -> std::io::Result<()> {
     to.flush()
 }
 
-fn receive(from: &mut impl Read) -> std::io::Result<Vec<u8>> {
+fn receive(from: &mut impl Read, most: usize) -> std::io::Result<Vec<u8>> {
     let mut size = [0u8; 8];
     from.read_exact(&mut size)?;
     let size = u64::from_le_bytes(size);
-    if size > CANVAS as u64 * 2 {
+    if size > most as u64 {
         return Err(std::io::ErrorKind::InvalidData.into());
     }
     let mut frame = vec![0; size as usize];
@@ -289,7 +474,8 @@ impl Lock {
         }
     }
 
-    fn apply(self) -> Result<()> {
+    /// Gives them up, for good.
+    pub fn apply(self) -> Result<()> {
         if self == Lock::None {
             return Ok(());
         }
@@ -332,35 +518,71 @@ impl Lock {
     }
 }
 
-/// The whole life of the child. Arguments after `child`: library, file, its size, canvas, lock.
+/// The whole life of a child. Arguments after `child`: what it is for, library, lock, sizes of the files and the handles.
 pub fn serve(arguments: &[String]) -> Result<()> {
-    let [dll, file, size, canvas, lock] = arguments else { return Err(Error::Refused("only the app starts this".into())) };
-    let parse = |n: &String| n.parse::<usize>().map_err(|_| Error::Refused("only the app starts this".into()));
-    let (size, file, canvas) = (parse(size)?, parse(file)? as HANDLE, parse(canvas)? as HANDLE);
-    let mut file = Shared::map(Owned(file), size.max(1), FILE_MAP_READ)?;
-    let mut canvas = Shared::map(Owned(canvas), CANVAS, FILE_MAP_ALL_ACCESS)?;
-    let engine = Engine::load(Path::new(dll))?;
+    let only = || Error::Refused("only the app starts this".into());
+    let [kind, dll, lock, sizes, handles @ ..] = arguments else { return Err(only()) };
+    let parse = |n: &str| n.parse::<usize>().map_err(|_| only());
+    let sizes = sizes.split(',').map(parse).collect::<Result<Vec<usize>>>()?;
+    let handles = handles.iter().map(|h| parse(h)).collect::<Result<Vec<usize>>>()?;
+    let lock = [Lock::None, Lock::Low, Lock::NoWin32k].into_iter().find(|l| l.name() == lock).unwrap_or(Lock::Low);
+    let file = |index: usize| -> Result<Vec<u8>> {
+        let (Some(&size), Some(&handle)) = (sizes.get(index), handles.get(index)) else { return Err(only()) };
+        Ok(Shared::map(Owned(handle as HANDLE), size.max(1), FILE_MAP_READ)?.bytes()[..size].to_vec())
+    };
     let (mut input, mut output) = (std::io::stdin().lock(), std::io::stdout().lock());
-    let password = receive(&mut input)?;
+    let password = receive(&mut input, CANVAS)?;
     let password = (password.first() == Some(&1)).then(|| String::from_utf8_lossy(&password[1..]).into_owned());
-    [Lock::None, Lock::Low, Lock::NoWin32k].into_iter().find(|l| l.name() == lock).unwrap_or(Lock::Low).apply()?;
 
-    let bytes = file.bytes()[..size].to_vec();
-    let reader = match engine.open(bytes, password.as_deref()) {
+    if kind == "write" {
+        let words = receive(&mut input, CANVAS)?;
+        let words = unlist(&words).into_iter().map(|w| String::from_utf8_lossy(w).into_owned()).collect();
+        lock.apply()?;
+        let files = (0..sizes.len()).map(file).collect::<Result<_>>()?;
+        let work = Work { words, files, password, pdfium: Path::new(dll) };
+        let done = work.run(|outcome| {
+            let parts = outcome.lost.iter().map(String::as_bytes).chain([&outcome.bytes[..]]);
+            Ok(send(&mut output, &[&[2], &list(parts)[..]].concat())?)
+        });
+        return Ok(send(&mut output, &done.map_or_else(|e| failed(&e), |()| vec![0]))?);
+    }
+    let mut canvas = Shared::map(Owned(*handles.get(1).ok_or_else(only)? as HANDLE), CANVAS, FILE_MAP_ALL_ACCESS)?;
+    let engine = Engine::load(Path::new(dll))?;
+    lock.apply()?;
+    let reader = match engine.open(file(0)?, password.as_deref()) {
         Ok(reader) => reader,
         Err(error) => return Ok(send(&mut output, &failed(&error))?),
     };
     send(&mut output, &[&[0], &(reader.pages() as u64).to_le_bytes()[..]].concat())?;
-    while let Ok(request) = receive(&mut input) {
+    while let Ok(request) = receive(&mut input, CANVAS) {
         let answer = answer(&reader, &request, canvas.bytes()).map_or_else(|e| failed(&e), |a| [vec![0], a].concat());
         send(&mut output, &answer)?;
     }
     Ok(())
 }
 
+/// An error as bytes, and back.
 fn failed(error: &Error) -> Vec<u8> {
-    let mark = if matches!(error, Error::Password) { "P" } else { " " };
-    [&[1], mark.as_bytes(), error.to_string().as_bytes()].concat()
+    let (mark, text) = match error {
+        Error::Password => (b'P', String::new()),
+        Error::Refused(why) => (b'R', why.clone()),
+        Error::Limits(what) => (b'L', what.clone()),
+        Error::Damaged(why) => (b'D', why.clone()),
+        Error::Engine(why) => (b'E', why.clone()),
+        Error::Io(why) => (b'E', why.to_string()),
+    };
+    [&[1, mark], text.as_bytes()].concat()
+}
+
+fn told(frame: &[u8]) -> Error {
+    let text = String::from_utf8_lossy(frame.get(2..).unwrap_or_default()).into_owned();
+    match frame.get(1) {
+        Some(b'P') => Error::Password,
+        Some(b'R') => Error::Refused(text),
+        Some(b'L') => Error::Limits(text),
+        Some(b'D') => Error::Damaged(text),
+        _ => Error::Engine(text),
+    }
 }
 
 fn answer(reader: &Reader, request: &[u8], canvas: &mut [u8]) -> Result<Vec<u8>> {
@@ -394,7 +616,7 @@ fn answer(reader: &Reader, request: &[u8], canvas: &mut [u8]) -> Result<Vec<u8>>
                 "write {}, read files {}, start programs {}, network {}",
                 can(std::fs::write(&path, b"x").is_ok()),
                 can(std::fs::read_dir(Path::new(&path).parent().unwrap_or(Path::new("."))).is_ok()),
-                can(Command::new("cmd").args(["/c", "exit"]).status().is_ok()),
+                can(std::process::Command::new("cmd").args(["/c", "exit"]).status().is_ok()),
                 // A socket is enough to know: nothing is sent.
                 can(std::net::UdpSocket::bind("127.0.0.1:0").is_ok()),
             )

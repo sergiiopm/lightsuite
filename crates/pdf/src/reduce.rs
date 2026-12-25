@@ -12,7 +12,7 @@ use crate::{limits, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Level {
@@ -182,14 +182,20 @@ fn pictures(doc: &mut Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Leve
         .map(|(id, _)| *id)
         .collect();
     let (next, done) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
-    let shared = &*doc;
+    let (shared, room) = (&*doc, Room { left: Mutex::new(limits::PICTURES), freed: Condvar::new() });
     std::thread::scope(|scope| {
         for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get().min(6)).min(jobs.len()) {
             scope.spawn(|| {
                 while let Some(&id) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let stream = shared.get_object(id).and_then(Object::as_stream).expect("listed above");
+                    let Some(cost) = cost(shared, stream) else {
+                        done.lock().unwrap().push((id, Made::Same(Some("too large to open safely"))));
+                        continue;
+                    };
+                    room.take(cost);
                     let made =
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| picture(shared, stream, sizes.get(&id).copied(), level)));
+                    room.give(cost);
                     done.lock().unwrap().push((id, made.unwrap_or(Made::Same(Some("could not be read")))));
                 }
             });
@@ -216,6 +222,32 @@ fn pictures(doc: &mut Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Leve
     for (why, count) in kept {
         lost.push(format!("nothing in {count} pictures, left as they were: {why}"));
     }
+}
+
+/// Memory that all the pictures share. Each one waits until its part is free.
+struct Room {
+    left: Mutex<usize>,
+    freed: Condvar,
+}
+
+impl Room {
+    fn take(&self, bytes: usize) {
+        let mut left = self.freed.wait_while(self.left.lock().unwrap(), |left| *left < bytes).unwrap();
+        *left -= bytes;
+    }
+
+    fn give(&self, bytes: usize) {
+        *self.left.lock().unwrap() += bytes;
+        self.freed.notify_all();
+    }
+}
+
+/// What a picture takes while it is worked on: its pixels, one byte for each color, and a copy. None is too much.
+fn cost(doc: &Document, stream: &Stream) -> Option<usize> {
+    let side = |name: &[u8]| key(doc, &stream.dict, name).as_i64().ok().and_then(|v| usize::try_from(v).ok()).unwrap_or(0);
+    let one = is_true(doc, &stream.dict, b"ImageMask") || side(b"BitsPerComponent") == 1;
+    let pixels = side(b"Width").checked_mul(side(b"Height"))?;
+    pixels.checked_mul(if one { 2 } else { 6 }).map(|b| b + stream.content.len()).filter(|b| *b <= limits::PICTURES)
 }
 
 fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Level) -> Made {
