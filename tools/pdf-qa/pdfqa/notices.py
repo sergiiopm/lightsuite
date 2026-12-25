@@ -48,7 +48,7 @@ def crates():
             continue
         found.add(here)
         left += [d["pkg"] for d in nodes[here]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
-    return [packages[i] for i in found if packages[i]["source"]]
+    return [packages[i] for i in sorted(found) if packages[i]["source"]]
 
 
 def texts(crate, all):

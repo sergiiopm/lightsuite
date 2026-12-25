@@ -15,6 +15,8 @@ from pikepdf import Array, Dictionary, Name, Stream, String
 from .paths import OUT
 
 DEPTH = 200
+# The second one is a message of qpdf that quotes bytes of a damaged file.
+UNREADABLE = (pikepdf.PdfError, UnicodeDecodeError)
 
 
 def _text(value):
@@ -48,7 +50,7 @@ class Reader:
             self.pdf = pikepdf.open(path, password=password or "")
         except pikepdf.PasswordError:
             # Before AES-256 passwords were not UTF-8.
-            self.pdf = pikepdf.open(path, password=password.encode("latin-1"))
+            self.pdf = pikepdf.open(path, password=(password or "").encode("latin-1"))
         self.root = self.pdf.Root
         self.pages = list(self.pdf.pages)
         self.index = {p.obj.objgen: i for i, p in enumerate(self.pages)}
@@ -186,12 +188,12 @@ class Reader:
                 walk(field, "", "", "", 0, {k: _plain(form[k]) for k in ("/DA", "/Q") if k in form})
         return out
 
-    def field_pages(self):
-        """Name of each field and the pages where it has a box that is seen."""
+    def field_pages(self, hidden=True):
+        """Name of each field and the pages where it has a box, or one that is seen."""
         where = {}
         for i, page in enumerate(self.pages):
             for note in page.obj.get("/Annots") or []:
-                if isinstance(note, Dictionary) and note.get("/Subtype") == Name("/Widget") and ("/T" in note or "/Parent" in note) and not int(note.get("/F", 0)) & 0x22:
+                if isinstance(note, Dictionary) and note.get("/Subtype") == Name("/Widget") and ("/T" in note or "/Parent" in note) and (hidden or not int(note.get("/F", 0)) & 0x22):
                     names, node = [], note
                     for _ in range(DEPTH):
                         if "/T" in node:
@@ -224,7 +226,7 @@ class Reader:
                 name += " (again)"
             try:
                 content = hashlib.sha256(data.read_bytes()).hexdigest()[:16] if data is not None else ""
-            except pikepdf.PdfError:
+            except UNREADABLE:
                 content = "unreadable"
             named = tuple(_text(spec[k]) if k in spec else None for k in ("/F", "/UF", "/Desc")) if isinstance(spec, Dictionary) else ()
             out[name] = (content, *named)
@@ -309,7 +311,7 @@ class Reader:
             parts = list(parts) if isinstance(parts, Array) else [parts]
             try:
                 return {hashlib.sha256(p.read_bytes()).hexdigest() for p in parts if isinstance(p, Stream)}
-            except (pikepdf.PdfError, UnicodeDecodeError):  # the second one, for a message with bytes of the file
+            except UNREADABLE:
                 return set()
         return [digest(p) for p in self.pages]
 
@@ -409,7 +411,7 @@ def left_behind(path, contents, password=""):
             try:
                 if hashlib.sha256(o.read_bytes()).hexdigest() in contents:
                     return "the content of a page that was taken out"
-            except pikepdf.PdfError:
+            except UNREADABLE:
                 pass
     return ""
 
@@ -432,7 +434,7 @@ def reference(path, target, password="", bare=False, xfa=False):
 def plain(path, password):
     """A copy by qpdf without its password, for the readers that do not know how it is encrypted."""
     copy = path.with_suffix(".plain.pdf") if OUT in path.parents else OUT / f"{path.stem}.plain.pdf"
-    with pikepdf.open(path, password=password) as pdf:
+    with pikepdf.open(path, password=password or "") as pdf:
         pdf.save(copy, encryption=False)
     return copy
 
@@ -448,7 +450,7 @@ def facts(path, password=""):
     return dict(
         lang=r.lang(), properties=r.properties(), catalog=r.catalog(), contents=r.contents(), words=r.words if tags is not None else [],
         pages=len(r.pages), boxes=r.boxes(), text=text, bookmarks=r.bookmarks(), notes=r.notes(),
-        fields=r.fields(), orphans=r.orphans(), field_pages=r.field_pages(), attachments=r.attachments(), layers=r.layers(), tags=tags,
+        fields=r.fields(), orphans=r.orphans(), field_pages=r.field_pages(), seen_pages=r.field_pages(hidden=False), attachments=r.attachments(), layers=r.layers(), tags=tags,
         parents=r.parents(), labels=r.labels(), encrypted=r.pdf.is_encrypted,
     )
 

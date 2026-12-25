@@ -33,7 +33,7 @@ def one(e):
         times.append(time.time() - start)
         sizes.append(target.stat().st_size)
         if before and target.read_bytes() != e["path"].read_bytes():
-            after = facts(target)
+            after = facts(target, e.get("password") or "")
             same &= all(after[k] == before[k] for k in SAME)
     return e, size, sizes, max(times), same if before else None, "the size asked for" not in said
 

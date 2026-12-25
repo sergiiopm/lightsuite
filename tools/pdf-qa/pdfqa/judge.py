@@ -359,7 +359,7 @@ def judge(entry, wanted=None, spoil=None):
             if scripted and "scripts that give form" not in " ".join(lost):
                 wrong.append("SILENT LOSS of the scripts of a field")
             # The value must be seen, not only saved: a page with the field has to look different.
-            page = next((min(before["field_pages"][f[0]]) for f in texts + checks if before["field_pages"].get(f[0])), None)
+            page = next((min(before["seen_pages"][f[0]]) for f in texts + checks if before["seen_pages"].get(f[0])), None)
             if page is not None and not look_same(sound, target, [(page, page)], "", given or "", 0.0):
                 wrong.append("the value is saved and not drawn")
             # And it must be that value. Spaces depend on how the lines were broken.

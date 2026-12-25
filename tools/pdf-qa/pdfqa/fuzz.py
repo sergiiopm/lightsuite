@@ -132,16 +132,17 @@ def main():
             a.unlink()
         return op, "held" if held else code, f"{a.name} from {source.name if made == 'damaged' else made}: {said[:200]}" if fell or held else ""
 
-    table, falls = collections.Counter(), []
+    table, falls, fell = collections.Counter(), [], 0
     with ThreadPoolExecutor(6) as pool:
         for op, code, detail in pool.map(one, range(count)):
             table[op, "done" if code == 0 else "refused" if code in (1, 3, 4, 5) else "held" if code == "held" else "FELL"] += 1
+            fell += detail != "" and code != "held"
             if detail:
                 falls.append(f"{op}\t{code if isinstance(code, str) else hex(code & 0xFFFFFFFF)}\t{detail}")
     for op in OPS:
         print(f"{op:8} done {table[op, 'done']:5}  refused {table[op, 'refused']:5}  contained {table[op, 'held']:3}  fell {table[op, 'FELL']:3}")
     print("\n".join(falls[:30]) or "Nothing fell.")
-    return bool(falls)
+    return bool(fell)
 
 
 if __name__ == "__main__":
