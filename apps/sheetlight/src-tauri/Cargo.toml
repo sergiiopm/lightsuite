@@ -43,6 +43,22 @@ tokio = { version = "1", features = ["sync"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 csv = "1"
 
+# Only for the example `hidden`.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_Threading",
+  "Win32_UI_Controls",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Starts the app on a desktop nobody sees, for `tests/app`. The one of Doclight.
+[[example]]
+name = "hidden"
+path = "../../doclight/src-tauri/examples/hidden.rs"
+
 [profile.release]
 codegen-units = 1
 lto = true

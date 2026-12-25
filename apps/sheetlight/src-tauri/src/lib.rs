@@ -13,8 +13,14 @@ mod files;
 #[doc(hidden)]
 pub mod xlsx_package;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{Emitter, Manager};
+
+use tauri::{Emitter, Manager, WebviewWindowBuilder};
+
+/// Runs apart from the user's Sheetlight, with its own data and its own single instance (tests).
+const DATA_FOLDER: &str = "SHEETLIGHT_DATA_DIR";
 
 /// Extensions Sheetlight accepts from the command line ("Open with", double click).
 const WORKBOOK_EXTENSIONS: [&str; 4] = [".xlsx", ".xlsm", ".xls", ".csv"];
@@ -55,8 +61,20 @@ fn take_launch_paths(state: tauri::State<LaunchState>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// One instance for each data folder.
+fn own_instance(data: &Path) -> String {
+    let mut hash = DefaultHasher::new();
+    data.hash(&mut hash);
+    format!(".test{:x}", hash.finish())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    let own = std::env::var_os(DATA_FOLDER).map(PathBuf::from);
+    if let Some(folder) = &own {
+        context.config_mut().identifier.push_str(&own_instance(folder));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -69,12 +87,18 @@ pub fn run() {
             }
             focus_main(app);
         }))
-        .setup(|app| {
+        .setup(move |app| {
             let args: Vec<String> = std::env::args().collect();
             app.manage(LaunchState {
                 paths: Mutex::new(workbook_paths_from_args(&args)),
             });
             app.manage(engine::commands::start_engine(app.handle().clone()));
+            let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
+            let mut window = WebviewWindowBuilder::from_config(app.handle(), config)?;
+            if let Some(folder) = own {
+                window = window.data_directory(folder);
+            }
+            window.build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -103,7 +127,7 @@ pub fn run() {
             engine::commands::engine_copy,
             engine::commands::engine_list_functions
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Sheetlight");
 }
 

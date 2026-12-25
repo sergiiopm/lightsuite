@@ -1,6 +1,6 @@
 # Test corpus
 
-Realistic Spanish workbooks and CSVs used by the engine, file-layer, e2e and
+Realistic Spanish workbooks and CSVs used by the engine, file-layer and
 benchmark tests. Everything here is produced by a deterministic generator; the
 expected values are computed independently in Python (`corpus_lib/esfmt.py`),
 never read back from a spreadsheet engine.

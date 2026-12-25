@@ -16,6 +16,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:app": "tauri build --debug --no-bundle && cd src-tauri && cargo build --example hidden && node tests/app/app.mjs",
     "bench": "node tests/bench/run.mjs",
     "tauri": "tauri"
   },

@@ -152,7 +152,7 @@ Run: `npm test` (sel/int/brw/ses/ref/aut; brw needs a Chromium, see
   `borders_merge_and_copy_format`), sheet-tab keyboard shortcuts
   (Ctrl+PgUp/PgDn) and the shell's command shortcuts (WS4, not on `main`
   yet). Full-app e2e (shell + grid + editor + native engine) waits for the
-  Phase 3 integration; see `tests/e2e/README.md`.
+  Phase 3 integration; see `src-tauri/tests/app`.
 - **Bugs**: every **bug** row has a failing test kept out of the default run
   (`#[ignore]` or `tests/corpus/known-gaps.json`); `cargo test -- --ignored`
   lists them, and the CI job prints them in an informational step.
