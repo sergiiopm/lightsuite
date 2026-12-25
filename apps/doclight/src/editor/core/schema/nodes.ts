@@ -162,7 +162,7 @@ export const RawBlock = Node.create({
   group: "block",
   atom: true,
   selectable: true,
-  addAttributes: () => attrs({ xml: "", label: "", text: "", media: null }),
+  addAttributes: () => attrs({ xml: "", label: "", text: "", links: null }),
   renderHTML: ({ node }) => ["div", { class: "dl-raw-block", title: node.attrs.label }, node.attrs.text || node.attrs.label],
 });
 
@@ -221,7 +221,7 @@ export const Image = Node.create({
   draggable: true,
   addAttributes: () => ({
     ...attrs({ width: 0, height: 0 }),
-    ...nulls("mediaId", "alt", "crop", "rotation", "anchor", "raw"),
+    ...nulls("mediaId", "alt", "crop", "rotation", "anchor", "raw", "links"),
   }),
   renderHTML: ({ node }) => ["img", compact({ class: "dl-image", alt: node.attrs.alt, style: objectStyle(node) })],
 });
@@ -234,7 +234,7 @@ export const Shape = Node.create({
   draggable: true,
   addAttributes: () => ({
     ...attrs({ geometry: "rect", width: 0, height: 0 }),
-    ...nulls("fill", "stroke", "anchor", "textDoc", "textColor", "textAnchor", "raw"),
+    ...nulls("fill", "stroke", "anchor", "textDoc", "textColor", "textAnchor", "raw", "links"),
   }),
   renderHTML: ({ node }) => ["span", { class: "dl-shape", style: objectStyle(node) }],
 });
@@ -287,7 +287,7 @@ export const RawInline = Node.create({
   group: "inline",
   inline: true,
   atom: true,
-  addAttributes: () => attrs({ xml: "", label: "", text: "", media: null }),
+  addAttributes: () => attrs({ xml: "", label: "", text: "", links: null }),
   renderHTML: ({ node }) => rawInlineDom(node.attrs as { xml: string; label: string; text: string }),
 });
 

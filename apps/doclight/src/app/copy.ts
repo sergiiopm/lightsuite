@@ -1,8 +1,7 @@
 /** Copying without the colors of the document, for a mail or a page with colors of its own. */
 import type { Editor } from "@tiptap/core";
 import { Fragment, Slice, type Node as PmNode } from "@tiptap/pm/model";
-import { getParts, serializeSlice } from "@/editor/core";
-import { SLICE_MIME } from "@/editor/core/clipboard/plugin";
+import { getParts, serializeSlice, writeCopied, type ClipboardOptions } from "@/editor/core";
 
 const COLORS = new Set(["color", "highlight", "shading"]);
 
@@ -30,18 +29,15 @@ function plainHtml(html: string): string {
 }
 
 /** Returns false when there was nothing to copy. */
-export function copyWithoutColors(editor: Editor, documentId: string): boolean {
+export function copyWithoutColors(editor: Editor, options: Pick<ClipboardOptions, "documentId" | "onCopied">): boolean {
   const { view, state } = editor;
   if (state.selection.empty) return false;
   const { content, openStart, openEnd } = state.selection.content();
-  const { html, text, data } = serializeSlice(new Slice(plainFragment(content), openStart, openEnd), getParts(state), { documentId });
+  const { html, text, data } = serializeSlice(new Slice(plainFragment(content), openStart, openEnd), getParts(state), options);
   // The browser only gives access to a private format inside the event.
   const onCopy = (event: ClipboardEvent) => {
-    event.preventDefault();
     event.stopImmediatePropagation();
-    event.clipboardData!.setData("text/html", plainHtml(html));
-    event.clipboardData!.setData("text/plain", text.replace(/\n/g, "\r\n"));
-    event.clipboardData!.setData(SLICE_MIME, data);
+    writeCopied(event, { html: plainHtml(html), text, data }, options);
   };
   view.focus();
   window.addEventListener("copy", onCopy, true);

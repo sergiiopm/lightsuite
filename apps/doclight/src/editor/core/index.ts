@@ -6,7 +6,7 @@ export {
 export { PartStep, getAt, getParts, partsAfter, partsKey, replaceParts, setAt, setPart, type PartPath } from "./parts";
 export { NO_NUMBERING, attrsToParagraphProps, marksToRunProps, runPropsToMarkJson, runPropsToMarks } from "./props";
 export * from "./units";
-export { mapMedia, mediaOf, moveMedia } from "./media";
+export { mapParts, moveParts, partsOf } from "./media";
 
 export {
   BUILT_IN_STYLES, createListLevels, createParts, createStyleSheet, type ListKind,
@@ -47,11 +47,11 @@ export {
 } from "./plugins/find";
 export * from "./queries";
 export { redo, undo } from "@tiptap/pm/history";
-export { doclightKeymap } from "./plugins/keymap";
+export { doclightKeymap, selectAll } from "./plugins/keymap";
 export { AUTO_CORRECT, type AutoCorrect, type AutoCorrectOption } from "./plugins/autocorrect";
 
 export {
-  insertBlocks, looksLikeMarkdown, pasteHtml, pasteText, serializeSlice, type ClipboardOptions, type PasteMode,
+  insertBlocks, looksLikeMarkdown, pasteHtml, pasteCopied, pasteText, serializeSlice, writeCopied, type ClipboardOptions, type PasteMode,
 } from "./clipboard/plugin";
 export { PartsBuilder, SOURCE_MEDIA, type Converted } from "./convert/builder";
 export { htmlToBlocks, type HtmlImportOptions } from "./convert/html-import";

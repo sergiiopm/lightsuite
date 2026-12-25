@@ -203,15 +203,20 @@ export const resolveMedia = (target: OpenDocument, mediaId: string): string | nu
 };
 
 /** What the text of a document, or of its headers and notes, needs to take what is pasted. */
-export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia" | "transferMedia" | "onNotPasted"> {
+export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia" | "copyParts" | "onCopied" | "onNotPasted"> {
   const addMedia = async (image: Blob): Promise<MediaInfo> => backend.addMedia(target.id, new Uint8Array(await image.arrayBuffer()));
   return {
     ...(target.view.format === "docx" && { addMedia }),
-    transferMedia: async (mediaId, from) => {
-      const source = getDocument(from);
-      const url = source && resolveMedia(source, mediaId);
-      return url ? addMedia(await (await fetch(url)).blob()) : null;
+    copyParts: async (ids, from) => {
+      const source = [...open.values()].find((item) => item.id === from);
+      if (!source || source.view.format === "docx") return backend.copyParts(from, target.id, ids);
+      // The images of a text file are next to it or inside it.
+      return Promise.all(ids.map(async (id) => {
+        const url = resolveMedia(source, id);
+        return url ? addMedia(await (await fetch(url)).blob()).catch(() => null) : null;
+      }));
     },
+    onCopied: () => void backend.holdCopied(target.id).catch(() => undefined),
     onNotPasted: (count) => notify({ document: target.key, tag: "paste", lasting: true, text: t("files.notPasted", { count }) }),
   };
 }
@@ -297,7 +302,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
 
   const locks = lockNotice(key);
   const { extensions, ...rest } = createDoclightEditorOptions(body, {
-    parts, documentId: key,
+    parts, documentId: file.id,
     author: () => currentAuthor().name,
     autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (id) => resolveMedia(target, id),

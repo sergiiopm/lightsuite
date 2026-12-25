@@ -154,6 +154,8 @@ pub fn run() {
             commands::export_text,
             commands::close_document,
             commands::add_media,
+            commands::copy_parts,
+            commands::hold_copied,
             commands::read_file,
             commands::existing_files,
             commands::pick_open,

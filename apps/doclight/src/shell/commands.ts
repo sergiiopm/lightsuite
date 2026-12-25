@@ -10,7 +10,7 @@ import { getLanguage, setLanguage, t, type MessageKey } from "@/app/i18n";
 import "@/app/locales/shell";
 import { notify } from "@/app/messages";
 import { prefs, setPrefs, stepZoom } from "@/app/prefs";
-import { activate, activeDocument, activeEditor, documentOf, documents, type OpenDocument } from "@/app/session";
+import { activate, activeDocument, activeEditor, documentOf, documents, pasting, type OpenDocument } from "@/app/session";
 import { formatShortcut } from "@/app/shortcuts";
 import { createStore } from "@/app/store";
 import { editNote, editStoryOf, toggleVariant, unlinkStory } from "@/app/story";
@@ -18,8 +18,8 @@ import { toggleTheme } from "@/app/theme";
 import {
   addColumn, addRow, can, changeCase, changeListLevel, clearFormatting, continueNumbering, copyFormat, deleteColumn, deleteRow, deleteTable,
   distributeColumns, getContext, getFormatting, getParts, insertColumnBreak, insertField, insertNote, insertPageBreak, insertSectionBreak, insertShape, insertTable,
-  mergeCells, pasteFormat, pasteHtml, pasteText, redo, removeLink, removeList, restartNumbering, run, setCells, setOrientation, setParagraph, setWrap,
-  splitCell, stepFontSize, stepIndent, toggleHeaderRow, toggleList, toggleRun, toggleTableRegion, toggleVertAlign, undo, type Command,
+  mergeCells, pasteCopied, pasteFormat, pasteHtml, pasteText, redo, removeLink, removeList, restartNumbering, run, selectAll, setCells, setOrientation, setParagraph,
+  setWrap, splitCell, stepFontSize, stepIndent, toggleHeaderRow, toggleList, toggleRun, toggleTableRegion, toggleVertAlign, undo, type Command,
   type CopiedFormat, type Formatting, type WrapMode,
 } from "@/editor/core";
 import type { IconName } from "@/ui/icons";
@@ -93,7 +93,9 @@ async function paste(editor: Editor, plain: boolean): Promise<void> {
     const text = await find("text/plain");
     const image = plain ? undefined : items.find((item) => item.types.some((type) => type.startsWith("image/")));
     const document = target(editor);
-    if (html) pasteHtml(editor.view, await html.text(), { addMedia: async (blob) => backend.addMedia(document.id, new Uint8Array(await blob.arrayBuffer())) });
+    const page = html && await html.text();
+    if (page && pasteCopied(editor.view, page, (await text?.text()) ?? "")) return;
+    if (page) pasteHtml(editor.view, page, { addMedia: async (blob) => backend.addMedia(document.id, new Uint8Array(await blob.arrayBuffer())) });
     else if (text) pasteText(editor.view, await text.text());
     else if (image) {
       const blob = await image.getType(image.types.find((type) => type.startsWith("image/"))!);
@@ -132,12 +134,12 @@ const text: AppCommand[] = [
   edit("edit.redo", "shell.redo", redo, { icon: "redo", shortcut: "Mod+Y" }),
   app("edit.cut", "shell.cut", clipboard("cut"), { enabled: ({ editor }) => !editor.state.selection.empty, hidden: true }),
   app("edit.copy", "shell.copy", clipboard("copy"), { enabled: ({ editor }) => !editor.state.selection.empty, hidden: true }),
-  app("edit.copyPlain", "shell.copyPlain", ({ editor }) => void copyWithoutColors(editor, target(editor).key), { enabled: ({ editor }) => !editor.state.selection.empty, shortcut: "Mod+Shift+C" }),
+  app("edit.copyPlain", "shell.copyPlain", ({ editor }) => void copyWithoutColors(editor, { documentId: target(editor).id, onCopied: pasting(target(editor)).onCopied }), { enabled: ({ editor }) => !editor.state.selection.empty, shortcut: "Mod+Shift+C" }),
   app("edit.paste", "shell.paste", ({ editor }) => paste(editor, false), { hidden: true }),
   app("edit.pastePlain", "shell.pastePlain", ({ editor }) => paste(editor, true)),
   app("edit.selectAll", "shell.selectAll", ({ editor }) => {
     editor.view.focus();
-    editor.commands.selectAll();
+    run(editor, selectAll);
   }, local("Mod+E", "Mod+A")),
   edit("format.bold", "shell.bold", toggleRun("bold"), { shortcut: "Mod+B", active: toggled("bold") }),
   edit("format.italic", "shell.italic", toggleRun("italic"), { shortcut: "Mod+I", active: toggled("italic") }),

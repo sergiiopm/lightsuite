@@ -411,19 +411,23 @@ describe("clipboard", () => {
     expect(await paste("Tres fin", "Tres fin")).toEqual(["Pie A", "Pie B", "Pie S", "as before"]);
   });
 
-  it("brings the images of what it keeps as it came, and says what could not come", async () => {
+  it("brings the parts of what it keeps as it came, and says what could not come", async () => {
     const result = await page().evaluate(async () => {
       const { dl } = window;
       const { core, build: { doc } } = dl;
       const fire = (type: string, data: DataTransfer) =>
         dl.editor.view.dom.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
-      const raw = (label: string, xml: string, media: Record<string, string> | null) => ({ type: "rawInline", attrs: { label, xml, text: "", media } });
+      const line = (...content: object[]) => ({ type: "paragraph", content }) as never;
+      const raw = (label: string, xml: string, links: Record<string, string> | null) => ({ type: "rawInline", attrs: { label, xml, text: "", links } });
       const mark = raw("image", '<w:r><w:pict><v:shape id="WordPictureWatermark1"><v:imagedata r:id="rId1"/></v:shape></w:pict></w:r>', { rId1: "word/media/image1.png" });
-      const chart = raw("chart", '<w:r><w:drawing><c:chart r:id="rId2"/></w:drawing></w:r>', null);
+      const chart = raw("chart", '<w:r><w:drawing><c:chart r:id="rId2"/></w:drawing></w:r>', { rId2: "word/charts/chart1.xml" });
+      const broken = raw("ole", '<w:r><w:object><o:OLEObject r:id="rId3"/></w:object></w:r>', null);
+      const gone = raw("ole", '<w:r><w:object><o:OLEObject r:id="rId4"/></w:object></w:r>', { rId4: "word/embeddings/gone.bin" });
+      const box = { type: "shape", attrs: { width: 9, height: 9, raw: '<w:drawing r:id="rId4"/>', links: { rId4: "word/embeddings/gone.bin" }, textDoc: doc(line(chart, gone)) } };
+      const address = raw("drawing", '<w:r><w:drawing><a:hlinkClick r:id="rId5"/></w:drawing></w:r>', { rId5: "external hyperlink https://a.b/" });
       const base = core.createParts();
       const own = Object.values(base.sections)[0];
-      const line = (...content: object[]) => ({ type: "paragraph", content }) as never;
-      dl.open(doc(line({ type: "text", text: "Uno" }, chart, mark), line({ type: "text", text: "Fin" })), base, { documentId: "a" });
+      dl.open(doc(line({ type: "text", text: "Uno" }, chart, mark, broken, gone, box, address), line({ type: "text", text: "Fin" })), base, { documentId: "a" });
       dl.editor.view.dispatch(dl.editor.state.tr.setNodeAttribute(0, "sectionId", "s"));
       const parts = { ...base, stories: { h1: { kind: "header" as const, doc: doc(line(mark)) } }, sections: { s: { ...own, id: "s", headers: { default: "h1" } }, [own.id]: own } };
       dl.editor.view.dispatch(core.replaceParts(dl.editor.state.tr, parts));
@@ -433,15 +437,64 @@ describe("clipboard", () => {
       const told: number[] = [];
       dl.open(doc(line({ type: "text", text: "Mio" })), base, {
         documentId: "b", onNotPasted: (count) => told.push(count),
-        transferMedia: async (id) => ({ id: id.replace("image1", "image7"), mime: "image/png" }) as never,
+        copyParts: async (ids) => ids.map((id) => (id.includes("gone") ? null : { id: id.replace("1.", "7."), mime: "image/png" })),
       });
       dl.select(2);
       fire("paste", data);
       await new Promise((resolve) => setTimeout(resolve, 50));
-      const kept = (node: unknown) => [...JSON.stringify(node).replaceAll('\\"', "'").matchAll(/r:id='([^']*)'/g)].map((match) => match[1]);
-      return { body: kept(dl.editor.state.doc.toJSON()), headers: kept(core.getParts(dl.editor.state).stories), told };
+      const kept = (node: unknown) => [...JSON.stringify(node).matchAll(/"rId\d":"([^"]*)"/g)].map((match) => match[1]);
+      const all = () => kept(dl.editor.state.doc.toJSON());
+      const body = all();
+      const headers = kept(core.getParts(dl.editor.state).stories);
+      const raws = JSON.stringify(dl.editor.state.doc.toJSON()).match(/OLEObject|<w:drawing r:id/g);
+      core.run(dl.editor, core.undo);
+      const undone = all();
+      core.run(dl.editor, core.redo);
+      return { body, headers, raws, undone, redone: all(), told };
     });
-    expect(result).toEqual({ body: ["word/media/image7.png"], headers: ["word/media/image7.png"], told: [1] });
+    const body = ["word/charts/chart7.xml", "word/media/image7.png", "word/charts/chart7.xml", "external hyperlink https://a.b/"];
+    expect(result).toEqual({ body, headers: ["word/media/image7.png"], raws: null, undone: [], redone: body, told: [3] });
+  });
+
+  it("takes what is at both ends of the text with Ctrl+A", async () => {
+    await page().evaluate(() => {
+      const { dl } = window;
+      const cover = { type: "image", attrs: { mediaId: "word/media/a.png", width: 7000000, height: 4000000, anchor: { wrap: "none", hRel: "page", hOffset: 0, vRel: "page", vOffset: 0, behind: true } } };
+      const line = (...content: object[]) => ({ type: "paragraph", content }) as never;
+      dl.open(dl.build.doc(line(cover, { type: "text", text: "Uno" }), line({ type: "text", text: "Dos" }, cover)));
+      dl.select(2);
+      dl.editor.view.focus();
+    });
+    await keys("Control+a");
+    const copied = await page().evaluate(() => {
+      const data = new DataTransfer();
+      window.dl.editor.view.dom.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+      return data.getData("application/x-doclight+json").match(/"mediaId"/g)?.length;
+    });
+    expect(copied).toBe(2);
+  });
+
+  it("brings the sections over a whole document that starts with a table", async () => {
+    const result = await page().evaluate(async () => {
+      const { dl } = window;
+      const { core, build: { doc } } = dl;
+      const line = (text: string, attrs = {}) => ({ type: "paragraph", attrs, content: [{ type: "text", text }] }) as never;
+      const cell = { type: "tableCell", attrs: { width: 9000 }, content: [line("Celda")] };
+      const base = core.createParts();
+      const own = Object.values(base.sections)[0];
+      const parts = { ...base, sections: { s: { ...own, id: "s" }, [own.id]: own } };
+      dl.open(doc({ type: "table", attrs: { grid: [9000] }, content: [{ type: "tableRow", content: [cell] }] } as never, line("Uno", { sectionId: "s" }), line("Dos")), parts, { documentId: "a" });
+      core.run(dl.editor, core.selectAll);
+      const data = new DataTransfer();
+      const fire = (type: string) => dl.editor.view.dom.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+      fire("copy");
+      fire("paste");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const { state } = dl.editor;
+      return state.doc.content.content.map((node) => Boolean(node.attrs.sectionId && core.getParts(state).sections[node.attrs.sectionId]));
+    });
+    expect(result.filter(Boolean)).toHaveLength(1);
+    expect(result.length).toBeGreaterThanOrEqual(3);
   });
 
   it("pastes a whole list in an empty paragraph as a list", async () => {

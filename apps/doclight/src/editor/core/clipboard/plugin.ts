@@ -3,7 +3,7 @@
  * content in a private format so nothing is lost between Doclight documents.
  */
 import { Fragment, Slice, type Node as PmNode } from "@tiptap/pm/model";
-import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { CellSelection, handlePaste as pasteCells, isInTable } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import type { DocumentParts, MediaInfo, NodeJson, NumberingList, Section, Story, Style } from "@/model/document";
@@ -17,7 +17,7 @@ import { markdownToDocument } from "../convert/markdown";
 import { blocksToText, textToBlocks } from "../convert/text";
 import { getParts, nextId, setPart } from "../parts";
 import { maxObjectWidth } from "../commands/insert";
-import { isTied, mapMedia, mediaOf, moveMedia } from "../media";
+import { isWhole, mapParts, moveParts, partsOf } from "../media";
 import { sectionsOf, withInherited } from "../plugins/sections";
 import { EMU_PER_PX } from "../units";
 
@@ -36,8 +36,10 @@ export interface ClipboardOptions {
   pasteMode?: () => PasteMode;
   /** Stores a pasted image, normally with `docx_add_media`. Without it images are not pasted. */
   addMedia?: (image: Blob) => Promise<MediaInfo>;
-  /** Copies an image from another open document. */
-  transferMedia?: (mediaId: string, fromDocument: string) => Promise<MediaInfo | null>;
+  /** Brings images, charts and other parts of another document, with all they need. Null for what cannot come. */
+  copyParts?: (ids: string[], fromDocument: string) => Promise<(MediaInfo | null)[]>;
+  /** Something of this document is now in the clipboard. */
+  onCopied?: () => void;
   /** Pieces that stayed out because they only work in the document they come from. */
   onNotPasted?: (count: number) => void;
   /** Address to use in copied HTML, usually a data URL already in memory. */
@@ -61,6 +63,7 @@ const AREAS = ["headers", "footers"] as const;
 function walk(nodes: NodeJson[], visit: (node: NodeJson) => void) {
   for (const node of nodes) {
     visit(node);
+    if (node.attrs?.textDoc) walk([node.attrs.textDoc as NodeJson], visit);
     if (node.content) walk(node.content, visit);
   }
 }
@@ -130,12 +133,7 @@ export function serializeSlice(slice: Slice, parts: DocumentParts, options: Clip
 function writeSelection(view: EditorView, event: ClipboardEvent, options: ClipboardOptions): boolean {
   const { selection } = view.state;
   if (selection.empty || !event.clipboardData) return false;
-  const { html, text, data } = serializeSlice(selection.content(), getParts(view.state), options, options.inStory ? undefined : view.state.doc);
-  event.preventDefault();
-  event.clipboardData.clearData();
-  event.clipboardData.setData("text/html", html);
-  event.clipboardData.setData("text/plain", text.replace(/\n/g, "\r\n"));
-  event.clipboardData.setData(SLICE_MIME, data);
+  writeCopied(event, serializeSlice(selection.content(), getParts(view.state), options, options.inStory ? undefined : view.state.doc), options);
   return true;
 }
 
@@ -193,6 +191,7 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
     if (numbering && numbering.numId !== "0") attrs.numbering = { ...numbering, numId: listId(numbering.numId) };
     if (attrs.styleId) attrs.styleId = styleId(attrs.styleId);
     if ("sectionId" in attrs) attrs.sectionId = sections.get(String(attrs.sectionId)) ?? null;
+    if (attrs.textDoc) attrs.textDoc = adopt([attrs.textDoc as NodeJson])[0];
     if ("change" in attrs) attrs.change = null;
     // What is around rows and cells stays where it was copied from.
     if ("lock" in attrs) Object.assign(attrs, { lock: null, controls: null });
@@ -202,7 +201,7 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
       .map((mark) => (mark.type === "charStyle" ? { ...mark, attrs: { ...mark.attrs, styleId: styleId(mark.attrs?.styleId) } } : mark));
     return [{ ...node, ...(node.attrs && { attrs }), ...(node.marks && { marks }), ...(node.content && { content: adopt(node.content) }) }];
   });
-  if (state.selection.$from.depth === 1 && !options.inStory && payload.sections) {
+  if (state.selection.$from.depth <= 1 && !options.inStory && payload.sections) {
     const stories = new Map<string, string>();
     for (const [id, story] of Object.entries(payload.stories ?? {})) {
       const own = `pasted${nextId(Object.keys(builder.parts.stories).map((key) => key.replace(/\D/g, "")))}`;
@@ -216,8 +215,9 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
         const story = stories.get(id);
         return story ? [[kind, story]] : [];
       })));
-      // The printer of the other document stays there.
-      const raw = section.raw?.replace(/<w:printerSettings\b[^>]*?(?:\/>|>.*?<\/w:printerSettings>)/gs, "");
+      // The printer of the other document and the pictures of its borders stay there.
+      const raw = section.raw?.replace(/<w:printerSettings\b[^>]*?(?:\/>|>.*?<\/w:printerSettings>)/gs, "")
+        .replace(/<w:(?:top|left|bottom|right)\b[^>]*\sr:\w+=[^>]*\/>/g, "");
       builder.set(["sections", own], { ...section, id: own, headers, footers, ...(raw && { raw }), dirty: true });
     }
   }
@@ -397,55 +397,86 @@ function pasteImages(view: EditorView, files: File[], options: ClipboardOptions)
   });
 }
 
-/** Kept XML of the document, which goes on meaning the same if it is pasted again. */
-function keptIn(state: EditorState): Set<string> {
-  const found = new Set<string>();
-  const add = (node: NodeJson) => (found.add(String(node.attrs?.xml)), node);
-  mapMedia(state.doc.toJSON() as NodeJson, add);
-  for (const story of Object.values(getParts(state).stories)) mapMedia(story.doc, add);
-  return found;
+/** What goes in the place of something that cannot come. */
+function instead(node: NodeJson): NodeJson | null {
+  const text = String(node.attrs?.text ?? "");
+  const line = text ? [{ type: "text", text }] : [];
+  return node.type === "rawBlock" ? { type: "paragraph", content: line } : line[0] ?? null;
 }
 
 function pastePayload(view: EditorView, payload: Payload, options: ClipboardOptions) {
-  const isForeign = payload.documentId !== (options.documentId ?? null) && Boolean(options.transferMedia && payload.documentId);
-  const apply = (media: Map<string, MediaInfo> = new Map()) => {
+  const isForeign = Boolean(options.copyParts) && payload.documentId !== (options.documentId ?? null);
+  const apply = (parts: Map<string, MediaInfo> = new Map()) => {
+    if (view.isDestroyed) return;
     const { state } = view;
-    let known: Set<string> | null = null;
     let lost = 0;
+    const came = (id: string) => parts.has(id);
     const bring = (node: NodeJson): NodeJson | null => {
-      const stays = node.type === "image" ? mediaOf(node).every((id) => media.has(id) || getParts(state).media[id])
-        : !isTied(node, (id) => media.has(id)) || (known ??= keptIn(state)).has(String(node.attrs?.xml));
-      if (stays) return moveMedia(node, (id) => media.get(id)?.id);
+      if (isWhole(node, came) && (!node.attrs?.mediaId || came(String(node.attrs.mediaId)))) return moveParts(node, (id) => parts.get(id)?.id);
+      // A picture or a box can be made again without the rest of what it had.
+      if (node.type === "shape" || (node.type === "image" && came(String(node.attrs?.mediaId)))) {
+        return moveParts({ ...node, attrs: { ...node.attrs, raw: null, links: null } }, (id) => parts.get(id)?.id);
+      }
       lost += 1;
-      const text = String(node.attrs?.text ?? "");
-      const line = text ? [{ type: "text", text }] : [];
-      return node.type === "rawBlock" ? { type: "paragraph", content: line } : line[0] ?? null;
+      return instead(node);
     };
-    const swap = (nodes: NodeJson[]): NodeJson[] => (isForeign ? nodes.flatMap((node) => mapMedia(node, bring) ?? []) : nodes);
+    const swap = (nodes: NodeJson[]): NodeJson[] => (isForeign ? nodes.flatMap((node) => mapParts(node, bring) ?? []) : nodes);
     const stories = payload.stories && Object.fromEntries(Object.entries(payload.stories).map(([id, story]) => [id, { ...story, doc: swap([story.doc])[0] }]));
     const notes = Object.fromEntries(Object.entries(payload.notes).map(([kind, all]) =>
       [kind, Object.fromEntries(Object.entries(all).map(([id, note]) => [id, swap([note])[0]]))])) as Payload["notes"];
     const { slice, patches } = adoptPayload({ ...payload, content: swap(payload.content), notes, ...(stories && { stories }) }, state, options);
+    if (lost) options.onNotPasted?.(lost);
+    const images = [...parts.values()].filter(({ mime }) => mime.startsWith("image/"));
     if (state.selection instanceof CellSelection || (isInTable(state) && /table/.test(slice.content.firstChild?.type.name ?? ""))) {
+      const { tr } = state;
+      applyPatches(state, tr, patches);
+      for (const info of images) setPart(state, tr, ["media", info.id], info);
+      if (tr.docChanged || tr.steps.length) view.dispatch(tr.setMeta("addToHistory", false));
       if (pasteCells(view, new Event("paste") as ClipboardEvent, slice)) return;
+      return void place(view, view.state.tr, slice);
     }
     const { tr } = state;
     applyPatches(state, tr, patches);
-    for (const info of media.values()) setPart(state, tr, ["media", info.id], info);
-    const first = slice.content.firstChild;
-    if (first && !first.isInline && slice.openStart === 0 && slice.openEnd === 0) insertBlocks(state, tr, slice.content.toJSON());
-    else replaceWithBlocks(tr, slice).scrollIntoView();
-    view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste"));
-    if (lost) options.onNotPasted?.(lost);
+    for (const info of images) setPart(state, tr, ["media", info.id], info);
+    place(view, tr, slice);
   };
   const foreign = new Set<string>();
   if (isForeign) {
     const all = [...payload.content, ...Object.values(payload.stories ?? {}).map((story) => story.doc), ...Object.values(payload.notes).flatMap((notes) => Object.values(notes))];
-    for (const node of all) mapMedia(node, (one) => (mediaOf(one).forEach((id) => foreign.add(id)), one));
+    for (const node of all) mapParts(node, (one) => (partsOf(one).forEach((id) => foreign.add(id)), one));
   }
   if (!foreign.size) return apply();
-  void Promise.all([...foreign].map(async (id) => [id, await options.transferMedia!(id, payload.documentId!).catch(() => null)] as const))
-    .then((pairs) => apply(new Map(pairs.filter((pair): pair is [string, MediaInfo] => pair[1] !== null))));
+  const ids = [...foreign];
+  void options.copyParts!(ids, payload.documentId ?? "").catch(() => []).then((infos: (MediaInfo | null)[]) =>
+    apply(new Map(ids.flatMap((id, index) => (infos[index] ? [[id, infos[index]]] : [])))));
+}
+
+function place(view: EditorView, tr: Transaction, slice: Slice) {
+  const first = slice.content.firstChild;
+  if (first && !first.isInline && slice.openStart === 0 && slice.openEnd === 0) insertBlocks(view.state, tr, slice.content.toJSON());
+  else replaceWithBlocks(tr, slice).scrollIntoView();
+  view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste"));
+}
+
+/** The last copy, for a paste that starts in a menu: the browser does not give our format there. */
+let copied: { text: string; data: string } | null = null;
+const sameLines = (text: string) => text.replace(/\r\n?/g, "\n");
+export function pasteCopied(view: EditorView, html: string, text: string): boolean {
+  const options = clipboardKey.get(view.state)?.spec.options as ClipboardOptions | undefined;
+  if (!copied || !options || !html || sameLines(text) !== copied.text || (!text && /<img\b/i.test(html))) return false;
+  if (options.pasteMode?.() === "text") return false;
+  pastePayload(view, JSON.parse(copied.data) as Payload, options);
+  return true;
+}
+/** Leaves a copy in the clipboard event. */
+export function writeCopied(event: ClipboardEvent, { html, text, data }: { html: string; text: string; data: string }, options: Pick<ClipboardOptions, "onCopied">) {
+  event.preventDefault();
+  event.clipboardData!.clearData();
+  event.clipboardData!.setData("text/html", html);
+  event.clipboardData!.setData("text/plain", text.replace(/\n/g, "\r\n"));
+  event.clipboardData!.setData(SLICE_MIME, data);
+  copied = { text: sameLines(text), data };
+  options.onCopied?.();
 }
 
 function handlePaste(view: EditorView, event: ClipboardEvent, options: ClipboardOptions, plain: boolean): boolean {
@@ -481,9 +512,12 @@ function handlePaste(view: EditorView, event: ClipboardEvent, options: Clipboard
   return true;
 }
 
+const clipboardKey = new PluginKey("clipboard");
 export function clipboardPlugin(options: ClipboardOptions): Plugin {
   let shift = false;
   return new Plugin({
+    key: clipboardKey,
+    options,
     props: {
       handleDOMEvents: {
         keydown(_view, event) {

@@ -5,17 +5,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use crate::copies::{owns_any, Copier};
+use crate::copies::{owns_any, separate_objects, Copier};
 use crate::error::{Error, Result};
 use crate::hash::identity;
 use crate::ids::Ids;
 use crate::media;
 use crate::model::*;
 use crate::ns::{self, Ns};
-use crate::package::{relative_target, rels_path, resolve_target, Changes, ContentTypes, Package, RelTable, CONTENT_TYPES};
+use crate::package::{parse_rels, rels_path, resolve_target, Changes, ContentTypes, Package, RelTable, CONTENT_TYPES};
 use crate::parts::*;
 use crate::read::{raw_inline, Found, Reader};
 use crate::theme::Theme;
+use crate::transfer::{reached, Added, Parts};
 use crate::unused;
 use crate::write::{Shared, Writer};
 use crate::xml::{canonicalize, escape_attr, seal, Doc, Id, Patch};
@@ -33,9 +34,9 @@ const IMAGE_HEAD: usize = 256 << 10;
 /// other.
 pub struct Session {
     bytes: Arc<[u8]>,
-    package: Package,
-    main: String,
-    added: BTreeMap<String, Vec<u8>>,
+    pub(crate) package: Package,
+    pub(crate) main: String,
+    pub(crate) added: BTreeMap<String, Added>,
 }
 
 /// Text of a part, ready to parse.
@@ -140,7 +141,7 @@ impl Session {
     /// Bytes and type of an image.
     pub fn media(&self, id: &str) -> Result<Option<(Vec<u8>, String)>> {
         let data = match self.added.get(id) {
-            Some(d) => Some(d.clone()),
+            Some(a) => Some(a.data.clone()),
             None => self.package.get(id)?,
         };
         Ok(data.map(|d| {
@@ -152,18 +153,22 @@ impl Session {
     /// Keeps an image for the next saves, which include it only if used.
     pub fn add_media(&mut self, bytes: Vec<u8>) -> Result<MediaInfo> {
         let (_, ext) = media::sniff(&bytes).ok_or_else(|| Error::Invalid("unknown image format".into()))?;
-        if let Some((id, d)) = self.added.iter().find(|(_, d)| **d == bytes) {
-            return Ok(media::info(id, None, d));
+        if let Some((id, a)) = self.added.iter().find(|(_, a)| a.data == bytes) {
+            return Ok(media::info(id, None, &a.data));
         }
         let id = self.free_name("media/image", ext, |n| self.added.contains_key(n));
         let info = media::info(&id, None, &bytes);
-        self.added.insert(id, bytes);
+        self.added.insert(id, Added::image(bytes));
         Ok(info)
     }
 
     fn content_type(&self, part: &str) -> Option<String> {
         let types = ContentTypes::parse(self.package.text(CONTENT_TYPES).ok()??).ok()?;
         types.of(part).map(str::to_string)
+    }
+
+    pub(crate) fn is_strict(&self) -> bool {
+        self.package.rels("").iter().any(|r| ns::is_strict(&r.rel_type) && ns::rel_kind(&r.rel_type) == "officeDocument")
     }
 
     fn folder(&self) -> String {
@@ -183,7 +188,7 @@ impl Session {
     }
 
     fn sources(&self) -> Result<Sources> {
-        let strict = self.package.rels("").iter().any(|r| ns::is_strict(&r.rel_type) && ns::rel_kind(&r.rel_type) == "officeDocument");
+        let strict = self.is_strict();
         let body = self.source(&self.main, strict)?.ok_or_else(|| Error::MissingPart(self.main.clone()))?;
         let by_kind = |kind: &str| -> Result<Option<Source>> {
             match body.rels.find_kind(kind).and_then(|r| body.rels.target(&r.id)) {
@@ -538,6 +543,7 @@ impl<'s> Saver<'s> {
         let same_comments = parts.comments.keys().eq(old.comments.keys())
             && parts.comments.values().map(|c| &c.parent_id).eq(old.comments.values().map(|c| &c.parent_id));
         let known = |id: &str| session.added.contains_key(id) || session.package.contains(id);
+        let added_type = |id: &str| session.added.get(id).map(|a| a.rel_type.clone());
         let mut shared = Shared {
             theme: &sources.theme,
             strict: sources.strict,
@@ -551,6 +557,7 @@ impl<'s> Saver<'s> {
             controls: HashSet::new(),
             next_control: 1_730_000_000,
             known_media: &known,
+            added_type: &added_type,
             lost_media: original.all_parts().flat_map(|p| &p.found.media).filter(|m| !known(m)).cloned().collect(),
             missing_media: None,
         };
@@ -646,6 +653,9 @@ impl<'s> Saver<'s> {
         }
         self.rels.push(main);
         self.separate_copies()?;
+        let kept: Vec<_> = self.original.all_parts().filter(|p| self.changes.get(&p.source.name).is_none()).map(|p| &p.doc).collect();
+        let written: Vec<&str> = self.rels.iter().map(|r| r.part.as_str()).collect();
+        separate_objects(&mut self.changes, kept.into_iter(), &written);
         self.finish()
     }
 
@@ -658,8 +668,7 @@ impl<'s> Saver<'s> {
         let unwritten: Vec<_> = self.original.all_parts().filter(|p| self.changes.get(&p.source.name).is_none()).collect();
         let homes: Vec<&RelTable> = self.original.all_parts().map(|p| &p.source.rels).collect();
         let mut copier = Copier {
-            package,
-            types: &types,
+            parts: Parts { package, types: &types, added: &self.session.added },
             strict: self.sources.strict,
             changes: &mut self.changes,
             new_types: &mut self.types,
@@ -919,6 +928,7 @@ impl<'s> Saver<'s> {
             if let Some(part) = self.original.all_parts().find(|p| p.source.name == rels.part) {
                 unused::drop_relationships(package, &part.doc, &String::from_utf8_lossy(text), rels)?;
             }
+            unused::drop_added(&String::from_utf8_lossy(text), rels);
         }
         unused::remove_parts(package, &self.rels, &mut self.changes, &mut types)?;
         for rels in &self.rels {
@@ -928,11 +938,18 @@ impl<'s> Saver<'s> {
             let path = rels_path(&rels.part);
             let original = package.text(&path).ok().flatten();
             self.changes.set(package.stored_name(&path).unwrap_or(&path), rels.write(original.as_deref()).into_bytes());
-            for (id, data) in &self.session.added {
-                if rels.rels.iter().any(|r| !r.external && r.target == relative_target(&rels.part, id)) {
-                    self.changes.set(id, data.clone());
-                    types.ensure(id, &media::info(id, None, data).mime);
-                }
+        }
+        let added = &self.session.added;
+        for id in reached(added, &self.rels, |rels| self.changes.get(rels).map(|text| parse_rels(&String::from_utf8_lossy(text)))) {
+            let part = &added[&id];
+            types.ensure(&id, &part.mime(&id));
+            if self.changes.get(&id).is_none() {
+                self.changes.set(&id, part.data.clone());
+            }
+            if !part.rels.is_empty() {
+                let mut rels = RelTable::new(&id, Vec::new(), self.sources.strict);
+                rels.rels = part.rels.clone();
+                self.changes.set(&rels_path(&id), rels.write(None).into_bytes());
             }
         }
         for (part, content_type) in &self.types {

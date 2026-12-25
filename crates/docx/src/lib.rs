@@ -21,12 +21,14 @@ mod props;
 mod read;
 mod session;
 mod theme;
+mod transfer;
 mod unused;
 mod write;
 mod xml;
 
 pub use error::{Error, Result};
 pub use session::{new_blank, open, Format, SaveOptions, Session};
+pub use transfer::Bundle;
 
 /// MIME type of an image a document can hold, from its first bytes.
 pub fn image_type(bytes: &[u8]) -> Option<&'static str> {

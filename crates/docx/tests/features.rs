@@ -618,33 +618,6 @@ fn images_and_shapes() {
 
 /// What was pasted from another document names its images by their part, which is in this one.
 #[test]
-fn a_kept_piece_takes_its_images_to_another_document() {
-    let mark = |id: &str| format!("<w:p><w:r><w:pict xmlns:v=\"urn:schemas-microsoft-com:vml\"><v:shape id=\"WordPictureWatermark1\"><v:imagedata r:id=\"{id}\"/></v:shape></w:pict></w:r></w:p>");
-    let source = corpus_file("41");
-    let (_, plain) = docx::new_blank().unwrap();
-    let mut target = docx::new_blank().unwrap();
-    let png = source.0.media("word/media/none.png").unwrap();
-    assert!(png.is_none());
-    let info = target.0.add_media(PNG.to_vec()).unwrap();
-    let node = |id: &str| {
-        let xml = mark(id);
-        let xml = xml.trim_start_matches("<w:p>").trim_end_matches("</w:p>");
-        serde_json::from_value(serde_json::json!({ "type": "paragraph", "content": [{ "type": "rawInline", "attrs": { "xml": xml, "label": "image", "text": "", "media": { id: id } } }] })).unwrap()
-    };
-    let mut body = plain.body.clone();
-    body.content.insert(0, node(&info.id));
-    body.content.insert(0, node("rId99"));
-    let out = save(&target, body, plain.parts.clone());
-    let document = part(&out, "word/document.xml");
-    assert_eq!(document.matches("WordPictureWatermark1").count(), 1, "{document}");
-    let (again, read) = docx::open(out).unwrap();
-    let kept = read.body.content.iter().flat_map(|p| &p.content).find(|n| n.kind == "rawInline").unwrap();
-    let images: Vec<String> = kept.attr("media").unwrap().as_object().unwrap().values().map(|v| v.as_str().unwrap().to_string()).collect();
-    assert_eq!(images.len(), 1);
-    assert_eq!(again.media(&images[0]).unwrap().unwrap().0, PNG);
-}
-
-#[test]
 fn says_what_it_keeps_by_name() {
     let pict = |shape: &str| format!("<w:p><w:r><w:pict xmlns:v=\"urn:schemas-microsoft-com:vml\">{shape}</w:pict></w:r></w:p>");
     let kinds = |shape: &str| open(&pict(shape), &[]).1.preserved.into_iter().map(|f| (f.kind, f.count)).collect::<Vec<_>>();
@@ -912,6 +885,11 @@ fn columns_of_different_width() {
 }
 
 /// Parts of a type that some drawing of the body uses, in order.
+fn values(bytes: &[u8], attr: &str) -> Vec<String> {
+    let xml = part(bytes, "word/document.xml");
+    xml.split(&format!(" {attr}=\"")).skip(1).map(|x| x.split('"').next().unwrap().to_string()).collect()
+}
+
 fn used(bytes: &[u8], story: &str, attr: &str) -> Vec<String> {
     let xml = part(bytes, &format!("word/{story}.xml"));
     let rels = part(bytes, &format!("word/_rels/{story}.xml.rels"));
@@ -986,6 +964,226 @@ fn repeated_diagrams_keep_their_drawing() {
         list.sort();
         list.dedup();
         assert_eq!(list.len(), 6, "{list:?}");
+    }
+}
+
+/// What a content names in its package, wherever it is.
+fn each_link(n: &mut Node, f: &mut dyn FnMut(&mut Value)) {
+    if let Some(Value::Object(links)) = n.attrs.get_mut("links") {
+        links.values_mut().filter(|v| !v.as_str().unwrap().starts_with("external ")).for_each(&mut *f);
+    }
+    if let Some(media) = n.attrs.get_mut("mediaId") {
+        f(media);
+    }
+    if let Some(mut text) = n.attrs.get("textDoc").and_then(|t| serde_json::from_value::<Node>(t.clone()).ok()) {
+        each_link(&mut text, f);
+        n.attrs.insert("textDoc".into(), serde_json::to_value(text).unwrap());
+    }
+    n.content.iter_mut().for_each(|c| each_link(c, f));
+}
+
+/// The content of a document as another one takes it when it is pasted.
+fn brought(from: &docx::Session, to: &mut docx::Session, body: &Node) -> Node {
+    let mut body = body.clone();
+    let mut ids = Vec::new();
+    each_link(&mut body, &mut |v| ids.push(v.as_str().unwrap().to_string()));
+    ids.sort();
+    ids.dedup();
+    let bundles = from.export(&ids).unwrap();
+    let moved: Vec<String> = bundles.into_iter().map(|b| to.import(b.unwrap()).unwrap().id).collect();
+    each_link(&mut body, &mut |v| *v = moved[ids.iter().position(|i| i == v.as_str().unwrap()).unwrap()].clone().into());
+    body
+}
+
+/// Every part has something that leads to it, and nothing leads to a part that is not there.
+fn assert_whole(bytes: &[u8]) {
+    let files = unzip(bytes);
+    let mut found = std::collections::BTreeSet::new();
+    let mut pending = vec![String::new()];
+    while let Some(source) = pending.pop() {
+        let (dir, file) = source.rsplit_once('/').unwrap_or(("", &source));
+        let Some(rels) = files.get(format!("{dir}/_rels/{file}.rels").trim_start_matches('/')) else { continue };
+        for rel in String::from_utf8_lossy(rels).split("<Relationship ").skip(1).filter(|r| !r.contains("TargetMode=\"External\"")) {
+            let target = rel.split("Target=\"").nth(1).unwrap().split('"').next().unwrap();
+            let mut path: Vec<&str> = if target.starts_with('/') || dir.is_empty() { Vec::new() } else { dir.split('/').collect() };
+            for step in target.split('/').filter(|s| !s.is_empty()) {
+                if step == ".." {
+                    path.pop();
+                } else {
+                    path.push(step)
+                }
+            }
+            let target = path.join("/");
+            assert!(files.contains_key(&target), "{source} leads to {target}");
+            if found.insert(target.clone()) {
+                pending.push(target);
+            }
+        }
+    }
+    let types = String::from_utf8_lossy(&files["[Content_Types].xml"]).to_lowercase();
+    for name in files.keys().filter(|n| !n.ends_with(".rels") && *n != "[Content_Types].xml") {
+        assert!(found.contains(name), "nothing leads to {name}");
+        let known = |t: &str| types.contains(&t.to_lowercase());
+        assert!(known(&format!("partname=\"/{name}\"")) || known(&format!("extension=\"{}\"", name.rsplit('.').next().unwrap())), "{name}");
+    }
+}
+
+const OBJECTS: &[&str] = &["charts/", "diagrams/", "embeddings/", "media/"];
+
+/// The parts of objects, by folder and content, without the relationship a diagram names its drawing by.
+fn objects(bytes: &[u8]) -> Vec<(String, String)> {
+    let mut out: Vec<_> = unzip(bytes)
+        .into_iter()
+        .filter(|(n, _)| OBJECTS.iter().any(|o| n.contains(o)) && !n.contains("_rels"))
+        .map(|(n, d)| {
+            let text = String::from_utf8_lossy(&d).into_owned();
+            let text = text.split_once(" relId=\"").map_or(text.clone(), |(a, b)| format!("{a}{}", b.split_once('"').unwrap().1));
+            (n.rsplit_once('/').unwrap().0.to_string(), text)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn objects_go_to_another_document_with_all_their_parts() {
+    for (name, count) in [("35", 1), ("36", 10), ("37", 4), ("38", 2), ("51", 3)] {
+        let source = corpus_file(name);
+        let original =
+            std::fs::read(corpus().into_iter().find(|p| p.file_name().unwrap().to_string_lossy().starts_with(name)).unwrap()).unwrap();
+        let mut target = docx::new_blank().unwrap();
+        let pasted = brought(&source.0, &mut target.0, &source.1.body);
+        // The same again adds nothing.
+        assert_eq!(
+            serde_json::to_value(&pasted).unwrap(),
+            serde_json::to_value(brought(&source.0, &mut target.0, &source.1.body)).unwrap()
+        );
+        let (mut body, parts) = (pasted.clone(), target.1.parts.clone());
+        body.content.iter_mut().for_each(|b| drop(b.attrs.remove("sectionId")));
+        let once = save(&target, body.clone(), parts.clone());
+        assert_whole(&once);
+        assert_eq!(objects(&once), objects(&original), "{name}");
+        assert_eq!(objects(&once).len(), count, "{name}");
+        // Pasted twice, each drawing has parts of its own.
+        body.content.extend_from_within(..);
+        let twice = save(&target, body.clone(), parts.clone());
+        assert_whole(&twice);
+        for attr in ["r:dm", "r:lo"] {
+            let mut used = used(&twice, "document", attr);
+            let all = used.len();
+            used.sort();
+            used.dedup();
+            assert_eq!(used.len(), all, "{name}");
+        }
+        let shapes = values(&twice, "ShapeID");
+        for (n, shape) in shapes.iter().enumerate() {
+            assert_eq!(shapes.iter().position(|s| s == shape), Some(n), "Word leaves one of the objects without its file");
+            assert_eq!(values(&twice, "id").iter().filter(|id| *id == shape).count(), 1, "{shape}");
+        }
+        assert_eq!(shapes.len(), if name == "38" { 2 } else { 0 });
+        let kinds =
+            |bytes: &[u8]| docx::open(bytes.to_vec()).unwrap().1.preserved.into_iter().map(|f| (f.kind, f.count)).collect::<Vec<_>>();
+        let expected: Vec<_> = kinds(&once).into_iter().map(|(k, n)| (k, n * 2)).collect();
+        assert_eq!(kinds(&twice), expected, "{name}");
+        // Undone, nothing of it stays.
+        let undone = save(&target, target.1.body.clone(), parts.clone());
+        assert!(objects(&undone).is_empty());
+        // From there to a third one, and to the text of a new header.
+        let mut third = docx::new_blank().unwrap();
+        let again = brought(&target.0, &mut third.0, &pasted);
+        let mut parts = third.1.parts.clone();
+        let id = parts.final_section_id.clone();
+        parts.stories.insert("new".into(), Story { kind: StoryKind::Header, doc: again });
+        parts.sections.get_mut(&id).unwrap().headers.insert("default".into(), "new".into());
+        let last = save(&third, third.1.body.clone(), parts);
+        assert_whole(&last);
+        assert_eq!(objects(&last), objects(&original), "{name}");
+    }
+}
+
+#[test]
+fn an_object_is_not_taken_for_the_one_in_its_place() {
+    // Both files call their chart rId8 or rId4, and the names of the parts are the same too.
+    let (source, mut target) = (corpus_file("51"), corpus_file("37"));
+    let mut body = target.1.body.clone();
+    let mut chart = brought(&source.0, &mut target.0, &source.1.body);
+    chart.content.retain(|b| b.content.iter().any(|n| n.str("label") == Some("chart")));
+    assert_eq!(chart.content.len(), 1);
+    // As if the kept piece were written the same in both.
+    let own = target.1.body.content.iter().flat_map(|b| &b.content).find(|n| n.str("label") == Some("chart")).unwrap().clone();
+    let link = chart.content[0]
+        .content
+        .iter()
+        .find(|n| n.str("label") == Some("chart"))
+        .unwrap()
+        .attr("links")
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    let rel = own.attr("links").unwrap().as_object().unwrap().keys().next().unwrap().clone();
+    let mut twin = own.clone();
+    twin.attrs.insert("links".into(), json!({ rel: link }));
+    let mut line = Node::new("paragraph");
+    line.content.push(twin);
+    body.content.push(line);
+    let out = save(&target, body, target.1.parts.clone());
+    assert_whole(&out);
+    let charts = used(&out, "document", "r:id");
+    let last = part(&out, &format!("word/{}", charts.iter().filter(|c| c.contains("chart")).next_back().unwrap()));
+    let whole = std::fs::read(corpus().into_iter().find(|p| p.file_name().unwrap().to_string_lossy().starts_with("51")).unwrap()).unwrap();
+    assert_eq!(last, part(&whole, "word/charts/chart1.xml"));
+}
+
+#[test]
+fn what_a_picture_or_a_shape_keeps_goes_with_it() {
+    let link = "<a:hlinkClick xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" r:id=\"rId2\"/>";
+    let a = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"";
+    let picture = format!("<w:p><w:r><w:drawing xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wp:inline><wp:extent cx=\"9\" cy=\"9\"/><wp:docPr id=\"1\" name=\"a\">{link}</wp:docPr><a:graphic {a}><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:blipFill><a:blip r:embed=\"rId1\"/></pic:blipFill><pic:spPr><a:ln w=\"77\"/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+    let shape = format!("<w:p><w:r><w:drawing xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wp:inline><wp:extent cx=\"9\" cy=\"9\"/><wp:docPr id=\"2\" name=\"b\"/><a:graphic {a}><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:spPr><a:prstGeom prst=\"rect\"/><a:blipFill><a:blip r:embed=\"rId1\"/></a:blipFill></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:object><o:OLEObject xmlns:o=\"urn:schemas-microsoft-com:office:office\" r:id=\"rId3\"/></w:object></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+    let mut files = unzip(&package(
+        &(picture + &shape),
+        &[("image", "media/a.png", "PNG"), ("hyperlink", "b.xml", ""), ("oleObject", "embeddings/a.bin", "data")],
+    ));
+    files.insert("word/media/a.png".into(), PNG.to_vec());
+    let rels = String::from_utf8(files["word/_rels/document.xml.rels"].clone()).unwrap();
+    files.insert(
+        "word/_rels/document.xml.rels".into(),
+        rels.replace("Target=\"b.xml\"", "Target=\"https://a.b/\" TargetMode=\"External\"").into_bytes(),
+    );
+    let source = docx::open(zip_files(&files)).unwrap();
+    let mut target = docx::new_blank().unwrap();
+    let body = brought(&source.0, &mut target.0, &source.1.body);
+    let out = save(&target, body, target.1.parts.clone());
+    let document = part(&out, "word/document.xml");
+    assert!(document.contains("<a:ln w=\"77\"/>") && document.contains("<a:blipFill") && document.contains("OLEObject"), "{document}");
+    assert_eq!(used(&out, "document", "r:embed"), vec!["media/a1.png"; 2]);
+    assert_eq!(used(&out, "document", "r:id"), ["https://a.b/", "embeddings/a1.bin"]);
+}
+
+#[test]
+fn objects_change_dialect_with_the_document() {
+    let chart = "<c:chartSpace xmlns:c=\"http://purl.oclc.org/ooxml/drawingml/chart\"/>";
+    let x = "<w:p><w:r><w:drawing xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wp:inline><wp:extent cx=\"9\" cy=\"9\"/><wp:docPr id=\"1\" name=\"a\"/><a:graphic xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\"><a:graphicData uri=\"http://purl.oclc.org/ooxml/drawingml/chart\"><c:chart xmlns:c=\"http://purl.oclc.org/ooxml/drawingml/chart\" r:id=\"rId1\"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>";
+    let mut files = unzip(&package(x, &[("chart", "charts/chart1.xml", chart)]));
+    for name in ["_rels/.rels", "word/_rels/document.xml.rels", "[Content_Types].xml"] {
+        let text = String::from_utf8(files[name].clone()).unwrap();
+        let text = text.replace(
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/",
+            "http://purl.oclc.org/ooxml/officeDocument/relationships/",
+        );
+        files.insert(name.into(), text.replace("</Types>", "<Override PartName=\"/word/charts/chart1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"/></Types>").into_bytes());
+    }
+    let source = docx::open(zip_files(&files)).unwrap();
+    let mut target = docx::new_blank().unwrap();
+    let body = brought(&source.0, &mut target.0, &source.1.body);
+    let out = save(&target, body, target.1.parts.clone());
+    assert!(part(&out, "word/charts/chart1.xml").contains("http://schemas.openxmlformats.org/drawingml/2006/chart"));
+    for name in ["word/document.xml", "word/_rels/document.xml.rels"] {
+        assert!(!part(&out, name).contains("purl.oclc.org"), "{name}");
     }
 }
 
@@ -1186,7 +1384,8 @@ fn controls_stay_around_the_rows_and_cells_of_a_changed_table() {
 #[test]
 fn an_image_the_package_lacks_is_an_error() {
     let mut o = docx::new_blank().unwrap();
-    let image = |id: &str| json!({"type": "paragraph", "content": [{"type": "image", "attrs": {"mediaId": id, "width": 100, "height": 100}}]});
+    let image =
+        |id: &str| json!({"type": "paragraph", "content": [{"type": "image", "attrs": {"mediaId": id, "width": 100, "height": 100}}]});
     let with = |v: Value| -> Node { serde_json::from_value(json!({"type": "doc", "content": [v]})).unwrap() };
     let lost = Err(docx::Error::MissingMedia("word/media/image9.png".into()));
     let bad = image("word/media/image9.png");
@@ -1240,7 +1439,9 @@ fn relationships(files: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<(St
         let text = String::from_utf8_lossy(data);
         let (folder, file) = name.split_once("_rels/").unwrap();
         for rel in text.split("Relationship ").skip(1) {
-            let get = |a: &str| rel.split(&format!(" {a}=\"")).nth(1).or(rel.strip_prefix(&format!("{a}=\""))).map(|v| v.split('"').next().unwrap());
+            let get = |a: &str| {
+                rel.split(&format!(" {a}=\"")).nth(1).or(rel.strip_prefix(&format!("{a}=\""))).map(|v| v.split('"').next().unwrap())
+            };
             let target = get("Target").unwrap().to_string();
             let kind = get("Type").unwrap().rsplit('/').next().unwrap().to_string();
             all.push((format!("{folder}{}", file.trim_end_matches(".rels")), kind, target));

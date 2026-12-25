@@ -9,7 +9,7 @@ import { withoutSources } from "@/app/content";
 import { prepareFonts } from "@/app/fonts";
 import { holdKeys } from "@/app/hold";
 import { formatDate, t, translate } from "@/app/i18n";
-import { mediaIds, withMedia } from "@/app/media";
+import { mediaIds, partIds, withMedia } from "@/app/media";
 import { ask, askAbout, dismissTag, notify } from "@/app/messages";
 import {
   activate, activeDocument, addDocument, allDocuments, contentRevision, documentOf, documents, getDocument, removeDocument, resolveMedia,
@@ -157,35 +157,30 @@ export async function openContent(title: string, content: DocxContent, source?: 
 
 // ---------------------------------------------------------------- saving
 
-/** Brings the images shown in a document to another package. `moved` has those with another id there. */
+/** Brings what a document shows to another package. `moved` has those with another id there. */
 async function copyMedia(from: OpenDocument, to: DocxFile): Promise<{ moved: Map<string, MediaInfo>; lost: number }> {
   const moved = new Map<string, MediaInfo>();
   let lost = 0;
-  const read = async (url: string) => {
-    const answer = await fetch(url);
-    if (!answer.ok) throw new BackendError("missingImage");
-    return new Uint8Array(await answer.arrayBuffer());
-  };
-  for (const id of mediaIds(from.content())) {
+  const content = from.content();
+  const images = mediaIds(content);
+  for (const id of images) {
+    // Those of a text file are not in a package.
+    if (!id.startsWith(SOURCE_MEDIA)) continue;
     const url = resolveMedia(from, id);
-    if (id.startsWith(SOURCE_MEDIA)) {
-      const bytes = url && await read(url).catch(() => null);
-      const info = bytes && await backend.addMedia(to.id, bytes).catch(() => null);
-      if (info) moved.set(id, info);
-      else lost += 1;
-      continue;
-    }
-    const bytes = url && await read(url).catch(() => null);
-    if (!bytes) {
-      // The file itself came with an image it does not have. It stays as it was.
-      if (to.parts.media[id]) continue;
-      throw new BackendError("missingImage", id);
-    }
-    // The same id can be another image in the file, if something else was inserted or saved meanwhile.
-    const there = to.parts.media[id] && await read(backend.mediaUrl(to.id, id)).catch(() => null);
-    if (there && there.length === bytes.length && there.every((byte, index) => byte === bytes[index])) continue;
-    moved.set(id, await backend.addMedia(to.id, bytes));
+    const answer = url && await fetch(url).catch(() => null);
+    const info = answer && answer.ok ? await backend.addMedia(to.id, new Uint8Array(await answer.arrayBuffer())).catch(() => null) : null;
+    if (info) moved.set(id, info);
+    else lost += 1;
   }
+  const ids = [...partIds(content)].filter((id) => !id.startsWith(SOURCE_MEDIA));
+  const infos = ids.length ? await backend.copyParts(from.id, to.id, ids) : [];
+  ids.forEach((id, index) => {
+    const info = infos[index];
+    // The same id can be something else in the file, if it was saved meanwhile.
+    if (info && (info.id !== id || (images.has(id) && !to.parts.media[id]))) moved.set(id, info);
+    // The file itself can have come with an image it does not have. It stays as it was.
+    if (!info && images.has(id) && !to.parts.media[id]) throw new BackendError("missingImage", id);
+  });
   return { moved, lost };
 }
 

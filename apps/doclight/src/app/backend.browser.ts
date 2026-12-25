@@ -80,6 +80,7 @@ function dropSnapshot(key: string) {
   if (snapshots.delete(key)) keepSnapshots();
 }
 const failures = new Map<string, ErrorCode>();
+let held: { id: string; document: Open } | null = null;
 const opening = new Signal<string[]>();
 const changes = new Signal<FileChange>();
 const closing = new Signal<void>();
@@ -206,7 +207,7 @@ const methods: Backend = {
     return { path, name: nameOf(path) };
   },
   close: async (id) => {
-    opened.get(id)?.media.forEach((url) => URL.revokeObjectURL(url));
+    if (id !== held?.id) opened.get(id)?.media.forEach((url) => URL.revokeObjectURL(url));
     opened.delete(id);
     dropSnapshot(id);
   },
@@ -225,6 +226,22 @@ const methods: Backend = {
     document.media.set(info.id, URL.createObjectURL(blob));
     return info;
   },
+
+  copyParts: async (from, to, ids) => {
+    const target = entry(to);
+    const source = opened.get(from) ?? (held?.id === from ? held.document : undefined);
+    return Promise.all(ids.map(async (id) => {
+      if (source?.format !== "docx") return null;
+      if (/\/media\/[^/]+$/.test(id)) {
+        const url = source.media.get(id) ?? (source.fixture && source.known.has(id) ? `${FIXTURES}/media/${source.fixture}/${nameOf(id)}` : null);
+        return url ? methods.addMedia(to, new Uint8Array(await (await fetch(url)).arrayBuffer())).catch(() => null) : null;
+      }
+      const added = id.replace(/\d*(\.\w+)$/, `${next++}$1`);
+      target.known.add(added);
+      return { id: added, mime: "application/xml" };
+    }));
+  },
+  holdCopied: async (id) => void (held = { id, document: entry(id) }),
 
   readFile: async (path) => {
     const saved = files.get(path);

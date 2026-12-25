@@ -64,6 +64,8 @@ export const native: Backend = {
   mediaUrl: (id, mediaId) => `${MEDIA}/part/${id}/${encodeURIComponent(mediaId)}`,
   relativeImageUrl: (id, source) => `${MEDIA}/near/${id}/${encodeURIComponent(source)}`,
   addMedia: (id, bytes) => call("add_media", bytes, { id }),
+  copyParts: (from, to, ids) => call("copy_parts", { from, to, ids }),
+  holdCopied: (id) => call("hold_copied", { id }),
 
   readFile: async (path) => new Uint8Array(await call<ArrayBuffer>("read_file", { path })),
   pickOpen: (options: OpenDialog = {}) => {

@@ -163,6 +163,18 @@ pub async fn add_media(request: Request<'_>, store: Documents<'_>) -> Result<Med
 }
 
 #[tauri::command]
+pub async fn copy_parts(from: String, to: String, ids: Vec<String>, store: Documents<'_>) -> Result<Vec<Option<MediaInfo>>> {
+    let store = store.inner().clone();
+    work(move || store.copy_parts(&from, &to, &ids)).await
+}
+
+/// Not in the background, so that a document closed right after is still found.
+#[tauri::command]
+pub fn hold_copied(id: String, store: Documents<'_>) -> Result<()> {
+    store.hold_copied(&id)
+}
+
+#[tauri::command]
 pub async fn read_file(path: PathBuf, allowed: Permits<'_>, recent: Recents<'_>) -> Result<Response> {
     let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
     work(move || {

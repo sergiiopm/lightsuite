@@ -150,6 +150,15 @@ export interface Backend {
   /** Any PNG, JPEG, GIF, BMP, TIFF, SVG, WebP or metafile. Rejects with `unsupportedImage` otherwise. */
   addMedia(id: string, bytes: Uint8Array): Promise<MediaInfo>;
 
+  /**
+   * Brings images, charts, diagrams and embedded files of a document to another, with all the parts they need.
+   * Gives them in order as they are there, or null for what cannot come. The document they come from has to be
+   * open, or be the one of the last `holdCopied`.
+   */
+  copyParts(from: string, to: string, ids: string[]): Promise<(MediaInfo | null)[]>;
+  /** Something of this document was copied: what it needs has to be there to paste it, even once it is closed. */
+  holdCopied(id: string): Promise<void>;
+
   // Files outside the open documents. `readFile`, `exportText` and `exportPdf` only take paths that came
   // from a dialog, a drop, the command line or the recent files, or right inside a folder that was picked.
   // Others reject with `accessDenied`.
