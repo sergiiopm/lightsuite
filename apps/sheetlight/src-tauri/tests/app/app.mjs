@@ -6,7 +6,7 @@
  *   node src-tauri/tests/app/app.mjs [part of a title]
  *
  * `cargo test` leaves in its place an exe that looks for the development server: build it again after it.
- * `SHEETLIGHT_EXE` tests another build.
+ * `SHEETLIGHT_EXE` tests another build, and `SHEETLIGHT_EDITION="Sheetlight Beta 1.1.0-beta.1"` wants that name and version.
  */
 import assert from "node:assert/strict";
 import { cp, readFile, readdir, writeFile } from "node:fs/promises";
@@ -299,6 +299,17 @@ const tests = {
     // The formula is only here.
     assert.equal(await app.dirty(), true);
     assert.equal(await app.read("C2"), "=A2+B2");
+  },
+
+  async "the window says which build it is"({ start }) {
+    const [, name, version] = /^(Sheetlight(?: \D+)?) (\S+)$/.exec(process.env.SHEETLIGHT_EDITION ?? "Sheetlight 1.0.0");
+    const app = await start();
+    await until(async () => (await app.page.title()).endsWith(name), "another name in the title");
+    assert.deepEqual(await app.page.locator(".edition").allTextContents(), name === "Sheetlight" ? [] : [name.replace("Sheetlight ", "")]);
+    await app.page.locator("button.mark").click();
+    await app.page.getByRole("menuitem", { name: "Acerca de" }).click();
+    assert((await app.page.locator(".about").textContent()).includes(`${name} ${version}`));
+    assert.deepEqual(app.errors, []);
   },
 };
 
