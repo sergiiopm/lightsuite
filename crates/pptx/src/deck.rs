@@ -1,0 +1,625 @@
+//! The package as a deck, and the edits. Every edit patches the text of the
+//! parts it needs; the rest is copied from the original when saving.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use crate::error::{Error, Result};
+use crate::ns::{rel_kind, Ns};
+use crate::package::{parse_rels, relative_target, rels_path, resolve_target, Changes, ContentTypes, Package, Rel, CONTENT_TYPES};
+use crate::shapes::{self, Shape, ShapeKey};
+use crate::text;
+use crate::xml::{escape_attr, Doc, Id, Patch};
+
+/// Relationships a duplicated slide shares with the original. Any other part,
+/// known or not, is copied, so no two slides ever edit the same one. PowerPoint
+/// does the same with notes, charts, their workbooks and comments of both kinds.
+const SHARED: &[&str] = &[
+    "slideLayout",
+    "slideMaster",
+    "notesMaster",
+    "theme",
+    "image",
+    "media",
+    "video",
+    "audio",
+    "slide",
+    "hyperlink",
+    "font",
+    "tableStyles",
+];
+
+/// Slide ids go from 256 to below 2147483648 (ECMA-376 Part 1, 19.7.13).
+const SLIDE_IDS: std::ops::RangeInclusive<u32> = 256..=2_147_483_647;
+
+pub struct Deck {
+    package: Package,
+    /// New or changed parts. `None` is a removed part.
+    edits: BTreeMap<String, Option<Arc<[u8]>>>,
+    pub(crate) main: String,
+}
+
+impl Deck {
+    pub fn open(bytes: Vec<u8>) -> Result<Deck> {
+        let package = Package::read(Arc::from(bytes))?;
+        let main = package
+            .rels("")
+            .iter()
+            .find(|r| rel_kind(&r.rel_type) == "officeDocument" && !r.external)
+            .map(|r| resolve_target("", &r.target))
+            .ok_or_else(|| Error::MissingPart("presentation".into()))?;
+        let deck = Deck { package, edits: BTreeMap::new(), main };
+        let text = deck.text(&deck.main)?;
+        if parse(&deck.main, &text)?.root().is_none_or(|r| doc_local(&text, r) != "presentation") {
+            return Err(Error::Invalid("not a presentation".into()));
+        }
+        Ok(deck)
+    }
+
+    pub fn save(&self) -> Result<Vec<u8>> {
+        let mut changes = Changes::default();
+        for (name, data) in &self.edits {
+            match data {
+                Some(d) => changes.set(name, d.to_vec()),
+                None => drop(changes.removed.insert(name.clone())),
+            }
+        }
+        self.package.write(&changes)
+    }
+
+    // Parts, seen through the pending edits.
+
+    pub(crate) fn bytes(&self, part: &str) -> Result<Option<Vec<u8>>> {
+        match self.edits.get(part) {
+            Some(data) => Ok(data.as_ref().map(|d| d.to_vec())),
+            None => match self.package.stored_name(part) {
+                Some(name) => self.package.get(name),
+                None => Ok(None),
+            },
+        }
+    }
+
+    pub(crate) fn text(&self, part: &str) -> Result<String> {
+        let bytes = self.bytes(part)?.ok_or_else(|| Error::MissingPart(part.into()))?;
+        crate::package::decode_xml(bytes, part)
+    }
+
+    fn exists(&self, part: &str) -> bool {
+        self.edits.get(part).map_or_else(|| self.package.stored_name(part).is_some(), Option::is_some)
+    }
+
+    pub(crate) fn rels(&self, part: &str) -> Vec<Rel> {
+        self.text(&rels_path(part)).map(|t| parse_rels(&t)).unwrap_or_default()
+    }
+
+    /// First internal target of a kind of relationship.
+    pub(crate) fn related(&self, part: &str, kind: &str) -> Option<String> {
+        self.rels(part).iter().find(|r| !r.external && rel_kind(&r.rel_type) == kind).map(|r| resolve_target(part, &r.target))
+    }
+
+    /// Stores a patched XML part, once it parses.
+    fn put(&mut self, part: &str, text: String) -> Result<()> {
+        parse(part, &text)?;
+        self.edits.insert(part.to_string(), Some(text.into_bytes().into()));
+        Ok(())
+    }
+
+    /// Slide parts in presentation order.
+    pub fn slides(&self) -> Result<Vec<String>> {
+        Ok(self.slide_ids()?.into_iter().map(|(_, p)| p).collect())
+    }
+
+    /// Slide id and part, in order.
+    fn slide_ids(&self) -> Result<Vec<(u32, String)>> {
+        let text = self.text(&self.main)?;
+        let doc = parse(&self.main, &text)?;
+        let rels = self.rels(&self.main);
+        let Some(list) = child(&doc, doc.root().unwrap_or(0), "sldIdLst") else { return Ok(Vec::new()) };
+        let mut out = Vec::new();
+        for s in doc.elements(list) {
+            let id = doc.plain(s, "id").and_then(|v| v.parse().ok());
+            let rel = doc.attr(s, Ns::R, "id").and_then(|r| rels.iter().find(|x| x.id == r));
+            if let (Some(id), Some(rel)) = (id, rel) {
+                out.push((id, resolve_target(&self.main, &rel.target)));
+            }
+        }
+        Ok(out)
+    }
+
+    fn slide(&self, index: usize) -> Result<(u32, String)> {
+        self.slide_ids()?.into_iter().nth(index).ok_or_else(|| Error::Invalid(format!("no slide {}", index + 1)))
+    }
+
+    /// Slide size in EMU.
+    pub fn size(&self) -> Result<(i64, i64)> {
+        let text = self.text(&self.main)?;
+        let doc = parse(&self.main, &text)?;
+        let size = child(&doc, doc.root().unwrap_or(0), "sldSz");
+        let get = |n: &str| size.and_then(|s| doc.plain(s, n)).and_then(|v| v.parse().ok());
+        Ok((get("cx").unwrap_or(9_144_000), get("cy").unwrap_or(6_858_000)))
+    }
+
+    /// The parts a slide inherits from, the slide first.
+    pub(crate) fn chain(&self, slide: &str) -> Vec<String> {
+        let mut out = vec![slide.to_string()];
+        if let Some(layout) = self.related(slide, "slideLayout") {
+            let master = self.related(&layout, "slideMaster");
+            out.push(layout);
+            out.extend(master);
+        }
+        out
+    }
+
+    pub fn shapes(&self, index: usize) -> Result<Vec<Shape>> {
+        let (_, part) = self.slide(index)?;
+        let texts = self.chain(&part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
+        Ok(shapes::list(&docs.iter().collect::<Vec<_>>()))
+    }
+
+    // Edits. Each one happens whole or not at all.
+
+    /// Runs an edit of several steps and undoes them if one fails.
+    fn whole<T>(&mut self, edit: impl FnOnce(&mut Deck) -> Result<T>) -> Result<T> {
+        let before = self.edits.clone();
+        let done = edit(self);
+        if done.is_err() {
+            self.edits = before;
+        }
+        done
+    }
+
+    /// Replaces the text of a shape. Lines are paragraphs, `\u{b}` a line break.
+    /// Only what differs is rewritten, so formatting around the change stays.
+    pub fn set_text(&mut self, index: usize, shape: impl Into<ShapeKey>, new: &str) -> Result<()> {
+        self.edit_shape(index, shape.into(), |doc, patch, node| {
+            let body = child(doc, node, "txBody").ok_or_else(|| Error::Invalid("the shape has no text".into()))?;
+            text::replace(doc, patch, body, new)
+        })
+    }
+
+    /// Moves a shape by a distance measured on the slide, in EMU.
+    pub fn move_shape(&mut self, index: usize, shape: impl Into<ShapeKey>, dx: i64, dy: i64) -> Result<()> {
+        let shape = shape.into();
+        self.whole(|deck| deck.shift(index, shape, dx, dy))
+    }
+
+    fn shift(&mut self, index: usize, shape: ShapeKey, dx: i64, dy: i64) -> Result<()> {
+        let place = self.shapes(index)?.into_iter().find(|s| s.key() == shape).and_then(|s| s.place);
+        let place = place.ok_or_else(|| Error::Invalid("the shape has no position".into()))?;
+        // Inside a group the numbers are in the space of the group.
+        let (lx, ly) = place.to_parent(dx as f64, dy as f64);
+        self.move_legacy(index, shape, [place.x + dx as f64, place.y + dy as f64])?;
+        self.edit_shape(index, shape, |doc, patch, node| {
+            let holder = shapes::xfrm_holder(doc, node);
+            // An embedded object repeats its place in the picture inside it.
+            let inner = doc.descendants(node).filter(|&n| doc.local(node) == "graphicFrame" && doc.is_element(n) && doc.local(n) == "pic");
+            let mut found = false;
+            for off in std::iter::once(node).chain(inner).filter_map(|n| child(doc, shapes::xfrm(doc, n)?, "off")) {
+                for (name, by) in [("x", lx), ("y", ly)] {
+                    let old: i64 = doc.plain(off, name).and_then(|v| v.parse().ok()).unwrap_or(0);
+                    patch.set_attr(off, name, &(old + by.round() as i64).to_string());
+                }
+                found = true;
+            }
+            if found {
+                return Ok(());
+            }
+            // An inherited position becomes the shape's own, size included.
+            let holder = holder.ok_or_else(|| Error::Invalid("the shape cannot be moved".into()))?;
+            let (x, y) = (place.x.round() as i64 + dx, place.y.round() as i64 + dy);
+            let rot = if place.rot == 0.0 { String::new() } else { format!(" rot=\"{}\"", (place.rot * 60_000.0).round()) };
+            let a = a_prefix(doc);
+            let xml = format!(
+                "<{a}xfrm{rot}><{a}off x=\"{x}\" y=\"{y}\"/><{a}ext cx=\"{}\" cy=\"{}\"/></{a}xfrm>",
+                place.w.round(),
+                place.h.round()
+            );
+            let xml = bind(doc, xml);
+            if doc.self_closed(holder) {
+                patch.set_inner(holder, &xml);
+            } else {
+                let at = doc.inner(holder).start;
+                patch.replace(at..at, xml);
+            }
+            Ok(())
+        })
+    }
+
+    /// Embedded objects have a third copy of their place, in the VML drawing of
+    /// the slide. When it disagrees PowerPoint shows both, as object and picture.
+    fn move_legacy(&mut self, index: usize, shape: ShapeKey, to: [f64; 2]) -> Result<()> {
+        let (_, part) = self.slide(index)?;
+        let text = self.text(&part)?;
+        let doc = parse(&part, &text)?;
+        let spid = shapes::copies(&doc, shape).into_iter().find_map(|n| {
+            let ole = doc.descendants(n).find(|&o| doc.is_element(o) && doc.local(o) == "oleObj" && doc.plain(o, "spid").is_some())?;
+            doc.plain(ole, "spid")
+        });
+        let (Some(spid), Some(vml_part)) = (spid, self.related(&part, "vmlDrawing")) else { return Ok(()) };
+        let vml_text = self.text(&vml_part)?;
+        let vml = parse(&vml_part, &vml_text)?;
+        let found = vml.descendants(0).find(|&s| {
+            vml.is_element(s) && vml.local(s) == "shape" && [vml.plain(s, "id"), vml.attr(s, Ns::O, "spid")].contains(&Some(spid.clone()))
+        });
+        let Some(node) = found else { return Ok(()) };
+        let style = vml.plain(node, "style").unwrap_or_default();
+        let new: Vec<String> = style
+            .split(';')
+            .map(|rule| match rule.split(':').next().map(str::trim) {
+                Some("left") => format!("left:{}pt", (to[0] / 12_700.0).floor()),
+                Some("top") => format!("top:{}pt", (to[1] / 12_700.0).floor()),
+                _ => rule.to_string(),
+            })
+            .collect();
+        let mut patch = Patch::new(&vml);
+        patch.set_attr(node, "style", &new.join(";"));
+        let out = patch.finish();
+        self.put(&vml_part, out)
+    }
+
+    /// Runs an edit on a shape and on its twins, see `shapes::copies`.
+    fn edit_shape(&mut self, index: usize, shape: ShapeKey, mut edit: impl FnMut(&Doc, &mut Patch, Id) -> Result<()>) -> Result<()> {
+        let (_, part) = self.slide(index)?;
+        let text = self.text(&part)?;
+        let doc = parse(&part, &text)?;
+        let nodes = shapes::copies(&doc, shape);
+        if nodes.is_empty() {
+            return Err(Error::Invalid(format!("no shape {} on slide {}", shape.id, index + 1)));
+        }
+        let mut patch = Patch::new(&doc);
+        for node in nodes {
+            edit(&doc, &mut patch, node)?;
+        }
+        if patch.is_empty() {
+            return Ok(());
+        }
+        let out = patch.finish();
+        self.put(&part, out)
+    }
+
+    /// Moves a slide to another place. It joins the section it lands in.
+    pub fn move_slide(&mut self, from: usize, to: usize) -> Result<()> {
+        let mut ids: Vec<u32> = self.slide_ids()?.into_iter().map(|(i, _)| i).collect();
+        if from >= ids.len() || to >= ids.len() {
+            return Err(Error::Invalid("no such slide".into()));
+        }
+        if from == to {
+            return Ok(());
+        }
+        let id = ids.remove(from);
+        ids.insert(to, id);
+        let text = self.text(&self.main)?;
+        let doc = parse(&self.main, &text)?;
+        let mut patch = Patch::new(&doc);
+        let list = child(&doc, doc.root().unwrap_or(0), "sldIdLst").unwrap_or(0);
+        let old: Vec<Id> = doc.elements(list).collect();
+        let by_id = |id: u32| old.iter().find(|&&s| doc.plain(s, "id").is_some_and(|v| v == id.to_string()));
+        for (slot, id) in old.iter().zip(&ids) {
+            if let Some(&s) = by_id(*id) {
+                if s != *slot {
+                    patch.replace(doc.span(*slot), &doc.src[doc.span(s)]);
+                }
+            }
+        }
+        // Sections: next to the slide that is now before it, or after it.
+        if let Some(entry) = section_entry(&doc, id) {
+            let after = to.checked_sub(1).and_then(|i| section_entry(&doc, ids[i]));
+            let before = ids.get(to + 1).and_then(|&i| section_entry(&doc, i));
+            let at = after.map(|e| doc.span(e).end).or(before.map(|e| doc.span(e).start));
+            if let Some(at) = at {
+                patch.remove(entry);
+                patch.replace(at..at, &doc.src[doc.span(entry)]);
+            }
+        }
+        let out = patch.finish();
+        self.put(&self.main.clone(), out)
+    }
+
+    /// Copies a slide after itself, with its own notes, charts and diagrams.
+    pub fn duplicate_slide(&mut self, index: usize) -> Result<()> {
+        self.whole(|deck| deck.duplicate(index))
+    }
+
+    fn duplicate(&mut self, index: usize) -> Result<()> {
+        let (old_id, part) = self.slide(index)?;
+        let mut types = ContentTypes::parse(self.text(CONTENT_TYPES)?)?;
+        let mut copies = BTreeMap::new();
+        let new_part = self.copy_part(&part, &mut copies, &mut types)?;
+        if types.changed() {
+            self.put(CONTENT_TYPES, types.write())?;
+        }
+        let new_id = self.free_slide_id()?;
+
+        // Two slides must not share the id co-authoring knows them by. Shapes have
+        // a `creationId` too, inside the tree; those stay, as do the ones of
+        // the notes and the comments: PowerPoint's own duplicate leaves them.
+        let text = self.text(&new_part)?;
+        let doc = parse(&new_part, &text)?;
+        let root = doc.root().unwrap_or(0);
+        let lists = [path(&doc, root, &["cSld", "extLst"]), child(&doc, root, "extLst")];
+        let mut found = lists.into_iter().flatten().flat_map(|l| doc.descendants(l));
+        if let Some(c) = found.find(|&d| doc.is_element(d) && doc.local(d) == "creationId") {
+            if let Some(v) = doc.plain(c, "val").and_then(|v| v.parse::<u32>().ok()) {
+                let mut patch = Patch::new(&doc);
+                patch.set_attr(c, "val", &(v ^ new_id.wrapping_mul(2_654_435_761)).to_string());
+                let out = patch.finish();
+                self.put(&new_part, out)?;
+            }
+        }
+
+        // The relationship, then the entry in the list and in the section.
+        let main = self.main.clone();
+        let rels_name = rels_path(&main);
+        let rels_text = self.text(&rels_name)?;
+        let slide_type = self.rels(&main).into_iter().find(|r| resolve_target(&main, &r.target).eq_ignore_ascii_case(&part));
+        let slide_type = slide_type.map(|r| r.rel_type).ok_or_else(|| Error::Invalid("slide without relationship".into()))?;
+        let mut table = crate::package::RelTable::new(&main, parse_rels(&rels_text), false);
+        let rel = table.link_part(&slide_type, &new_part);
+        self.put(&rels_name, table.write(Some(&rels_text)))?;
+
+        let text = self.text(&main)?;
+        let doc = parse(&main, &text)?;
+        let mut patch = Patch::new(&doc);
+        let list = child(&doc, doc.root().unwrap_or(0), "sldIdLst").unwrap_or(0);
+        let entry = doc.elements(list).find(|&s| doc.plain(s, "id").is_some_and(|v| v == old_id.to_string()));
+        let entry = entry.ok_or_else(|| Error::Invalid("slide missing from the list".into()))?;
+        let r = doc.attrs(entry).iter().find(|a| a.ns == Ns::R).map_or("r:id", |a| a.name);
+        let name = qualified(&doc, entry);
+        let at = doc.span(entry).end;
+        patch.replace(at..at, format!("<{name} id=\"{new_id}\" {r}=\"{}\"/>", escape_attr(&rel)));
+        if let Some(e) = section_entry(&doc, old_id) {
+            let at = doc.span(e).end;
+            patch.replace(at..at, format!("<{} id=\"{new_id}\"/>", qualified(&doc, e)));
+        }
+        let out = patch.finish();
+        self.put(&main, out)
+    }
+
+    /// The next slide id, or the lowest free one when a slide holds the last.
+    /// An id that only a section still names counts as taken.
+    fn free_slide_id(&self) -> Result<u32> {
+        let text = self.text(&self.main)?;
+        let doc = parse(&self.main, &text)?;
+        let entries = doc.descendants(0).filter(|&e| doc.is_element(e) && doc.local(e) == "sldId");
+        let taken: BTreeSet<u32> = entries.filter_map(|e| doc.plain(e, "id")?.parse().ok()).collect();
+        let next = taken.last().map_or(*SLIDE_IDS.start(), |m| m.saturating_add(1).max(*SLIDE_IDS.start()));
+        std::iter::once(next)
+            .chain(SLIDE_IDS)
+            .find(|i| SLIDE_IDS.contains(i) && !taken.contains(i))
+            .ok_or_else(|| Error::Invalid("no slide id left".into()))
+    }
+
+    /// Copies a part and, below it, everything that is not shared.
+    fn copy_part(&mut self, part: &str, copies: &mut BTreeMap<String, String>, types: &mut ContentTypes) -> Result<String> {
+        if let Some(done) = copies.get(part) {
+            return Ok(done.clone());
+        }
+        let new = self.free_name(part);
+        copies.insert(part.to_string(), new.clone());
+        let data = self.bytes(part)?.ok_or_else(|| Error::MissingPart(part.into()))?;
+        self.edits.insert(new.clone(), Some(data.into()));
+        if let Some(ct) = types.of(part).map(str::to_string) {
+            types.ensure(&new, &ct);
+        }
+        let rels_name = rels_path(part);
+        if !self.exists(&rels_name) {
+            return Ok(new);
+        }
+        let text = self.text(&rels_name)?;
+        let doc = parse(&rels_name, &text)?;
+        let mut patch = Patch::new(&doc);
+        for e in doc.elements(doc.root().unwrap_or(0)) {
+            let kind = doc.plain(e, "Type").map(|t| rel_kind(&t).to_string()).unwrap_or_default();
+            let target = doc.plain(e, "Target").unwrap_or_default().into_owned();
+            if doc.plain(e, "TargetMode").is_some_and(|m| m == "External") {
+                continue;
+            }
+            let old = resolve_target(part, &target);
+            // Notes point back to their slide, and a slide may link to itself.
+            if let Some(copy) = copies.get(&old) {
+                patch.set_attr(e, "Target", &relative_target(&new, copy));
+            } else if !SHARED.contains(&kind.as_str()) && self.exists(&old) {
+                let copy = self.copy_part(&old, copies, types)?;
+                patch.set_attr(e, "Target", &relative_target(&new, &copy));
+            }
+        }
+        let out = patch.finish();
+        // Some writers give each .rels a type of its own instead of a default.
+        if let Some(ct) = types.of(&rels_name).map(str::to_string) {
+            types.ensure(&rels_path(&new), &ct);
+        }
+        self.put(&rels_path(&new), out)?;
+        Ok(new)
+    }
+
+    /// `ppt/slides/slide3.xml` to the first free number after the highest.
+    fn free_name(&self, part: &str) -> String {
+        let (stem, ext) = part.rsplit_once('.').unwrap_or((part, "xml"));
+        let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+        // A removed part's name is not reused, so nothing old can point to it.
+        let taken = |n: &str| self.edits.contains_key(n) || self.package.contains(n);
+        (1..).map(|i| format!("{stem}{i}.{ext}")).find(|n| !taken(n)).unwrap_or_default()
+    }
+
+    /// Deletes a slide and the parts that only it used.
+    pub fn delete_slide(&mut self, index: usize) -> Result<()> {
+        self.whole(|deck| deck.delete(index))
+    }
+
+    fn delete(&mut self, index: usize) -> Result<()> {
+        let (id, part) = self.slide(index)?;
+        if self.slide_ids()?.len() == 1 {
+            return Err(Error::Invalid("a deck without slides is not supported here".into()));
+        }
+        let main = self.main.clone();
+        let before = self.reachable(None);
+
+        let rels_name = rels_path(&main);
+        let text = self.text(&rels_name)?;
+        let doc = parse(&rels_name, &text)?;
+        let mut patch = Patch::new(&doc);
+        let mut gone = Vec::new();
+        for e in doc.elements(doc.root().unwrap_or(0)) {
+            let target = doc.plain(e, "Target").unwrap_or_default();
+            if resolve_target(&main, &target).eq_ignore_ascii_case(&part) {
+                gone.push(doc.plain(e, "Id").unwrap_or_default().into_owned());
+                patch.remove(e);
+            }
+        }
+        let rels_out = patch.finish();
+
+        // The list, the section, and custom shows, which name it by relationship.
+        let text = self.text(&main)?;
+        let doc = parse(&main, &text)?;
+        let mut patch = Patch::new(&doc);
+        for e in doc.descendants(0).filter(|&e| doc.is_element(e)) {
+            let by_rel =
+                matches!(doc.local(e), "sldId" | "sld") && doc.attr(e, Ns::R, "id").is_some_and(|r| gone.contains(&r.into_owned()));
+            if by_rel || Some(e) == section_entry(&doc, id) {
+                patch.remove(e);
+            }
+        }
+        let main_out = patch.finish();
+        self.put(&rels_name, rels_out)?;
+        self.put(&main, main_out)?;
+
+        // Slides link to slides, but so do notes, layouts, masters and the saved view.
+        let after = self.reachable(Some(&part));
+        for other in &after {
+            self.unlink(other, &part)?;
+        }
+        let mut dead: BTreeSet<String> = before.difference(&after).cloned().collect();
+        dead.insert(part);
+        dead.extend(dead.iter().map(|n| rels_path(n)).collect::<Vec<_>>());
+        for n in &dead {
+            if self.exists(n) {
+                let stored = self.package.stored_name(n).unwrap_or(n).to_string();
+                self.edits.insert(stored, None);
+            }
+        }
+        let text = self.text(CONTENT_TYPES)?;
+        let doc = parse(CONTENT_TYPES, &text)?;
+        let mut patch = Patch::new(&doc);
+        for e in doc.elements(doc.root().unwrap_or(0)) {
+            let name = doc.plain(e, "PartName").unwrap_or_default();
+            if dead.iter().any(|d| d.eq_ignore_ascii_case(name.trim_start_matches('/'))) {
+                patch.remove(e);
+            }
+        }
+        let out = patch.finish();
+        self.put(CONTENT_TYPES, out)
+    }
+
+    /// Drops what a part says about a slide that is going away.
+    fn unlink(&mut self, part: &str, gone: &str) -> Result<()> {
+        let rels_name = rels_path(part);
+        let ids: Vec<String> = self
+            .rels(part)
+            .into_iter()
+            .filter(|r| !r.external && resolve_target(part, &r.target).eq_ignore_ascii_case(gone))
+            .map(|r| r.id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let text = self.text(&rels_name)?;
+        let doc = parse(&rels_name, &text)?;
+        let mut patch = Patch::new(&doc);
+        for e in doc.elements(doc.root().unwrap_or(0)) {
+            if doc.plain(e, "Id").is_some_and(|i| ids.contains(&i.into_owned())) {
+                patch.remove(e);
+            }
+        }
+        let rels_out = patch.finish();
+        let text = self.text(part)?;
+        let doc = parse(part, &text)?;
+        let mut patch = Patch::new(&doc);
+        for e in doc.descendants(0).filter(|&e| doc.is_element(e)) {
+            if doc.attrs(e).iter().any(|a| a.ns == Ns::R && ids.iter().any(|i| *i == doc.attr_value(a))) {
+                match doc.local(e) {
+                    // `sld` is an entry of the outline in `viewProps.xml`.
+                    "hlinkClick" | "hlinkMouseOver" | "hlinkHover" | "sld" => patch.remove(e),
+                    other => return Err(Error::Invalid(format!("{other} points to the deleted slide"))),
+                }
+            }
+        }
+        let out = patch.finish();
+        self.put(part, out)?;
+        self.put(&rels_name, rels_out)
+    }
+
+    /// Parts reachable from the package, without passing through `without`.
+    fn reachable(&self, without: Option<&str>) -> BTreeSet<String> {
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![String::new()];
+        while let Some(part) = todo.pop() {
+            for r in self.rels(&part).into_iter().filter(|r| !r.external) {
+                let target = resolve_target(&part, &r.target);
+                if without.is_some_and(|w| w.eq_ignore_ascii_case(&target)) || !self.exists(&target) {
+                    continue;
+                }
+                if seen.insert(target.clone()) {
+                    todo.push(target);
+                }
+            }
+        }
+        seen
+    }
+}
+
+fn section_entry(doc: &Doc, id: u32) -> Option<Id> {
+    let id = id.to_string();
+    doc.descendants(0).find(|&e| {
+        doc.is_element(e) && doc.local(e) == "sldId" && doc.attr(e, Ns::R, "id").is_none() && doc.plain(e, "id").is_some_and(|v| v == id)
+    })
+}
+
+pub(crate) fn parse<'a>(part: &str, text: &'a str) -> Result<Doc<'a>> {
+    Doc::parse(text).map_err(|e| Error::Xml { part: part.into(), message: format!("{} at {}", e.message, e.offset) })
+}
+
+fn doc_local(text: &str, id: Id) -> String {
+    Doc::parse(text).map(|d| d.local(id).to_string()).unwrap_or_default()
+}
+
+/// Child by local name. Structure tells `p:` from the rest, so the spike does
+/// without a namespace for PresentationML in the shared module.
+pub(crate) fn child(doc: &Doc, id: Id, local: &str) -> Option<Id> {
+    doc.elements(id).find(|&c| doc.local(c) == local)
+}
+
+/// Follows child names.
+pub(crate) fn path(doc: &Doc, id: Id, names: &[&str]) -> Option<Id> {
+    names.iter().try_fold(id, |at, n| child(doc, at, n))
+}
+
+pub(crate) fn qualified<'a>(doc: &Doc<'a>, id: Id) -> &'a str {
+    let s = &doc.src[doc.span(id)][1..];
+    &s[..s.find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>').unwrap_or(s.len())]
+}
+
+/// Declares DrawingML on new elements when the root does not: some writers
+/// repeat the declaration on every element instead.
+pub(crate) fn bind(doc: &Doc, xml: String) -> String {
+    if doc.root_decls().iter().any(|(_, u)| crate::ns::classify(u) == Ns::A) {
+        return xml;
+    }
+    let uri = doc.src.split("xmlns:a=\"").nth(1).and_then(|s| s.split('"').next());
+    let uri = uri.unwrap_or("http://schemas.openxmlformats.org/drawingml/2006/main");
+    ["<a:p>", "<a:r>", "<a:br>", "<a:xfrm"].iter().fold(xml, |xml, tag| {
+        let open = tag.trim_end_matches('>');
+        let close = &tag[open.len()..];
+        xml.replace(tag, &format!("{open} xmlns:a=\"{uri}\"{close}"))
+    })
+}
+
+/// Prefix, with its colon, that the part binds to DrawingML.
+pub(crate) fn a_prefix(doc: &Doc) -> String {
+    let found = doc.root_decls().into_iter().find(|(_, u)| crate::ns::classify(u) == Ns::A).map(|(p, _)| p.to_string());
+    match found {
+        Some(p) if p.is_empty() => p,
+        Some(p) => format!("{p}:"),
+        None => "a:".into(),
+    }
+}

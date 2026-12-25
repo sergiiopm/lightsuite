@@ -1,0 +1,1067 @@
+//! The simplest drawing of a slide that can be put next to PowerPoint's own:
+//! boxes placed by us, outlines in SVG, text laid out by the browser.
+//! Charts, effects other than an outer shadow, and vector metafiles are not drawn.
+
+use std::cell::RefCell;
+
+use crate::color::{number_of, Color, Palette};
+use crate::deck::{child, parse, path, Deck};
+use crate::error::Result;
+use crate::geometry::{self, Outline};
+use crate::ns::{rel_kind, Ns};
+use crate::package::resolve_target;
+use crate::shapes::{self, Place, Space};
+use crate::xml::{escape_attr, escape_text, Doc, Id};
+
+const PX: f64 = 9525.0;
+
+/// A page of its own. Pictures are files next to it.
+pub struct Rendered {
+    pub html: String,
+    pub media: Vec<(String, Vec<u8>)>,
+}
+
+/// A document and the part it comes from, to follow its relationships.
+#[derive(Clone, Copy)]
+struct Src<'a> {
+    doc: &'a Doc<'a>,
+    part: &'a str,
+}
+
+#[derive(Clone)]
+enum Fill {
+    None,
+    Solid(Color),
+    Gradient { stops: Vec<(f64, Color)>, angle: Option<f64> },
+    Image { href: String, crop: [f64; 4], into: [f64; 4], alpha: f64 },
+}
+
+#[derive(Clone, Default)]
+struct Line {
+    fill: Option<Fill>,
+    width: Option<f64>,
+    dash: Option<String>,
+    head: Option<String>,
+    tail: Option<String>,
+}
+
+#[derive(Clone)]
+struct Run {
+    size: f64,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    caps: Option<String>,
+    baseline: f64,
+    spacing: f64,
+    color: Option<Color>,
+    highlight: Option<Color>,
+    font: String,
+}
+
+#[derive(Clone)]
+enum Bullet {
+    None,
+    Char(String),
+    Number(String, usize),
+}
+
+#[derive(Clone)]
+struct Para {
+    align: String,
+    left: f64,
+    indent: f64,
+    /// Percent when positive, points when negative.
+    line: f64,
+    before: f64,
+    after: f64,
+    bullet: Bullet,
+    bullet_color: Option<Color>,
+    bullet_size: f64,
+    bullet_font: Option<String>,
+    run: Run,
+}
+
+struct Ctx<'a> {
+    deck: &'a Deck,
+    theme: Src<'a>,
+    master: Option<Src<'a>>,
+    main: Src<'a>,
+    tables: Option<Src<'a>>,
+    palette: Palette,
+    number: usize,
+    out: RefCell<Out>,
+}
+
+#[derive(Default)]
+struct Out {
+    media: Vec<(String, String)>,
+    ids: usize,
+}
+
+impl Deck {
+    pub fn render(&self, index: usize) -> Result<Rendered> {
+        let slide = self.slides()?.into_iter().nth(index).ok_or(crate::Error::Invalid("no such slide".into()))?;
+        let parts = self.chain(&slide);
+        let texts = parts.iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let docs = parts.iter().zip(&texts).map(|(p, t)| parse(p, t)).collect::<Result<Vec<_>>>()?;
+        let srcs: Vec<Src> = docs.iter().zip(&parts).map(|(doc, part)| Src { doc, part }).collect();
+        let theme_part = parts.last().and_then(|p| self.related(p, "theme")).unwrap_or_default();
+        let theme_text = self.text(&theme_part).unwrap_or_else(|_| "<theme/>".into());
+        let theme = parse(&theme_part, &theme_text)?;
+        let main_text = self.text(&self.main)?;
+        let main = parse(&self.main, &main_text)?;
+        let tables_part = self.related(&self.main, "tableStyles").unwrap_or_default();
+        let tables_text = self.text(&tables_part).unwrap_or_else(|_| "<none/>".into());
+        let tables = parse(&tables_part, &tables_text)?;
+
+        let mut maps = Vec::new();
+        for d in &docs {
+            let root = d.root().unwrap_or(0);
+            maps.extend(path(d, root, &["clrMapOvr", "overrideClrMapping"]).or_else(|| child(d, root, "clrMap")).map(|m| (d, m)));
+        }
+        let ctx = Ctx {
+            deck: self,
+            theme: Src { doc: &theme, part: &theme_part },
+            master: srcs.get(2).copied(),
+            main: Src { doc: &main, part: &self.main },
+            tables: Some(Src { doc: &tables, part: &tables_part }),
+            palette: Palette::new(&theme, &maps),
+            number: index + 1,
+            out: RefCell::default(),
+        };
+        let (w, h) = self.size()?;
+        let (w, h) = (w as f64, h as f64);
+        let mut body = ctx.background(&srcs, w, h);
+        let shows = |s: &Src| !s.doc.root().and_then(|r| s.doc.plain(r, "showMasterSp")).is_some_and(|v| v == "0" || v == "false");
+        let layout = srcs.get(1);
+        if shows(&srcs[0]) {
+            if layout.is_none_or(shows) {
+                if let Some(m) = srcs.get(2) {
+                    ctx.tree(&[*m], None, Space::SLIDE, true, &None, &mut body);
+                }
+            }
+            if let Some(l) = layout {
+                ctx.tree(&[*l], None, Space::SLIDE, true, &None, &mut body);
+            }
+        }
+        ctx.tree(&srcs, None, Space::SLIDE, false, &None, &mut body);
+        let html = format!(
+            "<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{STYLE}</style>\n<section style=\"width:{}px;height:{}px\">{body}</section>\n<script>{}</script>\n",
+            index + 1,
+            px(w),
+            px(h),
+            SCRIPT.replace("LINE", LINE)
+        );
+        let out = ctx.out.into_inner();
+        let media = out.media.iter().filter_map(|(part, name)| Some((name.clone(), self.bytes(part).ok()??))).collect();
+        Ok(Rendered { html, media })
+    }
+}
+
+const STYLE: &str = "body{margin:0}section{position:relative;overflow:hidden;background:#fff}\
+section div.s,section svg{position:absolute;overflow:visible}.t{position:absolute;display:flex;flex-direction:column;box-sizing:border-box}\
+.p{white-space:pre-wrap;overflow-wrap:break-word;tab-size:96px;font-kerning:normal;font-variant-ligatures:none}.b{display:inline-block;white-space:pre}\
+table{position:absolute;border-collapse:collapse;table-layout:fixed}td{overflow:hidden}\
+.x{position:absolute;inset:0;border:1px dashed #999;color:#777;font:14px sans-serif;display:grid;place-items:center}";
+
+/// Line spacing, as a multiple of the size or in pixels. The paragraph itself
+/// takes no height unless it is empty: the runs of each line decide.
+const SCRIPT: &str =
+    "for(const p of document.querySelectorAll('.p')){const k=+p.dataset.l,h=k>0?LINE*k:-k+'px',s=p.querySelectorAll('span');\
+p.style.lineHeight=s.length?0:h;for(const e of s)e.style.lineHeight=h}";
+/// Height of a line of PowerPoint at 100 %, in sizes of the font.
+const LINE: &str = "1.2";
+
+fn px(v: f64) -> String {
+    let s = format!("{:.2}", v / PX);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn num(s: Src, id: Id, name: &str) -> Option<f64> {
+    number_of(&s.doc.plain(id, name)?)
+}
+
+fn on(s: Src, id: Id, name: &str) -> Option<bool> {
+    s.doc.plain(id, name).map(|v| v == "1" || v == "true" || v == "on")
+}
+
+impl<'a> Ctx<'a> {
+    fn id(&self) -> String {
+        let mut out = self.out.borrow_mut();
+        out.ids += 1;
+        format!("i{}", out.ids)
+    }
+
+    /// Name of the file a picture relationship is written to.
+    fn image(&self, s: Src, rel: &str) -> Option<String> {
+        let rels = self.deck.rels(s.part);
+        let r = rels.iter().find(|r| r.id == rel && !r.external)?;
+        let part = resolve_target(s.part, &r.target);
+        let name = part.rsplit('/').next()?.to_string();
+        let mut out = self.out.borrow_mut();
+        if !out.media.iter().any(|(p, _)| *p == part) {
+            out.media.push((part, name.clone()));
+        }
+        Some(format!("media/{name}"))
+    }
+
+    // Fills and lines.
+
+    /// The fill written inside `holder`, if it says anything about it.
+    fn fill(&self, s: Src, holder: Id, ph: Option<Color>, group: &Option<Fill>) -> Option<Fill> {
+        s.doc.elements(holder).find_map(|f| self.fill_of(s, f, ph, group))
+    }
+
+    fn fill_of(&self, s: Src, f: Id, ph: Option<Color>, group: &Option<Fill>) -> Option<Fill> {
+        let d = s.doc;
+        Some(match d.local(f) {
+            "noFill" => Fill::None,
+            "grpFill" => group.clone().unwrap_or(Fill::None),
+            "solidFill" => self.palette.of(d, f, ph).map_or(Fill::None, Fill::Solid),
+            "gradFill" => {
+                let list = child(d, f, "gsLst")?;
+                let mut stops: Vec<(f64, Color)> = d
+                    .elements(list)
+                    .filter_map(|g| Some((num(s, g, "pos").unwrap_or(0.0) / 100_000.0, self.palette.of(d, g, ph)?)))
+                    .collect();
+                stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let angle =
+                    child(d, f, "path").is_none().then(|| child(d, f, "lin").and_then(|l| num(s, l, "ang")).unwrap_or(0.0) / 60_000.0);
+                Fill::Gradient { stops, angle }
+            }
+            "pattFill" => {
+                let c = child(d, f, "fgClr").and_then(|c| self.palette.of(d, c, ph))?;
+                let b = child(d, f, "bgClr").and_then(|c| self.palette.of(d, c, ph)).unwrap_or(c);
+                Fill::Solid(Color { rgb: [0, 1, 2].map(|i| (c.rgb[i] + b.rgb[i]) / 2.0), a: 1.0 })
+            }
+            "blipFill" => {
+                let blip = child(d, f, "blip")?;
+                let href = d.attr(blip, Ns::R, "embed").and_then(|r| self.image(s, &r))?;
+                let rect = |e: Option<Id>| ["l", "t", "r", "b"].map(|n| e.and_then(|e| num(s, e, n)).unwrap_or(0.0) / 100_000.0);
+                let alpha = child(d, blip, "alphaModFix").and_then(|a| num(s, a, "amt")).unwrap_or(100_000.0) / 100_000.0;
+                Fill::Image { href, crop: rect(child(d, f, "srcRect")), into: rect(path(d, f, &["stretch", "fillRect"])), alpha }
+            }
+            _ => return None,
+        })
+    }
+
+    /// Fill number `idx` of the theme, colored with the color of the reference.
+    fn theme_fill(&self, s: Src, r: Id) -> Option<Fill> {
+        let idx = num(s, r, "idx")? as usize;
+        let (list, i) = if idx > 1000 { ("bgFillStyleLst", idx - 1001) } else { ("fillStyleLst", idx.checked_sub(1)?) };
+        let t = self.theme;
+        let list = path(t.doc, t.doc.root()?, &["themeElements", "fmtScheme", list])?;
+        let f = t.doc.elements(list).nth(i)?;
+        self.fill_of(t, f, self.palette.of(s.doc, r, None), &None)
+    }
+
+    fn line(&self, s: Src, ln: Id, ph: Option<Color>, into: &mut Line) {
+        let d = s.doc;
+        if let Some(w) = num(s, ln, "w") {
+            into.width = Some(w);
+        }
+        if let Some(f) = self.fill(s, ln, ph, &None) {
+            into.fill = Some(f);
+        }
+        if let Some(p) = child(d, ln, "prstDash") {
+            into.dash = d.plain(p, "val").map(|v| v.into_owned());
+        }
+        for (name, slot) in [("headEnd", &mut into.head), ("tailEnd", &mut into.tail)] {
+            if let Some(e) = child(d, ln, name) {
+                *slot = d.plain(e, "type").map(|v| v.into_owned()).filter(|v| v != "none");
+            }
+        }
+    }
+
+    fn paint(&self, fill: &Fill, w: f64, h: f64, defs: &mut String) -> String {
+        match fill {
+            Fill::None | Fill::Image { .. } => "none".into(),
+            Fill::Solid(c) => c.css(),
+            Fill::Gradient { stops, angle } => {
+                let id = self.id();
+                let list: String = stops.iter().map(|(p, c)| format!("<stop offset=\"{p:.4}\" stop-color=\"{}\"/>", c.css())).collect();
+                match angle {
+                    Some(a) => {
+                        let (sin, cos) = a.to_radians().sin_cos();
+                        let half = (w * cos.abs() + h * sin.abs()) / 2.0;
+                        let (x, y) = (w / 2.0, h / 2.0);
+                        defs.push_str(&format!(
+                            "<linearGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" x1=\"{:.0}\" y1=\"{:.0}\" x2=\"{:.0}\" y2=\"{:.0}\">{list}</linearGradient>",
+                            x - cos * half, y - sin * half, x + cos * half, y + sin * half
+                        ));
+                    }
+                    None => defs.push_str(&format!("<radialGradient id=\"{id}\" r=\"0.71\">{list}</radialGradient>")),
+                }
+                format!("url(#{id})")
+            }
+        }
+    }
+
+    /// An outline with its fill and line, as an SVG of its own.
+    fn draw(&self, o: &Outline, fill: &Fill, line: &Line, w: f64, h: f64, shadow: &str, flip: &str) -> String {
+        let mut defs = String::new();
+        let paint = self.paint(fill, w, h, &mut defs);
+        let width = line.width.unwrap_or(PX);
+        let stroke = line.fill.as_ref().map_or("none".into(), |f| self.paint(f, w, h, &mut defs));
+        let mut marks = String::new();
+        if stroke != "none" {
+            for (end, name) in [(&line.head, "start"), (&line.tail, "end")] {
+                if end.is_some() {
+                    let id = self.id();
+                    defs.push_str(&format!("<marker id=\"{id}\" viewBox=\"0 0 6 6\" refX=\"5\" refY=\"3\" markerWidth=\"3\" markerHeight=\"3\" orient=\"auto-start-reverse\"><path d=\"M0 0L6 3L0 6Z\" fill=\"{stroke}\"/></marker>"));
+                    marks.push_str(&format!(" marker-{name}=\"url(#{id})\""));
+                }
+            }
+        }
+        let dash = match line.dash.as_deref() {
+            Some("dash" | "sysDash") => format!(" stroke-dasharray=\"{} {}\"", width * 3.0, width * 1.5),
+            Some("dot" | "sysDot") => format!(" stroke-dasharray=\"{width} {width}\""),
+            Some("lgDash" | "lgDashDot") => format!(" stroke-dasharray=\"{} {}\"", width * 8.0, width * 3.0),
+            Some("dashDot") => format!(" stroke-dasharray=\"{} {} {} {}\"", width * 4.0, width * 3.0, width, width * 3.0),
+            _ => String::new(),
+        };
+        let mut body = String::new();
+        if let Fill::Image { href, crop: [l, t, r, b], into: [il, it, ir, ib], alpha } = fill {
+            let id = self.id();
+            let d: String = o.pieces.iter().filter(|p| p.fill != "none").map(|p| p.d.as_str()).collect();
+            defs.push_str(&format!("<clipPath id=\"{id}\"><path d=\"{d}\"/></clipPath>"));
+            let (bw, bh) = (w * (1.0 - il - ir), h * (1.0 - it - ib));
+            let (iw, ih) = (bw / (1.0 - l - r).max(0.001), bh / (1.0 - t - b).max(0.001));
+            body.push_str(&format!(
+                "<g clip-path=\"url(#{id})\"><image href=\"{}\" x=\"{:.0}\" y=\"{:.0}\" width=\"{iw:.0}\" height=\"{ih:.0}\" opacity=\"{alpha}\" preserveAspectRatio=\"none\"/></g>",
+                escape_attr(href), w * il - l * iw, h * it - t * ih
+            ));
+        }
+        // Lines without a fill go on top of the filled pieces.
+        let (lines, filled): (Vec<_>, Vec<_>) = o.pieces.iter().partition(|p| p.fill == "none");
+        for p in filled.into_iter().chain(lines) {
+            let f = if p.fill == "none" { "none" } else { &paint };
+            let s = if p.stroke { &stroke } else { "none" };
+            // Bevels and folds are the same paint under some black or white.
+            let shade = match p.fill.as_str() {
+                "darken" => "rgba(0,0,0,.4)",
+                "darkenLess" => "rgba(0,0,0,.2)",
+                "lighten" => "rgba(255,255,255,.4)",
+                "lightenLess" => "rgba(255,255,255,.2)",
+                _ => "none",
+            };
+            if f != "none" {
+                body.push_str(&format!("<path d=\"{}\" fill=\"{f}\"/>", p.d));
+                if shade != "none" {
+                    body.push_str(&format!("<path d=\"{}\" fill=\"{shade}\"/>", p.d));
+                }
+            }
+            if s != "none" {
+                body.push_str(&format!("<path d=\"{}\" fill=\"none\" stroke=\"{s}\" stroke-width=\"{width}\"{dash}{marks}/>", p.d));
+            }
+        }
+        if body.is_empty() {
+            return String::new();
+        }
+        format!(
+            "<svg width=\"{}\" height=\"{}\" style=\"left:0;top:0;{shadow}{flip}\"><defs>{defs}</defs><g transform=\"scale({})\" stroke-miterlimit=\"8\">{body}</g></svg>",
+            px(w.max(PX)), px(h.max(PX)), 1.0 / PX
+        )
+    }
+
+    fn background(&self, srcs: &[Src], w: f64, h: f64) -> String {
+        for s in srcs {
+            let Some(bg) = s.doc.root().and_then(|r| path(s.doc, r, &["cSld", "bg"])) else { continue };
+            let fill = match child(s.doc, bg, "bgRef") {
+                Some(r) => self.theme_fill(*s, r),
+                None => child(s.doc, bg, "bgPr").and_then(|p| self.fill(*s, p, None, &None)),
+            };
+            let Some(fill) = fill else { return String::new() };
+            let o = geometry::preset("rect", w, h, None);
+            return o.map(|o| self.draw(&o, &fill, &Line::default(), w, h, "", "")).unwrap_or_default();
+        }
+        String::new()
+    }
+
+    // Shapes.
+
+    fn tree(&self, srcs: &[Src<'a>], parent: Option<Id>, space: Space, no_ph: bool, group: &Option<Fill>, out: &mut String) {
+        let d = srcs[0].doc;
+        let parent = parent.or_else(|| path(d, d.root()?, &["cSld", "spTree"])).or_else(|| child(d, d.root()?, "spTree"));
+        let Some(parent) = parent else { return };
+        for n in d.elements(parent) {
+            if d.is(n, Ns::Mc, "AlternateContent") {
+                if let Some(c) = shapes::alternate(d, n, true) {
+                    self.tree(srcs, Some(c), space, no_ph, group, out);
+                }
+            } else if d.local(n) == "grpSp" {
+                let own = child(d, n, "grpSpPr").and_then(|p| self.fill(srcs[0], p, None, group));
+                self.tree(srcs, Some(n), shapes::group_space(d, n, space), no_ph, &own, out);
+            } else if shapes::is_shape(d, n) && !(no_ph && shapes::placeholder(d, n).is_some()) {
+                self.shape(srcs, n, space, group, out);
+            }
+        }
+    }
+
+    fn shape(&self, srcs: &[Src<'a>], n: Id, space: Space, group: &Option<Fill>, out: &mut String) {
+        let docs: Vec<&Doc> = srcs.iter().map(|s| s.doc).collect();
+        let d = docs[0];
+        let hidden =
+            d.elements(n).find(|&c| d.local(c).starts_with("nv")).and_then(|v| child(d, v, "cNvPr")).and_then(|c| on(srcs[0], c, "hidden"));
+        if hidden == Some(true) {
+            return;
+        }
+        let line: Vec<(Src, Id)> = shapes::lineage(&docs, n).into_iter().map(|(i, m)| (srcs[i], m)).collect();
+        let place = line
+            .iter()
+            .enumerate()
+            .find_map(|(i, (s, m))| shapes::read_place(s.doc, shapes::xfrm(s.doc, *m)?, if i == 0 { space } else { Space::SLIDE }));
+        let Some(p) = place else { return };
+        let inner = match d.local(n) {
+            "graphicFrame" => self.frame(srcs, n, &p, out),
+            _ => self.figure(srcs, &line, n, &p, group),
+        };
+        if inner.is_empty() {
+            return;
+        }
+        let rot = if p.rot == 0.0 { String::new() } else { format!(";transform:rotate({:.3}deg)", p.rot) };
+        out.push_str(&format!(
+            "\n<div class=\"s\" data-id=\"{}\" style=\"left:{}px;top:{}px;width:{}px;height:{}px{rot}\">{inner}</div>",
+            shapes::shape_id(d, n).unwrap_or(0),
+            px(p.x),
+            px(p.y),
+            px(p.w),
+            px(p.h)
+        ));
+    }
+
+    fn figure(&self, srcs: &[Src<'a>], line: &[(Src<'a>, Id)], n: Id, p: &Place, group: &Option<Fill>) -> String {
+        let s = srcs[0];
+        let d = s.doc;
+        let props = |i: usize| line.get(i).and_then(|(s, m)| Some((*s, child(s.doc, *m, "spPr")?)));
+        let style = child(d, n, "style");
+        // Geometry.
+        let geom = (0..line.len()).find_map(|i| {
+            let (s, pr) = props(i)?;
+            if let Some(c) = child(s.doc, pr, "custGeom") {
+                return Some(geometry::custom(s.doc, c, p.w, p.h));
+            }
+            let g = child(s.doc, pr, "prstGeom")?;
+            geometry::preset(&s.doc.plain(g, "prst")?, p.w, p.h, child(s.doc, g, "avLst").map(|a| (s.doc, a)))
+        });
+        let Some(outline) = geom.or_else(|| geometry::preset("rect", p.w, p.h, None)) else { return String::new() };
+        // Paint: the shape, what it inherits, and then its style.
+        let fill = if d.local(n) == "pic" { child(d, n, "blipFill").and_then(|b| self.fill_of(s, b, None, group)) } else { None }
+            .or_else(|| (0..line.len()).find_map(|i| props(i).and_then(|(s, pr)| self.fill(s, pr, None, group))))
+            .or_else(|| self.theme_fill(s, child(d, style?, "fillRef")?))
+            .unwrap_or(Fill::None);
+        let fill = if d.local(n) == "cxnSp" { Fill::None } else { fill };
+        let mut stroke = Line::default();
+        if let Some(r) = style.and_then(|st| child(d, st, "lnRef")) {
+            let t = self.theme;
+            let list = t.doc.root().and_then(|root| path(t.doc, root, &["themeElements", "fmtScheme", "lnStyleLst"]));
+            let ln = num(s, r, "idx").and_then(|i| (i as usize).checked_sub(1)).and_then(|i| t.doc.elements(list?).nth(i));
+            if let Some(ln) = ln {
+                self.line(t, ln, self.palette.of(d, r, None), &mut stroke);
+            }
+        }
+        for i in (0..line.len()).rev() {
+            if let Some((s, ln)) = props(i).and_then(|(s, pr)| Some((s, child(s.doc, pr, "ln")?))) {
+                self.line(s, ln, None, &mut stroke);
+            }
+        }
+        let shadow = props(0).and_then(|(s, pr)| self.shadow(s, child(s.doc, pr, "effectLst")?, None)).or_else(|| {
+            if props(0).is_some_and(|(s, pr)| child(s.doc, pr, "effectLst").is_some()) {
+                return None;
+            }
+            let r = child(d, style?, "effectRef")?;
+            let t = self.theme;
+            let list = path(t.doc, t.doc.root()?, &["themeElements", "fmtScheme", "effectStyleLst"])?;
+            let e = t.doc.elements(list).nth((num(s, r, "idx")? as usize).checked_sub(1)?)?;
+            self.shadow(t, child(t.doc, e, "effectLst")?, self.palette.of(d, r, None))
+        });
+        let flip = match (p.flip_h, p.flip_v) {
+            (false, false) => "",
+            (true, false) => "transform:scaleX(-1);",
+            (false, true) => "transform:scaleY(-1);",
+            _ => "transform:scale(-1);",
+        };
+        let mut out = self.draw(&outline, &fill, &stroke, p.w, p.h, &shadow.unwrap_or_default(), flip);
+        if let Some(body) = child(d, n, "txBody") {
+            // SmartArt drawings say where the text goes.
+            let own = child(d, n, "txXfrm").and_then(|x| shapes::read_place(d, x, Space::SLIDE));
+            let from = shapes::xfrm(d, n).and_then(|x| shapes::read_place(d, x, Space::SLIDE));
+            let rect = match (own, from) {
+                (Some(t), Some(f)) => [t.x - f.x, t.y - f.y, t.x - f.x + t.w, t.y - f.y + t.h],
+                _ => outline.text,
+            };
+            let base = self.palette.style_color(d, style, "fontRef");
+            out.push_str(&self.text_box(s, line, body, rect, p, base));
+        }
+        out
+    }
+
+    fn shadow(&self, s: Src, effects: Id, ph: Option<Color>) -> Option<String> {
+        let e = child(s.doc, effects, "outerShdw")?;
+        let c = self.palette.of(s.doc, e, ph)?;
+        let get = |n| num(s, e, n).unwrap_or(0.0);
+        let (sin, cos) = (get("dir") / 60_000.0).to_radians().sin_cos();
+        let dist = get("dist");
+        Some(format!("filter:drop-shadow({}px {}px {}px {});", px(cos * dist), px(sin * dist), px(get("blurRad") / 2.0), c.css()))
+    }
+
+    fn frame(&self, srcs: &[Src<'a>], n: Id, p: &Place, out: &mut String) -> String {
+        let s = srcs[0];
+        let kind = shapes::frame_kind(s.doc, n);
+        let data = path(s.doc, n, &["graphic", "graphicData"]);
+        match (kind.as_str(), data) {
+            ("table", Some(data)) => return child(s.doc, data, "tbl").map(|t| self.table(s, t)).unwrap_or_default(),
+            ("diagram", Some(data)) => {
+                if let Some(html) = self.diagram(s, data, p) {
+                    out.push_str(&html);
+                    return String::new();
+                }
+            }
+            ("ole", Some(data)) => {
+                if let Some(pic) = s.doc.descendants(data).filter(|&c| s.doc.is_element(c) && s.doc.local(c) == "pic").last() {
+                    self.shape(srcs, pic, Space::SLIDE, &None, out);
+                    return String::new();
+                }
+            }
+            _ => {}
+        }
+        format!("<div class=\"x\">{}</div>", escape_text(&kind))
+    }
+
+    /// PowerPoint keeps the drawing of a SmartArt next to its data.
+    fn diagram(&self, s: Src<'a>, data: Id, p: &Place) -> Option<String> {
+        let ids = child(s.doc, data, "relIds")?;
+        let rels = self.deck.rels(s.part);
+        let part = |id: &str| rels.iter().find(|r| r.id == id).map(|r| resolve_target(s.part, &r.target));
+        let model_part = part(&s.doc.attr(ids, Ns::R, "dm")?)?;
+        let model = self.deck.text(&model_part).ok()?;
+        let model = parse(&model_part, &model).ok()?;
+        let ext = model.descendants(0).find(|&e| model.is_element(e) && model.local(e) == "dataModelExt")?;
+        let drawing_part = part(&model.plain(ext, "relId")?)?;
+        debug_assert!(rels.iter().any(|r| rel_kind(&r.rel_type) == "diagramDrawing"));
+        let text = self.deck.text(&drawing_part).ok()?;
+        let doc = parse(&drawing_part, &text).ok()?;
+        let mut html = String::new();
+        self.nested(Src { doc: &doc, part: &drawing_part }, &mut html);
+        let at = format!(
+            "<div class=\"s\" style=\"left:{}px;top:{}px;width:{}px;height:{}px\">{html}</div>",
+            px(p.x),
+            px(p.y),
+            px(p.w),
+            px(p.h)
+        );
+        Some(at)
+    }
+
+    /// Draws a document that lives shorter than the slide.
+    fn nested(&self, s: Src, out: &mut String) {
+        let ctx: &Ctx = self;
+        ctx.tree_in(s, out);
+    }
+
+    fn tree_in<'b>(&'b self, s: Src<'b>, out: &mut String) {
+        // The slide's documents outlive this one, so shorten them to match.
+        let ctx: &Ctx<'b> = self;
+        ctx.tree(&[s], None, Space::SLIDE, false, &None, out);
+    }
+
+    // Text.
+
+    fn font(&self, name: &str) -> String {
+        let (list, slot) = match name {
+            "+mj-lt" => ("majorFont", "latin"),
+            "+mn-lt" => ("minorFont", "latin"),
+            "+mj-ea" => ("majorFont", "ea"),
+            "+mn-ea" => ("minorFont", "ea"),
+            n => return n.to_string(),
+        };
+        let t = self.theme.doc;
+        let font = t.root().and_then(|r| path(t, r, &["themeElements", "fontScheme", list, slot]));
+        font.and_then(|f| t.plain(f, "typeface")).unwrap_or_default().into_owned()
+    }
+
+    fn run_props(&self, s: Src, r: Id, run: &mut Run) {
+        let d = s.doc;
+        if let Some(v) = num(s, r, "sz") {
+            run.size = v / 100.0;
+        }
+        run.bold = on(s, r, "b").unwrap_or(run.bold);
+        run.italic = on(s, r, "i").unwrap_or(run.italic);
+        if let Some(u) = d.plain(r, "u") {
+            run.underline = u != "none";
+        }
+        if let Some(v) = d.plain(r, "strike") {
+            run.strike = v != "noStrike";
+        }
+        if let Some(v) = d.plain(r, "cap") {
+            run.caps = Some(v.into_owned());
+        }
+        if let Some(v) = num(s, r, "baseline") {
+            run.baseline = v / 100_000.0;
+        }
+        if let Some(v) = num(s, r, "spc") {
+            run.spacing = v / 100.0;
+        }
+        match self.fill(s, r, None, &None) {
+            Some(Fill::Solid(c)) => run.color = Some(c),
+            // A gradient on text is drawn in its first color.
+            Some(Fill::Gradient { stops, .. }) => run.color = stops.first().map(|s| s.1),
+            _ => {}
+        }
+        if let Some(h) = child(d, r, "highlight") {
+            run.highlight = self.palette.of(d, h, None);
+        }
+        if let Some(f) = child(d, r, "latin").and_then(|f| d.plain(f, "typeface")) {
+            run.font = self.font(&f);
+        }
+    }
+
+    fn para_props(&self, s: Src, p: Id, para: &mut Para) {
+        let d = s.doc;
+        if let Some(v) = d.plain(p, "algn") {
+            para.align = v.into_owned();
+        }
+        para.left = num(s, p, "marL").unwrap_or(para.left);
+        para.indent = num(s, p, "indent").unwrap_or(para.indent);
+        for c in d.elements(p) {
+            // Percent of a line, or points as negative numbers.
+            let space = || {
+                let e = d.elements(c).next()?;
+                let v = num(s, e, "val")?;
+                Some(if d.local(e) == "spcPct" { v / 100_000.0 } else { -v / 100.0 })
+            };
+            match d.local(c) {
+                "lnSpc" => para.line = space().unwrap_or(para.line),
+                "spcBef" => para.before = space().unwrap_or(para.before),
+                "spcAft" => para.after = space().unwrap_or(para.after),
+                "buNone" | "buBlip" => para.bullet = Bullet::None,
+                "buChar" => para.bullet = Bullet::Char(d.plain(c, "char").unwrap_or_default().into_owned()),
+                "buAutoNum" => {
+                    let start = num(s, c, "startAt").unwrap_or(1.0) as usize;
+                    para.bullet = Bullet::Number(d.plain(c, "type").unwrap_or_default().into_owned(), start);
+                }
+                "buClr" => para.bullet_color = self.palette.of(d, c, None),
+                "buClrTx" => para.bullet_color = None,
+                "buSzPct" => para.bullet_size = num(s, c, "val").unwrap_or(100_000.0) / 100_000.0,
+                "buSzTx" => para.bullet_size = 1.0,
+                "buFont" => para.bullet_font = d.plain(c, "typeface").map(|f| self.font(&f)),
+                "buFontTx" => para.bullet_font = None,
+                "defRPr" => self.run_props(s, c, &mut para.run),
+                _ => {}
+            }
+        }
+    }
+
+    /// Level `lvl` of a list of styles such as `lstStyle` or `bodyStyle`.
+    fn level(&self, s: Src, list: Option<Id>, lvl: usize, para: &mut Para) {
+        let Some(list) = list else { return };
+        for name in ["defPPr".to_string(), format!("lvl{}pPr", lvl + 1)] {
+            if let Some(p) = child(s.doc, list, &name) {
+                self.para_props(s, p, para);
+            }
+        }
+    }
+
+    fn defaults(&self) -> Para {
+        let run = Run {
+            size: 18.0,
+            bold: false,
+            italic: false,
+            underline: false,
+            strike: false,
+            caps: None,
+            baseline: 0.0,
+            spacing: 0.0,
+            color: None,
+            highlight: None,
+            font: self.font("+mn-lt"),
+        };
+        Para {
+            align: "l".into(),
+            left: 0.0,
+            indent: 0.0,
+            line: 1.0,
+            before: 0.0,
+            after: 0.0,
+            bullet: Bullet::None,
+            bullet_color: None,
+            bullet_size: 1.0,
+            bullet_font: None,
+            run,
+        }
+    }
+
+    fn text_box(&self, s: Src<'a>, line: &[(Src<'a>, Id)], body: Id, rect: [f64; 4], p: &Place, base: Option<Color>) -> String {
+        let bodies: Vec<(Src, Id)> = line.iter().filter_map(|(s, m)| Some((*s, child(s.doc, *m, "txBody")?))).collect();
+        let props: Vec<(Src, Id)> = bodies.iter().filter_map(|(s, b)| Some((*s, child(s.doc, *b, "bodyPr")?))).collect();
+        let get = |n: &str| props.iter().find_map(|(s, b)| s.doc.plain(*b, n));
+        let inset = |n: &str, d: f64| get(n).and_then(|v| v.parse().ok()).unwrap_or(d);
+        let fit = props.iter().find_map(|(s, b)| {
+            s.doc.elements(*b).find(|&c| s.doc.local(c).ends_with("utofit") || s.doc.local(c) == "noAutofit").map(|c| (*s, c))
+        });
+        let (scale, less) = match fit {
+            Some((s, f)) if s.doc.local(f) == "normAutofit" => {
+                (num(s, f, "fontScale").unwrap_or(100_000.0) / 100_000.0, num(s, f, "lnSpcReduction").unwrap_or(0.0) / 100_000.0)
+            }
+            _ => (1.0, 0.0),
+        };
+        let kind = shapes::placeholder(line[0].0.doc, line[0].1).map(|p| p.0);
+        let paragraphs = self.paragraphs(s, body, scale, less, |lvl, para| {
+            // Titles and bodies take their defaults from the master alone; the
+            // rest starts from the ones of the presentation.
+            let style = match kind.as_deref() {
+                Some("title" | "ctrTitle") => Some("titleStyle"),
+                Some("dt" | "ftr" | "sldNum") => Some("otherStyle"),
+                Some(_) => Some("bodyStyle"),
+                None => None,
+            };
+            if matches!(style, None | Some("otherStyle")) {
+                let main = self.main;
+                self.level(main, main.doc.root().and_then(|r| child(main.doc, r, "defaultTextStyle")), lvl, para);
+            }
+            if let (Some(m), Some(style)) = (self.master, style) {
+                self.level(m, m.doc.root().and_then(|r| path(m.doc, r, &["txStyles", style])), lvl, para);
+            }
+            if base.is_some() {
+                para.run.color = base;
+            }
+            for (s, b) in bodies.iter().rev() {
+                self.level(*s, child(s.doc, *b, "lstStyle"), lvl, para);
+            }
+        });
+        if paragraphs.is_empty() {
+            return String::new();
+        }
+        let (mut x, mut y, mut w, mut h) = (rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]);
+        let mut turn = get("rot").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 60_000.0;
+        match get("vert").as_deref() {
+            Some("vert" | "eaVert") => turn += 90.0,
+            Some("vert270") => turn += 270.0,
+            _ => {}
+        }
+        if p.flip_v {
+            turn += 180.0;
+        }
+        if (turn / 90.0).round() as i64 % 2 != 0 {
+            (x, y) = (x + (w - h) / 2.0, y + (h - w) / 2.0);
+            (w, h) = (h, w);
+        }
+        let anchor = match get("anchor").as_deref() {
+            Some("ctr") => "center",
+            Some("b") => "flex-end",
+            _ => "flex-start",
+        };
+        let nowrap = if get("wrap").as_deref() == Some("none") { ";white-space:nowrap;--w:pre" } else { "" };
+        let center = if on_text(get("anchorCtr").as_deref()) { ";align-items:center" } else { "" };
+        let turn = if turn == 0.0 { String::new() } else { format!(";transform:rotate({turn}deg)") };
+        let html =
+            if nowrap.is_empty() { paragraphs } else { paragraphs.replace("class=\"p\" style=\"", "class=\"p\" style=\"white-space:pre;") };
+        let columns = get("numCol").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+        let html = if columns > 1 {
+            let gap = px(inset("spcCol", 0.0));
+            format!("<div style=\"flex:1;min-height:0;column-fill:auto;column-count:{columns};column-gap:{gap}px\">{html}</div>")
+        } else {
+            html
+        };
+        format!(
+            "<div class=\"t\" style=\"left:{}px;top:{}px;width:{}px;height:{}px;padding:{}px {}px {}px {}px;justify-content:{anchor}{center}{turn}\">{html}</div>",
+            px(x), px(y), px(w), px(h),
+            px(inset("tIns", 45_720.0)), px(inset("rIns", 91_440.0)), px(inset("bIns", 45_720.0)), px(inset("lIns", 91_440.0))
+        )
+    }
+
+    fn paragraphs(&self, s: Src, body: Id, scale: f64, less: f64, base: impl Fn(usize, &mut Para)) -> String {
+        let d = s.doc;
+        let mut out = String::new();
+        let mut any = false;
+        let mut counts: Vec<(usize, String, usize)> = Vec::new();
+        for (i, p) in d.elements(body).filter(|&p| d.local(p) == "p").enumerate() {
+            let ppr = child(d, p, "pPr");
+            let lvl = ppr.and_then(|p| num(s, p, "lvl")).unwrap_or(0.0) as usize;
+            let mut para = self.defaults();
+            base(lvl, &mut para);
+            if let Some(ppr) = ppr {
+                self.para_props(s, ppr, &mut para);
+            }
+            let mut spans = String::new();
+            let mut first: Option<Run> = None;
+            for r in d.elements(p) {
+                let text = match d.local(r) {
+                    "r" => child(d, r, "t").map(|t| d.text_of(t).into_owned()).unwrap_or_default(),
+                    "fld" if d.plain(r, "type").is_some_and(|t| t == "slidenum") => self.number.to_string(),
+                    "fld" => child(d, r, "t").map(|t| d.text_of(t).into_owned()).unwrap_or_default(),
+                    "br" => "\n".into(),
+                    _ => continue,
+                };
+                let mut run = para.run.clone();
+                if let Some(rpr) = child(d, r, "rPr") {
+                    self.run_props(s, rpr, &mut run);
+                    if child(d, rpr, "hlinkClick").is_some() {
+                        run.underline = true;
+                        run.color = self.palette.style_link().or(run.color);
+                    }
+                }
+                any |= !text.trim().is_empty();
+                spans.push_str(&format!("<span style=\"{}\">{}</span>", run_css(&run, scale), escape_text(&text)));
+                first.get_or_insert(run);
+            }
+            let empty = first.is_none();
+            let first = first.unwrap_or_else(|| {
+                let mut run = para.run.clone();
+                if let Some(e) = child(d, p, "endParaRPr") {
+                    self.run_props(s, e, &mut run);
+                }
+                run
+            });
+            counts.retain(|c| c.0 < lvl || (c.0 == lvl && matches!(&para.bullet, Bullet::Number(k, _) if *k == c.1)));
+            let mark = match &para.bullet {
+                Bullet::Char(c) => Some(c.clone()),
+                Bullet::Number(kind, start) => {
+                    let n = match counts.iter_mut().find(|c| c.0 == lvl) {
+                        Some(c) => {
+                            c.2 += usize::from(!empty);
+                            c.2
+                        }
+                        None => {
+                            counts.push((lvl, kind.clone(), *start));
+                            *start
+                        }
+                    };
+                    Some(number(kind, n))
+                }
+                Bullet::None => None,
+            };
+            let mut bullet = String::new();
+            if let Some(mark) = mark.filter(|_| !empty) {
+                let mut run = first.clone();
+                run.size *= para.bullet_size;
+                run.color = para.bullet_color.or(run.color);
+                run.underline = false;
+                run.font = para.bullet_font.clone().filter(|_| matches!(para.bullet, Bullet::Char(_))).unwrap_or(run.font);
+                bullet = format!(
+                    "<span class=\"b\" style=\"text-indent:0;min-width:{}px;{}\">{}</span>",
+                    px((-para.indent).max(0.0)),
+                    run_css(&run, scale),
+                    escape_text(&mark)
+                );
+            }
+            let line = if para.line > 0.0 { format!("{:.4}", para.line - less) } else { format!("{:.3}", para.line * 4.0 / 3.0) };
+            let gap = |v: f64| if v >= 0.0 { v * first.size * 1.2 * scale } else { -v * scale } * 4.0 / 3.0;
+            // PowerPoint takes the space of tighter lines from above the text, and
+            // CSS takes half from each side.
+            let shift = if para.line > 0.0 { (para.line - less - 1.0) * 0.6 * first.size * scale * 4.0 / 3.0 } else { 0.0 };
+            let before = if i == 0 { 0.0 } else { gap(para.before) };
+            let align = match para.align.as_str() {
+                "ctr" => "center",
+                "r" => "right",
+                "just" | "dist" => "justify",
+                _ => "left",
+            };
+            out.push_str(&format!(
+                "<div class=\"p\" style=\"position:relative;top:{shift:.2}px;margin:{before:.2}px 0 {:.2}px {}px;text-indent:{}px;text-align:{align};{}\" data-l=\"{line}\">{bullet}{spans}{}</div>",
+                gap(para.after), px(para.left), px(para.indent), run_css(&first, scale), if empty { "\u{200b}" } else { "" }
+            ));
+        }
+        if any {
+            out
+        } else {
+            String::new()
+        }
+    }
+
+    // Tables.
+
+    fn table(&self, s: Src<'a>, tbl: Id) -> String {
+        let d = s.doc;
+        let pr = child(d, tbl, "tblPr");
+        let has = |n: &str| pr.and_then(|p| on(s, p, n)).unwrap_or(false);
+        let style = pr.and_then(|p| child(d, p, "tableStyleId")).map(|i| d.text_of(i).into_owned());
+        let style = self.tables.and_then(|t| {
+            let root = t.doc.root()?;
+            let found = t.doc.elements(root).find(|&e| t.doc.plain(e, "styleId").map(|v| v.into_owned()) == style)?;
+            Some((t, found))
+        });
+        let cols: Vec<f64> = child(d, tbl, "tblGrid").map(|g| d.elements(g).filter_map(|c| num(s, c, "w")).collect()).unwrap_or_default();
+        let rows: Vec<Id> = d.elements(tbl).filter(|&r| d.local(r) == "tr").collect();
+        let mut out = format!("<table style=\"left:0;top:0;width:{}px\"><colgroup>", px(cols.iter().sum()));
+        cols.iter().for_each(|w| out.push_str(&format!("<col style=\"width:{}px\">", px(*w))));
+        out.push_str("</colgroup>");
+        for (ri, &row) in rows.iter().enumerate() {
+            out.push_str(&format!("<tr style=\"height:{}px\">", px(num(s, row, "h").unwrap_or(0.0))));
+            for (ci, tc) in d.elements(row).filter(|&c| d.local(c) == "tc").enumerate() {
+                if on(s, tc, "hMerge") == Some(true) || on(s, tc, "vMerge") == Some(true) {
+                    continue;
+                }
+                let span = |n| num(s, tc, n).unwrap_or(1.0) as usize;
+                let (cs, rs) = (span("gridSpan"), span("rowSpan"));
+                let (top, left) = (ri == 0, ci == 0);
+                let (bottom, right) = (ri + rs >= rows.len(), ci + cs >= cols.len());
+                // From the most specific region of the style to the whole table.
+                let mut regions = Vec::new();
+                let mut want = |cond: bool, name: &'static str| {
+                    if cond {
+                        regions.push(name)
+                    }
+                };
+                want(has("firstRow") && top, "firstRow");
+                want(has("lastRow") && bottom, "lastRow");
+                want(has("firstCol") && left, "firstCol");
+                want(has("lastCol") && right, "lastCol");
+                let band = |i: usize, first: bool| (i - usize::from(first && i > 0)).is_multiple_of(2);
+                want(has("bandRow"), if band(ri, has("firstRow")) { "band1H" } else { "band2H" });
+                want(has("bandCol"), if band(ci, has("firstCol")) { "band1V" } else { "band2V" });
+                want(true, "wholeTbl");
+                let region = |n: &str| style.and_then(|(t, st)| Some((t, child(t.doc, st, n)?)));
+                let tcpr = child(d, tc, "tcPr");
+                let fill = tcpr.and_then(|p| self.fill(s, p, None, &None)).or_else(|| {
+                    regions.iter().find_map(|n| {
+                        let (t, r) = region(n)?;
+                        let st = child(t.doc, r, "tcStyle")?;
+                        match child(t.doc, st, "fillRef") {
+                            Some(f) => self.theme_fill(t, f),
+                            None => self.fill(t, child(t.doc, st, "fill")?, None, &None),
+                        }
+                    })
+                });
+                let mut css = match &fill {
+                    Some(Fill::Solid(c)) => format!("background:{};", c.css()),
+                    Some(Fill::Gradient { stops, angle }) => {
+                        let list: Vec<_> = stops.iter().map(|(p, c)| format!("{} {:.1}%", c.css(), p * 100.0)).collect();
+                        format!("background:linear-gradient({}deg,{});", angle.unwrap_or(0.0) + 90.0, list.join(","))
+                    }
+                    Some(Fill::Image { href, .. }) => format!("background:url({href}) 0 0/100% 100%;"),
+                    _ => String::new(),
+                };
+                for (side, own, edge, name, inside) in [
+                    ("left", "lnL", left, "left", "insideV"),
+                    ("right", "lnR", right, "right", "insideV"),
+                    ("top", "lnT", top, "top", "insideH"),
+                    ("bottom", "lnB", bottom, "bottom", "insideH"),
+                ] {
+                    let mut line = Line::default();
+                    if let Some(ln) = tcpr.and_then(|p| child(d, p, own)) {
+                        self.line(s, ln, None, &mut line);
+                    } else {
+                        let found = regions.iter().find_map(|n| {
+                            let (t, r) = region(n)?;
+                            let borders = path(t.doc, r, &["tcStyle", "tcBdr"])?;
+                            let whole = *n == "wholeTbl";
+                            let b = child(t.doc, borders, if edge || !whole { name } else { inside })?;
+                            Some((t, b))
+                        });
+                        if let Some((t, b)) = found {
+                            if let Some(ln) = child(t.doc, b, "ln") {
+                                self.line(t, ln, None, &mut line);
+                            } else if let Some(c) = child(t.doc, b, "lnRef").and_then(|r| self.palette.of(t.doc, r, None)) {
+                                line.fill = Some(Fill::Solid(c));
+                            }
+                        }
+                    }
+                    if let Some(Fill::Solid(c)) = line.fill {
+                        css.push_str(&format!("border-{side}:{}px solid {};", px(line.width.unwrap_or(12_700.0)), c.css()));
+                    }
+                }
+                let ins = |n: &str, v: f64| px(tcpr.and_then(|p| num(s, p, n)).unwrap_or(v));
+                css.push_str(&format!(
+                    "padding:{}px {}px {}px {}px;",
+                    ins("marT", 45_720.0),
+                    ins("marR", 91_440.0),
+                    ins("marB", 45_720.0),
+                    ins("marL", 91_440.0)
+                ));
+                css.push_str(match tcpr.and_then(|p| d.plain(p, "anchor")).as_deref() {
+                    Some("ctr") => "vertical-align:middle",
+                    Some("b") => "vertical-align:bottom",
+                    _ => "vertical-align:top",
+                });
+                let text = child(d, tc, "txBody").map(|b| {
+                    self.paragraphs(s, b, 1.0, 0.0, |lvl, para| {
+                        let main = self.main;
+                        self.level(main, main.doc.root().and_then(|r| child(main.doc, r, "defaultTextStyle")), lvl, para);
+                        for n in regions.iter().rev() {
+                            let Some((t, st)) = region(n).and_then(|(t, r)| Some((t, child(t.doc, r, "tcTxStyle")?))) else { continue };
+                            para.run.bold = on(t, st, "b").unwrap_or(para.run.bold);
+                            para.run.italic = on(t, st, "i").unwrap_or(para.run.italic);
+                            para.run.color = self.palette.of(t.doc, st, None).or(para.run.color);
+                        }
+                        self.level(s, child(d, b, "lstStyle"), lvl, para);
+                    })
+                });
+                out.push_str(&format!("<td colspan=\"{cs}\" rowspan=\"{rs}\" style=\"{css}\">{}</td>", text.unwrap_or_default()));
+            }
+            out.push_str("</tr>");
+        }
+        out + "</table>"
+    }
+}
+
+fn on_text(v: Option<&str>) -> bool {
+    matches!(v, Some("1" | "true"))
+}
+
+fn run_css(r: &Run, scale: f64) -> String {
+    let small = r.baseline != 0.0;
+    let size = r.size * scale * if small { 2.0 / 3.0 } else { 1.0 } * 4.0 / 3.0;
+    let mut css = format!("font-family:'{}';font-size:{size:.3}px;", r.font.replace(['\'', '"', '<', '&'], ""));
+    css.push_str(if r.bold { "font-weight:700;" } else { "font-weight:400;" });
+    if r.italic {
+        css.push_str("font-style:italic;");
+    }
+    match (r.underline, r.strike) {
+        (true, true) => css.push_str("text-decoration:underline line-through;"),
+        (true, false) => css.push_str("text-decoration:underline;"),
+        (false, true) => css.push_str("text-decoration:line-through;"),
+        _ => {}
+    }
+    match r.caps.as_deref() {
+        Some("all") => css.push_str("text-transform:uppercase;"),
+        Some("small") => css.push_str("font-variant-caps:small-caps;"),
+        _ => {}
+    }
+    if small {
+        css.push_str(&format!("vertical-align:{:.2}px;", r.baseline * r.size * scale * 4.0 / 3.0));
+    }
+    if r.spacing != 0.0 {
+        css.push_str(&format!("letter-spacing:{:.2}px;", r.spacing * 4.0 / 3.0));
+    }
+    if let Some(c) = r.color {
+        css.push_str(&format!("color:{};", c.css()));
+    }
+    if let Some(c) = r.highlight {
+        css.push_str(&format!("background:{};", c.css()));
+    }
+    css
+}
+
+fn number(kind: &str, n: usize) -> String {
+    let letters = || {
+        let c = char::from(b'a' + ((n.max(1) - 1) % 26) as u8);
+        c.to_string().repeat((n.max(1) - 1) / 26 + 1)
+    };
+    let roman = || {
+        let mut n = n;
+        let mut out = String::new();
+        for (v, s) in [(100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")] {
+            while n >= v {
+                out.push_str(s);
+                n -= v;
+            }
+        }
+        out
+    };
+    let text = match kind {
+        k if k.starts_with("alphaLc") => letters(),
+        k if k.starts_with("alphaUc") => letters().to_uppercase(),
+        k if k.starts_with("romanLc") => roman(),
+        k if k.starts_with("romanUc") => roman().to_uppercase(),
+        _ => n.to_string(),
+    };
+    match kind {
+        k if k.ends_with("ParenBoth") => format!("({text})"),
+        k if k.ends_with("ParenR") => format!("{text})"),
+        k if k.ends_with("Period") => format!("{text}."),
+        _ => text,
+    }
+}
