@@ -1613,3 +1613,55 @@ fn unzip_has(name: &str, part: &str) -> bool {
     let path = corpus().into_iter().find(|f| f.file_stem().is_some_and(|n| n.to_string_lossy() == name)).unwrap();
     unzip(&std::fs::read(path).unwrap()).contains_key(part)
 }
+
+/// The `xml` and the `links` of the objects that the model keeps without editing them.
+fn kept(o: &Opened) -> Vec<(String, Value)> {
+    fn look(v: &Value, out: &mut Vec<(String, Value)>) {
+        if let Some(xml) = v.pointer("/attrs/xml").or(v.pointer("/attrs/raw")).and_then(Value::as_str).filter(|x| x.contains("<w:drawing")) {
+            out.push((xml.into(), v.pointer("/attrs/links").cloned().unwrap_or_default()));
+            return;
+        }
+        match v {
+            Value::Object(o) => o.values().for_each(|v| look(v, out)),
+            Value::Array(a) => a.iter().for_each(|v| look(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    look(&serde_json::to_value(&o.1.body).unwrap(), &mut out);
+    out
+}
+
+#[test]
+fn charts_are_drawn_with_their_text() {
+    let o = corpus_file("37");
+    let found = kept(&o);
+    assert_eq!(found.len(), 2);
+    let draw = |prefix: &str| {
+        let session = o.0.objects();
+        found.iter().enumerate().map(|(i, (xml, links))| session.draw(xml, Some(links), &format!("{prefix}{i}")).unwrap()).collect::<Vec<_>>()
+    };
+    let drawn = draw("a");
+    for text in ["Ventas por zona", "Norte", "140", "2025"] {
+        assert!(drawn[0].html.contains(&format!(">{text}</text>")), "{text}");
+    }
+    assert!(drawn.iter().all(|o| o.width > 100.0 && o.height > 100.0 && o.lacks.objects.is_empty()));
+    // The same every time, and nothing in common with the ids of another object.
+    assert_eq!(drawn, draw("a"));
+    let ids = |html: &str| html.split(" id=\"").skip(1).map(|p| p.split('"').next().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(!ids(&drawn[0].html).is_empty());
+    assert!(ids(&drawn[0].html).iter().all(|i| i.starts_with("a0-")));
+}
+
+#[test]
+fn an_object_that_cannot_be_read_is_not_drawn() {
+    let o = corpus_file("37");
+    let session = o.0.objects();
+    let (xml, links) = kept(&o).remove(0);
+    assert!(session.draw(&xml, None, "a").is_none());
+    assert!(session.draw(&xml, Some(&serde_json::json!({})), "a").is_none());
+    assert!(session.draw(&xml[..xml.len() / 2], Some(&links), "a").is_none());
+    assert!(session.draw("", Some(&links), "a").is_none());
+    let lost = xml.replace("cx=\"", "cx=\"-");
+    session.draw(&lost, Some(&links), "a");
+}
