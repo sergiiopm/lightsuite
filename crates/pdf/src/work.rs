@@ -64,9 +64,13 @@ impl Work<'_> {
             match object::open(&bytes, password) {
                 Ok(file) => return Ok((bytes, file)),
                 Err(Error::Damaged(why)) => {
-                    let rescued = Engine::load(self.pdfium)?.open(bytes, password)?.rescue()?;
+                    let rescued = Engine::load(self.pdfium)?.open(bytes.clone(), password)?.rescue()?;
                     let file = object::open(&rescued, password)?;
                     notes.push(format!("the damaged file as it was: PDFium repaired it first ({why})"));
+                    // PDFium follows the last index only, and what an older one said of the file does not come.
+                    if !file.trailer.has(b"Info") && bytes.windows(6).any(|w| w == b"/Info ") {
+                        notes.push("the title, the author and what else the damaged file said of itself".into());
+                    }
                     return Ok((rescued, file));
                 }
                 Err(error) => last = error,

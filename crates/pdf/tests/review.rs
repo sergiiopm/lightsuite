@@ -883,6 +883,42 @@ fn l_a_field_that_is_on_no_page_stays() {
 }
 
 #[test]
+fn l_a_field_goes_with_the_page_that_showed_it() {
+    // Another of its boxes was on no page. What the field says would stay in the file and nobody would see it.
+    let one = pages(
+        2,
+        "/AcroForm<</Fields[20 0 R]>>",
+        |n| if n == 0 { "/Annots[21 0 R]".into() } else { String::new() },
+        vec![
+            text_of(20, "<</FT/Tx/T(seller)/V(Jack)/Kids[21 0 R 22 0 R]>>"),
+            text_of(21, "<</Type/Annot/Subtype/Widget/Parent 20 0 R/Rect[0 0 9 9]>>"),
+            text_of(22, "<</Type/Annot/Subtype/Widget/Parent 20 0 R/Rect[0 0 9 9]>>"),
+        ],
+    );
+    let names = |bytes: &[u8]| pdf::edit::fields(&load(bytes)).into_iter().map(|f| f.name).collect::<Vec<_>>();
+    assert_eq!(names(&only(&one, &[0]).bytes), ["seller"]);
+    assert!(names(&only(&one, &[1]).bytes).is_empty());
+    assert!(!only(&one, &[1]).bytes.windows(4).any(|w| w == b"Jack"));
+}
+
+#[test]
+fn how_a_form_is_written_does_not_reach_another_one() {
+    let form = |more: &str| {
+        let catalog = format!("/AcroForm<</Fields[20 0 R]{more}>>");
+        let field = text_of(20, "<</Type/Annot/Subtype/Widget/FT/Tx/T(one)/Rect[0 0 9 9]>>");
+        pages(1, &catalog, |_| "/Annots[20 0 R]".into(), vec![field])
+    };
+    let (says, silent) = (form("/DA(/Helv 12 Tf 0 g)"), form(""));
+    for (files, first) in [([&says, &silent], true), ([&silent, &says], false)] {
+        let doc = load(&join(&files.map(|f| f as &[u8])).unwrap().bytes);
+        let form = sub(&doc, doc.catalog().unwrap(), b"AcroForm").unwrap().clone();
+        assert!(!form.has(b"DA"));
+        let has: Vec<bool> = array(&doc, &form, b"Fields").iter().map(|f| doc.get_dictionary(f.as_reference().unwrap()).unwrap().has(b"DA")).collect();
+        assert_eq!(has, [first, !first]);
+    }
+}
+
+#[test]
 fn values_of_a_list_can_be_apart() {
     // A place by the number of the page, and a turn, each in an object of its own.
     let bytes = pages(

@@ -533,10 +533,18 @@ impl Fields<'_> {
             return Ok(stays);
         }
         let mut left: Vec<Object> = Vec::with_capacity(kids.len());
-        for kid in kids {
+        for &kid in &kids {
             if self.keep(doc, kid, (sig, value), depth + 1)? {
                 left.push(kid.into());
             }
+        }
+        // With the page of its box a field goes, although another box of it was on no page: it would keep what it says and
+        // nobody would see it.
+        let is_box = |kid: &ObjectId| doc.get_dictionary(*kid).is_ok_and(|d| !d.has(b"T") && !d.has(b"Kids"));
+        let went = |kid: &ObjectId| self.gone.contains(kid) && !self.notes.contains(kid);
+        let unseen = |kid: &ObjectId| !self.gone.contains(kid) && !self.notes.contains(kid);
+        if kids.iter().all(is_box) && kids.iter().any(went) && left.iter().filter_map(|k| k.as_reference().ok()).all(|k| unseen(&k)) {
+            left.clear();
         }
         let any = !left.is_empty();
         if let Some(d) = dict_mut(doc, id) {
@@ -947,8 +955,18 @@ fn merge_form(doc: &mut Document, ours: &mut Dictionary, theirs: &Dictionary, in
         return;
     };
     let mut fields = array(doc, &form, b"Fields").to_vec();
-    let mut taken = Taken { names: fields.iter().filter_map(|f| Some(field_name(doc, f)?.into_bytes())).collect(), last: HashMap::new() };
     let default = other.get(b"DA").ok().cloned();
+    if let (None, Some(own)) = (&default, form.remove(b"DA")) {
+        // How the fields of the first file are written says nothing of those of a file that is silent about it.
+        for field in &fields {
+            if let Some(d) = field.as_reference().ok().and_then(|id| dict_mut(doc, id)) {
+                if !d.has(b"DA") {
+                    d.set("DA", own.clone());
+                }
+            }
+        }
+    }
+    let mut taken = Taken { names: fields.iter().filter_map(|f| Some(field_name(doc, f)?.into_bytes())).collect(), last: HashMap::new() };
     let mut clashes = 0;
     let mut given: HashMap<String, String> = HashMap::new();
     for field in array(doc, &other, b"Fields").to_vec() {
