@@ -12,15 +12,16 @@ Scope: `apps/doclight/src/editor/core/**` and `apps/doclight/tests/editor/**`. N
 
 ## Half done
 
-- `tests/editor/browser/behavior.test.ts` is **not committed**. It runs in headless Chromium. Last run: 17 of 20 pass, including IME composition with and without tracking.
+- `tests/editor/browser/behavior.test.ts` is **not committed**. It runs in headless Chromium. It typechecks. The first run passed 17 of 20 and the second 16 of 20, both including IME composition with and without tracking.
 - `src/editor/core/README.md` is not written.
 
 ## Known failures
 
 1. **Undo after dragging a column border.** The width stays at 240 px instead of going back to 200. Either undo only reverts the grid that `columnWidthPlugin` (`plugins/typing.ts`) appends, or the key press never reaches the editor after the drag. Not diagnosed.
-2. **Editing text in a shape.** The test timed out. It passed an attribute that does not exist (`preset`), which is now removed; it has not run again since.
+2. **Editing text in a shape.** The test times out at 5 s, twice in a row, the second time with valid arguments. Not diagnosed: it may be the click on `.dl-textbox` or the nested editor itself.
 3. **Copy and paste.** The pasted list item shows no label: one `data-num` where two are expected. The test copies the only list item, so check first whether the test's selection and paste position are right, then `clipboard/plugin.ts`. Not diagnosed.
-4. **Latency target not confirmed.** The goal is p95 under 16 ms. See below.
+4. **Undo after typing is unstable.** `writes, splits, joins and undoes` passed in one run and failed in the next, with the same code. The test presses undo four times, and history groups edits by time (500 ms), so the test may depend on speed. Not diagnosed.
+5. **Latency target not confirmed.** The goal is p95 under 16 ms. See below.
 
 ## Latency, 300 pages, 3,401 blocks
 
@@ -55,6 +56,6 @@ Opening took about 0.4 s before the load rose and 0.6 s under it. In a trace of 
 
 ## Next steps
 
-1. Run `npx vitest run tests/editor/browser` in `apps/doclight`, fix failures 1 to 3 and commit the test file.
+1. Run `npx vitest run tests/editor/browser` in `apps/doclight`, fix failures 1 to 4 and commit the test file.
 2. Repeat `latency.ts` in `plain` and `pages` modes with the computer idle, also with the JSON of `60-300-pages-en.docx`. If p95 stays over 16 ms, try the far-block idea with the layout owner.
 3. Write the README, run `npx tsc --noEmit` for the whole app (not run yet), and send the final report.
