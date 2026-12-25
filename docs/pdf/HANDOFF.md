@@ -31,16 +31,15 @@ chosen a mockup **and** Doclight has delivered its beta 3. The beta was delivere
 | Research, engine | `docs/pdf/PDF.md` | done and reviewed. The decision stands: PDFium to read, `lopdf` and our own code to write |
 | Research, tools and sizes | `docs/pdf/TOOLS.md` | done. The first version counts 33 points with Página, 38 with Mesa, 40 with Receta |
 | Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | done. The review found 25 faults, 8 of them high. The agent "PDF: motor, prueba técnica y evidencia" is fixing them |
-| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | done. The agent "PDF: maquetas Página, Mesa y Receta" is making the last 11 corrections of the coordinator |
+| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | done by the agent "PDF: maquetas Página, Mesa y Receta". The coordinator asked for 11 corrections and has checked them in a browser |
 | Names, marks and colors | in `docs/pdf/design/index.html` | done |
-| Independent review | `docs/pdf/REVIEW.md` | engine done. The mockups go next, to the same reviewer, "PDF: revisión independiente" |
+| Independent review | `docs/pdf/REVIEW.md` | engine done. The mockups are in hand, in `docs/pdf/design/REVIEW.md`, same reviewer, "PDF: revisión independiente" |
 
 What is left, in this order:
-1. Check the 11 corrections of the mockups in a real browser, at 1440 and 820 px, light and dark.
-2. The reviewer goes over the mockups. Fix what it finds.
-3. Show the mockups to the owner, in a few lines: which one is recommended and why, where to open them and what has to be
+1. Fix what the reviewer finds in the mockups.
+2. Show the mockups to the owner, in a few lines: which one is recommended and why, where to open them and what has to be
    decided. The recommendation is Página, with the table of Mesa seen when stepping back.
-4. The engine agent answers each fault at the end of `REVIEW.md`. The coordinator checks it and runs the whole judge.
+3. The engine agent answers each fault at the end of `REVIEW.md`. The coordinator checks it and runs the whole judge.
 
 ## Decided, not open
 
