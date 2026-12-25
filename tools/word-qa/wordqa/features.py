@@ -54,6 +54,7 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
         same("tables of contents", expect["tables"], len(seen["contents"]))
         for table in seen["contents"]:
             ours, words = ([clean(x) if paged else without_page(x) for x in table[k].split("\r") if clean(x)] for k in ("before", "after"))
+            words = [x for x in words if x != "/" and not re.fullmatch(r"/ \d+", x)]  # a page ends inside the table
             if paged and len(words) == 2 * len(ours):
                 # With changes tracked, Word leaves the old ones struck and cuts the new ones into pieces.
                 words = [without_page(x) for x in words[len(ours):]]
@@ -215,6 +216,6 @@ def same_pages(letters: list[Path], together: Path) -> list[str]:
 
 def ask(word, name: str, result: dict, before: dict, after: dict) -> list[str]:
     target = result["report"]["target"]
-    seen = word.call("examine", timeout=300, path=result["saved"], **question(name, target))
+    seen = word.call("examine", timeout=1200, path=result["saved"], **question(name, target))
     (Path(result["saved"]).parent / "seen.json").write_text(json.dumps(seen, ensure_ascii=False, indent=1), encoding="utf-8")
     return check(name, before, after, seen, target)

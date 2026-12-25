@@ -1,3 +1,4 @@
+import { openFilterMenu } from "@/hooks/actions/data-actions";
 import type { AppController } from "@/hooks/app-controller";
 
 /** F6 goes round the areas of the window, as in Excel, and Escape goes back to the cells. */
@@ -20,9 +21,22 @@ export function moveArea(controller: AppController, direction: 1 | -1): void {
   controller.focusGrid(true);
 }
 
+function openFilterOfCell(controller: AppController): void {
+  const cell = controller.selection?.active;
+  const range = controller.sheetInfo.get()?.autoFilter?.range;
+  const anchor = cell && controller.session?.grid?.getCellRect(cell);
+  if (!anchor || !range || cell.row !== range.r0 || cell.col < range.c0 || cell.col > range.c1) return;
+  openFilterMenu(controller, cell.col, { x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height });
+}
+
 /** Returns whether the key was for moving between areas. */
 export function areaKey(controller: AppController, event: KeyboardEvent): boolean {
   if (event.defaultPrevented || controller.modalOpen) return false;
+  // As in Excel, on the header of a column with a filter. Elsewhere the browser would scroll the sheet.
+  if (event.key === "ArrowDown" && event.altKey && !event.ctrlKey && (event.target as Element | null)?.closest?.("[data-grid-host]") && !controller.session?.editor?.isEditing()) {
+    openFilterOfCell(controller);
+    return true;
+  }
   if (event.key === "F6" && !event.ctrlKey && !event.altKey) {
     if (!controller.settleEdit("view.areas")) return true;
     moveArea(controller, event.shiftKey ? -1 : 1);

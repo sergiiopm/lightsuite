@@ -217,11 +217,7 @@ export const deleteForward: Command = chainCommands(
 
 export const tab: Command = (state, dispatch, view) => {
   if (isInTable(state)) {
-    return goToNextCell(1)(state, dispatch) || addRow("after")(state, dispatch && ((tr) => {
-      const next = state.apply(tr);
-      goToNextCell(1)(next, (move) => tr.setSelection(TextSelection.create(tr.doc, move.selection.from, move.selection.to)));
-      dispatch(tr.scrollIntoView());
-    }), view);
+    return goToNextCell(1)(state, dispatch) || addRow("after")(state, dispatch, view);
   }
   const paragraphs = selectedParagraphs(state);
   const atStart = state.selection.empty && state.selection.$from.parentOffset === 0;

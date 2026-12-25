@@ -3,6 +3,7 @@ export { Button, IconButton, type ButtonProps, type IconButtonProps } from "./Bu
 export { Dialog, type DialogProps } from "./Dialog";
 export { Caret, Icon } from "./Icon";
 export type { IconName } from "./icons";
+export { keepFocus } from "./focus";
 export { fromKeyboard } from "./input-mode";
 export {
   Menu, MenuItem, MenuLabel, MenuSeparator, Popover, useClosePopover,

@@ -1,0 +1,124 @@
+# Independent review of Doclight 1.0.0-beta.1
+
+25 December 2026. `doclight-beta.exe` of commit 8478b8b (SHA-256 `0127895c…b67730`), run hidden with its own data folder.
+The documents were made by Word 365 for this review and are not in the corpus. Word was the judge.
+"Confirmed" means seen in this exe. Lines are those of e49415b, under `apps/doclight` unless another path is given.
+
+**Verdict: the owner can install it.** No text was lost in a saved file, Word opened every file, and nothing changed where
+nobody had edited. One rule until finding 1 is fixed: do not update a table of contents, nor send a PDF whose
+pages matter, from a document in Aptos, which is Word's own default font. Finish those in Word.
+
+## Serious
+
+### 1. In documents with Aptos, "update fields" writes wrong page numbers in the table of contents, without a warning
+Confirmed. `src/editor/core/styles/fonts.ts` (`fontFamilyCss`), `src/features/insert/fields.ts:81`.
+1. In Word, make a report with the default font, Aptos, about ten pages and a table of contents.
+2. Open it in Doclight, press F9 without editing anything else, save.
+
+Three of 20 entries that were right became wrong: 2.2 from page 3 to 2, 4.3 from 7 to 6, 5.2 from 8 to 7. Aptos is a font that
+Office downloads for itself and Windows does not have (`%LOCALAPPDATA%\Microsoft\FontCache\4\CloudFonts`). Doclight draws the text in
+Arial, so lines and pages break elsewhere. The screen, the status bar and the exported PDF are wrong too, and nothing
+says so. Aptos has been Word's default for new documents since 2024, so this is the common case. The
+font names in the file are kept. The corpus uses Calibri and Cambria, so no test can see it.
+**Fix:** load the fonts of the Office cache when they are there. If a font of the document is missing, name it in a notice, and warn before
+updating page numbers or exporting. Add documents in Aptos to the corpus.
+
+## Important
+
+### 2. Page borders and line numbers are missing on the screen and in the PDF, without a notice
+Confirmed. `crates/docx/src/session.rs:352` (`preserved`). A document with both, exported from Doclight, has neither. The `.docx` keeps
+them. The README says that the app "tells you when it finds something it cannot show".
+**Fix:** count them in `preserved`, with a text that says that they are not shown nor printed. Later, draw them.
+
+### 3. The card of a tracked change covers the text, and what is typed next is lost or goes to another cell
+Confirmed at the default window size, 1180 px. `src/features/review/MarginNotes.tsx:166` and `230`.
+1. Open a contract with a table that has a tracked change of format, and put the cursor in the row "Total".
+2. The card "Cambia el formato" covers the third column. Click where its cell "2.500,00" is, press End and Tab, type "TRAS TAB".
+
+The click falls on the card and the text loses the focus. "TRAS " is lost, and "TAB" goes into the old cell, "ToTABtal". The person sees
+it, and Ctrl+Z undoes it, but figures can end up in the wrong cell. **Fix:** put the card where it does not cover the block that is being
+edited, and keep the focus in the text when the card is clicked outside its buttons.
+
+## Minor
+
+4. **A drop cap made by Word is drawn over the line above**, on the screen and in the PDF. Confirmed. `src/layout/frames.ts`. The file is right.
+5. **After "Insert row below", the cursor stays in the old row**, so what is typed next goes there. Confirmed. `src/editor/core/commands/tables.ts:106`.
+   That Word goes to the new row is from memory, not checked here.
+6. **Pasting a whole document into another one drops its sections**: landscape pages become portrait, and the styles of its contents are duplicated
+   ("TDC 11", "TDC 21"). The text arrives. Confirmed.
+7. **The notice about content controls is not true.** It says that Doclight does not edit them, and the text inside can be edited and is saved well. A
+   watermark is "1 elemento especial", which tells nobody what it is. Confirmed. `src/app/locales/files.es.ts`.
+8. **Nothing in the window says "Beta" or its version**, and it has the icon of the installed Doclight. With both installed it is easy to open the wrong
+   one, and by its README 0.2 loses images, headers and comments when it saves a Word file. From the code, not installed.
+9. **The two READMEs are out of date.** They say pre-beta, not tested as a Windows app, not ready for real work.
+10. **A process killed while saving leaves its temporary file** until the next save of that document after 10 minutes. Confirmed, and reasonable.
+
+## The findings of REVIEW.md
+
+| # | Finding | State | How it was checked here |
+|---|---|---|---|
+| 1 | Merge replaces files | Fixed | `merge.mjs` on this exe |
+| 2 | Merge loses new images | Fixed | `merge.mjs` on this exe, saved and unsaved templates |
+| 3 | Deleted comments and notes stay | Fixed | Own contract: all deleted, and no part of the file has their text |
+| 4 | Superscript after a note | Fixed | Own steps, and the XML |
+| 5 | Page break takes the cover | Fixed | Own steps. Three paragraphs, only the title is Heading 1 |
+| 6 | First letters after Ctrl+N | Fixed | No delay between keys, and five new documents in a row |
+| 7 | Typing deletes a new image | Fixed | Own steps, also with the image selected by a click |
+| 8 | Ctrl+G in Spanish | Fixed | It saves |
+| 9 | `ReplaceFileW` can delete both copies | Fixed by reading | The errors are only simulated in `disk.rs`, whose tests pass |
+| 10 | `leftover.rs` ends a live browser | Fixed | Group `twins` on this exe, and its tests |
+| 11 | A page crash leaves the window dead | Fixed | Group `crash` on this exe, page and browser |
+| 12 | A panic closes the app | Fixed | Group `panic`, on a release build of e49415b with `test-panic` made for this review, not the candidate itself |
+
+Of 13 to 28, these were seen working here: 13, 14, 16, 17, 18, 22, 25 and 26 to 28. The rest were not repeated. The limits accepted there are reasonable for a beta.
+
+## What worked
+
+- **Contract** with ten tracked changes, comments, answers and a multilevel list. Accepting all and rejecting all in Doclight gives the same document as in
+  Word. After suggesting more changes in Doclight, rejecting everything in Word gives back the original.
+- **Report** with contents, notes, four sections, a landscape one and different headers. Editing one header changes only that one. Deleting across a section break,
+  bold on everything and replacing in all the text give what is expected in Word.
+- **Form** with a nested table, merged cells, four content controls, fields, an equation, wrapped images and a text box. Everything else stays as it was. Also as `.dotx` and `.docm`.
+- **Template** with its own styles, borders, line numbers, variables and properties, and a watermark, which is drawn.
+- After undoing everything the document is "saved" again. Only the edited paragraphs change in the XML, and they lose their revision-save ids.
+- **Saving:** read-only, locked by another program, changed outside even just before Ctrl+S, deleted, three documents when closing, six kills during a save of 300 pages
+  (always a whole file). Recovery of three documents, one of them changed on disk meanwhile, which asks before overwriting.
+- **Hostile files:** linked images, remote template, HTML inside, `file:` and unknown links, 3,000 nested tables, 400 MB of zeros, cut and empty files. No request left, nothing
+  hung. The page cannot read, export or open a dialog outside what the person chose.
+
+## Beside Doclight 0.2.6
+
+Read from `windows/hooks.nsh`, `beta.conf.json`, the script Tauri generated and the registry of this PC. The candidate installer itself was not unpacked.
+
+| | Doclight 0.2.6 | Beta |
+|---|---|---|
+| Folder in `%LOCALAPPDATA%` | `Doclight` | `Doclight Beta` |
+| Data | `com.doclight.app` | `com.doclight.beta` |
+| Exe | `doclight.exe` | `doclight-beta.exe` |
+| Own key in `HKCU\Software` | `doclight` | `Doclight Beta` |
+| Types | `Doclight.Docx`, `.Markdown`, `.Txt` | `DoclightBeta.Docx`, `.Markdown`, `.Txt` |
+
+Nothing is shared. The beta only adds itself to "Open with". Today `.docx` opens in Word and `.md` in 0.2.6, and that does not change. Uninstalling removes only its own
+keys, and its data only if the box is ticked. There are no automatic updates, and the final version will not replace the beta, which has to be uninstalled by hand.
+
+## Tests
+
+- `tests/layout/word.test.ts` says "breaks pages where Word does", and only with fonts that Windows has. That is how finding 1 passed. It is also skipped without a word when the engine CLI is not built.
+- `shell.mjs`, "looks for them next to the exe", checks the error when the licenses are missing. Nothing checks that they open when they are there.
+- `shell.mjs`, "opens files dropped on the window", passes if the tab is called "notes.md" or "notes".
+- One run of `cargo test --lib` in `src-tauri` failed with the PC busy, and the next six passed. The name of the test was not kept. It is a test that depends on the time.
+- Everything else passes at e49415b: 721 of the interface, with the one of Word pages run apart, 67 of the engine, 34 of the native side, and `contract`, `proposal`, `merge` and
+  the groups of `shell.mjs` on this exe. `native.mjs`, `messages.mjs` and `start.mjs` were not run.
+
+## Repository
+
+- A personal email address is the author of 51 commits. Decide before publishing the history. It is not in the files.
+- The exe has no local paths. `notices.mjs --check` passes, with 229 components. No incompatible license was found in that list.
+
+## Not checked
+
+- Installing, updating and uninstalling for real, and "Open with".
+- Printing on paper, a full disk, a power cut, network and cloud folders, a screen reader, a real input method.
+- Speed. The PC was busy.
+- Adding to the Windows dictionary, so as not to change the owner's.
+- Antivirus: Windows refused to start a script of this review that wrote files with commands inside. They were replaced by harmless ones, so DDE fields were not tried.

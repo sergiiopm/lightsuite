@@ -1,8 +1,10 @@
 /** Wires the window, the documents and the features once the shell is on the page. */
 import { backend } from "@/app/backend";
 import { acceptDrops, closeAll, keepSnapshots, openLink, openPaths, start, watchFiles } from "@/app/files";
+import { followFonts } from "@/app/fonts";
 import { host, readRegion } from "@/app/host";
 import { getLanguage } from "@/app/i18n";
+import { product, readProduct } from "@/app/product";
 import { documents, setDocumentHooks } from "@/app/session";
 import { followSpelling } from "@/app/spelling";
 import { editNote, editStory } from "@/app/story";
@@ -36,17 +38,22 @@ export async function startApp(): Promise<void> {
   void readRegion();
   watchFiles();
   keepSnapshots();
+  followFonts();
   acceptDrops();
   backend.onOpenFiles((paths) => void openPaths(paths));
   backend.onCloseRequested(closeAll);
   let title = "";
-  documents.subscribe(() => {
+  const showTitle = () => {
     const { list, active } = documents.get();
     const view = list.find((item) => item.key === active);
-    const next = view ? `${view.title} - Doclight` : "Doclight";
+    const { name } = product.get();
+    const next = view ? `${view.title} - ${name}` : name;
     if (next === title) return;
     title = next;
     void backend.setTitle(next);
-  });
+  };
+  documents.subscribe(showTitle);
+  product.subscribe(showTitle);
+  void readProduct();
   await start();
 }

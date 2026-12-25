@@ -1,3 +1,4 @@
+import type { Command } from "@tiptap/pm/state";
 import { TableMap } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import type { NodeJson } from "@/model/document";
@@ -166,6 +167,21 @@ describe("tables", () => {
     editor.undoable(() => editor.run(deleteColumn));
     editor.undoable(() => editor.run(deleteRow));
     expect(editor.table.childCount).toBe(3);
+  });
+
+  it("goes on in the row or the column that it adds, as Word does", () => {
+    const rows = (command: Command, at: string) => {
+      const editor = grid();
+      editor.cursor(at).run(command);
+      editor.type("X");
+      return editor.table.children.map((row) => row.children.map((cell) => cell.textContent).join());
+    };
+    // Measured in Word 365 with the cursor in the cell of the middle.
+    expect(rows(addRow("after"), "e")).toEqual(["a,b,c", "d,e,f", "X,,", "g,h,i"]);
+    expect(rows(addRow("before"), "e")).toEqual(["a,b,c", "X,,", "d,e,f", "g,h,i"]);
+    expect(rows(addColumn("after"), "e")).toEqual(["a,b,X,c", "d,e,,f", "g,h,,i"]);
+    expect(rows(addColumn("before"), "e")).toEqual(["a,X,b,c", "d,,e,f", "g,,h,i"]);
+    expect(rows(tab, "i")).toEqual(["a,b,c", "d,e,f", "g,h,i", "X,,"]);
   });
 
   it("merges, inserts through a merged cell and splits", () => {

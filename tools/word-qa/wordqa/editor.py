@@ -98,7 +98,7 @@ EDITS = {
     "object-copy": Edit("objects", blocks=(1, 2), parts=NOTE[1:] + r"|word/(charts|diagrams|embeddings)/.*", kinds="added ", text="more"),
     "list-level": Edit("objects", parts=r"word/numbering.xml", kinds=r"attribute w:ilvl@|missing w:ind$|added w:numPr"),
     "list-restart": Edit("objects", blocks=None, parts="word/numbering.xml", kinds=r"attribute w:numId@|added w:numPr"),
-    "page-break": Edit("objects", blocks=(1, 2), kinds=SPLIT_RUNS + "added w:(br|p|pPr)$"),
+    "page-break": Edit("objects", blocks=(1, 3), kinds=SPLIT_RUNS + "added w:(br|p|pPr)$"),
     "section-break": Edit("objects", blocks=None, kinds="added w:(p|pPr|sectPr)$|(missing|added) w:(headerReference|footerReference|pgNumType|type)|attribute w:type@|missing w:rPr$"),
 
     "comment-add": Edit("comments", parts=COMMENT, kinds=SPLIT_RUNS + "added w:comment(RangeStart|RangeEnd|Reference)$"),
@@ -144,7 +144,16 @@ EDITS = {
     "app-enter": Edit("app", blocks=(1, 2), kinds=SPLIT_RUNS + r"added w:(p|pPr)$|missing w:(p|ins|del|bookmark\w+|comment\w+)$"),
     "app-row-insert": Edit("app", kinds="added w:tr$", text="grow"),
     "app-setup": Edit("app", blocks=None, kinds=SECTION + "|attribute w:gridCol@"),
+    "app-comment-delete": Edit("app", blocks=None, parts=COMMENT, kinds=SPLIT_RUNS + "missing w:comment(RangeStart|RangeEnd|Reference)$"),
+    "app-note-delete": Edit("app", parts=r"word/(foot|end)notes.xml", kinds=SPLIT_RUNS + "missing w:(footnote|endnote)Reference$|missing w:(rPr|rStyle)$"),
+    "app-text-delete": Edit("app", blocks=None, parts=COMMENT + r"|word/(foot|end)notes.xml", text=None),
+    "app-page-break": Edit("app", blocks=(1, 3), kinds=SPLIT_RUNS + "added w:(br|p|pPr)$|missing w:(p|ins|del|bookmark\\w+|comment\\w+)$"),
+    "app-merge": Edit("app", "merge", blocks=None, text=None),
     "app-toc": Edit("app", blocks=None, parts=r"word/(styles|settings).xml", kinds="added w:|missing w:p$", text="more"),
+
+    # Alone, in a window station whose clipboard is not the user's.
+    "app-copy": Edit("app-copy", blocks=(1, 3), kinds="added ", text="more"),
+    "app-paste": Edit("app-paste", blocks=None, parts=".*", text=None),
 
     "paste-merge": Edit("paste", blocks=None, parts=r"word/(numbering|styles|settings|(foot|end)notes).xml|word/media/.*|" + NEW_PART, text=None),
     "paste-picture": Edit("objects", parts=r"word/media/.*|" + NEW_PART, kinds="added w:(r|drawing)$"),
@@ -239,7 +248,8 @@ def characters(tree: structure.Node) -> list[tuple[str, frozenset]]:
 def without_contents(tree: structure.Node) -> structure.Node:
     """The body without the entries of tables of contents."""
     def is_entry(node: structure.Node) -> bool:
-        return any(structure.short(n.tag) == "w:instrText" and re.match(r"\s*(TOC|PAGEREF _Toc)", n.text) for n in structure._walk(node)) or (
+        tabbed = any(structure.short(n.tag) == "w:tab" for n in structure._walk(node))  # a cross-reference has none
+        return any(structure.short(n.tag) == "w:instrText" and re.match(r"\s*(TOC|PAGEREF _Toc)" if tabbed else r"\s*TOC", n.text) for n in structure._walk(node)) or (
             # The paragraph that only closes the field.
             any(structure.short(n.tag) == "w:fldChar" for n in structure._walk(node)) and not any(structure.short(n.tag) == "w:t" for n in structure._walk(node)))
 
@@ -254,6 +264,35 @@ def texts(tree: structure.Node) -> Counter:
 MARKERS = {f"w:{n}" for n in (
     "bookmarkStart bookmarkEnd commentRangeStart commentRangeEnd commentReference footnoteReference endnoteReference fldChar fldSimple "
     "instrText hyperlink drawing pict object sdt sectPr br sym pPrChange rPrChange tblGridChange tcPrChange").split()} | {"m:oMath"}
+
+
+def orphans(path: Path) -> set[str]:
+    """Comments and notes that no text refers to. Nobody sees them, but whoever gets the file can read them."""
+    parts = structure.read(path)
+    text = b"".join(v for k, v in parts.items() if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml", k)).decode()
+    found = set()
+    for kind in ("comment", "footnote", "endnote"):
+        listed = re.findall(rf"<w:{kind} [^>]*>", parts.get(f"word/{kind}s.xml", b"").decode())
+        used = {re.search(r'w:id="(-?\d+)"', tag)[1] for tag in re.findall(rf"<w:{kind}Reference [^>]*>", text)}
+        for tag in listed:
+            number = re.search(r'w:id="(-?\d+)"', tag)[1]
+            if "w:type=" not in tag and number not in used:
+                found.add(f"LEFT IN THE FILE: {kind} {number}, which was deleted")
+    return found
+
+
+def arrived(source: dict, before: dict, after: dict) -> list[str]:
+    """What Word sees of a document pasted whole into another."""
+    from .features import flat
+    want, got = flat(source["paragraphs"]), Counter(flat(after["paragraphs"]))
+    found = [f"not pasted: {text[:80]!r}" for text in want if not got[text]]
+    for key in ("tables", "footnotes", "endnotes"):
+        if len(after[key]) != len(before[key]) + len(source[key]):
+            found.append(f"{key}: {len(source[key])} in what was copied, {len(after[key]) - len(before[key])} arrived")
+    pictures = [sum(len(x["objects"][k]) for k in ("inline", "floating")) for x in (source, before, after)]
+    if pictures[2] != pictures[0] + pictures[1]:
+        found.append(f"objects: {pictures[0]} in what was copied, {pictures[2] - pictures[1]} arrived")
+    return found
 
 
 def pending_mark(node: structure.Node) -> bool:
@@ -272,7 +311,8 @@ def markers_lost(name: str, before: structure.Node, after: structure.Node) -> li
     # A break leaves the pending change of a paragraph mark on the old mark, as Word does.
     a["w:p change"], b["w:p change"] = (sum(pending_mark(n) for n in structure._walk(t)) for t in (before, after))
     return [f"LOST {tag}: {a[tag]} became {b[tag]}" for tag in sorted(MARKERS | {"w:p change"})
-            if b[tag] < a[tag] and not (name == "comment-delete" and "comment" in tag)]
+            if b[tag] < a[tag] and not (name.endswith("comment-delete") and "comment" in tag)
+            and not (name == "app-note-delete" and tag.endswith("noteReference"))]
 
 
 def text_lost(name: str, before: structure.Node, after: structure.Node, report: dict) -> list[str]:
@@ -321,9 +361,9 @@ def save(folder: Path, original: Path, home: Path, name: str, report: dict) -> d
     problems += [f"editor error: {line[:200]}" for line in dict.fromkeys(report["errors"])]
     try:
         if edit.rule == "merge":
-            merged(folder, original, home, result)
+            (merged_by_app if name == "app-merge" else merged)(folder, original, home, result)
             return result
-        if edit.group == "app":
+        if edit.group.startswith("app"):
             if name == "app-save-as":
                 if structure.read(original) != structure.read(saved):
                     problems.append("saving as another file changed the first one")
@@ -335,6 +375,7 @@ def save(folder: Path, original: Path, home: Path, name: str, report: dict) -> d
             if written < typed:
                 problems.append(f"typed {typed} characters, {written} were saved")
         problems += [f"lint: {line}" for line in structure.lint(saved)]
+        problems += sorted(orphans(saved) - orphans(original))
         a, b = structure.read(original), structure.read(saved)
         if edit.rule == "bytes":
             problems += [f"{part}: rewritten" for part in sorted(a.keys() | b.keys()) if a.get(part) != b.get(part) and part not in STAMPS]
@@ -360,7 +401,7 @@ def save(folder: Path, original: Path, home: Path, name: str, report: dict) -> d
             (out / "pasted.txt").write_text("\n".join(found), encoding="utf-8")
             problems += [f"pasted {line}" for line in found]
             problems += [f"a picture cannot be drawn: {p}" for p in report["target"]["pictures"] if not p["width"]]
-    except (engine.EngineError, OSError, ValueError, KeyError) as error:
+    except (engine.EngineError, OSError, ValueError, KeyError, StopIteration) as error:
         result["saved"] = None
         problems.append(f"NOT SAVED: {error!r}")
     return result
@@ -371,6 +412,21 @@ def write(folder: Path, original: Path, model: Path, saved: Path, media: Path) -
         engine.call(folder, "qa-save", original, model, saved, IMAGE)
     else:
         engine.call(folder, "json2docx", original, model, saved)
+
+
+def merged_by_app(folder: Path, original: Path, home: Path, result: dict) -> None:
+    """The letter, the files and the document the app saved, with the names `merged` gives."""
+    out = home / "app-merge"
+    letters = {path.stem: path for path in (out / "letters").glob("*.docx")}
+    (out / original.name).rename(out / "template.docx")
+    for index, first in enumerate(("Luc", "Owen", "Marc"), 1):
+        shutil.copyfile(next(p for stem, p in letters.items() if stem.startswith(first)), out / f"record-{index}.docx")
+    if len(letters) != 3:
+        result["problems"].append(f"{len(letters)} letters, not 3")
+    for path in (out / "template.docx", *(out / f"record-{n}.docx" for n in (1, 2, 3)), out / "together.docx"):
+        result["problems"] += [f"{path.stem}, lint: {line}" for line in structure.lint(path)] + sorted(f"{path.stem}: {x}" for x in orphans(path) - orphans(original))
+    result["saved"] = str(out / "together.docx")
+    result["problems"] += poorer_sections(original, out / "together.docx")
 
 
 def merged(folder: Path, original: Path, home: Path, result: dict) -> None:
@@ -427,13 +483,17 @@ def look_closer(name: str, exact: bool, before_pdf: Path, pdf: Path, before_xml:
 def same_in_word(label: str, ours: Path, words: Path) -> list[str]:
     changes = structure.diff_flat(words, ours, RENUMBERED | {"w:trackRevisions"}, fields=True)
     # Word adds its "Revision" style to a file that ever had changes.
-    changes = [c for c in changes if c.part != "word/people.xml" and not (c.kind == "added" and c.what == "w:style" and "Revisi" in c.detail)]
+    changes = [c for c in changes if c.part != "word/people.xml" and not (c.what == "w:style" and "Revisi" in c.detail)]
     return [f"{label}: {line}" for line in structure.summarise(changes, 40)]
 
 
 def meaning(name: str, before: dict, after: dict, report: dict) -> list[str]:
     """What the edit was for, as the running Word sees it."""
     a, b, found = before["comments"], after["comments"], []
+    if name == "app-comment-delete" and len(b) >= len(a):
+        found.append(f"{len(a)} comments became {len(b)}")
+    if name == "app-note-delete" and sum(len(after[k]) - len(before[k]) for k in ("footnotes", "endnotes")) != -1:
+        found.append("not exactly one note less")
     if name == "app-setup" and any(s["page"][2] != 1 or s["page"][0] < s["page"][1] for s in after["sections"]):
         found.append(f"not every section is landscape: {[s['page'][:3] for s in after['sections']]}")
     if name.startswith("list-") and not report["before"]:  # Word counts tracked paragraphs in its own way
@@ -487,7 +547,16 @@ def prepare(folder: Path, files: list[Path], group: str) -> dict[str, tuple[Path
     if out.exists():
         shutil.rmtree(out)
     homes = {}
-    if group == "app":
+    if group == "app-paste":
+        host = corpus_files([PASTE_HOST])[0]
+        homes = {f.stem: (host, out / f.stem) for f in files if (FIXTURES / f"{f.stem}.html").exists()}
+        for stem, (_, home) in homes.items():
+            home.mkdir(parents=True)
+            (home / "source.txt").write_text(str(host), encoding="utf-8")
+            shutil.copyfile(FIXTURES / f"{stem}.html", home / "clip.html")
+            (home / "clip.rtf").write_bytes(gzip.decompress((FIXTURES / f"{stem}.rtf.gz").read_bytes()))
+        return homes
+    if group.startswith("app"):
         for path in files:
             (out / path.stem).mkdir(parents=True)
             (out / path.stem / "source.txt").write_text(str(path), encoding="utf-8")
@@ -540,7 +609,7 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
     started = time.monotonic()
     try:
         homes = prepare(folder, files, group)
-        browser("app" if group == "app" else "corpus", OUT / group, 60 + 40 * len(homes), tuple(edits))
+        browser("app" if group.startswith("app") else "corpus", OUT / group, 60 + 40 * len(homes), tuple(edits))
     except (engine.EngineError, subprocess.TimeoutExpired) as error:
         print(f"cannot run: {error}")
         return 2
@@ -553,9 +622,9 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
             before = len(re.findall(rb"<w:(?:ins|del|rPrChange|pPrChange|moveFrom|moveTo) ", structure.read(original)[DOCUMENT]))
             for name in edits:
                 report = reports[name] | {"before": before}
-                if group == "app" and "revisions" not in report:
+                if group.startswith("app") and "revisions" not in report:
                     report["tracking"] = b"<w:trackRevisions" in structure.read(original).get("word/settings.xml", b"")
-                if (home / f"{name}.json").exists() or group == "app" and report["target"] is not None:
+                if (home / f"{name}.json").exists() or group.startswith("app") and report["target"] is not None:
                     jobs[stem, name] = processes.submit(save, folder, original, home, name, report)
                 elif report["errors"]:
                     results[stem][name] = {"problems": [f"editor error: {e[:200]}" for e in report["errors"]], "groups": [], "word": []}
@@ -581,7 +650,7 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
                 return
             out = Path(result["saved"]).parent
             pdf, xml = out / "saved.pdf", out / "saved.xml"
-            if name == "merge":
+            if name in ("merge", "app-merge"):
                 ask_about_merge(word, result, out)
                 return
             exact = result["exact"] or EDITS[name].rule == "bytes"
@@ -591,6 +660,9 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
                 after = word.call("snapshot", timeout=600, path=result["saved"], pdf=str(pdf) if exact else None, xml=str(xml))
                 (out / "word.json").write_text(json.dumps(after, ensure_ascii=False, indent=1), encoding="utf-8")
                 result["word"] = compare_snapshots(before, after) if exact else meaning(name, before, after, result["report"])
+                if name == "app-paste":
+                    source, _, _ = original_snapshot(word, corpus_files([out.parent.name[:2]])[0])
+                    result["word"] = [x for x in result["word"] if "revisions" not in x] + arrived(source, before, after)
                 if EDITS[name].group == "features" or name == "app-toc":
                     result["word"] += features.ask(word, name, result, before, after)
                 closer.append((result, processes.submit(look_closer, name, exact, before_pdf, pdf, before_xml, xml, out / "pages")))

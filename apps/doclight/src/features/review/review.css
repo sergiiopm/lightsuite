@@ -33,7 +33,7 @@
 .fx-note .fx-note-actions button { height: 26px; padding: 0 7px; }
 .fx-note .fx-note-actions button:disabled { opacity: .45; cursor: default; }
 .fx-note button:active:not(:disabled) { background: var(--press); color: var(--ink); }
-.fx-margin button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+:is(.fx-margin, .fx-dock) button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .fx-composer { margin: 5px 0 2px; }
 .fx-composer textarea { resize: none; field-sizing: content; max-height: 220px; }
 .fx-composer .fx-note-actions { margin-top: 4px; }
@@ -44,9 +44,11 @@
 .fx-marker::before { content: ""; position: absolute; left: 6px; top: 2px; width: 3px; height: 17px; background: var(--ink-3); }
 .fx-marker[data-kind="comment"]::before { width: 11px; height: 9px; top: 6px; }
 .fx-marker[data-active]::before { background: var(--ink); }
-[data-narrow] .fx-note {
-  left: auto; right: 24px; width: 262px; padding: 12px 14px 8px; border: 0; border-radius: 9px; background: var(--pop); box-shadow: var(--pop-shadow);
+.fx-dock {
+  flex: none; display: flex; justify-content: center; max-height: 45%; overflow: auto; scrollbar-width: thin; padding: 9px 24px; border-top: 1px solid var(--hair);
+  background: var(--chrome); color: var(--ink); font: 500 13px/1.45 var(--ui);
 }
+.fx-dock .fx-note { position: relative; inset: auto; width: min(620px, 100%); }
 @media (hover: hover) and (pointer: fine) {
   .fx-note button:hover:not(:disabled) { background: var(--press); color: var(--ink); }
   .fx-marker:hover::before { background: var(--ink); }

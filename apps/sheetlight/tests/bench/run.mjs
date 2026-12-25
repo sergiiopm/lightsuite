@@ -43,7 +43,7 @@ function build() {
   if (spawnSync("npm run build", { cwd: root, stdio: ["ignore", "ignore", "inherit"], shell: true }).status !== 0) throw new Error("the frontend does not build");
   const config = {
     identifier: "com.sheetlight.bench",
-    app: { windows: [{ label: "main", title: "Sheetlight bench", width: 1280, height: 860, x: -4000, y: 100, focus: false, skipTaskbar: true }] },
+    app: { windows: [{ label: "main", title: "Sheetlight bench", width: 1280, height: 860, x: -4000, y: 100, focus: false, skipTaskbar: true, decorations: false, shadow: true }] },
   };
   const out = spawnSync(
     "cargo",

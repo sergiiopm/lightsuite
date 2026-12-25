@@ -353,7 +353,7 @@ async function licenses() {
   const { start } = at;
   const failed = await run("licenses", {
     async "looks for them next to the exe, and says if they are not there"(t) {
-      await t.page.keyboard.press("Control+Comma");
+      await t.command(await t.page.evaluate(() => (document.documentElement.lang === "es" ? "Ajustes" : "Settings")));
       const dialog = t.page.locator("dialog[open]");
       await dialog.getByRole("button", { name: /Licencias de terceros|Third-party licenses/ }).click();
       await t.page.locator(".notice", { hasText: /No se encuentra|can't be found/ }).waitFor();

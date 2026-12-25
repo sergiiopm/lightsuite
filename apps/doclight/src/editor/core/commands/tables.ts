@@ -103,6 +103,7 @@ export function columnWidths(table: PmNode): number[] {
   });
 }
 
+/** The cursor goes to the first new cell, where Word writes what comes next. Word also marks the rest of the row or column. */
 export function addRow(side: "before" | "after"): Command {
   return inTable((_state, tr, rect) => {
     const { map, table, tableStart } = rect;
@@ -129,7 +130,9 @@ export function addRow(side: "before" | "after"): Command {
     const attrs = settleProperties(source, true) as TableRowAttrs;
     const { breaks, ...around } = sharedControls(table.maybeChild(row - 1), table.maybeChild(row));
     if (breaks) tr.setMeta(BREAKS_LOCK, true);
-    tr.insert(tr.mapping.map(rowPos), source.type.create({ ...attrs, ...around, header: row === 0 ? attrs.header : null, change: null }, cells));
+    const at = tr.mapping.map(rowPos);
+    tr.insert(at, source.type.create({ ...attrs, ...around, header: row === 0 ? attrs.header : null, change: null }, cells));
+    cursorNear(tr, at + 3).scrollIntoView();
     return true;
   });
 }
@@ -142,6 +145,7 @@ export function addColumn(side: "before" | "after"): Command {
     const widths = columnWidths(table);
     const total = widths.reduce((sum, width) => sum + width, 0);
     const width = widths[model];
+    let first = -1;
     for (let row = 0; row < map.height; row += 1) {
       const index = row * map.width + col;
       const spansBoundary = col > 0 && col < map.width && map.map[index - 1] === map.map[index];
@@ -157,6 +161,7 @@ export function addColumn(side: "before" | "after"): Command {
         const $at = tr.doc.resolve(tr.mapping.map(tableStart + at));
         const { breaks, ...around } = sharedControls($at.nodeBefore, $at.nodeAfter);
         if (breaks) tr.setMeta(BREAKS_LOCK, true);
+        if (first < 0) first = $at.pos;
         tr.insert($at.pos, emptyCopy(cell, { ...around, colspan: 1, colwidth: null, width }));
         row += cell.attrs.rowspan - 1;
       }
@@ -165,6 +170,7 @@ export function addColumn(side: "before" | "after"): Command {
     const next = [...widths.slice(0, col), width, ...widths.slice(col)];
     const scale = total / (total + width);
     applyWidths(tr, tr.mapping.map(tableStart - 1, -1), next.map((value) => Math.round(value * scale)));
+    if (first >= 0) cursorNear(tr, first + 2).scrollIntoView();
     return true;
   });
 }

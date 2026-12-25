@@ -9,6 +9,10 @@ pub mod csv_store;
 #[doc(hidden)]
 pub mod engine;
 mod files;
+// The one of Doclight, until the suite shares its window (docs/sheetlight/DESIGN.md).
+#[cfg(windows)]
+#[path = "../../../doclight/src-tauri/src/snap.rs"]
+mod snap;
 #[allow(dead_code)]
 #[doc(hidden)]
 pub mod xlsx_package;
@@ -55,6 +59,23 @@ fn take_launch_paths(state: tauri::State<LaunchState>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Where the interface draws the maximize button, or nothing while it is covered.
+#[cfg(windows)]
+#[tauri::command]
+fn window_maximize_button(area: Option<snap::Area>, app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    let Some(area) = area else {
+        snap::remove();
+        return Ok(());
+    };
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    snap::set(&app, hwnd, scale, area).map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn window_maximize_button() {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -77,7 +98,17 @@ pub fn run() {
             app.manage(engine::commands::start_engine(app.handle().clone()));
             Ok(())
         })
+        .on_window_event(|_window, _event| {
+            #[cfg(windows)]
+            match _event {
+                tauri::WindowEvent::Resized(_) => snap::place(None),
+                tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } => snap::place(Some(*scale_factor)),
+                tauri::WindowEvent::Destroyed => snap::remove(),
+                _ => {}
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            window_maximize_button,
             files::read_file_bytes,
             files::write_file_bytes,
             take_launch_paths,

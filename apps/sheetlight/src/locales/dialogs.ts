@@ -123,7 +123,6 @@ const texts = {
   horizontal: ["Horizontal", "Horizontal"],
   vertical: ["Vertical", "Vertical"],
   indent: ["Sangría", "Indent"],
-  textControl: ["Control del texto", "Text control"],
   wrap: ["Ajustar texto", "Wrap text"],
   shrink: ["Reducir hasta ajustar", "Shrink to fit"],
   merge: ["Combinar celdas", "Merge cells"],

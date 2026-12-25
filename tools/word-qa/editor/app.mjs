@@ -7,7 +7,10 @@ import path from "node:path";
 import { place, tauri, until } from "../../../apps/doclight/src-tauri/tests/app/harness.mjs";
 
 const [folder, ...wanted] = process.argv.slice(2);
+if (wanted.includes("app-copy") && wanted.length > 1) throw new Error("app-copy goes alone, because it needs a clipboard of its own");
 const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, "target/debug/doclight.exe");
+/** The same records as features.ts. */
+const LIST = 'Full name,Amount,Extra\nLucía Ferrer,"1,234.50",one\nOwen Tate,20.00,\nMarc & Soler <SL>,,three\n';
 const MARK = "\ue000";
 const VIEW = ".scroll:not(.is-hidden)";
 
@@ -46,6 +49,21 @@ const click = async (t, where, count = 1, skip = 0) => {
   await t.page.waitForTimeout(120);  // the scroll may lay out more pages
   const at = await find(t.page, where, skip);
   if (at) await t.page.mouse.click(at.x + 0.5, at.y, { clickCount: count });
+  return at;
+};
+/** Clicks on the first `selector` of the text, at a part of its width. */
+const inside = async (t, selector, part) => {
+  const place = () => t.page.evaluate(([view, wanted, share]) => {
+    const node = document.querySelector(`${view} .dl-stage > .ProseMirror ${wanted}`);
+    if (!node) return null;
+    node.scrollIntoView({ block: "center" });
+    const box = node.getClientRects()[0];
+    return { x: box.left + box.width * share, y: box.top + box.height / 2, text: node.textContent };
+  }, [VIEW, selector, part]);
+  await place();
+  await t.page.waitForTimeout(120);
+  const at = await place();
+  if (at) await t.page.mouse.click(at.x, at.y);
   return at;
 };
 const type = async (t, where) => {
@@ -122,6 +140,7 @@ const EDITS = {
   },
   "row-insert": async (t) => {
     const at = await click(t, "cell");
+    await t.page.waitForTimeout(500);  // with 300 pages the commands take a moment to see the table
     if (at) await command(t, "row below");
     return at;
   },
@@ -133,6 +152,36 @@ const EDITS = {
     await box.locator("select").filter({ has: t.page.locator("option", { hasText: "Whole document" }) }).selectOption({ label: "Whole document" });
     await accept(t, box);
     return {};
+  },
+  "comment-delete": async (t) => {
+    const at = await inside(t, ".dl-comment", 0.5);
+    if (at) await command(t, "delete comment");
+    return at;
+  },
+  /** A whole paragraph with a comment or a note, deleted with the keyboard: what hung from it goes too. */
+  "text-delete": async (t) => {
+    const at = await inside(t, "p:has(.dl-comment, .dl-note-ref)", 0.3);
+    if (!at) return null;
+    await t.page.keyboard.press("Home");
+    await t.page.mouse.click(at.x, at.y, { clickCount: 3 });
+    await t.page.keyboard.press("Delete");
+    return at;
+  },
+  "note-delete": async (t) => {
+    const refs = t.page.locator(`${VIEW} .dl-stage > .ProseMirror .dl-note-ref`);
+    const before = await refs.count();
+    const at = await inside(t, ".dl-note-ref", 2);
+    // The mark is tiny: the caret goes right after it, as the arrow keys would.
+    if (at) await t.page.evaluate((view) => {
+      const range = document.createRange();
+      range.setStartAfter(document.querySelector(`${view} .dl-stage > .ProseMirror .dl-note-ref`));
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }, VIEW);
+    await t.page.waitForTimeout(50);
+    for (let press = 0; at && press < 2 && (await refs.count()) === before; press += 1) await t.page.keyboard.press("Backspace");
+    if (at && (await refs.count()) !== before - 1) throw new Error("the note was not deleted");
+    return at;
   },
   toc: async (t) => {
     if (!(await click(t, "body"))) return null;
@@ -146,6 +195,74 @@ const EDITS = {
     await accept(t, box);
     await t.page.waitForTimeout(700);  // the numbers settle once the pages do
     return { expect: { tables: 1 } };
+  },
+  "page-break": async (t) => {
+    const at = await click(t, "body");
+    if (at) await t.page.keyboard.press("Control+Enter");
+    return at;
+  },
+  /** Ctrl+C and Ctrl+V, in a clipboard that is not the user's. */
+  copy: async (t) => {
+    const at = await click(t, "body", 3);
+    if (!at) return null;
+    await t.page.keyboard.press("Control+c");
+    await t.page.waitForTimeout(100);
+    await t.page.keyboard.press("ArrowRight");
+    await t.page.keyboard.press("End");
+    await t.page.keyboard.press("Enter");
+    await t.page.keyboard.press("Control+v");
+    await t.page.waitForTimeout(200);
+    return at;
+  },
+  /** What Word puts in the clipboard, given to the app as the browser gives it. */
+  paste: async (t, file, where) => {
+    const at = await click(t, "body");
+    await t.page.keyboard.press("End");
+    await t.page.keyboard.press("Enter");
+    const html = await fs.readFile(path.join(where, "clip.html"), "utf8");
+    const rtf = await fs.readFile(path.join(where, "clip.rtf"), "latin1");
+    await t.page.evaluate(([view, text, rich]) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/html", text);
+      clipboardData.setData("text/rtf", rich);
+      document.querySelector(`${view} .dl-stage > .ProseMirror`).dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, [VIEW, html, rtf]);
+    await t.page.waitForTimeout(1500);  // the pictures arrive one by one
+    return at;
+  },
+  /** Fields from the panel, then both results. */
+  merge: async (t, file) => {
+    const folder = path.dirname(file);
+    if (!(await click(t, "body"))) return null;
+    await command(t, "mail merge");
+    await t.page.locator(".fx-stack input[type=file]").setInputFiles({ name: "list.csv", mimeType: "text/csv", buffer: Buffer.from(LIST) });
+    await t.page.getByText("3 rows").waitFor();
+    await click(t, "body");
+    await t.page.keyboard.press("End");
+    for (const column of ["Full name", "Amount", "Extra"]) {
+      await t.page.keyboard.type(" ");
+      await t.page.locator(".fx-fields button", { hasText: column }).click();
+    }
+    await t.page.keyboard.press("Control+s");
+    await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "the letter was not saved");
+    await t.page.getByLabel("Result").selectOption("many");
+    const letters = path.join(folder, "letters");
+    await fs.mkdir(letters);
+    await t.page.getByRole("button", { name: "Save files" }).click();
+    await until(async () => (await t.ask(`answer ${letters}`)) === "ok", "no folder dialog");
+    await t.page.getByText("3 files saved").waitFor({ timeout: 120_000 });
+    await t.page.getByLabel("Result").selectOption("one");
+    await t.page.getByRole("button", { name: "Create document" }).click();
+    await patient(async () => /merged/.test(await t.page.locator(".tab[aria-selected=true] .tab-name").textContent()), "no merged document");
+    await t.page.waitForTimeout(500);
+    await t.page.keyboard.press("Control+s");
+    const together = path.join(folder, "together.docx");
+    await until(async () => (await t.ask(`answer ${together}`)) === "ok", "no file dialog");
+    await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "the merged document was not saved");
+    await t.page.keyboard.press("Control+w");
+    await until(async () => (await t.page.locator(".tab[aria-selected=true] .tab-name").textContent()) === path.basename(file, ".docx"), "the merged document did not close");
+    await t.page.locator(".fx-stack").waitFor({ timeout: 2000 }).catch(() => {});
+    return {};
   },
   "save-as": async (t, file) => {
     if (!(await type(t, "body"))) return null;
@@ -172,7 +289,7 @@ async function work() {
   const mine = await place(exe);
   let t;
   const begin = async () => {
-    t = await mine.start();
+    t = await mine.start([], wanted.includes("app-copy") ? { DOCLIGHT_OWN_CLIPBOARD: "1" } : {});
     t.page.setDefaultTimeout(8000);
     await t.page.waitForSelector(`${VIEW} .dl-sheet`, { timeout: 30000 });
     if ((await t.page.evaluate(() => localStorage.getItem("doclight.language"))) === "en") return;
@@ -199,8 +316,8 @@ async function work() {
         await t.ask(`run ${path.resolve(file)}`);
         await until(async () => (await t.page.locator(".tab[aria-selected=true] .tab-name").textContent()) === name, "the file did not open");
         await t.page.locator(`${VIEW} .dl-stage > .ProseMirror > *`).first().waitFor();
-        const target = await EDITS[edit.replace("app-", "")](t, file);
-        if (target && !edit.endsWith("save-as")) {
+        const target = await EDITS[edit.replace("app-", "")](t, file, where);
+        if (target && !edit.endsWith("save-as") && !edit.endsWith("merge")) {
           await t.page.keyboard.press("Control+s");
           await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "it was not saved");
           await t.page.waitForTimeout(150);
