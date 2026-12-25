@@ -92,7 +92,7 @@ pub fn stop_without_webview(detail: &str) -> ! {
     std::process::exit(1)
 }
 
-fn with_com<T>(run: impl FnOnce() -> T) -> T {
+pub fn with_com<T>(run: impl FnOnce() -> T) -> T {
     let ready = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
     let result = run();
     if ready {

@@ -40,6 +40,8 @@ export interface BrowserControls {
   dialogs: (string | string[] | null)[];
   /** Commands the interface called, for example "minimize" or "openExternal https://…". */
   log: string[];
+  /** Words that `checkWord` does not know, with their suggestions. */
+  misspelled: Map<string, string[]>;
   failNext(method: keyof Backend, code: ErrorCode): void;
   /** As if the files were opened from Explorer. */
   openFiles(paths: string[]): void;
@@ -160,6 +162,13 @@ const methods: Backend = {
     if (!options?.asTemplate) remember(path);
     return file;
   },
+  reload: async (id) => {
+    const { path } = entry(id);
+    if (!path) throw new BackendError("notFound");
+    const file = await read(path, path);
+    await methods.close(id);
+    return file;
+  },
   newDocx: () => fixtureDocx("blank", null),
   newText: async (format) => ({ ...register(null, format), format, text: "", encoding: "utf-8", eol: "crlf" }),
   saveDocx: async (id, path, content) => store(id, path, content),
@@ -236,6 +245,8 @@ const methods: Backend = {
   discardRecovery: async (key) => void snapshots.delete(key),
 
   installedFonts: async () => ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Georgia", "Segoe UI", "Times New Roman", "Verdana"],
+  checkWord: async (word) => (controls.misspelled.has(word) ? { suggestions: controls.misspelled.get(word)! } : null),
+  addToDictionary: async (word) => void controls.misspelled.delete(word),
   openExternal: async (url) => {
     if (!/^(https?:|mailto:|tel:)/i.test(url)) throw new BackendError("blockedLink", url);
   },
@@ -283,6 +294,7 @@ const controls: BrowserControls = {
   files,
   dialogs,
   log,
+  misspelled: new Map(),
   failNext: (method, code) => void failures.set(method, code),
   openFiles: opening.emit,
   changeOnDisk: changes.emit,

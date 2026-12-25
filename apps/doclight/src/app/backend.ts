@@ -117,6 +117,12 @@ export interface Backend {
   // Documents
   /** `asTemplate` opens a copy with no path. Rejects with `alreadyOpen` and its `documentId` if a tab has it. */
   open(path: string, options?: { asTemplate?: boolean }): Promise<OpenedFile>;
+  /**
+   * Reads the file again, for one that another program changed. The result has another
+   * `id` and replaces the document, whose unsaved changes are lost. If it rejects, the
+   * document stays open as it was.
+   */
+  reload(id: string): Promise<OpenedFile>;
   newDocx(): Promise<DocxFile>;
   newText(format: "md" | "txt"): Promise<TextFile>;
   /** Saves and makes `path` the document's file. The ids in `body` and `parts` stay valid. */
@@ -160,10 +166,18 @@ export interface Backend {
   // System
   /** Font family names, sorted. */
   installedFonts(): Promise<string[]>;
+  /**
+   * Null if the word is well written, otherwise up to five suggestions, the best first.
+   * `language` is the tag of the text ("es-ES"); without it, or if Windows cannot check
+   * it, the language of the user. Takes a few milliseconds.
+   */
+  checkWord(word: string, language?: string): Promise<{ suggestions: string[] } | null>;
+  /** Adds the word to the dictionary of the user, which other programs share. */
+  addToDictionary(word: string, language?: string): Promise<void>;
   /** Opens http, https, mailto and tel links outside the app. Others reject with `blockedLink`. */
   openExternal(url: string): Promise<void>;
   showInFolder(path: string): Promise<void>;
-  /** Opens the print dialog for the page as `@media print` leaves it. */
+  /** Opens the print dialog for the page as `@media print` leaves it. Ends when the dialog closes. */
   print(): Promise<void>;
   /** Writes the page as `@media print` leaves it. Paper size and margins come from CSS `@page`. */
   exportPdf(path: string): Promise<SavedFile>;

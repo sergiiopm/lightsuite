@@ -1,32 +1,24 @@
 /**
- * Drives the real app, with its own WebView2 and data folder, on a hidden desktop.
+ * The calls of `backend.ts` against the real native side, on a page made for the test.
  *
- *   node src-tauri/tests/app/run.mjs            from apps/doclight
- *   node src-tauri/tests/app/run.mjs --built    skips building
+ *   node src-tauri/tests/app/native.mjs            from apps/doclight
+ *   node src-tauri/tests/app/native.mjs --built    skips building
  */
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { cp, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
 import { build } from "vite";
+import { alive, corpus, place, run, tauri, until } from "./harness.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const tauri = path.resolve(here, "../..");
 const app = path.resolve(tauri, "..");
-const corpus = path.resolve(app, "../../tests/docx-corpus/files");
 const page = path.join(tauri, "target/test-page");
 const exe = path.join(tauri, "target/debug/doclight.exe");
 
 if (!process.argv.includes("--built")) {
   await build({
     configFile: false,
-    root: path.join(here, "page"),
+    root: path.join(tauri, "tests/app/page"),
     logLevel: "error",
     resolve: { alias: { "@": path.join(app, "src") } },
     build: { outDir: page, emptyOutDir: true, target: "esnext" },
@@ -38,86 +30,31 @@ if (!process.argv.includes("--built")) {
   execFileSync("cargo", ["build", "--quiet", "--example", "hidden"], { cwd: tauri, stdio: "inherit" });
 }
 
-const folder = await mkdtemp(path.join(tmpdir(), "doclight-app-"));
-const data = path.join(folder, "data");
-await mkdir(data);
-const file = (name) => path.join(folder, name);
+const { data, file, start: launch, clean } = await place(exe);
 await cp(path.join(corpus, "51-proposal-en.docx"), file("Propuesta año.docx"));
 await cp(path.join(corpus, "60-300-pages-en.docx"), file("long.docx"));
 await writeFile(file("notes.md"), "# Notes\r\n\r\n![](image.png)\r\n");
 await cp(path.join(tauri, "fixtures/media/51-proposal-en/image1.png"), file("image.png"));
 
-const freePort = async () => {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-};
-
 async function start(...files) {
-  const port = await freePort();
-  const env = { ...process.env, DOCLIGHT_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` };
-  const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [exe, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
-  const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
-  const pid = Number((await lines.next()).value.split(" ")[1]);
-  const ask = async (line) => {
-    host.stdin.write(`${line}\n`);
-    return (await lines.next()).value;
-  };
-  const exited = once(host, "exit");
-  let browser;
-  for (let i = 0; !browser; i++) {
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null);
-    if (!browser && i > 60) {
-      host.stdin.end();
-      assert.fail("the app did not start");
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  const view = browser.contexts()[0].pages()[0];
-  await view.waitForFunction(() => "native" in window);
-  /** Runs `body(backend, ...args)` in the page; errors come back as `{code}`. */
-  const call = (body, ...args) =>
-    view.evaluate(
-      async ([source, args]) => {
-        // The policy forbids eval, so the call is a method name with its arguments.
-        const run = window.native.backend[source];
+  const app = await launch(files);
+  await app.page.waitForFunction(() => "native" in window);
+  /** Calls the backend in the page; errors come back as `{code}`. */
+  const call = (name, ...args) =>
+    app.page.evaluate(
+      async ([name, args]) => {
         try {
-          return await run(...args);
+          return await window.native.backend[name](...args);
         } catch (error) {
           return { code: error.code, detail: error.message, documentId: error.documentId };
         }
       },
-      [body, args],
+      [name, args],
     );
-  const events = () => view.evaluate(() => window.native.events);
-  const stop = async () => {
-    host.stdin.end();
-    await exited;
-    await browser.close().catch(() => {});
-    // A browser that is still ending would refuse the next one, whose port is another.
-    await until(() => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false), "WebView2 did not end");
-  };
-  return { host, pid, ask, view, call, events, stop, browser };
+  return { ...app, view: app.page, call, events: () => app.page.evaluate(() => window.native.events) };
 }
-const until = async (check, message) => {
-  for (let i = 0; i < 100; i++) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  assert.fail(message);
-};
 const has = (events, event) => events.some((e) => JSON.stringify(e) === JSON.stringify(event));
-const alive = (pid) => {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-};
 
-let running;
 const tests = {
   async "opens, shows images and saves"(t) {
     const path1 = file("Propuesta año.docx");
@@ -165,6 +102,11 @@ const tests = {
     );
     assert.deepEqual([added.id, added.mime], ["word/media/image1.png", "image/png"]);
     assert((await t.call("installedFonts")).includes("Arial"));
+    // Never adds a word: the dictionary is the user's.
+    assert.equal(await t.call("checkWord", "world", "en-US"), null);
+    const wrong = await t.call("checkWord", "wrold", "en-US");
+    assert(wrong === null || wrong.suggestions.length > 0);
+    console.log("  suggestions:", wrong);
     assert.equal((await t.call("openExternal", "file:///C:/x.exe")).code, "blockedLink");
     // Playwright would send the bytes, without the file that has them.
     const devtools = await t.view.context().newCDPSession(t.view);
@@ -230,13 +172,14 @@ const tests = {
     doc.body.content.push({ type: "paragraph", content: [{ type: "text", text: "not saved" }] });
     await t.call("saveSnapshot", doc.id, "long.docx", doc);
     await t.stop();
-    running = t = await start();
+    t = await start();
     const [found, ...others] = await t.call("recoveries");
     assert.deepEqual([found.name, found.path, others.length], ["long.docx", file("long.docx"), 0]);
     const back = await t.call("openRecovery", found.key);
     assert(back.recovered && JSON.stringify(back.body).includes("not saved"));
     await t.call("saveDocx", back.id, back.path, back);
     assert.deepEqual(await readdir(path.join(data, "recovery")), []);
+    return t;
   },
   async "asks before closing"(t) {
     await t.ask("close");
@@ -250,21 +193,6 @@ const tests = {
   },
 };
 
-let failed = 0;
-try {
-  running = await start(file("Propuesta año.docx"));
-  for (const [name, run] of Object.entries(tests)) {
-    try {
-      await run(running);
-      console.log(`ok    ${name}`);
-    } catch (error) {
-      failed++;
-      console.log(`FAIL  ${name}\n${error.stack}`);
-    }
-  }
-} finally {
-  await running?.stop();
-  await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
-}
-console.log(failed ? `${failed} failed` : "all passed");
+const failed = await run("native", tests, await start(file("Propuesta año.docx")));
+await clean();
 process.exit(failed ? 1 : 0);

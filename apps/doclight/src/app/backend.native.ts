@@ -52,6 +52,7 @@ export const native: Backend = {
   isNative: true,
 
   open: (path, options) => call("open_document", { path, asTemplate: options?.asTemplate ?? false }),
+  reload: (id) => call("reload_document", { id }),
   newDocx: () => call("new_docx"),
   newText: (format) => call("new_text", { format }),
   saveDocx: (id, path, content, options) => send("save_docx", content, { id, path, overwrite: String(options?.overwrite ?? false) }),
@@ -95,9 +96,11 @@ export const native: Backend = {
   discardRecovery: (key) => call("discard_recovery", { key }),
 
   installedFonts: () => call("installed_fonts"),
+  checkWord: (word, language) => call("check_word", { word, language }),
+  addToDictionary: (word, language) => call("add_to_dictionary", { word, language }),
   openExternal: (url) => call("open_external", { url }),
   showInFolder: (path) => call("show_in_folder", { path }),
-  print: () => call("print_page"),
+  print: async () => window.print(),
   exportPdf: (path) => call("export_pdf", { path }),
 
   ready: () => call("window_ready"),

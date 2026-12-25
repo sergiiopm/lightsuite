@@ -16,6 +16,7 @@ use crate::error::{Code, Error, Result};
 use crate::media::percent_decode;
 use crate::page::{self, Drops};
 use crate::recent::{Recent, RecentFiles};
+use crate::spelling::{self, Misspelled};
 use crate::text::Text;
 use crate::{snap, system, window};
 
@@ -76,6 +77,12 @@ pub async fn open_document(
         json(&opened)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn reload_document(id: String, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.reload(&id)?)).await
 }
 
 #[tauri::command]
@@ -277,8 +284,13 @@ pub async fn show_in_folder(path: PathBuf) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn print_page(window: WebviewWindow) -> Result<()> {
-    window.print().map_err(Error::unknown)
+pub async fn check_word(word: String, language: Option<String>) -> Result<Option<Misspelled>> {
+    work(move || Ok(spelling::check(&word, language.as_deref()))).await
+}
+
+#[tauri::command]
+pub async fn add_to_dictionary(word: String, language: Option<String>) -> Result<()> {
+    work(move || spelling::add(&word, language.as_deref())).await
 }
 
 #[tauri::command]

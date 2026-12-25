@@ -210,6 +210,21 @@ impl Store {
         self.add(format, bytes, state, None)
     }
 
+    /// Reads the file again, as another document so that its image addresses don't repeat.
+    /// The old one closes only if that worked.
+    pub fn reload(&self, id: &str) -> Result<Opened> {
+        let (path, identity) = {
+            let document = self.get(id)?;
+            let state = lock(&document.state);
+            (state.path.clone().ok_or(Code::NotFound)?, state.identity.clone())
+        };
+        let (bytes, stamp) = disk::read(&path)?;
+        let state = State { path: Some(path.clone()), identity, stamp: Some(stamp), ..State::default() };
+        let opened = self.add(Format::of(&path)?, bytes, state, None)?;
+        self.close(id);
+        Ok(opened)
+    }
+
     pub fn new_docx(&self) -> Result<Opened> {
         let (session, opened) = docx::new_blank()?;
         Ok(self.register(Format::Docx, Some(session), docx_content(opened), State::default(), None))
@@ -666,6 +681,23 @@ mod tests {
         store.save_text(&id, &path, &text("back\n"), false).unwrap();
         assert!(store.changes().is_empty());
         assert_eq!(std::fs::read(&path).unwrap(), b"back\n");
+    }
+
+    #[test]
+    fn reloading_keeps_the_document_until_the_file_can_be_read() {
+        let dir = Folder::new();
+        let path = dir.file("a.docx", &corpus("51-proposal-en.docx"));
+        let store = store(&dir);
+        let first = store.open(&path, false).unwrap();
+        dir.file("a.docx", b"half written");
+        assert_eq!(store.reload(&first.id).unwrap_err().code, Code::NotDocx);
+        store.saves(&first.id).unwrap();
+        dir.file("a.docx", &corpus("01-runs-es.docx"));
+        let second = store.reload(&first.id).unwrap();
+        assert_eq!(store.saves(&first.id).unwrap_err().code, Code::Closed);
+        assert!(store.changes().is_empty());
+        store.save_docx(&second.id, &path, edited(&second, "after"), false).unwrap();
+        assert_eq!(store.reload(&store.new_docx().unwrap().id).unwrap_err().code, Code::NotFound);
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod media;
 mod page;
 mod recent;
 mod snap;
+mod spelling;
 mod system;
 mod text;
 mod window;
@@ -77,6 +78,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let ready = expect_webview();
     let window = WebviewWindowBuilder::from_config(app.handle(), config)?
         .data_directory(data)
+        // For the paste command of the menus. The page only ever runs our own code.
+        .enable_clipboard_access()
         .on_page_load(|window, load| {
             if load.event() == PageLoadEvent::Started {
                 window::reset(window.app_handle());
@@ -115,6 +118,7 @@ pub fn run() {
         .on_window_event(window::on_event)
         .invoke_handler(tauri::generate_handler![
             commands::open_document,
+            commands::reload_document,
             commands::new_docx,
             commands::new_text,
             commands::save_docx,
@@ -138,7 +142,8 @@ pub fn run() {
             commands::installed_fonts,
             commands::open_external,
             commands::show_in_folder,
-            commands::print_page,
+            commands::check_word,
+            commands::add_to_dictionary,
             commands::export_pdf,
             commands::window_ready,
             commands::startup_files,
