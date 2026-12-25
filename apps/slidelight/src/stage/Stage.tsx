@@ -26,15 +26,12 @@ function Compositions({ deck }: { deck: Deck }) {
   const { id, rev, composition, byHand } = useDeck(({ current, slide }) => ({ id: current, rev: slide?.rev, composition: slide?.composition, byHand: slide?.byHand ?? false }), { id: 0, rev: 0, composition: null, byHand: false });
   const [shown, setShown] = useState<{ id: number; list: { composition: string; html: string }[]; own: string }>({ id: 0, list: [], own: "" });
   const row = useRef<HTMLDivElement>(null);
-  const before = useRef(0);
   useEffect(() => {
     let stale = false;
     // They wait for a pause in the typing, and come almost at once with another slide.
-    const wait = before.current === id ? 250 : 60;
-    before.current = id;
     const timer = setTimeout(() => {
       void Promise.all([deck.previews(id), deck.draw(id)]).then(([list, own]) => { if (!stale) setShown({ id, list, own }); }, () => undefined);
-    }, wait);
+    }, shown.id === id ? 250 : 30);
     return () => {
       stale = true;
       clearTimeout(timer);
@@ -146,9 +143,15 @@ export function Thumbs({ deck }: { deck: Deck }) {
   useLanguage();
   const { order, current } = useDeck((value) => ({ order: value.order, current: value.current }), { order: [], current: 0 });
   const list = useRef<HTMLOListElement>(null);
-  useEffect(() => { list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }); }, [current, order]);
+  /** The keys are in the list, also when the slide that had them has just gone. */
+  const mine = useRef(false);
+  useEffect(() => {
+    const button = list.current!.querySelector<HTMLElement>("[aria-current]");
+    button?.scrollIntoView({ block: "nearest" });
+    if (mine.current && (document.activeElement === document.body || list.current!.contains(document.activeElement))) button?.focus({ preventScroll: true });
+  }, [current, order]);
   return (
-    <ol className="thumbs" ref={list} aria-label={t("app.slides")} onKeyDown={(event) => {
+    <ol className="thumbs" ref={list} aria-label={t("app.slides")} onFocus={() => { mine.current = true; }} onBlur={(event) => { if (event.relatedTarget && !list.current!.contains(event.relatedTarget)) mine.current = false; }} onKeyDown={(event) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       const at = order.indexOf(current);
       const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 5, PageUp: at - 5, Home: 0, End: order.length - 1 }[event.key];
@@ -157,7 +160,6 @@ export function Thumbs({ deck }: { deck: Deck }) {
         else return;
       } else deck.go(order[Math.max(0, Math.min(order.length - 1, to))]);
       event.preventDefault();
-      requestAnimationFrame(() => list.current?.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true }));
     }}>
       {order.map((id, index) => <Thumb key={id} deck={deck} id={id} index={index} current={id === current} />)}
     </ol>

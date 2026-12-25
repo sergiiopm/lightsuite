@@ -176,6 +176,9 @@ export class ScriptEditor {
     return done;
   }
 
+  get order(): number[] {
+    return this.view.state.doc.children.map((node) => node.attrs.id as number);
+  }
   get current(): number {
     return slideAt(this.view.state.selection.$head).node.attrs.id as number;
   }

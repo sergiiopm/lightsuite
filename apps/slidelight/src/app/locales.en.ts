@@ -17,11 +17,11 @@ export const app: typeof es.app = {
   slideName: "Slide {at}", untitled: "Untitled",
 };
 export const script: typeof es.script = {
-  label: "Script", title: "Title", note: "Speaker notes", full: "It doesn't fit on the slide. Remove some text or split it in two.",
+  label: "Script", title: "Title", note: "Speaker notes", full: "It is too much text for one slide. Remove some or split it in two.",
   picture: "Picture", chart: "Chart", table: "Table", shape: "Shape", group: "Group", object: "Object",
 };
 export const stage: typeof es.stage = {
-  live: "Slide", compositions: "Composition", cover: "Cover", titleText: "Title and text", columns: "Columns", figure: "Figure", byHand: "By hand",
+  live: "Slide", compositions: "Composition", compositionOf: "Composition, {name}", cover: "Cover", titleText: "Title and text", columns: "Columns", figure: "Figure", byHand: "By hand",
   notes: "Notes", notesEmpty: "Write the notes of this slide", failed: "This slide can't be drawn. It is kept as it is when you save.",
   end: "End of the presentation", ended: "Go on or press Esc to leave",
 };

@@ -8,6 +8,9 @@ import { lineNode, newLineId, noteNode, schema } from "./schema";
 
 const { slide, title, line, note, br } = schema.nodes;
 
+/** Set on what is undone by itself, and not with the letters around it. */
+export const APART = "apart";
+
 export interface Place { node: Node; pos: number; index: number }
 export const slideAt = ($pos: ResolvedPos): Place => {
   const index = Math.min($pos.index(0), $pos.doc.childCount - 1);
@@ -175,7 +178,7 @@ export const toggleList = (list: ListKind): Command => (state, dispatch) => {
   const off = lines.every(({ node }) => node.attrs.list === list);
   const { tr } = state;
   for (const { node, pos } of lines) tr.setNodeMarkup(pos, undefined, { ...node.attrs, list: off ? "none" : list, level: off ? 0 : node.attrs.level });
-  dispatch?.(tr);
+  dispatch?.(tr.setMeta(APART, true));
   return true;
 };
 export const shiftLevel = (by: 1 | -1): Command => (state, dispatch) => {
@@ -183,7 +186,7 @@ export const shiftLevel = (by: 1 | -1): Command => (state, dispatch) => {
   if (!lines.length) return false;
   const { tr } = state;
   for (const { node, pos } of lines) tr.setNodeMarkup(pos, undefined, { ...node.attrs, level: node.attrs.level + by });
-  dispatch?.(tr);
+  dispatch?.(tr.setMeta(APART, true));
   return true;
 };
 const styled = (mark: "strong" | "em"): Command => (state, dispatch) => state.selection.$from.parent.type !== note && toggleMark(schema.marks[mark])(state, dispatch);
@@ -206,7 +209,7 @@ export const moveSlide = (by: 1 | -1): Command => (state, dispatch) => {
   const inside = $head.pos - pos;
   const tr = state.tr.delete(pos, pos + node.nodeSize);
   const at = startOf(tr.doc, to);
-  dispatch?.(caret(tr.insert(at, node), at + inside));
+  dispatch?.(caret(tr.insert(at, node).setMeta(APART, true), at + inside));
   return true;
 };
 export const deleteSlide: Command = (state, dispatch) => {

@@ -71,8 +71,11 @@ export class Picture {
   }
 }
 
+/** Whether a drawn text went below half its size. Nobody reads it in a room, so the script says it is too much. */
+export const isTooMuch = (html: string): boolean => /--k:\s*0?\.[0-4]/.test(html);
+
 let bench: ShadowRoot | null = null;
-export interface Measured { html: string; texts: Fitted[]; full: boolean }
+export interface Measured { html: string; texts: Fitted[] }
 /** Fits the texts of a slide out of sight and gives it back drawn like that. */
 export function measure(html: string): Measured {
   if (!bench) {
@@ -84,14 +87,12 @@ export function measure(html: string): Measured {
   }
   bench.innerHTML = html;
   const texts: Fitted[] = [];
-  let full = false;
   for (const box of bench.querySelectorAll<HTMLElement>('.s[data-id] > .t[data-fit="text"]')) {
     const { id, nth } = (box.parentElement as HTMLElement).dataset;
-    const { scale, less, fits } = fitBox(box);
+    const { scale, less } = fitBox(box);
     texts.push({ id: Number(id), nth: Number(nth), scale, less });
-    full ||= !fits;
   }
   const done = bench.innerHTML;
   bench.replaceChildren();
-  return { html: done, texts, full };
+  return { html: done, texts };
 }

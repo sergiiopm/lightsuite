@@ -23,7 +23,7 @@ export interface AppCommand {
   shortcut?: string;
   /** Another key that does the same and is not shown. */
   alias?: string;
-  /** Before a name in the palette, as "Composition: Columns". */
+  /** In a list without context its name says what it is of, as "Columns composition". */
   of?: MessageKey;
   /** Its key is heard by the script or the list, not by the window. */
   quietKey?: boolean;
@@ -42,7 +42,7 @@ export function execute(id: string): boolean {
   command.run(deck);
   return true;
 }
-export const nameOf = ({ label, of }: AppCommand): string => (of ? `${t(of)}: ${t(label).toLocaleLowerCase()}` : t(label));
+export const nameOf = ({ label, of }: AppCommand): string => (of ? t(of, { name: t(label).toLocaleLowerCase() }) : t(label));
 
 export const paletteOpen = createStore(false);
 
@@ -96,11 +96,11 @@ registerCommands([
   { id: "slide.next", label: "app.nextSlide", enabled: ({ index, order }) => index < order.length - 1, run: step(1) },
   { id: "slide.previous", label: "app.previousSlide", enabled: ({ index }) => index > 0, run: step(-1) },
   {
-    id: "slide.auto", label: "app.auto", words: "words.auto", enabled: ({ script }) => script !== null, active: ({ slide }) => slide?.auto ?? false,
+    id: "slide.auto", label: "app.auto", of: "stage.compositionOf", words: "words.auto", enabled: ({ script }) => script !== null, active: ({ slide }) => slide?.auto ?? false,
     run: (deck) => void deck.edit({ type: "compose", slide: deck.current, composition: deck.slide?.auto ? deck.slide.composition : null }),
   },
   ...COMPOSITIONS.map((composition): AppCommand => ({
-    id: `slide.${composition}`, label: composition === "text" ? "stage.titleText" : `stage.${composition}`, of: "stage.compositions", words: "words.compose",
+    id: `slide.${composition}`, label: composition === "text" ? "stage.titleText" : `stage.${composition}`, of: "stage.compositionOf", words: "words.compose",
     enabled: ({ script }) => script !== null, run: (deck) => void deck.edit({ type: "compose", slide: deck.current, composition }),
   })),
 

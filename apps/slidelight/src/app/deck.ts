@@ -9,9 +9,10 @@ import type { EditorState, Transaction } from "prosemirror-state";
 import { holdKeys } from "@/app/hold";
 import { t } from "@/app/i18n";
 import { notify } from "@/app/messages";
+import { APART } from "~/script/commands";
 import { ScriptEditor } from "~/script/editor";
 import { slideNode, written } from "~/script/schema";
-import { measure, prepare } from "~/stage/drawing";
+import { isTooMuch, measure, prepare } from "~/stage/drawing";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
 import type { Changed, Edit, SlideInfo } from "./model";
 
@@ -158,6 +159,7 @@ export class Deck {
         if (!newer.size) this.sent = this.script.view.state.doc;
       } else this.script.redraw();
       this.current = this.script.current;
+      this.order = this.script.order;
     } else {
       const place = changed.caret ? Number(changed.caret) : this.current;
       this.current = this.slides.has(place) ? place : this.order[Math.min(Math.max(at, 0), this.order.length - 1)];
@@ -171,7 +173,7 @@ export class Deck {
 
   private typed(transaction: Transaction, before: EditorState): void {
     const now = performance.now();
-    const more = transaction.doc.childCount !== before.doc.childCount || transaction.getMeta("paste");
+    const more = transaction.doc.childCount !== before.doc.childCount || transaction.getMeta("paste") || transaction.getMeta(APART);
     if (!this.waiting) {
       this.joins = !this.apart && !more && now - this.typedAt < TOGETHER;
       this.caretBefore = this.script!.caret(before);
@@ -180,6 +182,10 @@ export class Deck {
     }
     this.apart = Boolean(more);
     this.typedAt = now;
+    // The next key may ask for them before the engine answers.
+    if (more) this.order = this.script!.order;
+    this.canUndo = true;
+    this.canRedo = false;
     if (!this.view.dirty) this.set({ dirty: true });
   }
   /** Inside the queue only. */
@@ -290,15 +296,16 @@ export class Deck {
       const rev = this.slides.get(id)?.rev ?? 0;
       let [html] = await backend.render(this.id, [id]);
       if (this.unfit.has(id)) {
-        const { html: fitted, texts, full } = measure(html);
+        const { html: fitted, texts } = measure(html);
         html = fitted;
-        if (full !== this.full.has(id)) {
-          this.full[full ? "add" : "delete"](id);
-          this.script?.redraw();
-        }
         if (await backend.fit(this.id, id, rev, texts)) this.unfit.delete(id);
       }
       this.drawings.set(id, { rev, html });
+      const full = isTooMuch(html);
+      if (full !== this.full.has(id)) {
+        this.full[full ? "add" : "delete"](id);
+        this.script?.redraw();
+      }
       return html;
     });
   }

@@ -175,7 +175,10 @@ pub fn guess(lines: &[Line], first: bool) -> Composition {
     let number = |l: &Line| l.list == List::None && crate::para::number(&l.text()).is_some();
     match lines[..] {
         [] => return Composition::Cover,
-        [l] if number(l) => return Composition::Figure,
+        // A number and what it means.
+        [l, ref rest @ ..] if number(l) && rest.len() < 3 && rest.iter().all(|r| r.list == List::None && !number(r)) => {
+            return Composition::Figure
+        }
         [l] if first && l.list == List::None => return Composition::Cover,
         _ => {}
     }

@@ -15,11 +15,11 @@ export const app = {
   slideName: "Diapositiva {at}", untitled: "Sin título",
 };
 export const script = {
-  label: "Guion", title: "Título", note: "Notas para quien presenta", full: "No cabe en la diapositiva. Quita texto o pártela en dos.",
+  label: "Guion", title: "Título", note: "Notas para quien presenta", full: "Es demasiado texto para una diapositiva. Quita algo o pártela en dos.",
   picture: "Imagen", chart: "Gráfico", table: "Tabla", shape: "Forma", group: "Grupo", object: "Objeto",
 };
 export const stage = {
-  live: "Diapositiva", compositions: "Composición", cover: "Portada", titleText: "Título y texto", columns: "Columnas", figure: "Dato", byHand: "A mano",
+  live: "Diapositiva", compositions: "Composición", compositionOf: "Composición {name}", cover: "Portada", titleText: "Título y texto", columns: "Columnas", figure: "Dato", byHand: "A mano",
   notes: "Notas", notesEmpty: "Escribe las notas de esta diapositiva", failed: "Esta diapositiva no se puede dibujar. Al guardar se conserva como está.",
   end: "Fin de la presentación", ended: "Avanza o pulsa Esc para salir",
 };

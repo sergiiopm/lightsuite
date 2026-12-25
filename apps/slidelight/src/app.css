@@ -60,7 +60,7 @@ body { user-select: none; }
   margin: 0; padding: 20px 20px 40px 12px; list-style: none; overflow: auto; border-right: 1px solid var(--hair); background: var(--chrome); scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--ink-3) 70%, transparent) transparent; scroll-padding: 20px 0;
 }
-.thumbs button { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--ink-3); font: 600 12px/1.4 var(--ui); text-align: right; cursor: pointer; outline: none; }
+.thumbs button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 11px; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--ink-3); font: 600 12px/1.4 var(--ui); text-align: right; cursor: pointer; outline: none; }
 .thumbs i { font-style: normal; font-variant-numeric: tabular-nums; }
 .thumbs [aria-current] { color: var(--ink); }
 .slide { background: #fff; }

@@ -47,6 +47,19 @@ export function writeIn(box: HTMLElement, root: ShadowRoot, on: { input(): void;
     if (first) caretAt(first, (first as Text).data === EMPTY ? 1 : 0);
     changed();
   };
+  /** Written by hand, because the browser would make a paragraph of it. */
+  const breakLine = () => {
+    const now = selection();
+    if (!now?.rangeCount) return;
+    if (!now.isCollapsed) now.deleteFromDocument();
+    const range = now.getRangeAt(0);
+    const line = document.createTextNode("\n");
+    range.insertNode(line);
+    // A line break at the end is not seen without something after it.
+    if (!line.nextSibling || (line.nextSibling as Text).data === "") line.after(EMPTY);
+    caretAt(line.nextSibling!, 0);
+    changed();
+  };
   const onKey = (event: KeyboardEvent) => {
     if (event.isComposing) return;
     if (event.key === "Escape" || (event.key === "Enter" && event.ctrlKey)) {
@@ -55,9 +68,8 @@ export function writeIn(box: HTMLElement, root: ShadowRoot, on: { input(): void;
       on.done();
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (event.shiftKey) {
-        document.execCommand("insertText", false, "\n");
-      } else split();
+      if (event.shiftKey) breakLine();
+      else split();
     } else if (event.key === "Tab") event.preventDefault();
   };
   const onPaste = (event: ClipboardEvent) => {

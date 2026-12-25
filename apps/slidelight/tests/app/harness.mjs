@@ -1,0 +1,158 @@
+/** Starts the app on a hidden desktop, with its own data folder, and connects to its page. After Doclight's. */
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
+import { chromium } from "playwright";
+
+export const tauri = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src-tauri");
+export const app = path.join(tauri, "target/debug/slidelight.exe");
+export const decks = path.resolve(tauri, "../../../crates/pptx/tests/fixtures");
+
+export const until = async (check, message) => {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.fail(message);
+};
+export const alive = (pid) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+const freePort = async () => {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+};
+
+/** A place for one run: `file(name)` for its documents, `data` for what the app keeps. */
+export async function place(exe = app) {
+  const folder = await mkdtemp(path.join(tmpdir(), "slidelight-app-"));
+  const data = path.join(folder, "data");
+  await mkdir(data);
+
+  async function start(files = [], { lang = "es-ES", ...more } = {}, program = exe) {
+    const port = await freePort();
+    const env = { ...process.env, SLIDELIGHT_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=${lang}`, ...more };
+    const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [program, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
+    const exited = once(host, "exit");
+    const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
+    const pid = Number((await lines.next()).value.split(" ")[1]);
+    const launched = Date.now();
+    const ask = async (line) => {
+      host.stdin.write(`${line}\n`);
+      return (await lines.next()).value;
+    };
+    let browser;
+    const connect = async () => {
+      browser = undefined;
+      for (let i = 0; !browser?.contexts()[0]?.pages()[0]; i++) {
+        browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
+        if (i > 200) {
+          host.stdin.end();
+          assert.fail("the app did not start");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        // Playwright does not notice a page that comes back from a crash.
+        if (i % 10 === 9) browser = void browser?.close().catch(() => {});
+      }
+      return browser.contexts()[0].pages()[0];
+    };
+    const page = await connect();
+    const stop = async () => {
+      host.stdin.end();
+      await exited;
+      await browser.close().catch(() => {});
+      // A browser that is still ending would refuse the next one, whose port is another.
+      const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
+      await until(free, "WebView2 did not end");
+    };
+    return { pid, launched, port, ask, page, connect, stop };
+  }
+
+  const clean = () => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
+  return { data, file: (name) => path.join(folder, name), start, clean };
+}
+
+/** Runs the tests in order over what `start` gives; a test may return another run. */
+export async function run(name, tests, first) {
+  let failed = 0;
+  let running = first;
+  for (const [title, test] of Object.entries(tests)) {
+    const begin = Date.now();
+    let timer;
+    const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("took too long")), 40_000)));
+    try {
+      running = (await Promise.race([test(running), limit])) ?? running;
+      console.log(`ok    ${name}: ${title} (${Date.now() - begin} ms)`);
+    } catch (error) {
+      failed++;
+      console.log(`FAIL  ${name}: ${title}\n${error.stack}`);
+    }
+    clearTimeout(timer);
+  }
+  await running.stop().catch(() => {});
+  return failed;
+}
+
+/** What the tests do in the window, by its page only. */
+export function hands(t) {
+  const { page } = t;
+  const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
+  const type = (text) => page.keyboard.type(text);
+  const command = async (id) => page.click(`[data-command="${id}"]`);
+  /** The script as text: "*" is the current slide, "[...]" a thing and "> " the note. */
+  const script = () => page.evaluate(() => [...document.querySelectorAll(".script .blk")].map((slide) => `${slide.classList.contains("cur") ? "*" : ""}${[...slide.children].map((node) => {
+    if (node.matches(".things")) return `[${node.innerText}]`;
+    const text = [...node.childNodes].map((child) => (child.nodeName === "BR" ? (child.className ? "" : "/") : child.textContent)).join("");
+    return node.matches(".no") ? (text ? `> ${text}` : null) : `${{ bullet: "- ", number: "1. " }[node.dataset.list] ?? ""}${text}`;
+  }).filter((text) => text !== null).join("\n")}`).join("\n\n"));
+  /** Every letter written on the live slide. */
+  const slide = () => page.evaluate(() => [...(document.querySelector(".live .slide")?.shadowRoot.querySelectorAll(".p") ?? [])].map((p) => p.textContent.replaceAll("\u200b", "").replaceAll("\n", "/")).filter(Boolean).join("|"));
+  const says = (read, expected) => until(async () => (await read()) === expected, `not what was expected: ${expected}`).catch(async (error) => { throw new Error(`${error.message}\nbut\n${await read()}`); });
+  return {
+    ...t, press, type, command, script, slide,
+    scriptIs: (expected) => says(script, expected),
+    slideIs: (expected) => says(slide, expected),
+    look: () => page.evaluate(() => document.querySelector(".looks [aria-checked=true]")?.dataset.look ?? null),
+    lookIs: (expected) => says(() => page.evaluate(() => document.querySelector(".looks [aria-checked=true]")?.dataset.look ?? null), expected),
+    status: () => page.textContent(".status-slide"),
+    tabs: () => page.evaluate(() => [...document.querySelectorAll(".tab")].map((tab) => `${tab.ariaSelected === "true" ? "*" : ""}${tab.querySelector(".tab-name").textContent}${tab.querySelector(".tab-dot") ? " +" : ""}`).join(" | ")),
+    tabsAre: (expected) => says(() => page.evaluate(() => [...document.querySelectorAll(".tab")].map((tab) => `${tab.ariaSelected === "true" ? "*" : ""}${tab.querySelector(".tab-name").textContent}${tab.querySelector(".tab-dot") ? " +" : ""}`).join(" | ")), expected),
+    choose: (label) => page.click(`.ui-dialog .ui-button:text-is("${label}")`),
+    answer: (file) => until(async () => (await t.ask(`answer ${file}`)) === "ok", "no file dialog"),
+    clean: () => until(async () => !(await page.evaluate(() => document.querySelector(".tab[aria-selected=true] .tab-dot"))) , "still unsaved"),
+  };
+}
+
+const reader = path.resolve(tauri, "../../../crates/pptx/target/release/pptx-spike.exe");
+/** A saved deck as the engine reads it, in a process that never saw it. */
+export const readDeck = (file) => execFileSync(reader, ["read", file], { encoding: "utf8" }).replaceAll("\r\n", "\n").trim();
+
+/** Name and content of every part of a package, in order. */
+export async function parts(file) {
+  const data = await readFile(file);
+  const end = data.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
+  const list = [];
+  for (let at = data.readUInt32LE(end + 16), left = data.readUInt16LE(end + 10); left; left--) {
+    const [packed, names, extra, note, from] = [data.readUInt32LE(at + 20), data.readUInt16LE(at + 28), data.readUInt16LE(at + 30), data.readUInt16LE(at + 32), data.readUInt32LE(at + 42)];
+    const start = from + 30 + data.readUInt16LE(from + 26) + data.readUInt16LE(from + 28);
+    const raw = data.subarray(start, start + packed);
+    list.push([data.toString("utf8", at + 46, at + 46 + names), (data.readUInt16LE(at + 10) ? inflateRawSync(raw) : raw).toString("latin1")]);
+    at += 46 + names + extra + note;
+  }
+  return list;
+}
