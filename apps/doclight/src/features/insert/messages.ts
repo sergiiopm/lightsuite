@@ -5,7 +5,7 @@ const es = {
   "link.here": "En este documento", "link.remove": "Quitar enlace", "link.unsafe": "Esta dirección no es segura",
   "kind.heading": "Títulos", "kind.numbered": "Párrafos numerados", "kind.caption": "Figuras y tablas", "kind.bookmark": "Marcadores",
   "ref.title": "Referencia cruzada", "ref.to": "Se refiere a", "ref.show": "Muestra", "ref.text": "Texto completo", "ref.label": "Etiqueta y número",
-  "ref.number": "Número", "ref.page": "Número de página", "ref.relative": "Más arriba o más abajo", "ref.link": "Lleva al lugar con Ctrl y clic",
+  "ref.number": "Número", "ref.page": "Número de página", "ref.relative": "Más atrás o más adelante", "ref.link": "Lleva al lugar con Ctrl y clic",
   "ref.empty": "Aquí no hay nada a lo que referirse", "ref.which": "Lugar",
   "caption.title": "Título de figura o tabla", "caption.label": "Etiqueta", "caption.text": "Texto", "caption.place": "Posición",
   "caption.above": "Encima", "caption.below": "Debajo", "caption.placeholder": "Opcional", "caption.newLabel": "Otra etiqueta", "caption.custom": "Nombre de la etiqueta",

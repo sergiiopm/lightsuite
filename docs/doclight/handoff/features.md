@@ -33,27 +33,48 @@ The template of the minutes changed its margins on Letter afterwards; Letter was
 right click and its shortcut, and checks that the keys go back to the text. It also changes tab and closes every document with
 the symbol, merge, object, find and crop panels open.
 
-## Paper of the templates
-Letter or A4 comes from the time zone (`templates/paper.ts`), because the web view only knows the language of Windows, not its region.
+## Tests of real use in the Windows app
+`src-tauri/tests/app/proposal.mjs`, `contract.mjs` and `merge.mjs`, with the helpers of `document.mjs`. Build with
+`npx tauri build --debug --no-bundle` and `cargo build --example hidden`, then `node src-tauri/tests/app/contract.mjs --debug` from `apps/doclight`.
+`DOCLIGHT_EXE` tries another build and `DOCLIGHT_SHOTS=<folder>` keeps a picture of each failure. No window is shown.
+- They fail at 47f1b13 for findings 1 to 5 of `REVIEW.md`. At 8fb7cd2 every step passes.
+- For 200 ms after the text gets the focus, ProseMirror undoes a jump to the start. A test that presses Ctrl+Home must wait.
+
+## Findings of the review
+- **13, name.** `settings/sign.ts` signs with the name what was written as "Doclight" since the app opened. `review/Note.tsx` asks for it.
+- **22, corrections, and licenses.** In the settings. Only what the person changed is stored, so the defaults stay in the editor.
+- **23, palette.** `palette/search.ts` and `palette/synonyms.ts`, used by `src/shell/Palette.tsx`. A new action works without synonyms.
+- **24, contrast.** `--ink-3` in `src/ui/tokens.css`, with a test that measures every text of the window.
+
+## Findings of Word QA
+- **12, contents without a control.** The dialog and F9 use `findToc` of the core, which already recognises it. The first update puts it in a
+  content control, and there is never a second one.
+- **15, locked fields.** `refresh` in `insert/fields.ts` reads `w:fldLock` from the `raw` of the field, or from the `fieldStart` of the
+  contents, so nothing is needed from the engine. A locked caption still counts for the ones after it.
+- **16 and 18.** "más atrás" and "más adelante", and a number only loses its last dot.
+- **4, notes of merged letters.** `mergeAll` writes `footnotes` and `endnotes` in each section, with `restart: "eachSect"`, and the endnotes at the end
+  of the section in the settings. A letter with several sections gives each one a `start` after the notes of the one before.
+  The numbers of the settings are ignored and the notes of every section count, as measured by the layout. Opened in Word with two letters
+  of five sections with different numbering, each letter has the notes of the document of one letter.
+  The only difference is an endnote that restarts in each page, which Word does not offer. Word writes 8 and 8 in the single document, and the
+  merged one goes on counting, as the layout does.
+
+- **Captions of merged letters.** From the second letter, the first `SEQ` of each label gets `\r 1`. Updating the fields of file 25 in Word gives
+  1, 2, 3 in both letters. References and links already point to the bookmarks of their letter.
+- **Columns of different width.** Page setup keeps `columns.widths` unless the number of columns or the space changes.
 
 ## Not checked, and gaps
-- Merged documents, and what the dialogs write, have not been opened in Word.
-- The application was tested in Chromium with the browser backend, not in the Windows package.
+- Of the findings above, only the 4 has been opened in Word again. The others have tests.
+- In a letter with several sections, Word prints the endnotes at the end of each section and not of the letter.
 - `IF`, `NEXT` and `ADDRESSBLOCK` merge fields are kept as they are. Old .xls files are refused with an explanation.
 
 ## Requests
 - **Shell, dialogs.** `ui/Dialog.tsx` gives the focus back with `before.focus()`, and with an image or equation selected the browser moves
   the cursor to the start of the document. `shared/lazy.tsx` repairs it for the panels of features; the dialogs of the shell need the same.
-- **Shell, writes in the wrong place.** `PanelOf` in `src/shell/Panels.tsx` always gives the panels `getDocument(key).editor`, the body. With a
-  header, footer or note open, `insert.date` (which is in the bar of the header), `format.font`, `format.paragraph`, `insert.symbol`, `insert.link`
-  and the rest change the body instead. `openPanel(name, props)` should keep the editor of the command context and `PanelOf` pass that one,
-  falling back to the body when the tab changes or the story closes. `contextFor` already gives the body to `find`, `page`, `file` and `tools`.
-  The `it.fails` test of `app.browser.test.ts` starts failing when this is done: change it to `it`.
 - **Shell.** In the status bar, the button of the word count takes the focus, so after closing the dialog the keys do not go back to the text.
   Add `onMouseDown={(event) => event.preventDefault()}`, as in `.mark`.
 - **Core, color of the deletions.** `src/editor/core/styles/css.ts` lines 66 to 71 use the same `--dl-change` for both, and the shell sets it to `--ins`.
   Exact change, in the core: `.dl-del{color:var(--dl-deletion,#b42318)}` and `.dl-ins{color:var(--dl-insertion,#0b6b4f)}`, and the same split for
   `.dl-mark-del::after` and `.dl-mark-ins::after`. In `src/shell/shell.css` line 22, `--dl-insertion: var(--ins); --dl-deletion: var(--del);` instead of
   `--dl-change`, and in line 190, for paper and print, `--dl-insertion: #0b6b4f; --dl-deletion: #b3261e;`.
-- **Shell.** `backend.region()` with the region of Windows (`GetUserDefaultGeoName`) would replace the time zone for the paper size.
 - **Docx.** A style deleted with `setPart(state, tr, ["styles", "styles", id], undefined)` must also disappear from the saved file.

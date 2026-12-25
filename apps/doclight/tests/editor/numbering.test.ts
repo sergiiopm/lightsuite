@@ -36,6 +36,15 @@ describe("labels", () => {
     expect(labels(editor)).toEqual(["1.", "1.1.", "1.2.", "2.", "2.1.", "2.1.1."]);
   });
 
+  it("defines the levels an item is demoted to", () => {
+    const short = (text: string) => [{ ...createListLevels("decimal")[0], text, paragraph: { indentLeft: 800, firstLine: -440 } }];
+    const editor = new Harness(doc(li("a", "1"), li("b", "1"), li("c", "1")), withLists({ 1: { levels: short("%1)") } }));
+    editor.cursor("b").undoable(() => editor.run(changeListLevel(1)));
+    expect(labels(editor)).toEqual(["1)", "a)", "2)"]);
+    expect(editor.parts.numbering.lists["1"]).toMatchObject({ dirty: true, levels: { length: 9 } });
+    expect(editor.parts.numbering.lists["1"].levels[1].paragraph).toEqual({ indentLeft: 1520, firstLine: -360 });
+  });
+
   it("starts skipped levels at their first value", () => {
     const editor = new Harness(doc(li("a", "1", 2), li("b", "1", 0)), withLists({ 1: { levels: outline() } }));
     expect(labels(editor)).toEqual(["1.1.1.", "2."]);

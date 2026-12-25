@@ -96,7 +96,7 @@ export const Table = Node.create({
   isolating: true,
   ...role("table", "table"),
   addAttributes: () =>
-    nulls("styleId", "grid", "width", "align", "indent", "layout", "borders", "cellMargins", "look", "rawTblPr"),
+    nulls("styleId", "grid", "width", "align", "indent", "layout", "borders", "cellMargins", "look", "rawTblPr", "rawTblGridChange"),
   parseHTML: () => [{ tag: "table" }],
   renderHTML: ({ node }) => ["table", tableDomAttrs(node), ["tbody", 0]],
 });
@@ -105,7 +105,7 @@ export const TableRow = Node.create({
   name: "tableRow",
   content: "tableCell+",
   ...role("tableRow", "row"),
-  addAttributes: () => nulls("height", "header", "cantSplit", "rawTrPr", "change"),
+  addAttributes: () => nulls("height", "header", "cantSplit", "rawTrPr", "change", "lock", "controls"),
   parseHTML: () => [{ tag: "tr" }],
   renderHTML: ({ node }) => {
     const { height, header, change } = node.attrs as TableRowAttrs;
@@ -144,7 +144,7 @@ export const TableCell = Node.create({
   ...role("tableCell", "cell"),
   addAttributes: () => ({
     ...attrs({ colspan: 1, rowspan: 1 }),
-    ...nulls("colwidth", "width", "borders", "shading", "margins", "vAlign", "rawTcPr"),
+    ...nulls("colwidth", "width", "borders", "shading", "margins", "vAlign", "rawTcPr", "lock", "controls"),
   }),
   parseHTML: () =>
     ["td", "th"].map((tag) => ({
@@ -253,7 +253,7 @@ export const Field = Node.create({
   group: "inline",
   inline: true,
   content: "inline*",
-  addAttributes: () => ({ ...attrs({ instr: "", kind: "other", dirty: false }), ...nulls("raw") }),
+  addAttributes: () => ({ ...attrs({ instr: "", kind: "other", dirty: false }), ...nulls("raw", "locked") }),
   renderHTML: ({ node }) => ["span", { class: "dl-field", "data-kind": node.attrs.kind }, 0],
 });
 

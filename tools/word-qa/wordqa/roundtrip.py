@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -93,7 +94,7 @@ def look_closer(before_pdf: Path, pdf: Path, pages: Path, before_xml: Path, xml:
     from .render import compare_pdfs
     return {
         "image": compare_pdfs(before_pdf, pdf, pages),
-        "word": [f"as Word reads it, {line}" for line in structure.summarise(structure.diff_flat(before_xml, xml), 40)],
+        "word": [f"as Word reads it, {line}" for line in structure.summarise(structure.diff_flat(before_xml, xml, fields=True), 40)],
     }
 
 
@@ -108,7 +109,7 @@ def run(names: list[str], with_word: bool = True, verbose: bool = False, edited:
         print(f"cannot run: {error}")
         return 2
     reports, out = {}, output(edited)
-    with ThreadPoolExecutor(6) as threads, ProcessPoolExecutor(4) as processes:
+    with ThreadPoolExecutor(int(os.environ.get("QA_JOBS", 6))) as threads, ProcessPoolExecutor(int(os.environ.get("QA_JOBS", 4))) as processes:
         jobs = {f: threads.submit(convert, folder, f, out / f.stem, edited) for f in files}
         images = {}
         with WordWorker() as word:

@@ -1,5 +1,6 @@
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { clearSelection, leaveLocked } from "../commands/controls";
+import { leaveObject } from "../commands/util";
 import { getParts } from "../parts";
 
 /**
@@ -12,7 +13,7 @@ export function compositionPlugin(author: () => string): Plugin {
     props: {
       handleDOMEvents: {
         compositionstart(view) {
-          const move = leaveLocked(view.state.tr);
+          const move = leaveLocked(leaveObject(view.state.tr));
           if (move.selectionSet) view.dispatch(move);
           const { state } = view;
           if (!getParts(state).settings.trackChanges) return false;

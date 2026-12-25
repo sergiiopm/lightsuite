@@ -1,12 +1,13 @@
 /** Small helpers while typing: list shortcuts, formatting of empty paragraphs and dragged columns. */
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
-import { Plugin, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { keymap } from "@tiptap/pm/keymap";
+import { NodeSelection, Plugin, TextSelection, type Command, type EditorState } from "@tiptap/pm/state";
 import { columnResizingPluginKey } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import { clearSelection, leaveLocked } from "../commands/controls";
 import { addList } from "../commands/lists";
 import { applyWidths, columnWidths } from "../commands/tables";
-import { ensureStyle, resolverOf, setAttrs } from "../commands/util";
+import { ensureStyle, leaveObject, resolverOf, setAttrs, typingMarks } from "../commands/util";
 import { runPropsToMarks } from "../props";
 import { createListLevels, type ListKind } from "../styles/defaults";
 
@@ -40,6 +41,50 @@ function readSelection(view: EditorView): boolean {
 }
 
 /**
+ * Home, which in the browser stops after an image or a note mark that starts the line, because its
+ * caret has no place before what cannot be edited.
+ */
+const home: Command = (state, dispatch, view) => {
+  const page = view?.dom.ownerDocument.getSelection();
+  if (!view || !page?.focusNode || !view.dom.contains(page.focusNode) || !(state.selection instanceof TextSelection)) return false;
+  page.modify("move", "backward", "lineboundary");
+  if (!page.focusNode || !view.dom.contains(page.focusNode)) return false;
+  let pos = view.posAtDOM(page.focusNode, page.focusOffset);
+  const { top } = view.coordsAtPos(pos);
+  for (;;) {
+    const before = state.doc.resolve(pos).nodeBefore;
+    if (!before?.isInline || !before.isLeaf || before.isText) break;
+    const element = view.nodeDOM(pos - 1);
+    // One at the end of the line above is not of this line.
+    if (element instanceof HTMLElement && element.getClientRects().length && element.getBoundingClientRect().bottom <= top + 1) break;
+    pos -= 1;
+  }
+  dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, pos)).scrollIntoView());
+  return true;
+};
+export const homeKey = (): Plugin => keymap({ Home: home });
+
+/** On Windows a double click also selects the space after the word, and typing over it would join two words. */
+export function wordSelectionPlugin(): Plugin {
+  return new Plugin({
+    props: {
+      handleDOMEvents: {
+        dblclick(view) {
+          readSelection(view);
+          const { doc, selection } = view.state;
+          const { $from, $to, from, to } = selection;
+          if (!(selection instanceof TextSelection) || !$from.sameParent($to)) return false;
+          const text = doc.textBetween(from, to, "", "\ufffc");
+          const extra = text.length - text.trimEnd().length;
+          if (extra && extra < text.length) view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, from, to - extra)));
+          return false;
+        },
+      },
+    },
+  });
+}
+
+/**
  * Text goes straight to the document. Left to the browser, each character first runs its
  * own editing command, which takes most of a frame in a long document. Composition does
  * not come through here.
@@ -51,8 +96,9 @@ export function directTextPlugin(): Plugin {
       handleKeyPress(view, event) {
         const text = String.fromCharCode(event.charCode);
         const { selection } = view.state;
-        if (view.composing || !(selection instanceof TextSelection) || /[\p{Cc}\p{Cs}]/u.test(text)) return false;
-        const insert = () => leaveLocked(clearSelection(view.state.tr)).insertText(text).scrollIntoView();
+        const isObject = selection instanceof NodeSelection && selection.node.isInline;
+        if (view.composing || !(isObject || selection instanceof TextSelection) || /[\p{Cc}\p{Cs}]/u.test(text)) return false;
+        const insert = () => leaveLocked(clearSelection(leaveObject(view.state.tr))).insertText(text).scrollIntoView();
         if (!view.someProp("handleTextInput", (handle) => handle(view, selection.from, selection.to, text, insert))) {
           view.dispatch(insert());
         }
@@ -62,15 +108,23 @@ export function directTextPlugin(): Plugin {
   });
 }
 
-/** Text typed in an empty paragraph takes the formatting of its paragraph mark. */
+/** Text typed in an empty paragraph takes the formatting of its paragraph mark, and beside a note mark or a link, that of the text. */
 export function paragraphMarkPlugin(): Plugin {
   return new Plugin({
-    appendTransaction(_transactions, old, state) {
+    appendTransaction(transactions, old, state) {
       const { selection, storedMarks } = state;
+      // Writing a note changes only the parts, but it is a step, and those forget the marks of what comes next.
+      if (!storedMarks && old.storedMarks && old.doc === state.doc && old.selection.eq(selection) && !transactions.some((tr) => tr.storedMarksSet)) {
+        return state.tr.setStoredMarks(old.storedMarks);
+      }
       if (storedMarks || !selection.empty || (old.selection.eq(selection) && old.doc === state.doc)) return null;
       const { parent } = selection.$from;
-      if (!parent.isTextblock || parent.content.size > 0 || !parent.attrs.markRun) return null;
-      return state.tr.setStoredMarks(runPropsToMarks(state.schema, parent.attrs.markRun));
+      if (!parent.isTextblock) return null;
+      if (parent.content.size > 0) {
+        const marks = typingMarks(state, () => resolverOf(state).byName("hyperlink", "character")?.id);
+        return marks && state.tr.setStoredMarks(marks);
+      }
+      return parent.attrs.markRun ? state.tr.setStoredMarks(runPropsToMarks(state.schema, parent.attrs.markRun)) : null;
     },
   });
 }

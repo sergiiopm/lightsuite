@@ -7,7 +7,7 @@ import { getFeatureHost } from "../host";
 import { DocPreview } from "../shared/DocPreview";
 import type { Language, Template } from "./build";
 import "./messages";
-import { systemPaper } from "./paper";
+import { paperOf } from "./paper";
 import "./templates.css";
 import { TEMPLATE_IDS, buildTemplate, type TemplateId } from "./templates";
 
@@ -31,7 +31,7 @@ export default function TemplatesDialog({ close }: PanelProps) {
   const [chosen, setChosen] = useState<TemplateId>("blank");
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLDivElement>(null);
-  const templates = useMemo(() => TEMPLATE_IDS.map((id) => ({ id, ...buildTemplate(id, language, { paper: systemPaper() }) })), [language]);
+  const templates = useMemo(() => TEMPLATE_IDS.map((id) => ({ id, ...buildTemplate(id, language, { paper: paperOf(getFeatureHost().country()) }) })), [language]);
 
   const create = async (id: TemplateId) => {
     if (busy) return;

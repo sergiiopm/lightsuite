@@ -6,6 +6,7 @@
 //! byte for byte, and inside an edited part every block that stayed the same.
 
 mod blank;
+mod copies;
 mod drawing;
 mod elem;
 mod error;
@@ -20,6 +21,7 @@ mod props;
 mod read;
 mod session;
 mod theme;
+mod unused;
 mod write;
 mod xml;
 

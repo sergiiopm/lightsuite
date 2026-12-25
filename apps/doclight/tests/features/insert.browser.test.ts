@@ -29,6 +29,7 @@ async function insertPicture() {
     }
     const media = await h.host.addMedia(h.editor, await canvas.convertToBlob(), "a.png");
     h.core.run(h.editor, h.core.insertImage({ media }));
+    h.selectNode("image"); // the cursor stays after a new object
   });
 }
 beforeEach(async () => {
@@ -123,6 +124,30 @@ describe("links and references", () => {
     expect(f.errors).toEqual([]);
   });
 
+  it("updates the contents that Word wrote without a control, instead of adding others", async () => {
+    await f.page.evaluate(async () => {
+      const { p, doc } = window.h.content;
+      const raw = (label: string, xml: string) => ({ type: "rawInline", attrs: { label, text: "", xml } });
+      await window.h.open(doc(
+        p([raw("fieldStart", '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC \\o "1-2" \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'), { type: "text", text: "Antiguo" }]),
+        p([raw("fieldEnd", '<w:r><w:fldChar w:fldCharType="end"/></w:r>')]),
+        p("Informe anual", { styleId: "Heading1" }), p("Resultados", { styleId: "Heading2" }), p("Fin."),
+      ));
+      window.h.caret("Fin");
+    });
+    await run("insert.toc");
+    await button("Actualizar").click();
+    await expect.poll(text).toMatch(/^Informe anual.*1Resultados.*1Informe anualResultadosFin\.$/);
+    expect((await attrs("sdtBlock")).map((item) => item.instr)).toEqual(['TOC \\o "1-2" \\h']);
+    await run("insert.toc");
+    await f.page.getByLabel("Niveles de título").fill("1");
+    await f.page.getByLabel("Niveles de título").press("Tab");
+    await button("Aplicar").click();
+    await expect.poll(text).toMatch(/^Informe anual.*1Informe anualResultadosFin\.$/);
+    expect(await attrs("sdtBlock")).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+  });
+
   it("inserts dates and symbols", async () => {
     await f.page.evaluate(() => window.h.caret("Seguimos con el plan.", 21));
     await run("insert.date");
@@ -190,7 +215,7 @@ describe("images and shapes", () => {
   });
 
   it("formats a shape", async () => {
-    await f.page.evaluate(() => { window.h.caret("Las ventas"); window.h.core.run(window.h.editor, window.h.core.insertShape({ geometry: "rect" })); });
+    await f.page.evaluate(() => { window.h.caret("Las ventas"); window.h.core.run(window.h.editor, window.h.core.insertShape({ geometry: "rect" })); window.h.selectNode("shape"); });
     await run("shape.format");
     await f.page.getByRole("combobox", { name: "Forma", exact: true }).selectOption("ellipse");
     await f.page.getByLabel("Relleno", { exact: true }).click();

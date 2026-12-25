@@ -2,10 +2,11 @@
  * HTML from Word, Google Docs, web pages and Markdown viewers to the document schema.
  * It reads the page as data: nothing is inserted in the DOM and no address is fetched.
  */
-import type { DocumentParts, MarkJson, NodeJson, NumberingLevel, RunProps } from "@/model/document";
+import type { DocumentParts, MarkJson, NodeJson, RunProps } from "@/model/document";
 import { runPropsToMarkJson } from "../props";
 import { createListLevels } from "../styles/defaults";
 import { PartsBuilder, type Converted } from "./builder";
+import { levelsFromLabel, prepareWordHtml, symbolText } from "./word-html";
 
 export interface HtmlImportOptions {
   /** `merge` keeps emphasis, links and structure; `source` also fonts, sizes and colors. */
@@ -67,18 +68,6 @@ function styleOf(element: Element): Map<string, string> {
   return styles;
 }
 
-const LEVEL_FORMATS: [RegExp, string][] = [
-  [/^\d+$/, "decimal"], [/^[ivxlcdm]+$/, "lowerRoman"], [/^[IVXLCDM]+$/, "upperRoman"], [/^[a-z]$/, "lowerLetter"], [/^[A-Z]$/, "upperLetter"],
-];
-/** Level definition from the label Word wrote as text: "1.", "a)", "·". */
-function levelFromLabel(label: string, base: NumberingLevel, index: number): NumberingLevel {
-  const match = /^(\(?)([0-9]+|[a-zA-Z]+)([.)\-:]?)$/.exec(label.split(/[.](?=\w)/).at(-1) ?? "");
-  const format = match && LEVEL_FORMATS.find(([pattern]) => pattern.test(match[2]))?.[1];
-  // A lone "o" is Word's second level bullet.
-  if (!match || !format || label === "o") return createListLevels("bullet")[index];
-  return { ...base, format, text: `${match[1]}%${index + 1}${match[3]}` };
-}
-
 class HtmlImporter {
   readonly builder: PartsBuilder;
   private readonly blocks: NodeJson[] = [];
@@ -86,6 +75,10 @@ class HtmlImporter {
   private lineBlock: Block | null = null;
   /** Word's list ids ("l0 lfo1") to ours. */
   private readonly wordLists = new Map<string, { numId: string; levels: Set<number> }>();
+  /** The paragraph being read has its mark deleted in Word, so it goes on in the next one. */
+  private isJoined = false;
+  /** Style for the paragraphs of a note. */
+  private noteStyle: string | null = null;
 
   constructor(parts: DocumentParts | PartsBuilder, private readonly options: HtmlImportOptions) {
     this.builder = parts instanceof PartsBuilder ? parts : new PartsBuilder(parts);
@@ -108,11 +101,21 @@ class HtmlImporter {
     const content = trimLine(this.line);
     if (content.length || (keepEmpty && this.lineBlock)) {
       const { attrs, list } = this.lineBlock ?? { attrs: {}, list: null };
+      this.dropStyleEmphasis(content, attrs.styleId);
       const all = { ...attrs, ...(list && { numbering: list, styleId: attrs.styleId ?? this.builder.style("ListParagraph") }) };
       this.blocks.push({ type: "paragraph", ...(Object.keys(all).length && { attrs: all }), content });
     }
     this.line = [];
     this.lineBlock = null;
+  }
+
+  /** HTML has the look of a style as tags around the text. It is not direct formatting. */
+  private dropStyleEmphasis(content: NodeJson[], styleId: unknown) {
+    const run = this.builder.parts.styles.styles[String(styleId)]?.run;
+    for (const node of run?.bold || run?.italic ? content : []) {
+      if (node.marks) node.marks = node.marks.filter((mark) => !(mark.type === "bold" && run!.bold) && !(mark.type === "italic" && run!.italic));
+      if (!node.marks?.length) delete node.marks;
+    }
   }
 
   private marks({ run, link, charStyle }: Inline): MarkJson[] {
@@ -163,7 +166,21 @@ class HtmlImporter {
     const tag = element.tagName.toUpperCase();
     if (SKIPPED.has(tag)) return;
     const styles = styleOf(element);
-    if (styles.get("display") === "none" || styles.get("mso-list")?.toLowerCase() === "ignore" || element.hasAttribute("hidden")) return;
+    if (tag === "DL-MATH") {
+      const omml = element.getAttribute("data-omml") ?? "";
+      this.push({ type: "math", attrs: { omml, display: omml.startsWith("<m:oMathPara") } }, block, { ...inline, link: null });
+      return;
+    }
+    if (element.classList.contains("msoDel")) {
+      if (element.querySelector("dl-join")) this.isJoined = true;
+      return;
+    }
+    if (tag === "INS" && element.parentElement?.classList.contains("msoIns")) return this.children(element, block, inline);
+    if (/^(?:foot|end)note-list$/i.test(styles.get("mso-element") ?? "")) return;
+    if (tag === "A" && this.note(element, styles, block, inline)) return;
+    // Hidden text in Word is part of the document.
+    const isHidden = styles.get("display") === "none" && styles.get("mso-hide") === "all";
+    if ((styles.get("display") === "none" && !isHidden) || styles.get("mso-list")?.toLowerCase() === "ignore" || element.hasAttribute("hidden")) return;
     if (tag === "BR") {
       if (/page-break-before\s*:\s*always/i.test(element.getAttribute("style") ?? "")) this.push({ type: "pageBreak" }, block, inline);
       else if (!element.classList.contains("Apple-interchange-newline")) this.push({ type: "hardBreak" }, block, inline);
@@ -171,7 +188,17 @@ class HtmlImporter {
     }
     if (tag === "IMG") return this.image(element, block, inline);
     const next = this.inlineOf(element, tag, styles, inline);
+    if (isHidden) next.run.hidden = true;
     if (element.classList.contains("Apple-converted-space")) return this.text(" ", block, next);
+    if (styles.get("mso-spacerun") === "yes") {
+      this.push({ type: "text", text: (element.textContent ?? "").replace(/[\s\u00a0]/g, " ") || " " }, block, next);
+      return;
+    }
+    const symbols = styles.get("mso-char-type") === "symbol" ? styles.get("mso-symbol-font-family")?.replace(/["']/g, "") : undefined;
+    if (symbols && !element.children.length) {
+      this.push({ type: "text", text: symbolText(element.textContent ?? "", symbols) }, block, { ...next, run: { ...next.run, font: symbols } });
+      return;
+    }
     if (styles.get("mso-tab-count")) {
       for (let count = Number(styles.get("mso-tab-count")) || 1; count > 0; count -= 1) this.push({ type: "tab" }, block, next);
       return;
@@ -187,7 +214,8 @@ class HtmlImporter {
     if (tag === "UL" || tag === "OL") return this.list(element, tag === "OL", block, next);
     // A block inside a list item or a table cell starts where the item does.
     const continuesItem = block.list && !this.line.length && this.lineBlock === block;
-    if (!continuesItem) this.flush();
+    if (!continuesItem && !this.isJoined) this.flush();
+    this.isJoined = false;
     const own = this.blockOf(element, tag, styles, block);
     if (tag === "PRE") {
       const source = element.textContent?.replace(/\n$/, "") ?? "";
@@ -200,7 +228,37 @@ class HtmlImporter {
     if (isParagraph || !hasBlock(element)) this.lineBlock = own;
     const count = this.blocks.length;
     this.children(element, own, next);
+    if (this.isJoined && isParagraph) return;
     this.flush(isParagraph && this.blocks.length === count);
+  }
+
+  /** A mark of a note made by Word. The text of the note is at the end of the page. */
+  private note(element: Element, styles: Map<string, string>, block: Block, inline: Inline): boolean {
+    const [store, id] = styles.has("mso-footnote-id") ? ["footnotes" as const, styles.get("mso-footnote-id")!]
+      : styles.has("mso-endnote-id") ? ["endnotes" as const, styles.get("mso-endnote-id")!] : [];
+    if (!store || !id) return false;
+    const isCustom = !Array.from(element.querySelectorAll("[style]")).some((child) => /mso-special-character\s*:\s*footnote/i.test(child.getAttribute("style") ?? ""));
+    if (this.noteStyle) {
+      // The mark inside the note, which is written by itself unless it is one's own.
+      if (isCustom) this.text(element.textContent ?? "", block, inline);
+      return true;
+    }
+    const source = Array.from(element.ownerDocument.querySelectorAll("div[id]")).find((div) => div.id === id && /note$/i.test(styleOf(div).get("mso-element") ?? ""));
+    if (!source) return false;
+    const kind = store === "footnotes" ? "Footnote" : "Endnote";
+    const importer = new HtmlImporter(this.builder, this.options);
+    importer.noteStyle = this.builder.style(`${kind}Text`);
+    importer.children(source, { attrs: {}, list: null }, { run: {}, link: null, charStyle: null, pre: false });
+    importer.flush();
+    const noteId = String(Math.max(0, ...Object.keys(this.builder.parts[store]).map(Number).filter(Number.isFinite)) + 1);
+    const content = importer.blocks.length ? importer.blocks : [{ type: "paragraph", attrs: { styleId: importer.noteStyle } }];
+    this.builder.set([store, noteId], { type: "doc", content });
+    const customMark = isCustom ? (element.textContent ?? "").trim() || null : null;
+    this.push(
+      { type: store === "footnotes" ? "footnoteRef" : "endnoteRef", attrs: { noteId, customMark } }, block,
+      { ...inline, link: null, charStyle: this.builder.style(`${kind}Reference`) },
+    );
+    return true;
   }
 
   private inlineOf(element: Element, tag: string, styles: Map<string, string>, inline: Inline): Inline {
@@ -234,7 +292,11 @@ class HtmlImporter {
     const decoration = `${styles.get("text-decoration") ?? ""} ${styles.get("text-decoration-line") ?? ""}`;
     if (/underline/i.test(decoration) && !link) run.underline = { style: "single" };
     if (/line-through/i.test(decoration)) run.strike = true;
-    if (/none/i.test(decoration) && tag !== "A") delete run.underline;
+    if (/none/i.test(decoration) && tag !== "A") {
+      delete run.underline;
+      // The entries of a table of contents are links that do not look like it.
+      if (link) charStyle = null;
+    }
     const align = styles.get("vertical-align");
     if (align === "super") run.vertAlign = "superscript";
     else if (align === "sub") run.vertAlign = "subscript";
@@ -264,6 +326,8 @@ class HtmlImporter {
     else if (/MsoSubtitle/.test(className)) attrs.styleId = this.builder.style("Subtitle");
     else if (/Mso(Intense)?Quote/.test(className)) attrs.styleId = this.builder.style("Quote");
     else if (/MsoCaption/.test(className)) attrs.styleId = this.builder.style("Caption");
+    else if (/MsoToc[1-9]/.test(className)) attrs.styleId = this.builder.style(`TOC${/MsoToc(\d)/.exec(className)![1]}`);
+    else if (this.noteStyle) attrs.styleId = this.noteStyle;
     const align = styles.get("text-align")?.toLowerCase() ?? element.getAttribute("align")?.toLowerCase() ?? (tag === "CENTER" ? "center" : "");
     if (["center", "right", "justify"].includes(align)) attrs.align = align;
     else if (align === "left" || align === "start") delete attrs.align;
@@ -286,15 +350,19 @@ class HtmlImporter {
     let list = this.wordLists.get(key);
     if (!list) this.wordLists.set(key, (list = { numId: this.builder.list("decimal"), levels: new Set() }));
     if (!list.levels.has(level)) {
-      list.levels.add(level);
       const marker = Array.from(element.querySelectorAll("[style]")).find((child) => /mso-list\s*:\s*ignore/i.test(child.getAttribute("style") ?? ""));
-      const label = (marker?.textContent ?? "").replace(/[\s\u00a0]+/g, "");
+      const label = (marker?.textContent ?? "").replace(/[\s\u00a0]+/g, " ").trim();
+      let font = "";
+      for (let holder = marker; holder && holder !== element && !font; holder = holder.parentElement ?? undefined) {
+        font = styleOf(holder).get("font-family")?.split(",")[0].replace(/["']/g, "").trim() ?? "";
+      }
       const definition = this.builder.parts.numbering.lists[list.numId];
       this.builder.set(["numbering", "lists", list.numId], {
         ...definition,
-        levels: definition.levels.map((current, index) => (index === level ? levelFromLabel(label, current, index) : current)),
+        levels: levelsFromLabel(label, font, definition.levels, level, list.levels),
       });
     }
+    list.levels.add(level);
     return { numId: list.numId, level };
   }
 
@@ -431,8 +499,7 @@ function trimLine(line: NodeJson[]): NodeJson[] {
 }
 
 export function parseHtmlDocument(html: string): Document {
-  // Word wraps list labels in conditional comments that the parser would read as text.
-  return new DOMParser().parseFromString(html.replace(/<!\[(?:if|endif)[^\]]*\]>/gi, "").replace(/<\/?o:p>/gi, ""), "text/html");
+  return new DOMParser().parseFromString(prepareWordHtml(html), "text/html");
 }
 
 export function htmlToBlocks(html: string, parts: DocumentParts | PartsBuilder, options: HtmlImportOptions = {}): Converted {

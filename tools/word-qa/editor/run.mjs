@@ -62,12 +62,13 @@ const tracked = (act) => async () => {
   return act();
 };
 const command = (name) => (home, media) => page.evaluate(([which, image]) => window.qa.command(which, image), [name, media]);
-const paste = (how) => async (home) => {
+const paste = (how) => async (home, media) => {
   const html = await fs.readFile(path.join(home, "clip.html"), "utf8");
+  const rtf = await fs.readFile(path.join(home, "clip.rtf"), "latin1").catch(() => "");
   const target = await page.evaluate(() => window.qa.target("body"));
   await page.evaluate(({ from }) => window.qa.selectParagraphEnd(from), target);
   await press("Enter");
-  const range = await page.evaluate(([text, mode]) => window.qa.paste(text, mode), [html, how]);
+  const range = await page.evaluate(([text, mode, rich, image]) => window.qa.paste(text, mode, rich, image), [html, how, rtf, media]);
   return { ...range, outline: await page.evaluate(({ from, to }) => window.qa.outline(from, to), range) };
 };
 /** Each returns the word it touched, or null when the document has nowhere to do it. */
@@ -133,6 +134,14 @@ const EDITS = {
     await page.mouse.move(at.x + 15, at.y, { steps: 3 });
     await page.mouse.move(at.x + 24, at.y, { steps: 3 });
     await page.mouse.up();
+    return {};
+  },
+  /** A picture alone, as a screenshot or a browser gives it. */
+  "paste-picture": async (home, media) => {
+    const target = await page.evaluate(() => window.qa.target("body"));
+    if (!target) return null;
+    await page.evaluate(({ from }) => window.qa.selectParagraphEnd(from), target);
+    await page.evaluate(([bytes, image]) => window.qa.pastePicture(bytes, image), [(await fs.readFile(path.join(here, "../fixtures/image.png"))).toString("base64"), media]);
     return {};
   },
   "paste-merge": paste("merge"),

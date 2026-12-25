@@ -92,6 +92,10 @@ export interface RunProps {
   hidden?: boolean;
   /** Twips. */
   letterSpacing?: number;
+  /** Half-points. Pairs of letters are kerned from this size up, 0 never. Absent: not read from the file, taken as kerned. */
+  kern?: number;
+  /** Standard ligatures (`w14:ligatures`). Absent: not read from the file, taken as on. */
+  ligatures?: boolean;
   lang?: string;
 }
 
@@ -192,13 +196,36 @@ export interface Section {
   /** Twips, as laid out (landscape already has width > height). */
   page: { width: number; height: number; orientation: "portrait" | "landscape" };
   margins: { top: number; right: number; bottom: number; left: number; header: number; footer: number; gutter: number };
-  columns: { count: number; space: number; separator: boolean };
+  columns: {
+    count: number;
+    space: number;
+    separator: boolean;
+    /** Twips, one per column (`w:equalWidth="0"`); `space` is the gap after it. Absent: all the same. */
+    widths?: { width: number; space: number }[];
+  };
   /** Story ids. Absent means inherited from the previous section. */
   headers: Partial<Record<"default" | "first" | "even", string>>;
   footers: Partial<Record<"default" | "first" | "even", string>>;
   titlePage: boolean;
   pageNumbers?: { start?: number; format?: string };
+  /** How the notes of this section are numbered. Absent: as the settings say. */
+  footnotes?: Omit<NoteNumbering, "position">;
+  endnotes?: Omit<NoteNumbering, "position">;
+  /**
+   * XML of the rest of `w:sectPr`: page borders, line numbers, paper code… A section cut from another one takes
+   * its `raw`. Do not edit it.
+   */
+  raw?: string;
   dirty?: boolean;
+}
+
+export interface NoteNumbering {
+  /** OOXML `w:numFmt`. */
+  format?: string;
+  start?: number;
+  restart?: "continuous" | "eachSect" | "eachPage";
+  /** Only in the settings, for the whole document. Endnotes: `sectEnd` or `docEnd`. Footnotes: `pageBottom` or `beneathText`. */
+  position?: "pageBottom" | "beneathText" | "sectEnd" | "docEnd";
 }
 
 export interface Comment {
@@ -226,10 +253,13 @@ export interface Settings {
   evenAndOddHeaders: boolean;
   /** Twips. */
   defaultTabStop: number;
-  /** BCP 47. */
+  /** BCP 47. That of the text: `Normal`, then the document defaults, then the theme. */
   language?: string;
   /** Word compatibility mode; 15 is current. */
   compatibilityMode: number;
+  /** For the sections that do not say theirs. */
+  footnotes?: NoteNumbering;
+  endnotes?: NoteNumbering;
 }
 
 export interface PreservedFeature {
@@ -253,6 +283,22 @@ export interface ParagraphChange {
   deletion?: ChangeInfo;
   format?: ChangeInfo & { before: ParagraphProps & { styleId?: string } };
 }
+/**
+ * `lock` of a `tableRow` or a `tableCell`: what the content controls around it do not allow, with
+ * the names of `w:lock`. `contentLocked` protects what it holds, `sdtLocked` the row or cell
+ * itself, and `sdtContentLocked` both. Read only: it is worked out from `controls`.
+ */
+export type ControlLock = "contentLocked" | "sdtLocked" | "sdtContentLocked";
+
+/**
+ * `controls` of a `tableRow` or a `tableCell` is a list of these, the outermost first. Neighbours with
+ * the same `id` are inside one control. `xml` is the control without its content.
+ */
+export interface TableControl {
+  id: string;
+  xml: string;
+}
+
 /** `change` attribute of a table row. */
 export interface RowChange {
   insertion?: ChangeInfo;

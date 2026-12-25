@@ -22,6 +22,7 @@ import {
   type CopiedFormat, type Formatting, type WrapMode,
 } from "@/editor/core";
 import type { IconName } from "@/ui/icons";
+import { moveArea } from "./areas";
 
 export const paletteOpen = createStore(false);
 /** Whether there is a copied format to paste. */
@@ -73,7 +74,7 @@ const wrapOf = (editor: Editor): WrapMode | null => {
   return anchor.wrap === "topAndBottom" ? "topAndBottom" : "square";
 };
 
-/** Word uses other letters in Spanish. The rest are the same. */
+/** Word uses other letters in Spanish. Those of save, new and bold stay as everywhere, and there Ctrl+G saves too. */
 const local = (es: string, en: string) => ({ get shortcut() { return getLanguage() === "es" ? es : en; } });
 
 function clipboard(action: "cut" | "copy") {
@@ -111,7 +112,7 @@ const step = (direction: 1 | -1) => () => {
 const file: AppCommand[] = [
   app("file.new", "shell.new", newDocument, { shortcut: "Mod+N" }),
   app("file.open", "shell.open", openWithDialog, { shortcut: "Mod+O" }),
-  app("file.save", "shell.save", () => save(), { shortcut: "Mod+S" }),
+  app("file.save", "shell.save", () => save(), { shortcut: "Mod+S", get alias() { return getLanguage() === "es" ? "Mod+G" : undefined; } }),
   app("file.saveAs", "shell.saveAs", () => saveAs(), { shortcut: "Mod+Shift+S" }),
   app("file.pdf", "shell.exportPdf", () => exportPdf()),
   app("file.print", "shell.print", () => print(), { shortcut: "Mod+P" }),
@@ -270,6 +271,8 @@ const object: AppCommand[] = [
 
 const view: AppCommand[] = [
   app("view.palette", "shell.palette", () => paletteOpen.set((open) => !open), { icon: "search", shortcut: "Mod+K", hidden: true }),
+  app("view.nextArea", "shell.nextArea", () => moveArea(1), { shortcut: "F6", hidden: true }),
+  app("view.previousArea", "shell.previousArea", () => moveArea(-1), { shortcut: "Shift+F6", hidden: true }),
   app("view.outline", "shell.toggleOutline", () => setPrefs({ outline: !outlineShown() }), { icon: "toc", active: outlineShown }),
   app("view.theme", "shell.theme", toggleTheme),
   app("view.web", "shell.webView", () => setPrefs({ view: prefs.get().view === "web" ? "pages" : "web" })),

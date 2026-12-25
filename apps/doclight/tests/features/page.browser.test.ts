@@ -66,3 +66,30 @@ it("does not let the margins eat the page", async () => {
   await f.page.getByText("Los márgenes no dejan sitio para el texto").waitFor();
   expect(await button("Aplicar").isDisabled()).toBe(true);
 });
+
+it("keeps columns of different width when they are not touched, and evens them with another number", async () => {
+  await f.page.evaluate(() => {
+    const { h } = window;
+    const { finalSectionId: id, sections } = h.parts();
+    const columns = { count: 2, space: 400, separator: true, widths: [{ width: 2000, space: 400 }, { width: 6104, space: 0 }] };
+    h.core.run(h.editor, (state, dispatch) => { const { tr } = state; h.core.setPart(state, tr, ["sections", id, "columns"], { ...sections[id].columns, ...columns }); dispatch?.(tr); return true; });
+  });
+  const columns = async () => (await sections())[0].columns;
+  await run("page.columns");
+  await f.shot("page-uneven");
+  await label("Número de columnas").focus();
+  await f.page.keyboard.press("Tab");
+  await f.page.getByRole("tab", { name: "Papel y márgenes" }).click();
+  await label("Superior").fill("2");
+  await f.page.keyboard.press("Tab");
+  await button("Aplicar").click();
+  await expect.poll(async () => (await sections())[0].margins.top).toBe(1134);
+  expect((await columns()).widths).toHaveLength(2);
+  await run("page.columns");
+  await label("Número de columnas").fill("3");
+  await f.page.keyboard.press("Tab");
+  await button("Aplicar").click();
+  await expect.poll(async () => (await columns()).count).toBe(3);
+  expect(await columns()).not.toHaveProperty("widths");
+  expect(f.errors).toEqual([]);
+});

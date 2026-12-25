@@ -47,6 +47,17 @@ pub struct Origin {
     pub events: Range<usize>,
 }
 
+/// Where a range marker was, when the document model cannot say it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// Between two blocks. The model has it at the start of the second one.
+    Before,
+    /// After the last block of a container. The model has it at the end of that block.
+    After,
+    /// Inside a link.
+    Link,
+}
+
 /// Everything learned from one part, across its stories.
 #[derive(Default)]
 pub struct Found {
@@ -61,6 +72,8 @@ pub struct Found {
     /// Section ids with their `w:sectPr`, in order.
     pub sections: Vec<(String, Id)>,
     pub media: BTreeSet<String>,
+    /// By the XML of the marker.
+    pub places: HashMap<String, Place>,
     pub features: BTreeMap<&'static str, usize>,
 }
 
@@ -91,7 +104,7 @@ struct Pending {
 /// Inline content before fields are put together.
 enum Token {
     Node(Node),
-    Begin { xml: String, marks: Vec<Mark>, run: Id, dirty: bool },
+    Begin { xml: String, marks: Vec<Mark>, run: Id, dirty: bool, locked: bool },
     Code { xml: String },
     Separate { xml: String, run: Id },
     End { xml: String, marks: Vec<Mark> },
@@ -103,12 +116,48 @@ struct Frame {
     marks: Vec<Mark>,
     run: Id,
     dirty: bool,
+    locked: bool,
     separated: bool,
     nodes: Vec<Node>,
 }
 
+/// What the content controls around a row or a cell do not allow.
+#[derive(Debug, Clone, Copy, Default)]
+struct Lock {
+    content: bool,
+    whole: bool,
+}
+
+impl Lock {
+    fn name(self) -> Option<&'static str> {
+        match (self.content, self.whole) {
+            (true, true) => Some("sdtContentLocked"),
+            (true, false) => Some("contentLocked"),
+            (false, true) => Some("sdtLocked"),
+            (false, false) => None,
+        }
+    }
+}
+
+/// The content controls around a row or a cell, the outermost first.
+#[derive(Debug, Clone, Default)]
+struct Around {
+    lock: Lock,
+    controls: Vec<Value>,
+}
+
+impl Around {
+    fn set_on(&self, node: &mut Node) {
+        node.set("lock", self.lock.name());
+        if !self.controls.is_empty() {
+            node.set("controls", self.controls.clone());
+        }
+    }
+}
+
 struct SourceCell {
     id: Id,
+    around: Around,
     col: usize,
     span: usize,
     merge: Option<bool>,
@@ -123,6 +172,10 @@ pub fn raw_inline(xml: String, label: &str, text: impl Into<String>, marks: Vec<
 /// Whether a raw fragment refers to relationships of its part.
 pub fn has_rels(xml: &str) -> bool {
     xml.contains(" r:") || xml.contains("officeDocument/2006/relationships") || xml.contains("officeDocument/relationships")
+}
+
+fn is_locked(doc: &Doc, field: Id) -> bool {
+    doc.wattr(field, "fldLock").is_some_and(|l| !crate::elem::is_false(&l))
 }
 
 /// Field code of raw field XML, with nested codes in braces.
@@ -328,6 +381,7 @@ impl<'r, 'a> Reader<'r, 'a> {
             }
             Some(_) if is_range_marker(self.doc, c) => {
                 let node = self.range_marker(c);
+                self.placed(&node, Place::Before);
                 self.pending.nodes.push(node);
             }
             _ => return false,
@@ -374,6 +428,7 @@ impl<'r, 'a> Reader<'r, 'a> {
         let own = self.pending.container.take() == Some(container);
         let end = self.doc.elements(container).filter(|&c| self.doc.w(c) != Some("sectPr")).last().map_or(start, |c| self.doc.span(c).end);
         if let Some(p) = out.last_mut().filter(|p| p.kind == "paragraph" && p.origin > 0) {
+            nodes.iter().for_each(|n| self.placed(n, Place::After));
             p.content.extend(nodes);
             let o = &mut self.found.origins[p.origin as usize - 1];
             o.verbatim &= own && o.span.end <= start;
@@ -446,9 +501,10 @@ impl<'r, 'a> Reader<'r, 'a> {
         }
         // First pass: the grid, without entering the cells.
         let mut rows: Vec<(Id, Vec<SourceCell>, usize)> = Vec::new();
+        let mut around_rows = Vec::new();
         let mut trs = Vec::new();
-        self.collect(c, "tr", &mut trs, &mut origin.shell);
-        for tr in trs {
+        self.collect(c, "tr", &Around::default(), &mut trs, &mut origin.shell);
+        for (tr, around_row) in trs {
             let trpr = doc.wchild(tr, "trPr");
             let skip =
                 |n: &str| trpr.and_then(|p| doc.wchild(p, n)).and_then(|g| int_attr(doc, g, "val")).unwrap_or(0).clamp(0, 63) as usize;
@@ -456,17 +512,18 @@ impl<'r, 'a> Reader<'r, 'a> {
             let mut col = before;
             let mut cells = Vec::new();
             let mut tcs = Vec::new();
-            self.collect(tr, "tc", &mut tcs, &mut origin.shell);
-            for tc in tcs {
+            self.collect(tr, "tc", &Around::default(), &mut tcs, &mut origin.shell);
+            for (tc, around) in tcs {
                 let p = doc.wchild(tc, "tcPr");
                 let span =
                     p.and_then(|p| doc.wchild(p, "gridSpan")).and_then(|g| int_attr(doc, g, "val")).unwrap_or(1).clamp(1, 1000) as usize;
                 let merge = p.and_then(|p| doc.wchild(p, "vMerge")).map(|m| doc.val(m).as_deref() == Some("restart"));
-                cells.push(SourceCell { id: tc, col, span, merge });
+                cells.push(SourceCell { id: tc, around, col, span, merge });
                 col += span;
             }
             if !cells.is_empty() {
                 rows.push((tr, cells, before));
+                around_rows.push(around_row);
             }
         }
         if rows.is_empty() {
@@ -476,6 +533,8 @@ impl<'r, 'a> Reader<'r, 'a> {
         let grid = self.grid(c, cols, &rows);
         let px: Vec<i64> = grid.iter().map(|w| (*w as f64 / 15.0).round() as i64).collect();
         node.set("grid", json!(grid));
+        let change = doc.wchild(c, "tblGrid").and_then(|g| doc.wchild(g, "tblGridChange"));
+        node.set("rawTblGridChange", change.map(|g| doc.raw(g)));
 
         // Vertical merges: (row, cell) of the owner per column, and rows covered.
         let mut owners: HashMap<usize, (usize, usize, usize)> = HashMap::new();
@@ -514,9 +573,10 @@ impl<'r, 'a> Reader<'r, 'a> {
                 let raw = format!("{}{}", doc.raw(ex), row.str("rawTrPr").unwrap_or(""));
                 row.set("rawTrPr", raw);
             }
+            around_rows[r].set_on(&mut row);
             let row_events = self.found.events.len();
             // Reusable on its own only when no merge crosses it.
-            let mut alone = doc.in_root_scope(*tr) && doc.parent(*tr) == c && self.pending.nodes.is_empty() && self.pending.start.is_none();
+            let mut alone = doc.in_root_scope(*tr) && self.pending.nodes.is_empty() && self.pending.start.is_none();
             if *before > 0 {
                 row.content.push(filler(*before, &px[..*before]));
                 origin.regions.push(None);
@@ -533,6 +593,7 @@ impl<'r, 'a> Reader<'r, 'a> {
                 if let Some(p) = p {
                     n.attrs = cell_attrs(doc, p, self.theme);
                 }
+                cell.around.set_on(&mut n);
                 let mut raw = n.str("rawTcPr").unwrap_or("").to_string();
                 if cell.merge == Some(false) {
                     raw.push_str("<w:vMerge/>");
@@ -585,19 +646,40 @@ impl<'r, 'a> Reader<'r, 'a> {
         Some(node)
     }
 
+    /// A content control without its content.
+    fn control_xml(&self, c: Id) -> String {
+        let doc = self.doc;
+        let props: String = doc.elements(c).filter(|&p| matches!(doc.w(p), Some("sdtPr" | "sdtEndPr"))).map(|p| doc.raw(p)).collect();
+        format!("<w:sdt>{props}<w:sdtContent/></w:sdt>")
+    }
+
+    fn inside(&mut self, c: Id, xml: String, around: &Around) -> Around {
+        self.keep(&xml);
+        let mut inner = around.clone();
+        inner.controls.push(json!({"id": c.to_string(), "xml": xml}));
+        inner
+    }
+
     /// Rows or cells, looking through content controls.
-    fn collect(&mut self, holder: Id, name: &str, out: &mut Vec<Id>, shell: &mut bool) {
+    fn collect(&mut self, holder: Id, name: &str, around: &Around, out: &mut Vec<(Id, Around)>, shell: &mut bool) {
         let doc = self.doc;
         for c in doc.elements(holder) {
             match doc.w(c) {
-                Some(n) if n == name => out.push(c),
+                Some(n) if n == name => out.push((c, around.clone())),
                 Some("sdt") => {
                     self.feature("contentControl");
                     if let Some(k) = doc.wchild(c, "sdtContent") {
-                        self.collect(k, name, out, shell);
+                        let kind = doc.wchild(c, "sdtPr").and_then(|p| str_val(doc, p, "lock")).unwrap_or_default();
+                        let mut inner = self.inside(c, self.control_xml(c), around);
+                        inner.lock.content |= matches!(kind.as_str(), "contentLocked" | "sdtContentLocked");
+                        inner.lock.whole |= matches!(kind.as_str(), "sdtLocked" | "sdtContentLocked");
+                        self.collect(k, name, &inner, out, shell);
                     }
                 }
-                Some("customXml") => self.collect(c, name, out, shell),
+                Some("customXml") => {
+                    let inner = self.inside(c, self.shell_xml(c, "customXmlPr"), around);
+                    self.collect(c, name, &inner, out, shell);
+                }
                 Some("bookmarkStart" | "bookmarkEnd") => {
                     let node = self.range_marker(c);
                     self.pending.nodes.push(node);
@@ -727,6 +809,9 @@ impl<'r, 'a> Reader<'r, 'a> {
                     if doc.wattr(c, "dirty").is_some_and(|d| !crate::elem::is_false(&d)) {
                         n.set("dirty", true);
                     }
+                    if is_locked(doc, c) {
+                        n.set("locked", true);
+                    }
                     n.marks = self.leaf_marks(&[], outer);
                     n.content = self.fold(inner);
                     out.push(Token::Node(n));
@@ -735,9 +820,7 @@ impl<'r, 'a> Reader<'r, 'a> {
                     let (xml, content) = match name {
                         "sdt" => {
                             self.feature("contentControl");
-                            let props: String =
-                                doc.elements(c).filter(|&p| matches!(doc.w(p), Some("sdtPr" | "sdtEndPr"))).map(|p| doc.raw(p)).collect();
-                            (format!("<w:sdt>{props}<w:sdtContent/></w:sdt>"), doc.wchild(c, "sdtContent"))
+                            (self.control_xml(c), doc.wchild(c, "sdtContent"))
                         }
                         "smartTag" => (self.shell_xml(c, "smartTagPr"), Some(c)),
                         _ => (self.shell_xml(c, "customXmlPr"), Some(c)),
@@ -752,6 +835,9 @@ impl<'r, 'a> Reader<'r, 'a> {
                 (Ns::W, "commentRangeStart" | "commentRangeEnd") if !self.in_text_box => self.comment_range(c),
                 (Ns::W, _) if is_range_marker(doc, c) => {
                     let n = self.range_marker(c);
+                    if outer.iter().any(|m| m.kind == "link") {
+                        self.placed(&n, Place::Link);
+                    }
                     out.push(Token::Node(n));
                 }
                 (Ns::M, "oMath" | "oMathPara") => {
@@ -812,6 +898,12 @@ impl<'r, 'a> Reader<'r, 'a> {
             self.open_comments.retain(|o| *o != id);
             self.found.events.push(CommentEvent::End(id));
         }
+    }
+
+    /// Remembers that a marker sat somewhere the document model cannot say.
+    fn placed(&mut self, node: &Node, place: Place) {
+        let xml = node.str("xml").map(str::to_string).unwrap_or_else(|| marker_xml(node));
+        self.found.places.insert(xml, place);
     }
 
     fn range_marker(&mut self, c: Id) -> Node {
@@ -900,7 +992,8 @@ impl<'r, 'a> Reader<'r, 'a> {
                                 let dirty = doc.wattr(k, "dirty").is_some_and(|d| !crate::elem::is_false(&d));
                                 // Formatting belongs to the runs kept in `raw`.
                                 marks.retain(|m| m.kind != "rawRPr");
-                                Token::Begin { xml, marks, run: if i == 0 { c } else { 0 }, dirty }
+                                let locked = is_locked(doc, k);
+                                Token::Begin { xml, marks, run: if i == 0 { c } else { 0 }, dirty, locked }
                             }
                             Some("separate") => Token::Separate { xml, run: if i + 1 == kids.len() { c } else { 0 } },
                             _ => Token::End { xml, marks },
@@ -1037,8 +1130,8 @@ impl<'r, 'a> Reader<'r, 'a> {
         for t in tokens {
             match t {
                 Token::Node(n) => push(&mut stack, &mut base, n),
-                Token::Begin { xml, marks, run, dirty } => {
-                    stack.push(Frame { begin: xml, code: String::new(), marks, run, dirty, separated: false, nodes: Vec::new() })
+                Token::Begin { xml, marks, run, dirty, locked } => {
+                    stack.push(Frame { begin: xml, code: String::new(), marks, run, dirty, locked, separated: false, nodes: Vec::new() })
                 }
                 Token::Code { xml } => match stack.last_mut() {
                     Some(f) if !f.separated => f.code.push_str(&xml),
@@ -1063,11 +1156,16 @@ impl<'r, 'a> Reader<'r, 'a> {
                 },
                 Token::End { xml, marks } => match stack.pop() {
                     Some(f) => {
-                        let raw = format!("{}{}", f.begin, f.code);
+                        let mut raw = format!("{}{}", f.begin, f.code);
                         let instr = field_code(&raw);
+                        // The formatting of this run is nowhere else.
+                        raw.push_str(&xml);
                         let mut n = Node::new("field").with("kind", field_kind(&instr)).with("instr", instr).with("raw", raw);
                         if f.dirty {
                             n.set("dirty", true);
+                        }
+                        if f.locked {
+                            n.set("locked", true);
                         }
                         n.marks = f.marks;
                         n.content = f.nodes;

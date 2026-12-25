@@ -12,6 +12,7 @@ import { currentParagraph, cursorNear, setAttrs, withoutContentMarks } from "../
 import { PartsBuilder, SOURCE_MEDIA, type Converted } from "../convert/builder";
 import { blocksToHtml } from "../convert/html-export";
 import { htmlToBlocks } from "../convert/html-import";
+import { withLastParagraph, withRtfPictures } from "../convert/word-html";
 import { markdownToDocument } from "../convert/markdown";
 import { blocksToText, textToBlocks } from "../convert/text";
 import { getParts, setPart } from "../parts";
@@ -165,6 +166,8 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
     if (numbering && numbering.numId !== "0") attrs.numbering = { ...numbering, numId: listId(numbering.numId) };
     if ("sectionId" in attrs) attrs.sectionId = null;
     if ("change" in attrs) attrs.change = null;
+    // What is around rows and cells stays where it was copied from.
+    if ("lock" in attrs) Object.assign(attrs, { lock: null, controls: null });
     if (node.marks?.some((mark) => mark.type === "deletion")) return [];
     const marks = node.marks?.filter((mark) => !["insertion", "formatChange"].includes(mark.type) &&
       (mark.type !== "comment" || (sameDocument && parts.comments[String(mark.attrs?.id)] && !comments.has(String(mark.attrs?.id)))));
@@ -400,7 +403,9 @@ function handlePaste(view: EditorView, event: ClipboardEvent, options: Clipboard
       return true;
     }
     if (html) {
-      pasteHtml(view, html, options, mode);
+      const rtf = () => data.getData("text/rtf");
+      const whole = withLastParagraph(html, rtf);
+      pasteHtml(view, options.addMedia ? withRtfPictures(whole, rtf) : whole, options, mode);
       return true;
     }
   }

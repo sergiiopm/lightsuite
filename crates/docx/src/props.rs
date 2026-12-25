@@ -9,7 +9,7 @@ use crate::elem::{element_name, is_false, leftovers, render, value_alias, E};
 use crate::model::*;
 use crate::ns::Ns;
 use crate::theme::Theme;
-use crate::xml::{escape_attr, Doc, Id};
+use crate::xml::{escape_attr, local_name, Doc, Id};
 
 pub fn is_on(doc: &Doc, id: Id) -> bool {
     !doc.val(id).is_some_and(|v| is_false(&v))
@@ -118,6 +118,20 @@ pub fn read_run(doc: &Doc, rpr: Id, theme: &Theme) -> RunProps {
     p
 }
 
+/// The formatting of a style or of the document defaults, with the kerning and the
+/// ligatures that runs keep raw.
+pub fn read_style_run(doc: &Doc, rpr: Id, theme: &Theme) -> RunProps {
+    let ligatures = doc.elements(rpr).find(|&c| doc.ns(c) == Ns::W14 && doc.local(c) == "ligatures");
+    RunProps {
+        kern: doc.wchild(rpr, "kern").and_then(|c| doc.val(c)).and_then(|v| measure(&v, 2.0)),
+        ligatures: ligatures.map(|c| {
+            let kinds = doc.attrs(c).iter().find(|a| local_name(a.name) == "val").map(|a| doc.attr_value(a));
+            kinds.is_some_and(|v| v == "all" || v.starts_with("standard"))
+        }),
+        ..read_run(doc, rpr, theme)
+    }
+}
+
 fn font(doc: &Doc, id: Id, theme: &Theme) -> Option<String> {
     let themed = |name: &str| doc.wattr(id, name).and_then(|v| theme.font(&v).map(str::to_string));
     let direct = |name: &str| doc.wattr(id, name).filter(|v| !v.is_empty()).map(|v| v.into_owned());
@@ -148,6 +162,7 @@ pub fn run_elements(style: Option<&str>, p: &RunProps) -> Vec<E> {
     toggle("vanish", None, p.hidden);
     out.extend(p.color.as_ref().map(|v| E::val("color", v)));
     out.extend(p.letter_spacing.map(|v| E::val("spacing", v)));
+    out.extend(p.kern.map(|v| E::val("kern", v)));
     if let Some(v) = p.size {
         out.push(E::val("sz", v));
         out.push(E::val("szCs", v));
@@ -157,6 +172,7 @@ pub fn run_elements(style: Option<&str>, p: &RunProps) -> Vec<E> {
     out.extend(p.shading.as_ref().map(|v| shading_e(v)));
     out.extend(p.vert_align.as_ref().map(|v| E::val("vertAlign", v)));
     out.extend(p.lang.as_ref().map(|v| E::val("lang", v)));
+    out.extend(p.ligatures.map(|v| E::new("w14:ligatures").attr("w14:val", if v { "standardContextual" } else { "none" })));
     out
 }
 
@@ -1018,11 +1034,7 @@ mod tests {
             let (p, s, raw) = marks_run(marks);
             render_run(s, &p, raw, Vec::new(), &theme(), false)
         };
-        assert_eq!(
-            render(&marks),
-            src.replace(r#"<w:b w:val="0"/>"#, r#"<w:b w:val="0"/><w:bCs w:val="0"/>"#)
-                .replace(r#"<w:sz w:val="22"/>"#, r#"<w:sz w:val="22"/><w:szCs w:val="22"/>"#)
-        );
+        assert_eq!(render(&marks), src);
         assert_eq!(marks.iter().find(|m| m.kind == "font").unwrap().str("name"), Some("Aptos"));
         for m in &mut marks {
             match m.kind.as_str() {
@@ -1034,6 +1046,28 @@ mod tests {
         let out = render(&marks);
         assert!(out.contains(r#"<w:rFonts w:eastAsia="MS Mincho" w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>"#), "{out}");
         assert!(out.contains(r#"<w:color w:val="00FF00"/>"#), "{out}");
+    }
+
+    #[test]
+    fn complex_script_twins_follow_only_the_user() {
+        let round = |src: &str, edit: &dyn Fn(&mut Vec<Mark>)| {
+            let mut marks = run_marks(&Doc::fragment(src).unwrap(), 0, &theme());
+            edit(&mut marks);
+            render_marks(&marks, &theme(), false)
+        };
+        for src in [
+            r#"<w:b/><w:i/><w:sz w:val="22"/>"#,
+            r#"<w:b/><w:bCs w:val="0"/><w:sz w:val="22"/><w:szCs w:val="40"/>"#,
+            r#"<w:bCs/><w:iCs/><w:szCs w:val="30"/>"#,
+            r#"<w:b/><w:bCs/><w:i w:val="0"/><w:sz w:val="22"/><w:szCs w:val="22"/>"#,
+        ] {
+            assert_eq!(round(src, &|_| {}), src);
+        }
+        let without = |kind: &'static str| move |marks: &mut Vec<Mark>| marks.retain(|m| m.kind != kind);
+        assert_eq!(round(r#"<w:b/><w:i/>"#, &without("bold")), r#"<w:i/>"#);
+        let bigger = |marks: &mut Vec<Mark>| marks.iter_mut().filter(|m| m.kind == "size").for_each(|m| m.attrs["value"] = json!(30));
+        assert_eq!(round(r#"<w:sz w:val="22"/>"#, &bigger), r#"<w:sz w:val="30"/><w:szCs w:val="30"/>"#);
+        assert_eq!(round("<w:i/>", &|marks| marks.push(Mark::new("bold").with("on", true))), "<w:b/><w:bCs/><w:i/>");
     }
 
     #[test]

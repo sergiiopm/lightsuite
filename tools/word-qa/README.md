@@ -118,7 +118,9 @@ saves it and Word compares. Name files first, then edits or groups:
 | objects | insert and resize an image, list level and restart, page and section break |
 | comments | add, reply, resolve, delete |
 | tracking | seven edits with changes tracked, then accept and reject all |
-| paste | Word's clipboard HTML of 16 corpus files into file 05, as "merge" and as "source" |
+| features | what the dialogs write: table of contents, captions, references, page setup, borders, lists, styles, crop, mail merge |
+| paste | Word's clipboard HTML and RTF of 16 corpus files into file 05, as "merge" and as "source" |
+| app | eleven edits in the real Windows app, see The real app |
 
 What each may change is written in `EDITS`, in `wordqa/editor.py`:
 
@@ -128,6 +130,11 @@ What each may change is written in `EDITS`, in `wordqa/editor.py`:
   character of the body must still be there with its formatting, and fields,
   notes, drawings and marks may not decrease. Word must show what the edit was for,
   for example the same list numbers as the editor.
+
+In the features group the functions of the dialogs run with the arguments a dialog
+gives, `examine` asks Word about the result, and `wordqa/features.py` compares.
+`merge` saves the template, one file for each of three records and a document with
+all of them, which has to print the same words as the three files together.
 
 In the tracking group, Word rejects the changes and must give the original; the
 editor accepts and rejects them too and must agree with Word.
@@ -141,12 +148,29 @@ Headers and notes are edited in an editor of their own, created as `app/story.ts
 does, not through the app. `engine/` is a small program that saves with an added
 image, which `json2docx` cannot do.
 
-`fixtures` rewrites `fixtures/paste`. The HTML comes straight from Word's document
+`fixtures` rewrites `fixtures/paste`. The HTML, and the RTF when only it has the pictures, come straight from Word's document
 object, so the clipboard is not touched, and names and paths are removed.
 
 `equations` writes the list in `editor/equations.ts` with the equation feature, lets
 Word open and rewrite it, and checks that Word kept each one and that the editor
 reads Word's version as the same LaTeX. `.work/equations` has the PDF.
+
+## The real app
+
+`editor <files> --edits app` starts `doclight.exe` on a desktop nobody sees, through the
+harness of `apps/doclight/src-tauri/tests/app`, and works with mouse and keyboard: it opens
+the file, edits, saves with Ctrl+S and closes the tab. Word then judges the file the app wrote.
+Three apps run at once, each with its own data folder. Build them first, in `apps/doclight`:
+
+```powershell
+npx tauri build --debug --no-bundle
+cargo build --example hidden --manifest-path src-tauri/Cargo.toml
+```
+
+The app goes on tracking changes in files that have it on, so there new revisions are expected.
+`failed.png` shows the screen when an edit could not be made.
+
+To judge one commit while others work, use a worktree with its own `npm ci` and builds.
 
 ## Living with the user's Word
 

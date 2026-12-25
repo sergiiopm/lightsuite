@@ -9,6 +9,8 @@ let (mut session, opened) = docx::open(bytes)?;      // or docx::new_blank()?
 let media = session.add_media(png)?;                  // -> MediaInfo, its id goes in `mediaId`
 let bytes = session.media("word/media/image1.png")?;
 let saved = session.save(body, parts)?;               // the session can save again later
+let options = SaveOptions { format: Format::from_extension("docm"), modified: Some(SystemTime::now()) };
+let saved = session.save_as(body, parts, &options)?;  // other content type, dated in docProps
 ```
 
 ```
@@ -56,7 +58,7 @@ json2docx <original.docx|blank> <edited.json> <out.docx>
 - `HYPERLINK` fields are `field` nodes, not links.
 - Resizing or reshaping a shape drops its VML fallback for Word 2007.
 - A digital signature is kept but no longer valid after an edit.
-- `docProps` (author, modified date) is not updated.
+- `docProps` gets the modified date when something changed, never an author.
 
 ## Tests
 

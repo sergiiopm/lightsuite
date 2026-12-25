@@ -18,4 +18,13 @@ describe("page setup", () => {
     expect(marginsOf(next.margins)).toBe("narrow");
     expect(next).toMatchObject({ page: section.page, columns: { count: 2, space: 708 }, margins: { header: 708 }, dirty: true });
   });
+  it("keeps columns of different width until their number or their space changes", () => {
+    const widths = [{ width: 2000, space: 400 }, { width: 6000, space: 0 }];
+    const uneven = { ...section, columns: { count: 2, space: 400, separator: false, widths } };
+    expect(mergeSection(uneven, { margins: MARGINS.narrow }).columns).toEqual(uneven.columns);
+    expect(mergeSection(uneven, { columns: { separator: true, count: 2 } }).columns).toEqual({ ...uneven.columns, separator: true });
+    expect(mergeSection(uneven, { columns: { count: 3 } }).columns).toEqual({ count: 3, space: 400, separator: false });
+    expect(mergeSection(uneven, { columns: { space: 700 } }).columns).toEqual({ count: 2, space: 700, separator: false });
+    expect(uneven.columns.widths).toBe(widths);
+  });
 });

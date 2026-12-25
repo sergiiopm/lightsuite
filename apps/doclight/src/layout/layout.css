@@ -16,6 +16,9 @@
 .dl-story-editor[data-kind$=note]{background:var(--dl-paper,#fff);z-index:1}
 .dl-note-slice>*{position:absolute;left:0;right:0}
 .dl-note-num{line-height:0;font-size:.65em;vertical-align:super}
+/* The number of the note that is being edited: where the file has its mark, or before the text. */
+.dl-story-editor[data-number] p :is([title=noteNumber],span:has([title=noteNumber])){line-height:0;font-size:inherit!important;vertical-align:baseline!important}
+.dl-story-editor[data-number] :is([title=noteNumber],.ProseMirror>p:first-child:not(.dl-num,:has([title=noteNumber])))::before{content:var(--dl-note-label);line-height:0;font-size:.65em;vertical-align:super}
 .dl-note-rule{position:absolute;height:0;border-top:.75px solid var(--dl-auto-color,#000)}
 .dl-table-repeat{position:absolute!important;overflow:hidden}
 .dl-table-repeat>table{margin:0!important;left:0!important;clip-path:none!important}
@@ -36,25 +39,46 @@
 .ProseMirror:not(.dl-natural) .dl-clip{clip-path:var(--dl-clip)}
 .ProseMirror .dl-col{position:relative;left:var(--dl-dx)}
 .ProseMirror p.dl-inset{margin-right:calc(var(--dl-ir,0pt) - var(--dl-pr,0pt) + var(--dl-sr))!important}
+.ProseMirror p.dl-narrow{margin-right:calc(var(--dl-ir,0pt) - var(--dl-pr,0pt) + var(--dl-sr,0px) + var(--dl-sn))!important}
+.ProseMirror .dl-lead{margin-left:var(--dl-lead)}
+.dl-copies .dl-anchored{display:none!important}
+/* See flow.ts: takes up the room of a line that is not for text. */
+.ProseMirror .dl-fill::after{content:"";display:inline-block;width:var(--dl-fill);height:0;pointer-events:none}
 .ProseMirror .dl-raw-block.dl-inset{margin-right:var(--dl-sr)!important}
 .ProseMirror .dl-table.dl-inset{max-width:calc(100% - var(--dl-sr))}
 .ProseMirror .dl-anchored{position:absolute!important;float:none!important;left:var(--dl-ax,0)!important;top:var(--dl-ay,0)!important;margin:0!important;z-index:1}
+.dl-story .dl-anchored{position:absolute!important;float:none!important;left:var(--dl-ax,0)!important;top:var(--dl-ay,0)!important;margin:0!important}
+.dl-story .dl-story-frame{position:absolute!important;float:none!important;margin:0!important;padding-right:0;right:auto!important}
+/* The objects of headers and footers go under the text, and the rest of the story over it. */
+.dl-story:not(.dl-story-behind)>* .dl-anchored,.dl-story-behind{visibility:hidden}
+.dl-story-behind{pointer-events:none}
+.dl-story-behind .dl-anchored{visibility:visible}
 .ProseMirror .dl-anchored.dl-behind{z-index:-1}
 /* Word draws the mark of an empty paragraph that ends a section on the line above it. */
 .ProseMirror p:not(.dl-section-end)+p.dl-section-mark{height:0!important;margin-bottom:0!important;padding:0!important;border:0!important;line-height:0!important}
 .ProseMirror p:not(.dl-section-end)+p.dl-section-mark:not(.dl-brk){margin-top:0!important}
+/* See note-numbers.ts */
+.ProseMirror .dl-note-ref[data-note]::before{content:attr(data-note)}
 /* A line of images alone has no room below for the descenders of letters, only the extra of "multiple" spacing. */
 .dl-doc p.dl-picture .dl-image-box{vertical-align:bottom;margin-bottom:calc(max(0,var(--dl-lm) - 1)*var(--dl-fr)*1em)}
+/* Frames and drop caps: in the flow without height, drawn where they belong. */
+.ProseMirror p.dl-frame{height:0!important;margin-top:0!important;margin-bottom:0!important;width:var(--dl-fw,fit-content);float:none!important;padding-right:0!important;right:auto!important;position:relative!important;left:var(--dl-ax,0);top:var(--dl-ay,0);z-index:1}
+.ProseMirror:not(.dl-natural) p.dl-frame.dl-brk{margin-top:var(--dl-gap)!important}
+/* What a border grew to reach whole pixels; see `tableCss`. */
+.dl-doc .dl-table>tbody>tr>td::after{content:"";display:block;height:max(0px,-1*var(--dl-snap,0px));margin-top:min(0px,-1*var(--dl-snap,0px))}
 .dl-exclusion{pointer-events:none;user-select:none}
 /* The second one is for Tiptap, which draws the document once before it adds the plugins and their classes. */
-.dl-pending>:nth-child(n+200),.ProseMirror:not(.dl-doc)>:nth-child(n+200){content-visibility:hidden;contain-intrinsic-size:auto 24px}
+.dl-long>*,.dl-pending>:nth-child(n+200),.ProseMirror:not(.dl-doc)>:nth-child(n+200){content-visibility:hidden;contain-intrinsic-size:auto 24px}
 
 /* Continuous view */
 .dl-stage.dl-web>.ProseMirror{position:relative;min-height:0!important}
 .dl-stage.dl-web>.ProseMirror .dl-anchored{position:relative!important;left:0!important;top:0!important}
+.dl-stage.dl-web>.ProseMirror p.dl-frame{height:auto!important;float:left}
 .dl-stage.dl-web>.dl-layer{display:none}
 
 @media print{
+  /* Paper has pixels to spare. */
+  .dl-doc .dl-table>tbody>tr>td::after{display:none}
   .dl-printing>body>:not(.dl-print-root){display:none!important}
   .dl-printing,.dl-printing>body{margin:0!important;padding:0!important;height:auto!important;overflow:visible!important;background:#fff!important}
 }

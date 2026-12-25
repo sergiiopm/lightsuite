@@ -5,6 +5,7 @@ import { decodeText, findDelimiter, parseCsv } from "@/features/merge/csv";
 import { fileNames, formatAmount, lookup, mergeText, parseAmount, parseDate, toDataSet } from "@/features/merge/data";
 import { mergeAll, mergeFields, mergeOne } from "@/features/merge/merge";
 import { readXlsx, serialToText } from "@/features/merge/xlsx";
+import { numberNotes, type NoteRef } from "@/layout/note-numbers";
 import type { NodeJson } from "@/model/document";
 import { doc, footnote, p, section, text } from "../layout/harness/content";
 
@@ -101,8 +102,65 @@ describe("letters", () => {
     const numbered = blocks.filter((block) => block.attrs?.numbering).map((block) => (block.attrs!.numbering as { numId: string }).numId);
     expect(numbered).toEqual(["1", "2", "3"]);
     expect(all.parts.numbering.lists[2].levels[0].startOverride).toBe(1);
+    for (const id of ["m0_final", "m1_final", "final"]) expect(all.parts.sections[id]).toMatchObject({ footnotes: { restart: "eachSect", start: 1 }, endnotes: { restart: "eachSect", start: 1 } });
+    expect(all.parts.settings.endnotes?.position).toBe("sectEnd");
     const flat = JSON.stringify(blocks);
     expect(flat).toContain("REF A_2 \\\\h");
     expect(new Set([...flat.matchAll(/"bookmarkStart","attrs":\{"id":"(\d+)"/g)].map(([, id]) => id)).size).toBe(3);
+  });
+  it("goes on counting notes in the sections of one letter, and starts again in the next", () => {
+    const starred: NodeJson = { type: "footnoteRef", attrs: { noteId: "3", customMark: "*" } };
+    const sections = { a: section("a"), b: section("b"), final: { ...section("final"), footnotes: { restart: "eachPage" as const } } };
+    const long = doc(p([footnote("1"), footnote("2"), starred], { sectionId: "a" }), p([footnote("4")], { sectionId: "b" }), p("Fin"));
+    const all = mergeAll({ body: long, parts: createParts({ sections }) }, [find(0), find(1)], "es");
+    const starts = Object.values(all.parts.sections).map((item) => item.footnotes);
+    const letter = [{ restart: "eachSect", start: 1 }, { restart: "eachSect", start: 3 }, { restart: "eachPage" }];
+    expect(starts).toEqual([...letter, ...letter]);
+  });
+
+  it("starts the captions again in each letter, with references to its own", () => {
+    const code = (instr: string): NodeJson => ({ type: "field", attrs: { kind: "other", instr }, content: [text("1")] });
+    const long = doc(p([
+      { type: "bookmarkStart", attrs: { id: "0", name: "_Ref1" } }, code(" SEQ Figura \\* ARABIC "), { type: "bookmarkEnd", attrs: { id: "0" } },
+      code("SEQ Figura \\* ARABIC"), code("SEQ Tabla"), code("SEQ Figura \\c"), code("SEQ Otra \\r 5"), code(" REF _Ref1 \\h "), code('HYPERLINK \\l "_Ref1"'), code('HYPERLINK "https://a.es" \\o "x"'),
+    ]));
+    const { body: all } = mergeAll({ body: long, parts: createParts() }, [find(0), find(1)], "es");
+    const codes = all.content!.map((node) => node.content!.filter((child) => child.type === "field").map((child) => child.attrs!.instr));
+    expect(codes).toEqual([
+      [" SEQ Figura \\* ARABIC ", "SEQ Figura \\* ARABIC", "SEQ Tabla", "SEQ Figura \\c", "SEQ Otra \\r 5", " REF _Ref1 \\h ", 'HYPERLINK \\l "_Ref1"', 'HYPERLINK "https://a.es" \\o "x"'],
+      [" SEQ Figura \\* ARABIC \\r 1 ", "SEQ Figura \\* ARABIC", "SEQ Tabla \\r 1 ", "SEQ Figura \\c", "SEQ Otra \\r 5", " REF _Ref1_2 \\h ", 'HYPERLINK \\l "_Ref1_2"', 'HYPERLINK "https://a.es" \\o "x"'],
+    ]);
+  });
+
+  it("numbers the notes of sections with different settings as in the document of one letter", () => {
+    const end = (noteId: string): NodeJson => ({ type: "endnoteRef", attrs: { noteId } });
+    const notes = [footnote("1"), footnote("2"), end("1"), end("2")];
+    const sections = {
+      a: { ...section("a"), footnotes: { format: "upperLetter" } },
+      b: { ...section("b"), footnotes: { restart: "eachSect" as const, start: 5 }, endnotes: { restart: "eachSect" as const } },
+      c: { ...section("c"), footnotes: { start: 3 }, endnotes: { restart: "eachPage" as const } },
+      d: { ...section("d"), footnotes: { restart: "eachPage" as const } },
+      final: section("final"),
+    };
+    const long = doc(...["a", "b", "c", "d"].map((sectionId) => p(notes, { sectionId })), p(notes));
+    const parts = createParts({ sections });
+    // Word does not look at these.
+    parts.settings = { ...parts.settings, footnotes: { format: "lowerRoman", start: 9, restart: "eachPage" }, endnotes: { start: 9 } };
+    const labels = ({ body: root, parts: { sections: all, finalSectionId } }: { body: NodeJson; parts: typeof parts }) => {
+      const order: string[] = [];
+      const refs: NoteRef[] = [];
+      for (const block of root.content!) {
+        for (const { type, attrs } of block.content ?? []) {
+          if (type === "footnoteRef" || type === "endnoteRef") refs.push({ id: `${refs.length}`, kind: type === "footnoteRef" ? "footnote" : "endnote", section: order.length, custom: null });
+          expect(attrs?.noteId).toBeTruthy();
+        }
+        if (block.attrs?.sectionId) order.push(String(block.attrs.sectionId));
+      }
+      order.push(finalSectionId);
+      return numberNotes(refs, order.map((id) => all[id]), (id) => refs[Number(id)].section).labels;
+    };
+    const one = labels({ body: long, parts });
+    expect(one.join(" ")).toBe("A B i ii 5 6 i ii 7 8 v vi 1 2 vii viii 9 10 ix x");
+    expect(labels(mergeAll({ body: long, parts }, [find(0), find(1)], "es"))).toEqual([...one, ...one]);
   });
 });

@@ -4,8 +4,9 @@ import { t, translate } from "@/app/i18n";
 import { activeDocument, activeEditor } from "@/app/session";
 import { useStore } from "@/app/store";
 import { styleName } from "@/app/style-names";
-import { fold } from "@/app/text";
 import { applyStyle, getOutline, run } from "@/editor/core";
+import { searchBy } from "@/features/palette/search";
+import { synonymsOf } from "@/features/palette/synonyms";
 import { paletteOpen } from "./commands";
 import { execute, stateOf } from "./context";
 import { gallery } from "./format";
@@ -24,26 +25,6 @@ const FIRST = [
 function nameOf({ id, label }: AppCommand): string {
   const text = translate(label);
   return id.startsWith("insert.") ? t("shell.insertThing", { name: text[0].toLocaleLowerCase() + text.slice(1) }) : text;
-}
-
-/** 0 at the start, 1 at the start of a word, 2 inside one, 3 nowhere. */
-function place(text: string, part: string): number {
-  const at = text.indexOf(part);
-  return at === 0 ? 0 : at < 0 ? 3 : /\W/.test(text[at - 1]) ? 1 : 2;
-}
-
-/** Better matches first: everything as it was written, and then where the first word is. */
-function search(entries: Entry[], query: string, limit: number): Entry[] {
-  const terms = fold(query).split(/\s+/).filter(Boolean);
-  if (!terms.length) return entries.slice(0, limit);
-  const scored: { entry: Entry; score: number }[] = [];
-  for (const entry of entries) {
-    const text = fold(entry.text);
-    const words = `${text} ${fold(entry.words ?? "")}`;
-    if (!terms.every((term) => words.includes(term))) continue;
-    scored.push({ entry, score: place(text, terms.join(" ")) * 4 + place(text, terms[0]) });
-  }
-  return scored.sort((a, b) => a.score - b.score).slice(0, limit).map(({ entry }) => entry);
 }
 
 export function Palette() {
@@ -77,7 +58,7 @@ function PaletteDialog() {
     const rank = (id: string) => (FIRST.includes(id) ? FIRST.indexOf(id) : FIRST.length);
     return {
       commands: usable.sort((a, b) => rank(a.id) - rank(b.id)).map((command): Entry => ({
-        key: command.id, text: nameOf(command), words: command.keywords && translate(command.keywords), hint: shortcutOf(command.id),
+        key: command.id, text: nameOf(command), words: `${translate(command.label)}, ${synonymsOf(command.id)}`, hint: shortcutOf(command.id),
         run: () => execute(command.id),
       })),
       styles: editor ? gallery(editor).map((style): Entry => ({
@@ -93,8 +74,8 @@ function PaletteDialog() {
   }, []);
 
   const typed = query.trim() !== "";
-  const actions = search(typed ? [...commands, ...styles] : commands, query, typed ? 20 : 8);
-  const places = search(headings, query, typed ? 30 : 12);
+  const actions = searchBy(typed ? [...commands, ...styles] : commands, query, typed ? 20 : 8);
+  const places = searchBy(headings, query, typed ? 30 : 12);
   const all = [...actions, ...places];
   const current = Math.min(at, all.length - 1);
   useEffect(() => { list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [current, query]);

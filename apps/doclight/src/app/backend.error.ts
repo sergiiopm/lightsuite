@@ -4,6 +4,8 @@ export type ErrorCode =
   | "readOnly"
   | "accessDenied"
   | "diskFull"
+  /** The old file is gone and the new one could not take its name. The message is the path where it is. */
+  | "copyKept"
   | "changedOnDisk"
   | "alreadyOpen"
   | "passwordProtected"
@@ -13,6 +15,8 @@ export type ErrorCode =
   | "tooLarge"
   | "unsupportedFormat"
   | "unsupportedImage"
+  /** The content shows an image that the package does not have. Nothing was written. */
+  | "missingImage"
   | "notEncodable"
   | "blockedLink"
   | "closed"

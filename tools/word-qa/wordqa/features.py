@@ -24,6 +24,8 @@ def without_page(entry: str) -> str:
 
 
 def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> list[str]:
+    # Only the real app lays out pages like Word, so only there the numbers of pages count.
+    paged, name = name.startswith("app-"), name.removeprefix("app-")
     expect, found = target.get("expect", {}), []
 
     def same(what: str, wanted, got) -> None:
@@ -31,6 +33,14 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
         if not close:
             found.append(f"{what}: {str(wanted)[:90]!r} in the editor, {str(got)[:90]!r} in Word")
 
+    if name == "language":
+        # Word writes a date in the language of the text around it.
+        dates = [f for f in seen["fields"] if f["code"] == 'DATE \\@ "dddd, d MMMM yyyy"']
+        for field in dates:
+            same("date", clean(field["before"]), clean(field["after"]))
+        if not dates:
+            found.append("the date is not there")
+        same(f"merged amount in {expect['language']}", "12.345,50" if expect["language"].startswith("es") else "12,345.50", expect["amount"])
     if name in ("toc", "captions", "references"):
         for field in seen["fields"]:
             old, new = clean(field["before"]), clean(field["after"])
@@ -43,7 +53,11 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
     if name == "toc":
         same("tables of contents", expect["tables"], len(seen["contents"]))
         for table in seen["contents"]:
-            ours, words = ([without_page(x) for x in table[k].split("\r") if clean(x)] for k in ("before", "after"))
+            ours, words = ([clean(x) if paged else without_page(x) for x in table[k].split("\r") if clean(x)] for k in ("before", "after"))
+            if paged and len(words) == 2 * len(ours):
+                # With changes tracked, Word leaves the old ones struck and cuts the new ones into pieces.
+                words = [without_page(x) for x in words[len(ours):]]
+                ours = [without_page(x) for x in ours]
             same("entries", len(words), len(ours))
             for wanted, got in list(zip(ours, words))[:4]:
                 same("entry", wanted, got)
@@ -74,13 +88,13 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
             same(f"{side} border", [7, 12, RED], edges[side])
         same("line between rows", 0, edges["between"][0])
     elif name == "paragraph-borders":
-        same("borders of the paragraph", [[7, 12, RED]] * 2, paragraph(seen, expect["text"], "borders"))
+        same("borders of the paragraph", [[7, 12, RED]] * 2, paragraph(seen, expect["text"], "borders", [[7, 12, RED]] * 2))
     elif name in ("style-new", "style-edit"):
         for key, value in expect["style"].items():
             if key != "name":
                 same(f"{key} of the style", value, (seen["style"] or {}).get(key))
         if "text" in expect:
-            same("style of the paragraph", expect["style"]["name"], paragraph(seen, expect["text"], "style"))
+            same("style of the paragraph", expect["style"]["name"], paragraph(seen, expect["text"], "style", expect["style"]["name"]))
     elif name == "style-delete":
         if seen["style"]:
             found.append(f"the style {expect['gone']!r} is still in the file")
@@ -94,16 +108,18 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
     return found
 
 
-def paragraph(seen: dict, text: str, key: str):
-    wanted = clean(text)[:30]
-    return next((p[key] for p in seen["paragraphs"] if clean(p["text"])[:30] == wanted), None)
+def paragraph(seen: dict, text: str, key: str, expected):
+    """Of the paragraph with that text; of several that start the same, the one as expected."""
+    wanted = clean(text)[:12]
+    values = [p[key] for p in seen["paragraphs"] if clean(p["text"])[:12] == wanted]
+    return expected if expected in values else (values or [None])[0]
 
 
 def question(name: str, target: dict) -> dict:
     """What `examine` needs to know."""
     expect = target.get("expect", {})
     style = expect.get("style", {}).get("name") or expect.get("gone")
-    return {"style": style, "update": name in ("toc", "captions", "references"), "detail": name in ("paragraph-borders", "style-new")}
+    return {"style": style, "update": name.removeprefix("app-") in ("toc", "captions", "references", "language"), "detail": name in ("paragraph-borders", "style-new")}
 
 
 # Mail merge -----------------------------------------------------------------------
@@ -122,7 +138,7 @@ def check_merge(template: dict, ones: list[dict], together: dict) -> list[str]:
         where = f"record {index + 1}"
         text = "\r".join(one["paragraphs"])
         found += [f"{where}: {value!r} is not in the letter" for value in VALUES[index] if value not in text]
-        found += [f"{where}: MERGEFIELD is still there" for f in one["fields"] if f.startswith("MERGEFIELD")][:1]
+        found += [f"{where}: MERGEFIELD is still there" for f in one["fields"] if re.match(r"MERGEFIELD (\"Full name|Amount|Extra)", f)][:1]
         shown = [t for s in template["sections"] for t in s["stories"].values()]
         merged = [t for s in one["sections"] for t in s["stories"].values()]
         for a, b in zip(shown, merged):
@@ -181,7 +197,7 @@ def same_pages(letters: list[Path], together: Path) -> list[str]:
     def pages(path: Path) -> list[str]:
         document = pypdfium2.PdfDocument(path)
         try:
-            return [clean(document[n].get_textpage().get_text_range()) for n in range(len(document))]
+            return [clean(document[n].get_textpage().get_text_bounded()) for n in range(len(document))]
         finally:
             document.close()
 

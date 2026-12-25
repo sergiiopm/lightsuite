@@ -76,6 +76,7 @@ export const native: Backend = {
     return call("pick_save", { suggested, filters: ordered.flatMap((format) => dialogFilters(format)) });
   },
   pickFolder: () => call("pick_folder"),
+  existing: (paths) => call("existing_files", { paths }),
   droppedPaths: async (files) => {
     const host = (window as unknown as WebViewHost).chrome?.webview;
     if (!host?.postMessageWithAdditionalObjects || files.length === 0) return [];
@@ -95,11 +96,13 @@ export const native: Backend = {
   openRecovery: (key) => call("open_recovery", { key }),
   discardRecovery: (key) => call("discard_recovery", { key }),
 
+  region: () => call("region"),
   installedFonts: () => call("installed_fonts"),
   checkWord: (word, language) => call("check_word", { word, language }),
   addToDictionary: (word, language) => call("add_to_dictionary", { word, language }),
   openExternal: (url) => call("open_external", { url }),
   showInFolder: (path) => call("show_in_folder", { path }),
+  showNotices: () => call("show_notices"),
   print: async () => window.print(),
   exportPdf: (path) => call("export_pdf", { path }),
 

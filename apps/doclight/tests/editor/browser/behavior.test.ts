@@ -384,6 +384,39 @@ describe("clipboard", () => {
   });
 });
 
+describe("paste from Word", () => {
+  it("stores the pictures that are only in the RTF, in their size", async () => {
+    await open(doc(p("start"), p()));
+    const result = await page().evaluate(async () => {
+      const added: [string, number][] = [];
+      window.dl.open(window.dl.editor.getJSON() as never, undefined, {
+        addMedia: async (image) => {
+          added.push([image.type, image.size]);
+          return { id: `m${added.length}`, mime: image.type };
+        },
+      });
+      const { editor } = window.dl;
+      window.dl.select(editor.state.doc.content.size - 1);
+      const pict = (kind: string, hex: string) =>
+        `{\\*\\shppict{\\pict{\\*\\picprop}\\picwgoal600\\pichgoal300\\${kind}blip\\bliptag1{\\*\\blipuid 00ff}\n${hex}}}{\\nonshppict{\\pict\\wmetafile8\n01020304050607080900}}`;
+      const data = new DataTransfer();
+      const image = (name: string) => `<img width=40 height=20\nsrc="file:///C:/clip/${name}" alt="x">`;
+      data.setData("text/html", `<html><body><p class=MsoNormal>One ${image("a.png")}</p><p class=MsoNormal>${image("b.jpg")} two</p></body></html>`);
+      data.setData("text/rtf", `{\\rtf1 ${pict("png", "89504e470d0a1a0a00")} ${pict("jpeg", "ffd8ffe000104a46494600")}}`);
+      data.setData("text/plain", "One two");
+      editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      await new Promise((done) => setTimeout(done, 100));
+      const images: unknown[] = [];
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === "image") images.push([node.attrs.mediaId, node.attrs.width, node.attrs.height]);
+      });
+      return { added, images };
+    });
+    expect(result.added).toEqual([["image/png", 9], ["image/jpeg", 11]]);
+    expect(result.images).toEqual([["m1", 381000, 190500], ["m2", 381000, 190500]]);
+  });
+});
+
 describe("content controls", () => {
   const marker = (label: string, xml = ""): NodeJson => ({ type: "rawInline", attrs: { label, text: "", xml } });
   const start = marker("wrapStart", "<w:sdt><w:sdtPr><w:text/></w:sdtPr><w:sdtContent/></w:sdt>");

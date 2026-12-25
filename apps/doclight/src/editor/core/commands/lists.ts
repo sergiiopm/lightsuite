@@ -108,6 +108,23 @@ export const removeList: Command = (state, dispatch) => {
   return true;
 };
 
+/** Some lists only define their first levels. Without the one asked for, the item would have no number. */
+function ensureLevel(state: EditorState, tr: Transaction, numId: string, level: number) {
+  const parts = partsAfter(state, tr);
+  const list = parts.numbering.lists[numId];
+  const last = list?.levels.at(-1);
+  if (!last || list.levels[level]) return;
+  const count = list.levels.length;
+  const defaults = createListLevels(listKindOf(parts, { numId, level: 0 }) ?? "decimal");
+  const shift = (last.paragraph?.indentLeft ?? 0) - (defaults[count - 1].paragraph?.indentLeft ?? 0);
+  const added = defaults.slice(count, 9).map((item) => ({
+    ...item,
+    text: item.format !== "bullet" && last.text.endsWith(")") ? item.text.replace(/\.$/, ")") : item.text,
+    paragraph: { ...item.paragraph, indentLeft: (item.paragraph?.indentLeft ?? 0) + shift },
+  }));
+  setPart(state, tr, ["numbering", "lists", numId], { ...list, levels: [...list.levels, ...added], dirty: true });
+}
+
 export function changeListLevel(direction: 1 | -1): Command {
   return (state, dispatch) => {
     const resolver = resolverOf(state);
@@ -120,6 +137,7 @@ export function changeListLevel(direction: 1 | -1): Command {
     for (const { paragraph, item } of items) {
       const level = Math.max(0, Math.min(8, item.level + direction));
       if (level === item.level) continue;
+      ensureLevel(state, tr, item.numId, level);
       setAttrs(tr, paragraph.pos, { numbering: { numId: item.numId, level }, indentLeft: null, firstLine: null });
     }
     if (!tr.docChanged) return false;

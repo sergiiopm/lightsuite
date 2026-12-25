@@ -18,9 +18,8 @@ const hasTab = (node: PmNode): boolean => {
   return found;
 };
 
-/** Notes the stops of the paragraphs of `doc` that have tabs. `root` is `doc` rendered. */
-export function markTabs(root: HTMLElement, doc: PmNode, props: (node: PmNode) => ParagraphProps, defaultStop: number): void {
-  if (!hasTab(doc)) return;
+/** Every paragraph of `doc` with its element. `root` is `doc` rendered; empty when they do not match. */
+export function pairParagraphs(root: HTMLElement, doc: PmNode): [PmNode, HTMLElement][] {
   const nodes: PmNode[] = [];
   doc.descendants((node) => {
     if (node.isTextblock) nodes.push(node);
@@ -28,15 +27,19 @@ export function markTabs(root: HTMLElement, doc: PmNode, props: (node: PmNode) =
   });
   // Text boxes have paragraphs of their own.
   const elements = [...root.querySelectorAll<HTMLElement>("p")].filter((el) => !el.closest(".dl-textbox"));
-  if (elements.length !== nodes.length) return;
-  nodes.forEach((node, index) => {
-    if (!hasTab(node)) return;
+  return elements.length === nodes.length ? nodes.map((node, index) => [node, elements[index]]) : [];
+}
+
+/** Notes the stops of the paragraphs that have tabs. */
+export function markTabs(paragraphs: [PmNode, HTMLElement][], props: (node: PmNode) => ParagraphProps, defaultStop: number): void {
+  for (const [node, element] of paragraphs) {
+    if (!hasTab(node)) continue;
     const { tabs, indentLeft } = props(node);
     const value: Tabs = {
       stops: (tabs ?? []).filter((stop) => stop.align !== "bar"), indent: (indentLeft ?? 0) * PX_PER_TWIP, every: (defaultStop || 720) * PX_PER_TWIP,
     };
-    elements[index].dataset.tabs = JSON.stringify(value);
-  });
+    element.dataset.tabs = JSON.stringify(value);
+  }
 }
 
 /** Sets the widths. `root` must be in the page, without zoom. */

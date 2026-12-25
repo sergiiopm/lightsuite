@@ -13,6 +13,8 @@ pub enum Code {
     ReadOnly,
     AccessDenied,
     DiskFull,
+    /// The old file is gone and the new one could not take its place: `detail` is where it is.
+    CopyKept,
     ChangedOnDisk,
     AlreadyOpen,
     PasswordProtected,
@@ -22,6 +24,7 @@ pub enum Code {
     TooLarge,
     UnsupportedFormat,
     UnsupportedImage,
+    MissingImage,
     NotEncodable,
     BlockedLink,
     Closed,
@@ -96,6 +99,7 @@ impl From<docx::Error> for Error {
             docx::Error::NotDocx | docx::Error::MissingPart(_) => Code::NotDocx,
             docx::Error::TooLarge => Code::TooLarge,
             docx::Error::Xml { .. } => Code::Damaged,
+            docx::Error::MissingMedia(_) => Code::MissingImage,
             docx::Error::Invalid(_) => Code::Unknown,
         };
         Error::new(code, error)

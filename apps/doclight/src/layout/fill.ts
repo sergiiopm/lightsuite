@@ -70,6 +70,8 @@ export interface FillOptions {
   wholeRows?: boolean;
   /** Content of a table cell. */
   nested?: boolean;
+  /** Of this column, when they are not all the same. */
+  width?: number;
 }
 
 interface Step extends Placed {
@@ -138,6 +140,7 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
     if (!isFirst && box.breakBefore && !nested) return blockBreak(index, "page");
 
     const continuing = Boolean(resumed?.text || resumed?.row);
+    if (options.width !== undefined && box.kind === "text") box.reflow(options.width, resumed?.text?.line ?? 0);
     const gap = isFirst ? (continuing ? 0 : topSpace(boxes, index, options.top)) : box.lead;
     const fitGap = isFirst ? (options.top === "lead" && !continuing ? box.fitLead : gap) : box.fitLead;
     const top = y + gap;
@@ -155,7 +158,7 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
     if (box.kind === "text") {
       const forced = box.forced.length > (resumed?.text?.forced ?? 0);
       if (box.mark && !isFirst) accept(top + box.h, fit);
-      else if (!continuing && !forced && box.notes.length === 0 && fitTop + box.fit <= available() + EPS) {
+      else if (!continuing && !forced && box.notes.length === 0 && fitTop + Math.max(box.fit, box.whole?.fit ?? 0) + tail(box, room) <= available() + EPS) {
         accept(top + box.h, fitTop + box.fit);
       } else {
         const result = placeText(box, resumed?.text, top, fitTop, limit, room, options.force && isFirst);
@@ -199,6 +202,10 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
   return done(null, "end", null);
 }
 
+/** Over footnotes, Word also wants room for the space after the paragraph. */
+const tail = (box: TextBox, room: NoteRoom | null, notes: readonly string[] = []): number =>
+  room && (room.height > 0 || notes.length) ? box.after : 0;
+
 interface TextResult {
   /** First line of the next frame; `null` when the paragraph is complete. */
   line: number | null;
@@ -227,9 +234,10 @@ function placeText(
   let line = from;
   while (line < end) {
     saves[line] = room?.save() ?? null;
-    const bottom = fitTop + lines[line].fitBottom - fitBase;
+    const { notes } = lines[line];
+    const bottom = fitTop + lines[line].fitBottom - fitBase + (line === lines.length - 1 ? tail(box, room, notes) : 0);
     const must = force && line === from;
-    const fits = room ? room.add(bottom, limit, lines[line].notes, must) : must || bottom <= limit + EPS;
+    const fits = room ? room.add(bottom, limit, notes, must) : must || bottom <= limit + EPS;
     if (!fits) break;
     line += 1;
   }
@@ -239,6 +247,11 @@ function placeText(
     fitBottom: at === from ? fitTop : fitTop + fitAt(at),
   });
   if (line === end) {
+    const { whole } = box;
+    if (whole && !cursor && whole.cut < end && fitTop + whole.fit > limit - (room?.height ?? 0) + EPS) {
+      if (saves[whole.cut]) room?.restore(saves[whole.cut]!);
+      return stop(whole.cut, null);
+    }
     if (forcedLine !== Infinity) return stop(forcedLine, forcedIndex);
     return { line: null, forced: null, placed: true, bottom: top + bottomAt(line), fitBottom: fitTop + fitAt(line) };
   }
@@ -249,6 +262,7 @@ function placeText(
     if (end === lines.length && end - cut === 1) cut -= 1;
     if (from === 0 && cut === 1) cut = 0;
   }
+  if (from === 0 && cut < Math.min(box.head, end)) cut = 0;
   if (cut <= from) {
     if (!force) {
       if (saves[from]) room?.restore(saves[from]!);

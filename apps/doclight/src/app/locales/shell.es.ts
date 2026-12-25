@@ -14,6 +14,7 @@ export const es = {
   // File
   new: "Nuevo", open: "Abrir…", recent: "Recientes", noRecent: "Aún no has abierto ningún archivo", clearRecent: "Vaciar la lista", save: "Guardar", saveAs: "Guardar como…",
   exportPdf: "Exportar a PDF…", print: "Imprimir…", close: "Cerrar documento", showInFolder: "Mostrar en la carpeta", nextTab: "Documento siguiente", previousTab: "Documento anterior",
+  nextArea: "Ir a la zona siguiente", previousArea: "Ir a la zona anterior",
   // Edit
   undo: "Deshacer", redo: "Rehacer", cut: "Cortar", copy: "Copiar", copyPlain: "Copiar sin colores", paste: "Pegar", pastePlain: "Pegar solo el texto", selectAll: "Seleccionar todo",
   pasteBlocked: "El sistema no deja leer el portapapeles. Usa {key}.",
@@ -50,5 +51,6 @@ export const es = {
   portrait: "Página vertical", landscape: "Página horizontal", tableOptions: "Opciones de tabla", allFonts: "Escribe un nombre de fuente", 
   theme: "Cambiar entre claro y oscuro", zoomIn: "Acercar", zoomOut: "Alejar", zoomReset: "Zoom al 100 %", webView: "Cambiar entre páginas y web", toggleOutline: "Mostrar u ocultar el índice", palette: "Buscar acción",
   uiSpanish: "Interfaz en español", uiEnglish: "Interfaz en inglés", openLink: "Abrir enlace", editLink: "Editar enlace…", removeLink: "Quitar enlace",
+  addToDictionary: "Añadir al diccionario", noSuggestions: "Sin sugerencias", learned: '"{word}" ya está en el diccionario', learnFailed: 'No se ha añadido "{word}" al diccionario. {reason}',
   locked: "El autor del documento ha bloqueado esta parte, así que no se puede cambiar.",
 };

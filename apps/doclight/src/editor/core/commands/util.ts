@@ -1,12 +1,12 @@
-import type { Attrs, Mark, Node as PmNode } from "@tiptap/pm/model";
+import { Mark, type Attrs, type Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { ParagraphProps } from "@/model/document";
 import { getParts, partsAfter, setPart } from "../parts";
-import { PARAGRAPH_KEYS } from "../props";
+import { PARAGRAPH_KEYS, runPropsToMarks } from "../props";
 import { BUILT_IN_STYLES } from "../styles/defaults";
 import { getResolver, type StyleResolver, type TableContext } from "../styles/resolve";
 import { tableContext } from "../plugins/structure";
-import { leaveLocked } from "./controls";
+import { clearSelection, leaveLocked } from "./controls";
 import { SKIP_LOCKS } from "./locks";
 
 export type { Command };
@@ -33,6 +33,15 @@ export function selectedParagraphs(state: Pick<EditorState, "doc" | "selection">
     });
   }
   return found;
+}
+
+/** Deletes text, and the field that is left without any, which nobody would see. */
+export function deleteText(tr: Transaction, from: number, to: number): Transaction {
+  return dropEmptyField(tr.delete(from, to), from);
+}
+export function dropEmptyField(tr: Transaction, at: number): Transaction {
+  const $at = tr.doc.resolve(at);
+  return $at.parent.type.name === "field" && $at.parent.content.size === 0 ? deleteText(tr, $at.before(), $at.after()) : tr;
 }
 
 /** Paragraph around the cursor, also when the cursor is inside a field. */
@@ -89,6 +98,52 @@ export function createParagraph(state: EditorState, attrs: Attrs = {}, content?:
   return state.schema.nodes.paragraph.create(attrs, content);
 }
 
+/** Nodes that are not part of the text around them: references to notes, bookmarks and what is kept as XML. */
+const SILENT = new Set(["footnoteRef", "endnoteRef", "rawInline", "bookmarkStart", "bookmarkEnd"]);
+
+/**
+ * Formatting for what is typed next to a note mark or after a link, which must not take theirs: that of
+ * the nearest text. Null when the usual one is right.
+ */
+export function typingMarks(state: Pick<EditorState, "selection" | "doc">, hyperlink: () => string | undefined): readonly Mark[] | null {
+  const { $from, empty } = state.selection;
+  const { parent } = $from;
+  if (!empty || !parent.isTextblock || parent.type.name !== "paragraph" || !parent.content.size) return null;
+  const usual = $from.marks();
+  const beside = $from.nodeBefore ?? $from.nodeAfter!;
+  let marks = usual;
+  if (SILENT.has(beside.type.name)) {
+    let source: PmNode | null = null;
+    for (let index = $from.index() - 1; index >= 0 && !source; index -= 1) if (!SILENT.has(parent.child(index).type.name)) source = parent.child(index);
+    for (let index = $from.index(); index < parent.childCount && !source; index += 1) if (!SILENT.has(parent.child(index).type.name)) source = parent.child(index);
+    marks = source ? withoutContentMarks(source.marks) : runPropsToMarks(parent.type.schema, parent.attrs.markRun ?? {});
+    if (source && isLinked(source)) marks = withoutLinkStyle(marks, hyperlink());
+    for (const mark of usual) if (CONTENT_MARKS.includes(mark.type.name)) marks = mark.addToSet(marks);
+  } else if (isLinked(beside) && !usual.some((mark) => mark.type.name === "link")) {
+    marks = withoutLinkStyle(usual, hyperlink());
+  }
+  return Mark.sameSet(marks, usual) ? null : marks;
+}
+const isLinked = (node: PmNode) => node.marks.some((mark) => mark.type.name === "link");
+const withoutLinkStyle = (marks: readonly Mark[], hyperlinkId: string | undefined) =>
+  marks.filter((mark) => !(hyperlinkId && mark.type.name === "charStyle" && mark.attrs.styleId === hyperlinkId));
+
+/**
+ * Where typing goes when it must not touch what is there: after a selected object instead of replacing
+ * it, and out of a field when the cursor is at one of its ends, as updating it would lose the text.
+ */
+export function leaveObject(tr: Transaction): Transaction {
+  const { selection } = tr;
+  if (selection instanceof NodeSelection && selection.node.isInline) return tr.setSelection(TextSelection.create(tr.doc, selection.to));
+  const { $from, empty } = selection;
+  if (!empty || $from.parent.type.name !== "field") return tr;
+  const { storedMarks } = tr;
+  if ($from.parentOffset === $from.parent.content.size) tr.setSelection(TextSelection.create(tr.doc, $from.after()));
+  else if ($from.parentOffset === 0) tr.setSelection(TextSelection.create(tr.doc, $from.before()));
+  else return tr;
+  return tr.setStoredMarks(storedMarks);
+}
+
 /** Marks for text typed at the cursor. */
 export function activeMarks(state: Pick<EditorState, "selection" | "storedMarks">): readonly Mark[] {
   return state.storedMarks ?? state.selection.$from.marks();
@@ -97,18 +152,16 @@ export function activeMarks(state: Pick<EditorState, "selection" | "storedMarks"
 export const CONTENT_MARKS = ["link", "comment", "insertion", "deletion", "formatChange"];
 export const withoutContentMarks = (marks: readonly Mark[]) => marks.filter((mark) => !CONTENT_MARKS.includes(mark.type.name));
 
-/** Inserts an inline node with the formatting at the cursor and leaves the cursor after it. */
-export function insertInline(state: EditorState, tr: Transaction, node: PmNode, select = false): Transaction {
+/** Inserts an inline node with the formatting at the cursor and leaves the cursor after it, so typing goes on. */
+export function insertInline(state: EditorState, tr: Transaction, node: PmNode): Transaction {
   const marks = withoutContentMarks(activeMarks(state));
-  const { from } = leaveLocked(tr).selection;
+  if (tr.selection instanceof TextSelection) clearSelection(tr);
+  const { from } = leaveLocked(leaveObject(tr)).selection;
+  const steps = tr.steps.length;
   tr.replaceSelectionWith(node.mark(marks), false);
-  const at = tr.mapping.map(from, -1);
-  if (select && NodeSelection.isSelectable(node) && tr.doc.nodeAt(at)?.type === node.type) {
-    tr.setSelection(NodeSelection.create(tr.doc, at));
-  } else {
-    tr.setStoredMarks(marks);
-  }
-  return tr.scrollIntoView();
+  const at = tr.mapping.slice(steps).map(from, -1);
+  if (tr.doc.nodeAt(at)?.type === node.type) tr.setSelection(TextSelection.create(tr.doc, at + tr.doc.nodeAt(at)!.nodeSize));
+  return tr.setStoredMarks(marks).scrollIntoView();
 }
 
 export function cursorNear(tr: Transaction, pos: number, bias = 1): Transaction {

@@ -8,10 +8,11 @@
  *   await page.evaluate(() => window.doclight.failNext("saveDocx", "changedOnDisk"));
  *   await page.evaluate(() => window.doclight.files.get("a.docx"));
  */
-import type { MediaInfo } from "@/model/document";
+import type { DocumentParts, MediaInfo } from "@/model/document";
 import type { Backend, DocumentFormat, DocxContent, DocxFile, FileChange, OpenedFile, RecentFile, Recovery, SavedFile, TextContent } from "./backend";
 import { BackendError, type ErrorCode } from "./backend.error";
 import { dialogFilters } from "./backend.filters";
+import { mediaIds } from "./media";
 
 const FIXTURES = "/src-tauri/fixtures";
 
@@ -31,6 +32,8 @@ interface Open {
   /** Fixture the document came from, to find its images. */
   fixture: string;
   media: Map<string, string>;
+  /** Images it was opened with. */
+  known: Set<string>;
 }
 
 export interface BrowserControls {
@@ -56,7 +59,20 @@ declare global {
 
 const opened = new Map<string, Open>();
 const picked = new Map<string, File>();
-const snapshots = new Map<string, Recovery & { content: DocxContent | TextContent; fixture: string }>();
+type Snapshot = Recovery & { content: DocxContent | TextContent; fixture: string };
+/** Loading the page again is the crash they are for. */
+const SNAPSHOTS = "doclight-snapshots";
+const snapshots = new Map<string, Snapshot>(typeof sessionStorage === "undefined" ? [] : JSON.parse(sessionStorage.getItem(SNAPSHOTS) ?? "[]") as [string, Snapshot][]);
+function keepSnapshots() {
+  try {
+    sessionStorage.setItem(SNAPSHOTS, JSON.stringify([...snapshots]));
+  } catch {
+    // Too large for the browser. It only matters after loading the page again.
+  }
+}
+function dropSnapshot(key: string) {
+  if (snapshots.delete(key)) keepSnapshots();
+}
 const failures = new Map<string, ErrorCode>();
 const opening = new Signal<string[]>();
 const changes = new Signal<FileChange>();
@@ -64,7 +80,7 @@ const closing = new Signal<void>();
 const maximizing = new Signal<boolean>();
 let recent: RecentFile[] = [];
 let maximized = false;
-let next = 1;
+let next = 1 + Math.max(0, ...[...snapshots.keys()].map((key) => Number(key.split("-")[1])));
 
 const nameOf = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 const formatOf = (path: string): DocumentFormat => {
@@ -80,9 +96,9 @@ function remember(path: string) {
   recent = [{ path, name: nameOf(path), folder, openedAt: Date.now() }, ...recent.filter((file) => file.path !== path)].slice(0, 20);
 }
 
-function register(path: string | null, format: DocumentFormat, fixture = "") {
+function register(path: string | null, format: DocumentFormat, fixture = "", parts?: DocumentParts) {
   const id = `browser-${next++}`;
-  opened.set(id, { path, format, fixture, media: new Map() });
+  opened.set(id, { path, format, fixture, media: new Map(), known: new Set(Object.keys(parts?.media ?? {})) });
   return { id, path, name: path ? nameOf(path) : "", access: "write" as const, recovered: false };
 }
 
@@ -101,7 +117,7 @@ async function fetchFile(url: string): Promise<Response> {
 
 async function fixtureDocx(name: string, path: string | null): Promise<DocxFile> {
   const { body, parts, preserved } = await (await fetchFile(`${FIXTURES}/${name}.json`)).json();
-  return { ...register(path, "docx", name), format: "docx", body, parts, preserved };
+  return { ...register(path, "docx", name, parts), format: "docx", body, parts, preserved };
 }
 
 function textOf(bytes: Uint8Array): TextContent {
@@ -116,7 +132,7 @@ async function read(path: string, target: string | null): Promise<OpenedFile> {
   const format = formatOf(path);
   const saved = files.get(path);
   if (format === "docx") {
-    if (saved && "body" in saved) return { ...register(target, "docx"), format, ...copy(saved), preserved: [] };
+    if (saved && "body" in saved) return { ...register(target, "docx", "", saved.parts), format, ...copy(saved), preserved: [] };
     return fixtureDocx(nameOf(path).replace(/\.\w+$/, ""), target);
   }
   if (saved && "text" in saved) return { ...register(target, format), format, ...saved };
@@ -125,11 +141,17 @@ async function read(path: string, target: string | null): Promise<OpenedFile> {
   return { ...register(target, format), format, ...textOf(new Uint8Array(bytes)) };
 }
 
+/** As the engine does: a lost image is an error and never a file without it. */
+function checkImages({ known, media }: Open, content: DocxContent | TextContent) {
+  if ("body" in content) for (const id of mediaIds(content)) if (!known.has(id) && !media.has(id)) throw new BackendError("missingImage", id);
+}
+
 function store(id: string, path: string, content: DocxContent | TextContent): SavedFile {
   const document = entry(id);
+  checkImages(document, content);
   files.set(path, copy(content));
   document.path = path;
-  snapshots.delete(id);
+  dropSnapshot(id);
   remember(path);
   return { path, name: nameOf(path) };
 }
@@ -180,7 +202,7 @@ const methods: Backend = {
   close: async (id) => {
     opened.get(id)?.media.forEach((url) => URL.revokeObjectURL(url));
     opened.delete(id);
-    snapshots.delete(id);
+    dropSnapshot(id);
   },
 
   mediaUrl: (id, mediaId) => {
@@ -216,6 +238,7 @@ const methods: Backend = {
     return answer === undefined ? suggested : ([answer].flat()[0] ?? null);
   },
   pickFolder: async () => [dialogs.shift() ?? null].flat()[0] ?? null,
+  existing: async (paths) => paths.filter((path) => files.has(path)),
   droppedPaths: async (dropped) =>
     Array.from(dropped, (file) => {
       picked.set(file.name, file);
@@ -228,9 +251,11 @@ const methods: Backend = {
 
   saveSnapshot: async (id, title, content) => {
     const { path, format, fixture } = entry(id);
+    checkImages(entry(id), content);
     snapshots.set(id, { key: id, format, path, name: title, savedAt: Date.now(), content: copy(content), fixture });
+    keepSnapshots();
   },
-  discardSnapshot: async (id) => void snapshots.delete(id),
+  discardSnapshot: async (id) => dropSnapshot(id),
   recoveries: async () =>
     [...snapshots.values()]
       .filter(({ key }) => !opened.has(key))
@@ -238,12 +263,13 @@ const methods: Backend = {
   openRecovery: async (key) => {
     const found = snapshots.get(key);
     if (!found) throw new BackendError("notFound");
-    snapshots.delete(key);
-    const file = { ...register(found.path, found.format, found.fixture), recovered: true, format: found.format, ...found.content };
+    dropSnapshot(key);
+    const file = { ...register([...opened.values()].some(({ path }) => path && path === found.path) ? null : found.path, found.format, found.fixture, "body" in found.content ? found.content.parts : undefined), name: found.name, recovered: true, format: found.format, ...found.content };
     return (found.format === "docx" ? { ...file, preserved: [] } : file) as OpenedFile;
   },
-  discardRecovery: async (key) => void snapshots.delete(key),
+  discardRecovery: async (key) => dropSnapshot(key),
 
+  region: async () => ({ country: /-([A-Z]{2})$/.exec(navigator.language)?.[1] ?? "", language: navigator.language }),
   installedFonts: async () => ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Georgia", "Segoe UI", "Times New Roman", "Verdana"],
   checkWord: async (word) => (controls.misspelled.has(word) ? { suggestions: controls.misspelled.get(word)! } : null),
   addToDictionary: async (word) => void controls.misspelled.delete(word),
@@ -251,6 +277,7 @@ const methods: Backend = {
     if (!/^(https?:|mailto:|tel:)/i.test(url)) throw new BackendError("blockedLink", url);
   },
   showInFolder: async () => {},
+  showNotices: async () => {},
   print: async () => window.print(),
   exportPdf: async (path) => ({ path, name: nameOf(path) }),
 

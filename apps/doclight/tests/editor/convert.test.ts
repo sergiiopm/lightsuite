@@ -6,6 +6,7 @@ import {
   ommlToMathml, serializeSlice, setPart, textToDocument, type Converted,
 } from "@/editor/core";
 import type { NodeJson } from "@/model/document";
+import { lastRtfParagraph, rtfPictures, withLastParagraph, withRtfPictures } from "@/editor/core/convert/word-html";
 import { Harness, doc, p, t } from "./helpers";
 
 const check = (converted: Converted) => {
@@ -89,6 +90,135 @@ negrita</b> y <span style='color:red;font-size:14.0pt;mso-ansi-language:ES'>rojo
     expect(table.content![0].content![0].content![0].attrs).toMatchObject({ align: "center" });
     expect(JSON.stringify(converted.content[1])).not.toContain("color");
     expect(JSON.stringify(fromHtml(word, "source").content[1])).toContain('"value":"FF0000"');
+  });
+});
+
+describe("what Word adds to its HTML", () => {
+  const label = (text: string, font = "") => `<![if !supportLists]><span style='font-family:"${font}",sans-serif'><span style='mso-list:Ignore'>${text}<span>&nbsp; </span></span></span><![endif]>`;
+  const item = (level: number, list: string, text: string, font?: string) => `<p class=MsoListParagraph style='mso-list:l1 level${level} ${list}'>${label(text, font)}x</p>`;
+  const levels = (converted: ReturnType<typeof fromHtml>, numId = "1") =>
+    converted.parts.numbering.lists[numId].levels.map(({ format, text, start }) => [format, text, start]);
+
+  it("reads equations and drops the picture that stands for them", () => {
+    const math = `<m:oMathPara><m:oMath><i><span style='font-family:"Cambria Math",serif'><m:r>x</m:r><m:r>&lt;</m:r></span></i><m:rad><m:radPr><m:degHide\n m:val="on"/><span><m:ctrlPr></m:ctrlPr></span></m:radPr><m:deg></m:deg><m:e><m:r><m:rPr><m:sty m:val="p"/></m:rPr>2 a</m:r></m:e></m:rad></m:oMath></m:oMathPara>`;
+    const { content } = fromHtml(`<p>Is <!--[if gte msEquation 12]>${math}<![endif]--><![if !msEquation]><span><!--[if gte vml 1]><v:x></v:x><![endif]--><![if !vml]><img src="file:///C:/a.png" alt="pic"><![endif]></span><![endif]> so</p>`);
+    expect(content[0].content!.map((node) => node.text ?? node.type)).toEqual(["Is ", "math", " so"]);
+    const { omml, display } = content[0].content![1].attrs as { omml: string; display: boolean };
+    expect(display).toBe(true);
+    expect(omml).toContain('<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg></m:deg>');
+    expect(omml.replace(/<w:rPr>.*?<\/w:rPr>/g, "")).toContain('<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t xml:space="preserve">2 a</m:t></m:r>');
+    expect(ommlToMathml(omml, true)).toContain("<mo>&lt;</mo>");
+    expect(fromHtml("<p>a<!--[if gte msEquation 12]><m:oMath><m:r>x</m:oMath><![endif]-->b</p>").content[0].content!.map((node) => node.text)).toEqual(["ab"]);
+  });
+
+  it("makes notes of the links and the list at the end", () => {
+    const ref = (kind: string, id: string, to: string, text: string, own = false) =>
+      `<a style='mso-${kind}-id:${id}' href="#_${to}">${own ? text : `<span style='mso-special-character:footnote'><![if !supportFootnotes]>${text}<![endif]></span>`}</a>`;
+    const body = (kind: string, id: string, text: string, own = false) =>
+      `<div style='mso-element:${kind}' id=${id}><p class=MsoFootnoteText>${ref(kind, id, `${id}ref`, own ? "*" : "[1]", own)} ${text}</p></div>`;
+    const converted = fromHtml(`<p>One${ref("footnote", "ftn1", "ftn1", "[1]")} two${ref("footnote", "ftn2", "ftn2", "*", true)} three${ref("endnote", "edn1", "edn1", "[i]")}.</p>
+      <div style='mso-element:footnote-list'><hr>${body("footnote", "ftn1", "First <i>note</i>.")}${body("footnote", "ftn2", "Own.", true)}</div>
+      <div style='mso-element:endnote-list'><hr>${body("endnote", "edn1", "End.")}</div>`);
+    expect(converted.content).toHaveLength(1);
+    const refs = converted.content[0].content!.filter((node) => node.type.endsWith("Ref"));
+    expect(refs.map((node) => [node.type, node.attrs, node.marks])).toEqual([
+      ["footnoteRef", { noteId: "1", customMark: null }, [{ type: "charStyle", attrs: { styleId: "FootnoteReference" } }]],
+      ["footnoteRef", { noteId: "2", customMark: "*" }, [{ type: "charStyle", attrs: { styleId: "FootnoteReference" } }]],
+      ["endnoteRef", { noteId: "1", customMark: null }, [{ type: "charStyle", attrs: { styleId: "EndnoteReference" } }]],
+    ]);
+    const text = (note: NodeJson) => note.content!.map((block) => [block.attrs!.styleId, block.content!.map((node) => node.text).join("")]);
+    expect(text(converted.parts.footnotes["1"])).toEqual([["FootnoteText", "First note."]]);
+    expect(text(converted.parts.footnotes["2"])).toEqual([["FootnoteText", "* Own."]]);
+    expect(text(converted.parts.endnotes["1"])).toEqual([["EndnoteText", "End."]]);
+  });
+
+  it("reads every level of a label and where the list starts", () => {
+    const outlined = fromHtml(item(1, "lfo1", "1.") + item(2, "lfo1", "1.1.") + item(3, "lfo1", "(b)") + item(1, "lfo2", "VII.") + item(1, "lfo3", "c)") + item(2, "lfo4", "Article 2.3") + item(1, "lfo5", "→", "Segoe UI Symbol"));
+    expect(levels(outlined).slice(0, 3)).toEqual([["decimal", "%1.", 1], ["decimal", "%1.%2.", 1], ["lowerLetter", "(%3)", 2]]);
+    expect(levels(outlined, "2")[0]).toEqual(["upperRoman", "%1.", 7]);
+    expect(levels(outlined, "3")[0]).toEqual(["lowerLetter", "%1)", 3]);
+    expect(levels(outlined, "4").slice(0, 2)).toEqual([["decimal", "%1.", 2], ["decimal", "Article %1.%2", 3]]);
+    expect(outlined.parts.numbering.lists["5"].levels[0]).toMatchObject({ format: "bullet", text: "→", run: { font: "Segoe UI Symbol" } });
+    expect(fromHtml(item(1, "lfo1", "·", "Symbol")).parts.numbering.lists["1"].levels[0]).toMatchObject({ format: "bullet", text: "\uf0b7", run: { font: "Symbol" } });
+  });
+
+  it("pastes tracked changes as if accepted", () => {
+    const ins = (text: string) => `<span class=msoIns><ins cite="mailto:Ana">${text}</ins></span>`;
+    const del = (text: string) => `<span class=msoDel><del cite="mailto:Ana">${text}</del></span>`;
+    const { content } = fromHtml(`<p>On ${ins("Monday")}${del("Sunday")}.</p><p>${del("Gone.<o:p></o:p>")}</p><p>Joined${del("<o:p></o:p>")}</p><p align=center> to this.<o:p></o:p></p><p><ins>new</ins></p>`);
+    expect(content.map((block) => block.content!.map((node) => node.text).join(""))).toEqual(["On Monday.", "Joined to this.", "new"]);
+    expect(content[1].attrs).toEqual({ align: "center" });
+    expect(JSON.stringify(content.slice(0, 2))).not.toMatch(/underline|strike/);
+    expect(content[2].content![0].marks![0].type).toBe("underline");
+  });
+
+  it("keeps hidden text, symbols and spaces, and not the look of a style as formatting", () => {
+    const { content } = fromHtml(`<p>a <span style='display:none;mso-hide:all'>b</span><span style='mso-spacerun:yes'>&nbsp; </span><span style='font-family:Wingdings;mso-char-type:symbol;mso-symbol-font-family:Wingdings'><span style='mso-char-type:symbol;mso-symbol-font-family:Wingdings'>ü</span></span></p>
+      <p class=MsoCaption><i>Figure</i></p><p class=MsoToc2><a href="#_Toc1"><span>One</span><span style='text-decoration:none'><span style='mso-tab-count:1 dotted'>... </span>3</span></a></p>`);
+    expect(content[0].content).toEqual([
+      { type: "text", text: "a " }, { type: "text", text: "b", marks: [{ type: "hidden", attrs: { on: true } }] }, { type: "text", text: "  " },
+      { type: "text", text: "\uf0fc", marks: [{ type: "font", attrs: expect.anything() }] },
+    ]);
+    expect(content[1]).toMatchObject({ attrs: { styleId: "Caption" }, content: [{ type: "text", text: "Figure" }] });
+    expect(content[1].content![0].marks).toBeUndefined();
+    expect(content[2].attrs).toEqual({ styleId: "TOC2" });
+    expect(content[2].content!.map((node) => node.marks!.map((mark) => mark.type))).toEqual([["link", "charStyle"], ["link"], ["link"]]);
+  });
+
+  describe("the last paragraph, which has no mark in the HTML of a whole document", () => {
+    const styles = "{\\stylesheet{\\ql Normal;}{\\s1\\ql \\sbasedon0 heading 1;}{\\s30\\li720 List Paragraph;}{\n\\s37\\ql \\i \n\\styrsid10 caption;}}";
+    const rtf = (...paragraphs: string[]) =>
+      `{\\rtf1{\\fonttbl{\\f3\\froman{\\*\\panose 0505}Symbol;}{\\f46\\fswiss{\\*\\panose 00}Segoe UI Symbol;}}\n${styles}${paragraphs.join("\\par ")}}{\\*\\themedata 5c{\\pard\\ls8}}`;
+    const label = (text: string, font = 0) => `{\\listtext\\pard\\plain\\ltrpar \\s30 \\f${font}\\fs22 \\hich\\f${font} ${text}\\tab}`;
+    const list = (id: number, level: number) => `\\pard \\ltrpar\\s30\\ql \\fi-360{\\*\\pn \\ilvl0\\ls${id}{\\pntxta .}}\\ls${id}\\ilvl${level}\\adjustright `;
+    const paste = (html: string, source: string) => fromHtml(withLastParagraph(`<div><!--StartFragment-->${html}<!--EndFragment--></div>`, () => source));
+    const shape = ({ content }: ReturnType<typeof fromHtml>) =>
+      content.map((block) => [block.attrs?.styleId ?? null, block.attrs?.numbering ?? null, block.content!.map((node) => node.text).join("")]);
+
+    it("goes on with its list", () => {
+      const converted = paste(`${item(1, "lfo2", "1.")}<span style='mso-ansi-language:ES'>Last <b>one</b></span>`,
+        rtf(`${label("1.")}${list(2, 0)}{x}`, `${label("1.1.")}${list(2, 1)}{Last one{\\footnote \\pard\\s37 {note\\par }}}`));
+      const [first, last] = shape(converted);
+      expect(last).toEqual(["ListParagraph", { numId: (first[1] as { numId: string }).numId, level: 1 }, "Last one"]);
+      expect(levels(converted).slice(0, 2)).toEqual([["decimal", "%1.", 1], ["decimal", "%1.%2.", 1]]);
+    });
+
+    it("has a list of its own", () => {
+      const converted = paste("<p class=MsoNormal>One</p>Two", rtf("\\pard\\plain {One}", `${label("\\u8594\\'3f", 46)}${list(4, 0)}{Two}`));
+      expect(shape(converted)).toEqual([[null, null, "One"], ["ListParagraph", { numId: "1", level: 0 }, "Two"]]);
+      expect(converted.parts.numbering.lists["1"].levels[0]).toMatchObject({ format: "bullet", text: "→", run: { font: "Segoe UI Symbol" } });
+    });
+
+    it("has its style and alignment", () => {
+      const caption = paste("<p class=MsoNormal>One</p><i>Two</i>", rtf("\\pard {One}", "\\pard\\plain \\ltrpar\\s37\\qc {Two}"));
+      expect(caption.content[1]).toEqual({ type: "paragraph", attrs: { styleId: "Caption", align: "center" }, content: [{ type: "text", text: "Two" }] });
+      expect(shape(paste("<p class=MsoNormal>One</p>Two", rtf("\\pard {One}", "\\pard\\s1 {Two}")))[1][0]).toBe("Heading1");
+    });
+
+    it("stays before the notes, and nothing else changes", () => {
+      const notes = "<div style='mso-element:footnote-list'><p>Note</p></div>";
+      expect(shape(paste(`<p class=MsoNormal>One</p>Two${notes}`, rtf("\\pard {One}", "\\pard\\s1 {Two}")))).toEqual([[null, null, "One"], ["Heading1", null, "Two"]]);
+      const unread = () => { throw new Error("not needed"); };
+      // Part of one paragraph, a copy that ends with a mark, and a page that is not from Word.
+      for (const html of ["<span style='mso-x:y'>a</span>", "<p class=MsoNormal>a</p>\n<!--EndFragment-->", "<p>a</p>b"]) expect(withLastParagraph(html, unread)).toBe(html);
+      const word = "<p class=MsoNormal>a</p>b";
+      expect(withLastParagraph(word, () => "")).toBe(word);
+      expect(lastRtfParagraph("{\\rtf1 {\\pard")).toBeNull();
+    });
+  });
+
+  it("takes from the RTF the pictures that the HTML only names", () => {
+    const [png, jpeg] = ["89504e470d0a1a0a0001", "ffd8ffe000104a464946"];
+    const pict = (kind: string, hex: string, size: number) =>
+      `{\\*\\shppict\n{\\pict{\\*\\picprop{\\sp{\\sn a}{\\sv 75}}}\\picscalex50\\picscaley50\\picwgoal${size * 30}\\pichgoal${size * 30}\\${kind}blip\\bliptag-12{\\*\\blipuid 0a0b0c0d0a0b0c0d}${hex.slice(0, 9)}\n${hex.slice(9)}}}{\\nonshppict{\\pict\\picwgoal1\\wmetafile8 \n0102030405060708090a}}`;
+    const rtf = `{\\rtf1 {\\sp{\\sn pib}{\\sv ${pict("png", png, 10)}}} text ${pict("jpeg", jpeg, 20)}}`;
+    expect(rtfPictures(rtf)).toEqual([{ mime: "image/png", hex: png, width: 150, height: 150 }, { mime: "image/jpeg", hex: jpeg, width: 300, height: 300 }]);
+    const image = (size: number) => `<!--[if gte vml 1]><v:imagedata src="file:///C:/x.png"/><![endif]--><img width=${size} height=${size}\nsrc="file:///C:/clip/${size}.png">`;
+    const sources = (html: string) => [...withRtfPictures(html, () => rtf).matchAll(/src="([^"]{0,16})/g)].map((match) => match[1]);
+    expect(sources(image(10) + image(20))).toEqual(["data:image/png;b", "data:image/jpeg;"]);
+    expect(sources(image(20))).toEqual(["data:image/jpeg;"]);
+    expect(sources(image(99))).toEqual(["file:///C:/clip/"]);
+    expect(withRtfPictures("<p>none</p>", () => { throw new Error("not needed"); })).toBe("<p>none</p>");
   });
 });
 

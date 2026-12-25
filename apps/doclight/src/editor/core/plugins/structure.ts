@@ -20,7 +20,7 @@ import { listLabelClass } from "../styles/classes";
 import { inkCss } from "../styles/colors";
 import { borderCss, decorationCss } from "../styles/declarations";
 import { fontRatio } from "../styles/fonts";
-import { getResolver, type StyleResolver, type TableContext } from "../styles/resolve";
+import { defaultRun, getResolver, type StyleResolver, type TableContext } from "../styles/resolve";
 import { pt } from "../units";
 import { BlockDecorations } from "./block-decorations";
 
@@ -111,7 +111,7 @@ function strutStyle(node: PmNode, resolver: StyleResolver): string {
       if (!own) return "";
       size = Math.max(size, own);
     }
-    const base = resolver.style(resolver.paragraphStyleId(node.attrs)).run.size ?? resolver.sheet.defaults.run.size ?? 20;
+    const base = resolver.style(resolver.paragraphStyleId(node.attrs)).run.size ?? defaultRun(resolver.sheet).size!;
     if (size >= base) return "";
   }
   return (size ? `font-size:${pt(size / 2)};` : "") + (font ? `--dl-fr:${fontRatio(font)};` : "");

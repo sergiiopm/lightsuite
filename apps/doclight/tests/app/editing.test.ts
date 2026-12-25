@@ -368,12 +368,14 @@ it.concurrent("a double click or Enter on an equation opens it, in the text and 
   await fill(page, [p(t("Sea "), math, t(" un número"))]);
   const source = page.getByLabel("Fórmula en LaTeX");
   await app.text().locator("math").dblclick();
-  await expect.poll(() => source.inputValue()).toBe("x");
+  await source.waitFor();
+  expect(await source.inputValue()).toBe("x");
   await page.keyboard.press("Escape");
   await expect.poll(() => app.dialog().count()).toBe(0);
   await app.text().locator("math").click();
   await page.keyboard.press("Enter");
-  await expect.poll(() => source.inputValue()).toBe("x");
+  await source.waitFor();
+  expect(await source.inputValue()).toBe("x");
   await page.keyboard.press("Escape");
   await expect.poll(() => app.dialog().count()).toBe(0);
 
@@ -385,7 +387,8 @@ it.concurrent("a double click or Enter on an equation opens it, in the text and 
     editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.content.size, editor.schema.nodeFromJSON(block)));
   }, p(t("Y "), math));
   await header.locator("math").dblclick();
-  await expect.poll(() => source.inputValue()).toBe("x");
+  await source.waitFor();
+  expect(await source.inputValue()).toBe("x");
   await source.fill("y^2");
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => app.dialog().count()).toBe(0);
@@ -438,5 +441,128 @@ it.concurrent("menus and dialogs keep an equation selected, and the word count g
   await expect.poll(() => app.dialog().count()).toBe(0);
   await page.keyboard.type("al");
   await expect.poll(() => app.text().textContent()).toContain("Final");
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("corrects a word from the menu, keeps its format and adds words to the dictionary", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.evaluate(() => { window.doclight!.misspelled.set("arbol", ["árbol", "arlo"]); window.doclight!.misspelled.set("zzyx", []); });
+  await fill(page, [p(t("El "), { type: "text", text: "arbol", marks: [{ type: "bold" }] }, t(", y zzyx."))]);
+  const suggestions = () => app.menu().locator(".suggestion").allTextContents();
+  const right = async (word: string) => {
+    const at = await page.evaluate((text) => {
+      const { editor } = document.querySelector(".scroll:not(.is-hidden) .dl-stage > .ProseMirror") as HTMLElement & { editor: Editor };
+      const box = editor.view.coordsAtPos(editor.state.doc.textBetween(1, editor.state.doc.content.size - 1).indexOf(text) + 3);
+      return { x: box.left, y: (box.top + box.bottom) / 2 };
+    }, word);
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await app.menu().getByRole("menuitem", { name: "Pegar", exact: false }).first().waitFor();
+  };
+  await right("arbol");
+  expect(await suggestions()).toEqual(["árbol", "arlo"]);
+  await app.menu().getByText("árbol", { exact: true }).click();
+  await page.keyboard.type("!");
+  expect(await app.text().textContent()).toMatch(/^El árbol!, y zzyx\./);
+  expect(await app.text().locator("p").first().innerHTML()).toMatch(/font-weight: bold[^>]*>árbol/);
+  await right("zzyx");
+  expect(await suggestions()).toEqual([]);
+  await app.menu().getByText("Sin sugerencias").waitFor();
+  await app.menu().getByText("Añadir al diccionario").click();
+  await page.locator(".notice", { hasText: '"zzyx" ya está en el diccionario' }).waitFor();
+  expect((await app.log()).some((line) => line.startsWith("addToDictionary zzyx"))).toBe(true);
+  // Well written, and with the check turned off.
+  await right("El");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => document.body.spellcheck).then((on) => expect(on).toBe(true));
+  await page.keyboard.press("Control+,");
+  await app.dialog().getByRole("tab", { name: "Escritura" }).click();
+  await app.dialog().getByLabel("Revisar la ortografía").click();
+  expect(await page.evaluate(() => document.body.spellcheck)).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("suggestions that arrive late move nothing in the menu, also at the edges of the window", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  // Answers when the test says.
+  // As text, so the import is the one of the page.
+  await page.evaluate(`import("/src/app/backend.ts").then(({ backend }) => {
+    const now = backend.checkWord;
+    backend.checkWord = (word) => new Promise((resolve) => { window.answer = () => resolve(now(word)); });
+  })`);
+  for (const [word, y] of [["arbol", 235], ["arbolx", 480], ["arboly", 790]] as const) {
+    await page.evaluate((text) => window.doclight!.misspelled.set(text, ["árbol", "arlo", "abro"]), word);
+    await fill(page, Array.from({ length: 40 }, () => p(t(word))));
+    const box = (await app.text().locator("p").first().boundingBox())!;
+    await page.mouse.click(box.x + 15, y, { button: "right" });
+    const item = app.menu().getByRole("menuitem").filter({ hasText: "Pegar solo el texto" });
+    await item.waitFor();
+    const before = (await item.boundingBox())!;
+    expect(await app.menu().locator(".suggestion").count()).toBe(0);
+    await page.evaluate(() => (window as unknown as { answer(): void }).answer());
+    await app.menu().locator(".suggestion").first().waitFor({ state: "attached" });
+    expect(Math.abs((await item.boundingBox())!.y - before.y)).toBeLessThan(1);
+    const menu = (await app.menu().boundingBox())!;
+    expect(menu.y).toBeGreaterThanOrEqual(8);
+    expect(menu.y + menu.height).toBeLessThanOrEqual(900);
+    await app.menu().locator(".suggestion").first().click();
+    await expect.poll(() => app.text().textContent()).toContain("árbol");
+  }
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("what is typed while a new document or a panel is on its way goes there, and not to the text", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.keyboard.type("Viejo");
+  // The one that was ready goes with the first, and the next ones take their time.
+  await page.evaluate(`import("/src/app/backend.ts").then(({ backend }) => {
+    const now = backend.newDocx;
+    backend.newDocx = () => new Promise((resolve) => setTimeout(resolve, 400)).then(now);
+  })`);
+  for (const text of ["uno", "dos", "tres"]) {
+    await page.keyboard.press("Control+n");
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("fin");
+  }
+  await page.locator(".tab").nth(3).waitFor();
+  await expect.poll(() => app.text().locator("p").allTextContents()).toEqual(["tres", "fin"]);
+  const texts = () => page.locator(".dl-stage > .ProseMirror").evaluateAll((all) => all.map((one) => [...one.querySelectorAll("p")].map((line) => line.textContent).join("/")));
+  expect((await texts()).sort()).toEqual(["Viejo", "dos/fin", "tres/fin", "uno/fin"]);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("a panel whose code is still loading gets the keys that opened it and the next ones", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, [], { slow: "**/EquationDialog.tsx*" });
+  await fill(page, [p(t("Sea "), math, t(" un número"))]);
+  await app.text().locator("math").click();
+  await page.keyboard.press("Enter");
+  // The equation is selected in the text, so these would replace it.
+  await page.keyboard.type("+1");
+  const source = page.getByLabel("Fórmula en LaTeX");
+  await source.waitFor();
+  await expect.poll(() => source.inputValue()).toBe("+1x");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => app.dialog().count()).toBe(0);
+  expect(await app.text().textContent()).toMatch(/^Sea .*\+.* un número$/);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("F6 goes from the text to the bar and round the window, and Escape comes back", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["50-contract-es.docx"]);
+  const area = () => page.evaluate(() => [".bar", ".outline", ".status", ".title", ".ProseMirror"].find((name) => document.activeElement?.closest(name)));
+  const seen: (string | undefined)[] = [];
+  for (let index = 0; index < 5; index += 1) {
+    await page.keyboard.press("F6");
+    seen.push(await area());
+  }
+  expect(seen).toEqual([".bar", ".outline", ".status", ".title", ".ProseMirror"]);
+  await page.keyboard.press("Shift+F6");
+  expect(await area()).toBe(".title");
+  await page.keyboard.press("Escape");
+  expect(await area()).toBe(".ProseMirror");
+  await page.keyboard.press("F6");
+  await page.keyboard.press("Escape");
+  await page.keyboard.type("Sigo ");
+  expect(await app.text().textContent()).toContain("Sigo ");
   expect(errors).toEqual([]);
 });

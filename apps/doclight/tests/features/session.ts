@@ -6,6 +6,7 @@ import tailwind from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { chromium, type Page } from "playwright";
 import { createServer } from "vite";
+import { slowDown } from "../app/session";
 import type { FeatureHarness } from "./harness/main";
 
 declare global {
@@ -42,6 +43,7 @@ export async function openFeatures(viewport = { width: 1440, height: 900 }): Pro
   page.on("console", (message) => {
     if (message.type() === "error" && !/favicon|404/.test(message.text())) errors.push(message.text());
   });
+  await slowDown(page);
   await page.goto(server.resolvedUrls!.local[0], { timeout: 60_000 });
   await page.waitForFunction(() => document.documentElement.dataset.ready === "yes", undefined, { timeout: 60_000 });
   await page.evaluate(() => window.h.setLanguage("es"));

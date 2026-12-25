@@ -1,6 +1,7 @@
 /** What the bar shows of the formatting at the selection. */
 import type { Editor } from "@tiptap/core";
 import { getFormatting, getParts, getResolver } from "@/editor/core";
+import { defaultRun } from "@/editor/core/styles/resolve";
 import { useActive } from "@/app/session";
 import { styleName } from "@/app/style-names";
 import { getLanguage } from "@/app/i18n";
@@ -58,7 +59,7 @@ export function gallery(editor: Editor): Style[] {
 /** How a style looks, kept small enough for a list. */
 export function preview(editor: Editor, style: Style): { fontFamily?: string; fontSize: number; fontWeight: number; fontStyle: string } {
   const parts = getParts(editor.state);
-  const run = { ...parts.styles.defaults.run, ...getResolver(parts).style(style.id).run };
+  const run = { ...defaultRun(parts.styles), ...getResolver(parts).style(style.id).run };
   return {
     fontFamily: run.font ? `"${run.font}", var(--ui)` : undefined, fontSize: Math.min(21, Math.max(13, Math.round((run.size ?? 22) * 0.62))),
     fontWeight: run.bold ? 700 : 400, fontStyle: run.italic ? "italic" : "normal",
@@ -70,7 +71,7 @@ export function documentFonts(editor: Editor): string[] {
   const parts = getParts(editor.state);
   const count = new Map<string, number>();
   const add = (font: string | undefined, times = 1) => { if (font) count.set(font, (count.get(font) ?? 0) + times); };
-  add(parts.styles.defaults.run.font, 5);
+  add(defaultRun(parts.styles).font, 5);
   let left = 4000;
   editor.state.doc.descendants((node) => {
     if (left <= 0) return false;

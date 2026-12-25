@@ -5,6 +5,7 @@
 import type { Box } from "./boxes";
 import type { PageLayout } from "./paginate";
 import { tableSlice } from "./chrome";
+import { flowTop } from "./frames";
 
 export interface PrintSource {
   pages: readonly PageLayout[];
@@ -13,6 +14,8 @@ export interface PrintSource {
   scale: number;
   element(box: Box): HTMLElement | null;
   overlay(page: PageLayout, index: number): HTMLElement;
+  /** What goes under the text, from the overlay. */
+  behind(overlay: HTMLElement): HTMLElement[];
 }
 
 export function buildPrint(source: PrintSource): HTMLElement {
@@ -43,8 +46,8 @@ export function buildPrint(source: PrintSource): HTMLElement {
       if (first && last) {
         const text = document.createElement("div");
         text.className = `${rootClass} dl-print-text`;
-        const rect = first.getBoundingClientRect();
-        let y = (rect.top - origin.top) / scale - top;
+        const firstTop = flowTop(first, scale);
+        let y = (firstTop - origin.top) / scale - top;
         let node: HTMLElement | null = first;
         const nodes: HTMLElement[] = [];
         // A float that belongs to the first block goes before it.
@@ -84,10 +87,10 @@ export function buildPrint(source: PrintSource): HTMLElement {
         if (floats.length) {
           const start = floats[0].getBoundingClientRect().top;
           const holder = document.createElement("div");
-          holder.style.cssText = `height:0;margin-bottom:${(rect.top - start) / scale}px`;
+          holder.style.cssText = `height:0;margin-bottom:${(firstTop - start) / scale}px`;
           y = (start - origin.top) / scale - top;
           text.prepend(...floats.map((float) => float.cloneNode(true)));
-          (text.children[floats.length] as HTMLElement).style.setProperty("margin-top", `${(rect.top - start) / scale}px`, "important");
+          (text.children[floats.length] as HTMLElement).style.setProperty("margin-top", `${(firstTop - start) / scale}px`, "important");
         }
         text.style.cssText = `left:${textLeft - page.x}px;top:${y}px;width:${textWidth}px;padding:0;margin:0;min-height:0;transform:none`;
         sheet.append(text);
@@ -96,6 +99,7 @@ export function buildPrint(source: PrintSource): HTMLElement {
     const overlay = source.overlay(page, index);
     overlay.style.left = "0";
     overlay.style.top = "0";
+    sheet.prepend(...source.behind(overlay));
     sheet.append(overlay);
     result.append(sheet);
   });

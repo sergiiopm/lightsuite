@@ -7,6 +7,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { backend, type DocxContent, type OpenedFile, type TextContent, type TextEncoding, type LineEnding } from "@/app/backend";
+import { contentOf } from "@/app/content";
 import { lockNotice } from "@/app/locked";
 import { keepPagePlace } from "@/app/page-room";
 import { prefs } from "@/app/prefs";
@@ -14,7 +15,7 @@ import { createStore, sameShape } from "@/app/store";
 import {
   SOURCE_MEDIA, blocksToMarkdown, blocksToText, createDoclightEditorOptions, createParts, getParts, markdownToDocument, textToDocument,
 } from "@/editor/core";
-import { currentAuthor } from "@/features/settings/store";
+import { currentAuthor, getSettings } from "@/features/settings/store";
 import { getLayout, pagination, type LayoutInfo, type StoryEditRequest } from "@/layout";
 import type { DocumentParts, MediaInfo, NodeJson, PreservedFeature } from "@/model/document";
 
@@ -233,7 +234,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
     get untouched() {
       return !everDirty && !target.view.path;
     },
-    content: () => ({ body: editor.state.doc.toJSON() as NodeJson, parts: getParts(editor.state) }),
+    content: () => contentOf(editor),
     textContent(format = file.format === "txt" ? "txt" : "md") {
       const { body: { content = [] }, parts: current } = target.content();
       const text = format === "md" ? blocksToMarkdown(content, current) : blocksToText(content, current);
@@ -280,6 +281,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
   const { extensions, ...rest } = createDoclightEditorOptions(body, {
     parts, documentId: key,
     author: () => currentAuthor().name,
+    autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (id) => resolveMedia(target, id),
     ...(file.format === "docx" && { addMedia }),
     transferMedia: async (mediaId, from) => {

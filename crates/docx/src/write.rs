@@ -2,6 +2,7 @@
 //! or content control whose own properties did not change keeps its source
 //! around the new content; the rest is written from the document model.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -16,7 +17,7 @@ use crate::package::RelTable;
 use crate::props::{
     cell_attrs, change_attrs, change_element, from_attr, render_cell, render_marks, render_paragraph_attrs, render_row, render_table,
 };
-use crate::read::{field_code, has_rels, marker_xml, CommentEvent, Found, Origin, MERGED, SKIP};
+use crate::read::{field_code, has_rels, marker_xml, CommentEvent, Found, Origin, Place, MERGED, SKIP};
 use crate::theme::Theme;
 use crate::xml::{escape_attr, escape_text, Doc, Patch};
 
@@ -33,7 +34,14 @@ pub struct Shared<'s> {
     pub raw_homes: Vec<(&'s HashSet<String>, &'s RelTable)>,
     pub comment_refs: HashMap<String, String>,
     pub next_drawing: u32,
+    /// Controls around rows and cells written so far, by the id the model gives them.
+    pub controls: HashSet<String>,
+    pub next_control: i32,
     pub known_media: &'s dyn Fn(&str) -> bool,
+    /// Images the file already lacked when it was opened. They stay as they were.
+    pub lost_media: HashSet<String>,
+    /// The first image that the package does not have. The save fails.
+    pub missing_media: Option<String>,
 }
 
 /// First and last inline node of a comment.
@@ -76,8 +84,11 @@ enum Piece {
         outer: Outer,
         xml: String,
     },
-    /// Range markup, valid anywhere.
-    Marker(String),
+    /// Range markup, valid anywhere. `linked` when it belongs inside the link next to it.
+    Marker {
+        xml: String,
+        linked: bool,
+    },
     Open(String),
     Close(String),
 }
@@ -390,8 +401,11 @@ impl<'w, 's> Writer<'w, 's> {
         for w in &grid {
             out.push_str(&format!("<w:gridCol w:w=\"{w}\"/>"));
         }
+        out.push_str(node.str("rawTblGridChange").filter(|x| well_formed(x)).unwrap_or(""));
         out.push_str("</w:tblGrid>");
+        let mut around_rows = Vec::new();
         for (r, row) in rows.iter().enumerate() {
+            self.surround(Some(&controls_of(row)), &mut around_rows, out);
             let plain = covered[r].iter().all(Option::is_none) && row.content.iter().all(|c| cell_span(c, "rowspan") == 1);
             if plain && !resized.iter().any(|r| *r) {
                 if let Some(xml) = self.verbatim(row) {
@@ -401,6 +415,7 @@ impl<'w, 's> Writer<'w, 's> {
             }
             let (mut before, mut after) = (0, 0);
             let mut cells = String::new();
+            let mut around_cells = Vec::new();
             let mut col = 0;
             let mut next = layout[r].iter().peekable();
             while col < cols {
@@ -412,6 +427,9 @@ impl<'w, 's> Writer<'w, 's> {
                         attrs = own;
                     }
                     let width = grid[col..(col + span).min(cols)].iter().sum();
+                    // Not in the model, so it goes where its neighbours are.
+                    let next = next.peek().and_then(|(_, i)| Some(controls_of(&row.content[(*i)?])));
+                    self.surround(next.as_deref().or(Some(&[])).map(|n| shared_controls(&around_cells, n)), &mut around_cells, &mut cells);
                     cells.push_str(&format!(
                         "<w:tc><w:tcPr>{}</w:tcPr><w:p/></w:tc>",
                         render_cell(&attrs, span as i64, Some("continue"), Some(width), self.shared.theme, self.shared.strict)
@@ -432,6 +450,7 @@ impl<'w, 's> Writer<'w, 's> {
                     col += span;
                     continue;
                 }
+                self.surround(Some(&controls_of(cell)), &mut around_cells, &mut cells);
                 let end = (col + span).min(cols);
                 let sum: i64 = grid[col..end].iter().sum();
                 let stale = cell.int("width").is_none_or(|w| (w - sum).abs() * 5 > sum);
@@ -443,11 +462,43 @@ impl<'w, 's> Writer<'w, 's> {
                 cells.push_str(&format!("<w:tc><w:tcPr>{props}</w:tcPr>{content}</w:tc>"));
                 col += span;
             }
+            self.surround(None, &mut around_cells, &mut cells);
             let (ex, props) = render_row(&row.attrs, before, after, self.shared.strict);
             let props = if props.is_empty() { props } else { format!("<w:trPr>{props}</w:trPr>") };
             out.push_str(&format!("<w:tr>{ex}{props}{cells}</w:tr>"));
         }
+        self.surround(None, &mut around_rows, out);
         out.push_str("</w:tbl>");
+    }
+
+    /// Closes the open controls that do not go on around the next row or cell, and opens
+    /// those that start there.
+    fn surround(&mut self, next: Option<&[Control]>, open: &mut Vec<OpenControl>, out: &mut String) {
+        let next = next.unwrap_or(&[]);
+        let kept = open.iter().zip(next).take_while(|(a, b)| a.id == b.id).count();
+        for c in open.drain(kept..).rev() {
+            out.push_str(&c.close);
+        }
+        for c in &next[kept..] {
+            // What cannot be written still counts, to keep the order of the others.
+            let xml = self.adopt(&c.xml).unwrap_or_default();
+            let again = !self.shared.controls.insert(c.id.clone());
+            let (start, close) = halves(&if again { self.with_new_id(&xml) } else { xml });
+            out.push_str(&start);
+            open.push(OpenControl { id: c.id.clone(), close });
+        }
+    }
+
+    /// A control divided in two makes two controls, and Word wants them told apart.
+    fn with_new_id(&mut self, xml: &str) -> String {
+        let Ok(doc) = Doc::fragment(xml) else { return xml.to_string() };
+        let mut patch = Patch::new(&doc);
+        let id = doc.elements(0).next().and_then(|c| doc.wchild(c, "sdtPr")).and_then(|p| doc.wchild(p, "id"));
+        if let Some(id) = id {
+            self.shared.next_control += 1;
+            patch.set_attr(id, "w:val", &self.shared.next_control.to_string());
+        }
+        patch.finish()
     }
 
     // Paragraphs
@@ -455,6 +506,18 @@ impl<'w, 's> Writer<'w, 's> {
     fn paragraph(&mut self, node: &Node, out: &mut String) {
         let sect = node.str("sectionId").and_then(|s| self.shared.sections.get(s)).cloned();
         let props = render_paragraph_attrs(&node.attrs, sect, self.shared.theme, self.shared.strict);
+        let mut content = &node.content[..];
+        let (mut after, mut after_count) = (String::new(), 0);
+        while let Some((first, rest)) = content.split_first().filter(|(n, _)| self.beside(n) == Some(Place::Before)) {
+            out.push_str(&range_xml(first));
+            content = rest;
+            self.leaf += 1;
+        }
+        while let Some((last, rest)) = content.split_last().filter(|(n, _)| self.beside(n) == Some(Place::After)) {
+            after.insert_str(0, &range_xml(last));
+            after_count += 1;
+            content = rest;
+        }
         let start = out.len();
         out.push_str("<w:p>");
         if !props.is_empty() {
@@ -462,7 +525,7 @@ impl<'w, 's> Writer<'w, 's> {
         }
         let inject = self.inject.remove(&std::ptr::from_ref(node)).unwrap_or_default();
         let mut pieces = Vec::new();
-        self.inline(&node.content, &mut pieces);
+        self.inline(content, &mut pieces);
         out.push_str(&inject.0);
         emit(pieces, out);
         out.push_str(&inject.1);
@@ -472,6 +535,18 @@ impl<'w, 's> Writer<'w, 's> {
         } else {
             out.push_str("</w:p>");
         }
+        self.leaf += after_count;
+        out.push_str(&after);
+    }
+
+    fn placed(&self, xml: &str) -> Option<Place> {
+        self.source.and_then(|(_, found)| found.places.get(xml)).copied()
+    }
+
+    /// On which side of its paragraph a range marker was.
+    fn beside(&self, n: &Node) -> Option<Place> {
+        let marker = matches!(n.kind.as_str(), "bookmarkStart" | "bookmarkEnd") || n.str("label") == Some("marker");
+        (marker && n.marks.is_empty()).then(|| self.placed(&range_xml(n))).flatten()
     }
 
     fn inline(&mut self, nodes: &[Node], out: &mut Vec<Piece>) {
@@ -479,14 +554,14 @@ impl<'w, 's> Writer<'w, 's> {
             let at = self.leaf;
             self.leaf += 1;
             for id in Self::within(&self.starts, &(at..at + 1)) {
-                out.push(Piece::Marker(format!("<w:commentRangeStart w:id=\"{id}\"/>")));
+                out.push(marker(format!("<w:commentRangeStart w:id=\"{id}\"/>")));
             }
             if !self.stray.contains(&at) {
                 self.inline_node(n, out);
             }
             // Comments that end with this node, content included.
             for id in Self::within(&self.ends, &(at..self.leaf)) {
-                out.push(Piece::Marker(format!("<w:commentRangeEnd w:id=\"{id}\"/>{}", self.comment_ref(&id))));
+                out.push(marker(format!("<w:commentRangeEnd w:id=\"{id}\"/>{}", self.comment_ref(&id))));
             }
         }
     }
@@ -605,7 +680,11 @@ impl<'w, 's> Writer<'w, 's> {
                     out.push(Piece::Whole { outer, xml: xml.to_string() });
                 }
             }
-            "bookmarkStart" | "bookmarkEnd" => out.push(Piece::Marker(marker_xml(n))),
+            "bookmarkStart" | "bookmarkEnd" => {
+                let xml = marker_xml(n);
+                let linked = self.placed(&xml) == Some(Place::Link);
+                out.push(Piece::Marker { xml, linked });
+            }
             "field" => self.field(n, outer, deleted, out),
             "rawInline" => {
                 let label = n.str("label").unwrap_or("");
@@ -622,18 +701,15 @@ impl<'w, 's> Writer<'w, 's> {
                 };
                 match label {
                     "wrapStart" => {
-                        // `<x>props<content/></x>`, or the same without `w:sdtContent`.
-                        let (open, close) = match xml.rsplit_once("<w:sdtContent/>") {
-                            Some((o, c)) => (format!("{o}<w:sdtContent>"), format!("</w:sdtContent>{c}")),
-                            None => {
-                                xml.rsplit_once("</").map_or((String::new(), String::new()), |(o, c)| (o.to_string(), format!("</{c}")))
-                            }
-                        };
+                        let (open, close) = halves(&xml);
                         out.push(Piece::Open(open));
                         out.push(Piece::Close(close));
                         // The closing half waits right after its opening one.
                     }
-                    "marker" if !xml.contains("<w:r>") => out.push(Piece::Marker(xml)),
+                    "marker" if !xml.contains("<w:r>") => {
+                        let linked = self.placed(&xml) == Some(Place::Link);
+                        out.push(Piece::Marker { xml, linked });
+                    }
                     _ => out.push(Piece::Whole { outer, xml }),
                 }
             }
@@ -644,6 +720,8 @@ impl<'w, 's> Writer<'w, 's> {
     fn field(&mut self, n: &Node, outer: Outer, deleted: bool, out: &mut Vec<Piece>) {
         let instr = n.str("instr").unwrap_or("");
         let raw = n.str("raw").filter(|r| !r.is_empty() && well_formed(r) && field_code(r) == instr);
+        // A deletion holds runs only, and this is not one.
+        let raw = raw.filter(|r| !(deleted && r.contains("fldSimple")));
         let dirty = n.flag("dirty");
         let with_dirty = |xml: &str| -> String {
             let Ok(doc) = Doc::fragment(xml) else { return xml.to_string() };
@@ -680,10 +758,17 @@ impl<'w, 's> Writer<'w, 's> {
             r if r.is_empty() => r,
             r => format!("<w:rPr>{r}</w:rPr>"),
         };
+        let (raw, own_end) = raw.map_or((None, None), |r| {
+            let (head, end) = split_field(r);
+            (Some(head), end)
+        });
         let mut head = match raw {
             Some(r) => with_dirty(r),
             None => {
-                let begin = with_dirty(&fld_char("begin", &rpr));
+                let mut begin = with_dirty(&fld_char("begin", &rpr));
+                if n.flag("locked") {
+                    begin = begin.replacen("<w:fldChar ", "<w:fldChar w:fldLock=\"true\" ", 1);
+                }
                 format!("{begin}{}", instr_run(instr, &rpr, deleted))
             }
         };
@@ -696,14 +781,17 @@ impl<'w, 's> Writer<'w, 's> {
             Some(own) if rpr.is_empty() => own,
             _ => &rpr,
         };
-        out.push(Piece::Whole { outer, xml: fld_char("end", end) });
+        out.push(Piece::Whole { outer, xml: own_end.map_or_else(|| fld_char("end", end), str::to_string) });
     }
 
     fn drawing(&mut self, n: &Node) -> Option<String> {
         let raw = n.str("raw").filter(|r| !r.is_empty()).and_then(|r| self.adopt(r));
         if n.kind == "image" {
             match n.str("mediaId") {
-                Some(m) if !(self.shared.known_media)(m) => return None,
+                Some(m) if !(self.shared.known_media)(m) && !(raw.is_some() && self.shared.lost_media.contains(m)) => {
+                    self.shared.missing_media.get_or_insert_with(|| m.to_string());
+                    return None;
+                }
                 None if raw.is_none() => return None,
                 _ => {}
             }
@@ -764,6 +852,58 @@ impl<'w, 's> Writer<'w, 's> {
             }
         }
         Some(p.finish())
+    }
+}
+
+/// A content control around rows or cells, as the model has it.
+#[derive(serde::Deserialize)]
+struct Control {
+    id: String,
+    xml: String,
+}
+
+struct OpenControl {
+    id: String,
+    close: String,
+}
+
+fn controls_of(node: &Node) -> Vec<Control> {
+    from_attr(&node.attrs, "controls").unwrap_or_default()
+}
+
+/// The start of `next` that is already open.
+fn shared_controls<'a>(open: &[OpenControl], next: &'a [Control]) -> &'a [Control] {
+    &next[..open.iter().zip(next).take_while(|(a, b)| a.id == b.id).count()]
+}
+
+/// A wrapper without content, `<x>props<content/></x>` or the same without
+/// `w:sdtContent`, as what goes before and after its content.
+fn halves(xml: &str) -> (String, String) {
+    match xml.rsplit_once("<w:sdtContent/>") {
+        Some((o, c)) => (format!("{o}<w:sdtContent>"), format!("</w:sdtContent>{c}")),
+        None => xml.rsplit_once("</").map_or((String::new(), String::new()), |(o, c)| (o.to_string(), format!("</{c}"))),
+    }
+}
+
+fn range_xml(n: &Node) -> String {
+    n.str("xml").map_or_else(|| marker_xml(n), str::to_string)
+}
+
+fn marker(xml: String) -> Piece {
+    Piece::Marker { xml, linked: false }
+}
+
+/// The source of a field kept in `raw`, as its start and the run that ends it.
+fn split_field(raw: &str) -> (&str, Option<&str>) {
+    let Ok(doc) = Doc::fragment(raw) else { return (raw, None) };
+    let end =
+        doc.elements(0).last().filter(|&r| doc.wchild(r, "fldChar").is_some_and(|c| doc.wattr(c, "fldCharType").as_deref() == Some("end")));
+    match end {
+        Some(r) => {
+            let (head, end) = raw.split_at(doc.span(r).start);
+            (head, Some(end))
+        }
+        None => (raw, None),
     }
 }
 
@@ -892,7 +1032,7 @@ fn emit(pieces: Vec<Piece>, out: &mut String) {
         match p {
             Piece::Run { outer, .. } | Piece::Whole { outer, .. } => Some(Some(outer)),
             Piece::Open(_) | Piece::Close(_) => Some(None),
-            Piece::Marker(_) => None,
+            Piece::Marker { .. } => None,
         }
     }
     let none = Outer::default();
@@ -927,15 +1067,20 @@ fn emit(pieces: Vec<Piece>, out: &mut String) {
             }
             Piece::Whole { outer, xml } => {
                 switch(&mut current, outer, out);
-                out.push_str(xml);
+                out.push_str(&revised(xml, outer.changes.iter().any(|(_, name)| *name == "del")));
             }
-            Piece::Marker(xml) => {
+            Piece::Marker { xml, linked } => {
                 // Stay inside a link or revision that goes on after the marker.
                 let next = pieces[i + 1..].iter().find_map(outer_of).flatten();
                 if next != Some(&current) {
-                    let link =
-                        Outer { link: current.link.clone().filter(|l| next.and_then(|n| n.link.as_ref()) == Some(l)), changes: Vec::new() };
-                    switch(&mut current, &link, out);
+                    let next = next.and_then(|n| n.link.as_ref());
+                    let link = match current.link.as_ref() {
+                        Some(l) if *linked || next == Some(l) => Some(l),
+                        None if *linked => next,
+                        _ => None,
+                    };
+                    let outer = Outer { link: link.cloned(), changes: Vec::new() };
+                    switch(&mut current, &outer, out);
                 }
                 out.push_str(xml);
             }
@@ -946,6 +1091,27 @@ fn emit(pieces: Vec<Piece>, out: &mut String) {
         }
     }
     switch(&mut current, &none, out);
+}
+
+/// Kept XML with the names its texts have where it is now: Word refuses a field code
+/// or a text with the plain name inside `w:del`, and ignores the others outside.
+fn revised(xml: &str, deleted: bool) -> Cow<'_, str> {
+    const NAMES: [(&str, &str); 2] = [("instrText", "delInstrText"), ("t", "delText")];
+    // With its own revisions or stories inside, one name does not fit all.
+    if ["<w:del ", "<w:del>", "<w:ins ", "txbxContent"].iter().any(|own| xml.contains(own)) {
+        return xml.into();
+    }
+    let mut out = Cow::Borrowed(xml);
+    for (plain, struck) in NAMES {
+        let (from, to) = if deleted { (plain, struck) } else { (struck, plain) };
+        for (open, end) in [("<w:", " "), ("<w:", ">"), ("</w:", ">")] {
+            let found = format!("{open}{from}{end}");
+            if out.contains(&found) {
+                out = out.replace(&found, &format!("{open}{to}{end}")).into();
+            }
+        }
+    }
+    out
 }
 
 /// Moves the closing half of each wrapper, which follows its opening half, to

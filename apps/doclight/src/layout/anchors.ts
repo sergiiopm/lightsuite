@@ -1,6 +1,7 @@
 /** Places floating objects on their page and works out the room text has to leave them. */
-import { PX_PER_EMU, type PageGeometry } from "./geometry";
+import { PX_PER_EMU } from "./geometry";
 import type { Box } from "./boxes";
+import type { wrapSide } from "./floating";
 import type { PageLayout, PlacedBox } from "./paginate";
 
 export interface AnchorAttrs {
@@ -57,23 +58,28 @@ export function objectArea(
 export interface Exclusion {
   /** Block the float goes before. */
   host: PlacedBox;
-  side: "left" | "right" | "all";
+  /** Where it keeps text out, or `both` when the text goes on at each side: that needs no float. */
+  side: "left" | "right" | "all" | "both";
   width: number;
   /** From where the float starts to the top of the object, and to its bottom. */
   skip: number;
   height: number;
+  /** From the top of the host to where the float ends. */
+  below: number;
   affected: Box[];
   key: string;
+  /** What `both` leaves out: across, from the left of the column, and down the page. */
+  taken?: { left: number; right: number; top: number; bottom: number };
 }
 
-/** Narrowest strip Word still puts text in: one inch. */
-const MIN_STRIP = 96;
+/** Narrowest strip Word still puts text in: a quarter of an inch, measured in Word 365. */
+export const MIN_STRIP = 24;
 const round = (value: number) => Math.round(value * 64) / 64;
 
 /** The float that keeps text out of `area`, given the blocks of its column. */
 export function exclusionFor(
   anchor: AnchorAttrs, area: Area, column: { left: number; width: number }, blocks: PlacedBox[],
-  floatTop: (host: PlacedBox) => number,
+  floatTop: (host: PlacedBox) => number, text: ReturnType<typeof wrapSide> = "largest",
 ): Exclusion | null {
   if (anchor.wrap === "none") return null;
   const dist = anchor.dist ?? { t: 0, r: 0, b: 0, l: 0 };
@@ -88,14 +94,20 @@ export function exclusionFor(
   const before = Math.max(0, left - column.left);
   const after = Math.max(0, end - right);
   let side: Exclusion["side"] = before > after ? "right" : "left";
-  if (anchor.wrap === "topAndBottom" || Math.max(before, after) < MIN_STRIP) side = "all";
+  if (text === "left" || text === "right") side = text === "left" ? "right" : "left";
+  const strip = side === "right" ? before : after;
+  if (anchor.wrap === "topAndBottom" || strip < MIN_STRIP) side = "all";
   const width = side === "all" ? column.width : side === "left" ? right - column.left : end - left;
+  const affected = blocks.filter((block) => block.box.index >= host.box.index && block.y < bottom).map((block) => block.box);
+  if (text === "both" && side !== "all" && Math.min(before, after) >= MIN_STRIP) {
+    const taken = { left: round(before), right: round(right - column.left), top: round(top), bottom: round(bottom) };
+    return { host, side: "both", width: 0, skip: 0, height: 0, below: 0, affected, taken, key: `both|${Object.values(taken).join("|")}` };
+  }
   const start = floatTop(host);
   const skip = round(Math.max(0, top - start));
   const height = round(bottom - start);
   if (height <= 0) return null;
-  const affected = blocks.filter((block) => block.box.index >= host.box.index && block.y < bottom).map((block) => block.box);
-  return { host, side, width: round(width), skip, height, affected, key: `${side}|${round(width)}|${skip}|${height}` };
+  return { host, side, width: round(width), skip, height, below: start + height - host.y, affected, key: `${side}|${round(width)}|${skip}|${height}` };
 }
 
 export function exclusionElement(exclusion: Exclusion): HTMLElement {
@@ -109,6 +121,8 @@ export function exclusionElement(exclusion: Exclusion): HTMLElement {
   return element;
 }
 
-export const columnArea = (geometry: PageGeometry, x: number) => ({
-  left: geometry.left + x, width: geometry.columns.count > 1 ? geometry.columns.width : geometry.contentWidth,
-});
+/** The column of a box. */
+export function columnArea({ geometry, regions }: PageLayout, { x, y }: { x: number; y: number }) {
+  const { columns } = regions.findLast((region) => region.top <= y + 0.5) ?? geometry;
+  return { left: geometry.left + x, width: columns.at.find((column) => Math.abs(column.x - x) < 0.5)?.width ?? columns.width };
+}

@@ -4,14 +4,15 @@
  */
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
+import { contentOf } from "@/app/content";
 import * as core from "@/editor/core";
 import { presetLevels, saveList } from "@/features/format/lists";
 import { editParagraph, editRun, freeId, isBuiltIn, saveStyles, settleIds, type Draft } from "@/features/format/styles";
 import { cropAttrs } from "@/features/insert/crop";
-import { pagesOf, updateAllFields, writeToc } from "@/features/insert/fields";
+import { documentLanguage, pagesOf, updateAllFields, writeToc } from "@/features/insert/fields";
 import { getTargets, insertReference, type Show, type Target } from "@/features/insert/references";
 import { borderCommands, onWholeTable } from "@/features/insert/table";
-import { lookup } from "@/features/merge/data";
+import { lookup, mergeText } from "@/features/merge/data";
 import { mergeAll, mergeFields, mergeOne, type Letter } from "@/features/merge/merge";
 import { applySetup, turn } from "@/features/page/setup";
 import type { Border, NodeJson } from "@/model/document";
@@ -69,6 +70,18 @@ export const FEATURES: Record<string, Feature> = {
     add((target) => target.kind === "caption", "label", "text");
     await updateAllFields(editor);
     return { expect: { bookmark: "QaMark" } };
+  },
+
+  /** What is written in the language of the text: a date, which Word writes too, and a merged amount. */
+  language: async (editor) => {
+    const place = at(paragraphs(editor), 0.5);
+    if (!place) return null;
+    cursor(editor, end(place));
+    core.run(editor, core.insertField('DATE \\@ "dddd, d MMMM yyyy"', "date", "?"));
+    await updateAllFields(editor);
+    const language = documentLanguage(editor.state);
+    const amount = mergeText('MERGEFIELD Amount \\# "#,##0.00"', () => "12345.5", language);
+    return { expect: { language, amount } };
   },
 
   "setup-all": (editor) => {
@@ -206,7 +219,7 @@ export function merge(editor: Editor): Merged | null {
   const letter = { body: editor.getJSON() as NodeJson, parts: core.getParts(editor.state) };
   const finds = DATA.records.map((record) => lookup(DATA, record));
   return {
-    template: { body: letter.body, parts: core.partsForSaving(editor.state) }, all: mergeAll(letter, finds, "en-US"),
+    template: contentOf(editor), all: mergeAll(letter, finds, "en-US"),
     ones: finds.map((find) => mergeOne(letter, find, "en-US")), fields: mergeFields(letter.body, letter.parts),
   };
 }

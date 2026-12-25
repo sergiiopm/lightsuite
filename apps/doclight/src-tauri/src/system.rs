@@ -4,7 +4,7 @@ use std::path::Path;
 
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::LPARAM;
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
+use windows::Win32::Globalization::{GetUserDefaultGeoName, GetUserDefaultUILanguage, LCIDToLocaleName};
 use windows::Win32::Graphics::Gdi::{EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW};
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{SHAddToRecentDocs, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW, SHARD_PATHW};
@@ -36,6 +36,25 @@ pub fn fonts() -> Vec<String> {
     names
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct Region {
+    /// Country chosen in Windows, for example "ES". Empty if it has no code of two letters.
+    country: String,
+    /// Language of the menus of Windows, for example "es-ES".
+    language: String,
+}
+
+pub fn region() -> Region {
+    let text = |buffer: &[u16], length: i32| String::from_utf16_lossy(&buffer[..(length.max(1) - 1) as usize]);
+    let (mut country, mut language) = ([0u16; 16], [0u16; 85]);
+    let country_length = unsafe { GetUserDefaultGeoName(&mut country) };
+    let language_length = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage().into(), Some(&mut language), 0) };
+    let country = text(&country, country_length);
+    // Some places, like "419" for Latin America, are numbers.
+    let country = if country.len() == 2 { country } else { String::new() };
+    Region { country, language: text(&language, language_length) }
+}
+
 /// Links come from documents, so only the kinds that cannot run anything.
 pub fn is_safe_link(url: &str) -> bool {
     let Some((scheme, _)) = url.split_once(':') else { return false };
@@ -46,9 +65,22 @@ pub fn open_link(url: &str) -> Result<()> {
     if !is_safe_link(url) {
         return Err(Error::new(Code::BlockedLink, url));
     }
+    launch(&HSTRING::from(url))
+}
+
+/// Shows one of our own text files in the program the user has for them.
+pub fn open_text(path: &Path) -> Result<()> {
+    if !path.is_file() {
+        return Err(Error::new(Code::NotFound, path.display()));
+    }
+    // Tauri gives a path that starts with `\\?\`, which not every program understands.
+    let text = path.to_string_lossy();
+    launch(&HSTRING::from(text.strip_prefix(r"\\?\").filter(|p| p.as_bytes().get(1) == Some(&b':')).unwrap_or(&text)))
+}
+
+fn launch(what: &HSTRING) -> Result<()> {
     with_com(|| {
-        let url = HSTRING::from(url);
-        let result = unsafe { ShellExecuteW(None, w!("open"), &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        let result = unsafe { ShellExecuteW(None, w!("open"), what, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
         // By contract, values up to 32 are errors.
         if result.0 as usize > 32 {
             Ok(())
@@ -104,6 +136,13 @@ pub fn with_com<T>(run: impl FnOnce() -> T) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_region_has_a_language() {
+        let region = region();
+        assert!(region.language.len() >= 2, "{region:?}");
+        assert!(region.country.is_empty() || region.country.chars().all(|c| c.is_ascii_uppercase()), "{region:?}");
+    }
 
     #[test]
     fn fonts_are_sorted_and_unique() {

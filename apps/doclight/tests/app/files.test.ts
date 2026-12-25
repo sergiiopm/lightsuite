@@ -35,10 +35,11 @@ it.concurrent("an opened file takes the place of the untouched document", async 
   const { page, app } = await openApp(session);
   await app.answer("51-proposal-en.docx");
   await page.keyboard.press("Control+o");
-  await expect.poll(app.tabs).toEqual(["51-proposal-en"]);
+  await page.locator(".tab", { hasText: "51-proposal-en" }).waitFor();
+  expect(await app.tabs()).toEqual(["51-proposal-en"]);
   // The same file twice goes to its tab.
   await page.keyboard.press("Control+n");
-  expect(await app.tabs()).toHaveLength(2);
+  await page.locator(".tab").nth(1).waitFor();
   await app.answer("51-proposal-en.docx");
   await page.keyboard.press("Control+o");
   await expect.poll(app.activeTab).toBe("51-proposal-en");
@@ -172,4 +173,29 @@ it.concurrent("makes a PDF without a print dialog", async ({ expect }) => {
   await page.locator(".notice").getByText("contrato.pdf").waitFor();
   expect((await app.log()).filter((line) => /^(print|exportPdf)/.test(line))).toEqual(["exportPdf contrato.pdf"]);
   expect(await page.locator(".dl-print-root").count()).toBe(0);
+});
+
+it.concurrent("closing the window again while it asks adds no more questions", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["50-contract-es.docx"]);
+  await page.keyboard.type("A ");
+  const first = page.evaluate(() => window.doclight!.requestClose());
+  await app.dialog().waitFor();
+  expect(await page.evaluate(() => Promise.all([window.doclight!.requestClose(), window.doclight!.requestClose()]))).toEqual([false, false]);
+  await page.keyboard.press("Escape");
+  expect(await first).toBe(false);
+  await page.waitForTimeout(200);
+  expect(await app.dialog().count()).toBe(0);
+  const last = page.evaluate(() => window.doclight!.requestClose());
+  await app.dialog().getByRole("button", { name: "No guardar" }).click();
+  expect(await last).toBe(true);
+});
+
+it.concurrent("Ctrl+G saves in Spanish, and Ctrl+S too", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["50-contract-es.docx"]);
+  for (const [key, text] of [["Control+g", "Uno "], ["Control+s", "Dos "]]) {
+    await page.keyboard.type(text);
+    await page.keyboard.press(key);
+    await expect.poll(app.dirty).toBe(false);
+    expect(await app.saved("50-contract-es.docx")).toContain(text);
+  }
 });

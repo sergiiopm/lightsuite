@@ -1,10 +1,124 @@
 # Native side handoff
 
-Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`.
+Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`
+(see [docx.md](docx.md)).
 
-## Done
-- `src/app/backend.ts`: the typed API, with es and en error texts (`describeError`). `backend.native.ts`
-  calls Rust, `backend.browser.ts` runs on JSON fixtures and is driven by tests through `window.doclight`.
+## Build, start and test
+From `apps/doclight`, after `npm install`:
 
-## Half done
-- The Rust commands behind `backend.native.ts` do not exist yet.
+```
+npx tauri dev                        with hot reload
+npx tauri build --no-bundle          target/release/doclight.exe
+npx tauri build                      also the installer, in target/release/bundle/nsis
+node src-tauri/release.mjs           the same for publishing: no local paths in the exe
+node src-tauri/release.mjs --beta    "Doclight Beta", a separate app
+node src-tauri/notices.mjs           after changing a dependency: writes THIRD-PARTY-NOTICES.txt
+npx tauri build --debug --no-bundle  builds in seconds, runs slower
+```
+
+- **The beta** is the same code with `beta.conf.json` on top: name, `com.doclight.beta`, version, `doclight-beta.exe` and
+  publisher. The installer takes from them its folder, shortcuts, uninstaller and keys, and `windows/hooks.nsh` its own, so
+  it lives beside Doclight. The publisher matters: Tauri would take "doclight" from the identifier, and share
+  `HKCU\Software\doclight`. The spelling dictionary of Windows is the only thing they share.
+- `DOCLIGHT_EXE=<path>` runs `shell.mjs`, `start.mjs`, `contract.mjs`, `merge.mjs` and `proposal.mjs` on another exe.
+- **Set `DOCLIGHT_DATA_DIR` to a new folder to run a build next to the installed app.** It has
+  its own data, WebView2 profile and single instance, and stays out of the taskbar menu. Without
+  it, a build shares the identifier `com.doclight.app` with the installed app and hands its files to it.
+- To look inside, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` and
+  Playwright's `connectOverCDP`.
+
+Tests, none of which shows a window (`examples/hidden.rs` runs the app on a hidden desktop):
+
+```
+cargo test --lib                          from src-tauri: files, errors, recovery
+npx vitest run tests/app/backend.test.ts  the browser fallback
+node src-tauri/tests/app/native.mjs       every call of backend.ts in the real app
+cargo build --example hidden              once, from src-tauri, for the next one
+node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, clipboard, restart, crash, twins, licenses
+node src-tauri/tests/app/start.mjs        time until the window and the text, release build
+```
+
+`native.mjs` replaces `target/debug/doclight.exe` with one that has a test page. Close every test
+process before building again, or the exe is locked.
+
+The group `panic` of `shell.mjs` needs `npx tauri build --no-bundle --features test-panic`. Build again without it afterwards.
+
+`doclight.exe` is 10.0 MB since it unwinds after a panic (7.3 MB before). Measured on 0.2.6 (commit 47f1b13), installer 2.7 MB. Counted from the start of the
+process, the window shows after 0.4 to 0.65 s and the text of a document is painted after 0.7 to 0.9 s
+(medians of several rounds, with other work using about 60 % of the CPU). The files were already in memory: the
+first start after turning on the PC takes longer and is not measured.
+
+**Never tried**: installing, uninstalling, updating from 0.2.x and the registry keys of `windows/hooks.nsh`,
+adding a word to the dictionary, printing on paper, network drives, and the Snap Layouts menu with a real mouse
+(only the answer to Windows is tested).
+
+## How it works
+- **One API**, `src/app/backend.ts`. `backend.native.ts` calls the commands of `src/commands.rs`,
+  `backend.browser.ts` runs on fixtures. ARCHITECTURE calls the commands `docx_open`, `docx_save`...;
+  the real names are private to `backend.native.ts`.
+- **Saving**: parse and write on a worker thread, compare the file with the one that was read, write a
+  temporary file, flush it, and swap both with `ReplaceFileW`. A failure leaves the old file whole. If the old file is
+  gone and the new one cannot take its name, it stays beside it and the error `copyKept` has its path. The next save of
+  a document removes temporary files of it older than 10 minutes. The own files of Doclight use a plain rename.
+- **Files the page may touch** (`src/allowed.rs`): `readFile`, `exportText` and `exportPdf` take only paths from a dialog, a
+  drop, the command line, the recent files, or right inside a picked folder. `open` and the saves are not limited.
+- **Crashes**: `ProcessFailed` loads the page again, or starts the app again if the browser died (0.4 to 0.7 s, once about 9 s
+  with the PC busy). Any page load forgets the open documents and keeps their snapshots, so the page offers them.
+  A panic in the engine is an error of that call.
+- **Images** go through `http://doclight-media.localhost`, never as base64.
+- **Changes on disk**: date and size every 2 s, which also works on network and cloud folders. `reload(id)`
+  returns the document again with a new id, and leaves the old one open if the file cannot be read.
+- **Recovery**: `saveSnapshot` keeps a real `.docx` in `<data>/recovery`. Saving, closing or accepting to
+  close the window deletes it. A page that hangs can be closed on the second try and keeps its snapshots.
+- **PDF** uses DevTools `Page.printToPDF`, the engine of `PrintToPdf`, because it respects the size of each
+  `@page` and adds the outline and the accessibility tags.
+- **Snap Layouts**: an invisible child window over the maximize button tells Windows what it is
+  (`src/snap.rs`). It needs `supportedOS` in `windows/app.manifest`. The page paints the states from
+  `onMaximizeButton`.
+- **Spelling**: `checkWord(word, language)` and `addToDictionary` ask the checker of Windows, the one behind
+  WebView2's underlines. `ContextMenuRequested` was tried first: its suggestions arrive with no text,
+  because WebView2 fills them in later.
+- **File types**: `windows/hooks.nsh` adds Doclight to "Open with" and to Default apps and takes no type from
+  Word. Do not use `fileAssociations` of `tauri.conf.json`, which does take them.
+- **Starting after a crash**: the WebView2 processes of a dead Doclight keep the data folder for 0.2 to 5 s, and a
+  new webview waits for them (up to 10 s seen) or joins them and never answers. `src/leftover.rs` waits half a
+  second for the folder and then ends whoever has it. Only that: it checks that it is `msedgewebview2.exe` with
+  our lock file open. Restarting after a kill takes 0.5 to 1 s.
+- If WebView2 still does not start in 30 s, a message says so and the app ends, instead of staying alive without a
+  window and taking the files of every later launch.
+- `icons/build.mjs` makes the icon from `packages/brand/marks`.
+
+## For the features
+- **Licenses**: `backend.showNotices()` opens `THIRD-PARTY-NOTICES.txt`, which the installer leaves next to the exe, in the
+  program the user has for text files. It fits in Settings, as "Licenses". It rejects with `notFound` if the file is
+  not there. Opening it in the user's program is not tested, as it would show a window.
+
+## For the shell
+- `existing(paths)` says which files are already there. `missingImage` comes from both saves and from `saveSnapshot`.
+- One session can write many letters: each `saveDocx` starts from the package as it was opened, with the added images.
+- Spelling in the menu: on `contextmenu`, take the word under the pointer and the language of its run, and
+  call `checkWord`. Null means it is well written. Then the menu with Ctrl is not needed.
+- `reload` in `src/app/files.ts` opens the file twice to be safe. `backend.reload(id)` does it in one step.
+- `region()` gives the country of Windows and the language of its menus.
+
+## For the editor
+- **`Section.raw`** is what `w:sectPr` has outside the model (page borders, line numbers, paper code). A new section
+  must carry the `raw` of the one it was cut from: `{ ...section, id }` already does. The engine merges it with the
+  values of the new section. An existing section that loses its `raw` keeps what the file had.
+- **`Section.footnotes` and `endnotes`** (`NoteNumbering`): format, start, restart. For mail merge, put
+  `restart: "eachSect"` in every section. The same fields in `Settings` are for the whole document, and only there
+  `endnotes.position: "sectEnd"` works, which puts the endnotes of each letter at its end. Word ignores it in a section.
+- **`locked`** on a `field` node is `w:fldLock`: "update fields" must skip it. Read only, and an editor that drops it
+  changes nothing in the file.
+- `Settings.language` is now that of `Normal`, then of the document defaults, then of the theme.
+- Repeated charts and diagrams need nothing from the editor: the engine gives each copy its own parts on saving.
+- `tableRow` and `tableCell` have `lock` (`ControlLock` in `document.ts`), from the content controls around
+  them: `contentLocked` protects the content, `sdtLocked` the row or cell, `sdtContentLocked` both. It is read
+  only. An editor that drops it changes nothing in the file.
+- `controls` of rows and cells works as asked in `editor.md`: read, written around the neighbours that share an
+  `id`, and divided in two with a new `w:id` when the rows between them do not have it. It is out of the hash, so
+  changing only `controls` writes nothing. The control of a cell that continues a vertical merge is not in the model.
+- **`table.rawTblGridChange`** is the pending change of the grid. Null or absent removes it, so the schema needs the
+  attribute, or any save of a table that has one drops it.
+- Levels added to a list go into its `w:abstractNum`, where Word looks for them.
+- `rawRPr` now also has a `w:b`, `w:i` or `w:sz` that came without its complex-script twin.

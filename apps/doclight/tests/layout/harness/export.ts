@@ -2,6 +2,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import type { LayoutEngine } from "@/layout";
+import { floatingOf } from "@/layout/floating";
 
 export interface ExportedParagraph { i: number; page: number; y: number; lines: number[]; text: string }
 export interface ExportedLayout { pages: number; breaks: { page: number; paragraph: number; offset: number }[]; paragraphs: ExportedParagraph[] }
@@ -43,7 +44,7 @@ function paragraphs(doc: PmNode): { node: PmNode; pos: number; i: number }[] {
 
 /** UTF-16 units Word counts for something that is not text. */
 function units(node: PmNode): number {
-  if (/^bookmark/.test(node.type.name) || node.attrs.anchor) return 0;
+  if (/^bookmark/.test(node.type.name) || floatingOf(node)) return 0;
   if (node.type.name === "rawInline") return node.attrs.title === "noteNumber" ? 1 : String(node.attrs.text ?? "").length;
   if (node.type.name === "math") return [...String(node.attrs.omml).matchAll(/<m:t[^>]*>([^<]*)/g)].reduce((sum, [, text]) => sum + text.length, 0);
   return node.content.size ? 0 : 1;
@@ -73,15 +74,22 @@ export function exportLayout(view: EditorView, layout: LayoutEngine): ExportedLa
     result.breaks.push({ page, paragraph: 0, offset: 0 });
   }
   for (const { node, pos, i } of paragraphs(view.state.doc)) {
-    const lines: { offset: number; top: number; bottom: number }[] = [];
+    const lines: { offset: number; top: number; bottom: number; right?: number }[] = [];
+    const dom = view.nodeDOM(pos);
+    // Word counts the text at each side of an object as a line of its own.
+    const sides = dom instanceof Element && dom.querySelector(".dl-fill,.dl-lead") !== null;
     let offset = 0;
     let broken = false;
-    const add = (rect: DOMRect | undefined, count: number) => {
+    const add = (rect: DOMRect | undefined, count: number, space = false) => {
       if (rect && rect.height > 0) {
         const middle = (rect.top + rect.bottom) / 2;
         const line = lines.at(-1);
-        if (!line || broken || middle > line.bottom || middle < line.top) lines.push({ offset, top: rect.top, bottom: rect.bottom });
-        else if (rect.width > 0) line.bottom = Math.max(line.bottom, rect.bottom);
+        if (!line || broken || middle > line.bottom || middle < line.top || (sides && !space && line.right !== undefined && rect.left - line.right > 40)) {
+          lines.push({ offset, top: rect.top, bottom: rect.bottom, right: rect.right });
+        } else if (rect.width > 0 && !(sides && space)) {
+          line.bottom = Math.max(line.bottom, rect.bottom);
+          line.right = rect.right;
+        }
         broken = false;
       }
       offset += count;
@@ -104,7 +112,7 @@ export function exportLayout(view: EditorView, layout: LayoutEngine): ExportedLa
           range.setStart(current, start);
           range.setEnd(current, start + 1);
           const rects = range.getClientRects();
-          add(rects[rects.length - 1], 1);
+          add(rects[rects.length - 1], 1, child.text![read] === " ");
           start += 1;
         }
         text += child.text;
@@ -122,7 +130,12 @@ export function exportLayout(view: EditorView, layout: LayoutEngine): ExportedLa
       }
       if (isBreak) broken = true;
     });
-    const own = view.coordsAtPos(pos + 1, 1);
+    // An object out of the flow says nothing about where the first line is.
+    let first = 0;
+    while (first < node.childCount - 1 && floatingOf(node.child(first))) first += 1;
+    let lead = 0;
+    for (let index = 0; index < first; index += 1) lead += node.child(index).nodeSize;
+    const own = view.coordsAtPos(pos + 1 + lead, 1);
     const last = node.lastChild?.type.name;
     if (!lines.length) lines.push({ offset: 0, top: own.top, bottom: own.bottom });
     else if (last === "hardBreak") {

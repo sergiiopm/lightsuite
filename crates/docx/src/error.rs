@@ -15,6 +15,8 @@ pub enum Error {
     MissingPart(String),
     /// A part is not well-formed XML.
     Xml { part: String, message: String },
+    /// The edited document shows an image that the package does not have.
+    MissingMedia(String),
     /// The edited document cannot be represented.
     Invalid(String),
 }
@@ -30,6 +32,7 @@ impl fmt::Display for Error {
             Error::TooLarge => write!(f, "document exceeds the size limits"),
             Error::MissingPart(part) => write!(f, "missing part {part}"),
             Error::Xml { part, message } => write!(f, "invalid XML in {part}: {message}"),
+            Error::MissingMedia(id) => write!(f, "missing image {id}"),
             Error::Invalid(message) => write!(f, "invalid document: {message}"),
         }
     }

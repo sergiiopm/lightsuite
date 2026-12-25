@@ -1,9 +1,10 @@
 /** Wires the window, the documents and the features once the shell is on the page. */
 import { backend } from "@/app/backend";
 import { acceptDrops, closeAll, keepSnapshots, openLink, openPaths, start, watchFiles } from "@/app/files";
-import { host } from "@/app/host";
+import { host, readRegion } from "@/app/host";
 import { getLanguage } from "@/app/i18n";
 import { documents, setDocumentHooks } from "@/app/session";
+import { followSpelling } from "@/app/spelling";
 import { editNote, editStory } from "@/app/story";
 import { followTheme } from "@/app/theme";
 import { goToBookmark, run } from "@/editor/core";
@@ -15,6 +16,7 @@ import { installTooltips } from "@/ui/tooltip";
 
 document.documentElement.lang = getLanguage();
 followTheme();
+followSpelling();
 setFeatureHost(host);
 registerFeatures();
 registerShellCommands();
@@ -31,6 +33,7 @@ export async function startApp(): Promise<void> {
       else if (anchor && run(editor, goToBookmark(anchor))) editor.view.focus();
     },
   });
+  void readRegion();
   watchFiles();
   keepSnapshots();
   acceptDrops();

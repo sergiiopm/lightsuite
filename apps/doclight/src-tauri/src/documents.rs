@@ -177,6 +177,7 @@ impl Store {
     pub fn new(recovery: PathBuf) -> Store {
         // Never repeats, so that snapshots and image addresses of two runs don't mix.
         let run = format!("{:x}", disk::now());
+        disk::clean_own(&recovery);
         Store { documents: Mutex::default(), recovery, run, next: AtomicU64::new(1) }
     }
 
@@ -336,6 +337,13 @@ impl Store {
         self.remove_snapshot(&document.snapshot);
     }
 
+    /// The page that had the documents is gone. Their snapshots stay, for the next one to offer them.
+    pub fn abandon(&self) {
+        for document in std::mem::take(&mut *lock(&self.documents)).into_values() {
+            lock(&document.state).closed = true;
+        }
+    }
+
     pub fn close_all(&self) {
         self.all().iter().for_each(|d| self.close(&d.id));
     }
@@ -398,8 +406,8 @@ impl Store {
             SnapshotInfo { format, path: state.path.clone(), title: title.to_string(), saved_at: disk::now(), stamp: state.stamp }
         };
         std::fs::create_dir_all(&self.recovery).map_err(|e| Error::io(&e, &self.recovery))?;
-        disk::write(&self.snapshot_file(&document.snapshot, "bin"), &bytes)?;
-        disk::write(&self.snapshot_file(&document.snapshot, "json"), &serde_json::to_vec(&info).map_err(Error::unknown)?)?;
+        disk::write_own(&self.snapshot_file(&document.snapshot, "bin"), &bytes)?;
+        disk::write_own(&self.snapshot_file(&document.snapshot, "json"), &serde_json::to_vec(&info).map_err(Error::unknown)?)?;
         Ok(())
     }
 

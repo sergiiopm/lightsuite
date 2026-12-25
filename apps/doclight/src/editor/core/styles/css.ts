@@ -12,7 +12,7 @@ import {
 } from "./classes";
 import { paperCss } from "./colors";
 import { borderCss, cellMarginsCss, paragraphCss, runCss, tableBordersCss } from "./declarations";
-import { REGION_ORDER, getResolver, isNumbered, type StyleResolver } from "./resolve";
+import { REGION_ORDER, defaultRun, getResolver, isNumbered, type StyleResolver } from "./resolve";
 import { twipsCss } from "../units";
 
 const ROOT = ".dl-doc";
@@ -212,7 +212,7 @@ export function documentCss(parts: DocumentParts): string {
   const styles = Object.values(sheet.styles);
   let css = rule(
     `${ROOT},.dl-textbox,${ROOT} .dl-table`,
-    runCss(sheet.defaults.run, { decoration: false }) + paragraphCss(sheet.defaults.paragraph),
+    runCss(defaultRun(sheet), { decoration: false }) + paragraphCss(sheet.defaults.paragraph),
   );
 
   css += cellBorderRules(".dl-table");

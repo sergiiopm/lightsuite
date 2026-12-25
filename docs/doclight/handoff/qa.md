@@ -1,4 +1,4 @@
-# QA handoff, 25 December 2026, morning
+# QA handoff, 25 December 2026
 
 Owner of `tests/docx-corpus/**` and `tools/word-qa/**`. Read
 `tools/word-qa/README.md` first: commands, formats and the rules for sharing the
@@ -8,26 +8,25 @@ PC with the user's own Word.
 - Corpus of 46 files made by Word, with its generator, manifest and reference.
 - `roundtrip`, `editor`, `equations`, `layout`, `xmldiff`, `selftest`, `cleanup`,
   all through `tools/word-qa/qa.ps1`.
-- `structure.py` counts a lost `xml:space`, and lost paragraph ids no longer shift
-  the pairing. Both have a self test.
+- `editor` covers nine groups: basic edits, headers and notes, tables, objects,
+  comments, tracked changes, what the dialogs and mail merge write, paste, and the real
+  Windows app.
 
-## Results with the final code
-- `selftest --word`, run through `qa.ps1`: 18 of 18.
-- `roundtrip`: 46 of 46 identical. `roundtrip --edited`: 30 of 46, all open in Word
-  and look the same.
-- `editor`: no edit changed the content of another paragraph. Details, causes and
-  owners in `tools/word-qa/FINDINGS.md`.
-- `equations`: Word opens all 60, inline and display. Two real losses with special
-  alphabets, both in the equation feature.
+## Results
+In `tools/word-qa/FINDINGS.md`. Of 18 findings only part of 9 is open. Paste is 9 of 16.
 
 ## Next steps
-1. Rerun `editor` and `equations` after each fix in FINDINGS.
-2. Add edits inside headers, notes and text boxes, and paste.
-3. Run the same test through the app's own open and save once it is wired.
-4. `layout` was only checked against the references. It needs the layout owner to
-   export JSON in the README's format.
+1. The full final pass, when the engine stops changing: `roundtrip`, `roundtrip --edited`,
+   every group of `editor` and `equations`. Pin a commit in a worktree, build the app there
+   (README, The real app), and update the summary of FINDINGS.
+2. In the app, more dialogs and paste with a clipboard of its own (`DOCLIGHT_OWN_CLIPBOARD`).
+3. Paste a selection instead of a whole document.
 
 ## Word processes
-One Word outlived its worker in a run with three at once. It was ours, closed with
-`cleanup`, and `worker.py` now checks again on closing. The exact cause is unknown.
-No Word started by QA is left and `.work/pids` is empty.
+Every Word QA starts is recorded in `.work/pids` while it lives, and in
+`.work/word-history.log` for good, so its owner can be told later. `cleanup`
+closes the recorded ones.
+
+Two automated Words, 41156 and 49612, started at 10:51:58 and 10:55:09 on 25 December,
+are not in the records and were left running. QA had its own runs at that time, before the
+history existed, so they may be ours.

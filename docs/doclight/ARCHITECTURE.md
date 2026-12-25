@@ -35,15 +35,15 @@ means inherited. Names and units match `ParagraphProps` / `RunProps`.
   `markRun` (RunProps of the paragraph mark), `sectionId` (this paragraph ends
   that section), `rawPPr`, `change` (`ParagraphChange`). In the attribute,
   `numbering` null is inherited and `{numId:"0"}` removes the inherited one
-- `table`: `tableRow+`. attrs: `styleId`, `grid` (twips[]), `width`
+- `table`: `tableRow+`. attrs: `rawTblGridChange`, `styleId`, `grid` (twips[]), `width`
   `{value,type:"dxa"|"pct"|"auto"}`, `align`, `indent`, `layout`, `borders`,
   `cellMargins`, `look` (string[] of enabled regions), `rawTblPr`
 - `tableRow`: `tableCell+`. attrs: `height {value,rule}`, `header`,
-  `cantSplit`, `rawTrPr`, `change` (`RowChange`)
+  `cantSplit`, `rawTrPr`, `change` (`RowChange`), `lock` (`ControlLock`, read only), `controls`
 - `tableCell`: `block+`. attrs: `colspan`, `rowspan`, `colwidth` (px[], as
   prosemirror-tables expects; the engine writes the width from it only when it
   differs from `width`), `width` (twips), `borders`, `shading`, `margins`,
-  `vAlign`, `rawTcPr`
+  `vAlign`, `rawTcPr`, `lock` (`ControlLock`, read only), `controls`
 - `rawBlock` (atom): `xml`, `label`, `text`. Anything unknown at block level
 - `sdtBlock`: `block+`. attrs: `rawSdtPr`, `kind` ("toc" or null),
   `instr` (field code when Doclight generated the contents and `rawSdtPr` is null)

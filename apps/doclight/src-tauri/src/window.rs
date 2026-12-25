@@ -71,7 +71,7 @@ fn remember(window: &WebviewWindow) {
     let RECT { left, top, right, bottom } = placement.rcNormalPosition;
     let place = Place { left, top, right, bottom, maximized: window.is_maximized().unwrap_or(false) };
     if let Ok(bytes) = serde_json::to_vec(&place) {
-        let _ = crate::disk::write(&state(window.app_handle()).file, &bytes);
+        let _ = crate::disk::write_own(&state(window.app_handle()).file, &bytes);
     }
 }
 
@@ -149,8 +149,9 @@ pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
-/// A page that loads again has no listeners yet.
+/// A page that loads again, also after a crash, has no listeners and no documents yet.
 pub fn reset(app: &AppHandle) {
+    app.state::<Arc<Store>>().abandon();
     guard(app, false);
     close_seen(app);
     snap::remove();

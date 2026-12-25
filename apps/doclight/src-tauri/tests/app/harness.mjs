@@ -42,26 +42,34 @@ export async function place(exe) {
   const data = path.join(folder, "data");
   await mkdir(data);
 
-  async function start(files = [], more = {}) {
+  async function start(files = [], more = {}, program = exe) {
     const port = await freePort();
     const env = { ...process.env, DOCLIGHT_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, ...more };
-    const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [exe, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
+    const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [program, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
     const exited = once(host, "exit");
     const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
     const pid = Number((await lines.next()).value.split(" ")[1]);
+    const launched = Date.now();
     const ask = async (line) => {
       host.stdin.write(`${line}\n`);
       return (await lines.next()).value;
     };
     let browser;
-    for (let i = 0; !browser?.contexts()[0]?.pages()[0]; i++) {
-      browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
-      if (i > 80) {
-        host.stdin.end();
-        assert.fail("the app did not start");
+    const connect = async () => {
+      browser = undefined;
+      for (let i = 0; !browser?.contexts()[0]?.pages()[0]; i++) {
+        browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
+        if (i > 200) {
+          host.stdin.end();
+          assert.fail("the app did not start");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        // Playwright does not notice a page that comes back from a crash.
+        if (i % 10 === 9) browser = void browser?.close().catch(() => {});
       }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+      return browser.contexts()[0].pages()[0];
+    };
+    const page = await connect();
     const stop = async () => {
       host.stdin.end();
       await exited;
@@ -70,7 +78,7 @@ export async function place(exe) {
       const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
       await until(free, "WebView2 did not end");
     };
-    return { pid, ask, page: browser.contexts()[0].pages()[0], stop };
+    return { pid, launched, port, ask, page, connect, stop };
   }
 
   const clean = () => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});

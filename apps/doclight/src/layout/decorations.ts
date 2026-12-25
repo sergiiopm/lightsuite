@@ -2,10 +2,12 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Decoration, type DecorationSet } from "@tiptap/pm/view";
 import type { Box } from "./boxes";
+import { floatingOf } from "./floating";
+import { frameOf } from "./frames";
 import { isSectionMark } from "./measure";
 import type { Break, PageLayout } from "./paginate";
 
-export type SpecKind = "gap" | "static" | "inset" | "anchor" | "exclusion";
+export type SpecKind = "gap" | "static" | "inset" | "anchor" | "exclusion" | "wrap" | "mark";
 export interface LayoutSpec {
   dl: SpecKind;
   key: string;
@@ -49,7 +51,7 @@ function lastInline(paragraph: PmNode, offset: number): { from: number; to: numb
       if (code >= 0xdc00 && code <= 0xdfff && end > 1) size = 2;
       found = { from: pos + end - size, to: pos + end };
     } else if (child.isLeaf && child.type.name !== "hardBreak" && !child.type.name.startsWith("bookmark") &&
-      !child.attrs.anchor && pos + child.nodeSize <= offset) {
+      !floatingOf(child) && pos + child.nodeSize <= offset) {
       found = { from: pos, to: pos + child.nodeSize };
     }
     return true;
@@ -57,7 +59,8 @@ function lastInline(paragraph: PmNode, offset: number): { from: number; to: numb
   return found;
 }
 
-export function breakDecorations(brk: Break, into: Wanted[], until: number | null = null): void {
+/** `overhang` is what a float beside the last lines sticks out below them: the space starts there. */
+export function breakDecorations(brk: Break, into: Wanted[], until: number | null = null, overhang = 0): void {
   const { box, gap, shift } = brk;
   if (brk.at === "block") {
     // Positive margins collapse with the one above; negative ones add to it.
@@ -75,8 +78,8 @@ export function breakDecorations(brk: Break, into: Wanted[], until: number | nul
       if (last) {
         const from = base + last.from;
         const to = base + last.to;
-        const style = `--dl-gap:${pxText(gap)}`;
-        const key = `line|${style}`;
+        const style = `--dl-gap:${pxText(Math.max(0, gap - overhang))}`;
+        const key = `line|${style}|${pxText(gap)}`;
         into.push({
           from, to, key,
           make: () => Decoration.inline(from, to, { nodeName: "span", class: "dl-line-gap", style }, { dl: "gap", key, lineGap: gap } satisfies LayoutSpec),
@@ -132,7 +135,7 @@ export function clipDecoration(box: Box, bands: [top: number, bottom: number][],
 }
 
 /** Inline images and nothing else. */
-function isPicture(textblock: PmNode): boolean {
+export function isPicture(textblock: PmNode): boolean {
   let images = 0;
   for (let index = 0; index < textblock.childCount; index += 1) {
     const child = textblock.child(index);
@@ -152,7 +155,8 @@ export function staticDecorations(block: PmNode, pos: number): Decoration[] {
     if (isPicture(textblock)) add(start, textblock, "dl-picture");
     textblock.descendants((child, rel) => {
       const from = start + 1 + rel;
-      if (child.attrs.anchor) add(from, child, child.attrs.anchor.behind ? "dl-anchored dl-behind" : "dl-anchored");
+      const floating = floatingOf(child);
+      if (floating) add(from, child, floating.anchor.behind ? "dl-anchored dl-behind" : "dl-anchored");
       else if (child.type.name === "pageBreak" || child.type.name === "columnBreak") {
         let content = false;
         textblock.nodesBetween(rel + 1, textblock.content.size, (next, at) => {
@@ -164,6 +168,7 @@ export function staticDecorations(block: PmNode, pos: number): Decoration[] {
   };
   if (block.isTextblock) {
     visit(block, pos);
+    if (frameOf(block)) add(pos, block, "dl-frame");
     if (block.attrs.sectionId) add(pos, block, isSectionMark(block) ? "dl-section-end dl-section-mark" : "dl-section-end");
   } else block.descendants((child, rel) => {
     if (!child.isTextblock) return true;
@@ -178,6 +183,14 @@ export function columnDecoration(box: Box, dx: number, into: Wanted[]): void {
 }
 export const insetDecoration = (box: { pos: number; node: PmNode }, inset: number): Wanted =>
   node("inset", box, "dl-inset", `--dl-sr:${pxText(inset)}`);
+
+export const narrowDecoration = (box: Box, by: number): Wanted => node("gap", box, "dl-narrow", `--dl-sn:${pxText(by)}`);
+
+/** Mark of a note where it is not the one the editor counts. */
+export const markDecoration = (pos: number, label: string): Wanted => ({
+  from: pos, to: pos + 1, key: label,
+  make: () => Decoration.node(pos, pos + 1, { "data-note": label }, { dl: "mark", key: label } satisfies LayoutSpec),
+});
 
 /** What to add and remove so that `set` has exactly `wanted` between two positions. */
 export function difference(

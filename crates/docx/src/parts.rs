@@ -3,11 +3,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::elem::{arrange, insert_point, merge_kids, render, value_alias, E};
+use crate::elem::{arrange, insert_point, leftovers, merge_kids, render, value_alias, E};
 use crate::model::*;
 use crate::ns::Ns;
 use crate::props::{
-    int_attr, is_on, paragraph_elements, read_paragraph, read_run, read_table_style, run_elements, str_val, table_style_elements, to_map,
+    int_attr, is_on, paragraph_elements, read_paragraph, read_run, read_style_run, read_table_style, run_elements, str_val,
+    table_style_elements, to_map,
 };
 use crate::read::{flag, value};
 use crate::theme::Theme;
@@ -36,7 +37,7 @@ fn plain(parent: &str, new: &[E], strict: bool) -> String {
 pub type StyleLevels = HashMap<(String, String), i64>;
 
 pub fn read_styles(doc: &Doc, theme: &Theme, levels: &StyleLevels) -> StyleSheet {
-    let mut sheet = StyleSheet::default();
+    let mut sheet = StyleSheet { defaults: plain_letters(Defaults::default()), ..StyleSheet::default() };
     let Some(root) = doc.root() else { return sheet };
     if let Some(d) = doc.wchild(root, "docDefaults") {
         sheet.defaults = read_defaults(doc, d, theme);
@@ -57,10 +58,17 @@ pub fn read_styles(doc: &Doc, theme: &Theme, levels: &StyleLevels) -> StyleSheet
     sheet
 }
 
+/// Word neither kerns nor joins letters unless the file says so.
+pub fn plain_letters(mut defaults: Defaults) -> Defaults {
+    defaults.run.kern.get_or_insert(0);
+    defaults.run.ligatures.get_or_insert(false);
+    defaults
+}
+
 fn read_defaults(doc: &Doc, d: Id, theme: &Theme) -> Defaults {
-    let run = doc.wchild(d, "rPrDefault").and_then(|r| doc.wchild(r, "rPr")).map(|r| read_run(doc, r, theme));
+    let run = doc.wchild(d, "rPrDefault").and_then(|r| doc.wchild(r, "rPr")).map(|r| read_style_run(doc, r, theme));
     let paragraph = doc.wchild(d, "pPrDefault").and_then(|p| doc.wchild(p, "pPr")).map(|p| read_paragraph(doc, p, theme));
-    Defaults { run: run.unwrap_or_default(), paragraph: paragraph.unwrap_or_default() }
+    plain_letters(Defaults { run: run.unwrap_or_default(), paragraph: paragraph.unwrap_or_default() })
 }
 
 fn read_style(doc: &Doc, s: Id, theme: &Theme, levels: &StyleLevels) -> Style {
@@ -80,7 +88,7 @@ fn read_style(doc: &Doc, s: Id, theme: &Theme, levels: &StyleLevels) -> Style {
         next: value(doc, s, "next"),
         quick: flag(doc, s, "qFormat").then_some(true),
         hidden: (flag(doc, s, "semiHidden") || flag(doc, s, "hidden")).then_some(true),
-        run: doc.wchild(s, "rPr").map(|r| read_run(doc, r, theme)).and_then(non_empty),
+        run: doc.wchild(s, "rPr").map(|r| read_style_run(doc, r, theme)).and_then(non_empty),
         paragraph: paragraph.and_then(non_empty),
         table: (kind == "table").then(|| read_table_style(doc, s, theme)).and_then(non_empty),
         dirty: None,
@@ -361,14 +369,14 @@ pub fn write_numbering(
     let mut definitions = String::new();
     let mut nums = String::new();
     let mut next_abstract = lists.abstracts.keys().filter_map(|k| k.parse::<i64>().ok()).max().unwrap_or(-1) + 1;
+    // Levels that a definition of the file lacks, by definition. Word ignores them in a list.
+    let mut missing: BTreeMap<Id, BTreeMap<usize, String>> = BTreeMap::new();
     // Definitions made in this save, by the editor's id.
     let mut made: HashMap<&str, (i64, &NumberingList)> = HashMap::new();
     for (id, list) in changed {
         let original = lists.nums.iter().find(|(n, _)| n == id);
-        let sources = original.and_then(|(_, num)| {
-            let a = value(&doc, *num, "abstractNumId")?;
-            Some(lists.sources(*num, lists.definition(&a, styles)))
-        });
+        let definition = original.and_then(|(_, num)| value(&doc, *num, "abstractNumId")).and_then(|a| lists.definition(&a, styles));
+        let sources = original.map(|(_, num)| lists.sources(*num, definition));
         if let (Some((_, num)), Some(before)) = (original, old.lists.get(id)) {
             let mut overrides: BTreeMap<usize, String> = BTreeMap::new();
             for o in doc.elements(*num).filter(|&o| doc.w(o) == Some("lvlOverride")) {
@@ -380,6 +388,13 @@ pub fn write_numbering(
                     continue;
                 }
                 let raw = sources.as_ref().and_then(|s| s[i].0);
+                if let (None, Some(d)) = (raw, definition) {
+                    let xml = level_xml(i, level, None, theme, strict);
+                    let same = *missing.entry(d).or_default().entry(i).or_insert_with(|| xml.clone()) == xml;
+                    if same && level.start_override.is_none() {
+                        continue;
+                    }
+                }
                 overrides
                     .insert(i, level_override(i, level, was.is_none_or(|w| !same_level(w, level)), raw.map(|r| (&doc, r)), theme, strict));
             }
@@ -407,8 +422,13 @@ pub fn write_numbering(
             }
         };
         let mut body = String::new();
+        let definition = lists.definition(&target, styles);
         for (i, level) in list.levels.iter().take(LEVELS).enumerate() {
-            let differs = base.levels.get(i).is_none_or(|b| !same_level(b, level));
+            let mut differs = base.levels.get(i).is_none_or(|b| !same_level(b, level));
+            if let (None, Some(d)) = (base.levels.get(i), definition) {
+                let xml = level_xml(i, level, None, theme, strict);
+                differs = *missing.entry(d).or_default().entry(i).or_insert_with(|| xml.clone()) != xml;
+            }
             if differs || level.start_override.is_some() {
                 body.push_str(&level_override(i, level, differs, None, theme, strict));
             }
@@ -418,6 +438,21 @@ pub fn write_numbering(
             escape_attr(id),
             escape_attr(&target)
         ));
+    }
+    for (definition, mut levels) in missing {
+        let mut head = String::new();
+        for c in doc.elements(definition) {
+            match doc.w(c) {
+                Some("lvl") => {
+                    levels.insert(int_attr(&doc, c, "ilvl").unwrap_or(0).max(0) as usize, doc.raw(c));
+                }
+                Some("multiLevelType") if doc.val(c).as_deref() == Some("singleLevel") => {
+                    head.push_str("<w:multiLevelType w:val=\"hybridMultilevel\"/>");
+                }
+                _ => head.push_str(&doc.raw(c)),
+            }
+        }
+        patch.set_inner(definition, &format!("{head}{}", levels.into_values().collect::<String>()));
     }
     // Definitions go before every list, and lists before what follows them.
     let end = doc.inner(root).end;
@@ -461,7 +496,7 @@ pub fn read_section(doc: &Doc, sect: Option<Id>, id: &str) -> Section {
         kind: "nextPage".into(),
         page: Page { width: 12240, height: 15840, orientation: "portrait".into() },
         margins: PageMargins { top: 1440, right: 1440, bottom: 1440, left: 1440, header: 720, footer: 720, gutter: 0 },
-        columns: Columns { count: 1, space: 720, separator: false },
+        columns: Columns { count: 1, space: 720, separator: false, widths: None },
         ..Section::default()
     };
     let Some(sect) = sect else { return s };
@@ -503,8 +538,15 @@ pub fn read_section(doc: &Doc, sect: Option<Id>, id: &str) -> Section {
                 s.columns.space =
                     int_attr(doc, c, "space").or_else(|| cols.first().and_then(|&k| int_attr(doc, k, "space"))).unwrap_or(720);
                 s.columns.separator = doc.wattr(c, "sep").is_some_and(|v| !crate::elem::is_false(&v));
+                let equal = doc.wattr(c, "equalWidth").is_none_or(|v| !crate::elem::is_false(&v));
+                if !equal && cols.len() > 1 && cols.len() as i64 == s.columns.count {
+                    let size = |k, n| int_attr(doc, k, n).unwrap_or(0);
+                    s.columns.widths = Some(cols.iter().map(|&k| ColumnWidth { width: size(k, "w"), space: size(k, "space") }).collect());
+                }
             }
             Some("titlePg") => s.title_page = is_on(doc, c),
+            Some("footnotePr") => s.footnotes = read_note_numbering(doc, c, false),
+            Some("endnotePr") => s.endnotes = read_note_numbering(doc, c, false),
             Some("pgNumType") => {
                 let n = PageNumbers { start: int_attr(doc, c, "start"), format: doc.wattr(c, "fmt").map(|f| f.into_owned()) };
                 s.page_numbers = non_empty(n);
@@ -512,7 +554,29 @@ pub fn read_section(doc: &Doc, sect: Option<Id>, id: &str) -> Section {
             _ => {}
         }
     }
+    // Printer settings are a part of their own, and their relationship has one owner.
+    let skip = ["headerReference", "footerReference", "sectPrChange", "printerSettings"];
+    s.raw = Some(leftovers(&section_elements(&s), doc, sect, &skip)).filter(|r| !r.is_empty());
     s
+}
+
+fn read_note_numbering(doc: &Doc, id: Id, position: bool) -> Option<NoteNumbering> {
+    non_empty(NoteNumbering {
+        format: value(doc, id, "numFmt"),
+        start: doc.wchild(id, "numStart").and_then(|c| int_attr(doc, c, "val")),
+        restart: value(doc, id, "numRestart"),
+        position: value(doc, id, "pos").filter(|_| position),
+    })
+}
+
+fn note_numbering_e(name: &'static str, n: &NoteNumbering) -> Option<E> {
+    let kids = [
+        n.position.as_ref().map(|v| E::val("pos", v)),
+        n.format.as_ref().map(|v| E::val("numFmt", v)),
+        n.start.map(|v| E::val("numStart", v)),
+        n.restart.as_ref().map(|v| E::val("numRestart", v)),
+    ];
+    group(name, kids.into_iter().flatten().collect())
 }
 
 fn section_elements(s: &Section) -> Vec<E> {
@@ -528,7 +592,10 @@ fn section_elements(s: &Section) -> Vec<E> {
     if s.columns.separator {
         cols = cols.attr("sep", 1);
     }
-    let mut out = vec![
+    let notes =
+        |name, n: &Option<NoteNumbering>| n.as_ref().and_then(|n| note_numbering_e(name, &NoteNumbering { position: None, ..n.clone() }));
+    let mut out: Vec<E> = notes("footnotePr", &s.footnotes).into_iter().chain(notes("endnotePr", &s.endnotes)).collect();
+    out.extend([
         E::val("type", &s.kind),
         size,
         E::new("pgMar")
@@ -539,11 +606,17 @@ fn section_elements(s: &Section) -> Vec<E> {
             .attr("header", m.header)
             .attr("footer", m.footer)
             .attr("gutter", m.gutter),
-    ];
+    ]);
     if let Some(n) = s.page_numbers.as_ref().filter(|n| n.start.is_some() || n.format.is_some()) {
         out.push(E::new("pgNumType").opt("fmt", n.format.as_ref()).opt("start", n.start));
     }
-    out.push(cols.attr("space", s.columns.space));
+    cols = cols.attr("space", s.columns.space);
+    // Widths left over from another number of columns say nothing.
+    if let Some(widths) = s.columns.widths.as_ref().filter(|w| w.len() > 1 && w.len() as i64 == s.columns.count) {
+        cols = cols.attr("equalWidth", 0);
+        cols.kids = widths.iter().map(|w| E::new("col").attr("w", w.width).attr("space", w.space)).collect();
+    }
+    out.push(cols);
     if s.title_page {
         out.push(E::new("titlePg"));
     }
@@ -565,15 +638,20 @@ pub fn write_section(new: &Section, source: Option<(&Doc, Id)>, strict: bool) ->
         }
     }
     let elements = section_elements(new);
-    let mut items = match source {
-        Some((doc, sect)) => {
-            let old = section_elements(&read_section(doc, Some(sect), ""));
-            merge_kids("sectPr", &elements, &old, doc, sect, strict)
-                .into_iter()
-                .filter(|(n, _)| !matches!(n.as_str(), "headerReference" | "footerReference"))
-                .collect()
-        }
-        None => elements.iter().map(|e| (e.name.to_string(), e.xml("sectPr", strict))).collect(),
+    let merged = |doc: &Doc, sect: Id| -> Vec<(String, String)> {
+        let mut old = section_elements(&read_section(doc, Some(sect), ""));
+        // Values the XML does not say are written: it may come from another section.
+        old.retain(|e| source.is_some() || doc.wchild(sect, e.name).is_some());
+        merge_kids("sectPr", &elements, &old, doc, sect, strict)
+            .into_iter()
+            .filter(|(n, _)| !matches!(n.as_str(), "headerReference" | "footerReference"))
+            .collect()
+    };
+    let raw = Doc::fragment(new.raw.as_deref().unwrap_or("")).ok();
+    let mut items = match (source, &raw) {
+        (Some((doc, sect)), _) => merged(doc, sect),
+        (None, Some(doc)) => merged(doc, 0),
+        (None, None) => elements.iter().map(|e| (e.name.to_string(), e.xml("sectPr", strict))).collect(),
     };
     refs.append(&mut items);
     // The original attributes (revision ids) stay on the element.
@@ -590,13 +668,20 @@ pub fn write_section(new: &Section, source: Option<(&Doc, Id)>, strict: bool) ->
 pub fn read_settings(doc: Option<&Doc>, styles: &StyleSheet) -> Settings {
     let mut s =
         Settings { default_tab_stop: 720, compatibility_mode: 12, language: styles.defaults.run.lang.clone(), ..Settings::default() };
+    // Where the text says no language, Word takes that of the theme.
+    let normal = styles.styles.get(&styles.default_paragraph_style).and_then(|s| s.run.as_ref()).and_then(|r| r.lang.clone());
+    let said = normal.or_else(|| styles.defaults.run.lang.clone()).filter(|l| !l.is_empty());
+    s.language.clone_from(&said);
     let Some((doc, root)) = doc.and_then(|d| Some((d, d.root()?))) else { return s };
+    let notes = |name| doc.wchild(root, name).and_then(|n| read_note_numbering(doc, n, true));
+    s.footnotes = notes("footnotePr");
+    s.endnotes = notes("endnotePr");
     s.track_changes = flag(doc, root, "trackRevisions");
     s.even_and_odd_headers = flag(doc, root, "evenAndOddHeaders");
     if let Some(v) = doc.wchild(root, "defaultTabStop").and_then(|c| int_attr(doc, c, "val")) {
         s.default_tab_stop = v;
     }
-    if let Some(l) = doc.wchild(root, "themeFontLang").and_then(|l| doc.val(l)).filter(|l| !l.is_empty()) {
+    if let Some(l) = doc.wchild(root, "themeFontLang").and_then(|l| doc.val(l)).filter(|l| said.is_none() && !l.is_empty()) {
         s.language = Some(l.into_owned());
     }
     if let Some(v) = compat_mode(doc, root).and_then(|c| int_attr(doc, c, "val")) {
@@ -636,10 +721,23 @@ pub fn write_settings(source: Option<&str>, old: &Settings, new: &Settings, note
     if new.even_and_odd_headers != old.even_and_odd_headers {
         put("evenAndOddHeaders", new.even_and_odd_headers.then(|| "<w:evenAndOddHeaders/>".into()));
     }
-    for note in notes {
-        if doc.wchild(root, &format!("{note}Pr")).is_none() {
-            put(&format!("{note}Pr"), Some(format!("<w:{note}Pr><w:{note} w:id=\"-1\"/><w:{note} w:id=\"0\"/></w:{note}Pr>")));
+    for (name, new, old) in [("footnotePr", &new.footnotes, &old.footnotes), ("endnotePr", &new.endnotes, &old.endnotes)] {
+        let note = name.trim_end_matches("Pr");
+        let source = doc.wchild(root, name);
+        // A new notes part comes with its separators.
+        let separators = notes.contains(&note) && source.is_none();
+        if new == old && !separators {
+            continue;
         }
+        let kids = |n: &Option<NoteNumbering>| n.as_ref().and_then(|n| note_numbering_e(name, n)).map_or(Vec::new(), |e| e.kids);
+        let mut inner = match source {
+            Some(s) => joined(name, &kids(new), &kids(old), &doc, s, false),
+            None => plain(name, &kids(new), false),
+        };
+        if separators {
+            inner.push_str(&format!("<w:{note} w:id=\"-1\"/><w:{note} w:id=\"0\"/>"));
+        }
+        put(name, (!inner.is_empty()).then(|| format!("<w:{name}>{inner}</w:{name}>")));
     }
     if new.compatibility_mode != old.compatibility_mode && new.compatibility_mode > 0 {
         let entry = format!(

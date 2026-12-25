@@ -1,9 +1,10 @@
 import { TableMap } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
+import type { NodeJson } from "@/model/document";
 import {
-  addColumn, addComment, addRow, applyStyle, backspace, batch, bookmarkText, changeCase, clearFormatting, columnWidths,
+  BUILT_IN_STYLES, addColumn, addComment, addRow, applyStyle, backspace, batch, bookmarkText, changeCase, clearFormatting, columnWidths,
   copyFormat, createParts, createStyle, deleteColumn, deleteComment, deleteRow, deleteTable, distributeColumns, enter,
-  findNext, findToc, getBookmarks, getCommentThreads, getContext, getDocumentCounts, getFind, getFormatting,
+  findNext, findToc, getBookmarks, getCommentThreads, getContext, getDocumentCounts, getFind, getFormatting, getResolver,
   getSelectionCounts, insertBookmark, insertCaption, insertImage, insertLineBreak, insertMath, insertNote, insertPageBreak,
   insertSectionBreak, insertTable, insertToc, mergeCells, partsForSaving, pasteFormat, removeLink, replaceAll, replaceCurrent,
   replyToComment, resizeObject, resolveComment, sectionIdAt, setCellBorders, setCells, setColumnWidth, setFindQuery, setLink,
@@ -11,7 +12,7 @@ import {
   structureKey, tab, toggleHeaderRow, toggleRun, toggleTableRegion, updateFields, updateStyleToSelection, usedNotes,
   wrapBookmark,
 } from "@/editor/core";
-import { doc, Harness, p, t, table } from "./helpers";
+import { doc, Harness, p, t, table, withLists } from "./helpers";
 
 const ana = { name: "Ana López" };
 const marksAt = (editor: Harness, text: string) => editor.state.doc.nodeAt(editor.find(text))!.marks.map((mark) => mark.type.name);
@@ -178,6 +179,9 @@ describe("tables", () => {
     editor.cursor("a").undoable(() => editor.run(splitCell));
     expect(TableMap.get(editor.table)).toMatchObject({ width: 4, height: 4, problems: null });
     expect(editor.table.child(0).childCount).toBe(4);
+    editor.selectCells([0, 1], [0, 2]).run(setParagraph({ align: "right" }), mergeCells);
+    editor.undoable(() => editor.run(splitCell));
+    expect(editor.table.child(0).children.map((cell) => cell.firstChild!.attrs.align)).toEqual([null, "right", "right", null]);
   });
 
   it("draws borders on both sides of a shared edge", () => {
@@ -226,6 +230,8 @@ describe("objects and references", () => {
     const editor = new Harness(doc(p("ab")));
     editor.cursor("b").undoable(() => editor.run(insertImage({ media: { id: "img1", mime: "image/png", width: 2000, height: 1000 }, alt: "foto" })));
     const image = () => editor.paragraph(0).child(1);
+    expect(editor.state.selection.from).toBe(editor.find("b"));
+    editor.selectNode("image");
     expect(getContext(editor.state).kind).toBe("image");
     expect(image().attrs.width / image().attrs.height).toBeCloseTo(2, 2);
     expect(image().attrs.width).toBeLessThan(6_000_000);
@@ -272,6 +278,38 @@ describe("objects and references", () => {
     expect(getBookmarks(editor.state.doc).map((bookmark) => bookmark.name)).toEqual(expect.arrayContaining(names));
   });
 
+  it("a new section keeps what the model does not know of the one it was cut from", () => {
+    const parts = createParts();
+    const { final } = parts.sections;
+    const raw = "<w:pgBorders/><w:lnNumType w:countBy=\"1\"/>";
+    const editor = new Harness(doc(p("onetwo")), { ...parts, sections: { final: { ...final, raw } } });
+    editor.cursor("two").run(insertSectionBreak());
+    expect(Object.values(editor.parts.sections).map((section) => section.raw)).toEqual([raw, raw]);
+  });
+
+  it("rebuilds contents that are a field without a control", () => {
+    const edge = (label: string, xml: string): NodeJson => ({ type: "rawInline", attrs: { label, text: "", xml } });
+    const start = (instr: string) => edge("fieldStart", `<w:r><w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r>`);
+    const end = edge("fieldEnd", "<w:r/>");
+    const field = (instr: string) => [p([start(instr), t("One 9")]), p([start("PAGEREF x"), t("9"), end, t("Two")]), p([end])];
+    const editor = new Harness(doc(p("Contents"), ...field('TOC \\h \\c "Figure"'), ...field("TOC \\o &quot;1-2&quot; \\h"), p("One", { styleId: "Heading1" })));
+    expect(findToc(editor.state.doc)!.node.attrs.instr).toBe('TOC \\o "1-2" \\h');
+    editor.cursor("Contents").undoable(() => editor.run(insertToc({ pageOf: () => 3 })));
+    expect(editor.state.doc.children.map((node) => node.type.name)).toEqual(["paragraph", "paragraph", "paragraph", "paragraph", "sdtBlock", "paragraph"]);
+    expect(findToc(editor.state.doc)!.node.children.map((node) => node.textContent)).toEqual(["One\t3"]);
+  });
+
+  it("the title of the contents has no number", () => {
+    const base = withLists({ "1": {} });
+    const parts = { ...base, styles: { ...base.styles, styles: { ...base.styles.styles } } };
+    const heading = { ...BUILT_IN_STYLES.Heading1, paragraph: { ...BUILT_IN_STYLES.Heading1.paragraph, numbering: { numId: "1", level: 0 } } };
+    parts.styles.styles.Heading1 = heading;
+    const editor = new Harness(doc(p(), p("One", { styleId: "Heading1" })), parts);
+    editor.selectRange(1).run(insertToc({ title: "Contents", pageOf: () => 1 }));
+    expect(findToc(editor.state.doc)!.node.children.map((node) => node.textContent)).toEqual(["Contents", "1.\tOne\t1"]);
+    expect(getResolver(editor.parts).resolveParagraph({ styleId: "TOCHeading" }).indentLeft).toBeUndefined();
+  });
+
   it("captions count by label, and fields update", () => {
     const editor = new Harness(doc(p("a"), p("b")));
     editor.cursor("a").run(insertCaption("Figura", "Uno"));
@@ -279,6 +317,9 @@ describe("objects and references", () => {
     expect(editor.texts).toEqual(["a", "Figura 1. Uno", "b", "Figura 2"]);
     editor.undoable(() => editor.run(updateFields(({ text }) => String(Number(text) + 10))));
     expect(editor.texts[3]).toBe("Figura 12");
+    const locked = new Harness(doc(p([{ type: "field", attrs: { instr: "PAGE", kind: "page", locked: true }, content: [t("1")] }])));
+    locked.run(updateFields(() => "2"));
+    expect(locked.texts).toEqual(["1"]);
   });
 
   it("captions stay outside tables and renumber the ones after them", () => {
@@ -331,7 +372,8 @@ describe("objects and references", () => {
 
   it("breaks, sections and page setup", () => {
     const editor = new Harness(doc(p("onetwo"), p("three")));
-    editor.cursor("two").run(insertLineBreak, insertPageBreak);
+    editor.cursor("two").undoable(() => editor.run(insertLineBreak, insertPageBreak));
+    expect(editor.state.doc.children.map((node) => node.children.map((child) => child.text ?? child.type.name))).toEqual([["one", "hardBreak"], ["pageBreak"], ["two"], ["three"]]);
     editor.undoable(() => editor.run(insertSectionBreak("nextPage")));
     const first = sectionIdAt(editor.state, 1);
     expect(first).not.toBe("final");
@@ -340,9 +382,9 @@ describe("objects and references", () => {
     expect(editor.parts.sections.final.page).toMatchObject({ width: 16838, height: 11906, orientation: "landscape" });
     expect(editor.parts.sections[first].page.orientation).toBe("portrait");
     editor.cursor("two", 3).run(enter);
-    expect(editor.state.doc.children.map((node) => node.attrs.sectionId)).toEqual([first, null, null, null]);
+    expect(editor.state.doc.children.map((node) => node.attrs.sectionId)).toEqual([null, null, first, null, null, null]);
     editor.cursor("two").run(backspace);
-    expect(editor.state.doc.children.map((node) => node.attrs.sectionId)).toEqual([null, null, null]);
+    expect(editor.state.doc.children.map((node) => node.attrs.sectionId)).toEqual([null, null, null, null, null]);
   });
 
   it("inserts math", () => {

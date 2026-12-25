@@ -21,9 +21,14 @@ export const places = (editor: Editor, wanted: (node: PmNode, parent: PmNode | n
   });
   return found;
 };
-/** Paragraphs of the body, outside tables, with some words. */
+const isEntry = (node: PmNode) => {
+  let found = false;
+  node.descendants((child) => { found ||= child.type.name === "field" && /^\s*(TOC|PAGEREF _Toc)/.test(String(child.attrs.instr)); });
+  return found;
+};
+/** Paragraphs of the body, outside tables and tables of contents, with some words. */
 export const paragraphs = (editor: Editor) =>
-  places(editor, (node, parent) => node.isTextblock && parent?.type.name === "doc" && /\p{L}{3,}.*\s.*\p{L}{3,}/u.test(node.textContent));
+  places(editor, (node, parent) => node.isTextblock && parent?.type.name === "doc" && /\p{L}{3,}.*\s.*\p{L}{3,}/u.test(node.textContent) && !isEntry(node));
 export const cursor = (editor: Editor, at: number) => editor.commands.setTextSelection(at);
 const did = (editor: Editor, command: Parameters<typeof core.run>[1], report: Record<string, unknown> = {}): Did =>
   (core.run(editor, command) ? report : null);
@@ -98,6 +103,27 @@ export const COMMANDS: Record<string, (editor: Editor, media: MediaInfo | null) 
     return did(editor, core.resizeObject({ width: Math.round(place.node.attrs.width * 0.8) }));
   },
 
+  /** The paragraph of a chart, a diagram, an embedded object or an image, copied and pasted at the end. */
+  "object-copy": (editor) => {
+    const holds = (node: PmNode) => node.type.name === "image" || node.type.name === "shape" || /<(c:chart|dgm:relIds|o:OLEObject)\b/.test(String(node.attrs.xml ?? ""));
+    const list = places(editor, (node) => {
+      let found = false;
+      if (node.isTextblock) node.descendants((child) => { found ||= holds(child); });
+      return found;
+    });
+    const target = paragraphs(editor).at(-1);
+    if (!list.length || !target) return null;
+    const clip = (type: string, clipboardData: DataTransfer) =>
+      editor.view.dom.dispatchEvent(new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }));
+    const rich = list.find(({ node }) => { let xml = false; node.descendants((child) => { xml ||= Boolean(child.attrs.xml); }); return xml; }) ?? list[0];
+    const data = new DataTransfer();
+    editor.commands.setTextSelection({ from: rich.pos + 1, to: rich.pos + 1 + rich.node.content.size });
+    clip("copy", data);
+    if (!data.types.length) throw new Error("nothing was copied");
+    cursor(editor, target.pos + 1 + target.node.content.size);
+    clip("paste", data);
+    return {};
+  },
   "list-level": (editor) => {
     const place = numbered(editor)[1];
     if (!place) return null;

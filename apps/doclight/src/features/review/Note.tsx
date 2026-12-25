@@ -7,7 +7,8 @@ import {
 } from "@/editor/core";
 import type { Comment, NodeJson } from "@/model/document";
 import { Menu, MenuItem } from "@/ui";
-import { currentAuthor } from "../settings/store";
+import { isUnsigned } from "../settings/sign";
+import { currentAuthor, updateSettings, useSettings } from "../settings/store";
 import { FeatureIcon } from "../shared/FeatureIcon";
 import { resolveItem, type ChangeItem, type CommentItem } from "./items";
 import { marginStore } from "./store";
@@ -66,6 +67,26 @@ function Composer({ initial = "", placeholder, action, onSubmit, onCancel }: Com
   );
 }
 
+/** Asks for the name in the note itself, so nothing stops and nothing takes the focus. */
+function Signature({ onDone }: { onDone(): void }) {
+  const [name, setName] = useState("");
+  const save = () => { if (name.trim()) updateSettings({ author: name.trim() }); };
+  return (
+    <div className="fx-sign">
+      <input className="ui-input" value={name} maxLength={80} placeholder={t("review.yourName")} aria-label={t("review.yourName")} spellCheck={false}
+        onChange={(event) => setName(event.target.value)} onBlur={save}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === "Enter") save();
+          onDone();
+        }} />
+      <p>{t("review.signHint")}</p>
+    </div>
+  );
+}
+
 const Head = ({ author, date }: { author: string; date?: string | null }) => (
   <div className="fx-note-head">
     <b>{author || t("review.unknown")}</b>
@@ -73,13 +94,14 @@ const Head = ({ author, date }: { author: string; date?: string | null }) => (
   </div>
 );
 
-function CommentBody({ editor, comment, isRoot }: { editor: Editor; comment: Comment; isRoot: boolean }) {
+function CommentBody({ editor, comment, isRoot, active }: { editor: Editor; comment: Comment; isRoot: boolean; active: boolean }) {
   const [editing, setEditing] = useState(false);
   const text = plainText(comment.doc);
   const focusText = () => editor.view.focus();
   return (
     <div className="fx-comment">
       <Head author={comment.author} date={comment.date} />
+      {active && isUnsigned(comment.author, comment.date) && <Signature onDone={focusText} />}
       <Menu label={t("review.actions")} align="end" trigger={(props) => (
         <button type="button" className="fx-note-more" aria-label={t("review.actions")} {...props}><FeatureIcon name="dots" /></button>
       )}>
@@ -98,7 +120,7 @@ function CommentBody({ editor, comment, isRoot }: { editor: Editor; comment: Com
   );
 }
 
-export function CommentNote({ editor, item, replying }: { editor: Editor; item: CommentItem; replying: boolean }) {
+export function CommentNote({ editor, item, replying, active }: { editor: Editor; item: CommentItem; replying: boolean; active: boolean }) {
   const store = marginStore(editor);
   const { comment, replies } = item;
   const act = (command: Command) => {
@@ -107,8 +129,8 @@ export function CommentNote({ editor, item, replying }: { editor: Editor; item: 
   };
   return (
     <>
-      <CommentBody editor={editor} comment={comment} isRoot />
-      {replies.map((reply) => <CommentBody key={reply.id} editor={editor} comment={reply} isRoot={false} />)}
+      <CommentBody editor={editor} comment={comment} isRoot active={active} />
+      {replies.map((reply) => <CommentBody key={reply.id} editor={editor} comment={reply} isRoot={false} active={active && !isUnsigned(comment.author, comment.date)} />)}
       {replying ? (
         <Composer placeholder={t("review.replyPlaceholder")} action={t("review.reply")} onCancel={() => store.set({ replying: null })}
           onSubmit={(text) => {
@@ -142,7 +164,7 @@ function ChangeText({ item }: { item: ChangeItem }) {
   );
 }
 
-export function ChangeNote({ editor, item }: { editor: Editor; item: ChangeItem }) {
+export function ChangeNote({ editor, item, active }: { editor: Editor; item: ChangeItem; active: boolean }) {
   const act = (accept: boolean) => {
     run(editor, resolveItem(item, accept));
     editor.view.focus();
@@ -150,6 +172,7 @@ export function ChangeNote({ editor, item }: { editor: Editor; item: ChangeItem 
   return (
     <>
       <Head author={item.author} date={item.date} />
+      {active && isUnsigned(item.author, item.date) && <Signature onDone={() => editor.view.focus()} />}
       <ChangeText item={item} />
       <div className="fx-note-actions">
         <button type="button" onClick={() => act(true)}>{t("review.accept")}</button>
@@ -161,13 +184,16 @@ export function ChangeNote({ editor, item }: { editor: Editor; item: ChangeItem 
 
 export function DraftNote({ editor }: { editor: Editor }) {
   const store = marginStore(editor);
+  const { author } = useSettings();
+  const note = useRef<HTMLDivElement>(null);
   const close = () => {
     store.set({ draft: null });
     editor.view.focus();
   };
   return (
-    <>
+    <div ref={note}>
       <Head author={currentAuthor().name} />
+      {!author.trim() && <Signature onDone={() => note.current?.querySelector("textarea")?.focus()} />}
       <Composer placeholder={t("review.placeholder")} action={t("review.comment")} onCancel={close}
         onSubmit={(text) => {
           const { draft } = store.state;
@@ -180,6 +206,6 @@ export function DraftNote({ editor }: { editor: Editor }) {
           }
           close();
         }} />
-    </>
+    </div>
   );
 }

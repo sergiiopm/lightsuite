@@ -24,20 +24,28 @@ beforeEach(async () => {
   });
 }, 30_000);
 
+async function comment(text: string) {
+  await f.page.evaluate(() => window.h.select("tres intervenciones"));
+  await press("Control+Alt+m");
+  await f.page.locator(".fx-composer textarea:focus").waitFor();
+  await f.page.keyboard.type(text);
+  await press("Control+Enter");
+  await expect.poll(() => notes().innerText()).toContain(text);
+}
+
 describe("review margin", () => {
-  it("adds, answers, resolves and deletes a comment", async () => {
-    await f.page.evaluate(() => window.h.select("tres intervenciones"));
-    await press("Control+Alt+m");
-    await f.page.locator(".fx-composer textarea:focus").waitFor();
-    await f.page.keyboard.type("¿Podemos prometerlo?");
-    await press("Control+Enter");
-    await expect.poll(() => notes().innerText()).toContain("¿Podemos prometerlo?");
+  it("adds and answers a comment", async () => {
+    await comment("¿Podemos prometerlo?");
     await notes().getByRole("button", { name: "Responder" }).click();
     await f.page.locator(".fx-composer textarea:focus").waitFor();
     await f.page.keyboard.type("Sí, por fases.");
     await press("Control+Enter");
     await expect.poll(() => notes().innerText()).toContain("por fases");
-    // Edit from the menu.
+    expect(f.errors).toEqual([]);
+  });
+
+  it("edits a comment from its menu, resolves it and undoes it", async () => {
+    await comment("¿Podemos prometerlo?");
     await notes().getByRole("button", { name: "Más acciones" }).first().click();
     await f.page.getByRole("menuitem", { name: "Editar" }).click();
     await f.page.keyboard.type(" Falta andamio.");
@@ -48,6 +56,28 @@ describe("review margin", () => {
     await expect.poll(() => notes().count()).toBe(0);
     await f.page.evaluate(() => window.h.undo());
     await expect.poll(() => notes().count()).toBe(1);
+    expect(f.errors).toEqual([]);
+  });
+
+  it("what is typed right after asking for a comment, an answer or a change goes there, and not to the text", async () => {
+    const text = () => f.page.evaluate(() => window.h.editor.state.doc.textContent);
+    const box = f.page.locator(".fx-composer textarea");
+    const before = await text();
+    await f.page.evaluate(() => window.h.select("tres intervenciones"));
+    await press("Control+Alt+m");
+    await f.page.keyboard.type("Hola");
+    await box.waitFor();
+    await expect.poll(() => box.inputValue()).toBe("Hola");
+    await press("Control+Enter");
+    await notes().getByRole("button", { name: "Responder" }).click();
+    await f.page.keyboard.type("Vale");
+    expect(await box.inputValue()).toBe("Vale");
+    await press("Control+Enter");
+    await notes().getByRole("button", { name: "Más acciones" }).first().click();
+    await f.page.getByRole("menuitem", { name: "Editar" }).click();
+    await f.page.keyboard.type("!");
+    expect(await box.inputValue()).toBe("Hola!");
+    expect(await text()).toBe(before);
     expect(f.errors).toEqual([]);
   });
 

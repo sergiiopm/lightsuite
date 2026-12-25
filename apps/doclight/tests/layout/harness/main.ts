@@ -26,6 +26,8 @@ interface Harness {
   /** Text at the top of each page, and in the last line of it. */
   starts(): string[];
   posOf(text: string): number;
+  /** Text on the same line without wide gaps, in pixels from the left of the text area. */
+  flowLines(): { left: number; right: number; top: number; text: string }[];
   undo(): void;
   redo(): void;
   print(): Promise<void>;
@@ -94,6 +96,31 @@ const page: Harness = {
       const info = harness.layout.pageInfo(index + 1)!;
       return info.from < 0 ? "" : state.doc.textBetween(info.from, Math.min(info.from + 40, state.doc.content.size), "|", " ").trim().slice(0, 30);
     });
+  },
+  flowLines() {
+    const { view } = harness;
+    const found: { left: number; right: number; top: number; text: string }[] = [];
+    const origin = view.dom.querySelector("p")!.getBoundingClientRect().left;
+    const range = document.createRange();
+    for (const block of view.dom.querySelectorAll("p")) {
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      let last: (typeof found)[number] | undefined;
+      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        for (let index = 0; index < node.length; index += 1) {
+          if (node.data[index] === " ") {
+            if (last) last.text += " ";
+            continue;
+          }
+          range.setStart(node, index);
+          range.setEnd(node, index + 1);
+          const { left, right, top } = range.getBoundingClientRect();
+          if (!last || Math.abs(top - last.top) > 3 || left - origin - last.right > 60) found.push((last = { left: left - origin, right: right - origin, top, text: "" }));
+          last.right = right - origin;
+          last.text += node.data[index];
+        }
+      }
+    }
+    return found;
   },
   posOf(value) {
     let found = -1;

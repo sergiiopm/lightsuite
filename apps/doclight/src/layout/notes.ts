@@ -18,6 +18,17 @@ export type NoteLookup = (id: string) => NoteInfo | null;
 const heightOf = (info: NoteInfo, from: number, to: number) =>
   (info.lines[to - 1] ?? 0) - (from > 0 ? info.lines[from - 1] : 0);
 
+/** How many of the lines left go on this page; a single line is not left alone on either side. */
+export function linesThatFit(lines: readonly number[], from: number, room: number): number {
+  const base = from > 0 ? lines[from - 1] : 0;
+  let to = from;
+  while (to < lines.length && lines[to] - base <= room + 0.1) to += 1;
+  if (to === lines.length || to === from) return to;
+  if (lines.length - to === 1) to -= 1;
+  if (from === 0 && to === 1) to = 0;
+  return Math.max(to, from);
+}
+
 export interface RoomSnapshot {
   count: number;
   carry: NoteSlice[];
@@ -68,8 +79,7 @@ export class NoteRoom {
   private take(id: string, from: number, room: number, force: boolean): NoteSlice | null {
     const info = this.lookup(id);
     if (!info || info.lines.length === 0) return { id, from: 0, to: 0, height: 0 };
-    let to = from;
-    while (to < info.lines.length && heightOf(info, from, to + 1) <= room + 0.1) to += 1;
+    let to = linesThatFit(info.lines, from, room);
     if (to === from) {
       if (!force) return null;
       to = from + 1;

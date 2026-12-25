@@ -11,6 +11,10 @@ edition = "2021"
 name = "doclight_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# The engine panics when a document says so. Only to test what the app does then.
+test-panic = ["docx/test-panic"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -31,6 +35,8 @@ windows = { version = "0.61", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
+  "Win32_System_RestartManager",
+  "Win32_System_Threading",
   "Win32_UI_Controls",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
@@ -40,11 +46,16 @@ windows = { version = "0.61", features = [
 
 # Only for examples/hidden.rs.
 [dev-dependencies]
-windows = { version = "0.61", features = ["Win32_Security", "Win32_System_StationsAndDesktops", "Win32_System_Threading"] }
+windows = { version = "0.61", features = ["Win32_Security", "Win32_System_StationsAndDesktops"] }
 
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = 3
-panic = "abort"
+# Unwinding adds 5.5 MB at level 3 and half of that at "s", and opening and saving 300 pages takes the same.
+opt-level = "s"
+# A panic in the engine is an error in one tab, not the end of the app.
+panic = "unwind"
 strip = true
+
+[profile.release.package.docx]
+opt-level = 3

@@ -1,5 +1,6 @@
 /** What is drawn around the text: sheets, headers, footers, notes, repeated table rows. Only for pages in view. */
 import type { TableBox } from "./boxes";
+import { endnotesOf } from "./endnotes";
 import type { StoryKind } from "./geometry";
 import type { PageLayout } from "./paginate";
 import type { NoteKind } from "./types";
@@ -113,10 +114,27 @@ export class Chrome {
       const element = this.draw(page, index, scale);
       element.style.top = `${top}px`;
       element.dataset.start = startKey(page, pages[index + 1]);
+      sheet.append(...this.behind(element));
       this.under.append(sheet);
       this.over.append(element);
       this.shown.set(index, { key, sheet, page: element });
     }
+  }
+
+  /** Copies of the headers and footers that only show their objects: Word draws those under the text. */
+  behind(overlay: HTMLElement): HTMLElement[] {
+    return [...overlay.querySelectorAll<HTMLElement>(":scope > .dl-story")].filter((story) => story.querySelector(".dl-anchored"))
+      .map((story) => {
+        const copy = story.cloneNode(true) as HTMLElement;
+        copy.classList.add("dl-story-behind");
+        return copy;
+      });
+  }
+
+  /** While a story is edited, the editor draws its objects. */
+  hideBehind(index: number, kind: StoryKind): void {
+    const copy = this.shown.get(index)?.sheet.querySelector<HTMLElement>(`.dl-story-behind[data-kind=${kind}]`);
+    if (copy) copy.style.display = "none";
   }
 
   /** Everything over the text of one page, at the origin. */
@@ -145,7 +163,8 @@ export class Chrome {
     for (const region of page.regions) {
       if (!region.columns.separator || region.columns.count < 2) continue;
       for (let column = 1; column < region.columns.count; column += 1) {
-        const x = geometry.left + column * (region.columns.width + region.columns.space) - region.columns.space / 2;
+        const before = region.columns.at[column - 1];
+        const x = geometry.left + (before.x + before.width + region.columns.at[column].x) / 2;
         root.append(div("dl-column-rule", x, region.top, undefined, region.bottom - region.top));
       }
     }
@@ -190,24 +209,23 @@ export class Chrome {
   private notes(page: PageLayout, index: number, root: HTMLElement): void {
     const separator = this.source.noteSeparator();
     if (page.notes.length) {
-      let y = page.bodyBottom - page.notes.reduce((sum, slice) => sum + slice.height, 0);
+      let y = page.notesTop ?? page.bodyBottom - page.notes.reduce((sum, slice) => sum + slice.height, 0);
       const slices = page.notes.map((slice) => {
         const placed = { ...slice, y };
         y += slice.height;
         return placed;
       });
-      this.noteList("footnote", page, index, root, slices[0].y - separator / 2, slices);
+      this.noteList("footnote", page, index, root, slices[0].y - separator / 2, slices, slices[0].from > 0);
     }
-    if (page.endnotes) this.noteList("endnote", page, index, root, page.endnotes.top + separator / 2, page.endnotes.slices);
+    for (const { top, slices, continued } of endnotesOf(page)) this.noteList("endnote", page, index, root, top + separator / 2, slices, continued);
   }
 
   private noteList(
     kind: NoteKind, page: PageLayout, index: number, root: HTMLElement, rule: number,
-    slices: { id: string; from: number; y: number; height: number }[],
+    slices: { id: string; from: number; y: number; height: number }[], continued: boolean,
   ): void {
     const { geometry } = page;
     // Word draws a long rule over what goes on from the page before.
-    const continued = slices[0].from > 0 || Boolean(page.tail && this.source.pages()[index - 1]?.endnotes);
     root.append(div("dl-note-rule", geometry.left, rule, continued ? geometry.contentWidth : Math.min(192, geometry.contentWidth)));
     for (const slice of slices) {
       const element = this.source.note(kind, page, slice);
@@ -227,8 +245,8 @@ const breaksKey = (page: PageLayout) => page.breaks
 
 const startKey = (page: PageLayout, next: PageLayout | undefined): string =>
   `${next ? breaksKey(next) : ""}|${breaksKey(page)}|${page.notes
-    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}|${page.endnotes ? `${Math.round(page.endnotes.top)}:${page.endnotes.slices
-    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}` : ""}|${page.section}${page.variant}|${page.regions
+    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}${Math.round(page.notesTop ?? 0)}|${endnotesOf(page).map(({ top, slices }) => `${Math.round(top)}:${slices
+    .map((slice) => `${slice.id}:${slice.from}-${slice.to}`).join()}`).join()}|${page.section}${page.variant}|${page.regions
     .map((region) => `${Math.round(region.top)}-${Math.round(region.bottom)}`).join()}`;
 
 function tableEdge(table: HTMLTableElement, row: number): { css: string; width: number } | null {

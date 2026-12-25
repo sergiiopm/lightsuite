@@ -12,6 +12,8 @@
 //! - `answer <path>`: writes the path in the file dialog and accepts it.
 //! - `dismiss`: closes the open dialog.
 //! - `run <file>`: starts the app again with a file, and waits for it to end.
+//! - `twin <folder>|<file>`: the same, with another way to write its data folder.
+//! - `restart`: kills the app and starts it again at once, with no file. Answers its `pid <n>`.
 //!
 //! The app is killed when the input ends.
 
@@ -26,6 +28,7 @@ use windows::Win32::System::StationsAndDesktops::{
 use windows::Win32::System::Threading::{
     CreateProcessW, TerminateProcess, WaitForSingleObject, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW,
 };
+use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 fn text(read: impl Fn(&mut [u16]) -> i32) -> String {
@@ -57,12 +60,12 @@ fn main_window(desktop: HDESK, pid: u32) -> Option<HWND> {
     windows_of(desktop).into_iter().find(|w| w.pid == pid && w.class == "Tauri Window").map(|w| w.hwnd)
 }
 
-/// The box for the name, which open and save dialogs keep in different places.
+/// The box for the name, which the dialogs to save, to open and to choose a folder keep in different places.
 fn name_box(dialog: HWND) -> Option<HWND> {
     unsafe extern "system" fn look(hwnd: HWND, found: LPARAM) -> BOOL {
         let found = unsafe { &mut *(found.0 as *mut Option<HWND>) };
         let id = unsafe { GetDlgCtrlID(hwnd) };
-        if text(|b| unsafe { GetClassNameW(hwnd, b) }) == "Edit" && matches!(id, 1001 | 1148) {
+        if text(|b| unsafe { GetClassNameW(hwnd, b) }) == "Edit" && matches!(id, 1001 | 1148 | 1152) {
             *found = Some(hwnd);
         }
         true.into()
@@ -81,19 +84,18 @@ fn dialog(desktop: HDESK, line: &str) -> Option<String> {
     let dialog = visible.into_iter().find(|w| w.class == "#32770")?.hwnd;
     let press = |id: i32| unsafe { PostMessageW(Some(dialog), WM_COMMAND, WPARAM(id as usize), LPARAM(0)) }.ok();
     if let Some(path) = line.strip_prefix("answer ") {
-        let (wide, name) = (HSTRING::from(path), name_box(dialog)?);
-        // The dialog writes its own suggestion when it finishes loading, and accepting
-        // that one would leave a file wherever the user was last.
-        for _ in 0..20 {
-            unsafe { SendMessageW(name, WM_SETTEXT, None, Some(LPARAM(wide.as_ptr() as isize))) };
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            let mut now = [0u16; 512];
-            let length = unsafe { SendMessageW(name, WM_GETTEXT, Some(WPARAM(now.len())), Some(LPARAM(now.as_mut_ptr() as isize))) }.0;
-            if String::from_utf16_lossy(&now[..length as usize]) == path {
-                return press(IDOK.0).map(|()| "ok".into());
-            }
-        }
-        return Some("refused".into());
+        let name = name_box(dialog)?;
+        let send = |message, w: usize, l: isize| unsafe { SendMessageW(name, message, Some(WPARAM(w)), Some(LPARAM(l))) }.0;
+        // The dialog writes its own suggestion when it finishes loading.
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        // Typed, because the dialog does not notice a text that is set, and would save
+        // with its suggestion wherever the user was last.
+        send(EM_SETSEL, 0, -1);
+        path.encode_utf16().for_each(|c| _ = send(WM_CHAR, c.into(), 0));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        // The dialog for folders only listens to its button.
+        let button = unsafe { GetDlgItem(Some(dialog), IDOK.0) }.ok()?;
+        return unsafe { PostMessageW(Some(button), BM_CLICK, WPARAM(0), LPARAM(0)) }.ok().map(|()| "ok".into());
     }
     press(IDCANCEL.0).map(|()| "ok".into())
 }
@@ -165,7 +167,7 @@ fn main() -> windows::core::Result<()> {
     let place = format!("{station}\\{name}");
     let mut arguments = std::env::args().skip(1);
     let exe = arguments.next().unwrap_or_default();
-    let process = start(&place, &exe, arguments)?;
+    let mut process = start(&place, &exe, arguments)?;
     unsafe { SetThreadDesktop(desktop)? };
     println!("pid {}", process.dwProcessId);
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -173,6 +175,28 @@ fn main() -> windows::core::Result<()> {
             let ended = start(&place, &exe, [file.to_string()].into_iter())
                 .map(|p| unsafe { WaitForSingleObject(p.hProcess, 20_000) } == WAIT_OBJECT_0);
             println!("{}", ended.unwrap_or(false));
+            continue;
+        }
+        if let Some((folder, file)) = line.strip_prefix("twin ").and_then(|l| l.split_once('|')) {
+            const DATA: &str = "DOCLIGHT_DATA_DIR";
+            let before = std::env::var_os(DATA).unwrap_or_default();
+            std::env::set_var(DATA, folder);
+            let ended = start(&place, &exe, [file.to_string()].into_iter()).map(|p| unsafe {
+                let ended = WaitForSingleObject(p.hProcess, 20_000) == WAIT_OBJECT_0;
+                let _ = TerminateProcess(p.hProcess, 1);
+                ended
+            });
+            std::env::set_var(DATA, before);
+            println!("{}", ended.unwrap_or(false));
+            continue;
+        }
+        if line == "restart" {
+            unsafe {
+                TerminateProcess(process.hProcess, 1)?;
+                WaitForSingleObject(process.hProcess, 5_000);
+            }
+            process = start(&place, &exe, std::iter::empty())?;
+            println!("pid {}", process.dwProcessId);
             continue;
         }
         if line == "windows" || line == "dismiss" || line.starts_with("answer ") {

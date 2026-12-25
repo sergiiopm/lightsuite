@@ -1,10 +1,92 @@
-# Editor core handoff (2026-12-25, fourth session)
+# Editor core handoff (2026-12-25, sixth session)
 
 Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/**` and their tests. No dependency was added. Usage is in `src/editor/core/README.md`.
 
 ## State
 
-Everything is committed. 206 of 206 editor tests and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. 328 of 328 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+
+## Typing as in Word (findings 4, 5, 7 and 22 of REVIEW.md)
+
+- **After a mark or an object.** What is typed after a note, comment, reference, link or equation takes the format of the text beside it.
+  A new image, shape or equation leaves the cursor after it. With one selected by a click, typing goes after it and keeps it.
+  A feature that needs the new object selected has to select it.
+- **Double click.** WebView2 also selects the space after the word. It is left out, so typing over a word keeps it.
+- **Breaks.** A page break splits the paragraph and stays alone in a plain one. A column break starts the second half. Section breaks already
+  split. Breaks read from a file stay where they were, and the 46 QA files are identical after opening and saving.
+  With tracking on, a break goes after the selected text instead of replacing it, so that it can be rejected.
+- **Compared with Word.** `tests/editor/word/play_in_word.py` types 42 scenarios in Word, one of them a whole document, and keeps the
+  result in `scenarios.json`. `browser/typing.test.ts` types the same with the keyboard and compares the structure.
+
+## Losses with tracked changes, fixed
+
+- **A deletion that cuts a field, 26.** It was applied without tracking, and with or without it the field swallowed the text beside it. Each
+  field now keeps what was not selected (`clearAcrossFields` in `commands/controls.ts`). Use `clearSelection(tr)`, never `tr.deleteSelection()`.
+- **Bookmarks in a joined paragraph, 25 and 27.** `plugins/pairs.ts` puts back the end a deletion took when the other one is still there, also
+  for fields across paragraphs. A bookmark that is deleted whole goes away, as in Word.
+- **A field deleted or inserted whole** carries the mark itself, as the engine already wrote it. Before, Word brought back its text when accepting.
+- **A word typed over another** is one deletion and one insertion. "950" over "900" kept the 9.
+- **Writing a note** made the text after its mark take the style of the mark, because changing the parts dropped the stored marks.
+- The random tests also run on a document with fields, bookmarks, notes and comments, and check that no pair is broken and no field is empty.
+- `track-join` passes in 25, 26 and 27. What is left in 28 and 50 is not a loss. Word drops an empty bookmark, and rejecting
+  inserted text takes its comment with it.
+
+## Option for the features agent: automatic corrections
+
+Pass `autoCorrect` in the options of `createDoclightEditorOptions`. A function is read on each use, so a setting applies at once:
+
+```ts
+import { AUTO_CORRECT, type AutoCorrect } from "@/editor/core";
+autoCorrect: () => settings.autoCorrect, // Partial<AutoCorrect>, or false to switch everything off
+```
+
+| Key | Default | Does |
+| --- | --- | --- |
+| `quotes` | on | Straight quotes become those of the language of the text |
+| `dashes` | on | `a--b` and `a - b` get a long and a short dash |
+| `ellipsis` | on | `...` becomes one character |
+| `symbols` | on | `(c)`, `(r)`, `(tm)` |
+| `capitals` | off | Capital at the start of a sentence |
+
+Without the option the defaults in `AUTO_CORRECT` apply. Each correction is one Ctrl+Z of its own. Text in Code styles is left alone.
+
+For QA: `page-break` in `wordqa/editor.py` expects at most two blocks, and now there are three, as in Word. It needs `blocks=(1, 3)`.
+Until then it reports 01, 31 and 39, and 33 counts 8 revisions for 7 because a tracked change of format now applies to both halves.
+
+## Requests for the engine
+
+None pending. Controls around rows and cells, levels added to a list and `w:tblGridChange` were done in 9eb1b5b.
+
+- `table.rawTblGridChange` and `field.locked` are now in the schema. Without them the editor dropped both on opening.
+- The change of the grid is accepted and rejected with the other changes of its table. Rejecting puts the old widths back when there is
+  one per column. Every other edit keeps it, also those that change the columns, as it says how the table was before.
+- `schema.test.ts` compares the schema with `document.ts`, ARCHITECTURE.md §3, the names `read.rs` sets and a document the engine read.
+  An attribute that is missing fails there. Attributes set in other files of the engine are only covered by the other three.
+- Captions and `updateFields` skip a field with `locked`.
+
+## QA findings, state
+
+Tested in Word: 3, 6, 7, 8, 9, 10, 12 and 13 are fixed, and so are the ends of moves. 17 was fixed by the list levels of 9eb1b5b. Word shows "a." in 09 and "a)" in 11, and `list-level` only reports the levels added on purpose.
+
+- **Tracked changes.** Rejecting everything gives back the original and accepting leaves nothing pending, in thousands of random
+  sequences with rows, merged cells, styles and section breaks (150 in the test). `track/properties.ts` settles `tblPrChange`, `trPrChange`
+  and `tcPrChange`, listed as one change with the new `target: "table"`. Enter at the end of a heading also records the change of style
+  of the old mark, as rejecting needs it.
+- **Finding 9, section break in 31, is not a loss.** The deletion stays on the old mark, now of the empty paragraph after the break. Word writes
+  the same XML for the same edit, and so does Enter. A test keeps it.
+- **With tracking on,** a section break goes after the selected text instead of replacing it, and Enter over text and part of a table only deletes.
+- **Contents without a control.** `findToc` returns them as if they were in one, plus `end`. Rebuilding puts them in a control. A title
+  is added only when asked for.
+- **Paste from Word.** `convert/word-html.ts`: equations, notes with their text, multilevel labels and first numbers, symbols, hidden text,
+  and tracked changes as if accepted, like Word does. Pictures the HTML only names come from `text/rtf`. Checked with the real RTF of files
+  17, 28 and 51, and in Chromium with a made clipboard, not in WebView2.
+
+For QA: the paste of 17, 28 and 51 needs the RTF in the fixtures and an image in `addMedia`. A copy that reaches the end of a document has no mark for its last paragraph in the HTML, so 03, 10 and 11 lost its style or number. `withLastParagraph`
+takes them from the RTF, and **the fixtures of 03, 10 and 11 need their RTF** to show it. With the RTF of all 16, 12 arrive whole in both modes.
+The other four are 28 (link mark on an image), 31, 40 (the source outline leaves the symbol out) and 51 (chart as a picture, and bold of the table style as direct).
+In 31 the deleted text is meant to go. In 25 and 51 `toc` replaces the old table, so its paragraphs differ.
+`row-insert` in 33 reports 7 revisions as 8. The XML has the same changes, but Word counts the formatting of the table in two parts because the
+new row, which has none, is between them. Merging and splitting again (12, 51) gives both cells the alignment of the first.
 
 ## Losses found by Word QA, fixed
 
@@ -42,7 +124,8 @@ The index also exports `selectedParagraphs`, `ParagraphPatch`, `mergeRun` and `m
 
 ## Locked content controls
 
-`commands/locks.ts` reads `w:lock` from the XML the model already has. `contentLocked` refuses typing, deleting, pasting and formatting inside, `sdtLocked` refuses deleting the control, and `sdtContentLocked` both. Replace all, field updates, caption numbers and accepting all changes skip the locked places. Text shapes and pictures inside cannot be opened or resized. A selection that includes locked text is refused whole.
+`commands/locks.ts` reads `w:lock` from the XML the model already has. `contentLocked` refuses typing, deleting, pasting and formatting inside, `sdtLocked` refuses deleting the control, and `sdtContentLocked` both. Replace all, field updates, caption numbers and accepting all changes skip the locked places. Text shapes and pictures inside cannot be opened or resized. A selection that includes locked text is refused whole. Rows and cells follow `lock` from the engine: typing, formatting,
+inserting, deleting, merging and splitting are refused, or not offered, as the lock says. Sizes can change.
 
 - Shell: option `onLocked`, to say in the status bar why nothing happened.
 - The requests in `shell.md` and `features.md` for the core were already done: dark page colors, captions in tables, `wrapBookmark` and `m:scr`.
@@ -75,7 +158,7 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 
 ## Known gaps
 
-- Locks of controls around table rows or cells are not in the model: `collect` in `crates/docx/src/read.rs` looks through them. For the docx agent.
+- A page or column break inside a table cell stays in its paragraph. Word splits the table.
 - Group controls (`w:group`) and document protection are not enforced. Choosing a date or a list item has no interface.
 - Selecting a whole control and more, and deleting it, removes the control, as in Word.
 - Not tracked: paragraph mark formatting, column and merge operations, edits across a shape border.
@@ -92,4 +175,4 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 
 ## Contract changes, all additive
 
-`NumberingLevel.restartAfter` and `legal`; types `ChangeInfo`, `ParagraphChange`, `RowChange`; `sdtBlock.instr`; `formatChange.before`; paragraph `numbering` null means inherited and `{numId:"0"}` removes it. None were added in this session.
+`NumberingLevel.restartAfter` and `legal`; types `ChangeInfo`, `ParagraphChange`, `RowChange`; `sdtBlock.instr`; `formatChange.before`; paragraph `numbering` null means inherited and `{numId:"0"}` removes it. New: `controls` on rows and cells, `rawTblGridChange`, `field.locked`, and `target: "table"` in `TrackedChange`.

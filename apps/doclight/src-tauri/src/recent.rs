@@ -39,7 +39,7 @@ impl RecentFiles {
         let mut list = self.list();
         edit(&mut list);
         if let Ok(bytes) = serde_json::to_vec(&list) {
-            let _ = disk::write(&self.file, &bytes);
+            let _ = disk::write_own(&self.file, &bytes);
         }
     }
 
@@ -50,6 +50,10 @@ impl RecentFiles {
             list.insert(0, Recent { path: path.to_path_buf(), name: crate::documents::name(path), folder, opened_at: disk::now() });
             list.truncate(MAX);
         });
+    }
+
+    pub fn has(&self, path: &Path) -> bool {
+        self.list().iter().any(|r| same(&r.path, path))
     }
 
     pub fn forget(&self, path: &Path) {

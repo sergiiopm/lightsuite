@@ -244,6 +244,11 @@ pub struct RunProps {
     pub hidden: Option<bool>,
     #[serde(deserialize_with = "num", skip_serializing_if = "Option::is_none")]
     pub letter_spacing: Option<i64>,
+    /// Only read in document defaults and styles, like `ligatures`. Elsewhere it stays raw.
+    #[serde(deserialize_with = "num", skip_serializing_if = "Option::is_none")]
+    pub kern: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ligatures: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
 }
@@ -431,6 +436,13 @@ pub struct Section {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_numbers: Option<PageNumbers>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub footnotes: Option<NoteNumbering>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endnotes: Option<NoteNumbering>,
+    /// The rest of `w:sectPr`, for a section cut from this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dirty: Option<bool>,
 }
 
@@ -463,6 +475,21 @@ pub struct PageMargins {
     pub gutter: i64,
 }
 
+/// How notes are numbered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NoteNumbering {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(deserialize_with = "num", skip_serializing_if = "Option::is_none")]
+    pub start: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart: Option<String>,
+    /// Only in the settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Columns {
@@ -471,6 +498,18 @@ pub struct Columns {
     #[serde(deserialize_with = "int")]
     pub space: i64,
     pub separator: bool,
+    /// One per column, when they are not all the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub widths: Option<Vec<ColumnWidth>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColumnWidth {
+    #[serde(deserialize_with = "int")]
+    pub width: i64,
+    #[serde(deserialize_with = "int")]
+    pub space: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -519,6 +558,11 @@ pub struct Settings {
     pub language: Option<String>,
     #[serde(deserialize_with = "int")]
     pub compatibility_mode: i64,
+    /// For the sections that do not say theirs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub footnotes: Option<NoteNumbering>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endnotes: Option<NoteNumbering>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

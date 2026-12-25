@@ -82,7 +82,7 @@ export default function PageDialog({ editor, props, close }: PanelProps<PageProp
               <NumberField inline label={t("page.count")} value={columns.count} min={1} max={6} precision={0} onChange={(count) => change({ columns: { ...patch.columns, count } })} />
               <LengthField inline label={t("page.space")} value={columns.space} min={0} max={7200} disabled={columns.count < 2} onChange={(space) => change({ columns: { ...patch.columns, space } })} />
               <Checkbox checked={columns.separator} disabled={columns.count < 2} onChange={(separator) => change({ columns: { ...patch.columns, separator } })}>{t("page.separator")}</Checkbox>
-              {!tight && <p className="ui-note">{t("page.columnWidth", { width: length(columnWidth) })}</p>}
+              {!tight && !columns.widths && <p className="ui-note">{t("page.columnWidth", { width: length(columnWidth) })}</p>}
             </>
           )}
           {tab === "section" && (
@@ -130,9 +130,14 @@ function Sheet({ section: { page, margins, columns } }: { section: Section }) {
     <div className="fx-sheet" role="img" aria-label={t("page.preview")}>
       <div style={{
         width: px(page.width), height: px(page.height), padding: `${px(Math.abs(margins.top))}px ${px(margins.right)}px ${px(Math.abs(margins.bottom))}px ${px(margins.left + margins.gutter)}px`,
-        gap: px(columns.space),
+        gap: columns.widths ? 0 : px(columns.space),
       }}>
-        {Array.from({ length: columns.count }, (_, index) => <i key={index} data-line={(columns.separator && index > 0) || undefined} style={{ "--gap": `${px(columns.space) / 2}px` } as React.CSSProperties} />)}
+        {Array.from({ length: columns.count }, (_, index) => {
+          const own = columns.widths?.[index];
+          const gap = columns.widths ? columns.widths[index - 1]?.space ?? 0 : columns.space;
+          return <i key={index} data-line={(columns.separator && index > 0) || undefined}
+            style={{ "--gap": `${px(gap) / 2}px`, ...(own && { flex: `${own.width} 1 0`, marginLeft: px(gap) }) } as React.CSSProperties} />;
+        })}
       </div>
     </div>
   );

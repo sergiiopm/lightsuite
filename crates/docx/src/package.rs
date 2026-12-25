@@ -289,12 +289,13 @@ pub struct RelTable {
     pub part: String,
     pub rels: Vec<Rel>,
     original: usize,
+    removed: Vec<String>,
     strict: bool,
 }
 
 impl RelTable {
     pub fn new(part: &str, rels: Vec<Rel>, strict: bool) -> RelTable {
-        RelTable { part: part.to_string(), original: rels.len(), rels, strict }
+        RelTable { part: part.to_string(), original: rels.len(), rels, removed: Vec::new(), strict }
     }
 
     pub fn get(&self, id: &str) -> Option<&Rel> {
@@ -346,10 +347,21 @@ impl RelTable {
     }
 
     pub fn changed(&self) -> bool {
-        self.rels.len() > self.original
+        self.rels.len() > self.original || self.has_removed()
     }
 
-    /// The `.rels` part with the additions appended to the original text.
+    pub fn has_removed(&self) -> bool {
+        !self.removed.is_empty()
+    }
+
+    pub fn remove(&mut self, gone: &[Rel]) {
+        let is_gone = |r: &Rel| gone.iter().any(|g| g.id == r.id);
+        self.original -= self.rels[..self.original].iter().filter(|r| is_gone(r)).count();
+        self.removed.extend(gone.iter().map(|r| r.id.clone()));
+        self.rels.retain(|r| !is_gone(r));
+    }
+
+    /// The `.rels` part: the original text without what was removed, and the additions at the end.
     pub fn write(&self, original: Option<&str>) -> String {
         let mut added = String::new();
         for r in &self.rels[self.original..] {
@@ -369,7 +381,11 @@ impl RelTable {
                     added = added.replace("<Relationship ", &format!("<{prefix}:Relationship "));
                 }
                 let mut patch = Patch::new(&doc);
-                patch.append(root, &added);
+                let gone = |id: &str| self.removed.iter().any(|r| r == id);
+                doc.elements(root).filter(|&e| doc.plain(e, "Id").is_some_and(|id| gone(&id))).for_each(|e| patch.remove(e));
+                if !added.is_empty() {
+                    patch.append(root, &added);
+                }
                 return patch.finish();
             }
         }
@@ -383,6 +399,7 @@ pub struct ContentTypes {
     defaults: Vec<(String, String)>,
     overrides: Vec<(String, String)>,
     added: String,
+    removed: Vec<String>,
 }
 
 impl ContentTypes {
@@ -401,7 +418,7 @@ impl ContentTypes {
                 }
             }
         }
-        Ok(ContentTypes { original: text, defaults, overrides, added: String::new() })
+        Ok(ContentTypes { original: text, defaults, overrides, added: String::new(), removed: Vec::new() })
     }
 
     pub fn of(&self, part: &str) -> Option<&str> {
@@ -429,7 +446,16 @@ impl ContentTypes {
     }
 
     pub fn changed(&self) -> bool {
-        !self.added.is_empty()
+        !self.added.is_empty() || !self.removed.is_empty()
+    }
+
+    /// Forgets the type of a part that leaves the package.
+    pub fn remove(&mut self, part: &str) {
+        let part = part.to_ascii_lowercase();
+        if let Some(at) = self.overrides.iter().position(|(p, _)| *p == part) {
+            self.overrides.remove(at);
+            self.removed.push(part);
+        }
     }
 
     pub fn write(&self) -> String {
@@ -442,7 +468,11 @@ impl ContentTypes {
             added = added.replace("<Default ", &format!("<{prefix}:Default ")).replace("<Override ", &format!("<{prefix}:Override "));
         }
         let mut patch = Patch::new(&doc);
-        patch.append(root, &added);
+        let gone = |name: &str| self.removed.iter().any(|r| r.eq_ignore_ascii_case(name.trim_start_matches('/')));
+        doc.elements(root).filter(|&e| doc.plain(e, "PartName").is_some_and(|n| gone(&n))).for_each(|e| patch.remove(e));
+        if !added.is_empty() {
+            patch.append(root, &added);
+        }
         patch.finish()
     }
 }

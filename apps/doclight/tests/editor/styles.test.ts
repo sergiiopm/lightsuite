@@ -19,6 +19,16 @@ describe("style resolution", () => {
     expect(resolver.resolveParagraph(attrs({ styleId: "B", align: "center" }))).toMatchObject({ spaceBefore: 100, spaceAfter: 5, align: "center" });
   });
 
+  it("uses Word's own font and size when the file names none, without adding them to it", () => {
+    const own = setAt(createParts(), ["styles", "defaults", "run"], {});
+    expect(getResolver(own).resolveRun(attrs(), {})).toMatchObject({ font: "Times New Roman", size: 20 });
+    expect(getResolver(own).resolveRun(attrs({ styleId: "Heading1" }), {})).toMatchObject({ font: "Calibri Light", size: 32 });
+    expect(documentCss(own)).toMatch(/^\.dl-doc,[^}]*font-family:"Times New Roman",serif;[^}]*font-size:10pt/);
+    expect(own.styles.defaults.run).toEqual({});
+    const editor = new Harness(doc(p("text")), own);
+    expect(getFormatting(editor.state).run).toMatchObject({ font: "Times New Roman", size: 20 });
+  });
+
   it("survives a basedOn loop and unknown styles", () => {
     const resolver = getResolver(parts(
       { id: "A", name: "A", type: "paragraph", basedOn: "B", run: { bold: true } },

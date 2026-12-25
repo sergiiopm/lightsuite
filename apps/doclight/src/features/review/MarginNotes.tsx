@@ -38,14 +38,14 @@ const NoteFrame = memo(function NoteFrame({ editor, entry, top, active, replying
       data-resolved={(entry.type === "comment" && entry.comment.resolved) || undefined}
       style={{ transform: `translateY(${top}px)` }}
       onClick={(event) => {
-        if (active || entry.type === "draft" || (event.target as Element).closest("button,textarea") || getSelection()?.type === "Range") return;
+        if (active || entry.type === "draft" || (event.target as Element).closest("button,textarea,input") || getSelection()?.type === "Range") return;
         const { doc, tr } = editor.state;
         editor.view.dispatch(tr.setSelection(TextSelection.near(doc.resolve(entry.from))));
         editor.view.focus();
       }}
     >
-      {entry.type === "comment" ? <CommentNote editor={editor} item={entry} replying={replying} />
-        : entry.type === "change" ? <ChangeNote editor={editor} item={entry} /> : <DraftNote editor={editor} />}
+      {entry.type === "comment" ? <CommentNote editor={editor} item={entry} replying={replying} active={active} />
+        : entry.type === "change" ? <ChangeNote editor={editor} item={entry} active={active} /> : <DraftNote editor={editor} />}
     </article>
   );
 });
@@ -180,6 +180,10 @@ export default function MarginNotes({ editor }: { editor: Editor }) {
       layer.remove();
     };
   }, [stage, layer]);
+
+  // A new comment is drawn, with the focus, within the key that asked for it. The next letter is already for it,
+  // and in the text it would replace the selection.
+  useLayoutEffect(() => { if (draft) read(); }, [draft, read]);
 
   const { entries, anchors } = frame;
   const { narrow } = view;

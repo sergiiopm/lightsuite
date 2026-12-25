@@ -1,5 +1,6 @@
 /** Opens documents in the editor exactly as the app creates it, for run.mjs to edit and export. */
 import { Editor, Extension } from "@tiptap/core";
+import { contentOf } from "@/app/content";
 import * as core from "@/editor/core";
 import { parseLatex, toLatex } from "@/features/equation/latex";
 import { fromOmml, toOmml } from "@/features/equation/omml";
@@ -15,13 +16,15 @@ interface Target { from: number; to: number; text: string }
 let editor: Editor;
 let story: { editor: Editor; path: string[] } | null = null;
 let media: MediaInfo | null = null;
+let given: Blob[] = [];
 let pasteMode: core.PasteMode = "merge";
 
 function create(body: NodeJson, parts: DocumentParts, paged = false): Editor {
   const element = document.querySelector("#mount")!.appendChild(document.createElement("div"));
   const { extensions, ...rest } = core.createDoclightEditorOptions(body, {
     parts, author: () => "QA", documentId: "qa", pasteMode: () => pasteMode,
-    addMedia: async () => {
+    addMedia: async (image) => {
+      given.push(image);
       if (!media) throw new Error("no image to give");
       return media;
     },
@@ -41,8 +44,8 @@ const page = {
     editor = create(body, parts, paged);
     editor.state.doc.check();
   },
-  /** What the app would send to the engine. */
-  save: () => ({ body: editor.state.doc.toJSON() as NodeJson, parts: core.partsForSaving(editor.state) }),
+  /** What the app sends to the engine, with its own function. */
+  save: () => contentOf(editor),
 
   /**
    * A word in the middle of a paragraph of the body, or of a table cell. "split" is a body
@@ -155,18 +158,32 @@ const page = {
   },
   size: () => editor.state.doc.content.size,
   outline: (from = 0, to = editor.state.doc.content.size) => outline(editor, from, to),
-  async paste(html: string, mode: core.PasteMode) {
+  async paste(html: string, mode: core.PasteMode, rtf: string, image: MediaInfo) {
+    media = image;
+    given = [];
     pasteMode = mode;
     const { from } = editor.state.selection;
     const before = editor.state.doc.content.size;
     const clipboardData = new DataTransfer();
     clipboardData.setData("text/html", html);
+    if (rtf) clipboardData.setData("text/rtf", rtf);
     clipboardData.setData("text/plain", "plain text");
     editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-    await new Promise((done) => setTimeout(done, 200));
+    await new Promise((done) => setTimeout(done, rtf ? 1500 : 200));
     const { doc } = editor.state;
     doc.check();
-    return { from, to: from + doc.content.size - before };
+    const pictures = await Promise.all(given.map(async (picture) => {
+      const drawn = await createImageBitmap(picture).catch(() => null);
+      return { type: picture.type, bytes: picture.size, width: drawn?.width ?? 0, height: drawn?.height ?? 0 };
+    }));
+    return { from, to: from + doc.content.size - before, pictures };
+  },
+  async pastePicture(base64: string, image: MediaInfo) {
+    media = image;
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], "image.png", { type: "image/png" }));
+    editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    await new Promise((done) => setTimeout(done, 400));
   },
   selectParagraphEnd(at: number) {
     page.select(editor.state.doc.resolve(at).end());

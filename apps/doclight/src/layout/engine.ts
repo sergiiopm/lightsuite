@@ -1,28 +1,36 @@
 /** Keeps the pages of an editor view up to date: what to measure, what to lay out again and when. */
 import type { Node as PmNode, Schema } from "@tiptap/pm/model";
 import type { EditorState, PluginKey, Transaction } from "@tiptap/pm/state";
-import { Decoration, type DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { DocumentParts, NodeJson, Section, Settings } from "@/model/document";
-import { columnArea, exclusionElement, exclusionFor, objectArea, type AnchorAttrs, type Exclusion } from "./anchors";
+import { MIN_STRIP, columnArea, exclusionElement, exclusionFor, objectArea, type Exclusion } from "./anchors";
 import { moveBox, type Box, type TableBox } from "./boxes";
 import { Chrome } from "./chrome";
 import {
-  breakDecorations, clipDecoration, columnDecoration, difference, insetDecoration, specOf, type LayoutSpec, type Wanted,
+  breakDecorations, clipDecoration, columnDecoration, difference, insetDecoration, markDecoration, narrowDecoration, specOf, type LayoutSpec, type Wanted,
 } from "./decorations";
 import {
-  PX_PER_EMU, formatPageNumber, pageGeometry, resolveStory, storyVariant, type PageGeometry, type StoryKind, type Variant,
+  PX_PER_TWIP, formatPageNumber, pageGeometry, resolveStory, storyVariant, type PageGeometry, type StoryKind, type Variant,
 } from "./geometry";
 import { Measurer, blockElement, flatten, onlyTextDiffers, type FlatBlock, type LineGap } from "./measure";
-import { placeEndnotes } from "./endnotes";
-import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout } from "./paginate";
+import { endnotesOf, placeEndnotes } from "./endnotes";
+import { beneathText, endnotesBySection, numberNotes, type NoteRef } from "./note-numbers";
+import { floatingOf, wrapOutline, wrapSide } from "./floating";
+import { flowDecorations, outlineSpan, slotsAround, type FlowStyle } from "./flow";
+import { firstBaseline, flowBottom, flowTop } from "./frames";
+import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout, type PlacedBox } from "./paginate";
 import { buildPrint } from "./print";
-import { spaceCss } from "./spaces";
+import { measureSpace, spaceCss, tableCss } from "./spaces";
 import { Stories, type StoryContext } from "./stories";
 import type { LayoutInfo, LayoutMeta, LayoutPluginState, NoteKind, PageInfo, PaginationOptions, StoryEditRequest, ViewMode } from "./types";
 
 const FIRST_BLOCKS = 120;
 const CHUNK_MS = 12;
 export const PENDING_MIN = 260;
+/** Letters from which no block at all is laid out by the browser until the engine measures it. */
+export const LONG_DOCUMENT = 200_000;
+/** For finding where the pages of very long paragraphs start, before the window gets a turn. */
+const CUTS_MS = 24;
 const MAX_PASSES = 6;
 /** From this many blocks, the ones far from the window are not painted. */
 const FAR_MIN = 400;
@@ -34,7 +42,8 @@ type DescElement = HTMLElement & { pmViewDesc?: { node?: PmNode } };
 
 /** Tracking changes or the language have no effect on pages. */
 const sameSettings = (a: Settings, b: Settings) => a === b ||
-  (a.evenAndOddHeaders === b.evenAndOddHeaders && a.defaultTabStop === b.defaultTabStop && a.compatibilityMode === b.compatibilityMode);
+  (a.evenAndOddHeaders === b.evenAndOddHeaders && a.defaultTabStop === b.defaultTabStop && a.compatibilityMode === b.compatibilityMode &&
+    a.endnotes?.position === b.endnotes?.position);
 
 export class LayoutEngine {
   private boxes: Box[] = [];
@@ -50,7 +59,14 @@ export class LayoutEngine {
   private parts: DocumentParts;
   private noteLabels = { footnote: new Map<string, string>(), endnote: new Map<string, string>() };
   /** In reading order. */
-  private endnotes: string[] = [];
+  private noteRefs: (NoteRef & { pos: number })[] = [];
+  private readonly noteOf = new Map<string, NoteRef>();
+  /** Endnotes after each section. */
+  private endnotes: string[][] = [];
+  private notesByPage = false;
+  private renumbering = false;
+  /** The endnotes changed, and may go pages after their references. */
+  private endnotesMoved = false;
   private readonly measurer: Measurer;
   private readonly stories: Stories;
   private readonly chrome: Chrome;
@@ -69,6 +85,9 @@ export class LayoutEngine {
   private full = true;
   private dirty: { from: number; to: number } | null = null;
   private relayPages = false;
+  /** Pages laid out whose spacers wait for the rest of a very long paragraph. */
+  private waitingCuts: { from: number; to: number } | null = null;
+  private slices = false;
   private recordTable = false;
   private scrollAfter = false;
   private zoom: number;
@@ -106,17 +125,24 @@ export class LayoutEngine {
       hasTopGap: (pos) => this.set.find(pos, pos + 1, (spec) => (spec as LayoutSpec).top === true).some((d) => d.from === pos),
       floor: (value) => Math.floor(value * 64 * this.ratio + 0.001) / (64 * this.ratio),
       hasShift: (from, to) => this.set.find(from, to, (spec) => (spec as LayoutSpec).key?.startsWith("shift|")).some((d) => d.from > from),
+      copyHost: () => this.copyHost(),
       hasGaps: (from, to) => this.set.find(from, to, (spec) => spec.dl === "gap").some((d) => d.from > from && d.to < to),
     });
     this.stories = new Stories(view.state.schema, () => this.attachHost(), () => this.rootClass(), () => 1, options.renderStory, {
       props: (node) => this.options.paragraphProps(node, this.parts),
       defaultStop: () => this.parts.settings.defaultTabStop,
+    }, {
+      draw: (node) => this.drawObject(node),
+      loaded: () => {
+        this.revision += 1;
+        this.onScroll();
+      },
     });
     this.chrome = new Chrome({
       pages: () => this.pages,
       pageTop: (index) => this.tops[index] ?? 0,
       story: (page, kind) => this.storyFor(page, kind),
-      note: (kind, page, slice) => this.noteFor(kind, page, slice),
+      note: (kind, _page, slice) => this.noteFor(kind, slice),
       noteSeparator: () => this.stories.noteSeparator(),
       tableElement: (box) => this.elementOf(box) as HTMLTableElement | null,
       revision: () => this.revision,
@@ -163,7 +189,7 @@ export class LayoutEngine {
     clearTimeout(this.farPause);
     this.farStyle.remove();
     this.spaceStyle.remove();
-    dom.classList.remove("dl-far", "dl-pending");
+    dom.classList.remove("dl-far", "dl-pending", "dl-long");
     document.fonts?.removeEventListener("loadingdone", this.onFonts);
     window.removeEventListener("resize", this.onResize);
     this.scroller?.removeEventListener("scroll", this.onScroll);
@@ -252,8 +278,10 @@ export class LayoutEngine {
     this.invalidateAt(this.view.state.selection.head);
   };
   private readonly onResize = () => {
-    if (window.devicePixelRatio !== this.ratio && this.pages.length) this.invalidate();
-    else this.onScroll();
+    if (window.devicePixelRatio !== this.ratio && this.pages.length) {
+      this.renderSpaces();
+      this.invalidate();
+    } else this.onScroll();
   };
   private onLateResize(entries: ResizeObserverEntry[]): void {
     if (this.destroyed || this.mode === "web") return;
@@ -299,7 +327,7 @@ export class LayoutEngine {
   }
 
   get complete(): boolean {
-    return !this.full && this.boxes.length === this.total;
+    return !this.full && this.boxes.length === this.total && !this.waitingCuts;
   }
 
   whenComplete(): Promise<void> {
@@ -351,7 +379,7 @@ export class LayoutEngine {
     this.tops = [];
     this.exclusions = [];
     this.full = true;
-    if (mode === "web") this.view.dom.classList.remove("dl-pending");
+    if (mode === "web") this.view.dom.classList.remove("dl-pending", "dl-long");
     this.schedule();
   }
 
@@ -398,7 +426,7 @@ export class LayoutEngine {
       top: this.tops[page - 1], left: layout.x, width: geometry.width, height: geometry.height,
       bodyTop: layout.bodyTop, bodyBottom: layout.bodyBottom, regions: regions.length,
       notes: layout.notes.map(({ id, from, to }) => ({ id, from, to })),
-      endnotes: (layout.endnotes?.slices ?? []).map(({ id, from, to }) => ({ id, from, to })),
+      endnotes: endnotesOf(layout).flatMap(({ slices }) => slices).map(({ id, from, to }) => ({ id, from, to })),
       from: first ? this.startPos(layout) : -1, to: last ? last.pos + last.node.nodeSize : -1,
     };
   }
@@ -457,6 +485,7 @@ export class LayoutEngine {
     if (!root) return null;
     const shown = root.querySelector<HTMLElement>(`.dl-story[data-kind=${kind}]`);
     if (shown) shown.style.visibility = "hidden";
+    this.chrome.hideBehind(index, kind);
     const id = resolveStory(this.sections, layout.section, kind, layout.variant) ?? "";
     const host = document.createElement("div");
     host.className = "dl-story-editor";
@@ -493,7 +522,7 @@ export class LayoutEngine {
   }
 
   private slicesOf(page: PageLayout, kind: NoteKind): readonly { id: string; from: number; to: number; height: number }[] {
-    return kind === "footnote" ? page.notes : page.endnotes?.slices ?? [];
+    return kind === "footnote" ? page.notes : endnotesOf(page).flatMap((group) => group.slices);
   }
 
   private placeNoteEditor(): void {
@@ -506,13 +535,21 @@ export class LayoutEngine {
     const at = slices.findIndex((slice) => slice.id === id);
     const sides = `position:absolute;left:${geometry.left}px;width:${geometry.contentWidth}px;pointer-events:auto;user-select:text;`;
     if (at < 0) return;
-    if (kind === "footnote") {
+    const label = this.noteLabel(kind, id);
+    if (kind === "footnote" && page.notesTop !== null) {
+      const above = slices.slice(0, at).reduce((sum, slice) => sum + slice.height, 0);
+      host.style.cssText = `${sides}top:${page.notesTop + above}px;min-height:${slices[at].height}px`;
+    } else if (kind === "footnote") {
       const below = slices.slice(at + 1).reduce((sum, slice) => sum + slice.height, 0);
       host.style.cssText = `${sides}bottom:${geometry.height - page.bodyBottom + below}px;min-height:${slices[at].height}px`;
     } else {
-      const slice = page.endnotes!.slices[at];
+      const slice = endnotesOf(page).flatMap((group) => group.slices)[at];
       host.style.cssText = `${sides}top:${slice.y}px;min-height:${slice.height}px`;
     }
+    // Drawn by the style sheet, so it is never part of the text of the note.
+    if (label === null) delete host.dataset.number;
+    else host.dataset.number = label;
+    host.style.setProperty("--dl-note-label", `"${(label ?? "").replace(/["\\\n]/g, "\\$&")}"`);
     for (const box of host.parentElement?.querySelectorAll<HTMLElement>(".dl-note-slice") ?? []) {
       box.style.visibility = box.dataset.note === id && box.dataset.kind === kind ? "hidden" : "";
     }
@@ -535,7 +572,7 @@ export class LayoutEngine {
     const id = resolveStory(this.sections, page.section, kind, page.variant);
     const story = id ? this.parts.stories[id] : undefined;
     if (!id || !story) return null;
-    const entry = this.stories.get(story.doc, { kind, id }, page.geometry.contentWidth);
+    const entry = this.stories.get(story.doc, { kind, id }, page.geometry.contentWidth, page.geometry);
     const element = this.stories.copy(entry, {
       page: formatPageNumber(page.number, this.sections[page.section]?.pageNumbers?.format),
       pages: String(this.pages.length),
@@ -543,42 +580,93 @@ export class LayoutEngine {
     return { element, height: entry.height, id };
   }
 
+  /** Images and shapes, drawn by the editor's own views. */
+  private drawObject(node: PmNode): HTMLElement | null {
+    const view = this.view.someProp("nodeViews", (views) => views[node.type.name]);
+    try {
+      const drawn = view?.(node, this.view, () => undefined, [], DecorationSet.empty).dom;
+      return drawn instanceof HTMLElement ? drawn : null;
+    } catch {
+      return null;
+    }
+  }
+
   private noteDoc(kind: NoteKind, id: string): NodeJson | undefined {
     return (kind === "footnote" ? this.parts.footnotes : this.parts.endnotes)[id];
   }
-  private noteFor(kind: NoteKind, page: PageLayout, slice: { id: string; from: number }): HTMLElement | null {
+  /** The mark that goes before the text of a note, or null when its own text already has it. */
+  private noteLabel(kind: NoteKind, id: string): string | null {
+    return this.noteFor(kind, { id, from: 0 })?.querySelector(".dl-note-num")?.textContent ?? null;
+  }
+  private noteFor(kind: NoteKind, slice: { id: string; from: number }): HTMLElement | null {
     const doc = this.noteDoc(kind, slice.id);
     if (!doc) return null;
-    const context: StoryContext = { kind, id: slice.id, label: this.noteLabels[kind].get(slice.id) ?? "" };
-    const entry = this.stories.get(doc, context, page.geometry.contentWidth);
+    const ref = this.noteOf.get(`${kind}|${slice.id}`);
+    const context: StoryContext = { kind, id: slice.id, label: this.noteLabels[kind].get(slice.id) ?? "", custom: Boolean(ref?.custom) };
+    const entry = this.stories.get(doc, context, this.noteWidth(ref));
     const element = entry.element.cloneNode(true) as HTMLElement;
     element.style.top = `${-(slice.from > 0 ? (entry.lines?.[slice.from - 1] ?? 0) : 0)}px`;
     return element;
   }
 
-  private countNotes(): void {
-    const labels = { footnote: new Map<string, string>(), endnote: new Map<string, string>() };
-    const count = { footnote: 0, endnote: 0 };
-    const endnotes: string[] = [];
+  /** Finds the notes and numbers them. Returns the blocks where a mark got another width, measured again. */
+  private countNotes(): { from: number; to: number } | null {
+    const refs: typeof this.noteRefs = [];
+    let section = 0;
     for (const box of this.boxes) {
-      if (!box.notes.length && !box.endnotes.length) continue;
-      box.node.descendants((node) => {
-        const kind = node.type.name === "footnoteRef" ? "footnote" : node.type.name === "endnoteRef" ? "endnote" : null;
-        if (!kind) return;
-        const id = String(node.attrs.noteId);
-        const mark = node.attrs.customMark as string | null;
-        labels[kind].set(id, mark ?? formatPageNumber((count[kind] += 1), kind === "endnote" ? "lowerRoman" : "decimal"));
-        if (kind === "endnote") endnotes.push(id);
-      });
+      if (box.notes.length || box.endnotes.length) {
+        box.node.descendants((node, rel) => {
+          const kind = node.type.name === "footnoteRef" ? "footnote" : node.type.name === "endnoteRef" ? "endnote" : null;
+          if (kind) refs.push({ id: String(node.attrs.noteId), kind, section, custom: node.attrs.customMark as string | null, pos: box.pos + 1 + rel });
+        });
+      }
+      if (box.sectionEnd) section = Math.min(section + 1, this.sections.length - 1);
     }
-    // Pages already drawn may show a number that changed.
-    const same = (kind: NoteKind) => [...labels[kind]].every(([id, label]) => (this.noteLabels[kind].get(id) ?? label) === label);
-    if (!same("footnote") || !same("endnote")) this.revision += 1;
-    this.noteLabels = labels;
+    this.noteRefs = refs;
+    this.noteOf.clear();
+    for (const ref of refs) this.noteOf.set(`${ref.kind}|${ref.id}`, ref);
+    const endnotes = endnotesBySection(refs, this.sections, this.parts.settings.endnotes?.position === "sectEnd");
+    if (endnotes.length > 1 && JSON.stringify(endnotes) !== JSON.stringify(this.endnotes)) this.endnotesMoved = true;
     this.endnotes = endnotes;
+    return this.markNotes();
   }
 
-  // ---------------------------------------------------------------- scheduling
+  private markNotes(): { from: number; to: number } | null {
+    const { noteRefs: refs } = this;
+    const pages = new Map<string, number>();
+    if (this.notesByPage) this.pages.forEach((page, index) => page.notes.forEach(({ id, from }) => from || pages.set(id, index)));
+    const { labels, plain, byPage } = numberNotes(refs, this.sections, (id) => pages.get(id));
+    this.notesByPage = byPage;
+    const next = { footnote: new Map<string, string>(), endnote: new Map<string, string>() };
+    const wanted: Wanted[] = [];
+    const narrow = (label: string) => (/^\d+$/.test(label) ? "0".repeat(label.length) : label);
+    const wider: number[] = [];
+    refs.forEach(({ id, kind, pos }, index) => {
+      const label = labels[index];
+      const old = this.noteLabels[kind].get(id);
+      next[kind].set(id, label);
+      if (label !== plain[index]) wanted.push(markDecoration(pos, label));
+      // Pages already drawn may show a number that changed.
+      if (old !== undefined && old !== label) this.revision += 1;
+      if (narrow(label) !== narrow(old ?? plain[index])) wider.push(this.boxAt(pos));
+    });
+    this.noteLabels = next;
+    const { add, remove } = difference(this.set, wanted, 0, this.view.state.doc.content.size, "mark");
+    if (add.length || remove.length) this.dispatch(add, remove);
+    const blocks = [...new Set(wider)].filter((index) => index >= 0);
+    if (!blocks.length) return null;
+    for (const index of blocks) this.remeasure(index, index);
+    return { from: Math.min(...blocks), to: Math.max(...blocks) + 1 };
+  }
+
+  private noteInfo(kind: NoteKind, id: string) {
+    const doc = this.noteDoc(kind, id);
+    const ref = this.noteOf.get(`${kind}|${id}`);
+    return doc ? this.stories.note(kind, doc, id, this.noteLabels[kind].get(id) ?? "", Boolean(ref?.custom), this.noteWidth(ref)) : null;
+  }
+  private noteWidth(ref: NoteRef | undefined): number {
+    return (this.geometries[ref?.section ?? 0] ?? this.geometries[0]).contentWidth;
+  }
 
   private schedule(): void {
     if (this.scheduled || this.destroyed) return;
@@ -643,9 +731,11 @@ export class LayoutEngine {
       }
       this.unscale();
       if (this.full) this.restart();
+      this.slices = !sync;
       const change = this.sync();
       if (change) this.layoutFrom(change.from, change.to);
-      if (this.boxes.length < this.total) this.measureChunk(sync);
+      else if (this.waitingCuts) this.finishPages(this.waitingCuts.from, this.waitingCuts.to);
+      if (this.boxes.length < this.total && !this.waitingCuts) this.measureChunk(sync);
       this.rememberTable();
       this.unscaled = false;
       this.afterLayout();
@@ -686,12 +776,16 @@ export class LayoutEngine {
     this.full = false;
     this.dirty = null;
     this.relayPages = false;
+    this.waitingCuts = null;
     this.ratio = window.devicePixelRatio || 1;
     this.boxes = [];
     this.pages = [];
     this.tops = [];
     this.exclusions = [];
     this.endnotes = [];
+    this.noteRefs = [];
+    this.noteLabels = { footnote: new Map(), endnote: new Map() };
+    this.revision += 1;
     const remove = this.set.find(undefined, undefined, (spec) => spec.dl !== "static");
     this.collectSections();
     const add = this.uniform ? [] : this.insets();
@@ -777,7 +871,9 @@ export class LayoutEngine {
     }
     if (removed.length === 1 && added.length === 1 && !this.dirty && this.adoptTable(removed[0], added[0].node)) return null;
     if (!this.uniform) this.fixInsets(from, added);
+    if (removed.some((box) => this.exclusions.some(({ affected }) => affected.includes(box)))) this.closeLines(added);
     const fresh = this.measureRange(added, from, boxes[from - 1] ?? null);
+    if (removed.length === 1 && fresh.length === 1) this.measurer.inherit(fresh[0], removed[0]);
     const simple = removed.length === 1 && fresh.length === 1 && !this.dirty && this.sameLayout(removed[0], fresh[0]);
     if (simple && this.replaceInPlace(from, removed[0], fresh[0])) return null;
     for (const box of removed) box.index = -1;
@@ -786,11 +882,11 @@ export class LayoutEngine {
     const after = boxes[to];
     if (after) this.refreshLead(after);
     if (from > 0) this.refreshLead(boxes[from - 1]);
-    if (removed.concat(fresh).some((box) => box.notes.length || box.endnotes.length)) this.countNotes();
+    const marks = removed.concat(fresh).some((box) => box.notes.length || box.endnotes.length) ? this.countNotes() : null;
     const { dirty } = this;
     this.dirty = null;
     if (dirty) this.remeasure(Math.min(dirty.from, from), Math.max(dirty.to, to));
-    return { from: Math.max(0, from - 1), to };
+    return { from: Math.max(0, Math.min(from - 1, marks?.from ?? from)), to: Math.max(to, marks?.to ?? to) };
   }
 
   private fixInsets(index: number, added: FlatBlock[]): void {
@@ -822,7 +918,7 @@ export class LayoutEngine {
             row.cantSplit === other.cantSplit;
         });
     }
-    return a.kind === "text" && b.kind === "text" && a.node.attrs === b.node.attrs && a.uniform && b.uniform &&
+    return a.kind === "text" && b.kind === "text" && !a.plan && !a.frame && !b.frame && a.node.attrs === b.node.attrs && a.uniform && b.uniform &&
       Math.abs(a.fit - b.fit) < 0.01 && Math.abs(a.h - b.h) < 0.01 && Math.abs(a.lead - b.lead) < 0.01 &&
       a.before === b.before && a.after === b.after && !a.notes.length && !b.notes.length && !a.endnotes.length && !b.endnotes.length &&
       !a.anchors.length && !b.anchors.length && !a.forced.length && !b.forced.length;
@@ -896,7 +992,15 @@ export class LayoutEngine {
     const start = Math.max(0, from);
     if (end < start) return { from: start, to: start };
     const blocks = this.boxes.slice(start, end + 1);
+    const cuts = this.exclusions.length ? blocks.map((box) => this.cutBeside(box)) : [];
     const fresh = this.measureRange(blocks, start, this.boxes[start - 1] ?? null);
+    fresh.forEach((box, index) => {
+      const old = blocks[index];
+      const cut = cuts[index];
+      if (cut !== undefined && box.kind === "text" && box.split && old.kind === "text" && old.node === box.node) {
+        box.whole = { fit: old.split ? (old.whole?.fit ?? 0) : old.fit, cut };
+      }
+    });
     for (const box of blocks) box.index = -1;
     this.boxes.splice(start, blocks.length, ...fresh);
     if (this.boxes[end + 1]) this.refreshLead(this.boxes[end + 1]);
@@ -918,7 +1022,7 @@ export class LayoutEngine {
       return;
     }
     const measured = above && !gap
-      ? (el.getBoundingClientRect().top - above.getBoundingClientRect().bottom) / this.scale : undefined;
+      ? (flowTop(el, this.scale) - flowBottom(above, this.scale)) / this.scale : undefined;
     box.lead = measured === undefined || Math.abs(measured - own) < 0.1 ? this.measurer.leadFor(own, measured) : measured;
     box.fitLead = Math.abs(box.lead - own) < 0.1 ? own : Math.round(box.lead * 4) / 4;
   }
@@ -978,10 +1082,10 @@ export class LayoutEngine {
         // Blocks without an element cannot be laid out; do not wait for them.
         this.total = this.boxes.length;
       }
-      if (fresh.some((box) => box.notes.length || box.endnotes.length)) this.countNotes();
-      this.layoutFrom(Math.max(0, from - 1), this.boxes.length);
+      const marks = fresh.some((box) => box.notes.length || box.endnotes.length) ? this.countNotes() : null;
+      this.layoutFrom(Math.max(0, Math.min(from - 1, marks?.from ?? from)), this.boxes.length);
       size = 80;
-    } while (this.boxes.length < this.total && performance.now() - started < CHUNK_MS && !sync);
+    } while (this.boxes.length < this.total && performance.now() - started < CHUNK_MS && !sync && !this.waitingCuts);
     if (this.boxes.length >= this.total) this.reveal(Infinity);
   }
 
@@ -993,6 +1097,7 @@ export class LayoutEngine {
   private reveal(count: number): void {
     const { dom } = this.view;
     if (!dom.classList.contains("dl-pending")) return;
+    dom.classList.remove("dl-long");
     if (count === Infinity || count >= this.view.state.doc.childCount) {
       dom.classList.remove("dl-pending");
       this.pendingStyle.remove();
@@ -1011,10 +1116,10 @@ export class LayoutEngine {
       geometries: this.geometries,
       evenAndOdd: this.parts.settings.evenAndOddHeaders,
       storyHeight: (section, kind, variant) => this.storyHeight(section, kind, variant),
-      note: (id) => {
-        const doc = this.noteDoc("footnote", id);
-        return doc ? this.stories.note("footnote", doc, id, this.noteLabels.footnote.get(id) ?? "", this.geometries[0].contentWidth) : null;
-      },
+      note: (id) => this.noteInfo("footnote", id),
+      endnote: (id) => this.noteInfo("endnote", id),
+      sectionNotes: (section) => (section < this.sections.length - 1 ? (this.endnotes[section] ?? []) : []),
+      notesBeneath: (section) => beneathText(this.sections[section]),
       noteSeparator: this.boxes.some((box) => box.notes.length || box.endnotes.length) ? this.stories.noteSeparator() : 0,
       pageGap: this.options.pageGap ?? 24,
       snap: (value) => Math.round(value * 64 * ratio) / (64 * ratio),
@@ -1024,12 +1129,14 @@ export class LayoutEngine {
   private storyHeight(section: number, kind: StoryKind, variant: Variant): number {
     const id = resolveStory(this.sections, section, kind, variant);
     const story = id ? this.parts.stories[id] : undefined;
-    return id && story ? this.stories.get(story.doc, { kind, id }, this.geometries[section].contentWidth).height : 0;
+    return id && story ? this.stories.get(story.doc, { kind, id }, this.geometries[section].contentWidth, this.geometries[section]).height : 0;
   }
 
   /** Lays out again from the page before block `from`, until the pages repeat after block `to`. */
-  private layoutFrom(from: number, to: number): void {
+  private layoutFrom(from: number, until: number): void {
     const { boxes } = this;
+    const to = this.endnotesMoved ? boxes.length : until;
+    this.endnotesMoved = false;
     const env = this.env();
     const old = this.pages.filter((page) => !page.tail);
     for (const page of old) page.endnotes = null;
@@ -1073,17 +1180,41 @@ export class LayoutEngine {
       start = next;
     }
     const last = resumedAt < 0 ? pages.length - 1 : resumedAt - 1;
-    if (this.endnotes.length && boxes.length === this.total) {
-      const width = this.geometries[0].contentWidth;
-      placeEndnotes(pages, this.endnotes, (id) => {
-        const doc = this.noteDoc("endnote", id);
-        return doc ? this.stories.note("endnote", doc, id, this.noteLabels.endnote.get(id) ?? "", width) : null;
-      }, env.noteSeparator, boxes.at(-1)?.after ?? 0, env);
-    }
+    const ending = this.endnotes.at(-1) ?? [];
+    if (ending.length && boxes.length === this.total) placeEndnotes(pages, ending, env.endnote, env.noteSeparator, boxes.at(-1)?.after ?? 0, env);
     this.pages = pages;
     this.refreshTops(first);
+    this.finishPages(first, last);
+  }
+
+  /** Spacers, objects and numbers of pages just laid out. In slices when some paragraph is so long that the window would stop. */
+  private finishPages(from: number, to: number): void {
+    const { boxes, waitingCuts: before } = this;
+    const first = before ? Math.min(from, before.from) : from;
+    const last = before ? this.pages.length - 1 : to;
+    this.waitingCuts = null;
+    if (this.slices && !this.findCuts(first, last)) {
+      this.waitingCuts = { from: first, to: last };
+      return;
+    }
     this.applyBreaks(first, last);
-    if (boxes.some((box) => box.anchors.length)) this.placeObjects(first, last);
+    if (this.exclusions.length || boxes.some((box) => box.anchors.length || box.frame)) this.placeObjects(first, last);
+    if (this.notesByPage && !this.renumbering) this.renumber();
+  }
+
+  /** Numbers that start again in each page wait for the pages, and their width can move the text. */
+  private renumber(): void {
+    this.renumbering = true;
+    this.slices = false;
+    try {
+      for (let pass = 0; pass < 3; pass += 1) {
+        const range = this.markNotes();
+        if (!range) return;
+        this.layoutFrom(range.from, range.to);
+      }
+    } finally {
+      this.renumbering = false;
+    }
   }
 
   private lastPageBefore(index: number): number {
@@ -1140,13 +1271,36 @@ export class LayoutEngine {
       .map((decoration) => ({ pos: decoration.to, gap: specOf(decoration).lineGap!, manual: !specOf(decoration).key.startsWith("line|") }));
   }
 
-  private applyBreaks(first: number, last: number): void {
+  /** The pages with every piece of the blocks in them. */
+  private wholeBlocks(first: number, last: number): [from: number, to: number] {
     const { pages } = this;
     let from = first;
     let to = last;
     const continues = (page: PageLayout | undefined) => Boolean(page && (page.blank || page.start.text || page.start.row));
     while (from > 0 && continues(pages[from])) from -= 1;
     while (to + 1 < pages.length && continues(pages[to + 1])) to += 1;
+    return [from, to];
+  }
+
+  /** Reads where the pages start in the text, until the time is over. Nothing changes on screen, so what it found stays good. */
+  private findCuts(first: number, last: number): boolean {
+    const [from, to] = this.wholeBlocks(first, last);
+    let end = 0;
+    for (let index = from; index <= to; index += 1) {
+      for (const { at, box, line } of this.pages[index].breaks) {
+        if (at !== "line" || box.kind !== "text") continue;
+        if (end && performance.now() > end) return false;
+        box.lineStart(line!);
+        // The first one also lays out the paragraph.
+        end ||= performance.now() + CUTS_MS;
+      }
+    }
+    return true;
+  }
+
+  private applyBreaks(first: number, last: number): void {
+    const { pages } = this;
+    const [from, to] = this.wholeBlocks(first, last);
     const wanted: Wanted[] = [];
     let start = Infinity;
     let end = 0;
@@ -1165,6 +1319,7 @@ export class LayoutEngine {
         else {
           pieces.set(placed.box, [piece]);
           columnDecoration(placed.box, placed.x + shift, wanted);
+          this.fitColumn(placed, page, wanted);
         }
       }
       for (const brk of page.breaks) breaks.push({ brk, page: index });
@@ -1180,7 +1335,7 @@ export class LayoutEngine {
       }
       const base = pages[pieces.get(brk.box)?.[0].page ?? page].placed.find((placed) => placed.box === brk.box)?.x ?? 0;
       const own = brk.at === "block" ? brk : { ...brk, shift: { dx: brk.shift.dx - base, dy: brk.shift.dy } };
-      breakDecorations(own, wanted, until);
+      breakDecorations(own, wanted, until, own.at === "line" ? this.overhang(own, pages[page - own.pagesBack]) : 0);
     });
     for (const [box, list] of pieces) {
       if (list.length < 2 || (box.kind === "text" ? !box.painted : box.kind !== "table")) continue;
@@ -1198,6 +1353,39 @@ export class LayoutEngine {
       remove = remove.filter(away);
     }
     if (add.length || remove.length) this.dispatch(add, remove);
+  }
+
+  /** Line where a block is cut by the end of a page that an object beside it reaches. */
+  private cutBeside(box: Box): number | undefined {
+    if (box.kind !== "text") return undefined;
+    for (const page of this.pagesOf(box.index)) {
+      const brk = this.pages[page].breaks.find((item) => item.box === box && item.at === "line" && item.forced === undefined);
+      if (brk) return this.overhang(brk, this.pages[page - brk.pagesBack]) > 0 ? brk.line : undefined;
+    }
+    return undefined;
+  }
+
+  /** How far an object beside a paragraph goes below its last line in the page. */
+  private overhang({ box, oldBottom }: Break, page: PageLayout | undefined): number {
+    let most = 0;
+    for (const { side, host, below } of this.exclusions) {
+      if (side === "both") continue;
+      const now = page?.placed.find((item) => item.box.pos === host.box.pos);
+      if (now && now.box.index <= box.index) most = Math.max(most, now.y + below - oldBottom);
+    }
+    return most;
+  }
+
+  /** Holds a paragraph to its column, where columns differ. */
+  private fitColumn({ box, y }: PlacedBox, page: PageLayout, wanted: Wanted[]): void {
+    if (box.kind !== "text" || !box.plan) return;
+    const region = page.regions.findLast((item) => item.columns.unequal && item.top <= y + 0.5);
+    const { flow, lines, widths } = box.plan;
+    if (!region || !widths.length) return;
+    const width = Math.max(...widths);
+    if (region.columns.width - width > 0.05) wanted.push(narrowDecoration(box, region.columns.width - width));
+    const el = flow && widths.some((item) => width - item > 0.5) ? this.elementOf(box) : null;
+    if (el) flowDecorations(flow!, lines, { base: box.pos + 1, width: width - flow!.insets, ...textCss(el), kind: "gap" }, wanted);
   }
 
   private bands(box: Box, pieces: { page: number; y: number; bottom: number }[]): [number, number][] | null {
@@ -1232,6 +1420,7 @@ export class LayoutEngine {
     for (let pass = 0; pass < MAX_PASSES; pass += 1) {
       const changed = this.placeOnce(from, to);
       if (!changed || pass === MAX_PASSES - 1) return;
+      if (changed.moved) this.closeLines(this.boxes.slice(changed.from, changed.to + 1));
       const range = this.remeasure(changed.from, changed.to);
       const before = this.pages.length;
       this.layoutPagesOnly(range.from, range.to);
@@ -1240,8 +1429,17 @@ export class LayoutEngine {
     }
   }
 
+  /** Takes away the spaces inside paragraphs: they are where lines ended before the text beside an object changed. */
+  private closeLines(blocks: readonly { pos: number; node: PmNode }[]): void {
+    const stale = blocks.flatMap(({ pos, node }) => (node.isTextblock
+      ? this.set.find(pos, pos + node.nodeSize, (spec) => (spec as LayoutSpec).key?.startsWith("line|")).filter((item) => item.from > pos && item.to < pos + node.nodeSize)
+      : []));
+    if (stale.length) this.dispatch([], stale);
+  }
+
   private layoutPagesOnly(from: number, to: number): void {
     const anchored = this.placeObjects;
+    this.slices = false;
     // Objects are placed by the loop that called us.
     this.placeObjects = () => {};
     try {
@@ -1251,9 +1449,12 @@ export class LayoutEngine {
     }
   }
 
-  private placeOnce(from: number, to: number): { from: number; to: number } | null {
+  private placeOnce(from: number, to: number): { from: number; to: number; moved: boolean } | null {
+    this.measurer.leaveNatural();
     const anchors: Wanted[] = [];
     const found: (Exclusion & { id: string })[] = [];
+    /** Objects with text at both sides, and the float to use when that cannot be. */
+    const both: { exclusion: Exclusion & { id: string }; page: PageLayout; other: () => Exclusion | null; width: number; outline?: [number, number][] }[] = [];
     let start = Infinity;
     let end = 0;
     const origin = this.view.dom.getBoundingClientRect();
@@ -1264,48 +1465,65 @@ export class LayoutEngine {
         const { box } = placed;
         start = Math.min(start, box.pos);
         end = Math.max(end, box.pos + box.node.nodeSize);
+        if (box.frame) this.placeFrame(page, placed, anchors, found);
         if (!box.anchors.length) continue;
         if (this.pagesOf(box.index)[0] !== index) continue;
         for (const rel of box.anchors) {
           const pos = box.pos + rel;
           const node = this.view.state.doc.nodeAt(pos);
           const dom = this.view.nodeDOM(pos);
-          if (!node || !(dom instanceof HTMLElement)) continue;
-          const anchor = node.attrs.anchor as AnchorAttrs;
+          const floating = node && floatingOf(node);
+          if (!floating || !(dom instanceof HTMLElement)) continue;
+          const { anchor } = floating;
           const host = dom.closest("p") ?? dom.parentElement!;
           const rect = host.getBoundingClientRect();
           const hostLeft = (rect.left - origin.left) / zoom;
           const hostTop = (rect.top - origin.top) / zoom;
-          const size = { width: Number(node.attrs.width) * PX_PER_EMU, height: Number(node.attrs.height) * PX_PER_EMU };
-          const column = columnArea(page.geometry, placed.x);
+          const column = columnArea(page, placed);
           const top = this.tops[index];
           const paragraph = { left: hostLeft - page.x, top: hostTop - top };
           const cell = dom.closest("td");
-          const area = objectArea(anchor, size, page, cell ? { left: paragraph.left, width: rect.width / zoom } : column, paragraph);
-          const style = `--dl-ax:${fix(area.left + page.x - hostLeft)}px;--dl-ay:${fix(area.top + top - hostTop)}px`;
+          const area = objectArea(anchor, floating, page, cell ? { left: paragraph.left, width: rect.width / zoom } : column, paragraph);
+          const style = `--dl-ax:${fix(area.left + page.x - hostLeft)}px;--dl-ay:${fix(area.top + top - hostTop)}px` +
+            (node.type.name === "rawInline" ? `;width:${fix(floating.width)}px;height:${fix(floating.height)}px;max-width:none` : "");
           const key = `anchor|${style}`;
           anchors.push({
             from: pos, to: pos + node.nodeSize, key,
             make: () => Decoration.node(pos, pos + node.nodeSize, { style }, { dl: "anchor", key } satisfies LayoutSpec),
           });
           if (cell) continue;
-          const blocks = page.placed.filter((item) => item.x === placed.x);
-          const exclusion = exclusionFor(anchor, area, column, blocks, (host) => this.floatTop(host, page));
-          if (exclusion) found.push({ ...exclusion, id: `${pos}|${exclusion.host.box.pos}|${exclusion.key}` });
+          const blocks = page.placed.filter((item) => item.x === placed.x && !item.box.frame);
+          const exclude = (side?: ReturnType<typeof wrapSide>) => exclusionFor(anchor, area, column, blocks, (host) => this.floatTop(host, page), side);
+          const exclusion = exclude(wrapSide(node));
+          if (exclusion?.side === "both") {
+            const outline = /^(?:tight|through)$/.test(anchor.wrap) ? wrapOutline(node) : null;
+            both.push({
+              exclusion: { ...exclusion, id: "" }, page, other: () => exclude(), width: column.width,
+              outline: outline?.map(([x, y]) => [area.left - column.left + x * floating.width, area.top + y * floating.height]),
+            });
+          }
+          else if (exclusion) found.push({ ...exclusion, id: `${pos}|${exclusion.host.box.pos}|${exclusion.key}` });
         }
       }
     }
     if (start === Infinity) return null;
+    const wraps: Wanted[] = [];
+    for (const [index, { exclusion, page, other, width, outline }] of both.entries()) {
+      const shared = (item: Exclusion) => item.affected.some((box) => exclusion.affected.includes(box));
+      const alone = !found.some(shared) && !both.some((item, at) => at !== index && shared(item.exclusion));
+      const wrap = alone ? this.wrapBoth(exclusion, page, width, outline) : null;
+      const used = wrap ? exclusion : other();
+      if (wrap) wraps.push(...wrap);
+      if (used) found.push({ ...used, id: used.key });
+    }
     const inRange = (exclusion: Exclusion) => exclusion.host.box.index < 0 || (exclusion.host.box.pos >= start && exclusion.host.box.pos < end);
     const old = this.exclusions.filter(inRange);
-    const oldIds = new Set(old.map((exclusion) => `${exclusion.host.box.index}|${exclusion.key}`));
-    const newIds = new Set(found.map((exclusion) => `${exclusion.host.box.index}|${exclusion.key}`));
-    const changed = [
-      ...old.filter((exclusion) => !newIds.has(`${exclusion.host.box.index}|${exclusion.key}`)),
-      ...found.filter((exclusion) => !oldIds.has(`${exclusion.host.box.index}|${exclusion.key}`)),
-    ];
+    const id = (exclusion: Exclusion) => `${exclusion.host.box.pos}|${exclusion.key}`;
+    const oldIds = new Set(old.map(id));
+    const newIds = new Set(found.map(id));
+    const changed = [...old.filter((exclusion) => !newIds.has(id(exclusion))), ...found.filter((exclusion) => !oldIds.has(id(exclusion)))];
     this.exclusions = [...this.exclusions.filter((exclusion) => !inRange(exclusion)), ...found];
-    const widgets: Wanted[] = found.map((exclusion) => {
+    const widgets: Wanted[] = found.filter((exclusion) => exclusion.side !== "both").map((exclusion) => {
       const { pos } = exclusion.host.box;
       const key = `exclusion|${exclusion.key}`;
       return {
@@ -1315,13 +1533,114 @@ export class LayoutEngine {
     });
     const a = difference(this.set, anchors, start, end, "anchor");
     const b = difference(this.set, widgets, start, end, "exclusion");
-    const add = [...a.add, ...b.add];
-    const remove = [...a.remove, ...b.remove];
+    const c = difference(this.set, wraps, start, end, "wrap");
+    const add = [...a.add, ...b.add, ...c.add];
+    const remove = [...a.remove, ...b.remove, ...c.remove];
     if (add.length || remove.length) this.dispatch(add, remove);
-    if (!changed.length && !b.add.length && !b.remove.length) return null;
-    const indexes = [...changed.flatMap((exclusion) => exclusion.affected.map((box) => box.index)), ...found.flatMap((e) => e.affected.map((box) => box.index))]
+    // A block just edited is not the one the object was next to before.
+    const touched = [...b.add, ...b.remove, ...c.add, ...c.remove].map((decoration) => this.boxAt(decoration.from));
+    // Beside an object, a cut changes how much text goes in the lines after it.
+    const recut = found.filter((exclusion) => exclusion.side !== "both").flatMap((exclusion) => exclusion.affected.filter((box) =>
+      box.index >= 0 && box.kind === "text" && box.split !== (this.cutBeside(box) !== undefined) && (!box.split || this.pagesOf(box.index).length < 2)));
+    if (!changed.length && !b.add.length && !b.remove.length && !c.add.length && !c.remove.length && !recut.length) return null;
+    const indexes = [...[...changed, ...found].flatMap((exclusion) => exclusion.affected.map((box) => box.index)), ...touched, ...recut.map((box) => box.index)]
       .filter((index) => index >= 0);
-    return indexes.length ? { from: Math.min(...indexes), to: Math.max(...indexes) } : null;
+    return indexes.length ? { from: Math.min(...indexes), to: Math.max(...indexes), moved: changed.length > 0 } : null;
+  }
+
+  /** Lines at both sides of an object. Null when some block beside it has none that can be worked out. */
+  private wrapBoth({ affected, taken }: Exclusion, page: PageLayout, width: number, outline?: [number, number][]): Wanted[] | null {
+    const wanted: Wanted[] = [];
+    const x = (outline ?? []).map((point) => point[0]);
+    /** Distances to the text, kept along the outline. */
+    const before = outline ? Math.min(...x) - taken!.left : 0;
+    const after = outline ? taken!.right - Math.max(...x) : 0;
+    const takenAt = (top: number, bottom: number) => {
+      if (bottom <= taken!.top + 0.01 || top >= taken!.bottom - 0.01) return null;
+      const span = outline ? outlineSpan(outline, top, bottom) : taken!;
+      return span && { left: span.left - before, right: span.right + after };
+    };
+    /** What the blocks above have grown. */
+    let moved = 0;
+    for (const box of affected) {
+      const placed = page.placed.find((item) => item.box === box)!;
+      const top = placed.y + moved;
+      if (top >= taken!.bottom) break;
+      const el = this.elementOf(box);
+      if (box.kind !== "text" || !box.uniform || box.plan || !el) return null;
+      if (!box.node.content.size) continue;
+      const css = textCss(el);
+      const flow = this.measurer.flowOf(box.node, box.pos, el);
+      if (!flow) return null;
+      const resumed = page.start.box === box ? (page.start.text?.line ?? 0) : 0;
+      const first = top + (resumed ? 0 : box.padTop) - resumed * box.line;
+      const room = width - flow.insets;
+      const inset = this.contentLeft(el);
+      const beside = (line: number) => (line < resumed ? null : takenAt(first + line * box.line, first + (line + 1) * box.line));
+      const lines = flow.lines((line) => {
+        const span = beside(line);
+        return slotsAround(room, span ? [{ left: span.left - inset, right: span.right - inset }] : [], MIN_STRIP);
+      });
+      if (!lines) return null;
+      moved += (lines.length - Math.round((box.fit - box.padTop) / box.line)) * box.line;
+      if (lines.some((_, line) => beside(line))) flowDecorations(flow, lines, { base: box.pos + 1, width: room, ...css, kind: "wrap" }, wanted);
+    }
+    return wanted;
+  }
+
+  /** From the left of the column to the text of a paragraph. */
+  private contentLeft(el: HTMLElement): number {
+    const style = getComputedStyle(el);
+    return px(style.marginLeft) + px(style.borderLeftWidth) + px(style.paddingLeft);
+  }
+
+  /** A frame of one or more paragraphs, seen from the first one. */
+  private placeFrame(page: PageLayout, placed: PlacedBox, anchors: Wanted[], found: (Exclusion & { id: string })[]): void {
+    const frame = placed.box.frame!;
+    const at = page.placed.indexOf(placed);
+    const { key } = frame;
+    if (!frame.dropLines && page.placed[at - 1]?.box.frame?.key === key) return;
+    const parts: { box: Box; el: HTMLElement; y: number }[] = [];
+    let next = at;
+    let height = 0;
+    let width = 0;
+    for (; page.placed[next]?.box.frame?.key === key && (next === at || !frame.dropLines); next += 1) {
+      const { box } = page.placed[next];
+      const el = this.elementOf(box);
+      if (!el) return;
+      parts.push({ box, el, y: height });
+      width = Math.max(width, el.getBoundingClientRect().width / this.scale);
+      height += el.scrollHeight;
+    }
+    const column = columnArea(page, placed);
+    const paragraph = { left: column.left, top: placed.y };
+    let area = objectArea(frame.anchor, { width, height: Math.max(height, (frame.height ?? 0) * PX_PER_TWIP) }, page, column, paragraph);
+    let shift = 0;
+    const follower = page.placed[next];
+    if (frame.dropLines) {
+      // The letter stands on the line it reaches down to.
+      const text = follower?.box.kind === "text" ? this.elementOf(follower.box) : null;
+      const line = text ? Number.parseFloat(getComputedStyle(text).lineHeight) : 0;
+      const letter = firstBaseline(parts[0].el);
+      const words = text && firstBaseline(text);
+      if (line && letter && words) {
+        const wanted = follower.y + (words.y - text.getBoundingClientRect().top) + (frame.dropLines - 1) * line;
+        const now = placed.y + letter.y - parts[0].el.getBoundingClientRect().top;
+        shift = wanted - now;
+        area = { ...area, top: follower.y, bottom: follower.y + frame.dropLines * line - 1 };
+      }
+      if (frame.anchor.wrap === "none") area = { ...area, left: area.left - width, right: area.left };
+    }
+    for (const { box, y } of parts) {
+      const style = `--dl-ax:${fix(area.left - column.left)}px;--dl-ay:${fix(frame.dropLines ? shift : area.top + y - placed.y)}px` +
+        (frame.width ? `;--dl-fw:${fix(frame.width * PX_PER_TWIP)}px` : "");
+      const id = `anchor|${style}`;
+      const end = box.pos + box.node.nodeSize;
+      anchors.push({ from: box.pos, to: end, key: id, make: () => Decoration.node(box.pos, end, { style }, { dl: "anchor", key: id } satisfies LayoutSpec) });
+    }
+    const blocks = page.placed.filter((item) => item.x === placed.x && !item.box.frame);
+    const exclusion = exclusionFor(frame.anchor, area, column, blocks, (host) => this.floatTop(host, page));
+    if (exclusion) found.push({ ...exclusion, id: `${placed.box.pos}|${exclusion.host.box.pos}|${exclusion.key}` });
   }
 
   /** Where a float before a block starts, in its page: right after the margin of the block above. */
@@ -1336,14 +1655,14 @@ export class LayoutEngine {
 
   private rootClass(): string {
     const names = [...this.view.dom.classList].filter((name) =>
-      !/^(?:ProseMirror|ProseMirror-focused|dl-pending|dl-natural|dl-far|resize-cursor)$/.test(name));
+      !/^(?:ProseMirror|ProseMirror-focused|dl-pending|dl-long|dl-natural|dl-far|resize-cursor)$/.test(name));
     return names.join(" ");
   }
 
   private renderSpaces(): void {
     const scope = this.rootClass().split(" ").find((name) => name.startsWith("dl-scope-")) ?? "ProseMirror";
     if (!this.spaceStyle.isConnected) document.head.append(this.spaceStyle);
-    this.spaceStyle.textContent = spaceCss(this.parts, scope);
+    this.spaceStyle.textContent = spaceCss(this.parts, scope, measureSpace) + tableCss(this.parts, scope, window.devicePixelRatio || 1);
   }
 
   private attachHost(): HTMLElement {
@@ -1351,6 +1670,15 @@ export class LayoutEngine {
     if (this.host.parentElement !== stage) stage.append(this.host);
     this.host.style.width = `${Math.max(this.stageWidth, 100)}px`;
     return this.host;
+  }
+
+  /** Text drawn here looks as in the document. */
+  private copyHost(): HTMLElement {
+    const host = this.attachHost();
+    let room = host.querySelector<HTMLElement>(":scope > .dl-copies");
+    if (!room) host.append((room = document.createElement("div")));
+    room.className = `${this.rootClass()} dl-copies`;
+    return room;
   }
 
   private applyWebOrPages(): void {
@@ -1508,6 +1836,7 @@ export class LayoutEngine {
       scale: this.zoom,
       element: (box) => this.elementOf(box),
       overlay: (page, index) => this.chrome.draw(page, index, this.zoom),
+      behind: (overlay) => this.chrome.behind(overlay),
     });
   }
 
@@ -1522,7 +1851,7 @@ export class LayoutEngine {
       page.placed.map((placed) => [placed.box.index, Math.round(placed.x), Math.round(placed.y * 4) / 4]),
       page.breaks.map((brk) => [brk.at, brk.line, brk.row, Math.round(brk.gap * 4) / 4]),
       page.notes.map((slice) => [slice.id, slice.from, slice.to]),
-      page.endnotes?.slices.map((slice) => [slice.id, slice.from, slice.to, Math.round(slice.y * 4) / 4]) ?? null,
+      endnotesOf(page).flatMap(({ slices }) => slices.map((slice) => [slice.id, slice.from, slice.to, Math.round(slice.y * 4) / 4])),
     ]));
     return signature;
   }
@@ -1538,7 +1867,7 @@ export class LayoutEngine {
         seen.add(placed.box);
         const el = this.elementOf(placed.box);
         if (!el) continue;
-        const off = Math.abs(this.toStage(el.getBoundingClientRect().top) - this.tops[index] - placed.y);
+        const off = Math.abs(this.toStage(flowTop(el, this.scale)) - this.tops[index] - placed.y);
         if (off > worst) {
           worst = off;
           at = placed.box.index;
@@ -1547,6 +1876,13 @@ export class LayoutEngine {
     });
     return { worst, at };
   }
+}
+
+const px = (value: string) => Number.parseFloat(value) || 0;
+
+function textCss(el: HTMLElement): FlowStyle {
+  const { textAlign, wordSpacing } = getComputedStyle(el);
+  return { align: textAlign, space: px(wordSpacing) };
 }
 
 const fix = (value: number) => Math.round(value * 100) / 100;

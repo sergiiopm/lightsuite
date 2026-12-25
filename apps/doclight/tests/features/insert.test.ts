@@ -1,8 +1,8 @@
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { createParts, createStatePlugins, doclightSchema, insertCaption, type Command } from "@/editor/core";
+import { createListLevels, createParts, createStatePlugins, doclightSchema, findToc, insertCaption, type Command } from "@/editor/core";
 import { formatDate } from "@/features/insert/dates";
-import { fieldText, parseField } from "@/features/insert/fields";
+import { fieldText, isTocLocked, numberAt, parseField, refresh, relative, tocCommand } from "@/features/insert/fields";
 import { getTargets, insertReference } from "@/features/insert/references";
 import { doc, p } from "../layout/harness/content";
 import type { NodeJson } from "@/model/document";
@@ -61,5 +61,51 @@ describe("references", () => {
     const counts = new Map<string, number>();
     const next = (instr: string) => fieldText(state, { instr, pos: 1 }, () => null, counts);
     expect([next("SEQ A"), next("SEQ A \\* ROMAN"), next("SEQ A \\c"), next("SEQ A \\r 9"), next("SEQ A"), next("SEQ B")]).toEqual(["1", "II", "2", "9", "10", "1"]);
+  });
+});
+
+describe("what Word does", () => {
+  it("says before and after with its words", () => {
+    expect([relative(9, 1, "es-ES"), relative(1, 9, "es"), relative(9, 1, "en"), relative(1, 9, "en-US")]).toEqual(["más atrás", "más adelante", "above", "below"]);
+  });
+  it.each([["%1.", "1"], ["%1)", "1)"], ["(%1)", "(1)"], ["%1.%1.", "1.1"]])("a number like %s is referred to as %s", (format, number) => {
+    const levels = createListLevels("decimal").map((level, index) => (index ? level : { ...level, text: format }));
+    const parts = createParts({ numbering: { lists: { 1: { abstractId: "0", levels } } } });
+    const state = EditorState.create({ doc: doclightSchema().nodeFromJSON(doc(p("uno", { numbering: { numId: "1", level: 0 } }))), plugins: createStatePlugins(parts) });
+    expect(numberAt(state, 1)).toBe(number);
+  });
+
+  const begin = (lock: string, code = "") => `<w:r><w:fldChar w:fldCharType="begin"${lock}/></w:r><w:r><w:instrText xml:space="preserve">${code}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
+  const field = (instr: string, raw: string | null = null): NodeJson => ({ type: "field", attrs: { kind: "other", instr, raw }, content: [{ type: "text", text: "viejo" }] });
+  it("leaves locked fields as they are, and counts them", () => {
+    const state = open(doc(p([
+      field("SEQ A", begin(' w:fldLock="true"')), field("SEQ A", begin(' w:fldLock="0"')), field("SEQ A", '<w:fldSimple w:instr="SEQ A" w:fldLock="1"/>'), field("SEQ A"),
+      // The lock of a field inside the code is not the one of the field.
+      field("SEQ A", begin("") + begin(' w:fldLock="1"')),
+    ])));
+    const texts: string[] = [];
+    apply(state, refresh(() => null)).doc.descendants((node) => { if (node.type.name === "field") texts.push(node.textContent); });
+    expect(texts).toEqual(["viejo", "2", "viejo", "4", "5"]);
+  });
+
+  /** As Word writes it without a content control: the field starts in one paragraph and ends in another. */
+  const contents = (lock = "") => open(doc(
+    p("Índice"),
+    p([{ type: "rawInline", attrs: { label: "fieldStart", text: "", xml: begin(lock, ' TOC \\o "1-2" \\h ') } }, { type: "text", text: "Antiguo" }, field("PAGEREF _Toc1 \\h")]),
+    p([{ type: "rawInline", attrs: { label: "fieldEnd", text: "", xml: '<w:r><w:fldChar w:fldCharType="end"/></w:r>' } }]),
+    p([{ type: "bookmarkStart", attrs: { id: "0", name: "_Toc1" } }, { type: "text", text: "Uno" }, { type: "bookmarkEnd", attrs: { id: "0" } }], { styleId: "Heading1" }), p("Dos", { styleId: "Heading2" }), p("Texto"),
+  ));
+  it("updates a table of contents that has no content control", () => {
+    const state = apply(contents(), tocCommand({ levels: 1 }, () => "4"));
+    const blocks = state.doc.content.content.map((node) => node.textContent);
+    expect(blocks).toEqual(["Índice", "Uno\t4", "Uno", "Dos", "Texto"]);
+    expect(findToc(state.doc)!.node.attrs.instr).toBe('TOC \\o "1-1" \\h');
+    expect(JSON.stringify(state.doc)).not.toContain("fieldStart");
+  });
+  it("knows a locked table of contents and keeps its pages", () => {
+    const state = contents(' w:fldLock="1"');
+    expect([isTocLocked(findToc(state.doc)), isTocLocked(findToc(contents().doc)), isTocLocked(null)]).toEqual([true, false, false]);
+    expect(refresh(() => "9")(state)).toBe(false);
+    expect(refresh(() => "9")(contents())).toBe(true);
   });
 });

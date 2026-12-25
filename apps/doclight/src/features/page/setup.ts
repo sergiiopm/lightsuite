@@ -40,11 +40,18 @@ export function turn(page: Section["page"], margins: Section["margins"]): Pick<S
   };
 }
 
+/** Another number of columns, or another space, makes them all the same. Without a change they keep their widths. */
+function mergeColumns(old: Section["columns"], patch: Partial<Section["columns"]>): Section["columns"] {
+  const next = { ...old, ...patch };
+  if (next.count !== old.count || next.space !== old.space) delete next.widths;
+  return next;
+}
+
 export function mergeSection(section: Section, patch: PagePatch): Section {
   const { margins, columns, link, evenAndOdd: _even, pageNumbers, ...rest } = patch;
   return {
     ...section, ...rest, dirty: true,
-    ...(margins && { margins: { ...section.margins, ...margins } }), ...(columns && { columns: { ...section.columns, ...columns } }),
+    ...(margins && { margins: { ...section.margins, ...margins } }), ...(columns && { columns: mergeColumns(section.columns, columns) }),
     ...(pageNumbers !== undefined && { pageNumbers: pageNumbers ?? undefined }), ...(link && { headers: {}, footers: {} }),
   };
 }

@@ -8,6 +8,9 @@ import {
 import type { Border, CellMargins, TableBorders, TableRegion } from "@/model/document";
 import { partsAfter } from "../parts";
 import type { TableAttrs, TableCellAttrs, TableRowAttrs } from "../schema/shapes";
+import { DELETED_ROWS, type DeletedRows } from "../track/rewrite";
+import { settleProperties } from "../track/properties";
+import { BREAKS_LOCK, lockOfCell, sharedControls, unlessLocked } from "./locks";
 import { cursorNear, currentParagraph, ensureStyle, setAttrs } from "./util";
 import { twipsToPx } from "../units";
 
@@ -60,20 +63,20 @@ export function insertTable({ rows, cols, styleId = "TableGrid", headerRow = fal
   };
 }
 
-const inTable = (command: (state: EditorState, tr: Transaction, rect: TableRect) => boolean): Command => (state, dispatch) => {
+const inTable = (command: (state: EditorState, tr: Transaction, rect: TableRect) => boolean): Command => unlessLocked((state, dispatch) => {
   if (!isInTable(state)) return false;
   const { tr } = state;
   if (!command(state, tr, selectedRect(state))) return false;
   dispatch?.(tr);
   return true;
-};
+});
 
-/** A new cell looks like the one it is copied from. */
+/** A new cell looks like the one it is copied from, without its pending changes. */
 function emptyCopy(cell: PmNode, attrs: Partial<TableCellAttrs> = {}): PmNode {
   const first = cell.firstChild;
   const source = first?.type.name === "paragraph" ? first.attrs : {};
   const paragraph = cell.type.schema.nodes.paragraph.create({ ...source, sectionId: null, change: null });
-  return cell.type.create({ ...cell.attrs, ...attrs }, paragraph);
+  return cell.type.create({ ...settleProperties(cell, true), lock: null, controls: null, ...attrs }, paragraph);
 }
 
 const setGrid = (tr: Transaction, rect: TableRect, grid: number[]) =>
@@ -123,8 +126,10 @@ export function addRow(side: "before" | "after"): Command {
     }
     if (!cells.length) return false;
     const source = table.child(model);
-    const attrs = source.attrs as TableRowAttrs;
-    tr.insert(tr.mapping.map(rowPos), source.type.create({ ...attrs, header: row === 0 ? attrs.header : null, change: null }, cells));
+    const attrs = settleProperties(source, true) as TableRowAttrs;
+    const { breaks, ...around } = sharedControls(table.maybeChild(row - 1), table.maybeChild(row));
+    if (breaks) tr.setMeta(BREAKS_LOCK, true);
+    tr.insert(tr.mapping.map(rowPos), source.type.create({ ...attrs, ...around, header: row === 0 ? attrs.header : null, change: null }, cells));
     return true;
   });
 }
@@ -149,7 +154,10 @@ export function addColumn(side: "before" | "after"): Command {
         const pos = map.map[row * map.width + model];
         const cell = table.nodeAt(pos)!;
         const at = map.positionAt(row, col, table);
-        tr.insert(tr.mapping.map(tableStart + at), emptyCopy(cell, { colspan: 1, colwidth: null, width }));
+        const $at = tr.doc.resolve(tr.mapping.map(tableStart + at));
+        const { breaks, ...around } = sharedControls($at.nodeBefore, $at.nodeAfter);
+        if (breaks) tr.setMeta(BREAKS_LOCK, true);
+        tr.insert($at.pos, emptyCopy(cell, { ...around, colspan: 1, colwidth: null, width }));
         row += cell.attrs.rowspan - 1;
       }
     }
@@ -180,13 +188,16 @@ export function applyWidths(tr: Transaction, tablePos: number, widths: number[])
   });
 }
 
-export const deleteRow: Command = (state, dispatch) => {
+export const deleteRow: Command = unlessLocked((state, dispatch) => {
   if (!isInTable(state)) return false;
   const rect = selectedRect(state);
-  return rect.top === 0 && rect.bottom === rect.map.height ? deleteTable(state, dispatch) : pmDeleteRow(state, dispatch);
-};
+  return rect.top === 0 && rect.bottom === rect.map.height ? deleteTable(state, dispatch) : pmDeleteRow(state, dispatch && ((tr) => {
+    const { tableStart, top, bottom } = rect;
+    dispatch(tr.setMeta(DELETED_ROWS, { tableStart, top, bottom } satisfies DeletedRows));
+  }));
+});
 
-export const deleteColumn: Command = (state, dispatch) => {
+export const deleteColumn: Command = unlessLocked((state, dispatch) => {
   if (!isInTable(state)) return false;
   const rect = selectedRect(state);
   if (rect.left === 0 && rect.right === rect.map.width) return deleteTable(state, dispatch);
@@ -195,10 +206,10 @@ export const deleteColumn: Command = (state, dispatch) => {
     setGrid(tr, rect, [...widths.slice(0, rect.left), ...widths.slice(rect.right)]);
     dispatch(tr);
   }));
-};
+});
 
 /** Unlike the library's, this keeps a paragraph where the table was the only content. */
-export const deleteTable: Command = (state, dispatch) => {
+export const deleteTable: Command = unlessLocked((state, dispatch) => {
   if (!isInTable(state)) return false;
   if (dispatch) {
     const { table, tableStart } = selectedRect(state);
@@ -210,26 +221,42 @@ export const deleteTable: Command = (state, dispatch) => {
     dispatch(cursorNear(tr, from).scrollIntoView());
   }
   return true;
-};
+});
 
-export const mergeCells: Command = (state, dispatch) => {
+/** Cells that cannot be merged or split: the content of one would move, or the one with the lock would go. */
+const hasLocks = ({ map, table, ...rect }: TableRect) =>
+  map.cellsInRect(rect).some((pos) => lockOfCell(table.nodeAt(pos)!)) ||
+  Array.from({ length: rect.bottom - rect.top }, (_, index) => table.child(rect.top + index)).some((row) => lockOfCell(row)?.content);
+
+export const mergeCells: Command = unlessLocked((state, dispatch) => {
   if (!(state.selection instanceof CellSelection)) return false;
   const rect = selectedRect(state);
   const width = columnWidths(rect.table).slice(rect.left, rect.right).reduce((sum, value) => sum + value, 0);
   return pmMerge(state, dispatch && ((tr) => {
     setAttrs(tr, tr.selection.ranges[0].$from.before(), { width, colwidth: null });
-    dispatch(tr);
+    dispatch(hasLocks(rect) ? tr.setMeta(BREAKS_LOCK, true) : tr);
   }));
-};
+});
 
-export const splitCell: Command = (state, dispatch) => {
+export const splitCell: Command = unlessLocked((state, dispatch) => {
   if (!isInTable(state)) return false;
   const rect = selectedRect(state);
   return pmSplit(state, dispatch && ((tr) => {
     applyWidths(tr, rect.tableStart - 1, columnWidths(rect.table));
-    dispatch(tr);
+    // The new cells are written like the one they come from.
+    const origin = rect.table.nodeAt(rect.map.map[rect.top * rect.map.width + rect.left])!.firstChild;
+    const table = tr.doc.nodeAt(rect.tableStart - 1)!;
+    const cells = TableMap.get(table).cellsInRect(rect).slice(1);
+    for (const pos of cells) setAttrs(tr, rect.tableStart + pos, settleProperties(table.nodeAt(pos)!, true));
+    for (const pos of origin?.type.name === "paragraph" ? cells : []) {
+      const paragraph = table.nodeAt(pos)!.firstChild!;
+      if (table.nodeAt(pos)!.childCount === 1 && paragraph.content.size === 0) {
+        setAttrs(tr, rect.tableStart + pos + 1, { ...origin!.attrs, sectionId: null, change: null });
+      }
+    }
+    dispatch(hasLocks(rect) ? tr.setMeta(BREAKS_LOCK, true) : tr);
   }));
-};
+});
 
 export function setTable(patch: Partial<TableAttrs>): Command {
   return inTable((state, tr, rect) => {
@@ -274,7 +301,7 @@ export function setRows(patch: Partial<Pick<TableRowAttrs, "height" | "header" |
 }
 
 /** Repeats the first rows down to the current one on every page. */
-export const toggleHeaderRow: Command = (state, dispatch, view) => {
+export const toggleHeaderRow: Command = unlessLocked((state, dispatch, view) => {
   if (!isInTable(state)) return false;
   const { table, tableStart, bottom } = selectedRect(state);
   const on = !table.child(bottom - 1).attrs.header;
@@ -289,7 +316,7 @@ export const toggleHeaderRow: Command = (state, dispatch, view) => {
   });
   dispatch(tr);
   return true;
-};
+});
 
 export type BorderTarget = "all" | "none" | "outside" | "inside" | "top" | "bottom" | "left" | "right" | "insideH" | "insideV";
 const NONE: Border = { style: "nil", size: 0, color: "auto" };

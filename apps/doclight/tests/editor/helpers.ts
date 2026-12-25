@@ -5,6 +5,7 @@ import { CellSelection, TableMap } from "@tiptap/pm/tables";
 import {
   createListLevels, createParts, createStatePlugins, doclightSchema, getParts, redo, runPropsToMarkJson, shouldTrack, trackTransaction, undo,
 } from "@/editor/core";
+import { clearSelection } from "@/editor/core/commands/controls";
 import type { DocumentParts, NodeJson, NumberingList, RunProps, Style } from "@/model/document";
 
 export const t = (text: string, run: RunProps = {}, extra: NodeJson["marks"] = []): NodeJson => {
@@ -52,8 +53,9 @@ export class Harness {
   }
   dispatch = (original: Transaction) => {
     const tr = shouldTrack(this.state, original) ? trackTransaction(this.state, original, this.author) : original;
+    const { doc } = this.state;
     this.state = this.state.apply(tr);
-    this.state.doc.check();
+    if (this.state.doc !== doc) this.state.doc.check();
   };
   run(...commands: Command[]) {
     return commands.map((command) => command(this.state, this.dispatch)).every(Boolean);
@@ -99,9 +101,9 @@ export class Harness {
     this.dispatch(this.state.tr.setSelection(CellSelection.create(this.state.doc, cell(from), cell(to))));
     return this;
   }
-  /** Types as a browser does: one transaction per character. */
+  /** Types as the keyboard does: one transaction per character. */
   type(text: string) {
-    for (const char of text) this.dispatch(this.state.tr.insertText(char));
+    for (const char of text) this.dispatch(clearSelection(this.state.tr).insertText(char));
     return this;
   }
   undo = () => this.run(undo);

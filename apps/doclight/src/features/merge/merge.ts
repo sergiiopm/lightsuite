@@ -1,6 +1,6 @@
 /** Builds the documents of a mailing from the open one. Works on the JSON, so nothing on the screen changes. */
 import { NO_NUMBERING, getResolver, isNumbered } from "@/editor/core";
-import type { DocumentParts, MarkJson, NodeJson, NumberingList } from "@/model/document";
+import type { DocumentParts, MarkJson, NodeJson, NumberingList, Section } from "@/model/document";
 import { parseField } from "../insert/fields";
 import { mergeText, type Lookup } from "./data";
 
@@ -36,6 +36,8 @@ interface Rename {
   inherited?(attrs: Record<string, unknown>): { numId: string; level: number } | null;
   bookmarkId?(id: string): string;
   bookmark?(name: string): string;
+  /** Code of the next caption number of a label. */
+  sequence?(label: string, instr: string): string;
 }
 const EMPTY = Symbol("empty");
 function convert(node: NodeJson, rename: Rename): NodeJson | typeof EMPTY {
@@ -54,7 +56,14 @@ function convert(node: NodeJson, rename: Rename): NodeJson | typeof EMPTY {
       patch.id = rename.bookmarkId?.(String(attrs.id)) ?? attrs.id;
       if (attrs.name) patch.name = rename.bookmark?.(String(attrs.name)) ?? attrs.name;
     }
-    if (node.type === "field" && rename.bookmark) patch.instr = String(attrs.instr).replace(/^(\s*(?:REF|PAGEREF|NOTEREF)\s+)([^\s\\]+)/i, (_whole, code: string, name: string) => code + rename.bookmark!(name));
+    if (node.type === "field" && (rename.bookmark || rename.sequence)) {
+      const instr = String(attrs.instr);
+      const { name, argument } = parseField(instr);
+      if (name === "SEQ") patch.instr = rename.sequence?.(argument.toLowerCase(), instr) ?? instr;
+      else if (rename.bookmark) {
+        patch.instr = instr.replace(/^(\s*(?:REF|PAGEREF|NOTEREF)\s+|\s*HYPERLINK\s.*?\\l\s+)("?)([^\s\\"]+)/i, (_whole, code: string, quote: string, target: string) => code + quote + rename.bookmark!(target));
+      }
+    }
     if (node.type === "paragraph" && rename.list) {
       const own = attrs.numbering as { numId: string; level: number } | null | undefined;
       const item = own ? (own.numId === NO_NUMBERING ? null : own) : rename.inherited?.(attrs) ?? null;
@@ -101,16 +110,56 @@ export function mergeOne({ body, parts }: Letter, find: Lookup, language: string
   };
 }
 
+type SectionNotes = Pick<Section, "footnotes" | "endnotes">;
+
+/**
+ * Numbers of the notes for each section of a letter. Word can only start again at a section, so the
+ * second section of a letter starts where the first one ended. As in `layout/note-numbers.ts`, Word ignores
+ * the numbers of the settings and counts the notes of every section, also of those that start again.
+ */
+function noteNumbers(body: NodeJson, { sections, finalSectionId }: DocumentParts): Map<string, SectionNotes> {
+  const result = new Map<string, SectionNotes>();
+  const inside = { footnotes: 0, endnotes: 0 };
+  const before = { footnotes: 0, endnotes: 0 };
+  const count = (node: NodeJson) => {
+    // A note with its own mark takes no number.
+    if ((node.type === "footnoteRef" || node.type === "endnoteRef") && node.attrs?.customMark == null) inside[node.type === "footnoteRef" ? "footnotes" : "endnotes"] += 1;
+    node.content?.forEach(count);
+  };
+  const close = (id: string) => {
+    const own: SectionNotes = {};
+    for (const kind of ["footnotes", "endnotes"] as const) {
+      const given = sections[id][kind];
+      // Endnotes cannot start again in each page.
+      const isOwn = given?.restart === "eachSect" || (given?.restart === "eachPage" && kind === "footnotes");
+      if (!isOwn) own[kind] = { ...given, restart: "eachSect", start: (given?.start ?? 1) + before[kind] };
+      before[kind] += inside[kind];
+      inside[kind] = 0;
+    }
+    result.set(id, own);
+  };
+  body.content?.forEach((node) => {
+    count(node);
+    if (node.attrs?.sectionId) close(String(node.attrs.sectionId));
+  });
+  close(finalSectionId);
+  return result;
+}
+
 /** All the letters one after another. Each starts on a new page and counts its pages, notes and lists from one. */
 export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], language: string): Letter {
   const resolver = getResolver(parts);
-  const result: DocumentParts = { ...parts, comments: {}, sections: {}, stories: { ...parts.stories }, footnotes: {}, endnotes: {}, numbering: { lists: { ...parts.numbering.lists } } };
+  const result: DocumentParts = { ...parts, comments: {},
+    // The endnotes of a letter go with it, not after the last one.
+    settings: { ...parts.settings, endnotes: { ...parts.settings.endnotes, position: "sectEnd" } },
+    sections: {}, stories: { ...parts.stories }, footnotes: {}, endnotes: {}, numbering: { lists: { ...parts.numbering.lists } } };
   const content: NodeJson[] = [];
   const order: string[] = [];
   body.content?.forEach((node) => { if (node.attrs?.sectionId) order.push(String(node.attrs.sectionId)); });
   order.push(parts.finalSectionId);
   const personal = new Set(Object.entries(parts.stories).filter(([, story]) => hasMerge(story.doc)).map(([id]) => id));
   let nextList = Math.max(0, ...Object.keys(parts.numbering.lists).map(Number).filter(Number.isFinite));
+  const numbers = noteNumbers(body, parts);
   let nextNote = 0;
   let nextMark = 0;
   let last = "";
@@ -118,6 +167,7 @@ export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], lang
     const sections = new Map(order.map((id) => [id, index === finds.length - 1 && id === parts.finalSectionId ? id : `m${index}_${id}`]));
     const lists = new Map<string, string>();
     const marks = new Map<string, string>();
+    const started = new Set<string>();
     const rename: Rename = {
       find, language,
       section: (id) => sections.get(id) ?? id,
@@ -135,6 +185,12 @@ export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], lang
       // Names have forty characters at most.
       ...(index > 0 && {
         bookmark: (name: string) => `${name.slice(0, 39 - String(index + 1).length)}_${index + 1}`,
+        // Word counts captions along the whole document, so the first of each label starts again.
+        sequence(label: string, instr: string) {
+          if (started.has(label) || /\\c\b/i.test(instr)) return instr;
+          started.add(label);
+          return /\\r\s*\d/i.test(instr) ? instr : `${instr.trimEnd()} \\r 1 `;
+        },
         inherited: (attrs: Record<string, unknown>) => { const item = resolver.numberingOf(attrs); return isNumbered(item) ? item : null; },
         list(numId: string) {
           const list = parts.numbering.lists[numId];
@@ -163,7 +219,7 @@ export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], lang
       const section = parts.sections[id];
       const own = sections.get(id)!;
       result.sections[own] = {
-        ...section, id: own, headers: mapValues(section.headers as Record<string, string>, storyFor), footers: mapValues(section.footers as Record<string, string>, storyFor), dirty: true,
+        ...section, ...numbers.get(id), id: own, headers: mapValues(section.headers as Record<string, string>, storyFor), footers: mapValues(section.footers as Record<string, string>, storyFor), dirty: true,
         ...(at === 0 && index > 0 && { type: section.type === "oddPage" || section.type === "evenPage" ? section.type : "nextPage" as const }),
         ...(at === 0 && { pageNumbers: { ...section.pageNumbers, start: section.pageNumbers?.start ?? 1 } }),
       };

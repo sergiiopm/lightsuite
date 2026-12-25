@@ -23,7 +23,12 @@ pub type Metas = HashMap<*const Node, Meta>;
 fn default_value(key: &str, v: &Value) -> bool {
     match v {
         Value::Null => true,
+        // Says what the source allows, and changes nothing in it.
+        Value::String(_) if key == "lock" => true,
         Value::String(s) => s.is_empty(),
+        Value::Bool(_) if key == "locked" => true,
+        // Around the row or the cell, not in it.
+        Value::Array(_) if key == "controls" => true,
         Value::Bool(false) => matches!(key, "dirty" | "display" | "header" | "cantSplit"),
         Value::Number(n) => matches!(key, "colspan" | "rowspan") && n.as_i64() == Some(1),
         _ => false,

@@ -1,10 +1,14 @@
 /** Listing, accepting and rejecting tracked changes. */
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { TableMap, removeRow as pmRemoveRow } from "@tiptap/pm/tables";
+import type { MapResult } from "@tiptap/pm/transform";
 import type { ChangeInfo, ParagraphChange, RowChange } from "@/model/document";
 import { lockTest } from "../commands/locks";
+import { deleteText } from "../commands/util";
 import { getParts, partsKey, setAt } from "../parts";
 import { FORMAT_MARKS, PARAGRAPH_KEYS, runPropsToMarks } from "../props";
+import { propertyChange, settleProperties } from "./properties";
 import { SKIP_TRACKING, TRACK_MARKS, type RunBefore } from "./rewrite";
 
 export type ChangeKind = "insertion" | "deletion" | "format";
@@ -12,8 +16,8 @@ export type ChangeKind = "insertion" | "deletion" | "format";
 export interface TrackedChange {
   id: string;
   kind: ChangeKind;
-  /** What changed: text, a paragraph mark or its format, a table row. */
-  target: "text" | "paragraph" | "row";
+  /** What changed: text, a paragraph mark or its format, a table row, or the properties of a table, its rows and cells. */
+  target: "text" | "paragraph" | "row" | "table";
   from: number;
   to: number;
   author: string;
@@ -26,12 +30,23 @@ const kindOf = (markName: string): ChangeKind => (markName === "formatChange" ? 
 function visit(doc: PmNode, from: number, to: number, add: (change: TrackedChange, node: PmNode) => void) {
   const push = (info: ChangeInfo, kind: ChangeKind, target: TrackedChange["target"], start: number, end: number, text: string, node: PmNode) =>
     add({ id: String(info.id), kind, target, from: start, to: end, author: info.author ?? "", date: info.date ?? null, text }, node);
+  // Word writes one record per cell for a single edit of the table.
+  const groups = new Map<string, string>();
   doc.nodesBetween(from, to, (node, pos) => {
     const end = pos + node.nodeSize;
-    if (node.isInline && node.isLeaf) {
+    const properties = node.isInline || node.isTextblock ? null : propertyChange(node);
+    if (properties) {
+      const $pos = doc.resolve(pos);
+      const table = node.type.name === "table" ? pos : $pos.before($pos.depth - (node.type.name === "tableCell" ? 1 : 0));
+      const key = `${table}/${properties.author}/${properties.date}`;
+      if (!groups.has(key)) groups.set(key, `table${properties.id}`);
+      push({ ...properties, id: groups.get(key)! }, "format", "table", pos, end, "", node);
+    }
+    if (node.isInline) {
       for (const mark of node.marks) {
         if (TRACK_MARKS.includes(mark.type.name)) {
-          push(mark.attrs as ChangeInfo, kindOf(mark.type.name), "text", pos, end, node.text ?? node.type.spec.leafText?.(node) ?? "", node);
+          // Of a field, its code. Its text has marks of its own.
+          push(mark.attrs as ChangeInfo, kindOf(mark.type.name), "text", pos, node.isLeaf ? end : pos + 1, node.text ?? node.type.spec.leafText?.(node) ?? "", node);
         }
       }
     } else if (node.attrs.change) {
@@ -53,7 +68,7 @@ export function getChanges(state: Pick<EditorState, "doc">): TrackedChange[] {
     const key = `${change.kind}/${change.id}`;
     const last = open.get(key);
     // Paragraph boundaries are two tokens wide.
-    if (last && change.from - last.to <= 2 && change.from >= last.from) {
+    if (last && (change.from - last.to <= 2 || change.target === "table") && change.from >= last.from) {
       last.to = Math.max(last.to, change.to);
       last.text += change.text;
       if (change.target !== "text" && last.target === "text") return;
@@ -75,14 +90,34 @@ function restoreRun(tr: Transaction, from: number, to: number, before: RunBefore
   if (charStyle) tr.addMark(from, to, schema.marks.charStyle.create({ styleId: charStyle }));
 }
 
+/** A field that was inserted or deleted, once its text is settled. It stays when somebody else wrote in it. */
+function resolveField(tr: Transaction, at: MapResult, { kind, id }: TrackedChange, old: PmNode, accept: boolean, removes: boolean) {
+  const node = at.deletedAfter ? null : tr.doc.nodeAt(at.pos);
+  if (node?.type !== old.type) return;
+  if (removes && node.content.size === 0) {
+    tr.delete(at.pos, at.pos + node.nodeSize);
+    return;
+  }
+  const mark = node.marks.find((item) => TRACK_MARKS.includes(item.type.name) && kindOf(item.type.name) === kind && String(item.attrs.id) === id);
+  if (!mark) return;
+  let marks = mark.removeFromSet(node.marks);
+  if (kind === "format" && !accept) {
+    const { charStyle, ...run } = (mark.attrs.before ?? {}) as RunBefore;
+    marks = marks.filter(({ type }) => type.name === "rawRPr" || !FORMAT_MARKS.includes(type.name));
+    marks = runPropsToMarks(tr.doc.type.schema, run).reduce((set, item) => item.addToSet(set), marks);
+    if (charStyle) marks = tr.doc.type.schema.marks.charStyle.create({ styleId: charStyle }).addToSet(marks);
+  }
+  tr.setNodeMarkup(at.pos, undefined, node.attrs, marks);
+}
+
 function without(change: ParagraphChange & RowChange, ...keys: ("insertion" | "deletion" | "format")[]) {
   const next = { ...change };
   for (const key of keys) delete next[key];
   return Object.keys(next).length ? next : null;
 }
 
-/** Removes the mark of the paragraph at `pos`, joining it with the next one. */
-function removeParagraphMark(tr: Transaction, pos: number, keepLast: boolean) {
+/** Removes the mark of the paragraph at `pos`, joining it with the next one, whose mark and format stay, as in Word. */
+function removeParagraphMark(tr: Transaction, pos: number) {
   const node = tr.doc.nodeAt(pos);
   if (!node) return;
   const end = pos + node.nodeSize;
@@ -92,16 +127,20 @@ function removeParagraphMark(tr: Transaction, pos: number, keepLast: boolean) {
     tr.delete(pos, end);
   } else if (next?.isTextblock) {
     tr.join(end);
-    const attrs = keepLast || node.content.size === 0 ? next.attrs : { ...node.attrs, sectionId: next.attrs.sectionId, change: next.attrs.change };
-    tr.setNodeMarkup(pos, undefined, attrs);
+    tr.setNodeMarkup(pos, undefined, next.attrs);
+  } else {
+    // The last mark of a cell, or one before a table, has nothing to join and stays.
+    tr.setNodeMarkup(pos, undefined, { ...node.attrs, change: without(node.attrs.change ?? {}, "insertion", "deletion") });
   }
 }
 
 function removeRow(tr: Transaction, pos: number) {
   const $row = tr.doc.resolve(pos);
-  const row = $row.nodeAfter!;
   if ($row.parent.childCount > 1) {
-    tr.delete(pos, pos + row.nodeSize);
+    // Merged cells that go through the row get one row shorter.
+    const table = $row.parent;
+    const rect = { map: TableMap.get(table), table, tableStart: $row.start(), left: 0, right: 0, top: 0, bottom: 0 };
+    pmRemoveRow(tr, rect, $row.index());
     return;
   }
   const from = $row.before();
@@ -110,13 +149,34 @@ function removeRow(tr: Transaction, pos: number) {
   else tr.replaceWith(from, $row.after(), tr.doc.type.schema.nodes.paragraph.create());
 }
 
+/** Moved text has its ends marked too. They go when nothing tracked is left between them. */
+function removeMoveMarkers(tr: Transaction) {
+  const found: { pos: number; kind: string; id: string; isStart: boolean }[] = [];
+  tr.doc.descendants((node, pos) => {
+    const xml = node.type.name === "rawInline" ? String(node.attrs.xml) : "";
+    const [, kind, edge] = /^<w:(moveFrom|moveTo)Range(Start|End)\b/.exec(xml) ?? [];
+    if (kind) found.push({ pos, kind, id: /\sw:id="([^"]*)"/.exec(xml)?.[1] ?? "", isStart: edge === "Start" });
+  });
+  const gone: number[] = [];
+  for (const start of found) {
+    const end = start.isStart && found.find((item) => !item.isStart && item.kind === start.kind && item.id === start.id && item.pos > start.pos);
+    if (!end) continue;
+    let isPending = false;
+    visit(tr.doc, start.pos, end.pos, () => { isPending = true; });
+    if (!isPending) gone.push(start.pos, end.pos);
+  }
+  for (const pos of gone.sort((a, b) => b - a)) tr.delete(pos, pos + 1);
+}
+
 export function resolveChanges(accept: boolean, matches: Matcher, range?: { from: number; to: number }): Command {
   return (state, dispatch) => {
     const { schema } = state;
     const work: { change: TrackedChange; node: PmNode }[] = [];
     const isLocked = lockTest(state.doc);
     visit(state.doc, range?.from ?? 0, range?.to ?? state.doc.content.size, (change, node) => {
-      if (matches(change) && !isLocked(change.from, change.to)) work.push({ change, node });
+      // The properties of a table are not the content of the controls in it.
+      const [from, to] = change.target === "table" ? [change.from + 1, change.from + 1] : [change.from, change.to];
+      if (matches(change) && !isLocked(from, to)) work.push({ change, node });
     });
     if (!work.length) return false;
     if (!dispatch) return true;
@@ -135,11 +195,15 @@ export function resolveChanges(accept: boolean, matches: Matcher, range?: { from
       const removes = change.kind !== "format" && (change.kind === "deletion") === accept;
       if (change.target === "text") {
         if (deletedLeaves.has(change.from)) continue;
+        if (!node.isLeaf) {
+          resolveField(tr, tr.mapping.mapResult(change.from, 1), change, node, accept, removes);
+          continue;
+        }
         const from = tr.mapping.map(change.from, 1);
         const to = tr.mapping.map(change.to, -1);
         if (removes) {
           deletedLeaves.add(change.from);
-          tr.delete(from, to);
+          deleteText(tr, from, to);
         } else {
           const name = change.kind === "format" ? "formatChange" : change.kind;
           const mark = node.marks.find((candidate) => candidate.type.name === name)!;
@@ -153,7 +217,19 @@ export function resolveChanges(accept: boolean, matches: Matcher, range?: { from
       if (!current || current.type !== node.type) continue;
       if (removes) {
         if (change.target === "row") removeRow(tr, pos);
-        else removeParagraphMark(tr, pos, !accept);
+        else removeParagraphMark(tr, pos);
+        continue;
+      }
+      if (change.target === "table") {
+        const settled = settleProperties(current, accept);
+        tr.setNodeMarkup(pos, undefined, settled);
+        // The width of a dragged column would win over the old grid.
+        if (current.type.name === "table" && settled.grid !== current.attrs.grid) {
+          current.descendants((cell, offset) => {
+            if (cell.type.name === "tableCell" && cell.attrs.colwidth) tr.setNodeAttribute(pos + 1 + offset, "colwidth", null);
+            return cell.type.name === "tableRow";
+          });
+        }
         continue;
       }
       let attrs = { ...current.attrs, change: without(current.attrs.change ?? {}, change.kind) };
@@ -163,6 +239,7 @@ export function resolveChanges(accept: boolean, matches: Matcher, range?: { from
       }
       tr.setNodeMarkup(pos, undefined, attrs);
     }
+    removeMoveMarkers(tr);
     dispatch(tr.setMeta(SKIP_TRACKING, true).scrollIntoView());
     return true;
   };
@@ -176,7 +253,10 @@ export const rejectChange = (id: string): Command => resolveChanges(false, (chan
 /** The change at the cursor, or every change the selection touches. */
 const atSelection = (accept: boolean): Command => (state, dispatch, view) => {
   const { from, to } = state.selection;
-  const ids = new Set(getChanges(state).filter((change) => change.from <= to && change.to >= from).map((change) => `${change.kind}/${change.id}`));
+  const touched = getChanges(state).filter((change) => change.from <= to && change.to >= from);
+  // A change in the whole table is only meant when there is nothing closer to the cursor.
+  const closest = touched.filter((change) => change.target !== "table");
+  const ids = new Set((closest.length ? closest : touched).map((change) => `${change.kind}/${change.id}`));
   return ids.size > 0 && resolveChanges(accept, (change) => ids.has(`${change.kind}/${change.id}`))(state, dispatch, view);
 };
 export const acceptAtSelection = atSelection(true);
