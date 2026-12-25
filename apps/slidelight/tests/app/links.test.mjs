@@ -18,7 +18,8 @@ await page.waitForTimeout(300);
 const opened = async () => {
   const file = path.join(p.data, "opened");
   const text = await readFile(file, "utf8").catch(() => "");
-  await rm(file, { force: true });
+  // It may be on its way to it.
+  if (text) await rm(file, { force: true });
   return text.trim();
 };
 

@@ -73,8 +73,8 @@ export const failed = await run("type", {
     await says(before);
     await t.press("Control+z", "Control+z");
     await says(before);
-    // Letters over them do the same.
-    await t.press("ArrowLeft", "Shift+ArrowUp", "Shift+ArrowUp", "Z");
+    // What was cut is selected again, and letters over it do the same.
+    await t.press("Z");
     await until(async () => /Z/.test(await t.script()), "no letter");
     assert.equal((await t.script()).split("\n\n").length, 1);
     await t.press("Control+z");

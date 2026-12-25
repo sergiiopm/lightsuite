@@ -58,6 +58,7 @@ export const error = {
 };
 /** What people call things, for the palette. */
 export const words = {
+  find: "sustituir, cambiar, localizar, texto", found: "Resultado {name}",
   new: "crear, documento", open: "cargar, archivo", save: "grabar", saveAs: "copia, exportar, renombrar", bullets: "lista, puntos", numbers: "lista numerada", newSlide: "añadir, insertar, página",
   duplicate: "copiar diapositiva", deleteSlide: "borrar, quitar", hideSlide: "diapositiva oculta, saltar", present: "pantalla completa, proyectar, reproducir", presentHere: "pantalla completa, proyectar", theme: "modo oscuro, modo claro, noche",
   compose: "composición, diseño, plantilla", auto: "composición automática, diseño", script: "texto, panel",

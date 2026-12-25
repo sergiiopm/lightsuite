@@ -58,7 +58,7 @@ export const error: typeof es.error = {
   closed: "The presentation is already closed.", notWritten: "The disk did not store the file correctly. Try another folder.",
   blockedLink: "Only web, mail and phone addresses are opened.", noDialog: "Windows could not show the window to choose the file.", notTaken: "The last thing you wrote could not be added.", unknown: "Something went wrong.",
 };
-export const words: typeof es.words = {
+export const words: typeof es.words = { find: "substitute, change, locate, text", found: "{name} result",
   new: "create, document", open: "load, file", save: "store", saveAs: "copy, export, rename", bullets: "list, points", numbers: "numbered list", newSlide: "add, insert, page",
   duplicate: "copy slide", deleteSlide: "remove", hideSlide: "hidden slide, skip", present: "full screen, slideshow, play", presentHere: "full screen, slideshow", theme: "dark mode, light mode, night",
   compose: "composition, layout, design, template", auto: "automatic composition, layout", script: "text, panel",

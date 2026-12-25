@@ -95,6 +95,18 @@ export interface ShapeInfo extends Picked {
   sites: [number, number][];
   joins: [To | null, To | null];
 }
+/** One paragraph of a slide. Distances count as JavaScript does. */
+export interface TextAt {
+  id: number; nth: number;
+  /** Which one of the shape. */
+  para: number;
+  role: "title" | "line" | "notes" | "other";
+  /** The line of the script that says it, and where in it this starts. */
+  line: number | null;
+  at: number;
+  text: string;
+}
+export interface Rewrite { slide: number; id: number; nth: number; notes: boolean; para: number; from: number; to: number; with: string }
 export interface Written { id: number; title: Run[]; lines: Line[]; notes: string }
 export type Edit =
   | { type: "script"; order?: number[]; slides: Written[] }
@@ -114,6 +126,8 @@ export type Edit =
   | { type: "notes"; slide: number; text: string }
   | { type: "order"; order: number[] }
   | { type: "sections"; sections: Section[] }
+  /** Letters for others, by their place. */
+  | { type: "rewrite"; changes: Rewrite[] }
   | { type: "duplicate"; slide: number; copy: number }
   | { type: "picture"; slide: number; line: number; after?: number; media: number; name: string; alt: string }
   | { type: "replace"; slide: number; id: number; nth: number; media: number; name: string; alt: string }

@@ -5,6 +5,7 @@ import { QuestionDialog } from "@/shell/Question";
 import type { Deck } from "~/app/deck";
 import { prefs } from "~/app/prefs";
 import { decks, getDeck } from "~/app/session";
+import { FindPanel } from "~/find/FindPanel";
 import { LinkPanel } from "~/links/LinkPanel";
 import { Looks } from "~/looks/Looks";
 import { Present } from "~/present/Present";
@@ -49,6 +50,7 @@ export default function App() {
             <Stage key={`stage-${deck.key}`} deck={deck} />
           </>
         )}
+        <FindPanel />
         <Notices />
       </main>
       <StatusBar />

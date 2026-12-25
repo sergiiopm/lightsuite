@@ -16,10 +16,10 @@ export const failed = await run("samples", Object.fromEntries(names.map((name) =
   await until(async () => (await t.tabs()).includes(`*own-${name.replace(".pptx", "")}`), `not open: ${await t.tabs()}`);
   const total = Number((await t.status()).split(" ").at(-1));
   for (let index = 0; index < total; index++) {
-    await t.page.evaluate((nth) => document.querySelectorAll(".thumbs button")[nth].click(), index);
+    await t.page.evaluate((nth) => document.querySelectorAll(".thumb button")[nth].click(), index);
     await until(() => t.page.evaluate((nth) => {
       const picture = (selector) => document.querySelector(selector)?.shadowRoot.querySelector("section");
-      return document.querySelectorAll(".thumbs button")[nth].ariaCurrent && picture(".live .slide") && picture(`.thumbs li:nth-child(${nth + 1}) .slide`);
+      return document.querySelectorAll(".thumb button")[nth].ariaCurrent && picture(".live .slide") && document.querySelectorAll(".thumb .slide")[nth]?.shadowRoot.querySelector("section");
     }, index), `slide ${index + 1} is not drawn`);
     assert.equal(await t.page.locator(".show-failed").count(), 0, `slide ${index + 1} failed`);
   }

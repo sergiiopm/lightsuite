@@ -4,7 +4,7 @@ import { EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection
 import { baseKeymap, selectParentNode } from "prosemirror-commands";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { t } from "@/app/i18n";
-import type { PictureInfo, Section, SlideInfo, Thing } from "~/app/model";
+import type { PictureInfo, Section, SlideInfo, TextAt, Thing } from "~/app/model";
 import { ICONS, type GlyphName } from "~/shell/icons";
 import { addressIn, APART, backspace, breakLine, del, enter, isWide, linkFromTyping, listFromTyping, newSlide, paste, pictureIn, removed, setLink, shiftLevel, slideAt, startOf, tab, typed } from "./commands";
 import { clipOf, deckOf, readHtml, readOwn } from "./html";
@@ -43,6 +43,9 @@ export interface ScriptHost {
   /** Shapes from a slide. False when it is something else. */
   pasteShapes(html: string): boolean;
 }
+
+/** Some letters of a text of a slide, as the engine tells them. */
+export interface Spot { slide: number; text: TextAt; from: number; to: number }
 
 /** Every slide and line has a number of its own. In a copy, the first one keeps it, unless it is empty. */
 function numbers(host: ScriptHost): Plugin {
@@ -560,6 +563,49 @@ export class ScriptEditor {
       if (node.attrs.id === id) this.view.dispatch(tr.setSelection(TextSelection.create(doc, pos + 2, pos + node.nodeSize - 2)));
     });
     this.view.focus();
+  }
+
+  // ---------------------------------------------------------------- words by their place
+
+  /** What is selected, or where the caret is. */
+  spot(): [number, number] {
+    const { from, to } = this.view.state.selection;
+    return [from, to];
+  }
+  /** Where some letters of a text of the engine are here. Null when the script does not say them. */
+  spotOf({ slide, text, from, to }: Spot): [number, number] | null {
+    const { doc } = this.view.state;
+    let found: [number, number] | null = null;
+    doc.forEach((node, pos) => {
+      if (node.attrs.id !== slide || text.role === "other") return;
+      node.forEach((child, offset) => {
+        if (text.role === "line" ? child.type !== schema.nodes.line || child.attrs.id !== text.line : child.type.name !== (text.role === "notes" ? "note" : "title")) return;
+        const start = pos + 2 + offset + text.at;
+        if (text.at + to <= child.content.size && doc.textBetween(start + from, start + to, "", "\v") === text.text.slice(from, to)) found = [start + from, start + to];
+      });
+    });
+    return found;
+  }
+  selectSpot(spot: Spot): boolean {
+    const found = this.spotOf(spot);
+    if (found) this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, ...found)).scrollIntoView());
+    return found !== null;
+  }
+  rangeOf(spot: Spot): Range | null {
+    const found = this.spotOf(spot);
+    if (!found || !this.element.isConnected) return null;
+    const [start, end] = [this.view.domAtPos(found[0], 1), this.view.domAtPos(found[1], -1)];
+    const range = document.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    return range;
+  }
+  /** A few words selected inside one text. */
+  taken(): string {
+    const { selection, doc } = this.view.state;
+    if (selection.empty || !(selection instanceof TextSelection) || isWide(this.view.state)) return "";
+    const text = doc.textBetween(selection.from, selection.to, "", "\v");
+    return text.length <= 200 && !text.includes("\v") ? text : "";
   }
 
   /** Puts the caret in a slide: in its title, or in the line that says `text`. */

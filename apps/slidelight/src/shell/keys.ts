@@ -10,6 +10,8 @@ export function installKeys(): void {
     if (event.isComposing) return;
     // Letters are the many, and no shortcut is a letter alone.
     if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) return;
+    // The browser says a little late that the caret moved, and what follows may be about what is selected.
+    document.dispatchEvent(new Event("selectionchange"));
     const inPalette = document.querySelector("dialog.palette[open]");
     if (!inPalette && document.querySelector("dialog[open]")) return;
     // A menu opened with the pointer leaves the focus in the text.
@@ -22,6 +24,8 @@ export function installKeys(): void {
     const matches = allCommands().filter(({ id, shortcut, alias, quietKey, heard }) =>
       !quietKey && [shortcut, alias].some((keys) => keys && matchesShortcut(event, keys)) && (!inPalette || id === "view.palette") && heard?.() !== false);
     const command = matches.find(({ heard }) => heard) ?? matches[0];
+    // What is written to look for something has its own undo and no styles.
+    if (command && /^(edit|text)\./.test(command.id) && (event.target as Element).closest?.(".fx-find, .fx-link")) return;
     if (command) {
       event.preventDefault();
       event.stopPropagation();

@@ -176,6 +176,8 @@ export class Live {
       const still = deck.chosen.filter((shape) => this.info(shape));
       if (still.length !== deck.chosen.length) deck.pick(still);
       this.outline();
+      // For what is painted over its letters.
+      this.element.dispatchEvent(new Event("drawn", { bubbles: true }));
       this.catchUp();
     }, () => { if (deck.current === id) { this.drawn = asked; this.onFail(true); } });
   }

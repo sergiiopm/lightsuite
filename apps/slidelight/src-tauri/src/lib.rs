@@ -176,6 +176,7 @@ pub fn run() {
             commands::deck_looks,
             commands::deck_layouts,
             commands::deck_shapes,
+            commands::deck_texts,
             commands::deck_preview,
             commands::deck_copy,
             commands::deck_adopt,

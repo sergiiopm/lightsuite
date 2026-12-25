@@ -173,6 +173,13 @@ pub async fn deck_shapes(id: String, slide: u32, store: Documents<'_>) -> Result
     work(move || store.shapes(&id, slide)).await
 }
 
+/// Every text of some slides with its place, for what looks at words.
+#[tauri::command]
+pub async fn deck_texts(id: String, slides: Vec<u32>, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.texts(&id, &slides)?)).await
+}
+
 /// Keeps what was copied, for a slide of any deck. Nothing changes in this one.
 #[tauri::command]
 pub async fn deck_copy(id: String, key: String, slide: Option<u32>, shapes: Vec<ShapeKey>, lines: Vec<u32>, store: Documents<'_>) -> Result<()> {

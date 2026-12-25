@@ -10,6 +10,7 @@ import { BackendError, backend, describeError } from "~/app/backend";
 import { acceptDrops, closeAll, keepSnapshots, openPaths, start, watchFiles } from "~/app/files";
 import { followTheme } from "~/app/prefs";
 import { installPictures } from "~/looks/pictures";
+import "~/find/commands";
 import "~/looks/commands";
 import "~/present/commands";
 import "~/print/commands";
