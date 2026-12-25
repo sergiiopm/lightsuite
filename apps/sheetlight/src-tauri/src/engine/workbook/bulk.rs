@@ -89,7 +89,7 @@ fn with_sheet(workbook: &Workbook, index: usize, sheet: Worksheet) -> Workbook {
     }
 }
 
-fn array_error() -> EngineError {
+pub(super) fn array_error() -> EngineError {
     EngineError::new(EngineErrorCode::InvalidOp, "No se puede cambiar parte de una matriz.")
 }
 

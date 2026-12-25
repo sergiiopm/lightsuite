@@ -280,7 +280,7 @@ pub fn rename_sheet_ref(formula: &str, old: &str, new: &str) -> Option<String> {
 }
 
 /// Applies `f` to every reference of a chart; true when any changed.
-fn rewrite_draft(draft: &mut ChartDraft, f: impl Fn(&str) -> Option<String>) -> bool {
+pub fn rewrite_chart_refs(draft: &mut ChartDraft, f: impl Fn(&str) -> Option<String>) -> bool {
     let mut changed = false;
     for series in &mut draft.series {
         for reference in [&mut series.name_ref, &mut series.categories_ref].into_iter().flatten() {
@@ -300,12 +300,12 @@ fn rewrite_draft(draft: &mut ChartDraft, f: impl Fn(&str) -> Option<String>) -> 
 /// Moves every series reference of a chart that lives on `chart_sheet` for an
 /// insert/delete on `target_sheet`. True when any reference changed.
 pub fn shift_chart_refs(draft: &mut ChartDraft, chart_sheet: &str, target_sheet: &str, shift: &RefShift) -> bool {
-    rewrite_draft(draft, |r| shift_ref(r, chart_sheet, target_sheet, shift))
+    rewrite_chart_refs(draft, |r| shift_ref(r, chart_sheet, target_sheet, shift))
 }
 
 /// Points the chart's references at a renamed sheet. True when any changed.
 pub fn rename_chart_refs(draft: &mut ChartDraft, old: &str, new: &str) -> bool {
-    rewrite_draft(draft, |r| rename_sheet_ref(r, old, new))
+    rewrite_chart_refs(draft, |r| rename_sheet_ref(r, old, new))
 }
 
 #[cfg(test)]

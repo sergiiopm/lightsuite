@@ -185,6 +185,7 @@ impl Rewriter<'_> {
         let elems = xml::elements(text);
         let parents = parents(&elems);
         let mut edits = Edits::default();
+        let lines = self.lines();
         let mut gone = vec![false; elems.len()];
         for (i, e) in elems.iter().enumerate() {
             if parents[i].is_some_and(|p| gone[p]) {
@@ -196,7 +197,8 @@ impl Rewriter<'_> {
             if !self.own.is_empty() {
                 if let Some((_, name)) = RANGE_ATTRS.iter().find(|(element, name)| *element == local && e.attr(name).is_some()) {
                     let value = e.attr(name).unwrap_or_default();
-                    match shift_sqref(&value, self.own) {
+                    let moved = if *name == "sqref" { shift_sqref(&value, self.own) } else { shift_sqref(&value, &lines) };
+                    match moved {
                         Some(moved) if local == "mergeCell" && !moved.contains(':') => gone[i] = true,
                         Some(moved) if moved != *value => tag = xml::set_attr(&tag, name, &moved),
                         Some(_) => {}
@@ -223,7 +225,7 @@ impl Rewriter<'_> {
                 if local == "filterColumn" {
                     if let Some(first) = parents[i].and_then(|p| elems[p].attr("ref")).and_then(|r| crate::xlsx_package::a1::parse_range(&r)) {
                         let id = e.attr("colId").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-                        let start = super::refs::shift_range(first, self.own).map_or(first.c0, |r| r.c0);
+                        let start = super::refs::shift_range(first, &lines).map_or(first.c0, |r| r.c0);
                         match self.position(Axis::Col, first.c0 + id) {
                             Some(new) => tag = xml::set_attr(&tag, "colId", &new.saturating_sub(start).to_string()),
                             None => gone[i] = true,
@@ -243,7 +245,12 @@ impl Rewriter<'_> {
                 }
             }
             if is_formula(e, text) {
-                if let Some(moved) = self.escaped_formula(e.inner(text)) {
+                let of = std::iter::successors(parents[i], |p| parents[*p]).take(2).find_map(|p| elems[p].attr("sqref").filter(|_| matches!(elems[p].local(), "conditionalFormatting" | "dataValidation")));
+                let moved = match of.and_then(|cells| self.relative_formula(&xml::unescape(e.inner(text)), &cells)) {
+                    Some(formula) => Some(xml::escape(&formula).into_owned()).filter(|f| f != e.inner(text)),
+                    None => self.escaped_formula(e.inner(text)),
+                };
+                if let Some(moved) = moved {
                     // In the extensions of 2010, Excel does not open a file with `#REF!$A$1`.
                     let moved = if e.prefix() == Some("xm") { bare_errors(&moved) } else { moved };
                     edits.push(e.open_end, e.close_start, moved);
@@ -265,6 +272,39 @@ impl Rewriter<'_> {
         (!edits.is_empty()).then(|| edits.apply(text))
     }
 
+    /// The formula of a format or validation, which is said from the first cell it applies to. When
+    /// that cell is not the first one any more, it is seen from one that is still there.
+    fn relative_formula(&self, formula: &str, cells: &str) -> Option<String> {
+        let old: Vec<_> = cells.split_ascii_whitespace().filter_map(crate::xlsx_package::a1::parse_range).collect();
+        let base = old.first().map(|r| (r.r0, r.c0))?;
+        let now = |at: (u32, u32)| {
+            let cell = crate::engine::types::CellRange { r0: at.0, c0: at.1, r1: at.0, c1: at.1 };
+            refs::shift_cells(cell, self.own).first().map(|r| (r.r0, r.c0))
+        };
+        let new = old.iter().find_map(|r| refs::shift_cells(*r, self.own).first().map(|r| (r.r0, r.c0)))?;
+        if now(base) == Some(new) {
+            return None;
+        }
+        let stays = old.iter().any(|r| r.contains(new.0, new.1)) && now(new) == Some(new);
+        let seen = if stays { new } else { old.iter().flat_map(|r| (r.r0..=r.r1).flat_map(|row| (r.c0..=r.c1).map(move |col| (row, col)))).take(10_000).find(|at| now(*at).is_some())? };
+        let there = now(seen)?;
+        let step = |a: (u32, u32), b: (u32, u32)| (i64::from(b.0) - i64::from(a.0), i64::from(b.1) - i64::from(a.1));
+        let (rows, cols) = step(base, seen);
+        let from_there = refs::translate(formula, rows, cols);
+        let (rows, cols) = step(there, new);
+        Some(refs::translate(&self.formula(&from_there).unwrap_or(from_there), rows, cols))
+    }
+
+    /// The formula of a format that applies to `cells`.
+    pub fn format_formula(&self, formula: &str, cells: &str) -> Option<String> {
+        self.relative_formula(formula, cells).or_else(|| self.formula(formula))
+    }
+
+    /// The insertions and deletions of whole rows and columns.
+    fn lines(&self) -> Vec<Shift> {
+        self.own.iter().filter(|s| s.part.is_none()).copied().collect()
+    }
+
     /// Where a row or column is now.
     pub fn position(&self, axis: Axis, at: u32) -> Option<u32> {
         match axis {
@@ -274,12 +314,12 @@ impl Rewriter<'_> {
     }
 
     fn along(&self, axis: Axis) -> Vec<Shift> {
-        self.own.iter().filter(|s| s.axis == axis).copied().collect()
+        self.own.iter().filter(|s| s.axis == axis && s.part.is_none()).copied().collect()
     }
 
     /// Where the edge of an object is now, and whether its cell still exists.
     fn edge(&self, axis: Axis, at: u32) -> (u32, bool) {
-        self.own.iter().filter(|s| s.axis == axis).fold((at, true), |(at, alive), s| {
+        self.own.iter().filter(|s| s.axis == axis && s.part.is_none()).fold((at, true), |(at, alive), s| {
             if at < s.index {
                 (at, alive)
             } else if s.insert {
@@ -332,7 +372,7 @@ impl Rewriter<'_> {
         let number = |name: &str| find(name).and_then(|e| Some((e, e.inner(text).trim().parse::<u32>().ok()?)));
         let (mut rows, mut cols) = (None, None);
         if let (Some((row_el, row)), Some((col_el, col))) = (number("Row"), number("Column")) {
-            let Some((new_row, new_col)) = shift_cell(row, col, self.own) else { return false };
+            let Some((new_row, new_col)) = shift_cell(row, col, &self.lines()) else { return false };
             edits.push(row_el.open_end, row_el.close_start, new_row.to_string());
             edits.push(col_el.open_end, col_el.close_start, new_col.to_string());
             rows = Some(i64::from(new_row) - i64::from(row));
@@ -417,7 +457,7 @@ impl Rewriter<'_> {
         if !self.own.is_empty() {
             // The block of an array formula, and the inputs of a data table.
             for attr in ["ref", "r1", "r2"] {
-                if let Some(moved) = f.attr(attr).and_then(|r| shift_sqref(r, self.own)) {
+                if let Some(moved) = f.attr(attr).and_then(|r| shift_sqref(r, &self.lines())) {
                     tag = xml::set_attr(&tag, attr, &moved);
                 }
             }
@@ -499,7 +539,8 @@ pub fn shared_masters(data: &str) -> Masters {
 pub fn shift_cols(text: &str, own: &[Shift]) -> Option<String> {
     let moved = |min: u32, max: u32| {
         let whole = crate::engine::types::CellRange { r0: 0, c0: min, r1: 0, c1: max };
-        refs::shift_range(whole, own).map(|r| (r.c0, r.c1))
+        let lines: Vec<Shift> = own.iter().filter(|s| s.part.is_none()).copied().collect();
+        refs::shift_range(whole, &lines).map(|r| (r.c0, r.c1))
     };
     let elems = xml::elements(text);
     let root = xml::root(&elems)?;
@@ -524,10 +565,10 @@ mod tests {
         Rewriter { own, fates: &Fates::default(), tables: &[] }.xml(text).unwrap_or_else(|| text.to_string())
     }
 
-    const ROW_3: Shift = Shift { axis: Axis::Row, insert: true, index: 2, count: 1, table: None };
-    const NO_ROW_3: Shift = Shift { axis: Axis::Row, insert: false, index: 2, count: 1, table: None };
-    const COL_B: Shift = Shift { axis: Axis::Col, insert: true, index: 1, count: 1, table: None };
-    const NO_COL_B: Shift = Shift { axis: Axis::Col, insert: false, index: 1, count: 1, table: None };
+    const ROW_3: Shift = Shift { axis: Axis::Row, insert: true, index: 2, count: 1, table: None, part: None, time: 0 };
+    const NO_ROW_3: Shift = Shift { axis: Axis::Row, insert: false, index: 2, count: 1, table: None, part: None, time: 0 };
+    const COL_B: Shift = Shift { axis: Axis::Col, insert: true, index: 1, count: 1, table: None, part: None, time: 0 };
+    const NO_COL_B: Shift = Shift { axis: Axis::Col, insert: false, index: 1, count: 1, table: None, part: None, time: 0 };
 
     #[test]
     fn a_formula_inside_another_element() {

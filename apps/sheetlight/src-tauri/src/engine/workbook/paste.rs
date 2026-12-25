@@ -9,11 +9,13 @@ use ironcalc_base::types::{Link, Style};
 
 use super::clipboard::{take_clip, Clip};
 use super::history::Batch;
+use super::move_cells::Going;
 use super::locale_in::{parse_local, LocalValue};
 use super::ops::{invalid, plain_number};
 use super::styles::{color_in, h_align_in, v_align_in};
 use super::{area, ic_col, ic_row, WorkbookBackend};
 use crate::engine::types::*;
+use crate::xlsx_package::patch::refs::{Part, Shift};
 
 /// One cell for the block writers.
 #[derive(Debug, Clone)]
@@ -199,20 +201,19 @@ impl WorkbookBackend {
             if !fits(target.r0, target.c0, h, w) {
                 return Err(invalid("El área de pegado no cabe en la hoja."));
             }
+            let (rows, cols) = (target.r0 as i32 - from.r0 as i32, target.c0 as i32 - from.c0 as i32);
+            let going = if clip.sheet == sheet {
+                Going { sheet, shift: Shift::of(Part::Moved(from, rows, cols)), to: None }
+            } else {
+                let under = CellRange { r0: target.r0, c0: target.c0, r1: target.r0 + h - 1, c1: target.c0 + w - 1 };
+                Going { sheet: clip.sheet, shift: Shift::of(Part::Left(from, sheet, rows, cols)), to: Some((sheet, under)) }
+            };
+            let plan = if clip.sheet == sheet && (rows, cols) == (0, 0) { None } else { Some(self.plan_move(going)?) };
             let live = self.read_cells(source_index, src_rect)?;
             let anchor = (ic_row(target.r0), ic_col(target.c0));
             self.paste_cells(b, index, anchor, source_index, src_rect, &live, true)?;
-            // Notes move with the cells.
-            let moved: Vec<((u32, u32), String)> = self
-                .extra(clip.sheet)
-                .map(|e| e.comments.iter().filter(|(k, _)| from.contains(k.0, k.1)).map(|(k, v)| (*k, v.clone())).collect())
-                .unwrap_or_default();
-            for ((r, c), _) in &moved {
-                self.extra_mut(clip.sheet).comments.remove(&(*r, *c));
-            }
-            for ((r, c), text) in moved {
-                let key = (r - from.r0 + target.r0, c - from.c0 + target.c0);
-                self.extra_mut(sheet).comments.insert(key, text);
+            if let Some(plan) = plan {
+                self.finish_move(b, plan)?;
             }
             let dest = CellRange { r0: target.r0, c0: target.c0, r1: target.r0 + h - 1, c1: target.c0 + w - 1 };
             b.data(sheet);
@@ -446,12 +447,7 @@ impl WorkbookBackend {
         let whole = if vertical { super::full_cols(&range) } else { super::full_rows(&range) };
         if whole {
             // Shifting whole rows/columns is a row/column insert or delete.
-            let (axis, start, count) = if vertical {
-                (Axis::Row, range.r0, range.r1 - range.r0 + 1)
-            } else {
-                (Axis::Col, range.c0, range.c1 - range.c0 + 1)
-            };
-            let _ = axis;
+            let (start, count) = if vertical { (range.r0, range.r1 - range.r0 + 1) } else { (range.c0, range.c1 - range.c0 + 1) };
             let op = match (vertical, insert) {
                 (true, true) => EngineOp::InsertRows { sheet, index: start, count },
                 (true, false) => EngineOp::DeleteRows { sheet, index: start, count },
@@ -467,6 +463,9 @@ impl WorkbookBackend {
             Some(bd) => ((bd.r1 - 1) as u32, (bd.c1 - 1) as u32),
             None => (range.r1, range.c1),
         };
+        let (axis, first, count, part) = if vertical { (Axis::Row, range.r0, h, Part::Band(range.c0, range.c1)) } else { (Axis::Col, range.c0, w, Part::Band(range.r0, range.r1)) };
+        let shift = Shift { part: Some(part), ..Shift::new(axis, insert, first, count) };
+        let plan = self.plan_move(Going { sheet, shift, to: None })?;
         if !insert {
             self.ic(b, |um| um.range_clear_all(&area(index, &range)))?;
         }
@@ -490,20 +489,8 @@ impl WorkbookBackend {
             let live = self.read_cells(index, rect)?;
             let anchor = ((rect.0 as i64 + dr) as i32, (rect.1 as i64 + dc) as i32);
             self.paste_cells(b, index, anchor, index, rect, &live, true)?;
-            // Notes in the band move too.
-            let extra = self.extra_mut(sheet);
-            let moved: Vec<((u32, u32), String)> =
-                extra.comments.iter().filter(|(k, _)| band.contains(k.0, k.1)).map(|(k, v)| (*k, v.clone())).collect();
-            if !insert {
-                extra.comments.retain(|k, _| !range.contains(k.0, k.1));
-            }
-            for (k, _) in &moved {
-                extra.comments.remove(k);
-            }
-            for ((r, c), text) in moved {
-                extra.comments.insert(((r as i64 + dr) as u32, (c as i64 + dc) as u32), text);
-            }
         }
+        self.finish_move(b, plan)?;
         b.data(sheet);
         b.scope.info.insert(sheet);
         b.select(sheet, vec![range]);

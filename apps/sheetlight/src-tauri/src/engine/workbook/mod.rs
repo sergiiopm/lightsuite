@@ -16,6 +16,7 @@ mod find;
 mod history;
 mod io;
 mod locale_in;
+mod move_cells;
 mod ops;
 mod paste;
 mod queries;
@@ -87,6 +88,8 @@ pub struct SheetExtra {
     pub edited_charts: BTreeSet<ChartId>,
     /// The formulas written with tables. One counts only while its cell has the same formula.
     pub named: Arc<tables::Named>,
+    /// Where the pivot tables of the file are in it.
+    pub pivots: Arc<[CellRange]>,
     /// The CSV file the sheet comes from.
     pub csv: Option<crate::csv_store::Origin>,
 }
@@ -96,6 +99,8 @@ pub struct SheetExtra {
 pub struct Meta {
     pub sheets: HashMap<SheetId, SheetExtra>,
     pub tables: Arc<Vec<tables::Table>>,
+    /// How many changes of place there have been.
+    pub clock: u32,
 }
 
 /// Per-xf (IronCalc style index) info cached for rendering.
@@ -254,6 +259,7 @@ impl WorkbookBackend {
         let mut backend = Self::from_model(model, extras);
         backend.different_results = different;
         backend.read_tables(pkg);
+        backend.read_pivots(pkg);
         for (index, file) in &original.auto_filters {
             let Some(ws) = backend.model().workbook.worksheets.get(*index) else { continue };
             let filter = backend.import_filter(ws, file);

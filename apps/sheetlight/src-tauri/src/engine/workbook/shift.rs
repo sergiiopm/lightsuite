@@ -55,22 +55,29 @@ const CHUNK: usize = 5_000;
 /// Whether a formula at (`row`, `col`) refers to a cell that goes away, or to a range that starts
 /// or ends in one.
 fn touches(node: &Node, row: i32, col: i32, sheet: u32, shift: &Shift) -> bool {
-    let gone = |r: i32, c: i32| {
+    let gone = |(r, c): (i32, i32)| {
         let at = if shift.axis == Axis::Row { r } else { c } - 1;
         at >= shift.index as i32 && at < (shift.index + shift.count) as i32
     };
-    let any = |nodes: &[Node]| nodes.iter().any(|n| touches(n, row, col, sheet, shift));
-    let one = |n: &Node| touches(n, row, col, sheet, shift);
+    any_reference(node, row, col, &|of, a, b| of == sheet && (gone(a) || gone(b)))
+}
+
+/// Whether some reference of a formula at (`row`, `col`) is of the wanted kind: `(sheet, one corner,
+/// the other one)`, in 1-based rows and columns.
+pub(super) fn any_reference(node: &Node, row: i32, col: i32, wanted: &dyn Fn(u32, (i32, i32), (i32, i32)) -> bool) -> bool {
+    let any = |nodes: &[Node]| nodes.iter().any(|n| any_reference(n, row, col, wanted));
+    let one = |n: &Node| any_reference(n, row, col, wanted);
+    let place = |absolute: bool, at: i32, from: i32| if absolute { at } else { at + from };
     match node {
         Node::ReferenceKind { sheet_index, absolute_row, absolute_column, row: r, column: c, .. } => {
-            *sheet_index == sheet && gone(if *absolute_row { *r } else { r + row }, if *absolute_column { *c } else { c + col })
+            let cell = (place(*absolute_row, *r, row), place(*absolute_column, *c, col));
+            wanted(*sheet_index, cell, cell)
         }
-        Node::RangeKind { sheet_index, absolute_row1, absolute_column1, row1, column1, absolute_row2, absolute_column2, row2, column2, .. } => {
-            let place = |absolute: bool, at: i32, from: i32| if absolute { at } else { at + from };
-            *sheet_index == sheet
-                && (gone(place(*absolute_row1, *row1, row), place(*absolute_column1, *column1, col))
-                    || gone(place(*absolute_row2, *row2, row), place(*absolute_column2, *column2, col)))
-        }
+        Node::RangeKind { sheet_index, absolute_row1, absolute_column1, row1, column1, absolute_row2, absolute_column2, row2, column2, .. } => wanted(
+            *sheet_index,
+            (place(*absolute_row1, *row1, row), place(*absolute_column1, *column1, col)),
+            (place(*absolute_row2, *row2, row), place(*absolute_column2, *column2, col)),
+        ),
         Node::OpRangeKind { left, right }
         | Node::OpConcatenateKind { left, right }
         | Node::OpSumKind { left, right, .. }
@@ -226,6 +233,7 @@ impl WorkbookBackend {
         match (&kept.held, ws.cell(kept.row, kept.col).as_deref()) {
             (Held::Text(text), Some(Cell::SharedString { si, .. })) => model.workbook.shared_strings.get(*si as usize) == Some(text),
             (Held::Number(n), Some(Cell::NumberCell { v, .. })) => v == n,
+            (Held::Array(_, width, height), Some(cell)) if !matches!(cell, Cell::ArrayFormula { r, .. } if *r == (*width, *height)) => false,
             (Held::Formula(text) | Held::Array(text, ..), Some(_)) => model.get_cell_formula(index, kept.row, kept.col).ok().flatten().as_ref() == Some(text),
             _ => false,
         }

@@ -13,7 +13,7 @@
 pub mod cells;
 mod grid;
 pub(crate) mod refs;
-mod rewrite;
+pub mod rewrite;
 pub mod sheet;
 pub mod structure;
 pub mod styles;

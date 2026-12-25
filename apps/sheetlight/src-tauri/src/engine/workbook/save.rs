@@ -49,6 +49,7 @@ impl WorkbookBackend {
                 let extra = self.extra(ws.sheet_id);
                 SheetPlan {
                     name: ws.name.clone(),
+                    id: ws.sheet_id,
                     source: extra.and_then(|e| e.original_index),
                     copy: extra.is_some_and(|e| e.is_copy),
                     log: extra.map(|e| e.log.clone()).unwrap_or_default(),
@@ -73,11 +74,12 @@ impl WorkbookBackend {
         }
 
         let (paths, moved) = structure::apply(&mut pkg, &self.plan());
-        let mut results = HashMap::new();
+        let (mut results, mut blocks) = (HashMap::new(), HashMap::new());
         let baseline = {
             io::load_with(&pkg, "base", original.dates_from_1904, |workbook| {
                 if moved {
                     results = file_results(workbook);
+                    blocks = file_blocks(workbook);
                 }
             })?
         };
@@ -91,6 +93,7 @@ impl WorkbookBackend {
             base: &baseline,
             dates_1904: original.dates_from_1904,
             results,
+            blocks,
             styles: StyleWriter::new(&styles_text, &baseline.workbook.styles),
             strings: Strings::new(&pkg, &baseline),
         };
@@ -371,6 +374,8 @@ struct Diff<'a> {
     dates_1904: bool,
     /// Results written in the file, when its formulas moved.
     results: HashMap<(usize, i32, i32), Value>,
+    /// Sizes that the file gives to its dynamic arrays, then: the engine works them out again.
+    blocks: HashMap<(usize, i32, i32), (i32, i32)>,
     styles: StyleWriter<'a>,
     strings: Strings,
 }
@@ -391,6 +396,18 @@ pub(super) fn file_results(workbook: &Workbook) -> HashMap<(usize, i32, i32), Va
         }
     }
     out
+}
+
+fn file_blocks(workbook: &Workbook) -> HashMap<(usize, i32, i32), (i32, i32)> {
+    let sheets = workbook.worksheets.iter().enumerate();
+    sheets
+        .flat_map(|(sheet, ws)| {
+            ws.sheet_data.cells().filter_map(move |(row, col, cell)| match cell.as_ref() {
+                Cell::ArrayFormula { r, kind: ArrayKind::Dynamic, .. } => Some(((sheet, row, col), *r)),
+                _ => None,
+            })
+        })
+        .collect()
 }
 
 /// Whether something depends on the time or on chance.
@@ -490,6 +507,23 @@ impl Diff<'_> {
                 }
             }
         }
+        // The results of the dynamic arrays are in the file as they were before moving, and the
+        // engine reads others.
+        let blocks: Vec<_> = self.blocks.iter().filter(|(at, _)| at.0 == sheet).map(|(at, size)| (at.1, at.2, *size)).collect();
+        for (row, col, (width, height)) in blocks {
+            for at in (row..row + height).flat_map(|r| (col..col + width).map(move |c| (r, c))).filter(|at| *at != (row, col)) {
+                let change = out.cells.entry(((at.0 - 1) as u32, (at.1 - 1) as u32)).or_default();
+                match ws.sheet_data.cell(at.0, at.1) {
+                    None => *change = CellChange { remove: true, ..CellChange::default() },
+                    Some(cell) if change.content.is_none() && !cell.has_formula() => {
+                        let spilled = matches!(cell.as_ref(), Cell::SpillCell { .. });
+                        let value = raw_value(&cell, &self.now.workbook.shared_strings);
+                        change.content = Some(Content::Constant(self.value(&value, cell.get_style(), (!spilled).then_some(at.1))));
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
     }
 
     fn cell(&mut self, sheet: usize, ws: &Worksheet, base: &Worksheet, at: (i32, i32), cell: &Cell, was: Option<&Cell>) -> Option<CellChange> {
@@ -522,6 +556,7 @@ impl Diff<'_> {
             // The size of the block counts only for the formulas that choose it.
             // A dynamic array of one cell is the same as no array: the engine cannot tell.
             let block = |a: Option<Block>| a.filter(|a| *a != ((1, 1), true));
+            let old_array = old_array.map(|(size, dynamic)| (self.blocks.get(&(sheet, at.0, at.1)).copied().unwrap_or(size), dynamic));
             if same && block(old_array) == block(array) {
                 let changed = match self.results.get(&(sheet, at.0, at.1)) {
                     Some(written) => outdated(written, &value),

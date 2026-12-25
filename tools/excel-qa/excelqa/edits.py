@@ -138,6 +138,40 @@ def edit_totals(name: str) -> Edit | None:
     return [[{"type": "setCells", "sheet": f"#{sheet}", "cells": cells}]], excel
 
 
+def block(kind: str, down: bool):
+    """Some cells inserted or deleted, with the rest of their columns or rows moving."""
+
+    def edit(name: str) -> Edit:
+        def excel(app, wb):
+            cells = wb.Worksheets(1).Range("B4:C5")
+            if kind == "insertCells":
+                cells.Insert(-4121 if down else -4161)
+            else:
+                cells.Delete(-4162 if down else -4159)
+
+        shift = {("insertCells", True): "down", ("insertCells", False): "right", ("deleteCells", True): "up", ("deleteCells", False): "left"}[kind, down]
+        return [[{"type": kind, "sheet": "#0", "range": {"r0": 3, "c0": 1, "r1": 4, "c1": 2}, "shift": shift}]], excel
+
+    return edit
+
+
+def cut(target: int, ref: str):
+    """`B4:C6` of the first sheet cut and pasted at a cell of the sheet number `target`."""
+
+    def edit(name: str) -> Edit | None:
+        if Book(path_of(name)).view["workbook/sheets"].count("\n") < target:
+            return None
+        row, col = zero(ref)
+
+        def excel(app, wb):
+            wb.Worksheets(1).Range("B4:C6").Cut(wb.Worksheets(target + 1).Range(ref))
+
+        paste = {"type": "paste", "sheet": f"#{target}", "target": {"r0": row, "c0": col, "r1": row, "c1": col}, "source": {"kind": "internal", "clipId": 0, "cut": True}, "mode": "all"}
+        return [{"copy": {"sheet": "#0", "range": {"r0": 3, "c0": 1, "r1": 5, "c1": 2}}}, [paste]], excel
+
+    return edit
+
+
 def edit_rename(name: str) -> Edit:
     def excel(app, wb):
         wb.Worksheets(1).Name = "Nombre nuevo"
@@ -214,6 +248,13 @@ EDITS = {
     "table-first": table_row("first"),
     "table-last": table_row("last"),
     "totals": edit_totals,
+    "insert-cells-down": block("insertCells", True),
+    "insert-cells-right": block("insertCells", False),
+    "delete-cells-up": block("deleteCells", True),
+    "delete-cells-left": block("deleteCells", False),
+    "cut-far": cut(0, "H60"),
+    "cut-near": cut(0, "B5"),
+    "cut-sheet": cut(1, "H60"),
     "sort": edit_sort,
     "rename": edit_rename,
     "duplicate": edit_duplicate,

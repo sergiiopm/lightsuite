@@ -23,7 +23,7 @@ mod write;
 mod package_tests;
 
 
-pub use refs::{rename_chart_refs, shift_chart_refs, RefShift};
+pub use refs::{rename_chart_refs, rewrite_chart_refs, shift_chart_refs, RefShift};
 
 use crate::engine::types::{ChartDraft, ChartSpec, EngineResult};
 

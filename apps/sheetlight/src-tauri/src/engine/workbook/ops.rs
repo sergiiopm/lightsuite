@@ -692,8 +692,10 @@ impl WorkbookBackend {
                 Some(pos - count)
             }
         };
+        self.meta.clock += 1;
+        let time = self.meta.clock;
         let extra = self.extra_mut(sheet);
-        extra.log.push(whole);
+        extra.log.push(Shift { time, ..whole });
         if let Some(csv) = extra.csv.as_mut() {
             csv.shift(axis, insert, index, count);
         }
@@ -792,7 +794,7 @@ impl WorkbookBackend {
     /// Rewrites chart series references (on every sheet) that point into rows or
     /// columns inserted/deleted on `sheet`; IronCalc only rewrites cell formulas.
     fn shift_chart_refs(&mut self, b: &mut Batch, sheet: SheetId, shift: Shift) {
-        let Shift { axis, insert, index, count, table } = shift;
+        let Shift { axis, insert, index, count, table, .. } = shift;
         let names: std::collections::HashMap<SheetId, String> =
             self.model().workbook.worksheets.iter().map(|ws| (ws.sheet_id, ws.name.clone())).collect();
         let Some(target) = names.get(&sheet) else { return };
