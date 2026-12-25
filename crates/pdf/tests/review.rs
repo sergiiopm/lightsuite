@@ -244,6 +244,17 @@ fn f06_a_deep_tree_of_fields_does_not_end_the_program() {
 }
 
 #[test]
+fn f06_fields_that_share_their_kids_or_loop_are_read_once() {
+    // Each one has the next one twice, so counting ways instead of fields would never end.
+    let shared = (10..110).map(|i| text_of(i, &format!("<</T(a)/FT/Tx/Kids[{0} 0 R {0} 0 R]>>", i + 1))).collect();
+    let file = pages(1, "/AcroForm<</Fields[10 0 R]>>", |_| String::new(), shared);
+    assert!(pdf::edit::fields(&load(&file)).len() < 100);
+    let value = vec![text_of(10, "<</T(a)/FT/Ch/V 11 0 R/Opt 11 0 R>>"), text_of(11, "[(b) 11 0 R 11 0 R]")];
+    let file = pages(1, "/AcroForm<</Fields[10 0 R]>>", |_| String::new(), value);
+    assert_eq!(pdf::edit::fields(&load(&file))[0].value.trim(), "b");
+}
+
+#[test]
 fn f22_many_equal_names_take_little_time() {
     let refs: String = (10..30_010).map(|i| format!("{i} 0 R ")).collect();
     let file = pages(
@@ -339,6 +350,9 @@ fn f19_the_language_of_the_second_file_goes_with_its_tags() {
     assert_eq!(languages(&join(&[&english, &spanish]).unwrap().bytes), ["", "", "es-ES", "fr"]);
     assert_eq!(languages(&join(&[&pages(1, "/Lang(en)", |_| String::new(), vec![]), &spanish]).unwrap().bytes), ["es-ES", "fr"]);
     says(&join(&[&english, &pages(1, "/Lang(es)", |_| String::new(), vec![])]).unwrap(), "language");
+    // The tree written inside the catalog, and not as an object of its own.
+    let inside = pages(1, "/Lang(de)/StructTreeRoot<</K[21 0 R]>>", |_| String::new(), vec![text_of(21, "<</S/P/Pg 4 0 R/K 0>>")]);
+    assert_eq!(languages(&join(&[&english, &inside]).unwrap().bytes), ["", "", "de"]);
 }
 
 #[test]

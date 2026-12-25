@@ -172,6 +172,11 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         }
     }
     settle_places(&mut doc, &pages);
+    // The rest moves the tree of tags by its number, and some files write it inside the catalog.
+    if let Ok(tags @ Object::Dictionary(_)) = catalog.get(b"StructTreeRoot") {
+        let id = doc.add_object(tags.clone());
+        doc.catalog_mut()?.set("StructTreeRoot", id);
+    }
 
     let notes = own_notes(&mut doc, &kept);
     let mut dests = Names::new();
@@ -939,17 +944,15 @@ fn merge_tags(
     }
     let spoken = |c: &Dictionary| key(doc, c, b"Lang").as_str().map(text).unwrap_or_default();
     let lang = Some(spoken(theirs)).filter(|l| !l.is_empty() && *l != spoken(ours));
-    let Some(other) = other else {
-        if lang.is_some() {
-            report.add(index, "its language: it has no tags that could say it, and the result is read in that of the first file");
-        }
-        return;
-    };
     let kids = |doc: &Document, d: &Dictionary| match key(doc, d, b"K") {
         Object::Array(a) => a.clone(),
         Object::Null => Vec::new(),
         _ => d.get(b"K").cloned().into_iter().collect(),
     };
+    if lang.is_some() && other.and_then(|t| doc.get_dictionary(t).ok()).is_none_or(|t| kids(doc, t).is_empty()) {
+        report.add(index, "its language: it has no tags that could say it, and the result is read in that of the first file");
+    }
+    let Some(other) = other else { return };
     if let (Some(lang), Ok(mut from)) = (lang, doc.get_dictionary(other).cloned()) {
         let mut tags = kids(doc, &from);
         for tag in &mut tags {

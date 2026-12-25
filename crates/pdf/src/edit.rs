@@ -5,7 +5,7 @@ use crate::object::{array, claims, dict, get, inherited, is_name, key, one, open
 use crate::pdfium::Rect;
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 struct Editing {
     file: Append,
@@ -243,12 +243,18 @@ pub fn fields(doc: &Document) -> Vec<Field> {
         look: String,
         align: i64,
     }
+    // Of a list, the texts it has. A list inside another says nothing here, and could lead back to itself.
     fn plain(doc: &Document, value: &Object) -> String {
+        match value {
+            Object::Array(a) => a.iter().map(|v| alone(get(doc, v))).collect::<Vec<_>>().join("\n"),
+            one => alone(one),
+        }
+    }
+    fn alone(value: &Object) -> String {
         match value {
             Object::String(s, _) => text(s),
             Object::Name(n) => text(n),
             Object::Stream(s) => s.get_plain_content_with_limit(1 << 20).map_or(String::new(), |b| text(&b)),
-            Object::Array(a) => a.iter().map(|v| plain(doc, get(doc, v))).collect::<Vec<_>>().join("\n"),
             _ => String::new(),
         }
     }
@@ -256,9 +262,9 @@ pub fn fields(doc: &Document) -> Vec<Field> {
         let normal = sub(doc, widget, b"AP").and_then(|ap| sub(doc, ap, b"N"));
         normal.into_iter().flat_map(|n| n.iter()).map(|(k, _)| text(k)).filter(|k| k != OFF).collect()
     }
-    fn walk(doc: &Document, id: ObjectId, up: &Above, depth: usize, out: &mut Vec<Field>) {
+    fn walk(doc: &Document, id: ObjectId, up: &Above, depth: usize, seen: &mut HashSet<ObjectId>, out: &mut Vec<Field>) {
         let Ok(d) = doc.get_dictionary(id) else { return };
-        if depth > limits::DEPTH || out.len() > 200_000 {
+        if depth > limits::DEPTH || out.len() > 200_000 || !seen.insert(id) {
             return;
         }
         let part = key(doc, d, b"T").as_str().map(text).unwrap_or_default();
@@ -277,7 +283,7 @@ pub fn fields(doc: &Document) -> Vec<Field> {
         let kids: Vec<ObjectId> = array(doc, d, b"Kids").iter().filter_map(|k| k.as_reference().ok()).collect();
         let named = |id: &ObjectId| doc.get_dictionary(*id).is_ok_and(|d| d.has(b"T"));
         if kids.iter().any(named) {
-            kids.into_iter().for_each(|kid| walk(doc, kid, &here, depth + 1, out));
+            kids.into_iter().for_each(|kid| walk(doc, kid, &here, depth + 1, seen, out));
             return;
         }
         let kind = match (here.kind.as_slice(), here.flags) {
@@ -335,7 +341,7 @@ pub fn fields(doc: &Document) -> Vec<Field> {
             boxes,
         });
     }
-    let mut out = Vec::new();
+    let (mut seen, mut out) = (HashSet::new(), Vec::new());
     let Some(form) = doc.catalog().ok().and_then(|c| sub(doc, c, b"AcroForm")) else { return out };
     let top = Above {
         name: String::new(),
@@ -347,7 +353,7 @@ pub fn fields(doc: &Document) -> Vec<Field> {
     };
     for field in array(doc, form, b"Fields") {
         if let Ok(id) = field.as_reference() {
-            walk(doc, id, &top, 0, &mut out);
+            walk(doc, id, &top, 0, &mut seen, &mut out);
         }
     }
     out
