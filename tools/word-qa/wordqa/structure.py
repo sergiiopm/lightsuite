@@ -118,19 +118,19 @@ def _join(left: Node, right: Node) -> bool:
     """Merge neighbours that differ only in where the text was cut."""
     if left.tag != right.tag or left.attrs != right.attrs:
         return False
-    if short(left.tag) in ("w:t", "w:delText", "w:instrText"):
+    if short(left.tag) in ("w:t", "w:delText", "w:instrText", "m:t"):
         left.text += right.text
         left.seal()
         return True
-    if left.tag != f"{{{W}}}r":
+    if short(left.tag) not in ("w:r", "m:r"):
         return False
-    rpr = f"{{{W}}}rPr"
-    left_props = [c.key for c in left.children if c.tag == rpr]
-    right_props = [c.key for c in right.children if c.tag == rpr]
+    rpr = (f"{{{W}}}rPr", "{http://schemas.openxmlformats.org/officeDocument/2006/math}rPr")
+    left_props = [c.key for c in left.children if c.tag in rpr]
+    right_props = [c.key for c in right.children if c.tag in rpr]
     if left_props != right_props:
         return False
     for child in right.children:
-        if child.tag != rpr and not _join(left.children[-1], child):
+        if child.tag not in rpr and not _join(left.children[-1], child):
             left.children.append(child)
     left.seal()
     return True
@@ -243,9 +243,14 @@ PKG = "{http://schemas.microsoft.com/office/2006/xmlPackage}"
 PARAGRAPH_IDS = frozenset({"w14:paraId", "w14:textId"})
 # Given at random by Word every time it writes a document.
 VOLATILE = PARAGRAPH_IDS | {"wp14:anchorId", "wp14:editId", "w14:anchorId", "w16du:dateUtc", "o:OLEObject@ObjectID", "w14:docId"}
+# Numbered again, in document order, each time Word writes: one more revision moves all the others.
+ANNOTATION_IDS = frozenset(f"w:{n}@w:id" for n in (
+    "ins del moveFrom moveTo moveFromRangeStart moveFromRangeEnd moveToRangeStart moveToRangeEnd comment commentRangeStart "
+    "commentRangeEnd commentReference bookmarkStart bookmarkEnd rPrChange pPrChange sectPrChange tblPrChange tblGridChange "
+    "trPrChange tcPrChange tblPrExChange numberingChange cellIns cellDel cellMerge").split())
 
 
-def diff_flat(before: Path, after: Path) -> list[Change]:
+def diff_flat(before: Path, after: Path, ignore: frozenset = VOLATILE) -> list[Change]:
     """Diff of two documents as Word re-serialised them (`Document.WordOpenXML`)."""
     def load(path: Path) -> dict[str, Node]:
         root = etree.fromstring(path.read_bytes().split(b"?>", 1)[-1], PARSER)
@@ -254,7 +259,7 @@ def diff_flat(before: Path, after: Path) -> list[Change]:
             name = part.get(f"{PKG}name").lstrip("/")
             data = part.find(f"{PKG}xmlData")
             if data is not None and len(data) and not name.endswith(".rels") and not name.startswith("docProps"):
-                found[name] = normalise(data[0], VOLATILE)
+                found[name] = normalise(data[0], ignore)
         return found
 
     a, b = load(before), load(after)

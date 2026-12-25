@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from . import layout, reference, roundtrip, structure
+from . import editor, equations, layout, reference, roundtrip, structure
 from .corpus import corpus_files, sha256
 from .paths import MANIFEST, TOOL_DIR
 
@@ -156,6 +156,35 @@ class Snapshots(unittest.TestCase):
         a = {"pages": 2, "paragraphs": [{"text": "x", "format": [1.0]}]}
         self.assertEqual(roundtrip.compare_snapshots(a, copy.deepcopy(a)), [])
         self.assertEqual(len(roundtrip.compare_snapshots(a, {"pages": 3, "paragraphs": [{"text": "x", "format": [2.0]}]})), 2)
+
+
+class Editor(Scratch):
+    def blocks(self, edits: dict) -> tuple[int, int]:
+        trees = [structure.normalise(structure.parse(structure.read(p)["word/document.xml"])) for p in self.variant("01", edits)]
+        return editor.changed_blocks(*trees)
+
+    def test_edit_stays_in_its_block(self):
+        doc = "word/document.xml"
+        self.assertEqual(self.blocks({}), (0, 0))
+        one = self.blocks({doc: (b"Rojo", b"Roja")})
+        self.assertEqual(one, (1, 1))
+        self.assertEqual(editor.spread("type", one), [])
+        many = self.blocks({doc: (b"</w:p>", b"<w:r><w:t>x</w:t></w:r></w:p>")})
+        self.assertGreater(many[0], 1)
+        self.assertIn("OUTSIDE", editor.spread("type", many)[0])
+        self.assertIn("OUTSIDE", editor.spread("bold", (1, 2))[0])
+        self.assertEqual(editor.spread("enter", (1, 2)), [])
+
+    def test_equations(self):
+        def math(inside: str):
+            return [structure.parse(f'<m:oMath xmlns:m="{equations.M[1:-1]}">{inside}</m:oMath>'.encode())]
+        run = "<m:r>{}<m:t>{}</m:t></m:r>".format
+        same = equations.compare(math(run("", "a\u2212b")), math(run("", "a") + run("", "-b")))
+        self.assertEqual(same, [])
+        bold = '<m:rPr><m:sty m:val="b"/></m:rPr>'
+        self.assertTrue(equations.compare(math(run(bold, "ab")), math(run("", "ab"))))
+        self.assertTrue(equations.compare(math(run("", "ab")), math(run("", "a"))))
+        self.assertTrue(equations.compare(math(run("", "ab")), []))
 
 
 class WithWord(unittest.TestCase):

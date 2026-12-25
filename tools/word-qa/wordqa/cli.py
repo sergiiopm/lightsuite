@@ -20,6 +20,13 @@ def main() -> int:
     roundtrip.add_argument("--no-word", action="store_true", help="only the checks that need no Word")
     roundtrip.add_argument("--edited", action="store_true", help="type a character in every paragraph first, so nothing is copied")
     roundtrip.add_argument("-v", "--verbose", action="store_true")
+    editor = commands.add_parser("editor", help="edit the corpus in the real editor, save, and see that nothing else changed")
+    editor.add_argument("names", nargs="*")
+    editor.add_argument("--no-word", action="store_true")
+    editor.add_argument("--edits", nargs="+", metavar="EDIT", help="none undo type cell bold enter all (default: all of them)")
+    editor.add_argument("-v", "--verbose", action="store_true")
+    equations = commands.add_parser("equations", help="open every kind of equation the editor writes in Word")
+    equations.add_argument("-v", "--verbose", action="store_true")
     xml = commands.add_parser("xmldiff", help="structural diff and lint of two .docx files, no Word")
     xml.add_argument("original")
     xml.add_argument("saved")
@@ -40,6 +47,12 @@ def main() -> int:
     if args.command == "roundtrip":
         from .roundtrip import run
         return run(args.names, not args.no_word, args.verbose, args.edited)
+    if args.command == "editor":
+        from .editor import run
+        return run(args.names, not args.no_word, args.edits, args.verbose)
+    if args.command == "equations":
+        from .equations import run
+        return run(args.verbose)
     if args.command == "xmldiff":
         from pathlib import Path
         from . import structure

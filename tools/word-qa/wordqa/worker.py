@@ -100,6 +100,12 @@ class WordWorker:
             self.process = None
         except (WordError, OSError, subprocess.TimeoutExpired):
             self._abort()
+            return
+        # Seen once with several Words closing together: the worker left and its Word did
+        # not. Look again. One that shows a document window belongs to the user by now.
+        if self.record and kill_own(self.record) in ("killed", "gone"):
+            forget(self.record)
+        self.record = None
 
 
 def main() -> None:

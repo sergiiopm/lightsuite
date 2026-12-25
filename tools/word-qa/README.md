@@ -6,6 +6,8 @@ Judges Doclight against Microsoft Word: what Word does with a file is the truth.
 .\tools\word-qa\qa.ps1 roundtrip              # open and save every file, compare in Word
 .\tools\word-qa\qa.ps1 roundtrip --edited     # same, after typing in every paragraph
 .\tools\word-qa\qa.ps1 roundtrip --no-word    # structural checks only, seconds
+.\tools\word-qa\qa.ps1 editor                 # edit every file in the real editor, compare in Word
+.\tools\word-qa\qa.ps1 equations              # open every kind of equation we write in Word
 .\tools\word-qa\qa.ps1 layout <folder>        # Doclight's page breaks against Word's
 .\tools\word-qa\qa.ps1 xmldiff a.docx b.docx  # structural diff and lint of any two files
 .\tools\word-qa\qa.ps1 corpus                 # rebuild the corpus with Word
@@ -16,7 +18,8 @@ Judges Doclight against Microsoft Word: what Word does with a file is the truth.
 
 Commands that take files accept name prefixes: `roundtrip 12 50`. The exit code
 is 0 when everything agrees, 1 when something differs, 2 when it could not run.
-It needs Windows, Python 3.12, Rust, and Word for everything except `--no-word`,
+It needs Windows, Python 3.12, Rust, the npm packages of `apps/doclight` with
+Playwright's Chromium for `editor` and `equations`, and Word for everything except `--no-word`,
 `xmldiff`, `layout` and `selftest`. The first run creates `.venv`.
 
 ## Corpus
@@ -97,6 +100,30 @@ original back. It ignores paragraph ids, which an edited paragraph may lose.
 Details are in `.work/roundtrip/plain` and `.work/roundtrip/edited`: `report.json`, and per file the model, the saved
 document, `xml-diff.txt` and `pages/` (before, after, difference).
 `DOCX_CLI_DIR` points to other builds of the CLIs.
+
+## Editor
+
+`editor` proves that a small edit changes nothing else. `editor/run.mjs` opens
+each model in headless Chromium with the options the app uses, edits it with the
+keyboard, and exports it. Then `json2docx` saves it and Word compares.
+
+| Edit | Expected in the saved file |
+|---|---|
+| none, undo | every part has the same bytes, save dates aside |
+| type, cell | without the typed character, equal to the original, images included |
+| unbold, rejoin | equal to the original after Ctrl+B twice, or Enter and Backspace |
+| bold, enter | only the edited block differs |
+| all | a character in every paragraph; what is lost is compared with the engine alone |
+
+`LEAK` means something outside the edited block changed, `w3` that only Word sees
+the three differences, `-` that the file has nowhere to make the edit. "Not lost by
+the engine alone" points at the editor. Results are in `.work/editor`. The full run
+takes about three minutes. Choose files and edits to shorten it, as in
+`editor 12 50 --edits type cell`.
+
+`equations` writes the list in `editor/equations.ts` with the equation feature, lets
+Word open and rewrite it, and checks that Word kept each one and that the editor
+reads Word's version as the same LaTeX. `.work/equations` has the PDF.
 
 ## Living with the user's Word
 
