@@ -150,6 +150,10 @@ Built and checked. What the interface does not have yet, or needs somebody else:
 - `tests/shell/actions.test.ts`: the commands of before are all there, and the palette offers them.
 - The real app (own identifier and data) driven through its devtools port: menus,
   dialogs, filters, charts, closing while typing. 1440, 1100 and 820 px, light and dark, 100 and 150 %.
+- The compiled app with its own window frame: minimize and close work, and the native window
+  of the snap layouts sits exactly over the maximize button. The menu of Windows itself was not
+  opened with a real mouse, and Windows in Spanish was not tried.
+- `cargo test` passes after the changes of the frame.
 - Cost of scrolling and typing in the interface thread, before and after, alternating
   (ms of processor, 100 wheel steps and 100 keys): 341 and 363 before, 316 to 355 now;
   237 and 238 before, 209 to 229 now. The PC was busy: measure again with `npm run bench -- --app`.
