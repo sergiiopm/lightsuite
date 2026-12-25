@@ -8,7 +8,8 @@ import { browserSuite } from "./suite";
 
 const { page, drift } = browserSuite();
 
-const WATERMARK = '<w:r><w:pict><v:shape style="position:absolute;margin-left:0;margin-top:0;width:300pt;height:75pt;rotation:315;z-index:-5;' +
+const WATERMARK = '<w:r><w:pict><v:shapetype id="t" coordsize="21600,21600"><v:formulas><v:f eqn="sum 1 0 0"/></v:formulas><v:path textpathok="t"/></v:shapetype>' +
+  '<v:shape style="position:absolute;margin-left:0;margin-top:0;width:300pt;height:75pt;rotation:315;z-index:-5;' +
   'mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" ' +
   'fillcolor="silver" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Calibri&quot;" string="DRAFT"/></v:shape></w:pict></w:r>';
 

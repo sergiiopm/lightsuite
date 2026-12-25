@@ -21,7 +21,7 @@ const UNITS: Record<string, number> = { pt: 1, in: 72, cm: 72 / 2.54, mm: 7.2 / 
 /** What the drawings of before Word 2010 say of their place, in points, and of the rest as it is. Null for anything else. */
 export function readVml(xml: string): { get(name: string): string | undefined; points(name: string): number | null } | null {
   if (/<wp:(?:inline|anchor)\b/.test(xml)) return null;
-  const tag = /<v:(?!shapetype)\w+\b[^>]*>/.exec(xml)?.[0];
+  const tag = /<v:\w+\b[^>]*>/.exec(xml.replace(/<v:shapetype\b(?:[^>]*\/>|[\s\S]*?<\/v:shapetype>)/g, ""))?.[0];
   if (!tag) return null;
   const read = (name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? "";
   const css = new Map(read("style").split(";").map((item): [string, string] => {
