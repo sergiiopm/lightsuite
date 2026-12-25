@@ -1,9 +1,9 @@
 /** How the window was left. Personal, so it is not in the file. */
 import { createStore } from "@/app/store";
 
-export interface Prefs { theme: "system" | "light" | "dark"; script: boolean; /** A deck of others is seen as its script, when it has one of use. */ reading: boolean; spelling: boolean }
+export interface Prefs { theme: "system" | "light" | "dark"; script: boolean; /** A deck of others is seen as its script, when it has one of use. */ reading: boolean; spelling: boolean; recentColors: string[]; recentFonts: string[] }
 const STORAGE = "slidelight.window";
-const defaults: Prefs = { theme: "system", script: true, reading: true, spelling: true };
+const defaults: Prefs = { theme: "system", script: true, reading: true, spelling: true, recentColors: [], recentFonts: [] };
 function read(): Prefs {
   try {
     return { ...defaults, ...(JSON.parse(localStorage.getItem(STORAGE) ?? "{}") as Partial<Prefs>) };
@@ -20,6 +20,10 @@ prefs.subscribe(() => {
   }
 });
 export const setPrefs = (patch: Partial<Prefs>): void => prefs.set((value) => ({ ...value, ...patch }));
+
+const push = (list: string[], item: string, limit: number) => [item, ...list.filter((other) => other !== item)].slice(0, limit);
+export const rememberColor = (color: string): void => setPrefs({ recentColors: push(prefs.get().recentColors, color.toUpperCase(), 10) });
+export const rememberFont = (font: string): void => setPrefs({ recentFonts: push(prefs.get().recentFonts, font, 5) });
 
 const system = matchMedia("(prefers-color-scheme: dark)");
 export const isDark = (): boolean => {

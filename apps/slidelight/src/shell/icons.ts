@@ -1,9 +1,9 @@
 /** Icons of Slidelight on the grid of the suite, see Doclight's `ui/icons.ts`, and those it takes from there. */
 import { ICONS as SHARED, type IconShape } from "@/ui/icons";
 
-const { plus, x, undo, redo, image, crop, table, shape, search, bullets, numbers, min, max, restore, link } = SHARED;
+const { plus, x, undo, redo, image, crop, table, shape, search, bullets, numbers, min, max, restore, link, minus, left, center, right, just, spacing, indent, outdent, shade, borders, rowAbove, rowBelow, colLeft, colRight } = SHARED;
 export const ICONS = {
-  plus, x, undo, redo, image, crop, table, shape, search, bullets, numbers, min, max, restore, link,
+  plus, x, undo, redo, image, crop, table, shape, search, bullets, numbers, min, max, restore, link, minus, left, center, right, just, spacing, indent, outdent, shade, borders, rowAbove, rowBelow, colLeft, colRight,
   script: { h: "M2.5 8.5H10.5M2.5 12.5H10.5M2.5 16.5H8.5", s: "M2 3H11V5H2ZM13 8H19V13H13Z" },
   list: { h: "M9.5 3.5H17.5V8.5H9.5ZM9.5 11.5H17.5V16.5H9.5Z", s: "M2 3H7V9H2ZM2 11H7V13H2Z" },
   slide: { h: "M2.5 4.5H17.5V15.5H2.5Z", s: "M9 7H11V9H13V11H11V13H9V11H7V9H9Z" },

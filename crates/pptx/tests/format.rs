@@ -189,3 +189,35 @@ fn a_text_is_written_with_the_looks_of_the_page() {
     let places: Vec<Dress> = serde_json::from_value(json!([{ "slide": 256, "id": 50, "para": 9, "letters": {} }])).unwrap();
     assert!(s.apply(Edit::Format { places }, false, None, None).is_err());
 }
+
+#[test]
+fn a_line_that_is_split_or_joined_moves_its_letters() {
+    let mut s = deck(&boxed(50, "", &(RICH.replace("<a:hlinkClick r:id=\"rId1\"/>", "<a:hlinkClick r:id=\"\" action=\"ppaction://hlinkshowjump?jump=nextslide\"/>") + "<a:p><a:r><a:rPr lang=\"fr-FR\"/><a:t>b</a:t></a:r></a:p>")));
+    let before = part(&s, SLIDE);
+    let old = body(&s, 50);
+    let runs = |s: &Session| paras(s, 50).into_iter().map(|p| p.runs).collect::<Vec<_>>();
+    let write = |s: &mut Session, runs: &[Vec<pptx::Run>]| {
+        let text = runs.iter().map(|p| p.iter().map(|r| r.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n");
+        s.apply(serde_json::from_value(json!({ "type": "text", "slide": 256, "id": 50, "nth": 0, "text": text, "runs": runs })).unwrap(), false, None, None).unwrap();
+    };
+    let whole = runs(&s);
+    // In the first run, before the link, the field and the equation.
+    let mut cut = whole.clone();
+    let mut first = cut[0][0].clone();
+    first.text = "One".into();
+    cut[0][0].text = " two ".into();
+    cut.insert(0, vec![first]);
+    write(&mut s, &cut);
+    let now = body(&s, 50);
+    let at = old.find(" two ").unwrap();
+    let ppr = &old[5..old.find("</a:pPr>").unwrap() + 8];
+    let props = "<a:rPr lang=\"en-US\" dirty=\"0\" err=\"1\"/>";
+    let end = "<a:endParaRPr lang=\"en-US\" dirty=\"0\"/>";
+    assert_eq!(now, format!("{}</a:t></a:r>{end}</a:p><a:p>{ppr}<a:r>{props}<a:t>{}", &old[..at], &old[at..]));
+    leave(&s, "format-split");
+    // And joined again, it is what it was.
+    write(&mut s, &whole);
+    assert_eq!(body(&s, 50), old);
+    while s.undo().unwrap().is_some() {}
+    assert_eq!(part(&s, SLIDE), before);
+}

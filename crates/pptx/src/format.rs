@@ -125,6 +125,8 @@ pub struct Styled {
     /// Of letters that say nothing.
     pub base: Style,
     pub runs: Vec<Run>,
+    /// What letters would be like where there are none.
+    pub end: Wear,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -284,7 +286,10 @@ fn plain(props: &str, a: &str) -> String {
 pub fn relook(now: &Wear, change: &Letters) -> Wear {
     let look = now.look.as_deref().and_then(looks::known);
     let props = change.on(&looks::dress("", look.as_deref(), now.bold, now.italic, "a:"), "a:", &looks::known);
-    Wear { bold: is_on(&props, "b"), italic: is_on(&props, "i"), look: looks::key(&props) }
+    wear_of(&props)
+}
+fn wear_of(props: &str) -> Wear {
+    Wear { bold: is_on(props, "b"), italic: is_on(props, "i"), look: looks::key(props) }
 }
 
 // ---------------------------------------------------------------- the runs of a paragraph
@@ -642,11 +647,11 @@ impl Deck {
                         id: shape.id, nth: shape.nth, para, cell: cell_of(s.doc, p).map(|(_, row, (_, column))| [row, column]), title: Some(node) == title,
                         line: script.iter().find(|(n, _)| *n == p || s.doc.span(*n).contains(&s.doc.span(p).start)).map(|l| l.1),
                         align: flow.align.clone(), list: flow.given.list, level: level as u8, spacing: flow.line,
-                        before: points(flow.before), after: points(flow.after), base: flow.style.clone(), runs: read.runs(),
+                        before: points(flow.before), after: points(flow.after), base: flow.style.clone(), runs: read.runs(), end: wear_of(&read.end_run()),
                     });
                 }
             }
-            let keys: std::collections::BTreeSet<&str> = out.paras.iter().flat_map(|p| &p.runs).filter_map(|r| r.look.as_deref()).collect();
+            let keys: std::collections::BTreeSet<&str> = out.paras.iter().flat_map(|p| p.runs.iter().map(|r| &r.look).chain([&p.end.look])).filter_map(|l| l.as_deref()).collect();
             out.looks = looks::describe(keys.into_iter());
             let palette = canvas.palette();
             out.colors = COLORS.iter().filter_map(|n| Some((n.to_string(), hex(&palette, n)?))).collect();

@@ -117,7 +117,10 @@ export const DISK = 30;
 export async function run(name, tests, first) {
   let failed = 0;
   let running = first;
-  for (const [title, test] of Object.entries(tests)) {
+  // `--only <words>` runs the ones that say them, and the first, which opens the file.
+  const only = process.argv.indexOf("--only") + 1;
+  for (const [index, [title, test]] of Object.entries(tests).entries()) {
+    if (only && index && !title.includes(process.argv[only])) continue;
     const begin = Date.now();
     let timer;
     const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("took too long")), 70_000)));

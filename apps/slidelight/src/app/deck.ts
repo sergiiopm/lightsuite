@@ -19,8 +19,9 @@ import { learnLooks } from "~/script/looks";
 import { written } from "~/script/schema";
 import { copied, copy, pasteShapes } from "~/stage/clipboard";
 import { bringFonts, isTooMuch, measure, prepare } from "~/stage/drawing";
+import type { Writer } from "~/stage/text";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
-import { COLOR_NAMES, type Changed, type Edit, type Picked, type PictureInfo, type Section, type ShapeInfo, type SlideInfo, type Theme } from "./model";
+import { COLOR_NAMES, type Changed, type Dress, type Edit, type Picked, type PictureInfo, type Section, type ShapeInfo, type SlideInfo, type Theme } from "./model";
 
 /** What the interface shows of a deck in its tab. Replaced, never changed. */
 export interface DeckView {
@@ -33,12 +34,18 @@ export interface DeckView {
 }
 export interface Hooks { pulse(): void; view(): void; edited(): void }
 /** The canvas of the deck while it is on the screen. */
-export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void }
+export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void; /** The text that is being written has the keys again. False when there is none. */ resume(): boolean; /** What is being written. */ readonly writer: Writer | null; /** Changes the format of what is written, or of the shapes that are taken. */ format(places: Dress[]): Promise<void> }
 /** What the next press on the slide draws. */
 export type Drawing = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow" | "line" | "arrow";
 export const sameShape = (a: Picked, b: Picked): boolean => a.id === b.id && a.nth === b.nth;
 /** Something half written outside the script: a text on the slide or the notes. */
-export interface Draft { commit(): void; close(): void; pending(): boolean }
+export interface Draft {
+  commit(): void; close(): void; pending(): boolean;
+  /** Goes on with it where it was, after something else changed the deck. */
+  again?(): () => Promise<void>;
+  /** It was made for nothing: closing it already undoes it. */
+  vanishes?(): boolean;
+}
 
 /** `joins`: it goes to the same entry of the history as the one before. */
 interface Step { doc: Node; joins: boolean; caret: string }
@@ -182,7 +189,9 @@ export class Deck {
     this.mark();
   }
   focus(): void {
-    if (this.script) this.script.view.focus();
+    if (this.canvas?.resume()) return;
+    if (this.canvas && this.chosen.length && !this.ofScript) this.canvas.focus();
+    else if (this.script) this.script.view.focus();
     else document.querySelector<HTMLElement>(".thumbs [aria-current], .read [aria-current], .live")?.focus();
   }
 
@@ -371,7 +380,9 @@ export class Deck {
   }
   /** Keys wait, because the text they are for may be about to change. */
   async travel(way: "undo" | "redo"): Promise<void> {
+    if (way === "undo" && this.draft?.vanishes?.()) return this.draft.close();
     this.draft?.commit();
+    const again = this.draft?.again?.();
     this.draft?.close();
     const release = holdKeys();
     try {
@@ -385,6 +396,7 @@ export class Deck {
     } catch (error) {
       this.failed(error);
     } finally {
+      await again?.().catch(() => undefined);
       release(true);
       void this.askTheme();
     }

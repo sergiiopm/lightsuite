@@ -5,10 +5,10 @@ import { useStore } from "@/app/store";
 import { searchBy } from "@/features/palette/search";
 import { plain } from "~/app/model";
 import { activeDeck } from "~/app/session";
-import { allCommands, execute, nameOf, paletteOpen } from "./commands";
+import { allCommands, execute, nameOf, paletteOpen, whyNot } from "./commands";
 import { shortcutOf } from "./Tool";
 
-interface Entry { key: string; text: string; words?: string; hint?: string; run(): void }
+interface Entry { key: string; text: string; words?: string; hint?: string; /** Why it cannot be chosen now. */ off?: string; run(): void }
 
 /** What is offered before writing anything. */
 const FIRST = ["show.start", "slide.new", "slide.duplicate", "slide.auto", "slide.columns", "slide.figure", "file.open", "view.theme"];
@@ -42,8 +42,9 @@ function PaletteDialog() {
     if (!deck) return { commands: [], slides: [] };
     const rank = (id: string) => (FIRST.includes(id) ? FIRST.indexOf(id) : FIRST.length);
     return {
-      commands: allCommands().filter((command) => command.id !== "view.palette" && command.enabled?.(deck) !== false).sort((a, b) => rank(a.id) - rank(b.id)).map((command): Entry => ({
+      commands: allCommands().filter((command) => command.id !== "view.palette").sort((a, b) => rank(a.id) - rank(b.id)).map((command): Entry => ({
         key: command.id, text: nameOf(command), words: `${t(command.label)}${command.words ? `, ${t(command.words)}` : ""}`, hint: shortcutOf(command.id), run: () => execute(command.id),
+        ...(command.enabled?.(deck) === false && { off: whyNot(command) }),
       })),
       slides: deck.order.map((id, index): Entry => {
         const slide = deck.slides.get(id);
@@ -54,14 +55,16 @@ function PaletteDialog() {
   }, []);
 
   const typed = query.trim() !== "";
-  const actions = searchBy(commands, query, typed ? 20 : 8);
+  // What cannot be used now is found by its name, after the rest, and says why.
+  const found = searchBy(typed ? commands : commands.filter(({ off }) => !off), query, typed ? 20 : 8);
+  const actions = [...found.filter(({ off }) => !off), ...found.filter(({ off }) => off)];
   const places = searchBy(slides, query, typed ? 30 : 12);
   const all = [...actions, ...places];
   const current = Math.min(at, all.length - 1);
   useEffect(() => { list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [current, query]);
 
   const choose = (entry: Entry | undefined) => {
-    if (!entry) return;
+    if (!entry || entry.off) return;
     chosen.current = entry;
     paletteOpen.set(false);
   };
@@ -79,9 +82,9 @@ function PaletteDialog() {
     <div role="group" aria-label={title}>
       <div className="palette-title" aria-hidden="true">{title}</div>
       {entries.map((entry, index) => (
-        <button key={entry.key} id={`palette-${offset + index}`} type="button" role="option" tabIndex={-1} aria-selected={offset + index === current}
+        <button key={entry.key} id={`palette-${offset + index}`} type="button" role="option" tabIndex={-1} aria-disabled={entry.off ? true : undefined} aria-selected={offset + index === current}
           onPointerMove={() => setAt(offset + index)} onClick={() => choose(entry)}>
-          <span>{entry.text}</span>{entry.hint && <kbd>{entry.hint}</kbd>}
+          <span>{entry.text}</span>{entry.off ? <small>{entry.off}</small> : entry.hint && <kbd>{entry.hint}</kbd>}
         </button>
       ))}
     </div>

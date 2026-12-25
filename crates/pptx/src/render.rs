@@ -366,7 +366,7 @@ impl Slide<'_> {
                 });
                 let text = text.unwrap_or_default();
                 let text = if short < 0.0 { format!("<div style=\"display:flow-root\">{text}</div><div style=\"margin-top:{}px\"></div>", px(short)) } else { text };
-                out.push_str(&format!("<td colspan=\"{cs}\" rowspan=\"{rs}\" style=\"{css}\">{text}</td>"));
+                out.push_str(&format!("<td data-cell=\"{ri},{ci}\" colspan=\"{cs}\" rowspan=\"{rs}\" style=\"{css}\">{text}</td>"));
             }
             out.push_str("</tr>");
         }

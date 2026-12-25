@@ -84,6 +84,11 @@ const HEAD_FONT: &str = "latin typeface=\"+mj-lt\"/>";
 
 impl Para {
     pub fn read(doc: &Doc, p: Id, a: &str) -> Para {
+        Para::take(doc, p, a, true)
+    }
+
+    /// `undress`: a number that opens the line and is larger than the rest is only a number.
+    fn take(doc: &Doc, p: Id, a: &str, undress: bool) -> Para {
         let raw = |id: Id| doc.src[doc.span(id)].to_string();
         let mut out = Para { a: a.to_string(), ..Para::default() };
         // The first runs, when all have a size of their own and a break follows, are a dressed number.
@@ -114,7 +119,7 @@ impl Para {
                 }
             }
         }
-        if let (Some(at), Some(&Some(size))) = (broken, sizes.first()) {
+        if let (true, Some(at), Some(&Some(size))) = (undress, broken, sizes.first()) {
             let mut undressed = out.letters.clone();
             undressed[at].c = ' ';
             let text: String = undressed.iter().map(|l| l.c).collect();
@@ -227,6 +232,11 @@ impl Para {
 
     pub fn is_empty(&self) -> bool {
         self.letters.is_empty()
+    }
+
+    /// The properties of what would be typed where there are no letters.
+    pub(crate) fn end_run(&self) -> String {
+        run_props(&self.end)
     }
 
     pub fn text(&self) -> String {
@@ -450,6 +460,55 @@ impl Para {
         out.push_str(&format!("</{a}p>"));
         out
     }
+}
+
+/// The XML of some paragraphs once their text is another one. Letters that stay are moved with all they have, so
+/// splitting and joining lines loses nothing. New ones look like the one before them. Nothing when an object would go or come.
+pub(crate) fn rearrange(doc: &Doc, old: &[Id], want: &[Vec<char>], a: &str) -> Option<String> {
+    const LINE: char = '\n';
+    let old: Vec<Para> = old.iter().map(|&p| Para::take(doc, p, a, false)).collect();
+    // Every letter with its paragraph, and nothing where one ends.
+    let mut had: Vec<(usize, Option<&Letter>)> = Vec::new();
+    for (i, p) in old.iter().enumerate() {
+        if i > 0 {
+            had.push((i, None));
+        }
+        had.extend(p.letters.iter().map(|l| (i, Some(l))));
+    }
+    let new: Vec<char> = want.iter().enumerate().flat_map(|(i, line)| (i > 0).then_some(LINE).into_iter().chain(line.iter().copied())).collect();
+    let is = |l: &(usize, Option<&Letter>), c: char| l.1.map_or(LINE, |l| l.c) == c;
+    let head = had.iter().zip(&new).take_while(|(l, &c)| is(l, c)).count();
+    let tail = had[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(l, &c)| is(l, c)).count();
+    let gone = &had[head..had.len() - tail];
+    if gone.iter().any(|l| is(l, OBJECT)) || new[head..new.len() - tail].contains(&OBJECT) {
+        return None;
+    }
+    // Where the change is: the paragraph whose look the new lines take, and the letters at both sides.
+    let host = if head > 0 { had[head - 1].0 } else { 0 };
+    let (before, after) = (head.checked_sub(1).and_then(|i| had[i].1), had.get(had.len() - tail).and_then(|l| l.1));
+    let inside = before.zip(after).filter(|(b, n)| b.props == n.props).map(|(b, _)| b.props.clone());
+    let near = before.or(gone.first().and_then(|l| l.1)).or(after);
+    let props: Rc<str> = inside.unwrap_or_else(|| near.map_or_else(|| run_props(&old[host].end), |l| without_link(&l.props)).into());
+    let mut out = String::new();
+    let mut at = 0usize;
+    for line in want {
+        let kept = |at: usize| if at < head { had.get(at) } else { (at + tail >= new.len()).then(|| had.get(at + had.len() - new.len())).flatten() };
+        // The mark before the line says whose it was.
+        let whose = match at.checked_sub(1) {
+            None => Some(0),
+            Some(mark) => kept(mark).map(|l| l.0),
+        };
+        let letters: Vec<Letter> = line.iter().enumerate().map(|(i, &c)| match kept(at + i) {
+            Some((_, Some(l))) => (*l).clone(),
+            _ => Letter { c, props: props.clone(), solid: None, link: None },
+        }).collect();
+        // Its end is the one of the paragraph it ends in.
+        let last = kept(at + line.len()).map_or(if at + line.len() == new.len() { old.len() - 1 } else { host }, |l| l.0 - usize::from(l.1.is_none()));
+        let end = if letters.is_empty() { end_props(&without_link(&props)) } else { old[last].end.clone() };
+        out.push_str(&Para { a: a.to_string(), ppr: old[whose.unwrap_or(host)].ppr.clone(), letters, end, big: None }.write());
+        at += line.len() + 1;
+    }
+    Some(out)
 }
 
 fn starts_solid(letters: &[Letter], i: usize) -> bool {
