@@ -33,7 +33,11 @@ takes the place of the space. Reading undoes it.
 
 **Which decks have a script.** Those with the tag `SLIDELIGHT` (`custDataLst`, the tags
 of the PowerPoint object model, which PowerPoint keeps). Any other deck opens
-without a script and is edited on the slide.
+without one and is edited on the slide.
+
+**The script beside a deck of others is another thing**: a list to read (`src/reading`, `script.rs`), without editor. When
+the deck opens, the page asks for its slides a few at a time and `worth.ts` decides once whether it is offered. Each line has
+the shape and the paragraph it is, letter by letter, so going to it, finding and painting need nothing else.
 
 ## 2. One way out
 
@@ -61,6 +65,11 @@ still being measured (`Deck.during`). Saving, closing and undoing wait for it.
   caret. Undo swaps entries, so **one Ctrl+Z covers script, slides and notes**.
 - Typing within 900 ms joins the entry before. An edit that fails leaves nothing behind.
 - Undo answers with the slides whose parts changed; the page replaces those in the script.
+- The page keeps `steps`: the text after each thing that is undone by itself. Each goes as its own edit, so undoing at once
+  after typing is the same as doing it later.
+- Before a key that uses the selection, the page asks the browser for it (`look` in the editor, a `selectionchange` in
+  `shell/keys.ts`), because it says it late. Keys held meanwhile come back as events that are not of the browser, and the
+  editor does by itself (`byHand`) what the browser would have done.
 - Measuring results (`fit`) belong to the entry they came from and never make one.
 
 ## 4. Drawing and measuring
@@ -88,6 +97,19 @@ still being measured (`Deck.during`). Saving, closing and undoing wait for it.
 - `Changed.made` are the shapes that an edit created, which become the chosen ones. `SlideView.touched`
   are the texts of an imported slide that have to be fitted; the others keep what PowerPoint stored.
 - In a deck with a script, taking away a box of the script takes away its lines.
+
+### Copying, order, links and finding
+
+- **Shapes**: `clip.rs` keeps in the engine what was copied, with its pictures and all it needs, under a key. On the clipboard
+  of Windows goes that key and the text (`stage/clipboard.ts`). Copying the script puts HTML with the same key for its
+  pictures (`script/html.ts`, which also reads what Word and the web give).
+- **Order**: `src/order/drag.ts` follows the hand for slides, lines and sections. With sections, `sections.rs` writes the
+  list and the order together, and a slide is always in one.
+- **Links**: a run has an address or "#" and the number of a slide (`links.rs`). They are written so that they
+  keep the color of the text.
+- **Finding**: `find.rs` gives every paragraph with its place, the page looks for words in it, and `Edit::Rewrite` changes
+  letters by their place. What is found is painted with highlights of CSS, so nothing is added to the script nor to the slide.
+- **Spelling** (`src/words`): the web view underlines; the suggestions and the dictionary are those of Windows.
 
 ## 5. Compositions
 
@@ -117,7 +139,7 @@ and its contract in `src/app/{model,backend}.ts`. Pictures come from
 `http://slidelight-media.localhost/<deck>/<part>`.
 
 `Edit` is one of `Script, Compose, Text, Notes, Order, Duplicate, Delete, Hide`, and for shapes `Arrange, Remove, Stack,
-Group, Ungroup, Copy, Shape, Line`. A new kind of
+Group, Ungroup, Copy, Paste, Shape, Line`. The rest, as `Sections` and `Rewrite`, are in `session.rs`. A new kind of
 change is a new variant, and gets undo, recovery and saving without more work.
 
 In the page, `src/app/deck.ts` has the only queue towards the engine. Keys that arrive while an
@@ -134,6 +156,8 @@ edit changes the order of the slides are held and given back, so none works on t
 | `apps/slidelight/src-tauri` | files, window, recovery |
 | `apps/slidelight/src/script` | the editor of the script |
 | `apps/slidelight/src/stage` | live slide, fitting, selection, compositions |
+| `apps/slidelight/src/{order,links,find,words,reading}` | moving, links, finding, spelling, the script of decks of others |
+| `apps/slidelight/src/{looks,print}` | pictures and themes, paper and PDF |
 | `apps/slidelight/src/present` | presentation |
 | `apps/slidelight/src/shell`, `src/app` | window, bar, palette, files |
 

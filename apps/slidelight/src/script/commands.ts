@@ -279,18 +279,6 @@ export const hasMark = (state: EditorState, mark: "strong" | "em"): boolean => {
   return all;
 };
 
-export const moveSlide = (by: 1 | -1): Command => (state, dispatch) => {
-  const { $head } = state.selection;
-  const { node, pos, index } = slideAt($head);
-  const to = index + by;
-  if (to < 0 || to >= state.doc.childCount) return false;
-  const inside = (pictureIn(state)?.pos ?? $head.pos) - pos;
-  const tr = state.tr.delete(pos, pos + node.nodeSize);
-  const at = startOf(tr.doc, to);
-  tr.insert(at, node).setMeta(APART, true);
-  dispatch?.(pictureIn(state) ? tr.setSelection(NodeSelection.create(tr.doc, at + inside)).scrollIntoView() : caret(tr, at + inside));
-  return true;
-};
 export const deleteSlide: Command = (state, dispatch) => {
   const { node, pos, index } = slideAt(state.selection.$head);
   const { tr, doc } = state;
@@ -311,6 +299,64 @@ export function listFromTyping(state: EditorState, from: number, to: number, tex
   const typed = $from.parent.textBetween(0, $from.parentOffset);
   const list: ListKind | null = /^[-*]$/.test(typed) ? "bullet" : /^1[.)]$/.test(typed) ? "number" : null;
   return list && state.tr.delete(from - typed.length, from).setNodeMarkup($from.before(2), undefined, { ...$from.parent.attrs, list });
+}
+
+const { link } = schema.marks;
+export interface LinkPlace { href: string; from: number; to: number }
+/** The link where the caret is, also at its ends, or that has all that is selected. */
+export function linkAt({ selection }: EditorState): LinkPlace | null {
+  const { $from, $to } = selection;
+  if (!$from.parent.inlineContent || !$from.sameParent($to)) return null;
+  const all: LinkPlace[] = [];
+  $from.parent.forEach((child, offset) => {
+    const href = link.isInSet(child.marks)?.attrs.href as string | undefined;
+    if (!href) return;
+    const from = $from.start() + offset;
+    const last = all.at(-1);
+    if (last?.to === from && last.href === href) last.to += child.nodeSize;
+    else all.push({ href, from, to: from + child.nodeSize });
+  });
+  // Between two of them, the one that comes.
+  return all.findLast(({ from, to }) => from <= $from.pos && to >= $to.pos) ?? null;
+}
+/** Titles and lines have links, and notes do not. */
+export const canLink = (state: EditorState): boolean => !pictureIn(state) && (isWide(state) || (state.selection.$from.parent.inlineContent && state.selection.$from.parent.type !== note));
+/** `text` is what it says, when it is not what is there. Without an address the link goes and its text stays. */
+export const setLink = (href: string | null, text?: string): Command => (state, dispatch) => {
+  if (!canLink(state)) return false;
+  const { from, to } = linkAt(state) ?? state.selection;
+  const { tr } = state;
+  if (!href) {
+    dispatch?.(tr.removeMark(from, to, link).setMeta(APART, true));
+    return true;
+  }
+  if (from === to && !text) return false;
+  const same = text === undefined || state.doc.textBetween(from, to, " ", " ") === text;
+  const end = same ? to : from + text.length;
+  if (!same) tr.replaceWith(from, to, schema.text(text, from === to ? state.storedMarks ?? state.doc.resolve(from).marks() : state.doc.resolve(from + 1).marks()));
+  tr.addMark(from, end, link.create({ href }));
+  dispatch?.((isWide(state) ? tr : tr.setSelection(TextSelection.create(tr.doc, end))).setMeta(APART, true).scrollIntoView());
+  return true;
+};
+/** One address and nothing more. */
+export const addressIn = (text: string): string | null => {
+  const only = text.trim();
+  return /^(?:https?:\/\/|www\.|mailto:)[^\s<>"]+$/i.test(only) ? (/^www\./i.test(only) ? `https://${only}` : only) : null;
+};
+/** An address just written before the caret becomes a link. It is undone by itself. */
+export function linkFromTyping(state: EditorState, at = state.selection.from): Transaction | null {
+  const $at = state.doc.resolve(at);
+  if ($at.parent.type === note || !$at.parent.inlineContent) return null;
+  const before = $at.parent.textBetween(0, $at.parentOffset, " ", " ");
+  const word = /(?:^|[\s([{"“'¿¡])((?:https?:\/\/|www\.)[^\s<>"“”]+)$/i.exec(before)?.[1];
+  if (!word) return null;
+  // What ends the phrase is not of the address, but a parenthesis that it opened is.
+  let found = word;
+  while (/[.,;:!?'’\]}]$/.test(found) || (found.endsWith(")") && !found.includes("("))) found = found.slice(0, -1);
+  const href = addressIn(found);
+  if (!href || !/[\p{L}\d]\.[\p{L}\d]|\/\/localhost/iu.test(found)) return null;
+  const from = $at.start() + before.length - word.length;
+  return state.doc.rangeHasMark(from, from + found.length, link) ? null : state.tr.addMark(from, from + found.length, link.create({ href })).setMeta(APART, true);
 }
 
 /** Text from anywhere: lines go in as lines, and after an empty line there is another slide. */
@@ -359,7 +405,7 @@ export function paste(state: EditorState, { slides, joins: [joinsTop, joinsLow] 
     }
     if (!pieces.some((piece) => piece.text)) return null;
     // Without a style of its own it takes the one around it.
-    if (pieces.every((piece) => !piece.bold && !piece.italic)) tr.insertText(pieces.map((piece) => piece.text).join(""));
+    if (pieces.every((piece) => !piece.bold && !piece.italic && !piece.link)) tr.insertText(pieces.map((piece) => piece.text).join(""));
     else tr.insert($from.pos, inline(pieces));
     if (only.list !== "none" && parent.type === line && !inside) tr.setNodeMarkup($from.before(2), undefined, { ...parent.attrs, list: only.list, level: only.level });
     return tr.scrollIntoView();

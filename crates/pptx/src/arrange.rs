@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::clip::{looks, renumbered};
 use crate::deck::{a_prefix, child, parse, path, qualified, Deck};
 use crate::error::{Error, Result};
 use crate::geometry;
@@ -129,7 +130,7 @@ fn slot(doc: &Doc, n: Id) -> bool {
 }
 
 /// The element that takes the place of a shape among its siblings: itself, or the choice it is in.
-fn outer(doc: &Doc, node: Id) -> Id {
+pub(crate) fn outer(doc: &Doc, node: Id) -> Id {
     let mut at = node;
     loop {
         let up = doc.parent(at);
@@ -177,7 +178,7 @@ fn next_id(doc: &Doc) -> u32 {
 }
 
 /// Where the value of an attribute is in the source.
-fn value_at(doc: &Doc, node: Id, name: &str) -> Option<Range<usize>> {
+pub(crate) fn value_at(doc: &Doc, node: Id, name: &str) -> Option<Range<usize>> {
     let start = doc.span(node).start;
     let tag = &doc.src[start..doc.span(node).end];
     let tag = &tag[..tag.find('>')?];
@@ -188,7 +189,7 @@ fn value_at(doc: &Doc, node: Id, name: &str) -> Option<Range<usize>> {
 }
 
 /// A piece of the source with some of its ranges written again.
-fn piece(doc: &Doc, range: Range<usize>, mut edits: Vec<(Range<usize>, String)>) -> String {
+pub(crate) fn piece(doc: &Doc, range: Range<usize>, mut edits: Vec<(Range<usize>, String)>) -> String {
     edits.sort_by_key(|(r, _)| (r.start, r.end));
     let mut out = String::new();
     let mut at = range.start;
@@ -203,7 +204,7 @@ fn piece(doc: &Doc, range: Range<usize>, mut edits: Vec<(Range<usize>, String)>)
     out
 }
 
-fn xfrm_xml(a: &str, l: &Local) -> String {
+pub(crate) fn xfrm_xml(a: &str, l: &Local) -> String {
     let mut attrs = String::new();
     let rot = (l.rot * 60_000.0).round().rem_euclid(21_600_000.0);
     if rot != 0.0 {
@@ -354,7 +355,7 @@ pub(crate) fn forget_targets(doc: &Doc, patch: &mut Patch, of: impl Fn(Id) -> bo
 }
 
 impl Deck {
-    fn listed(&self, index: usize, key: ShapeKey) -> Result<Shape> {
+    pub(crate) fn listed(&self, index: usize, key: ShapeKey) -> Result<Shape> {
         self.shapes(index)?.into_iter().find(|s| s.key() == key).ok_or_else(|| Error::Invalid(format!("no shape {}", key.id)))
     }
 
@@ -401,8 +402,8 @@ impl Deck {
                 all.into_iter().map(mirror).collect()
             };
             let frame = doc.local(node) == "graphicFrame";
-            // What has parts of its own would share them with its copy.
-            let owns = doc.descendants(node).any(|n| doc.is_element(n) && (matches!(doc.local(n), "contentPart" | "oleObj" | "control") || (doc.local(n) == "graphicData" && child(doc, n, "tbl").is_none())));
+            // An embedded object is written twice, and one of them is in a part for old programs.
+            let owns = doc.descendants(node).any(|n| doc.is_element(n) && matches!(doc.local(n), "oleObj" | "control"));
             out.push(ShapeView {
                 id: s.id,
                 nth: s.nth,
@@ -420,7 +421,7 @@ impl Deck {
                 resizes: s.kind != "diagram",
                 turns: !frame && s.kind != "contentPart",
                 groups: (s.placeholder.is_none() || s.kind == "pic") && s.kind != "table",
-                copies: (s.placeholder.is_none() || s.kind == "pic") && !owns,
+                copies: !owns,
                 writes: s.kind == "sp" && !straight,
                 placeholder: s.placeholder.map(|p| p.0),
                 joins: joins(doc, node).map(|j| j.map(|(id, site)| To { id, nth: 0, site })),
@@ -444,30 +445,11 @@ impl Deck {
             let Some(p) = s.place else { continue };
             for node in shapes::copies(doc, s.key()) {
                 let (Some(ph), Some(own)) = (doc_ph(doc, node), child(doc, node, "spPr")) else { continue };
-                let a = a_prefix(doc);
                 patch.remove(ph);
                 if let Some(locks) = path(doc, node, &["nvPicPr", "cNvPicPr", "picLocks"]) {
                     patch.set_attr(locks, "noGrp", "0");
                 }
-                // What it took from its place, from the nearest that says it.
-                let line = shapes::lineage(&docs, node);
-                let from = |names: &[&str]| {
-                    line.iter().find_map(|&(i, m)| {
-                        let d = docs[i];
-                        let found = d.elements(child(d, m, "spPr")?).find(|&c| names.contains(&d.local(c)))?;
-                        (a_prefix(d) == a).then(|| d.src[d.span(found)].to_string())
-                    })
-                };
-                let mut looks = xfrm_xml(&a, &Local { x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot, flip_h: p.flip_h, flip_v: p.flip_v });
-                looks += &from(&["prstGeom", "custGeom"]).unwrap_or_else(|| format!("<{a}prstGeom prst=\"rect\"><{a}avLst/></{a}prstGeom>"));
-                for part in [&["noFill", "solidFill", "gradFill", "pattFill"][..], &["ln"], &["effectLst", "effectDag"]] {
-                    looks += &from(part).unwrap_or_default();
-                }
-                let known = ["xfrm", "prstGeom", "custGeom", "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill", "ln", "effectLst", "effectDag"];
-                for rest in doc.elements(own).filter(|&c| !known.contains(&doc.local(c))) {
-                    looks += &doc.src[doc.span(rest)];
-                }
-                patch.set_inner(own, &looks);
+                patch.set_inner(own, &looks(&docs, &shapes::lineage(&docs, node), own, &p));
             }
         }
         if patch.is_empty() {
@@ -517,7 +499,7 @@ impl Deck {
     }
 
     /// Writes the place of one shape.
-    fn put_at(&mut self, index: usize, key: ShapeKey, from: &Place, to: &Place) -> Result<()> {
+    pub(crate) fn put_at(&mut self, index: usize, key: ShapeKey, from: &Place, to: &Place) -> Result<()> {
         if from == to {
             return Ok(());
         }
@@ -982,7 +964,7 @@ impl Deck {
     }
 
     /// Puts new XML in front of everything.
-    fn on_top(&mut self, index: usize, make: impl FnOnce(&Doc, u32) -> Result<String>) -> Result<u32> {
+    pub(crate) fn on_top(&mut self, index: usize, make: impl FnOnce(&Doc, u32) -> Result<String>) -> Result<u32> {
         let (_, part) = self.slide(index)?;
         let text = self.text(&part)?;
         let doc = parse(&part, &text)?;
@@ -1046,8 +1028,23 @@ impl Deck {
         })
     }
 
-    /// Copies of shapes in front of everything, a little away.
+    /// Copies of shapes in front of everything, a little away. What has parts of its own gets new ones.
     pub fn duplicate_shapes(&mut self, index: usize, keys: &[ShapeKey], dx: i64, dy: i64) -> Result<Vec<ShapeKey>> {
+        let clip = self.take(index, keys)?;
+        self.whole(|deck| {
+            let made = deck.put_as_is(index, &clip, true)?;
+            for &key in &made {
+                let Some(from) = deck.listed(index, key)?.place else { continue };
+                let mut to = from;
+                (to.x, to.y) = (from.x + dx as f64, from.y + dy as f64);
+                deck.put_at(index, key, &from, &to)?;
+            }
+            Ok(made)
+        })
+    }
+
+    /// The copies as XML of the slide. They share the parts that the originals have.
+    pub(crate) fn twin_shapes(&mut self, index: usize, keys: &[ShapeKey]) -> Result<Vec<ShapeKey>> {
         let views = self.shape_views(index)?;
         if !keys.iter().all(|k| views.iter().any(|v| v.id == k.id && v.nth == k.nth && v.copies)) {
             return invalid("this cannot be copied");
@@ -1057,53 +1054,21 @@ impl Deck {
             // Copies are made where the originals are, and then they are shapes like any other.
             let places: Vec<Option<Place>> = keys.iter().map(|&k| Ok(deck.listed(index, k)?.place)).collect::<Result<_>>()?;
             deck.on_top(index, |doc, first| {
-                let mut next = first;
-                let nodes: Vec<(ShapeKey, Id)> = keys.iter().filter_map(|&k| Some((k, outer(doc, *shapes::copies(doc, k).first()?)))).collect();
-                let mut renamed: BTreeMap<String, u32> = BTreeMap::new();
-                let all = |t: Id| doc.descendants(t).chain(std::iter::once(t)).filter(|&n| doc.is_element(n)).collect::<Vec<_>>();
-                for &(k, t) in &nodes {
-                    for n in all(t).into_iter().filter(|&n| doc.local(n) == "cNvPr") {
-                        renamed.entry(doc.plain(n, "id").unwrap_or_default().into_owned()).or_insert_with(|| {
-                            next += 1;
-                            next - 1
-                        });
-                    }
-                    made.push(ShapeKey { id: renamed.get(&k.id.to_string()).copied().unwrap_or(0), nth: 0 });
-                }
-                let mut out = String::new();
-                for &(_, t) in &nodes {
-                    let mut edits = Vec::new();
-                    for n in all(t) {
-                        let value = |name: &str| value_at(doc, n, name);
-                        match doc.local(n) {
-                            "cNvPr" | "stCxn" | "endCxn" => match (value("id"), doc.plain(n, "id").and_then(|i| renamed.get(i.as_ref()))) {
-                                (Some(at), Some(new)) => edits.push((at, new.to_string())),
-                                _ if doc.local(n) != "cNvPr" => edits.push((doc.span(n), String::new())),
-                                _ => {}
-                            },
-                            // Two shapes must not share the number co-authoring knows them by.
-                            "creationId" => {
-                                if let Some(at) = value("id").filter(|r| r.len() == 38) {
-                                    let old = &doc.src[at.clone()];
-                                    edits.push((at.clone(), format!("{{{:08X}{}", first.wrapping_mul(2_654_435_761), &old[9..])));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    out.push_str(&piece(doc, doc.span(t), edits));
-                }
+                let nodes: Vec<Id> = keys.iter().filter_map(|&k| Some(outer(doc, *shapes::copies(doc, k).first()?))).collect();
+                let (out, renamed) = renumbered(doc, &nodes, first);
+                made = keys.iter().map(|k| ShapeKey { id: renamed.get(&k.id.to_string()).copied().unwrap_or(0), nth: 0 }).collect();
                 Ok(out)
             })?;
             for (key, place) in made.iter().zip(places) {
                 let (Some(from), Some(now)) = (place, deck.listed(index, *key)?.place) else { continue };
                 // Out of its group, a shape is written in another space.
                 let mut to = now;
-                (to.x, to.y, to.w, to.h, to.rot) = (from.x + dx as f64, from.y + dy as f64, from.w, from.h, from.rot);
+                (to.x, to.y, to.w, to.h, to.rot) = (from.x, from.y, from.w, from.h, from.rot);
                 (to.flip_h, to.flip_v) = (from.flip_h, from.flip_v);
                 deck.put_at(index, *key, &now, &to)?;
             }
-            deck.free_pictures(index, &made)
+            deck.free_pictures(index, &made)?;
+            deck.free_places(index, &made)
         })?;
         Ok(made)
     }
@@ -1123,7 +1088,7 @@ impl Deck {
     }
 }
 
-fn doc_ph(doc: &Doc, node: Id) -> Option<Id> {
+pub(crate) fn doc_ph(doc: &Doc, node: Id) -> Option<Id> {
     let nv = doc.elements(node).find(|&c| doc.local(c).starts_with("nv"))?;
     path(doc, nv, &["nvPr", "ph"])
 }

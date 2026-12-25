@@ -1,6 +1,7 @@
 //! Trouble on request, for the tests of the app: a slow disk, a dialog that Windows does not
 //! show, a change that the engine refuses, a print dialog that nobody would answer.
-//! Only in debug builds, and only with a file `trouble` in the data folder of the test.
+//! Only in debug builds, and only with a file `trouble` in the data folder of the test. Links are never
+//! opened there, and no word is learned: the browser and the dictionary belong to who uses the PC.
 
 use std::time::Duration;
 
@@ -14,6 +15,15 @@ fn asked(word: &str) -> Option<u64> {
     let file = std::path::PathBuf::from(std::env::var_os(crate::DATA_FOLDER)?).join("trouble");
     let text = std::fs::read_to_string(file).ok()?;
     text.lines().find_map(|line| line.strip_prefix(word)?.trim().parse().ok())
+}
+
+/// With a data folder of a test, what would go out of the app is written down in a file there, and goes nowhere.
+pub fn keeps(file: &str, what: &str) -> bool {
+    let Some(folder) = std::env::var_os(crate::DATA_FOLDER).filter(|_| cfg!(debug_assertions)) else { return false };
+    let file = std::path::PathBuf::from(folder).join(file);
+    let before = std::fs::read_to_string(&file).unwrap_or_default();
+    let _ = std::fs::write(file, format!("{before}{what}\n"));
+    true
 }
 
 /// Before the bytes go to the disk.

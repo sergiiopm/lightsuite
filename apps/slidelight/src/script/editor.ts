@@ -1,14 +1,15 @@
 /** The editor of the script: one for each deck, outside React, so a letter draws nothing but itself. */
+import { THINGS } from "./things";
 import { DOMSerializer, Fragment, Slice, type Node } from "prosemirror-model";
 import { EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { baseKeymap, selectParentNode } from "prosemirror-commands";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { t } from "@/app/i18n";
-import type { PictureInfo, SlideInfo, Thing } from "~/app/model";
+import type { PictureInfo, Section, SlideInfo, TextAt, Thing } from "~/app/model";
 import { ICONS, type GlyphName } from "~/shell/icons";
-import { backspace, breakLine, del, enter, isWide, listFromTyping, newSlide, paste, pictureIn, removed, shiftLevel, slideAt, startOf, tab, typed } from "./commands";
-import { deckOf, readHtml, readOwn } from "./html";
-import { parseText, toText, type Pasted } from "./paste";
+import { addressIn, APART, backspace, breakLine, del, enter, isWide, linkFromTyping, listFromTyping, newSlide, paste, pictureIn, removed, setLink, shiftLevel, slideAt, startOf, tab, typed } from "./commands";
+import { clipOf, deckOf, readHtml, readOwn } from "./html";
+import { parseText, toText, type Pasted, type PlainLine } from "./paste";
 import { isItem, newLineId, runsOf, schema, slideNode, written } from "./schema";
 
 /** Set on changes that come from the engine, which already has them. */
@@ -28,9 +29,24 @@ export interface ScriptHost {
   picture(line: number): PictureInfo | undefined;
   pictureUrl(part: string): string;
   openPicture(): void;
-  /** Pictures that were in what was pasted, from a deck that is not this one. */
+  /** Pictures that were in what was pasted and are not at hand. */
   leftPictures(): void;
+  /** What a link says of itself, and going where it goes. */
+  linkName(href: string): string;
+  follow(href: string): void;
+  /** These lines were copied, with this key. */
+  copied(key: string, lines: number[]): void;
+  /** Pictures of another deck, as pairs of the line there and the new one here. Answers the new ones there are. */
+  adopt(key: string, lines: [number, number][]): Promise<ReadonlySet<number>>;
+  /** Names that go above a slide. */
+  headers(slide: number): readonly Section[];
+  header(section: Section): HTMLElement;
+  /** Shapes from a slide. False when it is something else. */
+  pasteShapes(html: string): boolean;
 }
+
+/** Some letters of a text of a slide, as the engine tells them. */
+export interface Spot { slide: number; text: TextAt; from: number; to: number }
 
 /** Every slide and line has a number of its own. In a copy, the first one keeps it, unless it is empty. */
 function numbers(host: ScriptHost): Plugin {
@@ -91,10 +107,6 @@ class PictureView {
 }
 
 const looks = new PluginKey<DecorationSet>("looks");
-const THINGS: Record<string, { icon: GlyphName; name: () => string }> = {
-  pic: { icon: "image", name: () => t("script.picture") }, chart: { icon: "bars", name: () => t("script.chart") }, table: { icon: "table", name: () => t("script.table") },
-  grpSp: { icon: "dup", name: () => t("script.group") }, sp: { icon: "shape", name: () => t("script.shape") }, cxnSp: { icon: "shape", name: () => t("script.shape") },
-};
 export function glyph(name: GlyphName): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 20 20");
@@ -115,7 +127,7 @@ function thingsOf(host: ScriptHost, { id, things }: SlideInfo): HTMLElement {
   row.className = "things";
   row.contentEditable = "false";
   for (const thing of things) {
-    const { icon, name } = THINGS[thing.kind] ?? { icon: "shape", name: () => t("script.object") };
+    const { icon, name } = THINGS[thing.kind] ?? THINGS.other;
     const button = document.createElement("button");
     button.type = "button";
     button.tabIndex = -1;
@@ -137,13 +149,16 @@ function tooMuch(): HTMLElement {
   return text;
 }
 
-function decorate(host: ScriptHost, state: EditorState): DecorationSet {
+function decorate(host: ScriptHost, state: EditorState, away: ReadonlySet<string>): DecorationSet {
   const found: Decoration[] = [];
   const current = slideAt(state.selection.$head).pos;
   state.doc.forEach((node, pos) => {
     const id = node.attrs.id as number;
     const isCurrent = pos === current;
     const full = host.isFull(id);
+    for (const section of host.headers(id)) found.push(Decoration.widget(pos, () => host.header(section), { side: -1, ignoreSelection: true, stopEvent: () => true, key: `section-${section.id}-${section.name}` }));
+    if (away.has(`s${id}`)) found.push(Decoration.node(pos, pos + node.nodeSize, { class: "away" }));
+    if (away.size) node.forEach((child, offset) => { if (away.has(`l${child.attrs.id}`)) found.push(Decoration.node(pos + 1 + offset, pos + 1 + offset + child.nodeSize, { class: "away" })); });
     const hidden = host.slide(id)?.hidden;
     if (isCurrent || full || hidden) found.push(Decoration.node(pos, pos + node.nodeSize, { class: `${isCurrent ? "cur" : ""}${full ? " over" : ""}${hidden ? " skip" : ""}` }));
     const head = node.firstChild!;
@@ -164,17 +179,23 @@ function decorate(host: ScriptHost, state: EditorState): DecorationSet {
   });
   return DecorationSet.create(state.doc, found);
 }
-const looksPlugin = (host: ScriptHost) => new Plugin<DecorationSet>({
+const looksPlugin = (host: ScriptHost, away: () => ReadonlySet<string>) => new Plugin<DecorationSet>({
   key: looks,
   state: {
-    init: (_config, state) => decorate(host, state),
-    apply: (transaction, old, _before, state) => (transaction.docChanged || transaction.selectionSet || transaction.getMeta(looks) ? decorate(host, state) : old),
+    init: (_config, state) => decorate(host, state, away()),
+    apply: (transaction, old, _before, state) => (transaction.docChanged || transaction.selectionSet || transaction.getMeta(looks) ? decorate(host, state, away()) : old),
   },
   props: { decorations: (state) => looks.getState(state) },
 });
 
+/** What ends a word may end an address. */
+const after = (command: Command): Command => (state, dispatch, view) => {
+  const link = state.selection.empty ? linkFromTyping(state) : null;
+  if (link && view) view.dispatch(link);
+  return command(view?.state ?? state, dispatch, view);
+};
 const KEYS: Record<string, Command> = {
-  Enter: enter, "Shift-Enter": breakLine, Backspace: backspace, "Shift-Backspace": backspace, Delete: del, Tab: tab,
+  Enter: after(enter), "Shift-Enter": after(breakLine), Backspace: backspace, "Shift-Backspace": backspace, Delete: del, Tab: tab,
   "Shift-Tab": (state, dispatch) => shiftLevel(-1)(state, dispatch) || true, "Mod-Enter": newSlide,
 };
 function onKey(view: EditorView, event: KeyboardEvent): boolean {
@@ -185,7 +206,25 @@ function onKey(view: EditorView, event: KeyboardEvent): boolean {
   const { empty, $from } = view.state.selection;
   const command = KEYS[name] ?? (name === "Mod-Backspace" && (!empty || !$from.parentOffset) ? backspace
     : name === "Mod-Delete" && (!empty || $from.parentOffset === $from.parent.content.size) ? del : undefined);
-  return command?.(view.state, view.dispatch, view) ?? false;
+  if (command?.(view.state, view.dispatch, view)) return true;
+  return !event.isTrusted && !view.composing && byHand(view, event);
+}
+
+const STEPS: Record<string, [string, string]> = {
+  ArrowLeft: ["left", "character"], ArrowRight: ["right", "character"], ArrowUp: ["backward", "line"], ArrowDown: ["forward", "line"], Home: ["backward", "lineboundary"], End: ["forward", "lineboundary"],
+  Backspace: ["backward", "character"], Delete: ["forward", "character"],
+};
+/** A key that waited for something is repeated by the page, and the browser does nothing with it by itself. */
+function byHand(view: EditorView, { key, ctrlKey, shiftKey }: KeyboardEvent): boolean {
+  const step = STEPS[key];
+  const now = view.dom.ownerDocument.getSelection();
+  if (!step || !now) return false;
+  const erases = key === "Backspace" || key === "Delete";
+  const [way, size] = ctrlKey ? [step[0], /^(Home|End)$/.test(key) ? "documentboundary" : "word"] : step;
+  now.modify(erases || shiftKey ? "extend" : "move", way as "left", size as "word");
+  look(view);
+  if (erases) view.dispatch(removed(view.state).scrollIntoView());
+  return true;
 }
 
 /**
@@ -232,11 +271,26 @@ export class ScriptEditor {
     this.element.className = "script-page";
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const editor = this;
-    const state = EditorState.create({ doc: schema.node("doc", null, slides.map(slideNode)), plugins: [numbers(host), looksPlugin(host)] });
+    const state = EditorState.create({ doc: schema.node("doc", null, slides.map(slideNode)), plugins: [numbers(host), looksPlugin(host, () => this.away)] });
     this.view = new EditorView(this.element, {
       state: state.apply(state.tr.setSelection(TextSelection.create(state.doc, 2))),
-      attributes: { class: "text", role: "textbox", "aria-multiline": "true", "aria-label": t("script.label"), spellcheck: "true" },
+      attributes: { class: "text", role: "textbox", "aria-multiline": "true", "aria-label": t("script.label") },
       nodeViews: { picture: (node) => new PictureView(node, host) },
+      markViews: {
+        link: (mark) => {
+          const dom = document.createElement("span");
+          dom.className = "link";
+          dom.dataset.href = mark.attrs.href as string;
+          // The title of a slide may be another one by then.
+          dom.addEventListener("pointerover", () => Object.assign(dom.dataset, { tip: host.linkName(mark.attrs.href as string), key: t("links.open") }));
+          return { dom, ignoreMutation: ({ type }) => type === "attributes" };
+        },
+      },
+      handleClick: (_view, _pos, event) => {
+        const link = event.ctrlKey && event.button === 0 ? (event.target as Element).closest<HTMLElement>(".link") : null;
+        if (link) host.follow(link.dataset.href!);
+        return link !== null;
+      },
       handleKeyDown: onKey,
       handleDoubleClickOn: (_view, _pos, node) => {
         if (node.type !== schema.nodes.picture) return false;
@@ -250,7 +304,11 @@ export class ScriptEditor {
         }
         const tr = listFromTyping(view.state, from, to, text);
         if (tr) view.dispatch(tr);
-        return tr !== null;
+        if (tr) return true;
+        if (text !== " " || from !== to || !linkFromTyping(view.state, from)) return false;
+        view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+        view.dispatch(linkFromTyping(view.state, from)!);
+        return true;
       },
       handlePaste: (_view, event) => {
         this.paste(event.clipboardData!);
@@ -277,11 +335,22 @@ export class ScriptEditor {
           const done = super.serializeFragment(fragment, options, target);
           const first = done.firstChild as HTMLElement | null;
           first?.setAttribute?.("data-slidelight", host.key);
+          const pictures: number[] = [];
+          fragment.descendants((node) => { if (node.type === schema.nodes.picture) pictures.push(node.attrs.id as number); });
+          if (pictures.length && !target) {
+            const key = crypto.randomUUID();
+            first?.setAttribute?.("data-clip", key);
+            host.copied(key, pictures);
+          }
           const { $from, $to } = editor.view.state.selection;
           first?.setAttribute?.("data-ends", [$from.parentOffset > 0 && $from.depth > 1, $to.parentOffset < $to.parent.content.size && $to.depth > 1].map((inside) => (inside ? "in" : "out")).join(" "));
           return done;
         }
-      })(DOMSerializer.nodesFromSchema(schema), DOMSerializer.marksFromSchema(schema)),
+      })(DOMSerializer.nodesFromSchema(schema), {
+        ...DOMSerializer.marksFromSchema(schema),
+        // Elsewhere it is a link like any other.
+        link: ({ attrs: { href } }) => ["a", { href: href as string, ...(/^#/.test(href as string) && { "data-jump": (href as string).slice(1) }) }, 0],
+      }),
       clipboardTextSerializer: (slice) => textOf(slice),
       dispatchTransaction: (transaction) => {
         const before = this.view.state;
@@ -305,16 +374,37 @@ export class ScriptEditor {
   private paste(data: DataTransfer): void {
     const html = data.getData("text/html");
     const text = data.getData("text/plain");
-    const { state } = this.view;
+    if (this.host.pasteShapes(html)) return;
     const from = deckOf(html);
     let read: Pasted = from === null ? { slides: [] } : readOwn(html);
     // Code is copied with the colors of its editor, line by line. The text says it better.
+    const address = from === null ? addressIn(text) : null;
+    if (address && !this.view.state.selection.empty && !isWide(this.view.state) && setLink(address)(this.view.state, this.view.dispatch, this.view)) return;
     if (from === null && html && !data.types.includes("vscode-editor-data")) read = readHtml(html);
-    if (from !== null && from !== this.host.key && read.slides.some(({ lines }) => lines.some((line) => line.picture !== undefined))) {
-      // Their pictures are in another file.
-      for (const slide of read.slides) slide.lines = slide.lines.filter((line) => line.picture === undefined);
+    // The browser may have copied its title. Without one, it says itself.
+    if (address && !read.slides.some(({ title, lines }) => title || lines.some(({ text: said }) => said !== text.trim()))) {
+      read = { slides: [{ lines: [{ text: text.trim(), runs: [{ text: text.trim(), link: address }], list: "none", level: 0 }], notes: "" }] };
+    }
+    // The slides of another deck are not here.
+    if (from !== null && from !== this.host.key) for (const run of read.slides.flatMap(({ title = [], lines }) => [...title, ...lines.flatMap(({ runs = [] }) => runs)])) if (run.link?.startsWith("#")) delete run.link;
+    const lines = read.slides.flatMap((slide) => slide.lines).filter((line) => line.picture !== undefined);
+    if (from !== null && from !== this.host.key && lines.length) return void this.bring(read, lines, clipOf(html), text);
+    this.put(read, text);
+  }
+  /** Pictures of another deck get lines of this one before they are here. */
+  private async bring(read: Pasted, lines: PlainLine[], key: string, text: string): Promise<void> {
+    const pairs = [...new Set(lines.map((line) => line.picture!))].map((line): [number, number] => [line, newLineId()]);
+    const here = await this.host.adopt(key, pairs);
+    const numbers = new Map(pairs);
+    for (const line of lines) line.picture = numbers.get(line.picture!);
+    if (here.size < pairs.length) {
+      for (const slide of read.slides) slide.lines = slide.lines.filter((line) => line.picture === undefined || here.has(line.picture));
       this.host.leftPictures();
     }
+    this.put(read, text);
+  }
+  private put(read: Pasted, text: string): void {
+    const { state } = this.view;
     if (!read.slides.length) read = { slides: parseText(text) };
     const tr = paste(state, read, text);
     if (tr) this.view.dispatch(tr.setMeta("paste", true));
@@ -356,6 +446,165 @@ export class ScriptEditor {
     });
   }
 
+  // ---------------------------------------------------------------- moving by hand
+
+  /** What is being carried, by its letter and its number: "s256" a slide, and "l12" a line. */
+  private away: ReadonlySet<string> = new Set();
+  carry(names: readonly string[]): void {
+    this.away = new Set(names);
+    this.redraw();
+  }
+  /** What an element of the page is. */
+  nodeOf(element: Element): { slide: number; line: number | null } | null {
+    const $pos = this.view.state.doc.resolve(this.view.posAtDOM(element, 0));
+    const at = slideAt($pos);
+    // A picture has nothing inside, so the place is the one before it.
+    const node = $pos.depth > 1 ? $pos.parent : $pos.nodeAfter;
+    return { slide: at.node.attrs.id as number, line: node && isItem(node) ? node.attrs.id as number : null };
+  }
+  private get reach(): [number, number] | null {
+    const { selection } = this.view.state;
+    return isWide(this.view.state) ? [selection.from, selection.to] : null;
+  }
+  /** The slide, or all the selected ones when it is one of them. */
+  slidesWith(id: number): number[] {
+    const { doc } = this.view.state;
+    const [from, to] = this.reach ?? [0, 0];
+    const all: number[] = [];
+    if (to) doc.nodesBetween(from, to, (node) => { if (node.type === schema.nodes.slide) all.push(node.attrs.id as number); return false; });
+    return all.length > 1 && all.includes(id) ? all : [id];
+  }
+  /** The line with what hangs from it, or all the selected ones when it is one of them. */
+  linesWith(id: number): number[] {
+    const { doc } = this.view.state;
+    const [from, to] = this.reach ?? [0, 0];
+    const all: number[] = [];
+    if (to) doc.nodesBetween(from, to, (node) => { if (isItem(node)) all.push(node.attrs.id as number); return node.type === schema.nodes.slide; });
+    if (all.length > 1 && all.includes(id)) return all;
+    const items = doc.children.map((node) => node.children.filter(isItem)).find((list) => list.some((node) => node.attrs.id === id)) ?? [];
+    const at = items.findIndex((node) => node.attrs.id === id);
+    let end = at + 1;
+    if (items[at]?.attrs.list && items[at].attrs.list !== "none") while (end < items.length && items[end].attrs.list !== "none" && (items[end].attrs.level as number) > (items[at].attrs.level as number)) end += 1;
+    return items.slice(at, end).map((node) => node.attrs.id as number);
+  }
+  /** Puts other slides in the place of these, and the caret in the text it was in. */
+  private rebuild(next: readonly Node[]): void {
+    const { doc, tr } = this.view.state;
+    const old = doc.children;
+    let start = 0;
+    while (start < next.length && start < old.length && next[start] === old[start]) start += 1;
+    let end = 0;
+    while (end < next.length - start && end < old.length - start && next[next.length - 1 - end] === old[old.length - 1 - end]) end += 1;
+    if (start === next.length && start === old.length) return;
+    const [anchor, head] = JSON.parse(this.caret()) as [number, number | string, number, number][];
+    const picture = pictureIn(this.view.state) !== null;
+    tr.replaceWith(startOf(doc, start), startOf(doc, old.length - end), next.slice(start, next.length - end));
+    const [from, to] = [this.place(anchor, tr.doc), this.place(head, tr.doc)];
+    if (from !== null && to !== null) tr.setSelection(picture ? NodeSelection.create(tr.doc, from) : TextSelection.between(tr.doc.resolve(from), tr.doc.resolve(to)));
+    this.view.dispatch(tr.setMeta(APART, true).scrollIntoView());
+  }
+  /** `before`: the slide that is below them after it. Nothing is the end. */
+  moveSlides(ids: readonly number[], before: number | null): void {
+    const all = this.view.state.doc.children;
+    const isOne = (node: Node) => ids.includes(node.attrs.id as number);
+    const rest = all.filter((node) => !isOne(node));
+    const at = before === null ? rest.length : rest.findIndex((node) => node.attrs.id === before);
+    if (at >= 0) this.rebuild([...rest.slice(0, at), ...all.filter(isOne), ...rest.slice(at)]);
+  }
+  /** `before`: the line of that slide that is below them after it. Nothing is its end. */
+  moveLines(ids: readonly number[], slide: number, before: number | null): void {
+    if (before !== null && ids.includes(before)) {
+      // Let go on itself: the first one below that stays.
+      const items = this.view.state.doc.children.find((node) => node.attrs.id === slide)!.children.filter(isItem);
+      const from = items.findIndex((node) => node.attrs.id === before);
+      before = (items.slice(from).find((node) => !ids.includes(node.attrs.id as number))?.attrs.id as number | undefined) ?? null;
+    }
+    const isOne = (node: Node) => isItem(node) && ids.includes(node.attrs.id as number);
+    const moved = this.view.state.doc.children.flatMap((node) => node.children.filter(isOne));
+    this.rebuild(this.view.state.doc.children.map((node) => {
+      const own = node.attrs.id === slide;
+      if (!own && !node.children.some(isOne)) return node;
+      const rest = node.children.filter((child) => !isOne(child));
+      if (own) rest.splice(before === null ? rest.length - 1 : rest.findIndex((child) => isItem(child) && child.attrs.id === before), 0, ...moved);
+      const fresh = node.copy(Fragment.from(rest));
+      return fresh.eq(node) ? node : fresh;
+    }));
+  }
+  /** Moves what is selected among the lines, from one slide to the next too. */
+  stepLines(by: 1 | -1): boolean {
+    const { doc, selection } = this.view.state;
+    const all: number[] = [];
+    doc.nodesBetween(selection.from, Math.max(selection.to, selection.from + 1), (node) => { if (isItem(node)) all.push(node.attrs.id as number); return node.type === schema.nodes.slide; });
+    if (!all.length) return false;
+    const ids = all.length === 1 ? this.linesWith(all[0]) : all;
+    const places = doc.children.flatMap((node) => [...node.children.filter(isItem).map((child) => ({ slide: node.attrs.id as number, line: child.attrs.id as number | null })), { slide: node.attrs.id as number, line: null }]);
+    const first = places.findIndex(({ line }) => line !== null && ids.includes(line));
+    const last = places.findLastIndex(({ line }) => line !== null && ids.includes(line));
+    const to = by < 0 ? places[first - 1] : places[last + 1].line === null ? places[last + 2] : places[last + 2];
+    if (!to) return false;
+    this.moveLines(ids, to.slide, to.line);
+    return true;
+  }
+  selectLine(line: number): void {
+    const { doc, tr } = this.view.state;
+    doc.descendants((node, pos) => {
+      if (isItem(node) && node.attrs.id === line) this.view.dispatch(tr.setSelection(node.isLeaf ? NodeSelection.create(doc, pos) : TextSelection.create(doc, pos + 1, pos + 1 + node.content.size)));
+      return node.type === schema.nodes.slide;
+    });
+    this.view.focus();
+  }
+  /** All that it says, to copy it. */
+  selectSlide(id: number): void {
+    const { doc, tr } = this.view.state;
+    doc.forEach((node, pos) => {
+      if (node.attrs.id === id) this.view.dispatch(tr.setSelection(TextSelection.create(doc, pos + 2, pos + node.nodeSize - 2)));
+    });
+    this.view.focus();
+  }
+
+  // ---------------------------------------------------------------- words by their place
+
+  /** What is selected, or where the caret is. */
+  spot(): [number, number] {
+    const { from, to } = this.view.state.selection;
+    return [from, to];
+  }
+  /** Where some letters of a text of the engine are here. Null when the script does not say them. */
+  spotOf({ slide, text, from, to }: Spot): [number, number] | null {
+    const { doc } = this.view.state;
+    let found: [number, number] | null = null;
+    doc.forEach((node, pos) => {
+      if (node.attrs.id !== slide || text.role === "other") return;
+      node.forEach((child, offset) => {
+        if (text.role === "line" ? child.type !== schema.nodes.line || child.attrs.id !== text.line : child.type.name !== (text.role === "notes" ? "note" : "title")) return;
+        const start = pos + 2 + offset + text.at;
+        if (text.at + to <= child.content.size && doc.textBetween(start + from, start + to, "", "\v") === text.text.slice(from, to)) found = [start + from, start + to];
+      });
+    });
+    return found;
+  }
+  selectSpot(spot: Spot): boolean {
+    const found = this.spotOf(spot);
+    if (found) this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, ...found)).scrollIntoView());
+    return found !== null;
+  }
+  rangeOf(spot: Spot): Range | null {
+    const found = this.spotOf(spot);
+    if (!found || !this.element.isConnected) return null;
+    const [start, end] = [this.view.domAtPos(found[0], 1), this.view.domAtPos(found[1], -1)];
+    const range = document.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    return range;
+  }
+  /** A few words selected inside one text. */
+  taken(): string {
+    const { selection, doc } = this.view.state;
+    if (selection.empty || !(selection instanceof TextSelection) || isWide(this.view.state)) return "";
+    const text = doc.textBetween(selection.from, selection.to, "", "\v");
+    return text.length <= 200 && !text.includes("\v") ? text : "";
+  }
+
   /** Puts the caret in a slide: in its title, or in the line that says `text`. */
   goTo(id: number, text?: string): void {
     const { state } = this.view;
@@ -381,9 +630,9 @@ export class ScriptEditor {
     return JSON.stringify([place(state.selection.anchor), place(pictureIn(state) ? state.selection.anchor : state.selection.head)]);
   }
 
-  private place([slide, block, offset]: [number, number | string, number, number]): number | null {
+  private place([slide, block, offset]: [number, number | string, number, number], doc = this.view.state.doc): number | null {
     let found: number | null = null;
-    this.view.state.doc.forEach((node, pos) => {
+    doc.forEach((node, pos) => {
       if (node.attrs.id !== slide) return;
       let end = 1;
       node.forEach((child, at) => {
@@ -393,6 +642,12 @@ export class ScriptEditor {
       });
       // The line went away: the end of its slide.
       found ??= pos + end;
+      // Or it went to another one.
+      if (typeof block !== "number" || node.children.some((child) => isItem(child) && child.attrs.id === block)) return;
+      doc.descendants((child, at) => {
+        if (isItem(child) && child.attrs.id === block) found = at + (child.isLeaf ? 0 : 1 + Math.min(offset, child.content.size));
+        return child.type === schema.nodes.slide;
+      });
     });
     return found;
   }

@@ -15,6 +15,10 @@ export interface Frame {
   pass?: Transition;
 }
 
+/** Where the link that was pressed goes. The slide is in a shadow root. */
+export const linkIn = (event: Event): string | null =>
+  event.composedPath().find((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.link !== undefined)?.dataset.link ?? null;
+
 const decoded = new Map<string, Promise<unknown>>();
 /** Pictures and fonts of a slide that comes later, so that it does not appear by pieces. */
 export function preload(html: string): Promise<unknown> {

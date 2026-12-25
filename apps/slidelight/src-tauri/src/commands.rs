@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use pptx::{Changed, Composition, Edit, Fitted, Media, ShapeView, Theme};
+use pptx::{Changed, Composition, Edit, Fitted, Media, ShapeKey, ShapeView, Theme};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, State, WebviewWindow};
 
@@ -15,6 +15,7 @@ use crate::documents::{Lacks, Layouts, Opened, Recovery, Saved, Store};
 use crate::error::{Error, Result};
 use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
+use crate::spelling::{self, Misspelled};
 use crate::{snap, system, trouble, window};
 
 type Documents<'a> = State<'a, Arc<Store>>;
@@ -173,6 +174,33 @@ pub async fn deck_shapes(id: String, slide: u32, store: Documents<'_>) -> Result
     work(move || store.shapes(&id, slide)).await
 }
 
+/// Every text of some slides with its place, for what looks at words.
+#[tauri::command]
+pub async fn deck_texts(id: String, slides: Vec<u32>, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.texts(&id, &slides)?)).await
+}
+
+/// Some slides of others as they are read, each with how far it can be trusted.
+#[tauri::command]
+pub async fn deck_read(id: String, slides: Vec<u32>, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.read(&id, &slides)?)).await
+}
+
+/// Keeps what was copied, for a slide of any deck. Nothing changes in this one.
+#[tauri::command]
+pub async fn deck_copy(id: String, key: String, slide: Option<u32>, shapes: Vec<ShapeKey>, lines: Vec<u32>, store: Documents<'_>) -> Result<()> {
+    let store = store.inner().clone();
+    work(move || store.copy(&id, key, slide, &shapes, &lines)).await
+}
+
+#[tauri::command]
+pub async fn deck_adopt(id: String, key: String, lines: Vec<(u32, u32)>, store: Documents<'_>) -> Result<Vec<u32>> {
+    let store = store.inner().clone();
+    work(move || store.adopt(&id, &key, &lines)).await
+}
+
 /// The slide as an edit would leave it, while something is being dragged.
 #[tauri::command]
 pub async fn deck_preview(id: String, slide: u32, edit: Edit, store: Documents<'_>) -> Result<String> {
@@ -287,6 +315,21 @@ pub async fn discard_recovery(key: String, store: Documents<'_>) -> Result<()> {
 #[tauri::command]
 pub async fn show_in_folder(path: PathBuf) -> Result<()> {
     work(move || system::show_in_folder(&path)).await
+}
+
+#[tauri::command]
+pub async fn open_link(url: String) -> Result<()> {
+    work(move || system::open_link(&url)).await
+}
+
+#[tauri::command]
+pub async fn check_word(word: String, language: Option<String>) -> Result<Option<Misspelled>> {
+    work(move || Ok(spelling::check(&word, language.as_deref()))).await
+}
+
+#[tauri::command]
+pub async fn add_to_dictionary(word: String, language: Option<String>) -> Result<()> {
+    work(move || if trouble::keeps("learned", &word) { Ok(()) } else { spelling::add(&word, language.as_deref()) }).await
 }
 
 #[tauri::command]

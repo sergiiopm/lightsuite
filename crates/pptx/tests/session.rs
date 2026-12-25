@@ -6,7 +6,7 @@ fn run(text: &str) -> Vec<Run> {
     if text.is_empty() {
         return Vec::new();
     }
-    vec![Run { text: text.into(), bold: false, italic: false }]
+    vec![Run { text: text.into(), bold: false, italic: false, link: None }]
 }
 
 /// `- ` opens a bullet and `1. ` a number.

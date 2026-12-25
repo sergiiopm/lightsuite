@@ -17,7 +17,11 @@ def main():
                 continue
             out = folder / file.stem
             out.mkdir(exist_ok=True)
-            p = pp.open(file, read_only=False)
+            try:
+                p = pp.open(file, read_only=False)
+            except Exception as error:  # some tests damage a deck on purpose
+                print(file.name, "NOT OPENED", error, flush=True)
+                continue
             caption = p.Windows(1).Caption
             print(file.name, p.Slides.Count, "slides,", "REPAIRED" if "epair" in caption or "epara" in caption else "no repair", flush=True)
             for s in p.Slides:

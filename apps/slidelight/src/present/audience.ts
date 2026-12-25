@@ -1,7 +1,7 @@
 /** The window that the audience sees. It draws what it is told, and passes on its keys and clicks. */
 import { prepare } from "~/stage/drawing";
 import { channel, type FromAudience, type ToAudience } from "./channel";
-import { preload, shyPointer, Surface } from "./surface";
+import { linkIn, preload, shyPointer, Surface } from "./surface";
 import "@/ui/tokens.css";
 import "./present.css";
 
@@ -30,7 +30,10 @@ window.addEventListener("keydown", (event) => {
   const { key, repeat, ctrlKey, altKey, metaKey } = event;
   say({ type: "key", press: { key, repeat, ctrlKey, altKey, metaKey } });
 });
-window.addEventListener("click", () => say({ type: "step", by: 1 }));
+window.addEventListener("click", (event) => {
+  const to = linkIn(event);
+  say(to ? { type: "link", to } : { type: "step", by: 1 });
+});
 window.addEventListener("contextmenu", (event) => {
   event.preventDefault();
   say({ type: "step", by: -1 });

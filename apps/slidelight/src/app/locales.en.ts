@@ -10,7 +10,7 @@ export const app: typeof es.app = {
   undo: "Undo", redo: "Redo", bold: "Bold", italic: "Italic", bullets: "Bullets", numbers: "Numbering", indentMore: "Increase level", indentLess: "Decrease level",
   boldLetter: "B", italicLetter: "I",
   newSlide: "New slide", duplicate: "Duplicate slide", deleteSlide: "Delete slide", hideSlide: "Hide or show when presenting", hiddenSlide: "Hidden when presenting", slideUp: "Move slide up", slideDown: "Move slide down",
-  nextSlide: "Next slide", previousSlide: "Previous slide", script: "Show or hide the script", list: "Show or hide the slides", theme: "Switch between light and dark",
+  lineUp: "Move line up", lineDown: "Move line down", nextSlide: "Next slide", previousSlide: "Previous slide", script: "Show or hide the script", list: "Show or hide the slides", theme: "Switch between light and dark",
   auto: "Automatic", autoTip: "The composition follows the text", present: "Present", presentTip: "Present from the beginning", presentHere: "Present from this slide",
   nextArea: "Go to the next area",
   slide: "Slide {at} of {total}", saving: "Saving…", dark: "Dark", light: "Light",
@@ -31,7 +31,7 @@ export const stage: typeof es.stage = {
   line: "Line", arrow: "Line with arrow", align: "Align", order: "Order",
   alignLeft: "Align left", alignCentre: "Center horizontally", alignRight: "Align right", alignTop: "Align top", alignMiddle: "Center vertically", alignBottom: "Align bottom",
   spreadAcross: "Distribute horizontally", spreadDown: "Distribute vertically", front: "Bring to front", forward: "Bring forward", backward: "Send backward", back: "Send to back",
-  group: "Group", ungroup: "Ungroup", copy: "Duplicate", remove: "Delete",
+  group: "Group", ungroup: "Ungroup", copy: "Duplicate", remove: "Delete", noCopy: "An embedded object or a control cannot be copied.", copyFailed: "It could not be copied.",
   end: "End of the presentation", ended: "Go on or press Esc to leave",
 };
 export const files: typeof es.files = {
@@ -59,11 +59,15 @@ export const error: typeof es.error = {
   notPptx: "It is not a PowerPoint presentation.", damaged: "The file is damaged.", tooLarge: "The file is too large.",
   unsupportedFormat: "Slidelight saves each file with the type it had.", missingImage: "A picture is missing.",
   closed: "The presentation is already closed.", notWritten: "The disk did not store the file correctly. Try another folder.",
-  noDialog: "Windows could not show the window to choose the file.", notTaken: "The last thing you wrote could not be added.", unknown: "Something went wrong.",
+  blockedLink: "Only web, mail and phone addresses are opened.", noDialog: "Windows could not show the window to choose the file.", notTaken: "The last thing you wrote could not be added.", unknown: "Something went wrong.",
 };
-export const words: typeof es.words = {
+export const words: typeof es.words = { find: "substitute, change, locate, text", found: "{name} result",
   new: "create, document", open: "load, file", save: "store", saveAs: "copy, export, rename", bullets: "list, points", numbers: "numbered list", newSlide: "add, insert, page",
   duplicate: "copy slide", deleteSlide: "remove", hideSlide: "hidden slide, skip", present: "full screen, slideshow, play", presentHere: "full screen, slideshow", theme: "dark mode, light mode, night",
   compose: "composition, layout, design, template", auto: "automatic composition, layout", script: "text, panel",
   insert: "add, draw, shape, box", align: "place, position, spread", order: "layer, above, below", copy: "copy shape", remove: "delete shape, erase",
+};
+export const sections = {
+  new: "New section here", rename: "Rename section", remove: "Remove section", removeTip: "Remove the section and keep its slides", up: "Move section up", down: "Move section down",
+  name: "Name of the section", untitled: "Untitled section", first: "Default section", words: "chapter, part, group of slides",
 };

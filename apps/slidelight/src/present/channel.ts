@@ -3,5 +3,5 @@ import type { Press } from "./run";
 import type { Frame } from "./surface";
 
 export type ToAudience = { type: "begin"; styles: [string, string]; size: [number, number]; frame: Frame | null } | { type: "frame"; frame: Frame } | { type: "next"; html: string };
-export type FromAudience = { type: "hello" } | { type: "key"; press: Press } | { type: "step"; by: 1 | -1 };
+export type FromAudience = { type: "hello" } | { type: "key"; press: Press } | { type: "step"; by: 1 | -1 } | { type: "link"; to: string };
 export const channel = (): BroadcastChannel => new BroadcastChannel("slidelight-show");

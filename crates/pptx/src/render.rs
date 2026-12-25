@@ -307,10 +307,10 @@ impl<'a> Ctx<'a> {
         Some(format!("media/{name}"))
     }
 
-    /// Where a link goes outside the file, for a PDF. The slide itself does not open anything.
+    /// Where a link goes, for a PDF and for who presents: an address, or `#` and the number of a slide.
     fn link(&self, s: Src, click: Id) -> String {
-        let to = s.doc.attr(click, Ns::R, "id").and_then(|id| self.deck.rels(s.part).into_iter().find(|r| r.id == id && r.external));
-        to.map(|r| format!(" data-link=\"{}\"", escape_attr(&r.target))).unwrap_or_default()
+        let to = s.doc.attr(click, Ns::R, "id").and_then(|id| self.deck.links(s.part).ok()?.address(&id, s.doc.plain(click, "action").as_deref()));
+        to.map(|to| format!(" data-link=\"{}\"", escape_attr(&to))).unwrap_or_default()
     }
 
     // Fills and lines.

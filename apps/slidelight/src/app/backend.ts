@@ -2,12 +2,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getLanguage, translate } from "@/app/i18n";
-import type { Changed, Composition, Edit, Fitted, LayoutView, ShapeInfo, Theme } from "./model";
+import type { Changed, Composition, Edit, Fitted, LayoutView, Picked, ShapeInfo, Read, TextAt, Theme } from "./model";
 import "./locales";
 
 export type ErrorCode =
   | "notFound" | "inUse" | "readOnly" | "accessDenied" | "diskFull" | "copyKept" | "changedOnDisk" | "notWritten" | "noDialog" | "notTaken" | "alreadyOpen" | "passwordProtected"
-  | "legacyFormat" | "notPptx" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "unknown";
+  | "legacyFormat" | "notPptx" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "blockedLink" | "unknown";
 
 export class BackendError extends Error {
   readonly code: ErrorCode;
@@ -37,6 +37,8 @@ export interface OpenedDeck {
   recovered: boolean;
   /** Written here, so it has a script. */
   scripted: boolean;
+  /** Of what is written in it, for its spelling. */
+  language: string;
   /** Pixels at 96 per inch. */
   size: [number, number];
   deck: Changed;
@@ -98,9 +100,15 @@ export const backend = {
   looks: (id: string, slide: number) => call<[string, Theme, string][]>("deck_looks", { id, slide }),
   layouts: (id: string, slide: number, filled: boolean) => call<[[LayoutView, string][], string | null]>("deck_layouts", { id, slide, with: filled }),
   shapes: (id: string, slide: number) => call<ShapeInfo[]>("deck_shapes", { id, slide }),
+  texts: (id: string, slides: number[]) => parsed<TextAt[][]>(call("deck_texts", { id, slides })),
+  read: (id: string, slides: number[]) => parsed<Read[]>(call("deck_read", { id, slides })),
   preview: (id: string, slide: number, edit: Edit) => call<string>("deck_preview", { id, slide, edit }),
   /** Goes through all the slides. */
   lacks: (id: string) => call<{ fonts: string[]; objects: number }>("deck_lacks", { id }),
+  /** Keeps shapes of a slide, or pictures of the script by their lines, to be pasted in any deck. */
+  copy: (id: string, key: string, { slide, shapes = [], lines = [] }: { slide?: number; shapes?: readonly Picked[]; lines?: readonly number[] }) => call<void>("deck_copy", { id, key, slide, shapes, lines }),
+  /** Pictures copied elsewhere for lines that this script is about to have, as pairs of old and new. Answers the new ones there are. */
+  adopt: (id: string, key: string, lines: readonly [number, number][]) => call<number[]>("deck_adopt", { id, key, lines }),
   styles: () => call<[string, string]>("slide_styles"),
 
   pickOpen: () => call<string[]>("pick_open", { filters: filter(["pptx", "pptm", "ppsx", "potx"]), multiple: true }),
@@ -156,6 +164,11 @@ export const backend = {
     void call<boolean>("window_is_maximized").then(listener);
     return stop;
   },
+  /** Null when it is in the dictionary of Windows. */
+  checkWord: (word: string, language: string) => call<{ suggestions: string[] } | null>("check_word", { word, language }),
+  /** To the one of the user, which other programs share. */
+  addToDictionary: (word: string, language: string) => call<void>("add_to_dictionary", { word, language }),
+  openLink: (url: string) => call<void>("open_link", { url }),
   setMaximizeButton: (area: { x: number; y: number; width: number; height: number } | null) => call<void>("window_maximize_button", { area }),
   onMaximizeButton: (listener: (state: string) => void) => on("maximize-button", listener),
 };

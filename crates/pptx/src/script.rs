@@ -3,7 +3,10 @@
 //! place and size. Every line remembers its paragraph, to type back into it.
 
 use crate::deck::{child, parse, path, Deck};
+use serde::Serialize;
+
 use crate::error::{Error, Result};
+use crate::lines::Thing;
 use crate::package::resolve_target;
 use crate::shapes::{self, Place, Shape, ShapeKey};
 use crate::text;
@@ -17,7 +20,8 @@ pub struct Line {
     pub from: Option<(ShapeKey, usize)>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Verdict {
     Good,
     Acceptable,
@@ -27,12 +31,43 @@ pub enum Verdict {
 #[derive(Debug, Clone)]
 pub struct Script {
     pub title: Option<Line>,
+    /// The title with a line for each of its paragraphs.
+    pub heading: Vec<Line>,
     pub lines: Vec<Line>,
     /// Pictures, charts, tables and other things that are not text.
-    pub things: Vec<String>,
+    pub things: Vec<Item>,
+    /// Short texts of a drawing, which are not lines.
+    pub labels: usize,
     pub notes: String,
     pub verdict: Verdict,
     pub why: Vec<String>,
+}
+
+/// Something that is not text, and what it is in words.
+#[derive(Debug, Clone)]
+pub struct Item {
+    pub thing: Option<Thing>,
+    pub says: String,
+}
+
+/// A line to read beside a slide of others, and the paragraph it is. The text of a diagram has no shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReadLine {
+    #[serde(flatten)]
+    pub shape: Option<ShapeKey>,
+    pub para: usize,
+    pub level: usize,
+    pub text: String,
+}
+
+/// What is read beside a slide of others.
+#[derive(Debug, Clone, Serialize)]
+pub struct Read {
+    pub verdict: Verdict,
+    pub title: Vec<ReadLine>,
+    pub lines: Vec<ReadLine>,
+    pub things: Vec<Thing>,
+    pub labels: usize,
 }
 
 /// Text of one shape, on its way to the script.
@@ -76,7 +111,8 @@ impl Deck {
         let doc = chain[0];
 
         let mut why = Vec::new();
-        let mut things = Vec::new();
+        let mut things: Vec<Item> = Vec::new();
+        let mut labels_out = 0;
         let mut title: Option<Block> = None;
         let mut blocks: Vec<Block> = Vec::new();
         let (mut arrows, mut unseen, mut diagrams, mut big) = (0, 0, 0, false);
@@ -87,6 +123,7 @@ impl Deck {
                 continue;
             }
             let on_slide = s.place.is_none_or(|p| p.x < width && p.y < height && p.x + p.w > 0.0 && p.y + p.h > 0.0);
+            let thing = |says: String| Item { thing: Some(Thing { id: s.id, nth: s.nth, kind: s.kind.clone(), name: s.name.clone() }), says };
             let area = s.place.map_or(0.0, |p| p.w * p.h) / (width * height);
             match s.kind.as_str() {
                 "cxnSp" => arrows += 1,
@@ -112,7 +149,7 @@ impl Deck {
                 _ if !on_slide => {}
                 "diagram" => {
                     let inside = self.diagram_text(&slide, doc, node);
-                    things.push(format!("diagram of {} texts", inside.len()));
+                    things.push(thing(format!("diagram of {} texts", inside.len())));
                     diagrams += 1;
                     if let (Some(place), false) = (s.place, inside.is_empty()) {
                         let lines = inside.into_iter().map(|text| Line { text, level: 0, from: None }).collect();
@@ -121,18 +158,18 @@ impl Deck {
                 }
                 "table" => {
                     let rows = doc.descendants(node).filter(|&r| doc.is_element(r) && doc.local(r) == "tr").count();
-                    things.push(format!("table of {rows} rows"));
+                    things.push(thing(format!("table of {rows} rows")));
                     big = true;
                 }
                 "pic" => {
                     // Logos and ornaments say nothing in a script.
                     if area >= 0.02 {
-                        things.push(format!("picture {}", s.name));
+                        things.push(thing(format!("picture {}", s.name)));
                         big |= area >= 0.15;
                     }
                 }
                 other => {
-                    things.push(format!("{other} {}", s.name));
+                    things.push(thing(format!("{other} {}", s.name)));
                     big = true;
                 }
             }
@@ -162,8 +199,9 @@ impl Deck {
         if drawing {
             let n = blocks.len();
             blocks.retain(|b| !label(b));
-            things.push(format!("drawing with {} labels", n - blocks.len()));
-            why.push(format!("drawing with {} labels left out of the lines", n - blocks.len()));
+            labels_out = n - blocks.len();
+            things.push(Item { thing: None, says: format!("drawing with {labels_out} labels") });
+            why.push(format!("drawing with {labels_out} labels left out of the lines"));
         }
 
         let loose = blocks.iter().filter(|b| !b.placeholder).count();
@@ -220,11 +258,12 @@ impl Deck {
         } else {
             Verdict::Good
         };
+        let heading = title.as_ref().map(|b| b.lines.clone()).unwrap_or_default();
         let title = title.map(|b| {
             let text = b.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
             Line { text, level: 0, from: b.lines[0].from.filter(|_| b.lines.len() == 1) }
         });
-        Ok(Script { title, lines, things, notes: self.notes(&slide)?, verdict, why })
+        Ok(Script { title, heading, lines, things, labels: labels_out, notes: self.notes(&slide)?, verdict, why })
     }
 
     /// The title (0) or a line (from 1) of a script.

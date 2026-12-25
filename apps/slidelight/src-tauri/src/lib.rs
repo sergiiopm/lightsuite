@@ -27,6 +27,8 @@ mod recent;
 #[path = "../../../doclight/src-tauri/src/snap.rs"]
 mod snap;
 mod screens;
+#[path = "../../../doclight/src-tauri/src/spelling.rs"]
+mod spelling;
 mod system;
 mod trouble;
 #[path = "../../../doclight/src-tauri/src/window.rs"]
@@ -176,7 +178,11 @@ pub fn run() {
             commands::deck_looks,
             commands::deck_layouts,
             commands::deck_shapes,
+            commands::deck_texts,
+            commands::deck_read,
             commands::deck_preview,
+            commands::deck_copy,
+            commands::deck_adopt,
             commands::slide_styles,
             commands::deck_lacks,
             commands::existing_files,
@@ -191,6 +197,9 @@ pub fn run() {
             commands::open_recovery,
             commands::discard_recovery,
             commands::show_in_folder,
+            commands::open_link,
+            commands::check_word,
+            commands::add_to_dictionary,
             commands::window_ready,
             commands::startup_files,
             commands::window_title,

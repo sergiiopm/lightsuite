@@ -153,7 +153,7 @@ pub(crate) fn shape_id(doc: &Doc, id: Id) -> Option<u32> {
 
 /// A shape of a slide. PowerPoint accepts several with the same id, so the id
 /// alone does not name one: `nth` counts, from 0, those before it that share it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ShapeKey {
     pub id: u32,
     pub nth: usize,

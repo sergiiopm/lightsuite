@@ -31,8 +31,8 @@ export function Tool({ id, text, label, icon, children, className }: { id: strin
 
 /** Menu item of a command. Read when the menu opens, because a menu does not outlive a change. */
 /** `choice`: one of several, with the one in use marked. */
-export function CommandItem({ id, choice }: { id: string; choice?: boolean }) {
+export function CommandItem({ id, choice, children }: { id: string; choice?: boolean; children?: ReactNode }) {
   const command = getCommand(id)!;
   const deck = activeDeck();
-  return <MenuItem data-command={id} checked={choice ? (deck && command.active?.(deck)) ?? false : undefined} shortcut={shortcutOf(id)} disabled={!deck || command.enabled?.(deck) === false} onSelect={() => execute(id)}>{t(command.label)}</MenuItem>;
+  return <MenuItem data-command={id} checked={choice ? (deck && command.active?.(deck)) ?? false : undefined} shortcut={shortcutOf(id)} disabled={!deck || command.enabled?.(deck) === false} onSelect={() => execute(id)}>{children ?? t(command.label)}</MenuItem>;
 }

@@ -17,7 +17,7 @@ export function readText(box: HTMLElement): string {
   }).join("\n");
 }
 
-export interface Writer { read(): string; stop(): void }
+export interface Writer { read(): string; add(text: string): void; stop(): void }
 
 export function writeIn(box: HTMLElement, root: ShadowRoot, on: { input(): void; leave(): void; done(): void }): Writer {
   const selection = () => (root as unknown as { getSelection?(): Selection | null }).getSelection?.() ?? document.getSelection();
@@ -72,18 +72,20 @@ export function writeIn(box: HTMLElement, root: ShadowRoot, on: { input(): void;
       else split();
     } else if (event.key === "Tab") event.preventDefault();
   };
-  const onPaste = (event: ClipboardEvent) => {
-    event.preventDefault();
-    const lines = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
-    lines.forEach((line, index) => {
+  const add = (text: string) => {
+    text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n").forEach((line, index) => {
       if (index) split();
       if (line) document.execCommand("insertText", false, line);
     });
   };
+  const onPaste = (event: ClipboardEvent) => {
+    event.preventDefault();
+    add(event.clipboardData?.getData("text/plain") ?? "");
+  };
   const onBlur = () => on.leave();
   // Its own box for the text: the one around it centers with flex, which would eat the caret at the edges.
   box.contentEditable = "plaintext-only";
-  box.spellcheck = true;
+  box.spellcheck = document.body.spellcheck;
   box.style.outline = "none";
   box.style.cursor = "text";
   box.addEventListener("keydown", onKey);
@@ -92,6 +94,7 @@ export function writeIn(box: HTMLElement, root: ShadowRoot, on: { input(): void;
   box.addEventListener("blur", onBlur);
   return {
     read: () => readText(box),
+    add,
     stop() {
       box.removeEventListener("keydown", onKey);
       box.removeEventListener("input", changed);

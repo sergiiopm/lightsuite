@@ -1,5 +1,6 @@
 /** What the engine says of a deck. Mirrors `crates/pptx/src/{session,lines,para}.rs`. */
-export interface Run { text: string; bold?: boolean; italic?: boolean }
+/** `link`: an address, or "#" and the number of a slide. */
+export interface Run { text: string; bold?: boolean; italic?: boolean; link?: string }
 export type ListKind = "none" | "bullet" | "number";
 export interface Line {
   id: number;
@@ -71,7 +72,10 @@ export interface Changed {
   caret: string | null;
   /** Shapes that this change made. */
   made: Picked[];
+  sections: Section[];
 }
+/** A name for a stretch of slides. All of them are in one, or there are none. */
+export interface Section { id: string; name: string; slides: number[] }
 /** A shape of a slide. PowerPoint lets several have the same id: `nth` counts those before it. */
 export interface Picked { id: number; nth: number }
 /** Distances in EMU of the slide, 9525 a pixel, and degrees. */
@@ -91,6 +95,23 @@ export interface ShapeInfo extends Picked {
   sites: [number, number][];
   joins: [To | null, To | null];
 }
+/** One paragraph of a slide. Distances count as JavaScript does. */
+export interface TextAt {
+  id: number; nth: number;
+  /** Which one of the shape. */
+  para: number;
+  role: "title" | "line" | "notes" | "other";
+  /** The line of the script that says it, and where in it this starts. */
+  line: number | null;
+  at: number;
+  text: string;
+}
+/** How a slide of others comes out as a script. */
+export type Verdict = "good" | "acceptable" | "poor";
+/** A line to read and the paragraph it is. The words of a diagram have no shape. */
+export interface ReadLine { id?: number; nth?: number; para: number; level: number; text: string }
+export interface Read { verdict: Verdict; title: ReadLine[]; lines: ReadLine[]; things: Thing[]; /** Short texts of a drawing that are not lines. */ labels: number }
+export interface Rewrite { slide: number; id: number; nth: number; notes: boolean; para: number; from: number; to: number; with: string }
 export interface Written { id: number; title: Run[]; lines: Line[]; notes: string }
 export type Edit =
   | { type: "script"; order?: number[]; slides: Written[] }
@@ -103,10 +124,15 @@ export type Edit =
   | { type: "group"; slide: number; shapes: Picked[] }
   | { type: "ungroup"; slide: number; shapes: Picked[] }
   | { type: "copy"; slide: number; shapes: Picked[]; dx: number; dy: number }
+  /** What was copied with this key. */
+  | { type: "paste"; slide: number; clip: string }
   | { type: "shape"; slide: number; kind: ShapeKind; at: [number, number, number, number] }
   | { type: "line"; slide: number; line?: Picked; arrow?: boolean; ends: [End, End] }
   | { type: "notes"; slide: number; text: string }
   | { type: "order"; order: number[] }
+  | { type: "sections"; sections: Section[] }
+  /** Letters for others, by their place. */
+  | { type: "rewrite"; changes: Rewrite[] }
   | { type: "duplicate"; slide: number; copy: number }
   | { type: "picture"; slide: number; line: number; after?: number; media: number; name: string; alt: string }
   | { type: "replace"; slide: number; id: number; nth: number; media: number; name: string; alt: string }

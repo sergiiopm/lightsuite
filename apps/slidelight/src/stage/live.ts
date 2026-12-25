@@ -176,6 +176,8 @@ export class Live {
       const still = deck.chosen.filter((shape) => this.info(shape));
       if (still.length !== deck.chosen.length) deck.pick(still);
       this.outline();
+      // For what is painted over its letters.
+      this.element.dispatchEvent(new Event("drawn", { bubbles: true }));
       this.catchUp();
     }, () => { if (deck.current === id) { this.drawn = asked; this.onFail(true); } });
   }
@@ -646,7 +648,7 @@ export class Live {
     });
   }
   /** Puts a new shape on the slide, in its middle when nobody says where. */
-  async insert(drawing: Drawing, at?: Box | [End, End]): Promise<void> {
+  async insert(drawing: Drawing, at?: Box | [End, End], text?: string): Promise<void> {
     const { deck } = this;
     this.stop();
     const [w, h] = SIZES[drawing].map((size) => size * EMU);
@@ -669,6 +671,24 @@ export class Live {
     this.fresh = { shape: picked, revision };
     const info = this.info(picked);
     if (info) await this.write(info);
+    if (text && this.writer) this.writer.add(text);
+  }
+  async open(slide: number, shape: Picked, para: number): Promise<void> {
+    const { deck } = this;
+    const late = Date.now() + 3000;
+    while (deck.current === slide && !(this.shown === slide && this.isReady) && Date.now() < late) await new Promise((resolve) => setTimeout(resolve, 20));
+    const info = deck.current === slide ? this.info(shape) : undefined;
+    if (!info) return;
+    this.focus();
+    await this.write(info);
+    const line = this.writer && this.node(shape)?.querySelectorAll(".p")[para];
+    if (!line) return;
+    document.getSelection()?.selectAllChildren(line);
+    document.getSelection()?.collapseToEnd();
+  }
+  /** The words of some shapes, from top to bottom of the stack. */
+  textOf(shapes: readonly Picked[]): string {
+    return shapes.flatMap((shape) => [...this.node(shape)?.querySelectorAll(".p") ?? []]).map((line) => (line.textContent ?? "").replaceAll(EMPTY, "")).filter(Boolean).join("\n");
   }
 
   // ---------------------------------------------------------------- the keyboard

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use pptx::{Changed, Composition, Edit, Fitted, LayoutView, Media, Session, ShapeView, Theme};
+use pptx::{Changed, Clip, Composition, Edit, Fitted, LayoutView, Media, Session, ShapeKey, ShapeView, Theme};
 use serde::{Deserialize, Serialize};
 
 use crate::disk::{self, Access, Stamp};
@@ -53,6 +53,8 @@ pub struct Opened {
     pub recovered: bool,
     /// Written here, so it has a script.
     pub scripted: bool,
+    /// Of new texts, for their spelling.
+    pub language: String,
     /// Slide size in pixels.
     pub size: (f64, f64),
     pub deck: Changed,
@@ -137,6 +139,8 @@ pub struct Store {
     recovery: PathBuf,
     run: String,
     next: AtomicU64,
+    /// The last thing copied in any deck, by the key that it has on the clipboard of Windows.
+    clip: Mutex<Option<(String, Arc<Clip>)>>,
 }
 
 /// A change that panics is undone by the session or never reached it, so the data stays usable.
@@ -157,7 +161,7 @@ impl Store {
         // Never repeats, so that copies and addresses of two runs don't mix.
         let run = format!("{:x}", disk::now());
         disk::clean_own(&recovery);
-        Store { documents: Mutex::default(), taken: Mutex::default(), recovery, run, next: AtomicU64::new(1) }
+        Store { documents: Mutex::default(), taken: Mutex::default(), recovery, run, next: AtomicU64::new(1), clip: Mutex::default() }
     }
 
     fn get(&self, id: &str) -> Result<Arc<Document>> {
@@ -217,6 +221,7 @@ impl Store {
             path,
             recovered: snapshot.is_some(),
             scripted: session.scripted(),
+            language: session.deck().language(),
             size: (w as f64 / 9525.0, h as f64 / 9525.0),
             deck,
         };
@@ -235,7 +240,38 @@ impl Store {
     // The deck itself.
 
     pub fn edit(&self, id: &str, edit: Edit, merge: bool, before: Option<String>, after: Option<String>) -> Result<Changed> {
-        Ok(lock(&self.get(id)?.session).apply(edit, merge, before, after)?)
+        let document = self.get(id)?;
+        let mut session = lock(&document.session);
+        if let Edit::Paste { clip, .. } = &edit {
+            if let Some(held) = self.held(clip) {
+                session.offer(clip, held, &[]);
+            }
+        }
+        Ok(session.apply(edit, merge, before, after)?)
+    }
+
+    fn held(&self, key: &str) -> Option<Arc<Clip>> {
+        lock(&self.clip).as_ref().filter(|c| c.0 == key).map(|c| c.1.clone())
+    }
+
+    /// Shapes of a slide, or pictures of the script by their lines.
+    pub fn copy(&self, id: &str, key: String, slide: Option<u32>, shapes: &[ShapeKey], lines: &[u32]) -> Result<()> {
+        let document = self.get(id)?;
+        let mut session = lock(&document.session);
+        let clip = match slide {
+            Some(slide) => session.take(slide, shapes)?,
+            None => session.take_lines(lines)?,
+        };
+        *lock(&self.clip) = Some((key, Arc::new(clip)));
+        Ok(())
+    }
+
+    /// Pictures copied in another script, for lines that this one is about to have. Answers the ones there are.
+    pub fn adopt(&self, id: &str, key: &str, lines: &[(u32, u32)]) -> Result<Vec<u32>> {
+        let document = self.get(id)?;
+        let Some(clip) = self.held(key) else { return Ok(Vec::new()) };
+        let here = lock(&document.session).offer(key, clip, lines);
+        Ok(here)
     }
 
     pub fn undo(&self, id: &str) -> Result<Option<Changed>> {
@@ -278,6 +314,18 @@ impl Store {
 
     pub fn shapes(&self, id: &str, slide: u32) -> Result<Vec<ShapeView>> {
         Ok(lock(&self.get(id)?.session).shapes(slide)?)
+    }
+
+    pub fn texts(&self, id: &str, slides: &[u32]) -> Result<Vec<Vec<pptx::TextAt>>> {
+        let deck = self.get(id)?;
+        let session = lock(&deck.session);
+        slides.iter().map(|&slide| Ok(session.texts(slide)?)).collect()
+    }
+
+    pub fn read(&self, id: &str, slides: &[u32]) -> Result<Vec<pptx::Read>> {
+        let deck = self.get(id)?;
+        let session = lock(&deck.session);
+        slides.iter().map(|&slide| Ok(session.read(slide)?)).collect()
     }
 
     pub fn preview(&self, id: &str, slide: u32, edit: Edit) -> Result<String> {

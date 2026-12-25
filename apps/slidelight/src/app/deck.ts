@@ -9,13 +9,17 @@ import type { EditorState, Transaction } from "prosemirror-state";
 import { holdKeys } from "@/app/hold";
 import { t } from "@/app/i18n";
 import { notify } from "@/app/messages";
+import { follow, nameOf } from "~/links/links";
 import { editPicture } from "~/looks/open";
 import { APART, pictureIn } from "~/script/commands";
+import { header, headersOf } from "~/order/sections";
+import { installGrip } from "~/order/script";
 import { ScriptEditor } from "~/script/editor";
 import { written } from "~/script/schema";
+import { copied, copy, pasteShapes } from "~/stage/clipboard";
 import { bringFonts, isTooMuch, measure, prepare } from "~/stage/drawing";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
-import type { Changed, Edit, Picked, PictureInfo, ShapeInfo, SlideInfo } from "./model";
+import type { Changed, Edit, Picked, PictureInfo, Section, ShapeInfo, SlideInfo } from "./model";
 
 /** What the interface shows of a deck in its tab. Replaced, never changed. */
 export interface DeckView {
@@ -28,7 +32,7 @@ export interface DeckView {
 }
 export interface Hooks { pulse(): void; view(): void; edited(): void }
 /** The canvas of the deck while it is on the screen. */
-export interface Canvas { insert(drawing: Drawing): Promise<void>; focus(): void }
+export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void }
 /** What the next press on the slide draws. */
 export type Drawing = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow" | "line" | "arrow";
 export const sameShape = (a: Picked, b: Picked): boolean => a.id === b.id && a.nth === b.nth;
@@ -46,8 +50,10 @@ export class Deck {
   readonly size: [number, number];
   readonly scripted: boolean;
   readonly kind: string;
+  readonly language: string;
   view: DeckView;
   order: number[] = [];
+  sections: readonly Section[] = [];
   slides = new Map<number, SlideInfo>();
   current = 0;
   /** Shapes of the current slide that are taken. */
@@ -94,6 +100,7 @@ export class Deck {
     this.size = file.size;
     this.scripted = file.scripted;
     this.kind = file.kind;
+    this.language = file.language;
     this.view = { key, title, path: file.path, access: file.access, dirty: file.deck.dirty, saving: false };
     this.unsaved = file.deck.dirty;
     this.first = file.deck.revision;
@@ -112,8 +119,16 @@ export class Deck {
         pictureUrl: (part) => backend.mediaUrl(file.id, part),
         openPicture: () => editPicture(this),
         leftPictures: () => notify({ document: this.key, tag: "pictures", text: t("pictures.left") }),
+        linkName: (href) => nameOf(this, href),
+        follow: (href) => follow(this, href),
+        copied: (key, lines) => copy(this.query(() => backend.copy(this.id, key, { lines }))),
+        adopt: (key, lines) => this.adopt(key, lines),
+        headers: (slide) => headersOf(this.sections, slide),
+        header: (section) => header(this, section, () => this.script!.element),
+        pasteShapes: (html) => pasteShapes(this, html),
       }, file.deck.slides);
       this.sent = this.script.view.state.doc;
+      installGrip(this);
     }
   }
 
@@ -164,7 +179,7 @@ export class Deck {
   }
   focus(): void {
     if (this.script) this.script.view.focus();
-    else document.querySelector<HTMLElement>(".thumbs [aria-current], .live")?.focus();
+    else document.querySelector<HTMLElement>(".thumbs [aria-current], .read [aria-current], .live")?.focus();
   }
 
   // ---------------------------------------------------------------- the queue
@@ -197,6 +212,8 @@ export class Deck {
 
   private learn(changed: Changed): void {
     this.order = changed.order;
+    // The same ones keep their place in memory, so nothing is drawn again for them.
+    if (JSON.stringify(changed.sections) !== JSON.stringify(this.sections)) this.sections = changed.sections;
     this.lastSlide = Math.max(this.lastSlide, ...changed.order);
     for (const slide of changed.slides) {
       this.slides.set(slide.id, slide);
@@ -316,7 +333,7 @@ export class Deck {
   async edit(edit: Edit, merge = false): Promise<boolean> {
     if (edit.type !== "text" && edit.type !== "notes") this.commit();
     // The next key may be about the order of the slides, which is not known until this is done.
-    const release = ["order", "duplicate", "insert", "delete"].includes(edit.type) ? holdKeys() : null;
+    const release = ["order", "sections", "duplicate", "insert", "delete"].includes(edit.type) ? holdKeys() : null;
     try {
       await this.run(async () => {
         await this.send();
@@ -355,6 +372,20 @@ export class Deck {
       this.failed(error);
     } finally {
       release(true);
+    }
+  }
+
+  /** Pictures copied in another deck, for new lines of this script. Keys wait: what follows is written after them. */
+  private async adopt(key: string, lines: [number, number][]): Promise<ReadonlySet<number>> {
+    const release = holdKeys();
+    try {
+      await copied();
+      return new Set(await this.run(() => backend.adopt(this.id, key, lines)));
+    } catch {
+      return new Set();
+    } finally {
+      // After who waits for the answer.
+      setTimeout(() => release(true));
     }
   }
 

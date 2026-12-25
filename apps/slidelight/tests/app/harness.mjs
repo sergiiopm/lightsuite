@@ -42,7 +42,7 @@ export async function place(exe = app) {
   // A test that fails may leave a window that nobody else knows.
   const hosts = new Set();
 
-  async function start(files = [], { lang = "es-ES", ...more } = {}, program = exe) {
+  async function start(files = [], { lang = "es-ES", reading = false, ...more } = {}, program = exe) {
     // WebView2 picks the port and writes it in its own folder, so tests side by side never share a window.
     const active = path.join(data, "EBWebView/DevToolsActivePort");
     await rm(active, { force: true });
@@ -75,6 +75,19 @@ export async function place(exe = app) {
       return browser.contexts()[0].pages()[0];
     };
     const page = await connect();
+    // Most tests want the slides of a deck of others, and not its script. The choice is kept, so it is made once.
+    // The window starts with an empty page, which goes away.
+    await page.waitForSelector(".work", { state: "attached", timeout: 30_000 });
+    if (!reading) await page.evaluate(() => {
+      const watch = new MutationObserver(() => {
+        const slides = document.querySelector(".side-head [aria-pressed=false]:last-child");
+        if (!slides) return;
+        watch.disconnect();
+        slides.click();
+      });
+      watch.observe(document.documentElement, { subtree: true, childList: true });
+      document.documentElement.append("");
+    });
     const stop = async () => {
       host.stdin.end();
       await exited;

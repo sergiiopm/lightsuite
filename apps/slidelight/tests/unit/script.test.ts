@@ -1,6 +1,6 @@
 import { AllSelection, EditorState, NodeSelection, Selection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { describe, expect, test } from "vitest";
-import { backspace, bold, breakLine, del, deleteSlide, enter, listFromTyping, moveSlide, newSlide, paste, pasteText, shiftLevel, tab, toggleList, typed } from "~/script/commands";
+import { backspace, bold, breakLine, del, deleteSlide, enter, listFromTyping, newSlide, paste, pasteText, shiftLevel, tab, toggleList, typed } from "~/script/commands";
 import { parseText, toText } from "~/script/paste";
 import { newLineId, noteNode, pictureNode, runsOf, schema, slideNode, written } from "~/script/schema";
 
@@ -84,8 +84,6 @@ describe("keys of the script", () => {
     ["enter over a selection", "O|ne\na|b", "O\n|b", [enter]],
     ["enter over slides, twice", "O|ne\na§Two\nb|b", "O\n|b", [enter]],
     ["enter over the end of a slide", "One\na\n|b§Tw|\nz", "One\na§|\nz", [enter]],
-    ["moves a slide down", "O|ne§Two§Three", "Two§O|ne§Three", [moveSlide(1)]],
-    ["and up", "One§T|wo\nb", "T|wo\nb§One", [moveSlide(-1)]],
     ["deletes a slide", "One§T|wo§Three", "One§|Three", [deleteSlide]],
     ["empties the only one", "T|wo\nb", "|", [deleteSlide]],
     ["lists for every line of the selection", "One\n|a\nb|", "One\n- |a\n- b", [toggleList("bullet")]],
@@ -98,7 +96,6 @@ describe("keys of the script", () => {
     ["delete above a picture selects it", "One|\n#", "One\n#|", [del]],
     ["slides that join keep their pictures", "One\n#§|Two\n#", "One\n#\n|Two\n#", [backspace]],
     ["a slide with only a picture is not empty", "One§|\n#", "One|\n#", [backspace]],
-    ["a slide moves with its picture", "One\n#|§Two", "Two§One\n#|", [moveSlide(1)]],
     ["tab separates cells", "One\na|", "One\na\t|", [tab]],
     ["and goes in a level in a list", "One\n- a|", "One\n- a|", [tab]],
     ["but not in a title", "One|", "One|", [tab]],
@@ -120,7 +117,7 @@ describe("keys of the script", () => {
     const dice = (sides: number) => { seed = (seed * 48271) % 2147483647; return seed % sides; };
     const letters = (state: EditorState) => state.doc.textBetween(0, state.doc.content.size);
     const sorted = (text: string) => [...text.replace(/[\s>-]/g, "")].sort().join("");
-    const keys: Command[] = [enter, backspace, del, breakLine, tab, newSlide, toggleList("bullet"), shiftLevel(-1), moveSlide(1), bold];
+    const keys: Command[] = [enter, backspace, del, breakLine, tab, newSlide, toggleList("bullet"), shiftLevel(-1), bold];
     let state = script("One|\na\n- bc\n#\n> n§Two§\n#\n#\nde\n> m\n> o§\n- x");
     for (let step = 0; step < 6000; step += 1) {
       const spots = [dice(state.doc.content.size + 1), dice(state.doc.content.size + 1)].sort((a, b) => a - b);

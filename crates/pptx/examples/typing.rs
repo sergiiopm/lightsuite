@@ -4,7 +4,7 @@ use std::time::Instant;
 
 fn main() {
     let n: u32 = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(400);
-    let run = |t: String| vec![Run { text: t, bold: false, italic: false }];
+    let run = |t: String| vec![Run { text: t, bold: false, italic: false, link: None }];
     let slide = |i: u32, more: &str| Written {
         id: 256 + i,
         title: run(format!("Slide {i}")),

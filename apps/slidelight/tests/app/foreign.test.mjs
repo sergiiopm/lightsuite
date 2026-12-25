@@ -13,6 +13,7 @@ await copyFile(path.join(decks, "01-text.pptx"), p.file("propia.pptx"));
 const t = hands(await p.start([p.file("ajena.pptx")]));
 const notices = () => t.page.evaluate(() => [...document.querySelectorAll(".notice")].map((one) => one.innerText));
 const go = async (index) => {
+  await t.page.waitForSelector(`.thumbs li:nth-child(${index + 1}) button`);
   await t.page.evaluate((nth) => document.querySelectorAll(".thumbs button")[nth].click(), index);
   await until(() => t.page.evaluate((nth) => document.querySelectorAll(".thumbs button")[nth].ariaCurrent && document.querySelector(".live .slide")?.shadowRoot.querySelector("section"), index), "not drawn");
 };

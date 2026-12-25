@@ -352,6 +352,10 @@ way to restructure them. So the cheaper Guion stands, with one addition whose re
 already work in the spike: imported decks open on the slide, with their script beside it to move around and correct
 words. Adding lines or changing the composition of an imported slide is done on the slide.
 
+**How it was used.** The app offers it, to read, find and move, in decks with at least half of their slides good and at most
+one in ten poor. That is 25 of the 49, and one of the nine of business. A poor slide is drawn in the place of its
+text, and lines equal in half of the slides, which are footers typed by hand, are left out. Words are corrected on the slide.
+
 **The number that would change it: 70 % of good slides in the decks the user really
 receives.** It is 52 % here and 21 % in pitch decks. At 70 % or more, the script can be the main
 view of imported decks too. If it stays near the 21 % and most of the work is on decks made by others,

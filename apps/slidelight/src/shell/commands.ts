@@ -10,9 +10,13 @@ import { closeDeck, newDeck, openWithDialog, save, saveAs } from "~/app/files";
 import { COMPOSITIONS } from "~/app/model";
 import { prefs, setPrefs, toggleTheme } from "~/app/prefs";
 import { activate, activeDeck, decks } from "~/app/session";
+import { linking } from "~/links/links";
 import { openLayouts } from "~/looks/open";
+import { canMoveSection, canStep, inSection, newSection, removeSection, renameSection, stepSection, stepSlide } from "~/order/sections";
 import { present } from "~/present/show";
-import { bold, deleteSlide, hasMark, italic, linesIn, moveSlide, newSlide, shiftLevel, toggleList } from "~/script/commands";
+import "~/reading/locales";
+import { isTrusted } from "~/reading/reads";
+import { bold, canLink, deleteSlide, hasMark, italic, linesIn, linkAt, newSlide, shiftLevel, toggleList } from "~/script/commands";
 import type { GlyphName } from "./icons";
 
 export interface AppCommand {
@@ -50,18 +54,11 @@ export const nameOf = ({ label, of }: AppCommand): string => (of ? t(of, { name:
 export const paletteOpen = createStore(false);
 
 const inScript = ({ script, draft }: Deck) => script !== null && draft === null;
+const picked = ({ script }: Deck) => script !== null && script.picture !== null;
 const lists = (deck: Deck) => inScript(deck) && linesIn(deck.script!.view.state).length > 0;
 const step = (by: number) => (deck: Deck) => {
   const next = deck.order[deck.index + by];
   if (next !== undefined) deck.go(next);
-};
-const move = (by: 1 | -1) => (deck: Deck) => {
-  if (deck.script) return void deck.script.run(moveSlide(by));
-  const { index } = deck;
-  const order = [...deck.order];
-  if (index + by < 0 || index + by >= order.length) return;
-  order.splice(index + by, 0, ...order.splice(index, 1));
-  void deck.edit({ type: "order", order });
 };
 const tab = (by: number) => () => {
   const { list, active } = decks.get();
@@ -83,6 +80,7 @@ registerCommands([
 
   { id: "text.bold", label: "app.bold", shortcut: "Mod+B", enabled: inScript, active: ({ script }) => script !== null && hasMark(script.view.state, "strong"), run: ({ script }) => void script!.run(bold) },
   { id: "text.italic", label: "app.italic", shortcut: "Mod+I", enabled: inScript, active: ({ script }) => script !== null && hasMark(script.view.state, "em"), run: ({ script }) => void script!.run(italic) },
+  { id: "text.link", label: "links.tool", words: "links.words", icon: "link", shortcut: "Mod+Shift+K", enabled: (deck) => inScript(deck) && canLink(deck.script!.view.state), active: ({ script }) => script !== null && linkAt(script.view.state) !== null, run: (deck) => linking.set(deck) },
   { id: "text.bullets", label: "app.bullets", words: "words.bullets", icon: "bullets", shortcut: "Mod+Shift+8", enabled: lists, active: (deck) => isList(deck, "bullet"), run: ({ script }) => void script!.run(toggleList("bullet")) },
   { id: "text.numbers", label: "app.numbers", words: "words.numbers", icon: "numbers", shortcut: "Mod+Shift+7", enabled: lists, active: (deck) => isList(deck, "number"), run: ({ script }) => void script!.run(toggleList("number")) },
   { id: "text.more", label: "app.indentMore", shortcut: "Tab", quietKey: true, enabled: (deck) => lists(deck) && shiftLevel(1)(deck.script!.view.state), run: ({ script }) => void script!.run(shiftLevel(1)) },
@@ -95,8 +93,15 @@ registerCommands([
     else void deck.edit({ type: "delete", slide: deck.current });
   } },
   { id: "slide.hide", label: "app.hideSlide", words: "words.hideSlide", active: ({ slide }) => slide?.hidden ?? false, run: (deck) => void deck.edit({ type: "hide", slide: deck.current, on: !deck.slide?.hidden }) },
-  { id: "slide.up", label: "app.slideUp", shortcut: "Alt+ArrowUp", enabled: ({ index }) => index > 0, run: move(-1) },
-  { id: "slide.down", label: "app.slideDown", shortcut: "Alt+ArrowDown", enabled: ({ index, order }) => index < order.length - 1, run: move(1) },
+  { id: "slide.up", label: "app.slideUp", shortcut: "Alt+ArrowUp", enabled: (deck) => canStep(deck, -1), run: (deck) => stepSlide(deck, -1) },
+  { id: "slide.down", label: "app.slideDown", shortcut: "Alt+ArrowDown", enabled: (deck) => canStep(deck, 1), run: (deck) => stepSlide(deck, 1) },
+  { id: "text.up", label: "app.lineUp", shortcut: "Alt+Shift+ArrowUp", enabled: (deck) => lists(deck) || picked(deck), run: ({ script }) => void script!.stepLines(-1) },
+  { id: "text.down", label: "app.lineDown", shortcut: "Alt+Shift+ArrowDown", enabled: (deck) => lists(deck) || picked(deck), run: ({ script }) => void script!.stepLines(1) },
+  { id: "section.new", label: "sections.new", words: "sections.words", run: (deck) => void newSection(deck) },
+  { id: "section.rename", label: "sections.rename", words: "sections.words", enabled: inSection, run: renameSection },
+  { id: "section.remove", label: "sections.remove", words: "sections.words", enabled: inSection, run: (deck) => removeSection(deck) },
+  { id: "section.up", label: "sections.up", words: "sections.words", enabled: (deck) => canMoveSection(deck, -1), run: (deck) => stepSection(deck, -1) },
+  { id: "section.down", label: "sections.down", words: "sections.words", enabled: (deck) => canMoveSection(deck, 1), run: (deck) => stepSection(deck, 1) },
   { id: "slide.next", label: "app.nextSlide", enabled: ({ index, order }) => index < order.length - 1, run: step(1) },
   { id: "slide.previous", label: "app.previousSlide", enabled: ({ index }) => index > 0, run: step(-1) },
   {
@@ -115,6 +120,10 @@ registerCommands([
     if (prefs.get().script) requestAnimationFrame(() => deck.focus());
     else document.querySelector<HTMLElement>(".live")?.focus();
   } },
+  { id: "view.reading", label: "reading.toggle", words: "reading.toggleWords", enabled: (deck) => isTrusted(deck) === true, run: (deck) => {
+    setPrefs({ script: true, reading: !(prefs.get().script && prefs.get().reading) });
+    requestAnimationFrame(() => deck.focus());
+  } },
   { id: "view.theme", label: "app.theme", words: "words.theme", run: toggleTheme },
   { id: "view.area", label: "app.nextArea", shortcut: "F6", run: nextArea },
   { id: "view.palette", label: "app.search", icon: "search", shortcut: "Mod+K", run: () => paletteOpen.set((open) => !open) },
@@ -129,7 +138,7 @@ async function duplicate(deck: Deck): Promise<void> {
   if (await deck.edit({ type: "duplicate", slide: deck.current, copy })) deck.go(copy);
 }
 function nextArea(): void {
-  const areas = [".script-page .text, .thumbs [aria-current]", ".live", ".looks [tabindex='0'], .notes textarea", ".bar button:not(:disabled)"]
+  const areas = [".script-page .text, .thumbs [aria-current], .read [aria-current]", ".live", ".looks [tabindex='0'], .notes textarea", ".bar button:not(:disabled)"]
     .map((selector) => [...document.querySelectorAll<HTMLElement>(selector)].find((element) => element.checkVisibility())).filter((element) => element !== undefined);
   const at = areas.findIndex((element) => element.contains(document.activeElement) || element.closest(".bar")?.contains(document.activeElement));
   areas[(at + 1) % areas.length]?.focus();
