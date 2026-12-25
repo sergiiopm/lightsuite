@@ -1,0 +1,7 @@
+.fx-page { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 24px; }
+.fx-sheet { height: 240px; display: grid; place-items: center; align-self: start; }
+.fx-sheet > div { box-sizing: border-box; display: flex; overflow: hidden; background: var(--paper); box-shadow: 0 0 0 1px var(--hair), var(--paper-shadow); }
+.fx-sheet i { position: relative; flex: 1; min-width: 0; background: repeating-linear-gradient(to bottom, var(--ink-3) 0 1px, transparent 1px 6px); opacity: .55; }
+.fx-sheet i[data-line]::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--gap)); border-left: 1px solid var(--ink); }
+.ui-dialog-foot > .ui-field[data-inline] { flex-wrap: nowrap; }
+.ui-dialog-foot > .ui-field[data-inline] > label + * { width: 176px; }
