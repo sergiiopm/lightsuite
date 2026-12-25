@@ -15,6 +15,8 @@ export interface FeatureDocument {
 export interface SaveProgress { done: number; total: number }
 
 export interface FeatureHost {
+  /** Country chosen in Windows, such as "ES". Empty when it is not known. */
+  country(): string;
   /** Stores an image in the package of the document and returns its id and size. */
   addMedia(editor: Editor, file: Blob, name: string): Promise<MediaInfo>;
   /** The same as `resolveMedia` of the editor. */
@@ -57,6 +59,7 @@ export interface MemoryHost extends FeatureHost {
 export function createMemoryHost(): MemoryHost {
   const host: MemoryHost = {
     urls: new Map(), opened: [], saved: [],
+    country: () => "",
     async addMedia(_editor, file) {
       const id = `memory-${host.urls.size + 1}`;
       host.urls.set(id, URL.createObjectURL(file));

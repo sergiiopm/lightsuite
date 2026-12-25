@@ -1,9 +1,15 @@
 import "@/app/locales/shell";
 import { t, useLanguage } from "@/app/i18n";
 import { dismiss, notices } from "@/app/messages";
-import { documents } from "@/app/session";
+import { activeEditor, documents } from "@/app/session";
 import { useStore } from "@/app/store";
 import { Button, IconButton } from "@/ui";
+
+/** The button goes away with its notice, so the keys go back to the text first. A dialog then returns them there. */
+function leave(id: number): void {
+  activeEditor()?.view.focus();
+  dismiss(id);
+}
 
 /** Strips over the page, for what the person should know but does not have to answer. */
 export function Notices() {
@@ -17,9 +23,9 @@ export function Notices() {
         <div key={id} className="notice" data-tone={tone} role={tone === "error" ? "alert" : undefined}>
           <p>{text}</p>
           {actions?.map(({ label, run }) => (
-            <Button key={label} onClick={() => { dismiss(id); run(); }}>{label}</Button>
+            <Button key={label} onClick={() => { leave(id); run(); }}>{label}</Button>
           ))}
-          <IconButton icon="x" label={t("shell.dismiss")} onClick={() => dismiss(id)} />
+          <IconButton icon="x" label={t("shell.dismiss")} onClick={() => leave(id)} />
         </div>
       ))}
     </div>

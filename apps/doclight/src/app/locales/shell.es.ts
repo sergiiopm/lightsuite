@@ -50,5 +50,6 @@ export const es = {
   portrait: "Página vertical", landscape: "Página horizontal", tableOptions: "Opciones de tabla", allFonts: "Escribe un nombre de fuente", 
   theme: "Cambiar entre claro y oscuro", zoomIn: "Acercar", zoomOut: "Alejar", zoomReset: "Zoom al 100 %", webView: "Cambiar entre páginas y web", toggleOutline: "Mostrar u ocultar el índice", palette: "Buscar acción",
   uiSpanish: "Interfaz en español", uiEnglish: "Interfaz en inglés", openLink: "Abrir enlace", editLink: "Editar enlace…", removeLink: "Quitar enlace",
+  addToDictionary: "Añadir al diccionario", noSuggestions: "Sin sugerencias", learned: '"{word}" ya está en el diccionario', learnFailed: 'No se ha añadido "{word}" al diccionario. {reason}',
   locked: "El autor del documento ha bloqueado esta parte, así que no se puede cambiar.",
 };

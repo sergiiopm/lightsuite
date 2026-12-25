@@ -14,7 +14,12 @@ function documentFor(editor: Editor): OpenDocument {
 /** Names Windows accepts. */
 const safe = (title: string) => title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim().slice(0, 120) || "Doclight";
 
+let country = "";
+/** Asked at the start, so the templates have their paper from the first drawing. */
+export const readRegion = (): Promise<void> => backend.region().then((region) => { country = region.country; }, () => undefined);
+
 export const host: FeatureHost = {
+  country: () => country,
   addMedia: async (editor, file) => backend.addMedia(documentFor(editor).id, new Uint8Array(await file.arrayBuffer())),
   mediaUrl: (editor, mediaId) => resolveMedia(documentFor(editor), mediaId),
   async openDocument({ title, body, parts }, source) {

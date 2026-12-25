@@ -2,6 +2,7 @@ import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { useEffect, useState, type ReactNode } from "react";
 import { openLink } from "@/app/files";
 import { t } from "@/app/i18n";
+import { correct, learn, misspellingAt, type Misspelling } from "@/app/spelling";
 import { activeDocument, activeEditor } from "@/app/session";
 import { getContext, goToBookmark, run, type EditorContext } from "@/editor/core";
 import { MenuItem, MenuSeparator, Popover } from "@/ui";
@@ -22,40 +23,70 @@ function selectUnder(event: MouseEvent): void {
 }
 
 export function ContextMenu() {
-  const [open, setOpen] = useState<{ x: number; y: number; context: EditorContext } | null>(null);
+  const [open, setOpen] = useState<{ x: number; y: number; context: EditorContext; spelling: Misspelling | null } | null>(null);
   const [last, setLast] = useState(open);
   if (open && open !== last) setLast(open);
   useEffect(() => {
+    let last = 0;
+    const onPress = (event: PointerEvent) => {
+      const at = event.target as Element;
+      if (event.button !== 2 || !at.closest(".ProseMirror") || at.closest("input,textarea,.fx-margin")) return;
+      selectUnder(event);
+      const editor = activeEditor();
+      if (editor) void misspellingAt(editor);
+    };
     const onMenu = (event: MouseEvent) => {
       const at = event.target as Element;
       if (at.closest("input,textarea")) return;
-      // With Ctrl, the menu of the web view, which has the spelling suggestions.
-      if (event.ctrlKey && at.closest(".ProseMirror")) return;
       if (event.defaultPrevented) return;
       event.preventDefault();
       if (!at.closest(".ProseMirror") || at.closest(".fx-margin")) return;
       selectUnder(event);
       const editor = activeEditor();
-      if (editor) setOpen({ x: event.clientX, y: event.clientY, context: getContext(editor.state) });
+      if (!editor) return;
+      const { clientX: x, clientY: y } = event;
+      const turn = ++last;
+      // A few milliseconds, so the menu opens whole instead of growing under the pointer.
+      void misspellingAt(editor).then((spelling) => {
+        if (turn === last && !editor.isDestroyed && editor === activeEditor()) setOpen({ x, y, context: getContext(editor.state), spelling });
+      });
     };
+    window.addEventListener("pointerdown", onPress);
     window.addEventListener("contextmenu", onMenu);
-    return () => window.removeEventListener("contextmenu", onMenu);
+    return () => {
+      window.removeEventListener("pointerdown", onPress);
+      window.removeEventListener("contextmenu", onMenu);
+    };
   }, []);
   const shown = open ?? last;
   if (!shown) return null;
   return (
     <Popover key={`${shown.x},${shown.y}`} open={open !== null} onClose={() => setOpen(null)} anchor={shown} role="menu" label={t("shell.tools")}>
-      <Items context={shown.context} />
+      <Items context={shown.context} spelling={shown.spelling} />
     </Popover>
   );
 }
 
-function Items({ context }: { context: EditorContext }) {
+function Spelling({ found }: { found: Misspelling }) {
+  const editor = activeEditor();
+  if (!editor) return null;
+  return (
+    <>
+      {found.suggestions.map((word) => <MenuItem key={word} className="suggestion" onSelect={() => correct(editor, found, word)}>{word}</MenuItem>)}
+      {!found.suggestions.length && <MenuItem disabled onSelect={() => undefined}>{t("shell.noSuggestions")}</MenuItem>}
+      <MenuItem onSelect={() => void learn(found)}>{t("shell.addToDictionary")}</MenuItem>
+      <MenuSeparator />
+    </>
+  );
+}
+
+function Items({ context, spelling }: { context: EditorContext; spelling: Misspelling | null }) {
   const { kind, link, table, list, change, comments } = context;
   const group = (show: unknown, content: ReactNode) => (show ? <><MenuSeparator />{content}</> : null);
   const inStory = Boolean(activeDocument()?.story);
   return (
     <>
+      {spelling && <Spelling found={spelling} />}
       <CommandItem id="edit.cut" /><CommandItem id="edit.copy" /><CommandItem id="edit.copyPlain" /><CommandItem id="edit.paste" /><CommandItem id="edit.pastePlain" />
       {group(link, (
         <>

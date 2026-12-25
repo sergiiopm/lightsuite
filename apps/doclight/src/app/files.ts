@@ -20,6 +20,12 @@ const codeOf = (error: unknown) => (error instanceof BackendError ? error.code :
 
 // ---------------------------------------------------------------- opening
 
+/** The usual reasons talk about saving a copy, which is no help with a file that has not been opened. */
+function whyNotOpened(error: unknown): string {
+  const code = codeOf(error);
+  return code === "inUse" ? t("files.openInUse") : code === "accessDenied" ? t("files.openDenied") : describeError(error);
+}
+
 const byId = (id: string | undefined) => allDocuments().find((item) => item.id === id);
 
 function untitled(): string {
@@ -68,7 +74,7 @@ export async function openPaths(paths: readonly string[]): Promise<void> {
       const already = error instanceof BackendError && error.code === "alreadyOpen" ? byId(error.documentId) : undefined;
       if (already) activate(already.key);
       else {
-        notify({ tone: "error", text: t("files.openFailed", { name: nameOf(path), reason: describeError(error) }) });
+        notify({ tone: "error", text: t("files.openFailed", { name: nameOf(path), reason: whyNotOpened(error) }) });
         if (codeOf(error) === "notFound") void backend.forgetRecent(path);
       }
     }
@@ -279,6 +285,14 @@ export async function closeAll(): Promise<boolean> {
 
 // ---------------------------------------------------------------- changes from outside
 
+function tellOutside(target: OpenDocument, kind: "changed" | "removed"): void {
+  notify({
+    document: target.key, tag: "external", lasting: true, text: t(kind === "changed" ? "files.externalChanged" : "files.externalRemoved"),
+    actions: [kind === "changed"
+      ? { label: t("files.reload"), run: () => void reload(target) } : { label: t("common.save"), run: () => void save(target) }],
+  });
+}
+
 export async function reload(target: OpenDocument): Promise<void> {
   const { path, title } = target.view;
   if (!path) return;
@@ -287,20 +301,21 @@ export async function reload(target: OpenDocument): Promise<void> {
       title: t("files.reloadTitle", { name: title }), text: t("files.reloadText"), cancel: "cancel",
       choices: [{ value: "cancel", label: t("common.cancel") }, { value: "reload", label: t("files.reload"), variant: "danger" }],
     });
-    if (answer !== "reload") return;
+    // The file is still different, so the notice stays.
+    if (answer !== "reload") return tellOutside(target, "changed");
   }
   try {
-    // Read once before letting go of what is open: it may be half written.
-    const probe = await backend.open(path, { asTemplate: true });
-    await backend.close(probe.id);
+    // If the file cannot be read, what is open stays as it was.
+    const file = await backend.reload(target.id);
+    if (getDocument(target.key) !== target) return void backend.close(file.id);
     const { scrollTop } = target.element;
     const at = target.editor.state.selection.from;
-    await backend.close(target.id);
-    const next = show(await backend.open(path), undefined, target.key);
+    const next = show(file, undefined, target.key);
     next.editor.commands.setTextSelection(Math.min(at, next.editor.state.doc.content.size));
     next.element.scrollTop = scrollTop;
   } catch (error) {
-    notify({ tone: "error", document: target.key, text: t("files.openFailed", { name: title, reason: describeError(error) }) });
+    notify({ tone: "error", document: target.key, tag: "external", text: t("files.reloadFailed", { name: title, reason: whyNotOpened(error) }),
+      actions: [{ label: t("files.reload"), run: () => void reload(target) }] });
   }
 }
 
@@ -309,11 +324,7 @@ export function watchFiles(): () => void {
     const target = byId(id);
     if (!target) return;
     updateView(target, { external: kind });
-    notify({
-      document: target.key, tag: "external", lasting: true, text: t(kind === "changed" ? "files.externalChanged" : "files.externalRemoved"),
-      actions: [kind === "changed"
-        ? { label: t("files.reload"), run: () => void reload(target) } : { label: t("common.save"), run: () => void save(target) }],
-    });
+    tellOutside(target, kind);
     if (kind === "removed") target.markDirty();
   });
 }
@@ -376,7 +387,7 @@ async function recover(): Promise<boolean> {
         opened = true;
       }
     } catch (error) {
-      notify({ tone: "error", text: t("files.openFailed", { name: item.name, reason: describeError(error) }) });
+      notify({ tone: "error", text: t("files.openFailed", { name: item.name, reason: whyNotOpened(error) }) });
     }
   }
   return opened;

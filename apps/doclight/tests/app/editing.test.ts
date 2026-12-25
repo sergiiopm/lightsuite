@@ -440,3 +440,39 @@ it.concurrent("menus and dialogs keep an equation selected, and the word count g
   await expect.poll(() => app.text().textContent()).toContain("Final");
   expect(errors).toEqual([]);
 });
+
+it.concurrent("corrects a word from the menu, keeps its format and adds words to the dictionary", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.evaluate(() => { window.doclight!.misspelled.set("arbol", ["árbol", "arlo"]); window.doclight!.misspelled.set("zzyx", []); });
+  await fill(page, [p(t("El "), { type: "text", text: "arbol", marks: [{ type: "bold" }] }, t(", y zzyx."))]);
+  const suggestions = () => app.menu().locator(".suggestion").allTextContents();
+  const right = async (word: string) => {
+    const at = await page.evaluate((text) => {
+      const { editor } = document.querySelector(".scroll:not(.is-hidden) .dl-stage > .ProseMirror") as HTMLElement & { editor: Editor };
+      const box = editor.view.coordsAtPos(editor.state.doc.textBetween(1, editor.state.doc.content.size - 1).indexOf(text) + 3);
+      return { x: box.left, y: (box.top + box.bottom) / 2 };
+    }, word);
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await app.menu().getByRole("menuitem", { name: "Pegar", exact: false }).first().waitFor();
+  };
+  await right("arbol");
+  expect(await suggestions()).toEqual(["árbol", "arlo"]);
+  await app.menu().getByText("árbol", { exact: true }).click();
+  await page.keyboard.type("!");
+  expect(await app.text().textContent()).toMatch(/^El árbol!, y zzyx\./);
+  expect(await app.text().locator("p").first().innerHTML()).toMatch(/font-weight: bold[^>]*>árbol/);
+  await right("zzyx");
+  expect(await suggestions()).toEqual([]);
+  await app.menu().getByText("Sin sugerencias").waitFor();
+  await app.menu().getByText("Añadir al diccionario").click();
+  await page.locator(".notice", { hasText: '"zzyx" ya está en el diccionario' }).waitFor();
+  expect((await app.log()).some((line) => line.startsWith("addToDictionary zzyx"))).toBe(true);
+  // Well written, and with the check turned off.
+  await right("El");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => document.body.spellcheck).then((on) => expect(on).toBe(true));
+  await page.keyboard.press("Control+,");
+  await app.dialog().getByLabel("Revisar la ortografía").click();
+  expect(await page.evaluate(() => document.body.spellcheck)).toBe(false);
+  expect(errors).toEqual([]);
+});
