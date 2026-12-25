@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { addComment, getParts, setTrackChanges, toggleRun } from "@/editor/core";
+import { getLanguage, setLanguage } from "@/app/i18n";
+import { en } from "@/app/locales/shell.en";
+import { es } from "@/app/locales/shell.es";
 import { searchBy } from "@/features/palette/search";
+import { synonymsOf } from "@/features/palette/synonyms";
 import { signAs } from "@/features/settings/sign";
 import { UNSIGNED } from "@/features/settings/store";
 import { Harness, doc, p } from "../editor/helpers";
@@ -20,6 +24,17 @@ describe("search by names", () => {
     ["plantillas", "Nuevo desde plantilla"], ["plantilla", "Nuevo desde plantilla"], ["plant", "Nuevo desde plantilla"], ["administrar estilos", "Gestionar estilos"],
     ["estilo administrar", "Gestionar estilos"], ["salto pagina", "Insertar salto de página"], ["tach", "Tachado"], ["chado", "Tachado"],
   ])("%s gives %s", (query, name) => expect(first(query)).toBe(name));
+  it.each([["es", es], ["en", en]] as const)("gives the light PDF before the one with the original images (%s)", (language, names) => {
+    const before = getLanguage();
+    setLanguage(language);
+    const commands = [
+      { text: names.exportPdf, words: synonymsOf("file.pdf") },
+      { text: names.exportPdfOriginal, words: synonymsOf("file.pdfOriginal") },
+    ];
+    for (const query of ["PDF", "pd", names.exportPdf]) expect(searchBy(commands, query, 20)[0].text).toBe(names.exportPdf);
+    expect(searchBy(commands, language === "es" ? "pdf alta calidad" : "pdf high quality", 20)[0].text).toBe(names.exportPdfOriginal);
+    setLanguage(before);
+  });
   it("keeps the order when nothing is written, and says when there is nothing", () => {
     expect(searchBy(entries, " ", 2)).toEqual(entries.slice(0, 2));
     expect(searchBy(entries, "zanahoria", 20)).toEqual([]);
