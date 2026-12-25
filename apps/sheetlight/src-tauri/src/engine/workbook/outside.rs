@@ -292,35 +292,6 @@ fn serial(text: &str) -> Option<f64> {
     Some(if days >= 60.0 { days + 1.0 } else { days } + part)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn numbers_of_a_table_are_read_the_same_way() {
-        let us = Writing { decimal: '.', thousands: ',', month_first: true };
-        let values = |windows: Writing, texts: &[&str]| -> Vec<Option<f64>> {
-            let cells = |writing| vec![texts.iter().map(|t| ExtCell::from_text(t.to_string(), writing)).collect::<Vec<_>>()];
-            let table = read(windows, |writing| HtmlTable { cells: cells(writing), merges: Vec::new() });
-            table.cells[0].iter().map(|c| if let LocalValue::Number(n) = c.value { Some(n) } else { None }).collect()
-        };
-        assert_eq!(values(us, &["1,234", "1,234.5"]), [Some(1234.0), Some(1234.5)]);
-        assert_eq!(values(us, &["1,234"]), [Some(1234.0)]);
-        assert_eq!(values(us, &["1,234", "1,5"]), [Some(1.234), Some(1.5)]);
-        assert_eq!(values(us, &["1,234.5", "1.234,5"]), [Some(1234.5), None]);
-        assert_eq!(values(us, &["1,234.5", "05/03/2025", "15/03/2025"]), [Some(1234.5), Some(45721.0), Some(45731.0)]);
-        assert_eq!(values(Writing::SPAIN, &["1,234", "1,234.5"]), [Some(1.234), None]);
-    }
-
-    #[test]
-    fn formats_go_to_css_and_come_back() {
-        for format in ["0.00 \"€\"", "#,##0.00;[Red]-#,##0.00", "@", "dd/mm/yyyy h:mm", "\"it's <b>\"0", "\"\\\"0"] {
-            let css = format_to_css(format);
-            assert_eq!(format_from_css(css.strip_prefix("mso-number-format:").unwrap()), format, "{css}");
-        }
-    }
-}
-
 /// Reads the `XML Spreadsheet` of the clipboard. Excel writes it at this moment.
 #[cfg(windows)]
 pub fn clipboard_spreadsheet() -> Option<String> {
@@ -360,4 +331,33 @@ pub fn clipboard_spreadsheet() -> Option<String> {
 #[cfg(not(windows))]
 pub fn clipboard_spreadsheet() -> Option<String> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_of_a_table_are_read_the_same_way() {
+        let us = Writing { decimal: '.', thousands: ',', month_first: true };
+        let values = |windows: Writing, texts: &[&str]| -> Vec<Option<f64>> {
+            let cells = |writing| vec![texts.iter().map(|t| ExtCell::from_text(t.to_string(), writing)).collect::<Vec<_>>()];
+            let table = read(windows, |writing| HtmlTable { cells: cells(writing), merges: Vec::new() });
+            table.cells[0].iter().map(|c| if let LocalValue::Number(n) = c.value { Some(n) } else { None }).collect()
+        };
+        assert_eq!(values(us, &["1,234", "1,234.5"]), [Some(1234.0), Some(1234.5)]);
+        assert_eq!(values(us, &["1,234"]), [Some(1234.0)]);
+        assert_eq!(values(us, &["1,234", "1,5"]), [Some(1.234), Some(1.5)]);
+        assert_eq!(values(us, &["1,234.5", "1.234,5"]), [Some(1234.5), None]);
+        assert_eq!(values(us, &["1,234.5", "05/03/2025", "15/03/2025"]), [Some(1234.5), Some(45721.0), Some(45731.0)]);
+        assert_eq!(values(Writing::SPAIN, &["1,234", "1,234.5"]), [Some(1.234), None]);
+    }
+
+    #[test]
+    fn formats_go_to_css_and_come_back() {
+        for format in ["0.00 \"€\"", "#,##0.00;[Red]-#,##0.00", "@", "dd/mm/yyyy h:mm", "\"it's <b>\"0", "\"\\\"0"] {
+            let css = format_to_css(format);
+            assert_eq!(format_from_css(css.strip_prefix("mso-number-format:").unwrap()), format, "{css}");
+        }
+    }
 }
