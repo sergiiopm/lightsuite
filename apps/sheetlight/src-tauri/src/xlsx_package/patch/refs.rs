@@ -520,7 +520,8 @@ impl Fates {
                 },
                 SheetPart::Named(name) => match self.get(name) {
                     None => Rewrite::Keep,
-                    Some(fate) if fate.deleted => Rewrite::To(Some("#REF!".to_string()), if is_name { None } else { Some(*reference) }),
+                    // Without the cells, as Excel does: it does not open a name with `#REF!$A$1:$B$2`.
+                    Some(fate) if fate.deleted => Rewrite::To(Some(String::new()), None),
                     Some(fate) => {
                         let target = shifted(&fate.log);
                         if fate.renamed.is_none() && target == Some(*reference) {
@@ -628,7 +629,7 @@ mod tests {
         assert_eq!(run("SUM(Datos!A1:B2)+A1"), "SUM('Mis datos'!A2:B3)+A1");
         assert_eq!(run("'DATOS'!$A$1"), "'Mis datos'!$A$2");
         assert_eq!(run("'It''s'!B1+'It''s'!A1"), "'It''s'!A1+'It''s'!#REF!");
-        assert_eq!(run("Fuera!A1*2"), "#REF!A1*2");
+        assert_eq!(run("Fuera!A1*2"), "#REF!*2");
         assert_eq!(run("Datos!Local"), "'Mis datos'!Local");
         assert_eq!(run("SUM(Datos:Otra!A1)"), "SUM('Mis datos:Otra'!A1)");
         assert_eq!(run("Otra!A1"), "Otra!A1");

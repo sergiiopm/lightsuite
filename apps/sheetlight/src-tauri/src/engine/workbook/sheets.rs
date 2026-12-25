@@ -106,7 +106,12 @@ impl WorkbookBackend {
             return Err(invalid("Un libro debe contener al menos una hoja visible."));
         }
         let was_active = b.active == Some(sheet);
+        let repair = self.plan_delete_sheet(sheet)?;
         self.ic(b, |um| um.delete_sheet(index))?;
+        if let Some(repair) = repair {
+            self.repair(&repair, false)?;
+            b.repairs.push(repair);
+        }
         if was_active {
             // Excel activates the next visible sheet (or the previous one).
             let sheets = &self.model().workbook.worksheets;

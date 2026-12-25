@@ -169,3 +169,21 @@ fn new_rows_of_a_table_are_calculated() {
     actor.undo(info.doc);
     assert_eq!(formula(38, 1), "=SUM(D4:D35)");
 }
+
+/// Deleting the sheet of a table leaves `#REF!` in the formulas that used it, and undoing brings them back.
+#[test]
+fn a_deleted_sheet_leaves_ref_errors() {
+    let actor = Actor::start();
+    let info = actor.open(&file("31-table-totals.xlsx")).unwrap();
+    let (sales, summary) = (info.sheets[0].id, info.sheets[1].id);
+    let before = actor.cell(info.doc, summary, 0, 0);
+    actor.apply(info.doc, vec![EngineOp::DeleteSheet { sheet: sales }]).unwrap();
+    let cell = actor.cell(info.doc, summary, 0, 0);
+    assert_eq!((cell.input.as_str(), cell.value), ("=SUM(#REF!)", CellValue::Error { value: "#REF!".into() }));
+    let out = scratch_dir("deleted-sheet").join("a.xlsx");
+    actor.save_as(info.doc, &out, SaveFormat::Xlsx);
+    assert!(part(&out, "xl/workbook.xml").contains(r#"<definedName name="Uds">#REF!</definedName>"#));
+    actor.undo(info.doc);
+    let again = actor.cell(info.doc, summary, 0, 0);
+    assert_eq!((again.input, again.value), (before.input, before.value));
+}

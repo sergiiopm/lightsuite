@@ -448,7 +448,7 @@ impl WorkbookBackend {
         Ok(())
     }
 
-    fn held_formula(&self, sheet: u32, row: i32, col: i32, text: String) -> Held {
+    pub(super) fn held_formula(&self, sheet: u32, row: i32, col: i32, text: String) -> Held {
         use ironcalc_base::types::{ArrayKind, Cell};
         match self.model().workbook.worksheets[sheet as usize].cell(row, col).as_deref() {
             Some(Cell::ArrayFormula { r, kind: ArrayKind::Cse, .. }) => Held::Array(text, r.0, r.1),

@@ -151,6 +151,29 @@ impl WorkbookBackend {
         Ok(repair)
     }
 
+    /// The formulas of other sheets that refer to one that is going to be deleted. The engine leaves
+    /// them with its name, which Excel would look for in another workbook.
+    pub(crate) fn plan_delete_sheet(&self, sheet: SheetId) -> EngineResult<Option<Repair>> {
+        let model = self.model();
+        let mut fates = Fates::default();
+        fates.insert(&self.worksheet(sheet)?.name, Fate { deleted: true, ..Fate::default() });
+        let mut repair = Repair { only_cells: true, ..Repair::default() };
+        for (index, ws) in model.workbook.worksheets.iter().enumerate().filter(|(_, ws)| ws.sheet_id != sheet) {
+            repair.sheet = ws.sheet_id;
+            for (row, col, cell) in ws.sheet_data.cells() {
+                if cell.get_formula().is_none() {
+                    continue;
+                }
+                let Ok(Some(text)) = model.get_cell_formula(index as u32, row, col) else { continue };
+                let Some(new) = fates.rewrite(&text, &[]) else { continue };
+                let kept = |text: String| Kept { sheet: ws.sheet_id, row, col, held: self.held_formula(index as u32, row, col, text) };
+                repair.after.push(kept(new));
+                repair.before.push(kept(text));
+            }
+        }
+        Ok((!repair.after.is_empty()).then_some(repair))
+    }
+
     /// Puts right what the engine got wrong. `undone` for the state before the operation.
     pub(crate) fn repair(&mut self, repair: &Repair, undone: bool) -> EngineResult<()> {
         let (cells, links) = if undone { (&repair.before, &repair.links_before) } else { (&repair.after, &repair.links_after) };
