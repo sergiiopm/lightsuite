@@ -9,7 +9,7 @@ import type { Anchor, FieldKind, ImageAttrs, ShapeAttrs } from "../schema/shapes
 import { EMU_PER_PX } from "../units";
 import { clearSelection } from "./controls";
 import { SKIP_LOCKS, lockTest } from "./locks";
-import { currentParagraph, ensureStyle, insertInline, resolverOf, setAttrs } from "./util";
+import { currentParagraph, ensureStyle, formatOnly, insertInline, resolverOf, setAttrs } from "./util";
 
 /** Width available for an object at the end of the document, in EMU. */
 export function maxObjectWidth(state: EditorState): number {
@@ -355,7 +355,7 @@ export function insertSectionBreak(type: Section["type"] = "nextPage"): Command 
     const id = `new${count}`;
     const at = tr.selection.$from.before(1);
     tr.split(tr.selection.from);
-    setAttrs(tr, at, { sectionId: id, change: null });
+    setAttrs(tr, at, { sectionId: id, change: formatOnly(tr.doc.nodeAt(at)!.attrs.change) });
     setPart(state, tr, ["sections", id], { ...following, id, dirty: true });
     // Without its own headers the new section inherits the ones before it.
     setPart(state, tr, ["sections", followingId], { ...following, type, headers: {}, footers: {}, pageNumbers: undefined, dirty: true });
@@ -448,7 +448,8 @@ export function insertToc(options: TocOptions = {}): Command {
         ],
       }, content);
     });
-    const kept = existing?.node.firstChild;
+    const isLoose = existing !== null && state.doc.nodeAt(existing.pos)?.type.name !== "sdtBlock";
+    const kept = isLoose ? null : existing?.node.firstChild;
     const isHeading = kept && resolverOf(state).sheet.styles[kept.attrs.styleId]?.name.toLowerCase() === "toc heading";
     const heading = title
       ? schema.nodes.paragraph.create({ styleId: ensureStyle(state, tr, "TOCHeading") }, schema.text(title))
@@ -458,8 +459,7 @@ export function insertToc(options: TocOptions = {}): Command {
       heading ? [heading, ...entries] : entries,
     );
     if (existing) {
-      const at = tr.mapping.map(existing.pos);
-      tr.replaceWith(at, at + existing.node.nodeSize, toc);
+      tr.replaceWith(tr.mapping.map(existing.pos), tr.mapping.map(existing.end, -1), toc);
     } else {
       const at = tr.mapping.map(paragraph!.pos, -1);
       tr.insert(at, toc);
@@ -469,14 +469,55 @@ export function insertToc(options: TocOptions = {}): Command {
   };
 }
 
-export function findToc(doc: PmNode): { node: PmNode; pos: number } | null {
+/**
+ * The table of contents. Outside a content control it is a field across paragraphs, given
+ * here as if it were in one: `pos` and `end` are around what it takes up in the document.
+ */
+export function findToc(doc: PmNode): { node: PmNode; pos: number; end: number } | null {
   let pos = 0;
   for (let index = 0; index < doc.childCount; index += 1) {
     const node = doc.child(index);
-    if (node.type.name === "sdtBlock" && node.attrs.kind === "toc") return { node, pos };
+    if (node.type.name === "sdtBlock" && node.attrs.kind === "toc") return { node, pos, end: pos + node.nodeSize };
+    const instr = node.isTextblock ? tocInstruction(node) : null;
+    const last = instr ? fieldEnd(doc, index) : -1;
+    if (last >= 0) {
+      const paragraphs = Array.from({ length: last - index + 1 }, (_, offset) => doc.child(index + offset));
+      return {
+        node: doc.type.schema.nodes.sdtBlock.create({ kind: "toc", instr }, paragraphs), pos,
+        end: pos + paragraphs.reduce((sum, paragraph) => sum + paragraph.nodeSize, 0),
+      };
+    }
     pos += node.nodeSize;
   }
   return null;
+}
+
+const edgeOf = (node: PmNode) => (node.type.name === "rawInline" && /^field(?:Start|End)$/.test(node.attrs.label) ? (node.attrs.label as string) : null);
+
+/** The instruction of a table of contents that starts with the paragraph. `\\c` is for tables of figures. */
+function tocInstruction(paragraph: PmNode): string | null {
+  const first = paragraph.firstChild;
+  if (!first || edgeOf(first) !== "fieldStart") return null;
+  const instr = [...String(first.attrs.xml).matchAll(/<w:instrText\b[^>]*>([^<]*)</g)].map((match) => match[1]).join("").replace(/&quot;/g, '"').trim();
+  return /^TOC(?:\s|$)/i.test(instr) && !/\\c\b/i.test(instr) ? instr : null;
+}
+
+/** Index of the paragraph where the field that starts the one at `index` ends, or -1 when it cannot be replaced whole. */
+function fieldEnd(doc: PmNode, index: number): number {
+  let depth = 0;
+  for (let at = index; at < doc.childCount; at += 1) {
+    const node = doc.child(at);
+    if (!node.isTextblock || (at > index && node.attrs.sectionId)) return -1;
+    let after: PmNode[] | null = null;
+    node.forEach((child) => {
+      if (after) after.push(child);
+      const edge = edgeOf(child);
+      if (edge) depth += edge === "fieldStart" ? 1 : -1;
+      if (depth === 0 && !after) after = [];
+    });
+    if (after) return (after as PmNode[]).some((child) => child.textContent.trim() || child.type.name === "image") || node.attrs.sectionId ? -1 : at;
+  }
+  return -1;
 }
 
 /** Rewrites the numbers of the captions with a label in document order. */

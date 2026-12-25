@@ -380,6 +380,18 @@ describe("locked rows and cells", () => {
     }
   });
 
+  it("deleting them is refused with changes tracked too", () => {
+    for (const [attrs, at, allowed] of [
+      [{ 2: { lock: "sdtLocked" } }, "a2", false], [{ b2: { lock: "sdtLocked" } }, "a2", false], [{ b2: { lock: "sdtLocked" } }, "a1", true],
+    ] as const) {
+      const h = grid(attrs);
+      h.run(setTrackChanges(true));
+      h.cursor(at).run(deleteRow);
+      expect(h.table.children.some((row) => row.attrs.change?.deletion)).toBe(allowed);
+      expect(h.table.childCount).toBe(3);
+    }
+  });
+
   it("sdtLocked cells and rows cannot be deleted with their row, column or table", () => {
     check(() => grid({ b2: { lock: "sdtLocked" } }), [
       ["row", deleteRow, "a2", false], ["column", deleteColumn, "b1", false], ["table", deleteTable, "a1", false],

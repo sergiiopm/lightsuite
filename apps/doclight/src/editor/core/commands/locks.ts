@@ -114,7 +114,11 @@ export function lockTest(doc: PmNode): (from: number, to: number) => boolean {
     (control.whole && from <= control.start && to >= control.end));
 }
 
-const isMarkedDeleted = (doc: PmNode, pos: number) => Boolean(doc.nodeAt(pos)?.marks.some((mark) => mark.type.name === "deletion"));
+function isMarkedDeleted(doc: PmNode, pos: number): boolean {
+  const node = doc.nodeAt(pos);
+  const row = node?.type.name === "tableRow" ? node : node?.type.name === "tableCell" ? doc.resolve(pos).parent : null;
+  return Boolean(row ? row.attrs.change?.deletion : node?.marks.some((mark) => mark.type.name === "deletion"));
+}
 
 /** Changing the attributes of a row or cell replaces its edges, so only a step that takes all of it deletes it. */
 function isDeletedWhole(tr: Transaction, { start, end }: LockedControl): boolean {
@@ -163,7 +167,7 @@ export function respectsLocks(tr: Transaction): boolean {
   if (!old.length) return true;
   const now = lockedBetween(doc, first, doc.childCount - same);
   const isGone = (pos: number, control: LockedControl) =>
-    !control.xml.startsWith("table") && !isMarkedDeleted(before, control.start) && isMarkedDeleted(doc, pos);
+    !isMarkedDeleted(before, control.start) && isMarkedDeleted(doc, pos);
   const take = (control: LockedControl) => now.splice(now.indexOf(control), 1);
   // Those still in their place first, so that one like them cannot stand for one that was deleted.
   const missing = old.filter((control) => {
@@ -182,7 +186,7 @@ export function respectsLocks(tr: Transaction): boolean {
     }
     let survives: boolean;
     if (control.xml.startsWith("table")) {
-      survives = !isDeletedWhole(tr, control);
+      survives = !isDeletedWhole(tr, control) && !isGone(tr.mapping.map(control.start, 1), control);
     } else {
       const start = tr.mapping.mapResult(control.start, 1);
       const end = tr.mapping.mapResult(control.end, -1);

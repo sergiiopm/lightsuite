@@ -8,6 +8,7 @@ import {
 import type { Border, CellMargins, TableBorders, TableRegion } from "@/model/document";
 import { partsAfter } from "../parts";
 import type { TableAttrs, TableCellAttrs, TableRowAttrs } from "../schema/shapes";
+import { DELETED_ROWS, type DeletedRows } from "../track/rewrite";
 import { BREAKS_LOCK, lockOfCell, sharedControls, unlessLocked } from "./locks";
 import { cursorNear, currentParagraph, ensureStyle, setAttrs } from "./util";
 import { twipsToPx } from "../units";
@@ -189,7 +190,10 @@ export function applyWidths(tr: Transaction, tablePos: number, widths: number[])
 export const deleteRow: Command = unlessLocked((state, dispatch) => {
   if (!isInTable(state)) return false;
   const rect = selectedRect(state);
-  return rect.top === 0 && rect.bottom === rect.map.height ? deleteTable(state, dispatch) : pmDeleteRow(state, dispatch);
+  return rect.top === 0 && rect.bottom === rect.map.height ? deleteTable(state, dispatch) : pmDeleteRow(state, dispatch && ((tr) => {
+    const { tableStart, top, bottom } = rect;
+    dispatch(tr.setMeta(DELETED_ROWS, { tableStart, top, bottom } satisfies DeletedRows));
+  }));
 });
 
 export const deleteColumn: Command = unlessLocked((state, dispatch) => {
@@ -238,6 +242,16 @@ export const splitCell: Command = unlessLocked((state, dispatch) => {
   const rect = selectedRect(state);
   return pmSplit(state, dispatch && ((tr) => {
     applyWidths(tr, rect.tableStart - 1, columnWidths(rect.table));
+    // The new cells are written like the one they come from.
+    const origin = rect.table.nodeAt(rect.map.map[rect.top * rect.map.width + rect.left])!.firstChild;
+    const table = tr.doc.nodeAt(rect.tableStart - 1)!;
+    const cells = TableMap.get(table).cellsInRect(rect).slice(1);
+    for (const pos of origin?.type.name === "paragraph" ? cells : []) {
+      const paragraph = table.nodeAt(pos)!.firstChild!;
+      if (table.nodeAt(pos)!.childCount === 1 && paragraph.content.size === 0) {
+        setAttrs(tr, rect.tableStart + pos + 1, { ...origin!.attrs, sectionId: null, change: null });
+      }
+    }
     dispatch(hasLocks(rect) ? tr.setMeta(BREAKS_LOCK, true) : tr);
   }));
 });

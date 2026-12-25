@@ -1,5 +1,6 @@
 /** Parts of a new document, with the style ids and names Word uses. */
 import type { Border, DocumentParts, Numbering, NumberingLevel, Style, StyleSheet } from "@/model/document";
+import { NO_NUMBERING } from "../props";
 
 const headings: [size: number, color: string, before: number, extra?: Style["run"]][] = [
   [32, "2F5496", 240], [26, "2F5496", 40], [24, "1F3763", 40], [22, "2F5496", 40, { italic: true }], [22, "2F5496", 40],
@@ -58,7 +59,8 @@ export const BUILT_IN_STYLES: Record<string, Style> = Object.fromEntries(
     },
     {
       id: "TOCHeading", name: "TOC Heading", type: "paragraph", basedOn: "Heading1", next: "Normal",
-      paragraph: { outlineLevel: 9 },
+      // Not numbered, even when the headings are.
+      paragraph: { outlineLevel: 9, numbering: { numId: NO_NUMBERING, level: 0 } },
     },
     ...Array.from({ length: 9 }, (_, index): Style => ({
       id: `TOC${index + 1}`, name: `toc ${index + 1}`, type: "paragraph", basedOn: "Normal", next: "Normal",

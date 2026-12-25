@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  acceptAllChanges, acceptChange, addColumn, addComment, addRow, backspace, blocksToText, deleteForward, deleteRow, enter, getChanges,
+  acceptAllChanges, acceptAtSelection, acceptChange, addColumn, addComment, addRow, backspace, blocksToText, deleteForward, deleteRow, enter, getChanges,
   getDocumentCounts, goToChange, mergeCells, rejectAllChanges, rejectChange, setParagraph, setParagraphStyle, setRun,
-  setTrackChanges, toggleList, toggleRun,
+  insertSectionBreak, setTrackChanges, toggleList, toggleRun,
 } from "@/editor/core";
 import type { NodeJson } from "@/model/document";
 import { Harness, doc, p, t, table } from "./helpers";
@@ -231,6 +231,116 @@ describe("review", () => {
     const editor = reviewed();
     expect(getDocumentCounts(editor.state).words).toBe(3);
     expect(blocksToText(editor.state.doc.toJSON().content, editor.parts)).toBe("alpha B gamma");
+  });
+});
+
+describe("tables with merged cells", () => {
+  const merged = () => table([
+    ["a1", { type: "tableCell", attrs: { rowspan: 3 }, content: [p("tall")] }, "a3"], ["b1", "b3"], ["c1", "c3"], ["d1", "d2", "d3"],
+  ]);
+  const spans = (editor: Harness) => editor.table.children.map((row) => row.children.map((cell) => cell.attrs.rowspan as number));
+
+  it("rejects a new row and gives the merged cell its height back", () => {
+    const editor = tracked(merged());
+    const before = editor.state.doc;
+    editor.cursor("b1").run(addRow("after"));
+    expect(spans(editor)[0]).toEqual([1, 4, 1]);
+    editor.undoable(() => editor.run(rejectAllChanges));
+    expect(editor.state.doc.toJSON()).toEqual(before.toJSON());
+  });
+
+  it("tracks deleting a row the merged cell goes through", () => {
+    const editor = tracked(merged());
+    const before = editor.state.doc;
+    editor.cursor("b1").undoable(() => editor.run(deleteRow));
+    expect(getChanges(editor.state)[0]).toMatchObject({ kind: "deletion", target: "row" });
+    expect(spans(editor)[0]).toEqual([1, 3, 1]);
+    const other = new Harness(editor.state.doc.toJSON(), editor.parts);
+    other.run(rejectAllChanges);
+    expect(other.state.doc.toJSON()).toEqual(before.toJSON());
+    editor.run(acceptAllChanges);
+    expect(editor.texts).toEqual(["a1", "tall", "a3", "c1", "c3", "d1", "d2", "d3"]);
+    expect(spans(editor)[0]).toEqual([1, 2, 1]);
+  });
+
+  it("takes away the author's new rows and marks the others", () => {
+    const editor = tracked(merged());
+    editor.cursor("b1").run(addRow("after"));
+    editor.selectCells([1, 0], [2, 0]).run(deleteRow);
+    expect(editor.table.childCount).toBe(4);
+    expect(spans(editor)[0]).toEqual([1, 3, 1]);
+    expect(editor.table.children.map((row) => Boolean(row.attrs.change?.deletion))).toEqual([false, true, false, false]);
+  });
+});
+
+describe("changes made in Word", () => {
+  const info = 'w:id="7" w:author="Luc&#237;a &amp; Co" w:date="2026-01-16T09:00:00Z"';
+  const record = (name: string, before: string, id = "7") =>
+    `<w:${name}Change ${info.replace("7", id)}><w:${name}>${before}</w:${name}></w:${name}Change>`;
+  const cell = (id: string) => ({
+    type: "tableCell", content: [p("x")],
+    attrs: { width: 2000, shading: "FF0000", rawTcPr: `<w:noWrap/>${record("tcPr", '<w:tcW w:w="4536" w:type="dxa"/><w:vAlign w:val="center"/>', id)}` },
+  });
+  const formatted = () => tracked({
+    type: "table",
+    attrs: {
+      styleId: "TableGrid", width: { type: "dxa", value: 9072 }, align: "center",
+      rawTblPr: record("tblPr", '<w:tblStyle w:val="TableNormal"/><w:tblW w:w="0" w:type="auto"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>'),
+    },
+    content: [{ type: "tableRow", attrs: { header: true, rawTrPr: record("trPr", '<w:trHeight w:val="400" w:hRule="exact"/>', "8") }, content: [cell("9"), cell("10")] }],
+  }, p("end"));
+
+  it("lists the properties of a table as one change and accepts them", () => {
+    const editor = formatted();
+    expect(getChanges(editor.state)).toMatchObject([{ kind: "format", target: "table", id: "table7", date: "2026-01-16T09:00:00Z" }]);
+    editor.undoable(() => editor.run(acceptChange("table7")));
+    expect(getChanges(editor.state)).toEqual([]);
+    expect(editor.table.attrs).toMatchObject({ styleId: "TableGrid", align: "center", rawTblPr: null });
+    expect(editor.table.child(0).child(1).attrs).toMatchObject({ width: 2000, shading: "FF0000", rawTcPr: "<w:noWrap/>" });
+  });
+
+  it("rejecting them gives the old properties back", () => {
+    const editor = formatted();
+    editor.undoable(() => editor.run(rejectAllChanges));
+    expect(editor.table.attrs).toMatchObject({
+      styleId: "TableNormal", align: null, width: { type: "auto", value: 0 }, look: ["firstRow", "firstCol", "band1Horz", "band2Horz"],
+    });
+    expect(editor.table.child(0).attrs).toMatchObject({ header: null, height: { value: 400, rule: "exact" } });
+    expect(editor.table.child(0).child(0).attrs).toMatchObject({ width: 4536, shading: null, vAlign: "center" });
+    expect(getChanges(editor.state)).toEqual([]);
+  });
+
+  it("keeps a pending format change when the paragraph is split", () => {
+    const format = { id: "3", author: "Luis", before: { align: "center" } };
+    for (const command of [enter, insertSectionBreak()]) {
+      for (const on of [true, false]) {
+        const editor = tracked(p("onetwo", { change: { format, deletion: { id: "4", author: "Luis" } } }));
+        editor.run(setTrackChanges(on));
+        editor.cursor("two").run(command);
+        expect(shown(editor)).toEqual([on && command === enter ? "one+¶~" : expect.stringMatching(/^one(\+¶)?~$/), "two-¶~"]);
+      }
+    }
+  });
+
+  it("a join keeps the format of the second paragraph", () => {
+    const editor = tracked(p("one", { align: "center" }), p("two", { styleId: "Quote" }));
+    editor.cursor("two").run(backspace, acceptAllChanges);
+    expect(editor.paragraph(0).attrs).toMatchObject({ align: null, styleId: "Quote" });
+  });
+
+  it("the ends of a move go with it", () => {
+    const marker = (name: string, id: string): NodeJson => ({ type: "rawInline", attrs: { label: "marker", text: "", xml: `<w:${name} w:id="${id}"/>` } });
+    const by = (type: string) => [{ type, attrs: { id: "1", author: "Luis" } }];
+    const content = [
+      p([marker("moveFromRangeStart", "1"), t("moved", {}, by("deletion")), marker("moveFromRangeEnd", "1"), t(" a")]),
+      p([marker("moveToRangeStart", "4"), t("moved", {}, by("insertion")), marker("moveToRangeEnd", "4"), t(" b")]),
+    ];
+    const editor = tracked(...content);
+    editor.run(acceptAllChanges);
+    expect(editor.state.doc.children.map((node) => node.childCount)).toEqual([1, 1]);
+    const half = tracked(...content);
+    half.select("moved").run(acceptAtSelection);
+    expect(half.state.doc.children.map((node) => node.childCount)).toEqual([1, 4]);
   });
 });
 

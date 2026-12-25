@@ -102,6 +102,8 @@ export class StyleResolver {
         paragraph = mergeParagraph(paragraph, this.level(style.paragraph?.numbering)?.paragraph);
         paragraph = mergeParagraph(paragraph, style.paragraph);
         plain = mergeParagraph(plain, style.paragraph);
+        // A style that takes the list off takes its indents too.
+        if (style.paragraph?.numbering && !isNumbered(style.paragraph.numbering)) paragraph = plain;
       }
       result = { run, paragraph, paragraphWithoutList: plain };
       this.resolved.set(key, result);

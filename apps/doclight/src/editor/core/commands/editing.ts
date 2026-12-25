@@ -10,7 +10,7 @@ import { acrossMarkers, clearSelection, enterInControl, pastMarkers, stopAtContr
 import { changeListLevel, removeList } from "./lists";
 import { addRow } from "./tables";
 import {
-  CLEARED_PARAGRAPH, activeMarks, currentParagraph, cursorNear, insertInline, resolverOf, selectedParagraphs, setAttrs, withoutContentMarks,
+  CLEARED_PARAGRAPH, activeMarks, currentParagraph, cursorNear, formatOnly, insertInline, resolverOf, selectedParagraphs, setAttrs, withoutContentMarks, withoutFormat,
 } from "./util";
 import { marksToRunProps } from "../props";
 
@@ -48,13 +48,13 @@ export const splitParagraph: Command = (state, dispatch) => {
   const next = atEnd ? sheet.styles[attrs.styleId ?? sheet.defaultParagraphStyle]?.next : undefined;
   const styleId = attrs.styleId ?? sheet.defaultParagraphStyle;
   const following: Record<string, unknown> = next && next !== styleId && sheet.styles[next]
-    ? { ...attrs, ...CLEARED_PARAGRAPH, rawPPr: null, markRun: null, styleId: next === sheet.defaultParagraphStyle ? null : next }
+    ? { ...attrs, ...CLEARED_PARAGRAPH, rawPPr: null, markRun: null, change: withoutFormat(attrs.change), styleId: next === sheet.defaultParagraphStyle ? null : next }
     : { ...attrs, pageBreakBefore: $pos.parentOffset === 0 ? attrs.pageBreakBefore : null };
   const first = $pos.before();
   tr.split($pos.pos, 1, [{ type: $pos.parent.type, attrs: following }]);
-  // The section end and the tracked state belong to the original mark, which is now the second one.
+  // The section end and the tracked state belong to the original mark, which is now the second one. A change of format is of both.
   const run = marksToRunProps(marks);
-  setAttrs(tr, first, { sectionId: null, change: null, ...(Object.keys(run).length && { markRun: run }) });
+  setAttrs(tr, first, { sectionId: null, change: formatOnly(attrs.change), ...(Object.keys(run).length && { markRun: run }) });
   if (following.styleId === attrs.styleId) tr.setStoredMarks(marks);
   dispatch(tr.scrollIntoView());
   return true;

@@ -7,11 +7,15 @@
 import { ChangeSet, type Change } from "@tiptap/pm/changeset";
 import type { Mark, Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { TableMap, removeRow } from "@tiptap/pm/tables";
 import type { ChangeInfo, ParagraphChange, RunProps } from "@/model/document";
 import { PartStep, getParts } from "../parts";
 import { FORMAT_MARKS, PARAGRAPH_KEYS, attrsToParagraphProps, charStyleOf, marksToRunProps } from "../props";
 
 export const SKIP_TRACKING = "skipTracking";
+/** Meta with the rows a command deletes: merged cells across them change too, so the document alone does not show it. */
+export const DELETED_ROWS = "deletedRows";
+export interface DeletedRows { tableStart: number; top: number; bottom: number }
 export const TRACK_MARKS = ["insertion", "deletion", "formatChange"];
 const isTrackMark = (mark: Mark) => TRACK_MARKS.includes(mark.type.name);
 
@@ -78,6 +82,11 @@ class Rewriter {
 
   run(): Transaction {
     for (const step of this.tr.steps) if (step instanceof PartStep) this.out.step(step);
+    const rows = this.tr.getMeta(DELETED_ROWS) as DeletedRows | undefined;
+    if (rows) {
+      this.deleteRows(rows);
+      return this.finish();
+    }
     // Right to left, so positions before the change being made stay as they were.
     for (const change of [...this.changes].reverse()) this.replace(change);
     if (!this.uneven) this.syncFormatting();
@@ -148,6 +157,21 @@ class Rewriter {
     for (const pos of joins.reverse()) this.joinNext(map(pos, 1));
   }
 
+  /** Marks the rows as deleted. Those this author had just inserted go away. */
+  private deleteRows({ tableStart, top, bottom }: DeletedRows) {
+    const { out } = this;
+    for (let index = bottom - 1; index >= top; index -= 1) {
+      const table = out.doc.resolve(tableStart).parent;
+      let pos = tableStart;
+      for (let row = 0; row < index; row += 1) pos += table.child(row).nodeSize;
+      const row = table.child(index);
+      if (!this.isOwn(row.attrs.change?.insertion)) this.delete(pos, pos + row.nodeSize);
+      else if (table.childCount > 1) removeRow(out, { map: TableMap.get(table), table, tableStart, top, bottom, left: 0, right: 0 }, index);
+      else throw new Untrackable();
+    }
+    out.setSelection(TextSelection.near(out.doc.resolve(out.mapping.map(this.state.selection.from))));
+  }
+
   private rowCovered(cellPos: number, from: number, to: number): boolean {
     const $cell = this.out.doc.resolve(cellPos);
     return $cell.before() >= from && $cell.after() <= to;
@@ -192,7 +216,9 @@ class Rewriter {
       if (node.isInline) return false;
       const end = pos + node.nodeSize;
       if (node.isTextblock) {
-        if (end > from && end <= to) nodes.push({ pos, change: { insertion: this.insertion } });
+        // The first half of a paragraph split in two keeps its pending format change.
+        const format = (node.attrs.change as ParagraphChange | null)?.format;
+        if (end > from && end <= to) nodes.push({ pos, change: { ...(format && { format }), insertion: this.insertion } });
       } else if (node.type.name === "tableRow" && pos >= from && end <= to) {
         nodes.push({ pos, change: { insertion: this.insertion } });
       } else if (node.type.name === "tableCell" && pos >= from && end <= to && !(this.rowCovered(pos, from, to))) {
