@@ -96,7 +96,7 @@ impl Bitmap {
         let mut encoder = png::Encoder::new(&mut out, self.width as u32, self.height as u32);
         encoder.set_color(png::ColorType::Rgb);
         encoder.set_compression(png::Compression::Fast);
-        let rgb: Vec<u8> = self.pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        let rgb: Vec<u8> = self.pixels.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
         let failed = |e: png::EncodingError| Error::Engine(e.to_string());
         encoder.write_header().map_err(failed)?.write_image_data(&rgb).map_err(failed)?;
         Ok(out)

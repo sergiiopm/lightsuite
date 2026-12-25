@@ -18,7 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for number in pages.split(',') {
         let page = pdf.pages().get(number.parse::<usize>()?).ok_or("no such page")?;
         let start = Instant::now();
-        let settings = PixmapSettings { x_scale: scale, y_scale: scale, bg_color: WHITE, ..Default::default() };
+        let settings = PixmapSettings { x_scale: scale, y_scale: scale, bg_color: WHITE };
         let picture = render(page, &RenderCache::new(), &InterpreterSettings::default(), &RenderSettings::default(), &settings);
         println!("{number}\t{:.1}", start.elapsed().as_secs_f64() * 1000.0);
         std::fs::write(format!("{folder}/{number}.png"), picture.into_png()?)?;

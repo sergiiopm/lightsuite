@@ -1,7 +1,7 @@
 //! Changes that are appended as an incremental update: turn a page, fill in a form, highlight,
 //! comment and draw a signature. The original bytes stay at the start of the file, untouched.
 
-use crate::object::{array, claims, dict, inherited, is_name, key, one, open, root, sub, text, text_string, unclaim, Append};
+use crate::object::{array, claims, dict, inherited, is_name, key, one, open, root, sub, text, text_string, unclaim, Append, Right};
 use crate::pdfium::Rect;
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
@@ -40,8 +40,9 @@ pub fn signed(doc: &Document) -> Signed {
 
 impl Editing {
     /// `needs` is the least level of a certified file that allows the change.
-    fn start(bytes: &[u8], password: Option<&str>, needs: i64) -> Result<Self> {
+    fn start(bytes: &[u8], password: Option<&str>, right: Right, needs: i64) -> Result<Self> {
         let doc = open(bytes, password)?;
+        doc.allows(right)?;
         let mut lost = Vec::new();
         match signed(&doc) {
             Signed::Certified(level) if level < needs => {
@@ -55,13 +56,9 @@ impl Editing {
             _ => {}
         }
         let pages = doc.get_pages().into_values().collect();
-        let protected = doc.encryption_state.is_some();
         let file = Append::new(bytes, doc)?;
         if file.rewrites() {
             lost.push("the damaged file as it was: it is written again whole, repaired".into());
-            if protected {
-                lost.push("password protection: put it again".into());
-            }
         }
         Ok(Editing { file, pages, lost })
     }
@@ -136,7 +133,7 @@ pub fn turn(bytes: &[u8], password: Option<&str>, pages: &[usize], degrees: i64)
     if degrees % 360 == 0 || pages.is_empty() {
         return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
     }
-    let mut edit = Editing::start(bytes, password, 4)?;
+    let mut edit = Editing::start(bytes, password, Right::Pages, 4)?;
     for &page in pages {
         let id = edit.page(page)?;
         let now = inherited(edit.file.before(), id, b"Rotate").and_then(|r| r.as_i64().ok()).unwrap_or(0);
@@ -282,7 +279,7 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
     if values.is_empty() {
         return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
     }
-    let mut edit = Editing::start(bytes, password, 2)?;
+    let mut edit = Editing::start(bytes, password, Right::Fill, 2)?;
     let known: HashMap<String, Field> = fields(edit.file.before()).into_iter().map(|f| (f.name.clone(), f)).collect();
     let calculated = known.values().filter(|f| f.calculated).count();
     if calculated > 0 {
@@ -579,7 +576,7 @@ pub fn highlight(
     if marks.iter().all(|m| m.1.is_empty()) {
         return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
     }
-    let mut edit = Editing::start(bytes, password, 3)?;
+    let mut edit = Editing::start(bytes, password, Right::Note, 3)?;
     for (page, rects) in marks.iter().filter(|m| !m.1.is_empty()) {
         let page = edit.page(*page)?;
         let area = bounds(rects.iter().flat_map(|r| [(r[0], r[1]), (r[2], r[3])]), 0.0);
@@ -609,7 +606,7 @@ pub fn ink(bytes: &[u8], password: Option<&str>, page: usize, strokes: &[Vec<(f6
     if strokes.is_empty() {
         return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
     }
-    let mut edit = Editing::start(bytes, password, 3)?;
+    let mut edit = Editing::start(bytes, password, Right::Note, 3)?;
     let page = edit.page(page)?;
     let area = bounds(strokes.iter().flat_map(|s| s.iter().copied()), width);
     let mut content = format!("0 0 0.35 RG {width} w 1 J 1 j\n");

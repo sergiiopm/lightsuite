@@ -2,7 +2,10 @@
 //! more others. Pages are the easy part. Bookmarks, links, form fields, tags, layers, attachments
 //! and page labels live outside the pages, and each has to follow the ones that stay.
 
-use crate::object::{array, claims, dict, dict_mut, get, inherited, is_name, key, label_tree, name_tree, root, sub, text, tree, write};
+use crate::object::{
+    array, claims, dict, dict_mut, drop_claims, get, inherited, is_name, key, label_tree, name_tree, root, sub, text, tree, write, File,
+    Right,
+};
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -56,15 +59,20 @@ impl Report {
     }
 }
 
-pub fn compose(sources: Vec<Document>, picks: &[Pick]) -> Result<Outcome> {
+/// The result has the protection of the first file, the one that is being worked on. The content of the others loses
+/// theirs, so whoever cannot take it off cannot add them.
+pub fn compose(sources: Vec<File>, picks: &[Pick]) -> Result<Outcome> {
     if picks.is_empty() {
         return Err(Error::Refused("a file needs at least one page".into()));
+    }
+    for (index, file) in sources.iter().enumerate() {
+        file.allows(if index == 0 { Right::Pages } else { Right::All })?;
     }
     let many = sources.len() > 1;
     let mut report = Report { lost: Vec::new(), many };
     let mut parts = Vec::new();
     let mut offset = 0;
-    for (index, doc) in sources.into_iter().enumerate() {
+    for (index, File { doc, .. }) in sources.into_iter().enumerate() {
         let picked: BTreeSet<usize> = picks.iter().filter(|p| p.source == index).map(|p| p.page).collect();
         let next = offset + doc.max_id;
         parts.push(prepare(doc, offset, &picked, index, &mut report)?);
@@ -94,7 +102,12 @@ pub fn compose(sources: Vec<Document>, picks: &[Pick]) -> Result<Outcome> {
         None => drop(node.remove(b"PageLabels")),
     }
     if many {
-        drop_claims(&mut doc, &mut report);
+        let claimed = claims(&doc);
+        if !claimed.is_empty() {
+            drop_claims(&mut doc, "pdfaid");
+            drop_claims(&mut doc, "pdfuaid");
+            report.lost.push(format!("the claim to be {}: a joined file has to be converted again", claimed.join(" and ")));
+        }
     }
     crate::object::branch_trees(&mut doc);
     doc.prune_objects();
@@ -126,8 +139,8 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         doc.trailer.iter_mut().for_each(|(_, o)| shift(o, offset));
         doc.max_id += offset;
     }
-    if doc.encryption_state.is_some() {
-        report.add(index, "password protection: the result has none");
+    if index > 0 && doc.encryption_state.take().is_some() {
+        report.add(index, "password protection: the result has that of the first file, if it had one");
     }
     let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
     let kept: HashSet<ObjectId> = picked.iter().filter_map(|&p| pages.get(p).copied()).collect();
@@ -975,19 +988,4 @@ fn write_bookmarks(doc: &mut Document, catalog: ObjectId, marks: Vec<Bookmark>) 
         ])
         .into(),
     );
-}
-
-/// A joined file has not been checked against PDF/A or PDF/UA, so it stops saying that it conforms.
-fn drop_claims(doc: &mut Document, report: &mut Report) {
-    let claimed = claims(doc);
-    let Some(id) = doc.catalog().ok().and_then(|c| c.get(b"Metadata").ok()?.as_reference().ok()) else { return };
-    let Some(Object::Stream(stream)) = doc.objects.get_mut(&id) else { return };
-    let Ok(xmp) = stream.get_plain_content_with_limit(16 << 20) else { return };
-    if claimed.is_empty() {
-        return;
-    }
-    let xmp = crate::object::unclaim(&xmp, "pdfaid");
-    let xmp = crate::object::unclaim(&xmp, "pdfuaid");
-    stream.set_plain_content(xmp);
-    report.lost.push(format!("the claim to be {}: a joined file has to be converted again", claimed.join(" and ")));
 }

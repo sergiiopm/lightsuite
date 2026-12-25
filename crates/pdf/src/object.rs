@@ -1,10 +1,82 @@
 //! Opening and saving on `lopdf`, and the small helpers the operations share.
 
 use crate::{limits, Error, Result};
-use lopdf::{dictionary, Dictionary, Document, IncrementalDocument, LoadOptions, Object, ObjectId, SaveOptions};
+use lopdf::encryption::encrypt_object;
+use lopdf::{
+    dictionary, Dictionary, Document, EncryptionState, IncrementalDocument, LoadOptions, Object, ObjectId, ObjectStream, Permissions,
+    SaveOptions, Writer,
+};
 use std::collections::{BTreeMap, HashSet};
+use std::ops::Deref;
 
-pub fn open(bytes: &[u8], password: Option<&str>) -> Result<Document> {
+/// An open file, and whether the password that opened it is the one that gives every right.
+#[derive(Clone)]
+pub struct File {
+    pub doc: Document,
+    owner: bool,
+}
+
+impl Deref for File {
+    type Target = Document;
+
+    fn deref(&self) -> &Document {
+        &self.doc
+    }
+}
+
+/// What an operation does to a file, for the limits that whoever protected it may have set.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Right {
+    Fill,
+    Note,
+    /// Turn, add, take out and order pages.
+    Pages,
+    /// Change what the pages show, as reducing does.
+    Content,
+    /// Take the content to a file without the limits, or change the password.
+    All,
+}
+
+impl File {
+    /// A file can open and still forbid that it is changed. Nothing in the format prevents the change, so every operation
+    /// asks here first. There is no way around it but the password.
+    pub fn allows(&self, right: Right) -> Result<()> {
+        let Some(state) = self.doc.encryption_state.as_ref().filter(|_| !self.owner) else { return Ok(()) };
+        let has = |p| state.permissions().contains(p);
+        // The oldest protection has four limits only. The rest came later.
+        let newer = |p| state.revision() > 2 && has(p);
+        let (fine, what) = match right {
+            Right::Fill => (has(Permissions::ANNOTABLE) || newer(Permissions::FILLABLE), "filling it in"),
+            Right::Note => (has(Permissions::ANNOTABLE), "adding notes"),
+            Right::Pages => (has(Permissions::MODIFIABLE) || newer(Permissions::ASSEMBLABLE), "changing its pages"),
+            Right::Content => (has(Permissions::MODIFIABLE), "changing its content"),
+            Right::All => (unlimited(state), "taking its limits off"),
+        };
+        if fine {
+            Ok(())
+        } else {
+            Err(Error::Limits(what))
+        }
+    }
+}
+
+fn unlimited(state: &EncryptionState) -> bool {
+    let all = Permissions::PRINTABLE | Permissions::MODIFIABLE | Permissions::COPYABLE | Permissions::ANNOTABLE;
+    state.permissions().contains(all) && (state.revision() <= 2 || state.permissions().contains(Permissions::PRINTABLE_IN_HIGH_QUALITY))
+}
+
+/// Whether `password` is the one of permissions. lopdf forgets which of the two opened the file, and a file that opens
+/// without a password never asks, so it is checked again against the values of the file.
+fn is_owner(doc: &Document, state: &EncryptionState, password: &str) -> bool {
+    let Ok(values) = state.encode() else { return false };
+    let mut probe = Document::new();
+    let id = probe.add_object(values);
+    probe.trailer.set("Encrypt", id);
+    probe.trailer.set("ID", key(doc, &doc.trailer, b"ID").clone());
+    probe.authenticate_owner_password(password).is_ok()
+}
+
+pub fn open(bytes: &[u8], password: Option<&str>) -> Result<File> {
     let load = |rebuild: bool| {
         let options = LoadOptions {
             password: password.map(str::to_owned),
@@ -40,7 +112,8 @@ pub fn open(bytes: &[u8], password: Option<&str>) -> Result<Document> {
     if pages > limits::PAGES {
         return Err(Error::Refused(format!("{pages} pages, more than the {} allowed", limits::PAGES)));
     }
-    Ok(doc)
+    let owner = doc.encryption_state.as_ref().is_none_or(|s| unlimited(s) || is_owner(&doc, s, password.unwrap_or("")));
+    Ok(File { doc, owner })
 }
 
 fn misses_objects(doc: &Document) -> bool {
@@ -124,7 +197,7 @@ pub fn inherited(doc: &Document, page: ObjectId, name: &[u8]) -> Option<Object> 
 /// Entries of a name tree or a number tree, whatever its depth.
 pub fn tree(doc: &Document, node: Option<&Dictionary>, leaf: &[u8]) -> Vec<(Object, Object)> {
     fn walk(doc: &Document, node: &Dictionary, leaf: &[u8], depth: usize, seen: &mut HashSet<ObjectId>, out: &mut Vec<(Object, Object)>) {
-        for pair in array(doc, node, leaf).chunks_exact(2) {
+        for pair in array(doc, node, leaf).as_chunks::<2>().0 {
             out.push((get(doc, &pair[0]).clone(), pair[1].clone()));
         }
         for kid in array(doc, node, b"Kids") {
@@ -281,13 +354,27 @@ pub fn unclaim(xmp: &[u8], standard: &str) -> Vec<u8> {
     xmp.into_bytes()
 }
 
-/// Writes the whole file again. Object streams make it smaller, but PDF/A-1 forbids them.
+/// Takes the claim to conform with `standard` off a file that is written again.
+pub fn drop_claims(doc: &mut Document, standard: &str) {
+    let id = doc.catalog().ok().and_then(|c| c.get(b"Metadata").ok()?.as_reference().ok());
+    if let Some(Object::Stream(stream)) = id.and_then(|id| doc.objects.get_mut(&id)) {
+        if let Ok(xmp) = stream.get_plain_content_with_limit(16 << 20) {
+            stream.set_plain_content(unclaim(&xmp, standard));
+        }
+    }
+}
+
+/// Writes the whole file again. Object streams make it smaller, but PDF/A-1 forbids them. A file that was protected
+/// stays so, with the same passwords and the same limits, unless its `encryption_state` was taken off before.
 pub fn write(doc: &mut Document) -> Result<Vec<u8>> {
     doc.trailer.remove(b"Prev");
     doc.trailer.remove(b"XRefStm");
     // Containers of the old file, which the writer leaves out but would still count.
     doc.objects.retain(|_, o| !matches!(o.type_name(), Ok(b"ObjStm" | b"XRef")));
     doc.max_id = doc.objects.keys().map(|id| id.0).max().unwrap_or(0);
+    if let Some(state) = doc.encryption_state.take() {
+        return write_protected(doc, &state);
+    }
     let modern = !claims(doc).iter().any(|c| c.starts_with("PDF/A-1"));
     let options = SaveOptions { use_object_streams: modern, use_xref_streams: modern, ..Default::default() };
     if !modern {
@@ -295,6 +382,91 @@ pub fn write(doc: &mut Document) -> Result<Vec<u8>> {
     }
     let mut out = Vec::new();
     doc.save_with_options(&mut out, options)?;
+    Ok(out)
+}
+
+/// lopdf writes the objects of a protected file one by one, which doubles files made of many small ones. Here they go
+/// in packs, as in a file without a password, and each pack is encrypted whole.
+fn write_protected(doc: &Document, state: &EncryptionState) -> Result<Vec<u8>> {
+    let damaged = |e: lopdf::encryption::DecryptionError| Error::Engine(format!("encrypting: {e}"));
+    let version = if doc.version.as_str() < "1.5" { "1.5" } else { doc.version.as_str() };
+    let mut out = format!("%PDF-{version}\n%\u{e9}\u{e9}\u{e9}\u{e9}\n").into_bytes();
+    // For each object: 1, where it is and its generation; or 2, its pack and its place in it.
+    let mut index: BTreeMap<u32, (u8, u32, u16)> = BTreeMap::new();
+    let mut put = |out: &mut Vec<u8>, id: ObjectId, object: &Object| -> Result<()> {
+        let at = u32::try_from(out.len()).map_err(|_| Error::Refused("the result is larger than 4 GB".into()))?;
+        index.insert(id.0, (1, at, id.1));
+        out.extend(format!("{} {} obj\n", id.0, id.1).bytes());
+        Writer::write_object(out, object)?;
+        out.extend(b"\nendobj\n");
+        Ok(())
+    };
+    let mut last = doc.max_id;
+    let mut next = || {
+        last += 1;
+        last
+    };
+    let small: Vec<ObjectId> =
+        doc.objects.iter().filter(|(&id, o)| ObjectStream::can_be_compressed(id, o, doc)).map(|(&id, _)| id).collect();
+    let mut packs = Vec::new();
+    for members in small.chunks(200) {
+        let mut stream = ObjectStream::builder().max_objects(members.len()).compression_level(9).build();
+        for id in members {
+            stream.add_object(*id, doc.objects[id].clone())?;
+        }
+        let (id, mut object) = (next(), Object::Stream(stream.to_stream_object()?));
+        encrypt_object(state, (id, 0), &mut object).map_err(damaged)?;
+        put(&mut out, (id, 0), &object)?;
+        packs.push((id, members));
+    }
+    let packed: HashSet<&ObjectId> = small.iter().collect();
+    for (id, object) in doc.objects.iter().filter(|(id, _)| !packed.contains(id)) {
+        let mut object = object.clone();
+        encrypt_object(state, *id, &mut object).map_err(damaged)?;
+        put(&mut out, *id, &object)?;
+    }
+    // The values that check a password are the only thing never encrypted, with the index.
+    let lock = (next(), 0);
+    put(&mut out, lock, &Object::Dictionary(state.encode().map_err(damaged)?))?;
+    for (pack, members) in packs {
+        for (place, id) in members.iter().enumerate() {
+            index.insert(id.0, (2, pack, place as u16));
+        }
+    }
+
+    let (id, start) = (next(), out.len());
+    index.insert(id, (1, start as u32, 0));
+    let mut ranges: Vec<Object> = Vec::new();
+    let mut content = Vec::with_capacity(index.len() * 7);
+    let mut run = (0u32, 0i64);
+    for (&id, &(kind, at, place)) in &index {
+        if run.1 > 0 && id != run.0 + run.1 as u32 {
+            ranges.extend([i64::from(run.0).into(), run.1.into()]);
+            run.1 = 0;
+        }
+        if run.1 == 0 {
+            run.0 = id;
+        }
+        run.1 += 1;
+        content.push(kind);
+        content.extend(at.to_be_bytes());
+        content.extend(place.to_be_bytes());
+    }
+    ranges.extend([i64::from(run.0).into(), run.1.into()]);
+    let mut trailer = doc.trailer.clone();
+    for name in [&b"Filter"[..], b"DecodeParms", b"Length", b"W", b"Index", b"Type", b"Prev", b"XRefStm"] {
+        trailer.remove(name);
+    }
+    trailer.set("Type", "XRef");
+    trailer.set("Size", i64::from(id) + 1);
+    trailer.set("W", vec![1.into(), 4.into(), 2.into()]);
+    trailer.set("Index", ranges);
+    trailer.set("Encrypt", lock);
+    let mut table = lopdf::Stream::new(trailer, content);
+    table.compress()?;
+    out.extend(format!("{id} 0 obj\n").bytes());
+    Writer::write_object(&mut out, &Object::Stream(table))?;
+    out.extend(format!("\nendobj\nstartxref\n{start}\n%%EOF\n").bytes());
     Ok(out)
 }
 
@@ -308,7 +480,8 @@ pub struct Append {
 }
 
 impl Append {
-    pub fn new(bytes: &[u8], doc: Document) -> Result<Self> {
+    pub fn new(bytes: &[u8], file: File) -> Result<Self> {
+        let doc = file.doc;
         let sound = doc.xref_recovery.is_none() && doc.xref_start != 0 && bytes.starts_with(b"%PDF-");
         let whole = (!sound).then(|| doc.clone());
         Ok(Append { file: IncrementalDocument::create_from(bytes.to_vec(), doc), whole })
@@ -355,7 +528,6 @@ impl Append {
         if let Some(mut whole) = self.whole {
             whole.max_id = self.file.new_document.max_id;
             whole.objects.append(&mut self.file.new_document.objects);
-            whole.encryption_state = None;
             return write(&mut whole);
         }
         let mut out = Vec::new();

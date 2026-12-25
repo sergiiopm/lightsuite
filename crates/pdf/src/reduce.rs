@@ -7,7 +7,7 @@
 //!   similar letters is not used, because it has swapped digits in the past;
 //! - drawings with few colors: left alone, JPEG would smear their edges.
 
-use crate::object::{array, get, is_name, key, open, sub, write};
+use crate::object::{array, get, is_name, key, open, sub, write, Right};
 use crate::{limits, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::{HashMap, HashSet};
@@ -55,7 +55,9 @@ pub struct Reduced {
 }
 
 pub fn reduce(bytes: &[u8], password: Option<&str>, level: Level) -> Result<Outcome> {
-    let doc = open(bytes, password)?;
+    let file = open(bytes, password)?;
+    file.allows(Right::Content)?;
+    let doc = file.doc;
     let sizes = shown_sizes(&doc);
     run(bytes, doc, &sizes, level)
 }
@@ -65,7 +67,9 @@ pub fn reduce_to(bytes: &[u8], password: Option<&str>, target: usize) -> Result<
     if bytes.len() <= target {
         return Ok(Reduced { outcome: Outcome { bytes: bytes.to_vec(), lost: Vec::new() }, level: LOSSLESS, reached: true });
     }
-    let doc = open(bytes, password)?;
+    let file = open(bytes, password)?;
+    file.allows(Right::Content)?;
+    let doc = file.doc;
     let sizes = shown_sizes(&doc);
     let (mut low, mut high, mut best) = (0, LADDER.len(), None);
     while low < high {
@@ -89,9 +93,6 @@ fn run(original: &[u8], mut doc: Document, sizes: &HashMap<ObjectId, [f64; 2]>, 
     let signatures = crate::object::signatures(&doc);
     if signatures > 0 {
         lost.push(format!("validity of {signatures} digital signatures: the whole file is written again"));
-    }
-    if doc.encryption_state.take().is_some() {
-        lost.push("password protection: put it again after reducing".into());
     }
     if level.photo.is_some() {
         pictures(&mut doc, sizes, level, &mut lost);

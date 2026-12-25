@@ -38,6 +38,8 @@ pub enum Error {
     Password,
     /// The operation is not allowed for this file, and why.
     Refused(String),
+    /// Whoever protected the file forbids it. The password of permissions is needed, and nothing else opens the way.
+    Limits(&'static str),
     Damaged(String),
     Engine(String),
 }
@@ -50,6 +52,7 @@ impl fmt::Display for Error {
             Error::Io(e) => write!(f, "{e}"),
             Error::Password => write!(f, "password missing or wrong"),
             Error::Refused(why) => write!(f, "refused: {why}"),
+            Error::Limits(what) => write!(f, "whoever protected the file does not allow {what}: it takes the password of permissions"),
             Error::Damaged(why) => write!(f, "damaged file: {why}"),
             Error::Engine(why) => write!(f, "engine: {why}"),
         }

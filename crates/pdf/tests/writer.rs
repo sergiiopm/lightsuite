@@ -1,13 +1,16 @@
 //! What the writer promises, on files made here. The judge in `tools/pdf-qa` checks the same with
 //! real files and other engines. Nothing here needs PDFium.
 
-use lopdf::{dictionary, Dictionary, Document, Object, Stream};
+use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
+use lopdf::{dictionary, Dictionary, Document, EncryptionState, EncryptionVersion, Object, Permissions, Stream};
 use pdf::compose::{compose, Pick};
 use pdf::edit::{fill, highlight, turn};
-use pdf::object::{claims, open};
+use pdf::object::{claims, open, File};
 use pdf::protect::{protect, unprotect};
 use pdf::reduce::{reduce, STRONG};
 use pdf::Error;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Three pages, a bookmark and a named place on each one, and one text field.
 fn sample(claim: &str) -> Vec<u8> {
@@ -102,7 +105,7 @@ fn what_leads_to_a_removed_page_goes_and_is_said() {
 #[test]
 fn joining_keeps_both_and_drops_the_claim() {
     let claim = "<x pdfaid:part=\"2\" pdfaid:conformance=\"B\"/>";
-    let docs: Vec<Document> = (0..2).map(|_| open(&sample(claim), None).unwrap()).collect();
+    let docs: Vec<File> = (0..2).map(|_| open(&sample(claim), None).unwrap()).collect();
     let picks: Vec<Pick> = (0..2).flat_map(|i| Pick::all(i, 3)).collect();
     let made = compose(docs, &picks).unwrap();
     let doc = open(&made.bytes, None).unwrap();
@@ -127,6 +130,102 @@ fn a_password_goes_on_and_comes_off_only_when_known() {
     assert!(unprotect(&locked, "other").is_err());
     let free = unprotect(&locked, "páss word").unwrap();
     assert_eq!(titles(&open(&free.bytes, None).unwrap()).len(), 3);
+}
+
+/// Opens without a password, or with `user`, and only allows what `may` says. "owner" gives every right.
+fn limited(user: &str, may: Permissions) -> Vec<u8> {
+    let mut doc = open(&sample(""), None).unwrap().doc;
+    let filter: Arc<dyn CryptFilter> = Arc::new(Aes256CryptFilter);
+    let state = EncryptionState::try_from(EncryptionVersion::V5 {
+        encrypt_metadata: true,
+        crypt_filters: BTreeMap::from([(b"StdCF".to_vec(), filter)]),
+        file_encryption_key: &[7; 32],
+        stream_filter: b"StdCF".to_vec(),
+        string_filter: b"StdCF".to_vec(),
+        owner_password: "owner",
+        user_password: user,
+        permissions: may,
+    })
+    .unwrap();
+    doc.encrypt(&state).unwrap();
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+/// Every operation, with its name. Joining goes twice: the limited file as the base, and as what is added.
+fn everything(file: &[u8], password: Option<&str>) -> Vec<(&'static str, pdf::Result<pdf::Outcome>)> {
+    let get = || open(file, password).unwrap();
+    let free = || open(&sample(""), None).unwrap();
+    let both: Vec<Pick> = (0..2).flat_map(|i| Pick::all(i, 3)).collect();
+    let mark = [(0, vec![[10.0, 10.0, 50.0, 20.0]])];
+    vec![
+        ("fill", fill(file, password, &[("name".into(), "x".into())])),
+        ("note", highlight(file, password, &mark, [1.0, 1.0, 0.0], None)),
+        ("turn", turn(file, password, &[0], 90)),
+        ("pages", compose(vec![get()], &Pick::all(0, 2).collect::<Vec<_>>())),
+        ("join", compose(vec![get(), free()], &both)),
+        ("content", reduce(file, password, STRONG)),
+        ("added", compose(vec![free(), get()], &both)),
+        ("protect", protect(file, password, "new")),
+        ("unprotect", unprotect(file, password.unwrap_or(""))),
+    ]
+}
+
+#[test]
+fn the_limits_of_a_file_hold_without_its_password() {
+    let done = |file: &[u8], password| -> Vec<&str> {
+        let tried = everything(file, password);
+        assert!(tried.iter().all(|(name, r)| r.is_ok() || matches!(r, Err(Error::Limits(_))) || panic!("{name} failed otherwise")));
+        tried.into_iter().filter(|(_, r)| r.is_ok()).map(|(name, _)| name).collect()
+    };
+    let all = ["fill", "note", "turn", "pages", "join", "content", "added", "protect", "unprotect"];
+    for user in ["", "reader"] {
+        let shut = limited(user, Permissions::empty());
+        assert_eq!(done(&shut, Some(user)), [""; 0]);
+        assert_eq!(done(&shut, Some("owner")), all, "the owner may do anything");
+        assert_eq!(done(&limited(user, Permissions::FILLABLE), Some(user)), ["fill"]);
+        assert_eq!(done(&limited(user, Permissions::ANNOTABLE), Some(user)), ["fill", "note"]);
+        assert_eq!(done(&limited(user, Permissions::ASSEMBLABLE), Some(user)), ["turn", "pages", "join"]);
+        assert_eq!(done(&limited(user, Permissions::all()), Some(user)), all, "a password without limits");
+    }
+}
+
+#[test]
+fn what_was_protected_stays_protected() {
+    let file = limited("reader", Permissions::all() - Permissions::COPYABLE);
+    for (name, made) in everything(&file, Some("owner")) {
+        if matches!(name, "added" | "protect" | "unprotect") {
+            continue;
+        }
+        let made = made.unwrap();
+        assert!(matches!(open(&made.bytes, None), Err(Error::Password)), "{name} opens without a password");
+        let doc = open(&made.bytes, Some("reader")).unwrap();
+        assert!(doc.allows(pdf::object::Right::All).is_err(), "{name} lost the limits");
+        assert!(titles(&doc).len() >= 2 && open(&made.bytes, Some("owner")).unwrap().allows(pdf::object::Right::All).is_ok());
+    }
+}
+
+#[test]
+fn a_password_takes_off_the_claim_that_it_breaks() {
+    let both = "<x pdfaid:part=\"2\" pdfaid:conformance=\"B\" pdfuaid:part=\"1\"/>";
+    let made = protect(&sample(both), None, "x").unwrap();
+    assert_eq!(claims(&open(&made.bytes, Some("x")).unwrap()), ["PDF/UA-1"]);
+    assert!(made.lost.iter().any(|l| l.contains("PDF/A-2b")), "{:?}", made.lost);
+}
+
+/// lopdf alone writes each object apart when there is a password.
+#[test]
+fn a_password_does_not_double_the_size() {
+    let mut doc = open(&sample(""), None).unwrap().doc;
+    let many: Vec<Object> = (0..3000).map(|i| doc.add_object(dictionary! { "Number" => i, "Same" => "Name" }).into()).collect();
+    let root = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+    doc.get_object_mut(root).unwrap().as_dict_mut().unwrap().set("Many", many);
+    let plain = pdf::object::write(&mut doc).unwrap();
+    let locked = protect(&plain, None, "x").unwrap().bytes;
+    assert!(locked.len() < plain.len() * 5 / 4, "{} and {}", plain.len(), locked.len());
+    let back = unprotect(&locked, "x").unwrap().bytes.len();
+    assert!(back.abs_diff(plain.len()) < plain.len() / 50, "{} and {back}", plain.len());
 }
 
 #[test]

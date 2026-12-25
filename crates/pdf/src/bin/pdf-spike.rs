@@ -2,6 +2,7 @@
 
 use pdf::child::{own_peak, Child, Lock, MEMORY};
 use pdf::compose::{compose, Pick};
+use pdf::object::Right;
 use pdf::pdfium::Engine;
 use pdf::{edit, object, protect, reduce, Error, Outcome, Result};
 use std::path::{Path, PathBuf};
@@ -48,6 +49,7 @@ fn main() {
         std::process::exit(match error {
             Error::Password => 3,
             Error::Refused(_) => 4,
+            Error::Limits(_) => 5,
             _ => 1,
         });
     }
@@ -104,6 +106,8 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
         ["info", input] => {
             let doc = object::open(&read(input)?, password)?;
             println!("pages\t{}\nsigned\t{:?}\nclaims\t{}", doc.get_pages().len(), edit::signed(&doc), object::claims(&doc).join(", "));
+            let rights = [Right::Fill, Right::Note, Right::Pages, Right::Content, Right::All];
+            println!("allows\t{:?}", rights.into_iter().filter(|&r| doc.allows(r).is_ok()).collect::<Vec<_>>());
             for f in edit::fields(&doc) {
                 println!(
                     "field\t{}\t{:?}\t{}\t{}\t{}",
@@ -246,7 +250,7 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
                     child.patience = std::time::Duration::from_millis(ms);
                 }
                 let bitmap = child.draw(0, 1.0)?;
-                let ink = bitmap.pixels.chunks_exact(4).filter(|p| p[..3] != [255, 255, 255]).count();
+                let ink = bitmap.pixels.as_chunks::<4>().0.iter().filter(|p| p[..3] != [255, 255, 255]).count();
                 let text = child.text(0)?.chars().count();
                 Ok(format!(
                     "drawn {}x{}, {ink} pixels with ink, {text} letters, child peak {} MB",
