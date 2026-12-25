@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use crate::deck::child;
+use crate::dom::child;
 use crate::xml::{Doc, Id};
 
 const PRESETS: &str = include_str!("../assets/presetShapeDefinitions.xml");

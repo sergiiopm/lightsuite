@@ -321,7 +321,7 @@ impl Deck {
             let doc = parse(layout, &text).ok()?;
             let px = |v: f64| (v / 9525.0).round() as i64;
             let all = doc.elements(tree(&doc).ok()?).filter_map(|n| {
-                let place = shapes::read_place(&doc, shapes::xfrm(&doc, n)?, shapes::Space::SLIDE)?;
+                let place = shapes::read_place(&doc, shapes::xfrm(&doc, n)?, shapes::Space::PAGE)?;
                 Some((placeholder(&doc, n)?.1, [place.x, place.y, place.w, place.h].map(px)))
             });
             Some(all.collect())
@@ -730,7 +730,7 @@ impl Deck {
             // One left where these go makes room for the others. One moved by hand stays.
             let spare = i.saturating_sub(places.len());
             let spot = template::spare_place(composition, spare, spares);
-            let at = node.filter(|_| target.is_some() && hole.is_none()).and_then(|n| shapes::xfrm(&doc, n)).and_then(|x| shapes::read_place(&doc, x, shapes::Space::SLIDE));
+            let at = node.filter(|_| target.is_some() && hole.is_none()).and_then(|n| shapes::xfrm(&doc, n)).and_then(|x| shapes::read_place(&doc, x, shapes::Space::PAGE));
             let at = at.map(|r| [r.x, r.y, r.w, r.h].map(|v| (v / 9525.0).round() as i64));
             if at.is_some() {
                 pic.size = pic.size.or_else(|| self.measure(&pic));

@@ -194,7 +194,8 @@ mod tests {
     fn windows_draws_what_the_browser_does_not() {
         let (png, kind) = drawable(tiff(), "image/tiff".into());
         assert_eq!(kind, "image/png");
-        assert_eq!(crate::media::format(&png), Some(("png", (4, 3))));
+        // Its size is in the header of the PNG.
+        assert_eq!((&png[1..4], &png[16..24]), (&b"PNG"[..], &[0, 0, 0, 4, 0, 0, 0, 3][..]));
         // A cut one stays as it was, and so does what the browser knows.
         for bytes in [tiff()[..40].to_vec(), b"\x89PNG".to_vec()] {
             assert_eq!(drawable(bytes.clone(), "image/x".into()), (bytes, "image/x".into()));

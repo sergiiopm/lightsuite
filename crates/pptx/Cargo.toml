@@ -7,6 +7,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+drawing = { path = "../drawing" }
 serde = { version = "1", features = ["derive"] }
 zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

@@ -166,7 +166,7 @@ fn blip_fill<'a>(doc: &Doc<'a>, pic: Id) -> Option<Id> {
 
 pub(crate) fn crop_of(doc: &Doc, pic: Id) -> [f64; 4] {
     let rect = blip_fill(doc, pic).and_then(|b| child(doc, b, "srcRect"));
-    ["l", "t", "r", "b"].map(|n| rect.and_then(|r| crate::color::number_of(&doc.plain(r, n)?)).unwrap_or(0.0) / 100_000.0)
+    ["l", "t", "r", "b"].map(|n| rect.and_then(|r| drawing::color::number_of(&doc.plain(r, n)?)).unwrap_or(0.0) / 100_000.0)
 }
 
 /// A picture that is only a picture: videos and sounds show one too.

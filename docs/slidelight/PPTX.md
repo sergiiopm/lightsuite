@@ -196,7 +196,7 @@ needs the same, so decide it with the three engines in view.
 
 | Project | License | Use for us |
 |---|---|---|
-| Apache POI | Apache-2.0 | Preset formulas (in `crates/pptx/assets`) and test files |
+| Apache POI | Apache-2.0 | Preset formulas (in `crates/drawing/assets`) and test files |
 | python-pptx | MIT | Reference for placeholders; test files. Last push in 2024 |
 | Open XML SDK | MIT | Schema validation in tests, .NET |
 | ShapeCrawler | MIT | .NET, edits through the SDK |
