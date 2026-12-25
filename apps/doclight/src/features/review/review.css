@@ -1,0 +1,49 @@
+/* Notes beside the page. The page moves aside to make room for them. */
+.dl-stage.fx-with-notes { margin-inline: max(24px, calc(50% - 134px - var(--fx-half, 0px))) 0; }
+.fx-margin { position: absolute; inset: 0 auto auto 100%; width: 0; height: 0; z-index: 3; font: 500 13px/1.45 var(--ui); color: var(--ink); }
+.fx-note {
+  position: absolute; left: 22px; top: 0; width: 230px; box-sizing: border-box; padding: 0 0 0 14px; border-left: 3px solid var(--hair);
+  transition: border-color 140ms ease; overflow-wrap: anywhere;
+}
+.fx-moving .fx-note { transition: transform 200ms cubic-bezier(.77, 0, .175, 1), border-color 140ms ease; }
+.fx-note[data-active] { border-color: var(--ink); z-index: 1; }
+.fx-note[data-resolved]:not([data-active]) { color: var(--ink-3); }
+.fx-note p { margin: 3px 0 5px; white-space: pre-wrap; }
+.fx-note:not([data-active]) p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.fx-note ins { color: var(--ins); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.fx-note del { color: var(--del); }
+.fx-note .fx-note-state { color: var(--ink-3); }
+.fx-note-head { display: flex; align-items: baseline; gap: 6px; padding-right: 26px; min-width: 0; }
+.fx-note-head b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-note-head time { color: var(--ink-3); white-space: nowrap; }
+.fx-comment { position: relative; }
+.fx-comment + .fx-comment { margin-top: 9px; }
+.fx-note-more { position: absolute; right: 0; top: -2px; width: 24px; height: 22px; display: grid; place-items: center; opacity: 0; }
+:is(.fx-note[data-active], .fx-comment:hover, .fx-comment:focus-within) > .fx-note-more,
+.fx-note[data-active] .fx-note-more, .fx-note-more[aria-expanded="true"] { opacity: 1; }
+.fx-note :is(.fx-note-more, .fx-note-actions button), .fx-marker {
+  border: 0; background: none; padding: 0; font: inherit; color: var(--ink-2); border-radius: 5px; cursor: pointer; user-select: none;
+}
+.fx-note-actions { display: flex; gap: 4px; margin: 0 0 0 -7px; }
+.fx-note .fx-note-actions button { height: 26px; padding: 0 7px; }
+.fx-note .fx-note-actions button:disabled { opacity: .45; cursor: default; }
+.fx-note button:active:not(:disabled) { background: var(--press); color: var(--ink); }
+.fx-margin button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.fx-composer { margin: 5px 0 2px; }
+.fx-composer textarea { resize: none; field-sizing: content; max-height: 220px; }
+.fx-composer .fx-note-actions { margin-top: 4px; }
+.fx-composer .fx-note-actions button:first-child:not(:disabled) { color: var(--ink); font-weight: 650; }
+
+/* Without room for the notes, a mark at the edge of the page. */
+.fx-marker { position: absolute; left: -22px; top: 0; width: 22px; height: 22px; }
+.fx-marker::before { content: ""; position: absolute; left: 6px; top: 2px; width: 3px; height: 17px; background: var(--ink-3); }
+.fx-marker[data-kind="comment"]::before { width: 11px; height: 9px; top: 6px; }
+.fx-marker[data-active]::before { background: var(--ink); }
+[data-narrow] .fx-note {
+  left: auto; right: 24px; width: 262px; padding: 12px 14px 8px; border: 0; border-radius: 9px; background: var(--pop); box-shadow: var(--pop-shadow);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fx-note button:hover:not(:disabled) { background: var(--press); color: var(--ink); }
+  .fx-marker:hover::before { background: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) { .fx-moving .fx-note { transition: border-color 140ms ease; } }

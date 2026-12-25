@@ -11,6 +11,16 @@ Equation logic, no interface yet, in `src/features/equation/`:
   run formatting such as color.
 - `tests/features/equation.test.ts`: 16 tests pass. Not yet opened in Word.
 
+- `index.ts`: `registerFeatures()`, `MarginNotes`, `setFeatureHost`, settings store. `host.ts`: what the shell implements.
+- `review/`: margin notes for comments and changes, marks when narrow, commands. `find/`: panel and F3.
+- `tests/features/harness` with `session.ts`: the real editor and layout in headless Chromium. `DOCLIGHT_SHOTS=<folder>` saves screenshots.
+
+## For the shell
+- Call `registerFeatures()` and `setFeatureHost(host)` at startup. Mount one `<MarginNotes editor={editor} />` per editor, anywhere.
+- `inline` panels are `position: absolute`: render them in the positioned element that holds the scroller.
+- Opening a panel that is already open must pass new `props`; the find panel uses it to take the focus again.
+- Command shortcuts must win over the editor's keymap (Ctrl+F, F3, Ctrl+Shift+K).
+
 ## Half done
 Nothing. Everything else in the brief is not started: no `index.ts`, no `registerFeatures()`, no panel, no harness.
 
