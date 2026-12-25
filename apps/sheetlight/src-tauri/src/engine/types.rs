@@ -464,8 +464,10 @@ pub enum FidelityFeature {
     Sparklines,
     Slicers,
     Other,
-    /// Formulas with another result than in Excel.
+    /// Formulas with another result than in Excel or, when `Lost`, read as their last result.
     Formulas,
+    /// Fonts, fills, borders and number formats (of an `.xls`).
+    Formatting,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

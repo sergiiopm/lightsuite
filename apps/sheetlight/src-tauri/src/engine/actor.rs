@@ -246,7 +246,13 @@ impl EngineState {
                 let bytes = read_file(path)?;
                 let imported = xlsx_package::import_xls(&bytes)?;
                 let backend = workbook::import_workbook(imported, &file_stem(path))?;
-                Ok(self.insert(Self::workbook_doc(backend, SourceFormat::Xls, Some(path.to_string()))))
+                let without_formula = backend.without_formula;
+                let mut doc = Self::workbook_doc(backend, SourceFormat::Xls, Some(path.to_string()));
+                doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formatting, count: 1, on_save: OnSave::Lost });
+                if without_formula > 0 {
+                    doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formulas, count: without_formula, on_save: OnSave::Lost });
+                }
+                Ok(self.insert(doc))
             }
             "csv" | "txt" | "tsv" => self.open_csv(path, &csv_options),
             _ => Err(EngineError::new(EngineErrorCode::Unsupported, "Este tipo de archivo no se puede abrir.")),
@@ -324,7 +330,8 @@ impl EngineState {
                     return Err(EngineError::internal("El libro no se pudo convertir."));
                 };
                 let macros = matches!(extension(path).as_str(), "xlsm" | "xltm");
-                let (bytes, lost) = wb.save_xlsx(doc.original.as_ref(), macros)?;
+                let (bytes, mut lost) = wb.save_xlsx(doc.original.as_ref(), macros)?;
+                lost.extend(doc.warnings.iter().filter(|w| w.on_save == OnSave::Lost).map(|w| w.feature));
                 write_atomic(path, &bytes)?;
                 lost
             }
@@ -358,6 +365,10 @@ impl EngineState {
             }
         };
         let doc = self.doc_mut(id)?;
+        if options.format == SaveFormat::Xlsx {
+            // Said once: the document no longer has it.
+            doc.warnings.retain(|w| w.on_save != OnSave::Lost);
+        }
         doc.dirty = false;
         doc.path = Some(path.to_string());
         let state = doc.doc_state();

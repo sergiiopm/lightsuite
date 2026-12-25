@@ -36,6 +36,14 @@ describe("fidelity", () => {
     expect(describeWarning({ feature: "comments", count: 1, onSave: "preserved" })).toBe("1 comentario");
   });
 
+  it("says which results are not the ones of Excel", () => {
+    const formulas = (count: number, onSave: "preserved" | "lost") => summarizeFidelity([{ feature: "formulas", count, onSave }]);
+    expect(formulas(3, "preserved").message).toContain("3 fórmulas no dan aquí el mismo resultado que en Excel");
+    expect(formulas(3, "preserved").preserved).toEqual([]);
+    expect(formulas(1, "lost").message).toContain("Una fórmula se ha abierto como un valor fijo");
+    expect(summarizeFidelity([{ feature: "formatting", count: 1, onSave: "lost" }]).message).toContain(".xls");
+  });
+
   it("reports features dropped by a save", () => {
     expect(lostOnSaveMessage([])).toBeNull();
     expect(lostOnSaveMessage(["slicers", "macros", "charts"])).toBe(

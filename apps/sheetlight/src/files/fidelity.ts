@@ -19,6 +19,7 @@ const FEATURE_LABELS: Record<FidelityFeature, readonly [singular: string, plural
   slicers: ["segmentación", "segmentaciones"],
   other: ["otro elemento", "otros elementos"],
   formulas: ["fórmula", "fórmulas"],
+  formatting: ["formato", "formatos"],
 };
 
 export function featureLabel(feature: FidelityFeature, count = 1): string {
@@ -50,9 +51,10 @@ function joinEs(items: ReadonlyArray<string>): string {
 
 export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): FidelitySummary {
   const pick = (onSave: FidelityWarning["onSave"]) =>
-    warnings.filter((w) => w.onSave === onSave && w.count > 0 && w.feature !== "formulas").map(describeWarning);
+    warnings.filter((w) => w.onSave === onSave && w.count > 0 && w.feature !== "formulas" && w.feature !== "formatting").map(describeWarning);
   const lost = pick("lost");
-  const formulas = warnings.find((w) => w.feature === "formulas")?.count ?? 0;
+  const formulas = warnings.find((w) => w.feature === "formulas" && w.onSave !== "lost")?.count ?? 0;
+  const unread = warnings.find((w) => w.feature === "formulas" && w.onSave === "lost")?.count ?? 0;
   const messages: string[] = [];
   if (lost.length > 0) {
     messages.push(`Este archivo contiene ${joinEs(lost)} que Sheetlight no admite y que se perderán al guardarlo.`);
@@ -62,6 +64,16 @@ export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): Fid
       formulas === 1
         ? "Una fórmula no da aquí el mismo resultado que en Excel. Al guardar se conserva, y Excel la vuelve a calcular."
         : `${formulas} fórmulas no dan aquí el mismo resultado que en Excel. Al guardar se conservan, y Excel las vuelve a calcular.`,
+    );
+  }
+  if (warnings.some((w) => w.feature === "formatting")) {
+    messages.push("De los archivos .xls antiguos no se leen los formatos de las celdas. El original no cambia, porque se guarda aparte como .xlsx.");
+  }
+  if (unread > 0) {
+    messages.push(
+      unread === 1
+        ? "Una fórmula se ha abierto como un valor fijo, con su último resultado."
+        : `${unread} fórmulas se han abierto como valores fijos, con su último resultado.`,
     );
   }
   return {

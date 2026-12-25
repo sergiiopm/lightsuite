@@ -47,6 +47,8 @@ pub struct ImportedSheet {
     pub merges: Vec<CellRange>,
     /// (range, numFmt) for cells with a non-General number format (dates).
     pub number_formats: Vec<(CellRange, String)>,
+    /// (row, col, result) of the formulas, as the program that wrote the file left them.
+    pub results: Vec<(u32, u32, CellValue)>,
 }
 
 pub trait DocumentBackend: Send {

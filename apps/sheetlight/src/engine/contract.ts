@@ -341,8 +341,10 @@ export type FidelityFeature =
   | "sparklines"
   | "slicers"
   | "other"
-  /** Formulas with another result than the one Excel left in the file. */
-  | "formulas";
+  /** Formulas with another result than the one Excel left in the file or, when `lost`, read as their last result. */
+  | "formulas"
+  /** Fonts, fills, borders and number formats (of an `.xls`). */
+  | "formatting";
 
 export interface FidelityWarning {
   readonly feature: FidelityFeature;

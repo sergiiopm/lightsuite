@@ -10,7 +10,7 @@ use ironcalc::import::load_from_xlsx_bytes;
 use ironcalc_base::types::{Cell, Workbook};
 use ironcalc_base::Model;
 
-use super::display::parse_plain_number;
+use super::display::{parse_plain_number, RawValue};
 use super::locale_in::{parse_local, LocalValue};
 use super::units::px_to_chars;
 use super::{area, WorkbookBackend};
@@ -129,7 +129,50 @@ pub fn import_workbook(imported: ImportedWorkbook, name: &str) -> EngineResult<W
         return Ok(WorkbookBackend::from_model(model, Vec::new()));
     }
     model.evaluate();
-    Ok(WorkbookBackend::from_model(model, Vec::new()))
+    let without_formula = keep_results(&mut model, &imported);
+    let mut backend = WorkbookBackend::from_model(model, Vec::new());
+    backend.without_formula = without_formula;
+    Ok(backend)
+}
+
+/// A formula whose result is not the one of the file was read badly, or is one the engine does not
+/// work out: the cell keeps the result. Returns how many.
+fn keep_results(model: &mut Model<'static>, imported: &ImportedWorkbook) -> u32 {
+    let steady = !super::save::changes_every_time(model);
+    let mut total = 0;
+    // The values change others that may have been right by chance: again until nothing changes.
+    for _ in 0..20 {
+        let mut wrong = Vec::new();
+        for (index, sheet) in imported.sheets.iter().enumerate() {
+            let Some(ws) = model.workbook.worksheets.get(index) else { continue };
+            for (row, col, expected) in &sheet.results {
+                let at = (*row as i32 + 1, *col as i32 + 1);
+                let Some(cell) = ws.cell(at.0, at.1).filter(|c| c.has_formula()) else { continue };
+                let input = match (expected, super::display::raw_value(&cell, &model.workbook.shared_strings)) {
+                    (CellValue::Number { value: a }, RawValue::Number(b)) if !steady || (a - b).abs() <= a.abs().max(b.abs()).max(1e-3) * 1e-7 => continue,
+                    (CellValue::Text { value: a }, RawValue::Text(b)) if !steady || *a == b => continue,
+                    (CellValue::Bool { value: a }, RawValue::Bool(b)) if !steady || *a == b => continue,
+                    // Some programs do not write the results.
+                    (CellValue::Text { value }, _) if value.is_empty() => continue,
+                    (CellValue::Empty, _) | (CellValue::Error { .. }, RawValue::Error(_)) => continue,
+                    (CellValue::Number { value }, _) => super::plain_number(*value),
+                    (CellValue::Text { value }, _) => format!("'{value}"),
+                    (CellValue::Bool { value }, _) => if *value { "TRUE" } else { "FALSE" }.to_string(),
+                    (CellValue::Error { value }, _) => value.clone(),
+                };
+                wrong.push((index as u32, at, input));
+            }
+        }
+        if wrong.is_empty() {
+            break;
+        }
+        total += wrong.len() as u32;
+        for (sheet, (row, col), input) in wrong {
+            let _ = model.set_user_input(sheet, row, col, input);
+        }
+        model.evaluate();
+    }
+    total
 }
 
 /// Result of a small CSV import into a workbook model.

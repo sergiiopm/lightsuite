@@ -32,7 +32,7 @@ ironcalc_base = { git = "https://github.com/ironcalc/IronCalc", rev = "341ec870a
 # xlsx/ods readers). encoding_rs: CSV Windows-1252/UTF-16 decode+encode.
 # memchr: SIMD byte scanning in the CSV parser and the package XML scanner.
 zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
-calamine = { version = "0.36", default-features = false }
+calamine = { version = "0.40", default-features = false }
 encoding_rs = "0.8"
 memchr = "2"
 # Engine actor replies (already in the tree through tauri / ironcalc).

@@ -8,6 +8,7 @@
 
 use std::borrow::Cow;
 
+use ironcalc_base::number_format::to_excel_precision;
 use ironcalc_base::expressions::token::Error as IcError;
 use ironcalc_base::formatter::format::format_number;
 use ironcalc_base::locale::{get_locale, Locale};
@@ -120,9 +121,35 @@ pub fn format_number_es(value: f64, num_fmt: &str) -> (String, Option<&'static s
             return (text, None);
         }
     }
-    let formatted = format_number(value, num_fmt, es_locale());
+    let formatted = format_number(as_shown(value, num_fmt), num_fmt, es_locale());
     let color = formatted.color.and_then(format_color);
     (formatted.text, color)
+}
+
+/// Excel rounds the 15 digits it keeps and not the binary number, which is often a little under
+/// them: 4048.395 is 4.048,40 and 0.47916666666666663 is 11:30, not 11:29.
+fn as_shown(value: f64, num_fmt: &str) -> f64 {
+    if value.fract() == 0.0 || !value.is_finite() || is_general(num_fmt) {
+        return value;
+    }
+    let value = to_excel_precision(value, 15);
+    if let Some(steps) = steps_per_day(num_fmt) {
+        // A little over it, because the formatter drops what is left.
+        return (value * steps).round() / steps + 1e-9;
+    }
+    // Two steps of the binary number: less than half of the 15th digit.
+    f64::from_bits(value.to_bits() + 2)
+}
+
+/// How many different times of a day a format can tell apart, when it shows the time.
+fn steps_per_day(num_fmt: &str) -> Option<f64> {
+    let mut quoted = false;
+    let code: String = num_fmt.to_ascii_lowercase().chars().filter(|c| { quoted ^= *c == '"'; !quoted }).collect();
+    if !code.contains(['h', 's']) || code.contains(['#', '?']) {
+        return None;
+    }
+    let whole_seconds = code.contains('s') && !code.contains("s.0");
+    Some(if whole_seconds { 86_400.0 } else { 86_400_000.0 })
 }
 
 pub fn is_general(num_fmt: &str) -> bool {
@@ -281,6 +308,24 @@ mod tests {
             let fast = general_fast(v).unwrap();
             let slow = format_number(v, "general", es_locale()).text;
             assert_eq!(fast, slow, "value {v}");
+        }
+    }
+
+    #[test]
+    fn rounds_what_it_shows_as_excel_does() {
+        for (value, format, shown) in [
+            (4048.395, "#,##0.00", "4.048,40"),
+            (1.005, "0.00", "1,01"),
+            (-2.675, "0.00", "-2,68"),
+            (1.004, "0.00", "1,00"),
+            (0.999999999999999, "0.000000000000000", "0,999999999999999"),
+            (9.5 / 24.0, "hh:mm", "09:30"),
+            (1.0 / 3.0, "h:mm:ss", "8:00:00"),
+            (11.499_99 / 24.0, "hh:mm", "11:29"),
+            (0.999_997, "[h]:mm:ss", "24:00:00"),
+            (46_000.0 + 11.0 / 24.0, "dd/mm/yyyy h:mm", "09/12/2025 11:00"),
+        ] {
+            assert_eq!(format_number_es(value, format).0, shown, "{value} {format}");
         }
     }
 

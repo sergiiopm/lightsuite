@@ -113,6 +113,8 @@ pub struct WorkbookBackend {
     scratch: RefCell<Model<'static>>,
     /// Formulas of the file with another result than the one it says.
     pub(crate) different_results: u32,
+    /// Formulas of an `.xls` that became their last result.
+    pub(crate) without_formula: u32,
 }
 
 static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -208,6 +210,7 @@ impl WorkbookBackend {
             token: NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             scratch: RefCell::new(scratch),
             different_results: 0,
+            without_formula: 0,
         }
     }
 

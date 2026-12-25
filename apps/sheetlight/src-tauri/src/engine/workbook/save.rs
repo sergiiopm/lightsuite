@@ -392,11 +392,15 @@ pub(super) fn file_results(workbook: &Workbook) -> HashMap<(usize, i32, i32), Va
     out
 }
 
+/// Whether something depends on the time or on chance.
+pub(super) fn changes_every_time(model: &Model<'_>) -> bool {
+    const NAMES: [&str; 5] = ["TODAY(", "NOW(", "RAND(", "RANDBETWEEN(", "RANDARRAY("];
+    model.workbook.worksheets.iter().flat_map(|ws| &ws.shared_formulas).any(|f| NAMES.iter().any(|name| f.contains(name)))
+}
+
 /// How many formulas give something else here than what the file says, which Excel worked out.
 pub(super) fn different_results(in_file: &HashMap<(usize, i32, i32), Value>, model: &Model<'_>) -> u32 {
-    // What depends on the time or on chance is different every time.
-    const EVERY_TIME: [&str; 5] = ["TODAY(", "NOW(", "RAND(", "RANDBETWEEN(", "RANDARRAY("];
-    let steady = !model.workbook.worksheets.iter().flat_map(|ws| &ws.shared_formulas).any(|f| EVERY_TIME.iter().any(|name| f.contains(name)));
+    let steady = !changes_every_time(model);
     let mut count = 0;
     for (index, ws) in model.workbook.worksheets.iter().enumerate() {
         for (row, col, cell) in ws.sheet_data.cells().filter(|c| c.2.has_formula()) {
