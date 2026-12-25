@@ -1,0 +1,138 @@
+/** Thin calls to the Rust commands in `src-tauri`. Nothing else talks to them. */
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getLanguage, translate } from "@/app/i18n";
+import type { Changed, Composition, Edit, Fitted } from "./model";
+import "./locales";
+
+export type ErrorCode =
+  | "notFound" | "inUse" | "readOnly" | "accessDenied" | "diskFull" | "copyKept" | "changedOnDisk" | "alreadyOpen" | "passwordProtected"
+  | "legacyFormat" | "notPptx" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "unknown";
+
+export class BackendError extends Error {
+  readonly code: ErrorCode;
+  /** With `alreadyOpen`, the deck that has the file. */
+  readonly documentId?: string;
+  constructor(code: ErrorCode, detail = "", documentId?: string) {
+    super(detail || code);
+    this.name = "BackendError";
+    this.code = code;
+    this.documentId = documentId;
+  }
+}
+export function describeError(error: unknown): string {
+  if (!(error instanceof BackendError)) return `${translate("error.unknown")} ${error instanceof Error ? error.message : String(error)}`;
+  const text = translate(`error.${error.code}`, { path: error.message });
+  return error.code === "unknown" && error.message !== "unknown" ? `${text} ${error.message}` : text;
+}
+
+export interface OpenedDeck {
+  id: string;
+  /** Null until it is saved for the first time. */
+  path: string | null;
+  name: string;
+  /** The extension it can be saved with. */
+  kind: string;
+  access: "write" | "readOnly" | "inUse";
+  recovered: boolean;
+  /** Written here, so it has a script. */
+  scripted: boolean;
+  /** Pixels at 96 per inch. */
+  size: [number, number];
+  deck: Changed;
+}
+export interface Saved { path: string; name: string; revision: number }
+export interface Recovery { key: string; path: string | null; name: string; savedAt: number }
+export interface RecentFile { path: string; name: string; folder: string }
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    const failure = error as { code: ErrorCode; detail?: string; documentId?: string } | null;
+    if (failure && typeof failure === "object" && "code" in failure) throw new BackendError(failure.code, failure.detail, failure.documentId);
+    throw new BackendError("unknown", String(error));
+  }
+}
+/** `listen` answers later than an effect may clean up, so stopping waits for it. */
+function on<T>(event: string, listener: (payload: T) => void): () => void {
+  let stopped = false;
+  const listening = listen<T>(event, (message) => { if (!stopped) listener(message.payload); });
+  return () => {
+    stopped = true;
+    void listening.then((stop) => stop());
+  };
+}
+/** Commands that answer with JSON text already written arrive as bytes or as text. */
+const parsed = async <T>(answer: Promise<unknown>): Promise<T> => {
+  const value = await answer;
+  if (value instanceof ArrayBuffer) return JSON.parse(new TextDecoder().decode(value)) as T;
+  return (typeof value === "string" ? JSON.parse(value) : value) as T;
+};
+
+type WebViewHost = { chrome?: { webview?: { postMessageWithAdditionalObjects?(message: string, objects: ArrayLike<File>): void } } };
+let drops = 0;
+const filter = (kinds: string[]) => [{ name: translate("files.presentations"), extensions: kinds }];
+
+export const backend = {
+  newDeck: () => parsed<OpenedDeck>(call("new_deck", { language: getLanguage() === "es" ? "es-ES" : "en-US" })),
+  open: (path: string) => parsed<OpenedDeck>(call("open_deck", { path })),
+  reload: (id: string) => parsed<OpenedDeck>(call("reload_deck", { id })),
+  close: (id: string) => call<void>("close_deck", { id }),
+  save: (id: string, path: string, overwrite = false) => call<Saved>("save_deck", { id, path, overwrite }),
+
+  edit: (id: string, edit: Edit, merge: boolean, before: string | null, after: string | null) => call<Changed>("deck_edit", { id, edit, merge, before, after }),
+  undo: (id: string) => call<Changed | null>("deck_undo", { id }),
+  redo: (id: string) => call<Changed | null>("deck_redo", { id }),
+  fit: (id: string, slide: number, rev: number, texts: Fitted[]) => call<boolean>("deck_fit", { id, slide, rev, texts }),
+  render: (id: string, slides: number[]) => call<string[]>("deck_render", { id, slides }),
+  previews: (id: string, slide: number) => call<[Composition, string][]>("deck_previews", { id, slide }),
+  styles: () => call<[string, string]>("slide_styles"),
+
+  pickOpen: () => call<string[]>("pick_open", { filters: filter(["pptx", "pptm", "ppsx", "potx"]), multiple: true }),
+  pickSave: (suggested: string, kind: string) => call<string | null>("pick_save", { suggested, filters: filter([kind]) }),
+  async droppedPaths(files: File[]): Promise<string[]> {
+    const host = (window as unknown as WebViewHost).chrome?.webview;
+    if (!host?.postMessageWithAdditionalObjects || !files.length) return [];
+    const ticket = `drop-${++drops}`;
+    // Only the browser process knows the paths. The name of the message is the one of Doclight's page.rs.
+    host.postMessageWithAdditionalObjects(`doclight:${ticket}`, files);
+    return call("dropped_paths", { ticket });
+  },
+  recentFiles: () => call<RecentFile[]>("recent_files"),
+  forgetRecent: (path: string) => call<void>("forget_recent", { path }),
+  showInFolder: (path: string) => call<void>("show_in_folder", { path }),
+
+  saveSnapshot: (id: string, title: string) => call<void>("save_snapshot", { id, title }),
+  discardSnapshot: (id: string) => call<void>("discard_snapshot", { id }),
+  recoveries: () => call<Recovery[]>("recoveries"),
+  openRecovery: (key: string) => parsed<OpenedDeck>(call("open_recovery", { key })),
+  discardRecovery: (key: string) => call<void>("discard_recovery", { key }),
+
+  ready: () => call<void>("window_ready"),
+  startupFiles: () => call<string[]>("startup_files"),
+  onOpenFiles: (listener: (paths: string[]) => void) => on("open-files", listener),
+  onFileChanged: (listener: (change: { id: string; kind: "changed" | "removed" }) => void) => on("file-changed", listener),
+
+  setTitle: (title: string) => call<void>("window_title", { title }),
+  minimize: () => call<void>("window_minimize"),
+  toggleMaximize: () => call<void>("window_toggle_maximize"),
+  fullscreen: (on: boolean) => call<void>("window_fullscreen", { on }),
+  requestClose: () => call<void>("window_request_close"),
+  /** The listener answers whether the window can close. */
+  onCloseRequested(listener: () => Promise<boolean>): void {
+    void call("window_guard_close", { guarded: true });
+    on("close-requested", async () => {
+      // Answering at once tells Rust that the page is alive; if it hangs, a second try closes.
+      void call("window_close_seen");
+      if (await listener()) void call("window_destroy");
+    });
+  },
+  onMaximizedChange(listener: (maximized: boolean) => void): () => void {
+    const stop = on("window-maximized", listener);
+    void call<boolean>("window_is_maximized").then(listener);
+    return stop;
+  },
+  setMaximizeButton: (area: { x: number; y: number; width: number; height: number } | null) => call<void>("window_maximize_button", { area }),
+  onMaximizeButton: (listener: (state: string) => void) => on("maximize-button", listener),
+};

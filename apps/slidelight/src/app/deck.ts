@@ -1,0 +1,341 @@
+/**
+ * An open deck as the page sees it. The engine has the only one that counts: here are the text being
+ * written, what the engine last said of each slide, and the queue of changes on their way to it.
+ *
+ * One request at a time, in order. What is typed while one is on its way goes together in the next.
+ */
+import type { Node } from "prosemirror-model";
+import type { EditorState, Transaction } from "prosemirror-state";
+import { holdKeys } from "@/app/hold";
+import { t } from "@/app/i18n";
+import { notify } from "@/app/messages";
+import { ScriptEditor } from "~/script/editor";
+import { slideNode, written } from "~/script/schema";
+import { measure, prepare } from "~/stage/drawing";
+import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
+import type { Changed, Edit, SlideInfo } from "./model";
+
+/** What the interface shows of a deck in its tab. Replaced, never changed. */
+export interface DeckView {
+  key: string;
+  title: string;
+  path: string | null;
+  access: OpenedDeck["access"];
+  dirty: boolean;
+  saving: boolean;
+}
+export interface Hooks { pulse(): void; view(): void; edited(): void }
+/** A shape of the current slide. */
+export interface Picked { id: number; nth: number }
+/** Something half written outside the script: a text on the slide or the notes. */
+export interface Draft { commit(): void; close(): void }
+
+/** Typing again before this goes to the same entry of the history. */
+const TOGETHER = 900;
+
+export class Deck {
+  readonly id: string;
+  readonly size: [number, number];
+  readonly scripted: boolean;
+  readonly kind: string;
+  view: DeckView;
+  order: number[] = [];
+  slides = new Map<number, SlideInfo>();
+  current = 0;
+  picked: Picked | null = null;
+  canUndo = false;
+  canRedo = false;
+  revision = 0;
+  readonly script: ScriptEditor | null = null;
+  draft: Draft | null = null;
+
+  private readonly first: number;
+  private unfit = new Set<number>();
+  private full = new Set<number>();
+  private drawings = new Map<number, { rev: number; html: string }>();
+  private queue: Promise<unknown> = Promise.resolve();
+  private closed = false;
+
+  // The script on its way to the engine.
+  private sent: Node | null = null;
+  private waiting = false;
+  private joins = false;
+  /** The next letter starts an entry of the history. */
+  private apart = true;
+  private typedAt = 0;
+  private caretBefore: string | null = null;
+  private lastSlide = 0;
+
+  constructor(readonly key: string, file: OpenedDeck, title: string, private readonly hooks: Hooks) {
+    this.id = file.id;
+    this.size = file.size;
+    this.scripted = file.scripted;
+    this.kind = file.kind;
+    this.view = { key, title, path: file.path, access: file.access, dirty: file.deck.dirty, saving: false };
+    this.first = file.deck.revision;
+    this.learn(file.deck);
+    [this.current = 0] = this.order;
+    if (this.scripted) {
+      this.script = new ScriptEditor({
+        slide: (id) => this.slides.get(id),
+        isFull: (id) => this.full.has(id),
+        newSlideId: () => this.newSlideId(),
+        changed: (transaction, before) => this.typed(transaction, before),
+        moved: () => this.follow(),
+        pick: (slide, thing) => { this.go(slide); this.pick(thing); },
+      }, file.deck.slides);
+      this.sent = this.script.view.state.doc;
+    }
+  }
+
+  /** Never touched and never saved: opening a file takes its place. */
+  get untouched(): boolean {
+    return !this.view.path && !this.waiting && this.revision === this.first && !this.view.dirty;
+  }
+  get index(): number {
+    return this.order.indexOf(this.current);
+  }
+  get slide(): SlideInfo | undefined {
+    return this.slides.get(this.current);
+  }
+  isFull(id: number): boolean {
+    return this.full.has(id);
+  }
+  newSlideId(): number {
+    this.lastSlide = Math.max(this.lastSlide, 255, ...this.order) + 1;
+    return this.lastSlide;
+  }
+  set(patch: Partial<DeckView>): void {
+    if (!Object.entries(patch).some(([name, value]) => this.view[name as keyof DeckView] !== value)) return;
+    this.view = { ...this.view, ...patch };
+    this.hooks.view();
+  }
+  focus(): void {
+    if (this.script) this.script.view.focus();
+    else document.querySelector<HTMLElement>(".thumbs [aria-current], .live")?.focus();
+  }
+
+  // ---------------------------------------------------------------- the queue
+
+  private run<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(() => {
+      if (this.closed) throw new BackendError("closed");
+      return work();
+    });
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+  private failed(error: unknown): void {
+    if (error instanceof BackendError && error.code === "closed") return;
+    notify({ tone: "error", document: this.key, tag: "edit", text: t("files.editFailed", { reason: describeError(error) }) });
+  }
+
+  private learn(changed: Changed): void {
+    this.order = changed.order;
+    this.lastSlide = Math.max(this.lastSlide, ...changed.order);
+    for (const slide of changed.slides) this.slides.set(slide.id, slide);
+    if (this.slides.size > changed.order.length) {
+      const alive = new Set(changed.order);
+      for (const id of [...this.slides.keys()]) if (!alive.has(id)) { this.slides.delete(id); this.drawings.delete(id); this.full.delete(id); }
+    }
+    this.unfit = new Set(changed.unfit);
+    this.revision = changed.revision;
+    this.canUndo = changed.undo;
+    this.canRedo = changed.redo;
+  }
+  /** After an answer. `theirs`: the engine knows better than the script what it says. */
+  private take(changed: Changed, theirs: boolean): void {
+    const at = this.index;
+    this.learn(changed);
+    if (this.script) {
+      if (theirs) {
+        // What was typed since the last text sent is newer than this answer.
+        const newer = new Set<number>();
+        const { doc } = this.script.view.state;
+        const had = new Set(this.sent?.children);
+        doc.forEach((node) => { if (!had.has(node)) newer.add(node.attrs.id as number); });
+        this.script.take(changed.order, changed.slides, changed.caret, (id) => newer.has(id));
+        if (!newer.size) this.sent = this.script.view.state.doc;
+      } else this.script.redraw();
+      this.current = this.script.current;
+    } else {
+      const place = changed.caret ? Number(changed.caret) : this.current;
+      this.current = this.slides.has(place) ? place : this.order[Math.min(Math.max(at, 0), this.order.length - 1)];
+    }
+    this.set({ dirty: changed.dirty || this.waiting });
+    this.hooks.edited();
+    this.hooks.pulse();
+  }
+
+  // ---------------------------------------------------------------- the script
+
+  private typed(transaction: Transaction, before: EditorState): void {
+    const now = performance.now();
+    const more = transaction.doc.childCount !== before.doc.childCount || transaction.getMeta("paste");
+    if (!this.waiting) {
+      this.joins = !this.apart && !more && now - this.typedAt < TOGETHER;
+      this.caretBefore = this.script!.caret(before);
+      this.waiting = true;
+      void this.run(() => this.send()).catch((error: unknown) => this.failed(error));
+    }
+    this.apart = Boolean(more);
+    this.typedAt = now;
+    if (!this.view.dirty) this.set({ dirty: true });
+  }
+  /** Inside the queue only. */
+  private async send(): Promise<void> {
+    if (!this.script || !this.waiting) return;
+    this.waiting = false;
+    const { doc } = this.script.view.state;
+    const old = this.sent;
+    const known = new Map(old?.children.map((node) => [node.attrs.id as number, node]));
+    const slides = doc.children.filter((node) => known.get(node.attrs.id as number) !== node).map(written);
+    const order = doc.children.map((node) => node.attrs.id as number);
+    const sameOrder = old?.childCount === order.length && old.children.every((node, index) => node.attrs.id === order[index]);
+    this.sent = doc;
+    if (!slides.length && sameOrder) return;
+    try {
+      this.take(await backend.edit(this.id, { type: "script", slides, ...(!sameOrder && { order }) }, this.joins, this.caretBefore, this.script.caret()), false);
+    } catch (error) {
+      // The engine is as it was. Everything goes again with the next letter.
+      this.sent = null;
+      throw error;
+    }
+  }
+  private follow(): void {
+    const { current } = this.script!;
+    if (current !== this.current) {
+      this.current = current;
+      this.picked = null;
+      this.apart = true;
+    }
+    this.hooks.pulse();
+  }
+
+  // ---------------------------------------------------------------- other changes
+
+  /** What is half written goes on its way. */
+  commit(): void {
+    this.draft?.commit();
+  }
+  /** A change that is not of the text of the script. */
+  async edit(edit: Edit, merge = false): Promise<boolean> {
+    if (edit.type !== "text" && edit.type !== "notes") this.commit();
+    try {
+      await this.run(async () => {
+        await this.send();
+        const caret = this.script?.caret() ?? String(this.current);
+        const after = edit.type === "duplicate" && !this.script ? String(edit.copy) : caret;
+        const changed = await backend.edit(this.id, edit, merge, caret, after);
+        this.apart = true;
+        this.take(edit.type === "duplicate" && !this.script ? { ...changed, caret: after } : changed, true);
+      });
+      return true;
+    } catch (error) {
+      this.failed(error);
+      return false;
+    }
+  }
+  /** Keys wait, because the text they are for may be about to change. */
+  async travel(way: "undo" | "redo"): Promise<void> {
+    this.draft?.commit();
+    this.draft?.close();
+    const release = holdKeys();
+    try {
+      await this.run(async () => {
+        await this.send();
+        const changed = await backend[way](this.id);
+        this.apart = true;
+        if (changed) this.take(changed, true);
+      });
+    } catch (error) {
+      this.failed(error);
+    } finally {
+      release(true);
+    }
+  }
+
+  // ---------------------------------------------------------------- moving around
+
+  go(id: number): void {
+    if (!this.slides.has(id) || id === this.current) return;
+    this.draft?.commit();
+    this.draft?.close();
+    this.picked = null;
+    if (this.script) this.script.goTo(id);
+    else {
+      this.current = id;
+      this.hooks.pulse();
+    }
+  }
+  pick(shape: Picked | null): void {
+    if (this.picked?.id === shape?.id && this.picked?.nth === shape?.nth) return;
+    this.picked = shape && { id: shape.id, nth: shape.nth };
+    this.hooks.pulse();
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  /** The slide as it is now, with its texts measured. */
+  async draw(id: number): Promise<string> {
+    const ready = () => {
+      const drawn = this.drawings.get(id);
+      return drawn && drawn.rev === this.slides.get(id)?.rev && !this.unfit.has(id) ? drawn.html : null;
+    };
+    await prepare();
+    return ready() ?? this.run(async () => {
+      // Another one may have asked for it meanwhile.
+      const already = ready();
+      if (already !== null) return already;
+      const rev = this.slides.get(id)?.rev ?? 0;
+      let [html] = await backend.render(this.id, [id]);
+      if (this.unfit.has(id)) {
+        const { html: fitted, texts, full } = measure(html);
+        html = fitted;
+        if (full !== this.full.has(id)) {
+          this.full[full ? "add" : "delete"](id);
+          this.script?.redraw();
+        }
+        if (await backend.fit(this.id, id, rev, texts)) this.unfit.delete(id);
+      }
+      this.drawings.set(id, { rev, html });
+      return html;
+    });
+  }
+  /** The current slide with each composition. */
+  previews(id: number): Promise<{ composition: string; html: string }[]> {
+    return prepare().then(() => this.run(async () => (await backend.previews(this.id, id)).map(([composition, html]) => ({ composition, html: measure(html).html }))));
+  }
+
+  // ---------------------------------------------------------------- the way out
+
+  /**
+   * Everything written is in the engine, and every text is measured. The only door to saving,
+   * for the file and for the recovery copy.
+   */
+  async flush(): Promise<void> {
+    this.commit();
+    await this.run(() => this.send());
+    const tried = new Set<number>();
+    for (;;) {
+      const next = [...this.unfit].find((id) => !tried.has(id));
+      if (next === undefined) return;
+      tried.add(next);
+      // One that cannot be drawn is saved as it is.
+      await this.draw(next).catch(() => undefined);
+    }
+  }
+  saved(path: string, title: string, revision: number): void {
+    this.set({ path, title, access: "write", dirty: this.waiting || this.revision !== revision });
+  }
+  destroy(): void {
+    this.closed = true;
+    this.script?.destroy();
+  }
+}
+
+/** For tests and the console: whether script and engine say the same. */
+export const agrees = (deck: Deck): boolean => !deck.script || deck.script.view.state.doc.children.every((node) => {
+  const info = deck.slides.get(node.attrs.id as number);
+  return info !== undefined && slideNode(info).eq(slideNode(written(node)));
+});

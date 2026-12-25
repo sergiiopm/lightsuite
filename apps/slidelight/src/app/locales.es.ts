@@ -1,0 +1,56 @@
+export const app = {
+  menu: "Menú de Slidelight", minimize: "Minimizar", maximize: "Maximizar", restore: "Restaurar", closeWindow: "Cerrar",
+  tabs: "Presentaciones abiertas", newTab: "Presentación nueva", closeTab: "Cerrar {name}", unsaved: "Cambios sin guardar", allTabs: "Todas las presentaciones",
+  tools: "Herramientas", search: "Buscar acción", dismiss: "Cerrar aviso", notices: "Avisos",
+  palettePlaceholder: "Busca una acción o una diapositiva", actions: "Acciones", slides: "Diapositivas", nothing: "Nada con ese nombre. Prueba con otra palabra.",
+  new: "Presentación nueva", open: "Abrir…", recent: "Recientes", noRecent: "Aún no has abierto ningún archivo", save: "Guardar", saveAs: "Guardar como…",
+  close: "Cerrar presentación", showInFolder: "Mostrar en la carpeta", nextTab: "Presentación siguiente", previousTab: "Presentación anterior",
+  undo: "Deshacer", redo: "Rehacer", bold: "Negrita", italic: "Cursiva", bullets: "Viñetas", numbers: "Numeración", indentMore: "Aumentar nivel", indentLess: "Reducir nivel",
+  boldLetter: "N", italicLetter: "K",
+  newSlide: "Diapositiva nueva", duplicate: "Duplicar diapositiva", deleteSlide: "Eliminar diapositiva", slideUp: "Subir diapositiva", slideDown: "Bajar diapositiva",
+  nextSlide: "Diapositiva siguiente", previousSlide: "Diapositiva anterior", script: "Mostrar u ocultar el guion", list: "Mostrar u ocultar las diapositivas", theme: "Cambiar entre claro y oscuro",
+  auto: "Automática", autoTip: "La composición sigue al texto", present: "Presentar", presentTip: "Presentar desde el principio", presentHere: "Presentar desde esta diapositiva",
+  nextArea: "Ir a la zona siguiente",
+  slide: "Diapositiva {at} de {total}", saving: "Guardando…", dark: "Oscuro", light: "Claro",
+  slideName: "Diapositiva {at}", untitled: "Sin título",
+};
+export const script = {
+  label: "Guion", title: "Título", note: "Notas para quien presenta", full: "No cabe en la diapositiva. Quita texto o pártela en dos.",
+  picture: "Imagen", chart: "Gráfico", table: "Tabla", shape: "Forma", group: "Grupo", object: "Objeto",
+};
+export const stage = {
+  live: "Diapositiva", compositions: "Composición", cover: "Portada", titleText: "Título y texto", columns: "Columnas", figure: "Dato", byHand: "A mano",
+  notes: "Notas", notesEmpty: "Escribe las notas de esta diapositiva", failed: "Esta diapositiva no se puede dibujar. Al guardar se conserva como está.",
+  end: "Fin de la presentación", ended: "Avanza o pulsa Esc para salir",
+};
+export const files = {
+  presentations: "Presentaciones", name: "Presentación {number}",
+  unsavedTitle: "¿Guardar los cambios de {name}?", unsavedText: "Si no los guardas, se pierden.", dontSave: "No guardar", saveAs: "Guardar como…", overwrite: "Sobrescribir",
+  changedTitle: "{name} ha cambiado en el disco", changedText: "Otro programa la ha modificado desde que la abriste. Si la sobrescribes, esos cambios se pierden.",
+  saveFailedTitle: "No se ha guardado {name}", openFailed: "No se ha abierto {name}. {reason}", saveFailed: "No se ha guardado {name}. {reason}",
+  openInUse: "Otro programa la tiene abierta y no deja leerla. Ciérrala allí e inténtalo de nuevo.", openDenied: "No tienes permiso para leerla.",
+  externalChanged: "Otro programa ha cambiado este archivo.", externalRemoved: "Este archivo ya no está en su carpeta. Guárdalo para no perderlo.",
+  reload: "Volver a cargar", reloadTitle: "¿Volver a cargar {name}?", reloadText: "Perderás los cambios que no has guardado.", reloadFailed: "No se ha vuelto a cargar {name}. {reason}",
+  readOnly: "Este archivo es de solo lectura. Para conservar tus cambios, guarda una copia.", inUse: "Este archivo está abierto en otro programa. Podrás guardar una copia con otro nombre.",
+  recoverTitle: "Hay trabajo sin guardar", recoverText: "Slidelight se cerró antes de guardar estas presentaciones. Las que no marques se conservan para la próxima vez.",
+  recover: "Recuperar", discard: "Descartar", later: "Ahora no", recovered: "recuperada", keep: "Conservar",
+  recoveredCopy: "Es la copia recuperada, con los cambios que no se guardaron. {name} está abierta en otra pestaña.",
+  discardTitle: "¿Descartar esta copia?|¿Descartar estas {count} copias?", discardText: "Se borran para siempre, con los cambios que no se guardaron.",
+  autosaveFailed: "No se puede guardar la copia de recuperación. Guarda la presentación a mano. {reason}", editFailed: "No se ha hecho el cambio. {reason}",
+};
+export const error = {
+  notFound: "El archivo no existe o se ha movido.", inUse: "Otro programa tiene abierto el archivo. Ciérralo allí o guarda una copia con otro nombre.",
+  readOnly: "El archivo es de solo lectura. Guarda una copia con otro nombre.", accessDenied: "No tienes permiso para escribir ahí. Elige otra carpeta.",
+  diskFull: "No queda espacio en el disco.", copyKept: "El archivo no se ha podido reemplazar. Lo que has guardado está en {path}.",
+  changedOnDisk: "Otro programa ha cambiado el archivo.", alreadyOpen: "Ese archivo ya está abierto en otra pestaña.",
+  passwordProtected: "Tiene contraseña. Ábrela en PowerPoint y guárdala sin ella.", legacyFormat: "Es una presentación antigua (.ppt). Guárdala como .pptx en PowerPoint.",
+  notPptx: "No es una presentación de PowerPoint.", damaged: "El archivo está dañado.", tooLarge: "El archivo es demasiado grande.",
+  unsupportedFormat: "Slidelight guarda cada archivo con el tipo que tenía.", missingImage: "Falta una imagen.",
+  closed: "La presentación ya está cerrada.", unknown: "Ha ocurrido un error.",
+};
+/** What people call things, for the palette. */
+export const words = {
+  new: "crear, documento", open: "cargar, archivo", save: "grabar", saveAs: "copia, exportar, renombrar", bullets: "lista, puntos", numbers: "lista numerada", newSlide: "añadir, insertar, página",
+  duplicate: "copiar diapositiva", deleteSlide: "borrar, quitar", present: "pantalla completa, proyectar, reproducir", presentHere: "pantalla completa, proyectar", theme: "modo oscuro, modo claro, noche",
+  compose: "composición, diseño, plantilla", auto: "composición automática, diseño", script: "texto, panel",
+};

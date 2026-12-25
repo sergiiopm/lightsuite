@@ -1,0 +1,193 @@
+import { useEffect, useRef, useState } from "react";
+import { t, useLanguage } from "@/app/i18n";
+import { activeDeck, useDeck } from "~/app/session";
+import type { Deck } from "~/app/deck";
+import type { Composition } from "~/app/model";
+import { Picture } from "./drawing";
+import { Live } from "./live";
+
+/** A drawing that React only gives a place to. */
+function Frame({ html, size }: { html: string; size: readonly [number, number] }) {
+  const place = useRef<HTMLSpanElement>(null);
+  const picture = useRef<Picture | null>(null);
+  useEffect(() => {
+    const made = new Picture(size);
+    picture.current = made;
+    place.current!.append(made.host);
+    return () => made.destroy();
+  }, [size]);
+  useEffect(() => picture.current?.set(html), [html, size]);
+  return <span ref={place} aria-hidden="true" />;
+}
+
+const NAMES = { cover: "stage.cover", text: "stage.titleText", columns: "stage.columns", figure: "stage.figure" } as const;
+
+function Compositions({ deck }: { deck: Deck }) {
+  const { id, rev, composition, byHand } = useDeck(({ current, slide }) => ({ id: current, rev: slide?.rev, composition: slide?.composition, byHand: slide?.byHand ?? false }), { id: 0, rev: 0, composition: null, byHand: false });
+  const [shown, setShown] = useState<{ id: number; list: { composition: string; html: string }[]; own: string }>({ id: 0, list: [], own: "" });
+  const row = useRef<HTMLDivElement>(null);
+  const before = useRef(0);
+  useEffect(() => {
+    let stale = false;
+    // They wait for a pause in the typing, and come almost at once with another slide.
+    const wait = before.current === id ? 250 : 60;
+    before.current = id;
+    const timer = setTimeout(() => {
+      void Promise.all([deck.previews(id), deck.draw(id)]).then(([list, own]) => { if (!stale) setShown({ id, list, own }); }, () => undefined);
+    }, wait);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [deck, id, rev]);
+  const choose = (value: Composition) => void deck.edit({ type: "compose", slide: id, composition: value });
+  const cells = [
+    ...(byHand && shown.id === id ? [{ key: "byHand", name: t("stage.byHand"), html: shown.own, on: true, run: () => undefined }] : []),
+    ...shown.list.map((item) => ({
+      key: item.composition, name: t(NAMES[item.composition as Composition]), html: item.html, on: !byHand && item.composition === composition, run: () => choose(item.composition as Composition),
+    })),
+  ];
+  const chosen = Math.max(0, cells.findIndex(({ on }) => on));
+  return (
+    <div className="looks" role="radiogroup" aria-label={t("stage.compositions")} ref={row} onKeyDown={(event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const buttons = [...row.current!.querySelectorAll("button")];
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      buttons[(at + step + buttons.length) % buttons.length].focus();
+    }}>
+      {cells.map(({ key, name, html, on, run }, index) => (
+        <button key={key} type="button" role="radio" aria-checked={on} tabIndex={index === chosen ? 0 : -1} data-look={key}
+          onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!on) run(); }}>
+          <Frame html={html} size={deck.size} />{name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Notes of a deck without a script. */
+function Notes({ deck }: { deck: Deck }) {
+  const { id, notes } = useDeck(({ current, slide }) => ({ id: current, notes: slide?.notes ?? "" }), { id: 0, notes: "" });
+  return <NotesOf key={id} deck={deck} id={id} notes={notes} />;
+}
+function NotesOf({ deck, id, notes }: { deck: Deck; id: number; notes: string }) {
+  const [value, setValue] = useState(notes);
+  const known = useRef(notes);
+  const now = useRef(notes);
+  const pause = useRef(0);
+  if (notes !== known.current) {
+    // Undone, or changed by someone else.
+    known.current = notes;
+    now.current = notes;
+    setValue(notes);
+  }
+  const commit = () => {
+    clearTimeout(pause.current);
+    if (now.current === known.current) return;
+    known.current = now.current;
+    void deck.edit({ type: "notes", slide: id, text: now.current });
+  };
+  const draft = useRef({ commit, close: () => undefined });
+  draft.current.commit = commit;
+  const leave = () => {
+    commit();
+    if (deck.draft === draft.current) deck.draft = null;
+  };
+  useEffect(() => leave, []);
+  return (
+    <label className="notes">
+      <span>{t("stage.notes")}</span>
+      <textarea value={value} placeholder={t("stage.notesEmpty")} rows={3}
+        onFocus={() => { deck.draft?.close(); deck.draft = draft.current; }} onBlur={leave}
+        onChange={(event) => {
+          now.current = event.target.value;
+          setValue(event.target.value);
+          clearTimeout(pause.current);
+          pause.current = window.setTimeout(commit, 900);
+        }} />
+    </label>
+  );
+}
+
+export function Stage({ deck }: { deck: Deck }) {
+  useLanguage();
+  const place = useRef<HTMLDivElement>(null);
+  const live = useRef<Live | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const made = new Live(deck, t("stage.live"), setFailed);
+    live.current = made;
+    place.current!.append(made.element);
+    made.update();
+    return () => {
+      made.destroy();
+      made.element.remove();
+      live.current = null;
+    };
+  }, [deck]);
+  const state = useDeck(({ current, slide, picked }) => `${current}/${slide?.rev}/${picked?.id}/${picked?.nth}`, "");
+  useEffect(() => live.current?.update(), [state]);
+  const [w, h] = deck.size;
+  return (
+    <div className="show">
+      <div className="show-in" style={{ ["--ratio" as string]: w / h }}>
+        <div className="show-live" ref={place} hidden={failed} />
+        {failed && <p className="show-failed" style={{ aspectRatio: `${w} / ${h}` }}>{t("stage.failed")}</p>}
+        {deck.scripted ? <Compositions deck={deck} /> : <Notes deck={deck} />}
+      </div>
+    </div>
+  );
+}
+
+/** Slides of a deck without a script. Drawn when they come near. */
+export function Thumbs({ deck }: { deck: Deck }) {
+  useLanguage();
+  const { order, current } = useDeck((value) => ({ order: value.order, current: value.current }), { order: [], current: 0 });
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => { list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }); }, [current, order]);
+  return (
+    <ol className="thumbs" ref={list} aria-label={t("app.slides")} onKeyDown={(event) => {
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
+      const at = order.indexOf(current);
+      const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 5, PageUp: at - 5, Home: 0, End: order.length - 1 }[event.key];
+      if (to === undefined) {
+        if (event.key === "Delete" && order.length > 1) void deck.edit({ type: "delete", slide: current });
+        else return;
+      } else deck.go(order[Math.max(0, Math.min(order.length - 1, to))]);
+      event.preventDefault();
+      requestAnimationFrame(() => list.current?.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true }));
+    }}>
+      {order.map((id, index) => <Thumb key={id} deck={deck} id={id} index={index} current={id === current} />)}
+    </ol>
+  );
+}
+function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: number; current: boolean }) {
+  const { rev, title } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "" });
+  const place = useRef<HTMLButtonElement>(null);
+  const [near, setNear] = useState(false);
+  const [html, setHtml] = useState("");
+  useEffect(() => {
+    const watch = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { root: place.current!.closest(".thumbs"), rootMargin: "400px" });
+    watch.observe(place.current!);
+    return () => watch.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!near) return;
+    let stale = false;
+    // The slide one is looking at goes first.
+    const timer = setTimeout(() => void deck.draw(id).then((drawn) => { if (!stale) setHtml(drawn); }, () => undefined), 30);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [deck, id, rev, near]);
+  return (
+    <li>
+      <button ref={place} type="button" aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${title || t("app.untitled")}`} onClick={() => activeDeck()?.go(id)}>
+        <i>{index + 1}</i><Frame html={html} size={deck.size} />
+      </button>
+    </li>
+  );
+}

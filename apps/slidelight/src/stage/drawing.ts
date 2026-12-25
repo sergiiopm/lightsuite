@@ -1,0 +1,97 @@
+/**
+ * A slide on the page. The engine writes it at its real size; here it goes in a shadow root,
+ * so no style of the app reaches it, and a transform gives it the size of its place.
+ */
+import { backend } from "~/app/backend";
+import type { Fitted } from "~/app/model";
+import { fitBox } from "./fit";
+
+const sheet = new CSSStyleSheet();
+let ready: Promise<void> | null = null;
+/** Styles and fonts, before the first slide: a text measured with another font would be wrong. */
+export const prepare = (): Promise<void> => (ready ??= backend.styles().then(async ([style, faces]) => {
+  sheet.replaceSync(`:host { display: block; position: relative; overflow: hidden; contain: strict; }
+    section { position: absolute !important; left: 0; top: 0; transform-origin: 0 0; } ${style}`);
+  const element = document.createElement("style");
+  element.textContent = faces;
+  document.head.append(element);
+  await Promise.all([...document.fonts].map((face) => face.load().catch(() => undefined)));
+}));
+
+function holder(): { host: HTMLElement; root: ShadowRoot } {
+  const host = document.createElement("div");
+  const root = host.attachShadow({ mode: "open" });
+  root.adoptedStyleSheets = [sheet];
+  return { host, root };
+}
+
+export class Picture {
+  readonly host: HTMLElement;
+  readonly root: ShadowRoot;
+  private html = "";
+  private readonly watch: ResizeObserver;
+  /** Pixels of the window for each one of the slide. */
+  scale = 1;
+  onScale?: () => void;
+
+  constructor(readonly size: readonly [number, number], label?: string) {
+    ({ host: this.host, root: this.root } = holder());
+    this.host.className = "slide";
+    this.host.style.aspectRatio = `${size[0]} / ${size[1]}`;
+    if (label) {
+      this.host.setAttribute("role", "img");
+      this.host.setAttribute("aria-label", label);
+    }
+    this.watch = new ResizeObserver(() => this.fit());
+    this.watch.observe(this.host);
+  }
+  get section(): HTMLElement | null {
+    return this.root.querySelector("section");
+  }
+  set(html: string): void {
+    if (html === this.html) return;
+    this.html = html;
+    this.root.innerHTML = html;
+    this.fit();
+  }
+  /** Draws again what was changed by hand on the page. */
+  restore(): void {
+    this.root.innerHTML = this.html;
+    this.fit();
+  }
+  private fit(): void {
+    const { clientWidth } = this.host;
+    if (clientWidth) this.scale = clientWidth / this.size[0];
+    if (this.section) this.section.style.transform = `scale(${this.scale})`;
+    this.onScale?.();
+  }
+  destroy(): void {
+    this.watch.disconnect();
+    this.host.remove();
+  }
+}
+
+let bench: ShadowRoot | null = null;
+export interface Measured { html: string; texts: Fitted[]; full: boolean }
+/** Fits the texts of a slide out of sight and gives it back drawn like that. */
+export function measure(html: string): Measured {
+  if (!bench) {
+    const { host, root } = holder();
+    host.style.cssText = "position:fixed;left:0;top:0;width:10px;height:10px;visibility:hidden;pointer-events:none";
+    host.setAttribute("aria-hidden", "true");
+    document.body.append(host);
+    bench = root;
+  }
+  bench.innerHTML = html;
+  const texts: Fitted[] = [];
+  let full = false;
+  for (const box of bench.querySelectorAll<HTMLElement>('.s[data-id] > .t[data-fit="text"]')) {
+    const { id, nth } = (box.parentElement as HTMLElement).dataset;
+    const { scale, less, fits } = fitBox(box);
+    texts.push({ id: Number(id), nth: Number(nth), scale, less });
+    full ||= !fits;
+  }
+  const done = bench.innerHTML;
+  bench.replaceChildren();
+  return { html: done, texts, full };
+}
