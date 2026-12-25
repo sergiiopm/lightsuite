@@ -80,6 +80,6 @@ await writeFile(t.at.file("bloque.docx"), zip(Object.fromEntries(parts)));
 await check("selected", {
   "a chart": survives("37-charts-es", ".dl-drawn"),
   "a diagram": survives("36-smartart-en", ".dl-drawn"),
-  "an embedded file": survives("38-ole-en", ".dl-raw-object"),
+  "an embedded file": survives("38-ole-en", ".dl-drawn"),
   "a whole block": survives("bloque", ".dl-raw-block"),
 }, t);

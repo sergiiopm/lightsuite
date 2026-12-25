@@ -204,7 +204,13 @@ async function clean() {
   for (const file of given) {
     const bytes = await readFile(file);
     const narrow = bytes.toString("latin1").toLowerCase();
-    const found = forms.findIndex((word) => narrow.includes(word) || narrow.includes(Buffer.from(word, "utf16le").toString("latin1")));
+    const found = forms.findIndex((word) => [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => {
+      // The name of a PC can be part of that of somebody who wrote a library.
+      for (let place = narrow.indexOf(form); place >= 0; place = narrow.indexOf(form, place + 1)) {
+        if (word !== hostname().toLowerCase() || !/[a-z0-9]/.test(narrow[place - 1] + narrow[place + form.length])) return true;
+      }
+      return false;
+    }));
     // The word itself is not written anywhere.
     if (found >= 0) throw new Error(`Error: ${path.basename(file)} names this PC, word ${found}`);
     if (samples.some((sample) => bytes.includes(sample))) throw new Error(`Error: ${path.basename(file)} has a font of Office`);
