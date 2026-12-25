@@ -52,7 +52,8 @@ The answers are in `REVIEW-BETA.md`, 3, 5, 6, 7 and 8. The real app tests are `s
   `keepFocus` of `src/ui/focus.ts` goes on any piece that must not take the keys from the text.
 - **Name of the build.** `product` in `src/app/product.ts`, read from Tauri. In the browser, `?product=Doclight Beta` in the address tries it.
 - **Sections.** `plugins/sections.ts` of the core has the rule of Word for a deleted section end. No command has to think of it.
-- **Kept XML and images.** `media` on `rawInline` and `rawBlock` gives the images that the XML names. Anything that moves content to another document goes through `mapMedia` and `moveMedia`.
+- **Kept XML and its parts.** `links` on `rawInline`, `rawBlock`, `image` and `shape` says what each relationship of the kept XML leads to. Anything that
+  moves content to another document goes through `mapParts` and `moveParts`, with the names that `copyParts` of the backend gives.
 - **Keys that wait.** `holdKeys` around anything that changes the document under the person. A synthetic key does nothing by itself, so `hold.ts` does what the browser would.
 - **Proposal for the icon, not done.** The same page and fold for the beta, drawn as an outline in ink instead of filled in blue. It is told apart in the
   taskbar by its shape, also in grey, without a badge or a new color. It is one more icon in `beta.conf.json`, with a light version if the taskbar is dark.
@@ -74,7 +75,19 @@ The answers are in `REVIEW-BETA.md`, 3, 5, 6, 7 and 8. The real app tests are `s
   1, 2, 3 in both letters. References and links already point to the bookmarks of their letter.
 - **Columns of different width.** Page setup keeps `columns.widths` unless the number of columns or the space changes.
 
+- **21, objects of another document.** `crates/docx/src/transfer.rs` takes a part with everything below it and puts it in another package, with
+  free names, or uses again what is identical. A save writes only the parts that something leads to, so an undone paste leaves nothing.
+  `copies.rs` gives each drawing its own chart or diagram, and each embedded object its own shape name, because Word finds the
+  object by it and leaves only the picture of a second one. `docx_hold_copied` keeps the last copied document once it is closed.
+  What cannot come is not on the page, and a notice says how many. Ctrl+A and Ctrl+E use `selectAll` of the core, as the browser left out a
+  picture at either end. Real app test in `src-tauri/tests/app/objects.mjs`; with `DOCLIGHT_SAVED` it keeps the files. Word opened all of
+  them without repair and with the objects of the source, once, twice, undone and done again, in a header and in a note.
+- **22, a cell split again.** The paragraphs go along the columns of the first row, the first ones with one more, as measured in Word.
+  `MOVES_ONLY` keeps it out of the tracked changes, and the locks still apply.
+- **24, a tracked join.** The format of the next paragraph wins, as in Word, and a picture keeps the letters it had (`keepObjectFormat`).
+
 ## Not checked, and gaps
+- An object copied before the app was opened, or before copying from another document that is closed too, does not come. The notice says it.
 - Of the findings above, only the 4 has been opened in Word again. The others have tests.
 - In a letter with several sections, Word prints the endnotes at the end of each section and not of the letter.
 - `IF`, `NEXT` and `ADDRESSBLOCK` merge fields are kept as they are. Old .xls files are refused with an explanation.
