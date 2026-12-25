@@ -6,7 +6,7 @@ Interactive proposals for the PDF app of Lightsuite. Each page is one file that 
 ```
 node docs/pdf/design/build.mjs
 PW=<playwright-core folder> CHROME=<chrome-headless-shell> node docs/pdf/design/shoot.mjs [part of a name, or a regular expression]
-PW=<playwright-core folder> CHROME=<chrome-headless-shell> node docs/pdf/design/check.mjs [part of a name]
+PW=<playwright-core folder> CHROME=<chrome-headless-shell> node docs/pdf/design/check.mjs [regular expression of names] [part/of]
 ```
 
 The index carries pictures from `shots/`, so take them again and build once more after changing a mockup.
@@ -25,7 +25,7 @@ Options in the address of the three mockups: `?flujo=leer|unir|sacar|reducir|fir
 | `src/receta.js`, `receta.css` | The proposal Receta, the changes as sentences that are worked out again from the first |
 | `src/index.html`, `index.css`, `index.js` | The page with the three |
 | `src/marks.js`, `marca.*` | Names, marks and colors, and the section to choose them |
-| `check.mjs`, `check-*.mjs` | The checks, all run by `check.mjs`. `check-hand.mjs` has what the three share: dragging, focus, notices and the digital signature |
+| `check.mjs`, `check-*.mjs` | The checks, all run by `check.mjs`. `check-hand.mjs` has what the three share: dragging, focus, notices and the digital signature. `check-last.mjs` has every order of the palette against its button and its key, undoing after saving, what is half done, many tabs and small windows. `check.mjs . 1/4` to `4/4` go over everything in four short runs |
 | `make/` | How the pictures were made: `scene.html` draws the market, `scans.html` lays out the annex, `paper.py` scans it |
 
 ## Licenses

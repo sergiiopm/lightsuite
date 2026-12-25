@@ -96,3 +96,40 @@ So the recommendation of the index holds. Its reasons and its price have to chan
 - Whether pressing changes the size of something in Receta. That test did not finish.
 - Printing. The mockups only say what would happen.
 - Domains in part, because the registry refused more questions. Trademarks not at all.
+
+## Answers
+
+What was done with each finding, December 2026. The checks are in `check-last.mjs`.
+
+1. Fixed at the root. Button, menu, key and palette call the same `act(name)`. A check goes over every order of the palette in the three and compares it with its button and its key, and with what Ctrl+S answers.
+2. Fixed. Every state has a number and saving remembers its own, also for redoing, "(copia)" and the question on closing. In Receta, with no steps left there is only the original, so there is nothing to save.
+3. Fixed. The stroke is kept when the pointer goes up. The wait only delays how the page is painted.
+4. Fixed. Both reasons are out of the index.
+5. Fixed. The recommendation is Página with the table of Mesa, with its price.
+6. Fixed. Resolving is a change like the other notes, and in Receta it is a step.
+7. Fixed. It reduces what was not reduced, and the button that undoes says what and appears only when that was the last change.
+8. Fixed. No key moves anything in Mesa, Enter and Escape included.
+9. Fixed as in Doclight. Tabs shrink to 92 px, then they scroll with the wheel, and a button opens the list of all.
+10. Fixed. The comment and the strokes stay with their tab.
+11. Fixed. A stroke needs 60 px of length and 24 px of side, and less never replaces the one kept.
+12. Fixed. The levels are the ones of the engine. Page 3 of the annex is a true scan at 300 dpi, and the weights before are measured on the twelve pages at 300 dpi and quality 85, no longer typed. The annex goes from 31.8 to 10.1 MB and the tender from 6.2 to 2.1 MB.
+13. Fixed. In scans it says that the text is part of the picture and loses detail.
+14. Fixed. The form calculates nothing and says why.
+15. Added to the index, with what a drawn signature does not prove. Password on opening, refusal and progress are still to be drawn in the chosen one.
+16. Fixed. The tray stays until "Cerrar".
+17. Fixed. "Haz clic o pulsa Intro", and the index names the two ways.
+18. Fixed.
+19. Fixed. It opens as it is in the disk.
+20. Fixed at 720 by 450. The bar shortens, and in Receta the field to write stays at the bottom of the column.
+21. Fixed. The focus goes to the bar and Ctrl+Z takes the last stroke.
+22. Fixed. One stop for each list, arrows inside.
+23. Left for the app, written in `HANDOFF.md`.
+24. Fixed. It has a height, and scrolls inside.
+25. Fixed, with that sentence.
+26. Left for the app, written in `HANDOFF.md`.
+27. Fixed. It asks on saving, and one can still save without it, which is said.
+28. Fixed in the text. Trademarks are still not searched.
+
+The suspicion in Mesa was true. Coming closer and stepping back stopped the page 110 to 145 ms, because the 54 sheets were taken out and made again, 40,000
+elements to work out. Now they stay in a layer of their own that is moved whole, and it takes 11 to 19 ms. When coming closer there is still one frame of
+50 to 70 ms, which is painting the big pages without a graphics card. It has to be tried on a normal screen.

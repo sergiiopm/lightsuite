@@ -22,15 +22,18 @@ file has to weigh less. Then it signs the works contract.
 
 | Document | Pages | Weight | What it has |
 |---|---|---|---|
-| Pliego del mercado de Abastos | 42 | 6,2 MB | Cover, contents, report, 24 numbered clauses, technical terms, budget tables (plumbing is 23 to 25), 8 drawings, calendar, award criteria, and an offer form with fields to fill in on 41 and 42. Bookmarks. It carries the digital signature of the town |
-| Anexo fotográfico | 12 | 31,8 MB | Scans, 300 dpi, a bit crooked: minutes of visits with stamps, and pictures. No bookmarks |
+| Pliego del mercado de Abastos | 42 | 2,1 MB | Cover, contents, report, 24 numbered clauses, technical terms, budget tables (plumbing is 23 to 25), 8 drawings, calendar, award criteria, and an offer form with fields to fill in on 41 and 42. Bookmarks. It carries the digital signature of the town |
+| Anexo fotográfico | 12 | 10,1 MB | Scans, 300 dpi, a bit crooked: minutes of visits with stamps, and pictures. No bookmarks |
 | Contrato de obra | 8 | 412 KB | Clauses. On page 8, two places to sign, "El promotor", already signed by hand, and "El contratista", empty |
 
 - Pages are real text in HTML, at real size (A4, 794 by 1123 px at 100 %). It can be selected and found. No
   lorem ipsum: clauses that a Spanish public work would have, amounts that add up, the same names everywhere.
 - Paper stays white in the dark theme: it is somebody's document. The interface around it is dark.
 - **Reducing is real.** Scans are JPEG pictures. The page draws them again on a canvas with fewer pixels and
-  lower quality, reads the bytes it got, and shows that picture and that weight. Text pages do not change.
+  lower quality, reads the bytes it got, and shows that picture and that weight. Text pages do not change. The levels are the ones of the engine.
+  Light is 200 dpi and quality 85. Medium is 150 and 75, but 200 dpi in a scan that fills its page. Strong is 100 and 60.
+- The weights before reducing are measured, not typed: every page of the annex was made at 300 dpi and quality 85. Page 3 goes
+  whole into the mockups, so Light has something to lose there. The others go smaller, to keep each file under 5 MB.
 - A PDF dropped from the PC cannot be read by a mockup. Say so, and use the sample annex in its place.
 
 ## Rules of the look, closed
@@ -89,7 +92,7 @@ to read.
 - **Take out.** Press, Shift, Ctrl or a marquee choose sheets. Dragged to an empty place they are a new row,
   a new PDF. Ctrl copies instead of moving. Until it is saved the files on the disk do not change, and the table says so.
 - **Join.** Drag a row by its name over another one: at the end, or between two sheets. A file from the PC, the same.
-- **Reduce.** "Peso" puts under each sheet what it weighs, as a figure and a bar, so that one sees which ones are to
+- **Reduce.** "Reducir" puts under each sheet what it weighs, as a figure and a bar, so that one sees which ones are to
   blame. It is applied to a row or only to the chosen sheets. A loupe follows the pointer over a
   sheet and shows it at real size, half before and half after.
 - **Sign.** The signature and the initials are slips of paper in a tray at the bottom. One is dragged to a sheet; it
@@ -133,8 +136,8 @@ coordinator in `src/marks.js`.
 
 ## State
 
-Stage 2 done and corrected: `pagina.html`, `mesa.html`, `receta.html` and `index.html`, with their scripts. All the checks of
-`check.mjs` pass at 1440 and 820 px, light and dark. The recommendation (Página) and the cost of building each one are written in
+Stage 2 done, corrected and reviewed: `pagina.html`, `mesa.html`, `receta.html` and `index.html`, with their scripts. All the checks of
+`check.mjs` pass at 1440 and 820 px, light and dark. The recommendation (Página, with the table of Mesa when stepping back) and the cost of building each one are written in
 `src/index.html`. What is left is for the owner to choose.
 
 What the correction left as rules:
@@ -147,6 +150,27 @@ What the correction left as rules:
 - **The digital signature has three levels.** Filling a field respects it. Turning, highlighting, commenting and signing by hand keep
   the signed bytes, so it covers the version before the change. Joining, removing, taking out, ordering and reducing lose it.
   Saving proposes a copy in the last two, with a different question.
+
+What the review left as rules (`REVIEW.md` has the answers one by one):
+
+- **One way to do each thing.** The button, the menu, the key and the palette all call `act(name)` in `core.js`, which looks first in
+  `page.do` and then in `DO`. An order of the palette is a name, a key and that action. `check-last.mjs` goes over every order and compares
+  what the person sees with what the button and the key do.
+- **Saving remembers the state that was saved.** Every state has a number (`d.v`) and saving keeps it (`d.safe`), so undoing past the
+  saved state is a change again. "No guardar" brings back what is in the disk (`d.disk`).
+- **What is half done belongs to its tab**, a comment (`d.draft`) and the strokes of a signature (`d.pen`). The ink of Receta is kept
+  when the pointer goes up, and the wait only delays how the page is painted.
+- **A stroke has to be long enough to be a signature** (`isInk`), and never replaces the one kept if it is not.
+- **Every list is one stop of Tab**, with the arrows inside (`data-list`).
+- **Tabs shrink to 92 px, then they scroll**, and a button opens the list of all.
+
+- **In Mesa the sheets of the table are never taken out to read** (`.far`). They stay in a layer that moves whole and waits out of the window, and
+  the pages being read go in another (`.nigh`). Taking them out cost 110 to 145 ms at each step, now 11 to 19.
+
+Left for the app, from the review:
+
+- **Choosing a sentence with the keyboard** (23), to highlight or comment it without the mouse.
+- **The first signature, when none is kept** (26). The mockups always have one.
 
 What another page can take from `src/core.js`: `boot(page)` draws the window and calls the page object back (`bars`, `stage`,
 `init`, `arrive`, `all`, `leaves`, `goTo`, `key`, `do`). `d.pages` is replaced, never changed in place, because the headings
