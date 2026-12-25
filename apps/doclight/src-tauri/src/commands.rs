@@ -328,7 +328,7 @@ pub async fn installed_fonts() -> Result<Vec<String>> {
 #[tauri::command]
 pub async fn find_fonts(fonts: State<'_, Arc<OfficeFonts>>, names: Vec<String>) -> Result<Vec<Found>> {
     let fonts = fonts.inner().clone();
-    work(move || Ok(fonts.find(names, system::has_font))).await
+    work(move || Ok(fonts.find(names, system::look_for_font))).await
 }
 
 #[tauri::command]
