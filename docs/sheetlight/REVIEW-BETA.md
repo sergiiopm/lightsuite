@@ -42,6 +42,8 @@ The wrong value is also the one saved in the file; Excel corrects it on opening,
   that a filter did it. It takes them as hidden by hand (`cell_hidden_status`, `base/src/functions/subtotal.rs:205` of the engine).
 - Fix: keep the filter of the engine (`auto_filter`, `has_filters`) up to date in `apply_filter`, also in undo, and calculate again.
 
+**Corrected.** The rows that a filter hides are told to the engine as such, also in undo.
+
 ### B3. Dates with the default format of Excel are shown with the month first. Confirmed
 
 Excel gives number format 14 to every date typed in it. 3 April 2026 is shown as `04-03-26`, which reads as 4 March, while the formula bar says
@@ -51,6 +53,8 @@ Excel gives number format 14 to every date typed in it. 3 April 2026 is shown as
   the region. The list of `tools/excel-qa/excelqa/display.py` has neither.
 - Fix: show 14 as `dd/mm/yyyy` and 22 as `dd/mm/yyyy h:mm`, saving the same number of format, and give 14 to the dates of formulas.
 
+**Corrected.** Formats 14 and 22 follow the region of Windows, as in Excel, and the file keeps the same number of format.
+
 ### B4. Formulas that name a whole table. Confirmed
 
 - Typed here: `=VLOOKUP("b",Tabla1,3,FALSE)` gives 2,5, but Excel opens the saved file with `#¿NOMBRE?` until the cell is entered again.
@@ -59,6 +63,8 @@ Excel gives number format 14 to every date typed in it. 3 April 2026 is shown as
   Looking up in a table by its name is common: 40 formulas of the test invoices.
 - Fix: read `Name[]` as the data of the table (`base/src/expressions/lexer/structured_references.rs`), and write the brackets when saving.
 
+**Corrected.** `Tabla1[]` is read, and the brackets are written when saving.
+
 ## High
 
 ### B5. Copying to another workbook turns formulas into values. Confirmed
@@ -66,10 +72,14 @@ Excel gives number format 14 to every date typed in it. 3 April 2026 is shown as
 - Cause: `same_doc` in `src-tauri/src/engine/workbook/paste.rs:195`.
 - Fix: paste formulas that only refer to their own sheet. For the rest, say that values were pasted.
 
+**Corrected.** They go as formulas when they only refer to their own sheet and those cells. When they do not, a notice says how many arrived as values.
+
 ### B6. Filling dates at the end of the month goes wrong. Confirmed
 31/01/2026 and 28/02/2026, dragged: 28/03, 25/04, 23/05, 20/06. Excel: 31/03, 30/04, 31/05, 30/06.
 - Cause: `month_step` (`src-tauri/src/engine/workbook/fill.rs:253`) asks for the same day in all of them, so it counts 28 days.
 - Fix: when all of them are the last day of their month, go on with ends of month.
+
+**Corrected.** Ends of month go on with ends of month.
 
 ### B7. Data validation is not applied, and nobody says so. Confirmed
 "Inventada" in a list cell, `abc` and `-5` in whole numbers from 0, `123` where 13 characters are asked: all accepted. Excel refuses them. There is no list
@@ -83,6 +93,8 @@ of refusal of Excel (`src/shell/CellRule.tsx`, `BreachDialog` in `src/editor/Edi
 ### B8. Rows typed under a table stay out of it. Confirmed
 Typed below the last row of `Clientes`, the saved table is still `$A$1:$C$7`. Excel makes it grow while typing, so here sums and lookups by the name of the
 table skip the new rows. Inserting a row inside is right, calculated columns included.
+
+**Corrected.** The table grows with what is typed or pasted under it, with its formats, rules and calculated columns.
 
 ### B9. Formulas in Spanish are not explained. Confirmed
 `=SUMA(1;2)`, `=SUM(A1;A2)` and `=A1*1,21` are refused with "Hay un problema con esta fórmula". `=SUMA(A1:A2)`, `=SI(…)` and `=PROMEDIO(…)` are
@@ -112,14 +124,14 @@ data bars (`src/lib/contrast.ts`). `tests/unit/contrast.test.ts` measures the co
 | Medium | A date typed in a column of normal width shows `#######`. Excel widens the column | Corrected with the rule measured in Excel: dates, amounts and formulas widen a column whose width nobody chose; a General number first gives decimals away. Undone with what was typed |
 | Medium | `12.5` with the point of the main keyboard is 12 May, and `9.99` a text. In Spanish regions Excel does the same; with the region of this PC it reads numbers. It is a decision, but it is not told to the user | Corrected: it follows the region of Windows |
 | Medium | `A1="VERDADERO"` is false and `A1&""` gives `TRUE`, without a notice. `COUNTIF(A:A,"VERDADERO")` gives 0 with one. FINDINGS has both | Confirmed |
-| Low | The notice of `COUNTIF` also comes up with `COUNTIF(A:A,TRUE)`, which is right | Confirmed |
+| Low | The notice of `COUNTIF` also comes up with `COUNTIF(A:A,TRUE)`, which is right | Corrected |
 | Low | "No se pudo guardar" stays on screen after the next save goes well, and notices pile up | Corrected. Test: `notices go …` |
 | Low | In a cell with text format, `0012` is kept as it is, but the notice says that it was saved as a number | Corrected |
-| Low | Looking at another sheet marks the workbook as unsaved, and closing asks. A habit of saying "No guardar" is dangerous | Confirmed |
+| Low | Looking at another sheet marks the workbook as unsaved, and closing asks. A habit of saying "No guardar" is dangerous | Corrected |
 | Low | Save as `x.xls` or `x.txt` writes an `.xlsx` with that name; Excel warns of the extension. `.xlsm` and names without extension are right | Corrected: it says so and asks again with `.xlsx` |
-| Low | `'007` is repeated when filling. Excel goes on with 008 | Confirmed |
-| Low | Editing one cell of a CSV with a short heading adds `;;;;` to the lines of the heading | Confirmed |
-| Low | Formulas with a name inside appear as `=@ROUND(…)`. Excel gets them right | Confirmed |
+| Low | `'007` is repeated when filling. Excel goes on with 008 | Corrected |
+| Low | Editing one cell of a CSV with a short heading adds `;;;;` to the lines of the heading | Corrected |
+| Low | Formulas with a name inside appear as `=@ROUND(…)`. Excel gets them right | Corrected |
 | Low | `IRONCALC.md` had the name of a person, in a public repository. Corrected | By reading |
 
 Found while correcting, and corrected: columns of a file were 5 px wider than in Excel, and those changed here 5 px narrower in it; `12,5%` got one decimal

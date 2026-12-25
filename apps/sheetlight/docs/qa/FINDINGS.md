@@ -53,6 +53,8 @@ Found by the [review of the beta](../../../../docs/sheetlight/REVIEW-BETA.md), a
 | Conditional formats and validations of the cells copied, filled or painted were lost when saving | They only followed what moves. Now each way of copying leaves the rules that Excel leaves |
 | Rules did not go with the cells that move when others are deleted, and a rule without a format of its own painted with the first one of the workbook | The place of rules was worked out as that of references |
 | Editing one cell of a CSV filled its short lines with separators | Every line was written with the width of the longest |
+| The styles of tables were kept but not shown | The 60 of Excel and those of the workbook are drawn, compared cell by cell with its PDFs |
+| Cells made bold by a rule were also shown in italics | `<i val="0"/>` was read as an italic |
 | Looking at another sheet asked to save; a workbook could be saved as `.xls` with another kind inside; formulas with names or `INDEX` had an `@` that Excel does not show | — |
 
 The faults that the independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.

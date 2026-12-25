@@ -129,7 +129,7 @@ describe("what is not understood", () => {
     expect(wrong(text).message).toMatch(message);
   });
 
-  it.each(["=SUM(A1:A3)", "=-A1", "=A1*-2", "=10%", "=A1 B1", "=TODAY()", "={1,2;3,4}", "=IF(A1,,1)", '=""', "=+A1", "=SUM(Uno:Dos!A1)", "=Hoja1!Total", "='Mi hoja'!Total*2", "=[@Precio]*2"])(
+  it.each(["=SUM(A1:A3)", "=-A1", "=A1*-2", "=10%", "=A1 B1", "=SUM(Tabla1[Uno dos] Tabla1[#Data])", "=TODAY()", "={1,2;3,4}", "=IF(A1,,1)", '=""', "=+A1", "=SUM(Uno:Dos!A1)", "=Hoja1!Total", "='Mi hoja'!Total*2", "=[@Precio]*2"])(
     "%s is right",
     (formula) => expect(read(formula, EN_US)).toBe(formula),
   );

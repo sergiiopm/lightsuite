@@ -259,6 +259,9 @@ function distance(a: string, b: string, limit: number): number {
 const OPERANDS = new Set(["number", "string", "bool", "error", "ref", "name"]);
 const UNARY = new Set(["+", "-", "@"]);
 
+/** `A1:B2`, or a part of a table. */
+const isPlace = ({ type, text }: Token) => type === "ref" || (type === "name" && text.endsWith("]"));
+
 /**
  * Cheap check before sending a formula to the engine, which has its own and the last word.
  * Null when nothing obvious is wrong.
@@ -291,7 +294,7 @@ export function syntaxProblem(all: ReadonlyArray<Token>, marks: FormulaMarks): F
     const starts = OPERANDS.has(token.type) || token.type === "function" || token.type === "arrayOpen";
     const ended = OPERANDS.has(before.type) || before.type === "close" || before.type === "arrayClose" || before.text === "%";
     // A space between two references is the operator of what they share.
-    if (starts && ended && !(token.type === "ref" && before.type === "ref")) return at("missingOperator", token, translate("msg.missingOperatorHint", { list: marks.list }));
+    if (starts && ended && !(isPlace(token) && isPlace(before))) return at("missingOperator", token, translate("msg.missingOperatorHint", { list: marks.list }));
   }
   const last = tokens[tokens.length - 1];
   if (last.type === "operator" && last.text !== "%") return at("missingAfter", last);

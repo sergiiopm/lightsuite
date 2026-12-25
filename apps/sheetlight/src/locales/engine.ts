@@ -76,6 +76,7 @@ const ENGLISH: ReadonlyArray<readonly [es: string, en: string]> = [
   ["No se pudo completar la operación.", "The operation could not be completed."],
   ["El rango de relleno no es válido.", "The fill range is not valid."],
   ["El reemplazo produce una fórmula no válida.", "The replacement makes a formula that is not valid."],
+  ["Ya hay un archivo {e}.xlsx. Elige otro nombre.", "There is already a file {e}.xlsx. Choose another name."],
   ["No se pudo crear el libro: {e}", "The workbook could not be created: {e}"],
   ["No se pudo generar el archivo .xlsx.", "The .xlsx file could not be made."],
   ["Hay un problema con esta fórmula.", "There is a problem with this formula."],
