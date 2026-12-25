@@ -337,6 +337,13 @@ impl Store {
         self.remove_snapshot(&document.snapshot);
     }
 
+    /// The page that had the documents is gone. Their snapshots stay, for the next one to offer them.
+    pub fn abandon(&self) {
+        for document in std::mem::take(&mut *lock(&self.documents)).into_values() {
+            lock(&document.state).closed = true;
+        }
+    }
+
     pub fn close_all(&self) {
         self.all().iter().for_each(|d| self.close(&d.id));
     }

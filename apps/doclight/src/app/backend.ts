@@ -144,7 +144,9 @@ export interface Backend {
   /** Any PNG, JPEG, GIF, BMP, TIFF, SVG, WebP or metafile. Rejects with `unsupportedImage` otherwise. */
   addMedia(id: string, bytes: Uint8Array): Promise<MediaInfo>;
 
-  // Files outside the open documents
+  // Files outside the open documents. `readFile`, `exportText` and `exportPdf` only take paths that came
+  // from a dialog, a drop, the command line or the recent files, or right inside a folder that was picked.
+  // Others reject with `accessDenied`.
   readFile(path: string): Promise<Uint8Array>;
   pickOpen(options?: OpenDialog): Promise<string[]>;
   pickSave(options: SaveDialog): Promise<string | null>;
@@ -184,6 +186,8 @@ export interface Backend {
   /** Opens http, https, mailto and tel links outside the app. Others reject with `blockedLink`. */
   openExternal(url: string): Promise<void>;
   showInFolder(path: string): Promise<void>;
+  /** Opens the licenses of the libraries Doclight uses, a text file that comes with the installed app. */
+  showNotices(): Promise<void>;
   /** Opens the print dialog for the page as `@media print` leaves it. Ends when the dialog closes. */
   print(): Promise<void>;
   /** Writes the page as `@media print` leaves it. Paper size and margins come from CSS `@page`. */
@@ -224,6 +228,7 @@ const es: Record<ErrorCode, string> = {
   readOnly: "El archivo es de solo lectura. Guarda una copia con otro nombre.",
   accessDenied: "No tienes permiso para usar esta ubicación. Elige otra carpeta.",
   diskFull: "No queda espacio en el disco. El archivo anterior sigue intacto.",
+  copyKept: "El archivo no se ha podido guardar con su nombre. Todo su contenido está en {path}.",
   changedOnDisk: "Otro programa ha cambiado el archivo desde que lo abriste.",
   alreadyOpen: "El documento ya está abierto.",
   passwordProtected: "El documento está protegido con contraseña. Quítasela en Word para abrirlo aquí.",
@@ -245,6 +250,7 @@ const en: Record<ErrorCode, string> = {
   readOnly: "The file is read-only. Save a copy with another name.",
   accessDenied: "You don't have permission to use this location. Choose another folder.",
   diskFull: "The disk is full. The previous file is intact.",
+  copyKept: "The file could not be saved under its name. All its content is in {path}.",
   changedOnDisk: "Another program changed the file since you opened it.",
   alreadyOpen: "The document is already open.",
   passwordProtected: "The document is password protected. Remove the password in Word to open it here.",
@@ -270,7 +276,7 @@ registerMessages("backend", { es, en });
 /** Text for the user, in the current language. Unknown errors include the technical detail. */
 export function describeError(error: unknown): string {
   if (!(error instanceof BackendError)) return `${translate("backend.unknown")} ${error instanceof Error ? error.message : String(error)}`;
-  const text = translate(`backend.${error.code}`);
+  const text = translate(`backend.${error.code}`, { path: error.message });
   return error.code === "unknown" && error.message !== "unknown" ? `${text} ${error.message}` : text;
 }
 

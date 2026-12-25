@@ -4,6 +4,8 @@ export type ErrorCode =
   | "readOnly"
   | "accessDenied"
   | "diskFull"
+  /** The old file is gone and the new one could not take its name. The message is the path where it is. */
+  | "copyKept"
   | "changedOnDisk"
   | "alreadyOpen"
   | "passwordProtected"

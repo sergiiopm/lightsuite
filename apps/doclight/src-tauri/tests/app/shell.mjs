@@ -6,13 +6,16 @@
  *   node src-tauri/tests/app/shell.mjs  from apps/doclight
  */
 import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { cp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import { corpus, place, run, tauri, until, alive } from "./harness.mjs";
 
 /** `--debug` for what `npx tauri build --debug --no-bundle` makes, which builds sooner. */
 const exe = path.join(tauri, `target/${process.argv.includes("--debug") ? "debug" : "release"}/doclight.exe`);
-const only = process.argv.find((argument) => /^(files|window|clipboard|restart)$/.test(argument));
+const only = process.argv.find((argument) => /^(files|window|clipboard|restart|crash|twins|panic)$/.test(argument));
 const SHEET = ".scroll:not(.is-hidden) .dl-sheet";
 
 /** The app with the first page on screen, and what the tests do with it. */
@@ -237,6 +240,111 @@ async function restart() {
   return failed;
 }
 
-const failed = (await Promise.all(Object.entries({ files, window: output, clipboard, restart }).map(([name, group]) => (!only || only === name ? group() : 0)))).reduce((a, b) => a + b);
+const snapshots = (at) => readdir(path.join(at.data, "recovery")).then((names) => names.filter((name) => name.endsWith(".json")), () => []);
+/** Chooses to recover, in the question at the start. */
+const recovers = async (page, words) => {
+  await page.locator("dialog[open] button").last().click();
+  await until(async () => (await page.locator(".ProseMirror").allTextContents()).some((text) => text.includes(words)), "the text is lost");
+};
+
+/** The page and then the whole browser die. The window must come back and offer the text. */
+async function crash() {
+  const at = await place(exe);
+  await cp(path.join(corpus, "51-proposal-en.docx"), at.file("doc.docx"));
+  const failed = await run("crash", {
+    async "loads the page again, which offers the text"(t) {
+      await t.text.locator("p").first().click();
+      await t.page.keyboard.type("Sin guardar ");
+      await until(async () => (await snapshots(at)).length, "no snapshot");
+      const devtools = await t.page.context().newCDPSession(t.page);
+      void devtools.send("Page.crash").catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const page = await t.connect();
+      await recovers(page, "Sin guardar");
+      assert(alive(t.pid));
+      return { ...t, page };
+    },
+    async "starts again when the browser dies"(t) {
+      const [browser] = await browsers(t.pid);
+      // The first seconds are for those that can never start.
+      await new Promise((resolve) => setTimeout(resolve, 10_000));
+      assert.equal((await snapshots(at)).length, 1);
+      process.kill(browser);
+      await until(() => !alive(t.pid), "the old app stays");
+      const page = await t.connect();
+      await recovers(page, "Sin guardar");
+      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("window_destroy")).catch(() => {});
+    },
+  }, await open(at, [at.file("doc.docx")]));
+  await at.clean();
+  return failed;
+}
+
+/** Processes of WebView2 that this app started. */
+async function browsers(pid) {
+  const query = `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid} and Name='msedgewebview2.exe'").ProcessId`;
+  const { stdout } = await promisify(execFile)("powershell", ["-NoProfile", "-Command", query]);
+  return stdout.trim().split(/\s+/).map(Number);
+}
+
+/** Two names for one data folder are one app: the second must not end the browser of the first. */
+async function twins() {
+  const at = await place(exe);
+  await writeFile(at.file("notes.md"), "# Notes\n");
+  const failed = await run("twins", {
+    async "hands its files over, however the folder is written"(t) {
+      const other = `${path.dirname(at.data)}\\.\\DATA\\`;
+      const env = { ...process.env, DOCLIGHT_DATA_DIR: other };
+      const second = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [exe, at.file("notes.md")], { env, stdio: ["pipe", "pipe", "inherit"] });
+      const pid = Number(String((await once(second.stdout, "data"))[0]).split(" ")[1]);
+      await until(() => !alive(pid), "both are running");
+      await isTab(t, "notes.md").catch(() => isTab(t, "notes"));
+      second.stdin.end();
+    },
+  }, await open(at));
+  await at.clean();
+  return failed;
+}
+
+/**
+ * The engine fails in one tab. Needs an exe that can be asked to:
+ *
+ *   npx tauri build --no-bundle --features test-panic
+ */
+async function panic() {
+  const at = await place(exe);
+  for (const name of ["one.docx", "two.docx"]) await cp(path.join(corpus, "50-contract-es.docx"), at.file(name));
+  const before = await readFile(at.file("two.docx"));
+  const failed = await run("panic", {
+    async "is an error in its tab, and the others go on"(t) {
+      await t.ask(`run ${at.file("two.docx")}`);
+      await isTab(t, "two");
+      await t.text.locator("p").first().click();
+      await t.page.keyboard.type("PANIC! ");
+      await t.page.keyboard.press("Control+s");
+      await t.page.locator(".notice, .notices > *").first().waitFor();
+      assert(alive(t.pid) && (await t.dirty()));
+      assert.deepEqual(await readFile(at.file("two.docx")), before);
+      await t.page.locator(".tab", { hasText: "one" }).click();
+      await isTab(t, "one");
+      await t.text.locator("p").first().click();
+      await t.page.keyboard.type("Sigue ");
+      await t.page.keyboard.press("Control+s");
+      await isClean(t);
+      // And the one that failed can be saved once it has nothing to fail for.
+      await t.page.locator(".tab", { hasText: "two" }).click();
+      await isTab(t, "two");
+      await t.page.keyboard.press("Control+z");
+      await t.page.keyboard.type("Bien ");
+      await t.page.keyboard.press("Control+s");
+      await isClean(t);
+    },
+  }, await open(at, [at.file("one.docx")]));
+  await at.clean();
+  return failed;
+}
+
+const groups = { files, window: output, clipboard, restart, crash, twins, ...(only === "panic" && { panic }) };
+const failed = (await Promise.all(Object.entries(groups).map(([name, group]) => (!only || only === name ? group() : 0)))).reduce((a, b) => a + b);
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

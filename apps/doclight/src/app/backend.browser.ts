@@ -277,6 +277,7 @@ const methods: Backend = {
     if (!/^(https?:|mailto:|tel:)/i.test(url)) throw new BackendError("blockedLink", url);
   },
   showInFolder: async () => {},
+  showNotices: async () => {},
   print: async () => window.print(),
   exportPdf: async (path) => ({ path, name: nameOf(path) }),
 

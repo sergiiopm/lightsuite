@@ -53,6 +53,12 @@ async function start(...files) {
     );
   return { ...app, view: app.page, call, events: () => app.page.evaluate(() => window.native.events) };
 }
+/** Calls a function that opens a dialog of Windows, and answers it. */
+async function choose(t, name, options, answer) {
+  const chosen = t.call(name, options);
+  await until(async () => (await t.ask(`answer ${answer}`)) === "ok", "no file dialog");
+  return chosen;
+}
 const has = (events, event) => events.some((e) => JSON.stringify(e) === JSON.stringify(event));
 
 const tests = {
@@ -116,6 +122,31 @@ const tests = {
     const dropped = await t.view.evaluate(() => window.native.backend.droppedPaths(document.querySelector("input").files));
     assert.deepEqual(dropped, [file("notes.md"), file("long.docx")]);
   },
+  async "other files only if the user pointed at them"(t) {
+    const secret = file("secret.png");
+    const text = { text: "x", encoding: "utf-8", eol: "lf" };
+    await cp(file("image.png"), secret);
+    for (const path of [secret, "C:\\Windows\\win.ini", `${file("notes.md")}\\..\\secret.png`]) {
+      assert.equal((await t.call("readFile", path)).code, "accessDenied", path);
+    }
+    assert.equal((await t.call("exportText", file("copy.md"), text)).code, "accessDenied");
+    // Dropped in the test before.
+    assert(!("code" in (await t.call("readFile", file("notes.md")))));
+    assert.deepEqual(await choose(t, "pickOpen", { type: "images" }, secret), [secret]);
+    assert(!("code" in (await t.call("readFile", secret))));
+    assert.equal(await choose(t, "pickSave", { suggested: "copy.md", formats: ["md"] }, file("copy.md")), file("copy.md"));
+    assert.equal((await t.call("exportText", file("copy.md"), text)).name, "copy.md");
+    const files = ["copy.md", "none.md"].map(file);
+    assert.deepEqual(await t.call("existing", files), files.slice(0, 1));
+  },
+  async "an image that is not there is an error, and nothing is written"(t) {
+    const doc = await t.call("newDocx");
+    doc.body.content = [{ type: "paragraph", content: [{ type: "image", attrs: { mediaId: "word/media/image7.png", width: 9525, height: 9525 } }] }];
+    assert.equal((await t.call("saveDocx", doc.id, file("lost.docx"), doc)).code, "missingImage");
+    assert.equal((await t.call("saveSnapshot", doc.id, "lost", doc)).code, "missingImage");
+    assert.deepEqual(await t.call("existing", [file("lost.docx")]), []);
+    await t.call("close", doc.id);
+  },
   async "a 300-page document through the whole path"(t) {
     const times = await t.view.evaluate(async (path) => {
       const { backend } = window.native;
@@ -134,6 +165,8 @@ const tests = {
     console.log("  300 pages, debug build, ms:", times);
   },
   async "exports a PDF with its own page sizes"(t) {
+    assert.equal((await t.call("exportPdf", file("out.pdf"))).code, "accessDenied");
+    assert.equal(await choose(t, "pickSave", { suggested: "out.pdf", formats: ["pdf"] }, file("out.pdf")), file("out.pdf"));
     const saved = await t.call("exportPdf", file("out.pdf"));
     assert.equal(saved.name, "out.pdf", JSON.stringify(saved));
     const pdf = (await readFile(file("out.pdf"))).toString("latin1");

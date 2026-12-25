@@ -11,6 +11,10 @@ edition = "2021"
 name = "doclight_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# The engine panics when a document says so. Only to test what the app does then.
+test-panic = ["docx/test-panic"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -48,5 +52,6 @@ windows = { version = "0.61", features = ["Win32_Security", "Win32_System_Statio
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# A panic in the engine is an error in one tab, not the end of the app.
+panic = "unwind"
 strip = true

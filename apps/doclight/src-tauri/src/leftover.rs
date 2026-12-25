@@ -7,12 +7,13 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use windows::core::{HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS};
+use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, FILETIME, HANDLE};
 use windows::Win32::System::RestartManager::{
-    RmEndSession, RmGetList, RmRegisterResources, RmStartSession, CCH_RM_SESSION_KEY, RM_PROCESS_INFO,
+    RmEndSession, RmGetList, RmRegisterResources, RmStartSession, CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RM_UNIQUE_PROCESS,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_TERMINATE,
 };
 
 /// A browser that ends by itself, as after closing the app, writes its data in this time.
@@ -35,7 +36,7 @@ pub fn clear(data: &Path) {
 }
 
 /// The processes that have a file open.
-fn users_of(file: &Path) -> Vec<u32> {
+fn users_of(file: &Path) -> Vec<RM_UNIQUE_PROCESS> {
     let mut session = 0;
     let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
     let name = HSTRING::from(file);
@@ -51,18 +52,25 @@ fn users_of(file: &Path) -> Vec<u32> {
         }
         let _ = RmEndSession(session);
     }
-    users[..count as usize].iter().map(|user| user.Process.dwProcessId).collect()
+    users[..count as usize].iter().map(|user| user.Process).collect()
 }
 
-/// Ends a process if it is a WebView2 browser: an antivirus may also have the file open.
-fn end_browser(pid: u32) {
+fn start_time(process: HANDLE) -> Option<FILETIME> {
+    let [mut start, mut end, mut kernel, mut user] = [FILETIME::default(); 4];
+    unsafe { GetProcessTimes(process, &mut start, &mut end, &mut kernel, &mut user) }.ok().map(|()| start)
+}
+
+/// Ends a process if it is a WebView2 browser: an antivirus may also have the file open. By
+/// its start time too, as another process may have taken the number of one that just ended.
+fn end_browser(user: RM_UNIQUE_PROCESS) {
     let mut name = [0u16; 1024];
     let mut length = name.len() as u32;
     unsafe {
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, false, pid) else { return };
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, false, user.dwProcessId) else { return };
         let known = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut length).is_ok();
         let path = String::from_utf16_lossy(&name[..length as usize]).to_lowercase();
-        if known && path.ends_with(&format!("\\{BROWSER}")) {
+        let same = start_time(process) == Some(user.ProcessStartTime);
+        if known && same && path.ends_with(&format!("\\{BROWSER}")) {
             let _ = TerminateProcess(process, 1);
         }
         let _ = CloseHandle(process);
@@ -77,11 +85,31 @@ mod tests {
     fn finds_who_has_a_file_open_and_only_ends_browsers() {
         let file = std::env::temp_dir().join(format!("doclight-leftover-{}", std::process::id()));
         let open = std::fs::File::create(&file).unwrap();
-        assert_eq!(users_of(&file), [std::process::id()]);
-        end_browser(std::process::id());
+        let users = users_of(&file);
+        assert_eq!(users.iter().map(|u| u.dwProcessId).collect::<Vec<_>>(), [std::process::id()]);
+        end_browser(users[0]);
         drop(open);
         assert!(users_of(&file).is_empty());
         std::fs::remove_file(file).unwrap();
+    }
+
+    /// A copy of a harmless program with the name of the browser, which waits.
+    #[test]
+    fn a_number_taken_by_another_browser_is_left_alone() {
+        use std::os::windows::io::AsRawHandle;
+        let folder = crate::disk::tests::Folder::new();
+        let exe = folder.0.join(BROWSER);
+        std::fs::copy("C:\\Windows\\System32\\ping.exe", &exe).unwrap();
+        let mut other =
+            std::process::Command::new(&exe).args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let start = start_time(HANDLE(other.as_raw_handle())).unwrap();
+        let id = other.id();
+        let named = |start| RM_UNIQUE_PROCESS { dwProcessId: id, ProcessStartTime: start };
+        end_browser(named(FILETIME { dwLowDateTime: start.dwLowDateTime.wrapping_sub(1), ..start }));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(other.try_wait().unwrap().is_none(), "it ended another process");
+        end_browser(named(start));
+        assert_eq!(other.wait().unwrap().code(), Some(1));
     }
 
     #[test]

@@ -52,6 +52,10 @@ impl RecentFiles {
         });
     }
 
+    pub fn has(&self, path: &Path) -> bool {
+        self.list().iter().any(|r| same(&r.path, path))
+    }
+
     pub fn forget(&self, path: &Path) {
         self.change(|list| list.retain(|r| !same(&r.path, path)));
     }

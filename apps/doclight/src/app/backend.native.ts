@@ -102,6 +102,7 @@ export const native: Backend = {
   addToDictionary: (word, language) => call("add_to_dictionary", { word, language }),
   openExternal: (url) => call("open_external", { url }),
   showInFolder: (path) => call("show_in_folder", { path }),
+  showNotices: () => call("show_notices"),
   print: async () => window.print(),
   exportPdf: (path) => call("export_pdf", { path }),
 

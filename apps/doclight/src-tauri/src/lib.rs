@@ -1,5 +1,6 @@
 //! The native side of Doclight. `commands.rs` is the way in from the interface.
 
+mod allowed;
 mod commands;
 mod disk;
 mod documents;
@@ -22,6 +23,7 @@ use std::time::Duration;
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, WebviewWindowBuilder};
 
+use allowed::Allowed;
 use commands::{JumpList, Startup};
 use documents::Store;
 use recent::RecentFiles;
@@ -75,7 +77,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Arc::new(RecentFiles::new(data.join("recent.json"))));
     app.manage(window::WindowState::new(data.join("window.json")));
     app.manage(JumpList(own.is_none()));
-    app.manage(Startup(Mutex::new(files_in(&arguments, &here))));
+    let files = files_in(&arguments, &here);
+    let allowed = Allowed::default();
+    allowed.add(&files);
+    app.manage(Arc::new(allowed));
+    app.manage(Startup(Mutex::new(files)));
 
     let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
     leftover::clear(&data);
@@ -95,22 +101,31 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     window::restore(&window);
     window::show_soon(&window);
     page::listen_to_drops(&window, drops)?;
+    page::listen_to_failures(&window)?;
     watch_files(app.handle().clone(), store);
     Ok(())
+}
+
+/// One instance for each data folder, however its path is written.
+fn own_instance(data: &Path) -> String {
+    // Only a folder that exists has a single name.
+    let _ = std::fs::create_dir_all(data);
+    let mut hash = DefaultHasher::new();
+    disk::identity(data).hash(&mut hash);
+    format!(".test{:x}", hash.finish())
 }
 
 pub fn run() {
     let mut context = tauri::generate_context!();
     if let Some(folder) = std::env::var_os(DATA_FOLDER) {
-        let mut hash = DefaultHasher::new();
-        folder.hash(&mut hash);
-        context.config_mut().identifier.push_str(&format!(".test{:x}", hash.finish()));
+        context.config_mut().identifier.push_str(&own_instance(Path::new(&folder)));
     }
     tauri::Builder::default()
         // First, so that a second launch ends before doing anything else.
         .plugin(tauri_plugin_single_instance::init(|app, arguments, folder| {
             let files = files_in(&arguments, Path::new(&folder));
             if !files.is_empty() {
+                app.state::<Arc<Allowed>>().add(&files);
                 let _ = app.emit("open-files", files);
             }
             window::focus(app);
@@ -133,6 +148,7 @@ pub fn run() {
             commands::close_document,
             commands::add_media,
             commands::read_file,
+            commands::existing_files,
             commands::pick_open,
             commands::pick_save,
             commands::pick_folder,
@@ -148,6 +164,7 @@ pub fn run() {
             commands::installed_fonts,
             commands::open_external,
             commands::show_in_folder,
+            commands::show_notices,
             commands::region,
             commands::check_word,
             commands::add_to_dictionary,
@@ -171,6 +188,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_data_folder_has_one_instance() {
+        let folder = disk::tests::Folder::new();
+        let data = folder.0.join("data");
+        let first = own_instance(&data);
+        let upper = data.to_string_lossy().to_uppercase();
+        for same in [folder.0.join(".").join("data"), data.join(""), data.join("..").join("data"), upper.replace('\\', "/").into()] {
+            assert_eq!(own_instance(&same), first, "{same:?}");
+        }
+        assert_ne!(own_instance(&folder.0.join("other")), first);
+    }
 
     #[test]
     fn a_command_line_can_hold_several_documents() {

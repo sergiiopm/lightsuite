@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use docx::model::MediaInfo;
 use serde::Deserialize;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
+use crate::allowed::Allowed;
 use crate::disk;
 use crate::documents::{Edited, Format, Opened, Recovery, Saved, Snapshot, Store};
 use crate::error::{Code, Error, Result};
@@ -22,6 +23,7 @@ use crate::{snap, system, window};
 
 type Documents<'a> = State<'a, Arc<Store>>;
 type Recents<'a> = State<'a, Arc<RecentFiles>>;
+type Permits<'a> = State<'a, Arc<Allowed>>;
 
 /// Files given when the app started.
 pub struct Startup(pub Mutex<Vec<String>>);
@@ -129,9 +131,11 @@ pub async fn save_text(request: Request<'_>, store: Documents<'_>, recent: Recen
 }
 
 #[tauri::command]
-pub async fn export_text(request: Request<'_>) -> Result<Saved> {
+pub async fn export_text(request: Request<'_>, allowed: Permits<'_>, recent: Recents<'_>) -> Result<Saved> {
     let (path, bytes) = (PathBuf::from(header(&request, "path")?), body(&request)?);
+    let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
     work(move || {
+        allowed.check(&path, &recent)?;
         if Format::of(&path)? == Format::Docx {
             return Err(Code::UnsupportedFormat.into());
         }
@@ -158,8 +162,19 @@ pub async fn add_media(request: Request<'_>, store: Documents<'_>) -> Result<Med
 }
 
 #[tauri::command]
-pub async fn read_file(path: PathBuf) -> Result<Response> {
-    work(move || Ok(Response::new(disk::read(&path)?.0))).await
+pub async fn read_file(path: PathBuf, allowed: Permits<'_>, recent: Recents<'_>) -> Result<Response> {
+    let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
+    work(move || {
+        allowed.check(&path, &recent)?;
+        Ok(Response::new(disk::read(&path)?.0))
+    })
+    .await
+}
+
+/// Those that exist. One that cannot be looked at counts, so that nobody writes over it unasked.
+#[tauri::command]
+pub async fn existing_files(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    work(move || Ok(disk::existing(paths))).await
 }
 
 #[derive(Deserialize)]
@@ -180,35 +195,52 @@ fn paths(chosen: impl IntoIterator<Item = FilePath>) -> Vec<PathBuf> {
 }
 
 #[tauri::command]
-pub async fn pick_open(window: WebviewWindow, filters: Vec<Filter>, multiple: bool) -> Result<Vec<PathBuf>> {
+pub async fn pick_open(window: WebviewWindow, filters: Vec<Filter>, multiple: bool, allowed: Permits<'_>) -> Result<Vec<PathBuf>> {
+    let allowed = allowed.inner().clone();
     work(move || {
         let dialog = dialog(&window, &filters);
-        Ok(if multiple { paths(dialog.blocking_pick_files().unwrap_or_default()) } else { paths(dialog.blocking_pick_file()) })
+        let chosen = if multiple { paths(dialog.blocking_pick_files().unwrap_or_default()) } else { paths(dialog.blocking_pick_file()) };
+        allowed.add(&chosen);
+        Ok(chosen)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn pick_save(window: WebviewWindow, suggested: PathBuf, filters: Vec<Filter>) -> Result<Option<PathBuf>> {
+pub async fn pick_save(window: WebviewWindow, suggested: PathBuf, filters: Vec<Filter>, allowed: Permits<'_>) -> Result<Option<PathBuf>> {
+    let allowed = allowed.inner().clone();
     work(move || {
         let mut dialog = dialog(&window, &filters).set_file_name(crate::documents::name(&suggested));
         if let Some(folder) = suggested.parent().filter(|p| p.is_dir()) {
             dialog = dialog.set_directory(folder);
         }
-        Ok(paths(dialog.blocking_save_file()).pop())
+        let chosen = paths(dialog.blocking_save_file()).pop();
+        allowed.add(&chosen);
+        Ok(chosen)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn pick_folder(window: WebviewWindow) -> Result<Option<PathBuf>> {
-    work(move || Ok(paths(dialog(&window, &[]).blocking_pick_folder()).pop())).await
+pub async fn pick_folder(window: WebviewWindow, allowed: Permits<'_>) -> Result<Option<PathBuf>> {
+    let allowed = allowed.inner().clone();
+    work(move || {
+        let chosen = paths(dialog(&window, &[]).blocking_pick_folder()).pop();
+        allowed.add(&chosen);
+        Ok(chosen)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn dropped_paths(ticket: String, drops: State<'_, Arc<Drops>>) -> Result<Vec<String>> {
-    let drops = drops.inner().clone();
-    work(move || Ok(drops.take(&ticket))).await
+pub async fn dropped_paths(ticket: String, drops: State<'_, Arc<Drops>>, allowed: Permits<'_>) -> Result<Vec<String>> {
+    let (drops, allowed) = (drops.inner().clone(), allowed.inner().clone());
+    work(move || {
+        let paths = drops.take(&ticket);
+        allowed.add(&paths);
+        Ok(paths)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -278,6 +310,13 @@ pub async fn open_external(url: String) -> Result<()> {
     work(move || system::open_link(&url)).await
 }
 
+/// The licenses of what Doclight is made with, which the installer leaves next to the program.
+#[tauri::command]
+pub async fn show_notices(app: AppHandle) -> Result<()> {
+    let folder = app.path().resource_dir().map_err(Error::unknown)?;
+    work(move || system::open_text(&folder.join("THIRD-PARTY-NOTICES.txt"))).await
+}
+
 #[tauri::command]
 pub async fn show_in_folder(path: PathBuf) -> Result<()> {
     work(move || system::show_in_folder(&path)).await
@@ -299,8 +338,10 @@ pub async fn add_to_dictionary(word: String, language: Option<String>) -> Result
 }
 
 #[tauri::command]
-pub async fn export_pdf(path: PathBuf, window: WebviewWindow) -> Result<Saved> {
+pub async fn export_pdf(path: PathBuf, window: WebviewWindow, allowed: Permits<'_>, recent: Recents<'_>) -> Result<Saved> {
+    let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
     work(move || {
+        allowed.check(&path, &recent)?;
         disk::write(&path, &page::pdf(&window)?)?;
         Ok(Saved::new(&path))
     })

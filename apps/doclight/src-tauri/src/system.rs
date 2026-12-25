@@ -65,9 +65,20 @@ pub fn open_link(url: &str) -> Result<()> {
     if !is_safe_link(url) {
         return Err(Error::new(Code::BlockedLink, url));
     }
+    launch(&HSTRING::from(url))
+}
+
+/// Shows one of our own text files in the program the user has for them.
+pub fn open_text(path: &Path) -> Result<()> {
+    if !path.is_file() {
+        return Err(Error::new(Code::NotFound, path.display()));
+    }
+    launch(&HSTRING::from(path))
+}
+
+fn launch(what: &HSTRING) -> Result<()> {
     with_com(|| {
-        let url = HSTRING::from(url);
-        let result = unsafe { ShellExecuteW(None, w!("open"), &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        let result = unsafe { ShellExecuteW(None, w!("open"), what, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
         // By contract, values up to 32 are errors.
         if result.0 as usize > 32 {
             Ok(())

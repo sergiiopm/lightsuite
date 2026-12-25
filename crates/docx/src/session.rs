@@ -380,6 +380,8 @@ impl Session {
 
     fn save_with(&self, body: Node, parts: DocumentParts, options: &SaveOptions, reuse: bool) -> Result<Vec<u8>> {
         on_large_stack(move || {
+            #[cfg(feature = "test-panic")]
+            assert!(!body.plain_text().contains("PANIC!"));
             let sources = self.sources()?;
             let original = self.read(&sources)?;
             Saver {

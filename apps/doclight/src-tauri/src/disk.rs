@@ -257,6 +257,11 @@ fn keep(temp: &Path, target: &Path, bytes: &[u8], rename: impl Fn(&Path, &Path) 
     temp.exists().then(|| temp.to_path_buf())
 }
 
+/// Those that exist, as they were given. Only a clear "no" counts as missing.
+pub fn existing(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    paths.into_iter().filter(|p| !matches!(p.try_exists(), Ok(false))).collect()
+}
+
 /// For comparing paths written in different ways.
 pub fn identity(path: &Path) -> String {
     let full = std::fs::canonicalize(path).or_else(|_| {
@@ -413,7 +418,11 @@ pub mod tests {
         let tries = std::cell::Cell::new(0);
         let third = |a: &Path, b: &Path| {
             tries.set(tries.get() + 1);
-            if tries.get() < 3 { failed(HELD) } else { std::fs::rename(a, b) }
+            if tries.get() < 3 {
+                failed(HELD)
+            } else {
+                std::fs::rename(a, b)
+            }
         };
         write_with(&path, b"new", half, third).unwrap();
         assert_eq!(contents(&dir), [("a.docx".to_string(), b"new".to_vec())]);
@@ -458,6 +467,14 @@ pub mod tests {
         write(&path, b"new").unwrap();
         drop(reader);
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    }
+
+    #[test]
+    fn says_which_files_exist() {
+        let dir = Folder::new();
+        let (yes, no) = (dir.file("Ana.docx", b""), dir.0.join("Eva.docx"));
+        assert_eq!(existing(vec![no.clone(), dir.0.join("ana.DOCX"), yes.clone(), dir.0.join("no/a.docx")]), [dir.0.join("ana.DOCX"), yes]);
+        assert!(existing(vec![no]).is_empty());
     }
 
     #[test]

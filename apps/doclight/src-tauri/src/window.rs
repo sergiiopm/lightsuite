@@ -149,8 +149,9 @@ pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
-/// A page that loads again has no listeners yet.
+/// A page that loads again, also after a crash, has no listeners and no documents yet.
 pub fn reset(app: &AppHandle) {
+    app.state::<Arc<Store>>().abandon();
     guard(app, false);
     close_seen(app);
     snap::remove();
