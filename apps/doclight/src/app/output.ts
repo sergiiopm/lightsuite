@@ -2,16 +2,20 @@
 import "@/app/locales/files";
 import "@/app/locales/output";
 import { backend, describeError } from "@/app/backend";
+import { drawnIn } from "@/app/drawings";
 import { listOf, missingFonts } from "@/app/fonts";
 import { t } from "@/app/i18n";
 import { ask, dismissTag, notify } from "@/app/messages";
 import { activeDocument, type OpenDocument } from "@/app/session";
 import { undrawnIn } from "@/app/undrawn";
 import { TooLong, within } from "@/app/wait";
-import { getParts } from "@/editor/core";
+import { drawingsReady, getParts } from "@/editor/core";
 import { getLayout, printPages, WORD_RESOLUTION } from "@/layout";
 
 type Use = "pdf" | "print";
+
+/** What is not drawn by then is named as missing. */
+const DRAWINGS_LIMIT = 15_000;
 
 const agreed = new WeakMap<OpenDocument, Set<string>>();
 
@@ -20,10 +24,11 @@ const agreed = new WeakMap<OpenDocument, Set<string>>();
  * not here. Once for each use of a document while the answer would be the same. False if the person prefers not to go on.
  */
 async function confirmOutput(target: OpenDocument, use: Use): Promise<boolean> {
+  await drawingsReady(DRAWINGS_LIMIT);
   // Without a file there are no pages of Word to match.
   const fonts = target.view.path ? await missingFonts(target) : [];
   if (target.editor.isDestroyed) return false;
-  const undrawn = undrawnIn(target.editor.state.doc.toJSON(), getParts(target.editor.state));
+  const undrawn = undrawnIn(target.editor.state.doc.toJSON(), getParts(target.editor.state), drawnIn(target));
   if (!fonts.length && !undrawn.size) return true;
   const count = [...undrawn.values()].reduce((sum, value) => sum + value, 0);
   const key = JSON.stringify([use, fonts, ...undrawn]);

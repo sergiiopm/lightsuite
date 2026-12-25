@@ -80,6 +80,23 @@ export interface Recovery {
   savedAt: number;
 }
 
+/** An object that a document keeps as XML, to draw it. */
+export interface KeptObject {
+  xml: string;
+  links: unknown;
+  /** Letters and numbers, different for each one: what the drawing finds by its id begins with it. */
+  name: string;
+}
+export interface DrawnObject {
+  html: string;
+  width: number;
+  height: number;
+  /** Kinds of what is left as an empty box. */
+  lacks: string[];
+  /** Fonts that this PC does not have. */
+  fonts: string[];
+}
+
 export interface FileChange {
   id: string;
   kind: "changed" | "removed";
@@ -160,6 +177,11 @@ export interface Backend {
   holdCopied(id: string): Promise<void>;
   /** The images of this document have an address even once it is closed, until it is called with null. */
   holdPrinted(id: string | null): Promise<void>;
+
+  /** Draws objects of a document, in order. Null for one that cannot be drawn. */
+  drawObjects(id: string, objects: KeptObject[]): Promise<(DrawnObject | null)[]>;
+  /** Rules for all the drawings, and those for fonts of Windows that a browser does not find by their name. */
+  drawingRules(): Promise<{ style: string; faces: string }>;
 
   // Files outside the open documents. `readFile`, `exportText` and `exportPdf` only take paths that came
   // from a dialog, a drop, the command line or the recent files, or right inside a folder that was picked.

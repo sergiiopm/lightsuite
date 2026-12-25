@@ -4,6 +4,7 @@ mod allowed;
 mod commands;
 mod disk;
 mod documents;
+mod drawings;
 mod error;
 mod leftover;
 mod media;
@@ -157,6 +158,8 @@ pub fn run() {
             commands::copy_parts,
             commands::hold_copied,
             commands::hold_printed,
+            drawings::draw_objects,
+            drawings::drawing_rules,
             commands::read_file,
             commands::existing_files,
             commands::pick_open,

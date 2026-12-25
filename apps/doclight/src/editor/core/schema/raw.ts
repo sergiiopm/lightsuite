@@ -6,7 +6,7 @@ import { emuCss, pt } from "../units";
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 /** An attribute of the first element with this name. */
-function attribute(xml: string, element: string, name: string): string | null {
+export function attribute(xml: string, element: string, name: string): string | null {
   const tag = xml.match(new RegExp(`<(?:\\w+:)?${element}\\b[^>]*>`))?.[0];
   const value = tag?.match(new RegExp(`\\s(?:\\w+:)?${name}=(?:"([^"]*)"|'([^']*)')`));
   return value ? (value[1] ?? value[2]).replace(/&(\w+);/g, (all, entity: string) => ENTITIES[entity] ?? all) : null;

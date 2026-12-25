@@ -48,7 +48,7 @@ export const BASE_CSS = `
 .dl-doc .dl-note-ref::before{content:attr(data-mark)}
 .dl-doc .dl-raw-block{margin:4pt 0;padding:4pt 8pt;border:1px dashed currentColor;opacity:.7}
 .dl-doc .dl-raw-object{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;border:1px solid var(--dl-object-line,#c4c4c4);background:var(--dl-object,#f6f6f6);color:var(--dl-object-text,#6b6b6b);vertical-align:baseline;contain:layout}
-.dl-doc .dl-drawn{display:inline-block;position:relative;text-indent:0;vertical-align:baseline;contain:layout}
+.dl-doc .dl-drawn{display:inline-block;position:relative;background:light-dark(transparent,#fff);text-indent:0;vertical-align:baseline;contain:layout}
 .dl-doc .dl-raw-object::before{content:attr(data-label);font:9pt system-ui,sans-serif}
 .dl-doc p.dl-dropcap{float:left;padding-right:3pt;margin-bottom:0}
 .dl-doc p.dl-dropcap-margin{float:none;position:absolute;right:100%}

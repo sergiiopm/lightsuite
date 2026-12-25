@@ -9,7 +9,7 @@
  *   await page.evaluate(() => window.doclight.files.get("a.docx"));
  */
 import type { DocumentParts, MediaInfo } from "@/model/document";
-import type { Backend, DocumentFormat, DocxContent, DocxFile, FileChange, OpenedFile, RecentFile, Recovery, SavedFile, TextContent } from "./backend";
+import type { Backend, DocumentFormat, DocxContent, DocxFile, DrawnObject, FileChange, KeptObject, OpenedFile, RecentFile, Recovery, SavedFile, TextContent } from "./backend";
 import { BackendError, type ErrorCode } from "./backend.error";
 import { dialogFilters } from "./backend.filters";
 import { mediaIds } from "./media";
@@ -47,6 +47,8 @@ export interface BrowserControls {
   misspelled: Map<string, string[]>;
   /** Fonts that this PC does not have. */
   missingFonts: Set<string>;
+  /** Draws an object. Without it, as with one that cannot be drawn, the grey boxes stay. */
+  draw: ((object: KeptObject) => DrawnObject | null) | null;
   /** Fonts whose file the browser refuses. */
   brokenFonts: Set<string>;
   failNext(method: keyof Backend, code: ErrorCode): void;
@@ -242,6 +244,11 @@ const methods: Backend = {
     }));
   },
   holdCopied: async (id) => void (held = { id, document: entry(id) }),
+  drawObjects: async (id, objects) => {
+    entry(id);
+    return objects.map((object) => controls.draw?.(object) ?? null);
+  },
+  drawingRules: async () => ({ style: "", faces: "" }),
   // Here the images are files with an address of their own.
   holdPrinted: async () => {},
 
@@ -357,6 +364,7 @@ const controls: BrowserControls = {
   log,
   misspelled: new Map(),
   missingFonts: named("missingFont"),
+  draw: null,
   brokenFonts: named("brokenFont"),
   failNext: (method, code) => void failures.set(method, code),
   silence: (method) => void silent.add(method),
