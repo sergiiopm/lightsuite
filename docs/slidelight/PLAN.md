@@ -8,7 +8,7 @@ Interface in Spanish and English, following Windows.
 - **Never lose anything of a file.** Saving patches the original package.
 - **What it saves, PowerPoint edits normally.** Layouts and placeholders, not loose boxes.
 - **Quiet.** Neutral interface, one contextual bar, Ctrl+K, nothing from the keyboard moves.
-- Decks made by others open without a script and are edited on the slide.
+- Decks made by others are edited on the slide. Beside it, a script to read where it can be trusted.
 
 ## Speed targets of the first version
 On an idle PC, release build. `apps/slidelight/tests/app/speed.mjs` measures them.
@@ -43,10 +43,11 @@ one line in `shell/commands.ts`. Changes to another area are asked for, not made
 
 What phase 1 left short, and whose it is:
 
-- A: **done**, see `HANDOFF.md`. Left: routing bent connectors, copy and paste between slides, colors of shapes.
+- A: **done**, see `HANDOFF.md`. Left: routing bent connectors, colors of shapes.
 - B: **done**, see `PICTURES.md`.
+- C: **done**, see `HANDOFF.md`. Left: copying whole slides between decks, folding sections, links on imported slides.
 - D: **done**, see `PRESENT.md`.
-- E: autofit of imported texts keeps the stored step until they change.
+- E: **in hand** in `feat/slidelight-fidelity`. Autofit of imported texts keeps the stored step until they change.
 
 A and E both touch what is drawn. A reads `data-id` and the places. It wrote three small things in files of E:
 `sites()` in `geometry.rs`, and in `render.rs` the count behind `data-nth` and the reading of `spAutoFit`.
@@ -58,12 +59,12 @@ Independent review, real decks, speed, accessibility, installer, first beta.
 - [ ] Everything of phase 1 passes in the real app on real decks (so far on our samples)
 - [x] Pictures: insert, replace, crop, With picture
 - [x] Canvas: resize, align, text boxes and basic shapes
-- [ ] Order of slides by dragging, sections, find
-- [ ] Presenter view with the script on a second screen
-- [ ] PDF
+- [x] Order of slides by dragging, sections, find
+- [x] Presenter view with the script on a second screen
+- [x] PDF
 - [ ] Bar, line, pie and scatter charts are drawn. A deck with others says so when it opens
 - [x] At least one theme besides the first
-- [ ] Animated paragraphs are renumbered when lines come or go
+- [x] Animated paragraphs are renumbered when lines come or go
 - [ ] Independent review without open serious findings
 - [ ] Installer beside PowerPoint, without taking the `.pptx` association
 

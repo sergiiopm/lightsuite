@@ -316,6 +316,12 @@ impl Store {
         slides.iter().map(|&slide| Ok(session.texts(slide)?)).collect()
     }
 
+    pub fn read(&self, id: &str, slides: &[u32]) -> Result<Vec<pptx::Read>> {
+        let deck = self.get(id)?;
+        let session = lock(&deck.session);
+        slides.iter().map(|&slide| Ok(session.read(slide)?)).collect()
+    }
+
     pub fn preview(&self, id: &str, slide: u32, edit: Edit) -> Result<String> {
         Ok(lock(&self.get(id)?.session).preview(slide, edit, &base(id))?)
     }

@@ -51,6 +51,6 @@ pub use para::{List, Run};
 pub use render::{Rendered, FACES, STYLE};
 pub use sections::Section;
 pub use session::{Changed, Edit, Fitted, Session, SlideView, Written};
-pub use script::{Line, Script, Verdict};
+pub use script::{Item, Line, Read, ReadLine, Script, Verdict};
 pub use shapes::{Place, Shape, ShapeKey};
 pub use template::Composition;

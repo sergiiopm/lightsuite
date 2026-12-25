@@ -181,6 +181,13 @@ pub async fn deck_texts(id: String, slides: Vec<u32>, store: Documents<'_>) -> R
     work(move || json(&store.texts(&id, &slides)?)).await
 }
 
+/// Some slides of others as they are read, each with how far it can be trusted.
+#[tauri::command]
+pub async fn deck_read(id: String, slides: Vec<u32>, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.read(&id, &slides)?)).await
+}
+
 /// Keeps what was copied, for a slide of any deck. Nothing changes in this one.
 #[tauri::command]
 pub async fn deck_copy(id: String, key: String, slide: Option<u32>, shapes: Vec<ShapeKey>, lines: Vec<u32>, store: Documents<'_>) -> Result<()> {

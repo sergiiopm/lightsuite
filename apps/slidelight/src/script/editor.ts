@@ -1,4 +1,5 @@
 /** The editor of the script: one for each deck, outside React, so a letter draws nothing but itself. */
+import { THINGS } from "./things";
 import { DOMSerializer, Fragment, Slice, type Node } from "prosemirror-model";
 import { EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { baseKeymap, selectParentNode } from "prosemirror-commands";
@@ -106,10 +107,6 @@ class PictureView {
 }
 
 const looks = new PluginKey<DecorationSet>("looks");
-const THINGS: Record<string, { icon: GlyphName; name: () => string }> = {
-  pic: { icon: "image", name: () => t("script.picture") }, chart: { icon: "bars", name: () => t("script.chart") }, table: { icon: "table", name: () => t("script.table") },
-  grpSp: { icon: "dup", name: () => t("script.group") }, sp: { icon: "shape", name: () => t("script.shape") }, cxnSp: { icon: "shape", name: () => t("script.shape") },
-};
 export function glyph(name: GlyphName): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 20 20");
@@ -130,7 +127,7 @@ function thingsOf(host: ScriptHost, { id, things }: SlideInfo): HTMLElement {
   row.className = "things";
   row.contentEditable = "false";
   for (const thing of things) {
-    const { icon, name } = THINGS[thing.kind] ?? { icon: "shape", name: () => t("script.object") };
+    const { icon, name } = THINGS[thing.kind] ?? THINGS.other;
     const button = document.createElement("button");
     button.type = "button";
     button.tabIndex = -1;

@@ -14,6 +14,7 @@ export const failed = await run("samples", Object.fromEntries(names.map((name) =
   await t.press("Control+o");
   await t.answer(p.file(`own-${name}`));
   await until(async () => (await t.tabs()).includes(`*own-${name.replace(".pptx", "")}`), `not open: ${await t.tabs()}`);
+  await t.page.waitForSelector(".thumb button");
   const total = Number((await t.status()).split(" ").at(-1));
   for (let index = 0; index < total; index++) {
     await t.page.evaluate((nth) => document.querySelectorAll(".thumb button")[nth].click(), index);

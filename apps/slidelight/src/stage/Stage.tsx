@@ -145,6 +145,19 @@ export function Stage({ deck }: { deck: Deck }) {
   );
 }
 
+/** The keys of a list of slides. */
+export function moveByKeys(deck: Deck, event: React.KeyboardEvent): void {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.target instanceof HTMLInputElement) return;
+  const { order, current } = deck;
+  const at = order.indexOf(current);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 5, PageUp: at - 5, Home: 0, End: order.length - 1 }[event.key];
+  if (to === undefined) {
+    if (event.key === "Delete" && order.length > 1) void deck.edit({ type: "delete", slide: current });
+    else return;
+  } else deck.go(order[Math.max(0, Math.min(order.length - 1, to))]);
+  event.preventDefault();
+}
+
 /** Slides of a deck without a script. Drawn when they come near. */
 export function Thumbs({ deck }: { deck: Deck }) {
   useLanguage();
@@ -158,16 +171,7 @@ export function Thumbs({ deck }: { deck: Deck }) {
     if (mine.current && (document.activeElement === document.body || list.current!.contains(document.activeElement))) button?.focus({ preventScroll: true });
   }, [current, order]);
   return (
-    <ol className="thumbs" ref={list} aria-label={t("app.slides")} onFocus={() => { mine.current = true; }} onBlur={(event) => { if (event.relatedTarget && !list.current!.contains(event.relatedTarget)) mine.current = false; }} onKeyDown={(event) => {
-      if (event.ctrlKey || event.altKey || event.metaKey || event.target instanceof HTMLInputElement) return;
-      const at = order.indexOf(current);
-      const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 5, PageUp: at - 5, Home: 0, End: order.length - 1 }[event.key];
-      if (to === undefined) {
-        if (event.key === "Delete" && order.length > 1) void deck.edit({ type: "delete", slide: current });
-        else return;
-      } else deck.go(order[Math.max(0, Math.min(order.length - 1, to))]);
-      event.preventDefault();
-    }}>
+    <ol className="thumbs" ref={list} aria-label={t("app.slides")} onFocus={() => { mine.current = true; }} onBlur={(event) => { if (event.relatedTarget && !list.current!.contains(event.relatedTarget)) mine.current = false; }} onKeyDown={(event) => moveByKeys(deck, event)}>
       {order.map((id, index) => (
         <Fragment key={id}>
           {headersOf(sections, id).map((section) => <SectionRow key={`${section.id}-${section.name}`} deck={deck} section={section} />)}
@@ -177,10 +181,10 @@ export function Thumbs({ deck }: { deck: Deck }) {
     </ol>
   );
 }
-function SectionRow({ deck, section }: { deck: Deck; section: Section }) {
+export function SectionRow({ deck, section }: { deck: Deck; section: Section }) {
   const place = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    const made = header(deck, section, () => place.current!.closest<HTMLElement>(".thumbs")!);
+    const made = header(deck, section, () => place.current!.closest<HTMLElement>(".thumbs, .read")!);
     place.current!.append(made);
     return () => made.remove();
   }, [deck, section.id, section.name]);
@@ -195,13 +199,12 @@ function takeSlide(deck: Deck, id: number, press: React.PointerEvent<HTMLElement
     return { gaps: slideGaps(deck, list, 40, (spot) => { deck.go(id); moveSlides(deck, [id], spot); }), end: () => delete row.dataset.away };
   });
 }
-function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: number; current: boolean }) {
-  const { rev, title, hidden } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, hidden: slides.get(id)?.hidden ?? false, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "", hidden: false });
-  const place = useRef<HTMLButtonElement>(null);
+/** The drawing of a slide of a list, from when it comes near. */
+function useDrawing(deck: Deck, id: number, rev: number | undefined, place: { readonly current: HTMLElement | null }): string {
   const [near, setNear] = useState(false);
   const [html, setHtml] = useState("");
   useEffect(() => {
-    const watch = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { root: place.current!.closest(".thumbs"), rootMargin: "400px" });
+    const watch = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { root: place.current!.closest(".thumbs, .read"), rootMargin: "400px" });
     watch.observe(place.current!);
     return () => watch.disconnect();
   }, []);
@@ -215,6 +218,19 @@ function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: nu
       clearTimeout(timer);
     };
   }, [deck, id, rev, near]);
+  return html;
+}
+/** A slide in the place of its text. */
+export function Mini({ deck, id, name }: { deck: Deck; id: number; name: string }) {
+  const rev = useDeck(({ slides }) => slides.get(id)?.rev ?? 0, 0);
+  const place = useRef<HTMLSpanElement>(null);
+  const html = useDrawing(deck, id, rev, place);
+  return <span className="mini" ref={place} role="img" aria-label={name}><Frame html={html} size={deck.size} /></span>;
+}
+function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: number; current: boolean }) {
+  const { rev, title, hidden } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, hidden: slides.get(id)?.hidden ?? false, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "", hidden: false });
+  const place = useRef<HTMLButtonElement>(null);
+  const html = useDrawing(deck, id, rev, place);
   return (
     <li className="thumb">
       <button ref={place} onPointerDown={(event) => takeSlide(deck, id, event)} type="button" data-hidden={hidden || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${title || t("app.untitled")}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`} onClick={() => activeDeck()?.go(id)}>

@@ -20,6 +20,7 @@ use crate::media::{Media, Pic};
 use crate::motion::Passing;
 use crate::package::rels_path;
 use crate::para::Run;
+use crate::script::{Read, ReadLine};
 use crate::sections::Section;
 use crate::shapes::ShapeKey;
 use crate::template::{self, Composition};
@@ -842,6 +843,27 @@ impl Session {
     /// The texts of a slide with their places.
     pub fn texts(&self, slide: u32) -> Result<Vec<TextAt>> {
         self.deck.texts(&self.part(slide)?, self.state.lines.get(&slide).map_or(&[], Vec::as_slice))
+    }
+
+    /// A slide of others as it is read, and how far that can be trusted.
+    pub fn read(&self, slide: u32) -> Result<Read> {
+        let script = self.deck.script(self.index(slide)?)?;
+        let texts: HashMap<(ShapeKey, usize), String> =
+            self.texts(slide)?.into_iter().filter(|t| t.id > 0).map(|t| ((ShapeKey { id: t.id, nth: t.nth }, t.para), t.text)).collect();
+        // Letter by letter as it is on the slide, for who counts them.
+        let line = |l: crate::Line| ReadLine {
+            shape: l.from.map(|f| f.0),
+            para: l.from.map_or(0, |f| f.1),
+            level: l.level,
+            text: l.from.and_then(|f| texts.get(&f).cloned()).unwrap_or(l.text),
+        };
+        Ok(Read {
+            verdict: script.verdict,
+            title: script.heading.into_iter().map(line).collect(),
+            lines: script.lines.into_iter().map(line).collect(),
+            things: script.things.into_iter().filter_map(|t| t.thing).collect(),
+            labels: script.labels,
+        })
     }
 
     /// The shapes of a slide, for the canvas.

@@ -13,8 +13,8 @@ app that runs end to end. Later phases are split among agents as `PLAN.md` says.
 
 ## Decisions taken
 
-- Guion in its cheaper form: decks written here have a script; imported decks open without
-  one and are edited on the slide.
+- Guion in its cheaper form: decks written here have a script; imported decks are edited on the
+  slide, with a script beside it only to read, and only where it can be trusted.
 - Never lose anything of an imported file: saving patches the original package.
 - Closed style: neutral greys, light and dark, Schibsted Grotesk, color only in the isotype
   (`packages/brand`), own icons, title bar with tabs, one contextual bar, Ctrl+K. Nothing scales
@@ -38,14 +38,11 @@ app that runs end to end. Later phases are split among agents as `PLAN.md` says.
 - The PC is shared: no absolute timings.
 - Code and docs in English, reports in Spanish. State only what was verified.
 
-## Phase 2, the task in hand
+## The task in hand
 
-1. **Done.** The "Save as" that failed once: find the races, and make it impossible for a save to
-   fail without the person seeing it.
-2. **Done.** Hidden slides are passed over when presenting.
-3. **Done.** Area A of `PLAN.md`, the slide canvas, by mouse and keyboard, with undo and with the script in step.
-4. **Done.** Area B, made in `feat/slidelight-pictures` and merged here. Its handoff is `PICTURES.md`.
-5. **In hand.** Area C, the script, in this order:
+1. **Done.** Area A of `PLAN.md`, the slide canvas.
+2. **Done.** Area B, pictures and compositions. Its handoff is `PICTURES.md`.
+3. **Done.** Area C, the script, in this order:
    1. Writing must feel perfect, since the whole app rests on it: letters on the slide within 50 ms also in long
       decks, caret, selection across slides, undo, paste from Word and the web, Enter, Tab and Backspace at
       every edge, dead keys and accents. Nothing typed is ever lost.
@@ -53,10 +50,12 @@ app that runs end to end. Later phases are split among agents as `PLAN.md` says.
    3. Drag to reorder slides and lines, sections, links, find and replace.
    4. Spelling with the Windows dictionaries, as Doclight does.
    5. The script beside an imported deck, to read, find and move, only where it can be trusted (`PPTX.md`
-      measured how often it comes out well). Where it does not, the deck stays as it is today.
-6. Area D (PDF, printing, presenter with two screens, transitions) is made by another agent in the worktree
-   `slidelight-pictures`, branch `feat/slidelight-present`. Merged here when its agent says that it is ready.
-7. After that a new reviewer examines the whole app and starts from this file.
+      measured how often it comes out well). Where it does not, the deck stays as it was.
+4. **Done.** Area D, PDF, printing, presenting and transitions, merged here from `feat/slidelight-present`. Its
+   handoff is `PRESENT.md`.
+5. **In hand, by another agent.** Area E, charts, tables and fidelity, in the worktree `slidelight-pictures`, branch
+   `feat/slidelight-fidelity`. To be merged here when its agent says that it is ready.
+6. **Next.** A new reviewer examines the whole app and starts from this file.
 
 Every edit is opened in PowerPoint without repair, only the touched parts change, and it is checked
 through the real app. At each milestone a runnable copy with a **new name** goes to
@@ -68,21 +67,31 @@ overwrite or close it.
 | Read | For |
 |---|---|
 | `PLAN.md` | phases, who owns which paths, list for the beta |
-| `ARCHITECTURE.md` | model, the one way out, undo, canvas, commands, borrowed files |
+| `ARCHITECTURE.md` | model, the one way out, undo, script, canvas, commands, borrowed files |
+| `PICTURES.md`, `PRESENT.md` | areas B and D |
 | `RISKS.md` | the three risks and how to prove them again |
 | `PPTX.md`, `REVIEW.md` | the format, and the review of the first spike |
 
 ### Works in the real app
 
-- **Script**: live slide; Enter twice makes a slide; Cover, Title and text, Columns and Figure,
-  chosen by the text or by hand; bold, italic, lists with levels, notes; text from outside becomes slides.
+- **Script**: live slide; Enter twice makes a slide; compositions chosen by the text or by hand; bold, italic,
+  links, lists with levels, notes; paste from Word and the web with its lists and links; lines and slides taken by
+  their margin; sections with names; spelling with the dictionaries of Windows, with its own menu.
 - **Slides**: duplicate, move, delete, hide. Undo and redo of everything.
 - **Canvas**, in decks of both kinds: take one, several (Shift, band, Ctrl+A) or the inner shape of a
-  group; move, resize, turn, snap with guides, align, distribute, order, group, copy, delete; draw text
-  boxes, five shapes, lines and arrows that join shapes and follow them; write in empty places of
-  imported slides; boxes that grow with their text.
+  group; move, resize, turn, snap with guides, align, distribute, order, group, delete; copy and paste, also to
+  another deck; draw text boxes, five shapes, lines and arrows that join shapes and follow them; write in empty places
+  of imported slides; boxes that grow with their text.
+- **Links** to addresses and to slides, in the script. They work while presenting.
+- **Find and replace** (Ctrl+F, Ctrl+H, F3), in the script, the slide and the notes of decks of both kinds, with whole
+  words and regular expressions.
+- **Script beside an imported deck**, when at least half of its slides come out good and at most one in ten poor: 25 of
+  the 49 public decks that were measured. A line goes to its shape, two clicks write in it on the slide, the number
+  moves the slide, and a slide that reads poorly is shown drawn. A switch goes back to the slides and is
+  remembered. It cannot be typed in: `PPTX.md` tells why.
+- **Pictures, themes and layouts** (`PICTURES.md`). **PDF, printing, two screens and transitions** (`PRESENT.md`).
 - **Files**: tabs, new, open, drop, save, save as; recovery after a crash; files changed outside.
-- Full screen presentation, Ctrl+K, light and dark, Spanish and English.
+- Ctrl+K, light and dark, Spanish and English.
 
 ### The save that failed once
 
@@ -101,27 +110,43 @@ and any failure stays on screen with "Try again".
 
 ### Checked
 
-- Engine 83 tests, native side 21, units 77, real app 79 in 7 files.
-- 41 decks made by the engine tests (`PPTX_CASES`) and the ones saved by the canvas test open in
-  PowerPoint without repair, with each shape where we say (`tools/pptx-qa/canvas.py`).
+- Unit tests, engine, native side and every test in the real app pass: the numbers of the last run are at the end
+  of this section.
+- PowerPoint opens without repair what the tests leave of the engine, links, sections, order, rewriting and pasted
+  shapes (`PPTX_CASES`, `--shots` and `judge.py`).
+- Reading an imported deck changes nothing: opened, read and saved, every part is the same. Moving a slide changes
+  only `presentation.xml`.
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
+
+@@NUMBERS@@
 
 ### Known limits
 
 - Bent connectors follow their shapes but are not routed again around them.
-- No copy and paste of shapes between slides. SmartArt is not resized; charts and embedded objects are not
-  copied; places of text and tables do not go into groups. A picture in a place does both, and becomes a loose one. The commands are off for them.
-- Deleting a place with text removes it at once. PowerPoint first leaves it empty.
-- Empty places for charts or tables are not filled.
+- SmartArt is not resized; embedded objects and controls are not copied; places of text and tables do not go into groups.
+- Whole slides are not copied between decks. Sections cannot be folded.
+- Links are edited in the script only, not on the canvas of imported decks. The PDF does not follow links between slides.
+- Find does not look inside SmartArt or charts.
+- The menu with spelling suggestions is of the script. A text on the slide and the notes have that of the web view.
+- The script of an imported deck is judged once, when it opens. It says nothing of tables but their name, and the
+  footers typed by hand that it hides are those equal in half of the slides.
+- Deleting a place with text removes it at once. PowerPoint first leaves it empty. Empty places for charts or tables are not filled.
 - The rest, with its owners, is in `PLAN.md`.
 
-### Not checked
+### Not checked, for the reviewer
 
-- Real decks of users, a second screen, a screen reader, touch, a scale of Windows other than this PC's.
+- Real decks of users, a screen reader, touch, a scale of Windows other than this PC's.
+- Pasting from a real Word: the HTML of the tests is written after what Word gives.
+- "Paste" in the menu of the script reads the clipboard of a page in the tests. Whether WebView2 asks for
+  permission with the real one was not seen. Ctrl+V does not go that way.
+- The red underline did not show at once after pasting, only after typing. It was not looked into.
 - Opening in PowerPoint with its repair dialog visible: it ran without alerts, in which case a
   file it would repair fails to open.
 - Speed on an idle PC.
 - Installer: there is none.
+
+Debug builds with a data folder of their own never open a browser nor change the dictionary of the person: they write
+to `opened` and `learned` in that folder (`trouble.rs`).
 
 ## Build, open and test
 
@@ -142,6 +167,6 @@ Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, p
 
 ## Next
 
-1. Area C, the script.
-2. D and E after them, or beside if the PC allows.
+1. Merge `feat/slidelight-fidelity` when it is ready, with every suite and a new copy.
+2. Independent review of the whole app.
 3. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.

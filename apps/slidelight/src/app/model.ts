@@ -106,6 +106,11 @@ export interface TextAt {
   at: number;
   text: string;
 }
+/** How a slide of others comes out as a script. */
+export type Verdict = "good" | "acceptable" | "poor";
+/** A line to read and the paragraph it is. The words of a diagram have no shape. */
+export interface ReadLine { id?: number; nth?: number; para: number; level: number; text: string }
+export interface Read { verdict: Verdict; title: ReadLine[]; lines: ReadLine[]; things: Thing[]; /** Short texts of a drawing that are not lines. */ labels: number }
 export interface Rewrite { slide: number; id: number; nth: number; notes: boolean; para: number; from: number; to: number; with: string }
 export interface Written { id: number; title: Run[]; lines: Line[]; notes: string }
 export type Edit =

@@ -14,6 +14,8 @@ import { linking } from "~/links/links";
 import { openLayouts } from "~/looks/open";
 import { canMoveSection, canStep, inSection, newSection, removeSection, renameSection, stepSection, stepSlide } from "~/order/sections";
 import { present } from "~/present/show";
+import "~/reading/locales";
+import { isTrusted } from "~/reading/reads";
 import { bold, canLink, deleteSlide, hasMark, italic, linesIn, linkAt, newSlide, shiftLevel, toggleList } from "~/script/commands";
 import type { GlyphName } from "./icons";
 
@@ -118,6 +120,10 @@ registerCommands([
     if (prefs.get().script) requestAnimationFrame(() => deck.focus());
     else document.querySelector<HTMLElement>(".live")?.focus();
   } },
+  { id: "view.reading", label: "reading.toggle", words: "reading.toggleWords", enabled: (deck) => isTrusted(deck) === true, run: (deck) => {
+    setPrefs({ script: true, reading: !(prefs.get().script && prefs.get().reading) });
+    requestAnimationFrame(() => deck.focus());
+  } },
   { id: "view.theme", label: "app.theme", words: "words.theme", run: toggleTheme },
   { id: "view.area", label: "app.nextArea", shortcut: "F6", run: nextArea },
   { id: "view.palette", label: "app.search", icon: "search", shortcut: "Mod+K", run: () => paletteOpen.set((open) => !open) },
@@ -132,7 +138,7 @@ async function duplicate(deck: Deck): Promise<void> {
   if (await deck.edit({ type: "duplicate", slide: deck.current, copy })) deck.go(copy);
 }
 function nextArea(): void {
-  const areas = [".script-page .text, .thumbs [aria-current]", ".live", ".looks [tabindex='0'], .notes textarea", ".bar button:not(:disabled)"]
+  const areas = [".script-page .text, .thumbs [aria-current], .read [aria-current]", ".live", ".looks [tabindex='0'], .notes textarea", ".bar button:not(:disabled)"]
     .map((selector) => [...document.querySelectorAll<HTMLElement>(selector)].find((element) => element.checkVisibility())).filter((element) => element !== undefined);
   const at = areas.findIndex((element) => element.contains(document.activeElement) || element.closest(".bar")?.contains(document.activeElement));
   areas[(at + 1) % areas.length]?.focus();

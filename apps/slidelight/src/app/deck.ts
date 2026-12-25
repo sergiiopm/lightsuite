@@ -32,7 +32,7 @@ export interface DeckView {
 }
 export interface Hooks { pulse(): void; view(): void; edited(): void }
 /** The canvas of the deck while it is on the screen. */
-export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; focus(): void }
+export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void }
 /** What the next press on the slide draws. */
 export type Drawing = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow" | "line" | "arrow";
 export const sameShape = (a: Picked, b: Picked): boolean => a.id === b.id && a.nth === b.nth;
@@ -179,7 +179,7 @@ export class Deck {
   }
   focus(): void {
     if (this.script) this.script.view.focus();
-    else document.querySelector<HTMLElement>(".thumbs [aria-current], .live")?.focus();
+    else document.querySelector<HTMLElement>(".thumbs [aria-current], .read [aria-current], .live")?.focus();
   }
 
   // ---------------------------------------------------------------- the queue

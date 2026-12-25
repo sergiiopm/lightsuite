@@ -4,6 +4,7 @@ import { backend } from "~/app/backend";
 import type { Deck } from "~/app/deck";
 import type { SlideInfo, TextAt } from "~/app/model";
 import { activeDeck } from "~/app/session";
+import { inOrder, reveal } from "~/reading/reads";
 import { clear, paint } from "./paint";
 import { expression, hitsIn, replacementOf, sameHit, type Hit, type Query } from "./search";
 
@@ -41,7 +42,7 @@ async function look(deck: Deck, query: Query): Promise<Hit[] | null> {
   const pattern = expression(query);
   if (!pattern) return null;
   const all = await read(deck);
-  return deck.order.flatMap((id) => hitsIn(id, all.get(id) ?? [], deck.slides.get(id)?.lines.map(({ id: line }) => line) ?? [], pattern));
+  return deck.order.flatMap((id) => hitsIn(id, inOrder(deck, id, all.get(id) ?? []), deck.slides.get(id)?.lines.map(({ id: line }) => line) ?? [], pattern));
 }
 
 /** The first one from where the caret is. */
@@ -67,6 +68,7 @@ function show(deck: Deck, hit: Hit | undefined): void {
   if (deck.script?.selectSpot(hit)) return;
   deck.go(hit.slide);
   if (hit.text.role !== "notes") deck.pick({ id: hit.text.id, nth: hit.text.nth });
+  reveal(hit);
 }
 
 let turn = 0;

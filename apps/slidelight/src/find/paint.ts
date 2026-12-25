@@ -1,5 +1,6 @@
 /** What was found, marked over the script and over the slide. Nothing is added to them: the browser paints it. */
 import type { Deck } from "~/app/deck";
+import { rangeIn } from "~/reading/reads";
 import type { Hit } from "./search";
 
 const NAMES = ["found", "found-now", "found-light"] as const;
@@ -44,7 +45,7 @@ export function paint(deck: Deck, hits: readonly Hit[], now: Hit | undefined): v
   const root = document.querySelector(".live .slide")?.shadowRoot;
   for (const hit of hits) {
     const into = hit === now ? one : found;
-    const written = deck.script?.rangeOf(hit) ?? null;
+    const written = deck.script ? deck.script.rangeOf(hit) : rangeIn(hit);
     if (written) into.add(written);
     const shown = root && hit.slide === deck.current && hit.text.role !== "notes" ? drawn(root, hit) : null;
     if (shown) (hit === now && isLight(shown) ? light : into).add(shown);

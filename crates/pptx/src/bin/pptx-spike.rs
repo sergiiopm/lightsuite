@@ -212,7 +212,7 @@ fn script(file: &str) -> Result<(), Box<dyn Error>> {
             println!("line\t{}\t{}\t{}", from(l), l.level, l.text);
         }
         for t in &s.things {
-            println!("thing\t{}", t.replace(['\t', '\n'], " "));
+            println!("thing\t{}", t.says.replace(['\t', '\n'], " "));
         }
         if !s.notes.is_empty() {
             println!("notes\t{}", s.notes.replace('\n', " / "));
