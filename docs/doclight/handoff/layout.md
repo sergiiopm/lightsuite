@@ -3,6 +3,18 @@
 State on 2026-12-25, seventh session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
 How it works, API, figures and known gaps are in `apps/doclight/src/layout/README.md`.
 
+## Where the drawings stopped, 2026-12-26 at 00:46
+
+**Do not build beta 4 yet.** The page crashed (`Target crashed`) once while 35-shapes-es was made a PDF, in the debug build of b773e67 with the PC at 97 %. It is not known whether the load or a fault did it. Repeat it alone first, ten times.
+
+- Done and committed: old text boxes, WordArt, watermarks, previews of embedded files, loose shapes as `crates/drawing` paints them, objects in a cell placed by the cell (measured in Word), a watermark painted once, the question before a PDF about what is drawn simpler (4e1a32a).
+- Tested only in part: the layout and app tests of what changed pass. The whole vitest, the corpus of 51, `cargo test` and the tests of the real app have NOT run since 7f70c32. The new test of the watermark in `src-tauri/tests/app/drawings.mjs` has never run.
+- Not compared with Word: the loose shapes (35 and 15 public files), the watermark after its correction, print, dark theme.
+- Not begun: old text boxes that can be edited (they are drawn, found and counted), the narrow tab of the list of `TableOnPage3`, `selected` 20 times.
+- For `crates/drawing`: `tdf105875_VmlShapeRotationWithFlip` has two arrows the wrong way (turn of 70 with a flip in one axis); in `tdf87569_vml` pictures get a black frame, as their `v:shapetype` is in an earlier object.
+- Public files: LibreOffice core, `chart2/qa/extras/data/docx/` (`TableOnPage3.docx`; `fdo74115_WallBitmapFill.docx`, page 1, is the pixelated one) and `sw/qa/extras/`.
+- To clean: the worktree `doclight-drawing-check`, whose `apps/doclight/node_modules` is a junction to take away first with `cmd /c rmdir`, and `apps/doclight/node_modules/.layout-work`.
+
 ## State
 
 All tests of the layer pass. All 51 corpus documents break every page where Word does, three of them in Aptos with the fonts of Office.
