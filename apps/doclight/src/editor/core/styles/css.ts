@@ -63,12 +63,12 @@ export const BASE_CSS = `
 .dl-doc .selectedCell::after{content:"";position:absolute;inset:0;background:var(--dl-accent,#2563eb);opacity:.16;pointer-events:none}
 .dl-doc .column-resize-handle{position:absolute;right:-2px;top:0;bottom:0;width:4px;background:var(--dl-accent,#2563eb);pointer-events:none;z-index:2}
 .dl-doc.resize-cursor{cursor:col-resize}
-.dl-doc .dl-ins{color:var(--dl-change,#b42318);text-decoration:underline}
-.dl-doc .dl-del{color:var(--dl-change,#b42318);text-decoration:line-through}
+.dl-doc .dl-ins{color:var(--dl-insertion,#0b6b4f);text-decoration:underline}
+.dl-doc .dl-del{color:var(--dl-deletion,#b42318);text-decoration:line-through}
 .dl-doc .dl-row-ins>td{box-shadow:inset 0 0 0 99em rgb(22 163 74/.1)}
 .dl-doc .dl-row-del>td{box-shadow:inset 0 0 0 99em rgb(220 38 38/.1)}
-.dl-doc .dl-mark-ins::after,.dl-doc .dl-mark-del::after{content:"¶";color:var(--dl-change,#b42318);text-decoration:underline}
-.dl-doc .dl-mark-del::after{text-decoration:line-through}
+.dl-doc .dl-mark-ins::after,.dl-doc .dl-mark-del::after{content:"¶";color:var(--dl-insertion,#0b6b4f);text-decoration:underline}
+.dl-doc .dl-mark-del::after{color:var(--dl-deletion,#b42318);text-decoration:line-through}
 .dl-doc p:is(.dl-mark-ins,.dl-mark-del):has(>br:only-child)::after{position:absolute;margin-top:calc(-1*max(var(--dl-fr)*var(--dl-lm)*1em,var(--dl-lf)))}
 .dl-doc .dl-comment{background-color:var(--dl-comment,rgb(250 204 21/.3))}
 .dl-doc .dl-comment.dl-active{background-color:var(--dl-comment-active,rgb(250 204 21/.65))}

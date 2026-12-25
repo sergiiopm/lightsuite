@@ -7,6 +7,6 @@ body { font: 500 13px/1.4 var(--ui); color: var(--ink); background: var(--chrome
 .scroll { position: absolute; inset: 0; overflow: auto; padding: 28px 0 60px; scrollbar-width: thin; }
 .dl-stage { --dl-paper: var(--paper); --dl-sheet-shadow: var(--paper-shadow); }
 :root {
-  --dl-accent: var(--ink); --dl-auto-color: var(--ink); --dl-change: var(--ins); --dl-comment: color-mix(in srgb, var(--note) 80%, transparent);
+  --dl-accent: var(--ink); --dl-auto-color: var(--ink); --dl-insertion: var(--ins); --dl-deletion: var(--del); --dl-comment: color-mix(in srgb, var(--note) 80%, transparent);
   --dl-comment-active: color-mix(in srgb, var(--note) 100%, var(--ink) 12%); --dl-find: var(--note); --dl-find-current: color-mix(in srgb, var(--note) 55%, var(--ink) 45%);
 }
