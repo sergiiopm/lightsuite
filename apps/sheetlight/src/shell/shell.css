@@ -69,7 +69,6 @@ input.color-sample:focus-visible { outline: 2px solid var(--ink); outline-offset
 /* Strip under the formula bar */
 .banner { display: flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--hair); background: var(--chrome); }
 .banner p { flex: 1; min-width: 0; margin: 7px 0; line-height: 1.45; color: var(--ink-2); }
-.banner[data-tone="warning"] { box-shadow: inset 3px 0 0 var(--ink); }
 .banner[data-tone="warning"] p { color: var(--ink); }
 .banner p span { color: var(--ink-2); }
 .banner .ui-button { height: 26px; padding: 0 10px; }
