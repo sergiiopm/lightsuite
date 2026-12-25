@@ -106,7 +106,12 @@ impl WorkbookBackend {
             return Err(invalid("Un libro debe contener al menos una hoja visible."));
         }
         let was_active = b.active == Some(sheet);
+        let repair = self.plan_delete_sheet(sheet)?;
         self.ic(b, |um| um.delete_sheet(index))?;
+        if let Some(repair) = repair {
+            self.repair(&repair, false)?;
+            b.repairs.push(repair);
+        }
         if was_active {
             // Excel activates the next visible sheet (or the previous one).
             let sheets = &self.model().workbook.worksheets;
@@ -174,6 +179,9 @@ impl WorkbookBackend {
         }
         let mut extra = self.extra(sheet).cloned().unwrap_or_default();
         extra.is_copy = extra.original_index.is_some();
+        if std::mem::take(&mut extra.slicers) {
+            b.lost.push(FidelityFeature::Slicers);
+        }
         for chart in &mut extra.charts {
             let old_id = std::mem::replace(&mut chart.id, self.next_chart_id);
             for id in extra.file_charts.iter_mut().filter(|id| **id == old_id) {

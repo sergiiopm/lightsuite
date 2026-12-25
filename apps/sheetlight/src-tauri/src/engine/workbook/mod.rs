@@ -7,6 +7,7 @@
 
 mod clipboard;
 mod display;
+mod doubtful;
 pub(crate) mod number_format;
 mod fill;
 mod formulas;
@@ -16,7 +17,9 @@ mod find;
 mod history;
 mod io;
 mod locale_in;
+mod move_cells;
 mod ops;
+pub mod outside;
 mod paste;
 mod queries;
 mod bulk;
@@ -26,13 +29,16 @@ mod sheets;
 mod shift;
 mod sort;
 mod styles;
+mod tables;
 mod units;
+mod volatile;
 
 #[cfg(test)]
 mod tests;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use ironcalc_base::expressions::types::Area;
 use ironcalc_base::types::{Style, Worksheet};
@@ -46,7 +52,7 @@ use crate::xlsx_package::package::Package;
 use crate::xlsx_package::OriginalPackage;
 
 pub use clipboard::copy_values;
-pub use io::{import_csv_small, import_workbook, new_workbook, MODEL_LANGUAGE, MODEL_LOCALE};
+pub use io::{import_workbook, new_workbook, MODEL_LANGUAGE, MODEL_LOCALE};
 pub use functions::FUNCTION_NAMES;
 pub(crate) use styles::style_at;
 
@@ -83,12 +89,23 @@ pub struct SheetExtra {
     pub file_charts: Vec<ChartId>,
     /// Charts edited by the user, not just moved along with the cells.
     pub edited_charts: BTreeSet<ChartId>,
+    /// The formulas written with tables. One counts only while its cell has the same formula.
+    pub named: Arc<tables::Named>,
+    /// Where the pivot tables of the file are in it.
+    pub pivots: Arc<[CellRange]>,
+    /// It has slicers or timelines, which a copy does not get.
+    pub slicers: bool,
+    /// The CSV file the sheet comes from.
+    pub csv: Option<crate::csv_store::Origin>,
 }
 
 /// Metadata snapshot used by undo/redo.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Meta {
     pub sheets: HashMap<SheetId, SheetExtra>,
+    pub tables: Arc<Vec<tables::Table>>,
+    /// How many changes of place there have been.
+    pub clock: u32,
 }
 
 /// Per-xf (IronCalc style index) info cached for rendering.
@@ -113,10 +130,12 @@ pub struct WorkbookBackend {
     empty_queue_len: usize,
     /// Identifies this backend for internal cut/paste.
     token: u64,
+    /// The one of the CSV it was before.
+    pub former_token: Option<u64>,
     /// Scratch model used to check how IronCalc would read a text input.
     scratch: RefCell<Model<'static>>,
     /// Formulas of the file with another result than the one it says.
-    pub(crate) different_results: u32,
+    pub(crate) different_results: Vec<volatile::Place>,
     /// Formulas of an `.xls` that became their last result.
     pub(crate) without_formula: u32,
     /// Cells that are many to move one by one.
@@ -213,9 +232,10 @@ impl WorkbookBackend {
             base_style,
             history: History::default(),
             empty_queue_len,
+            former_token: None,
             token: NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             scratch: RefCell::new(scratch),
-            different_results: 0,
+            different_results: Vec::new(),
             without_formula: 0,
             many: bulk::MANY,
         }
@@ -233,6 +253,9 @@ impl WorkbookBackend {
         let different = save::different_results(&in_file, &model);
         let mut extras: Vec<SheetExtra> =
             (0..model.workbook.worksheets.len()).map(|i| SheetExtra { original_index: Some(i), ..SheetExtra::default() }).collect();
+        for (extra, (_, path)) in extras.iter_mut().zip(pkg.worksheets()) {
+            extra.slicers = pkg.rels(&path).iter().any(|rel| rel.rel_type.ends_with("/slicer") || rel.rel_type.ends_with("/timeline"));
+        }
         for chart in &original.charts {
             if let (Some(extra), Some(ws)) = (extras.get_mut(chart.sheet), model.workbook.worksheets.get(chart.sheet)) {
                 let mut spec = chart.spec.clone();
@@ -244,6 +267,8 @@ impl WorkbookBackend {
         let mut backend = Self::from_model(model, extras);
         backend.different_results = different;
         let _ = backend.um.set_selected_sheet(save::active_tab(pkg));
+        backend.read_tables(pkg);
+        backend.read_pivots(pkg);
         for (index, file) in &original.auto_filters {
             let Some(ws) = backend.model().workbook.worksheets.get(*index) else { continue };
             let filter = backend.import_filter(ws, file);
@@ -255,6 +280,18 @@ impl WorkbookBackend {
 
     pub fn model(&self) -> &Model<'_> {
         self.um.get_model()
+    }
+
+    /// `Sheet!A1`, as they are written in a formula.
+    pub(crate) fn names_of(&self, places: &[volatile::Place]) -> Vec<String> {
+        let sheets = &self.model().workbook.worksheets;
+        places
+            .iter()
+            .filter_map(|&(sheet, row, col)| {
+                let cell = crate::xlsx_package::a1::cell_name((row - 1) as u32, (col - 1) as u32);
+                Some(format!("{}!{cell}", crate::charts::write::quote_sheet(&sheets.get(sheet)?.name)))
+            })
+            .collect()
     }
 
     pub fn token(&self) -> u64 {
@@ -334,6 +371,37 @@ impl WorkbookBackend {
 
     pub fn charts(&self, sheet: SheetId) -> Vec<ChartSpec> {
         self.extra(sheet).map(|e| e.charts.clone()).unwrap_or_default()
+    }
+
+    /// What a CSV of one sheet does not hold: only the values of its cells are written.
+    pub fn csv_losses(&self, sheet: SheetId) -> Vec<FidelityFeature> {
+        use ironcalc_base::types::Cell;
+        let workbook = &self.model().workbook;
+        let others = workbook.worksheets.iter().filter(|ws| ws.sheet_id != sheet);
+        let sheets = others.clone().any(|ws| ws.sheet_data.cells().next().is_some());
+        // Fonts, fills and borders. Numbers are written as they are shown.
+        let look = |index: i32| workbook.styles.cell_xfs.get(index as usize).map(|x| (x.font_id, x.fill_id, x.border_id));
+        let plain = look(0);
+        let looks: Vec<bool> = (0..workbook.styles.cell_xfs.len()).map(|i| look(i as i32) != plain).collect();
+        let (mut formulas, mut formats) = (false, false);
+        for ws in &workbook.worksheets {
+            for (_, _, cell) in ws.sheet_data.cells() {
+                formulas |= cell.has_formula();
+                formats |= !matches!(&*cell, Cell::EmptyCell { .. }) && looks.get(cell.get_style() as usize) == Some(&true);
+                if formulas && formats {
+                    break;
+                }
+            }
+        }
+        let extras = || self.meta.sheets.values();
+        let found = [
+            (FidelityFeature::Sheets, sheets),
+            (FidelityFeature::Formulas, formulas),
+            (FidelityFeature::Formatting, formats),
+            (FidelityFeature::Charts, extras().any(|e| !e.charts.is_empty())),
+            (FidelityFeature::Comments, extras().any(|e| !e.comments.is_empty())),
+        ];
+        found.into_iter().filter(|(_, any)| *any).map(|(feature, _)| feature).collect()
     }
 
     pub fn all_charts(&self) -> Vec<ChartSpec> {

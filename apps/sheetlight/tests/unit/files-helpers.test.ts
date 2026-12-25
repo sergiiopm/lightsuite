@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { AUTO_CSV_OPTIONS, csvSaveOptions, describeCsvOptions } from "@/files/csv";
-import { describeWarning, lostOnSaveMessage, summarizeFidelity } from "@/files/fidelity";
+import type { DocumentInfo } from "@/engine/contract";
+import { describeWarning, summarizeFidelity } from "@/files/fidelity";
 
 describe("csv options", () => {
   it("describes detected and automatic options in Spanish", () => {
@@ -11,11 +12,10 @@ describe("csv options", () => {
     expect(describeCsvOptions(AUTO_CSV_OPTIONS)).toContain("Detectar automáticamente");
   });
 
-  it("keeps detected options on save unless the user chose others", () => {
-    const detected = { delimiter: ";", encoding: "utf-8", decimal: "," } as const;
-    expect(csvSaveOptions(detected)).toEqual(detected);
-    expect(csvSaveOptions(detected, { delimiter: "\t" })).toEqual({ ...detected, delimiter: "\t" });
-    expect(csvSaveOptions(null)).toEqual({});
+  it("saves a CSV as it was read, and anything else with the delimiter of the settings", () => {
+    const info = { csv: { delimiter: ",", encoding: "utf-8", decimal: "." } } as DocumentInfo;
+    expect(csvSaveOptions(info, ";")).toBeUndefined();
+    expect(csvSaveOptions({ ...info, csv: null }, ";")).toEqual({ delimiter: ";" });
   });
 });
 
@@ -42,12 +42,5 @@ describe("fidelity", () => {
     expect(formulas(3, "preserved").preserved).toEqual([]);
     expect(formulas(1, "lost").message).toContain("Una fórmula se ha abierto como un valor fijo");
     expect(summarizeFidelity([{ feature: "formatting", count: 1, onSave: "lost" }]).message).toContain(".xls");
-  });
-
-  it("reports features dropped by a save", () => {
-    expect(lostOnSaveMessage([])).toBeNull();
-    expect(lostOnSaveMessage(["slicers", "macros", "charts"])).toBe(
-      "Se guardó el archivo sin segmentaciones, macros y gráficos.",
-    );
   });
 });

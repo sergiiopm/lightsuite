@@ -27,7 +27,7 @@ and the workstream rules live in `docs/ARCHITECTURE.md`. Read both before larger
 | `src/hooks` | App-level React hooks (workbook tabs, shortcuts) |
 | `src/lib` | Number formats, locale, theme, small utilities |
 | `src-tauri` | Native window, single instance, file associations (NSIS hooks), local file I/O |
-| `tests` | Unit tests (`tests/unit`), workbook corpus, e2e, benchmarks |
+| `tests` | Unit tests (`tests/unit`), workbook corpus, benchmarks. The real app is tested in `src-tauri/tests/app` |
 
 Each folder has a `README.md`; keep it current when its responsibility changes.
 
@@ -38,6 +38,7 @@ npm install
 npm run tauri dev     # run the desktop app with hot reload
 npm run build         # type-check (tsc) + Vite build
 npm test              # Vitest (single run). With SHEETLIGHT_CHROMIUM=<path of msedge.exe> also the grid and the interface in a browser
+npm run test:app      # the real app: open, type, Ctrl+S, close, read the file
 npm run tauri build   # release build + NSIS installer in src-tauri/target/release/bundle/nsis/
 cd src-tauri && cargo test   # Rust unit tests
 ```

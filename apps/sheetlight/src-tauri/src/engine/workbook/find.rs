@@ -173,6 +173,10 @@ impl WorkbookBackend {
                 targets.push((sheet, row, col));
                 true
             })?;
+            let sheets: std::collections::BTreeSet<SheetId> = targets.iter().map(|t| t.0).collect();
+            for (sheet, filtered) in sheets.into_iter().filter_map(|s| Some((s, self.filtered(s)?))) {
+                targets.retain(|t| t.0 != sheet || !filtered.hides(t.1));
+            }
         } else if let Some(at) = at {
             let matcher = Matcher::new(query);
             let sheet_index = self.sheet_index(at.sheet)?;

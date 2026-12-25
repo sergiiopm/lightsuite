@@ -26,6 +26,7 @@ use super::history::Batch;
 use super::ops::plain_number;
 use super::{ic_col, ic_row, WorkbookBackend};
 use crate::engine::types::*;
+use crate::xlsx_package::patch::refs::translate;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Src {
@@ -42,7 +43,9 @@ enum Series {
     Linear { a: f64, b: f64 },
     Days { start: f64, step: f64 },
     Months { start: f64, step: i32 },
-    TextNumber { prefix: String, start: i64, step: i64, width: usize },
+    TextNumber { prefix: String, suffix: String, start: i64, step: i64, width: usize },
+    /// `T1` to `T4`, and again.
+    Quarter { prefix: String, suffix: String, start: i64, step: i64 },
     List { list: usize, start: usize, step: i64, case: Case },
 }
 
@@ -113,15 +116,37 @@ fn apply_case(text: &str, case: Case) -> String {
     }
 }
 
-/// `Item 12` → ("Item ", 12, 2).
-fn split_trailing_number(text: &str) -> Option<(String, i64, usize)> {
-    let digits = text.chars().rev().take_while(|c| c.is_ascii_digit()).count();
-    if digits == 0 || digits == text.chars().count() || digits > 15 {
-        return None;
+/// A text with a number at its end (`Item 12`) or alone at its start (`12 meses`, `3º`).
+#[derive(Debug, PartialEq)]
+struct Numbered<'a> {
+    prefix: &'a str,
+    number: i64,
+    digits: usize,
+    suffix: &'a str,
+}
+
+impl Numbered<'_> {
+    fn read(text: &str) -> Option<Numbered<'_>> {
+        let last = text.chars().rev().take_while(char::is_ascii_digit).count();
+        let first = text.chars().take_while(char::is_ascii_digit).count();
+        let (from, to) = if last > 0 {
+            (text.len() - last, text.len())
+        } else if first > 0 && text[first..].starts_with([' ', 'º', 'ª']) {
+            (0, first)
+        } else {
+            return None;
+        };
+        if to - from == text.len() || to - from > 15 {
+            return None;
+        }
+        Some(Numbered { prefix: &text[..from], number: text[from..to].parse().ok()?, digits: to - from, suffix: &text[to..] })
     }
-    let split = text.len() - digits;
-    let number: i64 = text[split..].parse().ok()?;
-    Some((text[..split].to_string(), number, digits))
+
+    fn is_quarter(&self) -> bool {
+        let words = format!("{}{}", self.prefix, self.suffix).to_lowercase();
+        let word = words.trim_matches([' ', '.', '-', 'º']);
+        self.digits == 1 && (1..=4).contains(&self.number) && matches!(word, "t" | "trim" | "trimestre")
+    }
 }
 
 pub(crate) fn is_date_format(fmt: &str) -> bool {
@@ -205,18 +230,18 @@ fn detect(src: &[Src]) -> Series {
             };
             return Series::List { list: list_no, start: indices[0], step, case: case_of(texts[0]) };
         }
-        let parts: Option<Vec<(String, i64, usize)>> = texts.iter().map(|t| split_trailing_number(t)).collect();
+        let parts: Option<Vec<Numbered>> = texts.iter().map(|t| Numbered::read(t)).collect();
         if let Some(parts) = parts {
-            if parts.iter().all(|p| p.0 == parts[0].0) {
-                let step = if parts.len() == 1 { 1 } else { parts[1].1 - parts[0].1 };
-                let consistent = parts.windows(2).all(|w| w[1].1 - w[0].1 == step);
-                if consistent {
-                    return Series::TextNumber {
-                        prefix: parts[0].0.clone(),
-                        start: parts[0].1,
-                        step,
-                        width: parts[0].2,
-                    };
+            let Numbered { prefix, number: start, digits: width, suffix } = parts[0];
+            if parts.iter().all(|p| (p.prefix, p.suffix) == (prefix, suffix)) {
+                let step = if parts.len() == 1 { 1 } else { parts[1].number - start };
+                let (prefix, suffix) = (prefix.to_string(), suffix.to_string());
+                let steps = |around: i64| parts.windows(2).all(|w| (w[1].number - w[0].number - step) % around == 0);
+                if parts.iter().all(Numbered::is_quarter) && steps(4) {
+                    return Series::Quarter { prefix, suffix, start, step };
+                }
+                if steps(i64::MAX) {
+                    return Series::TextNumber { prefix, suffix, start, step, width };
                 }
             }
         }
@@ -277,10 +302,13 @@ fn generate(series: &Series, k: usize, n: usize) -> Generated {
             Some(v) => Generated::Value(plain_number(v)),
             None => Generated::Source(k % n),
         },
-        Series::TextNumber { prefix, start, step, width } => {
-            let value = start + step * k as i64;
-            let digits = if value < 0 { format!("{value}") } else { format!("{value:0width$}") };
-            Generated::Value(format!("{prefix}{digits}"))
+        Series::TextNumber { prefix, suffix, start, step, width } => {
+            let value = (start + step * k as i64).abs();
+            Generated::Value(format!("{prefix}{value:0width$}{suffix}"))
+        }
+        Series::Quarter { prefix, suffix, start, step } => {
+            let value = (start - 1 + step * k as i64).rem_euclid(4) + 1;
+            Generated::Value(format!("{prefix}{value}{suffix}"))
         }
         Series::List { list, start, step, case } => {
             let items = LISTS[*list];
@@ -303,7 +331,8 @@ impl WorkbookBackend {
             } else if target.c1 < source.c1 {
                 cleared.push(CellRange { c0: target.c1 + 1, ..source });
             }
-            for range in cleared {
+            let filtered = self.filtered(sheet);
+            for range in cleared.into_iter().flat_map(|r| filtered.as_ref().map_or_else(|| vec![r], |f| f.split(r))) {
                 self.ic(b, |um| um.range_clear_contents(&super::area(index, &range)))?;
                 b.cells(sheet, range);
             }
@@ -340,12 +369,32 @@ impl WorkbookBackend {
         let mut src_positions: Vec<u32> =
             if vertical { (source.r0..=source.r1).collect() } else { (source.c0..=source.c1).collect() };
         let mut dst_positions: Vec<u32> = if vertical { (fill.r0..=fill.r1).collect() } else { (fill.c0..=fill.c1).collect() };
+        let filtered = self.filtered(sheet);
+        let mut lines = lines;
+        let mut through = false;
+        if let Some(f) = &filtered {
+            let hidden_ones = |rows: &mut Vec<u32>| {
+                let all = rows.len();
+                rows.retain(|r| !f.hides(*r));
+                rows.len() < all
+            };
+            if vertical {
+                hidden_ones(&mut src_positions);
+                through = hidden_ones(&mut dst_positions);
+            } else {
+                hidden_ones(&mut lines);
+            }
+        }
+        if src_positions.is_empty() {
+            return Ok(());
+        }
         if !forward {
             src_positions.reverse();
             dst_positions.reverse();
         }
         let n = src_positions.len();
         let mut writes: Vec<(u32, u32, String)> = Vec::new();
+        let mut named = Vec::new();
         let mut style_map: Vec<(u32, u32, u32, u32)> = Vec::new(); // (dst row, dst col, src row, src col)
         {
             let model = self.model();
@@ -376,7 +425,8 @@ impl WorkbookBackend {
                         }
                     })
                     .collect();
-                let series = detect(&src);
+                // Over the hidden rows of a filter, Excel copies instead of counting.
+                let series = if through { Series::Copy } else { detect(&src) };
                 for (j, pos) in dst_positions.iter().enumerate() {
                     let k = n + j;
                     let (r, c) = at(*pos);
@@ -384,7 +434,7 @@ impl WorkbookBackend {
                     style_map.push((r, c, sr, sc));
                     let value = match generate(&series, k, n) {
                         Generated::Value(v) => {
-                            if matches!(series, Series::TextNumber { .. } | Series::List { .. }) && self.text_needs_quote(&v) {
+                            if matches!(series, Series::TextNumber { .. } | Series::Quarter { .. } | Series::List { .. }) && self.text_needs_quote(&v) {
                                 format!("'{v}")
                             } else {
                                 v
@@ -397,6 +447,11 @@ impl WorkbookBackend {
                                 _ => {
                                     let cell = ws.cell(ic_row(sr), ic_col(sc));
                                     if cell.as_ref().is_some_and(|c| c.has_formula()) {
+                                        if let Some(text) = self.named_formula(sheet, sr, sc) {
+                                            let (rows, cols) = (i64::from(r) - i64::from(sr), i64::from(c) - i64::from(sc));
+                                            let text = translate(&text, rows, cols);
+                                            named.push(((r, c), if vertical { text } else { super::tables::dragged(&text, &self.meta.tables, cols) }));
+                                        }
                                         model
                                             .extend_to(index, ic_row(sr), ic_col(sc), ic_row(r), ic_col(c))
                                             .map_err(super::ic_error)?
@@ -414,6 +469,7 @@ impl WorkbookBackend {
         for (r, c, value) in &writes {
             self.write_raw(b, index, ic_row(*r), ic_col(*c), value)?;
         }
+        self.follow_tables(b, sheet, named)?;
         // Formats follow the source cells.
         let mut styles: std::collections::HashMap<(u32, u32), Style> = std::collections::HashMap::new();
         {
@@ -519,6 +575,18 @@ mod tests {
         assert_eq!(values(&s, 1, 2), vec!["Item 2", "Item 3"]);
         let s = detect(&[text("T01"), text("T03")]);
         assert_eq!(values(&s, 2, 1), vec!["T05"]);
+        // Asked to Excel.
+        let go = |texts: &[&str], count| values(&detect(&texts.iter().map(|t| text(t)).collect::<Vec<_>>()), texts.len(), count).join(" ");
+        assert_eq!(go(&["T1"], 5), "T2 T3 T4 T1 T2");
+        assert_eq!(go(&["t3"], 2), "t4 t1");
+        assert_eq!(go(&["T1", "T3"], 3), "T1 T3 T1");
+        assert_eq!(go(&["T3", "T4"], 3), "T1 T2 T3");
+        assert_eq!(go(&["Trim. 4"], 1), "Trim. 1");
+        assert_eq!(go(&["4 T"], 1), "1 T");
+        assert_eq!(go(&["4º trimestre"], 1), "1º trimestre");
+        assert_eq!([go(&["T5"], 1), go(&["Q4"], 1), go(&["AT4"], 1), go(&["Trimestral 4"], 1)], ["T6", "Q5", "AT5", "Trimestral 5"]);
+        assert_eq!([go(&["1 item"], 1), go(&["3º"], 1), go(&["1T"], 1), go(&["Item 09"], 1)], ["2 item", "4º", "src0", "Item 10"]);
+        assert_eq!(go(&["Q2", "Q1"], 3), "Q0 Q1 Q2");
         let s = detect(&[text("hola")]);
         assert_eq!(values(&s, 1, 2), vec!["src0", "src0"]);
         let s = detect(&[text("a"), num(1.0)]);

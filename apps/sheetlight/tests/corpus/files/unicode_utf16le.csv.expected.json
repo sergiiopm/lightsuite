@@ -9,7 +9,7 @@
  "csv": {
   "delimiter": "\t",
   "encoding": "utf-16le",
-  "decimal": "."
+  "decimal": ","
  },
  "bom": true,
  "lineEnding": "crlf",

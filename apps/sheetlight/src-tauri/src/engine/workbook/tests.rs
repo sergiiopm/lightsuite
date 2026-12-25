@@ -16,7 +16,7 @@ fn r(r0: u32, c0: u32, r1: u32, c1: u32) -> CellRange {
 fn cells(sheet: SheetId, list: &[(u32, u32, &str)]) -> EngineOp {
     EngineOp::SetCells {
         sheet,
-        cells: list.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None }).collect(),
+        cells: list.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None, typed: None }).collect(),
     }
 }
 
@@ -83,9 +83,9 @@ fn number_formats_display_in_spanish() {
     let op = EngineOp::SetCells {
         sheet: s,
         cells: vec![
-            CellInput { row: 0, col: 0, input: "1234.5".into(), num_fmt: Some("#,##0.00".into()) },
-            CellInput { row: 1, col: 0, input: "45702".into(), num_fmt: Some("dd/mm/yyyy".into()) },
-            CellInput { row: 2, col: 0, input: "0.25".into(), num_fmt: Some("0%".into()) },
+            CellInput { row: 0, col: 0, input: "1234.5".into(), num_fmt: Some("#,##0.00".into()), typed: None },
+            CellInput { row: 1, col: 0, input: "45702".into(), num_fmt: Some("dd/mm/yyyy".into()), typed: None },
+            CellInput { row: 2, col: 0, input: "0.25".into(), num_fmt: Some("0%".into()), typed: None },
         ],
     };
     apply(&mut b, vec![op]);
@@ -608,19 +608,6 @@ fn export_cells_and_csv() {
     let options = CsvOptions { delimiter: Some(";".into()), encoding: Some("utf-8".into()), decimal: Some(",".into()) };
     b.write_csv(s, &mut out, &options).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "\"a;b\";1,5\r\n;3\r\n");
-}
-
-#[test]
-fn small_csv_import_types_values() {
-    let csv = "Fecha;Importe;Nombre\r\n14/02/2025;1.234,5;Ana\r\n15/02/2025;7;=1+1\r\n";
-    let import = import_csv_small(csv.as_bytes(), &CsvOptions::default(), "datos").unwrap();
-    assert_eq!(import.options.delimiter.as_deref(), Some(";"));
-    assert_eq!(import.options.decimal.as_deref(), Some(","));
-    let b = import.backend;
-    let s = b.active_sheet();
-    assert_eq!(shown(&b, s, 1, 0), "14/02/2025");
-    assert_eq!(details(&b, s, 1, 1).value, CellValue::Number { value: 1234.5 });
-    assert_eq!(details(&b, s, 2, 2).value, CellValue::Number { value: 2.0 });
 }
 
 #[test]

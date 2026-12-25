@@ -16,13 +16,13 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:app": "tauri build --debug --no-bundle && cd src-tauri && cargo build --example hidden && node tests/app/app.mjs",
     "bench": "node tests/bench/run.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-dialog": "^2.7.3",
-    "@tauri-apps/plugin-opener": "^2.5.5",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },

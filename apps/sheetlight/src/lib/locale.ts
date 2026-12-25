@@ -242,6 +242,8 @@ export interface ParsedInput {
   /** Excel number format to apply with the value (typed %, currency, date…). */
   readonly numFmt?: string;
   readonly kind: ParsedKind;
+  /** The number lost something that was typed: the zeros in front, or the digits from the 16th on. */
+  readonly shortened?: boolean;
 }
 
 export interface ParseOptions {
@@ -255,6 +257,8 @@ export interface ParseOptions {
    */
   readonly cellNumFmt?: string;
 }
+
+const ENGINE_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
 /** Converts what the user typed into the canonical cell input. */
 export function parseUserInput(text: string, locale: Locale = DEFAULT_LOCALE, options: ParseOptions = {}): ParsedInput {
@@ -271,7 +275,12 @@ export function parseUserInput(text: string, locale: Locale = DEFAULT_LOCALE, op
   if (upper === locale.falseWord || upper === "FALSE") return { input: "FALSE", kind: "bool" };
 
   const number = parseLocaleNumber(trimmed, locale);
-  if (number) return applyCellFormat({ input: canonicalNumber(number.value), numFmt: number.numFmt, kind: "number" }, number.value, number.numFmt, options);
+  if (number) {
+    const parsed = applyCellFormat({ input: canonicalNumber(number.value), numFmt: number.numFmt, kind: "number" }, number.value, number.numFmt, options);
+    const code = /^(0*)(\d+)$/.exec(trimmed);
+    const shortened = code !== null && (code[1] !== "" || (code[2].length > 15 && !/^\d{15}0*$/.test(code[2])));
+    return shortened ? { ...parsed, shortened } : parsed;
+  }
 
   const date = parseDateTime(trimmed, locale, options.today ?? new Date());
   if (date) return applyCellFormat({ input: canonicalNumber(date.value), numFmt: date.numFmt, kind: date.kind }, date.value, date.numFmt, options);
@@ -279,6 +288,8 @@ export function parseUserInput(text: string, locale: Locale = DEFAULT_LOCALE, op
   if ((first === "+" || first === "-") && looksLikeFormulaTail(trimmed.slice(1))) {
     return { input: `=${trimmed}`, kind: "formula" };
   }
+  // The engine reads numbers as in English, and `1234.5` is not one here.
+  if (ENGINE_NUMBER.test(trimmed) || trimmed === "TRUE" || trimmed === "FALSE") return { input: `'${text}`, kind: "text" };
   return { input: text, kind: "text" };
 }
 

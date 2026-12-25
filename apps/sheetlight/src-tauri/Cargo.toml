@@ -22,7 +22,6 @@ serde_json = "1"
 # Chart XML (WS6); same version IronCalc already pulls in.
 quick-xml = "0.42"
 base64 = "0.22"
-tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 # Formula engine: our copy of IronCalc with corrections (docs/sheetlight/IRONCALC.md).
 # `test` is what gives the workbook with the results of the file, before working them out.
@@ -45,16 +44,38 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 csv = "1"
 
 [target."cfg(windows)".dependencies]
-# Snap layouts over the maximize button (`snap.rs`), the version tauri uses.
+# Snap layouts over the maximize button (`snap.rs`) and the WebView2 of a run that was killed
+# (`leftover.rs`), the version tauri uses.
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Graphics_Gdi",
+  "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_RestartManager",
+  "Win32_System_Threading",
   "Win32_UI_Controls",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+# Only for the example `hidden`.
+[target."cfg(windows)".dev-dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_Threading",
+  "Win32_UI_Controls",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Starts the app on a desktop nobody sees, for `tests/app`. The one of Doclight.
+[[example]]
+name = "hidden"
+path = "../../doclight/src-tauri/examples/hidden.rs"
 
 [profile.release]
 codegen-units = 1

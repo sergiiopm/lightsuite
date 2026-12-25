@@ -344,7 +344,8 @@ export type FidelityFeature =
   /** Formulas with another result than the one Excel left in the file or, when `lost`, read as their last result. */
   | "formulas"
   /** Fonts, fills, borders and number formats (of an `.xls`). */
-  | "formatting";
+  | "formatting"
+  | "sheets";
 
 export interface FidelityWarning {
   readonly feature: FidelityFeature;
@@ -356,6 +357,8 @@ export interface FidelityWarning {
    * - `lost`: will be dropped when saving as .xlsx.
    */
   readonly onSave: "preserved" | "editable" | "lost";
+  /** Some of the cells, as `Sheet!A1`. */
+  readonly cells?: ReadonlyArray<string>;
 }
 
 export interface CsvOptions {
@@ -394,13 +397,25 @@ export interface SaveOptions {
   /** CSV writes only this sheet (default: active sheet). */
   readonly sheet?: SheetId;
   readonly csv?: Partial<CsvOptions>;
+  /** What the user has already said yes to. */
+  readonly agreed?: ReadonlyArray<SaveQuestion>;
 }
+
+/**
+ * Something to ask before a file is written: another program changed it, the format does not hold
+ * what is in `SaveResult.lost`, or the document has only part of it (there is no yes to this one).
+ */
+export type SaveQuestion = "changed" | "losses" | "incomplete";
 
 export interface SaveResult {
   readonly path: string;
   readonly format: SaveFormat;
   /** Features that were dropped by this save (empty when nothing was lost). */
   readonly lost: ReadonlyArray<FidelityFeature>;
+  /** Nothing has been written: this has to be asked first. */
+  readonly question: SaveQuestion | null;
+  /** Whether the document is now that file. Otherwise it keeps its own, and its unsaved changes. */
+  readonly attached: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -467,7 +482,7 @@ export type PasteSource =
   /** From the system clipboard (other apps): tab-separated text. */
   | { readonly kind: "text"; readonly text: string }
   /** From the system clipboard: HTML table (Excel, Google Sheets, LibreOffice). */
-  | { readonly kind: "html"; readonly html: string };
+  | { readonly kind: "html"; readonly html: string; readonly spreadsheet?: string };
 
 export type PasteMode = "all" | "values" | "formats" | "formulas" | "transpose";
 
@@ -541,6 +556,10 @@ export interface ApplyResult {
   readonly created: ReadonlyArray<number>;
   /** Number of cells changed by `replace`, `fill`, `paste`… (for status messages). */
   readonly affected: number;
+  /** Functions of what was typed that may not give the result of Excel. */
+  readonly doubtful?: ReadonlyArray<string>;
+  /** What the copy of a sheet does not have. */
+  readonly lost?: ReadonlyArray<FidelityFeature>;
   /** Engine time spent, for diagnostics. */
   readonly elapsedMs: number;
 }
@@ -615,6 +634,15 @@ export interface FunctionName {
   readonly name: string;
 }
 
+/** Changes that were not saved when the app ended. */
+export interface Recovery {
+  readonly key: string;
+  /** `null` for a workbook that was never saved. */
+  readonly path: string | null;
+  /** Milliseconds since 1970. */
+  readonly savedAt: number;
+}
+
 export interface WorkbookEngine {
   // documents
   newDocument(): Promise<DocumentInfo>;
@@ -624,6 +652,11 @@ export interface WorkbookEngine {
   getDocumentInfo(doc: DocumentId): Promise<DocumentInfo>;
   saveDocument(doc: DocumentId, path: string, options: SaveOptions): Promise<SaveResult>;
   closeDocument(doc: DocumentId): Promise<void>;
+  /** The newest first. */
+  recoveries(): Promise<Recovery[]>;
+  /** The document is open and unsaved. Without a path when it cannot take the place of its file. */
+  openRecovery(key: string): Promise<DocumentInfo>;
+  discardRecovery(key: string): Promise<void>;
 
   // grid data
   getSheetInfo(doc: DocumentId, sheet: SheetId): Promise<SheetInfo>;
@@ -649,6 +682,8 @@ export interface WorkbookEngine {
   redo(doc: DocumentId): Promise<ApplyResult>;
   /** Copies a range into the engine clipboard and returns text/HTML for the system clipboard. */
   copy(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ClipboardData>;
+  /** What Excel put in the clipboard with its values as they are, which the web view does not give. */
+  clipboardSpreadsheet?(): Promise<string | null>;
 
   // formulas
   listFunctions(): Promise<FunctionName[]>;

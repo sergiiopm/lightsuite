@@ -659,6 +659,41 @@ def scenarios(app, wb, tmp):
     ws.Range("D1").Errors(3).Ignore = True
 
 
+@recipe("31-table-totals", "a table below a title, with totals of every kind and a calculated column")
+def table_totals(app, wb, tmp):
+    ws = wb.Worksheets(1)
+    ws.Name = "Ventas"
+    orders(ws, 30)
+    ws.Rows("1:2").Insert()
+    ws.Range("A1").Value = "Ventas del año"
+    table = ws.ListObjects.Add(1, ws.Range("A3:E33"), NONE, 1)
+    table.Name = "Ventas"
+    column = table.ListColumns.Add()
+    column.Name = "Importe [€]"
+    column.DataBodyRange.Formula = "=[@Unidades]*[@Precio]"
+    plain = table.ListColumns.Add()
+    plain.Name = "Doble"
+    plain.DataBodyRange.Formula = "=D4*2"
+    table.ShowTotals = True
+    for index, kind in {2: 3, 4: 1, 5: 2, 6: 1, 7: 0}.items():  # count, sum, average, sum, none
+        table.ListColumns(index).TotalsCalculation = kind
+    ws.Range("C34").Formula = "=MAX(Ventas[Unidades])-MIN(Ventas[Unidades])"
+    ws.Range("A36").Value = "Comprobación"
+    ws.Range("B36").Formula = "=Ventas[[#Totals],[Unidades]]-SUM(Ventas[Unidades])"
+    ws.Range("B37").Formula = "=SUM(D4:D33)"
+    ws.Range("D4:D33").FormatConditions.Add(1, 5, "=12").Font.Bold = True
+    ws.Range("B4:B33").Validation.Add(3, 1, 1, "Norte;Sur;Este")
+    wb.Names.Add("Uds", "=Ventas!$D$4:$D$33")
+    chart = ws.Shapes.AddChart2(201, 51, 520, 20, 360, 200).Chart
+    chart.SetSourceData(ws.Range("D3:D33"))
+    other = wb.Worksheets.Add(NONE, ws)
+    other.Name = "Resumen"
+    ws.Move(wb.Worksheets(1))
+    other.Range("A1").Formula = "=SUM(Ventas[Importe '[€']])"
+    other.Range("A2").Formula = '=SUMIFS(Ventas[Unidades],Ventas[Región],"Norte")'
+    ws.Activate()
+
+
 @recipe("30-functions", "one formula for almost every function", generated=True)
 def functions(app, wb, tmp):
     formulas.data(wb.Worksheets(1))

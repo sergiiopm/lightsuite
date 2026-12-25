@@ -6,7 +6,7 @@
 //! undoing a deletion does not bring the formulas back. This module knows what every one of
 //! those cells must hold and puts it right after the operation, its undo and its redo.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use ironcalc_base::expressions::parser::Node;
 use ironcalc_base::number_format::to_excel_precision;
@@ -21,7 +21,7 @@ use crate::xlsx_package::patch::refs::{shift_cell, Fate, Fates};
 use crate::xlsx_package::patch::Shift;
 
 #[derive(Debug, Clone, PartialEq)]
-enum Held {
+pub(super) enum Held {
     Text(String),
     Number(f64),
     Formula(String),
@@ -31,21 +31,23 @@ enum Held {
 
 /// What a cell (1-based) must hold.
 #[derive(Debug, Clone)]
-struct Kept {
-    sheet: SheetId,
-    row: i32,
-    col: i32,
-    held: Held,
+pub(super) struct Kept {
+    pub sheet: SheetId,
+    pub row: i32,
+    pub col: i32,
+    pub held: Held,
 }
 
 /// How things must be before and after a structural operation.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Repair {
-    sheet: SheetId,
-    before: Vec<Kept>,
-    after: Vec<Kept>,
-    links_before: HashMap<(i32, i32), Link>,
-    links_after: HashMap<(i32, i32), Link>,
+    pub(super) sheet: SheetId,
+    pub(super) before: Vec<Kept>,
+    pub(super) after: Vec<Kept>,
+    pub(super) links_before: HashMap<(i32, i32), Link>,
+    pub(super) links_after: HashMap<(i32, i32), Link>,
+    /// It says nothing of the links.
+    pub(super) only_cells: bool,
 }
 
 /// Cells sent to the model at once.
@@ -54,22 +56,29 @@ const CHUNK: usize = 5_000;
 /// Whether a formula at (`row`, `col`) refers to a cell that goes away, or to a range that starts
 /// or ends in one.
 fn touches(node: &Node, row: i32, col: i32, sheet: u32, shift: &Shift) -> bool {
-    let gone = |r: i32, c: i32| {
+    let gone = |(r, c): (i32, i32)| {
         let at = if shift.axis == Axis::Row { r } else { c } - 1;
         at >= shift.index as i32 && at < (shift.index + shift.count) as i32
     };
-    let any = |nodes: &[Node]| nodes.iter().any(|n| touches(n, row, col, sheet, shift));
-    let one = |n: &Node| touches(n, row, col, sheet, shift);
+    any_reference(node, row, col, &|of, a, b| of == sheet && (gone(a) || gone(b)))
+}
+
+/// Whether some reference of a formula at (`row`, `col`) is of the wanted kind: `(sheet, one corner,
+/// the other one)`, in 1-based rows and columns.
+pub(super) fn any_reference(node: &Node, row: i32, col: i32, wanted: &dyn Fn(u32, (i32, i32), (i32, i32)) -> bool) -> bool {
+    let any = |nodes: &[Node]| nodes.iter().any(|n| any_reference(n, row, col, wanted));
+    let one = |n: &Node| any_reference(n, row, col, wanted);
+    let place = |absolute: bool, at: i32, from: i32| if absolute { at } else { at + from };
     match node {
         Node::ReferenceKind { sheet_index, absolute_row, absolute_column, row: r, column: c, .. } => {
-            *sheet_index == sheet && gone(if *absolute_row { *r } else { r + row }, if *absolute_column { *c } else { c + col })
+            let cell = (place(*absolute_row, *r, row), place(*absolute_column, *c, col));
+            wanted(*sheet_index, cell, cell)
         }
-        Node::RangeKind { sheet_index, absolute_row1, absolute_column1, row1, column1, absolute_row2, absolute_column2, row2, column2, .. } => {
-            let place = |absolute: bool, at: i32, from: i32| if absolute { at } else { at + from };
-            *sheet_index == sheet
-                && (gone(place(*absolute_row1, *row1, row), place(*absolute_column1, *column1, col))
-                    || gone(place(*absolute_row2, *row2, row), place(*absolute_column2, *column2, col)))
-        }
+        Node::RangeKind { sheet_index, absolute_row1, absolute_column1, row1, column1, absolute_row2, absolute_column2, row2, column2, .. } => wanted(
+            *sheet_index,
+            (place(*absolute_row1, *row1, row), place(*absolute_column1, *column1, col)),
+            (place(*absolute_row2, *row2, row), place(*absolute_column2, *column2, col)),
+        ),
         Node::OpRangeKind { left, right }
         | Node::OpConcatenateKind { left, right }
         | Node::OpSumKind { left, right, .. }
@@ -150,6 +159,29 @@ impl WorkbookBackend {
         Ok(repair)
     }
 
+    /// The formulas of other sheets that refer to one that is going to be deleted. The engine leaves
+    /// them with its name, which Excel would look for in another workbook.
+    pub(crate) fn plan_delete_sheet(&self, sheet: SheetId) -> EngineResult<Option<Repair>> {
+        let model = self.model();
+        let mut fates = Fates::default();
+        fates.insert(&self.worksheet(sheet)?.name, Fate { deleted: true, ..Fate::default() });
+        let mut repair = Repair { only_cells: true, ..Repair::default() };
+        for (index, ws) in model.workbook.worksheets.iter().enumerate().filter(|(_, ws)| ws.sheet_id != sheet) {
+            repair.sheet = ws.sheet_id;
+            for (row, col, cell) in ws.sheet_data.cells() {
+                if cell.get_formula().is_none() {
+                    continue;
+                }
+                let Ok(Some(text)) = model.get_cell_formula(index as u32, row, col) else { continue };
+                let Some(new) = fates.rewrite(&text, &[]) else { continue };
+                let kept = |text: String| Kept { sheet: ws.sheet_id, row, col, held: self.held_formula(index as u32, row, col, text) };
+                repair.after.push(kept(new));
+                repair.before.push(kept(text));
+            }
+        }
+        Ok((!repair.after.is_empty()).then_some(repair))
+    }
+
     /// Puts right what the engine got wrong. `undone` for the state before the operation.
     pub(crate) fn repair(&mut self, repair: &Repair, undone: bool) -> EngineResult<()> {
         let (cells, links) = if undone { (&repair.before, &repair.links_before) } else { (&repair.after, &repair.links_after) };
@@ -157,7 +189,11 @@ impl WorkbookBackend {
         let index = self.sheet_index(repair.sheet)?;
         let current = &self.worksheet(repair.sheet)?.links;
         let mut link_changes: Vec<((i32, i32), Option<Link>)> = links.iter().filter(|(c, l)| current.get(*c) != Some(*l)).map(|(c, l)| (*c, Some(l.clone()))).collect();
-        link_changes.extend(current.keys().filter(|c| !links.contains_key(*c)).map(|c| (*c, None)));
+        if repair.only_cells {
+            link_changes.clear();
+        } else {
+            link_changes.extend(current.keys().filter(|c| !links.contains_key(*c)).map(|c| (*c, None)));
+        }
         if wrong.is_empty() && link_changes.is_empty() {
             return Ok(());
         }
@@ -198,6 +234,7 @@ impl WorkbookBackend {
         match (&kept.held, ws.cell(kept.row, kept.col).as_deref()) {
             (Held::Text(text), Some(Cell::SharedString { si, .. })) => model.workbook.shared_strings.get(*si as usize) == Some(text),
             (Held::Number(n), Some(Cell::NumberCell { v, .. })) => v == n,
+            (Held::Array(_, width, height), Some(cell)) if !matches!(cell, Cell::ArrayFormula { r, .. } if *r == (*width, *height)) => false,
             (Held::Formula(text) | Held::Array(text, ..), Some(_)) => model.get_cell_formula(index, kept.row, kept.col).ok().flatten().as_ref() == Some(text),
             _ => false,
         }
@@ -249,7 +286,8 @@ impl WorkbookBackend {
     }
 
     /// New rows and columns look like the ones before them, as in Excel.
-    pub(crate) fn inherit_format(&mut self, b: &mut Batch, sheet: SheetId, axis: Axis, index: u32, count: u32) -> EngineResult<()> {
+    /// The first row of a table (`first_of`) looks like the one that was the first, not like the headers.
+    pub(crate) fn inherit_format(&mut self, b: &mut Batch, sheet: SheetId, axis: Axis, index: u32, count: u32, first_of: Option<&(CellRange, BTreeMap<u32, i32>)>) -> EngineResult<()> {
         let Some(from) = index.checked_sub(1) else { return Ok(()) };
         let sheet_index = self.sheet_index(sheet)?;
         let ws = self.worksheet(sheet)?;
@@ -266,7 +304,12 @@ impl WorkbookBackend {
             }
         };
         if axis == Axis::Row {
-            ws.sheet_data.cells_in_row(line).into_iter().for_each(|(c, cell)| add((c - 1) as u32, cell.get_style()));
+            let mut styles: BTreeMap<u32, i32> = ws.sheet_data.cells_in_row(line).into_iter().map(|(c, cell)| ((c - 1) as u32, cell.get_style())).collect();
+            if let Some((table, first)) = first_of {
+                styles.retain(|c, _| !(table.c0..=table.c1).contains(c));
+                styles.extend(first);
+            }
+            styles.into_iter().for_each(|(c, style)| add(c, style));
         } else {
             for row in ws.sheet_data.rows() {
                 if let Some(cell) = ws.sheet_data.cell(row, line) {

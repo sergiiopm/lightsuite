@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use super::blocks::BlockCells;
 use super::types::*;
+use super::visible::Filtered;
 
 /// Pushes events to the webview (`engine://event`). Cloneable, usable from
 /// background threads (CSV loader).
@@ -24,6 +25,10 @@ pub struct ApplyOutcome {
     /// Ids created by the batch (sheets, charts), in op order.
     pub created: Vec<u32>,
     pub affected: u64,
+    /// Functions of what was typed that may not give the result of Excel.
+    pub doubtful: Vec<&'static str>,
+    /// What a copy does not have.
+    pub lost: Vec<FidelityFeature>,
     /// Invalidation events to emit (cells / sheetData / sheetInfo / structure /
     /// sheets / charts). The actor adds `DocState` itself.
     pub events: Vec<EngineEvent>,
@@ -49,6 +54,7 @@ pub struct ImportedSheet {
     pub number_formats: Vec<(CellRange, String)>,
     /// (row, col, result) of the formulas, as the program that wrote the file left them.
     pub results: Vec<(u32, u32, CellValue)>,
+    pub csv: Option<crate::csv_store::Origin>,
 }
 
 pub trait DocumentBackend: Send {
@@ -58,6 +64,33 @@ pub trait DocumentBackend: Send {
     /// True while rows are still streaming in (CSV store). `DocumentInfo.loading`.
     fn loading(&self) -> bool {
         false
+    }
+
+    /// Part of the file could not be loaded: it must not be written over.
+    fn incomplete(&self) -> bool {
+        false
+    }
+    /// The rows that a filter hides now.
+    fn filtered(&self, sheet: SheetId) -> Option<Filtered> {
+        let _ = sheet;
+        None
+    }
+
+    /// The operations that leave another sheet looking like this one: sizes, hidden and frozen
+    /// rows, and the filter (CSV store).
+    fn view_ops(&self, sheet: SheetId) -> Vec<EngineOp> {
+        let _ = sheet;
+        Vec::new()
+    }
+
+    /// How the file it comes from is written (CSV store).
+    fn csv_options(&self) -> Option<CsvOptions> {
+        None
+    }
+
+    /// The file it comes from, to keep its texts when this becomes a workbook (CSV store).
+    fn csv_origin(&self) -> Option<crate::csv_store::Origin> {
+        None
     }
 
     // ----- grid data ---------------------------------------------------------

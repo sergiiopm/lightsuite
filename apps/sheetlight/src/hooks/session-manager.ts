@@ -1,4 +1,4 @@
-import { t } from "@/app/i18n";
+import { getLanguage, t } from "@/app/i18n";
 import {
   EngineError,
   type ApplyResult,
@@ -7,10 +7,12 @@ import {
   type EngineOp,
   type OpenOptions,
   type SaveFormat,
+  type SaveQuestion,
   type SaveResult,
   type WorkbookEngine,
 } from "@/engine/contract";
 import type { SheetId } from "@/engine/types";
+import { csvSaveOptions } from "@/files/csv";
 import { featureLabel, joinList } from "@/files/fidelity";
 import { getFileName, getFormatFromPath, samePath } from "@/files/path";
 import type { FileGateway, PickedFile } from "@/hooks/file-gateway";
@@ -37,6 +39,15 @@ export interface PendingClose {
   readonly closeWindow: boolean;
 }
 
+/** A question to the user in the middle of something. `answer` gets the id of a choice, or null. */
+export interface Question {
+  readonly title: string;
+  readonly text: string;
+  /** In the order of the buttons. The last one is the recommended one. */
+  readonly choices: ReadonlyArray<{ readonly id: string; readonly label: string; readonly danger?: boolean }>;
+  readonly answer: (choice: string | null) => void;
+}
+
 export interface SessionManagerHooks {
   onError(message: string): void;
   onInfo(message: string): void;
@@ -49,6 +60,9 @@ export interface SessionManagerHooks {
   /** Delimiter for CSV saves. */
   csvSaveDelimiter?(): NonNullable<CsvOptions["delimiter"]>;
 }
+
+/** How long closing the window waits for the engine (ms). */
+const ENGINE_PATIENCE = 4000;
 
 /** User-facing message for anything thrown by the engine or the platform. */
 export function errorMessage(error: unknown, fallback = t("msg.unexpected")): string {
@@ -74,9 +88,9 @@ export class SessionManager {
   readonly state: Store<SessionsState> = createStore<SessionsState>({ sessions: [], activeId: null });
   readonly pending: Store<PendingClose | null> = createStore<PendingClose | null>(null);
 
+  readonly question: Store<Question | null> = createStore<Question | null>(null);
+
   private openQueue: Promise<unknown> = Promise.resolve();
-  /** Text typed in cells, on its way to the engine. */
-  private readonly writing = new Set<Promise<ApplyResult>>();
   private readonly skippedOnClose = new Set<string>();
   private allowWindowClose = false;
   private readonly unsubscribe: () => void;
@@ -117,8 +131,15 @@ export class SessionManager {
   // ----- tabs --------------------------------------------------------------
 
   activate(id: string): void {
-    if (!this.byId(id)) return;
+    if (!this.byId(id) || !this.leave(id)) return;
     this.state.update((state) => ({ ...state, activeId: id }));
+  }
+
+  /** Enters what is being typed in the active workbook before another takes its place. */
+  private leave(next: string): boolean {
+    const { active } = this;
+    if (!active || active.id === next || !active.editor?.isEditing()) return true;
+    return active.editor.commit("none");
   }
 
   cycle(step: 1 | -1): void {
@@ -141,12 +162,12 @@ export class SessionManager {
   private addSession(session: WorkbookSession, replacePristine: boolean): void {
     const { sessions, activeId } = this.state.get();
     const active = sessions.find((s) => s.id === activeId);
-    if (replacePristine && active && active.isPristine()) {
+    if (replacePristine && active && active.isPristine() && !active.editor?.isEditing()) {
       this.state.set({ sessions: sessions.map((s) => (s === active ? session : s)), activeId: session.id });
       void this.engine.closeDocument(active.doc).catch(() => undefined);
       return;
     }
-    this.state.set({ sessions: [...sessions, session], activeId: session.id });
+    this.state.set({ sessions: [...sessions, session], activeId: this.leave(session.id) ? session.id : activeId });
   }
 
   private createSession(info: DocumentInfo, source: OpenSource): WorkbookSession {
@@ -228,6 +249,31 @@ export class SessionManager {
     }
   }
 
+  /** Offers the changes that a previous run left unsaved. */
+  async recover(): Promise<void> {
+    const found = await this.engine.recoveries().catch(() => []);
+    if (!found.length) return;
+    const time = new Intl.DateTimeFormat(getLanguage(), { dateStyle: "short", timeStyle: "short" });
+    const names = found.map(({ path, savedAt }) => `${path ? `"${getFileName(path)}"` : t("msg.recoverNew")} (${time.format(savedAt)})`);
+    const choice = await this.ask({
+      title: t("dlg.recoverTitle"),
+      text: t("dlg.recoverText", { list: joinList(names) }),
+      choices: [{ id: "discard", label: t("dlg.discardRecovery"), danger: true }, { id: "recover", label: t("dlg.recover") }],
+    });
+    if (choice === "discard") await Promise.all(found.map(({ key }) => this.engine.discardRecovery(key).catch(() => undefined)));
+    if (choice !== "recover") return;
+    for (const { key, path } of found) {
+      const name = path ? getFileName(path) : t("msg.recoverNew");
+      try {
+        const info = await this.engine.openRecovery(key);
+        this.addSession(this.createSession(info, info.path ? { kind: "path", path: info.path } : { kind: "new" }), true);
+        if (path && !info.path) this.hooks.onInfo(t("msg.recoveredApart", { name }));
+      } catch (error) {
+        this.hooks.onError(t("msg.openFailedName", { name, error: errorMessage(error, "") }).trim());
+      }
+    }
+  }
+
   private openOptions(name: string, options?: OpenOptions): OpenOptions | undefined {
     if (options) return options;
     if (getFormatFromPath(name) !== "csv") return undefined;
@@ -257,7 +303,7 @@ export class SessionManager {
 
   /** Ctrl+S. Legacy formats and new workbooks go through "Guardar como". */
   async save(session: WorkbookSession): Promise<boolean> {
-    if (!(await this.settled())) return false;
+    if (!(await session.settle())) return false;
     const { path, sourceFormat } = session.info;
     const format = path ? getFormatFromPath(path) : null;
     if (!path || sourceFormat === "xls" || sourceFormat === "ods" || (format !== "xlsx" && format !== "csv")) {
@@ -266,10 +312,19 @@ export class SessionManager {
     return this.write(session, path, format);
   }
 
-  async saveAs(session: WorkbookSession): Promise<boolean> {
+  /** Asks one thing at a time. Null when the dialog is closed. */
+  ask(question: Omit<Question, "answer">): Promise<string | null> {
+    this.question.get()?.answer(null);
+    return new Promise((resolve) => {
+      this.question.set({ ...question, answer: (choice) => { this.question.set(null); resolve(choice); } });
+    });
+  }
+
+  async saveAs(session: WorkbookSession, as?: "xlsx"): Promise<boolean> {
+    if (!(await session.settle())) return false;
     const current = sessionFileName(session.meta.get());
-    const format = getFormatFromPath(current);
-    const suggestedName = format === "xlsx" || format === "csv" ? current : withExtension(current, "xlsx");
+    const format = as ?? getFormatFromPath(current);
+    const suggestedName = !as && (format === "xlsx" || format === "csv") ? current : withExtension(current, "xlsx");
     const suggested = session.info.path && session.info.path !== current ? session.info.path.replace(/[^\\/]+$/, suggestedName) : suggestedName;
     try {
       const target = this.files.native ? await this.files.pickSavePath(suggested, format === "csv" ? "csv" : "xlsx") : suggested;
@@ -281,51 +336,70 @@ export class SessionManager {
     }
   }
 
-  private async write(session: WorkbookSession, path: string, format: SaveFormat): Promise<boolean> {
+  private async write(session: WorkbookSession, path: string, format: SaveFormat, agreed: ReadonlyArray<SaveQuestion> = []): Promise<boolean> {
     const name = getFileName(path);
     let result: SaveResult;
     try {
-      result = await this.engine.saveDocument(session.doc, path, {
+      const saving = this.engine.saveDocument(session.doc, path, {
         format,
         sheet: format === "csv" ? session.activeSheet : undefined,
-        csv: format === "csv" ? { delimiter: this.hooks.csvSaveDelimiter?.() ?? ";" } : undefined,
+        csv: format === "csv" ? csvSaveOptions(session.info, this.hooks.csvSaveDelimiter?.() ?? ";") : undefined,
+        agreed,
       });
+      result = await session.track(saving);
     } catch (error) {
       this.hooks.onError(t("msg.saveFailedName", { name, error: errorMessage(error, "") }).trim());
       return false;
+    }
+    if (result.question) return this.beforeWriting(session, result, format, agreed);
+    const sheet = session.info.sheets.find((s) => s.id === session.activeSheet)?.name ?? "";
+    if (!result.attached) {
+      this.hooks.onInfo(t("msg.csvValues", { name, sheet }));
+      return true;
     }
     const sourceFormat = format === "csv" ? "csv" : "xlsx";
     session.patchInfo({ path: result.path, dirty: false, sourceFormat });
     session.source = { kind: "path", path: result.path };
     this.hooks.onPathUsed?.(result.path);
-    const visibleSheets = session.info.sheets.filter((s) => !s.hidden).length;
-    if (format === "csv" && visibleSheets > 1) {
-      const sheetName = session.info.sheets.find((s) => s.id === session.activeSheet)?.name ?? "";
-      this.hooks.onInfo(t("msg.csvOneSheet", { name: sheetName }));
-    }
     if (result.lost.length > 0) {
       this.hooks.onInfo(t("msg.savedLost", { name, list: joinList(result.lost.map((feature) => featureLabel(feature, 2))) }));
     }
     return true;
   }
 
+  /** The engine has written nothing, because there is something to decide. */
+  private async beforeWriting(session: WorkbookSession, { question, path, lost }: SaveResult, format: SaveFormat, agreed: ReadonlyArray<SaveQuestion>): Promise<boolean> {
+    if (!question) return false;
+    const name = getFileName(path);
+    const sheet = session.info.sheets.find((s) => s.id === session.activeSheet)?.name ?? "";
+    const apart = { id: "apart", label: t("dlg.saveApart") };
+    const choice = await this.ask({
+      changed: { title: t("dlg.changedTitle"), text: t("dlg.changedText", { name }), choices: [{ id: "go", label: t("dlg.overwrite"), danger: true }, apart] },
+      losses: {
+        title: t("dlg.lossesTitle"),
+        text: t("dlg.lossesText", { name, sheet, list: joinList(lost.map((feature) => featureLabel(feature, 2))) }),
+        choices: [{ id: "go", label: t("dlg.saveValues") }, { id: "excel", label: t("dlg.saveExcel") }],
+      },
+      incomplete: { title: t("dlg.incompleteTitle"), text: t("dlg.incompleteText", { name }), choices: [apart] },
+    }[question]);
+    if (choice === "go") return this.write(session, path, format, [...agreed, question]);
+    if (choice === "apart") return this.saveAs(session);
+    if (choice === "excel") return this.saveAs(session, "xlsx");
+    return false;
+  }
+
   // ----- close -----------------------------------------------------------------
 
   /** Close button / Ctrl+W: asks first when there are unsaved changes. */
-  requestClose(id: string): void {
-    if (!this.settleEdit()) return;
+  async requestClose(id: string): Promise<void> {
     const session = this.byId(id);
-    if (!session) return;
-    if (this.writing.size > 0) {
-      void this.settled().then((ok) => ok && this.requestClose(id));
-      return;
-    }
+    if (!session || !(await session.settle())) return;
     if (session.info.dirty) {
       this.activate(id);
       this.pending.set({ sessionId: id, closeWindow: false });
       return;
     }
-    void this.close(id);
+    await this.close(id);
   }
 
   async close(id: string): Promise<void> {
@@ -346,7 +420,18 @@ export class SessionManager {
    */
   async requestCloseWindow(): Promise<boolean> {
     if (this.allowWindowClose) return true;
-    if (!this.settleEdit() || !(await this.settled())) return false;
+    // Already asking.
+    if (this.pending.get() || this.question.get()) return false;
+    const { active } = this;
+    if (active && !this.skippedOnClose.has(active.id)) {
+      const settled = await Promise.race([active.settle(), new Promise<null>((resolve) => setTimeout(() => resolve(null), ENGINE_PATIENCE))]);
+      if (settled === false) return false;
+      if (settled === null) {
+        // The engine is busy, perhaps for ever: the user decides.
+        this.pending.set({ sessionId: active.id, closeWindow: true });
+        return false;
+      }
+    }
     const dirty = this.sessions.find((s) => s.info.dirty && !this.skippedOnClose.has(s.id));
     if (dirty) {
       this.activate(dirty.id);
@@ -354,6 +439,9 @@ export class SessionManager {
       return false;
     }
     this.allowWindowClose = true;
+    // Closing them removes the copies of what was not saved.
+    const closed = Promise.all(this.sessions.map((s) => this.engine.closeDocument(s.doc).catch(() => undefined)));
+    await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, ENGINE_PATIENCE))]);
     await this.hooks.destroyWindow?.();
     return true;
   }
@@ -397,14 +485,7 @@ export class SessionManager {
   /** Every mutation goes through here: one call = one undo step. */
   async apply(session: WorkbookSession, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult | null> {
     if (ops.length === 0) return null;
-    try {
-      const result = await this.engine.apply(session.doc, ops);
-      await this.afterApply(session, result);
-      return result;
-    } catch (error) {
-      this.hooks.onError(errorMessage(error));
-      return null;
-    }
+    return this.run(session, () => this.engine.apply(session.doc, ops));
   }
 
   /**
@@ -414,50 +495,32 @@ export class SessionManager {
    * with the Spanish message.
    */
   async applyEdit(session: WorkbookSession, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {
-    const write = this.engine.apply(session.doc, ops);
-    this.writing.add(write);
-    try {
-      const result = await write;
+    return session.track(this.engine.apply(session.doc, ops).then((result) => {
       session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
+      if (result.doubtful?.length) this.hooks.onInfo(t("msg.doubtful", { count: result.doubtful.length, list: joinList(result.doubtful) }));
       return result;
-    } finally {
-      this.writing.delete(write);
-    }
-  }
-
-  /** What is being typed goes into its cell. False when it cannot, and then the editor says why. */
-  private settleEdit(): boolean {
-    const editor = this.active?.editor;
-    return !editor?.isEditing() || editor.commit("none");
-  }
-
-  /** Waits for what was typed to be in the workbook. False when the engine refused it, and it is being edited again. */
-  private async settled(): Promise<boolean> {
-    if (this.writing.size === 0) return true;
-    await Promise.allSettled(this.writing);
-    // The editor opens again after its promise fails.
-    await Promise.resolve();
-    return !this.sessions.some((session) => session.editor?.isEditing());
+    }));
   }
 
   /** Whether closing now could lose something: unsaved changes, or text that is not in its cell yet. */
   get unsettled(): boolean {
-    return this.anyDirty || this.writing.size > 0 || Boolean(this.active?.editor?.isEditing());
+    return this.anyDirty || this.sessions.some((session) => session.unsettled);
   }
 
   async undo(session: WorkbookSession): Promise<ApplyResult | null> {
-    return this.step(session, "undo");
+    return this.run(session, () => this.engine.undo(session.doc));
   }
 
   async redo(session: WorkbookSession): Promise<ApplyResult | null> {
-    return this.step(session, "redo");
+    return this.run(session, () => this.engine.redo(session.doc));
   }
 
-  private async step(session: WorkbookSession, direction: "undo" | "redo"): Promise<ApplyResult | null> {
+  private async run(session: WorkbookSession, change: () => Promise<ApplyResult>): Promise<ApplyResult | null> {
     try {
-      const result = direction === "undo" ? await this.engine.undo(session.doc) : await this.engine.redo(session.doc);
-      await this.afterApply(session, result);
-      return result;
+      return await session.track(change().then(async (result) => {
+        await this.afterApply(session, result);
+        return result;
+      }));
     } catch (error) {
       this.hooks.onError(errorMessage(error));
       return null;
@@ -466,6 +529,7 @@ export class SessionManager {
 
   private async afterApply(session: WorkbookSession, result: ApplyResult): Promise<void> {
     session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
+    if (result.lost?.length) this.hooks.onInfo(t("msg.copyWithout", { list: joinList(result.lost.map((feature) => featureLabel(feature, 2))) }));
     const hint = result.selection;
     if (!hint) return;
     if (hint.sheet !== session.activeSheet) await this.setActiveSheet(session, hint.sheet);

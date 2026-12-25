@@ -92,7 +92,7 @@ describe("EditSession — start and commit", () => {
     expect(s).toMatchObject({ status: "editing", mode: "enter", text: "12,5", cell: A1, surface: "cell" });
     expect(h.session.handleKey(key("Enter"))).toBe(true);
     expect(h.session.getState().status).toBe("idle");
-    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "12.5" }]);
+    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "12.5", typed: "12,5" }]);
     expect(h.commits[0].move).toBe("down");
     expect(h.selection.get().active).toEqual({ row: 1, col: 0 });
     expect(h.grid.focused).toBeGreaterThan(0);
@@ -103,7 +103,7 @@ describe("EditSession — start and commit", () => {
   it("sends the number format of typed dates, percents and currency", () => {
     type(h, "14/02/2025");
     h.session.handleKey(key("Enter"));
-    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "45702", numFmt: "dd/mm/yyyy" }]);
+    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "45702", numFmt: "dd/mm/yyyy", typed: "14/02/2025" }]);
   });
 
   it("Shift+Enter moves up, Tab right, Shift+Tab left", () => {
@@ -221,7 +221,17 @@ describe("EditSession — start and commit", () => {
     type(h, "5%");
     h.session.handleKey(key("Enter", { ctrlKey: true }));
     expect(cellsOf(h)).toHaveLength(3);
-    expect(cellsOf(h)[2]).toEqual({ row: 2, col: 0, input: "0.05", numFmt: "0%" });
+    expect(cellsOf(h)[2]).toEqual({ row: 2, col: 0, input: "0.05", numFmt: "0%", typed: "5%" });
+  });
+
+  it("Ctrl+Enter does not fill only a part", () => {
+    const range = { r0: 0, c0: 0, r1: 300_000, c1: 0 };
+    h.selection.set({ sheet: h.sheet, ranges: [range], activeRange: 0, active: A1, anchor: A1, kind: "cells" });
+    type(h, "5");
+    h.session.handleKey(key("Enter", { ctrlKey: true }));
+    expect(h.commits).toHaveLength(0);
+    expect(h.session.getState()).toMatchObject({ status: "editing", text: "5" });
+    expect(h.session.getState().error).toMatch(/200/);
   });
 
   it("Enter and Tab walk a multi-cell selection", () => {

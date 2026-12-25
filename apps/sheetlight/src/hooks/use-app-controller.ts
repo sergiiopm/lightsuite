@@ -141,12 +141,11 @@ function useWindowIntegration(controller: AppController | null): void {
       if (!launchPathsTaken) {
         launchPathsTaken = true;
         const paths = await invoke<string[]>("take_launch_paths").catch(() => []);
-        if (paths.length > 0) void c.manager.openPaths(paths);
+        void c.manager.openPaths(paths).then(() => c.manager.recover());
       }
       if (cancelled) return;
       const handlers = await Promise.all([
         getCurrentWindow().onCloseRequested(async (event) => {
-          if (!c.manager.unsettled) return;
           event.preventDefault();
           await c.manager.requestCloseWindow();
         }),

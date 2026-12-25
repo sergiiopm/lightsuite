@@ -7,7 +7,8 @@ use crate::engine::types::Axis;
 use crate::xlsx_package::package::{self, ContentTypes, Package, Rel, CONTENT_TYPES};
 use crate::xlsx_package::{a1, xml};
 
-use super::refs::{Fate, Fates, Shift};
+use super::refs::{Fate, Fates, Part, Shift};
+use super::cells::set_child;
 use super::rewrite::{shift_cols, Edits, Rewriter};
 
 const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -18,6 +19,8 @@ const EMPTY_SHEET: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\
 #[derive(Debug, Clone, Default)]
 pub struct SheetPlan {
     pub name: String,
+    /// The one of the document, which `Part::Left` names.
+    pub id: u32,
     /// Index of the worksheet of the original it comes from.
     pub source: Option<usize>,
     /// It is a copy of that sheet, not the sheet itself.
@@ -42,6 +45,9 @@ pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
             None => Fate { deleted: true, ..Fate::default() },
         };
         fates.insert(name, fate);
+    }
+    if plan.iter().any(|s| s.log.iter().any(|s| matches!(s.part, Some(Part::Left(..))))) {
+        plan.iter().for_each(|s| fates.home(s.id, &s.name, &s.log));
     }
 
     let mut work = Work { ct: pkg.content_types(), pkg, copies: 0 };
@@ -90,6 +96,17 @@ pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
     work.drop_unreachable(&dead);
     work.drop_calc_chain(&workbook);
 
+    // Formats and validations of cells that went to another sheet.
+    let taken: Vec<(usize, Taken)> = plan
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.log.iter().any(|s| matches!(s.part, Some(Part::Left(..)))))
+        .flat_map(|(at, s)| {
+            let name = s.source.and_then(|i| originals.get(i)).map_or(s.name.as_str(), |o| o.0.as_str());
+            work.pkg.text(&paths[at]).map(|text| taken_away(&text, name, s, plan, &fates)).unwrap_or_default()
+        })
+        .collect();
+
     // Every sheet with its own parts.
     let mut done: HashSet<String> = HashSet::new();
     for (at, sheet) in plan.iter().enumerate() {
@@ -107,6 +124,11 @@ pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
         };
         let rewriter = Rewriter { own: &sheet.log, fates, tables: &tables };
         work.rewrite_sheet(&paths[at], &rewriter, &mut done);
+    }
+    for (at, taken) in taken {
+        if let Some(text) = work.pkg.text(&paths[at]) {
+            work.pkg.set_text(&paths[at], receive(&text, &taken));
+        }
     }
     // Parts no sheet owns: chart sheets, pivot caches.
     let rest: Vec<String> = work.pkg.names().filter(|n| n.starts_with("xl/") && n.ends_with(".xml") && !done.contains(*n)).map(str::to_string).collect();
@@ -132,6 +154,78 @@ pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
     (paths, true)
 }
 
+/// A conditional format or a validation that some cells took to another sheet.
+enum Taken {
+    Format(String),
+    Validation(String),
+}
+
+/// What the cells that left a sheet took with them, by the position of the sheet where they are.
+/// `text` is the original, and `name` its name then.
+fn taken_away(text: &str, name: &str, sheet: &SheetPlan, plan: &[SheetPlan], fates: &Fates) -> Vec<(usize, Taken)> {
+    let mut out = Vec::new();
+    let elems = xml::elements(text);
+    for e in elems.iter().filter(|e| (e.local() == "conditionalFormatting" && e.depth == 1) || (e.local() == "dataValidation" && e.depth == 2)) {
+        let old: Vec<_> = e.attr("sqref").unwrap_or_default().split_ascii_whitespace().filter_map(a1::parse_range).collect();
+        let mut settled: BTreeMap<u32, Vec<crate::engine::types::CellRange>> = BTreeMap::new();
+        for (to, range) in fates.settled(&old, &sheet.log) {
+            settled.entry(to).or_default().push(range);
+        }
+        for (to, ranges) in settled {
+            let Some(at) = plan.iter().position(|s| s.id == to) else { continue };
+            let first = (ranges[0].r0, ranges[0].c0);
+            let mut edits = Edits::default();
+            for inner in elems.iter().filter(|i| e.contains(i)) {
+                if matches!(inner.local(), "formula" | "formula1" | "formula2") {
+                    let formula = xml::unescape(inner.inner(text));
+                    if let Some(new) = fates.taken_relative(&formula, &old, first, &sheet.log, name, (to, &plan[at].name)) {
+                        edits.push(inner.open_end, inner.close_start, xml::escape(&new));
+                    }
+                } else if inner.local() == "extLst" {
+                    // It is the other half of something of the sheet.
+                    edits.push(inner.start, inner.end, "");
+                }
+            }
+            let cells = ranges.iter().map(|r| a1::format_range(*r)).collect::<Vec<_>>().join(" ");
+            let (start, end) = (e.start, e.end);
+            edits.push(start, e.open_end, xml::set_attr(&text[start..e.open_end], "sqref", &cells));
+            let whole = format!("{}{}", " ".repeat(start), &text[start..end]);
+            let piece = edits.apply(&whole)[start..].to_string();
+            out.push((at, if e.local() == "dataValidation" { Taken::Validation(piece) } else { Taken::Format(piece) }));
+        }
+    }
+    out
+}
+
+/// A sheet with a format or validation that comes from another one.
+fn receive(text: &str, taken: &Taken) -> String {
+    let elems = xml::elements_upto(text, 2);
+    match taken {
+        Taken::Validation(piece) => {
+            let Some(list) = elems.iter().find(|e| e.local() == "dataValidations") else {
+                return set_child(text, "dataValidations", &format!("<dataValidations count=\"1\">{piece}</dataValidations>"));
+            };
+            let count = xml::children(&elems, list).count() + 1;
+            let tag = xml::set_attr(&text[list.start..list.open_end], "count", &count.to_string());
+            set_child(text, "dataValidations", &format!("{tag}{}{piece}</{}>", list.inner(text), list.name))
+        }
+        Taken::Format(piece) => {
+            // Each rule of a sheet has its own priority.
+            let last = elems.iter().filter(|e| e.local() == "cfRule").filter_map(|e| e.attr("priority")?.parse::<u32>().ok()).max().unwrap_or(0);
+            let rules = xml::elements(piece);
+            let mut edits = Edits::default();
+            for (rule, priority) in rules.iter().filter(|e| e.local() == "cfRule").zip(last + 1..) {
+                edits.push(rule.start, rule.open_end, xml::set_attr(&piece[rule.start..rule.open_end], "priority", &priority.to_string()));
+            }
+            let piece = edits.apply(piece);
+            match elems.iter().rfind(|e| e.local() == "conditionalFormatting" && e.depth == 1) {
+                Some(other) => format!("{}{piece}{}", &text[..other.end], &text[other.end..]),
+                None => set_child(text, "conditionalFormatting", &piece),
+            }
+        }
+    }
+}
+
 /// `(part path, sheetId)` of every `<sheet>`, chart sheets included.
 fn workbook_sheets(pkg: &Package, workbook: &str, rels: &[Rel]) -> Vec<(String, u32)> {
     let text = pkg.text(workbook).unwrap_or_default();
@@ -154,7 +248,7 @@ fn pivot_source(text: &str, plan: &[SheetPlan], originals: &[(String, String)]) 
     let index = originals.iter().position(|(n, _)| n.to_lowercase() == name.to_lowercase())?;
     let sheet = plan.iter().find(|s| s.source == Some(index) && !s.copy)?;
     let mut tag = xml::set_attr(&text[source.start..source.open_end], "sheet", &sheet.name);
-    if let Some(moved) = source.attr("ref").and_then(|r| super::refs::shift_sqref(&r, &sheet.log)) {
+    if let Some(moved) = source.attr("ref").and_then(|r| super::refs::shift_range(a1::parse_range(&r)?, &sheet.log)).map(a1::format_range) {
         tag = xml::set_attr(&tag, "ref", &moved);
     }
     let new = format!("{}{tag}{}", &text[..source.start], &text[source.open_end..]);
@@ -747,24 +841,27 @@ fn sheet(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
     Some(out)
 }
 
-/// A table part, or `None` when none of its cells is left.
-fn table(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
-    let elems = xml::elements(text);
-    let root = xml::root(&elems)?;
-    let range = root.attr("ref").and_then(|r| a1::parse_range(&r))?;
-    let number = |name: &str, default: u32| root.attr(name).and_then(|v| v.parse::<u32>().ok()).unwrap_or(default);
-    let (header, totals) = (number("headerRowCount", 1), number("totalsRowCount", 0));
-    let mut now = super::refs::shift_range(range, rewriter.own)?;
-    let kept = |row: u32| rewriter.position(Axis::Row, row).is_some();
-    let new_header = u32::from(header > 0 && kept(range.r0));
-    let new_totals = u32::from(totals > 0 && kept(range.r1));
-    // A table has at least one row of data.
-    now.r1 = now.r1.max(now.r0 + new_header + new_totals);
+/// Where a table is after inserting and deleting.
+pub struct TableShape {
+    pub range: crate::engine::types::CellRange,
+    pub header: bool,
+    pub totals: bool,
+    /// Which of the old columns stay, and where there are new ones.
+    pub columns: Vec<Option<usize>>,
+}
 
-    // Its columns: which of the old ones stay, and where there are new ones.
+pub fn table_shape(range: crate::engine::types::CellRange, header: bool, totals: bool, log: &[Shift]) -> Option<TableShape> {
+    // Cells that move on their own do not take the table with them.
+    let log: Vec<Shift> = log.iter().filter(|s| s.part.is_none()).copied().collect();
+    let mut now = super::refs::shift_range(range, &log)?;
+    let rows: Vec<Shift> = log.iter().filter(|s| s.axis == Axis::Row).copied().collect();
+    let kept = |row: u32| super::refs::shift_cell(row, 0, &rows).is_some();
+    let (header, totals) = (header && kept(range.r0), totals && kept(range.r1));
+    // A table has at least one row of data.
+    now.r1 = now.r1.max(now.r0 + u32::from(header) + u32::from(totals));
     let mut columns: Vec<Option<usize>> = (0..(range.c1 - range.c0 + 1) as usize).map(Some).collect();
     let mut first = range.c0;
-    for shift in rewriter.own.iter().filter(|s| s.axis == Axis::Col) {
+    for shift in log.iter().filter(|s| s.axis == Axis::Col) {
         let end = first + columns.len() as u32;
         if shift.insert {
             if shift.index <= first {
@@ -783,8 +880,31 @@ fn table(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
             first -= shift.count.min(first.saturating_sub(shift.index));
         }
     }
+    Some(TableShape { range: now, header, totals, columns })
+}
 
-    let new = rewriter.xml(text).unwrap_or_else(|| text.to_string());
+/// A table part, or `None` when none of its cells is left.
+fn table(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
+    let elems = xml::elements(text);
+    let root = xml::root(&elems)?;
+    let range = root.attr("ref").and_then(|r| a1::parse_range(&r))?;
+    let number = |name: &str, default: u32| root.attr(name).and_then(|v| v.parse::<u32>().ok()).unwrap_or(default);
+    let (header, totals) = (number("headerRowCount", 1), number("totalsRowCount", 0));
+    let TableShape { range: now, header: has_header, totals: has_totals, columns } = table_shape(range, header > 0, totals > 0, rewriter.own)?;
+    let (new_header, new_totals) = (u32::from(has_header), u32::from(has_totals));
+
+    let mut new = rewriter.xml(text).unwrap_or_else(|| text.to_string());
+    let calculated = |elems: &[xml::Elem<'_>]| elems.iter().filter(|e| e.local() == "calculatedColumnFormula").map(|e| (e.open_end, e.close_start)).collect::<Vec<_>>();
+    let (was, is) = (calculated(&elems), calculated(&xml::elements(&new)));
+    if !rewriter.own.is_empty() && was.len() == is.len() {
+        let before = (range.r0 + header, range.r1.saturating_sub(totals));
+        let mut formulas = Edits::default();
+        for ((from, to), (start, end)) in was.into_iter().zip(is) {
+            let formula = super::refs::move_calculated(&xml::unescape(&text[from..to]), before, now.r0 + new_header, rewriter.own, |f| rewriter.formula(f));
+            formulas.push(start, end, xml::escape(&formula).into_owned());
+        }
+        new = formulas.apply(&new);
+    }
     let elems = xml::elements(&new);
     let root = xml::root(&elems)?;
     let mut edits = Edits::default();

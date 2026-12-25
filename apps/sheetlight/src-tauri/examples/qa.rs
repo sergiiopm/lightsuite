@@ -74,13 +74,25 @@ fn run(actor: &Actor, job: &Value) -> Result<Value, String> {
 }
 
 fn edit_and_save(actor: &Actor, job: &Value, info: &DocumentInfo) -> Result<Value, String> {
+    let mut clip = 0;
     for step in job.get("steps").and_then(Value::as_array).into_iter().flatten() {
         match step.as_str() {
             Some("undo") => drop(actor.undo(info.doc)),
             Some("redo") => drop(actor.redo(info.doc)),
             Some(other) => return Err(format!("unknown step {other}")),
+            None if step.get("copy").is_some() => {
+                let mut what = step["copy"].clone();
+                resolve_sheets(&mut what, &actor.info(info.doc).sheets);
+                let sheet = serde_json::from_value(what["sheet"].clone()).map_err(|e| format!("copy: {e}"))?;
+                let range = serde_json::from_value(what["range"].clone()).map_err(|e| format!("copy: {e}"))?;
+                let doc = info.doc;
+                clip = actor.call(move |state| state.copy(doc, sheet, range)).map_err(|e| format!("copy: {e}"))?.clip_id;
+            }
             None => {
                 let mut ops = step.clone();
+                for op in ops.as_array_mut().into_iter().flatten().filter(|op| op["type"] == "paste") {
+                    op["source"]["clipId"] = json!(clip);
+                }
                 resolve_sheets(&mut ops, &actor.info(info.doc).sheets);
                 let ops: Vec<EngineOp> = serde_json::from_value(ops).map_err(|e| format!("ops: {e}"))?;
                 actor.apply(info.doc, ops).map_err(|e| format!("apply: {e}"))?;
@@ -90,7 +102,7 @@ fn edit_and_save(actor: &Actor, job: &Value, info: &DocumentInfo) -> Result<Valu
     let mut result = json!({});
     if let Some(out) = job.get("out").and_then(Value::as_str) {
         let started = Instant::now();
-        let options = SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None };
+        let options = SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None, agreed: Vec::new() };
         let saved = actor.save(info.doc, Path::new(out), options).map_err(|e| format!("save: {e}"))?;
         result["saveMs"] = json!(started.elapsed().as_secs_f64() * 1000.0);
         result["lost"] = json!(saved.lost);

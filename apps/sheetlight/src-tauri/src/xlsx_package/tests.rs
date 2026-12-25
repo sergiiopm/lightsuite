@@ -144,7 +144,7 @@ fn edited(bytes: &[u8], macros: bool, edit: impl FnOnce(&[u32], &[ChartSpec]) ->
 }
 
 fn set(sheet: u32, row: u32, col: u32, input: &str) -> EngineOp {
-    EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None }] }
+    EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None, typed: None }] }
 }
 
 /// Parts that are not the same in both packages.
@@ -258,7 +258,7 @@ fn parts_follow_sheets_on_reorder_and_delete() {
     let (pkg, _) = edited(&bytes, true, |s, _| {
         vec![
             EngineOp::DeleteSheet { sheet: s[0] },
-            EngineOp::SetCells { sheet: s[1], cells: (0..5).map(|row| CellInput { row, col: 0, input: row.to_string(), num_fmt: None }).collect() },
+            EngineOp::SetCells { sheet: s[1], cells: (0..5).map(|row| CellInput { row, col: 0, input: row.to_string(), num_fmt: None, typed: None }).collect() },
             EngineOp::SetAutoFilter { sheet: s[1], range: Some(CellRange { r0: 0, c0: 0, r1: 4, c1: 0 }) },
         ]
     });
@@ -286,7 +286,8 @@ fn rows_and_columns_move_everything_the_sheet_has() {
     let bytes = original();
     let (pkg, _) = edited(&bytes, true, |s, _| vec![EngineOp::InsertRows { sheet: s[0], index: 1, count: 2 }]);
     let sheet = sheet_xml(&pkg, 0);
-    for part in [r#"<autoFilter ref="A1:B5">"#, r#"sqref="B4:B5""#, r#"sqref="A4:A5 D1""#, "<xm:f>Ventas!B4:B5</xm:f>", "<xm:sqref>C5</xm:sqref>", r#"<dimension ref="A1:B5"/>"#, "<f>B4*2</f>"] {
+    // What covers all the rows of the table covers the new ones too, as Excel does.
+    for part in [r#"<autoFilter ref="A1:B5">"#, r#"sqref="B2:B5""#, r#"sqref="A2:A5 D1""#, "<xm:f>Ventas!B2:B5</xm:f>", "<xm:sqref>C5</xm:sqref>", r#"<dimension ref="A1:B5"/>"#, "<f>B4*2</f>"] {
         assert!(sheet.contains(part), "{part} in {sheet}");
     }
     assert!(pkg.text("xl/tables/table1.xml").unwrap().contains(r#"ref="A1:B5""#));

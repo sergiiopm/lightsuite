@@ -39,7 +39,7 @@ impl Counts {
         const SAVES: [OnSave; 3] = [OnSave::Preserved, OnSave::Editable, OnSave::Lost];
         self.0
             .into_iter()
-            .map(|((f, s), count)| FidelityWarning { feature: FEATURES[f as usize], on_save: SAVES[s as usize], count })
+            .map(|((f, s), count)| FidelityWarning { feature: FEATURES[f as usize], on_save: SAVES[s as usize], count, cells: Vec::new() })
             .collect()
     }
 }

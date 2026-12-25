@@ -14,7 +14,7 @@ import {
 } from "@/engine/types";
 import type { EditRequest, GridHandle, RefHighlight, ReferencePicker } from "@/grid/api";
 import type { SelectionKind, SelectionState, SelectionStore } from "@/model/selection";
-import { DEFAULT_LOCALE, parseUserInput, toEditText, type Locale } from "@/lib/locale";
+import { classifyNumFmt, DEFAULT_LOCALE, parseUserInput, toEditText, type Locale } from "@/lib/locale";
 import { buildFunctionList, completionContext, filterFunctions, signatureContext, valueCompletion } from "@/editor/autocomplete";
 import { CellDetailsCache } from "@/editor/details-cache";
 import { genericFunctionInfo, getFunctionInfo, type FunctionInfo } from "@/editor/functions";
@@ -124,6 +124,8 @@ export interface EditSessionOptions {
    * reopen the editor with the error message.
    */
   readonly onCommit: (ops: EngineOp[], move: CommitMove) => Promise<unknown> | void;
+  /** A code was entered as a number and is not whole. */
+  readonly onShortened?: (typed: string) => void;
   /** Sheets of the document (names for sheet-qualified refs and the name box). */
   readonly getSheets?: () => ReadonlyArray<SheetMeta>;
   /** The name box asked for a range on another sheet: switch to it and select the range. */
@@ -646,7 +648,12 @@ export class EditSession {
     const selection = this.opts.selection.get();
     const fill = trigger === "fill" && isMultiCellSelection(selection);
     const unchanged = !fill && this.source !== "type" && this.source !== "backspace" && !s.loading && typed === this.originalText;
-    const ops = unchanged ? [] : this.buildOps(sheet, cell, parsed.input, parsed.numFmt, parsed.kind === "formula", fill ? selection.ranges : null, finalText.includes("\n") && parsed.kind !== "formula");
+    if (fill && selection.ranges.reduce((sum, r) => sum + (r.r1 - r.r0 + 1) * (r.c1 - r.c0 + 1), 0) > MAX_FILL_CELLS) {
+      this.setState(this.derive({ ...s, error: t("msg.fillTooLarge", { count: MAX_FILL_CELLS }) }));
+      return false;
+    }
+    const written = finalText !== parsed.input ? finalText : undefined;
+    const ops = unchanged ? [] : this.buildOps(sheet, cell, parsed.input, parsed.numFmt, written, parsed.kind === "formula", fill ? selection.ranges : null, finalText.includes("\n") && parsed.kind !== "formula");
 
     // Close the editor and move first (optimistic): fast typing never waits for the engine.
     const snapshot = { ...s, text: finalText, suggestion: "" };
@@ -657,6 +664,7 @@ export class EditSession {
       let result: Promise<unknown> | void;
       try {
         result = this.opts.onCommit(ops, move);
+        if (parsed.shortened && classifyNumFmt(s.details?.format.numFmt) !== "text") this.opts.onShortened?.(finalText.trim());
       } catch (error) {
         this.reopenWithError(snapshot, error);
         return false;
@@ -685,17 +693,17 @@ export class EditSession {
     cell: CellAddress,
     input: string,
     numFmt: string | undefined,
+    typed: string | undefined,
     isFormula: boolean,
     fillRanges: ReadonlyArray<CellRange> | null,
     wrap: boolean,
   ): EngineOp[] {
-    const make = (row: number, col: number, text: string): CellInput => (numFmt !== undefined ? { row, col, input: text, numFmt } : { row, col, input: text });
+    const make = (row: number, col: number, text: string): CellInput => ({ row, col, input: text, ...(numFmt !== undefined && { numFmt }), ...(typed !== undefined && { typed }) });
     const cells: CellInput[] = [];
     if (fillRanges) {
-      outer: for (const r of fillRanges) {
+      for (const r of fillRanges) {
         for (let row = r.r0; row <= r.r1; row += 1) {
           for (let col = r.c0; col <= r.c1; col += 1) {
-            if (cells.length >= MAX_FILL_CELLS) break outer;
             cells.push(make(row, col, isFormula ? shiftFormula(input, row - cell.row, col - cell.col) : input));
           }
         }

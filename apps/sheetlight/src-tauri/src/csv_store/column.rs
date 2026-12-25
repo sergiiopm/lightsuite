@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use super::value::{Fmt, Val};
+use super::value::{Fmt, Src, Val};
 
 /// Hole marker in numeric columns (a NaN payload the parser never produces).
 const NUM_HOLE: u64 = 0x7ff8_dead_beef_0001;
@@ -105,6 +105,10 @@ impl Strings {
         (self.push(text), true)
     }
 
+    pub fn text_len(&self) -> usize {
+        self.arena.len()
+    }
+
     pub fn intern(&mut self, text: &str) -> u32 {
         self.intern_hashed(text, hash_str(text), true).0
     }
@@ -120,9 +124,27 @@ impl Strings {
 
 #[derive(Clone)]
 pub enum ColData {
-    Num { vals: Vec<f64>, fmt: Fmt },
+    Num { vals: Vec<f64>, fmt: Fmt, src: Src },
     Text { ids: Vec<u32> },
     Mixed(Vec<Val>),
+}
+
+/// The way of writing numbers that suits most of the sample.
+fn usual_src(sample: &[Val], fmt: Fmt) -> Src {
+    let srcs: Vec<Src> = sample.iter().filter_map(|v| if let Val::Num(_, f, s) = v { (*f == fmt).then_some(*s) } else { None }).collect();
+    let mut best = (0, Src::PLAIN);
+    let mut tried: Vec<Src> = Vec::new();
+    for src in std::iter::once(Src::PLAIN).chain(srcs.iter().map(|s| s.settle(Src::PLAIN))) {
+        if src.text_id().is_some() || tried.contains(&src) || tried.len() > 8 {
+            continue;
+        }
+        tried.push(src);
+        let suits = srcs.iter().filter(|s| s.settle(src) == src).count();
+        if suits > best.0 {
+            best = (suits, src);
+        }
+    }
+    best.1
 }
 
 #[derive(Clone)]
@@ -153,9 +175,9 @@ impl Column {
         let mut others = 0usize;
         for v in sample {
             match v {
-                Val::Num(_, fmt) => *nums.entry(*fmt).or_default() += 1,
+                Val::Num(_, fmt, _) => *nums.entry(*fmt).or_default() += 1,
                 Val::Text(_) => texts += 1,
-                Val::Bool(_) => others += 1,
+                Val::Bool(..) => others += 1,
                 Val::Empty => {}
             }
         }
@@ -164,7 +186,7 @@ impl Column {
         if others > total_nums.max(texts) {
             Self::with_data(ColData::Mixed(Vec::new()))
         } else if best_nums > 0 && total_nums >= texts {
-            Self::with_data(ColData::Num { vals: Vec::new(), fmt: best_fmt })
+            Self::with_data(ColData::Num { vals: Vec::new(), fmt: best_fmt, src: usual_src(sample, best_fmt) })
         } else {
             Self::default()
         }
@@ -179,6 +201,14 @@ impl Column {
         }
     }
 
+    /// How most of its numbers are written in the file.
+    pub fn src(&self) -> Src {
+        match self.data {
+            ColData::Num { src, .. } => src,
+            _ => Src::PLAIN,
+        }
+    }
+
     pub fn exception_count(&self) -> usize {
         self.exceptions.len()
     }
@@ -187,10 +217,10 @@ impl Column {
     pub fn get(&self, row: u32) -> Val {
         let r = row as usize;
         match &self.data {
-            ColData::Num { vals, fmt } => {
+            ColData::Num { vals, fmt, src } => {
                 if let Some(v) = vals.get(r) {
                     if !is_num_hole(*v) {
-                        return Val::Num(*v, *fmt);
+                        return Val::Num(*v, *fmt, *src);
                     }
                 }
             }
@@ -228,7 +258,7 @@ impl Column {
     pub fn set(&mut self, row: u32, val: Val) {
         let r = row as usize;
         let fits = match (&self.data, val) {
-            (ColData::Num { fmt, .. }, Val::Num(_, f)) => *fmt == f,
+            (ColData::Num { fmt, src, .. }, Val::Num(_, f, s)) => *fmt == f && *src == s,
             (ColData::Text { .. }, Val::Text(_)) => true,
             (ColData::Mixed(_), _) => true,
             _ => false,
@@ -238,7 +268,7 @@ impl Column {
                 self.grow_to(r + 1);
             }
             match (&mut self.data, val) {
-                (ColData::Num { vals, .. }, Val::Num(v, _)) => vals[r] = v,
+                (ColData::Num { vals, .. }, Val::Num(v, ..)) => vals[r] = v,
                 (ColData::Text { ids }, Val::Text(id)) => ids[r] = id,
                 (ColData::Mixed(v), val) => v[r] = val,
                 _ => unreachable!(),
@@ -271,7 +301,7 @@ impl Column {
     #[inline]
     pub fn push_at(&mut self, row: u32, val: Val) {
         match (&mut self.data, val) {
-            (ColData::Num { vals, fmt }, Val::Num(v, f)) if *fmt == f => {
+            (ColData::Num { vals, fmt, src }, Val::Num(v, f, s)) if *fmt == f && *src == s => {
                 if vals.len() < row as usize {
                     vals.resize(row as usize, num_hole());
                 }
@@ -399,32 +429,32 @@ mod tests {
 
     #[test]
     fn exceptions_hold_header_and_strays() {
-        let mut col = Column::with_data(ColData::Num { vals: Vec::new(), fmt: Fmt::General });
+        let mut col = Column::with_data(ColData::Num { vals: Vec::new(), fmt: Fmt::General, src: Src::PLAIN });
         col.push_at(0, Val::Text(7));
-        col.push_at(1, Val::Num(1.0, Fmt::General));
-        col.push_at(3, Val::Num(3.0, Fmt::General));
-        col.push_at(4, Val::Bool(true));
+        col.push_at(1, Val::Num(1.0, Fmt::General, Src::PLAIN));
+        col.push_at(3, Val::Num(3.0, Fmt::General, Src::PLAIN));
+        col.push_at(4, Val::Bool(true, Src::PLAIN));
         assert_eq!(col.get(0), Val::Text(7));
-        assert_eq!(col.get(1), Val::Num(1.0, Fmt::General));
+        assert_eq!(col.get(1), Val::Num(1.0, Fmt::General, Src::PLAIN));
         assert_eq!(col.get(2), Val::Empty);
-        assert_eq!(col.get(3), Val::Num(3.0, Fmt::General));
-        assert_eq!(col.get(4), Val::Bool(true));
+        assert_eq!(col.get(3), Val::Num(3.0, Fmt::General, Src::PLAIN));
+        assert_eq!(col.get(4), Val::Bool(true, Src::PLAIN));
         assert_eq!(col.get(99), Val::Empty);
         assert_eq!(col.exception_count(), 2);
-        col.set(0, Val::Num(5.0, Fmt::General));
-        assert_eq!(col.get(0), Val::Num(5.0, Fmt::General));
+        col.set(0, Val::Num(5.0, Fmt::General, Src::PLAIN));
+        assert_eq!(col.get(0), Val::Num(5.0, Fmt::General, Src::PLAIN));
         assert_eq!(col.exception_count(), 1);
     }
 
     #[test]
     fn switches_to_mixed_when_exceptions_dominate() {
-        let mut col = Column::with_data(ColData::Num { vals: Vec::new(), fmt: Fmt::General });
+        let mut col = Column::with_data(ColData::Num { vals: Vec::new(), fmt: Fmt::General, src: Src::PLAIN });
         for r in 0..5000u32 {
-            let v = if r % 2 == 0 { Val::Num(f64::from(r), Fmt::General) } else { Val::Text(r) };
+            let v = if r % 2 == 0 { Val::Num(f64::from(r), Fmt::General, Src::PLAIN) } else { Val::Text(r) };
             col.push_at(r, v);
         }
         assert!(matches!(col.data, ColData::Mixed(_)));
-        assert_eq!(col.get(10), Val::Num(10.0, Fmt::General));
+        assert_eq!(col.get(10), Val::Num(10.0, Fmt::General, Src::PLAIN));
         assert_eq!(col.get(11), Val::Text(11));
     }
 
@@ -434,17 +464,17 @@ mod tests {
         for r in 0..5u32 {
             col.push_at(r, Val::Text(r));
         }
-        col.set(2, Val::Num(1.0, Fmt::General));
+        col.set(2, Val::Num(1.0, Fmt::General, Src::PLAIN));
         col.insert_rows(1, 2);
         assert_eq!(col.get(0), Val::Text(0));
         assert_eq!(col.get(1), Val::Empty);
         assert_eq!(col.get(3), Val::Text(1));
-        assert_eq!(col.get(4), Val::Num(1.0, Fmt::General));
+        assert_eq!(col.get(4), Val::Num(1.0, Fmt::General, Src::PLAIN));
         col.delete_rows(1, 2);
-        assert_eq!(col.get(2), Val::Num(1.0, Fmt::General));
+        assert_eq!(col.get(2), Val::Num(1.0, Fmt::General, Src::PLAIN));
         col.permute(0, &[4, 3, 2, 1, 0]);
         assert_eq!(col.get(0), Val::Text(4));
-        assert_eq!(col.get(2), Val::Num(1.0, Fmt::General));
+        assert_eq!(col.get(2), Val::Num(1.0, Fmt::General, Src::PLAIN));
         assert_eq!(col.get(4), Val::Text(0));
     }
 

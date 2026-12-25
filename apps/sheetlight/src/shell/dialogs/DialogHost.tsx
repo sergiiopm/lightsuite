@@ -17,12 +17,14 @@ const PasteSpecialDialog = lazy(() => simple().then((m) => ({ default: m.PasteSp
 const ShiftCellsDialog = lazy(() => simple().then((m) => ({ default: m.ShiftCellsDialog })));
 const SizeDialog = lazy(() => simple().then((m) => ({ default: m.SizeDialog })));
 const UnhideSheetsDialog = lazy(() => simple().then((m) => ({ default: m.UnhideSheetsDialog })));
+const QuestionDialog = lazy(() => simple().then((m) => ({ default: m.QuestionDialog })));
 const UnsavedDialog = lazy(() => simple().then((m) => ({ default: m.UnsavedDialog })));
 
 export function DialogHost() {
   const controller = useController();
   const dialog = useStore(controller.dialog);
   const pending = useStore(controller.manager.pending);
+  const question = useStore(controller.manager.question);
   const onClose = useCallback(() => controller.closeDialog(), [controller]);
   const content = () => {
     switch (dialog?.kind) {
@@ -43,5 +45,5 @@ export function DialogHost() {
       default: return null;
     }
   };
-  return <Suspense fallback={null}>{content()}{pending && <UnsavedDialog />}</Suspense>;
+  return <Suspense fallback={null}>{content()}{pending && <UnsavedDialog />}{question && <QuestionDialog />}</Suspense>;
 }

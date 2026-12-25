@@ -14,6 +14,9 @@
 //! - `run <file>`: starts the app again with a file, and waits for it to end.
 //! - `twin <folder>|<file>`: the same, with another way to write its data folder.
 //! - `restart`: kills the app and starts it again at once, with no file. Answers its `pid <n>`.
+//! - `clipboard <format>=<file>|…`: puts the files in the clipboard, with the names of their formats.
+//! - `copied <format>=<file>`: writes in the file what the clipboard has. Both only with a clipboard
+//!   of its own.
 //!
 //! The app is killed when the input ends.
 
@@ -146,6 +149,60 @@ fn start(desktop: &str, exe: &str, arguments: impl Iterator<Item = String>) -> w
     Ok(process)
 }
 
+/// The clipboard, declared here because the apps do not ask `windows` for it.
+mod clipboard {
+    use std::ffi::c_void;
+
+    windows::core::link!("user32.dll" "system" fn OpenClipboard(window: *mut c_void) -> i32);
+    windows::core::link!("user32.dll" "system" fn CloseClipboard() -> i32);
+    windows::core::link!("user32.dll" "system" fn EmptyClipboard() -> i32);
+    windows::core::link!("user32.dll" "system" fn SetClipboardData(format: u32, memory: *mut c_void) -> *mut c_void);
+    windows::core::link!("user32.dll" "system" fn GetClipboardData(format: u32) -> *mut c_void);
+    windows::core::link!("user32.dll" "system" fn RegisterClipboardFormatW(name: windows::core::PCWSTR) -> u32);
+    windows::core::link!("kernel32.dll" "system" fn GlobalAlloc(flags: u32, size: usize) -> *mut c_void);
+    windows::core::link!("kernel32.dll" "system" fn GlobalLock(memory: *mut c_void) -> *mut u8);
+    windows::core::link!("kernel32.dll" "system" fn GlobalUnlock(memory: *mut c_void) -> i32);
+    windows::core::link!("kernel32.dll" "system" fn GlobalSize(memory: *mut c_void) -> usize);
+
+    fn format(name: &str) -> u32 {
+        unsafe { RegisterClipboardFormatW(windows::core::PCWSTR(windows::core::HSTRING::from(name).as_ptr())) }
+    }
+
+    pub fn answer(line: &str) -> Option<()> {
+        std::env::var_os("DOCLIGHT_OWN_CLIPBOARD")?;
+        let (command, what) = line.split_once(' ')?;
+        if unsafe { OpenClipboard(std::ptr::null_mut()) } == 0 {
+            return None;
+        }
+        let done = what.split('|').map(|one| one.split_once('=')).map(|one| {
+            let (name, file) = one?;
+            if command == "copied" {
+                let memory = unsafe { GetClipboardData(format(name)) };
+                if memory.is_null() {
+                    return None;
+                }
+                let bytes = unsafe { std::slice::from_raw_parts(GlobalLock(memory), GlobalSize(memory)) }.to_vec();
+                unsafe { GlobalUnlock(memory) };
+                return std::fs::write(file, bytes).ok();
+            }
+            let mut bytes = std::fs::read(file).ok()?;
+            bytes.push(0);
+            unsafe {
+                let memory = GlobalAlloc(2, bytes.len());
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), GlobalLock(memory), bytes.len());
+                GlobalUnlock(memory);
+                (!SetClipboardData(format(name), memory).is_null()).then_some(())
+            }
+        });
+        if command == "clipboard" {
+            unsafe { EmptyClipboard() };
+        }
+        let done = done.collect::<Option<Vec<()>>>();
+        unsafe { CloseClipboard() };
+        done.map(|_| ())
+    }
+}
+
 fn own_station() -> windows::core::Result<String> {
     const ALL_ACCESS: u32 = 0x37f;
     let mut name = [0u16; 128];
@@ -197,6 +254,10 @@ fn main() -> windows::core::Result<()> {
             }
             process = start(&place, &exe, std::iter::empty())?;
             println!("pid {}", process.dwProcessId);
+            continue;
+        }
+        if line.starts_with("clipboard ") || line.starts_with("copied ") {
+            println!("{}", clipboard::answer(&line).map_or("none", |()| "ok"));
             continue;
         }
         if line == "windows" || line == "dismiss" || line.starts_with("answer ") {

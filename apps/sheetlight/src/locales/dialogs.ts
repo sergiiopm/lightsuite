@@ -5,6 +5,33 @@ const texts = {
   unsavedTitle: ["Cambios sin guardar", "Unsaved changes"],
   unsavedText: ["\"{name}\" tiene cambios sin guardar. ¿Quieres guardarlos antes de continuar?", "\"{name}\" has unsaved changes. Do you want to save them before you continue?"],
   dontSave: ["No guardar", "Don't save"],
+  // Before saving
+  changedTitle: ["El archivo ha cambiado", "The file has changed"],
+  changedText: [
+    "Otro programa ha cambiado \"{name}\" desde que lo abriste. Si lo sobrescribes, esos cambios se pierden.",
+    "Another program has changed \"{name}\" since you opened it. If you overwrite it, those changes are lost.",
+  ],
+  overwrite: ["Sobrescribir", "Overwrite"],
+  saveApart: ["Guardar con otro nombre", "Save under another name"],
+  lossesTitle: ["Un CSV solo guarda valores", "A CSV only keeps values"],
+  lossesText: [
+    "\"{name}\" tendrá los valores de la hoja \"{sheet}\", pero no {list}. Para conservarlo todo, guárdalo como libro de Excel.",
+    "\"{name}\" will have the values of the sheet \"{sheet}\", but not these: {list}. To keep everything, save it as an Excel workbook.",
+  ],
+  saveValues: ["Guardar solo los valores", "Save only the values"],
+  saveExcel: ["Guardar como Excel", "Save as Excel"],
+  recoverTitle: ["Hay cambios sin guardar", "There are unsaved changes"],
+  recoverText: [
+    "Sheetlight se cerró sin guardar {list}. Si cancelas, se conservan para la próxima vez.",
+    "Sheetlight closed without saving {list}. If you cancel, they are kept for the next time.",
+  ],
+  recover: ["Recuperar", "Recover"],
+  discardRecovery: ["Descartar", "Discard"],
+  incompleteTitle: ["Solo se ha abierto una parte", "Only part of it is open"],
+  incompleteText: [
+    "\"{name}\" no cabe entero en una hoja. Si se guardara encima, se perdería el resto. Guárdalo con otro nombre.",
+    "\"{name}\" does not fit in a sheet. Saving over it would lose the rest. Save it under another name.",
+  ],
   // Go to
   goTo: ["Ir a", "Go to"],
   reference: ["Referencia", "Reference"],

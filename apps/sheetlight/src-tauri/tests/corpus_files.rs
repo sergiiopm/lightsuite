@@ -145,7 +145,7 @@ fn open_csv_and_wait(path: &std::path::Path) -> (Box<dyn DocumentBackend>, CsvOp
     let sink: EventSink = Arc::new(move |e| {
         let _ = tx.lock().unwrap().send(e);
     });
-    let (backend, detected) = sheetlight_lib::csv_store::open(path.to_str().unwrap(), &CsvOptions::default(), 1, sink)
+    let (backend, detected) = sheetlight_lib::csv_store::open(path.to_str().unwrap(), &CsvOptions::default(), None, 1, sink)
         .unwrap_or_else(|e| panic!("{}: csv_store::open failed: {e}", path.display()));
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {

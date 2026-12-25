@@ -44,12 +44,22 @@ impl Default for Actor {
 
 impl Actor {
     pub fn start() -> Self {
+        Self::with(Engine::start)
+    }
+
+    /// Keeps copies of the unsaved documents in a folder.
+    pub fn start_with_recoveries(folder: &Path) -> Self {
+        let folder = folder.to_path_buf();
+        Self::with(move |sink| Engine::start_with_recoveries(sink, folder))
+    }
+
+    fn with(start: impl FnOnce(EventSink) -> Engine) -> Self {
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink: EventSink = {
             let events = events.clone();
             Arc::new(move |e| events.lock().unwrap().push(e))
         };
-        Self { engine: Engine::start(sink), events }
+        Self { engine: start(sink), events }
     }
 
     pub fn call<T: Send + 'static>(
@@ -101,7 +111,7 @@ impl Actor {
     }
 
     pub fn save_as(&self, doc: DocumentId, path: &Path, format: SaveFormat) -> SaveResult {
-        self.save(doc, path, SaveOptions { format, sheet: None, csv: None })
+        self.save(doc, path, SaveOptions { format, sheet: None, csv: None, agreed: vec![SaveQuestion::Losses] })
             .unwrap_or_else(|e| panic!("save {}: {e}", path.display()))
     }
 
@@ -139,7 +149,7 @@ impl Actor {
 
     /// Sets one cell (canonical input) as its own undo step.
     pub fn set(&self, doc: DocumentId, sheet: SheetId, row: u32, col: u32, input: &str) -> ApplyResult {
-        let cells = vec![CellInput { row, col, input: input.to_string(), num_fmt: None }];
+        let cells = vec![CellInput { row, col, input: input.to_string(), num_fmt: None, typed: None }];
         self.apply(doc, vec![EngineOp::SetCells { sheet, cells }]).expect("setCells")
     }
 }

@@ -34,12 +34,12 @@ impl Sheet {
     }
 
     fn set_all(&self, cells: &[(u32, u32, &str)]) -> ApplyResult {
-        let cells = cells.iter().map(|(row, col, v)| CellInput { row: *row, col: *col, input: v.to_string(), num_fmt: None }).collect();
+        let cells = cells.iter().map(|(row, col, v)| CellInput { row: *row, col: *col, input: v.to_string(), num_fmt: None, typed: None }).collect();
         self.op(EngineOp::SetCells { sheet: self.sheet, cells })
     }
 
     fn set_fmt(&self, row: u32, col: u32, input: &str, fmt: &str) {
-        let cells = vec![CellInput { row, col, input: input.into(), num_fmt: Some(fmt.into()) }];
+        let cells = vec![CellInput { row, col, input: input.into(), num_fmt: Some(fmt.into()), typed: None }];
         self.op(EngineOp::SetCells { sheet: self.sheet, cells });
     }
 

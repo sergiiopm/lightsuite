@@ -8,6 +8,6 @@
 - `grid/`, `editor/` — Vitest tests of those modules; `grid/browser/` runs in
   headless Chromium
 - `bench/` — how to run the benchmarks (`src-tauri/benches`) and where results go
-- `e2e/` — end-to-end plan (app-level e2e waits for the Phase 3 integration)
+- The whole app, with real keys and files: `src-tauri/tests/app` (`npm run test:app`)
 
 QA overview, Excel behavior spec and benchmark results: `docs/qa/`.

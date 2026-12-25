@@ -11,5 +11,7 @@ pub mod actor;
 pub mod backend;
 pub mod blocks;
 pub mod commands;
+pub mod recovery;
 pub mod types;
+pub mod visible;
 pub mod workbook;

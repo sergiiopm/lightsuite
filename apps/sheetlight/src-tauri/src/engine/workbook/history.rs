@@ -66,6 +66,10 @@ pub(crate) struct Batch {
     pub selection: Option<SelectionHint>,
     pub created: Vec<u32>,
     pub affected: u64,
+    /// Functions of what was typed that may not give the result of Excel.
+    pub doubtful: Vec<&'static str>,
+    /// What a copy does not have.
+    pub lost: Vec<FidelityFeature>,
     /// Values may have changed: recalculate at the end.
     pub recalc: bool,
     /// Sheet that should be active at the end of the batch.
@@ -157,6 +161,15 @@ impl WorkbookBackend {
         result.map_err(ic_error)
     }
 
+    /// What an imported sheet looks like: it is not something the user did, so it is not undone.
+    pub fn set_view(&mut self, ops: &[EngineOp]) -> EngineResult<()> {
+        if !ops.is_empty() {
+            self.apply_batch(ops)?;
+            self.history = History::default();
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply_batch(&mut self, ops: &[EngineOp]) -> EngineResult<ApplyOutcome> {
         let started = Instant::now();
         let _ = self.um.flush_send_queue();
@@ -166,7 +179,7 @@ impl WorkbookBackend {
         self.um.pause_evaluation();
         let mut failure = None;
         for op in ops {
-            if let Err(error) = self.apply_op(op, &mut batch) {
+            if let Err(error) = self.apply_visible(op, &mut batch) {
                 failure = Some(error);
                 break;
             }
@@ -230,6 +243,8 @@ impl WorkbookBackend {
             selection: batch.selection,
             created: batch.created,
             affected: batch.affected,
+            doubtful: batch.doubtful,
+            lost: batch.lost,
             events,
         })
     }
@@ -241,9 +256,8 @@ impl WorkbookBackend {
         self.replay(&mut step, true)?;
         let outcome = ApplyOutcome {
             selection: step.selection.clone(),
-            created: Vec::new(),
-            affected: 0,
             events: self.scope_events(&step.scope, step.recalc, true),
+            ..ApplyOutcome::default()
         };
         self.history.redo.push(step);
         Ok(outcome)
@@ -256,9 +270,8 @@ impl WorkbookBackend {
         self.replay(&mut step, false)?;
         let outcome = ApplyOutcome {
             selection: step.selection.clone(),
-            created: Vec::new(),
-            affected: 0,
             events: self.scope_events(&step.scope, step.recalc, false),
+            ..ApplyOutcome::default()
         };
         self.history.undo.push(step);
         Ok(outcome)

@@ -10,6 +10,7 @@ use super::ops::{invalid, runs};
 use super::queries::{hidden_rows, used_bounds};
 use super::{ic_col, ic_row, AutoFilter, WorkbookBackend};
 use crate::engine::types::*;
+use crate::engine::visible::Filtered;
 
 impl WorkbookBackend {
     /// Whether a cell (0-based) holds a non-empty value.
@@ -130,6 +131,14 @@ impl WorkbookBackend {
         b.data(sheet);
         b.scope.info.insert(sheet);
         Ok(())
+    }
+
+    /// The rows that a filter hides now.
+    pub(crate) fn filtered(&self, sheet: SheetId) -> Option<Filtered> {
+        let filter = self.extra(sheet)?.filter.as_ref().filter(|f| !f.criteria.is_empty() || !f.kept.is_empty())?;
+        let list = (filter.range.r0, filter.range.r1);
+        let hidden = hidden_rows(self.worksheet(sheet).ok()?).into_iter().map(|r| (r - 1) as u32).filter(|r| (list.0..=list.1).contains(r));
+        Filtered::new(vec![list], hidden.collect())
     }
 
     fn set_filter_rows_visible(&mut self, b: &mut Batch, sheet_index: u32, filter: &AutoFilter) -> EngineResult<()> {

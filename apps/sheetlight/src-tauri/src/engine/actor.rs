@@ -15,14 +15,18 @@ use std::time::Instant;
 
 use super::backend::{ApplyOutcome, DocumentBackend, EventSink, ImportedSheet, ImportedWorkbook};
 use super::blocks::{BlockCells, BlocksWriter};
+use super::recovery::{Copies, Recoveries};
 use super::types::*;
 use super::workbook::{self, WorkbookBackend};
+use crate::files::{atomic_write, same_file, OnDisk};
 use crate::xlsx_package::{self, OriginalPackage};
 
 /// Engine thread stack: IronCalc evaluation recurses on long reference chains.
 const ENGINE_STACK: usize = 64 * 1024 * 1024;
 /// Largest range `copy` / `getRangeValues` accept (cells).
 const MAX_RANGE_CELLS: u64 = 5_000_000;
+/// Cells that a warning names.
+const NAMED_CELLS: usize = 5;
 
 type Job = Box<dyn FnOnce(&mut EngineState) + Send>;
 
@@ -58,13 +62,47 @@ pub struct Document {
     /// The file a CSV was read from, while nothing has been changed in the document.
     pub untouched: Option<(String, (u64, std::time::SystemTime))>,
     pub original: Option<OriginalPackage>,
+    /// Its file, as this document left it or found it.
+    pub disk: Option<OnDisk>,
+    /// Only part of its file could be loaded.
+    pub incomplete: bool,
+    /// Saved since then, so its file does have all of it.
+    pub whole: bool,
     pub dirty: bool,
     /// Set by the CSV store's sink until its `loadProgress { done }`.
     pub loading: Arc<AtomicBool>,
+    pub copies: Copies,
 }
 
 impl Document {
-    fn info(&self) -> DocumentInfo {
+    /// How the CSV is written: as it was saved, or as the file it comes from.
+    pub(super) fn csv_format(&self) -> Option<CsvOptions> {
+        self.csv.clone().or_else(|| self.backend.get().csv_options())
+    }
+
+    pub(super) fn is_loading(&self) -> bool {
+        self.loading.load(Ordering::Relaxed) || self.backend.get().loading()
+    }
+
+    /// Part of its file is not here, and only its file has it.
+    pub(super) fn partial(&self) -> bool {
+        !self.whole && (self.incomplete || self.backend.get().incomplete())
+    }
+
+    /// What a CSV of one of its sheets leaves out.
+    fn csv_losses(&self, sheet: SheetId) -> Vec<FidelityFeature> {
+        let Backend::Workbook(workbook) = &self.backend else { return Vec::new() };
+        let mut lost = workbook.csv_losses(sheet);
+        let known = [FidelityFeature::Formulas, FidelityFeature::Formatting];
+        for warning in self.warnings.iter().filter(|w| !known.contains(&w.feature)) {
+            if !lost.contains(&warning.feature) {
+                lost.push(warning.feature);
+            }
+        }
+        lost
+    }
+
+    pub(super) fn info(&self) -> DocumentInfo {
         let backend = self.backend.get();
         DocumentInfo {
             doc: self.id,
@@ -74,7 +112,7 @@ impl Document {
             sheets: backend.sheets(),
             active_sheet: backend.active_sheet(),
             warnings: self.warnings.clone(),
-            csv: self.csv.clone(),
+            csv: self.csv_format(),
             loading: self.loading.load(Ordering::Relaxed),
             dirty: self.dirty,
             can_undo: backend.can_undo(),
@@ -90,7 +128,8 @@ impl Document {
 
 /// State owned by the engine thread.
 pub struct EngineState {
-    docs: HashMap<DocumentId, Document>,
+    pub(super) docs: HashMap<DocumentId, Document>,
+    pub(super) recoveries: Option<Recoveries>,
     next_doc: DocumentId,
     sink: EventSink,
     scratch: BlockCells,
@@ -115,7 +154,7 @@ fn with_doc(event: EngineEvent, id: DocumentId) -> EngineEvent {
     }
 }
 
-fn file_stem(path: &str) -> String {
+pub(super) fn file_stem(path: &str) -> String {
     Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Libro1".to_string())
 }
 
@@ -124,31 +163,7 @@ fn extension(path: &str) -> String {
 }
 
 fn read_file(path: &str) -> EngineResult<Vec<u8>> {
-    std::fs::read(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => EngineError::not_found("No se encontró el archivo."),
-        std::io::ErrorKind::PermissionDenied => EngineError::io("No hay permiso para abrir el archivo."),
-        _ => EngineError::io(format!("No se pudo leer el archivo: {e}")),
-    })
-}
-
-/// Writes through a temporary file in the same folder, then renames it over
-/// the target, so a failed save never leaves a truncated file.
-pub fn write_atomic(path: &str, bytes: &[u8]) -> EngineResult<()> {
-    let target = Path::new(path);
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let temp = target.with_file_name(format!(".{name}.sheetlight-tmp"));
-    let io_error = |e: std::io::Error| match e.kind() {
-        std::io::ErrorKind::PermissionDenied => {
-            EngineError::io("No hay permiso para guardar el archivo (¿está abierto en otro programa?).")
-        }
-        _ => EngineError::io(format!("No se pudo guardar el archivo: {e}")),
-    };
-    std::fs::write(&temp, bytes).map_err(io_error)?;
-    if let Err(e) = std::fs::rename(&temp, target) {
-        let _ = std::fs::remove_file(&temp);
-        return Err(io_error(e));
-    }
-    Ok(())
+    std::fs::read(path).map_err(|e| crate::files::io_error(&e))
 }
 
 /// Size and time of a file, to know whether it is still the one that was read.
@@ -159,18 +174,24 @@ fn stamp(path: &str) -> Option<(u64, std::time::SystemTime)> {
 
 impl EngineState {
     pub fn new(sink: EventSink) -> Self {
-        Self { docs: HashMap::new(), next_doc: 1, sink, scratch: BlockCells::new() }
+        Self { docs: HashMap::new(), recoveries: None, next_doc: 1, sink, scratch: BlockCells::new() }
+    }
+
+    /// Keeps copies of the unsaved documents in a folder.
+    pub fn with_recoveries(mut self, folder: std::path::PathBuf) -> Self {
+        self.recoveries = Some(Recoveries::new(folder));
+        self
     }
 
     fn emit(&self, event: EngineEvent) {
         (self.sink)(event);
     }
 
-    fn doc(&self, id: DocumentId) -> EngineResult<&Document> {
+    pub(super) fn doc(&self, id: DocumentId) -> EngineResult<&Document> {
         self.docs.get(&id).ok_or_else(|| EngineError::not_found("El libro no está abierto."))
     }
 
-    fn doc_mut(&mut self, id: DocumentId) -> EngineResult<&mut Document> {
+    pub(super) fn doc_mut(&mut self, id: DocumentId) -> EngineResult<&mut Document> {
         self.docs.get_mut(&id).ok_or_else(|| EngineError::not_found("El libro no está abierto."))
     }
 
@@ -198,8 +219,12 @@ impl EngineState {
             csv: None,
             untouched: None,
             original: None,
+            disk: None,
+            incomplete: false,
+            whole: false,
             dirty: false,
             loading: Arc::new(AtomicBool::new(false)),
+            copies: Copies::default(),
         }
     }
 
@@ -223,13 +248,13 @@ impl EngineState {
                 let backend = workbook::import_workbook(imported, &file_stem(path))?;
                 let without_formula = backend.without_formula;
                 let mut doc = Self::workbook_doc(backend, SourceFormat::Xls, Some(path.to_string()));
-                doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formatting, count: 1, on_save: OnSave::Lost });
+                doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formatting, count: 1, on_save: OnSave::Lost, cells: Vec::new() });
                 if without_formula > 0 {
-                    doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formulas, count: without_formula, on_save: OnSave::Lost });
+                    doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formulas, count: without_formula, on_save: OnSave::Lost, cells: Vec::new() });
                 }
                 Ok(self.insert(doc))
             }
-            "csv" | "txt" | "tsv" => self.open_csv(path, &csv_options),
+            "csv" | "txt" | "tsv" => self.open_csv(path, &csv_options, None),
             _ => Err(EngineError::new(EngineErrorCode::Unsupported, "Este tipo de archivo no se puede abrir.")),
         }
     }
@@ -239,18 +264,26 @@ impl EngineState {
         let backend = WorkbookBackend::open_package(&original, &package, name)?;
         drop(package);
         let mut doc = Self::workbook_doc(backend, SourceFormat::Xlsx, path);
+        doc.disk = doc.path.as_ref().and_then(|p| OnDisk::of(p, Some(bytes)));
         doc.warnings = original.warnings.clone();
         if let Backend::Workbook(workbook) = &doc.backend {
-            if workbook.different_results > 0 {
-                doc.warnings.push(FidelityWarning { feature: FidelityFeature::Formulas, count: workbook.different_results, on_save: OnSave::Preserved });
+            if !workbook.different_results.is_empty() {
+                doc.warnings.push(FidelityWarning {
+                    feature: FidelityFeature::Formulas,
+                    count: workbook.different_results.len() as u32,
+                    on_save: OnSave::Preserved,
+                    cells: workbook.names_of(&workbook.different_results[..workbook.different_results.len().min(NAMED_CELLS)]),
+                });
             }
         }
         doc.original = Some(original);
         Ok(self.insert(doc))
     }
 
-    fn open_csv(&mut self, path: &str, options: &CsvOptions) -> EngineResult<DocumentInfo> {
+    /// `name` is the one of its sheet, when it is not the one of the file.
+    pub(super) fn open_csv(&mut self, path: &str, options: &CsvOptions, name: Option<String>) -> EngineResult<DocumentInfo> {
         let read = stamp(path);
+        let disk = OnDisk::of(path, None);
         let id = self.reserve_id();
         let loading = Arc::new(AtomicBool::new(true));
         let sink = {
@@ -264,27 +297,22 @@ impl EngineState {
             });
             sink
         };
-        let (backend, used, loading) = match crate::csv_store::open(path, options, id, sink) {
-            Ok((store, used)) => (Backend::Other(store), used, loading),
-            Err(e) if e.code == EngineErrorCode::Unsupported => {
-                // No fast store: read the CSV into a workbook.
-                let bytes = read_file(path)?;
-                let import = workbook::import_csv_small(&bytes, options, &file_stem(path))?;
-                (Backend::Workbook(Box::new(import.backend)), import.options, Arc::new(AtomicBool::new(false)))
-            }
-            Err(e) => return Err(e),
-        };
+        let (store, _) = crate::csv_store::open(path, options, name, id, sink)?;
         let doc = Document {
             id,
-            backend,
+            backend: Backend::Other(store),
             source_format: SourceFormat::Csv,
             path: Some(path.to_string()),
             warnings: Vec::new(),
-            csv: Some(used),
+            csv: None,
             untouched: read.map(|stamp| (path.to_string(), stamp)),
             original: None,
+            disk,
+            incomplete: false,
+            whole: false,
             dirty: false,
             loading,
+            copies: Copies::default(),
         };
         let info = doc.info();
         self.docs.insert(id, doc);
@@ -296,10 +324,15 @@ impl EngineState {
     }
 
     pub fn close_document(&mut self, doc: DocumentId) {
+        self.drop_copy(doc);
         self.docs.remove(&doc);
     }
 
     pub fn save_document(&mut self, id: DocumentId, path: &str, options: SaveOptions) -> EngineResult<SaveResult> {
+        if let Some(question) = self.before_saving(id, path, &options)? {
+            return Ok(question);
+        }
+        let written;
         let lost = match options.format {
             SaveFormat::Xlsx => {
                 self.promote(id)?;
@@ -310,14 +343,15 @@ impl EngineState {
                 let macros = matches!(extension(path).as_str(), "xlsm" | "xltm");
                 let (bytes, mut lost) = wb.save_xlsx(doc.original.as_ref(), macros)?;
                 lost.extend(doc.warnings.iter().filter(|w| w.on_save == OnSave::Lost).map(|w| w.feature));
-                write_atomic(path, &bytes)?;
+                atomic_write(path, &bytes)?;
+                written = OnDisk::of(path, Some(&bytes));
                 lost
             }
             SaveFormat::Csv => {
                 let doc = self.doc(id)?;
                 let backend = doc.backend.get();
                 let sheet = options.sheet.unwrap_or_else(|| backend.active_sheet());
-                let base = doc.csv.clone().unwrap_or_default();
+                let base = doc.csv_format().unwrap_or_default();
                 let requested = options.csv.clone().unwrap_or_default();
                 let mut resolved = CsvOptions {
                     delimiter: requested.delimiter.or(base.delimiter.clone()).or_else(|| Some(";".to_string())),
@@ -341,23 +375,20 @@ impl EngineState {
                         written?;
                     }
                 }
-                write_atomic(path, &bytes)?;
+                atomic_write(path, &bytes)?;
+                written = OnDisk::of(path, Some(&bytes));
                 drop(bytes);
-                // Everything but the values of one sheet is dropped.
-                let mut lost: Vec<FidelityFeature> = doc.warnings.iter().map(|w| w.feature).collect();
-                if let Backend::Workbook(wb) = &doc.backend {
-                    if !wb.all_charts().is_empty() && !lost.contains(&FidelityFeature::Charts) {
-                        lost.push(FidelityFeature::Charts);
+                let lost = doc.csv_losses(sheet);
+                if !lost.is_empty() {
+                    // The values are in the file, and the rest only here.
+                    let doc = self.doc_mut(id)?;
+                    if doc.disk.as_ref().is_some_and(|d| d.is_at(path)) {
+                        doc.disk = written;
                     }
+                    return Ok(SaveResult { path: path.to_string(), format: options.format, lost, question: None, attached: false });
                 }
-                if backend.sheets().len() > 1 {
-                    lost.push(FidelityFeature::Other);
-                }
-                lost.dedup();
                 let doc = self.doc_mut(id)?;
-                if doc.csv.is_some() {
-                    doc.csv = Some(resolved);
-                }
+                doc.csv = Some(resolved);
                 doc.untouched = None;
                 lost
             }
@@ -369,9 +400,41 @@ impl EngineState {
         }
         doc.dirty = false;
         doc.path = Some(path.to_string());
+        doc.disk = written;
+        doc.whole = true;
         let state = doc.doc_state();
+        self.drop_copy(id);
         self.emit(state);
-        Ok(SaveResult { path: path.to_string(), format: options.format, lost })
+        Ok(SaveResult { path: path.to_string(), format: options.format, lost, question: None, attached: true })
+    }
+
+    /// What has to be known before writing, or an error when it cannot be written there at all.
+    fn before_saving(&self, id: DocumentId, path: &str, options: &SaveOptions) -> EngineResult<Option<SaveResult>> {
+        if self.docs.values().any(|other| other.id != id && other.path.as_ref().is_some_and(|p| same_file(p, path))) {
+            return Err(EngineError::new(EngineErrorCode::InvalidOp, "Ese archivo está abierto en otra pestaña. Ciérralo antes o elige otro nombre."));
+        }
+        let doc = self.doc(id)?;
+        let backend = doc.backend.get();
+        if doc.is_loading() {
+            return Err(EngineError::new(EngineErrorCode::InvalidOp, "Espera a que termine de cargarse el archivo para guardarlo."));
+        }
+        let ask = |question: SaveQuestion, lost: Vec<FidelityFeature>| {
+            Ok(Some(SaveResult { path: path.to_string(), format: options.format, lost, question: Some(question), attached: false }))
+        };
+        let own = doc.disk.as_ref().filter(|d| d.is_at(path));
+        if own.is_some() && doc.partial() {
+            return ask(SaveQuestion::Incomplete, Vec::new());
+        }
+        if own.is_some_and(OnDisk::changed) && !options.agreed.contains(&SaveQuestion::Changed) {
+            return ask(SaveQuestion::Changed, Vec::new());
+        }
+        if options.format == SaveFormat::Csv && !options.agreed.contains(&SaveQuestion::Losses) {
+            let lost = doc.csv_losses(options.sheet.unwrap_or_else(|| backend.active_sheet()));
+            if !lost.is_empty() {
+                return ask(SaveQuestion::Losses, lost);
+            }
+        }
+        Ok(None)
     }
 
     /// Converts a non-workbook backend into a workbook (first op the CSV store
@@ -385,6 +448,7 @@ impl EngineState {
                 "Espera a que termine de cargarse el archivo para hacer este cambio.",
             ));
         }
+        let other_incomplete = other.incomplete();
         let mut imported = ImportedWorkbook::default();
         for meta in other.sheets() {
             let mut sheet = ImportedSheet { name: meta.name.clone(), ..ImportedSheet::default() };
@@ -394,12 +458,21 @@ impl EngineState {
                 sheet.col_widths = info.col_overrides.iter().filter_map(|o| o.size.map(|s| (o.index, s))).collect();
                 sheet.merges = info.merges.clone();
             }
+            sheet.csv = other.csv_origin();
             imported.sheets.push(sheet);
         }
         let name = doc.path.as_deref().map(file_stem).unwrap_or_else(|| "Libro1".to_string());
-        let backend = workbook::import_workbook(imported, &name)?;
+        let mut backend = workbook::import_workbook(imported, &name)?;
+        backend.former_token = Some(csv_token(id));
+        // Without its filter, what is done to the rows in sight would be done to all of them.
+        if let Some(sheet) = backend.sheets().first() {
+            backend.set_view(&other.view_ops(sheet.id))?;
+        }
+        doc.csv = doc.csv_format();
+        doc.incomplete |= other_incomplete;
         doc.backend = Backend::Workbook(Box::new(backend));
         doc.dirty = true;
+        doc.copies.changed();
         doc.untouched = None;
         let backend = doc.backend.get();
         let sheets = backend.sheets();
@@ -496,6 +569,7 @@ impl EngineState {
         if changed {
             doc.untouched = None;
             doc.dirty = true;
+            doc.copies.changed();
         }
         let backend = doc.backend.get();
         let result = ApplyResult {
@@ -505,6 +579,8 @@ impl EngineState {
             selection: outcome.selection,
             created: outcome.created,
             affected: outcome.affected,
+            doubtful: outcome.doubtful.iter().map(ToString::to_string).collect(),
+            lost: outcome.lost,
             elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
         };
         let state = doc.doc_state();
@@ -551,10 +627,15 @@ impl EngineState {
             Backend::Other(other) => {
                 check_range_size(&range)?;
                 let values = other.range_values(sheet, range)?;
-                Ok(workbook::copy_values(sheet, &values))
+                Ok(workbook::copy_values(csv_token(id), sheet, range, &values, other.filtered(sheet).as_ref()))
             }
         }
     }
+}
+
+/// Tells the clips of a CSV from those of the workbooks, which count from 1.
+fn csv_token(doc: DocumentId) -> u64 {
+    u64::MAX - u64::from(doc)
 }
 
 fn check_range_size(range: &CellRange) -> EngineResult<()> {
@@ -577,18 +658,40 @@ pub struct Engine {
 
 impl Engine {
     pub fn start(sink: EventSink) -> Self {
+        Self::run(EngineState::new(sink))
+    }
+
+    /// The same, with copies of the unsaved documents in a folder.
+    pub fn start_with_recoveries(sink: EventSink, folder: std::path::PathBuf) -> Self {
+        Self::run(EngineState::new(sink).with_recoveries(folder))
+    }
+
+    fn run(mut state: EngineState) -> Self {
         let (tx, rx) = mpsc::channel::<Job>();
         #[allow(clippy::expect_used)]
         std::thread::Builder::new()
             .name("sheetlight-engine".to_string())
             .stack_size(ENGINE_STACK)
             .spawn(move || {
-                let mut state = EngineState::new(sink);
-                while let Ok(job) = rx.recv() {
-                    // A panic inside IronCalc must not kill the engine thread.
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut state)));
-                    if result.is_err() {
+                // A panic inside IronCalc must not kill the engine thread.
+                let safely = |state: &mut EngineState, job: Job| {
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(state))).is_err() {
                         eprintln!("[engine] job panicked");
+                    }
+                };
+                loop {
+                    let job = match state.until_copy() {
+                        None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                        Some(wait) if wait.is_zero() => Err(mpsc::RecvTimeoutError::Timeout),
+                        Some(wait) => rx.recv_timeout(wait),
+                    };
+                    match job {
+                        Ok(job) => {
+                            safely(&mut state, job);
+                            state.worked();
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => safely(&mut state, Box::new(EngineState::make_copy)),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
                 }
             })
@@ -643,7 +746,7 @@ mod tests {
     }
 
     fn set(sheet: SheetId, row: u32, col: u32, input: &str) -> EngineOp {
-        EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None }] }
+        EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None, typed: None }] }
     }
 
     fn temp_path(name: &str) -> String {
@@ -710,7 +813,7 @@ mod tests {
         let sheet = info.active_sheet;
         state.apply(info.doc, &[set(sheet, 0, 0, "1,5 kg"), set(sheet, 0, 1, "2.5"), set(sheet, 1, 1, "=B1*2")]).unwrap();
         let xlsx = temp_path("libro.xlsx");
-        let saved = state.save_document(info.doc, &xlsx, SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None }).unwrap();
+        let saved = state.save_document(info.doc, &xlsx, SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None, agreed: vec![SaveQuestion::Losses] }).unwrap();
         assert!(saved.lost.is_empty());
         assert!(!state.document_info(info.doc).unwrap().dirty);
         assert!(matches!(events.lock().unwrap().last(), Some(EngineEvent::DocState { dirty: false, .. })));
@@ -723,7 +826,7 @@ mod tests {
         assert_eq!(cell.value, CellValue::Number { value: 5.0 });
 
         let csv = temp_path("datos.csv");
-        state.save_document(info.doc, &csv, SaveOptions { format: SaveFormat::Csv, sheet: None, csv: None }).unwrap();
+        state.save_document(info.doc, &csv, SaveOptions { format: SaveFormat::Csv, sheet: None, csv: None, agreed: vec![SaveQuestion::Losses] }).unwrap();
         let bytes = std::fs::read(&csv).unwrap();
         assert_eq!(&bytes[..3], &[0xef, 0xbb, 0xbf]);
         assert_eq!(String::from_utf8_lossy(&bytes[3..]), "1,5 kg;2,5\r\n;5\r\n");
@@ -840,8 +943,12 @@ mod tests {
             csv: Some(CsvOptions::default()),
             untouched: None,
             original: None,
+            disk: None,
+            incomplete: false,
+            whole: false,
             dirty: false,
             loading: Arc::new(AtomicBool::new(false)),
+            copies: Copies::default(),
         };
         let info = state.insert(doc);
         let sheet = info.active_sheet;
@@ -866,6 +973,40 @@ mod tests {
         };
         state.apply(info.doc, &[paste]).unwrap();
         assert_eq!(state.cell(info.doc, sheet, CellAddress { row: 5, col: 0 }).unwrap().input, "4");
+    }
+
+    /// A formula turns the CSV into a workbook, and the cells nobody edits keep their texts even in
+    /// another place.
+    #[test]
+    fn a_csv_that_became_a_workbook_keeps_its_texts() {
+        let (sink, _) = collecting();
+        let mut state = EngineState::new(sink);
+        let path = temp_path("textos.csv");
+        let text = "id;importe;fecha;medida;\nb;1.234;2025-02-14;1234567,1234567;\na;12,50;2025-03-01;+7;\nc;0,30;1/2/2025;true;\n";
+        std::fs::write(&path, text).unwrap();
+        let info = state.open_document(&path, None).unwrap();
+        while state.document_info(info.doc).unwrap().loading {
+            std::thread::yield_now();
+        }
+        let sheet = info.active_sheet;
+        let save = |state: &mut EngineState| {
+            state.save_document(info.doc, &path, SaveOptions { format: SaveFormat::Csv, sheet: None, csv: None, agreed: vec![SaveQuestion::Losses] }).unwrap();
+            String::from_utf8(std::fs::read(&path).unwrap()).unwrap()
+        };
+        state.apply(info.doc, &[set(sheet, 1, 4, "=1+1")]).unwrap();
+        assert_eq!(state.document_info(info.doc).unwrap().backend, BackendKind::Workbook);
+        let sheet = state.document_info(info.doc).unwrap().active_sheet;
+        assert_eq!(save(&mut state), text.replace("1234567;", "1234567;2"));
+
+        let sort = EngineOp::Sort { sheet, range: CellRange { r0: 0, c0: 0, r1: 3, c1: 4 }, keys: vec![SortKey { col: 0, ascending: true }], has_header: true };
+        state.apply(info.doc, &[EngineOp::InsertRows { sheet, index: 0, count: 1 }]).unwrap();
+        state.undo(info.doc).unwrap();
+        state.apply(info.doc, &[sort, EngineOp::DeleteCols { sheet, index: 0, count: 1 }, EngineOp::InsertRows { sheet, index: 2, count: 1 }]).unwrap();
+        state.apply(info.doc, &[set(sheet, 4, 0, "0.25")]).unwrap();
+        assert_eq!(
+            save(&mut state),
+            "importe;fecha;medida;\n12,50;2025-03-01;+7;\n;;;\n1.234;2025-02-14;1234567,1234567;2\n0,25;1/2/2025;true;\n"
+        );
     }
 
     #[test]

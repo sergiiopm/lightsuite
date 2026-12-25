@@ -17,6 +17,7 @@ use ironcalc_base::{Model, UserModel};
 use super::history::{Batch, Repair, Segment};
 use super::{ic_col, ic_error, ic_row, WorkbookBackend, MODEL_LANGUAGE};
 use crate::engine::types::*;
+use crate::xlsx_package::patch::refs::translate;
 use crate::xlsx_package::patch::Shift;
 
 /// In a workbook with more cells than `BIG`, copying it to move this many or fewer does not pay off.
@@ -89,7 +90,7 @@ fn with_sheet(workbook: &Workbook, index: usize, sheet: Worksheet) -> Workbook {
     }
 }
 
-fn array_error() -> EngineError {
+pub(super) fn array_error() -> EngineError {
     EngineError::new(EngineErrorCode::InvalidOp, "No se puede cambiar parte de una matriz.")
 }
 
@@ -154,6 +155,14 @@ impl WorkbookBackend {
             }
             data.set_row(to, cells);
         }
+        let mut named = Vec::new();
+        for (to, from) in moves {
+            for (row, col) in self.extra(sheet).map(|e| &e.named).into_iter().flat_map(|n| n.range((*from, range.c0)..=(*from, range.c1)).map(|(at, _)| *at)) {
+                if let Some(text) = self.named_formula(sheet, row, col) {
+                    named.push(((*to, col), translate(&text, i64::from(*to) - i64::from(row), 0)));
+                }
+            }
+        }
         let to_of: HashMap<i32, i32> = from_of.iter().map(|(to, from)| (*from, *to)).collect();
         let mut new = with_cells(ws, data);
         new.links = ws
@@ -173,6 +182,7 @@ impl WorkbookBackend {
         for (to, (row, col), cell) in copies {
             self.paste_cells(b, index as u32, to, index as u32, (row, col, row, col), &cell, false)?;
         }
+        self.follow_tables(b, sheet, named)?;
         Ok(())
     }
 
@@ -360,7 +370,7 @@ mod tests {
                 });
                 let Ok(first) = open(0) else { continue };
                 let arrays = first.model().workbook.worksheets.iter().any(|ws| ws.sheet_data.cells().into_iter().any(|(_, _, c)| matches!(c.as_ref(), Cell::SpillCell { .. })));
-                if super::super::save::changes_every_time(first.model()) {
+                if super::super::volatile::any(first.model()) {
                     continue;
                 }
                 for sheet in first.model().workbook.worksheets.iter().map(|ws| ws.sheet_id).take(3) {
@@ -372,7 +382,7 @@ mod tests {
                         vec![EngineOp::DeleteCols { sheet, index: 1, count: 2 }],
                         vec![EngineOp::Sort { sheet, range, keys: vec![SortKey { col: 1, ascending: false }], has_header: false }],
                         vec![
-                            EngineOp::SetCells { sheet, cells: vec![CellInput { row: 60, col: 2, input: "7.5".into(), num_fmt: None }] },
+                            EngineOp::SetCells { sheet, cells: vec![CellInput { row: 60, col: 2, input: "7.5".into(), num_fmt: None, typed: None }] },
                             EngineOp::InsertRows { sheet, index: 0, count: 1 },
                             EngineOp::Sort { sheet, range, keys: vec![SortKey { col: 0, ascending: true }], has_header: true },
                             EngineOp::DeleteCols { sheet, index: 0, count: 1 },

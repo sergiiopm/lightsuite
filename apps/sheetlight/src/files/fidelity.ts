@@ -34,7 +34,8 @@ export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): Fid
   const pick = (onSave: FidelityWarning["onSave"]) =>
     warnings.filter((w) => w.onSave === onSave && w.count > 0 && w.feature !== "formulas" && w.feature !== "formatting").map(describeWarning);
   const lost = pick("lost");
-  const formulas = warnings.find((w) => w.feature === "formulas" && w.onSave !== "lost")?.count ?? 0;
+  const different = warnings.find((w) => w.feature === "formulas" && w.onSave !== "lost");
+  const formulas = different?.count ?? 0;
   const unread = warnings.find((w) => w.feature === "formulas" && w.onSave === "lost")?.count ?? 0;
   const messages: string[] = [];
   if (lost.length > 0) {
@@ -42,6 +43,8 @@ export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): Fid
   }
   if (formulas > 0) {
     messages.push(t("msg.formulasDiffer", { count: formulas }));
+    const cells = different?.cells ?? [];
+    if (cells.length > 0) messages.push(t(cells.length < formulas ? "msg.formulasSome" : "msg.formulasWhere", { count: cells.length, list: joinList(cells) }));
   }
   if (warnings.some((w) => w.feature === "formatting")) {
     messages.push(t("msg.xlsFormats"));
@@ -55,11 +58,4 @@ export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): Fid
     lost,
     message: messages.length === 0 ? null : messages.join(" "),
   };
-}
-
-/** Message after a save that dropped features (`SaveResult.lost`). */
-export function lostOnSaveMessage(lost: ReadonlyArray<FidelityFeature>): string | null {
-  if (lost.length === 0) return null;
-  const labels = lost.map((f) => featureLabel(f, 2));
-  return t("msg.savedWithout", { list: joinList(labels) });
 }

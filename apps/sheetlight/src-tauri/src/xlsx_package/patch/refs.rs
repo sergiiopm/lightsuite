@@ -15,9 +15,191 @@ pub struct Shift {
     /// 0-based first row or column.
     pub index: u32,
     pub count: u32,
+    /// The rows of data of a table that grows with this insertion, at one of its edges. What refers
+    /// to all of them refers to the new ones too.
+    pub table: Option<CellRange>,
+    /// Not whole rows or columns, but some cells.
+    pub part: Option<Part>,
+    /// Which change of the workbook it is, in order.
+    pub time: u32,
+}
+
+/// Cells that move without the rest of their rows and columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// Only the cells between these columns (or rows, when columns move).
+    Band(u32, u32),
+    /// Cut and pasted this far away, in the same sheet.
+    Moved(CellRange, i32, i32),
+    /// Cut and pasted in another sheet, given by its id.
+    Left(CellRange, u32, i32, i32),
+    /// Under cells that came from another sheet.
+    Covered(CellRange),
+}
+
+fn inside(r: CellRange, of: CellRange) -> bool {
+    of.r0 <= r.r0 && r.r1 <= of.r1 && of.c0 <= r.c0 && r.c1 <= of.c1
+}
+
+fn by(r: CellRange, rows: i32, cols: i32) -> CellRange {
+    let step = |v: u32, by: i32| (i64::from(v) + i64::from(by)).max(0) as u32;
+    CellRange { r0: step(r.r0, rows), c0: step(r.c0, cols), r1: step(r.r1, rows), c1: step(r.c1, cols) }
+}
+
+fn common(a: CellRange, b: CellRange) -> Option<CellRange> {
+    let r = CellRange { r0: a.r0.max(b.r0), c0: a.c0.max(b.c0), r1: a.r1.min(b.r1), c1: a.c1.min(b.c1) };
+    (r.r0 <= r.r1 && r.c0 <= r.c1).then_some(r)
+}
+
+/// A range without the cells that go away, when they are a whole side of it: a range has no holes.
+/// With `beyond`, only when they are also outside of it on that side.
+fn trimmed(r: CellRange, gone: CellRange, beyond: bool) -> Option<CellRange> {
+    if inside(r, gone) {
+        return None;
+    }
+    let past = |out: bool| !beyond || out;
+    if gone.c0 <= r.c0 && r.c1 <= gone.c1 {
+        if gone.r0 <= r.r0 && gone.r1 >= r.r0 && past(gone.r0 < r.r0) {
+            return Some(CellRange { r0: gone.r1 + 1, ..r });
+        }
+        if gone.r1 >= r.r1 && gone.r0 <= r.r1 && past(gone.r1 > r.r1) {
+            return Some(CellRange { r1: gone.r0 - 1, ..r });
+        }
+    }
+    if gone.r0 <= r.r0 && r.r1 <= gone.r1 {
+        if gone.c0 <= r.c0 && gone.c1 >= r.c0 && past(gone.c0 < r.c0) {
+            return Some(CellRange { c0: gone.c1 + 1, ..r });
+        }
+        if gone.c1 >= r.c1 && gone.c0 <= r.c1 && past(gone.c1 > r.c1) {
+            return Some(CellRange { c1: gone.c0 - 1, ..r });
+        }
+    }
+    Some(r)
+}
+
+impl Part {
+    /// What a reference to `r` refers to after the cells moved, as in Excel.
+    fn range(&self, shift: &Shift, r: CellRange) -> Option<CellRange> {
+        match *self {
+            Part::Band(from, to) => {
+                let whole = Shift { part: None, ..*shift };
+                let (low, high) = if shift.axis == Axis::Row { (r.c0, r.c1) } else { (r.r0, r.r1) };
+                if from <= low && high <= to {
+                    shift_range(r, &[whole])
+                } else if shift.insert {
+                    Some(r)
+                } else {
+                    let (first, last) = (shift.index, shift.index + shift.count - 1);
+                    let gone = if shift.axis == Axis::Row { CellRange { r0: first, c0: from, r1: last, c1: to } } else { CellRange { r0: from, c0: first, r1: to, c1: last } };
+                    trimmed(r, gone, false)
+                }
+            }
+            Part::Moved(from, rows, cols) => {
+                if inside(r, from) {
+                    return Some(by(r, rows, cols));
+                }
+                let under = by(from, rows, cols);
+                let Some(taken) = common(r, from) else { return trimmed(r, under, true) };
+                let Some(rest) = trimmed(r, from, false).filter(|rest| *rest != r) else {
+                    return trimmed(r, under, true);
+                };
+                // A side of the range that moves along it takes it longer or shorter, unless it goes
+                // past the other side.
+                let along = (cols == 0 && from.c0 <= r.c0 && r.c1 <= from.c1) || (rows == 0 && from.r0 <= r.r0 && r.r1 <= from.r1);
+                let first = rest.r0 > r.r0 || rest.c0 > r.c0;
+                let away = if first { rows < 0 || cols < 0 } else { rows > 0 || cols > 0 };
+                let moved = by(taken, rows, cols);
+                if along && (away || common(r, under).is_some()) {
+                    Some(CellRange { r0: rest.r0.min(moved.r0), c0: rest.c0.min(moved.c0), r1: rest.r1.max(moved.r1), c1: rest.c1.max(moved.c1) })
+                } else {
+                    (!inside(r, under)).then_some(r)
+                }
+            }
+            Part::Left(from, ..) => trimmed(r, from, false),
+            Part::Covered(under) => trimmed(r, under, true),
+        }
+    }
+
+    /// What becomes of a list of cells that need not be together.
+    fn cells(&self, shift: &Shift, r: CellRange) -> Vec<CellRange> {
+        let mut out = Vec::new();
+        match *self {
+            Part::Band(from, to) if shift.insert => {
+                let band = if shift.axis == Axis::Row { CellRange { r0: 0, c0: from, r1: MAX_ROWS - 1, c1: to } } else { CellRange { r0: from, c0: 0, r1: to, c1: MAX_COLS - 1 } };
+                if inside(r, band) || common(r, band).is_none() {
+                    return self.range(shift, r).into_iter().collect();
+                }
+                without(r, band, &mut out);
+                out.extend(common(r, band).and_then(|c| self.range(shift, c)));
+            }
+            Part::Moved(from, rows, cols) => {
+                if let Some(rest) = trimmed(r, by(from, rows, cols), true) {
+                    without(rest, from, &mut out);
+                }
+                out.extend(common(r, from).map(|c| by(c, rows, cols)));
+            }
+            Part::Left(from, ..) => without(r, from, &mut out),
+            _ => return self.range(shift, r).into_iter().collect(),
+        }
+        joined(out)
+    }
+}
+
+/// The cells of `r` that are not in `hole`, in up to four pieces.
+fn without(r: CellRange, hole: CellRange, out: &mut Vec<CellRange>) {
+    let Some(h) = common(r, hole) else { return out.push(r) };
+    if r.r0 < h.r0 {
+        out.push(CellRange { r1: h.r0 - 1, ..r });
+    }
+    if r.c0 < h.c0 {
+        out.push(CellRange { r0: h.r0, r1: h.r1, c1: h.c0 - 1, ..r });
+    }
+    if r.c1 > h.c1 {
+        out.push(CellRange { r0: h.r0, r1: h.r1, c0: h.c1 + 1, ..r });
+    }
+    if r.r1 > h.r1 {
+        out.push(CellRange { r0: h.r1 + 1, ..r });
+    }
+}
+
+/// The cells of `from` that `to` does not cover.
+pub fn left_over(from: CellRange, to: CellRange) -> Vec<CellRange> {
+    let mut out = Vec::new();
+    without(from, to, &mut out);
+    out
+}
+
+/// The same cells in fewer ranges.
+fn joined(mut list: Vec<CellRange>) -> Vec<CellRange> {
+    let join = |a: CellRange, b: CellRange| {
+        let whole = CellRange { r0: a.r0.min(b.r0), c0: a.c0.min(b.c0), r1: a.r1.max(b.r1), c1: a.c1.max(b.c1) };
+        let rows = (a.c0, a.c1) == (b.c0, b.c1) && a.r0.max(b.r0) <= a.r1.min(b.r1) + 1;
+        let cols = (a.r0, a.r1) == (b.r0, b.r1) && a.c0.max(b.c0) <= a.c1.min(b.c1) + 1;
+        (rows || cols || inside(a, b) || inside(b, a)).then_some(whole)
+    };
+    let mut i = 0;
+    while i < list.len() {
+        match (i + 1..list.len()).find_map(|j| Some((j, join(list[i], list[j])?))) {
+            Some((j, whole)) => {
+                list.remove(j);
+                list[i] = whole;
+                i = 0;
+            }
+            None => i += 1,
+        }
+    }
+    list
 }
 
 impl Shift {
+    pub fn new(axis: Axis, insert: bool, index: u32, count: u32) -> Shift {
+        Shift { axis, insert, index, count, table: None, part: None, time: 0 }
+    }
+
+    pub fn of(part: Part) -> Shift {
+        Shift { part: Some(part), ..Shift::new(Axis::Row, true, 0, 0) }
+    }
+
     /// New `(first, last)` of an inclusive interval; `None` when all of it was deleted.
     fn interval(&self, first: u32, last: u32, max: u32) -> Option<(u32, u32)> {
         let (index, count) = (self.index, self.count);
@@ -44,9 +226,13 @@ impl Shift {
 
 pub fn shift_range(range: CellRange, log: &[Shift]) -> Option<CellRange> {
     log.iter().try_fold(range, |r, shift| match shift.axis {
+        _ if shift.part.is_some() => shift.part.and_then(|p| p.range(shift, r)),
         // A whole column has every row whatever is inserted, and a whole row every column.
         Axis::Row if r.r0 == 0 && r.r1 == MAX_ROWS - 1 => Some(r),
         Axis::Col if r.c0 == 0 && r.c1 == MAX_COLS - 1 => Some(r),
+        Axis::Row if shift.table.is_some_and(|t| (t.r0, t.r1) == (r.r0, r.r1) && t.c0 <= r.c0 && r.c1 <= t.c1) => {
+            Some(CellRange { r1: r.r1 + shift.count, ..r })
+        }
         Axis::Row => shift.interval(r.r0, r.r1, MAX_ROWS).map(|(r0, r1)| CellRange { r0, r1, ..r }),
         Axis::Col => shift.interval(r.c0, r.c1, MAX_COLS).map(|(c0, c1)| CellRange { c0, c1, ..r }),
     })
@@ -57,15 +243,25 @@ pub fn shift_cell(row: u32, col: u32, log: &[Shift]) -> Option<(u32, u32)> {
     shift_range(range, log).map(|r| (r.r0, r.c0))
 }
 
-/// `ref` and `sqref` values. `None` when nothing is left.
+/// Where the cells of a range are now. Some of them may have gone somewhere else.
+pub fn shift_cells(range: CellRange, log: &[Shift]) -> Vec<CellRange> {
+    if log.iter().all(|s| s.part.is_none()) {
+        return shift_range(range, log).into_iter().collect();
+    }
+    log.iter().fold(vec![range], |list, shift| match shift.part {
+        Some(part) => joined(list.into_iter().flat_map(|r| part.cells(shift, r)).collect()),
+        None => list.into_iter().filter_map(|r| shift_range(r, std::slice::from_ref(shift))).collect(),
+    })
+}
+
+/// `sqref` values. `None` when nothing is left.
 pub fn shift_sqref(text: &str, log: &[Shift]) -> Option<String> {
     let mut out: Vec<Cow<'_, str>> = Vec::new();
     for item in text.split_ascii_whitespace() {
         match a1::parse_range(item) {
-            Some(range) => match shift_range(range, log) {
-                Some(moved) if moved == range => out.push(item.into()),
-                Some(moved) => out.push(a1::format_range(moved).into()),
-                None => {}
+            Some(range) => match shift_cells(range, log)[..] {
+                [same] if same == range => out.push(item.into()),
+                ref moved => out.extend(moved.iter().map(|r| a1::format_range(*r).into())),
             },
             None => out.push(item.into()),
         }
@@ -147,9 +343,18 @@ impl Reference {
         CellRange { r0, c0, r1, c1 }
     }
 
+    /// What is in its place when only the sheet of a name was found.
+    pub fn nothing(&self) -> Corner {
+        Corner { col: None, row: None }
+    }
+
     fn shifted(&self, log: &[Shift]) -> Option<Reference> {
+        self.placed(shift_range(self.range(), log)?)
+    }
+
+    /// The same reference to other cells.
+    fn placed(&self, after: CellRange) -> Option<Reference> {
         let before = self.range();
-        let after = shift_range(before, log)?;
         if before == after {
             return Some(*self);
         }
@@ -416,6 +621,18 @@ pub fn translate(formula: &str, rows: i64, cols: i64) -> String {
     rewrite(formula, |_, r| Rewrite::To(None, Some(Reference { first: moved(r.first), last: r.last.map(moved) }))).unwrap_or_else(|| formula.to_string())
 }
 
+/// The formula of a calculated column, which is said from the first row of data, once the rows have
+/// moved: `before` and `after` are the rows of data, and `rewrite` what happens to a formula.
+pub fn move_calculated(formula: &str, before: (u32, u32), after: u32, log: &[Shift], rewrite: impl Fn(&str) -> Option<String>) -> String {
+    let rows: Vec<Shift> = log.iter().filter(|s| s.axis == Axis::Row).copied().collect();
+    // Seen from a row that is still there.
+    let Some((row, now)) = (before.0..=before.1).find_map(|r| Some((r, shift_cell(r, 0, &rows)?.0))) else {
+        return rewrite(formula).unwrap_or_else(|| formula.to_string());
+    };
+    let seen = translate(formula, i64::from(row) - i64::from(before.0), 0);
+    translate(&rewrite(&seen).unwrap_or(seen), i64::from(after) - i64::from(now), 0)
+}
+
 /// What happened to one sheet of the original workbook.
 #[derive(Debug, Clone, Default)]
 pub struct Fate {
@@ -435,6 +652,8 @@ impl Fate {
 #[derive(Debug, Clone, Default)]
 pub struct Fates {
     by_name: HashMap<String, Fate>,
+    /// The sheets where cells of others went, by id: the name now, and the log.
+    homes: HashMap<u32, (String, Vec<Shift>)>,
 }
 
 pub fn unquote(name: &str) -> Cow<'_, str> {
@@ -469,8 +688,87 @@ impl Fates {
         }
     }
 
+    /// A sheet to which cells of others may have gone.
+    pub fn home(&mut self, id: u32, name: &str, log: &[Shift]) {
+        self.homes.insert(id, (name.to_string(), log.to_vec()));
+    }
+
     pub fn is_empty(&self) -> bool {
         self.by_name.is_empty()
+    }
+
+    /// Where the cells of a sheet with this log went, in another sheet.
+    pub fn settled(&self, ranges: &[CellRange], log: &[Shift]) -> Vec<(u32, CellRange)> {
+        let mut out = Vec::new();
+        for (at, shift) in log.iter().enumerate() {
+            let Some(Part::Left(from, to, rows, cols)) = shift.part else { continue };
+            let Some((_, there)) = self.homes.get(&to) else { continue };
+            let after: Vec<Shift> = there.iter().filter(|s| s.time > shift.time).copied().collect();
+            for range in ranges.iter().flat_map(|r| shift_cells(*r, &log[..at])).filter_map(|r| common(r, from)) {
+                let range = by(range, rows, cols);
+                out.extend(shift_cells(range, &after).into_iter().map(|r| (to, r)));
+                out.extend(self.settled(&[range], &after));
+            }
+        }
+        out
+    }
+
+    /// A formula of a cell that went to the sheet `to` and its place there: what it had in its sheet
+    /// is now in another one.
+    pub fn taken(&self, formula: &str, from: &str, to: &str) -> String {
+        let named = rewrite(formula, |sheet, r| match sheet {
+            SheetPart::Own if r.first != r.nothing() => Rewrite::To(Some(sheet_prefix(from)), Some(*r)),
+            _ => Rewrite::Keep,
+        });
+        let formula = named.unwrap_or_else(|| formula.to_string());
+        let formula = self.rewrite(&formula, &[]).unwrap_or(formula);
+        let own = rewrite(&formula, |sheet, r| match sheet {
+            SheetPart::Named(name) if unquote(name).to_lowercase() == to.to_lowercase() && r.first != r.nothing() => Rewrite::To(Some(String::new()), Some(*r)),
+            _ => Rewrite::Keep,
+        });
+        own.unwrap_or(formula)
+    }
+
+    /// Where a cell is now, if it went to the sheet `to`.
+    fn landed(&self, cell: (u32, u32), log: &[Shift], to: u32) -> Option<(u32, u32)> {
+        let one = CellRange { r0: cell.0, c0: cell.1, r1: cell.0, c1: cell.1 };
+        self.settled(&[one], log).into_iter().find(|(sheet, _)| *sheet == to).map(|(_, r)| (r.r0, r.c0))
+    }
+
+    /// The formula of a format or validation of `old` cells, for the ones that are now in the sheet
+    /// `to`, of which the first is `new`.
+    pub fn taken_relative(&self, formula: &str, old: &[CellRange], new: (u32, u32), log: &[Shift], from: &str, to: (u32, &str)) -> Option<String> {
+        let base = old.first()?;
+        let mut cells = old.iter().flat_map(|r| (r.r0..=r.r1).flat_map(|row| (r.c0..=r.c1).map(move |col| (row, col)))).take(10_000);
+        let (seen, there) = cells.find_map(|cell| Some((cell, self.landed(cell, log, to.0)?)))?;
+        let step = |a: u32, b: u32| i64::from(b) - i64::from(a);
+        let formula = translate(formula, step(base.r0, seen.0), step(base.c0, seen.1));
+        Some(translate(&self.taken(&formula, from, to.1), step(there.0, new.0), step(there.1, new.1)))
+    }
+
+    /// What a reference is after a log, and the sheet it is in when it is another one.
+    fn follow(&self, reference: &Reference, log: &[Shift]) -> (Option<&str>, Option<Reference>) {
+        if !log.iter().any(|s| matches!(s.part, Some(Part::Left(..)))) {
+            return (None, reference.shifted(log));
+        }
+        let (mut now, mut sheet, mut log, mut at) = (*reference, None, log, 0);
+        while let Some(shift) = log.get(at) {
+            at += 1;
+            if let Some(Part::Left(from, to, rows, cols)) = shift.part {
+                if inside(now.range(), from) {
+                    let Some((name, there)) = self.homes.get(&to) else { return (sheet, None) };
+                    let Some(moved) = now.placed(by(now.range(), rows, cols)) else { return (sheet, None) };
+                    (now, sheet, log) = (moved, Some(name.as_str()), there);
+                    at = there.iter().position(|s| s.time > shift.time).unwrap_or(there.len());
+                    continue;
+                }
+            }
+            match now.shifted(std::slice::from_ref(shift)) {
+                Some(moved) => now = moved,
+                None => return (sheet, None),
+            }
+        }
+        (sheet, Some(now))
     }
 
     /// Whether cells moved or went away in some sheet, not only names.
@@ -490,17 +788,21 @@ impl Fates {
         }
         rewrite(formula, |sheet, reference| {
             let is_name = reference.first.col.is_none() && reference.first.row.is_none();
-            let shifted = |log: &[Shift]| if is_name { Some(*reference) } else { reference.shifted(log) };
+            let shifted = |log: &[Shift]| if is_name { (None, Some(*reference)) } else { self.follow(reference, log) };
             match sheet {
                 SheetPart::Own => match shifted(own) {
-                    Some(same) if same == *reference => Rewrite::Keep,
-                    target => Rewrite::To(None, target),
+                    (None, Some(same)) if same == *reference => Rewrite::Keep,
+                    (sheet, target) => Rewrite::To(sheet.map(sheet_prefix), target),
                 },
                 SheetPart::Named(name) => match self.get(name) {
                     None => Rewrite::Keep,
-                    Some(fate) if fate.deleted => Rewrite::To(Some("#REF!".to_string()), if is_name { None } else { Some(*reference) }),
+                    // Without the cells, as Excel does: it does not open a name with `#REF!$A$1:$B$2`.
+                    Some(fate) if fate.deleted => Rewrite::To(Some(String::new()), None),
                     Some(fate) => {
-                        let target = shifted(&fate.log);
+                        let (sheet, target) = shifted(&fate.log);
+                        if sheet.is_some() {
+                            return Rewrite::To(sheet.map(sheet_prefix), target);
+                        }
                         if fate.renamed.is_none() && target == Some(*reference) {
                             return Rewrite::Keep;
                         }
@@ -550,12 +852,138 @@ fn contains_ignore_case(text: &str, needle: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// What Excel does with references when cells are inserted, deleted and cut (asked to Excel).
+    #[test]
+    fn references_follow_some_cells() {
+        const REFS: [&str; 17] = ["A1:A5", "A3", "A1:A2", "A4:A6", "A3:A5", "A2:A3", "A1:B5", "A3:B5", "A10:B12", "A:A", "3:3", "A1:C5", "A8", "A3:A3", "B1:B9", "A4:B4", "A2:C3"];
+        let range = |text: &str| a1::parse_range(text).unwrap();
+        // The cells, whether they are inserted, and whether the rest goes along the column.
+        let band = |cells: &str, insert: bool, vertical: bool| {
+            let r = range(cells);
+            let shift = if vertical { Shift::new(Axis::Row, insert, r.r0, r.r1 - r.r0 + 1) } else { Shift::new(Axis::Col, insert, r.c0, r.c1 - r.c0 + 1) };
+            Shift { part: Some(if vertical { Part::Band(r.c0, r.c1) } else { Part::Band(r.r0, r.r1) }), ..shift }
+        };
+        let far = |cells: &str, to: &str| {
+            let (a, b) = (range(cells), range(to));
+            (a, b.r0 as i32 - a.r0 as i32, b.c0 as i32 - a.c0 as i32)
+        };
+        let cut = |cells: &str, to: &str| {
+            let (from, rows, cols) = far(cells, to);
+            Shift::of(Part::Moved(from, rows, cols))
+        };
+        let away = |cells: &str| {
+            let (from, rows, cols) = far(cells, "D20");
+            Shift::of(Part::Left(from, 2, rows, cols))
+        };
+        let cases = [
+            (band("A3", true, true), "A1:A5>A1:A6 A3>A4 A4:A6>A5:A7 A3:A5>A4:A6 A2:A3>A2:A4 A8>A9 A3:A3>A4:A4"),
+            (band("A3:A4", true, true), "A1:A5>A1:A7 A3>A5 A4:A6>A6:A8 A3:A5>A5:A7 A2:A3>A2:A5 A8>A10 A3:A3>A5:A5"),
+            (band("A3:B3", true, true), "A1:A5>A1:A6 A3>A4 A4:A6>A5:A7 A3:A5>A4:A6 A2:A3>A2:A4 A1:B5>A1:B6 A3:B5>A4:B6 A10:B12>A11:B13 A8>A9 A3:A3>A4:A4 B1:B9>B1:B10 A4:B4>A5:B5"),
+            (band("A3", false, true), "A1:A5>A1:A4 A3>#REF! A4:A6>A3:A5 A3:A5>A3:A4 A2:A3>A2:A2 A8>A7 A3:A3>#REF!"),
+            (band("A3:A5", false, true), "A1:A5>A1:A2 A3>#REF! A4:A6>A3:A3 A3:A5>#REF! A2:A3>A2:A2 A3:B5>B3:B5 A8>A5 A3:A3>#REF! A4:B4>B4:B4"),
+            (band("A3:B3", false, true), "A1:A5>A1:A4 A3>#REF! A4:A6>A3:A5 A3:A5>A3:A4 A2:A3>A2:A2 A1:B5>A1:B4 A3:B5>A3:B4 A10:B12>A9:B11 A8>A7 A3:A3>#REF! B1:B9>B1:B8 A4:B4>A3:B3"),
+            (band("A3", true, false), "A3>B3 A3:A3>B3:B3"),
+            (band("A1:A5", true, false), "A1:A5>B1:B5 A3>B3 A1:A2>B1:B2 A3:A5>B3:B5 A2:A3>B2:B3 A1:B5>B1:C5 A3:B5>B3:C5 A1:C5>B1:D5 A3:A3>B3:B3 A4:B4>B4:C4 A2:C3>B2:D3"),
+            (band("A3", false, false), "A3>#REF! A3:A5>A4:A5 A2:A3>A2:A2 A3:A3>#REF!"),
+            (band("A1:A5", false, false), "A1:A5>#REF! A3>#REF! A1:A2>#REF! A4:A6>A6:A6 A3:A5>#REF! A2:A3>#REF! A1:B5>A1:A5 A3:B5>A3:A5 A1:C5>A1:B5 A3:A3>#REF! A4:B4>A4:A4 A2:C3>A2:B3"),
+            (cut("A3", "D20"), "A3>D20 A3:A3>D20:D20"),
+            (cut("A5", "A7"), "A1:A5>A1:A7 A3:A5>A3:A7"),
+            (cut("A5", "B5"), ""),
+            (cut("A1:A5", "D20"), "A1:A5>D20:D24 A3>D22 A1:A2>D20:D21 A3:A5>D22:D24 A2:A3>D21:D22 A3:A3>D22:D22"),
+            (cut("A3:A5", "A8"), "A1:A5>A1:A10 A3>A8 A3:A5>A8:A10 A2:A3>A2:A8 A8>#REF! A3:A3>A8:A8"),
+            (cut("A3:A5", "A4"), "A1:A5>A1:A6 A3>A4 A4:A6>A5:A6 A3:A5>A4:A6 A2:A3>A2:A4 A3:A3>A4:A4"),
+            (cut("D1", "A3"), "A3>#REF! A3:A3>#REF!"),
+            (cut("D1:D2", "A4"), ""),
+            (cut("D1:D5", "A1"), "A1:A5>#REF! A3>#REF! A1:A2>#REF! A4:A6>A6:A6 A3:A5>#REF! A2:A3>#REF! A3:A3>#REF!"),
+            (cut("A1:A2", "A5"), "A1:A5>A3:A6 A1:A2>A5:A6 A3:A5>A3:A4"),
+            (cut("A5", "A2"), "A1:A5>A1:A4"),
+            (cut("A1", "A3"), "A1:A5>A2:A5 A3>#REF! A3:A3>#REF!"),
+            (away("A3"), "A3>Otra!D20 A3:A5>A4:A5 A2:A3>A2:A2 A3:A3>Otra!D20:D20"),
+            (away("A1:A5"), "A1:A5>Otra!D20:D24 A3>Otra!D22 A1:A2>Otra!D20:D21 A4:A6>A6:A6 A3:A5>Otra!D22:D24 A2:A3>Otra!D21:D22 A1:B5>B1:B5 A3:B5>B3:B5 A1:C5>B1:C5 A3:A3>Otra!D22:D22 A4:B4>B4:B4 A2:C3>B2:C3"),
+            (away("A1:B5"), "A1:A5>Otra!D20:D24 A3>Otra!D22 A1:A2>Otra!D20:D21 A4:A6>A6:A6 A3:A5>Otra!D22:D24 A2:A3>Otra!D21:D22 A1:B5>Otra!D20:E24 A3:B5>Otra!D22:E24 A1:C5>C1:C5 A3:A3>Otra!D22:D22 B1:B9>B6:B9 A4:B4>Otra!D23:E23 A2:C3>C2:C3"),
+        ];
+        let mut fates = Fates::default();
+        fates.home(2, "Otra", &[]);
+        for (shift, want) in cases {
+            for reference in REFS {
+                let expected = want.split(' ').find_map(|w| w.strip_prefix(reference)?.strip_prefix('>')).unwrap_or(reference);
+                let got = fates.rewrite(reference, &[shift]).unwrap_or_else(|| reference.to_string());
+                assert_eq!(got, expected, "{reference} {shift:?}");
+            }
+        }
+        // Conditional formats and validations, which can be in pieces.
+        for (shift, before, want) in [
+            (band("A3", true, false), "A1:A5", "A1:A2 A4:A5 B3"),
+            (band("A3:A4", true, true), "A2:A4", "A2:A6"),
+            (band("A3", false, false), "A2:A4", "A2:A4"),
+            (cut("A3", "D20"), "A1:A5", "A1:A2 A4:A5 D20"),
+            (cut("A5", "A7"), "A1:A5", "A1:A4 A7"),
+            (cut("A3:A5", "A4"), "A1:A5", "A1:A2 A4:A6"),
+            (cut("D1", "A3"), "A1:A5", "A1:A5"),
+            (cut("D1:D2", "A4"), "A2:A4", "A2:A3"),
+            (cut("A1:A2", "A5"), "A1:A5", "A3:A6"),
+            (cut("A1:A2", "A5"), "A2:A4", "A3:A4 A6"),
+            (cut("A5", "A2"), "A1:A5", "A1:A4"),
+            (away("A3"), "A1:A5", "A1:A2 A4:A5"),
+        ] {
+            assert_eq!(shift_sqref(before, &[shift]).as_deref(), Some(want), "{before} {shift:?}");
+        }
+        assert_eq!(shift_sqref("A1:A5", &[away("A1:A5")]), None);
+    }
+
+    /// The same with what Excel did, written by `excelqa/moves.py` of the QA tools, in `SHEETLIGHT_MOVES`.
+    /// In 2 of each 1,000, when half of a side is cut and lands on the same range, Excel gives something else.
+    #[test]
+    fn references_follow_random_moves() {
+        let Some(path) = std::env::var_os("SHEETLIGHT_MOVES") else { return };
+        let range = |text: &str| a1::parse_range(text).unwrap();
+        let mut fates = Fates::default();
+        fates.home(2, "Otra", &[]);
+        let (mut done, mut wrong) = (0, Vec::new());
+        for line in std::fs::read_to_string(path).unwrap().lines().filter(|l| !l.starts_with('#')) {
+            let (op, refs) = line.split_once(" | ").unwrap();
+            let [kind, cells, to] = op.split(' ').collect::<Vec<_>>()[..] else { panic!("{op}") };
+            let r = range(cells);
+            let shift = if let "ins" | "del" = kind {
+                let (axis, index, count, part) = if to == "v" { (Axis::Row, r.r0, r.r1 - r.r0 + 1, Part::Band(r.c0, r.c1)) } else { (Axis::Col, r.c0, r.c1 - r.c0 + 1, Part::Band(r.r0, r.r1)) };
+                Shift { part: Some(part), ..Shift::new(axis, kind == "ins", index, count) }
+            } else {
+                let to = range(to);
+                let (rows, cols) = (to.r0 as i32 - r.r0 as i32, to.c0 as i32 - r.c0 as i32);
+                Shift::of(if kind == "cut" { Part::Moved(r, rows, cols) } else { Part::Left(r, 2, rows, cols) })
+            };
+            for pair in refs.split(' ') {
+                let (before, want) = pair.split_once('>').unwrap();
+                let got = fates.rewrite(before, &[shift]).unwrap_or_else(|| before.to_string());
+                done += 1;
+                if got != want {
+                    wrong.push(format!("{op}: {before} {got}, Excel {want}"));
+                }
+            }
+        }
+        assert!(wrong.len() * 300 < done, "{} of {done}\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// Cells that went to another sheet go on with what happens there afterwards.
+    #[test]
+    fn references_follow_cells_through_sheets() {
+        let gone = CellRange { r0: 2, c0: 0, r1: 2, c1: 0 };
+        let log = [Shift { time: 2, ..Shift::of(Part::Left(gone, 2, 0, 1)) }, Shift { time: 4, ..Shift::new(Axis::Row, true, 0, 5) }];
+        let there = [Shift { time: 1, ..Shift::new(Axis::Row, true, 0, 9) }, Shift { time: 2, ..Shift::of(Part::Covered(gone)) }, Shift { time: 3, ..Shift::new(Axis::Row, true, 0, 1) }];
+        let mut fates = Fates::default();
+        assert_eq!(shift_sqref("A1:A5", &log[..1]).as_deref(), Some("A1:A2 A4:A5"));
+        fates.insert("Datos", Fate { log: log.to_vec(), ..Fate::default() });
+        fates.home(2, "Otra hoja", &there);
+        assert_eq!(fates.rewrite("Datos!$A$3+Datos!A4", &[]).as_deref(), Some("'Otra hoja'!$B$4+Datos!A9"));
+        assert_eq!(fates.settled(&[CellRange { r0: 0, r1: 4, ..gone }], &log), [(2, CellRange { r0: 3, c0: 1, r1: 3, c1: 1 })]);
+    }
+
     fn rows(insert: bool, index: u32, count: u32) -> Vec<Shift> {
-        vec![Shift { axis: Axis::Row, insert, index, count }]
+        vec![Shift::new(Axis::Row, insert, index, count)]
     }
 
     fn cols(insert: bool, index: u32, count: u32) -> Vec<Shift> {
-        vec![Shift { axis: Axis::Col, insert, index, count }]
+        vec![Shift::new(Axis::Col, insert, index, count)]
     }
 
     fn own(formula: &str, log: &[Shift]) -> String {
@@ -606,7 +1034,7 @@ mod tests {
         assert_eq!(run("SUM(Datos!A1:B2)+A1"), "SUM('Mis datos'!A2:B3)+A1");
         assert_eq!(run("'DATOS'!$A$1"), "'Mis datos'!$A$2");
         assert_eq!(run("'It''s'!B1+'It''s'!A1"), "'It''s'!A1+'It''s'!#REF!");
-        assert_eq!(run("Fuera!A1*2"), "#REF!A1*2");
+        assert_eq!(run("Fuera!A1*2"), "#REF!*2");
         assert_eq!(run("Datos!Local"), "'Mis datos'!Local");
         assert_eq!(run("SUM(Datos:Otra!A1)"), "SUM('Mis datos:Otra'!A1)");
         assert_eq!(run("Otra!A1"), "Otra!A1");

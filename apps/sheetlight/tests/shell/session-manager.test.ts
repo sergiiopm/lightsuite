@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { windowTitle } from "@/hooks/workbook-session";
 import { setup } from "./helpers";
 
@@ -124,24 +124,68 @@ describe("SessionManager: dirty state, save and close", () => {
     expect(suggested).toBe("C:\\viejo.xlsx");
   });
 
-  it("warns when a multi-sheet workbook is saved as CSV", async () => {
-    const { manager, files, hooks } = await setup();
+  it("asks before a CSV that does not hold the workbook, which stays unsaved", async () => {
+    const { manager, files, engine, hooks } = await setup();
     const session = manager.active!;
-    await manager.apply(session, [{ type: "addSheet" }]);
+    await manager.apply(session, [{ type: "setCells", sheet: session.activeSheet, cells: [{ row: 0, col: 0, input: "=1+1" }] }]);
+    engine.answer = (path, options) => {
+      const asked = options.format === "csv" && !options.agreed?.includes("losses");
+      return options.format === "csv" ? { path, format: "csv", lost: ["formulas", "sheets"], question: asked ? "losses" : null, attached: false } : null;
+    };
     files.savePath = "C:\\out.csv";
-    await manager.saveAs(session);
-    expect(hooks.infos[0]).toContain("CSV solo guarda una hoja");
+
+    let saving = manager.saveAs(session);
+    await vi.waitFor(() => expect(manager.question.get()).not.toBeNull());
+    expect(manager.question.get()!.text).toContain("fórmulas");
+    manager.question.get()!.answer(null);
+    expect(await saving).toBe(false);
+
+    saving = manager.saveAs(session);
+    await vi.waitFor(() => expect(manager.question.get()).not.toBeNull());
+    manager.question.get()!.answer("go");
+    expect(await saving).toBe(true);
+    expect(manager.question.get()).toBeNull();
+    expect(session.info.dirty).toBe(true);
+    expect(session.info.path).toBeNull();
+    expect(hooks.infos[0]).toContain("out.csv");
+
+    // The other button goes to an Excel workbook.
+    saving = manager.saveAs(session);
+    await vi.waitFor(() => expect(manager.question.get()).not.toBeNull());
+    files.savePath = "C:\\out.xlsx";
+    manager.question.get()!.answer("excel");
+    expect(await saving).toBe(true);
+    expect(engine.saved.at(-1)).toEqual({ path: "C:\\out.xlsx", format: "xlsx" });
+    expect(session.info.dirty).toBe(false);
+  });
+
+  it("asks before overwriting a file that another program changed", async () => {
+    const { manager, files, engine } = await setup();
+    engine.files.set("C:\\a.csv", "1");
+    const session = (await manager.openPath("C:\\a.csv"))!;
+    engine.answer = (path, options) =>
+      path === "C:\\a.csv" && !options.agreed?.includes("changed") ? { path, format: options.format, lost: [], question: "changed", attached: false } : null;
+    let saving = manager.save(session);
+    await vi.waitFor(() => expect(manager.question.get()).not.toBeNull());
+    files.savePath = "C:\\b.csv";
+    manager.question.get()!.answer("apart");
+    expect(await saving).toBe(true);
+    expect(session.info.path).toBe("C:\\b.csv");
+
+    saving = manager.save(session);
+    expect(await saving).toBe(true);
+    expect(manager.question.get()).toBeNull();
   });
 
   it("asks before closing a dirty tab and honours the answer", async () => {
     const { manager, files } = await setup();
     const session = manager.active!;
     await manager.apply(session, [{ type: "setCells", sheet: session.activeSheet, cells: [{ row: 0, col: 0, input: "1" }] }]);
-    manager.requestClose(session.id);
+    await manager.requestClose(session.id);
     expect(manager.pending.get()).toEqual({ sessionId: session.id, closeWindow: false });
     await manager.confirmPending("cancel");
     expect(manager.sessions).toContain(session);
-    manager.requestClose(session.id);
+    await manager.requestClose(session.id);
     files.savePath = "C:\\x.xlsx";
     await manager.confirmPending("save");
     expect(manager.sessions).not.toContain(session);
@@ -190,9 +234,39 @@ describe("SessionManager: dirty state, save and close", () => {
     files.savePath = "C:\\x.xlsx";
     await manager.save(session);
     type();
-    manager.requestClose(session.id);
-    await new Promise((resolve) => setTimeout(resolve));
+    await manager.requestClose(session.id);
     expect(manager.pending.get()).toEqual({ sessionId: session.id, closeWindow: false });
+  });
+
+  it("offers what a previous run left unsaved, and opens it unsaved", async () => {
+    const { manager, engine } = await setup();
+    const left = [{ key: "a", path: "C:\\ventas.csv", savedAt: 0 }, { key: "b", path: null, savedAt: 0 }];
+    const discarded: string[] = [];
+    engine.recoveries = async () => left;
+    engine.discardRecovery = async (key?: string) => void discarded.push(key!);
+    engine.openRecovery = async () => ({ ...(await engine.newDocument()), dirty: true });
+    const answer = async (choice: string | null) => {
+      const done = manager.recover();
+      await vi.waitFor(() => expect(manager.question.get()).not.toBeNull());
+      expect(manager.question.get()!.text).toContain("ventas.csv");
+      manager.question.get()!.answer(choice);
+      await done;
+    };
+    await answer(null);
+    expect([manager.sessions.length, discarded]).toEqual([1, []]);
+    await answer("recover");
+    expect(manager.sessions.map((s) => s.info.dirty)).toEqual([true, true]);
+    await answer("discard");
+    expect(discarded).toEqual(["a", "b"]);
+  });
+
+  it("says when what is typed may not give the result of Excel", async () => {
+    const { manager, hooks, engine } = await setup();
+    const session = manager.active!;
+    const apply = engine.apply.bind(engine);
+    engine.apply = async (...args) => ({ ...(await apply(...args)), doubtful: ["COUNTIF"] });
+    await manager.applyEdit(session, [{ type: "setCells", sheet: session.activeSheet, cells: [{ row: 0, col: 0, input: "=COUNTIF(A1:A9,\"<>x\")" }] }]);
+    expect(hooks.infos.join()).toContain("COUNTIF");
   });
 
   it("closes the window directly when nothing is dirty", async () => {

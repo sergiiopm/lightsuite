@@ -10,6 +10,7 @@ use super::styles::{self, apply_patch, patch_to_paths};
 use super::units::{px_to_ic_col, px_to_ic_row, DEFAULT_COL_PX, DEFAULT_ROW_PX};
 use super::{area, full_cols, full_rows, ic_col, ic_row, norm, WorkbookBackend};
 use crate::engine::types::*;
+use crate::engine::visible::only_visible;
 use crate::xlsx_package::patch::Shift;
 
 pub(crate) fn invalid(message: &str) -> EngineError {
@@ -31,7 +32,18 @@ pub(crate) fn runs(indices: &[u32]) -> Vec<(u32, u32)> {
     out
 }
 
+fn grow(bounds: &mut Option<CellRange>, cell: &CellInput) {
+    let r = bounds.unwrap_or(CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col });
+    *bounds = Some(CellRange { r0: r.r0.min(cell.row), c0: r.c0.min(cell.col), r1: r.r1.max(cell.row), c1: r.c1.max(cell.col) });
+}
+
 impl WorkbookBackend {
+    /// An operation on the rows that a filter leaves in sight.
+    pub(crate) fn apply_visible(&mut self, op: &EngineOp, b: &mut Batch) -> EngineResult<()> {
+        let Some(ops) = only_visible(op, |sheet| self.filtered(sheet))? else { return self.apply_op(op, b) };
+        ops.iter().try_for_each(|op| self.apply_op(op, b))
+    }
+
     pub(crate) fn apply_op(&mut self, op: &EngineOp, b: &mut Batch) -> EngineResult<()> {
         match op {
             EngineOp::SetCells { sheet, cells } => self.op_set_cells(b, *sheet, cells),
@@ -90,6 +102,10 @@ impl WorkbookBackend {
     /// Whether IronCalc would read `text` as something other than plain text
     /// (number, date, percent, currency, boolean, error, formula).
     pub(crate) fn text_needs_quote(&self, text: &str) -> bool {
+        // No number or date is that long, and the engine reads some texts as formulas.
+        if text.len() > 8192 {
+            return true;
+        }
         let trimmed = text.trim_start();
         let Some(first) = trimmed.chars().next() else { return false };
         let suspicious = first.is_ascii_digit()
@@ -162,12 +178,18 @@ impl WorkbookBackend {
         let mut value = self.ic_input(input);
         let is_formula = value.starts_with('=');
         if is_formula {
+            crate::xlsx_package::limits::check_typed(&value)?;
             let sheet = self.sheet_id_at(sheet_index).unwrap_or(0);
             if let Some(new) = super::formulas::Constants::of(&self.model().workbook, sheet).put_in(&value) {
                 value = new;
             }
             if value.contains("[@") {
-                value = super::formulas::long_this_row(&value, self.table_at(sheet_index, row, col).as_deref());
+                value = super::formulas::long_this_row(&value, self.table_at(sheet, row, col).as_deref());
+            }
+            // The engine knows the tables only as they were in the file.
+            let (r, c) = ((row - 1) as u32, (col - 1) as u32);
+            if let Some(cells) = self.without_tables(&value, &self.meta.tables, sheet, r) {
+                self.set_named(sheet, r, c, std::mem::replace(&mut value, cells).into());
             }
         }
         self.ic(b, |um| um.set_user_input(sheet_index, row, col, &value))?;
@@ -184,13 +206,10 @@ impl WorkbookBackend {
     }
 
     /// The table a cell is in.
-    fn table_at(&self, sheet_index: u32, row: i32, col: i32) -> Option<String> {
-        let workbook = &self.model().workbook;
-        let sheet = &workbook.worksheets.get(sheet_index as usize)?.name;
-        let holds = |reference: &str| {
-            crate::xlsx_package::a1::parse_range(reference).is_some_and(|r| (r.r0..=r.r1).contains(&((row - 1) as u32)) && (r.c0..=r.c1).contains(&((col - 1) as u32)))
-        };
-        workbook.tables.values().find(|t| t.sheet_name == *sheet && holds(&t.reference)).map(|t| t.name.clone())
+    fn table_at(&self, sheet: SheetId, row: i32, col: i32) -> Option<String> {
+        let (row, col) = ((row - 1) as u32, (col - 1) as u32);
+        let holds = |r: &CellRange| (r.r0..=r.r1).contains(&row) && (r.c0..=r.c1).contains(&col);
+        self.meta.tables.iter().find(|t| t.sheet == sheet && holds(&t.range)).map(|t| t.name.clone())
     }
 
     /// Writes an IronCalc-ready input (already shifted / quoted).
@@ -272,17 +291,28 @@ impl WorkbookBackend {
                 return Err(invalid("La celda está fuera de la hoja."));
             }
             let (row, col) = (ic_row(cell.row), ic_col(cell.col));
+            if let Some(typed) = cell.typed.as_deref().filter(|t| !t.is_empty()) {
+                if self.model().get_style_for_cell(index, row, col).is_ok_and(|s| s.num_fmt == "@") {
+                    self.write_input(b, index, row, col, typed)?;
+                    grow(&mut bounds, cell);
+                    b.affected += 1;
+                    continue;
+                }
+            }
             self.write_input(b, index, row, col, &cell.input)?;
+            if cell.input.starts_with('=') {
+                for name in super::doubtful::functions(&cell.input) {
+                    if !b.doubtful.contains(&name) {
+                        b.doubtful.push(name);
+                    }
+                }
+            }
             if let Some(fmt) = &cell.num_fmt {
                 let one = CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col };
                 let fmt = styles::normalize_num_fmt(fmt);
                 self.ic(b, |um| um.update_range_style(&area(index, &one), "num_fmt", &fmt))?;
             }
-            let one = CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col };
-            bounds = Some(match bounds {
-                None => one,
-                Some(r) => CellRange { r0: r.r0.min(one.r0), c0: r.c0.min(one.c0), r1: r.r1.max(one.r1), c1: r.c1.max(one.c1) },
-            });
+            grow(&mut bounds, cell);
             b.affected += 1;
         }
         if let Some(range) = bounds {
@@ -539,6 +569,10 @@ impl WorkbookBackend {
         if range.r0 == range.r1 && range.c0 == range.c1 {
             return Ok(());
         }
+        // A file with more than that could not be opened again.
+        if u64::from(range.r1 - range.r0 + 1) * u64::from(range.c1 - range.c0 + 1) > crate::xlsx_package::limits::MAX_MERGED {
+            return Err(EngineError::new(EngineErrorCode::TooLarge, "El rango es demasiado grande para combinarlo."));
+        }
         // Like Excel, merging keeps only the first value (per row for "across").
         let groups: Vec<CellRange> = if mode == MergeMode::MergeAcross {
             (range.r0..=range.r1).map(|r| CellRange { r0: r, r1: r, ..range }).collect()
@@ -617,7 +651,14 @@ impl WorkbookBackend {
                 }
             }
         }
-        let shift = Shift { axis, insert, index, count };
+        let table = if insert && axis == Axis::Row { self.growing_table(sheet, index) } else { None };
+        let first_row = table.filter(|t| t.r0 == index).map(|t| {
+            let cells = self.worksheet(sheet).map(|ws| ws.sheet_data.cells_in_row(at)).unwrap_or_default();
+            let styles = cells.into_iter().map(|(c, cell)| ((c - 1) as u32, cell.get_style())).filter(|(c, _)| (t.c0..=t.c1).contains(c));
+            (t, styles.collect())
+        });
+        let shift = Shift { table, ..Shift::new(axis, insert, index, count) };
+        let (table_cells, tables, named) = self.plan_tables(sheet, shift)?;
         let moved = self.take_out(b, sheet, shift)?;
         let repair = self.plan_repair(sheet, shift)?;
         match (axis, insert) {
@@ -630,13 +671,24 @@ impl WorkbookBackend {
         b.repairs.push(repair);
         self.shift_names(b, sheet, shift)?;
         if insert {
-            self.inherit_format(b, sheet, axis, index, count)?;
+            self.inherit_format(b, sheet, axis, index, count, first_row.as_ref())?;
         }
         if let Some(moved) = moved {
             self.put_back(b, sheet, moved)?;
         }
-        self.shift_meta(sheet, axis, insert, index, count);
-        self.shift_chart_refs(b, sheet, axis, insert, index, count);
+        if let Some(repair) = table_cells {
+            self.repair(&repair, false)?;
+            b.repairs.push(repair);
+        }
+        self.shift_meta(sheet, shift);
+        self.meta.tables = tables;
+        for (id, formulas) in named {
+            self.extra_mut(id).named = formulas;
+        }
+        if insert && axis == Axis::Row {
+            self.fill_calculated(b, sheet, index, count)?;
+        }
+        self.shift_chart_refs(b, sheet, shift);
         let op = if insert { StructureOp::Insert } else { StructureOp::Delete };
         b.scope.structure.push((sheet, axis, op, index, count));
         b.data(sheet);
@@ -652,7 +704,8 @@ impl WorkbookBackend {
     }
 
     /// Moves comments, the autofilter and chart anchors with inserted/deleted rows or columns.
-    pub(crate) fn shift_meta(&mut self, sheet: SheetId, axis: Axis, insert: bool, index: u32, count: u32) {
+    pub(crate) fn shift_meta(&mut self, sheet: SheetId, whole: Shift) {
+        let Shift { axis, insert, index, count, .. } = whole;
         let shift = |pos: u32| -> Option<u32> {
             if pos < index {
                 Some(pos)
@@ -664,8 +717,13 @@ impl WorkbookBackend {
                 Some(pos - count)
             }
         };
+        self.meta.clock += 1;
+        let time = self.meta.clock;
         let extra = self.extra_mut(sheet);
-        extra.log.push(Shift { axis, insert, index, count });
+        extra.log.push(Shift { time, ..whole });
+        if let Some(csv) = extra.csv.as_mut() {
+            csv.shift(axis, insert, index, count);
+        }
         let comments = std::mem::take(&mut extra.comments);
         for ((row, col), text) in comments {
             let moved = if axis == Axis::Row { shift(row).map(|r| (r, col)) } else { shift(col).map(|c| (row, c)) };
@@ -760,11 +818,12 @@ impl WorkbookBackend {
 
     /// Rewrites chart series references (on every sheet) that point into rows or
     /// columns inserted/deleted on `sheet`; IronCalc only rewrites cell formulas.
-    fn shift_chart_refs(&mut self, b: &mut Batch, sheet: SheetId, axis: Axis, insert: bool, index: u32, count: u32) {
+    fn shift_chart_refs(&mut self, b: &mut Batch, sheet: SheetId, shift: Shift) {
+        let Shift { axis, insert, index, count, table, .. } = shift;
         let names: std::collections::HashMap<SheetId, String> =
             self.model().workbook.worksheets.iter().map(|ws| (ws.sheet_id, ws.name.clone())).collect();
         let Some(target) = names.get(&sheet) else { return };
-        let shift = crate::charts::RefShift { rows: axis == Axis::Row, insert, index, count };
+        let shift = crate::charts::RefShift { rows: axis == Axis::Row, insert, index, count, table: table.map(|t| (t.r0, t.r1)) };
         for (id, extra) in self.meta.sheets.iter_mut() {
             let Some(own) = names.get(id) else { continue };
             for chart in &mut extra.charts {
