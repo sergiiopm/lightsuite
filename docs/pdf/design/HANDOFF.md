@@ -109,6 +109,8 @@ to read.
 - **One field at the end of the line** adds steps by writing: "23-25" offers to keep them, take them out, remove or
   turn them; "5 mb" offers to reduce; "unir" offers files; "firmar", the places found. With nothing written it
   shows the few things that can be done.
+- **Join.** A tab, or a file, dropped on the document adds the step with its place, after the page under the pointer or at the end.
+  The document does not step back: a line shows where it goes in, and the sentence corrects it afterwards.
 - What a step loses is said in the step: "Se pierde la firma digital del Ayuntamiento".
 - **Sale** has the name, pages and weight of the file, or files, and saves a copy. After saving it can be repeated with other
   PDFs, and the recipe can be kept with a name ("Para la sede electrónica").
@@ -131,10 +133,20 @@ coordinator in `src/marks.js`.
 
 ## State
 
-Stage 2 done: `pagina.html`, `mesa.html`, `receta.html` and `index.html`, with their scripts. All the checks of `check.mjs`
-pass at 1440 and 820 px, light and dark. To be written in `src/index.html`: the recommendation (`#recomendacion`) and the
-cost of building each one (`#coste`), marked with `data-hueco`. Take that attribute off when the text is in, and the check
-"the gaps for the recommendation and the cost" of `check-index.mjs` with it.
+Stage 2 done and corrected: `pagina.html`, `mesa.html`, `receta.html` and `index.html`, with their scripts. All the checks of
+`check.mjs` pass at 1440 and 820 px, light and dark. The recommendation (Página) and the cost of building each one are written in
+`src/index.html`. What is left is for the owner to choose.
+
+What the correction left as rules:
+
+- **Dragging puts one clear sheet over the window** (`grab()` in `core.js`, `.hand`), which carries the cursor. No class on the page
+  may change an inherited property (`cursor`, `scrollbar-color`) or use `*`: with 54 sheets it cost 80 to 180 ms. Now it is under 1 ms.
+- **The frame of the document shows only when Tab gets to it** (`.tabbed`). After a drag, or Escape, the focus goes back to the document.
+- **What is shown together with a notice leaves room for it**, and a small table counts the tray of the signature in the size of its
+  sheets, as long as they stay at 160 px or more.
+- **The digital signature has three levels.** Filling a field respects it. Turning, highlighting, commenting and signing by hand keep
+  the signed bytes, so it covers the version before the change. Joining, removing, taking out, ordering and reducing lose it.
+  Saving proposes a copy in the last two, with a different question.
 
 What another page can take from `src/core.js`: `boot(page)` draws the window and calls the page object back (`bars`, `stage`,
 `init`, `arrive`, `all`, `leaves`, `goTo`, `key`, `do`). `d.pages` is replaced, never changed in place, because the headings
@@ -150,9 +162,6 @@ Differences with the brief of Página, to decide:
 
 To decide in Mesa and Receta:
 
-- **Highlights, comments and the drawn signature count as breaking a digital signature.** A real app could append them to the file
-  and keep it valid.
 - **Receta never writes over the original**, so saving a signed PDF asks nothing. The steps after taking pages out do not reach
   the file that was taken out.
-- **Joining in Receta is by writing, from the menu or by dropping a file.** Dragging a tab onto the document does nothing there.
 - **Not tested** with a pen, a touch screen or a real graphics card. The text of Mesa may look soft for an instant when coming closer.
