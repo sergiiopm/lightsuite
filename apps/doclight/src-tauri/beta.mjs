@@ -73,7 +73,7 @@ async function step(name, work, again = false) {
   const since = Date.now();
   try {
     const note = await work();
-    say(`ok    ${name} (${seconds(since)})${typeof note === "string" ? `. ${note}` : ""}`);
+    say(`ok    ${name} (${seconds(since)})${typeof note === "string" && !note.includes("\n") ? `. ${note}` : ""}`);
     return true;
   } catch (error) {
     const seen = (error.text ?? error.stack).split("\n").filter((line) => /FAIL|error|Error|panicked|✗|×/.test(line)).slice(0, 12);
