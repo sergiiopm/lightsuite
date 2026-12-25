@@ -28,8 +28,11 @@ export function rawInlineDom({ xml, label, text }: RawAttrs): DOMOutputSpec {
   const height = Number(attribute(xml, "extent", "cy"));
   const shape = attribute(xml, "shape", "style") ?? "";
   const points = (side: string) => Number(shape.match(new RegExp(`(?:^|;)\\s*${side}:([\\d.]+)pt`))?.[1]);
+  // In a line, Word also leaves the room that shadows and thick lines take.
+  const effect = (side: string) => emuCss(/<wp:inline\b/.test(xml) ? Math.max(0, Number(attribute(xml, "effectExtent", side))) : 0);
+  const margins = ["t", "r", "b", "l"].some((side) => parseFloat(effect(side)) > 0) ? `;margin:${effect("t")} ${effect("r")} 0 ${effect("l")};--dl-below:${effect("b")}` : "";
   const style = width > 0 && height > 0
-    ? `width:${emuCss(width)};height:${emuCss(height)}`
+    ? `width:${emuCss(width)};height:${emuCss(height)}${margins}`
     : points("width") > 0 && points("height") > 0 ? `width:${pt(points("width"))};height:${pt(points("height"))}` : "";
   return style
     ? ["span", { class: "dl-raw-inline dl-raw-object", title: label, "data-label": label, style }]

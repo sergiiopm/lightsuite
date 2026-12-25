@@ -75,7 +75,7 @@ const page: Harness = {
       })],
     });
     const { extensions, ...rest } = core.createDoclightEditorOptions(json, {
-      parts, author: () => "Ana", resolveMedia: (id) => harness.media[id] ?? null, resolveDrawing: (source) => harness.drawing?.(source) ?? null,
+      parts, author: () => "Ana", resolveMedia: (id) => harness.media[id] ?? null, resolveDrawing: (source, host) => harness.drawing?.(source, host) ?? null,
     });
     harness.editor = new Editor({ element, ...rest, extensions: [...extensions, pages] });
     harness.view = harness.editor.view;
