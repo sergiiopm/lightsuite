@@ -8,19 +8,19 @@ PC with the user's own Word.
 - Corpus of 46 files made by Word, with its generator, manifest and reference.
 - `roundtrip`, `editor`, `equations`, `layout`, `xmldiff`, `selftest`, `cleanup`,
   all through `tools/word-qa/qa.ps1`.
-- `editor` covers eight groups: basic edits, headers and notes, tables, objects,
-  comments, tracked changes, what the dialogs and mail merge write, and paste.
+- `editor` covers nine groups: basic edits, headers and notes, tables, objects,
+  comments, tracked changes, what the dialogs and mail merge write, paste, and the real
+  Windows app.
 
 ## Results
-In `tools/word-qa/FINDINGS.md`, with file, cause and owner. The first two entries
-matter most, because Word refuses the saved file.
+In `tools/word-qa/FINDINGS.md`. Of 18 findings only part of 9 is open. Paste is 9 of 16.
 
 ## Next steps
-1. After each fix, rerun its group with the files named in FINDINGS, for example
-   `editor 36 37 51 --edits object-copy merge`. A group with every file takes from
-   one to five minutes.
-2. Run the same through the app's own open and save, and click the real dialogs.
-3. Paste a selection instead of a whole document, once images arrive by another format.
+1. The full final pass, when the engine stops changing: `roundtrip`, `roundtrip --edited`,
+   every group of `editor` and `equations`. Pin a commit in a worktree, build the app there
+   (README, The real app), and update the summary of FINDINGS.
+2. In the app, more dialogs and paste with a clipboard of its own (`DOCLIGHT_OWN_CLIPBOARD`).
+3. Paste a selection instead of a whole document.
 
 ## Word processes
 Every Word QA starts is recorded in `.work/pids` while it lives, and in

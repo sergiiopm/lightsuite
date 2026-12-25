@@ -347,23 +347,29 @@ def examine(word: Word, path: str, style: str | int | None = None, update: bool 
 HTML_FORMAT = "HTML Format"
 
 
-def clipboard_html(word: Word, path: str) -> str:
-    """The HTML Word would put on the clipboard for the whole document.
+def clipboard(word: Word, path: str, folder: str) -> list[str]:
+    """Writes in `folder` the HTML and the RTF Word would put on the clipboard for the whole document.
 
     The document hands it over directly as a data object, so the user's
     clipboard is neither read nor written.
     """
     import pythoncom
     import win32clipboard
-    kind = win32clipboard.RegisterClipboardFormat(HTML_FORMAT)
     doc = word.open(path)
     try:
         source = doc._oleobj_.QueryInterface(pythoncom.IID_IDataObject)
-        medium = source.GetData((kind, None, pythoncom.DVASPECT_CONTENT, -1, pythoncom.TYMED_HGLOBAL))
-        data = medium.data.rstrip(b"\0")
+
+        def take(name: str) -> bytes:
+            kind = win32clipboard.RegisterClipboardFormat(name)
+            return source.GetData((kind, None, pythoncom.DVASPECT_CONTENT, -1, pythoncom.TYMED_HGLOBAL)).data.rstrip(b"\0")
+
+        html, rtf = take(HTML_FORMAT), take("Rich Text Format")
+        formats = [win32clipboard.GetClipboardFormatName(f[0]) if f[0] >= 0xC000 else str(f[0]) for f in source.EnumFormatEtc(pythoncom.DATADIR_GET)]
     finally:
         doc.Close(0)
-    return data[data.index(b"<html"):].decode("utf-8")
+    (Path(folder) / "clip.html").write_bytes(html[html.index(b"<html"):])
+    (Path(folder) / "clip.rtf").write_bytes(rtf)
+    return formats
 
 
-OPERATIONS = {f.__name__: f for f in (whoami, make_base, build, measure, snapshot, examine, resolve, clipboard_html)}
+OPERATIONS = {f.__name__: f for f in (whoami, make_base, build, measure, snapshot, examine, resolve, clipboard)}

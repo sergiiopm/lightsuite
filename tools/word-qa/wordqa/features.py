@@ -24,6 +24,8 @@ def without_page(entry: str) -> str:
 
 
 def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> list[str]:
+    # Only the real app lays out pages like Word, so only there the numbers of pages count.
+    paged, name = name.startswith("app-"), name.removeprefix("app-")
     expect, found = target.get("expect", {}), []
 
     def same(what: str, wanted, got) -> None:
@@ -43,7 +45,11 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
     if name == "toc":
         same("tables of contents", expect["tables"], len(seen["contents"]))
         for table in seen["contents"]:
-            ours, words = ([without_page(x) for x in table[k].split("\r") if clean(x)] for k in ("before", "after"))
+            ours, words = ([clean(x) if paged else without_page(x) for x in table[k].split("\r") if clean(x)] for k in ("before", "after"))
+            if paged and len(words) == 2 * len(ours):
+                # With changes tracked, Word leaves the old ones struck and cuts the new ones into pieces.
+                words = [without_page(x) for x in words[len(ours):]]
+                ours = [without_page(x) for x in ours]
             same("entries", len(words), len(ours))
             for wanted, got in list(zip(ours, words))[:4]:
                 same("entry", wanted, got)
@@ -105,7 +111,7 @@ def question(name: str, target: dict) -> dict:
     """What `examine` needs to know."""
     expect = target.get("expect", {})
     style = expect.get("style", {}).get("name") or expect.get("gone")
-    return {"style": style, "update": name in ("toc", "captions", "references"), "detail": name in ("paragraph-borders", "style-new")}
+    return {"style": style, "update": name.removeprefix("app-") in ("toc", "captions", "references"), "detail": name in ("paragraph-borders", "style-new")}
 
 
 # Mail merge -----------------------------------------------------------------------

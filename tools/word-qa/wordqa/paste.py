@@ -1,13 +1,15 @@
-"""`qa fixtures`: what Word puts on the clipboard for some corpus files, kept as HTML."""
+"""`qa fixtures`: what Word puts on the clipboard for some corpus files, kept as HTML, and as RTF when there are pictures."""
 
 from __future__ import annotations
 
+import gzip
 import re
+import tempfile
 from difflib import SequenceMatcher
 from pathlib import Path
 
 from .corpus import corpus_files
-from .paths import TOOL_DIR
+from .paths import TOOL_DIR, WORK_DIR
 from .worker import WordWorker
 
 FIXTURES = TOOL_DIR / "fixtures" / "paste"
@@ -18,6 +20,8 @@ def clean(html: str) -> str:
     """Word names its temporary folder, inside the user's profile, and signs changes."""
     html = re.sub(r'(mso-(?:prop|ins|del)-change:)"?[^";>]*"?(?=[ \n])', r'\1"QA"', html)
     html = re.sub(r"file:///[^\"'>\s]*?/msohtmlclip\d*/\d+/", "file:///C:/clip/", html)
+    # The moment and the number of the day it was taken, so that taking it again changes nothing.
+    html = re.sub(r"\b\d{8}T\d{4}\b", "20260115T0900", re.sub(r'(ObjectID="_)\d+', r"\g<1>1000000000", html))
     return html.replace("\r\n", "\n")
 
 
@@ -26,7 +30,17 @@ def run() -> int:
     with WordWorker() as word:
         names = [n for n in word.call("whoami") if len(n) > 2]
         for path in corpus_files(SOURCES):
-            html = clean(word.call("clipboard_html", path=str(path)))
+            with tempfile.TemporaryDirectory(dir=WORK_DIR) as folder:
+                word.call("clipboard", path=str(path), folder=folder)
+                html = clean((Path(folder) / "clip.html").read_text(encoding="utf-8"))
+                rtf = (Path(folder) / "clip.rtf").read_bytes()
+            kept = FIXTURES / f"{path.stem}.rtf.gz"
+            kept.unlink(missing_ok=True)
+            if re.search("<img[^>]*file:///", re.sub("<!--.*?-->", "", html, flags=re.S)):  # pictures only the RTF has inside
+                text = rtf.decode("latin-1").lower()
+                if re.search(r"[a-z]:[\\/]+users|appdata|\\(author|operator|company|manager)\b", text) or any(n.lower() in text for n in names):
+                    raise SystemExit(f"{path.stem}: a personal name or path is still inside the RTF")
+                kept.write_bytes(gzip.compress(rtf, mtime=0))
             if re.search(r"[A-Za-z]:[\\/]+Users|AppData", html) or any(n.lower() in html.lower() for n in names):
                 raise SystemExit(f"{path.stem}: a personal name or path is still inside")
             (FIXTURES / f"{path.stem}.html").write_text(html, encoding="utf-8", newline="\n")

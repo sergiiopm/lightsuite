@@ -101,7 +101,7 @@ def normalise(element, ignore: frozenset = frozenset()) -> Node:
         if not isinstance(child.tag, str) or child.tag in NOISE or (ignore and short(child.tag) in ignore):
             continue
         node = normalise(child, ignore)
-        if node.tag in (f"{{{W}}}rPr", f"{{{W}}}pPr") and not node.children:
+        if node.tag in (f"{{{W}}}rPr", f"{{{W}}}pPr", f"{{{W}}}trPr") and not node.children:
             continue
         if children and _join(children[-1], node):
             continue

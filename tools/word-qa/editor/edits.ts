@@ -21,9 +21,14 @@ export const places = (editor: Editor, wanted: (node: PmNode, parent: PmNode | n
   });
   return found;
 };
-/** Paragraphs of the body, outside tables, with some words. */
+const isEntry = (node: PmNode) => {
+  let found = false;
+  node.descendants((child) => { found ||= child.type.name === "field" && /^\s*(TOC|PAGEREF _Toc)/.test(String(child.attrs.instr)); });
+  return found;
+};
+/** Paragraphs of the body, outside tables and tables of contents, with some words. */
 export const paragraphs = (editor: Editor) =>
-  places(editor, (node, parent) => node.isTextblock && parent?.type.name === "doc" && /\p{L}{3,}.*\s.*\p{L}{3,}/u.test(node.textContent));
+  places(editor, (node, parent) => node.isTextblock && parent?.type.name === "doc" && /\p{L}{3,}.*\s.*\p{L}{3,}/u.test(node.textContent) && !isEntry(node));
 export const cursor = (editor: Editor, at: number) => editor.commands.setTextSelection(at);
 const did = (editor: Editor, command: Parameters<typeof core.run>[1], report: Record<string, unknown> = {}): Did =>
   (core.run(editor, command) ? report : null);

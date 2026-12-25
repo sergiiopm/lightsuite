@@ -1,7 +1,10 @@
 # Findings
 
 What Doclight loses or changes, judged by Word. Run on 25 December 2026 over the
-46 files of the corpus, with the engine and editor of commit 405590b, in a checkout where the engine was being changed. Kept by QA, which does not edit the engine or the editor.
+46 files of the corpus with commit 405590b, the last full pass. What was fixed later was run
+again on the files of each finding, with commits 6666b36 and 47f1b13 in a worktree of their
+own, and closed here. The summary is not updated until the next full pass. Kept by QA, which
+does not edit the engine or the editor.
 
 ## Summary
 
@@ -24,76 +27,60 @@ takes a file off. File 60, 300 pages, is only in the first two rows and in the b
 edits. `references` is 0 because of finding 16 alone in most files. Word also guesses the
 language of notes while it saves, which moves a file or two from run to run (23).
 
-## Word cannot open the file
+## Open
 
-1. **A chart or SmartArt copied and pasted, or merged into a single document.**
-   Files 36, 37, 51. Every copy of the drawing points to the same relation
-   (`r:id`, `r:dm`, `r:lo`, `r:qs`, `r:cs`), and Word does not accept two drawings
-   on one chart or diagram. Copying those parts, with all the parts below them,
-   fixes the file; new drawing ids or copying only the first part do not.
-   One file per record is fine. Owner **engine**, on saving a repeated relation.
-2. **A selection across two paragraphs deleted with changes tracked, when it cuts
-   a hyperlink with a field.** File 25, `track-join`. Fields inside `w:del` are
-   written with `w:instrText`; Word needs `w:delInstrText`, and changing only that
-   makes it open. `lint` now reports it. Owner **engine**.
+- **9, what is left. A section break drops the tracked deletion of a paragraph mark.** File 31,
+  `section-break`. The `w:rPr` of the mark is lost from its `w:pPr`. Enter is right.
+  Owner **editor** (`split`).
+- **9 too. Giving a paragraph a new style drops its pending format change.** File 33,
+  `style-new`. Word shows 7 changes before and 6 after. Owner **editor**.
 
-## Something is lost or wrong
+## Closed
 
-3. **A new section loses its page borders and line numbers.** File 20, with a
-   section break, "from here on" in page setup, and in every merged letter but the
-   last. Anything of `w:sectPr` outside our model is lost, note numbering too.
-   The new section needs the XML of the one it was cut from. Owner **engine and editor**.
-4. **Merged letters go on counting notes.** Files 23, 24, 25, 52. The second letter starts
-   at note 8, not 1. `mergeAll` says each letter counts from one, and it does for
-   pages and lists. It needs `w:footnotePr` and `w:endnotePr` with
-   `w:numRestart w:val="eachSect"`. Endnotes also print together at the end.
-   Owner **features (merge)** and **engine**, since the section model has no field for it.
-5. **A footnote with its own mark gets a number as well when merged.** File 23. The
-   copies are written with `w:footnoteRef` before the `*`. Owner **engine**.
-6. **Rejecting a tracked new row breaks a table with vertical merges.** File 13. The merged
-   cell stays one row too tall and the rows below shift. `removeRow` does not undo
-   what `addRow` did to the cell. Owner **editor** (`track/review.ts`).
-7. **Deleting a row across a vertical merge is not tracked.** File 13. It is deleted for good
-   and rejecting does not bring it back. Owner **editor**.
-8. **Accepting or rejecting everything leaves the changes in the properties of tables.** File 33.
-   `tblPrChange`, `tcPrChange`, `trPrChange` and `tblGridChange` stay, so Word still
-   shows them as pending, and rejecting does not restore the width. Owner **editor**.
-9. **Enter, a section break or a new style drops a pending format change.** File 33 loses
-   `w:pPrChange`, and 31 the tracked deletion of a paragraph mark. Owner **editor** (`split`).
-10. **Accepting a tracked join keeps the format of the first paragraph.** Word keeps
-    that of the second. Files 01, 05, 30, 31, 32, 33, 50. Owner **editor**.
-11. **Number of columns on a section with columns of different widths.** File 22. The old
-    `w:equalWidth="0"` and `w:col` stay, so Word keeps the old widths. Owner **engine**.
-12. **A table of contents outside a content control is not recognised.** Files 25, 51, 52. The
-    dialog adds a second one instead of updating it. `findToc` only looks for
-    `sdtBlock`. Owner **features and editor**.
-13. **The title of a new table of contents takes a number when Heading 1 has one.** File 10. The
-    title becomes "1. Contents", so every heading goes up by one and the entries
-    just written are wrong. `TOC Heading` needs `w:numId w:val="0"`. Owner **editor** (`styles/defaults.ts`).
-14. **The language is that of the theme, not of the text.** The 23 English files, made on a Spanish PC. Dates, "above" and merged amounts come out in
-    Spanish. `Normal` has `w:lang w:val="en-GB"` and wins. Owner **engine** (`Settings.language`).
-15. **"Update fields" changes locked fields.** File 26, a date with `w:fldLock`. Owner
-    **engine** to expose it and **features** to respect it.
-16. **"más arriba" where Word writes "más atrás"**, and "más adelante" for below. Owner **features** (`relative`).
-17. **Demoting an item of a list that only defines its first level.** Files 09 and 11. The editor shows the item without a number and Word goes on with
-    1), 2), 3). The level has to be added to the list. Owner **editor** (`changeListLevel`).
-18. **A reference to the number "1)" shows "1".** Word only drops a final dot. File 11.
-    Owner **features** (`numberAt`).
+Each was seen right in Word, in the files where it failed.
+
+| Finding | Files | Commit checked |
+|---|---|---|
+| 1. Copied or merged charts and SmartArt stopped Word from opening the file | 36, 37, 51 | 47f1b13 |
+| 2. A tracked deletion that cuts a field stopped Word from opening the file | 25 | 6666b36 |
+| 3. New sections lost page borders and line numbers | 20 | 6666b36 |
+| 4. Merged letters went on counting notes | 23, 24 | 6666b36 |
+| 5. A footnote with its own mark got a number too when merged | 23 | 6666b36 |
+| 6. Rejecting a tracked row broke vertical merges | 13 | 6666b36 |
+| 7. Deleting a row across a vertical merge was not tracked | 13 | 6666b36 |
+| 8. Accepting or rejecting left changes in table properties | 33 | 6666b36 |
+| 9. Enter dropped a pending format change | 31, 33 | 47f1b13 |
+| 10. An accepted join kept the wrong paragraph format | 01, 05, 30 to 33, 50 | 6666b36 |
+| 11. Columns of different widths stayed when their number changed | 22 | 47f1b13 |
+| 12. A table of contents without a content control was duplicated | 25, 51, 52 | 6666b36 |
+| 13. The title of a table of contents took a number | 10 | 6666b36 |
+| 14. The language was that of the theme | 10, by its references only | 47f1b13 |
+| 15. "Update fields" changed locked fields | 26 | 6666b36 |
+| 16. "más arriba" where Word writes "más atrás" | 27 | 47f1b13 |
+| 17. Demoting an item of a list with one level | 09, 11 | 47f1b13 |
+| 18. A reference to "1)" showed "1" | 11 | 6666b36 |
+
+After a tracked join inside a table of contents, 25, a small difference is left.
+In merged letters Word goes on counting captions, and so does Doclight.
 
 ## Paste from Word
 
-4 of 16 fixtures arrive whole. Owner **editor (html-import)**.
+9 of 16 fixtures arrive whole, as "merge" with 47f1b13 and as "source" with 6666b36. It was 4.
+Images, equations, notes, multilevel numbers and continued lists now arrive. A picture
+pasted alone is right in 46 of 46 files. Owner **editor (html-import)**.
 
-- Images are lost and their alternative text is pasted in their place, 17, 28, 51.
-  The HTML only has paths to temporary files, so the pictures have to come from
-  another clipboard format.
-- Equations disappear without notice, 34. Word puts them in the HTML as `m:oMath`,
-  inside `<!--[if gte msEquation 12]>`, which the editor could read.
-- Footnotes and endnotes become links `[1]` with the notes as paragraphs at the end, 23, 24.
-- Multilevel numbers lose their first levels, "1.1." becomes "1.", 10. A list that went on at VII starts at I, 11.
-- Tracked changes become underlined and struck text, 31.
-- Hidden text is dropped, 01. An italic that came from a style becomes direct, 03.
-- A bullet in the Symbol font and the tabs of a table of contents change, 40, 51.
+- The last list item of a paste loses its number or bullet, 10, 11.
+- A chart arrives as a picture, and a heading cell turns bold, 51.
+- Tracked changes arrive as if accepted, without the deleted text, 31. Not a fault if intended.
+- An italic that came from a style becomes direct, 03.
+- An extra Symbol character, 40, and a link mark on an image, 28. Both harmless.
+
+## The Windows app itself
+
+`editor --edits app` runs doclight.exe on a hidden desktop and opens, edits and saves with
+mouse and keyboard. Tried on 17 files, three of them with only some edits, with 47f1b13 or 6666b36, all right in the end:
+nothing, undo, type, cell, header, save as, bold, Enter, row below, page setup and table
+of contents. Without edits the saved parts have the same bytes. No fault of the app found.
 
 ## Minor, no visible effect in Word
 
@@ -122,11 +109,8 @@ equation disappears.
 
 ## Not covered
 
-- The dialogs are not clicked. Their functions run with the arguments the dialogs give.
-- Page numbers in a table of contents are only checked to be there. Where each
-  program breaks pages belongs to the layout tests.
+- The full pass with the current engine, and the app on the other 29 files.
+- In the app, dialogs other than page setup, table of contents and save as, and the real clipboard.
 - Tracking runs on ten files, those with revisions or something hard to track.
-- Paste uses the HTML Word offers for a whole document, not a selection, and no other
-  clipboard format. The user's clipboard is never touched.
+- Paste uses what Word offers for a whole document, not a selection. The user's clipboard is never touched.
 - Borders of pages, and everything else the dialogs do not offer.
-- The app's own open and save. The test uses the same editor and the same engine.
