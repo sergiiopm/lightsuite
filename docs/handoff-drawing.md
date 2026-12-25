@@ -37,7 +37,8 @@ Cambria, which the browser draws 2 % wider. What was found in Word and is easy t
   and a gradient counts as the middle of its two ends.
 - With `flipV` the whole room of the text turns. The margins are those of the shape also when the text is vertical.
 - From compatibility mode 15 the edge of a table is in line with the text; before, the text of its cells is.
-- Fields show what was last saved, so a page number in a box is the one that Word left.
+- A field comes as `<span data-field="PAGE \* roman">ii</span>`, with its instruction and the value that was last saved.
+  Whoever shows the drawing puts the live one, for each page. Only those of `LIVE` in `word/text.rs` have it.
 
 Both Word and PowerPoint mix a gradient of two colors at 0 and 100 % in linear light along a normal curve; any other
 mixes as numbers. `satMod` goes over 100 %, and only the color that comes out is limited.

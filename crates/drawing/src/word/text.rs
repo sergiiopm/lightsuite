@@ -57,6 +57,37 @@ struct Look {
 
 type Counts = HashMap<String, Vec<usize>>;
 
+/// A field that is open.
+struct Field {
+    instruction: String,
+    /// How its beginning looks, for a field without a result.
+    run: Run,
+    /// The first piece of its result. None while it is still its instruction.
+    result: Option<usize>,
+}
+
+/// The fields that whoever shows the drawing can bring up to date, in capitals.
+const LIVE: [&str; 27] = [
+    "PAGE", "NUMPAGES", "SECTIONPAGES", "SECTION", "DATE", "TIME", "STYLEREF", "FILENAME", "AUTHOR", "TITLE", "SUBJECT", "KEYWORDS", "COMMENTS", "LASTSAVEDBY",
+    "CREATEDATE", "SAVEDATE", "PRINTDATE", "DOCPROPERTY", "INFO", "NUMCHARS", "NUMWORDS", "REVNUM", "FILESIZE", "EDITTIME", "TEMPLATE", "USERNAME", "USERINITIALS",
+];
+
+/// Puts the result of a field, from the piece `from`, in one element that says its instruction.
+fn mark_field(instruction: &str, from: usize, run: &Run, out: &mut Vec<Piece>) {
+    let instruction = instruction.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = instruction.split(' ').next().unwrap_or_default().to_uppercase();
+    let result = out.get(from..).unwrap_or_default();
+    if !LIVE.contains(&name.as_str()) || result.iter().any(|p| p.whole.is_some()) {
+        return;
+    }
+    // One element cannot be cut by a tab.
+    let text = result.iter().map(|p| p.text.replace(['\t', '\n'], " ")).collect();
+    let mut one = Piece { run: result.first().map_or(run, |p| &p.run).clone(), text, link: String::new(), whole: None };
+    one.link = format!(" data-field=\"{}\"", escape_attr(&instruction));
+    out.truncate(from);
+    out.push(one);
+}
+
 impl Words<'_, '_, '_> {
     pub fn story(&self, s: Src, body: Id) -> String {
         self.blocks(s, body, &mut Counts::new(), 0, self.ground)
@@ -403,18 +434,26 @@ impl Words<'_, '_, '_> {
         Some(format!("<span class=\"b\" style=\"min-width:{}px;{}\">{}</span>", px(wide), run_css(&run), escape_text(&text)))
     }
 
-    /// `fields`: those that are open, and whether it is still their instructions.
-    fn runs(&self, s: Src, parent: Id, look: &Look, fields: &mut Vec<bool>, out: &mut Vec<Piece>) {
+    /// `fields`: those that are open.
+    fn runs(&self, s: Src, parent: Id, look: &Look, fields: &mut Vec<Field>, out: &mut Vec<Piece>) {
         let d = s.doc;
         for r in d.elements(parent) {
             match d.local(r) {
                 "r" => {}
-                "hyperlink" | "ins" | "smartTag" | "fldSimple" | "moveTo" | "dir" | "bdo" => {
+                "fldSimple" => {
+                    let from = out.len();
+                    self.runs(s, r, look, fields, out);
+                    if !fields.iter().any(|f| f.result.is_none()) {
+                        mark_field(&d.wattr(r, "instr").unwrap_or_default(), from, &look.para.run, out);
+                    }
+                    continue;
+                }
+                "hyperlink" | "ins" | "smartTag" | "moveTo" | "dir" | "bdo" => {
                     let from = out.len();
                     self.runs(s, r, look, fields, out);
                     let to = d.attr(r, Ns::R, "id").and_then(|id| self.canvas.host.link(s.part, &id, None));
                     if let Some(to) = to {
-                        out[from..].iter_mut().for_each(|p| p.link = format!(" data-link=\"{}\"", escape_attr(&to)));
+                        out[from..].iter_mut().for_each(|p| p.link.push_str(&format!(" data-link=\"{}\"", escape_attr(&to))));
                     }
                     continue;
                 }
@@ -441,14 +480,25 @@ impl Words<'_, '_, '_> {
                 let text = match d.local(e) {
                     "fldChar" => {
                         match d.wattr(e, "fldCharType").as_deref() {
-                            Some("begin") => fields.push(true),
+                            Some("begin") => fields.push(Field { instruction: String::new(), run: run.clone(), result: None }),
                             // From here it is what is seen.
-                            Some("separate") => fields.last_mut().into_iter().for_each(|f| *f = false),
-                            _ => drop(fields.pop()),
+                            Some("separate") => fields.last_mut().into_iter().for_each(|f| f.result = Some(out.len())),
+                            _ => {
+                                let done = fields.pop();
+                                if let Some(f) = done.filter(|_| !fields.iter().any(|f| f.result.is_none())) {
+                                    mark_field(&f.instruction, f.result.unwrap_or(out.len()), &f.run, out);
+                                }
+                            }
                         }
                         continue;
                     }
-                    _ if fields.contains(&true) => continue,
+                    "instrText" => {
+                        if let Some(f) = fields.last_mut().filter(|f| f.result.is_none()) {
+                            f.instruction.push_str(&d.text_of(e));
+                        }
+                        continue;
+                    }
+                    _ if fields.iter().any(|f| f.result.is_none()) => continue,
                     "t" => d.text_of(e).into_owned(),
                     "tab" | "ptab" => "\t".into(),
                     "br" | "cr" => "\n".into(),
