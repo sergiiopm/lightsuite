@@ -25,8 +25,8 @@ fn every_common_chart_is_drawn() {
     for (i, chart) in charts.iter().enumerate() {
         assert_eq!(chart.contains("class=\"chart\""), i != 7, "chart {}", i + 1);
     }
-    // The radar has a box in its place, and is counted.
-    assert!(charts[7].contains("x0"));
+    // The radar has a box in its place, which says its kind and has no words, and is counted.
+    assert!(charts[7].contains("<div class=\"x0\" data-lacks=\"radar\"></div>"));
     let deck = deck();
     assert_eq!([0, 1, 2].map(|i| deck.lacks(i).unwrap().objects), [0, 1, 0]);
 }

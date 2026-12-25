@@ -29,7 +29,8 @@ laid out by the browser. The page needs `drawing::STYLE`, a positioned element a
 
 - Ids begin with the prefix given to `Canvas::new`. Two drawings of one page need different ones.
 - `Lacks.fonts`: fonts with text that this PC does not have; a similar one is drawn.
-- `Lacks.objects`: kinds of the objects left as an empty box, one for each.
+- `Lacks.objects`: kinds of the objects left as an empty box, one for each, such as `radar`, `stock` or `diagram`. The box is
+  `<div class="x0" data-lacks="radar"></div>`, without words, because the page knows its language.
 
 ## Modules
 
