@@ -18,6 +18,7 @@ mod locale_in;
 mod ops;
 mod paste;
 mod queries;
+mod bulk;
 mod read;
 mod save;
 mod sheets;
@@ -117,6 +118,8 @@ pub struct WorkbookBackend {
     pub(crate) different_results: u32,
     /// Formulas of an `.xls` that became their last result.
     pub(crate) without_formula: u32,
+    /// Cells that are many to move one by one.
+    many: usize,
 }
 
 static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -213,6 +216,7 @@ impl WorkbookBackend {
             scratch: RefCell::new(scratch),
             different_results: 0,
             without_formula: 0,
+            many: bulk::MANY,
         }
     }
 

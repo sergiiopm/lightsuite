@@ -3,7 +3,7 @@
 use ironcalc_base::expressions::parser::Node;
 use ironcalc_base::types::{Cell, Link, Style};
 
-use super::display::{parse_canonical, Parsed};
+use super::display::{parse_canonical, Parsed, RawValue};
 use super::history::Batch;
 use super::queries::used_bounds;
 use super::styles::{self, apply_patch, patch_to_paths};
@@ -133,8 +133,32 @@ impl WorkbookBackend {
         }
     }
 
+    /// What to type in IronCalc to have a value again exactly as it is.
+    pub(crate) fn retype(&self, value: &RawValue<'_>) -> String {
+        match value {
+            RawValue::Empty => String::new(),
+            RawValue::Number(n) => plain_number(*n),
+            RawValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
+            RawValue::Error(e) => e.to_string(),
+            RawValue::Text(t) if t.is_empty() || t.starts_with('\'') || self.text_needs_quote(t) => format!("'{t}"),
+            RawValue::Text(t) => t.to_string(),
+        }
+    }
+
     /// Writes one cell (1-based) from a canonical input; rejects broken formulas.
     pub(crate) fn write_input(&mut self, b: &mut Batch, sheet_index: u32, row: i32, col: i32, input: &str) -> EngineResult<()> {
+        if !input.is_empty() && !input.starts_with('\'') {
+            let style = self.model().get_style_for_cell(sheet_index, row, col).map_err(super::ic_error)?;
+            if style.num_fmt == "@" {
+                // Everything typed in a cell with the format of texts is a text.
+                self.ic(b, |um| um.set_user_input(sheet_index, row, col, &format!("'{input}")))?;
+                let one = CellRange { r0: (row - 1) as u32, c0: (col - 1) as u32, r1: (row - 1) as u32, c1: (col - 1) as u32 };
+                return self.write_styles(b, sheet_index, one, |_, _, s| {
+                    s.quote_prefix = style.quote_prefix;
+                    Ok(())
+                }).map(|_| ());
+            }
+        }
         let mut value = self.ic_input(input);
         let is_formula = value.starts_with('=');
         if is_formula {
@@ -594,6 +618,7 @@ impl WorkbookBackend {
             }
         }
         let shift = Shift { axis, insert, index, count };
+        let moved = self.take_out(b, sheet, shift)?;
         let repair = self.plan_repair(sheet, shift)?;
         match (axis, insert) {
             (Axis::Row, true) => self.ic(b, |um| um.insert_rows(sheet_index, at, n))?,
@@ -606,6 +631,9 @@ impl WorkbookBackend {
         self.shift_names(b, sheet, shift)?;
         if insert {
             self.inherit_format(b, sheet, axis, index, count)?;
+        }
+        if let Some(moved) = moved {
+            self.put_back(b, sheet, moved)?;
         }
         self.shift_meta(sheet, axis, insert, index, count);
         self.shift_chart_refs(b, sheet, axis, insert, index, count);

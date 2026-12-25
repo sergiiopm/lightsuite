@@ -95,11 +95,10 @@ impl WorkbookBackend {
                 let style = model.get_style_for_cell(sheet_index, row, col).map_err(super::ic_error)?;
                 let cell = ws.cell(row, col);
                 let is_spill = matches!(cell.as_deref(), Some(ironcalc_base::types::Cell::SpillCell { .. }));
-                let text = if is_spill { String::new() } else { self.ic_input(&self.cell_input(sheet_index, ws, row, col)) };
-                let text = if text.starts_with('=') || cell.as_ref().is_some_and(|c| c.has_formula()) {
-                    model.get_localized_cell_content(sheet_index, row, col).unwrap_or_default()
-                } else {
-                    text
+                let text = match &cell {
+                    Some(c) if c.has_formula() => model.get_localized_cell_content(sheet_index, row, col).unwrap_or_default(),
+                    Some(c) if !is_spill => self.retype(&super::display::raw_value(c, &model.workbook.shared_strings)),
+                    _ => String::new(),
                 };
                 out.insert((row, col), CellData { text, style, link: ws.links.get(&(row, col)).cloned(), is_spill });
             }

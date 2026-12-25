@@ -203,7 +203,7 @@ impl WorkbookBackend {
                     Some(cell) => {
                         let raw = raw_value(&cell, &model.workbook.shared_strings);
                         let shown = display::display(&raw, &style.num_fmt).text.into_owned();
-                        let value_input = self.ic_input(&display::canonical_value_input(&raw, style.quote_prefix));
+                        let value_input = self.retype(&raw);
                         let input = if cell.has_formula() {
                             model.get_localized_cell_content(sheet_index, r, c).unwrap_or_default()
                         } else {

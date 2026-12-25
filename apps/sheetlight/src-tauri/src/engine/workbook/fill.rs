@@ -401,8 +401,7 @@ impl WorkbookBackend {
                                             .extend_to(index, ic_row(sr), ic_col(sc), ic_row(r), ic_col(c))
                                             .map_err(super::ic_error)?
                                     } else {
-                                        let input = self.cell_input(index, ws, ic_row(sr), ic_col(sc));
-                                        self.ic_input(&input)
+                                        cell.map_or_else(String::new, |c| self.retype(&super::display::raw_value(&c, &model.workbook.shared_strings)))
                                     }
                                 }
                             }

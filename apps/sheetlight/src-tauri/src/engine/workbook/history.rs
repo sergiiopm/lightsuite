@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use ironcalc_base::UserModel;
 
-use super::shift::Repair;
+pub(super) use super::shift::Repair;
 use super::{ic_error, Meta, WorkbookBackend};
 use crate::engine::backend::ApplyOutcome;
 use crate::engine::types::*;
@@ -30,9 +30,37 @@ pub(crate) struct Scope {
     pub charts: BTreeSet<SheetId>,
 }
 
+/// What was done to a model that is no longer the one in use, because another took its place.
+pub(crate) struct Segment {
+    pub iron: u32,
+    pub repairs: Vec<Repair>,
+    /// The one in use before or after, whichever is not in use now.
+    pub other: Box<UserModel<'static>>,
+}
+
+impl std::fmt::Debug for Segment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Segment").field("iron", &self.iron).finish_non_exhaustive()
+    }
+}
+
+/// Cells in the models kept to undo, above which the oldest steps are forgotten.
+const MAX_KEPT_CELLS: usize = 12_000_000;
+
+fn cells_of(um: &UserModel<'_>) -> usize {
+    // By rows: counting the cells would take longer than the operation.
+    um.get_model().workbook.worksheets.iter().map(|ws| {
+        let rows = ws.sheet_data.rows();
+        let step = (rows.len() / 100).max(1);
+        rows.iter().step_by(step).map(|r| ws.sheet_data.columns_in_row(*r).len()).sum::<usize>() * step
+    }).sum()
+}
+
 /// Mutable state of the batch being applied.
 #[derive(Debug, Default)]
 pub(crate) struct Batch {
+    /// What came before the model in use, in order.
+    pub done: Vec<Segment>,
     pub iron: u32,
     pub scope: Scope,
     pub selection: Option<SelectionHint>,
@@ -47,6 +75,10 @@ pub(crate) struct Batch {
 }
 
 impl Batch {
+    pub fn changed(&self) -> bool {
+        self.iron > 0 || !self.done.is_empty()
+    }
+
     pub fn cells(&mut self, sheet: SheetId, range: CellRange) {
         self.scope.cells.entry(sheet).or_default().push(range);
         self.recalc = true;
@@ -71,6 +103,9 @@ impl Batch {
 
 #[derive(Debug)]
 pub(crate) struct Step {
+    done: Vec<Segment>,
+    /// Cells in the models of `done`.
+    cells: usize,
     iron: u32,
     meta_before: Meta,
     meta_after: Meta,
@@ -137,16 +172,17 @@ impl WorkbookBackend {
             }
         }
         if let Some(error) = failure {
-            for _ in 0..batch.iron {
-                let _ = self.um.undo();
-            }
-            for repair in batch.repairs.iter().rev() {
-                let _ = self.repair(repair, true);
+            let changed = batch.changed();
+            loop {
+                let _ = self.replay_iron(batch.iron, &batch.repairs, true);
+                let Some(Segment { iron, repairs, mut other }) = batch.done.pop() else { break };
+                self.exchange(&mut other);
+                (batch.iron, batch.repairs) = (iron, repairs);
             }
             let _ = self.um.flush_send_queue();
             self.meta = meta_before;
             self.um.resume_evaluation();
-            if batch.iron > 0 {
+            if changed {
                 self.um.evaluate();
                 // IronCalc dropped its redo list when the batch started.
                 self.history.redo.clear();
@@ -155,7 +191,7 @@ impl WorkbookBackend {
             return Err(error);
         }
         self.um.resume_evaluation();
-        if batch.recalc && batch.iron > 0 {
+        if batch.recalc && batch.changed() {
             self.um.evaluate();
         }
         let active_after = batch.active.filter(|id| self.sheet_index(*id).is_ok()).unwrap_or(active_before);
@@ -163,8 +199,11 @@ impl WorkbookBackend {
         let active_after = <Self as crate::engine::backend::DocumentBackend>::active_sheet(self);
 
         let meta_changed = self.meta != meta_before;
-        if batch.iron > 0 || meta_changed {
+        if batch.changed() || meta_changed {
+            let done = std::mem::take(&mut batch.done);
             self.history.undo.push(Step {
+                cells: done.iter().map(|s| cells_of(&s.other)).sum(),
+                done,
                 iron: batch.iron,
                 meta_before,
                 meta_after: self.meta.clone(),
@@ -175,9 +214,8 @@ impl WorkbookBackend {
                 active_after,
                 repairs: std::mem::take(&mut batch.repairs),
             });
-            if self.history.undo.len() > MAX_STEPS {
-                // The IronCalc entries of the dropped step stay below ours and
-                // are never replayed.
+            // The IronCalc entries of the dropped steps stay below ours and are never replayed.
+            while self.history.undo.len() > MAX_STEPS || (self.history.undo.len() > 1 && self.history.undo.iter().map(|s| s.cells).sum::<usize>() > MAX_KEPT_CELLS) {
                 self.history.undo.remove(0);
                 self.history.dropped = true;
             }
@@ -197,10 +235,10 @@ impl WorkbookBackend {
     }
 
     pub(crate) fn undo_impl(&mut self) -> EngineResult<ApplyOutcome> {
-        let Some(step) = self.history.undo.pop() else {
+        let Some(mut step) = self.history.undo.pop() else {
             return Ok(ApplyOutcome::default());
         };
-        self.replay(&step, true)?;
+        self.replay(&mut step, true)?;
         let outcome = ApplyOutcome {
             selection: step.selection.clone(),
             created: Vec::new(),
@@ -212,10 +250,10 @@ impl WorkbookBackend {
     }
 
     pub(crate) fn redo_impl(&mut self) -> EngineResult<ApplyOutcome> {
-        let Some(step) = self.history.redo.pop() else {
+        let Some(mut step) = self.history.redo.pop() else {
             return Ok(ApplyOutcome::default());
         };
-        self.replay(&step, false)?;
+        self.replay(&mut step, false)?;
         let outcome = ApplyOutcome {
             selection: step.selection.clone(),
             created: Vec::new(),
@@ -226,23 +264,42 @@ impl WorkbookBackend {
         Ok(outcome)
     }
 
-    fn replay(&mut self, step: &Step, undo: bool) -> EngineResult<()> {
+    /// Undoes or redoes what was done to the model in use.
+    fn replay_iron(&mut self, iron: u32, repairs: &[Repair], undo: bool) -> EngineResult<()> {
+        for _ in 0..iron {
+            if undo { self.um.undo() } else { self.um.redo() }.map_err(ic_error)?;
+        }
+        if undo {
+            repairs.iter().rev().try_for_each(|r| self.repair(r, true))
+        } else {
+            repairs.iter().try_for_each(|r| self.repair(r, false))
+        }
+    }
+
+    fn replay(&mut self, step: &mut Step, undo: bool) -> EngineResult<()> {
         let _ = self.um.flush_send_queue();
         self.um.pause_evaluation();
-        let mut result = Ok(());
-        for _ in 0..step.iron {
-            let r = if undo { self.um.undo() } else { self.um.redo() };
-            if let Err(e) = r {
-                result = Err(ic_error(e));
-                break;
+        // The last thing done to the model that ends up in use.
+        let mut iron = step.iron;
+        let result = if undo {
+            let mut result = self.replay_iron(step.iron, &step.repairs, true);
+            for segment in step.done.iter_mut().rev() {
+                self.exchange(&mut segment.other);
+                iron = segment.iron;
+                result = result.and_then(|()| self.replay_iron(segment.iron, &segment.repairs, true));
             }
-        }
-        if result.is_ok() {
-            result = if undo { step.repairs.iter().rev().try_for_each(|r| self.repair(r, true)) } else { step.repairs.iter().try_for_each(|r| self.repair(r, false)) };
-        }
+            result
+        } else {
+            let mut result = Ok(());
+            for segment in &mut step.done {
+                result = result.and_then(|()| self.replay_iron(segment.iron, &segment.repairs, false));
+                self.exchange(&mut segment.other);
+            }
+            result.and_then(|()| self.replay_iron(step.iron, &step.repairs, false))
+        };
         let _ = self.um.flush_send_queue();
         self.um.resume_evaluation();
-        if step.iron > 0 && step.recalc {
+        if iron > 0 && step.recalc {
             self.um.evaluate();
         }
         self.meta = if undo { step.meta_before.clone() } else { step.meta_after.clone() };

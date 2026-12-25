@@ -230,6 +230,7 @@ pub fn color_attrs(color: &Color) -> Option<String> {
 }
 
 /// Splits an element into its start tag and its children.
+#[allow(clippy::type_complexity)]
 fn open<'t>(text: &'t str, elems: &[Elem<'t>]) -> Option<(String, String, Vec<(String, String)>)> {
     let root = xml::root(elems)?;
     let tag = text[root.start..root.open_end].trim_end_matches('>').trim_end_matches('/').trim_end().to_string();
@@ -360,8 +361,8 @@ mod tests {
     const STYLES: &str = r#"<styleSheet xmlns="x"><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font><font><u val="double"/><sz val="10.5"/><color theme="1"/><name val="Arial"/><family val="2"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border diagonalUp="1"><left style="hair"><color auto="1"/></left><right/><top/><bottom/><diagonal style="thin"/></border></borders><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="left" indent="3" textRotation="45"/><protection locked="0"/></xf></cellXfs></styleSheet>"#;
 
     fn file() -> Styles {
-        let mut styles = Styles::default();
-        styles.fonts = vec![Font { name: "Calibri".into(), sz: 11, ..Font::default() }, Font { name: "Arial".into(), sz: 11, u: true, color: Color::Theme(1, 0.0), scheme: ironcalc_base::types::FontScheme::None, ..Font::default() }];
+        let fonts = vec![Font { name: "Calibri".into(), sz: 11, ..Font::default() }, Font { name: "Arial".into(), sz: 11, u: true, color: Color::Theme(1, 0.0), scheme: ironcalc_base::types::FontScheme::None, ..Font::default() }];
+        let mut styles = Styles { fonts, ..Styles::default() };
         styles.borders = vec![Border { left: Some(BorderItem { style: BorderStyle::Thin, color: Color::None }), diagonal_up: true, ..Border::default() }];
         let second = ironcalc_base::types::CellXfs { font_id: 1, alignment: Some(Alignment { horizontal: HorizontalAlignment::Left, ..Alignment::default() }), ..styles.cell_xfs[0].clone() };
         styles.cell_xfs.push(second);

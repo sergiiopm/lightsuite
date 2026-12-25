@@ -320,6 +320,39 @@ fn xlsx_benches(filters: &[String]) -> Vec<Row> {
             peak_mb: mem::peak_mb(),
         });
     }
+    if filters.is_empty() || filters.iter().any(|f| f.starts_with("big_ops")) {
+        let whole = CellRange { r0: 0, c0: 0, r1: rows as u32, c1: 19 };
+        let ops: [(&'static str, EngineOp); 5] = [
+            ("big_ops: insert row", EngineOp::InsertRows { sheet, index: 1, count: 1 }),
+            ("big_ops: delete column", EngineOp::DeleteCols { sheet, index: 18, count: 1 }),
+            ("big_ops: sort", EngineOp::Sort { sheet, range: whole, keys: vec![SortKey { col: 7, ascending: true }], has_header: true }),
+            ("big_ops: bold column", EngineOp::SetStyle { sheet, ranges: vec![CellRange { c1: 0, ..whole }], patch: StylePatch { bold: Some(true), ..StylePatch::default() } }),
+            ("big_ops: clear column", EngineOp::Clear { sheet, ranges: vec![CellRange { c0: 9, c1: 9, ..whole }], what: ClearWhat::Contents }),
+        ];
+        for (name, op) in ops {
+            if !selected(name, filters) {
+                continue;
+            }
+            let (mut done, mut undone) = (Vec::new(), Vec::new());
+            for _ in 0..runs() {
+                let t = Instant::now();
+                actor.apply(doc, vec![op.clone()]).unwrap_or_else(|e| panic!("{name}: {e}"));
+                done.push(ms(t.elapsed()));
+                let t = Instant::now();
+                actor.undo(doc);
+                undone.push(ms(t.elapsed()));
+            }
+            out.push(Row {
+                name,
+                target: "info",
+                target_ms: None,
+                median_ms: median(done),
+                detail: format!("on {} cells; undo {:.0} ms", rows * 20, median(undone)),
+                peak_mb: mem::peak_mb(),
+            });
+        }
+        assert_eq!(value(&actor, doc, sheet, 1, 0), 1.0, "undone");
+    }
     if selected("save_xlsx", filters) {
         let target = out_path("big_100k_saved.xlsx");
         let mut times = Vec::new();
@@ -394,8 +427,8 @@ fn main() {
         eprintln!("running CSV benchmarks…");
         rows.extend(csv_benches(&filters));
     }
-    let xlsx_names = ["open_xlsx", "fetch_blocks_xlsx", "edit_big", "save_xlsx"];
-    if xlsx_names.iter().any(|n| selected(n, &filters)) {
+    let xlsx_names = ["open_xlsx", "fetch_blocks_xlsx", "edit_big", "big_ops", "save_xlsx"];
+    if xlsx_names.iter().any(|n| selected(n, &filters)) || filters.iter().any(|f| f.starts_with("big_ops")) {
         eprintln!("running xlsx benchmarks…");
         rows.extend(xlsx_benches(&filters));
     }

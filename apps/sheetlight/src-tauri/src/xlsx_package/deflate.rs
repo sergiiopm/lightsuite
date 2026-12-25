@@ -15,7 +15,8 @@ pub(super) fn zip_of(name: &str, data: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let pieces: Vec<&[u8]> = data.chunks(PIECE).collect();
-    let done: Vec<Mutex<Option<(Vec<u8>, crc32fast::Hasher)>>> = pieces.iter().map(|_| Mutex::new(None)).collect();
+    type Piece = (Vec<u8>, crc32fast::Hasher);
+    let done: Vec<Mutex<Option<Piece>>> = pieces.iter().map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_THREADS).min(pieces.len());
     std::thread::scope(|scope| {
