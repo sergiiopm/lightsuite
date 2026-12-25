@@ -13,6 +13,8 @@ cargo build --release --manifest-path ..\..\crates\pptx\Cargo.toml -j 6
 .venv\Scripts\python selftest.py             # prove that the checks notice damage
 .venv\Scripts\python decks.py [name]         # rebuild the decks with PowerPoint
 .venv\Scripts\python extra.py               # decks from installed templates, kept out of git
+.venv\Scripts\python fidelity.py score folder tag  # decks of others against PowerPoint, see its first lines
+.venv\Scripts\python foreign.py            # rebuild 12-foreign.pptx, without PowerPoint
 .venv\Scripts\python drawing.py slide.html   # DOM against canvas, as a ratio
 .venv\Scripts\python speed.py deck.pptx      # processor time, for an idle PC
 .venv\Scripts\python hidden.py fit.py make 90      # autofit of PowerPoint, see docs/slidelight/RISKS.md

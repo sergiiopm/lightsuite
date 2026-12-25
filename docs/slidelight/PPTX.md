@@ -115,7 +115,7 @@ Rules found by comparing pictures, worth keeping:
 - Titles and bodies take their defaults from the master alone. The presentation's
   `defaultTextStyle` only reaches text boxes, dates, footers and slide numbers.
 
-What the spike draws wrong or not at all: charts and metafiles (a box or nothing),
+`FIDELITY.md` has what came after, and what is still drawn wrong. What the spike drew wrong or not at all: charts and metafiles (a box or nothing),
 pattern fills and tiled textures, recolored pictures, picture overlays, shadows on
 text, warped text, right-to-left paragraphs, custom tabs, gradients with an
 off-centre focus, some crops that go beyond the picture, and turned text in SmartArt.

@@ -47,7 +47,8 @@ What phase 1 left short, and whose it is:
 - B: **done**, see `PICTURES.md`.
 - C: **done**, see `HANDOFF.md`. Left: copying whole slides between decks, folding sections, links on imported slides.
 - D: **done**, see `PRESENT.md`.
-- E: **in hand** in `feat/slidelight-fidelity`. Autofit of imported texts keeps the stored step until they change.
+- E: **done**, see `FIDELITY.md`. Left: right to left, less common charts, patterns, 3D. Autofit of imported texts keeps
+  the stored step until they change.
 
 A and E both touch what is drawn. A reads `data-id` and the places. It wrote three small things in files of E:
 `sites()` in `geometry.rs`, and in `render.rs` the count behind `data-nth` and the reading of `spAutoFit`.
