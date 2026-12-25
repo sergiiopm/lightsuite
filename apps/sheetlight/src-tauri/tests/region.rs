@@ -18,6 +18,9 @@ fn put(actor: &Actor, doc: DocumentId, sheet: SheetId, row: u32, input: &str, fo
     actor.apply(doc, vec![EngineOp::SetCells { sheet, cells }]).unwrap();
 }
 
+/// The process keeps its last four copies, so tests that copy at once could lose theirs.
+static COPYING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn every_open_workbook_follows_the_region() {
     let actor = Actor::start();
@@ -73,6 +76,7 @@ fn a_csv_and_its_filter_follow_the_region() {
 
 #[test]
 fn a_paste_says_how_many_formulas_it_could_not_bring() {
+    let _turn = COPYING.lock();
     let actor = Actor::start();
     let (one, two) = (actor.new_document(), actor.new_document());
     let (from, to) = (one.sheets[0].id, two.sheets[0].id);
@@ -90,6 +94,7 @@ fn a_paste_says_how_many_formulas_it_could_not_bring() {
 
 #[test]
 fn formulas_of_their_own_sheet_are_pasted_as_formulas() {
+    let _turn = COPYING.lock();
     let actor = Actor::start();
     let (one, two) = (actor.new_document(), actor.new_document());
     let (from, to, doc) = (one.sheets[0].id, two.sheets[0].id, one.doc);
