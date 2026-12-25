@@ -259,4 +259,42 @@ def snapshot(word: Word, path: str, pdf: str | None = None, xml: str | None = No
         return result
 
 
-OPERATIONS = {f.__name__: f for f in (whoami, make_base, build, measure, snapshot)}
+def resolve(word: Word, path: str, accept: bool | None, xml: str) -> int:
+    """Accept or reject every change, in memory, and write what is left as `xml`.
+
+    None leaves them. Compare only files written here: `snapshot` looks at the
+    headers, and Word creates the missing ones when asked for them.
+    """
+    with Markup(word, path) as doc:
+        count = doc.Revisions.Count
+        if accept:
+            doc.AcceptAllRevisions()
+        elif accept is False:
+            doc.RejectAllRevisions()
+        Path(xml).write_text(doc.WordOpenXML, encoding="utf-8")
+        return count
+
+
+HTML_FORMAT = "HTML Format"
+
+
+def clipboard_html(word: Word, path: str) -> str:
+    """The HTML Word would put on the clipboard for the whole document.
+
+    The document hands it over directly as a data object, so the user's
+    clipboard is neither read nor written.
+    """
+    import pythoncom
+    import win32clipboard
+    kind = win32clipboard.RegisterClipboardFormat(HTML_FORMAT)
+    doc = word.open(path)
+    try:
+        source = doc._oleobj_.QueryInterface(pythoncom.IID_IDataObject)
+        medium = source.GetData((kind, None, pythoncom.DVASPECT_CONTENT, -1, pythoncom.TYMED_HGLOBAL))
+        data = medium.data.rstrip(b"\0")
+    finally:
+        doc.Close(0)
+    return data[data.index(b"<html"):].decode("utf-8")
+
+
+OPERATIONS = {f.__name__: f for f in (whoami, make_base, build, measure, snapshot, resolve, clipboard_html)}

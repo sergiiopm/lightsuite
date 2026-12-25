@@ -23,8 +23,9 @@ def main() -> int:
     editor = commands.add_parser("editor", help="edit the corpus in the real editor, save, and see that nothing else changed")
     editor.add_argument("names", nargs="*")
     editor.add_argument("--no-word", action="store_true")
-    editor.add_argument("--edits", nargs="+", metavar="EDIT", help="none undo type cell bold enter all (default: all of them)")
+    editor.add_argument("--edits", nargs="+", metavar="EDIT", help="edits or groups: basics stories tables objects comments tracking paste (default: basics)")
     editor.add_argument("-v", "--verbose", action="store_true")
+    commands.add_parser("fixtures", help="write again the HTML that Word gives when copying")
     equations = commands.add_parser("equations", help="open every kind of equation the editor writes in Word")
     equations.add_argument("-v", "--verbose", action="store_true")
     xml = commands.add_parser("xmldiff", help="structural diff and lint of two .docx files, no Word")
@@ -50,6 +51,9 @@ def main() -> int:
     if args.command == "editor":
         from .editor import run
         return run(args.names, not args.no_word, args.edits, args.verbose)
+    if args.command == "fixtures":
+        from .paste import run
+        return run()
     if args.command == "equations":
         from .equations import run
         return run(args.verbose)

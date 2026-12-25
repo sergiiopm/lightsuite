@@ -1,48 +1,129 @@
 """`qa editor`: corpus files edited in the real editor, saved, and compared by Word.
 
-The guarantee under test: after one small edit, only the edited block changed.
-Every file is opened in Chromium by the code the app uses, and saved after:
-
-    none   no edit                    the parts must be the same bytes
-    undo   type, then undo            the parts must be the same bytes
-    type   a character in a word      without it, the file must equal the original
-    cell   the same in a table        idem
-    bold   Ctrl+B on a word           only that block may differ
-    enter  a paragraph cut in two     only that block may differ
-    unbold Ctrl+B twice               the file must equal the original
-    rejoin Enter, then Backspace      idem
-    all    a character per paragraph  without them, no more loss than the engine alone
+The guarantee under test: after one small edit, only the edited part changed.
+Every file is opened in Chromium by the code the app uses, edited, exported and
+saved by the engine. `EDITS` says what each edit may change. See README.md.
 """
 
 from __future__ import annotations
 
 import json
 import queue
+import re
 import shutil
 import subprocess
+import threading
 import time
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import engine, structure
 from .corpus import corpus_files
+from .paste import FIXTURES, losses
 from .paths import TOOL_DIR, WORK_DIR
 from .roundtrip import compare_snapshots, original_snapshot
 from .worker import WordError, WordWorker
 
 OUT = WORK_DIR / "editor"
-EDITS = ("none", "undo", "type", "cell", "bold", "enter", "unbold", "rejoin", "all")
-SAME_BYTES = ("none", "undo")
-TYPED = ("type", "cell", "all")  # the character typed is taken out of the saved file
-REMOVABLE = TYPED + ("unbold", "rejoin")  # nothing of the edit is left
-BLOCKS = {"type": (1, 1), "cell": (1, 1), "unbold": (1, 1), "rejoin": (1, 1), "bold": (1, 1), "enter": (1, 2)}  # changed blocks: before, after
+IMAGE = TOOL_DIR / "fixtures" / "image.png"
+PASTE_HOST = "05"  # the document pasted into
+
+
+@dataclass(frozen=True)
+class Edit:
+    group: str
+    # "bytes": the parts are the same bytes. "exact": without the characters typed, the
+    # file equals the original. "local": only what the next three fields say may differ.
+    rule: str = "local"
+    blocks: tuple[int, int] | None = (1, 1)  # changed blocks of the body, before and after; None is not judged
+    parts: str = ""  # other parts that may change, as a pattern
+    kinds: str | None = None  # differences expected in the body, as a pattern; None is not judged
+    typed: bool = False
+    # What happens to the text of the body. "flow": every character is still there, in order and
+    # with its formatting. "grow": every paragraph is still there as it was. "shrink": nothing new.
+    text: str | None = "flow"
+
+
+SPLIT_RUNS = r"added w:(r|t|rPr)$|missing w:(r|t|tab|br|rPr)$|text w:t|"  # a run cut in several
+CELLS = r"added w:(tc|r|p|pPr)$|missing w:(tc|r|p|pPr)$|text w:t|order|attribute w:(tcW|gridCol|tblW|gridSpan)@|added w:gridSpan|missing w:gridSpan"
+NEW_PART = r"\[Content_Types\].xml|word/_rels/document.xml.rels"
+NOTE = r"|word/(foot|end)notes.xml|word/(styles|settings).xml|word/_rels/(foot|end)notes.xml.rels|" + NEW_PART
+COMMENT = r"word/comments\w*.xml|word/people.xml|word/styles.xml|" + NEW_PART
+NOTES_TOO = r"|word/(foot|end)notes.xml"
+TRACK = r"word/(settings|people).xml|word/fontTable.xml|" + NEW_PART
+EDITS = {
+    "none": Edit("basics", "bytes"),
+    "undo": Edit("basics", "bytes"),
+    "type": Edit("basics", "exact", typed=True),
+    "cell": Edit("basics", "exact", typed=True),
+    "bold": Edit("basics", kinds=SPLIT_RUNS + r"added w:(b|bCs)$"),
+    "enter": Edit("basics", blocks=(1, 2), kinds=SPLIT_RUNS + r"added w:(p|pPr)$|missing w:(p|ins|del|bookmark\w+|comment\w+)$"),
+    "control-enter": Edit("basics", "bytes"),  # Word ignores Enter in a plain-text control
+    "unbold": Edit("basics", "exact"),
+    "rejoin": Edit("basics", "exact"),
+    "all": Edit("basics", "exact", None, typed=True),
+
+    "header": Edit("stories", "exact", (0, 0), typed=True),
+    "footer": Edit("stories", "exact", (0, 0), typed=True),
+    "footnote": Edit("stories", "exact", (0, 0), typed=True),
+    "endnote": Edit("stories", "exact", (0, 0), typed=True),
+    "textbox": Edit("stories", "exact", typed=True),
+    "stories": Edit("stories", "exact", (0, 0), typed=True),
+    "header-enter": Edit("stories", blocks=(0, 0), parts=r"word/header\d+.xml"),
+    "footnote-enter": Edit("stories", blocks=(0, 0), parts=r"word/footnotes.xml"),
+    "header-new": Edit("stories", parts=r"word/header\d*.xml|" + NEW_PART, kinds="added w:headerReference"),
+    "footnote-new": Edit("stories", parts=NOTE[1:], kinds="added w:(r|footnoteReference)$"),
+    "endnote-new": Edit("stories", parts=NOTE[1:], kinds="added w:(r|endnoteReference)$"),
+
+    "row-insert": Edit("tables", kinds="added w:tr$", text="grow"),
+    "row-delete": Edit("tables", parts=NOTES_TOO[1:], kinds="missing w:tr$|added w:(vMerge|gridSpan)$|attribute w:(vMerge|tcW)@|text w:t", text="shrink"),
+    "col-insert": Edit("tables", kinds=CELLS + "|(added|missing) w:(gridCol|vMerge)$", text="grow"),
+    "col-delete": Edit("tables", parts=NOTES_TOO[1:], kinds=CELLS + "|missing w:gridCol", text="shrink"),
+    "merge-across": Edit("tables", kinds=CELLS, text="grow"),
+    "merge-down": Edit("tables", kinds="added w:(vMerge|p|tbl|shd)$|missing w:(p|r|tbl|pPr)$|attribute w:cnfStyle@", text="grow"),
+    "split": Edit("tables", kinds=CELLS + "|added w:cnfStyle", text="grow"),
+    "col-resize": Edit("tables", kinds=r"attribute w:(tcW|gridCol|tblW)@"),
+    "col-drag": Edit("tables", kinds=r"attribute w:(tcW|gridCol|tblW)@"),
+
+    "image-insert": Edit("objects", parts=r"word/media/.*|" + NEW_PART, kinds="added w:(r|drawing)$"),
+    "image-resize": Edit("objects", kinds=r"attribute (wp:extent|a:ext)@c[xy]"),
+    "list-level": Edit("objects", kinds=r"attribute w:ilvl@|missing w:ind$|added w:numPr"),
+    "list-restart": Edit("objects", blocks=None, parts="word/numbering.xml", kinds=r"attribute w:numId@|added w:numPr"),
+    "page-break": Edit("objects", blocks=(1, 2), kinds=SPLIT_RUNS + "added w:(br|p|pPr)$"),
+    "section-break": Edit("objects", blocks=None, kinds="added w:(p|pPr|sectPr)$|(missing|added) w:(headerReference|footerReference|pgNumType|type)|attribute w:type@"),
+
+    "comment-add": Edit("comments", parts=COMMENT, kinds=SPLIT_RUNS + "added w:comment(RangeStart|RangeEnd|Reference)$"),
+    "comment-reply": Edit("comments", blocks=None, parts=COMMENT, kinds="added w:(commentRangeStart|commentRangeEnd|commentReference|r)$"),
+    "comment-resolve": Edit("comments", blocks=(0, 0), parts=r"word/commentsExtended.xml|" + NEW_PART),
+    "comment-delete": Edit("comments", blocks=None, parts=COMMENT, kinds=SPLIT_RUNS + "missing w:comment(RangeStart|RangeEnd|Reference)$"),
+
+    "track-type": Edit("tracking", parts=TRACK, text=None),
+    "track-delete": Edit("tracking", parts=TRACK, text=None),
+    "track-bold": Edit("tracking", parts=TRACK, text=None),
+    "track-enter": Edit("tracking", blocks=(1, 2), parts=TRACK, text=None),
+    "track-align": Edit("tracking", parts=TRACK, text=None),
+    "track-join": Edit("tracking", blocks=(2, 2), parts=TRACK, text=None),
+    "track-row-insert": Edit("tracking", parts=TRACK, text=None),
+    "track-row-delete": Edit("tracking", parts=TRACK, text=None),
+    "accept-all": Edit("tracking", blocks=None, parts=TRACK, text=None),
+    "reject-all": Edit("tracking", blocks=None, parts=TRACK, text=None),
+
+    "paste-merge": Edit("paste", blocks=None, parts=r"word/(numbering|styles|settings|(foot|end)notes).xml|word/media/.*|" + NEW_PART, text=None),
+    "paste-source": Edit("paste", blocks=None, parts=r"word/(numbering|styles|settings|(foot|end)notes).xml|word/media/.*|" + NEW_PART, text=None),
+}
+GROUPS = list(dict.fromkeys(e.group for e in EDITS.values()))
 BODY = f"{{{structure.W}}}body"
+DOCUMENT = "word/document.xml"
 WORDS = 3  # Word instances at the same time
+# Changes are tracked only in the "tracking" group: run.mjs turns it off for the others.
+SETTINGS = structure.PARAGRAPH_IDS | {"w:trackRevisions"}
 STAMPS = {"docProps/core.xml", "docProps/app.xml"}  # saving dates the document
 
 
-def browser(mode: str, folder: Path, timeout: float) -> None:
-    done = subprocess.run(["node", str(TOOL_DIR / "editor" / "run.mjs"), mode, str(folder)],
+def browser(mode: str, folder: Path, timeout: float, edits: tuple[str, ...] = ()) -> None:
+    done = subprocess.run(["node", str(TOOL_DIR / "editor" / "run.mjs"), mode, str(folder), *edits],
                           capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     if done.returncode:
         raise engine.EngineError("the editor could not be driven:\n" + (done.stderr or done.stdout)[-1500:])
@@ -60,47 +141,164 @@ def changed_blocks(a: structure.Node, b: structure.Node) -> tuple[int, int]:
     return len(left) - lo - hi, len(right) - lo - hi
 
 
-def spread(edit: str, blocks: tuple[int, int]) -> list[str]:
-    allowed = BLOCKS.get(edit)
+def spread(edit: Edit, blocks: tuple[int, int]) -> list[str]:
+    allowed = edit.blocks
     if not allowed or (blocks[0] <= allowed[0] and blocks[1] <= allowed[1]):
         return []
     return [f"OUTSIDE THE EDIT: {blocks[0]} blocks became {blocks[1]}, expected at most {allowed[0]} -> {allowed[1]}"]
 
 
-def save(folder: Path, original: Path, home: Path, edit: str, report: dict) -> dict:
+def unexpected(edit: Edit, changes: list[structure.Change]) -> list[structure.Change]:
+    """The differences that a "local" edit does not explain."""
+    left = []
+    for change in changes:
+        if change.part == DOCUMENT:
+            if edit.kinds is not None and not re.match(edit.kinds, f"{change.kind} {change.what}"):
+                left.append(change)
+        elif change.part == "word/fontTable.xml":
+            continue  # Word lists here the fonts it met
+        elif not (edit.parts and re.fullmatch(edit.parts, change.part)):
+            left.append(change)
+    if edit.group == "tracking":
+        left = [c for c in left if not (c.what == "w:style" and "Revisi" in c.detail)]
+    return left
+
+
+def trees_of(*packages: dict[str, bytes]) -> list[structure.Node]:
+    return [structure.normalise(structure.parse(p[DOCUMENT]), structure.PARAGRAPH_IDS) for p in packages]
+
+
+COMPLEX = {f"{{{structure.W}}}{n}" for n in ("bCs", "iCs", "szCs")}  # judged by the kinds of difference
+
+
+def characters(tree: structure.Node) -> list[tuple[str, frozenset]]:
+    """The text of the body with the direct formatting of every character."""
+    found = []
+
+    def visit(node: structure.Node) -> None:
+        name = structure.short(node.tag)
+        if name == "w:r":
+            look = frozenset(p.key for c in node.children if structure.short(c.tag) == "w:rPr" for p in c.children if p.tag not in COMPLEX)
+            for child in node.children:
+                kind = structure.short(child.tag)
+                if kind in ("w:t", "w:delText"):
+                    found.extend((letter, look) for letter in child.text)
+                elif kind == "w:tab":
+                    found.append(("\t", look))
+                elif kind != "w:rPr":
+                    visit(child)
+        else:
+            for child in node.children:
+                visit(child)
+
+    visit(tree)
+    return found
+
+
+def texts(tree: structure.Node) -> Counter:
+    """Paragraphs with something in them, compared whole."""
+    return Counter(n.key for n in structure._walk(tree) if structure.short(n.tag) == "w:p" and any(c.text for c in structure._walk(n)))
+
+
+MARKERS = {f"w:{n}" for n in (
+    "bookmarkStart bookmarkEnd commentRangeStart commentRangeEnd commentReference footnoteReference endnoteReference fldChar fldSimple "
+    "instrText hyperlink drawing pict object sdt sectPr br sym pPrChange rPrChange tblGridChange tcPrChange").split()} | {"m:oMath"}
+
+
+def markers_lost(name: str, before: structure.Node, after: structure.Node) -> list[str]:
+    """Things that are not text: fields, notes, drawings, marks of comments and changes."""
+    if EDITS[name].text not in ("flow", "grow"):
+        return []
+    a, b = (Counter(structure.short(n.tag) for n in structure._walk(t)) for t in (before, after))
+    return [f"LOST {tag}: {a[tag]} became {b[tag]}" for tag in sorted(MARKERS)
+            if b[tag] < a[tag] and not (name == "comment-delete" and "comment" in tag)]
+
+
+def text_lost(name: str, before: structure.Node, after: structure.Node, report: dict) -> list[str]:
+    rule = EDITS[name].text
+    if rule == "flow":
+        a, b = characters(before), characters(after)
+        if [x for x, _ in a] != [x for x, _ in b]:
+            return [f"TEXT CHANGED: {len(a)} characters became {len(b)}"]
+        changed = sum(x != y for x, y in zip(a, b))
+        expected = len(report["target"]["text"]) if name == "bold" else 0
+        return [f"FORMAT CHANGED in {changed} characters, expected {expected}"] if changed != expected else []
+    if rule in ("grow", "shrink"):
+        lost = texts(before) - texts(after) if rule == "grow" else texts(after) - texts(before)
+        return [f"{lost.total()} paragraphs {'lost or changed' if rule == 'grow' else 'are new or changed'}"] if lost else []
+    return []
+
+
+def is_exact(edit: Edit, name: str, report: dict) -> bool:
+    # While changes are tracked the edit stays in the file as a revision.
+    return edit.rule == "exact" and (name in ("all", "stories") or not report.get("tracking"))
+
+
+def save(folder: Path, original: Path, home: Path, name: str, report: dict) -> dict:
     """json2docx and the checks that need no Word."""
-    out = home / edit
+    edit, out = EDITS[name], home / name
     out.mkdir(exist_ok=True)
     saved = out / original.name
-    result = {"saved": str(saved), "problems": [], "groups": [], "word": [], "exact": edit in REMOVABLE and (edit == "all" or not report.get("tracking"))}
+    exact = is_exact(edit, name, report)
+    result = {"saved": str(saved), "problems": [], "groups": [], "word": [], "exact": exact, "report": report}
     problems = result["problems"]
     problems += [f"editor error: {line[:200]}" for line in dict.fromkeys(report["errors"])]
     try:
-        engine.call(folder, "json2docx", original, home / f"{edit}.json", saved)
-        if edit in TYPED and result["exact"]:
+        write(folder, original, home / f"{name}.json", saved, home / "media.json")
+        if edit.typed and exact:
             written, typed = engine.untouch(saved), report["target"].get("count", 1)
             if written < typed:
                 problems.append(f"typed {typed} characters, {written} were saved")
         problems += [f"lint: {line}" for line in structure.lint(saved)]
         a, b = structure.read(original), structure.read(saved)
-        if edit in SAME_BYTES:
-            problems += [f"{name}: rewritten" for name in sorted(a.keys() | b.keys()) if a.get(name) != b.get(name) and name not in STAMPS]
-        changes = [c for c in structure.diff(original, saved, structure.PARAGRAPH_IDS) if c.part not in STAMPS]
-        if edit not in REMOVABLE + SAME_BYTES or not result["exact"] and edit not in SAME_BYTES:
-            # The edit is still there. What it did to its own block is expected, the rest is not.
-            changes = [c for c in changes if c.part != "word/document.xml"]
+        if edit.rule == "bytes":
+            problems += [f"{part}: rewritten" for part in sorted(a.keys() | b.keys()) if a.get(part) != b.get(part) and part not in STAMPS]
+        changes = [c for c in structure.diff(original, saved, SETTINGS) if c.part not in STAMPS]
+        if not changes and edit.rule == "local":
+            problems.append("the edit was not saved")
+        if edit.rule == "bytes":
+            changes = []  # said already
+        elif not exact:
+            changes = unexpected(edit, changes)
         result["groups"] = [list(c.group) for c in changes]
         problems += structure.summarise(changes, 40)
-        name = "word/document.xml"
-        trees = [structure.normalise(structure.parse(x[name]), structure.PARAGRAPH_IDS) for x in (a, b)]
-        blocks = changed_blocks(*trees)
-        problems += spread(edit, blocks)
-        if edit in ("bold", "enter") and blocks == (0, 0):
-            problems.append("the edit was not saved")
+        trees = trees_of(a, b)
+        problems += spread(edit, changed_blocks(*trees))
+        if edit.rule == "local":
+            problems += text_lost(name, *trees, report) + markers_lost(name, *trees)
+        if name.startswith("track-"):
+            tracked(folder, original, home, name, report, result)
+        if edit.group == "paste":
+            found = losses(json.loads((home / "edits.json").read_text(encoding="utf-8"))["source"], report["target"]["outline"])
+            (out / "pasted.txt").write_text("\n".join(found), encoding="utf-8")
+            problems += [f"pasted {line}" for line in found]
     except (engine.EngineError, OSError, ValueError, KeyError) as error:
         result["saved"] = None
-        problems.append(f"NOT SAVED: {error}")
+        problems.append(f"NOT SAVED: {error!r}")
     return result
+
+
+def write(folder: Path, original: Path, model: Path, saved: Path, media: Path) -> None:
+    if media.exists() and json.loads(media.read_text())["id"].encode() in model.read_bytes():
+        engine.call(folder, "qa-save", original, model, saved, IMAGE)
+    else:
+        engine.call(folder, "json2docx", original, model, saved)
+
+
+def tracked(folder: Path, original: Path, home: Path, name: str, report: dict, result: dict) -> None:
+    """The same file after the editor accepts or rejects everything."""
+    for outcome in ("accept", "reject"):
+        saved = home / name / f"{outcome}.docx"
+        engine.call(folder, "json2docx", original, home / f"{name}@{outcome}.json", saved)
+        result[outcome] = str(saved)
+        result["problems"] += [f"after {outcome}, lint: {line}" for line in structure.lint(saved)]
+        left = len(re.findall(rb"<w:(?:ins|del|rPrChange|pPrChange|moveFrom|moveTo) ", structure.read(saved)[DOCUMENT]))
+        if left:
+            result["problems"].append(f"after {outcome}, {left} changes are still marked")
+    if not report["before"]:
+        changes = [c for c in structure.diff(original, home / name / "reject.docx", SETTINGS) if c.part not in STAMPS]
+        result["groups"] += [list(c.group) for c in changes]
+        result["problems"] += [f"REJECTING IS NOT THE ORIGINAL: {line}" for line in structure.summarise(changes, 40)]
 
 
 def flat_body(path: Path, ignore: frozenset) -> structure.Node:
@@ -109,18 +307,64 @@ def flat_body(path: Path, ignore: frozenset) -> structure.Node:
     return structure.normalise(part.find(f"{structure.PKG}xmlData")[0], ignore)
 
 
-def look_closer(edit: str, exact: bool, before_pdf: Path, pdf: Path, before_xml: Path, xml: Path, pages: Path) -> list[str]:
+# With the edit still there, Word numbers revisions and comments anew. The XML check covers their ids.
+RENUMBERED = structure.VOLATILE | structure.ANNOTATION_IDS
+
+
+def look_closer(name: str, exact: bool, before_pdf: Path, pdf: Path, before_xml: Path, xml: Path, pages: Path) -> list[str]:
     """Compares what Word made of both files. Runs in another process."""
     from .render import compare_pdfs
-    # With the edit still there, Word numbers revisions and comments anew. The XML check covers their ids.
-    ignore = structure.VOLATILE if exact else structure.VOLATILE | structure.ANNOTATION_IDS
+    edit, ignore = EDITS[name], (structure.VOLATILE if exact else RENUMBERED) | {"w:trackRevisions"}
     changes = structure.diff_flat(before_xml, xml, ignore)
     if exact:
         found = [f"image: {line}" for line in compare_pdfs(before_pdf, pdf, pages)]
     else:
         found = []
-        changes = [c for c in changes if c.part != "word/document.xml"]
+        changes = unexpected(edit, changes)
     return found + structure.summarise(changes, 40) + spread(edit, changed_blocks(flat_body(before_xml, ignore), flat_body(xml, ignore)))
+
+
+def same_in_word(label: str, ours: Path, words: Path) -> list[str]:
+    changes = structure.diff_flat(words, ours, RENUMBERED | {"w:trackRevisions"}, fields=True)
+    # Word adds its "Revision" style to a file that ever had changes.
+    changes = [c for c in changes if c.part != "word/people.xml" and not (c.kind == "added" and c.what == "w:style" and "Revisi" in c.detail)]
+    return [f"{label}: {line}" for line in structure.summarise(changes, 40)]
+
+
+def meaning(name: str, before: dict, after: dict, report: dict) -> list[str]:
+    """What the edit was for, as the running Word sees it."""
+    a, b, found = before["comments"], after["comments"], []
+    if name.startswith("list-"):
+        shown = [n.replace("\xa0", " ").strip() for n in after["numbers"] if re.search(r"[^\W_]", n) and not re.match("[\uf000-\uf0ff]|o$", n)]
+        ours = [n.replace("\xa0", " ").strip() for n in report["labels"]]
+        if shown != ours:
+            first = next((i for i, (x, y) in enumerate(zip(shown, ours)) if x != y), min(len(shown), len(ours)))
+            found.append(f"list numbers: Word shows {shown[first:first + 4]} where the editor shows {ours[first:first + 4]}, from item {first + 1}")
+    elif name == "comment-add":
+        new = [c for c in b if c["text"] == "A new comment"]
+        if len(b) != len(a) + 1 or not new or not new[0]["scope"] or new[0]["author"] != "QA":
+            found.append(f"the new comment is not as written: {new or b}")
+    elif name == "comment-reply":
+        new = [c for c in b if c["text"] == "A reply"]
+        if len(b) != len(a) + 1 or not new or not new[0]["reply_to"]:
+            found.append(f"the reply is not a reply: {new or b}")
+    elif name == "comment-resolve" and sum(c["resolved"] for c in b) <= sum(c["resolved"] for c in a):
+        found.append("no comment was resolved")
+    elif name == "comment-delete" and len(b) != len(a) - report["target"]["removed"]:
+        found.append(f"{len(a)} comments became {len(b)}, removing {report['target']['removed']}")
+    elif name in ("footnote-new", "endnote-new"):
+        store = name.removesuffix("-new") + "s"
+        if len(after[store]) != len(before[store]) + 1 or not any("A new note" in n for n in after[store]):
+            found.append(f"the new note is missing: {after[store]}")
+    elif name == "header-new" and not any("New header" in t for s in after["sections"] for t in s["stories"].values()):
+        found.append("the new header is not there")
+    elif name == "section-break" and len(after["sections"]) != len(before["sections"]) + 1:
+        found.append(f"{len(before['sections'])} sections became {len(after['sections'])}")
+    elif name == "image-insert" and len(after["objects"]["inline"]) != len(before["objects"]["inline"]) + 1:
+        found.append("the new image is not there")
+    if name not in ("comment-delete",) and not name.startswith(("track", "accept", "reject")) and len(before["revisions"]) != len(after["revisions"]):
+        found.append(f"{len(before['revisions'])} revisions became {len(after['revisions'])}")
+    return found
 
 
 def baseline(folder: Path, original: Path, home: Path) -> set[tuple]:
@@ -129,87 +373,151 @@ def baseline(folder: Path, original: Path, home: Path) -> set[tuple]:
     out = home / "engine"
     convert(folder, original, out, edited=True)
     saved = out / original.name
-    return {c.group for c in structure.diff(original, saved, structure.PARAGRAPH_IDS)} if saved.exists() else set()
+    return {c.group for c in structure.diff(original, saved, SETTINGS)} if saved.exists() else set()
 
 
-def run(names: list[str], with_word: bool = True, edits: list[str] | None = None, verbose: bool = False) -> int:
+def prepare(folder: Path, files: list[Path], group: str) -> dict[str, tuple[Path, Path]]:
+    """Folder by document to edit, with what the browser needs: {name: (original, folder)}."""
+    out = OUT / group
+    if out.exists():
+        shutil.rmtree(out)
+    homes = {}
+    if group == "paste":
+        host = corpus_files([PASTE_HOST])[0]
+        wanted = [f for f in files if (FIXTURES / f"{f.stem}.html").exists()]
+        homes = {f.stem: (host, out / f.stem) for f in wanted}
+    else:
+        homes = {f.stem: (f, out / f.stem) for f in files}
+    sources = {f.stem: f for f in files}
+
+    def fill(name: str) -> None:
+        original, home = homes[name]
+        home.mkdir(parents=True)
+        engine.call(folder, "docx2json", original, home / "opened.json")
+        if group in ("objects", "paste"):
+            (home / "media.json").write_text(engine.call(folder, "qa-save", original, "-", IMAGE), encoding="utf-8")
+        if group == "paste":
+            engine.call(folder, "docx2json", sources[name], home / "source.json")
+            shutil.copyfile(FIXTURES / f"{name}.html", home / "clip.html")
+
+    with ThreadPoolExecutor(6) as threads:
+        list(threads.map(fill, homes))
+    return homes
+
+
+def run(names: list[str], with_word: bool = True, wanted: list[str] | None = None, verbose: bool = False) -> int:
     from .wordapp import sweep
     sweep()
-    started = time.monotonic()
-    files, edits = corpus_files(names), [e for e in EDITS if not edits or e in edits]
+    chosen = [e for e in EDITS if any(w in (e, EDITS[e].group) for w in wanted or ["basics"])]
+    unknown = set(wanted or []) - set(EDITS) - set(GROUPS)
+    if unknown or not chosen:
+        print(f"no such edit: {' '.join(sorted(unknown))}")
+        return 2
     try:
-        folder = engine.build()
-        if OUT.exists():
-            shutil.rmtree(OUT)
-        with ThreadPoolExecutor(6) as threads:
-            for path in files:
-                (OUT / path.stem).mkdir(parents=True)
-            list(threads.map(lambda f: engine.call(folder, "docx2json", f, OUT / f.stem / "opened.json"), files))
-        browser("corpus", OUT, 60 + 20 * len(files))
+        folder = engine.build(extra=True)
+    except engine.EngineError as error:
+        print(f"cannot run: {error}")
+        return 2
+    codes = [run_group(folder, corpus_files(names), group, [e for e in chosen if EDITS[e].group == group], with_word, verbose)
+             for group in GROUPS if any(EDITS[e].group == group for e in chosen)]
+    return max(codes)
+
+
+def run_group(folder: Path, files: list[Path], group: str, edits: list[str], with_word: bool, verbose: bool) -> int:
+    started = time.monotonic()
+    try:
+        homes = prepare(folder, files, group)
+        browser("corpus", OUT / group, 60 + 20 * len(homes), tuple(edits))
     except (engine.EngineError, subprocess.TimeoutExpired) as error:
         print(f"cannot run: {error}")
         return 2
     results: dict[str, dict[str, dict]] = {}
     with ThreadPoolExecutor(6) as threads, ProcessPoolExecutor(3) as processes:
-        engine_losses = {f.stem: threads.submit(baseline, folder, f, OUT / f.stem) for f in files}
         jobs, closer = {}, []
-        for path in files:
-            home = OUT / path.stem
+        for stem, (original, home) in homes.items():
             reports = json.loads((home / "edits.json").read_text(encoding="utf-8"))
-            results[path.stem] = {}
-            for edit in edits:
-                report = reports[edit]
-                if (home / f"{edit}.json").exists():
-                    jobs[path, edit] = threads.submit(save, folder, path, home, edit, report)
+            results[stem] = {}
+            before = len(re.findall(rb"<w:(?:ins|del|rPrChange|pPrChange|moveFrom|moveTo) ", structure.read(original)[DOCUMENT]))
+            for name in edits:
+                report = reports[name] | {"before": before}
+                if (home / f"{name}.json").exists():
+                    jobs[stem, name] = threads.submit(save, folder, original, home, name, report)
                 elif report["errors"]:
-                    results[path.stem][edit] = {"problems": [f"editor error: {e[:200]}" for e in report["errors"]], "groups": [], "word": []}
-        waiting: queue.SimpleQueue[Path] = queue.SimpleQueue()
-        for path in sorted(files, key=lambda f: f.stat().st_size, reverse=True):
-            waiting.put(path)
+                    results[stem][name] = {"problems": [f"editor error: {e[:200]}" for e in report["errors"]], "groups": [], "word": []}
+        waiting: queue.SimpleQueue[str] = queue.SimpleQueue()
+        for stem in sorted(homes, key=lambda s: homes[s][0].stat().st_size, reverse=True):
+            waiting.put(stem)
+        originals: dict[Path, threading.Lock] = {original: threading.Lock() for original, _ in homes.values()}
 
         def visit(_) -> None:
             """One Word takes files until none is left."""
             with WordWorker() as word:
-                while not waiting.empty():
-                    path = waiting.get()
-                    for edit in edits:
-                        if (path, edit) in jobs:
-                            ask_word(word, path, edit, results[path.stem][edit])
+                while True:
+                    try:
+                        stem = waiting.get_nowait()
+                    except queue.Empty:
+                        return
+                    for name in edits:
+                        if (stem, name) in jobs:
+                            ask_word(word, homes[stem][0], name, results[stem][name])
 
-        def ask_word(word: WordWorker, path: Path, edit: str, result: dict) -> None:
-            if not result["saved"] or edit in SAME_BYTES and not result["problems"]:
+        def ask_word(word: WordWorker, original: Path, name: str, result: dict) -> None:
+            if not result["saved"] or EDITS[name].rule == "bytes" and not result["problems"]:
                 return
             out = Path(result["saved"]).parent
             pdf, xml = out / "saved.pdf", out / "saved.xml"
-            exact = result["exact"] or edit in SAME_BYTES
+            exact = result["exact"] or EDITS[name].rule == "bytes"
             try:
-                before, before_pdf, before_xml = original_snapshot(word, path)
+                with originals[original]:
+                    before, before_pdf, before_xml = original_snapshot(word, original)
                 after = word.call("snapshot", timeout=600, path=result["saved"], pdf=str(pdf) if exact else None, xml=str(xml))
+                (out / "word.json").write_text(json.dumps(after, ensure_ascii=False, indent=1), encoding="utf-8")
+                result["word"] = compare_snapshots(before, after) if exact else meaning(name, before, after, result["report"])
+                closer.append((result, processes.submit(look_closer, name, exact, before_pdf, pdf, before_xml, xml, out / "pages")))
+                if EDITS[name].group == "tracking":
+                    ask_about_changes(word, original, name, result, out)
             except WordError as error:
-                result["word"] = [f"WORD CANNOT OPEN IT: {str(error).splitlines()[0]}"]
-                return
-            if exact:
-                result["word"] = compare_snapshots(before, after)
-            closer.append((result, processes.submit(look_closer, edit, exact, before_pdf, pdf, before_xml, xml, out / "pages")))
+                result["word"].append(f"WORD CANNOT OPEN IT: {str(error).splitlines()[0]}")
 
-        for (path, edit), job in jobs.items():
-            results[path.stem][edit] = job.result()
+        def ask_about_changes(word: WordWorker, original: Path, name: str, result: dict, out: Path) -> None:
+            """Word accepts and rejects the same file, and the editor's outcome must be the same."""
+            def decided(path: Path | str, accept: bool | None, where: Path) -> Path:
+                if not where.exists():
+                    word.call("resolve", timeout=600, path=str(path), accept=accept, xml=str(where))
+                return where
+
+            def compare(label: str, ours: Path, words: Path) -> None:
+                closer.append((result, processes.submit(same_in_word, label, ours, words)))
+
+            if name in ("accept-all", "reject-all"):
+                accept = name == "accept-all"
+                compare("against Word doing the same", decided(result["saved"], None, out / "ours.xml"), decided(original, accept, out / "word-does.xml"))
+                return
+            rejected = decided(result["saved"], False, out / "word-rejects.xml")
+            compare("Word rejects, against the original", rejected, decided(original, False, out.parent / "original-rejected.xml"))
+            compare("the editor accepts, against Word", decided(result["accept"], None, out / "accept.xml"), decided(result["saved"], True, out / "word-accepts.xml"))
+            compare("the editor rejects, against Word", decided(result["reject"], None, out / "reject.xml"), rejected)
+
+        for (stem, name), job in jobs.items():
+            results[stem][name] = job.result()
         if with_word:
             with ThreadPoolExecutor(WORDS) as words:
                 list(words.map(visit, range(WORDS)))
         for result, job in closer:
             result["word"] += job.result()
+        known = {stem: threads.submit(baseline, folder, *homes[stem]) for stem, found in results.items() if any(r["groups"] for r in found.values())}
         for stem, by_edit in results.items():
-            known = engine_losses[stem].result()
             for result in by_edit.values():
-                result["editor"] = sorted({" ".join(g) for g in map(tuple, result["groups"]) if g not in known})
-                result["engine"] = sorted({" ".join(g) for g in map(tuple, result["groups"]) if g in known})
-    return summarise(results, edits, with_word, verbose, time.monotonic() - started)
+                lost = known[stem].result() if result["groups"] else set()
+                result["editor"] = sorted({" ".join(g) for g in map(tuple, result["groups"]) if g not in lost})
+                result["engine"] = sorted({" ".join(g) for g in map(tuple, result["groups"]) if g in lost})
+    return summarise(OUT / group, results, edits, with_word, verbose, time.monotonic() - started)
 
 
-def summarise(results: dict, edits: list[str], with_word: bool, verbose: bool, seconds: float) -> int:
-    (OUT / "report.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"{'file':28}" + "".join(f"{e:>8}" for e in edits))
+def summarise(out: Path, results: dict, edits: list[str], with_word: bool, verbose: bool, seconds: float) -> int:
+    (out / "report.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+    width = max(8, *(len(e) + 2 for e in edits))
+    print(f"\n{'file':26}" + "".join(f"{e:>{width}}" for e in edits))
     good = {e: [0, 0] for e in edits}
     for stem, by_edit in results.items():
         cells = []
@@ -224,13 +532,14 @@ def summarise(results: dict, edits: list[str], with_word: bool, verbose: bool, s
             refused = any("CANNOT" in x for x in result["word"]) or any("NOT SAVED" in x for x in result["problems"])
             leaked = any("OUTSIDE" in x for x in result["problems"] + result["word"])
             cells.append("ok" if clean else "REFUSE" if refused else "LEAK" if leaked else str(len(result["problems"]) or f"w{len(result['word'])}"))
-        print(f"{stem:28}" + "".join(f"{c:>8}" for c in cells))
-        for edit in edits:
-            result = by_edit.get(edit) or {}
-            lines = [f"xml: {x}" for x in result.get("problems", [])] + [f"word: {x}" for x in result.get("word", [])]
-            for line in lines[:100 if verbose else 3]:
-                print(f"    {edit}: {line[:220]}")
-            for line in result.get("editor", [])[:100 if verbose else 3]:
-                print(f"    {edit}: not lost by the engine alone: {line}")
+        print(f"{stem:26}" + "".join(f"{c:>{width}}" for c in cells))
+    shown = 100 if verbose else 3
+    for stem, by_edit in results.items():
+        for edit, result in by_edit.items():
+            lines = [f"xml: {x}" for x in result["problems"]] + [f"word: {x}" for x in result["word"]]
+            for line in lines[:shown]:
+                print(f"{stem} {edit}: {line[:240]}")
+            if len(lines) > shown:
+                print(f"{stem} {edit}: ... {len(lines) - shown} more in {out / 'report.json'}")
     print("\n" + ", ".join(f"{e} {ok} of {total}" for e, (ok, total) in good.items()) + f"{'' if with_word else ' (without Word)'}, {seconds:.0f} s")
     return 0 if all(ok == total for ok, total in good.values()) else 1

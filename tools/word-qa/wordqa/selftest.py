@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from . import editor, equations, layout, reference, roundtrip, structure
+from . import editor, equations, layout, paste, reference, roundtrip, structure
 from .corpus import corpus_files, sha256
 from .paths import MANIFEST, TOOL_DIR
 
@@ -119,6 +119,7 @@ class Structure(Scratch):
             "no footnote": ("23", {"word/footnotes.xml": (b'<w:footnote w:id="1"', b'<w:footnote w:id="99"')}, True),
             "content type": ("17", {"[Content_Types].xml": (b'Extension="gif"', b'Extension="tif"')}, True),
             "malformed": ("01", {"word/styles.xml": (b"</w:styles>", b"")}, True),
+            "deleted field": ("25", {"word/document.xml": (b'<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText', b'<w:del w:id="9"><w:r><w:instrText xml:space="preserve"> X </w:instrText></w:r></w:del><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText')}, True),
             "missing": ("17", {"word/media/image1.png": None}, True),
         }
         for label, (prefix, edits, broken) in cases.items():
@@ -168,12 +169,43 @@ class Editor(Scratch):
         self.assertEqual(self.blocks({}), (0, 0))
         one = self.blocks({doc: (b"Rojo", b"Roja")})
         self.assertEqual(one, (1, 1))
-        self.assertEqual(editor.spread("type", one), [])
+        self.assertEqual(editor.spread(editor.EDITS["type"], one), [])
         many = self.blocks({doc: (b"</w:p>", b"<w:r><w:t>x</w:t></w:r></w:p>")})
         self.assertGreater(many[0], 1)
-        self.assertIn("OUTSIDE", editor.spread("type", many)[0])
-        self.assertIn("OUTSIDE", editor.spread("bold", (1, 2))[0])
-        self.assertEqual(editor.spread("enter", (1, 2)), [])
+        self.assertIn("OUTSIDE", editor.spread(editor.EDITS["type"], many)[0])
+        self.assertIn("OUTSIDE", editor.spread(editor.EDITS["bold"], (1, 2))[0])
+        self.assertEqual(editor.spread(editor.EDITS["enter"], (1, 2)), [])
+
+    def test_text_is_judged_with_its_formatting(self):
+        doc, report = "word/document.xml", {"target": {"text": "abc"}}
+
+        def judge(name: str, edits: dict, prefix: str = "01") -> list[str]:
+            trees = [structure.normalise(structure.parse(structure.read(p)[doc])) for p in self.variant(prefix, edits)]
+            return editor.text_lost(name, *trees, report) + editor.markers_lost(name, *trees)
+        cut = {doc: (b"Rojo", b'Ro</w:t></w:r><w:r><w:t>jo')}
+        self.assertEqual(judge("enter", {}), [])
+        self.assertTrue(judge("enter", cut))  # the second half lost its color
+        self.assertTrue(judge("enter", {doc: (b"Rojo", b"Rjo")}))
+        self.assertTrue(judge("row-insert", {doc: (b"Rojo", b"Rjo")}))
+        self.assertTrue(judge("bold", {}))  # three letters should have changed
+        self.assertIn("LOST w:commentRangeEnd: 5 became 4", judge("enter", {doc: (b'<w:commentRangeEnd w:id="0"/>', b"")}, "29"))
+
+    def test_local_edits_allow_only_what_they_say(self):
+        change = lambda part, kind, what: structure.Change(part, kind, "", what)
+        expected = change(editor.DOCUMENT, "added", "w:tr")
+        lost = [change(editor.DOCUMENT, "missing", "w:tr"), change("word/styles.xml", "missing", "w:style")]
+        self.assertEqual(editor.unexpected(editor.EDITS["row-insert"], [expected, *lost]), lost)
+
+    def test_paste_losses(self):
+        self.assertEqual(paste.losses(["a", "b c"], ["a", "b c"]), [])
+        self.assertEqual(paste.losses(["one <bold>two</> three"], ["one two three"])[0], "'<bold>' -> '' in 'one <bold>two</> three'")
+        self.assertEqual(paste.losses(["a", "b"], ["a"]), ["- b"])
+
+    def test_fixtures_name_nobody(self):
+        fixtures = list(paste.FIXTURES.glob("*.html"))
+        self.assertTrue(fixtures)
+        for path in fixtures:
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"[A-Za-z]:[\\/]+Users|AppData", path.stem)
 
     def test_equations(self):
         def math(inside: str):

@@ -7,6 +7,7 @@ Judges Doclight against Microsoft Word: what Word does with a file is the truth.
 .\tools\word-qa\qa.ps1 roundtrip --edited     # same, after typing in every paragraph
 .\tools\word-qa\qa.ps1 roundtrip --no-word    # structural checks only, seconds
 .\tools\word-qa\qa.ps1 editor                 # edit every file in the real editor, compare in Word
+.\tools\word-qa\qa.ps1 editor --edits tables   # the same with other edits, see Editor
 .\tools\word-qa\qa.ps1 equations              # open every kind of equation we write in Word
 .\tools\word-qa\qa.ps1 layout <folder>        # Doclight's page breaks against Word's
 .\tools\word-qa\qa.ps1 xmldiff a.docx b.docx  # structural diff and lint of any two files
@@ -105,21 +106,43 @@ document, `xml-diff.txt` and `pages/` (before, after, difference).
 
 `editor` proves that a small edit changes nothing else. `editor/run.mjs` opens
 each model in headless Chromium with the options the app uses, edits it with the
-keyboard, and exports it. Then `json2docx` saves it and Word compares.
+keyboard, the mouse or the editor's commands, and exports it. Then the engine
+saves it and Word compares. Name files first, then edits or groups:
+`editor 12 50 --edits tables type`. Without `--edits` it runs `basics`.
 
-| Edit | Expected in the saved file |
+| Group | Edits |
 |---|---|
-| none, undo | every part has the same bytes, save dates aside |
-| type, cell | without the typed character, equal to the original, images included |
-| unbold, rejoin | equal to the original after Ctrl+B twice, or Enter and Backspace |
-| bold, enter | only the edited block differs |
-| all | a character in every paragraph; what is lost is compared with the engine alone |
+| basics | nothing, undo, type, type in a cell, bold, split, and the way back |
+| stories | type and split in headers, footers and notes, type in a text box, new header and notes |
+| tables | insert and delete rows and columns, merge, split, resize by command and by mouse |
+| objects | insert and resize an image, list level and restart, page and section break |
+| comments | add, reply, resolve, delete |
+| tracking | seven edits with changes tracked, then accept and reject all |
+| paste | Word's clipboard HTML of 16 corpus files into file 05, as "merge" and as "source" |
+
+What each may change is written in `EDITS`, in `wordqa/editor.py`:
+
+- **bytes**: every part has the same bytes, save dates aside.
+- **exact**: without the typed character the file equals the original, images included.
+- **local**: only the blocks, parts and kinds of XML difference listed. Every
+  character of the body must still be there with its formatting, and fields,
+  notes, drawings and marks may not decrease. Word must show what the edit was for,
+  for example the same list numbers as the editor.
+
+In the tracking group, Word rejects the changes and must give the original; the
+editor accepts and rejects them too and must agree with Word.
 
 `LEAK` means something outside the edited block changed, `w3` that only Word sees
-the three differences, `-` that the file has nowhere to make the edit. "Not lost by
-the engine alone" points at the editor. Results are in `.work/editor`. The full run
-takes about three minutes. Choose files and edits to shorten it, as in
-`editor 12 50 --edits type cell`.
+the three differences, `-` that the file has nowhere to make the edit. Losses the
+engine also has by itself are listed as `engine` in `.work/editor/<group>/report.json`,
+the others as `editor`, which can also mean a node only the editor creates.
+
+Headers and notes are edited in an editor of their own, created as `app/story.ts`
+does, not through the app. `engine/` is a small program that saves with an added
+image, which `json2docx` cannot do.
+
+`fixtures` rewrites `fixtures/paste`. The HTML comes straight from Word's document
+object, so the clipboard is not touched, and names and paths are removed.
 
 `equations` writes the list in `editor/equations.ts` with the equation feature, lets
 Word open and rewrite it, and checks that Word kept each one and that the editor

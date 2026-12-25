@@ -3,36 +3,68 @@ import { Editor } from "@tiptap/core";
 import * as core from "@/editor/core";
 import { parseLatex, toLatex } from "@/features/equation/latex";
 import { fromOmml, toOmml } from "@/features/equation/omml";
-import type { DocumentParts, NodeJson } from "@/model/document";
+import type { DocumentParts, MediaInfo, NodeJson } from "@/model/document";
+import { COMMANDS, allStories, labels, outline, storyPath, type Did, type Store } from "./edits";
 import { EQUATIONS } from "./equations";
 
 interface Target { from: number; to: number; text: string }
 
+/** The document, and the header or note open over it, edited as app/story.ts does. */
 let editor: Editor;
+let story: { editor: Editor; path: string[] } | null = null;
+let media: MediaInfo | null = null;
+let pasteMode: core.PasteMode = "merge";
+
+function create(body: NodeJson, parts: DocumentParts): Editor {
+  const element = document.querySelector("#mount")!.appendChild(document.createElement("div"));
+  return new Editor({
+    element,
+    ...core.createDoclightEditorOptions(body, {
+      parts, author: () => "QA", documentId: "qa", pasteMode: () => pasteMode,
+      addMedia: async () => {
+        if (!media) throw new Error("no image to give");
+        return media;
+      },
+    }),
+  });
+}
+const active = () => story?.editor ?? editor;
 
 const page = {
   open(body: NodeJson, parts: DocumentParts) {
+    story?.editor.destroy();
+    story = null;
     editor?.destroy();
-    const element = document.createElement("div");
-    document.querySelector("#mount")!.replaceChildren(element);
-    editor = new Editor({ element, ...core.createDoclightEditorOptions(body, { parts, author: () => "QA" }) });
+    document.querySelector("#mount")!.replaceChildren();
+    editor = create(body, parts);
     editor.state.doc.check();
   },
   /** What the app would send to the engine. */
   save: () => ({ body: editor.state.doc.toJSON() as NodeJson, parts: core.partsForSaving(editor.state) }),
 
-  /** A word in the middle of a paragraph of the body, or of a table cell. */
-  target(where: "body" | "cell"): Target | null {
-    const { doc, selection } = editor.state;
-    void selection;
+  /**
+   * A word in the middle of a paragraph of the body, or of a table cell. "split" is a body
+   * paragraph without content controls, and "control" the text of a plain-text control.
+   */
+  target(where: "body" | "cell" | "split" | "control"): Target | null {
+    const { doc } = active().state;
     let found: Target | null = null;
     const look = (minimum: number) => doc.descendants((node, pos, parent) => {
       if (found) return false;
       if (!node.isTextblock) return where === "cell" || node.type.name !== "table";
       if ((parent?.type.name === "tableCell") !== (where === "cell")) return false;
       const start = pos + 1;
+      const controls: unknown[] = [];
+      node.descendants((child) => {
+        if (child.attrs.label === "wrapStart") controls.push(child.attrs.xml);
+      });
+      if (where === "split" && controls.length) return false;
+      if (where === "control" && !/<w:text\/>/.test(String(controls[0]))) return false;
+      let inside = false;
       node.forEach((child, offset) => {
-        if (found || !child.isText || child.marks.some((mark) => /insertion|deletion|link/.test(mark.type.name))) return;
+        if (child.attrs.label === "wrapStart") inside = true;
+        if (child.attrs.label === "wrapEnd") inside = false;
+        if (found || (where === "control" && !inside) || !child.isText || child.marks.some((mark) => /insertion|deletion|link/.test(mark.type.name))) return;
         const words = [...child.text!.matchAll(/[\p{L}\p{N}]{3,}/gu)];
         const word = words[Math.floor(words.length / 2)];
         if (word && child.text!.length >= minimum) {
@@ -42,18 +74,96 @@ const page = {
       });
       return false;
     });
-    look(where === "body" ? 25 : 3);
+    look(where === "body" || where === "split" ? 25 : 3);
     if (!found) look(3);
     return found;
   },
   select(from: number, to = from) {
-    editor.commands.setTextSelection({ from, to });
-    editor.view.focus();
+    active().commands.setTextSelection({ from, to });
+    active().view.focus();
   },
-  selection: () => ({ from: editor.state.selection.from, to: editor.state.selection.to }),
+  command(name: string, image: MediaInfo | null): Did {
+    media = image;
+    return COMMANDS[name](editor, image);
+  },
+  setTracking(on: boolean) {
+    core.run(editor, core.setTrackChanges(on));
+  },
+  labels: () => labels(editor),
+
+  openStory(kind: Store): boolean {
+    const path = storyPath(core.getParts(editor.state), kind);
+    if (path) page.openPath(path);
+    return Boolean(path);
+  },
+  openPath(path: string[]) {
+    const parts = core.getParts(editor.state);
+    story = { path, editor: create(core.getAt(parts, path) as NodeJson, parts) };
+  },
+  closeStory() {
+    const { state } = editor;
+    const tr = state.tr;
+    core.setPart(state, tr, story!.path, story!.editor.state.doc.toJSON());
+    editor.view.dispatch(tr.setMeta(core.SKIP_TRACKING, true));
+    story!.editor.destroy();
+    story = null;
+  },
+  typeInStories(mark: string): number {
+    let count = 0;
+    for (const path of allStories(core.getParts(editor.state))) {
+      page.openPath(path);
+      const typed = page.typeEverywhere(mark);
+      count += typed;
+      if (typed) page.closeStory();
+      else {
+        story!.editor.destroy();
+        story = null;
+      }
+    }
+    return count;
+  },
+  /** Where to click to write in the first text box with text. */
+  textBox(): { x: number; y: number } | null {
+    for (const box of document.querySelectorAll(".dl-textbox")) {
+      if (!/\p{L}{3,}/u.test(box.textContent ?? "")) continue;
+      box.scrollIntoView({ block: "center" });
+      const range = document.createRange();
+      range.selectNodeContents(box.querySelector("p") ?? box);
+      const { left, top, height } = range.getClientRects()[0];
+      return { x: left + 8, y: top + height / 2 };
+    }
+    return null;
+  },
+  isInTextBox: () => Boolean(document.activeElement?.closest(".dl-textbox")),
+  /** The right edge of the first cell of a table. */
+  columnEdge(): { x: number; y: number } | null {
+    const row = [...document.querySelectorAll("#mount table tr")].find((item) => item.children.length > 1);
+    if (!row) return null;
+    row.scrollIntoView({ block: "center" });
+    const { right, top, height } = row.children[0].getBoundingClientRect();
+    return { x: right, y: top + height / 2 };
+  },
+  size: () => editor.state.doc.content.size,
+  outline: (from = 0, to = editor.state.doc.content.size) => outline(editor, from, to),
+  async paste(html: string, mode: core.PasteMode) {
+    pasteMode = mode;
+    const { from } = editor.state.selection;
+    const before = editor.state.doc.content.size;
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/html", html);
+    clipboardData.setData("text/plain", "plain text");
+    editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    await new Promise((done) => setTimeout(done, 200));
+    const { doc } = editor.state;
+    doc.check();
+    return { from, to: from + doc.content.size - before };
+  },
+  selectParagraphEnd(at: number) {
+    page.select(editor.state.doc.resolve(at).end());
+  },
   /** Types `mark` at the end of the text of every paragraph, as one transaction. */
   typeEverywhere(mark: string): number {
-    const { state } = editor;
+    const { state, view } = active();
     const places: number[] = [];
     state.doc.descendants((node, pos) => {
       if (!node.isTextblock) return true;
@@ -66,7 +176,7 @@ const page = {
     });
     const tr = state.tr.setMeta(core.SKIP_TRACKING, true);
     for (const at of places.reverse()) tr.insert(at, state.schema.text(mark, state.doc.resolve(at).nodeBefore?.marks));
-    editor.view.dispatch(tr);
+    view.dispatch(tr);
     return places.length;
   },
   isTracking: () => core.getParts(editor.state).settings.trackChanges,

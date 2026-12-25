@@ -250,7 +250,23 @@ ANNOTATION_IDS = frozenset(f"w:{n}@w:id" for n in (
     "trPrChange tcPrChange tblPrExChange numberingChange cellIns cellDel cellMerge").split())
 
 
-def diff_flat(before: Path, after: Path, ignore: frozenset = VOLATILE) -> list[Change]:
+def spell_out_fields(root) -> None:
+    """`w:fldSimple` as the complex field it is short for. Word turns one into the other at will."""
+    for field_ in list(root.iter(f"{{{W}}}fldSimple")):
+        def mark(kind: str):
+            run = etree.Element(f"{{{W}}}r")
+            etree.SubElement(run, f"{{{W}}}fldChar").set(f"{{{W}}}fldCharType", kind)
+            return run
+
+        code = etree.Element(f"{{{W}}}r")
+        text = etree.SubElement(code, f"{{{W}}}instrText")
+        text.text = field_.get(f"{{{W}}}instr")
+        text.set(XML_SPACE, "preserve")
+        parent, at = field_.getparent(), field_.getparent().index(field_)
+        parent[at:at + 1] = [mark("begin"), code, mark("separate"), *field_, mark("end")]
+
+
+def diff_flat(before: Path, after: Path, ignore: frozenset = VOLATILE, fields: bool = False) -> list[Change]:
     """Diff of two documents as Word re-serialised them (`Document.WordOpenXML`)."""
     def load(path: Path) -> dict[str, Node]:
         root = etree.fromstring(path.read_bytes().split(b"?>", 1)[-1], PARSER)
@@ -259,6 +275,8 @@ def diff_flat(before: Path, after: Path, ignore: frozenset = VOLATILE) -> list[C
             name = part.get(f"{PKG}name").lstrip("/")
             data = part.find(f"{PKG}xmlData")
             if data is not None and len(data) and not name.endswith(".rels") and not name.startswith("docProps"):
+                if fields:
+                    spell_out_fields(data[0])
                 found[name] = normalise(data[0], ignore)
         return found
 
@@ -331,6 +349,8 @@ def lint(path: Path) -> list[str]:
         if not blocks or blocks[-1] not in (q("p"), q("sdt"), q("customXml")):
             problems.append("a table cell does not end in a paragraph")
             break
+    if next((e for d in document.iter(q("del")) for e in d.iter(q("instrText"))), None) is not None:
+        problems.append("a deleted field has w:instrText, Word opens only w:delInstrText")
     for part, tag in (("footnotes", "footnoteReference"), ("endnotes", "endnoteReference"), ("comments", "commentReference")):
         tree = trees.get(f"word/{part}.xml")
         defined = {e.get(q("id")) for e in tree} if tree is not None else set()

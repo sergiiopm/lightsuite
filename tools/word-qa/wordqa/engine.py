@@ -15,7 +15,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from .paths import DOCX_CRATE
+from .paths import DOCX_CRATE, TOOL_DIR
 
 SUFFIX = ".exe" if os.name == "nt" else ""
 
@@ -24,8 +24,8 @@ class EngineError(RuntimeError):
     pass
 
 
-def build() -> Path:
-    """Folder with both CLIs, built in release mode when needed."""
+def build(extra: bool = False) -> Path:
+    """Folder with both CLIs, built in release mode when needed; `extra` adds our own, qa-save."""
     override = os.environ.get("DOCX_CLI_DIR")
     if override:
         return Path(override)
@@ -33,12 +33,13 @@ def build() -> Path:
         raise EngineError("crates/docx does not exist yet")
     # Its own target folder: the engine's author may be compiling at the same time.
     target = Path(__file__).resolve().parents[1] / ".work" / "cargo"
-    done = subprocess.run(
-        ["cargo", "build", "--release", "--bins", "--target-dir", str(target)],
-        cwd=DOCX_CRATE, capture_output=True, text=True, encoding="utf-8", timeout=600,
-    )
-    if done.returncode:
-        raise EngineError("crates/docx does not build:\n" + done.stderr[-1500:])
+    for crate in [DOCX_CRATE, TOOL_DIR / "engine"][:1 + extra]:
+        done = subprocess.run(
+            ["cargo", "build", "--release", "--bins", "--target-dir", str(target)],
+            cwd=crate, capture_output=True, text=True, encoding="utf-8", timeout=600,
+        )
+        if done.returncode:
+            raise EngineError(f"{crate.name} does not build:\n" + done.stderr[-1500:])
     return target / "release"
 
 
@@ -50,7 +51,7 @@ def command(folder: Path, name: str) -> list[str]:
     return [str(folder / f"{name}{SUFFIX}")]
 
 
-def call(folder: Path, name: str, *args) -> None:
+def call(folder: Path, name: str, *args) -> str:
     try:
         done = subprocess.run([*command(folder, name), *map(str, args)], capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
@@ -58,6 +59,7 @@ def call(folder: Path, name: str, *args) -> None:
     if done.returncode:
         message = done.stderr.decode("utf-8", "replace").strip()
         raise EngineError(f"{name} failed ({done.returncode}): {message[-400:]}")
+    return done.stdout.decode("utf-8", "replace")
 
 
 MARK = "\ue000"  # private use character, in no document of the corpus
