@@ -4,14 +4,14 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use pptx::{Changed, Composition, Edit, Fitted, ShapeView};
-use tauri::ipc::Response;
+use pptx::{Changed, Composition, Edit, Fitted, Media, ShapeView, Theme};
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::allowed::Allowed;
 use crate::dialogs::{self, Filter};
 use crate::disk;
-use crate::documents::{Opened, Recovery, Saved, Store};
+use crate::documents::{Layouts, Opened, Recovery, Saved, Store};
 use crate::error::{Error, Result};
 use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
@@ -132,6 +132,38 @@ pub async fn deck_render(id: String, slides: Vec<u32>, store: Documents<'_>) -> 
 pub async fn deck_previews(id: String, slide: u32, store: Documents<'_>) -> Result<Vec<(Composition, String)>> {
     let store = store.inner().clone();
     work(move || store.previews(&id, slide)).await
+}
+
+/// A picture that is about to go on a slide, as raw bytes. Of a drawing come its PNG and then the SVG itself.
+#[tauri::command]
+pub async fn stash_media(request: Request<'_>, store: Documents<'_>) -> Result<u64> {
+    let InvokeBody::Raw(bytes) = request.body() else { return Err(Error::unknown("a picture without bytes")) };
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    let (store, id, svg, mut bytes) = (store.inner().clone(), header("x-deck"), header("x-svg").parse().unwrap_or(0usize), bytes.clone());
+    work(move || {
+        let drawing = (svg > 0).then(|| bytes.split_off(bytes.len().saturating_sub(svg)));
+        store.stash(&id, Media::new(bytes, drawing)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn deck_theme(id: String, store: Documents<'_>) -> Result<Theme> {
+    let store = store.inner().clone();
+    work(move || store.theme(&id)).await
+}
+
+#[tauri::command]
+pub async fn deck_looks(id: String, slide: u32, store: Documents<'_>) -> Result<Vec<(&'static str, Theme, String)>> {
+    let store = store.inner().clone();
+    work(move || store.looks(&id, slide)).await
+}
+
+/// `with`: what the slide has in each of its layouts, and not the layouts empty.
+#[tauri::command]
+pub async fn deck_layouts(id: String, slide: u32, with: bool, store: Documents<'_>) -> Result<Layouts> {
+    let store = store.inner().clone();
+    work(move || store.layouts(&id, slide, with)).await
 }
 
 /// The shapes of a slide, for the canvas.

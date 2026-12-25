@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getLanguage, translate } from "@/app/i18n";
-import type { Changed, Composition, Edit, Fitted, ShapeInfo } from "./model";
+import type { Changed, Composition, Edit, Fitted, LayoutView, ShapeInfo, Theme } from "./model";
 import "./locales";
 
 export type ErrorCode =
@@ -45,9 +45,9 @@ export interface Saved { path: string; name: string; revision: number }
 export interface Recovery { key: string; path: string | null; name: string; savedAt: number }
 export interface RecentFile { path: string; name: string; folder: string }
 
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+async function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
   try {
-    return await invoke<T>(command, args);
+    return await invoke<T>(command, args, headers && { headers });
   } catch (error) {
     const failure = error as { code: ErrorCode; detail?: string; documentId?: string } | null;
     if (failure && typeof failure === "object" && "code" in failure) throw new BackendError(failure.code, failure.detail, failure.documentId);
@@ -87,6 +87,12 @@ export const backend = {
   fit: (id: string, slide: number, rev: number, texts: Fitted[]) => call<boolean>("deck_fit", { id, slide, rev, texts }),
   render: (id: string, slides: number[]) => call<string[]>("deck_render", { id, slides }),
   previews: (id: string, slide: number) => call<[Composition, string][]>("deck_previews", { id, slide }),
+  /** Bytes of a picture for the next change. With a drawing go its PNG and then the SVG. */
+  stash: (id: string, bytes: Uint8Array, drawing = 0) => call<number>("stash_media", bytes, { "x-deck": id, "x-svg": String(drawing) }),
+  mediaUrl: (id: string, part: string) => `http://slidelight-media.localhost/${id}/${encodeURIComponent(part)}`,
+  theme: (id: string) => call<Theme>("deck_theme", { id }),
+  looks: (id: string, slide: number) => call<[string, Theme, string][]>("deck_looks", { id, slide }),
+  layouts: (id: string, slide: number, filled: boolean) => call<[[LayoutView, string][], string | null]>("deck_layouts", { id, slide, with: filled }),
   shapes: (id: string, slide: number) => call<ShapeInfo[]>("deck_shapes", { id, slide }),
   preview: (id: string, slide: number, edit: Edit) => call<string>("deck_preview", { id, slide, edit }),
   styles: () => call<[string, string]>("slide_styles"),

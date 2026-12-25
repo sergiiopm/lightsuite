@@ -39,6 +39,8 @@ pub struct Deck {
     /// New or changed parts. `None` is a removed part.
     edits: BTreeMap<String, Option<Arc<[u8]>>>,
     pub(crate) main: String,
+    /// Names given to pictures. An undone one is not used again, because the page may still have the old picture.
+    pictures: BTreeSet<String>,
 }
 
 impl Deck {
@@ -50,7 +52,7 @@ impl Deck {
             .find(|r| rel_kind(&r.rel_type) == "officeDocument" && !r.external)
             .map(|r| resolve_target("", &r.target))
             .ok_or_else(|| Error::MissingPart("presentation".into()))?;
-        let deck = Deck { package, edits: BTreeMap::new(), main };
+        let deck = Deck { package, edits: BTreeMap::new(), main, pictures: BTreeSet::new() };
         let text = deck.text(&deck.main)?;
         if parse(&deck.main, &text)?.root().is_none_or(|r| doc_local(&text, r) != "presentation") {
             return Err(Error::Invalid("not a presentation".into()));
@@ -81,12 +83,25 @@ impl Deck {
         }
     }
 
+    /// The bytes of a part without a copy when they are already apart.
+    pub(crate) fn shared(&self, part: &str) -> Result<Option<Arc<[u8]>>> {
+        match self.edits.get(part) {
+            Some(data) => Ok(data.clone()),
+            None => Ok(self.bytes(part)?.map(Into::into)),
+        }
+    }
+
     pub(crate) fn text(&self, part: &str) -> Result<String> {
         let bytes = self.bytes(part)?.ok_or_else(|| Error::MissingPart(part.into()))?;
         crate::package::decode_xml(bytes, part)
     }
 
-    fn exists(&self, part: &str) -> bool {
+    /// A text part as it came in the file.
+    pub(crate) fn original(&self, part: &str) -> Option<String> {
+        self.package.text(self.package.stored_name(part)?).ok().flatten()
+    }
+
+    pub(crate) fn exists(&self, part: &str) -> bool {
         self.edits.get(part).map_or_else(|| self.package.stored_name(part).is_some(), Option::is_some)
     }
 
@@ -103,6 +118,38 @@ impl Deck {
     pub(crate) fn put(&mut self, part: &str, text: String) -> Result<()> {
         parse(part, &text)?;
         self.edits.insert(part.to_string(), Some(text.into_bytes().into()));
+        Ok(())
+    }
+
+    /// Stores a part that is not XML.
+    pub(crate) fn put_bytes(&mut self, part: &str, data: Arc<[u8]>) {
+        self.edits.insert(part.to_string(), Some(data));
+    }
+
+    /// A free name for a picture, with the extension of `like`.
+    pub(crate) fn free_media(&mut self, like: &str) -> String {
+        let ext = like.rsplit_once('.').map_or("png", |(_, e)| e);
+        let name = (1..)
+            .map(|i| format!("ppt/media/image{i}.{ext}"))
+            .find(|n| !self.pictures.contains(n) && !self.edits.contains_key(n) && !self.package.contains(n))
+            .unwrap_or_default();
+        self.pictures.insert(name.clone());
+        name
+    }
+
+    /// Takes a part out of the package, with its relations and its type.
+    pub(crate) fn drop_part(&mut self, part: &str) -> Result<()> {
+        for name in [part.to_string(), rels_path(part)] {
+            if self.exists(&name) {
+                let stored = self.package.stored_name(&name).unwrap_or(&name).to_string();
+                self.edits.insert(stored, None);
+            }
+        }
+        let mut types = ContentTypes::parse(self.text(CONTENT_TYPES)?)?;
+        types.remove(part);
+        if types.changed() {
+            self.put(CONTENT_TYPES, types.write())?;
+        }
         Ok(())
     }
 
@@ -332,7 +379,7 @@ impl Deck {
     }
 
     /// Links a slide from the presentation, and lists it after another one and in its section.
-    fn list_slide(&mut self, new_part: &str, new_id: u32, after: u32) -> Result<()> {
+    pub(crate) fn list_slide(&mut self, new_part: &str, new_id: u32, after: u32) -> Result<()> {
         let main = self.main.clone();
         let rels_name = rels_path(&main);
         let rels_text = self.text(&rels_name)?;
@@ -374,7 +421,7 @@ impl Deck {
     }
 
     /// A new XML part with its type and its relations.
-    fn add_part(&mut self, part: &str, xml: String, kind: &str, to: &[(&str, &str)]) -> Result<()> {
+    pub(crate) fn add_part(&mut self, part: &str, xml: String, kind: &str, to: &[(&str, &str)]) -> Result<()> {
         self.put(part, xml)?;
         let mut types = ContentTypes::parse(self.text(CONTENT_TYPES)?)?;
         types.ensure(part, kind);
@@ -550,7 +597,7 @@ impl Deck {
     }
 
     /// `ppt/slides/slide3.xml` to the first free number after the highest.
-    fn free_name(&self, part: &str) -> String {
+    pub(crate) fn free_name(&self, part: &str) -> String {
         let (stem, ext) = part.rsplit_once('.').unwrap_or((part, "xml"));
         let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
         // A removed part's name is not reused, so nothing old can point to it.

@@ -295,7 +295,10 @@ fn an_empty_placeholder_is_written_in() {
     let write = |text: &str| Edit::Text { slide, id: one.id, nth: one.nth, text: text.into(), grow: None };
     s.apply(write(""), false, None, None).unwrap();
     let find = |s: &Session| s.shapes(slide).unwrap().into_iter().find(|v| v.id == one.id).unwrap();
-    assert!(find(&s).empty.is_some() && !s.render(slide, "").unwrap().contains(&format!("data-id=\"{}\"", one.id)));
+    // Of an empty place there is only its name, which the slide hides.
+    let drawn = s.render(slide, "").unwrap();
+    let place = drawn.split(&format!("data-id=\"{}\"", one.id)).nth(1).unwrap().split("data-id").next().unwrap();
+    assert!(find(&s).empty.is_some() && place.contains("class=\"hint\"") && !place.contains("class=\"t\""));
     // The canvas gets the box with room for a letter, and the slide does not change.
     let rev = s.revision();
     assert!(s.preview(slide, write("\u{200b}"), "").unwrap().contains(&format!("data-id=\"{}\"", one.id)));

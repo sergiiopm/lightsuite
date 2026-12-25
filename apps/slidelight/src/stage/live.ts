@@ -3,6 +3,8 @@ import { t } from "@/app/i18n";
 import { sameShape, type Deck, type Drawing } from "~/app/deck";
 import type { Edit, End, Picked, ShapeInfo, Shift } from "~/app/model";
 import { Picture } from "./drawing";
+import { openPlace, openThing } from "~/looks/stage";
+import { removePicture } from "~/looks/pictures";
 import { growth } from "./fit";
 import {
   EMU, boundsOf, centre, endsOf, isStill, nearest, resized, shiftTo, snap, together, turn, turnedTo, within, type Bounds, type Box, type Guide, type Handle, type Point,
@@ -200,7 +202,7 @@ export class Live {
       hole.className = "hole";
       hole.dataset.id = String(shape.id);
       hole.dataset.nth = String(shape.nth);
-      hole.textContent = shape.empty || t(/itle/.test(shape.placeholder ?? "") ? "stage.emptyTitle" : "stage.emptyText");
+      hole.textContent = shape.empty || t(/^(pic|clipArt)$/.test(shape.placeholder ?? "") ? "pictures.insert" : /itle/.test(shape.placeholder ?? "") ? "stage.emptyTitle" : "stage.emptyText");
       this.place(hole, this.boxOf(shape));
       return hole;
     }));
@@ -374,6 +376,7 @@ export class Live {
       },
       end: (moved, now) => {
         if (!moved) {
+          if (!more && openPlace(deck, this.node(leaf))) return this.outline();
           if (more) {
             if (already) deck.pick(deck.chosen.filter((item) => !sameShape(item, shape)));
           } else if (already) {
@@ -705,7 +708,7 @@ export class Live {
     else if (some && step) {
       const by = (event.shiftKey ? 10 : 1) * EMU;
       arrange(taken.map(({ id, nth }) => ({ id, nth, dx: step[0] * by, dy: step[1] * by })));
-    } else if (some && (event.key === "Delete" || event.key === "Backspace")) void this.send({ type: "remove", slide: deck.current, shapes: [...deck.chosen] });
+    } else if (some && (event.key === "Delete" || event.key === "Backspace")) void (removePicture(deck) || this.send({ type: "remove", slide: deck.current, shapes: [...deck.chosen] }));
     else if (taken.length === 1 && (event.key === "Enter" || event.key === "F2")) void this.write(taken[0]);
     else if (!some && (step || /^Page(Up|Down)$/.test(event.key))) {
       const by = event.key === "PageUp" || (step && step[0] + step[1] < 0) ? -1 : 1;
@@ -725,7 +728,9 @@ export class Live {
   }
   /** What the script says is written in the script. Any other text, on the slide. */
   private async write(shape: ShapeInfo, at?: MouseEvent): Promise<void> {
-    if (!shape.writes || this.writer) return;
+    const node = this.node(shape);
+    if (this.writer || (node && openThing(this.deck, node, at && this.hit(at)))) return;
+    if (!shape.writes) return;
     const { deck } = this;
     const slide = deck.current;
     const key = { id: shape.id, nth: shape.nth };

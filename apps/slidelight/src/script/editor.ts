@@ -1,14 +1,14 @@
 /** The editor of the script: one for each deck, outside React, so a letter draws nothing but itself. */
 import { DOMSerializer, Fragment, Slice, type Node } from "prosemirror-model";
-import { EditorState, Plugin, PluginKey, TextSelection, type Command, type Transaction } from "prosemirror-state";
+import { EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { baseKeymap, selectParentNode } from "prosemirror-commands";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { t } from "@/app/i18n";
-import type { SlideInfo, Thing } from "~/app/model";
+import type { PictureInfo, SlideInfo, Thing } from "~/app/model";
 import { ICONS, type GlyphName } from "~/shell/icons";
-import { backspace, breakLine, del, enter, listFromTyping, newSlide, pasteText, shiftLevel, slideAt, startOf } from "./commands";
+import { backspace, breakLine, del, enter, listFromTyping, newSlide, pasteText, pictureIn, shiftLevel, slideAt, startOf, tab } from "./commands";
 import { toText } from "./paste";
-import { newLineId, runsOf, schema, slideNode, written } from "./schema";
+import { isItem, newLineId, runsOf, schema, slideNode, written } from "./schema";
 
 /** Set on changes that come from the engine, which already has them. */
 export const FROM_ENGINE = "engine";
@@ -21,6 +21,14 @@ export interface ScriptHost {
   changed(transaction: Transaction, before: EditorState): void;
   moved(): void;
   pick(slide: number, thing: Thing): void;
+  /** Whose pictures these are, for what is copied from one deck to another. */
+  readonly key: string;
+  /** What the engine knows of the picture of a line. */
+  picture(line: number): PictureInfo | undefined;
+  pictureUrl(part: string): string;
+  openPicture(): void;
+  /** Pictures that were in what was pasted, from a deck that is not this one. */
+  leftPictures(): void;
 }
 
 /** Every slide and line has a number of its own. In a copy, the first one keeps it, unless it is empty. */
@@ -31,19 +39,54 @@ function numbers(host: ScriptHost): Plugin {
       const seen = new Set<number>();
       const { tr } = state;
       state.doc.descendants((node, pos) => {
-        if (node.type !== schema.nodes.slide && node.type !== schema.nodes.line) return false;
+        if (node.type !== schema.nodes.slide && !isItem(node)) return false;
         const id = node.attrs.id as number;
         if (id && !seen.has(id)) seen.add(id);
         else {
           const next = node.type === schema.nodes.slide ? host.newSlideId() : newLineId();
           seen.add(next);
-          tr.setNodeMarkup(pos, undefined, { ...node.attrs, id: next });
+          // A picture has no text to keep, and one selected stays so.
+          if (node.type === schema.nodes.picture) tr.setNodeAttribute(pos, "id", next);
+          else tr.setNodeMarkup(pos, undefined, { ...node.attrs, id: next });
         }
         return node.type === schema.nodes.slide;
       });
       return tr.docChanged ? tr : null;
     },
   });
+}
+
+/** What a picture shows in the script. When it changes, its view is drawn again. */
+const infoOf = (host: ScriptHost, { attrs }: Node) => host.picture(attrs.id as number) ?? host.picture(attrs.of as number);
+class PictureView {
+  readonly dom = document.createElement("div");
+  private readonly image = document.createElement("img");
+  private readonly text = document.createElement("span");
+  constructor(private node: Node, private readonly host: ScriptHost) {
+    this.dom.className = "pic";
+    this.image.alt = "";
+    this.image.draggable = false;
+    this.image.decoding = "async";
+    this.dom.append(this.image, this.text);
+    this.draw();
+  }
+  private draw(): void {
+    const info = infoOf(this.host, this.node);
+    const source = info?.part ? this.host.pictureUrl(info.part) : "";
+    if (source && this.image.getAttribute("src") !== source) this.image.src = source;
+    this.image.hidden = !source;
+    this.text.textContent = info?.alt || info?.name || t("script.picture");
+    this.text.toggleAttribute("data-named", !info?.alt);
+  }
+  update(node: Node): boolean {
+    if (node.type !== schema.nodes.picture) return false;
+    this.node = node;
+    this.draw();
+    return true;
+  }
+  ignoreMutation(): boolean {
+    return true;
+  }
 }
 
 const looks = new PluginKey<DecorationSet>("looks");
@@ -104,6 +147,11 @@ function decorate(host: ScriptHost, state: EditorState): DecorationSet {
     if (isCurrent || full || hidden) found.push(Decoration.node(pos, pos + node.nodeSize, { class: `${isCurrent ? "cur" : ""}${full ? " over" : ""}${hidden ? " skip" : ""}` }));
     const head = node.firstChild!;
     if (!head.content.size) found.push(Decoration.node(pos + 1, pos + 1 + head.nodeSize, { class: "nil" }));
+    node.forEach((child, offset) => {
+      if (child.type !== schema.nodes.picture) return;
+      const shown = infoOf(host, child);
+      found.push(Decoration.node(pos + 1 + offset, pos + 2 + offset, { "data-shown": shown ? `${shown.part} ${shown.alt}` : "" }));
+    });
     const note = node.lastChild!;
     const noteAt = pos + node.nodeSize - 1 - note.nodeSize;
     if (!note.content.size) found.push(Decoration.node(noteAt, noteAt + note.nodeSize, { class: "nil" }));
@@ -125,7 +173,7 @@ const looksPlugin = (host: ScriptHost) => new Plugin<DecorationSet>({
 });
 
 const KEYS: Record<string, Command> = {
-  Enter: enter, "Shift-Enter": breakLine, Backspace: backspace, "Shift-Backspace": backspace, Delete: del, Tab: (state, dispatch) => shiftLevel(1)(state, dispatch) || true,
+  Enter: enter, "Shift-Enter": breakLine, Backspace: backspace, "Shift-Backspace": backspace, Delete: del, Tab: tab,
   "Shift-Tab": (state, dispatch) => shiftLevel(-1)(state, dispatch) || true, "Mod-Enter": newSlide,
 };
 function onKey(view: EditorView, event: KeyboardEvent): boolean {
@@ -138,6 +186,8 @@ function onKey(view: EditorView, event: KeyboardEvent): boolean {
 }
 
 export class ScriptEditor {
+  /** What is being pasted comes from another deck. */
+  private foreign = false;
   readonly view: EditorView;
   readonly element = document.createElement("div");
   constructor(readonly host: ScriptHost, slides: readonly SlideInfo[]) {
@@ -146,8 +196,21 @@ export class ScriptEditor {
     this.view = new EditorView(this.element, {
       state: state.apply(state.tr.setSelection(TextSelection.create(state.doc, 2))),
       attributes: { class: "text", role: "textbox", "aria-multiline": "true", "aria-label": t("script.label"), spellcheck: "true" },
+      nodeViews: { picture: (node) => new PictureView(node, host) },
       handleKeyDown: onKey,
+      handleDoubleClickOn: (_view, _pos, node) => {
+        if (node.type !== schema.nodes.picture) return false;
+        host.openPicture();
+        return true;
+      },
       handleTextInput: (view, from, to, text) => {
+        const shown = pictureIn(view.state);
+        if (shown) {
+          // A letter does not take the place of a picture. It goes below.
+          enter(view.state, view.dispatch);
+          view.dispatch(view.state.tr.insertText(text));
+          return true;
+        }
         const tr = listFromTyping(view.state, from, to, text);
         if (tr) view.dispatch(tr);
         return tr !== null;
@@ -155,16 +218,34 @@ export class ScriptEditor {
       handlePaste: (view, event) => {
         const { clipboardData } = event;
         // What was copied here keeps its lists and its bold. From outside only the text comes in.
-        if (clipboardData?.getData("text/html").includes("data-slidelight")) return false;
+        const html = clipboardData?.getData("text/html") ?? "";
+        if (html.includes("data-slidelight")) {
+          this.foreign = !html.includes(`data-slidelight="${host.key}"`);
+          return false;
+        }
         const tr = pasteText(view.state, clipboardData?.getData("text/plain") ?? "");
         if (tr) view.dispatch(tr.setMeta("paste", true));
         return true;
+      },
+      transformPasted: (slice) => {
+        if (!this.foreign) return slice;
+        this.foreign = false;
+        // Their pictures are in another file.
+        let left = false;
+        const clean = (fragment: Fragment): Fragment => Fragment.from(fragment.content.filter((node) => {
+          if (node.type === schema.nodes.picture) left = true;
+          return node.type !== schema.nodes.picture;
+        }).map((node) => (node.isTextblock || node.isLeaf ? node : node.copy(clean(node.content)))));
+        const content = clean(slice.content);
+        if (!left) return slice;
+        host.leftPictures();
+        return Slice.maxOpen(content);
       },
       handleDrop: () => true,
       clipboardSerializer: new (class extends DOMSerializer {
         serializeFragment(fragment: Fragment, options?: { document?: Document }, target?: HTMLElement | DocumentFragment) {
           const done = super.serializeFragment(fragment, options, target);
-          (done.firstChild as HTMLElement | null)?.setAttribute?.("data-slidelight", "");
+          (done.firstChild as HTMLElement | null)?.setAttribute?.("data-slidelight", host.key);
           return done;
         }
       })(DOMSerializer.nodesFromSchema(schema), DOMSerializer.marksFromSchema(schema)),
@@ -199,6 +280,28 @@ export class ScriptEditor {
     return slideAt(this.view.state.selection.$head).node.attrs.id as number;
   }
 
+  /** The line of the picture that is selected. */
+  get picture(): number | null {
+    return (pictureIn(this.view.state)?.node.attrs.id as number | undefined) ?? null;
+  }
+  /** The last line at or above the caret that says something, where a picture would go. Zero is before all of them. */
+  get line(): number | undefined {
+    const { $head } = this.view.state.selection;
+    const { node } = slideAt($head);
+    const index = $head.depth ? $head.index(1) : 0;
+    // From the title or the notes it goes at the end.
+    if (!isItem(node.child(Math.min(index, node.childCount - 1)))) return undefined;
+    return (node.children.slice(1, index + 1).reverse().find((child) => child.type === schema.nodes.picture || child.content.size)?.attrs.id as number | undefined) ?? 0;
+  }
+  /** Selects the picture of a line. */
+  selectPicture(line: number): void {
+    const { state } = this.view;
+    state.doc.descendants((node, pos) => {
+      if (node.type === schema.nodes.picture && node.attrs.id === line) this.view.dispatch(this.view.state.tr.setSelection(NodeSelection.create(state.doc, pos)).scrollIntoView());
+      return node.type === schema.nodes.slide;
+    });
+  }
+
   /** Puts the caret in a slide: in its title, or in the line that says `text`. */
   goTo(id: number, text?: string): void {
     const { state } = this.view;
@@ -216,10 +319,12 @@ export class ScriptEditor {
     const place = (pos: number) => {
       const $pos = state.doc.resolve(pos);
       const { node, index } = slideAt($pos);
+      if ($pos.depth === 1 && $pos.nodeAfter?.type === schema.nodes.picture) return [node.attrs.id, $pos.nodeAfter.attrs.id, 0, index];
       const block = $pos.depth > 1 ? $pos.parent : node.firstChild!;
       return [node.attrs.id, block.type.name === "line" ? block.attrs.id : block.type.name, $pos.depth > 1 ? $pos.parentOffset : 0, index];
     };
-    return JSON.stringify([place(state.selection.anchor), place(state.selection.head)]);
+    // The other end of a picture is already the next line.
+    return JSON.stringify([place(state.selection.anchor), place(pictureIn(state) ? state.selection.anchor : state.selection.head)]);
   }
 
   private place([slide, block, offset]: [number, number | string, number, number]): number | null {
@@ -228,8 +333,8 @@ export class ScriptEditor {
       if (node.attrs.id !== slide) return;
       let end = 1;
       node.forEach((child, at) => {
-        const own = child.type.name === "line" ? child.attrs.id === block : child.type.name === block;
-        if (own) found = pos + 2 + at + Math.min(offset, child.content.size);
+        const own = isItem(child) ? child.attrs.id === block : child.type.name === block;
+        if (own) found = pos + 1 + at + (child.isLeaf ? 0 : 1 + Math.min(offset, child.content.size));
         if (child.type.name !== "note") end = at + child.nodeSize;
       });
       // The line went away: the end of its slide.
@@ -267,7 +372,8 @@ export class ScriptEditor {
       const { doc, tr } = this.view.state;
       const at = [this.place(anchor), this.place(head)];
       const fallback = startOf(doc, Math.min(head[3] ?? 0, doc.childCount - 1)) + 2;
-      const selection = TextSelection.between(doc.resolve(at[0] ?? at[1] ?? fallback), doc.resolve(at[1] ?? at[0] ?? fallback));
+      const [from, to] = [doc.resolve(at[0] ?? at[1] ?? fallback), doc.resolve(at[1] ?? at[0] ?? fallback)];
+      const selection = from.pos === to.pos && !from.parent.inlineContent ? Selection.near(from, from.nodeAfter?.type === schema.nodes.picture ? 1 : -1) : TextSelection.between(from, to);
       const moved = tr.setSelection(selection).setMeta(FROM_ENGINE, true);
       this.view.dispatch(caret ? moved.scrollIntoView() : moved);
     } catch {

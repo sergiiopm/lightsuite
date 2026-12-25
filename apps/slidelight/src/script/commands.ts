@@ -1,12 +1,12 @@
 /** What the keys do in the script. Pure commands of ProseMirror, so the tests use the same ones as the app. */
 import { deleteSelection, toggleMark } from "prosemirror-commands";
 import type { Node, ResolvedPos } from "prosemirror-model";
-import { TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
+import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
 import type { ListKind } from "~/app/model";
 import { parseText, type PlainLine } from "./paste";
-import { lineNode, newLineId, noteNode, schema } from "./schema";
+import { isItem, lineNode, newLineId, noteNode, schema } from "./schema";
 
-const { slide, title, line, note, br } = schema.nodes;
+const { slide, title, line, picture, note, br } = schema.nodes;
 
 /** Set on what is undone by itself, and not with the letters around it. */
 export const APART = "apart";
@@ -22,9 +22,14 @@ export const startOf = (doc: Node, index: number): number => {
   return pos;
 };
 const caret = (tr: Transaction, pos: number) => tr.setSelection(TextSelection.create(tr.doc, pos)).scrollIntoView();
+/** The end of what is before `pos`: a text, or a picture as a whole. */
+const upTo = (tr: Transaction, pos: number) => tr.setSelection(Selection.near(tr.doc.resolve(pos), -1)).scrollIntoView();
+/** The picture that is selected. */
+export const pictureIn = ({ selection }: EditorState): { node: Node; pos: number } | null =>
+  selection instanceof NodeSelection && selection.node.type === picture ? { node: selection.node, pos: selection.from } : null;
 const isBare = (node: Node): boolean => {
   let bare = true;
-  node.descendants((child) => { if (child.isInline) bare = false; });
+  node.descendants((child) => { if (child.isInline || child.type === picture) bare = false; });
   return bare;
 };
 /** New slides get their number later, see `editor.ts`. */
@@ -41,6 +46,11 @@ export const newSlide: Command = (state, dispatch) => {
 export const enter: Command = (state, dispatch) => {
   if (!dispatch) return true;
   let { tr } = state;
+  const shown = pictureIn(state);
+  if (shown) {
+    dispatch(caret(tr.insert(shown.pos + 1, line.create({ id: newLineId() })), shown.pos + 2));
+    return true;
+  }
   if (!state.selection.empty) {
     deleteSelection(state, (deleted) => { tr = deleted; });
   }
@@ -60,7 +70,7 @@ export const enter: Command = (state, dispatch) => {
   }
   if (parent.type === line && !parent.content.size) {
     const below: Node[] = [];
-    node.forEach((child, _offset, index) => { if (child.type === line && index > $from.index(1)) below.push(child); });
+    node.forEach((child, _offset, index) => { if (isItem(child) && index > $from.index(1)) below.push(child); });
     const from = $from.before(2);
     const to = pos + node.nodeSize - 1 - node.lastChild!.nodeSize;
     tr.delete(from, to);
@@ -88,6 +98,7 @@ export const enter: Command = (state, dispatch) => {
 
 export const breakLine: Command = (state, dispatch) => {
   const { $from } = state.selection;
+  if (pictureIn(state)) return enter(state, dispatch);
   if ($from.parent.type === note) dispatch?.(state.tr.insertText("\n").scrollIntoView());
   else dispatch?.(state.tr.replaceSelectionWith(br.create()).scrollIntoView());
   return true;
@@ -103,16 +114,16 @@ function joinUp(state: EditorState, index: number, dispatch?: (tr: Transaction) 
   const noteAt = pos - 1 - above.lastChild!.nodeSize;
   if (isBare(below)) {
     // The caret goes to the end of the last line above.
-    dispatch?.(caret(tr.delete(pos, pos + below.nodeSize), noteAt - 1));
+    dispatch?.(upTo(tr.delete(pos, pos + below.nodeSize), noteAt));
     return true;
   }
   const lines: Node[] = [];
   if (below.firstChild!.content.size) lines.push(line.create({ id: newLineId() }, below.firstChild!.content));
-  below.forEach((child) => { if (child.type === line) lines.push(child); });
+  below.forEach((child) => { if (isItem(child)) lines.push(child); });
   const notes = [above.lastChild!.textContent, below.lastChild!.textContent].filter(Boolean).join("\n");
-  const whole = slide.create(above.attrs, [above.firstChild!, ...above.children.filter((child) => child.type === line), ...lines, noteNode(notes)]);
+  const whole = slide.create(above.attrs, [above.firstChild!, ...above.children.filter(isItem), ...lines, noteNode(notes)]);
   tr.replaceWith(pos - above.nodeSize, pos + below.nodeSize, whole);
-  dispatch?.(caret(tr, lines.length && below.firstChild!.content.size ? noteAt + 1 : noteAt - 1));
+  dispatch?.(lines.length && below.firstChild!.content.size ? caret(tr, noteAt + 1) : upTo(tr, noteAt));
   return true;
 }
 
@@ -125,7 +136,7 @@ export const backspace: Command = (state, dispatch) => {
   const before = $from.before(2);
   if (parent.type === note) {
     // A note does not join the lines. The caret goes up to them.
-    dispatch?.(caret(state.tr, before - 1));
+    dispatch?.(upTo(state.tr, before));
     return true;
   }
   if (parent.attrs.list !== "none") {
@@ -134,6 +145,13 @@ export const backspace: Command = (state, dispatch) => {
   }
   const above = state.doc.resolve(before).nodeBefore!;
   const at = before - 1;
+  if (above.type === picture) {
+    // It is not taken with a key that was for the text. The next one does it.
+    const { tr } = state;
+    if (!parent.content.size) tr.delete(before, before + parent.nodeSize);
+    dispatch?.(tr.setSelection(NodeSelection.create(tr.doc, before - 1)).scrollIntoView());
+    return true;
+  }
   if (above.type === line && !above.content.size) {
     // The empty one goes, so the text keeps its number.
     dispatch?.(state.tr.delete(before - above.nodeSize, before).scrollIntoView());
@@ -151,6 +169,10 @@ export const del: Command = (state, dispatch) => {
   const { parent } = $from;
   if ($from.parentOffset < parent.content.size) return false;
   const next = parent.type === note ? null : state.doc.resolve($from.after(2)).nodeAfter;
+  if (next?.type === picture) {
+    dispatch?.(state.tr.setSelection(NodeSelection.create(state.doc, $from.after(2))).scrollIntoView());
+    return true;
+  }
   if (next?.type === line) {
     const at = $from.after(2);
     const tr = parent.content.size || parent.type === title
@@ -189,10 +211,18 @@ export const shiftLevel = (by: 1 | -1): Command => (state, dispatch) => {
   dispatch?.(tr.setMeta(APART, true));
   return true;
 };
+/** In a plain line it separates cells, and in a list it goes a level in. */
+export const tab: Command = (state, dispatch) => {
+  const { $from, $to } = state.selection;
+  if (shiftLevel(1)(state, dispatch)) return true;
+  if ($from.parent.type === line && $from.sameParent($to) && $from.parent.attrs.list === "none") dispatch?.(state.tr.insertText("\t").scrollIntoView());
+  return true;
+};
 const styled = (mark: "strong" | "em"): Command => (state, dispatch) => state.selection.$from.parent.type !== note && toggleMark(schema.marks[mark])(state, dispatch);
 export const bold = styled("strong");
 export const italic = styled("em");
 export const hasMark = (state: EditorState, mark: "strong" | "em"): boolean => {
+  if (pictureIn(state)) return false;
   const { from, to, empty, $from } = state.selection;
   const type = schema.marks[mark];
   if (empty) return type.isInSet(state.storedMarks ?? $from.marks()) !== undefined;
@@ -206,10 +236,11 @@ export const moveSlide = (by: 1 | -1): Command => (state, dispatch) => {
   const { node, pos, index } = slideAt($head);
   const to = index + by;
   if (to < 0 || to >= state.doc.childCount) return false;
-  const inside = $head.pos - pos;
+  const inside = (pictureIn(state)?.pos ?? $head.pos) - pos;
   const tr = state.tr.delete(pos, pos + node.nodeSize);
   const at = startOf(tr.doc, to);
-  dispatch?.(caret(tr.insert(at, node).setMeta(APART, true), at + inside));
+  tr.insert(at, node).setMeta(APART, true);
+  dispatch?.(pictureIn(state) ? tr.setSelection(NodeSelection.create(tr.doc, at + inside)).scrollIntoView() : caret(tr, at + inside));
   return true;
 };
 export const deleteSlide: Command = (state, dispatch) => {
@@ -237,17 +268,20 @@ export function listFromTyping(state: EditorState, from: number, to: number, tex
 /** Text from anywhere: lines go in as lines, and after an empty line there is another slide. */
 export function pasteText(state: EditorState, text: string): Transaction | null {
   let { tr } = state;
-  if (!state.selection.empty) deleteSelection(state, (deleted) => { tr = deleted; });
+  const shown = pictureIn(state);
+  if (shown) caret(tr.insert(shown.pos + 1, line.create({ id: newLineId() })), shown.pos + 2);
+  else if (!state.selection.empty) deleteSelection(state, (deleted) => { tr = deleted; });
   const { $from } = tr.selection;
   const { parent } = $from;
   if (parent.type === note) return tr.insertText(text.replace(/\r\n?|\v/g, "\n").trimEnd()).scrollIntoView();
   const slides = parseText(text);
   if (!slides.length) return null;
   const [first, ...others] = slides;
-  if (!others.length && first.lines.length === 1 && !first.notes) {
+  const isRow = ({ text: value }: PlainLine) => value.includes("\t");
+  if (!others.length && first.lines.length === 1 && !first.notes && !(parent.type === title && isRow(first.lines[0]))) {
     const [only] = first.lines;
     // Inside a text it is only more text, with the spaces it had.
-    const piece = parent.content.size ? text.replace(/[\r\n\v\t]+/g, " ") : only.text;
+    const piece = parent.content.size ? text.replace(/[\r\n\v]+$/, "").replace(parent.type === title ? /[\r\n\v\t]+/g : /[\r\n\v]+/g, " ") : only.text;
     tr.insertText(piece);
     if (only.list !== "none" && parent.type === line && !parent.content.size) tr.setNodeMarkup($from.before(2), undefined, { ...parent.attrs, list: only.list, level: only.level });
     return tr.scrollIntoView();
@@ -261,15 +295,18 @@ export function pasteText(state: EditorState, text: string): Transaction | null 
   node.forEach((child, _offset, index) => { if (index < at) children.push(child); });
   const lines = [...first.lines];
   // An empty place takes the first line. Otherwise the text is split around what comes in.
-  if (parent.type === title) children.push(title.create(null, before.size || !lines.length ? before : schema.text(lines.shift()!.text)));
+  if (parent.type === title) children.push(title.create(null, before.size || !lines.length || isRow(lines[0]) ? before : schema.text(lines.shift()!.text)));
   else if (before.size) children.push(line.create(parent.attrs, before));
   children.push(...lines.map(asLine));
   const more = others.map((item) => {
-    const [head, ...rest] = item.lines;
+    // A table that comes alone has no title.
+    const alone = item.lines.length > 0 && isRow(item.lines[0]);
+    const head = alone ? null : item.lines[0];
+    const rest = alone ? item.lines : item.lines.slice(1);
     return slide.create({ id: 0 }, [title.create(null, head ? schema.text(head.text) : null), ...rest.map(asLine), noteNode(item.notes)]);
   });
   const tail: Node[] = after.size ? [line.create({ id: before.size || parent.type === title ? newLineId() : parent.attrs.id }, after)] : [];
-  node.forEach((child, _offset, index) => { if (index > at && child.type === line) tail.push(child); });
+  node.forEach((child, _offset, index) => { if (index > at && isItem(child)) tail.push(child); });
   const notes = [node.lastChild!.textContent, first.notes].filter(Boolean).join("\n");
   // What was below stays with the last thing that came in.
   let end: number;

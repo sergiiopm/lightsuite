@@ -9,12 +9,13 @@ import type { EditorState, Transaction } from "prosemirror-state";
 import { holdKeys } from "@/app/hold";
 import { t } from "@/app/i18n";
 import { notify } from "@/app/messages";
-import { APART } from "~/script/commands";
+import { editPicture } from "~/looks/open";
+import { APART, pictureIn } from "~/script/commands";
 import { ScriptEditor } from "~/script/editor";
 import { slideNode, written } from "~/script/schema";
 import { isTooMuch, measure, prepare } from "~/stage/drawing";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
-import type { Changed, Edit, Picked, ShapeInfo, SlideInfo } from "./model";
+import type { Changed, Edit, Picked, PictureInfo, ShapeInfo, SlideInfo } from "./model";
 
 /** What the interface shows of a deck in its tab. Replaced, never changed. */
 export interface DeckView {
@@ -82,6 +83,10 @@ export class Deck {
   private typedAt = 0;
   private caretBefore: string | null = null;
   private lastSlide = 0;
+  /** Pictures by their line, also of lines that went away and may be pasted again. */
+  private byLine = new Map<number, PictureInfo>();
+  /** What is picked was selected in the script. */
+  private ofScript = false;
 
   constructor(readonly key: string, file: OpenedDeck, title: string, private readonly hooks: Hooks) {
     this.id = file.id;
@@ -101,6 +106,11 @@ export class Deck {
         changed: (transaction, before) => this.typed(transaction, before),
         moved: () => this.follow(),
         pick: (slide, thing) => { this.go(slide); this.pick(thing); },
+        key: file.id,
+        picture: (line) => this.byLine.get(line),
+        pictureUrl: (part) => backend.mediaUrl(file.id, part),
+        openPicture: () => editPicture(this),
+        leftPictures: () => notify({ document: this.key, tag: "pictures", text: t("pictures.left") }),
       }, file.deck.slides);
       this.sent = this.script.view.state.doc;
     }
@@ -184,7 +194,10 @@ export class Deck {
   private learn(changed: Changed): void {
     this.order = changed.order;
     this.lastSlide = Math.max(this.lastSlide, ...changed.order);
-    for (const slide of changed.slides) this.slides.set(slide.id, slide);
+    for (const slide of changed.slides) {
+      this.slides.set(slide.id, slide);
+      for (const picture of slide.pictures) if (picture.line !== null) this.byLine.set(picture.line, picture);
+    }
     if (this.slides.size > changed.order.length) {
       const alive = new Set(changed.order);
       for (const id of [...this.slides.keys()]) if (!alive.has(id)) { this.slides.delete(id); this.drawings.delete(id); this.maps.delete(id); this.full.delete(id); }
@@ -211,6 +224,7 @@ export class Deck {
       } else this.script.redraw();
       this.current = this.script.current;
       this.order = this.script.order;
+      this.followPicture();
     } else {
       const place = changed.caret ? Number(changed.caret) : this.current;
       this.current = this.slides.has(place) ? place : this.order[Math.min(Math.max(at, 0), this.order.length - 1)];
@@ -227,7 +241,7 @@ export class Deck {
 
   private typed(transaction: Transaction, before: EditorState): void {
     const now = performance.now();
-    const more = transaction.doc.childCount !== before.doc.childCount || transaction.getMeta("paste") || transaction.getMeta(APART);
+    const more = transaction.doc.childCount !== before.doc.childCount || transaction.getMeta("paste") || transaction.getMeta(APART) || pictureIn(before) !== null;
     if (!this.waiting) {
       this.joins = !this.apart && !more && now - this.typedAt < TOGETHER;
       this.caretBefore = this.script!.caret(before);
@@ -274,7 +288,16 @@ export class Deck {
       this.chosen = [];
       this.apart = true;
     }
+    this.followPicture();
     this.hooks.pulse();
+  }
+  /** A picture selected in the script is the one taken on the slide, and is let go with it. */
+  private followPicture(): void {
+    const line = this.script?.picture ?? null;
+    const found = line === null ? undefined : this.slide?.pictures.find((picture) => picture.line === line);
+    if (found) this.chosen = [{ id: found.id, nth: found.nth }];
+    else if (this.ofScript) this.chosen = [];
+    this.ofScript = found !== undefined;
   }
 
   // ---------------------------------------------------------------- other changes
@@ -287,18 +310,19 @@ export class Deck {
   async edit(edit: Edit, merge = false): Promise<boolean> {
     if (edit.type !== "text" && edit.type !== "notes") this.commit();
     // The next key may be about the order of the slides, which is not known until this is done.
-    const release = ["order", "duplicate", "delete"].includes(edit.type) ? holdKeys() : null;
+    const release = ["order", "duplicate", "insert", "delete"].includes(edit.type) ? holdKeys() : null;
     try {
       await this.run(async () => {
         await this.send();
         const caret = this.script?.caret() ?? String(this.current);
-        const after = edit.type === "duplicate" && !this.script ? String(edit.copy) : caret;
+        const made = this.script ? null : edit.type === "duplicate" ? edit.copy : edit.type === "insert" ? edit.slide : null;
+        const after = made === null ? caret : String(made);
         const changed = await backend.edit(this.id, edit, merge, caret, after).catch((error: unknown) => {
           this.refused += 1;
           throw error;
         });
         this.apart = true;
-        this.take(edit.type === "duplicate" && !this.script ? { ...changed, caret: after } : changed, true);
+        this.take(made === null ? changed : { ...changed, caret: after }, true);
       });
       return true;
     } catch (error) {
@@ -415,6 +439,14 @@ export class Deck {
     return prepare().then(() => this.run(async () => (await backend.previews(this.id, id)).map(([composition, html]) => ({ composition, html: measure(html).html }))));
   }
 
+  /** Asks the engine something about the deck as it is now, with everything written in it. */
+  query<T>(work: () => Promise<T>): Promise<T> {
+    return prepare().then(() => this.run(async () => {
+      await this.send();
+      return work();
+    }));
+  }
+
   // ---------------------------------------------------------------- the way out
 
   /**
@@ -458,5 +490,7 @@ export class Deck {
 /** For tests and the console: whether script and engine say the same. */
 export const agrees = (deck: Deck): boolean => !deck.script || deck.script.view.state.doc.children.every((node) => {
   const info = deck.slides.get(node.attrs.id as number);
-  return info !== undefined && slideNode(info).eq(slideNode(written(node)));
+  // A copied picture still says whose it is. The engine has it as one more.
+  const own = written(node);
+  return info !== undefined && slideNode(info).eq(slideNode({ ...own, lines: own.lines.map((item) => (item.picture === undefined ? item : { ...item, picture: item.id })) }));
 });

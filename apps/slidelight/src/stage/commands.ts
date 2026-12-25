@@ -3,6 +3,7 @@ import type { MessageKey } from "@/app/i18n";
 import { fromKeyboard } from "@/ui/input-mode";
 import type { Deck, Drawing } from "~/app/deck";
 import type { Edit, Shift, Stack } from "~/app/model";
+import { removePicture } from "~/looks/pictures";
 import { registerCommands, type AppCommand } from "~/shell/commands";
 import { EMU, aligned, distributed, type Alignment } from "./places";
 
@@ -57,5 +58,5 @@ registerCommands([
     heard: () => document.activeElement?.classList.contains("live") ?? false,
     run: (deck) => change(deck, { type: "copy", slide: deck.current, shapes: [...deck.chosen], dx: 20 * EMU, dy: 20 * EMU }),
   },
-  { id: "shape.delete", label: "stage.remove", words: "words.remove", icon: "trash", enabled: some, run: (deck) => change(deck, { type: "remove", slide: deck.current, shapes: [...deck.chosen] }) },
+  { id: "shape.delete", label: "stage.remove", words: "words.remove", icon: "trash", enabled: some, run: (deck) => void (removePicture(deck) || change(deck, { type: "remove", slide: deck.current, shapes: [...deck.chosen] })) },
 ]);

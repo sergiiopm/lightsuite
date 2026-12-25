@@ -1,6 +1,7 @@
 //! `pptx-spike list deck.pptx`
 //! `pptx-spike script deck.pptx`, the deck as an outline with a verdict per slide
 //! `pptx-spike sample out.pptx`, a deck written here with every composition
+//! `pptx-spike pictures out.pptx photo.jpg drawing.svg drawing.png [look]`, a deck with pictures, quotes and tables
 //! `pptx-spike read deck.pptx`, what the script of the app shows of a deck
 //! `pptx-spike render deck.pptx <folder>`
 //! `pptx-spike edit deck.pptx out.pptx <edit>...`, slides counted from 1:
@@ -21,6 +22,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     match args[..] {
         ["list", file] => list(file),
         ["sample", out] => sample(out),
+        ["pictures", out, photo, svg, png, ref look @ ..] => pictures(out, [photo, svg, png], look.first().copied()),
         ["read", file] => read(file),
         ["script", file] => script(file),
         ["render", file, folder] => render(file, Path::new(folder)),
@@ -61,7 +63,7 @@ fn sample(out: &str) -> Result<(), Box<dyn Error>> {
                     _ => (pptx::List::None, *t),
                 };
                 let bold = t.starts_with('*');
-                pptx::ScriptLine { id: line, runs: vec![pptx::Run { text: t.trim_start_matches('*').into(), bold, italic: false }], list, level: 0 }
+                pptx::ScriptLine { id: line, runs: vec![pptx::Run { text: t.trim_start_matches('*').into(), bold, italic: false }], list, level: 0, picture: None }
             })
             .collect(),
         notes: notes.to_string(),
@@ -72,6 +74,61 @@ fn sample(out: &str) -> Result<(), Box<dyn Error>> {
     Ok(fs::write(out, s.bytes()?)?)
 }
 
+fn pictures(out: &str, files: [&str; 3], look: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let [photo, svg, png] = files.map(fs::read);
+    let (photo, drawing) = (pptx::Media::new(photo?, None)?, pptx::Media::new(png?, Some(svg?))?);
+    // Pictures as (P)hoto or (D)rawing after the lines.
+    let slides: [(&str, &[&str]); 12] = [
+        ("El mercado abre por la tarde", &["Propuesta de reforma para el mercado de Abastos"]),
+        ("“Aquí no se queda nadie, porque no hay ni una sombra donde sentarse a comer”", &["Una vecina de la plaza, en octubre"]),
+        ("La plaza a las tres", &["Ni una sombra desde la una", "Los puestos cierran a las dos", "P"]),
+        ("El plano nuevo", &["Toldos en el lado sur", "D"]),
+        ("Antes y después", &["Las mismas piedras", "P", "D"]),
+        ("Tres esquinas", &["P", "D", "P", "Una por cada entrada"]),
+        ("Cuatro momentos del día", &["P", "D", "P", "D"]),
+        ("La plaza vista desde la torre", &["P"]),
+        ("Cuánto cambia cada zona", &["Puestos abiertos por la tarde", "Zona\tHoy\tCon la reforma\tDiferencia", "Pescado\t12\t9\t-3", "Verdura y fruta\t18\t21\t+3", "Total\t30\t30\t0", "Recuento propio, octubre de 2026"]),
+        ("Horario", &["Día\tMañana\tTarde", "Lunes a jueves\tDe siete a dos\tDe cinco a nueve", "Viernes\tDe siete a tres\tDe cinco a diez, con la plaza abierta hasta las doce", "Sábado\tDe ocho a tres\tCerrado"]),
+        ("Dieciséis filas", &["Mes\tVisitas", "Enero\t1.200", "Febrero\t1.350", "Marzo\t1.500", "Abril\t1.610", "Mayo\t1.720", "Junio\t1.810", "Julio\t1.300", "Agosto\t900", "Septiembre\t1.640", "Octubre\t1.700", "Noviembre\t1.500", "Diciembre\t2.100", "Media\t1.500", "Máximo\t2.100", "Total\t19.930"]),
+        ("Siete de cada diez", &["72 % de las visitas llegan antes de las doce", "Recuento propio"]),
+    ];
+    let mut s = pptx::Session::new("es-ES")?;
+    let mut line = 0;
+    let mut order = Vec::new();
+    for (i, (title, lines)) in slides.iter().enumerate() {
+        let id = 256 + i as u32;
+        order.push(id);
+        let text = |t: &str| vec![pptx::Run { text: t.into(), bold: false, italic: false }];
+        let mut last = None;
+        let mut written = Vec::new();
+        for t in lines.iter().filter(|t| !matches!(**t, "P" | "D")) {
+            line += 1;
+            written.push(pptx::ScriptLine { id: line, runs: text(t), list: pptx::List::None, level: 0, picture: None });
+        }
+        s.apply(pptx::Edit::Script { order: Some(order.clone()), slides: vec![pptx::Written { id, title: text(title), lines: written.clone(), notes: String::new() }] }, false, None, None)?;
+        let mut texts = written.iter();
+        for t in *lines {
+            if !matches!(*t, "P" | "D") {
+                last = texts.next().map(|l| l.id);
+                continue;
+            }
+            line += 1;
+            let media = s.stash(if *t == "P" { photo.clone() } else { drawing.clone() });
+            let (name, alt) = if *t == "P" { ("Plaza", "La plaza a las tres de la tarde") } else { ("Plano", "") };
+            s.apply(pptx::Edit::Picture { slide: id, line, after: last, media, name: name.into(), alt: alt.into() }, false, None, None)?;
+            last = Some(line);
+        }
+        // In the order they have above, also those before the first line.
+        let (mut texts, mut shown) = (written.into_iter(), s.everything()?.slides[i].reading.lines.clone().into_iter().filter(|l| l.picture.is_some()));
+        let all = lines.iter().filter_map(|t| if matches!(*t, "P" | "D") { shown.next() } else { texts.next() }).collect();
+        s.apply(pptx::Edit::Script { order: None, slides: vec![pptx::Written { id, title: text(title), lines: all, notes: String::new() }] }, false, None, None)?;
+    }
+    if let Some(l) = look.and_then(|l| pptx::LOOKS.iter().find(|x| x.id == l)) {
+        s.apply(pptx::Edit::Theme { theme: pptx::Theme { colors: l.colors.map(String::from).to_vec(), fonts: l.fonts.map(String::from) } }, false, None, None)?;
+    }
+    Ok(fs::write(out, s.bytes()?)?)
+}
+
 fn read(file: &str) -> Result<(), Box<dyn Error>> {
     let mut s = pptx::Session::open(fs::read(file)?)?;
     println!("script: {}", s.scripted());
@@ -79,7 +136,12 @@ fn read(file: &str) -> Result<(), Box<dyn Error>> {
         let r = v.reading;
         let text = |runs: &[pptx::Run]| runs.iter().map(|r| if r.bold { format!("*{}*", r.text) } else { r.text.clone() }).collect::<String>();
         println!("{} {:?}{}{} {}", v.id, r.composition, if v.auto { " auto" } else { "" }, if r.by_hand { " by hand" } else { "" }, text(&r.title));
-        r.lines.iter().for_each(|l| println!("  {:?} {} {}", l.list, l.level, text(&l.runs)));
+        for l in &r.lines {
+            match r.pictures.iter().find(|p| l.picture.is_some() && p.line == Some(l.id)) {
+                Some(p) => println!("  <{}{}{}>", p.name, if p.alt.is_empty() { "" } else { ": " }, p.alt),
+                None => println!("  {:?} {} {}", l.list, l.level, text(&l.runs)),
+            }
+        }
         r.things.iter().for_each(|t| println!("  [{} {}]", t.kind, t.name));
         if !r.notes.is_empty() {
             println!("  > {}", r.notes.replace('\n', " / "));

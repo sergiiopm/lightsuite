@@ -21,7 +21,7 @@ export const script: typeof es.script = {
   picture: "Picture", chart: "Chart", table: "Table", shape: "Shape", group: "Group", object: "Object",
 };
 export const stage: typeof es.stage = {
-  live: "Slide", compositions: "Composition", compositionOf: "Composition, {name}", cover: "Cover", titleText: "Title and text", columns: "Columns", figure: "Figure", byHand: "By hand",
+  live: "Slide", compositions: "Composition", compositionOf: "Composition, {name}", cover: "Cover", titleText: "Title and text", columns: "Columns", figure: "Figure", quote: "Quote", picture: "With picture", photo: "Large picture", table: "Table", byHand: "By hand",
   notes: "Notes", notesEmpty: "Write the notes of this slide", failed: "This slide can't be drawn. It is kept as it is when you save.",
   emptyTitle: "Click to write a title", emptyText: "Click to write",
   insert: "Insert", insertOf: "Insert {name}", textBox: "Text box", rect: "Rectangle", roundRect: "Rounded rectangle", ellipse: "Ellipse", triangle: "Triangle", rightArrow: "Block arrow",

@@ -14,7 +14,8 @@ export function parseLine(source: string): PlainLine {
     const found = pattern.exec(source);
     if (found) return { text: source.slice(found[0].length).trimEnd(), list, level: depth(found[1]) };
   }
-  return { text: source.trim(), list: "none", level: 0 };
+  // Cells stay apart, also when the first one is empty.
+  return { text: source.trim().includes("\t") ? source.replace(/^ +/, "").trimEnd() : source.trim(), list: "none", level: 0 };
 }
 
 /** Slides without anything are left out. */

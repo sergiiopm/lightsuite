@@ -116,6 +116,89 @@ impl Para {
         out
     }
 
+    /// Several paragraphs as one, with a character between them. The first one gives its look.
+    pub fn join(paras: Vec<Para>, between: char, a: &str) -> Para {
+        let mut out = Para { a: a.to_string(), ..Para::default() };
+        for (i, p) in paras.into_iter().enumerate() {
+            if i == 0 {
+                out.ppr = p.ppr;
+            } else {
+                // It looks like what is around it, so nothing splits there.
+                let props = p.letters.first().or(out.letters.last()).map_or_else(|| run_props(&p.end).into(), |l| Rc::<str>::from(without_link(&l.props)));
+                out.letters.push(Letter { c: between, props, solid: None });
+            }
+            out.letters.extend(p.letters);
+            if out.end.is_empty() {
+                out.end = p.end;
+            }
+        }
+        out
+    }
+
+    /// The pieces between a character, all with the look of the whole.
+    pub fn split(&self, at: char) -> Vec<Para> {
+        self.letters.split(|l| l.c == at).map(|letters| Para { letters: letters.to_vec(), big: None, ..self.clone() }).collect()
+    }
+
+    /// `pPr`, or nothing.
+    pub fn look(&self) -> &str {
+        &self.ppr
+    }
+
+    pub fn set_look(&mut self, ppr: String) {
+        self.ppr = ppr;
+    }
+
+    /// Size of all its letters, in hundredths of a point; none leaves it to where they are.
+    pub fn set_size(&mut self, size: Option<u32>) {
+        let size = size.map(|s| s.to_string());
+        let mut done: Option<(Rc<str>, Rc<str>)> = None;
+        for l in &mut self.letters {
+            if let Some((_, new)) = done.as_ref().filter(|(old, _)| Rc::ptr_eq(old, &l.props) || *old == l.props) {
+                l.props = new.clone();
+                continue;
+            }
+            let new: Rc<str> = if attribute(&l.props, "sz") == size.as_deref() { l.props.clone() } else { set_attribute(&l.props, "sz", size.as_deref(), &self.a).into() };
+            done = Some((l.props.clone(), new.clone()));
+            l.props = new;
+        }
+        if attribute(&self.end, "sz") != size.as_deref() {
+            let end = if self.end.is_empty() { format!("<{}endParaRPr/>", self.a) } else { self.end.clone() };
+            self.end = set_attribute(&end, "sz", size.as_deref(), &self.a);
+        }
+    }
+
+    /// Bold and, over the color of the text, one of the theme.
+    pub fn dress(&mut self, color: Option<&str>) {
+        let a = self.a.clone();
+        self.each(|p| {
+            let p = if p.is_empty() { format!("<{a}rPr/>") } else { p.to_string() };
+            let p = set_flag(&p, "b", true);
+            match color {
+                Some(c) if !p.contains("Fill") => first_child(&p, &scheme_fill(c, &a)),
+                _ => p,
+            }
+        });
+    }
+
+    /// Undoes [`Para::dress`], when every letter has it.
+    pub fn undress(&mut self, color: &str) -> bool {
+        if self.letters.is_empty() || !self.letters.iter().all(|l| is_on(&l.props, "b")) {
+            return false;
+        }
+        let fill = scheme_fill(color, &self.a);
+        self.each(|p| no_content(&set_flag(p, "b", false).replace(&fill, "")));
+        true
+    }
+
+    /// Changes the properties of every letter, and those of what will be typed.
+    fn each(&mut self, change: impl Fn(&str) -> String) {
+        for l in &mut self.letters {
+            l.props = change(&l.props).into();
+        }
+        self.end = end_props(&change(&run_props(&self.end)));
+    }
+
     pub fn is_empty(&self) -> bool {
         self.letters.is_empty()
     }
@@ -372,6 +455,30 @@ fn set_attribute(props: &str, name: &str, value: Option<&str>, a: &str) -> Strin
     }
     let slash = if props[..close].ends_with('/') { "/" } else { "" };
     format!("{}{attrs}{slash}{}", &props[..tag_end], &props[close..])
+}
+
+fn scheme_fill(color: &str, a: &str) -> String {
+    format!("<{a}solidFill><{a}schemeClr val=\"{color}\"/></{a}solidFill>")
+}
+
+/// Puts an element first in another, after its outline.
+fn first_child(props: &str, element: &str) -> String {
+    if let Some(open) = props.strip_suffix("/>").filter(|_| !props.contains("</")) {
+        return format!("{open}>{element}</{}>", props[1..].split([' ', '/', '>']).next().unwrap_or_default());
+    }
+    let line = children(props).into_iter().find(|c| c.0 == "ln").and_then(|c| Some(props.find(&c.1)? + c.1.len()));
+    match line.or(props.find('>').map(|i| i + 1)) {
+        Some(i) => format!("{}{element}{}", &props[..i], &props[i..]),
+        None => props.to_string(),
+    }
+}
+
+/// `<a></a>` as `<a/>`.
+fn no_content(props: &str) -> String {
+    match props.split_once("></") {
+        Some((open, _)) if !open.contains('>') => format!("{open}/>"),
+        _ => props.to_string(),
+    }
 }
 
 fn prefix(props: &str) -> String {

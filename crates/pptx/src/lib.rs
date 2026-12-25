@@ -19,20 +19,25 @@ mod xml;
 
 mod arrange;
 mod color;
+mod compose;
 mod deck;
 mod geometry;
 mod lines;
+mod media;
 mod para;
 mod render;
 mod script;
 mod session;
 mod shapes;
+mod table;
 mod template;
 mod text;
 
 pub use arrange::{End, Kind, ShapeView, Shift, Stack, To};
 pub use deck::Deck;
 pub use error::{Error, Result};
+pub use compose::{LayoutView, Look, Theme, LOOKS};
+pub use media::{Media, Picture};
 pub use lines::{Line as ScriptLine, Reading, Thing};
 pub use para::{List, Run};
 pub use render::{Rendered, FACES, STYLE};

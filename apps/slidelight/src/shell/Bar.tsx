@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { t, useLanguage } from "@/app/i18n";
 import { Menu, MenuSeparator, IconButton } from "@/ui";
 import { useDeck } from "~/app/session";
+import { LooksTools, PictureTools } from "~/looks/Looks";
 import { ALIGNMENTS, INSERTS, ORDERS } from "~/stage/commands";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./icons";
@@ -26,14 +27,15 @@ export function Bar() {
           <div className="tool-group">
             <Tool id="view.script" icon={scripted ? "script" : "list"} label={scripted ? undefined : t("app.list")} /><Tool id="edit.undo" /><Tool id="edit.redo" />
           </div>
-          <div className="tool-group" data-gap=""><ToolMenu name={t("stage.insert")} icon="shape" groups={[INSERTS]} pressed={drawing || undefined} /></div>
+          <div className="tool-group" data-gap=""><ToolMenu name={t("stage.insert")} icon="shape" groups={[INSERTS]} pressed={drawing || undefined} /><Tool id="picture.insert" /></div>
           {shapes ? (
-            <div className="tool-group" data-gap="">
+            <><div className="tool-group" data-gap="">
               <ToolMenu name={t("stage.align")} icon="align" groups={ALIGNMENTS} /><ToolMenu name={t("stage.order")} icon="order" groups={ORDERS} /><Tool id="shape.delete" />
-            </div>
+            </div><PictureTools /></>
           ) : <><div className="tool-group" data-gap="">
-            {scripted && <Tool id="slide.new" />}<Tool id="slide.duplicate" /><Tool id="slide.delete" />
+            <Tool id="slide.new" /><Tool id="slide.duplicate" /><Tool id="slide.delete" />
           </div>
+          <LooksTools />
           {scripted && (
             <>
               <div className="tool-group" data-gap="">

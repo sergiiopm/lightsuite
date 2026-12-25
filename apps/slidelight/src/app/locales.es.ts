@@ -19,7 +19,7 @@ export const script = {
   picture: "Imagen", chart: "Gráfico", table: "Tabla", shape: "Forma", group: "Grupo", object: "Objeto",
 };
 export const stage = {
-  live: "Diapositiva", compositions: "Composición", compositionOf: "Composición {name}", cover: "Portada", titleText: "Título y texto", columns: "Columnas", figure: "Dato", byHand: "A mano",
+  live: "Diapositiva", compositions: "Composición", compositionOf: "Composición {name}", cover: "Portada", titleText: "Título y texto", columns: "Columnas", figure: "Dato", quote: "Cita", picture: "Con imagen", photo: "Imagen grande", table: "Tabla", byHand: "A mano",
   notes: "Notas", notesEmpty: "Escribe las notas de esta diapositiva", failed: "Esta diapositiva no se puede dibujar. Al guardar se conserva como está.",
   emptyTitle: "Haz clic para escribir un título", emptyText: "Haz clic para escribir",
   insert: "Insertar", insertOf: "Insertar {name}", textBox: "Cuadro de texto", rect: "Rectángulo", roundRect: "Rectángulo redondeado", ellipse: "Elipse", triangle: "Triángulo", rightArrow: "Flecha gruesa",

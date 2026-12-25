@@ -115,6 +115,11 @@ pub(crate) fn holds_script(shape: &Shape) -> bool {
     shape.depth == 0 && shape.placeholder.as_ref().is_some_and(|p| text(&p.0))
 }
 
+/// An empty place for a picture.
+fn waits_picture(shape: &Shape) -> bool {
+    shape.depth == 0 && shape.placeholder.as_ref().is_some_and(|p| matches!(p.0.as_str(), "pic" | "clipArt"))
+}
+
 fn round(v: f64) -> i64 {
     v.round() as i64
 }
@@ -370,7 +375,7 @@ impl Deck {
             let name = preset.as_ref().map_or("rect", |g| g.0.as_str());
             let straight = s.kind == "cxnSp" || (s.kind == "sp" && name == "line");
             let written = s.text.as_deref().is_some_and(|t| !t.trim().is_empty());
-            let empty = (s.kind == "sp" && holds_script(&s) && !written).then(|| {
+            let empty = (s.kind == "sp" && (holds_script(&s) || waits_picture(&s)) && !written).then(|| {
                 let asks = line.iter().any(|&(i, m)| {
                     let ph = doc_ph(docs[i], m);
                     i < 2 && ph.is_some_and(|ph| flag(docs[i], ph, "hasCustomPrompt"))
