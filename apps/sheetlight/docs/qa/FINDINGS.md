@@ -1,13 +1,13 @@
 # Sheetlight against Excel
 
-Found with [`tools/excel-qa`](../../../../tools/excel-qa/README.md) (Excel 16.0, build 20625) on 28
+Found with [`tools/excel-qa`](../../../../tools/excel-qa/README.md) (Excel 16.0, build 20625) on 29
 workbooks made by Excel, 600 formulas, 1,900 formatted cells and the CSV files of `tests/corpus`.
 Last run: 25 December 2026.
 
 | Check | Result |
 |---|---|
-| Open and save without edits | 28 of 28 workbooks the same, and CSV files byte for byte |
-| Eleven kinds of edits against the same ones in Excel | 223 pairs, none repaired or refused by Excel; 154 the same, 50 with the small differences below, 16 that Excel does not allow, 3 with nothing to compare |
+| Open and save without edits | 29 of 29 workbooks the same, and CSV files byte for byte |
+| 25 kinds of edits against the same ones in Excel | 432 pairs, none repaired or refused by Excel: 299 the same, 83 with the differences below, 40 that Excel does not allow, 10 that Sheetlight refuses with a message |
 | Results of formulas | 585 of 602 in `30-functions` and 4,156 of 4,267 in `31-edge-cases`. Half of the rest is not a fault: the Excel of the tests does not have `TEXTSPLIT` and the like |
 | What cells show | every cell written down from Excel, except one odd format and the short Spanish names of months and days, which depend on Windows |
 
@@ -29,6 +29,8 @@ Most serious first. Each one has a test.
 | Times and cents rounded down (`11:29` for `11:30`) | `horario_calendario` | The binary number was rounded, not the 15 digits |
 | Notes lost their format and conversations when their row moved | 10 | They were written again |
 | E-mail addresses turned blue and underlined when inserting a row | `clientes_inventario` | The cell was typed again |
+
+The faults that the independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
 
 ## Open: results
 
@@ -68,15 +70,30 @@ formula typed here. How a user would notice:
 
 | Importance | Difference | Workbook |
 |---|---|---|
-| Medium | A duplicated sheet does not take its slicers, nor its names of sheet, nor a copy of its pivot table | 07, 12, 13, 27 |
+| Medium | A duplicated sheet does not take its slicers, which is said, nor its names of sheet, nor a copy of its pivot table | 07, 12, 13, 27 |
 | Medium | Deleting a column of a table turns the formulas that named it into ordinary references | 06 |
 | Medium | In a workbook that counts from 1904, a plain number typed in a cell of dates is saved as a date before 1904. Dates typed as dates are right | 24 |
 | Low | New rows do not join the group of the ones around them, nor extend sparklines | 14, 18 |
 | Low | Editing one CSV cell writes the whole file: numbers lose the zeros at the end (`1,50` → `1,5`) and unneeded quotes go, as in Excel | CSV |
 | Low | Sorting does not leave the mark of the order in the file | 06, 10, 25, 26 |
+| Low | Some cells of a table, of a pivot table or of half a merged cell are not shifted, and one cell is not pasted over whole columns. A message says so. Excel does some of them | 03, 06, 12, 13, 31 |
+| Low | Cells cut or shifted: data bars lost when they go to another sheet, drawings that stay in their place, the look of the table that Excel leaves in cells taken out of it | 06, 09, 23, 26, 31 |
+| Low | Rows hidden by a filter do not move the drawings that are under them | 13 |
 | None | Active sheet after moving one, heights that Excel works out again, numbers inside pivot caches, order of links | several |
 
+## Open: the rest
+
+- After renaming a header of a table, formulas typed with the new name need the file to be saved and opened again.
+- A CSV that becomes a workbook (a formula, a format) loses its undo history.
+- After the app ends badly, what was being typed in a cell and the undo history are not recovered.
+- Filling does not go on with ordinals (`1er`, `9no`).
+- HTML from a program that is not Excel does not say which cells are merged when their text only overflows: they are
+  taken as not merged.
+
 ## Open: what is shown
+
+- Pictures are shown where they are, turned and cropped. Shapes, text boxes, grouped or linked pictures and
+  EMF, WMF and TIFF ones are kept but not shown.
 
 - `.xls` files: only the formats of dates are read, not the other formats nor colours. The document
   says so, and the original is left alone because it is saved apart as `.xlsx`.
@@ -94,5 +111,5 @@ CSV reports what is lost.
 
 ## Not checked
 
-Workbooks with a password, `.xlsb`, `.ods`, files made by other programs (Google Sheets,
-LibreOffice), Power Query, data models, and running the macros that are kept.
+Workbooks with a password, `.xlsb`, `.ods`, files really made by other programs (Google Sheets,
+LibreOffice; four written by hand with what they leave out open), Power Query, data models, and running the macros that are kept.
