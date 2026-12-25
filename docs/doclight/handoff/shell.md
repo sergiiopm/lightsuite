@@ -71,6 +71,15 @@ and bar visible. 309 pages, 180 keys per place in 4 alternating runs, processor 
   changes by less than 1 ms, so the rest belongs to the editor and the layout. The other places were too noisy to compare.
 - Any React commit with the focus in the text walks its whole DOM to save the selection, about 3.5 ms here. Nothing may render per key.
 
+## Keys that arrive early
+- What a command opens takes the focus within its key whenever it can. An empty document is always ready for `Ctrl+N`
+  (`prepareSpare` in `src/app/files.ts`), the code of the panels loads one by one when the window is idle
+  (`src/features/shared/lazy.tsx`), and a new comment is drawn in a layout effect.
+- When something has to load first, `holdKeys()` (`src/app/hold.ts`) keeps the keys and repeats them where the focus ends.
+  Without it they change the document, and they replace what was selected in it. Always call what it returns.
+- `DOCLIGHT_SLOW=6 npx vitest run` slows the processor of the pages, and the `slow` option of `openApp` delays files.
+  Tests wait for an element with `waitFor`, because `expect.poll` gives up after one second.
+
 ## Not checked
 Opening, editing, saving and a second instance work in the Windows app. Not tried there: window buttons, snap layouts, drag
 and drop, printing, PDF, the language on a Windows in Spanish, the clipboard permission and `appearance: base-select` in WebView2.
