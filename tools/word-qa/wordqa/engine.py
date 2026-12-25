@@ -10,6 +10,7 @@ use other builds, for example the stub in tests/.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import zipfile
 from pathlib import Path
@@ -109,6 +110,8 @@ def untouch(path: Path) -> int:
         for name, data in parts:
             if name.endswith(".xml"):
                 found += data.count(raw)
+                # With the mark at the end the engine had no trailing space to protect.
+                data = re.sub(rb"<w:(t|delText)>([^<]*\s)" + raw, rb'<w:\1 xml:space="preserve">\2', data)
                 data = data.replace(raw, b"")
             package.writestr(name, data)
     return found

@@ -14,7 +14,7 @@ from .paths import WORK_DIR
 from .worker import WordError, WordWorker
 
 OUT = WORK_DIR / "roundtrip"
-SNAPSHOT_VERSION = 1  # raise it when `snapshot` changes, to drop cached originals
+SNAPSHOT_VERSION = 2  # raise it when `snapshot` changes, to drop cached originals
 
 
 def compare_snapshots(a: dict, b: dict, where: str = "", out: list[str] | None = None) -> list[str]:
@@ -77,20 +77,28 @@ def convert(folder: Path, original: Path, home: Path, edited: bool = False) -> d
     return result
 
 
-def original_snapshot(word: WordWorker, path: Path) -> tuple[dict, Path]:
+def original_snapshot(word: WordWorker, path: Path) -> tuple[dict, Path, Path]:
     """Word's view of an original, cached by content."""
     folder = WORK_DIR / "originals"
     folder.mkdir(parents=True, exist_ok=True)
     key = f"{path.stem}-{sha256(path)[:12]}-v{SNAPSHOT_VERSION}"
-    data, pdf = folder / f"{key}.json", folder / f"{key}.pdf"
-    if not data.exists() or not pdf.exists():
-        view = word.call("snapshot", timeout=600, path=str(path), pdf=str(pdf))
+    data, pdf, xml = (folder / f"{key}.{kind}" for kind in ("json", "pdf", "xml"))
+    if not (data.exists() and pdf.exists() and xml.exists()):
+        view = word.call("snapshot", timeout=600, path=str(path), pdf=str(pdf), xml=str(xml))
         data.write_text(json.dumps(view, ensure_ascii=False), encoding="utf-8")
-    return json.loads(data.read_text(encoding="utf-8")), pdf
+    return json.loads(data.read_text(encoding="utf-8")), pdf, xml
+
+
+def look_closer(before_pdf: Path, pdf: Path, pages: Path, before_xml: Path, xml: Path) -> dict:
+    """What is left once Word has finished with a file. Runs in another process."""
+    from .render import compare_pdfs
+    return {
+        "image": compare_pdfs(before_pdf, pdf, pages),
+        "word": [f"as Word reads it, {line}" for line in structure.summarise(structure.diff_flat(before_xml, xml), 40)],
+    }
 
 
 def run(names: list[str], with_word: bool = True, verbose: bool = False, edited: bool = False) -> int:
-    from .render import compare_pdfs
     from .wordapp import sweep
     sweep()
     started = time.monotonic()
@@ -110,20 +118,22 @@ def run(names: list[str], with_word: bool = True, verbose: bool = False, edited:
                 if report["error"] or not with_word:
                     continue
                 try:
-                    before, before_pdf = original_snapshot(word, path)
+                    before, before_pdf, before_xml = original_snapshot(word, path)
                 except WordError as error:
                     report["word"] = [f"harness: the ORIGINAL could not be measured: {str(error).splitlines()[0]}"]
                     continue
-                pdf = out / path.stem / "saved.pdf"
+                pdf, xml = out / path.stem / "saved.pdf", out / path.stem / "saved.xml"
                 try:
-                    after = word.call("snapshot", timeout=600, path=report["saved"], pdf=str(pdf))
+                    after = word.call("snapshot", timeout=600, path=report["saved"], pdf=str(pdf), xml=str(xml))
                 except WordError as error:
                     report["word"] = [f"WORD CANNOT OPEN IT: {str(error).splitlines()[0]}"]
                     continue
                 report["word"] = compare_snapshots(before, after)
-                images[path.stem] = processes.submit(compare_pdfs, before_pdf, pdf, out / path.stem / "pages")
+                images[path.stem] = processes.submit(look_closer, before_pdf, pdf, out / path.stem / "pages", before_xml, xml)
         for stem, job in images.items():
-            reports[stem]["image"] = job.result()
+            found = job.result()
+            reports[stem]["image"] = found["image"]
+            reports[stem]["word"] += found["word"]
     return summarise(reports, out, with_word, verbose, time.monotonic() - started)
 
 

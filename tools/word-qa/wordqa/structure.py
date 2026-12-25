@@ -19,16 +19,19 @@ PREFIXES = {
     W: "w", R: "r", MC: "mc",
     "http://schemas.microsoft.com/office/word/2010/wordml": "w14",
     "http://schemas.microsoft.com/office/word/2012/wordml": "w15",
+    "http://schemas.microsoft.com/office/word/2023/wordml/word16du": "w16du",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing": "wp14",
     "http://schemas.openxmlformats.org/drawingml/2006/main": "a",
     "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing": "wp",
     "http://schemas.openxmlformats.org/drawingml/2006/picture": "pic",
     "http://schemas.openxmlformats.org/officeDocument/2006/math": "m",
     "urn:schemas-microsoft-com:vml": "v",
+    "urn:schemas-microsoft-com:office:office": "o",
     "http://www.w3.org/XML/1998/namespace": "xml",
 }
 PARSER = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)
 # Written by Word as caches or editing traces; they carry no content.
-NOISE = {f"{{{W}}}proofErr", f"{{{W}}}lastRenderedPageBreak"}
+NOISE = {f"{{{W}}}{n}" for n in ("proofErr", "lastRenderedPageBreak", "rsid", "rsids")}
 TRUE = {"1", "true", "on"}
 TOGGLES = {f"{{{W}}}{n}" for n in (
     "b bCs i iCs caps smallCaps strike dstrike vanish outline shadow emboss imprint keepNext keepLines pageBreakBefore "
@@ -223,6 +226,30 @@ def diff(original: Path, saved: Path) -> list[Change]:
         else:
             out.append(Change(name, "attribute", "", "binary content", f"{len(a[name])} -> {len(b[name])} bytes"))
     return out
+
+
+PKG = "{http://schemas.microsoft.com/office/2006/xmlPackage}"
+VOLATILE = {"wp14:anchorId", "wp14:editId", "w14:anchorId", "w14:paraId", "w14:textId", "w16du:dateUtc", "ObjectID"}
+
+
+def diff_flat(before: Path, after: Path) -> list[Change]:
+    """Diff of two documents as Word re-serialised them (`Document.WordOpenXML`)."""
+    def load(path: Path) -> dict[str, Node]:
+        root = etree.fromstring(path.read_bytes().split(b"?>", 1)[-1], PARSER)
+        found = {}
+        for part in root.iter(f"{PKG}part"):
+            name = part.get(f"{PKG}name").lstrip("/")
+            data = part.find(f"{PKG}xmlData")
+            if data is not None and len(data) and not name.endswith(".rels") and not name.startswith("docProps"):
+                found[name] = normalise(data[0])
+        return found
+
+    a, b = load(before), load(after)
+    out = [Change(n, "missing", "", "part") for n in sorted(a.keys() - b.keys())]
+    out += [Change(n, "added", "", "part") for n in sorted(b.keys() - a.keys())]
+    for name in sorted(a.keys() & b.keys()):
+        diff_nodes(name, a[name], b[name], "", out)
+    return [c for c in out if c.what.split("@")[-1] not in VOLATILE and c.what != "w14:docId@w14:val"]
 
 
 def summarise(changes: list[Change], limit: int = 12) -> list[str]:

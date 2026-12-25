@@ -212,20 +212,14 @@ def story_text(story) -> str:
     return (story.Range.Text or "").rstrip("\r")
 
 
-def snapshot(word: Word, path: str, pdf: str | None = None) -> dict:
-    """What Word sees in a document, for comparing two versions of it."""
+def snapshot(word: Word, path: str, pdf: str | None = None, xml: str | None = None) -> dict:
+    """What Word sees in a document, for comparing two versions of it.
+
+    `xml` gets the document as Word itself writes it back after reading it: all
+    its styles and formatting in one call, where asking paragraph by paragraph
+    takes minutes. The rest is what only the running Word knows.
+    """
     with Markup(word, path) as doc:
-        blocks = []
-        if doc.Paragraphs.Count >= 1500:  # too slow one by one
-            blocks = [{"text": text} for text in doc.Content.Text.split("\r")]
-        for start, end, text in body_paragraphs(doc) if not blocks else ():
-            paragraph = doc.Range(start, end)
-            fmt = paragraph.ParagraphFormat
-            blocks.append({
-                "text": text, "style": str(paragraph.ParagraphStyle), "list": paragraph.ListFormat.ListString or "",
-                "format": [fmt.Alignment, fmt.LeftIndent, fmt.FirstLineIndent, fmt.SpaceBefore, fmt.SpaceAfter, fmt.LineSpacing],
-                "font": [paragraph.Font.Name, paragraph.Font.Size, paragraph.Font.Bold, paragraph.Font.Italic, paragraph.Font.Color],
-            })
         comments = [{
             "author": c.Author, "text": c.Range.Text, "scope": c.Scope.Text, "resolved": bool(c.Done),
             "reply_to": c.Ancestor.Index if c.Ancestor is not None else None,
@@ -244,8 +238,9 @@ def snapshot(word: Word, path: str, pdf: str | None = None) -> dict:
             })
         result = {
             "pages": doc.ComputeStatistics(2),
-            "paragraphs": blocks,
-            "tables": [{"rows": t.Rows.Count, "cells": t.Range.Cells.Count, "style": str(t.Style), "nested": t.Tables.Count} for t in doc.Tables],
+            "paragraphs": doc.Content.Text.split("\r"),
+            "numbers": [p.Range.ListFormat.ListString for p in doc.ListParagraphs],
+            "tables": [{"cells": t.Range.Cells.Count, "style": str(t.Style), "nested": t.Tables.Count} for t in doc.Tables],
             "comments": comments,
             "revisions": [{"type": r.Type, "author": r.Author, "date": str(r.Date), "text": (r.Range.Text or "")[:200]} for r in doc.Revisions],
             "sections": sections,
@@ -256,8 +251,9 @@ def snapshot(word: Word, path: str, pdf: str | None = None) -> dict:
             "links": [f"{h.Address or ''}#{h.SubAddress or ''}" for h in doc.Hyperlinks],
             "controls": [f"{c.Type}:{c.Title}:{c.Range.Text}" for c in doc.ContentControls],
             "objects": {"inline": [s.Type for s in doc.InlineShapes], "floating": [s.Type for s in doc.Shapes], "equations": doc.OMaths.Count},
-            "styles_in_use": sorted(str(s) for s in doc.Styles if s.InUse and not s.BuiltIn),
         }
+        if xml:
+            Path(xml).write_text(doc.WordOpenXML, encoding="utf-8")
         if pdf:
             export_pdf(doc, pdf)
         return result
