@@ -26,6 +26,7 @@ fn default_value(key: &str, v: &Value) -> bool {
         // Says what the source allows, and changes nothing in it.
         Value::String(_) if key == "lock" => true,
         Value::String(s) => s.is_empty(),
+        Value::Bool(_) if key == "locked" => true,
         Value::Bool(false) => matches!(key, "dirty" | "display" | "header" | "cantSplit"),
         Value::Number(n) => matches!(key, "colspan" | "rowspan") && n.as_i64() == Some(1),
         _ => false,

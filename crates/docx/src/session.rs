@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::copies::{owns_any, Copier};
 use crate::error::{Error, Result};
 use crate::hash::identity;
 use crate::ids::Ids;
@@ -484,6 +485,9 @@ impl<'s> Saver<'s> {
         ids.normalize(&mut body);
         ids.normalize_parts(&mut parts);
         flatten_replies(&mut parts.comments);
+        if parts.settings.language != old.settings.language {
+            set_language(&mut parts);
+        }
         drop_note_refs(&mut body, old, &parts);
 
         let mut main = sources.body.rels.clone();
@@ -496,7 +500,11 @@ impl<'s> Saver<'s> {
             } else {
                 original.body.found.sections.iter().find(|(i, _)| i == id).map(|(_, s)| *s)
             };
-            let same = old.sections.get(id).is_some_and(|o| same_section(o, new));
+            let before = old.sections.get(id);
+            // The content outside the model of another section, put in this one.
+            let foreign = new.raw.is_some() && before.is_some_and(|o| o.raw != new.raw);
+            let source = source.filter(|_| !foreign);
+            let same = !foreign && before.is_some_and(|o| same_section(o, new));
             if !same {
                 changed_sections.insert(id.clone());
             }
@@ -570,8 +578,19 @@ impl<'s> Saver<'s> {
         }
 
         // Notes and comments
-        let foot = self.notes("footnote", &original.footnotes, &old.footnotes, &parts.footnotes, same_comments, &mut shared, &mut main)?;
-        let end = self.notes("endnote", &original.endnotes, &old.endnotes, &parts.endnotes, same_comments, &mut shared, &mut main)?;
+        let own_marks = own_marks(&body);
+        let foot = self.notes(
+            "footnote",
+            &original.footnotes,
+            &old.footnotes,
+            &parts.footnotes,
+            &own_marks,
+            same_comments,
+            &mut shared,
+            &mut main,
+        )?;
+        let end =
+            self.notes("endnote", &original.endnotes, &old.endnotes, &parts.endnotes, &own_marks, same_comments, &mut shared, &mut main)?;
         self.comments(&parts, &mut shared, &mut main)?;
 
         // Styles, numbering, settings
@@ -599,7 +618,28 @@ impl<'s> Saver<'s> {
             self.set(&name, xml)?;
         }
         self.rels.push(main);
+        self.separate_copies()?;
         self.finish()
+    }
+
+    fn separate_copies(&mut self) -> Result<()> {
+        if !self.rels.iter().any(owns_any) {
+            return Ok(());
+        }
+        let package = &self.session.package;
+        let types = ContentTypes::parse(package.text(CONTENT_TYPES)?.unwrap_or_default())?;
+        let unwritten: Vec<_> = self.original.all_parts().filter(|p| self.changes.get(&p.source.name).is_none()).collect();
+        let homes: Vec<&RelTable> = self.original.all_parts().map(|p| &p.source.rels).collect();
+        let mut copier = Copier {
+            package,
+            types: &types,
+            strict: self.sources.strict,
+            changes: &mut self.changes,
+            new_types: &mut self.types,
+            owners: HashMap::new(),
+        };
+        unwritten.iter().filter(|p| owns_any(&p.source.rels)).for_each(|p| copier.keep(&p.doc, &p.source.rels));
+        self.rels.iter_mut().filter(|r| owns_any(r)).try_for_each(|r| copier.separate(r, &homes))
     }
 
     fn wml(&self) -> &'static str {
@@ -669,10 +709,14 @@ impl<'s> Saver<'s> {
         part: &Option<Part<'s>>,
         old: &BTreeMap<String, Node>,
         new: &BTreeMap<String, Node>,
+        own_marks: &HashSet<(String, String)>,
         same_comments: bool,
         shared: &mut Shared<'_>,
         main: &mut RelTable,
     ) -> Result<Option<&'static str>> {
+        if part.is_none() && new.is_empty() {
+            return Ok(None);
+        }
         let same = |id: &String, n: &Node| old.get(id).is_some_and(|o| identity(o) == identity(n));
         if new.len() == old.len() && new.iter().all(|(id, n)| same(id, n)) && same_comments && self.reuse {
             return Ok(None);
@@ -698,7 +742,12 @@ impl<'s> Saver<'s> {
                     Some(_) if self.reuse && same_comments && same(id, note) => {}
                     Some(e) => patch.set_inner(*e, &non_empty_story(writer.story(note))),
                     None => {
-                        let content = non_empty_story(writer.story(&with_note_number(note, tag, &writer)));
+                        let numbered = !own_marks.contains(&(format!("{tag}Ref"), id.clone()));
+                        let content = match numbered {
+                            true => writer.story(&with_note_number(note, tag, &writer)),
+                            false => writer.story(note),
+                        };
+                        let content = non_empty_story(content);
                         added.push_str(&format!("<w:{tag} w:id=\"{}\">{content}</w:{tag}>", escape_attr(id)));
                     }
                 }
@@ -1009,6 +1058,30 @@ fn with_para_id(content: String, para: Option<&str>) -> String {
     let mut patch = Patch::new(&doc);
     patch.set_attr(p, "w14:paraId", para);
     patch.finish()
+}
+
+/// Puts the language of the document where the text takes it from.
+fn set_language(parts: &mut DocumentParts) {
+    let Some(language) = parts.settings.language.clone() else { return };
+    let styles = &mut parts.styles;
+    let normal = styles.styles.get_mut(&styles.default_paragraph_style).and_then(|s| s.run.as_mut());
+    for lang in normal.map(|r| &mut r.lang).into_iter().chain([&mut styles.defaults.run.lang]).filter(|l| l.is_some()) {
+        *lang = Some(language.clone());
+    }
+}
+
+/// Notes with a mark of their own instead of a number, as the kind of their
+/// reference and their id.
+fn own_marks(body: &Node) -> HashSet<(String, String)> {
+    fn walk(n: &Node, out: &mut HashSet<(String, String)>) {
+        if n.str("customMark").is_some_and(|m| !m.is_empty()) {
+            out.extend(n.str("noteId").map(|id| (n.kind.clone(), id.to_string())));
+        }
+        n.content.iter().for_each(|c| walk(c, out));
+    }
+    let mut out = HashSet::new();
+    walk(body, &mut out);
+    out
 }
 
 /// A note starts with its own number; the editor may leave it out.

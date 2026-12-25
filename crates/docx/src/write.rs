@@ -2,6 +2,7 @@
 //! or content control whose own properties did not change keeps its source
 //! around the new content; the rest is written from the document model.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -678,6 +679,8 @@ impl<'w, 's> Writer<'w, 's> {
     fn field(&mut self, n: &Node, outer: Outer, deleted: bool, out: &mut Vec<Piece>) {
         let instr = n.str("instr").unwrap_or("");
         let raw = n.str("raw").filter(|r| !r.is_empty() && well_formed(r) && field_code(r) == instr);
+        // A deletion holds runs only, and this is not one.
+        let raw = raw.filter(|r| !(deleted && r.contains("fldSimple")));
         let dirty = n.flag("dirty");
         let with_dirty = |xml: &str| -> String {
             let Ok(doc) = Doc::fragment(xml) else { return xml.to_string() };
@@ -721,7 +724,10 @@ impl<'w, 's> Writer<'w, 's> {
         let mut head = match raw {
             Some(r) => with_dirty(r),
             None => {
-                let begin = with_dirty(&fld_char("begin", &rpr));
+                let mut begin = with_dirty(&fld_char("begin", &rpr));
+                if n.flag("locked") {
+                    begin = begin.replacen("<w:fldChar ", "<w:fldChar w:fldLock=\"true\" ", 1);
+                }
                 format!("{begin}{}", instr_run(instr, &rpr, deleted))
             }
         };
@@ -987,7 +993,7 @@ fn emit(pieces: Vec<Piece>, out: &mut String) {
             }
             Piece::Whole { outer, xml } => {
                 switch(&mut current, outer, out);
-                out.push_str(xml);
+                out.push_str(&revised(xml, outer.changes.iter().any(|(_, name)| *name == "del")));
             }
             Piece::Marker { xml, linked } => {
                 // Stay inside a link or revision that goes on after the marker.
@@ -1011,6 +1017,27 @@ fn emit(pieces: Vec<Piece>, out: &mut String) {
         }
     }
     switch(&mut current, &none, out);
+}
+
+/// Kept XML with the names its texts have where it is now: Word refuses a field code
+/// or a text with the plain name inside `w:del`, and ignores the others outside.
+fn revised(xml: &str, deleted: bool) -> Cow<'_, str> {
+    const NAMES: [(&str, &str); 2] = [("instrText", "delInstrText"), ("t", "delText")];
+    // With its own revisions or stories inside, one name does not fit all.
+    if ["<w:del ", "<w:del>", "<w:ins ", "txbxContent"].iter().any(|own| xml.contains(own)) {
+        return xml.into();
+    }
+    let mut out = Cow::Borrowed(xml);
+    for (plain, struck) in NAMES {
+        let (from, to) = if deleted { (plain, struck) } else { (struck, plain) };
+        for (open, end) in [("<w:", " "), ("<w:", ">"), ("</w:", ">")] {
+            let found = format!("{open}{from}{end}");
+            if out.contains(&found) {
+                out = out.replace(&found, &format!("{open}{to}{end}")).into();
+            }
+        }
+    }
+    out
 }
 
 /// Moves the closing half of each wrapper, which follows its opening half, to

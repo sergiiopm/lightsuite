@@ -834,3 +834,185 @@ fn columns_of_different_width() {
         assert!(!out.contains("<w:col ") && !out.contains("equalWidth"), "{out}");
     }
 }
+
+/// Parts of a type that some drawing of the body uses, in order.
+fn used(bytes: &[u8], story: &str, attr: &str) -> Vec<String> {
+    let xml = part(bytes, &format!("word/{story}.xml"));
+    let rels = part(bytes, &format!("word/_rels/{story}.xml.rels"));
+    let target = |id: &str| {
+        let rel = rels.split("<Relationship ").find(|r| r.contains(&format!("Id=\"{id}\""))).unwrap();
+        rel.split("Target=\"").nth(1).unwrap().split('"').next().unwrap().to_string()
+    };
+    xml.split(&format!(" {attr}=\"")).skip(1).map(|x| target(x.split('"').next().unwrap())).collect()
+}
+
+fn corpus_file(prefix: &str) -> Opened {
+    let path = corpus().into_iter().find(|p| p.file_name().unwrap().to_string_lossy().starts_with(prefix)).unwrap();
+    docx::open(std::fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn repeated_charts_get_their_own_parts() {
+    let o = corpus_file("37");
+    let mut body = o.1.body.clone();
+    let count = body.content.len();
+    body.content.extend_from_within(..);
+    assert_eq!(body.content.len(), count * 2);
+    let out = save(&o, body, o.1.parts.clone());
+    let charts = used(&out, "document", "r:id");
+    let charts: Vec<_> = charts.iter().filter(|c| c.contains("chart")).collect();
+    let unique: std::collections::BTreeSet<_> = charts.iter().collect();
+    assert!(charts.len() >= 4 && unique.len() == charts.len(), "{charts:?}");
+    let types = part(&out, "[Content_Types].xml");
+    let parts = unzip(&out);
+    let mut below = Vec::new();
+    for c in charts {
+        assert!(types.contains(&format!("/word/{c}")), "{c}");
+        let rels = part(&out, &format!("word/charts/_rels/{}.rels", c.trim_start_matches("charts/")));
+        for target in rels.split("Target=\"").skip(1).map(|t| t.split('"').next().unwrap()) {
+            let name = format!("word/{}", target.trim_start_matches("../").replace("charts/", ""));
+            assert!(parts.contains_key(&name) || parts.contains_key(&format!("word/charts/{target}")), "{target}");
+            below.push(target.to_string());
+        }
+    }
+    let all = below.len();
+    below.sort();
+    below.dedup();
+    assert_eq!(below.len(), all);
+}
+
+#[test]
+fn repeated_diagrams_keep_their_drawing() {
+    let o = corpus_file("36");
+    let mut body = o.1.body.clone();
+    body.content.extend_from_within(..);
+    // A third time in a header: the data has to find its drawing from there too.
+    let mut parts = o.1.parts.clone();
+    let id = parts.final_section_id.clone();
+    parts.stories.insert("new".into(), Story { kind: StoryKind::Header, doc: o.1.body.clone() });
+    parts.sections.get_mut(&id).unwrap().headers.insert("default".into(), "new".into());
+    let out = save(&o, body, parts);
+    let mut data = used(&out, "document", "r:dm");
+    let mut drawn = Vec::new();
+    for (story, data) in [("document", data.clone()), ("header1", used(&out, "header1", "r:dm"))] {
+        let rels = part(&out, &format!("word/_rels/{story}.xml.rels"));
+        for d in data {
+            let xml = part(&out, &format!("word/{d}"));
+            let id = xml.split("relId=\"").nth(1).unwrap().split('"').next().unwrap();
+            let rel = rels.split("<Relationship ").find(|r| r.contains(&format!("Id=\"{id}\""))).unwrap();
+            assert!(rel.contains("diagramDrawing"), "{rel}");
+            drawn.push(rel.split("Target=\"").nth(1).unwrap().split('"').next().unwrap().to_string());
+        }
+    }
+    data.extend(used(&out, "header1", "r:dm"));
+    for mut list in [data, drawn] {
+        assert_eq!(list.len(), 6);
+        list.sort();
+        list.dedup();
+        assert_eq!(list.len(), 6, "{list:?}");
+    }
+}
+
+#[test]
+fn codes_of_deleted_fields() {
+    let field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> REF a </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>one</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+    let simple = "<w:fldSimple w:instr=\" DATE \" w:fldLock=\"1\"><w:r><w:t>today</w:t></w:r></w:fldSimple>";
+    let o = open(&format!("<w:p>{field}{simple}</w:p>"), &[]);
+    let mark = Mark { kind: "deletion".into(), attrs: json!({"id": "9", "author": "A"}).as_object().unwrap().clone() };
+    fn each(n: &mut Node, f: &dyn Fn(&mut Node)) {
+        n.content.iter_mut().for_each(|c| each(c, f));
+        if n.kind != "paragraph" && n.kind != "doc" {
+            f(n);
+        }
+    }
+    let mut body = o.1.body.clone();
+    assert_eq!(body.content[0].content[1].attr("locked"), Some(&json!(true)));
+    each(&mut body, &|n| n.marks.push(mark.clone()));
+    let bytes = save(&o, body, o.1.parts.clone());
+    let out = part(&bytes, "word/document.xml");
+    assert!(!out.contains("<w:instrText") && !out.contains("<w:t>") && !out.contains("fldSimple"), "{out}");
+    assert!(out.matches("<w:delInstrText").count() == 2 && out.contains("w:fldLock=\"true\""), "{out}");
+    // Rejected: the plain names again.
+    let o = docx::open(bytes).unwrap();
+    let mut body = o.1.body.clone();
+    each(&mut body, &|n| n.marks.clear());
+    let out = document(&o, body);
+    assert!(out.matches("<w:instrText").count() == 2 && !out.contains("w:del"), "{out}");
+}
+
+#[test]
+fn a_new_section_takes_what_the_model_does_not_know() {
+    let rest = "<w:pgBorders w:offsetFrom=\"page\"><w:top w:val=\"single\" w:sz=\"4\" w:space=\"24\" w:color=\"auto\"/></w:pgBorders><w:lnNumType w:countBy=\"5\"/>";
+    let notes = "<w:footnotePr><w:numFmt w:val=\"upperRoman\"/><w:numRestart w:val=\"eachSect\"/></w:footnotePr>";
+    let o = open(&format!("<w:p/><w:p/><w:sectPr>{notes}<w:pgSz w:w=\"11906\" w:h=\"16838\" w:code=\"9\"/><w:pgMar w:top=\"1\" w:right=\"2\" w:bottom=\"3\" w:left=\"4\" w:header=\"5\" w:footer=\"6\" w:gutter=\"0\"/>{rest}<w:cols w:space=\"708\"/></w:sectPr>"), &[]);
+    let mut parts = o.1.parts.clone();
+    let last = parts.sections[&parts.final_section_id].clone();
+    assert!(last.raw.as_ref().unwrap().contains("pgBorders") && !last.raw.as_ref().unwrap().contains("pgMar"));
+    assert_eq!(last.footnotes.as_ref().unwrap().restart.as_deref(), Some("eachSect"));
+    let mut cut = Section { id: "cut".into(), ..last };
+    cut.margins.top = 1440;
+    cut.endnotes = Some(NoteNumbering { start: Some(3), ..NoteNumbering::default() });
+    parts.sections.insert("cut".into(), cut);
+    let mut body = o.1.body.clone();
+    body.content[0].set("sectionId", "cut");
+    let out = part(&save(&o, body, parts), "word/document.xml");
+    let first = &out[..out.find("</w:sectPr>").unwrap()];
+    assert!(first.contains(rest) && first.contains(notes) && first.contains("w:code=\"9\"") && first.contains("w:top=\"1440\""), "{out}");
+    assert!(first.contains("</w:footnotePr><w:endnotePr><w:numStart w:val=\"3\"/></w:endnotePr><w:type"), "{out}");
+    assert_eq!(out.matches(rest).count(), 2, "{out}");
+}
+
+#[test]
+fn numbering_of_notes_in_the_settings() {
+    let settings = format!("<w:settings xmlns:w=\"{W}\"><w:footnotePr><w:footnote w:id=\"-1\"/></w:footnotePr><w:compat/></w:settings>");
+    let o = open("<w:p/>", &[("settings", "settings.xml", &settings)]);
+    let mut parts = o.1.parts.clone();
+    assert_eq!(parts.settings.footnotes, None);
+    parts.settings.footnotes = Some(NoteNumbering { restart: Some("eachPage".into()), ..NoteNumbering::default() });
+    parts.settings.endnotes = Some(NoteNumbering { position: Some("sectEnd".into()), ..NoteNumbering::default() });
+    let out = part(&save(&o, o.1.body.clone(), parts), "word/settings.xml");
+    assert!(out.contains("<w:footnotePr><w:numRestart w:val=\"eachPage\"/><w:footnote w:id=\"-1\"/></w:footnotePr><w:endnotePr><w:pos w:val=\"sectEnd\"/></w:endnotePr><w:compat/>"), "{out}");
+}
+
+#[test]
+fn a_new_note_with_its_own_mark_has_no_number() {
+    let o = open("<w:p><w:r><w:t>a</w:t></w:r></w:p>", &[]);
+    let mut parts = o.1.parts.clone();
+    let mut body = o.1.body.clone();
+    for (id, mark) in [("1", json!("*")), ("2", json!(null))] {
+        let note = json!([{"type": "doc", "content": [p(&format!("* note {id}"))]}]);
+        parts.footnotes.insert(id.into(), blocks(note).remove(0));
+        body.content[0].content.extend(blocks(json!([{"type": "footnoteRef", "attrs": {"noteId": id, "customMark": mark}}])));
+    }
+    let out = part(&save(&o, body, parts), "word/footnotes.xml");
+    let note = |n: &str| out.split("<w:footnote ").find(|x| x.contains(&format!("note {n}"))).unwrap().to_string();
+    assert!(!note("1").contains("footnoteRef") && note("2").contains("footnoteRef"), "{out}");
+}
+
+#[test]
+fn a_comment_brings_no_notes() {
+    let o = open("<w:p><w:r><w:t>a</w:t></w:r></w:p>", &[]);
+    let mut parts = o.1.parts.clone();
+    let doc = blocks(json!([{"type": "doc", "content": [p("why")]}])).remove(0);
+    parts.comments.insert("1".into(), Comment { id: "1".into(), author: "A".into(), doc, ..Comment::default() });
+    let mut body = o.1.body.clone();
+    body.content[0].content[0].marks.push(Mark { kind: "comment".into(), attrs: json!({"id": "1"}).as_object().unwrap().clone() });
+    let names = unzip(&save(&o, body, parts));
+    assert!(names.contains_key("word/comments.xml") && !names.keys().any(|n| n.contains("notes")), "{:?}", names.keys());
+}
+
+#[test]
+fn the_language_is_that_of_the_text() {
+    let settings = format!("<w:settings xmlns:w=\"{W}\"><w:themeFontLang w:val=\"es-ES\"/></w:settings>");
+    let sheet = |lang: &str| {
+        format!("<w:styles xmlns:w=\"{W}\"><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:rPr><w:sz w:val=\"20\"/>{lang}</w:rPr></w:style></w:styles>")
+    };
+    let language = |o: &Opened| o.1.parts.settings.language.clone().unwrap();
+    let open = |lang: &str| open("<w:p/>", &[("settings", "settings.xml", &settings), ("styles", "styles.xml", &sheet(lang))]);
+    assert_eq!(language(&open("")), "es-ES");
+    let o = open("<w:lang w:val=\"en-GB\"/>");
+    assert_eq!(language(&o), "en-GB");
+    let mut parts = o.1.parts.clone();
+    parts.settings.language = Some("fr-FR".into());
+    assert_eq!(language(&docx::open(save(&o, o.1.body.clone(), parts)).unwrap()), "fr-FR");
+}

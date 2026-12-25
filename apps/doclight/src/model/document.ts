@@ -208,7 +208,24 @@ export interface Section {
   footers: Partial<Record<"default" | "first" | "even", string>>;
   titlePage: boolean;
   pageNumbers?: { start?: number; format?: string };
+  /** How the notes of this section are numbered. Absent: as the settings say. */
+  footnotes?: Omit<NoteNumbering, "position">;
+  endnotes?: Omit<NoteNumbering, "position">;
+  /**
+   * XML of the rest of `w:sectPr`: page borders, line numbers, paper code… A section cut from another one takes
+   * its `raw`. Do not edit it.
+   */
+  raw?: string;
   dirty?: boolean;
+}
+
+export interface NoteNumbering {
+  /** OOXML `w:numFmt`. */
+  format?: string;
+  start?: number;
+  restart?: "continuous" | "eachSect" | "eachPage";
+  /** Only in the settings, for the whole document. Endnotes: `sectEnd` or `docEnd`. Footnotes: `pageBottom` or `beneathText`. */
+  position?: "pageBottom" | "beneathText" | "sectEnd" | "docEnd";
 }
 
 export interface Comment {
@@ -236,10 +253,13 @@ export interface Settings {
   evenAndOddHeaders: boolean;
   /** Twips. */
   defaultTabStop: number;
-  /** BCP 47. */
+  /** BCP 47. That of the text: `Normal`, then the document defaults, then the theme. */
   language?: string;
   /** Word compatibility mode; 15 is current. */
   compatibilityMode: number;
+  /** For the sections that do not say theirs. */
+  footnotes?: NoteNumbering;
+  endnotes?: NoteNumbering;
 }
 
 export interface PreservedFeature {

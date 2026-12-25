@@ -436,6 +436,13 @@ pub struct Section {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_numbers: Option<PageNumbers>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub footnotes: Option<NoteNumbering>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endnotes: Option<NoteNumbering>,
+    /// The rest of `w:sectPr`, for a section cut from this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dirty: Option<bool>,
 }
 
@@ -466,6 +473,21 @@ pub struct PageMargins {
     pub footer: i64,
     #[serde(deserialize_with = "int")]
     pub gutter: i64,
+}
+
+/// How notes are numbered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NoteNumbering {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(deserialize_with = "num", skip_serializing_if = "Option::is_none")]
+    pub start: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart: Option<String>,
+    /// Only in the settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -536,6 +558,11 @@ pub struct Settings {
     pub language: Option<String>,
     #[serde(deserialize_with = "int")]
     pub compatibility_mode: i64,
+    /// For the sections that do not say theirs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub footnotes: Option<NoteNumbering>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endnotes: Option<NoteNumbering>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

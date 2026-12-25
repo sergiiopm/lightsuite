@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::elem::{arrange, insert_point, merge_kids, render, value_alias, E};
+use crate::elem::{arrange, insert_point, leftovers, merge_kids, render, value_alias, E};
 use crate::model::*;
 use crate::ns::Ns;
 use crate::props::{
@@ -518,6 +518,8 @@ pub fn read_section(doc: &Doc, sect: Option<Id>, id: &str) -> Section {
                 }
             }
             Some("titlePg") => s.title_page = is_on(doc, c),
+            Some("footnotePr") => s.footnotes = read_note_numbering(doc, c, false),
+            Some("endnotePr") => s.endnotes = read_note_numbering(doc, c, false),
             Some("pgNumType") => {
                 let n = PageNumbers { start: int_attr(doc, c, "start"), format: doc.wattr(c, "fmt").map(|f| f.into_owned()) };
                 s.page_numbers = non_empty(n);
@@ -525,7 +527,29 @@ pub fn read_section(doc: &Doc, sect: Option<Id>, id: &str) -> Section {
             _ => {}
         }
     }
+    // Printer settings are a part of their own, and their relationship has one owner.
+    let skip = ["headerReference", "footerReference", "sectPrChange", "printerSettings"];
+    s.raw = Some(leftovers(&section_elements(&s), doc, sect, &skip)).filter(|r| !r.is_empty());
     s
+}
+
+fn read_note_numbering(doc: &Doc, id: Id, position: bool) -> Option<NoteNumbering> {
+    non_empty(NoteNumbering {
+        format: value(doc, id, "numFmt"),
+        start: doc.wchild(id, "numStart").and_then(|c| int_attr(doc, c, "val")),
+        restart: value(doc, id, "numRestart"),
+        position: value(doc, id, "pos").filter(|_| position),
+    })
+}
+
+fn note_numbering_e(name: &'static str, n: &NoteNumbering) -> Option<E> {
+    let kids = [
+        n.position.as_ref().map(|v| E::val("pos", v)),
+        n.format.as_ref().map(|v| E::val("numFmt", v)),
+        n.start.map(|v| E::val("numStart", v)),
+        n.restart.as_ref().map(|v| E::val("numRestart", v)),
+    ];
+    group(name, kids.into_iter().flatten().collect())
 }
 
 fn section_elements(s: &Section) -> Vec<E> {
@@ -541,7 +565,10 @@ fn section_elements(s: &Section) -> Vec<E> {
     if s.columns.separator {
         cols = cols.attr("sep", 1);
     }
-    let mut out = vec![
+    let notes =
+        |name, n: &Option<NoteNumbering>| n.as_ref().and_then(|n| note_numbering_e(name, &NoteNumbering { position: None, ..n.clone() }));
+    let mut out: Vec<E> = notes("footnotePr", &s.footnotes).into_iter().chain(notes("endnotePr", &s.endnotes)).collect();
+    out.extend([
         E::val("type", &s.kind),
         size,
         E::new("pgMar")
@@ -552,7 +579,7 @@ fn section_elements(s: &Section) -> Vec<E> {
             .attr("header", m.header)
             .attr("footer", m.footer)
             .attr("gutter", m.gutter),
-    ];
+    ]);
     if let Some(n) = s.page_numbers.as_ref().filter(|n| n.start.is_some() || n.format.is_some()) {
         out.push(E::new("pgNumType").opt("fmt", n.format.as_ref()).opt("start", n.start));
     }
@@ -584,15 +611,20 @@ pub fn write_section(new: &Section, source: Option<(&Doc, Id)>, strict: bool) ->
         }
     }
     let elements = section_elements(new);
-    let mut items = match source {
-        Some((doc, sect)) => {
-            let old = section_elements(&read_section(doc, Some(sect), ""));
-            merge_kids("sectPr", &elements, &old, doc, sect, strict)
-                .into_iter()
-                .filter(|(n, _)| !matches!(n.as_str(), "headerReference" | "footerReference"))
-                .collect()
-        }
-        None => elements.iter().map(|e| (e.name.to_string(), e.xml("sectPr", strict))).collect(),
+    let merged = |doc: &Doc, sect: Id| -> Vec<(String, String)> {
+        let mut old = section_elements(&read_section(doc, Some(sect), ""));
+        // Values the XML does not say are written: it may come from another section.
+        old.retain(|e| source.is_some() || doc.wchild(sect, e.name).is_some());
+        merge_kids("sectPr", &elements, &old, doc, sect, strict)
+            .into_iter()
+            .filter(|(n, _)| !matches!(n.as_str(), "headerReference" | "footerReference"))
+            .collect()
+    };
+    let raw = Doc::fragment(new.raw.as_deref().unwrap_or("")).ok();
+    let mut items = match (source, &raw) {
+        (Some((doc, sect)), _) => merged(doc, sect),
+        (None, Some(doc)) => merged(doc, 0),
+        (None, None) => elements.iter().map(|e| (e.name.to_string(), e.xml("sectPr", strict))).collect(),
     };
     refs.append(&mut items);
     // The original attributes (revision ids) stay on the element.
@@ -609,13 +641,20 @@ pub fn write_section(new: &Section, source: Option<(&Doc, Id)>, strict: bool) ->
 pub fn read_settings(doc: Option<&Doc>, styles: &StyleSheet) -> Settings {
     let mut s =
         Settings { default_tab_stop: 720, compatibility_mode: 12, language: styles.defaults.run.lang.clone(), ..Settings::default() };
+    // Where the text says no language, Word takes that of the theme.
+    let normal = styles.styles.get(&styles.default_paragraph_style).and_then(|s| s.run.as_ref()).and_then(|r| r.lang.clone());
+    let said = normal.or_else(|| styles.defaults.run.lang.clone()).filter(|l| !l.is_empty());
+    s.language.clone_from(&said);
     let Some((doc, root)) = doc.and_then(|d| Some((d, d.root()?))) else { return s };
+    let notes = |name| doc.wchild(root, name).and_then(|n| read_note_numbering(doc, n, true));
+    s.footnotes = notes("footnotePr");
+    s.endnotes = notes("endnotePr");
     s.track_changes = flag(doc, root, "trackRevisions");
     s.even_and_odd_headers = flag(doc, root, "evenAndOddHeaders");
     if let Some(v) = doc.wchild(root, "defaultTabStop").and_then(|c| int_attr(doc, c, "val")) {
         s.default_tab_stop = v;
     }
-    if let Some(l) = doc.wchild(root, "themeFontLang").and_then(|l| doc.val(l)).filter(|l| !l.is_empty()) {
+    if let Some(l) = doc.wchild(root, "themeFontLang").and_then(|l| doc.val(l)).filter(|l| said.is_none() && !l.is_empty()) {
         s.language = Some(l.into_owned());
     }
     if let Some(v) = compat_mode(doc, root).and_then(|c| int_attr(doc, c, "val")) {
@@ -655,10 +694,23 @@ pub fn write_settings(source: Option<&str>, old: &Settings, new: &Settings, note
     if new.even_and_odd_headers != old.even_and_odd_headers {
         put("evenAndOddHeaders", new.even_and_odd_headers.then(|| "<w:evenAndOddHeaders/>".into()));
     }
-    for note in notes {
-        if doc.wchild(root, &format!("{note}Pr")).is_none() {
-            put(&format!("{note}Pr"), Some(format!("<w:{note}Pr><w:{note} w:id=\"-1\"/><w:{note} w:id=\"0\"/></w:{note}Pr>")));
+    for (name, new, old) in [("footnotePr", &new.footnotes, &old.footnotes), ("endnotePr", &new.endnotes, &old.endnotes)] {
+        let note = name.trim_end_matches("Pr");
+        let source = doc.wchild(root, name);
+        // A new notes part comes with its separators.
+        let separators = notes.contains(&note) && source.is_none();
+        if new == old && !separators {
+            continue;
         }
+        let kids = |n: &Option<NoteNumbering>| n.as_ref().and_then(|n| note_numbering_e(name, n)).map_or(Vec::new(), |e| e.kids);
+        let mut inner = match source {
+            Some(s) => joined(name, &kids(new), &kids(old), &doc, s, false),
+            None => plain(name, &kids(new), false),
+        };
+        if separators {
+            inner.push_str(&format!("<w:{note} w:id=\"-1\"/><w:{note} w:id=\"0\"/>"));
+        }
+        put(name, (!inner.is_empty()).then(|| format!("<w:{name}>{inner}</w:{name}>")));
     }
     if new.compatibility_mode != old.compatibility_mode && new.compatibility_mode > 0 {
         let entry = format!(

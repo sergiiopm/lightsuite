@@ -6,6 +6,7 @@
 //! byte for byte, and inside an edited part every block that stayed the same.
 
 mod blank;
+mod copies;
 mod drawing;
 mod elem;
 mod error;

@@ -78,6 +78,16 @@ adding a word to the dictionary, printing on paper, network drives, and the Snap
 - `region()` gives the country of Windows and the language of its menus.
 
 ## For the editor
+- **`Section.raw`** is what `w:sectPr` has outside the model (page borders, line numbers, paper code). A new section
+  must carry the `raw` of the one it was cut from: `{ ...section, id }` already does. The engine merges it with the
+  values of the new section. An existing section that loses its `raw` keeps what the file had.
+- **`Section.footnotes` and `endnotes`** (`NoteNumbering`): format, start, restart. For mail merge, put
+  `restart: "eachSect"` in every section. The same fields in `Settings` are for the whole document, and only there
+  `endnotes.position: "sectEnd"` works, which puts the endnotes of each letter at its end. Word ignores it in a section.
+- **`locked`** on a `field` node is `w:fldLock`: "update fields" must skip it. Read only, and an editor that drops it
+  changes nothing in the file.
+- `Settings.language` is now that of `Normal`, then of the document defaults, then of the theme.
+- Repeated charts and diagrams need nothing from the editor: the engine gives each copy its own parts on saving.
 - `tableRow` and `tableCell` have `lock` (`ControlLock` in `document.ts`), from the content controls around
   them: `contentLocked` protects the content, `sdtLocked` the row or cell, `sdtContentLocked` both. It is read
   only. An editor that drops it changes nothing in the file.

@@ -2582,6 +2582,7 @@
           "orientation": "portrait",
           "width": 11906
         },
+        "raw": "<w:docGrid w:linePitch=\"360\"/>",
         "titlePage": true,
         "type": "nextPage"
       }
@@ -2590,7 +2591,7 @@
       "compatibilityMode": 15,
       "defaultTabStop": 708,
       "evenAndOddHeaders": false,
-      "language": "es-ES",
+      "language": "en-GB",
       "trackChanges": false
     },
     "stories": {

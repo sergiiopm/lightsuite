@@ -356,6 +356,7 @@ fn order(parent: &str, name: &str) -> usize {
         "pBdr" => &["top", "left", "bottom", "right", "between", "bar"],
         "tblCellMar" | "tcMar" => &["top", "left", "bottom", "right"],
         "numPr" => &["ilvl", "numId", "numberingChange", "ins"],
+        "footnotePr" | "endnotePr" => &["pos", "numFmt", "numStart", "numRestart", "footnote", "endnote"],
         "settings" => &[
             "writeProtection", "view", "zoom", "removePersonalInformation", "removeDateAndTime", "doNotDisplayPageBoundaries",
             "displayBackgroundShape", "printPostScriptOverText", "printFractionalCharacterWidth", "printFormsData",

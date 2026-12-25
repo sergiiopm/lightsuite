@@ -104,7 +104,7 @@ struct Pending {
 /// Inline content before fields are put together.
 enum Token {
     Node(Node),
-    Begin { xml: String, marks: Vec<Mark>, run: Id, dirty: bool },
+    Begin { xml: String, marks: Vec<Mark>, run: Id, dirty: bool, locked: bool },
     Code { xml: String },
     Separate { xml: String, run: Id },
     End { xml: String, marks: Vec<Mark> },
@@ -116,6 +116,7 @@ struct Frame {
     marks: Vec<Mark>,
     run: Id,
     dirty: bool,
+    locked: bool,
     separated: bool,
     nodes: Vec<Node>,
 }
@@ -155,6 +156,10 @@ pub fn raw_inline(xml: String, label: &str, text: impl Into<String>, marks: Vec<
 /// Whether a raw fragment refers to relationships of its part.
 pub fn has_rels(xml: &str) -> bool {
     xml.contains(" r:") || xml.contains("officeDocument/2006/relationships") || xml.contains("officeDocument/relationships")
+}
+
+fn is_locked(doc: &Doc, field: Id) -> bool {
+    doc.wattr(field, "fldLock").is_some_and(|l| !crate::elem::is_false(&l))
 }
 
 /// Field code of raw field XML, with nested codes in braces.
@@ -770,6 +775,9 @@ impl<'r, 'a> Reader<'r, 'a> {
                     if doc.wattr(c, "dirty").is_some_and(|d| !crate::elem::is_false(&d)) {
                         n.set("dirty", true);
                     }
+                    if is_locked(doc, c) {
+                        n.set("locked", true);
+                    }
                     n.marks = self.leaf_marks(&[], outer);
                     n.content = self.fold(inner);
                     out.push(Token::Node(n));
@@ -952,7 +960,8 @@ impl<'r, 'a> Reader<'r, 'a> {
                                 let dirty = doc.wattr(k, "dirty").is_some_and(|d| !crate::elem::is_false(&d));
                                 // Formatting belongs to the runs kept in `raw`.
                                 marks.retain(|m| m.kind != "rawRPr");
-                                Token::Begin { xml, marks, run: if i == 0 { c } else { 0 }, dirty }
+                                let locked = is_locked(doc, k);
+                                Token::Begin { xml, marks, run: if i == 0 { c } else { 0 }, dirty, locked }
                             }
                             Some("separate") => Token::Separate { xml, run: if i + 1 == kids.len() { c } else { 0 } },
                             _ => Token::End { xml, marks },
@@ -1089,8 +1098,8 @@ impl<'r, 'a> Reader<'r, 'a> {
         for t in tokens {
             match t {
                 Token::Node(n) => push(&mut stack, &mut base, n),
-                Token::Begin { xml, marks, run, dirty } => {
-                    stack.push(Frame { begin: xml, code: String::new(), marks, run, dirty, separated: false, nodes: Vec::new() })
+                Token::Begin { xml, marks, run, dirty, locked } => {
+                    stack.push(Frame { begin: xml, code: String::new(), marks, run, dirty, locked, separated: false, nodes: Vec::new() })
                 }
                 Token::Code { xml } => match stack.last_mut() {
                     Some(f) if !f.separated => f.code.push_str(&xml),
@@ -1122,6 +1131,9 @@ impl<'r, 'a> Reader<'r, 'a> {
                         let mut n = Node::new("field").with("kind", field_kind(&instr)).with("instr", instr).with("raw", raw);
                         if f.dirty {
                             n.set("dirty", true);
+                        }
+                        if f.locked {
+                            n.set("locked", true);
                         }
                         n.marks = f.marks;
                         n.content = f.nodes;
