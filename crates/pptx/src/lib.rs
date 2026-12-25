@@ -18,6 +18,7 @@ mod package;
 mod xml;
 
 mod arrange;
+mod clip;
 mod color;
 mod compose;
 mod deck;
@@ -34,6 +35,7 @@ mod template;
 mod text;
 
 pub use arrange::{End, Kind, ShapeView, Shift, Stack, To};
+pub use clip::Clip;
 pub use deck::Deck;
 pub use error::{Error, Result};
 pub use compose::{LayoutView, Look, Theme, LOOKS};

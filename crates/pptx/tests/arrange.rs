@@ -338,3 +338,85 @@ fn only_the_text_that_was_touched_is_fitted() {
     let c = s.apply(Edit::Text { slide, id: one.id, nth: one.nth, text: "Other".into(), grow: None }, false, None, None).unwrap();
     assert_eq!(c.slides[0].touched.as_deref(), Some(&[key(&one)][..]));
 }
+
+/// The drawing of one shape, without its number.
+fn drawn(html: &str, id: u32) -> String {
+    let start = html.find(&format!("data-id=\"{id}\"")).unwrap_or_else(|| panic!("{id} is not drawn"));
+    let rest = &html[start + format!("data-id=\"{id}\"").len()..];
+    rest[..rest.find("data-id=").map_or(rest.len(), |e| rest[..e].rfind('<').unwrap_or(e))].to_string()
+}
+
+#[test]
+fn what_is_taken_looks_the_same_in_another_deck() {
+    let mut seen = 0;
+    for name in ALL {
+        let mut deck = open(name);
+        for i in 0..slides(&deck) {
+            let top: Vec<ShapeKey> = {
+                let views = deck.shape_views(i).unwrap();
+                deck.shapes(i).unwrap().iter().filter(|s| s.depth == 0 && views.iter().any(|v| key(v) == s.key() && v.copies)).map(Shape::key).collect()
+            };
+            if top.is_empty() {
+                continue;
+            }
+            let before = parts(&deck.save().unwrap());
+            let clip = deck.take(i, &top).unwrap();
+            assert_eq!(parts(&deck.save().unwrap()), before, "taking changes nothing");
+            // On its own slide, which has the same layout, nothing can look different.
+            let made = deck.put_clip(i, &clip, true).unwrap();
+            assert_eq!(made.len(), top.len());
+            let html = deck.render(i).unwrap().html;
+            for (a, b) in top.iter().zip(&made) {
+                let (one, two) = (view(&deck, i, *a), view(&deck, i, *b));
+                assert!(near(one.w, two.w, 2.0) && near(one.h, two.h, 2.0) && near(two.x - one.x, two.y - one.y, 2.0), "{name} {i} {}", one.name);
+                // An empty place is only drawn while it is one.
+                if !html.contains(&format!("data-id=\"{}\"", a.id)) {
+                    println!("{name} {i} {} is not drawn", one.name);
+                    continue;
+                }
+                assert_eq!(styles(&drawn(&html, a.id)), styles(&drawn(&html, b.id)), "{name} {i} {}", one.name);
+                seen += 1;
+            }
+            changed(name, &deck, &format!("pasted-{name}-{i}"));
+            let mut other = open(if name == "01-text" { "02-shapes" } else { "01-text" });
+            let made = other.put_clip(0, &clip, false).unwrap();
+            assert_eq!(made.len(), top.len(), "{name} {i}");
+            other.render(0).unwrap();
+            // Nothing points to what is not there.
+            let saved = parts(&other.save().unwrap());
+            for (rels, data) in saved.iter().filter(|(n, _)| n.ends_with(".rels")) {
+                let owner = rels.replace("_rels/", "").trim_end_matches(".rels").to_string();
+                for rel in String::from_utf8_lossy(data).split("<Relationship ").skip(1).filter(|r| !r.contains("External")) {
+                    let target = rel.split("Target=\"").nth(1).unwrap().split('"').next().unwrap();
+                    let mut at: Vec<&str> = if target.starts_with('/') { Vec::new() } else { owner.split('/').collect() };
+                    at.pop();
+                    for step in target.trim_start_matches('/').split('/') {
+                        if step == ".." { at.pop(); } else { at.push(step); }
+                    }
+                    assert!(saved.contains_key(&at.join("/")), "{name} {i}: {rels} to {target}");
+                }
+            }
+            changed("01-text", &other, &format!("to-other-{name}-{i}"));
+        }
+    }
+    assert!(seen > 40, "{seen}");
+}
+/// Sizes, colors and letters of a drawing.
+fn styles(html: &str) -> Vec<String> {
+    let inside = html.split_once('>').map_or("", |h| h.1);
+    inside.split('<').map(|t| unnamed(t.trim())).filter(|t| !t.is_empty() && !t.starts_with('/') && !t.starts_with("div class=\"s\"")).collect()
+}
+/// Without the names of its gradients, `i1-4`, which are different in each shape.
+fn unnamed(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['"', '#']) {
+        let (head, tail) = rest.split_at(at + 1);
+        out.push_str(head);
+        let end = tail.find(|c: char| !c.is_ascii_alphanumeric() && c != '-').unwrap_or(tail.len());
+        let name = &tail[..end];
+        let own = name.starts_with('i') && name.contains('-') && name[1..].chars().all(|c| c.is_ascii_digit() || c == '-');
+        rest = if own { &tail[end..] } else { tail };
+    }
+    out + rest
+}

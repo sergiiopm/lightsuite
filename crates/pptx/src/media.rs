@@ -96,12 +96,12 @@ pub struct Picture {
 /// A relationship that a piece of XML needs, to take it to another slide.
 #[derive(Debug, Clone)]
 pub(crate) struct Link {
-    id: String,
-    kind: String,
-    target: String,
-    external: bool,
+    pub id: String,
+    pub kind: String,
+    pub target: String,
+    pub external: bool,
     /// The bytes, for when nobody else in the deck has them any more.
-    data: Option<(Arc<[u8]>, String)>,
+    pub data: Option<(Arc<[u8]>, String)>,
 }
 
 /// A `p:pic` away from its slide.
@@ -395,7 +395,7 @@ impl Deck {
         format(&bytes).map(|f| f.1)
     }
 
-    fn kind_of(&self, part: &str) -> Option<String> {
+    pub(crate) fn kind_of(&self, part: &str) -> Option<String> {
         ContentTypes::parse(self.text(CONTENT_TYPES).ok()?).ok()?.of(part).map(str::to_string)
     }
 
@@ -435,7 +435,7 @@ impl Deck {
     }
 
     /// Stores bytes as a part, once however many times they are used in this session.
-    fn add_media(&mut self, like: &str, data: Arc<[u8]>, kind: &str) -> Result<String> {
+    pub(crate) fn add_media(&mut self, like: &str, data: Arc<[u8]>, kind: &str) -> Result<String> {
         let same = |d: &Option<Arc<[u8]>>| d.as_ref().is_some_and(|d| Arc::ptr_eq(d, &data) || **d == *data);
         if let Some((name, _)) = self.edits().iter().find(|(n, d)| n.starts_with("ppt/media/") && same(d)) {
             return Ok(name.clone());
