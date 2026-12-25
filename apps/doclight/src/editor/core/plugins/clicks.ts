@@ -63,7 +63,42 @@ function nearestInLine(view: EditorView, pos: number, point: Point, page: Box | 
   const line = nearest(all.filter((box) => box.top < beside.bottom - 1 && box.bottom > beside.top + 1), ({ left, right }) => ({ left, right, top: point.y, bottom: point.y }), point)!;
   const within = (at: number, from: number, to: number) => Math.max(from, Math.min(at, to));
   const found = view.posAtCoords({ left: within(point.x, line.left + 0.5, line.right - 0.5), top: within(point.y, line.top + 1, line.bottom - 1) });
-  return found && found.pos > pos && found.pos <= end ? found.pos : point.x > line.right || point.y > line.bottom ? end : pos + 1;
+  if (found && found.pos > pos && found.pos <= end) {
+    const caret = view.coordsAtPos(found.pos);
+    if (!outside((caret.top + caret.bottom) / 2, line.top, line.bottom)) return found.pos;
+  }
+  return nearestLetter(view, dom, line, point) ?? (point.x > line.right || point.y > line.bottom ? end : pos + 1);
+}
+
+/** The browser finds nothing where something covers the line, as a floating picture does. */
+function nearestLetter(view: EditorView, dom: HTMLElement, line: Box, { x }: Point): number | null {
+  let found: (() => number) | null = null;
+  let least = Infinity;
+  const consider = (box: Box, before: () => number, after: (() => number) | null) => {
+    if (outside((box.top + box.bottom) / 2, line.top, line.bottom) || outside((box.left + box.right) / 2, line.left, line.right)) return;
+    if (Math.abs(x - box.left) < least) [least, found] = [Math.abs(x - box.left), before];
+    if (after && Math.abs(x - box.right) < least) [least, found] = [Math.abs(x - box.right), after];
+  };
+  const range = dom.ownerDocument.createRange();
+  const texts = dom.ownerDocument.createTreeWalker(dom, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode as Text;
+    range.selectNodeContents(node);
+    if (node.parentElement?.closest("[contenteditable=false]") || !Array.from(range.getClientRects()).some((box) => box.top < line.bottom && box.bottom > line.top)) continue;
+    for (let offset = 0; offset < node.length; offset += 1) {
+      range.setStart(node, offset);
+      range.setEnd(node, offset + 1);
+      const box = range.getBoundingClientRect();
+      // After the space that ends a line, the cursor would be in the next one.
+      if (box.width) consider(box, () => view.posAtDOM(node, offset), /\s/.test(node.data[offset]) ? null : () => view.posAtDOM(node, offset + 1));
+    }
+  }
+  const pos = view.posAtDOM(dom, 0);
+  view.state.doc.nodeAt(pos - 1)!.descendants((node, offset) => {
+    const box = node.isLeaf && !node.isText ? boxAt(view, pos + offset) : null;
+    if (box) consider(box, () => pos + offset, () => pos + offset + node.nodeSize);
+  });
+  return (found as (() => number) | null)?.() ?? null;
 }
 
 /** Start of the paragraph around a position, also from inside a field. */
