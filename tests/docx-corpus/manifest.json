@@ -1,0 +1,800 @@
+{
+  "generator": "tests/docx-corpus/generator",
+  "word": "16.0.20625",
+  "files": [
+    {
+      "name": "01-runs-es",
+      "file": "files/01-runs-es.docx",
+      "language": "es",
+      "title": "Formato de caracteres",
+      "features": [
+        "bold",
+        "italic",
+        "underline",
+        "strike",
+        "doubleStrike",
+        "caps",
+        "smallCaps",
+        "hidden",
+        "vertAlign",
+        "color",
+        "highlight",
+        "shading",
+        "letterSpacing"
+      ],
+      "pages": 1,
+      "bytes": 12410,
+      "sha256": "57d1c576e39d2510d42738b70ecf329b6186653a971e0a522723919017f9b4a3",
+      "committed": true
+    },
+    {
+      "name": "02-fonts-en",
+      "file": "files/02-fonts-en.docx",
+      "language": "en",
+      "title": "Fonts and sizes",
+      "features": [
+        "font",
+        "size",
+        "kerning",
+        "themeFont"
+      ],
+      "pages": 1,
+      "bytes": 12703,
+      "sha256": "227f0ec54ef5f48a55219a6fca793dc81ff61d374bfa267e38ab1943bd85dd73",
+      "committed": true
+    },
+    {
+      "name": "03-styles-builtin-es",
+      "file": "files/03-styles-builtin-es.docx",
+      "language": "es",
+      "title": "Estilos integrados",
+      "features": [
+        "styles",
+        "headings",
+        "title",
+        "quote",
+        "charStyle",
+        "outlineLevel"
+      ],
+      "pages": 1,
+      "bytes": 12475,
+      "sha256": "14bd931a67a5ba757bed5ea591f15e59a4185212d465256dfde7c1859364fe7e",
+      "committed": true
+    },
+    {
+      "name": "04-styles-custom-en",
+      "file": "files/04-styles-custom-en.docx",
+      "language": "en",
+      "title": "Custom styles",
+      "features": [
+        "styles",
+        "customStyle",
+        "basedOn",
+        "next",
+        "charStyle",
+        "toggleOff",
+        "themeColor"
+      ],
+      "pages": 1,
+      "bytes": 12353,
+      "sha256": "0e269b987bf72586d938890248676c135cbfa1f698a357d8390d7264b8d804e4",
+      "committed": true
+    },
+    {
+      "name": "05-paragraphs-es",
+      "file": "files/05-paragraphs-es.docx",
+      "language": "es",
+      "title": "Sangrías y espaciado",
+      "features": [
+        "align",
+        "indent",
+        "firstLine",
+        "hanging",
+        "spacing",
+        "lineRule",
+        "contextualSpacing"
+      ],
+      "pages": 2,
+      "bytes": 14149,
+      "sha256": "2381fa568cb7940d01f0e74f65c2b820050979dc46792cca8875363d8bb2f931",
+      "committed": true
+    },
+    {
+      "name": "06-tabs-en",
+      "file": "files/06-tabs-en.docx",
+      "language": "en",
+      "title": "Tab stops",
+      "features": [
+        "tabs",
+        "leader",
+        "decimalTab",
+        "barTab",
+        "defaultTab"
+      ],
+      "pages": 1,
+      "bytes": 12072,
+      "sha256": "ca5b8feb19e5f358c438c70d932329250c2345e7fcc26996d87ce46a71b5e57e",
+      "committed": true
+    },
+    {
+      "name": "07-borders-shading-es",
+      "file": "files/07-borders-shading-es.docx",
+      "language": "es",
+      "title": "Bordes y sombreado",
+      "features": [
+        "borders",
+        "shading",
+        "betweenBorder"
+      ],
+      "pages": 1,
+      "bytes": 12650,
+      "sha256": "09ee7f3c7fe2d228455f98199f40434b24973b608af6ce5f65c48631940e2dd7",
+      "committed": true
+    },
+    {
+      "name": "08-breaks-en",
+      "file": "files/08-breaks-en.docx",
+      "language": "en",
+      "title": "Pagination controls",
+      "features": [
+        "pageBreak",
+        "pageBreakBefore",
+        "keepNext",
+        "keepLines",
+        "widowControl",
+        "lineBreak",
+        "nbsp",
+        "noBreakHyphen",
+        "softHyphen"
+      ],
+      "pages": 4,
+      "bytes": 12917,
+      "sha256": "23d028457699cde3ab5176867c6d2d159048091f39f69aad8513c0b147ef0405",
+      "committed": true
+    },
+    {
+      "name": "09-lists-basic-es",
+      "file": "files/09-lists-basic-es.docx",
+      "language": "es",
+      "title": "Listas sencillas",
+      "features": [
+        "bullets",
+        "numbering",
+        "listStyle",
+        "nestedList"
+      ],
+      "pages": 1,
+      "bytes": 13464,
+      "sha256": "410e1dfdefb85a4ffccc356af7472805ffcab4b4fff5a430545c36cdee9d14a1",
+      "committed": true
+    },
+    {
+      "name": "10-lists-multilevel-en",
+      "file": "files/10-lists-multilevel-en.docx",
+      "language": "en",
+      "title": "Multilevel legal numbering",
+      "features": [
+        "multilevelList",
+        "linkedHeadings",
+        "lowerLetter",
+        "lowerRoman"
+      ],
+      "pages": 2,
+      "bytes": 13659,
+      "sha256": "88d0ac2e06b46aa5baab6085f568c176df88beb781745b0e6490118e944d5a6a",
+      "committed": true
+    },
+    {
+      "name": "11-lists-restart-es",
+      "file": "files/11-lists-restart-es.docx",
+      "language": "es",
+      "title": "Listas reiniciadas",
+      "features": [
+        "restartNumbering",
+        "startAt",
+        "continueList",
+        "upperRoman",
+        "customBullet"
+      ],
+      "pages": 1,
+      "bytes": 13585,
+      "sha256": "3fb625e600584ee97a5a2a0ec13461830137acb5393308409a8706e36340f605",
+      "committed": true
+    },
+    {
+      "name": "12-tables-basic-en",
+      "file": "files/12-tables-basic-en.docx",
+      "language": "en",
+      "title": "Basic tables",
+      "features": [
+        "table",
+        "grid",
+        "cellAlign",
+        "vAlign",
+        "cellShading",
+        "cellBorders",
+        "rowHeight",
+        "tableAlign",
+        "cellMargins"
+      ],
+      "pages": 1,
+      "bytes": 12912,
+      "sha256": "278468a9418f0d6f4071df2466d0ffe6cc48e1f77f4e7a8f6295743374032933",
+      "committed": true
+    },
+    {
+      "name": "13-tables-merged-es",
+      "file": "files/13-tables-merged-es.docx",
+      "language": "es",
+      "title": "Celdas combinadas",
+      "features": [
+        "table",
+        "gridSpan",
+        "vMerge",
+        "splitCell",
+        "diagonalBorder",
+        "textDirection"
+      ],
+      "pages": 1,
+      "bytes": 12678,
+      "sha256": "5b46458c0b334b5968f251cfbe2971cd6d207e7aff89539705d10421ac47c201",
+      "committed": true
+    },
+    {
+      "name": "14-tables-nested-en",
+      "file": "files/14-tables-nested-en.docx",
+      "language": "en",
+      "title": "Nested tables",
+      "features": [
+        "nestedTable",
+        "table",
+        "listInTable"
+      ],
+      "pages": 1,
+      "bytes": 13534,
+      "sha256": "77cffff7ac28f1d91dee6eeebddfde1609f3963e5164285c490248a1dcf41e7a",
+      "committed": true
+    },
+    {
+      "name": "15-tables-styled-es",
+      "file": "files/15-tables-styled-es.docx",
+      "language": "es",
+      "title": "Tablas con estilo",
+      "features": [
+        "tableStyle",
+        "banding",
+        "tableLook",
+        "customTableStyle"
+      ],
+      "pages": 2,
+      "bytes": 14770,
+      "sha256": "b726cdffbc9467ff69f50c9e2d07fdb0709b1cf182323e2f0d6c1081fc24ec91",
+      "committed": true
+    },
+    {
+      "name": "16-tables-long-en",
+      "file": "files/16-tables-long-en.docx",
+      "language": "en",
+      "title": "Long table with a repeated header",
+      "features": [
+        "table",
+        "repeatHeader",
+        "cantSplit",
+        "rowAcrossPages"
+      ],
+      "pages": 5,
+      "bytes": 15683,
+      "sha256": "8d956ba38adf169c6e465f11ebc1c8203dabbaf8d71e6bf86e07baa2b49beb50",
+      "committed": true
+    },
+    {
+      "name": "17-images-inline-es",
+      "file": "files/17-images-inline-es.docx",
+      "language": "es",
+      "title": "Imágenes en línea",
+      "features": [
+        "imageInline",
+        "png",
+        "jpeg",
+        "gif",
+        "crop",
+        "altText",
+        "imageBorder",
+        "caption"
+      ],
+      "pages": 2,
+      "bytes": 27253,
+      "sha256": "83f1b8c92eca0df2fbf8727b6c7d28d056f8cdf701f2d65012958749bd8ef9a4",
+      "committed": true
+    },
+    {
+      "name": "18-images-floating-en",
+      "file": "files/18-images-floating-en.docx",
+      "language": "en",
+      "title": "Floating images",
+      "features": [
+        "imageFloating",
+        "wrapSquare",
+        "wrapTight",
+        "wrapTopBottom",
+        "behindText",
+        "inFront",
+        "rotation",
+        "anchor"
+      ],
+      "pages": 2,
+      "bytes": 24709,
+      "sha256": "f09480ae1cf9879c6f2d874b1b35553f2c34e7b1ad8b12dc4c529374f5af3fb4",
+      "committed": true
+    },
+    {
+      "name": "19-header-footer-es",
+      "file": "files/19-header-footer-es.docx",
+      "language": "es",
+      "title": "Cabecera y pie",
+      "features": [
+        "header",
+        "footer",
+        "pageField",
+        "numPagesField",
+        "headerImage"
+      ],
+      "pages": 2,
+      "bytes": 19582,
+      "sha256": "bf9986429c23df45196ce43c303750d907200dddef322ff1fc369cb110c5dc15",
+      "committed": true
+    },
+    {
+      "name": "20-header-first-even-en",
+      "file": "files/20-header-first-even-en.docx",
+      "language": "en",
+      "title": "Different first and even headers",
+      "features": [
+        "header",
+        "footer",
+        "titlePage",
+        "evenAndOddHeaders",
+        "pageBorders",
+        "lineNumbers"
+      ],
+      "pages": 3,
+      "bytes": 19952,
+      "sha256": "957be67df1dad5694b9ae87831e9fc04c8b41fd0156ffbfe020054dde3af5aaa",
+      "committed": true
+    },
+    {
+      "name": "21-sections-es",
+      "file": "files/21-sections-es.docx",
+      "language": "es",
+      "title": "Secciones y orientación",
+      "features": [
+        "section",
+        "landscape",
+        "margins",
+        "pageSize",
+        "sectionHeaders",
+        "pageNumberFormat",
+        "pageNumberStart",
+        "oddPage",
+        "gutter"
+      ],
+      "pages": 6,
+      "bytes": 21299,
+      "sha256": "f16cd19a34a0e8f23638825b20ff864370f5768c8120496480d1f26097472994",
+      "committed": true
+    },
+    {
+      "name": "22-columns-en",
+      "file": "files/22-columns-en.docx",
+      "language": "en",
+      "title": "Columns",
+      "features": [
+        "columns",
+        "columnBreak",
+        "columnSeparator",
+        "unequalColumns",
+        "continuousSection"
+      ],
+      "pages": 2,
+      "bytes": 12747,
+      "sha256": "5065090551b5fc9385a19cba6aee1c5188912ff39d2da1ee6cc1ec6208afed0d",
+      "committed": true
+    },
+    {
+      "name": "23-footnotes-es",
+      "file": "files/23-footnotes-es.docx",
+      "language": "es",
+      "title": "Notas al pie",
+      "features": [
+        "footnotes",
+        "customMark",
+        "footnoteFormatting",
+        "footnoteInTable"
+      ],
+      "pages": 1,
+      "bytes": 15653,
+      "sha256": "6a35a3a4c6bba45bdf6c0f61b7a7802f799886d75212f4276cc5dcca96c49163",
+      "committed": true
+    },
+    {
+      "name": "24-endnotes-en",
+      "file": "files/24-endnotes-en.docx",
+      "language": "en",
+      "title": "Endnotes",
+      "features": [
+        "endnotes",
+        "endnoteNumberFormat",
+        "footnotes"
+      ],
+      "pages": 1,
+      "bytes": 14677,
+      "sha256": "c8bec420549f81ca35d1a07a649ca2ccec265c29e6f8565944b2039493a37091",
+      "committed": true
+    },
+    {
+      "name": "25-toc-es",
+      "file": "files/25-toc-es.docx",
+      "language": "es",
+      "title": "Tabla de contenido",
+      "features": [
+        "toc",
+        "headings",
+        "hyperlinkedToc",
+        "tableOfFigures",
+        "caption",
+        "seqField"
+      ],
+      "pages": 4,
+      "bytes": 14788,
+      "sha256": "47a5d0e05ade65c6b9fc3a6e556c245b3e404ea4aeab2af67abb33a7145a0643",
+      "committed": true
+    },
+    {
+      "name": "26-fields-en",
+      "file": "files/26-fields-en.docx",
+      "language": "en",
+      "title": "Fields",
+      "features": [
+        "dateField",
+        "ifField",
+        "mergeField",
+        "formulaField",
+        "docPropertyField",
+        "nestedField",
+        "lockedField",
+        "symbolField"
+      ],
+      "pages": 1,
+      "bytes": 12256,
+      "sha256": "8fd0cd087e999bf5a2b7a93c7f666e56b3406800b80dd053c210c268c498fbd7",
+      "committed": true
+    },
+    {
+      "name": "27-crossrefs-es",
+      "file": "files/27-crossrefs-es.docx",
+      "language": "es",
+      "title": "Marcadores y referencias",
+      "features": [
+        "bookmarks",
+        "refField",
+        "pageRefField",
+        "crossReference",
+        "overlappingBookmarks"
+      ],
+      "pages": 1,
+      "bytes": 12460,
+      "sha256": "13903699ac3a67c1ca1db0a328727bf5484aa0f34b1f808bc2d568ccfa742e68",
+      "committed": true
+    },
+    {
+      "name": "28-hyperlinks-en",
+      "file": "files/28-hyperlinks-en.docx",
+      "language": "en",
+      "title": "Hyperlinks",
+      "features": [
+        "hyperlink",
+        "externalLink",
+        "anchorLink",
+        "tooltip",
+        "mailto",
+        "imageLink"
+      ],
+      "pages": 1,
+      "bytes": 14694,
+      "sha256": "c90106b0993400c4fc1aa718f72d6b94fc8c252d8e75ed55d455e40b7bb5bb0c",
+      "committed": true
+    },
+    {
+      "name": "29-comments-es",
+      "file": "files/29-comments-es.docx",
+      "language": "es",
+      "title": "Comentarios",
+      "features": [
+        "comments",
+        "overlappingComments",
+        "multiParagraphComment",
+        "commentInTable",
+        "twoAuthors"
+      ],
+      "pages": 1,
+      "bytes": 16452,
+      "sha256": "614960e0d304fc3bbd262fe87ef3aed0ef6aa6f0880fd9d1e983728fa6307781",
+      "committed": true
+    },
+    {
+      "name": "30-comments-threads-en",
+      "file": "files/30-comments-threads-en.docx",
+      "language": "en",
+      "title": "Comment threads",
+      "features": [
+        "comments",
+        "commentReplies",
+        "resolvedComments",
+        "twoAuthors"
+      ],
+      "pages": 1,
+      "bytes": 15951,
+      "sha256": "168615045a899e2156deb7408ab205fcdddf174bcee22ce2f1fd94573cba5d40",
+      "committed": true
+    },
+    {
+      "name": "31-tracked-text-es",
+      "file": "files/31-tracked-text-es.docx",
+      "language": "es",
+      "title": "Inserciones y eliminaciones",
+      "features": [
+        "trackedInsert",
+        "trackedDelete",
+        "trackedParagraphMark",
+        "twoAuthors",
+        "trackChangesOn"
+      ],
+      "pages": 1,
+      "bytes": 12823,
+      "sha256": "18a74d7a7989eca15fc9d6888317b227e057a313e1cfdabbacff123a331a9a18",
+      "committed": true
+    },
+    {
+      "name": "32-tracked-moves-en",
+      "file": "files/32-tracked-moves-en.docx",
+      "language": "en",
+      "title": "Tracked moves",
+      "features": [
+        "trackedMoveFrom",
+        "trackedMoveTo"
+      ],
+      "pages": 1,
+      "bytes": 12080,
+      "sha256": "cad949a0905c001ef3e0dfe428b71983bb55627b92a60c34581540ba41476e9c",
+      "committed": true
+    },
+    {
+      "name": "33-tracked-format-es",
+      "file": "files/33-tracked-format-es.docx",
+      "language": "es",
+      "title": "Cambios de formato",
+      "features": [
+        "trackedRunFormat",
+        "trackedParagraphFormat",
+        "trackedTableRow",
+        "trackedStyle"
+      ],
+      "pages": 1,
+      "bytes": 13241,
+      "sha256": "2ffef6708532614726e727730121b84e2ad36ebb66e0294eb58aa5b059ee018c",
+      "committed": true
+    },
+    {
+      "name": "34-equations-en",
+      "file": "files/34-equations-en.docx",
+      "language": "en",
+      "title": "Equations",
+      "features": [
+        "mathInline",
+        "mathDisplay",
+        "fraction",
+        "radical",
+        "integral",
+        "matrix",
+        "sum"
+      ],
+      "pages": 1,
+      "bytes": 12424,
+      "sha256": "99addc4345f625f2cbdd7a2b4c2029566559489ba88a888eb6ab51c6b8f31b16",
+      "committed": true
+    },
+    {
+      "name": "35-shapes-es",
+      "file": "files/35-shapes-es.docx",
+      "language": "es",
+      "title": "Formas y cuadros de texto",
+      "features": [
+        "shape",
+        "textBox",
+        "connector",
+        "wordArt",
+        "groupShape",
+        "shapeFill"
+      ],
+      "pages": 1,
+      "bytes": 24255,
+      "sha256": "e881b9f6a98bc49a88b8a8367cf725180895a0ed607a60d0dedbefbf7f437768",
+      "committed": true
+    },
+    {
+      "name": "36-smartart-en",
+      "file": "files/36-smartart-en.docx",
+      "language": "en",
+      "title": "SmartArt",
+      "features": [
+        "smartArt"
+      ],
+      "pages": 1,
+      "bytes": 29004,
+      "sha256": "3c64da7268b841c7bcc8db551adb5c671574c5a4413f7e442b3a7484d7fbe44b",
+      "committed": true
+    },
+    {
+      "name": "37-charts-es",
+      "file": "files/37-charts-es.docx",
+      "language": "es",
+      "title": "Gráficos",
+      "features": [
+        "chart",
+        "embeddedWorkbook"
+      ],
+      "pages": 1,
+      "bytes": 16029,
+      "sha256": "68079bafac5d6909275ef2cfbe436d68ec85415612b581771838c2f26edffeda",
+      "committed": true
+    },
+    {
+      "name": "38-ole-en",
+      "file": "files/38-ole-en.docx",
+      "language": "en",
+      "title": "Embedded object",
+      "features": [
+        "ole",
+        "embeddedDocument",
+        "vml"
+      ],
+      "pages": 1,
+      "bytes": 13172,
+      "sha256": "054b2020b317746b3f563a75779a0eed8e225e81b0b3849fc9dd6573cbb797c5",
+      "committed": true
+    },
+    {
+      "name": "39-content-controls-es",
+      "file": "files/39-content-controls-es.docx",
+      "language": "es",
+      "title": "Controles de contenido",
+      "features": [
+        "contentControl",
+        "dropdown",
+        "checkbox",
+        "datePicker",
+        "richTextControl",
+        "dataBinding",
+        "placeholder"
+      ],
+      "pages": 1,
+      "bytes": 20795,
+      "sha256": "1a449d5f0b156241805127e3a27af520738de2deb6fc3fff9771a62d5fe2fcc2",
+      "committed": true
+    },
+    {
+      "name": "40-unicode-en",
+      "file": "files/40-unicode-en.docx",
+      "language": "en",
+      "title": "Characters and scripts",
+      "features": [
+        "unicode",
+        "emoji",
+        "rtl",
+        "cjk",
+        "combiningMarks",
+        "symbolFont"
+      ],
+      "pages": 1,
+      "bytes": 12604,
+      "sha256": "9da6d2d915656e226bd2da5bc7345d9739da7e93e83a67de3b78839fc474016a",
+      "committed": true
+    },
+    {
+      "name": "41-dropcap-frames-es",
+      "file": "files/41-dropcap-frames-es.docx",
+      "language": "es",
+      "title": "Letra capital y marcos",
+      "features": [
+        "dropCap",
+        "frame",
+        "watermark"
+      ],
+      "pages": 1,
+      "bytes": 23137,
+      "sha256": "ab13f9bd40ca44b38833c0760e25b6e446561882a4319afc4891bf5292c3358a",
+      "committed": true
+    },
+    {
+      "name": "42-compat-mode-en",
+      "file": "files/42-compat-mode-en.docx",
+      "language": "en",
+      "title": "Compatibility mode 12",
+      "features": [
+        "compatibilityMode12"
+      ],
+      "pages": 1,
+      "bytes": 12784,
+      "sha256": "55f08eda206ed7ff5e2e0487b13d1aabb6ada3a7e419aec47dc6be2f3ec21e41",
+      "committed": true
+    },
+    {
+      "name": "50-contract-es",
+      "file": "files/50-contract-es.docx",
+      "language": "es",
+      "title": "Contrato de prestación de servicios",
+      "features": [
+        "realistic",
+        "multilevelList",
+        "trackedInsert",
+        "trackedDelete",
+        "trackedRunFormat",
+        "comments",
+        "commentReplies",
+        "header",
+        "footer",
+        "crossReference",
+        "signatureTable",
+        "twoAuthors"
+      ],
+      "pages": 4,
+      "bytes": 23253,
+      "sha256": "b031fa509b01270dfa7722900e3e2f2c9e8090082969a3fc8216aebca1eaf132",
+      "committed": true
+    },
+    {
+      "name": "51-proposal-en",
+      "file": "files/51-proposal-en.docx",
+      "language": "en",
+      "title": "Client proposal",
+      "features": [
+        "realistic",
+        "cover",
+        "imageFloating",
+        "toc",
+        "tableStyle",
+        "chart",
+        "titlePage",
+        "header",
+        "footer",
+        "hyperlink",
+        "bullets"
+      ],
+      "pages": 5,
+      "bytes": 25747,
+      "sha256": "ab6e5ef2fc81a81c9636febf84c94a28f48d84148bf43d287fa435da7de8df0d",
+      "committed": true
+    },
+    {
+      "name": "52-long-report-es",
+      "file": "files/52-long-report-es.docx",
+      "language": "es",
+      "title": "Informe territorial",
+      "features": [
+        "realistic",
+        "toc",
+        "headings",
+        "footnotes",
+        "imageInline",
+        "table",
+        "header",
+        "footer",
+        "pageField"
+      ],
+      "pages": 22,
+      "bytes": 27303,
+      "sha256": "05c1a3866e8352dc9f688a453aa8a6c1c346e3cbcf38fc9e11a6b88f59aa8294",
+      "committed": true
+    }
+  ]
+}
