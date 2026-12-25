@@ -28,7 +28,9 @@ Python 3.12, Rust and Excel. The first run creates `.venv`. Sheetlight is run wi
   opens ours without repairing it. `opens, Excel refused the edit` is for edits that Excel does not
   allow in that workbook, such as inserting through a pivot table.
 - **values**: every formula worked out by Sheetlight against the result that Excel saved, and the
-  functions that Sheetlight does not know. `30-functions` has 600 formulas.
+  functions that Sheetlight does not know. `30-functions` has 600 formulas and
+  `31-edge-cases` 4,300, the most used functions with odd arguments: empty cells, numbers written as
+  text, errors, whole columns, wildcards, dates and arrays.
 - **display**: writes `apps/sheetlight/tests/corpus/number-formats.json`, about 1,900 cells, which
   the Rust tests compare with the formatter of Sheetlight.
 
