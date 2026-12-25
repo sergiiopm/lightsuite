@@ -3,6 +3,7 @@
 use ironcalc_base::expressions::parser::Node;
 use ironcalc_base::types::{Cell, Link, Style};
 
+use super::copied_rules::{From, How};
 use super::display::{parse_canonical, Parsed, RawValue};
 use super::history::Batch;
 use super::queries::used_bounds;
@@ -443,6 +444,9 @@ impl WorkbookBackend {
                     }
                 }
             }
+            if matches!(what, ClearWhat::Formats | ClearWhat::All) {
+                self.copy_rules(b, sheet, &[range], &From::Nowhere, How { all: what == ClearWhat::All, ..How::default() })?;
+            }
             match (what, whole) {
                 (ClearWhat::Contents | ClearWhat::All, true) => b.data(sheet),
                 (ClearWhat::Contents | ClearWhat::All, false) => b.cells(sheet, range),
@@ -622,6 +626,7 @@ impl WorkbookBackend {
                 target.r1 = (target.r0 + h - 1).min(MAX_ROWS - 1);
                 target.c1 = (target.c0 + w - 1).min(MAX_COLS - 1);
             }
+            self.copy_rules(b, sheet, &[target], &From::Here(source), How::default())?;
             if full_cols(&target) || full_rows(&target) {
                 target = match self.clamp_to_used(sheet, target)? {
                     Some(t) => t,

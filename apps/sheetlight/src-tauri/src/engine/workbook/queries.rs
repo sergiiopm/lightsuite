@@ -680,12 +680,18 @@ impl WorkbookBackend {
                     record[(col - 1) as usize] = text.into_owned();
                 }
                 line.clear();
+                // The records that were shorter in the file stay so.
+                let (fields, mut end) = (origin.map_or(usize::MAX, |o| o.fields((row - 1) as u32)), 0);
                 for (i, field) in record.iter().enumerate() {
                     if i > 0 {
                         line.push(delimiter);
                     }
                     write::push_field(&mut line, field, delimiter);
+                    if i < fields || !field.is_empty() {
+                        end = line.len();
+                    }
                 }
+                line.truncate(end);
                 if row < bounds.r1 || !open_end {
                     line.push_str(target.newline);
                 }

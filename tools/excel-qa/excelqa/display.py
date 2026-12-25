@@ -29,8 +29,11 @@ NUMBER_FORMATS = [
     "$#,##0.00", "0.00;0.00", "#,##0.00;[Red]#,##0.00", '"a";"b"', "#,##0.###", "0,000.0", "# ##0", "#,##0 [$Bs]", "[<1]0.0%;0", "0*-", "[=0]\"-\";0.0", "0.0?", "# ???/???", "#,##0;-#,##0;",
     "[>100]\"mucho\";General", "General\" ud.\"", "\\N\\º 0", "(000) 000-000", "[$-C0A]#,##0.00", "[$€-2] #,##0.00;[$€-2] -#,##0.00",
 ]
+# The formats 14 and 22, which are shown as Windows says. Excel takes them with these codes, and they
+# are the ones that a file and the engine have for them.
+OF_WINDOWS = {"m/d/yyyy": "mm-dd-yy", "m/d/yyyy h:mm": "m/d/yy h:mm"}
 DATE_FORMATS = [
-    "dd/mm/yyyy", "d/m/yy", "d-mmm", "d-mmm-yy", "mmm-yy", "mmmm yyyy", "ddd d", "dddd", "mmmmm", "dd-mm-yyyy hh:mm", "yyyy-mm-dd", 'yyyy"-W"mm',
+    "dd/mm/yyyy", "m/d/yyyy", "d/m/yy", "d-mmm", "d-mmm-yy", "mmm-yy", "mmmm yyyy", "ddd d", "dddd", "mmmmm", "dd-mm-yyyy hh:mm", "yyyy-mm-dd", 'yyyy"-W"mm',
     "h:mm", "hh:mm:ss", "h:mm AM/PM", "h AM/PM", "[h]:mm", "[h]:mm:ss", "[mm]:ss", "[ss]", "mm:ss.0", "h:mm:ss.000", "m/d/yyyy h:mm",
     "[$-F800]dddd, mmmm dd, yyyy", "[$-F400]h:mm:ss AM/PM", '[$-C0A]d" de "mmmm" de "yyyy;@', "[$-40A]dddd d mmmm", "[$-409]mmmm d, yyyy;@", "dd.mm.yyyy", 'd "de" mmmm "de" yyyy',
     "General", "yy", "yyy", "e", "d/m/yyyy;@", "[hh]:mm", "[h] \"h\" mm \"min\"", "m", "mm", "h", "s", "ss.00", "hh:mm:ss AM/PM", "h:mm A/P", "[$-C0A]mmm-yy", "[$-C0A]mmmmm", "[$-C0A]ddd dd/mmm", "[$-C0A]dddd, d mmmm", "[m]", "dd\\-mm", "hh\"h\"mm",
@@ -65,7 +68,7 @@ def run() -> int:
         # Wide enough for everything; what is filled with spaces is compared without them.
         sheet.Columns.ColumnWidth = 60
         shown = [
-            {"format": code, "cells": [[value, sheet.Cells(row, col).Text] for col, value in enumerate(values, 1)]}
+            {"format": OF_WINDOWS.get(code, code), "cells": [[value, sheet.Cells(row, col).Text] for col, value in enumerate(values, 1)]}
             for row, (code, values) in enumerate(CASES, 1)
             if code not in refused
         ]

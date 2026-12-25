@@ -4,24 +4,32 @@
 //! what is said of a cell is what the saved file will say of it.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use super::move_cells::overlap;
 use super::WorkbookBackend;
 use crate::engine::types::*;
 use crate::xlsx_package::package::{Package, CONTENT_TYPES};
+use crate::xlsx_package::patch::copied::{formats_of, rules_of, Formats, Rule};
 use crate::xlsx_package::patch::structure::{self, SheetPlan};
 use crate::xlsx_package::{a1, xml};
 
 /// What the original has around the cells, and what comes of it now.
 #[derive(Default)]
 pub(super) struct Rules {
+    /// `None` when there is no file.
     original: Option<Package>,
+    /// The original has some rule.
+    any: bool,
     now: RefCell<Option<Now>>,
 }
 
 struct Now {
     plan: Vec<SheetPlan>,
     sheets: Arc<Vec<SheetRules>>,
+    /// The formats that the rules name by their number.
+    formats: Arc<Vec<String>>,
 }
 
 /// The rules of a sheet.
@@ -29,6 +37,8 @@ struct Now {
 pub(super) struct SheetRules {
     pub validations: Vec<Validation>,
     pub marks: super::marks::MarkRules,
+    /// All of them, as they are written.
+    pub written: Vec<Rule>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -56,17 +66,33 @@ fn bare(text: &str) -> Option<String> {
     let root = xml::root(&elems)?;
     let cells = elems.iter().find(|e| e.depth == 1 && e.local() == "sheetData")?;
     let kept: String = elems.iter().filter(|e| e.depth == 1 && KEPT.contains(&e.local())).map(|e| e.text(text)).collect();
-    let any = ["dataValidation", "dataBar", "iconSet"].iter().any(|word| kept.contains(word));
+    let any = ["dataValidation", "conditionalFormatting"].iter().any(|word| kept.contains(word));
     any.then(|| format!("{}<{}/>{kept}</{}>", &text[root.start..root.open_end], cells.name, root.name))
+}
+
+const STYLES: &str = "xl/styles.xml";
+
+/// The formats of conditional formats, alone.
+fn only_formats(styles: &str) -> String {
+    let formats: String = formats_of(styles).concat();
+    format!("<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><dxfs>{formats}</dxfs></styleSheet>")
+}
+
+/// The original of a workbook that has none.
+fn blank() -> Package {
+    let mut pkg = Package::default();
+    pkg.set_text(CONTENT_TYPES, "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/></Types>".to_string());
+    pkg.set_text("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>".to_string());
+    pkg.set_text("xl/workbook.xml", "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets></sheets></workbook>".to_string());
+    pkg.set_text(STYLES, only_formats(""));
+    pkg
 }
 
 impl Rules {
     pub fn of(pkg: &Package) -> Rules {
         let sheets = pkg.worksheets();
         let texts: Vec<Option<String>> = sheets.iter().map(|(_, path)| pkg.view(path).and_then(|text| bare(&text))).collect();
-        if texts.iter().all(Option::is_none) {
-            return Rules::default();
-        }
+        let any = texts.iter().any(Option::is_some);
         let mut original = Package::default();
         let workbook = pkg.workbook_path();
         for part in [CONTENT_TYPES.to_string(), "_rels/.rels".to_string(), workbook.clone(), crate::xlsx_package::package::rels_path(&workbook)] {
@@ -78,13 +104,18 @@ impl Rules {
             let text = text.unwrap_or_else(|| "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData/></worksheet>".to_string());
             original.set_text(path, text);
         }
-        Rules { original: Some(original), now: RefCell::default() }
+        if let (true, Some(styles)) = (any, pkg.view(STYLES)) {
+            original.set_text(STYLES, only_formats(&styles));
+        } else {
+            original.set_text(STYLES, only_formats(""));
+        }
+        Rules { original: Some(original), any, now: RefCell::default() }
     }
 }
 
 fn read(text: &str) -> SheetRules {
     let elems = xml::elements(text);
-    let mut out = SheetRules { marks: super::marks::MarkRules::read(text, &elems), ..SheetRules::default() };
+    let mut out = SheetRules { marks: super::marks::MarkRules::read(text, &elems), written: rules_of(text), ..SheetRules::default() };
     for e in elems.iter().filter(|e| e.local() == "dataValidation") {
         let word = |name: &str| e.attr(name).map(|v| escapes(&v)).filter(|v| !v.is_empty());
         let on = |name: &str| e.attr(name).is_some_and(|v| matches!(&*v, "1" | "true" | "on"));
@@ -153,16 +184,31 @@ impl WorkbookBackend {
     /// The rules of a sheet as they are now.
     pub(super) fn sheet_rules(&self, sheet: SheetId) -> EngineResult<Option<(Arc<Vec<SheetRules>>, usize)>> {
         let index = self.sheet_index(sheet)? as usize;
-        let Some(original) = &self.rules.original else { return Ok(None) };
+        if !self.rules.any && self.meta.sheets.values().all(|e| e.brought.is_empty()) {
+            return Ok(None);
+        }
         let plan = self.plan();
         let mut now = self.rules.now.borrow_mut();
         if now.as_ref().is_none_or(|n| n.plan != plan) {
-            let mut pkg = original.clone();
+            let mut pkg = self.rules.original.clone().unwrap_or_else(blank);
             let (paths, _) = structure::apply(&mut pkg, &plan);
             let sheets = paths.iter().map(|path| pkg.view(path).map(|text| read(&text)).unwrap_or_default()).collect();
-            *now = Some(Now { plan, sheets: Arc::new(sheets) });
+            let formats = pkg.view(STYLES).map(|styles| formats_of(&styles)).unwrap_or_default();
+            *now = Some(Now { plan, sheets: Arc::new(sheets), formats: Arc::new(formats) });
         }
         Ok(now.as_ref().map(|n| (n.sheets.clone(), index)))
+    }
+
+    /// The rules that some cells of a sheet have, as they are written, with the formats they name.
+    pub(super) fn written_rules(&self, sheet: SheetId, cells: &[CellRange]) -> EngineResult<(Vec<Rule>, Formats)> {
+        let Some((sheets, index)) = self.sheet_rules(sheet)? else { return Ok(Default::default()) };
+        let Some(sheet) = sheets.get(index) else { return Ok(Default::default()) };
+        let rules: Vec<Rule> = sheet.written.iter().filter(|rule| rule.cells.iter().any(|r| cells.iter().any(|c| overlap(r, c)))).cloned().collect();
+        let now = self.rules.now.borrow();
+        let text = |number: &u32| now.as_ref().and_then(|n| n.formats.get(*number as usize).cloned());
+        let numbers: BTreeSet<u32> = rules.iter().flat_map(Rule::formats).collect();
+        let formats = numbers.into_iter().filter_map(|number| Some((number, text(&number)?))).collect();
+        Ok((rules, formats))
     }
 
     fn validation(&self, sheet: SheetId, cell: CellAddress) -> EngineResult<Option<Validation>> {

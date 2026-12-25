@@ -18,7 +18,8 @@ use super::ops::invalid;
 use super::shift::{any_reference, Held, Kept, Repair};
 use super::{ic_col, ic_row, tables::Named, WorkbookBackend};
 use crate::engine::types::*;
-use crate::xlsx_package::patch::refs::{self, shift_cell, shift_cells, shift_rule_cells, Fate, Fates, Part, Shift};
+use crate::xlsx_package::patch::copied::Brought;
+use crate::xlsx_package::patch::refs::{self, Copied, shift_cell, shift_cells, shift_rule_cells, Fate, Fates, Part, Shift};
 use crate::xlsx_package::package::{resolve_target, Package};
 use crate::xlsx_package::patch::rewrite::Rewriter;
 use crate::xlsx_package::{a1, xml};
@@ -33,10 +34,10 @@ pub(super) struct Going {
 }
 
 /// A conditional format and what it must say. `None` when it has no cells left.
-struct Format {
-    sheet: SheetId,
-    index: usize,
-    now: Option<(String, CfRule)>,
+pub(super) struct Format {
+    pub sheet: SheetId,
+    pub index: usize,
+    pub now: Option<(String, CfRule)>,
 }
 
 /// How everything must be after the cells move.
@@ -50,12 +51,14 @@ pub(super) struct Plan {
     formats: Vec<Format>,
     /// Formats that the cells take to the other sheet.
     taken: Vec<(String, CfRuleInput)>,
+    /// The same, and the validations, as they are written.
+    brought: Option<Brought>,
     named: HashMap<SheetId, Arc<Named>>,
     /// Where the formulas without a format of number will be, in 1-based rows and columns.
     plain: Vec<(SheetId, i32, i32)>,
 }
 
-fn overlap(a: &CellRange, b: &CellRange) -> bool {
+pub(super) fn overlap(a: &CellRange, b: &CellRange) -> bool {
     a.r0 <= b.r1 && b.r0 <= a.r1 && a.c0 <= b.c1 && b.c0 <= a.c1
 }
 
@@ -76,6 +79,7 @@ impl Going {
             Some(Part::Band(a, b)) if self.shift.axis == Axis::Row => CellRange { r0: self.shift.index, c0: a, r1: MAX_ROWS - 1, c1: b },
             Some(Part::Band(a, b)) => CellRange { r0: a, c0: self.shift.index, r1: b, c1: MAX_COLS - 1 },
             Some(Part::Grown { table, .. }) => table,
+            Some(Part::Copied(Copied { under, .. }) | Part::Cleared(under, _)) => under,
             None => CellRange { r0: 0, c0: 0, r1: MAX_ROWS - 1, c1: MAX_COLS - 1 },
         }
     }
@@ -104,7 +108,7 @@ impl Going {
             Part::Moved(_, rows, cols) | Part::Left(_, _, rows, cols) => back(i64::from(rows), i64::from(cols)),
             Part::Band(..) if axis == Axis::Row => back(by, 0),
             Part::Band(..) => back(0, by),
-            Part::Covered(_) | Part::Grown { .. } => None,
+            Part::Covered(_) | Part::Grown { .. } | Part::Copied(_) | Part::Cleared(..) => None,
         }?;
         let gone = matches!(self.shift.part, Some(Part::Band(..))) && !insert && (if axis == Axis::Row { r } else { c }) < index + count;
         (from.contains(r, c) && !gone).then_some((r, c))
@@ -200,9 +204,9 @@ impl WorkbookBackend {
             let log = going.log(ws.sheet_id);
             let rewriter = Rewriter { own: &log, fates: &fates, tables: &[] };
             for (index, format) in ws.conditional_formatting.iter().enumerate() {
-                let range = shift_rule_cells(&format.range, &log);
+                let range = shift_rule_cells(&format.range, &log, false);
                 let rule = |f: &dyn Fn(&str) -> Option<String>| with_formulas(&format.cf_rule, f);
-                let now = range.map(|range| (range, rule(&|f| rewriter.format_formula(f, &format.range))));
+                let now = range.map(|range| (range, rule(&|f| rewriter.rule_formula(f, &format.range, false))));
                 formats.push(Format { sheet: ws.sheet_id, index, now });
                 if let (Some(Part::Left(from, _, rows, cols)), true, Some((to, _))) = (going.shift.part, ws.sheet_id == going.sheet, going.to) {
                     let cells: Vec<String> = format
@@ -231,6 +235,25 @@ impl WorkbookBackend {
             }
         }
 
+        let brought = match (going.shift.part, going.to) {
+            (Some(Part::Left(_, _, rows, cols)), Some((to, _))) => {
+                let (rules, formats) = self.written_rules(going.sheet, &[from])?;
+                let old = &self.worksheet(going.sheet)?.name;
+                let rules = rules.iter().filter_map(|rule| {
+                    let cells: Vec<CellRange> = rule.cells.iter().filter_map(|r| refs::common(*r, from)).collect();
+                    let first = *cells.first()?;
+                    let base = rule.cells.first()?;
+                    let there = |f: &str| {
+                        let seen = refs::translate(f, i64::from(first.r0) - i64::from(base.r0), i64::from(first.c0) - i64::from(base.c0));
+                        self.taken_formula(&fates, &seen, old, to).unwrap_or(seen)
+                    };
+                    Some(rule.placed(cells.iter().map(|r| moved_by(r, rows, cols)).collect(), there))
+                });
+                Some(Brought { time: 0, rules: rules.collect(), formats, names: self.sheet_ids() }).filter(|b| !b.rules.is_empty())
+            }
+            _ => None,
+        };
+
         let mut named: HashMap<SheetId, Named> = HashMap::new();
         for ws in &model.workbook.worksheets {
             let id = ws.sheet_id;
@@ -243,7 +266,12 @@ impl WorkbookBackend {
         }
         let named = named.into_iter().map(|(id, n)| (id, Arc::new(n))).collect();
         let used = super::queries::used_bounds(self.worksheet(going.sheet)?).map(|u| CellRange { r0: 0, c0: 0, r1: (u.r1 - 1) as u32, c1: (u.c1 - 1) as u32 });
-        Ok(Plan { going, used, fates, repair, names, formats, taken, named, plain })
+        Ok(Plan { going, used, fates, repair, names, formats, taken, brought, named, plain })
+    }
+
+    /// The sheets and their names.
+    pub(super) fn sheet_ids(&self) -> Vec<(SheetId, String)> {
+        self.model().workbook.worksheets.iter().map(|ws| (ws.sheet_id, ws.name.clone())).collect()
     }
 
     /// The formula of a cell that goes to another sheet.
@@ -295,7 +323,7 @@ impl WorkbookBackend {
     /// Where the conditional formats of a sheet must be after inserting whole rows or columns.
     pub(super) fn spread_formats(&self, sheet: SheetId, shift: Shift) -> EngineResult<Vec<(usize, String)>> {
         let formats = self.worksheet(sheet)?.conditional_formatting.iter().enumerate();
-        Ok(formats.filter_map(|(index, f)| shift_rule_cells(&f.range, &[shift]).map(|range| (index, range))).collect())
+        Ok(formats.filter_map(|(index, f)| shift_rule_cells(&f.range, &[shift], false).map(|range| (index, range))).collect())
     }
 
     pub(super) fn set_format_cells(&mut self, b: &mut Batch, sheet: SheetId, cells: Vec<(usize, String)>) -> EngineResult<()> {
@@ -307,7 +335,7 @@ impl WorkbookBackend {
         self.write_formats(b, formats)
     }
 
-    fn write_formats(&mut self, b: &mut Batch, formats: Vec<Format>) -> EngineResult<()> {
+    pub(super) fn write_formats(&mut self, b: &mut Batch, formats: Vec<Format>) -> EngineResult<()> {
         for Format { sheet, index, now } in formats.into_iter().rev() {
             let at = self.sheet_index(sheet)?;
             let Some((range, rule)) = now else {
@@ -334,8 +362,8 @@ impl WorkbookBackend {
             let log = if ws.sheet_id == sheet { vec![shift] } else { Vec::new() };
             let rewriter = Rewriter { own: &log, fates, tables: &[] };
             for (index, format) in ws.conditional_formatting.iter().enumerate() {
-                let rule = with_formulas(&format.cf_rule, &|f| rewriter.format_formula(f, &format.range));
-                formats.push(Format { sheet: ws.sheet_id, index, now: shift_rule_cells(&format.range, &log).map(|range| (range, rule)) });
+                let rule = with_formulas(&format.cf_rule, &|f| rewriter.rule_formula(f, &format.range, false));
+                formats.push(Format { sheet: ws.sheet_id, index, now: shift_rule_cells(&format.range, &log, false).map(|range| (range, rule)) });
             }
         }
         self.write_formats(b, formats)?;
@@ -353,7 +381,7 @@ impl WorkbookBackend {
 
     /// Puts everything as it was planned, once the engine has moved the cells.
     pub(super) fn finish_move(&mut self, b: &mut Batch, plan: Plan) -> EngineResult<()> {
-        let Plan { going, used, fates, repair, names, formats, taken, named, plain } = plan;
+        let Plan { going, used, fates, repair, names, formats, taken, brought, named, plain } = plan;
         self.repair(&repair, false)?;
         b.repairs.push(repair);
         // The engine gives a format to some of the formulas that it writes again.
@@ -384,7 +412,7 @@ impl WorkbookBackend {
         }
 
         self.empty_places(b, &going, used.unwrap_or(CellRange { r0: 0, c0: 0, r1: 0, c1: 0 }))?;
-        let sheets: Vec<(SheetId, String)> = self.model().workbook.worksheets.iter().map(|ws| (ws.sheet_id, ws.name.clone())).collect();
+        let sheets = self.sheet_ids();
         self.meta.clock += 1;
         let time = self.meta.clock;
         let mut notes: Vec<(SheetId, (u32, u32), String)> = Vec::new();
@@ -414,6 +442,9 @@ impl WorkbookBackend {
                     notes.extend(going.place(*id, row, col).map(|(sheet, r, c)| (sheet, (r, c), text)));
                 }
             }
+        }
+        if let (Some(brought), Some((to, _))) = (brought, going.to) {
+            self.extra_mut(to).brought.push(Arc::new(Brought { time, ..brought }));
         }
         for (sheet, cell, text) in notes {
             self.extra_mut(sheet).comments.insert(cell, text);
@@ -491,7 +522,7 @@ impl WorkbookBackend {
 }
 
 /// The rule with its formulas changed.
-fn with_formulas(rule: &CfRule, change: &dyn Fn(&str) -> Option<String>) -> CfRule {
+pub(super) fn with_formulas(rule: &CfRule, change: &dyn Fn(&str) -> Option<String>) -> CfRule {
     let mut rule = rule.clone();
     let apply = |f: &mut String| {
         if let Some(new) = change(f) {
@@ -510,7 +541,7 @@ fn with_formulas(rule: &CfRule, change: &dyn Fn(&str) -> Option<String>) -> CfRu
 }
 
 /// The rule as the engine takes it, with its format instead of the number of it.
-fn rule_input(rule: &CfRule, dxf: Option<ironcalc_base::types::Dxf>) -> Option<CfRuleInput> {
+pub(super) fn rule_input(rule: &CfRule, dxf: Option<ironcalc_base::types::Dxf>) -> Option<CfRuleInput> {
     let mut value = serde_json::to_value(rule).ok()?;
     let map = value.as_object_mut()?;
     if map.remove("dxf_id").is_some() {

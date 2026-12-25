@@ -210,8 +210,8 @@ pub(crate) fn write_plain(value: f64, target: &CsvTarget, out: &mut String) {
     value::write_number_source(value, Fmt::General, Src::PLAIN, target.decimal, false, out);
 }
 
-/// Writes the store as CSV. Rows are padded to the width of the file (like Excel); the line breaks
-/// are those of the file.
+/// Writes the store as CSV. Rows are padded to the width of the file (like Excel), except the ones
+/// that were shorter in it; the line breaks are those of the file.
 pub fn write_csv(data: &Data, out: &mut dyn Write, target: CsvTarget) -> EngineResult<()> {
     let mut writer = EncodedWriter::new(out, target.enc).map_err(io)?;
     let delim = char::from(target.delim);
@@ -220,6 +220,7 @@ pub fn write_csv(data: &Data, out: &mut dyn Write, target: CsvTarget) -> EngineR
         let mut field = String::new();
         for row in 0..=used.r1 {
             line.clear();
+            let (fields, mut end) = (data.view.least_fields(row), 0);
             for col in 0..(used.c1 + 1).max(data.view.width) {
                 if col > 0 {
                     line.push(delim);
@@ -227,7 +228,11 @@ pub fn write_csv(data: &Data, out: &mut dyn Write, target: CsvTarget) -> EngineR
                 field.clear();
                 write_value(data, data.get(row, col), &target, &mut field);
                 push_field(&mut line, &field, delim);
+                if col < fields || !field.is_empty() {
+                    end = line.len();
+                }
             }
+            line.truncate(end);
             if row < used.r1 || !data.open_end {
                 line.push_str(target.newline);
             }

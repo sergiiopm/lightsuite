@@ -212,7 +212,7 @@ impl Rewriter<'_> {
                 if let Some((_, name)) = RANGE_ATTRS.iter().find(|(element, name)| *element == local && e.attr(name).is_some()) {
                     let value = e.attr(name).unwrap_or_default();
                     let moved = match *name {
-                        "sqref" if matches!(local, "conditionalFormatting" | "dataValidation") => shift_rule_cells(&value, self.own),
+                        "sqref" if matches!(local, "conditionalFormatting" | "dataValidation") => shift_rule_cells(&value, self.own, local == "dataValidation"),
                         "sqref" => shift_sqref(&value, self.own),
                         _ => shift_sqref(&value, &lines),
                     };
@@ -229,8 +229,8 @@ impl Rewriter<'_> {
                     }
                 }
                 if local == "sqref" {
-                    let of_rule = parents[i].is_some_and(|p| matches!(elems[p].local(), "conditionalFormatting" | "dataValidation"));
-                    match if of_rule { shift_rule_cells(e.inner(text), self.own) } else { shift_sqref(e.inner(text), self.own) } {
+                    let of = parents[i].map(|p| elems[p].local()).filter(|p| matches!(*p, "conditionalFormatting" | "dataValidation"));
+                    match if let Some(of) = of { shift_rule_cells(e.inner(text), self.own, of == "dataValidation") } else { shift_sqref(e.inner(text), self.own) } {
                         Some(moved) => edits.push(e.open_end, e.close_start, moved),
                         // The rule, validation or sparkline it belongs to.
                         None => gone[parents[i].unwrap_or(i)] = true,
@@ -268,8 +268,8 @@ impl Rewriter<'_> {
                 }
             }
             if is_formula(e, text) {
-                let of = std::iter::successors(parents[i], |p| parents[*p]).take(2).find_map(|p| elems[p].attr("sqref").filter(|_| matches!(elems[p].local(), "conditionalFormatting" | "dataValidation")));
-                let moved = match of.and_then(|cells| self.relative_formula(&xml::unescape(e.inner(text)), &cells)) {
+                let of = std::iter::successors(parents[i], |p| parents[*p]).take(2).find_map(|p| Some((elems[p].attr("sqref").filter(|_| matches!(elems[p].local(), "conditionalFormatting" | "dataValidation"))?, elems[p].local() == "dataValidation")));
+                let moved = match of.and_then(|(cells, validation)| self.relative_formula(&xml::unescape(e.inner(text)), &cells, validation)) {
                     Some(formula) => Some(xml::escape(&formula).into_owned()).filter(|f| f != e.inner(text)),
                     None => self.escaped_formula(e.inner(text)),
                 };
@@ -297,14 +297,17 @@ impl Rewriter<'_> {
 
     /// The formula of a format or validation, which is said from the first cell it applies to. When
     /// that cell is not the first one any more, it is seen from one that is still there.
-    fn relative_formula(&self, formula: &str, cells: &str) -> Option<String> {
+    fn relative_formula(&self, formula: &str, cells: &str, validation: bool) -> Option<String> {
         let old: Vec<_> = cells.split_ascii_whitespace().filter_map(crate::xlsx_package::a1::parse_range).collect();
         let base = old.first().map(|r| (r.r0, r.c0))?;
-        let now = |at: (u32, u32)| {
-            let cell = crate::engine::types::CellRange { r0: at.0, c0: at.1, r1: at.0, c1: at.1 };
-            refs::shift_cells(cell, self.own).first().map(|r| (r.r0, r.c0))
+        let now = |at: (u32, u32)| refs::shift_rule_cell(at, self.own, validation);
+        let copied = self.own.iter().any(|s| matches!(s.part, Some(refs::Part::Copied(_) | refs::Part::Cleared(..))));
+        let new = if copied {
+            let cells = shift_rule_cells(cells, self.own, validation)?;
+            cells.split_ascii_whitespace().find_map(a1::parse_range).map(|r| (r.r0, r.c0))?
+        } else {
+            old.iter().find_map(|r| refs::shift_cells(*r, self.own).first().map(|r| (r.r0, r.c0)))?
         };
-        let new = old.iter().find_map(|r| refs::shift_cells(*r, self.own).first().map(|r| (r.r0, r.c0)))?;
         if now(base) == Some(new) {
             return None;
         }
@@ -318,9 +321,9 @@ impl Rewriter<'_> {
         Some(refs::translate(&self.formula(&from_there).unwrap_or(from_there), rows, cols))
     }
 
-    /// The formula of a format that applies to `cells`.
-    pub fn format_formula(&self, formula: &str, cells: &str) -> Option<String> {
-        self.relative_formula(formula, cells).or_else(|| self.formula(formula))
+    /// The formula of a format, or a validation, that applies to `cells`.
+    pub fn rule_formula(&self, formula: &str, cells: &str, validation: bool) -> Option<String> {
+        self.relative_formula(formula, cells, validation).or_else(|| self.formula(formula))
     }
 
     /// The insertions and deletions of whole rows and columns.

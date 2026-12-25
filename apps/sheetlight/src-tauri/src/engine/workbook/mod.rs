@@ -6,6 +6,7 @@
 //! conversions happen at the edges of this module (`ic_row`, `ic_col`, `area`).
 
 mod clipboard;
+mod copied_rules;
 mod display;
 mod doubtful;
 pub(crate) mod number_format;
@@ -52,6 +53,7 @@ use ironcalc_base::{Model, UserModel};
 use super::backend::{ApplyOutcome, DocumentBackend};
 use super::blocks::BlockCells;
 use super::types::*;
+use crate::xlsx_package::patch::copied::BroughtRules;
 use crate::xlsx_package::patch::Shift;
 use crate::xlsx_package::package::Package;
 use crate::xlsx_package::OriginalPackage;
@@ -126,6 +128,8 @@ pub struct SheetExtra {
     pub is_copy: bool,
     /// Rows and columns inserted and deleted since the file was opened.
     pub log: Vec<Shift>,
+    /// The conditional formats and validations that cells of other sheets brought.
+    pub brought: BroughtRules,
     /// Pictures of the file.
     pub pictures: Vec<PictureSpec>,
     /// Ids of the charts of the original sheet, in its order.

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use ironcalc_base::types::{Link, Style};
 
 use super::clipboard::{take_clip, Clip};
+use super::copied_rules::{From, How};
 use super::display::is_error_code;
 use super::formulas::moved;
 use super::history::Batch;
@@ -74,7 +75,14 @@ impl WorkbookBackend {
         let data = clipboard_value(cells)?;
         let one = CellRange { r0: (anchor.0 - 1) as u32, c0: (anchor.1 - 1) as u32, r1: (anchor.0 - 1) as u32, c1: (anchor.1 - 1) as u32 };
         self.select(target_sheet, one)?;
-        self.ic(b, |um| um.paste_from_clipboard(source_sheet, source, &data, cut))
+        let formats = |this: &Self| this.model().workbook.worksheets.get(target_sheet as usize).map_or(0, |ws| ws.conditional_formatting.len());
+        let before = formats(self);
+        self.ic(b, |um| um.paste_from_clipboard(source_sheet, source, &data, cut))?;
+        // The engine repeats the conditional formats in each paste. `copy_rules` does it as Excel.
+        for index in (before..if cut { before } else { formats(self) }).rev() {
+            self.ic(b, |um| um.delete_conditional_formatting(target_sheet, index as u32))?;
+        }
+        Ok(())
     }
 
     /// Rewrites a block in place (no shifting): a zero-distance cut, which
@@ -202,7 +210,7 @@ impl WorkbookBackend {
             for cell in cells.iter_mut().flatten() {
                 crate::xlsx_package::patch::styles::adopt(&mut cell.style, &self.base_style);
             }
-            adopted = Clip { cells, ..*clip };
+            adopted = Clip { cells, rules: clip.rules.clone(), ..*clip };
             &adopted
         };
         let source_index = if same_doc { self.sheet_index(clip.sheet).ok() } else { None };
@@ -275,6 +283,7 @@ impl WorkbookBackend {
             self.write_block_in_place(b, index, rect, &block)?;
             self.follow_tables(b, sheet, named)?;
             let dest = CellRange { r0: target.r0, c0: target.c0, r1: target.r0 + w - 1, c1: target.c0 + h - 1 };
+            self.paste_rules(b, sheet, clip, &[dest], same_doc, How { turned: true, all: true, ..How::default() })?;
             b.cells(sheet, dest);
             b.affected += u64::from(h * w);
             b.select(sheet, vec![dest]);
@@ -363,6 +372,12 @@ impl WorkbookBackend {
             })
         });
         if let Some(union) = union {
+            if matches!(mode, PasteMode::All | PasteMode::Formats) {
+                let area = |r: &CellRange| u64::from(r.r1 - r.r0 + 1) * u64::from(r.c1 - r.c0 + 1);
+                let together = pasted.iter().map(area).sum::<u64>() == area(&union);
+                let under = if together { vec![union] } else { pasted };
+                self.paste_rules(b, sheet, clip, &under, same_doc, How { all: mode == PasteMode::All, ..How::default() })?;
+            }
             if mode == PasteMode::Formats {
                 b.style(sheet, union);
             } else {
@@ -372,6 +387,24 @@ impl WorkbookBackend {
             b.select(sheet, vec![union]);
         }
         Ok(())
+    }
+
+    /// The conditional formats and validations of what was pasted.
+    fn paste_rules(&mut self, b: &mut Batch, sheet: SheetId, clip: &Clip, under: &[CellRange], same_doc: bool, how: How) -> EngineResult<()> {
+        // Of whole rows and columns, the cells beyond the ones in use have rules too.
+        let whole = |r: &CellRange| (clip.whole.0 && r.c0 == 0, clip.whole.1 && r.r0 == 0);
+        let all = !how.turned && under.iter().all(|r| whole(r) == clip.whole);
+        let from = if all { clip.asked } else { clip.selected };
+        let under: Vec<CellRange> = under
+            .iter()
+            .map(|r| CellRange { r1: if all && clip.whole.1 { MAX_ROWS - 1 } else { r.r1 }, c1: if all && clip.whole.0 { MAX_COLS - 1 } else { r.c1 }, ..*r })
+            .collect();
+        let from = match &clip.rules {
+            _ if same_doc && clip.sheet == sheet => From::Here(from),
+            Some(rules) => From::There { rules, cells: from, same_book: same_doc },
+            None => From::Nowhere,
+        };
+        self.copy_rules(b, sheet, &under, &from, how)
     }
 
     #[allow(clippy::too_many_arguments)]

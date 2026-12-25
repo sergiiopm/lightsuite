@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use ironcalc_base::types::{Cell, Link, Style};
 
+use super::copied_rules::ClipRules;
 use super::display::{self, raw_value};
 use super::number_format::region;
 use super::outside::format_to_css;
@@ -43,8 +44,12 @@ pub struct Clip {
     pub selected: CellRange,
     /// Whole rows or whole columns, of which only what they have is here.
     pub whole: (bool, bool),
+    /// What was asked for, with the whole rows or columns.
+    pub asked: CellRange,
     /// Row-major, `range` sized.
     pub cells: Vec<Vec<ClipCell>>,
+    /// Their conditional formats and validations.
+    pub rules: Option<Arc<ClipRules>>,
 }
 
 impl Clip {
@@ -205,6 +210,7 @@ impl WorkbookBackend {
     pub fn copy(&self, sheet: SheetId, range: CellRange) -> EngineResult<ClipboardData> {
         let sheet_index = self.sheet_index(sheet)?;
         let mut range = norm(range);
+        let asked = range;
         let whole = (super::full_rows(&range), super::full_cols(&range));
         if super::full_cols(&range) || super::full_rows(&range) {
             range = self.clamp_to_used(sheet, range)?.unwrap_or(CellRange { r1: range.r0, c1: range.c0, ..range });
@@ -300,7 +306,7 @@ impl WorkbookBackend {
         html.push_str("</table></body></html>");
         let id = NEXT_CLIP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let together = CellRange { r1: range.r0 + kept.max(1) - 1, ..range };
-        store(Clip { id, owner: self.token(), sheet, range: together, selected: range, whole, cells });
+        store(Clip { id, owner: self.token(), sheet, range: together, selected: range, whole, asked, cells, rules: self.clip_rules(sheet, asked)? });
         Ok(ClipboardData { clip_id: id, text, html })
     }
 }
@@ -341,7 +347,7 @@ pub fn copy_values(owner: u64, sheet: SheetId, asked: CellRange, values: &RangeV
     }
     html.push_str("</table></body></html>");
     let id = NEXT_CLIP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    store(Clip { id, owner, sheet, range: CellRange { r1: values.range.r0 + (cells.len().max(1) as u32) - 1, ..values.range }, selected: values.range, whole: (super::full_rows(&norm(asked)), super::full_cols(&norm(asked))), cells });
+    store(Clip { id, owner, sheet, range: CellRange { r1: values.range.r0 + (cells.len().max(1) as u32) - 1, ..values.range }, selected: values.range, whole: (super::full_rows(&norm(asked)), super::full_cols(&norm(asked))), asked: norm(asked), cells, rules: None });
     ClipboardData { clip_id: id, text, html }
 }
 

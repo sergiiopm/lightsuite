@@ -19,6 +19,7 @@ use super::volatile::{self, Place};
 use super::{ic_col, ic_row, io, AutoFilter, SheetExtra, WorkbookBackend};
 use crate::engine::types::*;
 use crate::xlsx_package::package::Package;
+use crate::xlsx_package::patch::copied;
 use crate::xlsx_package::patch::cells::{CellChange, ColChange, Content, Formula, RowChange, Value};
 use crate::xlsx_package::patch::sheet::{ChartChange, Filter, FilterColumn, NoteChange};
 use crate::xlsx_package::patch::structure::{self, SheetPlan};
@@ -54,6 +55,7 @@ impl WorkbookBackend {
                     source: extra.and_then(|e| e.original_index),
                     copy: extra.is_some_and(|e| e.is_copy),
                     log: extra.map(|e| e.log.clone()).unwrap_or_default(),
+                    brought: extra.map(|e| e.brought.clone()).unwrap_or_default(),
                 }
             })
             .collect()
@@ -142,6 +144,7 @@ impl WorkbookBackend {
         let mut pkg = Package::read_shared(Arc::new(io::export_xlsx(self.model())?))?;
         patch::set_macros(&mut pkg, macros);
         let paths: Vec<String> = pkg.worksheets().into_iter().map(|(_, p)| p).collect();
+        copied::bring(&mut pkg, &paths, &self.plan());
         let mut changes = WorkbookChanges::default();
         for ws in &self.model().workbook.worksheets {
             let mut sheet = SheetChanges { name: ws.name.clone(), ..SheetChanges::default() };

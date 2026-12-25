@@ -143,7 +143,7 @@ mod tests {
             let (doubtful, value) = set(9, 0, formula);
             assert!(doubtful.is_empty() && same(&value, excel), "{formula}: {value:?}");
         }
-        for formula in ["=COUNTIF(B1:B4,\"<>\")", "=COUNTIF(A1:A4,\"<>3\")", "=LOOKUP(2,A1:A4)", "=CONVERT(1,\"km\",\"m\")", "=TEXT(1,\"0.00\")", "=LEN(\"HOUR(1)\")", "=DATEDIF(1,2,\"d\")"] {
+        for formula in ["=COUNTIF(B1:B4,\"<>\")", "=COUNTIF(A1:A4,\"<>3\")", "=COUNTIF(A:A,TRUE)", "=COUNTIF(A:A,TRUE())", "=SUMIFS(A:A,B:B,FALSE,A:A,\">1\")", "=LOOKUP(2,A1:A4)", "=CONVERT(1,\"km\",\"m\")", "=TEXT(1,\"0.00\")", "=LEN(\"HOUR(1)\")", "=DATEDIF(1,2,\"d\")"] {
             assert!(set(9, 0, formula).0.is_empty(), "{formula}");
         }
         assert_eq!(functions("=if(BesselJ(A1,2)>2,1,besselj(2,2))"), ["BESSELJ"]);

@@ -15,6 +15,7 @@
 //!
 //! Formats are copied from the source cells cyclically.
 
+use super::copied_rules::{From, How};
 use super::io::{date_of, serial_of};
 use ironcalc_base::number_format::to_excel_precision;
 use ironcalc_base::types::Style;
@@ -516,6 +517,7 @@ impl WorkbookBackend {
             }
             Ok(())
         })?;
+        self.copy_rules(b, sheet, &[fill], &From::Here(source), How { fill: true, all: true, ..How::default() })?;
         b.affected += writes.len() as u64;
         b.cells(sheet, fill);
         let whole = CellRange {

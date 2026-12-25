@@ -52,6 +52,50 @@ fn a_file_changed_by_another_program_is_not_overwritten() {
 }
 
 #[test]
+fn a_workbook_has_the_extension_of_a_workbook() {
+    let dir = scratch_dir("extension");
+    let actor = Actor::start();
+    let info = actor.open(&book("06-tables.xlsx")).unwrap();
+    for (name, written) in [("a.xls", "a.xls.xlsx"), ("b.txt", "b.txt.xlsx"), ("Informe 3.5", "Informe 3.5.xlsx"), ("c.XLSM", "c.XLSM"), ("d", "d")] {
+        let result = save(&actor, info.doc, &dir.join(name), SaveFormat::Xlsx, &[]);
+        assert_eq!(Path::new(&result.path), dir.join(written));
+        assert_eq!(actor.info(info.doc).path.as_deref(), dir.join(written).to_str());
+        assert!(dir.join(written).exists() && (name == written || !dir.join(name).exists()));
+    }
+    // Nobody has been asked about that file, unless it is its own.
+    let refused = actor.save(info.doc, &dir.join("a.xls"), SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None, agreed: Vec::new() });
+    assert_eq!(refused.unwrap_err().message, "Ya hay un archivo a.xls.xlsx. Elige otro nombre.");
+    save(&actor, info.doc, &dir.join("e.txt"), SaveFormat::Xlsx, &[]);
+    assert_eq!(save(&actor, info.doc, &dir.join("e.txt"), SaveFormat::Xlsx, &[]).question, None);
+}
+
+#[test]
+fn looking_at_another_sheet_is_not_a_change() {
+    let actor = Actor::start();
+    let info = actor.open(&book("19-sheets.xlsx")).unwrap();
+    let sheet = info.sheets.iter().map(|s| s.id).find(|id| *id != info.active_sheet).unwrap();
+    let result = actor.apply(info.doc, vec![EngineOp::SetActiveSheet { sheet }]).unwrap();
+    assert!(!result.dirty && !result.can_undo && !actor.info(info.doc).dirty);
+    assert_eq!(actor.info(info.doc).active_sheet, sheet);
+    let result = actor.apply(info.doc, vec![EngineOp::RenameSheet { sheet, name: "Otra".into() }]).unwrap();
+    assert!(result.dirty);
+}
+
+#[test]
+fn a_shorter_heading_stays_so_in_a_csv_with_formats() {
+    let dir = scratch_dir("short");
+    let path = dir.join("ventas.csv");
+    std::fs::write(&path, "Informe\r\nid;zona;total\r\n1;Norte;5\r\n2;Sur;3\r\n").unwrap();
+    let actor = Actor::start();
+    let info = actor.open(&path).unwrap();
+    // A formula turns it into a workbook.
+    actor.set(info.doc, info.sheets[0].id, 3, 2, "=C3+1");
+    actor.apply(info.doc, vec![EngineOp::InsertRows { sheet: info.sheets[0].id, index: 1, count: 1 }, EngineOp::DeleteCols { sheet: info.sheets[0].id, index: 1, count: 1 }]).unwrap();
+    save(&actor, info.doc, &path, SaveFormat::Csv, &[SaveQuestion::Losses]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "Informe\r\n;\r\nid;total\r\n1;5\r\n2;6\r\n");
+}
+
+#[test]
 fn a_file_with_another_date_or_gone_is_saved() {
     let dir = scratch_dir("touched");
     let path = dir.join("libro.xlsx");
