@@ -1,6 +1,6 @@
 /* The page takes the window. The document is also a line at its left. */
 .scroll{position:absolute;inset:0;overflow:auto;scrollbar-width:none;outline:none}
-body:not(.pointer) .stage:has(>.scroll:focus)::after{content:"";position:absolute;inset:0;z-index:8;pointer-events:none;box-shadow:inset 0 0 0 2px var(--ink)}
+body:not(.pointer) .stage:has(>.scroll.tabbed:focus)::after{content:"";position:absolute;inset:0;z-index:8;pointer-events:none;box-shadow:inset 0 0 0 2px var(--ink)}
 .col{position:relative}
 .pg{position:absolute;translate:0 var(--off,0px)}
 .far.pointer .pg{transition:translate 180ms var(--ease-out)}
@@ -79,7 +79,7 @@ body.gliding.gliding.gliding .pg{transition:translate 220ms var(--ease-out)}
 .ghost{position:fixed;left:0;top:0;z-index:30;pointer-events:none;will-change:transform;display:flex;align-items:center;gap:10px;height:40px;padding:0 14px 0 8px;background:var(--pop);box-shadow:var(--pop-shadow);border-radius:7px;font-weight:650;max-width:340px;white-space:nowrap;transition:opacity 100ms var(--ease-out)}
 .ghost>.leaf{box-shadow:0 0 0 1px var(--rail);flex:none}.ghost>small{font-size:12px;font-weight:500;color:var(--ink-2)}
 .ghost>span{overflow:hidden;text-overflow:ellipsis}
-.grabbing,.grabbing *{cursor:grabbing!important}
+
 .tab.from{opacity:.45}
 
 /* ---------- the curtain ---------- */

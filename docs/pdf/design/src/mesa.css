@@ -1,6 +1,7 @@
 /* The table. Sheets lie on it with nothing around them. */
 .scroll{position:absolute;inset:0;overflow:auto;scrollbar-width:none;outline:none}
-.near .scroll{scrollbar-width:thin;scrollbar-color:var(--rail) transparent}
+/* The color of the bar is inherited, so it never changes: only its width does. The pages keep their own cursor for the same reason. */
+.scroll{scrollbar-color:var(--rail) transparent}.near .scroll{scrollbar-width:thin}.paper{cursor:auto}
 .fly{position:absolute;inset:0;overflow:hidden;pointer-events:none}.fly>div{position:absolute;inset:0;transform-origin:0 0;will-change:transform}.fly .leaf{position:absolute;transform-origin:0 0}
 .col{position:relative}
 .sh{position:absolute;outline:none;translate:var(--off,0px) 0;touch-action:pan-x pan-y}
@@ -41,7 +42,7 @@ body:not(.pointer,.near) .sh:focus::before{content:"";position:absolute;inset:-6
 .pile{position:fixed;left:0;top:0;z-index:30;pointer-events:none;will-change:transform}
 .pile .leaf{position:absolute;transform-origin:0 0;box-shadow:0 0 0 1px rgb(20 22 26/.3)}
 .pile b{position:absolute;z-index:20;left:-11px;top:-11px;min-width:24px;height:24px;padding:0 6px;background:#17181a;box-shadow:0 0 0 1.5px #fff;color:#fff;font:700 13px/24px var(--ui);text-align:center;font-variant-numeric:tabular-nums}
-.grabbing,.grabbing *{cursor:grabbing!important}
+
 .new,.slips{position:absolute;left:0;right:0;bottom:0;z-index:4;background:var(--chrome);border-top:1px solid var(--hair)}
 .new{height:76px;display:flex;align-items:center;padding:0 28px}
 .new p{margin:0;font-size:12.5px;line-height:18px;color:var(--ink-2)}.new b{display:block;font-size:15px;line-height:21px;font-weight:700;color:var(--ink)}
@@ -52,7 +53,7 @@ body:not(.pointer,.near) .sh:focus::before{content:"";position:absolute;inset:-6
 .strip{position:absolute;left:0;right:0;bottom:0;height:46px;z-index:3;background:var(--canvas);border-top:1px solid var(--hair);cursor:pointer;touch-action:none;outline-offset:-3px}
 .strip svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;shape-rendering:crispEdges;pointer-events:none}
 .strip text{font:500 11px/1 var(--ui);fill:var(--ink-2)}.sa{fill:var(--rail)}.sb{fill:color-mix(in srgb,var(--ink) 66%,var(--canvas))}.so{fill:var(--ink)}
-.near .notice{bottom:62px}.signing .notice{bottom:138px}
+.near .notice{bottom:62px}.signing .notice{bottom:138px}.slim.signing .notice{bottom:154px}
 
 /* the loupe */
 .lens{position:absolute;z-index:6;width:min(620px,calc(100% - 16px));height:360px;pointer-events:none;background:#fff;box-shadow:0 0 0 2px #17181a,0 0 0 3px #fff;overflow:hidden}
