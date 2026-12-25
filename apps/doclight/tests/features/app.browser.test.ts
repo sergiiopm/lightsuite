@@ -214,3 +214,121 @@ it("writes where the cursor is, also in a header", async () => {
   expect(errors).toEqual([]);
   await page.context().close();
 }, 30_000);
+
+describe("the palette", () => {
+  it.each([
+    ["es", { "número de página": "Insertar número de página", plantillas: "Nuevo desde plantilla", "administrar estilos": "Gestionar estilos", hipervínculo: "Insertar enlace", "control de cambios": "Sugerir cambios", márgenes: "Configurar página", cabecera: "Insertar encabezado", imprimir: "Imprimir…", "pie de página": "Insertar pie de página", opciones: "Ajustes" }],
+    ["en", { "page number": "Insert page number", templates: "New from template", "modify styles": "Manage styles", hyperlink: "Insert link", "track changes": "Suggest changes", margins: "Page setup", footnote: "Insert footnote", "format painter": "Copy formatting", options: "Settings" }],
+  ])("finds by what people call things, in %s", async (language, wanted) => {
+    const { page } = await openApp(session, [], { locale: language === "es" ? "es-ES" : "en-US" });
+    const first: Record<string, string | null> = {};
+    await page.keyboard.press("Control+k");
+    for (const query of Object.keys(wanted)) {
+      await page.locator("dialog.palette input").fill(query);
+      first[query] = await page.locator("#palette-list [aria-selected=true] span").textContent();
+    }
+    expect(first).toEqual(wanted);
+    await page.context().close();
+  }, 30_000);
+  it("has other names only for actions that exist", async () => {
+    const { page } = await openApp(session);
+    const missing = await page.evaluate<string[]>('Promise.all([import("/src/features/palette/synonyms.ts"), import("/src/app/commands.ts")]).then(([{ synonymIds }, { getCommand }]) => synonymIds().filter((id) => !getCommand(id)))');
+    expect(missing).toEqual([]);
+    await page.context().close();
+  }, 30_000);
+});
+
+it("asks for the name in the first comment or change, without stopping", async () => {
+  const { page, app, errors } = await openApp(session);
+  const name = page.getByRole("textbox", { name: "Tu nombre" });
+  await page.keyboard.type("Hola mundo");
+  await app.command("sugerir cambios");
+  await page.keyboard.type(" entero");
+  await name.waitFor();
+  // The keys are still for the text.
+  await page.keyboard.type(" y más");
+  await until(() => app.text().textContent(), "Hola mundo entero y más");
+  await app.command("sugerir cambios");
+  await page.locator("dialog.palette").waitFor({ state: "detached" });
+  // For 200 ms after it gets the focus, ProseMirror takes a jump to the start for a fault of the browser and undoes it.
+  await page.waitForTimeout(250);
+  await page.keyboard.press("Control+Home");
+  await until(() => name.count(), 0);
+  await page.keyboard.press("Control+Alt+m");
+  await page.keyboard.type("Un comentario");
+  await shot(page, "sign");
+  await name.fill("Ana Ruiz");
+  await page.keyboard.press("Enter");
+  await until(() => page.evaluate(() => document.activeElement?.tagName ?? null), "TEXTAREA");
+  await page.keyboard.press("Control+Enter");
+  await until(async () => (await page.locator(".fx-note-head b").allTextContents()).join(), "Ana Ruiz,Ana Ruiz");
+  await until(() => name.count(), 0);
+  await page.keyboard.press("Control+Home");
+  await shot(page, "signed");
+  expect(errors).toEqual([]);
+  await page.context().close();
+}, 30_000);
+
+/** Text on screen with less contrast than 4.5 to 1, over the color that is really behind it. */
+const faint = (page: Page) => page.evaluate(() => {
+  const paint = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
+  const read = (color: string, over = [255, 255, 255]) => {
+    paint.fillStyle = `rgb(${over.join()})`;
+    paint.fillRect(0, 0, 1, 1);
+    paint.fillStyle = color;
+    paint.fillRect(0, 0, 1, 1);
+    return [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  };
+  const light = (color: number[]) => {
+    const [r, g, b] = color.map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const found = new Set<string>();
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const element = texts.currentNode.parentElement!;
+    if (!texts.currentNode.textContent!.trim() || !element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || element.closest(".dl-doc, :disabled, [aria-disabled=true], style, script, option")) continue;
+    const box = element.getBoundingClientRect();
+    if (!box.width || box.bottom < 0 || box.top > innerHeight) continue;
+    const chain: Element[] = [];
+    for (let node: Element | null = element; node; node = node.parentElement) chain.unshift(node);
+    let back = [255, 255, 255];
+    let opacity = 1;
+    for (const node of chain) {
+      back = read(getComputedStyle(node).backgroundColor, back);
+      opacity *= Number(getComputedStyle(node).opacity);
+    }
+    const ink = read(getComputedStyle(element).color, back).map((value, index) => value * opacity + back[index] * (1 - opacity));
+    const [high, low] = [light(ink), light(back)].sort((a, b) => b - a);
+    const ratio = (high + 0.05) / (low + 0.05);
+    if (ratio < 4.5) found.add(`${ratio.toFixed(2)} ${element.className || element.tagName} "${texts.currentNode.textContent!.trim().slice(0, 30)}"`);
+  }
+  return [...found];
+});
+it.each([false, true])("every text of the window can be read, dark %s", async (dark) => {
+  const { page, app } = await openApp(session, ["31-tracked-text-es.docx"], { dark });
+  const found: Record<string, string[]> = {};
+  const look = async (name: string) => { await page.waitForTimeout(250); found[name] = await faint(page); };
+  await look("document");
+  await page.keyboard.press("Control+a");
+  await look("mixed styles");
+  await page.keyboard.press("Control+k");
+  await look("palette");
+  await page.keyboard.type("zanahoria");
+  await look("empty palette");
+  await page.keyboard.press("Escape");
+  await app.tool("Insertar").click();
+  await look("insert menu");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+n");
+  await look("empty document");
+  for (const [command, name] of [["ajustes", "Ajustes"], ["fuente y efectos", "Fuente"], ["configurar página", "Configurar página"], ["combinar correspondencia", "Combinar correspondencia"], ["buscar y reemplazar", "fx-find"]]) {
+    await app.command(command);
+    await opens(page, name);
+    await look(name);
+    await page.keyboard.press("Escape");
+    if (name === "Combinar correspondencia") await page.locator(".ui-side").getByRole("button", { name: "Cerrar" }).click();
+  }
+  expect(Object.fromEntries(Object.entries(found).filter(([, list]) => list.length))).toEqual({});
+  await page.context().close();
+}, 40_000);

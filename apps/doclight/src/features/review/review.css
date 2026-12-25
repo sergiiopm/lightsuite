@@ -16,6 +16,9 @@
 .fx-note-head { display: flex; align-items: baseline; gap: 6px; padding-right: 26px; min-width: 0; }
 .fx-note-head b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fx-note-head time { color: var(--ink-3); white-space: nowrap; }
+.fx-sign { margin: 5px 0 7px; }
+.fx-sign .ui-input { height: 30px; }
+.fx-note .fx-sign p { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); }
 .fx-comment { position: relative; }
 .fx-comment + .fx-comment { margin-top: 9px; }
 .fx-note-more { position: absolute; right: 0; top: -2px; width: 24px; height: 22px; display: grid; place-items: center; opacity: 0; }

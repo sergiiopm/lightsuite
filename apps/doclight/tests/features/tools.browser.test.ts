@@ -33,6 +33,12 @@ it("changes settings at once and lists the shortcuts", async () => {
   await f.page.getByLabel("Medidas").selectOption("in");
   await f.shot("settings");
   expect(await f.page.evaluate(() => window.h.features.currentAuthor())).toEqual({ name: "Ana Prieto", initials: "AP" });
+  await f.page.getByRole("tab", { name: "Escritura" }).click();
+  const quotes = f.page.getByLabel("Comillas del idioma");
+  await expect.poll(() => quotes.isChecked()).toBe(true);
+  expect(await f.page.getByLabel("Mayúscula al empezar").isChecked()).toBe(false);
+  await quotes.uncheck();
+  await f.shot("settings-writing");
   await f.page.getByRole("tab", { name: "Atajos de teclado" }).click();
   await f.page.getByLabel("Buscar una acción o una tecla").fill("reemplazar");
   await expect.poll(() => f.page.locator(".fx-keys tbody tr").count()).toBe(1);

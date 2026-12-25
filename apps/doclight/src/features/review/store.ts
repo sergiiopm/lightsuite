@@ -1,6 +1,7 @@
 /** State of the margin that is not in the document: the comment being written and the open answer box. */
 import type { Editor } from "@tiptap/core";
 import { useSyncExternalStore } from "react";
+import { signLater } from "../settings/sign";
 
 export interface MarginState {
   /** Range of the comment being written. It follows the text. */
@@ -14,6 +15,7 @@ class MarginStore {
   state = EMPTY;
   private readonly listeners = new Set<() => void>();
   constructor(editor: Editor) {
+    signLater(editor);
     editor.on("transaction", ({ transaction }) => {
       const { draft } = this.state;
       if (!draft || !transaction.docChanged) return;

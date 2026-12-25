@@ -1,5 +1,6 @@
 /** Preferences of the person, not of the document. */
 import { useSyncExternalStore } from "react";
+import type { AutoCorrect } from "@/editor/core";
 
 export type LengthUnit = "cm" | "in" | "pt";
 export interface Settings {
@@ -9,6 +10,8 @@ export interface Settings {
   unit: LengthUnit;
   theme: "system" | "light" | "dark";
   spellcheck: boolean;
+  /** Only what was changed. The rest is as `AUTO_CORRECT` of the editor says. */
+  autoCorrect: Partial<AutoCorrect>;
   /** Resolved comments stay beside the text. */
   showResolved: boolean;
 }
@@ -17,7 +20,7 @@ const STORAGE = "doclight.settings";
 const listeners = new Set<() => void>();
 const usesInches = () => typeof navigator !== "undefined" && /-(US|LR|MM)$/i.test(navigator.language);
 const defaults = (): Settings => ({
-  author: "", initials: "", unit: usesInches() ? "in" : "cm", theme: "system", spellcheck: true, showResolved: false,
+  author: "", initials: "", unit: usesInches() ? "in" : "cm", theme: "system", spellcheck: true, autoCorrect: {}, showResolved: false,
 });
 
 function read(): Settings {
@@ -50,8 +53,11 @@ export const useSettings = (): Settings => useSyncExternalStore(subscribeSetting
 export const initialsOf = (name: string): string =>
   name.trim().split(/\s+/).map((word) => word[0] ?? "").join("").slice(0, 3).toLocaleUpperCase();
 
+/** The signature while there is no name. */
+export const UNSIGNED = "Doclight";
+
 /** Author for `addComment` and for the `author` option of the editor. */
 export function currentAuthor(): { name: string; initials: string } {
-  const name = settings.author.trim() || "Doclight";
+  const name = settings.author.trim() || UNSIGNED;
   return { name, initials: settings.initials.trim() || initialsOf(name) };
 }

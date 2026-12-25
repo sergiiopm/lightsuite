@@ -1,15 +1,20 @@
 import { useMemo, useState } from "react";
+import { backend, describeError } from "@/app/backend";
 import { allCommands } from "@/app/commands";
 import { getLanguageChoice, setLanguage, t, translate, useLanguage, type LanguageChoice } from "@/app/i18n";
+import { notify } from "@/app/messages";
 import type { PanelProps } from "@/app/panels";
 import { formatShortcut } from "@/app/shortcuts";
-import { Checkbox, Dialog, Select, TextField } from "@/ui";
+import { AUTO_CORRECT, type AutoCorrect } from "@/editor/core";
+import { Button, Checkbox, Dialog, Select, TextField } from "@/ui";
 import { Row, Tabs } from "../shared/controls";
 import "./messages";
 import "./settings.css";
 import { initialsOf, updateSettings, useSettings } from "./store";
 
-type Tab = "general" | "shortcuts";
+const TABS = ["general", "writing", "shortcuts"] as const;
+type Tab = (typeof TABS)[number];
+const CORRECTIONS = Object.keys(AUTO_CORRECT) as (keyof AutoCorrect)[];
 /** Everything is applied at once, so there is nothing to save. */
 export default function SettingsDialog({ close }: PanelProps) {
   const settings = useSettings();
@@ -22,9 +27,9 @@ export default function SettingsDialog({ close }: PanelProps) {
   const shown = rows.filter((row) => !wanted || row.name.toLocaleLowerCase().includes(wanted) || row.keys.toLocaleLowerCase().includes(wanted));
   return (
     <Dialog title={t("settings.title")} width={500} onClose={close} onSubmit={close}>
-      <Tabs label={t("settings.tabs")} value={tab} onChange={(id) => setTab(id)} items={(["general", "shortcuts"] as const).map((id) => ({ id, label: t(`settings.${id}`) }))} />
+      <Tabs label={t("settings.tabs")} value={tab} onChange={(id) => setTab(id)} items={TABS.map((id) => ({ id, label: t(`settings.${id}`) }))} />
       <div className="fx-tab" role="tabpanel" style={{ minHeight: 380 }}>
-        {tab === "general" ? (
+        {tab === "general" && (
           <>
             <div className="fx-row" style={{ gridTemplateColumns: "1fr 96px" }}>
               <TextField label={t("settings.author")} value={settings.author} maxLength={80} onChange={(author) => updateSettings({ author })} data-autofocus />
@@ -37,10 +42,23 @@ export default function SettingsDialog({ close }: PanelProps) {
               <Select label={t("settings.theme")} value={settings.theme} options={(["system", "light", "dark"] as const).map((value) => ({ value, label: t(`settings.${value}`) }))} onChange={(theme) => updateSettings({ theme })} />
               <Select label={t("settings.unit")} value={settings.unit} options={(["cm", "in", "pt"] as const).map((value) => ({ value, label: t(`settings.${value}`) }))} onChange={(unit) => updateSettings({ unit })} />
             </Row>
-            <Checkbox checked={settings.spellcheck} onChange={(spellcheck) => updateSettings({ spellcheck })}>{t("settings.spellcheck")}</Checkbox>
             <Checkbox checked={settings.showResolved} onChange={(showResolved) => updateSettings({ showResolved })}>{t("settings.showResolved")}</Checkbox>
+            <div><Button onClick={() => void backend.showNotices().catch((error) => notify({ tone: "error", text: describeError(error) }))}>{t("settings.notices")}</Button></div>
           </>
-        ) : (
+        )}
+        {tab === "writing" && (
+          <>
+            <Checkbox checked={settings.spellcheck} onChange={(spellcheck) => updateSettings({ spellcheck })}>{t("settings.spellcheck")}</Checkbox>
+            <fieldset className="fx-group">
+              <legend>{t("settings.corrections")}</legend>
+              {CORRECTIONS.map((name) => (
+                <Checkbox key={name} checked={settings.autoCorrect[name] ?? AUTO_CORRECT[name]} onChange={(on) => updateSettings({ autoCorrect: { ...settings.autoCorrect, [name]: on } })}>{t(`settings.${name}`)}</Checkbox>
+              ))}
+              <p className="ui-note">{t("settings.correctionsHint")}</p>
+            </fieldset>
+          </>
+        )}
+        {tab === "shortcuts" && (
           <>
             <TextField value={query} onChange={setQuery} placeholder={t("settings.search")} aria-label={t("settings.search")} />
             <div className="fx-keys" tabIndex={0} role="region" aria-label={t("settings.shortcuts")}>

@@ -15,7 +15,7 @@ import { createStore, sameShape } from "@/app/store";
 import {
   SOURCE_MEDIA, blocksToMarkdown, blocksToText, createDoclightEditorOptions, createParts, getParts, markdownToDocument, textToDocument,
 } from "@/editor/core";
-import { currentAuthor } from "@/features/settings/store";
+import { currentAuthor, getSettings } from "@/features/settings/store";
 import { getLayout, pagination, type LayoutInfo, type StoryEditRequest } from "@/layout";
 import type { DocumentParts, MediaInfo, NodeJson, PreservedFeature } from "@/model/document";
 
@@ -281,6 +281,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
   const { extensions, ...rest } = createDoclightEditorOptions(body, {
     parts, documentId: key,
     author: () => currentAuthor().name,
+    autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (id) => resolveMedia(target, id),
     ...(file.format === "docx" && { addMedia }),
     transferMedia: async (mediaId, from) => {

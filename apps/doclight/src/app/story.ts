@@ -9,7 +9,7 @@ import { backend } from "@/app/backend";
 import { lockNotice } from "@/app/locked";
 import { contentRevision, editEquation, refresh, resolveMedia, updateView, type OpenDocument } from "@/app/session";
 import { PartStep, createDoclightEditorOptions, getParts, setPart, type PartPath } from "@/editor/core";
-import { currentAuthor } from "@/features/settings/store";
+import { currentAuthor, getSettings } from "@/features/settings/store";
 import { getLayout, resolveStory, type StoryEditRequest, type StoryKind, type Variant } from "@/layout";
 import type { NodeJson, Section } from "@/model/document";
 
@@ -107,6 +107,7 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
   const { extensions, ...rest } = createDoclightEditorOptions(body, {
     parts, documentId: target.key,
     author: () => currentAuthor().name,
+    autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (mediaId) => resolveMedia(target, mediaId),
     onLocked: () => locks.refused(editor),
     onEditEquation: editEquation,
