@@ -78,9 +78,9 @@ already loose in the package stays.
   placeholder triggers it. PowerPoint may not store it either: in our deck it
   wrote a bare `<a:normAutofit/>` over text that did not fit.
 - **Animations count paragraphs.** `p:pRg` refers to them by number, so adding one
-  to an animated list needs the numbers shifted. The spike does not. We
-  took an animated list from three paragraphs to one: PowerPoint opens the file and
-  still lists effects for paragraphs 2 and 3.
+  to an animated list needs the numbers shifted. PowerPoint opens a file that does not, with effects for
+  paragraphs that are gone. `motion.rs` does it since area D: each animation follows
+  its paragraph and goes with it.
 - **Slide zooms** name their slide by id, not by relationship. Deleting the target
   leaves the zoom with an id that no longer exists. PowerPoint opens it, as the
   review checked with a zoom written by hand. An app should turn it into a picture.

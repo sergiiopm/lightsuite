@@ -3,3 +3,5 @@
 @import "@/shell/shell.css";
 @import "./app.css";
 @import "./looks/looks.css";
+@import "./print/print.css";
+@import "./present/present.css";

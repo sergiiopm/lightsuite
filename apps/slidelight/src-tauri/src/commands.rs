@@ -194,13 +194,6 @@ pub async fn save_snapshot(id: String, title: String, store: Documents<'_>) -> R
     work(move || store.snapshot(&id, saves, &title)).await
 }
 
-/// Covers the whole screen while presenting.
-#[tauri::command]
-pub fn window_fullscreen(on: bool, window: WebviewWindow) -> Result<()> {
-    snap::remove();
-    window.set_fullscreen(on).map_err(Error::unknown)
-}
-
 /// Those that exist. One that cannot be looked at counts, so that nobody writes over it unasked.
 #[tauri::command]
 pub async fn existing_files(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {

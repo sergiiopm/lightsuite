@@ -1,0 +1,58 @@
+/* Pages for a PDF and for paper, and the dialog that asks for them. */
+
+.print-root { position: fixed; left: 0; top: 0; width: 700px; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+@media print {
+  :root { color-scheme: light; background: #fff; }
+  html, body { display: block; height: auto; min-height: 0; margin: 0; overflow: visible; background: #fff; }
+  body > :not(.print-root) { display: none !important; }
+  .print-root { position: static; width: auto; height: auto; overflow: visible; visibility: visible; }
+}
+.print-root, .print-paper > div { --sheet: 100vh; font: 500 9pt/1.4 var(--ui); color: #17181a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.print-root > section:not(:last-child) { break-after: page; }
+/* A hair less than the page, or rounding leaves an empty one after it. */
+.print-sheet { height: calc(var(--sheet) - 1px); box-sizing: border-box; overflow: hidden; break-inside: avoid; }
+.print-sheet[data-real] { overflow: clip; }
+.print-one:not([data-real]) { display: grid; place-items: center; container-type: size; }
+.print-one:not([data-real]) > .print-slide { width: min(100cqw, 100cqh * var(--ratio)); }
+.print-slide { background: #fff; break-inside: avoid; }
+:is(.print-notes, .print-handout) > header { display: flex; justify-content: space-between; gap: 12mm; padding-bottom: 4mm; font-size: 8pt; color: #5b5e63; font-variant-numeric: tabular-nums; }
+:is(.print-notes, .print-handout) > header span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.print-notes, .print-handout) > header span:last-child { flex: none; }
+
+.print-notes > .print-slide { width: min(100%, 128mm * var(--ratio)); margin: 0 auto; }
+.print-said { padding-top: 7mm; font-size: 12pt; line-height: 1.5; orphans: 2; widows: 2; }
+.print-said p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.print-handout { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.print-grid { display: grid; gap: 5mm 8mm; min-height: 0; grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr); }
+.print-grid[data-per="3"] { grid-template: repeat(3, minmax(0, 1fr)) / minmax(0, 1fr); }
+.print-grid[data-per="4"] { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.print-grid[data-per="6"] { grid-template: repeat(3, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.print-grid[data-per="9"] { grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); }
+.print-grid figure { margin: 0; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+.print-grid figcaption { padding-top: 1.5mm; text-align: center; font-size: 8pt; color: #5b5e63; font-variant-numeric: tabular-nums; }
+.print-room { container-type: size; display: grid; place-items: end center; }
+.print-room > .print-slide { width: min(100cqw, 100cqh * var(--ratio)); }
+.print-grid[data-per="3"] figure { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8mm; }
+.print-grid[data-per="3"] .print-room { place-items: center; }
+.print-grid[data-per="3"] figcaption { grid-area: 2 / 1; }
+.print-lines { grid-area: 1 / 2; display: flex; flex-direction: column; justify-content: center; }
+.print-lines i { height: 8.5mm; box-sizing: border-box; border-bottom: .5pt solid #a7abb2; }
+
+/* The dialog */
+.print-choice { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 24px; align-items: start; }
+.print-choice fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.print-preview { height: 272px; display: grid; place-items: center; }
+.print-paper { overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--rule); }
+.print-paper > div { box-sizing: border-box; transform-origin: 0 0; }
+.print-kind { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; margin: 0 -10px; border-radius: 6px; cursor: pointer; }
+.print-kind:hover { background: var(--hover); }
+.print-kind input { appearance: none; flex: none; width: 16px; height: 16px; margin: 1px 0 0; border-radius: 50%; background: var(--pop); box-shadow: inset 0 0 0 1.5px var(--ink-3); cursor: pointer; }
+.print-kind input:checked { box-shadow: inset 0 0 0 5px var(--ink); }
+.print-kind input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.print-kind b { display: block; font-weight: 650; line-height: 18px; }
+.print-kind small { display: block; font-size: 12px; line-height: 17px; color: var(--ink-3); }
+.print-per { margin: 6px 0 4px; }
+.print-hidden { margin-top: 12px; }
+.print-count { margin-right: auto; align-self: center; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+@media (max-width: 620px) { .print-choice { grid-template-columns: minmax(0, 1fr); } }

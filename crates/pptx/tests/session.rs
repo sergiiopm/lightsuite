@@ -1,6 +1,6 @@
 //! The script and the slides in step, through the same calls the app makes.
 
-use pptx::{Changed, Composition, Edit, Fitted, List, Run, ScriptLine, Session, Shift, SlideView, Written};
+use pptx::{Changed, Composition, Edit, Fitted, List, Passing, Run, ScriptLine, Session, Shift, SlideView, Written};
 
 fn run(text: &str) -> Vec<Run> {
     if text.is_empty() {
@@ -277,3 +277,79 @@ fn fixture(name: &str) -> Vec<u8> {
 }
 
 const FIXTURE: &str = "01-text.pptx";
+
+fn passing(s: &mut Session) -> Vec<Passing> {
+    all(s).iter().map(|v| v.reading.transition.kind).collect()
+}
+
+#[test]
+fn transitions_are_kept_in_the_file() {
+    let mut s = deck();
+    s.apply(Edit::Transition { slides: vec![256, 300], kind: Passing::Fade }, false, None, None).unwrap();
+    s.apply(Edit::Transition { slides: vec![301], kind: Passing::Push }, false, None, None).unwrap();
+    let want = [Passing::Fade, Passing::Fade, Passing::Push, Passing::None];
+    assert_eq!(passing(&mut s)[..4], want);
+    let mut again = reopened(&s);
+    assert_eq!(passing(&mut again)[..4], want);
+    // What is already so makes no change.
+    let before = s.bytes().unwrap();
+    s.apply(Edit::Transition { slides: vec![301], kind: Passing::Push }, false, None, None).unwrap();
+    assert_eq!(s.bytes().unwrap(), before);
+    s.apply(Edit::Transition { slides: vec![256, 300, 301], kind: Passing::None }, false, None, None).unwrap();
+    assert!(passing(&mut s).iter().all(|p| *p == Passing::None));
+    s.undo().unwrap();
+    assert_eq!(passing(&mut s)[..4], want);
+}
+
+#[test]
+fn a_new_slide_comes_in_as_the_one_before() {
+    let mut s = Session::new("es-ES").unwrap();
+    write(&mut s, &[256, 300], vec![written(256, "Uno", &[], ""), written(300, "Dos", &[], "")]);
+    s.apply(Edit::Transition { slides: vec![256], kind: Passing::Fade }, false, None, None).unwrap();
+    write(&mut s, &[256, 301, 300, 302], vec![written(301, "Nueva", &[], ""), written(302, "Otra", &[], "")]);
+    assert_eq!(passing(&mut s), [Passing::Fade, Passing::Fade, Passing::None, Passing::None]);
+}
+
+/// The ranges of paragraphs that the animations of the first slide name.
+fn ranges(s: &Session) -> Vec<(usize, usize)> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(s.bytes().unwrap())).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("ppt/slides/slide1.xml").unwrap(), &mut text).unwrap();
+    let number = |t: &str, name: &str| t.split(name).nth(1).unwrap().split('"').nth(1).unwrap().parse().unwrap();
+    text.split("pRg ").skip(1).map(|t| (number(t, "st="), number(t, "end="))).collect()
+}
+
+#[test]
+fn animations_of_others_follow_their_paragraph() {
+    let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/07-motion.pptx")).unwrap();
+    let mut s = Session::open(file).unwrap();
+    let slides = all(&mut s);
+    let kinds: Vec<Passing> = slides.iter().map(|v| v.reading.transition.kind).collect();
+    assert_eq!(kinds, [Passing::Other, Passing::Other, Passing::Fade, Passing::None, Passing::Other, Passing::Other]);
+    assert_eq!(slides.iter().map(|v| v.reading.animated).collect::<Vec<_>>(), [true, true, false, false, false, false]);
+    let slide = slides[0].id;
+    let was = ranges(&s);
+    let last = was.iter().map(|r| r.1).max().unwrap();
+    assert!(last >= 1, "{was:?}");
+    let shapes = pptx::Deck::open(s.bytes().unwrap()).unwrap().shapes(0).unwrap();
+    let old: Vec<String> = shapes.into_iter().find(|v| v.id == 3).unwrap().text.unwrap().split('\n').map(str::to_string).collect();
+    let set = |s: &mut Session, text: &[String]| {
+        s.apply(Edit::Text { slide, id: 3, nth: 0, text: text.join("\n"), grow: None }, false, None, None).unwrap();
+    };
+    // One more on top: all go one down.
+    let mut more = old.clone();
+    more.insert(0, "Una línea nueva".into());
+    set(&mut s, &more);
+    assert_eq!(ranges(&s), was.iter().map(|r| (r.0 + 1, r.1 + 1)).collect::<Vec<_>>());
+    // Without the first animated one, its effect goes and the rest follow.
+    more.remove(1);
+    set(&mut s, &more);
+    let left: Vec<_> = was.iter().filter(|r| r.0 > 0).copied().collect();
+    assert_eq!(ranges(&s), left);
+    s.undo().unwrap();
+    s.undo().unwrap();
+    assert_eq!(ranges(&s), was);
+    // Transitions of others are not changed, not even when asked for.
+    s.apply(Edit::Transition { slides: slides.iter().map(|v| v.id).collect(), kind: Passing::Push }, false, None, None).unwrap();
+    assert_eq!(passing(&mut s), [Passing::Other, Passing::Other, Passing::Push, Passing::Push, Passing::Other, Passing::Other]);
+}

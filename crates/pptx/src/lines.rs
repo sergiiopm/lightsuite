@@ -12,6 +12,7 @@ use crate::ns::rel_kind;
 use crate::package::rels_path;
 use crate::para::{List, Para, Run};
 use crate::media::{self, Pic, Picture, Spot};
+use crate::motion::{self, Transition};
 use crate::shapes::{self, placeholder};
 use crate::table;
 use crate::template::{self, Composition};
@@ -64,6 +65,9 @@ pub struct Reading {
     pub pictures: Vec<Picture>,
     /// Passed over when presenting.
     pub hidden: bool,
+    pub transition: Transition,
+    /// Has animations, which only PowerPoint plays.
+    pub animated: bool,
 }
 
 /// How to arrange the text that is being written.
@@ -370,6 +374,8 @@ impl Deck {
             things,
             pictures,
             hidden: doc.root().and_then(|r| doc.plain(r, "show")).is_some_and(|v| v == "0" || v == "false"),
+            transition: motion::transition(&doc),
+            animated: motion::animated(&doc),
         })
     }
 
@@ -758,8 +764,10 @@ impl Deck {
             patch.replace(after..after, added);
         }
         if !patch.is_empty() {
+            let moving = self.moving(part)?;
             let out = patch.finish();
             self.put(part, out)?;
+            self.keep_moving(part, moving)?;
         }
         if let (true, Some((_, _, to))) = (moves, &target) {
             self.set_layout(part, to)?;

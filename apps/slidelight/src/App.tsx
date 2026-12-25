@@ -7,6 +7,7 @@ import { prefs } from "~/app/prefs";
 import { decks, getDeck } from "~/app/session";
 import { Looks } from "~/looks/Looks";
 import { Present } from "~/present/Present";
+import { Print } from "~/print/Print";
 import { Bar } from "~/shell/Bar";
 import { Notices } from "~/shell/Notices";
 import { Palette } from "~/shell/Palette";
@@ -53,6 +54,7 @@ export default function App() {
       <Palette />
       <QuestionDialog />
       <Looks />
+      <Print />
       <Present />
     </>
   );

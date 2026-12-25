@@ -6,6 +6,7 @@ import { LooksTools, PictureTools } from "~/looks/Looks";
 import { ALIGNMENTS, INSERTS, ORDERS } from "~/stage/commands";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./icons";
+import { PresentMenu } from "~/present/Menu";
 import { CommandItem, Tool, shortcutOf } from "./Tool";
 
 function ToolMenu({ name, icon, groups, pressed }: { name: string; icon: GlyphName; groups: readonly (readonly string[])[]; pressed?: boolean }) {
@@ -49,6 +50,7 @@ export function Bar() {
         </div>
       </div>
       <Tool id="show.start" label={t("app.presentTip")} text={t("app.present")} />
+      <PresentMenu />
       <Tool id="view.palette" className="tool-search"><SearchIcon /></Tool>
     </div>
   );

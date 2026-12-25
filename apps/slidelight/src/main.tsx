@@ -11,7 +11,10 @@ import { acceptDrops, closeAll, keepSnapshots, openPaths, start, watchFiles } fr
 import { followTheme } from "~/app/prefs";
 import { installPictures } from "~/looks/pictures";
 import "~/looks/commands";
+import "~/present/commands";
+import "~/print/commands";
 import { decks } from "~/app/session";
+import { leave } from "~/present/show";
 import { installKeys } from "~/shell/keys";
 import "~/stage/commands";
 import { prepare } from "~/stage/drawing";
@@ -29,7 +32,11 @@ keepSnapshots();
 acceptDrops();
 installPictures();
 backend.onOpenFiles((paths) => void openPaths(paths));
-backend.onCloseRequested(closeAll);
+backend.onCloseRequested(() => {
+  // Its questions would come up behind the presentation.
+  leave();
+  return closeAll();
+});
 let title = "";
 decks.subscribe(() => {
   const { list, active } = decks.get();

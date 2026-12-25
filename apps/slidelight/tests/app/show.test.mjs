@@ -114,10 +114,10 @@ export const failed = await run("show", {
     await t.press("F5");
     await t.page.waitForSelector(".present[data-at='1']");
     await t.press("ArrowRight", "ArrowRight");
-    await t.page.waitForSelector(".present[data-at='3']");
+    await t.page.waitForSelector(".present[data-at='4']");
     assert.equal(await shown(t), "Qué cambia");
     await t.press("End");
-    await t.page.waitForSelector(".present[data-at='4']");
+    await t.page.waitForSelector(".present[data-at='5']");
     await t.press("Escape");
     await t.page.click(".blk:nth-child(3) .ti");
     await t.press("Shift+F5");

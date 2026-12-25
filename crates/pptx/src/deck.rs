@@ -263,10 +263,13 @@ impl Deck {
     /// Replaces the text of a shape. Lines are paragraphs, `\u{b}` a line break.
     /// Only what differs is rewritten, so formatting around the change stays.
     pub fn set_text(&mut self, index: usize, shape: impl Into<ShapeKey>, new: &str) -> Result<()> {
+        let part = self.slide(index)?.1;
+        let moving = self.moving(&part)?;
         self.edit_shape(index, shape.into(), |doc, patch, node| {
             let body = child(doc, node, "txBody").ok_or_else(|| Error::Invalid("the shape has no text".into()))?;
             text::replace(doc, patch, body, new)
-        })
+        })?;
+        self.keep_moving(&part, moving)
     }
 
     /// Moves a shape by a distance measured on the slide, in EMU.

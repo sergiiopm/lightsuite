@@ -17,6 +17,7 @@ mod error;
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]
 mod leftover;
 mod media;
+mod output;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/page.rs"]
 mod page;
@@ -25,6 +26,7 @@ mod page;
 mod recent;
 #[path = "../../../doclight/src-tauri/src/snap.rs"]
 mod snap;
+mod screens;
 mod system;
 mod trouble;
 #[path = "../../../doclight/src-tauri/src/window.rs"]
@@ -89,6 +91,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
     app.manage(store.clone());
     app.manage(drops.clone());
+    app.manage(screens::Showing::default());
     app.manage(Arc::new(RecentFiles::new(data.join("recent.json"))));
     app.manage(window::WindowState::new(data.join("window.json")));
     let files = files_in(&arguments, &here);
@@ -107,6 +110,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .on_page_load(|window, load| {
             if load.event() == PageLoadEvent::Started {
                 window::reset(window.app_handle());
+                screens::reset(window.app_handle());
             }
         })
         .build()
@@ -149,7 +153,12 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || responder.respond(media::respond(&store, &request)));
         })
         .setup(setup)
-        .on_window_event(window::on_event)
+        .on_window_event(|window, event| {
+            screens::on_event(window, event);
+            if window.label() == window::LABEL {
+                window::on_event(window, event);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::new_deck,
             commands::open_deck,
@@ -192,7 +201,11 @@ pub fn run() {
             commands::window_close_seen,
             commands::window_destroy,
             commands::window_maximize_button,
-            commands::window_fullscreen,
+            output::export_pdf,
+            output::print_page,
+            screens::show_start,
+            screens::show_open,
+            screens::show_end,
         ])
         .run(context)
         .expect("error while running Slidelight");

@@ -24,5 +24,10 @@ export default defineConfig({
     fs: { allow: [path.resolve(here, "../..")] },
     watch: { ignored: ["**/src-tauri/**"] },
   },
-  build: { target: "chrome120", chunkSizeWarningLimit: 700 },
+  build: {
+    target: "chrome120",
+    chunkSizeWarningLimit: 700,
+    // The second page is the window that the audience sees.
+    rollupOptions: { input: { main: path.resolve(here, "index.html"), show: path.resolve(here, "show.html") } },
+  },
 });

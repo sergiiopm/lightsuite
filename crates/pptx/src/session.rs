@@ -14,6 +14,7 @@ use crate::deck::{parse, Deck};
 use crate::error::{Error, Result};
 use crate::lines::{guess, Arrange, Compositions, Line, Old, Reading};
 use crate::media::{Media, Pic};
+use crate::motion::Passing;
 use crate::package::rels_path;
 use crate::para::Run;
 use crate::shapes::ShapeKey;
@@ -94,6 +95,8 @@ pub enum Edit {
     Theme { theme: Theme },
     /// Passed over when presenting, or not.
     Hide { slide: u32, on: bool },
+    /// How slides come in. One with a transition of others keeps it.
+    Transition { slides: Vec<u32>, kind: Passing },
 }
 
 /// A text measured by the page.
@@ -553,6 +556,10 @@ impl Session {
                 Ok(())
             }
             Edit::Hide { slide, on } => self.deck.set_hidden(&self.part(slide)?, on),
+            Edit::Transition { slides, kind } => slides.iter().try_for_each(|&slide| {
+                let part = self.part(slide)?;
+                self.deck.set_transition(&part, kind)
+            }),
             Edit::Delete { slide } => {
                 self.deck.delete_slide(self.index(slide)?)?;
                 self.forget(slide);
@@ -785,10 +792,15 @@ impl Session {
             }
         }
         self.bring(&slides, &mut old)?;
-        for id in order.iter().filter(|id| !have.iter().any(|h| h.0 == **id)) {
+        for (i, id) in order.iter().enumerate().filter(|(_, id)| !have.iter().any(|h| h.0 == **id)) {
             let layout = self.state.known.first().map(|k| k.2.clone()).or_else(|| self.deck.related(&have[0].1, "slideLayout"));
             self.deck.insert_slide(*id, &layout.ok_or_else(|| Error::Invalid("no layout".into()))?)?;
             self.state.auto.insert(*id);
+            // It comes in as the one before it.
+            if let Some(before) = i.checked_sub(1) {
+                let like = self.deck.passing(&self.part(order[before])?);
+                self.deck.set_transition(&self.part(*id)?, like)?;
+            }
         }
         for s in &slides {
             let part = self.part(s.id)?;

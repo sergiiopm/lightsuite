@@ -45,7 +45,7 @@ What phase 1 left short, and whose it is:
 
 - A: **done**, see `HANDOFF.md`. Left: routing bent connectors, copy and paste between slides, colors of shapes.
 - B: **done**, see `PICTURES.md`.
-- D: hidden slides are passed over already.
+- D: **done**, see `PRESENT.md`.
 - E: autofit of imported texts keeps the stored step until they change.
 
 A and E both touch what is drawn. A reads `data-id` and the places. It wrote three small things in files of E:
