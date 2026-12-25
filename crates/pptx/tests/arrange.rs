@@ -292,7 +292,7 @@ fn an_empty_placeholder_is_written_in() {
     let (mut s, slide) = session("08-structure");
     let views = s.shapes(slide).unwrap();
     let one = views.iter().find(|v| v.placeholder.is_some() && v.writes).unwrap().clone();
-    let write = |text: &str| Edit::Text { slide, id: one.id, nth: one.nth, text: text.into(), grow: None };
+    let write = |text: &str| Edit::Text { slide, id: one.id, nth: one.nth, text: text.into(), runs: None, cell: None, grow: None };
     s.apply(write(""), false, None, None).unwrap();
     let find = |s: &Session| s.shapes(slide).unwrap().into_iter().find(|v| v.id == one.id).unwrap();
     // Of an empty place there is only its name, which the slide hides.
@@ -314,7 +314,7 @@ fn undo_takes_back_every_edit_of_the_canvas() {
     let first = s.bytes().unwrap();
     let c = s.apply(Edit::Shape { slide, kind: Kind::Text, at: [0, 0, 900_000, 400_000] }, false, None, None).unwrap();
     let one = c.made[0];
-    s.apply(Edit::Text { slide, id: one.id, nth: 0, text: "A\nB".into(), grow: Some([0, 123_000]) }, false, None, None).unwrap();
+    s.apply(Edit::Text { slide, id: one.id, nth: 0, text: "A\nB".into(), runs: None, cell: None, grow: Some([0, 123_000]) }, false, None, None).unwrap();
     assert_eq!(s.shapes(slide).unwrap().last().unwrap().h, 523_000.0);
     let c = s.apply(Edit::Copy { slide, shapes: vec![one], dx: 9, dy: 9 }, false, None, None).unwrap();
     let two = c.made[0];
@@ -335,7 +335,7 @@ fn only_the_text_that_was_touched_is_fitted() {
     let order = s.everything().unwrap().order;
     let slide = order[1];
     let one = s.shapes(slide).unwrap().into_iter().find(|v| v.writes).unwrap();
-    let c = s.apply(Edit::Text { slide, id: one.id, nth: one.nth, text: "Other".into(), grow: None }, false, None, None).unwrap();
+    let c = s.apply(Edit::Text { slide, id: one.id, nth: one.nth, text: "Other".into(), runs: None, cell: None, grow: None }, false, None, None).unwrap();
     assert_eq!(c.slides[0].touched.as_deref(), Some(&[key(&one)][..]));
 }
 

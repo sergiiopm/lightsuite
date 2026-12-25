@@ -55,7 +55,7 @@ pub(crate) fn wide(text: &str) -> usize {
 }
 
 /// The paragraphs of a shape, those of its cells too.
-fn paragraphs(doc: &Doc, shape: Id) -> Vec<Id> {
+pub(crate) fn paragraphs(doc: &Doc, shape: Id) -> Vec<Id> {
     if doc.local(shape) == "grpSp" {
         return Vec::new();
     }

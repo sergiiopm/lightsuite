@@ -216,6 +216,9 @@ pub fn run() {
             screens::show_start,
             screens::show_open,
             screens::show_end,
+            commands::deck_styles,
+            commands::relook,
+            commands::installed_fonts,
         ])
         .run(context)
         .expect("error while running Slidelight");

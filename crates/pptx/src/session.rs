@@ -15,6 +15,7 @@ use crate::compose::{LayoutView, Theme, LOOKS};
 use crate::deck::{parse, Deck};
 use crate::error::{Error, Result};
 use crate::find::{Rewrite, TextAt};
+use crate::format::{Dress, Styles};
 use crate::lines::{guess, Arrange, Compositions, Line, Old, Reading};
 use crate::looks::{self, Look};
 use crate::media::{Media, Pic};
@@ -58,6 +59,12 @@ pub enum Edit {
         id: u32,
         nth: usize,
         text: String,
+        /// The same letters with their looks, by paragraphs.
+        #[serde(default)]
+        runs: Option<Vec<Vec<Run>>>,
+        /// Row and column, in a table.
+        #[serde(default)]
+        cell: Option<[usize; 2]>,
         #[serde(default)]
         grow: Option<[i64; 2]>,
     },
@@ -111,6 +118,8 @@ pub enum Edit {
     Hide { slide: u32, on: bool },
     /// How slides come in. One with a transition of others keeps it.
     Transition { slides: Vec<u32>, kind: Passing },
+    /// The look of letters and paragraphs.
+    Format { places: Vec<Dress> },
 }
 
 /// A text measured by the page.
@@ -472,13 +481,17 @@ impl Session {
                 }
                 self.deck.arrange(index, &shapes)
             }
-            Edit::Text { slide, id, nth, text, grow } => {
+            Edit::Text { slide, id, nth, text, runs, cell, grow } => {
                 let (index, key) = (self.index(slide)?, ShapeKey { id, nth });
                 self.touch(slide, &[key]);
-                self.state.lines.remove(&slide);
+                let part = self.part(slide)?;
+                let before = self.deck.text(&part)?;
                 let text: String = text.chars().filter(|&c| c >= ' ' || matches!(c, '\n' | '\u{b}' | '\t')).collect();
                 self.deck.ensure_text(index, key)?;
-                self.deck.set_text(index, key, &text)?;
+                self.deck.write_text(index, key, cell, &text, runs.as_deref())?;
+                if self.deck.text(&part)? != before {
+                    self.state.lines.remove(&slide);
+                }
                 match grow {
                     Some([dy, dh]) => self.deck.arrange(index, &[Shift { id, nth, dy, dh, ..Shift::default() }]),
                     None => Ok(()),
@@ -630,6 +643,15 @@ impl Session {
                 let part = self.part(slide)?;
                 self.deck.set_transition(&part, kind)
             }),
+            Edit::Format { places } => {
+                let slides: BTreeSet<u32> = places.iter().map(|p| p.slide).collect();
+                for slide in slides {
+                    let mine: Vec<&Dress> = places.iter().filter(|p| p.slide == slide).collect();
+                    self.deck.dress(self.index(slide)?, &mine)?;
+                    self.touch(slide, &mine.iter().map(|p| ShapeKey { id: p.id, nth: p.nth }).collect::<Vec<_>>());
+                }
+                Ok(())
+            }
             Edit::Delete { slide } => {
                 self.deck.delete_slide(self.index(slide)?)?;
                 self.forget(slide);
@@ -845,6 +867,11 @@ impl Session {
                 all.push(*k);
             }
         }
+    }
+
+    /// How the texts of a slide look, with everything they inherit.
+    pub fn styles(&self, slide: u32) -> Result<Styles> {
+        self.deck.styles(self.index(slide)?, &self.part(slide)?, self.state.lines.get(&slide).map_or(&[], Vec::as_slice))
     }
 
     /// The texts of a slide with their places.

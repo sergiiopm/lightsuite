@@ -83,7 +83,10 @@ pub fn replace(doc: &Doc, patch: &mut Patch, body: Id, new: &str) -> Result<()> 
             let end = child(doc, model, "endParaRPr");
             let run = items(doc, model).into_iter().rev().find(|i| i.kind == Kind::Run);
             let props = run.map_or(end, |i| child(doc, i.node, "rPr"));
-            xml.push_str(&format!("<{a}p>{ppr}{}</{a}p>", runs(want, &run_props(doc, props, &a), &a)?));
+            let props = run_props(doc, props, &a);
+            // Without letters, it says how those to come will be.
+            let end = if want.is_empty() { props.replace("rPr", "endParaRPr") } else { String::new() };
+            xml.push_str(&format!("<{a}p>{ppr}{}{end}</{a}p>", runs(want, &props, &a)?));
         }
         patch.replace(at..at, bind(doc, xml));
     }

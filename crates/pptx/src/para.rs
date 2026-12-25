@@ -336,9 +336,8 @@ impl Para {
                     let mut props = l.props.clone();
                     if look != run.look.as_deref() {
                         let look = run.look.as_deref().and_then(looks);
-                        props = looks::dress(&props, look.as_deref(), &a).into();
-                    }
-                    if bold != run.bold || italic != run.italic {
+                        props = looks::dress(&props, look.as_deref(), run.bold, run.italic, &a).into();
+                    } else if bold != run.bold || italic != run.italic {
                         props = set_flag(&set_flag(&props, "b", run.bold), "i", run.italic).into();
                     }
                     done = Some((l.props.clone(), run, props));
@@ -510,7 +509,7 @@ pub(crate) fn attribute<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     attributes(xml).into_iter().find(|(n, _)| *n == name).map(|(_, v)| v)
 }
 
-fn is_on(props: &str, name: &str) -> bool {
+pub(crate) fn is_on(props: &str, name: &str) -> bool {
     matches!(attribute(props, name), Some("1" | "true"))
 }
 
@@ -524,7 +523,7 @@ pub(crate) fn children(xml: &str) -> Vec<(String, String)> {
     doc.elements(root).map(|e| (doc.local(e).to_string(), doc.src[doc.span(e)].to_string())).collect()
 }
 
-fn set_attribute(props: &str, name: &str, value: Option<&str>, a: &str) -> String {
+pub(crate) fn set_attribute(props: &str, name: &str, value: Option<&str>, a: &str) -> String {
     let props = if props.is_empty() { format!("<{a}rPr/>") } else { props.to_string() };
     let tag_end = props.find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>').unwrap_or(props.len());
     // The end of the first tag, past any quoted `>`.
@@ -546,8 +545,9 @@ fn set_attribute(props: &str, name: &str, value: Option<&str>, a: &str) -> Strin
             }
         })
         .map_or(props.len() - 1, |(i, _)| i);
-    let mut attrs: String = attributes(&props).iter().filter(|(n, _)| *n != name).map(|(n, v)| format!(" {n}=\"{v}\"")).collect();
-    if let Some(v) = value {
+    let old = attributes(&props);
+    let mut attrs: String = old.iter().filter_map(|(n, v)| Some(format!(" {n}=\"{}\"", if *n == name { value? } else { v }))).collect();
+    if let Some(v) = value.filter(|_| !old.iter().any(|a| a.0 == name)) {
         attrs.push_str(&format!(" {name}=\"{v}\""));
     }
     let slash = if props[..close].ends_with('/') { "/" } else { "" };
@@ -583,7 +583,7 @@ pub(crate) fn prefix(props: &str) -> String {
     name.split_once(':').map_or(String::new(), |(p, _)| format!("{p}:"))
 }
 
-fn set_flag(props: &str, name: &str, on: bool) -> String {
+pub(crate) fn set_flag(props: &str, name: &str, on: bool) -> String {
     if is_on(props, name) == on {
         return props.to_string();
     }
@@ -596,7 +596,7 @@ fn link(props: &str) -> Option<&str> {
     props[at..].find('>').map(|e| &props[at..at + e])
 }
 
-fn without_link(props: &str) -> String {
+pub(crate) fn without_link(props: &str) -> String {
     if !props.contains("hlink") {
         return props.to_string();
     }
@@ -610,7 +610,7 @@ fn without_link(props: &str) -> String {
 }
 
 /// Puts the element of a link in its place among the others.
-fn with_link(props: &str, element: &str) -> String {
+pub(crate) fn with_link(props: &str, element: &str) -> String {
     let a = if props.is_empty() { prefix(element) } else { prefix(props) };
     let props = if props.is_empty() { format!("<{a}rPr/>") } else { props.to_string() };
     if let Some(open) = props.strip_suffix("/>").filter(|_| children(&props).is_empty()) {
@@ -643,11 +643,11 @@ fn plain_props(props: &str, a: &str) -> Rc<str> {
 }
 
 /// `endParaRPr` that says the same as a run, and back.
-fn end_props(props: &str) -> String {
+pub(crate) fn end_props(props: &str) -> String {
     props.replace("rPr", "endParaRPr")
 }
 
-fn run_props(end: &str) -> String {
+pub(crate) fn run_props(end: &str) -> String {
     without_link(&end.replace("endParaRPr", "rPr"))
 }
 
