@@ -1,4 +1,5 @@
 import { Plugin, TextSelection } from "@tiptap/pm/state";
+import { clearSelection } from "../commands/controls";
 import { getParts } from "../parts";
 
 /**
@@ -13,7 +14,7 @@ export function compositionPlugin(author: () => string): Plugin {
         compositionstart(view) {
           const { state } = view;
           if (!getParts(state).settings.trackChanges) return false;
-          if (!state.selection.empty && state.selection instanceof TextSelection) view.dispatch(state.tr.deleteSelection());
+          if (!state.selection.empty && state.selection instanceof TextSelection) view.dispatch(clearSelection(state.tr));
           const { insertion } = view.state.schema.marks;
           const marks = view.state.storedMarks ?? view.state.selection.$from.marks();
           const own = marks.some((mark) => mark.type === insertion && mark.attrs.author === author());

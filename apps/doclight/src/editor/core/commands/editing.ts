@@ -1,11 +1,12 @@
 /** Enter, Backspace, Delete and Tab with Word's behavior on flat paragraphs. */
 import {
-  chainCommands, deleteSelection, joinBackward, joinForward, selectNodeBackward, selectNodeForward,
+  chainCommands, joinBackward, joinForward, selectNodeBackward, selectNodeForward,
 } from "@tiptap/pm/commands";
 import { undoInputRule } from "@tiptap/pm/inputrules";
 import { TextSelection, type Command } from "@tiptap/pm/state";
 import { canSplit } from "@tiptap/pm/transform";
 import { CellSelection, deleteCellSelection, goToNextCell, isInTable } from "@tiptap/pm/tables";
+import { acrossMarkers, clearSelection, enterInControl, pastMarkers, stopAtControl } from "./controls";
 import { changeListLevel, removeList } from "./lists";
 import { addRow } from "./tables";
 import {
@@ -26,10 +27,14 @@ export const splitParagraph: Command = (state, dispatch) => {
   const { tr } = state;
   const marks = withoutContentMarks(activeMarks(state));
   if (state.selection instanceof CellSelection) return false;
-  if (!state.selection.empty) tr.deleteSelection();
-  const { $from } = tr.selection;
-  if (!$from.parent.isTextblock || !canSplit(tr.doc, $from.pos)) return false;
+  clearSelection(tr);
+  if (!tr.selection.$from.parent.isTextblock || !canSplit(tr.doc, tr.selection.from)) return false;
   if (!dispatch) return true;
+  if (enterInControl(tr, marks)) {
+    dispatch(tr.scrollIntoView());
+    return true;
+  }
+  const { $from } = tr.selection;
   if ($from.parent.type.name !== "paragraph") {
     // Inside a field: the split leaves it first.
     let depth = $from.depth;
@@ -73,7 +78,7 @@ export const insertSoftHyphen = insertLeaf("softHyphen");
 const backspaceAtStart: Command = (state, dispatch, view) => {
   const { $from, empty } = state.selection;
   const paragraph = currentParagraph(state);
-  if (!empty || !paragraph || $from.pos !== paragraph.pos + 1) return false;
+  if (!empty || !paragraph || pastMarkers(state.doc, $from.pos, -1) !== paragraph.pos + 1) return false;
   const resolver = resolverOf(state);
   const { tr } = state;
   const { attrs } = paragraph.node;
@@ -144,12 +149,18 @@ export const deleteCharacter = (direction: -1 | 1): Command => (state, dispatch,
   return true;
 };
 
+const deleteSelected: Command = (state, dispatch) => {
+  if (state.selection.empty) return false;
+  dispatch?.(clearSelection(state.tr).scrollIntoView());
+  return true;
+};
+
 export const backspace: Command = chainCommands(
-  undoInputRule, deleteCellSelection, deleteSelection, backspaceAtStart, joinBackward, selectNodeBackward,
-  deleteCharacter(-1),
+  undoInputRule, deleteCellSelection, deleteSelected,
+  acrossMarkers(-1, chainCommands(backspaceAtStart, stopAtControl(-1), joinBackward, selectNodeBackward, deleteCharacter(-1))),
 );
 export const deleteForward: Command = chainCommands(
-  deleteCellSelection, deleteSelection, deleteAtEnd, joinForward, selectNodeForward, deleteCharacter(1),
+  deleteCellSelection, deleteSelected, acrossMarkers(1, chainCommands(stopAtControl(1), deleteAtEnd, joinForward, selectNodeForward, deleteCharacter(1))),
 );
 
 export const tab: Command = (state, dispatch, view) => {

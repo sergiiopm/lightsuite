@@ -383,3 +383,50 @@ describe("clipboard", () => {
     expect(await page().locator("[data-num]").count()).toBe(2);
   });
 });
+
+describe("content controls", () => {
+  const marker = (label: string, xml = ""): NodeJson => ({ type: "rawInline", attrs: { label, text: "", xml } });
+  const start = marker("wrapStart", "<w:sdt><w:sdtPr><w:text/></w:sdtPr><w:sdtContent/></w:sdt>");
+  const form = doc({ type: "paragraph", content: [{ type: "text", text: "Name: " }, start, { type: "text", text: "Ada" }, marker("wrapEnd")] }, p("Next"));
+  /** Text with the markers as brackets. */
+  const shown = () => page().evaluate(() => {
+    const lines: string[] = [];
+    window.dl.editor.state.doc.forEach((block) => {
+      let line = "";
+      block.forEach((node) => (line += node.isText ? node.text : node.attrs.label === "wrapStart" ? "[" : "]"));
+      lines.push(line);
+    });
+    return lines;
+  });
+
+  it("keep their markers with the keyboard alone", async () => {
+    await open(form);
+    await caret("Name", 0);
+    await keys("End", "Backspace", "y");
+    expect((await shown())[0].replace(/[[\]]/g, "")).toBe("Name: Ady");
+    expect((await shown())[0]).toMatch(/^Name: \[Ad.*\]/);
+    await keys("End", "Enter", "z", "Backspace", "Backspace");
+    expect(await shown()).toEqual([expect.stringMatching(/^Name: \[Ad\]?y\]?$/), "Next"]);
+    await caret("Ad", 1);
+    await keys("Enter");
+    expect(await shown()).toHaveLength(2);
+  });
+
+  it("let the arrows through", async () => {
+    await open(form);
+    await caret("Name", 4);
+    await keys("ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight");
+    await page().keyboard.type("x");
+    const [line] = await shown();
+    expect(line.match(/[[\]]/g)).toEqual(["[", "]"]);
+    await keys("Control+a", "Delete");
+    expect((await shown()).join("")).toBe("");
+  });
+
+  it("delete an emoji inside from outside", async () => {
+    await open(doc({ type: "paragraph", content: [start, { type: "text", text: "a😀" }, marker("wrapEnd"), { type: "text", text: "b" }] }));
+    await caret("b");
+    await keys("Backspace");
+    expect(await shown()).toEqual(["[a]b"]);
+  });
+});

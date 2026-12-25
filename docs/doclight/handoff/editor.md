@@ -1,10 +1,18 @@
-# Editor core handoff (2026-12-25, second session)
+# Editor core handoff (2026-12-25, third session)
 
-Scope: `apps/doclight/src/editor/core/**` and `apps/doclight/tests/editor/**`. No dependency was added. Usage is in `src/editor/core/README.md`.
+Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/**` and their tests. No dependency was added. Usage is in `src/editor/core/README.md`.
 
 ## State
 
-Everything is committed. 162 of 162 tests pass (units and headless Chromium), and `npx tsc --noEmit` is clean for the whole app.
+Everything is committed. 193 of 193 editor tests and 41 of 41 equation tests pass, and the types of these paths are clean.
+
+## Losses found by Word QA, fixed
+
+- **Equations.** Letters of other alphabets are written as Word does, a plain letter with `m:scr` and `m:sty`, and read back to the same LaTeX. This covers `\mathbb`, `\mathcal`, `\mathfrak`, `\ell`, `\Re`, `\Im` and `\mathbf`, and now also bold italic (`\boldsymbol`), sans-serif, monospace, bold script and bold fraktur. `qa.ps1 equations` keeps 57 of 60. The other three were already listed as harmless, `''` for primes, `*` for `\ast` and the empty equation.
+- **Content controls in a line.** `plugins/controls.ts` keeps the two markers in one paragraph after any edit, and `commands/controls.ts` has the rules for keys and paste. Enter does nothing in a plain-text, date or list control, adds a line break in rich or multi-line ones, and at the edges splits outside. Backspace and Delete pass the edges. Pasted paragraphs become one line.
+- **Controls around paragraphs.** Backspace, Delete, typing or pasting across the border no longer dissolves them.
+
+For QA: `qa.ps1 editor 39` reports `enter` and `rejoin` because its cursor is in the middle of a plain-text control. Enter does nothing there, as in Word, so the Backspace that follows deletes a character. The other edits agree. Use another paragraph for those two.
 
 ## The three failures
 
@@ -48,6 +56,8 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 
 ## Known gaps
 
+- Locked controls (`w:lock`) can be edited and deleted. Choosing a date or a list item has no interface.
+- Selecting a whole control and more, and deleting it, removes the control, as in Word.
 - Not tracked: paragraph mark formatting, column and merge operations, edits across a shape border.
 - Rejecting an imported format change needs `formatChange.before`.
 - Not drawn: horizontal text scaling, frames other than drop caps, diagonal cell borders.

@@ -16,6 +16,7 @@ import { structurePlugin } from "./plugins/structure";
 import { stylesheetPlugin } from "./plugins/stylesheet";
 import { TabView, tabsPlugin } from "./plugins/tabs";
 import { compositionPlugin } from "./plugins/tracking";
+import { controlsPlugin } from "./plugins/controls";
 import { columnWidthPlugin, directTextPlugin, listShortcuts, paragraphMarkPlugin } from "./plugins/typing";
 import { schemaExtensions } from "./schema";
 import { shouldTrack, trackTransaction } from "./track/rewrite";
@@ -107,7 +108,7 @@ function nestedPlugins(outer: EditorView, options: DoclightOptions): Plugin[] {
   };
   return [
     partsPlugin(getParts(outer.state)), structurePlugin(), clipboardPlugin(options),
-    keymap({ ...keys, "Mod-z": outside(undo), "Mod-y": outside(redo), "Mod-Shift-z": outside(redo) }), paragraphMarkPlugin(),
+    keymap({ ...keys, "Mod-z": outside(undo), "Mod-y": outside(redo), "Mod-Shift-z": outside(redo) }), paragraphMarkPlugin(), controlsPlugin(),
   ];
 }
 
@@ -115,7 +116,7 @@ function nestedPlugins(outer: EditorView, options: DoclightOptions): Plugin[] {
 export function createStatePlugins(parts: DocumentParts): Plugin[] {
   return [
     partsPlugin(parts), referencesPlugin(), structurePlugin(), findPlugin(), history({ newGroupDelay: 500 }), tableEditing(),
-    paragraphMarkPlugin(),
+    paragraphMarkPlugin(), controlsPlugin(),
   ];
 }
 

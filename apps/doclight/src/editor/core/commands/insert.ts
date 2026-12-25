@@ -7,6 +7,7 @@ import { getOutline } from "../plugins/structure";
 import { wordAt } from "./paragraph";
 import type { Anchor, FieldKind, ImageAttrs, ShapeAttrs } from "../schema/shapes";
 import { EMU_PER_PX } from "../units";
+import { clearSelection } from "./controls";
 import { currentParagraph, ensureStyle, insertInline, resolverOf, setAttrs } from "./util";
 
 /** Width available for an object at the end of the document, in EMU. */
@@ -342,7 +343,7 @@ export function insertSectionBreak(type: Section["type"] = "nextPage"): Command 
     if (!paragraph || state.selection.$from.depth !== 1) return false;
     if (!dispatch) return true;
     const { tr } = state;
-    if (!state.selection.empty) tr.deleteSelection();
+    clearSelection(tr);
     const parts = partsAfter(state, tr);
     const followingId = sectionIdAt(state);
     const following = parts.sections[followingId];

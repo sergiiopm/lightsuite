@@ -7,7 +7,8 @@ import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { CellSelection, handlePaste as pasteCells, isInTable } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import type { DocumentParts, MediaInfo, NodeJson, NumberingList, Style } from "@/model/document";
-import { currentParagraph, cursorNear, setAttrs } from "../commands/util";
+import { clearSelection, pasteInControl, separateSelection } from "../commands/controls";
+import { currentParagraph, cursorNear, setAttrs, withoutContentMarks } from "../commands/util";
 import { PartsBuilder, SOURCE_MEDIA, type Converted } from "../convert/builder";
 import { blocksToHtml } from "../convert/html-export";
 import { htmlToBlocks } from "../convert/html-import";
@@ -180,6 +181,7 @@ function applyPatches(state: EditorState, tr: Transaction, patches: Converted["p
   for (const { path, value } of patches) setPart(state, tr, path, value);
 }
 
+const childrenOf = (fragment: Fragment): PmNode[] => Array.from({ length: fragment.childCount }, (_, index) => fragment.child(index));
 const isPlain = (node: PmNode) => node.isTextblock && !node.attrs.styleId && !node.attrs.numbering;
 
 /**
@@ -188,6 +190,8 @@ const isPlain = (node: PmNode) => node.isTextblock && !node.attrs.styleId && !no
  * where it did.
  */
 function replaceWithBlocks(tr: Transaction, slice: Slice): Transaction {
+  const line = pasteInControl(separateSelection(tr), childrenOf(slice.content), withoutContentMarks(tr.selection.$from.marks()));
+  if (line) return tr.replaceSelection(new Slice(line, 0, 0));
   const { $from, $to } = tr.selection;
   const start = $from.parent.isTextblock ? $from.before() : -1;
   const first = slice.content.firstChild;
@@ -221,6 +225,8 @@ function replaceWithBlocks(tr: Transaction, slice: Slice): Transaction {
 /** Inserts closed blocks: inside the line when it is just text, as paragraphs of their own otherwise. */
 export function insertBlocks(state: EditorState, tr: Transaction, content: NodeJson[]): Transaction {
   const nodes = content.map((block) => state.schema.nodeFromJSON(block));
+  const line = pasteInControl(separateSelection(tr), nodes, withoutContentMarks(state.storedMarks ?? tr.selection.$from.marks()));
+  if (line) return tr.replaceSelection(new Slice(line, 0, 0)).scrollIntoView();
   if (nodes.length === 1 && isPlain(nodes[0])) {
     const marks = (state.storedMarks ?? state.selection.$from.marks()).filter((mark) => !["link", "comment"].includes(mark.type.name));
     const inline: PmNode[] = [];
@@ -414,7 +420,7 @@ export function clipboardPlugin(options: ClipboardOptions): Plugin {
         copy: (view, event) => writeSelection(view, event, options),
         cut(view, event) {
           if (!view.editable || !writeSelection(view, event, options)) return false;
-          view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"));
+          view.dispatch(clearSelection(view.state.tr).scrollIntoView().setMeta("uiEvent", "cut"));
           return true;
         },
         // Ctrl+Shift+V pastes only text.

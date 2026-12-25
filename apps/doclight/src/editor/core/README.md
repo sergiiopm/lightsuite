@@ -26,6 +26,7 @@ const enabled = can(editor, mergeCells);
 - **Styles.** Named styles are a generated stylesheet and only direct formatting is inline. Changing a style never touches the document. The cascade is defaults, table style, style chain, numbering, direct formatting.
 - **Structure.** List labels, note numbers, table regions and contextual spacing are decorations, never text. They are cached per top-level block, and typing only looks at the block that changed (`plugins/structure.ts`, `plugins/block-decorations.ts`).
 - **Keys.** Plain characters are written to the document directly (`directTextPlugin`). Composition (IME) goes through the browser.
+- **Content controls.** One in a line is two `rawInline` markers around its text, and `plugins/controls.ts` repairs the pair after any edit. To delete a selection in a new command use `clearSelection(tr)`, which keeps controls around paragraphs whole.
 - **Tracked changes.** With `settings.trackChanges` on, each transaction is rewritten before it is applied (`track/rewrite.ts`), so commands need no code of their own. Use the `skipTracking` meta to avoid it.
 - **Dark page.** Document colors are drawn with `light-dark()`: `inkCss` for text and lines, `paperCss` for fills. They follow the CSS `color-scheme` of the page. A white page inside a dark interface needs `color-scheme: light` on the editor.
 
