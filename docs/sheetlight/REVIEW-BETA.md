@@ -120,7 +120,7 @@ data bars (`src/lib/contrast.ts`). `tests/unit/contrast.test.ts` measures the co
 | Low | `'007` is repeated when filling. Excel goes on with 008 | Confirmed |
 | Low | Editing one cell of a CSV with a short heading adds `;;;;` to the lines of the heading | Confirmed |
 | Low | Formulas with a name inside appear as `=@ROUND(…)`. Excel gets them right | Confirmed |
-| Low | `The owner decides when to write to the authors` in `IRONCALC.md`: a name in a public repository | By reading |
+| Low | `IRONCALC.md` had the name of a person, in a public repository. Corrected | By reading |
 
 Found while correcting, and corrected: columns of a file were 5 px wider than in Excel, and those changed here 5 px narrower in it; `12,5%` got one decimal
 and not two; `Alt+Down` or a click just after moving found the list of the cell before. Dates typed here, and amounts with the currency of the region,
