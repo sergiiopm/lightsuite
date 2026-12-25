@@ -6,7 +6,7 @@ import type { GridHandle } from "@/grid/api";
 import { EditErrorDialog, EditorPopups } from "@/editor/EditorPopups";
 import { EditorTextarea, type EditorTextareaHandle } from "@/editor/EditorTextarea";
 import type { EditSession } from "@/editor/session";
-import { measureTextWidth, useEditState } from "@/editor/use-edit-session";
+import { measureFont, measureTextWidth, useEditState } from "@/editor/use-edit-session";
 
 /** Grid default font (keep in sync with the grid renderer's default style). */
 export const DEFAULT_CELL_FONT_FAMILY = 'Calibri, Carlito, "Segoe UI", sans-serif';
@@ -21,6 +21,7 @@ export interface CellEditorProps {
 
 const PAD_X = 3;
 const PAD_Y = 1;
+const BORDER = 2;
 
 /**
  * In-cell editor: a textarea overlay on top of the edited cell, matching
@@ -101,8 +102,18 @@ export function CellEditor({ session, grid, defaultFontFamily = DEFAULT_CELL_FON
       lineCount = lines.reduce((n, l) => n + Math.max(1, Math.ceil(measureTextWidth(l, font) / Math.max(1, inner))), 0);
     }
     const height = Math.min(Math.max(cellRect.height, lineCount * lineHeight + PAD_Y * 2), Math.max(cellRect.height, viewportH - cellRect.top - 2));
-    return { left, top: cellRect.top, width, height };
-  }, [cellRect, state.text, state.suggestion, wrap, font, fontSizePx, lineHeight, style.hAlign]);
+    // The text stays where the grid draws it (`baselineY` in its renderer), and does not jump when the edit starts.
+    const { ascent, descent } = measureFont(font);
+    const pad = 2 * zoom;
+    const bottom = cellRect.height - 1;
+    const block = (lineCount - 1) * lineHeight;
+    const baseline =
+      style.vAlign === "top" ? pad + ascent
+        : style.vAlign === "middle" ? Math.round(bottom / 2 + (ascent - descent) / 2 - block / 2)
+          : bottom - pad - descent + Math.round(descent * 0.35) - block;
+    const own = BORDER + PAD_Y + (lineHeight + ascent - descent) / 2;
+    return { left, top: cellRect.top, width, height, shift: Math.round(lineCount > 1 ? Math.max(-PAD_Y, baseline - own) : baseline - own) };
+  }, [cellRect, state.text, state.suggestion, wrap, font, fontSizePx, lineHeight, zoom, style.hAlign, style.vAlign]);
 
   // Anchor for the popups: below the editor box.
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
@@ -146,7 +157,7 @@ export function CellEditor({ session, grid, defaultFontFamily = DEFAULT_CELL_FON
           surface="cell"
           wrap={wrap}
           ariaLabel={t("ed.cellEditor")}
-          style={{ padding: `${PAD_Y}px ${PAD_X - 2}px` }}
+          style={{ padding: `${PAD_Y}px ${PAD_X - BORDER}px`, marginTop: layout?.shift }}
         />
       </div>
       {state.surface === "cell" && <EditorPopups session={session} state={state} anchor={layout ? anchor : null} />}

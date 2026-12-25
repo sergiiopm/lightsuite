@@ -21,7 +21,7 @@ describe.skipIf(!chromiumPath)("interface", { timeout: 60_000 }, () => {
   beforeAll(async () => {
     const { createServer } = await import("vite");
     const { chromium } = await import("playwright");
-    server = await createServer({ root, configFile: path.join(root, "vite.config.ts"), logLevel: "error", server: { port: 0, strictPort: false, hmr: false, watch: null } });
+    server = await createServer({ root, configFile: path.join(root, "vite.config.ts"), cacheDir: path.join(root, "node_modules/.vite/test-ui"), logLevel: "error", server: { port: 0, strictPort: false, hmr: false, watch: null } });
     await server.listen();
     browser = await chromium.launch({ executablePath: chromiumPath!, headless: true });
     // The first load compiles everything.

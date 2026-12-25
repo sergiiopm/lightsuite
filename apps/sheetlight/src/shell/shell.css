@@ -93,7 +93,7 @@ input.color-sample:focus-visible { outline: 2px solid var(--ink); outline-offset
 .new-sheet { align-self: center; width: 28px; min-width: 28px; height: 26px; margin-left: 3px; padding: 0; color: var(--ink-2); }
 .status > div > button:disabled { opacity: .38; cursor: default; }
 .status .mode:empty { display: none; }
-.figures { display: flex; gap: 16px; }
+.figures { display: flex; align-items: center; gap: 16px; }
 .figures b { font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
 .loading { display: flex; align-items: center; gap: 8px; }
 .loading[data-error] { color: var(--del); }
@@ -105,6 +105,10 @@ input.color-sample:focus-visible { outline: 2px solid var(--ink); outline-offset
 
 /* Menu of a filter */
 .filter-menu { width: 288px; }
+/* In a low window the list gives way, not the buttons. */
+.filter-menu:popover-open { display: flex; flex-direction: column; overflow: hidden; }
+.filter-menu > * { flex: none; }
+.filter-menu > .filter-values { flex: 0 1 auto; min-height: 56px; }
 .filter-menu > .ui-input { margin: 5px 4px; width: calc(100% - 8px); }
 .filter-all, .filter-value { display: flex; align-items: center; height: 28px; padding: 0 9px; }
 .filter-all { border-bottom: 1px solid var(--hair); height: 34px; }

@@ -57,8 +57,11 @@ export async function startBrowserEnv(executablePath: string): Promise<BrowserEn
   const server: ViteDevServer = await createServer({
     configFile: false,
     root: here,
+    // One each: the files run at the same time.
+    cacheDir: path.join(repo, `node_modules/.vite/test-${process.pid}`),
     logLevel: "error",
     resolve: {
+      dedupe: ["react"],
       alias: [
         { find: "@/ui/icons", replacement: path.join(repo, "src/shell/icons.ts") },
         { find: "@/ui", replacement: path.join(doclight, "ui") },
@@ -67,7 +70,7 @@ export async function startBrowserEnv(executablePath: string): Promise<BrowserEn
       ],
     },
     server: { port: 0, host: "127.0.0.1", strictPort: false, fs: { allow: [repo, doclight] }, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
+    optimizeDeps: { noDiscovery: true, include: ["react"] },
   });
   await server.listen();
   const addr = server.httpServer?.address();
@@ -81,6 +84,7 @@ export async function startBrowserEnv(executablePath: string): Promise<BrowserEn
     async close() {
       await browser.close();
       await server.close();
+      fs.rmSync(server.config.cacheDir, { recursive: true, force: true });
     },
   };
 }
