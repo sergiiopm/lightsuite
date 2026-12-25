@@ -54,5 +54,11 @@
 .print-kind small { display: block; font-size: 12px; line-height: 17px; color: var(--ink-3); }
 .print-per { margin: 6px 0 4px; }
 .print-hidden { margin-top: 12px; }
+.print-gaps { margin-top: 20px; padding: 12px 14px; border-radius: 6px; background: var(--hover); line-height: 19px; }
+.print-gaps b { font-weight: 650; }
+.print-gaps ul { list-style: none; margin: 4px 0; padding: 0; }
+.print-gaps li { display: flex; gap: 10px; }
+.print-gaps li span { flex: none; min-width: 92px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.print-gaps p { margin: 0; color: var(--ink-3); }
 .print-count { margin-right: auto; align-self: center; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 @media (max-width: 620px) { .print-choice { grid-template-columns: minmax(0, 1fr); } }

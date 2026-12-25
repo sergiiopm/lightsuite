@@ -248,6 +248,11 @@ impl Session {
         &self.deck
     }
 
+    /// The slide in a place of the deck.
+    pub fn slide_at(&self, index: usize) -> Result<Option<u32>> {
+        Ok(self.deck.order()?.get(index).map(|s| s.0))
+    }
+
     pub fn revision(&self) -> u64 {
         self.state.revision
     }

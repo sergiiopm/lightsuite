@@ -37,7 +37,8 @@ pub fn name(path: &Path) -> String {
 #[derive(Debug, Default, Serialize)]
 pub struct Lacks {
     pub fonts: Vec<String>,
-    pub objects: usize,
+    /// Slides with something that is not drawn, and its kinds. `slide` is one that cannot be drawn at all.
+    pub objects: Vec<(u32, Vec<String>)>,
 }
 
 /// Mirrors `Opened` in `backend.ts`.
@@ -337,15 +338,14 @@ impl Store {
         let mut all = Lacks::default();
         for index in 0.. {
             let document = self.get(id)?;
-            // One that cannot be drawn says so in its place.
-            let found = {
+            let (slide, found) = {
                 let session = lock(&document.session);
-                if index >= session.deck().slides()?.len() {
-                    break;
-                }
-                session.deck().lacks(index).unwrap_or_default()
+                let Some(slide) = session.slide_at(index)? else { break };
+                (slide, session.deck().lacks(index).unwrap_or_else(|_| pptx::Lacks { objects: vec!["slide".into()], ..Default::default() }))
             };
-            all.objects += found.objects;
+            if !found.objects.is_empty() {
+                all.objects.push((slide, found.objects));
+            }
             all.fonts.extend(found.fonts);
         }
         all.fonts.sort();

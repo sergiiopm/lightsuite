@@ -27,8 +27,8 @@ pub struct Rendered {
 pub struct Lacks {
     /// Fonts with text that this PC does not have. A similar one is drawn.
     pub fonts: Vec<String>,
-    /// Charts and other objects shown as an empty box.
-    pub objects: usize,
+    /// Kinds of the charts and other objects shown as an empty box, one for each.
+    pub objects: Vec<String>,
 }
 
 /// What a slide gives to its shapes.
@@ -143,7 +143,7 @@ impl Deck {
         shapes(&slide.srcs[0], &mut body);
         let section = format!("<section style=\"width:{}px;height:{}px\">{body}</section>", px(w), px(h));
         let lacks = canvas.lacks();
-        Ok((section, slide.media.take(), Lacks { fonts: lacks.fonts, objects: lacks.objects.len() }))
+        Ok((section, slide.media.take(), Lacks { fonts: lacks.fonts, objects: lacks.objects }))
     }
 }
 

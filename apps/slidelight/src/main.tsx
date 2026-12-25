@@ -21,11 +21,13 @@ import { installKeys } from "~/shell/keys";
 import { installClipboard } from "~/stage/clipboard";
 import "~/stage/commands";
 import { prepare } from "~/stage/drawing";
+import { nameLacks } from "~/print/lacks";
 import { followSpelling } from "~/words/spelling";
 import "~/index.css";
 
 document.documentElement.lang = getLanguage();
 for (const key of ["title", "note"] as const) document.documentElement.style.setProperty(`--say-${key}`, JSON.stringify(t(`script.${key}`)));
+nameLacks();
 followTheme();
 followSpelling();
 void prepare();
