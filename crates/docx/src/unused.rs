@@ -29,6 +29,29 @@ pub fn drop_relationships(package: &Package, old: &Doc, text: &str, rels: &mut R
     Ok(())
 }
 
+/// What a relationship made in this save has to be named for in the text of its story. The
+/// others hang from the document itself.
+const NAMED: &[&str] = &[
+    "image",
+    "hyperlink",
+    "chart",
+    "chartEx",
+    copies::DATA,
+    "diagramLayout",
+    "diagramQuickStyle",
+    "diagramColors",
+    "package",
+    "oleObject",
+];
+
+/// Drops the relationships made in this save for something that was then replaced or given
+/// a part of its own.
+pub fn drop_added(text: &str, rels: &mut RelTable) {
+    let Ok(doc) = Doc::parse(text) else { return };
+    let used = values(&doc);
+    rels.forget(|r| NAMED.contains(&rel_kind(&r.rel_type)) && !used.contains(&r.id));
+}
+
 /// The parts that could be reached from the start of the package and now cannot, once
 /// `written` are the relationships of their stories. Removes them.
 pub fn remove_parts(package: &Package, written: &[RelTable], changes: &mut Changes, types: &mut ContentTypes) -> Result<()> {

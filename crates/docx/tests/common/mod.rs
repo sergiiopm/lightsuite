@@ -67,6 +67,15 @@ pub fn zip(parts: &[(&str, &str)]) -> Vec<u8> {
 }
 
 /// A package around a body, with extra parts given as `(rel type, name, xml)`.
+pub fn zip_files(parts: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in parts {
+        zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
 pub fn package(body: &str, extra: &[(&str, &str, &str)]) -> Vec<u8> {
     let wrap = |rels: String| {
         format!("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{rels}</Relationships>")

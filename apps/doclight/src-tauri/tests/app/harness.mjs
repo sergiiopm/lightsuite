@@ -85,14 +85,14 @@ export async function place(exe) {
   return { data, file: (name) => path.join(folder, name), start, clean };
 }
 
-/** Runs the tests in order over what `start` gives; a test may return another run. */
-export async function run(name, tests, first) {
+/** Runs the tests in order over what `start` gives; a test may return another run. Each one has `time` milliseconds. */
+export async function run(name, tests, first, time = 40_000) {
   let failed = 0;
   let running = first;
   for (const [title, test] of Object.entries(tests)) {
     const begin = Date.now();
     let timer;
-    const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("took too long")), 40_000)));
+    const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("took too long")), time)));
     try {
       running = (await Promise.race([test(running), limit])) ?? running;
       console.log(`ok    ${name}: ${title} (${Date.now() - begin} ms)`);

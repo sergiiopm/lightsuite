@@ -3,6 +3,7 @@ import { backend, type RecentFile } from "@/app/backend";
 import { closeDocument, newDocument, openPaths } from "@/app/files";
 import { t, useLanguage } from "@/app/i18n";
 import { activate, documents, moveDocument, type DocumentView } from "@/app/session";
+import { edition, product } from "@/app/product";
 import { useStore } from "@/app/store";
 import { Icon, IconButton, Menu, MenuItem, MenuLabel, MenuSeparator, Popover } from "@/ui";
 import { Mark } from "@/ui/Mark";
@@ -196,11 +197,13 @@ function WindowButtons() {
 
 export function TitleBar() {
   useLanguage();
+  const name = useStore(product, edition);
   return (
     <header className="title" data-tauri-drag-region>
       <AppMenu />
       <Tabs />
       <div className="title-space" data-tauri-drag-region />
+      {name && <span className="edition" data-tauri-drag-region>{name}</span>}
       <WindowButtons />
     </header>
   );

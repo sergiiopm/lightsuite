@@ -163,6 +163,28 @@ pub fn is_strict(uri: &str) -> bool {
     uri.starts_with(STRICT)
 }
 
+/// The namespaces and relationship types of a text as a package of the other dialect has them.
+pub fn in_dialect(text: &str, strict: bool) -> String {
+    let (from, to) = if strict { (OOXML, STRICT) } else { (STRICT, OOXML) };
+    let mut pieces = text.split(from);
+    let mut out = pieces.next().unwrap_or_default().to_string();
+    for piece in pieces {
+        // Only `area/2006/name` has a twin, which is `area/name`.
+        let area = piece.split('/').next().unwrap_or_default();
+        let tail = &piece[area.len()..];
+        let twin = match (area, strict) {
+            ("drawingml" | "wordprocessingml" | "officeDocument", false) => Some(("/2006", tail)),
+            ("drawingml" | "wordprocessingml" | "officeDocument", true) => tail.strip_prefix("/2006").map(|tail| ("", tail)),
+            _ => None,
+        };
+        match twin {
+            Some((year, tail)) => [to, area, year, tail].iter().for_each(|s| out.push_str(s)),
+            None => [from, piece].iter().for_each(|s| out.push_str(s)),
+        }
+    }
+    out
+}
+
 /// Relationship type without its transitional or strict base, e.g. `image`.
 pub fn rel_kind(rel_type: &str) -> &str {
     rel_type.rsplit('/').next().unwrap_or(rel_type)

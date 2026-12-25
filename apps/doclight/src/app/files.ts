@@ -6,16 +6,17 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { backend, describeError, type DocxContent, type DocxFile, type OpenedFile, type Recovery, type SavedFile, type SaveOptions } from "@/app/backend";
 import { BackendError } from "@/app/backend.error";
 import { withoutSources } from "@/app/content";
+import { prepareFonts } from "@/app/fonts";
 import { holdKeys } from "@/app/hold";
 import { formatDate, t, translate } from "@/app/i18n";
-import { mediaIds, withMedia } from "@/app/media";
+import { mediaIds, partIds, withMedia } from "@/app/media";
 import { ask, askAbout, dismissTag, notify } from "@/app/messages";
+import { samePlace } from "@/app/place";
 import {
   activate, activeDocument, addDocument, allDocuments, contentRevision, documentOf, documents, getDocument, removeDocument, resolveMedia,
   titleOf, updateView, type OpenDocument,
 } from "@/app/session";
 import { SOURCE_MEDIA, insertImage, run, setPart } from "@/editor/core";
-import { getLayout, printPages } from "@/layout";
 import type { MediaInfo } from "@/model/document";
 
 const nameOf = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
@@ -48,14 +49,32 @@ function show(file: OpenedFile, title = file.name ? titleOf(file.name) : untitle
       actions: [{ label: t("files.saveAs"), run: () => void saveAs(target) }],
     });
   }
-  const kept = target.preserved.filter((feature) => feature.kind !== "columns" && feature.count > 0)
+  const kept = target.preserved.filter((feature) => !["columns", "contentControl", "pageBorder"].includes(feature.kind) && feature.count > 0)
     .map((feature) => translate(`files.${feature.kind}`, { count: feature.count }));
-  if (kept.length) {
-    const list = kept.length > 1 ? `${kept.slice(0, -1).join(", ")}${t("files.and")}${kept.at(-1)}` : kept[0];
-    notify({ document: key, tag: "preserved", lasting: true, text: t("files.preserved", { features: list }) });
-  }
+  const controls = target.preserved.find((feature) => feature.kind === "contentControl")?.count ?? 0;
+  const border = target.preserved.some((feature) => feature.kind === "pageBorder");
+  const list = kept.length > 1 ? `${kept.slice(0, -1).join(", ")}${t("files.and")}${kept.at(-1)}` : kept[0];
+  const text = [list && t("files.preserved", { features: list }), controls && t("files.controls", { count: controls }), border && t("files.pageBorder")].filter(Boolean).join(" ");
+  if (text) notify({ document: key, tag: "preserved", lasting: true, text });
   target.editor.view.focus();
   return target;
+}
+
+/** The file of an open document in its place, with the cursor in the text where it was, though something changed before it. */
+function showAgain(target: OpenDocument, file: OpenedFile): OpenDocument {
+  const { scrollTop } = target.element;
+  const { doc, selection } = target.editor.state;
+  const next = show(file, undefined, target.key);
+  next.editor.commands.setTextSelection(samePlace(doc, selection.from, next.editor.state.doc));
+  next.element.scrollTop = scrollTop;
+  return next;
+}
+
+/** With its fonts on the page, so that it is drawn once. */
+async function withFonts(reading: Promise<OpenedFile>): Promise<OpenedFile> {
+  const file = await reading;
+  if (file.format === "docx") await prepareFonts(file);
+  return file;
 }
 
 /** An empty document always ready, so the first letter after Ctrl+N already goes to the new one. */
@@ -90,7 +109,7 @@ export async function newDocument(): Promise<void> {
 export async function openPaths(paths: readonly string[]): Promise<void> {
   for (const path of paths) {
     try {
-      show(await backend.open(path));
+      show(await withFonts(backend.open(path)));
     } catch (error) {
       const already = error instanceof BackendError && error.code === "alreadyOpen" ? byId(error.documentId) : undefined;
       if (already) activate(already.key);
@@ -139,35 +158,30 @@ export async function openContent(title: string, content: DocxContent, source?: 
 
 // ---------------------------------------------------------------- saving
 
-/** Brings the images shown in a document to another package. `moved` has those with another id there. */
+/** Brings what a document shows to another package. `moved` has those with another id there. */
 async function copyMedia(from: OpenDocument, to: DocxFile): Promise<{ moved: Map<string, MediaInfo>; lost: number }> {
   const moved = new Map<string, MediaInfo>();
   let lost = 0;
-  const read = async (url: string) => {
-    const answer = await fetch(url);
-    if (!answer.ok) throw new BackendError("missingImage");
-    return new Uint8Array(await answer.arrayBuffer());
-  };
-  for (const id of mediaIds(from.content())) {
+  const content = from.content();
+  const images = mediaIds(content);
+  for (const id of images) {
+    // Those of a text file are not in a package.
+    if (!id.startsWith(SOURCE_MEDIA)) continue;
     const url = resolveMedia(from, id);
-    if (id.startsWith(SOURCE_MEDIA)) {
-      const bytes = url && await read(url).catch(() => null);
-      const info = bytes && await backend.addMedia(to.id, bytes).catch(() => null);
-      if (info) moved.set(id, info);
-      else lost += 1;
-      continue;
-    }
-    const bytes = url && await read(url).catch(() => null);
-    if (!bytes) {
-      // The file itself came with an image it does not have. It stays as it was.
-      if (to.parts.media[id]) continue;
-      throw new BackendError("missingImage", id);
-    }
-    // The same id can be another image in the file, if something else was inserted or saved meanwhile.
-    const there = to.parts.media[id] && await read(backend.mediaUrl(to.id, id)).catch(() => null);
-    if (there && there.length === bytes.length && there.every((byte, index) => byte === bytes[index])) continue;
-    moved.set(id, await backend.addMedia(to.id, bytes));
+    const answer = url && await fetch(url).catch(() => null);
+    const info = answer && answer.ok ? await backend.addMedia(to.id, new Uint8Array(await answer.arrayBuffer())).catch(() => null) : null;
+    if (info) moved.set(id, info);
+    else lost += 1;
   }
+  const ids = [...partIds(content)].filter((id) => !id.startsWith(SOURCE_MEDIA));
+  const infos = ids.length ? await backend.copyParts(from.id, to.id, ids) : [];
+  ids.forEach((id, index) => {
+    const info = infos[index];
+    // The same id can be something else in the file, if it was saved meanwhile.
+    if (info && (info.id !== id || (images.has(id) && !to.parts.media[id]))) moved.set(id, info);
+    // The file itself can have come with an image it does not have. It stays as it was.
+    if (!info && images.has(id) && !to.parts.media[id]) throw new BackendError("missingImage", id);
+  });
   return { moved, lost };
 }
 
@@ -273,7 +287,8 @@ export async function saveAs(target = activeDocument()): Promise<boolean> {
     }
     return false;
   }
-  // A text document becomes a .docx, with its images inside.
+  // A text document becomes a .docx, with its images inside. What is typed meanwhile goes to it.
+  const release = holdKeys();
   try {
     const { file, lost, adopt } = await packageFrom(target);
     let saved: SavedFile;
@@ -283,12 +298,13 @@ export async function saveAs(target = activeDocument()): Promise<boolean> {
       await backend.close(file.id);
     }
     // Opened again, so the images on the page are those of the package.
-    const next = show(await backend.open(saved.path), undefined, target.key);
-    tellLost(next, lost);
+    tellLost(showAgain(target, await withFonts(backend.open(saved.path))), lost);
     return true;
   } catch (error) {
     notify({ tone: "error", text: t("files.saveFailed", { name: nameOf(path), reason: describeError(error) }) });
     return false;
+  } finally {
+    release(true);
   }
 }
 
@@ -362,18 +378,17 @@ export async function reload(target: OpenDocument): Promise<void> {
     // The file is still different, so the notice stays.
     if (answer !== "reload") return tellOutside(target, "changed");
   }
+  // What is typed from now on goes to the new one, and to the old one if the file cannot be read.
+  const release = holdKeys();
   try {
-    // If the file cannot be read, what is open stays as it was.
-    const file = await backend.reload(target.id);
+    const file = await withFonts(backend.reload(target.id));
     if (getDocument(target.key) !== target) return void backend.close(file.id);
-    const { scrollTop } = target.element;
-    const at = target.editor.state.selection.from;
-    const next = show(file, undefined, target.key);
-    next.editor.commands.setTextSelection(Math.min(at, next.editor.state.doc.content.size));
-    next.element.scrollTop = scrollTop;
+    showAgain(target, file);
   } catch (error) {
     notify({ tone: "error", document: target.key, tag: "external", text: t("files.reloadFailed", { name: title, reason: whyNotOpened(error) }),
       actions: [{ label: t("files.reload"), run: () => void reload(target) }] });
+  } finally {
+    release(true);
   }
 }
 
@@ -471,7 +486,7 @@ async function recover(): Promise<void> {
     }
     for (const item of picked) {
       try {
-        const file = await backend.openRecovery(item.key);
+        const file = await withFonts(backend.openRecovery(item.key));
         const { key } = show(file, recoveredTitle(item));
         if (item.path && !file.path) notify({ document: key, tag: "recovered", lasting: true, text: t("files.recoveredCopy", { name: nameOf(item.path) }) });
       } catch (error) {
@@ -491,46 +506,6 @@ export async function start(): Promise<void> {
   prepareSpare();
   void backend.ready();
   await recover();
-}
-
-// ---------------------------------------------------------------- output
-
-async function withPages<T>(target: OpenDocument, work: () => Promise<T>): Promise<T | undefined> {
-  target.story?.close();
-  const layout = getLayout(target.editor.view)!;
-  const { mode } = target.layout;
-  if (mode === "web") layout.setMode("pages");
-  layout.flush();
-  let result: T | undefined;
-  try {
-    await printPages(target.editor.view, async () => { result = await work(); });
-  } finally {
-    if (mode === "web") layout.setMode("web");
-  }
-  return result;
-}
-
-export async function print(target = activeDocument()): Promise<void> {
-  if (!target) return;
-  try {
-    await withPages(target, () => backend.print());
-  } catch (error) {
-    notify({ tone: "error", text: t("files.printFailed", { reason: describeError(error) }) });
-  }
-}
-
-export async function exportPdf(target = activeDocument()): Promise<void> {
-  if (!target) return;
-  const { path, title } = target.view;
-  const suggested = `${(path ?? title).replace(/\.(docx|docm|dotx|dotm|md|markdown|txt)$/i, "")}.pdf`;
-  const chosen = await backend.pickSave({ suggested, formats: ["pdf"] });
-  if (!chosen) return;
-  try {
-    const saved = await withPages(target, () => backend.exportPdf(chosen));
-    if (saved) notify({ text: t("files.pdfDone", { name: saved.name }), actions: [{ label: t("files.show"), run: () => void backend.showInFolder(saved.path) }] });
-  } catch (error) {
-    notify({ tone: "error", text: t("files.pdfFailed", { reason: describeError(error) }) });
-  }
 }
 
 // ---------------------------------------------------------------- images and links

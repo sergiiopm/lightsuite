@@ -23,6 +23,35 @@ beforeEach(async () => {
 }, 30_000);
 
 describe("find and replace", () => {
+  it("brings out the match that the panel covers", async () => {
+    await f.page.evaluate(async () => {
+      const { h } = window;
+      const { p, doc } = h.content;
+      const wide = "Un texto que llena el ancho de la hoja para que nada quede a un lado del panel. ".repeat(3);
+      await h.open(doc(...Array.from({ length: 40 }, (_, index) => p(`${wide}clave${index}`))));
+      h.caret("clave20");
+    });
+    await press("Control+f");
+    await f.page.locator(".fx-find input:focus").waitFor();
+    // The line of the match goes under the panel, as when one has scrolled before searching.
+    await f.page.evaluate(() => {
+      const { view } = window.h.editor;
+      const panel = document.querySelector(".fx-find")!.getBoundingClientRect();
+      const line = view.coordsAtPos(window.h.posOf("clave22"));
+      document.querySelector(".scroll")!.scrollTop += (line.top + line.bottom) / 2 - (panel.top + panel.bottom) / 2;
+    });
+    await f.page.keyboard.type("clave22");
+    await expect.poll(status).toBe("1 de 1");
+    const gap = () => f.page.evaluate(() => {
+      const { view, state } = window.h.editor;
+      const panel = document.querySelector(".fx-find")!.getBoundingClientRect();
+      const line = view.coordsAtPos(state.selection.head);
+      return Math.max(line.top - panel.bottom, panel.top - line.bottom);
+    });
+    expect((await selected())[1]).toBe("clave22");
+    await expect.poll(gap).toBeGreaterThanOrEqual(0);
+  });
+
   it("counts, moves and closes", async () => {
     await press("Control+f");
     await f.page.locator(".fx-find input:focus").waitFor();

@@ -6,6 +6,7 @@ export {
 export { PartStep, getAt, getParts, partsAfter, partsKey, replaceParts, setAt, setPart, type PartPath } from "./parts";
 export { NO_NUMBERING, attrsToParagraphProps, marksToRunProps, runPropsToMarkJson, runPropsToMarks } from "./props";
 export * from "./units";
+export { mapParts, moveParts, partsOf } from "./media";
 
 export {
   BUILT_IN_STYLES, createListLevels, createParts, createStyleSheet, type ListKind,
@@ -15,6 +16,8 @@ export { BASE_CSS, documentCss } from "./styles/css";
 export { colorCss, inkCss, paperCss } from "./styles/colors";
 export { borderCss, paragraphCss, runCss } from "./styles/declarations";
 export { clearFontMetrics, fontRatio } from "./styles/fonts";
+export { declareFonts, loadFonts, type FontSource } from "./styles/font-faces";
+export { usedFonts, type FontUse } from "./styles/used-fonts";
 export { formatNumber, labelText } from "./numbering/format";
 export { ListCounter, type ListItem } from "./numbering/counter";
 export { partsForSaving } from "./plugins/references";
@@ -44,11 +47,11 @@ export {
 } from "./plugins/find";
 export * from "./queries";
 export { redo, undo } from "@tiptap/pm/history";
-export { doclightKeymap } from "./plugins/keymap";
+export { doclightKeymap, selectAll } from "./plugins/keymap";
 export { AUTO_CORRECT, type AutoCorrect, type AutoCorrectOption } from "./plugins/autocorrect";
 
 export {
-  insertBlocks, looksLikeMarkdown, pasteHtml, pasteText, serializeSlice, type ClipboardOptions, type PasteMode,
+  insertBlocks, looksLikeMarkdown, pasteHtml, pasteCopied, pasteText, serializeSlice, writeCopied, type ClipboardOptions, type PasteMode,
 } from "./clipboard/plugin";
 export { PartsBuilder, SOURCE_MEDIA, type Converted } from "./convert/builder";
 export { htmlToBlocks, type HtmlImportOptions } from "./convert/html-import";

@@ -2,6 +2,7 @@
 import { backend, describeError } from "@/app/backend";
 import { BackendError } from "@/app/backend.error";
 import { openContent, packageFrom } from "@/app/files";
+import { confirmFonts } from "@/app/fonts";
 import { t } from "@/app/i18n";
 import { ask } from "@/app/messages";
 import { documentOf, resolveMedia, type OpenDocument } from "@/app/session";
@@ -55,6 +56,7 @@ export const host: FeatureHost = {
   country: () => country,
   addMedia: async (editor, file) => backend.addMedia(documentFor(editor).id, new Uint8Array(await file.arrayBuffer())),
   mediaUrl: (editor, mediaId) => resolveMedia(documentFor(editor), mediaId),
+  confirmPages: (editor) => confirmFonts(documentFor(editor)),
   async openDocument({ title, body, parts }, source) {
     (await openContent(title, { body, parts }, source && documentFor(source))).editor.view.focus();
   },

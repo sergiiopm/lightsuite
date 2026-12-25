@@ -10,10 +10,12 @@ import type { DocumentParts, NodeJson } from "@/model/document";
 import { clipboardPlugin, type ClipboardOptions } from "./clipboard/plugin";
 import { lockTest } from "./commands/locks";
 import { getParts, partsPlugin } from "./parts";
+import { clicksPlugin } from "./plugins/clicks";
 import { autoCorrectPlugin, type AutoCorrectOption } from "./plugins/autocorrect";
 import { doclightKeymap } from "./plugins/keymap";
 import { findPlugin } from "./plugins/find";
 import { referencesPlugin } from "./plugins/references";
+import { sectionsPlugin } from "./plugins/sections";
 import { structurePlugin } from "./plugins/structure";
 import { stylesheetPlugin } from "./plugins/stylesheet";
 import { TabView, tabsPlugin } from "./plugins/tabs";
@@ -132,7 +134,7 @@ function nestedPlugins(outer: EditorView, options: DoclightOptions): Plugin[] {
     return true;
   };
   return [
-    partsPlugin(getParts(outer.state)), structurePlugin(), clipboardPlugin(options), autoCorrectPlugin(options.autoCorrect),
+    partsPlugin(getParts(outer.state)), structurePlugin(), clipboardPlugin({ ...options, inStory: true }), autoCorrectPlugin(options.autoCorrect),
     keymap({ ...keys, "Mod-z": outside(undo), "Mod-y": outside(redo), "Mod-Shift-z": outside(redo) }), paragraphMarkPlugin(), wordSelectionPlugin(), controlsPlugin(), pairsPlugin(),
   ];
 }
@@ -141,7 +143,7 @@ function nestedPlugins(outer: EditorView, options: DoclightOptions): Plugin[] {
 export function createStatePlugins(parts: DocumentParts): Plugin[] {
   return [
     partsPlugin(parts), referencesPlugin(), structurePlugin(), findPlugin(), history({ newGroupDelay: 500 }), tableEditing(),
-    paragraphMarkPlugin(), controlsPlugin(), pairsPlugin(),
+    paragraphMarkPlugin(), controlsPlugin(), pairsPlugin(), sectionsPlugin(),
   ];
 }
 
@@ -162,6 +164,7 @@ export function createDoclightExtensions(options: DoclightOptions) {
         keymap({ ...doclightKeymap, ...linkShortcut(options), ...options.shortcuts }),
         homeKey(),
         wordSelectionPlugin(),
+        clicksPlugin(options.inStory),
         columnWidthPlugin(),
         columnResizing({ View: null, handleWidth: 5, cellMinWidth: 20 }),
         tabsPlugin(),

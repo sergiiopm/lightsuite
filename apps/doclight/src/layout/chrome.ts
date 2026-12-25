@@ -2,6 +2,7 @@
 import type { TableBox } from "./boxes";
 import { endnotesOf } from "./endnotes";
 import type { StoryKind } from "./geometry";
+import type { NumberedLine } from "./page-marks";
 import type { PageLayout } from "./paginate";
 import type { NoteKind } from "./types";
 
@@ -14,6 +15,14 @@ export interface ChromeSource {
   noteSeparator(): number;
   tableElement(box: TableBox): HTMLTableElement | null;
   revision(): number;
+  /** Border of a page, or null. */
+  border(page: PageLayout): HTMLElement | null;
+  /** Changes with the numbers of the lines of a page, or with their places. */
+  linesKey(index: number): string;
+  /** Numbers of the lines of a page, in the pixels of the page. */
+  lineNumbers(index: number): NumberedLine[];
+  /** Style of those numbers. */
+  numberClass(): string;
   /** Classes the document stylesheet hangs from. */
   rootClass(): string;
   onStory(page: number, kind: StoryKind, event: MouseEvent): void;
@@ -103,7 +112,7 @@ export class Chrome {
     for (let index = from; index <= to && index < pages.length; index += 1) {
       const page = pages[index];
       const top = this.source.pageTop(index);
-      const key = `${this.source.revision()}|${top}|${pages.length}|${page.number}|${page.x}`;
+      const key = `${this.source.revision()}|${top}|${pages.length}|${page.number}|${page.x}|${this.source.linesKey(index)}`;
       const known = this.shown.get(index);
       if (known && known.key === key && known.page.dataset.start === startKey(page, pages[index + 1])) continue;
       if (known && busy(index)) continue;
@@ -143,6 +152,8 @@ export class Chrome {
     const root = div("dl-page", page.x, 0, geometry.width, geometry.height);
     root.dataset.page = String(index + 1);
     if (page.blank) return root;
+    const border = this.source.border(page);
+    if (border) root.append(border);
     for (const kind of ["header", "footer"] as const) {
       const story = this.source.story(page, kind);
       const zoneTop = kind === "header" ? 0 : Math.min(page.bodyBottom, geometry.height - geometry.footerBottom - 18);
@@ -159,6 +170,7 @@ export class Chrome {
       element.dataset.story = story.id;
       root.append(element);
     }
+    this.lines(index, root);
     this.notes(page, index, root);
     for (const region of page.regions) {
       if (!region.columns.separator || region.columns.count < 2) continue;
@@ -196,6 +208,21 @@ export class Chrome {
       this.edge(root, table, brk.row!, x, brk.oldBottom, table.getBoundingClientRect().width / scale);
     }
     return root;
+  }
+
+  private lines(index: number, root: HTMLElement): void {
+    const numbers = this.source.lineNumbers(index);
+    if (!numbers.length) return;
+    const list = div(`${this.source.rootClass()} dl-line-numbers`, 0, 0);
+    for (const { text, right, y } of numbers) {
+      const line = div("dl-line-number", right, y);
+      const label = document.createElement("span");
+      label.className = this.source.numberClass();
+      label.textContent = text;
+      line.append(label);
+      list.append(line);
+    }
+    root.append(list);
   }
 
   private edge(root: HTMLElement, table: HTMLTableElement, row: number, x: number, y: number, width: number): void {

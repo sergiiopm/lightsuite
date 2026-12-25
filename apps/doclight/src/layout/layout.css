@@ -23,6 +23,12 @@
 .dl-table-repeat{position:absolute!important;overflow:hidden}
 .dl-table-repeat>table{margin:0!important;left:0!important;clip-path:none!important}
 .dl-edge{position:absolute;height:0}
+.dl-page-border{position:absolute;box-sizing:border-box}
+.dl-line-numbers{position:absolute;padding:0!important;margin:0!important;min-height:0!important;width:0!important;transform:none!important}
+/* The empty box makes the bottom of the line the baseline, and the line has no width, so the number ends at `left`. */
+.dl-line-number{position:absolute;width:0;height:40px;margin-top:-40px;line-height:0;white-space:nowrap;direction:rtl}
+.dl-line-number::before{content:"";display:inline-block;height:40px}
+.dl-line-number>span{unicode-bidi:isolate;direction:ltr}
 .dl-column-rule{position:absolute;width:0;border-left:.75px solid var(--dl-auto-color,#000)}
 
 .ProseMirror .dl-page-break.dl-break-mid,.ProseMirror .dl-column-break.dl-break-mid{display:block;height:0;overflow:hidden;line-height:0}
@@ -61,9 +67,10 @@
 .ProseMirror .dl-note-ref[data-note]::before{content:attr(data-note)}
 /* A line of images alone has no room below for the descenders of letters, only the extra of "multiple" spacing. */
 .dl-doc p.dl-picture .dl-image-box{vertical-align:bottom;margin-bottom:calc(max(0,var(--dl-lm) - 1)*var(--dl-fr)*1em)}
-/* Frames and drop caps: in the flow without height, drawn where they belong. */
-.ProseMirror p.dl-frame{height:0!important;margin-top:0!important;margin-bottom:0!important;width:var(--dl-fw,fit-content);float:none!important;padding-right:0!important;right:auto!important;position:relative!important;left:var(--dl-ax,0);top:var(--dl-ay,0);z-index:1}
-.ProseMirror:not(.dl-natural) p.dl-frame.dl-brk{margin-top:var(--dl-gap)!important}
+/* Frames and drop caps take no room and are drawn where they belong. Out of the flow, the paragraphs around them share their space as if there were nothing between. */
+.ProseMirror p.dl-frame{height:0!important;margin:var(--dl-ay,0) 0 0 var(--dl-ax,0)!important;width:var(--dl-fw,fit-content);float:none!important;padding-right:0!important;position:absolute!important;inset:auto!important;z-index:1}
+/* The first of a page pushes what follows to the next one. */
+.ProseMirror:not(.dl-natural) p.dl-frame.dl-brk{margin:var(--dl-gap) 0 0!important;position:relative!important;left:var(--dl-ax,0)!important;top:var(--dl-ay,0)!important}
 /* What a border grew to reach whole pixels; see `tableCss`. */
 .dl-doc .dl-table>tbody>tr>td::after{content:"";display:block;height:max(0px,-1*var(--dl-snap,0px));margin-top:min(0px,-1*var(--dl-snap,0px))}
 .dl-exclusion{pointer-events:none;user-select:none}
@@ -73,7 +80,7 @@
 /* Continuous view */
 .dl-stage.dl-web>.ProseMirror{position:relative;min-height:0!important}
 .dl-stage.dl-web>.ProseMirror .dl-anchored{position:relative!important;left:0!important;top:0!important}
-.dl-stage.dl-web>.ProseMirror p.dl-frame{height:auto!important;float:left}
+.dl-stage.dl-web>.ProseMirror p.dl-frame{height:auto!important;margin:0!important;float:left!important;position:relative!important}
 .dl-stage.dl-web>.dl-layer{display:none}
 
 @media print{
@@ -83,7 +90,8 @@
   .dl-printing,.dl-printing>body{margin:0!important;padding:0!important;height:auto!important;overflow:visible!important;background:#fff!important}
 }
 @media screen{.dl-print-root{position:absolute;left:-100000px;top:0;visibility:hidden}}
-.dl-print-page{position:relative;overflow:hidden;break-after:page;break-inside:avoid;contain:layout paint;background:#fff}
+/* With the size contained, nothing inside can ask for another page. */
+.dl-print-page{position:relative;overflow:hidden;break-after:page;break-inside:avoid;contain:size layout paint;background:#fff}
 .dl-print-page:last-child{break-after:auto}
 .dl-print-page>*{position:absolute;text-rendering:geometricPrecision}
 .dl-print-text.ProseMirror{isolation:isolate;box-sizing:border-box;display:flow-root}

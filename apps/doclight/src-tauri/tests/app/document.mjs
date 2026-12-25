@@ -10,10 +10,10 @@ import { place, run, tauri, until } from "./harness.mjs";
 export const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, `target/${process.argv.includes("--debug") ? "debug" : "release"}/doclight.exe`);
 const VIEW = ".scroll:not(.is-hidden)";
 
-/** The app in Spanish, whatever the language of Windows. */
-export async function open(files) {
+/** The app in Spanish, whatever the language of Windows. `env` adds to its environment. */
+export async function open(files, env) {
   const at = await place(exe);
-  const app = await at.start(files?.(at) ?? []);
+  const app = await at.start(files?.(at) ?? [], env);
   const { page, ask } = app;
   page.setDefaultTimeout(8000);
   await page.waitForSelector(`${VIEW} .dl-sheet`, { timeout: 30_000 });
@@ -133,6 +133,39 @@ export async function readDocx(file) {
       });
     },
   };
+}
+
+/** A file with its parts as they are, not compressed. */
+export function zip(parts) {
+  const files = [];
+  const list = [];
+  let at = 0;
+  for (const [name, content] of Object.entries(parts)) {
+    const data = Buffer.from(content);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt32LE(crc32(data), 14);
+    head.writeUInt32LE(data.length, 18);
+    head.writeUInt32LE(data.length, 22);
+    head.writeUInt16LE(name.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50);
+    entry.writeUInt16LE(20, 4);
+    head.copy(entry, 6, 4, 28);
+    entry.writeUInt32LE(at, 42);
+    files.push(head, Buffer.from(name), data);
+    list.push(entry, Buffer.from(name));
+    at += 30 + name.length + data.length;
+  }
+  const names = Buffer.concat(list);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(Object.keys(parts).length, 8);
+  end.writeUInt16LE(Object.keys(parts).length, 10);
+  end.writeUInt32LE(names.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...files, names, end]);
 }
 
 /** A picture of one color, to tell one image from another. */

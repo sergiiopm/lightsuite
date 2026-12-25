@@ -116,6 +116,8 @@ async function output() {
   const failed = await run("window", {
     async "exports a PDF"(t) {
       await t.command("PDF");
+      // It has a chart, which is not drawn.
+      await t.page.getByRole("button", { name: /^(Crear el PDF igualmente|Create the PDF anyway)$/ }).click();
       await t.answer(at.file("out.pdf"));
       await until(() => stat(at.file("out.pdf")).then(({ size }) => size > 10_000, () => false), "no PDF");
       const pdf = (await readFile(at.file("out.pdf"))).toString("latin1");
@@ -127,7 +129,8 @@ async function output() {
     async "opens the print dialog"(t) {
       const address = `http://127.0.0.1:${t.port}/json`;
       const dialog = async () => (await (await fetch(address)).json()).find(({ url }) => url.startsWith("edge://print"));
-      void t.page.keyboard.press("Control+p").catch(() => {});
+      await t.page.keyboard.press("Control+p");
+      void t.page.getByRole("button", { name: /^(Imprimir igualmente|Print anyway)$/ }).click().catch(() => {});
       await until(dialog, "no dialog");
       // The page must stay as `@media print` needs it until the dialog closes.
       const free = t.page.evaluate(() => true);

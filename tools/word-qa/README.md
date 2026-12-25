@@ -120,7 +120,8 @@ saves it and Word compares. Name files first, then edits or groups:
 | tracking | seven edits with changes tracked, then accept and reject all |
 | features | what the dialogs write: table of contents, captions, references, page setup, borders, lists, styles, crop, mail merge |
 | paste | Word's clipboard HTML and RTF of 16 corpus files into file 05, as "merge" and as "source" |
-| app | eleven edits in the real Windows app, see The real app |
+| app, app-more | edits in the real Windows app, see The real app |
+| app-paste, app-copy | in the real app, what Word copies, and Ctrl+C and Ctrl+V |
 
 What each may change is written in `EDITS`, in `wordqa/editor.py`:
 
@@ -160,7 +161,19 @@ reads Word's version as the same LaTeX. `.work/equations` has the PDF.
 `editor <files> --edits app` starts `doclight.exe` on a desktop nobody sees, through the
 harness of `apps/doclight/src-tauri/tests/app`, and works with mouse and keyboard: it opens
 the file, edits, saves with Ctrl+S and closes the tab. Word then judges the file the app wrote.
-Three apps run at once, each with its own data folder. Build them first, in `apps/doclight`:
+Three apps run at once, each with its own data folder, or as many as `QA_JOBS` says.
+`DOCLIGHT_EXE` names another exe, for example the candidate to be handed over.
+
+- `app-more` updates fields with F9, exports the PDF and compares it with Word's by letters and
+  as an image, types in the row or column just added, and types next to a comment card at two widths.
+  It also prints up to the dialog of Windows, merges and splits cells, settles tracked joins against Word,
+  and clicks beside the text to see where the typing goes. The words of the questions of the app are in `edits.json`.
+- `app-paste` hands the page what Word copies, without any clipboard.
+- `app-copy` uses real Ctrl+C and Ctrl+V on a private clipboard, never the user's, for some blocks and for
+  the whole document, to an empty file, twice, and to the end of file 51. Apps
+  running at the same time share it, so set `QA_JOBS=1`. Windows file dialogs do not open there.
+
+Build it first, in `apps/doclight`:
 
 ```powershell
 npx tauri build --debug --no-bundle

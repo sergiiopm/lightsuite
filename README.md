@@ -4,7 +4,7 @@ Light, fast, local office apps for Windows. No accounts, no cloud, no waiting.
 
 | App | For | Status |
 |---|---|---|
-| <img src="packages/brand/marks/doclight.svg" width="20" alt=""> [Doclight](apps/doclight) | Documents: `.docx`, `.md`, `.txt` | 1.0 in pre-beta, not ready for real work |
+| <img src="packages/brand/marks/doclight.svg" width="20" alt=""> [Doclight](apps/doclight) | Documents: `.docx`, `.md`, `.txt` | 1.0 in beta, work on copies |
 | <img src="packages/brand/marks/sheetlight.svg" width="20" alt=""> [Sheetlight](apps/sheetlight) | Spreadsheets: `.xlsx`, `.csv` | 1.0 |
 | <img src="packages/brand/marks/slidelight.svg" width="20" alt=""> Slidelight | Presentations | Planned |
 
@@ -16,10 +16,21 @@ Each app installs and starts on its own. They share design and file code.
 
 ## Doclight today
 
-Doclight is **pre-beta**. The app now uses the new engine, which keeps images,
-headers and comments when it saves a Word file. It is tested in a browser with
-sample documents, and it has not been tested yet as a Windows app. Work on
-copies of your files.
+Doclight 1.0 is in **beta**, and there is no download of it yet. Its new engine
+keeps images, headers and comments when it saves a Word file. Work on copies of
+your files.
+
+- **Tested in the real Windows app**, by automatic tests: opening, editing and
+  saving, tracked changes, mail merge, the clipboard, PDF, the print dialog,
+  several documents at once, opening Doclight a second time, and recovery after
+  a crash
+- **Compared with Microsoft Word**: the pages of a set of 51 documents, and the
+  files that Doclight saves. The last full comparison of those files was with
+  the second beta, and this is the third
+- **Not drawn yet**: charts, SmartArt, embedded objects and other drawings.
+  They stay in the file, and Doclight warns before it prints or makes a PDF
+- **Not tested**: installing, updating and uninstalling, "Open with", printing
+  on paper, network and cloud folders, a full disk, and screen readers
 
 What it is made of:
 
@@ -32,7 +43,7 @@ What it is made of:
 - **`apps/doclight/src/shell`** and **`src/features`** are the interface and its
   dialogs
 - **`apps/doclight/src/layout`** breaks text into real pages
-- **`tools/word-qa`** compares the results with Microsoft Word on 46 test files
+- **`tools/word-qa`** compares the results with Microsoft Word on 51 test files
 
 See the [plan](docs/doclight/PLAN.md), the
 [architecture](docs/doclight/ARCHITECTURE.md) and the

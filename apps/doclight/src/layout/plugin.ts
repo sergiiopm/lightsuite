@@ -106,8 +106,43 @@ export function pagination(config: PaginationConfig = {}): Plugin<LayoutPluginSt
 /** The layout of a view that has the pagination plugin. */
 export const getLayout = (view: EditorView): LayoutEngine | null => engines.get(view) ?? null;
 
-/** Prints the pages exactly as they are on screen. Resolves when the dialog closes. */
-export async function printPages(view: EditorView, print: () => void | Promise<void> = () => window.print()): Promise<void> {
+/** Without news of any picture in this time, the pages go without those that are left. */
+const PICTURES_LIMIT = 15_000;
+
+/** Brings the pictures of the copy, also those that the screen has not needed yet. Resolves with how many cannot be drawn. */
+async function loadPictures(images: HTMLImageElement[], limit: number): Promise<number> {
+  const waiting = new Set<HTMLImageElement>();
+  const drawn = (image: HTMLImageElement) => image.complete && image.naturalWidth > 0;
+  await new Promise<void>((resolve) => {
+    let timer = 0;
+    const next = () => {
+      clearTimeout(timer);
+      if (waiting.size) timer = window.setTimeout(resolve, limit);
+      else resolve();
+    };
+    for (const image of images) {
+      if (image.hasAttribute("src") && !image.complete) waiting.add(image);
+      const done = () => {
+        if (waiting.delete(image)) next();
+      };
+      image.addEventListener("load", done, { once: true });
+      image.addEventListener("error", done, { once: true });
+      // The view gives every picture `lazy`, and the copy is far from the window.
+      image.loading = "eager";
+      image.decoding = "sync";
+    }
+    next();
+  });
+  return images.filter((image) => !drawn(image)).length;
+}
+
+/**
+ * Prints the pages exactly as they are on screen. Resolves when the dialog closes, with how many pictures are missing
+ * in them.
+ */
+export async function printPages(
+  view: EditorView, print: () => void | Promise<void> = () => window.print(), limit = PICTURES_LIMIT,
+): Promise<number> {
   const layout = getLayout(view);
   if (!layout) throw new Error("The view has no pagination");
   const root = layout.buildPrint();
@@ -115,8 +150,9 @@ export async function printPages(view: EditorView, print: () => void | Promise<v
   document.body.append(root);
   html.classList.add("dl-printing");
   try {
-    await Promise.all([...root.querySelectorAll("img")].map((image) => image.decode().catch(() => undefined)));
+    const missing = await loadPictures([...root.querySelectorAll<HTMLImageElement>("img:not(.ProseMirror-separator)")], limit);
     await print();
+    return missing;
   } finally {
     html.classList.remove("dl-printing");
     root.remove();

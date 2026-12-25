@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t, useLanguage } from "@/app/i18n";
 import { activeDocument, documents, onRefresh, useQuiet, type OpenDocument } from "@/app/session";
 import { useStore } from "@/app/store";
+import { keepFocus } from "@/ui";
 import { getOutline, type OutlineItem } from "@/editor/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 
@@ -94,7 +95,7 @@ export function Outline() {
 
   const top = Math.min(...items.map(({ level }) => level));
   return (
-    <nav className="outline" ref={list} aria-label={t("shell.outline")}>
+    <nav className="outline" ref={list} onMouseDown={keepFocus} aria-label={t("shell.outline")}>
       {items.length === 0 && <p>{t("shell.outlineEmpty")}</p>}
       {items.map(({ level, text, label }, index) => (
         <button key={index} type="button" aria-current={index === current ? "location" : undefined} style={{ paddingLeft: 18 + Math.min(4, level - top) * 14 }}

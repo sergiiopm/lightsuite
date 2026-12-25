@@ -279,7 +279,7 @@ def edge(border) -> list:
     return [border.LineStyle, border.LineWidth, border.Color] if border.LineStyle else [0, 0, 0]
 
 
-def examine(word: Word, path: str, style: str | int | None = None, update: bool = False, detail: bool = False) -> dict:
+def examine(word: Word, path: str, style: str | int | None = None, update: bool = False, detail: bool = False, text: str | None = None) -> dict:
     """What the dialogs of the app set, asked to the running Word. See features.py."""
     with Markup(word, path) as doc:
         result: dict = {"fields": [], "contents": [], "style": None, "paragraphs": [], "table": None}
@@ -317,7 +317,13 @@ def examine(word: Word, path: str, style: str | int | None = None, update: bool 
             except pywintypes.com_error:
                 pass  # there is no such style
         if detail:
-            for paragraph in doc.Paragraphs:
+            paragraphs = doc.Paragraphs
+            if text and paragraphs.Count > 800:  # one by one would take many minutes
+                paragraphs, seen = [], doc.Content
+                while len(paragraphs) < 2000 and seen.Find.Execute(text[:60]):
+                    paragraphs.append(seen.Paragraphs(1))
+                    seen.SetRange(seen.Paragraphs(1).Range.End, doc.Content.End)
+            for paragraph in paragraphs:
                 result["paragraphs"].append({
                     "text": (paragraph.Range.Text or "")[:60], "style": str(paragraph.Style),
                     "borders": [edge(paragraph.Borders(-1)), edge(paragraph.Borders(-3))],

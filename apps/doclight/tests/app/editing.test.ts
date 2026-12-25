@@ -81,7 +81,8 @@ it.concurrent("inserts a table of the size chosen and changes the bar", async ({
   await app.tool("Fila debajo").click();
   expect(await app.text().locator("tr").count()).toBe(3);
   await page.keyboard.type("celda");
-  expect(await app.text().locator("td").first().textContent()).toBe("celda");
+  // The bar puts the cursor in the row it adds.
+  expect(await app.text().locator("tr").nth(1).locator("td").first().textContent()).toBe("celda");
   await app.tool("Eliminar").click();
   await app.menu().getByText("Eliminar tabla").click();
   expect(await app.text().locator("table").count()).toBe(0);
@@ -481,6 +482,29 @@ it.concurrent("corrects a word from the menu, keeps its format and adds words to
   expect(errors).toEqual([]);
 });
 
+it.concurrent("the paste of the menu brings what only this app writes in the clipboard", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["30-comments-threads-en.docx"]);
+  const marks = () => page.locator(".scroll:not(.is-hidden) [data-comment]").count();
+  // The page gets a clipboard of its own, with the two formats that a browser gives to a menu.
+  await app.text().locator("p").first().click();
+  await page.keyboard.press("Control+a");
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    document.querySelector(".scroll:not(.is-hidden) .dl-stage > .ProseMirror")!.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+    const items = [new ClipboardItem(Object.fromEntries(["text/html", "text/plain"].map((type) => [type, new Blob([data.getData(type)], { type })])))];
+    Object.defineProperty(navigator, "clipboard", { value: { read: async () => items } });
+  });
+  const source = await marks();
+  expect(source).toBeGreaterThan(0);
+  await page.keyboard.press("Control+n");
+  await expect.poll(() => app.tabs().then((all) => all.length)).toBe(2);
+  expect(await marks()).toBe(0);
+  await app.text().locator("p").first().click({ button: "right" });
+  await app.menu().getByRole("menuitem", { name: "Pegar", exact: false }).first().click();
+  await expect.poll(marks).toBe(source);
+  expect(errors).toEqual([]);
+});
+
 it.concurrent("suggestions that arrive late move nothing in the menu, also at the edges of the window", async ({ expect }) => {
   const { page, app, errors } = await openApp(session);
   // Answers when the test says.
@@ -507,6 +531,28 @@ it.concurrent("suggestions that arrive late move nothing in the menu, also at th
     await app.menu().locator(".suggestion").first().click();
     await expect.poll(() => app.text().textContent()).toContain("árbol");
   }
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("the line of the cursor stays in sight when something opens under the page", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["52-long-report-es.docx"], { viewport: { width: 1000, height: 700 } });
+  await app.text().locator("p").nth(30).click();
+  /** How much of the page is left under the line, in pixels. */
+  const room = () => page.evaluate(() => {
+    const line = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    return document.querySelector(".canvas-documents")!.getBoundingClientRect().bottom - line.bottom;
+  });
+  await page.evaluate(() => {
+    const line = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    const scroller = document.querySelector(".scroll:not(.is-hidden)")!;
+    scroller.scrollTop -= document.querySelector(".canvas-documents")!.getBoundingClientRect().bottom - line.bottom - 12;
+  });
+  await expect.poll(room).toBeLessThan(20);
+  await page.evaluate(() => { for (let id = 1; id < 6; id += 1) window.doclight!.changeOnDisk({ id: `browser-${id}`, kind: "changed" }); });
+  await page.locator(".notice", { hasText: "Volver a cargar" }).waitFor();
+  await expect.poll(room).toBeGreaterThan(8);
+  await page.waitForTimeout(200);
+  expect(await room()).toBeGreaterThan(8);
   expect(errors).toEqual([]);
 });
 

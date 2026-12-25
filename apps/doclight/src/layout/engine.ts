@@ -2,6 +2,7 @@
 import type { Node as PmNode, Schema } from "@tiptap/pm/model";
 import type { EditorState, PluginKey, Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { charStyleClass } from "@/editor/core/styles/classes";
 import type { DocumentParts, NodeJson, Section, Settings } from "@/model/document";
 import { MIN_STRIP, columnArea, exclusionElement, exclusionFor, objectArea, type Exclusion } from "./anchors";
 import { moveBox, type Box, type TableBox } from "./boxes";
@@ -17,10 +18,11 @@ import { endnotesOf, placeEndnotes } from "./endnotes";
 import { beneathText, endnotesBySection, numberNotes, type NoteRef } from "./note-numbers";
 import { floatingOf, wrapOutline, wrapSide } from "./floating";
 import { flowDecorations, outlineSpan, slotsAround, type FlowStyle } from "./flow";
-import { firstBaseline, flowBottom, flowTop } from "./frames";
+import { firstBaseline, flowBottom, flowTop, textBaselines } from "./frames";
+import { borderElement, countLines, marksOf, type LineCount, type NumberedLine } from "./page-marks";
 import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout, type PlacedBox } from "./paginate";
 import { buildPrint } from "./print";
-import { measureSpace, spaceCss, tableCss } from "./spaces";
+import { clearSpaces, measureSpace, spaceCss, tableCss } from "./spaces";
 import { Stories, type StoryContext } from "./stories";
 import type { LayoutInfo, LayoutMeta, LayoutPluginState, NoteKind, PageInfo, PaginationOptions, StoryEditRequest, ViewMode } from "./types";
 
@@ -43,7 +45,7 @@ type DescElement = HTMLElement & { pmViewDesc?: { node?: PmNode } };
 /** Tracking changes or the language have no effect on pages. */
 const sameSettings = (a: Settings, b: Settings) => a === b ||
   (a.evenAndOddHeaders === b.evenAndOddHeaders && a.defaultTabStop === b.defaultTabStop && a.compatibilityMode === b.compatibilityMode &&
-    a.endnotes?.position === b.endnotes?.position);
+    a.endnotes?.position === b.endnotes?.position && a.bordersSkipHeader === b.bordersSkipHeader && a.bordersSkipFooter === b.bordersSkipFooter);
 
 export class LayoutEngine {
   private boxes: Box[] = [];
@@ -146,6 +148,10 @@ export class LayoutEngine {
       noteSeparator: () => this.stories.noteSeparator(),
       tableElement: (box) => this.elementOf(box) as HTMLTableElement | null,
       revision: () => this.revision,
+      border: (page) => this.borderFor(page),
+      linesKey: (index) => this.linesKey(index),
+      lineNumbers: (index) => this.lineNumbers(index),
+      numberClass: () => this.numberClass(),
       rootClass: () => this.rootClass(),
       onStory: (page, kind, event) => this.openStory(page, kind, event),
       onNote: (page, kind, id, event) => this.options.onNoteClick?.({ kind, id, page: page + 1, event }),
@@ -272,7 +278,11 @@ export class LayoutEngine {
     this.view.dom.classList.add("dl-far");
   }
 
-  private readonly onFonts = () => this.invalidate();
+  private readonly onFonts = () => {
+    clearSpaces();
+    this.renderSpaces();
+    this.invalidate();
+  };
   private readonly onCompositionEnd = () => {
     // Spacers inside the paragraph were left alone while the input method was at work.
     this.invalidateAt(this.view.state.selection.head);
@@ -578,6 +588,62 @@ export class LayoutEngine {
       pages: String(this.pages.length),
     });
     return { element, height: entry.height, id };
+  }
+
+  // ---------------------------------------------------------------- page borders and line numbers
+
+  private borderFor(page: PageLayout): HTMLElement | null {
+    const { borders } = marksOf(this.sections[page.section]);
+    const first = page.start.sectionPage === 1;
+    if (!borders || (borders.display === "firstPage" && !first) || (borders.display === "notFirstPage" && first)) return null;
+    const { geometry, bodyTop, bodyBottom } = page;
+    const { settings } = this.parts;
+    const around = (kind: StoryKind) => {
+      const id = resolveStory(this.sections, page.section, kind, page.variant);
+      return Boolean(id && this.parts.stories[id]);
+    };
+    return borderElement(borders, geometry, {
+      left: geometry.left, right: geometry.left + geometry.contentWidth,
+      top: !settings.bordersSkipHeader && around("header") ? geometry.headerTop : bodyTop,
+      bottom: !settings.bordersSkipFooter && around("footer") ? geometry.height - geometry.footerBottom : bodyBottom,
+    });
+  }
+
+  /** The count at the start of each page, worked out when it is needed and until the pages change. */
+  private lineCounts: LineCount[] | null = null;
+
+  private linesFrom(index: number): LineCount | null {
+    if (!this.sections.some((section) => marksOf(section).numbers)) return null;
+    const counts = (this.lineCounts ??= [{ count: 0, numbered: false }]);
+    for (let page = counts.length; page <= index; page += 1) {
+      counts.push(countLines(this.pages[page - 1], this.pages[page], this.sections, counts[page - 1]).end);
+    }
+    return counts[index];
+  }
+
+  private linesKey(index: number): string {
+    const from = this.linesFrom(index);
+    if (!from) return "";
+    const { placed } = this.pages[index];
+    return `${from.count}${from.numbered}${placed.map(({ box, x, y }) =>
+      `,${Math.round(x)}:${Math.round(y * 4)}:${Math.round(box.h * 4)}:${box.kind === "text" ? box.lines().length : ""}${box.node.attrs.rawPPr ?? ""}`).join("")}`;
+  }
+
+  private lineNumbers(index: number): NumberedLine[] {
+    const from = this.linesFrom(index);
+    if (!from) return [];
+    const top = this.tops[index];
+    const { height } = this.pages[index].geometry;
+    return countLines(this.pages[index], this.pages[index + 1], this.sections, from, (box) => {
+      const element = this.elementOf(box);
+      return element ? textBaselines(element).map((y) => this.toStage(y) - top).filter((y) => y > 0 && y < height) : [];
+    }).lines;
+  }
+
+  /** Word has a character style for them, that is in the file once somebody uses it. */
+  private numberClass(): string {
+    const style = Object.values(this.parts.styles.styles).find(({ name, type }) => type === "character" && name.toLowerCase() === "line number");
+    return style ? charStyleClass(style.id) : "";
   }
 
   /** Images and shapes, drawn by the editor's own views. */
@@ -1183,6 +1249,7 @@ export class LayoutEngine {
     const ending = this.endnotes.at(-1) ?? [];
     if (ending.length && boxes.length === this.total) placeEndnotes(pages, ending, env.endnote, env.noteSeparator, boxes.at(-1)?.after ?? 0, env);
     this.pages = pages;
+    this.lineCounts = null;
     this.refreshTops(first);
     this.finishPages(first, last);
   }
@@ -1742,6 +1809,7 @@ export class LayoutEngine {
   }
 
   private afterLayout(): void {
+    this.lineCounts = null;
     this.applyStage();
     this.drawChrome();
     this.notify();

@@ -127,6 +127,9 @@ function parseVml(xml: string): Floating | null {
   };
 }
 
+/** Whether `watermark` draws it. */
+export const isWatermarkDrawn = (xml: string): boolean => /<v:textpath\b[^>]*\sstring="[^"]/.test(xml) && Boolean(parseFloating(xml));
+
 /** The text of a watermark, stretched to its box as Word does. Null for any other object. */
 export function watermark(xml: string): SVGSVGElement | null {
   const read = (tag: string | undefined, name: string) => {

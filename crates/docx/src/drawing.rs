@@ -91,6 +91,10 @@ pub fn read(doc: &Doc, id: Id, rels: &RelTable, theme: &Theme) -> Drawing {
             };
             let line_width = line.and_then(|l| int(doc, l, "w")).unwrap_or(EMU_PER_POINT * 3 / 4);
             node.set("stroke", color.map(|c| json!({"color": c, "width": line_width})));
+            // What the text takes from the shape when it says nothing of its own. Only read.
+            node.set("textColor", style.and_then(|s| doc.child(s, Ns::A, "fontRef")).and_then(|r| theme.drawing_color(doc, r)));
+            let place = doc.child(object, Ns::Wps, "bodyPr").and_then(|b| doc.plain(b, "anchor"));
+            node.set("textAnchor", place.and_then(|a| match a.as_ref() { "ctr" => Some("middle"), "b" => Some("bottom"), _ => None }));
             let text = doc.child(object, Ns::Wps, "txbx").and_then(|t| doc.wchild(t, "txbxContent"));
             Drawing::Shape(node, text)
         }
