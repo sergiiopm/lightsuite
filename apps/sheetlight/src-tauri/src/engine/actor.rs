@@ -501,6 +501,7 @@ impl EngineState {
     }
 
     pub fn fetch_blocks(&mut self, doc: DocumentId, req: &BlockRequest) -> EngineResult<Vec<u8>> {
+        self.doc_mut(doc)?.backend.get_mut().prepare_blocks(req.sheet)?;
         let mut cells = std::mem::take(&mut self.scratch);
         let result = (|| {
             let backend = self.doc(doc)?.backend.get();

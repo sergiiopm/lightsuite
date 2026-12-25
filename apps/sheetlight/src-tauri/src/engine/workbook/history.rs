@@ -385,6 +385,10 @@ impl WorkbookBackend {
         };
         let any_formulas = !formula_sheets.is_empty();
         data.extend(formula_sheets);
+        if recalc {
+            // So can a conditional format, whose colors depend on other cells.
+            data.extend(self.model().workbook.worksheets.iter().filter(|ws| !ws.conditional_formatting.is_empty()).map(|ws| ws.sheet_id));
+        }
         let mut cells: BTreeMap<SheetId, Vec<CellRange>> = BTreeMap::new();
         for (sheet, ranges) in &scope.cells {
             if (any_formulas && recalc) || reverse || data.contains(sheet) {

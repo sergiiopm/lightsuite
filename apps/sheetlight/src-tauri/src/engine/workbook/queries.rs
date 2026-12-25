@@ -215,6 +215,7 @@ impl WorkbookBackend {
             .filter(|r| r.intersects(&block))
             .collect();
         let comments = self.extra(sheet).map(|e| &e.comments);
+        let marks = self.marks.get(&sheet).filter(|m| !m.is_empty());
 
         let mut filled = [false; BLOCK_SIZE];
         for row in r0..=r1 {
@@ -226,9 +227,13 @@ impl WorkbookBackend {
                 let value = raw_value(&cell, shared);
                 let info = self.xf_info(xf);
                 let shown = display::display(&value, &info.num_fmt);
+                let mut drawn = (false, false);
                 let style_id = if !cf_rects.is_empty() && cf_rects.iter().any(|r| r.contains(row, col)) {
                     match model.get_extended_style_for_cell(sheet_index, row, col) {
-                        Ok(ext) => self.render_style_id_for(&ext.style, shown.color),
+                        Ok(ext) => {
+                            drawn = Self::draws(&ext);
+                            self.render_style_id_for(&ext.style, shown.color)
+                        }
                         Err(_) => self.render_style_id(xf, shown.color),
                     }
                 } else {
@@ -250,6 +255,11 @@ impl WorkbookBackend {
                     flags |= cell_flag::HYPERLINK;
                 }
                 cells.set(index, &shown.text, value.kind(), style_id, flags);
+                if let (Some(marks), RawValue::Number(n)) = (marks, &value) {
+                    if let Some(mark) = marks.of(&model.workbook.theme, (row - 1) as u32, (col - 1) as u32, *n, drawn) {
+                        cells.mark(index, mark);
+                    }
+                }
             }
         }
 
