@@ -173,6 +173,18 @@ that day with less load (10 to 14 ms). To be measured again on an idle one.
 Debug builds with a data folder of their own never open a browser nor change the dictionary of the person: they write
 to `opened` and `learned` in that folder (`trouble.rs`).
 
+## Copying slides between decks (`feat/slidelight-show`, 2026-12-26)
+
+- **Not started in code.** Only the design and the rules of PowerPoint, seen with `InsertFromFile` in 16.0, are done.
+- Layout: the one of the same `type`, then the same name; if none, that layout is added to the master there. Nothing empty is added.
+- The look of the destination drops the slide's own background and color map. Sections do not come. Comments and authors do.
+- Another size: loose shapes and letters by the smaller ratio, centered. Places of a kept master by width and height apart. Not known: its letters.
+- Plan: the clip keeps a snapshot of the source `Deck`. A new module brings the slide with its master (reused when equal), and for the
+  look of the destination calls `relayout` of `compose.rs` without adding holes or moving shapes, and takes that master out again.
+- The app has one window (single instance), so copying goes between tabs. Another process would need its own way.
+- Half done, not committed: `shell/Bar.tsx`, `app.css` and `present.css` follow the new `Toolbar` of Doclight, which broke the
+  types after merging `main`. It builds; the tests of the app have not run on it. Next: `show`, `dress`, `canvas`, then the module.
+
 ## Build, open and test
 
     npm install                                                          # apps/slidelight
