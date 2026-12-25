@@ -1,60 +1,65 @@
-# Editor core handoff (2026-12-25, 01:58)
+# Editor core handoff (2026-12-25, second session)
 
-Scope: `apps/doclight/src/editor/core/**` and `apps/doclight/tests/editor/**`. Nothing else in the app was touched, and no dependency was added.
+Scope: `apps/doclight/src/editor/core/**` and `apps/doclight/tests/editor/**`. No dependency was added. Usage is in `src/editor/core/README.md`.
 
-## Done and committed
+## State
 
-- Schema, style engine, numbering, commands, queries, tracked changes, find and replace, clipboard, Markdown and text conversion, node views. Public API in `src/editor/core/index.ts`.
-- Unit suites: 133 of 133 pass, with a clean `tests/editor` typecheck. They include random edits for numbering and tracked changes.
-- All 46 corpus documents, read with `docx2json`, open without errors, and no attribute or mark is dropped by the schema.
-- Decorations are kept per top-level block (`plugins/block-decorations.ts`), because ProseMirror's own sets are quadratic in long documents. Plain typing and single-character deletion dispatch directly instead of through the browser's editing command (`directTextPlugin`, `deleteCharacter`). That first put text at the old caret when a key followed Home, End or an arrow at once; `readSelection` in `plugins/typing.ts` fixes it. The latency figures below predate this fix.
-- Preserved XML with a visible effect is drawn by `schema/raw.ts`: symbols, chart and object placeholders, raised text, character borders, vertical cells, drop caps.
+Everything is committed. 162 of 162 tests pass (units and headless Chromium), and `npx tsc --noEmit` is clean for the whole app.
 
-## Half done
+## The three failures
 
-- `tests/editor/browser/behavior.test.ts` is committed with 3 known failures. It runs in headless Chromium. It typechecks. The typing and tracked changes groups pass (10 of 10, three runs in a row), including IME composition with and without tracking.
-- `src/editor/core/README.md` is not written.
-
-## Known failures
-
-1. **Undo after dragging a column border.** The width stays at 240 px instead of going back to 200. Either undo only reverts the grid that `columnWidthPlugin` (`plugins/typing.ts`) appends, or the key press never reaches the editor after the drag. Not diagnosed.
-2. **Editing text in a shape.** The test times out at 5 s, twice in a row, the second time with valid arguments. Not diagnosed: it may be the click on `.dl-textbox` or the nested editor itself.
-3. **Copy and paste.** The pasted list item shows no label: one `data-num` where two are expected. The test copies the only list item, so check first whether the test's selection and paste position are right, then `clipboard/plugin.ts`. Not diagnosed.
-4. **Latency target not confirmed.** The goal is p95 under 16 ms. See below.
-
-## Latency, 300 pages, 3,401 blocks
-
-Main-thread processor time per key including paint, measured with `node tests/editor/browser/latency.ts plain 300` while other work kept the computer at 87% load:
-
-| Action | p50 | p95 |
+| Failure | Where | Cause |
 | --- | --- | --- |
-| Typing, middle | 19.7 ms | 28.0 ms |
-| Typing in a list | 15.9 ms | 22.6 ms |
-| Typing in a table cell | 22.0 ms | 33.8 ms |
-| Enter in a list | 38.2 ms | 57.8 ms |
-| Typing, tracked | 21.5 ms | 28.2 ms |
-| Typing with search open | 29.0 ms | 42.6 ms |
+| Text in shapes | Product and test | A click opened the text and the browser gave the focus back to the document, so typing replaced the shape. Ctrl+Z inside a shape did nothing either. The test also undid more steps than there were, which removed the shape. |
+| Pasted lists | Product | The first pasted paragraph lost its style and list. Pasting inside a paragraph that ends a section could also move the section break. |
+| Undo after a column drag | Product | Dragging a border did not focus the editor, so Ctrl+Z never reached it. |
 
-Opening took about 0.4 s before the load rose and 0.6 s under it. In a trace of plain typing, our scripts take about 2 ms per key. The rest is Chromium: layout, paint, and `UpdateTextInputState`, which appears to re-read the text of the whole editable element on each selection change (3 to 8 ms).
+## New for the others
 
-- `content-visibility:auto` on every block was tried and removed: its per-block observers cost what it saved.
-- `content-visibility:hidden` on far blocks, applied by the layout engine instead of `visibility:hidden`, might cut layout and text reading. Not tried.
-- With pagination on, one run gave 1.4 s p50 and 40 s p95 when typing in a table cell. It was under heavy load, while the layout files had uncommitted edits. Not repeated or diagnosed.
+- Shell: `partsForSaving(state)` for the parts to write; option `onEditLink` for Ctrl+Shift+K (small caps no longer uses it).
+- Shell: document colors now follow `color-scheme` with `light-dark()`. A white page in the dark theme needs `color-scheme: light` on the editor.
+- Features: `wrapBookmark(tr, name, from, to)`; `insertCaption(label, text, position)` works inside tables, goes outside them and renumbers later captions.
+- Features: `ommlToMathml` draws `m:scr`, bold and bold italic.
+- `setLink` already applied the Hyperlink style. There is now a test for it.
+
+## Latency
+
+Main-thread processor time per key, paint included, headless Chromium, corpus file `60-300-pages-en` (3,036 blocks). The computer was at 16% load before the run and 33% after it.
+
+| Action | Plain p50 / p95 | With pages p50 / p95 |
+| --- | --- | --- |
+| Typing, start | 9.3 / 16.6 ms | 6.3 / 12.9 ms |
+| Typing, middle | 7.7 / 12.2 ms | 7.0 / 12.2 ms |
+| Typing, end | 7.3 / 9.7 ms | 6.3 / 10.2 ms |
+| Typing, tracked | 7.8 / 10.0 ms | 7.1 / 99.6 ms |
+| Typing with search open | 9.8 / 12.1 ms | 8.2 / 128.1 ms |
+| Enter and Backspace | 12.4 / 20.0 ms | 16.6 / 21.4 ms |
+
+An earlier run of the same file, at 15% load and before the color change, gave 11.4 ms p95 for typing at the start. So plain typing is around the 16 ms target, not safely under it everywhere.
+
+In the synthetic document, where one list numbers about 900 items, Enter in the list takes 28 / 51 ms: every later label changes.
+
+## For the layout owner
+
+1. **Slow keys after switching tracked changes.** `partsChanged` in `engine.ts` calls `invalidate()` whenever `parts.settings` is another object. Turning tracking on or off changes only `settings.trackChanges`, and the next three keys cost 187, 155 and 122 ms. Compare the settings that affect layout instead. This is probably also the 128 ms in the search row, because the benchmark turns tracking off just before.
+2. **First key after opening, about 300 ms once.** The time is inside the browser's `Selection.collapse`, and only with pages on. With the `visibility:hidden` rule for far blocks overridden it was 36 ms. Later jumps cost nothing. `content-visibility:hidden` was worse, 470 ms, and did not speed up later keys.
+3. **Table cell, 1.4 s p50.** Not reproduced: 7.9 / 51.1 ms in the same test today. That run was on uncommitted layout code at 87% load, so its cause is not known.
+4. **Font line height.** `fontRatio` now measures at 2048 px, for the rounding suspected in `50-contract`. The effect on pagination has not been checked.
 
 ## Known gaps
 
-- Not tracked: `markRun` changes, column and merge operations, edits across a shape border.
+- Not tracked: paragraph mark formatting, column and merge operations, edits across a shape border.
 - Rejecting an imported format change needs `formatChange.before`.
-- Not drawn: horizontal text scaling, `framePr` frames other than drop caps, diagonal cell borders. In `13-tables-merged-es` the cell attributes carry no diagonal, so check the reader too.
-- Placement of anchored objects is approximate and left to layout. Remote images are not fetched on paste. There is no command to delete a style.
-- Tiptap emits no `update` for transactions that only change parts. Use `transaction` or `onPartsChange`.
+- Not drawn: horizontal text scaling, frames other than drop caps, diagonal cell borders.
+- Tabs inside shapes keep a default width. There is no command to delete a style.
+- With tracking on, the renumbering done by `insertCaption` is tracked too.
+
+## Not checked
+
+- WebView2 inside the app, and a real IME. Composition is tested through the browser's debugging protocol.
+- The dark page by eye. The test measures contrast above 4.5 for eight combinations.
+- How the captions and equations look once opened in Word.
 
 ## Contract changes, all additive
 
-`NumberingLevel.restartAfter` and `legal`; types `ChangeInfo`, `ParagraphChange`, `RowChange`; `sdtBlock.instr`; `formatChange.before`; paragraph `numbering` null means inherited and `{numId:"0"}` removes it.
-
-## Next steps
-
-1. Run `npx vitest run tests/editor/browser` in `apps/doclight`, fix failures 1 to 3 and commit the test file.
-2. Repeat `latency.ts` in `plain` and `pages` modes with the computer idle, also with the JSON of `60-300-pages-en.docx`. If p95 stays over 16 ms, try the far-block idea with the layout owner.
-3. Write the README, run `npx tsc --noEmit` for the whole app (not run yet), and send the final report.
+`NumberingLevel.restartAfter` and `legal`; types `ChangeInfo`, `ParagraphChange`, `RowChange`; `sdtBlock.instr`; `formatChange.before`; paragraph `numbering` null means inherited and `{numId:"0"}` removes it. None were added in this session.
