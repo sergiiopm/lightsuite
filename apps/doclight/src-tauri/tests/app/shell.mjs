@@ -6,13 +6,13 @@
  *   node src-tauri/tests/app/shell.mjs  from apps/doclight
  */
 import assert from "node:assert/strict";
-import { cp, readFile, stat, writeFile } from "node:fs/promises";
+import { cp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { corpus, place, run, tauri, until, alive } from "./harness.mjs";
 
 /** `--debug` for what `npx tauri build --debug --no-bundle` makes, which builds sooner. */
 const exe = path.join(tauri, `target/${process.argv.includes("--debug") ? "debug" : "release"}/doclight.exe`);
-const only = process.argv.find((argument) => /^(files|window|clipboard)$/.test(argument));
+const only = process.argv.find((argument) => /^(files|window|clipboard|restart)$/.test(argument));
 const SHEET = ".scroll:not(.is-hidden) .dl-sheet";
 
 /** The app with the first page on screen, and what the tests do with it. */
@@ -161,7 +161,6 @@ async function output() {
     async "recovers unsaved work after a crash"(t) {
       await t.text.locator("p").first().click();
       await t.page.keyboard.type("Sin guardar ");
-      const { readdir } = await import("node:fs/promises");
       await until(async () => (await readdir(path.join(at.data, "recovery")).catch(() => [])).some((name) => name.endsWith(".json")), "no snapshot");
       await t.stop();
       const next = await open(at);
@@ -207,6 +206,37 @@ async function clipboard() {
   return failed;
 }
 
-const failed = (await Promise.all(Object.entries({ files, window: output, clipboard }).map(([name, group]) => (!only || only === name ? group() : 0)))).reduce((a, b) => a + b);
+/** What someone does whose Doclight has just died: open it again, at once. */
+async function restart() {
+  const at = await place(exe);
+  await cp(path.join(corpus, "51-proposal-en.docx"), at.file("doc.docx"));
+  const failed = await run("restart", {
+    async "comes back ten times after being killed, with the text"(t) {
+      await t.text.locator("p").first().click();
+      await t.page.keyboard.type("Sin guardar ");
+      await until(async () => (await readdir(path.join(at.data, "recovery")).catch(() => [])).some((name) => name.endsWith(".json")), "no snapshot");
+      const times = [];
+      for (let i = 0; i < 10; i++) {
+        const start = Date.now();
+        await t.ask("restart");
+        // Every third time it dies again before showing anything.
+        if (i % 3 === 2) {
+          await new Promise((resolve) => setTimeout(resolve, i * 40));
+          await t.ask("restart");
+        }
+        await until(async () => (await t.ask("window")).includes("true"), `no window after ${i + 1} times`);
+        times.push(Date.now() - start);
+      }
+      console.log("  ms:", times.join(" "));
+      const page = await t.connect();
+      await page.locator("dialog[open] button").last().click();
+      await until(async () => (await page.locator(".ProseMirror").allTextContents()).some((text) => text.includes("Sin guardar")), "the text is lost");
+    },
+  }, await open(at, [at.file("doc.docx")]));
+  await at.clean();
+  return failed;
+}
+
+const failed = (await Promise.all(Object.entries({ files, window: output, clipboard, restart }).map(([name, group]) => (!only || only === name ? group() : 0)))).reduce((a, b) => a + b);
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

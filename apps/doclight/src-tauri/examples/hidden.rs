@@ -12,6 +12,7 @@
 //! - `answer <path>`: writes the path in the file dialog and accepts it.
 //! - `dismiss`: closes the open dialog.
 //! - `run <file>`: starts the app again with a file, and waits for it to end.
+//! - `restart`: kills the app and starts it again at once, with no file. Answers its `pid <n>`.
 //!
 //! The app is killed when the input ends.
 
@@ -163,7 +164,7 @@ fn main() -> windows::core::Result<()> {
     let place = format!("{station}\\{name}");
     let mut arguments = std::env::args().skip(1);
     let exe = arguments.next().unwrap_or_default();
-    let process = start(&place, &exe, arguments)?;
+    let mut process = start(&place, &exe, arguments)?;
     unsafe { SetThreadDesktop(desktop)? };
     println!("pid {}", process.dwProcessId);
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -171,6 +172,15 @@ fn main() -> windows::core::Result<()> {
             let ended = start(&place, &exe, [file.to_string()].into_iter())
                 .map(|p| unsafe { WaitForSingleObject(p.hProcess, 20_000) } == WAIT_OBJECT_0);
             println!("{}", ended.unwrap_or(false));
+            continue;
+        }
+        if line == "restart" {
+            unsafe {
+                TerminateProcess(process.hProcess, 1)?;
+                WaitForSingleObject(process.hProcess, 5_000);
+            }
+            process = start(&place, &exe, std::iter::empty())?;
+            println!("pid {}", process.dwProcessId);
             continue;
         }
         if line == "windows" || line == "dismiss" || line.starts_with("answer ") {

@@ -4,6 +4,7 @@ mod commands;
 mod disk;
 mod documents;
 mod error;
+mod leftover;
 mod media;
 mod page;
 mod recent;
@@ -76,6 +77,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Startup(Mutex::new(files_in(&arguments, &here))));
 
     let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
+    leftover::clear(&data);
     let ready = expect_webview();
     let window = WebviewWindowBuilder::from_config(app.handle(), config)?
         .data_directory(data)

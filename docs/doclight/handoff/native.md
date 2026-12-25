@@ -26,7 +26,7 @@ cargo test --lib                          from src-tauri: files, errors, recover
 npx vitest run tests/app/backend.test.ts  the browser fallback
 node src-tauri/tests/app/native.mjs       every call of backend.ts in the real app
 cargo build --example hidden              once, from src-tauri, for the next one
-node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, files, window or clipboard
+node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, files, window, clipboard or restart
 node src-tauri/tests/app/start.mjs        time until the window and the text, release build
 ```
 
@@ -63,8 +63,12 @@ adding a word to the dictionary, printing on paper, network drives, and the Snap
   because WebView2 fills them in later.
 - **File types**: `windows/hooks.nsh` adds Doclight to "Open with" and to Default apps and takes no type from
   Word. Do not use `fileAssociations` of `tauri.conf.json`, which does take them.
-- If WebView2 does not start in 30 s, a message says so and the app ends. It used to stay alive without a
-  window, taking the files of every later launch.
+- **Starting after a crash**: the WebView2 processes of a dead Doclight keep the data folder for 0.2 to 5 s, and a
+  new webview waits for them (up to 10 s seen) or joins them and never answers. `src/leftover.rs` waits half a
+  second for the folder and then ends whoever has it. Only that: it checks that it is `msedgewebview2.exe` with
+  our lock file open. Restarting after a kill takes 0.5 to 1 s.
+- If WebView2 still does not start in 30 s, a message says so and the app ends, instead of staying alive without a
+  window and taking the files of every later launch.
 - `icons/build.mjs` makes the icon from `packages/brand/marks`.
 
 ## For the shell
