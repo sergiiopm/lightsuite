@@ -8,8 +8,9 @@ import { wordAt } from "./paragraph";
 import type { Anchor, FieldKind, ImageAttrs, ShapeAttrs } from "../schema/shapes";
 import { EMU_PER_PX } from "../units";
 import { clearSelection } from "./controls";
+import { formatOnly } from "../track/change";
 import { SKIP_LOCKS, lockTest } from "./locks";
-import { currentParagraph, ensureStyle, formatOnly, insertInline, resolverOf, setAttrs } from "./util";
+import { currentParagraph, ensureStyle, insertInline, resolverOf, setAttrs } from "./util";
 
 /** Width available for an object at the end of the document, in EMU. */
 export function maxObjectWidth(state: EditorState): number {
@@ -345,8 +346,11 @@ export function insertSectionBreak(type: Section["type"] = "nextPage"): Command 
     if (!paragraph || state.selection.$from.depth !== 1) return false;
     if (!dispatch) return true;
     const { tr } = state;
-    clearSelection(tr);
     const parts = partsAfter(state, tr);
+    // Replacing text across paragraphs would put the break on an old paragraph mark, which cannot be rejected.
+    if (parts.settings.trackChanges) tr.setSelection(TextSelection.create(tr.doc, tr.selection.to));
+    else clearSelection(tr);
+    if (tr.selection.$from.depth !== 1) return false;
     const followingId = sectionIdAt(state);
     const following = parts.sections[followingId];
     if (!following) return false;

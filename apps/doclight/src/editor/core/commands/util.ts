@@ -1,6 +1,6 @@
 import type { Attrs, Mark, Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
-import type { ParagraphChange, ParagraphProps } from "@/model/document";
+import type { ParagraphProps } from "@/model/document";
 import { getParts, partsAfter, setPart } from "../parts";
 import { PARAGRAPH_KEYS } from "../props";
 import { BUILT_IN_STYLES } from "../styles/defaults";
@@ -65,13 +65,6 @@ export function setAttrs(tr: Transaction, pos: number, patch: Attrs): Transactio
 }
 
 export const CLEARED_PARAGRAPH: Attrs = Object.fromEntries(PARAGRAPH_KEYS.map((key) => [key, null]));
-
-/** When a paragraph is split, a pending change of format is of both halves and the rest, of the one with the old mark. */
-export const formatOnly = (change: ParagraphChange | null): ParagraphChange | null => (change?.format ? { format: change.format } : null);
-export function withoutFormat(change: ParagraphChange | null): ParagraphChange | null {
-  const { format: _format, ...rest } = change ?? {};
-  return Object.keys(rest).length ? rest : null;
-}
 
 /** Adds a built-in style to the document the first time a command needs it. */
 export function ensureStyle(state: EditorState, tr: Transaction, id: string): string {

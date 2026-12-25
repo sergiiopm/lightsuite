@@ -10,9 +10,11 @@ import { acrossMarkers, clearSelection, enterInControl, pastMarkers, stopAtContr
 import { changeListLevel, removeList } from "./lists";
 import { addRow } from "./tables";
 import {
-  CLEARED_PARAGRAPH, activeMarks, currentParagraph, cursorNear, formatOnly, insertInline, resolverOf, selectedParagraphs, setAttrs, withoutContentMarks, withoutFormat,
+  CLEARED_PARAGRAPH, activeMarks, currentParagraph, cursorNear, insertInline, resolverOf, selectedParagraphs, setAttrs, withoutContentMarks,
 } from "./util";
+import { partsAfter } from "../parts";
 import { marksToRunProps } from "../props";
+import { formatOnly } from "../track/change";
 
 /** Enter on an empty list item goes up a level and finally leaves the list. */
 export const exitEmptyListItem: Command = (state, dispatch, view) => {
@@ -27,7 +29,13 @@ export const splitParagraph: Command = (state, dispatch) => {
   const { tr } = state;
   const marks = withoutContentMarks(activeMarks(state));
   if (state.selection instanceof CellSelection) return false;
+  const isUneven = state.selection.$from.depth !== state.selection.$to.depth;
   clearSelection(tr);
+  if (isUneven && tr.docChanged && partsAfter(state, tr).settings.trackChanges) {
+    // Text and part of a table: the deletion can be tracked, but not together with the new paragraph.
+    dispatch?.(tr.scrollIntoView());
+    return true;
+  }
   if (!tr.selection.$from.parent.isTextblock || !canSplit(tr.doc, tr.selection.from)) return false;
   if (!dispatch) return true;
   if (enterInControl(tr, marks)) {
@@ -48,7 +56,7 @@ export const splitParagraph: Command = (state, dispatch) => {
   const next = atEnd ? sheet.styles[attrs.styleId ?? sheet.defaultParagraphStyle]?.next : undefined;
   const styleId = attrs.styleId ?? sheet.defaultParagraphStyle;
   const following: Record<string, unknown> = next && next !== styleId && sheet.styles[next]
-    ? { ...attrs, ...CLEARED_PARAGRAPH, rawPPr: null, markRun: null, change: withoutFormat(attrs.change), styleId: next === sheet.defaultParagraphStyle ? null : next }
+    ? { ...attrs, ...CLEARED_PARAGRAPH, rawPPr: null, markRun: null, styleId: next === sheet.defaultParagraphStyle ? null : next }
     : { ...attrs, pageBreakBefore: $pos.parentOffset === 0 ? attrs.pageBreakBefore : null };
   const first = $pos.before();
   tr.split($pos.pos, 1, [{ type: $pos.parent.type, attrs: following }]);

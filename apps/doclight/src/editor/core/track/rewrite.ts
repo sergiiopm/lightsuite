@@ -5,11 +5,12 @@
  * transaction, undo needs no special handling.
  */
 import { ChangeSet, type Change } from "@tiptap/pm/changeset";
-import type { Mark, Node as PmNode } from "@tiptap/pm/model";
+import type { Attrs, Mark, Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { TableMap, removeRow } from "@tiptap/pm/tables";
 import type { ChangeInfo, ParagraphChange, RunProps } from "@/model/document";
 import { PartStep, getParts } from "../parts";
+import { withoutFormat } from "./change";
 import { FORMAT_MARKS, PARAGRAPH_KEYS, attrsToParagraphProps, charStyleOf, marksToRunProps } from "../props";
 
 export const SKIP_TRACKING = "skipTracking";
@@ -108,10 +109,22 @@ class Rewriter {
     const $at = this.out.doc.resolve(at);
     if (slice.openEnd > $at.depth || slice.openStart > $at.depth || this.tr.doc.resolve(toB).depth !== $at.depth) throw new Untrackable();
     const size = this.out.doc.content.size;
+    const owner = $at.parent;
     this.out.replace(at, at, slice);
     if (this.out.doc.content.size - size !== toB - fromB) throw new Untrackable();
+    this.keepOldFormat(owner, at + toB - fromB);
     this.placed.set(change, { fromB, toB, at, steps: this.out.steps.length });
     this.markInserted(at, at + toB - fromB);
+  }
+
+  /** After a split the old paragraph mark is that of the second half, which may have been given another style. */
+  private keepOldFormat(before: PmNode, at: number) {
+    const $at = this.out.doc.resolve(at);
+    const { parent } = $at;
+    if (!before.isTextblock || !parent.isTextblock || $at.depth === 0) return;
+    const change = parent.attrs.change as ParagraphChange | null;
+    if (change?.format || this.isOwn(change?.insertion) || !differs(before.attrs, parent.attrs)) return;
+    this.setAttr($at.before(), "change", { ...change, format: { ...this.insertion, id: newId(), before: paragraphBefore(before) } });
   }
 
   private isOwn = (info: ChangeInfo | Mark["attrs"] | undefined) => info?.author === this.author;
@@ -122,6 +135,7 @@ class Rewriter {
     const { schema } = out.doc.type;
     const removals: { from: number; to: number }[] = [];
     const joins: number[] = [];
+    const rows: number[] = [];
     // Removing cells one by one is a column operation, which has no tracked form.
     if (out.doc.resolve(from).parent.type.name === "tableRow") throw new Untrackable();
     const info = this.reuse(from, to, "deletion") ?? schema.marks.deletion.create(this.deletion);
@@ -144,7 +158,10 @@ class Rewriter {
         return true;
       }
       if (node.type.name === "tableRow" && covered) {
-        if (this.isOwn(node.attrs.change?.insertion)) throw new Untrackable();
+        if (this.isOwn(node.attrs.change?.insertion)) {
+          rows.push(pos);
+          return false;
+        }
         this.setAttr(pos, "change", { ...node.attrs.change, deletion: this.deletion });
         return true;
       }
@@ -155,6 +172,7 @@ class Rewriter {
     const map = (pos: number, assoc: number) => out.mapping.slice(steps).map(pos, assoc);
     for (const range of removals.reverse()) out.delete(map(range.from, 1), map(range.to, -1));
     for (const pos of joins.reverse()) this.joinNext(map(pos, 1));
+    for (const pos of rows.reverse()) this.removeOwnRow(map(pos, 1));
   }
 
   /** Marks the rows as deleted. Those this author had just inserted go away. */
@@ -165,11 +183,19 @@ class Rewriter {
       let pos = tableStart;
       for (let row = 0; row < index; row += 1) pos += table.child(row).nodeSize;
       const row = table.child(index);
-      if (!this.isOwn(row.attrs.change?.insertion)) this.delete(pos, pos + row.nodeSize);
-      else if (table.childCount > 1) removeRow(out, { map: TableMap.get(table), table, tableStart, top, bottom, left: 0, right: 0 }, index);
-      else throw new Untrackable();
+      if (this.isOwn(row.attrs.change?.insertion)) this.removeOwnRow(pos);
+      else this.delete(pos, pos + row.nodeSize);
     }
     out.setSelection(TextSelection.near(out.doc.resolve(out.mapping.map(this.state.selection.from))));
+  }
+
+  private removeOwnRow(pos: number) {
+    const { out } = this;
+    const $row = out.doc.resolve(pos);
+    const table = $row.parent;
+    if (table.childCount > 1) removeRow(out, { map: TableMap.get(table), table, tableStart: $row.start(), top: 0, bottom: 0, left: 0, right: 0 }, $row.index());
+    else if ($row.node($row.depth - 1).childCount > 1) out.delete($row.before(), $row.after());
+    else throw new Untrackable();
   }
 
   private rowCovered(cellPos: number, from: number, to: number): boolean {
@@ -187,7 +213,13 @@ class Rewriter {
       return;
     }
     this.out.join(end);
-    this.out.setNodeMarkup(pos, undefined, { ...node.attrs, sectionId: next.attrs.sectionId, change: next.attrs.change });
+    let change = next.attrs.change as ParagraphChange | null;
+    // Back to what it was before the split, so there is no change of format any more.
+    if (change?.format && JSON.stringify(change.format.before) === JSON.stringify(paragraphBefore(node))) change = withoutFormat(change);
+    else if (!change?.format && !this.isOwn(change?.insertion) && differs(node.attrs, next.attrs)) {
+      change = { ...change, format: { ...this.insertion, id: newId(), before: paragraphBefore(next) } };
+    }
+    this.out.setNodeMarkup(pos, undefined, { ...node.attrs, sectionId: next.attrs.sectionId, change });
   }
 
   private setAttr(pos: number, name: string, value: unknown) {
@@ -322,11 +354,10 @@ class Rewriter {
     const change = current.attrs.change as ParagraphChange | null | undefined;
     let attrs = "change" in current.attrs ? { ...target.attrs, change } : { ...target.attrs };
     if (current.isTextblock) {
-      const keys = ["styleId", ...PARAGRAPH_KEYS];
-      const differs = keys.some((key) => JSON.stringify(current.attrs[key]) !== JSON.stringify(target.attrs[key]));
-      if (differs && !change?.format && !this.isOwn(change?.insertion)) {
-        const before = { ...attrsToParagraphProps(current.attrs), ...(current.attrs.styleId && { styleId: current.attrs.styleId as string }) };
-        attrs = { ...attrs, change: { ...change, format: { ...this.insertion, id: newId(), before } } };
+      // A section ends with its paragraph mark, so only a new mark can take or give one.
+      if (!this.isOwn(change?.insertion)) attrs = { ...attrs, sectionId: current.attrs.sectionId };
+      if (differs(current.attrs, target.attrs) && !change?.format && !this.isOwn(change?.insertion)) {
+        attrs = { ...attrs, change: { ...change, format: { ...this.insertion, id: newId(), before: paragraphBefore(current) } } };
       }
     }
     this.out.setNodeMarkup(at, undefined, attrs, current.marks);
@@ -382,6 +413,10 @@ class Rewriter {
     return out;
   }
 }
+
+const PARAGRAPH_ATTRS = ["styleId", ...PARAGRAPH_KEYS];
+const differs = (a: Attrs, b: Attrs) => PARAGRAPH_ATTRS.some((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]));
+const paragraphBefore = ({ attrs }: PmNode) => ({ ...attrsToParagraphProps(attrs), ...(attrs.styleId && { styleId: attrs.styleId as string }) });
 
 export function runBefore(marks: readonly Mark[]): RunBefore {
   const charStyle = charStyleOf(marks);

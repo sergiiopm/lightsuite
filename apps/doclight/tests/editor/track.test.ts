@@ -1,3 +1,4 @@
+import { TableMap } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import {
   acceptAllChanges, acceptAtSelection, acceptChange, addColumn, addComment, addRow, backspace, blocksToText, deleteForward, deleteRow, enter, getChanges,
@@ -341,6 +342,63 @@ describe("changes made in Word", () => {
     const half = tracked(...content);
     half.select("moved").run(acceptAtSelection);
     expect(half.state.doc.children.map((node) => node.childCount)).toEqual([1, 4]);
+  });
+});
+
+describe("random edits with merged cells, rows and styles", () => {
+  const tall = (): NodeJson => ({ type: "tableCell", attrs: { rowspan: 3 }, content: [p("tall"), p("cell", { styleId: "Quote" })] });
+  const original = () => [
+    p("alpha beta"), p("gamma", { align: "center" }),
+    table([["a1", "a2"], ["b1", tall()], ["c1"], ["d1"], ["e1", "e2"]]),
+    p("delta epsilon", { styleId: "Quote" }), p("zeta"),
+  ];
+
+  it("reject gives back the original and accept leaves nothing pending", () => {
+    const actions: Record<string, (editor: Harness, random: (limit: number) => number) => unknown> = {
+      type: (editor) => editor.type("xy"),
+      enter: (editor) => editor.run(enter),
+      backspace: (editor) => editor.run(backspace),
+      delete: (editor) => editor.run(deleteForward),
+      bold: (editor) => editor.run(toggleRun("bold")),
+      align: (editor, random) => editor.run(setParagraph({ align: random(2) ? "right" : null })),
+      style: (editor, random) => editor.run(setParagraphStyle(random(2) ? "Heading1" : null)),
+      section: (editor) => editor.run(insertSectionBreak()),
+      above: (editor) => editor.run(addRow("before")),
+      below: (editor) => editor.run(addRow("after")),
+      row: (editor) => editor.run(deleteRow),
+    };
+    const names = Object.keys(actions);
+    for (let seed = 1; seed <= 150; seed += 1) {
+      let value = seed * 104729;
+      const random = (limit: number) => (value = (value * 16807) % 2147483647) % limit;
+      const editor = tracked(...original());
+      const start = editor.state.doc;
+      const log: string[] = [];
+      for (let step = 0; step < 20; step += 1) {
+        const size = editor.state.doc.content.size;
+        const $from = editor.state.doc.resolve(1 + random(size - 2));
+        if (!$from.parent.isTextblock) continue;
+        const $to = editor.state.doc.resolve(Math.min(size - 1, $from.pos + random(20)));
+        const isWhole = $to.parent.isTextblock && $from.sharedDepth($to.pos) >= $from.depth - 1;
+        editor.selectRange($from.pos, isWhole && random(2) ? $to.pos : $from.pos);
+        const name = names[random(names.length)];
+        log.push(`${name}@${editor.state.selection.from}-${editor.state.selection.to}`);
+        actions[name](editor, random);
+        editor.state.doc.check();
+      }
+      const about = `seed ${seed}: ${log.join(" ")}`;
+      const accepted = new Harness(editor.state.doc.toJSON(), editor.parts);
+      accepted.run(acceptAllChanges);
+      accepted.state.doc.check();
+      expect(getChanges(accepted.state), about).toEqual([]);
+      accepted.state.doc.descendants((node) => {
+        if (node.type.name === "table") expect(TableMap.get(node).problems, about).toBeNull();
+      });
+      if (getChanges(editor.state).length) editor.run(rejectAllChanges);
+      const plain = (node: typeof start) => node.toJSON().content.map((block: NodeJson) =>
+        JSON.stringify(block, (key, item: unknown) => (key === "markRun" ? undefined : item)));
+      expect(plain(editor.state.doc), about).toEqual(plain(start));
+    }
   });
 });
 

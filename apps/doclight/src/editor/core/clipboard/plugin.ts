@@ -12,6 +12,7 @@ import { currentParagraph, cursorNear, setAttrs, withoutContentMarks } from "../
 import { PartsBuilder, SOURCE_MEDIA, type Converted } from "../convert/builder";
 import { blocksToHtml } from "../convert/html-export";
 import { htmlToBlocks } from "../convert/html-import";
+import { withRtfPictures } from "../convert/word-html";
 import { markdownToDocument } from "../convert/markdown";
 import { blocksToText, textToBlocks } from "../convert/text";
 import { getParts, setPart } from "../parts";
@@ -402,7 +403,7 @@ function handlePaste(view: EditorView, event: ClipboardEvent, options: Clipboard
       return true;
     }
     if (html) {
-      pasteHtml(view, html, options, mode);
+      pasteHtml(view, options.addMedia ? withRtfPictures(html, () => data.getData("text/rtf")) : html, options, mode);
       return true;
     }
   }
