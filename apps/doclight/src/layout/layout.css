@@ -1,0 +1,57 @@
+/* Page layout. Spacers are CSS on decorations: no extra nodes in the text, so the caret,
+   the selection and the clipboard never see them. */
+.dl-stage{position:relative;margin:0 auto;--dl-canvas:transparent}
+.dl-stage>.ProseMirror{position:absolute;top:0;left:0;box-sizing:border-box;margin:0;isolation:isolate;transform-origin:0 0;text-rendering:geometricPrecision;z-index:1;outline:none}
+.dl-stage>.dl-layer{position:absolute;top:0;left:0;transform-origin:0 0;user-select:none;text-rendering:geometricPrecision}
+.dl-stage>.dl-pages{z-index:0}
+.dl-stage>.dl-over{z-index:2;pointer-events:none}
+.dl-measure-host{position:absolute;top:0;left:0;visibility:hidden;pointer-events:none;contain:layout;height:0;overflow:hidden;text-rendering:geometricPrecision}
+.dl-sheet{position:absolute;background:var(--dl-paper,#fff);box-shadow:var(--dl-sheet-shadow,0 0 0 1px rgb(0 0 0/.06),0 2px 10px rgb(0 0 0/.08));cursor:text}
+.dl-page{position:absolute;overflow:visible}
+.dl-story{position:absolute!important;display:flow-root}
+.dl-story-hit{position:absolute;pointer-events:auto;cursor:default}
+.dl-note-slice{position:absolute;overflow:hidden;pointer-events:auto;cursor:default}
+.dl-note-slice>*{position:absolute;left:0;right:0}
+.dl-note-num{line-height:0;font-size:.65em;vertical-align:super}
+.dl-note-rule{position:absolute;height:0;border-top:.75px solid var(--dl-auto-color,#000)}
+.dl-table-repeat{position:absolute!important;overflow:hidden}
+.dl-table-repeat>table{margin:0!important;left:0!important;clip-path:none!important}
+.dl-edge{position:absolute;height:0}
+.dl-column-rule{position:absolute;width:0;border-left:.75px solid var(--dl-auto-color,#000)}
+
+.ProseMirror .dl-page-break.dl-break-mid,.ProseMirror .dl-column-break.dl-break-mid{display:block;height:0;overflow:hidden;line-height:0}
+.ProseMirror:not(.dl-natural) .dl-break-mid.dl-break-gap{height:var(--dl-gap)}
+.ProseMirror:not(.dl-natural) .dl-brk{margin-top:var(--dl-gap)!important}
+.ProseMirror:not(.dl-natural) .dl-cell-gap{padding-top:var(--dl-gap)!important}
+.ProseMirror:not(.dl-natural) .dl-row-gap{height:var(--dl-gap)!important}
+.ProseMirror:not(.dl-natural) .dl-cell-cut{vertical-align:top!important}
+/* The float goes after the last character of a line: it lands under that line, the next one
+   has to start below it, and neither line breaks nor justification change. As the first
+   thing of a line instead, it would trap the up arrow. */
+.ProseMirror:not(.dl-natural) .dl-line-gap::after{content:"";float:left;width:100%;height:var(--dl-gap);pointer-events:none}
+.ProseMirror:not(.dl-natural) .dl-shift{position:relative!important;left:var(--dl-dx);top:var(--dl-dy)}
+.ProseMirror:not(.dl-natural) .dl-clip{clip-path:var(--dl-clip)}
+.ProseMirror .dl-col{position:relative;left:var(--dl-dx)}
+.ProseMirror p.dl-inset{margin-right:calc(var(--dl-ir,0pt) - var(--dl-pr,0pt) + var(--dl-sr))!important}
+.ProseMirror .dl-raw-block.dl-inset{margin-right:var(--dl-sr)!important}
+.ProseMirror .dl-table.dl-inset{max-width:calc(100% - var(--dl-sr))}
+.ProseMirror .dl-anchored{position:absolute!important;float:none!important;left:var(--dl-ax,0)!important;top:var(--dl-ay,0)!important;margin:0!important;z-index:1}
+.ProseMirror .dl-anchored.dl-behind{z-index:-1}
+.dl-exclusion{pointer-events:none;user-select:none}
+.dl-pending>:nth-child(n+200){content-visibility:hidden;contain-intrinsic-size:auto 24px}
+
+/* Continuous view */
+.dl-stage.dl-web>.ProseMirror{position:relative;min-height:0!important}
+.dl-stage.dl-web>.ProseMirror .dl-anchored{position:relative!important;left:0!important;top:0!important}
+.dl-stage.dl-web>.dl-layer{display:none}
+
+@media print{
+  .dl-printing>body>:not(.dl-print-root){display:none!important}
+  .dl-printing,.dl-printing>body{margin:0!important;padding:0!important;height:auto!important;overflow:visible!important;background:#fff!important}
+}
+@media screen{.dl-print-root{position:absolute;left:-100000px;top:0;visibility:hidden}}
+.dl-print-page{position:relative;overflow:hidden;break-after:page;break-inside:avoid;contain:layout paint;background:#fff}
+.dl-print-page:last-child{break-after:auto}
+.dl-print-page>*{position:absolute;text-rendering:geometricPrecision}
+.dl-print-text.ProseMirror{isolation:isolate;box-sizing:border-box;display:flow-root}
+.dl-print-page *{-webkit-print-color-adjust:exact;print-color-adjust:exact}

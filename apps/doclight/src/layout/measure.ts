@@ -1,0 +1,417 @@
+/**
+ * Reads boxes from the DOM. Never writes, except for one class on the root (`natural`)
+ * that switches every spacer off when a table that already has them must be read again.
+ */
+import type { Node as PmNode } from "@tiptap/pm/model";
+import type { EditorView } from "@tiptap/pm/view";
+import type { ParagraphProps } from "@/model/document";
+import { moveBox, type AtomBox, type Box, type Cell, type ForcedBreak, type Line, type Row, type TableBox, type TextBox } from "./boxes";
+
+export interface LineGap {
+  /** Position after the last character of the line above. */
+  pos: number;
+  gap: number;
+}
+
+export interface MeasureHost {
+  view: EditorView;
+  scale(): number;
+  props(node: PmNode): ParagraphProps;
+  /** Spacers inside a paragraph, as they are in the DOM now. */
+  lineGaps(from: number, to: number): LineGap[];
+  /** The block carries a spacer above it. */
+  hasTopGap(pos: number): boolean;
+  hasGaps(from: number, to: number): boolean;
+  /** Down to what the browser can represent. */
+  floor(value: number): number;
+}
+
+interface BlockCss {
+  before: number;
+  after: number;
+  line: number;
+  /** Padding and borders above and below the text. */
+  top: number;
+  bottom: number;
+  painted: boolean;
+}
+
+const num = (value: string) => Number.parseFloat(value) || 0;
+export const NATURAL = "dl-natural";
+const LAYOUT_CLASS = /\bdl-(?:brk|inset|anchored-host)\b/g;
+const isBookmark = (node: PmNode) => node.type.name === "bookmarkStart" || node.type.name === "bookmarkEnd";
+
+/** Groups the rectangles of a paragraph, in text order, into lines. */
+export function groupLines(rects: readonly { top: number; bottom: number }[]): { top: number; bottom: number; first: number }[] {
+  const lines: { top: number; bottom: number; first: number }[] = [];
+  let current: { top: number; bottom: number; first: number } | undefined;
+  for (const rect of rects) {
+    if (rect.bottom - rect.top < 0.5) continue;
+    const middle = (rect.top + rect.bottom) / 2;
+    if (!current || middle > current.bottom) {
+      current = { top: rect.top, bottom: rect.bottom, first: rect.top };
+      lines.push(current);
+    } else {
+      current.top = Math.min(current.top, rect.top);
+      current.bottom = Math.max(current.bottom, rect.bottom);
+    }
+  }
+  return lines;
+}
+
+/** Line boxes from the text rectangles; `ideal` is the line height the styles ask for. */
+export function lineBoxes(
+  text: { top: number; bottom: number; first: number }[], height: number, padTop: number, padBottom: number, ideal: number,
+): Line[] {
+  const count = text.length;
+  const inner = height - padTop - padBottom;
+  if (count === 0) return [{ top: 0, bottom: height, fitTop: 0, fitBottom: height, notes: [] }];
+  const uniform = ideal > 0 && Math.abs(inner - count * ideal) < 0.05 * count + 0.05;
+  const lines: Line[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const last = index === count - 1;
+    const bottom = last ? height : uniform
+      ? padTop + (inner * (index + 1)) / count
+      : (text[index].bottom + text[index + 1].top) / 2;
+    const fitBottom = uniform ? padTop + ideal * (index + 1) + (last ? padBottom : 0) : quarter(bottom);
+    const previous = lines.at(-1);
+    lines.push({ top: previous?.bottom ?? 0, bottom, fitTop: previous?.fitBottom ?? 0, fitBottom, notes: [] });
+  }
+  return lines;
+}
+
+const quarter = (value: number) => Math.round(value * 4) / 4;
+
+export class Measurer {
+  private readonly css = new Map<string, BlockCss>();
+  private natural = false;
+
+  constructor(private readonly host: MeasureHost) {}
+
+  clearCache(): void {
+    this.css.clear();
+  }
+
+  /** Spacers are off from here until `leaveNatural`. */
+  enterNatural(): void {
+    if (this.natural) return;
+    this.natural = true;
+    this.host.view.dom.classList.add(NATURAL);
+  }
+  leaveNatural(): void {
+    if (!this.natural) return;
+    this.natural = false;
+    this.host.view.dom.classList.remove(NATURAL);
+  }
+
+  private blockCss(el: HTMLElement, cacheable: boolean, hasGap: boolean): BlockCss {
+    const key = `${el.className.replace(LAYOUT_CLASS, "").trim()}|${(el.getAttribute("style") ?? "").replace(/--dl-(?:gap|sr|dx)[^;]*;?/g, "").trim()}`;
+    const known = cacheable ? this.css.get(key) : undefined;
+    if (known) return known;
+    if (hasGap) this.enterNatural();
+    const style = getComputedStyle(el);
+    const css: BlockCss = {
+      before: num(style.marginTop),
+      after: num(style.marginBottom),
+      line: num(style.lineHeight),
+      top: num(style.paddingTop) + num(style.borderTopWidth),
+      bottom: num(style.paddingBottom) + num(style.borderBottomWidth),
+      painted: !/^(?:transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor) ||
+        ["borderTopWidth", "borderLeftWidth", "borderRightWidth", "borderBottomWidth"]
+          .some((side) => num(style[side as "borderTopWidth"]) > 0),
+    };
+    if (cacheable) this.css.set(key, css);
+    return css;
+  }
+
+  /** `previous` is the box above in the same flow; `origin`, the top of the cell when there is none. */
+  box(node: PmNode, pos: number, el: HTMLElement, previous: { box: Box; el: HTMLElement } | null, origin: number | null, nested = false): Box {
+    const { host } = this;
+    const scale = host.scale();
+    const isText = node.isTextblock;
+    const topGap = !nested && host.hasTopGap(pos);
+    if (node.type.name === "table" && host.hasGaps(pos, pos + node.nodeSize)) this.enterNatural();
+    const css = this.blockCss(el, isText && !nested, topGap);
+    const rect = el.getBoundingClientRect();
+    const gaps = isText && !this.natural ? host.lineGaps(pos, pos + node.nodeSize) : [];
+    const h = rect.height / scale - gaps.reduce((sum, gap) => sum + gap.gap, 0);
+    const own = Math.max(css.before, previous?.box.after ?? 0);
+    let lead = host.floor(own);
+    if (previous && (!topGap || this.natural)) lead = (rect.top - previous.el.getBoundingClientRect().bottom) / scale;
+    else if (!previous) lead = origin === null ? css.before : (rect.top - origin) / scale;
+    // Margins that no longer look like the styles say belong to an object beside the text.
+    const fitLead = Math.abs(lead - own) < 0.1 ? own : quarter(lead);
+    const base = {
+      node, index: 0, pos, h, fit: quarter(h), lead, fitLead, before: css.before, after: css.after,
+      keepNext: false, breakBefore: false, sectionEnd: null, notes: [] as string[], anchors: [] as number[],
+    };
+    node.descendants((child, rel) => {
+      if (child.type.name === "footnoteRef") base.notes.push(String(child.attrs.noteId));
+      else if (child.attrs.anchor && child.isInline) base.anchors.push(rel + 1);
+    });
+    if (isText) return this.textBox(base, node, el, css);
+    if (node.type.name === "table" && el instanceof HTMLTableElement) return this.tableBox(base, node, el);
+    const atom: AtomBox = { ...base, kind: "atom" };
+    return atom;
+  }
+
+  private textBox(base: Omit<AtomBox, "kind">, node: PmNode, el: HTMLElement, css: BlockCss): TextBox {
+    const props = this.host.props(node);
+    const forced: ForcedBreak[] = [];
+    node.descendants((child, rel) => {
+      if (child.type.name !== "pageBreak" && child.type.name !== "columnBreak") return;
+      forced.push({ kind: child.type.name === "pageBreak" ? "page" : "column", rel, atEnd: false });
+    });
+    const last = forced.at(-1);
+    if (last) {
+      last.atEnd = true;
+      node.nodesBetween(last.rel + 1, node.content.size, (child, rel) => {
+        if (child.isInline && rel > last.rel && !isBookmark(child)) last.atEnd = false;
+      });
+    }
+    const inner = base.h - css.top - css.bottom;
+    const count = css.line > 0 ? Math.round(inner / css.line) : 0;
+    const uniform = count > 0 && Math.abs(inner - count * css.line) < 0.05 * count + 0.05;
+    const box: TextBox = {
+      ...base, kind: "text", uniform,
+      fit: uniform ? count * css.line + css.top + css.bottom : base.fit,
+      keepNext: Boolean(props.keepNext), keepLines: Boolean(props.keepLines), widow: props.widowControl !== false,
+      breakBefore: Boolean(props.pageBreakBefore), sectionEnd: (node.attrs.sectionId as string | null) ?? null,
+      forced, painted: css.painted,
+      lines: () => this.detail(box, el, css).lines,
+      forcedLine: (index) => this.detail(box, el, css).forcedLines[index],
+      lineStart: (index) => this.lineStart(box, el, css, index),
+    };
+    return box;
+  }
+
+  private readonly details = new WeakMap<TextBox, { lines: Line[]; forcedLines: number[]; starts: Map<number, number> }>();
+
+  /** Client coordinates to a height inside the box, without the spacers above that point. */
+  private reader(box: TextBox, el: HTMLElement): (y: number) => number {
+    const scale = this.host.scale();
+    const { top } = el.getBoundingClientRect();
+    if (this.natural) return (y) => (y - top) / scale;
+    const gaps = this.host.lineGaps(box.pos, box.pos + box.node.nodeSize).map(({ pos, gap }) => {
+      const rect = this.host.view.coordsAtPos(pos, -1);
+      return { after: (rect.top + rect.bottom) / 2 + (gap * scale) / 2, gap };
+    });
+    return (y) => {
+      let value = (y - top) / scale;
+      for (const gap of gaps) if (y > gap.after) value -= gap.gap;
+      return value;
+    };
+  }
+
+  private detail(box: TextBox, el: HTMLElement, css: BlockCss) {
+    let detail = this.details.get(box);
+    if (detail) return detail;
+    const read = this.reader(box, el);
+    const range = document.createRange();
+    const rects: { top: number; bottom: number }[] = [];
+    const collect = () => {
+      for (const rect of range.getClientRects()) {
+        if (rect.height > 0) rects.push({ top: read(rect.top), bottom: read(rect.bottom) });
+      }
+    };
+    if (box.anchors.length) {
+      // Objects out of the flow do not make lines.
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_ALL, (candidate) =>
+        candidate instanceof Element && candidate.classList.contains("dl-anchored")
+          ? NodeFilter.FILTER_REJECT
+          : candidate.firstChild ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT);
+      while (walker.nextNode()) {
+        range.selectNode(walker.currentNode);
+        collect();
+      }
+    } else {
+      range.selectNodeContents(el);
+      collect();
+    }
+    const lines = lineBoxes(groupLines(rects), box.h, css.top, css.bottom, css.line);
+    const lineAt = (y: number) => {
+      const index = lines.findIndex((line) => y < line.bottom);
+      return index < 0 ? lines.length - 1 : index;
+    };
+    const nodeEl = (rel: number) => this.host.view.nodeDOM(box.pos + 1 + rel) as HTMLElement | null;
+    const forcedLines = box.forced.map(({ rel }) => {
+      const breakEl = nodeEl(rel);
+      if (!breakEl) return lines.length;
+      const y = read(breakEl.getBoundingClientRect().top);
+      const index = lines.findIndex((line) => (line.top + line.bottom) / 2 > y);
+      return index < 0 ? lines.length : index;
+    });
+    if (box.notes.length) {
+      box.node.descendants((child, rel) => {
+        if (child.type.name !== "footnoteRef") return;
+        const rect = nodeEl(rel)?.getBoundingClientRect();
+        if (rect) lines[lineAt(read((rect.top + rect.bottom) / 2))].notes.push(String(child.attrs.noteId));
+      });
+    }
+    detail = { lines, forcedLines, starts: new Map() };
+    this.details.set(box, detail);
+    return detail;
+  }
+
+  /** Offset in the paragraph where a line starts, by bisection on the vertical place of each position. */
+  private lineStart(box: TextBox, el: HTMLElement, css: BlockCss, index: number): number {
+    const detail = this.detail(box, el, css);
+    const known = detail.starts.get(index);
+    if (known !== undefined) return known;
+    const { view } = this.host;
+    const read = this.reader(box, el);
+    const limit = detail.lines[index]?.top ?? Infinity;
+    const size = box.node.content.size;
+    let low = 0;
+    let high = size;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const rect = view.coordsAtPos(box.pos + 1 + middle, 1);
+      if (read((rect.top + rect.bottom) / 2) > limit) high = middle;
+      else low = middle + 1;
+    }
+    detail.starts.set(index, low);
+    return low;
+  }
+
+  private tableBox(base: Omit<AtomBox, "kind">, node: PmNode, el: HTMLTableElement): TableBox {
+    const scale = this.host.scale();
+    const { top } = el.getBoundingClientRect();
+    const rows: Row[] = [];
+    const starts: number[] = [];
+    let leadingHeaders = true;
+    let headerRows = 0;
+    let fitBottom = 0;
+    /** Cells that reach below the row they start in. */
+    const tall: { row: number; index: number; until: number }[] = [];
+    const cellCache = new Map<number, Cell[]>();
+    const cellsOf = (index: number): Cell[] => {
+      let cells = cellCache.get(index);
+      if (!cells) {
+        // Another part of the table may have spacers by now.
+        if (this.host.hasGaps(box.pos, box.pos + node.nodeSize)) this.enterNatural();
+        cells = this.cells(node.child(index), box.pos + 1 + starts[index], el.rows[index], index);
+        cellCache.set(index, cells);
+      }
+      return cells;
+    };
+    node.forEach((row, offset, index) => {
+      const rect = el.rows[index]?.getBoundingClientRect();
+      const rowTop = rect ? (rect.top - top) / scale : 0;
+      const rowBottom = rect ? (rect.bottom - top) / scale : rowTop;
+      const fitTop = fitBottom;
+      fitBottom += quarter(rowBottom - rowTop);
+      starts.push(offset);
+      if (row.attrs.header && leadingHeaders) headerRows += 1;
+      else leadingHeaders = false;
+      const notes: string[] = [];
+      if (base.notes.length) {
+        row.descendants((child) => {
+          if (child.type.name === "footnoteRef") notes.push(String(child.attrs.noteId));
+        });
+      }
+      let keepNext = row.childCount > 0;
+      row.forEach((cell, _offset, cellIndex) => {
+        const first = cell.firstChild;
+        keepNext &&= Boolean(first?.isTextblock && this.host.props(first).keepNext);
+        const span = Number(cell.attrs.rowspan) || 1;
+        if (span > 1) tall.push({ row: index, index: cellIndex, until: index + span });
+      });
+      const reaching = tall.filter((cell) => cell.row < index && cell.until > index);
+      const height = row.attrs.height as { value: number; rule: string } | null;
+      rows.push({
+        top: rowTop, bottom: rowBottom, fitTop, fitBottom, keepNext, notes,
+        cantSplit: Boolean(row.attrs.cantSplit) || height?.rule === "exact",
+        sized: Boolean(height && height.value > 0),
+        cells: () => cellsOf(index),
+        spanning: () => reaching.map((cell) => cellsOf(cell.row)[cell.index]),
+      });
+    });
+    if (headerRows === rows.length) headerRows = 0;
+    const box: TableBox = {
+      ...base, kind: "table", rows, headerRows, keepNext: rows.at(-1)?.keepNext ?? false,
+      move(by) {
+        for (const cells of cellCache.values()) {
+          for (const cell of cells) {
+            cell.pos += by;
+            for (const inner of cell.boxes) moveBox(inner, inner.pos + by);
+          }
+        }
+      },
+    };
+    return box;
+  }
+
+  private cells(row: PmNode, pos: number, tr: HTMLTableRowElement | undefined, index: number): Cell[] {
+    const scale = this.host.scale();
+    const cells: Cell[] = [];
+    /** What the fullest cell leaves below its text: the bottom border. */
+    let slack = Infinity;
+    row.forEach((node, offset, cellIndex) => {
+      const td = tr?.cells[cellIndex];
+      const cellPos = pos + 1 + offset;
+      const cell: Cell = {
+        node, pos: cellPos, row: index, rowspan: Number(node.attrs.rowspan) || 1,
+        padding: 0, padTop: 0, padBottom: 0, boxes: [],
+      };
+      cells.push(cell);
+      if (!td) return;
+      const style = getComputedStyle(td);
+      const rect = td.getBoundingClientRect();
+      cell.padding = num(style.paddingTop);
+      // Collapsed borders give each cell a share the computed style does not tell.
+      let border = td.clientTop;
+      const inside = td.firstElementChild;
+      if (inside && style.verticalAlign === "top") {
+        const start = (inside.getBoundingClientRect().top - rect.top) / scale - num(getComputedStyle(inside).marginTop);
+        if (Math.abs(start - cell.padding - border) <= 1.5) border = start - cell.padding;
+      }
+      cell.padTop = cell.padding + border;
+      cell.padBottom = num(style.paddingBottom);
+      const lastChild = td.lastElementChild;
+      if (lastChild && cell.rowspan === 1) {
+        const end = lastChild.getBoundingClientRect().bottom / scale + num(getComputedStyle(lastChild).marginBottom);
+        slack = Math.min(slack, rect.bottom / scale - end - cell.padBottom);
+      }
+      const origin = rect.top + cell.padTop * scale;
+      let previous: { box: Box; el: HTMLElement } | null = null;
+      for (const { node: child, pos: childPos } of flatten(node, cellPos + 1)) {
+        const el = this.host.view.nodeDOM(childPos);
+        if (!(el instanceof HTMLElement)) continue;
+        const block = blockElement(el);
+        const box = this.box(child, childPos, block, previous, origin, true);
+        box.index = cell.boxes.length;
+        cell.boxes.push(box);
+        previous = { box, el: block };
+      }
+      if (style.verticalAlign !== "top" && cell.boxes[0]) {
+        // Alignment moves the content; when a cell is cut it goes back to the top.
+        cell.boxes[0].lead = cell.boxes[0].before;
+        cell.boxes[0].fitLead = cell.boxes[0].before;
+      }
+    });
+    if (slack > 0 && slack < 4) for (const cell of cells) cell.padBottom += slack;
+    return cells;
+  }
+}
+
+/** Table views may wrap the table to add handles. */
+export function blockElement(el: HTMLElement): HTMLElement {
+  if (el instanceof HTMLTableElement || !el.querySelector) return el;
+  if (el.tagName !== "DIV" || el.classList.contains("dl-raw-block")) return el;
+  return (el.querySelector(":scope > table") as HTMLElement | null) ?? el;
+}
+
+export interface FlatBlock { node: PmNode; pos: number }
+
+/** Blocks in reading order, with content controls opened. `base` is the position of the first child. */
+export function flatten(parent: PmNode, base: number, into: FlatBlock[] = []): FlatBlock[] {
+  let pos = base;
+  for (let index = 0; index < parent.childCount; index += 1) {
+    const node = parent.child(index);
+    if (node.type.name === "sdtBlock") flatten(node, pos + 1, into);
+    else into.push({ node, pos });
+    pos += node.nodeSize;
+  }
+  return into;
+}

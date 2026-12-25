@@ -1,0 +1,111 @@
+/**
+ * What the paginator knows about the document. Positions exist twice: `h` and friends are
+ * what the browser laid out, and place things on screen; the `fit` ones are ideal metrics
+ * that do not depend on the pixel ratio, and decide where pages break.
+ */
+import type { Node as PmNode } from "@tiptap/pm/model";
+
+export interface Line {
+  /** From the top of the box. */
+  top: number;
+  bottom: number;
+  fitTop: number;
+  fitBottom: number;
+  notes: string[];
+}
+
+export interface ForcedBreak {
+  kind: "page" | "column";
+  /** Offset of the break node inside the paragraph content. */
+  rel: number;
+  /** Nothing but the paragraph mark follows: the next block moves, not this one. */
+  atEnd: boolean;
+}
+
+interface BaseBox {
+  node: PmNode;
+  /** Place among the top-level boxes. Kept current by the engine, like `pos`. */
+  index: number;
+  /** Document position before the node. Kept current by the engine. */
+  pos: number;
+  h: number;
+  fit: number;
+  /** Distance to the previous box, or to the top of the cell. */
+  lead: number;
+  fitLead: number;
+  before: number;
+  after: number;
+  keepNext: boolean;
+  breakBefore: boolean;
+  /** Section that ends with this box. */
+  sectionEnd: string | null;
+  /** Footnotes anywhere inside, in order. */
+  notes: string[];
+  /** Inline objects with an anchor: offsets from `pos`. */
+  anchors: number[];
+}
+
+export interface TextBox extends BaseBox {
+  kind: "text";
+  keepLines: boolean;
+  widow: boolean;
+  /** Every line has the same, known height. */
+  uniform: boolean;
+  forced: ForcedBreak[];
+  /** Backgrounds or borders that must not be painted between pages. */
+  painted: boolean;
+  lines(): Line[];
+  /** Index of the first line after forced break number `index`. */
+  forcedLine(index: number): number;
+  /** Offset in the paragraph content where line `index` starts. */
+  lineStart(index: number): number;
+}
+
+export interface Cell {
+  node: PmNode;
+  pos: number;
+  row: number;
+  rowspan: number;
+  /** Padding alone, and with the border: where the content starts. */
+  padding: number;
+  padTop: number;
+  padBottom: number;
+  boxes: Box[];
+}
+
+export interface Row {
+  top: number;
+  bottom: number;
+  fitTop: number;
+  fitBottom: number;
+  cantSplit: boolean;
+  keepNext: boolean;
+  /** Has a height of its own, so a gap has to be added to it. */
+  sized: boolean;
+  notes: string[];
+  /** Cells that start in this row. */
+  cells(): Cell[];
+  /** Cells of earlier rows that reach into this one. */
+  spanning(): Cell[];
+}
+
+export interface TableBox extends BaseBox {
+  kind: "table";
+  rows: Row[];
+  headerRows: number;
+  /** Updates the positions of the cells read so far. */
+  move(by: number): void;
+}
+
+export interface AtomBox extends BaseBox {
+  kind: "atom";
+}
+
+export type Box = TextBox | TableBox | AtomBox;
+
+export function moveBox(box: Box, pos: number): void {
+  const by = pos - box.pos;
+  if (by === 0) return;
+  box.pos = pos;
+  if (box.kind === "table") box.move(by);
+}
