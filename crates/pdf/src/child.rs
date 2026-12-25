@@ -340,8 +340,8 @@ impl Child {
     }
 }
 
-/// Does [`Work`] in a process apart, which may take [`limits::writing`] and nothing else: no other file, no other document
-/// and no program. Each result comes as soon as it is ready.
+/// Does [`Work`] in a process apart, which may take [`limits::writing`], gets no handle of other documents, and cannot
+/// write files or start programs. Each result comes as soon as it is ready.
 pub fn write(program: &Path, mut work: Work, mut ready: impl FnMut(Outcome) -> Result<()>) -> Result<()> {
     let files = std::mem::take(&mut work.files);
     let total: usize = files.iter().map(Vec::len).sum();
