@@ -1,6 +1,6 @@
 /** The slide that the audience sees, on whatever window shows it. */
 import type { Transition } from "~/app/model";
-import { Picture } from "~/stage/drawing";
+import { bringFonts, Picture } from "~/stage/drawing";
 import type { Blank } from "./run";
 
 /** All that is needed to draw a moment of the presentation. */
@@ -16,10 +16,10 @@ export interface Frame {
 }
 
 const decoded = new Map<string, Promise<unknown>>();
-/** Pictures of a slide that comes later, so that it does not appear by pieces. */
+/** Pictures and fonts of a slide that comes later, so that it does not appear by pieces. */
 export function preload(html: string): Promise<unknown> {
   const urls = [...html.matchAll(/(?:href="|url\((?:&quot;|"|')?)(http:\/\/slidelight-media[^"')&]+)/g)].map(([, url]) => url);
-  return Promise.all(urls.map((url) => {
+  return Promise.all([bringFonts(html), ...urls.map((url) => {
     let waiting = decoded.get(url);
     if (!waiting) {
       const image = new Image();
@@ -29,7 +29,7 @@ export function preload(html: string): Promise<unknown> {
       if (decoded.size > 60) decoded.delete(decoded.keys().next().value!);
     }
     return waiting;
-  }));
+  })]);
 }
 
 /** Without movement for whoever asked Windows for less of it: a push is then a fade. */

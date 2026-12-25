@@ -13,7 +13,7 @@ import { editPicture } from "~/looks/open";
 import { APART, pictureIn } from "~/script/commands";
 import { ScriptEditor } from "~/script/editor";
 import { written } from "~/script/schema";
-import { isTooMuch, measure, prepare } from "~/stage/drawing";
+import { bringFonts, isTooMuch, measure, prepare } from "~/stage/drawing";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
 import type { Changed, Edit, Picked, PictureInfo, ShapeInfo, SlideInfo } from "./model";
 
@@ -405,10 +405,10 @@ export class Deck {
       const rev = this.slides.get(id)?.rev ?? 0;
       let [html] = await backend.render(this.id, [id]);
       if (this.unfit.has(id)) {
-        const { html: fitted, texts } = measure(html, this.slides.get(id)?.touched);
+        const { html: fitted, texts } = await measure(html, this.slides.get(id)?.touched);
         html = fitted;
         if (await backend.fit(this.id, id, rev, texts)) this.unfit.delete(id);
-      }
+      } else await bringFonts(html);
       this.drawings.set(id, { rev, html });
       const full = isTooMuch(html);
       if (full !== this.full.has(id)) {
@@ -437,12 +437,12 @@ export class Deck {
   preview(id: number, edit: Edit): Promise<string> {
     return prepare().then(() => this.run(async () => {
       const keys = edit.type === "arrange" ? edit.shapes : edit.type === "text" ? [edit] : [];
-      return measure(await backend.preview(this.id, id, edit), this.scripted ? null : [...(this.slides.get(id)?.touched ?? []), ...keys]).html;
+      return (await measure(await backend.preview(this.id, id, edit), this.scripted ? null : [...(this.slides.get(id)?.touched ?? []), ...keys])).html;
     }));
   }
   /** The current slide with each composition. */
   previews(id: number): Promise<{ composition: string; html: string }[]> {
-    return prepare().then(() => this.run(async () => (await backend.previews(this.id, id)).map(([composition, html]) => ({ composition, html: measure(html).html }))));
+    return prepare().then(() => this.run(async () => Promise.all((await backend.previews(this.id, id)).map(async ([composition, html]) => ({ composition, html: (await measure(html)).html })))));
   }
 
   /** Asks the engine something about the deck as it is now, with everything written in it. */

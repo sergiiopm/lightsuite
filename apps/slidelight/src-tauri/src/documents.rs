@@ -34,6 +34,12 @@ pub fn name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
+#[derive(Debug, Default, Serialize)]
+pub struct Lacks {
+    pub fonts: Vec<String>,
+    pub objects: usize,
+}
+
 /// Mirrors `Opened` in `backend.ts`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -276,6 +282,27 @@ impl Store {
 
     pub fn preview(&self, id: &str, slide: u32, edit: Edit) -> Result<String> {
         Ok(lock(&self.get(id)?.session).preview(slide, edit, &base(id))?)
+    }
+
+    /// Slide by slide, so that nobody waits for all of them.
+    pub fn lacks(&self, id: &str) -> Result<Lacks> {
+        let mut all = Lacks::default();
+        for index in 0.. {
+            let document = self.get(id)?;
+            // One that cannot be drawn says so in its place.
+            let found = {
+                let session = lock(&document.session);
+                if index >= session.deck().slides()?.len() {
+                    break;
+                }
+                session.deck().lacks(index).unwrap_or_default()
+            };
+            all.objects += found.objects;
+            all.fonts.extend(found.fonts);
+        }
+        all.fonts.sort();
+        all.fonts.dedup();
+        Ok(all)
     }
 
     pub fn media(&self, id: &str, part: &str) -> Option<(Vec<u8>, String)> {

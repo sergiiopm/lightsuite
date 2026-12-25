@@ -20,6 +20,9 @@ export const script = {
 };
 export const stage = {
   live: "Diapositiva", compositions: "Composición", compositionOf: "Composición {name}", cover: "Portada", titleText: "Título y texto", columns: "Columnas", figure: "Dato", quote: "Cita", picture: "Con imagen", photo: "Imagen grande", table: "Tabla", byHand: "A mano",
+  fonts: "Este PC no tiene la fuente {names}. Se ve con otra parecida, así que las líneas pueden acabar en otro sitio que en PowerPoint.|Este PC no tiene las fuentes {names}. Se ven con otras parecidas, así que las líneas pueden acabar en otro sitio que en PowerPoint.",
+  moreFonts: "{count} más",
+  undrawn: "Un gráfico u objeto no se dibuja aquí. Se conserva en el archivo y PowerPoint lo muestra.|{count} gráficos u objetos no se dibujan aquí. Se conservan en el archivo y PowerPoint los muestra.",
   notes: "Notas", notesEmpty: "Escribe las notas de esta diapositiva", failed: "Esta diapositiva no se puede dibujar. Al guardar se conserva como está.",
   emptyTitle: "Haz clic para escribir un título", emptyText: "Haz clic para escribir",
   insert: "Insertar", insertOf: "Insertar {name}", textBox: "Cuadro de texto", rect: "Rectángulo", roundRect: "Rectángulo redondeado", ellipse: "Elipse", triangle: "Triángulo", rightArrow: "Flecha gruesa",

@@ -7,7 +7,7 @@ import type { Deck } from "~/app/deck";
 import type { LayoutView, Theme } from "~/app/model";
 import { useDeck } from "~/app/session";
 import { Tool } from "~/shell/Tool";
-import { measure } from "~/stage/drawing";
+import { bringFonts, measure } from "~/stage/drawing";
 import { Frame } from "~/stage/Stage";
 import { opened, pictureOf } from "./open";
 import { PictureDialog } from "./PictureDialog";
@@ -63,10 +63,13 @@ function LooksOf({ deck }: { deck: Deck }) {
   const [cards, setCards] = useState<[string, Theme, string][]>([]);
   useEffect(() => {
     let stale = false;
-    void deck.query(async () => [await backend.theme(deck.id), await backend.looks(deck.id, id)] as const).then(([now, list]) => {
+    void deck.query(async () => {
+      const looks = await backend.looks(deck.id, id);
+      return [await backend.theme(deck.id), await Promise.all(looks.map(async ([name, look, html]): Promise<[string, Theme, string]> => [name, look, (await measure(html)).html]))] as const;
+    }).then(([now, list]) => {
       if (stale) return;
       setTheme(now);
-      setCards(list.map(([name, look, html]) => [name, look, measure(html).html]));
+      setCards(list);
     }, () => undefined);
     return () => { stale = true; };
   }, [deck, id, rev]);
@@ -126,9 +129,16 @@ function Layouts({ deck, slide, way }: { deck: Deck; slide: number; way: "insert
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let stale = false;
-    void deck.query(() => backend.layouts(deck.id, slide, way === "change")).then(([all, own]) => {
+    void deck.query(async () => {
+      const [all, own] = await backend.layouts(deck.id, slide, way === "change");
+      return [await Promise.all(all.map(async ([layout, html]) => {
+        if (way === "change") return { layout, html: (await measure(html)).html };
+        await bringFonts(html);
+        return { layout, html };
+      })), own] as const;
+    }).then(([all, own]) => {
       if (stale) return;
-      setList(all.map(([layout, html]) => ({ layout, html: way === "change" ? measure(html).html : html })));
+      setList(all);
       setCurrent(own);
     }, () => { if (!stale) setList([]); });
     return () => { stale = true; };

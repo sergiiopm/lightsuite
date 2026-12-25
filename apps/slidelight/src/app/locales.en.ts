@@ -22,6 +22,9 @@ export const script: typeof es.script = {
 };
 export const stage: typeof es.stage = {
   live: "Slide", compositions: "Composition", compositionOf: "Composition, {name}", cover: "Cover", titleText: "Title and text", columns: "Columns", figure: "Figure", quote: "Quote", picture: "With picture", photo: "Large picture", table: "Table", byHand: "By hand",
+  fonts: "This PC doesn't have the font {names}. A similar one is shown, so lines may end in a different place than in PowerPoint.|This PC doesn't have the fonts {names}. Similar ones are shown, so lines may end in a different place than in PowerPoint.",
+  moreFonts: "{count} more",
+  undrawn: "One chart or object isn't drawn here. It stays in the file, and PowerPoint shows it.|{count} charts or objects aren't drawn here. They stay in the file, and PowerPoint shows them.",
   notes: "Notes", notesEmpty: "Write the notes of this slide", failed: "This slide can't be drawn. It is kept as it is when you save.",
   emptyTitle: "Click to write a title", emptyText: "Click to write",
   insert: "Insert", insertOf: "Insert {name}", textBox: "Text box", rect: "Rectangle", roundRect: "Rounded rectangle", ellipse: "Ellipse", triangle: "Triangle", rightArrow: "Block arrow",

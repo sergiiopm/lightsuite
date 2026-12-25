@@ -11,7 +11,7 @@ use tauri::{AppHandle, State, WebviewWindow};
 use crate::allowed::Allowed;
 use crate::dialogs::{self, Filter};
 use crate::disk;
-use crate::documents::{Layouts, Opened, Recovery, Saved, Store};
+use crate::documents::{Lacks, Layouts, Opened, Recovery, Saved, Store};
 use crate::error::{Error, Result};
 use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
@@ -182,8 +182,16 @@ pub async fn deck_preview(id: String, slide: u32, edit: Edit, store: Documents<'
 
 /// How a slide is drawn, and the faces the page has to declare for it.
 #[tauri::command]
-pub fn slide_styles() -> [&'static str; 2] {
-    [pptx::STYLE, pptx::FACES]
+pub async fn slide_styles() -> Result<[String; 2]> {
+    // The first time it looks at every font of the PC.
+    work(|| Ok([pptx::STYLE.into(), pptx::local_faces() + &pptx::office_faces(|id, _| crate::media::font_address(id))])).await
+}
+
+/// What the deck shows otherwise than PowerPoint: fonts that this PC does not have, and objects that are not drawn.
+#[tauri::command]
+pub async fn deck_lacks(id: String, store: Documents<'_>) -> Result<Lacks> {
+    let store = store.inner().clone();
+    work(move || store.lacks(&id)).await
 }
 
 #[tauri::command]

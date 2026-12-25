@@ -10,10 +10,12 @@ const sheet = new CSSStyleSheet();
 let ready: Promise<void> | null = null;
 let written = "";
 let declared = "";
+/** Faces that the engine declares, by family in lower case. The rest of the fonts are of Windows. */
+const families = new Map<string, FontFace[]>();
 export const faces = (): string => declared;
 /** How the engine draws a slide. Empty until `prepare`. */
 export const styles = (): string => written;
-/** Styles and fonts, before the first slide: a text measured with another font would be wrong. */
+/** The styles, before the first slide. */
 /** `given`: what the engine says of them, in a page that cannot ask. */
 export const prepare = (given?: readonly [string, string]): Promise<void> => (ready ??= (given ? Promise.resolve(given) : backend.styles()).then(async ([style, faces]) => {
   written = style;
@@ -23,8 +25,17 @@ export const prepare = (given?: readonly [string, string]): Promise<void> => (re
   const element = document.createElement("style");
   element.textContent = faces;
   document.head.append(element);
-  await Promise.all([...document.fonts].map((face) => face.load().catch(() => undefined)));
+  for (const face of document.fonts) {
+    const name = face.family.replace(/^["']|["']$/g, "").toLowerCase();
+    families.set(name, [...(families.get(name) ?? []), face]);
+  }
 }));
+/** Brings the fonts of a slide, and only those: a text measured or shown with another one would be wrong. */
+export async function bringFonts(html: string): Promise<void> {
+  const names = new Set([...html.matchAll(/font(?:-family)?:([^;"]*)/g)].flatMap(([, list]) => [...list.matchAll(/'([^']+)'/g)].map(([, name]) => name.toLowerCase())));
+  const waiting = [...names].flatMap((name) => families.get(name) ?? []).filter(({ status }) => status === "unloaded" || status === "loading");
+  if (waiting.length) await Promise.all(waiting.map((face) => face.load().catch(() => undefined)));
+}
 
 function holder(): { host: HTMLElement; root: ShadowRoot } {
   const host = document.createElement("div");
@@ -93,7 +104,8 @@ export const isTooMuch = (html: string): boolean => /--k:\s*0?\.[0-4]/.test(html
 let bench: ShadowRoot | null = null;
 export interface Measured { html: string; texts: Fitted[] }
 /** Fits the texts of a slide out of sight and gives it back drawn like that. `only`: the others keep the size they came with. */
-export function measure(html: string, only?: readonly Picked[] | null): Measured {
+export async function measure(html: string, only?: readonly Picked[] | null): Promise<Measured> {
+  await bringFonts(html);
   if (!bench) {
     const { host, root } = holder();
     host.style.cssText = "position:fixed;left:0;top:0;width:10px;height:10px;visibility:hidden;pointer-events:none";

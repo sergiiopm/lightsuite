@@ -59,7 +59,9 @@ const shoot = async (t, name) => {
   await t.page.setViewportSize({ width: 1440, height: 900 });
 };
 /** Slide on the screen while presenting. */
-const shown = (t) => t.page.evaluate(() => [...document.querySelector(".present .slide").shadowRoot.querySelectorAll(".p")][0]?.textContent);
+const shown = (t) => t.page.evaluate(() => document.querySelector(".present .slide")?.shadowRoot.querySelector(".p")?.textContent);
+/** The number changes before the slide, which waits for its pictures and fonts. */
+const shows = (t, text) => until(async () => (await shown(t)) === text, `not shown: ${text}`);
 
 export const failed = await run("show", {
   async "a whole text is a deck"(t) {
@@ -83,12 +85,12 @@ export const failed = await run("show", {
   async "presents from the start, there and back, and leaves where it was"(t) {
     await t.press("F5");
     await t.page.waitForSelector(".present[open][data-at='1']");
-    assert.equal(await shown(t), "El mercado abre por la tarde");
+    await shows(t, "El mercado abre por la tarde");
     await t.press("ArrowRight", "Space");
     await t.page.waitForSelector(".present[data-at='3']");
     await t.press("PageUp");
     await t.page.waitForSelector(".present[data-at='2']");
-    assert.equal(await shown(t), "A las dos, la plaza se vacía");
+    await shows(t, "A las dos, la plaza se vacía");
     if (shots) await t.page.screenshot({ path: path.join(shots, "presentar.png") });
     await t.press("End");
     await t.page.waitForSelector(".present[data-at='5']");
@@ -115,14 +117,14 @@ export const failed = await run("show", {
     await t.page.waitForSelector(".present[data-at='1']");
     await t.press("ArrowRight", "ArrowRight");
     await t.page.waitForSelector(".present[data-at='4']");
-    assert.equal(await shown(t), "Qué cambia");
+    await shows(t, "Qué cambia");
     await t.press("End");
     await t.page.waitForSelector(".present[data-at='5']");
     await t.press("Escape");
     await t.page.click(".blk:nth-child(3) .ti");
     await t.press("Shift+F5");
     await t.page.waitForSelector(".present[data-at='3']");
-    assert.equal(await shown(t), "Siete de cada diez visitas llegan antes de las doce");
+    await shows(t, "Siete de cada diez visitas llegan antes de las doce");
     await t.press("Escape");
     await t.press("Control+z");
     await t.page.waitForSelector(".status-hidden", { state: "detached" });

@@ -178,6 +178,7 @@ pub fn run() {
             commands::deck_shapes,
             commands::deck_preview,
             commands::slide_styles,
+            commands::deck_lacks,
             commands::existing_files,
             commands::pick_open,
             commands::pick_save,

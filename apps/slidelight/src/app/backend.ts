@@ -99,6 +99,8 @@ export const backend = {
   layouts: (id: string, slide: number, filled: boolean) => call<[[LayoutView, string][], string | null]>("deck_layouts", { id, slide, with: filled }),
   shapes: (id: string, slide: number) => call<ShapeInfo[]>("deck_shapes", { id, slide }),
   preview: (id: string, slide: number, edit: Edit) => call<string>("deck_preview", { id, slide, edit }),
+  /** Goes through all the slides. */
+  lacks: (id: string) => call<{ fonts: string[]; objects: number }>("deck_lacks", { id }),
   styles: () => call<[string, string]>("slide_styles"),
 
   pickOpen: () => call<string[]>("pick_open", { filters: filter(["pptx", "pptm", "ppsx", "potx"]), multiple: true }),
