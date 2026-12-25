@@ -24,6 +24,8 @@ pub struct ClipCell {
     pub style: Style,
     pub link: Option<Link>,
     pub is_spill: bool,
+    /// The formula with the tables it names.
+    pub named: Option<Arc<str>>,
 }
 
 #[derive(Debug)]
@@ -266,7 +268,7 @@ impl WorkbookBackend {
                     }
                     html.push_str(&format!("<td{span}{} style=\"{css}\">{}</td>", exact(&value), escape_html(&shown)));
                 }
-                line.push(ClipCell { input, value_input, style, link: ws.links.get(&(r, c)).cloned(), is_spill });
+                line.push(ClipCell { input, value_input, style, link: ws.links.get(&(r, c)).cloned(), is_spill, named: self.named_formula(sheet, row, col).map(|text| if gap == 0 { text } else { translate(&text, gap, 0).into() }) });
             }
             if visible {
                 html.push_str("</tr>");
@@ -310,7 +312,7 @@ pub fn copy_values(owner: u64, sheet: SheetId, values: &RangeValues, filtered: O
             fields.push(tsv_field(shown));
             let align = if matches!(value, CellValue::Number { .. }) { " style=\"text-align:right\"" } else { "" };
             html.push_str(&format!("<td{}{align}>{}</td>", exact(value), escape_html(shown)));
-            line.push(ClipCell { value_input: input.clone(), input, style: Style::default(), link: None, is_spill: false });
+            line.push(ClipCell { value_input: input.clone(), input, style: Style::default(), link: None, is_spill: false, named: None });
         }
         html.push_str("</tr>");
         text.push_str(&fields.join("\t"));

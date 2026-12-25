@@ -26,6 +26,7 @@ use super::history::Batch;
 use super::ops::plain_number;
 use super::{ic_col, ic_row, WorkbookBackend};
 use crate::engine::types::*;
+use crate::xlsx_package::patch::refs::translate;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Src {
@@ -366,6 +367,7 @@ impl WorkbookBackend {
         }
         let n = src_positions.len();
         let mut writes: Vec<(u32, u32, String)> = Vec::new();
+        let mut named = Vec::new();
         let mut style_map: Vec<(u32, u32, u32, u32)> = Vec::new(); // (dst row, dst col, src row, src col)
         {
             let model = self.model();
@@ -418,6 +420,11 @@ impl WorkbookBackend {
                                 _ => {
                                     let cell = ws.cell(ic_row(sr), ic_col(sc));
                                     if cell.as_ref().is_some_and(|c| c.has_formula()) {
+                                        if let Some(text) = self.named_formula(sheet, sr, sc) {
+                                            let (rows, cols) = (i64::from(r) - i64::from(sr), i64::from(c) - i64::from(sc));
+                                            let text = translate(&text, rows, cols);
+                                            named.push(((r, c), if vertical { text } else { super::tables::dragged(&text, &self.meta.tables, cols) }));
+                                        }
                                         model
                                             .extend_to(index, ic_row(sr), ic_col(sc), ic_row(r), ic_col(c))
                                             .map_err(super::ic_error)?
@@ -435,6 +442,7 @@ impl WorkbookBackend {
         for (r, c, value) in &writes {
             self.write_raw(b, index, ic_row(*r), ic_col(*c), value)?;
         }
+        self.follow_tables(b, sheet, named)?;
         // Formats follow the source cells.
         let mut styles: std::collections::HashMap<(u32, u32), Style> = std::collections::HashMap::new();
         {

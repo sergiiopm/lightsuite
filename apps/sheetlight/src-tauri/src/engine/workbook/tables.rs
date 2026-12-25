@@ -8,6 +8,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use ironcalc_base::types::Cell;
+
 use super::shift::{Held, Kept, Repair};
 use super::history::Batch;
 use super::{ic_col, ic_row, WorkbookBackend};
@@ -165,6 +167,32 @@ fn cells_of(table: &Table, group: &str, row: u32) -> Option<(CellRange, bool)> {
     Some((CellRange { r0, c0, r1, c1 }, asked.this_row))
 }
 
+/// The formula as it is when it is dragged `cols` columns to the side: a column that is named alone
+/// goes on to the next ones and starts again after the last. Columns named with `:` stay.
+pub(super) fn dragged(formula: &str, tables: &[Table], cols: i64) -> String {
+    let next = |name: &str, group: &str| -> Option<(String, String)> {
+        let table = tables.iter().find(|t| t.name.eq_ignore_ascii_case(name))?;
+        let (one, last) = Asked::read(group)?.columns?;
+        if one != last || group.contains("]:[") {
+            return None;
+        }
+        let at = table.columns.iter().position(|c| c.to_lowercase() == one.to_lowercase())? as i64;
+        let column = &table.columns[(at + cols).rem_euclid(table.columns.len() as i64) as usize];
+        let mut escaped = String::new();
+        for c in column.chars() {
+            if matches!(c, '[' | ']' | '#' | '\'' | '@') {
+                escaped.push('\'');
+            }
+            escaped.push(c);
+        }
+        // The name of the column goes last.
+        let many = group.starts_with("[[");
+        let start = if many { group.rfind(",[").map_or(1, |p| p + 1) } else { 0 };
+        Some((name.to_string(), format!("{}[{escaped}]{}", &group[..start], if many { "]" } else { "" })))
+    };
+    rewrite_tables(formula, next).unwrap_or_else(|| formula.to_string())
+}
+
 /// The same formula without what changes from one way of writing it to another.
 fn plain(formula: &str) -> String {
     let mut out = String::with_capacity(formula.len());
@@ -274,6 +302,9 @@ impl WorkbookBackend {
                 unknown = true;
                 return None;
             };
+            if this_row && !(table.data().0..=table.data().1).contains(&row) {
+                return Some(("#VALUE!".to_string(), String::new()));
+            }
             let prefix = if table.sheet == sheet { String::new() } else { sheet_prefix(&self.worksheet(table.sheet).ok()?.name) };
             let mark = if this_row { "" } else { "$" };
             let corner = |r: u32, c: u32| format!("${}{mark}{}", a1::column_name(c), r + 1);
@@ -296,6 +327,27 @@ impl WorkbookBackend {
     /// Remembers that a formula was written with tables.
     pub(super) fn set_named(&mut self, sheet: SheetId, row: u32, col: u32, text: Arc<str>) {
         Arc::make_mut(&mut self.extra_mut(sheet).named).insert((row, col), text);
+    }
+
+    /// After copying formulas that name tables: the copies name them too, and use the cells that the
+    /// tables have for them, which are not always those of the engine.
+    pub(super) fn follow_tables(&mut self, b: &mut Batch, sheet: SheetId, copies: Vec<((u32, u32), String)>) -> EngineResult<()> {
+        let index = self.sheet_index(sheet)?;
+        for ((row, col), text) in copies {
+            let Some(cells) = self.without_tables(&text, &self.meta.tables, sheet, row) else { continue };
+            self.set_named(sheet, row, col, text.into());
+            let array = matches!(self.worksheet(sheet)?.cell(ic_row(row), ic_col(col)).as_deref(), Some(Cell::ArrayFormula { .. }));
+            if array || self.named_formula(sheet, row, col).is_some() {
+                continue;
+            }
+            let style = self.model().get_style_for_cell(index, ic_row(row), ic_col(col)).map_err(super::ic_error)?;
+            self.write_raw(b, index, ic_row(row), ic_col(col), &cells)?;
+            self.write_styles(b, index, CellRange { r0: row, c0: col, r1: row, c1: col }, |_, _, s| {
+                *s = style.clone();
+                Ok(())
+            })?;
+        }
+        Ok(())
     }
 
     /// The formula of a cell as Excel writes it (`written`), with its tables back in their place.

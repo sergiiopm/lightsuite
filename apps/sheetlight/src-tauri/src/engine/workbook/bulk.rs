@@ -17,6 +17,7 @@ use ironcalc_base::{Model, UserModel};
 use super::history::{Batch, Repair, Segment};
 use super::{ic_col, ic_error, ic_row, WorkbookBackend, MODEL_LANGUAGE};
 use crate::engine::types::*;
+use crate::xlsx_package::patch::refs::translate;
 use crate::xlsx_package::patch::Shift;
 
 /// In a workbook with more cells than `BIG`, copying it to move this many or fewer does not pay off.
@@ -152,6 +153,14 @@ impl WorkbookBackend {
             }
             data.set_row(to, cells);
         }
+        let mut named = Vec::new();
+        for (to, from) in moves {
+            for (row, col) in self.extra(sheet).map(|e| &e.named).into_iter().flat_map(|n| n.range((*from, range.c0)..=(*from, range.c1)).map(|(at, _)| *at)) {
+                if let Some(text) = self.named_formula(sheet, row, col) {
+                    named.push(((*to, col), translate(&text, i64::from(*to) - i64::from(row), 0)));
+                }
+            }
+        }
         let to_of: HashMap<i32, i32> = from_of.iter().map(|(to, from)| (*from, *to)).collect();
         let mut new = with_cells(ws, data);
         new.links = ws
@@ -171,6 +180,7 @@ impl WorkbookBackend {
         for (to, (row, col), cell) in copies {
             self.paste_cells(b, index as u32, to, index as u32, (row, col, row, col), &cell, false)?;
         }
+        self.follow_tables(b, sheet, named)?;
         Ok(())
     }
 

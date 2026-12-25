@@ -17,7 +17,7 @@ use super::ops::{invalid, plain_number};
 use super::styles::{color_in, h_align_in, v_align_in};
 use super::{area, ic_col, ic_row, WorkbookBackend};
 use crate::engine::types::*;
-use crate::xlsx_package::patch::refs::{Part, Shift};
+use crate::xlsx_package::patch::refs::{translate, Part, Shift};
 
 /// One cell for the block writers.
 #[derive(Debug, Clone)]
@@ -239,9 +239,14 @@ impl WorkbookBackend {
             }
             let rect: Rect1 = (ic_row(target.r0), ic_col(target.c0), ic_row(target.r0 + w - 1), ic_col(target.c0 + h - 1));
             let mut block = HashMap::new();
+            let mut named = Vec::new();
             for (i, line) in clip.cells.iter().enumerate() {
                 for (j, cell) in line.iter().enumerate() {
                     let pos = (rect.0 + j as i32, rect.1 + i as i32);
+                    if let (Some(text), Some(_)) = (&cell.named, source_index) {
+                        let text = super::formulas::transposed(text, (src_rect.0 + i as i32, src_rect.1 + j as i32), pos);
+                        named.push(((target.r0 + j as u32, target.c0 + i as u32), text));
+                    }
                     let text = match (cell.input.starts_with('='), source_index) {
                         (true, Some(_)) => super::formulas::transposed(&cell.input, (src_rect.0 + i as i32, src_rect.1 + j as i32), pos),
                         (true, None) => cell.value_input.clone(),
@@ -251,6 +256,7 @@ impl WorkbookBackend {
                 }
             }
             self.write_block_in_place(b, index, rect, &block)?;
+            self.follow_tables(b, sheet, named)?;
             let dest = CellRange { r0: target.r0, c0: target.c0, r1: target.r0 + w - 1, c1: target.c0 + h - 1 };
             b.cells(sheet, dest);
             b.affected += u64::from(h * w);
@@ -314,6 +320,10 @@ impl WorkbookBackend {
                     match source_index {
                         Some(source_index) => {
                             self.paste_cells(b, index, (rect.0, rect.1), source_index, src_rect, &cells, false)?;
+                            let (rows, cols) = (i64::from(r0) - i64::from(clip.range.r0), i64::from(c0) - i64::from(clip.range.c0));
+                            let copies = clip.cells.iter().enumerate().flat_map(|(i, line)| line.iter().enumerate().map(move |(j, cell)| (i as u32, j as u32, cell)));
+                            let named = copies.filter_map(|(i, j, cell)| Some(((r0 + i, c0 + j), translate(cell.named.as_ref()?, rows, cols))));
+                            self.follow_tables(b, sheet, named.collect())?;
                         }
                         None => self.write_block_in_place(b, index, rect, &cells)?,
                     }
