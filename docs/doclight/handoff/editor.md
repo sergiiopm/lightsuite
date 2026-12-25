@@ -1,10 +1,19 @@
-# Editor core handoff (2026-12-25, seventh session)
+# Editor core handoff (2026-12-25, eighth session)
 
 Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/**` and their tests. No dependency was added. Usage is in `src/editor/core/README.md`.
 
 ## State
 
-Everything is committed. 328 of 328 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. All 803 tests under `tests/editor` and `tests/layout` and the 280 under `tests/app` and `tests/features` pass, and the types are clean.
+
+## Corrections for beta 4 (faults A to F of "Review of beta.3" in REVIEW-BETA.md, with their answers there)
+
+- **Tables with changes tracked.** `MOVES_ONLY` marks merging, splitting, and adding or taking out columns as not tracked, as in Word. Rows are tracked. The locks of controls still apply.
+- **Comments in the clipboard.** `commentsOf` takes those whose whole text is copied. `adoptPayload` gives them a new id, and keeps the old one only when they were cut and come back. A note, a header or a shape
+  leaves them out and calls `onCommentsNotPasted`. The text of pasted notes now goes through `adopt` too, so its styles and lists are those of the new document.
+- **Clicks.** What is over the text is in `.dl-layer.dl-over`, not in `.dl-pages`. A test of clicks has to check that what is typed arrives: one that accepted "nothing changed" hid this fault.
+- **Selected blocks that are not drawn.** Typing with one of them selected does nothing, and says nothing.
+- **Pending, layout.** In a section with columns, a floating picture with text around it can be drawn in another column, with holes in the text and lines over the bottom margin.
 
 ## Clicks on what is not text (finding 25 of `tools/word-qa/FINDINGS.md`)
 
@@ -170,7 +179,7 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 - A page or column break inside a table cell stays in its paragraph. Word splits the table.
 - Group controls (`w:group`) and document protection are not enforced. Choosing a date or a list item has no interface.
 - Selecting a whole control and more, and deleting it, removes the control, as in Word.
-- Not tracked: paragraph mark formatting, column and merge operations, edits across a shape border.
+- Not tracked: paragraph mark formatting, edits across a shape border, and, as in Word, columns and merged or split cells.
 - Rejecting an imported format change needs `formatChange.before`.
 - Not drawn: horizontal text scaling, frames other than drop caps, diagonal cell borders.
 - Tabs inside shapes keep a default width. There is no command to delete a style.

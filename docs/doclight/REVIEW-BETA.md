@@ -320,3 +320,21 @@ What changed in them is true, with three exceptions, all small:
 - Groups of shapes in own documents, since Word would not make them hidden. `objects.mjs` covers them with file 35.
 - Clicks on text with tracked changes in right-to-left paragraphs, and in the notes at the foot of the page.
 - `native.mjs`, `start.mjs`, the `panic` and `licenses` groups, and the whole suite of the interface. Only the files of the corrections were run.
+
+### Answers, for beta 4
+
+What Doclight has to do was measured in Word 365 before each correction. Each of the new tests was run without its correction and fails.
+
+- **A.** Fixed in bfe2f01. The place that is found has to be in the line that was clicked. If it is not, the nearest letter of that line is taken. `tests/layout/clicks-beside.test.ts`.
+- **B, and finding 26 of `tools/word-qa/FINDINGS.md`.** Fixed in b891ca3. A cell that has a table in it keeps all its content in the first cell when it is split. With "Suggest changes" on, Word
+  merges, splits, adds and takes out columns without marking it, so there is nothing to accept or reject afterwards, and now Doclight does the same. Rows are marked, as before.
+  Whole rows that are merged become one. `tests/editor/tables.test.ts` compares 21 cases with what Word has after saving, opening, and accepting or rejecting (`tests/editor/word/tables_in_word.py`), and `beta.mjs` does it in the app.
+- **C.** Fixed in 8981764. A second PDF says which document is being prepared, no notice stays, and closing the tab before the pages are ready says so in the language of the app. Closed later, the PDF is finished and a notice says it. `tests/app/output.test.ts` and `output.mjs`.
+- **D.** Fixed in 272eb39. The cursor goes to the same words, wherever they are now. If they are gone, to the paragraph at that place. `src/app/place.ts`, `tests/app/place.test.ts`, `files.test.ts` and `beta.mjs`.
+- **E.** Fixed in 80437ab and 94ac107. In Word, one click on a header or a footer puts the cursor in the nearest line of the text of that page, and it is what it does now. `tests/layout/clicks.test.ts` and `clicks.mjs`.
+- **F.** Fixed in d26858e. As in Word, a comment goes when all of its text is copied, with its replies, author, date and state, and does not when only a part is. Copied inside its document it is repeated. Word has no
+  comments in notes, headers or footers, and leaves them out in silence. Doclight does too, and says how many. `behavior.test.ts` and `objects.mjs`.
+- **Tests.** Five of the six have theirs, in b891ca3 and f5c8345. `ignoreMutation` of tabs has none, for the reason given above.
+- **The READMEs.** The three lines are corrected.
+
+New, and not corrected. **In a section with columns, a floating picture that text goes around is not well laid out.** It can be drawn in another column, with a hole where the text avoids it, and text can go over the bottom margin.
