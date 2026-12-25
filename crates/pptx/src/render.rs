@@ -392,6 +392,9 @@ impl<'a> Ctx<'a> {
         if let Some(w) = num(s, ln, "w") {
             into.width = Some(w);
         }
+        if let Some(kind) = d.plain(ln, "cmpd") {
+            into.double = kind == "dbl";
+        }
         if let Some(f) = self.fill(s, ln, ph, &None) {
             into.fill = Some(f);
         }
@@ -1193,20 +1196,24 @@ impl<'a> Ctx<'a> {
                 let (top, left) = (ri == 0, ci == 0);
                 let (bottom, right) = (ri + rs >= rows.len(), ci + cs >= cols.len());
                 // From the most specific region of the style to the whole table.
-                let mut regions = Vec::new();
-                let mut want = |cond: bool, name: &'static str| {
-                    if cond {
-                        regions.push(name)
-                    }
+                let regions_at = |ri: usize, ci: usize, bottom: bool, right: bool| -> Vec<&'static str> {
+                    let band = |i: usize, first: bool| (i - usize::from(first && i > 0)).is_multiple_of(2);
+                    [
+                        (has("firstRow") && ri == 0, "firstRow"),
+                        (has("lastRow") && bottom, "lastRow"),
+                        (has("firstCol") && ci == 0, "firstCol"),
+                        (has("lastCol") && right, "lastCol"),
+                        (has("bandRow"), if band(ri, has("firstRow")) { "band1H" } else { "band2H" }),
+                        (has("bandCol"), if band(ci, has("firstCol")) { "band1V" } else { "band2V" }),
+                        (true, "wholeTbl"),
+                    ]
+                    .into_iter()
+                    .filter_map(|(is, name)| is.then_some(name))
+                    .collect()
                 };
-                want(has("firstRow") && top, "firstRow");
-                want(has("lastRow") && bottom, "lastRow");
-                want(has("firstCol") && left, "firstCol");
-                want(has("lastCol") && right, "lastCol");
-                let band = |i: usize, first: bool| (i - usize::from(first && i > 0)).is_multiple_of(2);
-                want(has("bandRow"), if band(ri, has("firstRow")) { "band1H" } else { "band2H" });
-                want(has("bandCol"), if band(ci, has("firstCol")) { "band1V" } else { "band2V" });
-                want(true, "wholeTbl");
+                let regions = regions_at(ri, ci, bottom, right);
+                let under = regions_at(ri + rs, ci, ri + rs + 1 >= rows.len(), right);
+                let next = regions_at(ri, ci + cs, bottom, ci + cs + 1 >= cols.len());
                 let region = |n: &str| style.and_then(|(t, st)| Some((t, child(t.doc, st, n)?)));
                 let tcpr = child(d, tc, "tcPr");
                 let fill = tcpr.and_then(|p| self.fill(s, p, None, &None)).or_else(|| {
@@ -1233,10 +1240,14 @@ impl<'a> Ctx<'a> {
                         self.line(s, ln, None, &mut line);
                         return Some(line);
                     }
-                    let (t, b) = regions.iter().find_map(|n| {
+                    // The region on the other side also has a say, as with the line over the row of totals.
+                    let (beyond, facing) = if edge { (&regions, name) } else if name == "bottom" { (&under, "top") } else { (&next, "left") };
+                    const ORDER: [&str; 9] = ["firstRow", "lastRow", "firstCol", "lastCol", "band1H", "band2H", "band1V", "band2V", "wholeTbl"];
+                    let (t, b) = ORDER.iter().find_map(|n| {
                         let (t, r) = region(n)?;
                         let borders = path(t.doc, r, &["tcStyle", "tcBdr"])?;
-                        Some((t, child(t.doc, borders, if edge || *n != "wholeTbl" { name } else { inside })?))
+                        let own = regions.contains(n).then(|| child(t.doc, borders, if edge || *n != "wholeTbl" { name } else { inside })).flatten();
+                        Some((t, own.or_else(|| child(t.doc, borders, facing).filter(|_| *n != "wholeTbl" && beyond.contains(n)))?))
                     })?;
                     if let Some(ln) = child(t.doc, b, "ln") {
                         self.line(t, ln, None, &mut line);
@@ -1258,10 +1269,12 @@ impl<'a> Ctx<'a> {
                 }
                 let mut wide = [0.0; 4];
                 for ((side, line), wide) in ["left", "right", "top", "bottom"].into_iter().zip(&lines).zip(&mut wide) {
-                    if let Some(Line { fill: Some(Fill::Solid(c)), width, dash, .. }) = line {
+                    if let Some(Line { fill: Some(Fill::Solid(c)), width, dash, double, .. }) = line {
                         // The browser draws whole pixels, and puts them between the cells.
                         *wide = (width.unwrap_or(12_700.0) / PX).max(1.0).floor() * PX;
                         let kind = match dash.first() {
+                            // Two thirds of it are lines. Thinner than three pixels there is no room between them.
+                            None if *double && *wide >= 3.0 * PX => "double",
                             None => "solid",
                             Some(n) if *n <= 1.0 => "dotted",
                             _ => "dashed",

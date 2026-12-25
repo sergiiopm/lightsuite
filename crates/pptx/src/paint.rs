@@ -53,6 +53,8 @@ pub struct Line {
     pub width: Option<f64>,
     /// Lengths as multiples of the width.
     pub dash: Vec<f64>,
+    /// Two lines. Only tables draw it.
+    pub double: bool,
     pub round: bool,
     pub join: Option<&'static str>,
     pub head: Option<Head>,
@@ -299,8 +301,8 @@ pub fn filtered(svg: &str, filters: &str, id: &str) -> String {
 pub fn soft_edge(rad: f64) -> String {
     format!(
         "<feMorphology in=\"SourceAlpha\" operator=\"erode\" radius=\"{0}\"/><feGaussianBlur stdDeviation=\"{1}\" result=\"edge\"/><feComposite in=\"SourceGraphic\" in2=\"edge\" operator=\"in\"/>",
-        px(rad / 2.0),
-        px(rad / 4.0)
+        px(rad * 0.875),
+        px(rad * 0.33)
     )
 }
 

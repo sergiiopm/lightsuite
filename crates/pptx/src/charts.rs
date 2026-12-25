@@ -1649,7 +1649,8 @@ impl<'a> Ctx<'a> {
             // Broken where a value is missing.
             let mut runs: Vec<Vec<(usize, (f64, f64))>> = vec![Vec::new()];
             for (i, v) in x.values.iter().enumerate() {
-                let spot = v.and_then(|v| {
+                // On a pile, what is missing is nothing.
+                let spot = v.or((g.kind == Kind::Area && g.stacked).then_some(0.0)).and_then(|v| {
                     if g.kind == Kind::Scatter {
                         let across = x.xs.get(i).copied().flatten().unwrap_or((i + 1) as f64);
                         return Some((p.along(across, r), p.value(v, r)));
@@ -1725,11 +1726,13 @@ fn even(values: &[Option<f64>], digits: i32) -> Vec<f64> {
     let unit = 100.0 * 10f64.powi(digits);
     let sum: f64 = values.iter().flatten().map(|v| v.abs()).sum();
     let exact: Vec<f64> = values.iter().map(|v| v.map_or(0.0, f64::abs) / if sum > 0.0 { sum } else { 1.0 } * unit).collect();
-    let mut out: Vec<f64> = exact.iter().map(|v| (v + 1e-9).floor()).collect();
+    let mut out: Vec<f64> = exact.iter().map(|v| (v + 1e-9).round()).collect();
+    let left = if sum > 0.0 { (unit - out.iter().sum::<f64>()).round() } else { 0.0 };
+    // What is left over or missing goes to those that were rounded the most that way, and of equal ones to the largest.
     let mut order: Vec<usize> = (0..exact.len()).collect();
-    order.sort_by(|&a, &b| (exact[b] - out[b]).total_cmp(&(exact[a] - out[a])));
-    let left = if sum > 0.0 { unit - out.iter().sum::<f64>() } else { 0.0 };
-    order.into_iter().take(left.round().max(0.0) as usize).for_each(|i| out[i] += 1.0);
+    let off = |i: usize| ((exact[i] - out[i]) * left.signum() * 1e6).round();
+    order.sort_by(|&a, &b| off(b).total_cmp(&off(a)).then((exact[b] * 1e6).round().total_cmp(&(exact[a] * 1e6).round())));
+    order.into_iter().take(left.abs() as usize).for_each(|i| out[i] += left.signum());
     out.into_iter().map(|v| v / unit).collect()
 }
 
