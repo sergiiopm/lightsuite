@@ -257,6 +257,7 @@ it("asks for the name in the first comment or change, without stopping", async (
   await page.keyboard.press("Control+Alt+m");
   await page.keyboard.type("Un comentario");
   await shot(page, "sign");
+  expect(await page.locator(".fx-note[data-active]").evaluate((note) => [...note.querySelectorAll("input, textarea")].filter((field) => field.getBoundingClientRect().right > note.getBoundingClientRect().right + 0.5).length)).toBe(0);
   await name.fill("Ana Ruiz");
   await page.keyboard.press("Enter");
   await until(() => page.evaluate(() => document.activeElement?.tagName ?? null), "TEXTAREA");

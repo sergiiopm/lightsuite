@@ -1,6 +1,8 @@
 /* Notes beside the page. The page moves aside to make room for them. */
 .dl-stage.fx-with-notes { margin-inline: max(24px, calc(50% - 134px - var(--fx-half, 0px))) 0; }
 .fx-margin { position: absolute; inset: 0 auto auto 100%; width: 0; height: 0; z-index: 3; font: 500 13px/1.45 var(--ui); color: var(--ink); }
+/* The rule of ui.css stops at the stage, where the document has the box of its own styles. */
+.fx-margin :where(*) { box-sizing: border-box; }
 .fx-note {
   position: absolute; left: 22px; top: 0; width: 230px; box-sizing: border-box; padding: 0 0 0 14px; border-left: 3px solid var(--hair);
   transition: border-color 140ms ease; overflow-wrap: anywhere;
