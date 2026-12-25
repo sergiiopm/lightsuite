@@ -5,6 +5,7 @@ use crate::compose::{compose, Pick};
 use crate::object::{self, File};
 use crate::pdfium::Engine;
 use crate::{edit, protect, reduce, Error, Outcome, Result};
+use std::collections::HashSet;
 use std::path::Path;
 
 /// What may be asked, as `pdf-spike help` lists it, without the names of the files.
@@ -33,6 +34,22 @@ pub fn pages(text: &str, count: usize) -> Result<Vec<usize>> {
 
 fn picks(pages: Vec<usize>) -> Vec<Pick> {
     pages.into_iter().map(|page| Pick { source: 0, page, turn: 0 }).collect()
+}
+
+/// The pages of each result, from the pages that each file has.
+pub fn plan(words: &[impl AsRef<str>], counts: &[usize]) -> Result<Vec<Vec<Pick>>> {
+    let words: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
+    let count = counts.first().copied().unwrap_or(0);
+    Ok(match words[..] {
+        ["join"] => vec![counts.iter().enumerate().flat_map(|(source, &pages)| Pick::all(source, pages)).collect()],
+        ["split", ref groups @ ..] => groups.iter().map(|g| Ok(picks(pages(g, count)?))).collect::<Result<_>>()?,
+        ["delete", list] => {
+            let out: HashSet<usize> = pages(list, count)?.into_iter().collect();
+            vec![picks((0..count).filter(|p| !out.contains(p)).collect())]
+        }
+        ["order", list] => vec![picks(pages(list, count)?)],
+        _ => vec![picks((0..count).collect())],
+    })
 }
 
 impl Work<'_> {
@@ -68,23 +85,19 @@ impl Work<'_> {
             for index in 0..self.files.len() {
                 sources.push(self.load(index, &mut notes)?.1);
             }
-            let all: Vec<Pick> = sources.iter().enumerate().flat_map(|(i, d)| Pick::all(i, d.get_pages().len())).collect();
-            return ready(with(notes, compose(sources, &all)?));
+            let counts: Vec<usize> = sources.iter().map(|d| d.get_pages().len()).collect();
+            return ready(with(notes, compose(sources, &plan(&words, &counts)?[0])?));
         }
         let (bytes, file) = self.load(0, &mut notes)?;
         let (count, password) = (file.get_pages().len(), self.password.as_deref());
         let outcome = match words[..] {
-            ["split", ref groups @ ..] => {
-                for group in groups {
-                    ready(with(notes.clone(), compose(vec![file.clone()], &picks(pages(group, count)?))?))?;
+            ["split", ..] => {
+                for group in plan(&words, &[count])? {
+                    ready(with(notes.clone(), compose(vec![file.clone()], &group)?))?;
                 }
                 return Ok(());
             }
-            ["delete", list] => {
-                let out = pages(list, count)?;
-                compose(vec![file], &picks((0..count).filter(|p| !out.contains(p)).collect()))?
-            }
-            ["order", list] => compose(vec![file], &picks(pages(list, count)?))?,
+            ["delete" | "order", _] => compose(vec![file], &plan(&words, &[count])?[0])?,
             ["turn", list, degrees] => edit::turn(&bytes, password, &pages(list, count)?, degrees.parse().unwrap_or(1))?,
             ["fill", ref values @ ..] => {
                 let pair = |v: &&str| v.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned()));

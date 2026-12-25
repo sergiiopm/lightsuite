@@ -4,6 +4,7 @@
 //! nor `Sync`: to draw several pages at once, run several reading processes (see [`crate::child`]).
 
 use crate::{limits, Error, Result};
+use std::collections::BTreeMap;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CString};
 use std::marker::PhantomData;
 use std::path::Path;
@@ -50,6 +51,15 @@ api! {
     FPDFDOC_InitFormFillEnvironment(Ptr, *mut FormInfo) -> Ptr;
     FPDFDOC_ExitFormFillEnvironment(Ptr);
     FPDF_FFLDraw(Ptr, Ptr, Ptr, c_int, c_int, c_int, c_int, c_int, c_int);
+    FPDFPage_GetAnnotCount(Ptr) -> c_int;
+    FPDFPage_GetAnnot(Ptr, c_int) -> Ptr;
+    FPDFPage_CloseAnnot(Ptr);
+    FPDFAnnot_GetSubtype(Ptr) -> c_int;
+    FPDFLink_Enumerate(Ptr, *mut c_int, *mut Ptr) -> c_int;
+    FPDFLink_GetDest(Ptr, Ptr) -> Ptr;
+    FPDFLink_GetAction(Ptr) -> Ptr;
+    FPDFAction_GetType(Ptr) -> c_ulong;
+    FPDFDest_GetDestPageIndex(Ptr, Ptr) -> c_int;
     FPDF_SaveAsCopy(Ptr, *mut FileWrite, c_ulong) -> c_int;
 }
 
@@ -81,6 +91,18 @@ pub struct Hit {
     pub page: usize,
     pub text: String,
     pub rects: Vec<Rect>,
+}
+
+/// What there is on a page, to compare it with the same one of another file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Seen {
+    /// A summary of its text, and how many letters it has.
+    pub text: u64,
+    pub letters: u64,
+    /// How many notes and fields of each kind, by the numbers of PDFium.
+    pub notes: BTreeMap<i64, u64>,
+    /// The page to which each link leads. -1 is none, and -2 something that is not a page of this file.
+    pub leads: Vec<i64>,
 }
 
 pub struct Bitmap {
@@ -266,6 +288,41 @@ impl Reader<'_> {
             count if count > 0 => self.slice(text, 0, count),
             _ => String::new(),
         })
+    }
+
+    pub fn seen(&self, page: usize) -> Result<Seen> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let text = self.text(page)?;
+        let mut sum = DefaultHasher::new();
+        text.hash(&mut sum);
+        let mut seen = Seen { text: sum.finish(), letters: text.chars().count() as u64, ..Seen::default() };
+        let page = self.page(page)?;
+        // SAFETY: the notes and links are used while their page is open.
+        unsafe {
+            for index in 0..(self.api.FPDFPage_GetAnnotCount)(page.1).min(limits::NOTES) {
+                let note = (self.api.FPDFPage_GetAnnot)(page.1, index);
+                if !note.is_null() {
+                    let kind = (self.api.FPDFAnnot_GetSubtype)(note);
+                    (self.api.FPDFPage_CloseAnnot)(note);
+                    *seen.notes.entry(i64::from(kind)).or_insert(0) += u64::from(kind != 0);
+                }
+            }
+            let (mut at, mut link) = (0, std::ptr::null_mut());
+            while seen.leads.len() < limits::NOTES as usize && (self.api.FPDFLink_Enumerate)(page.1, &mut at, &mut link) != 0 {
+                let action = (self.api.FPDFLink_GetAction)(link);
+                const GO_TO: c_ulong = 1;
+                seen.leads.push(if !action.is_null() && !matches!((self.api.FPDFAction_GetType)(action), 0 | GO_TO) {
+                    -2
+                } else {
+                    let place = (self.api.FPDFLink_GetDest)(self.handle, link);
+                    let to = if place.is_null() { -1 } else { (self.api.FPDFDest_GetDestPageIndex)(self.handle, place) };
+                    // One that is said with a number can be any.
+                    usize::try_from(to).ok().filter(|to| *to < self.pages).map_or(-1, |to| to as i64)
+                });
+            }
+        }
+        seen.notes.remove(&0);
+        Ok(seen)
     }
 
     /// Every place where `needle` is, without regard to case, with the boxes to mark.

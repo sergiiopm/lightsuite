@@ -9,7 +9,8 @@
 
 #![cfg(windows)]
 
-use crate::pdfium::{Bitmap, Engine, Reader};
+use crate::check::{Known, Originals};
+use crate::pdfium::{Bitmap, Engine, Reader, Seen};
 use crate::work::Work;
 use crate::{limits, Error, Outcome, Result};
 use std::ffi::c_void;
@@ -18,6 +19,7 @@ use std::io::{Read, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::FromRawHandle;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -38,6 +40,7 @@ const TEXT: u8 = 3;
 const FIND: u8 = 4;
 const PROBE: u8 = 5;
 const CRASH: u8 = 6;
+const SEEN: u8 = 7;
 
 struct Owned(HANDLE);
 // SAFETY: a handle of the kernel can be used from any thread.
@@ -260,10 +263,19 @@ pub struct Child {
 impl Child {
     /// `program` is the one that calls [`serve`] when its first argument is `child`.
     pub fn open(program: &Path, dll: &Path, file: &[u8], password: Option<&str>, lock: Lock, memory: usize) -> Result<Child> {
+        Child::with(program, dll, file, password, lock, memory, CANVAS)
+    }
+
+    /// One that never draws, and so takes no memory for it.
+    pub fn reader(program: &Path, dll: &Path, file: &[u8], password: Option<&str>, lock: Lock, memory: usize) -> Result<Child> {
+        Child::with(program, dll, file, password, lock, memory, 4096)
+    }
+
+    fn with(program: &Path, dll: &Path, file: &[u8], password: Option<&str>, lock: Lock, memory: usize, room: usize) -> Result<Child> {
         let mut shared = Shared::new(file.len().max(1))?;
         shared.bytes()[..file.len()].copy_from_slice(file);
-        let canvas = Shared::new(CANVAS)?;
-        let size = file.len().to_string();
+        let canvas = Shared::new(room)?;
+        let size = format!("{},{room}", file.len());
         let words = ["child".as_ref(), "read".as_ref(), dll.as_os_str(), lock.name().as_ref(), size.as_ref()];
         let mut process = Process::start(program, &words, &[(shared.handle.0, FILE_MAP_READ), (canvas.handle.0, 0)], memory)?;
         let mut output = process.output.take().expect("just started");
@@ -319,6 +331,19 @@ impl Child {
         self.ask(request(TEXT, page, &[])).map(|t| String::from_utf8_lossy(&t).into_owned())
     }
 
+    /// What there is on a page: its text, its notes and where its links lead.
+    pub fn seen(&mut self, page: usize) -> Result<Seen> {
+        let answer = self.ask(request(SEEN, page, &[]))?;
+        let mut numbers = answer.as_chunks::<8>().0.iter().map(|n| u64::from_le_bytes(*n));
+        let mut next = || numbers.next().ok_or_else(|| Error::Engine("the reading process gave half an answer".into()));
+        let mut seen = Seen { text: next()?, letters: next()?, ..Seen::default() };
+        for _ in 0..next()? {
+            seen.notes.insert(next()? as i64, next()?);
+        }
+        seen.leads = numbers.map(|n| n as i64).collect();
+        Ok(seen)
+    }
+
     /// How many times `needle` is in the whole file.
     pub fn count(&mut self, needle: &str) -> Result<usize> {
         self.ask(request(FIND, 0, needle.as_bytes())).map(|a| number(&a, 0))
@@ -340,17 +365,42 @@ impl Child {
     }
 }
 
-/// Does [`Work`] in a process apart, which may take [`limits::writing`], gets no handle of other documents, and cannot
-/// write files or start programs. Each result comes as soon as it is ready.
+/// Does [`Work`] in a process apart and gives each result as soon as it is ready and PDFium has compared it with the
+/// originals (see [`crate::check`]). This is the only way by which the app gets a changed file: one that is not as it had to
+/// be never comes out. The originals are read while the result is being made, so what it costs is reading the result.
 pub fn write(program: &Path, mut work: Work, mut ready: impl FnMut(Outcome) -> Result<()>) -> Result<()> {
     let files = std::mem::take(&mut work.files);
+    let (words, password, pdfium) = (work.words.clone(), work.password.clone(), work.pdfium);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let read = s.spawn(|| Originals::read(program, pdfium, &words, &files, password.as_deref(), &stop));
+        let (mut read, mut known, mut index) = (Some(read), None, 0);
+        let done = write_unchecked(program, work, &files, |mut outcome| {
+            if let Some(read) = read.take() {
+                known = Some(read.join().map_err(|_| Error::Engine("the check of the originals broke".into()))??);
+            }
+            match known.as_ref().expect("just read") {
+                Known::Yes(originals) => originals.check(index, &outcome)?,
+                Known::No(why) => outcome.lost.push(format!("the check of the result: PDFium cannot read the original ({why})")),
+            }
+            index += 1;
+            ready(outcome)
+        });
+        stop.store(true, Ordering::Relaxed);
+        done
+    })
+}
+
+/// The same without comparing anything, for the tests and to measure. The process may take [`limits::writing`], gets no
+/// handle of other documents, and cannot write files or start programs.
+pub fn write_unchecked(program: &Path, work: Work, files: &[Vec<u8>], mut ready: impl FnMut(Outcome) -> Result<()>) -> Result<()> {
     let total: usize = files.iter().map(Vec::len).sum();
     let memory = limits::writing(total);
     let mut shared = Vec::new();
     let mut sizes = Vec::new();
     for file in files {
         let mut memory = Shared::new(file.len().max(1))?;
-        memory.bytes()[..file.len()].copy_from_slice(&file);
+        memory.bytes()[..file.len()].copy_from_slice(file);
         sizes.push(file.len().to_string());
         shared.push(memory);
     }
@@ -546,7 +596,8 @@ pub fn serve(arguments: &[String]) -> Result<()> {
         });
         return Ok(send(&mut output, &done.map_or_else(|e| failed(&e), |()| vec![0]))?);
     }
-    let mut canvas = Shared::map(Owned(*handles.get(1).ok_or_else(only)? as HANDLE), CANVAS, FILE_MAP_ALL_ACCESS)?;
+    let room = *sizes.get(1).ok_or_else(only)?;
+    let mut canvas = Shared::map(Owned(*handles.get(1).ok_or_else(only)? as HANDLE), room, FILE_MAP_ALL_ACCESS)?;
     let engine = Engine::load(Path::new(dll))?;
     lock.apply()?;
     let reader = match engine.open(file(0)?, password.as_deref()) {
@@ -599,6 +650,13 @@ fn answer(reader: &Reader, request: &[u8], canvas: &mut [u8]) -> Result<Vec<u8>>
             reader.draw_into(page, w, h, canvas)?;
             let pixels = if kind == DRAW { &[][..] } else { &canvas[..w * h * 4] };
             Ok([&sizes(w, h), pixels].concat())
+        }
+        SEEN => {
+            let seen = reader.seen(page)?;
+            let notes = seen.notes.iter().flat_map(|(&kind, &count)| [kind as u64, count]);
+            let numbers =
+                [seen.text, seen.letters, seen.notes.len() as u64].into_iter().chain(notes).chain(seen.leads.iter().map(|&l| l as u64));
+            Ok(numbers.flat_map(u64::to_le_bytes).collect())
         }
         TEXT => Ok(reader.text(page)?.into_bytes()),
         FIND => {

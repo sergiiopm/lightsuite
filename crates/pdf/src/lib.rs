@@ -6,6 +6,7 @@
 //! - what fits as an incremental update is appended and the rest of the file is not touched;
 //! - what cannot be kept is returned in [`Outcome::lost`], never left out in silence.
 
+pub mod check;
 pub mod child;
 pub mod compose;
 pub mod edit;
@@ -33,6 +34,8 @@ pub mod limits {
     /// Bytes that all the pictures being decoded at once may take.
     pub const PICTURES: usize = 768 << 20;
     pub const PAGES: usize = 100_000;
+    /// Notes of one page that are compared.
+    pub const NOTES: i32 = 100_000;
     /// Levels of any tree in the file: bookmarks, fields, tags, forms inside forms.
     pub const DEPTH: usize = 256;
     /// The highest number of an object, with those of every file that is joined.

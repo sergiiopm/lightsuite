@@ -3,7 +3,7 @@
 
 #![cfg(windows)]
 
-use pdf::child::{serve, write, Child, Lock};
+use pdf::child::{serve, write_unchecked, Child, Lock};
 use pdf::work::Work;
 use pdf::{limits, Error};
 use std::io::{Read, Write};
@@ -100,12 +100,18 @@ fn page(more: &str) -> Vec<u8> {
 fn done(words: &[&str], files: Vec<Vec<u8>>, apart: bool) -> pdf::Result<Vec<(Vec<u8>, Vec<String>)>> {
     let mut out = Vec::new();
     let words = words.iter().map(|w| w.to_string()).collect();
-    let work = Work { words, files, password: None, pdfium: Path::new("none") };
+    let mut work = Work { words, files, password: None, pdfium: Path::new("none") };
     let ready = |o: pdf::Outcome| {
         out.push((o.bytes, o.lost));
         Ok(())
     };
-    if apart { write(&me(), work, ready) } else { work.run(ready) }?;
+    if apart {
+        // The other process it would start to compare is, in this program, the one that attacks.
+        let files = std::mem::take(&mut work.files);
+        write_unchecked(&me(), work, &files, ready)?;
+    } else {
+        work.run(ready)?;
+    }
     Ok(out)
 }
 
