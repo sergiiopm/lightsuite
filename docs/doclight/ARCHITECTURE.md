@@ -1,0 +1,90 @@
+# Doclight architecture
+
+## 1. Decisions
+- **.docx is read and written in Rust** (`crates/docx`), a pure library with no
+  Tauri dependency. The original package stays in memory; saving patches it.
+  mammoth, docx and jszip go away once it is wired.
+- **ProseMirror through Tiptap stays**, with a schema shaped like
+  WordprocessingML: flat paragraphs carrying a style id and list reference. No
+  nested lists, no heading node. Mapping to and from Word is then direct.
+- **Pages are DOM.** Pagination measures the laid-out text and inserts
+  non-document spacers at page breaks. A canvas renderer was rejected: it would
+  mean rebuilding caret, IME, spelling and accessibility.
+
+## 2. Boundaries
+| Path | Owns |
+|---|---|
+| `crates/docx` | package, reader, writer, preservation, `docx2json` / `json2docx` CLIs |
+| `apps/doclight/src/model` | `document.ts`, the contract |
+| `apps/doclight/src/editor` | schema, commands, style resolution to CSS, numbering |
+| `apps/doclight/src/layout` | pagination, page chrome |
+| `apps/doclight/src/components` | interface |
+| `tests/docx-corpus`, `tools/word-qa` | generated files, comparison with Word |
+
+Tauri commands, wired in phase 2: `docx_open(path)`, `docx_new()`,
+`docx_save(id, path, body, parts)`, `docx_media(id, mediaId)`,
+`docx_add_media(id, bytes)`, `docx_close(id)`.
+
+## 3. Schema
+All paragraph and run attributes hold **direct formatting only**; absent (null)
+means inherited. Names and units match `ParagraphProps` / `RunProps`.
+
+### Blocks
+- `doc`: `block+`
+- `paragraph`: `inline*`. attrs: `styleId`, every `ParagraphProps` key,
+  `markRun` (RunProps of the paragraph mark), `sectionId` (this paragraph ends
+  that section), `rawPPr`, `change`
+- `table`: `tableRow+`. attrs: `styleId`, `grid` (twips[]), `width`
+  `{value,type:"dxa"|"pct"|"auto"}`, `align`, `indent`, `layout`, `borders`,
+  `cellMargins`, `look` (string[] of enabled regions), `rawTblPr`
+- `tableRow`: `tableCell+`. attrs: `height {value,rule}`, `header`,
+  `cantSplit`, `rawTrPr`, `change`
+- `tableCell`: `block+`. attrs: `colspan`, `rowspan`, `colwidth` (px[], as
+  prosemirror-tables expects; the engine writes the width from it only when it
+  differs from `width`), `width` (twips), `borders`, `shading`, `margins`,
+  `vAlign`, `rawTcPr`
+- `rawBlock` (atom): `xml`, `label`, `text`. Anything unknown at block level
+- `sdtBlock`: `block+`. attrs: `rawSdtPr`, `kind` ("toc" or null)
+
+### Inline
+- `text`
+- `tab`, `hardBreak`, `pageBreak`, `columnBreak`, `noBreakHyphen`, `softHyphen`
+- `image` (atom): `mediaId`, `width`, `height` (EMU), `alt`, `crop {l,t,r,b}` in
+  1/1000 %, `rotation`, `anchor` (null when inline; else `{wrap, hRel, hOffset,
+  hAlign, vRel, vOffset, vAlign, behind, dist}`), `raw`
+- `shape` (atom): `geometry`, `width`, `height`, `fill`, `stroke`, `anchor`,
+  `textDoc` (doc JSON or null), `raw`
+- `math` (atom): `omml`, `display`
+- `field`: `inline*`. attrs: `instr`, `kind` (page, numPages, toc, ref, date,
+  mergeField, other), `dirty`, `raw`
+- `footnoteRef`, `endnoteRef` (atoms): `noteId`, `customMark`
+- `bookmarkStart`, `bookmarkEnd` (atoms): `id`, `name`
+- `rawInline` (atom): `xml`, `label`, `text`
+
+### Marks
+`bold`, `italic`, `strike`, `doubleStrike`, `caps`, `smallCaps`, `hidden` each
+have `{on: boolean}` because Word can switch off a style's formatting.
+`underline {style,color}`, `color {value}`, `highlight {value}`,
+`shading {value}`, `font {name}`, `size {value}`, `vertAlign {value}`,
+`letterSpacing {value}`, `lang {value}`, `charStyle {styleId}`,
+`link {href, anchor, tooltip}`, `comment {id}` (several may overlap),
+`insertion` / `deletion` / `formatChange` `{id, author, date, raw}`,
+`rawRPr {xml}` for unknown run properties.
+
+## 4. Preservation
+1. Every unknown child of a known properties element goes to its `raw*`
+   attribute and is written back in schema order.
+2. Unknown content becomes `rawBlock` or `rawInline` and is written verbatim.
+3. Parts Doclight does not edit are copied unchanged. Styles, numbering and
+   sections are patched only where `dirty`.
+4. A `raw` attribute on a known object is the source of truth until the user
+   changes that object; the writer then patches it instead of rebuilding it.
+5. Relationship ids inside raw XML stay valid because existing relationships
+   are never renumbered.
+
+## 5. Rules for contributors
+- Contract changes are additive and made in TS and Rust together.
+- Edit only the paths you own; one checkout is shared, so commit with explicit
+  paths and never use `git add -A`, stash, reset or branch switches.
+- UI text goes through the i18n catalog (es, en). Code and docs in English.
+- Never open visible windows. Word automation runs hidden and quits.
