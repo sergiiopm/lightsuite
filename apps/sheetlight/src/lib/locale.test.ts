@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   EN_US,
   ES_ES,
+  UNITED_STATES,
   canonicalNumber,
   classifyNumFmt,
   dateToSerial,
+  makeLocale,
   parseUserInput,
   serialToDate,
   toEditText,
@@ -120,14 +122,14 @@ describe("parseUserInput (es-ES) — dates and times", () => {
   const serial = (y: number, m: number, d: number) => String(dateToSerial(y, m, d));
 
   it.each([
-    ["14/02/2025", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["14/2/25", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["14-2-2025", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["14.02.2025", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["1/1/30", serial(1930, 1, 1), "dd/mm/yyyy"],
-    ["1/1/29", serial(2029, 1, 1), "dd/mm/yyyy"],
-    ["2025-02-14", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["2025/2/14", serial(2025, 2, 14), "dd/mm/yyyy"],
+    ["14/02/2025", serial(2025, 2, 14), "mm-dd-yy"],
+    ["14/2/25", serial(2025, 2, 14), "mm-dd-yy"],
+    ["14-2-2025", serial(2025, 2, 14), "mm-dd-yy"],
+    ["14.02.2025", serial(2025, 2, 14), "mm-dd-yy"],
+    ["1/1/30", serial(1930, 1, 1), "mm-dd-yy"],
+    ["1/1/29", serial(2029, 1, 1), "mm-dd-yy"],
+    ["2025-02-14", serial(2025, 2, 14), "mm-dd-yy"],
+    ["2025/2/14", serial(2025, 2, 14), "mm-dd-yy"],
     ["14/2", serial(2025, 2, 14), "d-mmm"],
     ["1.5", serial(2025, 5, 1), "d-mmm"],
     ["1-2", serial(2025, 2, 1), "d-mmm"],
@@ -139,7 +141,7 @@ describe("parseUserInput (es-ES) — dates and times", () => {
     ["feb-2025", serial(2025, 2, 1), "mmm-yy"],
     ["2/2025", serial(2025, 2, 1), "mmm-yy"],
     ["2/25", serial(2025, 2, 1), "mmm-yy"],
-    ["29/02/1900", "60", "dd/mm/yyyy"],
+    ["29/02/1900", "60", "mm-dd-yy"],
   ])("%s → serial %s (%s)", (text, input, numFmt) => {
     const r = es(text);
     expect(r.kind).toBe("date");
@@ -177,8 +179,8 @@ describe("parseUserInput (es-ES) — dates and times", () => {
     const r = es("14/02/2025 9:30");
     expect(r.kind).toBe("date");
     expect(Number(r.input)).toBeCloseTo(45702 + 9.5 / 24, 10);
-    expect(r.numFmt).toBe("dd/mm/yyyy h:mm");
-    expect(es("2025-02-14 14:05:10").numFmt).toBe("dd/mm/yyyy h:mm:ss");
+    expect(r.numFmt).toBe("m/d/yy h:mm");
+    expect(es("2025-02-14 14:05:10").numFmt).toBe("m/d/yy h:mm");
   });
 });
 
@@ -257,7 +259,7 @@ describe("parseUserInput — target cell format", () => {
   });
 
   it("overrides a different family", () => {
-    expect(es("12%", { today, cellNumFmt: "dd/mm/yyyy" }).numFmt).toBe("0%");
+    expect(es("12%", { today, cellNumFmt: "mm-dd-yy" }).numFmt).toBe("0%");
     expect(es("5 €", { today, cellNumFmt: "0.00" }).numFmt).toBe('#,##0\\ "€"');
   });
 });
@@ -271,7 +273,7 @@ describe("parseUserInput (en-US)", () => {
   });
 
   it("parses MDY dates", () => {
-    expect(en("2/14/2025")).toEqual({ input: "45702", numFmt: "m/d/yyyy", kind: "date" });
+    expect(en("2/14/2025")).toEqual({ input: "45702", numFmt: "mm-dd-yy", kind: "date" });
     expect(en("2/14")).toEqual({ input: String(dateToSerial(2025, 2, 14)), numFmt: "d-mmm", kind: "date" });
     expect(en("14/2/2025").kind).toBe("text");
     expect(en("feb 14, 2025")).toEqual({ input: "45702", numFmt: "d-mmm-yy", kind: "date" });
@@ -293,7 +295,7 @@ describe("classifyNumFmt", () => {
     ['#,##0.00\\ "€"', "currency"],
     ["[$€-C0A] #,##0.00", "currency"],
     ['"$"#,##0.00', "currency"],
-    ["dd/mm/yyyy", "date"],
+    ["mm-dd-yy", "date"],
     ["d-mmm", "date"],
     ["mmm-yy", "date"],
     ["mmmm", "date"],
@@ -301,7 +303,7 @@ describe("classifyNumFmt", () => {
     ["[h]:mm:ss", "time"],
     ["mm:ss", "time"],
     ["h:mm AM/PM", "time"],
-    ["dd/mm/yyyy h:mm", "datetime"],
+    ["m/d/yy h:mm", "datetime"],
     ["0.00E+00", "scientific"],
     ["@", "text"],
     ['0.00 "días"', "number"],
@@ -328,8 +330,12 @@ describe("toEditText", () => {
     format: { numFmt },
   });
 
-  it("shows formulas as stored", () => {
-    expect(toEditText(cell("=SUM(A1:A3)", { type: "number", value: 6 }), ES_ES)).toBe("=SUM(A1:A3)");
+  it("shows formulas in the language of the functions and with the marks of the region", () => {
+    const formula = cell("=SUM(A1:A3,1.5)", { type: "number", value: 6 });
+    expect(toEditText(formula, ES_ES)).toBe("=SUMA(A1:A3;1,5)");
+    expect(toEditText(formula, EN_US)).toBe("=SUM(A1:A3,1.5)");
+    // Excel in Spanish in a PC with the region of the US.
+    expect(toEditText(formula, makeLocale(UNITED_STATES, "es"))).toBe("=SUMA(A1:A3,1.5)");
   });
 
   it("shows numbers with the locale decimal and no grouping", () => {
@@ -376,7 +382,7 @@ describe("toEditText", () => {
     const samples: Array<[string, number, string]> = [
       ["1234.5", 1234.5, "General"],
       ["0.125", 0.125, "0.0%"],
-      ["45702", 45702, "dd/mm/yyyy"],
+      ["45702", 45702, "mm-dd-yy"],
     ];
     for (const [input, value, numFmt] of samples) {
       const text = toEditText(cell(input, { type: "number", value }, numFmt), ES_ES);

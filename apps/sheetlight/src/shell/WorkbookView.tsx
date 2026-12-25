@@ -6,6 +6,7 @@ import { joinList, summarizeFidelity } from "@/files/fidelity";
 import { SpreadsheetGrid, type GridHandle } from "@/grid";
 import { openFilterMenu } from "@/hooks/actions/data-actions";
 import { useStore } from "@/hooks/store";
+import { useLocale } from "@/hooks/use-locale";
 import { useSettings } from "@/hooks/use-settings";
 import type { WorkbookSession } from "@/hooks/workbook-session";
 import { PictureLayer } from "@/pictures/PictureLayer";
@@ -32,6 +33,7 @@ export function WorkbookView({ session }: { session: WorkbookSession }) {
     engine: session.engine,
     doc,
     selection: session.selection,
+    locale: useLocale(),
     getGrid: () => gridRef.current,
     getSheets: () => session.info.sheets,
     onNavigateSheet: (target, range) => void controller.select(target, range),

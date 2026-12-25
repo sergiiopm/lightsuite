@@ -1,3 +1,4 @@
+import { currentLocale } from "@/lib/locale";
 import { useEffect, useState } from "react";
 import { t } from "@/app/i18n";
 import { product } from "@/lib/product";
@@ -65,7 +66,7 @@ export function SizeDialog({ axis, onClose }: CloseProps & { axis: "row" | "col"
   const [text, setText] = useState<string | null>(null);
   useEffect(() => {
     let gone = false;
-    void currentSize(controller, axis).then((px) => { if (!gone) setText(String(row ? pxToPoints(px) : pxToChars(px)).replace(".", ",")); });
+    void currentSize(controller, axis).then((px) => { if (!gone) setText(String(row ? pxToPoints(px) : pxToChars(px)).replace(".", currentLocale().decimal)); });
     return () => { gone = true; };
   }, [controller, axis, row]);
   if (text === null) return null;

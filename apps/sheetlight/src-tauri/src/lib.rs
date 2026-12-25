@@ -9,6 +9,7 @@ pub mod csv_store;
 #[doc(hidden)]
 pub mod engine;
 mod files;
+mod region;
 // The one of Doclight, until the suite shares its window (docs/sheetlight/DESIGN.md).
 #[cfg(windows)]
 #[path = "../../../doclight/src-tauri/src/snap.rs"]
@@ -158,6 +159,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             window_maximize_button,
             take_launch_paths,
+            region::system_region,
             engine::commands::engine_new_document,
             engine::commands::engine_open_document,
             engine::commands::engine_get_document_info,

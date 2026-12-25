@@ -69,7 +69,7 @@ async function sheetInfo(c: AppController): Promise<SheetInfo | null> {
   const session = c.session;
   if (!session) return null;
   try {
-    return await c.engine.getSheetInfo(session.doc, session.activeSheet);
+    return await session.after(() => c.engine.getSheetInfo(session.doc, session.activeSheet));
   } catch {
     return null;
   }
@@ -98,7 +98,7 @@ export async function prepareSort(c: AppController): Promise<SortSetup | null> {
   let hasHeader = false;
   let headerLabels: string[] = [];
   try {
-    const top = await c.engine.getRangeValues(session.doc, s.sheet, { ...range, r1: Math.min(range.r1, range.r0 + 1) });
+    const top = await session.after(() => c.engine.getRangeValues(session.doc, s.sheet, { ...range, r1: Math.min(range.r1, range.r0 + 1) }));
     hasHeader = guessHasHeader(top);
     headerLabels = [...(top.display[0] ?? [])];
   } catch {

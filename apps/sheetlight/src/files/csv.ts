@@ -1,6 +1,7 @@
 import { t } from "@/app/i18n";
 import { option } from "@/locales/area";
 import type { CsvOptions, DocumentInfo } from "@/engine/contract";
+import { currentLocale } from "@/lib/locale";
 
 // CSV import/export options for dialogs (labels follow the language).
 // `null` values mean "auto-detect" and are resolved by the native CSV store.
@@ -54,8 +55,12 @@ export function describeCsvOptions(options: CsvOptions): string {
 
 /**
  * Options for saving as CSV. What was a CSV keeps its delimiter, encoding and decimal mark,
- * which the engine knows; `delimiter` is for the others.
+ * which the engine knows. The others get `delimiter`, or the mark between lists of the region, and
+ * its decimal mark, as Excel writes them.
  */
-export function csvSaveOptions(info: DocumentInfo, delimiter: CsvDelimiter): Partial<CsvOptions> | undefined {
-  return info.csv ? undefined : { delimiter };
+export function csvSaveOptions(info: DocumentInfo, delimiter: CsvDelimiter | null): Partial<CsvOptions> | undefined {
+  if (info.csv) return undefined;
+  const { list, decimal } = currentLocale();
+  const own = CSV_DELIMITERS.find(({ value }) => value === list)?.value ?? ";";
+  return { delimiter: delimiter ?? own, decimal: decimal === "," ? "," : "." };
 }

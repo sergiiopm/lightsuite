@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import type { EditState, EditSession, EditSurface } from "@/editor/session";
+import { isKeypadDecimal } from "@/lib/keypad";
 
 /**
  * A textarea bound to the edit session. For formulas it renders the text
@@ -131,6 +132,12 @@ export const EditorTextarea = forwardRef<EditorTextareaHandle, EditorTextareaPro
         }}
         onKeyDown={(e) => {
           if (!editing) return;
+          if (isKeypadDecimal(e.nativeEvent)) {
+            e.preventDefault();
+            e.stopPropagation();
+            session.typeDecimal();
+            return;
+          }
           const handled = session.handleKey({
             key: e.key,
             shiftKey: e.shiftKey,

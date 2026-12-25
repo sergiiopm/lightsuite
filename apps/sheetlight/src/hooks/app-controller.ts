@@ -458,7 +458,7 @@ export class AppController {
     }
     const range = activeRangeOf(selection);
     try {
-      const data = await this.engine.copy(session.doc, selection.sheet, range);
+      const data = await session.after(() => this.engine.copy(session.doc, selection.sheet, range));
       this.clipboard.remember({ sessionId: session.id, doc: session.doc, sheet: selection.sheet, range, clipId: data.clipId, cut, text: data.text });
       try {
         await this.clipboard.system.write(data.text, data.html);

@@ -77,7 +77,7 @@ export async function findAll(c: AppController, options: FindOptions, limit = 10
   const session = c.session;
   const query = buildQuery(c, options, limit);
   if (!session || !query) return [];
-  const matches = await c.engine.find(session.doc, query);
+  const matches = await session.after(() => c.engine.find(session.doc, query));
   return matches.sort(matchOrder(session.info.sheets, options.byColumns));
 }
 
@@ -102,7 +102,7 @@ export async function findNext(c: AppController, options: FindOptions, backwards
   const query = buildQuery(c, options);
   if (!session || !query) return null;
   try {
-    const matches = await c.engine.find(session.doc, query);
+    const matches = await session.after(() => c.engine.find(session.doc, query));
     const s = session.selection.get();
     const next = pickNext(matches, { sheet: s.sheet, ...s.active }, session.info.sheets, options.byColumns, backwards);
     if (!next) {

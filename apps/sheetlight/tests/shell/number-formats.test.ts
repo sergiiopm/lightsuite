@@ -23,7 +23,7 @@ describe("number format presets", () => {
     const byId = Object.fromEntries(NUMBER_FORMAT_PRESETS.map((p) => [p.id, p.code]));
     expect(byId.currency).toBe('#,##0.00\\ "€"');
     expect(byId.percent).toBe("0.00%");
-    expect(byId.shortDate).toBe("dd/mm/yyyy");
+    expect(byId.shortDate).toBe("mm-dd-yy");
     expect(byId.text).toBe("@");
     expect(NUMBER_FORMAT_PRESETS.every((p) => p.command === `format.numFmt.${p.id}`)).toBe(true);
   });

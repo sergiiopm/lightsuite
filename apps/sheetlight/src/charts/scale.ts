@@ -1,7 +1,8 @@
 /**
- * Value axis scaling (Excel-like "auto" min/max/major unit) and Spanish
- * number formatting of tick labels.
+ * Value axis scaling (Excel-like "auto" min/max/major unit) and number
+ * formatting of tick labels.
  */
+import { localNumber } from "@/lib/locale";
 
 export interface AxisScale {
   readonly min: number;
@@ -99,25 +100,13 @@ export function percentScale(maxTicks: number): AxisScale {
   return { min: 0, max: 1, step, ticks, decimals: decimalsOf(step * 100) };
 }
 
-const formatters = new Map<number, Intl.NumberFormat>();
-
-function formatter(decimals: number): Intl.NumberFormat {
-  let f = formatters.get(decimals);
-  if (!f) {
-    f = new Intl.NumberFormat("es-ES", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-    formatters.set(decimals, f);
-  }
-  return f;
-}
-
-/** Spanish number: `1.234,5` (es-ES groups from 5 digits: `1234`, `12.345`). */
+/** A number with the marks of the region, grouped from 5 digits: `1234,5`, `12.345`. */
 export function formatNumber(value: number, decimals: number): string {
   const d = Math.max(0, Math.min(10, decimals));
-  const text = formatter(d).format(Object.is(value, -0) ? 0 : value);
-  return text;
+  return localNumber(value === 0 ? 0 : value, d, d, Math.abs(value) >= 10_000);
 }
 
-/** `25%` (Excel `0%` style in es-ES, no space). */
+/** `25%` (Excel `0%` style, no space). */
 export function formatPercent(fraction: number, decimals = 0): string {
   return `${formatNumber(fraction * 100, decimals)}%`;
 }

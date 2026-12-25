@@ -1,8 +1,11 @@
 import { MAX_ROWS, colIndex } from "@/engine/types";
+import EXCEL from "@/editor/excel-names.json";
 
 /**
- * Lexer for en-US Excel formulas, used for reference coloring, reference
- * picking, F4 cycling, ref shifting, autocomplete and signature help.
+ * Lexer for Excel formulas, used for reference coloring, reference picking,
+ * F4 cycling, ref shifting, autocomplete, signature help and translation. The
+ * marks are those of `en-US`, as the engine and the files write them, or the
+ * ones of the locale of who types.
  *
  * It never throws and always covers the whole input: every character belongs
  * to exactly one token (`text` slices concatenate back to the input), so the
@@ -21,7 +24,9 @@ export type TokenType =
   | "operator"
   | "open"
   | "close"
+  /** Between arguments, or between the columns of an array. */
   | "comma"
+  /** Between the rows of an array. */
   | "semicolon"
   | "arrayOpen"
   | "arrayClose"
@@ -56,15 +61,30 @@ export interface Token {
   readonly ref?: ParsedRef;
   /** For strings: missing closing quote. */
   readonly unterminated?: boolean;
+  /** A separator of another region: it says what is meant, but it is not right here. */
+  readonly foreign?: boolean;
 }
 
-const ERRORS = ["#GETTING_DATA", "#DIV/0!", "#VALUE!", "#SPILL!", "#NAME?", "#NULL!", "#CALC!", "#REF!", "#NUM!", "#N/A"];
+/** What tells the regions apart inside a formula. */
+export interface FormulaMarks {
+  readonly decimal: string;
+  readonly list: string;
+  readonly arrayCol: string;
+}
+
+export const ENGLISH_MARKS: FormulaMarks = { decimal: ".", list: ",", arrayCol: "," };
+
+/** In any language, the longest first: `#NUM!` and `#N/A` do not hide others. */
+const ERRORS = [...new Set([...Object.keys(EXCEL.errors), ...Object.values(EXCEL.errors)])].sort((a, b) => b.length - a.length);
+const BOOLEANS = new Set([...Object.keys(EXCEL.booleans), ...Object.values(EXCEL.booleans)]);
 
 const CELL_RE = /^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})/;
 const COL_RE = /^(\$?)([A-Za-z]{1,3})/;
 const ROW_RE = /^(\$?)(\d{1,7})/;
 const IDENT_START = /[A-Za-z_\\À-￿]/;
 const IDENT_CHAR = /[A-Za-z0-9_.\\À-￿]/;
+/** The same cells of several sheets, from one to another. */
+const SHEETS_RE = /^([A-Za-z_À-￿][A-Za-z0-9_.À-￿]*:[A-Za-z_À-￿][A-Za-z0-9_.À-￿]*!)/;
 const UNQUOTED_SHEET_RE = /^[A-Za-z_À-￿][A-Za-z0-9_.À-￿]*/;
 
 function isIdentChar(ch: string | undefined): boolean {
@@ -176,12 +196,39 @@ function readQuotedSheet(s: string, i: number): [string, number] | null {
   return null;
 }
 
+/** What goes after the `!` of a sheet, when it is not a reference: a name of that sheet, or a lost reference. */
+function afterSheet(s: string, mark: number): [TokenType, number] | null {
+  const upper = s.slice(mark + 1).toUpperCase();
+  const error = upper.startsWith("#") ? ERRORS.find((one) => upper.startsWith(one)) : undefined;
+  if (error) return ["error", mark + 1 + error.length];
+  if (!IDENT_START.test(s[mark + 1] ?? "")) return null;
+  let end = mark + 2;
+  while (isIdentChar(s[end])) end += 1;
+  return ["name", end];
+}
+
+/** Where the brackets that open at `i` end. `'` takes its meaning from the next character. */
+function endOfBrackets(s: string, i: number): number {
+  let depth = 0;
+  for (let j = i; j < s.length; j += 1) {
+    if (s[j] === "'") j += 1;
+    else if (s[j] === "[") depth += 1;
+    else if (s[j] === "]") {
+      depth -= 1;
+      if (depth === 0) return j + 1;
+    }
+  }
+  return s.length;
+}
+
 /** Tokenizes a formula (with or without the leading `=`). */
-export function tokenize(formula: string): Token[] {
+export function tokenize(formula: string, marks: FormulaMarks = ENGLISH_MARKS): Token[] {
   const tokens: Token[] = [];
   const n = formula.length;
+  const number = marks.decimal === "." ? /^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/ : /^(\d+(?:,\d+)?|,\d+)([eE][+-]?\d+)?/;
   let i = 0;
-  const push = (type: TokenType, end: number, extra?: Partial<Pick<Token, "ref" | "unterminated">>) => {
+  let braces = 0;
+  const push = (type: TokenType, end: number, extra?: Partial<Pick<Token, "ref" | "unterminated" | "foreign">>) => {
     tokens.push({ type, text: formula.slice(i, end), start: i, end, ...extra });
     i = end;
   };
@@ -231,7 +278,9 @@ export function tokenize(formula: string): Token[] {
           continue;
         }
       }
-      push("unknown", quoted ? i + quoted[1] : n);
+      const end = quoted && formula[i + quoted[1]] === "!" ? afterSheet(formula, i + quoted[1]) : null;
+      if (end) push(...end);
+      else push("unknown", quoted ? i + quoted[1] : n);
       continue;
     }
     if (ch === "(") {
@@ -242,20 +291,21 @@ export function tokenize(formula: string): Token[] {
       push("close", i + 1);
       continue;
     }
-    if (ch === ",") {
-      push("comma", i + 1);
-      continue;
-    }
-    if (ch === ";") {
-      push("semicolon", i + 1);
-      continue;
-    }
     if (ch === "{") {
+      braces += 1;
       push("arrayOpen", i + 1);
       continue;
     }
     if (ch === "}") {
+      braces -= 1;
       push("arrayClose", i + 1);
+      continue;
+    }
+    // In Spain `A1,5` is a mistake and `1,5` a number: a decimal mark needs a digit behind.
+    const decimal = ch === marks.decimal && /\d/.test(formula[i + 1] ?? "");
+    if (!decimal && (",;".includes(ch) || (braces > 0 && ch === "\\") || (braces > 0 ? ch === marks.arrayCol : ch === marks.list))) {
+      if (braces > 0) push(ch === ";" ? "semicolon" : "comma", i + 1, ch === ";" || ch === marks.arrayCol ? undefined : { foreign: true });
+      else push("comma", i + 1, ch === marks.list ? undefined : { foreign: true });
       continue;
     }
     if (rest.startsWith("<>") || rest.startsWith("<=") || rest.startsWith(">=")) {
@@ -266,7 +316,15 @@ export function tokenize(formula: string): Token[] {
       push("operator", i + 1);
       continue;
     }
-    if (/[0-9$.]/.test(ch) || IDENT_START.test(ch)) {
+    if (ch === "[") {
+      // A column of the table of the cell (`[@Precio]`), or another workbook (`[1]Hoja1!A1`).
+      let end = endOfBrackets(formula, i);
+      while (end < n && isIdentChar(formula[end])) end += 1;
+      const ref = formula[end] === "!" ? matchRef(formula.slice(end + 1)) : null;
+      push("name", ref ? end + 1 + ref.length : end);
+      continue;
+    }
+    if (decimal || /[0-9$.]/.test(ch) || IDENT_START.test(ch)) {
       // A digit preceded by an identifier char would have been consumed already.
       if (/[0-9]/.test(ch) || ch === "$") {
         const rowRef = /^\$?\d/.test(rest) ? matchRef(rest) : null;
@@ -275,8 +333,8 @@ export function tokenize(formula: string): Token[] {
           continue;
         }
       }
-      if (/[0-9.]/.test(ch)) {
-        const num = /^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(rest);
+      if (decimal || /[0-9.]/.test(ch)) {
+        const num = number.exec(rest);
         if (num) {
           push("number", i + num[0].length);
           continue;
@@ -291,6 +349,12 @@ export function tokenize(formula: string): Token[] {
           continue;
         }
       }
+      const sheets = SHEETS_RE.exec(rest);
+      const inSheets = sheets && matchRef(rest.slice(sheets[0].length));
+      if (inSheets) {
+        push("name", i + sheets[0].length + inSheets.length);
+        continue;
+      }
       const ref = matchRef(rest);
       if (ref) {
         push("ref", i + ref.length, { ref: { sheet: null, ...ref.ref } });
@@ -298,27 +362,20 @@ export function tokenize(formula: string): Token[] {
       }
       if (IDENT_START.test(ch)) {
         let j = i + 1;
-        while (j < n && isIdentChar(formula[j])) j += 1;
+        while (j < n && isIdentChar(formula[j]) && !(braces > 0 && formula[j] === "\\")) j += 1;
         if (formula[j] === "[") {
           // structured reference Table1[Column] / Table1[[#Headers],[A]]
-          let depth = 0;
-          while (j < n) {
-            if (formula[j] === "[") depth += 1;
-            else if (formula[j] === "]") {
-              depth -= 1;
-              if (depth === 0) {
-                j += 1;
-                break;
-              }
-            }
-            j += 1;
-          }
-          push("name", j);
+          push("name", endOfBrackets(formula, j));
+          continue;
+        }
+        const own = formula[j] === "!" ? afterSheet(formula, j) : null;
+        if (own) {
+          push(...own);
           continue;
         }
         const word = formula.slice(i, j).toUpperCase();
         if (formula[j] === "(") push("function", j);
-        else if (word === "TRUE" || word === "FALSE") push("bool", j);
+        else if (BOOLEANS.has(word)) push("bool", j);
         else push("name", j);
         continue;
       }

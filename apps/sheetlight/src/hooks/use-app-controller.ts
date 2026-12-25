@@ -10,6 +10,8 @@ import { isEditableTarget } from "@/hooks/shortcuts";
 import { product } from "@/lib/product";
 import { windowTitle } from "@/hooks/workbook-session";
 import { isTauri } from "@/lib/is-tauri";
+import { typeKeypadDecimal } from "@/lib/keypad";
+import { followRegion } from "@/lib/region";
 import { getSettingsStore } from "@/lib/settings";
 import { applyTheme, resolveTheme, watchSystemTheme } from "@/lib/theme";
 
@@ -33,6 +35,8 @@ export function getAppController(): Promise<AppController> {
   // The headers of the grid are painted once with their font, not twice.
   const font = Promise.all([document.fonts.load("500 11px 'Schibsted Grotesk'"), document.fonts.load("650 11px 'Schibsted Grotesk'")]).catch(() => undefined);
   controllerPromise ??= getEngine().then(async (engine) => {
+    // Before the first workbook shows a number.
+    await followRegion(engine, getSettingsStore());
     const controller = new AppController({
       engine,
       files: createFileGateway(),
@@ -95,6 +99,7 @@ function useWindowIntegration(controller: AppController | null): void {
       if (!target?.closest?.("[data-grid-host]")) return;
       setTimeout(() => void c.finishFormatPainter(), 0);
     };
+    window.addEventListener("keydown", typeKeypadDecimal, true);
     window.addEventListener("keydown", onKeyDown);
     document.addEventListener("paste", onPaste);
     window.addEventListener("pointerup", onPointerUp, true);
@@ -119,6 +124,7 @@ function useWindowIntegration(controller: AppController | null): void {
     bindTitle();
 
     return () => {
+      window.removeEventListener("keydown", typeKeypadDecimal, true);
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("paste", onPaste);
       window.removeEventListener("pointerup", onPointerUp, true);

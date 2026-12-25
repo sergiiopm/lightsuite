@@ -58,7 +58,7 @@ export interface SessionManagerHooks {
   /** CSV defaults from settings (null fields = auto-detect). */
   csvDefaults?(): Partial<CsvOptions>;
   /** Delimiter for CSV saves. */
-  csvSaveDelimiter?(): NonNullable<CsvOptions["delimiter"]>;
+  csvSaveDelimiter?(): CsvOptions["delimiter"];
 }
 
 /** How long closing the window waits for the engine (ms). */
@@ -343,7 +343,7 @@ export class SessionManager {
       const saving = this.engine.saveDocument(session.doc, path, {
         format,
         sheet: format === "csv" ? session.activeSheet : undefined,
-        csv: format === "csv" ? csvSaveOptions(session.info, this.hooks.csvSaveDelimiter?.() ?? ";") : undefined,
+        csv: format === "csv" ? csvSaveOptions(session.info, this.hooks.csvSaveDelimiter?.() ?? null) : undefined,
         agreed,
       });
       result = await session.track(saving);
@@ -494,8 +494,17 @@ export class SessionManager {
    * already moved the selection) and rethrows errors so the editor reopens
    * with the Spanish message.
    */
-  async applyEdit(session: WorkbookSession, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {
-    return session.track(this.engine.apply(session.doc, ops).then((result) => {
+  async applyEdit(session: WorkbookSession, ops: ReadonlyArray<EngineOp> | Promise<ReadonlyArray<EngineOp>>): Promise<ApplyResult | null> {
+    let sent: Promise<{ readonly result: Promise<ApplyResult> } | null>;
+    if (!(ops instanceof Promise) && !session.typing) sent = Promise.resolve({ result: this.engine.apply(session.doc, ops) });
+    else {
+      // The entries reach the engine in the order in which they were typed.
+      sent = Promise.all([ops, session.typing]).then(([list]) => (list.length ? { result: this.engine.apply(session.doc, list) } : null));
+      const typing = sent.then(() => undefined, () => undefined).then(() => { if (session.typing === typing) session.typing = null; });
+      session.typing = typing;
+    }
+    return session.track(sent.then((entry) => entry?.result ?? null).then((result) => {
+      if (!result) return result;
       session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
       if (result.doubtful?.length) this.hooks.onInfo(t("msg.doubtful", { count: result.doubtful.length, list: joinList(result.doubtful) }));
       return result;
@@ -517,7 +526,7 @@ export class SessionManager {
 
   private async run(session: WorkbookSession, change: () => Promise<ApplyResult>): Promise<ApplyResult | null> {
     try {
-      return await session.track(change().then(async (result) => {
+      return await session.track(session.after(change).then(async (result) => {
         await this.afterApply(session, result);
         return result;
       }));
