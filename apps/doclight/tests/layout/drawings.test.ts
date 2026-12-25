@@ -83,6 +83,20 @@ describe("drawings of kept objects", () => {
     expect(await at('<wp:effectExtent l="38100" t="95250" r="47625" b="190500"/>')).toEqual([left + 4, text + 9, below + 30]);
   });
 
+  it.each(["a drawing", "a picture"])("goes whole to the next page, with others like %s in its paragraph", async (kind) => {
+    const object = kind === "a drawing" ? raw(INLINE.replace(EXTENT, '<wp:extent cx="3810000" cy="3810000"/>')) : { type: "image", attrs: { mediaId: "none", width: 3810000, height: 3810000 } };
+    // Too wide to share a line, and only two fit in a page. What is around the three is only as tall as its letters.
+    await open("content.doc(content.p([objects[0], objects[0], objects[0]]))", [{ ...object, marks: [{ type: "bold" }] }]);
+    const place = await page().evaluate((text) => {
+      const sheets = [...document.querySelectorAll(".dl-sheet")].map((sheet) => sheet.getBoundingClientRect());
+      return [...document.querySelectorAll(`${text} :is(.dl-drawn, .dl-image-box)`)].map((item) => {
+        const { top, bottom } = item.getBoundingClientRect();
+        return sheets.findIndex((sheet) => top > sheet.top && bottom < sheet.bottom);
+      });
+    }, TEXT);
+    expect(place).toEqual([0, 0, 1]);
+  });
+
   it("in a cell", async () => {
     await open("content.doc({type:'table',attrs:{grid:[6000]},content:[{type:'tableRow',content:[{type:'tableCell',content:[content.p([objects[0]])]}]}]}, content.p('x'))", [raw()]);
     expect(await boxes(`${TEXT} td`)).toEqual([DRAWN]);
