@@ -131,4 +131,17 @@ coordinator in `src/marks.js`.
 
 ## State
 
-Not started.
+Stage 1 done: the three documents, the shared core, `pagina.html`, and the scripts. 202 checks pass at 1440 and 820 px,
+light and dark. `mesa.html`, `receta.html` and `index.html` are not started.
+
+What the next stages can take from `src/core.js`: `boot(page)` draws the window and calls the page object back (`bars`, `stage`,
+`init`, `arrive`, `all`, `leaves`, `goTo`, `key`, `do`). `d.pages` is replaced, never changed in place, because the headings
+are kept by its identity. The documents go before the core in the build, inside a function of their own.
+
+Differences with the brief of Página, to decide:
+
+- **Joining takes a step back.** A page of 860 px is taller than the window, so the gaps between pages are nearly always out of
+  sight. While something is dragged the pages become small, with two gaps in view, and go back when it is dropped.
+- **At 820 px the names of the line are hidden** until the pointer or the keyboard is on it, and then they cover part of the page.
+  Touch has no way to pass over it, only to press and drag.
+- **Files from the PC** cannot be read, so the sample annex takes their place, and it is said.

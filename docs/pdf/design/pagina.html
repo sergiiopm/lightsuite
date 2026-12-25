@@ -47,7 +47,7 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:miter}
 .tabs{display:flex;align-items:stretch;min-width:0;margin-left:4px}
 .tab{position:relative;display:flex;align-items:center;gap:5px;padding:0 6px 0 12px;color:var(--ink-2);min-width:92px;max-width:280px;cursor:pointer;border-radius:5px;outline-offset:-3px;touch-action:none}
 .tab>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tab[aria-selected=true]{color:var(--ink);font-weight:650}
+.tab[aria-selected=true]{color:var(--ink);font-weight:650;flex-shrink:0}
 .tab[aria-selected=true]::after{content:"";position:absolute;left:12px;right:31px;bottom:5px;height:2px;background:var(--ink)}
 .tab .end{position:relative;width:20px;height:20px;flex:none}
 .tab .dot{position:absolute;left:7px;top:8px;width:5px;height:5px;background:currentColor}
@@ -284,7 +284,7 @@ body:not(.pointer) .stage:has(>.scroll:focus)::after{content:"";position:absolut
 .peek.on{visibility:visible;opacity:1;transition-duration:120ms}
 .peek .leaf{box-shadow:none}
 .peek>p{margin:0;padding:7px 10px 8px;display:flex;gap:8px;width:var(--pw);line-height:17px;border-top:1px solid var(--hair)}
-.peek>p>b{font-weight:700;font-variant-numeric:tabular-nums}.peek>p>span{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.peek>p>b{font-weight:700;font-variant-numeric:tabular-nums}.peek>p>span{color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 
 /* the sentences where the word is */
 .found{position:absolute;left:52px;top:0;bottom:0;right:14px;overflow:auto;scrollbar-width:none;padding:22px 0}
@@ -305,10 +305,10 @@ body:not(.pointer) .stage:has(>.scroll:focus)::after{content:"";position:absolut
 
 /* narrow. The line is alone, and what it knows comes out over the page when it is touched */
 .narrow .labels,.narrow .found{left:44px;right:auto;width:244px;background:var(--chrome);box-shadow:1px 0 0 var(--hair),-1px 0 0 var(--hair);z-index:2}
-.narrow .labels{position:absolute;top:0;bottom:0;visibility:hidden;opacity:0;transition:opacity 80ms var(--ease-out),visibility 80ms allow-discrete}
+.narrow .labels{position:absolute;top:0;bottom:0;visibility:hidden;pointer-events:none;opacity:0;transition:opacity 80ms var(--ease-out),visibility 80ms allow-discrete}
 .narrow .labels button{left:8px;max-width:228px}.narrow .labels button.l1{left:20px;max-width:216px}
 .narrow .labels button.to{background:var(--chrome)}
-.narrow .line.open .labels,.narrow.dropping .labels{visibility:visible;opacity:1;transition-duration:120ms}
+.narrow .line.open .labels,.narrow.dropping .labels{visibility:visible;pointer-events:auto;opacity:1;transition-duration:120ms}
 .narrow .found{display:none;padding:16px 8px}.narrow .line.all .found{display:block}
 .narrow :is(.hd,.rail text){display:none}
 .narrow.finding .stage>.scroll,.narrow.finding .line{top:38px}
@@ -1118,7 +1118,7 @@ const pageK = p => L.col / sized(p).w;
 
 /* ---------- where everything is ---------- */
 function measure() { const st = $(".stage"), d = doc(); L.W = st.clientWidth; L.H = scr().clientHeight; L.kind = L.W >= 1240 ? "wide" : L.W >= 900 ? "mid" : "narrow"; document.body.classList.toggle("narrow", L.kind === "narrow"); document.body.classList.toggle("far", far);
-  const left = L.kind === "wide" ? Math.max(264, (L.W - 860) / 2) : L.kind === "mid" ? 262 : far ? 316 : 82, right = L.kind === "wide" ? left : 46, room = Math.min(860, L.W - left - right);
+  const left = L.kind === "wide" ? Math.max(264, (L.W - 860) / 2) : L.kind === "mid" ? 262 : far ? 336 : 82, right = L.kind === "wide" ? left : 46, room = Math.min(860, L.W - left - right);
   L.fit = room; L.col = Math.round(far ? clamp(150, L.H / 3.35, L.kind === "narrow" ? 196 : 236) : room * d.zoom); L.x = Math.round(far ? left + Math.max(0, (room - L.col) * (L.kind === "wide" ? .5 : L.kind === "mid" ? .34 : 0)) : left + Math.max(0, (room - L.col) / 2)); L.lw = L.kind === "narrow" ? 44 : left - 38;
   st.style.setProperty("--lw", L.lw + "px"); L.gh = 128; const g = L.g = far ? 22 : GAP; let y = far ? L.gh / 2 + 26 : GAP; L.tops = []; L.h = [];
   for (const p of d.pages) { const s = sized(p), h = s.h * L.col / s.w; L.tops.push(y); L.h.push(h); y += h + g; } L.end = y - g; $(".col").style.cssText = `height:${L.end + (far ? L.gh / 2 + 26 : 64)}px;width:${Math.max(L.W, L.x + L.col + right)}px`;
@@ -1160,7 +1160,7 @@ function labels() { const all = heads().filter(h => !h.quiet), H = 18, SLIP = 8,
   const first = all.filter(h => h.l === base), g = []; for (const h of first) { g.push({ s: Math.round(lineY(h.at)) - 8, n: 1, l: [h] }); while (g.length > 1 && g.at(-1).s < g.at(-2).s + g.at(-2).n * H) { const b = g.pop(), a = g.at(-1); a.s = (a.s * a.n + (b.s - a.n * H) * b.n) / (a.n + b.n); a.n += b.n; a.l.push(...b.l); } }
   const even = g.flatMap(b => { const s = clamp(4, Math.round(b.s), L.H - 2 - b.n * H); return b.l.map((h, i) => ({ h, at: s + i * H, y0: lineY(h.at) })); });
   if (even.every((q, i) => Math.abs(q.at + 8 - q.y0) <= 30 && (!i || q.at >= even[i - 1].at + H))) put.push(...even); else for (const h of first) { const f = fits(h, put); if (f) put.push(f); }
-  const tops = all.filter(h => h.l === base); tops.forEach((t, i) => { const kids = all.filter(h => h.l > base && h.at >= t.at && h.at < (tops[i + 1]?.at ?? 1e9)); const tryAll = l => { const c = [...put]; for (const h of l) { const f = fits(h, c); if (!f) return false; c.push(f); } put.length = 0; put.push(...c); return true; }; if (kids.length && !tryAll(kids)) { const low = Math.min(...kids.map(k => k.l)); if (kids.some(k => k.l > low)) tryAll(kids.filter(k => k.l === low)); } });
+  const tops = all.filter(h => h.l === base); tops.forEach((t, i) => { const kids = all.filter(h => h.l > base && (h.g || null) === (t.g || null) && h.at >= t.at && h.at < (tops[i + 1]?.at ?? 1e9)); const tryAll = l => { const c = [...put]; for (const h of l) { const f = fits(h, c); if (!f) return false; c.push(f); } put.length = 0; put.push(...c); return true; }; if (kids.length && !tryAll(kids)) { const low = Math.min(...kids.map(k => k.l)); if (kids.some(k => k.l > low)) tryAll(kids.filter(k => k.l === low)); } });
   let to = null; if (J && J.to != null) { to = { h: { t: J.to === 0 ? "Delante de la primera" : J.to === n ? "Al final" : `Detrás de la ${J.to}`, at: J.to, l: base }, at: clamp(4, Math.round(lineY(J.to)) - 8, L.H - 22), y0: lineY(J.to), to: true }; for (let i = put.length; i--;) if (Math.abs(put[i].at - to.at) < H) put.splice(i, 1); put.push(to); }
   else if (cur && !cur.quiet && !put.some(p => p.h === cur)) { const y = Math.round(lineY(cur.at)) - 8; let f = fits(cur, put, 4); if (!f) { const near = put.filter(p => Math.abs(p.at - y) < H + 4); if (!near.some(p => p.h.l === base)) { for (const q of near) put.splice(put.indexOf(q), 1); f = { h: cur, at: y, y0: y + 8 }; } else { const c = put.filter(p => p.h.l === base); f = fits(cur, c, 20); if (f) for (let i = put.length; i--;) if (put[i].h.l !== base && Math.abs(put[i].at - f.at) < H) put.splice(i, 1); } } if (f) put.push(f); }
   put.sort((a, b) => a.at - b.at); const on = put.some(p => p.h === cur) ? cur : heads().findLast(h => h.l === base && h.at <= (cur?.at ?? 0));
@@ -1195,7 +1195,7 @@ function drawFound() { const box = $(".found"); box.hidden = !S.find; if (!S.fin
   for (const h of f.hits) { const t = headAt(h.at, d, .001), k = t || h.p; if (k !== g) { g = k; o += `<h4><span>${esc(t?.t || `Página ${h.p + 1}`)}</span><em>${h.p + 1}</em></h4>`; } o += `<button data-hit="${h.i}"${h.i === f.i ? ' aria-current="true"' : ""}><span>${esc(h.pre)}<b>${esc(h.word)}</b>${esc(h.post)}</span></button>`; }
   const s = scans(d); box.innerHTML = f.hits.length ? o + (s ? `<p>${pags(s)} de este PDF son escaneos y no se pueden buscar.</p>` : "") : `<p>${emptyFind()}</p>`; const b = $("[aria-current]", box); if (b) { const y = lineY(f.hits[f.i].at); box.scrollTop = b.offsetTop + b.offsetHeight / 2 - y; lead(); } }
 /* A thin line goes from the mark to its sentence, wherever the list has been scrolled. */
-function lead() { $(".rail .ld")?.remove(); const f = S.find, b = $(".found [aria-current]"); if (!b || L.kind === "narrow") return; const box = $(".found"), z = Math.round(b.offsetTop - box.scrollTop + b.offsetHeight / 2) + .5, y = Math.round(lineY(f.hits[f.i].at)) + .5; if (z < 8 || z > L.H - 8) return; $(".rail").insertAdjacentHTML("beforeend", `<path class="hd ld" d="M${X + 1} ${y}H${X + 8}L${X + 20} ${z}H52"/>`); $(".rail .ld").style.stroke = "var(--ink)"; }
+function lead() { $(".rail .ld")?.remove(); const f = S.find, b = $(".found [aria-current]"); if (!f || !b || L.kind === "narrow") return; const box = $(".found"), z = Math.round(b.offsetTop - box.scrollTop + b.offsetHeight / 2) + .5, y = Math.round(lineY(f.hits[f.i].at)) + .5; if (z < 8 || z > L.H - 8) return; $(".rail").insertAdjacentHTML("beforeend", `<path class="hd ld" d="M${X + 1} ${y}H${X + 8}L${X + 20} ${z}H52"/>`); $(".rail .ld").style.stroke = "var(--ink)"; }
 
 /* ---------- joining, and moving pages. The pages step back, the ones around the place make room ---------- */
 const jobName = () => J.kind === "move" ? pags(J.n) : J.name;

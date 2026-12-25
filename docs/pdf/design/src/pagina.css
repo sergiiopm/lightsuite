@@ -32,7 +32,7 @@ body:not(.pointer) .stage:has(>.scroll:focus)::after{content:"";position:absolut
 .peek.on{visibility:visible;opacity:1;transition-duration:120ms}
 .peek .leaf{box-shadow:none}
 .peek>p{margin:0;padding:7px 10px 8px;display:flex;gap:8px;width:var(--pw);line-height:17px;border-top:1px solid var(--hair)}
-.peek>p>b{font-weight:700;font-variant-numeric:tabular-nums}.peek>p>span{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.peek>p>b{font-weight:700;font-variant-numeric:tabular-nums}.peek>p>span{color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 
 /* the sentences where the word is */
 .found{position:absolute;left:52px;top:0;bottom:0;right:14px;overflow:auto;scrollbar-width:none;padding:22px 0}
@@ -53,10 +53,10 @@ body:not(.pointer) .stage:has(>.scroll:focus)::after{content:"";position:absolut
 
 /* narrow. The line is alone, and what it knows comes out over the page when it is touched */
 .narrow .labels,.narrow .found{left:44px;right:auto;width:244px;background:var(--chrome);box-shadow:1px 0 0 var(--hair),-1px 0 0 var(--hair);z-index:2}
-.narrow .labels{position:absolute;top:0;bottom:0;visibility:hidden;opacity:0;transition:opacity 80ms var(--ease-out),visibility 80ms allow-discrete}
+.narrow .labels{position:absolute;top:0;bottom:0;visibility:hidden;pointer-events:none;opacity:0;transition:opacity 80ms var(--ease-out),visibility 80ms allow-discrete}
 .narrow .labels button{left:8px;max-width:228px}.narrow .labels button.l1{left:20px;max-width:216px}
 .narrow .labels button.to{background:var(--chrome)}
-.narrow .line.open .labels,.narrow.dropping .labels{visibility:visible;opacity:1;transition-duration:120ms}
+.narrow .line.open .labels,.narrow.dropping .labels{visibility:visible;pointer-events:auto;opacity:1;transition-duration:120ms}
 .narrow .found{display:none;padding:16px 8px}.narrow .line.all .found{display:block}
 .narrow :is(.hd,.rail text){display:none}
 .narrow.finding .stage>.scroll,.narrow.finding .line{top:38px}

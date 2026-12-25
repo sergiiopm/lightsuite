@@ -40,7 +40,7 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:miter}
 .tabs{display:flex;align-items:stretch;min-width:0;margin-left:4px}
 .tab{position:relative;display:flex;align-items:center;gap:5px;padding:0 6px 0 12px;color:var(--ink-2);min-width:92px;max-width:280px;cursor:pointer;border-radius:5px;outline-offset:-3px;touch-action:none}
 .tab>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tab[aria-selected=true]{color:var(--ink);font-weight:650}
+.tab[aria-selected=true]{color:var(--ink);font-weight:650;flex-shrink:0}
 .tab[aria-selected=true]::after{content:"";position:absolute;left:12px;right:31px;bottom:5px;height:2px;background:var(--ink)}
 .tab .end{position:relative;width:20px;height:20px;flex:none}
 .tab .dot{position:absolute;left:7px;top:8px;width:5px;height:5px;background:currentColor}
