@@ -154,3 +154,75 @@ keys, and its data only if the box is ticked. There are no automatic updates, an
 - Speed. The PC was busy.
 - Adding to the Windows dictionary, so as not to change the owner's.
 - Antivirus: Windows refused to start a script of this review that wrote files with commands inside. They were replaced by harmless ones, so DDE fields were not tried.
+
+## Review of beta.2
+
+25 December 2026. `doclight-beta.exe` of 1436aa6 (SHA-256 `df324d09…9b783`), run hidden with its own data. The changes are those of 8478b8b..1436aa6. The documents
+were made by Word 365 for this review and are not in the corpus. The full comparison with Word is a separate review.
+
+**Verdict: hand it over.** The corrections close what they say, with one gap in finding 1 that needs a rare font. Nothing that saved well in beta.1 was seen to save
+worse. The rule about Aptos and tables of contents is no longer needed.
+
+### The findings
+
+| # | State | How it was checked here |
+|---|---|---|
+| 1 | **Partly** | A report of 15 pages in Aptos with a table of contents, three sections and notes: F9 changes none of its 64 entries. See A |
+| 2 | Closed | Four sections, with and without borders and numbers, every 1 or 5 lines, by page or continuous. In the PDF the seven pages have Word's numbers on Word's lines. A double border is a little heavier |
+| 3 | Closed | Own contract at 820 and 1180 px, page at 100 and 150 %, screen at 150 %, and `cards.mjs`, which also covers a screen at 100 %. Three of its steps fail with the exe of beta.1 |
+| 4 | Closed | Own drop cap beside the PDF of Word |
+| 5 | Closed | `beta.mjs` on this exe. Not repeated with an own document |
+| 6 | Closed, see B and C | Own report pasted at the end, in the middle, over everything and over a selection across sections. Word opens the results. Undo gives back the text and the sections, also in the saved file |
+| 7 | Closed | Own document with two controls and a watermark |
+| 8 | Closed | Title of the window, title bar, and the version in the settings |
+
+### Faults
+
+**A. Important, rare. A font of Office that the browser refuses is replaced without a notice, and it need not be damaged.** `src/app/fonts.ts` (`look`), `src/editor/core/styles/font-faces.ts` (`loadFonts`).
+`PMingLiU`, as Office keeps it on this PC, passes the checks of `office_fonts.rs`, and WebView2 refuses it (`FontFace.status` is "error"). A document of 12 pages in Word has 10 here. There is no
+notice, F9 does not ask, and it writes wrong numbers: chapter 6 goes from page 6 to 5, and chapter 12 from 12 to 10. Export goes through the same check. This is finding 1 again, for one font.
+The handoff knows it as "a font damaged inside", but here the file is the one Office downloaded and Word uses it. All the other faces that the test asked for, from 28 families, load, Aptos included, so few
+people will see it. **Fix:** after `loadFonts`, count as missing a font whose face ended in "error". The notice and the question then work as they are. Until then the README is not exact when it says that a notice names every missing font.
+
+**B. Minor. Pasting over a selection that includes a section break changes the footer of the last section.** `keepHeaders` in `src/editor/core/clipboard/plugin.ts` protects the section where the selection starts, which
+is the one that goes away, and not the one where it ends. With Ctrl+A and paste, a last section that had an empty footer shows "Pie DOS", that of the document pasted. Pasting without a selection is right. What Word does in this case was
+not compared. **Fix:** use the section of the end of the selection.
+
+**C. Minor. A picture watermark in a pasted header is lost on saving, without a word.** Its relationship belongs to the other document, and the writer leaves out what it cannot resolve. The file is valid and the text of the header
+arrives. Beta.1 lost the whole header, so it is not a step back. **Fix:** say what was not pasted.
+
+**D. Minor. What is typed while a file is loaded again is lost.** `reload` in `src/app/files.ts` now waits up to 400 ms for fonts between reading the file and changing the editor, and the keys still go to the old one. Seen
+with fonts delayed on purpose. It needs a click on "Volver a cargar", a font not used before, and typing at once. By the code, saving a `.md` as `.docx` has the same wait. **Fix:** `holdKeys`, as in a new document.
+
+### Fonts
+
+- **Reach.** The page gets only fonts found in the folder, by an id. Links out of it, files changed later and paths are refused. No way out was found, reading the code and trying addresses in the app.
+- **Faces.** 28 families of Office, five of Windows and two invented ones in one document, each in regular, bold, italic and both. The two invented ones are named in the notice. With the exception of A, every face asked for loads.
+- **A font that arrives late.** With 2.5 s of delay, simulated in the page, the document opens after 0.6 s. What is typed meanwhile stays whole, with the focus and the cursor in sight, and the 15 pages of Word are there at the end.
+- **Start.** Ten restarts after a kill took from 0.5 to 0.9 s on a busy PC. That is not a verdict on speed.
+
+### Saving
+
+Three documents open at once, each edited and saved, with nothing of one in another, and Word opens them. Two unsaved ones, one in Aptos, come back after a kill. `contentOf` did not change. On this exe pass `beta`, `cards`, `fonts`, `marks`,
+`contract`, `proposal`, `merge`, `messages`, and the groups `files`, `window`, `clipboard`, `restart`, `crash` and `twins` of `shell.mjs`.
+
+### Tests
+
+Each fix was undone in a copy of the repository, and its tests run again. Those of sections, styles, rows, columns, borders, numbers, drop caps, late fonts, missing fonts, the name of the build and the notices fail, as they should.
+In `office_fonts.rs`, compiled apart, so do those of links, replaced files and versions. These pass without their fix, so nothing protects it:
+
+- `keepHeaders`: `behavior.test.ts` passes without it, which is how B went unseen.
+- `uncover` of the find panel: `find.browser.test.ts` passes without it. Here it worked in the real app.
+- The check that every table of a font is inside the file. The cut font of the test fails for another reason, a table that is read.
+- `keepLineInSight` has no test in the browser. `cards.mjs` checks the line of the cursor, but was not run without it.
+
+### The READMEs
+
+True, with 51 documents in the corpus, except for two phrases. "Several windows" in the root one: Doclight has one window, and what is tested is a second launch that hands over its files. And the notice for every missing font, by A.
+
+### Not checked
+
+- The installer, "Open with", paper, and the same list as in the review of beta.1.
+- Real Ctrl+C and Ctrl+V with whole documents. The page got its own clipboard, so as not to touch the owner's. `shell.mjs clipboard` uses the real one, apart, with a short text.
+- Pasting sections with tracked changes on, borders measured from the text in own documents, and side panels other than cards, find and notices.
+- `native.mjs`, which needs another build, `start.mjs`, the `panic` and `licenses` groups, and the whole suite of the interface. 118 of its tests were run, in eight files, and the 69 of `crates/docx`. All pass.
