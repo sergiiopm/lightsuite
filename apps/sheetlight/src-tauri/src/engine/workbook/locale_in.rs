@@ -6,6 +6,7 @@
 use ironcalc_base::formatter::dates::date_to_serial_number;
 
 use super::display::is_error_code;
+use super::outside::Writing;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LocalValue {
@@ -29,7 +30,7 @@ impl Local {
     }
 }
 
-pub fn parse_local(text: &str) -> Local {
+pub fn parse_local(text: &str, writing: Writing) -> Local {
     let t = text.trim();
     if t.is_empty() {
         return Local::plain(LocalValue::Empty);
@@ -40,13 +41,23 @@ pub fn parse_local(text: &str) -> Local {
         "FALSO" | "FALSE" => return Local::plain(LocalValue::Bool(false)),
         _ => {}
     }
+    // The names of Excel in Spanish.
+    let upper = match upper.as_str() {
+        "#N/D" => "#N/A".to_string(),
+        "#¿NOMBRE?" => "#NAME?".to_string(),
+        "#¡VALOR!" => "#VALUE!".to_string(),
+        "#¡NULO!" => "#NULL!".to_string(),
+        "#¡DESBORDAMIENTO!" => "#SPILL!".to_string(),
+        _ if upper.starts_with("#¡") => upper.replacen('¡', "", 1),
+        _ => upper,
+    };
     if is_error_code(&upper) {
         return Local::plain(LocalValue::Error(upper));
     }
-    if let Some(local) = parse_date_time(t) {
+    if let Some(local) = parse_date_time(t, writing.month_first) {
         return local;
     }
-    if let Some(local) = parse_number(t) {
+    if let Some(local) = writing.to_spanish(t).and_then(|t| parse_number(&t)) {
         return local;
     }
     Local::plain(LocalValue::Text(text.to_string()))
@@ -210,7 +221,7 @@ fn parse_time(text: &str) -> Option<(f64, bool)> {
 }
 
 /// `14/02/2025`, `14-2-25`, `2025-02-14`, optional time; or a bare time.
-fn parse_date_time(text: &str) -> Option<Local> {
+fn parse_date_time(text: &str, month_first: bool) -> Option<Local> {
     let (date_part, time_part) = match text.split_once(' ') {
         Some((d, t)) => (d.trim(), Some(t.trim())),
         None => (text, None),
@@ -232,15 +243,16 @@ fn parse_date_time(text: &str) -> Option<Local> {
     let (day, month, year) = if parts[0].len() == 4 {
         (parts[2].parse::<u32>().ok()?, parts[1].parse::<u32>().ok()?, parts[0].parse::<i32>().ok()?)
     } else {
+        let (day, month) = if month_first { (parts[1], parts[0]) } else { (parts[0], parts[1]) };
         (
-            parts[0].parse::<u32>().ok()?,
-            parts[1].parse::<u32>().ok()?,
+            day.parse::<u32>().ok()?,
+            month.parse::<u32>().ok()?,
             year4(parts[2].parse::<i32>().ok()?, parts[2].len()),
         )
     };
     let serial = date_to_serial_number(day, month, year).ok()?;
     let mut value = f64::from(serial);
-    let mut fmt = "dd/mm/yyyy".to_string();
+    let mut fmt = if month_first { "mm/dd/yyyy" } else { "dd/mm/yyyy" }.to_string();
     if let Some(time) = time_part {
         let (fraction, seconds) = parse_time(time)?;
         value += fraction;
@@ -252,6 +264,26 @@ fn parse_date_time(text: &str) -> Option<Local> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse_local(text: &str) -> Local {
+        super::parse_local(text, Writing::SPAIN)
+    }
+
+    #[test]
+    fn numbers_and_dates_of_other_places() {
+        let read = |text: &str, decimal, thousands, month_first| super::parse_local(text, Writing { decimal, thousands, month_first });
+        let value = |text: &str, decimal, thousands| read(text, decimal, thousands, false).value;
+        assert_eq!(value("1,234", '.', ','), LocalValue::Number(1234.0));
+        assert_eq!(value("1,234.57", '.', ','), LocalValue::Number(1234.57));
+        assert_eq!(value("$1,234.50", '.', ','), LocalValue::Number(1234.5));
+        assert_eq!(value("12.5%", '.', ','), LocalValue::Number(0.125));
+        assert_eq!(value("1.234.567", '.', ','), LocalValue::Text("1.234.567".into()));
+        assert_eq!(value("1\u{202f}234,5", ',', '\u{a0}'), LocalValue::Number(1234.5));
+        assert_eq!(value("1\u{2019}234.5", '.', '\u{2019}'), LocalValue::Number(1234.5));
+        let march = f64::from(date_to_serial_number(5, 3, 2025).unwrap());
+        assert_eq!(read("3/5/2025", '.', ',', true), Local { value: LocalValue::Number(march), num_fmt: Some("mm/dd/yyyy".into()) });
+        assert_eq!(read("2025-03-05", '.', ',', true).value, LocalValue::Number(march));
+    }
 
     fn number(text: &str) -> (f64, Option<String>) {
         match parse_local(text) {

@@ -154,6 +154,10 @@ export class TauriEngine implements WorkbookEngine {
     return call("engine_copy", { doc, sheet, range });
   }
 
+  clipboardSpreadsheet(): Promise<string | null> {
+    return call("engine_clipboard_spreadsheet");
+  }
+
   listFunctions(): Promise<FunctionName[]> {
     return call("engine_list_functions");
   }

@@ -182,6 +182,7 @@ pub fn run() {
             engine::commands::engine_undo,
             engine::commands::engine_redo,
             engine::commands::engine_copy,
+            engine::commands::engine_clipboard_spreadsheet,
             engine::commands::engine_list_functions
         ])
         .run(context)

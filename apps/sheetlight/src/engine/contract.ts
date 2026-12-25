@@ -482,7 +482,7 @@ export type PasteSource =
   /** From the system clipboard (other apps): tab-separated text. */
   | { readonly kind: "text"; readonly text: string }
   /** From the system clipboard: HTML table (Excel, Google Sheets, LibreOffice). */
-  | { readonly kind: "html"; readonly html: string };
+  | { readonly kind: "html"; readonly html: string; readonly spreadsheet?: string };
 
 export type PasteMode = "all" | "values" | "formats" | "formulas" | "transpose";
 
@@ -680,6 +680,8 @@ export interface WorkbookEngine {
   redo(doc: DocumentId): Promise<ApplyResult>;
   /** Copies a range into the engine clipboard and returns text/HTML for the system clipboard. */
   copy(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ClipboardData>;
+  /** What Excel put in the clipboard with its values as they are, which the web view does not give. */
+  clipboardSpreadsheet?(): Promise<string | null>;
 
   // formulas
   listFunctions(): Promise<FunctionName[]>;

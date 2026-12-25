@@ -199,6 +199,12 @@ pub async fn engine_copy(
     engine.call(move |s| s.copy(doc, sheet, range)).await
 }
 
+/// What Excel has in the clipboard with its values as they are, which the web view does not give.
+#[tauri::command]
+pub async fn engine_clipboard_spreadsheet() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(super::workbook::outside::clipboard_spreadsheet).await.ok().flatten()
+}
+
 #[tauri::command]
 pub async fn engine_list_functions() -> EngineResult<Vec<FunctionName>> {
     Ok(function_names())

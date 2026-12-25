@@ -676,7 +676,12 @@ pub struct SortKey {
 pub enum PasteSource {
     Internal { clip_id: u32, cut: bool },
     Text { text: String },
-    Html { html: String },
+    Html {
+        html: String,
+        /// The `XML Spreadsheet` that Excel gives with it, which has the values as they are.
+        #[serde(default)]
+        spreadsheet: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -15,6 +15,14 @@ import { pause, run, tauri, until, workbooks } from "./harness.mjs";
 const exe = process.env.SHEETLIGHT_EXE ?? path.join(tauri, "target/debug/sheetlight.exe");
 const text = (file) => readFile(file, "utf8");
 
+/** With the header that Windows wants, which counts bytes. */
+function clipboardHtml(html) {
+  const head = (end) => `Version:0.9\r\nStartHTML:0000000105\r\nEndHTML:${end}\r\nStartFragment:0000000105\r\nEndFragment:${end}\r\n`;
+  const start = head("0000000000").length;
+  assert.equal(start, 105);
+  return head(String(start + Buffer.byteLength(html)).padStart(10, "0")) + html;
+}
+
 const tests = {
   async "a workbook is edited, saved, closed and opened again"({ start, file }) {
     await cp(path.join(workbooks, "06-tables.xlsx"), file("Libro año.xlsx"));
@@ -160,6 +168,30 @@ const tests = {
     await app.keys.press("Delete");
     await pause(300);
     assert.deepEqual([await app.read("C5"), await app.read("C6"), await app.read("C7")], ["", before[1], ""]);
+  },
+
+  async "H4 what Excel copies keeps its values, and goes back to it with them"({ start, file }) {
+    const app = await start();
+    const example = (name) => readFile(path.join(tauri, "tests/clipboard", name), "utf8");
+    await writeFile(file("copied.html"), clipboardHtml(await example("excel.html")));
+    await writeFile(file("copied.xml"), await example("excel.xml"));
+    const formats = `HTML Format=${file("copied.html")}|XML Spreadsheet=${file("copied.xml")}`;
+    assert.equal(await app.ask(`clipboard ${formats}`), "ok");
+    await app.go("A1");
+    await app.keys.press("Control+v");
+    await until(app.dirty, "not pasted");
+    assert.equal(await app.read("A1"), "08001");
+    assert.equal(await app.read("B1"), "1234567890123456789");
+    assert.equal(await app.read("A2"), "12,345%");
+    assert.equal(await app.read("B2"), "1234,567");
+    await app.go("A1:C6");
+    await app.keys.press("Control+c");
+    const out = file("out.html");
+    await until(async () => (await app.ask(`copied HTML Format=${out}`)) === "ok" && (await text(out)).includes("x:num"), "not copied");
+    const html = await text(out);
+    assert.match(html, /<td x:str="?"?[^>]*mso-number-format[^>]*>08001</);
+    assert.match(html, /x:num="1234\.567"/);
+    assert.match(html, /mso-displayed-decimal-separator/);
   },
 
   async "S6 a file changed by another program is asked about"({ start, file }) {

@@ -52,6 +52,11 @@ export function choosePasteSource(clip: InternalClip | null, contents: Clipboard
   return null;
 }
 
+/** Excel shows in its HTML what the cells show; the values come in another format. */
+export function fromExcel(html: string): boolean {
+  return /mso-number-format|content=["']?Excel/i.test(html);
+}
+
 /** Modes that only make sense with our own clip (formats/formulas come from the engine). */
 export function pasteModeNeedsInternal(mode: PasteMode): boolean {
   return mode === "formats" || mode === "formulas";

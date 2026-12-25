@@ -8,9 +8,11 @@ use std::collections::HashMap;
 use ironcalc_base::types::{Link, Style};
 
 use super::clipboard::{take_clip, Clip};
+use super::display::is_error_code;
 use super::history::Batch;
 use super::move_cells::Going;
 use super::locale_in::{parse_local, LocalValue};
+use super::outside::{self, Writing};
 use super::ops::{invalid, plain_number};
 use super::styles::{color_in, h_align_in, v_align_in};
 use super::{area, ic_col, ic_row, WorkbookBackend};
@@ -117,11 +119,18 @@ impl WorkbookBackend {
             }
             PasteSource::Text { text } => {
                 let grid = parse_tsv(text);
-                let cells = grid.into_iter().map(|row| row.into_iter().map(ExtCell::from_text).collect()).collect();
+                let cells = outside::read(Writing::of_windows(), |writing| {
+                    let cells = grid.iter().map(|row| row.iter().map(|text| ExtCell::from_text(text.clone(), writing)).collect()).collect();
+                    HtmlTable { cells, merges: Vec::new() }
+                })
+                .cells;
                 self.paste_external(b, sheet, index, target, cells, Vec::new(), mode)
             }
-            PasteSource::Html { html } => {
-                let table = parse_html_table(html);
+            PasteSource::Html { html, spreadsheet } => {
+                let mut table = outside::read(Writing::of_windows(), |writing| parse_html_table(html, writing));
+                if let Some(spreadsheet) = spreadsheet {
+                    table = outside::with_values(table, spreadsheet);
+                }
                 if table.cells.is_empty() {
                     return Err(invalid("El portapapeles no contiene una tabla."));
                 }
@@ -516,6 +525,8 @@ pub(crate) struct HtmlStyle {
     pub wrap: Option<bool>,
     pub font_size: Option<f64>,
     pub font_family: Option<String>,
+    /// `mso-number-format`, as a format of the engine.
+    pub num_fmt: Option<String>,
 }
 
 impl HtmlStyle {
@@ -523,7 +534,7 @@ impl HtmlStyle {
         macro_rules! take {
             ($($f:ident),*) => { $( if other.$f.is_some() { self.$f = other.$f.clone(); } )* };
         }
-        take!(bold, italic, underline, strike, color, fill, h_align, v_align, wrap, font_size, font_family);
+        take!(bold, italic, underline, strike, color, fill, h_align, v_align, wrap, font_size, font_family, num_fmt);
     }
 
     fn apply(&self, style: &mut Style, base: &Style) {
@@ -577,8 +588,8 @@ pub(crate) struct ExtCell {
 }
 
 impl ExtCell {
-    fn from_text(text: String) -> Self {
-        let local = parse_local(&text);
+    pub(super) fn from_text(text: String, writing: Writing) -> Self {
+        let local = parse_local(&text, writing);
         let value = match local.value {
             LocalValue::Text(_) => LocalValue::Text(text),
             other => other,
@@ -756,7 +767,7 @@ fn css_color(value: &str) -> Option<String> {
 
 fn parse_css(css: &str) -> HtmlStyle {
     let mut style = HtmlStyle::default();
-    for decl in css.split(';') {
+    for decl in declarations(css) {
         let Some((prop, value)) = decl.split_once(':') else { continue };
         let prop = prop.trim().to_lowercase();
         let value = value.trim().trim_end_matches("!important").trim();
@@ -804,10 +815,31 @@ fn parse_css(css: &str) -> HtmlStyle {
                     style.font_family = Some(first);
                 }
             }
+            "mso-number-format" => style.num_fmt = Some(outside::format_from_css(value)),
             _ => {}
         }
     }
     style
+}
+
+/// Splits at the `;` that are not part of a text.
+fn declarations(css: &str) -> Vec<&str> {
+    let (mut out, mut start, mut quote, mut escaped) = (Vec::new(), 0, None, false);
+    for (at, c) in css.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            c if quote == Some(c) => quote = None,
+            '"' | '\'' if quote.is_none() => quote = Some(c),
+            ';' if quote.is_none() => {
+                out.push(&css[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&css[start..]);
+    out
 }
 
 /// `.xl65 { ... }` rules from `<style>` blocks (Excel writes its formats there).
@@ -830,8 +862,19 @@ fn parse_style_rules(css: &str) -> HashMap<String, HtmlStyle> {
     rules
 }
 
+/// A text that would lose something as a number.
+fn a_code(text: &str) -> bool {
+    let digits = text.chars().filter(char::is_ascii_digit).count();
+    let zero = text.starts_with('0') && text[1..].starts_with(|c: char| c.is_ascii_digit());
+    text.chars().all(|c| c.is_ascii_digit()) && (zero || digits > 15)
+}
+
 /// Parses the first `<table>` of an HTML fragment into cells.
-pub(crate) fn parse_html_table(html: &str) -> HtmlTable {
+pub(crate) fn parse_html_table(html: &str, windows: Writing) -> HtmlTable {
+    let writing = Writing::of_html(html, windows);
+    // Excel aligns by itself all that is not a text, and LibreOffice gives the value of all that is
+    // not one.
+    let (excel, libre) = (html.contains("mso-number-format"), html.contains(" sdval=\""));
     let lower = html.to_lowercase();
     let mut class_rules = HashMap::new();
     let mut search = 0;
@@ -851,6 +894,9 @@ pub(crate) fn parse_html_table(html: &str) -> HtmlTable {
     let mut occupied: HashMap<(usize, usize), bool> = HashMap::new();
     let mut row: Option<usize> = None;
     let mut col = 0usize;
+    // The row that Excel adds at the end to give the widths.
+    let mut only_widths = None;
+    let mut spaces = false;
     // Current cell being read.
     let mut cell: Option<(HashMap<String, String>, String, HtmlStyle)> = None;
     let mut inline_stack: Vec<HtmlStyle> = Vec::new();
@@ -875,7 +921,9 @@ pub(crate) fn parse_html_table(html: &str) -> HtmlTable {
                 }
             }
         }
-        if let Some(align) = attrs.get("align") {
+        if excel {
+            // `align` is what Excel does by itself; what the user chose is in the class.
+        } else if let Some(align) = attrs.get("align") {
             style.merge(&parse_css(&format!("text-align:{align}")));
         }
         if let Some(bg) = attrs.get("bgcolor") {
@@ -886,7 +934,22 @@ pub(crate) fn parse_html_table(html: &str) -> HtmlTable {
         }
         style.merge(&inner_style);
         let text = text.trim_matches(|c| c == '\n' || c == '\r').to_string();
-        let mut ext = ExtCell::from_text(text.clone());
+        let as_text = match &style.num_fmt {
+            Some(format) if format == "@" => true,
+            _ if excel => (!attrs.contains_key("align") && style.h_align.is_none() && !attrs.contains_key("x:num")) || (style.num_fmt.as_deref() == Some("general") && a_code(&text)),
+            _ => libre && !attrs.contains_key("sdval"),
+        };
+        let mut ext = if as_text && !text.is_empty() {
+            ExtCell { value: LocalValue::Text(text.clone()), num_fmt: None, formula: None, style: HtmlStyle::default() }
+        } else {
+            ExtCell::from_text(text.clone(), writing)
+        };
+        if let Some(format) = &style.num_fmt {
+            ext.num_fmt = Some(format.clone());
+        }
+        if let Some(value) = attrs.get("x:bool") {
+            ext.value = LocalValue::Bool(value.eq_ignore_ascii_case("true"));
+        }
         // Raw values written by spreadsheet apps win over the display text.
         if let Some(num) = attrs.get("x:num").filter(|v| !v.is_empty()).or_else(|| attrs.get("sdval")) {
             if let Ok(n) = num.trim().parse::<f64>() {
@@ -916,12 +979,17 @@ pub(crate) fn parse_html_table(html: &str) -> HtmlTable {
                 }
             }
         }
+        if attrs.get("sdnum").is_some_and(|f| f.ends_with("BOOLEAN")) {
+            ext.value = LocalValue::Bool(ext.value != LocalValue::Number(0.0));
+        }
         if attrs.contains_key("x:str") {
             ext.value = if text.is_empty() { LocalValue::Empty } else { LocalValue::Text(text.clone()) };
-            ext.num_fmt = None;
+            ext.num_fmt = style.num_fmt.clone();
         }
         if let Some(formula) = attrs.get("x:fmla").or_else(|| attrs.get("data-sheets-formula")) {
-            if formula.starts_with('=') && !formula.contains("R[") {
+            if let Some(code) = formula.strip_prefix('=').filter(|code| is_error_code(code)) {
+                ext.value = LocalValue::Error(code.to_string());
+            } else if formula.starts_with('=') && !formula.contains("R[") {
                 ext.formula = Some(formula.clone());
             }
         }
@@ -933,7 +1001,9 @@ pub(crate) fn parse_html_table(html: &str) -> HtmlTable {
                 occupied.insert((r, c), true);
             }
         }
-        if rowspan > 1 || colspan > 1 {
+        // Excel also gives two columns to a text that is longer than its own.
+        let longer = excel && rowspan == 1 && matches!(ext.value, LocalValue::Text(_)) && matches!(ext.style.h_align, None | Some(HAlign::Left));
+        if (rowspan > 1 || colspan > 1) && !longer {
             merges.push(CellRange {
                 r0: row as u32,
                 c0: *col as u32,
@@ -974,6 +1044,9 @@ pub(crate) fn parse_html_table(html: &str) -> HtmlTable {
                     }
                     row = Some(row.map_or(0, |r| r + 1));
                     col = 0;
+                    let attrs = parse_attrs(&tag);
+                    let hidden = attrs.get("style").is_some_and(|css| css.replace(' ', "").contains("display:none"));
+                    only_widths = row.filter(|_| hidden && attrs.get("height").is_some_and(|h| h == "0"));
                 }
                 ("td" | "th", false) => {
                     if let (Some(c), Some(r)) = (cell.take(), row) {
@@ -1006,7 +1079,9 @@ pub(crate) fn parse_html_table(html: &str) -> HtmlTable {
                         }
                     }
                 }
+                ("span", true) => spaces = false,
                 ("b" | "strong" | "i" | "em" | "u" | "s" | "strike" | "font" | "span", false) => {
+                    spaces = tag_lower.contains("mso-spacerun");
                     if let Some(c) = cell.as_mut() {
                         let mut s = HtmlStyle::default();
                         match name.as_str() {
@@ -1034,15 +1109,29 @@ pub(crate) fn parse_html_table(html: &str) -> HtmlTable {
             let next = chars[i..].iter().position(|c| *c == '<').map(|p| i + p).unwrap_or(chars.len());
             if let Some(c) = cell.as_mut() {
                 let raw: String = chars[i..next].iter().collect();
-                // HTML collapses whitespace; newlines in source are not line breaks.
-                let collapsed = raw.replace(['\r', '\n'], " ");
-                c.1.push_str(&decode_entities(&collapsed));
+                // HTML collapses whitespace: a new line in the source, with what Excel puts before
+                // and after it, is a space.
+                let mut lines = raw.split('\n');
+                let mut joined = lines.next().unwrap_or_default().to_string();
+                for line in lines {
+                    joined.truncate(joined.trim_end().len());
+                    joined.push(' ');
+                    joined.push_str(line.trim_start());
+                }
+                let source = if c.1.ends_with('\n') { joined.trim_start_matches([' ', '\r', '\t']) } else { &joined };
+                let text = decode_entities(source);
+                // What Excel writes for several spaces together.
+                c.1.push_str(&if spaces { text.replace('\u{a0}', " ") } else { text });
             }
             i = next;
         }
     }
     if let (Some(c), Some(r)) = (cell.take(), row) {
         flush_cell(c, r, &mut col, &mut grid, &mut merges, &mut occupied, &class_rules);
+    }
+    let nothing = |line: &Vec<Option<ExtCell>>| line.iter().flatten().all(|c| c.value == LocalValue::Empty);
+    if only_widths.is_some_and(|r| r + 1 == grid.len()) && grid.last().is_some_and(nothing) {
+        grid.pop();
     }
     let width = grid.iter().map(Vec::len).max().unwrap_or(0);
     let empty = ExtCell { value: LocalValue::Empty, num_fmt: None, formula: None, style: HtmlStyle::default() };
@@ -1080,7 +1169,7 @@ mod tests {
             <tr><td>Ana</td><td align=right x:num="1234.56">1.234,56 €</td></tr>
             <tr><td colspan=2 class=xl66 x:num="0.25">25%</td></tr>
             <!--EndFragment--></table></body></html>"#;
-        let table = parse_html_table(html);
+        let table = parse_html_table(html, Writing::SPAIN);
         assert_eq!(table.cells.len(), 3);
         assert_eq!(table.cells[0][0].value, LocalValue::Text("Nombre".into()));
         assert_eq!(table.cells[0][0].style.bold, Some(true));
@@ -1095,7 +1184,7 @@ mod tests {
     #[test]
     fn google_sheets_html() {
         let html = r##"<meta charset="utf-8"><google-sheets-html-origin><table xmlns="http://www.w3.org/1999/xhtml" cellspacing="0" cellpadding="0" dir="ltr" border="1"><colgroup><col width="100"/></colgroup><tbody><tr style="height:21px;"><td style="overflow:hidden;padding:2px 3px 2px 3px;vertical-align:bottom;font-weight:bold;" data-sheets-value="{&quot;1&quot;:2,&quot;2&quot;:&quot;Total&quot;}">Total</td><td style="overflow:hidden;padding:2px 3px 2px 3px;vertical-align:bottom;text-align:right;" data-sheets-value="{&quot;1&quot;:3,&quot;3&quot;:42.5}">42,50</td></tr></tbody></table>"##;
-        let table = parse_html_table(html);
+        let table = parse_html_table(html, Writing::SPAIN);
         assert_eq!(table.cells[0][0].value, LocalValue::Text("Total".into()));
         assert_eq!(table.cells[0][0].style.bold, Some(true));
         assert_eq!(table.cells[0][1].value, LocalValue::Number(42.5));
@@ -1105,7 +1194,7 @@ mod tests {
     #[test]
     fn libreoffice_html() {
         let html = r##"<table cellspacing="0" border="0"><tr><td height="17" align="left"><b><i>Mes</i></b></td><td align="right" sdval="3" sdnum="3082;">3</td></tr><tr><td>a &amp; b<br>c</td><td bgcolor="#C5E0B4">x</td></tr></table>"##;
-        let table = parse_html_table(html);
+        let table = parse_html_table(html, Writing::SPAIN);
         assert_eq!(table.cells[0][0].style.bold, Some(true));
         assert_eq!(table.cells[0][0].style.italic, Some(true));
         assert_eq!(table.cells[0][1].value, LocalValue::Number(3.0));

@@ -17,6 +17,7 @@ import type { SettingsStore } from "@/lib/settings";
 import {
   ClipboardState,
   choosePasteSource,
+  fromExcel,
   type ClipboardContents,
   type SystemClipboard,
 } from "@/hooks/clipboard";
@@ -488,7 +489,7 @@ export class AppController {
       }
     }
     const clip = this.clipboard.clip.get();
-    const source = choosePasteSource(clip, data);
+    let source = choosePasteSource(clip, data);
     if (!source) {
       if (data === null && !clip) this.notify(t("msg.clipboardUnread"), "error");
       return;
@@ -496,6 +497,10 @@ export class AppController {
     if (source.kind !== "internal" && (mode === "formats" || mode === "formulas")) {
       this.notify(t("msg.pasteOwnOnly"), "error");
       return;
+    }
+    if (source.kind === "html" && fromExcel(source.html)) {
+      const spreadsheet = await this.engine.clipboardSpreadsheet?.().catch(() => null);
+      if (spreadsheet) source = { ...source, spreadsheet };
     }
     const target = activeRangeOf(selection);
     const result = await this.apply([{ type: "paste", sheet: selection.sheet, target, source, mode }]);

@@ -19,6 +19,7 @@ mod io;
 mod locale_in;
 mod move_cells;
 mod ops;
+pub mod outside;
 mod paste;
 mod queries;
 mod bulk;
