@@ -66,3 +66,7 @@ The NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. The ex
 ## License
 
 [MIT](LICENSE) © sergiiopm
+
+The licenses of everything inside the program are in `src-tauri/THIRD-PARTY-NOTICES.txt`, which goes in the
+installer. After changing a dependency, `node src-tauri/notices.mjs` writes it again, and `--check` says whether
+it is up to date.
