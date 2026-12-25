@@ -39,7 +39,7 @@ fn write_error(error: &std::io::Error, target: &Path) -> EngineError {
         Some(ERROR_DISK_FULL | ERROR_HANDLE_DISK_FULL) => return EngineError::io("No hay espacio suficiente en el disco."),
         Some(ERROR_ACCESS_DENIED) => {
             if std::fs::metadata(target).map(|m| m.permissions().readonly()).unwrap_or(false) {
-                return EngineError::io("El archivo es de solo lectura.");
+                return EngineError::io("El archivo es de solo lectura. Guárdalo con otro nombre.");
             }
             // A file locked by Excel makes the replace fail with "access
             // denied": probe it to tell both cases apart.
@@ -180,6 +180,22 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"dos");
         let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
         assert!(leftovers.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_read_only_file_is_said_to_be_so() {
+        let dir = temp_dir("read-only");
+        let path = dir.join("datos.csv");
+        std::fs::write(&path, b"original").unwrap();
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&path, permissions.clone()).unwrap();
+        assert!(atomic_write(&path, b"otro").unwrap_err().message.contains("solo lectura"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&path, permissions).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
