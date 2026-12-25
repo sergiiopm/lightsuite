@@ -600,12 +600,9 @@ fn jpeg(data: &[u8], w: usize, h: usize, channels: usize, quality: u8) -> Option
 /// wrote is read again with a decoder of other authors, and must be the same bit by bit.
 fn jbig2(bits: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
     let pixels: Vec<u8> = bits.iter().map(|b| 1 - b).collect();
-    let made = jbig2enc_rust::encode_single_image_lossless(&pixels, w as u32, h as u32, true).ok()?;
-    if made.global_data.is_some() {
-        return None;
-    }
-    let (rw, rh, again) = unjbig2(&made.page_data, None, &hayro_jbig2::DecodeSettings::default())?;
-    ((rw, rh) == (w, h) && again == bits).then_some(made.page_data)
+    let made = crate::jbig2::encode(&pixels, w, h)?;
+    let (rw, rh, again) = unjbig2(&made, None, &hayro_jbig2::DecodeSettings::default())?;
+    ((rw, rh) == (w, h) && again == bits).then_some(made)
 }
 
 fn unjbig2(data: &[u8], globals: Option<&[u8]>, settings: &hayro_jbig2::DecodeSettings) -> Option<(usize, usize, Vec<u8>)> {

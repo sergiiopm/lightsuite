@@ -9,6 +9,7 @@
 pub mod child;
 pub mod compose;
 pub mod edit;
+pub mod jbig2;
 pub mod object;
 pub mod pdfium;
 pub mod protect;

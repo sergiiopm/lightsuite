@@ -12,7 +12,6 @@ getrandom = "0.4"
 hayro-ccitt = "0.6"
 hayro-jbig2 = "0.5"
 hayro-jpeg2000 = "0.6"
-jbig2enc-rust = "0.6"
 jpeg-encoder = "0.7"
 libloading = "0.9"
 lopdf = { version = "0.48", default-features = false, features = ["rayon"] }
