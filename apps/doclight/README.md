@@ -34,6 +34,7 @@ A Word file is saved by changing only the parts you edited. What Doclight does n
 - It does not open old `.doc` files or files with a password.
 - Charts, SmartArt, embedded objects, WordArt, groups of shapes and images in old formats are not drawn. A grey box or a gap takes their place, also on paper and in a PDF, and Doclight says so before printing or exporting. They stay in the Word file.
 - Gradient fills and arrowheads are not drawn, and nothing says so. They stay in the Word file.
+- A PDF has its pictures at 200 pixels per inch, as those that Word makes. "Export to PDF with the original images", in the palette, keeps them whole.
 - Saving as `.md` or `.txt` leaves out the formatting those files cannot hold.
 - Fonts that Office downloads for itself, such as Aptos, are used only if Office has them on that PC. Without a font, the closest one is used, and pages can break elsewhere. When that happens in a Word file, a notice names the font.
 - Spelling uses the languages that Windows has installed.

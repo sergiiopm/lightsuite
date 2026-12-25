@@ -11,7 +11,7 @@ export const en: typeof es = {
   zoomTo: "Back to 100%",
   palettePlaceholder: "Search for an action or a heading", actions: "Actions", inDocument: "In this document", nothing: "Nothing by that name. Try another word.",
   new: "New", open: "Open…", recent: "Recent", noRecent: "You haven't opened any file yet", clearRecent: "Clear the list", save: "Save", saveAs: "Save as…",
-  exportPdf: "Export to PDF…", exportPdfOriginal: "PDF with the original images…", print: "Print…", close: "Close document", showInFolder: "Show in folder", nextTab: "Next document", previousTab: "Previous document",
+  exportPdf: "Export to PDF…", exportPdfOriginal: "Export to PDF with the original images…", print: "Print…", close: "Close document", showInFolder: "Show in folder", nextTab: "Next document", previousTab: "Previous document",
   nextArea: "Go to the next area", previousArea: "Go to the previous area",
   undo: "Undo", redo: "Redo", cut: "Cut", copy: "Copy", copyPlain: "Copy without colors", paste: "Paste", pastePlain: "Paste text only", selectAll: "Select all",
   pasteBlocked: "The system doesn't allow reading the clipboard. Use {key}.",

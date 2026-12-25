@@ -17,7 +17,7 @@ const document = album(await photographs(count));
 const t = await open();
 const guard = setInterval(async () => {
   const seen = await t.ask("memory");
-  if (Number(seen.split(" ")[4]) > 3000) return;
+  if (!seen || Number(seen.split(" ")[4]) > 3000) return;
   console.log(`stopped, as Windows runs out of memory. Until then, MB: ${seen}`);
   await t.stop().catch(() => {});
   process.exit(2);

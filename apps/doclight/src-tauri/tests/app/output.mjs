@@ -162,6 +162,8 @@ if (asked("album")) {
       const pdf = await t.read(100);
       console.log(`  ${pdf.pages} pages, ${pdf.images} images, ${(pdf.size / 1e6).toFixed(0)} MB, ${Date.now() - begin} ms`);
       assert.deepEqual([pdf.pages, pdf.images >= 200], [100, true]);
+      // The first command of the palette is the one with light pictures.
+      assert(pdf.size < 60e6, `${pdf.size} bytes`);
       await t.notice("Se ha creado out.pdf").waitFor();
       assert.equal(await t.notice("podido leer").count(), 0);
     },
