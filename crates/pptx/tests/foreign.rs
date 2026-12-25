@@ -87,3 +87,11 @@ fn soft_edges_go_inwards() {
     let soft = &deck().section(2, "").unwrap();
     assert!(soft.contains("operator=\"erode\" radius=\"11.67\"") && soft.contains("stdDeviation=\"4.4\""));
 }
+
+#[test]
+fn a_text_after_a_tab_starts_at_its_stop() {
+    let text = &shapes(2)[1];
+    // At 150 and 360 points, the second one for what ends there. The last text needs no box.
+    assert_eq!(text.matches("class=\"w\"").count(), 4);
+    assert!(text.contains("min-width:200px"));
+}

@@ -139,6 +139,11 @@ impl Palette {
         self.scheme(name)
     }
 
+    /// A color of the theme mixed with white in linear light, as `tint` does.
+    pub fn tinted(&self, name: &str, keep: f64) -> Option<Color> {
+        self.scheme(name).map(|c| Color { rgb: c.rgb.map(|c| encode(decode(c) * keep + 1.0 - keep)), ..c })
+    }
+
     pub fn style_link(&self) -> Option<Color> {
         self.scheme("hlink")
     }

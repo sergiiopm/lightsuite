@@ -71,6 +71,9 @@ struct Family {
     similar: bool,
     /// The deck says it carries it. PowerPoint then draws its letters without bringing them closer.
     carried: bool,
+    /// Its name says so, whatever the text says.
+    bold: bool,
+    italic: bool,
     /// Some text has it.
     used: Cell<bool>,
 }
@@ -356,9 +359,9 @@ impl<'a> Ctx<'a> {
             }
             "blipFill" => {
                 let blip = child(d, f, "blip")?;
-                // A drawing may come without the picture that older versions need.
-                let svg = || d.descendants(blip).find(|&e| d.is_element(e) && d.local(e) == "svgBlip").and_then(|e| d.attr(e, Ns::R, "embed"));
-                let href = d.attr(blip, Ns::R, "embed").and_then(|r| self.image(s, &r)).or_else(|| self.image(s, &svg()?))?;
+                // PowerPoint shows the drawing. The picture next to it is for older versions, and can be tiny.
+                let svg = d.descendants(blip).find(|&e| d.is_element(e) && d.local(e) == "svgBlip").and_then(|e| d.attr(e, Ns::R, "embed"));
+                let href = svg.and_then(|r| self.image(s, &r)).or_else(|| self.image(s, &d.attr(blip, Ns::R, "embed")?))?;
                 let rect = |e: Option<Id>| ["l", "t", "r", "b"].map(|n| e.and_then(|e| num(s, e, n)).unwrap_or(0.0) / 100_000.0);
                 let alpha = child(d, blip, "alphaModFix").and_then(|a| num(s, a, "amt")).unwrap_or(100_000.0) / 100_000.0;
                 Fill::Image { href, crop: rect(child(d, f, "srcRect")), into: rect(path(d, f, &["stretch", "fillRect"])), alpha, effect: String::new() }
@@ -780,16 +783,18 @@ impl<'a> Ctx<'a> {
         if let Some(known) = self.families.borrow().get(&name) {
             return known.clone();
         }
-        let clean = name.replace(['\'', '"', '<', '&', '\\'], "");
         let embedded = self.embedded.contains(&name.to_lowercase());
+        let (whole, look) = (name.clone(), fonts::face(&name, embedded));
+        let (name, bold, italic) = look.unwrap_or((name, false, false));
+        let clean = name.replace(['\'', '"', '<', '&', '\\'], "");
         let other = fonts::stand_in(&name, embedded);
         let css = match other {
             Some(other) if fonts::is_here(other) => format!("'{other}'"),
             Some(other) => format!("'{other}','Arial'"),
             None => format!("'{clean}'"),
         };
-        let family = Rc::new(Family { css, name: other.unwrap_or(&name).into(), metrics: fonts::metrics(other.unwrap_or(&name)), similar: other.is_some() && !name.trim().is_empty(), carried: other.is_some() && embedded, used: Cell::new(false) });
-        self.families.borrow_mut().insert(name, family.clone());
+        let family = Rc::new(Family { css, name: other.unwrap_or(&name).into(), metrics: fonts::metrics(other.unwrap_or(&name)), similar: other.is_some() && !name.trim().is_empty(), carried: other.is_some() && embedded, bold, italic, used: Cell::new(false) });
+        self.families.borrow_mut().insert(whole, family.clone());
         family
     }
 
@@ -1341,7 +1346,7 @@ fn lay_out(pieces: &[Piece], para: &Para, bullet: bool) -> String {
     // Where the box began, and about where its text ends.
     let (mut from, mut at) = (begin, begin);
     for (i, p) in pieces.iter().enumerate() {
-        let wide = |text: &str| if text.is_empty() { 0.0 } else { fonts::width(text, &p.run.font.name, p.run.bold, p.run.italic) } * p.run.size * 12_700.0 + p.run.spacing * 12_700.0 * text.chars().count() as f64;
+        let wide = |text: &str| if text.is_empty() { 0.0 } else { fonts::width(text, &p.run.font.name, p.run.bold || p.run.font.bold, p.run.italic || p.run.font.italic) } * p.run.size * 12_700.0 + p.run.spacing * 12_700.0 * text.chars().count() as f64;
         let mut parts = p.text.split_inclusive(['\t', '\n']).peekable();
         while let Some(part) = parts.next() {
             at += wide(part.trim_end_matches(['\t', '\n']));
@@ -1349,7 +1354,7 @@ fn lay_out(pieces: &[Piece], para: &Para, bullet: bool) -> String {
             if part.ends_with('\n') {
                 out.push_str(&std::mem::take(&mut open));
                 (from, at) = (edge, edge);
-            } else if part.ends_with('\t') {
+            } else if part.ends_with('\t') && (parts.clone().any(|t| !t.trim().is_empty()) || pieces[i + 1..].iter().any(|p| !p.text.trim().is_empty())) {
                 let own = para.tabs.iter().copied().find(|(place, _)| *place > at + 1.0);
                 // The left edge of the text is a stop for its first line.
                 let hang = (edge > at + 1.0).then_some((edge, 'l'));
@@ -1364,7 +1369,10 @@ fn lay_out(pieces: &[Piece], para: &Para, bullet: bool) -> String {
                     let next = wide(rest.split(['\t', '\n']).next().unwrap_or_default());
                     stop = (stop - if side == 'c' { next / 2.0 } else { next }).max(at);
                 }
-                out.push_str(&format!("<span class=\"w\" style=\"min-width:{}px\">{}</span>", px(stop - from), std::mem::take(&mut open)));
+                // What is about as long as a line has to break where the line ends.
+                const LONG: f64 = 500.0 * 12_700.0;
+                let least = if at - from > LONG { format!("min({}px,100%)", px(stop - from)) } else { format!("{}px", px(stop - from)) };
+                out.push_str(&format!("<span class=\"w\" style=\"min-width:{least}\">{}</span>", std::mem::take(&mut open)));
                 (from, at) = (stop, stop);
             }
         }
@@ -1376,8 +1384,8 @@ fn run_css(r: &Run) -> String {
     let small = r.baseline != 0.0;
     let size = r.size * if small { 2.0 / 3.0 } else { 1.0 };
     let mut css = format!("font-family:{};--z:{size:.4};", r.font.css);
-    css.push_str(if r.bold { "font-weight:700;" } else { "font-weight:400;" });
-    if r.italic {
+    css.push_str(if r.bold || r.font.bold { "font-weight:700;" } else { "font-weight:400;" });
+    if r.italic || r.font.italic {
         css.push_str("font-style:italic;");
     }
     match (r.underline, r.strike) {

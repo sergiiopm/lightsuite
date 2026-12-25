@@ -216,7 +216,7 @@ fn upper(run: &Run) -> bool {
 fn wide(text: &str, run: &Run) -> f64 {
     let upper = upper(run).then(|| text.to_uppercase());
     let text = upper.as_deref().unwrap_or(text);
-    if text.is_empty() { 0.0 } else { fonts::width(text, &run.font.name, run.bold, run.italic) * run.size + run.spacing * text.chars().count() as f64 }
+    if text.is_empty() { 0.0 } else { fonts::width(text, &run.font.name, run.bold || run.font.bold, run.italic || run.font.italic) * run.size + run.spacing * text.chars().count() as f64 }
 }
 
 impl Words {
@@ -263,7 +263,7 @@ fn line_height(line: &[(Run, String)]) -> f64 {
 
 fn text_css(r: &Run) -> String {
     r.font.used.set(true);
-    let mut css = format!("font:{}{} {}px {};", if r.italic { "italic " } else { "" }, if r.bold { 700 } else { 400 }, n(r.size), r.font.css);
+    let mut css = format!("font:{}{} {}px {};", if r.italic || r.font.italic { "italic " } else { "" }, if r.bold || r.font.bold { 700 } else { 400 }, n(r.size), r.font.css);
     match (r.underline, r.strike) {
         (true, _) => css.push_str("text-decoration:underline;"),
         (_, true) => css.push_str("text-decoration:line-through;"),
@@ -794,8 +794,9 @@ impl<'a> Ctx<'a> {
     fn axis(&self, s: Src, id: Id, base: &Run) -> Axis {
         let d = s.doc;
         let local = d.local(id);
-        let black = || Line { fill: self.palette().named("tx1").map(Fill::Solid), width: Some(THIN), ..Line::default() };
-        let grid = |name: &str| child(d, id, name).map(|g| self.look(s, Some(g), Fill::None, black()).1);
+        let color = if of_2010(s) { self.palette().tinted("tx1", 0.75) } else { self.palette().named("tx1") }.map(Fill::Solid);
+        let usual = || Line { fill: color.clone(), width: Some(THIN), ..Line::default() };
+        let grid = |name: &str| child(d, id, name).map(|g| self.look(s, Some(g), Fill::None, usual()).1);
         let mut run = base.clone();
         self.text_props(s, id, &mut run);
         let scaling = child(d, id, "scaling");
@@ -822,7 +823,7 @@ impl<'a> Ctx<'a> {
             },
             grid: grid("majorGridlines"),
             small_grid: grid("minorGridlines"),
-            line: self.look(s, Some(id), Fill::None, black()).1,
+            line: self.look(s, Some(id), Fill::None, usual()).1,
             run,
             turn: path(d, id, &["txPr", "bodyPr"]).and_then(|b| num(s, b, "rot")).map(|r| r / 60_000.0).filter(|r| r.abs() <= 90.0),
             title: child(d, id, "title"),
@@ -888,7 +889,14 @@ impl<'a> Ctx<'a> {
 
     fn title(&self, s: Src, chart: Id, base: &Run, groups: &[Group], w: f64) -> Option<(Words, Option<Id>)> {
         let mut run = base.clone();
-        run.size *= 1.2;
+        // Without a size anywhere, the charts that say a style of 2010 have a large title, and the others a small one.
+        let mut sized = Run { size: f64::NAN, ..base.clone() };
+        self.text_props(s, s.doc.root()?, &mut sized);
+        run.size = match (sized.size.is_nan(), of_2010(s)) {
+            (true, true) => 18.0,
+            (true, false) => run.size,
+            _ => run.size * 1.2,
+        };
         let only = match groups {
             [g] => g.series.first().filter(|_| g.series.len() == 1).map(|x| x.name.as_str()),
             _ => None,
@@ -1734,6 +1742,14 @@ fn even(values: &[Option<f64>], digits: i32) -> Vec<f64> {
     order.sort_by(|&a, &b| off(b).total_cmp(&off(a)).then((exact[b] * 1e6).round().total_cmp(&(exact[a] * 1e6).round())));
     order.into_iter().take(left.abs() as usize).for_each(|i| out[i] += left.signum());
     out.into_iter().map(|v| v / unit).collect()
+}
+
+/// Whether the chart says its style as PowerPoint does since 2010, from 101 to 148. Its usual look is then another.
+fn of_2010(s: Src) -> bool {
+    let Some(root) = s.doc.root() else { return false };
+    let style = |e: Id| s.doc.elements(e).find(|&e| s.doc.local(e) == "style");
+    let chosen = s.doc.elements(root).filter(|&e| s.doc.local(e) == "AlternateContent").find_map(|a| style(child(s.doc, a, "Choice")?));
+    chosen.or_else(|| style(root)).and_then(|e| num(s, e, "val")).is_some_and(|v| v > 100.0)
 }
 
 fn total(g: &Group, i: usize) -> f64 {

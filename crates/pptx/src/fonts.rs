@@ -8,7 +8,7 @@ use std::fs::File;
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 const TRUETYPE: [&[u8]; 3] = [&[0, 1, 0, 0], b"OTTO", b"true"];
 /// Of the tables read here. Real ones are far smaller.
@@ -60,8 +60,18 @@ pub fn metrics(name: &str) -> Metrics {
 
 /// How wide a text is, in parts of the size of its letters. The page knows better, but this says which tab stop comes next.
 pub fn width(text: &str, name: &str, bold: bool, italic: bool) -> f64 {
-    let office = here().office.get(&name.to_lowercase()).and_then(|f| f.iter().find(|f| (f.bold, f.italic) == (bold, italic)).or(f.first()));
-    system::width(text, name, bold, italic, office.map(|f| f.path.as_path())).unwrap_or_else(|| about(text, metrics(name)))
+    /// Of each letter that was measured, by font. Asking Windows takes longer than drawing all the rest of a chart.
+    type Known = HashMap<(String, bool, bool), HashMap<char, f64>>;
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    let name = name.to_lowercase();
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let letters = known.get_or_insert_with(HashMap::new).entry((name.clone(), bold, italic)).or_default();
+    let ask = |c: char| {
+        let office = here().office.get(&name).and_then(|f| f.iter().find(|f| (f.bold, f.italic) == (bold, italic)).or(f.first()));
+        let text = c.to_string();
+        system::width(&text, &name, bold, italic, office.map(|f| f.path.as_path())).unwrap_or_else(|| about(&text, metrics(&name)))
+    };
+    text.chars().map(|c| *letters.entry(c).or_insert_with(|| ask(c))).sum()
 }
 
 fn about(text: &str, metrics: Metrics) -> f64 {
@@ -131,6 +141,24 @@ fn clean(name: &str) -> String {
 
 pub fn is_here(name: &str) -> bool {
     here().has(&name.to_lowercase())
+}
+
+/// The family, and whether it is bold and italic, of a name that says more than its family, as "Cambria Bold".
+/// Windows finds a font by its whole name, which it has in its own language: elsewhere "Arial Bold" is "Arial Negrita",
+/// and PowerPoint then draws the usual Arial. `embedded`, as in `stand_in`.
+pub fn face(name: &str, embedded: bool) -> Option<(String, bool, bool)> {
+    let fonts = here();
+    if fonts.has(&name.to_lowercase()) {
+        return None;
+    }
+    let shorter = |end: &str| name.len().checked_sub(end.len()).filter(|&at| name.get(at..).is_some_and(|e| e.eq_ignore_ascii_case(end))).map(|at| &name[..at]);
+    let family = [" Bold Italic", " Bold", " Italic"].into_iter().find_map(shorter).or_else(|| name.split_once('-').map(|n| n.0))?;
+    let known = system::faces(name);
+    if embedded && known.is_empty() {
+        return None;
+    }
+    let (bold, italic) = known.first().map_or((false, false), |f| (f.1 >= BOLD, f.2));
+    fonts.has(&family.to_lowercase()).then(|| (family.to_string(), bold, italic))
 }
 
 /// The font PowerPoint draws instead of `name` when this PC does not have it. `embedded`: the deck says it carries it,
@@ -229,7 +257,7 @@ impl Fonts {
 /// Found by asking PowerPoint for fonts that do not exist: neither the kind of font that the deck describes nor the
 /// theme changes anything, only how the name begins.
 fn instead_of(name: &str, embedded: bool) -> &'static str {
-    const BY_NAME: [(&str, &str); 7] = [
+    const BY_NAME: [(&str, &str); 10] = [
         ("segoe", "Segoe UI"),
         ("arial", "Arial"),
         ("helvetica", "Arial"),
@@ -237,6 +265,9 @@ fn instead_of(name: &str, embedded: bool) -> &'static str {
         ("courier", "Courier New"),
         ("roboto", "Roboto"),
         ("bahnschrift", "Bahnschrift"),
+        ("open sans", "Segoe UI"),
+        ("lato", "Segoe UI"),
+        ("palatino", "Palatino Linotype"),
     ];
     if embedded {
         return "Arial";
