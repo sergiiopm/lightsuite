@@ -35,7 +35,7 @@ def one(e):
         if before and target.read_bytes() != e["path"].read_bytes():
             after = facts(target)
             same &= all(after[k] == before[k] for k in SAME)
-    return e, size, sizes, max(times), same if before else None, "reached\ttrue" in said
+    return e, size, sizes, max(times), same if before else None, "the size asked for" not in said
 
 
 def main():

@@ -1,7 +1,7 @@
 """Do PDFium, pdf.js and hayro draw the same? Three engines, so that the one that differs stands out.
 
 Edges are softened differently by each one, so pictures are compared by squares of 8 pixels: a square
-differs when its mean gray is more than 32 of 255 apart. Sheets of the worst pages go to out/fidelity.
+differs when some color of it is, on the mean, more than 32 of 255 apart. Sheets of the worst pages go to out/fidelity.
 """
 import json
 import subprocess
@@ -22,7 +22,7 @@ def load(path):
     if not path.exists():
         return None
     with Image.open(path) as picture:
-        return np.asarray(picture.convert("RGB"), np.float32).mean(-1)
+        return np.asarray(picture.convert("RGB"))[..., ::-1]  # PDFium gives blue first
 
 
 def main():
@@ -68,13 +68,13 @@ def main():
             b, c = load(FOLDER / "pdfjs" / job["name"] / f"{number}.png"), load(FOLDER / "hayro" / job["name"] / f"{number}.png")
             rows.append((job["name"], number, gap(a, b), gap(a, c), gap(b, c)))
             if max(rows[-1][2:]) > 1:
-                shown = [np.full((100, 100), 128, np.float32) if x is None else x for x in (a, b, c)]
-                sheet = np.full((max(x.shape[0] for x in shown), sum(x.shape[1] + 10 for x in shown)), 90, np.float32)
+                shown = [np.full((100, 100, 3), 128, np.uint8) if x is None else x for x in (a, b, c)]
+                sheet = np.full((max(x.shape[0] for x in shown), sum(x.shape[1] + 10 for x in shown), 3), 90, np.uint8)
                 left = 0
                 for x in shown:
                     sheet[:x.shape[0], left:left + x.shape[1]] = x
                     left += x.shape[1] + 10
-                Image.fromarray(sheet.astype(np.uint8)).save(FOLDER / f"{job['name']}-{number}.png")
+                Image.fromarray(sheet[..., ::-1]).save(FOLDER / f"{job['name']}-{number}.png")
     print(f"{'file':44} page  PDFium/pdf.js  PDFium/hayro  pdf.js/hayro")
     for name, number, *gaps in sorted(rows, key=lambda r: -max(r[2:])):
         if max(gaps) > 1:

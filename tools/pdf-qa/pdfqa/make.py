@@ -94,12 +94,109 @@ def rich(label, pages=4):
     return r.save(root)
 
 
+def wide():
+    """What another program could have written: names in UTF-16 that clash decoded, places by the number of the page, a place
+    to sign, tags in another language with words for the blind, folded bookmarks, a comment with its box and its reply."""
+    text = lambda t: "<FEFF" + t.encode("utf-16-be").hex().upper() + ">"  # noqa: E731
+    r = Raw()
+    root, tree = r.add(), r.add()
+    # A font whose letters are read only with its map: the codes are one more than the letters.
+    letters = "".join(chr(n) for n in range(32, 126))
+    map_ = r.stream(("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def 1 begincodespacerange "
+                     "<00> <FF> endcodespacerange 1 beginbfrange <21> <7E> <0020> endbfrange endcmap end end").encode())
+    names = {c: n for c, n in zip(" .0123456789", "space period zero one two three four five six seven eight nine".split())}
+    shift = "33 " + " ".join("/" + names.get(c, c if c.isalpha() else "space") for c in letters)
+    font = r.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 33 /LastChar 126 "
+                 f"/Encoding << /Type /Encoding /Differences [{shift}] >> /ToUnicode {map_} 0 R >>")
+    coded = lambda t: "".join(chr(ord(c) + 1) for c in t).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")  # noqa: E731
+    kids, tags = [r.add() for _ in range(4)], r.add()
+    items = [r.add() for _ in range(5)]
+    for i, kid in enumerate(kids):
+        body = r.stream(f"/P << /MCID 0 >> BDC BT /F1 18 Tf 72 700 Td ({coded(f'Gamma page {i + 1}')}) Tj ET EMC".encode("latin-1"))
+        link = r.add(f"<< /Type /Annot /Subtype /Link /Rect [72 500 200 515] /Border [0 0 0] /Dest [{(i + 2) % 4} /XYZ 0 700 0] >>")
+        more = [link]
+        if i == 0:
+            field = r.add(f"<< /Type /Annot /Subtype /Widget /FT /Tx /T {text('name')} /Rect [72 600 272 620] /F 4 /P {kid} 0 R /DA (/Helv 12 Tf 0 g) >>")
+            place = r.add(f"<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature here) /Rect [300 600 500 650] /F 4 /P {kid} 0 R >>")
+            choice = r.add(f"<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T (office) /Rect [72 560 272 580] /F 4 /P {kid} 0 R "
+                           "/DA (/Helv 12 Tf 0 g) /Opt [[(CA) (Capellen)] [(CL) (Clervaux)]] >>")
+            note, box, reply = r.add(), r.add(), r.add()
+            r.set(note, f"<< /Type /Annot /Subtype /Text /Rect [500 700 520 720] /T (Ana) /M (D:20260101) /Contents (Is this right?) /Popup {box} 0 R >>")
+            r.set(box, f"<< /Type /Annot /Subtype /Popup /Rect [400 600 520 700] /Parent {note} 0 R >>")
+            r.set(reply, f"<< /Type /Annot /Subtype /Text /Rect [500 700 520 720] /T (Luis) /M (D:20260102) /Contents (Yes) /IRT {note} 0 R >>")
+            more += [field, place, choice, note, box, reply]
+        r.set(kid, f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 595 842] /Contents {body} 0 R /StructParents {i} "
+                   f"/Resources << /Font << /F1 {font} 0 R >> >> /Annots [{' '.join(f'{a} 0 R' for a in more)}] >>")
+        r.set(items[i], f"<< /S /P /P {tags} 0 R /Pg {kid} 0 R /K 0 >>")
+    r.set(items[4], f"<< /S /Figure /P {tags} 0 R /Pg {kids[1]} 0 R /Alt {text('Una gráfica de ventas')} >>")
+    owners = " ".join(f"{i} [{items[i]} 0 R]" for i in range(4))
+    r.set(tags, f"<< /Type /StructTreeRoot /K [{' '.join(f'{i} 0 R' for i in items)}] /ParentTree << /Nums [{owners}] >> /ParentTreeNextKey 4 >>")
+    r.set(tree, f"<< /Type /Pages /Count 4 /Kids [{' '.join(f'{k} 0 R' for k in kids)}] >>")
+    outline, one, two, inner = r.add(), r.add(), r.add(), r.add()
+    r.set(outline, f"<< /Type /Outlines /First {one} 0 R /Last {two} 0 R /Count 3 >>")
+    r.set(one, f"<< /Title (First) /Parent {outline} 0 R /Next {two} 0 R /Dest [0 /Fit] /First {inner} 0 R /Last {inner} 0 R /Count 1 /C [0 0 1] >>")
+    r.set(two, f"<< /Title (Last) /Parent {outline} 0 R /Prev {one} 0 R /Dest [3 /Fit] >>")
+    r.set(inner, f"<< /Title (Inside) /Parent {one} 0 R /A << /S /GoTo /D [2 /XYZ 0 500 2] >> >>")
+    attached = r.stream(b"Attached to gamma", "/Type /EmbeddedFile")
+    spec = r.add(f"<< /Type /Filespec /F (note.txt) /UF {text('note.txt')} /EF << /F {attached} 0 R >> >>")
+    r.set(root, f"<< /Type /Catalog /Pages {tree} 0 R /Outlines {outline} 0 R /Lang (es-ES) /MarkInfo << /Marked true >> /StructTreeRoot {tags} 0 R "
+                f"/Names << /EmbeddedFiles << /Names [{text('note.txt')} {spec} 0 R] >> >> /AcroForm << /SigFlags 1 /Fields [{field} 0 R {place} 0 R {choice} 0 R] "
+                "/DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> >> >> >> >>")
+    return r.save(root)
+
+
+def odd():
+    """Rare and legal, and nothing of it is a fault: the judge gave false alarms with each of them."""
+    r = Raw()
+    root, tree, leaf = r.add(), r.add(), r.add()
+    map_ = r.stream(b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def 1 begincodespacerange "
+                    b"<00> <FF> endcodespacerange 1 beginbfchar <42> <000C> endbfchar 1 beginbfrange <43> <7A> <0043> endbfrange endcmap end end")
+    font = r.add(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode {map_} 0 R >>")
+    body = r.stream(b"BT /F1 18 Tf 72 700 Td (Form B feed) Tj ET")
+    look = r.stream(b"q 0 g 2 2 8 8 re f Q", "/Type /XObject /Subtype /Form /BBox [0 0 16 16]")
+    value = r.stream(b"A long value kept apart")
+    long = r.add(f"<< /Type /Annot /Subtype /Widget /FT /Tx /T (long) /V {value} 0 R /Rect [72 600 272 620] /F 4 /P {leaf} 0 R >>")
+    yes = r.add(f"<< /Type /Annot /Subtype /Widget /FT /Btn /T (yes) /V /S#ED /AS /S#ED /Rect [72 560 88 576] /F 4 /P {leaf} 0 R /AP << /N << /S#ED {look} 0 R >> >> >>")
+    lost = r.add("<< /Type /Annot /Subtype /Widget /Rect [72 500 88 516] /F 4 >>")
+    r.set(leaf, f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 595 842] /Contents {body} 0 R /Resources << /Font << /F1 {font} 0 R >> >> "
+                f"/Annots [{long} 0 R {yes} 0 R {lost} 0 R] >>")
+    r.set(tree, f"<< /Type /Pages /Count 1 /Kids [{leaf} 0 R] >>")
+    tags = r.add("<< /Type /StructTreeRoot >>")
+    r.set(root, f"<< /Type /Catalog /Pages {tree} 0 R /StructTreeRoot {tags} 0 R /AcroForm << /Fields [{long} 0 R {yes} 0 R] /DA (/Helv 12 Tf 0 g) >> >>")
+    return r.save(root)
+
+
+def deep_fields():
+    """Two thousand fields, each inside the one before, in 100 KB. It ended the program once."""
+    r = Raw()
+    root, tree, leaf = r.add(), r.add(), r.add()
+    first = [r.add(f"<< /T (a) /Kids [{5 + i} 0 R] >>") for i in range(2000)][0]
+    r.set(leaf, f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 595 842] >>")
+    r.set(tree, f"<< /Type /Pages /Count 1 /Kids [{leaf} 0 R] >>")
+    r.set(root, f"<< /Type /Catalog /Pages {tree} 0 R /AcroForm << /Fields [{first} 0 R] >> >>")
+    return r.save(root)
+
+
+def bomb_objects():
+    """Two megabytes of packed objects that ask for two gigabytes as soon as the file opens."""
+    r = Raw()
+    root, tree, leaf = r.add(), r.add(), r.add()
+    pack = zlib.compressobj(9)
+    data = pack.compress(b"90 0 <<>>") + b"".join(pack.compress(b" " * (1 << 20)) for _ in range(100)) + pack.flush()
+    for _ in range(20):
+        r.stream(data, "/Type /ObjStm /N 1 /First 5 /Filter /FlateDecode", compress=False)
+    r.set(leaf, f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 595 842] >>")
+    r.set(tree, f"<< /Type /Pages /Count 1 /Kids [{leaf} 0 R] >>")
+    r.set(root, f"<< /Type /Catalog /Pages {tree} 0 R >>")
+    return r.save(root)
+
+
 def scan(mode, dpi, text, quality=92):
     """A page that is a picture with the recognized text under it, as a scanner with OCR writes it."""
     width, height = int(8.27 * dpi), int(11.69 * dpi)
     rng = np.random.default_rng(7)
     face = ImageFont.load_default(size=dpi // 7)
-    page = Image.new("L" if mode == "1" else "RGB", (width, height), 250)
+    page = Image.new("L" if mode == "1" else "RGB", (width, height), 250 if mode == "1" else (250, 250, 250))
     draw = ImageDraw.Draw(page)
     lines = [f"{text} line {n} of the scanned page" for n in range(1, 41)]
     for n, line in enumerate(lines):
@@ -229,6 +326,9 @@ def main():
     one, two = rich("Alpha"), rich("Beta", 3)
     put("made-alpha.pdf", one, "rich")
     put("made-beta.pdf", two, "rich")
+    put("made-wide.pdf", wide(), "rich")
+    put("made-odd.pdf", odd(), "rich")
+    put("made-deep-fields.pdf", deep_fields(), "hostile")
     for name, data in signed(one).items():
         put(name, data, "signed-ours")
     put("made-aes256.pdf", encrypted(one, "AES-256", "open sesame", "owner"), "encrypted", password="open sesame")
@@ -249,6 +349,7 @@ def main():
     put("made-bomb-image.pdf", bomb_image(), "bomb")
     put("made-bomb-content.pdf", bomb_content(), "bomb")
     put("made-bomb-forms.pdf", bomb_forms(), "bomb")
+    put("made-bomb-objects.pdf", bomb_objects(), "bomb")
     put("made-huge-page.pdf", single(b"0 0 100 100 re f", box="0 0 20000000 20000000"), "bomb")
     (MADE / "made.json").write_text(json.dumps(entries, indent=1, ensure_ascii=False), encoding="utf-8")
     print(f"{len(entries)} files made")
