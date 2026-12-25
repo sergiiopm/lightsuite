@@ -8,7 +8,7 @@ How it is used is in [its README](../crates/drawing/README.md). Branch `feat/dra
 | Step | |
 | --- | --- |
 | 1. The move out of `crates/pptx` | done |
-| 2. What only Word has | charts and SmartArt done; groups, canvases and shapes drawn, their text not yet measured; previews of embedded objects, WordArt and VML missing |
+| 2. What only Word has | charts, SmartArt, groups, canvases and shapes with their text done; previews of embedded objects, WordArt and VML missing |
 | 3. One function in `crates/docx` that gives the drawing of an object | done, see below |
 | 4. Compared with Word | `tools/word-qa/objects.py`; unseen documents not measured yet |
 
@@ -23,7 +23,24 @@ Charts have the same layout in Word and in PowerPoint. Word's differ in the area
 the file does not say otherwise (`Host::framed`).
 
 Measured with `objects.py`, as Word draws it when under 1 % of its pixels are wrong: 75 of 76 charts of our own, and 60 of
-72 charts and SmartArt of public decks taken to Word.
+72 charts and SmartArt of public decks taken to Word (corrected with them, so not unseen).
+
+## Text of Word in shapes
+
+Of 132 shapes, groups and canvases of our own 125 are as Word draws them, and all 25 of the set for the height of lines.
+What is left are files that Word never saves (a shape that no longer has the size of its text), paragraph borders, and
+Cambria, which the browser draws 2 % wider. What was found in Word and is easy to forget:
+
+- Text that does not fit begins at the top wherever it is anchored, and is cut at the bottom margin. We do not cut it
+  when a font is missing, because then the lines are ours, nor when the shape grows with its text.
+- Text without a color is white over a fill whose luma is under 75 of 255. Transparency and highlighters do not count,
+  and a gradient counts as the middle of its two ends.
+- With `flipV` the whole room of the text turns. The margins are those of the shape also when the text is vertical.
+- From compatibility mode 15 the edge of a table is in line with the text; before, the text of its cells is.
+- Fields show what was last saved, so a page number in a box is the one that Word left.
+
+Both Word and PowerPoint mix a gradient of two colors at 0 and 100 % in linear light along a normal curve; any other
+mixes as numbers. `satMod` goes over 100 %, and only the color that comes out is limited.
 
 ## Step 1
 

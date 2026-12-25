@@ -25,6 +25,8 @@ pub struct Run {
     pub kern: Option<f64>,
     pub color: Option<Color>,
     pub highlight: Option<Color>,
+    /// What it has behind, for the text that is black or white as it is best read.
+    pub ground: Option<Color>,
     pub font: Rc<Family>,
     /// Colors along the text, instead of one.
     pub shade: Option<Rc<String>>,
@@ -231,6 +233,7 @@ impl Canvas<'_> {
             kern: self.kern,
             color: None,
             highlight: None,
+            ground: None,
             font: self.family("+mn-lt"),
             shade: None,
             more: String::new(),
@@ -466,9 +469,16 @@ pub(crate) fn text_area(html: String, get: &dyn Fn(&str) -> Option<String>, edge
     if p.flip_v {
         turn += 180.0;
     }
+    let mut pads = [inset("tIns", 45_720.0), inset("rIns", 91_440.0), inset("bIns", 45_720.0), inset("lIns", 91_440.0)];
     if (turn / 90.0).round() as i64 % 2 != 0 {
         (x, y) = (x + (w - h) / 2.0, y + (h - w) / 2.0);
         (w, h) = (h, w);
+        // The margins are those of the shape, whichever way its text runs.
+        match get("vert").as_deref() {
+            Some("vert270") => pads.rotate_right(1),
+            Some("vert" | "eaVert") => pads.rotate_left(1),
+            _ => {}
+        }
     }
     let anchor = match get("anchor").as_deref() {
         Some("ctr") => "center",
@@ -490,7 +500,7 @@ pub(crate) fn text_area(html: String, get: &dyn Fn(&str) -> Option<String>, edge
     format!(
         "<div class=\"t{}\" data-fit=\"{how}\" style=\"left:{}px;top:{}px;width:{}px;height:{}px;padding:{}px {}px {}px {}px;justify-content:{anchor}{center}{turn}{shrunk}\">{html}</div>",
         if edges { " e1" } else { "" }, px(x), px(y), px(w), px(h),
-        px(inset("tIns", 45_720.0)), px(inset("rIns", 91_440.0)), px(inset("bIns", 45_720.0)), px(inset("lIns", 91_440.0))
+        px(pads[0]), px(pads[1]), px(pads[2]), px(pads[3])
     )
 }
 

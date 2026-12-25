@@ -70,7 +70,8 @@ pub trait Host {
     /// How the text of a shape is before its own styles say.
     fn text_look(&self, _canvas: &Canvas, _line: &[(Src, Id)], _level: usize, _para: &mut Para) {}
     /// Text that is not DrawingML, as what goes in the box of the shape. `rect`: left, top, right and bottom of its room.
-    fn words(&self, _canvas: &Canvas, _s: Src, _shape: Id, _rect: [f64; 4], _place: &Place, _base: Option<Color>) -> String {
+    /// `colors`: the one its style gives to the text, and the one it is written over.
+    fn words(&self, _canvas: &Canvas, _s: Src, _shape: Id, _rect: [f64; 4], _place: &Place, _colors: [Option<Color>; 2]) -> String {
         String::new()
     }
     /// Whether a chart that says nothing about its area has a white one with a border.
@@ -146,6 +147,11 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Whether some text already drawn is in a font that is not its own.
+    pub(crate) fn makes_do(&self) -> bool {
+        self.families.borrow().values().any(|f| f.similar && f.used.get())
+    }
+
     /// Once all is drawn.
     pub fn lacks(self) -> Lacks {
         let families = self.families.into_inner().into_iter();
@@ -201,6 +207,15 @@ impl<'a> Canvas<'a> {
                     .filter_map(|g| Some((num(s, g, "pos").unwrap_or(0.0) / 100_000.0, self.palette().of(d, g, ph)?)))
                     .collect();
                 stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+                // Two colors alone, from edge to edge, mix as light does along a bell. Otherwise each pair mixes as numbers.
+                if let [(from @ ..0.001, a), (to @ 0.999.., b)] = stops[..] {
+                    const STEPS: u8 = 16;
+                    // The normal distribution from -2 to 2.
+                    const BELL: [f64; 17] = [
+                        0.0, 0.0181, 0.0462, 0.0869, 0.1424, 0.2136, 0.2994, 0.3966, 0.5000, 0.6034, 0.7006, 0.7864, 0.8576, 0.9131, 0.9538, 0.9819, 1.0,
+                    ];
+                    stops = (0..=STEPS).map(|i| f64::from(i) / f64::from(STEPS)).map(|t| (from + (to - from) * t, a.toward(b, BELL[(t * 16.0).round() as usize]))).collect();
+                }
                 let way = match (child(d, f, "path"), child(d, f, "lin")) {
                     (Some(p), _) => {
                         let rect = |e: Option<Id>| ["l", "t", "r", "b"].map(|n| e.and_then(|e| num(s, e, n)).unwrap_or(0.0) / 100_000.0);
@@ -312,7 +327,7 @@ impl<'a> Canvas<'a> {
                 if let Some(c) = place::choice(d, n, self.host.known()) {
                     self.tree(s, c, space, group, out);
                 }
-            } else if d.local(n) == "grpSp" {
+            } else if matches!(d.local(n), "grpSp" | "wgp") {
                 self.host.name(s, n);
                 if path(d, n, &["nvGrpSpPr", "cNvPr"]).and_then(|c| on(s, c, "hidden")) == Some(true) {
                     d.descendants(n).filter(|&c| place::is_shape(d, c)).for_each(|c| {
@@ -434,9 +449,22 @@ impl<'a> Canvas<'a> {
         });
         out.push_str(&self.host.over(line));
         let body = child(d, n, "txBody");
+        // The room for the text turns over with the shape, and its letters do not.
+        let mut room = outline.text;
+        if p.flip_h {
+            (room[0], room[2]) = (p.w - room[2], p.w - room[0]);
+        }
+        if p.flip_v {
+            (room[1], room[3]) = (p.h - room[3], p.h - room[1]);
+        }
         if body.is_none() {
             let base = self.palette().style_color(d, style, "fontRef");
-            out.push_str(&self.host.words(self, s, n, outline.text, p, base));
+            let ground = match &fill {
+                Fill::Solid(c) => Some(*c),
+                Fill::Gradient { stops, .. } => stops.first().zip(stops.last()).map(|(a, b)| Color { rgb: [0, 1, 2].map(|i| (a.1.rgb[i] + b.1.rgb[i]) / 2.0), a: 1.0 }),
+                _ => None,
+            };
+            out.push_str(&self.host.words(self, s, n, room, p, [base, ground]));
         }
         if let Some(body) = body {
             // SmartArt drawings say where the text goes.
@@ -444,7 +472,7 @@ impl<'a> Canvas<'a> {
             let from = place::xfrm(d, n).and_then(|x| place::read_place(d, x, Space::PAGE));
             let rect = match (own, from) {
                 (Some(t), Some(f)) => [t.x - f.x, t.y - f.y, t.x - f.x + t.w, t.y - f.y + t.h],
-                _ => outline.text,
+                _ => room,
             };
             let base = self.palette().style_color(d, style, "fontRef").or_else(|| self.letters.borrow().get(d.plain(n, "modelId")?.as_ref()).copied());
             out.push_str(&self.text_box(line, body, rect, p, base));

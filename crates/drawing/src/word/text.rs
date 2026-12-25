@@ -12,7 +12,7 @@ use crate::text::{lay_out, number, run_css, Para, Piece, Run};
 use crate::xml::{escape_attr, escape_text, Id};
 
 /// EMU in a twentieth of a point.
-const TWIP: f64 = 635.0;
+pub(super) const TWIP: f64 = 635.0;
 /// A chain of styles longer than this goes in circles.
 const MOST_STYLES: usize = 12;
 /// Tables in the cells of tables.
@@ -23,6 +23,10 @@ pub(super) struct Words<'c, 'p, 'a> {
     pub canvas: &'c Canvas<'a>,
     /// The color of the text of the shape, for what has none.
     pub base: Option<Color>,
+    /// What the text is over.
+    pub ground: Option<Color>,
+    /// EMU that a line can take out of the room of the text before it breaks.
+    pub slack: f64,
 }
 
 /// How the lines of a paragraph are.
@@ -48,36 +52,46 @@ struct Look {
     style: String,
     list: Option<(String, usize)>,
     css: String,
+    ground: Option<Color>,
 }
 
 type Counts = HashMap<String, Vec<usize>>;
 
 impl Words<'_, '_, '_> {
     pub fn story(&self, s: Src, body: Id) -> String {
-        self.blocks(s, body, &mut Counts::new(), 0)
+        self.blocks(s, body, &mut Counts::new(), 0, self.ground)
     }
 
-    fn blocks(&self, s: Src, body: Id, counts: &mut Counts, depth: usize) -> String {
+    fn blocks(&self, s: Src, body: Id, counts: &mut Counts, depth: usize, ground: Option<Color>) -> String {
         let d = s.doc;
         let mut blocks = Vec::new();
         unwrap(s, body, &mut blocks);
         let looks: Vec<Option<Look>> = blocks.iter().map(|&b| (d.local(b) == "p").then(|| self.look(s, b))).collect();
         let mut out = String::new();
+        // What the paragraph before leaves under it. The larger of both spaces is the one that counts.
+        let mut left = 0.0;
         for (i, (&b, look)) in blocks.iter().zip(&looks).enumerate() {
             match look {
                 Some(look) => {
                     let near = |j: Option<usize>| j.and_then(|j| looks.get(j)?.as_ref()).filter(|o| o.style == look.style);
                     let mut look = look.clone();
+                    look.ground = look.ground.or(ground);
                     if look.joined && near(i.checked_sub(1)).is_some() {
                         look.before = 0.0;
                     }
                     if look.joined && near(Some(i + 1)).is_some() {
                         look.after = 0.0;
                     }
+                    look.before = (look.before - left).max(0.0);
+                    left = look.after;
                     self.paragraph(s, b, look, counts, &mut out);
                 }
-                None if depth < DEEPEST => self.table(s, b, counts, depth, &mut out),
-                None => {}
+                None => {
+                    left = 0.0;
+                    if depth < DEEPEST {
+                        self.table(s, b, counts, depth, ground, &mut out);
+                    }
+                }
             }
         }
         out
@@ -116,9 +130,9 @@ impl Words<'_, '_, '_> {
         para.run.font = self.canvas.family("Times New Roman");
         para.run.color = self.base;
         para.run.kern = None;
-        para.tab = 720.0 * TWIP;
+        para.tab = self.page.tab;
         let mut look =
-            Look { para, lines: Lines::Times(1.0), before: 0.0, after: 0.0, right: 0.0, joined: false, style: String::new(), list: None, css: String::new() };
+            Look { para, lines: Lines::Times(1.0), before: 0.0, after: 0.0, right: 0.0, joined: false, style: String::new(), list: None, css: String::new(), ground: None };
         let defaults = (self.page.styles)().and_then(|d| Some((d, child(d, d.root()?, "docDefaults")?)));
         if let Some((styles, defaults)) = defaults {
             let own = Src { doc: styles, part: "" };
@@ -228,7 +242,10 @@ impl Words<'_, '_, '_> {
                     }
                     look.para.tabs.sort_by(|a, b| a.0.total_cmp(&b.0));
                 }
-                "shd" => look.css.push_str(&shade(s, e).map(|c| format!("background:{c};")).unwrap_or_default()),
+                "shd" => {
+                    look.ground = fill(s, e).or(look.ground);
+                    look.css.push_str(&shade(s, e).map(|c| format!("background:{c};")).unwrap_or_default());
+                }
                 "pBdr" => {
                     for side in d.elements(e) {
                         if let (name @ ("top" | "bottom" | "left" | "right"), Some(line)) = (d.local(side), border(s, side)) {
@@ -272,11 +289,17 @@ impl Words<'_, '_, '_> {
                 "caps" => run.caps = yes.then(|| "all".into()),
                 "smallCaps" => run.caps = yes.then(|| "small".into()),
                 "color" => {
+                    // The value next to a color of the theme is what it was with the theme it had.
+                    let mixed = d.wattr(e, "themeTint").is_some() || d.wattr(e, "themeShade").is_some();
+                    let theme = d.wattr(e, "themeColor").and_then(|name| self.canvas.palette().named(theme_name(&name)));
                     let hex = val.as_deref().and_then(Color::hex);
-                    run.color = hex.or_else(|| self.canvas.palette().named(&d.wattr(e, "themeColor")?)).or(self.base);
+                    run.color = if mixed { hex.or(theme) } else { theme.or(hex) }.or(self.base);
                 }
                 "highlight" => run.highlight = val.as_deref().and_then(marker),
-                "shd" => run.highlight = d.wattr(e, "fill").as_deref().and_then(Color::hex).or(run.highlight),
+                "shd" => {
+                    run.ground = fill(s, e);
+                    run.highlight = run.ground.or(run.highlight);
+                }
                 "vertAlign" => {
                     run.baseline = match val.as_deref() {
                         Some("superscript") => 0.35,
@@ -314,7 +337,9 @@ impl Words<'_, '_, '_> {
                 piece.run.font.used.set(true);
             }
             piece.run.more.push_str(&line_css(look.lines, &piece.run));
+            seen(&mut piece.run, look.ground);
         }
+        let shift = pieces.iter().filter(|p| p.whole.is_none()).map(|p| &p.run).max_by(|a, b| a.size.total_cmp(&b.size)).map_or(0.0, |r| shift(look.lines, r));
         // The line begins as tall as its smallest letters, or they would push it.
         let mut own = pieces.iter().map(|p| &p.run).min_by(|a, b| a.size.total_cmp(&b.size)).unwrap_or(&mark).clone();
         (own.shade, own.highlight, own.underline, own.strike) = (None, None, false, false);
@@ -324,9 +349,14 @@ impl Words<'_, '_, '_> {
             "both" | "distribute" => "justify",
             _ => "left",
         };
+        let (left, right) = match align {
+            "center" => (self.slack / 2.0, self.slack / 2.0),
+            "right" => (self.slack, 0.0),
+            _ => (0.0, self.slack),
+        };
         out.push_str(&format!(
-            "<div class=\"wp\" style=\"margin:{:.2}px {}px {:.2}px {}px;text-indent:{}px;text-align:{align};{}{}\">{bullet}{}</div>",
-            look.before * 4.0 / 3.0, px(look.right), look.after * 4.0 / 3.0, px(look.para.left), px(look.para.indent),
+            "<div class=\"wp\" style=\"margin:{:.2}px {}px {:.2}px {}px;text-indent:{}px;text-align:{align};top:{shift:.2}px;{}{}\">{bullet}{}</div>",
+            look.before * 4.0 / 3.0, px(look.right - right), look.after * 4.0 / 3.0, px(look.para.left - left), px(look.para.indent),
             run_css(&own), look.css, lay_out(&pieces, &look.para, !bullet.is_empty())
         ));
     }
@@ -367,6 +397,7 @@ impl Words<'_, '_, '_> {
             self.run(s, r, &mut run);
         }
         run.more.push_str(&line_css(look.lines, &run));
+        seen(&mut run, look.ground);
         run.font.used.set(!text.trim().is_empty());
         let wide = if of(level, "suff").as_deref().is_none_or(|s| s == "tab") { (-look.para.indent).max(0.0) } else { 0.0 };
         Some(format!("<span class=\"b\" style=\"min-width:{}px;{}\">{}</span>", px(wide), run_css(&run), escape_text(&text)))
@@ -446,7 +477,7 @@ impl Words<'_, '_, '_> {
 
     // Tables.
 
-    fn table(&self, s: Src, t: Id, counts: &mut Counts, depth: usize, out: &mut String) {
+    fn table(&self, s: Src, t: Id, counts: &mut Counts, depth: usize, ground: Option<Color>, out: &mut String) {
         let d = s.doc;
         let style = path(d, t, &["tblPr", "tblStyle"]).and_then(|e| d.val(e)).map(|v| v.into_owned()).or_else(|| self.usual("table"));
         let mut holders: Vec<(Src, Id)> = self.chain(style).into_iter().filter_map(|(s, e)| Some((s, child(s.doc, e, "tblPr")?))).collect();
@@ -460,7 +491,7 @@ impl Words<'_, '_, '_> {
         let mut rows = Vec::new();
         unwrap(s, t, &mut rows);
         rows.retain(|&r| d.local(r) == "tr");
-        let left = path(d, t, &["tblPr", "tblInd"]).and_then(|e| twips(e, "w")).unwrap_or(0.0) - pad[3];
+        let left = path(d, t, &["tblPr", "tblInd"]).and_then(|e| twips(e, "w")).unwrap_or(0.0) - if self.page.outdent || depth > 0 { pad[3] } else { 0.0 };
         let place = match path(d, t, &["tblPr", "jc"]).and_then(|e| d.val(e)).as_deref() {
             Some("center") => "margin:0 auto".into(),
             Some("right" | "end") => "margin:0 0 0 auto".into(),
@@ -496,7 +527,7 @@ impl Words<'_, '_, '_> {
                     Some("bottom") => "vertical-align:bottom;",
                     _ => "vertical-align:top;",
                 });
-                let inner = self.blocks(s, cell, counts, depth + 1);
+                let inner = self.blocks(s, cell, counts, depth + 1, of("shd").and_then(|e| fill(s, e)).or(ground));
                 out.push_str(&format!("<td colspan=\"{span}\" style=\"padding:{}px {}px {}px {}px;{css}\">{inner}</td>", px(pad[0]), px(pad[1]), px(pad[2]), px(pad[3])));
                 at += span;
             }
@@ -536,8 +567,50 @@ fn line_css(lines: Lines, run: &Run) -> String {
     }
 }
 
+/// How far from the middle of its line Word puts the text, in pixels.
+fn shift(lines: Lines, run: &Run) -> f64 {
+    let m = run.font.metrics;
+    let one = (m.ascent + m.descent + m.gap) * run.size;
+    let points = match lines {
+        // What is left over goes under the text,
+        Lines::Times(times) => -one * (times - 1.0).max(0.0) / 2.0,
+        // or over it,
+        Lines::Least(points) => (points - one).max(0.0) / 2.0,
+        // or the text stands at four fifths.
+        Lines::Exact(points) => points * 0.3 - (m.ascent - m.descent) * run.size / 2.0,
+    };
+    points * 4.0 / 3.0
+}
+
+/// As drawings call it.
+fn theme_name(name: &str) -> &str {
+    match name {
+        "text1" => "tx1",
+        "text2" => "tx2",
+        "background1" => "bg1",
+        "background2" => "bg2",
+        "dark1" => "dk1",
+        "dark2" => "dk2",
+        "light1" => "lt1",
+        "light2" => "lt2",
+        "hyperlink" => "hlink",
+        "followedHyperlink" => "folHlink",
+        _ => name,
+    }
+}
+
+fn fill(s: Src, e: Id) -> Option<Color> {
+    s.doc.wattr(e, "fill").as_deref().and_then(Color::hex)
+}
+
 fn shade(s: Src, e: Id) -> Option<String> {
-    s.doc.wattr(e, "fill").as_deref().and_then(Color::hex).map(|c| c.css())
+    fill(s, e).map(|c| c.css())
+}
+
+/// Text without a color is black, or white over what is dark. A highlighter does not count.
+fn seen(run: &mut Run, ground: Option<Color>) {
+    let dark = run.ground.or(ground).is_some_and(Color::is_dark);
+    run.color = run.color.or(Some(if dark { Color::WHITE } else { Color::BLACK }));
 }
 
 /// A border as CSS. None when it says there is none.

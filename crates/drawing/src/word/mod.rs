@@ -32,6 +32,10 @@ pub struct Document {
     theme_part: String,
     theme: String,
     map: String,
+    /// EMU between the stops that no paragraph says.
+    tab: f64,
+    /// Up to Word 2010 the text of a table is in line with that around it, and since then its edge is.
+    outdent: bool,
     styles: OnceCell<String>,
     numbering: OnceCell<String>,
 }
@@ -42,7 +46,16 @@ impl Document {
         let related = |kind: &str| related(host, main, kind);
         let (theme_part, theme) = related("theme").unwrap_or_else(|| (String::new(), "<theme/>".into()));
         let settings = related("settings").map(|s| s.1).unwrap_or_default();
-        Document { main: main.into(), theme_part, theme, map: color_map(&settings), styles: OnceCell::new(), numbering: OnceCell::new() }
+        Document {
+            main: main.into(),
+            theme_part,
+            theme,
+            map: color_map(&settings),
+            tab: tab_stop(&settings),
+            outdent: mode(&settings) < 15,
+            styles: OnceCell::new(),
+            numbering: OnceCell::new(),
+        }
     }
 
     fn part<'a>(&self, host: &dyn Host, cell: &'a OnceCell<String>, kind: &str) -> &'a str {
@@ -59,6 +72,8 @@ impl Document {
         let (styles, numbering) = (OnceCell::new(), OnceCell::new());
         let page = Page {
             host,
+            tab: self.tab,
+            outdent: self.outdent,
             styles: &|| styles.get_or_init(|| read(self.part(host, &self.styles, "styles"))).as_ref(),
             numbering: &|| numbering.get_or_init(|| read(self.part(host, &self.numbering, "numbering"))).as_ref(),
         };
@@ -75,6 +90,17 @@ fn related(host: &dyn Host, part: &str, kind: &str) -> Option<(String, String)> 
     let part = resolve_target(part, &rel.target);
     let text = host.text(&part).ok()?;
     Some((part, text))
+}
+
+/// The version of Word whose ways the document keeps. 12 is what those that do not say it have.
+fn mode(settings: &str) -> u32 {
+    let tag = settings.find("\"compatibilityMode\"").and_then(|i| Some(&settings[settings[..i].rfind('<')?..i + settings[i..].find('>')?]));
+    tag.and_then(|t| t.split(":val=").nth(1)?.trim_matches(['"', '\'', '/', ' ']).split(['"', '\'']).next()?.parse().ok()).unwrap_or(12)
+}
+
+fn tab_stop(settings: &str) -> f64 {
+    let found = settings.find(":defaultTabStop ").and_then(|i| settings[i..].split('>').next()?.split("val=").nth(1)?.trim_matches(['"', '\'', '/', ' ']).parse::<f64>().ok());
+    found.filter(|v| *v > 0.0).unwrap_or(720.0) * text::TWIP
 }
 
 /// The map of the settings, with the names a presentation gives to it.
@@ -109,6 +135,8 @@ fn color_map(settings: &str) -> String {
 /// The parts that Word adds to every shape.
 struct Page<'a> {
     host: &'a dyn Host,
+    tab: f64,
+    outdent: bool,
     styles: &'a dyn Fn() -> Option<&'a Doc<'a>>,
     numbering: &'a dyn Fn() -> Option<&'a Doc<'a>>,
 }
@@ -138,12 +166,37 @@ impl Host for Page<'_> {
     fn known(&self) -> &[&str] {
         &KNOWN
     }
-    fn words(&self, canvas: &Canvas, s: Src, shape: Id, rect: [f64; 4], p: &Place, base: Option<Color>) -> String {
+    fn words(&self, canvas: &Canvas, s: Src, shape: Id, rect: [f64; 4], p: &Place, [base, ground]: [Option<Color>; 2]) -> String {
         let Some(body) = path(s.doc, shape, &["txbx", "txbxContent"]) else { return String::new() };
+        // Upside down, Word turns the whole room and not only the letters.
+        let rect = if p.flip_v { [p.w - rect[2], rect[1], p.w - rect[0], rect[3]] } else { rect };
         let props = child(s.doc, shape, "bodyPr");
         let get = |n: &str| props.and_then(|b| s.doc.plain(b, n)).map(|v| v.into_owned());
-        let html = text::Words { page: self, canvas, base }.story(s, body);
-        if html.is_empty() { html } else { crate::text::text_area(html, &get, true, ("none", ""), rect, p) }
+        // Where nothing makes the lines break, letters a bit wider than those of Word must not do it.
+        let slack = if get("wrap").as_deref() == Some("none") { p.w.max(p.h) * 0.03 } else { 0.0 };
+        let html = text::Words { page: self, canvas, base, ground, slack }.story(s, body);
+        if html.is_empty() {
+            return html;
+        }
+        // Text that does not fit begins at the top, wherever it is anchored, and is cut where the margin begins.
+        let mut css = match get("anchor").as_deref() {
+            Some("ctr") => ";justify-content:safe center".to_string(),
+            Some("b") => ";justify-content:safe flex-end".into(),
+            _ => String::new(),
+        };
+        // Unless the shape is as tall as its text, or the letters are others and take more room than they should.
+        let grows = props.is_some_and(|b| child(s.doc, b, "spAutoFit").is_some());
+        if !grows && !canvas.makes_do() {
+            let side = match get("vert").as_deref() {
+                Some("vert" | "eaVert") => "lIns",
+                Some("vert270") => "rIns",
+                _ => "bIns",
+            };
+            let usual = if side == "bIns" { 45_720.0 } else { 91_440.0 };
+            let under = get(side).and_then(|v| v.parse().ok()).unwrap_or(usual);
+            css.push_str(&format!(";clip-path:inset(-999px -999px {}px -999px)", px(under)));
+        }
+        crate::text::text_area(html, &get, true, ("none", &css), rect, p)
     }
 }
 

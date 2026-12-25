@@ -1665,3 +1665,34 @@ fn an_object_that_cannot_be_read_is_not_drawn() {
     let lost = xml.replace("cx=\"", "cx=\"-");
     session.draw(&lost, Some(&links), "a");
 }
+
+/// A group in a canvas with a box of Word text, which says `body` and is filled with `fill`.
+fn canvas_with_text(fill: &str, body: &str, text: &str) -> String {
+    let frame = r#"<a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/><a:chOff x="0" y="0"/><a:chExt cx="1270000" cy="635000"/></a:xfrm>"#;
+    let own = r#"<a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="rect"/>"#;
+    format!(
+        r#"<w:drawing xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"><wp:inline><wp:extent cx="1270000" cy="635000"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"><wpc:wpc><wpg:wgp><wpg:grpSpPr>{frame}</wpg:grpSpPr><wps:wsp><wps:spPr>{own}<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill></wps:spPr><wps:txbx><w:txbxContent>{text}</w:txbxContent></wps:txbx><wps:bodyPr {body}</wps:bodyPr></wps:wsp></wpg:wgp></wpc:wpc></a:graphicData></a:graphic></wp:inline></w:drawing>"#
+    )
+}
+
+#[test]
+fn text_in_a_group_of_a_canvas_is_drawn_as_word_does() {
+    let o = corpus_file("35");
+    let session = o.0.objects();
+    let draw = |fill: &str, body: &str| {
+        let xml = canvas_with_text(fill, body, "<w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:p><w:r><w:rPr><w:color w:val=\"FF0000\"/></w:rPr><w:t>Red</w:t></w:r></w:p>");
+        session.draw(&xml, None, "a").unwrap().html
+    };
+    let color = |html: &str, text: &str| {
+        let before = &html[..html.find(&format!(">{text}</span>")).unwrap()];
+        before.rsplit("color:").next().unwrap().split(';').next().unwrap().to_string()
+    };
+    // Without a color it is black, or white over what is dark.
+    let light = draw("DDDDDD", r#"anchor="b"><a:noAutofit/>"#);
+    let dark = draw("1F3864", r#"anchor="b"><a:noAutofit/>"#);
+    assert_eq!((color(&light, "Plain"), color(&dark, "Plain")), ("#000000".into(), "#ffffff".into()));
+    assert_eq!((color(&light, "Red"), color(&dark, "Red")), ("#ff0000".into(), "#ff0000".into()));
+    // What does not fit begins at the top, and goes no further than the margin unless the shape grows.
+    assert!(light.contains("justify-content:safe flex-end"));
+    assert!(!draw("DDDDDD", r#"anchor="b"><a:spAutoFit/>"#).contains("clip-path:inset(-999px"));
+}
