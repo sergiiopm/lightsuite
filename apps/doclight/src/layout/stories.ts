@@ -1,5 +1,6 @@
 /** Headers, footers and notes: rendered from their JSON, measured once per width, cloned per page. */
 import { DOMSerializer, Node as PmNode, type Schema } from "@tiptap/pm/model";
+import { picturesIn } from "@/editor/core/views/drawing";
 import type { NodeJson, ParagraphProps } from "@/model/document";
 import { groupLines } from "./measure";
 import type { NoteInfo } from "./notes";
@@ -118,13 +119,14 @@ export class Stories {
       const own = base.nodes[name];
       if (!own) continue;
       nodes[name] = (node) => {
-        const drawn = name === "rawInline" ? null : this.objects?.draw(node);
+        const drawn = this.objects?.draw(node);
         const element = drawn ?? (DOMSerializer.renderSpec(document, own(node)).dom as HTMLElement);
-        for (const image of element.querySelectorAll("img")) {
+        for (const image of picturesIn(element)) {
           // Off the page, a lazy image never arrives.
           image.loading = "eager";
           image.addEventListener("load", () => this.objects?.loaded(), { once: true });
         }
+        if (name === "rawInline") element.addEventListener("load", () => this.objects?.loaded(), { once: true });
         if (floating) markObject(element, node);
         return element;
       };

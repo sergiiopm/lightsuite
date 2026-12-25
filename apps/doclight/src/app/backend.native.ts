@@ -66,6 +66,9 @@ export const native: Backend = {
   addMedia: (id, bytes) => call("add_media", bytes, { id }),
   copyParts: (from, to, ids) => call("copy_parts", { from, to, ids }),
   holdCopied: (id) => call("hold_copied", { id }),
+  drawObjects: (id, objects) => call("draw_objects", { id, objects }),
+  drawingRules: () => call("drawing_rules"),
+  holdPrinted: (id) => call("hold_printed", { id }),
 
   readFile: async (path) => new Uint8Array(await call<ArrayBuffer>("read_file", { path })),
   pickOpen: (options: OpenDialog = {}) => {

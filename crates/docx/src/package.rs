@@ -12,7 +12,7 @@ use crate::xml::{escape_attr, Doc, Patch};
 pub const CONTENT_TYPES: &str = "[Content_Types].xml";
 pub const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const REL_BASE_STRICT: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships/";
-const EXTERNAL: &str = "external ";
+pub const EXTERNAL: &str = "external ";
 const XML_DECL: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
 /// Uncompressed size of a whole package, and of one XML part.

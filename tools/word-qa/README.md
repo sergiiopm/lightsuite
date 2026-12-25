@@ -194,3 +194,8 @@ is shown and left alone. They never change Word's options, user name, printer,
 clipboard, recent files or Normal template. Each call has a timeout. When Word
 hangs, the file is reported, that process is killed and the next file gets a new
 one.
+
+## Objects
+
+`objects.py` compares the drawing of charts, SmartArt and shapes, each one alone on a page. Its first lines say how. The
+documents stay outside git. Word runs hidden with `tools/pptx-qa/hidden.py`.

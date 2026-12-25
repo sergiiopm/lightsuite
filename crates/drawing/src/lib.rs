@@ -24,8 +24,17 @@ mod numbers;
 pub mod paint;
 pub mod place;
 pub mod text;
+pub mod word;
 
 pub use canvas::{Canvas, Host, Lacks, Src};
 
 /// How text is laid out. The page has to have it.
 pub const STYLE: &str = include_str!("../assets/objects.css");
+
+/// The same for a page that also has other things: it only reaches what is inside `root`, a selector.
+pub fn style_inside(root: &str) -> String {
+    format!(
+        "{root} {{ text-align: left; text-indent: 0; white-space: normal; letter-spacing: normal; color: #000; font: 10pt sans-serif; text-rendering: geometricPrecision;\n\
+         * {{ box-sizing: content-box; }}\ndiv.s, svg {{ position: absolute; overflow: visible; max-width: none; max-height: none; }}\n{STYLE}}}\n"
+    )
+}

@@ -29,6 +29,8 @@ const ROW_PAD: f64 = 5.87;
 const LONG_KEY: f64 = 24.0;
 /// Most intervals of an axis when nobody says how many.
 const MOST_STEPS: f64 = 10.0;
+/// Between what a label is of and its box.
+const LABEL_GAP: f64 = 3.0;
 const POINT: f64 = 12_700.0;
 /// Of a line that says nothing about itself, in EMU.
 const THIN: f64 = 9525.0;
@@ -390,6 +392,14 @@ impl Scale {
         let digits = 10f64.powi((12.0 - self.step.log10().floor()).clamp(0.0, 15.0) as i32);
         (0..=count).map(|i| ((self.min + self.step * i as f64) * digits).round() / digits).collect()
     }
+    /// The marks between those of the labels.
+    fn small(&self) -> Vec<f64> {
+        if self.log.is_some() {
+            return Vec::new();
+        }
+        let step = self.step / 5.0;
+        self.marks().iter().flat_map(|v| (1..5).map(move |i| v + step * f64::from(i))).filter(|v| *v < self.max).collect()
+    }
     /// Where the other axis cuts this one.
     fn cut(&self, c: Crosses) -> f64 {
         match c {
@@ -399,6 +409,27 @@ impl Scale {
             Crosses::At(v) => v.clamp(self.min, self.max),
         }
     }
+}
+
+/// The area of a chart with round corners.
+fn rounded(r: Rect) -> Shape {
+    const BY: f64 = 8.0;
+    // How far the handles of a quarter of a circle go.
+    let (x, y, by, k) = (r.x, r.y, BY.min(r.w / 2.0).min(r.h / 2.0), 0.4477);
+    let (e, f) = (x + r.w, y + r.h);
+    let k = by * k;
+    Shape(vec![
+        ('M', vec![(x + by, y)]),
+        ('L', vec![(e - by, y)]),
+        ('C', vec![(e - k, y), (e, y + k), (e, y + by)]),
+        ('L', vec![(e, f - by)]),
+        ('C', vec![(e, f - k), (e - k, f), (e - by, f)]),
+        ('L', vec![(x + by, f)]),
+        ('C', vec![(x + k, f), (x, f - k), (x, f - by)]),
+        ('L', vec![(x, y + by)]),
+        ('C', vec![(x, y + k), (x + k, y), (x + by, y)]),
+        ('Z', vec![]),
+    ])
 }
 
 /// A curve through all the points.
@@ -523,12 +554,17 @@ impl<'a> Canvas<'a> {
         let area = child(d, chart, "plotArea")?;
         let mut base = self.defaults().run;
         base.size = 10.0;
-        base.color = self.palette().named("tx1");
+        let dark = self.host.framed() && style_of(s).is_some_and(|v| (41.0..=48.0).contains(&(v % 100.0)));
+        base.color = self.palette().named(if dark { "bg1" } else { "tx1" });
         self.text_props(s, root, &mut base);
         let kinds: Vec<Id> = d.elements(area).filter(|&e| d.local(e).ends_with("Chart")).collect();
         let mut groups = Vec::new();
         for id in kinds {
-            groups.push(self.group(s, id)?);
+            let Some(group) = self.group(s, id) else {
+                self.unknown.replace(Some(d.local(id).trim_end_matches("Chart").trim_end_matches("3D").into()));
+                return None;
+            };
+            groups.push(group);
         }
         let count: usize = groups.iter().map(|g| g.series.len()).sum();
         for g in &mut groups {
@@ -538,8 +574,15 @@ impl<'a> Canvas<'a> {
 
         let mut pen = Pen::default();
         let all = Rect { x: 0.0, y: 0.0, w, h };
-        let (fill, line) = self.look(s, Some(root), Fill::None, Line { fill: Some(Fill::None), ..Line::default() });
-        self.paint(&mut pen, &Shape::rect(all), &fill, &line);
+        let (mut fill, mut line) = (Fill::None, Line { fill: Some(Fill::None), ..Line::default() });
+        if self.host.framed() {
+            let solid = |c: Option<Color>| c.map_or(Fill::None, Fill::Solid);
+            fill = solid(self.palette().named(if dark { "tx1" } else { "bg1" }));
+            line = Line { width: Some(0.75 * POINT), fill: Some(solid(self.palette().tinted("tx1", 0.75))), ..Line::default() };
+        }
+        let (fill, line) = self.look(s, Some(root), fill, line);
+        let around = if self.host.framed() && flag(s, root, "roundedCorners").unwrap_or(true) { rounded(all) } else { Shape::rect(all) };
+        self.paint(&mut pen, &around, &fill, &line);
 
         // What goes around the plot takes its room first.
         let mut free = Rect { x: MARGIN, y: MARGIN, w: w - 2.0 * MARGIN, h: h - 2.0 * MARGIN };
@@ -769,15 +812,14 @@ impl<'a> Canvas<'a> {
     fn dress(&self, g: &mut Group, count: usize) {
         const SHAPES: [&str; 9] = ["diamond", "square", "triangle", "x", "star", "circle", "plus", "dot", "dash"];
         let palette = self.palette();
-        let round = matches!(g.kind, Kind::Pie | Kind::Doughnut);
-        let vary = g.vary && (round || g.series.len() == 1);
+        let vary = g.vary && (matches!(g.kind, Kind::Pie | Kind::Doughnut) || g.series.len() == 1);
         for x in &mut g.series {
             let own = automatic(&palette, x.idx, count).map_or(Fill::None, Fill::Solid);
             if vary {
                 let points = x.values.len();
                 for i in 0..points {
                     let (fill, ..) = x.points.entry(i).or_insert((None, Line::default(), None, None));
-                    if fill.is_none() && (x.fill.is_none() || round) {
+                    if fill.is_none() && x.fill.is_none() {
                         *fill = automatic(&palette, i, points).map(Fill::Solid);
                     }
                 }
@@ -893,7 +935,10 @@ impl<'a> Canvas<'a> {
         run.bold = true;
         self.text_props(s, id, &mut run);
         if let Some(rich) = path(s.doc, id, &["tx", "rich"]) {
-            return Some(self.rich(s, rich, &run, &|_, t| t));
+            // The text of a title whose paragraph says nothing takes nothing of the chart either.
+            let says = s.doc.elements(rich).any(|p| path(s.doc, p, &["pPr", "defRPr"]).is_some());
+            let bare = || Run { font: self.family("Arial"), color: self.palette().named("tx1"), ..self.defaults().run };
+            return Some(self.rich(s, rich, &if says { run } else { bare() }, &|_, t| t));
         }
         let cells = child(s.doc, id, "tx").map(|t| points(s, Some(t)).into_iter().flatten().collect::<Vec<_>>().join(" "));
         cells.filter(|t| !t.is_empty()).or_else(|| automatic.map(Into::into)).map(|t| Words::plain(&t, &run))
@@ -1163,7 +1208,7 @@ impl<'a> Canvas<'a> {
         let moved = own.and_then(|l| child(d, l, "layout")).and_then(|l| child(d, l, "manualLayout"));
         Some(Label {
             words,
-            pad: (inset("lIns", 7.2), inset("tIns", 3.6)),
+            pad: (inset("lIns", 3.0), inset("tIns", 1.5)),
             fill,
             line,
             place: levels.iter().find_map(|&l| word(s, l, "dLblPos")).unwrap_or_default(),
@@ -1253,7 +1298,7 @@ impl<'a> Canvas<'a> {
                 self.paint(pen, &slice, fill, line);
                 if let Some(mut l) = label(x, i) {
                     l.words = l.words.wrapped((w * 0.2 - 6.0).max(20.0));
-                    let half = (l.words.width() / 2.0 + l.pad.0 * 0.62, l.words.height() / 2.0 + l.pad.1 * 0.7);
+                    let half = (l.words.width() / 2.0 + l.pad.0 + 2.0, l.words.height() / 2.0 + l.pad.1 + 1.6);
                     let half = l.size.map_or(half, |m| (m.0 * w / 2.0, m.1 * h / 2.0));
                     let (sin, cos) = middle.sin_cos();
                     // How far the box of the label comes towards the center or the edge.
@@ -1431,6 +1476,16 @@ impl<'a> Canvas<'a> {
             for p in &mut pairs {
                 if flat {
                     p.widest = inner.x.max(20.0);
+                    if p.x.shown() && p.x.side == Side::Next && !p.category_side() {
+                        // The plot gives way to labels that would go out of the chart.
+                        let texts = p.categories().iter().step_by(p.skip(inner.h)).map(|t| Words::plain(t, &p.x.run).wrapped(w * 0.47).width()).fold(0.0, f64::max);
+                        let more = texts + tall(&p.x.run) * 0.763 - inner.x;
+                        if more > 0.0 {
+                            let last = p.value_texts().last().filter(|_| p.y.shown()).map_or(0.0, |t| wide(t, &p.y.run) / 2.0 + 2.0);
+                            let end = (inner.x + inner.w).min(w - last);
+                            (inner.x, inner.w, p.widest) = (inner.x + more, end - inner.x - more, texts);
+                        }
+                    }
                 } else {
                     p.fold(inner.w, h);
                 }
@@ -1488,8 +1543,7 @@ impl<'a> Canvas<'a> {
             self.paint(pen, &Shape::line(&shape), &Fill::None, line);
         };
         if let Some(line) = &p.y.small_grid {
-            let step = p.scale.step / 5.0;
-            for v in p.scale.marks().iter().filter(|_| p.scale.log.is_none()).flat_map(|v| (1..5).map(move |i| v + step * f64::from(i))).filter(|v| *v < p.scale.max) {
+            for v in p.scale.small() {
                 draw(line, p.value(v, r), p.flat);
             }
         }
@@ -1508,25 +1562,28 @@ impl<'a> Canvas<'a> {
     /// The axes of a pair, with their marks and their labels.
     fn ruler(&self, pen: &mut Pen, p: &Pair, r: Rect) {
         const MARK: f64 = 3.0;
+        const SMALL: f64 = 1.5;
         // Along the values, where the axis of the categories is, and the other way round.
         let zero = p.value(p.scale.cut(p.x.crosses), r);
         let start = p.start(r);
-        let mut cross = |axis: &Axis, upright: bool, at: f64, stops: &[f64], outside: f64| {
+        let mut cross = |axis: &Axis, upright: bool, at: f64, stops: [&[f64]; 2], outside: f64| {
             if axis.gone {
                 return;
             }
             let line = if upright { [(at, r.y), (at, r.y + r.h)] } else { [(r.x, at), (r.x + r.w, at)] };
             self.paint(pen, &Shape::line(&line), &Fill::None, &axis.line);
-            let (out, inside) = match axis.marks[0].as_str() {
-                "out" => (MARK, 0.0),
-                "in" => (0.0, MARK),
-                "cross" => (MARK, MARK),
-                _ => return,
-            };
-            for &v in stops {
-                let (a, b) = (at + outside * out, at - outside * inside);
-                let mark = if upright { [(a, v), (b, v)] } else { [(v, a), (v, b)] };
-                self.paint(pen, &Shape::line(&mark), &Fill::None, &axis.line);
+            for (kind, stops, long) in [(&axis.marks[0], stops[0], MARK), (&axis.marks[1], stops[1], SMALL)] {
+                let (out, inside) = match kind.as_str() {
+                    "out" => (long, 0.0),
+                    "in" => (0.0, long),
+                    "cross" => (long, long),
+                    _ => continue,
+                };
+                for &v in stops {
+                    let (a, b) = (at + outside * out, at - outside * inside);
+                    let mark = if upright { [(a, v), (b, v)] } else { [(v, a), (v, b)] };
+                    self.paint(pen, &Shape::line(&mark), &Fill::None, &axis.line);
+                }
             }
         };
         let values: Vec<f64> = p.scale.marks().iter().map(|v| p.value(*v, r)).collect();
@@ -1534,8 +1591,11 @@ impl<'a> Canvas<'a> {
         let away = |upright: bool, far: bool| if upright == far { 1.0 } else { -1.0 };
         let flat = p.flat;
         let stops = p.stops(r);
-        cross(p.y, !flat, start, &values, away(!flat, p.value_side()));
-        cross(p.x, flat, zero, &stops, away(flat, p.category_side()));
+        let small = |scale: &Scale| scale.small().iter().map(|v| if std::ptr::eq(scale, &p.scale) { p.value(*v, r) } else { p.along(*v, r) }).collect::<Vec<_>>();
+        // Between two categories there is one.
+        let halves = if p.scatter() { small(&p.wide) } else { stops.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect() };
+        cross(p.y, !flat, start, [&values, &small(&p.scale)], away(!flat, p.value_side()));
+        cross(p.x, flat, zero, [&stops, &halves], away(flat, p.category_side()));
 
         if p.y.shown() {
             let run = &p.y.run;
@@ -1642,7 +1702,7 @@ impl<'a> Canvas<'a> {
                 line.join.get_or_insert("miter");
                 self.paint(pen, &Shape::rect(bar), &fill, &line);
                 let Some(l) = self.label(s, g, x, i, None, base) else { continue };
-                let along = if p.flat { l.words.width() / 2.0 + l.pad.0 * 0.76 } else { l.words.height() / 2.0 + l.pad.1 };
+                let along = if p.flat { l.words.width() / 2.0 + l.pad.0 + LABEL_GAP } else { l.words.height() / 2.0 + l.pad.1 + LABEL_GAP };
                 let out = if b < a || (b == a && !p.flat) { -1.0 } else { 1.0 };
                 let end = match l.place.as_str() {
                     "ctr" => (a + b) / 2.0,
@@ -1722,8 +1782,9 @@ impl<'a> Canvas<'a> {
                     self.mark(&mut marks, m, at);
                 }
                 let Some(l) = self.label(s, g, x, i, None, base) else { continue };
-                let size = mark.map_or(0.0, |m| m.size / 2.0);
-                let (dx, dy) = (l.words.width() / 2.0 + l.pad.0 * 0.76 + size, l.words.height() / 2.0 + l.pad.1 + size);
+                // Without a marker there is room for the usual one.
+                let size = LABEL_GAP + mark.map_or(5.0, |m| m.size) / 2.0;
+                let (dx, dy) = (l.words.width() / 2.0 + l.pad.0 + size, l.words.height() / 2.0 + l.pad.1 + size);
                 let at = match l.place.as_str() {
                     "t" => (at.0, at.1 - dy),
                     "b" => (at.0, at.1 + dy),
@@ -1758,10 +1819,15 @@ fn even(values: &[Option<f64>], digits: i32) -> Vec<f64> {
 
 /// Whether the chart says its style as PowerPoint does since 2010, from 101 to 148. Its usual look is then another.
 fn of_2010(s: Src) -> bool {
-    let Some(root) = s.doc.root() else { return false };
+    style_of(s).is_some_and(|v| v > 100.0)
+}
+
+/// The number of its style. From 101, those of 2010.
+fn style_of(s: Src) -> Option<f64> {
+    let root = s.doc.root()?;
     let style = |e: Id| s.doc.elements(e).find(|&e| s.doc.local(e) == "style");
     let chosen = s.doc.elements(root).filter(|&e| s.doc.local(e) == "AlternateContent").find_map(|a| style(child(s.doc, a, "Choice")?));
-    chosen.or_else(|| style(root)).and_then(|e| num(s, e, "val")).is_some_and(|v| v > 100.0)
+    chosen.or_else(|| style(root)).and_then(|e| num(s, e, "val"))
 }
 
 fn total(g: &Group, i: usize) -> f64 {

@@ -1,7 +1,7 @@
 import { closeHistory } from "@tiptap/pm/history";
 import { DOMSerializer, type Node as PmNode } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection, type Plugin, type Transaction } from "@tiptap/pm/state";
-import { EditorView, type NodeView } from "@tiptap/pm/view";
+import { DecorationSet, EditorView, type NodeView, type NodeViewConstructor } from "@tiptap/pm/view";
 import type { NodeJson } from "@/model/document";
 import { lockTest } from "../commands/locks";
 import { CORRECTION } from "../plugins/autocorrect";
@@ -32,6 +32,8 @@ const ROUND = new Set(["roundRect", "round2SameRect", "wedgeRoundRectCallout", "
 export interface NestedEditorOptions {
   /** Plugins for the text inside shapes. Must not include history: undo belongs to the document. */
   plugins: () => Plugin[];
+  /** Pictures and drawings, which the schema alone leaves empty. */
+  objects: Record<string, NodeViewConstructor>;
   author: () => string;
 }
 
@@ -93,7 +95,12 @@ export class ShapeView implements NodeView {
 
   private renderStatic(json: NodeJson) {
     const { schema } = this.node.type;
-    this.text!.replaceChildren(DOMSerializer.fromSchema(schema).serializeFragment(this.parse(json).content));
+    const base = DOMSerializer.fromSchema(schema);
+    const nodes = { ...base.nodes };
+    for (const [name, view] of Object.entries(this.options.objects)) {
+      nodes[name] = (node) => view(node, this.view, () => undefined, [], DecorationSet.empty).dom as HTMLElement;
+    }
+    this.text!.replaceChildren(new DOMSerializer(nodes, base.marks).serializeFragment(this.parse(json).content));
   }
 
   /** A real editor is only created for the shape being edited. */
@@ -107,6 +114,7 @@ export class ShapeView implements NodeView {
     this.text!.replaceChildren();
     this.inner = new EditorView(this.text!, {
       state: EditorState.create({ doc: this.parse(textDoc), plugins: this.options.plugins() }),
+      nodeViews: this.options.objects,
       attributes: { class: "dl-textbox-editor" },
       dispatchTransaction: (tr) => this.dispatchInner(tr),
       handleDOMEvents: {

@@ -3,7 +3,7 @@ import {
   chainCommands, joinBackward, joinForward, selectNodeBackward, selectNodeForward,
 } from "@tiptap/pm/commands";
 import { undoInputRule } from "@tiptap/pm/inputrules";
-import { TextSelection, type Command } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection, type Command } from "@tiptap/pm/state";
 import { canSplit } from "@tiptap/pm/transform";
 import { CellSelection, deleteCellSelection, goToNextCell, isInTable } from "@tiptap/pm/tables";
 import { acrossMarkers, clearSelection, controlAt, enterInControl, pastMarkers, stopAtControl } from "./controls";
@@ -11,7 +11,7 @@ import { changeListLevel, removeList } from "./lists";
 import { addRow } from "./tables";
 import {
   CLEARED_PARAGRAPH, activeMarks, currentParagraph, cursorNear, insertInline, leaveObject, resolverOf, selectedParagraphs, setAttrs, withoutContentMarks,
-  deleteText, dropEmptyField,
+  deleteText, dropEmptyField, isSelectedBlock,
 } from "./util";
 import { partsAfter } from "../parts";
 import { marksToRunProps } from "../props";
@@ -30,8 +30,14 @@ export const splitParagraph: Command = (state, dispatch) => {
   const { tr } = state;
   const marks = withoutContentMarks(activeMarks(state));
   if (state.selection instanceof CellSelection) return false;
+  if (isSelectedBlock(state.selection)) {
+    const { from } = state.selection;
+    tr.insert(from, state.schema.nodes.paragraph.create());
+    dispatch?.(tr.setSelection(NodeSelection.create(tr.doc, from + 2)).scrollIntoView());
+    return true;
+  }
   const isUneven = state.selection.$from.depth !== state.selection.$to.depth;
-  clearSelection(leaveObject(tr));
+  clearSelection(leaveObject(tr, "enter"));
   if (isUneven && tr.docChanged && partsAfter(state, tr).settings.trackChanges) {
     // Text and part of a table: the deletion can be tracked, but not together with the new paragraph.
     dispatch?.(tr.scrollIntoView());

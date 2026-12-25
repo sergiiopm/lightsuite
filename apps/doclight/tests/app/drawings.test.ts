@@ -1,0 +1,142 @@
+/** Charts and diagrams that the backend draws: which ones first, how many times, and what is said of what is missing. */
+import type { Page } from "playwright";
+import { afterAll, beforeAll, it, vi } from "vitest";
+import { openApp } from "./driver";
+import { startSession, type Session } from "./session";
+
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
+
+let session: Session;
+beforeAll(async () => {
+  session = await startSession();
+});
+afterAll(() => session.close());
+
+const TEXT = ".scroll:not(.is-hidden) .dl-stage > .ProseMirror";
+const drawn = (page: Page, where = TEXT) => page.locator(`${where} .dl-drawn`).count();
+const batches = async (log: Promise<string[]>) => (await log).filter((line) => line.startsWith("drawObjects")).length;
+
+/** A document of objects, each in a page of its own, whose drawings are a box with the number of the object. */
+async function openObjects(page: Page, objects: { label?: string; about?: string; lacks?: string; font?: string }[], name = "objects.docx") {
+  await page.evaluate(async ({ objects, name }) => {
+    const { parts } = await (await fetch("/src-tauri/fixtures/blank.json")).json();
+    const box = (index: number, about = "") =>
+      `<w:r><w:drawing><wp:inline><wp:extent cx="1905000" cy="952500"/><wp:docPr id="1" name="n${index}"${about}/><c:chart r:id="rId1"/></wp:inline></w:drawing></w:r>`;
+    window.drawnNames = [];
+    window.doclight!.draw ??= ({ xml, name }) => {
+      const index = Number(/name="n(\d+)"/.exec(xml)![1]);
+      window.drawnNames.push(`${index} ${name}`);
+      const { lacks, font } = objects[index];
+      return {
+        html: `<svg width="200" height="100"><text y="20" style="font:400 10px '${font ?? "Calibri"}'">object ${index}</text></svg>${lacks ? `<div data-lacks="${lacks}"></div>` : ""}`,
+        width: 200, height: 100, lacks: lacks ? [lacks] : [], fonts: font ? [font] : [],
+      };
+    };
+    const content = objects.map(({ label = "chart", about }, index) => ({
+      type: "paragraph", attrs: { pageBreakBefore: index > 0 },
+      content: [{ type: "text", text: `Page ${index} ` }, { type: "rawInline", attrs: { xml: box(index, about), label, text: "", links: { rId1: `word/charts/chart${index}.xml` } } }],
+    }));
+    window.doclight!.files.set(name, { body: { type: "doc", content }, parts });
+    window.doclight!.openFiles([name]);
+  }, { objects, name });
+  await page.waitForFunction((title) => document.querySelector(".tab[aria-selected=true] .tab-name")?.textContent === title, name.replace(".docx", ""));
+}
+declare global {
+  interface Window { drawnNames: string[] }
+}
+
+it("draws in batches, first what is near, and each object once", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.evaluate(() => {
+    // The last page is the one on screen, once the document is there.
+    const observe = IntersectionObserver.prototype.observe;
+    IntersectionObserver.prototype.observe = function (host) {
+      const scroller = document.querySelector(".scroll:not(.is-hidden)")!;
+      if (host.classList.contains("dl-raw-inline")) scroller.scrollTop = scroller.scrollHeight;
+      observe.call(this, host);
+    };
+  });
+  await openObjects(page, Array.from({ length: 12 }, () => ({})));
+  await expect.poll(() => drawn(page)).toBe(12);
+  const names = await page.evaluate(() => window.drawnNames);
+  expect(names.map((name) => Number(name.split(" ")[0])).slice(0, 4)).toContain(11);
+  expect(new Set(names.map((name) => name.split(" ")[1])).size).toBe(12);
+  expect(await batches(app.log())).toBe(3);
+
+  // Writing, deleting and undoing draw nothing again.
+  await page.locator(`${TEXT} .dl-drawn`).last().click();
+  await page.keyboard.press("Delete");
+  await expect.poll(() => drawn(page)).toBe(11);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => drawn(page)).toBe(12);
+  await app.text().getByText("Page 11").click();
+  await page.keyboard.type("more");
+  expect(await batches(app.log())).toBe(3);
+  expect(errors).toEqual([]);
+});
+
+it("names before a PDF only what is still not drawn, also a part of a drawing", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  await openObjects(page, [{}, { lacks: "radar" }, { label: "smartArt" }, { label: "group" }]);
+  await expect.poll(() => drawn(page)).toBe(3);
+  expect(await page.locator(`${TEXT} .dl-drawn`).nth(1).evaluate((host) => host.shadowRoot!.querySelector("[data-lacks]")!.textContent)).toBe("Gráfico");
+  await app.command("Exportar a PDF");
+  await app.dialog().getByText("En el PDF no saldrán 1 gráfico y 1 grupo de formas").waitFor();
+});
+
+it("asks nothing when everything is drawn, and waits for what is on its way", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  await page.evaluate(() => {
+    const later = window.requestIdleCallback;
+    // The second batch takes a while.
+    window.requestIdleCallback = (callback, options) => (options?.timeout === 100 ? window.setTimeout(() => callback({} as IdleDeadline), 800) : later(callback, options));
+  });
+  await openObjects(page, Array.from({ length: 6 }, () => ({})));
+  await app.answer("a.pdf");
+  await app.command("Exportar a PDF");
+  await page.locator(".notice", { hasText: "Se ha creado a.pdf" }).waitFor({ timeout: 10_000 });
+  expect(await drawn(page)).toBe(6);
+});
+
+it("says to a screen reader what the object is", async ({ expect }) => {
+  const { page } = await openApp(session);
+  await openObjects(page, [{ about: ' descr="Sales &amp;&#10;costs" title="Not this"' }, { about: ' title="By zone"' }, {}, { label: "group" }]);
+  await expect.poll(() => drawn(page)).toBe(3);
+  for (const name of ["Sales & costs", "By zone", "Gráfico", "Grupo de formas"]) expect(await page.locator(TEXT).getByRole("img", { name, exact: true }).count(), name).toBe(1);
+});
+
+it("says which font of a drawing is missing", async () => {
+  const { page } = await openApp(session);
+  await openObjects(page, [{ font: "Nowhere Sans" }]);
+  await page.locator(".notice", { hasText: "Nowhere Sans" }).waitFor();
+});
+
+it("draws what is pasted in another document, and a failure leaves the box", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  await openObjects(page, [{}]);
+  await expect.poll(() => drawn(page)).toBe(1);
+  const clipboard = (type: string) => page.evaluate(([name, selector]) => {
+    const view = window as unknown as { copied: DataTransfer };
+    if (name === "copy") view.copied = new DataTransfer();
+    document.querySelector(selector)!.dispatchEvent(new ClipboardEvent(name, { clipboardData: view.copied, bubbles: true, cancelable: true }));
+  }, [type, TEXT]);
+  await app.text().click({ position: { x: 200, y: 150 } });
+  await page.keyboard.press("Control+a");
+  await clipboard("copy");
+  await page.keyboard.press("Control+n");
+  await expect.poll(() => drawn(page)).toBe(0);
+  await clipboard("paste");
+  await expect.poll(() => drawn(page)).toBe(1);
+  await app.fail("drawObjects", "unknown");
+  await openObjects(page, [{}], "other.docx");
+  await expect.poll(async () => batches(app.log())).toBe(3);
+  await page.waitForTimeout(200);
+  expect(await page.locator(`${TEXT} .dl-raw-object`).count()).toBe(1);
+});
+
+it("puts a drawing on white paper when the page is dark", async ({ expect }) => {
+  const { page } = await openApp(session, [], { dark: true });
+  await openObjects(page, [{}]);
+  await expect.poll(() => drawn(page)).toBe(1);
+  expect(await page.locator(`${TEXT} .dl-drawn`).evaluate((host) => getComputedStyle(host).backgroundColor)).toBe("rgb(255, 255, 255)");
+});

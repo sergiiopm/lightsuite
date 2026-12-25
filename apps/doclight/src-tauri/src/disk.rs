@@ -96,6 +96,11 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<Stamp> {
     write_with(path, bytes, swap, |from, to| std::fs::rename(from, to))
 }
 
+/// The same for a file that is written a piece at a time, because it can be too big for the memory.
+pub fn write_pieces(path: &Path, fill: impl FnOnce(&mut std::fs::File) -> Result<()>) -> Result<()> {
+    write_filled(path, fill, |temp, copy| std::fs::copy(temp, copy).map(drop), swap, |from, to| std::fs::rename(from, to)).map(drop)
+}
+
 /// The same for a file of Doclight itself. A plain rename loses permissions and streams,
 /// but it is a single step even if the process dies in the middle.
 pub fn write_own(path: &Path, bytes: &[u8]) -> Result<Stamp> {
@@ -110,6 +115,25 @@ fn write_with(
     swap: impl Fn(&Path, &Path, &Path) -> std::io::Result<()>,
     rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<Stamp> {
+    let fill = |file: &mut std::fs::File| file.write_all(bytes).map_err(|e| Error::io(&e, path));
+    let again = |_: &Path, copy: &Path| {
+        std::fs::OpenOptions::new().write(true).create_new(true).open(copy).and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+    };
+    let meta = write_filled(path, fill, again, swap, rename)?;
+    Ok(Stamp::new(&meta, bytes))
+}
+
+/// `again(temp, copy)` writes the content once more, if the temporary file cannot be moved.
+fn write_filled(
+    path: &Path,
+    fill: impl FnOnce(&mut std::fs::File) -> Result<()>,
+    again: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    swap: impl Fn(&Path, &Path, &Path) -> std::io::Result<()>,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<std::fs::Metadata> {
     // Saving through a symbolic link keeps the link.
     let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let existed = match std::fs::metadata(&real) {
@@ -122,17 +146,18 @@ fn write_with(
         std::fs::OpenOptions::new().append(true).open(&real).map_err(|e| Error::io(&e, &real))?;
     }
     let temp = temporary(&real);
-    let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
+    let created = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| Error::io(&e, &real));
+    let written = created.and_then(|mut file| {
+        fill(&mut file)?;
+        file.sync_all().map_err(|e| Error::io(&e, &real))
     });
     if let Err(e) = written {
         let _ = std::fs::remove_file(&temp);
-        return Err(Error::io(&e, &real));
+        return Err(e);
     }
     if let Err(e) = replace(&temp, &real, existed, swap, &rename) {
         return Err(match real.try_exists() {
-            Ok(false) if existed => match keep(&temp, &real, bytes, rename) {
+            Ok(false) if existed => match keep(&temp, &real, again, rename) {
                 Some(copy) => Error::new(Code::CopyKept, copy.display()),
                 None => Error::io(&e, &real),
             },
@@ -147,8 +172,7 @@ fn write_with(
     if existed {
         clean(&real);
     }
-    let meta = std::fs::metadata(&real).map_err(|e| Error::io(&e, &real))?;
-    Ok(Stamp::new(&meta, bytes))
+    std::fs::metadata(&real).map_err(|e| Error::io(&e, &real))
 }
 
 /// `~doclight-<document>-<process>-<number>.tmp`
@@ -238,7 +262,12 @@ fn swap(new: &Path, target: &Path, old: &Path) -> std::io::Result<()> {
 
 /// The target is gone and nothing could take its place. Leaves the new content beside it with a
 /// name that the user can open, and says which.
-fn keep(temp: &Path, target: &Path, bytes: &[u8], rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Option<PathBuf> {
+fn keep(
+    temp: &Path,
+    target: &Path,
+    again: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Option<PathBuf> {
     let stem = target.file_stem().unwrap_or_default().to_string_lossy();
     let extension = target.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
     let names = (1..100).map(|n| target.with_file_name(format!("{stem} (Doclight {n}){extension}")));
@@ -248,11 +277,7 @@ fn keep(temp: &Path, target: &Path, bytes: &[u8], rename: impl Fn(&Path, &Path) 
             return Some(copy);
         }
         // Whoever holds the temporary file does not hold a new one.
-        let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&copy).and_then(|mut file| {
-            file.write_all(bytes)?;
-            file.sync_all()
-        });
-        if written.is_ok() {
+        if again(temp, &copy).is_ok() {
             let _ = std::fs::remove_file(temp);
             return Some(copy);
         }
@@ -434,6 +459,30 @@ pub mod tests {
         (1..100).for_each(|n| _ = dir.file(&format!("a (Doclight {n}).docx"), b"x"));
         let error = write_with(&path, b"newer", half, |_, _| failed(HELD)).unwrap_err();
         assert_eq!((error.code, std::fs::read(&error.detail).unwrap()), (Code::CopyKept, b"newer".to_vec()));
+    }
+
+    #[test]
+    fn a_file_in_pieces_is_whole_or_is_not_there() {
+        let dir = Folder::new();
+        let path = dir.file("a.pdf", b"old");
+        let two = |file: &mut std::fs::File| {
+            file.write_all(b"one ").unwrap();
+            file.write_all(b"two").map_err(Error::unknown)
+        };
+        write_pieces(&path, two).unwrap();
+        write_pieces(&dir.0.join("b.pdf"), two).unwrap();
+        assert_eq!(contents(&dir), [("a.pdf".to_string(), b"one two".to_vec()), ("b.pdf".to_string(), b"one two".to_vec())]);
+        let half = |file: &mut std::fs::File| {
+            file.write_all(b"half").unwrap();
+            Err(Code::Unknown.into())
+        };
+        for name in ["a.pdf", "c.pdf"] {
+            assert_eq!(write_pieces(&dir.0.join(name), half).unwrap_err().code, Code::Unknown);
+        }
+        let reader = lock(&path);
+        assert_eq!(write_pieces(&path, |_| unreachable!()).unwrap_err().code, Code::InUse);
+        drop(reader);
+        assert_eq!((dir.names(), std::fs::read(&path).unwrap()), (vec!["a.pdf".to_string(), "b.pdf".into()], b"one two".to_vec()));
     }
 
     #[test]

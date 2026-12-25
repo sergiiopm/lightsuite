@@ -378,4 +378,13 @@ def clipboard(word: Word, path: str, folder: str) -> list[str]:
     return formats
 
 
-OPERATIONS = {f.__name__: f for f in (whoami, make_base, build, measure, snapshot, examine, resolve, clipboard)}
+def export(word: Word, path: str, pdf: str) -> None:
+    """Only the PDF, as fast as Word can."""
+    doc = word.open(path)
+    try:
+        export_pdf(doc, pdf)
+    finally:
+        doc.Close(0)
+
+
+OPERATIONS = {f.__name__: f for f in (whoami, make_base, build, measure, snapshot, examine, resolve, clipboard, export)}

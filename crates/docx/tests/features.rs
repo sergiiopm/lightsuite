@@ -1613,3 +1613,110 @@ fn unzip_has(name: &str, part: &str) -> bool {
     let path = corpus().into_iter().find(|f| f.file_stem().is_some_and(|n| n.to_string_lossy() == name)).unwrap();
     unzip(&std::fs::read(path).unwrap()).contains_key(part)
 }
+
+/// The `xml` and the `links` of the objects that the model keeps without editing them.
+fn kept(o: &Opened) -> Vec<(String, Value)> {
+    fn look(v: &Value, out: &mut Vec<(String, Value)>) {
+        if let Some(xml) = v.pointer("/attrs/xml").or(v.pointer("/attrs/raw")).and_then(Value::as_str).filter(|x| x.contains("<w:drawing")) {
+            out.push((xml.into(), v.pointer("/attrs/links").cloned().unwrap_or_default()));
+            return;
+        }
+        match v {
+            Value::Object(o) => o.values().for_each(|v| look(v, out)),
+            Value::Array(a) => a.iter().for_each(|v| look(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    look(&serde_json::to_value(&o.1.body).unwrap(), &mut out);
+    out
+}
+
+#[test]
+fn charts_are_drawn_with_their_text() {
+    let o = corpus_file("37");
+    let found = kept(&o);
+    assert_eq!(found.len(), 2);
+    let draw = |prefix: &str| {
+        let session = o.0.objects();
+        found.iter().enumerate().map(|(i, (xml, links))| session.draw(xml, Some(links), &format!("{prefix}{i}")).unwrap()).collect::<Vec<_>>()
+    };
+    let drawn = draw("a");
+    for text in ["Ventas por zona", "Norte", "140", "2025"] {
+        assert!(drawn[0].html.contains(&format!(">{text}</text>")), "{text}");
+    }
+    assert!(drawn.iter().all(|o| o.width > 100.0 && o.height > 100.0 && o.lacks.objects.is_empty()));
+    // The same every time, and nothing in common with the ids of another object.
+    assert_eq!(drawn, draw("a"));
+    let ids = |html: &str| html.split(" id=\"").skip(1).map(|p| p.split('"').next().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(!ids(&drawn[0].html).is_empty());
+    assert!(ids(&drawn[0].html).iter().all(|i| i.starts_with("a0-")));
+}
+
+#[test]
+fn an_object_that_cannot_be_read_is_not_drawn() {
+    let o = corpus_file("37");
+    let session = o.0.objects();
+    let (xml, links) = kept(&o).remove(0);
+    assert!(session.draw(&xml, None, "a").is_none());
+    assert!(session.draw(&xml, Some(&serde_json::json!({})), "a").is_none());
+    assert!(session.draw(&xml[..xml.len() / 2], Some(&links), "a").is_none());
+    assert!(session.draw("", Some(&links), "a").is_none());
+    let lost = xml.replace("cx=\"", "cx=\"-");
+    session.draw(&lost, Some(&links), "a");
+}
+
+/// A group in a canvas with a box of Word text, which says `body` and is filled with `fill`.
+fn canvas_with_text(fill: &str, body: &str, text: &str) -> String {
+    let frame = r#"<a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/><a:chOff x="0" y="0"/><a:chExt cx="1270000" cy="635000"/></a:xfrm>"#;
+    let own = r#"<a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="rect"/>"#;
+    format!(
+        r#"<w:drawing xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"><wp:inline><wp:extent cx="1270000" cy="635000"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"><wpc:wpc><wpg:wgp><wpg:grpSpPr>{frame}</wpg:grpSpPr><wps:wsp><wps:spPr>{own}<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill></wps:spPr><wps:txbx><w:txbxContent>{text}</w:txbxContent></wps:txbx><wps:bodyPr {body}</wps:bodyPr></wps:wsp></wpg:wgp></wpc:wpc></a:graphicData></a:graphic></wp:inline></w:drawing>"#
+    )
+}
+
+#[test]
+fn text_in_a_group_of_a_canvas_is_drawn_as_word_does() {
+    let o = corpus_file("35");
+    let session = o.0.objects();
+    let draw = |fill: &str, body: &str| {
+        let xml = canvas_with_text(fill, body, "<w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:p><w:r><w:rPr><w:color w:val=\"FF0000\"/></w:rPr><w:t>Red</w:t></w:r></w:p>");
+        session.draw(&xml, None, "a").unwrap().html
+    };
+    let color = |html: &str, text: &str| {
+        let before = &html[..html.find(&format!(">{text}</span>")).unwrap()];
+        before.rsplit("color:").next().unwrap().split(';').next().unwrap().to_string()
+    };
+    // Without a color it is black, or white over what is dark.
+    let light = draw("DDDDDD", r#"anchor="b"><a:noAutofit/>"#);
+    let dark = draw("1F3864", r#"anchor="b"><a:noAutofit/>"#);
+    assert_eq!((color(&light, "Plain"), color(&dark, "Plain")), ("#000000".into(), "#ffffff".into()));
+    assert_eq!((color(&light, "Red"), color(&dark, "Red")), ("#ff0000".into(), "#ff0000".into()));
+    // What does not fit begins at the top, and goes no further than the margin unless the shape grows.
+    assert!(light.contains("justify-content:safe flex-end"));
+    assert!(!draw("DDDDDD", r#"anchor="b"><a:spAutoFit/>"#).contains("clip-path:inset(-999px"));
+}
+
+#[test]
+fn fields_in_a_drawing_say_what_they_are() {
+    let o = corpus_file("35");
+    let mark = |kind: &str| format!("<w:r><w:fldChar w:fldCharType=\"{kind}\"/></w:r>");
+    let code = |text: &str| format!("<w:r><w:instrText xml:space=\"preserve\">{text}</w:instrText></w:r>");
+    let run = |text: &str| format!("<w:r><w:rPr><w:b/></w:rPr><w:t>{text}</w:t></w:r>");
+    let (begin, then, end) = (mark("begin"), mark("separate"), mark("end"));
+    let text = [
+        // In several runs, with its instruction in two.
+        format!("{begin}{}{}{then}{}{}{end}", code(" PAGE  \\* "), code("roman "), run("x"), run("ii")),
+        format!("<w:fldSimple w:instr=\" DOCPROPERTY &quot;Client&quot; \">{}</w:fldSimple>", run("Someone")),
+        // Never brought up to date by Word.
+        format!("{begin}{}{end}", code("NUMPAGES")),
+        // One inside the instruction of another is not seen.
+        format!("{begin}{}{begin}{}{then}{}{end}{}{then}{}{end}", code("IF "), code("PAGE"), run("7"), code(" = 1 a b"), run("shown")),
+        format!("{begin}{}{then}{}{end}", code("REF a"), run("other")),
+    ];
+    let text: String = text.iter().map(|p| format!("<w:p>{p}</w:p>")).collect();
+    let html = o.0.objects().draw(&canvas_with_text("DDDDDD", "><a:noAutofit/>", &text), None, "a").unwrap().html;
+    let fields: Vec<(&str, &str)> = html.split(" data-field=\"").skip(1).map(|p| (p.split('"').next().unwrap(), p.split_once('>').unwrap().1.split('<').next().unwrap())).collect();
+    assert_eq!(fields, [("PAGE \\* roman", "xii"), ("DOCPROPERTY &quot;Client&quot;", "Someone"), ("NUMPAGES", "")]);
+    assert!(html.contains(">shown</span>") && html.contains(">other</span>") && !html.contains(">7</span>"));
+}

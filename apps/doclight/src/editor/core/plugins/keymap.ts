@@ -12,7 +12,7 @@ import { setTrackChanges } from "../track/review";
 
 const line = (value: number): Command => setParagraph({ line: { value, rule: "auto" } });
 const insertText = (text: string): Command => (state, dispatch) => {
-  dispatch?.(leaveLocked(clearSelection(leaveObject(state.tr))).insertText(text).scrollIntoView());
+  dispatch?.(leaveLocked(clearSelection(leaveObject(state.tr, "type"))).insertText(text).scrollIntoView());
   return true;
 };
 /** Upper, lower, title: the next one depends on what is there. */

@@ -113,7 +113,7 @@ impl Place {
 }
 
 pub fn is_shape(doc: &Doc, id: Id) -> bool {
-    matches!(doc.local(id), "sp" | "pic" | "cxnSp" | "grpSp" | "graphicFrame" | "contentPart")
+    matches!(doc.local(id), "sp" | "wsp" | "pic" | "cxnSp" | "grpSp" | "graphicFrame" | "contentPart")
 }
 
 pub fn nv(doc: &Doc, id: Id) -> Option<Id> {
@@ -191,6 +191,13 @@ pub fn alternate(doc: &Doc, id: Id, fallback: bool) -> Option<Id> {
     } else {
         pick("Choice").or_else(|| pick("Fallback"))
     }
+}
+
+/// What stands for an `mc:AlternateContent` when the prefixes in `known` can be drawn: the first choice that asks for
+/// no other, or the fallback, or anything.
+pub fn choice(doc: &Doc, id: Id, known: &[&str]) -> Option<Id> {
+    let ours = |c: &Id| doc.is(*c, Ns::Mc, "Choice") && doc.plain(*c, "Requires").is_some_and(|r| r.split_whitespace().all(|p| known.contains(&p)));
+    doc.children(id).find(ours).or_else(|| alternate(doc, id, true))
 }
 
 /// `table`, `chart`, `diagram`, `ole`, `chartex`..., from the graphic data URI.
