@@ -113,6 +113,14 @@ impl WorkbookBackend {
                 sheet.notes = notes(extra, base);
                 let old = found.auto_filters.iter().find(|(i, _)| *i == index).map(|(_, f)| f);
                 sheet.filter = self.filter_change(ws, extra.filter.as_ref(), old);
+                for table in &headers[index] {
+                    let Some(row) = table.row else { continue };
+                    let now = extra.table_filters.iter().find(|f| (f.range.r0, f.range.c0) == (row, table.first_col));
+                    let old = found.table_filters.iter().find(|(_, part, _)| *part == table.part).map(|(_, _, f)| f);
+                    if let Some(change) = self.filter_change(ws, now, old) {
+                        sheet.table_filters.push((table.part.clone(), change));
+                    }
+                }
                 let charts: Vec<&FileChart> = found.charts.iter().filter(|c| c.sheet == index).collect();
                 sheet.charts = chart_changes(extra, &charts, ws.sheet_id);
             }
@@ -151,10 +159,10 @@ impl WorkbookBackend {
 
     fn filter_change(&self, ws: &Worksheet, now: Option<&AutoFilter>, old: Option<&FileFilter>) -> Option<Option<Filter>> {
         let Some(now) = now else { return old.map(|_| None) };
-        let columns: BTreeSet<u32> = now.kept.iter().chain(now.criteria.keys()).copied().collect();
+        let columns: BTreeSet<u32> = now.kept.iter().chain(now.criteria.keys()).chain(&now.no_button).copied().collect();
         if let Some(old) = old {
-            let before: BTreeSet<u32> = old.columns.iter().map(|c| c.0).collect();
-            if old.range == now.range && before == columns && columns.iter().all(|c| now.kept.contains(c)) {
+            let before: BTreeSet<u32> = old.columns.iter().map(|c| c.0).chain(old.no_button.iter().copied()).collect();
+            if old.range == now.range && before == columns && columns.iter().all(|c| now.kept.contains(c) || (now.no_button.contains(c) && !now.criteria.contains_key(c) && !old.columns.iter().any(|o| o.0 == *c))) {
                 return None;
             }
         }
@@ -181,7 +189,7 @@ impl WorkbookBackend {
                 }
             }
         }
-        let mut out = FilterColumn { blank: wanted.contains(""), ..FilterColumn::default() };
+        let mut out = FilterColumn { blank: wanted.contains(""), no_button: filter.no_button.contains(&col), any: filter.criteria.contains_key(&col), ..FilterColumn::default() };
         out.values = filter.criteria.get(&col).into_iter().flatten().filter(|v| !v.is_empty() && !days.contains_key(*v)).cloned().collect();
         out.days = days.into_values().collect::<BTreeSet<_>>().into_iter().collect();
         out
@@ -189,7 +197,7 @@ impl WorkbookBackend {
 
     /// The criteria of the file as the texts Sheetlight filters by.
     pub(crate) fn import_filter(&self, ws: &Worksheet, file: &FileFilter) -> AutoFilter {
-        let mut filter = AutoFilter { range: file.range, criteria: BTreeMap::new(), kept: file.columns.iter().map(|c| c.0).collect() };
+        let mut filter = AutoFilter { range: file.range, criteria: BTreeMap::new(), kept: file.columns.iter().map(|c| c.0).collect(), no_button: file.no_button.iter().copied().collect() };
         for (col, criteria) in &file.columns {
             let Some(criteria) = criteria else { continue };
             let mut texts: BTreeSet<String> = criteria.values.iter().cloned().collect();

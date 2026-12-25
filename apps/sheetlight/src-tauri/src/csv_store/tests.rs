@@ -150,7 +150,7 @@ fn autofilter_hides_rows_and_lists_values() {
     let mut s = store("ciudad,n\nMadrid,1\nSevilla,2\nMadrid,3\n,4\n");
     let range = CellRange { r0: 0, c0: 0, r1: 4, c1: 1 };
     s.apply(&[EngineOp::SetAutoFilter { sheet: 1, range: Some(range) }]).unwrap();
-    let values = s.filter_values(1, 0, 100).unwrap();
+    let values = s.filter_values(1, None, 0, 100).unwrap();
     let names: Vec<_> = values.iter().map(|v| (v.value.as_str(), v.count, v.selected)).collect();
     assert_eq!(names, vec![("Madrid", 2, true), ("Sevilla", 1, true), ("", 1, true)]);
     s.apply(&[EngineOp::FilterColumn { sheet: 1, col: 0, criteria: Some(FilterCriteria { values: vec!["Madrid".into()] }) }]).unwrap();
@@ -158,7 +158,7 @@ fn autofilter_hides_rows_and_lists_values() {
     let hidden: Vec<u32> = info.row_overrides.iter().filter(|o| o.hidden == Some(true)).map(|o| o.index).collect();
     assert_eq!(hidden, vec![2, 4]);
     assert_eq!(info.auto_filter.as_ref().unwrap().filtered_cols, vec![0]);
-    let values = s.filter_values(1, 0, 100).unwrap();
+    let values = s.filter_values(1, None, 0, 100).unwrap();
     assert!(values.iter().find(|v| v.value == "Sevilla").is_some_and(|v| !v.selected));
     // Status bar skips filtered rows.
     let stats = s.selection_stats(1, &[CellRange { r0: 1, c0: 1, r1: 4, c1: 1 }]).unwrap();

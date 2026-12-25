@@ -36,7 +36,7 @@ export interface PointerHost {
   /** Live (uncommitted) resize while dragging. */
   resizeAxis(axis: "row" | "col", index: number, size: number): void;
   unhideLocally(axis: "row" | "col", index: number): void;
-  filterButton(col: number, anchor: DOMRect): void;
+  filterButton(row: number, col: number, anchor: DOMRect): void;
   requestFrame(): void;
 }
 
@@ -138,15 +138,14 @@ export class PointerController {
   }
 
   /** Autofilter dropdown button under (x, y): its column and client rect. */
-  private onFilterButton(x: number, y: number, el: HTMLElement): { col: number; rect: DOMRect } | null {
+  private onFilterButton(x: number, y: number, el: HTMLElement): { row: number; col: number; rect: DOMRect } | null {
     const { geom, viewport } = this.host;
-    const af = geom.autoFilter;
-    if (!af || x < 0 || y < 0) return null;
+    if (!geom.filters.length || x < 0 || y < 0) return null;
     const L = viewport.layout();
     if (x < L.headerW || y < L.headerH) return null;
     const row = rowAtY(geom, L, y);
     const col = colAtX(geom, L, x);
-    if (row !== af.range.r0 || col < af.range.c0 || col > af.range.c1) return null;
+    if (!geom.hasFilterButton(row, col)) return null;
     const p = paneForCell(L, geom, row, col);
     const dpr = L.dpr;
     const lw = Math.max(1, Math.round(dpr * 0.75));
@@ -164,7 +163,7 @@ export class PointerController {
     const bs = b.size / dpr;
     if (x < bx || x > bx + bs || y < by || y > by + bs) return null;
     const r = el.getBoundingClientRect();
-    return { col, rect: new DOMRect(r.left + bx, r.top + by, bs, bs) };
+    return { row, col, rect: new DOMRect(r.left + bx, r.top + by, bs, bs) };
   }
 
   private onDown(e: PointerEvent, el: HTMLElement): void {
@@ -181,7 +180,7 @@ export class PointerController {
 
     const fb = this.onFilterButton(x, y, el);
     if (fb) {
-      this.host.filterButton(fb.col, fb.rect);
+      this.host.filterButton(fb.row, fb.col, fb.rect);
       return;
     }
     const fillSrc = this.onFillHandle(x, y);

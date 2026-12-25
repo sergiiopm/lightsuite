@@ -30,6 +30,7 @@ pub struct FileFilter {
     pub range: CellRange,
     /// By absolute column; `None` for the kinds Sheetlight does not have.
     pub columns: Vec<(u32, Option<FileCriteria>)>,
+    pub no_button: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -58,6 +59,8 @@ pub struct OriginalPackage {
     pub charts: Vec<FileChart>,
     /// By sheet index.
     pub auto_filters: Vec<(usize, FileFilter)>,
+    /// Those of the tables, with the sheet and the part of each one.
+    pub table_filters: Vec<(usize, String, FileFilter)>,
     /// Data-validation ranges by sheet index (for `cell_flag::VALIDATION`).
     pub data_validations: Vec<(usize, Vec<CellRange>)>,
     pub bytes: Arc<Vec<u8>>,

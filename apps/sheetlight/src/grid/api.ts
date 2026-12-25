@@ -23,8 +23,8 @@ export interface GridProps {
   /** Keys the grid does not handle (shortcuts) bubble here. */
   readonly onUnhandledKey?: (event: KeyboardEvent) => void;
   readonly onContextMenu?: (event: GridContextMenuEvent) => void;
-  /** Click on an autofilter dropdown button in a header cell. */
-  readonly onFilterButton?: (col: number, anchor: DOMRect) => void;
+  /** Click on a filter dropdown button in a header cell. */
+  readonly onFilterButton?: (row: number, col: number, anchor: DOMRect) => void;
   readonly onViewportChange?: (view: GridViewport) => void;
   readonly readOnly?: boolean;
 }

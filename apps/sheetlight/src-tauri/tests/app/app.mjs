@@ -170,6 +170,37 @@ const tests = {
     assert.deepEqual([await app.read("C5"), await app.read("C6"), await app.read("C7")], ["", before[1], ""]);
   },
 
+  async "a table is filtered by its buttons, and saved so"({ start, file }) {
+    await cp(path.join(workbooks, "06-tables.xlsx"), file("tabla.xlsx"));
+    const app = await start(file("tabla.xlsx"));
+    await app.opened("tabla.xlsx");
+    // The one of "Región", with the keyboard as in Excel.
+    await app.go("B1");
+    await app.keys.press("Alt+ArrowDown");
+    const search = app.page.locator(".filter-menu .ui-input");
+    await search.waitFor();
+    await app.page.locator(".filter-value").first().waitFor();
+    await search.fill("Norte");
+    await app.keys.press("Enter");
+    await until(app.dirty, "not filtered");
+    // Rows 3 and 4 are hidden.
+    const before = [await app.read("D3"), await app.read("D4")];
+    await app.go("D2:D5");
+    await app.keys.press("Delete");
+    await pause(300);
+    assert.deepEqual([await app.read("D2"), await app.read("D3"), await app.read("D4"), await app.read("D5")], ["", ...before, ""]);
+    await app.save();
+    await app.close();
+    await app.ended();
+    const again = await start(file("tabla.xlsx"));
+    await again.opened("tabla.xlsx");
+    await again.go("B1");
+    await again.keys.press("Alt+ArrowDown");
+    const checked = again.page.locator(".filter-value:has(:checked), .filter-value:has([aria-checked=true])");
+    await until(async () => (await checked.count()) === 1, "the filter did not come back");
+    assert.match(await checked.first().textContent(), /Norte/);
+  },
+
   async "H4 what Excel copies keeps its values, and goes back to it with them"({ start, file }) {
     const app = await start();
     const example = (name) => readFile(path.join(tauri, "tests/clipboard", name), "utf8");

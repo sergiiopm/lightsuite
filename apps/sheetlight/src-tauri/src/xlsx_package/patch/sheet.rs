@@ -31,6 +31,9 @@ pub struct Filter {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FilterColumn {
+    pub no_button: bool,
+    /// Whether it has a criterion.
+    pub any: bool,
     pub values: Vec<String>,
     pub blank: bool,
     /// Days, as `(year, month, day)`: Excel does not find dates by their text.
@@ -186,7 +189,12 @@ pub fn filter_xml(old: Option<&str>, filter: &Filter, prefix: &str) -> String {
                 let blank = if column.blank { " blank=\"1\"" } else { "" };
                 let values: String = column.values.iter().map(|v| format!("<{prefix}filter val=\"{}\"/>", xml::escape(v))).collect();
                 let days: String = column.days.iter().map(|(y, m, d)| format!("<{prefix}dateGroupItem year=\"{y}\" month=\"{m}\" day=\"{d}\" dateTimeGrouping=\"day\"/>")).collect();
-                inner.push_str(&format!("<{prefix}filterColumn colId=\"{id}\"><{prefix}filters{blank}>{values}{days}</{prefix}filters></{prefix}filterColumn>"));
+                let button = if column.no_button { " hiddenButton=\"1\"" } else { "" };
+                if column.any {
+                    inner.push_str(&format!("<{prefix}filterColumn colId=\"{id}\"{button}><{prefix}filters{blank}>{values}{days}</{prefix}filters></{prefix}filterColumn>"));
+                } else {
+                    inner.push_str(&format!("<{prefix}filterColumn colId=\"{id}\"{button}/>"));
+                }
             }
         }
     }
@@ -555,7 +563,7 @@ mod tests {
         let old = r#"<autoFilter ref="B1:D9" xr:uid="{1}"><filterColumn colId="0"><top10 val="3"/></filterColumn><filterColumn colId="1"><filters><filter val="a"/></filters></filterColumn></autoFilter>"#;
         let filter = Filter {
             range: CellRange { r0: 0, c0: 1, r1: 9, c1: 3 },
-            columns: vec![(1, None), (3, Some(FilterColumn { values: vec!["x & y".into()], blank: true, days: vec![(2026, 1, 2)] }))],
+            columns: vec![(1, None), (3, Some(FilterColumn { any: true, no_button: false, values: vec!["x & y".into()], blank: true, days: vec![(2026, 1, 2)] }))],
         };
         assert_eq!(
             filter_xml(Some(old), &filter, ""),

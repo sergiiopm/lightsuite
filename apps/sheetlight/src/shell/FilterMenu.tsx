@@ -5,6 +5,7 @@ import type { FilterValue } from "@/engine/contract";
 import { colName } from "@/engine/types";
 import { filterColumn, sortFilterColumn } from "@/hooks/actions/data-actions";
 import type { FilterMenuState } from "@/hooks/app-controller";
+import { filterAt } from "@/lib/filters";
 import { useStore } from "@/hooks/store";
 import { Button, Checkbox, MenuItem, MenuSeparator, Popover } from "@/ui";
 import { useController } from "./context";
@@ -29,7 +30,7 @@ export function FilterMenu() {
   return (
     <Popover open={state !== null} onClose={close} anchor={{ x, y: y + height + 4 }} role="dialog" autoFocus
       label={shown ? t("shell.filterMenu", { name: colName(shown.col) }) : undefined} className="filter-menu">
-      {shown && <Values key={`${shown.sessionId}:${shown.sheet}:${shown.col}`} state={shown} onClose={close} />}
+      {shown && <Values key={`${shown.sessionId}:${shown.sheet}:${shown.row}:${shown.col}`} state={shown} onClose={close} />}
     </Popover>
   );
 }
@@ -41,18 +42,18 @@ function Values({ state, onClose }: { state: FilterMenuState; onClose(): void })
   const [query, setQuery] = useState("");
   const [top, setTop] = useState(0);
   const session = controller.manager.byId(state.sessionId);
-  const filtered = useStore(controller.sheetInfo)?.autoFilter?.filteredCols.includes(state.col) ?? false;
+  const filtered = filterAt(useStore(controller.sheetInfo), state.row, state.col)?.filteredCols.includes(state.col) ?? false;
 
   useEffect(() => {
     if (!session) return;
     let gone = false;
-    controller.engine.getFilterValues(session.doc, state.sheet, state.col, LIMIT).catch(() => []).then((list) => {
+    controller.engine.getFilterValues(session.doc, state.sheet, state.row, state.col, LIMIT).catch(() => []).then((list) => {
       if (gone) return;
       setValues(list);
       setChecked(new Set(list.filter((item) => item.selected).map((item) => item.value)));
     });
     return () => { gone = true; };
-  }, [controller, session, state.sheet, state.col]);
+  }, [controller, session, state.sheet, state.row, state.col]);
 
   const wanted = fold(query.trim());
   const shown = useMemo(() => (values ?? []).filter((item) => !wanted || fold(item.value).includes(wanted)), [values, wanted]);
@@ -70,12 +71,12 @@ function Values({ state, onClose }: { state: FilterMenuState; onClose(): void })
   });
   const accept = () => {
     if (!keep.length) return;
-    void filterColumn(controller, state.col, all && !wanted ? null : keep.map((item) => item.value));
+    void filterColumn(controller, state.row, state.col, all && !wanted ? null : keep.map((item) => item.value));
     onClose();
   };
   const sort = (ascending: boolean) => {
     onClose();
-    void sortFilterColumn(controller, state.col, ascending);
+    void sortFilterColumn(controller, state.row, state.col, ascending);
   };
   // Only the rows in sight: a column can have thousands of values.
   const first = Math.max(0, Math.floor(top / ROW) - 4);
@@ -84,7 +85,7 @@ function Values({ state, onClose }: { state: FilterMenuState; onClose(): void })
     <>
       <MenuItem icon="sortAsc" onSelect={() => sort(true)}>{t("cmd.data.sortAsc")}</MenuItem>
       <MenuItem icon="sortDesc" onSelect={() => sort(false)}>{t("cmd.data.sortDesc")}</MenuItem>
-      <MenuItem icon="filterOff" disabled={!filtered} onSelect={() => { onClose(); void filterColumn(controller, state.col, null); }}>
+      <MenuItem icon="filterOff" disabled={!filtered} onSelect={() => { onClose(); void filterColumn(controller, state.row, state.col, null); }}>
         {t("shell.clearColumnFilter", { name: colName(state.col) })}
       </MenuItem>
       <MenuSeparator />

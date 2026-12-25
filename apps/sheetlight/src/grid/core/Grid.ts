@@ -1,5 +1,6 @@
 import type { BlockKey, EngineOp, SheetInfo } from "@/engine/contract";
 import { rangeName, type CellAddress, type CellRange, type SheetId } from "@/engine/types";
+import { hasButton } from "@/lib/filters";
 import { singleCellSelection, type SelectionState, type SelectionStore } from "@/model/selection";
 import type { EditRequest, GridContextMenuEvent, GridHandle, GridProps, GridViewport, RefHighlight, ReferencePicker } from "../api";
 import { A11yLayer } from "../a11y/A11yLayer";
@@ -371,8 +372,8 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
     this.props.onContextMenu?.(e);
   }
 
-  filterButton(col: number, anchor: DOMRect): void {
-    this.props.onFilterButton?.(col, anchor);
+  filterButton(row: number, col: number, anchor: DOMRect): void {
+    this.props.onFilterButton?.(row, col, anchor);
   }
 
   resizeAxis(axis: "row" | "col", index: number, size: number): void {
@@ -560,7 +561,6 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
     const theme = this.themeValue;
     const unit = new StyleResolver(theme, (id) => data.style(id));
     unit.setScale(1);
-    const af = this.geom.autoFilter;
     const out: number[] = [];
     for (const col of cols) {
       const samples = await data.columnSamples(col, 64);
@@ -570,7 +570,7 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
       }
       let max = 0;
       for (const s of samples) max = Math.max(max, this.measurer.measure(unit.get(s.styleId).font, s.text));
-      const button = af && col >= af.range.c0 && col <= af.range.c1 ? 18 : 0;
+      const button = this.geom.filters.some((f) => hasButton(f, col)) ? 18 : 0;
       out.push(Math.ceil(max + 2 * theme.cellPaddingX + 3 + button));
     }
     return out;

@@ -66,9 +66,9 @@ export function WorkbookView({ session }: { session: WorkbookSession }) {
           onEditRequest={editor.start}
           onUnhandledKey={(event) => { controller.handleKey(event, "grid"); }}
           onContextMenu={(event) => controller.openContextMenu(event)}
-          onFilterButton={(col, { left: x, top: y, width, height }) => {
+          onFilterButton={(row, col, { left: x, top: y, width, height }) => {
             // It comes on pressing. Open before the release, the browser would take that release for a click outside.
-            window.addEventListener("pointerup", () => setTimeout(() => openFilterMenu(controller, col, { x, y, width, height })), { once: true });
+            window.addEventListener("pointerup", () => setTimeout(() => openFilterMenu(controller, row, col, { x, y, width, height })), { once: true });
           }}
           onViewportChange={(view) => session.setViewport(view)}
         />

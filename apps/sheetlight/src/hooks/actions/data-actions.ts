@@ -1,6 +1,7 @@
 import { t } from "@/app/i18n";
 import type { ApplyResult, EngineOp, SheetInfo, SortKey } from "@/engine/contract";
-import { colName, rangeContains, type CellRange } from "@/engine/types";
+import { colName, rangeContains, type CellRange, type SheetId } from "@/engine/types";
+import { filterAt, filtersOf, tableAt } from "@/lib/filters";
 import type { AppController, MenuAnchor } from "@/hooks/app-controller";
 import {
   activeRangeOf,
@@ -135,6 +136,12 @@ export async function toggleAutoFilter(c: AppController): Promise<void> {
   const s = c.selection;
   if (!s) return;
   const info = await sheetInfo(c);
+  const { row, col } = s.active;
+  const table = tableAt(info, row, col);
+  if (table) {
+    await c.apply([{ type: "setTableFilter", sheet: s.sheet, row, col, on: !table.filter }]);
+    return;
+  }
   if (info?.autoFilter) {
     await c.apply([{ type: "setAutoFilter", sheet: s.sheet, range: null }]);
     return;
@@ -150,28 +157,34 @@ export async function toggleAutoFilter(c: AppController): Promise<void> {
 export async function clearAllFilters(c: AppController): Promise<void> {
   const s = c.selection;
   const info = await sheetInfo(c);
-  if (!s || !info?.autoFilter) return;
-  const ops: EngineOp[] = info.autoFilter.filteredCols.map((col) => ({ type: "filterColumn", sheet: s.sheet, col, criteria: null }));
+  if (!s || !info) return;
+  const ops = filtersOf(info).flatMap((f) => f.filteredCols.map((col) => filterOp(info, s.sheet, f.range.r0, col, null)));
   if (ops.length > 0) await c.apply(ops);
 }
 
-export function filterColumn(c: AppController, col: number, values: ReadonlyArray<string> | null): Promise<ApplyResult | null> {
+/** `row` is that of the header, which says whether the filter is the one of the sheet or of a table. */
+function filterOp(info: SheetInfo, sheet: SheetId, row: number, col: number, values: ReadonlyArray<string> | null): EngineOp {
+  const criteria = values ? { values } : null;
+  return filterAt(info, row, col) === info.autoFilter ? { type: "filterColumn", sheet, col, criteria } : { type: "filterTable", sheet, row, col, criteria };
+}
+
+export async function filterColumn(c: AppController, row: number, col: number, values: ReadonlyArray<string> | null): Promise<ApplyResult | null> {
   const s = c.selection;
-  if (!s) return Promise.resolve(null);
-  return c.apply([{ type: "filterColumn", sheet: s.sheet, col, criteria: values ? { values } : null }]);
+  const info = await sheetInfo(c);
+  return s && info ? c.apply([filterOp(info, s.sheet, row, col, values)]) : null;
 }
 
 /** `GridProps.onFilterButton`. */
-export function openFilterMenu(c: AppController, col: number, anchor: MenuAnchor): void {
+export function openFilterMenu(c: AppController, row: number, col: number, anchor: MenuAnchor): void {
   const session = c.session;
   if (!session) return;
-  c.filterMenu.set({ sessionId: session.id, sheet: session.activeSheet, col, anchor });
+  c.filterMenu.set({ sessionId: session.id, sheet: session.activeSheet, row, col, anchor });
 }
 
-/** Sorts the autofilter range by one column (buttons in the filter menu). */
-export async function sortFilterColumn(c: AppController, col: number, ascending: boolean): Promise<void> {
+/** Sorts the range of the filter by one column (buttons in the filter menu). */
+export async function sortFilterColumn(c: AppController, row: number, col: number, ascending: boolean): Promise<void> {
   const info = await sheetInfo(c);
-  const range = info?.autoFilter?.range;
+  const range = filterAt(info, row, col)?.range;
   if (!range) return;
   await sortRange(c, range, [{ col, ascending }], true);
 }

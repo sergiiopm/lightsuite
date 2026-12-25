@@ -551,8 +551,8 @@ impl EngineState {
         self.doc(doc)?.backend.get().find(query)
     }
 
-    pub fn filter_values(&self, doc: DocumentId, sheet: SheetId, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
-        self.doc(doc)?.backend.get().filter_values(sheet, col, limit)
+    pub fn filter_values(&self, doc: DocumentId, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
+        self.doc(doc)?.backend.get().filter_values(sheet, row, col, limit)
     }
 
     pub fn charts(&self, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<ChartSpec>> {
@@ -895,8 +895,8 @@ mod tests {
         fn find(&self, query: &FindQuery) -> EngineResult<Vec<FindMatch>> {
             self.0.find(query)
         }
-        fn filter_values(&self, sheet: SheetId, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
-            self.0.filter_values(sheet, col, limit)
+        fn filter_values(&self, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
+            self.0.filter_values(sheet, row, col, limit)
         }
         fn supports(&self, op: &EngineOp) -> bool {
             matches!(op, EngineOp::SetCells { cells, .. } if cells.iter().all(|c| !c.input.starts_with('=')))

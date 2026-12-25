@@ -2,7 +2,7 @@
 //! keeps the range and per-column criteria in `SheetExtra` and implements the
 //! filtering itself by hiding rows (an IronCalc mutation, so undo works).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use super::display::RawValue;
 use super::history::Batch;
@@ -76,8 +76,8 @@ impl WorkbookBackend {
         let sheet_index = self.sheet_index(sheet)?;
         // Removing (or replacing) a filter shows the rows it hid.
         if let Some(old) = self.extra(sheet).and_then(|e| e.filter.clone()) {
-            if !old.criteria.is_empty() || !old.kept.is_empty() {
-                self.set_filter_rows_visible(b, sheet_index, &old)?;
+            if old.active() {
+                self.apply_filter(b, sheet, &old, &AutoFilter::new(old.range))?;
                 b.data(sheet);
             }
         }
@@ -91,7 +91,7 @@ impl WorkbookBackend {
                         region.r1 += 1;
                     }
                 }
-                Some(AutoFilter { range: region, criteria: BTreeMap::new(), kept: BTreeSet::new() })
+                Some(AutoFilter::new(region))
             }
         };
         if let Some(f) = &filter {
@@ -117,41 +117,84 @@ impl WorkbookBackend {
             filter.range.r1 += 1;
         }
         let old = filter.clone();
-        filter.kept.remove(&col);
-        match criteria {
-            Some(c) => {
-                filter.criteria.insert(col, c.values.clone());
-            }
-            None => {
-                filter.criteria.remove(&col);
-            }
-        }
-        self.apply_filter(b, sheet_index, &old, &filter)?;
+        set_criteria(&mut filter, col, criteria);
+        self.apply_filter(b, sheet, &old, &filter)?;
         self.extra_mut(sheet).filter = Some(filter);
         b.data(sheet);
         b.scope.info.insert(sheet);
         Ok(())
     }
 
-    /// The rows that a filter hides now.
-    pub(crate) fn filtered(&self, sheet: SheetId) -> Option<Filtered> {
-        let filter = self.extra(sheet)?.filter.as_ref().filter(|f| !f.criteria.is_empty() || !f.kept.is_empty())?;
-        let list = (filter.range.r0, filter.range.r1);
-        let hidden = hidden_rows(self.worksheet(sheet).ok()?).into_iter().map(|r| (r - 1) as u32).filter(|r| (list.0..=list.1).contains(r));
-        Filtered::new(vec![list], hidden.collect())
+    /// Filters by a column of the table that has its header in `row`.
+    pub(crate) fn op_filter_table(&mut self, b: &mut Batch, sheet: SheetId, row: u32, col: u32, criteria: Option<&FilterCriteria>) -> EngineResult<()> {
+        let at = self.extra(sheet).and_then(|e| e.table_filters.iter().position(|f| f.has_button(row, col)));
+        let Some(at) = at else { return Err(invalid("La tabla no tiene filtro.")) };
+        let old = self.extra_mut(sheet).table_filters.remove(at);
+        let mut filter = old.clone();
+        set_criteria(&mut filter, col, criteria);
+        let done = self.apply_filter(b, sheet, &old, &filter);
+        self.extra_mut(sheet).table_filters.insert(at, if done.is_ok() { filter } else { old });
+        b.data(sheet);
+        b.scope.info.insert(sheet);
+        done
     }
 
-    fn set_filter_rows_visible(&mut self, b: &mut Batch, sheet_index: u32, filter: &AutoFilter) -> EngineResult<()> {
-        if filter.range.r1 <= filter.range.r0 {
-            return Ok(());
+    /// Puts or removes the filter buttons of the table that a cell is in.
+    pub(crate) fn op_set_table_filter(&mut self, b: &mut Batch, sheet: SheetId, row: u32, col: u32, on: bool) -> EngineResult<()> {
+        let range = self.table_lists(sheet).into_iter().find(|r| (r.c0..=r.c1).contains(&col) && (r.r0..=r.r1).contains(&row));
+        let Some(range) = range else { return Err(invalid("La celda no está en una tabla con encabezados.")) };
+        let at = self.extra(sheet).and_then(|e| e.table_filters.iter().position(|f| (f.range.r0, f.range.c0) == (range.r0, range.c0)));
+        match (at, on) {
+            (None, true) => {
+                let data = self.data_of_table(sheet, range);
+                self.extra_mut(sheet).table_filters.push(AutoFilter::new(data));
+            }
+            (Some(at), false) => {
+                let old = self.extra_mut(sheet).table_filters.remove(at);
+                if old.active() {
+                    self.apply_filter(b, sheet, &old, &AutoFilter::new(old.range))?;
+                    b.data(sheet);
+                }
+            }
+            _ => {}
         }
-        let (s, e) = (ic_row(filter.range.r0 + 1), ic_row(filter.range.r1));
-        self.ic(b, |um| um.set_rows_hidden(sheet_index, s, e, false))
+        b.scope.info.insert(sheet);
+        Ok(())
+    }
+
+    /// The tables with a header, whole. Those of a copied sheet are known by their filter only.
+    pub(crate) fn table_lists(&self, sheet: SheetId) -> Vec<CellRange> {
+        let mut out: Vec<CellRange> = self.meta.tables.iter().filter(|t| t.sheet == sheet && t.header).map(|t| t.range).collect();
+        for filter in self.extra(sheet).into_iter().flat_map(|e| &e.table_filters) {
+            if !out.iter().any(|r| (r.r0, r.c0) == (filter.range.r0, filter.range.c0)) {
+                out.push(filter.range);
+            }
+        }
+        out
+    }
+
+    /// From the header to the last row of data.
+    fn data_of_table(&self, sheet: SheetId, range: CellRange) -> CellRange {
+        let totals = self.meta.tables.iter().any(|t| t.sheet == sheet && t.range == range && t.totals);
+        CellRange { r1: range.r1 - u32::from(totals), ..range }
+    }
+
+    /// The rows that the filters hide now.
+    pub(crate) fn filtered(&self, sheet: SheetId) -> Option<Filtered> {
+        let lists: Vec<(u32, u32)> = self.extra(sheet)?.filters().filter(|f| f.active()).map(|f| (f.range.r0, f.range.r1)).collect();
+        if lists.is_empty() {
+            return None;
+        }
+        let hidden = hidden_rows(self.worksheet(sheet).ok()?).into_iter().map(|r| (r - 1) as u32);
+        let hidden = hidden.filter(|r| lists.iter().any(|(r0, r1)| (r0..=r1).contains(&r))).collect();
+        Filtered::new(lists, hidden)
     }
 
     /// Hides the data rows that fail any criterion and shows the rest, except those a criterion
-    /// of a kind Sheetlight does not have was hiding.
-    fn apply_filter(&mut self, b: &mut Batch, sheet_index: u32, old: &AutoFilter, filter: &AutoFilter) -> EngineResult<()> {
+    /// of a kind Sheetlight does not have was hiding. Of two lists side by side, the
+    /// last one filtered decides, as in Excel.
+    fn apply_filter(&mut self, b: &mut Batch, sheet: SheetId, old: &AutoFilter, filter: &AutoFilter) -> EngineResult<()> {
+        let sheet_index = self.sheet_index(sheet)?;
         if filter.range.r1 <= filter.range.r0 {
             return Ok(());
         }
@@ -160,7 +203,7 @@ impl WorkbookBackend {
         {
             let ws = &self.model().workbook.worksheets[sheet_index as usize];
             let currently_hidden = hidden_rows(ws);
-            let unknown = filter.kept.iter().any(|c| !filter.criteria.contains_key(c));
+            let unknown = filter.unknown();
             for row in filter.range.r0 + 1..=filter.range.r1 {
                 let hidden_now = currently_hidden.contains(&ic_row(row));
                 let by_others = unknown && hidden_now && self.row_passes(ws, row, old, None);
@@ -192,9 +235,14 @@ impl WorkbookBackend {
         })
     }
 
-    pub(crate) fn filter_values_impl(&self, sheet: SheetId, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
+    pub(crate) fn filter_values_impl(&self, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>> {
         let ws = self.worksheet(sheet)?;
-        let Some(filter) = self.extra(sheet).and_then(|e| e.filter.as_ref()) else {
+        // Without a row, the filter of the sheet.
+        let filter = self.extra(sheet).and_then(|e| match row {
+            Some(row) => e.filters().find(|f| f.has_button(row, col)),
+            None => e.filter.as_ref(),
+        });
+        let Some(filter) = filter else {
             return Ok(Vec::new());
         };
         if col < filter.range.c0 || col > filter.range.c1 {
@@ -221,6 +269,14 @@ impl WorkbookBackend {
         out.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(out.into_iter().take(limit as usize).map(|(_, v)| v).collect())
     }
+}
+
+fn set_criteria(filter: &mut AutoFilter, col: u32, criteria: Option<&FilterCriteria>) {
+    filter.kept.remove(&col);
+    match criteria {
+        Some(c) => filter.criteria.insert(col, c.values.clone()),
+        None => filter.criteria.remove(&col),
+    };
 }
 
 /// Excel ascending order: numbers, text (case-insensitive), booleans, errors, blanks.

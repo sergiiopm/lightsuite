@@ -130,8 +130,8 @@ export class TauriEngine implements WorkbookEngine {
     return call("engine_find", { doc, query });
   }
 
-  getFilterValues(doc: DocumentId, sheet: SheetId, col: number, limit: number): Promise<FilterValue[]> {
-    return call("engine_get_filter_values", { doc, sheet, col, limit });
+  getFilterValues(doc: DocumentId, sheet: SheetId, row: number, col: number, limit: number): Promise<FilterValue[]> {
+    return call("engine_get_filter_values", { doc, sheet, row, col, limit });
   }
 
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]> {

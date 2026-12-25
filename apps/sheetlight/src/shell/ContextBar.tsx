@@ -10,6 +10,7 @@ import * as fmt from "@/hooks/actions/format-actions";
 import { BORDER_PRESETS } from "@/hooks/app-commands";
 import { useStore } from "@/hooks/store";
 import { useSettings } from "@/hooks/use-settings";
+import { filtersOf } from "@/lib/filters";
 import { NUMBER_FORMAT_PRESETS } from "@/lib/number-formats";
 import type { CommandText } from "@/locales/commands";
 import { Icon, IconButton, Menu, MenuItem, MenuLabel, MenuSeparator, NumberField, fromKeyboard, type MenuProps } from "@/ui";
@@ -362,9 +363,9 @@ export function ContextBar() {
     return () => watch.disconnect();
   }, []);
   const chart = useStore(controller.charts.selected) !== null;
-  const filter = useStore(controller.sheetInfo)?.autoFilter?.range;
+  const info = useStore(controller.sheetInfo);
   const cell = useStore(controller.activeCell);
-  const table = Boolean(filter && cell && rangeContains(filter, cell.row, cell.col));
+  const table = Boolean(cell && filtersOf(info).some((filter) => rangeContains(filter.range, cell.row, cell.col)));
   const search = useCommand("view.palette");
   const say = (text: string) => (room >= 1130 ? text : undefined);
 

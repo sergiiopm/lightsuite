@@ -126,6 +126,13 @@ pub fn scan(package: &Package) -> OriginalPackage {
                 counts.add(FidelityFeature::PivotTables, OnSave::Preserved, 1);
             } else if t.ends_with("/table") {
                 counts.add(FidelityFeature::Tables, OnSave::Preserved, 1);
+                let Some(text) = package.text(&target) else { continue };
+                let elems = xml::elements(&text);
+                let Some(root) = xml::root(&elems).filter(|r| r.attr("headerRowCount").as_deref() != Some("0")) else { continue };
+                let filter = xml::children(&elems, &root).find(|e| e.local() == "autoFilter").and_then(|e| filter(&elems, e));
+                if let Some(filter) = filter {
+                    out.table_filters.push((index, target, filter));
+                }
             } else if t.ends_with("/comments") {
                 let n = package.text(&target).map(|c| xml::elements(&c).iter().filter(|e| e.local() == "comment").count()).unwrap_or(0);
                 counts.add(FidelityFeature::Comments, OnSave::Editable, n as u32);
@@ -163,9 +170,16 @@ pub fn scan(package: &Package) -> OriginalPackage {
 
 fn filter(elems: &[xml::Elem<'_>], root: &xml::Elem<'_>) -> Option<FileFilter> {
     let range = a1::parse_range(&root.attr("ref")?)?;
-    let mut columns = Vec::new();
+    let (mut columns, mut no_button) = (Vec::new(), Vec::new());
     for column in xml::children(elems, root).filter(|e| e.local() == "filterColumn") {
         let Some(id) = column.attr("colId").and_then(|v| v.parse::<u32>().ok()) else { continue };
+        let on = |name: &str| matches!(column.attr(name).as_deref(), Some("1" | "true"));
+        if on("hiddenButton") || matches!(column.attr("showButton").as_deref(), Some("0" | "false")) {
+            no_button.push(range.c0 + id);
+        }
+        if xml::children(elems, column).next().is_none() {
+            continue;
+        }
         let list = xml::children(elems, column).find(|e| e.local() == "filters");
         let criteria = list.map(|list| {
             let number = |e: &xml::Elem<'_>, name: &str| e.attr(name).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
@@ -177,7 +191,7 @@ fn filter(elems: &[xml::Elem<'_>], root: &xml::Elem<'_>) -> Option<FileFilter> {
         });
         columns.push((range.c0 + id, criteria));
     }
-    Some(FileFilter { range, columns })
+    Some(FileFilter { range, columns, no_button })
 }
 
 /// Workbook-level features: macros, external links, pivot caches, slicers,

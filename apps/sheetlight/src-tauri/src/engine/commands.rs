@@ -163,10 +163,11 @@ pub async fn engine_get_filter_values(
     engine: State<'_, Engine>,
     doc: DocumentId,
     sheet: SheetId,
+    row: Option<u32>,
     col: u32,
     limit: u32,
 ) -> EngineResult<Vec<FilterValue>> {
-    engine.call(move |s| s.filter_values(doc, sheet, col, limit)).await
+    engine.call(move |s| s.filter_values(doc, sheet, row, col, limit)).await
 }
 
 #[tauri::command]

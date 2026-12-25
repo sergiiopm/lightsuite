@@ -103,6 +103,8 @@ export interface AutoFilterInfo {
   readonly range: CellRange;
   /** Columns (absolute indices) that currently have a filter applied. */
   readonly filteredCols: ReadonlyArray<number>;
+  /** Columns whose button the file hides. */
+  readonly noButton?: ReadonlyArray<number>;
 }
 
 export interface SheetMeta {
@@ -129,6 +131,10 @@ export interface SheetInfo {
   readonly frozenCols: number;
   readonly showGridLines: boolean;
   readonly autoFilter: AutoFilterInfo | null;
+  /** Those of the tables of the workbook, from the header to the last row of data. */
+  readonly tableFilters?: ReadonlyArray<AutoFilterInfo>;
+  /** Tables with a header, with their totals. */
+  readonly tables?: ReadonlyArray<CellRange>;
   /** Increases on every change to anything in this struct. */
   readonly version: number;
 }
@@ -533,6 +539,10 @@ export type EngineOp =
   // filter
   | { readonly type: "setAutoFilter"; readonly sheet: SheetId; readonly range: CellRange | null }
   | { readonly type: "filterColumn"; readonly sheet: SheetId; readonly col: number; readonly criteria: FilterCriteria | null }
+  /** The buttons of the table that the cell is in. */
+  | { readonly type: "setTableFilter"; readonly sheet: SheetId; readonly row: number; readonly col: number; readonly on: boolean }
+  /** `row` is that of the header of the table. */
+  | { readonly type: "filterTable"; readonly sheet: SheetId; readonly row: number; readonly col: number; readonly criteria: FilterCriteria | null }
   // charts
   | { readonly type: "addChart"; readonly chart: Omit<ChartSpec, "id" | "fromFile"> }
   | { readonly type: "updateChart"; readonly chart: Omit<ChartSpec, "fromFile"> }
@@ -673,7 +683,8 @@ export interface WorkbookEngine {
   getRangeValues(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<RangeValues>;
   getSelectionStats(doc: DocumentId, sheet: SheetId, ranges: ReadonlyArray<CellRange>): Promise<SelectionStats>;
   find(doc: DocumentId, query: FindQuery): Promise<FindMatch[]>;
-  getFilterValues(doc: DocumentId, sheet: SheetId, col: number, limit: number): Promise<FilterValue[]>;
+  /** `row` is that of the header of the filter. */
+  getFilterValues(doc: DocumentId, sheet: SheetId, row: number, col: number, limit: number): Promise<FilterValue[]>;
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]>;
 
   // mutations

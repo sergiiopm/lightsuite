@@ -100,7 +100,10 @@ pub struct AxisOverride {
 #[serde(rename_all = "camelCase")]
 pub struct AutoFilterInfo {
     pub range: CellRange,
+    /// Those with a criterion, also of a kind that the program does not have.
     pub filtered_cols: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_button: Vec<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -128,6 +131,9 @@ pub struct SheetInfo {
     pub frozen_cols: u32,
     pub show_grid_lines: bool,
     pub auto_filter: Option<AutoFilterInfo>,
+    pub table_filters: Vec<AutoFilterInfo>,
+    /// Tables with a header, with their totals.
+    pub tables: Vec<CellRange>,
     pub version: u32,
 }
 
@@ -776,6 +782,10 @@ pub enum EngineOp {
     // filter
     SetAutoFilter { sheet: SheetId, range: Option<CellRange> },
     FilterColumn { sheet: SheetId, col: u32, criteria: Option<FilterCriteria> },
+    /// The filter buttons of the table that the cell is in.
+    SetTableFilter { sheet: SheetId, row: u32, col: u32, on: bool },
+    /// `row` is that of its header.
+    FilterTable { sheet: SheetId, row: u32, col: u32, criteria: Option<FilterCriteria> },
     // charts
     AddChart { chart: ChartDraft },
     UpdateChart { chart: ChartUpdate },

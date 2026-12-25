@@ -1,4 +1,4 @@
-import { BLOCK_COLS, BLOCK_ROWS, CellKind, type BlockKey, type BorderSpec, type HAlign } from "@/engine/contract";
+import { BLOCK_COLS, BLOCK_ROWS, CellKind, type AutoFilterInfo, type BlockKey, type BorderSpec, type HAlign } from "@/engine/contract";
 import { colName, type CellRange } from "@/engine/types";
 import type { BlockCache } from "../data/BlockCache";
 import type { GridBlock } from "../data/GridBlock";
@@ -357,7 +357,7 @@ export class BaseRenderer {
 
     if (this.borderCells.length > 0) this.renderBorders(ctx, ce0, lw);
     if (merges.length > 0) this.renderMerges(ctx, L, p, merges, lw);
-    if (geom.autoFilter) this.renderFilterButtons(ctx, L, p, ce0, nR, lw);
+    for (const filter of geom.filters) this.renderFilterButtons(ctx, L, p, ce0, nR, lw, filter);
     this.restore(ctx);
   }
 
@@ -816,10 +816,8 @@ export class BaseRenderer {
 
   // -------------------------------------------------------- filter buttons
 
-  /** Autofilter dropdown buttons in the header row of `SheetInfo.autoFilter`. */
-  private renderFilterButtons(ctx: CanvasRenderingContext2D, L: GridLayout, p: Pane, ce0: number, nR: number, lw: number): void {
-    const af = this.deps.geom.autoFilter;
-    if (!af) return;
+  /** Dropdown buttons in the header row of a filter. */
+  private renderFilterButtons(ctx: CanvasRenderingContext2D, L: GridLayout, p: Pane, ce0: number, nR: number, lw: number, af: AutoFilterInfo): void {
     const row = af.range.r0;
     let k = -1;
     for (let j = 0; j < nR; j++) {
@@ -837,7 +835,7 @@ export class BaseRenderer {
     for (let c = c0; c <= c1; c++) {
       const x0 = this.xs[c - ce0];
       const x1 = this.xs[c - ce0 + 1];
-      if (x1 <= x0) continue;
+      if (x1 <= x0 || af.noButton?.includes(c)) continue;
       const b = filterButtonRect(x0, y0, x1, y1, lw, L.dpr * L.zoom);
       if (b.size <= 2) continue;
       const filtered = af.filteredCols.includes(c);

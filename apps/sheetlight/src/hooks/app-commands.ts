@@ -1,5 +1,6 @@
 import { t } from "@/app/i18n";
 import type { BorderPreset } from "@/engine/contract";
+import { filterOf, filtersOf } from "@/lib/filters";
 import type { Command, CommandContext } from "@/model/commands";
 import { NUMBER_FORMAT_PRESETS, THOUSANDS_STYLE } from "@/lib/number-formats";
 import type { AppController } from "@/hooks/app-controller";
@@ -318,13 +319,13 @@ export function shellCommandDefs(c: AppController): Def[] {
       group: "data",
       shortcut: "Mod+Shift+L",
       enabled: has,
-      active: () => Boolean(c.sheetInfo.get()?.autoFilter),
+      active: () => Boolean(filterOf(c.sheetInfo.get(), c.selection?.active)),
       run: run(() => data.toggleAutoFilter(c)),
     },
     {
       id: "data.clearFilters",
       group: "data",
-      enabled: () => (c.sheetInfo.get()?.autoFilter?.filteredCols.length ?? 0) > 0,
+      enabled: () => filtersOf(c.sheetInfo.get()).some((f) => f.filteredCols.length > 0),
       run: run(() => data.clearAllFilters(c)),
     },
 

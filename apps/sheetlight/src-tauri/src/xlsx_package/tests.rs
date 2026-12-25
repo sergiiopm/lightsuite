@@ -316,6 +316,6 @@ fn a_filter_of_the_file_is_known_and_can_change() {
     let original = inspect(&bytes).unwrap();
     let doc = WorkbookBackend::open(&original, "libro").unwrap();
     let sheet = doc.active_sheet();
-    let values = doc.filter_values(sheet, 0, 10).unwrap();
+    let values = doc.filter_values(sheet, None, 0, 10).unwrap();
     assert_eq!(values.iter().map(|v| (v.value.as_str(), v.selected)).collect::<Vec<_>>(), [("1", true), ("2", false)]);
 }

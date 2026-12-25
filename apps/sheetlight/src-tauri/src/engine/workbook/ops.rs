@@ -8,7 +8,7 @@ use super::history::Batch;
 use super::queries::used_bounds;
 use super::styles::{self, apply_patch, patch_to_paths};
 use super::units::{px_to_ic_col, px_to_ic_row, DEFAULT_COL_PX, DEFAULT_ROW_PX};
-use super::{area, full_cols, full_rows, ic_col, ic_row, norm, WorkbookBackend};
+use super::{area, full_cols, full_rows, ic_col, ic_row, norm, AutoFilter, WorkbookBackend};
 use crate::engine::types::*;
 use crate::engine::visible::only_visible;
 use crate::xlsx_package::patch::Shift;
@@ -91,6 +91,8 @@ impl WorkbookBackend {
             }
             EngineOp::SetAutoFilter { sheet, range } => self.op_set_auto_filter(b, *sheet, range.map(norm)),
             EngineOp::FilterColumn { sheet, col, criteria } => self.op_filter_column(b, *sheet, *col, criteria.as_ref()),
+            EngineOp::SetTableFilter { sheet, row, col, on } => self.op_set_table_filter(b, *sheet, *row, *col, *on),
+            EngineOp::FilterTable { sheet, row, col, criteria } => self.op_filter_table(b, *sheet, *row, *col, criteria.as_ref()),
             EngineOp::AddChart { chart } => self.op_add_chart(b, chart),
             EngineOp::UpdateChart { chart } => self.op_update_chart(b, chart),
             EngineOp::DeleteChart { sheet, id } => self.op_delete_chart(b, *sheet, *id),
@@ -731,7 +733,7 @@ impl WorkbookBackend {
                 extra.comments.insert(key, text);
             }
         }
-        if let Some(filter) = extra.filter.as_mut() {
+        let moved = |filter: &mut AutoFilter| -> bool {
             let (a, z) = if axis == Axis::Row { (filter.range.r0, filter.range.r1) } else { (filter.range.c0, filter.range.c1) };
             let new_a = shift(a);
             let new_z = if insert { shift(z) } else { shift(z).or_else(|| index.checked_sub(1)) };
@@ -750,11 +752,26 @@ impl WorkbookBackend {
                             }
                         }
                         filter.kept = filter.kept.iter().filter_map(|c| shift(*c)).collect();
+                        filter.no_button = filter.no_button.iter().filter_map(|c| shift(*c)).collect();
                     }
+                    true
                 }
-                _ => extra.filter = None,
+                _ => false,
             }
-        }
+        };
+        extra.filter = extra.filter.take().and_then(|mut filter| moved(&mut filter).then_some(filter));
+        extra.table_filters.retain_mut(|filter| {
+            let data = CellRange { r0: filter.range.r0 + 1, ..filter.range };
+            // New rows between the data and the totals are of the table.
+            let grows = axis == Axis::Row && index == data.r1 + 1 && whole.table == Some(data);
+            let stays = moved(filter);
+            if grows {
+                filter.range.r1 += count;
+            }
+            // A table has at least one row of data.
+            filter.range.r1 = filter.range.r1.max(filter.range.r0 + 1);
+            stays
+        });
         for chart in &mut extra.charts {
             let anchor = &mut chart.draft.anchor;
             if axis == Axis::Row {
