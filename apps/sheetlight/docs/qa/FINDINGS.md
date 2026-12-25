@@ -102,7 +102,7 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 - Pictures are shown where they are, turned and cropped. Shapes, text boxes, grouped or linked pictures and
   EMF, WMF and TIFF ones are kept but not shown.
 
-- The style of tables (`Table Style Medium 9` and the others) is kept but not shown: they are seen without their colours.
+- The styles of tables are shown; those of pivot tables are kept but not shown. The style of a table cannot be changed.
 - `.xls` files: only the formats of dates are read, not the other formats nor colours. The document
   says so, and the original is left alone because it is saved apart as `.xlsx`.
 - `=INDEX(…)` in old workbooks appears as `=@INDEX(…)`, and the engine drops parentheses that are not

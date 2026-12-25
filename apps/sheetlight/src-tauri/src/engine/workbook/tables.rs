@@ -11,6 +11,7 @@ use std::sync::Arc;
 use ironcalc_base::types::Cell;
 
 use super::shift::{Held, Kept, Repair};
+use super::table_styles::{self, Dress};
 use super::history::Batch;
 use super::{ic_col, ic_row, WorkbookBackend};
 use crate::engine::types::*;
@@ -35,10 +36,12 @@ pub struct Table {
     pub columns: Vec<String>,
     /// The formulas of the calculated columns, as they are written.
     pub calculated: Vec<Option<String>>,
+    /// How it looks.
+    pub dress: Dress,
 }
 
 impl Table {
-    fn data(&self) -> (u32, u32) {
+    pub(super) fn data(&self) -> (u32, u32) {
         let first = self.range.r0 + u32::from(self.header);
         (first, (self.range.r1 - u32::from(self.totals)).max(first))
     }
@@ -352,6 +355,10 @@ fn xml_value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 impl WorkbookBackend {
     /// The tables as the file has them, and the formulas that name them.
     pub(super) fn read_tables(&mut self, pkg: &Package) {
+        if self.model().workbook.tables.is_empty() {
+            return;
+        }
+        let dresses = table_styles::read(pkg);
         let mut tables = Vec::new();
         for table in self.model().workbook.tables.values() {
             let sheet = self.model().workbook.worksheets.iter().find(|ws| ws.name == table.sheet_name).map(|ws| ws.sheet_id);
@@ -364,6 +371,7 @@ impl WorkbookBackend {
                 totals: table.totals_row_count > 0,
                 columns: table.columns.iter().map(|c| c.name.clone()).collect(),
                 calculated: Vec::new(),
+                dress: dresses.get(&table.display_name.to_lowercase()).cloned().unwrap_or_default(),
             });
         }
         if tables.is_empty() {
@@ -798,6 +806,7 @@ mod tests {
             totals: true,
             columns: vec!["Fecha".into(), "Uds [x]".into(), "Total".into()],
             calculated: Vec::new(),
+            dress: Default::default(),
         }
     }
 

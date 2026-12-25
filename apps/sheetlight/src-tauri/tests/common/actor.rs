@@ -139,6 +139,20 @@ impl Actor {
         self.try_cell(doc, sheet, CellAddress { row, col }).expect("getCell")
     }
 
+    /// How the grid gets the cells of a block.
+    pub fn block_styles(&self, doc: DocumentId, sheet: SheetId, key: BlockKey) -> Vec<CellStyle> {
+        let request = BlockRequest { sheet, keys: vec![key], known_versions: None, priority: 0 };
+        let bytes = self.call(move |s| s.fetch_blocks(doc, &request)).unwrap();
+        let number = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        if number(16 + 12) != 0 {
+            return vec![CellStyle::default(); BLOCK_SIZE];
+        }
+        let ids: Vec<StyleId> = (0..BLOCK_SIZE).map(|index| number(16 + 24 + (BLOCK_SIZE + 1) * 4 + index * 4)).collect();
+        let asked = ids.clone();
+        let styles: std::collections::HashMap<_, _> = self.call(move |s| s.styles(doc, &asked)).unwrap().into_iter().collect();
+        ids.iter().map(|id| styles.get(id).cloned().unwrap_or_default()).collect()
+    }
+
     /// How the grid gets a cell: its style and what is drawn in it.
     pub fn drawn(&self, doc: DocumentId, sheet: SheetId, row: u32, col: u32) -> (CellStyle, Option<CellMark>) {
         let request = BlockRequest { sheet, keys: vec![BlockKey { br: row / BLOCK_ROWS, bc: col / BLOCK_COLS }], known_versions: None, priority: 0 };
