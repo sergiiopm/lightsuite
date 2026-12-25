@@ -131,10 +131,12 @@ coordinator in `src/marks.js`.
 
 ## State
 
-Stage 1 done: the three documents, the shared core, `pagina.html`, and the scripts. 202 checks pass at 1440 and 820 px,
-light and dark. `mesa.html`, `receta.html` and `index.html` are not started.
+Stage 2 done: `pagina.html`, `mesa.html`, `receta.html` and `index.html`, with their scripts. All the checks of `check.mjs`
+pass at 1440 and 820 px, light and dark. To be written in `src/index.html`: the recommendation (`#recomendacion`) and the
+cost of building each one (`#coste`), marked with `data-hueco`. Take that attribute off when the text is in, and the check
+"the gaps for the recommendation and the cost" of `check-index.mjs` with it.
 
-What the next stages can take from `src/core.js`: `boot(page)` draws the window and calls the page object back (`bars`, `stage`,
+What another page can take from `src/core.js`: `boot(page)` draws the window and calls the page object back (`bars`, `stage`,
 `init`, `arrive`, `all`, `leaves`, `goTo`, `key`, `do`). `d.pages` is replaced, never changed in place, because the headings
 are kept by its identity. The documents go before the core in the build, inside a function of their own.
 
@@ -145,3 +147,12 @@ Differences with the brief of Página, to decide:
 - **At 820 px the names of the line are hidden** until the pointer or the keyboard is on it, and then they cover part of the page.
   Touch has no way to pass over it, only to press and drag.
 - **Files from the PC** cannot be read, so the sample annex takes their place, and it is said.
+
+To decide in Mesa and Receta:
+
+- **Highlights, comments and the drawn signature count as breaking a digital signature.** A real app could append them to the file
+  and keep it valid.
+- **Receta never writes over the original**, so saving a signed PDF asks nothing. The steps after taking pages out do not reach
+  the file that was taken out.
+- **Joining in Receta is by writing, from the menu or by dropping a file.** Dragging a tab onto the document does nothing there.
+- **Not tested** with a pen, a touch screen or a real graphics card. The text of Mesa may look soft for an instant when coming closer.
