@@ -66,6 +66,8 @@ pub(crate) struct Batch {
     pub selection: Option<SelectionHint>,
     pub created: Vec<u32>,
     pub affected: u64,
+    /// Functions of what was typed that may not give the result of Excel.
+    pub doubtful: Vec<&'static str>,
     /// Values may have changed: recalculate at the end.
     pub recalc: bool,
     /// Sheet that should be active at the end of the batch.
@@ -239,6 +241,7 @@ impl WorkbookBackend {
             selection: batch.selection,
             created: batch.created,
             affected: batch.affected,
+            doubtful: batch.doubtful,
             events,
         })
     }
@@ -252,6 +255,7 @@ impl WorkbookBackend {
             selection: step.selection.clone(),
             created: Vec::new(),
             affected: 0,
+            doubtful: Vec::new(),
             events: self.scope_events(&step.scope, step.recalc, true),
         };
         self.history.redo.push(step);
@@ -267,6 +271,7 @@ impl WorkbookBackend {
             selection: step.selection.clone(),
             created: Vec::new(),
             affected: 0,
+            doubtful: Vec::new(),
             events: self.scope_events(&step.scope, step.recalc, false),
         };
         self.history.undo.push(step);

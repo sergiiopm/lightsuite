@@ -287,6 +287,13 @@ impl WorkbookBackend {
             }
             let (row, col) = (ic_row(cell.row), ic_col(cell.col));
             self.write_input(b, index, row, col, &cell.input)?;
+            if cell.input.starts_with('=') {
+                for name in super::doubtful::functions(&cell.input) {
+                    if !b.doubtful.contains(&name) {
+                        b.doubtful.push(name);
+                    }
+                }
+            }
             if let Some(fmt) = &cell.num_fmt {
                 let one = CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col };
                 let fmt = styles::normalize_num_fmt(fmt);

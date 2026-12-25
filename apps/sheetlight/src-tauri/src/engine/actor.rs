@@ -579,6 +579,7 @@ impl EngineState {
             selection: outcome.selection,
             created: outcome.created,
             affected: outcome.affected,
+            doubtful: outcome.doubtful.iter().map(ToString::to_string).collect(),
             elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
         };
         let state = doc.doc_state();

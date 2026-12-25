@@ -556,6 +556,8 @@ export interface ApplyResult {
   readonly created: ReadonlyArray<number>;
   /** Number of cells changed by `replace`, `fill`, `paste`… (for status messages). */
   readonly affected: number;
+  /** Functions of what was typed that may not give the result of Excel. */
+  readonly doubtful?: ReadonlyArray<string>;
   /** Engine time spent, for diagnostics. */
   readonly elapsedMs: number;
 }

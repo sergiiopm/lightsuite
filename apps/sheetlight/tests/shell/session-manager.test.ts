@@ -260,6 +260,15 @@ describe("SessionManager: dirty state, save and close", () => {
     expect(discarded).toEqual(["a", "b"]);
   });
 
+  it("says when what is typed may not give the result of Excel", async () => {
+    const { manager, hooks, engine } = await setup();
+    const session = manager.active!;
+    const apply = engine.apply.bind(engine);
+    engine.apply = async (...args) => ({ ...(await apply(...args)), doubtful: ["COUNTIF"] });
+    await manager.applyEdit(session, [{ type: "setCells", sheet: session.activeSheet, cells: [{ row: 0, col: 0, input: "=COUNTIF(A1:A9,\"<>x\")" }] }]);
+    expect(hooks.infos.join()).toContain("COUNTIF");
+  });
+
   it("closes the window directly when nothing is dirty", async () => {
     const { manager, hooks } = await setup();
     expect(await manager.requestCloseWindow()).toBe(true);

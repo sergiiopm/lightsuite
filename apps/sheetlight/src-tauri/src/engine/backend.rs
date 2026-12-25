@@ -25,6 +25,8 @@ pub struct ApplyOutcome {
     /// Ids created by the batch (sheets, charts), in op order.
     pub created: Vec<u32>,
     pub affected: u64,
+    /// Functions of what was typed that may not give the result of Excel.
+    pub doubtful: Vec<&'static str>,
     /// Invalidation events to emit (cells / sheetData / sheetInfo / structure /
     /// sheets / charts). The actor adds `DocState` itself.
     pub events: Vec<EngineEvent>,

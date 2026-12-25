@@ -789,6 +789,8 @@ pub struct ApplyResult {
     pub selection: Option<SelectionHint>,
     pub created: Vec<u32>,
     pub affected: u64,
+    /// Functions of what was typed that may not give the result of Excel.
+    pub doubtful: Vec<String>,
     pub elapsed_ms: f64,
 }
 

@@ -51,6 +51,10 @@ const texts = {
     "Una fórmula no da aquí el mismo resultado que en Excel. Al guardar se conserva, y Excel la vuelve a calcular.|{count} fórmulas no dan aquí el mismo resultado que en Excel. Al guardar se conservan, y Excel las vuelve a calcular.",
     "One formula does not give the same result here as in Excel. It is kept when you save, and Excel calculates it again.|{count} formulas do not give the same result here as in Excel. They are kept when you save, and Excel calculates them again.",
   ],
+  doubtful: [
+    "{list} puede dar aquí un resultado distinto del de Excel en esta fórmula. Compruébalo.|{list} pueden dar aquí un resultado distinto del de Excel en esta fórmula. Compruébalo.",
+    "In this formula, {list} may give a different result here than in Excel. Check it.|In this formula, {list} may give a different result here than in Excel. Check it.",
+  ],
   formulasWhere: ["Está en {list}.|Están en {list}.", "It is in {list}.|They are in {list}."],
   formulasSome: ["Una está en {list}.|Las primeras están en {list}.", "One is in {list}.|The first ones are in {list}."],
   xlsFormats: [

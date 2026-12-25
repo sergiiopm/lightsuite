@@ -497,6 +497,7 @@ export class SessionManager {
   async applyEdit(session: WorkbookSession, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {
     return session.track(this.engine.apply(session.doc, ops).then((result) => {
       session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
+      if (result.doubtful?.length) this.hooks.onInfo(t("msg.doubtful", { count: result.doubtful.length, list: joinList(result.doubtful) }));
       return result;
     }));
   }
