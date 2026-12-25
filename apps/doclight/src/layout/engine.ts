@@ -405,8 +405,23 @@ export class LayoutEngine {
       this.measurer.leaveNatural();
       return pos;
     }
-    if (layout.start.row && box.kind === "table" && brk) return box.rows[layout.start.row.row].cells()[0]?.pos - 1;
+    if (layout.start.row && box.kind === "table" && brk) {
+      const pos = this.breakPos(brk) ?? box.rows[layout.start.row.row].cells()[0]?.pos - 1;
+      this.measurer.leaveNatural();
+      return pos;
+    }
     return box.pos;
+  }
+
+  /** Where the text goes on in a row that is cut: the first cell with something left. */
+  private breakPos({ box, at, line, cells }: Break): number | null {
+    if (at === "line" && box.kind === "text") return box.pos + 1 + box.lineStart(line!);
+    if (at === "block") return box.pos;
+    for (const { brk } of cells) {
+      const pos = brk && this.breakPos(brk);
+      if (pos !== null) return pos;
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------- headers and footers

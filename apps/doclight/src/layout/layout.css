@@ -3,7 +3,7 @@
 .dl-stage{position:relative;margin:0 auto;--dl-canvas:transparent}
 .dl-stage>.ProseMirror{position:absolute;top:0;left:0;box-sizing:border-box;margin:0;isolation:isolate;transform-origin:0 0;text-rendering:geometricPrecision;z-index:1;outline:none}
 /* Tiptap sets `break-spaces`, which wraps the space at the end of a line; in Word it hangs. */
-.dl-stage>.ProseMirror.dl-doc{white-space:pre-wrap}
+.ProseMirror.dl-doc{white-space:pre-wrap}
 .dl-stage>.dl-layer{position:absolute;top:0;left:0;transform-origin:0 0;user-select:none;text-rendering:geometricPrecision}
 .dl-stage>.dl-pages{z-index:0}
 .dl-stage>.dl-over{z-index:2;pointer-events:none}

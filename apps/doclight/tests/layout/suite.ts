@@ -19,7 +19,7 @@ export function browserSuite(options: BrowserContextOptions = {}): Suite {
   beforeAll(async () => {
     session = await startSession(options);
   }, 90_000);
-  afterAll(() => session?.close());
+  afterAll(() => session?.close(), 60_000);
   afterEach(() => expect(session.errors.splice(0)).toEqual([]));
   const page = () => session.page;
   return {
