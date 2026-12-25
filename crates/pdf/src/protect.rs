@@ -49,7 +49,9 @@ pub fn unprotect(bytes: &[u8], password: &str) -> Result<Outcome> {
         !s.permissions().contains(all)
     });
     if restricted && raw.authenticate_owner_password(password).is_err() {
-        return Err(Error::Refused("this password opens the file but its owner set limits, and only the owner's password takes them off".into()));
+        return Err(Error::Refused(
+            "this password opens the file but its owner set limits, and only the owner's password takes them off".into(),
+        ));
     }
     let lost = signatures(&doc);
     doc.encryption_state = None;
@@ -57,8 +59,12 @@ pub fn unprotect(bytes: &[u8], password: &str) -> Result<Outcome> {
 }
 
 fn signatures(doc: &Document) -> Vec<String> {
-    let signed = doc.objects.values().filter(|o| o.as_dict().is_ok_and(|d| d.has(b"ByteRange") && d.has(b"Contents"))).count();
-    if signed == 0 { Vec::new() } else { vec![format!("validity of {signed} digital signatures: the whole file is written again")] }
+    let signed = crate::object::signatures(doc);
+    if signed == 0 {
+        Vec::new()
+    } else {
+        vec![format!("validity of {signed} digital signatures: the whole file is written again")]
+    }
 }
 
 fn getrandom(key: &mut [u8]) -> Result<()> {

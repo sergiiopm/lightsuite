@@ -2,7 +2,7 @@
 //! more others. Pages are the easy part. Bookmarks, links, form fields, tags, layers, attachments
 //! and page labels live outside the pages, and each has to follow the ones that stay.
 
-use crate::object::{array, claims, dict, dict_mut, get, inherited, is_name, key, name_tree, root, sub, text, tree, write};
+use crate::object::{array, claims, dict, dict_mut, get, inherited, is_name, key, label_tree, name_tree, root, sub, text, tree, write};
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -155,7 +155,8 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
             dests.insert(name.to_vec(), value);
         }
     }
-    let mut old_dests: Names = sub(&doc, &catalog, b"Dests").map_or_else(Names::new, |d| d.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+    let mut old_dests: Names =
+        sub(&doc, &catalog, b"Dests").map_or_else(Names::new, |d| d.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
     let bookmarks = {
         let look = Look { doc: &doc, pages: &pages, gone: &gone, dests: &dests, old_dests: &old_dests };
         let mut dropped = 0;
@@ -204,10 +205,9 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
 
     // What a removed page had must not stay hidden in the file, whoever still points to it.
     for page in &gone {
-        let annots: Vec<ObjectId> = doc.get_dictionary(*page).map_or_else(
-            |_| Vec::new(),
-            |d| array(&doc, d, b"Annots").iter().filter_map(|a| a.as_reference().ok()).collect(),
-        );
+        let annots: Vec<ObjectId> = doc
+            .get_dictionary(*page)
+            .map_or_else(|_| Vec::new(), |d| array(&doc, d, b"Annots").iter().filter_map(|a| a.as_reference().ok()).collect());
         annots.iter().filter(|a| !notes.contains(a)).for_each(|a| drop(doc.objects.remove(a)));
         doc.objects.remove(page);
     }
@@ -264,7 +264,9 @@ impl Look<'_> {
                 Some(Object::Integer(n)) => self.pages.get(*n as usize).map_or(Target::None, |&id| of(id)),
                 _ => Target::None,
             },
-            Object::String(name, _) => self.dests.get(name).or(self.old_dests.get(name)).map_or(Target::None, |d| self.target(d, depth + 1)),
+            Object::String(name, _) => {
+                self.dests.get(name).or(self.old_dests.get(name)).map_or(Target::None, |d| self.target(d, depth + 1))
+            }
             Object::Name(name) => self.old_dests.get(name).or(self.dests.get(name)).map_or(Target::None, |d| self.target(d, depth + 1)),
             Object::Dictionary(d) => d.get(b"D").map_or(Target::None, |d| self.target(d, depth + 1)),
             _ => Target::None,
@@ -310,7 +312,14 @@ impl Look<'_> {
 
 /// Takes out fields whose boxes are gone, signatures (no longer true) and the second form of XFA.
 fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index: usize, report: &mut Report) {
-    fn keep(doc: &mut Document, id: ObjectId, sig: bool, notes: &HashSet<ObjectId>, seen: &mut HashSet<ObjectId>, signed: &mut Vec<ObjectId>) -> bool {
+    fn keep(
+        doc: &mut Document,
+        id: ObjectId,
+        sig: bool,
+        notes: &HashSet<ObjectId>,
+        seen: &mut HashSet<ObjectId>,
+        signed: &mut Vec<ObjectId>,
+    ) -> bool {
         let Ok(field) = doc.get_dictionary(id).cloned() else { return false };
         if !seen.insert(id) || seen.len() > 1_000_000 {
             return false;
@@ -362,8 +371,11 @@ fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index:
         report.add(index, "XFA version of the form: only the normal fields stay");
     }
     form.remove(b"SigFlags");
-    let calculated: Vec<Object> =
-        array(doc, &form, b"CO").iter().filter(|c| c.as_reference().is_ok_and(|id| doc.has_object(id) && seen.contains(&id))).cloned().collect();
+    let calculated: Vec<Object> = array(doc, &form, b"CO")
+        .iter()
+        .filter(|c| c.as_reference().is_ok_and(|id| doc.has_object(id) && seen.contains(&id)))
+        .cloned()
+        .collect();
     form.remove(b"CO");
     if !calculated.is_empty() {
         form.set("CO", calculated);
@@ -546,7 +558,14 @@ fn page_labels(parts: &[Part], picks: &[Pick]) -> Option<Dictionary> {
 // ---------------------------------------------------------------- several files
 
 fn free_name(name: &[u8], taken: impl Fn(&[u8]) -> bool) -> Vec<u8> {
-    (2..).map(|n| if name.starts_with(&[0xFE, 0xFF]) { [name, &format!("-{n}").encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>()].concat() } else { [name, format!("-{n}").as_bytes()].concat() })
+    (2..)
+        .map(|n| {
+            if name.starts_with(&[0xFE, 0xFF]) {
+                [name, &format!("-{n}").encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>()].concat()
+            } else {
+                [name, format!("-{n}").as_bytes()].concat()
+            }
+        })
         .find(|n| !taken(n))
         .expect("numbers do not end")
 }
@@ -637,14 +656,16 @@ fn merge(base: &mut Part, mut part: Part, index: usize, report: &mut Report) -> 
 fn merge_names(doc: &Document, ours: &mut Dictionary, theirs: &Dictionary, index: usize, report: &mut Report) {
     let Some(other) = sub(doc, theirs, b"Names") else { return };
     let mut names = sub(doc, ours, b"Names").cloned().unwrap_or_default();
-    let read = |d: &Dictionary| tree(doc, sub(doc, d, b"EmbeddedFiles"), b"Names").into_iter().filter_map(|(k, v)| Some((k.as_str().ok()?.to_vec(), v)));
+    let read = |d: &Dictionary| {
+        tree(doc, sub(doc, d, b"EmbeddedFiles"), b"Names").into_iter().filter_map(|(k, v)| Some((k.as_str().ok()?.to_vec(), v)))
+    };
     let mut files: Names = read(&names).collect();
     for (name, file) in read(other) {
         let name = if files.contains_key(&name) { free_name(&name, |n| files.contains_key(n)) } else { name };
         files.insert(name, file);
     }
     if !files.is_empty() {
-        names.set("EmbeddedFiles", name_tree(files));
+        names.set("EmbeddedFiles", label_tree(files));
     }
     if other.has(b"JavaScript") {
         report.add(index, "scripts of the document");
@@ -741,7 +762,15 @@ fn merge_layers(doc: &Document, ours: &mut Dictionary, theirs: &Dictionary) {
     ours.set("OCProperties", layers);
 }
 
-fn merge_tags(doc: &mut Document, ours: &mut Dictionary, theirs: &Dictionary, kept: &HashSet<ObjectId>, notes: &HashSet<ObjectId>, index: usize, report: &mut Report) {
+fn merge_tags(
+    doc: &mut Document,
+    ours: &mut Dictionary,
+    theirs: &Dictionary,
+    kept: &HashSet<ObjectId>,
+    notes: &HashSet<ObjectId>,
+    index: usize,
+    report: &mut Report,
+) {
     let tags = |c: &Dictionary| c.get(b"StructTreeRoot").ok().and_then(|t| t.as_reference().ok());
     let (mine, other) = (tags(ours), tags(theirs));
     if mine.is_some() != other.is_some() {
@@ -781,7 +810,11 @@ fn merge_tags(doc: &mut Document, ours: &mut Dictionary, theirs: &Dictionary, ke
     let forms: Vec<ObjectId> = reachable_streams(doc, kept);
     for id in kept.iter().chain(notes).copied().chain(forms) {
         for name in ["StructParents", "StructParent"] {
-            let value = doc.get_dictionary(id).or_else(|_| doc.get_object(id).and_then(|o| o.as_stream()).map(|s| &s.dict)).ok().and_then(|d| key(doc, d, name.as_bytes()).as_i64().ok());
+            let value = doc
+                .get_dictionary(id)
+                .or_else(|_| doc.get_object(id).and_then(|o| o.as_stream()).map(|s| &s.dict))
+                .ok()
+                .and_then(|d| key(doc, d, name.as_bytes()).as_i64().ok());
             if let (Some(value), Some(d)) = (value, dict_mut(doc, id)) {
                 d.set(name, value + by);
             }
@@ -791,7 +824,9 @@ fn merge_tags(doc: &mut Document, ours: &mut Dictionary, theirs: &Dictionary, ke
         let mut map = sub(doc, &to, name).cloned().unwrap_or_default();
         for (role, value) in sub(doc, &from, name).into_iter().flat_map(|d| d.iter()) {
             match map.get(role) {
-                Ok(known) if known != value => report.add(index, format!("meaning of the tag \"{}\", which the first file defines another way", text(role))),
+                Ok(known) if known != value => {
+                    report.add(index, format!("meaning of the tag \"{}\", which the first file defines another way", text(role)))
+                }
                 Ok(_) => {}
                 Err(_) => map.set(role.clone(), value.clone()),
             }
@@ -843,7 +878,9 @@ fn build_pages(doc: &mut Document, catalog: ObjectId, picks: &[Pick], ids: &[Vec
             let mut own = Vec::new();
             for note in array(doc, &page, b"Annots").to_vec() {
                 match dict(doc, &note).cloned() {
-                    Some(d) if is_name(doc, &d, b"Subtype", b"Widget") => report.add(pick.source, format!("form fields in the copy of page {}", pick.page + 1)),
+                    Some(d) if is_name(doc, &d, b"Subtype", b"Widget") => {
+                        report.add(pick.source, format!("form fields in the copy of page {}", pick.page + 1))
+                    }
                     Some(mut d) => {
                         d.remove(b"StructParent");
                         d.remove(b"Popup");
@@ -864,7 +901,10 @@ fn build_pages(doc: &mut Document, catalog: ObjectId, picks: &[Pick], ids: &[Vec
         kids.push(Object::Reference(id));
     }
     let count = kids.len() as i64;
-    doc.objects.insert(tree, Dictionary::from_iter([("Type", Object::Name(b"Pages".to_vec())), ("Count", count.into()), ("Kids", kids.into())]).into());
+    doc.objects.insert(
+        tree,
+        Dictionary::from_iter([("Type", Object::Name(b"Pages".to_vec())), ("Count", count.into()), ("Kids", kids.into())]).into(),
+    );
     if let Some(d) = dict_mut(doc, catalog) {
         d.set("Pages", tree);
     }
@@ -926,7 +966,13 @@ fn write_bookmarks(doc: &mut Document, catalog: ObjectId, marks: Vec<Bookmark>) 
     node.set("Outlines", outline);
     doc.objects.insert(
         outline,
-        Dictionary::from_iter([("Type", Object::Name(b"Outlines".to_vec())), ("First", first.into()), ("Last", last.into()), ("Count", shown.into())]).into(),
+        Dictionary::from_iter([
+            ("Type", Object::Name(b"Outlines".to_vec())),
+            ("First", first.into()),
+            ("Last", last.into()),
+            ("Count", shown.into()),
+        ])
+        .into(),
     );
 }
 

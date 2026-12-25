@@ -47,7 +47,18 @@ api! {
     FPDFText_GetSchCount(Ptr) -> c_int;
     FPDFText_CountRects(Ptr, c_int, c_int) -> c_int;
     FPDFText_GetRect(Ptr, c_int, *mut f64, *mut f64, *mut f64, *mut f64) -> c_int;
+    FPDFDOC_InitFormFillEnvironment(Ptr, *mut FormInfo) -> Ptr;
+    FPDFDOC_ExitFormFillEnvironment(Ptr);
+    FPDF_FFLDraw(Ptr, Ptr, Ptr, c_int, c_int, c_int, c_int, c_int, c_int);
     FPDF_SaveAsCopy(Ptr, *mut FileWrite, c_ulong) -> c_int;
+}
+
+/// `FPDF_FORMFILLINFO`: a version and calls back to us, all empty. Without them nothing in a form can
+/// open an address, start a program or run a script. The real structure is smaller than this.
+#[repr(C)]
+struct FormInfo {
+    version: c_int,
+    calls: [*mut c_void; 63],
 }
 
 #[repr(C)]
@@ -113,7 +124,11 @@ impl Engine {
         let password = password.map(CString::new).transpose().map_err(|_| Error::Password)?;
         // SAFETY: the bytes live in the reader, longer than the document made from them.
         let handle = unsafe {
-            (self.api.FPDF_LoadMemDocument64)(bytes.as_ptr().cast(), bytes.len(), password.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()))
+            (self.api.FPDF_LoadMemDocument64)(
+                bytes.as_ptr().cast(),
+                bytes.len(),
+                password.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
+            )
         };
         if handle.is_null() {
             return Err(match unsafe { (self.api.FPDF_GetLastError)() } {
@@ -123,7 +138,10 @@ impl Engine {
             });
         }
         let pages = unsafe { (self.api.FPDF_GetPageCount)(handle) }.max(0) as usize;
-        let reader = Reader { api: &self.api, handle, pages, _bytes: bytes };
+        // The boxes of a form are drawn by this other part of PDFium; the page alone leaves them out.
+        let mut info = Box::new(FormInfo { version: 1, calls: [std::ptr::null_mut(); 63] });
+        let form = unsafe { (self.api.FPDFDOC_InitFormFillEnvironment)(handle, &mut *info) };
+        let reader = Reader { api: &self.api, handle, form, pages, _info: info, _bytes: bytes };
         if pages > limits::PAGES {
             return Err(Error::Refused(format!("{pages} pages, more than the {} allowed", limits::PAGES)));
         }
@@ -140,13 +158,20 @@ impl Drop for Engine {
 pub struct Reader<'e> {
     api: &'e Api,
     handle: Ptr,
+    form: Ptr,
     pages: usize,
+    _info: Box<FormInfo>,
     _bytes: Vec<u8>,
 }
 
 impl Drop for Reader<'_> {
     fn drop(&mut self) {
-        unsafe { (self.api.FPDF_CloseDocument)(self.handle) }
+        unsafe {
+            if !self.form.is_null() {
+                (self.api.FPDFDOC_ExitFormFillEnvironment)(self.form);
+            }
+            (self.api.FPDF_CloseDocument)(self.handle);
+        }
     }
 }
 
@@ -212,6 +237,9 @@ impl Reader<'_> {
             let bitmap = Closing(page.0, bitmap, self.api.FPDFBitmap_Destroy);
             (self.api.FPDFBitmap_FillRect)(bitmap.1, 0, 0, w, h, 0xFFFF_FFFF);
             (self.api.FPDF_RenderPageBitmap)(bitmap.1, page.1, 0, 0, w, h, 0, ANNOTATIONS | RGB_ORDER);
+            if !self.form.is_null() {
+                (self.api.FPDF_FFLDraw)(self.form, bitmap.1, page.1, 0, 0, w, h, 0, ANNOTATIONS | RGB_ORDER);
+            }
         }
         Ok(())
     }

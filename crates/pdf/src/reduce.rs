@@ -85,7 +85,7 @@ pub fn reduce_to(bytes: &[u8], password: Option<&str>, target: usize) -> Result<
 
 fn run(original: &[u8], mut doc: Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Level) -> Result<Outcome> {
     let mut lost = Vec::new();
-    let signatures = doc.objects.values().filter(|o| o.as_dict().is_ok_and(|d| d.has(b"ByteRange") && d.has(b"Contents"))).count();
+    let signatures = crate::object::signatures(&doc);
     if signatures > 0 {
         lost.push(format!("validity of {signatures} digital signatures: the whole file is written again"));
     }
@@ -171,11 +171,8 @@ enum Result1 {
 }
 
 fn pictures(doc: &mut Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Level, lost: &mut Vec<String>) {
-    let masks: HashSet<ObjectId> = doc
-        .objects
-        .values()
-        .filter_map(|o| o.as_stream().ok()?.dict.get(b"SMask").ok()?.as_reference().ok())
-        .collect();
+    let masks: HashSet<ObjectId> =
+        doc.objects.values().filter_map(|o| o.as_stream().ok()?.dict.get(b"SMask").ok()?.as_reference().ok()).collect();
     let jobs: Vec<ObjectId> = doc
         .objects
         .iter()
@@ -189,7 +186,8 @@ fn pictures(doc: &mut Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Leve
             scope.spawn(|| {
                 while let Some(&id) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let stream = shared.get_object(id).and_then(Object::as_stream).expect("listed above");
-                    let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| picture(shared, stream, sizes.get(&id).copied(), level)));
+                    let made =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| picture(shared, stream, sizes.get(&id).copied(), level)));
                     done.lock().unwrap().push((id, made.unwrap_or(Result1::Same(Some("could not be read")))));
                 }
             });
@@ -228,7 +226,9 @@ fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Leve
     if matches!(key(doc, d, b"Mask"), Object::Array(_)) {
         return Result1::Same(Some("transparent by color, which JPEG would break"));
     }
-    let usual = array(doc, d, b"Decode").chunks(2).all(|p| p[0].as_float_f64().is_ok_and(|a| a == 0.0) && p.get(1).is_some_and(|b| b.as_float_f64().is_ok_and(|b| b == 1.0)));
+    let usual = array(doc, d, b"Decode")
+        .chunks(2)
+        .all(|p| p[0].as_float_f64().is_ok_and(|a| a == 0.0) && p.get(1).is_some_and(|b| b.as_float_f64().is_ok_and(|b| b == 1.0)));
     let picture = match read(doc, stream, width, height) {
         Ok(p) => p,
         Err(why) => return Result1::Same(why),
@@ -407,7 +407,8 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
                 _ => bad,
             }
         }
-        b"" | b"FlateDecode" | b"Fl" | b"LZWDecode" | b"LZW" | b"RunLengthDecode" | b"RL" | b"ASCII85Decode" | b"A85" | b"ASCIIHexDecode" | b"AHx" => {
+        b"" | b"FlateDecode" | b"Fl" | b"LZWDecode" | b"LZW" | b"RunLengthDecode" | b"RL" | b"ASCII85Decode" | b"A85"
+        | b"ASCIIHexDecode" | b"AHx" => {
             let depth = if is_true(doc, d, b"ImageMask") { 1 } else { key(doc, d, b"BitsPerComponent").as_i64().unwrap_or(8) };
             let Ok(data) = stream.get_plain_content_with_limit(limits::STREAM * 3) else { return Err(Some("too large to open safely")) };
             let space = get(doc, d.get(b"ColorSpace").unwrap_or(&Object::Null));
@@ -419,7 +420,10 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
                 if data.len() < row * height {
                     return bad;
                 }
-                let bits = (0..height).flat_map(|y| (0..width).map(move |x| (y, x))).map(|(y, x)| data[y * row + x / 8] >> (7 - x % 8) & 1).collect();
+                let bits = (0..height)
+                    .flat_map(|y| (0..width).map(move |x| (y, x)))
+                    .map(|(y, x)| data[y * row + x / 8] >> (7 - x % 8) & 1)
+                    .collect();
                 return picture(Samples::Bits(bits), None);
             }
             if depth != 8 {
@@ -591,7 +595,8 @@ fn shown_sizes(doc: &Document) -> HashMap<ObjectId, [f64; 2]> {
         let unit = doc.get_dictionary(page).ok().and_then(|d| key(doc, d, b"UserUnit").as_float_f64().ok()).unwrap_or(1.0);
         let start = [unit, 0.0, 0.0, unit, 0.0, 0.0];
         if let Ok(content) = doc.get_page_content_with_limit(page, limits::STREAM) {
-            let resources = crate::object::inherited(doc, page, b"Resources").and_then(|r| crate::object::dict(doc, &r).cloned()).unwrap_or_default();
+            let resources =
+                crate::object::inherited(doc, page, b"Resources").and_then(|r| crate::object::dict(doc, &r).cloned()).unwrap_or_default();
             walk.content(&content, &resources, start, 0);
         }
         let Ok(d) = doc.get_dictionary(page) else { continue };
@@ -701,7 +706,9 @@ impl<'a> Lexer<'a> {
             self.at += 1;
             match c {
                 _ if c.is_ascii_whitespace() || c == 0 => {}
-                b'%' => self.at += self.data[self.at..].iter().position(|c| matches!(c, b'\n' | b'\r')).unwrap_or(self.data.len() - self.at),
+                b'%' => {
+                    self.at += self.data[self.at..].iter().position(|c| matches!(c, b'\n' | b'\r')).unwrap_or(self.data.len() - self.at)
+                }
                 b'(' => {
                     let mut depth = 1;
                     while depth > 0 {
@@ -727,7 +734,10 @@ impl<'a> Lexer<'a> {
                     if c == b'/' {
                         return Some(Token::Name(word));
                     }
-                    let number = std::str::from_utf8(word).ok().filter(|_| matches!(c, b'0'..=b'9' | b'+' | b'-' | b'.')).and_then(|w| w.parse().ok());
+                    let number = std::str::from_utf8(word)
+                        .ok()
+                        .filter(|_| matches!(c, b'0'..=b'9' | b'+' | b'-' | b'.'))
+                        .and_then(|w| w.parse().ok());
                     return Some(number.map_or(Token::Word(word), Token::Number));
                 }
             }

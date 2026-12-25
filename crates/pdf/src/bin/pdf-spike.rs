@@ -37,7 +37,11 @@ fn main() {
     }
     let password = args.iter().position(|a| a == "--password").map(|at| {
         args.remove(at);
-        if at < args.len() { args.remove(at) } else { String::new() }
+        if at < args.len() {
+            args.remove(at)
+        } else {
+            String::new()
+        }
     });
     if let Err(error) = run(&args, password.as_deref()) {
         eprintln!("ERROR {error}");
@@ -69,6 +73,20 @@ fn pages(text: &str, count: usize) -> Result<Vec<usize>> {
     Ok(out)
 }
 
+/// The bytes to work on. A file too damaged for lopdf goes first through PDFium, which repairs more.
+fn load(path: &str, password: Option<&str>) -> Result<Vec<u8>> {
+    let bytes = std::fs::read(path)?;
+    match object::open(&bytes, password) {
+        Err(Error::Damaged(why)) => {
+            let rescued = Engine::load(&library())?.open(bytes, password)?.rescue()?;
+            object::open(&rescued, password)?;
+            println!("lost\tthe damaged file as it was: PDFium repaired it first ({why})");
+            Ok(rescued)
+        }
+        _ => Ok(bytes),
+    }
+}
+
 fn put(path: &str, outcome: Outcome) -> Result<()> {
     std::fs::write(path, outcome.bytes)?;
     outcome.lost.iter().for_each(|l| println!("lost\t{l}"));
@@ -87,7 +105,14 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
             let doc = object::open(&read(input)?, password)?;
             println!("pages\t{}\nsigned\t{:?}\nclaims\t{}", doc.get_pages().len(), edit::signed(&doc), object::claims(&doc).join(", "));
             for f in edit::fields(&doc) {
-                println!("field\t{}\t{:?}\t{}\t{}\t{}", f.name, f.kind, if f.read_only { "read only" } else { "" }, f.value.replace('\n', "\\n"), f.options.join("|"));
+                println!(
+                    "field\t{}\t{:?}\t{}\t{}\t{}",
+                    f.name,
+                    f.kind,
+                    if f.read_only { "read only" } else { "" },
+                    f.value.replace('\n', "\\n"),
+                    f.options.join("|")
+                );
             }
         }
         ["draw", input, page, scale, output] => {
@@ -119,13 +144,19 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
         ["join", output, ref inputs @ ..] if inputs.len() > 1 => {
             let mut sources = Vec::new();
             for input in inputs {
-                sources.push(object::open(&read(input)?, password).or_else(|e| if password.is_some() { object::open(&read(input)?, None) } else { Err(e) })?);
+                sources.push(object::open(&load(input, password)?, password).or_else(|e| {
+                    if password.is_some() {
+                        object::open(&read(input)?, None)
+                    } else {
+                        Err(e)
+                    }
+                })?);
             }
             let all: Vec<Pick> = sources.iter().enumerate().flat_map(|(i, d)| Pick::all(i, d.get_pages().len())).collect();
             put(output, compose(sources, &all)?)?;
         }
         ["split", input, folder, ref groups @ ..] => {
-            let doc = object::open(&read(input)?, password)?;
+            let doc = object::open(&load(input, password)?, password)?;
             std::fs::create_dir_all(folder)?;
             for (n, group) in groups.iter().enumerate() {
                 let wanted = picks(pages(group, doc.get_pages().len())?);
@@ -133,28 +164,29 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
             }
         }
         ["delete", input, output, list] => {
-            let doc = object::open(&read(input)?, password)?;
+            let doc = object::open(&load(input, password)?, password)?;
             let count = doc.get_pages().len();
             let out = pages(list, count)?;
             put(output, compose(vec![doc], &picks((0..count).filter(|p| !out.contains(p)).collect()))?)?;
         }
         ["order", input, output, list] => {
-            let doc = object::open(&read(input)?, password)?;
+            let doc = object::open(&load(input, password)?, password)?;
             let wanted = picks(pages(list, doc.get_pages().len())?);
             put(output, compose(vec![doc], &wanted)?)?;
         }
         ["turn", input, output, list, degrees] => {
-            let bytes = read(input)?;
+            let bytes = load(input, password)?;
             let count = object::open(&bytes, password)?.get_pages().len();
             put(output, edit::turn(&bytes, password, &pages(list, count)?, degrees.parse().unwrap_or(1))?)?;
         }
         ["fill", input, output, ref values @ ..] => {
-            let values: Vec<(String, String)> = values.iter().filter_map(|v| v.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect();
-            put(output, edit::fill(&read(input)?, password, &values)?)?;
+            let values: Vec<(String, String)> =
+                values.iter().filter_map(|v| v.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect();
+            put(output, edit::fill(&load(input, password)?, password, &values)?)?;
         }
         ["highlight", input, output, words, ref comment @ ..] => {
             let engine = Engine::load(&library())?;
-            let bytes = read(input)?;
+            let bytes = load(input, password)?;
             let reader = engine.open(bytes.clone(), password)?;
             let mut marks = Vec::new();
             for page in 0..reader.pages() {
@@ -163,15 +195,21 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
             put(output, edit::highlight(&bytes, password, &marks, [1.0, 0.86, 0.2], comment.first().copied())?)?;
         }
         ["sign", input, output, page, x, y] => {
-            let bytes = read(input)?;
+            let bytes = load(input, password)?;
             let page = pages(page, object::open(&bytes, password)?.get_pages().len())?[0];
             let at = |v: &str| v.parse::<f64>().unwrap_or(72.0);
             let (x, y) = (at(x), at(y));
-            let loops: Vec<(f64, f64)> = (0..40).map(|i| i as f64 / 4.0).map(|t| (x + t * 9.0 + 6.0 * (t * 2.0).sin(), y + 14.0 * (t * 2.0).cos() * (1.0 - t / 14.0))).collect();
-            put(output, edit::ink(&bytes, password, page, &[loops, vec![(x - 4.0, y - 18.0), (x + 50.0, y - 15.0), (x + 98.0, y - 19.0)]], 1.4)?)?;
+            let loops: Vec<(f64, f64)> = (0..40)
+                .map(|i| i as f64 / 4.0)
+                .map(|t| (x + t * 9.0 + 6.0 * (t * 2.0).sin(), y + 14.0 * (t * 2.0).cos() * (1.0 - t / 14.0)))
+                .collect();
+            put(
+                output,
+                edit::ink(&bytes, password, page, &[loops, vec![(x - 4.0, y - 18.0), (x + 50.0, y - 15.0), (x + 98.0, y - 19.0)]], 1.4)?,
+            )?;
         }
         ["reduce", input, output, level] => {
-            let bytes = read(input)?;
+            let bytes = load(input, password)?;
             let level = match level {
                 "lossless" => reduce::LOSSLESS,
                 "light" => reduce::LIGHT,
@@ -186,8 +224,8 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
             };
             put(output, reduce::reduce(&bytes, password, level)?)?;
         }
-        ["protect", input, output, new] => put(output, protect::protect(&read(input)?, password, new)?)?,
-        ["unprotect", input, output] => put(output, protect::unprotect(&read(input)?, password.unwrap_or(""))?)?,
+        ["protect", input, output, new] => put(output, protect::protect(&load(input, password)?, password, new)?)?,
+        ["unprotect", input, output] => put(output, protect::unprotect(&load(input, password)?, password.unwrap_or(""))?)?,
         ["rescue", input, output] => {
             let engine = Engine::load(&library())?;
             let rescued = engine.open(read(input)?, password)?.rescue()?;
@@ -207,9 +245,19 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
                 let bitmap = child.draw(0, 1.0)?;
                 let ink = bitmap.pixels.chunks_exact(4).filter(|p| p[..3] != [255, 255, 255]).count();
                 let text = child.text(0)?.chars().count();
-                Ok(format!("drawn {}x{}, {ink} pixels with ink, {text} letters, child peak {} MB", bitmap.width, bitmap.height, child.peak() >> 20))
+                Ok(format!(
+                    "drawn {}x{}, {ink} pixels with ink, {text} letters, child peak {} MB",
+                    bitmap.width,
+                    bitmap.height,
+                    child.peak() >> 20
+                ))
             });
-            println!("{}\t{} ms, parent alive, its peak {} MB", ended.unwrap_or_else(|e| e.to_string()), start.elapsed().as_millis(), own_peak() >> 20);
+            println!(
+                "{}\t{} ms, parent alive, its peak {} MB",
+                ended.unwrap_or_else(|e| e.to_string()),
+                start.elapsed().as_millis(),
+                own_peak() >> 20
+            );
         }
         ["crash-child", input] => {
             for lock in [Lock::None, Lock::Low, Lock::NoWin32k] {

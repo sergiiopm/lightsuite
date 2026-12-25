@@ -24,17 +24,16 @@ pub enum Signed {
 }
 
 pub fn signed(doc: &Document) -> Signed {
-    let is_signature = |d: &Dictionary| d.has(b"ByteRange") && d.has(b"Contents");
     let certified = doc.catalog().ok().and_then(|c| sub(doc, sub(doc, c, b"Perms")?, b"DocMDP")).and_then(|sig| {
-        array(doc, sig, b"Reference").iter().filter_map(|r| dict(doc, r)).find(|r| is_name(doc, r, b"TransformMethod", b"DocMDP")).map(|r| {
-            sub(doc, r, b"TransformParams").and_then(|p| key(doc, p, b"P").as_i64().ok()).unwrap_or(2)
-        })
+        array(doc, sig, b"Reference")
+            .iter()
+            .filter_map(|r| dict(doc, r))
+            .find(|r| is_name(doc, r, b"TransformMethod", b"DocMDP"))
+            .map(|r| sub(doc, r, b"TransformParams").and_then(|p| key(doc, p, b"P").as_i64().ok()).unwrap_or(2))
     });
-    // Rights to use Reader features (UR3) are not a signature of the content.
-    let rights = doc.catalog().ok().and_then(|c| sub(doc, c, b"Perms")?.get(b"UR3").ok()?.as_reference().ok());
     match certified {
         Some(level) => Signed::Certified(level),
-        None if doc.objects.iter().any(|(id, o)| Some(*id) != rights && o.as_dict().is_ok_and(is_signature)) => Signed::Approval,
+        None if crate::object::signatures(doc) > 0 => Signed::Approval,
         None => Signed::No,
     }
 }
@@ -46,13 +45,25 @@ impl Editing {
         let mut lost = Vec::new();
         match signed(&doc) {
             Signed::Certified(level) if level < needs => {
-                return Err(Error::Refused(format!("the author certified the file and does not allow this change (level {level}); save a copy without the signature")));
+                return Err(Error::Refused(format!(
+                    "the author certified the file and does not allow this change (level {level}); save a copy without the signature"
+                )));
             }
-            Signed::Approval => lost.push("the file was signed: the signature covers the version before this change, and viewers will say so".into()),
+            Signed::Approval => {
+                lost.push("the file was signed: the signature covers the version before this change, and viewers will say so".into())
+            }
             _ => {}
         }
         let pages = doc.get_pages().into_values().collect();
-        Ok(Editing { file: Append::new(bytes, doc)?, pages, lost })
+        let protected = doc.encryption_state.is_some();
+        let file = Append::new(bytes, doc)?;
+        if file.rewrites() {
+            lost.push("the damaged file as it was: it is written again whole, repaired".into());
+            if protected {
+                lost.push("password protection: put it again".into());
+            }
+        }
+        Ok(Editing { file, pages, lost })
     }
 
     fn page(&self, page: usize) -> Result<ObjectId> {
@@ -284,7 +295,11 @@ fn set_state(edit: &mut Editing, field: &Field, value: &str) -> Result<()> {
     edit.file.edit(field.id)?.set("V", name(value));
     for &widget in &field.boxes {
         let doc = edit.file.before();
-        let has = doc.get_dictionary(widget).ok().and_then(|w| sub(doc, sub(doc, w, b"AP")?, b"N")).is_some_and(|n| n.iter().any(|(k, _)| text(k) == value));
+        let has = doc
+            .get_dictionary(widget)
+            .ok()
+            .and_then(|w| sub(doc, sub(doc, w, b"AP")?, b"N"))
+            .is_some_and(|n| n.iter().any(|(k, _)| text(k) == value));
         edit.file.edit(widget)?.set("AS", name(if has { value } else { OFF }));
     }
     Ok(())
@@ -404,7 +419,16 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str) -> O
         let c: Vec<String> = array(doc, style?, name).iter().filter_map(|n| n.as_float_f64().ok()).map(|n| format!("{n} ")).collect();
         (!c.is_empty()).then(|| c.concat())
     };
-    let paint = |c: &str, ops: [&str; 3]| format!("{c}{}", ops[match c.split_whitespace().count() { 1 => 0, 3 => 1, _ => 2 }]);
+    let paint = |c: &str, ops: [&str; 3]| {
+        format!(
+            "{c}{}",
+            ops[match c.split_whitespace().count() {
+                1 => 0,
+                3 => 1,
+                _ => 2,
+            }]
+        )
+    };
     let mut out = String::from("q\n");
     if let Some(c) = colors(b"BG") {
         out += &format!("{} 0 0 {w:.2} {h:.2} re f\n", paint(&c, ["g", "rg", "k"]));
@@ -446,7 +470,11 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str) -> O
 
     let mut resource = Dictionary::new();
     let known = font.cloned().unwrap_or_else(|| {
-        Dictionary::from_iter([("Type", "Font"), ("Subtype", "Type1"), ("BaseFont", "Helvetica"), ("Encoding", "WinAnsiEncoding")].map(|(k, v)| (k, Object::from(v)))).into()
+        Dictionary::from_iter(
+            [("Type", "Font"), ("Subtype", "Type1"), ("BaseFont", "Helvetica"), ("Encoding", "WinAnsiEncoding")]
+                .map(|(k, v)| (k, Object::from(v))),
+        )
+        .into()
     });
     resource.set("Font", Dictionary::from_iter([(name, known)]));
     let mut dict = Dictionary::from_iter([("Type", Object::from("XObject")), ("Subtype", "Form".into()), ("Resources", resource.into())]);
@@ -488,7 +516,13 @@ fn drawing(rect: [f64; 4], content: String, extra: Dictionary) -> Stream {
 }
 
 /// Highlights boxes of text, with a comment if there is one. Boxes come from a search or a selection.
-pub fn highlight(bytes: &[u8], password: Option<&str>, marks: &[(usize, Vec<Rect>)], color: [f64; 3], comment: Option<&str>) -> Result<Outcome> {
+pub fn highlight(
+    bytes: &[u8],
+    password: Option<&str>,
+    marks: &[(usize, Vec<Rect>)],
+    color: [f64; 3],
+    comment: Option<&str>,
+) -> Result<Outcome> {
     if marks.iter().all(|m| m.1.is_empty()) {
         return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
     }
@@ -533,14 +567,22 @@ pub fn ink(bytes: &[u8], password: Option<&str>, page: usize, strokes: &[Vec<(f6
             let (a, b, c, d) = (at(-1), at(0), at(1), at(2));
             content += &format!(
                 "{:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c\n",
-                b.0 + (c.0 - a.0) / 6.0, b.1 + (c.1 - a.1) / 6.0, c.0 - (d.0 - b.0) / 6.0, c.1 - (d.1 - b.1) / 6.0, c.0, c.1
+                b.0 + (c.0 - a.0) / 6.0,
+                b.1 + (c.1 - a.1) / 6.0,
+                c.0 - (d.0 - b.0) / 6.0,
+                c.1 - (d.1 - b.1) / 6.0,
+                c.0,
+                c.1
             );
         }
         content += "S\n";
     }
     let look = edit.file.add(drawing(area, content, Dictionary::new()));
     let mut d = note("Ink", page, area, [0.0, 0.0, 0.35]);
-    d.set("InkList", strokes.iter().map(|s| Object::Array(s.iter().flat_map(|&(x, y)| [x, y]).map(Object::from).collect())).collect::<Vec<_>>());
+    d.set(
+        "InkList",
+        strokes.iter().map(|s| Object::Array(s.iter().flat_map(|&(x, y)| [x, y]).map(Object::from).collect())).collect::<Vec<_>>(),
+    );
     d.set("BS", Dictionary::from_iter([("W", Object::from(width))]));
     d.set("AP", one("N", look));
     edit.annotate(page, d)?;

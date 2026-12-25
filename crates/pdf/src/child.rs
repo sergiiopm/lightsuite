@@ -56,8 +56,14 @@ unsafe impl Send for Shared {}
 
 impl Shared {
     fn new(size: usize) -> Result<Shared> {
-        let inherit = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: std::ptr::null_mut(), bInheritHandle: 1 };
-        let handle = unsafe { CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, (size as u64 >> 32) as u32, size as u32, std::ptr::null()) };
+        let inherit = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: std::ptr::null_mut(),
+            bInheritHandle: 1,
+        };
+        let handle = unsafe {
+            CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, (size as u64 >> 32) as u32, size as u32, std::ptr::null())
+        };
         if handle.is_null() {
             return Err(os("shared memory"));
         }
@@ -223,8 +229,10 @@ fn job(memory: usize) -> Result<Owned> {
         return Err(os("job"));
     }
     let mut limit: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-    limit.BasicLimitInformation.LimitFlags =
-        JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+    limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY
+        | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+        | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
     limit.BasicLimitInformation.ActiveProcessLimit = 1;
     limit.ProcessMemoryLimit = memory;
     let size = size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
@@ -298,12 +306,19 @@ impl Lock {
             }
             const INTEGRITY: u32 = 0x20;
             let label = TOKEN_MANDATORY_LABEL { Label: SID_AND_ATTRIBUTES { Sid: sid.as_mut_ptr().cast(), Attributes: INTEGRITY } };
-            if SetTokenInformation(token.0, TokenIntegrityLevel, (&raw const label).cast(), size_of::<TOKEN_MANDATORY_LABEL>() as u32 + size) == 0 {
+            if SetTokenInformation(
+                token.0,
+                TokenIntegrityLevel,
+                (&raw const label).cast(),
+                size_of::<TOKEN_MANDATORY_LABEL>() as u32 + size,
+            ) == 0
+            {
                 return Err(os("low integrity"));
             }
             AdjustTokenPrivileges(token.0, 1, std::ptr::null(), 0, std::ptr::null_mut(), std::ptr::null_mut());
             // Each of these policies is a set of bits; bit 0 is the ban in all three.
-            let mut policies = vec![(ProcessDynamicCodePolicy, 1u32), (ProcessImageLoadPolicy, 0b11), (ProcessExtensionPointDisablePolicy, 1)];
+            let mut policies =
+                vec![(ProcessDynamicCodePolicy, 1u32), (ProcessImageLoadPolicy, 0b11), (ProcessExtensionPointDisablePolicy, 1)];
             if self == Lock::NoWin32k {
                 policies.push((ProcessSystemCallDisablePolicy, 1));
             }

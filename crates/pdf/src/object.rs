@@ -5,17 +5,33 @@ use lopdf::{Dictionary, Document, IncrementalDocument, LoadOptions, Object, Obje
 use std::collections::{BTreeMap, HashSet};
 
 pub fn open(bytes: &[u8], password: Option<&str>) -> Result<Document> {
-    let load = |password: Option<&str>| {
+    let load = |rebuild: bool| {
         let options = LoadOptions {
             password: password.map(str::to_owned),
             max_decompressed_size: Some(limits::STREAM),
+            force_reconstruct: rebuild,
             ..LoadOptions::default()
         };
         Document::load_mem_with_options(bytes, options)
     };
-    let doc = load(password)?;
+    let mut doc = load(false)?;
     if doc.is_encrypted() {
         return Err(Error::Password);
+    }
+    // lopdf skips in silence an object that is not where the index says. Better to look for it.
+    if misses_objects(&doc) {
+        doc = load(true)?;
+    }
+    if own_filters(&doc) {
+        return Err(Error::Refused("only some parts of the file are protected (its attachments), which is not supported yet".into()));
+    }
+    // It also reads as empty a stream that does not say its length. Its content would be lost.
+    if doc
+        .objects
+        .values()
+        .any(|o| o.as_stream().is_ok_and(|s| s.content.is_empty() && key(&doc, &s.dict, b"Length").as_i64().unwrap_or(-1) != 0))
+    {
+        return Err(Error::Damaged("a part of it does not say its length".into()));
     }
     let pages = doc.get_pages().len();
     if pages == 0 {
@@ -25,6 +41,28 @@ pub fn open(bytes: &[u8], password: Option<&str>) -> Result<Document> {
         return Err(Error::Refused(format!("{pages} pages, more than the {} allowed", limits::PAGES)));
     }
     Ok(doc)
+}
+
+fn misses_objects(doc: &Document) -> bool {
+    let there: HashSet<u32> = doc.objects.keys().map(|id| id.0).collect();
+    let used = |(id, entry): (&u32, &lopdf::xref::XrefEntry)| {
+        matches!(entry, lopdf::xref::XrefEntry::Normal { offset, .. } if *offset > 0) && *id > 0 && !there.contains(id)
+    };
+    let encrypt = doc.encryption_state.as_ref().and_then(|s| s.encrypt_object_id()).map(|id| id.0);
+    doc.reference_table.entries.iter().any(|entry| used(entry) && Some(*entry.0) != encrypt)
+}
+
+/// lopdf decrypts every stream the same way. Files that protect only their attachments would keep
+/// them scrambled without a word.
+fn own_filters(doc: &Document) -> bool {
+    doc.encryption_state.as_ref().is_some_and(|s| s.default_stream_filter() == b"Identity" || s.default_string_filter() == b"Identity")
+}
+
+/// Signatures of the content. The rights that Adobe once sold for its Reader (UR3) look the same.
+pub fn signatures(doc: &Document) -> usize {
+    let rights = doc.catalog().ok().and_then(|c| sub(doc, c, b"Perms")?.get(b"UR3").ok()?.as_reference().ok());
+    let signed = |d: &Dictionary| (d.has(b"ByteRange") && d.has(b"Contents")) || is_name(doc, d, b"Type", b"Sig") && !d.has(b"FT");
+    doc.objects.iter().filter(|(id, o)| Some(**id) != rights && o.as_dict().is_ok_and(signed)).count()
 }
 
 /// Follows references until a value. A loop or a missing object is null.
@@ -113,11 +151,28 @@ pub fn name_tree(entries: BTreeMap<Vec<u8>, Object>) -> Dictionary {
     Dictionary::from_iter([("Names", Object::Array(flat))])
 }
 
+/// The same for names that people read and no link uses. Mixed encodings cannot be put in one order, so
+/// one name with other letters turns all of them into UTF-16.
+pub fn label_tree(entries: BTreeMap<Vec<u8>, Object>) -> Dictionary {
+    let entries: Vec<(String, Object)> = entries.into_iter().map(|(k, v)| (text(&k), v)).collect();
+    let plain = entries.iter().all(|(k, _)| k.is_ascii());
+    let encode = |k: &str| if plain { k.as_bytes().to_vec() } else { utf16(k) };
+    name_tree(entries.into_iter().map(|(k, v)| (encode(&k), v)).collect())
+}
+
+fn utf16(value: &str) -> Vec<u8> {
+    [0xFE, 0xFF].into_iter().chain(value.encode_utf16().flat_map(u16::to_be_bytes)).collect()
+}
+
 /// Text of a string of the file, which is UTF-16, UTF-8 or close enough to Latin-1.
 pub fn text(bytes: &[u8]) -> String {
     match bytes {
-        [0xFE, 0xFF, rest @ ..] => String::from_utf16_lossy(&rest.chunks(2).map(|c| u16::from_be_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<_>>()),
-        [0xFF, 0xFE, rest @ ..] => String::from_utf16_lossy(&rest.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<_>>()),
+        [0xFE, 0xFF, rest @ ..] => {
+            String::from_utf16_lossy(&rest.chunks(2).map(|c| u16::from_be_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<_>>())
+        }
+        [0xFF, 0xFE, rest @ ..] => {
+            String::from_utf16_lossy(&rest.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<_>>())
+        }
         [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
         _ => bytes.iter().map(|&b| b as char).collect(),
     }
@@ -127,9 +182,7 @@ pub fn text_string(value: &str) -> Object {
     if value.is_ascii() {
         return Object::string_literal(value);
     }
-    let mut out = vec![0xFE, 0xFF];
-    value.encode_utf16().for_each(|unit| out.extend(unit.to_be_bytes()));
-    Object::String(out, lopdf::StringFormat::Hexadecimal)
+    Object::String(utf16(value), lopdf::StringFormat::Hexadecimal)
 }
 
 /// The conformance the file declares in its metadata, such as `PDF/A-3b`.
@@ -159,6 +212,9 @@ pub fn claims(doc: &Document) -> Vec<String> {
 pub fn write(doc: &mut Document) -> Result<Vec<u8>> {
     doc.trailer.remove(b"Prev");
     doc.trailer.remove(b"XRefStm");
+    // Containers of the old file, which the writer leaves out but would still count.
+    doc.objects.retain(|_, o| !matches!(o.type_name(), Ok(b"ObjStm" | b"XRef")));
+    doc.max_id = doc.objects.keys().map(|id| id.0).max().unwrap_or(0);
     let modern = !claims(doc).iter().any(|c| c.starts_with("PDF/A-1"));
     let options = SaveOptions { use_object_streams: modern, use_xref_streams: modern, ..Default::default() };
     if !modern {
@@ -170,32 +226,41 @@ pub fn write(doc: &mut Document) -> Result<Vec<u8>> {
 }
 
 /// Changes that are appended after the original bytes, which stay as they were.
-pub struct Append(IncrementalDocument);
+///
+/// A damaged file has no index to append to, or its positions do not count from the first byte. It is
+/// then written again whole, and [`Append::rewrites`] says so.
+pub struct Append {
+    file: IncrementalDocument,
+    whole: Option<Document>,
+}
 
 impl Append {
     pub fn new(bytes: &[u8], doc: Document) -> Result<Self> {
-        if doc.xref_recovery.is_some() || doc.xref_start == 0 {
-            return Err(Error::Damaged("its index is broken, so nothing can be appended safely".into()));
-        }
-        Ok(Append(IncrementalDocument::create_from(bytes.to_vec(), doc)))
+        let sound = doc.xref_recovery.is_none() && doc.xref_start != 0 && bytes.starts_with(b"%PDF-");
+        let whole = (!sound).then(|| doc.clone());
+        Ok(Append { file: IncrementalDocument::create_from(bytes.to_vec(), doc), whole })
+    }
+
+    pub fn rewrites(&self) -> bool {
+        self.whole.is_some()
     }
 
     pub fn before(&self) -> &Document {
-        self.0.get_prev_documents()
+        self.file.get_prev_documents()
     }
 
     pub fn edit(&mut self, id: ObjectId) -> Result<&mut Dictionary> {
-        self.0.opt_clone_object_to_new_document(id)?;
-        dict_mut(&mut self.0.new_document, id).ok_or_else(|| Error::Damaged(format!("object {} is not a dictionary", id.0)))
+        self.file.opt_clone_object_to_new_document(id)?;
+        dict_mut(&mut self.file.new_document, id).ok_or_else(|| Error::Damaged(format!("object {} is not a dictionary", id.0)))
     }
 
     pub fn edit_object(&mut self, id: ObjectId) -> Result<&mut Object> {
-        self.0.opt_clone_object_to_new_document(id)?;
-        Ok(self.0.new_document.get_object_mut(id)?)
+        self.file.opt_clone_object_to_new_document(id)?;
+        Ok(self.file.new_document.get_object_mut(id)?)
     }
 
     pub fn add(&mut self, object: impl Into<Object>) -> ObjectId {
-        self.0.new_document.add_object(object)
+        self.file.new_document.add_object(object)
     }
 
     /// The dictionary under `name`, which may be an object of its own or be written inside `owner`.
@@ -214,8 +279,14 @@ impl Append {
     }
 
     pub fn finish(mut self) -> Result<Vec<u8>> {
+        if let Some(mut whole) = self.whole {
+            whole.max_id = self.file.new_document.max_id;
+            whole.objects.append(&mut self.file.new_document.objects);
+            whole.encryption_state = None;
+            return write(&mut whole);
+        }
         let mut out = Vec::new();
-        self.0.save_to(&mut out)?;
+        self.file.save_to(&mut out)?;
         Ok(out)
     }
 }
