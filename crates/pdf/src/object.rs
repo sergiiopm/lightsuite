@@ -94,6 +94,7 @@ pub fn open(bytes: &[u8], password: Option<&str>) -> Result<File> {
     if misses_objects(&doc) {
         doc = load(true)?;
     }
+    settle_filters(&mut doc);
     if own_filters(&doc) {
         return Err(Error::Refused("only some parts of the file are protected (its attachments), which is not supported yet".into()));
     }
@@ -123,6 +124,39 @@ fn misses_objects(doc: &Document) -> bool {
     };
     let encrypt = doc.encryption_state.as_ref().and_then(|s| s.encrypt_object_id()).map(|id| id.0);
     doc.reference_table.entries.iter().any(|entry| used(entry) && Some(*entry.0) != encrypt)
+}
+
+/// How a stream is packed may be said in other objects. lopdf does not follow them when it unpacks, and takes the bytes of
+/// a predictor for content, so they are written in place. What is itself a stream (the globals of JBIG2) stays apart.
+fn settle_filters(doc: &mut Document) {
+    fn whole(doc: &Document, value: &Object, depth: usize) -> Object {
+        match value {
+            _ if depth > 5 => Object::Null,
+            Object::Reference(_) => match get(doc, value) {
+                Object::Stream(_) => value.clone(),
+                other => whole(doc, other, depth + 1),
+            },
+            Object::Array(a) => a.iter().map(|v| whole(doc, v, depth + 1)).collect::<Vec<_>>().into(),
+            Object::Dictionary(d) => d.iter().map(|(k, v)| (k.clone(), whole(doc, v, depth + 1))).collect::<Dictionary>().into(),
+            other => other.clone(),
+        }
+    }
+    let mut settled = Vec::new();
+    for (&id, object) in &doc.objects {
+        let Object::Stream(s) = object else { continue };
+        for name in [&b"Filter"[..], b"DecodeParms"] {
+            let Ok(value) = s.dict.get(name) else { continue };
+            let new = whole(doc, value, 0);
+            if new != *value {
+                settled.push((id, name, new));
+            }
+        }
+    }
+    for (id, name, value) in settled {
+        if let Some(d) = dict_mut(doc, id) {
+            d.set(name, value);
+        }
+    }
 }
 
 /// lopdf decrypts every stream the same way. Files that protect only their attachments would keep

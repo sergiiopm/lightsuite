@@ -36,6 +36,10 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 hayro = "0.10"
 
+# Tests pack and unpack pictures. Without this they wait for it.
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.release]
 debug = 1
 

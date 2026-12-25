@@ -309,6 +309,8 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
         return Err(Some("packed twice"));
     }
     let bad = Err(Some("could not be read"));
+    // More or less data than the size asks for means that it was not understood.
+    let other = Err(Some("their data and their size do not agree"));
     let picture = |samples, space| Ok(Picture { samples, space });
     match last {
         b"DCTDecode" | b"DCT" => {
@@ -419,8 +421,8 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
                     return Err(None);
                 }
                 let row = width.div_ceil(8);
-                if data.len() < row * height {
-                    return bad;
+                if data.len() != row * height {
+                    return other;
                 }
                 let bits = (0..height)
                     .flat_map(|y| (0..width).map(move |x| (y, x)))
@@ -432,23 +434,20 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
                 return Err(Some("unusual depth of color"));
             }
             if let Some((base, count, table)) = palette(doc, space) {
-                if data.len() < width * height || count == 0 {
-                    return bad;
+                if data.len() != width * height || count == 0 {
+                    return other;
                 }
                 let color = |i: u8| {
                     let at = i as usize * count;
                     table.get(at..at + count).map_or_else(|| vec![0; count], <[u8]>::to_vec)
                 };
                 let colors: Vec<Vec<u8>> = (0..=255).map(color).collect();
-                let data = data[..width * height].iter().flat_map(|&i| colors[i as usize].iter().copied()).collect();
+                let data = data.iter().flat_map(|&i| colors[i as usize].iter().copied()).collect();
                 return picture(Samples::Color { channels: count, data }, Some(base));
             }
             match channels(doc, space) {
-                Some(n @ (1 | 3)) if data.len() >= width * height * n => {
-                    let mut data = data;
-                    data.truncate(width * height * n);
-                    picture(Samples::Color { channels: n, data }, None)
-                }
+                Some(n @ (1 | 3)) if data.len() == width * height * n => picture(Samples::Color { channels: n, data }, None),
+                Some(1 | 3) => other,
                 Some(4) => Err(Some("printing colors (CMYK)")),
                 _ => Err(Some("special colors")),
             }
