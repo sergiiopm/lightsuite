@@ -8,7 +8,7 @@ Last run: 25 December 2026.
 |---|---|
 | Open and save without edits | 28 of 28 workbooks the same, and CSV files byte for byte |
 | Eleven kinds of edits against the same ones in Excel | 223 pairs, none repaired or refused by Excel; 154 the same, 50 with the small differences below, 16 that Excel does not allow, 3 with nothing to compare |
-| Results of formulas | 574 of 602 in `30-functions` and 3,815 of 4,267 in `31-edge-cases`; the corrections prepared for the engine bring them to 585 and 4,156 (see [`IRONCALC.md`](../../../../docs/sheetlight/IRONCALC.md)) |
+| Results of formulas | 585 of 602 in `30-functions` and 4,156 of 4,267 in `31-edge-cases`. Half of the rest is not a fault: the Excel of the tests does not have `TEXTSPLIT` and the like |
 | What cells show | every cell written down from Excel, except one odd format and the short Spanish names of months and days, which depend on Windows |
 
 ## Corrected
@@ -32,19 +32,35 @@ Most serious first. Each one has a test.
 
 ## Open: results
 
-IronCalc works these out differently. The document warns when it is opened if a formula does not
-give the result that Excel saved; the formula is kept, and Excel calculates it again. Most of them are
-corrected already in our copy of the engine, which Sheetlight does not use until it is published;
-what will still differ then is in [`IRONCALC.md`](../../../../docs/sheetlight/IRONCALC.md).
+The engine is our copy of IronCalc, with 13 corrections ([`IRONCALC.md`](../../../../docs/sheetlight/IRONCALC.md)).
+The document warns when it is opened if a formula does not give the result that Excel saved; the
+formula is kept, and Excel calculates it again.
+
+**Another value, without an error.** Only that warning tells, and there is nothing to compare with in a
+formula typed here. How a user would notice:
+
+| Importance | Formula | How it is noticed |
+|---|---|---|
+| High | A logical value as text, in Spanish: `COUNTIF(A:A,"VERDADERO")`, `SUMIF` and the like | It counts 0 where Excel in Spanish counts them. `COUNTIF(A:A,TRUE)` and `"TRUE"` are right here |
+| Medium | A logical value joined to a text: `A1&""`, `CONCATENATE` | `TRUE` is read in the middle of a Spanish sentence, and comparing it with `"VERDADERO"` fails |
+| Medium | Numbers and dates as text where Windows uses the decimal comma or puts the day first: `VALUE("1,234")`, `1.5&""`, `DATEVALUE("3/4/2024")` | 1234 for 1.234, `1.5` for `1,5`, 4 March for 3 April. The formulas always follow the way of the USA. By reading: the Windows of the tests has it too, and gives the same |
+| Medium | Names of months in `TEXT(A1,"mmmm")`, where Windows is in Spanish | `February` for `febrero`. By reading, as above |
+| Low | `LEN`, `MID`, `REPLACE` of a text with emoji | The length is 1 less for each emoji: a limit of characters checked with `LEN` lets through what Excel does not |
+| Low | `BESSELJ`, `BESSELY` | From the seventh digit on. `XIRR` from the eighth, and `RATE`, `IMCOT`, `IMSEC`, `IMTAN` in what is already 0 or in the last one |
+| Low | `=(1.1-1-0.1)`, with parentheses around all of it | 0 for 8.3E-17: better here. It is seen only in a comparison such as `=(…)=0` in another cell |
+| Low | `COUNTIF(A:A,"#N/A")` or with another error as text | Here it counts the errors. Excel in Spanish wants `"#N/D"`, which counts 0 here |
+| Low | `SUMPRODUCT` of one empty cell | 0 for `#VALUE!` |
+| Low | `DATEVALUE("22/08/2024")` where the month goes first | A date for `#VALUE!` |
+| Low | A range and an array together in an old array formula: `VLOOKUP(A1:A5,…,{2,3},FALSE)` | More values than in Excel, so a sum of them is higher |
+| Low | `CELL("address")` of another sheet, `CELL("type")` in Spanish | The name of the workbook inside the address; `l` for `r` |
+
+**With an error**, so nobody is misled:
 
 | Importance | Formulas |
 |---|---|
-| High | `COUNTIF` with `<>text`, which leaves out blank cells; `SUMPRODUCT(1/COUNTIF(…))`; `MIN(IF(…))` with empty cells; `MATCH` with −1 on data out of order |
 | High | Not known: `GETPIVOTDATA`, `BAHTTEXT`, `A1#` |
-| High | Not read: references to several sheets (`SUM(Jan:Dec!A1)`), to other workbooks (their last value is not used) |
-| Medium | `STDEVA`, `VARA`, `STDEVPA`, `VARPA` with logical values; `VALUE("16:48")`; `DATEDIF` with `"yd"`; `SHEET(ref)`; `TEXT` with `# ?/?`, `@@` or a language; `TRUE` joined to a text gives `TRUE` and not `VERDADERO` |
-| Medium | `FORECAST.ETS`, `CELL("address")`; `INDIRECT` with `F1C1` |
-| Low | `LEN` with emoji; the last digits of `BESSELJ`, `BESSELY`, `XIRR`, `IM…` |
+| High | Not read: references to several sheets (`SUM(Jan:Dec!A1)`), and to other workbooks (their last value is not used) |
+| Medium | `FORECAST.ETS`; `INDIRECT` with `F1C1`; `TEXT` with the years in Spanish (`"dd/mm/aaaa"`); `RANDBETWEEN` with arrays; `IF("VERDADERO",…)` |
 
 `LAMBDA`, `MAP`, `VSTACK` and the like could not be compared, because this Excel does not have them.
 

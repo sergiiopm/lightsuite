@@ -18,9 +18,6 @@
   "cuenta_resultados.xlsx|PyG!B32": "IronCalc re-serializes legacy formulas with the implicit-intersection operator '@' (=@INDEX(...)). Excel 365 also shows '@' for some legacy INDEX formulas; decide the formula-bar policy in WS2/WS7.",
   "cuenta_resultados.xlsx|PyG!B33": "IronCalc re-serializes legacy formulas with the implicit-intersection operator '@' (=@INDEX(...)). Excel 365 also shows '@' for some legacy INDEX formulas; decide the formula-bar policy in WS2/WS7.",
   "cuenta_resultados.xlsx|PyG!B34": "IronCalc re-serializes legacy formulas with the implicit-intersection operator '@' (=@INDEX(...)). Excel 365 also shows '@' for some legacy INDEX formulas; decide the formula-bar policy in WS2/WS7.",
-  "horario_calendario.xlsx|Calendario 2026!K16": "IronCalc applies implicit intersection (@) to a range argument that Excel evaluates as an array/range (WORKDAY holidays, WEEKDAY inside SUMPRODUCT) and returns #VALUE!. Correctness bug: report upstream / patch.",
-  "horario_calendario.xlsx|Calendario 2026!K18": "IronCalc applies implicit intersection (@) to a range argument that Excel evaluates as an array/range (WORKDAY holidays, WEEKDAY inside SUMPRODUCT) and returns #VALUE!. Correctness bug: report upstream / patch.",
-  "horario_calendario.xlsx|Calendario 2026!K19": "IronCalc applies implicit intersection (@) to a range argument that Excel evaluates as an array/range (WORKDAY holidays, WEEKDAY inside SUMPRODUCT) and returns #VALUE!. Correctness bug: report upstream / patch.",
   "informe_ventas.xlsx|Informe!B11": "IronCalc re-serializes legacy formulas with the implicit-intersection operator '@' (=@INDEX(...)). Excel 365 also shows '@' for some legacy INDEX formulas; decide the formula-bar policy in WS2/WS7.",
   "informe_ventas.xlsx|Informe!B6": "IronCalc re-serializes legacy formulas with the implicit-intersection operator '@' (=@INDEX(...)). Excel 365 also shows '@' for some legacy INDEX formulas; decide the formula-bar policy in WS2/WS7.",
   "informe_ventas.xlsx|Informe!B9": "IronCalc re-serializes legacy formulas with the implicit-intersection operator '@' (=@INDEX(...)). Excel 365 also shows '@' for some legacy INDEX formulas; decide the formula-bar policy in WS2/WS7.",
@@ -43,8 +40,7 @@
   "presupuesto_familiar.xlsx|Presupuesto 2025!N5": "Number format '#,##0.00\\ [$€-C0A]' (Excel es-ES 'Moneda' with €) is rendered as '€9.360,00 ' by IronCalc; Excel shows '9.360,00 €'. WS2 must handle [$<symbol>-<lcid>] tokens.",
   "presupuesto_familiar.xlsx|Presupuesto 2025!N6": "Number format '#,##0.00\\ [$€-C0A]' (Excel es-ES 'Moneda' with €) is rendered as '€9.360,00 ' by IronCalc; Excel shows '9.360,00 €'. WS2 must handle [$<symbol>-<lcid>] tokens.",
   "presupuesto_familiar.xlsx|Presupuesto 2025!N7": "Number format '#,##0.00\\ [$€-C0A]' (Excel es-ES 'Moneda' with €) is rendered as '€9.360,00 ' by IronCalc; Excel shows '9.360,00 €'. WS2 must handle [$<symbol>-<lcid>] tokens.",
-  "presupuesto_familiar.xlsx|Presupuesto 2025!N8": "Number format '#,##0.00\\ [$€-C0A]' (Excel es-ES 'Moneda' with €) is rendered as '€9.360,00 ' by IronCalc; Excel shows '9.360,00 €'. WS2 must handle [$<symbol>-<lcid>] tokens.",
-  "presupuesto_familiar.xlsx|Presupuesto 2025!S16": "Excel snaps a subtraction result within ~1e-15 relative of its operands to 0 (here 718,8 - 59,9*12) and shows '0,00 €'; IronCalc keeps -1e-13 and shows '-0,00 €' (red section)."
+  "presupuesto_familiar.xlsx|Presupuesto 2025!N8": "Number format '#,##0.00\\ [$€-C0A]' (Excel es-ES 'Moneda' with €) is rendered as '€9.360,00 ' by IronCalc; Excel shows '9.360,00 €'. WS2 must handle [$<symbol>-<lcid>] tokens."
  },
  "workbook": {
   "cuenta_resultados.xlsx|Inversión!B16": "IronCalc rebuilds formula text from its AST and drops/moves redundant parentheses; Excel keeps the typed text. Values are correct.",

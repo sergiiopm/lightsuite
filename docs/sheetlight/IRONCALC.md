@@ -1,7 +1,8 @@
 # Our copy of IronCalc
 
 Branch `feat/sheetlight-ironcalc`, its own git worktree, started from `feat/sheetlight-fidelity`.
-The copy of the engine is another repository, next to it, in the branch `sheetlight`.
+The copy of the engine is <https://github.com/sergiiopm/IronCalc>, branch `sheetlight`, and a clone next
+to this worktree (`fork` is the copy and `origin` the repository of the authors).
 
 ## Goal
 
@@ -19,7 +20,7 @@ to go are the wrong values that come **without an error**, because nobody notice
   (not committed, nor the `Cargo.lock` that it changes):
 
   ```toml
-  [patch."https://github.com/ironcalc/IronCalc"]
+  [patch."https://github.com/sergiiopm/IronCalc"]
   ironcalc = { path = "<copy>/xlsx" }
   ironcalc_base = { path = "<copy>/base" }
   ```
@@ -28,22 +29,24 @@ to go are the wrong values that come **without an error**, because nobody notice
 
 ## State
 
-25 December 2026. `Cargo.toml` points to IronCalc 0.9.1 as its authors publish it (`119aada6`), without
-the corrections. **They reach Sheetlight when the copy is on GitHub**: change the address and the
-`rev` of the two lines of `Cargo.toml`, and then
+25 December 2026. `Cargo.toml` points to the copy, commit `5980b0c175badec8acd71ce50210aebd14e2fe54`:
+IronCalc 0.9.1 (`119aada6`) and the 13 corrections below. Built from there, all the tests pass, and so
+do `qa.ps1 roundtrip` (28 of 28) and `edit` (223 pairs, none refused or repaired by Excel).
 
-1. `cargo test`, and take out of `tests/corpus/known-gaps.json` what the tests say that passes now;
-2. see if `whole_ranges` in `engine/workbook/formulas.rs` is still needed: the copy no longer
-   intersects those ranges;
-3. put the new figures in `apps/sheetlight/docs/qa/FINDINGS.md`.
+The pull requests are not sent, and only the branch `sheetlight` is on GitHub: the branches `pr/…` are in
+the clone. The owner decides when to write to the authors.
+
+After changing the `rev`: `cargo test`, and take out of `apps/sheetlight/tests/corpus/known-gaps.json` what
+the tests say that passes now. `whole_ranges`, in `engine/workbook/formulas.rs`, was for ranges that the
+copy no longer intersects; it does no harm, and it can be taken out when the branches are together.
 
 Different from Excel, with `qa.ps1 values`:
 
 | Engine | `30-functions` (602) | `31-edge-cases` (4,267) |
 |---|---|---|
 | 341ec87, the one before | 40 | 800 |
-| 0.9.1, `119aada6`, the one of `Cargo.toml` | 28 | 452 |
-| The copy, with the corrections | 17 | 111 |
+| 0.9.1, `119aada6` | 28 | 452 |
+| The copy, `5980b0c1` | 17 | 111 |
 
 Going from 341ec87 to 0.9.1 broke nothing: it needed small changes in seven files, and all the tests pass.
 
@@ -74,29 +77,11 @@ intersections, `LOOKUP(2,1/(…))`, `UPPER("ß")` and dates of 1900.
 
 ## Still different
 
-With an error, so nobody is misled:
+In [`FINDINGS.md`](../../apps/sheetlight/docs/qa/FINDINGS.md), "Open: results", with how each one is noticed.
 
-- Not known: `BAHTTEXT`, `GETPIVOTDATA`, `A1#`, `FORECAST.ETS`.
-- References to several sheets (`Jan:Dec!A1`) and to other workbooks.
-- `RANDBETWEEN` with arrays; `VLOOKUP(range,…,{2,3})` in an old array formula gives more values than Excel.
-
-Without an error:
-
-- `LEN`, `MID`, `REPLACE` with emoji: Excel counts two for some, the engine one.
-- The last digits of `BESSELJ`, `BESSELY`, `XIRR`, `RATE`, `IMCOT`, `IMSEC`, `IMTAN`. The largest is
-  one in the seventh digit, in `BESSELJ`.
-- `=(1.1-1-0.1)`, with parentheses around it, gives 0 and Excel 8.3E-17.
-- `SUMPRODUCT` of a single empty cell gives 0 and Excel `#VALUE!`.
-- `DATEVALUE("22/08/2024")` is read even if the region puts the month first, where Excel gives `#VALUE!`.
-- Numbers of more than 15 digits in a formula keep them all.
-
-What `qa.ps1 values` counts besides is not a fault: `VERDADERO` for `TRUE`, `F1C1` for `R1C1` and the
-texts `"TRUE"` and `"#N/A"` as criteria, because the Excel of the tests is in Spanish, and
-`TEXTSPLIT`, `TEXTBEFORE` and `TEXTAFTER`, that it does not have.
-
-Not corrected, from `REVIEW.md`: a formula with 20,000 nested parentheses overflows the stack of the
-parser and closes the app. In the engine with its language in Spanish (Sheetlight uses it in English),
-a number joined to a text keeps the point.
+A formula with 20,000 nested parentheses overflows the stack of the parser. It is limited in Sheetlight
+(`xlsx_package/limits.rs`, branch `feat/sheetlight-review-fixes`), for what is typed and for files, with
+the limits of Excel, so the copy is not changed.
 
 ## Speed
 
@@ -122,6 +107,7 @@ In the copy, with `origin` being the repository of the authors:
 ```bash
 git fetch origin
 git rebase origin/main sheetlight    # the corrections they took disappear on their own
+# after the tests: push to `fork`, and the new commit in `Cargo.toml`
 cargo test && cargo clippy --all-targets --all-features -- -D warnings
 ```
 
