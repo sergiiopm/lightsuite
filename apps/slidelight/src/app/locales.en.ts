@@ -40,6 +40,7 @@ export const files: typeof es.files = {
   unsavedTitle: "Save changes to {name}?", unsavedText: "If you don't save them, they are lost.", dontSave: "Don't save", saveAs: "Save as…", overwrite: "Overwrite",
   changedTitle: "{name} changed on disk", changedText: "Another program modified it since you opened it. Overwriting it discards those changes.",
   saveFailedTitle: "{name} was not saved", openFailed: "{name} was not opened. {reason}", saveFailed: "{name} was not saved. {reason}",
+  notOpened: "{count} files were not opened.", moreFiles: "one more|{count} more",
   openInUse: "Another program has it open and doesn't let others read it. Close it there and try again.", openDenied: "You don't have permission to read it.",
   externalChanged: "Another program changed this file.", externalRemoved: "This file is no longer in its folder. Save it so you don't lose it.",
   reload: "Reload", reloadTitle: "Reload {name}?", reloadText: "You will lose the changes you haven't saved.", reloadFailed: "{name} was not reloaded. {reason}",

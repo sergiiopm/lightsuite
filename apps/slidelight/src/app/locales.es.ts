@@ -38,6 +38,7 @@ export const files = {
   unsavedTitle: "¿Guardar los cambios de {name}?", unsavedText: "Si no los guardas, se pierden.", dontSave: "No guardar", saveAs: "Guardar como…", overwrite: "Sobrescribir",
   changedTitle: "{name} ha cambiado en el disco", changedText: "Otro programa la ha modificado desde que la abriste. Si la sobrescribes, esos cambios se pierden.",
   saveFailedTitle: "No se ha guardado {name}", openFailed: "No se ha abierto {name}. {reason}", saveFailed: "No se ha guardado {name}. {reason}",
+  notOpened: "No se han abierto {count} archivos.", moreFiles: "uno más|{count} más",
   openInUse: "Otro programa la tiene abierta y no deja leerla. Ciérrala allí e inténtalo de nuevo.", openDenied: "No tienes permiso para leerla.",
   externalChanged: "Otro programa ha cambiado este archivo.", externalRemoved: "Este archivo ya no está en su carpeta. Guárdalo para no perderlo.",
   reload: "Volver a cargar", reloadTitle: "¿Volver a cargar {name}?", reloadText: "Perderás los cambios que no has guardado.", reloadFailed: "No se ha vuelto a cargar {name}. {reason}",

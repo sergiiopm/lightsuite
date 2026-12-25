@@ -1,7 +1,7 @@
 /** Opening, saving, closing and recovering decks. Nothing here discards work without asking. After Doclight's. */
 import "./locales";
 import { holdKeys } from "@/app/hold";
-import { formatDate, t } from "@/app/i18n";
+import { formatDate, getLanguage, t } from "@/app/i18n";
 import { ask, askAbout, dismiss, dismissTag, notify } from "@/app/messages";
 import { BackendError, backend, describeError, type OpenedDeck, type Recovery } from "./backend";
 import { takeDropped } from "~/looks/pictures";
@@ -75,6 +75,7 @@ export async function newDeck(): Promise<void> {
 }
 /** One after another, in the order given. */
 export async function openPaths(paths: readonly string[]): Promise<void> {
+  const failed: { path: string; reason: string }[] = [];
   for (const path of paths) {
     try {
       show(await backend.open(path));
@@ -82,11 +83,22 @@ export async function openPaths(paths: readonly string[]): Promise<void> {
       const already = error instanceof BackendError && error.code === "alreadyOpen" ? byId(error.documentId) : undefined;
       if (already) activate(already.key);
       else {
-        notify({ tone: "error", text: t("files.openFailed", { name: nameOf(path), reason: whyNotOpened(error) }) });
+        failed.push({ path, reason: whyNotOpened(error) });
         if (codeOf(error) === "notFound") void backend.forgetRecent(path);
       }
     }
   }
+  if (failed.length === 1) notify({ tone: "error", text: t("files.openFailed", { name: nameOf(failed[0].path), reason: failed[0].reason }) });
+  else if (failed.length) notify({ tone: "error", text: [t("files.notOpened", { count: failed.length }), ...reasonsOf(failed)].join("\n") });
+}
+/** A line for each reason, with the files it is about. */
+function reasonsOf(failed: readonly { path: string; reason: string }[]): string[] {
+  const most = 5;
+  return [...Map.groupBy(failed, ({ reason }) => reason)].map(([reason, files]) => {
+    const names = files.map(({ path }) => nameOf(path));
+    const list = names.length > most ? [...names.slice(0, most - 1), t("files.moreFiles", { count: names.length - most + 1 })] : names;
+    return `${reason} ${new Intl.ListFormat(getLanguage(), { type: "conjunction" }).format(list)}.`;
+  });
 }
 /** One dialog of Windows at a time: until the first one covers the window, a second Ctrl+S would bring another. */
 let picking: Promise<unknown> | null = null;

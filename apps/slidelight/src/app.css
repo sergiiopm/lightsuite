@@ -162,4 +162,15 @@ body { user-select: none; }
   .text { padding-right: 28px; padding-bottom: 20cqh; }
 }
 
+/* So little height is for writing: the compositions are also in Ctrl+K. */
+@media (max-width: 1000px) and (max-height: 640px) {
+  .work[data-side][data-scripted] .show { padding-block: 12px; }
+  .work[data-side][data-scripted] .show-in { width: min(100%, 34vh * var(--ratio)); min-width: 0; }
+  .work[data-side][data-scripted] .show[data-zoomed] .show-view { height: 34vh; }
+  .work[data-side][data-scripted] .looks { display: none; }
+  .work[data-side][data-scripted][data-comments] .show-in { width: min(100%, 20vh * var(--ratio)); }
+  .work[data-side][data-scripted][data-comments] .show[data-zoomed] .show-view { height: 20vh; }
+}
+
+.notice p { white-space: pre-line; }
 .ui-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
