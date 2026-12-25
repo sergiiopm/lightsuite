@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import {
   BLOCK_COLS,
   BLOCK_ROWS,
@@ -159,12 +160,12 @@ export class MemoryEngine implements WorkbookEngine {
   }
 
   async openDocument(path: string): Promise<DocumentInfo> {
-    throw new EngineError("unsupported", `El motor de pruebas no puede abrir «${path}».`);
+    throw new EngineError("unsupported", `The test engine cannot open "${path}".`);
   }
 
   async openBytes(fileName: string, bytes: Uint8Array): Promise<DocumentInfo> {
     if (!fileName.toLowerCase().endsWith(".csv")) {
-      throw new EngineError("unsupported", "El motor de pruebas solo abre CSV.");
+      throw new EngineError("unsupported", "The test engine only opens CSV.");
     }
     const info = await this.newDocument();
     const doc = this.doc(info.doc);
@@ -515,7 +516,7 @@ export class MemoryEngine implements WorkbookEngine {
             break;
           }
           case "deleteSheet": {
-            if (doc.sheets.length === 1) throw new EngineError("invalidOp", "Un libro debe contener al menos una hoja visible.");
+            if (doc.sheets.length === 1) throw new EngineError("invalidOp", t("msg.lastSheet"));
             doc.sheets = doc.sheets.filter((s) => s.meta.id !== op.sheet);
             if (doc.activeSheet === op.sheet) doc.activeSheet = doc.sheets[0].meta.id;
             sheetsChanged = true;
@@ -524,10 +525,10 @@ export class MemoryEngine implements WorkbookEngine {
           case "renameSheet": {
             const name = op.name.trim();
             if (!name || name.length > 31 || /[\\/?*[\]:]/.test(name)) {
-              throw new EngineError("sheetName", "El nombre de la hoja no es válido.");
+              throw new EngineError("sheetName", t("msg.sheetBadName"));
             }
             if (doc.sheets.some((s) => s.meta.id !== op.sheet && s.meta.name.toLowerCase() === name.toLowerCase())) {
-              throw new EngineError("sheetName", "Ya existe una hoja con ese nombre.");
+              throw new EngineError("sheetName", t("msg.sheetSameName"));
             }
             const sheet = this.sheet(doc, op.sheet);
             sheet.meta = { ...sheet.meta, name };
@@ -557,7 +558,7 @@ export class MemoryEngine implements WorkbookEngine {
             break;
           }
           default:
-            throw new EngineError("unsupported", `Operación no disponible en el motor de pruebas: ${op.type}.`);
+            throw new EngineError("unsupported", `Operation not available in the test engine: ${op.type}.`);
         }
       }
     } catch (error) {
@@ -601,13 +602,13 @@ export class MemoryEngine implements WorkbookEngine {
 
   private doc(id: DocumentId): MemDoc {
     const doc = this.docs.get(id);
-    if (!doc) throw new EngineError("notFound", "El documento ya no está abierto.");
+    if (!doc) throw new EngineError("notFound", "The document is no longer open.");
     return doc;
   }
 
   private sheet(doc: MemDoc, id: SheetId): MemSheet {
     const sheet = doc.sheets.find((s) => s.meta.id === id);
-    if (!sheet) throw new EngineError("notFound", "La hoja no existe.");
+    if (!sheet) throw new EngineError("notFound", "The sheet does not exist.");
     return sheet;
   }
 

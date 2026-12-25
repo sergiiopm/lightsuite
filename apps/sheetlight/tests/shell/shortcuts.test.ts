@@ -69,11 +69,12 @@ describe("shortcut matching", () => {
 
 describe("shortcut labels", () => {
   it("formats Spanish Windows labels", () => {
-    expect(formatShortcut("Mod+Shift+L")).toBe("Ctrl+Mayús+L");
-    expect(formatShortcut("Mod+Plus")).toBe("Ctrl++");
-    expect(formatShortcut("Mod+PageDown")).toBe("Ctrl+AvPág");
-    expect(formatShortcut("Shift+F11")).toBe("Mayús+F11");
-    expect(formatShortcut("Mod+Alt+v")).toBe("Ctrl+Alt+V");
+    expect(formatShortcut("Mod+Shift+L")).toBe("Ctrl Mayús L");
+    expect(formatShortcut("Mod+Plus")).toBe("Ctrl +");
+    expect(formatShortcut("Mod+Minus")).toBe("Ctrl -");
+    expect(formatShortcut("Mod+PageDown")).toBe("Ctrl Av Pág");
+    expect(formatShortcut("Shift+F11")).toBe("Mayús F11");
+    expect(formatShortcut("Mod+Alt+V")).toBe("Ctrl Alt V");
   });
 
   it("detects editable targets", () => {

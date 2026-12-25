@@ -1,4 +1,5 @@
-import { OPEN_FILTERS, SAVE_FILTERS } from "@/files/types";
+import { t } from "@/app/i18n";
+import { openFilters, saveFilters } from "@/files/types";
 
 // File bytes cross the Tauri IPC boundary as raw binary (no base64): reads come
 // back as an ArrayBuffer (`tauri::ipc::Response`), writes send the bytes as the
@@ -21,9 +22,9 @@ export async function writePathBytes(path: string, bytes: Uint8Array): Promise<v
 export async function pickOpenPaths(): Promise<string[]> {
   const { open } = await import("@tauri-apps/plugin-dialog");
   const selected = await open({
-    title: "Abrir libros",
+    title: t("cmd.file.open").replace("…", ""),
     multiple: true,
-    filters: OPEN_FILTERS,
+    filters: openFilters(),
   });
 
   if (!selected) return [];
@@ -33,9 +34,9 @@ export async function pickOpenPaths(): Promise<string[]> {
 export async function pickSavePath(defaultPath: string): Promise<string | null> {
   const { save } = await import("@tauri-apps/plugin-dialog");
   const selected = await save({
-    title: "Guardar libro",
+    title: t("cmd.file.save"),
     defaultPath,
-    filters: SAVE_FILTERS,
+    filters: saveFilters(),
   });
 
   return selected ?? null;

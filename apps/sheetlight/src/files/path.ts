@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type { WorkbookFormat } from "@/files/types";
 
 export function getFileName(path: string): string {
@@ -28,7 +29,7 @@ export function formatLabel(format: WorkbookFormat): string {
 
 /** Name of a new, unsaved workbook ("Libro1.xlsx", "Libro2.xlsx", ...), like Excel. */
 export function untitledFileName(number: number): string {
-  return `Libro${number}.xlsx`;
+  return t("shell.untitled", { n: String(number) });
 }
 
 export function samePath(a: string, b: string): boolean {

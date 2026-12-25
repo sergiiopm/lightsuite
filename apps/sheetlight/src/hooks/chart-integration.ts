@@ -44,7 +44,17 @@ export interface ChartInsertContext {
 
 export type ChartInsertHandler = (context: ChartInsertContext) => void | Promise<void>;
 
+/** The chart that has the selection, and what the bar can do with it. */
+export interface SelectedChart {
+  readonly variant: string | null;
+  edit(): void;
+  setVariant(variant: string): void;
+  copyImage(): void;
+  remove(): void;
+}
+
 export class ChartIntegration {
+  readonly selected: Store<SelectedChart | null> = createStore<SelectedChart | null>(null);
   readonly layer: Store<ComponentType<ChartLayerProps> | null> = createStore<ComponentType<ChartLayerProps> | null>(null);
   readonly insertHandler: Store<ChartInsertHandler | null> = createStore<ChartInsertHandler | null>(null);
 

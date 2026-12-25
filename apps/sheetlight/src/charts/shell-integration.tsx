@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import { useMemo, useRef } from "react";
 import type { WorkbookEngine } from "@/engine/contract";
 import type { AppController } from "@/hooks/app-controller";
@@ -16,7 +17,7 @@ function shellEngine(engine: WorkbookEngine, apply: ShellApply): WorkbookEngine 
       if (prop === "apply") {
         return async (_doc: unknown, ops: Parameters<WorkbookEngine["apply"]>[1]) => {
           const result = (await apply(ops)) as Awaited<ReturnType<WorkbookEngine["apply"]>> | null;
-          if (!result) throw new Error("No se pudo modificar el gráfico.");
+          if (!result) throw new Error(t("chart.changeFailed"));
           return result;
         };
       }
@@ -40,7 +41,7 @@ export function installCharts(controller: AppController): void {
   controller.charts.setLayer(ShellChartLayer);
   controller.charts.setInsertHandler(({ doc, sheet, selection }) => {
     if (!requestChartInsert({ doc, sheet, ranges: selection.ranges, active: selection.active })) {
-      controller.notify("No se puede insertar un gráfico en este documento.", "info");
+      controller.notify(t("chart.notHere"), "info");
     }
   });
 }

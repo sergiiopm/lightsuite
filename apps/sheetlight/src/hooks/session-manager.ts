@@ -1,16 +1,17 @@
+import { t } from "@/app/i18n";
 import {
   EngineError,
   type ApplyResult,
   type CsvOptions,
   type DocumentInfo,
   type EngineOp,
-  type FidelityFeature,
   type OpenOptions,
   type SaveFormat,
   type SaveResult,
   type WorkbookEngine,
 } from "@/engine/contract";
 import type { SheetId } from "@/engine/types";
+import { featureLabel, joinList } from "@/files/fidelity";
 import { getFileName, getFormatFromPath, samePath } from "@/files/path";
 import type { FileGateway, PickedFile } from "@/hooks/file-gateway";
 import { createStore, type Store } from "@/hooks/store";
@@ -49,33 +50,8 @@ export interface SessionManagerHooks {
   csvSaveDelimiter?(): NonNullable<CsvOptions["delimiter"]>;
 }
 
-const SUPPORTED_MESSAGE = "Sheetlight solo abre archivos .xlsx, .xls y .csv.";
-
-const FEATURE_NAMES: Record<FidelityFeature, string> = {
-  charts: "gráficos",
-  images: "imágenes",
-  shapes: "formas",
-  comments: "comentarios",
-  dataValidation: "validación de datos",
-  autoFilter: "filtros",
-  conditionalFormatting: "formato condicional",
-  pivotTables: "tablas dinámicas",
-  tables: "tablas",
-  macros: "macros",
-  externalLinks: "vínculos externos",
-  sparklines: "minigráficos",
-  slicers: "segmentaciones",
-  other: "otros elementos",
-  formulas: "las fórmulas",
-  formatting: "los formatos",
-};
-
-export function featureName(feature: FidelityFeature): string {
-  return FEATURE_NAMES[feature];
-}
-
-/** Spanish, user-facing message for anything thrown by the engine or the platform. */
-export function errorMessage(error: unknown, fallback = "Se ha producido un error inesperado."): string {
+/** User-facing message for anything thrown by the engine or the platform. */
+export function errorMessage(error: unknown, fallback = t("msg.unexpected")): string {
   if (error instanceof EngineError) return error.message;
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === "string" && error) return error;
@@ -184,7 +160,7 @@ export class SessionManager {
       this.addSession(session, false);
       return session;
     } catch (error) {
-      this.hooks.onError(errorMessage(error, "No se pudo crear el libro."));
+      this.hooks.onError(errorMessage(error, t("msg.createFailed")));
       return null;
     }
   }
@@ -209,7 +185,7 @@ export class SessionManager {
     }
     const name = getFileName(path);
     if (!getFormatFromPath(path)) {
-      this.hooks.onError(`«${name}»: ${SUPPORTED_MESSAGE}`);
+      this.hooks.onError(t("msg.supported", { name }));
       return null;
     }
     try {
@@ -219,7 +195,7 @@ export class SessionManager {
       this.hooks.onPathUsed?.(path);
       return session;
     } catch (error) {
-      this.hooks.onError(`No se pudo abrir «${name}». ${errorMessage(error, "")}`.trim());
+      this.hooks.onError(t("msg.openFailedName", { name, error: errorMessage(error, "") }).trim());
       return null;
     }
   }
@@ -228,14 +204,14 @@ export class SessionManager {
   async openFiles(files: ReadonlyArray<PickedFile>): Promise<void> {
     for (const file of files) {
       if (!getFormatFromPath(file.name)) {
-        this.hooks.onError(`«${file.name}»: ${SUPPORTED_MESSAGE}`);
+        this.hooks.onError(t("msg.supported", { name: file.name }));
         continue;
       }
       try {
         const info = await this.engine.openBytes(file.name, file.bytes, this.openOptions(file.name));
         this.addSession(this.createSession(info, { kind: "bytes", name: file.name, bytes: file.bytes }), true);
       } catch (error) {
-        this.hooks.onError(`No se pudo abrir «${file.name}». ${errorMessage(error, "")}`.trim());
+        this.hooks.onError(t("msg.openFailedName", { name: file.name, error: errorMessage(error, "") }).trim());
       }
     }
   }
@@ -246,7 +222,7 @@ export class SessionManager {
       if (this.files.native) await this.openPaths(await this.files.pickOpenPaths());
       else await this.openFiles(await this.files.pickBrowserFiles());
     } catch (error) {
-      this.hooks.onError(errorMessage(error, "No se pudo abrir el libro."));
+      this.hooks.onError(errorMessage(error, t("msg.openFailed")));
     }
   }
 
@@ -270,7 +246,7 @@ export class SessionManager {
       await this.engine.closeDocument(oldDoc).catch(() => undefined);
       return true;
     } catch (error) {
-      this.hooks.onError(`No se pudo volver a abrir el CSV. ${errorMessage(error, "")}`.trim());
+      this.hooks.onError(t("msg.reopenFailed", { error: errorMessage(error, "") }).trim());
       return false;
     }
   }
@@ -297,7 +273,7 @@ export class SessionManager {
       if (!target) return false;
       return await this.write(session, target, getFormatFromPath(target) === "csv" ? "csv" : "xlsx");
     } catch (error) {
-      this.hooks.onError(errorMessage(error, "No se pudo guardar el libro."));
+      this.hooks.onError(errorMessage(error, t("msg.saveFailed")));
       return false;
     }
   }
@@ -312,7 +288,7 @@ export class SessionManager {
         csv: format === "csv" ? { delimiter: this.hooks.csvSaveDelimiter?.() ?? ";" } : undefined,
       });
     } catch (error) {
-      this.hooks.onError(`No se pudo guardar «${name}». ${errorMessage(error, "")}`.trim());
+      this.hooks.onError(t("msg.saveFailedName", { name, error: errorMessage(error, "") }).trim());
       return false;
     }
     const sourceFormat = format === "csv" ? "csv" : "xlsx";
@@ -322,10 +298,10 @@ export class SessionManager {
     const visibleSheets = session.info.sheets.filter((s) => !s.hidden).length;
     if (format === "csv" && visibleSheets > 1) {
       const sheetName = session.info.sheets.find((s) => s.id === session.activeSheet)?.name ?? "";
-      this.hooks.onInfo(`CSV solo guarda una hoja: se ha guardado «${sheetName}».`);
+      this.hooks.onInfo(t("msg.csvOneSheet", { name: sheetName }));
     }
     if (result.lost.length > 0) {
-      this.hooks.onInfo(`«${name}» se ha guardado, pero se han perdido: ${result.lost.map(featureName).join(", ")}.`);
+      this.hooks.onInfo(t("msg.savedLost", { name, list: joinList(result.lost.map((feature) => featureLabel(feature, 2))) }));
     }
     return true;
   }

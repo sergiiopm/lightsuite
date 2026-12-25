@@ -40,7 +40,7 @@ describe("SessionManager: documents", () => {
   it("rejects unsupported files with a Spanish message", async () => {
     const { manager, hooks } = await setup();
     expect(await manager.openPath("C:\\notas.docx")).toBeNull();
-    expect(hooks.errors[0]).toContain("«notas.docx»");
+    expect(hooks.errors[0]).toContain('"notas.docx"');
   });
 
   it("opens queued paths in order", async () => {
@@ -230,7 +230,7 @@ describe("WorkbookSession: sheets and selection", () => {
     const { manager, hooks } = await setup();
     const session = manager.active!;
     expect(await manager.apply(session, [{ type: "renameSheet", sheet: session.activeSheet, name: "a/b" }])).toBeNull();
-    expect(hooks.errors).toEqual(["El nombre de la hoja no es válido."]);
+    expect(hooks.errors).toEqual(["El nombre de la hoja no puede contener \\ / ? * [ ] :"]);
   });
 
   it("tracks CSV loading progress", async () => {

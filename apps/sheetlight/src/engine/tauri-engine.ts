@@ -28,6 +28,7 @@ import {
   type TextSample,
   type WorkbookEngine,
 } from "@/engine/contract";
+import { engineMessage } from "@/locales/engine";
 import type { CellAddress, CellRange, Direction, DocumentId, SheetId, StyleId } from "@/engine/types";
 
 /** Tauri event carrying `EngineEvent`s (see `src-tauri/src/engine/types.rs`). */
@@ -37,9 +38,9 @@ function toEngineError(error: unknown): EngineError {
   if (error instanceof EngineError) return error;
   if (error && typeof error === "object" && "code" in error && "message" in error) {
     const { code, message } = error as { code: EngineErrorCode; message: string };
-    return new EngineError(code, message);
+    return new EngineError(code, engineMessage(message));
   }
-  return new EngineError("internal", typeof error === "string" ? error : "Error inesperado del motor.");
+  return new EngineError("internal", engineMessage(typeof error === "string" ? error : "Error inesperado del motor."));
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -64,7 +65,7 @@ export class TauriEngine implements WorkbookEngine {
   }
 
   async openBytes(): Promise<DocumentInfo> {
-    throw new EngineError("unsupported", "En la aplicación de escritorio los libros se abren por ruta.");
+    throw new EngineError("unsupported", engineMessage("En la aplicación de escritorio los libros se abren por ruta."));
   }
 
   getDocumentInfo(doc: DocumentId): Promise<DocumentInfo> {
@@ -147,7 +148,8 @@ export class TauriEngine implements WorkbookEngine {
   subscribe(listener: EngineEventListener): () => void {
     this.listeners.add(listener);
     this.unlisten ??= listen<EngineEvent>(ENGINE_EVENT, ({ payload }) => {
-      for (const l of this.listeners) l(payload);
+      const event = payload.type === "loadProgress" && payload.error ? { ...payload, error: engineMessage(payload.error) } : payload;
+      for (const l of this.listeners) l(event);
     });
     return () => {
       this.listeners.delete(listener);

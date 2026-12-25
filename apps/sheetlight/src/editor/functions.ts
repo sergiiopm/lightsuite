@@ -1,12 +1,14 @@
 /**
  * Function catalog for autocomplete and signature help: en-US names (formulas
  * are always English), the Spanish Excel name (so `=BUSCARV` finds VLOOKUP),
- * Spanish descriptions and argument names/descriptions.
+ * and the Spanish help. The English help is in `locales/functions.en.ts`.
  *
  * Argument spec syntax (compact on purpose, ~200 entries):
  *   "nombre: descripción | [opcional]: descripción | valor2...: repetible"
  * `[x]` marks an optional argument and a trailing `...` a repeating one.
  */
+import { getLanguage, t } from "@/app/i18n";
+import { FUNCTIONS_EN } from "@/locales/functions.en";
 
 export type FunctionCategory =
   | "math"
@@ -19,17 +21,7 @@ export type FunctionCategory =
   | "financial"
   | "info";
 
-export const CATEGORY_LABELS: Record<FunctionCategory, string> = {
-  math: "Matemáticas y trigonometría",
-  statistical: "Estadísticas",
-  logical: "Lógicas",
-  lookup: "Búsqueda y referencia",
-  array: "Matrices dinámicas",
-  text: "Texto",
-  date: "Fecha y hora",
-  financial: "Financieras",
-  info: "Información",
-};
+export const categoryLabel = (category: FunctionCategory): string => t(`ed.${category}`);
 
 export interface FunctionArg {
   readonly name: string;
@@ -315,7 +307,22 @@ const RAW: Record<FunctionCategory, ReadonlyArray<Row>> = {
 };
 
 export const FUNCTIONS: ReadonlyArray<FunctionInfo> = (Object.keys(RAW) as FunctionCategory[]).flatMap((category) =>
-  RAW[category].map(([name, es, description, args]) => ({ name, es, category, description, args: parseArgs(args) })),
+  RAW[category].map(([name, es, description, args]) => {
+    const [descriptionEn, argsEn] = FUNCTIONS_EN[name] ?? [description, args];
+    const spanish = parseArgs(args);
+    const english = parseArgs(argsEn);
+    return {
+      name,
+      es,
+      category,
+      get description() {
+        return getLanguage() === "es" ? description : descriptionEn;
+      },
+      get args() {
+        return getLanguage() === "es" ? spanish : english;
+      },
+    };
+  }),
 );
 
 const BY_NAME = new Map<string, FunctionInfo>(FUNCTIONS.map((f) => [f.name, f]));

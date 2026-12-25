@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type { FindMatch, FindQuery, SheetMeta } from "@/engine/contract";
 import { cellRange, type CellAddress } from "@/engine/types";
 import type { AppController } from "@/hooks/app-controller";
@@ -105,13 +106,13 @@ export async function findNext(c: AppController, options: FindOptions, backwards
     const s = session.selection.get();
     const next = pickNext(matches, { sheet: s.sheet, ...s.active }, session.info.sheets, options.byColumns, backwards);
     if (!next) {
-      c.notify(`No se encuentra «${options.text}».`, "info");
+      c.notify(t("msg.notFound", { text: options.text }), "info");
       return null;
     }
     await revealMatch(c, next, query.within !== undefined);
     return next;
   } catch (error) {
-    c.notify(error instanceof Error ? error.message : "No se pudo buscar.", "error");
+    c.notify(error instanceof Error ? error.message : t("msg.findFailed"), "error");
     return null;
   }
 }
@@ -136,19 +137,19 @@ export async function replaceAll(c: AppController, options: FindOptions, replace
   if (!query) return 0;
   const result = await c.apply([{ type: "replace", query, replacement, all: true }]);
   if (!result) return 0;
-  c.notify(result.affected === 0 ? `No se encuentra «${options.text}».` : `Se han realizado ${result.affected.toLocaleString("es-ES")} reemplazos.`, "info");
+  c.notify(result.affected === 0 ? t("msg.notFound", { text: options.text }) : t("msg.replaced", { count: result.affected }), "info");
   return result.affected;
 }
 
 /** "Ir a": returns a Spanish error, or null when it navigated. */
 export async function goTo(c: AppController, text: string): Promise<string | null> {
   const session = c.session;
-  if (!session) return "No hay ningún libro abierto.";
+  if (!session) return t("msg.noWorkbook");
   const ref = parseReference(text, session.info.sheets);
-  if (!ref) return "La referencia no es válida. Ejemplos: B7, A1:C10, Hoja2!A1.";
+  if (!ref) return t("msg.badReference");
   const sheet = ref.sheet ?? session.activeSheet;
   const meta = session.info.sheets.find((s) => s.id === sheet);
-  if (meta?.hidden) return `La hoja «${meta.name}» está oculta.`;
+  if (meta?.hidden) return t("msg.sheetHidden", { name: meta.name });
   await c.select(sheet, ref.range);
   return null;
 }

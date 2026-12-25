@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type {
   ApplyResult,
   BorderPreset,
@@ -122,6 +123,8 @@ export class AppController {
   readonly charts = new ChartIntegration();
 
   readonly dialog = createStore<DialogState | null>(null);
+  /** The Ctrl+K palette is open. */
+  readonly palette = createStore(false);
   readonly filterMenu = createStore<FilterMenuState | null>(null);
   readonly contextMenu = createStore<ContextMenuState | null>(null);
   readonly notices = createStore<ReadonlyArray<Notice>>([]);
@@ -168,6 +171,7 @@ export class AppController {
       () => this.stats.dispose(),
       this.manager.state.subscribe(() => this.bindActiveSession()),
       this.charts.insertHandler.subscribe(() => this.registry.changed()),
+      this.charts.selected.subscribe(() => this.registry.changed()),
       this.clipboard.clip.subscribe(() => {
         this.updateMarquee();
         this.registry.changed();
@@ -236,7 +240,7 @@ export class AppController {
   get modalOpen(): boolean {
     const dialog = this.dialog.get();
     // "Buscar y reemplazar" is modeless (like Excel): the grid keeps working.
-    return (dialog !== null && dialog.kind !== "find") || this.manager.pending.get() !== null;
+    return (dialog !== null && dialog.kind !== "find") || this.palette.get() || this.manager.pending.get() !== null;
   }
 
   // ----- active session tracking -----------------------------------------------
@@ -446,7 +450,7 @@ export class AppController {
     if (!session) return;
     const selection = session.selection.get();
     if (selection.ranges.length > 1) {
-      this.notify("Este comando no se puede usar con selecciones múltiples.", "error");
+      this.notify(t("msg.multiSelection"), "error");
       return;
     }
     const range = activeRangeOf(selection);
@@ -472,7 +476,7 @@ export class AppController {
     if (!session) return;
     const selection = session.selection.get();
     if (selection.ranges.length > 1) {
-      this.notify("Este comando no se puede usar con selecciones múltiples.", "error");
+      this.notify(t("msg.multiSelection"), "error");
       return;
     }
     let data = contents ?? null;
@@ -486,11 +490,11 @@ export class AppController {
     const clip = this.clipboard.clip.get();
     const source = choosePasteSource(clip, data);
     if (!source) {
-      if (data === null && !clip) this.notify("No se puede leer el portapapeles. Usa Ctrl+V para pegar.", "error");
+      if (data === null && !clip) this.notify(t("msg.clipboardUnread"), "error");
       return;
     }
     if (source.kind !== "internal" && (mode === "formats" || mode === "formulas")) {
-      this.notify("Solo se pueden pegar formatos o fórmulas copiados desde Sheetlight.", "error");
+      this.notify(t("msg.pasteOwnOnly"), "error");
       return;
     }
     const target = activeRangeOf(selection);
@@ -511,7 +515,7 @@ export class AppController {
     const session = this.session;
     if (!session) return;
     if (!handler) {
-      this.notify("Los gráficos todavía no están disponibles en esta versión.", "info");
+      this.notify(t("msg.chartsOff"), "info");
       return;
     }
     await handler({
@@ -551,7 +555,7 @@ export class AppController {
     if (!painter || !session || painter.sessionId !== session.id) return;
     const selection = session.selection.get();
     if (selection.sheet !== painter.sheet) {
-      this.notify("El formato solo se puede copiar dentro de la misma hoja.", "error");
+      this.notify(t("msg.painterSheet"), "error");
       this.stopFormatPainter();
       return;
     }

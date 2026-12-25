@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type { ApplyResult, EngineOp, SheetInfo, SortKey } from "@/engine/contract";
 import { colName, rangeContains, type CellRange } from "@/engine/types";
 import type { AppController, MenuAnchor } from "@/hooks/app-controller";
@@ -50,7 +51,7 @@ export async function insertOrDeleteSmart(c: AppController, insert: boolean): Pr
     return;
   }
   if (ops.length === 0) {
-    c.notify(insert ? "No se pueden insertar celdas con toda la hoja seleccionada." : "No se puede eliminar toda la hoja.", "info");
+    c.notify(insert ? t("msg.insertWhole") : t("msg.deleteWhole"), "info");
     return;
   }
   await c.apply(ops);
@@ -90,7 +91,7 @@ export async function prepareSort(c: AppController): Promise<SortSetup | null> {
   const info = await sheetInfo(c);
   const range = dataRangeFor(activeRangeOf(s), info?.usedRange ?? null);
   if (!range) {
-    c.notify("Selecciona una celda de un rango con datos para ordenar.", "info");
+    c.notify(t("msg.sortNeedsData"), "info");
     return null;
   }
   let hasHeader = false;
@@ -104,7 +105,7 @@ export async function prepareSort(c: AppController): Promise<SortSetup | null> {
   }
   const columns = [];
   for (let col = range.c0; col <= range.c1 && columns.length < 500; col += 1) {
-    columns.push({ col, label: `Columna ${colName(col)}` });
+    columns.push({ col, label: t("msg.column", { name: colName(col) }) });
   }
   const activeCol = Math.min(Math.max(s.active.col, range.c0), range.c1);
   return { range, hasHeader, columns, headerLabels, activeCol };
@@ -140,7 +141,7 @@ export async function toggleAutoFilter(c: AppController): Promise<void> {
   }
   const range = dataRangeFor(activeRangeOf(s), info?.usedRange ?? null);
   if (!range) {
-    c.notify("Selecciona una celda de un rango con datos para filtrar.", "info");
+    c.notify(t("msg.filterNeedsData"), "info");
     return;
   }
   await c.apply([{ type: "setAutoFilter", sheet: s.sheet, range }]);

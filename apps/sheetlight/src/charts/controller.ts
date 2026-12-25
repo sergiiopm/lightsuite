@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type { ChartId, ChartSpec, ChartType, EngineEvent, SheetMeta, WorkbookEngine } from "@/engine/contract";
 import { rangesIntersect, type DocumentId, type SheetId } from "@/engine/types";
 import type { GridHandle } from "@/grid/api";
@@ -15,7 +16,6 @@ export interface ChartLayerCallbacks {
   onEdit(chart: ChartSpec): void;
   onContextMenu(chart: ChartSpec, clientX: number, clientY: number): void;
   onSelectionChange?(id: ChartId | null): void;
-  /** Spanish, user-facing. */
   onError?(message: string): void;
 }
 
@@ -217,7 +217,7 @@ export class ChartLayerController {
       entry.lookKey = lookKey;
       entry.view.setContent(lookOf(spec), entry.data);
     }
-    entry.root.setAttribute("aria-label", spec.title ? `Gráfico: ${spec.title}` : "Gráfico");
+    entry.root.setAttribute("aria-label", spec.title ? t("chart.named", { title: spec.title }) : t("chart.chart"));
   }
 
   private async refreshData(entry: Entry): Promise<void> {
@@ -298,7 +298,7 @@ export class ChartLayerController {
     s.userSelect = "none";
     s.touchAction = "none";
     s.outline = "none";
-    s.background = "#FFFFFF";
+    s.background = "var(--paper)";
     s.willChange = "transform";
     const view = new ChartCanvas();
     root.appendChild(view.canvas);
@@ -343,7 +343,7 @@ export class ChartLayerController {
     const s = frame.style;
     s.position = "absolute";
     s.inset = "0";
-    s.border = "1px solid #A6A6A6";
+    s.border = "1px solid var(--ink-3)";
     s.pointerEvents = "none";
     for (const h of HANDLES) {
       const el = document.createElement("div");
@@ -355,10 +355,8 @@ export class ChartLayerController {
       hs.width = "8px";
       hs.height = "8px";
       hs.margin = "-5px 0 0 -5px";
-      hs.borderRadius = "50%";
-      hs.background = "#FFFFFF";
-      hs.border = "1px solid #7F7F7F";
-      hs.boxShadow = "0 0 1px rgba(0,0,0,0.25)";
+            hs.background = "var(--paper)";
+      hs.border = "1px solid var(--ink)";
       hs.cursor = h.cursor;
       hs.pointerEvents = "auto";
       frame.appendChild(el);
@@ -508,7 +506,7 @@ export class ChartLayerController {
       const result = await this.opts.engine.apply(this.opts.doc, ops);
       return [...result.created];
     } catch (err) {
-      const message = err instanceof Error ? err.message : "No se pudo modificar el gráfico.";
+      const message = err instanceof Error ? err.message : t("chart.changeFailed");
       this.opts.callbacks.onError?.(message);
       void this.reload();
       return [];
@@ -552,14 +550,14 @@ export class ChartLayerController {
     const data = entry.data ?? (await resolveChartData(this.opts.engine, this.opts.doc, entry.spec, this.sheets));
     const blob = await renderChartPng(lookOf(entry.spec), data, entry.box.w / zoom, entry.box.h / zoom, 2);
     if (!blob || typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
-      this.opts.callbacks.onError?.("No se pudo copiar el gráfico como imagen.");
+      this.opts.callbacks.onError?.(t("chart.copyFailed"));
       return false;
     }
     try {
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       return true;
     } catch {
-      this.opts.callbacks.onError?.("No se pudo copiar el gráfico como imagen.");
+      this.opts.callbacks.onError?.(t("chart.copyFailed"));
       return false;
     }
   }

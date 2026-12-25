@@ -1,3 +1,4 @@
+import { formatShortcut as suite } from "@/app/shortcuts";
 import type { Command, CommandId, CommandRegistry } from "@/model/commands";
 import { shortcutMatches } from "@/model/commands";
 
@@ -7,7 +8,7 @@ import { shortcutMatches } from "@/model/commands";
  *   the physical key, so they work on Spanish keyboards too);
  * - `+`/`-` named `Plus`/`Minus` (the registry syntax splits on `+`);
  * - extra bindings for commands with more than one shortcut (F12, Ctrl+Y…);
- * - Spanish labels for tooltips and menus ("Ctrl+Mayús+L").
+ * - labels for tooltips and menus, with those of the suite ("Ctrl Mayús L").
  */
 
 export interface KeyLike {
@@ -79,36 +80,8 @@ export function matchCommand(registry: CommandRegistry, event: KeyLike): Command
   return undefined;
 }
 
-const KEY_LABELS: Record<string, string> = {
-  mod: "Ctrl",
-  shift: "Mayús",
-  alt: "Alt",
-  plus: "+",
-  minus: "-",
-  pageup: "RePág",
-  pagedown: "AvPág",
-  escape: "Esc",
-  delete: "Supr",
-  insert: "Insert",
-  space: "Espacio",
-  arrowup: "↑",
-  arrowdown: "↓",
-  arrowleft: "←",
-  arrowright: "→",
-  tab: "Tab",
-  enter: "Entrar",
-  backspace: "Retroceso",
-  home: "Inicio",
-  end: "Fin",
-};
-
-/** "Mod+Shift+L" -> "Ctrl+Mayús+L". */
-export function formatShortcut(shortcut: string): string {
-  return shortcut
-    .split("+")
-    .map((part) => KEY_LABELS[part.toLowerCase()] ?? (part.length === 1 ? part.toUpperCase() : part))
-    .join("+");
-}
+/** "Mod+Shift+L" as the user reads it: "Ctrl Mayús L". */
+export const formatShortcut = (shortcut: string): string => suite(shortcut.replace(/\bMinus$/, "-"));
 
 /** True when keyboard input belongs to a text field (dialogs, editor, name box). */
 export function isEditableTarget(target: EventTarget | null): boolean {
@@ -136,4 +109,5 @@ export const GLOBAL_COMMANDS: ReadonlySet<CommandId> = new Set([
   "file.close",
   "workbook.next",
   "workbook.previous",
+  "view.palette",
 ]);

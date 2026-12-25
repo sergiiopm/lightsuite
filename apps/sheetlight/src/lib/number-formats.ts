@@ -8,6 +8,7 @@
  * colors, digits, thousands, scaling, %, scientific, fractions, dates/times,
  * literals) and renders with Spanish separators.
  */
+import { t } from "@/app/i18n";
 
 // ---------------------------------------------------------------------------
 // Presets
@@ -26,19 +27,11 @@ export type NumberCategory =
   | "text"
   | "custom";
 
-export const CATEGORY_LABELS: Record<NumberCategory, string> = {
-  general: "General",
-  number: "Número",
-  currency: "Moneda",
-  accounting: "Contabilidad",
-  date: "Fecha",
-  time: "Hora",
-  percent: "Porcentaje",
-  fraction: "Fracción",
-  scientific: "Científica",
-  text: "Texto",
-  custom: "Personalizada",
-};
+export const CATEGORIES: ReadonlyArray<NumberCategory> = [
+  "general", "number", "currency", "accounting", "date", "time", "percent", "fraction", "scientific", "text", "custom",
+];
+
+export const categoryLabel = (category: NumberCategory): string => t(`dlg.${category}`);
 
 export const ACCOUNTING_EUR = '_-* #,##0.00\\ "€"_-;\\-* #,##0.00\\ "€"_-;_-* "-"??\\ "€"_-;_-@_-';
 export const THOUSANDS_STYLE = '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@_-';
@@ -46,24 +39,23 @@ export const THOUSANDS_STYLE = '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@_-
 /** Toolbar "Formato de número" dropdown (Excel's Home ribbon list). */
 export interface NumberFormatPreset {
   readonly id: string;
-  readonly label: string;
   readonly code: string;
   /** Command id (`format.numFmt.<id>`). */
   readonly command: string;
 }
 
 export const NUMBER_FORMAT_PRESETS: ReadonlyArray<NumberFormatPreset> = [
-  { id: "general", label: "General", code: "General" },
-  { id: "number", label: "Número", code: "#,##0.00" },
-  { id: "currency", label: "Moneda", code: '#,##0.00\\ "€"' },
-  { id: "accounting", label: "Contabilidad", code: ACCOUNTING_EUR },
-  { id: "shortDate", label: "Fecha corta", code: "dd/mm/yyyy" },
-  { id: "longDate", label: "Fecha larga", code: 'dddd, d" de "mmmm" de "yyyy' },
-  { id: "time", label: "Hora", code: "h:mm:ss" },
-  { id: "percent", label: "Porcentaje", code: "0.00%" },
-  { id: "fraction", label: "Fracción", code: "# ?/?" },
-  { id: "scientific", label: "Científico", code: "0.00E+00" },
-  { id: "text", label: "Texto", code: "@" },
+  { id: "general", code: "General" },
+  { id: "number", code: "#,##0.00" },
+  { id: "currency", code: '#,##0.00\\ "€"' },
+  { id: "accounting", code: ACCOUNTING_EUR },
+  { id: "shortDate", code: "dd/mm/yyyy" },
+  { id: "longDate", code: 'dddd, d" de "mmmm" de "yyyy' },
+  { id: "time", code: "h:mm:ss" },
+  { id: "percent", code: "0.00%" },
+  { id: "fraction", code: "# ?/?" },
+  { id: "scientific", code: "0.00E+00" },
+  { id: "text", code: "@" },
 ].map((preset) => ({ ...preset, command: `format.numFmt.${preset.id}` }));
 
 export const DATE_CODES: ReadonlyArray<string> = [
@@ -82,16 +74,19 @@ export const DATE_CODES: ReadonlyArray<string> = [
 
 export const TIME_CODES: ReadonlyArray<string> = ["h:mm:ss", "h:mm", "hh:mm:ss", "h:mm AM/PM", "h:mm:ss AM/PM", "[h]:mm:ss", "mm:ss"];
 
+const choice = <T extends object>(fixed: T, label: () => string): T & { readonly label: string } =>
+  Object.defineProperty({ ...fixed }, "label", { get: label, enumerable: true }) as T & { readonly label: string };
+
 export const FRACTION_CODES: ReadonlyArray<{ code: string; label: string }> = [
-  { code: "# ?/?", label: "De un dígito (1/4)" },
-  { code: "# ??/??", label: "De dos dígitos (21/25)" },
-  { code: "# ???/???", label: "De tres dígitos (312/943)" },
-  { code: "# ?/2", label: "Medios (1/2)" },
-  { code: "# ?/4", label: "Cuartos (2/4)" },
-  { code: "# ?/8", label: "Octavos (4/8)" },
-  { code: "# ??/16", label: "Dieciseisavos (8/16)" },
-  { code: "# ?/10", label: "Décimos (3/10)" },
-  { code: "# ??/100", label: "Centésimos (30/100)" },
+  choice({ code: "# ?/?" }, () => t("dlg.fraction1")),
+  choice({ code: "# ??/??" }, () => t("dlg.fraction2")),
+  choice({ code: "# ???/???" }, () => t("dlg.fraction3")),
+  choice({ code: "# ?/2" }, () => t("dlg.halves")),
+  choice({ code: "# ?/4" }, () => t("dlg.quarters")),
+  choice({ code: "# ?/8" }, () => t("dlg.eighths")),
+  choice({ code: "# ??/16" }, () => t("dlg.sixteenths")),
+  choice({ code: "# ?/10" }, () => t("dlg.tenths")),
+  choice({ code: "# ??/100" }, () => t("dlg.hundredths")),
 ];
 
 /** Built-in codes offered in the "Personalizada" list. */
@@ -123,16 +118,16 @@ export type NegativeStyle = "minus" | "red" | "parens" | "redParens";
 
 export const NEGATIVE_STYLES: ReadonlyArray<{ id: NegativeStyle; label: string }> = [
   { id: "minus", label: "-1.234,10" },
-  { id: "red", label: "1.234,10 (rojo)" },
+  choice({ id: "red" }, () => `1.234,10 ${t("dlg.red")}`),
   { id: "parens", label: "(1.234,10)" },
-  { id: "redParens", label: "(1.234,10) (rojo)" },
+  choice({ id: "redParens" }, () => `(1.234,10) ${t("dlg.red")}`),
 ];
 
 export const CURRENCY_SYMBOLS: ReadonlyArray<{ id: string; label: string; suffix: boolean }> = [
-  { id: "€", label: "€ Euro", suffix: true },
-  { id: "$", label: "$ Dólar", suffix: false },
-  { id: "£", label: "£ Libra", suffix: false },
-  { id: "", label: "Ninguno", suffix: true },
+  choice({ id: "€", suffix: true }, () => t("dlg.euro")),
+  choice({ id: "$", suffix: false }, () => t("dlg.dollar")),
+  choice({ id: "£", suffix: false }, () => t("dlg.pound")),
+  choice({ id: "", suffix: true }, () => t("dlg.noSymbol")),
 ];
 
 function decimalsPart(decimals: number): string {

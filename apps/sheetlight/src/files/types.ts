@@ -1,17 +1,19 @@
+import { t } from "@/app/i18n";
+
 export type WorkbookFormat = "xlsx" | "xls" | "csv";
 
-/** Dialog filters for opening workbooks (labels are user-facing, in Spanish). */
-export const OPEN_FILTERS = [
-  { name: "Hojas de cálculo", extensions: ["xlsx", "xlsm", "xls", "csv"] },
-  { name: "Libro de Excel", extensions: ["xlsx"] },
-  { name: "Libro de Excel habilitado para macros", extensions: ["xlsm"] },
-  { name: "Libro de Excel 97-2003", extensions: ["xls"] },
+/** Dialog filters for opening workbooks. */
+export const openFilters = () => [
+  { name: t("msg.filterSheets"), extensions: ["xlsx", "xlsm", "xls", "csv"] },
+  { name: t("msg.filterXlsx"), extensions: ["xlsx"] },
+  { name: t("msg.filterXlsm"), extensions: ["xlsm"] },
+  { name: t("msg.filterXls"), extensions: ["xls"] },
   { name: "CSV", extensions: ["csv"] },
 ];
 
 /** Formats Sheetlight can write. Legacy .xls is import-only. */
-export const SAVE_FILTERS = [
-  { name: "Libro de Excel", extensions: ["xlsx"] },
-  { name: "Libro de Excel habilitado para macros", extensions: ["xlsm"] },
+export const saveFilters = () => [
+  { name: t("msg.filterXlsx"), extensions: ["xlsx"] },
+  { name: t("msg.filterXlsm"), extensions: ["xlsm"] },
   { name: "CSV", extensions: ["csv"] },
 ];

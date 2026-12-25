@@ -11,12 +11,8 @@ export {
   type ChartDraftFields,
 } from "@/charts/ChartDialog";
 export {
-  registerChartCommands,
-  createChartFromSelection,
   requestChartInsert,
   onChartInsertRequest,
-  CHART_INSERT_COMMAND,
-  type ChartCommandContext,
   type ChartInsertRequest,
 } from "@/charts/commands";
 export { ChartLayerController, type ChartLayerCallbacks, type ChartLayerOptions } from "@/charts/controller";

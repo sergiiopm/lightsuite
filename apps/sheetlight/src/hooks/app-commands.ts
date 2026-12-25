@@ -1,7 +1,9 @@
+import { t } from "@/app/i18n";
 import type { BorderPreset } from "@/engine/contract";
 import type { Command, CommandContext } from "@/model/commands";
 import { NUMBER_FORMAT_PRESETS, THOUSANDS_STYLE } from "@/lib/number-formats";
 import type { AppController } from "@/hooks/app-controller";
+import type { CommandText } from "@/locales/commands";
 import * as data from "@/hooks/actions/data-actions";
 import * as fmt from "@/hooks/actions/format-actions";
 import * as sheets from "@/hooks/actions/sheet-actions";
@@ -18,8 +20,7 @@ import * as view from "@/hooks/actions/view-actions";
 type Run = (context: CommandContext) => void | Promise<void>;
 
 interface Def {
-  readonly id: string;
-  readonly label: string;
+  readonly id: CommandText;
   readonly group: string;
   readonly shortcut?: string;
   readonly enabled?: () => boolean;
@@ -27,19 +28,19 @@ interface Def {
   readonly run: Run;
 }
 
-export const BORDER_PRESETS: ReadonlyArray<{ preset: BorderPreset; label: string; shortcut?: string }> = [
-  { preset: "bottom", label: "Borde inferior" },
-  { preset: "top", label: "Borde superior" },
-  { preset: "left", label: "Borde izquierdo" },
-  { preset: "right", label: "Borde derecho" },
-  { preset: "none", label: "Sin borde", shortcut: "Mod+Shift+_" },
-  { preset: "all", label: "Todos los bordes" },
-  { preset: "outer", label: "Bordes externos", shortcut: "Mod+Shift+&" },
-  { preset: "thickOuter", label: "Borde de cuadro grueso" },
-  { preset: "doubleBottom", label: "Borde doble inferior" },
-  { preset: "inner", label: "Bordes internos" },
-  { preset: "innerHorizontal", label: "Bordes horizontales internos" },
-  { preset: "innerVertical", label: "Bordes verticales internos" },
+export const BORDER_PRESETS: ReadonlyArray<{ preset: BorderPreset; shortcut?: string }> = [
+  { preset: "bottom" },
+  { preset: "top" },
+  { preset: "left" },
+  { preset: "right" },
+  { preset: "none", shortcut: "Mod+Shift+_" },
+  { preset: "all" },
+  { preset: "outer", shortcut: "Mod+Shift+&" },
+  { preset: "thickOuter" },
+  { preset: "doubleBottom" },
+  { preset: "inner" },
+  { preset: "innerHorizontal" },
+  { preset: "innerVertical" },
 ];
 
 const NUMBER_SHORTCUTS: Record<string, string> = {
@@ -60,163 +61,154 @@ export function shellCommandDefs(c: AppController): Def[] {
   };
 
   const defs: Def[] = [
-    // ----- Archivo
-    { id: "file.new", label: "Nuevo libro", group: "Archivo", shortcut: "Mod+N", run: run(() => c.manager.newWorkbook()) },
-    { id: "file.open", label: "Abrir…", group: "Archivo", shortcut: "Mod+O", run: run(() => c.manager.open()) },
+    // ----- File
+    { id: "file.new", group: "file", shortcut: "Mod+N", run: run(() => c.manager.newWorkbook()) },
+    { id: "file.open", group: "file", shortcut: "Mod+O", run: run(() => c.manager.open()) },
     {
       id: "file.save",
-      label: "Guardar",
-      group: "Archivo",
+      group: "file",
       shortcut: "Mod+S",
       enabled: has,
       run: run(() => c.session && c.manager.save(c.session)),
     },
     {
       id: "file.saveAs",
-      label: "Guardar como…",
-      group: "Archivo",
+      group: "file",
       shortcut: "Mod+Shift+S",
       enabled: has,
       run: run(() => c.session && c.manager.saveAs(c.session)),
     },
     {
       id: "file.close",
-      label: "Cerrar libro",
-      group: "Archivo",
+      group: "file",
       shortcut: "Mod+W",
       enabled: has,
       run: run(() => c.session && c.manager.requestClose(c.session.id)),
     },
     {
       id: "file.csvOptions",
-      label: "Opciones de importación CSV…",
-      group: "Archivo",
+      group: "file",
       enabled: () => {
         const source = c.session?.source;
         return Boolean(source && source.kind !== "new" && info()?.csv);
       },
       run: run(() => c.session && c.openDialog({ kind: "csvOptions", sessionId: c.session.id })),
     },
-    { id: "app.options", label: "Opciones…", group: "Archivo", run: run(() => c.openDialog({ kind: "options" })) },
-    { id: "app.about", label: "Acerca de Sheetlight", group: "Archivo", run: run(() => c.openDialog({ kind: "about" })) },
+    { id: "app.options", group: "file", run: run(() => c.openDialog({ kind: "options" })) },
+    { id: "app.about", group: "file", run: run(() => c.openDialog({ kind: "about" })) },
     {
       id: "view.toggleTheme",
-      label: "Cambiar tema claro/oscuro",
-      group: "Vista",
+      group: "view",
       run: run(() => {
-        const dark = document.documentElement.classList.contains("dark");
+        const dark = document.documentElement.dataset.theme === "dark";
         c.settings.update({ theme: dark ? "light" : "dark" });
       }),
     },
 
-    // ----- Libros y hojas
-    { id: "workbook.next", label: "Libro siguiente", group: "Ventana", shortcut: "Mod+Tab", run: run(() => c.manager.cycle(1)) },
-    { id: "workbook.previous", label: "Libro anterior", group: "Ventana", shortcut: "Mod+Shift+Tab", run: run(() => c.manager.cycle(-1)) },
-    { id: "sheet.new", label: "Insertar hoja", group: "Hojas", shortcut: "Shift+F11", enabled: has, run: run(() => sheets.addSheet(c)) },
-    { id: "sheet.next", label: "Hoja siguiente", group: "Hojas", shortcut: "Mod+PageDown", enabled: has, run: run(() => sheets.cycleSheet(c, 1)) },
-    { id: "sheet.previous", label: "Hoja anterior", group: "Hojas", shortcut: "Mod+PageUp", enabled: has, run: run(() => sheets.cycleSheet(c, -1)) },
+    { id: "view.palette", group: "view", shortcut: "Mod+K", run: run(() => c.palette.set(true)) },
+
+    // ----- Workbooks and sheets
+    { id: "workbook.next", group: "window", shortcut: "Mod+Tab", run: run(() => c.manager.cycle(1)) },
+    { id: "workbook.previous", group: "window", shortcut: "Mod+Shift+Tab", run: run(() => c.manager.cycle(-1)) },
+    { id: "sheet.new", group: "sheets", shortcut: "Shift+F11", enabled: has, run: run(() => sheets.addSheet(c)) },
+    { id: "sheet.next", group: "sheets", shortcut: "Mod+PageDown", enabled: has, run: run(() => sheets.cycleSheet(c, 1)) },
+    { id: "sheet.previous", group: "sheets", shortcut: "Mod+PageUp", enabled: has, run: run(() => sheets.cycleSheet(c, -1)) },
     {
       id: "sheet.rename",
-      label: "Cambiar nombre de hoja",
-      group: "Hojas",
+      group: "sheets",
       enabled: has,
       run: run(() => c.session && c.renamingSheet.set(c.session.activeSheet)),
     },
     {
       id: "sheet.delete",
-      label: "Eliminar hoja",
-      group: "Hojas",
+      group: "sheets",
       enabled: has,
       run: run(() => c.session && sheets.requestDeleteSheet(c, c.session.activeSheet)),
     },
     {
       id: "sheet.duplicate",
-      label: "Duplicar hoja",
-      group: "Hojas",
+      group: "sheets",
       enabled: has,
       run: run(() => c.session && sheets.duplicateSheet(c, c.session.activeSheet)),
     },
     {
       id: "sheet.hide",
-      label: "Ocultar hoja",
-      group: "Hojas",
+      group: "sheets",
       enabled: has,
       run: run(() => c.session && sheets.setSheetHidden(c, c.session.activeSheet, true)),
     },
     {
       id: "sheet.unhide",
-      label: "Mostrar hojas…",
-      group: "Hojas",
+      group: "sheets",
       enabled: () => Boolean(info()?.sheets.some((s) => s.hidden)),
       run: run(() => c.openDialog({ kind: "unhideSheets" })),
     },
 
-    // ----- Edición
+    // ----- Edit
     {
       id: "edit.undo",
-      label: "Deshacer",
-      group: "Edición",
+      group: "edit",
       shortcut: "Mod+Z",
       enabled: () => Boolean(info()?.canUndo),
       run: run(() => c.session && c.manager.undo(c.session)),
     },
     {
       id: "edit.redo",
-      label: "Rehacer",
-      group: "Edición",
+      group: "edit",
       shortcut: "Mod+Y",
       enabled: () => Boolean(info()?.canRedo),
       run: run(() => c.session && c.manager.redo(c.session)),
     },
-    { id: "edit.cut", label: "Cortar", group: "Portapapeles", shortcut: "Mod+X", enabled: has, run: run(() => c.copy(true)) },
-    { id: "edit.copy", label: "Copiar", group: "Portapapeles", shortcut: "Mod+C", enabled: has, run: run(() => c.copy(false)) },
-    { id: "edit.paste", label: "Pegar", group: "Portapapeles", shortcut: "Mod+V", enabled: has, run: run(() => c.paste("all")) },
+    { id: "edit.cut", group: "clipboard", shortcut: "Mod+X", enabled: has, run: run(() => c.copy(true)) },
+    { id: "edit.copy", group: "clipboard", shortcut: "Mod+C", enabled: has, run: run(() => c.copy(false)) },
+    { id: "edit.paste", group: "clipboard", shortcut: "Mod+V", enabled: has, run: run(() => c.paste("all")) },
     {
       id: "edit.pasteSpecial",
-      label: "Pegado especial…",
-      group: "Portapapeles",
+      group: "clipboard",
       shortcut: "Mod+Alt+V",
       enabled: has,
       run: run(() => c.openDialog({ kind: "pasteSpecial" })),
     },
-    { id: "edit.pasteValues", label: "Pegar valores", group: "Portapapeles", shortcut: "Mod+Shift+V", enabled: has, run: run(() => c.paste("values")) },
+    { id: "edit.pasteValues", group: "clipboard", shortcut: "Mod+Shift+V", enabled: has, run: run(() => c.paste("values")) },
     {
       id: "edit.formatPainter",
-      label: "Copiar formato",
-      group: "Portapapeles",
+      group: "clipboard",
       enabled: has,
       active: () => c.painter.get() !== null,
       run: run(() => c.startFormatPainter(false)),
     },
     {
+      id: "edit.formatPainterSticky",
+      group: "clipboard",
+      enabled: has,
+      run: run(() => c.startFormatPainter(true)),
+    },
+    {
       id: "edit.cancel",
-      label: "Cancelar copia",
-      group: "Portapapeles",
+      group: "clipboard",
       shortcut: "Escape",
       enabled: () => c.clipboard.clip.get() !== null || c.painter.get() !== null,
       run: run(() => c.clearMarquee()),
     },
-    { id: "edit.clearContents", label: "Borrar contenido", group: "Edición", shortcut: "Delete", enabled: has, run: run(() => fmt.clear(c, "contents")) },
-    { id: "edit.clearFormats", label: "Borrar formatos", group: "Edición", enabled: has, run: run(() => fmt.clear(c, "formats")) },
-    { id: "edit.clearAll", label: "Borrar todo", group: "Edición", enabled: has, run: run(() => fmt.clear(c, "all")) },
-    { id: "edit.find", label: "Buscar…", group: "Edición", shortcut: "Mod+F", enabled: has, run: run(() => c.openDialog({ kind: "find", tab: "find" })) },
+    { id: "edit.clearContents", group: "edit", shortcut: "Delete", enabled: has, run: run(() => fmt.clear(c, "contents")) },
+    { id: "edit.clearFormats", group: "edit", enabled: has, run: run(() => fmt.clear(c, "formats")) },
+    { id: "edit.clearAll", group: "edit", enabled: has, run: run(() => fmt.clear(c, "all")) },
+    { id: "edit.find", group: "edit", shortcut: "Mod+F", enabled: has, run: run(() => c.openDialog({ kind: "find", tab: "find" })) },
     {
       id: "edit.replace",
-      label: "Reemplazar…",
-      group: "Edición",
+      group: "edit",
       shortcut: "Mod+H",
       enabled: has,
       run: run(() => c.openDialog({ kind: "find", tab: "replace" })),
     },
-    { id: "edit.goTo", label: "Ir a…", group: "Edición", shortcut: "Mod+G", enabled: has, run: run(() => c.openDialog({ kind: "goTo" })) },
+    { id: "edit.goTo", group: "edit", shortcut: "Mod+G", enabled: has, run: run(() => c.openDialog({ kind: "goTo" })) },
 
-    // ----- Fuente
-    { id: "format.bold", label: "Negrita", group: "Fuente", shortcut: "Mod+B", enabled: has, active: () => style().bold === true, run: run(() => fmt.toggleStyle(c, "bold")) },
-    { id: "format.italic", label: "Cursiva", group: "Fuente", shortcut: "Mod+I", enabled: has, active: () => style().italic === true, run: run(() => fmt.toggleStyle(c, "italic")) },
+    // ----- Font
+    { id: "format.bold", group: "font", shortcut: "Mod+B", enabled: has, active: () => style().bold === true, run: run(() => fmt.toggleStyle(c, "bold")) },
+    { id: "format.italic", group: "font", shortcut: "Mod+I", enabled: has, active: () => style().italic === true, run: run(() => fmt.toggleStyle(c, "italic")) },
     {
       id: "format.underline",
-      label: "Subrayado",
-      group: "Fuente",
+      group: "font",
       shortcut: "Mod+U",
       enabled: has,
       active: () => Boolean(style().underline),
@@ -224,110 +216,106 @@ export function shellCommandDefs(c: AppController): Def[] {
     },
     {
       id: "format.underlineDouble",
-      label: "Subrayado doble",
-      group: "Fuente",
+      group: "font",
       enabled: has,
       active: () => style().underline === "double",
       run: run(() => fmt.toggleUnderline(c, "double")),
     },
-    { id: "format.strike", label: "Tachado", group: "Fuente", shortcut: "Mod+5", enabled: has, active: () => style().strike === true, run: run(() => fmt.toggleStyle(c, "strike")) },
-    { id: "format.fontGrow", label: "Aumentar tamaño de fuente", group: "Fuente", enabled: has, run: run(() => fmt.stepFontSize(c, 1)) },
-    { id: "format.fontShrink", label: "Disminuir tamaño de fuente", group: "Fuente", enabled: has, run: run(() => fmt.stepFontSize(c, -1)) },
-    { id: "format.fontColor", label: "Color de fuente", group: "Fuente", enabled: has, run: run(() => fmt.setStyle(c, { color: c.lastFontColor.get() })) },
-    { id: "format.fill", label: "Color de relleno", group: "Fuente", enabled: has, run: run(() => fmt.setStyle(c, { fill: c.lastFill.get() })) },
-    { id: "format.noFill", label: "Sin relleno", group: "Fuente", enabled: has, run: run(() => fmt.setStyle(c, { fill: null })) },
+    { id: "format.strike", group: "font", shortcut: "Mod+5", enabled: has, active: () => style().strike === true, run: run(() => fmt.toggleStyle(c, "strike")) },
+    { id: "format.fontGrow", group: "font", enabled: has, run: run(() => fmt.stepFontSize(c, 1)) },
+    { id: "format.fontShrink", group: "font", enabled: has, run: run(() => fmt.stepFontSize(c, -1)) },
+    { id: "format.fontColor", group: "font", enabled: has, run: run(() => fmt.setStyle(c, { color: c.lastFontColor.get() })) },
+    { id: "format.fill", group: "font", enabled: has, run: run(() => fmt.setStyle(c, { fill: c.lastFill.get() })) },
+    { id: "format.noFill", group: "font", enabled: has, run: run(() => fmt.setStyle(c, { fill: null })) },
     {
       id: "format.borders",
-      label: "Bordes",
-      group: "Fuente",
+      group: "font",
       enabled: has,
       run: run(() => fmt.setBorders(c, c.lastBorder.get())),
     },
-    { id: "format.cells", label: "Formato de celdas…", group: "Formato", shortcut: "Mod+1", enabled: has, run: run(() => c.openDialog({ kind: "formatCells", tab: "number" })) },
+    { id: "format.cells", group: "format", shortcut: "Mod+1", enabled: has, run: run(() => c.openDialog({ kind: "formatCells", tab: "number" })) },
     {
       id: "format.cells.font",
-      label: "Fuente…",
-      group: "Formato",
+      group: "format",
       shortcut: "Mod+Shift+F",
       enabled: has,
       run: run(() => c.openDialog({ kind: "formatCells", tab: "font" })),
     },
+    { id: "format.cells.border", group: "format", enabled: has, run: run(() => c.openDialog({ kind: "formatCells", tab: "border" })) },
 
-    // ----- Alineación
-    { id: "format.alignLeft", label: "Alinear a la izquierda", group: "Alineación", enabled: has, active: () => style().hAlign === "left", run: run(() => fmt.toggleHAlign(c, "left")) },
-    { id: "format.alignCenter", label: "Centrar", group: "Alineación", enabled: has, active: () => style().hAlign === "center", run: run(() => fmt.toggleHAlign(c, "center")) },
-    { id: "format.alignRight", label: "Alinear a la derecha", group: "Alineación", enabled: has, active: () => style().hAlign === "right", run: run(() => fmt.toggleHAlign(c, "right")) },
-    { id: "format.alignTop", label: "Alinear en la parte superior", group: "Alineación", enabled: has, active: () => style().vAlign === "top", run: run(() => fmt.toggleVAlign(c, "top")) },
-    { id: "format.alignMiddle", label: "Alinear en el medio", group: "Alineación", enabled: has, active: () => style().vAlign === "middle", run: run(() => fmt.toggleVAlign(c, "middle")) },
+    // ----- Alignment
+    { id: "format.alignLeft", group: "alignment", enabled: has, active: () => style().hAlign === "left", run: run(() => fmt.toggleHAlign(c, "left")) },
+    { id: "format.alignCenter", group: "alignment", enabled: has, active: () => style().hAlign === "center", run: run(() => fmt.toggleHAlign(c, "center")) },
+    { id: "format.alignRight", group: "alignment", enabled: has, active: () => style().hAlign === "right", run: run(() => fmt.toggleHAlign(c, "right")) },
+    { id: "format.alignTop", group: "alignment", enabled: has, active: () => style().vAlign === "top", run: run(() => fmt.toggleVAlign(c, "top")) },
+    { id: "format.alignMiddle", group: "alignment", enabled: has, active: () => style().vAlign === "middle", run: run(() => fmt.toggleVAlign(c, "middle")) },
     {
       id: "format.alignBottom",
-      label: "Alinear en la parte inferior",
-      group: "Alineación",
+      group: "alignment",
       enabled: has,
       active: () => c.activeCell.get() !== null && (style().vAlign ?? "bottom") === "bottom",
       run: run(() => fmt.toggleVAlign(c, "bottom")),
     },
-    { id: "format.wrap", label: "Ajustar texto", group: "Alineación", enabled: has, active: () => style().wrap === true, run: run(() => fmt.toggleStyle(c, "wrap")) },
-    { id: "format.mergeCenter", label: "Combinar y centrar", group: "Alineación", enabled: has, active: () => fmt.activeIsMerged(c), run: run(() => fmt.toggleMergeCenter(c)) },
-    { id: "format.mergeAcross", label: "Combinar horizontalmente", group: "Alineación", enabled: has, run: run(() => fmt.merge(c, "mergeAcross")) },
-    { id: "format.merge", label: "Combinar celdas", group: "Alineación", enabled: has, run: run(() => fmt.merge(c, "merge")) },
-    { id: "format.unmerge", label: "Separar celdas", group: "Alineación", enabled: has, run: run(() => fmt.unmerge(c)) },
-    { id: "format.indentIncrease", label: "Aumentar sangría", group: "Alineación", enabled: has, run: run(() => fmt.stepIndent(c, 1)) },
-    { id: "format.indentDecrease", label: "Disminuir sangría", group: "Alineación", enabled: has, run: run(() => fmt.stepIndent(c, -1)) },
+    { id: "format.wrap", group: "alignment", enabled: has, active: () => style().wrap === true, run: run(() => fmt.toggleStyle(c, "wrap")) },
+    { id: "format.mergeCenter", group: "alignment", enabled: has, active: () => fmt.activeIsMerged(c), run: run(() => fmt.toggleMergeCenter(c)) },
+    { id: "format.mergeAcross", group: "alignment", enabled: has, run: run(() => fmt.merge(c, "mergeAcross")) },
+    { id: "format.merge", group: "alignment", enabled: has, run: run(() => fmt.merge(c, "merge")) },
+    { id: "format.unmerge", group: "alignment", enabled: has, run: run(() => fmt.unmerge(c)) },
+    { id: "format.indentIncrease", group: "alignment", enabled: has, run: run(() => fmt.stepIndent(c, 1)) },
+    { id: "format.indentDecrease", group: "alignment", enabled: has, run: run(() => fmt.stepIndent(c, -1)) },
 
-    // ----- Número
+    // ----- Number
     {
       id: "format.numFmt.percentInteger",
-      label: "Estilo porcentual",
-      group: "Número",
+      group: "number",
       shortcut: "Mod+Shift+%",
       enabled: has,
       run: run(() => fmt.setNumFmt(c, "0%")),
     },
-    { id: "format.numFmt.thousands", label: "Estilo millares", group: "Número", enabled: has, run: run(() => fmt.setNumFmt(c, THOUSANDS_STYLE)) },
-    { id: "format.decimals.increase", label: "Aumentar decimales", group: "Número", enabled: has, run: run(() => fmt.stepDecimals(c, 1)) },
-    { id: "format.decimals.decrease", label: "Disminuir decimales", group: "Número", enabled: has, run: run(() => fmt.stepDecimals(c, -1)) },
+    { id: "format.numFmt.thousands", group: "number", enabled: has, run: run(() => fmt.setNumFmt(c, THOUSANDS_STYLE)) },
+    { id: "format.decimals.increase", group: "number", enabled: has, run: run(() => fmt.stepDecimals(c, 1)) },
+    { id: "format.decimals.decrease", group: "number", enabled: has, run: run(() => fmt.stepDecimals(c, -1)) },
 
-    // ----- Celdas
-    { id: "insert.rows", label: "Insertar filas de hoja", group: "Celdas", enabled: has, run: run(() => data.insertRows(c)) },
-    { id: "insert.cols", label: "Insertar columnas de hoja", group: "Celdas", enabled: has, run: run(() => data.insertCols(c)) },
-    { id: "insert.cells", label: "Insertar celdas…", group: "Celdas", enabled: has, run: run(() => c.openDialog({ kind: "insertCells" })) },
-    { id: "insert.smart", label: "Insertar", group: "Celdas", shortcut: "Mod+Plus", enabled: has, run: run(() => data.insertOrDeleteSmart(c, true)) },
-    { id: "delete.rows", label: "Eliminar filas de hoja", group: "Celdas", enabled: has, run: run(() => data.deleteRows(c)) },
-    { id: "delete.cols", label: "Eliminar columnas de hoja", group: "Celdas", enabled: has, run: run(() => data.deleteCols(c)) },
-    { id: "delete.cells", label: "Eliminar celdas…", group: "Celdas", enabled: has, run: run(() => c.openDialog({ kind: "deleteCells" })) },
-    { id: "delete.smart", label: "Eliminar", group: "Celdas", shortcut: "Mod+Minus", enabled: has, run: run(() => data.insertOrDeleteSmart(c, false)) },
-    { id: "format.rowHeight", label: "Alto de fila…", group: "Celdas", enabled: has, run: run(() => c.openDialog({ kind: "rowHeight" })) },
-    { id: "format.colWidth", label: "Ancho de columna…", group: "Celdas", enabled: has, run: run(() => c.openDialog({ kind: "colWidth" })) },
+    // ----- Cells
+    { id: "insert.rows", group: "cells", enabled: has, run: run(() => data.insertRows(c)) },
+    { id: "insert.cols", group: "cells", enabled: has, run: run(() => data.insertCols(c)) },
+    { id: "insert.cells", group: "cells", enabled: has, run: run(() => c.openDialog({ kind: "insertCells" })) },
+    { id: "insert.smart", group: "cells", shortcut: "Mod+Plus", enabled: has, run: run(() => data.insertOrDeleteSmart(c, true)) },
+    { id: "delete.rows", group: "cells", enabled: has, run: run(() => data.deleteRows(c)) },
+    { id: "delete.cols", group: "cells", enabled: has, run: run(() => data.deleteCols(c)) },
+    { id: "delete.cells", group: "cells", enabled: has, run: run(() => c.openDialog({ kind: "deleteCells" })) },
+    { id: "delete.smart", group: "cells", shortcut: "Mod+Minus", enabled: has, run: run(() => data.insertOrDeleteSmart(c, false)) },
+    { id: "format.rowHeight", group: "cells", enabled: has, run: run(() => c.openDialog({ kind: "rowHeight" })) },
+    { id: "format.colWidth", group: "cells", enabled: has, run: run(() => c.openDialog({ kind: "colWidth" })) },
     {
       id: "format.autofitCols",
-      label: "Autoajustar ancho de columna",
-      group: "Celdas",
+      group: "cells",
       enabled: () => Boolean(c.session?.grid),
       run: run(() => data.autofitColumns(c)),
     },
-    { id: "format.hideRows", label: "Ocultar filas", group: "Celdas", shortcut: "Mod+9", enabled: has, run: run(() => data.setHidden(c, "row", true)) },
-    { id: "format.unhideRows", label: "Mostrar filas", group: "Celdas", shortcut: "Mod+Shift+(", enabled: has, run: run(() => data.setHidden(c, "row", false)) },
-    { id: "format.hideCols", label: "Ocultar columnas", group: "Celdas", shortcut: "Mod+0", enabled: has, run: run(() => data.setHidden(c, "col", true)) },
-    { id: "format.unhideCols", label: "Mostrar columnas", group: "Celdas", enabled: has, run: run(() => data.setHidden(c, "col", false)) },
+    { id: "format.hideRows", group: "cells", shortcut: "Mod+9", enabled: has, run: run(() => data.setHidden(c, "row", true)) },
+    { id: "format.unhideRows", group: "cells", shortcut: "Mod+Shift+(", enabled: has, run: run(() => data.setHidden(c, "row", false)) },
+    { id: "format.hideCols", group: "cells", shortcut: "Mod+0", enabled: has, run: run(() => data.setHidden(c, "col", true)) },
+    { id: "format.unhideCols", group: "cells", enabled: has, run: run(() => data.setHidden(c, "col", false)) },
 
     {
       id: "insert.chart",
-      label: "Gráfico",
-      group: "Insertar",
+      group: "insert",
       shortcut: "Alt+F1",
       enabled: () => has() && c.charts.insertHandler.get() !== null,
       run: run(() => c.insertChart()),
     },
+    { id: "chart.edit", group: "chart", enabled: () => c.charts.selected.get() !== null, run: run(() => c.charts.selected.get()?.edit()) },
+    { id: "chart.copyImage", group: "chart", enabled: () => c.charts.selected.get() !== null, run: run(() => c.charts.selected.get()?.copyImage()) },
+    { id: "chart.delete", group: "chart", enabled: () => c.charts.selected.get() !== null, run: run(() => c.charts.selected.get()?.remove()) },
 
-    // ----- Datos
-    { id: "data.sortAsc", label: "Ordenar de A a Z", group: "Datos", enabled: has, run: run(() => data.sortQuick(c, true)) },
-    { id: "data.sortDesc", label: "Ordenar de Z a A", group: "Datos", enabled: has, run: run(() => data.sortQuick(c, false)) },
-    { id: "data.sortCustom", label: "Orden personalizado…", group: "Datos", enabled: has, run: run(() => c.openDialog({ kind: "sortCustom" })) },
+    // ----- Data
+    { id: "data.sortAsc", group: "data", enabled: has, run: run(() => data.sortQuick(c, true)) },
+    { id: "data.sortDesc", group: "data", enabled: has, run: run(() => data.sortQuick(c, false)) },
+    { id: "data.sortCustom", group: "data", enabled: has, run: run(() => c.openDialog({ kind: "sortCustom" })) },
     {
       id: "data.filter",
-      label: "Filtro",
-      group: "Datos",
+      group: "data",
       shortcut: "Mod+Shift+L",
       enabled: has,
       active: () => Boolean(c.sheetInfo.get()?.autoFilter),
@@ -335,42 +323,38 @@ export function shellCommandDefs(c: AppController): Def[] {
     },
     {
       id: "data.clearFilters",
-      label: "Borrar filtros",
-      group: "Datos",
+      group: "data",
       enabled: () => (c.sheetInfo.get()?.autoFilter?.filteredCols.length ?? 0) > 0,
       run: run(() => data.clearAllFilters(c)),
     },
 
-    // ----- Vista
+    // ----- View
     {
       id: "view.freezePanes",
-      label: "Inmovilizar paneles",
-      group: "Vista",
+      group: "view",
       enabled: has,
       active: () => view.isFrozen(c.sheetInfo.get()),
       run: run(() => view.toggleFreezePanes(c)),
     },
-    { id: "view.freezeTopRow", label: "Inmovilizar fila superior", group: "Vista", enabled: has, run: run(() => view.freeze(c, 1, 0)) },
-    { id: "view.freezeFirstCol", label: "Inmovilizar primera columna", group: "Vista", enabled: has, run: run(() => view.freeze(c, 0, 1)) },
-    { id: "view.unfreeze", label: "Movilizar paneles", group: "Vista", enabled: () => view.isFrozen(c.sheetInfo.get()), run: run(() => view.freeze(c, 0, 0)) },
+    { id: "view.freezeTopRow", group: "view", enabled: has, run: run(() => view.freeze(c, 1, 0)) },
+    { id: "view.freezeFirstCol", group: "view", enabled: has, run: run(() => view.freeze(c, 0, 1)) },
+    { id: "view.unfreeze", group: "view", enabled: () => view.isFrozen(c.sheetInfo.get()), run: run(() => view.freeze(c, 0, 0)) },
     {
       id: "view.gridLines",
-      label: "Líneas de cuadrícula",
-      group: "Vista",
+      group: "view",
       enabled: has,
       active: () => c.sheetInfo.get()?.showGridLines !== false,
       run: run(() => view.toggleGridLines(c)),
     },
-    { id: "view.zoomIn", label: "Acercar", group: "Vista", enabled: has, run: run(() => view.stepZoom(c, 1)) },
-    { id: "view.zoomOut", label: "Alejar", group: "Vista", enabled: has, run: run(() => view.stepZoom(c, -1)) },
-    { id: "view.zoom100", label: "Zoom al 100 %", group: "Vista", enabled: has, run: run(() => view.setZoom(c, 1)) },
+    { id: "view.zoomIn", group: "view", enabled: has, run: run(() => view.stepZoom(c, 1)) },
+    { id: "view.zoomOut", group: "view", enabled: has, run: run(() => view.stepZoom(c, -1)) },
+    { id: "view.zoom100", group: "view", enabled: has, run: run(() => view.setZoom(c, 1)) },
   ];
 
   for (const preset of NUMBER_FORMAT_PRESETS) {
     defs.push({
-      id: preset.command,
-      label: preset.label,
-      group: "Número",
+      id: preset.command as CommandText,
+      group: "number",
       shortcut: NUMBER_SHORTCUTS[preset.id],
       enabled: has,
       active: () => c.activeCell.get()?.format.numFmt === preset.code,
@@ -381,8 +365,7 @@ export function shellCommandDefs(c: AppController): Def[] {
   for (const border of BORDER_PRESETS) {
     defs.push({
       id: `format.borders.${border.preset}`,
-      label: border.label,
-      group: "Bordes",
+      group: "borders",
       shortcut: border.shortcut,
       enabled: has,
       run: run(async () => {
@@ -401,7 +384,9 @@ export function shellCommandDefs(c: AppController): Def[] {
 function toCommand(def: Def): Command {
   return {
     id: def.id,
-    label: def.label,
+    get label() {
+      return t(`cmd.${def.id}`);
+    },
     group: def.group,
     shortcut: def.shortcut,
     isEnabled: def.enabled,

@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type { SheetInfo } from "@/engine/contract";
 import type { AppController } from "@/hooks/app-controller";
 import { freezeAt } from "@/hooks/selection-ops";
@@ -32,7 +33,7 @@ export async function toggleFreezePanes(c: AppController): Promise<void> {
   }
   const { rows, cols } = freezeAt(s.active);
   if (rows === 0 && cols === 0) {
-    c.notify("Selecciona la celda situada debajo y a la derecha de lo que quieres inmovilizar.", "info");
+    c.notify(t("msg.freezeWhere"), "info");
     return;
   }
   await c.apply([{ type: "setFrozen", sheet: s.sheet, rows, cols }]);

@@ -1,6 +1,8 @@
+import { t } from "@/app/i18n";
+import { option } from "@/locales/area";
 import type { CsvOptions } from "@/engine/contract";
 
-// CSV import/export options for dialogs (labels are user-facing, in Spanish).
+// CSV import/export options for dialogs (labels follow the language).
 // `null` values mean "auto-detect" and are resolved by the native CSV store.
 
 export type CsvDelimiter = NonNullable<CsvOptions["delimiter"]>;
@@ -13,31 +15,31 @@ export interface Choice<T> {
 }
 
 export const CSV_DELIMITERS: ReadonlyArray<Choice<CsvDelimiter>> = [
-  { value: ";", label: "Punto y coma (;)" },
-  { value: ",", label: "Coma (,)" },
-  { value: "\t", label: "Tabulación" },
-  { value: "|", label: "Barra vertical (|)" },
+  option(";", () => t("msg.semicolon")),
+  option(",", () => t("msg.comma")),
+  option("\t", () => t("msg.tab")),
+  option("|", () => t("msg.pipe")),
 ];
 
 export const CSV_ENCODINGS: ReadonlyArray<Choice<CsvEncoding>> = [
-  { value: "utf-8", label: "Unicode (UTF-8)" },
-  { value: "utf-8-bom", label: "Unicode con marca BOM (UTF-8)" },
-  { value: "windows-1252", label: "Europeo occidental (Windows-1252)" },
-  { value: "utf-16le", label: "Unicode (UTF-16)" },
-  { value: "utf-16be", label: "Unicode big-endian (UTF-16)" },
+  option("utf-8", () => t("msg.utf8")),
+  option("utf-8-bom", () => t("msg.utf8bom")),
+  option("windows-1252", () => t("msg.latin")),
+  option("utf-16le", () => t("msg.utf16le")),
+  option("utf-16be", () => t("msg.utf16be")),
 ];
 
 export const CSV_DECIMALS: ReadonlyArray<Choice<CsvDecimal>> = [
-  { value: ",", label: "Coma (1.234,56)" },
-  { value: ".", label: "Punto (1,234.56)" },
+  option(",", () => t("msg.decimalComma")),
+  option(".", () => t("msg.decimalPoint")),
 ];
 
-export const AUTO_LABEL = "Detectar automáticamente";
+export const autoLabel = () => t("msg.auto");
 
 export const AUTO_CSV_OPTIONS: CsvOptions = { delimiter: null, encoding: null, decimal: null };
 
 function labelOf<T>(choices: ReadonlyArray<Choice<T>>, value: T | null): string {
-  if (value === null) return AUTO_LABEL;
+  if (value === null) return autoLabel();
   return choices.find((c) => c.value === value)?.label ?? String(value);
 }
 

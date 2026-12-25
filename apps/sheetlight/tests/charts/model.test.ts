@@ -2,13 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { ChartSpec, RangeValues } from "@/engine/contract";
 import { MemoryEngine } from "@/engine/memory-engine";
 import type { CellRange } from "@/engine/types";
-import { CommandRegistry } from "@/model/commands";
-import { createSelectionStore, singleCellSelection } from "@/model/selection";
 import {
-  CHART_INSERT_COMMAND,
-  createChartFromSelection,
   onChartInsertRequest,
-  registerChartCommands,
+  requestChartInsert,
   type ChartInsertRequest,
 } from "@/charts/commands";
 import { dragBox, lookOf, toUpdate } from "@/charts/controller";
@@ -285,38 +281,15 @@ describe("anchor geometry", () => {
 });
 
 describe("chart commands", () => {
-  it("registers chart.insert and forwards the selection to the mounted layer", async () => {
-    const registry = new CommandRegistry();
-    const engine = new MemoryEngine();
-    const info = await engine.newDocument();
-    const selection = createSelectionStore(singleCellSelection(info.activeSheet, { row: 3, col: 1 }));
-    let readOnly = false;
-    registerChartCommands(registry, () => ({ engine, doc: info.doc, sheet: info.activeSheet, selection, readOnly }));
-    const cmd = registry.get(CHART_INSERT_COMMAND);
-    expect(cmd?.label).toBe("Insertar gráfico");
+  it("reports whether a chart layer took the insert request", () => {
+    const request: ChartInsertRequest = { doc: 7, sheet: 1, ranges: [{ r0: 0, c0: 0, r1: 0, c1: 0 }], active: { row: 0, col: 0 } };
+    expect(requestChartInsert(request)).toBe(false);
     const got: ChartInsertRequest[] = [];
-    const off = onChartInsertRequest(info.doc, (r) => got.push(r));
-    expect(await registry.run(CHART_INSERT_COMMAND)).toBe(true);
-    expect(got).toHaveLength(1);
-    expect(got[0]).toMatchObject({ doc: info.doc, sheet: info.activeSheet, active: { row: 3, col: 1 } });
-    readOnly = true;
-    expect(await registry.run(CHART_INSERT_COMMAND)).toBe(false);
+    const off = onChartInsertRequest(7, (r) => got.push(r));
+    expect(requestChartInsert(request)).toBe(true);
+    expect(got).toEqual([request]);
     off();
-  });
-
-  it("createChartFromSelection reports whether a chart layer took the request", async () => {
-    const engine = new MemoryEngine();
-    const info = await engine.newDocument();
-    const selection = createSelectionStore(singleCellSelection(info.activeSheet, { row: 0, col: 0 }));
-    const ctx = { engine, doc: info.doc, sheet: info.activeSheet, selection };
-    expect(createChartFromSelection(ctx)).toBe(false);
-    const got: ChartInsertRequest[] = [];
-    const off = onChartInsertRequest(info.doc, (r) => got.push(r));
-    expect(createChartFromSelection(ctx)).toBe(true);
-    expect(createChartFromSelection({ ...ctx, readOnly: true })).toBe(false);
-    expect(got).toHaveLength(1);
-    expect(got[0].ranges).toEqual([{ r0: 0, c0: 0, r1: 0, c1: 0 }]);
-    off();
+    expect(requestChartInsert(request)).toBe(false);
   });
 
   it("builds updateChart payloads without fromFile", () => {

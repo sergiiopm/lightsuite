@@ -27,7 +27,7 @@ describe("chart integration seam", () => {
   it("keeps Insertar > Gráfico disabled until a handler is injected", async () => {
     const { controller, session } = await controllerSetup();
     const command = controller.registry.get("insert.chart");
-    expect(command?.label).toBe("Gráfico");
+    expect(command?.label).toBe("Insertar gráfico…");
     expect(command?.isEnabled?.()).toBe(false);
 
     const received: ChartInsertContext[] = [];

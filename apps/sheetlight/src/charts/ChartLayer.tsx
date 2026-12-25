@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChartSpec, SheetMeta, WorkbookEngine } from "@/engine/contract";
 import type { CellRange, DocumentId, SheetId } from "@/engine/types";
@@ -95,12 +96,12 @@ export function ChartLayer({ engine, doc, sheet, grid, readOnly = false, onError
           try {
             const [range, info] = await Promise.all([sourceBlock(engine, doc, sheet, req), engine.getDocumentInfo(doc)]);
             if (!range) {
-              onErrorRef.current?.("Seleccione un rango con datos para crear el gráfico.");
+              onErrorRef.current?.(t("chart.needsData"));
               return;
             }
             setDialog({ request: { mode: "insert", range }, sheets: info.sheets });
           } catch {
-            onErrorRef.current?.("No se pudo leer la selección.");
+            onErrorRef.current?.(t("chart.readFailed"));
           }
         })();
       }),

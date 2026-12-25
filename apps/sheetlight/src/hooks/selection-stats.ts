@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type { SelectionStats, WorkbookEngine } from "@/engine/contract";
 import type { CellRange } from "@/engine/types";
 import type { SelectionState } from "@/model/selection";
@@ -50,10 +51,10 @@ export function statItems(stats: SelectionStats | null): StatItem[] {
   if (!stats || stats.count === 0) return [];
   const items: StatItem[] = [];
   if (stats.numericCount > 0 && stats.average !== null) {
-    items.push({ id: "average", label: "Promedio", value: formatStatNumber(stats.average) });
+    items.push({ id: "average", label: t("shell.average"), value: formatStatNumber(stats.average) });
   }
-  items.push({ id: "count", label: "Recuento", value: stats.count.toLocaleString("es-ES") });
-  if (stats.numericCount > 0) items.push({ id: "sum", label: "Suma", value: formatStatNumber(stats.sum) });
+  items.push({ id: "count", label: t("shell.count"), value: stats.count.toLocaleString("es-ES") });
+  if (stats.numericCount > 0) items.push({ id: "sum", label: t("shell.sum"), value: formatStatNumber(stats.sum) });
   return items;
 }
 
@@ -67,11 +68,11 @@ export function statSummary(stats: SelectionStats | null): string {
 /** "Cargando… 120.000 filas (35 %)" while a CSV streams in; error text when it failed. */
 export function loadLabel(load: LoadState | null): string | null {
   if (!load) return null;
-  if (load.error) return `Error al cargar: ${load.error}`;
+  if (load.error) return t("shell.loadError", { error: load.error });
   if (load.done) return null;
-  const rows = `${load.rowsLoaded.toLocaleString("es-ES")} ${load.rowsLoaded === 1 ? "fila" : "filas"}`;
+  const rows = t("shell.rows", { count: load.rowsLoaded }).replace(/^\d\S*/, load.rowsLoaded.toLocaleString("es-ES"));
   const percent = loadPercent(load);
-  return percent === null ? `Cargando… ${rows}` : `Cargando… ${rows} (${percent} %)`;
+  return percent === null ? t("shell.loadingRows", { rows }) : t("shell.loadingPercent", { rows, percent });
 }
 
 /** 0..100, or null when the total size is unknown. */

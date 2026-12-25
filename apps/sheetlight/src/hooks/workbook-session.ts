@@ -60,6 +60,9 @@ export interface ShellEditor {
   cancel(): void;
 }
 
+/** Excel status-bar mode: nothing being written, entry, edit, picking a reference. */
+export type EditStatus = "ready" | "enter" | "edit" | "point";
+
 export const DEFAULT_VIEW: GridViewport = { topLeft: { row: 0, col: 0 }, zoom: 1 };
 
 let nextSessionNumber = 1;
@@ -72,8 +75,8 @@ export class WorkbookSession {
   readonly load: Store<LoadState | null>;
   /** Zoom of the active sheet (status bar, Vista menu). */
   readonly zoom: Store<number>;
-  /** Excel status-bar mode of the editor: "Listo", "Introducir", "Modificar" or "Señalar". */
-  readonly editMode = createStore("Listo");
+  /** Excel status-bar mode of the editor. */
+  readonly editMode = createStore<EditStatus>("ready");
   /**
    * The mounted editor of this document (set by the workbook view). The
    * shell commits a pending edit before running toolbar/menu commands.

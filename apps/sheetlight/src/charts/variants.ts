@@ -1,3 +1,4 @@
+import { t, type Messages } from "@/app/i18n";
 import type { ChartSpec, ChartType } from "@/engine/contract";
 import type { ChartData } from "@/charts/data";
 import { paletteColor } from "@/charts/theme";
@@ -7,26 +8,34 @@ export type ChartGrouping = ChartSpec["grouping"];
 /** One entry of the chart type gallery. */
 export interface ChartVariant {
   readonly id: string;
-  /** Spanish, user-facing. */
   readonly label: string;
   readonly type: ChartType;
   readonly grouping: ChartGrouping;
 }
 
+const variant = (id: string, text: keyof Messages["chart"], type: ChartType, grouping: ChartGrouping): ChartVariant => ({
+  id,
+  type,
+  grouping,
+  get label() {
+    return t(`chart.${text}`);
+  },
+});
+
 export const CHART_VARIANTS: ReadonlyArray<ChartVariant> = [
-  { id: "column", label: "Columnas agrupadas", type: "column", grouping: "clustered" },
-  { id: "column-stacked", label: "Columnas apiladas", type: "column", grouping: "stacked" },
-  { id: "column-percent", label: "Columnas 100 % apiladas", type: "column", grouping: "percentStacked" },
-  { id: "bar", label: "Barras agrupadas", type: "bar", grouping: "clustered" },
-  { id: "bar-stacked", label: "Barras apiladas", type: "bar", grouping: "stacked" },
-  { id: "bar-percent", label: "Barras 100 % apiladas", type: "bar", grouping: "percentStacked" },
-  { id: "line", label: "Líneas", type: "line", grouping: "standard" },
-  { id: "line-stacked", label: "Líneas apiladas", type: "line", grouping: "stacked" },
-  { id: "area", label: "Áreas", type: "area", grouping: "standard" },
-  { id: "area-stacked", label: "Áreas apiladas", type: "area", grouping: "stacked" },
-  { id: "pie", label: "Circular", type: "pie", grouping: "standard" },
-  { id: "doughnut", label: "Anillos", type: "doughnut", grouping: "standard" },
-  { id: "scatter", label: "Dispersión", type: "scatter", grouping: "standard" },
+  variant("column", "column", "column", "clustered"),
+  variant("column-stacked", "columnStacked", "column", "stacked"),
+  variant("column-percent", "columnPercent", "column", "percentStacked"),
+  variant("bar", "bar", "bar", "clustered"),
+  variant("bar-stacked", "barStacked", "bar", "stacked"),
+  variant("bar-percent", "barPercent", "bar", "percentStacked"),
+  variant("line", "line", "line", "standard"),
+  variant("line-stacked", "lineStacked", "line", "stacked"),
+  variant("area", "area", "area", "standard"),
+  variant("area-stacked", "areaStacked", "area", "stacked"),
+  variant("pie", "pie", "pie", "standard"),
+  variant("doughnut", "doughnut", "doughnut", "standard"),
+  variant("scatter", "scatter", "scatter", "standard"),
 ];
 
 /** Gallery entry matching a chart's type and grouping (falls back to the first of that type). */

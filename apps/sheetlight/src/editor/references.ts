@@ -1,3 +1,4 @@
+import { translate } from "@/app/i18n";
 import { MAX_COLS, MAX_ROWS, colName, type CellRange } from "@/engine/types";
 import { matchRef, prevSignificant, tokenize, isInString, type ParsedRef, type RefPart, type Token } from "@/editor/tokenizer";
 
@@ -194,49 +195,49 @@ export function autoCloseFormula(text: string): string {
   return out;
 }
 
-export const FORMULA_ERROR_MESSAGE =
-  "Hay un problema con esta fórmula.\n\n¿No pretendía escribir una fórmula? Si el primer carácter es un signo igual (=) o menos (-), se interpreta como una fórmula. Para escribir texto, comience con un apóstrofo ( ' ).";
+/** What is wrong and, after an empty line, what to do. */
+export const formulaErrorMessage = (): string => `${translate("msg.badFormula")}\n\n${translate("msg.badFormulaHint")}`;
 
 /**
  * Cheap syntax check before sending a formula to the engine (the engine
  * validates too and its `invalidFormula` error is shown the same way).
- * Returns a Spanish message, or null when nothing obvious is wrong.
+ * Returns a message, or null when nothing obvious is wrong.
  */
 export function validateFormula(text: string): string | null {
   if (!text.startsWith("=")) return null;
   const tokens = tokenize(text).filter((t) => t.type !== "whitespace");
-  if (tokens.length <= 1) return FORMULA_ERROR_MESSAGE;
+  if (tokens.length <= 1) return formulaErrorMessage();
   let depth = 0;
   let braces = 0;
   for (let k = 1; k < tokens.length; k += 1) {
     const t = tokens[k];
     const prev = tokens[k - 1];
-    if (t.type === "unknown") return FORMULA_ERROR_MESSAGE;
-    if (t.type === "string" && t.unterminated) return FORMULA_ERROR_MESSAGE;
+    if (t.type === "unknown") return formulaErrorMessage();
+    if (t.type === "string" && t.unterminated) return formulaErrorMessage();
     if (t.type === "open") {
       depth += 1;
     } else if (t.type === "close") {
       depth -= 1;
-      if (depth < 0) return FORMULA_ERROR_MESSAGE;
-      if (prev.type === "operator" && prev.text !== "%") return FORMULA_ERROR_MESSAGE;
+      if (depth < 0) return formulaErrorMessage();
+      if (prev.type === "operator" && prev.text !== "%") return formulaErrorMessage();
     } else if (t.type === "arrayOpen") {
       braces += 1;
     } else if (t.type === "arrayClose") {
       braces -= 1;
     } else if (t.type === "comma") {
-      if (depth === 0 && braces === 0) return FORMULA_ERROR_MESSAGE;
+      if (depth === 0 && braces === 0) return formulaErrorMessage();
     } else if (t.type === "operator") {
       const unary = t.text === "+" || t.text === "-" || t.text === "@";
-      if (prev.type === "operator" && prev.text !== "%" && !unary) return FORMULA_ERROR_MESSAGE;
-      if ((prev.type === "eq" || prev.type === "open" || prev.type === "comma") && !unary) return FORMULA_ERROR_MESSAGE;
+      if (prev.type === "operator" && prev.text !== "%" && !unary) return formulaErrorMessage();
+      if ((prev.type === "eq" || prev.type === "open" || prev.type === "comma") && !unary) return formulaErrorMessage();
     }
     const operand = ["number", "string", "bool", "error", "ref", "name"].includes(t.type);
     const prevOperand = ["number", "string", "bool", "error", "ref", "name", "close"].includes(prev.type);
     // Two operands in a row (`=1 2`); a space between two refs is Excel's intersection operator.
-    if (operand && prevOperand && !(t.type === "ref" && prev.type === "ref")) return FORMULA_ERROR_MESSAGE;
+    if (operand && prevOperand && !(t.type === "ref" && prev.type === "ref")) return formulaErrorMessage();
   }
   const last = tokens[tokens.length - 1];
-  if (last.type === "operator" && last.text !== "%") return FORMULA_ERROR_MESSAGE;
-  if (last.type === "function") return FORMULA_ERROR_MESSAGE;
+  if (last.type === "operator" && last.text !== "%") return formulaErrorMessage();
+  if (last.type === "function") return formulaErrorMessage();
   return null;
 }

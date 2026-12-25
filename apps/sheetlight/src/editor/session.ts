@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import { EngineError, type CellDetails, type CellInput, type EngineOp, type SheetMeta, type WorkbookEngine } from "@/engine/contract";
 import {
   MAX_COLS,
@@ -137,8 +138,6 @@ export interface EditSessionOptions {
 /** Hard cap for Ctrl+Enter fills (each cell is one entry in the `setCells` op). */
 export const MAX_FILL_CELLS = 200_000;
 
-export const NAME_BOX_ERROR = "Referencia no válida.";
-const GENERIC_COMMIT_ERROR = "No se pudo introducir el contenido de la celda.";
 
 interface PickSlot {
   readonly start: number;
@@ -747,7 +746,7 @@ export class EditSession {
 
   private reopenWithError(snapshot: EditState, error: unknown): void {
     const message =
-      error instanceof EngineError ? error.message : error instanceof Error && error.message ? error.message : GENERIC_COMMIT_ERROR;
+      error instanceof EngineError ? error.message : error instanceof Error && error.message ? error.message : t("msg.commitFailed");
     if (!(error instanceof EngineError)) console.error("Editor commit failed", error);
     if (!snapshot.cell) return;
     if (this.state.status === "editing") this.close();
@@ -774,7 +773,7 @@ export class EditSession {
         mode: "edit",
         selStart: caret,
         selEnd: caret,
-        error: message || GENERIC_COMMIT_ERROR,
+        error: message || t("msg.commitFailed"),
         focusRequest: this.state.focusRequest + 1,
       }),
     );
@@ -797,15 +796,15 @@ export class EditSession {
    */
   navigateTo(text: string): string | null {
     const trimmed = text.trim();
-    if (trimmed === "") return NAME_BOX_ERROR;
+    if (trimmed === "") return t("msg.badName");
     const tokens = tokenize(`=${trimmed}`);
-    if (tokens.length !== 2 || tokens[1].type !== "ref" || !tokens[1].ref || tokens[1].ref.spill) return NAME_BOX_ERROR;
+    if (tokens.length !== 2 || tokens[1].type !== "ref" || !tokens[1].ref || tokens[1].ref.spill) return t("msg.badName");
     const ref = tokens[1].ref;
     const range = refToRange(ref);
     const current = this.opts.selection.get();
     if (ref.sheet !== null) {
       const target = this.opts.getSheets?.().find((sh) => sh.name.toLowerCase() === ref.sheet?.toLowerCase());
-      if (!target) return NAME_BOX_ERROR;
+      if (!target) return t("msg.badName");
       if (target.id !== current.sheet) {
         if (this.state.status === "editing") this.commit("none");
         this.opts.onNavigateSheet?.(target.id, range);

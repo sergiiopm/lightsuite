@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type { PasteMode, PasteSource } from "@/engine/contract";
 import type { CellRange, DocumentId, SheetId } from "@/engine/types";
 import { createStore, type Store } from "@/hooks/store";
@@ -116,7 +117,7 @@ export const browserClipboard: SystemClipboard = {
       }
     }
     if (clipboard?.readText) return { text: await clipboard.readText(), html: null };
-    throw new Error("No se puede leer el portapapeles.");
+    throw new Error(t("msg.clipboardError"));
   },
 };
 

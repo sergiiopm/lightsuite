@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type {
   BorderPreset,
   BorderStyle,
@@ -286,10 +287,10 @@ export function freeSheetName(sheets: ReadonlyArray<SheetMeta>, base = "Hoja"): 
 /** Validates a sheet name like Excel; returns a Spanish error or null. */
 export function sheetNameError(name: string, sheets: ReadonlyArray<SheetMeta>, self: SheetId | null): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return "El nombre de la hoja no puede estar vacío.";
-  if (trimmed.length > 31) return "El nombre de la hoja no puede tener más de 31 caracteres.";
-  if (/[\\/?*[\]:]/.test(trimmed)) return "El nombre de la hoja no puede contener \\ / ? * [ ] :";
-  if (trimmed.startsWith("'") || trimmed.endsWith("'")) return "El nombre de la hoja no puede empezar ni terminar con un apóstrofo.";
-  if (sheets.some((s) => s.id !== self && s.name.toLowerCase() === trimmed.toLowerCase())) return "Ya existe una hoja con ese nombre.";
+  if (!trimmed) return t("msg.sheetEmptyName");
+  if (trimmed.length > 31) return t("msg.sheetLongName");
+  if (/[\\/?*[\]:]/.test(trimmed)) return t("msg.sheetBadName");
+  if (trimmed.startsWith("'") || trimmed.endsWith("'")) return t("msg.sheetQuoteName");
+  if (sheets.some((s) => s.id !== self && s.name.toLowerCase() === trimmed.toLowerCase())) return t("msg.sheetSameName");
   return null;
 }
