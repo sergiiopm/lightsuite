@@ -34,7 +34,11 @@ async function copyAll() {
     await t.press("Control+a");
     return page.evaluate(() => getSelection().toString().length > 200);
   }, "it does not select everything");
-  await clipboard("copy");
+  // The editor reads the selection of the page a moment later. A real key makes it read it at once.
+  await until(async () => {
+    await clipboard("copy");
+    return page.evaluate(() => window.copied.types.length > 0);
+  }, "nothing was copied");
 }
 const paste = () => clipboard("paste");
 const notice = () => page.locator(".notice").allTextContents().then((all) => all.join(" "));
