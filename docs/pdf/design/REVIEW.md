@@ -133,3 +133,32 @@ What was done with each finding, December 2026. The checks are in `check-last.mj
 The suspicion in Mesa was true. Coming closer and stepping back stopped the page 110 to 145 ms, because the 54 sheets were taken out and made again, 40,000
 elements to work out. Now they stay in a layer of their own that is moved whole, and it takes 11 to 19 ms. When coming closer there is still one frame of
 50 to 70 ms, which is painting the big pages without a graphics card. It has to be tried on a normal screen.
+
+## Second look
+
+**They can be shown now.** Nothing high or medium is left. Points 1 to 15 were repeated with my own scripts, not with `check-last.mjs`, in every mockup they apply to.
+The five flows were done again in the three, at 1440 and 820, light and dark, looking at the captures. No errors in the console and no requests to the network.
+
+Still wrong, all of it low:
+
+1. **Low. Closing a tab loses what is half done, without asking.** A comment being written (the three) or a signature being drawn (Página and Mesa).
+   Changing tab does keep them, so point 10 is only fixed for that. `shut()` in `src/core.js` looks at saved changes and not at `draft` or `pen`.
+2. **Low. Ctrl+S does nothing and says nothing** while a comment is being written, or while signing in Página.
+3. **Low. Advice that cannot be followed.** Reduce a file, take pages out to a new PDF and ask to reduce that one. It says "vuelve con Ctrl Z hasta antes de reducir",
+   but the new file has nothing to undo and the button is off. It should send to the file they came from.
+4. **Low. The index says that a big scanned book can take 20 seconds.** `PDF.md` now says 26, for the book of 125 MB. "Cerca de medio minuto" would be true.
+5. **Low. The index leaves out splitting by size**, which `TOOLS.md` puts in the first version next to every so many pages and by chapters.
+6. **Low. Small texts.** A search result reads "7Plazo de ejecución", with the number stuck to the title. After "Sustituir el original", Mesa does not say what
+   happened to the digital signature, and Página does.
+
+What the changes could have broken and did not:
+
+- **Mesa.** Coming closer and stepping back, interrupted at 40, 90, 150 and 210 ms, goes on from where it is, with no sheets repeated or left behind.
+  Dragging 0, 60 and 150 ms after stepping back takes the right page. Turning a page, undoing, changing tab or changing the size of the window halfway ends well.
+- **Receta.** About 240 controls in seven states, and none changes size on hover or press. This was what the first review left unchecked.
+
+Suspicion, not counted as a fault. In captures taken halfway through the movement of Mesa some sheets are still blank or half painted. With the same movement paused
+they are all there, so it looks like painting without a graphics card. When coming closer, the sheets that are not going to be read disappear at once instead of moving
+away. Both have to be looked at on a normal screen.
+
+Not checked: pen, touch, a screen reader, and a real Windows screen with its graphics card.
