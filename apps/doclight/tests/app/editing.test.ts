@@ -482,6 +482,29 @@ it.concurrent("corrects a word from the menu, keeps its format and adds words to
   expect(errors).toEqual([]);
 });
 
+it.concurrent("the paste of the menu brings what only this app writes in the clipboard", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["30-comments-threads-en.docx"]);
+  const marks = () => page.locator(".scroll:not(.is-hidden) [data-comment]").count();
+  // The page gets a clipboard of its own, with the two formats that a browser gives to a menu.
+  await app.text().locator("p").first().click();
+  await page.keyboard.press("Control+a");
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    document.querySelector(".scroll:not(.is-hidden) .dl-stage > .ProseMirror")!.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+    const items = [new ClipboardItem(Object.fromEntries(["text/html", "text/plain"].map((type) => [type, new Blob([data.getData(type)], { type })])))];
+    Object.defineProperty(navigator, "clipboard", { value: { read: async () => items } });
+  });
+  const source = await marks();
+  expect(source).toBeGreaterThan(0);
+  await page.keyboard.press("Control+n");
+  await expect.poll(() => app.tabs().then((all) => all.length)).toBe(2);
+  expect(await marks()).toBe(0);
+  await app.text().locator("p").first().click({ button: "right" });
+  await app.menu().getByRole("menuitem", { name: "Pegar", exact: false }).first().click();
+  await expect.poll(marks).toBe(source);
+  expect(errors).toEqual([]);
+});
+
 it.concurrent("suggestions that arrive late move nothing in the menu, also at the edges of the window", async ({ expect }) => {
   const { page, app, errors } = await openApp(session);
   // Answers when the test says.

@@ -1101,6 +1101,63 @@ fn objects_go_to_another_document_with_all_their_parts() {
     }
 }
 
+/// The relationships of a story, by id: `(kind, target)`.
+fn rels_of(bytes: &[u8], story: &str) -> std::collections::BTreeMap<String, (String, String)> {
+    let text = part(bytes, &format!("word/_rels/{story}.xml.rels"));
+    let value = |rel: &str, name: &str| rel.split(&format!("{name}=\"")).nth(1).unwrap().split('"').next().unwrap().to_string();
+    let rels = text.split("<Relationship ").skip(1);
+    rels.map(|r| (value(r, "Id"), (value(r, "Type").rsplit('/').next().unwrap().to_string(), value(r, "Target")))).collect()
+}
+
+#[test]
+fn a_pasted_diagram_that_is_repeated_keeps_its_drawing() {
+    let source = corpus_file("36");
+    let mut target = docx::new_blank().unwrap();
+    let mut body = brought(&source.0, &mut target.0, &source.1.body);
+    body.content.iter_mut().for_each(|b| drop(b.attrs.remove("sectionId")));
+    let once = objects(&save(&target, body.clone(), target.1.parts.clone()));
+    body.content.extend_from_within(..);
+    let out = save(&target, body, target.1.parts.clone());
+    assert_eq!(objects(&out).len(), once.len() * 2);
+    let rels = rels_of(&out, "document");
+    let mut drawings = Vec::new();
+    for data in used(&out, "document", "r:dm") {
+        let xml = part(&out, &format!("word/{data}"));
+        let (kind, target) = &rels[xml.split(" relId=\"").nth(1).unwrap().split('"').next().unwrap()];
+        assert_eq!(kind, "diagramDrawing");
+        drawings.push(target.clone());
+    }
+    let all = drawings.len();
+    drawings.sort();
+    drawings.dedup();
+    assert_eq!((drawings.len(), all), (4, 4));
+}
+
+#[test]
+fn a_story_does_not_name_the_objects_of_another() {
+    for name in ["36", "37"] {
+        let source = corpus_file(name);
+        let mut target = docx::new_blank().unwrap();
+        let mut body = brought(&source.0, &mut target.0, &source.1.body);
+        body.content.iter_mut().for_each(|b| drop(b.attrs.remove("sectionId")));
+        let mut parts = target.1.parts.clone();
+        let id = parts.final_section_id.clone();
+        parts.stories.insert("new".into(), Story { kind: StoryKind::Header, doc: body.clone() });
+        parts.sections.get_mut(&id).unwrap().headers.insert("default".into(), "new".into());
+        let out = save(&target, body, parts);
+        assert_whole(&out);
+        for story in ["document", "header1"] {
+            let text = part(&out, &format!("word/{story}.xml"));
+            for (id, (kind, target)) in rels_of(&out, story) {
+                // The data of a diagram names its drawing, and the document has what is not named, as the styles.
+                if kind.starts_with("chart") || (kind.starts_with("diagram") && kind != "diagramDrawing") {
+                    assert!(text.contains(&format!("\"{id}\"")), "{name}: {story} does not use {target}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn an_object_is_not_taken_for_the_one_in_its_place() {
     // Both files call their chart rId8 or rId4, and the names of the parts are the same too.
