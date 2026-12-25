@@ -11,6 +11,7 @@ import { holdKeys } from "@/app/hold";
 import { formatDate, t, translate } from "@/app/i18n";
 import { mediaIds, partIds, withMedia } from "@/app/media";
 import { ask, askAbout, dismissTag, notify } from "@/app/messages";
+import { samePlace } from "@/app/place";
 import {
   activate, activeDocument, addDocument, allDocuments, contentRevision, documentOf, documents, getDocument, removeDocument, resolveMedia,
   titleOf, updateView, type OpenDocument,
@@ -59,12 +60,12 @@ function show(file: OpenedFile, title = file.name ? titleOf(file.name) : untitle
   return target;
 }
 
-/** The file of an open document in its place, with the cursor where it was. */
+/** The file of an open document in its place, with the cursor in the text where it was, though something changed before it. */
 function showAgain(target: OpenDocument, file: OpenedFile): OpenDocument {
   const { scrollTop } = target.element;
-  const at = target.editor.state.selection.from;
+  const { doc, selection } = target.editor.state;
   const next = show(file, undefined, target.key);
-  next.editor.commands.setTextSelection(Math.min(at, next.editor.state.doc.content.size));
+  next.editor.commands.setTextSelection(samePlace(doc, selection.from, next.editor.state.doc));
   next.element.scrollTop = scrollTop;
   return next;
 }

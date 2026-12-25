@@ -161,6 +161,23 @@ it.concurrent("what is typed while the file is read again goes to it", async ({ 
   expect(errors).toEqual([]);
 });
 
+it.concurrent("the cursor follows its text when something was added before it", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  const write = (text: string) => page.evaluate((value) => window.doclight!.files.set("notas.md", { text: value, encoding: "utf-8", eol: "lf" }), text);
+  await write("Uno\n\nDel puerto al fin");
+  await page.evaluate(() => window.doclight!.openFiles(["notas.md"]));
+  await expect.poll(() => app.text().textContent()).toContain("Del puerto");
+  await page.waitForTimeout(250);
+  await page.keyboard.press("Control+End");
+  for (let index = 0; index < 7; index += 1) await page.keyboard.press("ArrowLeft");
+  await write("Algo nuevo\n\nUno\n\nAbc Del puerto al fin");
+  await page.evaluate(() => { for (let id = 1; id < 6; id += 1) window.doclight!.changeOnDisk({ id: `browser-${id}`, kind: "changed" }); });
+  await page.locator(".notice").getByRole("button", { name: "Volver a cargar" }).click();
+  await expect.poll(() => app.text().textContent()).toContain("Algo nuevo");
+  await page.keyboard.type("X");
+  await expect.poll(() => app.text().locator("p").last().textContent()).toBe("Abc Del puertoX al fin");
+});
+
 it.concurrent("a file that cannot be read again leaves the text open, with what was typed", async ({ expect }) => {
   const { page, app } = await openApp(session, ["50-contract-es.docx"]);
   await page.evaluate(() => { for (let id = 1; id < 6; id += 1) window.doclight!.changeOnDisk({ id: `browser-${id}`, kind: "changed" }); });
