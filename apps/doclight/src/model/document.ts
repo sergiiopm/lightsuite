@@ -283,14 +283,23 @@ export interface ParagraphChange {
   deletion?: ChangeInfo;
   format?: ChangeInfo & { before: ParagraphProps & { styleId?: string } };
 }
-/** `change` attribute of a table row. */
 /**
  * `lock` of a `tableRow` or a `tableCell`: what the content controls around it do not allow, with
  * the names of `w:lock`. `contentLocked` protects what it holds, `sdtLocked` the row or cell
- * itself, and `sdtContentLocked` both. Read only: the writer takes the controls from the file.
+ * itself, and `sdtContentLocked` both. Read only: it is worked out from `controls`.
  */
 export type ControlLock = "contentLocked" | "sdtLocked" | "sdtContentLocked";
 
+/**
+ * `controls` of a `tableRow` or a `tableCell` is a list of these, the outermost first. Neighbours with
+ * the same `id` are inside one control. `xml` is the control without its content.
+ */
+export interface TableControl {
+  id: string;
+  xml: string;
+}
+
+/** `change` attribute of a table row. */
 export interface RowChange {
   insertion?: ChangeInfo;
   deletion?: ChangeInfo;

@@ -91,5 +91,10 @@ adding a word to the dictionary, printing on paper, network drives, and the Snap
 - `tableRow` and `tableCell` have `lock` (`ControlLock` in `document.ts`), from the content controls around
   them: `contentLocked` protects the content, `sdtLocked` the row or cell, `sdtContentLocked` both. It is read
   only. An editor that drops it changes nothing in the file.
-- Changing the structure of a table still loses the controls around its rows and cells.
+- `controls` of rows and cells works as asked in `editor.md`: read, written around the neighbours that share an
+  `id`, and divided in two with a new `w:id` when the rows between them do not have it. It is out of the hash, so
+  changing only `controls` writes nothing. The control of a cell that continues a vertical merge is not in the model.
+- **`table.rawTblGridChange`** is the pending change of the grid. Null or absent removes it, so the schema needs the
+  attribute, or any save of a table that has one drops it.
+- Levels added to a list go into its `w:abstractNum`, where Word looks for them.
 - `rawRPr` now also has a `w:b`, `w:i` or `w:sz` that came without its complex-script twin.

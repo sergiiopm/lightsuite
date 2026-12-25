@@ -1016,3 +1016,69 @@ fn the_language_is_that_of_the_text() {
     parts.settings.language = Some("fr-FR".into());
     assert_eq!(language(&docx::open(save(&o, o.1.body.clone(), parts)).unwrap()), "fr-FR");
 }
+
+#[test]
+fn a_list_gets_the_levels_its_definition_lacks() {
+    let numbering = format!("<w:numbering xmlns:w=\"{W}\"><w:abstractNum w:abstractNumId=\"3\"><w:nsid w:val=\"00000001\"/><w:multiLevelType w:val=\"singleLevel\"/><w:tmpl w:val=\"00000002\"/><w:lvl w:ilvl=\"0\" w:tplc=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1)\"/><w:lvlJc w:val=\"left\"/></w:lvl></w:abstractNum><w:num w:numId=\"5\"><w:abstractNumId w:val=\"3\"/></w:num></w:numbering>");
+    let o = open("<w:p/>", &[("numbering", "numbering.xml", &numbering)]);
+    let mut parts = o.1.parts.clone();
+    let list = parts.numbering.lists.get_mut("5").unwrap();
+    let mut level = list.levels[0].clone();
+    level.text = "%2)".into();
+    level.format = "lowerLetter".into();
+    list.levels.push(level);
+    // A new list over the same definition finds the level there.
+    let mut other = list.clone();
+    other.levels[0].start_override = Some(1);
+    parts.numbering.lists.insert("restarted".into(), other);
+    let bytes = save(&o, o.1.body.clone(), parts.clone());
+    let out = part(&bytes, "word/numbering.xml");
+    let definition = &out[..out.find("</w:abstractNum>").unwrap()];
+    assert!(
+        definition.contains("<w:multiLevelType w:val=\"hybridMultilevel\"/><w:tmpl w:val=\"00000002\"/><w:lvl w:ilvl=\"0\" w:tplc=\"1\">"),
+        "{out}"
+    );
+    assert!(definition.ends_with("<w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2)\"/><w:lvlJc w:val=\"left\"/></w:lvl>"), "{out}");
+    assert!(out.matches("<w:lvl ").count() == 2 && out.matches("<w:lvlOverride").count() == 1, "{out}");
+    let again = docx::open(bytes).unwrap().1.parts.numbering;
+    assert_eq!(again.lists["5"].levels, parts.numbering.lists["5"].levels);
+}
+
+#[test]
+fn controls_stay_around_the_rows_and_cells_of_a_changed_table() {
+    let sdt = |id: u32, x: &str| {
+        format!("<w:sdt><w:sdtPr><w:alias w:val=\"c{id}\"/><w:id w:val=\"{id}\"/></w:sdtPr><w:sdtContent>{x}</w:sdtContent></w:sdt>")
+    };
+    let cell = |t: &str| format!("<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>");
+    let row = |x: &str| format!("<w:tr>{x}</w:tr>");
+    let x = format!(
+        "<w:tbl><w:tblGrid><w:gridCol w:w=\"100\"/><w:gridCol w:w=\"100\"/><w:tblGridChange w:id=\"7\"><w:tblGrid><w:gridCol w:w=\"50\"/></w:tblGrid></w:tblGridChange></w:tblGrid>{}{}</w:tbl><w:p/>",
+        sdt(1, &format!("{}{}", sdt(2, &row(&format!("{}{}", cell("a"), cell("b")))), row(&format!("{}{}", cell("c"), cell("d"))))),
+        row(&format!("{}{}", cell("e"), sdt(3, &cell("f"))))
+    );
+    let o = open(&x, &[]);
+    let table = &o.1.body.content[0];
+    let count = |n: &Node| n.attr("controls").and_then(Value::as_array).map_or(0, Vec::len);
+    assert_eq!(table.content.iter().map(count).collect::<Vec<_>>(), [2, 1, 0]);
+    assert_eq!(count(&table.content[2].content[1]), 1);
+    // The same table around one more row of the outer control.
+    let mut body = o.1.body.clone();
+    let mut fresh = body.content[0].content[1].clone();
+    fresh.content[0].content = blocks(json!([p("new")]));
+    body.content[0].content.insert(2, fresh.clone());
+    let out = document(&o, body.clone());
+    let texts = |x: &str| x.split("<w:t>").skip(1).map(|t| t.split('<').next().unwrap().to_string()).collect::<Vec<_>>();
+    let at = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("{needle} in {out}"));
+    assert_eq!(texts(&out), ["a", "b", "c", "d", "new", "d", "e", "f"]);
+    assert_eq!(out.matches("<w:sdt>").count(), 3, "{out}");
+    assert!(at("c1") < at("c2") && at("new") < at("</w:sdtContent></w:sdt><w:tr><w:tc><w:p><w:r><w:t>e<"), "{out}");
+    assert!(out.contains("<w:tblGridChange w:id=\"7\">"), "{out}");
+    // A row without them in the middle divides the control in two.
+    fresh.attrs.remove("controls");
+    body.content[0].content[2] = o.1.body.content[0].content[1].clone();
+    body.content[0].content[1] = fresh;
+    body.content[0].attrs.insert("rawTblGridChange".into(), Value::Null);
+    let out = document(&o, body);
+    assert_eq!(out.matches("<w:alias w:val=\"c1\"/>").count(), 2, "{out}");
+    assert!(out.matches("<w:id w:val=\"1\"/>").count() == 1 && !out.contains("tblGridChange"), "{out}");
+}

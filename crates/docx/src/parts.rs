@@ -369,14 +369,14 @@ pub fn write_numbering(
     let mut definitions = String::new();
     let mut nums = String::new();
     let mut next_abstract = lists.abstracts.keys().filter_map(|k| k.parse::<i64>().ok()).max().unwrap_or(-1) + 1;
+    // Levels that a definition of the file lacks, by definition. Word ignores them in a list.
+    let mut missing: BTreeMap<Id, BTreeMap<usize, String>> = BTreeMap::new();
     // Definitions made in this save, by the editor's id.
     let mut made: HashMap<&str, (i64, &NumberingList)> = HashMap::new();
     for (id, list) in changed {
         let original = lists.nums.iter().find(|(n, _)| n == id);
-        let sources = original.and_then(|(_, num)| {
-            let a = value(&doc, *num, "abstractNumId")?;
-            Some(lists.sources(*num, lists.definition(&a, styles)))
-        });
+        let definition = original.and_then(|(_, num)| value(&doc, *num, "abstractNumId")).and_then(|a| lists.definition(&a, styles));
+        let sources = original.map(|(_, num)| lists.sources(*num, definition));
         if let (Some((_, num)), Some(before)) = (original, old.lists.get(id)) {
             let mut overrides: BTreeMap<usize, String> = BTreeMap::new();
             for o in doc.elements(*num).filter(|&o| doc.w(o) == Some("lvlOverride")) {
@@ -388,6 +388,13 @@ pub fn write_numbering(
                     continue;
                 }
                 let raw = sources.as_ref().and_then(|s| s[i].0);
+                if let (None, Some(d)) = (raw, definition) {
+                    let xml = level_xml(i, level, None, theme, strict);
+                    let same = *missing.entry(d).or_default().entry(i).or_insert_with(|| xml.clone()) == xml;
+                    if same && level.start_override.is_none() {
+                        continue;
+                    }
+                }
                 overrides
                     .insert(i, level_override(i, level, was.is_none_or(|w| !same_level(w, level)), raw.map(|r| (&doc, r)), theme, strict));
             }
@@ -415,8 +422,13 @@ pub fn write_numbering(
             }
         };
         let mut body = String::new();
+        let definition = lists.definition(&target, styles);
         for (i, level) in list.levels.iter().take(LEVELS).enumerate() {
-            let differs = base.levels.get(i).is_none_or(|b| !same_level(b, level));
+            let mut differs = base.levels.get(i).is_none_or(|b| !same_level(b, level));
+            if let (None, Some(d)) = (base.levels.get(i), definition) {
+                let xml = level_xml(i, level, None, theme, strict);
+                differs = *missing.entry(d).or_default().entry(i).or_insert_with(|| xml.clone()) != xml;
+            }
             if differs || level.start_override.is_some() {
                 body.push_str(&level_override(i, level, differs, None, theme, strict));
             }
@@ -426,6 +438,21 @@ pub fn write_numbering(
             escape_attr(id),
             escape_attr(&target)
         ));
+    }
+    for (definition, mut levels) in missing {
+        let mut head = String::new();
+        for c in doc.elements(definition) {
+            match doc.w(c) {
+                Some("lvl") => {
+                    levels.insert(int_attr(&doc, c, "ilvl").unwrap_or(0).max(0) as usize, doc.raw(c));
+                }
+                Some("multiLevelType") if doc.val(c).as_deref() == Some("singleLevel") => {
+                    head.push_str("<w:multiLevelType w:val=\"hybridMultilevel\"/>");
+                }
+                _ => head.push_str(&doc.raw(c)),
+            }
+        }
+        patch.set_inner(definition, &format!("{head}{}", levels.into_values().collect::<String>()));
     }
     // Definitions go before every list, and lists before what follows them.
     let end = doc.inner(root).end;

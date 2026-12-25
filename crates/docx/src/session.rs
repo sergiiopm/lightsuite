@@ -528,6 +528,8 @@ impl<'s> Saver<'s> {
             raw_homes: original.all_parts().map(|p| (&p.found.rel_raws, &p.source.rels)).collect(),
             comment_refs: original.all_parts().flat_map(|p| p.found.comment_refs.clone()).collect(),
             next_drawing: 20_000,
+            controls: HashSet::new(),
+            next_control: 1_730_000_000,
             known_media: &known,
         };
 

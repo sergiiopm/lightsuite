@@ -34,6 +34,9 @@ pub struct Shared<'s> {
     pub raw_homes: Vec<(&'s HashSet<String>, &'s RelTable)>,
     pub comment_refs: HashMap<String, String>,
     pub next_drawing: u32,
+    /// Controls around rows and cells written so far, by the id the model gives them.
+    pub controls: HashSet<String>,
+    pub next_control: i32,
     pub known_media: &'s dyn Fn(&str) -> bool,
 }
 
@@ -394,8 +397,11 @@ impl<'w, 's> Writer<'w, 's> {
         for w in &grid {
             out.push_str(&format!("<w:gridCol w:w=\"{w}\"/>"));
         }
+        out.push_str(node.str("rawTblGridChange").filter(|x| well_formed(x)).unwrap_or(""));
         out.push_str("</w:tblGrid>");
+        let mut around_rows = Vec::new();
         for (r, row) in rows.iter().enumerate() {
+            self.surround(Some(&controls_of(row)), &mut around_rows, out);
             let plain = covered[r].iter().all(Option::is_none) && row.content.iter().all(|c| cell_span(c, "rowspan") == 1);
             if plain && !resized.iter().any(|r| *r) {
                 if let Some(xml) = self.verbatim(row) {
@@ -405,6 +411,7 @@ impl<'w, 's> Writer<'w, 's> {
             }
             let (mut before, mut after) = (0, 0);
             let mut cells = String::new();
+            let mut around_cells = Vec::new();
             let mut col = 0;
             let mut next = layout[r].iter().peekable();
             while col < cols {
@@ -416,6 +423,9 @@ impl<'w, 's> Writer<'w, 's> {
                         attrs = own;
                     }
                     let width = grid[col..(col + span).min(cols)].iter().sum();
+                    // Not in the model, so it goes where its neighbours are.
+                    let next = next.peek().and_then(|(_, i)| Some(controls_of(&row.content[(*i)?])));
+                    self.surround(next.as_deref().or(Some(&[])).map(|n| shared_controls(&around_cells, n)), &mut around_cells, &mut cells);
                     cells.push_str(&format!(
                         "<w:tc><w:tcPr>{}</w:tcPr><w:p/></w:tc>",
                         render_cell(&attrs, span as i64, Some("continue"), Some(width), self.shared.theme, self.shared.strict)
@@ -436,6 +446,7 @@ impl<'w, 's> Writer<'w, 's> {
                     col += span;
                     continue;
                 }
+                self.surround(Some(&controls_of(cell)), &mut around_cells, &mut cells);
                 let end = (col + span).min(cols);
                 let sum: i64 = grid[col..end].iter().sum();
                 let stale = cell.int("width").is_none_or(|w| (w - sum).abs() * 5 > sum);
@@ -447,11 +458,43 @@ impl<'w, 's> Writer<'w, 's> {
                 cells.push_str(&format!("<w:tc><w:tcPr>{props}</w:tcPr>{content}</w:tc>"));
                 col += span;
             }
+            self.surround(None, &mut around_cells, &mut cells);
             let (ex, props) = render_row(&row.attrs, before, after, self.shared.strict);
             let props = if props.is_empty() { props } else { format!("<w:trPr>{props}</w:trPr>") };
             out.push_str(&format!("<w:tr>{ex}{props}{cells}</w:tr>"));
         }
+        self.surround(None, &mut around_rows, out);
         out.push_str("</w:tbl>");
+    }
+
+    /// Closes the open controls that do not go on around the next row or cell, and opens
+    /// those that start there.
+    fn surround(&mut self, next: Option<&[Control]>, open: &mut Vec<OpenControl>, out: &mut String) {
+        let next = next.unwrap_or(&[]);
+        let kept = open.iter().zip(next).take_while(|(a, b)| a.id == b.id).count();
+        for c in open.drain(kept..).rev() {
+            out.push_str(&c.close);
+        }
+        for c in &next[kept..] {
+            // What cannot be written still counts, to keep the order of the others.
+            let xml = self.adopt(&c.xml).unwrap_or_default();
+            let again = !self.shared.controls.insert(c.id.clone());
+            let (start, close) = halves(&if again { self.with_new_id(&xml) } else { xml });
+            out.push_str(&start);
+            open.push(OpenControl { id: c.id.clone(), close });
+        }
+    }
+
+    /// A control divided in two makes two controls, and Word wants them told apart.
+    fn with_new_id(&mut self, xml: &str) -> String {
+        let Ok(doc) = Doc::fragment(xml) else { return xml.to_string() };
+        let mut patch = Patch::new(&doc);
+        let id = doc.elements(0).next().and_then(|c| doc.wchild(c, "sdtPr")).and_then(|p| doc.wchild(p, "id"));
+        if let Some(id) = id {
+            self.shared.next_control += 1;
+            patch.set_attr(id, "w:val", &self.shared.next_control.to_string());
+        }
+        patch.finish()
     }
 
     // Paragraphs
@@ -654,13 +697,7 @@ impl<'w, 's> Writer<'w, 's> {
                 };
                 match label {
                     "wrapStart" => {
-                        // `<x>props<content/></x>`, or the same without `w:sdtContent`.
-                        let (open, close) = match xml.rsplit_once("<w:sdtContent/>") {
-                            Some((o, c)) => (format!("{o}<w:sdtContent>"), format!("</w:sdtContent>{c}")),
-                            None => {
-                                xml.rsplit_once("</").map_or((String::new(), String::new()), |(o, c)| (o.to_string(), format!("</{c}")))
-                            }
-                        };
+                        let (open, close) = halves(&xml);
                         out.push(Piece::Open(open));
                         out.push(Piece::Close(close));
                         // The closing half waits right after its opening one.
@@ -808,6 +845,36 @@ impl<'w, 's> Writer<'w, 's> {
             }
         }
         Some(p.finish())
+    }
+}
+
+/// A content control around rows or cells, as the model has it.
+#[derive(serde::Deserialize)]
+struct Control {
+    id: String,
+    xml: String,
+}
+
+struct OpenControl {
+    id: String,
+    close: String,
+}
+
+fn controls_of(node: &Node) -> Vec<Control> {
+    from_attr(&node.attrs, "controls").unwrap_or_default()
+}
+
+/// The start of `next` that is already open.
+fn shared_controls<'a>(open: &[OpenControl], next: &'a [Control]) -> &'a [Control] {
+    &next[..open.iter().zip(next).take_while(|(a, b)| a.id == b.id).count()]
+}
+
+/// A wrapper without content, `<x>props<content/></x>` or the same without
+/// `w:sdtContent`, as what goes before and after its content.
+fn halves(xml: &str) -> (String, String) {
+    match xml.rsplit_once("<w:sdtContent/>") {
+        Some((o, c)) => (format!("{o}<w:sdtContent>"), format!("</w:sdtContent>{c}")),
+        None => xml.rsplit_once("</").map_or((String::new(), String::new()), |(o, c)| (o.to_string(), format!("</{c}"))),
     }
 }
 

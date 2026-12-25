@@ -139,9 +139,25 @@ impl Lock {
     }
 }
 
+/// The content controls around a row or a cell, the outermost first.
+#[derive(Debug, Clone, Default)]
+struct Around {
+    lock: Lock,
+    controls: Vec<Value>,
+}
+
+impl Around {
+    fn set_on(&self, node: &mut Node) {
+        node.set("lock", self.lock.name());
+        if !self.controls.is_empty() {
+            node.set("controls", self.controls.clone());
+        }
+    }
+}
+
 struct SourceCell {
     id: Id,
-    lock: Lock,
+    around: Around,
     col: usize,
     span: usize,
     merge: Option<bool>,
@@ -485,10 +501,10 @@ impl<'r, 'a> Reader<'r, 'a> {
         }
         // First pass: the grid, without entering the cells.
         let mut rows: Vec<(Id, Vec<SourceCell>, usize)> = Vec::new();
-        let mut locks = Vec::new();
+        let mut around_rows = Vec::new();
         let mut trs = Vec::new();
-        self.collect(c, "tr", Lock::default(), &mut trs, &mut origin.shell);
-        for (tr, lock) in trs {
+        self.collect(c, "tr", &Around::default(), &mut trs, &mut origin.shell);
+        for (tr, around_row) in trs {
             let trpr = doc.wchild(tr, "trPr");
             let skip =
                 |n: &str| trpr.and_then(|p| doc.wchild(p, n)).and_then(|g| int_attr(doc, g, "val")).unwrap_or(0).clamp(0, 63) as usize;
@@ -496,18 +512,18 @@ impl<'r, 'a> Reader<'r, 'a> {
             let mut col = before;
             let mut cells = Vec::new();
             let mut tcs = Vec::new();
-            self.collect(tr, "tc", Lock::default(), &mut tcs, &mut origin.shell);
-            for (tc, lock) in tcs {
+            self.collect(tr, "tc", &Around::default(), &mut tcs, &mut origin.shell);
+            for (tc, around) in tcs {
                 let p = doc.wchild(tc, "tcPr");
                 let span =
                     p.and_then(|p| doc.wchild(p, "gridSpan")).and_then(|g| int_attr(doc, g, "val")).unwrap_or(1).clamp(1, 1000) as usize;
                 let merge = p.and_then(|p| doc.wchild(p, "vMerge")).map(|m| doc.val(m).as_deref() == Some("restart"));
-                cells.push(SourceCell { id: tc, lock, col, span, merge });
+                cells.push(SourceCell { id: tc, around, col, span, merge });
                 col += span;
             }
             if !cells.is_empty() {
                 rows.push((tr, cells, before));
-                locks.push(lock);
+                around_rows.push(around_row);
             }
         }
         if rows.is_empty() {
@@ -517,6 +533,8 @@ impl<'r, 'a> Reader<'r, 'a> {
         let grid = self.grid(c, cols, &rows);
         let px: Vec<i64> = grid.iter().map(|w| (*w as f64 / 15.0).round() as i64).collect();
         node.set("grid", json!(grid));
+        let change = doc.wchild(c, "tblGrid").and_then(|g| doc.wchild(g, "tblGridChange"));
+        node.set("rawTblGridChange", change.map(|g| doc.raw(g)));
 
         // Vertical merges: (row, cell) of the owner per column, and rows covered.
         let mut owners: HashMap<usize, (usize, usize, usize)> = HashMap::new();
@@ -555,10 +573,10 @@ impl<'r, 'a> Reader<'r, 'a> {
                 let raw = format!("{}{}", doc.raw(ex), row.str("rawTrPr").unwrap_or(""));
                 row.set("rawTrPr", raw);
             }
-            row.set("lock", locks[r].name());
+            around_rows[r].set_on(&mut row);
             let row_events = self.found.events.len();
             // Reusable on its own only when no merge crosses it.
-            let mut alone = doc.in_root_scope(*tr) && doc.parent(*tr) == c && self.pending.nodes.is_empty() && self.pending.start.is_none();
+            let mut alone = doc.in_root_scope(*tr) && self.pending.nodes.is_empty() && self.pending.start.is_none();
             if *before > 0 {
                 row.content.push(filler(*before, &px[..*before]));
                 origin.regions.push(None);
@@ -575,7 +593,7 @@ impl<'r, 'a> Reader<'r, 'a> {
                 if let Some(p) = p {
                     n.attrs = cell_attrs(doc, p, self.theme);
                 }
-                n.set("lock", cell.lock.name());
+                cell.around.set_on(&mut n);
                 let mut raw = n.str("rawTcPr").unwrap_or("").to_string();
                 if cell.merge == Some(false) {
                     raw.push_str("<w:vMerge/>");
@@ -628,24 +646,40 @@ impl<'r, 'a> Reader<'r, 'a> {
         Some(node)
     }
 
+    /// A content control without its content.
+    fn control_xml(&self, c: Id) -> String {
+        let doc = self.doc;
+        let props: String = doc.elements(c).filter(|&p| matches!(doc.w(p), Some("sdtPr" | "sdtEndPr"))).map(|p| doc.raw(p)).collect();
+        format!("<w:sdt>{props}<w:sdtContent/></w:sdt>")
+    }
+
+    fn inside(&mut self, c: Id, xml: String, around: &Around) -> Around {
+        self.keep(&xml);
+        let mut inner = around.clone();
+        inner.controls.push(json!({"id": c.to_string(), "xml": xml}));
+        inner
+    }
+
     /// Rows or cells, looking through content controls.
-    fn collect(&mut self, holder: Id, name: &str, lock: Lock, out: &mut Vec<(Id, Lock)>, shell: &mut bool) {
+    fn collect(&mut self, holder: Id, name: &str, around: &Around, out: &mut Vec<(Id, Around)>, shell: &mut bool) {
         let doc = self.doc;
         for c in doc.elements(holder) {
             match doc.w(c) {
-                Some(n) if n == name => out.push((c, lock)),
+                Some(n) if n == name => out.push((c, around.clone())),
                 Some("sdt") => {
                     self.feature("contentControl");
                     if let Some(k) = doc.wchild(c, "sdtContent") {
                         let kind = doc.wchild(c, "sdtPr").and_then(|p| str_val(doc, p, "lock")).unwrap_or_default();
-                        let lock = Lock {
-                            content: lock.content || matches!(kind.as_str(), "contentLocked" | "sdtContentLocked"),
-                            whole: lock.whole || matches!(kind.as_str(), "sdtLocked" | "sdtContentLocked"),
-                        };
-                        self.collect(k, name, lock, out, shell);
+                        let mut inner = self.inside(c, self.control_xml(c), around);
+                        inner.lock.content |= matches!(kind.as_str(), "contentLocked" | "sdtContentLocked");
+                        inner.lock.whole |= matches!(kind.as_str(), "sdtLocked" | "sdtContentLocked");
+                        self.collect(k, name, &inner, out, shell);
                     }
                 }
-                Some("customXml") => self.collect(c, name, lock, out, shell),
+                Some("customXml") => {
+                    let inner = self.inside(c, self.shell_xml(c, "customXmlPr"), around);
+                    self.collect(c, name, &inner, out, shell);
+                }
                 Some("bookmarkStart" | "bookmarkEnd") => {
                     let node = self.range_marker(c);
                     self.pending.nodes.push(node);
@@ -786,9 +820,7 @@ impl<'r, 'a> Reader<'r, 'a> {
                     let (xml, content) = match name {
                         "sdt" => {
                             self.feature("contentControl");
-                            let props: String =
-                                doc.elements(c).filter(|&p| matches!(doc.w(p), Some("sdtPr" | "sdtEndPr"))).map(|p| doc.raw(p)).collect();
-                            (format!("<w:sdt>{props}<w:sdtContent/></w:sdt>"), doc.wchild(c, "sdtContent"))
+                            (self.control_xml(c), doc.wchild(c, "sdtContent"))
                         }
                         "smartTag" => (self.shell_xml(c, "smartTagPr"), Some(c)),
                         _ => (self.shell_xml(c, "customXmlPr"), Some(c)),
