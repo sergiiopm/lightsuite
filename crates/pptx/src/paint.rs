@@ -230,11 +230,17 @@ pub fn draw(o: &Outline, fill: &Fill, line: &Line, w: f64, h: f64, css: &str, id
     if line.round {
         dash.push_str(" stroke-linecap=\"round\"");
     }
-    let mut body = String::new();
+    let (mut picture, mut body) = (String::new(), String::new());
     if let Fill::Image { href, crop: [l, t, r, b], into: [il, it, ir, ib], alpha, effect } = fill {
-        let name = id();
         let d: String = o.pieces.iter().filter(|p| p.fill != "none").map(|p| p.d.as_str()).collect();
-        defs.push_str(&format!("<clipPath id=\"{name}\"><path d=\"{d}\"/></clipPath>"));
+        let whole = [l, t, r, b, il, it, ir, ib].iter().all(|v| **v == 0.0) && d == format!("M0.00 0.00 L{w:.2} 0.00 L{w:.2} {h:.2} L0.00 {h:.2} Z");
+        let clip = if whole {
+            String::new()
+        } else {
+            let name = id();
+            defs.push_str(&format!("<clipPath id=\"{name}\"><path transform=\"scale({})\" d=\"{d}\"/></clipPath>", 1.0 / PX));
+            format!(" clip-path=\"url(#{name})\"")
+        };
         let filter = if effect.is_empty() {
             String::new()
         } else {
@@ -244,10 +250,11 @@ pub fn draw(o: &Outline, fill: &Fill, line: &Line, w: f64, h: f64, css: &str, id
         };
         let (bw, bh) = (w * (1.0 - il - ir), h * (1.0 - it - ib));
         let (iw, ih) = (bw / (1.0 - l - r).max(0.001), bh / (1.0 - t - b).max(0.001));
-        body.push_str(&format!(
-            "<g clip-path=\"url(#{name})\"><image href=\"{}\" x=\"{:.0}\" y=\"{:.0}\" width=\"{iw:.0}\" height=\"{ih:.0}\" opacity=\"{alpha}\"{filter} preserveAspectRatio=\"none\"/></g>",
-            escape_attr(href), w * il - l * iw, h * it - t * ih
-        ));
+        // In pixels: Chromium cuts large pictures under a scale as small as the one of the paths.
+        picture = format!(
+            "<g{clip}><image href=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" opacity=\"{alpha}\"{filter} preserveAspectRatio=\"none\"/></g>",
+            escape_attr(href), px(w * il - l * iw), px(h * it - t * ih), px(iw), px(ih)
+        );
     }
     // Lines without a fill go on top of the filled pieces.
     let (lines, filled): (Vec<_>, Vec<_>) = o.pieces.iter().partition(|p| p.fill == "none");
@@ -271,11 +278,11 @@ pub fn draw(o: &Outline, fill: &Fill, line: &Line, w: f64, h: f64, css: &str, id
             body.push_str(&format!("<path d=\"{d}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{width}\" stroke-linejoin=\"{}\"{dash}{marks}/>", line.join.unwrap_or("round")));
         }
     }
-    if body.is_empty() {
+    if body.is_empty() && picture.is_empty() {
         return String::new();
     }
     format!(
-        "<svg width=\"{}\" height=\"{}\" style=\"left:0;top:0;{css}\"><defs>{defs}</defs><g transform=\"scale({})\" stroke-miterlimit=\"8\">{body}</g></svg>",
+        "<svg width=\"{}\" height=\"{}\" style=\"left:0;top:0;{css}\"><defs>{defs}</defs>{picture}<g transform=\"scale({})\" stroke-miterlimit=\"8\">{body}</g></svg>",
         px(w.max(PX)), px(h.max(PX)), 1.0 / PX
     )
 }

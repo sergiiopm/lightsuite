@@ -39,6 +39,10 @@ fn here() -> &'static Fonts {
     FONTS.get_or_init(|| Fonts::new(system::families(), &system::office_folders()))
 }
 
+pub fn is_here(name: &str) -> bool {
+    here().has(&name.to_lowercase())
+}
+
 /// The font PowerPoint draws instead of `name` when this PC does not have it. `embedded`: the deck says it carries it,
 /// and PowerPoint does not read it. None if it is here.
 pub fn stand_in(name: &str, embedded: bool) -> Option<&'static str> {

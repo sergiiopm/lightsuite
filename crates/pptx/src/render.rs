@@ -101,7 +101,8 @@ impl Deck {
     /// A slide as a page of its own.
     pub fn render(&self, index: usize) -> Result<Rendered> {
         let (section, media) = self.draw(index, None)?;
-        let used = |rule: &str| rule.split('\'').nth(1).is_some_and(|name| section.contains(&format!("'{name}'")));
+        let lower = section.to_lowercase();
+        let used = |rule: &str| rule.split('\'').nth(1).is_some_and(|name| lower.contains(&format!("'{name}'")));
         let office: String = fonts::office_faces(|_, file| address(file)).split_inclusive('}').filter(|rule| used(rule)).collect();
         let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{FACES}{office}body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
         let media = media.into_iter().filter_map(|(part, name)| Some((name, self.bytes(&part).ok()??))).collect();
@@ -382,6 +383,12 @@ impl<'a> Ctx<'a> {
                 }
             } else if d.local(n) == "grpSp" {
                 self.key(d, n);
+                if path(d, n, &["nvGrpSpPr", "cNvPr"]).and_then(|c| on(srcs[0], c, "hidden")) == Some(true) {
+                    d.descendants(n).filter(|&c| shapes::is_shape(d, c)).for_each(|c| {
+                        self.key(d, c);
+                    });
+                    continue;
+                }
                 let own = child(d, n, "grpSpPr").and_then(|p| self.fill(srcs[0], p, None, group));
                 self.tree(srcs, Some(n), shapes::group_space(d, n, space), no_ph, &own, out);
             } else if shapes::is_shape(d, n) && !(no_ph && shapes::placeholder(d, n).is_some()) {
@@ -631,7 +638,8 @@ impl<'a> Ctx<'a> {
         font.and_then(|f| t.plain(f, "typeface")).unwrap_or_default().into_owned()
     }
 
-    /// A font as the page writes it, followed by the one PowerPoint draws when this PC does not have it.
+    /// A font as the page writes it: the one PowerPoint draws when this PC does not have it. The name itself is not
+    /// written then, because the browser may find something with it, such as `Segoe UI Regular`.
     fn family(&self, name: &str) -> String {
         let name = self.font(name);
         if let Some(css) = self.families.borrow().get(&name) {
@@ -639,7 +647,8 @@ impl<'a> Ctx<'a> {
         }
         let clean = name.replace(['\'', '"', '<', '&', '\\'], "");
         let css = match fonts::stand_in(&name, self.embedded.contains(&name.to_lowercase())) {
-            Some(other) => format!("'{clean}','{other}'"),
+            Some(other) if fonts::is_here(other) => format!("'{other}'"),
+            Some(other) => format!("'{other}','Arial'"),
             None => format!("'{clean}'"),
         };
         self.families.borrow_mut().insert(name, css.clone());
@@ -772,7 +781,8 @@ impl<'a> Ctx<'a> {
             _ => (1.0, 0.0),
         };
         let kind = shapes::placeholder(line[0].0.doc, line[0].1).map(|p| p.0);
-        let paragraphs = self.paragraphs(s, body, |lvl, para| {
+        let edges = on_text(get("spcFirstLastPara").as_deref());
+        let paragraphs = self.paragraphs(s, body, edges, |lvl, para| {
             // Titles and bodies take their defaults from the master alone; the
             // rest starts from the ones of the presentation.
             let style = match kind.as_deref() {
@@ -846,7 +856,8 @@ impl<'a> Ctx<'a> {
         )
     }
 
-    fn paragraphs(&self, s: Src, body: Id, base: impl Fn(usize, &mut Para)) -> String {
+    /// `edges`: the space before the first paragraph counts.
+    fn paragraphs(&self, s: Src, body: Id, edges: bool, base: impl Fn(usize, &mut Para)) -> String {
         let d = s.doc;
         let mut out = String::new();
         let mut any = false;
@@ -870,13 +881,16 @@ impl<'a> Ctx<'a> {
                     "br" => "\n".into(),
                     _ => continue,
                 };
+                if text.is_empty() {
+                    continue;
+                }
                 let mut run = para.run.clone();
                 let mut link = String::new();
                 if let Some(rpr) = child(d, r, "rPr") {
                     self.run_props(s, rpr, &mut run);
                     if let Some(click) = child(d, rpr, "hlinkClick") {
                         link = self.link(s, click);
-                        run.underline = true;
+                        run.underline = path(d, rpr, &["uFill", "noFill"]).is_none();
                         // Some keep the color of the text.
                         let own = d.descendants(click).any(|e| d.is_element(e) && d.local(e) == "hlinkClr" && d.plain(e, "val").as_deref() == Some("tx"));
                         if !own {
@@ -935,7 +949,7 @@ impl<'a> Ctx<'a> {
             own.size /= ratio;
             // Spacing in points shrinks with the letters; a percent is of the letters already.
             let gap = |v: f64| if v >= 0.0 { format!("{:.3}em", v * 1.2 * ratio) } else { format!("calc({:.3}px*var(--k,1))", -v * 4.0 / 3.0) };
-            let before = if i == 0 { "0".into() } else { gap(para.before) };
+            let before = if i == 0 && !edges { "0".into() } else { gap(para.before) };
             let class = match (para.line > 0.0, empty) {
                 (true, false) => "p",
                 (true, true) => "p e",
@@ -1067,7 +1081,7 @@ impl<'a> Ctx<'a> {
                     _ => "vertical-align:top",
                 });
                 let text = child(d, tc, "txBody").map(|b| {
-                    self.paragraphs(s, b, |lvl, para| {
+                    self.paragraphs(s, b, false, |lvl, para| {
                         let main = self.main;
                         self.level(main, main.doc.root().and_then(|r| child(main.doc, r, "defaultTextStyle")), lvl, para);
                         for n in regions.iter().rev() {
