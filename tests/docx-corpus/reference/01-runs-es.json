@@ -1,0 +1,18 @@
+{
+  "file": "01-runs-es.docx",
+  "sha256": "9c2754215a8257c60de7548eaf2aa9743a15420020e3016b438ef513b1ddbd22",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Formato de caracteres"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "Texto normal, negrita, cursiva y ambas."},
+    {"i": 2, "page": 1, "y": 141.0, "lines": [0], "text": "Subrayado simple, doble, ondulado en roj"},
+    {"i": 3, "page": 1, "y": 163.5, "lines": [0], "text": "Tachado, tachado doble, versalitas, MAYÚ"},
+    {"i": 4, "page": 1, "y": 186.0, "lines": [0], "text": "H2O, m2, 1.er puesto y notaa"},
+    {"i": 5, "page": 1, "y": 207.75, "lines": [0], "text": "Rojo, azul, verde y resaltado amarillo o"},
+    {"i": 6, "page": 1, "y": 230.25, "lines": [0], "text": "Una palabra con sombreado de fondo dentr"},
+    {"i": 7, "page": 1, "y": 252.75, "lines": [0], "text": "Espaciado expandido, comprimido, elevado"},
+    {"i": 8, "page": 1, "y": 279.75, "lines": [0, 95, 195, 294], "text": "Ningún dato de este informe corresponde"}
+  ]
+}

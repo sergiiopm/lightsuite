@@ -1,0 +1,28 @@
+{
+  "file": "02-fonts-en.docx",
+  "sha256": "c53b666f4cfaa8880b191f80de4c6abb0a327dab976c973a976e24818f00bef3",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Fonts and sizes"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "Calibri: Suppliers will receive the revi"},
+    {"i": 2, "page": 1, "y": 141.0, "lines": [0], "text": "Cambria: Maintenance windows are announc"},
+    {"i": 3, "page": 1, "y": 162.75, "lines": [0], "text": "Arial: Two alternatives were rejected be"},
+    {"i": 4, "page": 1, "y": 184.5, "lines": [0], "text": "Times New Roman: The harbour of Eastwick"},
+    {"i": 5, "page": 1, "y": 205.5, "lines": [0], "text": "Georgia: If conditions change, the sched"},
+    {"i": 6, "page": 1, "y": 227.25, "lines": [0, 69], "text": "Courier New: The warehouse layout was re"},
+    {"i": 7, "page": 1, "y": 262.5, "lines": [0], "text": "Verdana: Results from the second trial w"},
+    {"i": 8, "page": 1, "y": 285.0, "lines": [0], "text": "Segoe UI: The warehouse layout was redes"},
+    {"i": 9, "page": 1, "y": 308.25, "lines": [0], "text": "This line is set in 6 points"},
+    {"i": 10, "page": 1, "y": 324.0, "lines": [0], "text": "This line is set in 8 points"},
+    {"i": 11, "page": 1, "y": 342.75, "lines": [0], "text": "This line is set in 10.5 points"},
+    {"i": 12, "page": 1, "y": 364.5, "lines": [0], "text": "This line is set in 12 points"},
+    {"i": 13, "page": 1, "y": 388.5, "lines": [0], "text": "This line is set in 16 points"},
+    {"i": 14, "page": 1, "y": 417.75, "lines": [0], "text": "This line is set in 24 points"},
+    {"i": 15, "page": 1, "y": 457.5, "lines": [0], "text": "This line is set in 36 points"},
+    {"i": 16, "page": 1, "y": 513.0, "lines": [0, 23], "text": "This line is set in 48 points"},
+    {"i": 17, "page": 1, "y": 647.25, "lines": [0], "text": "Mixed sizes on one line raise its height"},
+    {"i": 18, "page": 1, "y": 692.25, "lines": [0, 103, 204, 305], "text": "Readers should treat these estimates as"}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "file": "35-shapes-es.docx",
+  "sha256": "33c6b9fe84a8844e775aad73a564cb7d021cd35893adcbb93a2c8f8f3f156e64",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Formas y cuadros de texto"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0, 96, 192], "text": "Ningún dato de este informe corresponde"},
+    {"i": 2, "page": 1, "y": 169.5, "lines": [0], "text": "/"},
+    {"i": 3, "page": 1, "y": 250.5, "lines": [0, 53, 99, 144, 187, 240, 293, 392], "text": "Conviene señalar que la muestra es peque"},
+    {"i": 4, "page": 1, "y": 374.25, "lines": [0, 94, 192, 285, 380], "text": "El proveedor entregará la documentación"},
+    {"i": 5, "page": 1, "y": 455.25, "lines": [0, 100, 201, 300, 402], "text": "Los resultados mejoran un 12,5 % respect"},
+    {"i": 6, "page": 1, "y": 535.5, "lines": [0, 91, 188, 292, 392], "text": "Tras comparar varias alternativas, la op"}
+  ]
+}

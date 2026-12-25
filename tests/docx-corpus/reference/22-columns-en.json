@@ -1,0 +1,30 @@
+{
+  "file": "22-columns-en.docx",
+  "sha256": "4786165059e91941a74a9b7779ffa1ed7a6630cbac02185aee6c334ba473fd2f",
+  "word": "16.0.20625",
+  "pages": 2,
+  "breaks": [
+    {"page": 2, "paragraph": 13, "offset": 0}
+  ],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 70.5, "lines": [0], "text": "Newsletter"},
+    {"i": 1, "page": 1, "y": 108.0, "lines": [0, 93, 183], "text": "Maintenance windows are announced in adv"},
+    {"i": 2, "page": 1, "y": 137.25, "text": ""},
+    {"i": 3, "page": 1, "y": 159.0, "lines": [0, 39, 77, 117, 162, 209, 251, 297, 334], "text": "The warehouse layout was redesigned to s"},
+    {"i": 4, "page": 1, "y": 297.75, "lines": [0, 47, 89, 138, 182, 225, 263, 308, 349], "text": "All names, places and figures in this do"},
+    {"i": 5, "page": 1, "y": 435.75, "lines": [0, 44, 90, 132, 170, 213, 255, 301, 348], "text": "Two alternatives were rejected because t"},
+    {"i": 6, "page": 1, "y": 225.0, "lines": [0, 41, 88, 132, 175, 221, 268, 307, 350], "text": "The Northmere office opened its doors to"},
+    {"i": 7, "page": 1, "y": 363.75, "lines": [0, 46, 92, 136, 181, 221, 266, 309, 350], "text": "Results from the second trial were consi"},
+    {"i": 8, "page": 1, "y": 480.0, "text": ""},
+    {"i": 9, "page": 1, "y": 508.5, "lines": [0, 13], "text": "Three narrow columns"},
+    {"i": 10, "page": 1, "y": 552.75, "lines": [0, 25, 51, 73, 97, 122, 147, 175, 202, 225, 254, 274], "text": "We recommend keeping the current process"},
+    {"i": 11, "page": 1, "y": 735.0, "lines": [0, 1, 25, 50, 75, 99, 127, 156, 184, 208, 226, 247, 273, 295, 318, 347, 371, 400, 425], "text": "Maintenance windows are announced in ad"},
+    {"i": 12, "page": 1, "y": 754.5, "text": ""},
+    {"i": 13, "page": 2, "y": 70.5, "lines": [0], "text": "Unequal columns"},
+    {"i": 14, "page": 2, "y": 95.25, "lines": [0, 25, 51, 77, 106, 135, 163, 187, 214, 238, 262, 286, 315], "text": "The warehouse layout was redesigned to s"},
+    {"i": 15, "page": 2, "y": 93.0, "lines": [0, 61, 125, 187, 250, 314], "text": "Readers should treat these estimates as"},
+    {"i": 16, "page": 2, "y": 188.25, "lines": [0, 55, 113, 173, 237, 304], "text": "Maintenance windows are announced in adv"},
+    {"i": 17, "page": 2, "y": 261.0, "text": ""},
+    {"i": 18, "page": 2, "y": 283.5, "lines": [0, 102, 200], "text": "The harbour of Eastwick handles most of"}
+  ]
+}

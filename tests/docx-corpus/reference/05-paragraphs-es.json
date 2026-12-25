@@ -1,0 +1,32 @@
+{
+  "file": "05-paragraphs-es.docx",
+  "sha256": "285b422d882c57ae9b8c578a8e4cd243b2b03a6bfb9ecaf3dad31f019ab7ed98",
+  "word": "16.0.20625",
+  "pages": 2,
+  "breaks": [
+    {"page": 2, "paragraph": 11, "offset": 0}
+  ],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Sangrías y espaciado"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0, 88, 193], "text": "Izquierda. Ningún dato de este informe c"},
+    {"i": 2, "page": 1, "y": 169.5, "lines": [0, 96, 195], "text": "Centrado. Quedan pendientes la traducció"},
+    {"i": 3, "page": 1, "y": 221.25, "lines": [0, 105, 206], "text": "Derecha. Según el calendario previsto, l"},
+    {"i": 4, "page": 1, "y": 272.25, "lines": [0, 106, 203], "text": "Justificado. Según el calendario previst"},
+    {"i": 5, "page": 1, "y": 324.0, "lines": [0, 82, 164, 247, 326], "text": "Los resultados mejoran un 12,5 % respect"},
+    {"i": 6, "page": 1, "y": 404.25, "lines": [0, 94, 197, 294], "text": "Los resultados mejoran un 12,5 % respect"},
+    {"i": 7, "page": 1, "y": 470.25, "lines": [0, 99, 186, 275], "text": "Las mediciones se repitieron en condicio"},
+    {"i": 8, "page": 1, "y": 536.25, "lines": [0, 106, 202, 301], "text": "A juicio del comité, los riesgos identif"},
+    {"i": 9, "page": 1, "y": 618.0, "lines": [0, 94, 194, 299], "text": "Se recomienda archivar una copia firmada"},
+    {"i": 10, "page": 1, "y": 676.5, "lines": [0, 100, 196, 297], "text": "La encuesta recogió 1.248 respuestas vál"},
+    {"i": 11, "page": 2, "y": 70.5, "lines": [0, 100, 193, 297], "text": "Se recomienda archivar una copia firmada"},
+    {"i": 12, "page": 2, "y": 186.0, "lines": [0, 99, 198, 296], "text": "El equipo revisó cada partida antes de a"},
+    {"i": 13, "page": 2, "y": 254.25, "lines": [0, 94, 190, 285], "text": "Ningún dato de este informe corresponde"},
+    {"i": 14, "page": 2, "y": 342.0, "lines": [0, 98, 195, 290], "text": "El plan contempla revisiones mensuales y"},
+    {"i": 15, "page": 2, "y": 420.0, "lines": [0], "text": "La biblioteca de Puertoclaro cedió sus s"},
+    {"i": 16, "page": 2, "y": 452.25, "lines": [0, 91], "text": "Tras comparar varias alternativas, la op"},
+    {"i": 17, "page": 2, "y": 499.5, "lines": [0], "text": "El consumo energético descendió en los t"},
+    {"i": 18, "page": 2, "y": 531.75, "lines": [0], "text": "Ningún dato de este informe corresponde"},
+    {"i": 19, "page": 2, "y": 547.5, "lines": [0], "text": "Se recomienda archivar una copia firmada"},
+    {"i": 20, "page": 2, "y": 562.5, "lines": [0], "text": "El equipo revisó cada partida antes de a"}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "file": "28-hyperlinks-en.docx",
+  "sha256": "ab765d098cfbb77d9add60e551ebfdb41ef96481a636e9bba81964875efb051d",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Hyperlinks"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "Visit the project site for details."},
+    {"i": 2, "page": 1, "y": 141.0, "lines": [0], "text": "With a tooltip on this one."},
+    {"i": 3, "page": 1, "y": 163.5, "lines": [0], "text": "Write to the office any day."},
+    {"i": 4, "page": 1, "y": 186.0, "lines": [0], "text": "Back to the top of the page."},
+    {"i": 5, "page": 1, "y": 207.75, "lines": [0], "text": "Formatted link text"},
+    {"i": 6, "page": 1, "y": 230.25, "lines": [0], "text": "/"}
+  ]
+}

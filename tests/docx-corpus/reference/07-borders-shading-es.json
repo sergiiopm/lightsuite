@@ -1,0 +1,19 @@
+{
+  "file": "07-borders-shading-es.docx",
+  "sha256": "329145286ef3bf583eacc93c63c1e9bc57342f777853a41e862a42cce1c4caf7",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Bordes y sombreado"},
+    {"i": 1, "page": 1, "y": 119.25, "lines": [0, 99, 193, 285], "text": "Las mediciones se repitieron en condicio"},
+    {"i": 2, "page": 1, "y": 186.0, "lines": [0, 95, 196, 291], "text": "El equipo revisó cada partida antes de a"},
+    {"i": 3, "page": 1, "y": 252.0, "lines": [0, 99, 198, 296], "text": "Quedan pendientes la traducción de los a"},
+    {"i": 4, "page": 1, "y": 318.0, "lines": [0, 91, 197, 293], "text": "Ningún dato de este informe corresponde"},
+    {"i": 5, "page": 1, "y": 387.0, "lines": [0], "text": "La biblioteca de Puertoclaro cedió sus s"},
+    {"i": 6, "page": 1, "y": 410.25, "lines": [0, 100], "text": "Los resultados mejoran un 12,5 % respect"},
+    {"i": 7, "page": 1, "y": 447.75, "lines": [0], "text": "La encuesta recogió 1.248 respuestas vál"},
+    {"i": 8, "page": 1, "y": 470.25, "lines": [0, 99, 199, 301], "text": "La señalización del almacén se renovó pa"},
+    {"i": 9, "page": 1, "y": 536.25, "lines": [0], "text": "Texto con borde de carácter en una palab"}
+  ]
+}

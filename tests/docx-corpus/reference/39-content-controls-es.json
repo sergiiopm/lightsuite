@@ -1,0 +1,19 @@
+{
+  "file": "39-content-controls-es.docx",
+  "sha256": "5599b5ff8a520b444425814f5028226fa65c822368b5c9cdff62c18be33fadf4",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Formulario de alta"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "Nombre: Lucía Ferrer"},
+    {"i": 2, "page": 1, "y": 141.0, "lines": [0], "text": "Provincia: Puertoclaro"},
+    {"i": 3, "page": 1, "y": 163.5, "lines": [0], "text": "Acepta las condiciones: ☒"},
+    {"i": 4, "page": 1, "y": 186.75, "lines": [0], "text": "Fecha: 15/01/2026"},
+    {"i": 5, "page": 1, "y": 209.25, "lines": [0], "text": "Observaciones: Escriba aquí sus observac"},
+    {"i": 6, "page": 1, "y": 231.75, "lines": [0], "text": "Código vinculado: VA-0042"},
+    {"i": 7, "page": 1, "y": 254.25, "lines": [0, 102], "text": "La dirección propone mantener el ritmo d"},
+    {"i": 8, "page": 1, "y": 291.0, "lines": [0, 97], "text": "Ningún dato de este informe corresponde"},
+    {"i": 9, "page": 1, "y": 327.75, "lines": [0], "text": "Texto posterior al bloque."}
+  ]
+}

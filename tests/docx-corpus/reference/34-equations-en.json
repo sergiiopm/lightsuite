@@ -1,0 +1,16 @@
+{
+  "file": "34-equations-en.docx",
+  "sha256": "d0ca03008635cbad02cedcee57ce94e96026d17d89f2748107b7e7d1974dd49b",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Equations"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "𝑥= −𝑏±  𝑏 2 −4𝑎𝑐  2𝑎"},
+    {"i": 2, "page": 1, "y": 155.25, "lines": [0], "text": "𝑘=0 𝑛   𝑛 𝑘   𝑥 𝑘  𝑎 𝑛−𝑘  =  𝑥+𝑎  𝑛"},
+    {"i": 3, "page": 1, "y": 200.25, "lines": [0], "text": "0 ∞  𝑒 − 𝑥 2  𝑑𝑥 =  𝜋  2"},
+    {"i": 4, "page": 1, "y": 240.0, "lines": [0], "text": "𝐴=  𝑎 𝑏 𝑐 𝑑"},
+    {"i": 5, "page": 1, "y": 271.5, "lines": [0], "text": "The area is 𝜋 𝑟 2  for a circle of radiu"},
+    {"i": 6, "page": 1, "y": 294.0, "lines": [0, 99, 200], "text": "The harbour of Eastwick handles most of"}
+  ]
+}

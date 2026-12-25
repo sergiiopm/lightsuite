@@ -1,0 +1,16 @@
+{
+  "file": "31-tracked-text-es.docx",
+  "sha256": "45e0a2d45ed61fa5687d6c17395ef09f7b2784e0facedab1b488877f642f3e59",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Control de cambios"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0, 94], "text": "La cooperativa entregará el informe defi"},
+    {"i": 2, "page": 1, "y": 155.25, "lines": [0], "text": "Este párrafo desaparecerá por completo."},
+    {"i": 3, "page": 1, "y": 177.75, "lines": [0], "text": "Este párrafo se une"},
+    {"i": 4, "page": 1, "y": 200.25, "lines": [0], "text": "Un párrafo nuevo."},
+    {"i": 5, "page": 1, "y": 222.75, "lines": [0], "text": "con el siguiente al borrar la marca."},
+    {"i": 6, "page": 1, "y": 245.25, "lines": [0, 100, 197, 292], "text": "Los resultados mejoran un 12,5 % respect"}
+  ]
+}

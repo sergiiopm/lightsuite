@@ -1,0 +1,16 @@
+{
+  "file": "41-dropcap-frames-es.docx",
+  "sha256": "ed6cce4fec05635c776384b25418370414044a465663aa6a542f80b7981921b7",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Letra capital y marcos"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "C"},
+    {"i": 2, "page": 1, "y": 118.5, "lines": [0, 87, 179, 264, 364, 462, 559], "text": "onviene señalar que la muestra es pequeñ"},
+    {"i": 3, "page": 1, "y": 227.25, "lines": [0, 91, 183, 281, 373], "text": "Tras comparar varias alternativas, la op"},
+    {"i": 4, "page": 1, "y": 308.25, "lines": [0], "text": "L"},
+    {"i": 5, "page": 1, "y": 308.25, "lines": [0, 101, 202, 298, 397, 490, 573], "text": "a señalización del almacén se renovó par"},
+    {"i": 6, "page": 1, "y": 417.75, "lines": [0, 97, 202, 302, 399], "text": "El proveedor entregará la documentación"}
+  ]
+}

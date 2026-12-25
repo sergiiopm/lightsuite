@@ -406,7 +406,7 @@ def _(b):
         shape = b.doc.InlineShapes.AddPicture(b.images[name], False, True, b.doc.Range(block.Start, block.Start))
         shape.LockAspectRatio = True
         if width:
-            shape.Width = width
+            shape.Height, shape.Width = shape.Height * width / shape.Width, width
         shape.AlternativeText = alt
         return shape
     picture("landscape", 300, "Colinas verdes bajo un cielo azul")
@@ -419,19 +419,25 @@ def _(b):
     picture("anim", 80)
     block = b.p("Un logotipo  dentro de la línea de texto.")
     at = block.Start + len("Un logotipo ")
-    b.doc.InlineShapes.AddPicture(b.images["logo"], False, True, b.doc.Range(at, at)).Width = 20
+    logo = b.doc.InlineShapes.AddPicture(b.images["logo"], False, True, b.doc.Range(at, at))
+    logo.Width = logo.Height = 20
     b.lorem()
 
 
 @recipe("18-images-floating-en", "en", "Floating images", "imageFloating wrapSquare wrapTight wrapTopBottom behindText inFront rotation anchor")
 def _(b):
     b.p("Floating images", H1)
+    ratio = {"landscape": 0.625, "photo": 0.625, "bars": 0.625, "logo": 1}
     def floating(name, wrap, left, top, width, side=None):
         anchor = b.lorem(7)
-        shape = b.doc.Shapes.AddPicture(b.images[name], False, True, left, top, width, -1, b.doc.Range(anchor.Start, anchor.Start))
-        shape.LockAspectRatio = True
-        shape.Width = width
+        # Shapes.AddPicture ignores its anchor in a hidden Word; converting an
+        # inline picture keeps it.
+        inline = b.doc.InlineShapes.AddPicture(b.images[name], False, True, b.doc.Range(anchor.Start, anchor.Start))
+        inline.Width, inline.Height = width, width * ratio[name]
+        shape = inline.ConvertToShape()
         shape.WrapFormat.Type = wrap
+        shape.RelativeHorizontalPosition = shape.RelativeVerticalPosition = 2  # column, paragraph
+        shape.Left, shape.Top = left, top
         if side is not None:
             shape.WrapFormat.Side = side
         return shape
@@ -443,11 +449,13 @@ def _(b):
     behind = floating("photo", 3, 200, 0, 120)
     behind.ZOrder(5)
     rotated = floating("bars", 0, 0, 10, 130)
-    rotated.Rotation = 20
+    rotated.AlternativeText = "ROTATED"
     aligned = floating("landscape", 0, 0, 0, 120)
     aligned.RelativeHorizontalPosition, aligned.Left = 0, -999996  # right margin
     aligned.RelativeVerticalPosition, aligned.Top = 0, -999997  # bottom margin
     b.lorem(8)
+    # Rotating a picture is ignored too while Word is hidden.
+    yield Phase(lambda parts: injected.sub(parts, r'(descr="ROTATED".*?<a:xfrm)(>)', r'\1 rot="1200000"\2'))
 
 
 # Headers, sections --------------------------------------------------------------
@@ -619,7 +627,7 @@ def _(b):
     b.field_paragraph("Sum: ", "= 12 * (3 + 4)")
     b.field_paragraph("Condition: ", 'IF 5 > 3 "greater" "smaller"')
     b.field_paragraph("Dear ", "MERGEFIELD FirstName \\* MERGEFORMAT")
-    b.field_paragraph("Author: ", "DOCPROPERTY Title")
+    b.field_paragraph("Property: ", "DOCPROPERTY Title")
     b.field_paragraph("Quote: ", 'QUOTE "literal text"')
     b.field_paragraph("Symbol: ", "SYMBOL 169")
     outer = b.field_paragraph("Nested: ", 'IF 1 = 1 "page " "none"')
@@ -1062,14 +1070,15 @@ def long_report(b, chapters, sections_each, paragraphs_each, rich):
             elif kind == 1:
                 paragraph.InsertParagraphAfter()
                 spot = b.doc.Range(paragraph.End - 1, paragraph.End - 1)
-                b.doc.InlineShapes.AddPicture(b.images["bars"], False, True, spot).Width = 260
+                b.doc.InlineShapes.AddPicture(b.images["bars"], False, True, spot)
             else:
                 paragraph.InsertParagraphAfter()
                 spot = b.doc.Range(paragraph.End - 1, paragraph.End - 1)
+                spot.Paragraphs(1).Style = b.doc.Styles(-1)  # not the next heading's
                 table = b.doc.Tables.Add(spot, 5, 4)
+                table.Range.Style = b.doc.Styles(-1)
                 table.Style = b.doc.Styles(-155)
                 for r in range(1, 6):
-                    table.Rows(r).Range.Text = ""
                     for c in range(1, 5):
                         table.Cell(r, c).Range.Text = f"{r * c * 13}"
     b.doc.TablesOfContents.Add(b.doc.Range(toc_at.Start, toc_at.Start), True, 1, 2, UseHyperlinks=True)
@@ -1084,4 +1093,4 @@ def _(b):
 
 @recipe("60-300-pages-en", "en", "Three hundred pages", "large toc headings footnotes imageInline table performance", author="Owen Tate", timeout=600)
 def _(b):
-    long_report(b, chapters=30, sections_each=5, paragraphs_each=13, rich=True)
+    long_report(b, chapters=30, sections_each=5, paragraphs_each=16, rich=True)

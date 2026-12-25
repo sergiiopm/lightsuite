@@ -1,0 +1,25 @@
+{
+  "file": "33-tracked-format-es.docx",
+  "sha256": "4f47042b269790929966257cf7c4df7759c0f11b7bef727f1a00b6c8e07e18ef",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Cambios de formato"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "Una frase que pasará a negrita."},
+    {"i": 2, "page": 1, "y": 141.0, "lines": [0], "text": "Un párrafo que se centrará."},
+    {"i": 3, "page": 1, "y": 163.5, "lines": [0], "text": "Un título futuro"},
+    {"i": 4, "page": 1, "y": 188.25, "lines": [0], "text": "Concepto"},
+    {"i": 5, "page": 1, "y": 188.25, "text": "Importe"},
+    {"i": 6, "page": 1, "y": 202.5, "lines": [0], "text": "Alquiler"},
+    {"i": 7, "page": 1, "y": 202.5, "text": "900"},
+    {"i": 8, "page": 1, "y": 216.0, "lines": [0], "text": "Luz"},
+    {"i": 9, "page": 1, "y": 216.0, "text": "120"},
+    {"i": 10, "page": 1, "y": 230.25, "lines": [0], "text": "Agua"},
+    {"i": 11, "page": 1, "y": 230.25, "text": "40"},
+    {"i": 12, "page": 1, "y": 243.75, "lines": [0], "text": "Limpieza"},
+    {"i": 13, "page": 1, "y": 243.75, "text": ""},
+    {"i": 14, "page": 1, "y": 257.25, "lines": [0], "text": ""},
+    {"i": 15, "page": 1, "y": 279.75, "lines": [0, 91, 188, 286], "text": "Tras comparar varias alternativas, la op"}
+  ]
+}

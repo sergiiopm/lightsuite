@@ -1,0 +1,20 @@
+{
+  "file": "14-tables-nested-en.docx",
+  "sha256": "4be3fdbce0003036d75ad4943541f31c226886f0fda8fddeb7607b5099d9f414",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Nested tables"},
+    {"i": 1, "page": 1, "y": 119.25, "lines": [0], "text": "Outer A1"},
+    {"i": 2, "page": 1, "y": 119.25, "text": "First point"},
+    {"i": 3, "page": 1, "y": 133.5, "text": "Second point"},
+    {"i": 4, "page": 1, "y": 147.0, "text": "Third point"},
+    {"i": 5, "page": 1, "y": 162.75, "lines": [0], "text": "Inner 2.1"},
+    {"i": 6, "page": 1, "y": 162.75, "text": "Inner 2.2"},
+    {"i": 7, "page": 1, "y": 185.25, "text": ""},
+    {"i": 8, "page": 1, "y": 162.0, "text": "Outer B2"},
+    {"i": 9, "page": 1, "y": 185.25, "lines": [0], "text": ""},
+    {"i": 10, "page": 1, "y": 207.75, "lines": [0, 100, 199], "text": "All names, places and figures in this do"}
+  ]
+}

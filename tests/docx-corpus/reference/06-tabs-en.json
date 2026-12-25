@@ -1,0 +1,21 @@
+{
+  "file": "06-tabs-en.docx",
+  "sha256": "f969bb187263f1c0aa200d2ad115a75cf5b46e641f51caeb1eeefdff1e679708",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Tab stops and leaders"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "Introduction 1"},
+    {"i": 2, "page": 1, "y": 141.0, "lines": [0], "text": "Method 14"},
+    {"i": 3, "page": 1, "y": 163.5, "lines": [0], "text": "Conclusions 128"},
+    {"i": 4, "page": 1, "y": 186.0, "lines": [0], "text": "Paper 12.50"},
+    {"i": 5, "page": 1, "y": 207.75, "lines": [0], "text": "Ink cartridges 1,240.00"},
+    {"i": 6, "page": 1, "y": 230.25, "lines": [0], "text": "Delivery 7.255"},
+    {"i": 7, "page": 1, "y": 252.75, "lines": [0], "text": "Left Centre Right"},
+    {"i": 8, "page": 1, "y": 275.25, "lines": [0], "text": "Signature"},
+    {"i": 9, "page": 1, "y": 297.75, "lines": [0], "text": "Before the bar after the bar"},
+    {"i": 10, "page": 1, "y": 320.25, "lines": [0], "text": "Default stops follow each other"},
+    {"i": 11, "page": 1, "y": 342.75, "lines": [0, 101, 200], "text": "Readers should treat these estimates as"}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "file": "26-fields-en.docx",
+  "sha256": "817349068155a56583e4c7855a9eabca4f29597a3243f295b4f4e574c1ba9293",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Fields"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "Locked date: 15 January 2026"},
+    {"i": 2, "page": 1, "y": 141.0, "lines": [0], "text": "Page: 1"},
+    {"i": 3, "page": 1, "y": 163.5, "lines": [0], "text": "Pages: 1"},
+    {"i": 4, "page": 1, "y": 186.0, "lines": [0], "text": "Sum: 84"},
+    {"i": 5, "page": 1, "y": 207.75, "lines": [0], "text": "Condition: greater"},
+    {"i": 6, "page": 1, "y": 230.25, "lines": [0], "text": "Dear «FirstName»"},
+    {"i": 7, "page": 1, "y": 252.75, "lines": [0], "text": "Property: Lightsuite QA base"},
+    {"i": 8, "page": 1, "y": 275.25, "lines": [0], "text": "Quote: literal text"},
+    {"i": 9, "page": 1, "y": 297.75, "lines": [0], "text": "Symbol:"},
+    {"i": 10, "page": 1, "y": 320.25, "lines": [0], "text": "Nested: page 1"},
+    {"i": 11, "page": 1, "y": 342.75, "lines": [0, 98, 198], "text": "Training sessions were short, practical"}
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "file": "10-lists-multilevel-en.docx",
+  "sha256": "f73d6174132d2346207511c8bc7b08b2dead208bb7bbffe8dd69f7e53c1cfdd6",
+  "word": "16.0.20625",
+  "pages": 2,
+  "breaks": [
+    {"page": 2, "paragraph": 25, "offset": 0}
+  ],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Definitions"},
+    {"i": 1, "page": 1, "y": 122.25, "lines": [0], "text": "General"},
+    {"i": 2, "page": 1, "y": 146.25, "lines": [0, 97], "text": "Readers should treat these estimates as"},
+    {"i": 3, "page": 1, "y": 183.75, "lines": [0], "text": "Specific"},
+    {"i": 4, "page": 1, "y": 207.75, "lines": [0, 95], "text": "Each request is logged, reviewed and ans"},
+    {"i": 5, "page": 1, "y": 244.5, "lines": [0], "text": "Detail"},
+    {"i": 6, "page": 1, "y": 281.25, "lines": [0], "text": "Obligations"},
+    {"i": 7, "page": 1, "y": 314.25, "lines": [0], "text": "General"},
+    {"i": 8, "page": 1, "y": 338.25, "lines": [0, 97], "text": "The warehouse layout was redesigned to s"},
+    {"i": 9, "page": 1, "y": 375.75, "lines": [0], "text": "Specific"},
+    {"i": 10, "page": 1, "y": 399.75, "lines": [0, 101], "text": "If conditions change, the schedule can b"},
+    {"i": 11, "page": 1, "y": 436.5, "lines": [0], "text": "Detail"},
+    {"i": 12, "page": 1, "y": 473.25, "lines": [0], "text": "Termination"},
+    {"i": 13, "page": 1, "y": 506.25, "lines": [0], "text": "General"},
+    {"i": 14, "page": 1, "y": 531.0, "lines": [0, 99], "text": "The final report summarises the findings"},
+    {"i": 15, "page": 1, "y": 567.75, "lines": [0], "text": "Specific"},
+    {"i": 16, "page": 1, "y": 591.75, "lines": [0, 99], "text": "Suppliers will receive the revised speci"},
+    {"i": 17, "page": 1, "y": 629.25, "lines": [0], "text": "Detail"},
+    {"i": 18, "page": 1, "y": 651.75, "lines": [0], "text": "The same scheme in body text"},
+    {"i": 19, "page": 1, "y": 674.25, "lines": [0], "text": "The committee agreed to postpone the dec"},
+    {"i": 20, "page": 1, "y": 688.5, "lines": [0], "text": "Two alternatives were rejected because t"},
+    {"i": 21, "page": 1, "y": 702.75, "lines": [0], "text": "Each request is logged, reviewed and ans"},
+    {"i": 22, "page": 1, "y": 717.75, "lines": [0], "text": "Costs fell by 8.4% over the period, alth"},
+    {"i": 23, "page": 1, "y": 732.0, "lines": [0], "text": "If conditions change, the schedule can b"},
+    {"i": 24, "page": 1, "y": 746.25, "lines": [0], "text": "Maintenance windows are announced in adv"},
+    {"i": 25, "page": 2, "y": 70.5, "lines": [0], "text": "The committee agreed to postpone the dec"},
+    {"i": 26, "page": 2, "y": 85.5, "lines": [0], "text": "If conditions change, the schedule can b"},
+    {"i": 27, "page": 2, "y": 99.75, "lines": [0], "text": "Readers should treat these estimates as"}
+  ]
+}

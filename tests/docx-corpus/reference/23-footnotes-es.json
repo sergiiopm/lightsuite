@@ -1,0 +1,25 @@
+{
+  "file": "23-footnotes-es.docx",
+  "sha256": "08bab5810491583d4ce5ee4e604cb7ad4e19a1f033ef5230fa2f44e6e791e18a",
+  "word": "16.0.20625",
+  "pages": 2,
+  "breaks": [
+    {"page": 2, "paragraph": 12, "offset": 0}
+  ],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Notas al pie"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0, 99, 200, 301, 394], "text": "El consumo energético descendió en los t"},
+    {"i": 2, "page": 1, "y": 198.75, "lines": [0, 93, 194, 295, 393], "text": "Conviene señalar que la muestra es peque"},
+    {"i": 3, "page": 1, "y": 279.0, "lines": [0, 101, 208, 308], "text": "Durante la reunión se acordó repartir el"},
+    {"i": 4, "page": 1, "y": 345.0, "lines": [0, 100, 200, 298, 395], "text": "Se recomienda archivar una copia firmada"},
+    {"i": 5, "page": 1, "y": 425.25, "lines": [0, 97, 193, 294, 392], "text": "Ningún dato de este informe corresponde"},
+    {"i": 6, "page": 1, "y": 506.25, "lines": [0, 98, 196, 291, 384], "text": "La biblioteca de Puertoclaro cedió sus s"},
+    {"i": 7, "page": 1, "y": 586.5, "lines": [0], "text": "Una nota con marca propia*."},
+    {"i": 8, "page": 1, "y": 609.75, "lines": [0], "text": "Partida"},
+    {"i": 9, "page": 1, "y": 609.75, "text": "Importe"},
+    {"i": 10, "page": 1, "y": 624.0, "lines": [0], "text": "Transporte"},
+    {"i": 11, "page": 1, "y": 624.0, "text": "1.200"},
+    {"i": 12, "page": 2, "y": 70.5, "lines": [0], "text": ""},
+    {"i": 13, "page": 2, "y": 93.0, "lines": [0, 97, 198], "text": "Según el calendario previsto, la instala"}
+  ]
+}

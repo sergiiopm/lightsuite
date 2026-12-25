@@ -1,0 +1,39 @@
+{
+  "file": "20-header-first-even-en.docx",
+  "sha256": "0710d668789f6638e1ebecf8b2fa0d3ece4f09bcfba3013e8fedcd8864ffdfed",
+  "word": "16.0.20625",
+  "pages": 3,
+  "breaks": [
+    {"page": 2, "paragraph": 11, "offset": 0},
+    {"page": 3, "paragraph": 21, "offset": 199}
+  ],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "First and even pages"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0, 100, 205, 307], "text": "A smaller team can deliver the first sta"},
+    {"i": 2, "page": 1, "y": 183.75, "lines": [0, 100, 204, 300], "text": "Two alternatives were rejected because t"},
+    {"i": 3, "page": 1, "y": 249.75, "lines": [0, 99, 201, 301], "text": "Each request is logged, reviewed and ans"},
+    {"i": 4, "page": 1, "y": 315.75, "lines": [0, 100, 199, 303], "text": "The final report summarises the findings"},
+    {"i": 5, "page": 1, "y": 381.75, "lines": [0, 101, 197, 293], "text": "The pilot covered three districts and la"},
+    {"i": 6, "page": 1, "y": 447.75, "lines": [0, 96, 197, 292], "text": "Costs fell by 8.4% over the period, alth"},
+    {"i": 7, "page": 1, "y": 513.75, "lines": [0, 100, 204, 299], "text": "If conditions change, the schedule can b"},
+    {"i": 8, "page": 1, "y": 579.75, "lines": [0, 94, 198, 292], "text": "The warehouse layout was redesigned to s"},
+    {"i": 9, "page": 1, "y": 645.75, "lines": [0, 101, 204, 305], "text": "Costs fell by 8.4% over the period, alth"},
+    {"i": 10, "page": 1, "y": 711.75, "lines": [0, 90, 187, 287], "text": "Maintenance windows are announced in adv"},
+    {"i": 11, "page": 2, "y": 70.5, "lines": [0, 100, 203, 307], "text": "Each request is logged, reviewed and ans"},
+    {"i": 12, "page": 2, "y": 136.5, "lines": [0, 102, 199, 294], "text": "The Northmere office opened its doors to"},
+    {"i": 13, "page": 2, "y": 202.5, "lines": [0, 98, 193, 289], "text": "Results from the second trial were consi"},
+    {"i": 14, "page": 2, "y": 268.5, "lines": [0, 101, 202, 300], "text": "Training sessions were short, practical"},
+    {"i": 15, "page": 2, "y": 334.5, "lines": [0, 100, 206, 301], "text": "The archive holds more than 3,200 drawin"},
+    {"i": 16, "page": 2, "y": 400.5, "lines": [0, 102, 205, 298], "text": "The harbour of Eastwick handles most of"},
+    {"i": 17, "page": 2, "y": 466.5, "lines": [0, 105, 199, 300], "text": "The Northmere office opened its doors to"},
+    {"i": 18, "page": 2, "y": 532.5, "lines": [0, 97, 197, 297], "text": "Early feedback suggests that clear instr"},
+    {"i": 19, "page": 2, "y": 598.5, "lines": [0, 96, 197, 297], "text": "The warehouse layout was redesigned to s"},
+    {"i": 20, "page": 2, "y": 664.5, "lines": [0, 97, 199, 301], "text": "The warehouse layout was redesigned to s"},
+    {"i": 21, "page": 2, "y": 730.5, "lines": [0, 101, 199, 301], "text": "Training sessions were short, practical"},
+    {"i": 22, "page": 3, "y": 108.0, "lines": [0, 100, 200, 296], "text": "The Northmere office opened its doors to"},
+    {"i": 23, "page": 3, "y": 174.0, "lines": [0, 102, 206, 300], "text": "Early feedback suggests that clear instr"},
+    {"i": 24, "page": 3, "y": 240.0, "lines": [0, 101, 200, 299], "text": "The harbour of Eastwick handles most of"},
+    {"i": 25, "page": 3, "y": 306.0, "lines": [0, 100, 201, 306], "text": "The final report summarises the findings"},
+    {"i": 26, "page": 3, "y": 372.0, "lines": [0, 104, 199, 294], "text": "The pilot covered three districts and la"}
+  ]
+}

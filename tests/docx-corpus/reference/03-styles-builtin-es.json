@@ -1,0 +1,23 @@
+{
+  "file": "03-styles-builtin-es.docx",
+  "sha256": "39de6a6911c5b852d0940202ed2a4c55270bb23c9a04960c09047cdeafe4d15f",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 70.5, "lines": [0], "text": "Informe de estilos"},
+    {"i": 1, "page": 1, "y": 108.0, "lines": [0], "text": "Todos los estilos integrados habituales"},
+    {"i": 2, "page": 1, "y": 144.0, "lines": [0], "text": "Título de nivel 1"},
+    {"i": 3, "page": 1, "y": 173.25, "lines": [0, 98, 198], "text": "El consumo energético descendió en los t"},
+    {"i": 4, "page": 1, "y": 225.0, "lines": [0], "text": "Título de nivel 2"},
+    {"i": 5, "page": 1, "y": 249.0, "lines": [0, 100, 203], "text": "El plan contempla revisiones mensuales y"},
+    {"i": 6, "page": 1, "y": 300.75, "lines": [0], "text": "Título de nivel 3"},
+    {"i": 7, "page": 1, "y": 323.25, "lines": [0, 96, 191], "text": "La planta de Valdoria inició la producci"},
+    {"i": 8, "page": 1, "y": 374.25, "lines": [0], "text": "Título de nivel 4"},
+    {"i": 9, "page": 1, "y": 390.75, "lines": [0, 92, 195], "text": "La planta de Valdoria inició la producci"},
+    {"i": 10, "page": 1, "y": 442.5, "lines": [0], "text": "La claridad es una forma de cortesía."},
+    {"i": 11, "page": 1, "y": 485.25, "lines": [0], "text": "Lo urgente no debe ocultar lo importante"},
+    {"i": 12, "page": 1, "y": 528.75, "lines": [0], "text": "Un estilo de carácter fuerte y otro de é"},
+    {"i": 13, "page": 1, "y": 551.25, "lines": [0], "text": "Epígrafe de muestra"}
+  ]
+}

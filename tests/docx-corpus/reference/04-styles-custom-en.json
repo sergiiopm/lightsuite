@@ -1,0 +1,18 @@
+{
+  "file": "04-styles-custom-en.docx",
+  "sha256": "747253ef276521d0df39dfb34dd2475a97774db57f7462121daba7b3bc16df05",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Custom styles"},
+    {"i": 1, "page": 1, "y": 122.25, "lines": [0], "text": "A modified built-in heading"},
+    {"i": 2, "page": 1, "y": 152.25, "lines": [0], "text": "Clause 1"},
+    {"i": 3, "page": 1, "y": 177.75, "lines": [0, 84, 169], "text": "The Supplier delivers the goods. We reco"},
+    {"i": 4, "page": 1, "y": 233.25, "lines": [0], "text": "Clause 2"},
+    {"i": 5, "page": 1, "y": 258.75, "lines": [0, 85, 171], "text": "The Supplier delivers the goods. Costs f"},
+    {"i": 6, "page": 1, "y": 314.25, "lines": [0], "text": "Clause 3"},
+    {"i": 7, "page": 1, "y": 339.0, "lines": [0, 88, 175], "text": "The Supplier delivers the goods. The fin"},
+    {"i": 8, "page": 1, "y": 394.5, "lines": [0], "text": "Bold comes from the style, but not here,"}
+  ]
+}

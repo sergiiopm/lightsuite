@@ -1,0 +1,25 @@
+{
+  "file": "09-lists-basic-es.docx",
+  "sha256": "b96ac8b320ace1d398d7135e0cdb10bfb317669905599237b2daeffcc2bab441",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Listas sencillas"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "Revisar el pedido"},
+    {"i": 2, "page": 1, "y": 133.5, "lines": [0], "text": "Preparar el envío"},
+    {"i": 3, "page": 1, "y": 148.5, "lines": [0], "text": "Avisar al cliente"},
+    {"i": 4, "page": 1, "y": 171.75, "lines": [0], "text": "Lista numerada"},
+    {"i": 5, "page": 1, "y": 193.5, "lines": [0], "text": "Abrir la caja"},
+    {"i": 6, "page": 1, "y": 208.5, "lines": [0], "text": "Montar la base"},
+    {"i": 7, "page": 1, "y": 222.75, "lines": [0], "text": "Conectar la corriente"},
+    {"i": 8, "page": 1, "y": 245.25, "lines": [0], "text": "Viñetas con niveles"},
+    {"i": 9, "page": 1, "y": 267.75, "lines": [0], "text": "Elemento 1"},
+    {"i": 10, "page": 1, "y": 282.75, "lines": [0], "text": "Elemento 2"},
+    {"i": 11, "page": 1, "y": 297.75, "lines": [0], "text": "Elemento 3"},
+    {"i": 12, "page": 1, "y": 312.0, "lines": [0], "text": "Elemento 4"},
+    {"i": 13, "page": 1, "y": 326.25, "lines": [0], "text": "Elemento 5"},
+    {"i": 14, "page": 1, "y": 341.25, "lines": [0], "text": "Elemento 6"},
+    {"i": 15, "page": 1, "y": 363.75, "lines": [0, 100, 204, 303], "text": "Los resultados mejoran un 12,5 % respect"}
+  ]
+}

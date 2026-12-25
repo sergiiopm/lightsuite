@@ -1,0 +1,21 @@
+{
+  "file": "27-crossrefs-es.docx",
+  "sha256": "ac78741204c6ef17513ab73ca3ca20f957480459a4c49898d5a7c7f61294fcdb",
+  "word": "16.0.20625",
+  "pages": 2,
+  "breaks": [
+    {"page": 2, "paragraph": 4, "offset": 0}
+  ],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Marcadores y referencias"},
+    {"i": 1, "page": 1, "y": 122.25, "lines": [0], "text": "Condiciones de entrega"},
+    {"i": 2, "page": 1, "y": 146.25, "lines": [0, 97, 192, 295], "text": "El proveedor entregará la documentación"},
+    {"i": 3, "page": 1, "y": 212.25, "lines": [0], "text": ""},
+    {"i": 4, "page": 2, "y": 70.5, "lines": [0], "text": "Referencias"},
+    {"i": 5, "page": 2, "y": 95.25, "lines": [0], "text": "Véase Condiciones de entrega"},
+    {"i": 6, "page": 2, "y": 117.75, "lines": [0], "text": "En la página 1"},
+    {"i": 7, "page": 2, "y": 140.25, "lines": [0], "text": "Referencia a título: Marcadores y refere"},
+    {"i": 8, "page": 2, "y": 162.75, "lines": [0], "text": "Referencia inexistente: más atrás"},
+    {"i": 9, "page": 2, "y": 185.25, "lines": [0, 101, 189, 289], "text": "La señalización del almacén se renovó pa"}
+  ]
+}

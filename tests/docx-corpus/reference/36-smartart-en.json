@@ -1,0 +1,13 @@
+{
+  "file": "36-smartart-en.docx",
+  "sha256": "95a56cbc349c0200d77846d3279d66731bd9f87ebc2cd6b40e27e7f3e6973533",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Process"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "/"},
+    {"i": 2, "page": 1, "y": 297.0, "lines": [0], "text": "/"},
+    {"i": 3, "page": 1, "y": 477.0, "lines": [0, 99, 196], "text": "The final report summarises the findings"}
+  ]
+}

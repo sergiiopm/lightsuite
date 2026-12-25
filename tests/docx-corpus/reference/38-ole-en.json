@@ -1,0 +1,12 @@
+{
+  "file": "38-ole-en.docx",
+  "sha256": "e8fc9eba8dc3e870753470c5600fb7ebc2e6ba3b1963e5b011071246d914d550",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Embedded object"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": ""},
+    {"i": 2, "page": 1, "y": 277.5, "lines": [0, 93, 192, 288], "text": "Maintenance windows are announced in adv"}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "file": "19-header-footer-es.docx",
+  "sha256": "e5624a7df907309dcce10bf17778e0d55f15e70d96676cf50046b351d27a14a3",
+  "word": "16.0.20625",
+  "pages": 2,
+  "breaks": [
+    {"page": 2, "paragraph": 8, "offset": 290}
+  ],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Memoria anual"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0, 100, 200, 303, 402], "text": "Los resultados mejoran un 12,5 % respect"},
+    {"i": 2, "page": 1, "y": 198.75, "lines": [0, 98, 201, 298, 392], "text": "El proveedor entregará la documentación"},
+    {"i": 3, "page": 1, "y": 279.0, "lines": [0, 91, 196, 294, 387, 487], "text": "Ningún dato de este informe corresponde"},
+    {"i": 4, "page": 1, "y": 374.25, "lines": [0, 97, 197, 296, 395, 496], "text": "Se recomienda archivar una copia firmada"},
+    {"i": 5, "page": 1, "y": 468.75, "lines": [0, 92, 187, 282, 382, 474], "text": "La planta de Valdoria inició la producci"},
+    {"i": 6, "page": 1, "y": 564.0, "lines": [0, 98, 194, 290, 386], "text": "Se recomienda archivar una copia firmada"},
+    {"i": 7, "page": 1, "y": 644.25, "lines": [0, 94, 194, 294, 394], "text": "El proveedor entregará la documentación"},
+    {"i": 8, "page": 1, "y": 724.5, "lines": [0, 98, 195, 290, 388], "text": "El consumo energético descendió en los t"},
+    {"i": 9, "page": 2, "y": 108.0, "lines": [0, 99, 190, 289, 392, 489], "text": "A juicio del comité, los riesgos identif"},
+    {"i": 10, "page": 2, "y": 202.5, "lines": [0, 95, 196, 297, 399], "text": "El equipo revisó cada partida antes de a"},
+    {"i": 11, "page": 2, "y": 283.5, "lines": [0, 101, 200, 300, 396, 497], "text": "Las mediciones se repitieron en condicio"},
+    {"i": 12, "page": 2, "y": 378.0, "lines": [0, 91, 181, 275, 371, 466], "text": "Tras comparar varias alternativas, la op"},
+    {"i": 13, "page": 2, "y": 473.25, "lines": [0, 92, 189, 292, 391], "text": "La planta de Valdoria inició la producci"},
+    {"i": 14, "page": 2, "y": 553.5, "lines": [0, 91, 196, 296, 394, 494], "text": "Ningún dato de este informe corresponde"}
+  ]
+}

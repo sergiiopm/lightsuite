@@ -1,0 +1,13 @@
+{
+  "file": "37-charts-es.docx",
+  "sha256": "344f74ca3d09b85f86429953dd4c8c3086c3d1f6f9fd643f23a8677671744999",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Gráficos"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "/"},
+    {"i": 2, "page": 1, "y": 343.5, "lines": [0], "text": "/"},
+    {"i": 3, "page": 1, "y": 568.5, "lines": [0, 100, 199, 298], "text": "El proveedor entregará la documentación"}
+  ]
+}

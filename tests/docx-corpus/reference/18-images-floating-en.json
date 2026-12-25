@@ -1,0 +1,19 @@
+{
+  "file": "18-images-floating-en.docx",
+  "sha256": "b18fd4b39420b8d7998d0bf20818cdd5c8e00b99893e65cc4065882be9ed4774",
+  "word": "16.0.20625",
+  "pages": 2,
+  "breaks": [
+    {"page": 2, "paragraph": 5, "offset": 409}
+  ],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Floating images"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0, 59, 124, 189, 244, 305, 369, 433], "text": "We recommend keeping the current process"},
+    {"i": 2, "page": 1, "y": 242.25, "lines": [0, 65, 82, 146, 156, 216, 224, 289, 293, 355, 365, 432, 436], "text": "The warehouse layout was redesigned to s"},
+    {"i": 3, "page": 1, "y": 351.75, "lines": [0, 101, 199, 301, 403], "text": "A smaller team can deliver the first sta"},
+    {"i": 4, "page": 1, "y": 562.5, "lines": [0, 100, 194, 295, 396, 498], "text": "The Northmere office opened its doors to"},
+    {"i": 5, "page": 1, "y": 657.75, "lines": [0, 70, 142, 205, 267, 338, 409], "text": "Training sessions were short, practical"},
+    {"i": 6, "page": 2, "y": 93.0, "lines": [0, 105, 194, 291, 391, 487], "text": "If conditions change, the schedule can b"},
+    {"i": 7, "page": 2, "y": 188.25, "lines": [0, 102, 197, 281, 380, 477], "text": "All names, places and figures in this do"}
+  ]
+}

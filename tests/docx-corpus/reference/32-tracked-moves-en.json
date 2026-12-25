@@ -1,0 +1,14 @@
+{
+  "file": "32-tracked-moves-en.docx",
+  "sha256": "8390c6aae6fe2dabc0f5f0bea0d68375347918da1ee2cb6caa3f15791c1b4858",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Tracked moves"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "This whole paragraph moved further down."},
+    {"i": 2, "page": 1, "y": 141.0, "lines": [0, 95, 196], "text": "A smaller team can deliver the first sta"},
+    {"i": 3, "page": 1, "y": 192.0, "lines": [0], "text": "This whole paragraph moved further down."},
+    {"i": 4, "page": 1, "y": 214.5, "lines": [0, 98, 196], "text": "Early feedback suggests that clear instr"}
+  ]
+}

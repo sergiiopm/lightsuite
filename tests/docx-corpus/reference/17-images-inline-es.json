@@ -1,0 +1,19 @@
+{
+  "file": "17-images-inline-es.docx",
+  "sha256": "a007887441a5a1a524141d5ee16fe99e7ae5c788e364da5da6fbd529e1f633ed",
+  "word": "16.0.20625",
+  "pages": 2,
+  "breaks": [
+    {"page": 2, "paragraph": 7, "offset": 197}
+  ],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Imágenes en línea"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "/"},
+    {"i": 2, "page": 1, "y": 315.0, "lines": [0], "text": "Figura 1. Paisaje dibujado por código"},
+    {"i": 3, "page": 1, "y": 336.0, "lines": [0], "text": "/"},
+    {"i": 4, "page": 1, "y": 499.5, "lines": [0], "text": "/"},
+    {"i": 5, "page": 1, "y": 639.0, "lines": [0], "text": "/"},
+    {"i": 6, "page": 1, "y": 698.25, "lines": [0], "text": "Un logotipo / dentro de la línea de text"},
+    {"i": 7, "page": 1, "y": 729.75, "lines": [0, 97, 197, 296], "text": "Quedan pendientes la traducción de los a"}
+  ]
+}

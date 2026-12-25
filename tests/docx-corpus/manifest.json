@@ -23,8 +23,8 @@
         "letterSpacing"
       ],
       "pages": 1,
-      "bytes": 12410,
-      "sha256": "57d1c576e39d2510d42738b70ecf329b6186653a971e0a522723919017f9b4a3",
+      "bytes": 12055,
+      "sha256": "9c2754215a8257c60de7548eaf2aa9743a15420020e3016b438ef513b1ddbd22",
       "committed": true
     },
     {
@@ -39,8 +39,8 @@
         "themeFont"
       ],
       "pages": 1,
-      "bytes": 12703,
-      "sha256": "227f0ec54ef5f48a55219a6fca793dc81ff61d374bfa267e38ab1943bd85dd73",
+      "bytes": 12370,
+      "sha256": "c53b666f4cfaa8880b191f80de4c6abb0a327dab976c973a976e24818f00bef3",
       "committed": true
     },
     {
@@ -57,8 +57,8 @@
         "outlineLevel"
       ],
       "pages": 1,
-      "bytes": 12475,
-      "sha256": "14bd931a67a5ba757bed5ea591f15e59a4185212d465256dfde7c1859364fe7e",
+      "bytes": 12090,
+      "sha256": "39de6a6911c5b852d0940202ed2a4c55270bb23c9a04960c09047cdeafe4d15f",
       "committed": true
     },
     {
@@ -76,8 +76,8 @@
         "themeColor"
       ],
       "pages": 1,
-      "bytes": 12353,
-      "sha256": "0e269b987bf72586d938890248676c135cbfa1f698a357d8390d7264b8d804e4",
+      "bytes": 12029,
+      "sha256": "747253ef276521d0df39dfb34dd2475a97774db57f7462121daba7b3bc16df05",
       "committed": true
     },
     {
@@ -95,8 +95,8 @@
         "contextualSpacing"
       ],
       "pages": 2,
-      "bytes": 14149,
-      "sha256": "2381fa568cb7940d01f0e74f65c2b820050979dc46792cca8875363d8bb2f931",
+      "bytes": 13635,
+      "sha256": "285b422d882c57ae9b8c578a8e4cd243b2b03a6bfb9ecaf3dad31f019ab7ed98",
       "committed": true
     },
     {
@@ -112,8 +112,8 @@
         "defaultTab"
       ],
       "pages": 1,
-      "bytes": 12072,
-      "sha256": "ca5b8feb19e5f358c438c70d932329250c2345e7fcc26996d87ce46a71b5e57e",
+      "bytes": 11746,
+      "sha256": "f969bb187263f1c0aa200d2ad115a75cf5b46e641f51caeb1eeefdff1e679708",
       "committed": true
     },
     {
@@ -127,8 +127,8 @@
         "betweenBorder"
       ],
       "pages": 1,
-      "bytes": 12650,
-      "sha256": "09ee7f3c7fe2d228455f98199f40434b24973b608af6ce5f65c48631940e2dd7",
+      "bytes": 12224,
+      "sha256": "329145286ef3bf583eacc93c63c1e9bc57342f777853a41e862a42cce1c4caf7",
       "committed": true
     },
     {
@@ -148,8 +148,8 @@
         "softHyphen"
       ],
       "pages": 4,
-      "bytes": 12917,
-      "sha256": "23d028457699cde3ab5176867c6d2d159048091f39f69aad8513c0b147ef0405",
+      "bytes": 12562,
+      "sha256": "a618ac11ec6fa87f809611c7ed1c5ac5859c4c885663f7e11c9b1102f0a13898",
       "committed": true
     },
     {
@@ -164,8 +164,8 @@
         "nestedList"
       ],
       "pages": 1,
-      "bytes": 13464,
-      "sha256": "410e1dfdefb85a4ffccc356af7472805ffcab4b4fff5a430545c36cdee9d14a1",
+      "bytes": 13092,
+      "sha256": "b96ac8b320ace1d398d7135e0cdb10bfb317669905599237b2daeffcc2bab441",
       "committed": true
     },
     {
@@ -180,8 +180,8 @@
         "lowerRoman"
       ],
       "pages": 2,
-      "bytes": 13659,
-      "sha256": "88d0ac2e06b46aa5baab6085f568c176df88beb781745b0e6490118e944d5a6a",
+      "bytes": 13343,
+      "sha256": "f73d6174132d2346207511c8bc7b08b2dead208bb7bbffe8dd69f7e53c1cfdd6",
       "committed": true
     },
     {
@@ -197,8 +197,8 @@
         "customBullet"
       ],
       "pages": 1,
-      "bytes": 13585,
-      "sha256": "3fb625e600584ee97a5a2a0ec13461830137acb5393308409a8706e36340f605",
+      "bytes": 13208,
+      "sha256": "ec408dc72f050670eb2541f78ba894af45aa44b0257acd839ee47634987734e3",
       "committed": true
     },
     {
@@ -218,8 +218,8 @@
         "cellMargins"
       ],
       "pages": 1,
-      "bytes": 12912,
-      "sha256": "278468a9418f0d6f4071df2466d0ffe6cc48e1f77f4e7a8f6295743374032933",
+      "bytes": 12586,
+      "sha256": "237a768f7cbb9274b904be5a2b8b0c88837f576092a6bc9287109ba0addae58f",
       "committed": true
     },
     {
@@ -236,8 +236,8 @@
         "textDirection"
       ],
       "pages": 1,
-      "bytes": 12678,
-      "sha256": "5b46458c0b334b5968f251cfbe2971cd6d207e7aff89539705d10421ac47c201",
+      "bytes": 12308,
+      "sha256": "00ad9ef98386cc05693bc88a329447e4032e21ec911abe991516b17793b199e2",
       "committed": true
     },
     {
@@ -251,8 +251,8 @@
         "listInTable"
       ],
       "pages": 1,
-      "bytes": 13534,
-      "sha256": "77cffff7ac28f1d91dee6eeebddfde1609f3963e5164285c490248a1dcf41e7a",
+      "bytes": 13179,
+      "sha256": "4be3fdbce0003036d75ad4943541f31c226886f0fda8fddeb7607b5099d9f414",
       "committed": true
     },
     {
@@ -267,8 +267,8 @@
         "customTableStyle"
       ],
       "pages": 2,
-      "bytes": 14770,
-      "sha256": "b726cdffbc9467ff69f50c9e2d07fdb0709b1cf182323e2f0d6c1081fc24ec91",
+      "bytes": 14444,
+      "sha256": "c7d53cd32ca11e654f13df7cfb621698875705245817d22c928b12a1e102feba",
       "committed": true
     },
     {
@@ -282,9 +282,9 @@
         "cantSplit",
         "rowAcrossPages"
       ],
-      "pages": 5,
-      "bytes": 15683,
-      "sha256": "8d956ba38adf169c6e465f11ebc1c8203dabbaf8d71e6bf86e07baa2b49beb50",
+      "pages": 6,
+      "bytes": 15416,
+      "sha256": "1ab3a6bc12610706414e3bddc6569abe8b6ad538c49624c64cd379c861347119",
       "committed": true
     },
     {
@@ -303,8 +303,8 @@
         "caption"
       ],
       "pages": 2,
-      "bytes": 27253,
-      "sha256": "83f1b8c92eca0df2fbf8727b6c7d28d056f8cdf701f2d65012958749bd8ef9a4",
+      "bytes": 25628,
+      "sha256": "a007887441a5a1a524141d5ee16fe99e7ae5c788e364da5da6fbd529e1f633ed",
       "committed": true
     },
     {
@@ -323,8 +323,8 @@
         "anchor"
       ],
       "pages": 2,
-      "bytes": 24709,
-      "sha256": "f09480ae1cf9879c6f2d874b1b35553f2c34e7b1ad8b12dc4c529374f5af3fb4",
+      "bytes": 28101,
+      "sha256": "b18fd4b39420b8d7998d0bf20818cdd5c8e00b99893e65cc4065882be9ed4774",
       "committed": true
     },
     {
@@ -340,8 +340,8 @@
         "headerImage"
       ],
       "pages": 2,
-      "bytes": 19582,
-      "sha256": "bf9986429c23df45196ce43c303750d907200dddef322ff1fc369cb110c5dc15",
+      "bytes": 22060,
+      "sha256": "e5624a7df907309dcce10bf17778e0d55f15e70d96676cf50046b351d27a14a3",
       "committed": true
     },
     {
@@ -358,8 +358,8 @@
         "lineNumbers"
       ],
       "pages": 3,
-      "bytes": 19952,
-      "sha256": "957be67df1dad5694b9ae87831e9fc04c8b41fd0156ffbfe020054dde3af5aaa",
+      "bytes": 19647,
+      "sha256": "0710d668789f6638e1ebecf8b2fa0d3ece4f09bcfba3013e8fedcd8864ffdfed",
       "committed": true
     },
     {
@@ -379,8 +379,8 @@
         "gutter"
       ],
       "pages": 6,
-      "bytes": 21299,
-      "sha256": "f16cd19a34a0e8f23638825b20ff864370f5768c8120496480d1f26097472994",
+      "bytes": 20770,
+      "sha256": "8d0b25754d8b10a1984981052137d15ee9870c081330e85b5952920e181e2ba3",
       "committed": true
     },
     {
@@ -396,8 +396,8 @@
         "continuousSection"
       ],
       "pages": 2,
-      "bytes": 12747,
-      "sha256": "5065090551b5fc9385a19cba6aee1c5188912ff39d2da1ee6cc1ec6208afed0d",
+      "bytes": 12431,
+      "sha256": "4786165059e91941a74a9b7779ffa1ed7a6630cbac02185aee6c334ba473fd2f",
       "committed": true
     },
     {
@@ -411,9 +411,9 @@
         "footnoteFormatting",
         "footnoteInTable"
       ],
-      "pages": 1,
-      "bytes": 15653,
-      "sha256": "6a35a3a4c6bba45bdf6c0f61b7a7802f799886d75212f4276cc5dcca96c49163",
+      "pages": 2,
+      "bytes": 15140,
+      "sha256": "08bab5810491583d4ce5ee4e604cb7ad4e19a1f033ef5230fa2f44e6e791e18a",
       "committed": true
     },
     {
@@ -427,8 +427,8 @@
         "footnotes"
       ],
       "pages": 1,
-      "bytes": 14677,
-      "sha256": "c8bec420549f81ca35d1a07a649ca2ccec265c29e6f8565944b2039493a37091",
+      "bytes": 14349,
+      "sha256": "78b9b15b54baf937331f47705f25e0997b12ad43fe5333ec47cb7a2017568bda",
       "committed": true
     },
     {
@@ -445,8 +445,8 @@
         "seqField"
       ],
       "pages": 4,
-      "bytes": 14788,
-      "sha256": "47a5d0e05ade65c6b9fc3a6e556c245b3e404ea4aeab2af67abb33a7145a0643",
+      "bytes": 14169,
+      "sha256": "f19f4308647eeaf30c7417660441456392b7d5ddf58e23ba44d29ffa5c782f88",
       "committed": true
     },
     {
@@ -465,8 +465,8 @@
         "symbolField"
       ],
       "pages": 1,
-      "bytes": 12256,
-      "sha256": "8fd0cd087e999bf5a2b7a93c7f666e56b3406800b80dd053c210c268c498fbd7",
+      "bytes": 11934,
+      "sha256": "817349068155a56583e4c7855a9eabca4f29597a3243f295b4f4e574c1ba9293",
       "committed": true
     },
     {
@@ -481,9 +481,9 @@
         "crossReference",
         "overlappingBookmarks"
       ],
-      "pages": 1,
-      "bytes": 12460,
-      "sha256": "13903699ac3a67c1ca1db0a328727bf5484aa0f34b1f808bc2d568ccfa742e68",
+      "pages": 2,
+      "bytes": 12070,
+      "sha256": "ac78741204c6ef17513ab73ca3ca20f957480459a4c49898d5a7c7f61294fcdb",
       "committed": true
     },
     {
@@ -500,8 +500,8 @@
         "imageLink"
       ],
       "pages": 1,
-      "bytes": 14694,
-      "sha256": "c90106b0993400c4fc1aa718f72d6b94fc8c252d8e75ed55d455e40b7bb5bb0c",
+      "bytes": 14369,
+      "sha256": "ab765d098cfbb77d9add60e551ebfdb41ef96481a636e9bba81964875efb051d",
       "committed": true
     },
     {
@@ -517,8 +517,8 @@
         "twoAuthors"
       ],
       "pages": 1,
-      "bytes": 16452,
-      "sha256": "614960e0d304fc3bbd262fe87ef3aed0ef6aa6f0880fd9d1e983728fa6307781",
+      "bytes": 15591,
+      "sha256": "8aa4b7732b2bc741e3c9457065963b4e081bfe4e829611bad25f0b1d193668be",
       "committed": true
     },
     {
@@ -533,8 +533,8 @@
         "twoAuthors"
       ],
       "pages": 1,
-      "bytes": 15951,
-      "sha256": "168615045a899e2156deb7408ab205fcdddf174bcee22ce2f1fd94573cba5d40",
+      "bytes": 15098,
+      "sha256": "d01fd559174cf9334951183b43fa2058b0fbfe5f5517c53a2bdb967adc5ca61d",
       "committed": true
     },
     {
@@ -550,8 +550,8 @@
         "trackChangesOn"
       ],
       "pages": 1,
-      "bytes": 12823,
-      "sha256": "18a74d7a7989eca15fc9d6888317b227e057a313e1cfdabbacff123a331a9a18",
+      "bytes": 12736,
+      "sha256": "45e0a2d45ed61fa5687d6c17395ef09f7b2784e0facedab1b488877f642f3e59",
       "committed": true
     },
     {
@@ -564,8 +564,8 @@
         "trackedMoveTo"
       ],
       "pages": 1,
-      "bytes": 12080,
-      "sha256": "cad949a0905c001ef3e0dfe428b71983bb55627b92a60c34581540ba41476e9c",
+      "bytes": 12419,
+      "sha256": "8390c6aae6fe2dabc0f5f0bea0d68375347918da1ee2cb6caa3f15791c1b4858",
       "committed": true
     },
     {
@@ -580,8 +580,8 @@
         "trackedStyle"
       ],
       "pages": 1,
-      "bytes": 13241,
-      "sha256": "2ffef6708532614726e727730121b84e2ad36ebb66e0294eb58aa5b059ee018c",
+      "bytes": 13175,
+      "sha256": "4f47042b269790929966257cf7c4df7759c0f11b7bef727f1a00b6c8e07e18ef",
       "committed": true
     },
     {
@@ -599,8 +599,8 @@
         "sum"
       ],
       "pages": 1,
-      "bytes": 12424,
-      "sha256": "99addc4345f625f2cbdd7a2b4c2029566559489ba88a888eb6ab51c6b8f31b16",
+      "bytes": 12110,
+      "sha256": "d0ca03008635cbad02cedcee57ce94e96026d17d89f2748107b7e7d1974dd49b",
       "committed": true
     },
     {
@@ -617,8 +617,8 @@
         "shapeFill"
       ],
       "pages": 1,
-      "bytes": 24255,
-      "sha256": "e881b9f6a98bc49a88b8a8367cf725180895a0ed607a60d0dedbefbf7f437768",
+      "bytes": 25993,
+      "sha256": "33c6b9fe84a8844e775aad73a564cb7d021cd35893adcbb93a2c8f8f3f156e64",
       "committed": true
     },
     {
@@ -630,8 +630,8 @@
         "smartArt"
       ],
       "pages": 1,
-      "bytes": 29004,
-      "sha256": "3c64da7268b841c7bcc8db551adb5c671574c5a4413f7e442b3a7484d7fbe44b",
+      "bytes": 28682,
+      "sha256": "95a56cbc349c0200d77846d3279d66731bd9f87ebc2cd6b40e27e7f3e6973533",
       "committed": true
     },
     {
@@ -644,8 +644,8 @@
         "embeddedWorkbook"
       ],
       "pages": 1,
-      "bytes": 16029,
-      "sha256": "68079bafac5d6909275ef2cfbe436d68ec85415612b581771838c2f26edffeda",
+      "bytes": 16360,
+      "sha256": "344f74ca3d09b85f86429953dd4c8c3086c3d1f6f9fd643f23a8677671744999",
       "committed": true
     },
     {
@@ -659,8 +659,8 @@
         "vml"
       ],
       "pages": 1,
-      "bytes": 13172,
-      "sha256": "054b2020b317746b3f563a75779a0eed8e225e81b0b3849fc9dd6573cbb797c5",
+      "bytes": 12851,
+      "sha256": "e8fc9eba8dc3e870753470c5600fb7ebc2e6ba3b1963e5b011071246d914d550",
       "committed": true
     },
     {
@@ -678,8 +678,8 @@
         "placeholder"
       ],
       "pages": 1,
-      "bytes": 20795,
-      "sha256": "1a449d5f0b156241805127e3a27af520738de2deb6fc3fff9771a62d5fe2fcc2",
+      "bytes": 20420,
+      "sha256": "5599b5ff8a520b444425814f5028226fa65c822368b5c9cdff62c18be33fadf4",
       "committed": true
     },
     {
@@ -696,8 +696,8 @@
         "symbolFont"
       ],
       "pages": 1,
-      "bytes": 12604,
-      "sha256": "9da6d2d915656e226bd2da5bc7345d9739da7e93e83a67de3b78839fc474016a",
+      "bytes": 12250,
+      "sha256": "e3578c5bc73f7d44a2a53f5f717904320b2fe21a70d1b878022e4896fe249e1f",
       "committed": true
     },
     {
@@ -711,8 +711,8 @@
         "watermark"
       ],
       "pages": 1,
-      "bytes": 23137,
-      "sha256": "ab13f9bd40ca44b38833c0760e25b6e446561882a4319afc4891bf5292c3358a",
+      "bytes": 22692,
+      "sha256": "ed6cce4fec05635c776384b25418370414044a465663aa6a542f80b7981921b7",
       "committed": true
     },
     {
@@ -723,9 +723,9 @@
       "features": [
         "compatibilityMode12"
       ],
-      "pages": 1,
-      "bytes": 12784,
-      "sha256": "55f08eda206ed7ff5e2e0487b13d1aabb6ada3a7e419aec47dc6be2f3ec21e41",
+      "pages": 2,
+      "bytes": 12477,
+      "sha256": "a92a8f3df306f9cc5ba5f394bdb14404da86ba26d1852dc3b25f86ffb07e2ad6",
       "committed": true
     },
     {
@@ -748,8 +748,8 @@
         "twoAuthors"
       ],
       "pages": 4,
-      "bytes": 23253,
-      "sha256": "b031fa509b01270dfa7722900e3e2f2c9e8090082969a3fc8216aebca1eaf132",
+      "bytes": 22399,
+      "sha256": "1ad9407a2ac2b3dc0f0189ea81e4143bf23c33060c6eb0712f61d92fafef5888",
       "committed": true
     },
     {
@@ -771,8 +771,8 @@
         "bullets"
       ],
       "pages": 5,
-      "bytes": 25747,
-      "sha256": "ab6e5ef2fc81a81c9636febf84c94a28f48d84148bf43d287fa435da7de8df0d",
+      "bytes": 25646,
+      "sha256": "0fad886ce6a75b36b1ea1305f3574418db7878b3e34bcc0375e76adf06ca6cf3",
       "committed": true
     },
     {
@@ -791,9 +791,28 @@
         "footer",
         "pageField"
       ],
-      "pages": 22,
-      "bytes": 27303,
-      "sha256": "05c1a3866e8352dc9f688a453aa8a6c1c346e3cbcf38fc9e11a6b88f59aa8294",
+      "pages": 20,
+      "bytes": 22811,
+      "sha256": "3c396166afb9fbf8f7c8f255954b8acb7661022246eb46e6b867d9fe6062f66c",
+      "committed": true
+    },
+    {
+      "name": "60-300-pages-en",
+      "file": "files/60-300-pages-en.docx",
+      "language": "en",
+      "title": "Three hundred pages",
+      "features": [
+        "large",
+        "toc",
+        "headings",
+        "footnotes",
+        "imageInline",
+        "table",
+        "performance"
+      ],
+      "pages": 309,
+      "bytes": 95555,
+      "sha256": "392c5cd88a78504a3afab24a398d7e8f5fc9372c2321ae0d6be22991e0c78d8a",
       "committed": true
     }
   ]

@@ -1,0 +1,18 @@
+{
+  "file": "40-unicode-en.docx",
+  "sha256": "e3578c5bc73f7d44a2a53f5f717904320b2fe21a70d1b878022e4896fe249e1f",
+  "word": "16.0.20625",
+  "pages": 1,
+  "breaks": [],
+  "paragraphs": [
+    {"i": 0, "page": 1, "y": 88.5, "lines": [0], "text": "Characters and scripts"},
+    {"i": 1, "page": 1, "y": 118.5, "lines": [0], "text": "Accents: áéíóú ñ ç ü œ ß. Quotes: “curly"},
+    {"i": 2, "page": 1, "y": 141.0, "lines": [0], "text": "Emoji outside the basic plane: 🚀 👩‍🔬 🇪🇸"},
+    {"i": 3, "page": 1, "y": 164.25, "lines": [0], "text": "Combining: é ä ñ, zero width: a​b"},
+    {"i": 4, "page": 1, "y": 186.75, "lines": [0], "text": "مرحبا بالعالم 2026"},
+    {"i": 5, "page": 1, "y": 208.5, "lines": [0], "text": "日本語の文章と中文字符"},
+    {"i": 6, "page": 1, "y": 231.75, "lines": [0], "text": "Greek αβγ, Cyrillic Привет, maths ≤ ≠ ∞,"},
+    {"i": 7, "page": 1, "y": 254.25, "lines": [0], "text": "Symbol font: ("},
+    {"i": 8, "page": 1, "y": 276.75, "lines": [0, 97, 201], "text": "The archive holds more than 3,200 drawin"}
+  ]
+}
