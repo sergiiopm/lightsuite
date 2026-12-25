@@ -1,0 +1,159 @@
+//! What the writer promises, on files made here. The judge in `tools/pdf-qa` checks the same with
+//! real files and other engines. Nothing here needs PDFium.
+
+use lopdf::{dictionary, Dictionary, Document, Object, Stream};
+use pdf::compose::{compose, Pick};
+use pdf::edit::{fill, highlight, turn};
+use pdf::object::{claims, open};
+use pdf::protect::{protect, unprotect};
+use pdf::reduce::{reduce, STRONG};
+use pdf::Error;
+
+/// Three pages, a bookmark and a named place on each one, and one text field.
+fn sample(claim: &str) -> Vec<u8> {
+    let mut doc = Document::with_version("1.7");
+    let tree = doc.new_object_id();
+    let outlines = doc.new_object_id();
+    let pages: Vec<_> = (1..=3)
+        .map(|n| {
+            let content = doc.add_object(Stream::new(Dictionary::new(), format!("BT (page {n}) Tj ET").into_bytes()));
+            doc.add_object(dictionary! { "Type" => "Page", "Parent" => tree, "Contents" => content })
+        })
+        .collect();
+    let marks: Vec<_> = pages.iter().map(|_| doc.new_object_id()).collect();
+    for (i, (&mark, &page)) in marks.iter().zip(&pages).enumerate() {
+        let mut d = dictionary! { "Title" => Object::string_literal(format!("Chapter {}", i + 1)), "Parent" => outlines };
+        d.set("Dest", vec![page.into(), "Fit".into()]);
+        if let Some(&next) = marks.get(i + 1) {
+            d.set("Next", next);
+        }
+        doc.objects.insert(mark, d.into());
+    }
+    doc.objects.insert(outlines, dictionary! { "First" => marks[0], "Last" => marks[2], "Count" => 3 }.into());
+    let kids: Vec<Object> = pages.iter().map(|&p| p.into()).collect();
+    let size: Vec<Object> = [0, 0, 300, 300].map(Object::from).to_vec();
+    doc.objects.insert(tree, dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => 3, "MediaBox" => size }.into());
+    let place: Vec<Object> = [10, 10, 200, 30].map(Object::from).to_vec();
+    let field = doc.add_object(dictionary! {
+        "FT" => "Tx", "T" => Object::string_literal("name"), "Subtype" => "Widget", "Rect" => place,
+        "DA" => Object::string_literal("/Helv 10 Tf 0 g"), "P" => pages[0],
+    });
+    doc.get_object_mut(pages[0]).unwrap().as_dict_mut().unwrap().set("Annots", vec![field.into()]);
+    let xmp = doc.add_object(Stream::new(dictionary! { "Type" => "Metadata", "Subtype" => "XML" }, claim.as_bytes().to_vec()));
+    let names: Vec<Object> = vec![Object::string_literal("start"), vec![pages[0].into(), "Fit".into()].into()];
+    let catalog = doc.add_object(dictionary! {
+        "Type" => "Catalog", "Pages" => tree, "Outlines" => outlines, "Metadata" => xmp,
+        "AcroForm" => dictionary! { "Fields" => vec![field.into()] },
+        "Names" => dictionary! { "Dests" => dictionary! { "Names" => names } },
+    });
+    doc.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+fn titles(doc: &Document) -> Vec<String> {
+    let mut out = Vec::new();
+    let outlines = doc.catalog().unwrap().get(b"Outlines").and_then(Object::as_reference).unwrap();
+    let mut next = doc.get_dictionary(outlines).unwrap().get(b"First").and_then(Object::as_reference).ok();
+    while let Some(id) = next {
+        let mark = doc.get_dictionary(id).unwrap();
+        out.push(String::from_utf8_lossy(mark.get(b"Title").unwrap().as_str().unwrap()).into_owned());
+        next = mark.get(b"Next").and_then(Object::as_reference).ok();
+    }
+    out
+}
+
+#[test]
+fn nothing_asked_nothing_changed() {
+    let file = sample("");
+    assert_eq!(turn(&file, None, &[0], 360).unwrap().bytes, file);
+    assert_eq!(turn(&file, None, &[], 90).unwrap().bytes, file);
+    assert_eq!(fill(&file, None, &[]).unwrap().bytes, file);
+    assert_eq!(highlight(&file, None, &[(0, vec![])], [1.0, 1.0, 0.0], None).unwrap().bytes, file);
+    assert_eq!(unprotect(&file, "").unwrap().bytes, file);
+}
+
+#[test]
+fn small_changes_are_appended() {
+    let file = sample("");
+    let turned = turn(&file, None, &[1], 90).unwrap();
+    let filled = fill(&file, None, &[("name".into(), "Zoë (7)".into())]).unwrap();
+    let marked = highlight(&file, None, &[(2, vec![[10.0, 10.0, 50.0, 20.0]])], [1.0, 1.0, 0.0], Some("note")).unwrap();
+    for made in [&turned, &filled, &marked] {
+        assert!(made.bytes.starts_with(&file) && made.bytes.len() > file.len());
+        assert!(made.lost.is_empty(), "{:?}", made.lost);
+    }
+    let doc = open(&turned.bytes, None).unwrap();
+    let page = doc.get_pages()[&2];
+    assert_eq!(doc.get_dictionary(page).unwrap().get(b"Rotate").unwrap().as_i64().unwrap(), 90);
+}
+
+#[test]
+fn what_leads_to_a_removed_page_goes_and_is_said() {
+    let file = sample("");
+    let doc = open(&file, None).unwrap();
+    let picks: Vec<Pick> = Pick::all(0, 3).filter(|p| p.page != 1).collect();
+    let made = compose(vec![doc], &picks).unwrap();
+    assert_eq!(titles(&open(&made.bytes, None).unwrap()), ["Chapter 1", "Chapter 3"]);
+    assert!(made.lost.iter().any(|l| l.contains("bookmark")), "{:?}", made.lost);
+}
+
+#[test]
+fn joining_keeps_both_and_drops_the_claim() {
+    let claim = "<x pdfaid:part=\"2\" pdfaid:conformance=\"B\"/>";
+    let docs: Vec<Document> = (0..2).map(|_| open(&sample(claim), None).unwrap()).collect();
+    let picks: Vec<Pick> = (0..2).flat_map(|i| Pick::all(i, 3)).collect();
+    let made = compose(docs, &picks).unwrap();
+    let doc = open(&made.bytes, None).unwrap();
+    assert_eq!((doc.get_pages().len(), titles(&doc).len()), (6, 6));
+    assert!(claims(&doc).is_empty());
+    assert!(made.lost.iter().any(|l| l.contains("PDF/A-2b")), "{:?}", made.lost);
+}
+
+#[test]
+fn a_change_that_breaks_the_standard_takes_the_claim_off() {
+    let file = sample("<x pdfaid:part=\"1\" pdfaid:conformance=\"B\"/>");
+    let marked = highlight(&file, None, &[(0, vec![[10.0, 10.0, 50.0, 20.0]])], [1.0, 1.0, 0.0], None).unwrap();
+    assert!(claims(&open(&marked.bytes, None).unwrap()).is_empty() && marked.lost.iter().any(|l| l.contains("PDF/A-1b")));
+    let turned = turn(&file, None, &[0], 90).unwrap();
+    assert_eq!(claims(&open(&turned.bytes, None).unwrap()), ["PDF/A-1b"]);
+}
+
+#[test]
+fn a_password_goes_on_and_comes_off_only_when_known() {
+    let locked = protect(&sample(""), None, "páss word").unwrap().bytes;
+    assert!(matches!(open(&locked, None), Err(Error::Password)));
+    assert!(unprotect(&locked, "other").is_err());
+    let free = unprotect(&locked, "páss word").unwrap();
+    assert_eq!(titles(&open(&free.bytes, None).unwrap()).len(), 3);
+}
+
+#[test]
+fn reducing_never_makes_it_larger() {
+    let mut file = sample("");
+    for _ in 0..3 {
+        let next = reduce(&file, None, STRONG).unwrap().bytes;
+        assert!(next.len() <= file.len());
+        file = next;
+    }
+}
+
+#[test]
+fn hostile_trees_end() {
+    let around = b"%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R/Outlines 5 0 R/AcroForm<</Fields[6 0 R]>>/Names<</Dests 7 0 R>>\
+        /StructTreeRoot 8 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R 2 0 R]>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R\
+        /MediaBox[0 0 9 9]/Annots[6 0 R]>>endobj\n5 0 obj<</First 5 0 R/Next 5 0 R/Title(a)>>endobj\n6 0 obj<</T(a)/FT/Tx\
+        /Kids[6 0 R]/Parent 6 0 R/Subtype/Widget>>endobj\n7 0 obj<</Kids[7 0 R]>>endobj\n8 0 obj<</K 8 0 R/ParentTree\
+        <</Kids[7 0 R]>>/S/P>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
+    let deep = [b"%PDF-1.7\n1 0 obj<</Type/Catalog/X ".to_vec(), vec![b'['; 200_000], b">>endobj\ntrailer<</Root 1 0 R>>\n%%EOF".to_vec()]
+        .concat();
+    for file in [&around[..], &deep, b"", b"%PDF-1.7", b"hello"] {
+        let _ = turn(file, None, &[0], 90);
+        let _ = reduce(file, None, STRONG);
+        let _ = protect(file, None, "x");
+        if let Ok(doc) = open(file, None) {
+            let _ = compose(vec![doc.clone(), doc], &(0..2).flat_map(|i| Pick::all(i, 1)).collect::<Vec<_>>());
+        }
+    }
+}

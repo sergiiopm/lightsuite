@@ -164,7 +164,7 @@ struct Picture {
     space: Option<Object>,
 }
 
-enum Result1 {
+enum Made {
     New(Stream),
     /// Kept as it was, with the reason when it is worth saying.
     Same(Option<&'static str>),
@@ -188,7 +188,7 @@ fn pictures(doc: &mut Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Leve
                     let stream = shared.get_object(id).and_then(Object::as_stream).expect("listed above");
                     let made =
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| picture(shared, stream, sizes.get(&id).copied(), level)));
-                    done.lock().unwrap().push((id, made.unwrap_or(Result1::Same(Some("could not be read")))));
+                    done.lock().unwrap().push((id, made.unwrap_or(Made::Same(Some("could not be read")))));
                 }
             });
         }
@@ -196,14 +196,14 @@ fn pictures(doc: &mut Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Leve
     let (mut smaller, mut pixels, mut kept) = (0, 0, HashMap::<&str, usize>::new());
     for (id, result) in done.into_inner().unwrap() {
         match result {
-            Result1::New(new) => {
+            Made::New(new) => {
                 let old = doc.get_object(id).and_then(Object::as_stream).expect("listed above");
                 pixels += usize::from(old.dict.get(b"Width").ok() != new.dict.get(b"Width").ok());
                 smaller += 1;
                 doc.objects.insert(id, new.into());
             }
-            Result1::Same(Some(why)) => *kept.entry(why).or_default() += 1,
-            Result1::Same(None) => {}
+            Made::Same(Some(why)) => *kept.entry(why).or_default() += 1,
+            Made::Same(None) => {}
         }
     }
     if smaller > 0 {
@@ -216,25 +216,25 @@ fn pictures(doc: &mut Document, sizes: &HashMap<ObjectId, [f64; 2]>, level: Leve
     }
 }
 
-fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Level) -> Result1 {
+fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Level) -> Made {
     let d = &stream.dict;
     let side = |name: &[u8]| key(doc, d, name).as_i64().ok().filter(|v| (1..=100_000).contains(v)).map(|v| v as usize);
-    let (Some(width), Some(height)) = (side(b"Width"), side(b"Height")) else { return Result1::Same(Some("no size")) };
+    let (Some(width), Some(height)) = (side(b"Width"), side(b"Height")) else { return Made::Same(Some("no size")) };
     if (width * height) as u64 > limits::PICTURE {
-        return Result1::Same(Some("too large to open safely"));
+        return Made::Same(Some("too large to open safely"));
     }
     if matches!(key(doc, d, b"Mask"), Object::Array(_)) {
-        return Result1::Same(Some("transparent by color, which JPEG would break"));
+        return Made::Same(Some("transparent by color, which JPEG would break"));
     }
     let usual = array(doc, d, b"Decode")
         .chunks(2)
         .all(|p| p[0].as_float_f64().is_ok_and(|a| a == 0.0) && p.get(1).is_some_and(|b| b.as_float_f64().is_ok_and(|b| b == 1.0)));
     let picture = match read(doc, stream, width, height) {
         Ok(p) => p,
-        Err(why) => return Result1::Same(why),
+        Err(why) => return Made::Same(why),
     };
     if !usual && !matches!(picture.samples, Samples::Bits(_)) {
-        return Result1::Same(Some("unusual color range"));
+        return Made::Same(Some("unusual color range"));
     }
     // Without a known size on the page the pixels stay: it may be shown larger than it seems.
     let density = shown.map_or(0.0, |[w, h]| (width as f64 / w).max(height as f64 / h) * 72.0);
@@ -248,23 +248,23 @@ fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Leve
             let bits = if ratio < 1.0 { shrink_bits(bits, width, height, w, h, black(doc, d)) } else { bits.clone() };
             match jbig2(&bits, w, h) {
                 Some(data) => ("JBIG2Decode", None::<Object>, data),
-                None => return Result1::Same(Some("the black and white encoder failed its own check")),
+                None => return Made::Same(Some("the black and white encoder failed its own check")),
             }
         }
         Samples::Color { channels, data } => {
             if few_colors(data, *channels) {
-                return Result1::Same(Some("drawings with few colors, which JPEG would smear"));
+                return Made::Same(Some("drawings with few colors, which JPEG would smear"));
             }
             let data = if ratio < 1.0 { shrink(data, *channels, width, height, w, h) } else { data.clone() };
             match jpeg(&data, w, h, *channels, level.quality) {
                 Some(data) => ("DCTDecode", None, data),
-                None => return Result1::Same(Some("too large for JPEG")),
+                None => return Made::Same(Some("too large for JPEG")),
             }
         }
     };
     // A second JPEG always costs quality, so it has to be worth it.
     if content.len() * 10 > stream.content.len() * 9 {
-        return Result1::Same(None);
+        return Made::Same(None);
     }
     let mut dict = d.clone();
     dict.remove(b"DecodeParms");
@@ -283,7 +283,7 @@ fn picture(doc: &Document, stream: &Stream, shown: Option<[f64; 2]>, level: Leve
     }
     let mut new = Stream::new(dict, content);
     new.allows_compression = false;
-    Result1::New(new)
+    Made::New(new)
 }
 
 /// Which sample value is ink: 0, unless the file turns the colors around.
@@ -607,8 +607,17 @@ fn shown_sizes(doc: &Document) -> HashMap<ObjectId, [f64; 2]> {
             }
         }
     }
+    // Half a walk could take a big picture for a small one. Without the whole answer none is touched.
+    if walk.steps > WALK {
+        walk.sizes.clear();
+    }
     walk.sizes
 }
+
+/// Tokens to read in the pages of a file. The Intel manual, with 5,364 pages, stays under it.
+const WALK: usize = 60_000_000;
+/// What entering a form costs, in tokens.
+const FORM: usize = 500;
 
 struct Sizes<'a> {
     doc: &'a Document,
@@ -632,7 +641,8 @@ fn times(m: Matrix, n: Matrix) -> Matrix {
 impl Sizes<'_> {
     fn form(&mut self, stream: &Stream, above: &Dictionary, at: Matrix, depth: usize) {
         // Forms inside forms can multiply without end, so the whole file has a budget.
-        if depth > 20 || self.steps > 20_000_000 {
+        self.steps += FORM;
+        if depth > 20 || self.steps > WALK {
             return;
         }
         let numbers: Vec<f64> = array(self.doc, &stream.dict, b"Matrix").iter().filter_map(|n| n.as_float_f64().ok()).collect();
@@ -648,6 +658,9 @@ impl Sizes<'_> {
         let mut lexer = Lexer { data: content, at: 0 };
         while let Some(token) = lexer.next() {
             self.steps += 1;
+            if self.steps > WALK {
+                return;
+            }
             match token {
                 Token::Number(n) => numbers.push(n),
                 Token::Name(n) => name = Some(n),

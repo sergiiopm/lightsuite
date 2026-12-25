@@ -27,7 +27,7 @@ const HELP: &str = "pdf-spike <command>. Pages count from 1, as 1-3,7. Every com
   rescue <in> <out>                          PDFium writes again a file too damaged for the rest
   bench <in> <words> <runs>                  times, in process
   bench-child <in> <runs>                    times of the process apart
-  isolate <in> [none|low|no-win32k] [MB]     draws page 1 apart, and says how it ended
+  isolate <in> [none|low|no-win32k] [MB] [ms]  draws page 1 apart with those limits, and says how it ended
   crash-child <in>                           breaks the child on purpose";
 
 fn main() {
@@ -242,6 +242,9 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
             let memory = rest.get(1).and_then(|m| m.parse::<usize>().ok()).map_or(MEMORY, |m| m << 20);
             let start = Instant::now();
             let ended = child(input, password, lock, memory).and_then(|mut child| {
+                if let Some(ms) = rest.get(2).and_then(|m| m.parse().ok()) {
+                    child.patience = std::time::Duration::from_millis(ms);
+                }
                 let bitmap = child.draw(0, 1.0)?;
                 let ink = bitmap.pixels.chunks_exact(4).filter(|p| p[..3] != [255, 255, 255]).count();
                 let text = child.text(0)?.chars().count();
