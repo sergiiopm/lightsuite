@@ -5,7 +5,7 @@ use crate::object::{array, claims, dict, get, inherited, is_name, key, one, open
 use crate::pdfium::Rect;
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 struct Editing {
     file: Append,
@@ -105,23 +105,112 @@ impl Editing {
         self.pages.get(page).copied().ok_or_else(|| Error::Refused(format!("there is no page {}", page + 1)))
     }
 
+    /// The page, to be changed. Some files show one page in several places. The one that is touched becomes a page of its own,
+    /// or all of them would change.
+    fn own_page(&mut self, index: usize) -> Result<ObjectId> {
+        let page = self.page(index)?;
+        if self.pages.iter().filter(|p| **p == page).count() == 1 {
+            return Ok(page);
+        }
+        let (way, times) = self
+            .way_to(index)
+            .filter(|(way, _)| way.last().is_some_and(|w| w.1 == page))
+            .ok_or_else(|| Error::Damaged("the same page is in several places and cannot be told apart".into()))?;
+        let kept: Vec<(&[u8], Object)> = [&b"Resources"[..], b"MediaBox", b"CropBox", b"Rotate"]
+            .into_iter()
+            .filter_map(|name| Some((name, inherited(self.file.before(), page, name)?)))
+            .collect();
+        let mut above = root(self.file.before()).and_then(|r| self.file.now(r).ok()?.get(b"Pages").ok()?.as_reference().ok());
+        let mut shared = false;
+        for (place, id) in way {
+            let parent = above.ok_or_else(|| Error::Damaged("no tree of pages".into()))?;
+            shared |= times[&id] > 1;
+            let mut here = id;
+            if shared {
+                let mut copy = self.file.now(id)?.clone();
+                copy.set("Parent", parent);
+                if id == page {
+                    kept.iter().for_each(|(name, value)| copy.set(name.to_vec(), value.clone()));
+                    // The tags speak of the other one.
+                    copy.remove(b"StructParents");
+                    let notes = self.notes_of(page)?;
+                    copy.set("Annots", notes);
+                }
+                here = self.file.add(copy);
+                let mut kids = self.kids(parent);
+                kids[place] = here.into();
+                self.file.edit(parent)?.set("Kids", kids);
+            }
+            above = Some(here);
+        }
+        let own = above.unwrap_or(page);
+        self.pages[index] = own;
+        Ok(own)
+    }
+
+    fn kids(&self, node: ObjectId) -> Vec<Object> {
+        self.file.now(node).map_or_else(|_| Vec::new(), |d| array(self.file.before(), d, b"Kids").to_vec())
+    }
+
+    /// Place and number of each node from the top of the tree to a page, and how many times each node is in the tree.
+    #[allow(clippy::type_complexity)]
+    fn way_to(&self, index: usize) -> Option<(Vec<(usize, ObjectId)>, HashMap<ObjectId, usize>)> {
+        let top = self.file.now(root(self.file.before())?).ok()?.get(b"Pages").ok()?.as_reference().ok()?;
+        let (mut way, mut times, mut found, mut pages) = (Vec::new(), HashMap::new(), None, 0);
+        let mut open = vec![(self.kids(top), 0)];
+        while let Some((kids, next)) = open.last_mut() {
+            let place = *next;
+            *next += 1;
+            let Some(kid) = kids.get(place) else {
+                open.pop();
+                way.pop();
+                continue;
+            };
+            let Ok(id) = kid.as_reference() else { continue };
+            *times.entry(id).or_insert(0) += 1;
+            if self.file.now(id).is_ok_and(|d| d.has_type(b"Pages")) {
+                if open.len() > limits::DEPTH || pages > limits::PAGES {
+                    return None;
+                }
+                way.push((place, id));
+                let inside = self.kids(id);
+                open.push((inside, 0));
+            } else {
+                if pages == index {
+                    found = Some(way.iter().copied().chain([(place, id)]).collect());
+                }
+                pages += 1;
+            }
+        }
+        // Counted another way than lopdf, so it cannot be told which one it is.
+        (pages == self.pages.len()).then_some((found?, times))
+    }
+
+    /// The notes of a page as it is now.
+    fn notes_of(&self, page: ObjectId) -> Result<Vec<Object>> {
+        let page = self.file.now(page)?;
+        let list = match page.get(b"Annots") {
+            Ok(Object::Reference(id)) if self.file.changed(*id).is_some() => self.file.changed(*id),
+            Ok(list) => Some(get(self.file.before(), list)),
+            Err(_) => return Ok(Vec::new()),
+        };
+        match list {
+            Some(Object::Array(notes)) => Ok(notes.clone()),
+            Some(Object::Null) | None => Ok(Vec::new()),
+            _ => Err(Error::Damaged("the notes of the page are not a list".into())),
+        }
+    }
+
     /// Adds a note to a page, touching only the list of notes when that list is an object of its own.
     fn annotate(&mut self, page: ObjectId, note: Dictionary) -> Result<ObjectId> {
         let id = self.file.add(note);
-        let list = self.file.before().get_dictionary(page)?.get(b"Annots").ok().and_then(|a| a.as_reference().ok());
-        let owned = match list {
-            Some(list) => Some(self.file.edit_object(list)?),
-            None => {
-                let page = self.file.edit(page)?;
-                if page.get(b"Annots").and_then(Object::as_array).is_err() {
-                    page.set("Annots", Vec::<Object>::new());
-                }
-                page.get_mut(b"Annots").ok()
-            }
-        };
-        match owned.map(Object::as_array_mut) {
-            Some(Ok(items)) => items.push(id.into()),
-            _ => return Err(Error::Damaged("the notes of the page are not a list".into())),
+        let mut notes = self.notes_of(page)?;
+        notes.push(id.into());
+        let list = |p: &ObjectId| self.file.now(*p).ok()?.get(b"Annots").ok()?.as_reference().ok();
+        // Two pages can have one list between them, and the note is of one.
+        match list(&page).filter(|own| self.pages.iter().filter(|p| list(p) == Some(*own)).count() == 1) {
+            Some(own) => *self.file.edit_object(own)? = notes.into(),
+            None => self.file.edit(page)?.set("Annots", notes),
         }
         Ok(id)
     }
@@ -172,9 +261,10 @@ pub fn turn(bytes: &[u8], password: Option<&str>, pages: &[usize], degrees: i64)
         return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
     }
     let mut edit = Editing::start(bytes, password, Right::Pages, 4)?;
-    for &page in pages {
-        let id = edit.page(page)?;
-        let now = inherited(edit.file.before(), id, b"Rotate").and_then(|r| r.as_i64().ok()).unwrap_or(0);
+    for &page in pages.iter().collect::<BTreeSet<_>>() {
+        let old = edit.page(page)?;
+        let now = inherited(edit.file.before(), old, b"Rotate").and_then(|r| r.as_i64().ok()).unwrap_or(0);
+        let id = edit.own_page(page)?;
         edit.file.edit(id)?.set("Rotate", (now + degrees).rem_euclid(360));
     }
     edit.finish()
@@ -364,31 +454,39 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
         return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
     }
     let mut edit = Editing::start(bytes, password, Right::Fill, 2)?;
-    let known: HashMap<String, Field> = fields(edit.file.before()).into_iter().map(|f| (f.name.clone(), f)).collect();
-    let calculated = known.values().filter(|f| f.calculated).count();
+    // Several fields with the same whole name are one for whoever fills in the form, and all of them take the value.
+    let mut known: HashMap<String, Vec<Field>> = HashMap::new();
+    for field in fields(edit.file.before()) {
+        known.entry(field.name.clone()).or_default().push(field);
+    }
+    let calculated = known.values().flatten().filter(|f| f.calculated).count();
     if calculated > 0 {
         edit.lost.push(format!("{calculated} fields that the form calculates with a script: they keep their old value"));
     }
     let locks = closed(edit.file.before()).0;
     let (mut undrawn, mut foreign, mut unformatted) = (false, false, Vec::new());
     for (name, value) in values {
-        let field = known.get(name).ok_or_else(|| Error::Refused(format!("there is no field \"{name}\"")))?;
-        if field.read_only {
+        let same = known.get(name).ok_or_else(|| Error::Refused(format!("there is no field \"{name}\"")))?;
+        if same.iter().all(|f| f.read_only) {
             return Err(Error::Refused(format!("the field \"{name}\" is read only")));
         }
         if locks.iter().any(|l| l.has(name)) {
             return Err(Error::Refused(format!("a signature of the file closed the field \"{name}\"; save a copy without the signature")));
         }
-        if field.checked && !value.is_empty() {
+        if same.iter().any(|f| f.checked) && !value.is_empty() {
             unformatted.push(format!("\"{name}\""));
         }
-        match field.kind {
-            Kind::Text | Kind::Choice => {
-                undrawn |= !set_text(&mut edit, field, value)?;
-                foreign |= !field.boxes.iter().all(|&b| has_font(edit.file.before(), b, field));
+        let states: Vec<&str> =
+            same.iter().filter(|f| matches!(f.kind, Kind::Check | Kind::Radio)).flat_map(|f| &f.options).map(|o| o.code.as_str()).collect();
+        for field in same {
+            match field.kind {
+                Kind::Text | Kind::Choice => {
+                    undrawn |= !set_text(&mut edit, field, value)?;
+                    foreign |= !field.boxes.iter().all(|&b| has_font(edit.file.before(), b, field));
+                }
+                Kind::Check | Kind::Radio => set_state(&mut edit, field, value, &states)?,
+                Kind::Button | Kind::Signature => return Err(Error::Refused(format!("the field \"{name}\" does not take a value"))),
             }
-            Kind::Check | Kind::Radio => set_state(&mut edit, field, value)?,
-            Kind::Button | Kind::Signature => return Err(Error::Refused(format!("the field \"{name}\" does not take a value"))),
         }
     }
     if !unformatted.is_empty() {
@@ -421,10 +519,9 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
     edit.finish()
 }
 
-fn set_state(edit: &mut Editing, field: &Field, value: &str) -> Result<()> {
-    if value != OFF && !field.options.iter().any(|o| o.code == value) {
-        let all: Vec<&str> = field.options.iter().map(|o| o.code.as_str()).collect();
-        return Err(Error::Refused(format!("\"{value}\" is not a state of \"{}\": {}", field.name, all.join(", "))));
+fn set_state(edit: &mut Editing, field: &Field, value: &str, states: &[&str]) -> Result<()> {
+    if value != OFF && !states.contains(&value) {
+        return Err(Error::Refused(format!("\"{value}\" is not a state of \"{}\": {}", field.name, states.join(", "))));
     }
     let name = |v: &str| Object::Name(v.chars().map(|c| c as u8).collect());
     edit.file.edit(field.id)?.set("V", name(value));
@@ -734,7 +831,7 @@ pub fn highlight(
     }
     let mut edit = Editing::start(bytes, password, Right::Note, 3)?;
     for (page, rects) in marks.iter().filter(|m| !m.1.is_empty()) {
-        let page = edit.page(*page)?;
+        let page = edit.own_page(*page)?;
         let area = bounds(rects.iter().flat_map(|r| [(r[0], r[1]), (r[2], r[3])]), 0.0);
         let mut d = note("Highlight", page, area, color);
         // Upper left, upper right, lower left, lower right: the order viewers use, not the one in the standard.
@@ -763,7 +860,7 @@ pub fn ink(bytes: &[u8], password: Option<&str>, page: usize, strokes: &[Vec<(f6
         return Ok(Outcome { bytes: bytes.to_vec(), lost: Vec::new() });
     }
     let mut edit = Editing::start(bytes, password, Right::Note, 3)?;
-    let page = edit.page(page)?;
+    let page = edit.own_page(page)?;
     let area = bounds(strokes.iter().flat_map(|s| s.iter().copied()), width);
     let mut content = format!("0 0 0.35 RG {width} w 1 J 1 j\n");
     for stroke in &strokes {

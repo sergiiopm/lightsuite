@@ -34,6 +34,8 @@ pub mod limits {
     pub const PAGES: usize = 100_000;
     /// Levels of any tree in the file: bookmarks, fields, tags, forms inside forms.
     pub const DEPTH: usize = 256;
+    /// The highest number of an object, with those of every file that is joined.
+    pub const OBJECTS: u32 = 1 << 30;
     /// Memory of the process that reads.
     pub const MEMORY: usize = 1536 << 20;
 

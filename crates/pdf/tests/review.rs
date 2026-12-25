@@ -1,4 +1,4 @@
-//! What an independent review broke, each finding of `docs/pdf/REVIEW.md` with the smallest file that shows it.
+//! What two sets of files from outside broke, each finding of `docs/pdf/REVIEW.md` with the smallest file that shows it.
 
 use lopdf::{Document, Object, ObjectId};
 use pdf::compose::{compose, Pick};
@@ -539,4 +539,158 @@ fn f15_a_jpeg_that_means_other_colors_stays() {
         let made = picture(&reduce(&with_picture(&entries, data, vec![]), None, MEDIUM).unwrap().bytes);
         assert_eq!(made.content != *data, changes, "{}", &entries[..60.min(entries.len())]);
     }
+}
+
+// ---------------------------------------------------------------- the second set of new files
+
+/// Where the links of each page go: the address, or the number of the page counted from zero.
+fn links(bytes: &[u8]) -> Vec<Vec<String>> {
+    let doc = load(bytes);
+    let all: Vec<ObjectId> = doc.get_pages().into_values().collect();
+    let goes = |note: &Object| {
+        let Some(d) = pdf::object::dict(&doc, note) else { return "GONE".to_string() };
+        if let Some(address) = sub(&doc, d, b"A").and_then(|a| key(&doc, a, b"URI").as_str().ok()) {
+            return text(address);
+        }
+        match array(&doc, d, b"Dest").first() {
+            Some(Object::Reference(id)) => all.iter().position(|p| p == id).map_or("GONE".into(), |n| n.to_string()),
+            Some(Object::Null) | None => "nowhere".into(),
+            Some(other) => format!("{other:?}"),
+        }
+    };
+    all.iter().map(|&p| array(&doc, doc.get_dictionary(p).unwrap(), b"Annots").iter().map(goes).collect()).collect()
+}
+
+/// Three pages with their links written inside, and not as objects of their own.
+fn linked(name: &str, count: u32, root: &str) -> Vec<u8> {
+    let link = |n: u32, i: u32| format!("<</Subtype/Link/Rect[0 {i} 9 9]/A<</S/URI/URI({name}{n}.{i})>>>>");
+    pages(3, root, |n| format!("/Annots[{}]", (0..count).map(|i| link(n, i)).collect::<String>()), vec![])
+}
+
+#[test]
+fn a_links_written_inside_their_page_stay_with_it() {
+    for count in [1, 2, 5] {
+        for root in ["", "/StructTreeRoot<</K[<</S/P/Pg 3 0 R/K 0>>]>>"] {
+            let (one, two) = (linked("a", count, root), linked("b", count, root));
+            let (a, b) = (links(&one), links(&two));
+            assert_eq!(a[2].len(), count as usize);
+            assert_eq!(links(&only(&one, &[2, 1, 0]).bytes), [a[2].clone(), a[1].clone(), a[0].clone()]);
+            assert_eq!(links(&only(&one, &[1, 2]).bytes), a[1..]);
+            assert_eq!(links(&only(&one, &[0, 1, 0]).bytes), [a[0].clone(), a[1].clone(), a[0].clone()]);
+            assert_eq!(links(&join(&[&one, &two, &one]).unwrap().bytes), [a.clone(), b, a].concat());
+        }
+    }
+}
+
+#[test]
+fn b_a_protected_file_says_its_identity_without_references() {
+    let shapes = [
+        ("20 0 R", vec![text_of(20, "[<0102><0304>]")], true),
+        ("[20 0 R 21 0 R]", vec![text_of(20, "<0102>"), text_of(21, "<0304>")], true),
+        ("[<0102><0304>]", vec![], true),
+        ("20 0 R", vec![], false),
+        ("(no)", vec![], false),
+        ("[5]", vec![], false),
+    ];
+    for (id, more, kept) in shapes {
+        let plain =
+            String::from_utf8(pages(1, "", |_| String::new(), more)).unwrap().replace("/Root 1 0 R", &format!("/Root 1 0 R/ID {id}"));
+        let made = pdf::protect::protect(plain.as_bytes(), None, "x").unwrap().bytes;
+        let doc = open(&made, Some("x")).unwrap().doc;
+        let parts: Vec<&[u8]> = doc.trailer.get(b"ID").unwrap().as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
+        assert_eq!(parts.len(), 2, "{id}");
+        assert_eq!(parts == [&[1, 2][..], &[3, 4]], kept, "{id}");
+        assert!(parts.iter().all(|p| !p.is_empty()));
+    }
+}
+
+#[test]
+fn c_every_field_with_the_name_takes_the_value() {
+    let field =
+        |id, y, extra: &str| text_of(id, &format!("<</Subtype/Widget/FT/Tx/T(a)/V(old)/Rect[0 {y} 99 {}]/DA(/F 9 Tf){extra}>>", y + 20));
+    let file = pages(
+        1,
+        "/AcroForm<</Fields[10 0 R 11 0 R 12 0 R]>>",
+        |_| "/Annots[10 0 R 11 0 R 12 0 R]".into(),
+        vec![field(10, 0, ""), field(11, 30, ""), field(12, 60, "/Ff 1")],
+    );
+    let made = pdf::edit::fill(&file, None, &[("a".to_string(), "new".to_string())]).unwrap();
+    let doc = load(&made.bytes);
+    for id in 10..13 {
+        let d = doc.get_dictionary((id, 0)).unwrap();
+        assert_eq!(text(key(&doc, d, b"V").as_str().unwrap()), "new");
+        let look = get(&doc, sub(&doc, d, b"AP").unwrap().get(b"N").unwrap()).as_stream().unwrap();
+        assert!(String::from_utf8_lossy(&look.content).contains("(new) Tj"));
+    }
+    // Joined after another file they are still one, with the same new name if theirs was taken.
+    let names = |files: &[&[u8]]| {
+        let made = join(files).unwrap().bytes;
+        pdf::edit::fields(&load(&made)).into_iter().map(|f| f.name).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&[&pages(1, "", |_| String::new(), vec![]), &file]), ["a", "a", "a"]);
+    assert_eq!(names(&[&file, &file]), ["a", "a", "a", "a-2", "a-2", "a-2"]);
+    // Buttons that make one group although nobody hangs them from one field: each has a state of its own.
+    let button =
+        |id, state| text_of(id, &format!("<</Subtype/Widget/FT/Btn/Ff 32768/T(b)/AS/Off/AP<</N<</{state} 20 0 R/Off 20 0 R>>>>>>"));
+    let file = pages(
+        1,
+        "/AcroForm<</Fields[10 0 R 11 0 R]>>",
+        |_| "/Annots[10 0 R 11 0 R]".into(),
+        vec![button(10, "One"), button(11, "Two"), stream(20, "", b"")],
+    );
+    let doc = load(&pdf::edit::fill(&file, None, &[("b".to_string(), "Two".to_string())]).unwrap().bytes);
+    let states = [10, 11].map(|id| text(key(&doc, doc.get_dictionary((id, 0)).unwrap(), b"AS").as_name().unwrap()));
+    assert_eq!(states, ["Off", "Two"]);
+}
+
+#[test]
+fn d_a_page_shown_twice_changes_only_where_it_is_touched() {
+    let stroke = [vec![(10.0, 10.0), (50.0, 50.0)]];
+    let one = |kids: &str, more| {
+        let file = pages(2, "", |n| if n == 0 { "/Annots 20 0 R".into() } else { "/Annots 20 0 R/Rotate 90".into() }, more);
+        replace(&file, b"/Kids[3 0 R 4 0 R ]", format!("/Kids[{kids:<12}]").as_bytes())
+    };
+    // The same page twice; a branch of the tree twice; and two pages with one list of notes.
+    let shapes = [
+        (one("3 0 R 3 0 R", vec![text_of(20, "[]")]), 2),
+        (one("9 0 R 9 0 R", vec![text_of(9, "<</Type/Pages/Parent 2 0 R/Count 2/Kids[3 0 R 4 0 R]>>"), text_of(20, "[]")]), 4),
+        (one("3 0 R 4 0 R", vec![text_of(20, "[]")]), 2),
+    ];
+    for (file, count) in shapes {
+        let look = |bytes: &[u8]| -> Vec<(i64, usize)> {
+            let doc = load(bytes);
+            let page = |id: ObjectId| {
+                let turned = pdf::object::inherited(&doc, id, b"Rotate").and_then(|r| r.as_i64().ok()).unwrap_or(0);
+                (turned, array(&doc, doc.get_dictionary(id).unwrap(), b"Annots").len())
+            };
+            doc.get_pages().into_values().map(page).collect()
+        };
+        let before = look(&file);
+        assert_eq!(before.len(), count);
+        for at in 0..count {
+            let mut want = before.clone();
+            want[at].0 += 90;
+            assert_eq!(look(&pdf::edit::turn(&file, None, &[at], 90).unwrap().bytes), want);
+            let mut want = before.clone();
+            want[at].1 += 1;
+            assert_eq!(look(&pdf::edit::ink(&file, None, at, &stroke, 1.0).unwrap().bytes), want);
+        }
+        let all: Vec<usize> = (0..count).collect();
+        let want: Vec<_> = before.iter().map(|p| (p.0 + 90, p.1)).collect();
+        assert_eq!(look(&pdf::edit::turn(&file, None, &all, 90).unwrap().bytes), want);
+    }
+}
+
+#[test]
+fn f_a_page_number_that_does_not_exist_leads_nowhere() {
+    let file = pages(
+        2,
+        "",
+        |n| format!("/Annots[<</Subtype/Link/Dest[{} /Fit]>><</Subtype/Link/Dest[-1 /Fit]>><</Subtype/Link/Dest[1]>>]", 1 + n),
+        vec![],
+    );
+    let want = [["1", "nowhere", "1"], ["nowhere", "nowhere", "1"]];
+    let other = pages(3, "", |_| String::new(), vec![]);
+    assert_eq!(links(&join(&[&file, &other]).unwrap().bytes)[..2], want);
+    assert_eq!(links(&only(&file, &[0, 1]).bytes), want);
 }

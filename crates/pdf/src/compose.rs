@@ -43,6 +43,8 @@ struct Part {
     old_dests: Names,
     bookmarks: Vec<Bookmark>,
     labels: Option<Vec<(Dictionary, i64)>>,
+    /// The notes that each page had when the file came in, to compare them with those of the result.
+    traces: Vec<Vec<String>>,
 }
 
 struct Report {
@@ -74,9 +76,13 @@ pub fn compose(sources: Vec<File>, picks: &[Pick]) -> Result<Outcome> {
     let mut offset = 0;
     for (index, File { doc, .. }) in sources.into_iter().enumerate() {
         let picked: BTreeSet<usize> = picks.iter().filter(|p| p.source == index).map(|p| p.page).collect();
-        let next = offset + doc.max_id;
-        parts.push(prepare(doc, offset, &picked, index, &mut report)?);
-        offset = next;
+        if doc.max_id.checked_add(offset).is_none_or(|last| last > limits::OBJECTS) {
+            return Err(Error::Refused("the files together have too many objects".into()));
+        }
+        let part = prepare(doc, offset, &picked, index, &mut report)?;
+        // Preparing a file adds objects to it, so the next one starts after those too.
+        offset = part.doc.max_id;
+        parts.push(part);
     }
     if let Some(bad) = picks.iter().find(|p| parts.get(p.source).is_none_or(|part| p.page >= part.pages.len())) {
         return Err(Error::Refused(format!("there is no page {} in file {}", bad.page + 1, bad.source + 1)));
@@ -88,6 +94,7 @@ pub fn compose(sources: Vec<File>, picks: &[Pick]) -> Result<Outcome> {
     }
     let labels = page_labels(&parts, picks);
     let ids: Vec<Vec<ObjectId>> = parts.iter().map(|p| p.pages.clone()).collect();
+    let notes = expected_notes(&parts, picks);
     let mut parts = parts.into_iter();
     let mut base = parts.next().ok_or_else(|| Error::Refused("no files".into()))?;
     base.doc.max_id = offset;
@@ -118,7 +125,90 @@ pub fn compose(sources: Vec<File>, picks: &[Pick]) -> Result<Outcome> {
     if many && tally(&doc)?.iter().zip(&before).any(|(now, before)| now < before) {
         return Err(Error::Engine("an attachment or a field would be lost on joining".into()));
     }
+    let there = doc.get_pages().into_values().collect::<Vec<_>>();
+    let now = traces(&doc, &there, &there.iter().copied().collect());
+    if !now.into_iter().map(|page| page.into_iter().map(|(_, t)| t)).map(sorted).eq(notes) {
+        return Err(Error::Engine("a note or a link would be lost, or lead to another place".into()));
+    }
     Ok(Outcome { bytes: write(&mut doc)?, lost: report.lost })
+}
+
+// ---------------------------------------------------------------- what the notes say, before and after
+
+/// For each page, its notes: the kind of each and where it leads. Whatever leads to a page that is not in `kept` leads nowhere.
+/// The number of the note goes with it, 0 if it is written inside the page.
+fn traces(doc: &Document, pages: &[ObjectId], kept: &HashSet<ObjectId>) -> Vec<Vec<(ObjectId, String)>> {
+    let empty = Dictionary::new();
+    let catalog = doc.catalog().unwrap_or(&empty);
+    let named: HashMap<Vec<u8>, Object> = tree(doc, sub(doc, catalog, b"Names").and_then(|n| sub(doc, n, b"Dests")), b"Names")
+        .into_iter()
+        .filter_map(|(name, place)| Some((name.as_str().ok()?.to_vec(), place)))
+        .collect();
+    let old = sub(doc, catalog, b"Dests").unwrap_or(&empty);
+    let page_of = |place: &Object| -> Option<ObjectId> {
+        let mut place = place;
+        for _ in 0..5 {
+            place = match get(doc, place) {
+                Object::String(name, _) => named.get(name).or(old.get(name).ok())?,
+                Object::Name(name) => old.get(name).ok().or(named.get(name))?,
+                Object::Dictionary(d) => d.get(b"D").ok()?,
+                Object::Array(a) => {
+                    return match a.first()? {
+                        Object::Reference(id) => Some(*id),
+                        Object::Integer(n) => pages.get(usize::try_from(*n).ok()?).copied(),
+                        _ => None,
+                    }
+                }
+                _ => return None,
+            };
+        }
+        None
+    };
+    let trace = |note: &Dictionary| {
+        let kind = key(doc, note, b"Subtype").as_name().map(text).unwrap_or_default();
+        let action = sub(doc, note, b"A");
+        let place = match (note.get(b"Dest"), action) {
+            (Ok(place), _) => Some(place),
+            (_, Some(action)) if is_name(doc, action, b"S", b"GoTo") => action.get(b"D").ok(),
+            (_, Some(action)) => {
+                let does = key(doc, action, b"S").as_name().map(text).unwrap_or_default();
+                return format!("{kind} {does} {}", key(doc, action, b"URI").as_str().map(text).unwrap_or_default());
+            }
+            _ => None,
+        };
+        match place.and_then(page_of).filter(|id| kept.contains(id)) {
+            Some(id) => format!("{kind} page {}", id.0),
+            None => kind,
+        }
+    };
+    let of_page = |&page: &ObjectId| {
+        let list = doc.get_dictionary(page).map_or(&[][..], |d| array(doc, d, b"Annots"));
+        list.iter()
+            .filter_map(|note| match note {
+                Object::Reference(id) => Some((*id, trace(doc.get_dictionary(*id).ok()?))),
+                Object::Dictionary(d) => Some(((0, 0), trace(d))),
+                _ => None,
+            })
+            .collect()
+    };
+    pages.iter().map(of_page).collect()
+}
+
+fn sorted(notes: impl Iterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = notes.collect();
+    out.sort_unstable();
+    out
+}
+
+/// The notes that each page of the result has to have. The copy of a page used twice has no fields.
+fn expected_notes(parts: &[Part], picks: &[Pick]) -> Vec<Vec<String>> {
+    let mut used = HashSet::new();
+    let of = |pick: &Pick| {
+        let part = &parts[pick.source];
+        let copy = !used.insert(part.pages[pick.page]);
+        sorted(part.traces[pick.page].iter().filter(|t| !(copy && t.split(' ').next() == Some("Widget"))).cloned())
+    };
+    picks.iter().map(of).collect()
 }
 
 // ---------------------------------------------------------------- one file
@@ -151,6 +241,7 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
     }
     let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
     let kept: HashSet<ObjectId> = picked.iter().filter_map(|&p| pages.get(p).copied()).collect();
+    let came = traces(&doc, &pages, &kept);
     let gone: HashSet<ObjectId> = pages.iter().copied().filter(|p| !kept.contains(p)).collect();
 
     for &page in &kept {
@@ -189,7 +280,7 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         sub(&doc, &catalog, b"Dests").map_or_else(Names::new, |d| d.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
     dests.values_mut().chain(old_dests.values_mut()).for_each(|place| settle_place(&doc, place, &pages));
     let bookmarks = {
-        let look = Look { doc: &doc, pages: &pages, gone: &gone, dests: &dests, old_dests: &old_dests };
+        let look = Look { doc: &doc, gone: &gone, dests: &dests, old_dests: &old_dests };
         let mut dropped = Dropped::default();
         let first = sub(&doc, &catalog, b"Outlines").and_then(|o| o.get(b"First").ok());
         let marks = first.map_or_else(Vec::new, |f| look.bookmarks(f, 0, &mut HashSet::new(), &mut dropped));
@@ -202,7 +293,7 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         marks
     };
     let dead: Vec<ObjectId> = {
-        let look = Look { doc: &doc, pages: &pages, gone: &gone, dests: &dests, old_dests: &old_dests };
+        let look = Look { doc: &doc, gone: &gone, dests: &dests, old_dests: &old_dests };
         notes.iter().copied().filter(|&n| doc.get_dictionary(n).is_ok_and(|d| look.leads_out(d))).collect()
     };
     if !dead.is_empty() {
@@ -216,7 +307,7 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         }
     }
     let opens_out = {
-        let look = Look { doc: &doc, pages: &pages, gone: &gone, dests: &dests, old_dests: &old_dests };
+        let look = Look { doc: &doc, gone: &gone, dests: &dests, old_dests: &old_dests };
         let live = |value: &Object| !matches!(look.target(value, 0), Target::Gone);
         let keep_new: HashSet<Vec<u8>> = dests.iter().filter(|(_, v)| live(v)).map(|(k, _)| k.clone()).collect();
         let keep_old: HashSet<Vec<u8>> = old_dests.iter().filter(|(_, v)| live(v)).map(|(k, _)| k.clone()).collect();
@@ -234,7 +325,7 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
     }
 
     let whole = gone.is_empty() && !report.many;
-    prune_form(&mut doc, &notes, whole, index, report)?;
+    let signed = prune_form(&mut doc, &notes, whole, index, report)?;
     prune_tags(&mut doc, &pages, &gone, &notes);
 
     // What a removed page had must not stay hidden in the file, whoever still points to it.
@@ -245,11 +336,13 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         annots.iter().filter(|a| !notes.contains(a)).for_each(|a| drop(doc.objects.remove(a)));
         doc.objects.remove(page);
     }
-    Ok(Part { doc, pages, kept, notes, dests, old_dests, bookmarks, labels })
+    let traces = came.into_iter().map(|page| page.into_iter().filter(|(id, _)| !signed.contains(id)).map(|(_, t)| t).collect()).collect();
+    Ok(Part { doc, pages, kept, notes, dests, old_dests, bookmarks, labels, traces })
 }
 
 /// Some programs write the number of the page in a place, which the standard keeps for places in other files. Readers follow
-/// them, and they would lead to another page as soon as one moves. They become references.
+/// them, and they would lead to another page as soon as one moves. They become references, or nothing if there is no such page:
+/// after joining there could be one, of another file.
 fn settle_place(doc: &Document, place: &mut Object, pages: &[ObjectId]) {
     let there = match get(doc, place) {
         Object::Array(a) => a,
@@ -259,13 +352,9 @@ fn settle_place(doc: &Document, place: &mut Object, pages: &[ObjectId]) {
         },
         _ => return,
     };
-    let page = match there[..] {
-        [Object::Integer(n), Object::Name(_), ..] => usize::try_from(n).ok().and_then(|n| pages.get(n)),
-        _ => None,
-    };
-    if let Some(&page) = page {
+    if let Some(&Object::Integer(n)) = there.first() {
         let mut settled = there.clone();
-        settled[0] = page.into();
+        settled[0] = usize::try_from(n).ok().and_then(|n| pages.get(n)).map_or(Object::Null, |&page| page.into());
         *place = settled.into();
     }
 }
@@ -339,7 +428,6 @@ struct Dropped {
 
 struct Look<'a> {
     doc: &'a Document,
-    pages: &'a [ObjectId],
     gone: &'a HashSet<ObjectId>,
     dests: &'a Names,
     old_dests: &'a Names,
@@ -352,7 +440,6 @@ impl Look<'_> {
             _ if depth > 4 => Target::None,
             Object::Array(a) => match a.first() {
                 Some(Object::Reference(id)) => of(*id),
-                Some(Object::Integer(n)) => self.pages.get(*n as usize).map_or(Target::None, |&id| of(id)),
                 _ => Target::None,
             },
             Object::String(name, _) => {
@@ -451,15 +538,15 @@ impl Fields<'_> {
     }
 }
 
-/// Takes out fields whose boxes are gone, signatures (no longer true) and the second form of XFA.
-fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index: usize, report: &mut Report) -> Result<()> {
+/// Takes out fields whose boxes are gone, signatures (no longer true) and the second form of XFA. Returns the signatures.
+fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index: usize, report: &mut Report) -> Result<HashSet<ObjectId>> {
     let catalog = doc.catalog()?.clone();
     if let Ok(d) = doc.catalog_mut() {
         if d.remove(b"Perms").is_some() {
             report.add(index, "permissions tied to a signature (Perms)");
         }
     }
-    let Some(mut form) = sub(doc, &catalog, b"AcroForm").cloned() else { return Ok(()) };
+    let Some(mut form) = sub(doc, &catalog, b"AcroForm").cloned() else { return Ok(HashSet::new()) };
     let mut fields = Fields { notes, seen: HashSet::new(), signed: Vec::new(), places: 0 };
     let mut left: Vec<Object> = Vec::new();
     for field in array(doc, &form, b"Fields").to_vec() {
@@ -470,10 +557,10 @@ fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index:
         }
     }
     let Fields { seen, signed, places, .. } = fields;
-    if !signed.is_empty() {
-        let count = signed.len();
+    let dead: HashSet<ObjectId> = signed.into_iter().collect();
+    if !dead.is_empty() {
+        let count = dead.len();
         report.add(index, format!("{count} digital signatures, with their visible mark: a changed file is no longer signed"));
-        let dead: HashSet<ObjectId> = signed.into_iter().collect();
         for page in notes_pages(doc) {
             if let Some(Ok(list)) = dict_mut(doc, page).map(|d| d.get_mut(b"Annots").and_then(|a| a.as_array_mut())) {
                 list.retain(|a| a.as_reference().map_or(true, |id| !dead.contains(&id)));
@@ -507,7 +594,7 @@ fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index:
             d.set("AcroForm", form);
         }
     }
-    Ok(())
+    Ok(dead)
 }
 
 fn notes_pages(doc: &Document) -> Vec<ObjectId> {
@@ -848,9 +935,11 @@ fn merge_form(doc: &mut Document, ours: &mut Dictionary, theirs: &Dictionary, in
     let mut taken = Taken { names: fields.iter().filter_map(|f| Some(field_name(doc, f)?.into_bytes())).collect(), last: HashMap::new() };
     let default = other.get(b"DA").ok().cloned();
     let mut clashes = 0;
+    let mut given: HashMap<String, String> = HashMap::new();
     for field in array(doc, &other, b"Fields").to_vec() {
         let old = field_name(doc, &field);
-        let new = old.as_ref().map(|old| taken.give_text(old));
+        // Two with one name in the same file are one field for whoever fills it in, and stay so.
+        let new = old.as_ref().map(|old| given.entry(old.clone()).or_insert_with(|| taken.give_text(old)).clone());
         if let Some(d) = field.as_reference().ok().and_then(|id| dict_mut(doc, id)) {
             if let Some(new) = new.filter(|n| Some(n) != old.as_ref()) {
                 d.set("T", text_string(&new));

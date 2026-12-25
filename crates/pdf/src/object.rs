@@ -97,6 +97,9 @@ pub fn open(bytes: &[u8], password: Option<&str>) -> Result<File> {
     if misses_objects(&doc) {
         doc = load(true)?;
     }
+    // There is no object 0, and other readers do not open a file that has one.
+    doc.objects.retain(|id, _| id.0 != 0);
+    doc.max_id = highest(&doc)?;
     settle_filters(&mut doc);
     own_filters(&mut doc)?;
     // It also reads as empty a stream that does not say its length. Its content would be lost.
@@ -116,6 +119,23 @@ pub fn open(bytes: &[u8], password: Option<&str>) -> Result<File> {
     }
     let owner = doc.encryption_state.as_ref().is_none_or(|s| unlimited(s) || is_owner(&doc, s, password.unwrap_or("")));
     Ok(File { doc, owner })
+}
+
+/// The highest number that an object has. What the file says of itself may be less, and then new objects would take the place
+/// of others. The index counts too, because it knows of objects that were not loaded.
+fn highest(doc: &Document) -> Result<u32> {
+    let index = doc
+        .reference_table
+        .entries
+        .iter()
+        .filter(|(_, e)| matches!(e, lopdf::xref::XrefEntry::Normal { .. } | lopdf::xref::XrefEntry::Compressed { .. }))
+        .map(|(&id, _)| id);
+    let there = doc.objects.keys().map(|id| id.0).max().unwrap_or(0);
+    if there > limits::OBJECTS {
+        return Err(Error::Refused("the numbers of its objects are too high".into()));
+    }
+    // An index with impossible numbers is damaged, and points at nothing.
+    Ok(index.filter(|&id| id <= limits::OBJECTS).max().unwrap_or(0).max(there))
 }
 
 fn misses_objects(doc: &Document) -> bool {
@@ -489,6 +509,7 @@ pub fn write(doc: &mut Document) -> Result<Vec<u8>> {
     // Containers of the old file, which the writer leaves out but would still count.
     doc.objects.retain(|_, o| !matches!(o.type_name(), Ok(b"ObjStm" | b"XRef")));
     doc.max_id = doc.objects.keys().map(|id| id.0).max().unwrap_or(0);
+    settle_identity(doc)?;
     if let Some(state) = doc.encryption_state.take() {
         return write_protected(doc, &state);
     }
@@ -500,6 +521,31 @@ pub fn write(doc: &mut Document) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     doc.save_with_options(&mut out, options)?;
     Ok(out)
+}
+
+/// The two strings that identify a file. In a protected one they are part of the lock, so they cannot be other objects,
+/// which are read once it is open. One that cannot be understood is of no use, and a protected file needs one.
+fn settle_identity(doc: &mut Document) -> Result<()> {
+    let part = |at: usize| match array(doc, &doc.trailer, b"ID").get(at).map(|p| get(doc, p)) {
+        Some(whole @ Object::String(bytes, _)) if !bytes.is_empty() => Some(whole.clone()),
+        _ => None,
+    };
+    let identity = match (part(0), part(1)) {
+        (Some(first), second) => Some([first.clone(), second.unwrap_or(first)]),
+        // Before AES-256 the key came from it, and it has to stay as it was, even empty.
+        _ if doc.encryption_state.as_ref().is_some_and(|s| s.revision() < 5) => return Ok(()),
+        _ if doc.encryption_state.is_some() => {
+            let mut id = [0; 16];
+            getrandom::fill(&mut id).map_err(|e| Error::Engine(e.to_string()))?;
+            Some([0; 2].map(|_| Object::String(id.to_vec(), lopdf::StringFormat::Hexadecimal)))
+        }
+        _ => None,
+    };
+    match identity {
+        Some(identity) => doc.trailer.set("ID", identity.to_vec()),
+        None => drop(doc.trailer.remove(b"ID")),
+    }
+    Ok(())
 }
 
 /// lopdf writes the objects of a protected file one by one, which doubles files made of many small ones. Here they go
@@ -610,6 +656,17 @@ impl Append {
 
     pub fn before(&self) -> &Document {
         self.file.get_prev_documents()
+    }
+
+    /// An object that these changes already touched or added.
+    pub fn changed(&self, id: ObjectId) -> Option<&Object> {
+        self.file.new_document.objects.get(&id)
+    }
+
+    /// An object as it is now, changed or not.
+    pub fn now(&self, id: ObjectId) -> Result<&Dictionary> {
+        let changed = &self.file.new_document;
+        Ok(if changed.has_object(id) { changed } else { self.before() }.get_dictionary(id)?)
     }
 
     pub fn edit(&mut self, id: ObjectId) -> Result<&mut Dictionary> {

@@ -3,7 +3,7 @@
 use crate::object::{claims, drop_claims, open, write, File, Right};
 use crate::{Error, Outcome, Result};
 use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
-use lopdf::{Document, EncryptionState, EncryptionVersion, Object, Permissions, StringFormat};
+use lopdf::{Document, EncryptionState, EncryptionVersion, Permissions};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ pub fn protect(bytes: &[u8], current: Option<&str>, password: &str) -> Result<Ou
         lost.push(format!("the claim to be {claim}: PDF/A does not allow a password"));
     }
     let mut key = [0u8; 32];
-    random(&mut key)?;
+    getrandom::fill(&mut key).map_err(|e| Error::Engine(e.to_string()))?;
     let filter: Arc<dyn CryptFilter> = Arc::new(Aes256CryptFilter);
     let state = EncryptionState::try_from(EncryptionVersion::V5 {
         encrypt_metadata: true,
@@ -35,12 +35,6 @@ pub fn protect(bytes: &[u8], current: Option<&str>, password: &str) -> Result<Ou
         permissions: Permissions::all(),
     })
     .map_err(|e| Error::Engine(e.to_string()))?;
-    if !doc.trailer.has(b"ID") {
-        // Every protected file must have one.
-        let mut id = [0u8; 16];
-        random(&mut id)?;
-        doc.trailer.set("ID", vec![Object::String(id.to_vec(), StringFormat::Hexadecimal); 2]);
-    }
     doc.version = "2.0".into();
     doc.encryption_state = Some(state);
     Ok(Outcome { bytes: write(&mut doc)?, lost })
@@ -65,8 +59,4 @@ fn signatures(doc: &Document) -> Vec<String> {
     } else {
         vec![format!("validity of {signed} digital signatures: the whole file is written again")]
     }
-}
-
-fn random(key: &mut [u8]) -> Result<()> {
-    getrandom::fill(key).map_err(|e| Error::Engine(e.to_string()))
 }
