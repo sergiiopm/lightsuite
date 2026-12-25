@@ -28,6 +28,8 @@ const scene: Scene = {
       [20 + index, col, index % 2 ? "8" : "", CellKind.Number, 0, { icon: { set, index, hideValue: false } }] as const)),
     [20, 21, "8", CellKind.Number, FILLS.length + 3, { icon: { set: "3Arrows", index: 2, hideValue: false } }],
     [21, 21, "888888888888", CellKind.Number, 0, { icon: { set: "3Arrows", index: 2, hideValue: true } }],
+    [22, 21, "", CellKind.Number, 0, { bar: { ...BAR, gradient: false, border: null }, icon: { set: "3Flags", index: 0, hideValue: false } }],
+    [23, 21, "", CellKind.Number, 2, { bar: { ...BAR, border: null } }],
   ],
 };
 
@@ -88,6 +90,19 @@ describe.skipIf(!chromiumPath)("what is read over fills, bars and icons (headles
         expect(Math.max(...bar[20].slice(5, -5).map((color) => contrast(color, bar[20][5])))).toBeLessThan(1.1);
         const icon = await colorsOf(21, 21);
         expect(new Set(icon.slice(20).flat())).toEqual(new Set([theme.background]));
+      });
+
+      it("a bar does not go under an icon, and keeps its place", async () => {
+        const middle = (await colorsOf(22, 21)).map((column) => column[4]);
+        // 59 px of cell at 70 %, after 2 of room. The first column is the second pixel.
+        expect([middle.indexOf(BAR.color), middle.lastIndexOf(BAR.color)]).toEqual([17, 41]);
+      });
+
+      it("a gradient over a fill ends in white, as in Excel", async () => {
+        const last = (await colorsOf(23, 21))[41][4];
+        const ends = (at: number) => last.slice(at, at + 2);
+        const [red, green, blue] = [1, 3, 5].map((at) => Number.parseInt(ends(at), 16));
+        expect(Math.min(red, green, blue)).toBeGreaterThan(0xd8);
       });
 
       it("draws the icons at the left, as tall as Excel does with that letter", async () => {

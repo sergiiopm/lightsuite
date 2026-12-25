@@ -7,7 +7,7 @@ import type { SheetGeometry } from "../geometry/SheetGeometry";
 import { blitCompatible, devX, devY, overflowColumns, paneDeviceRect, paneDomain } from "../geometry/layout";
 import type { DeviceRect, GridLayout, Pane } from "../geometry/layout";
 import { shorterForms } from "./general";
-import { barColorAt, drawBar, drawIcon, iconInset, placeBar } from "./marks";
+import { barLook, drawBar, drawIcon, iconInset, placeBar } from "./marks";
 import type { ResolvedStyle, StyleResolver } from "./StyleResolver";
 import type { TextMeasurer } from "./TextMeasurer";
 import type { GridTheme } from "./theme";
@@ -578,41 +578,62 @@ export class BaseRenderer {
     return Math.max(1, Math.round(st.fontPx + (4 / 3) * s));
   }
 
+  /** What a gradient ends in. A cell with a fill looks the same in both themes, so there it is white, as in Excel. */
+  private paperOf(st: ResolvedStyle): string {
+    return st.fill === null ? this.theme.background : "#ffffff";
+  }
+
   /** Draws the bar and the icon of a cell whose inside is (x0, y0)..(x1, y1). */
   private drawMark(ctx: CanvasRenderingContext2D, mark: CellMark, st: ResolvedStyle, kind: number, x0: number, y0: number, x1: number, y1: number, lw: number, s: number): void {
-    const dark = this.theme.name === "dark";
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x0, y0, x1 - x0, y1 - y0);
-    ctx.clip();
+    const dark = this.theme.name === "dark" && st.fill === null;
+    const size = this.iconSize(st, s);
+    const inset = iconInset(s);
+    // An icon alone is placed as the number would be, but at the left when the cell says nothing.
+    const align = mark.icon?.hideValue && st.hAlign !== "general" ? effectiveAlign(st.hAlign, kind) : "left";
+    const clip = (left: number) => {
+      ctx.beginPath();
+      ctx.rect(left, y0, x1 - left, y1 - y0);
+      ctx.clip();
+    };
+    // Only what does not fit is cut: doing it in every cell is most of what a mark costs.
+    const isCut = Boolean(mark.bar && mark.icon) || x1 - x0 < 2 * inset + size || y1 - y0 < inset + size;
+    if (isCut) {
+      ctx.save();
+      clip(x0);
+    }
     if (mark.bar) {
+      // As in Excel, the bar is measured in the whole cell and what is under the icon is not seen.
+      const isUnder = mark.icon !== undefined && align === "left";
+      if (isUnder) {
+        ctx.save();
+        clip(x0 + inset + size);
+      }
       // The black axis of the file would not be seen over the dark paper.
-      const axisColor = dark && st.fill === null && mark.bar.axisColor === "#000000" ? this.theme.defaultTextColor : mark.bar.axisColor;
-      drawBar(ctx, { ...mark.bar, axisColor }, placeBar(mark.bar, x0, y0, x1, y1, s), y0, y1, lw, this.theme.background);
+      const axisColor = dark && mark.bar.axisColor === "#000000" ? this.theme.defaultTextColor : mark.bar.axisColor;
+      drawBar(ctx, mark.bar, placeBar(mark.bar, x0, y0, x1, y1, s), y0, y1, lw, this.paperOf(st), axisColor);
+      this.curFill = "";
+      if (isUnder) this.restore(ctx);
     }
     if (mark.icon) {
-      const size = this.iconSize(st, s);
-      const inset = iconInset(s);
-      // Alone, it is placed as the number would be, but at the left when the cell says nothing.
-      const align = mark.icon.hideValue && st.hAlign !== "general" ? effectiveAlign(st.hAlign, kind) : "left";
       const x = align === "left" ? x0 + inset : align === "right" ? x1 - inset - size : Math.round((x0 + x1 - size) / 2);
       const y = st.vAlign === "top" ? y0 + inset : st.vAlign === "middle" ? Math.round((y0 + y1 - size) / 2) : y1 - Math.max(1, Math.round(s)) - size;
       drawIcon(ctx, mark.icon, x, y, size, dark);
     }
-    this.restore(ctx);
+    if (isCut) this.restore(ctx);
   }
 
   /** The colours of a text over the bar of its cell: the ones that are read in each stretch. */
   private inkOverBar(mark: CellMark, st: ResolvedStyle, x0: number, x1: number, s: number): InkSpan[] | null {
     const bar = mark.bar;
     if (!bar) return null;
+    const inks = barLook(bar, this.paperOf(st)).inks;
+    if (inks.every((ink) => ink === st.color)) return null;
     const place = placeBar(bar, x0, 0, x1, 0, s);
     const spans: InkSpan[] = [{ x0: -Infinity, x1: place.x0, color: st.color }];
-    const steps = bar.gradient ? 12 : 1;
+    const steps = inks.length;
     const width = place.x1 - place.x0;
     for (let i = 0; i < steps; i++) {
-      const color = inkOn(barColorAt(bar, (i + 0.5) / steps, this.theme.background));
-      spans.push({ x0: place.x0 + Math.round((width * i) / steps), x1: place.x0 + Math.round((width * (i + 1)) / steps), color });
+      spans.push({ x0: place.x0 + Math.round((width * i) / steps), x1: place.x0 + Math.round((width * (i + 1)) / steps), color: inks[i] });
     }
     spans.push({ x0: place.x1, x1: Infinity, color: st.color });
     return joinSpans(spans);
