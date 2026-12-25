@@ -1,0 +1,4 @@
+lxml==5.3.0
+pillow==11.0.0
+pywin32==308
+XlsxWriter==3.2.0
