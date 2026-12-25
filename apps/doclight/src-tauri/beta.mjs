@@ -156,11 +156,12 @@ async function vitest() {
 const app_tests = [
   ...["files", "window", "clipboard", "restart", "crash", "twins", "licenses"].map((group) => ["shell", group]),
   ...["beta", "cards", "clicks", "contract", "drawings", "fonts", "marks", "merge", "messages", "objects", "pickers", "proposal", "selected"].map((name) => [name]),
+  ...["18-", "52-", "35-", "36-", "37-", "38-", "51-", "old-", "broken"].map((group) => ["output", group]),
 ];
 async function real() {
   if (!(await built)) return failures.push("tests of the exe, not run");
   await tools;
-  const left = app_tests.map(([name, group]) => ({ title: `exe, ${group ?? name}`, given: [`src-tauri/tests/app/${name}.mjs`, ...(group ? [group] : [])], env: here }));
+  const left = app_tests.map(([name, group]) => ({ title: `exe, ${group ? `${name} ${group}` : name}`, given: [`src-tauri/tests/app/${name}.mjs`, ...(group ? [group] : [])], env: here }));
   left.push({ title: "exe, panic", given: ["src-tauri/tests/app/shell.mjs", "panic"], env: { DOCLIGHT_EXE: panics } });
   const alone = [];
   const test = async ({ title, given, env }) => {
@@ -177,7 +178,7 @@ async function real() {
   await pages;
   // By themselves: those that failed, in case it was for lack of time, and those that measure.
   for (const one of alone) await step(`${one.title}, by itself`, () => test(one));
-  await step("exe, output", () => test({ title: "exe, output", given: ["src-tauri/tests/app/output.mjs"], env: here }));
+  for (const group of ["two", "album", "memory"]) await step(`exe, output ${group}`, () => test({ title: `exe, output ${group}`, given: ["src-tauri/tests/app/output.mjs", group], env: here }));
   await step("exe, start", () => node("exe, start", ["src-tauri/tests/app/start.mjs"], { env: here }).then((text) => text.trim().split("\n").at(-1)));
   await step("exe, album", () => node("exe, album", ["src-tauri/tests/app/measure.mjs"], { env: here }).then((text) => text.trim().split("\n").at(-1)));
   // Last, as it leaves another page in the debug exe.
