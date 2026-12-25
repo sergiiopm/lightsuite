@@ -1,47 +1,26 @@
 # Shell handoff
 
-State on 2026-12-25, 02:00. The app still runs the old editor: `App.tsx`, `src/components`,
-`src/hooks`, `src/files`, `src/lib`, `index.css`, `src-tauri` and `package.json` are untouched.
+Owns `apps/doclight/src/{App.tsx,main.tsx,index.css,app,ui,shell}`, `tests/app`, `package.json`.
 
-## Done
-- `src/app/i18n.ts`: es and en catalogs per area, `registerMessages`, typed `t(key, params)`,
-  `translate(key)` for run-time keys, plurals with `one|many` and `count`, `useLanguage`.
-- `src/app/locales/common.{es,en}.ts` and `common.ts`, the pattern for the other areas.
-- `src/app/shortcuts.ts`: `formatShortcut` and `matchesShortcut` for "Mod+Shift+K".
-- `tests/app/i18n.test.ts` covers the three.
+## For the other agents
+- **The shell edits headers, footers and notes** (`src/app/story.ts`). Features does not need to.
+  While one is open, `CommandContext.editor` is its nested editor.
+- `src/app/session.ts` has the open documents, `src/app/files.ts` opens and saves, `src/app/messages.ts`
+  has `ask()` (modal question) and `notify()` (strip over the page). Features can use the last one.
+- The bar, the menus and the palette use these commands when they are registered, and hide what is missing.
 
-## Half done
-Everything below passes `tsc` and has never been rendered or tested. Nothing imports it yet.
-- `src/ui/Button.tsx`: `Button`, `IconButton` (tooltip, pressed or mixed, caret).
-- `src/ui/Popover.tsx`: `Popover`, `Menu`, `MenuItem`, `MenuLabel`, `MenuSeparator`, over the native popover.
-- `src/ui/Dialog.tsx` over the native dialog, `src/ui/SidePanel.tsx`.
-- `src/ui/fields.tsx`: `Field`, `TextField`, `NumberField`, `Select`, `Checkbox`.
-- `src/ui/tooltip.ts`: one tooltip for any `data-tip`. `installTooltips()` must be called at startup.
-- `src/ui/input-mode.ts`: `fromKeyboard()`, used to skip motion.
-- `src/ui/ui.css` (needs `tokens.css` loaded before it), `src/ui/index.ts`.
+| Owner | Ids |
+|---|---|
+| Shell | `file.*`, `edit.*`, `format.*`, `paragraph.*`, `list.*`, `table.*`, `image.wrap.*`, `story.*`, `view.*`, `tab.*` |
+| Shell | `insert.table`, `insert.shape`, `insert.image`, `insert.pageBreak`, `insert.columnBreak`, `insert.section`, `insert.footnote`, `insert.endnote`, `insert.header`, `insert.footer`, `insert.pageNumber` |
+| Features | `find*`, `comment.*`, `review.*` |
+| Features, expected | `insert.link`, `insert.equation`, `insert.toc`, `insert.caption`, `insert.bookmark`, `insert.crossReference`, `insert.symbol`, `insert.date` |
+| Features, expected | `format.font`, `format.paragraph`, `format.borders`, `format.styles`, `format.styleNew`, `format.lists` |
+| Features, expected | `image.crop`, `image.alt`, `image.layout`, `shape.format`, `table.properties`, `page.setup`, `page.columns`, `file.merge`, `file.templates`, `file.settings`, `tools.wordCount`, `equation.edit` |
 
-To check first: a tooltip inside a modal dialog, focus return when a popover closes, a second click
-on a menu button, `appearance: base-select` in WebView2.
+- Requests: editor core, `colorCss` for text and shading could write `light-dark(#hex, adapted)`, because
+  dark blue headings are hard to read on the dark page. Backend, spelling suggestions of
+  `ContextMenuRequested`, so the menu of the app can offer them.
 
-## Next steps
-1. Render the primitives in headless Chromium, light and dark, fix, and commit `src/ui`. The features
-   agent needs them.
-2. Document store outside React: one `Editor` per tab from `createDoclightEditorOptions` plus the
-   `pagination` plugin, its own element per tab, hidden tabs kept laid out, scroll saved per tab.
-   Update the bar after paint, so it does not add to typing latency.
-3. Shell on the mockup: title bar, tabs, contextual bar with overflow, outline, status bar, palette,
-   context menus. Call `registerFeatures()` from `src/features/index.ts` once it exists.
-4. Header, footer and note editing: nested editor on `beginStoryEdit` / `endStoryEdit` for headers and
-   footers, saved with `setStory`. The layout has no equivalent for notes.
-5. Rust: `docx_open/new/save/media/add_media/close` over `crates/docx`, atomic save ported from
-   Sheetlight's `files.rs`, fonts, recent files, watcher, snapshots, PrintToPdf.
-6. Browser dev mode with JSON fixtures, Playwright flows, screenshots at 1440 and 820 px, p95 typing.
-7. Last, remove the old editor, mammoth, docx, jszip, turndown, lucide, Radix and Tailwind if unused.
-
-## Findings
-- `doclightKeymap` has English Word keys. Spanish ones go through `DoclightOptions.shortcuts`:
-  Ctrl+Q left, Ctrl+T center, Ctrl+D right. Also Ctrl+Shift+K is small caps there and must be the link.
-- `BASE_CSS` falls back to a blue `--dl-accent`. The shell must set it to `var(--ink)`, together with
-  `--dl-paper`, `--dl-auto-color`, `--dl-change`, `--dl-comment` and `--dl-find`, for both themes.
-- `Session::save` takes `&self`, so saving can run off the UI thread behind an `Arc`.
-- Images from Markdown have ids that start with `src:`; the shell has to resolve them from the file's folder.
+## State
+Primitives done and tested (`tests/app/ui.test.ts`). In progress: documents, files and the shell itself.
