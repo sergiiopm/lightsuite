@@ -364,3 +364,91 @@ fn f21_the_notes_of_a_repeated_page_speak_of_each_other() {
         assert_eq!((of(0, b"Popup"), of(1, b"Parent"), of(2, b"IRT")), (own[1].clone(), own[0].clone(), own[0].clone()));
     }
 }
+
+// ---------------------------------------------------------------- filling in
+
+/// What the box of the only field draws, and its value.
+fn filled(bytes: &[u8]) -> (String, Object) {
+    let doc = load(bytes);
+    let field = doc.objects.values().filter_map(|o| o.as_dict().ok()).find(|d| d.has(b"FT")).unwrap();
+    let look = key(&doc, sub(&doc, field, b"AP").unwrap(), b"N").as_stream().unwrap().get_plain_content().unwrap();
+    (String::from_utf8_lossy(&look).into_owned(), key(&doc, field, b"V").clone())
+}
+
+fn put(bytes: &[u8], value: &str) -> pdf::Result<Outcome> {
+    pdf::edit::fill(bytes, None, &[("list".into(), value.into())])
+}
+
+#[test]
+fn f05_a_list_keeps_the_code_and_shows_the_text() {
+    let list =
+        |flags: i64| with_field("(list)", &format!("/Ff {flags}/Opt[[(CA)(Capellen)][(CL)(Clervaux)][(DI)(Diekirch)]]")).replace_tx();
+    let made = put(&list(1 << 17), "CL").unwrap();
+    let (look, value) = filled(&made.bytes);
+    assert!(look.contains("(Clervaux) Tj") && !look.contains("CL)") && !look.contains("Capellen"), "{look}");
+    assert_eq!(text(value.as_str().unwrap()), "CL");
+    let options = pdf::edit::fields(&load(&made.bytes)).remove(0).options;
+    assert_eq!((options[1].code.as_str(), options[1].text.as_str()), ("CL", "Clervaux"));
+    assert!(matches!(put(&list(1 << 17), "XX"), Err(Error::Refused(_))));
+
+    // A list box shows the others too, and marks the one chosen.
+    let (look, value) = filled(&put(&list(0), "DI").unwrap().bytes);
+    assert_eq!(text(value.as_str().unwrap()), "DI");
+    assert!(look.contains("(Diekirch) Tj") && look.matches(" re f").count() == 1, "{look}");
+    let (look, value) = filled(&put(&list(1 << 21), "CA\nDI").unwrap().bytes);
+    assert_eq!((value.as_array().unwrap().len(), look.matches(" re f").count()), (2, 2), "{look}");
+}
+
+trait AsList {
+    fn replace_tx(self) -> Self;
+}
+
+impl AsList for Vec<u8> {
+    /// The same file with a list instead of a text, tall enough for two lines.
+    fn replace_tx(self) -> Self {
+        let text = String::from_utf8(self).unwrap().replace("/FT/Tx/T(list)/Rect[10 10 200 30]", "/FT/Ch/T(list)/Rect[10 10 200 35]");
+        text.into_bytes()
+    }
+}
+
+#[test]
+fn f11_scripts_that_format_and_check_are_announced() {
+    let plain = with_field("(list)", "");
+    assert!(put(&plain, "1234.5").unwrap().lost.is_empty());
+    for script in ["F", "K", "V"] {
+        let made =
+            put(&with_field("(list)", &format!("/AA<</{script}<</S/JavaScript/JS(AFNumber_Format(2,0,0,0,\"\",false);)>>>>")), "1234.5");
+        says(&made.unwrap(), "the scripts that give form to \"list\"");
+    }
+}
+
+#[test]
+fn f12_a_field_that_a_signature_closed_is_not_filled_in() {
+    let file = |rule: &str, lock: &str| {
+        let field = |name: &str| format!("<</Type/Annot/Subtype/Widget/FT/Tx/T({name})/Rect[10 10 200 30]/DA(/Helv 10 Tf 0 g)/P 3 0 R>>");
+        let more = vec![
+            text_of(10, &field("list")),
+            text_of(11, &field("other")),
+            text_of(12, &format!("<</Type/Annot/Subtype/Widget/FT/Sig/T(sig)/Rect[0 0 9 9]/V 13 0 R{lock}>>")),
+            text_of(
+                13,
+                &format!(
+                    "<</Type/Sig/ByteRange[0 1 2 3]/Contents<00>/Reference[<</TransformMethod/FieldMDP/TransformParams<<{rule}>>>>]>>"
+                ),
+            ),
+        ];
+        pages(1, "/AcroForm<</SigFlags 3/Fields[10 0 R 11 0 R 12 0 R]>>", |_| "/Annots[10 0 R 11 0 R 12 0 R]".into(), more)
+    };
+    for (rule, lock, shut) in [
+        ("/Action/All", "", true),
+        ("/Action/Include/Fields[(list)]", "", true),
+        ("/Action/Include/Fields[(other)]", "", false),
+        ("/Action/Exclude/Fields[(list)]", "", false),
+        ("/Action/Exclude/Fields[(other)]", "", true),
+        ("", "/Lock<</Action/Include/Fields[(list)]>>", true),
+        ("", "/Lock<</Action/Include/Fields[(other)]/P 1>>", true),
+    ] {
+        let made = put(&file(rule, lock), "x");
+        assert_eq!(matches!(made, Err(Error::Refused(_))), shut, "{rule} {lock}");
+    }
+}

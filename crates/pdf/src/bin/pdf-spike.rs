@@ -92,7 +92,11 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
                     f.kind,
                     if f.read_only { "read only" } else { "" },
                     f.value.replace('\n', "\\n"),
-                    f.options.join("|")
+                    f.options
+                        .iter()
+                        .map(|o| if o.text == o.code { o.code.clone() } else { format!("{}={}", o.code, o.text) })
+                        .collect::<Vec<_>>()
+                        .join("|")
                 );
             }
         }

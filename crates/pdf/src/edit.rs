@@ -1,7 +1,7 @@
 //! Changes that are appended as an incremental update: turn a page, fill in a form, highlight,
 //! comment and draw a signature. The original bytes stay at the start of the file, untouched.
 
-use crate::object::{array, claims, dict, inherited, is_name, key, one, open, root, sub, text, text_string, unclaim, Append, Right};
+use crate::object::{array, claims, dict, get, inherited, is_name, key, one, open, root, sub, text, text_string, unclaim, Append, Right};
 use crate::pdfium::Rect;
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
@@ -38,19 +38,57 @@ pub fn signed(doc: &Document) -> Signed {
     }
 }
 
+/// Fields that a signature closed, and the least level of change that any of them allows.
+struct Closed {
+    all: bool,
+    but: Vec<String>,
+}
+
+impl Closed {
+    fn has(&self, field: &str) -> bool {
+        let named = self.but.iter().any(|n| field == n || field.strip_prefix(n.as_str()).is_some_and(|rest| rest.starts_with('.')));
+        self.all != named
+    }
+}
+
+/// What the signatures of the file close: the rule inside each one (`FieldMDP`), or the one its field announced (`Lock`).
+fn closed(doc: &Document) -> (Vec<Closed>, Option<i64>) {
+    let (mut out, mut level) = (Vec::new(), None);
+    for field in fields(doc).into_iter().filter(|f| f.kind == Kind::Signature) {
+        let Ok(d) = doc.get_dictionary(field.id) else { continue };
+        let Some(signature) = sub(doc, d, b"V") else { continue };
+        let rules = array(doc, signature, b"Reference")
+            .iter()
+            .filter_map(|r| dict(doc, r))
+            .filter(|r| is_name(doc, r, b"TransformMethod", b"FieldMDP"))
+            .filter_map(|r| sub(doc, r, b"TransformParams"));
+        for rule in rules.chain(sub(doc, d, b"Lock")) {
+            let but: Vec<String> = array(doc, rule, b"Fields").iter().filter_map(|n| get(doc, n).as_str().ok()).map(text).collect();
+            match key(doc, rule, b"Action").as_name() {
+                Ok(b"All") => out.push(Closed { all: true, but: Vec::new() }),
+                Ok(b"Exclude") => out.push(Closed { all: true, but }),
+                Ok(b"Include") => out.push(Closed { all: false, but }),
+                _ => {}
+            }
+            level = level.into_iter().chain(key(doc, rule, b"P").as_i64().ok()).min();
+        }
+    }
+    (out, level)
+}
+
 impl Editing {
     /// `needs` is the least level of a certified file that allows the change.
     fn start(bytes: &[u8], password: Option<&str>, right: Right, needs: i64) -> Result<Self> {
         let doc = open(bytes, password)?;
         doc.allows(right)?;
         let mut lost = Vec::new();
-        match signed(&doc) {
-            Signed::Certified(level) if level < needs => {
-                return Err(Error::Refused(format!(
-                    "the author certified the file and does not allow this change (level {level}); save a copy without the signature"
-                )));
-            }
-            Signed::Approval => {
+        let refused = |who: &str, level: i64| {
+            Err(Error::Refused(format!("{who} and does not allow this change (level {level}); save a copy without the signature")))
+        };
+        match (signed(&doc), closed(&doc).1) {
+            (Signed::Certified(level), _) if level < needs => return refused("the author certified the file", level),
+            (_, Some(level)) if level < needs => return refused("a signature closed the file", level),
+            (Signed::Approval, _) => {
                 lost.push("the file was signed: the signature covers the version before this change, and viewers will say so".into())
             }
             _ => {}
@@ -160,15 +198,37 @@ pub struct Field {
     pub kind: Kind,
     pub value: String,
     pub read_only: bool,
-    /// States of a check or radio button, or the values of a list.
-    pub options: Vec<String>,
+    /// States of a check or radio button, or what a list offers.
+    pub options: Vec<Choice>,
     id: ObjectId,
     boxes: Vec<ObjectId>,
     flags: i64,
     look: String,
     align: i64,
     limit: Option<i64>,
+    /// The first line that a list box shows.
+    top: usize,
     calculated: bool,
+    /// Its format, or what it accepts, is a script.
+    checked: bool,
+}
+
+/// The file keeps the code, and the page shows the text. Often they are the same.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice {
+    pub code: String,
+    pub text: String,
+}
+
+impl Field {
+    fn many(&self) -> bool {
+        self.flags & (1 << 21) != 0
+    }
+
+    /// A list that shows several lines at once, not one that unfolds.
+    fn is_box(&self) -> bool {
+        self.kind == Kind::Choice && self.flags & (1 << 17) == 0
+    }
 }
 
 /// The value that leaves a check box or radio button empty.
@@ -188,7 +248,7 @@ pub fn fields(doc: &Document) -> Vec<Field> {
             Object::String(s, _) => text(s),
             Object::Name(n) => text(n),
             Object::Stream(s) => s.get_plain_content_with_limit(1 << 20).map_or(String::new(), |b| text(&b)),
-            Object::Array(a) => a.iter().map(|v| plain(doc, crate::object::get(doc, v))).collect::<Vec<_>>().join("\n"),
+            Object::Array(a) => a.iter().map(|v| plain(doc, get(doc, v))).collect::<Vec<_>>().join("\n"),
             _ => String::new(),
         }
     }
@@ -230,18 +290,34 @@ pub fn fields(doc: &Document) -> Vec<Field> {
             _ => return,
         };
         let boxes = if kids.is_empty() { vec![id] } else { kids };
-        let mut options: Vec<String> = match kind {
+        let same = |code: String| Choice { text: code.clone(), code };
+        let options: Vec<Choice> = match kind {
             Kind::Choice => array(doc, d, b"Opt")
                 .iter()
-                .map(|o| match crate::object::get(doc, o) {
-                    Object::Array(pair) => pair.first().map_or(String::new(), |v| plain(doc, crate::object::get(doc, v))),
-                    one => plain(doc, one),
+                .map(|o| match get(doc, o) {
+                    Object::Array(pair) => {
+                        let part = |i: usize| pair.get(i).map(|v| plain(doc, get(doc, v)));
+                        let code = part(0).unwrap_or_default();
+                        Choice { text: part(1).unwrap_or_else(|| code.clone()), code }
+                    }
+                    one => same(plain(doc, one)),
                 })
                 .collect(),
-            Kind::Check | Kind::Radio => boxes.iter().filter_map(|b| doc.get_dictionary(*b).ok()).flat_map(|w| states(doc, w)).collect(),
+            Kind::Check | Kind::Radio => {
+                let mut all: Vec<String> = Vec::new();
+                for state in boxes.iter().filter_map(|b| doc.get_dictionary(*b).ok()).flat_map(|w| states(doc, w)) {
+                    if !all.contains(&state) {
+                        all.push(state);
+                    }
+                }
+                all.into_iter().map(same).collect()
+            }
             _ => Vec::new(),
         };
-        options.dedup();
+        let script = |names: &[&[u8]]| {
+            let has = |d: &Dictionary| sub(doc, d, b"AA").is_some_and(|a| names.iter().any(|n| a.has(n)));
+            has(d) || boxes.iter().any(|b| doc.get_dictionary(*b).is_ok_and(has))
+        };
         out.push(Field {
             name: here.name,
             kind,
@@ -249,12 +325,14 @@ pub fn fields(doc: &Document) -> Vec<Field> {
             read_only: here.flags & 1 != 0,
             options,
             id,
-            boxes,
             flags: here.flags,
             look: here.look,
             align: here.align,
             limit: key(doc, d, b"MaxLen").as_i64().ok(),
-            calculated: sub(doc, d, b"AA").is_some_and(|a| a.has(b"C")),
+            top: key(doc, d, b"TI").as_i64().ok().and_then(|t| usize::try_from(t).ok()).unwrap_or(0),
+            calculated: script(&[b"C"]),
+            checked: script(&[b"F", b"K", b"V"]),
+            boxes,
         });
     }
     let mut out = Vec::new();
@@ -285,11 +363,18 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
     if calculated > 0 {
         edit.lost.push(format!("{calculated} fields that the form calculates with a script: they keep their old value"));
     }
-    let (mut undrawn, mut foreign) = (false, false);
+    let locks = closed(edit.file.before()).0;
+    let (mut undrawn, mut foreign, mut unformatted) = (false, false, Vec::new());
     for (name, value) in values {
         let field = known.get(name).ok_or_else(|| Error::Refused(format!("there is no field \"{name}\"")))?;
         if field.read_only {
             return Err(Error::Refused(format!("the field \"{name}\" is read only")));
+        }
+        if locks.iter().any(|l| l.has(name)) {
+            return Err(Error::Refused(format!("a signature of the file closed the field \"{name}\"; save a copy without the signature")));
+        }
+        if field.checked && !value.is_empty() {
+            unformatted.push(format!("\"{name}\""));
         }
         match field.kind {
             Kind::Text | Kind::Choice => {
@@ -299,6 +384,12 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
             Kind::Check | Kind::Radio => set_state(&mut edit, field, value)?,
             Kind::Button | Kind::Signature => return Err(Error::Refused(format!("the field \"{name}\" does not take a value"))),
         }
+    }
+    if !unformatted.is_empty() {
+        edit.lost.push(format!(
+            "the scripts that give form to {} and check it: it stays as it was typed, whether the form would accept it or not",
+            unformatted.join(", ")
+        ));
     }
     let catalog = root(edit.file.before()).ok_or_else(|| Error::Damaged("no catalog".into()))?;
     let before = edit.file.before().catalog()?;
@@ -325,8 +416,9 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
 }
 
 fn set_state(edit: &mut Editing, field: &Field, value: &str) -> Result<()> {
-    if value != OFF && !field.options.iter().any(|o| o == value) {
-        return Err(Error::Refused(format!("\"{value}\" is not a state of \"{}\": {}", field.name, field.options.join(", "))));
+    if value != OFF && !field.options.iter().any(|o| o.code == value) {
+        let all: Vec<&str> = field.options.iter().map(|o| o.code.as_str()).collect();
+        return Err(Error::Refused(format!("\"{value}\" is not a state of \"{}\": {}", field.name, all.join(", "))));
     }
     let name = |v: &str| Object::Name(v.chars().map(|c| c as u8).collect());
     edit.file.edit(field.id)?.set("V", name(value));
@@ -342,22 +434,56 @@ fn set_state(edit: &mut Editing, field: &Field, value: &str) -> Result<()> {
     Ok(())
 }
 
-/// Sets the value and draws it. False when the font cannot draw it and the viewer has to.
+/// Sets the value and draws it. False as in [`draw`].
 fn set_text(edit: &mut Editing, field: &Field, value: &str) -> Result<bool> {
     if field.limit.is_some_and(|max| value.chars().count() as i64 > max) {
         return Err(Error::Refused(format!("\"{}\" takes {} letters at most", field.name, field.limit.unwrap_or(0))));
     }
-    let combo_free = field.flags & (1 << 18) != 0;
-    if field.kind == Kind::Choice && !combo_free && !field.options.iter().any(|o| o == value) {
-        return Err(Error::Refused(format!("\"{value}\" is not in the list of \"{}\"", field.name)));
+    if field.kind == Kind::Choice {
+        return set_choice(edit, field, value);
     }
     let target = edit.file.edit(field.id)?;
     target.set("V", text_string(value));
     target.remove(b"RV");
+    draw(edit, field, value, &[])
+}
+
+/// Several values of a list go one in each line. A value is a code; a text of the list is taken for its code.
+fn set_choice(edit: &mut Editing, field: &Field, value: &str) -> Result<bool> {
+    let place = |v: &str| field.options.iter().position(|o| o.code == v).or_else(|| field.options.iter().position(|o| o.text == v));
+    let wanted: Vec<&str> = if field.many() { value.lines().collect() } else { vec![value] };
+    let mut chosen: Vec<usize> = Vec::new();
+    let free = field.flags & (1 << 18) != 0 && !field.is_box();
+    for one in wanted.iter().filter(|v| !v.is_empty() || place(v).is_some()) {
+        match place(one) {
+            Some(at) => chosen.push(at),
+            None if free => {}
+            None => return Err(Error::Refused(format!("\"{one}\" is not in the list of \"{}\"", field.name))),
+        }
+    }
+    chosen.sort_unstable();
+    chosen.dedup();
+    let codes: Vec<Object> = chosen.iter().map(|&i| text_string(&field.options[i].code)).collect();
+    let target = edit.file.edit(field.id)?;
+    match codes.len() {
+        0 => target.set("V", text_string(value)),
+        1 => target.set("V", codes[0].clone()),
+        _ => target.set("V", codes),
+    }
+    target.remove(b"RV");
     target.remove(b"I");
+    if field.is_box() && !chosen.is_empty() {
+        target.set("I", chosen.iter().map(|&i| Object::from(i as i64)).collect::<Vec<_>>());
+    }
+    let shown = chosen.first().map_or(value, |&i| &field.options[i].text);
+    draw(edit, field, shown, &chosen)
+}
+
+/// Draws the value in every box of the field. False when the font cannot, and the viewer has to.
+fn draw(edit: &mut Editing, field: &Field, value: &str, chosen: &[usize]) -> Result<bool> {
     let mut drawn = true;
     for &widget in &field.boxes {
-        match appearance(edit.file.before(), widget, field, value) {
+        match appearance(edit.file.before(), widget, field, value, chosen) {
             Some(look) => {
                 let look = edit.file.add(look);
                 edit.file.edit(widget)?.set("AP", one("N", look));
@@ -400,9 +526,9 @@ fn win_ansi(c: char) -> Option<u8> {
     }
 }
 
-fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str) -> Option<Stream> {
+fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str, chosen: &[usize]) -> Option<Stream> {
     let d = doc.get_dictionary(widget).ok()?;
-    let rect: Vec<f64> = array(doc, d, b"Rect").iter().filter_map(|n| crate::object::get(doc, n).as_float_f64().ok()).collect();
+    let rect: Vec<f64> = array(doc, d, b"Rect").iter().filter_map(|n| get(doc, n).as_float_f64().ok()).collect();
     let [x1, y1, x2, y2] = rect[..] else { return None };
     let (mut w, mut h) = ((x2 - x1).abs(), (y2 - y1).abs());
     let style = sub(doc, d, b"MK");
@@ -424,12 +550,18 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str) -> O
     if detail.is_some_and(|f| is_name(doc, f, b"Subtype", b"Type0")) {
         return None;
     }
-    let lines: Option<Vec<Vec<u8>>> = value.replace("\r\n", "\n").split(['\n', '\r']).map(|l| l.chars().map(win_ansi).collect()).collect();
+    // A list box shows all it offers, from the line it was at, or from the one chosen if that would stay out.
+    let all: String = if field.is_box() {
+        field.options.iter().map(|o| format!("{}\n", o.text.replace(['\r', '\n'], " "))).collect()
+    } else {
+        value.replace("\r\n", "\n")
+    };
+    let lines: Option<Vec<Vec<u8>>> = all.split(['\n', '\r']).map(|l| l.chars().map(win_ansi).collect()).collect();
     let lines = lines?;
     let first = detail.map_or(0, |f| key(doc, f, b"FirstChar").as_i64().unwrap_or(0));
     let widths = detail.map_or(&[][..], |f| array(doc, f, b"Widths"));
     let advance = |c: u8| {
-        let own = widths.get((c as i64 - first).max(0) as usize).and_then(|w| crate::object::get(doc, w).as_float_f64().ok());
+        let own = widths.get((c as i64 - first).max(0) as usize).and_then(|w| get(doc, w).as_float_f64().ok());
         own.unwrap_or_else(|| HELVETICA.get((c as usize).wrapping_sub(32)).copied().unwrap_or(556) as f64) / 1000.0
     };
     let measure = |line: &[u8]| line.iter().map(|&c| advance(c)).sum::<f64>();
@@ -453,7 +585,9 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str) -> O
         }
         out
     };
-    let (size, lines) = if multiline {
+    let (size, lines) = if field.is_box() {
+        (if wanted > 0.0 { wanted } else { 12.0 }, lines)
+    } else if multiline {
         let mut size = if wanted > 0.0 { wanted } else { 12.0 };
         while wanted <= 0.0 && size > 4.0 && wrap(size).len() as f64 * size * 1.15 > h - 4.0 {
             size -= 0.5;
@@ -486,7 +620,19 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str) -> O
     if let Some(c) = colors(b"BC") {
         out += &format!("{} 0.5 0.5 {:.2} {:.2} re S\n", paint(&c, ["G", "RG", "K"]), w - 1.0, h - 1.0);
     }
-    out += &format!("Q\n/Tx BMC\nq\n1 1 {:.2} {:.2} re W n\nBT\n{color}/{name} {size:.2} Tf\n", (w - 2.0).max(0.0), (h - 2.0).max(0.0));
+    out += &format!("Q\n/Tx BMC\nq\n1 1 {:.2} {:.2} re W n\n", (w - 2.0).max(0.0), (h - 2.0).max(0.0));
+    let step = size * 1.15;
+    let fit = ((h - 2.0) / step).floor().max(1.0) as usize;
+    let top = match chosen.first() {
+        Some(&first) if first < field.top || first >= field.top + fit => first.min(lines.len().saturating_sub(fit)),
+        _ => field.top,
+    };
+    if field.is_box() {
+        for row in chosen.iter().filter(|&&i| i >= top && i - top <= fit).map(|i| i - top) {
+            out += &format!("0.6 0.757 0.855 rg 1 {:.2} {:.2} {step:.2} re f\n", h - 1.0 - step * (row + 1) as f64, w - 2.0);
+        }
+    }
+    out += &format!("BT\n{color}/{name} {size:.2} Tf\n");
     let mut content = out.into_bytes();
     let mut show = |x: f64, y: f64, line: &[u8]| {
         content.extend(format!("1 0 0 1 {x:.2} {y:.2} Tm (").bytes());
@@ -504,7 +650,11 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str) -> O
         _ => 2.0,
     };
     let middle = (h - size * 0.72) / 2.0;
-    if comb {
+    if field.is_box() {
+        for (row, line) in lines.iter().skip(top).take(fit + 1).enumerate() {
+            show(start(line), h - 1.0 - step * row as f64 - size * 0.9, line);
+        }
+    } else if comb {
         let cell = w / field.limit.unwrap_or(1) as f64;
         for (i, &c) in lines[0].iter().enumerate() {
             show(cell * i as f64 + (cell - advance(c) * size) / 2.0, middle, &[c]);
