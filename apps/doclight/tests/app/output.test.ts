@@ -144,6 +144,59 @@ describe("whatever fails", () => {
     expect(await isAlive(page)).toBe(true);
   });
 
+  it("says which other document is being prepared, only until it ends", async ({ expect }) => {
+    const { page, app } = await openApp(session, [REPORT, "12-tables-basic-en.docx"]);
+    await page.clock.install();
+    await page.locator(".tab").first().click();
+    await app.answer("a.pdf");
+    await page.evaluate(() => window.doclight!.silence("exportPdf"));
+    await app.command("Exportar a PDF");
+    await expect.poll(async () => calls(await app.log(), "exportPdf")).toBe(1);
+    await page.locator(".tab").last().click();
+    await app.command("Exportar a PDF");
+    await notice(page, "Se están preparando las páginas de 52-long-report-es").waitFor();
+    expect(calls(await app.log(), "exportPdf")).toBe(1);
+    await page.clock.runFor(291_000);
+    await expect.poll(() => notice(page, "Se están preparando").count()).toBe(0);
+    // And now it can.
+    await app.answer("b.pdf");
+    await app.command("Exportar a PDF");
+    await expect.poll(async () => calls(await app.log(), "exportPdf")).toBe(2);
+  });
+
+  it("says that the document was closed before its pages were ready", async ({ expect }) => {
+    const { page, app, errors } = await openApp(session, [REPORT, "12-tables-basic-en.docx"]);
+    await page.evaluate(() => {
+      const late = new Promise<string>((resolve) => Object.assign(window, { choose: resolve }));
+      window.doclight!.dialogs.push(late as never);
+    });
+    await app.command("Exportar a PDF");
+    await expect.poll(async () => calls(await app.log(), "pickSave")).toBe(1);
+    await page.keyboard.press("Control+w");
+    await expect.poll(() => page.locator(".tab").count()).toBe(1);
+    await page.evaluate(() => (window as unknown as { choose(path: string): void }).choose("a.pdf"));
+    await notice(page, "No se ha creado el PDF. 12-tables-basic-en se ha cerrado antes.").waitFor();
+    expect(calls(await app.log(), "exportPdf")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("finishes the PDF of a document that is closed meanwhile, and still says what is missing in it", async ({ expect }) => {
+    const { page, app, errors } = await openApp(session, [], { path: "" });
+    const waiting: (() => void)[] = [];
+    await page.route("**/media/52-long-report-es/**", (route) => void waiting.push(() => void route.fulfill({ contentType: "image/png", body: "no" })));
+    await page.goto(`${session.url}?open=12-tables-basic-en.docx&open=${REPORT}`);
+    await app.text().waitFor();
+    await app.answer("a.pdf");
+    await app.command("Exportar a PDF");
+    await expect.poll(() => page.locator("html.dl-printing").count()).toBe(1);
+    await page.keyboard.press("Control+w");
+    await expect.poll(() => page.locator(".tab").count()).toBe(1);
+    for (const answer of waiting) answer();
+    await notice(page, "Se ha creado a.pdf").waitFor();
+    await notice(page, "no se han podido leer").waitFor();
+    expect(errors).toEqual([]);
+  });
+
   it("does not wait for ever for the fonts", async ({ expect }) => {
     const { page, app } = await openApp(session, [], { path: `?open=${REPORT}&silent=findFonts` });
     await page.clock.install();

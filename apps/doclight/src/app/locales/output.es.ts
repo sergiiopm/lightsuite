@@ -6,6 +6,8 @@ export const es = {
   printFont: "Se imprime con una fuente parecida. Las líneas y las páginas pueden no coincidir con las de Word.",
   goPrint: "Imprimir igualmente",
   working: "Preparando las páginas de {name}…",
+  busy: "Se están preparando las páginas de {name}. Espera a que terminen e inténtalo de nuevo.",
+  closed: "{name} se ha cerrado antes.",
   pictures: "Una imagen no se ha podido leer y falta en las páginas.|{count} imágenes no se han podido leer y faltan en las páginas.",
   tooLong: "Tarda demasiado. Inténtalo de nuevo.",
   chart: "{count} gráfico|{count} gráficos",

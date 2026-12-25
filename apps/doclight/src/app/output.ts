@@ -51,26 +51,34 @@ const PDF_LIMIT = 290_000;
 /** From here the person is told that something is being done. */
 const SLOW = 1000;
 const TAG = "output";
-let busy = false;
+let busy: OpenDocument | null = null;
+
+/** Its pages are gone, but the person may still wait for them. */
+class Closed extends Error {}
+const working = (target: OpenDocument) =>
+  notify({ document: target.key, tag: TAG, lasting: true, text: t("output.working", { name: target.view.title }) });
 
 /** One at a time: two copies of the pages would go in the same PDF. */
 async function output(target: OpenDocument, use: Use, work: () => Promise<void>): Promise<void> {
-  const working = () => notify({ document: target.key, tag: TAG, lasting: true, text: t("output.working", { name: target.view.title }) });
-  if (busy) return void working();
-  busy = true;
+  if (busy === target) return void working(target);
+  if (busy) return void notify({ document: target.key, tag: TAG, lasting: true, text: t("output.busy", { name: busy.view.title }) });
+  busy = target;
   try {
     await work();
   } catch (error) {
-    const reason = error instanceof TooLong ? t("output.tooLong") : describeError(error);
+    const reason = error instanceof TooLong ? t("output.tooLong") : error instanceof Closed ? t("output.closed", { name: target.view.title }) : describeError(error);
     notify({ tone: "error", text: t(use === "pdf" ? "files.pdfFailed" : "files.printFailed", { reason }) });
   } finally {
-    busy = false;
-    dismissTag(TAG, target.key);
+    busy = null;
+    dismissTag(TAG);
   }
 }
 
 async function withPages(target: OpenDocument, work: () => Promise<void>): Promise<void> {
-  const slow = setTimeout(() => notify({ document: target.key, tag: TAG, lasting: true, text: t("output.working", { name: target.view.title }) }), SLOW);
+  if (target.editor.isDestroyed) throw new Closed();
+  // Those that no browser reads were in the question.
+  const known = undrawnIn(target.editor.state.doc.toJSON(), getParts(target.editor.state)).get("oldImage") ?? 0;
+  const slow = setTimeout(() => working(target), SLOW);
   const layout = getLayout(target.editor.view);
   const { mode } = target.layout;
   try {
@@ -78,9 +86,7 @@ async function withPages(target: OpenDocument, work: () => Promise<void>): Promi
     if (mode === "web") layout?.setMode("pages");
     layout?.flush();
     const lost = await printPages(target.editor.view, work);
-    // Those that no browser reads were in the question.
-    const known = undrawnIn(target.editor.state.doc.toJSON(), getParts(target.editor.state)).get("oldImage") ?? 0;
-    if (lost > known) notify({ tone: "error", document: target.key, text: t("output.pictures", { count: lost - known }) });
+    if (lost > known) notify({ tone: "error", document: target.editor.isDestroyed ? undefined : target.key, text: t("output.pictures", { count: lost - known }) });
   } finally {
     clearTimeout(slow);
     if (mode === "web" && !target.editor.isDestroyed) layout?.setMode("web");

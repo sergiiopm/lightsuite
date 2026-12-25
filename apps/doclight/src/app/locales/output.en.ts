@@ -8,6 +8,8 @@ export const en: typeof es = {
   printFont: "A similar font is printed. Its lines and pages may not match those of Word.",
   goPrint: "Print anyway",
   working: "Preparing the pages of {name}…",
+  busy: "The pages of {name} are being prepared. Wait for them and try again.",
+  closed: "{name} was closed first.",
   pictures: "One image couldn't be read and is missing from the pages.|{count} images couldn't be read and are missing from the pages.",
   tooLong: "It is taking too long. Try again.",
   chart: "{count} chart|{count} charts",
