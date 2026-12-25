@@ -39,14 +39,14 @@ mod text;
 
 pub use arrange::{End, Kind, ShapeView, Shift, Stack, To};
 pub use deck::Deck;
-pub use fonts::{office_faces, office_font};
+pub use fonts::{local_faces, office_faces, office_font};
 pub use error::{Error, Result};
 pub use compose::{LayoutView, Look, Theme, LOOKS};
 pub use media::{Media, Picture};
 pub use lines::{Line as ScriptLine, Reading, Thing};
 pub use motion::{Passing, Transition};
 pub use para::{List, Run};
-pub use render::{Rendered, FACES, STYLE};
+pub use render::{Rendered, STYLE};
 pub use session::{Changed, Edit, Fitted, Session, SlideView, Written};
 pub use script::{Line, Script, Verdict};
 pub use shapes::{Place, Shape, ShapeKey};

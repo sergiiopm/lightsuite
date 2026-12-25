@@ -40,6 +40,8 @@ struct Run {
     caps: Option<String>,
     baseline: f64,
     spacing: f64,
+    /// From which size its letters come closer when their shapes allow it. Zero is never.
+    kern: Option<f64>,
     color: Option<Color>,
     highlight: Option<Color>,
     font: Rc<Family>,
@@ -50,6 +52,8 @@ struct Run {
 struct Family {
     /// As the page writes it.
     css: String,
+    /// The one that is drawn.
+    name: String,
     metrics: Metrics,
 }
 
@@ -123,8 +127,9 @@ impl Deck {
         let (section, media) = self.draw(index, None)?;
         let lower = section.to_lowercase();
         let used = |rule: &str| rule.split('\'').nth(1).is_some_and(|name| lower.contains(&format!("'{name}'")));
-        let office: String = fonts::office_faces(|_, file| address(file)).split_inclusive('}').filter(|rule| used(rule)).collect();
-        let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{FACES}{office}body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
+        let faces = fonts::local_faces() + &fonts::office_faces(|_, file| address(file));
+        let faces: String = faces.split_inclusive('}').filter(|rule| used(rule)).collect();
+        let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{faces}body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
         let media = media.into_iter().filter_map(|(part, name)| Some((name, crate::metafile::drawable(self.bytes(&part).ok()??, String::new()).0))).collect();
         Ok(Rendered { html, media })
     }
@@ -199,9 +204,6 @@ impl Deck {
         Ok((section, ctx.out.into_inner().media))
     }
 }
-
-/// The family alone gives Chromium a heavier member of Franklin Gothic. Faces have to be declared in the page.
-pub const FACES: &str = "@font-face{font-family:'Franklin Gothic Medium';src:local('Franklin Gothic Medium')}@font-face{font-family:'Segoe UI Black';src:local('Segoe UI Black')}";
 
 /// How a slide is drawn. The page uses the same file, so what is measured there is what is drawn here.
 pub const STYLE: &str = include_str!("../assets/slide.css");
@@ -699,7 +701,7 @@ impl<'a> Ctx<'a> {
             Some(other) => format!("'{other}','Arial'"),
             None => format!("'{clean}'"),
         };
-        let family = Rc::new(Family { css, metrics: fonts::metrics(other.unwrap_or(&name)) });
+        let family = Rc::new(Family { css, name: other.unwrap_or(&name).into(), metrics: fonts::metrics(other.unwrap_or(&name)) });
         self.families.borrow_mut().insert(name, family.clone());
         family
     }
@@ -725,6 +727,9 @@ impl<'a> Ctx<'a> {
         }
         if let Some(v) = num(s, r, "spc") {
             run.spacing = v / 100.0;
+        }
+        if let Some(v) = num(s, r, "kern") {
+            run.kern = Some(v / 100.0);
         }
         match self.fill(s, r, None, &None) {
             Some(Fill::Solid(c)) => (run.color, run.shade) = (Some(c), None),
@@ -804,6 +809,7 @@ impl<'a> Ctx<'a> {
             caps: None,
             baseline: 0.0,
             spacing: 0.0,
+            kern: None,
             color: None,
             highlight: None,
             font: self.family("+mn-lt"),
@@ -931,6 +937,8 @@ impl<'a> Ctx<'a> {
                 self.para_props(s, ppr, &mut para);
             }
             let mut pieces: Vec<Piece> = Vec::new();
+            // Of the text of a link, for the bullet before it.
+            let mut beside: Option<Color> = None;
             // Without text at the end, the line after the last break is as tall as what would be written there.
             let end = || {
                 let mut run = para.run.clone();
@@ -951,6 +959,7 @@ impl<'a> Ctx<'a> {
                     continue;
                 }
                 let mut run = para.run.clone();
+                let mut plain = None;
                 let mut link = String::new();
                 if let Some(rpr) = child(d, r, "rPr") {
                     self.run_props(s, rpr, &mut run);
@@ -959,6 +968,7 @@ impl<'a> Ctx<'a> {
                         run.underline = path(d, rpr, &["uFill", "noFill"]).is_none();
                         // Some keep the color of the text.
                         let own = d.descendants(click).any(|e| d.is_element(e) && d.local(e) == "hlinkClr" && d.plain(e, "val").as_deref() == Some("tx"));
+                        plain = Some(run.color);
                         if !own {
                             run.color = self.palette.style_link().or(run.color);
                         }
@@ -970,6 +980,9 @@ impl<'a> Ctx<'a> {
                     if let Some(before) = pieces.last().filter(|p| !p.text.ends_with('\n')) {
                         run = before.run.clone();
                     }
+                }
+                if pieces.is_empty() {
+                    beside = plain.flatten();
                 }
                 pieces.push(Piece { run, text, link });
             }
@@ -1003,7 +1016,7 @@ impl<'a> Ctx<'a> {
             if let Some(mark) = mark.filter(|_| !empty) {
                 let mut run = first.clone();
                 run.size *= para.bullet_size;
-                run.color = para.bullet_color.or(run.color);
+                run.color = para.bullet_color.or(beside).or(run.color);
                 run.underline = false;
                 run.font = para.bullet_font.clone().filter(|_| matches!(para.bullet, Bullet::Char(_))).unwrap_or(run.font);
                 run.shade = None;
@@ -1212,7 +1225,7 @@ fn lay_out(pieces: &[Piece], para: &Para, bullet: bool) -> String {
     // Where the box began, and about where its text ends.
     let (mut from, mut at) = (begin, begin);
     for (i, p) in pieces.iter().enumerate() {
-        let wide = |text: &str| fonts::width(text, p.run.font.metrics) * p.run.size * 12_700.0 + p.run.spacing * 12_700.0 * text.chars().count() as f64;
+        let wide = |text: &str| if text.is_empty() { 0.0 } else { fonts::width(text, &p.run.font.name, p.run.bold, p.run.italic) } * p.run.size * 12_700.0 + p.run.spacing * 12_700.0 * text.chars().count() as f64;
         let mut parts = p.text.split_inclusive(['\t', '\n']).peekable();
         while let Some(part) = parts.next() {
             at += wide(part.trim_end_matches(['\t', '\n']));
@@ -1267,6 +1280,9 @@ fn run_css(r: &Run) -> String {
     }
     if r.spacing != 0.0 {
         css.push_str(&format!("letter-spacing:{:.2}px;", r.spacing * 4.0 / 3.0));
+    }
+    if r.kern.is_some_and(|from| from == 0.0 || from > r.size) {
+        css.push_str("font-kerning:none;");
     }
     if let Some(shade) = &r.shade {
         css.push_str(&format!("background:{shade};background-clip:text;color:transparent;"));

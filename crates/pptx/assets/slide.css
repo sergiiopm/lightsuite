@@ -11,7 +11,7 @@ section div.s, section svg { position: absolute; overflow: visible; }
   --n: calc(var(--l) - var(--r)); top: calc((max(var(--b) + min(var(--n) - 1, 0) * 1.2, var(--n) * .9) - var(--n) * .6 - var(--a)) * 1em * var(--f, 1)); }
 .p, .p span { font-size: calc(round(var(--z) * var(--k), var(--q)) * 1.33333px); }
 .p span, .p.e { line-height: calc((var(--l) - var(--r)) * 1.2); }
-.p.x { top: calc((var(--l) / var(--z) / var(--k) / 4 - var(--a) * var(--f, 1)) * 1em); }
+.p.x { --n: calc(var(--l) / var(--z) / var(--k) / var(--f, 1) / 1.2); }
 .p.x span, .p.x.e { line-height: calc(var(--l) * 1.33333px); }
 .p .b { display: inline-block; line-height: 0 !important; white-space: pre; text-indent: 0; user-select: none; }
 .p .w { display: inline-block; text-indent: 0; tab-size: 0; }

@@ -58,8 +58,13 @@ pub fn metrics(name: &str) -> Metrics {
     fonts.installed.get(&name).copied().or_else(office).unwrap_or(USUAL)
 }
 
-/// Around how wide a text is, in parts of the size of its letters. The page knows better, but this says which tab stop comes next.
-pub fn width(text: &str, metrics: Metrics) -> f64 {
+/// How wide a text is, in parts of the size of its letters. The page knows better, but this says which tab stop comes next.
+pub fn width(text: &str, name: &str, bold: bool, italic: bool) -> f64 {
+    let office = here().office.get(&name.to_lowercase()).and_then(|f| f.iter().find(|f| (f.bold, f.italic) == (bold, italic)).or(f.first()));
+    system::width(text, name, bold, italic, office.map(|f| f.path.as_path())).unwrap_or_else(|| about(text, metrics(name)))
+}
+
+fn about(text: &str, metrics: Metrics) -> f64 {
     // Thousandths of Arial, from the space to the tilde.
     const ARIAL: [u16; 95] = [
         278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
@@ -68,6 +73,35 @@ pub fn width(text: &str, metrics: Metrics) -> f64 {
     ];
     let of = |c: char| (c as usize).checked_sub(32).and_then(|i| ARIAL.get(i)).map_or(0.556, |w| f64::from(*w) / 1000.0);
     text.chars().map(of).sum::<f64>() * metrics.average / USUAL.average
+}
+
+/// `@font-face` rules for the families of Windows whose name says a weight or a width. Chromium takes them for the
+/// family without it, and draws another weight or no such font at all.
+pub fn local_faces() -> String {
+    const PARTS: [&str; 14] = ["light", "semilight", "semibold", "bold", "demi", "medium", "black", "heavy", "thin", "extrabold", "ultra", "condensed", "cond", "book"];
+    let named = |name: &&String| !name.starts_with('@') && name.contains(' ') && name.split(' ').next_back().is_some_and(|w| PARTS.contains(&w));
+    let mut names: Vec<&String> = here().installed.keys().filter(named).collect();
+    names.sort();
+    let mut out = String::new();
+    for name in names {
+        let faces = system::faces(name);
+        let two = |italic: bool| faces.iter().filter(|f| f.2 == italic).count() > 1;
+        for (full, bold, italic) in &faces {
+            // The only weight there is serves for all.
+            let weight = match (two(*italic), bold) {
+                (false, _) => "1 1000",
+                (true, false) => "400",
+                (true, true) => "700",
+            };
+            let style = if *italic { "italic" } else { "normal" };
+            out.push_str(&format!("@font-face{{font-family:'{}';src:local('{}');font-weight:{weight};font-style:{style}}}", clean(name), clean(full)));
+        }
+    }
+    out
+}
+
+fn clean(name: &str) -> String {
+    name.replace(['\'', '"', '<', '\\'], "")
 }
 
 pub fn is_here(name: &str) -> bool {
@@ -92,7 +126,7 @@ pub fn office_faces(address: impl Fn(&str, &Path) -> String) -> String {
     let rule = |name: &str, f: &Face| {
         format!(
             "@font-face{{font-family:'{}';src:url(\"{}\");font-weight:{};font-style:{}}}",
-            name.replace(['\'', '"', '<', '\\'], ""),
+            clean(name),
             address(&f.id, &f.path),
             if f.bold { 700 } else { 400 },
             if f.italic { "italic" } else { "normal" }
@@ -266,6 +300,11 @@ mod system {
     type Each = unsafe extern "system" fn(*const LogFont, *const [i32; 7], u32, isize) -> i32;
     #[link(name = "gdi32")]
     extern "system" {
+        fn CreateFontIndirectW(font: *const LogFont) -> *mut c_void;
+        fn SelectObject(dc: *mut c_void, object: *mut c_void) -> *mut c_void;
+        fn DeleteObject(object: *mut c_void) -> i32;
+        fn GetTextExtentPoint32W(dc: *mut c_void, text: *const u16, length: i32, size: *mut [i32; 2]) -> i32;
+        fn AddFontResourceExW(file: *const u16, how: u32, reserved: *mut c_void) -> i32;
         fn EnumFontFamiliesExW(dc: *mut c_void, wanted: *const LogFont, each: Each, given: isize, flags: u32) -> i32;
     }
     #[link(name = "user32")]
@@ -298,6 +337,70 @@ mod system {
         all
     }
 
+    fn named(name: &str) -> LogFont {
+        let mut font = LogFont { numbers: [0; 5], italic: 0, underline: 0, strike: 0, charset: 1, rest: [0; 4], name: [0; 32] };
+        // Windows cuts longer names, and always leaves a zero at the end.
+        font.name.iter_mut().zip(name.encode_utf16().take(31)).for_each(|(to, from)| *to = from);
+        font
+    }
+
+    /// Full name, whether it is bold and whether it is italic, of each face of a family.
+    pub fn faces(name: &str) -> Vec<(String, bool, bool)> {
+        unsafe extern "system" fn each(font: *const LogFont, _: *const [i32; 7], _: u32, given: isize) -> i32 {
+            // SAFETY: with these calls Windows gives a whole ENUMLOGFONTEXW, where the full name comes after the font.
+            let (font, full, all) = unsafe { (&*font, &*font.add(1).cast::<[u16; 64]>(), &mut *(given as *mut Vec<(String, bool, bool)>)) };
+            let end = full.iter().position(|&c| c == 0).unwrap_or(full.len());
+            let face = (String::from_utf16_lossy(&full[..end]), font.numbers[4] >= 600, font.italic != 0);
+            if !all.iter().any(|f| (f.1, f.2) == (face.1, face.2)) {
+                all.push(face);
+            }
+            1
+        }
+        let mut all = Vec::new();
+        // SAFETY: as in `families`.
+        unsafe {
+            let dc = GetDC(std::ptr::null_mut());
+            EnumFontFamiliesExW(dc, &named(name), each, &raw mut all as isize, 0);
+            ReleaseDC(std::ptr::null_mut(), dc);
+        }
+        all
+    }
+
+    /// `file`: where the font is, when Windows does not have it.
+    pub fn width(text: &str, name: &str, bold: bool, italic: bool, file: Option<&std::path::Path>) -> Option<f64> {
+        use std::os::windows::ffi::OsStrExt;
+        const EM: i32 = 1000;
+        if let Some(file) = file {
+            const ONLY_HERE: u32 = 0x10;
+            static KNOWN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+            let mut known = KNOWN.lock().ok()?;
+            if !known.iter().any(|f| f == file) {
+                let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+                // SAFETY: the path ends in a zero. The font is for this process, and goes with it.
+                unsafe { AddFontResourceExW(path.as_ptr(), ONLY_HERE, std::ptr::null_mut()) };
+                known.push(file.to_path_buf());
+            }
+        }
+        let mut font = named(name);
+        font.numbers[0] = -EM;
+        font.numbers[4] = if bold { 700 } else { 400 };
+        font.italic = u8::from(italic);
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let mut size = [0, 0];
+        // SAFETY: what is made here is given back here.
+        let done = unsafe {
+            let dc = GetDC(std::ptr::null_mut());
+            let made = CreateFontIndirectW(&font);
+            let before = SelectObject(dc, made);
+            let done = GetTextExtentPoint32W(dc, text.as_ptr(), i32::try_from(text.len()).ok()?, &mut size);
+            SelectObject(dc, before);
+            DeleteObject(made);
+            ReleaseDC(std::ptr::null_mut(), dc);
+            done
+        };
+        (done != 0).then(|| f64::from(size[0]) / f64::from(EM))
+    }
+
     /// Those it downloads, and those it brings but does not install.
     pub fn office_folders() -> Vec<PathBuf> {
         let from = |name: &str, rest: &str| Some(PathBuf::from(std::env::var_os(name)?).join(rest));
@@ -316,6 +419,12 @@ mod system {
 mod system {
     pub fn families() -> std::collections::HashMap<String, super::Metrics> {
         Default::default()
+    }
+    pub fn faces(_: &str) -> Vec<(String, bool, bool)> {
+        Vec::new()
+    }
+    pub fn width(_: &str, _: &str, _: bool, _: bool, _: Option<&std::path::Path>) -> Option<f64> {
+        None
     }
     pub fn office_folders() -> Vec<std::path::PathBuf> {
         Vec::new()
@@ -406,5 +515,8 @@ mod tests {
         assert_eq!(stand_in("No Such Font", false), Some("Calibri"));
         let arial = metrics("Arial");
         assert!((arial.ascent - USUAL.ascent).abs() < 0.01 && (arial.descent - USUAL.descent).abs() < 0.01 && (arial.average - USUAL.average).abs() < 0.01, "{arial:?}");
+        let text = "Ten letters";
+        assert!((width(text, "Arial", false, false) - about(text, USUAL)).abs() < 0.02);
+        assert!(local_faces().contains("font-family:'segoe ui semibold';src:local('Segoe UI Semibold')"));
     }
 }
