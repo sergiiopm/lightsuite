@@ -75,7 +75,7 @@ function fill(dom: HTMLElement, { html, css, width, height }: Drawing, source: D
   const bare = isBare(source);
   const root = dom.shadowRoot ?? dom.attachShadow({ mode: "open", clonable: true });
   const style = dom.ownerDocument.createElement("style");
-  style.textContent = `:host{color:${bare ? "light-dark(#000,#eee)" : "#000"}}.dl-in{all:initial;${bare ? "color-scheme:inherit;" : ""}position:absolute;left:0;top:0;display:block;transform-origin:0 0;pointer-events:none;user-select:none}${css ?? ""}`;
+  style.textContent = `:host{color:${bare ? "light-dark(#000,#eee)" : "#000"}}.dl-in{all:initial;visibility:inherit;${bare ? "color-scheme:inherit;" : ""}position:absolute;left:0;top:0;display:block;transform-origin:0 0;pointer-events:none;user-select:none}${css ?? ""}`;
   const box = dom.ownerDocument.createElement("div");
   box.className = "dl-in";
   box.innerHTML = bare ? adapted(html, /<v:textpath\b/.test(source.xml)) : html;

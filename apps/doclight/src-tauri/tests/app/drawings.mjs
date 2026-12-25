@@ -4,7 +4,7 @@
  *   node src-tauri/tests/app/drawings.mjs --debug   from apps/doclight, with `npx tauri build --debug --no-bundle`
  */
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { check, open, readDocx, zip } from "./document.mjs";
 import { corpus, until } from "./harness.mjs";
@@ -44,6 +44,14 @@ await charts("treinta", 30);
 await charts("uno", 1);
 
 await check("drawings", {
+  async "a watermark is painted once, although the page has the header twice"() {
+    await writeFile(t.at.file("borrador.docx"), await readFile(path.join(corpus, "41-dropcap-frames-es.docx")));
+    await openFile("borrador");
+    await until(async () => await count(".dl-drawn", ".scroll:not(.is-hidden)") === 2, "the watermark is not drawn");
+    const seen = await page.evaluate(() => [...document.querySelectorAll(".scroll:not(.is-hidden) .dl-drawn")]
+      .map((host) => getComputedStyle(host.shadowRoot.querySelector(".dl-in")).visibility));
+    assert.deepEqual(seen.sort(), ["hidden", "visible"]);
+  },
   async "thirty charts come in a moment, and writing takes the same"() {
     await openFile("uno");
     await until(async () => await count(".dl-drawn") === 1, "the chart is not drawn");
