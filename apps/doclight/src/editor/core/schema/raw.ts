@@ -18,12 +18,14 @@ export interface RawAttrs { xml: string; label: string; text: string }
 
 /** Charts, diagrams, embedded objects and symbols. Objects keep their size and say what they are. */
 export function rawInlineDom({ xml, label, text }: RawAttrs): DOMOutputSpec {
-  const code = attribute(xml, "sym", "char");
+  // The text of a group is inside it, and not in the line.
+  const isSized = /<wp:extent\b/.test(xml);
+  const code = isSized ? null : attribute(xml, "sym", "char");
   if (code && /^[0-9a-f]{1,6}$/i.test(code)) {
     const font = attribute(xml, "sym", "font");
     return ["span", { class: "dl-symbol", ...(font && { style: `font-family:${cssName(font)}` }) }, String.fromCodePoint(Math.min(parseInt(code, 16), 0x10ffff))];
   }
-  if (text) return ["span", { class: "dl-raw-inline", title: label }, text];
+  if (text && !isSized) return ["span", { class: "dl-raw-inline", title: label }, text];
   const width = Number(attribute(xml, "extent", "cx"));
   const height = Number(attribute(xml, "extent", "cy"));
   const shape = attribute(xml, "shape", "style") ?? "";

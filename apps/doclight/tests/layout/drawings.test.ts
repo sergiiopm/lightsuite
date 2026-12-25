@@ -45,6 +45,7 @@ describe("drawings of kept objects", () => {
     ["in the line", "content.doc(content.p([content.text('a'), objects[0], content.text('b')]))", INLINE],
     ["floating, with text around", "content.doc(content.p([objects[0], content.text('word '.repeat(200))]), ...content.lines(3))", FLOATING],
     ["alone in its paragraph", "content.doc(content.p([objects[0]]), ...content.lines(3))", INLINE],
+    ["with text of its own", "(objects[0].attrs.text = 'inside', content.doc(content.p([content.text('a'), objects[0], content.text('b')])))", INLINE.replace("</wp:inline>", '<w:sym w:char="F0FC"/></wp:inline>')],
   ])("%s, in the size of the document, the same early or late", async (_name, make, xml) => {
     await open(make, [raw(xml)]);
     expect(await boxes(TEXT)).toEqual([DRAWN]);
