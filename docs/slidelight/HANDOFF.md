@@ -118,7 +118,12 @@ and any failure stays on screen with "Try again".
   only `presentation.xml`.
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
 
-@@NUMBERS@@
+Last run, 2026-12-25: 96 engine tests, 23 of the native side, 107 units and 142 in the real app, in 16 files. PowerPoint
+opened without repair all 119 decks that the engine tests left and could be opened; one more is damaged by its test on purpose.
+
+`speed.mjs`, release build, with other agents compiling: letter on the slide 26 ms (95 %: 45), and 32 ms (95 %: 52 to 61) in a
+deck of 400 slides, over the target of 50. The copy before area C gave the same on the same loaded PC, and both met it earlier
+that day with less load (10 to 14 ms). To be measured again on an idle one.
 
 ### Known limits
 
@@ -157,7 +162,8 @@ to `opened` and `learned` in that folder (`trouble.rs`).
 
     npm test                                                             # script editor and canvas arithmetic
     cargo test                                                           # src-tauri; with --release in crates/pptx
-    npm run test:app                                                     # real app, 40 s; what it needs is in tests/app/all.mjs
+    npm run test:app                                                     # real app, five windows at a time (JOBS), 80 s; what it needs is in tests/app/all.mjs
+    node tests/app/reading.test.mjs --shots <folder> --deck <file>       # the script beside another deck, in pictures
     node tests/app/show.test.mjs --shots <folder>                        # pictures of the window
     node tests/app/canvas.test.mjs --shots <folder>                      # the same of the canvas, with its decks
     node tests/app/speed.mjs                                             # against the targets

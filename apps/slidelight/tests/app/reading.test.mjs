@@ -116,6 +116,7 @@ export const failed = await run("reading", {
     await t.clean();
     const [old, now] = [new Map(await parts(path.join(decks, "08-structure.pptx"))), new Map(await parts(file))];
     assert.deepEqual([...now.keys()].filter((name) => now.get(name) !== old.get(name)), ["ppt/presentation.xml"]);
+    if (shots) await copyFile(file, path.join(shots, "leida.pptx"));
     await t.press("Control+z");
     await is(titles, before);
   },
