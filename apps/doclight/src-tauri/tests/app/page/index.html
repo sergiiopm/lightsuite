@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Native test</title>
+    <style>
+      body { margin: 0; font: 16px Calibri, sans-serif; }
+      header { height: 40px; display: flex; justify-content: flex-end; }
+      button { width: 46px; border: 0; }
+      .sheet { height: 300px; }
+      .wide { page: wide; }
+      @page { size: 210mm 297mm; margin: 0; }
+      @page wide { size: 297mm 210mm; margin: 0; }
+      @media print { header, input { display: none; } .sheet { height: auto; break-after: page; } }
+    </style>
+  </head>
+  <body>
+    <header data-tauri-drag-region><button>_</button><button id="max">[]</button><button>x</button></header>
+    <input type="file" multiple />
+    <div class="sheet"><h1>First chapter</h1><p>Text of the first page</p></div>
+    <div class="sheet wide"><h1>Wide chapter</h1></div>
+    <img id="image" alt="" />
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

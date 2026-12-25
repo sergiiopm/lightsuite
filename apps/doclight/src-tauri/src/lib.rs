@@ -4,7 +4,6 @@ mod commands;
 mod disk;
 mod documents;
 mod error;
-mod legacy;
 mod media;
 mod page;
 mod recent;
@@ -14,7 +13,7 @@ mod text;
 mod window;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use tauri::webview::PageLoadEvent;
@@ -24,8 +23,10 @@ use commands::{JumpList, Startup};
 use documents::{Format, Store};
 use recent::RecentFiles;
 
-/// Keeps the data of a test run apart from the user's.
+/// Runs apart from the user's Doclight, with its own data and its own single instance.
 const DATA_FOLDER: &str = "DOCLIGHT_DATA_DIR";
+/// WebView2 can take long after a cold boot, but sometimes it never answers.
+const WEBVIEW_PATIENCE: Duration = Duration::from_secs(30);
 const LOOK_FOR_CHANGES: Duration = Duration::from_secs(2);
 
 /// Documents named in a command line, with relative paths resolved from `folder`.
@@ -45,6 +46,18 @@ fn watch_files(app: tauri::AppHandle, store: Arc<Store>) {
     });
 }
 
+/// Ends the app with a message unless the webview is ready in time. Otherwise it would
+/// stay alive without a window, and every later launch would hand its files to it.
+fn expect_webview() -> mpsc::Sender<()> {
+    let (ready, wait) = mpsc::channel();
+    std::thread::spawn(move || {
+        if wait.recv_timeout(WEBVIEW_PATIENCE).is_err() {
+            system::stop_without_webview("");
+        }
+    });
+    ready
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let own = std::env::var_os(DATA_FOLDER).map(PathBuf::from);
     let data = own.clone().map_or_else(|| app.path().app_local_data_dir(), Ok)?;
@@ -61,6 +74,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Startup(Mutex::new(files_in(&arguments, &here))));
 
     let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
+    let ready = expect_webview();
     let window = WebviewWindowBuilder::from_config(app.handle(), config)?
         .data_directory(data)
         .on_page_load(|window, load| {
@@ -68,7 +82,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 window::reset(window.app_handle());
             }
         })
-        .build()?;
+        .build()
+        .unwrap_or_else(|error| system::stop_without_webview(&error.to_string()));
+    let _ = ready.send(());
     window::restore(&window);
     window::show_soon(&window);
     page::listen_to_drops(&window, drops)?;
@@ -77,6 +93,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    if std::env::var_os(DATA_FOLDER).is_some() {
+        context.config_mut().identifier.push_str(".test");
+    }
     tauri::Builder::default()
         // First, so that a second launch ends before doing anything else.
         .plugin(tauri_plugin_single_instance::init(|app, arguments, folder| {
@@ -87,7 +107,6 @@ pub fn run() {
             window::focus(app);
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, |context, request, responder| {
             let store = context.app_handle().state::<Arc<Store>>().inner().clone();
             tauri::async_runtime::spawn_blocking(move || responder.respond(media::respond(&store, &request)));
@@ -132,11 +151,8 @@ pub fn run() {
             commands::window_close_seen,
             commands::window_destroy,
             commands::window_maximize_button,
-            legacy::read_file_b64,
-            legacy::write_file_b64,
-            legacy::take_launch_paths,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Doclight");
 }
 

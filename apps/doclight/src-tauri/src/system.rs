@@ -4,10 +4,11 @@ use std::path::Path;
 
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::LPARAM;
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::Graphics::Gdi::{EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW};
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{SHAddToRecentDocs, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW, SHARD_PATHW};
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND, SW_SHOWNORMAL};
 
 use crate::error::{Code, Error, Result};
 
@@ -74,6 +75,21 @@ pub fn show_in_folder(path: &Path) -> Result<()> {
 pub fn add_to_jump_list(path: &Path) {
     let path = HSTRING::from(path);
     unsafe { SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(path.as_ptr().cast())) };
+}
+
+/// Without WebView2 there is no page to explain anything, so Windows does. Then ends.
+pub fn stop_without_webview(detail: &str) -> ! {
+    const SPANISH: u16 = 0x0a;
+    let text = if unsafe { GetUserDefaultUILanguage() } & 0x3ff == SPANISH {
+        "Doclight no puede abrir su ventana porque Microsoft Edge WebView2 no responde.\n\n\
+         Vuelve a intentarlo. Si sigue igual, repara WebView2 en Configuración, Aplicaciones."
+    } else {
+        "Doclight cannot open its window because Microsoft Edge WebView2 does not respond.\n\n\
+         Try again. If it keeps happening, repair WebView2 in Settings, Apps."
+    };
+    let text = HSTRING::from(format!("{text}\n\n{detail}").trim_end());
+    unsafe { MessageBoxW(None, &text, w!("Doclight"), MB_ICONERROR | MB_SETFOREGROUND) };
+    std::process::exit(1)
 }
 
 fn with_com<T>(run: impl FnOnce() -> T) -> T {
