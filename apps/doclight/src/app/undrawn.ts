@@ -1,5 +1,6 @@
 /** What a document has that its pages do not show: it is kept as the file has it, and a grey box or a gap goes in its place. */
 import type { DocumentParts } from "@/model/document";
+import type { Drawing, DrawingSource } from "@/editor/core";
 import { isWatermarkDrawn, marksOf } from "@/layout";
 
 export type Undrawn = "chart" | "smartArt" | "ole" | "group" | "wordArt" | "textBox" | "drawing" | "oldImage" | "pageBorder";
@@ -14,7 +15,8 @@ const OLD_IMAGE = /^image\/(?:x-)?(?:wmf|emf|tiff?)$/;
 
 interface AnyNode { type: string; attrs?: Record<string, unknown> | null; content?: AnyNode[] }
 
-export function undrawnIn(body: AnyNode, parts: DocumentParts): Map<Undrawn, number> {
+/** `drawingOf` gives the drawing of an object that is already on the page. Only what it lacks is named. */
+export function undrawnIn(body: AnyNode, parts: DocumentParts, drawingOf?: (source: DrawingSource) => Drawing | null | undefined): Map<Undrawn, number> {
   const found = new Map<Undrawn, number>();
   const add = (kind: Undrawn) => found.set(kind, (found.get(kind) ?? 0) + 1);
   const walk = (node: AnyNode, inStory: boolean): void => {
@@ -22,7 +24,8 @@ export function undrawnIn(body: AnyNode, parts: DocumentParts): Map<Undrawn, num
     if (node.type === "rawInline") {
       const xml = String(attrs.xml ?? "");
       const kind = KINDS[String(attrs.label)];
-      if (kind && !(inStory && isWatermarkDrawn(xml))) add(kind === "textBox" && /<v:textpath\b/.test(xml) ? "wordArt" : kind);
+      const drawing = kind && drawingOf?.({ xml, label: String(attrs.label), links: attrs.links });
+      if (kind && !(drawing && !drawing.lacks.length) && !(inStory && isWatermarkDrawn(xml))) add(kind === "textBox" && /<v:textpath\b/.test(xml) ? "wordArt" : kind);
     } else if (node.type === "image" && OLD_IMAGE.test(parts.media[String(attrs.mediaId)]?.mime ?? "")) add("oldImage");
     if (attrs.textDoc) walk(attrs.textDoc as AnyNode, inStory);
     node.content?.forEach((child) => walk(child, inStory));

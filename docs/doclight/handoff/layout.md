@@ -24,7 +24,17 @@ Findings 19 and 20 of `tools/word-qa/FINDINGS.md` are done too, with `src-tauri/
 
 ## Drawing what is still a grey box
 
-Not started. Rows 1 to 6 will use the drawing code of Slidelight (SVG from Rust: charts, preset shapes, gradients, arrowheads, old metafiles), once it is a crate
+The place is ready and nothing is drawn in it yet. `resolveDrawing`, an option of the editor, gets the XML, the label and the links of an
+object and gives `{ html, width, height, css, lacks }`, at once or later. `RawView` shows that in the place of the box: in the line, floating, in
+cells, text boxes, headers, notes, PDF and print, which waits for those on their way. Box and drawing take the same room, so nothing moves.
+What is missing to turn it on:
+
+- the function of `crates/docx` that gives the HTML, and its command in `src-tauri`,
+- a cache for each document by XML and links, and `resolveDrawing` in `src/app/session.ts` and `src/app/story.ts`,
+- `drawingOf`, the third parameter of `undrawnIn`, in both calls of `src/app/output.ts`,
+- the rules and the fonts of `crates/drawing`. `css` goes in the shadow tree of each object, but `@font-face` only works in the page.
+
+Rows 1 to 6 will use the drawing code of Slidelight (SVG from Rust: charts, preset shapes, gradients, arrowheads, old metafiles), once it is a crate
 shared by the apps, and not the code of Sheetlight that the table names. An object keeps its size and its place, so nothing changes in `around.ts`. Today `app/undrawn.ts` names these objects before a PDF or a print, and each one that gets drawn has to leave that list.
 Every one keeps its XML and is only looked at, never written, so none can damage a file. The order goes by how often they
 are seen in business documents. That is a judgment, not a count of real files.

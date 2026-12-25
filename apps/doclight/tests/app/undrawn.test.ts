@@ -27,3 +27,10 @@ it("counts what is in headers, footers and notes", () => {
 it("does not count a header that no page has", () => {
   expect(named(withStories(line(raw("chart")), line(raw("chart")), false))).toEqual({});
 });
+
+it("names only what a drawing lacks", () => {
+  const drawn = { html: "", width: 1, height: 1 };
+  const drawingOf = ({ xml }: { xml: string }) => (xml === "whole" ? { ...drawn, lacks: [] } : xml === "part" ? { ...drawn, lacks: ["radar"] } : null);
+  const body = line(raw("chart", "whole"), raw("chart", "part"), raw("smartArt", "whole"), raw("ole", "none"));
+  expect(Object.fromEntries(undrawnIn(body, createParts(), drawingOf))).toEqual({ chart: 1, ole: 1 });
+});

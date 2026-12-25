@@ -15,6 +15,8 @@ interface Harness {
   view: EditorView;
   /** URL of each media id. */
   media: Record<string, string>;
+  /** Draws the objects kept as XML. */
+  drawing: core.DrawingResolver | null;
   layout: LayoutEngine;
   infos: LayoutInfo[];
   edits: unknown[];
@@ -44,6 +46,7 @@ const page: Harness = {
   core,
   editor: null as unknown as Editor,
   media: {},
+  drawing: null,
   view: null as unknown as EditorView,
   layout: null as unknown as LayoutEngine,
   infos: [],
@@ -72,7 +75,7 @@ const page: Harness = {
       })],
     });
     const { extensions, ...rest } = core.createDoclightEditorOptions(json, {
-      parts, author: () => "Ana", resolveMedia: (id) => harness.media[id] ?? null,
+      parts, author: () => "Ana", resolveMedia: (id) => harness.media[id] ?? null, resolveDrawing: (source) => harness.drawing?.(source) ?? null,
     });
     harness.editor = new Editor({ element, ...rest, extensions: [...extensions, pages] });
     harness.view = harness.editor.view;

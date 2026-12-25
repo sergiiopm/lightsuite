@@ -1,6 +1,7 @@
 /** Layout as ProseMirror decorations. They are not part of the document, nor of undo, copy or selection. */
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Decoration, type DecorationSet } from "@tiptap/pm/view";
+import { isObjectBox, type RawAttrs } from "@/editor/core/schema/raw";
 import type { Box } from "./boxes";
 import { floatingOf } from "./floating";
 import { frameOf } from "./frames";
@@ -133,12 +134,13 @@ export function clipDecoration(box: Box, bands: [top: number, bottom: number][],
   into.push(node("gap", box, "dl-clip", `--dl-clip:polygon(${points.join(",")})`));
 }
 
-/** Inline images and nothing else. */
+/** Inline images, charts and the like, and nothing else. */
 export function isPicture(textblock: PmNode): boolean {
   let images = 0;
   for (let index = 0; index < textblock.childCount; index += 1) {
     const child = textblock.child(index);
-    if (child.type.name === "image" && !child.attrs.anchor) images += 1;
+    const isObject = child.type.name === "image" || (child.type.name === "rawInline" && isObjectBox(child.attrs as RawAttrs));
+    if (isObject && !floatingOf(child)) images += 1;
     else if (!child.type.name.startsWith("bookmark")) return false;
   }
   return images > 0;
