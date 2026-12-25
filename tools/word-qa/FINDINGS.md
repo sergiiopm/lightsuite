@@ -32,8 +32,9 @@ language of notes while it saves, which moves a file or two from run to run (23)
 - **9, what is left. A section break drops the tracked deletion of a paragraph mark.** File 31,
   `section-break`. The `w:rPr` of the mark is lost from its `w:pPr`. Enter is right.
   Owner **editor** (`split`).
-- **9 too. Giving a paragraph a new style drops its pending format change.** File 33,
-  `style-new`. Word shows 7 changes before and 6 after. Owner **editor**.
+
+Not a loss: a new style on a paragraph with a pending format change, 33. The file keeps every
+change, but Word shows one fewer.
 
 ## Closed
 
