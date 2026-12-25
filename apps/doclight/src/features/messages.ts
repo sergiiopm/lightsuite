@@ -8,6 +8,10 @@ const es = {
   "review.next": "Siguiente comentario o cambio", "review.previous": "Comentario o cambio anterior", "review.suggest": "Sugerir cambios",
   "review.accept": "Aceptar cambio", "review.reject": "Rechazar cambio", "review.acceptAll": "Aceptar todos los cambios",
   "review.rejectAll": "Rechazar todos los cambios",
+  "insert.link": "Enlace", "insert.unlink": "Quitar enlace", "insert.toc": "Tabla de contenido", "insert.caption": "Título de figura o tabla", "insert.bookmark": "Marcador",
+  "insert.crossReference": "Referencia cruzada", "insert.symbol": "Símbolo", "insert.date": "Fecha y hora", "insert.nonBreakingHyphen": "Guion de no separación",
+  "insert.softHyphen": "Guion opcional", "fields.update": "Actualizar campos e índice", "image.crop": "Recortar", "image.alt": "Texto alternativo", "image.layout": "Tamaño y posición",
+  "image.replace": "Cambiar imagen", "shape.format": "Formato de la forma", "table.properties": "Propiedades de la tabla",
 };
 const en: Record<keyof typeof es, string> = {
   "find": "Find", "find.replace": "Find and replace", "find.next": "Find next", "find.previous": "Find previous",
@@ -16,6 +20,10 @@ const en: Record<keyof typeof es, string> = {
   "review.next": "Next comment or change", "review.previous": "Previous comment or change", "review.suggest": "Suggest changes",
   "review.accept": "Accept change", "review.reject": "Reject change", "review.acceptAll": "Accept all changes",
   "review.rejectAll": "Reject all changes",
+  "insert.link": "Link", "insert.unlink": "Remove link", "insert.toc": "Table of contents", "insert.caption": "Caption", "insert.bookmark": "Bookmark",
+  "insert.crossReference": "Cross reference", "insert.symbol": "Symbol", "insert.date": "Date and time", "insert.nonBreakingHyphen": "Non-breaking hyphen",
+  "insert.softHyphen": "Optional hyphen", "fields.update": "Update fields and contents", "image.crop": "Crop", "image.alt": "Alt text", "image.layout": "Size and position",
+  "image.replace": "Replace image", "shape.format": "Shape format", "table.properties": "Table properties",
 };
 declare module "@/app/i18n" {
   interface Messages { features: typeof es }

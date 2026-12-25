@@ -36,12 +36,13 @@ export async function openFeatures(viewport = { width: 1440, height: 900 }): Pro
   const browser = await chromium.launch({ executablePath });
   const context = await browser.newContext({ viewport, locale: "es-ES" });
   const page = await context.newPage();
+  page.setDefaultTimeout(4000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.stack ?? error.message));
   page.on("console", (message) => {
     if (message.type() === "error" && !/favicon|404/.test(message.text())) errors.push(message.text());
   });
-  await page.goto(server.resolvedUrls!.local[0]);
+  await page.goto(server.resolvedUrls!.local[0], { timeout: 60_000 });
   await page.waitForFunction(() => document.documentElement.dataset.ready === "yes", undefined, { timeout: 60_000 });
   await page.evaluate(() => window.h.setLanguage("es"));
   return {

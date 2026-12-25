@@ -1,0 +1,59 @@
+.fx-link { width: 360px; padding: 14px; }
+.fx-link form { display: flex; flex-direction: column; gap: 12px; }
+.fx-stack { display: flex; flex-direction: column; gap: 16px; }
+.fx-stack h3, .fx-stack section > h3 { margin: 0 0 9px; font: 700 13px/1.4 var(--ui); }
+.fx-stack > section { display: flex; flex-direction: column; gap: 12px; }
+.fx-stack > section + section { border-top: 1px solid var(--hair); padding-top: 16px; }
+.fx-stack section > h3 { margin: 0; }
+.fx-caption-line { font: italic 15px/1.5 "Calibri", var(--ui); padding: 10px 0; border-bottom: 1px solid var(--hair); overflow-wrap: anywhere; }
+.fx-toc { max-height: 240px; overflow: auto; scrollbar-width: thin; background: var(--paper); box-shadow: inset 0 0 0 1px var(--hair); border-radius: 5px; padding: 12px 14px; font: 13px/1.7 "Calibri", var(--ui); }
+.fx-toc b { display: block; font-size: 16px; font-weight: 400; margin-bottom: 4px; }
+.fx-toc p { display: flex; align-items: baseline; gap: 5px; margin: 0; }
+.fx-toc p > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-toc i { flex: 1; min-width: 12px; border-bottom: 1px dotted var(--ink-3); }
+.fx-symbols { display: grid; grid-template-columns: repeat(8, 1fr); gap: 1px; padding: 1px; }
+.fx-symbols button { aspect-ratio: 1; border: 0; padding: 0; box-shadow: 0 0 0 1px var(--hair); background: var(--paper); color: var(--ink); font: 17px/1 "Cambria Math", "Segoe UI Symbol", var(--ui); cursor: pointer; }
+.fx-symbols small { font: 10px/1 var(--ui); color: var(--ink-2); }
+.fx-symbols button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.fx-symbols button:active { background: var(--press); }
+.fx-code { display: grid; grid-template-columns: 1fr 34px auto; gap: 8px; align-items: end; }
+.fx-code output { height: 32px; display: grid; place-items: center; font: 20px/1 "Cambria Math", "Segoe UI Symbol", var(--ui); }
+
+.fx-crop { position: fixed; z-index: 20; }
+.fx-crop-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fx-crop-shade { position: absolute; background: rgb(10 11 13 / .55); }
+.fx-crop-frame { position: absolute; outline: 1px solid #fff; box-shadow: 0 0 0 2px rgb(10 11 13 / .6); cursor: move; touch-action: none; }
+.fx-crop-frame button { position: absolute; width: 22px; height: 22px; padding: 0; border: 0; background: none; touch-action: none; transform: translate(-50%, -50%); }
+.fx-crop-frame button::before { content: ""; position: absolute; inset: 5px; background: #fff; box-shadow: 0 0 0 1px #17181a; }
+.fx-crop-frame button:focus-visible { outline: none; }
+.fx-crop-frame button:focus-visible::before { background: #17181a; box-shadow: 0 0 0 2px #fff; }
+.fx-crop-bar {
+  position: fixed; z-index: 21; display: flex; align-items: center; gap: 8px; padding: 7px; border-radius: 9px; width: max-content;
+  background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font: 500 13px/1.4 var(--ui);
+}
+.fx-crop-bar .ui-select { width: 130px; }
+
+.fx-styles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-height: 214px; overflow: auto; scrollbar-width: thin; padding: 2px; }
+.fx-styles button { border: 0; background: none; padding: 7px 5px 5px; font: inherit; font-size: 12px; color: inherit; cursor: pointer; text-align: center; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--hair); min-width: 0; }
+.fx-styles button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 5px; }
+.fx-styles button[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--ink); font-weight: 650; }
+.fx-styles button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.fx-styles .fx-preview { height: 62px; border-radius: 0; box-shadow: none; }
+.fx-borders { display: grid; grid-template-columns: 128px 1fr; gap: 18px; align-items: start; }
+.fx-border-box { position: relative; width: 128px; height: 104px; }
+.fx-border-box > div { position: absolute; inset: 14px; background: var(--paper); display: grid; }
+.fx-border-box > div i { background: repeating-linear-gradient(to bottom, var(--hair) 0 3px, transparent 3px 8px); margin: 8px 8px; }
+.fx-border-box button { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; }
+.fx-border-box button::after { content: ""; position: absolute; pointer-events: none; background: var(--hair); }
+.fx-border-box button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 3px; }
+.fx-border-box button[data-dir="h"] { left: 14px; right: 14px; height: 16px; margin-top: -8px; }
+.fx-border-box button[data-dir="h"]::after { left: 0; right: 0; top: 7.5px; height: 1px; }
+.fx-border-box button[data-dir="v"] { top: 23px; bottom: 23px; width: 16px; margin-left: -8px; }
+.fx-border-box button[data-dir="v"]::after { top: -9px; bottom: -9px; left: 7.5px; width: 1px; }
+.fx-border-box button[data-dir="h"][aria-pressed="true"]::after { height: 0; border-top: var(--line); background: none; }
+.fx-border-box button[data-dir="v"][aria-pressed="true"]::after { width: 0; border-left: var(--line); background: none; }
+@media (hover: hover) and (pointer: fine) {
+  .fx-symbols button:hover { background: var(--hover); }
+  .fx-styles button:hover:not([aria-checked="true"]) { box-shadow: inset 0 0 0 1px var(--ink-3); }
+  .fx-border-box button:hover::after { background: var(--ink); }
+}
