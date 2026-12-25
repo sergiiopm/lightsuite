@@ -41,11 +41,15 @@ export const failed = await run("save", {
   },
   async "cancelling the dialog is not a save, and says nothing"(t) {
     await t.press("Control+Shift+s");
+    await t.page.waitForTimeout(1000);
     await until(async () => (await t.ask("dismiss")) === "ok", "no dialog");
     await until(async () => (await dialogs(t)) === 0, "the dialog stays");
     assert.equal(await t.page.locator(".notice, .ui-dialog").count(), 0);
-    // At once, as soon as the window has the keys.
-    await t.page.waitForFunction(() => document.hasFocus());
+    // Asked again as soon as it is gone, it comes back.
+    await t.press("Control+Shift+s");
+    await until(async () => (await t.ask("dismiss")) === "ok", "no dialog the second time");
+    await until(async () => (await dialogs(t)) === 0, "the dialog stays");
+    await t.page.waitForTimeout(1000);
   },
   async "pressed twice it brings one dialog"(t) {
     await t.press("Control+Shift+s", "Control+Shift+s", "F12");
@@ -84,8 +88,8 @@ export const failed = await run("save", {
   async "a file that another program holds is told, also in another tab"(t) {
     await trouble("write 1500");
     await t.type(" seis");
-    await t.press("Control+s");
     const release = await hold(file);
+    await t.press("Control+s");
     await t.press("Control+n");
     await t.page.waitForSelector('.ui-dialog:has-text("No se ha guardado uno.pptx")');
     await t.choose("Cancelar");

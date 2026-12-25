@@ -83,14 +83,13 @@ export async function openPaths(paths: readonly string[]): Promise<void> {
 }
 /** One dialog of Windows at a time: until the first one covers the window, a second Ctrl+S would bring another. */
 let picking: Promise<unknown> | null = null;
-/** The window has the keys again, so what is asked for now is not the same key pressed twice. */
-let back = false;
-window.addEventListener("focus", () => { back = true; });
+let since = 0;
+const TWICE = 1000;
 async function pick<T>(show: () => Promise<T>): Promise<T | null> {
-  // The one before is about to answer.
-  while (picking && back) await picking;
-  if (picking) return null;
-  back = false;
+  // The same key pressed twice. Later than that the window only has the keys if the dialog is gone and about to answer.
+  if (picking && performance.now() - since < TWICE) return null;
+  while (picking) await picking;
+  since = performance.now();
   const shown = show();
   picking = shown.catch(() => undefined).then(() => { picking = null; });
   return shown;
