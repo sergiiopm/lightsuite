@@ -238,6 +238,54 @@ def edit_sort(name: str) -> Edit | None:
     return [[{"type": "sort", "sheet": f"#{sheet}", "range": {"r0": r0, "c0": c0, "r1": r1, "c1": c1}, "keys": keys, "hasHeader": True}]], excel
 
 
+# Sheet position, first cell of a table with buttons, column to filter by and the value that stays.
+FILTERS = {"06-tables": (0, "A1", 1, "Norte"), "13-slicers": (1, "A1", 1, "Norte")}
+
+
+def table_filter(on: bool):
+    """A table filtered by one of its columns, or left without its buttons."""
+
+    def edit(name: str) -> Edit | None:
+        if name not in FILTERS:
+            return None
+        sheet, ref, column, value = FILTERS[name]
+        row, col = zero(ref)
+
+        def excel(app, wb):
+            table = wb.Worksheets(sheet + 1).Range(ref).ListObject
+            if on:
+                table.Range.AutoFilter(column + 1, [value], 7)
+            else:
+                table.ShowAutoFilter = False
+
+        if on:
+            step = {"type": "filterTable", "sheet": f"#{sheet}", "row": row, "col": col + column, "criteria": {"values": [value]}}
+        else:
+            step = {"type": "setTableFilter", "sheet": f"#{sheet}", "row": row, "col": col, "on": False}
+        return [[step]], excel
+
+    return edit
+
+
+def copied(source: str, target: str, names: tuple[str, ...]):
+    """Some cells of the first sheet copied to another place of it."""
+
+    def edit(name: str) -> Edit | None:
+        if name not in names:
+            return None
+        (r0, c0), (r1, c1) = (zero(part) for part in source.split(":"))
+        row, col = zero(target)
+
+        def excel(app, wb):
+            ws = wb.Worksheets(1)
+            ws.Range(source).Copy(ws.Range(target))
+
+        paste = {"type": "paste", "sheet": "#0", "target": {"r0": row, "c0": col, "r1": row, "c1": col}, "source": {"kind": "internal", "clipId": 0, "cut": False}, "mode": "all"}
+        return [{"copy": {"sheet": "#0", "range": {"r0": r0, "c0": c0, "r1": r1, "c1": c1}}}, [paste]], excel
+
+    return edit
+
+
 EDITS = {
     "cell": edit_cell,
     "format": edit_format,
@@ -256,6 +304,10 @@ EDITS = {
     "cut-near": cut(0, "B5"),
     "cut-sheet": cut(1, "H60"),
     "sort": edit_sort,
+    "table-filter": table_filter(True),
+    "table-no-filter": table_filter(False),
+    "copy-in-table": copied("F2:F4", "H40", ("06-tables",)),
+    "copy-row": copied("A3:XFD3", "A60", ("02-styles", "06-tables", "26-report")),
     "rename": edit_rename,
     "duplicate": edit_duplicate,
     "delete-sheet": edit_delete_sheet,
@@ -343,7 +395,7 @@ def run(names: list[str], edits: list[str], verbose: bool, program: Path | None 
                 if problem:
                     refusal.write_text(problem, encoding="utf-8")
             why = refusal.read_text(encoding="utf-8") if refusal.exists() else None
-            head = f"{edit:13}{name:24}"
+            head = f"{edit:19}{name:24}"
             if "error" in result:
                 totals["ok" if why else "failed"] += 1
                 failed += not why
