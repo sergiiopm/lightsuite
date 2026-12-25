@@ -44,7 +44,7 @@ one line in `shell/commands.ts`. Changes to another area are asked for, not made
 What phase 1 left short, and whose it is:
 
 - A: **done**, see `HANDOFF.md`. Left: routing bent connectors, copy and paste between slides, colors of shapes.
-- B: an imported deck cannot get a new slide, only a duplicate.
+- B: **done**, see `PICTURES.md`.
 - D: hidden slides are passed over already.
 - E: autofit of imported texts keeps the stored step until they change.
 
@@ -56,13 +56,13 @@ Independent review, real decks, speed, accessibility, installer, first beta.
 
 ## Needed for a first beta
 - [ ] Everything of phase 1 passes in the real app on real decks (so far on our samples)
-- [ ] Pictures: insert, replace, crop, With picture
+- [x] Pictures: insert, replace, crop, With picture
 - [x] Canvas: resize, align, text boxes and basic shapes
 - [ ] Order of slides by dragging, sections, find
 - [ ] Presenter view with the script on a second screen
 - [ ] PDF
 - [ ] Bar, line, pie and scatter charts are drawn. A deck with others says so when it opens
-- [ ] At least one theme besides the first
+- [x] At least one theme besides the first
 - [ ] Animated paragraphs are renumbered when lines come or go
 - [ ] Independent review without open serious findings
 - [ ] Installer beside PowerPoint, without taking the `.pptx` association

@@ -44,10 +44,8 @@ app that runs end to end. Later phases are split among agents as `PLAN.md` says.
    fail without the person seeing it.
 2. **Done.** Hidden slides are passed over when presenting.
 3. **Done.** Area A of `PLAN.md`, the slide canvas, by mouse and keyboard, with undo and with the script in step.
-4. Area B is done by another agent in the worktree `slidelight-pictures`, branch
-   `feat/slidelight-pictures`. This branch owns `session.rs`, the commands and the shell, and
-   merges that one when its agent says that it is ready.
-5. Area C comes after.
+4. **Done.** Area B, made in `feat/slidelight-pictures` and merged here. Its handoff is `PICTURES.md`.
+5. **Next.** Area C, the script. This branch goes on owning `session.rs`, the commands and the shell.
 
 Every edit is opened in PowerPoint without repair, only the touched parts change, and it is checked
 through the real app. At each milestone a runnable copy with a **new name** goes to
@@ -92,7 +90,7 @@ and any failure stays on screen with "Try again".
 
 ### Checked
 
-- Engine 65 tests, native side, script and canvas arithmetic 52, real app 63 in 6 files, three runs.
+- Engine 83 tests, native side 21, units 77, real app 79 in 7 files.
 - 41 decks made by the engine tests (`PPTX_CASES`) and the ones saved by the canvas test open in
   PowerPoint without repair, with each shape where we say (`tools/pptx-qa/canvas.py`).
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
@@ -101,9 +99,9 @@ and any failure stays on screen with "Try again".
 
 - Bent connectors follow their shapes but are not routed again around them.
 - No copy and paste of shapes between slides. SmartArt is not resized; charts and embedded objects are not
-  copied; placeholders and tables do not go into groups. The commands are off for them.
+  copied; places of text and tables do not go into groups. A picture in a place does both, and becomes a loose one. The commands are off for them.
 - Deleting a place with text removes it at once. PowerPoint first leaves it empty.
-- Places that only take pictures, charts or tables are not written in. Area B fills them.
+- Empty places for charts or tables are not filled.
 - The rest, with its owners, is in `PLAN.md`.
 
 ### Not checked
@@ -133,9 +131,6 @@ Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, p
 
 ## Next
 
-1. Merge `feat/slidelight-pictures` when it is ready. `holds_script` in `arrange.rs` must then count the
-   pictures and the table of a script, the variants of `Edit` go together, and
-   `Edit::Move` is now `Edit::Arrange`.
-2. Area C, the script.
-3. D and E after them, or beside if the PC allows.
-4. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.
+1. Area C, the script.
+2. D and E after them, or beside if the PC allows.
+3. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.
