@@ -311,6 +311,56 @@ describe("changes made in Word", () => {
     expect(getChanges(editor.state)).toEqual([]);
   });
 
+  describe("in the column widths", () => {
+    const before = (...widths: number[]) =>
+      `<w:tblGridChange w:id="5"><w:tblGrid>${widths.map((width) => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid></w:tblGridChange>`;
+    const cells = (rawTcPr: string | null = null) => ["x", "y"].map((text) => (
+      { type: "tableCell", content: [p(text)], attrs: { colwidth: [200], rawTcPr } }));
+    const resized = (rawTblGridChange: string, attrs = {}, rawTcPr: string | null = null) => tracked(
+      { type: "table", attrs: { grid: [3000, 6000], rawTblGridChange, ...attrs }, content: [{ type: "tableRow", content: cells(rawTcPr) }] }, p("end"));
+
+    it("are listed, accepted and rejected on their own", () => {
+      const editor = resized(before(4000, 5000));
+      expect(getChanges(editor.state)).toMatchObject([{ kind: "format", target: "table", id: "table5" }]);
+      editor.undoable(() => editor.run(acceptAllChanges));
+      expect(editor.table.attrs).toMatchObject({ grid: [3000, 6000], rawTblGridChange: null });
+      expect(getChanges(editor.state)).toEqual([]);
+
+      const other = resized(before(4000, 5000));
+      other.undoable(() => other.run(rejectChange("table5")));
+      expect(other.table.attrs).toMatchObject({ grid: [4000, 5000], rawTblGridChange: null });
+      expect(other.table.child(0).children.map((cell) => cell.attrs.colwidth)).toEqual([null, null]);
+    });
+
+    it("go with the other properties of the table or its cells", () => {
+      for (const editor of [
+        resized(before(4000, 5000), { rawTblPr: record("tblPr", '<w:jc w:val="center"/>') }),
+        resized(before(4000, 5000), {}, record("tcPr", '<w:tcW w:w="4000" w:type="dxa"/>')),
+      ]) {
+        expect(new Set(getChanges(editor.state).map((change) => change.id))).toEqual(new Set(["table7"]));
+        editor.undoable(() => editor.run(rejectChange("table7")));
+        expect(editor.table.attrs).toMatchObject({ grid: [4000, 5000], rawTblGridChange: null });
+        expect(getChanges(editor.state)).toEqual([]);
+      }
+    });
+
+    it("stay as they are when the old ones do not fit the table", () => {
+      for (const old of [before(9000), before(), '<w:tblGridChange w:id="5"/>']) {
+        const editor = resized(old);
+        editor.run(rejectAllChanges);
+        expect(editor.table.attrs).toMatchObject({ grid: [3000, 6000], rawTblGridChange: null });
+      }
+    });
+
+    it("are kept by other edits and never drawn", () => {
+      const editor = resized(before(4000, 5000));
+      editor.cursor("x").type("more");
+      editor.run(addRow("after"));
+      expect(editor.table.attrs.rawTblGridChange).toBe(before(4000, 5000));
+      expect(JSON.stringify(editor.table.type.spec.toDOM!(editor.table))).not.toContain("GridChange");
+    });
+  });
+
   it("new rows and cells do not repeat them", () => {
     const editor = formatted();
     editor.run(setTrackChanges(false));

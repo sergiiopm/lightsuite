@@ -4,26 +4,22 @@ Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/
 
 ## State
 
-Everything is committed. 444 of 444 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. 241 of 241 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
 
 ## Requests for the engine
 
-1. **Controls around rows and cells.** The editor half is done. Please read and write `tableRow.attrs.controls` and
-   `tableCell.attrs.controls`, `{ id: string, xml: string }[] | null`, outermost first.
-   - `xml` is the control without its content, like `wrapStart`: `<w:sdt><w:sdtPr>…</w:sdtPr><w:sdtContent/></w:sdt>`.
-   - `id` is any text unique in the document. Consecutive rows (or cells of a row) with the same `id` are inside one control.
-   - On writing, open and close `w:sdt` around those runs. An `id` that comes back after a gap starts a new control, with a new `w:id`.
-   - `lock` stays as it is, worked out from all of them. Leave `controls` out of the hash, like `lock`.
-   - The editor gives an inserted row or cell the controls shared by both neighbours, keeps them on the rest, and drops them on paste.
-2. **Levels added to a list.** When you demote an item of a list that defines one level (files 09, 11), the editor now adds the
-   missing ones to `numbering.lists[id].levels`. They are written as `w:lvlOverride` in `w:num`, and Word ignores them there.
-   A level the `w:abstractNum` does not have must go in it as `w:lvl`, with `w:multiLevelType` as `hybridMultilevel`.
-3. **`w:tblGridChange`.** It is not in the JSON and any edit of the table drops it. A nullable `rawTblGridChange` on `table`
-   would let the editor accept and reject it with the other table properties.
+None pending. Controls around rows and cells, levels added to a list and `w:tblGridChange` were done in 9eb1b5b.
+
+- `table.rawTblGridChange` and `field.locked` are now in the schema. Without them the editor dropped both on opening.
+- The change of the grid is accepted and rejected with the other changes of its table. Rejecting puts the old widths back when there is
+  one per column. Every other edit keeps it, also those that change the columns, as it says how the table was before.
+- `schema.test.ts` compares the schema with `document.ts`, ARCHITECTURE.md §3, the names `read.rs` sets and a document the engine read.
+  An attribute that is missing fails there. Attributes set in other files of the engine are only covered by the other three.
+- Captions and `updateFields` skip a field with `locked`.
 
 ## QA findings, state
 
-Tested in Word: 3, 6, 7, 8 (except `tblGridChange`), 9, 10, 12 and 13 are fixed, and so are the ends of moves. 17 needs request 2.
+Tested in Word: 3, 6, 7, 8, 9, 10, 12 and 13 are fixed, and so are the ends of moves. 17 depended on the list levels of 9eb1b5b, not checked again.
 
 - **Tracked changes.** Rejecting everything gives back the original and accepting leaves nothing pending, in thousands of random
   sequences with rows, merged cells, styles and section breaks (150 in the test). `track/properties.ts` settles `tblPrChange`, `trPrChange`
@@ -38,7 +34,8 @@ Tested in Word: 3, 6, 7, 8 (except `tblGridChange`), 9, 10, 12 and 13 are fixed,
 
 For QA: the paste of 17, 28 and 51 needs the RTF in the fixtures and an image in `addMedia`. In 10, 11 and 03 the last paragraph loses its label or style
 because Word leaves its mark out of the HTML. In 31 the deleted text is meant to go. In 25 and 51 `toc` replaces the old table, so its paragraphs differ.
-Merging and splitting again (12, 51) gives both cells the alignment of the first.
+`row-insert` in 33 reports 7 revisions as 8. The XML has the same changes, but Word counts the formatting of the table in two parts because the
+new row, which has none, is between them. Merging and splitting again (12, 51) gives both cells the alignment of the first.
 
 ## Losses found by Word QA, fixed
 
@@ -126,4 +123,4 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 
 ## Contract changes, all additive
 
-`NumberingLevel.restartAfter` and `legal`; types `ChangeInfo`, `ParagraphChange`, `RowChange`; `sdtBlock.instr`; `formatChange.before`; paragraph `numbering` null means inherited and `{numId:"0"}` removes it. New: `controls` on rows and cells (request 1), and `target: "table"` in `TrackedChange`.
+`NumberingLevel.restartAfter` and `legal`; types `ChangeInfo`, `ParagraphChange`, `RowChange`; `sdtBlock.instr`; `formatChange.before`; paragraph `numbering` null means inherited and `{numId:"0"}` removes it. New: `controls` on rows and cells, `rawTblGridChange`, `field.locked`, and `target: "table"` in `TrackedChange`.

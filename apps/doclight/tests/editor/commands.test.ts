@@ -315,6 +315,9 @@ describe("objects and references", () => {
     expect(editor.texts).toEqual(["a", "Figura 1. Uno", "b", "Figura 2"]);
     editor.undoable(() => editor.run(updateFields(({ text }) => String(Number(text) + 10))));
     expect(editor.texts[3]).toBe("Figura 12");
+    const locked = new Harness(doc(p([{ type: "field", attrs: { instr: "PAGE", kind: "page", locked: true }, content: [t("1")] }])));
+    locked.run(updateFields(() => "2"));
+    expect(locked.texts).toEqual(["1"]);
   });
 
   it("captions stay outside tables and renumber the ones after them", () => {

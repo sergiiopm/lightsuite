@@ -139,7 +139,7 @@ export function updateFields(resolve: (field: { instr: string; kind: FieldKind; 
     state.doc.descendants((node, pos) => {
       if (node.type.name !== "field") return true;
       const text = resolve({ instr: node.attrs.instr, kind: node.attrs.kind, pos, text: node.textContent });
-      if (text !== null && text !== node.textContent && !isLocked(pos + 1, pos + 1 + node.content.size)) {
+      if (text !== null && text !== node.textContent && !node.attrs.locked && !isLocked(pos + 1, pos + 1 + node.content.size)) {
         const marks = node.firstChild?.marks ?? node.marks;
         const from = tr.mapping.map(pos + 1);
         tr.replaceWith(from, from + node.content.size, text ? state.schema.text(text, marks) : []);
@@ -535,7 +535,7 @@ function renumberCaptions(tr: Transaction, label: string) {
     // `\\r5` restarts at 5 and `\\c` repeats the last one.
     const restart = /\\r\s*(\d+)/.exec(instr);
     count = restart ? Number(restart[1]) : /\\c\b/.test(instr) ? count : count + 1;
-    if (/^\d*$/.test(node.textContent) && node.textContent !== String(count) && !isLocked(pos + 1, pos + 1 + node.content.size)) {
+    if (/^\d*$/.test(node.textContent) && node.textContent !== String(count) && !node.attrs.locked && !isLocked(pos + 1, pos + 1 + node.content.size)) {
       fields.push({ from: pos + 1, to: pos + 1 + node.content.size, text: String(count), marks: node.firstChild?.marks ?? [] });
     }
   });

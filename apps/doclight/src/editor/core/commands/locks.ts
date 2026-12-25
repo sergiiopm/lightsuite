@@ -3,8 +3,7 @@ import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Command, Transaction } from "@tiptap/pm/state";
 import { SKIP_TRACKING } from "../track/rewrite";
-import type { ControlLock } from "@/model/document";
-import type { TableControl } from "../schema/shapes";
+import type { ControlLock, TableControl } from "@/model/document";
 import { isControl, markersIn } from "./controls";
 
 /** Meta for a change the user did not ask for on that text, such as the marks of a table of contents. */

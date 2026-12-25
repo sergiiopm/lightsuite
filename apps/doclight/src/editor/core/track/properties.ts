@@ -1,5 +1,6 @@
 /** Tracked changes in the properties of tables, rows and cells, which the model keeps as XML (`w:tblPrChange` and the like). */
 import type { Attrs, Node as PmNode } from "@tiptap/pm/model";
+import { TableMap } from "@tiptap/pm/tables";
 import type { ChangeInfo, TableBorders, TableRegion } from "@/model/document";
 
 const PROPERTIES: Record<string, { raw: string; element: string }> = {
@@ -25,8 +26,20 @@ const attr = (xml: string, name: string): string | null => {
   return value ? unescape(value[1] ?? value[2]) : null;
 };
 
+const gridChange = (node: PmNode) => (node.type.name === "table" ? (node.attrs.rawTblGridChange as string | null) : null);
+
+/** The change of the column widths has only an id, so it goes with the first change that has an author in the table. */
 export function propertyChange(node: PmNode): ChangeInfo | null {
   const record = recordIn(node);
+  const grid = gridChange(node);
+  if (!record && grid) {
+    let owner: ChangeInfo | null = null;
+    node.descendants((inner) => {
+      if (!owner && PROPERTIES[inner.type.name] && inner.type !== node.type) owner = propertyChange(inner);
+      return !owner && inner.type.name === "tableRow";
+    });
+    return owner ?? { id: attr(grid, "id") ?? "", author: "" };
+  }
   return record && { id: attr(record.xml, "id") ?? "", author: attr(record.xml, "author") ?? "", date: attr(record.xml, "date") ?? undefined };
 }
 
@@ -120,8 +133,20 @@ function read(type: string, xml: string): Attrs {
   };
 }
 
+/** The widths there were before a pending change of the grid, when they still are one per column. */
+function oldGrid(node: PmNode): number[] | null {
+  const widths = [...(gridChange(node) ?? "").matchAll(/<w:gridCol\b[^>]*>/g)].map(([column]) => int(attr(column, "w")));
+  return widths.length === TableMap.get(node).width && widths.every((value) => value !== null && value > 0) ? (widths as number[]) : null;
+}
+
 /** The attributes once the change is accepted, or rejected and the old properties are back. */
 export function settleProperties(node: PmNode, accept: boolean): Attrs {
+  if (gridChange(node) === null) return settleRecord(node, accept);
+  const grid = accept ? null : oldGrid(node);
+  return { ...settleRecord(node, accept), rawTblGridChange: null, ...(grid && { grid }) };
+}
+
+function settleRecord(node: PmNode, accept: boolean): Attrs {
   const record = recordIn(node);
   if (!record) return node.attrs;
   const { raw } = PROPERTIES[node.type.name];

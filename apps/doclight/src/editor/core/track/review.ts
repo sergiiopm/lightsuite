@@ -194,7 +194,15 @@ export function resolveChanges(accept: boolean, matches: Matcher, range?: { from
         continue;
       }
       if (change.target === "table") {
-        tr.setNodeMarkup(pos, undefined, settleProperties(current, accept));
+        const settled = settleProperties(current, accept);
+        tr.setNodeMarkup(pos, undefined, settled);
+        // The width of a dragged column would win over the old grid.
+        if (current.type.name === "table" && settled.grid !== current.attrs.grid) {
+          current.descendants((cell, offset) => {
+            if (cell.type.name === "tableCell" && cell.attrs.colwidth) tr.setNodeAttribute(pos + 1 + offset, "colwidth", null);
+            return cell.type.name === "tableRow";
+          });
+        }
         continue;
       }
       let attrs = { ...current.attrs, change: without(current.attrs.change ?? {}, change.kind) };

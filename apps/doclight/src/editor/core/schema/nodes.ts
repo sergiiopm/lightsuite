@@ -96,7 +96,7 @@ export const Table = Node.create({
   isolating: true,
   ...role("table", "table"),
   addAttributes: () =>
-    nulls("styleId", "grid", "width", "align", "indent", "layout", "borders", "cellMargins", "look", "rawTblPr"),
+    nulls("styleId", "grid", "width", "align", "indent", "layout", "borders", "cellMargins", "look", "rawTblPr", "rawTblGridChange"),
   parseHTML: () => [{ tag: "table" }],
   renderHTML: ({ node }) => ["table", tableDomAttrs(node), ["tbody", 0]],
 });
@@ -253,7 +253,7 @@ export const Field = Node.create({
   group: "inline",
   inline: true,
   content: "inline*",
-  addAttributes: () => ({ ...attrs({ instr: "", kind: "other", dirty: false }), ...nulls("raw") }),
+  addAttributes: () => ({ ...attrs({ instr: "", kind: "other", dirty: false }), ...nulls("raw", "locked") }),
   renderHTML: ({ node }) => ["span", { class: "dl-field", "data-kind": node.attrs.kind }, 0],
 });
 

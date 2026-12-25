@@ -1,6 +1,6 @@
 /** Attribute shapes of the document nodes. The contract file has the shared property types. */
 import type { ControlLock,
-  Border, CellMargins, ParagraphChange, ParagraphProps, RowChange, RunProps, TableBorders, TableRegion,
+  Border, CellMargins, ParagraphChange, ParagraphProps, RowChange, RunProps, TableBorders, TableControl, TableRegion,
 } from "@/model/document";
 import type { NodeJson } from "@/model/document";
 
@@ -25,13 +25,9 @@ export interface TableAttrs {
   cellMargins: CellMargins | null;
   look: TableRegion[] | null;
   rawTblPr: string | null;
+  /** `w:tblGridChange`: the column widths before a pending change. */
+  rawTblGridChange: string | null;
 }
-
-/**
- * A content control around a row or cell, and the others next to it with the same `id`. The engine
- * does not fill this in yet; the request is in docs/doclight/handoff/editor.md.
- */
-export interface TableControl { id: string; xml: string }
 
 /** From the content controls around, the outermost first. */
 interface Controlled {
