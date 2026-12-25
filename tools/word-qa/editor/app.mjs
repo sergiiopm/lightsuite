@@ -285,6 +285,8 @@ const EDITS = {
     await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "it was not saved");
     const pdf = path.join(path.dirname(file), "ours.pdf");
     await command(t, "export to pdf");
+    // It asks first when the file has something that is not drawn or a font that is not here.
+    await t.page.getByRole("button", { name: "Create the PDF anyway" }).click({ timeout: 1500 }).catch(() => {});
     await until(async () => (await t.ask(`answer ${pdf}`)) === "ok", "no file dialog");
     await patient(() => fs.stat(pdf).then(({ size }) => size > 0, () => false), "no PDF");
     await t.page.waitForTimeout(500);

@@ -53,10 +53,15 @@ Word or on the image and found harmless, or made by the check itself, are listed
   the pictures of the copy stay with `complete` false. Setting `loading` to "eager" in the copy
   before `decode()` should be enough, not tried, and a time limit would avoid the silence.
   beta.1 does the same with 18, so it is not new. Owner **layout**.
+  **Answer, 365bc6d and 87727ce.** The copy loads its pictures at once and every wait of this path has a limit. A picture that is broken or never answers
+  is left out and said, and any other failure ends in a notice. With the wait gone, 18 printed an empty page at the end, also fixed.
+  `src-tauri/tests/app/output.mjs` has 18, 52, a broken picture and 200 photographs of 12 megapixels (483 MB of PDF in 37 s, debug build, busy PC).
 - **20. Important. In the PDF charts, SmartArt, embedded objects, grouped shapes and WordArt are grey
   boxes** with the words "chart", "smartArt", "ole", "group" or "textBox". Files 35, 36, 37, 38, 51. The notice at
   opening says that they are kept, not that they do not print. In 51 the borders of the table
   style are missing too, and in 35 the text of a shape is black instead of white. Owner **layout**.
+  **Answer, 365bc6d.** They are still grey boxes, but one question before the PDF or the print names them, with the missing fonts if there are any.
+  The borders of 51 and the text of 35 are as in Word. The plan to draw the objects is in `docs/doclight/handoff/layout.md`.
 - **21. Serious. Copying a whole document to another loses its charts, SmartArt and embedded
   objects when saving, and nothing says so.** Files 36, 37, 38, 51, and one old WordArt of 35.
   Ctrl+A, Ctrl+C, open an empty file, Ctrl+V. In 36 the boxes are there on the screen, but the
@@ -67,6 +72,9 @@ Word or on the image and found harmless, or made by the check itself, are listed
   Owner **editor (html-import)**.
 - **24. Minor. A title with direct format takes another one when a tracked join is rejected or
   accepted.** File 51. Owner **editor**.
+- **25. Not judged by QA, seen while testing 19. Typing after a click on the dots of a table of contents goes to the start of the document.**
+  File 52. Click between an entry and its page number and type. The cursor of the browser is beside the tab, and that of the
+  editor stays where it was. Owner **editor**.
 
 ## Harmless
 

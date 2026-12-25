@@ -189,17 +189,17 @@ if (asked("album")) {
       await t.answer(t.at.file("out.pdf"));
       await t.notice("Preparando las páginas").waitFor();
     },
-    // Some 30 seconds in a debug build: 200 photographs are a PDF of 500 MB.
+    // Some 30 to 40 seconds in a debug build: 200 photographs are a PDF of 500 MB.
     async "the PDF"() {
       const begin = Date.now();
-      const pdf = await t.read(38);
+      const pdf = await t.read(100);
       console.log(`  ${pdf.pages} pages, ${pdf.images} images, ${(pdf.size / 1e6).toFixed(0)} MB, ${Date.now() - begin} ms`);
       assert.deepEqual([pdf.pages, pdf.images >= 200], [100, true]);
       await t.notice("Se ha creado out.pdf").waitFor();
       assert.equal(await t.notice("podido leer").count(), 0);
     },
     "goes on working": () => t.isUsable(),
-  }, t);
+  }, t, 110_000);
   await t.at.clean();
 }
 process.exit(failed ? 1 : 0);

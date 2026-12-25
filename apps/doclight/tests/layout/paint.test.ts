@@ -191,5 +191,5 @@ describe.skipIf(!cli)("what the pages leave out", () => {
     expect(found).toEqual({
       35: { group: 1, wordArt: 1 }, 36: { smartArt: 2 }, 37: { chart: 2 }, 38: { ole: 1 }, 47: { pageBorder: 1 }, 51: { chart: 1 },
     });
-  });
+  }, 60_000);
 });

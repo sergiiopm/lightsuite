@@ -20,6 +20,8 @@ const start = async (name) => {
   const pdf = async () => {
     const out = t.at.file("out.pdf");
     await t.command("PDF");
+    // The border made of pictures of one of the files is not drawn, and it is asked about.
+    await t.page.getByRole("button", { name: "Crear el PDF igualmente" }).click({ timeout: 1500 }).catch(() => {});
     await t.answer(out);
     await until(() => readFile(out).then((bytes) => bytes.includes("%%EOF"), () => false), "no PDF");
     if (folder) await cp(out, path.join(folder, `${name}.pdf`));
