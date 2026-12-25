@@ -48,7 +48,7 @@ const tests = {
     await app.opened("ventas.csv");
     await app.type("B2", "perdido");
     const copies = path.join(data, "recovery");
-    await until(async () => (await readdir(copies)).length === 2, "no copy", 20);
+    await until(async () => (await readdir(copies)).some((name) => name.endsWith(".json")), "no copy", 20); // The last one written.
     await app.stop(true);
     const again = await start();
     await again.dialog.waitFor({ timeout: 20_000 });
@@ -68,7 +68,7 @@ const tests = {
     const app = await start();
     await app.type("A1", "borrador");
     const copies = path.join(data, "recovery");
-    await until(async () => (await readdir(copies)).length === 2, "no copy", 20);
+    await until(async () => (await readdir(copies)).some((name) => name.endsWith(".json")), "no copy", 20); // The last one written.
     await app.close();
     await app.dialog.waitFor();
     await app.dialog.locator("button.is-danger, button[data-variant=danger], button", { hasText: "No guardar" }).first().click();

@@ -98,7 +98,7 @@ export async function place(exe) {
       if (atOnce) return;
       await browser.close().catch(() => {});
       const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
-      await until(free, "WebView2 did not end");
+      await until(free, "WebView2 did not end", 30);
     };
     /** Until it closes by itself. */
     const ended = async () => {
