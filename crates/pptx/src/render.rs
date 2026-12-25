@@ -404,6 +404,7 @@ impl<'a> Ctx<'a> {
                     self.tree(srcs, Some(c), space, no_ph, group, out);
                 }
             } else if d.local(n) == "grpSp" {
+                self.key(d, n);
                 let own = child(d, n, "grpSpPr").and_then(|p| self.fill(srcs[0], p, None, group));
                 self.tree(srcs, Some(n), shapes::group_space(d, n, space), no_ph, &own, out);
             } else if shapes::is_shape(d, n) && !(no_ph && shapes::placeholder(d, n).is_some()) {
@@ -412,7 +413,19 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The name of a shape of the slide. All are counted, also the ones that are not drawn.
+    fn key(&self, d: &Doc, n: Id) -> Option<(u32, usize)> {
+        self.own.get().then(|| {
+            let id = shapes::shape_id(d, n).unwrap_or(0);
+            let mut state = self.out.borrow_mut();
+            let nth = state.seen.entry(id).or_default();
+            *nth += 1;
+            (id, *nth - 1)
+        })
+    }
+
     fn shape(&self, srcs: &[Src<'a>], n: Id, space: Space, group: &Option<Fill>, out: &mut String) {
+        let key = self.key(srcs[0].doc, n);
         let docs: Vec<&Doc> = srcs.iter().map(|s| s.doc).collect();
         let d = docs[0];
         let hidden =
@@ -434,14 +447,9 @@ impl<'a> Ctx<'a> {
             return;
         }
         let rot = if p.rot == 0.0 { String::new() } else { format!(";transform:rotate({:.3}deg)", p.rot) };
-        let name = if self.own.get() {
-            let id = shapes::shape_id(d, n).unwrap_or(0);
-            let mut state = self.out.borrow_mut();
-            let nth = state.seen.entry(id).or_default();
-            *nth += 1;
-            format!(" data-id=\"{id}\" data-nth=\"{}\"", *nth - 1)
-        } else {
-            String::new()
+        let name = match key {
+            Some((id, nth)) => format!(" data-id=\"{id}\" data-nth=\"{nth}\""),
+            None => String::new(),
         };
         out.push_str(&format!(
             "\n<div class=\"s\"{name} style=\"left:{}px;top:{}px;width:{}px;height:{}px{rot}\">{inner}</div>",

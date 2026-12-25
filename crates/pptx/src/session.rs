@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::{holds_script, End, Kind, ShapeView, Shift, Stack};
 use crate::deck::Deck;
 use crate::error::{Error, Result};
 use crate::lines::{guess, Arrange, Compositions, Line, Old, Reading};
@@ -38,9 +39,33 @@ pub enum Edit {
     },
     /// Another composition; none leaves it to the text.
     Compose { slide: u32, composition: Option<Composition> },
-    /// Distance on the slide, in EMU.
-    Move { slide: u32, id: u32, nth: usize, dx: i64, dy: i64 },
-    Text { slide: u32, id: u32, nth: usize, text: String },
+    /// Moves, resizes and turns.
+    Arrange { slide: u32, shapes: Vec<Shift> },
+    /// `grow` is how much a box that takes the height of its text goes down and gets taller, in EMU.
+    Text {
+        slide: u32,
+        id: u32,
+        nth: usize,
+        text: String,
+        #[serde(default)]
+        grow: Option<[i64; 2]>,
+    },
+    Remove { slide: u32, shapes: Vec<ShapeKey> },
+    Stack { slide: u32, shapes: Vec<ShapeKey>, to: Stack },
+    Group { slide: u32, shapes: Vec<ShapeKey> },
+    Ungroup { slide: u32, shapes: Vec<ShapeKey> },
+    Copy { slide: u32, shapes: Vec<ShapeKey>, dx: i64, dy: i64 },
+    /// Left, top, width and height, in EMU.
+    Shape { slide: u32, kind: Kind, at: [i64; 4] },
+    /// A new line, or the ends of one there is.
+    Line {
+        slide: u32,
+        #[serde(default)]
+        line: Option<ShapeKey>,
+        #[serde(default)]
+        arrow: bool,
+        ends: [End; 2],
+    },
     Notes { slide: u32, text: String },
     Order { order: Vec<u32> },
     Duplicate { slide: u32, copy: u32 },
@@ -65,6 +90,8 @@ pub struct SlideView {
     /// Changes whenever the slide is drawn in another way.
     pub rev: u64,
     pub auto: bool,
+    /// The only texts to measure. None is all of them, on slides that are ours.
+    pub touched: Option<Vec<ShapeKey>>,
     #[serde(flatten)]
     pub reading: Reading,
 }
@@ -83,6 +110,8 @@ pub struct Changed {
     pub redo: bool,
     /// Where the caret goes, as the page wrote it.
     pub caret: Option<String>,
+    /// Shapes that this change made, to go on with them.
+    pub made: Vec<ShapeKey>,
 }
 
 #[derive(Clone, Default)]
@@ -93,6 +122,8 @@ struct State {
     /// Slides that follow what their text asks for.
     auto: BTreeSet<u32>,
     unfit: BTreeSet<u32>,
+    /// Texts changed on slides of others, whose other texts keep the size they came with.
+    touched: BTreeMap<u32, Vec<ShapeKey>>,
     revision: u64,
 }
 
@@ -117,6 +148,7 @@ pub struct Session {
     counter: u64,
     next_line: u32,
     saved: u64,
+    made: Vec<ShapeKey>,
 }
 
 impl Session {
@@ -146,6 +178,7 @@ impl Session {
             counter: 0,
             next_line: 0,
             saved: 0,
+            made: Vec::new(),
         };
         for (i, (id, part)) in s.deck.slide_ids()?.into_iter().enumerate() {
             let Ok(read) = s.deck.reading(&part, &[], &mut s.next_line) else { continue };
@@ -205,7 +238,8 @@ impl Session {
             let ids = self.state.lines.get(&id).cloned().unwrap_or_default();
             let reading = self.deck.reading(&part, &ids, &mut self.next_line)?;
             self.state.lines.insert(id, reading.lines.iter().map(|l| l.id).collect());
-            slides.push(SlideView { id, rev: self.revs.get(&id).copied().unwrap_or(0), auto: self.state.auto.contains(&id), reading });
+            let touched = (!self.scripted).then(|| self.state.touched.get(&id).cloned().unwrap_or_default());
+            slides.push(SlideView { id, rev: self.revs.get(&id).copied().unwrap_or(0), auto: self.state.auto.contains(&id), touched, reading });
         }
         Ok(Changed {
             order: self.deck.slide_ids()?.into_iter().map(|s| s.0).collect(),
@@ -216,6 +250,7 @@ impl Session {
             undo: !self.undo.is_empty(),
             redo: !self.redo.is_empty(),
             caret,
+            made: std::mem::take(&mut self.made),
         })
     }
 
@@ -307,7 +342,8 @@ impl Session {
             return Ok(false);
         }
         let index = self.index(slide)?;
-        for t in texts {
+        let ours = |t: &&Fitted| self.scripted || self.state.touched.get(&slide).is_some_and(|k| k.contains(&ShapeKey { id: t.id, nth: t.nth }));
+        for t in texts.iter().filter(ours).cloned().collect::<Vec<_>>() {
             self.deck.set_fit(index, ShapeKey { id: t.id, nth: t.nth }, t.scale, t.less)?;
         }
         self.state.unfit.remove(&slide);
@@ -347,17 +383,68 @@ impl Session {
         match edit {
             Edit::Script { order, slides } => self.write(order, slides),
             Edit::Compose { slide, composition } => self.compose(slide, composition),
-            Edit::Move { slide, id, nth, dx, dy } => {
+            Edit::Arrange { slide, shapes } => {
                 let index = self.index(slide)?;
-                self.state.auto.remove(&slide);
-                self.deck.move_shape(index, ShapeKey { id, nth }, dx, dy)
+                let keys: Vec<ShapeKey> = shapes.iter().map(Shift::key).collect();
+                if self.says(index, &keys)? {
+                    self.state.auto.remove(&slide);
+                }
+                if shapes.iter().any(|s| s.dw != 0 || s.dh != 0) {
+                    self.touch(slide, &keys);
+                }
+                self.deck.arrange(index, &shapes)
             }
-            Edit::Text { slide, id, nth, text } => {
-                let index = self.index(slide)?;
-                self.state.unfit.insert(slide);
+            Edit::Text { slide, id, nth, text, grow } => {
+                let (index, key) = (self.index(slide)?, ShapeKey { id, nth });
+                self.touch(slide, &[key]);
                 self.state.lines.remove(&slide);
                 let text: String = text.chars().filter(|&c| c >= ' ' || matches!(c, '\n' | '\u{b}' | '\t')).collect();
-                self.deck.set_text(index, ShapeKey { id, nth }, &text)
+                self.deck.ensure_text(index, key)?;
+                self.deck.set_text(index, key, &text)?;
+                match grow {
+                    Some([dy, dh]) => self.deck.arrange(index, &[Shift { id, nth, dy, dh, ..Shift::default() }]),
+                    None => Ok(()),
+                }
+            }
+            Edit::Remove { slide, shapes } => {
+                let index = self.index(slide)?;
+                let says = self.says(index, &shapes)?;
+                self.deck.remove_shapes(index, &shapes)?;
+                self.state.touched.remove(&slide);
+                if says {
+                    self.state.lines.remove(&slide);
+                    if self.state.auto.contains(&slide) {
+                        return self.compose(slide, None);
+                    }
+                }
+                Ok(())
+            }
+            Edit::Stack { slide, shapes, to } => self.deck.stack(self.index(slide)?, &shapes, to),
+            Edit::Group { slide, shapes } => {
+                self.made = vec![self.deck.group(self.index(slide)?, &shapes, self.spanish())?];
+                Ok(())
+            }
+            Edit::Ungroup { slide, shapes } => {
+                self.made = self.deck.ungroup(self.index(slide)?, &shapes)?;
+                Ok(())
+            }
+            Edit::Copy { slide, shapes, dx, dy } => {
+                self.made = self.deck.duplicate_shapes(self.index(slide)?, &shapes, dx, dy)?;
+                Ok(())
+            }
+            Edit::Shape { slide, kind, at } => {
+                self.made = vec![self.deck.add_shape(self.index(slide)?, kind, at, &self.lang)?];
+                Ok(())
+            }
+            Edit::Line { slide, line, arrow, ends } => {
+                let index = self.index(slide)?;
+                match line {
+                    Some(line) => self.deck.set_ends(index, line, ends),
+                    None => {
+                        self.made = vec![self.deck.insert_line(index, arrow, ends, self.spanish())?];
+                        Ok(())
+                    }
+                }
             }
             Edit::Notes { slide, text } => self.deck.set_notes(&self.part(slide)?, &text),
             Edit::Order { order } => self.sort(&order),
@@ -381,7 +468,42 @@ impl Session {
         }
     }
 
+    fn spanish(&self) -> bool {
+        self.lang.to_ascii_lowercase().starts_with("es")
+    }
+
+    /// Whether the script says what is in one of these shapes.
+    fn says(&self, index: usize, keys: &[ShapeKey]) -> Result<bool> {
+        Ok(self.scripted && self.deck.shapes(index)?.iter().any(|s| keys.contains(&s.key()) && holds_script(s)))
+    }
+
+    /// Texts that have to be measured again.
+    fn touch(&mut self, slide: u32, keys: &[ShapeKey]) {
+        self.state.unfit.insert(slide);
+        let all = self.state.touched.entry(slide).or_default();
+        for k in keys {
+            if !all.contains(k) {
+                all.push(*k);
+            }
+        }
+    }
+
+    /// The shapes of a slide, for the canvas.
+    pub fn shapes(&self, slide: u32) -> Result<Vec<ShapeView>> {
+        self.deck.shape_views(self.index(slide)?)
+    }
+
+    /// A slide as an edit would leave it, without making it.
+    pub fn preview(&mut self, slide: u32, edit: Edit, base: &str) -> Result<String> {
+        let old = self.snapshot();
+        let drawn = self.run(edit).and_then(|()| self.render(slide, base));
+        self.restore(old);
+        self.made.clear();
+        drawn
+    }
+
     fn forget(&mut self, slide: u32) {
+        self.state.touched.remove(&slide);
         self.state.lines.remove(&slide);
         self.state.auto.remove(&slide);
         self.state.unfit.remove(&slide);

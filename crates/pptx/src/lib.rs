@@ -17,6 +17,7 @@ mod package;
 #[path = "../../docx/src/xml.rs"]
 mod xml;
 
+mod arrange;
 mod color;
 mod deck;
 mod geometry;
@@ -29,6 +30,7 @@ mod shapes;
 mod template;
 mod text;
 
+pub use arrange::{End, Kind, ShapeView, Shift, Stack, To};
 pub use deck::Deck;
 pub use error::{Error, Result};
 pub use lines::{Line as ScriptLine, Reading, Thing};
