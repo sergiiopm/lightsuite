@@ -34,8 +34,11 @@ be trusted with real files.
 
 | | |
 | --- | --- |
-| Done | real app tests, S1, S5, S2 |
-| Next | S3, S4, S6, S7, S8, S9 |
+| Done | real app tests, S1 to S9, H1 to H6, the medium and low ones, licenses and `npm audit`, filter buttons of tables, pictures |
+| Open | the section "Functions", in the other branch |
+| When merging IronCalc 0.9.1 | take out of `src-tauri/src/engine/workbook/doubtful.rs` the rules of what it corrects, and run `qa.ps1` whole |
+
+`cargo test` and `cargo build` leave an exe that looks for the development server: build the app again before its tests.
 
 How to run them, from `apps/sheetlight`:
 
@@ -44,5 +47,9 @@ npx tauri build --debug --no-bundle      # the app the tests start
 npm run test:app                         # all, or with part of a title: npm run test:app -- S2
 cd src-tauri && cargo test
 ```
+
+Processor time against `93f2e8f` (optimized build, a workbook of 60,000 rows by 12 columns with 20,000 formulas, medians of 11 alternating
+runs): opening it eight times 1.75 and 1.77 s, typing 100 cells 3.45 and 3.52 s, saving 0.92 and 0.91 s. Scrolling was not
+measured.
 
 To measure on an idle PC: `npm run bench`, and `cargo test --release --lib big_csv_bench -- --ignored --nocapture`.
