@@ -97,6 +97,9 @@ export async function place(exe = app) {
   return { data, file: (name) => path.join(folder, name), start, clean };
 }
 
+/** A busy disk was seen to stop for 12 seconds for every program at once. The app waits and says so, and the tests wait too. */
+export const DISK = 30;
+
 /** Runs the tests in order over what `start` gives; a test may return another run. */
 export async function run(name, tests, first) {
   let failed = 0;
@@ -104,7 +107,7 @@ export async function run(name, tests, first) {
   for (const [title, test] of Object.entries(tests)) {
     const begin = Date.now();
     let timer;
-    const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("took too long")), 40_000)));
+    const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("took too long")), 70_000)));
     try {
       running = (await Promise.race([test(running), limit])) ?? running;
       console.log(`ok    ${name}: ${title} (${Date.now() - begin} ms)`);
@@ -133,8 +136,15 @@ export function hands(t) {
   /** Every letter written on the live slide. */
   const slide = () => page.evaluate(() => [...(document.querySelector(".live .slide")?.shadowRoot.querySelectorAll(".p") ?? [])].map((p) => p.textContent.replaceAll("\u200b", "").replaceAll("\n", "/")).filter(Boolean).join("|"));
   const says = (read, expected) => until(async () => (await read()) === expected, `not what was expected: ${expected}`).catch(async (error) => { throw new Error(`${error.message}\nbut\n${await read()}`); });
+  /** On a clipboard of the page only: the one of Windows belongs to who uses the PC. Answers what is on it. */
+  const clip = (kind, types = {}) => page.evaluate(([event, given]) => {
+    const data = new DataTransfer();
+    for (const [name, text] of Object.entries(given)) data.setData(name, text);
+    (document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent(event, { clipboardData: data, bubbles: true, cancelable: true }));
+    return Object.fromEntries(data.types.map((name) => [name, data.getData(name)]));
+  }, [kind, types]);
   return {
-    ...t, press, type, command, script, slide,
+    ...t, press, type, command, script, slide, clip,
     scriptIs: (expected) => says(script, expected),
     slideIs: (expected) => says(slide, expected),
     look: () => page.evaluate(() => document.querySelector(".looks [aria-checked=true]")?.dataset.look ?? null),
@@ -144,7 +154,7 @@ export function hands(t) {
     tabsAre: (expected) => says(() => page.evaluate(() => [...document.querySelectorAll(".tab")].map((tab) => `${tab.ariaSelected === "true" ? "*" : ""}${tab.querySelector(".tab-name").textContent}${tab.querySelector(".tab-dot") ? " +" : ""}`).join(" | ")), expected),
     choose: (label) => page.click(`.ui-dialog .ui-button:text-is("${label}")`),
     answer: (file) => until(async () => (await t.ask(`answer ${file}`)) === "ok", "no file dialog").catch(async (error) => { throw new Error(`${error.message}, only ${await t.ask("windows")}`); }),
-    clean: () => until(async () => !(await page.evaluate(() => document.querySelector(".tab[aria-selected=true] .tab-dot"))) , "still unsaved"),
+    clean: () => until(async () => !(await page.evaluate(() => document.querySelector(".tab[aria-selected=true] .tab-dot"))) , "still unsaved", DISK),
   };
 }
 

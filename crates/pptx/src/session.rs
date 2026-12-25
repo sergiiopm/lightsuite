@@ -394,12 +394,12 @@ impl Session {
     }
 
     fn index(&self, slide: u32) -> Result<usize> {
-        self.deck.slide_ids()?.iter().position(|s| s.0 == slide).ok_or_else(|| Error::Invalid(format!("no slide {slide}")))
+        self.deck.order()?.iter().position(|s| s.0 == slide).ok_or_else(|| Error::Invalid(format!("no slide {slide}")))
     }
 
     fn part(&self, slide: u32) -> Result<String> {
-        let found = self.deck.slide_ids()?.into_iter().find(|s| s.0 == slide);
-        found.map(|s| s.1).ok_or_else(|| Error::Invalid(format!("no slide {slide}")))
+        let order = self.deck.order()?;
+        order.iter().find(|s| s.0 == slide).map(|s| s.1.clone()).ok_or_else(|| Error::Invalid(format!("no slide {slide}")))
     }
 
     /// The slide drawn, to be styled with [`crate::STYLE`].
@@ -476,7 +476,7 @@ impl Session {
                 self.deck.stack(self.index(slide)?, &shapes, to)
             }
             Edit::Group { slide, shapes } => {
-                self.read_again(slide);
+                self.by_hand(slide, &shapes)?;
                 self.made = vec![self.deck.group(self.index(slide)?, &shapes, self.spanish())?];
                 Ok(())
             }
@@ -486,7 +486,7 @@ impl Session {
                 Ok(())
             }
             Edit::Copy { slide, shapes, dx, dy } => {
-                self.read_again(slide);
+                self.by_hand(slide, &shapes)?;
                 self.made = self.deck.duplicate_shapes(self.index(slide)?, &shapes, dx, dy)?;
                 Ok(())
             }
@@ -705,6 +705,15 @@ impl Session {
         Ok(self.scripted && self.deck.shapes(index)?.iter().any(|s| keys.contains(&s.key()) && (holds_script(s) || s.depth == 0 && s.kind == "pic")))
     }
 
+    /// What takes a picture out of its place, or adds one, leaves the slide as the person arranged it.
+    fn by_hand(&mut self, slide: u32, shapes: &[ShapeKey]) -> Result<()> {
+        if self.says(self.index(slide)?, shapes)? {
+            self.state.auto.remove(&slide);
+        }
+        self.read_again(slide);
+        Ok(())
+    }
+
     /// Pictures are lines of the script, so what adds, hides or sorts shapes may change which ones there are.
     fn read_again(&mut self, slide: u32) {
         if self.scripted {
@@ -816,6 +825,9 @@ impl Session {
     }
 
     fn sort(&mut self, order: &[u32]) -> Result<()> {
+        if self.deck.order()?.iter().map(|s| s.0).eq(order.iter().copied()) {
+            return Ok(());
+        }
         for (to, id) in order.iter().enumerate() {
             let from = self.index(*id)?;
             if from != to {

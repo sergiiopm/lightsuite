@@ -44,10 +44,19 @@ app that runs end to end. Later phases are split among agents as `PLAN.md` says.
    fail without the person seeing it.
 2. **Done.** Hidden slides are passed over when presenting.
 3. **Done.** Area A of `PLAN.md`, the slide canvas, by mouse and keyboard, with undo and with the script in step.
-4. Area B is done by another agent in the worktree `slidelight-pictures`, branch
-   `feat/slidelight-pictures`. This branch owns `session.rs`, the commands and the shell, and
-   merges that one when its agent says that it is ready.
-5. Area C comes after.
+4. **Done.** Area B, made in `feat/slidelight-pictures` and merged here. Its handoff is `PICTURES.md`.
+5. **In hand.** Area C, the script, in this order:
+   1. Writing must feel perfect, since the whole app rests on it: letters on the slide within 50 ms also in long
+      decks, caret, selection across slides, undo, paste from Word and the web, Enter, Tab and Backspace at
+      every edge, dead keys and accents. Nothing typed is ever lost.
+   2. Copy shapes and pictures between slides and between decks.
+   3. Drag to reorder slides and lines, sections, links, find and replace.
+   4. Spelling with the Windows dictionaries, as Doclight does.
+   5. The script beside an imported deck, to read, find and move, only where it can be trusted (`PPTX.md`
+      measured how often it comes out well). Where it does not, the deck stays as it is today.
+6. Area D (PDF, printing, presenter with two screens, transitions) is made by another agent in the worktree
+   `slidelight-pictures`, branch `feat/slidelight-present`. Merged here when its agent says that it is ready.
+7. After that a new reviewer examines the whole app and starts from this file.
 
 Every edit is opened in PowerPoint without repair, only the touched parts change, and it is checked
 through the real app. At each milestone a runnable copy with a **new name** goes to
@@ -77,10 +86,14 @@ overwrite or close it.
 
 ### The save that failed once
 
-The cause was **not proved**: 336 forced attempts (six windows at once, the dialog answered at 0, 100 and
-800 ms) never failed again. Two holes left exactly that trace, and both are closed: the dialog
-library answered "cancelled" when Windows could not show the dialog, and a disk could take longer than
-the test waited. Reading the path also found real silent losses, closed too:
+**Cause found: the disk of the PC stops.** It came back in 2 of 20 runs of all the tests, with each step of the save
+timed. Five separate processes got stuck writing between 17:25:10 and 17:25:11 and all were freed at 17:25:22: the disk
+answered nobody for 12 s. No save was lost, all 656 ended well. The test gave up at 10 s; now it waits 30. The
+app says after 6 s that the file is still being saved, counts it as unsaved meanwhile and goes on taking edits.
+It is not the queue of the page, the dialog or a lock of ours.
+
+Reading the path found real silent losses, which had nothing to do with it and are closed: a dialog that
+Windows could not show was taken as "cancelled",
 a text the engine refused was taken as sent, closing within a second of writing on the slide did not
 ask, two decks could be saved to the same new file, errors were seen only in their own tab, and
 the recovery copy was skipped during a save. Now dialogs are our own (`dialogs.rs`), what was written is read back,
@@ -88,7 +101,7 @@ and any failure stays on screen with "Try again".
 
 ### Checked
 
-- Engine 65 tests, native side, script and canvas arithmetic 52, real app 63 in 6 files, three runs.
+- Engine 83 tests, native side 21, units 77, real app 79 in 7 files.
 - 41 decks made by the engine tests (`PPTX_CASES`) and the ones saved by the canvas test open in
   PowerPoint without repair, with each shape where we say (`tools/pptx-qa/canvas.py`).
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
@@ -97,9 +110,9 @@ and any failure stays on screen with "Try again".
 
 - Bent connectors follow their shapes but are not routed again around them.
 - No copy and paste of shapes between slides. SmartArt is not resized; charts and embedded objects are not
-  copied; placeholders and tables do not go into groups. The commands are off for them.
+  copied; places of text and tables do not go into groups. A picture in a place does both, and becomes a loose one. The commands are off for them.
 - Deleting a place with text removes it at once. PowerPoint first leaves it empty.
-- Places that only take pictures, charts or tables are not written in. Area B fills them.
+- Empty places for charts or tables are not filled.
 - The rest, with its owners, is in `PLAN.md`.
 
 ### Not checked
@@ -129,9 +142,6 @@ Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, p
 
 ## Next
 
-1. Merge `feat/slidelight-pictures` when it is ready. `holds_script` in `arrange.rs` must then count the
-   pictures and the table of a script, the variants of `Edit` go together, and
-   `Edit::Move` is now `Edit::Arrange`.
-2. Area C, the script.
-3. D and E after them, or beside if the PC allows.
-4. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.
+1. Area C, the script.
+2. D and E after them, or beside if the PC allows.
+3. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.

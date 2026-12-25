@@ -6,8 +6,9 @@ import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { t } from "@/app/i18n";
 import type { PictureInfo, SlideInfo, Thing } from "~/app/model";
 import { ICONS, type GlyphName } from "~/shell/icons";
-import { backspace, breakLine, del, enter, listFromTyping, newSlide, pasteText, pictureIn, shiftLevel, slideAt, startOf, tab } from "./commands";
-import { toText } from "./paste";
+import { backspace, breakLine, del, enter, isWide, listFromTyping, newSlide, paste, pictureIn, removed, shiftLevel, slideAt, startOf, tab, typed } from "./commands";
+import { deckOf, readHtml, readOwn } from "./html";
+import { parseText, toText, type Pasted } from "./paste";
 import { isItem, newLineId, runsOf, schema, slideNode, written } from "./schema";
 
 /** Set on changes that come from the engine, which already has them. */
@@ -181,17 +182,56 @@ function onKey(view: EditorView, event: KeyboardEvent): boolean {
   if (event.altKey) return false;
   if (name === "Mod-a") return (baseKeymap["Mod-a"] as typeof selectParentNode)(view.state, view.dispatch);
   // With Ctrl these remove words, which the browser does well inside a text.
-  const command = KEYS[name] ?? (name === "Mod-Backspace" && !view.state.selection.$from.parentOffset ? backspace : undefined);
+  const { empty, $from } = view.state.selection;
+  const command = KEYS[name] ?? (name === "Mod-Backspace" && (!empty || !$from.parentOffset) ? backspace
+    : name === "Mod-Delete" && (!empty || $from.parentOffset === $from.parent.content.size) ? del : undefined);
   return command?.(view.state, view.dispatch, view) ?? false;
 }
 
+/**
+ * What does not come from a key: dead keys that end in two letters, the panel of emoji, dictation, or a
+ * keyboard of the screen. Inside one text the browser does it and the editor reads it. Over several it would
+ * leave pieces of page that nobody asked for.
+ */
+function onInput(view: EditorView, event: InputEvent): boolean {
+  const { inputType, data } = event;
+  // Undoing is of the whole deck, and styles have their own commands.
+  if (/^(history|format)/.test(inputType)) return true;
+  const { state } = view;
+  if (event.isComposing || !event.cancelable) return false;
+  if (/^delete/.test(inputType) && !/Cut|Drag/.test(inputType)) {
+    const { empty, $from } = state.selection;
+    if (!empty) view.dispatch(removed(state).scrollIntoView());
+    else if (/Backward$/.test(inputType) && !$from.parentOffset) backspace(state, view.dispatch);
+    else if (/Forward$/.test(inputType) && $from.parentOffset === $from.parent.content.size) del(state, view.dispatch);
+    else return false;
+    return true;
+  }
+  if (/^insert(Text|ReplacementText)$/.test(inputType) && data && (isWide(state) || pictureIn(state))) {
+    view.dispatch(typed(state, data));
+    return true;
+  }
+  if (inputType === "insertParagraph") return enter(state, view.dispatch);
+  if (inputType === "insertLineBreak") return breakLine(state, view.dispatch);
+  return false;
+}
+
+/**
+ * The browser says that the caret moved a little later, and a fast hand is faster: the next key would find
+ * the selection as it was. So it is asked for before each thing that uses it.
+ */
+function look(view: EditorView): boolean {
+  if (!view.composing) document.dispatchEvent(new Event("selectionchange"));
+  return false;
+}
+
 export class ScriptEditor {
-  /** What is being pasted comes from another deck. */
-  private foreign = false;
   readonly view: EditorView;
   readonly element = document.createElement("div");
   constructor(readonly host: ScriptHost, slides: readonly SlideInfo[]) {
     this.element.className = "script-page";
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const editor = this;
     const state = EditorState.create({ doc: schema.node("doc", null, slides.map(slideNode)), plugins: [numbers(host), looksPlugin(host)] });
     this.view = new EditorView(this.element, {
       state: state.apply(state.tr.setSelection(TextSelection.create(state.doc, 2))),
@@ -204,54 +244,49 @@ export class ScriptEditor {
         return true;
       },
       handleTextInput: (view, from, to, text) => {
-        const shown = pictureIn(view.state);
-        if (shown) {
-          // A letter does not take the place of a picture. It goes below.
-          enter(view.state, view.dispatch);
-          view.dispatch(view.state.tr.insertText(text));
+        if (pictureIn(view.state) || isWide(view.state)) {
+          view.dispatch(typed(view.state, text));
           return true;
         }
         const tr = listFromTyping(view.state, from, to, text);
         if (tr) view.dispatch(tr);
         return tr !== null;
       },
-      handlePaste: (view, event) => {
-        const { clipboardData } = event;
-        // What was copied here keeps its lists and its bold. From outside only the text comes in.
-        const html = clipboardData?.getData("text/html") ?? "";
-        if (html.includes("data-slidelight")) {
-          this.foreign = !html.includes(`data-slidelight="${host.key}"`);
-          return false;
-        }
-        const tr = pasteText(view.state, clipboardData?.getData("text/plain") ?? "");
-        if (tr) view.dispatch(tr.setMeta("paste", true));
+      handlePaste: (_view, event) => {
+        this.paste(event.clipboardData!);
         return true;
       },
-      transformPasted: (slice) => {
-        if (!this.foreign) return slice;
-        this.foreign = false;
-        // Their pictures are in another file.
-        let left = false;
-        const clean = (fragment: Fragment): Fragment => Fragment.from(fragment.content.filter((node) => {
-          if (node.type === schema.nodes.picture) left = true;
-          return node.type !== schema.nodes.picture;
-        }).map((node) => (node.isTextblock || node.isLeaf ? node : node.copy(clean(node.content)))));
-        const content = clean(slice.content);
-        if (!left) return slice;
-        host.leftPictures();
-        return Slice.maxOpen(content);
+      handleDOMEvents: {
+        keydown: look, cut: look, copy: look, paste: look,
+        beforeinput: (view, event) => {
+          look(view);
+          const done = onInput(view, event);
+          if (done) event.preventDefault();
+          return done;
+        },
+        // The letters that are being put together need a place of their own before the browser starts.
+        compositionstart: (view) => {
+          look(view);
+          if (isWide(view.state) || pictureIn(view.state)) view.dispatch(typed(view.state, ""));
+          return false;
+        },
       },
       handleDrop: () => true,
       clipboardSerializer: new (class extends DOMSerializer {
         serializeFragment(fragment: Fragment, options?: { document?: Document }, target?: HTMLElement | DocumentFragment) {
           const done = super.serializeFragment(fragment, options, target);
-          (done.firstChild as HTMLElement | null)?.setAttribute?.("data-slidelight", host.key);
+          const first = done.firstChild as HTMLElement | null;
+          first?.setAttribute?.("data-slidelight", host.key);
+          const { $from, $to } = editor.view.state.selection;
+          first?.setAttribute?.("data-ends", [$from.parentOffset > 0 && $from.depth > 1, $to.parentOffset < $to.parent.content.size && $to.depth > 1].map((inside) => (inside ? "in" : "out")).join(" "));
           return done;
         }
       })(DOMSerializer.nodesFromSchema(schema), DOMSerializer.marksFromSchema(schema)),
       clipboardTextSerializer: (slice) => textOf(slice),
       dispatchTransaction: (transaction) => {
         const before = this.view.state;
+        // What is cut over several texts leaves the same as what is deleted.
+        if (transaction.getMeta("uiEvent") === "cut" && isWide(before)) transaction = removed(before).setMeta("uiEvent", "cut");
         const { state: next, transactions } = before.applyTransaction(transaction);
         this.view.updateState(next);
         if (transactions.some((item) => item.docChanged) && !transaction.getMeta(FROM_ENGINE)) host.changed(transaction, before);
@@ -264,6 +299,25 @@ export class ScriptEditor {
       if (size && width * height && size !== width * height) this.view.dispatch(this.view.state.tr.scrollIntoView().setMeta(FROM_ENGINE, true));
       size = width * height;
     }).observe(this.element);
+  }
+
+  /** What is on the clipboard goes in where the caret is. */
+  private paste(data: DataTransfer): void {
+    const html = data.getData("text/html");
+    const text = data.getData("text/plain");
+    const { state } = this.view;
+    const from = deckOf(html);
+    let read: Pasted = from === null ? { slides: [] } : readOwn(html);
+    // Code is copied with the colors of its editor, line by line. The text says it better.
+    if (from === null && html && !data.types.includes("vscode-editor-data")) read = readHtml(html);
+    if (from !== null && from !== this.host.key && read.slides.some(({ lines }) => lines.some((line) => line.picture !== undefined))) {
+      // Their pictures are in another file.
+      for (const slide of read.slides) slide.lines = slide.lines.filter((line) => line.picture === undefined);
+      this.host.leftPictures();
+    }
+    if (!read.slides.length) read = { slides: parseText(text) };
+    const tr = paste(state, read, text);
+    if (tr) this.view.dispatch(tr.setMeta("paste", true));
   }
 
   /** Runs a command of the script and leaves the caret there. */

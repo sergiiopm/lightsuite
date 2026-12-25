@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { copyFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { decks, hands, parts, place, run, until } from "./harness.mjs";
+import { DISK, decks, hands, parts, place, run, until } from "./harness.mjs";
 
 const p = await place();
 const t = hands(await p.start());
@@ -26,7 +26,7 @@ export const failed = await run("samples", Object.fromEntries(names.map((name) =
   await t.press("Control+Shift+s");
   await t.answer(p.file(name));
   await t.page.waitForTimeout(100);
-  await until(async () => (await parts(p.file(name)).catch(() => [])).length > 0, "not written").catch(async (error) => {
+  await until(async () => (await parts(p.file(name)).catch(() => [])).length > 0, "not written", DISK).catch(async (error) => {
     throw new Error(`${error.message}, with ${await t.ask("windows")} and ${await t.page.evaluate(() => [...document.querySelectorAll(".notice, .ui-dialog")].map((item) => item.innerText).join("|"))}`);
   });
   assert.deepEqual(await parts(p.file(name)), await parts(path.join(decks, name)));

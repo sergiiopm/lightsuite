@@ -63,8 +63,7 @@ Checked
 
 Known limits
 - A picture pasted into the script of another deck is left out, with a notice.
-- Pictures in a placeholder cannot be duplicated on the canvas or grouped; in the script they are copied and pasted.
 - Our drawing of a table of 14 rows differs from PowerPoint's in 4 % of its pixels: rows are a little taller there.
 - Not checked: pictures dropped from the Explorer by hand (the test makes the event), AVIF and BMP, a screen reader.
 
-Next: merge into `feat/slidelight`.
+Merged into `feat/slidelight`.

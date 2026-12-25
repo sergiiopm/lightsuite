@@ -47,16 +47,17 @@ row("start", starts, 1000);
 
 // ---- a deck of 100 slides, made here
 const t = await begin();
-await t.page.evaluate((count) => {
+const add = (from, count) => t.page.evaluate(([first, many]) => {
   const slide = (n) => [
     `Lámina ${n}\n${n} puestos abiertos por la tarde\n12 mesas en la plaza\n3 accesos nuevos`,
     `Lámina ${n}\n- Un punto con algo de texto detrás\n- Otro punto más corto\n  - Un detalle\n> Lo que se dice aquí`,
     `Lámina ${n}\n${n} % de las visitas\nRecuento propio`,
   ][n % 3];
   const data = new DataTransfer();
-  data.setData("text/plain", Array.from({ length: count }, (_, i) => slide(i + 1)).join("\n\n"));
+  data.setData("text/plain", Array.from({ length: many }, (_, i) => slide(first + i)).join("\n\n"));
   document.querySelector(".ProseMirror").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-}, SLIDES);
+}, [from, count]);
+await add(1, SLIDES);
 await t.page.waitForFunction((count) => document.querySelectorAll(".script .blk").length === count, SLIDES);
 const file = p.file("cien.pptx");
 await t.press("Control+s");
@@ -95,14 +96,17 @@ await watch(t.page);
 const middle = t.page.locator(".script .blk").nth(49).locator(".ti");
 await middle.click();
 await t.press("End");
-const letters = [];
-let title = "Lámina 50";
-for (const letter of " abre los lunes y los martes por la tarde") {
-  title += letter;
-  // A space at the end is not drawn until something follows.
-  if (letter === " ") await t.press("Space");
-  else letters.push(await key(t.page, letter, title));
-}
+const write = async (title, text) => {
+  const letters = [];
+  for (const letter of text) {
+    title += letter;
+    // A space at the end is not drawn until something follows.
+    if (letter === " ") await t.press("Space");
+    else letters.push(await key(t.page, letter, title));
+  }
+  return letters;
+};
+const letters = await write("Lámina 50", " abre los lunes y los martes por la tarde");
 row("letter, the page is free again", await t.page.evaluate(() => window.speed.done), 16);
 row("letter, on the slide", letters, 50);
 
@@ -123,6 +127,15 @@ for (let n = 10; n < 40; n++) {
   }
 }
 row("change slide", turns.filter((time) => time !== null), 50);
+
+// ---- letters again, in a deck four times as long
+await t.press("Control+End", "Control+Enter");
+await add(SLIDES + 1, SLIDES * 3);
+await t.page.waitForFunction((count) => document.querySelectorAll(".script .blk").length === count, SLIDES * 4);
+await t.page.waitForTimeout(1500);
+await t.page.locator(".script .blk").nth(249).locator(".ti").click();
+await t.press("End");
+row("letter, on the slide, with 400 slides", await write("Lámina 250", " abre los lunes y los martes"), 50);
 await t.stop();
 
 // ---- open it, from the start of the app and from the app already open

@@ -419,8 +419,8 @@ impl Deck {
                 line: straight,
                 resizes: s.kind != "diagram",
                 turns: !frame && s.kind != "contentPart",
-                groups: s.placeholder.is_none() && s.kind != "table",
-                copies: s.placeholder.is_none() && !owns,
+                groups: (s.placeholder.is_none() || s.kind == "pic") && s.kind != "table",
+                copies: (s.placeholder.is_none() || s.kind == "pic") && !owns,
                 writes: s.kind == "sp" && !straight,
                 placeholder: s.placeholder.map(|p| p.0),
                 joins: joins(doc, node).map(|j| j.map(|(id, site)| To { id, nth: 0, site })),
@@ -429,6 +429,52 @@ impl Deck {
             });
         }
         Ok(out)
+    }
+
+    /// Pictures that fill a place of the layout become loose ones, and look the same where they are.
+    /// A place holds one picture, and none of it can be in a group.
+    fn free_pictures(&mut self, index: usize, keys: &[ShapeKey]) -> Result<()> {
+        let (_, part) = self.slide(index)?;
+        let texts = self.chain(&part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
+        let docs: Vec<&Doc> = docs.iter().collect();
+        let doc = docs[0];
+        let mut patch = Patch::new(doc);
+        for s in shapes::list(&docs).into_iter().filter(|s| keys.contains(&s.key()) && s.kind == "pic" && s.placeholder.is_some()) {
+            let Some(p) = s.place else { continue };
+            for node in shapes::copies(doc, s.key()) {
+                let (Some(ph), Some(own)) = (doc_ph(doc, node), child(doc, node, "spPr")) else { continue };
+                let a = a_prefix(doc);
+                patch.remove(ph);
+                if let Some(locks) = path(doc, node, &["nvPicPr", "cNvPicPr", "picLocks"]) {
+                    patch.set_attr(locks, "noGrp", "0");
+                }
+                // What it took from its place, from the nearest that says it.
+                let line = shapes::lineage(&docs, node);
+                let from = |names: &[&str]| {
+                    line.iter().find_map(|&(i, m)| {
+                        let d = docs[i];
+                        let found = d.elements(child(d, m, "spPr")?).find(|&c| names.contains(&d.local(c)))?;
+                        (a_prefix(d) == a).then(|| d.src[d.span(found)].to_string())
+                    })
+                };
+                let mut looks = xfrm_xml(&a, &Local { x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot, flip_h: p.flip_h, flip_v: p.flip_v });
+                looks += &from(&["prstGeom", "custGeom"]).unwrap_or_else(|| format!("<{a}prstGeom prst=\"rect\"><{a}avLst/></{a}prstGeom>"));
+                for part in [&["noFill", "solidFill", "gradFill", "pattFill"][..], &["ln"], &["effectLst", "effectDag"]] {
+                    looks += &from(part).unwrap_or_default();
+                }
+                let known = ["xfrm", "prstGeom", "custGeom", "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill", "ln", "effectLst", "effectDag"];
+                for rest in doc.elements(own).filter(|&c| !known.contains(&doc.local(c))) {
+                    looks += &doc.src[doc.span(rest)];
+                }
+                patch.set_inner(own, &looks);
+            }
+        }
+        if patch.is_empty() {
+            return Ok(());
+        }
+        let out = patch.finish();
+        self.put(&part, out)
     }
 
     /// Edits the slide with the nodes of some shapes, twins included. Those of a shape come together.
@@ -830,6 +876,14 @@ impl Deck {
     /// Joins shapes in a group, which takes the place of the one in front.
     pub fn group(&mut self, index: usize, keys: &[ShapeKey], es: bool) -> Result<ShapeKey> {
         let mut made = ShapeKey { id: 0, nth: 0 };
+        self.whole(|deck| {
+            deck.free_pictures(index, keys)?;
+            deck.gather(index, keys, es, &mut made)
+        })?;
+        Ok(made)
+    }
+
+    fn gather(&mut self, index: usize, keys: &[ShapeKey], es: bool, made: &mut ShapeKey) -> Result<()> {
         self.edit_shapes(index, keys, |doc, patch, nodes| {
             let tops: BTreeSet<Id> = nodes.iter().map(|c| outer(doc, c[0])).collect();
             let parents: BTreeSet<Id> = tops.iter().map(|&t| doc.parent(t)).collect();
@@ -867,8 +921,7 @@ impl Deck {
             let ids = all.iter().filter_map(|&n| shapes::shape_id(doc, n)).map(|i| i.to_string()).collect();
             forget_timing(doc, patch, &ids);
             Ok(())
-        })?;
-        Ok(made)
+        })
     }
 
     /// Takes groups apart and leaves everything where it was. Gives back what they held.
@@ -1050,7 +1103,7 @@ impl Deck {
                 (to.flip_h, to.flip_v) = (from.flip_h, from.flip_v);
                 deck.put_at(index, *key, &now, &to)?;
             }
-            Ok(())
+            deck.free_pictures(index, &made)
         })?;
         Ok(made)
     }
