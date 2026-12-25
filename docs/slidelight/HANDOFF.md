@@ -88,7 +88,7 @@ and any failure stays on screen with "Try again".
 
 ### Checked
 
-- Engine 65 tests, native side, script and canvas arithmetic 52, real app 62 in 6 files, twice in a row.
+- Engine 65 tests, native side, script and canvas arithmetic 52, real app 63 in 6 files, three runs.
 - 41 decks made by the engine tests (`PPTX_CASES`) and the ones saved by the canvas test open in
   PowerPoint without repair, with each shape where we say (`tools/pptx-qa/canvas.py`).
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
