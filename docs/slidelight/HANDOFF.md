@@ -77,10 +77,14 @@ overwrite or close it.
 
 ### The save that failed once
 
-The cause was **not proved**: 336 forced attempts (six windows at once, the dialog answered at 0, 100 and
-800 ms) never failed again. Two holes left exactly that trace, and both are closed: the dialog
-library answered "cancelled" when Windows could not show the dialog, and a disk could take longer than
-the test waited. Reading the path also found real silent losses, closed too:
+**Cause found: the disk of the PC stops.** It came back in 2 of 20 runs of all the tests, with each step of the save
+timed. Five separate processes got stuck writing between 17:25:10 and 17:25:11 and all were freed at 17:25:22: the disk
+answered nobody for 12 s. No save was lost, all 656 ended well. The test gave up at 10 s; now it waits 30. The
+app says after 6 s that the file is still being saved, counts it as unsaved meanwhile and goes on taking edits.
+It is not the queue of the page, the dialog or a lock of ours.
+
+Reading the path found real silent losses, which had nothing to do with it and are closed: a dialog that
+Windows could not show was taken as "cancelled",
 a text the engine refused was taken as sent, closing within a second of writing on the slide did not
 ask, two decks could be saved to the same new file, errors were seen only in their own tab, and
 the recovery copy was skipped during a save. Now dialogs are our own (`dialogs.rs`), what was written is read back,
