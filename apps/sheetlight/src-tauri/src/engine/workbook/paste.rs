@@ -210,34 +210,20 @@ impl WorkbookBackend {
             if !fits(target.r0, target.c0, w, h) {
                 return Err(invalid("El área de pegado no cabe en la hoja."));
             }
-            // Formula cells one by one (each shifted to its new place); the rest in one block.
             let rect: Rect1 = (ic_row(target.r0), ic_col(target.c0), ic_row(target.r0 + w - 1), ic_col(target.c0 + h - 1));
             let mut block = HashMap::new();
-            let mut formulas = Vec::new();
             for (i, line) in clip.cells.iter().enumerate() {
                 for (j, cell) in line.iter().enumerate() {
                     let pos = (rect.0 + j as i32, rect.1 + i as i32);
-                    let is_formula = cell.input.starts_with('=');
-                    let text = if is_formula && source_index.is_none() { cell.value_input.clone() } else { cell.input.clone() };
-                    if is_formula && source_index.is_some() {
-                        formulas.push((pos, (src_rect.0 + i as i32, src_rect.1 + j as i32), cell.clone()));
-                    }
+                    let text = match (cell.input.starts_with('='), source_index) {
+                        (true, Some(_)) => super::formulas::transposed(&cell.input, (src_rect.0 + i as i32, src_rect.1 + j as i32), pos),
+                        (true, None) => cell.value_input.clone(),
+                        _ => cell.input.clone(),
+                    };
                     block.insert(pos, CellData { text, style: cell.style.clone(), link: cell.link.clone(), is_spill: cell.is_spill });
                 }
             }
-            for (pos, _, _) in &formulas {
-                if let Some(c) = block.get_mut(pos) {
-                    c.text = String::new();
-                }
-            }
             self.write_block_in_place(b, index, rect, &block)?;
-            if let Some(source_index) = source_index {
-                for (pos, src, cell) in formulas {
-                    let mut one = HashMap::new();
-                    one.insert(src, CellData { text: cell.input, style: cell.style, link: cell.link, is_spill: false });
-                    self.paste_cells(b, index, pos, source_index, (src.0, src.1, src.0, src.1), &one, false)?;
-                }
-            }
             let dest = CellRange { r0: target.r0, c0: target.c0, r1: target.r0 + w - 1, c1: target.c0 + h - 1 };
             b.cells(sheet, dest);
             b.affected += u64::from(h * w);

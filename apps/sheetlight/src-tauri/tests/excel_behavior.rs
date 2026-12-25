@@ -232,7 +232,6 @@ fn paste_values_and_transpose() {
 /// EB-C4b: transposing a formula transposes its references inside the copied
 /// range (Excel: C1 `=A1+B1` pasted transposed at A5 becomes A7 `=A5+A6`).
 #[test]
-#[ignore = "BUG (WS2, paste transpose): formula references are shifted by the paste offset instead of transposed, so A7 becomes #REF! instead of =A5+A6"]
 fn transpose_paste_transposes_formula_references() {
     let s = Sheet::new(&[(0, 0, "1"), (0, 1, "2"), (0, 2, "=A1+B1")]);
     let clip = s.copy(r(0, 0, 0, 2));

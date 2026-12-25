@@ -8,8 +8,10 @@
 
 use std::collections::HashMap;
 
+use ironcalc_base::expressions::utils::{column_to_number, number_to_column};
 use ironcalc_base::types::{Cell, Workbook};
 
+use crate::engine::types::{MAX_COLS, MAX_ROWS};
 use crate::xlsx_package::package::Package;
 use crate::xlsx_package::{a1, xml};
 
@@ -142,6 +144,96 @@ pub(super) fn relative_a1(formula: &str, row: i32) -> Option<String> {
         let same = letters > 0 && number[..len].parse::<i32>().ok()? == row;
         same.then(|| (letters + len + 2, format!("${}{}", &column[..letters], &number[..len])))
     })
+}
+
+/// One corner of a reference (`$AA41`, `AA`, `41`): column and row, each with its `$`.
+#[derive(Clone, Copy)]
+struct Corner {
+    col: Option<(i32, bool)>,
+    row: Option<(i32, bool)>,
+}
+
+impl Corner {
+    /// The corner that `text` starts with, and its length.
+    fn read(text: &str) -> Option<(Corner, usize)> {
+        let part = |at: usize, is: fn(&u8) -> bool| {
+            let fixed = text[at..].starts_with('$');
+            let start = at + usize::from(fixed);
+            let len = text.as_bytes()[start..].iter().take_while(|b| is(b)).count();
+            (len > 0).then(|| (&text[start..start + len], fixed, start + len))
+        };
+        let col = part(0, u8::is_ascii_uppercase);
+        let after = col.map_or(0, |c| c.2);
+        let row = part(after, u8::is_ascii_digit);
+        let end = row.map_or(after, |r| r.2);
+        let corner = Corner {
+            col: match col {
+                Some((name, fixed, _)) => Some((column_to_number(name).ok()?, fixed)),
+                None => None,
+            },
+            row: match row {
+                Some((number, fixed, _)) => Some((number.parse().ok().filter(|r| (1..=MAX_ROWS as i32).contains(r))?, fixed)),
+                None => None,
+            },
+        };
+        (end > 0).then_some((corner, end))
+    }
+
+    fn is_cell(&self) -> bool {
+        self.col.is_some() && self.row.is_some()
+    }
+
+    fn is_relative(&self) -> bool {
+        self.col.is_none_or(|c| !c.1) && self.row.is_none_or(|r| !r.1)
+    }
+
+    /// The corner as far from `to` in rows as it is from `from` in columns, and the other way.
+    fn turned(&self, from: (i32, i32), to: (i32, i32)) -> Option<String> {
+        let mut out = String::new();
+        if let Some((row, fixed)) = self.row {
+            let col = row - from.0 + to.1;
+            out += if fixed { "$" } else { "" };
+            out += &(1..=MAX_COLS as i32).contains(&col).then(|| number_to_column(col))??;
+        }
+        if let Some((col, fixed)) = self.col {
+            let row = col - from.1 + to.0;
+            out += if fixed { "$" } else { "" };
+            out += &(1..=MAX_ROWS as i32).contains(&row).then(|| row.to_string())?;
+        }
+        Some(out)
+    }
+}
+
+/// A formula of the cell `from` pasted transposed in the cell `to` (row, column). As in Excel, a
+/// reference turns when one of its corners is relative, and stays as it is otherwise.
+pub(super) fn transposed(formula: &str, from: (i32, i32), to: (i32, i32)) -> String {
+    let turned = replace(formula, |rest, previous| {
+        if matches!(previous, Some('$' | '[' | '@' | '#')) {
+            return None;
+        }
+        let (first, len) = Corner::read(rest)?;
+        let second = rest[len..].strip_prefix(':').and_then(Corner::read);
+        let second = second.filter(|(c, _)| c.col.is_some() == first.col.is_some() && c.row.is_some() == first.row.is_some());
+        if second.is_none() && !first.is_cell() {
+            return None;
+        }
+        let end = len + second.map_or(0, |(_, l)| l + 1);
+        if rest[end..].starts_with(|c| word(c) || matches!(c, '(' | '!' | '[' | '$')) {
+            return None;
+        }
+        let corners = [Some(first), second.map(|(c, _)| c)];
+        let turns = match second {
+            Some((last, _)) if !first.is_cell() => first.is_relative() && last.is_relative(),
+            _ => corners.iter().flatten().any(Corner::is_relative),
+        };
+        if !turns {
+            // Taken whole, so that its second half is not looked at on its own.
+            return Some((end, rest[..end].to_string()));
+        }
+        let new: Option<Vec<String>> = corners.iter().flatten().map(|c| c.turned(from, to)).collect();
+        Some((end, new.map_or_else(|| "#REF!".to_string(), |c| c.join(":"))))
+    });
+    turned.unwrap_or_else(|| formula.to_string())
 }
 
 /// `Table[@Price]` and, inside the table, `[@Price]` written in full, as the engine wants them.
@@ -309,5 +401,22 @@ mod tests {
     fn cells_that_name_their_row() {
         let sheet = r#"<c r="A2" s="1"><f>T[[#This Row],[x]]*T[[#This Row],[y]]</f><v>1</v></c><c r="B2"><f>SUM(T[x])</f></c><c r="C2"><f t="shared" ref="C2:C3" si="4">T[[#This Row],[x]]</f></c><c r="C3"><f t="shared" si="4"/></c>"#;
         assert_eq!(cells_of_this_row(sheet), [(2, 1), (2, 3), (3, 3)]);
+    }
+
+    /// Every line checked in Excel: a formula of AD40 pasted transposed in BF80, or as noted.
+    #[test]
+    fn transposes_references_as_excel_does() {
+        let turn = |f: &str, row: i32| transposed(f, (row, 30), (80, 58 + row - 40));
+        assert_eq!(turn("=$AA41+AA$41", 40), "=$AA41+AA$41");
+        assert_eq!(turn("=SUM(AA41:AC42)", 42), "=SUM(BG77:BH79)");
+        assert_eq!(turn("=SUM(AA41:$AC42)", 43), "=SUM(BG77:BH$79)");
+        assert_eq!(turn("=SUM($AA41:$AC42)", 44), "=SUM($AA41:$AC42)");
+        assert_eq!(turn("=SUM($AA:AB)", 47), "=SUM($AA:AB)");
+        assert_eq!(turn("=SUM(AA$41:AA43)", 48), "=SUM($BG77:BI77)");
+        assert_eq!(turn("=SUM($AA$41:AA43)", 49), "=SUM($BG$77:BI77)");
+        assert_eq!(transposed("=Hoja1!D5&\"D5\"&LOG10(D5)", (19, 6), (30, 17)), "=Hoja1!C28&\"D5\"&LOG10(C28)");
+        assert_eq!(transposed("=A1+$A$1", (10, 6), (30, 8)), "=#REF!+$A$1");
+        // Whole columns become whole rows (Excel leaves most of the row).
+        assert_eq!(turn("=SUM(AA:AA)", 45), "=SUM(77:77)");
     }
 }
