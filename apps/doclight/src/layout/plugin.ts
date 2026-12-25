@@ -3,6 +3,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { getParts } from "@/editor/core/parts";
 import { getResolver } from "@/editor/core/styles/resolve";
+import { drawingsReady, picturesIn } from "@/editor/core/views/drawing";
 import type { DocumentParts } from "@/model/document";
 import { staticDecorations } from "./decorations";
 import { LONG_DOCUMENT, LayoutEngine, PENDING_MIN } from "./engine";
@@ -145,12 +146,13 @@ export async function printPages(
 ): Promise<number> {
   const layout = getLayout(view);
   if (!layout) throw new Error("The view has no pagination");
+  await drawingsReady(limit);
   const root = layout.buildPrint();
   const html = document.documentElement;
   document.body.append(root);
   html.classList.add("dl-printing");
   try {
-    const missing = await loadPictures([...root.querySelectorAll<HTMLImageElement>("img:not(.ProseMirror-separator)")], limit);
+    const missing = await loadPictures(picturesIn(root), limit);
     await print();
     return missing;
   } finally {

@@ -14,8 +14,10 @@ function attribute(xml: string, element: string, name: string): string | null {
 
 const cssName = (font: string) => `"${font.replace(/["\\;{}<>]/g, "")}"`;
 
+export interface RawAttrs { xml: string; label: string; text: string }
+
 /** Charts, diagrams, embedded objects and symbols. Objects keep their size and say what they are. */
-export function rawInlineDom({ xml, label, text }: { xml: string; label: string; text: string }): DOMOutputSpec {
+export function rawInlineDom({ xml, label, text }: RawAttrs): DOMOutputSpec {
   const code = attribute(xml, "sym", "char");
   if (code && /^[0-9a-f]{1,6}$/i.test(code)) {
     const font = attribute(xml, "sym", "font");
@@ -33,6 +35,9 @@ export function rawInlineDom({ xml, label, text }: { xml: string; label: string;
     ? ["span", { class: "dl-raw-inline dl-raw-object", title: label, "data-label": label, style }]
     : ["span", { class: "dl-raw-inline", title: label }];
 }
+
+/** Whether it is drawn as a box with the size of the object. */
+export const isObjectBox = (attrs: RawAttrs): boolean => (rawInlineDom(attrs) as [string, { class: string }])[1].class.includes("dl-raw-object");
 
 /** Raised or lowered text and character borders. */
 export function rawRunCss(xml: string): string {

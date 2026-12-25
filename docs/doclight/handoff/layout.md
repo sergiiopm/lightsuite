@@ -1,6 +1,6 @@
 # Handoff: pagination layer
 
-State on 2026-12-25, sixth session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
+State on 2026-12-25, seventh session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
 How it works, API, figures and known gaps are in `apps/doclight/src/layout/README.md`.
 
 ## State
@@ -15,6 +15,7 @@ Findings 19 and 20 of `tools/word-qa/FINDINGS.md` are done too, with `src-tauri/
 | Tabs in headers, footers and notes | Center, right, decimal and leader tabs, as in the body. |
 | Drop caps and frames | Placed, with the text beside them. |
 | Text at both sides of an object | Done, square and tight. |
+| Floating objects in columns | Done, and in one column by the same way: 39 of 41 documents have every line and object where Word has them. The other two have floating tables. |
 | Columns of different width | Done. `22-columns-en` has the same lines as Word. |
 | Numbers and places of notes | As in Word: restart by section or page, own marks, formats, endnotes after each section. |
 | One paragraph of 1.6 million letters | Pages found in slices. Longest stop 0.6 s, before 2.7. Finding 19 of `REVIEW.md`. |
@@ -23,7 +24,18 @@ Findings 19 and 20 of `tools/word-qa/FINDINGS.md` are done too, with `src-tauri/
 
 ## Drawing what is still a grey box
 
-Not started. Today `app/undrawn.ts` names these objects before a PDF or a print, and each one that gets drawn has to leave that list.
+The place is ready and nothing is drawn in it yet. `resolveDrawing`, an option of the editor, gets the XML, the label and the links of an
+object and gives `{ html, width, height, css, lacks }`, at once or later. `RawView` shows that in the place of the box: in the line, floating, in
+cells, text boxes, headers, notes, PDF and print, which waits for those on their way. Box and drawing take the same room, so nothing moves.
+What is missing to turn it on:
+
+- the function of `crates/docx` that gives the HTML, and its command in `src-tauri`,
+- a cache for each document by XML and links, and `resolveDrawing` in `src/app/session.ts` and `src/app/story.ts`,
+- `drawingOf`, the third parameter of `undrawnIn`, in both calls of `src/app/output.ts`,
+- the rules and the fonts of `crates/drawing`. `css` goes in the shadow tree of each object, but `@font-face` only works in the page.
+
+Rows 1 to 6 will use the drawing code of Slidelight (SVG from Rust: charts, preset shapes, gradients, arrowheads, old metafiles), once it is a crate
+shared by the apps, and not the code of Sheetlight that the table names. An object keeps its size and its place, so nothing changes in `around.ts`. Today `app/undrawn.ts` names these objects before a PDF or a print, and each one that gets drawn has to leave that list.
 Every one keeps its XML and is only looked at, never written, so none can damage a file. The order goes by how often they
 are seen in business documents. That is a judgment, not a count of real files.
 
@@ -63,15 +75,14 @@ Move one part at a time, in this order, each in a commit that changes no behavio
    It never changes boxes or pages, so it is the safest.
 3. `story-editing.ts`: opening headers, footers and notes, and their editors over the page.
 4. `note-marks.ts`: `countNotes`, `markNotes`, `renumber`, `noteInfo`.
-5. `break-spacers.ts`: `findCuts`, `applyBreaks`, `bands`, `fitColumn`, `overhang`. State in, wanted decorations out.
-6. `object-placement.ts`: `placeOnce`, `wrapBoth`, `placeFrame`, `floatTop`, `closeLines`.
+5. `break-spacers.ts`: `findCuts`, `applyBreaks`, `bands`, `fitColumn`. State in, wanted decorations out.
+6. `object-placement.ts`: `objectsOf`, `placeObjects`, `placeInCells`, `placeFrame`, `frameArea`.
 7. `sync.ts`: matching boxes with the document and the fast paths of typing. Last, because speed depends on it.
    Run `perf.js` before and after.
 
 `engine.ts` keeps the order of the passes (`run`, `layoutFrom`, `finishPages`), the only `dispatch` and the public API: some
 500 lines. No part may dispatch or call another part. They return what they want, and the engine decides.
-Two places need care: `layoutPagesOnly` replaces `placeObjects` for a moment, better as a parameter, and
-`renumber` and `placeObjects` call `layoutFrom` again.
+One place needs care: `renumber` calls `layoutFrom` again.
 
 ## For the editor and the shell
 
@@ -89,3 +100,8 @@ Two places need care: `layoutPagesOnly` replaces `placeObjects` for a moment, be
 
 - A real input method, a real printer or the print dialog.
 - Tight wrapping of rotated objects.
+
+## Next
+
+- Floating tables. `23-table-first` and `24-table-margin` have what Word does. They have to leave the text as frames do, move whole to the next column
+  and, in one column, go on in the next page beside the text.

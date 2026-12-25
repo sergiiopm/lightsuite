@@ -32,16 +32,32 @@ const boxAt = (view: EditorView, pos: number): Box | null => {
   return box.width || box.height ? box : null;
 };
 
+/** Where the lines of a paragraph are, without the objects that are out of them. */
+function linesOf(dom: HTMLElement): Box[] {
+  const range = dom.ownerDocument.createRange();
+  range.selectNodeContents(dom);
+  const boxes = Array.from(range.getClientRects()).filter((box) => box.height > 0);
+  const key = ({ left, top, right, bottom }: Box) => [left, top, right, bottom].map(Math.round).join();
+  const out = new Set(Array.from(dom.querySelectorAll(".dl-anchored, .dl-anchored *"), (element) => key(element.getBoundingClientRect())));
+  return out.size ? boxes.filter((box) => !out.has(key(box))) : boxes;
+}
+
 /** The paragraph nearest to the point inside `parent`, on the page that was clicked if it has any. */
 function nearestBlock(view: EditorView, parent: PmNode, start: number, point: Point, page: Box | null): number {
   const children: { node: PmNode; pos: number }[] = [];
   parent.forEach((node, offset) => {
     if (node.isTextblock || !node.isLeaf) children.push({ node, pos: start + offset });
   });
-  const boxOf = ({ pos }: { pos: number }) => boxAt(view, pos);
+  const onThePage = (box: Box) => !page || (box.top < page.bottom && box.bottom > page.top);
+  const boxOf = ({ pos }: { pos: number }) => {
+    const dom = view.nodeDOM(pos);
+    // One that goes on in another column has a box where its lines are not.
+    if (dom instanceof HTMLElement && dom.querySelector(":scope .dl-shift:not(.dl-anchored)")) return nearest(linesOf(dom).filter(onThePage), (box) => box, point);
+    return boxAt(view, pos);
+  };
   const onPage = page && children.filter((child) => {
     const box = boxOf(child);
-    return box && box.top < page.bottom && box.bottom > page.top;
+    return box && onThePage(box);
   });
   const child = nearest(onPage?.length ? onPage : children, boxOf, point);
   if (!child) return -1;
@@ -52,9 +68,7 @@ function nearestBlock(view: EditorView, parent: PmNode, start: number, point: Po
 function nearestInLine(view: EditorView, pos: number, point: Point, page: Box | null): number {
   const dom = view.nodeDOM(pos) as HTMLElement;
   const end = pos + view.state.doc.nodeAt(pos)!.nodeSize - 1;
-  const range = dom.ownerDocument.createRange();
-  range.selectNodeContents(dom);
-  const boxes = Array.from(range.getClientRects()).filter((box) => box.height > 0);
+  const boxes = linesOf(dom);
   const onPage = page ? boxes.filter((box) => box.top < page.bottom && box.bottom > page.top) : [];
   const all = onPage.length ? onPage : boxes;
   const beside = nearest(all, (box) => box, point);

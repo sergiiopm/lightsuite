@@ -1,11 +1,17 @@
 /** Fills one frame (a page or a column) with boxes and decides where it ends. */
 import type { Box, Cell, TableBox, TextBox } from "./boxes";
+import { besideOf, clearTop, objectKey, type Around } from "./around";
 import type { NoteRoom, RoomSnapshot } from "./notes";
 
 /** Tolerance of the "does it fit" test, in pixels. */
 export const EPS = 0.1;
 
-export interface TextCursor { line: number; forced: number }
+export interface TextCursor {
+  line: number;
+  forced: number;
+  /** Where the line starts, when the lines are worked out here. */
+  at?: number;
+}
 export interface RowCursor {
   row: number;
   /** Cells already begun on an earlier page. `null`: nothing left. */
@@ -41,6 +47,11 @@ export interface Placed {
   /** From the top of the frame. */
   y: number;
   bottom: number;
+  /** Lines of a paragraph that are here. */
+  from: number;
+  to: number;
+  /** Lowered to go under an object. */
+  lowered: boolean;
 }
 
 export type Reason = "full" | "page" | "column" | "section" | "end";
@@ -57,8 +68,8 @@ export interface FillResult {
   headerHeight: number;
 }
 
-/** How to treat the space above the first box. */
-export type TopSpace = "none" | "full" | "section" | "lead";
+/** How to treat the space above the first box. `rest`: what is left of it after the space of the block above. */
+export type TopSpace = "none" | "full" | "section" | "lead" | "rest";
 
 export interface FillOptions {
   limit: number;
@@ -72,6 +83,8 @@ export interface FillOptions {
   nested?: boolean;
   /** Of this column, when they are not all the same. */
   width?: number;
+  /** Objects of the page, where text cannot go around them by itself. */
+  around?: Around;
 }
 
 interface Step extends Placed {
@@ -81,13 +94,17 @@ interface Step extends Placed {
   room: RoomSnapshot | null;
 }
 
+/** Space after the block above `index`, seen through the mark that ends a section. */
+export const afterOf = (boxes: readonly Box[], index: number): number =>
+  (boxes[index - 1]?.mark ? boxes[index - 2] : boxes[index - 1])?.after ?? 0;
+
 export function topSpace(boxes: readonly Box[], index: number, mode: TopSpace): number {
   const box = boxes[index];
   if (mode === "none") return 0;
   if (mode === "lead") return box.lead;
+  if (mode === "rest") return Math.max(0, box.lead - afterOf(boxes, index));
   if (mode === "section") {
-    const above = boxes[index - 1]?.mark ? boxes[index - 2] : boxes[index - 1];
-    return Math.max(0, box.before - (above?.after ?? 0));
+    return Math.max(0, box.before - afterOf(boxes, index));
   }
   return box.before;
 }
@@ -99,7 +116,8 @@ export function headerHeightOf(box: TableBox, cursor: RowCursor, limit: number):
 }
 
 export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions): FillResult {
-  const { limit, room, nested } = options;
+  const { limit, room, nested, around } = options;
+  const beside = around && besideOf(around);
   const steps: Step[] = [];
   let y = 0;
   let fit = 0;
@@ -108,7 +126,7 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
   const available = () => limit - (room?.height ?? 0);
   const done = (next: Cursor | null, reason: Reason, brk: RawBreak | null): FillResult => ({
     next, reason, y, fit, brk, headerHeight,
-    placed: steps.map(({ box, y: top, bottom }) => ({ box, y: top, bottom })),
+    placed: steps.map(({ box, y: top, bottom, from, to, lowered }) => ({ box, y: top, bottom, from, to, lowered })),
   });
   const blockBreak = (index: number, reason: Reason): FillResult =>
     done({ index }, reason, { box: boxes[index], at: "block", bottom: y });
@@ -140,13 +158,21 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
     if (!isFirst && box.breakBefore && !nested) return blockBreak(index, "page");
 
     const continuing = Boolean(resumed?.text || resumed?.row);
-    if (options.width !== undefined && box.kind === "text") box.reflow(options.width, resumed?.text?.line ?? 0);
     const gap = isFirst ? (continuing ? 0 : topSpace(boxes, index, options.top)) : box.lead;
     const fitGap = isFirst ? (options.top === "lead" && !continuing ? box.fitLead : gap) : box.fitLead;
-    const top = y + gap;
-    const fitTop = fit + fitGap;
+    let top = y + gap;
+    let fitTop = fit + fitGap;
+    const line = resumed?.text?.line ?? 0;
+    let lowered = 0;
+    if (box.frame) { /* Takes no room. */ }
+    else if (around && (around.objects.length || (box.kind === "text" && (box.plan || box.anchors.length)))) {
+      if (box.kind === "text") box.reflow(around.width, line, { beside: beside!, top: around.top + top });
+      if (!continuing && !(box.kind === "text" && (box.plan?.flow || box.mark))) lowered = clearTop(beside!, around.width, box, around.top + top, box.h) - around.top - top;
+    } else if (options.width !== undefined && box.kind === "text") box.reflow(options.width, line);
+    top += lowered;
+    fitTop += lowered;
     const step: Step = {
-      box, index, y: top, bottom: top, yBefore: y, fitBefore: fit, room: room?.save() ?? null,
+      box, index, y: top, bottom: top, yBefore: y, fitBefore: fit, room: room?.save() ?? null, from: line, to: Infinity, lowered: lowered > 0,
     };
     const accept = (bottom: number, fitBottom: number) => {
       y = bottom;
@@ -158,17 +184,19 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
     if (box.kind === "text") {
       const forced = box.forced.length > (resumed?.text?.forced ?? 0);
       if (box.mark && !isFirst) accept(top + box.h, fit);
-      else if (!continuing && !forced && box.notes.length === 0 && fitTop + Math.max(box.fit, box.whole?.fit ?? 0) + tail(box, room) <= available() + EPS) {
+      else if (!continuing && !forced && !(around && box.anchors.length) && box.notes.length === 0 && fitTop + box.fit + tail(box, room) <= available() + EPS) {
         accept(top + box.h, fitTop + box.fit);
       } else {
-        const result = placeText(box, resumed?.text, top, fitTop, limit, room, options.force && isFirst);
+        const result = placeText(box, resumed?.text, top, fitTop, limit, room, options.force && isFirst, isFirst, around);
         if (result.line === null) {
           accept(result.bottom, result.fitBottom);
         } else if (result.placed) {
           accept(result.bottom, result.fitBottom);
           const forcedIndex = result.forced;
+          step.to = result.line;
+          const at = box.plan?.flow ? { at: box.plan.lines[result.line]?.start } : {};
           return done(
-            { index, text: { line: result.line, forced: (resumed?.text?.forced ?? 0) + (forcedIndex === null ? 0 : 1) } },
+            { index, text: { line: result.line, forced: (resumed?.text?.forced ?? 0) + (forcedIndex === null ? 0 : 1), ...at } },
             forcedIndex === null ? "full" : box.forced[forcedIndex].kind,
             {
               box, at: "line", bottom: result.bottom, line: result.line,
@@ -217,7 +245,7 @@ interface TextResult {
 
 function placeText(
   box: TextBox, cursor: TextCursor | undefined, top: number, fitTop: number, limit: number,
-  room: NoteRoom | null, force: boolean,
+  room: NoteRoom | null, force: boolean, atTop: boolean, around?: Around,
 ): TextResult {
   const lines = box.lines();
   const from = cursor?.line ?? 0;
@@ -231,8 +259,18 @@ function placeText(
   const bottomAt = (line: number) => (line === lines.length ? box.h : (lines[line - 1]?.bottom ?? 0)) - base;
   const fitAt = (line: number) => (line === lines.length ? box.fit : (lines[line - 1]?.fitBottom ?? 0)) - fitBase;
 
+  /** Lines whose object would not go in this frame: they wait for the next one, as in Word. */
+  const waiting = new Set<number>();
+  const banned = new Set<number>();
+  for (const rel of around ? box.anchors : []) {
+    const reach = around!.reach(box, rel, atTop);
+    if (around!.banned.has(objectKey({ box, rel }))) banned.add(box.lineOf(rel - 1));
+    else if (reach !== null && top + reach > limit + EPS) waiting.add(box.lineOf(rel - 1));
+  }
+
   let line = from;
   while (line < end) {
+    if ((waiting.has(line) && !(atTop && line === from)) || (banned.has(line) && !(force && line === from))) break;
     saves[line] = room?.save() ?? null;
     const { notes } = lines[line];
     const bottom = fitTop + lines[line].fitBottom - fitBase + (line === lines.length - 1 ? tail(box, room, notes) : 0);
@@ -247,11 +285,6 @@ function placeText(
     fitBottom: at === from ? fitTop : fitTop + fitAt(at),
   });
   if (line === end) {
-    const { whole } = box;
-    if (whole && !cursor && whole.cut < end && fitTop + whole.fit > limit - (room?.height ?? 0) + EPS) {
-      if (saves[whole.cut]) room?.restore(saves[whole.cut]!);
-      return stop(whole.cut, null);
-    }
     if (forcedLine !== Infinity) return stop(forcedLine, forcedIndex);
     return { line: null, forced: null, placed: true, bottom: top + bottomAt(line), fitBottom: fitTop + fitAt(line) };
   }

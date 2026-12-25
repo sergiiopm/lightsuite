@@ -60,3 +60,4 @@ export { blocksToMarkdown, markdownToDocument } from "./convert/markdown";
 export { blocksToText, textToBlocks, textToDocument } from "./convert/text";
 export { ommlToMathml } from "./views/omml";
 export type { MediaResolver } from "./views/image";
+export type { Drawing, DrawingResolver, DrawingSource } from "./views/drawing";

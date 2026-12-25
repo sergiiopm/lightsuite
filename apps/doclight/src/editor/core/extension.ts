@@ -5,7 +5,7 @@ import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { NodeSelection, Plugin, type Command } from "@tiptap/pm/state";
 import { columnResizing, tableEditing } from "@tiptap/pm/tables";
-import type { EditorView } from "@tiptap/pm/view";
+import type { EditorView, NodeViewConstructor } from "@tiptap/pm/view";
 import type { DocumentParts, NodeJson } from "@/model/document";
 import { clipboardPlugin, type ClipboardOptions } from "./clipboard/plugin";
 import { lockTest } from "./commands/locks";
@@ -26,6 +26,7 @@ import { columnWidthPlugin, directTextPlugin, homeKey, listShortcuts, paragraphM
 import { schemaExtensions } from "./schema";
 import { shouldTrack, trackTransaction } from "./track/rewrite";
 import { ImageView, type MediaResolver } from "./views/image";
+import { RawView, type DrawingResolver } from "./views/drawing";
 import { MathView } from "./views/math";
 import { ShapeView } from "./views/shape";
 import { TableNodeView } from "./views/table";
@@ -36,6 +37,8 @@ export interface DoclightOptions extends ClipboardOptions {
   author?: () => string;
   /** URL to show for a media id. */
   resolveMedia?: MediaResolver;
+  /** Draws what the document keeps as XML. Without it, or when it gives nothing, a grey box says what it is. */
+  resolveDrawing?: DrawingResolver;
   /** Replaces or adds shortcuts. */
   shortcuts?: Record<string, Command>;
   /** Start lists from "- " and "1. ". Default true. */
@@ -76,15 +79,20 @@ const equationShortcut = (options: DoclightOptions): Command => (state, _dispatc
 const authorOf = (options: DoclightOptions) => () => options.author?.() || "Doclight";
 
 function interactionPlugin(options: DoclightOptions): Plugin {
+  const objects: Record<string, NodeViewConstructor> = {
+    image: (node, view, getPos) => new ImageView(node, view, getPos, options.resolveMedia ?? (() => null)),
+    rawInline: (node) => new RawView(node, options.resolveDrawing),
+  };
   return new Plugin({
     props: {
       nodeViews: {
         table: (node, view) => new TableNodeView(node, view),
-        image: (node, view, getPos) => new ImageView(node, view, getPos, options.resolveMedia ?? (() => null)),
+        ...objects,
         math: (node, view) => new MathView(node, view),
         tab: (_node, view) => new TabView(view),
         shape: (node, view, getPos) => new ShapeView(node, view, getPos, {
           author: authorOf(options),
+          objects,
           plugins: () => nestedPlugins(view, options),
         }),
       },
