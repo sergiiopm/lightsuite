@@ -33,7 +33,7 @@ node src-tauri/tests/app/start.mjs        time until the window and the text, re
 `native.mjs` replaces `target/debug/doclight.exe` with one that has a test page. Close every test
 process before building again, or the exe is locked.
 
-Measured on 0.2.6 (commit 0a98cc4): `doclight.exe` 7.0 MB, installer 2.6 MB. Counted from the start of the
+Measured on 0.2.6 (commit 47f1b13): `doclight.exe` 7.2 MB, installer 2.7 MB. Counted from the start of the
 process, the window shows after 0.4 to 0.65 s and the text of a document is painted after 0.7 to 0.9 s
 (medians of several rounds, with other work using about 60 % of the CPU). The files were already in memory: the
 first start after turning on the PC takes longer and is not measured.
