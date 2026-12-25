@@ -8,6 +8,9 @@ import { drag } from "~/order/drag";
 import { slideGaps } from "~/order/script";
 import { header, headersOf, moveSlides } from "~/order/sections";
 import type { Section } from "~/app/model";
+import { useStore } from "@/app/store";
+import { View } from "~/zoom/View";
+import { turnWheel, zoom } from "~/zoom/zoom";
 import { Live } from "./live";
 import { Marks } from "~/comments/Marks";
 
@@ -135,11 +138,12 @@ export function Stage({ deck }: { deck: Deck }) {
   const state = useDeck(({ current, slide, chosen, drawing }) => `${current}/${slide?.rev}/${drawing}/${chosen.map(({ id, nth }) => `${id}.${nth}`)}`, "");
   useEffect(() => live.current?.update(), [state]);
   const damaged = useDeck(({ slide }) => slide?.damaged ?? false, false);
+  const zoomed = useStore(zoom, ({ level }) => level !== null);
   const [w, h] = deck.size;
   return (
-    <div className="show" onPointerDown={(event) => { if (event.target === event.currentTarget) deck.pick(null); }}>
+    <div className="show" data-zoomed={zoomed || undefined} onWheel={({ nativeEvent }) => turnWheel(nativeEvent)} onPointerDown={(event) => { if (event.target === event.currentTarget) deck.pick(null); }}>
       <div className="show-in" style={{ ["--ratio" as string]: w / h }}>
-        <div className="show-live" ref={place} hidden={failed}><Marks deck={deck} /></div>
+        <View width={w}><div className="show-live" ref={place} hidden={failed}><Marks deck={deck} /></div></View>
         {failed && <p className="show-failed" style={{ aspectRatio: `${w} / ${h}` }}>{t(damaged ? "stage.damaged" : "stage.failed")}</p>}
         {deck.scripted ? <Compositions deck={deck} /> : !damaged && <Notes deck={deck} />}
       </div>
