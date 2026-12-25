@@ -63,6 +63,8 @@ Confirmed. `src/editor/core/commands/insert.ts:176`.
 " sigue" takes the `FootnoteReference` style, on screen and in the file. Word goes on with normal text (checked).
 It happens with every note written in the middle of a sentence. The tests insert notes and never type after them.
 **Fix:** the style of a note mark must not pass to what is typed next.
+**Answer:** fixed in 609306a. Typing after a note, comment, reference, link or equation takes the format of the text beside it. `tests/editor/browser/typing.test.ts`
+types 42 scenarios with the keyboard, one of them a whole document, and compares the structure with what Word left for the same steps.
 
 ### 5. A page break stays inside the paragraph, so a heading takes the cover with it
 Confirmed, and compared with Word. `src/editor/core/commands/editing.ts:79`.
@@ -72,6 +74,8 @@ Confirmed, and compared with Word. `src/editor/core/commands/editing.ts:79`.
 "Portada" also becomes Heading 1. The outline and the table of contents show "Portada Titulo" on page 1, and a table of
 contents inserted there lands on the cover. Word leaves three paragraphs, with the break alone in the second. This is
 the first thing anyone does in a proposal with a cover. **Fix:** split the paragraph when inserting the break, as Word does.
+**Answer:** fixed in 609306a, for page and column breaks. Section breaks already split. Same test, and the 46 files of Word QA stay identical when
+only opened and saved. Inside a table cell the break stays in its paragraph, where Word splits the table.
 
 ## Important
 
@@ -84,6 +88,7 @@ not in this candidate and not reviewed here.
 Confirmed. The new image stays selected, so the next letter replaces it. In Word, typing with a selected picture kept it
 (checked by automation). Ctrl+Z brings it back, but the user may be looking at the text.
 **Fix:** put the cursor after the image, or make typing with a selected image write after it.
+**Answer:** both, in 609306a, also for shapes and equations. A click still selects them. Test "a selected object" in `tests/editor/browser/typing.test.ts`.
 
 ### 8. In Spanish, Ctrl+G does nothing
 Confirmed. `src/shell/keys.ts:10`, `src/shell/commands.ts:112-142`. Ctrl+G saves in Spanish Word. Here it is swallowed without a
@@ -156,6 +161,8 @@ mutated files caused no panic, so the risk is low. **Fix:** `panic = "unwind"` i
     **Answer:** fixed in 6b339e2, test "a note that is being written" in `tests/layout/notes.test.ts`, with notes from a file, new ones
     and those with their own mark. The number is drawn over the editor and is never text.
 22. **No automatic corrections:** straight quotes, `--`, `(c)`. Lists with `- ` and `1. ` do work.
+    **Answer:** done in 609306a, each with its own Ctrl+Z. Test "corrections while typing" in `tests/editor/browser/typing.test.ts`. Quotes follow the language of the
+    text, measured in Word. Capitals are off by default. The core has the option `autoCorrect`. The setting in the interface is pending.
 23. **The palette is literal:** "page number" gives "Section and page numbers" first, and "plantillas" and "administrar estilos" give nothing.
 24. **Contrast in the light theme:** 3.7 to 1 in the text of the empty outline, 4.1 in "Mixed styles" and in the "Ctrl K" hint. The dark theme passes.
 25. **No key goes from the text to the bar.** F6, Alt and Alt+F10 do nothing. The palette covers most of it.
