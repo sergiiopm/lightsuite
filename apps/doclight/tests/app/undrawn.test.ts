@@ -20,7 +20,7 @@ it("counts what is in headers, footers and notes", () => {
   expect(named(withStories(line(), line(raw("smartArt"))))).toEqual({ smartArt: 1 });
   expect(named({ footnotes: { 1: line(raw("ole")) } })).toEqual({ ole: 1 });
   expect(named({ endnotes: { 1: line(raw("group")) } })).toEqual({ group: 1 });
-  const shape: NodeJson = { type: "shape", attrs: { textDoc: line(raw("chart")) } };
+  const shape: NodeJson = { type: "shape", attrs: { geometry: "rect", textDoc: line(raw("chart")) } };
   expect(named(withStories(line(shape), line(raw("chart"))), line(raw("chart")))).toEqual({ chart: 3 });
 });
 

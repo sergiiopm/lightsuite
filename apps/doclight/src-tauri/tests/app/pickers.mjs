@@ -21,10 +21,17 @@ const fontOf = async (words, file, isNew) => {
 };
 const file = t.at.file("fonts.docx");
 
-// With room for the font in the bar. The window opens without it.
-await page.setViewportSize({ width: 1700, height: 900 });
-
 await check("pickers", {
+  async "font: in the bar of the window as it opens, in both languages"() {
+    assert.equal(await page.evaluate(() => innerWidth), 1180);
+    for (const [language, more] of [["en", "More tools"], ["es", "Más herramientas"]]) {
+      await page.evaluate((value) => { localStorage.setItem("doclight.language", value); location.reload(); }, language);
+      await page.waitForFunction((value) => document.documentElement.lang === value && document.querySelector(".scroll:not(.is-hidden) .dl-sheet"), language);
+      assert(await page.locator(".tools .pick-font").isVisible(), language);
+      assert.equal(await page.getByRole("button", { name: more }).count(), 0, language);
+    }
+    await t.text.click();
+  },
   async "font: the first time, faster than its list, with the button pressed by a key"() {
     await t.type("uno");
     await t.press("Control+a");
@@ -62,7 +69,7 @@ await check("pickers", {
     assert.equal(await fontOf("cuatro", file), "Garamond");
   },
   async "font: inside the tools that do not fit"() {
-    await page.setViewportSize({ width: 1180, height: 800 });
+    await page.setViewportSize({ width: 860, height: 800 });
     await page.getByRole("button", { name: "Más herramientas" }).click();
     await font.click();
     assert.equal(await active(), "Buscar fuente");

@@ -17,6 +17,7 @@ export const es = {
   wordArt: "{count} texto de WordArt|{count} textos de WordArt",
   textBox: "{count} cuadro de texto antiguo|{count} cuadros de texto antiguos",
   drawing: "{count} dibujo|{count} dibujos",
+  shape: "{count} forma tal como es|{count} formas tal como son",
   oldImage: "{count} imagen en un formato antiguo|{count} imágenes en un formato antiguo",
   pageBorder: "un borde de página hecho con dibujos|un borde de página hecho con dibujos",
 };

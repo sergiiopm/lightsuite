@@ -9,4 +9,5 @@ export const en: typeof es = {
   textBox: "Text box",
   drawing: "Drawing",
   image: "Picture",
+  embedded: "This embedded object is seen here as a picture. To open it or change it, use Word.",
 };

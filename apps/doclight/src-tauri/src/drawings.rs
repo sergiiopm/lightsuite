@@ -19,6 +19,8 @@ pub struct Wanted {
     xml: String,
     links: Option<Value>,
     name: String,
+    /// Of a shape: all its attributes, `raw` included, and then nothing else counts.
+    shape: Option<Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,7 +47,11 @@ fn draw(store: &Store, id: &str, objects: &[Wanted]) -> Result<Vec<Option<Drawn>
     store.look(id, |session| {
         let page = session.objects();
         let drawn = |object: docx::Object| Drawn { html: object.html, width: object.width, height: object.height, lacks: object.lacks.objects, fonts: object.lacks.fonts };
-        objects.iter().map(|o| page.draw(&o.xml, o.links.as_ref(), &o.name).map(drawn)).collect()
+        let draw = |o: &Wanted| match &o.shape {
+            Some(attrs) => page.shape(attrs, &o.name),
+            None => page.draw(&o.xml, o.links.as_ref(), &o.name),
+        };
+        objects.iter().map(|o| draw(o).map(drawn)).collect()
     })
 }
 
@@ -74,7 +80,7 @@ mod tests {
     fn find(value: &Value, label: &str) -> Option<Wanted> {
         if value["type"] == "rawInline" && value["attrs"]["label"] == label {
             let attrs = &value["attrs"];
-            return Some(Wanted { xml: attrs["xml"].as_str()?.into(), links: attrs.get("links").cloned(), name: "o1".into() });
+            return Some(Wanted { xml: attrs["xml"].as_str()?.into(), links: attrs.get("links").cloned(), name: "o1".into(), shape: None });
         }
         match value {
             Value::Object(fields) => fields.values().find_map(|v| find(v, label)),
@@ -91,7 +97,7 @@ mod tests {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../tests/docx-corpus/files/{file}.docx"));
             let opened = store.open(&path, false).unwrap();
             let object = find(&serde_json::to_value(&opened).unwrap(), label).unwrap();
-            let damaged = Wanted { xml: object.xml[..object.xml.len() / 2].into(), links: None, name: "o2".into() };
+            let damaged = Wanted { xml: object.xml[..object.xml.len() / 2].into(), links: None, name: "o2".into(), shape: None };
             let drawn = draw(&store, &opened.id, &[object, damaged]).unwrap();
             let first = drawn[0].as_ref().unwrap();
             assert!(first.html.contains(text) && first.width > 100.0 && first.lacks.is_empty(), "{first:?}");

@@ -91,6 +91,7 @@ export interface ShapeAttrs {
   textColor?: string | null;
   textAnchor?: "middle" | "bottom" | null;
   raw: string | null;
+  links?: unknown;
 }
 
 export type FieldKind = "page" | "numPages" | "toc" | "ref" | "date" | "mergeField" | "other";

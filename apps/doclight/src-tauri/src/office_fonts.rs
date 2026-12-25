@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use crate::error::{Code, Error, Result};
+use crate::system::{Known, Named};
 
 const TRUETYPE: [&[u8]; 3] = [&[0, 1, 0, 0], b"OTTO", b"true"];
 /// Of the tables read here. Real ones are far smaller.
@@ -33,8 +34,28 @@ pub struct Face {
 pub struct Found {
     name: String,
     installed: bool,
-    /// Those of Office when Windows does not have the font. Neither: it is not on this PC.
+    /// Those of Office when Windows does not have the font.
     faces: Vec<Face>,
+    /// Those of Windows that the page has to be told, because the document says more than the family. Neither these nor
+    /// the ones of Office: it is not on this PC.
+    local: Vec<Local>,
+}
+
+/// One font of Windows, by its whole name.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct Local {
+    name: String,
+    family: String,
+    bold: bool,
+    italic: bool,
+    /// It is drawn as it is, also for bold and italic text.
+    alone: bool,
+}
+
+impl Local {
+    fn new(font: Named, alone: bool) -> Local {
+        Local { name: font.name, family: font.family, bold: font.bold, italic: font.italic, alone }
+    }
 }
 
 struct Font {
@@ -61,14 +82,27 @@ impl OfficeFonts {
     }
 
     /// Where each font of a document is. The folders are only looked at if Windows lacks one.
-    pub fn find(&self, names: Vec<String>, is_installed: impl Fn(&str) -> bool) -> Vec<Found> {
-        let installed: Vec<bool> = names.iter().map(|name| is_installed(name)).collect();
-        let fonts = if installed.contains(&false) { self.scan() } else { Vec::new() };
-        names
-            .into_iter()
-            .zip(installed)
-            .map(|(name, installed)| Found { faces: if installed { Vec::new() } else { faces_of(&name, &fonts) }, name, installed })
-            .collect()
+    pub fn find(&self, names: Vec<String>, windows: impl Fn(&str) -> Known) -> Vec<Found> {
+        let known: Vec<Known> = names.iter().map(|name| windows(name)).collect();
+        let fonts = if known.contains(&Known::No) { self.scan() } else { Vec::new() };
+        let missing = |name: &str| {
+            let own = faces_of(name, &fonts);
+            let Some(family) = family_in(name).filter(|_| own.is_empty()) else { return (own, Vec::new()) };
+            match windows(family) {
+                Known::Family(all) => (Vec::new(), all.into_iter().map(|font| Local::new(font, false)).collect()),
+                _ => (faces_of(family, &fonts), Vec::new()),
+            }
+        };
+        let find = |(name, known): (String, Known)| {
+            let installed = matches!(known, Known::Family(_));
+            let (faces, local) = match known {
+                Known::Family(_) => (Vec::new(), Vec::new()),
+                Known::One(font) => (Vec::new(), vec![Local::new(font, true)]),
+                Known::No => missing(&name),
+            };
+            Found { name, installed, faces, local }
+        };
+        names.into_iter().zip(known).map(find).collect()
     }
 
     /// Only the fonts found in the folder have an address, so no other file can be asked for.
@@ -107,6 +141,16 @@ impl OfficeFonts {
         *self.files.lock().unwrap_or_else(PoisonError::into_inner) = files;
         fonts
     }
+}
+
+/// The family in a name that says more, as "Arial Bold". Where Windows does not know the whole name, because it has it in
+/// another language, Word draws the usual font of the family, and not the bold one.
+fn family_in(name: &str) -> Option<&str> {
+    let without = |end: &str| {
+        let at = name.len().checked_sub(end.len())?;
+        name.get(at..).is_some_and(|rest| rest.eq_ignore_ascii_case(end)).then(|| &name[..at])
+    };
+    [" Bold Italic", " Bold", " Italic"].into_iter().find_map(without).or_else(|| name.split_once('-').map(|(family, _)| family)).filter(|family| !family.is_empty())
 }
 
 /// Office keeps old versions next to the new ones.
@@ -224,11 +268,32 @@ pub mod tests {
     fn finds_the_newest_file_of_each_face() {
         let dir = cache();
         let fonts = OfficeFonts::new(vec![dir.0.clone()]);
-        let mut found = fonts.find(vec!["aptos".into(), "Arial".into(), "Nowhere".into()], |name| name == "Arial");
+        let mut found = fonts.find(vec!["aptos".into(), "Arial".into(), "Nowhere".into()], |name| if name == "Arial" { Known::Family(Vec::new()) } else { Known::No });
         let faces = std::mem::take(&mut found[0].faces);
         assert_eq!(faces.iter().map(|f| (f.bold, f.italic, f.line)).collect::<Vec<_>>(), [(false, false, 1.28), (true, true, 1.0)]);
         assert_eq!(fonts.read(&faces[0].id).unwrap().0, std::fs::read(dir.0.join(r"Aptos\2.ttf")).unwrap());
         assert_eq!(found.iter().map(|f| (f.installed, f.faces.len())).collect::<Vec<_>>(), [(false, 0), (true, 0), (false, 0)]);
+    }
+
+    /// What Word 365 does on a Windows in Spanish, seen in its PDF.
+    #[test]
+    fn a_whole_name_is_found_as_word_does() {
+        let named = |family: &str, name: &str, bold| Named { family: family.into(), name: name.into(), bold, italic: false };
+        let windows = |name: &str| match name {
+            "Arial" => Known::Family(vec![named("Arial", "Arial", false), named("Arial", "Arial Negrita", true)]),
+            "Cambria Bold" => Known::One(named("Cambria", "Cambria Bold", true)),
+            _ => Known::No,
+        };
+        let dir = cache();
+        let names = ["Cambria Bold", "Arial Bold", "Arial bold ITALIC", "Arial-BoldMT", "Aptos Bold", "Nowhere Bold", " Bold", "-"];
+        let found = OfficeFonts::new(vec![dir.0.clone()]).find(names.map(String::from).to_vec(), windows);
+        assert_eq!(found[0].local, [Local::new(named("Cambria", "Cambria Bold", true), true)]);
+        for usual in &found[1..4] {
+            assert_eq!(usual.local.iter().map(|f| (f.name.as_str(), f.bold, f.alone)).collect::<Vec<_>>(), [("Arial", false, false), ("Arial Negrita", true, false)]);
+        }
+        assert_eq!((found[4].faces.len(), found[4].local.len()), (2, 0));
+        assert!(found[5..].iter().all(|f| f.faces.is_empty() && f.local.is_empty()));
+        assert!(found.iter().all(|f| !f.installed));
     }
 
     /// Those of the installation are together in one folder.
@@ -237,7 +302,7 @@ pub mod tests {
         let (dir, own) = (cache(), Folder::new());
         own.file("GARA.TTF", &font("Garamond", 1, 0x40));
         let fonts = OfficeFonts::new(vec![dir.0.clone(), PathBuf::from(r"C:\nowhere"), own.0.clone()]);
-        let found = fonts.find(vec!["Aptos".into(), "Garamond".into()], |_| false);
+        let found = fonts.find(vec!["Aptos".into(), "Garamond".into()], |_| Known::No);
         assert_eq!(found.iter().map(|f| f.faces.len()).collect::<Vec<_>>(), [2, 1]);
         assert!(fonts.read(&found[1].faces[0].id).is_ok());
     }
@@ -280,7 +345,7 @@ pub mod tests {
     fn what_takes_the_place_of_a_font_is_not_given() {
         let dir = cache();
         let fonts = OfficeFonts::new(vec![dir.0.clone()]);
-        let id = fonts.find(vec!["Aptos".into()], |_| false)[0].faces[0].id.clone();
+        let id = fonts.find(vec!["Aptos".into()], |_| Known::No)[0].faces[0].id.clone();
         assert!(fonts.read(&id).is_ok());
         dir.file(r"Aptos\2.ttf", b"private notes");
         assert_eq!(fonts.read(&id).unwrap_err().code, Code::NotFound);
@@ -302,7 +367,7 @@ pub mod tests {
     #[test]
     fn a_pc_without_office_has_none() {
         for folders in [Vec::new(), vec![PathBuf::from(r"C:\nowhere\fonts")]] {
-            let found = OfficeFonts::new(folders).find(vec!["Aptos".into()], |_| false);
+            let found = OfficeFonts::new(folders).find(vec!["Aptos".into()], |_| Known::No);
             assert!(!found[0].installed && found[0].faces.is_empty());
         }
     }
@@ -317,7 +382,7 @@ pub mod tests {
         junction(&link, &outside.0.join("Aptos"));
         let fonts = OfficeFonts::new(vec![dir.0.clone()]);
         assert!(fonts.read("0").is_err(), "nothing was looked for yet");
-        assert!(fonts.find(vec!["Outside".into()], |_| false)[0].faces.is_empty());
+        assert!(fonts.find(vec!["Outside".into()], |_| Known::No)[0].faces.is_empty());
         for id in ["9.ttf", "..", "1.ttf", r"..\..\a.ttf", r"C:\Windows\Fonts\arial.ttf", r"Catalog\notes.txt", "-1", "99", ""] {
             assert_eq!(fonts.read(id).unwrap_err().code, Code::NotFound, "{id}");
         }

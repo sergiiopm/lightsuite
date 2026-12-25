@@ -84,6 +84,8 @@ export interface Recovery {
 export interface KeptObject {
   xml: string;
   links: unknown;
+  /** The attributes of a shape. Then `xml` and `links` do not count. */
+  shape?: Record<string, unknown>;
   /** Letters and numbers, different for each one: what the drawing finds by its id begins with it. */
   name: string;
 }

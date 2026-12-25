@@ -206,6 +206,50 @@ describe("drawings of kept objects", () => {
     expect(await boxes(TEXT)).toEqual([DRAWN]);
   });
 
+  it("paints a shape under its text, which turns with it, and stretches it while it is resized", async () => {
+    const raw = '<w:drawing><wp:inline><wps:wsp><wps:spPr><a:xfrm rot="5400000"><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="ellipse"/><a:gradFill/></wps:spPr></wps:wsp></wp:inline></w:drawing>';
+    const shape: NodeJson = { type: "shape", attrs: { geometry: "ellipse", width: 1905000, height: 952500, raw, textDoc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "in it" }] }] } } };
+    const plain: NodeJson = { type: "shape", attrs: { geometry: "rect", width: 1905000, height: 952500, fill: "FF0000", stroke: null } };
+    await page().evaluate(async ([shape, plain]) => {
+      const asked: unknown[] = [];
+      Object.assign(window, { asked });
+      harness.drawing = (source) => {
+        asked.push(source.shape?.width);
+        const [width, height] = [Number(source.shape!.width) / 9525, Number(source.shape!.height) / 9525];
+        return new Promise((resolve) => setTimeout(resolve, 100, { html: `<svg width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#ffffff"/></svg>`, width, height, lacks: [] }));
+      };
+      const { content } = harness;
+      await harness.open(content.doc(content.p([shape as never, content.text(" and "), plain as never])), content.plainParts());
+      harness.layout.flush();
+    }, [shape, plain]);
+    const look = () => page().evaluate((text) => {
+      const dom = document.querySelector<HTMLElement>(`${text} .dl-shape`)!;
+      const rect = dom.querySelector(".dl-painted")?.shadowRoot!.querySelector("rect")!.getBoundingClientRect();
+      const box = dom.getBoundingClientRect();
+      return {
+        asked: (window as unknown as { asked: unknown[] }).asked, box: Math.round(box.width), painted: rect ? Math.round(rect.width) : null,
+        sketch: Boolean(dom.querySelector("svg")), turn: dom.querySelector<HTMLElement>(".dl-textbox")!.style.transform,
+        fits: !!rect && Math.abs(rect.top - box.top) < 0.6 && Math.abs(rect.bottom - box.bottom) < 0.6,
+      };
+    }, TEXT);
+    expect(await look()).toMatchObject({ painted: null, sketch: true, turn: "rotate(90deg)" });
+    await expect.poll(look).toEqual({ asked: [1905000], box: 200, painted: 200, sketch: false, turn: "rotate(90deg)", fits: true });
+    expect(await page().locator(`${TEXT} .dl-shape`).nth(1).locator(".dl-painted").count()).toBe(0);
+
+    await page().evaluate(() => { harness.editor.commands.setNodeSelection(1); });
+    const handle = (await page().locator(`${TEXT} .dl-resize`).nth(4).boundingBox())!;
+    await page().mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page().mouse.down();
+    await page().mouse.move(handle.x + handle.width / 2 + 100, handle.y + handle.height / 2 + 50);
+    // Nothing is drawn again until the button is up.
+    expect(await look()).toMatchObject({ asked: [1905000], box: 300, painted: 300, fits: true });
+    await page().mouse.up();
+    expect(await look()).toMatchObject({ box: 300, painted: 300, fits: true, sketch: false });
+    await expect.poll(async () => (await look()).asked).toEqual([1905000, 2857500]);
+    await expect.poll(() => page().evaluate((text) => document.querySelector<HTMLElement>(`${text} .dl-painted`)!.style.transform, TEXT)).toBe("");
+    expect(await look()).toMatchObject({ box: 300, painted: 300, fits: true });
+  });
+
   it("keeps the grey box when there is no drawing", async () => {
     await page().evaluate(async (object) => {
       harness.drawing = () => Promise.reject(new Error("no"));

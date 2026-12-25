@@ -17,7 +17,7 @@ const drawn = (page: Page, where = TEXT) => page.locator(`${where} .dl-drawn`).c
 const batches = async (log: Promise<string[]>) => (await log).filter((line) => line.startsWith("drawObjects")).length;
 
 /** A document of objects, each in a page of its own, whose drawings are a box with the number of the object. */
-async function openObjects(page: Page, objects: { label?: string; about?: string; text?: string; inside?: string; lacks?: string; font?: string }[], name = "objects.docx") {
+async function openObjects(page: Page, objects: { label?: string; about?: string; text?: string; inside?: string; isLeft?: boolean; lacks?: string; font?: string }[], name = "objects.docx") {
   await page.evaluate(async ({ objects, name }) => {
     const { parts } = await (await fetch("/src-tauri/fixtures/blank.json")).json();
     const box = (index: number, about = "", inside = "") =>
@@ -26,7 +26,8 @@ async function openObjects(page: Page, objects: { label?: string; about?: string
     window.doclight!.draw ??= ({ xml, name }) => {
       const index = Number(/name="n(\d+)"/.exec(xml)![1]);
       window.drawnNames.push(`${index} ${name}`);
-      const { lacks, font } = objects[index];
+      const { lacks, font, isLeft } = objects[index];
+      if (isLeft) return null;
       return {
         html: `<svg width="200" height="100"><text y="20" style="font:400 10px '${font ?? "Calibri"}'">object ${index}</text></svg>${lacks ? `<div data-lacks="${lacks}"></div>` : ""}`,
         width: 200, height: 100, lacks: lacks ? [lacks] : [], fonts: font ? [font] : [],
@@ -77,7 +78,7 @@ it("draws in batches, first what is near, and each object once", async ({ expect
 
 it("names before a PDF only what is still not drawn, also a part of a drawing", async ({ expect }) => {
   const { page, app } = await openApp(session);
-  await openObjects(page, [{}, { lacks: "radar" }, { label: "smartArt" }, { label: "group" }, { label: "ole" }]);
+  await openObjects(page, [{}, { lacks: "radar" }, { label: "smartArt" }, { label: "group" }, { label: "ole", isLeft: true }]);
   await expect.poll(() => drawn(page)).toBe(4);
   expect(await page.locator(`${TEXT} .dl-drawn`).nth(1).evaluate((host) => host.shadowRoot!.querySelector("[data-lacks]")!.textContent)).toBe("Gráfico");
   await app.command("Exportar a PDF");
@@ -140,7 +141,7 @@ it("asks nothing when everything is drawn, and waits for what is on its way", as
 
 it("says to a screen reader what the object is", async ({ expect }) => {
   const { page } = await openApp(session);
-  await openObjects(page, [{ about: ' descr="Sales &amp;&#10;costs" title="Not this"' }, { about: ' title="By zone"' }, {}, { label: "group" }, { label: "ole" }, { label: "group", text: "In it" }]);
+  await openObjects(page, [{ about: ' descr="Sales &amp;&#10;costs" title="Not this"' }, { about: ' title="By zone"' }, {}, { label: "group" }, { label: "ole", isLeft: true }, { label: "group", text: "In it" }]);
   await expect.poll(() => drawn(page)).toBe(5);
   for (const name of ["Sales & costs", "By zone", "Gráfico", "Grupo de formas", "Objeto incrustado", "Grupo de formas, In it"]) expect(await page.locator(TEXT).getByRole("img", { name, exact: true }).count(), name).toBe(1);
 });
@@ -174,9 +175,42 @@ it("draws what is pasted in another document, and a failure leaves the box", asy
   expect(await page.locator(`${TEXT} .dl-raw-object`).count()).toBe(1);
 });
 
+it("finds and counts the text in a drawing", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  await openObjects(page, [{ label: "textBox", text: "hidden words" }, { label: "group", text: "hidden" }]);
+  await expect.poll(() => drawn(page)).toBe(2);
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("hidden");
+  await page.getByText(/1 (?:de|\/) 2/).first().waitFor();
+  await expect.poll(() => page.locator(`${TEXT} .dl-drawn.dl-find, ${TEXT} .dl-find .dl-drawn`).count()).toBe(2);
+  await page.keyboard.press("Escape");
+  await app.command("Recuento de palabras");
+  // "Page 0", "Page 1" and what is inside.
+  await expect.poll(() => app.dialog().textContent()).toMatch(/Palabras07/);
+});
+
+it("says that an embedded file is only seen here", async () => {
+  const { page } = await openApp(session);
+  await openObjects(page, [{ label: "ole" }]);
+  await page.locator(`${TEXT} .dl-drawn`).dblclick();
+  await page.locator(".notice", { hasText: "se ve aquí como una imagen" }).waitFor();
+});
+
 it("puts a drawing on white paper when the page is dark", async ({ expect }) => {
   const { page } = await openApp(session, [], { dark: true });
-  await openObjects(page, [{}]);
-  await expect.poll(() => drawn(page)).toBe(1);
-  expect(await page.locator(`${TEXT} .dl-drawn`).evaluate((host) => getComputedStyle(host).backgroundColor)).toBe("rgb(255, 255, 255)");
+  await page.evaluate(() => {
+    window.doclight!.draw = () => ({ html: '<svg width="200" height="100"><path d="M0 0H9V9Z" fill="#ffffff" stroke="#000000"/></svg>', width: 200, height: 100, lacks: [], fonts: [] });
+  });
+  await openObjects(page, [{}, { label: "textBox" }]);
+  await expect.poll(() => drawn(page)).toBe(2);
+  const look = () => page.locator(`${TEXT} .dl-drawn`).evaluateAll((hosts) => hosts.map((host) => {
+    const { fill, stroke } = getComputedStyle(host.shadowRoot!.querySelector("path")!);
+    return [getComputedStyle(host).backgroundColor, fill, stroke];
+  }));
+  const [chart, box] = await look();
+  expect(chart).toEqual(["rgb(255, 255, 255)", "rgb(255, 255, 255)", "rgb(0, 0, 0)"]);
+  // What goes with the text has the page behind, and colors for it.
+  expect(box[0]).toBe("rgba(0, 0, 0, 0)");
+  expect(Number(/\d+/.exec(box[1])![0])).toBeLessThan(80);
+  expect(Number(/\d+/.exec(box[2])![0])).toBeGreaterThan(200);
 });

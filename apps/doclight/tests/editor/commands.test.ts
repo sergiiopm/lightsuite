@@ -510,6 +510,19 @@ describe("find and replace", () => {
     editor.run(setFindQuery({ text: "(n)(ido)", regex: true }), replaceAll("$2$1"));
     expect(editor.texts[1]).toBe("idon");
   });
+
+  it("finds the text of a box, and leaves it when replacing", () => {
+    const box = (textDoc: NodeJson): NodeJson => ({ type: "shape", attrs: { textDoc } });
+    const old: NodeJson = { type: "rawInline", attrs: { xml: "<w:pict/>", label: "textBox", text: "casa casa" } };
+    const editor = new Harness(doc(p([t("una casa"), box(doc(p([t("ca"), t("sa", { bold: true })]))), old])));
+    editor.run(setFindQuery({ text: "casa" }));
+    expect(getFind(editor.state).matches.map(({ from, isInside }) => [from, Boolean(isInside)])).toEqual([[5, false], [9, true], [10, true], [10, true]]);
+    editor.run(replaceAll("piso"));
+    expect(editor.state.doc.child(0).childCount).toBe(3);
+    expect(getFind(editor.state).matches).toHaveLength(3);
+    editor.run(replaceCurrent("x"));
+    expect(editor.state.doc.child(0).childCount).toBe(3);
+  });
 });
 
 describe("counts", () => {

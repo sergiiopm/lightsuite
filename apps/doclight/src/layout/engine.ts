@@ -4,7 +4,7 @@ import type { EditorState, PluginKey, Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { charStyleClass } from "@/editor/core/styles/classes";
 import type { DocumentParts, NodeJson, Section, Settings } from "@/model/document";
-import { MIN_STRIP, columnArea, objectArea, type AnchorAttrs, type Area } from "./anchors";
+import { MIN_STRIP, cellArea, columnArea, objectArea, objectInCell, type AnchorAttrs, type Area } from "./anchors";
 import { afterOf } from "./fill";
 import type { PageObject } from "./around";
 import { moveBox, type Box, type TableBox } from "./boxes";
@@ -18,7 +18,7 @@ import {
 import { Measurer, blockElement, flatten, onlyTextDiffers, type FlatBlock, type LineGap } from "./measure";
 import { endnotesOf, placeEndnotes } from "./endnotes";
 import { beneathText, endnotesBySection, numberNotes, type NoteRef } from "./note-numbers";
-import { floatingOf, wrapOutline, wrapSide } from "./floating";
+import { floatingOf, leavesCell, wrapOutline, wrapSide } from "./floating";
 import { flowDecorations, type FlowLine, type FlowStyle } from "./flow";
 import { firstBaseline, flowBottom, flowTop, textBaselines } from "./frames";
 import { borderElement, countLines, marksOf, type LineCount, type NumberedLine } from "./page-marks";
@@ -1514,7 +1514,10 @@ export class LayoutEngine {
       if (!floating || !host) continue;
       const rect = host.getBoundingClientRect();
       const place = { left: (rect.left - origin.left) / this.scale - page.x, top: (rect.top - origin.top) / this.scale - this.tops[index] };
-      const area = objectArea(floating.anchor, floating, page, { left: place.left, width: rect.width / this.scale }, place);
+      const cell = host.closest("td");
+      const area = cell && !(this.parts.settings.compatibilityMode < 15 && leavesCell(this.view.state.doc.nodeAt(pos)!))
+        ? objectInCell(floating.anchor, floating, cellArea(cell, { left: origin.left + page.x * this.scale, top: origin.top + this.tops[index] * this.scale }, this.scale), place)
+        : objectArea(floating.anchor, floating, page, { left: place.left, width: rect.width / this.scale }, place);
       anchors.push(...this.anchorAt(index, pos, host, area));
     }
   }
