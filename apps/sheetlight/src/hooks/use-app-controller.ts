@@ -146,7 +146,7 @@ function useWindowIntegration(controller: AppController | null): void {
       if (cancelled) return;
       const handlers = await Promise.all([
         getCurrentWindow().onCloseRequested(async (event) => {
-          if (!c.manager.anyDirty) return;
+          if (!c.manager.unsettled) return;
           event.preventDefault();
           await c.manager.requestCloseWindow();
         }),
@@ -179,7 +179,7 @@ function browserFilePlumbing(c: AppController): () => void {
     );
   };
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
-    if (!c.manager.anyDirty) return;
+    if (!c.manager.unsettled) return;
     event.preventDefault();
     event.returnValue = "";
   };

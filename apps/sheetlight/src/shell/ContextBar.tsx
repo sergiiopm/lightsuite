@@ -265,8 +265,8 @@ function cellGroups(say: (text: string) => string | undefined, table: boolean): 
     {
       id: "insert", priority: 6, gap: true, content: (
         <CommandMenu label={t("shell.insertDelete")} icon="plus" text={say(t("shell.insert"))}>
-          <CommandItem id="insert.rows" icon /><CommandItem id="insert.cols" icon /><CommandItem id="insert.cells" />
-          <CommandItem id="insert.chart" icon /><CommandItem id="sheet.new" icon />
+          <CommandItem id="insert.rows" /><CommandItem id="insert.cols" /><CommandItem id="insert.cells" />
+          <CommandItem id="insert.chart" /><CommandItem id="sheet.new" />
           <MenuSeparator />
           <CommandItem id="delete.rows" /><CommandItem id="delete.cols" /><CommandItem id="delete.cells" />
         </CommandMenu>

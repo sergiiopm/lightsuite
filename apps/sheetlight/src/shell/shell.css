@@ -2,7 +2,11 @@
 .work { position: relative; background: var(--paper); }
 .workbook { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .grid-host { position: relative; flex: 1; min-height: 0; background: var(--paper); }
+.grid-host .sl-grid-scroller { scrollbar-color: color-mix(in srgb, var(--ink-3) 70%, transparent) var(--chrome); }
 .starting { grid-row: 1 / -1; place-self: center; margin: 0; color: var(--ink-3); }
+
+/* Chosen text in a field is ink too, not the blue of Windows. */
+:is(input, textarea)::selection { background: color-mix(in srgb, var(--ink) 22%, transparent); }
 
 /* Bar */
 .split { display: inline-flex; }
@@ -140,7 +144,7 @@ input.color-sample:focus-visible { outline: 2px solid var(--ink); outline-offset
 .level > span { color: var(--ink-2); }
 .level-foot { display: flex; align-items: center; justify-content: space-between; }
 .pages { display: flex; gap: 20px; border-bottom: 1px solid var(--hair); }
-.pages button { position: relative; height: 32px; padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
+.pages button { border-radius: 3px; position: relative; height: 32px; padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
 .pages [aria-selected="true"] { color: var(--ink); font-weight: 650; }
 .pages [aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ink); }
 .pages button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -160,7 +164,7 @@ input.color-sample:focus-visible { outline: 2px solid var(--ink); outline-offset
 .fill-page .ui-item { padding-inline: 0; }
 
 /* Find and replace */
-.find { position: absolute; z-index: 3; top: 44px; right: 24px; width: 400px; padding: 10px; border-radius: 9px; background: var(--pop); --hover: var(--pop-hover); box-shadow: var(--pop-shadow); }
+.find { position: absolute; z-index: 3; top: 148px; right: 24px; width: 400px; padding: 10px; border-radius: 9px; background: var(--pop); --hover: var(--pop-hover); box-shadow: var(--pop-shadow); }
 .find form { display: grid; gap: 8px; }
 .find-row { display: flex; gap: 2px; }
 .find-row .ui-field { flex: 1; margin-right: 4px; }

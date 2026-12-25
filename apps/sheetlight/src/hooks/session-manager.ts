@@ -75,6 +75,8 @@ export class SessionManager {
   readonly pending: Store<PendingClose | null> = createStore<PendingClose | null>(null);
 
   private openQueue: Promise<unknown> = Promise.resolve();
+  /** Text typed in cells, on its way to the engine. */
+  private readonly writing = new Set<Promise<ApplyResult>>();
   private readonly skippedOnClose = new Set<string>();
   private allowWindowClose = false;
   private readonly unsubscribe: () => void;
@@ -255,6 +257,7 @@ export class SessionManager {
 
   /** Ctrl+S. Legacy formats and new workbooks go through "Guardar como". */
   async save(session: WorkbookSession): Promise<boolean> {
+    if (!(await this.settled())) return false;
     const { path, sourceFormat } = session.info;
     const format = path ? getFormatFromPath(path) : null;
     if (!path || sourceFormat === "xls" || sourceFormat === "ods" || (format !== "xlsx" && format !== "csv")) {
@@ -310,8 +313,13 @@ export class SessionManager {
 
   /** Close button / Ctrl+W: asks first when there are unsaved changes. */
   requestClose(id: string): void {
+    if (!this.settleEdit()) return;
     const session = this.byId(id);
     if (!session) return;
+    if (this.writing.size > 0) {
+      void this.settled().then((ok) => ok && this.requestClose(id));
+      return;
+    }
     if (session.info.dirty) {
       this.activate(id);
       this.pending.set({ sessionId: id, closeWindow: false });
@@ -338,6 +346,7 @@ export class SessionManager {
    */
   async requestCloseWindow(): Promise<boolean> {
     if (this.allowWindowClose) return true;
+    if (!this.settleEdit() || !(await this.settled())) return false;
     const dirty = this.sessions.find((s) => s.info.dirty && !this.skippedOnClose.has(s.id));
     if (dirty) {
       this.activate(dirty.id);
@@ -405,9 +414,35 @@ export class SessionManager {
    * with the Spanish message.
    */
   async applyEdit(session: WorkbookSession, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {
-    const result = await this.engine.apply(session.doc, ops);
-    session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
-    return result;
+    const write = this.engine.apply(session.doc, ops);
+    this.writing.add(write);
+    try {
+      const result = await write;
+      session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
+      return result;
+    } finally {
+      this.writing.delete(write);
+    }
+  }
+
+  /** What is being typed goes into its cell. False when it cannot, and then the editor says why. */
+  private settleEdit(): boolean {
+    const editor = this.active?.editor;
+    return !editor?.isEditing() || editor.commit("none");
+  }
+
+  /** Waits for what was typed to be in the workbook. False when the engine refused it, and it is being edited again. */
+  private async settled(): Promise<boolean> {
+    if (this.writing.size === 0) return true;
+    await Promise.allSettled(this.writing);
+    // The editor opens again after its promise fails.
+    await Promise.resolve();
+    return !this.sessions.some((session) => session.editor?.isEditing());
+  }
+
+  /** Whether closing now could lose something: unsaved changes, or text that is not in its cell yet. */
+  get unsettled(): boolean {
+    return this.anyDirty || this.writing.size > 0 || Boolean(this.active?.editor?.isEditing());
   }
 
   async undo(session: WorkbookSession): Promise<ApplyResult | null> {
