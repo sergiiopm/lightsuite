@@ -89,10 +89,18 @@ or something is moved. By hand, a new line joins the box of the line above it.
 
 One window, one WebView2, the engine in the main process. Commands run on worker threads.
 
-`deck_new, deck_open, deck_save, deck_close, deck_snapshot`,
-`deck_edit(id, Edit) -> Changed`, `deck_undo, deck_redo`, `deck_render(id, slide)`,
-`deck_compositions(id, slide)`, and those of the window and the files, as in Doclight.
-Pictures come from `slidelight-media://<deck>/<part>`.
+`new_deck, open_deck, reload_deck, save_deck, close_deck`, `deck_edit(id, edit) -> Changed`,
+`deck_undo, deck_redo`, `deck_fit` (what the page measured), `deck_render(id, slide)`,
+`deck_previews(id, slide)` for the compositions, `save_snapshot, recoveries, open_recovery`,
+and those of the window and the dialogs, as in Doclight. The list is in `src-tauri/src/lib.rs`
+and its contract in `src/app/{model,backend}.ts`. Pictures come from
+`http://slidelight-media.localhost/<deck>/<part>`.
+
+`Edit` is one of `Script, Compose, Move, Text, Notes, Order, Duplicate, Delete`. A new kind of
+change is a new variant, and gets undo, recovery and saving without more work.
+
+In the page, `src/app/deck.ts` has the only queue towards the engine. Keys that arrive while an
+edit changes the order of the slides are held and given back, so none works on the old order.
 
 ## 7. Boundaries
 
@@ -100,7 +108,7 @@ Pictures come from `slidelight-media://<deck>/<part>`.
 |---|---|
 | `crates/pptx/src/{deck,text,shapes}.rs` | package edits |
 | `crates/pptx/src/render.rs`, `geometry.rs`, `color.rs` | drawing |
-| `crates/pptx/src/{lines,compose,template}.rs` | script, compositions, new decks |
+| `crates/pptx/src/{lines,para,template}.rs` | script, compositions, new decks |
 | `crates/pptx/src/session.rs` | commands, history, the one way out |
 | `apps/slidelight/src-tauri` | files, window, recovery |
 | `apps/slidelight/src/script` | the editor of the script |
@@ -110,14 +118,19 @@ Pictures come from `slidelight-media://<deck>/<part>`.
 
 ## 8. Borrowed from Doclight
 
-`@/` in Slidelight is `apps/doclight/src`, and `~/` its own source. Used: `ui`, tokens, the
-font, `app/{i18n,store,messages,shortcuts,theme,hold}`, `shell/{Question,FileName}` and
-`shell.css`. In Rust, `#[path]` compiles `disk, allowed, recent, window, snap, leftover`
-from Doclight and `error, ns, package, xml` from `crates/docx`.
+`@/` in Slidelight is `apps/doclight/src`, and `~/` its own source. Used: `ui` (with tokens, icons,
+tooltip and the font), `app/{i18n,store,messages,shortcuts,hold}`, `app/locales/common`,
+`shell/{Question,FileName}`, `shell/shell.css` and `features/palette/search`. In Rust, `#[path]`
+compiles `allowed, disk, leftover, page, recent, snap, window` from Doclight and
+`error, ns, package, xml` from `crates/docx`. A change there can break Slidelight.
+
+Copied and adapted, because the original knows about documents of Word: `TitleBar`, `Palette`,
+`Notices`, `app/files.ts`, `app/prefs.ts`, `src-tauri/src/{documents,commands,system,error}.rs`
+and `tests/app/harness.mjs`.
 
 To share for real once Doclight's beta is closed:
 - `packages/ui`: `src/ui`, tokens, font, `i18n`, `store`, `messages`, `shortcuts`,
-  `theme`, `hold`, title bar, question, notices, palette and its search.
+  `hold`, theme, title bar, question, notices, palette and its search, opening and closing files.
 - `crates/opc`: the four files above, with the changes listed in `PPTX.md`.
-- `crates/desk`: the six Rust files of the window, with the app name as a parameter. Until then
+- `crates/desk`: the seven Rust files above, with the app name as a parameter. Until then
   temporary files are called `~doclight-*` and a rescued copy "(Doclight 1)".

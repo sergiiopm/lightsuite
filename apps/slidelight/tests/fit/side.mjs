@@ -1,6 +1,7 @@
 /**
- * Our drawing next to PowerPoint's:  node tests/fit/side.mjs
- * Needs `pptx-spike sample` and `python hidden.py compose.py` in tools/pptx-qa. Writes .work/compose/side.png.
+ * Our drawing next to PowerPoint's:  node tests/fit/side.mjs [deck.pptx folder]
+ * Alone it needs `pptx-spike sample` and `python hidden.py compose.py` in tools/pptx-qa, and writes .work/compose/side.png.
+ * With a deck that `judge.py` has seen, the folder is the one it left with its pictures.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -10,10 +11,11 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 
 const root = path.resolve(import.meta.dirname, "../../../..");
-const work = path.join(root, "tools/pptx-qa/.work/compose");
+const work = path.resolve(process.argv[3] ?? path.join(root, "tools/pptx-qa/.work/compose"));
+const deck = path.resolve(process.argv[2] ?? path.join(work, "ours.pptx"));
 const engine = process.env.PPTX_SPIKE ?? path.join(root, "crates/pptx/target/release/pptx-spike.exe");
 mkdirSync(path.join(work, "html"), { recursive: true });
-execFileSync(engine, ["render", path.join(work, "ours.pptx"), path.join(work, "html")]);
+execFileSync(engine, ["render", deck, path.join(work, "html")]);
 const code = stripTypeScriptTypes(readFileSync(path.join(root, "apps/slidelight/src/stage/fit.ts"), "utf8")).replaceAll("export ", "");
 const browser = await chromium.launch({ channel: "msedge" });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });

@@ -15,6 +15,9 @@ cargo build --release --manifest-path ..\..\crates\pptx\Cargo.toml -j 6
 .venv\Scripts\python extra.py               # decks from installed templates, kept out of git
 .venv\Scripts\python drawing.py slide.html   # DOM against canvas, as a ratio
 .venv\Scripts\python speed.py deck.pptx      # processor time, for an idle PC
+.venv\Scripts\python hidden.py fit.py make 90      # autofit of PowerPoint, see docs/slidelight/RISKS.md
+.venv\Scripts\python hidden.py compose.py           # edit our compositions in PowerPoint
+.venv\Scripts\python hidden.py judge.py folder      # decks saved by the app: repair, pictures, type and save
 .venv\Scripts\python script.py stats *.pptx        # how good a script each deck gives, no PowerPoint
 .venv\Scripts\python script.py sheet out *.pptx    # random slides next to their script, to judge by eye
 .venv\Scripts\python script.py back out *.pptx     # type lines back and measure the design in PowerPoint

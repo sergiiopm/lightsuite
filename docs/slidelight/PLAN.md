@@ -21,10 +21,13 @@ On an idle PC, release build. `apps/slidelight/tests/app/speed.mjs` measures the
 | That letter on the slide | under 50 ms, 95 % |
 | Change slide | under 50 ms, 95 % |
 
+All were met on 2026-12-25 on a PC doing other work, which is a hint and not a measure.
+Run `node tests/app/speed.mjs` on an idle one.
+
 ## Phases
 
-### 1. Base (this one)
-Model, the three risks, an app that runs end to end.
+### 1. Base (done)
+Model, the three risks (`RISKS.md`), an app that runs end to end. What it does and what it lacks is in `HANDOFF.md`.
 
 ### 2. In parallel, one agent for each area
 Each owns its paths. `session.rs` gets commands by adding variants to `Edit`; the page, by adding files and
@@ -38,13 +41,21 @@ one line in `shell/commands.ts`. Changes to another area are asked for, not made
 | **D. Presenting and output** | `src/present`, `src/print`, `src-tauri/src/{screens,page}.rs` | second screen with the script as teleprompter, basic transitions, PDF and printing |
 | **E. Fidelity** | `crates/pptx/src/{render,geometry,color,charts}.rs`, `tools/pptx-qa` | charts, tables, metafiles, tabs, right to left, substitute fonts, autofit on imported decks |
 
+What phase 1 left short, and whose it is:
+
+- A: empty placeholders of imported slides cannot be clicked, shapes of a group move one by one,
+  a shape cannot be deleted, boxes that grow with their text (`spAutoFit`) do not.
+- B: an imported deck cannot get a new slide, only a duplicate.
+- D: hidden slides are shown when presenting.
+- E: autofit of imported texts keeps the stored step until they change.
+
 A and E both touch what is drawn, but A never writes `render.rs`: it reads `data-id` and the places.
 
 ### 3. Hardening
 Independent review, real decks, speed, accessibility, installer, first beta.
 
 ## Needed for a first beta
-- [ ] Everything of phase 1 passes in the real app on real decks
+- [ ] Everything of phase 1 passes in the real app on real decks (so far on our samples)
 - [ ] Pictures: insert, replace, crop, With picture
 - [ ] Canvas: resize, align, text boxes and basic shapes
 - [ ] Order of slides by dragging, sections, find

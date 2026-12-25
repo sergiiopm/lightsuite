@@ -60,3 +60,17 @@ What is not saved, on purpose:
 - Whether a slide was "automatic". On opening, one arranged as its text asks is taken as such. So a
   composition chosen by hand that is also the one the text asks for follows the text again.
 - Empty lines of the script. They exist while they are being written.
+
+## The same, through the app
+
+`apps/slidelight/tests/app` drives the real window and saves with its own dialog.
+
+- A deck of five slides pasted as text and saved: PowerPoint opens it without repair, types in it and
+  saves; its lines break at the same words as in our drawing, and it opens here again with its script.
+- `01-text` and `08-structure`, edited on the slide, duplicated and reordered: the same.
+- The ten samples opened and saved without changes are equal part by part.
+- `qa.py save`, 72 of 72. `qa.py look`, median difference of 0.60 % over 29 slides; the worst is
+  `09-objects` slide 1, 11 %.
+
+    cd tools/pptx-qa && python hidden.py judge.py <folder of saved decks>
+    cd apps/slidelight && node tests/fit/side.mjs <deck> <folder>/<name of the deck>
