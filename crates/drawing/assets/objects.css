@@ -1,0 +1,27 @@
+/* How the text of a shape is drawn. Written by text.rs, and used as it is by the page and by the tests.
+   A box of text has --k, the scale of its letters, and --r, what each line loses. Once letters shrink
+   PowerPoint rounds them to whole points (--q). A run has --z, its size in points, and --l its spacing.
+   The letters of a line stand where PowerPoint puts them: nine tenths of the size under its top for each hundred per
+   cent of spacing, or a bit lower, as the font wants (--b), when it is not more than one. --a is where the browser puts them. */
+.t { position: absolute; display: flex; flex-direction: column; box-sizing: border-box !important; --k: 1; --r: 0; --q: .01; }
+.p { position: relative; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 96px; font-kerning: normal; font-variant-ligatures: none; line-height: 0; flex: none;
+  --n: calc(var(--l) - var(--r)); top: calc((max(var(--b) + min(var(--n) - 1, 0) * 1.2, var(--n) * .9) - var(--n) * .6 - var(--a)) * 1em * var(--f, 1)); }
+/* A text ends where the letters of its last line do, without the rest of its spacing nor the space after it, unless its box says so (.e1). */
+.t:not(.e1) .p:last-child, td .p:last-child {
+  margin-bottom: calc((max(var(--b) + min(var(--n) - 1, 0) * 1.2, var(--n) * .9) + 1.2 - var(--b) - var(--n) * 1.2) * 1em * var(--f, 1)) !important; }
+.p, .p span { font-size: calc(round(var(--z) * var(--k), var(--q)) * 1.33333px); }
+.p span, .p.e { line-height: calc((var(--l) - var(--r)) * 1.2); }
+.p.x { --n: calc(var(--l) / var(--z) / var(--k) / var(--f, 1) / 1.2); }
+.p.x span, .p.x.e { line-height: calc(var(--l) * 1.33333px); }
+.p .b { display: inline-block; line-height: 0 !important; white-space: pre; text-indent: 0; user-select: none; }
+.p .z { display: inline-block; width: 0; white-space: pre; }
+.p .w { display: inline-block; text-indent: 0; tab-size: 0; }
+/* What is not drawn. `data-lacks` says its kind, and the page puts the words. */
+.x0 { position: absolute; inset: 0; border: 1px dashed #999; color: #777; font: 14px sans-serif; display: grid; place-items: center; }
+/* Text of Word. The lines are as tall as their fonts say (line-height of each run), and --z is again the size in points. */
+.wp { position: relative; flex: none; white-space: pre-wrap; overflow-wrap: break-word; font-variant-ligatures: none; }
+.wp, .wp span { font-size: calc(var(--z) * 1.33333px); }
+.wp .b { display: inline-block; white-space: pre; text-indent: 0; }
+.wp .w { display: inline-block; text-indent: 0; tab-size: 0; }
+.wp .o { display: inline-block; position: relative; text-indent: 0; }
+.g { border-collapse: collapse; table-layout: fixed; flex: none; }

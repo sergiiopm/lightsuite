@@ -1,0 +1,38 @@
+/* The slide takes the window. Below it, time. */
+.stage{display:flex;flex-direction:column;align-items:center;container:stage/size}
+.set{--w:round(down,min(100cqw - 48px,(100cqh - 178px)*16/9),2px);width:var(--w);display:flex;flex-direction:column;padding-top:20px;height:100%}
+.set>.sv{box-shadow:var(--paper-shadow);flex:none}
+.line{position:relative;display:flex;gap:0;height:52px;margin-top:14px;flex:none;touch-action:none;cursor:pointer;user-select:none}
+.seg{position:relative;height:100%;min-width:0;border-radius:0;color:var(--ink-2);font-size:12px;overflow:visible;cursor:inherit}
+.seg::before{content:"";position:absolute;left:0;right:3px;top:8px;height:1px;background:var(--rule)}
+.seg.cur::before{height:3px;top:7px;background:var(--ink)}
+.seg.cur{color:var(--ink);font-weight:700}
+.seg .n{position:absolute;left:0;top:14px;line-height:16px;white-space:nowrap}
+.seg .q{display:inline-block;width:5px;height:5px;background:currentColor;margin-left:5px;vertical-align:2px}
+.seg .se{position:absolute;left:0;top:30px;line-height:16px;white-space:nowrap;color:var(--ink-3);font-weight:500}
+/* the real time, drawn over the plan */
+.seg .real{position:absolute;left:0;right:3px;top:7px;height:3px;background:var(--ink);transform-origin:0 0;transform:scaleX(0)}
+.seg .over{position:absolute;left:0;top:30px;line-height:16px;white-space:nowrap;font-weight:600;color:var(--ink)}
+.rehearsing .seg.cur::before,.measured .seg.cur::before{height:1px;top:8px;background:var(--rule)}
+.measured .se,.rehearsing .se{display:none}
+.line:focus-visible{outline-offset:4px}
+.say{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 32px;margin-top:6px;min-height:0;flex:1;align-items:start}
+.note{font:500 15px/1.5 var(--ui);outline:none;max-width:76ch;text-wrap:pretty;max-height:70px;overflow:auto;scrollbar-width:none;cursor:text}
+.note:empty::before{content:"Escribe lo que vas a decir";color:var(--ink-3)}
+.say .cmt{width:300px;margin-top:2px}
+.res-t{margin-top:-5px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.res-t b{font-weight:700}
+.peek{position:absolute;z-index:5;width:224px;background:var(--pop);box-shadow:var(--pop-shadow);pointer-events:none;opacity:0;transition:opacity 80ms var(--ease-out);visibility:hidden}
+.peek.on{opacity:1;visibility:visible;transition-duration:120ms}
+.min{display:flex;align-items:center}.min .b{min-width:26px;padding:0}.min span{min-width:44px;text-align:center}
+@container stage (max-width:900px){.set{--w:calc(100cqw - 32px)}.say{grid-template-columns:minmax(0,1fr);align-content:start;gap:12px;overflow:auto;scrollbar-width:none}.note{max-height:none}}
+/* presenter: the same scene, with the clock on the line */
+.pe{height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,28%);grid-template-rows:minmax(0,1fr) 78px;gap:0 36px;padding:24px 24px 0;container:pe/size}
+.pe .now{width:min(100%,(100cqh - 130px)*16/9)}
+.pe .side{display:flex;flex-direction:column;min-height:0;gap:20px}
+.pe .say2{font:500 26px/1.42 var(--ui);margin:0;flex:1;overflow:auto;text-wrap:pretty;scrollbar-width:none}
+.pe .nx{display:grid;grid-template-columns:148px minmax(0,1fr);gap:14px;align-items:center;color:var(--ink-2);padding-bottom:8px}
+.pe .nx .nt b{display:block;color:var(--ink);font-weight:600}
+.pe .line{grid-column:1/-1;cursor:pointer}
+@media(max-width:900px){.pe{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) 78px;gap:20px 0}.pe .line{margin:0}}
+#rehL.keep{min-width:78px;font-variant-numeric:tabular-nums}

@@ -36,6 +36,8 @@ What it is made of:
 
 - **`crates/docx`** reads and saves `.docx` by patching the original file, so
   whatever Doclight does not understand is kept
+- **`crates/drawing`** draws the shapes, SmartArt and charts of Office files, for
+  every application
 - **`apps/doclight/src/editor/core`** is the editor: styles, lists, tables,
   comments, tracked changes, find and replace
 - **`apps/doclight/src/shell`** and **`src/features`** are the interface and its
