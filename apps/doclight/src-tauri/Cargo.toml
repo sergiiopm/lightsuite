@@ -51,7 +51,11 @@ windows = { version = "0.61", features = ["Win32_Security", "Win32_System_Statio
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = 3
+# Unwinding adds 5.5 MB at level 3 and half of that at "s", and opening and saving 300 pages takes the same.
+opt-level = "s"
 # A panic in the engine is an error in one tab, not the end of the app.
 panic = "unwind"
 strip = true
+
+[profile.release.package.docx]
+opt-level = 3

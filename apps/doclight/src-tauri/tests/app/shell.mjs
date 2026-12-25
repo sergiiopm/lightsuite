@@ -268,11 +268,15 @@ async function crash() {
       // The first seconds are for those that can never start.
       await new Promise((resolve) => setTimeout(resolve, 10_000));
       assert.equal((await snapshots(at)).length, 1);
+      const start = Date.now();
       process.kill(browser);
       await until(() => !alive(t.pid), "the old app stays");
       const page = await t.connect();
+      console.log("  ms until there is a page again:", Date.now() - start);
       await recovers(page, "Sin guardar");
-      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("window_destroy")).catch(() => {});
+      // It is another process, which `stop` does not know.
+      await page.evaluate(() => void window.__TAURI_INTERNALS__.invoke("window_destroy")).catch(() => {});
+      await until(() => fetch(`http://127.0.0.1:${t.port}/json`).then(() => false, () => true), "the new app stays open");
     },
   }, await open(at, [at.file("doc.docx")]));
   await at.clean();

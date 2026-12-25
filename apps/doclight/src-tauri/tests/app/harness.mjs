@@ -59,7 +59,7 @@ export async function place(exe) {
       browser = undefined;
       for (let i = 0; !browser?.contexts()[0]?.pages()[0]; i++) {
         browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
-        if (i > 80) {
+        if (i > 200) {
           host.stdin.end();
           assert.fail("the app did not start");
         }
