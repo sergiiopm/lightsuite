@@ -8,19 +8,22 @@ PC with the user's own Word.
 - Corpus of 51 files made by Word, with its generator, manifest and reference.
 - `roundtrip`, `editor`, `equations`, `layout`, `xmldiff`, `selftest`, `cleanup`,
   all through `tools/word-qa/qa.ps1`.
-- `editor` covers nine groups: basic edits, headers and notes, tables, objects,
+- `editor` covers basic edits, headers and notes, tables, objects,
   comments, tracked changes, what the dialogs and mail merge write, paste, and the real
-  Windows app.
+  Windows app, its PDF and its clipboard included.
 
 ## Results
-In `tools/word-qa/FINDINGS.md`. Of 18 findings only part of 9 is open. Paste is 9 of 16.
+Full pass on 1.0.0-beta.2, commit 1436aa6, in `tools/word-qa/FINDINGS.md`. The docx is safe in
+51 of 51 files. Open are 19, exporting to PDF and printing wait for ever when a picture
+is far from the screen. 20, charts and shapes are grey boxes in the PDF. 21, copying a whole
+document to another loses its charts without a word. 22 to 24 are minor.
 
 ## Next steps
-1. The full final pass, when the engine stops changing: `roundtrip`, `roundtrip --edited`,
-   every group of `editor` and `equations`. Pin a commit in a worktree, build the app there
-   (README, The real app), and update the summary of FINDINGS.
-2. In the app, more dialogs and paste with a clipboard of its own (`DOCLIGHT_OWN_CLIPBOARD`).
-3. Paste a selection instead of a whole document.
+1. When 19 and 21 are fixed, repeat `editor 17 18 28 41 43 51 52 --edits app-pdf` and, with
+   `QA_JOBS=1`, `editor 35 36 37 38 51 --edits app-copy-all` with the new exe.
+2. Paste a selection instead of a whole document.
+3. The next full pass takes about two hours with `QA_JOBS=2`. Pin the commit in a worktree with its own
+   `npm ci`, build `hidden.exe` there and point `DOCLIGHT_EXE` to the candidate.
 
 ## Word processes
 Every Word QA starts is recorded in `.work/pids` while it lives, and in

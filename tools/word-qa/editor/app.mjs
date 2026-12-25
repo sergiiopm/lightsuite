@@ -7,7 +7,8 @@ import path from "node:path";
 import { place, tauri, until } from "../../../apps/doclight/src-tauri/tests/app/harness.mjs";
 
 const [folder, ...wanted] = process.argv.slice(2);
-if (wanted.includes("app-copy") && wanted.length > 1) throw new Error("app-copy goes alone, because it needs a clipboard of its own");
+const own = wanted.filter((edit) => ["app-copy", "app-copy-all"].includes(edit)).length > 0;
+if (own && !wanted.every((edit) => edit.startsWith("app-copy"))) throw new Error("app-copy goes alone, because it needs a clipboard of its own");
 const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, "target/debug/doclight.exe");
 /** The same records as features.ts. */
 const LIST = 'Full name,Amount,Extra\nLucía Ferrer,"1,234.50",one\nOwen Tate,20.00,\nMarc & Soler <SL>,,three\n';
@@ -48,7 +49,21 @@ const click = async (t, where, count = 1, skip = 0) => {
   await find(t.page, where, skip);
   await t.page.waitForTimeout(120);  // the scroll may lay out more pages
   const at = await find(t.page, where, skip);
-  if (at) await t.page.mouse.click(at.x + 0.5, at.y, { clickCount: count });
+  if (!at) return at;
+  await t.page.mouse.click(at.x + 0.5, at.y, { clickCount: count });
+  if (where !== "cell") return at;
+  // A document of 300 pages may still be moving: look where the cursor went, and try again.
+  const inCell = () => t.page.evaluate(() => {
+    const node = getSelection().focusNode;
+    return Boolean((node?.nodeType === 1 ? node : node?.parentElement)?.closest("td, th"));
+  });
+  for (let round = 0; round < 10 && !(await inCell()); round += 1) {
+    await t.page.waitForTimeout(500);
+    const place = await find(t.page, where, skip);
+    await t.page.mouse.click(place.x + 0.5, place.y, { clickCount: count });
+    await t.page.waitForTimeout(50);
+  }
+  if (!(await inCell())) throw new Error("the click did not reach the cell");
   return at;
 };
 /** Clicks on the first `selector` of the text, at a part of its width. */
@@ -86,6 +101,24 @@ const dialog = async (t) => {
 const accept = async (t, box) => {
   await box.locator("button[type=submit]").click();
   await box.waitFor({ state: "detached" });
+};
+
+const typeInNew = async (t, name, right) => {
+  const place = () => t.page.evaluate(() => {
+    const node = getSelection().focusNode;
+    const cell = (node.nodeType === 1 ? node : node.parentElement).closest("td, th");
+    return cell && { row: [...cell.closest("table").querySelectorAll("tr")].indexOf(cell.closest("tr")), cell: cell.cellIndex };
+  });
+  if (!(await click(t, "cell"))) return null;
+  await t.page.waitForTimeout(300);
+  const from = await place();
+  await command(t, name);
+  await t.page.waitForTimeout(200);
+  await t.page.keyboard.type("Nuevo");
+  await t.page.waitForTimeout(100);
+  const to = await place();
+  if (!to || !right(from, to)) throw new Error(`typed in ${JSON.stringify(to)}, from ${JSON.stringify(from)}`);
+  return {};
 };
 
 const EDITS = {
@@ -214,10 +247,86 @@ const EDITS = {
     await t.page.waitForTimeout(200);
     return at;
   },
+  /** The whole document into a new one, saved beside the first. */
+  "copy-all": async (t, file, where) => {
+    if (!(await click(t, "body"))) return null;
+    await t.page.keyboard.press("Control+a");
+    await t.page.waitForTimeout(500);
+    await t.page.keyboard.press("Control+c");
+    await t.page.waitForTimeout(1500);
+    const name = await t.page.locator(".tab[aria-selected=true] .tab-name").textContent();
+    // An empty file that is already there: the dialog to name one does not open in that window station.
+    const other = path.join(path.dirname(file), "copy.docx");
+    await fs.copyFile(path.join(where, "empty.docx"), other);
+    await t.ask(`run ${path.resolve(other)}`);
+    await until(async () => (await t.page.locator(".tab[aria-selected=true] .tab-name").textContent()) === "copy", "no empty document");
+    await t.page.waitForTimeout(300);
+    await t.page.locator(`${VIEW} .dl-stage > .ProseMirror`).click();
+    await t.page.keyboard.press("Control+v");
+    await t.page.waitForTimeout(2500);
+    await t.page.keyboard.press("Control+s");
+    await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "the copy was not saved");
+    await t.page.keyboard.press("Control+w");
+    await until(async () => (await t.page.locator(".tab[aria-selected=true] .tab-name").textContent()) === name, "the copy did not close");
+    return {};
+  },
+  f9: async (t) => {
+    if (!(await click(t, "body"))) return null;
+    await t.page.keyboard.press("F9");
+    await t.page.waitForTimeout(1000);
+    return (await t.page.locator(".tab[aria-selected=true] .tab-dot").count()) ? { expect: {} } : null;
+  },
+  /** Writes something, saves, and makes a PDF of the same. */
+  pdf: async (t, file) => {
+    const at = await click(t, "body");
+    if (!at) return null;
+    await t.page.keyboard.type("QQ");
+    await t.page.keyboard.press("Control+s");
+    await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "it was not saved");
+    const pdf = path.join(path.dirname(file), "ours.pdf");
+    await command(t, "export to pdf");
+    await until(async () => (await t.ask(`answer ${pdf}`)) === "ok", "no file dialog");
+    await patient(() => fs.stat(pdf).then(({ size }) => size > 0, () => false), "no PDF");
+    await t.page.waitForTimeout(500);
+    return at;
+  },
+  /** The text goes to the row or the column just added, without a click. */
+  "row-type": (t) => typeInNew(t, "row below", (from, to) => to.row === from.row + 1 && to.cell === 0),
+  "col-type": (t) => typeInNew(t, "column to the right", (from, to) => to.row === 0 && to.cell === from.cell + 1),
+  /** Next to the card of a comment or a change, in a small window and in the usual one. */
+  card: async (t) => {
+    const usual = await t.page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    let count = 0;
+    for (const [width, height] of [[820, 600], [1180, 860]]) {
+      await t.page.setViewportSize({ width, height });
+      await t.page.waitForTimeout(400);
+      const at = await inside(t, ":is(.dl-comment, .dl-ins)", 0.5);
+      if (!at) {
+        await t.page.setViewportSize(usual);
+        return null;
+      }
+      await t.page.waitForTimeout(700);
+      const hidden = await t.page.evaluate(() => {
+        const node = getSelection().focusNode;
+        const block = (node.nodeType === 1 ? node : node.parentElement).closest("p, h1, h2, h3");
+        const range = document.createRange();
+        range.selectNodeContents(block);
+        return [...range.getClientRects()].filter((box) => box.width > 2 && box.top > 0 && box.bottom < innerHeight).flatMap((box) =>
+          [0.02, 0.5, 0.98].map((part) => document.elementFromPoint(box.left + box.width * part, (box.top + box.bottom) / 2)))
+          .filter((over) => over?.closest(".fx-note, .notice, .fx-margin")).length;
+      });
+      await t.page.screenshot({ path: path.join(t.folder, `card-${width}.png`) });
+      if (hidden) throw new Error(`a card covers the text at ${width} px`);
+      await t.page.keyboard.type(MARK);
+      count += 1;
+    }
+    await t.page.setViewportSize(usual);
+    return { count };
+  },
   /** What Word puts in the clipboard, given to the app as the browser gives it. */
   paste: async (t, file, where) => {
     const at = await click(t, "body");
-    await t.page.keyboard.press("End");
+    await t.page.keyboard.press("Control+End");
     await t.page.keyboard.press("Enter");
     const html = await fs.readFile(path.join(where, "clip.html"), "utf8");
     const rtf = await fs.readFile(path.join(where, "clip.rtf"), "latin1");
@@ -280,6 +389,12 @@ const patient = async (check, message) => {
   await until(check, message);
 };
 
+/** WebView2 may take long to end on a busy PC, and the next app needs its folder. */
+const stop = async (t, data) => {
+  await t.stop().catch(() => {});
+  await patient(() => fs.rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false), "WebView2 did not end");
+};
+
 const files = (await fs.readdir(folder)).sort();
 
 /** One app takes files until none is left. */
@@ -289,13 +404,13 @@ async function work() {
   const mine = await place(exe);
   let t;
   const begin = async () => {
-    t = await mine.start([], wanted.includes("app-copy") ? { DOCLIGHT_OWN_CLIPBOARD: "1" } : {});
+    t = await mine.start([], own ? { DOCLIGHT_OWN_CLIPBOARD: "1" } : {});
     t.page.setDefaultTimeout(8000);
     await t.page.waitForSelector(`${VIEW} .dl-sheet`, { timeout: 30000 });
     if ((await t.page.evaluate(() => localStorage.getItem("doclight.language"))) === "en") return;
     await t.page.evaluate(() => localStorage.setItem("doclight.language", "en"));
     await t.page.waitForTimeout(1500);  // it reaches the disk a moment later
-    await t.stop();
+    await stop(t, mine.data);
     await begin();
   };
   await begin();
@@ -316,8 +431,9 @@ async function work() {
         await t.ask(`run ${path.resolve(file)}`);
         await until(async () => (await t.page.locator(".tab[aria-selected=true] .tab-name").textContent()) === name, "the file did not open");
         await t.page.locator(`${VIEW} .dl-stage > .ProseMirror > *`).first().waitFor();
+        t.folder = path.dirname(file);
         const target = await EDITS[edit.replace("app-", "")](t, file, where);
-        if (target && !edit.endsWith("save-as") && !edit.endsWith("merge")) {
+        if (target && !edit.endsWith("save-as") && !edit.endsWith("merge") && !["app-copy-all", "app-pdf"].includes(edit)) {
           await t.page.keyboard.press("Control+s");
           await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "it was not saved");
           await t.page.waitForTimeout(150);
@@ -330,7 +446,7 @@ async function work() {
         report[edit] = { target: null, errors: [...errors, String(error.message ?? error).split("\n")[0], ...seen.map((text) => text.replace(/\s+/g, " "))] };
         await t.page.screenshot({ path: path.join(where, edit, "failed.png") }).catch(() => {});
         // Start clean: whatever is open would spoil the next file.
-        await t.stop().catch(() => {});
+        await stop(t, mine.data);
         await fs.rm(path.join(mine.data, "recovery"), { recursive: true, force: true });
         await begin();
         listen();
@@ -338,7 +454,7 @@ async function work() {
     }
     await fs.writeFile(path.join(where, "edits.json"), JSON.stringify(report));
   }
-  await t.stop();
+  await stop(t, mine.data);
   await mine.clean();
 }
 
