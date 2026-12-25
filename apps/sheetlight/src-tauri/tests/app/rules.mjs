@@ -153,8 +153,10 @@ export const rules = {
     const contrastOf = (cell) => page.evaluate(([col, row]) => {
       const canvas = document.querySelector("canvas.sl-grid-base");
       const dpr = devicePixelRatio;
-      const [x, y] = [(38 + col * 64) * dpr + 3, (20 + row * 20) * dpr + 3];
-      const [w, h] = [64 * dpr - 7, 20 * dpr - 7];
+      // The third column has icons, which are not what is behind its text.
+      const icon = col === 2 ? 18 * dpr : 0;
+      const [x, y] = [(38 + col * 64) * dpr + 3 + icon, (20 + row * 20) * dpr + 3];
+      const [w, h] = [64 * dpr - 7 - icon, 20 * dpr - 7];
       const { data } = canvas.getContext("2d").getImageData(x, y, w, h);
       const light = (at) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => {
         const v = data[at + i] / 255;
