@@ -1,17 +1,49 @@
 //! Uses of functions that do not give here the result of Excel. In a file, its results tell; in
 //! what is typed there is nothing to compare with, so they are listed here. Only those that give
 //! another value: an error is already seen. The test says which ones the engine has corrected.
+//!
+//! What depends on the cells and not on the formula is not here: logical values joined to a text,
+//! emoji in `LEN`. Nor what nobody would see, as the eighth digit of `XIRR` or the ninth of `BESSELY` (docs/qa/FINDINGS.md).
 
-/// Name of the function, and what its arguments have to be.
-type Rule = (&'static [&'static str], fn(&str) -> bool);
+use super::outside::{names_in_english, Writing};
 
-const RULES: [Rule; 1] = [
+/// What Excel takes from Windows. The engine always does as in the USA.
+#[derive(Clone, Copy)]
+struct Windows {
+    writing: Writing,
+    english: bool,
+}
+
+/// Name of the function, and what its arguments have to be, in capitals.
+type Rule = (&'static [&'static str], fn(&str, Windows) -> bool);
+
+const RULES: [Rule; 6] = [
     // From the seventh digit.
-    (&["BESSELJ"], |_| true),
+    (&["BESSELJ"], |_, _| true),
+    // Excel reads logical values and errors in its language.
+    (&["COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS"], |args, _| {
+        texts(args).any(|text| matches!(text.trim_start_matches(['=', '<', '>']), "VERDADERO" | "FALSO" | "TRUE" | "FALSE") || text.contains("#N/"))
+    }),
+    (&["TEXT"], |args, windows| !windows.english && texts(args).any(|text| text.contains("MMM") || text.contains("DDD"))),
+    (&["VALUE", "NUMBERVALUE"], |args, windows| {
+        // With its separators said, it does not ask Windows.
+        windows.writing.decimal != '.' && texts(args).count() == 1 && texts(args).any(|text| text.contains([',', '.']))
+    }),
+    (&["DATEVALUE"], |args, windows| !windows.writing.month_first && texts(args).any(|text| text.contains('/'))),
+    (&["CELL"], |args, _| args.starts_with("\"ADDRESS\"") && args.contains('!')),
 ];
+
+/// What is between quotes.
+fn texts(args: &str) -> impl Iterator<Item = &str> {
+    args.split('"').skip(1).step_by(2)
+}
 
 /// The functions of a formula whose result may not be the one of Excel.
 pub(super) fn functions(formula: &str) -> Vec<&'static str> {
+    functions_with(formula, Windows { writing: Writing::of_windows(), english: names_in_english() })
+}
+
+fn functions_with(formula: &str, windows: Windows) -> Vec<&'static str> {
     let mut found = Vec::new();
     let upper = formula.to_ascii_uppercase();
     for (names, applies) in RULES {
@@ -20,7 +52,7 @@ pub(super) fn functions(formula: &str) -> Vec<&'static str> {
                 let before = upper[..*at].chars().next_back();
                 !before.is_some_and(|c| c.is_alphanumeric() || c == '.' || c == '_' || c == '"') && upper[at + name.len()..].starts_with('(')
             });
-            if calls.into_iter().any(|(at, _)| applies(arguments(&formula[at + name.len() + 1..]))) && !found.contains(name) {
+            if calls.into_iter().any(|(at, _)| applies(arguments(&upper[at + name.len() + 1..]), windows)) && !found.contains(name) {
                 found.push(*name);
             }
         }
@@ -50,8 +82,12 @@ mod tests {
     use super::*;
     use crate::engine::types::*;
 
-    /// What Excel gives with 1, 2, 3 and x in A1:A4, and x, y, nothing and x in B1:B4.
-    const EXCEL: [(&str, &str, &str); 1] = [
+    /// What Excel gives, in Spanish, with 1, 2, 3 and x in A1:A4, x, y, nothing and x in B1:B4, and TRUE and #N/A in C1:C2.
+    const EXCEL: [(&str, &str, &str); 5] = [
+        ("COUNTIF", "=COUNTIF(C1:C2,\"VERDADERO\")", "1"),
+        ("COUNTIF", "=COUNTIF(C1:C2,\"TRUE\")", "0"),
+        ("COUNTIF", "=COUNTIF(C1:C2,\"#N/A\")", "0"),
+        ("COUNTIF", "=COUNTIF(C1:C2,\"#N/D\")", "1"),
         ("BESSELJ", "=BESSELJ(1.9,2)", "0.3299258286697852"),
     ];
 
@@ -96,6 +132,8 @@ mod tests {
             set(row as u32, 0, a);
             set(row as u32, 1, b);
         }
+        set(0, 2, "=TRUE()");
+        set(1, 2, "=NA()");
         for (name, formula, excel) in EXCEL {
             let (doubtful, value) = set(9, 0, formula);
             assert_eq!(doubtful, [name], "{formula}");
@@ -109,5 +147,25 @@ mod tests {
             assert!(set(9, 0, formula).0.is_empty(), "{formula}");
         }
         assert_eq!(functions("=if(BesselJ(A1,2)>2,1,besselj(2,2))"), ["BESSELJ"]);
+    }
+
+    #[test]
+    fn what_excel_takes_from_windows_depends_on_it() {
+        let spain = Windows { writing: Writing::SPAIN, english: false };
+        let usa = Windows { writing: Writing::USA, english: true };
+        for (formula, name) in [
+            ("=TEXT(A1,\"mmmm\")", "TEXT"),
+            ("=TEXT(A1,\"dddd d\")", "TEXT"),
+            ("=VALUE(\"1,234\")", "VALUE"),
+            ("=NUMBERVALUE(\"1.5\")", "NUMBERVALUE"),
+            ("=DATEVALUE(\"3/4/2024\")", "DATEVALUE"),
+        ] {
+            assert_eq!(functions_with(formula, spain), [name], "{formula}");
+            assert!(functions_with(formula, usa).is_empty(), "{formula}");
+        }
+        for formula in ["=TEXT(A1,\"dd/mm/yyyy\")", "=VALUE(A1)", "=NUMBERVALUE(\"1.234,5\",\",\",\".\")", "=DATEVALUE(\"2024-04-03\")", "=CELL(\"address\",A1)", "=SUMIF(A1:A4,\"Madrid\")"] {
+            assert!(functions_with(formula, spain).is_empty(), "{formula}");
+        }
+        assert_eq!(functions_with("=CELL(\"address\",Hoja2!A1)", usa), ["CELL"]);
     }
 }

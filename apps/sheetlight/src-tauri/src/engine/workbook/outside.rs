@@ -9,6 +9,20 @@ use super::paste::{ExtCell, HtmlTable};
 use super::CellRange;
 use crate::xlsx_package::xml;
 
+/// Whether this Windows gives the names of months and days in English, as the engine does.
+#[cfg(windows)]
+pub fn names_in_english() -> bool {
+    use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SISO639LANGNAME};
+    let mut text = [0u16; 10];
+    unsafe { GetLocaleInfoEx(windows::core::PCWSTR::null(), LOCALE_SISO639LANGNAME, Some(&mut text)) };
+    String::from_utf16_lossy(&text).starts_with("en")
+}
+
+#[cfg(not(windows))]
+pub fn names_in_english() -> bool {
+    false
+}
+
 /// How numbers and dates are written.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Writing {
@@ -41,6 +55,9 @@ impl Writing {
     pub fn of_windows() -> Writing {
         Self::SPAIN
     }
+
+    /// The way of the USA, which is the one of the formulas of the engine.
+    pub const USA: Writing = Writing { decimal: '.', thousands: ',', month_first: true };
 
     /// A number written this way, as it is written in Spain. Nothing when it cannot be one.
     pub fn to_spanish(self, text: &str) -> Option<String> {
