@@ -15,7 +15,7 @@ export const es = {
   new: "Nuevo", open: "Abrir…", recent: "Recientes", noRecent: "Aún no has abierto ningún archivo", clearRecent: "Vaciar la lista", save: "Guardar", saveAs: "Guardar como…",
   exportPdf: "Exportar a PDF…", print: "Imprimir…", close: "Cerrar documento", showInFolder: "Mostrar en la carpeta", nextTab: "Documento siguiente", previousTab: "Documento anterior",
   // Edit
-  undo: "Deshacer", redo: "Rehacer", cut: "Cortar", copy: "Copiar", paste: "Pegar", pastePlain: "Pegar solo el texto", selectAll: "Seleccionar todo",
+  undo: "Deshacer", redo: "Rehacer", cut: "Cortar", copy: "Copiar", copyPlain: "Copiar sin colores", paste: "Pegar", pastePlain: "Pegar solo el texto", selectAll: "Seleccionar todo",
   pasteBlocked: "El sistema no deja leer el portapapeles. Usa {key}.",
   // Text
   style: "Estilo", mixedStyle: "Varios estilos", styleApply: "Estilo {name}", font: "Fuente", fontSearch: "Buscar fuente", fontsHere: "En este documento", fontsRecent: "Recientes", fontsAll: "Todas",

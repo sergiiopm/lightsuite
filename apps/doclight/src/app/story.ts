@@ -2,9 +2,9 @@
  * Editing headers, footers and notes. A small editor of its own opens over the page. What
  * is typed reaches the document after a pause, and the whole visit is one undo step there.
  */
-import { Editor } from "@tiptap/core";
-import type { Node as PmNode } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { Editor, Extension } from "@tiptap/core";
+import { DOMSerializer, type Node as PmNode } from "@tiptap/pm/model";
+import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { backend } from "@/app/backend";
 import { refresh, resolveMedia, updateView, type OpenDocument } from "@/app/session";
 import { PartStep, createDoclightEditorOptions, getParts, setPart, type PartPath } from "@/editor/core";
@@ -68,6 +68,36 @@ function createStory(target: OpenDocument, request: StoryEditRequest): string {
   return id;
 }
 
+/** Page numbers show the page that is being edited, and not what was stored in the file. */
+function pageFields(target: OpenDocument, page: number): Extension {
+  const value = (kind: string) => {
+    if (kind === "numPages") return String(target.layout.pageCount);
+    return kind === "page" ? getLayout(target.editor.view)?.pageInfo(page)?.label ?? null : null;
+  };
+  return Extension.create({
+    name: "pageFields",
+    // Before the drawing of the core, which asks in order.
+    priority: 1000,
+    addProseMirrorPlugins: () => [new Plugin({
+      props: {
+        nodeViews: {
+          field(node, view) {
+            const text = value(node.attrs.kind as string);
+            const { dom, contentDOM } = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)) as { dom: HTMLElement; contentDOM?: HTMLElement };
+            if (text === null) return { dom, contentDOM };
+            // One piece, with the format of the first letter of the result.
+            const first = node.firstChild;
+            const content = view.state.schema.text(text, first?.marks);
+            dom.append(DOMSerializer.fromSchema(view.state.schema).serializeNode(content));
+            dom.contentEditable = "false";
+            return { dom };
+          },
+        },
+      },
+    })],
+  });
+}
+
 function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path: PartPath, host: HTMLElement, request: StoryEditRequest | null, event?: MouseEvent | null): void {
   const outer = target.editor;
   const parts = getParts(outer.state);
@@ -105,7 +135,7 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
   };
 
   const editor = new Editor({
-    element: host, ...rest, extensions,
+    element: host, ...rest, extensions: request ? [...extensions, pageFields(target, request.page)] : extensions,
     onTransaction: ({ transaction }) => {
       for (const step of transaction.steps) if (step instanceof PartStep) steps.push(step);
       if (transaction.steps.length) {

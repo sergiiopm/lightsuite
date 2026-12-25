@@ -56,7 +56,7 @@ function Items({ context }: { context: EditorContext }) {
   const inStory = Boolean(activeDocument()?.story);
   return (
     <>
-      <CommandItem id="edit.cut" /><CommandItem id="edit.copy" /><CommandItem id="edit.paste" /><CommandItem id="edit.pastePlain" />
+      <CommandItem id="edit.cut" /><CommandItem id="edit.copy" /><CommandItem id="edit.copyPlain" /><CommandItem id="edit.paste" /><CommandItem id="edit.pastePlain" />
       {group(link, (
         <>
           <MenuItem onSelect={() => {

@@ -7,7 +7,7 @@ export function PickerButton({ label, text, mixed, className = "", ...rest }: {
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
-      type="button" className={`ui-tool picker ${className}`} data-mixed={mixed || undefined} aria-label={`${label}, ${text}`} data-tip={label}
+      type="button" className={`ui-tool picker ${className}`} data-mixed={mixed || undefined} aria-label={`${label}, ${text}`} data-tip={text.length > 14 ? `${label}, ${text}` : label}
       onMouseDown={(event) => event.preventDefault()} {...rest}
     >
       <span>{text}</span>

@@ -6,6 +6,7 @@ import { activate, documents, moveDocument, type DocumentView } from "@/app/sess
 import { useStore } from "@/app/store";
 import { Icon, IconButton, Menu, MenuItem, MenuLabel, MenuSeparator, Popover } from "@/ui";
 import { Mark } from "@/ui/Mark";
+import { FileName } from "./FileName";
 import { CommandItem, shortcutOf } from "./Tool";
 
 function AppMenu() {
@@ -19,7 +20,7 @@ function AppMenu() {
         <>
           <MenuLabel>{t("shell.recent")}</MenuLabel>
           {recent.map((file) => (
-            <MenuItem key={file.path} title={file.path} className="recent" onSelect={() => void openPaths([file.path])}>{file.name}<small>{file.folder}</small></MenuItem>
+            <MenuItem key={file.path} title={file.path} className="recent" onSelect={() => void openPaths([file.path])}><FileName name={file.name} /><small>{file.folder}</small></MenuItem>
           ))}
           {recent.length === 0 ? <p className="menu-empty">{t("shell.noRecent")}</p> : (
             <><MenuSeparator /><MenuItem onSelect={() => void backend.clearRecent()}>{t("shell.clearRecent")}</MenuItem></>
@@ -125,8 +126,8 @@ function Tabs() {
         ))}
       </div>
       {crowded && (
-        <Menu label={t("shell.allTabs")} trigger={(props) => <IconButton label={t("shell.allTabs")} caret className="tabs-all" {...props} />}>
-          {list.map((view) => <MenuItem key={view.key} checked={view.key === active} onSelect={() => activate(view.key)}>{view.title}</MenuItem>)}
+        <Menu label={t("shell.allTabs")} className="tabs-menu" trigger={(props) => <IconButton label={t("shell.allTabs")} caret className="tabs-all" {...props} />}>
+          {list.map((view) => <MenuItem key={view.key} checked={view.key === active} onSelect={() => activate(view.key)}><FileName name={view.title} /></MenuItem>)}
         </Menu>
       )}
       <IconButton icon="plus" label={t("shell.newTab")} shortcut={shortcutOf("file.new")} className="new-tab" onClick={() => void newDocument()} />
@@ -155,7 +156,7 @@ function Tab({ view, selected, reorder, onMenu }: {
         onMenu(event.clientX, event.clientY);
       }}
     >
-      <span className="tab-name">{title}</span>
+      <FileName className="tab-name" name={title} />
       <span className="tab-end" data-dirty={dirty || undefined}>
         {dirty && <i className="tab-dot" role="img" aria-label={t("shell.unsaved")} />}
         <button type="button" className="tab-close" tabIndex={-1} aria-label={t("shell.closeTab", { name: title })} onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); }}

@@ -12,7 +12,7 @@ export const en: typeof es = {
   palettePlaceholder: "Search for an action or a heading", actions: "Actions", inDocument: "In this document", nothing: "Nothing by that name. Try another word.",
   new: "New", open: "Open…", recent: "Recent", noRecent: "You haven't opened any file yet", clearRecent: "Clear the list", save: "Save", saveAs: "Save as…",
   exportPdf: "Export to PDF…", print: "Print…", close: "Close document", showInFolder: "Show in folder", nextTab: "Next document", previousTab: "Previous document",
-  undo: "Undo", redo: "Redo", cut: "Cut", copy: "Copy", paste: "Paste", pastePlain: "Paste text only", selectAll: "Select all",
+  undo: "Undo", redo: "Redo", cut: "Cut", copy: "Copy", copyPlain: "Copy without colors", paste: "Paste", pastePlain: "Paste text only", selectAll: "Select all",
   pasteBlocked: "The system doesn't allow reading the clipboard. Use {key}.",
   style: "Style", mixedStyle: "Mixed styles", styleApply: "Style {name}", font: "Font", fontSearch: "Search fonts", fontsHere: "In this document", fontsRecent: "Recent", fontsAll: "All",
   size: "Font size", larger: "Increase size", smaller: "Decrease size",

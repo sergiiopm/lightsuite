@@ -1,6 +1,7 @@
 /** The commands of the shell. The ones of the panels are in `src/features`. */
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
+import { copyWithoutColors } from "@/app/copy";
 import { backend } from "@/app/backend";
 import { registerCommands, type AppCommand, type CommandContext } from "@/app/commands";
 import { closeDocument, exportPdf, insertImageFiles, newDocument, openWithDialog, pickImage, print, save, saveAs } from "@/app/files";
@@ -129,6 +130,7 @@ const text: AppCommand[] = [
   edit("edit.redo", "shell.redo", redo, { icon: "redo", shortcut: "Mod+Y" }),
   app("edit.cut", "shell.cut", clipboard("cut"), { enabled: ({ editor }) => !editor.state.selection.empty, hidden: true }),
   app("edit.copy", "shell.copy", clipboard("copy"), { enabled: ({ editor }) => !editor.state.selection.empty, hidden: true }),
+  app("edit.copyPlain", "shell.copyPlain", ({ editor }) => void copyWithoutColors(editor, target(editor).key), { enabled: ({ editor }) => !editor.state.selection.empty, shortcut: "Mod+Shift+C" }),
   app("edit.paste", "shell.paste", ({ editor }) => paste(editor, false), { hidden: true }),
   app("edit.pastePlain", "shell.pastePlain", ({ editor }) => paste(editor, true)),
   app("edit.selectAll", "shell.selectAll", ({ editor }) => {

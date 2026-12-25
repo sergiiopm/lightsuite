@@ -220,3 +220,95 @@ it.concurrent("the page stays still when the first change appears and the last o
   expect(await place()).toBe(before);
   expect(errors).toEqual([]);
 });
+
+it.concurrent("Escape closes a menu opened with the pointer, one at a time, and then types on", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.keyboard.type("Hola");
+  await app.tool("Insertar").click();
+  await app.menu().waitFor();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.locator(".ui-pop:popover-open").count()).toBe(0);
+  await page.keyboard.type("!");
+  expect(await app.text().textContent()).toBe("Hola!");
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("Shift+F3 changes case, and goes to the previous match while the search is open", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.keyboard.type("uno dos uno");
+  await app.selectBack(3);
+  await page.keyboard.press("Shift+F3");
+  expect((await app.text().textContent())!.toLowerCase()).toBe("uno dos uno");
+  expect(await app.text().textContent()).not.toBe("uno dos uno");
+  const changed = await app.text().textContent();
+  await page.keyboard.press("Control+f");
+  await page.locator("input:focus").waitFor();
+  await page.keyboard.type("uno");
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Shift+F3");
+  await page.keyboard.press("Shift+F3");
+  expect(await app.text().textContent()).toBe(changed);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("copies without the colors of the text and of its style", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.keyboard.type("Rojo");
+  await page.keyboard.press("Control+a");
+  await app.command("estilo titulo 1");
+  await page.keyboard.press("Control+a");
+  await app.tool("Color de texto").click();
+  await app.menu().getByRole("menuitemradio", { name: "#B3261E" }).click();
+  await app.tool("Negrita").click();
+  await page.keyboard.press("Control+a");
+  await page.evaluate(() => {
+    const copied: Record<string, string>[] = [];
+    Object.assign(window, { copied });
+    // After every other listener, so it sees what was written. Copying stops the event, so it asks on the way in.
+    const set = DataTransfer.prototype.setData;
+    DataTransfer.prototype.setData = function (type, value) {
+      copied.push({ type, value });
+      set.call(this, type, value);
+    };
+  });
+  const copied = () => page.evaluate(() => (window as unknown as { copied: { type: string; value: string }[] }).copied.splice(0));
+  await page.keyboard.press("Control+c");
+  const usual = await copied();
+  expect(usual.find(({ type }) => type === "text/html")!.value).toMatch(/color:/);
+  await page.keyboard.press("Control+Shift+c");
+  const plain = await copied();
+  expect(plain.map(({ type }) => type)).toEqual(["text/html", "text/plain", "application/x-doclight+json"]);
+  expect(plain[0].value).not.toMatch(/color/);
+  expect(plain[0].value).toContain("Rojo");
+  expect(plain[1].value).toBe("Rojo");
+  expect(JSON.parse(plain[2].value).content[0].content[0].marks?.map((mark: { type: string }) => mark.type) ?? []).not.toContain("color");
+  // The document keeps them, and the usual copy goes on as before.
+  await page.keyboard.press("Control+c");
+  expect((await copied()).find(({ type }) => type === "text/html")!.value).toMatch(/color:/);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("the page number in an open footer is the one of its page, and saving keeps the field", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["52-long-report-es.docx"]);
+  await app.command("apartado 1.2");
+  const sheet = page.locator(".dl-page[data-page='3'] .dl-story[data-kind=footer]");
+  await sheet.waitFor();
+  const shown = await sheet.textContent();
+  expect(shown).toMatch(/^3 \/ 20/);
+  await sheet.scrollIntoViewIfNeeded();
+  await page.locator(".dl-page[data-page='3'] .dl-story-hit").last().dblclick();
+  await page.locator(".tools[data-context=footer]").waitFor();
+  const editor = page.locator(".dl-story-editor .ProseMirror");
+  expect(await editor.textContent()).toBe(shown);
+  await page.keyboard.press("End");
+  await page.keyboard.type(" fin");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => sheet.textContent()).toBe(`${shown} fin`);
+  await page.keyboard.press("Control+s");
+  await expect.poll(() => app.saved("52-long-report-es.docx")).toContain(" fin");
+  const saved = JSON.parse((await app.saved("52-long-report-es.docx"))!);
+  const footer = Object.values(saved.parts.stories).map((story) => JSON.stringify(story)).find((story) => story.includes(" fin"))!;
+  expect(footer).toContain('"kind":"page"');
+  expect(footer).toContain('"kind":"numPages"');
+  expect(errors).toEqual([]);
+});

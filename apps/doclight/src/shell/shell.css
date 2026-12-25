@@ -32,9 +32,9 @@ body {
   background: var(--pop); box-shadow: var(--pop-shadow); pointer-events: auto; transition: opacity 160ms var(--ease-out);
 }
 @starting-style { .notice { opacity: 0; } }
-.notice p { margin: 5px 10px 5px 0; line-height: 1.45; }
+.notice p { margin: 5px 10px 5px 0; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
 .notice[data-tone="error"] p { color: var(--del); }
-.question-items { margin: 0; padding: 0 0 0 18px; line-height: 1.6; }
+.question-items { overflow-wrap: anywhere; margin: 0; padding: 0 0 0 18px; line-height: 1.6; }
 
 /* Title */
 .title { grid-row: 1; display: flex; align-items: stretch; padding-left: 6px; min-width: 0; }
@@ -45,7 +45,11 @@ body {
   position: relative; display: flex; align-items: center; gap: 5px; min-width: 92px; max-width: 260px; flex: 0 1 auto; padding: 0 6px 0 12px;
   color: var(--ink-2); cursor: pointer; border-radius: 5px; outline-offset: -3px;
 }
-.tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.file-name { display: flex; min-width: 0; white-space: pre; }
+.file-name > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.file-name > :last-child:not(:first-child) { flex: none; }
+.tab:has(.file-name > :nth-child(2)) { min-width: 156px; }
+.tabs-menu { max-width: min(460px, calc(100vw - 16px)); }
 .tab[aria-selected="true"] { color: var(--ink); font-weight: 650; }
 .tab[aria-selected="true"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 5px; height: 2px; background: var(--ink); }
 .tab[data-dragging] { z-index: 1; background: var(--chrome); }
@@ -108,7 +112,7 @@ body {
 .color-sample { width: 24px; height: 24px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--hair); flex: none; }
 .style-menu { min-width: 230px; }
 .style-menu .ui-item { min-height: 34px; padding-block: 5px; line-height: 1.2; }
-.font-menu { width: 260px; overflow: hidden; }
+.font-menu { width: 320px; overflow: hidden; }
 .font-menu:popover-open { display: flex; flex-direction: column; }
 .menu-search { flex: none; margin-bottom: 5px; }
 .menu-scroll { overflow: auto; max-height: 380px; scrollbar-width: thin; min-height: 0; }
@@ -128,7 +132,7 @@ body {
 /* Outline */
 .outline { width: 236px; flex: none; padding: 30px 0 30px 22px; overflow: auto; scrollbar-width: none; }
 .outline button {
-  display: block; width: 100%; padding: 6px 0 6px 18px; border: 0; background: none; text-align: left; color: var(--ink-2); font: inherit; line-height: 1.35;
+  display: block; width: 100%; padding: 6px 14px 6px 18px; border: 0; background: none; text-align: left; color: var(--ink-2); font: inherit; line-height: 1.35;
   text-wrap: pretty; overflow-wrap: anywhere; cursor: pointer; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--ink) 18%, transparent);
 }
 .outline [aria-current] { color: var(--ink); font-weight: 700; box-shadow: inset 3px 0 0 var(--ink); }
