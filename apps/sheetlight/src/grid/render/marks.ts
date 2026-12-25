@@ -1,4 +1,5 @@
 import type { CellBar, CellIcon, IconSetName } from "@/engine/contract";
+import { inkOn } from "@/lib/contrast";
 
 /**
  * What a conditional format draws in a cell besides its style: data bars and icons. Shapes,
@@ -45,19 +46,42 @@ export function placeBar(bar: CellBar, x0: number, y0: number, x1: number, y1: n
 }
 
 /** The colour a bar has at a place of it, from 0 (its left end) to 1. */
-export function barColorAt(bar: CellBar, part: number, paper: string): string {
+function barColorAt(bar: CellBar, part: number, paper: string): string {
   if (!bar.gradient) return bar.color;
   return mix(bar.color, paper, FADE * (bar.leftwards ? 1 - part : part));
 }
 
-export function drawBar(ctx: Ctx, bar: CellBar, place: BarPlace, y0: number, y1: number, line: number, paper: string): void {
+interface BarLook {
+  /** Its two ends. */
+  readonly ends: readonly [string, string];
+  /** The colour that is read over each stretch of it, all of the same length. */
+  readonly inks: readonly string[];
+}
+
+const looks = new Map<string, BarLook>();
+
+/** Worked out once: all the bars of a rule have the same colours. */
+export function barLook(bar: CellBar, paper: string): BarLook {
+  const key = bar.gradient ? `${bar.color} ${bar.leftwards} ${paper}` : bar.color;
+  let look = looks.get(key);
+  if (!look) {
+    const steps = bar.gradient ? 12 : 1;
+    const inks = Array.from({ length: steps }, (_, i) => inkOn(barColorAt(bar, (i + 0.5) / steps, paper)));
+    look = { ends: [barColorAt(bar, 0, paper), barColorAt(bar, 1, paper)], inks };
+    if (looks.size > 500) looks.clear();
+    looks.set(key, look);
+  }
+  return look;
+}
+
+export function drawBar(ctx: Ctx, bar: CellBar, place: BarPlace, y0: number, y1: number, line: number, paper: string, axisColor: string): void {
   const { x0, x1 } = place;
   const height = place.y1 - place.y0;
   if (x1 > x0 && height > 0) {
     if (bar.gradient) {
       const fade = ctx.createLinearGradient(x0, 0, x1, 0);
-      fade.addColorStop(0, barColorAt(bar, 0, paper));
-      fade.addColorStop(1, barColorAt(bar, 1, paper));
+      fade.addColorStop(0, barLook(bar, paper).ends[0]);
+      fade.addColorStop(1, barLook(bar, paper).ends[1]);
       ctx.fillStyle = fade;
     } else ctx.fillStyle = bar.color;
     ctx.fillRect(x0, place.y0, x1 - x0, height);
@@ -70,7 +94,7 @@ export function drawBar(ctx: Ctx, bar: CellBar, place: BarPlace, y0: number, y1:
     }
   }
   if (place.axis !== null) {
-    ctx.fillStyle = bar.axisColor;
+    ctx.fillStyle = axisColor;
     // Dashes start at the top of every cell, so an axis is the same line however it is repainted.
     for (let y = y0; y < y1; y += 4 * line) ctx.fillRect(place.axis, y, line, Math.min(3 * line, y1 - y));
   }
@@ -182,7 +206,8 @@ class Pen {
   }
 
   star(part: number): void {
-    const empty = { fill: WHITE, line: EMPTY.line };
+    // Over a dark paper a white star would be the full one.
+    const empty = this.dark ? { fill: "transparent", line: "#9a9ea5" } : { fill: WHITE, line: EMPTY.line };
     this.polygon(STAR, part === 1 ? YELLOW : empty);
     if (part !== 0.5) return;
     this.polygon([...STAR.slice(5), STAR[0]], YELLOW);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { installCharts } from "@/charts/shell-integration";
-import { entriesOf } from "@/shell/Palette";
+import { commandsFor, entriesOf } from "@/shell/Palette";
 import { controllerSetup } from "./helpers";
 
 /** The commands of the version before this interface. A redesign moves them, and loses none. */
@@ -36,5 +36,12 @@ describe("actions of the interface", () => {
     expect(missing).toEqual(["view.palette"]);
     const names = actions.map(({ text }) => text);
     expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
+  });
+
+  it("puts first the one whose name is written whole", async () => {
+    const { controller } = await controllerSetup();
+    installCharts(controller);
+    const { actions } = entriesOf(controller);
+    expect(actions.filter(({ text }) => commandsFor(actions, text)[0]?.text !== text).map(({ text }) => [text, commandsFor(actions, text)[0]?.text])).toEqual([]);
   });
 });

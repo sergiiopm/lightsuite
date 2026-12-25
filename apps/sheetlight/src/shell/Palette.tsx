@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { searchBy } from "@doclight/features/palette/search";
 import { t, translate } from "@/app/i18n";
+import { fold } from "@/app/text";
 import { resolveRef } from "@/charts/refs";
 import type { AppController } from "@/hooks/app-controller";
 import { goTo } from "@/hooks/actions/find-actions";
@@ -42,6 +43,15 @@ export function entriesOf(controller: AppController): { actions: Entry[]; places
   return { actions, places };
 }
 
+/** The search takes no notice of short words, so "A to Z" and "Z to A" are the same for it: what is written as it is goes first. */
+export function commandsFor(commands: Entry[], query: string): Entry[] {
+  const typed = fold(query.trim());
+  if (!typed) return searchBy(commands, query, 8);
+  const found = searchBy(commands, query, 20);
+  const exact = found.filter((entry) => fold(entry.text).startsWith(typed));
+  return [...exact, ...found.filter((entry) => !exact.includes(entry))];
+}
+
 export function Palette() {
   const { palette } = useController();
   return useStore(palette) ? <PaletteDialog /> : null;
@@ -75,7 +85,7 @@ function PaletteDialog() {
   const session = controller.session;
   const reference = session && /\d|:|!/.test(typed) && resolveRef(typed, session.info.sheets, session.activeSheet)
     ? [{ key: "ref", text: t("shell.goToRef", { ref: typed.toUpperCase() }), run: () => void goTo(controller, typed).then((error) => { if (error) controller.notify(error, "error"); }) }] : [];
-  const actions = searchBy(commands, query, typed ? 20 : 8);
+  const actions = commandsFor(commands, query);
   const places = [...reference, ...searchBy(known, query, typed ? 30 : 12)];
   const all = reference.length ? [...places, ...actions] : [...actions, ...places];
   const current = Math.min(at, all.length - 1);

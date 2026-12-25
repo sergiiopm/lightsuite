@@ -13,6 +13,7 @@ import { cp, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pause, run, tauri, until, workbooks } from "./harness.mjs";
 import { day } from "./day.mjs";
+import { marks } from "./marks.mjs";
 import { rules } from "./rules.mjs";
 import { typing } from "./typing.mjs";
 
@@ -316,4 +317,4 @@ const tests = {
   },
 };
 
-process.exit((await run(exe, { ...tests, ...typing, ...rules, ...day }, process.argv[2])) ? 1 : 0);
+process.exit((await run(exe, { ...tests, ...typing, ...rules, ...marks, ...day }, process.argv[2])) ? 1 : 0);
