@@ -11,7 +11,7 @@ import { COMPOSITIONS } from "~/app/model";
 import { prefs, setPrefs, toggleTheme } from "~/app/prefs";
 import { activate, activeDeck, decks } from "~/app/session";
 import { openLayouts } from "~/looks/open";
-import { present } from "~/present/Present";
+import { present } from "~/present/show";
 import { bold, deleteSlide, hasMark, italic, linesIn, moveSlide, newSlide, shiftLevel, toggleList } from "~/script/commands";
 import type { GlyphName } from "./icons";
 
@@ -108,8 +108,8 @@ registerCommands([
     enabled: ({ script }) => script !== null, run: (deck) => void deck.edit({ type: "compose", slide: deck.current, composition }),
   })),
 
-  { id: "show.start", label: "app.present", words: "words.present", icon: "present", shortcut: "F5", run: (deck) => present(deck, null) },
-  { id: "show.here", label: "app.presentHere", words: "words.presentHere", shortcut: "Shift+F5", run: (deck) => present(deck, deck.current) },
+  { id: "show.start", label: "app.present", words: "words.present", icon: "present", shortcut: "F5", run: (deck) => void present(deck, null) },
+  { id: "show.here", label: "app.presentHere", words: "words.presentHere", shortcut: "Shift+F5", run: (deck) => void present(deck, deck.current) },
   { id: "view.script", label: "app.script", words: "words.script", icon: "script", active: () => prefs.get().script, run: (deck) => {
     setPrefs({ script: !prefs.get().script });
     if (prefs.get().script) requestAnimationFrame(() => deck.focus());

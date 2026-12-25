@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -29,11 +29,16 @@ export const alive = (pid) => {
   }
 };
 
+/** Screens side by side, for the file `screens`. */
+export const screen = (number, more = {}) => ({ name: `S${number}`, x: (number - 1) * 1600, y: 0, width: 1600, height: 900, scale: 1, primary: number === 1, ...more });
+
 /** A place for one run: `file(name)` for its documents, `data` for what the app keeps. */
 export async function place(exe = app) {
   const folder = await mkdtemp(path.join(tmpdir(), "slidelight-app-"));
   const data = path.join(folder, "data");
   await mkdir(data);
+  // One screen, whatever this computer has. See `trouble.rs`.
+  await writeFile(path.join(data, "screens"), JSON.stringify([screen(1)]));
   // A test that fails may leave a window that nobody else knows.
   const hosts = new Set();
 

@@ -70,6 +70,10 @@ const parsed = async <T>(answer: Promise<unknown>): Promise<T> => {
   return (typeof value === "string" ? JSON.parse(value) : value) as T;
 };
 
+export interface Screen { name: string; x: number; y: number; width: number; height: number; scale: number; primary: boolean }
+/** `own`: the one with this window. `audience`: the one with the slide alone, if there is. */
+export interface Screens { list: Screen[]; own: string; audience: string | null }
+
 type WebViewHost = { chrome?: { webview?: { postMessageWithAdditionalObjects?(message: string, objects: ArrayLike<File>): void } } };
 let drops = 0;
 const filter = (kinds: string[]) => [{ name: translate(kinds[0] === "pdf" ? "print.file" : "files.presentations"), extensions: kinds }];
@@ -129,7 +133,12 @@ export const backend = {
   setTitle: (title: string) => call<void>("window_title", { title }),
   minimize: () => call<void>("window_minimize"),
   toggleMaximize: () => call<void>("window_toggle_maximize"),
-  fullscreen: (on: boolean) => call<void>("window_fullscreen", { on }),
+  /** The window covers its screen until `showEnd`. */
+  showStart: () => call<Screens>("show_start"),
+  showOpen: (name: string) => call<Screens>("show_open", { name }),
+  showEnd: () => call<void>("show_end"),
+  onScreens: (listener: (screens: Screens) => void) => on("screens-changed", listener),
+  onShowLeave: (listener: () => void) => on("show-leave", listener),
   requestClose: () => call<void>("window_request_close"),
   /** The listener answers whether the window can close. */
   onCloseRequested(listener: () => Promise<boolean>): void {

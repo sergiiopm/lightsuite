@@ -28,6 +28,15 @@ pub fn refuse() -> Result<()> {
     asked("refuse ").map_or(Ok(()), |_| Err(Error::unknown("on request")))
 }
 
+/// Screens that are not there, as the list that `look` would answer, in a file `screens`.
+pub fn screens() -> Option<Vec<crate::screens::Screen>> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let file = std::path::PathBuf::from(std::env::var_os(crate::DATA_FOLDER)?).join("screens");
+    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+}
+
 /// Printing stops before the dialog of Windows, with the pages ready.
 pub fn no_print_dialog() -> bool {
     asked("paper ").is_some()

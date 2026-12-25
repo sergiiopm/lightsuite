@@ -9,11 +9,15 @@ import { fitBox, fitTable } from "./fit";
 const sheet = new CSSStyleSheet();
 let ready: Promise<void> | null = null;
 let written = "";
+let declared = "";
+export const faces = (): string => declared;
 /** How the engine draws a slide. Empty until `prepare`. */
 export const styles = (): string => written;
 /** Styles and fonts, before the first slide: a text measured with another font would be wrong. */
-export const prepare = (): Promise<void> => (ready ??= backend.styles().then(async ([style, faces]) => {
+/** `given`: what the engine says of them, in a page that cannot ask. */
+export const prepare = (given?: readonly [string, string]): Promise<void> => (ready ??= (given ? Promise.resolve(given) : backend.styles()).then(async ([style, faces]) => {
   written = style;
+  declared = faces;
   sheet.replaceSync(`:host { display: block; position: relative; overflow: hidden; contain: strict; }
     section { position: absolute !important; left: 0; top: 0; transform-origin: 0 0; } ${style}`);
   const element = document.createElement("style");
