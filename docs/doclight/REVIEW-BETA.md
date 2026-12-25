@@ -4,7 +4,7 @@
 The documents were made by Word 365 for this review and are not in the corpus. Word was the judge.
 "Confirmed" means seen in this exe. Lines are those of e49415b, under `apps/doclight` unless another path is given.
 
-**Verdict: the owner can install it.** No text was lost in a saved file, Word opened every file, and nothing changed where
+**Verdict: it can be installed.** No text was lost in a saved file, Word opened every file, and nothing changed where
 nobody had edited. One rule until there is a build with finding 1 fixed (4717413): do not update a table of contents, nor send a PDF whose
 pages matter, from a document in Aptos, which is Word's own default font. Finish those in Word.
 
@@ -152,7 +152,7 @@ keys, and its data only if the box is ticked. There are no automatic updates, an
 - Installing, updating and uninstalling for real, and "Open with".
 - Printing on paper, a full disk, a power cut, network and cloud folders, a screen reader, a real input method.
 - Speed. The PC was busy.
-- Adding to the Windows dictionary, so as not to change the owner's.
+- Adding to the Windows dictionary, so as not to change the one of the user.
 - Antivirus: Windows refused to start a script of this review that wrote files with commands inside. They were replaced by harmless ones, so DDE fields were not tried.
 
 ## Review of beta.2
@@ -223,7 +223,7 @@ True, with 51 documents in the corpus, except for two phrases. "Several windows"
 ### Not checked
 
 - The installer, "Open with", paper, and the same list as in the review of beta.1.
-- Real Ctrl+C and Ctrl+V with whole documents. The page got its own clipboard, so as not to touch the owner's. `shell.mjs clipboard` uses the real one, apart, with a short text.
+- Real Ctrl+C and Ctrl+V with whole documents. The page got its own clipboard, so as not to touch the one of the user. `shell.mjs clipboard` uses the real one, apart, with a short text.
 - Pasting sections with tracked changes on, borders measured from the text in own documents, and side panels other than cards, find and notices.
 - `native.mjs`, which needs another build, `start.mjs`, the `panic` and `licenses` groups, and the whole suite of the interface. 118 of its tests were run, in eight files, and the 69 of `crates/docx`. All pass.
 
@@ -316,7 +316,7 @@ What changed in them is true, with three exceptions, all small:
 ### Not checked
 
 - Printing on paper, and the dialog of Windows beyond opening it. Installer, "Open with", network and cloud folders, and a full disk.
-- Real Ctrl+C and Ctrl+V with whole documents. The page got its own clipboard, so as not to touch the owner's. `shell.mjs clipboard` uses the real one, apart, with a short text.
+- Real Ctrl+C and Ctrl+V with whole documents. The page got its own clipboard, so as not to touch the one of the user. `shell.mjs clipboard` uses the real one, apart, with a short text.
 - Groups of shapes in own documents, since Word would not make them hidden. `objects.mjs` covers them with file 35.
 - Clicks on text with tracked changes in right-to-left paragraphs, and in the notes at the foot of the page.
 - `native.mjs`, `start.mjs`, the `panic` and `licenses` groups, and the whole suite of the interface. Only the files of the corrections were run.
