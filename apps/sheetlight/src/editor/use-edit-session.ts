@@ -58,6 +58,7 @@ function createBound(latest: { readonly current: EditSessionOptions }): BoundSes
     valueAutoComplete: o.valueAutoComplete,
     getGrid: () => latest.current.getGrid(),
     onCommit: (ops, move) => latest.current.onCommit(ops, move),
+    onShortened: (typed) => latest.current.onShortened?.(typed),
     getSheets: () => latest.current.getSheets?.() ?? [],
     onNavigateSheet: (sheet, range) => latest.current.onNavigateSheet?.(sheet, range),
     now: () => latest.current.now?.() ?? new Date(),

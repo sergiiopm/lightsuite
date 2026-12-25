@@ -23,7 +23,7 @@ impl List {
             cells.push((i, 0, if i % 2 == 1 { "b" } else { "a" }.to_string()));
             cells.push((i, 1, i.to_string()));
         }
-        let cells = cells.into_iter().map(|(row, col, input)| CellInput { row, col, input, num_fmt: None }).collect();
+        let cells = cells.into_iter().map(|(row, col, input)| CellInput { row, col, input, num_fmt: None, typed: None }).collect();
         list.apply(vec![EngineOp::SetCells { sheet: list.sheet, cells }]);
         list.filtered()
     }
@@ -99,7 +99,7 @@ fn filling_and_typing_in_a_selection_skip_the_hidden_rows() {
         list.apply(vec![EngineOp::Fill { sheet, source: b(1, 1), target: b(1, 7) }]);
         list.check("1 2 1 4 1 6 1 8 -");
         list.actor.undo(list.doc);
-        let cells = (1..=7).map(|row| CellInput { row, col: 1, input: "9".into(), num_fmt: None }).collect();
+        let cells = (1..=7).map(|row| CellInput { row, col: 1, input: "9".into(), num_fmt: None, typed: None }).collect();
         list.apply(vec![EngineOp::SetCells { sheet, cells }]);
         list.check("9 2 9 4 9 6 9 8 -");
     }

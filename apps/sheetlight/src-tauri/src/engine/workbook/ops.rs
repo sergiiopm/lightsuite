@@ -32,6 +32,11 @@ pub(crate) fn runs(indices: &[u32]) -> Vec<(u32, u32)> {
     out
 }
 
+fn grow(bounds: &mut Option<CellRange>, cell: &CellInput) {
+    let r = bounds.unwrap_or(CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col });
+    *bounds = Some(CellRange { r0: r.r0.min(cell.row), c0: r.c0.min(cell.col), r1: r.r1.max(cell.row), c1: r.c1.max(cell.col) });
+}
+
 impl WorkbookBackend {
     /// An operation on the rows that a filter leaves in sight.
     pub(crate) fn apply_visible(&mut self, op: &EngineOp, b: &mut Batch) -> EngineResult<()> {
@@ -286,6 +291,14 @@ impl WorkbookBackend {
                 return Err(invalid("La celda está fuera de la hoja."));
             }
             let (row, col) = (ic_row(cell.row), ic_col(cell.col));
+            if let Some(typed) = cell.typed.as_deref().filter(|t| !t.is_empty()) {
+                if self.model().get_style_for_cell(index, row, col).is_ok_and(|s| s.num_fmt == "@") {
+                    self.write_input(b, index, row, col, typed)?;
+                    grow(&mut bounds, cell);
+                    b.affected += 1;
+                    continue;
+                }
+            }
             self.write_input(b, index, row, col, &cell.input)?;
             if cell.input.starts_with('=') {
                 for name in super::doubtful::functions(&cell.input) {
@@ -299,11 +312,7 @@ impl WorkbookBackend {
                 let fmt = styles::normalize_num_fmt(fmt);
                 self.ic(b, |um| um.update_range_style(&area(index, &one), "num_fmt", &fmt))?;
             }
-            let one = CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col };
-            bounds = Some(match bounds {
-                None => one,
-                Some(r) => CellRange { r0: r.r0.min(one.r0), c0: r.c0.min(one.c0), r1: r.r1.max(one.r1), c1: r.c1.max(one.c1) },
-            });
+            grow(&mut bounds, cell);
             b.affected += 1;
         }
         if let Some(range) = bounds {

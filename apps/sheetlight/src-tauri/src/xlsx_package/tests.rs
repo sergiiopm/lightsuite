@@ -141,7 +141,7 @@ fn edited(bytes: &[u8], macros: bool, edit: impl FnOnce(&[u32], &[ChartSpec]) ->
 }
 
 fn set(sheet: u32, row: u32, col: u32, input: &str) -> EngineOp {
-    EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None }] }
+    EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None, typed: None }] }
 }
 
 /// Parts that are not the same in both packages.
@@ -255,7 +255,7 @@ fn parts_follow_sheets_on_reorder_and_delete() {
     let (pkg, _) = edited(&bytes, true, |s, _| {
         vec![
             EngineOp::DeleteSheet { sheet: s[0] },
-            EngineOp::SetCells { sheet: s[1], cells: (0..5).map(|row| CellInput { row, col: 0, input: row.to_string(), num_fmt: None }).collect() },
+            EngineOp::SetCells { sheet: s[1], cells: (0..5).map(|row| CellInput { row, col: 0, input: row.to_string(), num_fmt: None, typed: None }).collect() },
             EngineOp::SetAutoFilter { sheet: s[1], range: Some(CellRange { r0: 0, c0: 0, r1: 4, c1: 0 }) },
         ]
     });

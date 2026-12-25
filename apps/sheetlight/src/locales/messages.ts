@@ -51,6 +51,11 @@ const texts = {
     "Una fórmula no da aquí el mismo resultado que en Excel. Al guardar se conserva, y Excel la vuelve a calcular.|{count} fórmulas no dan aquí el mismo resultado que en Excel. Al guardar se conservan, y Excel las vuelve a calcular.",
     "One formula does not give the same result here as in Excel. It is kept when you save, and Excel calculates it again.|{count} formulas do not give the same result here as in Excel. They are kept when you save, and Excel calculates them again.",
   ],
+  shortened: [
+    "Excel y Sheetlight guardan {typed} como número, sin los ceros de delante ni las cifras a partir de la 15. Si es un código, escríbelo con un apóstrofo delante.",
+    "Excel and Sheetlight keep {typed} as a number, without the zeros in front or the digits after the 15th. If it is a code, type it with an apostrophe in front.",
+  ],
+  fillTooLarge: ["No se pueden rellenar más de {count} celdas a la vez.", "No more than {count} cells can be filled at once."],
   doubtful: [
     "{list} puede dar aquí un resultado distinto del de Excel en esta fórmula. Compruébalo.|{list} pueden dar aquí un resultado distinto del de Excel en esta fórmula. Compruébalo.",
     "In this formula, {list} may give a different result here than in Excel. Check it.|In this formula, {list} may give a different result here than in Excel. Check it.",

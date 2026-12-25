@@ -35,6 +35,7 @@ export function WorkbookView({ session }: { session: WorkbookSession }) {
     getSheets: () => session.info.sheets,
     onNavigateSheet: (target, range) => void controller.select(target, range),
     onCommit: (ops) => controller.manager.applyEdit(session, ops),
+    onShortened: (typed) => controller.notify(t("msg.shortened", { typed }), "info"),
   });
   const { status, mode } = useEditState(editor);
 

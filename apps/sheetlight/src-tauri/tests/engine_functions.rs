@@ -391,14 +391,14 @@ fn evaluate() -> Vec<(&'static str, Want, CellValue, String)> {
         .iter()
         .map(|(at, v)| {
             let (row, col) = a1(at);
-            CellInput { row, col, input: v.to_string(), num_fmt: None }
+            CellInput { row, col, input: v.to_string(), num_fmt: None, typed: None }
         })
         .collect();
     actor.apply(doc, vec![EngineOp::SetCells { sheet, cells }]).expect("data block");
     // One formula per apply: a formula the engine rejects must not hide the rest.
     let mut rejected = std::collections::HashMap::new();
     for (i, (f, _)) in CASES.iter().enumerate() {
-        let cells = vec![CellInput { row: i as u32, col: OUT_COL, input: f.to_string(), num_fmt: None }];
+        let cells = vec![CellInput { row: i as u32, col: OUT_COL, input: f.to_string(), num_fmt: None, typed: None }];
         if let Err(e) = actor.apply(doc, vec![EngineOp::SetCells { sheet, cells }]) {
             rejected.insert(i, format!("rejected on input: {e}"));
         }

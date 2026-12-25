@@ -95,7 +95,7 @@ mod tests {
         let mut book = new_workbook().unwrap();
         let sheet = book.sheets()[0].id;
         let mut set = |row, col, input: &str| {
-            let outcome = book.apply(&[EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None }] }]).unwrap();
+            let outcome = book.apply(&[EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None, typed: None }] }]).unwrap();
             (outcome.doubtful, book.cell_details(sheet, CellAddress { row, col }).unwrap().value)
         };
         for (row, (a, b)) in [("1", "x"), ("2", "y"), ("3", ""), ("x", "x")].into_iter().enumerate() {

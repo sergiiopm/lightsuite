@@ -745,7 +745,7 @@ mod tests {
     }
 
     fn set(sheet: SheetId, row: u32, col: u32, input: &str) -> EngineOp {
-        EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None }] }
+        EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None, typed: None }] }
     }
 
     fn temp_path(name: &str) -> String {

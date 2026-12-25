@@ -194,6 +194,28 @@ const tests = {
     assert.match(html, /mso-displayed-decimal-separator/);
   },
 
+  async "what is typed is what stays"({ start }) {
+    const app = await start();
+    await app.type("A1", "1234.5");
+    await app.type("A2", "=A1&\"\"");
+    assert.equal(await app.read("A1"), "'1234.5");
+    await app.type("B1", "08001");
+    assert.match(await app.said(), /08001/);
+    assert.equal(await app.read("B1"), "8001");
+    // The format of texts, from an example.
+    await app.type("C1", "x");
+    await app.go("C1:C3");
+    await app.keys.press("Control+1");
+    await app.dialog.waitFor();
+    await app.dialog.getByText("Texto", { exact: true }).first().click();
+    await app.dialog.getByRole("button", { name: "Aceptar" }).click();
+    await app.dialog.waitFor({ state: "detached" });
+    await app.type("C2", "08001");
+    await app.type("C3", "12%");
+    assert.equal(await app.read("C2"), "08001");
+    assert.equal(await app.read("C3"), "12%");
+  },
+
   async "S6 a file changed by another program is asked about"({ start, file }) {
     await writeFile(file("lista.csv"), "a;b\r\n1;2\r\n");
     const app = await start(file("lista.csv"));

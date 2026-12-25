@@ -16,7 +16,7 @@ fn input(s: &CsvStore, row: u32, col: u32) -> String {
 }
 
 fn set(s: &mut CsvStore, cells: &[(u32, u32, &str)]) -> ApplyOutcome {
-    let cells = cells.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None }).collect();
+    let cells = cells.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None, typed: None }).collect();
     s.apply(&[EngineOp::SetCells { sheet: SHEET_ID, cells }]).unwrap()
 }
 
@@ -103,7 +103,7 @@ fn edits_and_undo_redo() {
     s.redo().unwrap();
     assert_eq!(display(&s, 1, 2), "Bilbao");
     // Dates typed in an ISO column keep the ISO style on save.
-    s.apply(&[EngineOp::SetCells { sheet: SHEET_ID, cells: vec![CellInput { row: 3, col: 1, input: "45703".into(), num_fmt: Some("dd/mm/yyyy".into()) }] }]).unwrap();
+    s.apply(&[EngineOp::SetCells { sheet: SHEET_ID, cells: vec![CellInput { row: 3, col: 1, input: "45703".into(), num_fmt: Some("dd/mm/yyyy".into()), typed: None }] }]).unwrap();
     assert_eq!(display(&s, 3, 1), "15/02/2025");
     let mut out = Vec::new();
     s.write_csv(SHEET_ID, &mut out, &CsvOptions::default()).unwrap();
@@ -113,9 +113,9 @@ fn edits_and_undo_redo() {
 #[test]
 fn supports_only_plain_ops() {
     let s = store(SAMPLE);
-    let plain = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "x".into(), num_fmt: None }] };
-    let formula = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "=A2".into(), num_fmt: None }] };
-    let currency = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "1".into(), num_fmt: Some("#,##0.00 €".into()) }] };
+    let plain = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "x".into(), num_fmt: None, typed: None }] };
+    let formula = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "=A2".into(), num_fmt: None, typed: None }] };
+    let currency = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "1".into(), num_fmt: Some("#,##0.00 €".into()), typed: None }] };
     let style = EngineOp::SetStyle { sheet: 1, ranges: vec![], patch: StylePatch::default() };
     assert!(s.supports(&plain));
     assert!(!s.supports(&formula));

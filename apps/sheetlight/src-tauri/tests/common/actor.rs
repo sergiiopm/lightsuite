@@ -149,7 +149,7 @@ impl Actor {
 
     /// Sets one cell (canonical input) as its own undo step.
     pub fn set(&self, doc: DocumentId, sheet: SheetId, row: u32, col: u32, input: &str) -> ApplyResult {
-        let cells = vec![CellInput { row, col, input: input.to_string(), num_fmt: None }];
+        let cells = vec![CellInput { row, col, input: input.to_string(), num_fmt: None, typed: None }];
         self.apply(doc, vec![EngineOp::SetCells { sheet, cells }]).expect("setCells")
     }
 }

@@ -370,7 +370,7 @@ mod tests {
                         vec![EngineOp::DeleteCols { sheet, index: 1, count: 2 }],
                         vec![EngineOp::Sort { sheet, range, keys: vec![SortKey { col: 1, ascending: false }], has_header: false }],
                         vec![
-                            EngineOp::SetCells { sheet, cells: vec![CellInput { row: 60, col: 2, input: "7.5".into(), num_fmt: None }] },
+                            EngineOp::SetCells { sheet, cells: vec![CellInput { row: 60, col: 2, input: "7.5".into(), num_fmt: None, typed: None }] },
                             EngineOp::InsertRows { sheet, index: 0, count: 1 },
                             EngineOp::Sort { sheet, range, keys: vec![SortKey { col: 0, ascending: true }], has_header: true },
                             EngineOp::DeleteCols { sheet, index: 0, count: 1 },

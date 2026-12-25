@@ -111,7 +111,7 @@ describe("parseUserInput (es-ES) — numbers", () => {
     "%s stays text",
     (text) => {
       expect(es(text).kind).toBe("text");
-      expect(es(text).input).toBe(text);
+      expect(es(text).input.replace(/^'/, "")).toBe(text);
     },
   );
 });
@@ -191,6 +191,22 @@ describe("parseUserInput — booleans, text and formulas", () => {
     ["False", "FALSE"],
   ])("%s → %s", (text, input) => {
     expect(es(text)).toEqual({ input, kind: "bool" });
+  });
+
+  it("marks the texts that the engine would read as numbers", () => {
+    for (const text of ["1234.5", "9.999", "-0.12345", "1.5e3", "12.3456"]) {
+      const parsed = parseUserInput(text);
+      if (parsed.kind === "text") expect(parsed.input).toBe(`'${text}`);
+      else expect(parsed.input).not.toBe(text);
+    }
+    expect(parseUserInput("1234.5")).toEqual({ input: "'1234.5", kind: "text" });
+    expect(parseUserInput("9.99")).toEqual({ input: "'9.99", kind: "text" });
+  });
+
+  it("says when a code loses something as a number", () => {
+    const shortened = (text: string) => parseUserInput(text).shortened ?? false;
+    expect(["08001", "1234567890123456"].map(shortened)).toEqual([true, true]);
+    expect(["0", "8001", "0,5", "123456789012345", "1234567890000000000", "'08001"].map(shortened)).toEqual([false, false, false, false, false, false]);
   });
 
   it("keeps a leading apostrophe as forced text", () => {

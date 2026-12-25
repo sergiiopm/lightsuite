@@ -111,7 +111,7 @@ fn resave(bytes: &[u8], edit: impl FnOnce(&[ChartSpec]) -> Vec<EngineOp>) -> Vec
     let original = inspect(bytes).unwrap();
     let mut doc = WorkbookBackend::open(&original, "libro").unwrap();
     let mut ops = edit(&doc.all_charts());
-    ops.push(EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 20, col: 0, input: "x".into(), num_fmt: None }] });
+    ops.push(EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 20, col: 0, input: "x".into(), num_fmt: None, typed: None }] });
     doc.apply(&ops).unwrap();
     let (out, lost) = doc.save_xlsx(Some(&original), false).unwrap();
     assert!(lost.is_empty());

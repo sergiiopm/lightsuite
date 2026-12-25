@@ -575,6 +575,10 @@ pub struct CellInput {
     pub input: String,
     #[serde(default)]
     pub num_fmt: Option<String>,
+    /// What the user wrote, for the cells with the format of texts: the zeros of `08001` are not in
+    /// its number.
+    #[serde(default)]
+    pub typed: Option<String>,
 }
 
 /// Partial style change. For `Option<Option<T>>` fields: absent = keep,

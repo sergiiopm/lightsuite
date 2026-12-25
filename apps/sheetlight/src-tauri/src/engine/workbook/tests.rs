@@ -16,7 +16,7 @@ fn r(r0: u32, c0: u32, r1: u32, c1: u32) -> CellRange {
 fn cells(sheet: SheetId, list: &[(u32, u32, &str)]) -> EngineOp {
     EngineOp::SetCells {
         sheet,
-        cells: list.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None }).collect(),
+        cells: list.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None, typed: None }).collect(),
     }
 }
 
@@ -83,9 +83,9 @@ fn number_formats_display_in_spanish() {
     let op = EngineOp::SetCells {
         sheet: s,
         cells: vec![
-            CellInput { row: 0, col: 0, input: "1234.5".into(), num_fmt: Some("#,##0.00".into()) },
-            CellInput { row: 1, col: 0, input: "45702".into(), num_fmt: Some("dd/mm/yyyy".into()) },
-            CellInput { row: 2, col: 0, input: "0.25".into(), num_fmt: Some("0%".into()) },
+            CellInput { row: 0, col: 0, input: "1234.5".into(), num_fmt: Some("#,##0.00".into()), typed: None },
+            CellInput { row: 1, col: 0, input: "45702".into(), num_fmt: Some("dd/mm/yyyy".into()), typed: None },
+            CellInput { row: 2, col: 0, input: "0.25".into(), num_fmt: Some("0%".into()), typed: None },
         ],
     };
     apply(&mut b, vec![op]);

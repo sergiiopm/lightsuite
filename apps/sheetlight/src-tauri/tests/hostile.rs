@@ -30,7 +30,7 @@ fn the_app_survives_and_says_why() {
     assert_eq!(actor.open(&book("hostile-merge", merge)).unwrap_err().code, EngineErrorCode::TooLarge);
     assert!(actor.open(&book("hostile-columns", "<sheetData/><mergeCells count=\"1\"><mergeCell ref=\"A:J\"/></mergeCells>")).is_ok());
 
-    let typed = |input: String| actor.apply(info.doc, vec![EngineOp::SetCells { sheet, cells: vec![CellInput { row: 1, col: 0, input, num_fmt: None }] }]);
+    let typed = |input: String| actor.apply(info.doc, vec![EngineOp::SetCells { sheet, cells: vec![CellInput { row: 1, col: 0, input, num_fmt: None, typed: None }] }]);
     assert_eq!(typed(format!("={}1{}", "(".repeat(20_000), ")".repeat(20_000))).unwrap_err().code, EngineErrorCode::InvalidFormula);
     assert!(typed(format!("={}", "(".repeat(20_000))).is_err());
     typed(format!("'={}", "(".repeat(20_000))).unwrap();
