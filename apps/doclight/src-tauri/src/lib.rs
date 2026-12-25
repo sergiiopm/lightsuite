@@ -80,7 +80,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(drops.clone());
     app.manage(Arc::new(RecentFiles::new(data.join("recent.json"))));
     app.manage(window::WindowState::new(data.join("window.json")));
-    let fonts = own.as_ref().and_then(|_| std::env::var_os(FONT_FOLDER)).map(PathBuf::from).or_else(OfficeFonts::default_folder);
+    let fonts = own.as_ref().and_then(|_| std::env::var_os(FONT_FOLDER)).map_or_else(OfficeFonts::default_folders, |folder| vec![folder.into()]);
     app.manage(Arc::new(OfficeFonts::new(fonts)));
     app.manage(JumpList(own.is_none()));
     let files = files_in(&arguments, &here);
