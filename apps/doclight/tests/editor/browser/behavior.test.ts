@@ -1,0 +1,318 @@
+// @vitest-environment node
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { NodeJson } from "@/model/document";
+import { startSession, type Session } from "./session";
+
+let session: Session;
+beforeAll(async () => {
+  session = await startSession();
+}, 60_000);
+afterAll(() => session?.close());
+afterEach(() => expect(session.errors.splice(0)).toEqual([]));
+
+const page = () => session.page;
+const keys = async (...names: string[]) => {
+  for (const name of names) await page().keyboard.press(name);
+};
+const texts = () => page().evaluate(() => window.dl.texts());
+const caret = (text: string, offset = 0) =>
+  page().evaluate(({ text, offset }) => window.dl.select(window.dl.find(text, offset)), { text, offset });
+const select = (text: string) =>
+  page().evaluate((text) => window.dl.select(window.dl.find(text), window.dl.find(text, text.length)), text);
+const open = (body: NodeJson, lists = false) =>
+  page().evaluate(({ body, lists }) => {
+    const { build, core } = window.dl;
+    window.dl.open(body, lists ? build.withLists({ 1: {} }) : core.createParts());
+  }, { body, lists });
+const p = (text = "", attrs = {}): NodeJson => ({ type: "paragraph", attrs, content: text ? [{ type: "text", text }] : [] });
+const doc = (...content: NodeJson[]): NodeJson => ({ type: "doc", content });
+const cell = (text: string): NodeJson => ({ type: "tableCell", content: [p(text)] });
+const track = () => page().evaluate(() => window.dl.core.run(window.dl.editor, window.dl.core.setTrackChanges(true)));
+/** Text by change, as [text, "insertion" | "deletion" | ""]. */
+const changes = () => page().evaluate(() => {
+  const found: [string, string][] = [];
+  window.dl.editor.state.doc.descendants((node) => {
+    if (node.isText) found.push([node.text!, node.marks.map((mark) => mark.type.name).filter((name) => /insertion|deletion/.test(name)).join()]);
+  });
+  return found;
+});
+
+describe("typing", () => {
+  it("writes, splits, joins and undoes", async () => {
+    await open(doc(p("Hello world")));
+    await caret("Hello", 5);
+    await page().keyboard.type(", big");
+    await keys("Enter", "Backspace", "End", "!");
+    expect(await texts()).toEqual(["Hello, big world!"]);
+    expect(await page().locator(".ProseMirror p").innerText()).toBe("Hello, big world!");
+    await keys("Control+z", "Control+z", "Control+z", "Control+z");
+    expect(await texts()).toEqual(["Hello world"]);
+  });
+
+  it("deletes whole emoji, accents and words", async () => {
+    await open(doc(p("a👨‍👩‍👧b"), p("cafe\u0301 now"), p("one two")));
+    await caret("b", 0);
+    await keys("Backspace");
+    expect((await texts())[0]).toBe("ab");
+    await caret("two", 3);
+    await keys("Control+Backspace");
+    expect((await texts())[2].trim()).toBe("one");
+  });
+
+  it("types accents and letters outside ASCII", async () => {
+    await open(doc(p("x")));
+    await caret("x", 1);
+    await page().keyboard.type("ñáü€");
+    await page().keyboard.insertText("🚀");
+    expect(await texts()).toEqual(["xñáü€🚀"]);
+  });
+
+  it("keeps formatting toggled without a selection", async () => {
+    await open(doc(p("x")));
+    await caret("x", 1);
+    await keys("Control+b");
+    await page().keyboard.type("bold");
+    await keys("Control+b");
+    await page().keyboard.type("plain");
+    const weights = await page().evaluate(() => {
+      const bold = [...document.querySelectorAll(".ProseMirror p *")].find((node) => node.textContent === "bold")!;
+      return [getComputedStyle(bold).fontWeight, getComputedStyle(document.querySelector(".ProseMirror p")!).fontWeight];
+    });
+    expect(weights).toEqual(["700", "400"]);
+    expect(await texts()).toEqual(["xboldplain"]);
+  });
+
+  it("starts a list with a shortcut and leaves it with Enter", async () => {
+    await open(doc(p("")));
+    await page().evaluate(() => window.dl.select(1));
+    await page().keyboard.type("1. one");
+    await keys("Enter");
+    await page().keyboard.type("two");
+    const labels = await page().evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-num]")].map((node) => node.dataset.num));
+    expect(labels).toEqual(["1.", "2."]);
+    await keys("Enter", "Enter");
+    await page().keyboard.type("out");
+    expect(await texts()).toEqual(["one", "two", "out"]);
+    expect(await page().locator("[data-num]").count()).toBe(2);
+  });
+
+  it("replaces a selection across paragraphs", async () => {
+    await open(doc(p("first"), p("middle"), p("last")));
+    await page().evaluate(() => window.dl.select(window.dl.find("first", 2), window.dl.find("last", 2)));
+    await page().keyboard.type("X");
+    expect(await texts()).toEqual(["fiXst"]);
+  });
+});
+
+describe("tracked changes", () => {
+  it("marks typing and deleting, and undoes them", async () => {
+    await open(doc(p("Hello world")));
+    await track();
+    await caret("Hello", 5);
+    await page().keyboard.type("!!");
+    await caret("world", 5);
+    await keys("Backspace", "Backspace");
+    expect(await changes()).toEqual([["Hello", ""], ["!!", "insertion"], [" wor", ""], ["ld", "deletion"]]);
+    await page().evaluate(() => window.dl.core.run(window.dl.editor, window.dl.core.rejectAllChanges));
+    expect(await changes()).toEqual([["Hello world", ""]]);
+  });
+
+  it.each([false, true])("accepts composed text (tracked: %s)", async (tracked) => {
+    await open(doc(p("Hello world")));
+    if (tracked) await track();
+    await caret("Hello", 5);
+    const cdp = await page().context().newCDPSession(page());
+    for (const text of ["n", "ni", "にほ"]) {
+      await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    }
+    await cdp.send("Input.insertText", { text: "日本" });
+    await page().waitForTimeout(80);
+    await page().keyboard.type("x");
+    expect(await texts()).toEqual(["Hello日本x world"]);
+    if (tracked) expect(await changes()).toEqual([["Hello", ""], ["日本x", "insertion"], [" world", ""]]);
+    await cdp.detach();
+  });
+
+  it("keeps replaced text when composing over a selection", async () => {
+    await open(doc(p("Hello world")));
+    await track();
+    await select("world");
+    const cdp = await page().context().newCDPSession(page());
+    await cdp.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.insertText", { text: "日" });
+    await page().waitForTimeout(80);
+    const found = await changes();
+    expect(found.filter(([, kind]) => kind !== "deletion").map(([text]) => text).join("")).toBe("Hello 日");
+    expect(found.filter(([, kind]) => kind !== "insertion").map(([text]) => text).join("")).toBe("Hello world");
+    await cdp.detach();
+  });
+});
+
+describe("drawing", () => {
+  it("applies Word's line height and paragraph spacing", async () => {
+    await open(doc(
+      p("exact", { line: { value: 600, rule: "exact" }, spaceAfter: 200 }),
+      p("least", { line: { value: 600, rule: "atLeast" }, spaceBefore: 400, spaceAfter: 0 }),
+      p("double", { line: { value: 480, rule: "auto" }, spaceAfter: 0 }), p("single", { line: { value: 240, rule: "auto" }, spaceAfter: 0 }),
+    ));
+    const boxes = await page().evaluate(() => [...document.querySelectorAll(".ProseMirror p")].map((node) => {
+      const { top, height } = node.getBoundingClientRect();
+      return { top, height };
+    }));
+    expect(boxes[0].height).toBeCloseTo(40, 0);
+    expect(boxes[1].height).toBeCloseTo(40, 0);
+    // The larger of the two spacings counts, not their sum.
+    expect(boxes[1].top - boxes[0].top - 40).toBeCloseTo(400 / 15, 0);
+    expect(boxes[2].height / boxes[3].height).toBeCloseTo(2, 1);
+  });
+
+  it("changes a style without touching the document's nodes", async () => {
+    await open(doc(p("Title", { styleId: "Heading1" }), p("text")));
+    const result = await page().evaluate(() => {
+      const { core, editor } = window.dl;
+      const before = editor.state.doc;
+      core.run(editor, core.modifyStyle("Heading1", { run: { size: 80 } }));
+      const heading = document.querySelector(".ProseMirror p")!;
+      const size = getComputedStyle(heading).fontSize;
+      core.run(editor, core.undo);
+      return { same: before === editor.state.doc, size, undone: getComputedStyle(heading).fontSize };
+    });
+    expect(result.same).toBe(true);
+    expect(parseFloat(result.size)).toBeCloseTo(160 / 3, 0);
+    expect(parseFloat(result.undone)).toBeLessThan(40);
+  });
+
+  it("aligns tabs to their stops", async () => {
+    await open(doc({
+      type: "paragraph",
+      attrs: { tabs: [{ pos: 3000, align: "left" }, { pos: 9000, align: "right", leader: "dot" }] },
+      content: [{ type: "text", text: "a" }, { type: "tab" }, { type: "text", text: "b" }, { type: "tab" }, { type: "text", text: "end" }],
+    }));
+    await page().waitForTimeout(60);
+    const [first, second] = await page().evaluate(() => {
+      const left = document.querySelector(".ProseMirror p")!.getBoundingClientRect().left;
+      return [...document.querySelectorAll(".dl-tab")].map((tab) => tab.getBoundingClientRect().right - left);
+    });
+    expect(first).toBeCloseTo(200, 0);
+    expect(second).toBeGreaterThan(560);
+    expect(second).toBeLessThan(600);
+  });
+
+  it("draws equations as MathML", async () => {
+    await open(doc({
+      type: "paragraph",
+      content: [{ type: "math", attrs: { omml: '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath>', display: false } }],
+    }));
+    expect(await page().locator("math mfrac").count()).toBe(1);
+  });
+});
+
+describe("objects", () => {
+  const table = doc({ type: "table", attrs: { grid: [3000, 3000] }, content: [
+    { type: "tableRow", content: [cell("a1"), cell("b1")] }, { type: "tableRow", content: [cell("a2"), cell("b2")] },
+  ] }, p("after"));
+
+  it("moves between cells with Tab and adds a row at the end", async () => {
+    await open(table);
+    await caret("a1", 2);
+    await keys("Tab");
+    await page().keyboard.type("X");
+    await caret("b2", 2);
+    await keys("Tab");
+    await page().keyboard.type("new");
+    expect(await texts()).toEqual(["a1", "X", "a2", "b2", "new", "", "after"]);
+  });
+
+  it("resizes a column by dragging its border", async () => {
+    await open(table);
+    const box = (await page().locator("td").first().boundingBox())!;
+    await page().mouse.move(box.x + box.width - 1, box.y + 5);
+    await page().mouse.down();
+    await page().mouse.move(box.x + box.width + 39, box.y + 5, { steps: 4 });
+    await page().mouse.up();
+    const after = (await page().locator("td").first().boundingBox())!;
+    expect(after.width - box.width).toBeCloseTo(40, -1);
+    const grid = await page().evaluate(() => window.dl.editor.state.doc.firstChild!.attrs.grid as number[]);
+    expect(grid[0]).toBeGreaterThan(3400);
+    await keys("Control+z");
+    expect((await page().locator("td").first().boundingBox())!.width).toBeCloseTo(box.width, 0);
+  });
+
+  it("resizes an image from its corner", async () => {
+    await page().evaluate(() => {
+      const { core } = window.dl;
+      window.dl.open({ type: "doc", content: [{ type: "paragraph", content: [{ type: "image", attrs: { mediaId: "m", width: 1905000, height: 952500 } }] }] },
+        core.createParts(), { resolveMedia: () => "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" });
+      window.dl.selectNode("image");
+    });
+    const handle = (await page().locator(".dl-resize").last().boundingBox())!;
+    const box = (await page().locator(".dl-image-box").boundingBox())!;
+    expect([box.width, box.height]).toEqual([200, 100]);
+    const at = await page().evaluate(() => {
+      const box = document.querySelector(".dl-image-box")!.getBoundingClientRect();
+      const corner = [...document.querySelectorAll(".dl-resize")].map((node) => node.getBoundingClientRect())
+        .find((rect) => Math.abs(rect.x + 4 - box.right) < 3 && Math.abs(rect.y + 4 - box.bottom) < 3)!;
+      return { x: corner.x + 4, y: corner.y + 4 };
+    });
+    expect(handle.width).toBe(8);
+    await page().mouse.move(at.x, at.y);
+    await page().mouse.down();
+    await page().mouse.move(at.x + 100, at.y + 50, { steps: 4 });
+    await page().mouse.up();
+    const size = await page().evaluate(() => window.dl.editor.state.doc.firstChild!.firstChild!.attrs);
+    expect(size.width / 9525).toBeCloseTo(300, -1);
+    expect(size.width / size.height).toBeCloseTo(2, 1);
+  });
+
+  it("edits the text inside a shape and undoes it from there", async () => {
+    await page().evaluate(() => {
+      const { core, editor: _old } = window.dl;
+      window.dl.open({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "out" }] }] });
+      core.run(window.dl.editor, core.insertShape());
+    });
+    const box = page().locator(".dl-textbox");
+    await box.click();
+    await page().keyboard.type("inside");
+    await keys("Enter");
+    await page().keyboard.type("two");
+    expect(await box.innerText()).toMatch(/inside\s+two/);
+    const stored = () => page().evaluate(() => JSON.stringify(window.dl.editor.getJSON()));
+    expect(await stored()).toContain("inside");
+    await keys("Control+z", "Control+z", "Control+z", "Control+z");
+    expect(await stored()).not.toContain("inside");
+    expect(await box.innerText()).not.toContain("inside");
+  });
+
+  it("opens links with Ctrl+click only", async () => {
+    await open(doc({ type: "paragraph", content: [{ type: "text", text: "site", marks: [{ type: "link", attrs: { href: "https://example.com/" } }] }] }));
+    await page().locator("a").click();
+    expect(await page().evaluate(() => window.dl.events)).toEqual([]);
+    await page().locator("a").click({ modifiers: ["Control"] });
+    expect(await page().evaluate(() => window.dl.events)).toEqual([{ href: "https://example.com/", anchor: null }]);
+  });
+});
+
+describe("clipboard", () => {
+  it("copies and pastes with formatting, lists and tables", async () => {
+    await open(doc(p("item", { numbering: { numId: "1", level: 0 } }), { type: "paragraph", content: [{ type: "text", text: "bold", marks: [{ type: "bold", attrs: { on: true } }] }] },
+      { type: "table", content: [{ type: "tableRow", content: [cell("a"), cell("b")] }] }, p("end")), true);
+    const result = await page().evaluate(() => {
+      const { editor } = window.dl;
+      const dom = editor.view.dom;
+      const fire = (type: string, data: DataTransfer) =>
+        dom.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+      window.dl.select(1, window.dl.find("end"));
+      const data = new DataTransfer();
+      fire("copy", data);
+      window.dl.select(window.dl.find("end", 3));
+      fire("paste", data);
+      return { html: data.getData("text/html"), text: data.getData("text/plain"), json: JSON.stringify(editor.getJSON()) };
+    });
+    expect(result.html).toMatch(/<table/);
+    expect(result.html).not.toMatch(/class="s_/);
+    expect(result.text).toContain("item");
+    expect(result.json.match(/"type":"table"/g)).toHaveLength(2);
+    expect(result.json.match(/"type":"bold"/g)).toHaveLength(2);
+    expect(await page().locator("[data-num]").count()).toBe(2);
+  });
+});
