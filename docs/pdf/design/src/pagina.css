@@ -5,7 +5,13 @@ body:not(.pointer) .stage:has(>.scroll:focus)::after{content:"";position:absolut
 .pg{position:absolute;translate:0 var(--off,0px)}
 .far.pointer .pg{transition:translate 180ms var(--ease-out)}
 .far.pointer .pg.fresh{transition:none}
-.no{position:absolute;right:calc(100% + 8px);top:-3px;min-width:28px;height:28px;padding:0 6px;color:var(--ink-2);font-variant-numeric:tabular-nums;text-align:center;touch-action:none}
+/* One movement: the whole and every page inside it, together. What is not the page waits. */
+.pages{transform-origin:0 0}
+body.gliding.gliding.gliding .pg{transition:translate 220ms var(--ease-out)}
+.pointer :is(.no,.notes){transition:opacity 120ms var(--ease-out)}
+.gliding :is(.no,.notes,.band){opacity:0;transition:none!important}
+.nos{position:absolute;right:calc(100% + 8px);top:-3px;bottom:0}
+.no{display:block;position:sticky;top:calc(6px - var(--off,0px));min-width:28px;height:28px;padding:0 6px;color:var(--ink-2);font-variant-numeric:tabular-nums;text-align:center;touch-action:none}
 .pg.now>.no{color:var(--ink);font-weight:700}
 .pg.sel>.no{background:var(--ink);color:var(--canvas);font-weight:700}
 .pg.sel>.leaf{box-shadow:0 0 0 2px #17181a,0 0 0 3.5px #fff}
@@ -18,15 +24,17 @@ body:not(.pointer) .stage:has(>.scroll:focus)::after{content:"";position:absolut
 /* ---------- the line ---------- */
 .line{position:absolute;left:0;top:0;bottom:0;width:var(--lw);background:var(--canvas);z-index:3}
 .line svg.rail{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;shape-rendering:crispEdges}
-.rail .ax{fill:var(--rail)}.rail .tk{fill:var(--rail)}.rail .hd{fill:none;stroke:var(--ink-2);stroke-width:1;shape-rendering:auto}
+.rail :is(.ax,.tk,.wt){fill:var(--rail)}.rail .hd{fill:none;stroke:var(--ink-2);stroke-width:1;shape-rendering:auto}
 .rail .lt{fill:var(--ink)}.rail text{font:500 11px/1 var(--ui);fill:var(--ink-3);font-variant-numeric:tabular-nums}
 .mk{position:absolute;left:25px;top:0;width:3px;background:var(--ink);pointer-events:none}
 .axis{position:absolute;left:8px;top:0;bottom:0;width:32px;cursor:pointer;touch-action:none;border-radius:4px}
 .axis:focus-visible{outline-offset:-4px}
-.labels button{position:absolute;left:41px;height:18px;max-width:calc(var(--lw) - 52px);padding:0 5px 0 4px;margin-left:-1px;border-radius:3px;font:500 13px/18px var(--ui);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.labels button{position:absolute;left:41px;height:18px;max-width:calc(var(--lw) - 52px);padding:0 5px 0 4px;margin-left:-1px;border-radius:3px;font:500 13px/18px var(--ui);color:var(--ink-2);white-space:nowrap;overflow:hidden;display:flex;text-align:left}
 .labels button.l1{left:53px;max-width:calc(var(--lw) - 64px)}
 .labels button[aria-current]{color:var(--ink);font-weight:700}
-.labels button i{font-style:normal;font-weight:500;color:var(--ink-2);margin-left:7px}
+.labels button :is(span,i){overflow:hidden;text-overflow:ellipsis}.labels button span{flex:0 1 auto}.labels button:has(i) span{flex:none;max-width:70%}
+.labels button i{font-style:normal;font-weight:500;color:var(--ink-2);margin-left:7px;min-width:0}
+.labels .kb b{min-width:24px;font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink)}
 .labels button.to{color:var(--ink);font-weight:700;background:var(--canvas);z-index:1}
 .peek{position:absolute;z-index:6;padding:0;background:var(--pop);box-shadow:var(--pop-shadow);border-radius:5px;overflow:hidden;pointer-events:none;visibility:hidden;opacity:0;transition:opacity 80ms var(--ease-out),visibility 80ms allow-discrete}
 .peek.on{visibility:visible;opacity:1;transition-duration:120ms}

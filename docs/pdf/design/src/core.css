@@ -26,7 +26,7 @@ button,input,textarea{font:inherit;color:inherit}
 button{border:0;background:none;padding:0;border-radius:5px;cursor:pointer}
 input,textarea{user-select:text}
 :focus-visible{outline:2px solid var(--ink);outline-offset:1px}
-kbd{font:500 11px/1 var(--ui);color:var(--ink-3)}
+kbd{font:500 11px/1 var(--ui);color:var(--ink-3)}.lbl kbd{margin-left:4px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 svg.i{width:20px;height:20px;display:block;overflow:visible;flex:none}
 svg.i .h{fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:square;stroke-linejoin:miter;opacity:.62}
@@ -134,7 +134,17 @@ dialog.pal::backdrop{background:rgb(10 11 13/.22)}
 .res button{display:flex;width:100%;height:36px;padding:0 12px;align-items:center;gap:12px;text-align:left}
 .res button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .res button[aria-selected=true]{background:var(--hover);box-shadow:inset 3px 0 0 var(--ink);border-radius:3px 6px 6px 3px}
-.res kbd{margin-left:auto}.res [aria-selected=true] kbd{color:var(--ink-2)}.res em{font-style:normal;color:var(--ink-2);min-width:18px;text-align:right;font-variant-numeric:tabular-nums}
+.res :is(kbd,em){margin-left:auto}.res [aria-selected=true] kbd{color:var(--ink-2)}.res em{font-style:normal;color:var(--ink-2);padding-left:12px;font-variant-numeric:tabular-nums}
+
+/* a question that has to be answered */
+dialog.ask{border:0;padding:22px 24px 20px;margin:22vh auto 0;width:min(460px,92vw);background:var(--pop);color:var(--ink);--hover:color-mix(in srgb,var(--ink) 9%,var(--pop));border-radius:12px;box-shadow:var(--pop-shadow);opacity:0;transition:opacity 80ms var(--ease-out),overlay 80ms allow-discrete,display 80ms allow-discrete}
+dialog.ask[open]{opacity:1;transition-duration:120ms;@starting-style{opacity:0}}
+dialog.ask.now{transition:none}
+dialog.ask::backdrop{background:rgb(10 11 13/.22)}
+.ask h2{margin:0;font:700 17px/1.35 var(--ui);text-wrap:balance}
+.ask p{margin:8px 0 0;line-height:1.5;color:var(--ink-2);text-wrap:pretty}
+.ask div{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.ask .go:last-child{margin-left:auto;box-shadow:none}
 
 /* what has just happened, and how to go back */
 .notice{position:absolute;left:50%;bottom:18px;translate:-50% 0;z-index:9;display:flex;align-items:center;gap:4px;max-width:min(720px,calc(100% - 32px));padding:6px 6px 6px 16px;border-radius:9px;background:var(--pop);--hover:color-mix(in srgb,var(--ink) 9%,var(--pop));box-shadow:var(--pop-shadow);opacity:1}
