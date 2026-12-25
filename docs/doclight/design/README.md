@@ -5,8 +5,9 @@ which holds a placeholder where the font is embedded.
 
 - **Icons** are drawn for Lightsuite on a 20 px grid. A hairline shows what is
   already on the page, solid ink shows what the tool does. No rounded caps.
-- **One light per app.** Yellow marks where you are and what is on, nothing else.
+- **Color is under review.** Neutral by default; the comparison box offers two
+  accents and three interface faces. Yellow was rejected.
 - **Text formats are letters**, set in type and localized (N K S in Spanish).
-- **The outline is a spine** of ticks at the left edge that opens on hover.
-- **Motion:** menus grow from their trigger in 160 ms and leave in 110 ms. From
-  the keyboard nothing is animated. Reduced motion keeps fades only.
+- **The outline is a docked panel**, closed by default, opened from the bar.
+- **Nothing scales.** Presses darken the background; menus fade in over 120 ms
+  and out over 80 ms.

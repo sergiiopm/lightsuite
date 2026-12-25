@@ -6,32 +6,39 @@
 <title>Doclight, maqueta</title>
 <style>
 @font-face{font-family:"Schibsted Grotesk";src:url(data:font/woff2;base64,@@FONT@@) format("woff2");font-weight:400 900;font-display:block}
+@font-face{font-family:"Hanken Grotesk";src:url(data:font/woff2;base64,@@FONT2@@) format("woff2");font-weight:100 900;font-display:block}
 :root{
   color-scheme:light;
   --canvas:#e9eaeb; --chrome:#f7f7f8; --paper:#fff; --pop:#fff;
   --ink:#17181a; --ink-2:#5b5e63; --ink-3:#868a90; --hair:#d9dbde; --hover:#e9eaec; --press:#dfe1e4;
-  --light:#ffd21f; --on-light:#17181a; --sel:#cfd8e3;
+  --light:var(--ink); --on:#dcdee1; --on-ink:var(--ink); --note:#e3e5e8; --sel:#cfd8e3;
   --del:#b3261e; --ins:#0b6b4f; --ins-bg:#e2f3ec;
   --paper-shadow:0 0 0 1px rgb(20 22 26/.06),0 1px 2px rgb(20 22 26/.05),0 12px 32px -12px rgb(20 22 26/.16);
   --pop-shadow:0 0 0 1px rgb(20 22 26/.1),0 2px 6px rgb(20 22 26/.06),0 18px 40px -12px rgb(20 22 26/.26);
   --ease-out:cubic-bezier(.23,1,.32,1);
-  --ui:"Schibsted Grotesk","Segoe UI",system-ui,sans-serif;
-  --doc:"Sitka Text",Cambria,Georgia,serif;
+  --ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --doc:Calibri,"Segoe UI",sans-serif;
 }
 [data-theme=dark]{
   color-scheme:dark;
   --canvas:#111214; --chrome:#1a1b1e; --paper:#1f2124; --pop:#26282c;
   --ink:#eeeff1; --ink-2:#a7abb2; --ink-3:#7d828a; --hair:#33363b; --hover:#2a2c30; --press:#34373c;
-  --sel:#3c4a5c; --del:#ff9a90; --ins:#7fd9b8; --ins-bg:#1d3a30;
+  --on:#3b3e44; --note:#3a3d43; --sel:#3c4a5c; --del:#ff9a90; --ins:#7fd9b8; --ins-bg:#1d3a30;
   --paper-shadow:0 0 0 1px rgb(255 255 255/.06),0 12px 32px -12px rgb(0 0 0/.6);
   --pop-shadow:0 0 0 1px rgb(255 255 255/.1),0 18px 40px -12px rgb(0 0 0/.7);
 }
+[data-accent=azul]{--light:#1d4ed0;--on:#dde6fb;--on-ink:#173fa8;--note:#dde6fb}
+[data-accent=azul][data-theme=dark]{--light:#8fb0ff;--on:#263a6b;--on-ink:#c9d8ff;--note:#263a6b}
+[data-accent=verde]{--light:#0f6b4a;--on:#d8ebe2;--on-ink:#0b5239;--note:#d8ebe2}
+[data-accent=verde][data-theme=dark]{--light:#7ccdab;--on:#1f4535;--on-ink:#bfe8d6;--note:#1f4535}
+[data-font=hanken]{--ui:"Hanken Grotesk",system-ui,sans-serif}
+[data-font=schibsted]{--ui:"Schibsted Grotesk",system-ui,sans-serif}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{font:500 13px/1.4 var(--ui);color:var(--ink);background:var(--chrome);display:grid;grid-template-rows:40px 48px minmax(0,1fr) 30px;overflow:hidden;-webkit-font-smoothing:antialiased}
 button,input{font:inherit;color:inherit}
-button{border:0;background:none;padding:0;border-radius:5px;cursor:pointer;user-select:none;transition:transform 140ms var(--ease-out)}
-button:active{transform:scale(.97)}
+button{border:0;background:none;padding:0;border-radius:5px;cursor:pointer;user-select:none}
+.b:active:not(:disabled),.mark:active,.newtab:active,.foot button:active{background:var(--press)}
 :focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 svg.i{width:20px;height:20px;display:block;overflow:visible;flex:none}
 svg.i .h{fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:square;stroke-linejoin:miter;opacity:.62}
@@ -45,19 +52,17 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:butt;stroke
 .tabs{display:flex;align-items:stretch;min-width:0;flex:1;margin-left:4px}
 .tab{position:relative;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;color:var(--ink-2);border-radius:0;min-width:0}
 .tab span.n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tab:active{transform:none}
 .tab[aria-selected=true]{color:var(--ink);font-weight:650}
-.tab[aria-selected=true]::after{content:"";position:absolute;left:12px;right:12px;bottom:5px;height:3px;background:var(--light)}
+.tab[aria-selected=true]::after{content:"";position:absolute;left:12px;right:12px;bottom:5px;height:2px;background:var(--light)}
 .tab .dot{width:5px;height:5px;background:currentColor;flex:none}
 .newtab{align-self:center;width:28px;height:28px;display:grid;place-items:center;color:var(--ink-2)}
 .win{display:flex}
 .win button{width:46px;border-radius:0;display:grid;place-items:center;color:var(--ink-2)}
-.win button:active{transform:none}
 
 /* contextual bar */
 .bar{display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid var(--hair);white-space:nowrap;container-type:inline-size}
 .b{height:32px;min-width:32px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--ink)}
-.b[aria-pressed=true]{background:var(--light);color:var(--on-light)}
+.b[aria-pressed=true]{background:var(--on);color:var(--on-ink)}
 .b[aria-pressed=true] .h{opacity:.8}
 .b[aria-expanded=true]{background:var(--press)}
 .b .c{width:7px;height:4px;fill:currentColor;opacity:.55;flex:none}
@@ -66,7 +71,7 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:butt;stroke
 .b:disabled{opacity:.35;cursor:default}
 .gap{width:14px;flex:none}
 .push{flex:1}
-.glyph{font:700 16px/1 var(--doc);width:20px;text-align:center}
+.glyph{font:700 15px/1 var(--ui);width:20px;text-align:center}
 .glyph.k{font-style:italic;font-weight:400}.glyph.s{font-weight:400;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
 .size{display:flex;align-items:center}
 .size input{width:30px;height:32px;border:0;background:none;text-align:center;font-variant-numeric:tabular-nums;border-radius:5px}
@@ -74,7 +79,7 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:butt;stroke
 .ctx{display:none;align-items:center;gap:2px}
 .ctx.on{display:flex}
 .pointer .ctx.on{transition:opacity 130ms var(--ease-out);@starting-style{opacity:0}}
-.swatch{display:flex;flex-direction:column;align-items:center;gap:1px;font:700 14px/1 var(--doc)}
+.swatch{display:flex;flex-direction:column;align-items:center;gap:1px;font:650 14px/1 var(--ui)}
 .swatch i{width:16px;height:4px;display:block}
 .where{color:var(--ink-3);padding:0 8px 0 4px}
 .mode{border:1px solid var(--hair);padding:0 10px 0 8px}
@@ -107,7 +112,7 @@ kbd{font:500 11px/1 var(--ui);color:var(--ink-3)}
 figure{margin:18px 0;position:relative}
 figure svg.pic{display:block;width:100%;height:auto}
 figure.on::before{content:"";position:absolute;inset:0 0 auto;height:250px;outline:2px solid var(--ink);pointer-events:none}
-figure .g{display:none;position:absolute;width:9px;height:9px;background:var(--light);outline:1.5px solid var(--ink)}
+figure .g{display:none;position:absolute;width:9px;height:9px;background:var(--paper);outline:1.5px solid var(--ink)}
 figure.on .g{display:block}
 figcaption{font-size:12.5px;color:var(--ink-2);margin-top:7px}
 table{border-collapse:collapse;width:100%;margin:12px 0 16px;font-size:13.5px}
@@ -117,7 +122,7 @@ td:last-child,th:last-child{text-align:right}
 td.cur{box-shadow:inset 0 0 0 2px var(--ink)}
 ins{text-decoration:underline;text-decoration-color:var(--ins);text-underline-offset:3px;color:var(--ins);background:var(--ins-bg)}
 del{color:var(--del);text-decoration-thickness:1.5px}
-.hl{background:color-mix(in srgb,var(--light) 38%,transparent);border-bottom:2px solid var(--light)}
+.hl{background:color-mix(in srgb,var(--note) 80%,transparent);border-bottom:2px solid var(--ink-3)}
 /* margin notes */
 .note{position:absolute;left:calc(100% + 22px);width:226px;padding:0 0 0 14px;border-left:3px solid var(--hair);font:500 13px/1.45 var(--ui);transition:border-color 140ms ease}
 .note.on{border-color:var(--light)}
@@ -126,24 +131,18 @@ del{color:var(--del);text-decoration-thickness:1.5px}
 .note .act{display:flex;gap:4px;margin-left:-7px}
 .note .act button{height:26px;padding:0 7px;color:var(--ink-2)}
 .note .act button:hover{background:var(--press);color:var(--ink)}
-@media(max-width:1330px){.sheet{margin-left:max(70px,calc(50vw - 520px))}}
-@media(max-width:930px){.spine{display:none}}
-@media(max-width:1130px){.note{display:none}.sheet{margin-inline:auto}}
+@container stage (max-width:1330px){.sheet{margin-left:max(24px,calc((100cqw - 1062px)/2))}}
+@container stage (max-width:1085px){.note{display:none}.sheet{margin-inline:auto}}
 
-/* outline spine */
-.spine{position:absolute;left:0;top:28px;padding:6px 14px 6px 16px;z-index:2;border-radius:0 8px 8px 0}
-.spine button{display:flex;align-items:center;height:22px;width:100%;gap:10px;color:var(--ink-3);text-align:left}
-.spine button:active{transform:none}
-.spine i{height:2px;background:currentColor;flex:none;width:20px}
-.spine .l2 i{width:13px}.spine .l3 i{width:7px}
-.spine .cur{color:var(--ink)}.spine button{position:relative}.spine .cur i{height:4px;background:var(--ink)}.spine .cur::before{content:"";position:absolute;left:-16px;width:12px;height:4px;background:var(--light)}
-.spine span{display:none;white-space:nowrap;padding-right:6px}
-.spine:hover,.spine:focus-within{background:var(--pop);box-shadow:var(--pop-shadow)}
-.spine:hover span,.spine:focus-within span{display:block}
-.spine:hover i,.spine:focus-within i{width:0;opacity:0;margin-right:-10px}
-.spine:hover .l2 span,.spine:focus-within .l2 span{padding-left:12px}.spine:hover .l3 span,.spine:focus-within .l3 span{padding-left:24px}
-.spine:hover .cur span,.spine:focus-within .cur span{font-weight:700}
-.spine button:hover{color:var(--ink)}
+/* outline panel */
+.stage{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.stage .scroll{container:stage/inline-size;position:relative;inset:auto;grid-column:2}
+.outline{grid-column:1;width:248px;background:var(--chrome);border-right:1px solid var(--hair);padding:14px 8px;overflow:auto}
+.outline[hidden]{display:none}
+.outline button{display:block;width:100%;padding:6px 10px;text-align:left;color:var(--ink-2);line-height:1.35}
+.outline .l2{padding-left:22px}.outline .l3{padding-left:34px}
+.outline button:hover{background:var(--hover);color:var(--ink)}
+.outline .cur,.outline .cur:hover{background:var(--on);color:var(--on-ink);font-weight:600}
 
 .foot{display:flex;align-items:center;justify-content:space-between;padding:0 8px;color:var(--ink-2);font-size:12px;font-variant-numeric:tabular-nums;border-top:1px solid var(--hair)}
 .foot div{display:flex;align-items:center}
@@ -151,8 +150,8 @@ del{color:var(--del);text-decoration-thickness:1.5px}
 
 /* popovers */
 .pop{position:fixed;margin:0;border:0;padding:5px;background:var(--pop);color:var(--ink);box-shadow:var(--pop-shadow);border-radius:9px;min-width:200px;inset:auto;
-  opacity:0;transform:scale(.97);transition:opacity 110ms var(--ease-out),transform 110ms var(--ease-out),overlay 110ms allow-discrete,display 110ms allow-discrete}
-.pop:popover-open{opacity:1;transform:none;transition-duration:160ms;@starting-style{opacity:0;transform:scale(.97)}}
+  opacity:0;transition:opacity 80ms var(--ease-out),overlay 80ms allow-discrete,display 80ms allow-discrete}
+.pop:popover-open{opacity:1;transition-duration:120ms;@starting-style{opacity:0}}
 .pop.now{transition:none}
 .pop button{display:flex;width:100%;align-items:center;gap:10px;height:32px;padding:0 9px;text-align:left}
 .pop button:hover,.pop button:focus-visible{background:var(--hover);outline:none}
@@ -163,8 +162,16 @@ del{color:var(--del);text-decoration-thickness:1.5px}
 .styles button{height:auto;min-height:34px;padding-block:5px;font-family:var(--doc)}
 .grid{display:grid;grid-template-columns:repeat(8,24px);gap:4px;padding:6px}
 .grid button{width:24px;height:24px;padding:0;border-radius:4px;box-shadow:inset 0 0 0 1px rgb(128 128 128/.25)}
-.grid button:hover{background:var(--c);transform:scale(1.08)}
+.grid button:hover{background:var(--c);box-shadow:inset 0 0 0 2px var(--ink)}
 .grid button{background:var(--c)}
+
+/* comparison box, mockup only */
+.cmp{position:fixed;right:18px;bottom:44px;width:216px;padding:12px;background:var(--pop);box-shadow:var(--pop-shadow);border-radius:9px;z-index:3}
+.cmp b{display:block;margin:0 0 5px 8px;font-size:12px;color:var(--ink-2)}
+.cmp div+b{margin-top:10px}
+.cmp button{display:block;width:100%;text-align:left;padding:5px 8px}
+.cmp button:hover{background:var(--hover)}
+.cmp button[aria-pressed=true]{background:var(--on);color:var(--on-ink);font-weight:600}
 
 /* palette */
 dialog{border:0;padding:0;margin:13vh auto 0;width:min(580px,92vw);background:var(--pop);color:var(--ink);border-radius:12px;box-shadow:var(--pop-shadow);overflow:hidden}
@@ -174,7 +181,6 @@ dialog input:focus-visible{outline:none}dialog input::placeholder{color:var(--in
 .res{max-height:372px;overflow:auto;padding:6px;scrollbar-width:thin}
 .res div{color:var(--ink-3);font-size:12px;padding:9px 12px 4px}
 .res button{display:flex;width:100%;height:36px;padding:0 12px;align-items:center;gap:10px}
-.res button:active{transform:none}
 .res button[aria-selected=true]{background:var(--hover);box-shadow:inset 3px 0 0 var(--light);border-radius:3px 6px 6px 3px}
 .res kbd{margin-left:auto}.res em{font-style:normal;color:var(--ink-3)}
 @media(prefers-reduced-motion:reduce){*{transition-property:opacity!important;transform:none!important}}
@@ -182,7 +188,7 @@ dialog input:focus-visible{outline:none}dialog input::placeholder{color:var(--in
 </head>
 <body>
 <header class="title">
-  <button class="mark" aria-label="Menú de Doclight" data-pop="p-file"><svg viewBox="0 0 18 20"><path d="M1 0H11V7H18V20H1Z" fill="var(--ink)"/><path d="M12.5 0 18 5.5H12.5Z" fill="var(--light)"/></svg></button>
+  <button class="mark" aria-label="Menú de Doclight" data-pop="p-file"><svg viewBox="0 0 18 20"><path d="M1 0H11V7H18V20H1Z" fill="var(--ink)"/><path d="M12.5 0 18 5.5H12.5Z" fill="var(--ink-3)"/></svg></button>
   <div class="tabs" role="tablist">
     <button class="tab" role="tab" aria-selected="true"><span class="n">Propuesta mercado de Abastos</span><i class="dot" title="Cambios sin guardar"></i></button>
     <button class="tab" role="tab" aria-selected="false"><span class="n">Contrato de obra v3</span></button>
@@ -193,12 +199,13 @@ dialog input:focus-visible{outline:none}dialog input::placeholder{color:var(--in
 </header>
 
 <div class="bar" role="toolbar" aria-label="Herramientas">
+  <button class="b" id="outBtn" data-i="toc" aria-label="Esquema del documento" aria-pressed="false" aria-controls="outline"></button>
   <button class="b o1" data-i="undo" data-cmd="undo" aria-label="Deshacer"></button>
   <button class="b o1" data-i="redo" data-cmd="redo" aria-label="Rehacer"></button>
   <i class="gap o1"></i>
   <div class="ctx on" data-ctx="text">
     <button class="b sel style" data-pop="p-style"><span id="styleName">Cuerpo</span><svg class="c"><path d="M0 0H7L3.5 4Z"/></svg></button>
-    <button class="b sel font" data-pop="p-font"><span>Sitka Text</span><svg class="c"><path d="M0 0H7L3.5 4Z"/></svg></button>
+    <button class="b sel font" data-pop="p-font"><span id="fontName">Calibri</span><svg class="c"><path d="M0 0H7L3.5 4Z"/></svg></button>
     <div class="size"><button class="b" aria-label="Reducir tamaño" data-size="-1" data-i="minus"></button><input value="11" aria-label="Tamaño de letra" inputmode="decimal"><button class="b" aria-label="Aumentar tamaño" data-size="1" data-i="plus"></button></div>
     <i class="gap"></i>
     <button class="b" data-cmd="bold" aria-label="Negrita" aria-pressed="false"><span class="glyph">N</span></button>
@@ -244,14 +251,14 @@ dialog input:focus-visible{outline:none}dialog input::placeholder{color:var(--in
 </div>
 
 <main class="stage">
-  <nav class="spine" aria-label="Esquema del documento"></nav>
+  <nav class="outline" id="outline" aria-label="Esquema del documento" hidden></nav>
   <div class="scroll" id="scroll">
     <div class="sheet"><article class="page"><div class="hd"><span>Estudio Marea</span><span>Propuesta 041</span></div>
       <div class="ed" contenteditable="true" spellcheck="false">
         <h1>Un mercado que vuelve a abrir por la tarde</h1>
         <p class="sub">Propuesta de reforma para el mercado de Abastos de Villaluz</p>
         <p>El mercado cierra a las dos porque nada invita a quedarse. Falta sombra en la plaza, luz en los pasillos centrales y un lugar donde sentarse. Proponemos <span class="hl" data-n="n1">tres intervenciones que se pueden hacer sin cerrar ni un solo día</span>.</p>
-        <figure tabindex="0" contenteditable="false"><svg class="pic" viewBox="0 0 602 250" role="img" aria-label="Alzado del mercado con la nueva cubierta"><rect width="602" height="250" fill="#dfe6ea"/><circle cx="478" cy="70" r="30" fill="#ffd21f"/><path d="M0 206H602V250H0Z" fill="#b9c3c8"/><path d="M58 206V122L128 84L198 122L268 84L338 122L408 84L478 122V206Z" fill="#fff"/><path d="M50 124 128 80 198 118 268 80 338 118 408 80 486 124 478 128 408 90 338 128 268 90 198 128 128 90 58 128Z" fill="#17181a"/><g fill="#33424a"><path d="M82 206V148H114V206ZM142 206V148H174V206ZM222 206V148H254V206ZM282 206V148H314V206ZM362 206V148H394V206ZM422 206V148H454V206Z"/></g><path d="M478 142H574V148H478Z" fill="#17181a"/><path d="M568 148H572V206H568Z" fill="#17181a"/><g fill="#17181a"><path d="M504 194H548V198H504ZM508 198H511V206H508ZM541 198H544V206H541Z"/></g></svg><figcaption>Figura 1. Alzado sur, con la marquesina que da sombra a la plaza.</figcaption><i class="g" style="left:-5px;top:-5px"></i><i class="g" style="right:-5px;top:-5px"></i><i class="g" style="right:-5px;top:245px"></i><i class="g" style="left:-5px;top:245px"></i></figure>
+        <figure tabindex="0" contenteditable="false"><svg class="pic" viewBox="0 0 602 250" role="img" aria-label="Alzado del mercado con la nueva cubierta"><rect width="602" height="250" fill="#dfe6ea"/><circle cx="478" cy="70" r="30" fill="#fff"/><path d="M0 206H602V250H0Z" fill="#b9c3c8"/><path d="M58 206V122L128 84L198 122L268 84L338 122L408 84L478 122V206Z" fill="#fff"/><path d="M50 124 128 80 198 118 268 80 338 118 408 80 486 124 478 128 408 90 338 128 268 90 198 128 128 90 58 128Z" fill="#17181a"/><g fill="#33424a"><path d="M82 206V148H114V206ZM142 206V148H174V206ZM222 206V148H254V206ZM282 206V148H314V206ZM362 206V148H394V206ZM422 206V148H454V206Z"/></g><path d="M478 142H574V148H478Z" fill="#17181a"/><path d="M568 148H572V206H568Z" fill="#17181a"/><g fill="#17181a"><path d="M504 194H548V198H504ZM508 198H511V206H508ZM541 198H544V206H541Z"/></g></svg><figcaption>Figura 1. Alzado sur, con la marquesina que da sombra a la plaza.</figcaption><i class="g" style="left:-5px;top:-5px"></i><i class="g" style="right:-5px;top:-5px"></i><i class="g" style="right:-5px;top:245px"></i><i class="g" style="left:-5px;top:245px"></i></figure>
         <h2>Qué cambia</h2>
         <h3>La cubierta</h3>
         <p>Sustituimos una de cada tres placas por policarbonato celular. Entra luz natural hasta las siete en invierno <del>y se ahorra mucho en electricidad</del> <ins data-n="n2">y el consumo eléctrico baja un 38 %</ins>.</p>
@@ -277,7 +284,7 @@ dialog input:focus-visible{outline:none}dialog input::placeholder{color:var(--in
 
 <div popover class="pop" id="p-file"><button>Nuevo<kbd>Ctrl N</kbd></button><button>Abrir…<kbd>Ctrl O</kbd></button><button>Recientes</button><hr><button>Guardar<kbd>Ctrl S</kbd></button><button>Guardar como…<kbd>Ctrl Mayús S</kbd></button><button>Exportar a PDF…</button><button>Imprimir…<kbd>Ctrl P</kbd></button><hr><button>Combinar correspondencia…</button><button>Configurar página…</button><button>Ajustes</button></div>
 <div popover class="pop styles" id="p-style"><button data-st="h1" style="font-size:22px;font-weight:700">Título</button><button data-st="h2" style="font-size:18px;font-weight:700">Título 1</button><button data-st="h3" style="font-size:15px;font-weight:700">Título 2</button><button data-st="p">Cuerpo</button><button data-st="blockquote" style="font-style:italic">Cita</button><hr><button style="font-family:var(--ui)">Crear a partir de la selección…</button></div>
-<div popover class="pop" id="p-font"><button style="font-family:Aptos,Calibri">Aptos</button><button style="font-family:Calibri">Calibri</button><button style="font-family:Cambria">Cambria</button><button style="font-family:Georgia">Georgia</button><button style="font-family:'Sitka Text'" aria-checked="true">Sitka Text</button><button style="font-family:'Times New Roman'">Times New Roman</button></div>
+<div popover class="pop" id="p-font"><button style="font-family:Calibri" aria-checked="true">Calibri</button><button style="font-family:Cambria">Cambria</button><button style="font-family:Georgia">Georgia</button><button style="font-family:'Sitka Text'">Sitka Text</button><button style="font-family:'Times New Roman'">Times New Roman</button></div>
 <div popover class="pop" id="p-color"><div class="grid" data-g="foreColor"></div></div>
 <div popover class="pop" id="p-mark"><div class="grid" data-g="hiliteColor"></div></div>
 <div popover class="pop" id="p-align"><button data-al="justifyLeft" data-i="left" data-l="Izquierda"><kbd>Ctrl Q</kbd></button><button data-al="justifyCenter" data-i="center" data-l="Centro"><kbd>Ctrl T</kbd></button><button data-al="justifyRight" data-i="right" data-l="Derecha"><kbd>Ctrl D</kbd></button><button data-al="justifyFull" data-i="just" data-l="Justificado"><kbd>Ctrl J</kbd></button></div>
@@ -285,6 +292,7 @@ dialog input:focus-visible{outline:none}dialog input::placeholder{color:var(--in
 <div popover class="pop" id="p-insert"><button data-i="image" data-l="Imagen…"></button><button data-i="table" data-l="Tabla"></button><button data-i="shape" data-l="Forma o cuadro de texto"></button><button data-i="eq" data-l="Ecuación"></button><hr><button data-i="link" data-l="Enlace"><kbd>Ctrl Mayús K</kbd></button><button data-i="foot" data-l="Nota al pie"></button><button data-i="toc" data-l="Índice"></button><hr><button data-i="break" data-l="Salto de página"><kbd>Ctrl Intro</kbd></button><button data-i="hf" data-l="Encabezado y pie"></button></div>
 <dialog id="pal" aria-label="Buscar acción"><input placeholder="Busca una acción o un título" role="combobox" aria-expanded="true" aria-controls="res"><div class="res" id="res" role="listbox"></div></dialog>
 
+<aside class="cmp" aria-label="Comparar opciones de la maqueta"><b>Color</b><div data-k="accent"><button data-v="tinta" aria-pressed="true">Sin color</button><button data-v="azul">Azul tinta</button><button data-v="verde">Verde botella</button></div><b>Letra de la interfaz</b><div data-k="font"><button data-v="segoe" aria-pressed="true" style="font-family:'Segoe UI Variable Text','Segoe UI'">Segoe (Windows)</button><button data-v="hanken" style="font-family:'Hanken Grotesk'">Hanken Grotesk</button><button data-v="schibsted" style="font-family:'Schibsted Grotesk'">Schibsted (anterior)</button></div></aside>
 <script>
 /* Icon language. h: hairline, what is already on the page. s/k: ink, what the tool does. */
 const I={
@@ -303,7 +311,7 @@ shape:{h:"M2.5 2.5H12.5V12.5H2.5Z",s:"M13 8A5 5 0 1 1 13 18 5 5 0 0 1 13 8Z"},
 eq:{h:"M8.5 4.5H17.5",k:"M2 11H4L6 16 8.5 4.5",s:"M10 8H12L13.5 10.5 15 8H17L14.5 12 17 16H15L13.5 13.5 12 16H10L12.5 12Z"},
 link:{h:"M7.5 5.5H2.5V14.5H7.5M12.5 5.5H17.5V14.5H12.5",s:"M6 9H14V11H6Z"},
 foot:{h:"M2.5 3.5H12.5M2.5 7.5H10.5M2.5 13.5H7.5",s:"M15 2H17V8H15.4V4H14V3ZM2 16H18V18H2Z"},
-toc:{h:"M8.5 4.5H13.5M10.5 10.5H13.5M8.5 16.5H13.5",s:"M2 3H8V6H2ZM4 9H10V12H4ZM2 15H8V18H2ZM15 3H18V6H15ZM15 9H18V12H15ZM15 15H18V18H15Z"},
+toc:{h:"M6.5 8.5H17.5M10.5 12.5H17.5M6.5 16.5H17.5",s:"M2 3H14V5H2ZM3 8H5V10H3ZM7 12H9V14H7ZM3 16H5V18H3Z"},
 break:{h:"M4.5 6.5V2.5H15.5V6.5M4.5 13.5V17.5H15.5V13.5",s:"M1 9H5V11H1ZM8 9H12V11H8ZM15 9H19V11H15Z"},
 hf:{h:"M3.5 1.5H16.5V18.5H3.5Z",s:"M5 3H15V6H5ZM5 15H15V17H5Z"},
 suggest:{h:"M2.5 6.5H11.5M2.5 12.5H7.5",s:"M2 5.5H9V7.5H2ZM13 7 17 13H14V18H12V13H9Z"},
@@ -328,13 +336,15 @@ $$(".bar [aria-label]").forEach(b=>b.title=b.getAttribute("aria-label"));
 let lastKey=false,opener;addEventListener("keydown",()=>lastKey=true,true);addEventListener("pointerdown",()=>lastKey=false,true);
 $$("[data-pop]").forEach(b=>{const p=$("#"+b.dataset.pop);b.setAttribute("aria-expanded","false");let was=false;
   b.addEventListener("pointerdown",()=>was=p.matches(":popover-open"));
-  b.addEventListener("click",()=>{if(was&&!lastKey){was=false;return}opener=b;p.classList.toggle("now",lastKey);p.showPopover();const r=b.getBoundingClientRect(),w=p.offsetWidth,x=Math.min(r.left,innerWidth-w-8);p.style.left=x+"px";p.style.top=r.bottom+5+"px";p.style.transformOrigin=(r.left+r.width/2-x)+"px 0";b.setAttribute("aria-expanded","true");if(lastKey)$("button",p)?.focus()});
+  b.addEventListener("click",()=>{if(was&&!lastKey){was=false;return}opener=b;p.classList.toggle("now",lastKey);p.showPopover();const r=b.getBoundingClientRect(),w=p.offsetWidth,x=Math.min(r.left,innerWidth-w-8);p.style.left=x+"px";p.style.top=r.bottom+5+"px";b.setAttribute("aria-expanded","true");if(lastKey)$("button",p)?.focus()});
   p.addEventListener("toggle",e=>{if(e.newState==="closed"&&(opener===b))b.setAttribute("aria-expanded","false")})});
 $$(".pop").forEach(p=>{p.addEventListener("mousedown",e=>e.preventDefault());p.addEventListener("click",e=>{if(e.target.closest("button"))p.hidePopover()});
   p.addEventListener("keydown",e=>{const l=$$("button",p),i=l.indexOf(document.activeElement);if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();l[(i+(e.key==="ArrowDown"?1:-1)+l.length)%l.length].focus()}})});
 const cols=["#17181a","#5b5e63","#b3261e","#c65a11","#8a6d00","#0b6b4f","#1f5fa8","#6d3f9c"],marks=["transparent","#fff2a8","#ffd9b8","#ffd0d0","#d3f0e2","#cfe3fa","#e6dbf5","#e4e5e7"];
 $$(".grid").forEach(g=>(g.dataset.g==="foreColor"?cols:marks).forEach(c=>{const b=document.createElement("button");b.style.setProperty("--c",c);b.setAttribute("aria-label",c==="transparent"?"Sin color":c);b.onclick=()=>{document.execCommand(g.dataset.g,false,c);if(g.dataset.g==="foreColor")$(".swatch i").style.background=c};g.append(b)}));
 
+$$("#p-font button").forEach(b=>b.onclick=()=>{$$("#p-font button").forEach(o=>o.setAttribute("aria-checked",o===b));$("#fontName").textContent=b.textContent;document.documentElement.style.setProperty("--doc",b.style.fontFamily)});
+$$(".cmp button").forEach(b=>b.onclick=()=>{const g=b.parentElement;document.documentElement.dataset[g.dataset.k]=b.dataset.v;$$("button",g).forEach(o=>o.setAttribute("aria-pressed",o===b))});
 /* formatting on the real selection */
 const cmd=c=>{document.execCommand(c);sync()};
 $(".bar").addEventListener("mousedown",e=>{if(!e.target.closest("input"))e.preventDefault()});
@@ -359,10 +369,11 @@ const settle=(b,a)=>{const n=b.closest(".note"),i=$("ins"),d=$("del");a?(i.repla
 $$("[data-acc]").forEach(b=>b.onclick=()=>settle(b,true));$$("[data-rej]").forEach(b=>b.onclick=()=>settle(b,false));
 
 /* outline */
-const heads=$$(".ed h1,.ed h2,.ed h3"),spine=$(".spine"),scr=$("#scroll");
+const heads=$$(".ed h1,.ed h2,.ed h3"),spine=$("#outline"),scr=$("#scroll");
 const go=h=>{scr.scrollTop+=h.getBoundingClientRect().top-scr.getBoundingClientRect().top-60};
-heads.forEach(h=>{const b=document.createElement("button");b.className="l"+h.tagName[1];b.innerHTML="<i></i><span></span>";b.lastChild.textContent=h.textContent;b.onclick=()=>go(h);spine.append(b)});
+heads.forEach(h=>{const b=document.createElement("button");b.className="l"+h.tagName[1];b.textContent=h.textContent;b.onclick=()=>go(h);spine.append(b)});
 function track(){const y=scr.getBoundingClientRect().top+90;let c=0;heads.forEach((h,i)=>{if(h.getBoundingClientRect().top<y)c=i});[...spine.children].forEach((b,i)=>b.classList.toggle("cur",i===c));const p=$$(".page").filter(p=>p.getBoundingClientRect().top<innerHeight/2).length;$("#pg").textContent=`Página ${p||1} de 2`}
+$("#outBtn").onclick=()=>{spine.hidden=!spine.hidden;$("#outBtn").setAttribute("aria-pressed",!spine.hidden);track()};
 scr.addEventListener("scroll",track,{passive:true});track();
 const words=()=>$("#wc").textContent=$$(".ed").map(e=>e.innerText).join(" ").trim().split(/\s+/).length+" palabras";words();document.addEventListener("input",words);
 
