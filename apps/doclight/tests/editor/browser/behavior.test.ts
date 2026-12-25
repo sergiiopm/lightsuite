@@ -270,6 +270,8 @@ describe("objects", () => {
       window.dl.open({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "out" }] }] });
       core.run(window.dl.editor, core.insertShape());
     });
+    // Past the time in which edits are undone together, so undoing does not reach the shape itself.
+    await page().waitForTimeout(550);
     const box = page().locator(".dl-textbox");
     await box.click();
     await page().keyboard.type("inside");
@@ -278,9 +280,25 @@ describe("objects", () => {
     expect(await box.innerText()).toMatch(/inside\s+two/);
     const stored = () => page().evaluate(() => JSON.stringify(window.dl.editor.getJSON()));
     expect(await stored()).toContain("inside");
-    await keys("Control+z", "Control+z", "Control+z", "Control+z");
+    await keys("Control+z");
     expect(await stored()).not.toContain("inside");
     expect(await box.innerText()).not.toContain("inside");
+    // Undoing the shape too leaves the keyboard in the document.
+    await keys("Control+z");
+    expect(await box.count()).toBe(0);
+    await page().waitForTimeout(20);
+    await keys("Control+y");
+    expect(await box.count()).toBe(1);
+  });
+
+  it("asks for a link with Ctrl+Shift+K", async () => {
+    await page().evaluate(() => {
+      const { build, core } = window.dl;
+      window.dl.open(build.doc(build.p("x")), core.createParts(), { onEditLink: () => window.dl.events.push("link") });
+      window.dl.select(1);
+    });
+    await keys("Control+Shift+K");
+    expect(await page().evaluate(() => window.dl.events)).toEqual(["link"]);
   });
 
   it("opens links with Ctrl+click only", async () => {
@@ -293,6 +311,23 @@ describe("objects", () => {
 });
 
 describe("clipboard", () => {
+  it("pastes a whole list in an empty paragraph as a list", async () => {
+    await open(doc(p("one", { numbering: { numId: "1", level: 0 } }), p("two", { numbering: { numId: "1", level: 1 } }), p()), true);
+    await page().evaluate(() => {
+      const { editor } = window.dl;
+      const fire = (type: string, data: DataTransfer) =>
+        editor.view.dom.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+      window.dl.select(1, window.dl.find("two", 3));
+      const data = new DataTransfer();
+      fire("copy", data);
+      window.dl.select(editor.state.doc.content.size - 1);
+      fire("paste", data);
+    });
+    expect(await texts()).toEqual(["one", "two", "one", "two"]);
+    const levels = await page().evaluate(() => window.dl.editor.state.doc.children.map((node) => node.attrs.numbering?.level));
+    expect(levels).toEqual([0, 1, 0, 1]);
+  });
+
   it("copies and pastes with formatting, lists and tables", async () => {
     await open(doc(p("item", { numbering: { numId: "1", level: 0 } }), { type: "paragraph", content: [{ type: "text", text: "bold", marks: [{ type: "bold", attrs: { on: true } }] }] },
       { type: "table", content: [{ type: "tableRow", content: [cell("a"), cell("b")] }] }, p("end")), true);

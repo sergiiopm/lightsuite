@@ -20,7 +20,7 @@ const cycleCase: Command = (state, dispatch, view) => {
   return changeCase(mode)(state, dispatch, view);
 };
 
-/** Word's shortcuts. Ctrl+K stays free for the command palette. */
+/** Word's shortcuts. Ctrl+K stays free for the command palette, and Ctrl+Shift+K for links (see `onEditLink`). */
 export const doclightKeymap: Record<string, Command> = {
   Enter: enter,
   "Shift-Enter": insertLineBreak,
@@ -37,7 +37,6 @@ export const doclightKeymap: Record<string, Command> = {
   "Mod-b": toggleRun("bold"),
   "Mod-i": toggleRun("italic"),
   "Mod-u": toggleRun("underline"),
-  "Mod-Shift-k": toggleRun("smallCaps"),
   "Mod-Shift-a": toggleRun("caps"),
   "Mod-=": toggleVertAlign("subscript"),
   "Mod-+": toggleVertAlign("superscript"),

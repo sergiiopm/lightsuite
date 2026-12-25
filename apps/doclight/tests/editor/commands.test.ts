@@ -1,13 +1,15 @@
 import { TableMap } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import {
-  addComment, addColumn, addRow, applyStyle, backspace, batch, bookmarkText, changeCase, clearFormatting, columnWidths, copyFormat,
-  createStyle, deleteColumn, deleteComment, deleteRow, deleteTable, distributeColumns, enter, findNext, findToc, getBookmarks, getCommentThreads,
-  getContext, getDocumentCounts, getFind, getFormatting, getSelectionCounts, insertBookmark, insertCaption, insertImage, insertLineBreak,
-  insertMath, insertNote, insertPageBreak, insertSectionBreak, insertTable, insertToc, mergeCells, pasteFormat, removeLink, replaceAll,
-  replaceCurrent, replyToComment, resizeObject, resolveComment, sectionIdAt, setCellBorders, setCells, setColumnWidth, setFindQuery, setLink,
-  setOrientation, setParagraph, setParagraphStyle, setRun, setTableStyle, setWrap, splitCell, stepFontSize, stepIndent, structureKey, tab,
-  toggleHeaderRow, toggleRun, toggleTableRegion, updateFields, updateStyleToSelection, usedNotes,
+  addColumn, addComment, addRow, applyStyle, backspace, batch, bookmarkText, changeCase, clearFormatting, columnWidths,
+  copyFormat, createParts, createStyle, deleteColumn, deleteComment, deleteRow, deleteTable, distributeColumns, enter,
+  findNext, findToc, getBookmarks, getCommentThreads, getContext, getDocumentCounts, getFind, getFormatting,
+  getSelectionCounts, insertBookmark, insertCaption, insertImage, insertLineBreak, insertMath, insertNote, insertPageBreak,
+  insertSectionBreak, insertTable, insertToc, mergeCells, partsForSaving, pasteFormat, removeLink, replaceAll, replaceCurrent,
+  replyToComment, resizeObject, resolveComment, sectionIdAt, setCellBorders, setCells, setColumnWidth, setFindQuery, setLink,
+  setOrientation, setParagraph, setParagraphStyle, setRun, setTableStyle, setWrap, splitCell, stepFontSize, stepIndent,
+  structureKey, tab, toggleHeaderRow, toggleRun, toggleTableRegion, updateFields, updateStyleToSelection, usedNotes,
+  wrapBookmark,
 } from "@/editor/core";
 import { doc, Harness, p, t, table } from "./helpers";
 
@@ -277,6 +279,54 @@ describe("objects and references", () => {
     expect(editor.texts).toEqual(["a", "Figura 1. Uno", "b", "Figura 2"]);
     editor.undoable(() => editor.run(updateFields(({ text }) => String(Number(text) + 10))));
     expect(editor.texts[3]).toBe("Figura 12");
+  });
+
+  it("captions stay outside tables and renumber the ones after them", () => {
+    const editor = new Harness(doc(p("a"), table([["x"]]), p("b")));
+    editor.cursor("b").run(insertCaption("Tabla", "Two"));
+    editor.cursor("x").undoable(() => editor.run(insertCaption("Tabla", "One")));
+    expect(editor.texts).toEqual(["a", "Tabla 1. One", "x", "b", "Tabla 2. Two"]);
+    expect(editor.state.selection.$from.parent.textContent).toBe("Tabla 1. One");
+    editor.cursor("x").run(insertCaption("Tabla", "", "below"));
+    expect(editor.texts).toEqual(["a", "Tabla 1. One", "x", "Tabla 2", "b", "Tabla 3. Two"]);
+  });
+
+  it("links take the Hyperlink style and give it back", () => {
+    const editor = new Harness(doc(p("go here")));
+    editor.select("here").run(setLink({ href: "https://a.test/" }));
+    const names = () => editor.paragraph(0).lastChild!.marks.map((mark) => mark.attrs.styleId ?? mark.type.name).sort();
+    expect(names()).toEqual(["Hyperlink", "link"]);
+    editor.cursor("here", 1).run(removeLink);
+    expect(names()).toEqual([]);
+  });
+
+  it("saving leaves out deleted notes and comments, and undo brings them back", () => {
+    const parts = createParts();
+    const note = (text: string) => ({ type: "doc", content: [p(text)] });
+    parts.comments = { 7: { id: "7", author: "A", doc: note("no place since it was opened"), resolved: false } };
+    const editor = new Harness(doc(p("one"), p("two")), parts);
+    editor.cursor("one", 3).run(insertNote("footnote", note("first")));
+    editor.cursor("two", 3).run(insertNote("footnote", note("second")));
+    editor.select("two").run(addComment("hi", { name: "B" }));
+    const [comment] = Object.keys(editor.parts.comments).filter((id) => id !== "7");
+    editor.run(replyToComment(comment, "yes", { name: "A" }));
+    expect(partsForSaving(editor.state)).toBe(editor.parts);
+    const at = editor.find("two");
+    editor.selectRange(at - 1, at + 4).undoable(() => editor.dispatch(editor.state.tr.delete(at, at + 4)));
+    const saved = partsForSaving(editor.state);
+    expect(Object.keys(saved.footnotes)).toEqual(["1"]);
+    expect(Object.keys(saved.comments)).toEqual(["7"]);
+    expect(Object.keys(editor.parts.footnotes)).toEqual(["1", "2"]);
+  });
+
+  it("wraps a range in a bookmark with a free id", () => {
+    const editor = new Harness(doc(p("abc")));
+    const { tr } = editor.state;
+    expect(wrapBookmark(tr, "_Ref1", 2, 3)).toBe("0");
+    expect(wrapBookmark(tr, "_Ref2", 1, 6)).toBe("1");
+    editor.dispatch(tr);
+    expect(bookmarkText(editor.state.doc, "_Ref1")).toBe("b");
+    expect(bookmarkText(editor.state.doc, "_Ref2")).toBe("abc");
   });
 
   it("breaks, sections and page setup", () => {

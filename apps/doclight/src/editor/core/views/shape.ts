@@ -94,6 +94,9 @@ export class ShapeView implements NodeView {
   edit(event?: MouseEvent) {
     const { textDoc } = this.node.attrs as ShapeAttrs;
     if (!textDoc || this.inner || !this.view.editable) return;
+    // The click would give the focus back to the document, and dragging would move the shape instead of selecting.
+    event?.preventDefault();
+    this.dom.draggable = false;
     this.text!.replaceChildren();
     this.inner = new EditorView(this.text!, {
       state: EditorState.create({ doc: this.parse(textDoc), plugins: this.options.plugins() }),
@@ -152,6 +155,7 @@ export class ShapeView implements NodeView {
   }
 
   private close() {
+    if (this.inner) this.dom.draggable = true;
     this.inner?.destroy();
     this.inner = null;
   }
@@ -179,6 +183,9 @@ export class ShapeView implements NodeView {
     return true;
   }
   destroy() {
+    // Undoing past the shape removes it, and the next Ctrl+Z still has to reach the document.
+    const { view } = this;
+    if (this.inner?.hasFocus()) setTimeout(() => !view.isDestroyed && view.focus());
     this.close();
   }
 }

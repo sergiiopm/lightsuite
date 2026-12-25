@@ -182,6 +182,42 @@ function applyPatches(state: EditorState, tr: Transaction, patches: Converted["p
 
 const isPlain = (node: PmNode) => node.isTextblock && !node.attrs.styleId && !node.attrs.numbering;
 
+/**
+ * A paragraph's formatting travels with its end, as in Word: the first pasted paragraph
+ * brings its style and list if it has any, and the text after the cursor keeps the one it had. A section ends
+ * where it did.
+ */
+function replaceWithBlocks(tr: Transaction, slice: Slice): Transaction {
+  const { $from, $to } = tr.selection;
+  const start = $from.parent.isTextblock ? $from.before() : -1;
+  const first = slice.content.firstChild;
+  const target = $to.parent;
+  const { sectionId } = target.attrs;
+  const hasTail = $to.parentOffset < target.content.size;
+  const steps = tr.mapping.maps.length;
+  const after = target.isTextblock ? $to.after() : -1;
+  tr.replaceSelection(slice);
+  if (start < 0 || after < 0 || slice.content.childCount < 2) return tr;
+  if (slice.openStart && first!.isTextblock && !isPlain(first!) && tr.doc.nodeAt(start)?.isTextblock) {
+    tr.setNodeMarkup(start, undefined, { ...first!.attrs, sectionId: null }, first!.marks);
+  }
+  const { $from: $end } = tr.selection;
+  if (slice.openEnd && hasTail && $end.parent.isTextblock && $end.before() !== start) {
+    setAttrs(tr, $end.before(), target.attrs);
+  }
+  if (sectionId) {
+    let last = -1;
+    tr.doc.nodesBetween(start, tr.mapping.slice(steps).map(after), (node, pos) => {
+      if (!node.isTextblock) return false;
+      if (node.attrs.sectionId === sectionId) setAttrs(tr, pos, { sectionId: null });
+      last = pos;
+      return false;
+    });
+    if (last >= 0) setAttrs(tr, last, { sectionId });
+  }
+  return tr;
+}
+
 /** Inserts closed blocks: inside the line when it is just text, as paragraphs of their own otherwise. */
 export function insertBlocks(state: EditorState, tr: Transaction, content: NodeJson[]): Transaction {
   const nodes = content.map((block) => state.schema.nodeFromJSON(block));
@@ -209,8 +245,9 @@ export function insertBlocks(state: EditorState, tr: Transaction, content: NodeJ
     if (paragraph.node.attrs.sectionId && last.isTextblock) setAttrs(tr, end - last.nodeSize, { sectionId: paragraph.node.attrs.sectionId });
     return cursorNear(tr, end - 1, -1).scrollIntoView();
   }
-  const slice = new Slice(Fragment.from(nodes), isPlain(nodes[0]) ? 1 : 0, last.isTextblock ? 1 : 0);
-  return tr.replaceSelection(slice).scrollIntoView();
+  const { $to } = tr.selection;
+  const joinsTail = last.isTextblock && (isPlain(last) || $to.parentOffset === $to.parent.content.size);
+  return replaceWithBlocks(tr, new Slice(Fragment.from(nodes), isPlain(nodes[0]) ? 1 : 0, joinsTail ? 1 : 0)).scrollIntoView();
 }
 
 const MARKDOWN = [/^#{1,6} \S/m, /^\s*[-*+] \S/m, /^\s*\d+[.)] \S/m, /\*\*[^*\n]+\*\*/, /\[[^\]\n]+\]\([^)\s]+\)/, /^```/m, /^\|.+\|\s*\n\|[\s:|-]+\|/m, /^> \S/m];
@@ -320,7 +357,7 @@ function pastePayload(view: EditorView, payload: Payload, options: ClipboardOpti
     for (const info of media.values()) setPart(state, tr, ["media", info.id], info);
     const first = slice.content.firstChild;
     if (first && !first.isInline && slice.openStart === 0 && slice.openEnd === 0) insertBlocks(state, tr, slice.content.toJSON());
-    else tr.replaceSelection(slice).scrollIntoView();
+    else replaceWithBlocks(tr, slice).scrollIntoView();
     view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste"));
   };
   const foreign = new Set<string>();

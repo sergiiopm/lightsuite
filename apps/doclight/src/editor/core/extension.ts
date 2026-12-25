@@ -1,15 +1,17 @@
 import { Extension, type Editor, type EditorOptions } from "@tiptap/core";
 import { dropCursor } from "@tiptap/pm/dropcursor";
 import { gapCursor } from "@tiptap/pm/gapcursor";
-import { history } from "@tiptap/pm/history";
+import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { Plugin, type Command } from "@tiptap/pm/state";
 import { columnResizing, tableEditing } from "@tiptap/pm/tables";
+import type { EditorView } from "@tiptap/pm/view";
 import type { DocumentParts, NodeJson } from "@/model/document";
 import { clipboardPlugin, type ClipboardOptions } from "./clipboard/plugin";
 import { getParts, partsPlugin } from "./parts";
 import { doclightKeymap } from "./plugins/keymap";
 import { findPlugin } from "./plugins/find";
+import { referencesPlugin } from "./plugins/references";
 import { structurePlugin } from "./plugins/structure";
 import { stylesheetPlugin } from "./plugins/stylesheet";
 import { TabView, tabsPlugin } from "./plugins/tabs";
@@ -32,6 +34,8 @@ export interface DoclightOptions extends ClipboardOptions {
   shortcuts?: Record<string, Command>;
   /** Start lists from "- " and "1. ". Default true. */
   listShortcuts?: boolean;
+  /** Ctrl+Shift+K, to ask for the address of a link. Without it the shortcut is free. */
+  onEditLink?: () => void;
   /** Ctrl+click on a link. */
   onOpenLink?: (link: { href: string | null; anchor: string | null }) => void;
   /** Click on a note reference. */
@@ -40,6 +44,8 @@ export interface DoclightOptions extends ClipboardOptions {
   onPartsChange?: (parts: DocumentParts) => void;
 }
 
+const linkShortcut = ({ onEditLink }: DoclightOptions): Record<string, Command> =>
+  (onEditLink ? { "Mod-Shift-k": () => (onEditLink(), true) } : {});
 const authorOf = (options: DoclightOptions) => () => options.author?.() || "Doclight";
 
 function interactionPlugin(options: DoclightOptions): Plugin {
@@ -52,7 +58,7 @@ function interactionPlugin(options: DoclightOptions): Plugin {
         tab: (_node, view) => new TabView(view),
         shape: (node, view, getPos) => new ShapeView(node, view, getPos, {
           author: authorOf(options),
-          plugins: () => nestedPlugins(getParts(view.state), options),
+          plugins: () => nestedPlugins(view, options),
         }),
       },
       handleClick(_view, _pos, event) {
@@ -92,16 +98,23 @@ function interactionPlugin(options: DoclightOptions): Plugin {
   });
 }
 
-/** For text inside shapes. History stays in the document's editor. */
-function nestedPlugins(parts: DocumentParts, options: DoclightOptions): Plugin[] {
-  const { "Mod-z": _undo, "Mod-y": _redo, "Mod-Shift-z": _again, "Mod-Alt-f": _note, "Mod-Alt-d": _endnote, ...keys } = doclightKeymap;
-  return [partsPlugin(parts), structurePlugin(), clipboardPlugin(options), keymap(keys), paragraphMarkPlugin()];
+/** For text inside shapes. History stays in the document's editor, so undoing goes there. */
+function nestedPlugins(outer: EditorView, options: DoclightOptions): Plugin[] {
+  const { "Mod-Alt-f": _note, "Mod-Alt-d": _endnote, ...keys } = { ...doclightKeymap, ...options.shortcuts };
+  const outside = (command: Command): Command => () => {
+    command(outer.state, outer.dispatch, outer);
+    return true;
+  };
+  return [
+    partsPlugin(getParts(outer.state)), structurePlugin(), clipboardPlugin(options),
+    keymap({ ...keys, "Mod-z": outside(undo), "Mod-y": outside(redo), "Mod-Shift-z": outside(redo) }), paragraphMarkPlugin(),
+  ];
 }
 
 /** Plugins without a view of their own, enough to run and test commands on a bare state. */
 export function createStatePlugins(parts: DocumentParts): Plugin[] {
   return [
-    partsPlugin(parts), structurePlugin(), findPlugin(), history({ newGroupDelay: 500 }), tableEditing(),
+    partsPlugin(parts), referencesPlugin(), structurePlugin(), findPlugin(), history({ newGroupDelay: 500 }), tableEditing(),
     paragraphMarkPlugin(),
   ];
 }
@@ -118,9 +131,9 @@ export function createDoclightExtensions(options: DoclightOptions) {
         clipboardPlugin(options),
         compositionPlugin(authorOf(options)),
         ...(options.listShortcuts === false ? [] : [listShortcuts()]),
-        keymap({ ...doclightKeymap, ...options.shortcuts }),
-        columnResizing({ View: null, handleWidth: 5, cellMinWidth: 20 }),
+        keymap({ ...doclightKeymap, ...linkShortcut(options), ...options.shortcuts }),
         columnWidthPlugin(),
+        columnResizing({ View: null, handleWidth: 5, cellMinWidth: 20 }),
         tabsPlugin(),
         dropCursor({ color: "var(--dl-accent,#2563eb)", width: 2 }),
         gapCursor(),

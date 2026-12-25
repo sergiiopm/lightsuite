@@ -77,6 +77,16 @@ export function paragraphMarkPlugin(): Plugin {
 /** Turns the pixel widths left by dragging a column border into the table's own grid. */
 export function columnWidthPlugin(): Plugin {
   return new Plugin({
+    props: {
+      handleDOMEvents: {
+        // Dragging does not move the focus, and without it Ctrl+Z would not undo the new width.
+        mousedown(view) {
+          const { activeHandle } = (columnResizingPluginKey.getState(view.state) ?? { activeHandle: -1 }) as { activeHandle: number };
+          if (activeHandle > -1 && !view.hasFocus()) view.focus();
+          return false;
+        },
+      },
+    },
     appendTransaction(transactions, old, state) {
       const resizing = columnResizingPluginKey.getState(old) as { activeHandle: number; dragging: unknown } | undefined;
       if (!resizing?.dragging || !transactions.some((tr) => tr.docChanged)) return null;

@@ -16,6 +16,7 @@ export { borderCss, colorCss, paragraphCss, runCss } from "./styles/declarations
 export { clearFontMetrics, fontRatio } from "./styles/fonts";
 export { formatNumber, labelText } from "./numbering/format";
 export { ListCounter, type ListItem } from "./numbering/counter";
+export { partsForSaving } from "./plugins/references";
 export { structureKey, type StructureState } from "./plugins/structure";
 
 export { batch, type Command } from "./commands/util";

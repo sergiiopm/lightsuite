@@ -215,10 +215,13 @@ export function getBookmarks(doc: PmNode): BookmarkRange[] {
 }
 export const findBookmark = (doc: PmNode, name: string) => getBookmarks(doc).find((bookmark) => bookmark.name === name) ?? null;
 
-function wrapBookmark(state: EditorState, tr: Transaction, name: string, id: string, from: number, to: number) {
-  const { bookmarkStart, bookmarkEnd } = state.schema.nodes;
-  tr.insert(to, bookmarkEnd.create({ id }));
-  tr.insert(from, bookmarkStart.create({ id, name }));
+/** Puts a bookmark around a range, inside one paragraph or across several. Returns its id. */
+export function wrapBookmark(tr: Transaction, name: string, from: number, to: number, id?: string): string {
+  const { bookmarkStart, bookmarkEnd } = tr.doc.type.schema.nodes;
+  const own = id ?? nextId(getBookmarks(tr.doc).map((bookmark) => bookmark.id), 0);
+  tr.insert(to, bookmarkEnd.create({ id: own }));
+  tr.insert(from, bookmarkStart.create({ id: own, name }));
+  return own;
 }
 
 /** Names follow Word's rule: a letter first, then letters, digits and underscores, 40 at most. */
@@ -228,9 +231,7 @@ export function insertBookmark(name: string): Command {
     if (dispatch) {
       const { tr } = state;
       removeBookmarkNodes(tr, name);
-      const id = nextId(getBookmarks(tr.doc).map((bookmark) => bookmark.id), 0);
-      const { from, to } = tr.selection;
-      wrapBookmark(state, tr, name, id, from, to);
+      wrapBookmark(tr, name, tr.selection.from, tr.selection.to);
       dispatch(tr);
     }
     return true;
@@ -420,7 +421,7 @@ export function insertToc(options: TocOptions = {}): Command {
       const name = inside?.name ?? `_Toc${(stamp += 1)}`;
       names.set(heading.pos, name);
       if (!inside) {
-        wrapBookmark(state, tr, name, String(nextBookmark), heading.pos + 1, heading.pos + 1 + node.content.size);
+        wrapBookmark(tr, name, heading.pos + 1, heading.pos + 1 + node.content.size, String(nextBookmark));
         nextBookmark += 1;
       }
     }
@@ -475,24 +476,56 @@ export function findToc(doc: PmNode): { node: PmNode; pos: number } | null {
   return null;
 }
 
-/** Paragraph with an automatic number: "Figure 1". */
-export function insertCaption(label: string, text = ""): Command {
+/** Rewrites the numbers of the captions with a label in document order. */
+function renumberCaptions(tr: Transaction, label: string) {
+  let count = 0;
+  const fields: { from: number; to: number; text: string; marks: readonly Mark[] }[] = [];
+  tr.doc.descendants((node, pos) => {
+    const instr = node.type.name === "field" ? String(node.attrs.instr).trim() : "";
+    if (!instr.startsWith(`SEQ ${label} `)) return;
+    // `\\r5` restarts at 5 and `\\c` repeats the last one.
+    const restart = /\\r\s*(\d+)/.exec(instr);
+    count = restart ? Number(restart[1]) : /\\c\b/.test(instr) ? count : count + 1;
+    if (/^\d*$/.test(node.textContent) && node.textContent !== String(count)) {
+      fields.push({ from: pos + 1, to: pos + 1 + node.content.size, text: String(count), marks: node.firstChild?.marks ?? [] });
+    }
+  });
+  for (const { from, to, text, marks } of fields.reverse()) tr.replaceWith(from, to, tr.doc.type.schema.text(text, marks));
+}
+
+/**
+ * Paragraph with an automatic number: "Figure 1". In a table it goes outside, above it
+ * unless `position` says otherwise; anywhere else, below the paragraph with the object.
+ */
+export function insertCaption(label: string, text = "", position?: "above" | "below"): Command {
   return (state, dispatch) => {
-    const paragraph = currentParagraph(state);
-    if (!paragraph) return false;
+    const { selection, schema } = state;
+    let target = currentParagraph(state);
+    let isTable = false;
+    for (let depth = 1; depth <= selection.$from.depth && !isTable; depth += 1) {
+      const node = selection.$from.node(depth);
+      isTable = node.type.name === "table";
+      if (isTable) target = { node, pos: selection.$from.before(depth) };
+    }
+    if (selection instanceof NodeSelection && selection.node.type.name === "table") {
+      target = { node: selection.node, pos: selection.from };
+      isTable = true;
+    }
+    if (!target) return false;
     if (dispatch) {
-      const { tr, schema } = state;
-      let count = 1;
-      state.doc.nodesBetween(0, paragraph.pos, (node) => {
-        if (node.type.name === "field" && node.attrs.instr.trim().startsWith(`SEQ ${label} `)) count += 1;
-      });
-      const caption = schema.nodes.paragraph.create({ styleId: ensureStyle(state, tr, "Caption") }, [
-        schema.text(`${label} `), createField(state, `SEQ ${label} \\* ARABIC`, "other", String(count)),
+      const { tr } = state;
+      const above = (position ?? (isTable ? "above" : "below")) === "above";
+      const styleId = ensureStyle(state, tr, "Caption");
+      const caption = schema.nodes.paragraph.create({ styleId, keepNext: above || null }, [
+        schema.text(`${label} `), createField(state, `SEQ ${label} \\* ARABIC`, "other", "0"),
         ...(text ? [schema.text(`. ${text}`)] : []),
       ]);
-      const at = paragraph.pos + paragraph.node.nodeSize;
+      const at = above ? target.pos : target.pos + target.node.nodeSize;
       tr.insert(at, caption);
-      tr.setSelection(TextSelection.create(tr.doc, at + caption.nodeSize - 1));
+      const steps = tr.mapping.maps.length;
+      renumberCaptions(tr, label);
+      const start = tr.mapping.slice(steps).map(at);
+      tr.setSelection(TextSelection.create(tr.doc, start + tr.doc.nodeAt(start)!.nodeSize - 1));
       dispatch(tr.scrollIntoView());
     }
     return true;

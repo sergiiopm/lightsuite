@@ -23,16 +23,56 @@ const inner = (element: Element | undefined): string => children(element).map(co
 const argument = (element: Element, name: string): string => row(inner(child(element, name)));
 const operator = (text: string, attrs = "") => `<mo${attrs}>${escape(text)}</mo>`;
 
+/**
+ * First capital, first small letter and zero of each alphabet. Browsers dropped `mathvariant`,
+ * so a letter in another alphabet is written with its own character.
+ */
+type Alphabet = [upper: number, lower: number, digit: number | null];
+const ALPHABETS: Record<string, Partial<Record<string, Alphabet>>> = {
+  roman: { b: [0x1d400, 0x1d41a, 0x1d7ce], bi: [0x1d468, 0x1d482, 0x1d7ce] },
+  "sans-serif": {
+    p: [0x1d5a0, 0x1d5ba, 0x1d7e2], i: [0x1d608, 0x1d622, 0x1d7e2],
+    b: [0x1d5d4, 0x1d5ee, 0x1d7ec], bi: [0x1d63c, 0x1d656, 0x1d7ec],
+  },
+  script: { p: [0x1d49c, 0x1d4b6, null], b: [0x1d4d0, 0x1d4ea, 0x1d7ce] },
+  fraktur: { p: [0x1d504, 0x1d51e, null], b: [0x1d56c, 0x1d586, 0x1d7ce] },
+  "double-struck": { p: [0x1d538, 0x1d552, 0x1d7d8] },
+  monospace: { p: [0x1d670, 0x1d68a, 0x1d7f6] },
+};
+/** Letters that Unicode already had elsewhere, so the alphabets skip their place. */
+const ELSEWHERE: Record<number, string> = {
+  0x1d49d: "ℬ", 0x1d4a0: "ℰ", 0x1d4a1: "ℱ", 0x1d4a3: "ℋ", 0x1d4a4: "ℐ", 0x1d4a7: "ℒ", 0x1d4a8: "ℳ", 0x1d4ad: "ℛ",
+  0x1d4ba: "ℯ", 0x1d4bc: "ℊ", 0x1d4c4: "ℴ", 0x1d506: "ℭ", 0x1d50b: "ℌ", 0x1d50c: "ℑ", 0x1d515: "ℜ", 0x1d51d: "ℨ",
+  0x1d53a: "ℂ", 0x1d53f: "ℍ", 0x1d545: "ℕ", 0x1d547: "ℙ", 0x1d548: "ℚ", 0x1d549: "ℝ", 0x1d551: "ℤ",
+};
+const GREEK: Record<string, [upper: number, lower: number]> = { b: [0x1d6a8, 0x1d6c2], bi: [0x1d71c, 0x1d736] };
+
+function styled(char: string, alphabet: Alphabet, style: string): string {
+  const code = char.codePointAt(0)!;
+  let mapped: number | null = null;
+  if (code >= 65 && code <= 90) mapped = alphabet[0] + code - 65;
+  else if (code >= 97 && code <= 122) mapped = alphabet[1] + code - 97;
+  else if (code >= 48 && code <= 57) mapped = alphabet[2] === null ? null : alphabet[2] + code - 48;
+  else if (GREEK[style] && code >= 0x391 && code <= 0x3a9 && code !== 0x3a2) mapped = GREEK[style][0] + code - 0x391;
+  else if (GREEK[style] && code >= 0x3b1 && code <= 0x3c9) mapped = GREEK[style][1] + code - 0x3b1;
+  return mapped === null ? char : (ELSEWHERE[mapped] ?? String.fromCodePoint(mapped));
+}
+
 function runText(element: Element): string {
   const text = children(element, "t").map((item) => item.textContent ?? "").join("");
-  const plain = property(element, "rPr", "sty") === "p" || child(child(element, "rPr"), "nor");
-  if (child(child(element, "rPr"), "nor")) return `<mtext>${escape(text)}</mtext>`;
+  if (isOn(property(element, "rPr", "nor"))) return `<mtext>${escape(text)}</mtext>`;
+  const style = property(element, "rPr", "sty") || "i";
+  const alphabets = ALPHABETS[property(element, "rPr", "scr") || "roman"] ?? ALPHABETS.roman;
+  const bold = style === "b" || style === "bi";
+  // Not every alphabet has all the styles.
+  const alphabet = alphabets[style] ?? (bold ? alphabets.b : undefined) ?? alphabets.p;
+  const shown = (token: string) => (alphabet ? Array.from(token, (char) => styled(char, alphabet, style)).join("") : token);
   let result = "";
   for (const [token] of text.matchAll(/\d+(?:[.,]\d+)*|\s+|./gsu)) {
-    if (/^\d/.test(token)) result += `<mn>${token}</mn>`;
+    if (/^\d/.test(token)) result += `<mn>${shown(token)}</mn>`;
     else if (/^\s/.test(token)) result += `<mspace width="${0.25 * token.length}em"/>`;
     else if (OPERATOR.test(token)) result += operator(token);
-    else result += `<mi${plain ? ' mathvariant="normal"' : ""}>${escape(token)}</mi>`;
+    else result += `<mi${style === "p" || style === "b" ? ' mathvariant="normal"' : ""}>${escape(shown(token))}</mi>`;
   }
   return result;
 }

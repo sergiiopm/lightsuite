@@ -153,6 +153,16 @@ describe("clipboard", () => {
     paste(editor, [p("H", { styleId: "Heading1" }), p("x")]);
     expect(editor.state.doc.children.map((node) => [node.textContent, node.attrs.styleId, node.attrs.sectionId])).toEqual([["H", "Heading1", null], ["x", null, "s1"], ["z", null, null]]);
   });
+  it("keeps the paragraph around the cursor when text or blocks go inside it", () => {
+    const editor = new Harness(doc(p("ab", { styleId: "Heading1", sectionId: "s1" })));
+    editor.cursor("ab", 1);
+    paste(editor, [p("x"), p("y")]);
+    const outline = () => editor.state.doc.children.map((node) => [node.textContent, node.attrs.styleId, node.attrs.sectionId]);
+    expect(outline()).toEqual([["ax", "Heading1", null], ["yb", "Heading1", "s1"]]);
+    editor.cursor("yb", 1);
+    paste(editor, [p("t"), p("H", { styleId: "Heading2" })]);
+    expect(outline().slice(1)).toEqual([["yt", "Heading1", null], ["H", "Heading2", null], ["b", "Heading1", "s1"]]);
+  });
   it("serializes a partial selection", () => {
     const editor = new Harness(doc(p("hello"), p("world")));
     editor.select("llo", "wor");
@@ -175,6 +185,16 @@ describe("clipboard", () => {
 
 describe("OMML", () => {
   const run = (text: string) => `<m:r><m:t>${text}</m:t></m:r>`;
+  it("writes other alphabets with their own characters", () => {
+    const letters = (props: string, text: string) =>
+      ommlToMathml(`<m:oMath><m:r><m:rPr>${props}</m:rPr><m:t>${text}</m:t></m:r></m:oMath>`).replace(/<[^>]+>/g, "");
+    expect(letters('<m:scr m:val="double-struck"/>', "RA1")).toBe("ℝ𝔸𝟙");
+    expect(letters('<m:scr m:val="script"/>', "LA")).toBe("ℒ𝒜");
+    expect(letters('<m:scr m:val="fraktur"/><m:sty m:val="b"/>', "g")).toBe("𝖌");
+    expect(letters('<m:sty m:val="b"/>', "xβ+2.5")).toBe("𝐱𝛃+𝟐.𝟓");
+    expect(letters('<m:sty m:val="bi"/>', "v")).toBe("𝒗");
+    expect(letters("", "xβ1")).toBe("xβ1");
+  });
   it("converts fractions, roots, scripts and n-ary operators", () => {
     const mathml = ommlToMathml(`<m:oMath><m:f><m:num>${run("a+1")}</m:num><m:den>${run("2")}</m:den></m:f><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>${run("x")}</m:e></m:rad><m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub>${run("i")}</m:sub><m:sup>${run("n")}</m:sup><m:e><m:sSup><m:e>${run("x")}</m:e><m:sup>${run("2")}</m:sup></m:sSup></m:e></m:nary></m:oMath>`);
     expect(mathml).toContain("<mfrac><mrow><mi>a</mi><mo>+</mo><mn>1</mn></mrow><mrow><mn>2</mn></mrow></mfrac>");
