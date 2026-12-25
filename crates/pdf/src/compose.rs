@@ -153,9 +153,9 @@ fn traces(doc: &Document, pages: &[ObjectId], kept: &HashSet<ObjectId>) -> Vec<V
                 Object::Name(name) => old.get(name).ok().or(named.get(name))?,
                 Object::Dictionary(d) => d.get(b"D").ok()?,
                 Object::Array(a) => {
-                    return match a.first()? {
-                        Object::Reference(id) => Some(*id),
-                        Object::Integer(n) => pages.get(usize::try_from(*n).ok()?).copied(),
+                    return match (a.first()?, get(doc, a.first()?)) {
+                        (_, Object::Integer(n)) => pages.get(usize::try_from(*n).ok()?).copied(),
+                        (Object::Reference(id), _) => Some(*id),
                         _ => None,
                     }
                 }
@@ -325,7 +325,13 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
     }
 
     let whole = gone.is_empty() && !report.many;
-    let signed = prune_form(&mut doc, &notes, whole, index, report)?;
+    let away: HashSet<ObjectId> = gone
+        .iter()
+        .filter_map(|page| doc.get_dictionary(*page).ok())
+        .flat_map(|page| array(&doc, page, b"Annots"))
+        .filter_map(|note| note.as_reference().ok())
+        .collect();
+    let signed = prune_form(&mut doc, &notes, &away, whole, index, report)?;
     prune_tags(&mut doc, &pages, &gone, &notes);
 
     // What a removed page had must not stay hidden in the file, whoever still points to it.
@@ -352,7 +358,7 @@ fn settle_place(doc: &Document, place: &mut Object, pages: &[ObjectId]) {
         },
         _ => return,
     };
-    if let Some(&Object::Integer(n)) = there.first() {
+    if let Some(&Object::Integer(n)) = there.first().map(|page| get(doc, page)) {
         let mut settled = there.clone();
         settled[0] = usize::try_from(n).ok().and_then(|n| pages.get(n)).map_or(Object::Null, |&page| page.into());
         *place = settled.into();
@@ -495,6 +501,8 @@ impl Look<'_> {
 /// Walks the fields of a form. What each one inherits goes down with it.
 struct Fields<'a> {
     notes: &'a HashSet<ObjectId>,
+    /// Those of the pages that go. A box that was on no page says nothing of them, and stays.
+    gone: &'a HashSet<ObjectId>,
     seen: HashSet<ObjectId>,
     signed: Vec<ObjectId>,
     places: usize,
@@ -520,7 +528,7 @@ impl Fields<'_> {
                 self.signed.push(id);
                 return Ok(false);
             }
-            let stays = !is_name(doc, &field, b"Subtype", b"Widget") || self.notes.contains(&id);
+            let stays = !is_name(doc, &field, b"Subtype", b"Widget") || self.notes.contains(&id) || !self.gone.contains(&id);
             self.places += usize::from(sig && stays);
             return Ok(stays);
         }
@@ -539,7 +547,14 @@ impl Fields<'_> {
 }
 
 /// Takes out fields whose boxes are gone, signatures (no longer true) and the second form of XFA. Returns the signatures.
-fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index: usize, report: &mut Report) -> Result<HashSet<ObjectId>> {
+fn prune_form(
+    doc: &mut Document,
+    notes: &HashSet<ObjectId>,
+    away: &HashSet<ObjectId>,
+    whole: bool,
+    index: usize,
+    report: &mut Report,
+) -> Result<HashSet<ObjectId>> {
     let catalog = doc.catalog()?.clone();
     if let Ok(d) = doc.catalog_mut() {
         if d.remove(b"Perms").is_some() {
@@ -547,7 +562,7 @@ fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index:
         }
     }
     let Some(mut form) = sub(doc, &catalog, b"AcroForm").cloned() else { return Ok(HashSet::new()) };
-    let mut fields = Fields { notes, seen: HashSet::new(), signed: Vec::new(), places: 0 };
+    let mut fields = Fields { notes, gone: away, seen: HashSet::new(), signed: Vec::new(), places: 0 };
     let mut left: Vec<Object> = Vec::new();
     for field in array(doc, &form, b"Fields").to_vec() {
         if let Ok(id) = field.as_reference() {

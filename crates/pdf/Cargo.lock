@@ -707,6 +707,7 @@ dependencies = [
  "libloading",
  "lopdf",
  "png",
+ "weezl",
  "windows-sys",
  "zune-jpeg",
 ]

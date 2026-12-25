@@ -694,3 +694,212 @@ fn f_a_page_number_that_does_not_exist_leads_nowhere() {
     assert_eq!(links(&join(&[&file, &other]).unwrap().bytes)[..2], want);
     assert_eq!(links(&only(&file, &[0, 1]).bytes), want);
 }
+
+// ---------------------------------------------------------------- the third set of new files
+
+/// Spoils the checksum at the end of every stream of zlib, as some printers write it. Nobody but lopdf looks at it.
+fn wrong_checksums(bytes: &[u8]) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    let (mut from, mut spoiled) = (0, 0);
+    while let Some(at) = pdf::object::find(&bytes[from..], b"stream").map(|at| from + at) {
+        from = at + 6;
+        if bytes[..at].ends_with(b"end") {
+            continue;
+        }
+        let start = from + bytes[from..].iter().take_while(|b| b"\r\n".contains(b)).count();
+        if let Ok((content, size)) = pdf::unpack::zlib(&bytes[start..], 1 << 28) {
+            if content.whole && size > 2 && bytes[start] & 15 == 8 {
+                out[start + size + 3] ^= 0x55;
+                spoiled += 1;
+            }
+        }
+    }
+    assert!(spoiled > 0);
+    out
+}
+
+/// Something of more than 32 KB to write on a page, that does not pack to nothing.
+fn long_page(page: u32) -> Vec<u8> {
+    let mut noise = page + 1;
+    let mut line = |n: u32| {
+        noise = noise.wrapping_mul(1664525).wrapping_add(1013904223);
+        format!("BT /F1 9 Tf {} {} Td (page {page} line {n} {:x}) Tj ET\n", noise % 300, noise / 7 % 300, noise)
+    };
+    (0..2000).flat_map(|n| line(n).into_bytes()).collect()
+}
+
+fn long_file() -> Vec<u8> {
+    let contents = (0..3).map(|n| stream(20 + n, "/Filter/FlateDecode", &deflate(&long_page(n)))).collect();
+    pages(3, "", |n| format!("/Contents {} 0 R", 20 + n), contents)
+}
+
+fn page_contents(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let doc = load(bytes);
+    doc.get_pages().into_values().map(|page| pdf::unpack::page_content(&doc, page, 1 << 28)).collect()
+}
+
+#[test]
+fn g_a_wrong_checksum_does_not_cut_the_pages() {
+    let bytes = wrong_checksums(&long_file());
+    let expected: Vec<Vec<u8>> = (0..3).map(|n| [long_page(n), b"\n".to_vec()].concat()).collect();
+    for level in [pdf::reduce::LOSSLESS, MEDIUM] {
+        let reduced = reduce(&bytes, None, level).unwrap();
+        assert!(reduced.bytes.len() < bytes.len(), "nothing was packed again, so nothing was proved");
+        assert!(page_contents(&reduced.bytes) == expected);
+        // And whoever does look at the checksum finds a good one.
+        let doc = load(&reduced.bytes);
+        for page in doc.get_pages().into_values() {
+            assert!(doc.get_page_content(page).len() > 60_000);
+        }
+    }
+}
+
+#[test]
+fn g_what_cannot_be_read_to_its_end_stays_as_it_came() {
+    let whole = deflate(&long_page(0));
+    let cut = &whole[..whole.len() * 2 / 3];
+    let bytes = pages(1, "", |_| "/Contents 20 0 R".into(), vec![stream(20, "/Filter/FlateDecode", cut), stream(21, "", &[b' '; 9000])]);
+    let bytes = [&bytes[..], b"%", &[b' '; 9000]].concat();
+    let reduced = reduce(&bytes, None, MEDIUM).unwrap();
+    assert!(reduced.bytes.len() < bytes.len());
+    let doc = load(&reduced.bytes);
+    let page = doc.get_pages()[&1];
+    let content = doc.get_object(doc.get_page_contents(page)[0]).unwrap().as_stream().unwrap();
+    assert!(content.content == cut);
+}
+
+#[test]
+fn g_a_wrong_checksum_does_not_lose_objects() {
+    // Written again, so the objects and the index go in packs.
+    let notes: String = (0..900).map(|n| format!("{} 0 R ", 100 + n)).collect();
+    let more = (0..900)
+        .map(|n| text_of(100 + n, &format!("<</Type/Annot/Subtype/Text/Rect[0 0 9 9]/Contents(note {n} {:x})>>", n * 7919 % 65521)))
+        .collect();
+    let packed = only(&pages(2, "", |n| if n == 0 { format!("/Annots[{notes}]") } else { String::new() }, more), &[0, 1]).bytes;
+    assert!(pdf::object::find(&packed, b"ObjStm").is_some());
+    let spoiled = wrong_checksums(&packed);
+    let again = only(&spoiled, &[0, 1]).bytes;
+    let doc = load(&again);
+    let page = doc.get_dictionary(doc.get_pages()[&1]).unwrap();
+    let texts = array(&doc, page, b"Annots").iter().filter(|n| pdf::object::dict(&doc, n).is_some_and(|d| d.has(b"Contents"))).count();
+    assert_eq!(texts, 900);
+}
+
+#[test]
+fn h_a_damaged_line_of_the_index_leaves_no_gap_in_the_pages() {
+    let mut bytes = long_file();
+    // The line of the second page: a letter that is not one, as when a file goes through a program for text.
+    let line = pdf::object::find(&bytes, b"xref").unwrap() + b"xref\n0 23\n".len() + 20 * 4;
+    bytes[line + 17] = 0xEF;
+    let gaps = |doc: &Document| {
+        let root = doc.catalog().unwrap();
+        array(doc, sub(doc, root, b"Pages").unwrap(), b"Kids").iter().filter(|k| pdf::object::dict(doc, k).is_none()).count()
+    };
+    let result = only(&bytes, &[0, 1, 2]);
+    assert_eq!((page_contents(&result.bytes).len(), gaps(&load(&result.bytes))), (3, 0));
+    let deleted = only(&bytes, &[1, 2]);
+    assert!(page_contents(&deleted.bytes)[0].starts_with(&long_page(1)));
+    // One that is nowhere cannot be made up. It is for PDFium to repair, or for nobody.
+    let gone = pages(2, "", |_| String::new(), vec![]);
+    let gone = String::from_utf8(gone).unwrap().replace("/Kids[3 0 R 4 0 R ]", "/Kids[3 0 R 9 0 R ]").into_bytes();
+    assert!(matches!(open(&gone, None), Err(Error::Damaged(_))));
+}
+
+#[test]
+fn i_settings_without_a_filter_do_not_start_to_count() {
+    let look: Vec<u8> = (0..120 * 90u32).flat_map(|n| [(n % 7 * 30) as u8, (n / 120) as u8, 9]).collect();
+    let picture = "/Type/XObject/Subtype/Image/Width 120/Height 90/ColorSpace/DeviceRGB/BitsPerComponent 8";
+    let settings = "/DecodeParms<</Predictor 15/Colors 3/Columns 120>>/DP<</Predictor 15/Colors 3/Columns 120>>";
+    let bytes = pages(
+        1,
+        "",
+        |_| "/Resources<</XObject<</I 20 0 R/J 21 0 R>>>>".into(),
+        vec![stream(20, &format!("{picture}{settings}"), &look), stream(21, &format!("{picture}/Filter[]{settings}"), &look)],
+    );
+    for level in [pdf::reduce::LOSSLESS, MEDIUM] {
+        let reduced = reduce(&bytes, None, level).unwrap();
+        assert!(reduced.bytes.len() < bytes.len() / 2);
+        let doc = load(&reduced.bytes);
+        let pictures: Vec<_> = doc.objects.values().filter_map(|o| o.as_stream().ok()).filter(|s| s.dict.has(b"Width")).collect();
+        assert_eq!(pictures.len(), 2);
+        for picture in pictures {
+            assert!(!picture.dict.has(b"DecodeParms") && !picture.dict.has(b"DP"));
+            if level == pdf::reduce::LOSSLESS {
+                assert!(picture.get_plain_content().unwrap() == look);
+            }
+        }
+    }
+}
+
+#[test]
+fn j_a_password_that_is_asked_for_has_to_be_known() {
+    use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
+    use lopdf::{EncryptionState, EncryptionVersion, Permissions};
+    // Whoever made it left the password of permissions empty.
+    let filter: std::sync::Arc<dyn CryptFilter> = std::sync::Arc::new(Aes256CryptFilter);
+    let state = EncryptionState::try_from(EncryptionVersion::V5 {
+        encrypt_metadata: true,
+        crypt_filters: std::collections::BTreeMap::from([(b"StdCF".to_vec(), filter)]),
+        file_encryption_key: &[7; 32],
+        stream_filter: b"StdCF".to_vec(),
+        string_filter: b"StdCF".to_vec(),
+        owner_password: "",
+        user_password: "asked",
+        permissions: Permissions::all(),
+    })
+    .unwrap();
+    let mut doc = load(&pages(1, "", |_| String::new(), vec![]));
+    doc.encryption_state = Some(state);
+    let locked = pdf::object::write(&mut doc).unwrap();
+    for wrong in [None, Some(""), Some("nothing")] {
+        assert!(matches!(open(&locked, wrong), Err(Error::Password)), "{wrong:?}");
+    }
+    for wrong in ["", "nothing"] {
+        assert!(matches!(pdf::protect::unprotect(&locked, wrong), Err(Error::Password)));
+    }
+    assert!(open(&pdf::protect::unprotect(&locked, "asked").unwrap().bytes, None).is_ok());
+    // A wrong one is refused too where none was needed.
+    let mut open_to_all = pdf::protect::protect(&pages(1, "", |_| String::new(), vec![]), None, "key").unwrap().bytes;
+    assert!(open(&open_to_all, Some("kez")).is_err());
+    open_to_all = pdf::protect::unprotect(&open_to_all, "key").unwrap().bytes;
+    assert!(open(&open_to_all, None).is_ok());
+}
+
+#[test]
+fn l_a_field_that_is_on_no_page_stays() {
+    let one = pages(
+        2,
+        "/AcroForm<</Fields[20 0 R 21 0 R]>>",
+        |n| if n == 0 { "/Annots[20 0 R]".into() } else { String::new() },
+        vec![
+            text_of(20, "<</Type/Annot/Subtype/Widget/FT/Tx/T(shown)/Rect[0 0 9 9]>>"),
+            text_of(21, "<</Type/Annot/Subtype/Widget/FT/Tx/T(kept apart)/V(here)/Rect[0 0 9 9]>>"),
+        ],
+    );
+    let names = |bytes: &[u8]| pdf::edit::fields(&load(bytes)).into_iter().map(|f| f.name).collect::<Vec<_>>();
+    assert_eq!(names(&only(&one, &[0]).bytes), ["shown", "kept apart"]);
+    assert_eq!(names(&only(&one, &[1]).bytes), ["kept apart"]);
+    assert_eq!(names(&join(&[&one, &pages(1, "", |_| String::new(), vec![])]).unwrap().bytes), ["shown", "kept apart"]);
+}
+
+#[test]
+fn values_of_a_list_can_be_apart() {
+    // A place by the number of the page, and a turn, each in an object of its own.
+    let bytes = pages(
+        2,
+        "",
+        |n| {
+            if n == 0 {
+                "/Rotate 21 0 R/Annots[<</Type/Annot/Subtype/Link/Rect[0 0 9 9]/Dest[20 0 R/Fit]>>]".into()
+            } else {
+                String::new()
+            }
+        },
+        vec![text_of(20, "1"), text_of(21, "90")],
+    );
+    let swapped = only(&bytes, &[1, 0]).bytes;
+    assert_eq!(links(&swapped)[1], ["0"]);
+    let turned = load(&pdf::edit::turn(&bytes, None, &[0], 90).unwrap().bytes);
+    let page = turned.get_dictionary(turned.get_pages()[&1]).unwrap();
+    assert_eq!(key(&turned, page, b"Rotate").as_i64().unwrap(), 180);
+}

@@ -1,5 +1,6 @@
 //! Opening and saving on `lopdf`, and the small helpers the operations share.
 
+use crate::unpack::{checksum, unpack, whole, zlib};
 use crate::{limits, Error, Result};
 use lopdf::encryption::encrypt_object;
 use lopdf::{
@@ -7,9 +8,9 @@ use lopdf::{
     SaveOptions, Writer,
 };
 use std::collections::{BTreeMap, HashSet};
-use std::io::Read;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 /// An open file, and whether the password that opened it is the one that gives every right.
 #[derive(Clone)]
@@ -67,19 +68,31 @@ fn unlimited(state: &EncryptionState) -> bool {
     state.permissions().contains(all) && (state.revision() <= 2 || state.permissions().contains(Permissions::PRINTABLE_IN_HIGH_QUALITY))
 }
 
+/// Whether whoever asks knows a password of the file, by the same rule as PDFium. lopdf also tries an empty password of
+/// permissions, which some files have, and so it opens what asks for a password in every reader, and with any wrong one.
+fn knows(doc: &Document, state: &EncryptionState, password: &str) -> bool {
+    lock(doc, state).is_some_and(|probe| probe.authenticate_user_password(password).is_ok()) || is_owner(doc, state, password)
+}
+
+/// A document with only what is needed to try a password.
+fn lock(doc: &Document, state: &EncryptionState) -> Option<Document> {
+    let mut probe = Document::new();
+    let id = probe.add_object(state.encode().ok()?);
+    probe.trailer.set("Encrypt", id);
+    let parts = array(doc, &doc.trailer, b"ID").iter().map(|part| get(doc, part).clone()).collect::<Vec<_>>();
+    probe.trailer.set("ID", parts);
+    Some(probe)
+}
+
 /// Whether `password` is the one of permissions. lopdf forgets which of the two opened the file, and a file that opens
 /// without a password never asks, so it is checked again against the values of the file.
 fn is_owner(doc: &Document, state: &EncryptionState, password: &str) -> bool {
-    let Ok(values) = state.encode() else { return false };
-    let mut probe = Document::new();
-    let id = probe.add_object(values);
-    probe.trailer.set("Encrypt", id);
-    probe.trailer.set("ID", key(doc, &doc.trailer, b"ID").clone());
-    probe.authenticate_owner_password(password).is_ok()
+    !password.is_empty() && lock(doc, state).is_some_and(|probe| probe.authenticate_owner_password(password).is_ok())
 }
 
 pub fn open(bytes: &[u8], password: Option<&str>) -> Result<File> {
-    packed_objects(bytes)?;
+    let mended = packed_objects(bytes)?;
+    let bytes = mended.as_deref().unwrap_or(bytes);
     let load = |rebuild: bool| {
         let options = LoadOptions {
             password: password.map(str::to_owned),
@@ -90,12 +103,15 @@ pub fn open(bytes: &[u8], password: Option<&str>) -> Result<File> {
         Document::load_mem_with_options(bytes, options)
     };
     let mut doc = load(false)?;
-    if doc.is_encrypted() {
+    if doc.is_encrypted() || doc.encryption_state.as_ref().is_some_and(|state| !knows(&doc, state, password.unwrap_or(""))) {
         return Err(Error::Password);
     }
     // lopdf skips in silence an object that is not where the index says. Better to look for it.
-    if misses_objects(&doc) {
+    if misses_objects(&doc) || misses_pages(&doc) {
         doc = load(true)?;
+    }
+    if !finds_packed(&mut doc) {
+        return Err(Error::Damaged("a pack of its objects cannot be read to the end".into()));
     }
     // There is no object 0, and other readers do not open a file that has one.
     doc.objects.retain(|id, _| id.0 != 0);
@@ -109,6 +125,9 @@ pub fn open(bytes: &[u8], password: Option<&str>) -> Result<File> {
         .any(|o| o.as_stream().is_ok_and(|s| s.content.is_empty() && key(&doc, &s.dict, b"Length").as_i64().unwrap_or(-1) != 0))
     {
         return Err(Error::Damaged("a part of it does not say its length".into()));
+    }
+    if misses_pages(&doc) {
+        return Err(Error::Damaged("some of its pages are not there".into()));
     }
     let pages = doc.get_pages().len();
     if pages == 0 {
@@ -145,6 +164,44 @@ fn misses_objects(doc: &Document) -> bool {
     };
     let encrypt = doc.encryption_state.as_ref().and_then(|s| s.encrypt_object_id()).map(|id| id.0);
     doc.reference_table.entries.iter().any(|entry| used(entry) && Some(*entry.0) != encrypt)
+}
+
+/// Whether the tree of pages has gaps. An index with a damaged line hides everything after it, and lopdf counts the pages
+/// that are left as if they were all. qpdf does not even open a file with such a gap.
+fn misses_pages(doc: &Document) -> bool {
+    let top = doc.catalog().ok().and_then(|c| c.get(b"Pages").ok());
+    let (mut left, mut seen) = (Vec::from_iter(top), HashSet::new());
+    while let Some(node) = left.pop() {
+        if node.as_reference().is_ok_and(|id| !seen.insert(id)) {
+            continue;
+        }
+        let Some(node) = dict(doc, node) else { return true };
+        left.extend(array(doc, node, b"Kids"));
+    }
+    false
+}
+
+/// Objects that the index puts in a pack and lopdf did not find there, because it stopped before the end of the pack. They
+/// are read again from the whole of it. False when that cannot be read either.
+fn finds_packed(doc: &mut Document) -> bool {
+    let mut packs: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    let there: HashSet<u32> = doc.objects.keys().map(|id| id.0).collect();
+    for (&id, entry) in &doc.reference_table.entries {
+        if let (lopdf::xref::XrefEntry::Compressed { container, .. }, false) = (entry, there.contains(&id)) {
+            packs.entry(*container).or_default().push(id);
+        }
+    }
+    let mut found = Vec::new();
+    for (pack, members) in packs {
+        let Ok(Object::Stream(pack)) = doc.get_object((pack, 0)) else { continue };
+        let Some(content) = whole(pack, limits::PACK) else { return false };
+        let mut plain = pack.clone();
+        plain.set_plain_content(content);
+        let Ok(mut inside) = ObjectStream::new(&plain) else { return false };
+        found.extend(members.into_iter().filter_map(|id| Some(((id, 0), inside.objects.remove(&(id, 0))?))));
+    }
+    doc.objects.extend(found);
+    true
 }
 
 /// How a stream is packed may be said in other objects. lopdf does not follow them when it unpacks, and takes the bytes of
@@ -220,7 +277,10 @@ fn own_filters(doc: &mut Document) -> Result<()> {
 /// Objects can go packed by the hundred, and lopdf unpacks every pack as soon as it opens a file. Each one has its limit,
 /// and here all of them together have another: a few kilobytes could ask for all the memory of the computer. Those of a
 /// protected file cannot be measured from outside, and only the limit of the process stops them.
-fn packed_objects(bytes: &[u8]) -> Result<()> {
+///
+/// lopdf also stops at a wrong checksum, which nobody else looks at, and loses the last objects of the pack or of the
+/// index. If there is any, it gives back the file with the good ones, which take the same place.
+fn packed_objects(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     let mut packs = Vec::new();
     let mut from = 0;
     while let Some(found) = find(&bytes[from..], b"stream") {
@@ -229,22 +289,29 @@ fn packed_objects(bytes: &[u8]) -> Result<()> {
         let before = &bytes[at.saturating_sub(1 << 16)..at];
         let settings = &before[before.windows(4).rposition(|w| w == b" obj").unwrap_or(0)..];
         // A name can be written with codes, as in `/Obj#53tm`.
-        if !before.ends_with(b"end") && (find(settings, b"ObjStm").is_some() || settings.contains(&b'#')) {
+        if !before.ends_with(b"end")
+            && (find(settings, b"ObjStm").is_some() || find(settings, b"/XRef").is_some() || settings.contains(&b'#'))
+        {
             let start = from + bytes[from..].iter().take(2).take_while(|b| b"\r\n".contains(b)).count();
-            packs.push(&bytes[start..]);
+            packs.push((start, find(settings, b"/XRef").is_some()));
         }
     }
-    let (next, total) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    // In a protected file only the index is not scrambled, and what looks like a checksum can be anything.
+    let clear = find(bytes, b"/Encrypt").is_none();
+    let (next, total, wrong) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(Vec::new()));
     std::thread::scope(|scope| {
         for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get().min(6)).min(packs.len()) {
             scope.spawn(|| {
-                let mut room = vec![0; 1 << 16];
-                while let Some(pack) = packs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let mut decoder = flate2::read::ZlibDecoder::new(*pack);
-                    while let Ok(n @ 1..) = decoder.read(&mut room) {
-                        if total.fetch_add(n, Ordering::Relaxed) > limits::PACKS {
-                            return;
-                        }
+                while let Some(&(start, index)) = packs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let left = limits::PACKS.saturating_sub(total.load(Ordering::Relaxed));
+                    let Ok((pack, size)) = zlib(&bytes[start..], left) else {
+                        total.store(limits::PACKS + 1, Ordering::Relaxed);
+                        return;
+                    };
+                    total.fetch_add(pack.bytes.len(), Ordering::Relaxed);
+                    let (end, sum) = (start + size, checksum(&pack.bytes));
+                    if (clear || index) && pack.whole && size > 2 && bytes.get(end..end + 4).is_some_and(|there| there != sum) {
+                        wrong.lock().unwrap().push((end, sum));
                     }
                 }
             });
@@ -253,7 +320,13 @@ fn packed_objects(bytes: &[u8]) -> Result<()> {
     if total.into_inner() > limits::PACKS {
         return Err(Error::Refused(format!("it asks for more than {} MB of memory just to open it", limits::PACKS >> 20)));
     }
-    Ok(())
+    let wrong = wrong.into_inner().unwrap();
+    if wrong.is_empty() {
+        return Ok(None);
+    }
+    let mut mended = bytes.to_vec();
+    wrong.into_iter().for_each(|(end, sum)| mended[end..end + 4].copy_from_slice(&sum));
+    Ok(Some(mended))
 }
 
 pub fn find(bytes: &[u8], what: &[u8]) -> Option<usize> {
@@ -451,7 +524,7 @@ pub fn text_string(value: &str) -> Object {
 /// The conformance the file declares in its metadata, such as `PDF/A-3b`.
 pub fn claims(doc: &Document) -> Vec<String> {
     let Some(xmp) = doc.catalog().ok().and_then(|c| match key(doc, c, b"Metadata") {
-        Object::Stream(s) => s.get_plain_content_with_limit(16 << 20).ok(),
+        Object::Stream(s) => unpack(s, 16 << 20).ok().map(|u| u.bytes),
         _ => None,
     }) else {
         return Vec::new();
@@ -495,7 +568,7 @@ pub fn unclaim(xmp: &[u8], standard: &str) -> Vec<u8> {
 pub fn drop_claims(doc: &mut Document, standard: &str) {
     let id = doc.catalog().ok().and_then(|c| c.get(b"Metadata").ok()?.as_reference().ok());
     if let Some(Object::Stream(stream)) = id.and_then(|id| doc.objects.get_mut(&id)) {
-        if let Ok(xmp) = stream.get_plain_content_with_limit(16 << 20) {
+        if let Some(xmp) = whole(stream, 16 << 20) {
             stream.set_plain_content(unclaim(&xmp, standard));
         }
     }

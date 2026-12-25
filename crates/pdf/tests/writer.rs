@@ -225,6 +225,12 @@ fn a_password_does_not_double_the_size() {
     let locked = protect(&plain, None, "x").unwrap().bytes;
     assert!(locked.len() < plain.len() * 5 / 4, "{} and {}", plain.len(), locked.len());
     let back = unprotect(&locked, "x").unwrap().bytes.len();
+    // What is scrambled looks like anything, even like a pack with a wrong checksum.
+    for _ in 0..40 {
+        let locked = protect(&plain, None, "x").unwrap().bytes;
+        let count = |bytes: &[u8], key| open(bytes, key).unwrap().objects.values().filter(|o| o.as_dict().is_ok()).count();
+        assert_eq!(count(&locked, Some("x")), count(&plain, None));
+    }
     assert!(back.abs_diff(plain.len()) < plain.len() / 50, "{} and {back}", plain.len());
 }
 

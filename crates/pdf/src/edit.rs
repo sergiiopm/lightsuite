@@ -3,6 +3,7 @@
 
 use crate::object::{array, claims, dict, get, inherited, is_name, key, one, open, root, sub, text, text_string, unclaim, Append, Right};
 use crate::pdfium::Rect;
+use crate::unpack::{unpack, whole};
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -222,7 +223,7 @@ impl Editing {
         let Some(claim) = claims(doc).into_iter().find(|c| c.starts_with(named)) else { return Ok(()) };
         let Some(id) = doc.catalog()?.get(b"Metadata").ok().and_then(|m| m.as_reference().ok()) else { return Ok(()) };
         if let Object::Stream(xmp) = self.file.edit_object(id)? {
-            let plain = xmp.get_plain_content_with_limit(16 << 20)?;
+            let plain = whole(xmp, 16 << 20).ok_or_else(|| Error::Damaged("its metadata cannot be read".into()))?;
             xmp.dict.remove(b"Filter");
             xmp.dict.remove(b"DecodeParms");
             xmp.set_content(unclaim(&plain, standard));
@@ -263,7 +264,7 @@ pub fn turn(bytes: &[u8], password: Option<&str>, pages: &[usize], degrees: i64)
     let mut edit = Editing::start(bytes, password, Right::Pages, 4)?;
     for &page in pages.iter().collect::<BTreeSet<_>>() {
         let old = edit.page(page)?;
-        let now = inherited(edit.file.before(), old, b"Rotate").and_then(|r| r.as_i64().ok()).unwrap_or(0);
+        let now = inherited(edit.file.before(), old, b"Rotate").and_then(|r| get(edit.file.before(), &r).as_i64().ok()).unwrap_or(0);
         let id = edit.own_page(page)?;
         edit.file.edit(id)?.set("Rotate", (now + degrees).rem_euclid(360));
     }
@@ -344,7 +345,7 @@ pub fn fields(doc: &Document) -> Vec<Field> {
         match value {
             Object::String(s, _) => text(s),
             Object::Name(n) => text(n),
-            Object::Stream(s) => s.get_plain_content_with_limit(1 << 20).map_or(String::new(), |b| text(&b)),
+            Object::Stream(s) => unpack(s, 1 << 20).map_or(String::new(), |b| text(&b.bytes)),
             _ => String::new(),
         }
     }
@@ -703,7 +704,8 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str, chos
     };
 
     let colors = |name: &[u8]| -> Option<String> {
-        let c: Vec<String> = array(doc, style?, name).iter().filter_map(|n| n.as_float_f64().ok()).map(|n| format!("{n} ")).collect();
+        let c: Vec<String> =
+            array(doc, style?, name).iter().filter_map(|n| get(doc, n).as_float_f64().ok()).map(|n| format!("{n} ")).collect();
         (!c.is_empty()).then(|| c.concat())
     };
     let paint = |c: &str, ops: [&str; 3]| {

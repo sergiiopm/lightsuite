@@ -8,6 +8,7 @@
 //! - drawings with few colors: left alone, JPEG would smear their edges.
 
 use crate::object::{array, get, is_name, key, open, sub, write, Right};
+use crate::unpack::{page_content, unpack, whole};
 use crate::{limits, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::{HashMap, HashSet};
@@ -123,14 +124,19 @@ fn run(original: &[u8], mut doc: Document, sizes: &HashMap<ObjectId, Shown>, lev
     Ok(Outcome { bytes, lost })
 }
 
-/// Packs what is not packed, and packs again what was packed badly. The content is the same.
+/// Packs what is not packed, and packs again what was packed badly. The content is the same, and what cannot be read to its
+/// end stays as it came.
 fn pack(s: &mut Stream) {
+    // Its content is in another file, or a short name of another key says how it is packed. Neither is touched.
+    if s.dict.has(b"F") {
+        return;
+    }
     let plain = match s.filters() {
         Ok(f) if f.is_empty() => s.content.clone(),
         Err(_) if !s.dict.has(b"Filter") => s.content.clone(),
-        Ok(f) if f == [b"FlateDecode"] && !s.dict.has(b"DecodeParms") => match s.get_plain_content_with_limit(limits::STREAM / 8) {
-            Ok(plain) => plain,
-            Err(_) => return,
+        Ok(f) if f == [b"FlateDecode"] && !s.dict.has(b"DecodeParms") && !s.dict.has(b"DP") => match whole(s, limits::STREAM / 8) {
+            Some(plain) => plain,
+            None => return,
         },
         _ => return,
     };
@@ -140,6 +146,10 @@ fn pack(s: &mut Stream) {
     let packed = deflate(&plain);
     if packed.len() < s.content.len() {
         s.dict.set("Filter", "FlateDecode");
+        // Some streams without a filter carry the settings of one. Until now they said nothing.
+        s.dict.remove(b"DecodeParms");
+        s.dict.remove(b"DP");
+        s.dict.remove(b"DL");
         s.set_content(packed);
     }
 }
@@ -253,19 +263,24 @@ fn cost(doc: &Document, stream: &Stream) -> Option<usize> {
     pixels.checked_mul(if one { 2 } else { 6 }).map(|b| b + stream.content.len()).filter(|b| *b <= limits::PICTURES)
 }
 
+/// Pixels of an icon. As JPEG it would lose more than the bytes it saves.
+const SMALL: usize = 64 * 64;
+
 fn picture(doc: &Document, stream: &Stream, shown: Option<Shown>, level: Level) -> Made {
     let d = &stream.dict;
     let side = |name: &[u8]| key(doc, d, name).as_i64().ok().filter(|v| (1..=100_000).contains(v)).map(|v| v as usize);
     let (Some(width), Some(height)) = (side(b"Width"), side(b"Height")) else { return Made::Same(Some("no size")) };
+    if width * height <= SMALL || d.has(b"F") {
+        return Made::Same(None);
+    }
     if (width * height) as u64 > limits::PICTURE {
         return Made::Same(Some("too large to open safely"));
     }
     if matches!(key(doc, d, b"Mask"), Object::Array(_)) {
         return Made::Same(Some("transparent by color, which JPEG would break"));
     }
-    let usual = array(doc, d, b"Decode")
-        .chunks(2)
-        .all(|p| p[0].as_float_f64().is_ok_and(|a| a == 0.0) && p.get(1).is_some_and(|b| b.as_float_f64().is_ok_and(|b| b == 1.0)));
+    let usual =
+        array(doc, d, b"Decode").chunks(2).all(|p| number(doc, &p[0]) == Some(0.0) && p.get(1).and_then(|b| number(doc, b)) == Some(1.0));
     let picture = match read(doc, stream, width, height) {
         Ok(p) => p,
         Err(why) => return Made::Same(why),
@@ -318,6 +333,7 @@ fn picture(doc: &Document, stream: &Stream, shown: Option<Shown>, level: Level) 
     }
     let mut dict = d.clone();
     dict.remove(b"DecodeParms");
+    dict.remove(b"DP");
     dict.remove(b"DL");
     dict.set("Filter", filter);
     dict.set("Width", size.0 as i64);
@@ -336,9 +352,14 @@ fn picture(doc: &Document, stream: &Stream, shown: Option<Shown>, level: Level) 
     Made::New(new)
 }
 
+/// Any value of a list can be an object of its own.
+fn number(doc: &Document, value: &Object) -> Option<f64> {
+    get(doc, value).as_float_f64().ok()
+}
+
 /// Which sample value is ink: 0, unless the file turns the colors around.
 fn black(doc: &Document, d: &Dictionary) -> u8 {
-    u8::from(array(doc, d, b"Decode").first().is_some_and(|v| v.as_float_f64().is_ok_and(|v| v == 1.0)))
+    u8::from(array(doc, d, b"Decode").first().is_some_and(|v| number(doc, v) == Some(1.0)))
 }
 
 type Read<T> = std::result::Result<T, Option<&'static str>>;
@@ -393,6 +414,9 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
         }
         b"JPXDecode" => {
             use hayro_jpeg2000::{ColorSpace, DecodeSettings, DecoderContext, Image};
+            if moved(&stream.content) {
+                return Err(Some("JPEG 2000 that does not start at its corner"));
+            }
             let Ok(image) = Image::new(&stream.content, &DecodeSettings::default()) else { return bad };
             let channels = match image.color_space() {
                 ColorSpace::Gray => 1,
@@ -460,9 +484,14 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
         b"JBIG2Decode" => {
             let settings = hayro_jbig2::DecodeSettings::default();
             let globals = params.and_then(|p| match key(doc, p, b"JBIG2Globals") {
-                Object::Stream(s) => s.get_plain_content_with_limit(64 << 20).ok(),
+                Object::Stream(s) => Some(whole(s, 64 << 20)),
                 _ => None,
             });
+            // Without all of it the letters would be others.
+            let globals = match globals {
+                Some(None) => return bad,
+                other => other.flatten(),
+            };
             match unjbig2(&stream.content, globals.as_deref(), &settings) {
                 Some((w, h, bits)) if (w, h) == (width, height) => picture(Samples::Bits(bits), None),
                 _ => bad,
@@ -471,7 +500,11 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
         b"" | b"FlateDecode" | b"Fl" | b"LZWDecode" | b"LZW" | b"RunLengthDecode" | b"RL" | b"ASCII85Decode" | b"A85"
         | b"ASCIIHexDecode" | b"AHx" => {
             let depth = if is_true(doc, d, b"ImageMask") { 1 } else { key(doc, d, b"BitsPerComponent").as_i64().unwrap_or(8) };
-            let Ok(data) = stream.get_plain_content_with_limit(limits::STREAM * 3) else { return Err(Some("too large to open safely")) };
+            let data = match unpack(stream, limits::STREAM * 3) {
+                Ok(data) if data.whole => data.bytes,
+                Ok(_) => return bad,
+                Err(_) => return Err(Some("too large to open safely")),
+            };
             let space = get(doc, d.get(b"ColorSpace").unwrap_or(&Object::Null));
             if depth == 1 {
                 if !is_true(doc, d, b"ImageMask") && channels(doc, space) != Some(1) {
@@ -513,6 +546,17 @@ fn read(doc: &Document, stream: &Stream, width: usize, height: usize) -> Read<Pi
     }
 }
 
+/// Whether a JPEG 2000 has its corner in another place, or some color with fewer pixels than others. The decoder moves
+/// those by a row or two.
+fn moved(data: &[u8]) -> bool {
+    let Some(at) = crate::object::find(data, &[0xFF, 0x4F, 0xFF, 0x51]) else { return true };
+    let Some(size) = data.get(at + 4..at + 42) else { return true };
+    let corner = |from: usize| size[from..from + 8].iter().any(|&b| b != 0);
+    let colors = usize::from(u16::from_be_bytes([size[36], size[37]]));
+    let Some(each) = data.get(at + 42..at + 42 + colors * 3) else { return true };
+    corner(12) || corner(28) || each.chunks(3).any(|c| c[1..] != [1, 1])
+}
+
 fn is_true(doc: &Document, d: &Dictionary, name: &[u8]) -> bool {
     key(doc, d, name).as_bool().unwrap_or(false)
 }
@@ -548,7 +592,7 @@ fn palette(doc: &Document, space: &Object) -> Option<(Object, usize, Vec<u8>)> {
     let count = channels(doc, a.get(1)?).filter(|n| matches!(n, 1 | 3))?;
     let table = match get(doc, a.get(3)?) {
         Object::String(s, _) => s.clone(),
-        Object::Stream(s) => s.get_plain_content_with_limit(1 << 20).ok()?,
+        Object::Stream(s) => whole(s, 1 << 20)?,
         _ => return None,
     };
     Some((a[1].clone(), count, table))
@@ -677,11 +721,10 @@ fn shown_sizes(doc: &Document) -> HashMap<ObjectId, Shown> {
             <[f64; 4]>::try_from(n).ok().map(|[a, b, c, d]| ((c - a) * (d - b)).abs() * unit * unit)
         });
         walk.area = area.unwrap_or(f64::MAX);
-        if let Ok(content) = doc.get_page_content_with_limit(page, limits::STREAM) {
-            let resources =
-                crate::object::inherited(doc, page, b"Resources").and_then(|r| crate::object::dict(doc, &r).cloned()).unwrap_or_default();
-            walk.content(&content, &resources, start, 0);
-        }
+        let content = page_content(doc, page, limits::STREAM);
+        let resources =
+            crate::object::inherited(doc, page, b"Resources").and_then(|r| crate::object::dict(doc, &r).cloned()).unwrap_or_default();
+        walk.content(&content, &resources, start, 0);
         let Ok(d) = doc.get_dictionary(page) else { continue };
         for note in array(doc, d, b"Annots") {
             let look = crate::object::dict(doc, note).and_then(|n| sub(doc, n, b"AP")).map(|ap| key(doc, ap, b"N"));
@@ -730,11 +773,11 @@ impl Sizes<'_> {
         if depth > 20 || self.steps > WALK {
             return;
         }
-        let numbers: Vec<f64> = array(self.doc, &stream.dict, b"Matrix").iter().filter_map(|n| n.as_float_f64().ok()).collect();
+        let numbers: Vec<f64> = array(self.doc, &stream.dict, b"Matrix").iter().filter_map(|n| number(self.doc, n)).collect();
         let at = Matrix::try_from(numbers).map_or(at, |m| times(m, at));
-        if let Ok(content) = stream.get_plain_content_with_limit(limits::STREAM) {
+        if let Ok(content) = unpack(stream, limits::STREAM) {
             let resources = sub(self.doc, &stream.dict, b"Resources").unwrap_or(above).clone();
-            self.content(&content, &resources, at, depth + 1);
+            self.content(&content.bytes, &resources, at, depth + 1);
         }
     }
 
@@ -850,5 +893,22 @@ impl<'a> Lexer<'a> {
         let white = |c: Option<&u8>| c.is_none_or(|c| c.is_ascii_whitespace());
         let end = rest.windows(2).enumerate().find(|(i, w)| *w == b"EI" && *i > 0 && white(rest.get(i - 1)) && white(rest.get(i + 2)));
         self.at += end.map_or(rest.len(), |(i, _)| i + 2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_jpeg_2000_with_its_corner_in_another_place_is_seen() {
+        let header = |corner: u32, tiles: u32, each: [u8; 2]| {
+            let mut h = vec![0, 0, 0xFF, 0x4F, 0xFF, 0x51, 0, 41, 0, 0];
+            [32, 32, corner, corner, 32, 32, tiles, tiles].iter().for_each(|v: &u32| h.extend(v.to_be_bytes()));
+            h.extend([0, 1, 7, each[0], each[1]]);
+            h
+        };
+        assert!(!moved(&header(0, 0, [1, 1])));
+        assert!(moved(&header(2, 0, [1, 1])) && moved(&header(0, 2, [1, 1])) && moved(&header(0, 0, [2, 1])) && moved(&[0xFF]));
     }
 }

@@ -16,6 +16,7 @@ jpeg-encoder = "0.7"
 libloading = "0.9"
 lopdf = { version = "0.48", default-features = false, features = ["rayon"] }
 png = "0.18"
+weezl = "0.2"
 zune-jpeg = "0.5"
 
 [target.'cfg(windows)'.dependencies]

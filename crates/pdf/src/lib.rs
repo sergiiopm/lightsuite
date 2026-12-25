@@ -14,6 +14,7 @@ pub mod object;
 pub mod pdfium;
 pub mod protect;
 pub mod reduce;
+pub mod unpack;
 pub mod work;
 
 use std::fmt;
