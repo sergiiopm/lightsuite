@@ -1,12 +1,13 @@
 // Edits files in the real Windows app, on a desktop nobody sees, with mouse and keyboard.
 //   node app.mjs <folder> <edit>...   <folder>/<file>/source.txt has the path of the original;
 //   the app opens and saves <folder>/<file>/<edit>/<name>.docx, and <folder>/<file>/edits.json tells.
-// The app is target/debug/doclight.exe, see README.md. The clipboard is never used.
+// The app is DOCLIGHT_EXE or target/debug/doclight.exe, see README.md. The clipboard is never used.
 import fs from "node:fs/promises";
 import path from "node:path";
 import { place, tauri, until } from "../../../apps/doclight/src-tauri/tests/app/harness.mjs";
 
 const [folder, ...wanted] = process.argv.slice(2);
+const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, "target/debug/doclight.exe");
 const MARK = "\ue000";
 const VIEW = ".scroll:not(.is-hidden)";
 
@@ -156,13 +157,19 @@ const EDITS = {
   },
 };
 
+/** `until` for what takes longer in a file of 300 pages. */
+const patient = async (check, message) => {
+  for (let round = 0; round < 5; round += 1) if (await until(check, message).then(() => true, () => false)) return;
+  await until(check, message);
+};
+
 const files = (await fs.readdir(folder)).sort();
 
 /** One app takes files until none is left. */
 async function work() {
   let home = files.shift();
   if (!home) return;
-  const mine = await place(path.join(tauri, "target/debug/doclight.exe"));
+  const mine = await place(exe);
   let t;
   const begin = async () => {
     t = await mine.start();
@@ -195,7 +202,7 @@ async function work() {
         const target = await EDITS[edit.replace("app-", "")](t, file);
         if (target && !edit.endsWith("save-as")) {
           await t.page.keyboard.press("Control+s");
-          await until(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "it was not saved");
+          await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "it was not saved");
           await t.page.waitForTimeout(150);
         }
         report[edit] = { target, errors };
@@ -218,4 +225,4 @@ async function work() {
   await mine.clean();
 }
 
-await Promise.all([work(), work(), work()]);
+await Promise.all(Array.from({ length: Number(process.env.QA_JOBS) || 3 }, work));

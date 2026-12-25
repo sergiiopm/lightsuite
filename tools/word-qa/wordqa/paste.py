@@ -35,12 +35,14 @@ def run() -> int:
                 html = clean((Path(folder) / "clip.html").read_text(encoding="utf-8"))
                 rtf = (Path(folder) / "clip.rtf").read_bytes()
             kept = FIXTURES / f"{path.stem}.rtf.gz"
-            kept.unlink(missing_ok=True)
-            if re.search("<img[^>]*file:///", re.sub("<!--.*?-->", "", html, flags=re.S)):  # pictures only the RTF has inside
-                text = rtf.decode("latin-1").lower()
-                if re.search(r"[a-z]:[\\/]+users|appdata|\\(author|operator|company|manager)\b", text) or any(n.lower() in text for n in names):
-                    raise SystemExit(f"{path.stem}: a personal name or path is still inside the RTF")
-                kept.write_bytes(gzip.compress(rtf, mtime=0))
+            # The RTF has what the HTML of a whole document lacks: pictures, and the last paragraph's mark.
+            rtf = rtf.decode("latin-1")
+            for name in names:  # Word adds who copies to the authors of the changes
+                rtf = re.sub(re.escape(name), "QA", rtf, flags=re.I)
+            text, rtf = rtf.lower(), rtf.encode("latin-1")
+            if re.search(r"[a-z]:[\\/]+users|appdata|\\(author|operator|company|manager)\b", text) or any(n.lower() in text for n in names):
+                raise SystemExit(f"{path.stem}: a personal name or path is still inside the RTF")
+            kept.write_bytes(gzip.compress(rtf, mtime=0))
             if re.search(r"[A-Za-z]:[\\/]+Users|AppData", html) or any(n.lower() in html.lower() for n in names):
                 raise SystemExit(f"{path.stem}: a personal name or path is still inside")
             (FIXTURES / f"{path.stem}.html").write_text(html, encoding="utf-8", newline="\n")

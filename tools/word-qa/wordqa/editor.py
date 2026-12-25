@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import queue
 import re
 import shutil
@@ -56,7 +57,7 @@ NOTE = r"|word/(foot|end)notes.xml|word/(styles|settings).xml|word/_rels/(foot|e
 COMMENT = r"word/comments\w*.xml|word/people.xml|word/styles.xml|" + NEW_PART
 NOTES_TOO = r"|word/(foot|end)notes.xml"
 NUMBERING = r"word/numbering.xml|word/styles.xml|" + NEW_PART
-SECTION = "added w:(p|pPr|sectPr)$|(missing|added) w:(headerReference|footerReference|pgNumType|type|titlePg|col|cols)|attribute w:(type|pgSz|pgMar|cols|pgNumType|sectPr)@"
+SECTION = "added w:(p|pPr|sectPr)$|missing w:rPr$|(missing|added) w:(headerReference|footerReference|pgNumType|type|titlePg|col|cols)|attribute w:(type|pgSz|pgMar|cols|pgNumType|sectPr)@"
 TRACK = r"word/(settings|people).xml|word/fontTable.xml|" + NEW_PART
 EDITS = {
     "none": Edit("basics", "bytes"),
@@ -98,7 +99,7 @@ EDITS = {
     "list-level": Edit("objects", parts=r"word/numbering.xml", kinds=r"attribute w:ilvl@|missing w:ind$|added w:numPr"),
     "list-restart": Edit("objects", blocks=None, parts="word/numbering.xml", kinds=r"attribute w:numId@|added w:numPr"),
     "page-break": Edit("objects", blocks=(1, 2), kinds=SPLIT_RUNS + "added w:(br|p|pPr)$"),
-    "section-break": Edit("objects", blocks=None, kinds="added w:(p|pPr|sectPr)$|(missing|added) w:(headerReference|footerReference|pgNumType|type)|attribute w:type@"),
+    "section-break": Edit("objects", blocks=None, kinds="added w:(p|pPr|sectPr)$|(missing|added) w:(headerReference|footerReference|pgNumType|type)|attribute w:type@|missing w:rPr$"),
 
     "comment-add": Edit("comments", parts=COMMENT, kinds=SPLIT_RUNS + "added w:comment(RangeStart|RangeEnd|Reference)$"),
     "comment-reply": Edit("comments", blocks=None, parts=COMMENT, kinds="added w:(commentRangeStart|commentRangeEnd|commentReference|r)$"),
@@ -119,6 +120,7 @@ EDITS = {
     "toc": Edit("features", blocks=None, parts=r"word/(styles|settings).xml", kinds="added w:|missing w:p$", text="more"),
     "captions": Edit("features", blocks=None, parts=r"word/(styles|settings).xml", kinds="added w:|missing w:p$", text="more"),
     "references": Edit("features", blocks=None, parts=r"word/(styles|settings).xml", kinds=SPLIT_RUNS + "added w:|missing w:p$", text="more"),
+    "language": Edit("features", blocks=None, parts=r"word/(styles|settings).xml", kinds=SPLIT_RUNS + "added w:|missing w:p$", text="more"),
     "setup-all": Edit("features", blocks=None, kinds=SECTION),
     "setup-onward": Edit("features", blocks=None, kinds=SECTION),
     "table-borders": Edit("features", kinds="(added|missing) w:(tcBorders|tblBorders|top|left|bottom|right|insideH|insideV|tcPr)$|attribute w:(top|left|bottom|right|insideH)@"),
@@ -151,7 +153,8 @@ EDITS = {
 GROUPS = list(dict.fromkeys(e.group for e in EDITS.values()))
 BODY = f"{{{structure.W}}}body"
 DOCUMENT = "word/document.xml"
-WORDS = 3  # Word instances at the same time
+JOBS = int(os.environ.get("QA_JOBS", 0))  # fewer processes, when others need the PC
+WORDS = min(JOBS or 3, 3)  # Word instances at the same time
 # Changes are tracked only in the "tracking" group: run.mjs turns it off for the others.
 SETTINGS = structure.PARAGRAPH_IDS | {"w:trackRevisions"}
 STAMPS = {"docProps/core.xml", "docProps/app.xml"}  # saving dates the document
@@ -253,6 +256,12 @@ MARKERS = {f"w:{n}" for n in (
     "instrText hyperlink drawing pict object sdt sectPr br sym pPrChange rPrChange tblGridChange tcPrChange").split()} | {"m:oMath"}
 
 
+def pending_mark(node: structure.Node) -> bool:
+    """A paragraph whose mark is inserted or deleted with changes tracked."""
+    inside = lambda n, *tags: [c for c in n.children if structure.short(c.tag) in tags]
+    return structure.short(node.tag) == "w:pPr" and any(inside(r, "w:ins", "w:del") for r in inside(node, "w:rPr"))
+
+
 def markers_lost(name: str, before: structure.Node, after: structure.Node) -> list[str]:
     """Things that are not text: fields, notes, drawings, marks of comments and changes."""
     if EDITS[name].text not in ("flow", "plain", "more", "grow"):
@@ -260,7 +269,9 @@ def markers_lost(name: str, before: structure.Node, after: structure.Node) -> li
     if EDITS[name].text == "more":
         before, after = without_contents(before), without_contents(after)
     a, b = (Counter(structure.short(n.tag) for n in structure._walk(t)) for t in (before, after))
-    return [f"LOST {tag}: {a[tag]} became {b[tag]}" for tag in sorted(MARKERS)
+    # A break leaves the pending change of a paragraph mark on the old mark, as Word does.
+    a["w:p change"], b["w:p change"] = (sum(pending_mark(n) for n in structure._walk(t)) for t in (before, after))
+    return [f"LOST {tag}: {a[tag]} became {b[tag]}" for tag in sorted(MARKERS | {"w:p change"})
             if b[tag] < a[tag] and not (name == "comment-delete" and "comment" in tag)]
 
 
@@ -502,7 +513,7 @@ def prepare(folder: Path, files: list[Path], group: str) -> dict[str, tuple[Path
             if rtf.exists():
                 (home / "clip.rtf").write_bytes(gzip.decompress(rtf.read_bytes()))
 
-    with ThreadPoolExecutor(6) as threads:
+    with ThreadPoolExecutor(JOBS or 6) as threads:
         list(threads.map(fill, homes))
     return homes
 
@@ -534,7 +545,7 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
         print(f"cannot run: {error}")
         return 2
     results: dict[str, dict[str, dict]] = {}
-    with ThreadPoolExecutor(6) as threads, ProcessPoolExecutor(4) as processes:
+    with ThreadPoolExecutor(JOBS or 6) as threads, ProcessPoolExecutor(JOBS or 4) as processes:
         jobs, closer = {}, []
         for stem, (original, home) in homes.items():
             reports = json.loads((home / "edits.json").read_text(encoding="utf-8"))

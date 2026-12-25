@@ -289,7 +289,7 @@ def examine(word: Word, path: str, style: str | int | None = None, update: bool 
             tables = list(doc.TablesOfContents)
             contents = [{"before": t.Range.Text} for t in tables]
             for field, entry in zip(list(doc.Fields), result["fields"]):
-                if entry["code"].split(" ")[0] in ("SEQ", "REF", "PAGEREF"):
+                if entry["code"].split(" ")[0] in ("SEQ", "REF", "PAGEREF", "DATE"):
                     field.Update()
                 entry["after"] = field.Result.Text or ""
             for table, entry in zip(tables, contents):

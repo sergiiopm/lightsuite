@@ -33,6 +33,14 @@ def check(name: str, before: dict, after: dict, seen: dict, target: dict) -> lis
         if not close:
             found.append(f"{what}: {str(wanted)[:90]!r} in the editor, {str(got)[:90]!r} in Word")
 
+    if name == "language":
+        # Word writes a date in the language of the text around it.
+        dates = [f for f in seen["fields"] if f["code"] == 'DATE \\@ "dddd, d MMMM yyyy"']
+        for field in dates:
+            same("date", clean(field["before"]), clean(field["after"]))
+        if not dates:
+            found.append("the date is not there")
+        same(f"merged amount in {expect['language']}", "12.345,50" if expect["language"].startswith("es") else "12,345.50", expect["amount"])
     if name in ("toc", "captions", "references"):
         for field in seen["fields"]:
             old, new = clean(field["before"]), clean(field["after"])
@@ -111,7 +119,7 @@ def question(name: str, target: dict) -> dict:
     """What `examine` needs to know."""
     expect = target.get("expect", {})
     style = expect.get("style", {}).get("name") or expect.get("gone")
-    return {"style": style, "update": name.removeprefix("app-") in ("toc", "captions", "references"), "detail": name in ("paragraph-borders", "style-new")}
+    return {"style": style, "update": name.removeprefix("app-") in ("toc", "captions", "references", "language"), "detail": name in ("paragraph-borders", "style-new")}
 
 
 # Mail merge -----------------------------------------------------------------------
