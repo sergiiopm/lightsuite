@@ -46,6 +46,7 @@ export function registerFeatures(): void {
   lazyPanel("lists", "dialog", () => import("./format/ListDialog"));
   lazyPanel<PageProps | undefined>("page", "dialog", () => import("./page/PageDialog"));
   lazyPanel("equation", "dialog", () => import("./math/EquationDialog"));
+  lazyPanel("merge", "side", () => import("./merge/MergePanel"));
   lazyPanel("settings", "dialog", () => import("./settings/SettingsDialog"));
   lazyPanel("wordCount", "dialog", () => import("./tools/WordCountDialog"));
   preload(() => import("./find/FindPanel"), () => import("./review/MarginNotes"), () => import("./insert/LinkPanel"));
