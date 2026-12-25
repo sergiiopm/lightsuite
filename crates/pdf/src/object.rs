@@ -1,7 +1,7 @@
 //! Opening and saving on `lopdf`, and the small helpers the operations share.
 
 use crate::{limits, Error, Result};
-use lopdf::{Dictionary, Document, IncrementalDocument, LoadOptions, Object, ObjectId, SaveOptions};
+use lopdf::{dictionary, Dictionary, Document, IncrementalDocument, LoadOptions, Object, ObjectId, SaveOptions};
 use std::collections::{BTreeMap, HashSet};
 
 pub fn open(bytes: &[u8], password: Option<&str>) -> Result<Document> {
@@ -55,7 +55,7 @@ fn misses_objects(doc: &Document) -> bool {
 /// lopdf decrypts every stream the same way. Files that protect only their attachments would keep
 /// them scrambled without a word.
 fn own_filters(doc: &Document) -> bool {
-    doc.encryption_state.as_ref().is_some_and(|s| s.default_stream_filter() == b"Identity" || s.default_string_filter() == b"Identity")
+    doc.encryption_state.as_ref().is_some_and(|s| s.default_stream_filter() == b"Identity")
 }
 
 /// Signatures of the content. The rights that Adobe once sold for its Reader (UR3) look the same.
@@ -149,6 +149,59 @@ pub fn one(name: &str, value: impl Into<Object>) -> Dictionary {
 pub fn name_tree(entries: BTreeMap<Vec<u8>, Object>) -> Dictionary {
     let flat = entries.into_iter().flat_map(|(k, v)| [Object::string_literal(k), v]).collect::<Vec<_>>();
     Dictionary::from_iter([("Names", Object::Array(flat))])
+}
+
+/// Name and number trees with thousands of entries in one list are legal, and some readers refuse them.
+/// This hangs them in branches of 256.
+pub fn branch_trees(doc: &mut Document) {
+    let Ok(catalog) = doc.catalog().cloned() else { return };
+    let mut trees = Vec::new();
+    for (holder, names) in
+        [(&b"Names"[..], &[&b"Dests"[..], b"EmbeddedFiles"][..]), (b"StructTreeRoot", &[b"ParentTree", b"IDTree"]), (b"", &[b"PageLabels"])]
+    {
+        let Some(above) = (if holder.is_empty() { Some(&catalog) } else { sub(doc, &catalog, holder) }) else { continue };
+        for name in names {
+            let Some(tree) = sub(doc, above, name) else { continue };
+            for leaf in [&b"Names"[..], b"Nums"] {
+                let items = array(doc, tree, leaf);
+                if items.len() > 1024 {
+                    trees.push((holder, *name, leaf, items.to_vec()));
+                }
+            }
+        }
+    }
+    for (holder, name, leaf, items) in trees {
+        let limits = |first: &Object, last: &Object| Object::Array(vec![first.clone(), last.clone()]);
+        let mut level: Vec<(Object, Object, ObjectId)> = Vec::new();
+        for part in items.chunks(512) {
+            let (first, last) = (part[0].clone(), part[(part.len() - 1) / 2 * 2].clone());
+            let node = Dictionary::from_iter([("Limits".into(), limits(&first, &last)), (leaf.to_vec(), Object::Array(part.to_vec()))]);
+            level.push((first, last, doc.add_object(node)));
+        }
+        while level.len() > 256 {
+            let mut above = Vec::new();
+            for part in level.chunks(256) {
+                let (first, last) = (part[0].0.clone(), part[part.len() - 1].1.clone());
+                let kids: Vec<Object> = part.iter().map(|n| n.2.into()).collect();
+                above.push((
+                    first.clone(),
+                    last.clone(),
+                    doc.add_object(dictionary! { "Limits" => limits(&first, &last), "Kids" => kids }),
+                ));
+            }
+            level = above;
+        }
+        let top = one("Kids", level.into_iter().map(|n| n.2.into()).collect::<Vec<Object>>());
+        let Some(root) = root(doc) else { return };
+        let holder = match (holder.is_empty(), catalog.get(holder).and_then(Object::as_reference)) {
+            (true, _) => dict_mut(doc, root),
+            (_, Ok(id)) => dict_mut(doc, id),
+            _ => dict_mut(doc, root).and_then(|c| c.get_mut(holder).ok()?.as_dict_mut().ok()),
+        };
+        if let Some(holder) = holder {
+            holder.set(name, top);
+        }
+    }
 }
 
 /// The same for names that people read and no link uses. Mixed encodings cannot be put in one order, so

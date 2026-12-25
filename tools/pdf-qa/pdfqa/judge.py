@@ -5,10 +5,10 @@ compares: pages, text, bookmarks, links and where they lead, fields, attachments
 labels, signatures and pictures. A difference the spike did not announce is a SILENT LOSS.
 """
 import argparse
+import gc
 import json
 import math
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -154,21 +154,32 @@ def look_same(a, b, pairs, pw_a="", pw_b="", limit=0.05):
     return [f"picture: {worst:.2f} % of the pixels of a page differ"] if worst > limit else []
 
 
+def look_alike(a, b, pages):
+    """For pictures made smaller: each pixel may change a little, but no square of 8 by 8 may change much."""
+    from .draw import draw, gap
+    worst = max((gap(x, y) for x, y in zip(draw(a, pages), draw(b, pages))), default=0)
+    return [f"picture: {worst:.2f} % of a page looks different"] if worst > 0.2 else []
+
+
 def syntax(path, password=""):
     import pikepdf
     with pikepdf.open(path, password=password) as pdf:
         return pdf.check_pdf_syntax() if hasattr(pdf, "check_pdf_syntax") else pdf.check()
 
 
-def judge(entry, wanted=None):
-    """Rows (file, operation, status, seconds, detail) for one file."""
+def judge(entry, wanted=None, spoil=None):
+    """Rows (file, operation, status, seconds, detail) for one file.
+
+    `spoil` breaks each result before it is checked, to prove that the judge sees it (selftest.py)."""
     from .facts import facts, opens_in_pypdf, pdftotext, reference, signatures
     warnings.simplefilter("ignore")
     path, name, stem = entry["path"], entry["name"], entry["name"][:-4]
     given = entry.get("password")
     folder = OUT / "judge" / stem
-    shutil.rmtree(folder, ignore_errors=True)  # a result of another day must not pass for one of today
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    gc.collect()  # closes what an earlier check left open
+    for old in folder.rglob("*.pdf"):  # a result of another day must not pass for one of today
+        old.unlink()
     rows, data = [], path.read_bytes()
     try:
         before = facts(path, given)
@@ -194,6 +205,8 @@ def judge(entry, wanted=None):
             code, lost, error, _ = spike(*args, password=password)
             if code == 0:
                 target = out or folder / f"{op}.pdf"
+                if spoil:
+                    lost = spoil(target, lost)
                 wrong = check(target, lost)
                 status = "fine" if not wrong else "WRONG"
                 detail = "; ".join(wrong) if wrong else ("said: " + " | ".join(lost) if lost else "")
@@ -293,7 +306,8 @@ def judge(entry, wanted=None):
                 return ["larger than the original"]
             if target.read_bytes() == data:
                 return []
-            return whole(target, unsigned, {"signature"} if any(v[0] == "/Sig" and v[1] for v in before["fields"].values()) else set(), lost)
+            was_signed = any(v[0] == "/Sig" and v[1] for v in before["fields"].values())
+            return whole(target, unsigned, {"signature"} if was_signed else set(), lost) + look_alike(sound, target, middle)
         run(f"reduce-{level}", ("reduce", path, out(f"reduce-{level}"), level), reduced)
 
     def locked(target, lost):

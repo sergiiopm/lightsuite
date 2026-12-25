@@ -96,6 +96,7 @@ pub fn compose(sources: Vec<Document>, picks: &[Pick]) -> Result<Outcome> {
     if many {
         drop_claims(&mut doc, &mut report);
     }
+    crate::object::branch_trees(&mut doc);
     doc.prune_objects();
     Ok(Outcome { bytes: write(&mut doc)?, lost: report.lost })
 }

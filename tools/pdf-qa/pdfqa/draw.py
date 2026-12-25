@@ -5,6 +5,7 @@ import numpy as np
 
 from .pdfium_probe import load
 
+SQUARE = 8
 _lib = None
 
 
@@ -60,3 +61,19 @@ def difference(a, b):
         return 100.0, 255.0
     gap = np.abs(a - b)
     return float((gap > 24).mean() * 100), float(gap.mean())
+
+
+def squares(gray):
+    h, w = (v // SQUARE * SQUARE for v in gray.shape)
+    return gray[:h, :w].reshape(h // SQUARE, SQUARE, w // SQUARE, SQUARE).mean((1, 3))
+
+
+def gap(a, b):
+    """Percent of squares that differ. 100 when only one engine drew the page."""
+    if a is None or b is None:
+        return 0.0 if a is b else 100.0
+    if abs(a.shape[0] - b.shape[0]) > 2 or abs(a.shape[1] - b.shape[1]) > 2:
+        return 100.0
+    x, y = squares(a), squares(b)
+    h, w = min(x.shape[0], y.shape[0]), min(x.shape[1], y.shape[1])
+    return float((np.abs(x[:h, :w] - y[:h, :w]) > 32).mean() * 100) if h and w else 0.0
