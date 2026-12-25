@@ -4,8 +4,8 @@
 //! against Excel's documentation; numeric ones recomputed independently).
 //!
 //! Formulas are en-US (`,` separates arguments). Deviations are listed in
-//! `KNOWN` with the reason; the `#[ignore]`d strict twin fails while any is
-//! open. Every function in the table must be in `listFunctions`.
+//! `KNOWN` with the reason; there are none now, and the strict twin fails if
+//! one is added. Every function in the table must be in `listFunctions`.
 
 mod common;
 
@@ -351,18 +351,7 @@ const CASES: &[(&str, Want)] = &[
 
 /// Deviations accepted for now: (formula, reason). Keep in sync with the
 /// strict test below; remove an entry when the engine matches Excel.
-const KNOWN: &[(&str, &str)] = &[
-    (
-        "=SUM(A1:A5 A3:B3)",
-        "BUG (IronCalc parser): the intersection operator (space between references) is rejected on input with \
-         'Hay un problema con esta fórmula'; Excel returns the intersection A3:A3",
-    ),
-    (
-        "=SUM((A1:A2,B1:B2))",
-        "BUG (IronCalc parser): the union operator (parenthesized reference list) is rejected on input; \
-         Excel sums both areas",
-    ),
-];
+const KNOWN: &[(&str, &str)] = &[];
 
 fn a1(a1: &str) -> (u32, u32) {
     let at = common::parse_a1(a1);
@@ -444,7 +433,6 @@ fn functions_return_excel_results() {
 }
 
 #[test]
-#[ignore = "strict twin: fails while KNOWN lists engine deviations from Excel"]
 fn functions_return_excel_results_strict() {
     run(true);
 }

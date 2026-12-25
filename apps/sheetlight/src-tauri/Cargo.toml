@@ -28,8 +28,8 @@ tauri-plugin-single-instance = "2"
 # `test` is what gives the workbook with the results of the file, before working them out.
 ironcalc = { git = "https://github.com/ironcalc/IronCalc", rev = "119aada6d72f81a0412032816835578c17e5cd83", features = ["test"] }
 ironcalc_base = { git = "https://github.com/ironcalc/IronCalc", rev = "119aada6d72f81a0412032816835578c17e5cd83" }
-# Files (WS3). zip: same version IronCalc already links (no size cost), used by
-# the xlsx fidelity layer. calamine: legacy .xls import only (LTO strips its
+# Files (WS3). zip: used by the xlsx fidelity layer (IronCalc links a newer one).
+# calamine: legacy .xls import only (LTO strips its
 # xlsx/ods readers). encoding_rs: CSV Windows-1252/UTF-16 decode+encode.
 # memchr: SIMD byte scanning in the CSV parser and the package XML scanner.
 zip = { version = "0.6.6", default-features = false, features = ["deflate"] }

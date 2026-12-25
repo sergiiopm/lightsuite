@@ -18,7 +18,8 @@ def binary(release: bool = False) -> Path:
     command = ["cargo", "build", "-q", "-j", "6", "--example", "qa", *(["--release"] if release else [])]
     (APP_DIR / "dist").mkdir(exist_ok=True)
     subprocess.run(command, cwd=tauri, check=True)
-    return tauri / "target" / ("release" if release else "debug") / "examples" / "qa.exe"
+    target = Path(os.environ.get("CARGO_TARGET_DIR") or tauri / "target")
+    return target / ("release" if release else "debug") / "examples" / "qa.exe"
 
 
 def run(jobs: list[dict], program: Path | None = None, timeout: int = 300) -> list[dict]:
