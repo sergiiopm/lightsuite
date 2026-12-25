@@ -311,6 +311,14 @@ describe("changes made in Word", () => {
     expect(getChanges(editor.state)).toEqual([]);
   });
 
+  it("new rows and cells do not repeat them", () => {
+    const editor = formatted();
+    editor.run(setTrackChanges(false));
+    editor.cursor("x").run(addRow("after"));
+    expect(editor.table.child(1).attrs.rawTrPr).toBeNull();
+    expect(editor.table.child(1).children.map((cell) => cell.attrs.rawTcPr)).toEqual(["<w:noWrap/>", "<w:noWrap/>"]);
+  });
+
   it("keeps a pending format change when the paragraph is split", () => {
     const format = { id: "3", author: "Luis", before: { align: "center" } };
     for (const command of [enter, insertSectionBreak()]) {

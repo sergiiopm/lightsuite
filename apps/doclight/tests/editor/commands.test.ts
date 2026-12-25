@@ -276,6 +276,15 @@ describe("objects and references", () => {
     expect(getBookmarks(editor.state.doc).map((bookmark) => bookmark.name)).toEqual(expect.arrayContaining(names));
   });
 
+  it("a new section keeps what the model does not know of the one it was cut from", () => {
+    const parts = createParts();
+    const { final } = parts.sections;
+    const raw = "<w:pgBorders/><w:lnNumType w:countBy=\"1\"/>";
+    const editor = new Harness(doc(p("onetwo")), { ...parts, sections: { final: { ...final, raw } } });
+    editor.cursor("two").run(insertSectionBreak());
+    expect(Object.values(editor.parts.sections).map((section) => section.raw)).toEqual([raw, raw]);
+  });
+
   it("rebuilds contents that are a field without a control", () => {
     const edge = (label: string, xml: string): NodeJson => ({ type: "rawInline", attrs: { label, text: "", xml } });
     const start = (instr: string) => edge("fieldStart", `<w:r><w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r>`);

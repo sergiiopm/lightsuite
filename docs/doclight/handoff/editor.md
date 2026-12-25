@@ -1,10 +1,44 @@
-# Editor core handoff (2026-12-25, fourth session)
+# Editor core handoff (2026-12-25, fifth session)
 
 Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/**` and their tests. No dependency was added. Usage is in `src/editor/core/README.md`.
 
 ## State
 
-Everything is committed. 206 of 206 editor tests and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. 444 of 444 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+
+## Requests for the engine
+
+1. **Controls around rows and cells.** The editor half is done. Please read and write `tableRow.attrs.controls` and
+   `tableCell.attrs.controls`, `{ id: string, xml: string }[] | null`, outermost first.
+   - `xml` is the control without its content, like `wrapStart`: `<w:sdt><w:sdtPr>…</w:sdtPr><w:sdtContent/></w:sdt>`.
+   - `id` is any text unique in the document. Consecutive rows (or cells of a row) with the same `id` are inside one control.
+   - On writing, open and close `w:sdt` around those runs. An `id` that comes back after a gap starts a new control, with a new `w:id`.
+   - `lock` stays as it is, worked out from all of them. Leave `controls` out of the hash, like `lock`.
+   - The editor gives an inserted row or cell the controls shared by both neighbours, keeps them on the rest, and drops them on paste.
+2. **Levels added to a list.** When you demote an item of a list that defines one level (files 09, 11), the editor now adds the
+   missing ones to `numbering.lists[id].levels`. They are written as `w:lvlOverride` in `w:num`, and Word ignores them there.
+   A level the `w:abstractNum` does not have must go in it as `w:lvl`, with `w:multiLevelType` as `hybridMultilevel`.
+3. **`w:tblGridChange`.** It is not in the JSON and any edit of the table drops it. A nullable `rawTblGridChange` on `table`
+   would let the editor accept and reject it with the other table properties.
+
+## QA findings, state
+
+Tested in Word: 3, 6, 7, 8 (except `tblGridChange`), 9, 10, 12 and 13 are fixed, and so are the ends of moves. 17 needs request 2.
+
+- **Tracked changes.** Rejecting everything gives back the original and accepting leaves nothing pending, in thousands of random
+  sequences with rows, merged cells, styles and section breaks (150 in the test). `track/properties.ts` settles `tblPrChange`, `trPrChange`
+  and `tcPrChange`, listed as one change with the new `target: "table"`. Enter at the end of a heading also records the change of style
+  of the old mark, as rejecting needs it.
+- **With tracking on,** a section break goes after the selected text instead of replacing it, and Enter over text and part of a table only deletes.
+- **Contents without a control.** `findToc` returns them as if they were in one, plus `end`. Rebuilding puts them in a control. A title
+  is added only when asked for.
+- **Paste from Word.** `convert/word-html.ts`: equations, notes with their text, multilevel labels and first numbers, symbols, hidden text,
+  and tracked changes as if accepted, like Word does. Pictures the HTML only names come from `text/rtf`. Checked with the real RTF of files
+  17, 28 and 51, and in Chromium with a made clipboard, not in WebView2.
+
+For QA: the paste of 17, 28 and 51 needs the RTF in the fixtures and an image in `addMedia`. In 10, 11 and 03 the last paragraph loses its label or style
+because Word leaves its mark out of the HTML. In 31 the deleted text is meant to go. In 25 and 51 `toc` replaces the old table, so its paragraphs differ.
+Merging and splitting again (12, 51) gives both cells the alignment of the first.
 
 ## Losses found by Word QA, fixed
 
@@ -42,7 +76,8 @@ The index also exports `selectedParagraphs`, `ParagraphPatch`, `mergeRun` and `m
 
 ## Locked content controls
 
-`commands/locks.ts` reads `w:lock` from the XML the model already has. `contentLocked` refuses typing, deleting, pasting and formatting inside, `sdtLocked` refuses deleting the control, and `sdtContentLocked` both. Replace all, field updates, caption numbers and accepting all changes skip the locked places. Text shapes and pictures inside cannot be opened or resized. A selection that includes locked text is refused whole.
+`commands/locks.ts` reads `w:lock` from the XML the model already has. `contentLocked` refuses typing, deleting, pasting and formatting inside, `sdtLocked` refuses deleting the control, and `sdtContentLocked` both. Replace all, field updates, caption numbers and accepting all changes skip the locked places. Text shapes and pictures inside cannot be opened or resized. A selection that includes locked text is refused whole. Rows and cells follow `lock` from the engine: typing, formatting,
+inserting, deleting, merging and splitting are refused, or not offered, as the lock says. Sizes can change.
 
 - Shell: option `onLocked`, to say in the status bar why nothing happened.
 - The requests in `shell.md` and `features.md` for the core were already done: dark page colors, captions in tables, `wrapBookmark` and `m:scr`.
@@ -75,7 +110,6 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 
 ## Known gaps
 
-- Locks of controls around table rows or cells are not in the model: `collect` in `crates/docx/src/read.rs` looks through them. For the docx agent.
 - Group controls (`w:group`) and document protection are not enforced. Choosing a date or a list item has no interface.
 - Selecting a whole control and more, and deleting it, removes the control, as in Word.
 - Not tracked: paragraph mark formatting, column and merge operations, edits across a shape border.
@@ -92,4 +126,4 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 
 ## Contract changes, all additive
 
-`NumberingLevel.restartAfter` and `legal`; types `ChangeInfo`, `ParagraphChange`, `RowChange`; `sdtBlock.instr`; `formatChange.before`; paragraph `numbering` null means inherited and `{numId:"0"}` removes it. None were added in this session.
+`NumberingLevel.restartAfter` and `legal`; types `ChangeInfo`, `ParagraphChange`, `RowChange`; `sdtBlock.instr`; `formatChange.before`; paragraph `numbering` null means inherited and `{numId:"0"}` removes it. New: `controls` on rows and cells (request 1), and `target: "table"` in `TrackedChange`.

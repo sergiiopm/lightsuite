@@ -9,6 +9,7 @@ import type { Border, CellMargins, TableBorders, TableRegion } from "@/model/doc
 import { partsAfter } from "../parts";
 import type { TableAttrs, TableCellAttrs, TableRowAttrs } from "../schema/shapes";
 import { DELETED_ROWS, type DeletedRows } from "../track/rewrite";
+import { settleProperties } from "../track/properties";
 import { BREAKS_LOCK, lockOfCell, sharedControls, unlessLocked } from "./locks";
 import { cursorNear, currentParagraph, ensureStyle, setAttrs } from "./util";
 import { twipsToPx } from "../units";
@@ -70,12 +71,12 @@ const inTable = (command: (state: EditorState, tr: Transaction, rect: TableRect)
   return true;
 });
 
-/** A new cell looks like the one it is copied from. */
+/** A new cell looks like the one it is copied from, without its pending changes. */
 function emptyCopy(cell: PmNode, attrs: Partial<TableCellAttrs> = {}): PmNode {
   const first = cell.firstChild;
   const source = first?.type.name === "paragraph" ? first.attrs : {};
   const paragraph = cell.type.schema.nodes.paragraph.create({ ...source, sectionId: null, change: null });
-  return cell.type.create({ ...cell.attrs, lock: null, controls: null, ...attrs }, paragraph);
+  return cell.type.create({ ...settleProperties(cell, true), lock: null, controls: null, ...attrs }, paragraph);
 }
 
 const setGrid = (tr: Transaction, rect: TableRect, grid: number[]) =>
@@ -125,7 +126,7 @@ export function addRow(side: "before" | "after"): Command {
     }
     if (!cells.length) return false;
     const source = table.child(model);
-    const attrs = source.attrs as TableRowAttrs;
+    const attrs = settleProperties(source, true) as TableRowAttrs;
     const { breaks, ...around } = sharedControls(table.maybeChild(row - 1), table.maybeChild(row));
     if (breaks) tr.setMeta(BREAKS_LOCK, true);
     tr.insert(tr.mapping.map(rowPos), source.type.create({ ...attrs, ...around, header: row === 0 ? attrs.header : null, change: null }, cells));
@@ -246,6 +247,7 @@ export const splitCell: Command = unlessLocked((state, dispatch) => {
     const origin = rect.table.nodeAt(rect.map.map[rect.top * rect.map.width + rect.left])!.firstChild;
     const table = tr.doc.nodeAt(rect.tableStart - 1)!;
     const cells = TableMap.get(table).cellsInRect(rect).slice(1);
+    for (const pos of cells) setAttrs(tr, rect.tableStart + pos, settleProperties(table.nodeAt(pos)!, true));
     for (const pos of origin?.type.name === "paragraph" ? cells : []) {
       const paragraph = table.nodeAt(pos)!.firstChild!;
       if (table.nodeAt(pos)!.childCount === 1 && paragraph.content.size === 0) {
