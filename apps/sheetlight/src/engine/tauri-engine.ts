@@ -7,6 +7,7 @@ import {
   type BlockRequest,
   type CellBlock,
   type CellDetails,
+  type CellRule,
   type CellStyle,
   type ChartSpec,
   type ClipboardData,
@@ -23,6 +24,8 @@ import {
   type PictureSpec,
   type RangeValues,
   type Recovery,
+  type Region,
+  type RuleBreach,
   type SaveOptions,
   type SaveResult,
   type SelectionStats,
@@ -135,6 +138,14 @@ export class TauriEngine implements WorkbookEngine {
     return call("engine_get_filter_values", { doc, sheet, row, col, limit });
   }
 
+  cellRule(doc: DocumentId, sheet: SheetId, cell: CellAddress): Promise<CellRule | null> {
+    return call("engine_cell_rule", { doc, sheet, cell });
+  }
+
+  checkRule(doc: DocumentId, sheet: SheetId, cell: CellAddress, input: string): Promise<RuleBreach | null> {
+    return call("engine_check_rule", { doc, sheet, cell, input });
+  }
+
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]> {
     return call("engine_get_charts", { doc, sheet });
   }
@@ -165,6 +176,10 @@ export class TauriEngine implements WorkbookEngine {
 
   clipboardSpreadsheet(): Promise<string | null> {
     return call("engine_clipboard_spreadsheet");
+  }
+
+  setRegion(region: Region): Promise<void> {
+    return call("engine_set_region", { region });
   }
 
   listFunctions(): Promise<FunctionName[]> {

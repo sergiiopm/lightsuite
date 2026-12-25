@@ -1,4 +1,4 @@
-import { BLOCK_SIZE, type CellBlock } from "@/engine/contract";
+import { BLOCK_SIZE, type CellBlock, type CellMark } from "@/engine/contract";
 import type { SheetId } from "@/engine/types";
 
 /**
@@ -25,12 +25,14 @@ import type { SheetId } from "@/engine/types";
  *                      known version is current; nothing follows),
  *                      2 = empty block (all cells empty, default style; nothing follows)
  *   textBytes    u32   length of the UTF-8 text section
- *   reserved     u32 = 0
+ *   markBytes    u32   length of the marks section, 0 without marks
  *   textOffsets  u32 * (BLOCK_SIZE + 1)   UTF-16 code-unit offsets into the decoded text
  *   styleIds     u32 * BLOCK_SIZE
  *   kinds        u8  * BLOCK_SIZE
  *   flags        u8  * BLOCK_SIZE
  *   text         u8  * textBytes (UTF-8), then zero padding to a multiple of 4
+ *   marks        u8  * markBytes (UTF-8 JSON: `[[index, { bar?, icon? }], …]`, a `CellMark` for
+ *                      each cell with a data bar or an icon), then the same padding
  */
 
 export const BLOCKS_MAGIC = 0x31424c53;
@@ -79,6 +81,7 @@ export function decodeBlocks(buffer: ArrayBuffer): DecodedBlocks {
     const version = view.getUint32(pos + 8, true);
     const state = view.getUint32(pos + 12, true);
     const textBytes = view.getUint32(pos + 16, true);
+    const markBytes = view.getUint32(pos + 20, true);
     pos += BLOCK_HEADER_BYTES;
 
     if (state === BLOCK_STATE_UNCHANGED) {
@@ -108,8 +111,13 @@ export function decodeBlocks(buffer: ArrayBuffer): DecodedBlocks {
     pos += BLOCK_SIZE;
     const text = textBytes === 0 ? "" : decoder.decode(new Uint8Array(buffer, pos, textBytes));
     pos += align4(textBytes);
+    let marks: ReadonlyMap<number, CellMark> | undefined;
+    if (markBytes > 0) {
+      marks = new Map(JSON.parse(decoder.decode(new Uint8Array(buffer, pos, markBytes))) as [number, CellMark][]);
+      pos += align4(markBytes);
+    }
 
-    blocks.push({ sheet, br, bc, version, text, textOffsets, styleIds, kinds, flags });
+    blocks.push({ sheet, br, bc, version, text, textOffsets, styleIds, kinds, flags, ...(marks && { marks }) });
   }
 
   return { sheet, blocks, unchanged };
@@ -122,16 +130,21 @@ export type EncodableBlock =
 /** Reference encoder (used by `MemoryEngine` and tests; Rust has its own). */
 export function encodeBlocks(sheet: SheetId, blocks: ReadonlyArray<EncodableBlock>): ArrayBuffer {
   const texts: Uint8Array[] = [];
+  const marks: Uint8Array[] = [];
   let size = HEADER_BYTES;
   for (const block of blocks) {
     size += BLOCK_HEADER_BYTES;
     if (block.state === BLOCK_STATE_UNCHANGED || block.state === BLOCK_STATE_EMPTY) {
       texts.push(EMPTY_BYTES.subarray(0, 0));
+      marks.push(EMPTY_BYTES.subarray(0, 0));
       continue;
     }
+    const found = (block as CellBlock).marks;
+    const own = found?.size ? encoder.encode(JSON.stringify([...found])) : EMPTY_BYTES.subarray(0, 0);
+    marks.push(own);
     const bytes = encoder.encode((block as CellBlock).text);
     texts.push(bytes);
-    size += OFFSETS_BYTES + STYLES_BYTES + BLOCK_SIZE * 2 + align4(bytes.length);
+    size += OFFSETS_BYTES + STYLES_BYTES + BLOCK_SIZE * 2 + align4(bytes.length) + align4(own.length);
   }
 
   const buffer = new ArrayBuffer(size);
@@ -150,6 +163,7 @@ export function encodeBlocks(sheet: SheetId, blocks: ReadonlyArray<EncodableBloc
     view.setUint32(pos + 8, block.version >>> 0, true);
     view.setUint32(pos + 12, state, true);
     view.setUint32(pos + 16, text.length, true);
+    view.setUint32(pos + 20, marks[index].length, true);
     pos += BLOCK_HEADER_BYTES;
     if (state !== BLOCK_STATE_FULL) return;
 
@@ -164,6 +178,8 @@ export function encodeBlocks(sheet: SheetId, blocks: ReadonlyArray<EncodableBloc
     pos += BLOCK_SIZE;
     bytes.set(text, pos);
     pos += align4(text.length);
+    bytes.set(marks[index], pos);
+    pos += align4(marks[index].length);
   });
 
   return buffer;

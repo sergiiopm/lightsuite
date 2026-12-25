@@ -41,7 +41,7 @@ impl WorkbookBackend {
         }
     }
 
-    fn plan(&self) -> Vec<SheetPlan> {
+    pub(super) fn plan(&self) -> Vec<SheetPlan> {
         self.model()
             .workbook
             .worksheets

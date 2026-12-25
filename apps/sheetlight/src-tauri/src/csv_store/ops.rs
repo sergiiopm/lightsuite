@@ -38,6 +38,20 @@ impl Step {
     pub fn is_empty(&self) -> bool {
         self.undo.is_empty()
     }
+
+    /// Its filters, in the texts of another region.
+    pub fn change_texts(&mut self, texts: &std::collections::HashMap<String, String>) {
+        for undo in &mut self.undo {
+            if let Undo::View(view) = undo {
+                view.change_texts(texts);
+            }
+        }
+        for op in &mut self.ops {
+            if let EngineOp::FilterColumn { criteria: Some(criteria), .. } = op {
+                criteria.values.iter_mut().for_each(|v| if let Some(new) = texts.get(v) { v.clone_from(new) });
+            }
+        }
+    }
 }
 
 fn plain_cells(cells: &[CellInput]) -> bool {

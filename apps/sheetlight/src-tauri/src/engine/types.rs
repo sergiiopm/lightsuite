@@ -330,6 +330,126 @@ pub struct FilterValue {
 }
 
 // ---------------------------------------------------------------------------
+// Data bars and icons
+// ---------------------------------------------------------------------------
+
+/// What a conditional format draws in a cell besides its style.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CellMark {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar: Option<CellBar>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<CellIcon>,
+}
+
+/// A data bar. The places go from 0 (left edge of the cell) to 1 (right edge).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CellBar {
+    pub from: f64,
+    pub to: f64,
+    pub color: String,
+    pub gradient: bool,
+    pub border: Option<String>,
+    pub leftwards: bool,
+    pub axis: Option<f64>,
+    pub axis_color: String,
+    pub hide_value: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CellIcon {
+    /// `3Arrows`, `5Quarters`… as in the file.
+    pub set: String,
+    /// 0 is the one of the lowest values.
+    pub index: u32,
+    pub hide_value: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Data validation
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuleKind {
+    #[default]
+    Any,
+    Whole,
+    Decimal,
+    List,
+    Date,
+    Time,
+    TextLength,
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleEntry {
+    pub shown: String,
+    /// What to write in the cell.
+    pub input: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_fmt: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RulePrompt {
+    pub title: String,
+    pub text: String,
+}
+
+/// The data validation of a cell.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CellRule {
+    pub kind: RuleKind,
+    pub entries: Vec<RuleEntry>,
+    pub arrow: bool,
+    pub prompt: Option<RulePrompt>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuleLevel {
+    #[default]
+    Stop,
+    Warning,
+    Information,
+}
+
+/// An input that the data validation of its cell does not accept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleBreach {
+    pub level: RuleLevel,
+    pub title: Option<String>,
+    pub text: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Region
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DateOrder {
+    Dmy,
+    Mdy,
+    Ymd,
+}
+
+/// How numbers and dates are written where a format leaves it to the system.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Region {
+    pub decimal: String,
+    pub thousands: String,
+    pub date_order: DateOrder,
+    pub date_separator: String,
+}
+
+// ---------------------------------------------------------------------------
 // Charts
 // ---------------------------------------------------------------------------
 
@@ -839,6 +959,8 @@ pub struct ApplyResult {
     pub affected: u64,
     /// Functions of what was typed that may not give the result of Excel.
     pub doubtful: Vec<String>,
+    /// Copied formulas that were pasted as their result.
+    pub as_values: u32,
     /// What the copy of a sheet does not have.
     pub lost: Vec<FidelityFeature>,
     pub elapsed_ms: f64,

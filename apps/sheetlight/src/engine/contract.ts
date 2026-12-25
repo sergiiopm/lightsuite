@@ -74,6 +74,50 @@ export interface CellBlock extends BlockKey {
   readonly kinds: Uint8Array;
   readonly styleIds: Uint32Array;
   readonly flags: Uint8Array;
+  /** Data bars and icons, by the index of their cell. Absent when the block has none. */
+  readonly marks?: ReadonlyMap<number, CellMark>;
+}
+
+/** What a conditional format draws in a cell besides its style. */
+export interface CellMark {
+  readonly bar?: CellBar;
+  readonly icon?: CellIcon;
+}
+
+/** A data bar. The places go from 0 (left edge of the cell) to 1 (right edge). */
+export interface CellBar {
+  /** Where the bar is, `from <= to`. Equal when there is no bar to draw, only its axis. */
+  readonly from: number;
+  readonly to: number;
+  /** `#rrggbb` */
+  readonly color: string;
+  /** Fades from `color` to white, away from the side it grows from. */
+  readonly gradient: boolean;
+  /** `#rrggbb`; null without a border. */
+  readonly border: string | null;
+  /** It grows to the left: a negative value, or a bar from right to left. */
+  readonly leftwards: boolean;
+  /** Where the axis is; null when there is none to draw. */
+  readonly axis: number | null;
+  /** `#rrggbb` */
+  readonly axisColor: string;
+  /** The cell shows the bar and not its number. */
+  readonly hideValue: boolean;
+}
+
+/** Names of the file format, with the number of icons first. */
+export type IconSetName =
+  | "3Arrows" | "3ArrowsGray" | "3Flags" | "3TrafficLights1" | "3TrafficLights2" | "3Signs" | "3Symbols" | "3Symbols2"
+  | "3Stars" | "3Triangles"
+  | "4Arrows" | "4ArrowsGray" | "4RedToBlack" | "4Rating" | "4TrafficLights"
+  | "5Arrows" | "5ArrowsGray" | "5Rating" | "5Quarters" | "5Boxes";
+
+export interface CellIcon {
+  readonly set: IconSetName;
+  /** 0 is the one of the lowest values, as in the file format. */
+  readonly index: number;
+  /** The cell shows the icon and not its number. */
+  readonly hideValue: boolean;
 }
 
 export interface BlockRequest {
@@ -275,6 +319,67 @@ export interface FilterValue {
 }
 
 // ---------------------------------------------------------------------------
+// Data validation
+// ---------------------------------------------------------------------------
+
+/** `any` accepts everything: it is there for its prompt. */
+export type RuleKind = "any" | "whole" | "decimal" | "list" | "date" | "time" | "textLength" | "custom";
+
+export interface RuleEntry {
+  /** What the list shows. */
+  readonly shown: string;
+  /** What to write in the cell, for `CellInput.input`. */
+  readonly input: string;
+  /** For `CellInput.numFmt`, when the entry is a date, a percentage… */
+  readonly numFmt?: string;
+}
+
+/** The data validation of a cell. */
+export interface CellRule {
+  readonly kind: RuleKind;
+  /** Those of a `list`, without the blank ones; empty for the other kinds. */
+  readonly entries: ReadonlyArray<RuleEntry>;
+  /** Whether the button that opens the list is shown. */
+  readonly arrow: boolean;
+  /** What is shown beside the cell when it is selected. The title may be empty. */
+  readonly prompt: { readonly title: string; readonly text: string } | null;
+}
+
+/** `stop` has to be corrected; with the other two, the user may keep what they typed. */
+export type RuleLevel = "stop" | "warning" | "information";
+
+/** An input that the data validation of its cell does not accept. */
+export interface RuleBreach {
+  readonly level: RuleLevel;
+  /** Null when the rule has none of its own: the interface puts the usual one. */
+  readonly title: string | null;
+  readonly text: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Region
+// ---------------------------------------------------------------------------
+
+/** How numbers and dates are written where a format leaves it to the system. */
+export interface Region {
+  readonly decimal: string;
+  readonly thousands: string;
+  readonly dateOrder: "dmy" | "mdy" | "ymd";
+  readonly dateSeparator: string;
+}
+
+/** The one of the engine until `setRegion` is called. */
+export const DEFAULT_REGION: Region = { decimal: ",", thousands: ".", dateOrder: "dmy", dateSeparator: "/" };
+
+/**
+ * Built-in formats 14 and 22: the short date of the region, alone and with the hour. The file only
+ * has their number, and each computer shows them its own way. They are what Excel gives to a date
+ * that is typed and to `=TODAY()`.
+ */
+export const SHORT_DATE = "mm-dd-yy";
+export const SHORT_DATE_TIME = "m/d/yy h:mm";
+
+// ---------------------------------------------------------------------------
 // Charts
 // ---------------------------------------------------------------------------
 
@@ -455,6 +560,11 @@ export interface CellInput {
   readonly input: string;
   /** Number format to apply together with the value (e.g. a typed date or %). */
   readonly numFmt?: string;
+  /**
+   * What the user wrote, for the cells with the format of texts: the zeros of `08001` are not in
+   * its number.
+   */
+  readonly typed?: string;
 }
 
 /** Partial style change. `null` resets a field to the default. */
@@ -584,6 +694,8 @@ export interface ApplyResult {
   readonly affected: number;
   /** Functions of what was typed that may not give the result of Excel. */
   readonly doubtful?: ReadonlyArray<string>;
+  /** Copied formulas that a paste of everything, or of formulas, left as their result. */
+  readonly asValues?: number;
   /** What the copy of a sheet does not have. */
   readonly lost?: ReadonlyArray<FidelityFeature>;
   /** Engine time spent, for diagnostics. */
@@ -701,6 +813,14 @@ export interface WorkbookEngine {
   find(doc: DocumentId, query: FindQuery): Promise<FindMatch[]>;
   /** `row` is that of the header of the filter. */
   getFilterValues(doc: DocumentId, sheet: SheetId, row: number, col: number, limit: number): Promise<FilterValue[]>;
+  /** The data validation of a cell; null without one. */
+  cellRule(doc: DocumentId, sheet: SheetId, cell: CellAddress): Promise<CellRule | null>;
+  /**
+   * What is wrong with an input for the data validation of its cell, or null when it is accepted.
+   * `input` is the one of `setCells`. As in Excel, only what is typed is to be checked, and not what
+   * is pasted or filled.
+   */
+  checkRule(doc: DocumentId, sheet: SheetId, cell: CellAddress, input: string): Promise<RuleBreach | null>;
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]>;
   /** From the one at the back to the one in front. */
   getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]>;
@@ -714,6 +834,10 @@ export interface WorkbookEngine {
   copy(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ClipboardData>;
   /** What Excel put in the clipboard with its values as they are, which the web view does not give. */
   clipboardSpreadsheet?(): Promise<string | null>;
+
+  // settings
+  /** For every document, open or not yet. Those that are open send `sheetData` events. */
+  setRegion(region: Region): Promise<void>;
 
   // formulas
   listFunctions(): Promise<FunctionName[]>;

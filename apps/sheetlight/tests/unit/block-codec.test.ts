@@ -59,6 +59,20 @@ describe("block codec", () => {
     expect(Buffer.from(bytes).equals(readFileSync(GOLDEN))).toBe(true);
   });
 
+  it("carries data bars and icons", () => {
+    const cells = new Array(BLOCK_SIZE).fill(null);
+    const bar = { from: 0.25, to: 0.5, color: "#638ec6", gradient: true, border: null, leftwards: false, axis: 0.25, axisColor: "#000000", hideValue: false };
+    const marks = new Map([
+      [3, { bar }],
+      [20, { icon: { set: "3Arrows" as const, index: 2, hideValue: true } }],
+    ]);
+    const block = { ...buildBlock(1, 0, 0, 5, cells), marks };
+    const [first, second] = decodeBlocks(encodeBlocks(1, [block, buildBlock(1, 1, 0, 6, cells)])).blocks;
+    expect(first.marks).toEqual(marks);
+    expect(second).toMatchObject({ br: 1, version: 6 });
+    expect(second.marks).toBeUndefined();
+  });
+
   it("rejects payloads without the magic number", () => {
     expect(() => decodeBlocks(new ArrayBuffer(16))).toThrow();
   });

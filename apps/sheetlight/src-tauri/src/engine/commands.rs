@@ -171,6 +171,32 @@ pub async fn engine_get_filter_values(
 }
 
 #[tauri::command]
+pub async fn engine_cell_rule(
+    engine: State<'_, Engine>,
+    doc: DocumentId,
+    sheet: SheetId,
+    cell: CellAddress,
+) -> EngineResult<Option<CellRule>> {
+    engine.call(move |s| s.cell_rule(doc, sheet, cell)).await
+}
+
+#[tauri::command]
+pub async fn engine_check_rule(
+    engine: State<'_, Engine>,
+    doc: DocumentId,
+    sheet: SheetId,
+    cell: CellAddress,
+    input: String,
+) -> EngineResult<Option<RuleBreach>> {
+    engine.call(move |s| s.check_rule(doc, sheet, cell, &input)).await
+}
+
+#[tauri::command]
+pub async fn engine_set_region(engine: State<'_, Engine>, region: Region) -> EngineResult<()> {
+    engine.call(move |s| s.set_region(&region)).await
+}
+
+#[tauri::command]
 pub async fn engine_get_charts(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<ChartSpec>> {
     engine.call(move |s| s.charts(doc, sheet)).await
 }

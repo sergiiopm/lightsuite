@@ -8,7 +8,7 @@ use super::display::RawValue;
 use super::history::Batch;
 use super::ops::{invalid, runs};
 use super::queries::{hidden_rows, used_bounds};
-use super::{ic_col, ic_row, AutoFilter, WorkbookBackend};
+use super::{ic_col, ic_row, number_format, AutoFilter, WorkbookBackend};
 use crate::engine::types::*;
 use crate::engine::visible::Filtered;
 
@@ -222,6 +222,39 @@ impl WorkbookBackend {
             }
         }
         Ok(())
+    }
+
+    /// The filters say their values as they are shown: here in the texts of another region, also for
+    /// the states that can come back.
+    pub(crate) fn change_filter_texts(&mut self, new: number_format::Regional) {
+        let mut texts: HashMap<String, String> = HashMap::new();
+        for ws in &self.model().workbook.worksheets {
+            for filter in self.extra(ws.sheet_id).into_iter().flat_map(|e| e.filters()) {
+                for (row, col) in filter.criteria.keys().flat_map(|c| (filter.range.r0 + 1..=filter.range.r1).map(move |r| (r, *c))) {
+                    let Some(cell) = ws.sheet_data.cell(ic_row(row), ic_col(col)) else { continue };
+                    let RawValue::Number(n) = super::display::raw_value(&cell, &[]) else { continue };
+                    let code = self.xf_info(cell.get_style()).num_fmt;
+                    let old = super::display::format_number(n, &code).0;
+                    let now = number_format::Format::parse(&code, new).number(n, new).0;
+                    if old != now {
+                        texts.insert(old, now);
+                    }
+                }
+            }
+        }
+        if texts.is_empty() {
+            return;
+        }
+        let change = |meta: &mut super::Meta| {
+            let filters = meta.sheets.values_mut().flat_map(|e| e.filter.iter_mut().chain(&mut e.table_filters));
+            for value in filters.flat_map(|f| f.criteria.values_mut().flatten()) {
+                if let Some(new) = texts.get(value) {
+                    value.clone_from(new);
+                }
+            }
+        };
+        change(&mut self.meta);
+        self.history.metas().for_each(change);
     }
 
     /// Whether a data row passes every criterion (except `skip_col`).

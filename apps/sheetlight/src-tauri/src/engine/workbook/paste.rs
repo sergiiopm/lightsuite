@@ -261,7 +261,10 @@ impl WorkbookBackend {
                     }
                     let text = match (cell.input.starts_with('='), source_index) {
                         (true, Some(_)) => super::formulas::transposed(&cell.input, (src_rect.0 + i as i32, src_rect.1 + j as i32), pos),
-                        (true, None) => cell.value_input.clone(),
+                        (true, None) => {
+                            b.as_values += 1;
+                            cell.value_input.clone()
+                        }
                         _ => cell.input.clone(),
                     };
                     block.insert(pos, CellData { text, style: cell.style.clone(), link: cell.link.clone(), is_spill: cell.is_spill });
@@ -324,7 +327,11 @@ impl WorkbookBackend {
                             };
                             let (key, text) = match source_index {
                                 Some(_) => ((src_rect.0 + i as i32, src_rect.1 + j as i32), cell.input.clone()),
-                                None => (dst, if cell.input.starts_with('=') { cell.value_input.clone() } else { cell.input.clone() }),
+                                None if cell.input.starts_with('=') => {
+                                    b.as_values += 1;
+                                    (dst, cell.value_input.clone())
+                                }
+                                None => (dst, cell.input.clone()),
                             };
                             cells.insert(key, CellData { text, style, link: cell.link.clone(), is_spill: cell.is_spill });
                         }

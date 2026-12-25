@@ -2,11 +2,12 @@
 //! (sizes, hidden rows/cols, frozen panes, autofilter). Shared between the
 //! backend (actor thread) and the background loader behind an `RwLock`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::column::{Column, Strings};
 use super::value::{self, Val};
 use crate::engine::types::{CellRange, MAX_COLS, MAX_ROWS};
+use crate::engine::workbook::number_format;
 
 
 /// Growable bit set for row flags (hidden rows, filtered rows).
@@ -158,6 +159,16 @@ pub struct View {
     pub width: u32,
 }
 
+impl View {
+    pub fn change_texts(&mut self, texts: &HashMap<String, String>) {
+        for value in self.filters.values_mut().flatten() {
+            if let Some(new) = texts.get(value) {
+                value.clone_from(new);
+            }
+        }
+    }
+}
+
 impl Default for View {
     fn default() -> Self {
         Self {
@@ -290,7 +301,7 @@ impl Data {
     pub fn write_display(&self, val: Val, out: &mut String) {
         match val {
             Val::Empty => {}
-            Val::Num(v, fmt, _) => value::write_number_display(v, fmt, out),
+            Val::Num(v, fmt, _) => value::write_number_display(v, fmt, number_format::region(), out),
             Val::Bool(b, _) => out.push_str(if b { value::TRUE_DISPLAY } else { value::FALSE_DISPLAY }),
             Val::Text(id) => out.push_str(self.strings.get(id)),
         }
@@ -389,6 +400,24 @@ impl Data {
             }
         }
         self.view.filter_hidden = hidden;
+    }
+
+    /// What the values of the filtered columns show now, and what they will show in another region.
+    pub fn other_texts(&self, new: number_format::Regional) -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        let Some(range) = self.view.auto_filter else { return out };
+        for col in self.view.filters.keys() {
+            for row in range.r0 + 1..=range.r1.min(self.row_bound().saturating_sub(1)) {
+                let Val::Num(v, fmt, _) = self.get(row, *col) else { continue };
+                let (mut old, mut now) = (String::new(), String::new());
+                value::write_number_display(v, fmt, number_format::region(), &mut old);
+                value::write_number_display(v, fmt, new, &mut now);
+                if old != now {
+                    out.insert(old, now);
+                }
+            }
+        }
+        out
     }
 
     /// Replaces the data of a column wholesale (undo of column deletes).

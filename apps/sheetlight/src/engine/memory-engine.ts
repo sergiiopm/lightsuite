@@ -9,6 +9,7 @@ import {
   type BlockRequest,
   type CellBlock,
   type CellDetails,
+  type CellRule,
   type CellStyle,
   type CellValue,
   type ChartSpec,
@@ -24,6 +25,7 @@ import {
   type FunctionName,
   type RangeValues,
   type Recovery,
+  type RuleBreach,
   type SaveOptions,
   type SaveResult,
   type SelectionStats,
@@ -386,6 +388,16 @@ export class MemoryEngine implements WorkbookEngine {
   async getFilterValues(): Promise<FilterValue[]> {
     return [];
   }
+
+  async cellRule(): Promise<CellRule | null> {
+    return null;
+  }
+
+  async checkRule(): Promise<RuleBreach | null> {
+    return null;
+  }
+
+  async setRegion(): Promise<void> {}
 
   async getPictures(): Promise<PictureSpec[]> {
     return [];
