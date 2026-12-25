@@ -19,7 +19,7 @@ None pending. Controls around rows and cells, levels added to a list and `w:tblG
 
 ## QA findings, state
 
-Tested in Word: 3, 6, 7, 8, 9, 10, 12 and 13 are fixed, and so are the ends of moves. 17 depended on the list levels of 9eb1b5b, not checked again.
+Tested in Word: 3, 6, 7, 8, 9, 10, 12 and 13 are fixed, and so are the ends of moves. 17 was fixed by the list levels of 9eb1b5b. Word shows "a." in 09 and "a)" in 11, and `list-level` only reports the levels added on purpose.
 
 - **Tracked changes.** Rejecting everything gives back the original and accepting leaves nothing pending, in thousands of random
   sequences with rows, merged cells, styles and section breaks (150 in the test). `track/properties.ts` settles `tblPrChange`, `trPrChange`
