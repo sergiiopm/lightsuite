@@ -37,6 +37,8 @@ export interface OpenedDeck {
   recovered: boolean;
   /** Written here, so it has a script. */
   scripted: boolean;
+  /** Of what is written in it, for its spelling. */
+  language: string;
   /** Pixels at 96 per inch. */
   size: [number, number];
   deck: Changed;
@@ -159,6 +161,10 @@ export const backend = {
     void call<boolean>("window_is_maximized").then(listener);
     return stop;
   },
+  /** Null when it is in the dictionary of Windows. */
+  checkWord: (word: string, language: string) => call<{ suggestions: string[] } | null>("check_word", { word, language }),
+  /** To the one of the user, which other programs share. */
+  addToDictionary: (word: string, language: string) => call<void>("add_to_dictionary", { word, language }),
   openLink: (url: string) => call<void>("open_link", { url }),
   setMaximizeButton: (area: { x: number; y: number; width: number; height: number } | null) => call<void>("window_maximize_button", { area }),
   onMaximizeButton: (listener: (state: string) => void) => on("maximize-button", listener),

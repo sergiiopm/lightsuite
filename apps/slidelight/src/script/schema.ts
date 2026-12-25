@@ -22,7 +22,7 @@ export const schema = new Schema({
       parseDOM: [{ tag: "figure.pic", getAttrs: (dom) => ({ of: Number(dom.dataset.of ?? 0) }) }],
     },
     /** Its paragraphs are lines of the same text. */
-    note: { content: "text*", marks: "", code: true, whitespace: "pre", toDOM: () => ["div", { class: "no", spellcheck: "true" }, 0], parseDOM: [{ tag: "div.no", preserveWhitespace: "full" }] },
+    note: { content: "text*", marks: "", code: true, whitespace: "pre", toDOM: () => ["div", { class: "no" }, 0], parseDOM: [{ tag: "div.no", preserveWhitespace: "full" }] },
     text: { group: "inline" },
     br: { inline: true, group: "inline", selectable: false, linebreakReplacement: true, toDOM: () => ["br"], parseDOM: [{ tag: "br" }], leafText: () => "\n" },
   },

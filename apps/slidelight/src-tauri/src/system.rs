@@ -33,22 +33,28 @@ pub fn open_link(url: &str) -> Result<()> {
     if !is_safe_link(url) {
         return Err(Error::new(Code::BlockedLink, url));
     }
-    if crate::trouble::keeps_link(url) {
+    if crate::trouble::keeps("opened", url) {
         return Ok(());
     }
-    // The shell asks for it.
+    with_com(|| {
+        let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        // By contract, values up to 32 are errors.
+        if result.0 as usize > 32 {
+            Ok(())
+        } else {
+            Err(Error::unknown(windows::core::Error::from_win32()))
+        }
+    })
+}
+
+/// The shell and the spelling checker ask for it in the thread that calls them.
+pub fn with_com<T>(run: impl FnOnce() -> T) -> T {
     let ready = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
-    let failure = windows::core::Error::from_win32();
+    let result = run();
     if ready {
         unsafe { CoUninitialize() };
     }
-    // By contract, values up to 32 are errors.
-    if result.0 as usize > 32 {
-        Ok(())
-    } else {
-        Err(Error::unknown(failure))
-    }
+    result
 }
 
 /// Without WebView2 there is no page to explain anything, so Windows does. Then ends.

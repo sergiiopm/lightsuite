@@ -16,6 +16,7 @@ import { Palette } from "~/shell/Palette";
 import { StatusBar } from "~/shell/StatusBar";
 import { TitleBar } from "~/shell/TitleBar";
 import { Stage, Thumbs } from "~/stage/Stage";
+import { ContextMenu } from "~/words/ContextMenu";
 
 /** The script keeps its editor while its tab is away. Here it only gets a place. */
 function Script({ deck }: { deck: Deck }) {
@@ -58,6 +59,7 @@ export default function App() {
       <QuestionDialog />
       <Looks />
       <LinkPanel />
+      <ContextMenu />
       <Print />
       <Present />
     </>

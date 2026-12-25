@@ -277,7 +277,7 @@ export class ScriptEditor {
     const state = EditorState.create({ doc: schema.node("doc", null, slides.map(slideNode)), plugins: [numbers(host), looksPlugin(host, () => this.away)] });
     this.view = new EditorView(this.element, {
       state: state.apply(state.tr.setSelection(TextSelection.create(state.doc, 2))),
-      attributes: { class: "text", role: "textbox", "aria-multiline": "true", "aria-label": t("script.label"), spellcheck: "true" },
+      attributes: { class: "text", role: "textbox", "aria-multiline": "true", "aria-label": t("script.label") },
       nodeViews: { picture: (node) => new PictureView(node, host) },
       markViews: {
         link: (mark) => {

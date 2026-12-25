@@ -50,6 +50,7 @@ export class Deck {
   readonly size: [number, number];
   readonly scripted: boolean;
   readonly kind: string;
+  readonly language: string;
   view: DeckView;
   order: number[] = [];
   sections: readonly Section[] = [];
@@ -99,6 +100,7 @@ export class Deck {
     this.size = file.size;
     this.scripted = file.scripted;
     this.kind = file.kind;
+    this.language = file.language;
     this.view = { key, title, path: file.path, access: file.access, dirty: file.deck.dirty, saving: false };
     this.unsaved = file.deck.dirty;
     this.first = file.deck.revision;

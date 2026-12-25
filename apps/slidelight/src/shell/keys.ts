@@ -34,7 +34,7 @@ export function installKeys(): void {
     } else if (BROWSER.some((shortcut) => matchesShortcut(event, shortcut))) event.preventDefault();
   }, true);
   window.addEventListener("wheel", (event) => { if (event.ctrlKey) event.preventDefault(); }, { passive: false });
-  // The menu of the web view has nothing of the app. In a text it has the spelling, which is of use.
+  // The menu of the web view has nothing of the app. In a text it has the spelling, which is of use. The script has its own.
   window.addEventListener("contextmenu", (event) => {
     if (!(event.target as Element).closest("input, textarea, [contenteditable]") && !event.composedPath().some((node) => node instanceof HTMLElement && node.isContentEditable)) event.preventDefault();
   });

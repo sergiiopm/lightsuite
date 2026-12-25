@@ -85,7 +85,7 @@ export function writeIn(box: HTMLElement, root: ShadowRoot, on: { input(): void;
   const onBlur = () => on.leave();
   // Its own box for the text: the one around it centers with flex, which would eat the caret at the edges.
   box.contentEditable = "plaintext-only";
-  box.spellcheck = true;
+  box.spellcheck = document.body.spellcheck;
   box.style.outline = "none";
   box.style.cursor = "text";
   box.addEventListener("keydown", onKey);

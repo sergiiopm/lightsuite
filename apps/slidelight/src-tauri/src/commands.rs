@@ -15,6 +15,7 @@ use crate::documents::{Layouts, Opened, Recovery, Saved, Store};
 use crate::error::{Error, Result};
 use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
+use crate::spelling::{self, Misspelled};
 use crate::{snap, system, trouble, window};
 
 type Documents<'a> = State<'a, Arc<Store>>;
@@ -304,6 +305,16 @@ pub async fn show_in_folder(path: PathBuf) -> Result<()> {
 #[tauri::command]
 pub async fn open_link(url: String) -> Result<()> {
     work(move || system::open_link(&url)).await
+}
+
+#[tauri::command]
+pub async fn check_word(word: String, language: Option<String>) -> Result<Option<Misspelled>> {
+    work(move || Ok(spelling::check(&word, language.as_deref()))).await
+}
+
+#[tauri::command]
+pub async fn add_to_dictionary(word: String, language: Option<String>) -> Result<()> {
+    work(move || if trouble::keeps("learned", &word) { Ok(()) } else { spelling::add(&word, language.as_deref()) }).await
 }
 
 #[tauri::command]

@@ -11,6 +11,7 @@ import { acceptDrops, closeAll, keepSnapshots, openPaths, start, watchFiles } fr
 import { followTheme } from "~/app/prefs";
 import { installPictures } from "~/looks/pictures";
 import "~/find/commands";
+import "~/words/commands";
 import "~/looks/commands";
 import "~/present/commands";
 import "~/print/commands";
@@ -20,11 +21,13 @@ import { installKeys } from "~/shell/keys";
 import { installClipboard } from "~/stage/clipboard";
 import "~/stage/commands";
 import { prepare } from "~/stage/drawing";
+import { followSpelling } from "~/words/spelling";
 import "~/index.css";
 
 document.documentElement.lang = getLanguage();
 for (const key of ["title", "note"] as const) document.documentElement.style.setProperty(`--say-${key}`, JSON.stringify(t(`script.${key}`)));
 followTheme();
+followSpelling();
 void prepare();
 flushSync(() => createRoot(document.getElementById("root")!).render(<App />));
 installTooltips();

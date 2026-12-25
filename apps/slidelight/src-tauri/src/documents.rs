@@ -47,6 +47,8 @@ pub struct Opened {
     pub recovered: bool,
     /// Written here, so it has a script.
     pub scripted: bool,
+    /// Of new texts, for their spelling.
+    pub language: String,
     /// Slide size in pixels.
     pub size: (f64, f64),
     pub deck: Changed,
@@ -213,6 +215,7 @@ impl Store {
             path,
             recovered: snapshot.is_some(),
             scripted: session.scripted(),
+            language: session.deck().language(),
             size: (w as f64 / 9525.0, h as f64 / 9525.0),
             deck,
         };

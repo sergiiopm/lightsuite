@@ -1,9 +1,9 @@
 /** How the window was left. Personal, so it is not in the file. */
 import { createStore } from "@/app/store";
 
-export interface Prefs { theme: "system" | "light" | "dark"; script: boolean }
+export interface Prefs { theme: "system" | "light" | "dark"; script: boolean; spelling: boolean }
 const STORAGE = "slidelight.window";
-const defaults: Prefs = { theme: "system", script: true };
+const defaults: Prefs = { theme: "system", script: true, spelling: true };
 function read(): Prefs {
   try {
     return { ...defaults, ...(JSON.parse(localStorage.getItem(STORAGE) ?? "{}") as Partial<Prefs>) };
