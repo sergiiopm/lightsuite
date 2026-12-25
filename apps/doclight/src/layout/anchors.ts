@@ -53,6 +53,35 @@ export function objectArea(
   return { left, top, right: left + size.width, bottom: top + size.height };
 }
 
+/** A cell in page coordinates, by its edges and by the room of its text. */
+export interface CellArea { left: number; right: number; top: number; from: number; to: number }
+
+export function cellArea(cell: HTMLElement, page: { left: number; top: number }, scale = 1): CellArea {
+  const { left, right, top } = cell.getBoundingClientRect();
+  const css = getComputedStyle(cell);
+  const start = (left - page.left) / scale;
+  const end = (right - page.left) / scale;
+  return { left: start, right: end, top: (top - page.top) / scale, from: start + parseFloat(css.paddingLeft), to: end - parseFloat(css.paddingRight) };
+}
+
+/** The same in a cell, that is the page of its objects: measured in Word 365. What goes by the page or by its margins
+    starts at the top of the cell, also when it asks for the middle or the bottom. */
+export function objectInCell(
+  anchor: AnchorAttrs, size: { width: number; height: number }, cell: CellArea, paragraph: { left: number; top: number; line?: number },
+): Area {
+  const start: [number, number] = [cell.left, cell.from];
+  const end: [number, number] = [cell.to, cell.right];
+  const spans: Record<string, [number, number]> = {
+    page: [cell.left, cell.right], leftMargin: start, insideMargin: start, rightMargin: end, outsideMargin: end, character: [paragraph.left, cell.to],
+  };
+  const [x0, x1] = spans[anchor.hRel ?? "column"] ?? [cell.from, cell.to];
+  const left = anchor.hAlign ? aligned(anchor.hAlign, x0, x1, size.width, false) : x0 + (anchor.hOffset ?? 0) * PX_PER_EMU;
+  const follows = /^(?:paragraph|line)$/.test(anchor.vRel ?? "paragraph");
+  const from = !follows ? cell.top : anchor.vRel === "line" ? (paragraph.line ?? paragraph.top) : paragraph.top;
+  const top = from + (anchor.vAlign ? 0 : (anchor.vOffset ?? 0) * PX_PER_EMU);
+  return { left, top, right: left + size.width, bottom: top + size.height };
+}
+
 export interface Exclusion {
   /** Block the float goes before. */
   host: PlacedBox;

@@ -42,6 +42,9 @@ export const wrapSide = once((node): "both" | "left" | "right" | "largest" => {
   return (side as "left" | "right" | "largest" | undefined) ?? "both";
 });
 
+/** Of an object in a cell: whether it goes by the page. Only documents of Word 2010 and before do as it says. */
+export const leavesCell = once((node): boolean => /\s(?:layoutInCell="(?:0|false)"|o:allowincell="f(?:alse)?")/.test(sourceOf(node)));
+
 const cache = new WeakMap<PmNode, Floating | null>();
 
 export function floatingOf(node: PmNode): Floating | null {

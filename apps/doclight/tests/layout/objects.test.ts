@@ -124,6 +124,42 @@ const story = (paragraphs: NodeJson[], kind: "header" | "footer" = "header") => 
 const para = (content: NodeJson[], attrs = {}): NodeJson => ({ type: "paragraph", attrs, content });
 const image = (anchor: Record<string, unknown> | null): NodeJson => ({ type: "image", attrs: { mediaId: "x", width: 952500, height: 1905000, anchor } });
 
+describe("objects of a cell", () => {
+  it("take the cell for their page, as Word does", async () => {
+    const at = (h: string, v = "paragraph", where = "<wp:posOffset>95250</wp:posOffset>") => ({ type: "rawInline", attrs: { label: "chart", text: "", xml:
+      `<w:drawing><wp:anchor layoutInCell="0"><wp:positionH relativeFrom="${h}">${where}</wp:positionH><wp:positionV relativeFrom="${v}">${where.replace("right", "bottom")}</wp:positionV><wp:extent cx="95250" cy="95250"/><wp:wrapNone/></wp:anchor></w:drawing>` } });
+    const right = "<wp:align>right</wp:align>";
+    const objects = [at("page"), at("margin"), at("column"), at("leftMargin"), at("rightMargin"), at("page", "page"), at("page", "bottomMargin", right), at("margin", "margin", right)];
+    const found = await page().evaluate(async (objects) => {
+      const { content } = harness;
+      const cell = (...inside: unknown[]) => ({ type: "tableCell", content: inside });
+      const read = async (compatibilityMode: number) => {
+        const parts = content.plainParts();
+        parts.settings.compatibilityMode = compatibilityMode;
+        await harness.open(content.doc(content.p("above"), { type: "table", attrs: { grid: [3000, 3000] }, content: [{ type: "tableRow", content: [cell(content.p("a")), cell(content.p("b"), content.p(objects as never))] }] } as never, content.p("x")), parts);
+        harness.layout.flush();
+        const td = document.querySelectorAll<HTMLElement>(".dl-stage > .ProseMirror td")[1];
+        const [box, own] = [td.getBoundingClientRect(), td.querySelectorAll("p")[1].getBoundingClientRect()];
+        const css = getComputedStyle(td);
+        return {
+          width: box.width, from: parseFloat(css.paddingLeft), to: parseFloat(css.paddingRight), line: own.top - box.top,
+          at: [...td.querySelectorAll(".dl-raw-object")].map((el) => { const r = el.getBoundingClientRect(); return [r.left - box.left, r.top - box.top]; }),
+        };
+      };
+      return [await read(15), await read(14)];
+    }, objects);
+    const [{ width, from, to, line, at: places }, old] = found;
+    const wanted = [[10, line + 10], [from + 10, line + 10], [from + 10, line + 10], [10, line + 10], [width - to + 10, line + 10], [10, 10], [width - 10, 0], [width - to - 10, 0]];
+    expect(from).toBeGreaterThan(0);
+    for (const [index, [x, y]] of wanted.entries()) {
+      expect(Math.abs(places[index][0] - x), `x of ${index}`).toBeLessThan(1);
+      expect(Math.abs(places[index][1] - y), `y of ${index}`).toBeLessThan(1);
+    }
+    // Before Word 2013 an object can ask for the page.
+    expect(old.at[0][0]).toBeLessThan(-100);
+  });
+});
+
 describe("objects of headers and footers", () => {
   afterEach(() => page().evaluate(() => { harness.drawing = null; }));
   it("draws a watermark under the text without taking room", async () => {
@@ -136,6 +172,17 @@ describe("objects of headers and footers", () => {
     expect([found.object!.width, found.object!.height]).toEqual([400, 100]);
     expect(found.hidden).toBe(true);
     expect(found.printed).toBe(1);
+  });
+  it("in a cell go by the cell", async () => {
+    const xml = '<w:drawing><wp:anchor><wp:positionH relativeFrom="page"><wp:posOffset>95250</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>95250</wp:posOffset></wp:positionV><wp:extent cx="95250" cy="95250"/><wp:wrapNone/></wp:anchor></w:drawing>';
+    const cell = (content: NodeJson[]) => ({ type: "tableCell", content });
+    await story([{ type: "table", attrs: { grid: [3000, 3000] }, content: [{ type: "tableRow", content: [cell([para([])]), cell([para([{ type: "rawInline", attrs: { xml, label: "chart", text: "" } }])])] }] } as NodeJson, para([{ type: "text", text: "Head" }])]);
+    const found = await page().evaluate(() => {
+      const td = document.querySelectorAll(".dl-over .dl-story td")[1];
+      const [cell, object] = [td, td.querySelector(".dl-raw-object")!].map((el) => el.getBoundingClientRect());
+      return [object.left - cell.left, object.top - cell.top].map(Math.round);
+    });
+    expect(found).toEqual([10, 10]);
   });
   it("draws inline images, which make the header taller", async () => {
     const found = await story([para([image(null)])]);

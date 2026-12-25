@@ -1,6 +1,6 @@
 /** Objects and frames of headers and footers: out of the flow, placed on the page and with their room in the text. */
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { exclusionElement, exclusionFor, objectArea, type AnchorAttrs, type Area } from "./anchors";
+import { exclusionElement, cellArea, exclusionFor, objectArea, objectInCell, type AnchorAttrs, type Area } from "./anchors";
 import type { Box } from "./boxes";
 import { floatingOf } from "./floating";
 import { frameOf } from "./frames";
@@ -72,7 +72,9 @@ export function placeStoryObjects(root: HTMLElement, { kind, geometry }: StoryPl
       const rect = host.getBoundingClientRect();
       const paragraph = { left: rect.left - box.left + column.left, top: rect.top - box.top + top };
       const cell = host.closest("td");
-      const area = objectArea(mark.anchor, mark, page, cell ? { left: paragraph.left, width: rect.width } : column, paragraph);
+      const area = cell
+        ? objectInCell(mark.anchor, mark, cellArea(cell, { left: box.left - column.left, top: box.top - top }), paragraph)
+        : objectArea(mark.anchor, mark, page, column, paragraph);
       el.style.setProperty("--dl-ax", `${area.left - paragraph.left}px`);
       el.style.setProperty("--dl-ay", `${area.top - paragraph.top}px`);
       if (!cell) areas.push({ area, anchor: mark.anchor });
