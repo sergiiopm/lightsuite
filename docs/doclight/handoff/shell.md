@@ -23,4 +23,26 @@ Owns `apps/doclight/src/{App.tsx,main.tsx,index.css,app,ui,shell}`, `tests/app`,
   `ContextMenuRequested`, so the menu of the app can offer them.
 
 ## State
-Primitives done and tested (`tests/app/ui.test.ts`). In progress: documents, files and the shell itself.
+The first version is complete: window, tabs, contextual bar, outline, palette, menus, files, headers,
+footers and notes. The old interface, its converters and their dependencies are gone. `tailwindcss` and
+`@tailwindcss/vite` stay as development dependencies because `tests/features/session.ts` imports them.
+Without that import they can go.
+
+- The page keeps the room for the notes from the start (`src/app/page-room.ts`), so it does not move when
+  the first comment appears. Below that width it is centered and the notes open from a mark.
+- Tests: `tests/app` (Playwright and fixtures, no Tauri). Pictures `node tests/app/shots.ts <folder> [name]`,
+  typing `node tests/app/typing.ts`, size and start `node tests/app/start.ts` after a build.
+- Measured in headless Chromium: from the key to the frame p95 under 25 ms in 309 pages, blank page ready in
+  237 ms (median, without the start of the window), 1009 kB of code at start, 324 kB compressed.
+
+## Not checked
+Nothing here has run inside Tauri yet: window buttons, snap layouts, drag and drop, "Open with", printing, PDF,
+the clipboard permission and `appearance: base-select` in WebView2.
+
+## Gaps
+- Backend: `reload(id)` to read again a file that changed outside, spelling suggestions of `ContextMenuRequested`
+  (Ctrl and right click shows the menu of the system meanwhile).
+- `Shift+F3` finds the previous match, and wins over the change of case of the editor core.
+- Page number fields show the stored value inside the editor of the header.
+- The choice between copying with or without the colors of the document, in 0.2, is not in the new editor.
+- `README.md` of the app still describes the features and limits of 0.2.
