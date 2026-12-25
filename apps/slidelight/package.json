@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "tauri": "tauri",
-    "test": "vitest run --dir tests/unit",
+    "test": "vitest run",
     "test:app": "node tests/app/all.mjs"
   },
   "dependencies": {
