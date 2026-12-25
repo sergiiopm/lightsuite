@@ -202,6 +202,7 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
       for (let column = 0; column < columns.count && at; column += 1) {
         const result: FillResult = fill(boxes, at, {
           limit, room, wholeRows: columns.count > 1, force: atTop && column === 0, top: column === 0 ? top : "none",
+          width: columns.unequal ? columns.at[column].width : undefined,
         });
         results.push(result);
         at = result.next;
@@ -215,7 +216,7 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
 
     const region: Region = { section, top: y, bottom: y, columns };
     results.forEach((result, column) => {
-      const dx = column * (columns.width + columns.space);
+      const dx = columns.at[column].x;
       if (result.placed.length === 0) return;
       const first = result.placed[0];
       if (pending && !(natural && column === 0)) {

@@ -7,7 +7,7 @@ import { frameOf } from "./frames";
 import { isSectionMark } from "./measure";
 import type { Break, PageLayout } from "./paginate";
 
-export type SpecKind = "gap" | "static" | "inset" | "anchor" | "exclusion";
+export type SpecKind = "gap" | "static" | "inset" | "anchor" | "exclusion" | "wrap";
 export interface LayoutSpec {
   dl: SpecKind;
   key: string;
@@ -59,7 +59,8 @@ function lastInline(paragraph: PmNode, offset: number): { from: number; to: numb
   return found;
 }
 
-export function breakDecorations(brk: Break, into: Wanted[], until: number | null = null): void {
+/** `overhang` is what a float beside the last lines sticks out below them: the space starts there. */
+export function breakDecorations(brk: Break, into: Wanted[], until: number | null = null, overhang = 0): void {
   const { box, gap, shift } = brk;
   if (brk.at === "block") {
     // Positive margins collapse with the one above; negative ones add to it.
@@ -77,8 +78,8 @@ export function breakDecorations(brk: Break, into: Wanted[], until: number | nul
       if (last) {
         const from = base + last.from;
         const to = base + last.to;
-        const style = `--dl-gap:${pxText(gap)}`;
-        const key = `line|${style}`;
+        const style = `--dl-gap:${pxText(Math.max(0, gap - overhang))}`;
+        const key = `line|${style}|${pxText(gap)}`;
         into.push({
           from, to, key,
           make: () => Decoration.inline(from, to, { nodeName: "span", class: "dl-line-gap", style }, { dl: "gap", key, lineGap: gap } satisfies LayoutSpec),
@@ -182,6 +183,8 @@ export function columnDecoration(box: Box, dx: number, into: Wanted[]): void {
 }
 export const insetDecoration = (box: { pos: number; node: PmNode }, inset: number): Wanted =>
   node("inset", box, "dl-inset", `--dl-sr:${pxText(inset)}`);
+
+export const narrowDecoration = (box: Box, by: number): Wanted => node("gap", box, "dl-narrow", `--dl-sn:${pxText(by)}`);
 
 /** What to add and remove so that `set` has exactly `wanted` between two positions. */
 export function difference(

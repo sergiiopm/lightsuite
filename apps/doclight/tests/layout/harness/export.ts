@@ -74,15 +74,22 @@ export function exportLayout(view: EditorView, layout: LayoutEngine): ExportedLa
     result.breaks.push({ page, paragraph: 0, offset: 0 });
   }
   for (const { node, pos, i } of paragraphs(view.state.doc)) {
-    const lines: { offset: number; top: number; bottom: number }[] = [];
+    const lines: { offset: number; top: number; bottom: number; right?: number }[] = [];
+    const dom = view.nodeDOM(pos);
+    // Word counts the text at each side of an object as a line of its own.
+    const sides = dom instanceof Element && dom.querySelector(".dl-fill,.dl-lead") !== null;
     let offset = 0;
     let broken = false;
-    const add = (rect: DOMRect | undefined, count: number) => {
+    const add = (rect: DOMRect | undefined, count: number, space = false) => {
       if (rect && rect.height > 0) {
         const middle = (rect.top + rect.bottom) / 2;
         const line = lines.at(-1);
-        if (!line || broken || middle > line.bottom || middle < line.top) lines.push({ offset, top: rect.top, bottom: rect.bottom });
-        else if (rect.width > 0) line.bottom = Math.max(line.bottom, rect.bottom);
+        if (!line || broken || middle > line.bottom || middle < line.top || (sides && !space && line.right !== undefined && rect.left - line.right > 40)) {
+          lines.push({ offset, top: rect.top, bottom: rect.bottom, right: rect.right });
+        } else if (rect.width > 0 && !(sides && space)) {
+          line.bottom = Math.max(line.bottom, rect.bottom);
+          line.right = rect.right;
+        }
         broken = false;
       }
       offset += count;
@@ -105,7 +112,7 @@ export function exportLayout(view: EditorView, layout: LayoutEngine): ExportedLa
           range.setStart(current, start);
           range.setEnd(current, start + 1);
           const rects = range.getClientRects();
-          add(rects[rects.length - 1], 1);
+          add(rects[rects.length - 1], 1, child.text![read] === " ");
           start += 1;
         }
         text += child.text;

@@ -7,6 +7,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import type { ParagraphProps } from "@/model/document";
 import { floatingOf } from "./floating";
 import { flowBottom, flowTop, frameOf } from "./frames";
+import { readFlow, slotsAround, type TextFlow } from "./flow";
 import { moveBox, type AtomBox, type Box, type Cell, type ForcedBreak, type Line, type Row, type TableBox, type TextBox } from "./boxes";
 
 export interface LineGap {
@@ -28,6 +29,8 @@ export interface MeasureHost {
   hasGaps(from: number, to: number): boolean;
   /** Whether part of a paragraph is drawn in another column. */
   hasShift(from: number, to: number): boolean;
+  /** Where to draw a copy of a block, in a column of any width. */
+  copyHost(): HTMLElement;
   /** Down to what the browser can represent. */
   floor(value: number): number;
 }
@@ -44,7 +47,9 @@ interface BlockCss {
 
 const num = (value: string) => Number.parseFloat(value) || 0;
 export const NATURAL = "dl-natural";
-const LAYOUT_CLASS = /\bdl-(?:brk|inset|anchored-host)\b/g;
+const LAYOUT_CLASS = /\bdl-(?:brk|inset|narrow|anchored-host)\b/g;
+/** Wider than any column. */
+const COPY_WIDTH = 4000;
 const isBookmark = (node: PmNode) => node.type.name === "bookmarkStart" || node.type.name === "bookmarkEnd";
 
 /** Groups the rectangles of a paragraph, in text order, into lines. */
@@ -101,6 +106,7 @@ export class Measurer {
     this.css.clear();
     this.heights.clear();
     this.rowHeights.clear();
+    this.round += 1;
     this.leads.clear();
   }
 
@@ -117,7 +123,7 @@ export class Measurer {
   }
 
   private blockCss(el: HTMLElement, cacheable: boolean, hasGap: boolean): BlockCss {
-    const key = `${el.className.replace(LAYOUT_CLASS, "").trim()}|${(el.getAttribute("style") ?? "").replace(/--dl-(?:gap|sr|dx)[^;]*;?/g, "").trim()}`;
+    const key = `${el.className.replace(LAYOUT_CLASS, "").trim()}|${(el.getAttribute("style") ?? "").replace(/--dl-(?:gap|sr|sn|dx)[^;]*;?/g, "").trim()}`;
     const known = cacheable ? this.css.get(key) : undefined;
     if (known) return known;
     if (hasGap) this.enterNatural();
@@ -193,6 +199,7 @@ export class Measurer {
     });
     if (isText) {
       const box = this.textBox(base, node, el, css);
+      box.split = gaps.some((gap) => !gap.manual);
       if (isSectionMark(node) && previous?.box.kind === "text" && !previous.box.sectionEnd) {
         box.mark = true;
         box.fit = 0;
@@ -235,17 +242,100 @@ export class Measurer {
       if (known !== undefined && Math.abs(known - base.h) < 0.05) base.h = known;
       else this.heights.set(key, base.h);
     }
+    /** Of a line on screen. */
+    const unit = count > 0 ? (base.h - css.top - css.bottom) / count : css.line;
     const box: TextBox = {
-      ...base, kind: "text", uniform,
+      ...base, kind: "text", uniform, line: css.line, padTop: css.top,
       fit: uniform ? count * css.line + css.top + css.bottom : base.fit,
-      keepNext: Boolean(props.keepNext), keepLines: Boolean(props.keepLines), widow: props.widowControl !== false, head: 0,
+      keepNext: Boolean(props.keepNext), keepLines: Boolean(props.keepLines), split: false, widow: props.widowControl !== false, head: 0,
       breakBefore: Boolean(props.pageBreakBefore), sectionEnd: (node.attrs.sectionId as string | null) ?? null,
       forced, painted: css.painted,
       lines: () => this.detail(box, el, css).lines,
       forcedLine: (index) => this.detail(box, el, css).forcedLines[index],
       lineStart: (index) => this.lineStart(box, el, css, index),
+      reflow: (width, from) => this.reflow(box, el, css, unit, width, from),
     };
     return box;
+  }
+
+  /** Lines of a paragraph for a column of its section, without asking the browser to lay it out. */
+  private reflow(box: TextBox, el: HTMLElement, css: BlockCss, unit: number, width: number, from: number): void {
+    const flow = box.forced.length || box.frame || box.anchors.length || !box.uniform ? null : this.flowOf(box.node, box.pos, el);
+    const kept = box.plan?.lines.slice(0, from) ?? [];
+    const widths = box.plan?.widths.slice(0, from) ?? [];
+    const lines = flow?.lines(() => slotsAround(width - flow.insets, [], 0), kept) ?? null;
+    if (!flow || !lines) {
+      box.plan = { flow: null, lines: [], widths: [width] };
+      if (box.frame || box.forced.length || box.mark) return;
+      const height = this.heightAt(el, width);
+      Object.assign(box, { h: height, fit: box.uniform ? box.fit * (height / box.h) : quarter(height) });
+      const line: Line = { top: 0, bottom: height, fitTop: 0, fitBottom: box.fit, notes: box.notes };
+      box.lines = () => [line];
+      return;
+    }
+    while (widths.length < lines.length) widths.push(width);
+    box.plan = { flow, lines, widths };
+    const count = lines.length;
+    box.h = count * unit + css.top + css.bottom;
+    box.fit = count * css.line + css.top + css.bottom;
+    const made = lines.map((_line, index): Line => {
+      const last = index === count - 1;
+      return {
+        top: index ? css.top + index * unit : 0, bottom: last ? box.h : css.top + (index + 1) * unit,
+        fitTop: index ? css.top + index * css.line : 0, fitBottom: last ? box.fit : css.top + (index + 1) * css.line, notes: [],
+      };
+    });
+    if (box.notes.length) {
+      box.node.descendants((child, rel) => {
+        if (child.type.name !== "footnoteRef") return;
+        let at = count - 1;
+        while (at > 0 && lines[at].start > rel) at -= 1;
+        made[at].notes.push(String(child.attrs.noteId));
+      });
+    }
+    box.lines = () => made;
+    box.lineStart = (index) => (index < count ? lines[index].start : box.node.content.size);
+  }
+
+  private readonly flows = new WeakMap<PmNode, { flow: TextFlow | null; round: number }>();
+  private round = 0;
+
+  /** Words of a paragraph, or null when its lines cannot be worked out. */
+  flowOf(node: PmNode, pos: number, el: HTMLElement): TextFlow | null {
+    const known = this.flows.get(node);
+    if (known && known.round === this.round) return known.flow;
+    const copy = this.copy(el, COPY_WIDTH);
+    // The style rules for spaces go by the alignment.
+    copy.style.setProperty("--dl-ws", getComputedStyle(el).getPropertyValue("--dl-ws"));
+    Object.assign(copy.style, { whiteSpace: "pre", textAlign: "left" });
+    const flow = readFlow(node, copy, COPY_WIDTH, (rel) => {
+      const dom = this.host.view.nodeDOM(pos + 1 + rel);
+      return dom instanceof HTMLElement && el.contains(dom) ? twin(dom, el, copy) : null;
+    });
+    copy.parentElement!.remove();
+    this.flows.set(node, { flow, round: this.round });
+    return flow;
+  }
+
+  private heightAt(el: HTMLElement, width: number): number {
+    const copy = this.copy(el, width);
+    const { height } = copy.getBoundingClientRect();
+    copy.parentElement!.remove();
+    return height;
+  }
+
+  private copy(el: HTMLElement, width: number): HTMLElement {
+    const room = document.createElement("div");
+    Object.assign(room.style, { width: `${width}px`, whiteSpace: "pre-wrap" });
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.classList.remove("dl-brk", "dl-narrow", "dl-inset", "dl-col");
+    for (const mark of copy.querySelectorAll<HTMLElement>(".dl-spread,.dl-fill,.dl-lead,.dl-shift,.dl-line-gap")) {
+      if (mark.classList.contains("dl-spread")) mark.style.removeProperty("--dl-ws");
+      mark.classList.remove("dl-spread", "dl-fill", "dl-lead", "dl-shift", "dl-line-gap");
+    }
+    room.append(copy);
+    this.host.copyHost().append(room);
+    return copy;
   }
 
   private readonly leads = new Map<number, number>();
@@ -498,6 +588,15 @@ function plain(block: PmNode): boolean {
     return found;
   });
   return found;
+}
+
+/** The same element in a copy of `root`. */
+function twin(element: HTMLElement, root: HTMLElement, copy: HTMLElement): HTMLElement | null {
+  const path: number[] = [];
+  for (let at: Element = element; at !== root; at = at.parentElement!) path.unshift([...at.parentElement!.children].indexOf(at));
+  let found: Element | undefined = copy;
+  for (const index of path) found = found?.children[index];
+  return found instanceof HTMLElement ? found : null;
 }
 
 /** Table views may wrap the table to add handles. */

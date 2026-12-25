@@ -3,18 +3,19 @@ import type { Node as PmNode, Schema } from "@tiptap/pm/model";
 import type { EditorState, PluginKey, Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { DocumentParts, NodeJson, Section, Settings } from "@/model/document";
-import { columnArea, exclusionElement, exclusionFor, objectArea, type Exclusion } from "./anchors";
+import { MIN_STRIP, columnArea, exclusionElement, exclusionFor, objectArea, type Exclusion } from "./anchors";
 import { moveBox, type Box, type TableBox } from "./boxes";
 import { Chrome } from "./chrome";
 import {
-  breakDecorations, clipDecoration, columnDecoration, difference, insetDecoration, specOf, type LayoutSpec, type Wanted,
+  breakDecorations, clipDecoration, columnDecoration, difference, insetDecoration, narrowDecoration, specOf, type LayoutSpec, type Wanted,
 } from "./decorations";
 import {
   PX_PER_TWIP, formatPageNumber, pageGeometry, resolveStory, storyVariant, type PageGeometry, type StoryKind, type Variant,
 } from "./geometry";
 import { Measurer, blockElement, flatten, onlyTextDiffers, type FlatBlock, type LineGap } from "./measure";
 import { placeEndnotes } from "./endnotes";
-import { floatingOf } from "./floating";
+import { floatingOf, wrapOutline, wrapSide } from "./floating";
+import { flowDecorations, outlineSpan, slotsAround, type FlowStyle } from "./flow";
 import { firstBaseline, flowBottom, flowTop } from "./frames";
 import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout, type PlacedBox } from "./paginate";
 import { buildPrint } from "./print";
@@ -108,6 +109,7 @@ export class LayoutEngine {
       hasTopGap: (pos) => this.set.find(pos, pos + 1, (spec) => (spec as LayoutSpec).top === true).some((d) => d.from === pos),
       floor: (value) => Math.floor(value * 64 * this.ratio + 0.001) / (64 * this.ratio),
       hasShift: (from, to) => this.set.find(from, to, (spec) => (spec as LayoutSpec).key?.startsWith("shift|")).some((d) => d.from > from),
+      copyHost: () => this.copyHost(),
       hasGaps: (from, to) => this.set.find(from, to, (spec) => spec.dl === "gap").some((d) => d.from > from && d.to < to),
     });
     this.stories = new Stories(view.state.schema, () => this.attachHost(), () => this.rootClass(), () => 1, options.renderStory, {
@@ -799,6 +801,7 @@ export class LayoutEngine {
     }
     if (removed.length === 1 && added.length === 1 && !this.dirty && this.adoptTable(removed[0], added[0].node)) return null;
     if (!this.uniform) this.fixInsets(from, added);
+    if (removed.some((box) => this.exclusions.some(({ affected }) => affected.includes(box)))) this.closeLines(added);
     const fresh = this.measureRange(added, from, boxes[from - 1] ?? null);
     const simple = removed.length === 1 && fresh.length === 1 && !this.dirty && this.sameLayout(removed[0], fresh[0]);
     if (simple && this.replaceInPlace(from, removed[0], fresh[0])) return null;
@@ -844,7 +847,7 @@ export class LayoutEngine {
             row.cantSplit === other.cantSplit;
         });
     }
-    return a.kind === "text" && b.kind === "text" && !a.frame && !b.frame && a.node.attrs === b.node.attrs && a.uniform && b.uniform &&
+    return a.kind === "text" && b.kind === "text" && !a.plan && !a.frame && !b.frame && a.node.attrs === b.node.attrs && a.uniform && b.uniform &&
       Math.abs(a.fit - b.fit) < 0.01 && Math.abs(a.h - b.h) < 0.01 && Math.abs(a.lead - b.lead) < 0.01 &&
       a.before === b.before && a.after === b.after && !a.notes.length && !b.notes.length && !a.endnotes.length && !b.endnotes.length &&
       !a.anchors.length && !b.anchors.length && !a.forced.length && !b.forced.length;
@@ -918,7 +921,15 @@ export class LayoutEngine {
     const start = Math.max(0, from);
     if (end < start) return { from: start, to: start };
     const blocks = this.boxes.slice(start, end + 1);
+    const cuts = this.exclusions.length ? blocks.map((box) => this.cutBeside(box)) : [];
     const fresh = this.measureRange(blocks, start, this.boxes[start - 1] ?? null);
+    fresh.forEach((box, index) => {
+      const old = blocks[index];
+      const cut = cuts[index];
+      if (cut !== undefined && box.kind === "text" && box.split && old.kind === "text" && old.node === box.node) {
+        box.whole = { fit: old.split ? (old.whole?.fit ?? 0) : old.fit, cut };
+      }
+    });
     for (const box of blocks) box.index = -1;
     this.boxes.splice(start, blocks.length, ...fresh);
     if (this.boxes[end + 1]) this.refreshLead(this.boxes[end + 1]);
@@ -1105,7 +1116,7 @@ export class LayoutEngine {
     this.pages = pages;
     this.refreshTops(first);
     this.applyBreaks(first, last);
-    if (boxes.some((box) => box.anchors.length || box.frame)) this.placeObjects(first, last);
+    if (this.exclusions.length || boxes.some((box) => box.anchors.length || box.frame)) this.placeObjects(first, last);
   }
 
   private lastPageBefore(index: number): number {
@@ -1187,6 +1198,7 @@ export class LayoutEngine {
         else {
           pieces.set(placed.box, [piece]);
           columnDecoration(placed.box, placed.x + shift, wanted);
+          this.fitColumn(placed, page, wanted);
         }
       }
       for (const brk of page.breaks) breaks.push({ brk, page: index });
@@ -1202,7 +1214,7 @@ export class LayoutEngine {
       }
       const base = pages[pieces.get(brk.box)?.[0].page ?? page].placed.find((placed) => placed.box === brk.box)?.x ?? 0;
       const own = brk.at === "block" ? brk : { ...brk, shift: { dx: brk.shift.dx - base, dy: brk.shift.dy } };
-      breakDecorations(own, wanted, until);
+      breakDecorations(own, wanted, until, own.at === "line" ? this.overhang(own, pages[page - own.pagesBack]) : 0);
     });
     for (const [box, list] of pieces) {
       if (list.length < 2 || (box.kind === "text" ? !box.painted : box.kind !== "table")) continue;
@@ -1220,6 +1232,39 @@ export class LayoutEngine {
       remove = remove.filter(away);
     }
     if (add.length || remove.length) this.dispatch(add, remove);
+  }
+
+  /** Line where a block is cut by the end of a page that an object beside it reaches. */
+  private cutBeside(box: Box): number | undefined {
+    if (box.kind !== "text") return undefined;
+    for (const page of this.pagesOf(box.index)) {
+      const brk = this.pages[page].breaks.find((item) => item.box === box && item.at === "line" && item.forced === undefined);
+      if (brk) return this.overhang(brk, this.pages[page - brk.pagesBack]) > 0 ? brk.line : undefined;
+    }
+    return undefined;
+  }
+
+  /** How far an object beside a paragraph goes below its last line in the page. */
+  private overhang({ box, oldBottom }: Break, page: PageLayout | undefined): number {
+    let most = 0;
+    for (const { side, host, below } of this.exclusions) {
+      if (side === "both") continue;
+      const now = page?.placed.find((item) => item.box.pos === host.box.pos);
+      if (now && now.box.index <= box.index) most = Math.max(most, now.y + below - oldBottom);
+    }
+    return most;
+  }
+
+  /** Holds a paragraph to its column, where columns differ. */
+  private fitColumn({ box, y }: PlacedBox, page: PageLayout, wanted: Wanted[]): void {
+    if (box.kind !== "text" || !box.plan) return;
+    const region = page.regions.findLast((item) => item.columns.unequal && item.top <= y + 0.5);
+    const { flow, lines, widths } = box.plan;
+    if (!region || !widths.length) return;
+    const width = Math.max(...widths);
+    if (region.columns.width - width > 0.05) wanted.push(narrowDecoration(box, region.columns.width - width));
+    const el = flow && widths.some((item) => width - item > 0.5) ? this.elementOf(box) : null;
+    if (el) flowDecorations(flow!, lines, { base: box.pos + 1, width: width - flow!.insets, ...textCss(el), kind: "gap" }, wanted);
   }
 
   private bands(box: Box, pieces: { page: number; y: number; bottom: number }[]): [number, number][] | null {
@@ -1254,12 +1299,21 @@ export class LayoutEngine {
     for (let pass = 0; pass < MAX_PASSES; pass += 1) {
       const changed = this.placeOnce(from, to);
       if (!changed || pass === MAX_PASSES - 1) return;
+      if (changed.moved) this.closeLines(this.boxes.slice(changed.from, changed.to + 1));
       const range = this.remeasure(changed.from, changed.to);
       const before = this.pages.length;
       this.layoutPagesOnly(range.from, range.to);
       from = Math.max(0, Math.min(from, (this.pagesOf(range.from)[0] ?? 1) - 1));
       to = Math.min(this.pages.length - 1, Math.max(to, before - 1));
     }
+  }
+
+  /** Takes away the spaces inside paragraphs: they are where lines ended before the text beside an object changed. */
+  private closeLines(blocks: readonly { pos: number; node: PmNode }[]): void {
+    const stale = blocks.flatMap(({ pos, node }) => (node.isTextblock
+      ? this.set.find(pos, pos + node.nodeSize, (spec) => (spec as LayoutSpec).key?.startsWith("line|")).filter((item) => item.from > pos && item.to < pos + node.nodeSize)
+      : []));
+    if (stale.length) this.dispatch([], stale);
   }
 
   private layoutPagesOnly(from: number, to: number): void {
@@ -1273,9 +1327,12 @@ export class LayoutEngine {
     }
   }
 
-  private placeOnce(from: number, to: number): { from: number; to: number } | null {
+  private placeOnce(from: number, to: number): { from: number; to: number; moved: boolean } | null {
+    this.measurer.leaveNatural();
     const anchors: Wanted[] = [];
     const found: (Exclusion & { id: string })[] = [];
+    /** Objects with text at both sides, and the float to use when that cannot be. */
+    const both: { exclusion: Exclusion & { id: string }; page: PageLayout; other: () => Exclusion | null; width: number; outline?: [number, number][] }[] = [];
     let start = Infinity;
     let end = 0;
     const origin = this.view.dom.getBoundingClientRect();
@@ -1300,7 +1357,7 @@ export class LayoutEngine {
           const rect = host.getBoundingClientRect();
           const hostLeft = (rect.left - origin.left) / zoom;
           const hostTop = (rect.top - origin.top) / zoom;
-          const column = columnArea(page.geometry, placed.x);
+          const column = columnArea(page, placed);
           const top = this.tops[index];
           const paragraph = { left: hostLeft - page.x, top: hostTop - top };
           const cell = dom.closest("td");
@@ -1314,22 +1371,37 @@ export class LayoutEngine {
           });
           if (cell) continue;
           const blocks = page.placed.filter((item) => item.x === placed.x && !item.box.frame);
-          const exclusion = exclusionFor(anchor, area, column, blocks, (host) => this.floatTop(host, page));
-          if (exclusion) found.push({ ...exclusion, id: `${pos}|${exclusion.host.box.pos}|${exclusion.key}` });
+          const exclude = (side?: ReturnType<typeof wrapSide>) => exclusionFor(anchor, area, column, blocks, (host) => this.floatTop(host, page), side);
+          const exclusion = exclude(wrapSide(node));
+          if (exclusion?.side === "both") {
+            const outline = /^(?:tight|through)$/.test(anchor.wrap) ? wrapOutline(node) : null;
+            both.push({
+              exclusion: { ...exclusion, id: "" }, page, other: () => exclude(), width: column.width,
+              outline: outline?.map(([x, y]) => [area.left - column.left + x * floating.width, area.top + y * floating.height]),
+            });
+          }
+          else if (exclusion) found.push({ ...exclusion, id: `${pos}|${exclusion.host.box.pos}|${exclusion.key}` });
         }
       }
     }
     if (start === Infinity) return null;
+    const wraps: Wanted[] = [];
+    for (const [index, { exclusion, page, other, width, outline }] of both.entries()) {
+      const shared = (item: Exclusion) => item.affected.some((box) => exclusion.affected.includes(box));
+      const alone = !found.some(shared) && !both.some((item, at) => at !== index && shared(item.exclusion));
+      const wrap = alone ? this.wrapBoth(exclusion, page, width, outline) : null;
+      const used = wrap ? exclusion : other();
+      if (wrap) wraps.push(...wrap);
+      if (used) found.push({ ...used, id: used.key });
+    }
     const inRange = (exclusion: Exclusion) => exclusion.host.box.index < 0 || (exclusion.host.box.pos >= start && exclusion.host.box.pos < end);
     const old = this.exclusions.filter(inRange);
-    const oldIds = new Set(old.map((exclusion) => `${exclusion.host.box.index}|${exclusion.key}`));
-    const newIds = new Set(found.map((exclusion) => `${exclusion.host.box.index}|${exclusion.key}`));
-    const changed = [
-      ...old.filter((exclusion) => !newIds.has(`${exclusion.host.box.index}|${exclusion.key}`)),
-      ...found.filter((exclusion) => !oldIds.has(`${exclusion.host.box.index}|${exclusion.key}`)),
-    ];
+    const id = (exclusion: Exclusion) => `${exclusion.host.box.pos}|${exclusion.key}`;
+    const oldIds = new Set(old.map(id));
+    const newIds = new Set(found.map(id));
+    const changed = [...old.filter((exclusion) => !newIds.has(id(exclusion))), ...found.filter((exclusion) => !oldIds.has(id(exclusion)))];
     this.exclusions = [...this.exclusions.filter((exclusion) => !inRange(exclusion)), ...found];
-    const widgets: Wanted[] = found.map((exclusion) => {
+    const widgets: Wanted[] = found.filter((exclusion) => exclusion.side !== "both").map((exclusion) => {
       const { pos } = exclusion.host.box;
       const key = `exclusion|${exclusion.key}`;
       return {
@@ -1339,13 +1411,65 @@ export class LayoutEngine {
     });
     const a = difference(this.set, anchors, start, end, "anchor");
     const b = difference(this.set, widgets, start, end, "exclusion");
-    const add = [...a.add, ...b.add];
-    const remove = [...a.remove, ...b.remove];
+    const c = difference(this.set, wraps, start, end, "wrap");
+    const add = [...a.add, ...b.add, ...c.add];
+    const remove = [...a.remove, ...b.remove, ...c.remove];
     if (add.length || remove.length) this.dispatch(add, remove);
-    if (!changed.length && !b.add.length && !b.remove.length) return null;
-    const indexes = [...changed.flatMap((exclusion) => exclusion.affected.map((box) => box.index)), ...found.flatMap((e) => e.affected.map((box) => box.index))]
+    // A block just edited is not the one the object was next to before.
+    const touched = [...b.add, ...b.remove, ...c.add, ...c.remove].map((decoration) => this.boxAt(decoration.from));
+    // Beside an object, a cut changes how much text goes in the lines after it.
+    const recut = found.filter((exclusion) => exclusion.side !== "both").flatMap((exclusion) => exclusion.affected.filter((box) =>
+      box.index >= 0 && box.kind === "text" && box.split !== (this.cutBeside(box) !== undefined) && (!box.split || this.pagesOf(box.index).length < 2)));
+    if (!changed.length && !b.add.length && !b.remove.length && !c.add.length && !c.remove.length && !recut.length) return null;
+    const indexes = [...[...changed, ...found].flatMap((exclusion) => exclusion.affected.map((box) => box.index)), ...touched, ...recut.map((box) => box.index)]
       .filter((index) => index >= 0);
-    return indexes.length ? { from: Math.min(...indexes), to: Math.max(...indexes) } : null;
+    return indexes.length ? { from: Math.min(...indexes), to: Math.max(...indexes), moved: changed.length > 0 } : null;
+  }
+
+  /** Lines at both sides of an object. Null when some block beside it has none that can be worked out. */
+  private wrapBoth({ affected, taken }: Exclusion, page: PageLayout, width: number, outline?: [number, number][]): Wanted[] | null {
+    const wanted: Wanted[] = [];
+    const x = (outline ?? []).map((point) => point[0]);
+    /** Distances to the text, kept along the outline. */
+    const before = outline ? Math.min(...x) - taken!.left : 0;
+    const after = outline ? taken!.right - Math.max(...x) : 0;
+    const takenAt = (top: number, bottom: number) => {
+      if (bottom <= taken!.top + 0.01 || top >= taken!.bottom - 0.01) return null;
+      const span = outline ? outlineSpan(outline, top, bottom) : taken!;
+      return span && { left: span.left - before, right: span.right + after };
+    };
+    /** What the blocks above have grown. */
+    let moved = 0;
+    for (const box of affected) {
+      const placed = page.placed.find((item) => item.box === box)!;
+      const top = placed.y + moved;
+      if (top >= taken!.bottom) break;
+      const el = this.elementOf(box);
+      if (box.kind !== "text" || !box.uniform || box.plan || !el) return null;
+      if (!box.node.content.size) continue;
+      const css = textCss(el);
+      const flow = this.measurer.flowOf(box.node, box.pos, el);
+      if (!flow) return null;
+      const resumed = page.start.box === box ? (page.start.text?.line ?? 0) : 0;
+      const first = top + (resumed ? 0 : box.padTop) - resumed * box.line;
+      const room = width - flow.insets;
+      const inset = this.contentLeft(el);
+      const beside = (line: number) => (line < resumed ? null : takenAt(first + line * box.line, first + (line + 1) * box.line));
+      const lines = flow.lines((line) => {
+        const span = beside(line);
+        return slotsAround(room, span ? [{ left: span.left - inset, right: span.right - inset }] : [], MIN_STRIP);
+      });
+      if (!lines) return null;
+      moved += (lines.length - Math.round((box.fit - box.padTop) / box.line)) * box.line;
+      if (lines.some((_, line) => beside(line))) flowDecorations(flow, lines, { base: box.pos + 1, width: room, ...css, kind: "wrap" }, wanted);
+    }
+    return wanted;
+  }
+
+  /** From the left of the column to the text of a paragraph. */
+  private contentLeft(el: HTMLElement): number {
+    const style = getComputedStyle(el);
+    return px(style.marginLeft) + px(style.borderLeftWidth) + px(style.paddingLeft);
   }
 
   /** A frame of one or more paragraphs, seen from the first one. */
@@ -1366,7 +1490,7 @@ export class LayoutEngine {
       width = Math.max(width, el.getBoundingClientRect().width / this.scale);
       height += el.scrollHeight;
     }
-    const column = columnArea(page.geometry, placed.x);
+    const column = columnArea(page, placed);
     const paragraph = { left: column.left, top: placed.y };
     let area = objectArea(frame.anchor, { width, height: Math.max(height, (frame.height ?? 0) * PX_PER_TWIP) }, page, column, paragraph);
     let shift = 0;
@@ -1424,6 +1548,15 @@ export class LayoutEngine {
     if (this.host.parentElement !== stage) stage.append(this.host);
     this.host.style.width = `${Math.max(this.stageWidth, 100)}px`;
     return this.host;
+  }
+
+  /** Text drawn here looks as in the document. */
+  private copyHost(): HTMLElement {
+    const host = this.attachHost();
+    let room = host.querySelector<HTMLElement>(":scope > .dl-copies");
+    if (!room) host.append((room = document.createElement("div")));
+    room.className = `${this.rootClass()} dl-copies`;
+    return room;
   }
 
   private applyWebOrPages(): void {
@@ -1621,6 +1754,13 @@ export class LayoutEngine {
     });
     return { worst, at };
   }
+}
+
+const px = (value: string) => Number.parseFloat(value) || 0;
+
+function textCss(el: HTMLElement): FlowStyle {
+  const { textAlign, wordSpacing } = getComputedStyle(el);
+  return { align: textAlign, space: px(wordSpacing) };
 }
 
 const fix = (value: number) => Math.round(value * 100) / 100;

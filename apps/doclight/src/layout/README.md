@@ -33,7 +33,19 @@ fixed box per page, so the PDF cannot have other breaks, and its text is vector 
 Footnotes do not oscillate because a line is placed only together with the start of its notes, and notes
 are never taken away from a page (`notes.ts`). Endnotes are placed after all the text (`endnotes.ts`).
 
-`spaces.ts` narrows spaces slightly, which makes the browser break lines at the same words as Word.
+`spaces.ts` makes the browser break lines at the same words as Word. Word kerns, joins letters, and in
+justified text narrows spaces by up to a quarter to fit one more word. It also gives table cells what the
+browser adds to their borders to reach whole pixels.
+
+CSS cannot put text on both sides of an object, nor let a paragraph go on in a column of another width.
+There `flow.ts` works out the lines from the widths of the words, and empty boxes lead the browser to the
+same ones. A strip narrower than a quarter of an inch stays empty, and tight wrapping follows the outline of
+the object, both as measured in Word. A paragraph cut beside an object keeps the cut decided with the object
+there, although the rest takes less room on the next page.
+
+Frames and drop caps (`frames.ts`) stay in the flow without height and are drawn in their place. Headers,
+footers and notes are laid out with their tabs (`story-tabs.ts`), objects and frames (`story-objects.ts`).
+Over footnotes, the space after a paragraph has to fit too.
 
 In documents of 400 blocks or more, blocks far from the window and the caret are `visibility:hidden`:
 otherwise Chromium reads all the painted text on every frame for the input method. They come back before the
@@ -74,31 +86,33 @@ Options of `pagination`: `mode` (`pages` or `web`), `zoom`, `pageGap`, `webWidth
 `tests/docx-corpus` holds 46 documents with Word's own layout. Measured on 2026-12-25 with
 `tools/word-qa/qa.ps1 layout`:
 
-- 46 of 46 have Word's page count, and 44 have every break at the same character.
-- 45 have every paragraph on the same page. In the 300-page one it is 92% (309 pages in both).
-- `52-long-report-es` differs in one break of 19, by one line. `60-300-pages-en` has 187 of 308 exact. The
-  cause is a word that fits on one more or one less line. The difference disappears again within a few pages.
+- All 46 have Word's page count and every page break at the same character, the 300-page one included.
+  `word.test.ts` fails if one break differs.
+- 16 paragraphs outside the 300-page document have lines that end at another word. Three are in columns of
+  different width (`22-columns-en`), which match once the engine reads the widths.
 
 Checked directly in Word: chains of "keep with next" longer than a page, rows that must not be cut and are
-taller than a page, space above a paragraph with a page break before.
+taller than a page, space above a paragraph with a page break before. Text at both sides of an object breaks as
+in Word in 216 of 223 lines, and in columns of different width in 808 of 810.
 
 ## Speed
 
-Headless Chromium, 327 pages and 2,990 blocks, 2026-12-25. Computer at 1% to 24% load for typing and
-10% to 36% for opening.
+Headless Chromium, 327 pages and 2,990 blocks, 2026-12-25. Opening with the computer at about 10% load, the
+rest at 77%.
 
 | | |
 | --- | --- |
-| First page, first opening after start | 811 ms, of which 503 are building the editor |
-| First page, later openings | 420 to 474 ms |
-| All pages, in the background | 2.0 to 2.3 s |
-| Key at page 5, script and layout, p50 / p95 | 6.3 / 7.4 ms |
-| Key in the middle | 6.0 / 7.2 ms |
-| Key in a paragraph cut by a page | 7.0 / 11.8 ms |
-| The same three with paint, p95 | 14.7 / 14.5 / 18.1 ms |
-| Key in a table cell (300-page corpus file) | about 7 ms, 14 when a row grows |
+| First page, first opening after start | 525 ms, of which 347 are building the editor |
+| First page, later openings | 338 to 359 ms |
+| All pages, in the background | 2.1 s |
+| Key at page 5, script and layout, p50 / p95 | 3.9 / 6.4 ms |
+| Key in the middle | 4.4 / 7.0 ms |
+| Key in a paragraph cut by a page | 5.8 / 10.2 ms |
+| The same three with paint, p95 | 12.3 / 13.6 / 17.4 ms |
+| Key in a table cell (300-page document) | 5 ms, p95 11 |
 
-At 80% load p95 rises to 8.8, 8.7 and 13.3 ms (18.8, 19.6 and 23.6 with paint).
+What is left of building the editor is Tiptap, which draws the document twice, and the style sheet plugin,
+which measures fonts.
 
 Repeat with `node tests/layout/tools/run.mjs tests/layout/tools/perf.js`, `open.js` or `cells.js`.
 
@@ -112,9 +126,12 @@ the same time. `word.test.ts` needs `docx2json` and is skipped without it. The t
 
 ## Gaps
 
-- Drop caps and frames are laid out as normal paragraphs.
-- Columns of unequal width become equal: the document contract has no widths.
-- Text goes only on the wider side of a square object. Word uses both.
+- The engine does not read the widths of unequal columns yet, so such files still open with equal ones.
+- Text goes only on the wider side of an object when a paragraph beside it has tabs or lines of different
+  height, when a table is beside it, or when two objects share a paragraph.
+- In columns of different width, paragraphs with tabs, floating objects or lines of different height are not cut between
+  columns, and tables keep their width.
+- What follows a section with levelled columns can be 8 pt lower than in Word (`22-columns-en`).
 - Rows are not cut inside columns.
 - PAGE and NUMPAGES in the body keep the value of the file. `pageAt` gives the right one.
 - Endnotes always go at the end of the document, never at the end of a section.

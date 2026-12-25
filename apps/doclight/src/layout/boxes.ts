@@ -4,6 +4,7 @@
  * that do not depend on the pixel ratio, and decide where pages break.
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
+import type { FlowLine, TextFlow } from "./flow";
 import type { Frame } from "./frames";
 
 export interface Line {
@@ -51,6 +52,14 @@ interface BaseBox {
   anchors: number[];
 }
 
+/** The lines of a paragraph in columns of different width. */
+export interface FlowPlan {
+  flow: TextFlow | null;
+  lines: FlowLine[];
+  /** Column width of every line. */
+  widths: number[];
+}
+
 export interface TextBox extends BaseBox {
   kind: "text";
   keepLines: boolean;
@@ -59,6 +68,9 @@ export interface TextBox extends BaseBox {
   head: number;
   /** Every line has the same, known height. */
   uniform: boolean;
+  /** Height of a line, and what is above the first. */
+  line: number;
+  padTop: number;
   forced: ForcedBreak[];
   /** Backgrounds or borders that must not be painted between pages. */
   painted: boolean;
@@ -67,6 +79,16 @@ export interface TextBox extends BaseBox {
   forcedLine(index: number): number;
   /** Offset in the paragraph content where line `index` starts. */
   lineStart(index: number): number;
+  plan?: FlowPlan;
+  /** Measured with the space of a page break inside. */
+  split: boolean;
+  /**
+   * Cut beside an object that reaches the end of the page. The rest of the text no longer
+   * has the object beside it and takes less, but it was cut for what it took there.
+   */
+  whole?: { fit: number; cut: number };
+  /** Works out the lines again for a column, from line `from` on. */
+  reflow(width: number, from: number): void;
 }
 
 export interface Cell {

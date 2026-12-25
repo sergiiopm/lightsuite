@@ -70,6 +70,8 @@ export interface FillOptions {
   wholeRows?: boolean;
   /** Content of a table cell. */
   nested?: boolean;
+  /** Of this column, when they are not all the same. */
+  width?: number;
 }
 
 interface Step extends Placed {
@@ -138,6 +140,7 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
     if (!isFirst && box.breakBefore && !nested) return blockBreak(index, "page");
 
     const continuing = Boolean(resumed?.text || resumed?.row);
+    if (options.width !== undefined && box.kind === "text") box.reflow(options.width, resumed?.text?.line ?? 0);
     const gap = isFirst ? (continuing ? 0 : topSpace(boxes, index, options.top)) : box.lead;
     const fitGap = isFirst ? (options.top === "lead" && !continuing ? box.fitLead : gap) : box.fitLead;
     const top = y + gap;
@@ -155,7 +158,7 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
     if (box.kind === "text") {
       const forced = box.forced.length > (resumed?.text?.forced ?? 0);
       if (box.mark && !isFirst) accept(top + box.h, fit);
-      else if (!continuing && !forced && box.notes.length === 0 && fitTop + box.fit + tail(box, room) <= available() + EPS) {
+      else if (!continuing && !forced && box.notes.length === 0 && fitTop + Math.max(box.fit, box.whole?.fit ?? 0) + tail(box, room) <= available() + EPS) {
         accept(top + box.h, fitTop + box.fit);
       } else {
         const result = placeText(box, resumed?.text, top, fitTop, limit, room, options.force && isFirst);
@@ -244,6 +247,11 @@ function placeText(
     fitBottom: at === from ? fitTop : fitTop + fitAt(at),
   });
   if (line === end) {
+    const { whole } = box;
+    if (whole && !cursor && whole.cut < end && fitTop + whole.fit > limit - (room?.height ?? 0) + EPS) {
+      if (saves[whole.cut]) room?.restore(saves[whole.cut]!);
+      return stop(whole.cut, null);
+    }
     if (forcedLine !== Infinity) return stop(forcedLine, forcedIndex);
     return { line: null, forced: null, placed: true, bottom: top + bottomAt(line), fitBottom: fitTop + fitAt(line) };
   }

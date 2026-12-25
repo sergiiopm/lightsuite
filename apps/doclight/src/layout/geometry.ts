@@ -21,7 +21,16 @@ export interface PageGeometry {
   fixedBottom: boolean;
   headerTop: number;
   footerBottom: number;
-  columns: { count: number; width: number; space: number; separator: boolean };
+  columns: {
+    count: number;
+    /** Of the widest one. */
+    width: number;
+    space: number;
+    separator: boolean;
+    /** From the left of the text area. */
+    at: { x: number; width: number }[];
+    unequal: boolean;
+  };
 }
 
 export function pageGeometry(section: Section): PageGeometry {
@@ -31,6 +40,16 @@ export function pageGeometry(section: Section): PageGeometry {
   const contentWidth = Math.max(24, px(page.width) - left - px(margins.right));
   const count = Math.max(1, Math.floor(columns.count || 1));
   const space = count > 1 ? px(columns.space) : 0;
+  const equal = Math.max(12, (contentWidth - space * (count - 1)) / count);
+  let x = 0;
+  const at = count > 1 && columns.widths?.length === count
+    ? columns.widths.map((column) => {
+      const placed = { x, width: Math.max(12, px(column.width)) };
+      x += placed.width + px(column.space);
+      return placed;
+    })
+    : Array.from({ length: count }, (_, index) => ({ x: index * (equal + space), width: equal }));
+  const width = Math.max(...at.map((column) => column.width));
   const top = px(Math.abs(margins.top));
   const bottom = px(page.height) - px(Math.abs(margins.bottom));
   return {
@@ -47,8 +66,10 @@ export function pageGeometry(section: Section): PageGeometry {
     columns: {
       count,
       space,
-      width: Math.max(12, (contentWidth - space * (count - 1)) / count),
+      width,
       separator: Boolean(columns.separator),
+      at,
+      unequal: at.some((column) => Math.abs(column.width - width) > 0.05),
     },
   };
 }

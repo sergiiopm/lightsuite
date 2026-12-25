@@ -162,7 +162,8 @@ export class Chrome {
     for (const region of page.regions) {
       if (!region.columns.separator || region.columns.count < 2) continue;
       for (let column = 1; column < region.columns.count; column += 1) {
-        const x = geometry.left + column * (region.columns.width + region.columns.space) - region.columns.space / 2;
+        const before = region.columns.at[column - 1];
+        const x = geometry.left + (before.x + before.width + region.columns.at[column].x) / 2;
         root.append(div("dl-column-rule", x, region.top, undefined, region.bottom - region.top));
       }
     }

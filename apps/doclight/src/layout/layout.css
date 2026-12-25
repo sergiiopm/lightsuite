@@ -36,6 +36,11 @@
 .ProseMirror:not(.dl-natural) .dl-clip{clip-path:var(--dl-clip)}
 .ProseMirror .dl-col{position:relative;left:var(--dl-dx)}
 .ProseMirror p.dl-inset{margin-right:calc(var(--dl-ir,0pt) - var(--dl-pr,0pt) + var(--dl-sr))!important}
+.ProseMirror p.dl-narrow{margin-right:calc(var(--dl-ir,0pt) - var(--dl-pr,0pt) + var(--dl-sr,0px) + var(--dl-sn))!important}
+.ProseMirror .dl-lead{margin-left:var(--dl-lead)}
+.dl-copies .dl-anchored{display:none!important}
+/* See flow.ts: takes up the room of a line that is not for text. */
+.ProseMirror .dl-fill::after{content:"";display:inline-block;width:var(--dl-fill);height:0;pointer-events:none}
 .ProseMirror .dl-raw-block.dl-inset{margin-right:var(--dl-sr)!important}
 .ProseMirror .dl-table.dl-inset{max-width:calc(100% - var(--dl-sr))}
 .ProseMirror .dl-anchored{position:absolute!important;float:none!important;left:var(--dl-ax,0)!important;top:var(--dl-ay,0)!important;margin:0!important;z-index:1}

@@ -10,6 +10,26 @@ export interface Floating {
   height: number;
 }
 
+const sourceOf = (node: PmNode) =>
+  (node.type.name === "rawInline" ? String(node.attrs.xml ?? "") : JSON.stringify(node.attrs.raw ?? "")).replace(/\\"/g, '"');
+
+/** Outline that text follows when the wrapping is tight, as parts of the size of the object. */
+export function wrapOutline(node: PmNode): [x: number, y: number][] | null {
+  const polygon = /<wp:wrapPolygon\b[\s\S]*?<\/wp:wrapPolygon>/.exec(sourceOf(node))?.[0] ?? "";
+  const points = [...polygon.matchAll(/<wp:(?:start|lineTo)\b[^>]*>/g)].map(([tag]): [number, number] => {
+    const part = (name: string) => Number(new RegExp(`\\s${name}="(-?\\d+)"`).exec(tag)?.[1] ?? 0) / 21600;
+    return [part("x"), part("y")];
+  });
+  return points.length > 2 ? points : null;
+}
+
+/** The sides of an object that text may go on. The model does not have it, so it is read from what came in the file. */
+export function wrapSide(node: PmNode): "both" | "left" | "right" | "largest" {
+  const raw = sourceOf(node);
+  const side = /\swrapText="(left|right|largest)/.exec(raw)?.[1];
+  return (side as "left" | "right" | "largest" | undefined) ?? "both";
+}
+
 const cache = new WeakMap<PmNode, Floating | null>();
 
 export function floatingOf(node: PmNode): Floating | null {
