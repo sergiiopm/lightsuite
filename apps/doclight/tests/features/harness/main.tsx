@@ -101,6 +101,9 @@ const harness = {
     await new Promise((resolve) => setTimeout(resolve, 60));
   },
   run: (id: string) => getCommand(id) ? runCommand(id, context) : (() => { throw new Error(`No command ${id}`); })(),
+  layout: () => getLayout(harness.editor.view)!,
+  showPage: (page: number) => harness.layout().scrollToPage(page),
+  templates: () => import("@/features/templates/templates"),
   panel: (name: string, props?: unknown) => openPanel({ name, props }),
   theme(theme: "light" | "dark") { document.documentElement.dataset.theme = theme; },
   /** Selects from the start of one text to the end of another. */

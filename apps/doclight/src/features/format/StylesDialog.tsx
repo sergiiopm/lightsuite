@@ -3,7 +3,7 @@ import { t } from "@/app/i18n";
 import type { PanelProps } from "@/app/panels";
 import { styleName } from "@/app/style-names";
 import { getFormatting, getParts, getResolver, mergeStyle, run, selectionStyle } from "./core";
-import { inkCss } from "@/editor/core/styles/colors";
+import { inkCss } from "@/editor/core";
 import type { NodeJson, Style, StyleSheet } from "@/model/document";
 import { Button, Checkbox, Dialog, Select, TextField } from "@/ui";
 import { DocPreview } from "../shared/DocPreview";
