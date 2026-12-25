@@ -1,0 +1,260 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.141 0.005 285.823);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.141 0.005 285.823);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.141 0.005 285.823);
+  --primary: oklch(0.21 0.006 285.885);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.967 0.001 286.375);
+  --muted-foreground: oklch(0.552 0.016 285.938);
+  --accent: oklch(0.967 0.001 286.375);
+  --accent-foreground: oklch(0.21 0.006 285.885);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.92 0.004 286.32);
+  --input: oklch(0.92 0.004 286.32);
+  --ring: oklch(0.705 0.015 286.067);
+  --workspace: oklch(0.955 0.004 286.32);
+  --paper: oklch(1 0 0);
+  --paper-foreground: oklch(0.21 0.006 285.885);
+}
+
+.dark {
+  --background: oklch(0.141 0.005 285.823);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.21 0.006 285.885);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.21 0.006 285.885);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.92 0.004 286.32);
+  --primary-foreground: oklch(0.21 0.006 285.885);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.274 0.006 286.033);
+  --muted-foreground: oklch(0.705 0.015 286.067);
+  --accent: oklch(0.274 0.006 286.033);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.552 0.016 285.938);
+  --workspace: oklch(0.18 0.005 285.823);
+  --paper: oklch(0.30 0.006 285.885);
+  --paper-foreground: oklch(0.97 0 0);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-workspace: var(--workspace);
+  --color-paper: var(--paper);
+  --color-paper-foreground: var(--paper-foreground);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-workspace text-foreground antialiased;
+    font-family: ui-sans-serif, system-ui, "Segoe UI", "Segoe UI Historic", "Noto Sans", "Microsoft YaHei", "Malgun Gothic", "Yu Gothic", "Segoe UI Emoji", Helvetica, Arial, sans-serif;
+    overflow: hidden;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  select,
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+}
+
+.paper-editor {
+  cursor: text;
+}
+
+.paper-editor .tiptap {
+  outline: none;
+  color: var(--paper-foreground);
+  font-size: 16px;
+  line-height: 1.7;
+  width: 100%;
+  min-height: 297mm;
+  padding: 18mm 22mm;
+  box-sizing: border-box;
+  cursor: text;
+}
+
+.paper-editor .tiptap p {
+  margin: 0 0 0.85em;
+}
+
+.paper-editor .tiptap h1,
+.paper-editor .tiptap h2,
+.paper-editor .tiptap h3 {
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 1.15em 0 0.5em;
+}
+
+.paper-editor .tiptap h1 {
+  font-size: 2rem;
+}
+
+.paper-editor .tiptap h2 {
+  font-size: 1.5rem;
+}
+
+.paper-editor .tiptap h3 {
+  font-size: 1.2rem;
+}
+
+.paper-editor .tiptap ul,
+.paper-editor .tiptap ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.5em;
+}
+
+.paper-editor .tiptap ul {
+  list-style: disc;
+}
+
+.paper-editor .tiptap ol {
+  list-style: decimal;
+}
+
+.paper-editor .tiptap li p {
+  margin: 0.15em 0;
+}
+
+.paper-editor .tiptap blockquote {
+  border-left: 3px solid var(--border);
+  margin: 0 0 0.85em;
+  padding-left: 1em;
+  color: var(--muted-foreground);
+}
+
+.paper-editor .tiptap a {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.dark .paper-editor .tiptap a {
+  color: #93c5fd;
+}
+
+.paper-editor .tiptap code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 0.88em;
+  padding: 0.12em 0.35em;
+  border-radius: 4px;
+  background: var(--muted);
+}
+
+.paper-editor .tiptap pre {
+  margin: 0 0 0.85em;
+  padding: 0.75em 1em;
+  border-radius: 6px;
+  background: var(--muted);
+  overflow-x: auto;
+  line-height: 1.5;
+}
+
+.paper-editor .tiptap pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.85em;
+}
+
+.paper-editor .tiptap .tableWrapper {
+  margin: 0 0 0.85em;
+  overflow-x: auto;
+}
+
+.paper-editor .tiptap table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: 0.92em;
+  line-height: 1.5;
+}
+
+.paper-editor .tiptap th,
+.paper-editor .tiptap td {
+  position: relative;
+  min-width: 3em;
+  padding: 0.35em 0.6em;
+  border: 1px solid oklch(0.86 0.004 286.32);
+  vertical-align: top;
+  text-align: left;
+}
+
+.dark .paper-editor .tiptap th,
+.dark .paper-editor .tiptap td {
+  border-color: oklch(1 0 0 / 18%);
+}
+
+.paper-editor .tiptap th {
+  font-weight: 600;
+  background: var(--muted);
+}
+
+.paper-editor .tiptap th p,
+.paper-editor .tiptap td p {
+  margin: 0;
+}
+
+.paper-editor .tiptap .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: oklch(0.62 0.19 260 / 15%);
+}
+
+.paper-editor .tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
