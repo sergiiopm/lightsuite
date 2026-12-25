@@ -8,13 +8,13 @@ use std::collections::HashMap;
 use crate::color::{number_of, Color, Palette};
 use crate::deck::{child, parse, path, Deck};
 use crate::error::Result;
+use crate::fonts;
 use crate::geometry::{self, Outline};
 use crate::ns::{rel_kind, Ns};
 use crate::package::resolve_target;
+use crate::paint::{self, px, Fill, Head, HeadKind, Line, Way};
 use crate::shapes::{self, Place, Space};
 use crate::xml::{escape_attr, escape_text, Doc, Id};
-
-const PX: f64 = 9525.0;
 
 /// A page of its own. Pictures are files next to it.
 pub struct Rendered {
@@ -30,23 +30,6 @@ struct Src<'a> {
 }
 
 #[derive(Clone)]
-enum Fill {
-    None,
-    Solid(Color),
-    Gradient { stops: Vec<(f64, Color)>, angle: Option<f64> },
-    Image { href: String, crop: [f64; 4], into: [f64; 4], alpha: f64 },
-}
-
-#[derive(Clone, Default)]
-struct Line {
-    fill: Option<Fill>,
-    width: Option<f64>,
-    dash: Option<String>,
-    head: Option<String>,
-    tail: Option<String>,
-}
-
-#[derive(Clone)]
 struct Run {
     size: f64,
     bold: bool,
@@ -58,6 +41,7 @@ struct Run {
     spacing: f64,
     color: Option<Color>,
     highlight: Option<Color>,
+    /// As the page writes it.
     font: String,
 }
 
@@ -91,11 +75,17 @@ struct Ctx<'a> {
     main: Src<'a>,
     tables: Option<Src<'a>>,
     palette: Palette,
+    /// Fonts the deck says it carries, in lower case.
+    embedded: Vec<String>,
     number: usize,
+    size: (f64, f64),
+    back: Fill,
     /// Prefix of the addresses of pictures. Without it they are files next to the page.
     base: Option<&'a str>,
     /// Drawing the slide itself, and not what it takes from its layout and master.
     own: Cell<bool>,
+    /// Those already looked for, by name.
+    families: RefCell<HashMap<String, String>>,
     out: RefCell<Out>,
 }
 
@@ -111,7 +101,9 @@ impl Deck {
     /// A slide as a page of its own.
     pub fn render(&self, index: usize) -> Result<Rendered> {
         let (section, media) = self.draw(index, None)?;
-        let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{FACES}body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
+        let used = |rule: &str| rule.split('\'').nth(1).is_some_and(|name| section.contains(&format!("'{name}'")));
+        let office: String = fonts::office_faces(|_, file| address(file)).split_inclusive('}').filter(|rule| used(rule)).collect();
+        let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{FACES}{office}body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
         let media = media.into_iter().filter_map(|(part, name)| Some((name, self.bytes(&part).ok()??))).collect();
         Ok(Rendered { html, media })
     }
@@ -142,7 +134,9 @@ impl Deck {
             let root = d.root().unwrap_or(0);
             maps.extend(path(d, root, &["clrMapOvr", "overrideClrMapping"]).or_else(|| child(d, root, "clrMap")).map(|m| (d, m)));
         }
-        let ctx = Ctx {
+        let (w, h) = self.size()?;
+        let (w, h) = (w as f64, h as f64);
+        let mut ctx = Ctx {
             deck: self,
             theme: Src { doc: &theme, part: &theme_part },
             master: srcs.get(2).copied(),
@@ -150,13 +144,20 @@ impl Deck {
             tables: Some(Src { doc: &tables, part: &tables_part }),
             palette: Palette::new(&theme, &maps),
             number: index + 1,
+            size: (w, h),
+            back: Fill::None,
+            embedded: embedded(&main),
             base,
             own: Cell::new(false),
+            families: RefCell::default(),
             out: RefCell::default(),
         };
-        let (w, h) = self.size()?;
-        let (w, h) = (w as f64, h as f64);
-        let mut body = ctx.background(&srcs, w, h);
+        ctx.back = ctx.background(&srcs);
+        let mut body = String::new();
+        if !matches!(ctx.back, Fill::None) {
+            let whole = geometry::preset("rect", w, h, None);
+            body.extend(whole.map(|o| ctx.draw(&o, &ctx.back, &Line::default(), w, h, "")));
+        }
         let shows = |s: &Src| !s.doc.root().and_then(|r| s.doc.plain(r, "showMasterSp")).is_some_and(|v| v == "0" || v == "false");
         let layout = srcs.get(1);
         if shows(&srcs[0]) {
@@ -182,9 +183,17 @@ pub const FACES: &str = "@font-face{font-family:'Franklin Gothic Medium';src:loc
 /// How a slide is drawn. The page uses the same file, so what is measured there is what is drawn here.
 pub const STYLE: &str = include_str!("../assets/slide.css");
 
-fn px(v: f64) -> String {
-    let s = format!("{:.2}", v / PX);
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
+/// Of a file of this PC, for a page that is a file too.
+fn address(file: &std::path::Path) -> String {
+    let text = file.to_string_lossy();
+    format!("file:///{}", text.trim_start_matches(r"\\?\").replace('\\', "/").replace('#', "%23"))
+}
+
+/// Fonts that travel in the file, which nobody reads yet.
+fn embedded(main: &Doc) -> Vec<String> {
+    let list = main.root().and_then(|r| child(main, r, "embeddedFontLst"));
+    let name = |f| Some(main.plain(child(main, f, "font")?, "typeface")?.to_lowercase());
+    list.map(|l| main.elements(l).filter_map(name).collect()).unwrap_or_default()
 }
 
 fn num(s: Src, id: Id, name: &str) -> Option<f64> {
@@ -245,9 +254,17 @@ impl<'a> Ctx<'a> {
                     .filter_map(|g| Some((num(s, g, "pos").unwrap_or(0.0) / 100_000.0, self.palette.of(d, g, ph)?)))
                     .collect();
                 stops.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let angle =
-                    child(d, f, "path").is_none().then(|| child(d, f, "lin").and_then(|l| num(s, l, "ang")).unwrap_or(0.0) / 60_000.0);
-                Fill::Gradient { stops, angle }
+                let way = match (child(d, f, "path"), child(d, f, "lin")) {
+                    (Some(p), _) => {
+                        let to = child(d, p, "fillToRect");
+                        let to = ["l", "t", "r", "b"].map(|n| to.and_then(|e| num(s, e, n)).unwrap_or(0.0) / 100_000.0);
+                        if d.plain(p, "path").as_deref() == Some("circle") { Way::Circle(to) } else { Way::Rect(to) }
+                    }
+                    (None, Some(l)) => Way::Line { angle: num(s, l, "ang").map(|a| a / 60_000.0), scaled: on(s, l, "scaled").unwrap_or(false) },
+                    // The one of the theme that the shape refers to, see `figure`.
+                    (None, None) => Way::Line { angle: None, scaled: false },
+                };
+                Fill::Gradient { stops, way, over: None }
             }
             "pattFill" => {
                 let c = child(d, f, "fgClr").and_then(|c| self.palette.of(d, c, ph))?;
@@ -256,10 +273,12 @@ impl<'a> Ctx<'a> {
             }
             "blipFill" => {
                 let blip = child(d, f, "blip")?;
-                let href = d.attr(blip, Ns::R, "embed").and_then(|r| self.image(s, &r))?;
+                // A drawing may come without the picture that older versions need.
+                let svg = || d.descendants(blip).find(|&e| d.is_element(e) && d.local(e) == "svgBlip").and_then(|e| d.attr(e, Ns::R, "embed"));
+                let href = d.attr(blip, Ns::R, "embed").and_then(|r| self.image(s, &r)).or_else(|| self.image(s, &svg()?))?;
                 let rect = |e: Option<Id>| ["l", "t", "r", "b"].map(|n| e.and_then(|e| num(s, e, n)).unwrap_or(0.0) / 100_000.0);
                 let alpha = child(d, blip, "alphaModFix").and_then(|a| num(s, a, "amt")).unwrap_or(100_000.0) / 100_000.0;
-                Fill::Image { href, crop: rect(child(d, f, "srcRect")), into: rect(path(d, f, &["stretch", "fillRect"])), alpha }
+                Fill::Image { href, crop: rect(child(d, f, "srcRect")), into: rect(path(d, f, &["stretch", "fillRect"])), alpha, effect: String::new() }
             }
             _ => return None,
         })
@@ -283,119 +302,71 @@ impl<'a> Ctx<'a> {
         if let Some(f) = self.fill(s, ln, ph, &None) {
             into.fill = Some(f);
         }
-        if let Some(p) = child(d, ln, "prstDash") {
-            into.dash = d.plain(p, "val").map(|v| v.into_owned());
-        }
-        for (name, slot) in [("headEnd", &mut into.head), ("tailEnd", &mut into.tail)] {
-            if let Some(e) = child(d, ln, name) {
-                *slot = d.plain(e, "type").map(|v| v.into_owned()).filter(|v| v != "none");
-            }
-        }
-    }
-
-    fn paint(&self, fill: &Fill, w: f64, h: f64, defs: &mut String) -> String {
-        match fill {
-            Fill::None | Fill::Image { .. } => "none".into(),
-            Fill::Solid(c) => c.css(),
-            Fill::Gradient { stops, angle } => {
-                let id = self.id();
-                let list: String = stops.iter().map(|(p, c)| format!("<stop offset=\"{p:.4}\" stop-color=\"{}\"/>", c.css())).collect();
-                match angle {
-                    Some(a) => {
-                        let (sin, cos) = a.to_radians().sin_cos();
-                        let half = (w * cos.abs() + h * sin.abs()) / 2.0;
-                        let (x, y) = (w / 2.0, h / 2.0);
-                        defs.push_str(&format!(
-                            "<linearGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" x1=\"{:.0}\" y1=\"{:.0}\" x2=\"{:.0}\" y2=\"{:.0}\">{list}</linearGradient>",
-                            x - cos * half, y - sin * half, x + cos * half, y + sin * half
-                        ));
-                    }
-                    None => defs.push_str(&format!("<radialGradient id=\"{id}\" r=\"0.71\">{list}</radialGradient>")),
-                }
-                format!("url(#{id})")
-            }
-        }
-    }
-
-    /// An outline with its fill and line, as an SVG of its own.
-    fn draw(&self, o: &Outline, fill: &Fill, line: &Line, w: f64, h: f64, shadow: &str, flip: &str) -> String {
-        let mut defs = String::new();
-        let paint = self.paint(fill, w, h, &mut defs);
-        let width = line.width.unwrap_or(PX);
-        let stroke = line.fill.as_ref().map_or("none".into(), |f| self.paint(f, w, h, &mut defs));
-        let mut marks = String::new();
-        if stroke != "none" {
-            for (end, name) in [(&line.head, "start"), (&line.tail, "end")] {
-                if end.is_some() {
-                    let id = self.id();
-                    defs.push_str(&format!("<marker id=\"{id}\" viewBox=\"0 0 6 6\" refX=\"5\" refY=\"3\" markerWidth=\"3\" markerHeight=\"3\" orient=\"auto-start-reverse\"><path d=\"M0 0L6 3L0 6Z\" fill=\"{stroke}\"/></marker>"));
-                    marks.push_str(&format!(" marker-{name}=\"url(#{id})\""));
-                }
-            }
-        }
-        let dash = match line.dash.as_deref() {
-            Some("dash" | "sysDash") => format!(" stroke-dasharray=\"{} {}\"", width * 3.0, width * 1.5),
-            Some("dot" | "sysDot") => format!(" stroke-dasharray=\"{width} {width}\""),
-            Some("lgDash" | "lgDashDot") => format!(" stroke-dasharray=\"{} {}\"", width * 8.0, width * 3.0),
-            Some("dashDot") => format!(" stroke-dasharray=\"{} {} {} {}\"", width * 4.0, width * 3.0, width, width * 3.0),
-            _ => String::new(),
-        };
-        let mut body = String::new();
-        if let Fill::Image { href, crop: [l, t, r, b], into: [il, it, ir, ib], alpha } = fill {
-            let id = self.id();
-            let d: String = o.pieces.iter().filter(|p| p.fill != "none").map(|p| p.d.as_str()).collect();
-            defs.push_str(&format!("<clipPath id=\"{id}\"><path d=\"{d}\"/></clipPath>"));
-            let (bw, bh) = (w * (1.0 - il - ir), h * (1.0 - it - ib));
-            let (iw, ih) = (bw / (1.0 - l - r).max(0.001), bh / (1.0 - t - b).max(0.001));
-            body.push_str(&format!(
-                "<g clip-path=\"url(#{id})\"><image href=\"{}\" x=\"{:.0}\" y=\"{:.0}\" width=\"{iw:.0}\" height=\"{ih:.0}\" opacity=\"{alpha}\" preserveAspectRatio=\"none\"/></g>",
-                escape_attr(href), w * il - l * iw, h * it - t * ih
-            ));
-        }
-        // Lines without a fill go on top of the filled pieces.
-        let (lines, filled): (Vec<_>, Vec<_>) = o.pieces.iter().partition(|p| p.fill == "none");
-        for p in filled.into_iter().chain(lines) {
-            let f = if p.fill == "none" { "none" } else { &paint };
-            let s = if p.stroke { &stroke } else { "none" };
-            // Bevels and folds are the same paint under some black or white.
-            let shade = match p.fill.as_str() {
-                "darken" => "rgba(0,0,0,.4)",
-                "darkenLess" => "rgba(0,0,0,.2)",
-                "lighten" => "rgba(255,255,255,.4)",
-                "lightenLess" => "rgba(255,255,255,.2)",
-                _ => "none",
+        for c in d.elements(ln) {
+            let head = || {
+                let kind = match d.plain(c, "type").as_deref() {
+                    Some("triangle") => HeadKind::Triangle,
+                    Some("stealth") => HeadKind::Stealth,
+                    Some("oval") => HeadKind::Oval,
+                    Some("diamond") => HeadKind::Diamond,
+                    Some("arrow") => HeadKind::Arrow,
+                    _ => return None,
+                };
+                let [width, length] = ["w", "len"].map(|n| match d.plain(c, n).as_deref() {
+                    Some("sm") => 2.0,
+                    Some("lg") => 5.0,
+                    _ => 3.0,
+                });
+                Some(Head { kind, width, length })
             };
-            if f != "none" {
-                body.push_str(&format!("<path d=\"{}\" fill=\"{f}\"/>", p.d));
-                if shade != "none" {
-                    body.push_str(&format!("<path d=\"{}\" fill=\"{shade}\"/>", p.d));
+            match d.local(c) {
+                "prstDash" => into.dash = paint::dash(&d.plain(c, "val").unwrap_or_default()),
+                "custDash" => {
+                    into.dash = d.elements(c).flat_map(|p| ["d", "sp"].map(|n| num(s, p, n).unwrap_or(100_000.0) / 100_000.0)).collect();
                 }
-            }
-            if s != "none" {
-                body.push_str(&format!("<path d=\"{}\" fill=\"none\" stroke=\"{s}\" stroke-width=\"{width}\"{dash}{marks}/>", p.d));
+                "round" => into.join = Some("round"),
+                "bevel" => into.join = Some("bevel"),
+                "miter" => into.join = Some("miter"),
+                "headEnd" => into.head = head(),
+                "tailEnd" => into.tail = head(),
+                _ => {}
             }
         }
-        if body.is_empty() {
-            return String::new();
+        if let Some(cap) = d.plain(ln, "cap") {
+            into.round = cap == "rnd";
         }
-        format!(
-            "<svg width=\"{}\" height=\"{}\" style=\"left:0;top:0;{shadow}{flip}\"><defs>{defs}</defs><g transform=\"scale({})\" stroke-miterlimit=\"8\">{body}</g></svg>",
-            px(w.max(PX)), px(h.max(PX)), 1.0 / PX
-        )
     }
 
-    fn background(&self, srcs: &[Src], w: f64, h: f64) -> String {
+    fn draw(&self, o: &Outline, fill: &Fill, line: &Line, w: f64, h: f64, css: &str) -> String {
+        paint::draw(o, fill, line, w, h, css, &|| self.id())
+    }
+
+    /// The background of a slide: its own, or the one of its layout or master.
+    fn background(&self, srcs: &[Src]) -> Fill {
         for s in srcs {
             let Some(bg) = s.doc.root().and_then(|r| path(s.doc, r, &["cSld", "bg"])) else { continue };
-            let fill = match child(s.doc, bg, "bgRef") {
+            return match child(s.doc, bg, "bgRef") {
                 Some(r) => self.theme_fill(*s, r),
                 None => child(s.doc, bg, "bgPr").and_then(|p| self.fill(*s, p, None, &None)),
-            };
-            let Some(fill) = fill else { return String::new() };
-            let o = geometry::preset("rect", w, h, None);
-            return o.map(|o| self.draw(&o, &fill, &Line::default(), w, h, "", "")).unwrap_or_default();
+            }
+            .unwrap_or(Fill::None);
         }
-        String::new()
+        Fill::None
+    }
+
+    /// What of the background is behind a shape, to fill it as if it were a hole.
+    fn behind(&self, p: &Place) -> Fill {
+        let (w, h) = self.size;
+        let mut fill = self.back.clone();
+        match &mut fill {
+            Fill::Gradient { over, .. } => *over = Some([-p.x, -p.y, w, h]),
+            Fill::Image { into, .. } if p.w > 0.0 && p.h > 0.0 => {
+                let [l, t, r, b] = *into;
+                *into = [(l * w - p.x) / p.w, (t * h - p.y) / p.h, (r * w - (w - p.x - p.w)) / p.w, (b * h - (h - p.y - p.h)) / p.h];
+            }
+            _ => {}
+        }
+        fill
     }
 
     // Shapes.
@@ -494,7 +465,19 @@ impl<'a> Ctx<'a> {
             .or_else(|| (0..line.len()).find_map(|i| props(i).and_then(|(s, pr)| self.fill(s, pr, None, group))))
             .or_else(|| self.theme_fill(s, child(d, style?, "fillRef")?))
             .unwrap_or(Fill::None);
-        let fill = if d.local(n) == "cxnSp" { Fill::None } else { fill };
+        let mut fill = match () {
+            _ if d.local(n) == "cxnSp" => Fill::None,
+            _ if on(s, n, "useBgFill") == Some(true) => self.behind(p),
+            _ => fill,
+        };
+        if let Fill::Gradient { way: way @ Way::Line { angle: None, .. }, .. } = &mut fill {
+            // One that says no angle takes the one of the style.
+            let of_style = style.and_then(|st| self.theme_fill(s, child(d, st, "fillRef")?));
+            *way = match of_style {
+                Some(Fill::Gradient { way, .. }) => way,
+                _ => *way,
+            };
+        }
         let mut stroke = Line::default();
         if let Some(r) = style.and_then(|st| child(d, st, "lnRef")) {
             let t = self.theme;
@@ -530,10 +513,10 @@ impl<'a> Ctx<'a> {
             // What shows through it, and around it when it is whole.
             let under = (0..line.len()).find_map(|i| props(i).and_then(|(s, pr)| self.fill(s, pr, None, group)));
             if let Some(under @ (Fill::Solid(_) | Fill::Gradient { .. })) = under {
-                out = self.draw(&outline, &under, &Line::default(), p.w, p.h, "", flip);
+                out = self.draw(&outline, &under, &Line::default(), p.w, p.h, flip);
             }
         }
-        out.push_str(&self.draw(&outline, &fill, &stroke, p.w, p.h, &shadow.unwrap_or_default(), flip));
+        out.push_str(&self.draw(&outline, &fill, &stroke, p.w, p.h, &(shadow.unwrap_or_default() + flip)));
         if self.own.get() && d.local(n) == "sp" {
             out.push_str(&self.hint(line));
         }
@@ -648,6 +631,21 @@ impl<'a> Ctx<'a> {
         font.and_then(|f| t.plain(f, "typeface")).unwrap_or_default().into_owned()
     }
 
+    /// A font as the page writes it, followed by the one PowerPoint draws when this PC does not have it.
+    fn family(&self, name: &str) -> String {
+        let name = self.font(name);
+        if let Some(css) = self.families.borrow().get(&name) {
+            return css.clone();
+        }
+        let clean = name.replace(['\'', '"', '<', '&', '\\'], "");
+        let css = match fonts::stand_in(&name, self.embedded.contains(&name.to_lowercase())) {
+            Some(other) => format!("'{clean}','{other}'"),
+            None => format!("'{clean}'"),
+        };
+        self.families.borrow_mut().insert(name, css.clone());
+        css
+    }
+
     fn run_props(&self, s: Src, r: Id, run: &mut Run) {
         let d = s.doc;
         if let Some(v) = num(s, r, "sz") {
@@ -680,7 +678,7 @@ impl<'a> Ctx<'a> {
             run.highlight = self.palette.of(d, h, None);
         }
         if let Some(f) = child(d, r, "latin").and_then(|f| d.plain(f, "typeface")) {
-            run.font = self.font(&f);
+            run.font = self.family(&f);
         }
     }
 
@@ -712,7 +710,7 @@ impl<'a> Ctx<'a> {
                 "buClrTx" => para.bullet_color = None,
                 "buSzPct" => para.bullet_size = num(s, c, "val").unwrap_or(100_000.0) / 100_000.0,
                 "buSzTx" => para.bullet_size = 1.0,
-                "buFont" => para.bullet_font = d.plain(c, "typeface").map(|f| self.font(&f)),
+                "buFont" => para.bullet_font = d.plain(c, "typeface").map(|f| self.family(&f)),
                 "buFontTx" => para.bullet_font = None,
                 "defRPr" => self.run_props(s, c, &mut para.run),
                 _ => {}
@@ -742,7 +740,7 @@ impl<'a> Ctx<'a> {
             spacing: 0.0,
             color: None,
             highlight: None,
-            font: self.font("+mn-lt"),
+            font: self.family("+mn-lt"),
         };
         Para {
             align: "l".into(),
@@ -879,7 +877,11 @@ impl<'a> Ctx<'a> {
                     if let Some(click) = child(d, rpr, "hlinkClick") {
                         link = self.link(s, click);
                         run.underline = true;
-                        run.color = self.palette.style_link().or(run.color);
+                        // Some keep the color of the text.
+                        let own = d.descendants(click).any(|e| d.is_element(e) && d.local(e) == "hlinkClr" && d.plain(e, "val").as_deref() == Some("tx"));
+                        if !own {
+                            run.color = self.palette.style_link().or(run.color);
+                        }
                     }
                 }
                 any |= !text.trim().is_empty();
@@ -1014,7 +1016,8 @@ impl<'a> Ctx<'a> {
                 });
                 let mut css = match &fill {
                     Some(Fill::Solid(c)) => format!("background:{};", c.css()),
-                    Some(Fill::Gradient { stops, angle }) => {
+                    Some(Fill::Gradient { stops, way, .. }) => {
+                        let angle = if let Way::Line { angle, .. } = way { *angle } else { None };
                         let list: Vec<_> = stops.iter().map(|(p, c)| format!("{} {:.1}%", c.css(), p * 100.0)).collect();
                         format!("background:linear-gradient({}deg,{});", angle.unwrap_or(0.0) + 90.0, list.join(","))
                     }
@@ -1091,7 +1094,7 @@ fn on_text(v: Option<&str>) -> bool {
 fn run_css(r: &Run) -> String {
     let small = r.baseline != 0.0;
     let size = r.size * if small { 2.0 / 3.0 } else { 1.0 };
-    let mut css = format!("font-family:'{}';--z:{size:.4};", r.font.replace(['\'', '"', '<', '&'], ""));
+    let mut css = format!("font-family:{};--z:{size:.4};", r.font);
     css.push_str(if r.bold { "font-weight:700;" } else { "font-weight:400;" });
     if r.italic {
         css.push_str("font-style:italic;");
