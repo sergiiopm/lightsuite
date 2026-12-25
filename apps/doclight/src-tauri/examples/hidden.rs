@@ -59,12 +59,12 @@ fn main_window(desktop: HDESK, pid: u32) -> Option<HWND> {
     windows_of(desktop).into_iter().find(|w| w.pid == pid && w.class == "Tauri Window").map(|w| w.hwnd)
 }
 
-/// The box for the name, which open and save dialogs keep in different places.
+/// The box for the name, which the dialogs to save, to open and to choose a folder keep in different places.
 fn name_box(dialog: HWND) -> Option<HWND> {
     unsafe extern "system" fn look(hwnd: HWND, found: LPARAM) -> BOOL {
         let found = unsafe { &mut *(found.0 as *mut Option<HWND>) };
         let id = unsafe { GetDlgCtrlID(hwnd) };
-        if text(|b| unsafe { GetClassNameW(hwnd, b) }) == "Edit" && matches!(id, 1001 | 1148) {
+        if text(|b| unsafe { GetClassNameW(hwnd, b) }) == "Edit" && matches!(id, 1001 | 1148 | 1152) {
             *found = Some(hwnd);
         }
         true.into()
@@ -92,7 +92,9 @@ fn dialog(desktop: HDESK, line: &str) -> Option<String> {
         send(EM_SETSEL, 0, -1);
         path.encode_utf16().for_each(|c| _ = send(WM_CHAR, c.into(), 0));
         std::thread::sleep(std::time::Duration::from_millis(200));
-        return press(IDOK.0).map(|()| "ok".into());
+        // The dialog for folders only listens to its button.
+        let button = unsafe { GetDlgItem(Some(dialog), IDOK.0) }.ok()?;
+        return unsafe { PostMessageW(Some(button), BM_CLICK, WPARAM(0), LPARAM(0)) }.ok().map(|()| "ok".into());
     }
     press(IDCANCEL.0).map(|()| "ok".into())
 }
