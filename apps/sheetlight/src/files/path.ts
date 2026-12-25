@@ -36,17 +36,3 @@ export function samePath(a: string, b: string): boolean {
   const normalize = (value: string) => value.replaceAll("/", "\\").toLowerCase();
   return normalize(a) === normalize(b);
 }
-
-/** True for `.xlsm`: its macros are kept when it is saved with the same extension. */
-export function isMacroWorkbook(path: string): boolean {
-  return getFileName(path).toLowerCase().endsWith(".xlsm");
-}
-
-/**
- * Path offered by "Guardar" for a document opened from `path`: the format Sheetlight
- * cannot write back (`.xls`) gets an `.xlsx` name, like Excel's "Guardar como" for legacy
- * files. The others stay as they are.
- */
-export function defaultSavePath(path: string): string {
-  return path.replace(/\.xls$/i, ".xlsx");
-}

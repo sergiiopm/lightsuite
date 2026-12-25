@@ -126,12 +126,12 @@ pub fn detect(sample: &[u8], options: &CsvOptions, whole_file: bool) -> EngineRe
 /// streaming in the background. The returned options are the detected ones.
 #[allow(dead_code)] // Called by the engine actor (WS2).
 pub fn open(path: &str, options: &CsvOptions, doc: DocumentId, events: EventSink) -> EngineResult<(Box<dyn DocumentBackend>, CsvOptions)> {
-    let mut file = std::fs::File::open(path).map_err(|e| crate::files::io_error(&e, path))?;
+    let mut file = std::fs::File::open(path).map_err(|e| crate::files::io_error(&e))?;
     let bytes_total = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut sample = vec![0u8; SNIFF_BYTES];
     let mut filled = 0;
     while filled < sample.len() {
-        let n = file.read(&mut sample[filled..]).map_err(|e| crate::files::io_error(&e, path))?;
+        let n = file.read(&mut sample[filled..]).map_err(|e| crate::files::io_error(&e))?;
         if n == 0 {
             break;
         }
@@ -141,7 +141,7 @@ pub fn open(path: &str, options: &CsvOptions, doc: DocumentId, events: EventSink
     let resolved = detect(&sample, options, (filled as u64) >= bytes_total)?;
     // The loader re-reads from the start (simplest correct handling of BOMs
     // and records that straddle the sample boundary).
-    let file = std::fs::File::open(path).map_err(|e| crate::files::io_error(&e, path))?;
+    let file = std::fs::File::open(path).map_err(|e| crate::files::io_error(&e))?;
     let name = sheet_name_from_path(path);
     let store = CsvStore::start(Box::new(file), name, resolved, doc, bytes_total, events);
     Ok((Box::new(store), resolved.to_options()))

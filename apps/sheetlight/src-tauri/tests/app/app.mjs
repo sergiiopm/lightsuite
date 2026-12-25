@@ -85,6 +85,21 @@ const tests = {
     assert.equal(await app.tab(), "notas.csv");
   },
 
+  async "S5 a click on another tab keeps what is being typed"({ start, file }) {
+    await writeFile(file("uno.csv"), "a;b\r\n1;2\r\n");
+    await writeFile(file("dos.csv"), "c;d\r\n3;4\r\n");
+    const app = await start(file("uno.csv"), file("dos.csv"));
+    await app.opened("dos.csv");
+    await app.go("B2");
+    await app.keys.type("escrito");
+    await app.page.locator(".tab").first().click();
+    await app.opened("uno.csv");
+    await app.page.locator(".tab").last().click();
+    await app.opened("dos.csv");
+    assert.equal(await app.dirty(), true);
+    assert.equal(await app.read("B2"), "escrito");
+  },
+
   async "S2 whole thousands are thousands, and stay as they were"({ start, file }) {
     await writeFile(file("gastos.csv"), "concepto;importe\r\nAlquiler;1.234\r\nObra;2.500\r\nLuz;3.000\r\n");
     const app = await start(file("gastos.csv"));

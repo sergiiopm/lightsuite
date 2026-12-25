@@ -611,19 +611,6 @@ fn export_cells_and_csv() {
 }
 
 #[test]
-fn small_csv_import_types_values() {
-    let csv = "Fecha;Importe;Nombre\r\n14/02/2025;1.234,5;Ana\r\n15/02/2025;7;=1+1\r\n";
-    let import = import_csv_small(csv.as_bytes(), &CsvOptions::default(), "datos").unwrap();
-    assert_eq!(import.options.delimiter.as_deref(), Some(";"));
-    assert_eq!(import.options.decimal.as_deref(), Some(","));
-    let b = import.backend;
-    let s = b.active_sheet();
-    assert_eq!(shown(&b, s, 1, 0), "14/02/2025");
-    assert_eq!(details(&b, s, 1, 1).value, CellValue::Number { value: 1234.5 });
-    assert_eq!(details(&b, s, 2, 2).value, CellValue::Number { value: 2.0 });
-}
-
-#[test]
 fn imported_workbook_builds_sheets() {
     let imported = ImportedWorkbook {
         sheets: vec![

@@ -57,7 +57,6 @@ const texts = {
     "Una fórmula se ha abierto como un valor fijo, con su último resultado.|{count} fórmulas se han abierto como valores fijos, con su último resultado.",
     "One formula was opened as a fixed value, with its last result.|{count} formulas were opened as fixed values, with their last results.",
   ],
-  savedWithout: ["Se guardó el archivo sin {list}.", "The file was saved without {list}."],
   charts: ["gráfico|gráficos", "chart|charts"],
   images: ["imagen|imágenes", "picture|pictures"],
   shapes: ["forma|formas", "shape|shapes"],

@@ -56,10 +56,3 @@ export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): Fid
     message: messages.length === 0 ? null : messages.join(" "),
   };
 }
-
-/** Message after a save that dropped features (`SaveResult.lost`). */
-export function lostOnSaveMessage(lost: ReadonlyArray<FidelityFeature>): string | null {
-  if (lost.length === 0) return null;
-  const labels = lost.map((f) => featureLabel(f, 2));
-  return t("msg.savedWithout", { list: joinList(labels) });
-}

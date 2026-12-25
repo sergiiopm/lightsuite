@@ -146,7 +146,6 @@ function useWindowIntegration(controller: AppController | null): void {
       if (cancelled) return;
       const handlers = await Promise.all([
         getCurrentWindow().onCloseRequested(async (event) => {
-          if (!c.manager.anyDirty) return;
           event.preventDefault();
           await c.manager.requestCloseWindow();
         }),

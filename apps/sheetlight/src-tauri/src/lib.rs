@@ -102,8 +102,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            files::read_file_bytes,
-            files::write_file_bytes,
             take_launch_paths,
             engine::commands::engine_new_document,
             engine::commands::engine_open_document,

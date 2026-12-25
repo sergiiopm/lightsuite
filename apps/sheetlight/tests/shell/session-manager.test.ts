@@ -137,11 +137,11 @@ describe("SessionManager: dirty state, save and close", () => {
     const { manager, files } = await setup();
     const session = manager.active!;
     await manager.apply(session, [{ type: "setCells", sheet: session.activeSheet, cells: [{ row: 0, col: 0, input: "1" }] }]);
-    manager.requestClose(session.id);
+    await manager.requestClose(session.id);
     expect(manager.pending.get()).toEqual({ sessionId: session.id, closeWindow: false });
     await manager.confirmPending("cancel");
     expect(manager.sessions).toContain(session);
-    manager.requestClose(session.id);
+    await manager.requestClose(session.id);
     files.savePath = "C:\\x.xlsx";
     await manager.confirmPending("save");
     expect(manager.sessions).not.toContain(session);

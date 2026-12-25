@@ -1,6 +1,6 @@
 import { t } from "@/app/i18n";
 import { option } from "@/locales/area";
-import type { CsvOptions } from "@/engine/contract";
+import type { CsvOptions, DocumentInfo } from "@/engine/contract";
 
 // CSV import/export options for dialogs (labels follow the language).
 // `null` values mean "auto-detect" and are resolved by the native CSV store.
@@ -53,21 +53,9 @@ export function describeCsvOptions(options: CsvOptions): string {
 }
 
 /**
- * Options for saving a CSV opened from disk: keep what was detected on open
- * (so a `;`/Windows-1252/decimal-comma file is written back the same way),
- * with explicit user choices winning.
+ * Options for saving as CSV. What was a CSV keeps its delimiter, encoding and decimal mark,
+ * which the engine knows; `delimiter` is for the others.
  */
-export function csvSaveOptions(
-  detected: CsvOptions | null,
-  chosen?: Partial<CsvOptions>,
-): Partial<CsvOptions> {
-  const out: { -readonly [K in keyof CsvOptions]?: CsvOptions[K] } = {};
-  for (const key of ["delimiter", "encoding", "decimal"] as const) {
-    const value = chosen?.[key] ?? detected?.[key] ?? null;
-    if (value !== null) {
-      // Each key keeps its own literal type.
-      (out as Record<string, string>)[key] = value;
-    }
-  }
-  return out;
+export function csvSaveOptions(info: DocumentInfo, delimiter: CsvDelimiter): Partial<CsvOptions> | undefined {
+  return info.csv ? undefined : { delimiter };
 }

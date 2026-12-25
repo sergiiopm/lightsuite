@@ -82,6 +82,7 @@ export class WorkbookSession {
    * shell commits a pending edit before running toolbar/menu commands.
    */
   editor: ShellEditor | null = null;
+  private work: Promise<unknown> = Promise.resolve();
   /** Engine data events of this document (cells, sheetData, sheetInfo, structure, charts…). */
   readonly dataEvents = new Emitter<EngineEvent>();
   source: OpenSource;
@@ -105,6 +106,28 @@ export class WorkbookSession {
       info.loading ? { rowsLoaded: 0, bytesRead: 0, bytesTotal: 0, done: false, error: null } : null,
     );
     this.zoom = createStore(DEFAULT_VIEW.zoom);
+  }
+
+  /** Remembers something sent to the engine, for `settle`. */
+  track<T>(sent: Promise<T>): Promise<T> {
+    this.work = Promise.allSettled([this.work, sent]);
+    return sent;
+  }
+
+  /**
+   * Enters what is being typed and waits for the engine, so that `info` says whether there is
+   * something unsaved. False when the entry is not valid: the editor stays open.
+   */
+  async settle(): Promise<boolean> {
+    if (this.editor?.isEditing() && !this.editor.commit("none")) return false;
+    let work;
+    do {
+      work = this.work;
+      await work;
+      // An entry that the engine refuses opens the editor again just after.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } while (work !== this.work);
+    return !this.editor?.isEditing();
   }
 
   get doc(): DocumentId {

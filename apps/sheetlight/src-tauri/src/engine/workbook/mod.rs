@@ -46,7 +46,7 @@ use crate::xlsx_package::package::Package;
 use crate::xlsx_package::OriginalPackage;
 
 pub use clipboard::copy_values;
-pub use io::{import_csv_small, import_workbook, new_workbook, MODEL_LANGUAGE, MODEL_LOCALE};
+pub use io::{import_workbook, new_workbook, MODEL_LANGUAGE, MODEL_LOCALE};
 pub use functions::FUNCTION_NAMES;
 pub(crate) use styles::style_at;
 

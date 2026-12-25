@@ -17,6 +17,7 @@ use super::backend::{ApplyOutcome, DocumentBackend, EventSink, ImportedSheet, Im
 use super::blocks::{BlockCells, BlocksWriter};
 use super::types::*;
 use super::workbook::{self, WorkbookBackend};
+use crate::files::atomic_write;
 use crate::xlsx_package::{self, OriginalPackage};
 
 /// Engine thread stack: IronCalc evaluation recurses on long reference chains.
@@ -124,31 +125,7 @@ fn extension(path: &str) -> String {
 }
 
 fn read_file(path: &str) -> EngineResult<Vec<u8>> {
-    std::fs::read(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => EngineError::not_found("No se encontró el archivo."),
-        std::io::ErrorKind::PermissionDenied => EngineError::io("No hay permiso para abrir el archivo."),
-        _ => EngineError::io(format!("No se pudo leer el archivo: {e}")),
-    })
-}
-
-/// Writes through a temporary file in the same folder, then renames it over
-/// the target, so a failed save never leaves a truncated file.
-pub fn write_atomic(path: &str, bytes: &[u8]) -> EngineResult<()> {
-    let target = Path::new(path);
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let temp = target.with_file_name(format!(".{name}.sheetlight-tmp"));
-    let io_error = |e: std::io::Error| match e.kind() {
-        std::io::ErrorKind::PermissionDenied => {
-            EngineError::io("No hay permiso para guardar el archivo (¿está abierto en otro programa?).")
-        }
-        _ => EngineError::io(format!("No se pudo guardar el archivo: {e}")),
-    };
-    std::fs::write(&temp, bytes).map_err(io_error)?;
-    if let Err(e) = std::fs::rename(&temp, target) {
-        let _ = std::fs::remove_file(&temp);
-        return Err(io_error(e));
-    }
-    Ok(())
+    std::fs::read(path).map_err(|e| crate::files::io_error(&e))
 }
 
 /// Size and time of a file, to know whether it is still the one that was read.
@@ -264,19 +241,10 @@ impl EngineState {
             });
             sink
         };
-        let (backend, used, loading) = match crate::csv_store::open(path, options, id, sink) {
-            Ok((store, used)) => (Backend::Other(store), used, loading),
-            Err(e) if e.code == EngineErrorCode::Unsupported => {
-                // No fast store: read the CSV into a workbook.
-                let bytes = read_file(path)?;
-                let import = workbook::import_csv_small(&bytes, options, &file_stem(path))?;
-                (Backend::Workbook(Box::new(import.backend)), import.options, Arc::new(AtomicBool::new(false)))
-            }
-            Err(e) => return Err(e),
-        };
+        let (store, used) = crate::csv_store::open(path, options, id, sink)?;
         let doc = Document {
             id,
-            backend,
+            backend: Backend::Other(store),
             source_format: SourceFormat::Csv,
             path: Some(path.to_string()),
             warnings: Vec::new(),
@@ -310,7 +278,7 @@ impl EngineState {
                 let macros = matches!(extension(path).as_str(), "xlsm" | "xltm");
                 let (bytes, mut lost) = wb.save_xlsx(doc.original.as_ref(), macros)?;
                 lost.extend(doc.warnings.iter().filter(|w| w.on_save == OnSave::Lost).map(|w| w.feature));
-                write_atomic(path, &bytes)?;
+                atomic_write(path, &bytes)?;
                 lost
             }
             SaveFormat::Csv => {
@@ -341,7 +309,7 @@ impl EngineState {
                         written?;
                     }
                 }
-                write_atomic(path, &bytes)?;
+                atomic_write(path, &bytes)?;
                 drop(bytes);
                 // Everything but the values of one sheet is dropped.
                 let mut lost: Vec<FidelityFeature> = doc.warnings.iter().map(|w| w.feature).collect();
@@ -355,9 +323,7 @@ impl EngineState {
                 }
                 lost.dedup();
                 let doc = self.doc_mut(id)?;
-                if doc.csv.is_some() {
-                    doc.csv = Some(resolved);
-                }
+                doc.csv = Some(resolved);
                 doc.untouched = None;
                 lost
             }

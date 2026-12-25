@@ -1,11 +1,8 @@
-//! Native file I/O: binary IPC commands for the webview (no base64), the
-//! atomic write helper used by every save, and Spanish error messages.
+//! The atomic write used by every save, and the errors of files in Spanish.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-
-use tauri::ipc::{InvokeBody, Request, Response};
 
 use crate::engine::types::{EngineError, EngineErrorCode};
 
@@ -21,9 +18,8 @@ fn is_sharing_violation(error: &std::io::Error) -> bool {
     matches!(error.raw_os_error(), Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION))
 }
 
-/// Maps an I/O error while reading/opening `path` to an `EngineError`.
-pub fn io_error(error: &std::io::Error, path: &str) -> EngineError {
-    let _ = path;
+/// Maps an I/O error while reading or opening a file to an `EngineError`.
+pub fn io_error(error: &std::io::Error) -> EngineError {
     if is_sharing_violation(error) {
         return EngineError::io(MSG_IN_USE);
     }
@@ -79,7 +75,9 @@ pub fn atomic_write(path: impl AsRef<Path>, bytes: &[u8]) -> Result<(), EngineEr
 
 /// Like `atomic_write`, streaming the content through `fill` (CSV export).
 pub fn atomic_write_with(path: impl AsRef<Path>, fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> Result<(), EngineError> {
-    let target = path.as_ref();
+    // Saving through a symbolic link keeps the link.
+    let real = std::fs::canonicalize(path.as_ref()).unwrap_or_else(|_| path.as_ref().to_path_buf());
+    let target = real.as_path();
     if let Some(parent) = target.parent() {
         if !parent.as_os_str().is_empty() && !parent.exists() {
             return Err(EngineError::not_found("La carpeta de destino no existe."));
@@ -110,49 +108,6 @@ pub fn atomic_write_with(path: impl AsRef<Path>, fill: impl FnOnce(&mut std::fs:
             Err(write_error(&error, target))
         }
     }
-}
-
-/// Reads a file and returns its bytes as a raw (binary) IPC response.
-#[tauri::command]
-pub fn read_file_bytes(path: String) -> Result<Response, EngineError> {
-    let bytes = std::fs::read(&path).map_err(|e| io_error(&e, &path))?;
-    Ok(Response::new(bytes))
-}
-
-/// Writes the raw request body atomically to the path given in the
-/// percent-encoded `path` header.
-#[tauri::command]
-pub fn write_file_bytes(request: Request<'_>) -> Result<(), EngineError> {
-    let path = request
-        .headers()
-        .get("path")
-        .and_then(|v| v.to_str().ok())
-        .map(percent_decode)
-        .ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, "Falta la ruta del archivo."))?;
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err(EngineError::new(EngineErrorCode::InvalidOp, "El contenido a guardar no es válido."));
-    };
-    atomic_write(&path, bytes)
-}
-
-/// Decodes `%XX` escapes (UTF-8), as produced by `encodeURIComponent`.
-pub fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
-            if let Some(b) = hex {
-                out.push(b);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]
@@ -215,11 +170,5 @@ mod tests {
         drop(lock);
         assert_eq!(std::fs::read(&path).unwrap(), b"original");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn decodes_percent_paths() {
-        assert_eq!(percent_decode("C%3A%5CDatos%5CA%C3%B1o%202026.xlsx"), "C:\\Datos\\Año 2026.xlsx");
-        assert_eq!(percent_decode("100%"), "100%");
     }
 }

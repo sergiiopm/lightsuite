@@ -429,7 +429,7 @@ fn saving_to_a_missing_folder_fails_in_spanish_and_keeps_the_document() {
     actor.set(info.doc, info.active_sheet, 0, 30, "x");
     let target = scratch_dir("missing").join("no").join("existe").join("f.xlsx");
     let err = actor.save(info.doc, &target, SaveOptions { format: SaveFormat::Xlsx, sheet: None, csv: None }).expect_err("missing folder");
-    assert_eq!(err.code, EngineErrorCode::Io, "{err}");
+    assert_eq!(err.code, EngineErrorCode::NotFound, "{err}");
     assert!(!err.message.is_ascii() || err.message.contains("No se"), "Spanish message: {}", err.message);
     assert!(actor.info(info.doc).dirty, "a failed save keeps the document dirty");
 }
