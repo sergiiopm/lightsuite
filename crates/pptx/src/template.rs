@@ -470,24 +470,12 @@ pub fn new_deck(lang: &str) -> Result<Vec<u8>> {
     crate::package::build(&list)
 }
 
-/// The look of our tables: rules and no boxes, in the colors of the theme.
-pub const TABLE_STYLE: &str = "{7C1D5E0A-93B4-4F62-8A0B-6E2F9D3C5A18}";
+/// "No Style, No Grid" of Office. PowerPoint knows the names of styles that a deck brings but does
+/// not draw them, not even a copy of its own, so our look is in the cells: see `table`.
+pub const TABLE_STYLE: &str = "{2D5ABB26-0587-4C30-8999-92F81FD0307C}";
 pub fn table_style() -> String {
-    let none = |side: &str| format!("<a:{side}><a:ln><a:noFill/></a:ln></a:{side}>");
-    let rule = |side: &str, w: u32, alpha: &str| format!("<a:{side}><a:ln w=\"{w}\" cmpd=\"sng\"><a:solidFill><a:schemeClr val=\"tx2\">{alpha}</a:schemeClr></a:solidFill></a:ln></a:{side}>");
-    let soft = "<a:alpha val=\"30000\"/>";
-    let font = "<a:fontRef idx=\"minor\"><a:prstClr val=\"black\"/></a:fontRef>";
-    format!(
-        "<a:tblStyle styleId=\"{TABLE_STYLE}\" styleName=\"Slidelight\"><a:wholeTbl><a:tcTxStyle>{font}<a:schemeClr val=\"tx1\"/></a:tcTxStyle><a:tcStyle><a:tcBdr>{}{}{}{}{}{}</a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl><a:lastRow><a:tcTxStyle b=\"on\">{font}<a:schemeClr val=\"tx1\"/></a:tcTxStyle><a:tcStyle><a:tcBdr>{}</a:tcBdr></a:tcStyle></a:lastRow><a:firstRow><a:tcTxStyle b=\"on\">{font}<a:schemeClr val=\"tx2\"/></a:tcTxStyle><a:tcStyle><a:tcBdr>{}</a:tcBdr></a:tcStyle></a:firstRow></a:tblStyle>",
-        none("left"),
-        none("right"),
-        none("top"),
-        rule("bottom", 19_050, soft),
-        rule("insideH", 19_050, soft),
-        none("insideV"),
-        rule("top", 38_100, ""),
-        rule("bottom", 38_100, "")
-    )
+    let none: String = ["left", "right", "top", "bottom", "insideH", "insideV"].map(|s| format!("<a:{s}><a:ln><a:noFill/></a:ln></a:{s}>")).concat();
+    format!("<a:tblStyle styleId=\"{TABLE_STYLE}\" styleName=\"No Style, No Grid\"><a:wholeTbl><a:tcTxStyle><a:fontRef idx=\"minor\"><a:scrgbClr r=\"0\" g=\"0\" b=\"0\"/></a:fontRef><a:schemeClr val=\"tx1\"/></a:tcTxStyle><a:tcStyle><a:tcBdr>{none}</a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>")
 }
 
 /// The layout of a composition as a part, for decks that were written before it.

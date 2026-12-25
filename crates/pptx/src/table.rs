@@ -24,6 +24,58 @@ pub struct Cell {
 pub struct Row {
     pub raw: String,
     pub cells: Vec<Cell>,
+    role: Role,
+    /// It had the letters of its role, so they come off with it.
+    dressed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Head,
+    Body,
+    Total,
+}
+
+fn role(i: usize, rows: usize, total: bool) -> Role {
+    match i {
+        0 => Role::Head,
+        _ if total && i + 1 == rows => Role::Total,
+        _ => Role::Body,
+    }
+}
+
+/// The color of the header and of the rules.
+const COLOR: &str = "tx2";
+const STRONG: u32 = 38_100;
+const SOFT: u32 = 19_050;
+
+/// `tcPr` of a cell: rules above and below, and no boxes.
+fn cell(i: usize, rows: usize, total: bool, c: usize, cols: usize, a: &str) -> String {
+    let rule = |side: &str, strong: bool| {
+        let (w, soft) = if strong { (STRONG, String::new()) } else { (SOFT, format!("<{a}alpha val=\"30000\"/>")) };
+        format!("<{a}ln{side} w=\"{w}\" cap=\"flat\" cmpd=\"sng\" algn=\"ctr\"><{a}solidFill><{a}schemeClr val=\"{COLOR}\">{soft}</{a}schemeClr></{a}solidFill><{a}prstDash val=\"solid\"/></{a}ln{side}>")
+    };
+    let strong = |below: usize| below == 1 || total && below + 1 == rows;
+    let (l, r) = (if c == 0 { 0 } else { GAP / 2 }, if c + 1 == cols { 0 } else { GAP / 2 });
+    let top = if i == 0 { String::new() } else { rule("T", strong(i)) };
+    format!("<{a}tcPr marL=\"{}\" marR=\"{}\" marT=\"57150\" marB=\"57150\" anchor=\"ctr\">{top}{}</{a}tcPr>", l * 9525, r * 9525, rule("B", strong(i + 1)))
+}
+
+/// Whether nobody gave the cell a look of its own, also after PowerPoint wrote it again.
+fn is_ours(props: &str) -> bool {
+    if props.is_empty() {
+        return true;
+    }
+    let Ok(doc) = Doc::fragment(props) else { return false };
+    let Some(root) = doc.root() else { return false };
+    let mut rules = 0;
+    let all = doc.elements(root).all(|e| {
+        rules += 1;
+        let w = doc.plain(e, "w").and_then(|w| w.parse().ok()).unwrap_or(0);
+        let color = path(&doc, e, &["solidFill", "schemeClr"]).and_then(|c| doc.plain(c, "val"));
+        matches!(doc.local(e), "lnT" | "lnB") && matches!(w, STRONG | SOFT) && color.as_deref() == Some(COLOR)
+    });
+    all && rules > 0
 }
 
 /// The table of a frame, when it is one that lines can say: no merged cells.
@@ -52,7 +104,10 @@ pub fn read(doc: &Doc, tr: Id, a: &str) -> (Para, Row) {
     }
     let mut para = Para::join(paras, '\t', a);
     para.set_size(None);
-    (para, Row { raw: doc.src[doc.span(tr)].to_string(), cells })
+    let all = rows(doc, doc.parent(tr));
+    let role = role(all.iter().position(|&r| r == tr).unwrap_or(1), all.len(), all.len() > 2 && is_total(&para.text()));
+    let dressed = role != Role::Body && para.undress(COLOR);
+    (para, Row { raw: doc.src[doc.span(tr)].to_string(), cells, role, dressed })
 }
 
 fn is_amount(text: &str) -> bool {
@@ -138,6 +193,9 @@ pub fn write(lines: &[(&Para, Option<&Row>)], old: Option<(&Doc, Id)>, wide: i64
     };
     out.push_str(&grid);
     for (i, (row, (_, was))) in cells.into_iter().zip(lines).enumerate() {
+        let role = role(i, lines.len(), total);
+        // Somebody may have taken the bold off a header.
+        let dress = role != Role::Body && was.is_none_or(|w| w.dressed || w.role != role);
         let was = was.filter(|w| w.cells.len() == cols);
         let size = if i == 0 { (f64::from(SIZE) * HEAD).round() as u32 } else { SIZE };
         out.push_str(&format!("<{a}tr h=\"{}\">", tall * 9525));
@@ -155,11 +213,11 @@ pub fn write(lines: &[(&Para, Option<&Row>)], old: Option<(&Doc, Id)>, wide: i64
             };
             para.set_look(look);
             para.big = None;
+            if dress {
+                para.dress((role == Role::Head).then_some(COLOR));
+            }
             para.set_size(Some(size * 100));
-            let tcpr = kept.map(|k| k.props.clone()).filter(|p| !p.is_empty()).unwrap_or_else(|| {
-                let (l, r) = (if c == 0 { 0 } else { GAP / 2 }, if c + 1 == cols { 0 } else { GAP / 2 });
-                format!("<{a}tcPr marL=\"{}\" marR=\"{}\" marT=\"57150\" marB=\"57150\" anchor=\"ctr\"/>", l * 9525, r * 9525)
-            });
+            let tcpr = kept.map(|k| k.props.clone()).filter(|p| !is_ours(p)).unwrap_or_else(|| cell(i, lines.len(), total, c, cols, a));
             out.push_str(&format!("<{a}tc><{a}txBody><{a}bodyPr/><{a}lstStyle/>{}</{a}txBody>{tcpr}</{a}tc>", para.write()));
         }
         out.push_str(&format!("</{a}tr>"));
@@ -187,6 +245,14 @@ mod tests {
         let w = widths(&cells, 3, 1152);
         assert_eq!(w.iter().sum::<i64>(), 1152);
         assert!(w[0] > w[2] && w[2] > w[1] && w[1] > 90, "{w:?}");
+    }
+
+    #[test]
+    fn a_look_given_by_hand_is_told_from_ours() {
+        let ours = cell(1, 4, true, 0, 2, "a:");
+        assert!(is_ours(&ours) && is_ours(&cell(0, 1, false, 1, 2, "a:")));
+        assert!(!is_ours(&ours.replace("</a:tcPr>", "<a:solidFill><a:srgbClr val=\"FFFF00\"/></a:solidFill></a:tcPr>")));
+        assert!(!is_ours("<a:tcPr anchor=\"b\"/>"));
     }
 
     #[test]

@@ -118,6 +118,10 @@ fn pictures(out: &str, files: [&str; 3], look: Option<&str>) -> Result<(), Box<d
             s.apply(pptx::Edit::Picture { slide: id, line, after: last, media, name: name.into(), alt: alt.into() }, false, None, None)?;
             last = Some(line);
         }
+        // In the order they have above, also those before the first line.
+        let (mut texts, mut shown) = (written.into_iter(), s.everything()?.slides[i].reading.lines.clone().into_iter().filter(|l| l.picture.is_some()));
+        let all = lines.iter().filter_map(|t| if matches!(*t, "P" | "D") { shown.next() } else { texts.next() }).collect();
+        s.apply(pptx::Edit::Script { order: None, slides: vec![pptx::Written { id, title: text(title), lines: all, notes: String::new() }] }, false, None, None)?;
     }
     if let Some(l) = look.and_then(|l| pptx::LOOKS.iter().find(|x| x.id == l)) {
         s.apply(pptx::Edit::Theme { theme: pptx::Theme { colors: l.colors.map(String::from).to_vec(), fonts: l.fonts.map(String::from) } }, false, None, None)?;

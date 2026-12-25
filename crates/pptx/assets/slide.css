@@ -12,7 +12,7 @@ section div.s, section svg { position: absolute; overflow: visible; }
 .p.x { top: 0; }
 .p.x span, .p.x.e { line-height: calc(var(--l) * 1.33333px); }
 .p .b { display: inline-block; white-space: pre; text-indent: 0; user-select: none; }
-section table { position: absolute; border-collapse: collapse; table-layout: fixed; }
+section table { position: absolute; border-collapse: collapse; table-layout: fixed; --k: 1; --r: 0; --q: .01; }
 section td { overflow: hidden; }
 .x0 { position: absolute; inset: 0; border: 1px dashed #999; color: #777; font: 14px sans-serif; display: grid; place-items: center; }
 section .hint { display: none; }
