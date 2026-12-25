@@ -111,6 +111,11 @@ export interface ButtonArea {
 
 export type Unlisten = () => void;
 
+export interface Product {
+  name: string;
+  version: string;
+}
+
 export interface Backend {
   /** False in the browser fallback. */
   readonly isNative: boolean;
@@ -206,6 +211,8 @@ export interface Backend {
 
   // Window
   setTitle(title: string): Promise<void>;
+  /** From the build configuration. */
+  product(): Promise<Product>;
   minimize(): Promise<void>;
   toggleMaximize(): Promise<void>;
   /** Same as the close button: goes through `onCloseRequested`. */

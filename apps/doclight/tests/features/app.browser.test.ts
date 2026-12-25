@@ -270,6 +270,39 @@ it("asks for the name in the first comment or change, without stopping", async (
   await page.context().close();
 }, 30_000);
 
+it.each([["Doclight", "Doclight 1.2.3", 0], ["Doclight Beta", "Doclight Beta 1.2.3", 1]])("%s says its name and its version", async (name, full, marks) => {
+  const { page, errors } = await openApp(session, [], { path: `?product=${name}` });
+  await until(() => page.title(), `Documento 1 - ${name}`);
+  expect(await page.locator(".edition").allTextContents()).toEqual(marks ? ["Beta"] : []);
+  await page.keyboard.press("Control+,");
+  await until(() => page.locator(".fx-about span").textContent(), full);
+  await shot(page, `about-${marks}`);
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
+it("says what a document has and what can be done with it", async () => {
+  const { page, app } = await openApp(session);
+  await page.route("**/fixtures/controls.json", async (route) => {
+    const blank = await (await route.fetch({ url: route.request().url().replace("controls", "blank") })).json();
+    await route.fulfill({ json: { ...blank, preserved: [{ kind: "contentControl", count: 4 }, { kind: "watermark", count: 3 }, { kind: "columns", count: 2 }] } });
+  });
+  await app.answer("controls.docx");
+  await page.keyboard.press("Control+o");
+  await page.locator(".notice").waitFor();
+  const notice = () => page.locator(".notice").allTextContents().then((all) => all.join());
+  const text = await notice();
+  expect(text).toMatch(/^Contiene una marca de agua\. Doclight lo conserva al guardar, pero no lo edita\. Tiene 4 controles de contenido\. Aquí puedes cambiar su texto\./);
+  // It takes its room from the page and leaves the keys in the text.
+  const [page1, strip] = await Promise.all([page.locator(".canvas-documents").boundingBox(), page.locator(".notices").boundingBox()]);
+  expect(page1!.y + page1!.height).toBeLessThanOrEqual(strip!.y);
+  await app.text().click({ position: { x: 200, y: 200 } });
+  await page.locator(".notice p").click();
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(true);
+  await shot(page, "notice");
+  await page.context().close();
+});
+
 /** Text on screen with less contrast than 4.5 to 1, over the color that is really behind it. */
 const faint = (page: Page) => page.evaluate(() => {
   const paint = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;

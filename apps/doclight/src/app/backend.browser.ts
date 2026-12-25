@@ -292,6 +292,8 @@ const methods: Backend = {
   onFileChanged: changes.on,
 
   setTitle: async (title) => void (document.title = title),
+  /** `?product=Doclight Beta` in the address tries another build. */
+  product: async () => ({ name: new URLSearchParams(location.search).get("product") ?? "Doclight", version: "1.2.3" }),
   minimize: async () => {},
   toggleMaximize: async () => maximizing.emit((maximized = !maximized)),
   requestClose: async () => void (await controls.requestClose()),

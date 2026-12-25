@@ -1,4 +1,5 @@
 /** The backend of the app: thin calls to the Rust commands in `src-tauri`. */
+import { getName, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Backend, ButtonArea, DocumentFormat, FileFilter, OpenDialog, Unlisten } from "./backend";
@@ -116,6 +117,10 @@ export const native: Backend = {
   onFileChanged: (listener) => on("file-changed", listener),
 
   setTitle: (title) => call("window_title", { title }),
+  product: async () => {
+    const [name, version] = await Promise.all([getName(), getVersion()]);
+    return { name, version };
+  },
   minimize: () => call("window_minimize"),
   toggleMaximize: () => call("window_toggle_maximize"),
   requestClose: () => call("window_request_close"),
