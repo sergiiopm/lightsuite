@@ -41,7 +41,9 @@ node src-tauri/tests/app/native.mjs       every call of backend.ts in the real a
 cargo build --example hidden              once, from src-tauri, for the next one
 node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, clipboard, restart, crash, twins, licenses
 node src-tauri/tests/app/fonts.mjs        Aptos with the fonts of Office, without them and damaged: add --debug
-node src-tauri/tests/app/output.mjs       PDF and printing with far, broken and 200 big pictures, and what is not drawn: add --debug
+node src-tauri/tests/app/output.mjs       PDF and printing with far, broken and 200 big pictures, what is not drawn, and the memory: add --debug
+node src-tauri/tests/app/selected.mjs     keys with a chart, a diagram, an embedded file or a block selected: add --debug
+node src-tauri/tests/app/measure.mjs      memory, time and size of the PDF of an album of 60 photographs, or as many as you say
 node src-tauri/tests/app/marks.mjs        page borders, line numbers and drop caps: add --debug
 node src-tauri/tests/app/start.mjs        time until the window and the text, release build
 ```
@@ -80,6 +82,13 @@ adding a word to the dictionary, printing on paper, network drives, and the Snap
   close the window deletes it. A page that hangs can be closed on the second try and keeps its snapshots.
 - **PDF** uses DevTools `Page.printToPDF`, the engine of `PrintToPdf`, because it respects the size of each
   `@page` and adds the outline and the accessibility tags.
+  The browser keeps the PDF and `IO.read` gives it 4 MB at a time, so the memory of the app does not depend on its size.
+  Before, 60 photographs of 12 megapixels (145 MB of PDF) took 1.6 GB of the app. Now they take what the open document does, 187 MB.
+- **Pictures of a PDF** (`src/layout/print-pictures.ts`): 200 pixels per inch, which is what Word 365 leaves with its default options. It brings
+  down 300 and leaves 240, so the limit here is 250. A JPEG stays a JPEG, the others are PNG, and an SVG is not touched. "Export to PDF with the
+  original images" skips it, and so does printing. The pictures come a few at a time, so `holdPrinted` keeps those of a document closed meanwhile.
+- `src-tauri/tests/app/measure.mjs` measures an album: opening, going through it and its PDF. The open document stays whole in the memory of
+  the app, 480 MB for 200 photographs and twice that for a moment while it opens. The page does not keep the pictures decoded.
 - **Snap Layouts**: an invisible child window over the maximize button tells Windows what it is
   (`src/snap.rs`). It needs `supportedOS` in `windows/app.manifest`. The page paints the states from
   `onMaximizeButton`.

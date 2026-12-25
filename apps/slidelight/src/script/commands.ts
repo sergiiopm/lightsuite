@@ -46,6 +46,8 @@ export const isWide = ({ selection }: EditorState): boolean =>
 export function removed(state: EditorState): Transaction {
   const { selection, doc, tr } = state;
   if (selection instanceof AllSelection) return caret(tr.replaceWith(0, doc.content.size, slide.create(doc.firstChild!.attrs, [title.create(), noteNode("")])), 2);
+  // With nothing selected it would leave the marks of the letter after the caret for what is typed.
+  if (selection.empty) return tr;
   if (!isWide(state)) return tr.deleteSelection();
   const { $from, $to } = selection;
   const [head, rest] = [$from.parent.content.cut(0, $from.parentOffset), $to.parent.content.cut($to.parentOffset)];
@@ -88,6 +90,11 @@ export const newSlide: Command = (state, dispatch) => {
   return true;
 };
 
+/** A new line below one that has a single look goes on with it, but not with its bold: see `Para::after` in the engine. */
+function goesOn(tr: Transaction, above: Node): Transaction {
+  const [first, ...rest] = above.children.map((child) => schema.marks.look.isInSet(child.marks));
+  return first && !tr.selection.$from.parent.content.size && rest.every((mark) => mark?.eq(first)) ? tr.setStoredMarks([first]) : tr;
+}
 /** A line below. On an empty line, the slide ends there and the rest goes to a new one. */
 export const enter: Command = (state, dispatch) => {
   if (!dispatch) return true;
@@ -126,7 +133,7 @@ export const enter: Command = (state, dispatch) => {
     const rest = parent.content.cut($from.parentOffset);
     tr.delete($from.pos, $from.end());
     const at = $from.after(2) - rest.size;
-    dispatch(caret(tr.insert(at, line.create({ id: newLineId() }, rest)), at + 1));
+    dispatch(goesOn(caret(tr.insert(at, line.create({ id: newLineId() }, rest)), at + 1), parent));
     return true;
   }
   if ($from.parentOffset === 0) {
@@ -136,7 +143,7 @@ export const enter: Command = (state, dispatch) => {
     dispatch(tr.scrollIntoView());
     return true;
   }
-  dispatch(tr.split($from.pos, 1, [{ type: line, attrs: { ...parent.attrs, id: newLineId() } }]).scrollIntoView());
+  dispatch(goesOn(tr.split($from.pos, 1, [{ type: line, attrs: { ...parent.attrs, id: newLineId() } }]).scrollIntoView(), parent));
   return true;
 };
 
@@ -405,8 +412,9 @@ export function paste(state: EditorState, { slides, joins: [joinsTop, joinsLow] 
     }
     if (!pieces.some((piece) => piece.text)) return null;
     // Without a style of its own it takes the one around it.
-    if (pieces.every((piece) => !piece.bold && !piece.italic && !piece.link)) tr.insertText(pieces.map((piece) => piece.text).join(""));
-    else tr.insert($from.pos, inline(pieces));
+    const around = $from.marks().find(({ type }) => type === schema.marks.look)?.attrs.key as string | undefined;
+    if (pieces.every((piece) => !piece.bold && !piece.italic && !piece.link && !piece.look) && !joinsTop) tr.insertText(pieces.map((piece) => piece.text).join(""));
+    else tr.insert($from.pos, inline(joinsTop ? pieces : pieces.map((piece) => ({ ...piece, look: piece.look ?? around }))));
     if (only.list !== "none" && parent.type === line && !inside) tr.setNodeMarkup($from.before(2), undefined, { ...parent.attrs, list: only.list, level: only.level });
     return tr.scrollIntoView();
   }

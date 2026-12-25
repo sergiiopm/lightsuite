@@ -86,6 +86,8 @@ describe.skipIf(!cli)(cli ? "page borders and line numbers" : "page borders and 
       let at = 0;
       editor.state.doc.forEach((node, pos) => { if (!at && node.attrs.sectionId) at = pos; });
       editor.commands.setTextSelection(at - 1);
+      // The command for the focus waits for a frame, and a key before that is lost.
+      harness.view.focus();
     });
     await keys("Enter", "Enter");
     await frame();

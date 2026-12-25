@@ -6,7 +6,7 @@ fn run(text: &str) -> Vec<Run> {
     if text.is_empty() {
         return Vec::new();
     }
-    vec![Run { text: text.into(), bold: false, italic: false, link: None }]
+    vec![Run { text: text.into(), bold: false, italic: false, link: None, look: None }]
 }
 
 /// `- ` opens a bullet and `1. ` a number.
@@ -334,7 +334,7 @@ fn animations_of_others_follow_their_paragraph() {
     let shapes = pptx::Deck::open(s.bytes().unwrap()).unwrap().shapes(0).unwrap();
     let old: Vec<String> = shapes.into_iter().find(|v| v.id == 3).unwrap().text.unwrap().split('\n').map(str::to_string).collect();
     let set = |s: &mut Session, text: &[String]| {
-        s.apply(Edit::Text { slide, id: 3, nth: 0, text: text.join("\n"), grow: None }, false, None, None).unwrap();
+        s.apply(Edit::Text { slide, id: 3, nth: 0, text: text.join("\n"), runs: None, cell: None, grow: None }, false, None, None).unwrap();
     };
     // One more on top: all go one down.
     let mut more = old.clone();

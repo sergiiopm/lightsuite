@@ -4,6 +4,7 @@ mod allowed;
 mod commands;
 mod disk;
 mod documents;
+mod drawings;
 mod error;
 mod leftover;
 mod media;
@@ -80,7 +81,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(drops.clone());
     app.manage(Arc::new(RecentFiles::new(data.join("recent.json"))));
     app.manage(window::WindowState::new(data.join("window.json")));
-    let fonts = own.as_ref().and_then(|_| std::env::var_os(FONT_FOLDER)).map(PathBuf::from).or_else(OfficeFonts::default_folder);
+    let fonts = own.as_ref().and_then(|_| std::env::var_os(FONT_FOLDER)).map_or_else(OfficeFonts::default_folders, |folder| vec![folder.into()]);
     app.manage(Arc::new(OfficeFonts::new(fonts)));
     app.manage(JumpList(own.is_none()));
     let files = files_in(&arguments, &here);
@@ -156,6 +157,9 @@ pub fn run() {
             commands::add_media,
             commands::copy_parts,
             commands::hold_copied,
+            commands::hold_printed,
+            drawings::draw_objects,
+            drawings::drawing_rules,
             commands::read_file,
             commands::existing_files,
             commands::pick_open,

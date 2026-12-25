@@ -61,6 +61,17 @@ pub fn replace(doc: &Doc, patch: &mut Patch, body: Id, new: &str) -> Result<()> 
     let new: Vec<Vec<char>> = new.replace('\r', "").split('\n').map(|l| l.chars().collect()).collect();
     let (head, tail) = common(&old, &new);
     let (old_mid, new_mid) = (head..old.len() - tail, &new[head..new.len() - tail]);
+    let empty = |i: &Item| i.kind == Kind::Field && i.text.is_empty();
+    if !old_mid.is_empty() && !new_mid.is_empty() && old_mid.len().max(new_mid.len()) > 1 && !old_mid.clone().any(|i| items(doc, paras[i]).iter().any(empty)) {
+        // Lines were split or joined.
+        let xml = crate::para::rearrange(doc, &paras[old_mid.clone()], new_mid, &a_prefix(doc));
+        let xml = xml.ok_or_else(|| Error::Invalid("the text holds an object that cannot be removed here".into()))?;
+        patch.replace(doc.span(paras[head]), bind(doc, xml));
+        for i in old_mid.skip(1) {
+            patch.remove(paras[i]);
+        }
+        return Ok(());
+    }
     let both = old_mid.len().min(new_mid.len());
     for (i, want) in new_mid.iter().enumerate().take(both) {
         edit(doc, patch, paras[head + i], want)?;
@@ -83,7 +94,10 @@ pub fn replace(doc: &Doc, patch: &mut Patch, body: Id, new: &str) -> Result<()> 
             let end = child(doc, model, "endParaRPr");
             let run = items(doc, model).into_iter().rev().find(|i| i.kind == Kind::Run);
             let props = run.map_or(end, |i| child(doc, i.node, "rPr"));
-            xml.push_str(&format!("<{a}p>{ppr}{}</{a}p>", runs(want, &run_props(doc, props, &a), &a)?));
+            let props = run_props(doc, props, &a);
+            // Without letters, it says how those to come will be.
+            let end = if want.is_empty() { props.replace("rPr", "endParaRPr") } else { String::new() };
+            xml.push_str(&format!("<{a}p>{ppr}{}{end}</{a}p>", runs(want, &props, &a)?));
         }
         patch.replace(at..at, bind(doc, xml));
     }

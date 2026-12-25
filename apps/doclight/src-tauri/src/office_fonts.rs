@@ -1,4 +1,4 @@
-//! Fonts that Office downloads for itself. Windows does not know them, Aptos among them, so Doclight
+//! Fonts that Office keeps for itself. Windows does not know them, Aptos among them, so Doclight
 //! reads them where Office keeps them. Their license allows no copy: they are never written anywhere,
 //! and the page gets the bytes of one only through `media.rs`.
 
@@ -44,20 +44,23 @@ struct Font {
 }
 
 pub struct OfficeFonts {
-    folder: Option<PathBuf>,
+    folders: Vec<PathBuf>,
     files: Mutex<HashMap<String, PathBuf>>,
 }
 
 impl OfficeFonts {
-    pub fn new(folder: Option<PathBuf>) -> Self {
-        OfficeFonts { folder, files: Mutex::default() }
+    pub fn new(folders: Vec<PathBuf>) -> Self {
+        OfficeFonts { folders, files: Mutex::default() }
     }
 
-    pub fn default_folder() -> Option<PathBuf> {
-        Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\FontCache\4\CloudFonts"))
+    /// Those it downloads, and those it brings without giving them to Windows.
+    pub fn default_folders() -> Vec<PathBuf> {
+        let from = |name: &str, rest: &str| Some(PathBuf::from(std::env::var_os(name)?).join(rest));
+        const OWN: &str = r"Microsoft Office\root\VFS\Fonts\private";
+        [from("LOCALAPPDATA", r"Microsoft\FontCache\4\CloudFonts"), from("ProgramFiles", OWN), from("ProgramFiles(x86)", OWN)].into_iter().flatten().collect()
     }
 
-    /// Where each font of a document is. The folder is only looked at if Windows lacks one.
+    /// Where each font of a document is. The folders are only looked at if Windows lacks one.
     pub fn find(&self, names: Vec<String>, is_installed: impl Fn(&str) -> bool) -> Vec<Found> {
         let installed: Vec<bool> = names.iter().map(|name| is_installed(name)).collect();
         let fonts = if installed.contains(&false) { self.scan() } else { Vec::new() };
@@ -83,13 +86,15 @@ impl OfficeFonts {
     }
 
     fn scan(&self) -> Vec<Font> {
-        // Resolved, so that a link inside the folder cannot lead out of it.
-        let Some(root) = self.folder.as_ref().and_then(|folder| folder.canonicalize().ok()) else { return Vec::new() };
-        let inside = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+        let inside = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect::<Vec<_>>();
+        // Resolved, so that a link inside a folder cannot lead out of it. Each family of the downloaded ones has a folder.
+        let paths = self.folders.iter().filter_map(|folder| folder.canonicalize().ok()).flat_map(|root| {
+            let all = inside(&root).into_iter().flat_map(|path| if path.is_dir() { inside(&path) } else { vec![path] });
+            all.filter_map(|path| path.canonicalize().ok()).filter(|path| path.starts_with(&root) && path.is_file()).collect::<Vec<_>>()
+        });
         let mut files = HashMap::new();
         let mut fonts = Vec::new();
-        for path in inside(&root).filter(|path| path.is_dir()).flat_map(|family| inside(&family)) {
-            let Some(path) = path.canonicalize().ok().filter(|path| path.starts_with(&root) && path.is_file()) else { continue };
+        for path in paths {
             // The same every time, for the fonts that a page has not asked for yet.
             let mut hash = DefaultHasher::new();
             path.hash(&mut hash);
@@ -218,12 +223,23 @@ pub mod tests {
     #[test]
     fn finds_the_newest_file_of_each_face() {
         let dir = cache();
-        let fonts = OfficeFonts::new(Some(dir.0.clone()));
+        let fonts = OfficeFonts::new(vec![dir.0.clone()]);
         let mut found = fonts.find(vec!["aptos".into(), "Arial".into(), "Nowhere".into()], |name| name == "Arial");
         let faces = std::mem::take(&mut found[0].faces);
         assert_eq!(faces.iter().map(|f| (f.bold, f.italic, f.line)).collect::<Vec<_>>(), [(false, false, 1.28), (true, true, 1.0)]);
         assert_eq!(fonts.read(&faces[0].id).unwrap().0, std::fs::read(dir.0.join(r"Aptos\2.ttf")).unwrap());
         assert_eq!(found.iter().map(|f| (f.installed, f.faces.len())).collect::<Vec<_>>(), [(false, 0), (true, 0), (false, 0)]);
+    }
+
+    /// Those of the installation are together in one folder.
+    #[test]
+    fn looks_in_every_folder() {
+        let (dir, own) = (cache(), Folder::new());
+        own.file("GARA.TTF", &font("Garamond", 1, 0x40));
+        let fonts = OfficeFonts::new(vec![dir.0.clone(), PathBuf::from(r"C:\nowhere"), own.0.clone()]);
+        let found = fonts.find(vec!["Aptos".into(), "Garamond".into()], |_| false);
+        assert_eq!(found.iter().map(|f| f.faces.len()).collect::<Vec<_>>(), [2, 1]);
+        assert!(fonts.read(&found[1].faces[0].id).is_ok());
     }
 
     /// Every byte with other values, and every length. Nothing panics, asks for too much memory or invents a height.
@@ -263,7 +279,7 @@ pub mod tests {
     #[test]
     fn what_takes_the_place_of_a_font_is_not_given() {
         let dir = cache();
-        let fonts = OfficeFonts::new(Some(dir.0.clone()));
+        let fonts = OfficeFonts::new(vec![dir.0.clone()]);
         let id = fonts.find(vec!["Aptos".into()], |_| false)[0].faces[0].id.clone();
         assert!(fonts.read(&id).is_ok());
         dir.file(r"Aptos\2.ttf", b"private notes");
@@ -285,8 +301,8 @@ pub mod tests {
 
     #[test]
     fn a_pc_without_office_has_none() {
-        for folder in [None, Some(PathBuf::from(r"C:\nowhere\fonts"))] {
-            let found = OfficeFonts::new(folder).find(vec!["Aptos".into()], |_| false);
+        for folders in [Vec::new(), vec![PathBuf::from(r"C:\nowhere\fonts")]] {
+            let found = OfficeFonts::new(folders).find(vec!["Aptos".into()], |_| false);
             assert!(!found[0].installed && found[0].faces.is_empty());
         }
     }
@@ -299,7 +315,7 @@ pub mod tests {
         outside.file(r"Aptos\9.ttf", &font("Outside", 1, 0x40));
         let link = dir.0.join("Linked");
         junction(&link, &outside.0.join("Aptos"));
-        let fonts = OfficeFonts::new(Some(dir.0.clone()));
+        let fonts = OfficeFonts::new(vec![dir.0.clone()]);
         assert!(fonts.read("0").is_err(), "nothing was looked for yet");
         assert!(fonts.find(vec!["Outside".into()], |_| false)[0].faces.is_empty());
         for id in ["9.ttf", "..", "1.ttf", r"..\..\a.ttf", r"C:\Windows\Fonts\arial.ttf", r"Catalog\notes.txt", "-1", "99", ""] {

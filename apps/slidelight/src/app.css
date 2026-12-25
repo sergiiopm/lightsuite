@@ -37,6 +37,11 @@ body { user-select: none; }
 .ui-pop.fx-link { padding: 14px; }
 .ui-pop .suggestion { font-weight: 700; }
 .ui-pop [role="none"] > .ui-separator:last-child { display: block; }
+/* What letters look like on their slide, as far as a script can say it. Colors are brought to where they are read. */
+.look { text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.look-color { color: oklch(from var(--letter, var(--ink)) clamp(.3, l, .6) c h); }
+:root[data-theme="dark"] .look-color { color: oklch(from var(--letter, var(--ink)) clamp(.7, l, .95) c h); }
+.look-up, .look-down { font-size: .72em; line-height: 0; vertical-align: super; } .look-down { vertical-align: sub; }
 .link { text-decoration: underline; text-decoration-color: var(--ink-3); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .li[data-level="1"] { margin-left: 20px; } .li[data-level="2"] { margin-left: 40px; } .li[data-level="3"] { margin-left: 60px; } .li[data-level="4"] { margin-left: 80px; }
 .li[data-list="bullet"]::before { content: ""; position: absolute; left: 4px; top: 12px; width: 5px; height: 5px; background: currentColor; }

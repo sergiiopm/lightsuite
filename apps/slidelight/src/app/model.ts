@@ -1,6 +1,10 @@
 /** What the engine says of a deck. Mirrors `crates/pptx/src/{session,lines,para}.rs`. */
-/** `link`: an address, or "#" and the number of a slide. */
-export interface Run { text: string; bold?: boolean; italic?: boolean; link?: string }
+import type { Look } from "~/script/looks";
+
+/** `link`: an address, or "#" and the number of a slide. `look`: the key of everything else that they look like. */
+export interface Run { text: string; bold?: boolean; italic?: boolean; link?: string; look?: string }
+export const looksSame = (a: Omit<Run, "text">, b: Omit<Run, "text">): boolean =>
+  Boolean(a.bold) === Boolean(b.bold) && Boolean(a.italic) === Boolean(b.italic) && a.link === b.link && a.look === b.look;
 export type ListKind = "none" | "bullet" | "number";
 export interface Line {
   id: number;
@@ -30,6 +34,8 @@ export interface PictureInfo {
 }
 /** Twelve colors as "RRGGBB": text, background, the second of each, six accents and two of links. Fonts of titles and of text. */
 export interface Theme { colors: string[]; fonts: [string, string] }
+/** The names that a file has for each of them. */
+export const COLOR_NAMES: readonly (readonly string[])[] = [["tx1", "dk1"], ["bg1", "lt1"], ["tx2", "dk2"], ["bg2", "lt2"], ...[1, 2, 3, 4, 5, 6].map((number) => [`accent${number}`]), ["hlink"], ["folHlink"]];
 export interface LayoutView { part: string; name: string }
 
 export interface Thing { id: number; nth: number; kind: string; name: string }
@@ -101,6 +107,8 @@ export interface Changed {
   /** Shapes that this change made. */
   made: Picked[];
   sections: Section[];
+  /** What is behind the keys of the letters of these slides. */
+  looks: Record<string, Look>;
 }
 /** A name for a stretch of slides. All of them are in one, or there are none. */
 export interface Section { id: string; name: string; slides: number[] }
@@ -146,7 +154,8 @@ export type Edit =
   | { type: "compose"; slide: number; composition: Composition | null }
   | { type: "arrange"; slide: number; shapes: Shift[] }
   /** `grow`: how much a box that is as tall as its text goes down and gets taller. */
-  | { type: "text"; slide: number; id: number; nth: number; text: string; grow?: [number, number] }
+  /** `runs`: its letters by paragraphs, with their looks. `cell`: row and column, in a table. */
+  | { type: "text"; slide: number; id: number; nth: number; text: string; runs?: Run[][]; cell?: [number, number]; grow?: [number, number] }
   | { type: "remove"; slide: number; shapes: Picked[] }
   | { type: "stack"; slide: number; shapes: Picked[]; to: Stack }
   | { type: "group"; slide: number; shapes: Picked[] }
@@ -174,7 +183,50 @@ export type Edit =
   /** Without `covers`, covers are left with none. */
   | { type: "footers"; slides: number[]; covers: boolean; footers: Footers }
   /** Slides with a transition of others keep it. */
-  | { type: "transition"; slides: number[]; kind: Passing };
+  | { type: "transition"; slides: number[]; kind: Passing }
+  | { type: "format"; places: Dress[] };
 export interface Fitted { id: number; nth: number; scale: number; less: number }
+
+// ---------------------------------------------------------------- the format, of `crates/pptx/src/format.rs`
+
+/** Bold, italic and the key of the rest. */
+export interface Wear { bold: boolean; italic: boolean; look: string | null }
+/** A change of some letters. What is not said stays. */
+export interface Letters {
+  bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean;
+  /** Percent of a line. */
+  baseline?: number;
+  font?: string; size?: number; color?: string;
+  /** First of all, nothing of their own. */
+  clear?: boolean;
+  /** First of all, the look of others. */
+  wear?: Wear;
+  /** What their place has on by itself, so that taking it off is written. */
+  given?: string[];
+}
+export type Align = "l" | "ctr" | "r" | "just";
+/** A change of whole paragraphs. `line` is times a line, and the rest points. */
+export interface Block { align?: Align; list?: ListKind; step?: number; line?: number; before?: number; after?: number }
+/** Where a change goes. Without a paragraph, all of the shape. */
+export interface Dress extends Picked { slide: number; para?: number; from?: number; to?: number; letters?: Letters; block?: Block }
+/** Letters with all that they inherit. */
+export interface Style { font: string; size: number; bold: boolean; italic: boolean; underline: boolean; strike: boolean; baseline: number; color: string | null }
+export interface Styled extends Picked {
+  /** Which one of the shape, those of its cells too. */
+  para: number;
+  cell: [number, number] | null;
+  line: number | null;
+  title: boolean;
+  align: string; list: ListKind; level: number;
+  /** Null when it is so many points. */
+  spacing: number | null;
+  before: number; after: number;
+  /** Letters that say nothing. */
+  base: Style;
+  runs: Run[];
+  /** What would be written where there is nothing. */
+  end: Wear;
+}
+export interface Styles { paras: Styled[]; looks: Record<string, Look>; colors: [string, string][]; fonts: [string, string] }
 
 export const plain = (runs: readonly Run[]): string => runs.map(({ text }) => text).join("");

@@ -52,7 +52,7 @@ fn sample(out: &str) -> Result<(), Box<dyn Error>> {
     let mut line = 0;
     let all = slides.iter().enumerate().map(|(i, (title, lines, notes))| pptx::Written {
         id: 256 + i as u32,
-        title: vec![pptx::Run { text: title.to_string(), bold: false, italic: false, link: None }],
+        title: vec![pptx::Run { text: title.to_string(), bold: false, italic: false, link: None, look: None }],
         lines: lines
             .iter()
             .map(|t| {
@@ -63,7 +63,7 @@ fn sample(out: &str) -> Result<(), Box<dyn Error>> {
                     _ => (pptx::List::None, *t),
                 };
                 let bold = t.starts_with('*');
-                pptx::ScriptLine { id: line, runs: vec![pptx::Run { text: t.trim_start_matches('*').into(), bold, italic: false, link: None }], list, level: 0, picture: None }
+                pptx::ScriptLine { id: line, runs: vec![pptx::Run { text: t.trim_start_matches('*').into(), bold, italic: false, link: None, look: None }], list, level: 0, picture: None }
             })
             .collect(),
         notes: notes.to_string(),
@@ -98,7 +98,7 @@ fn pictures(out: &str, files: [&str; 3], look: Option<&str>) -> Result<(), Box<d
     for (i, (title, lines)) in slides.iter().enumerate() {
         let id = 256 + i as u32;
         order.push(id);
-        let text = |t: &str| vec![pptx::Run { text: t.into(), bold: false, italic: false, link: None }];
+        let text = |t: &str| vec![pptx::Run { text: t.into(), bold: false, italic: false, link: None, look: None }];
         let mut last = None;
         let mut written = Vec::new();
         for t in lines.iter().filter(|t| !matches!(**t, "P" | "D")) {

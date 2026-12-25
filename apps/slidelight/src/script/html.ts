@@ -2,7 +2,7 @@
  * What Word, the web and other decks leave on the clipboard, as slides. Only what a script can say comes in:
  * lines, lists, bold, italic and links, tables as rows with tabs, and headings, which start a slide.
  */
-import type { ListKind, Run } from "~/app/model";
+import { looksSame, type ListKind, type Run } from "~/app/model";
 import type { Pasted, PlainLine, PlainSlide } from "./paste";
 import { BULLET, NUMBER } from "./paste";
 
@@ -13,7 +13,8 @@ const isBlock = (node: Node): boolean => BLOCKS.has(node.nodeName);
 const isGone = (element: Element): boolean =>
   NOTHING.has(element.nodeName.toUpperCase()) || element.hasAttribute("hidden") || styleOf(element, "display") === "none" || styleOf(element, "mso-hide") === "all";
 
-interface Look { bold: boolean; italic: boolean; exact: boolean; link?: string }
+/** `look` is only of what was copied here. */
+interface Look { bold: boolean; italic: boolean; exact: boolean; own?: boolean; link?: string; look?: string }
 /** Places inside a page mean nothing here. A slide of a script says its number. */
 const hrefOf = (element: Element): string | undefined => {
   const jump = element.getAttribute("data-jump");
@@ -29,17 +30,18 @@ function lookOf(element: Element, look: Look): Look {
   const slant = styleOf(element, "font-style");
   if (slant) italic = slant !== "normal";
   const link = element.nodeName === "A" ? hrefOf(element) ?? look.link : look.link;
-  return { bold, italic, link, exact: look.exact || element.nodeName === "PRE" || /^pre/.test(styleOf(element, "white-space")) };
+  return { bold, italic, link, own: look.own, look: (look.own && element.getAttribute("data-look")) || look.look, exact: look.exact || element.nodeName === "PRE" || /^pre/.test(styleOf(element, "white-space")) };
 }
 
 /** The text of an element, without the blocks inside it unless `whole`. */
 function runsIn(element: Element, look: Look, whole = false): Run[] {
   const runs: Run[] = [];
-  const add = (text: string, { bold, italic, link }: Look) => {
+  const add = (text: string, now: Look) => {
     if (!text) return;
+    const { bold, italic, link, look: key } = now;
     const last = runs.at(-1);
-    if (last && Boolean(last.bold) === bold && Boolean(last.italic) === italic && last.link === link) last.text += text;
-    else runs.push({ text, ...(bold && { bold }), ...(italic && { italic }), ...(link && { link }) });
+    if (last && looksSame(last, now)) last.text += text;
+    else runs.push({ text, ...(bold && { bold }), ...(italic && { italic }), ...(link && { link }), ...(key && { look: key }) });
   };
   const walk = (parent: Element, now: Look) => {
     for (const node of parent.childNodes) {
@@ -226,7 +228,7 @@ export const clipOf = (html: string): string => /data-clip="([^"]*)"/.exec(html)
 /** What was copied in a script. `data-ends` says whether each end was in the middle of a text. */
 export function readOwn(html: string): Pasted {
   const { body } = new DOMParser().parseFromString(html, "text/html");
-  const exact: Look = { bold: false, italic: false, exact: true };
+  const exact: Look = { bold: false, italic: false, exact: true, own: true };
   const read = (parent: Element): PlainSlide => {
     const slide: PlainSlide = { lines: [], notes: "" };
     for (const node of parent.children) {

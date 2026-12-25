@@ -1,12 +1,13 @@
 /**
  * Breaks a paragraph into lines when the room changes from one line to the next: text on
- * both sides of an object, and paragraphs that go on in a column of another width. CSS
- * floats cannot do either, so the lines are worked out here from the widths of the words,
- * and the browser is led to the same ones with empty boxes at the end of each stretch.
+ * both sides of an object, text beside any object in columns, and paragraphs that go on in a
+ * column of another width. CSS floats cannot do it, so the lines are worked out here from
+ * the widths of the words, and the browser is led to the same ones with empty boxes.
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Decoration } from "@tiptap/pm/view";
 import type { LayoutSpec, SpecKind, Wanted } from "./decorations";
+import { floatingOf } from "./floating";
 
 /** Room for text in a line, from the left of the paragraph's content. */
 export interface Slot { left: number; right: number }
@@ -21,13 +22,38 @@ export interface Unit {
   right: number;
   /** A manual line break follows. */
   hard: boolean;
+  /** What it takes over and under the baseline. Only in paragraphs whose lines are not all the same. */
+  up?: number;
+  down?: number;
+  /** Its width depends on where it starts. */
+  tab?: boolean;
+  /** First letter of a word wider than the column: where the word ends. It starts in a line of its own and is cut anywhere. */
+  whole?: number;
 }
 
-export interface Stretch { first: number; last: number; slot: Slot }
+/** Tab stops of a paragraph, pixels from the text margin, and the distance from it to the paragraph's content. */
+export interface Tabs { stops: { at: number; align: string }[]; indent: number; every: number }
+
+/** What an object takes of a line, from the left of the paragraph's content, and where it ends down the page. */
+export interface Span { left: number; right: number; bottom: number }
+/** The objects at some height of the page. */
+export type Beside = (top: number, bottom: number) => Span[];
+
+export interface Stretch {
+  first: number;
+  last: number;
+  slot: Slot;
+  /** What its tabs take over what the words say. */
+  wider?: number;
+}
 export interface FlowLine {
   /** Offset where it starts. */
   start: number;
   parts: Stretch[];
+  /** Space left above, down to where the text fits. */
+  rise?: number;
+  /** Without the rise, when not all lines are the same. */
+  height?: number;
 }
 
 const EPS = 0.02;
@@ -39,6 +65,9 @@ export class TextFlow {
     readonly indent: number,
     /** Margins and padding at both sides. */
     readonly insets: number,
+    /** The least a line takes over and under the baseline, when not all are the same. */
+    readonly strut?: { up: number; down: number },
+    readonly tabs?: Tabs,
   ) {}
 
   /** `keep` are lines already placed. Null when a word is wider than its line. */
@@ -49,23 +78,111 @@ export class TextFlow {
     let at = lastKept ? lastKept.last + 1 : 0;
     while (at < units.length) {
       const line = lines.length;
-      const parts: Stretch[] = [];
-      const start = units[at].from;
-      let ended = false;
-      for (const slot of slotsOf(line)) {
-        if (at >= units.length || ended) break;
-        const from = slot.left + (line === 0 && slot.left === 0 ? this.indent : 0);
-        const first = at;
-        while (at < units.length && !ended && from + units[at].right - units[first].left <= slot.right + EPS) {
-          ended = units[at].hard;
-          at += 1;
-        }
-        if (at > first) parts.push({ first, last: at - 1, slot: { left: from, right: slot.right } });
-      }
+      const parts = this.parts(at, slotsOf(line), line === 0);
       if (!parts.length) return null;
-      lines.push({ start, parts });
+      lines.push({ start: units[at].from, parts });
+      at = parts.at(-1)!.last + 1;
     }
     return lines;
+  }
+
+  /** The words from `at` on that go in the slots of one line. */
+  private parts(at: number, slots: readonly Slot[], first: boolean): Stretch[] {
+    const { units } = this;
+    const parts: Stretch[] = [];
+    let ended = false;
+    for (const slot of slots) {
+      if (at >= units.length || ended) break;
+      const from = slot.left + (first && slot.left === 0 ? this.indent : 0);
+      const start = at;
+      let wider = 0;
+      while (at < units.length && !ended) {
+        const { left, right, tab, hard, whole } = units[at];
+        const x = from + wider + left - units[start].left;
+        const more = tab ? this.tabWidth(at, x, slot.right) - (right - left) : 0;
+        if (x + right - left + more > slot.right + EPS || (whole !== undefined && at > start)) break;
+        wider += more;
+        ended = hard;
+        at += 1;
+      }
+      if (at > start) parts.push({ first: start, last: at - 1, slot: { left: from, right: slot.right }, ...(wider && { wider }) });
+    }
+    return parts;
+  }
+
+  /** The same as `tabs.ts` of the editor does with what is on screen. */
+  private tabWidth(at: number, x: number, end: number): number {
+    const { units } = this;
+    const { stops, indent, every } = this.tabs!;
+    const start = x + indent;
+    const stop = stops.find((item) => item.at > start + 0.5);
+    let place = stop?.at ?? (Math.floor((start + 0.5) / every) + 1) * every;
+    if (indent > start + 0.5 && indent < place) place = indent;
+    let width = place - start;
+    if (stop && stop.align !== "left") {
+      let last = at;
+      while (last + 1 < units.length && !units[last + 1].tab && !units[last].hard) last += 1;
+      const text = last > at ? units[last].right - units[at].right : 0;
+      width -= stop.align === "center" ? text / 2 : text;
+    }
+    return Math.max(0, Math.min(width, end - x));
+  }
+
+  /**
+   * Lines of `width` from `top` down the page, around what is there. `height` is that of a line when all are the same.
+   * As in Word, a line in which no word fits goes under the first object that ends. Null when a word is wider than the column.
+   */
+  around(width: number, height: number, top: number, beside: Beside, least: number, keep: readonly FlowLine[] = []): FlowLine[] | null {
+    const { units } = this;
+    const lines = [...keep];
+    let at = (keep.at(-1)?.parts.at(-1)?.last ?? -1) + 1;
+    let y = top;
+    while (at < units.length) {
+      const first = lines.length === 0;
+      let rise = 0;
+      let parts: Stretch[];
+      let tall = this.strut ? this.strut.up + this.strut.down : height;
+      for (let tries = 0; ; tries += 1) {
+        const taken = beside(y + rise, y + rise + tall);
+        parts = this.parts(at, slotsAround(width, taken, least), first);
+        const real = this.strut && parts.length ? this.tall(parts) : tall;
+        if (real > tall + EPS && tries < 50) {
+          // A taller line may reach an object further down.
+          tall = real;
+          continue;
+        }
+        if (parts.length) break;
+        const next = Math.min(...taken.map(({ bottom }) => bottom)) - y;
+        if (!(next > rise) || tries >= 50) return null;
+        rise = next;
+      }
+      const line: FlowLine = { start: units[at].from, parts };
+      if (rise > 0) line.rise = rise;
+      if (this.strut) line.height = this.tall(parts);
+      lines.push(line);
+      at = parts.at(-1)!.last + 1;
+      y += rise + (line.height ?? height);
+    }
+    return lines;
+  }
+
+  private tall(parts: readonly Stretch[]): number {
+    let { up, down } = this.strut!;
+    for (const { first, last } of parts) {
+      for (let at = first; at <= last; at += 1) {
+        up = Math.max(up, this.units[at].up ?? 0);
+        down = Math.max(down, this.units[at].down ?? 0);
+      }
+    }
+    return up + down;
+  }
+
+  /** The line with what is at `offset`; an object goes with the word after it. */
+  lineAt(lines: readonly FlowLine[], offset: number): number {
+    let unit = this.units.findIndex(({ to }) => to > offset);
+    if (unit < 0) unit = this.units.length - 1;
+    const line = lines.findIndex(({ parts }) => parts.at(-1)!.last >= unit);
+    return line < 0 ? lines.length - 1 : line;
   }
 }
 
@@ -106,7 +223,7 @@ export interface FlowStyle {
 
 /** What makes the browser break the lines of a paragraph of this width where `lines` says, and leave the gaps. */
 export function flowDecorations(
-  flow: TextFlow, lines: readonly FlowLine[], options: FlowStyle & { base: number; width: number; kind: SpecKind }, into: Wanted[],
+  flow: TextFlow, lines: readonly FlowLine[], options: FlowStyle & { base: number; width: number; kind: SpecKind; height?: number }, into: Wanted[],
 ): void {
   const { units } = flow;
   const { base, width, align, space, kind } = options;
@@ -123,15 +240,24 @@ export function flowDecorations(
   const fill = (from: number, to: number, size: number) => {
     if (size >= 0.5) add(from, to, "dl-fill", `--dl-fill:${Math.floor(size * 64) / 64}px`);
   };
-  lines.forEach(({ parts }, index) => {
+  lines.forEach(({ parts, rise, height = options.height }, index) => {
+    if (rise && height) {
+      const { to } = units[parts[0].first];
+      const style = `--dl-rise:${Math.round((rise + height) * 64) / 64}px`;
+      const key = `rise|${style}`;
+      into.push({
+        from: base + to - 1, to: base + to, key,
+        make: () => Decoration.inline(base + to - 1, base + to, { nodeName: "span", class: "dl-rise", style }, { dl: kind, key, lineGap: rise } satisfies LayoutSpec),
+      });
+    }
     const start = index === 0 ? flow.indent : 0;
     const whole = parts.length === 1 && Math.abs(parts[0].slot.left - start) < 0.5 && width - parts[0].slot.right < 0.5;
     if (whole) return;
     const final = index === lines.length - 1;
     /** Where the text of the line has got to. */
     let end = start;
-    parts.forEach(({ first, last, slot }, part) => {
-      const natural = units[last].right - units[first].left;
+    parts.forEach(({ first, last, slot, wider = 0 }, part) => {
+      const natural = units[last].right - units[first].left + wider;
       const from = slot.left + shift * (slot.right - slot.left - natural);
       const ahead = part ? units[first].left - units[first - 1].right : 0;
       const gap = from - end - ahead;
@@ -181,7 +307,9 @@ export function breakPlaces(text: string): number[] {
  * Reads the words of a paragraph from a copy in one line. `leaf` finds the element of an
  * inline node. Null for content whose width depends on where it is, like tabs.
  */
-export function readFlow(paragraph: PmNode, copy: HTMLElement, room: number, leaf: (rel: number) => HTMLElement | null): TextFlow | null {
+export function readFlow(
+  paragraph: PmNode, copy: HTMLElement, room: number, leaf: (rel: number) => HTMLElement | null, options: { tabs?: Tabs; heights?: boolean; most?: number } = {},
+): TextFlow | null {
   const FULL = "\ufffc";
   let text = "";
   const offsets: number[] = [];
@@ -194,9 +322,15 @@ export function readFlow(paragraph: PmNode, copy: HTMLElement, room: number, lea
     } else if (node.type.name === "hardBreak") {
       offsets.push(rel);
       text += "\n";
-    } else if (node.isLeaf && !node.type.name.startsWith("bookmark") && !node.attrs.anchor) {
+    } else if (/^(?:page|column)Break$/.test(node.type.name)) {
+      // One at the start, or two together, leave lines without words.
+      if (!text) return;
+      if (text.endsWith("\n")) fits = false;
+      offsets.push(rel);
+      text += "\n";
+    } else if (node.isLeaf && !node.type.name.startsWith("bookmark") && !floatingOf(node)) {
       const element = leaf(rel);
-      if (!element || node.type.name === "tab" || /Break$/.test(node.type.name)) fits = false;
+      if (!element || (node.type.name === "tab" && !options.tabs)) fits = false;
       else {
         leaves.set(offsets.length, element);
         offsets.push(rel);
@@ -226,6 +360,7 @@ export function readFlow(paragraph: PmNode, copy: HTMLElement, room: number, lea
   const box = copy.getBoundingClientRect();
   const origin = box.left + px(style.borderLeftWidth) + px(style.paddingLeft);
   const insets = room - (box.right - px(style.borderRightWidth) - px(style.paddingRight) - origin);
+  const extent = options.heights ? extents(copy) : null;
   const range = document.createRange();
   /** Offsets in `plain` of every character of `text`. */
   const places: number[] = [];
@@ -261,9 +396,87 @@ export function readFlow(paragraph: PmNode, copy: HTMLElement, room: number, lea
       last.next = offsets[place - 1] + 1;
       last.hard ||= hard;
     } else {
-      units.push({ from: offsets[from], to: offsets[to - 1] + 1, next: offsets[place - 1] + 1, left: edge(from, "left"), right: edge(to - 1, "right"), hard });
+      const unit: Unit = { from: offsets[from], to: offsets[to - 1] + 1, next: offsets[place - 1] + 1, left: edge(from, "left"), right: edge(to - 1, "right"), hard };
+      if (extent) {
+        unit.up = unit.down = 0;
+        let seen: Element | undefined;
+        for (let at = from; at < to; at += 1) {
+          const element = leaves.get(at) ?? (point(at, false), nodes[current].node.parentElement!);
+          if (element === seen) continue;
+          seen = element;
+          const { up, down } = extent.of(leaves.has(at) ? element : nodes[current].node);
+          unit.up = Math.max(unit.up, up);
+          unit.down = Math.max(unit.down, down);
+        }
+      }
+      if (text.slice(from, to).includes(FULL) && [...leaves.keys()].some((at) => at >= from && at < to && leaves.get(at)!.classList.contains("dl-tab"))) {
+        if (to - from > 1) return null;
+        unit.tab = true;
+      }
+      const { most = Infinity } = options;
+      if (unit.right - unit.left > most && !text.slice(from, to).includes(FULL)) {
+        for (let at = from; at < to; at += 1) {
+          units.push({
+            ...unit, from: offsets[at], to: offsets[at] + 1, next: at === to - 1 ? unit.next : offsets[at] + 1, left: edge(at, "left"), right: edge(at, "right"),
+            hard: hard && at === to - 1, ...(at === from && { whole: unit.right }),
+          });
+        }
+        from = place;
+        continue;
+      }
+      units.push(unit);
     }
     from = place;
   }
-  return units.length ? new TextFlow(units, units[0].left, insets) : null;
+  return units.length ? new TextFlow(units, units[0].left, insets, extent?.strut, options.tabs) : null;
+}
+
+/** What things take over and under the baseline of their line. Puts marks in the copy, so it is the browser that says it. */
+function extents(copy: HTMLElement): { strut: { up: number; down: number }; of(thing: Element | Text): { up: number; down: number } } {
+  const mark = (letter: string) => {
+    const element = document.createElement("span");
+    element.style.cssText = "display:inline-block;width:0;margin:0;padding:0;border:0;vertical-align:baseline";
+    element.textContent = letter;
+    return element;
+  };
+  const places = [...copy.querySelectorAll("br,.dl-break-mid")].map((element) => {
+    const baseline = mark("");
+    element.after(baseline);
+    return baseline;
+  });
+  // One with a letter is as tall as a line of the text around it, and has its baseline in the same place.
+  const [first, strut] = [mark(""), mark("\u200b")];
+  copy.prepend(first, strut);
+  const extent = (rect: DOMRect, above = 0, below = 0) => {
+    const middle = (rect.top + rect.bottom) / 2;
+    const y = [first, ...places].map((element) => element.getBoundingClientRect().bottom)
+      .reduce((near, value) => (Math.abs(value - middle) < Math.abs(near - middle) ? value : near));
+    return { up: y - rect.top + above, down: rect.bottom - y + below };
+  };
+  const known = new Map<Element, { up: number; down: number }>();
+  return {
+    strut: extent(strut.getBoundingClientRect()),
+    of(thing) {
+      const element = thing instanceof Element ? thing : thing.parentElement!;
+      const style = getComputedStyle(element);
+      if (thing instanceof Element && style.display !== "inline") {
+        return extent(thing.getBoundingClientRect(), Number.parseFloat(style.marginTop) || 0, Number.parseFloat(style.marginBottom) || 0);
+      }
+      let found = known.get(element);
+      if (!found) {
+        const line = mark("");
+        let inside: Node = document.createTextNode("\u200b");
+        for (let at = element; at !== copy; at = at.parentElement!) {
+          const outer = at.cloneNode(false);
+          outer.appendChild(inside);
+          inside = outer;
+        }
+        line.append(inside);
+        copy.prepend(line);
+        known.set(element, (found = extent(line.getBoundingClientRect())));
+        line.remove();
+      }
+      return found;
+    },
+  };
 }

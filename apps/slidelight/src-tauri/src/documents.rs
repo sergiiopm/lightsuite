@@ -357,6 +357,12 @@ impl Store {
         slides.iter().map(|&slide| Ok(session.texts(slide)?)).collect()
     }
 
+    pub fn styles(&self, id: &str, slides: &[u32]) -> Result<Vec<pptx::Styles>> {
+        let deck = self.get(id)?;
+        let session = lock(&deck.session);
+        slides.iter().map(|&slide| Ok(session.styles(slide)?)).collect()
+    }
+
     pub fn read(&self, id: &str, slides: &[u32]) -> Result<Vec<pptx::Read>> {
         let deck = self.get(id)?;
         let session = lock(&deck.session);

@@ -22,6 +22,7 @@ import { leave } from "~/present/show";
 import { installKeys } from "~/shell/keys";
 import { installClipboard } from "~/stage/clipboard";
 import "~/stage/commands";
+import "~/format/commands";
 import { prepare } from "~/stage/drawing";
 import { nameLacks } from "~/print/lacks";
 import { followSpelling } from "~/words/spelling";

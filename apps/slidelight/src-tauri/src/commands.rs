@@ -412,3 +412,23 @@ pub fn window_maximize_button(area: Option<snap::Area>, app: AppHandle, window: 
     let scale = window.scale_factor().map_err(Error::unknown)?;
     snap::set(&app, window.hwnd().map_err(Error::unknown)?, scale, area).map_err(Error::unknown)
 }
+
+/// How the texts of some slides look, with everything they inherit.
+#[tauri::command]
+pub async fn deck_styles(id: String, slides: Vec<u32>, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.styles(&id, &slides)?)).await
+}
+
+/// Letters that are on the page, each after its change, and what the page has to know of their looks.
+#[tauri::command]
+pub async fn relook(letters: Vec<(pptx::Wear, pptx::Letters)>) -> Result<Response> {
+    let new: Vec<pptx::Wear> = letters.iter().map(|(now, change)| pptx::relook(now, change)).collect();
+    let looks = pptx::describe(new.iter().filter_map(|w| w.look.as_deref()));
+    json(&(new, looks))
+}
+
+#[tauri::command]
+pub async fn installed_fonts() -> Result<Vec<String>> {
+    work(|| Ok(system::fonts())).await
+}

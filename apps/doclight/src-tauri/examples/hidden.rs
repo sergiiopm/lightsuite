@@ -13,20 +13,28 @@
 //! - `dismiss`: closes the open dialog.
 //! - `run <file>`: starts the app again with a file, and waits for it to end.
 //! - `twin <folder>|<file>`: the same, with another way to write its data folder.
+//! - `memory`: private bytes, in MB, of the app now and at most, and of it with its browser now and at most, and
+//!   what Windows can still give. The most is since `memory start`, which has to come first.
 //! - `restart`: kills the app and starts it again at once, with no file. Answers its `pid <n>`.
 //!
 //! The app is killed when the input ends.
 
 use std::io::BufRead;
+use std::sync::{Mutex, PoisonError};
 
 use windows::core::{w, BOOL, HSTRING, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, GetProcessMemoryInfo, PERFORMANCE_INFORMATION, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::StationsAndDesktops::{
     CreateDesktopW, CreateWindowStationW, EnumDesktopWindows, GetUserObjectInformationW, SetProcessWindowStation, SetThreadDesktop,
     DESKTOP_CONTROL_FLAGS, DESKTOP_CREATEWINDOW, DESKTOP_ENUMERATE, DESKTOP_READOBJECTS, DESKTOP_WRITEOBJECTS, HDESK, UOI_NAME,
 };
 use windows::Win32::System::Threading::{
-    CreateProcessW, TerminateProcess, WaitForSingleObject, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW,
+    CreateProcessW, OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
 };
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -134,6 +142,56 @@ fn answer(window: HWND, line: &str) -> Option<String> {
     }
 }
 
+fn private_bytes(pid: u32) -> usize {
+    let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
+    let size = std::mem::size_of_val(&counters) as u32;
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return 0 };
+        let _ = GetProcessMemoryInfo(process, (&raw mut counters).cast(), size);
+        let _ = CloseHandle(process);
+    }
+    counters.PrivateUsage
+}
+
+/// What Windows can still give to all the processes, in memory and on the disk.
+fn left() -> usize {
+    let mut all = PERFORMANCE_INFORMATION::default();
+    let size = std::mem::size_of_val(&all) as u32;
+    let _ = unsafe { GetPerformanceInfo(&mut all, size) };
+    (all.CommitLimit - all.CommitTotal) * all.PageSize
+}
+
+/// The app, and the app with every process that comes from it.
+fn memory(app: u32) -> (usize, usize) {
+    let mut family = vec![app];
+    let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    if let Ok(list) = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
+        // A process comes after the one that started it, except when a number is used again.
+        while unsafe { Process32NextW(list, &mut entry) }.is_ok() {
+            if family.contains(&entry.th32ParentProcessID) && !family.contains(&entry.th32ProcessID) {
+                family.push(entry.th32ProcessID);
+            }
+        }
+        let _ = unsafe { CloseHandle(list) };
+    }
+    let own = private_bytes(app);
+    (own, own + family[1..].iter().map(|pid| private_bytes(*pid)).sum::<usize>())
+}
+
+/// The app that is watched, and the most that it and its family have used.
+static WATCHED: Mutex<Option<(u32, usize, usize)>> = Mutex::new(None);
+
+fn watch() {
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let Some((app, ..)) = *WATCHED.lock().unwrap_or_else(PoisonError::into_inner) else { continue };
+        let (own, all) = memory(app);
+        if let Some(most) = &mut *WATCHED.lock().unwrap_or_else(PoisonError::into_inner) {
+            *most = (most.0, most.1.max(own), most.2.max(all));
+        }
+    }
+}
+
 fn start(desktop: &str, exe: &str, arguments: impl Iterator<Item = String>) -> windows::core::Result<PROCESS_INFORMATION> {
     let wide = |s: String| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let mut line = wide(arguments.fold(format!("\"{exe}\""), |line, a| format!("{line} \"{a}\"")));
@@ -188,6 +246,19 @@ fn main() -> windows::core::Result<()> {
             });
             std::env::set_var(DATA, before);
             println!("{}", ended.unwrap_or(false));
+            continue;
+        }
+        if line.starts_with("memory") {
+            let (own, all) = memory(process.dwProcessId);
+            let mut watched = WATCHED.lock().unwrap_or_else(PoisonError::into_inner);
+            if watched.is_none() {
+                std::thread::spawn(watch);
+            }
+            if line == "memory start" || watched.is_none() {
+                *watched = Some((process.dwProcessId, own, all));
+            }
+            let (_, most, most_all) = watched.unwrap_or_default();
+            println!("{} {} {} {} {}", own >> 20, most >> 20, all >> 20, most_all >> 20, left() >> 20);
             continue;
         }
         if line == "restart" {

@@ -2,7 +2,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getLanguage, translate } from "@/app/i18n";
-import type { Changed, Composition, Edit, Fitted, LayoutView, Picked, ShapeInfo, Read, TextAt, Theme } from "./model";
+import type { Look } from "~/script/looks";
+import type { Changed, Composition, Edit, Fitted, LayoutView, Letters, Picked, ShapeInfo, Read, Styles, TextAt, Theme, Wear } from "./model";
 import "./locales";
 
 export type ErrorCode =
@@ -120,6 +121,11 @@ export const backend = {
   /** Pictures copied elsewhere for lines that this script is about to have, as pairs of old and new. Answers the new ones there are. */
   adopt: (id: string, key: string, lines: readonly [number, number][]) => call<number[]>("deck_adopt", { id, key, lines }),
   styles: () => call<[string, string]>("slide_styles"),
+  /** How every paragraph of some slides looks. */
+  stylesOf: (id: string, slides: number[]) => parsed<Styles[]>(call("deck_styles", { id, slides })),
+  /** Letters of the page after a change of each, and what is behind their keys. */
+  relook: (letters: [Wear, Letters][]) => parsed<[Wear[], Record<string, Look>]>(call("relook", { letters })),
+  installedFonts: () => call<string[]>("installed_fonts"),
 
   pickOpen: () => call<string[]>("pick_open", { filters: filter(["pptx", "pptm", "ppsx", "potx"]), multiple: true }),
   pickSave: (suggested: string, kind: string) => call<string | null>("pick_save", { suggested, filters: filter([kind]) }),

@@ -16,7 +16,7 @@ import { canMoveSection, canStep, inSection, newSection, removeSection, renameSe
 import { present } from "~/present/show";
 import "~/reading/locales";
 import { isTrusted } from "~/reading/reads";
-import { bold, canLink, deleteSlide, hasMark, italic, linesIn, linkAt, newSlide, shiftLevel, toggleList } from "~/script/commands";
+import { canLink, deleteSlide, linesIn, linkAt, newSlide } from "~/script/commands";
 import type { GlyphName } from "./icons";
 
 export interface AppCommand {
@@ -35,6 +35,8 @@ export interface AppCommand {
   /** Where its key is heard, when another command has the same one for the rest of the window. */
   heard?(): boolean;
   enabled?(deck: Deck): boolean;
+  /** Why it cannot be used now, in a few words. Without it, what its group says. */
+  why?: MessageKey;
   active?(deck: Deck): boolean;
   run(deck: Deck): void;
 }
@@ -49,6 +51,12 @@ export function execute(id: string): boolean {
   command.run(deck);
   return true;
 }
+/** What a group of commands needs, by the start of their names. */
+const NEEDS: readonly (readonly [RegExp, MessageKey])[] = [
+  [/^(text|format|paragraph)\./, "why.text"], [/^table\./, "why.table"], [/^(picture|shape|insert)\./, "why.shape"], [/^edit\.undo/, "why.undo"], [/^edit\.redo/, "why.redo"], [/^section\./, "why.section"],
+  [/^tab\./, "why.tab"], [/^slide\.(next|down)/, "why.last"], [/^slide\.(previous|up)/, "why.first"], [/^slide\.delete/, "why.only"], [/^slide\./, "why.script"], [/^file\.reveal/, "why.saved"],
+];
+export const whyNot = ({ id, why }: AppCommand): string => t(why ?? NEEDS.find(([start]) => start.test(id))?.[1] ?? "why.now");
 export const nameOf = ({ label, of }: AppCommand): string => (of ? t(of, { name: t(label).toLocaleLowerCase() }) : t(label));
 
 export const paletteOpen = createStore(false);
@@ -78,13 +86,7 @@ registerCommands([
   { id: "edit.undo", label: "app.undo", icon: "undo", shortcut: "Mod+Z", enabled: ({ canUndo, view, draft }) => canUndo || view.dirty && draft !== null, run: (deck) => void deck.travel("undo") },
   { id: "edit.redo", label: "app.redo", icon: "redo", shortcut: "Mod+Y", alias: "Mod+Shift+Z", enabled: ({ canRedo }) => canRedo, run: (deck) => void deck.travel("redo") },
 
-  { id: "text.bold", label: "app.bold", shortcut: "Mod+B", enabled: inScript, active: ({ script }) => script !== null && hasMark(script.view.state, "strong"), run: ({ script }) => void script!.run(bold) },
-  { id: "text.italic", label: "app.italic", shortcut: "Mod+I", enabled: inScript, active: ({ script }) => script !== null && hasMark(script.view.state, "em"), run: ({ script }) => void script!.run(italic) },
   { id: "text.link", label: "links.tool", words: "links.words", icon: "link", shortcut: "Mod+Shift+K", enabled: (deck) => inScript(deck) && canLink(deck.script!.view.state), active: ({ script }) => script !== null && linkAt(script.view.state) !== null, run: (deck) => linking.set(deck) },
-  { id: "text.bullets", label: "app.bullets", words: "words.bullets", icon: "bullets", shortcut: "Mod+Shift+8", enabled: lists, active: (deck) => isList(deck, "bullet"), run: ({ script }) => void script!.run(toggleList("bullet")) },
-  { id: "text.numbers", label: "app.numbers", words: "words.numbers", icon: "numbers", shortcut: "Mod+Shift+7", enabled: lists, active: (deck) => isList(deck, "number"), run: ({ script }) => void script!.run(toggleList("number")) },
-  { id: "text.more", label: "app.indentMore", shortcut: "Tab", quietKey: true, enabled: (deck) => lists(deck) && shiftLevel(1)(deck.script!.view.state), run: ({ script }) => void script!.run(shiftLevel(1)) },
-  { id: "text.less", label: "app.indentLess", shortcut: "Shift+Tab", quietKey: true, enabled: (deck) => lists(deck) && shiftLevel(-1)(deck.script!.view.state), run: ({ script }) => void script!.run(shiftLevel(-1)) },
 
   { id: "slide.new", label: "app.newSlide", words: "words.newSlide", icon: "slide", shortcut: "Mod+M", run: (deck) => (deck.script ? void deck.script.run(newSlide) : openLayouts(deck, "insert")) },
   { id: "slide.duplicate", label: "app.duplicate", words: "words.duplicate", icon: "dup", shortcut: "Mod+D", run: duplicate },
@@ -129,10 +131,6 @@ registerCommands([
   { id: "view.palette", label: "app.search", icon: "search", shortcut: "Mod+K", run: () => paletteOpen.set((open) => !open) },
 ]);
 
-function isList({ script }: Deck, list: string): boolean {
-  const lines = script ? linesIn(script.view.state) : [];
-  return lines.length > 0 && lines.every(({ node }) => node.attrs.list === list);
-}
 async function duplicate(deck: Deck): Promise<void> {
   const copy = deck.newSlideId();
   if (await deck.edit({ type: "duplicate", slide: deck.current, copy })) deck.go(copy);

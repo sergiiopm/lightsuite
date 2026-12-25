@@ -10,20 +10,25 @@ const picture = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://w
 interface Miss { x: number; y: number; caret: number }
 /** Clicks along the lines at some distances from the paper, and gives the clicks after which the cursor is not beside the mouse. */
 async function misses(xs: number[]): Promise<{ clicks: number; missed: Miss[] }> {
-  const ys = await page().evaluate(() => {
-    const found = new Set<number>();
+  const rows = await page().evaluate(() => {
+    const found = new Map<number, [left: number, right: number][]>();
     for (const block of document.querySelectorAll(".dl-stage > .ProseMirror > p")) {
       const range = document.createRange();
       range.selectNodeContents(block);
-      for (const { top, bottom, height } of range.getClientRects()) if (height > 8 && height < 40 && bottom < innerHeight) found.add(Math.round((top + bottom) / 2));
+      for (const { left, right, top, bottom, height } of range.getClientRects()) if (height > 8 && height < 40 && bottom < innerHeight) {
+        const y = Math.round((top + bottom) / 2);
+        found.set(y, [...(found.get(y) ?? []), [left, right]]);
+      }
     }
     return [...found];
   });
   const paper = await page().evaluate(() => document.querySelector(".dl-sheet")!.getBoundingClientRect().left);
   const missed: Miss[] = [];
   let clicks = 0;
-  for (const y of ys) for (const dx of xs) {
+  for (const [y, texts] of rows) for (const dx of xs) {
     const x = paper + dx;
+    // Beside a picture that leaves no room for text, the nearest line is another one.
+    if (!texts.some(([left, right]) => Math.max(left - x, x - right) < 300)) continue;
     // The picture is selected by its click.
     if (await page().evaluate(([left, top]) => { harness.caret(1); return !!document.elementFromPoint(left, top)?.closest("img"); }, [x, y])) continue;
     await page().waitForTimeout(25);

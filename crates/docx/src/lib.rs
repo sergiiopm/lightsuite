@@ -15,6 +15,7 @@ mod ids;
 mod media;
 pub mod model;
 mod ns;
+mod objects;
 mod package;
 mod parts;
 mod props;
@@ -26,7 +27,9 @@ mod unused;
 mod write;
 mod xml;
 
+pub use ::drawing::word::Object;
 pub use error::{Error, Result};
+pub use objects::Objects;
 pub use session::{new_blank, open, Format, SaveOptions, Session};
 pub use transfer::Bundle;
 

@@ -31,6 +31,21 @@ laid out by the browser. The page needs `drawing::STYLE`, a positioned element a
 - `Lacks.fonts`: fonts with text that this PC does not have; a similar one is drawn.
 - `Lacks.objects`: kinds of the objects left as an empty box, one for each, such as `radar`, `stock` or `diagram`. The box is
   `<div class="x0" data-lacks="radar"></div>`, without words, because the page knows its language.
+- A field in the text of Word is `<span data-field="PAGE \* roman">ii</span>`: its instruction, and the value that was
+  last saved, or nothing. The page puts the live one.
+
+## Word
+
+`word::Document` draws the objects of a document, and `docx::Session::objects` gives it all it needs:
+
+```rust
+let objects = session.objects();
+if let Some(object) = objects.draw(xml, links.as_ref(), "o12") {
+    // object.html goes in a positioned box of object.width by object.height CSS pixels
+}
+```
+
+On a page with other things, `drawing::style_inside(".object")` gives the style only for what is inside that box.
 
 ## Modules
 
@@ -42,6 +57,7 @@ laid out by the browser. The page needs `drawing::STYLE`, a positioned element a
 | `geometry`, `place` | preset and custom outlines; where a shape is inside its groups |
 | `color`, `paint` | colors of the theme and their changes; SVG of fills, lines and effects |
 | `fonts` | fonts of this PC, their measures, and what replaces the ones it lacks |
+| `word` | objects of Word: their frames, and text written as Word does |
 | `metafile` | EMF, WMF and TIFF as PNG, drawn by Windows |
 
 `xml`, `package`, `ns` and `error` are the files of `crates/docx`, compiled from there.

@@ -7,7 +7,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { clearSelection, leaveLocked } from "../commands/controls";
 import { addList } from "../commands/lists";
 import { applyWidths, columnWidths } from "../commands/tables";
-import { ensureStyle, leaveObject, resolverOf, setAttrs, typingMarks } from "../commands/util";
+import { ensureStyle, isSelectedBlock, leaveObject, resolverOf, setAttrs, typingMarks } from "../commands/util";
 import { runPropsToMarks } from "../props";
 import { createListLevels, type ListKind } from "../styles/defaults";
 
@@ -96,9 +96,9 @@ export function directTextPlugin(): Plugin {
       handleKeyPress(view, event) {
         const text = String.fromCharCode(event.charCode);
         const { selection } = view.state;
-        const isObject = selection instanceof NodeSelection && selection.node.isInline;
+        const isObject = (selection instanceof NodeSelection && selection.node.isInline) || isSelectedBlock(selection);
         if (view.composing || !(isObject || selection instanceof TextSelection) || /[\p{Cc}\p{Cs}]/u.test(text)) return false;
-        const insert = () => leaveLocked(clearSelection(leaveObject(view.state.tr))).insertText(text).scrollIntoView();
+        const insert = () => leaveLocked(clearSelection(leaveObject(view.state.tr, "type"))).insertText(text).scrollIntoView();
         if (!view.someProp("handleTextInput", (handle) => handle(view, selection.from, selection.to, text, insert))) {
           view.dispatch(insert());
         }

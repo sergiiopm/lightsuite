@@ -10,7 +10,6 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_16, COREWEBVIE
 use windows::core::Interface;
 
 use crate::allowed::Allowed;
-use crate::disk;
 use crate::error::{Error, Result};
 use crate::page;
 use crate::recent::RecentFiles;
@@ -27,7 +26,7 @@ pub async fn export_pdf(
     let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
     let work = move || {
         allowed.check(&path, &recent)?;
-        disk::write(&path, &page::pdf(&window)?).map(|_| ())
+        page::write_pdf(&window, &path)
     };
     tauri::async_runtime::spawn_blocking(work).await.map_err(Error::unknown)?
 }

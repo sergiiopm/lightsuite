@@ -145,7 +145,7 @@ fn covers_can_be_left_without_them() {
 fn a_script_has_them_too() {
     let mut s = Session::new("es-ES").unwrap();
     let first = order(&mut s)[0];
-    let run = |text: &str| vec![Run { text: text.into(), bold: false, italic: false, link: None }];
+    let run = |text: &str| vec![Run { text: text.into(), bold: false, italic: false, link: None, look: None }];
     let written = |id: u32, text: &str| Written {
         id,
         title: run(text),

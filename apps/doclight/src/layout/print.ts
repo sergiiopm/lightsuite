@@ -50,13 +50,6 @@ export function buildPrint(source: PrintSource): HTMLElement {
         let y = (firstTop - origin.top) / scale - top;
         let node: HTMLElement | null = first;
         const nodes: HTMLElement[] = [];
-        // A float that belongs to the first block goes before it.
-        let exclusion = first.previousElementSibling as HTMLElement | null;
-        const floats: HTMLElement[] = [];
-        while (exclusion?.classList.contains("dl-exclusion")) {
-          floats.unshift(exclusion);
-          exclusion = exclusion.previousElementSibling as HTMLElement | null;
-        }
         while (node) {
           nodes.push(node);
           if (node === last || node.contains(last)) break;
@@ -84,14 +77,6 @@ export function buildPrint(source: PrintSource): HTMLElement {
           if (order === 0) copy.style.setProperty("margin-top", "0", "important");
           text.append(copy);
         });
-        if (floats.length) {
-          const start = floats[0].getBoundingClientRect().top;
-          const holder = document.createElement("div");
-          holder.style.cssText = `height:0;margin-bottom:${(firstTop - start) / scale}px`;
-          y = (start - origin.top) / scale - top;
-          text.prepend(...floats.map((float) => float.cloneNode(true)));
-          (text.children[floats.length] as HTMLElement).style.setProperty("margin-top", `${(firstTop - start) / scale}px`, "important");
-        }
         text.style.cssText = `left:${textLeft - page.x}px;top:${y}px;width:${textWidth}px;padding:0;margin:0;min-height:0;transform:none`;
         sheet.append(text);
       }

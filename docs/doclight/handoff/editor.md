@@ -12,8 +12,10 @@ Everything is committed. All 803 tests under `tests/editor` and `tests/layout` a
 - **Comments in the clipboard.** `commentsOf` takes those whose whole text is copied. `adoptPayload` gives them a new id, and keeps the old one only when they were cut and come back. A note, a header or a shape
   leaves them out and calls `onCommentsNotPasted`. The text of pasted notes now goes through `adopt` too, so its styles and lists are those of the new document.
 - **Clicks.** What is over the text is in `.dl-layer.dl-over`, not in `.dl-pages`. A test of clicks has to check that what is typed arrives: one that accepted "nothing changed" hid this fault.
-- **Selected blocks that are not drawn.** Typing with one of them selected does nothing, and says nothing.
-- **Pending, layout.** In a section with columns, a floating picture with text around it can be drawn in another column, with holes in the text and lines over the bottom margin.
+- **Something selected that is not text.** As in Word with a picture: typing goes before an object in the line and after a floating one, Enter before both, and
+  Backspace and Delete take it out. A block gets a paragraph before it. `tests/editor/word/press_in_word.py` presses the keys in a hidden Word. On purpose, not all is as there:
+  Word ignores the letters with a chart selected, and a letter replaces an embedded file in the line. Here nothing typed is lost and no object goes by typing.
+  In Word the arrows move a floating object, and here they leave it. Pasting takes the place of the object. That was not measured, because it needs the clipboard.
 
 ## Clicks on what is not text (finding 25 of `tools/word-qa/FINDINGS.md`)
 
@@ -27,7 +29,7 @@ Everything is committed. All 803 tests under `tests/editor` and `tests/layout` a
 ## Typing as in Word (findings 4, 5, 7 and 22 of REVIEW.md)
 
 - **After a mark or an object.** What is typed after a note, comment, reference, link or equation takes the format of the text beside it.
-  A new image, shape or equation leaves the cursor after it. With one selected by a click, typing goes after it and keeps it.
+  A new image, shape or equation leaves the cursor after it. With one selected by a click, see above.
   A feature that needs the new object selected has to select it.
 - **Double click.** WebView2 also selects the space after the word. It is left out, so typing over a word keeps it.
 - **Breaks.** A page break splits the paragraph and stays alone in a plain one. A column break starts the second half. Section breaks already

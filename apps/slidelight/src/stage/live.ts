@@ -1,7 +1,10 @@
 /** The live slide: it shows the current one, and its shapes are taken, placed and written on it. */
 import { t } from "@/app/i18n";
+import { holdKeys } from "@/app/hold";
 import { sameShape, type Deck, type Drawing } from "~/app/deck";
-import type { Edit, End, Picked, ShapeInfo, Shift } from "~/app/model";
+import { plain, type Dress, type Edit, type End, type Picked, type Run, type ShapeInfo, type Shift, type Styled } from "~/app/model";
+import { dressBlock } from "~/format/apply";
+import { freshStyles, knownStyles } from "~/format/styles";
 import { Picture } from "./drawing";
 import { openPlace, openThing } from "~/looks/stage";
 import { removePicture } from "~/looks/pictures";
@@ -9,7 +12,7 @@ import { growth } from "./fit";
 import {
   EMU, boundsOf, centre, endsOf, isStill, nearest, resized, shiftTo, snap, together, turn, turnedTo, within, type Bounds, type Box, type Guide, type Handle, type Point,
 } from "./places";
-import { readText, writeIn, type Writer } from "./text";
+import { isTool, writeIn, type Reach, type Writer } from "./text";
 
 const squeeze = (text: string) => text.replace(/[\s\u200b]+/g, "");
 const HANDLES: readonly Handle[] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
@@ -37,7 +40,9 @@ export class Live {
   private asked = "";
   /** The slide that is drawn, which may still be the one before. */
   private shown = 0;
-  private writer: Writer | null = null;
+  writer: Writer | null = null;
+  /** Another drawing of the text that is being written. */
+  private rewrite: (() => Promise<void>) | null = null;
   /** Taller by this much while it is written. */
   private grown = 0;
   private stopDrag: (() => void) | null = null;
@@ -62,6 +67,8 @@ export class Live {
     this.over.className = "over";
     this.over.append(this.holes, this.marks, this.guides);
     this.element.append(this.picture.host, this.over);
+    // Who gives the focus back knows the slide, and not the text inside of it.
+    this.picture.host.focus = () => this.focus();
     this.element.addEventListener("pointerdown", (event) => {
       if (this.isReady && !this.late.length) return this.down(event);
       event.preventDefault();
@@ -675,8 +682,7 @@ export class Live {
   }
   async open(slide: number, shape: Picked, para: number): Promise<void> {
     const { deck } = this;
-    const late = Date.now() + 3000;
-    while (deck.current === slide && !(this.shown === slide && this.isReady) && Date.now() < late) await new Promise((resolve) => setTimeout(resolve, 20));
+    await this.arrives(slide);
     const info = deck.current === slide ? this.info(shape) : undefined;
     if (!info) return;
     this.focus();
@@ -694,7 +700,14 @@ export class Live {
   // ---------------------------------------------------------------- the keyboard
 
   private key(event: KeyboardEvent): void {
-    if (this.writer || event.metaKey) return;
+    if (this.writer) {
+      // A key that waited is repeated on the slide, and it is for the text.
+      const box = this.picture.root.activeElement;
+      if (event.isTrusted || !box || event.composedPath().includes(box)) return;
+      if (!box.dispatchEvent(new KeyboardEvent("keydown", event))) event.preventDefault();
+      return;
+    }
+    if (event.metaKey) return;
     const { deck, taken } = this;
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     const some = taken.length > 0;
@@ -746,96 +759,187 @@ export class Live {
     const up = shape.rot || held === "center" ? 0.5 : held === "flex-end" ? 1 : 0;
     return { y: box.y - this.grown * EMU * up, h: box.h + this.grown * EMU };
   }
-  /** What the script says is written in the script. Any other text, on the slide. */
-  private async write(shape: ShapeInfo, at?: MouseEvent): Promise<void> {
+  /** What the script says is written in the script. Any other text, on the slide. `reach`: what was selected in it. */
+  private async write(shape: ShapeInfo, at?: MouseEvent, reach?: Reach): Promise<void> {
     const node = this.node(shape);
     if (this.writer || (node && openThing(this.deck, node, at && this.hit(at)))) return;
     if (!shape.writes) return;
     const { deck } = this;
     const slide = deck.current;
     const key = { id: shape.id, nth: shape.nth };
-    const find = () => this.node(key)?.querySelector<HTMLElement>(":scope > .t");
-    let box = find();
-    if (deck.script && deck.slide && box) {
+    const find = () => this.node(key)?.querySelector<HTMLElement>(":scope > .t") ?? null;
+    if (deck.script && deck.slide && find()) {
+      const box = find()!;
       const spot = at && this.hit(at)?.closest(".p");
       const paragraph = spot && box.contains(spot) ? spot : box.querySelector(".p");
       const clean = paragraph?.cloneNode(true) as Element | undefined;
       clean?.querySelector(".b")?.remove();
       const said = squeeze(clean?.textContent ?? "");
-      if (said && [deck.slide.title, ...deck.slide.lines.map(({ runs }) => runs)].some((runs) => squeeze(runs.map(({ text }) => text).join("")) === said)) {
+      if (said && [deck.slide.title, ...deck.slide.lines.map(({ runs }) => runs)].some((runs) => squeeze(plain(runs)) === said)) {
         deck.script.goTo(deck.current, said);
         deck.script.view.focus();
         return;
       }
     }
     deck.pick(key);
-    if (!box?.querySelector(".p")) {
-      // Nothing is drawn of a shape without text. The engine says how a letter in it would be.
-      const html = await deck.preview(slide, { type: "text", slide, ...key, text: EMPTY }).catch(() => null);
-      if (html === null || this.writer || deck.current !== slide || !deck.picked || !sameShape(deck.picked, key)) return;
+    // What is typed from now on is for this text.
+    const release = holdKeys();
+    try {
+      await this.opened(shape, slide, key, find, at, reach);
+    } finally {
+      release(this.writer !== null);
+    }
+  }
+  /** The paragraphs of a text as the engine says that they look. */
+  private async parasOf(slide: number, { id, nth }: Picked): Promise<Styled[]> {
+    await freshStyles(this.deck, [slide]).catch(() => undefined);
+    return knownStyles(this.deck, slide)?.paras.filter((para) => para.id === id && para.nth === nth) ?? [];
+  }
+  private async opened(shape: ShapeInfo, slide: number, key: Picked, find: () => HTMLElement | null, at?: MouseEvent, reach?: Reach): Promise<void> {
+    const { deck } = this;
+    const isHere = () => !this.writer && deck.current === slide && deck.picked !== null && sameShape(deck.picked, key);
+    // Nothing is drawn of a shape without text. The engine says how a letter in it would be.
+    const withLetter = () => deck.preview(slide, { type: "text", slide, ...key, text: EMPTY }).catch(() => null);
+    const [paras, html] = await Promise.all([this.parasOf(slide, key), find()?.querySelector(".p") ? null : withLetter()]);
+    if (!isHere()) return;
+    if (html !== null) {
       this.picture.root.innerHTML = html;
       this.picture.refit();
-      box = find();
-      if (!box) return this.redraw();
     }
-    const text = box;
-    let last: string | null = readText(text);
+    const text = find();
+    if (!text?.querySelector(".p")) return this.redraw();
     let pause = 0;
     /** What the engine already knows that it grew. */
     let told = 0;
-    const tall = parseFloat(text.style.height);
+    let sent: [number, number] = [0, 0];
+    let tall = parseFloat(text.style.height);
     this.grown = 0;
-    const commit = () => {
+    const settle = () => {
+      if (text.dataset.fit !== "shape") return;
+      this.grown += growth(text);
+      // Back where it was, and not almost.
+      if (Math.abs(this.grown) < 0.5) this.grown = 0;
+      text.style.height = `${tall + this.grown}px`;
+    };
+    /** `merge`: with the change just before. */
+    const commit = (merge = false) => {
       clearTimeout(pause);
-      const now = this.writer?.read();
-      if (now === undefined || now === last) return;
-      last = now;
-      const { y, h } = this.growing(shape, shape);
+      const { writer } = this;
+      if (!writer) return;
+      const runs: Run[][] = writer.read();
+      const now = JSON.stringify(runs);
       const more = this.grown - told;
-      const part = this.grown ? more / this.grown : 0;
-      const before = told;
+      if (now === last && Math.abs(more) < 0.5) return;
+      const before = { last, told, sent };
+      last = now;
       told = this.grown;
-      const grow: [number, number] | undefined = Math.abs(more) < 0.5 ? undefined : [Math.round(this.grown ? (y - shape.y) * part : 0), Math.round(this.grown ? (h - shape.h) * part : more * EMU)];
+      const { y, h } = this.growing(shape, shape);
+      const whole: [number, number] = [Math.round(y - shape.y), Math.round(h - shape.h)];
+      const grow: [number, number] | undefined = Math.abs(more) < 0.5 ? undefined : [whole[0] - sent[0], whole[1] - sent[1]];
+      if (grow) sent = whole;
       // What was not taken is still to be sent.
-      void deck.edit({ type: "text", slide, ...key, text: now, grow }).then((done) => {
-        if (done) return;
-        if (last === now) last = null;
-        told = before;
+      void deck.edit({ type: "text", slide, ...key, text: runs.map(plain).join("\n"), ...(writer.sure && { runs }), grow }, merge).then((done) => {
+        if (!done && last === now) ({ last, told, sent } = before);
       });
     };
     const stop = () => this.stop();
-    this.writer = writeIn(text, this.picture.root, {
+    this.writer = writeIn(text, this.picture.root, paras, 0, {
       input: () => {
         clearTimeout(pause);
         pause = window.setTimeout(commit, 900);
-        if (text.dataset.fit === "shape") {
-          this.grown += growth(text);
-          text.style.height = `${tall + this.grown}px`;
-        }
+        settle();
         deck.wrote();
         this.outline();
       },
       leave: stop,
       done: () => { stop(); this.focus(); },
+      tab: (back, inside) => {
+        if (inside && !back) return false;
+        void dressBlock(deck, { step: back ? -1 : 1 });
+        return true;
+      },
     });
+    const { writer } = this;
+    let last: string | null = JSON.stringify(writer.read());
+    this.rewrite = async () => {
+      const [now, known] = await Promise.all([deck.draw(slide), this.parasOf(slide, key)]);
+      const page = document.createElement("template");
+      const box = (from: string) => {
+        page.innerHTML = from;
+        return page.content.querySelector<HTMLElement>(`.s[data-id="${key.id}"][data-nth="${key.nth}"] > .t`);
+      };
+      let drawn = box(now);
+      if (!drawn?.querySelector(".p")) drawn = box((await withLetter()) ?? "");
+      if (!drawn || this.writer !== writer) return;
+      const around = drawn.parentElement!.style.cssText;
+      writer.refill(drawn, known);
+      text.parentElement!.style.cssText = around;
+      tall = parseFloat(text.style.height) - told;
+      last = JSON.stringify(writer.read());
+      settle();
+      commit(true);
+      this.outline();
+    };
     deck.draft?.close();
-    deck.draft = { commit, close: stop, pending: () => this.writer !== null && this.writer.read() !== last };
+    deck.draft = {
+      commit, close: stop, pending: () => this.writer !== null && JSON.stringify(this.writer.read()) !== last,
+      again: () => {
+        const where = writer.reach();
+        return () => this.back(slide, key, where);
+      },
+      vanishes: () => this.fresh !== null && !writer.read().flat().length && deck.revision === this.fresh.revision,
+    };
     text.focus({ preventScroll: true });
     const selection = document.getSelection();
     const point = at && document.caretPositionFromPoint?.(at.clientX, at.clientY, { shadowRoots: [this.picture.root] });
-    if (point && text.contains(point.offsetNode)) selection?.collapse(point.offsetNode, point.offset);
+    if (reach) writer.select(reach);
+    else if (point && text.contains(point.offsetNode)) selection?.collapse(point.offsetNode, point.offset);
     else {
       selection?.selectAllChildren(text);
       selection?.collapseToEnd();
     }
     this.outline();
+    document.dispatchEvent(new Event("selectionchange"));
+  }
+  /** Goes on writing after the deck was drawn again. */
+  private async back(slide: number, key: Picked, reach: Reach): Promise<void> {
+    if (!await this.arrives(slide)) return;
+    const info = this.info(key);
+    if (info && !info.empty) await this.write(info, undefined, reach);
+    else this.element.focus({ preventScroll: true });
+  }
+  /** Waits until a slide is drawn as it is now. */
+  private async arrives(slide: number): Promise<boolean> {
+    const late = Date.now() + 3000;
+    this.update();
+    while (this.deck.current === slide && !(this.shown === slide && this.isReady) && Date.now() < late) await new Promise((resolve) => setTimeout(resolve, 10));
+    return this.deck.current === slide;
+  }
+  async format(places: Dress[]): Promise<void> {
+    const { deck, writer } = this;
+    const release = holdKeys();
+    try {
+      if (writer) {
+        if (await deck.edit({ type: "format", places })) await this.rewrite?.();
+        return;
+      }
+      const slide = deck.current;
+      const shapes = this.taken.flatMap((shape) => this.family(shape));
+      if (!(await this.send({ type: "format", places })) || !(await this.arrives(slide))) return;
+      // Letters of another size may need a box of another height.
+      const boxes = new Map<string, Box>();
+      if (this.settle(shapes, boxes)) await this.send({ type: "arrange", slide, shapes: shapes.map((shape) => shiftTo(shape, boxes.get(`${shape.id}/${shape.nth}`) ?? shape)).filter((shift) => !isStill(shift)) }, true);
+    } finally {
+      release(true);
+    }
   }
   private stop(): void {
     if (!this.writer) return;
     const { writer, fresh, deck } = this;
-    const nothing = !writer.read().trim();
+    const nothing = !writer.read().some((runs) => plain(runs).trim());
     deck.draft?.commit();
     this.writer = null;
+    this.rewrite = null;
     this.fresh = null;
     this.grown = 0;
     deck.draft = null;
@@ -850,10 +954,15 @@ export class Live {
 
   /** Writing in the script leaves the shapes. */
   private readonly away = ({ target }: FocusEvent) => {
+    if (this.writer && !this.element.contains(target as Node) && !isTool(target)) this.stop();
     if ((target as Element).closest(".script-page .text")) this.deck.pick(null);
   };
   focus(): void {
-    this.element.focus({ preventScroll: true });
+    if (!this.resume()) this.element.focus({ preventScroll: true });
+  }
+  resume(): boolean {
+    this.writer?.focus();
+    return this.writer !== null;
   }
   destroy(): void {
     document.removeEventListener("focusin", this.away);

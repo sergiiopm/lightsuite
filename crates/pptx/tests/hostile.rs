@@ -185,7 +185,7 @@ fn a_layout_a_master_or_a_theme_that_is_missing() {
         let mut s = Session::open(bytes.to_vec()).unwrap();
         let id = s.everything().unwrap().order[1];
         let shape = s.shapes(id).unwrap().into_iter().find(|s| s.writes).unwrap();
-        apply(&mut s, Edit::Text { slide: id, id: shape.id, nth: shape.nth, text: "Written".into(), grow: None }).unwrap();
+        apply(&mut s, Edit::Text { slide: id, id: shape.id, nth: shape.nth, text: "Written".into(), grow: None, cell: None, runs: None }).unwrap();
         let (old, new) = (parts(bytes), parts(&s.bytes().unwrap()));
         let differ: Vec<&String> = old.keys().chain(new.keys()).filter(|k| old.get(*k) != new.get(*k)).collect();
         assert!(differ.iter().all(|n| *n == SLIDE), "{differ:?}");

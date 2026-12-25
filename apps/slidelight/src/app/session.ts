@@ -8,6 +8,7 @@ export const decks = createStore<{ list: DeckView[]; active: string | null }>({ 
 const open = new Map<string, Deck>();
 /** Grows with each change of the active deck: its slides, its selection or what is drawn. */
 const pulse = createStore(0);
+export const onPulse = (listener: () => void): (() => void) => pulse.subscribe(listener);
 /** Grows with each edit of any deck, for the recovery copies. */
 export const edited = createStore<{ key: string } | null>(null);
 

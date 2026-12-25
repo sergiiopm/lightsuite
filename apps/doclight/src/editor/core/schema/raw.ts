@@ -6,7 +6,7 @@ import { emuCss, pt } from "../units";
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 /** An attribute of the first element with this name. */
-function attribute(xml: string, element: string, name: string): string | null {
+export function attribute(xml: string, element: string, name: string): string | null {
   const tag = xml.match(new RegExp(`<(?:\\w+:)?${element}\\b[^>]*>`))?.[0];
   const value = tag?.match(new RegExp(`\\s(?:\\w+:)?${name}=(?:"([^"]*)"|'([^']*)')`));
   return value ? (value[1] ?? value[2]).replace(/&(\w+);/g, (all, entity: string) => ENTITIES[entity] ?? all) : null;
@@ -14,8 +14,10 @@ function attribute(xml: string, element: string, name: string): string | null {
 
 const cssName = (font: string) => `"${font.replace(/["\\;{}<>]/g, "")}"`;
 
+export interface RawAttrs { xml: string; label: string; text: string }
+
 /** Charts, diagrams, embedded objects and symbols. Objects keep their size and say what they are. */
-export function rawInlineDom({ xml, label, text }: { xml: string; label: string; text: string }): DOMOutputSpec {
+export function rawInlineDom({ xml, label, text }: RawAttrs): DOMOutputSpec {
   const code = attribute(xml, "sym", "char");
   if (code && /^[0-9a-f]{1,6}$/i.test(code)) {
     const font = attribute(xml, "sym", "font");
@@ -26,13 +28,19 @@ export function rawInlineDom({ xml, label, text }: { xml: string; label: string;
   const height = Number(attribute(xml, "extent", "cy"));
   const shape = attribute(xml, "shape", "style") ?? "";
   const points = (side: string) => Number(shape.match(new RegExp(`(?:^|;)\\s*${side}:([\\d.]+)pt`))?.[1]);
+  // In a line, Word also leaves the room that shadows and thick lines take.
+  const effect = (side: string) => emuCss(/<wp:inline\b/.test(xml) ? Math.max(0, Number(attribute(xml, "effectExtent", side))) : 0);
+  const margins = ["t", "r", "b", "l"].some((side) => parseFloat(effect(side)) > 0) ? `;margin:${effect("t")} ${effect("r")} 0 ${effect("l")};--dl-below:${effect("b")}` : "";
   const style = width > 0 && height > 0
-    ? `width:${emuCss(width)};height:${emuCss(height)}`
+    ? `width:${emuCss(width)};height:${emuCss(height)}${margins}`
     : points("width") > 0 && points("height") > 0 ? `width:${pt(points("width"))};height:${pt(points("height"))}` : "";
   return style
     ? ["span", { class: "dl-raw-inline dl-raw-object", title: label, "data-label": label, style }]
     : ["span", { class: "dl-raw-inline", title: label }];
 }
+
+/** Whether it is drawn as a box with the size of the object. */
+export const isObjectBox = (attrs: RawAttrs): boolean => (rawInlineDom(attrs) as [string, { class: string }])[1].class.includes("dl-raw-object");
 
 /** Raised or lowered text and character borders. */
 export function rawRunCss(xml: string): string {

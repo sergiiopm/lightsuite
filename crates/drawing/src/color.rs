@@ -18,9 +18,25 @@ pub fn number_of(v: &str) -> Option<f64> {
 }
 
 impl Color {
+    pub const BLACK: Color = Color { rgb: [0.0; 3], a: 1.0 };
+
+    pub const WHITE: Color = Color { rgb: [1.0; 3], a: 1.0 };
+
+    /// Whether Word writes in white over it when the text has no color of its own. How clear it is does not count.
+    pub fn is_dark(self) -> bool {
+        let [r, g, b] = self.rgb;
+        r * 0.299 + g * 0.587 + b * 0.114 < 75.0 / 255.0
+    }
+
     pub fn hex(v: &str) -> Option<Color> {
         let n = u32::from_str_radix(v, 16).ok().filter(|_| v.len() == 6)?;
         Some(Color { rgb: [16, 8, 0].map(|s| f64::from(n >> s & 0xFF) / 255.0), a: 1.0 })
+    }
+
+    /// On the way to another, from 0 to 1, in linear light.
+    pub fn toward(self, other: Color, t: f64) -> Color {
+        let rgb = [0, 1, 2].map(|i| encode(decode(self.rgb[i]) * (1.0 - t) + decode(other.rgb[i]) * t));
+        Color { rgb, a: self.a * (1.0 - t) + other.a * t }
     }
 
     pub fn css(&self) -> String {
@@ -189,11 +205,12 @@ fn to_hsl([r, g, b]: [f64; 3]) -> [f64; 3] {
 }
 
 fn from_hsl([h, s, l]: [f64; 3]) -> [f64; 3] {
-    let (s, l) = (s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
+    // Saturation goes over one, and only what comes out has a limit.
+    let (s, l) = (s.max(0.0), l.clamp(0.0, 1.0));
     let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
     let f = |n: f64| {
         let k = (n + h * 12.0).rem_euclid(12.0);
-        l - c / 2.0 * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
+        (l - c / 2.0 * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)).clamp(0.0, 1.0)
     };
     [f(0.0), f(8.0), f(4.0)]
 }
@@ -224,6 +241,14 @@ fn preset(name: &str) -> Option<Color> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saturation_goes_over_one() {
+        // The clear end of the second fill of the theme of Office 2007, as PowerPoint draws it.
+        let doc = Doc::fragment("<fill><srgbClr val=\"F79646\"><tint val=\"50000\"/><satMod val=\"350000\"/></srgbClr></fill>").unwrap();
+        let color = Palette { colors: Vec::new(), map: Vec::new() }.of(&doc, doc.elements(0).next().unwrap(), None).unwrap();
+        assert_eq!(color.css(), "#ffb977");
+    }
 
     #[test]
     fn hsl_round_trip() {

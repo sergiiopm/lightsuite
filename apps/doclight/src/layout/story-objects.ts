@@ -83,7 +83,7 @@ export function placeStoryObjects(root: HTMLElement, { kind, geometry }: StoryPl
     }
     const blocks = [...root.children].filter((el) => !el.matches(".dl-exclusion,.dl-story-frame")).map((el, index) => {
       const rect = el.getBoundingClientRect();
-      return { el, box: { index } as Box, x: 0, y: rect.top - box.top + top, bottom: rect.bottom - box.top + top };
+      return { el, box: { index } as Box, x: 0, y: rect.top - box.top + top, bottom: rect.bottom - box.top + top, from: 0, to: Infinity };
     });
     const start = (host: { box: Box }) => {
       const above = blocks[host.box.index - 1];
