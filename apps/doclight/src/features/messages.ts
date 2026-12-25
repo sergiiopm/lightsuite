@@ -15,6 +15,8 @@ const es = {
   "format.font": "Fuente y efectos", "format.paragraph": "Párrafo", "format.tabs": "Tabulaciones", "format.borders": "Bordes y sombreado", "format.styles": "Gestionar estilos",
   "format.styleNew": "Crear estilo", "format.styleUpdate": "Igualar el estilo a la selección", "format.lists": "Lista multinivel",
   "page.setup": "Configurar página", "page.columns": "Columnas", "page.section": "Sección y números de página",
+  "insert.equation": "Ecuación", "equation.edit": "Editar ecuación",
+  "file.settings": "Ajustes", "tools.wordCount": "Recuento de palabras",
 };
 const en: Record<keyof typeof es, string> = {
   "find": "Find", "find.replace": "Find and replace", "find.next": "Find next", "find.previous": "Find previous",
@@ -30,6 +32,8 @@ const en: Record<keyof typeof es, string> = {
   "format.font": "Font and effects", "format.paragraph": "Paragraph", "format.tabs": "Tab stops", "format.borders": "Borders and shading", "format.styles": "Manage styles",
   "format.styleNew": "Create style", "format.styleUpdate": "Match the style to the selection", "format.lists": "Multilevel list",
   "page.setup": "Page setup", "page.columns": "Columns", "page.section": "Section and page numbers",
+  "insert.equation": "Equation", "equation.edit": "Edit equation",
+  "file.settings": "Settings", "tools.wordCount": "Word count",
 };
 declare module "@/app/i18n" {
   interface Messages { features: typeof es }

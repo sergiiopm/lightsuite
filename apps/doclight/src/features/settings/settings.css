@@ -1,0 +1,10 @@
+.fx-keys { height: 310px; overflow: auto; scrollbar-width: thin; }
+.fx-keys table, .fx-counts { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fx-keys th { position: sticky; top: 0; background: var(--pop); text-align: left; font-weight: 600; font-size: 12.5px; padding: 4px 0 8px; box-shadow: 0 1px 0 var(--hair); }
+.fx-keys td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--hair); }
+.fx-keys td:last-child, .fx-keys th:last-child { text-align: right; white-space: nowrap; padding-right: 8px; }
+.fx-keys td:last-child { color: var(--ink-2); }
+.fx-counts th, .fx-counts td { padding: 8px 0; border-bottom: 1px solid var(--hair); font-weight: 500; text-align: right; }
+.fx-counts thead th { font-weight: 600; font-size: 12.5px; }
+.fx-counts :is(th, td):first-child { text-align: left; }
+.fx-counts td { font-weight: 650; }

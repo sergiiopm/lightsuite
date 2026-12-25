@@ -12,11 +12,13 @@ import { formatCommands } from "./format/commands";
 import type { ObjectProps } from "./insert/ObjectPanel";
 import type { TableProps } from "./insert/TableDialog";
 import { insertCommands } from "./insert/commands";
+import { mathCommands } from "./math/commands";
 import "./messages";
 import type { PageProps } from "./page/PageDialog";
 import { pageCommands } from "./page/commands";
 import { reviewCommands } from "./review/commands";
 import { lazyPanel, preload } from "./shared/lazy";
+import { toolCommands } from "./tools/commands";
 
 export { MarginNotes } from "./review";
 export { createMemoryHost, getFeatureHost, setFeatureHost, type FeatureDocument, type FeatureHost, type SaveProgress } from "./host";
@@ -26,7 +28,7 @@ let registered = false;
 export function registerFeatures(): void {
   if (registered) return;
   registered = true;
-  registerCommands([...reviewCommands, ...findCommands, ...insertCommands, ...formatCommands, ...pageCommands]);
+  registerCommands([...reviewCommands, ...findCommands, ...insertCommands, ...formatCommands, ...pageCommands, ...mathCommands, ...toolCommands]);
   lazyPanel<FindProps | undefined>("find", "inline", () => import("./find/FindPanel"));
   lazyPanel("link", "inline", () => import("./insert/LinkPanel"));
   lazyPanel("reference", "dialog", () => import("./insert/ReferenceDialog"));
@@ -43,5 +45,8 @@ export function registerFeatures(): void {
   lazyPanel<StylesProps | undefined>("styles", "dialog", () => import("./format/StylesDialog"));
   lazyPanel("lists", "dialog", () => import("./format/ListDialog"));
   lazyPanel<PageProps | undefined>("page", "dialog", () => import("./page/PageDialog"));
+  lazyPanel("equation", "dialog", () => import("./math/EquationDialog"));
+  lazyPanel("settings", "dialog", () => import("./settings/SettingsDialog"));
+  lazyPanel("wordCount", "dialog", () => import("./tools/WordCountDialog"));
   preload(() => import("./find/FindPanel"), () => import("./review/MarginNotes"), () => import("./insert/LinkPanel"));
 }
