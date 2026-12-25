@@ -166,8 +166,11 @@ Three apps run at once, each with its own data folder, or as many as `QA_JOBS` s
 
 - `app-more` updates fields with F9, exports the PDF and compares it with Word's by letters and
   as an image, types in the row or column just added, and types next to a comment card at two widths.
+  It also prints up to the dialog of Windows, merges and splits cells, settles tracked joins against Word,
+  and clicks beside the text to see where the typing goes. The words of the questions of the app are in `edits.json`.
 - `app-paste` hands the page what Word copies, without any clipboard.
-- `app-copy` uses real Ctrl+C and Ctrl+V on a private clipboard, never the user's. Apps
+- `app-copy` uses real Ctrl+C and Ctrl+V on a private clipboard, never the user's, for some blocks and for
+  the whole document, to an empty file, twice, and to the end of file 51. Apps
   running at the same time share it, so set `QA_JOBS=1`. Windows file dialogs do not open there.
 
 Build it first, in `apps/doclight`:

@@ -13,17 +13,14 @@ PC with the user's own Word.
   Windows app, its PDF and its clipboard included.
 
 ## Results
-Full pass on 1.0.0-beta.2, commit 1436aa6, in `tools/word-qa/FINDINGS.md`. The docx is safe in
-51 of 51 files. Open are 19, exporting to PDF and printing wait for ever when a picture
-is far from the screen. 20, charts and shapes are grey boxes in the PDF. 21, copying a whole
-document to another loses its charts without a word. 22 to 24 are minor.
+Pass on 1.0.0-beta.3, commit 6a72813, in `tools/word-qa/FINDINGS.md`. Verdict, hand it over. 19, 21, 22, 24 and
+25 are closed. Open is 26, merging cells of a row with changes tracked, and 20 and 23 as known limits.
 
 ## Next steps
-1. When 19 and 21 are fixed, repeat `editor 17 18 28 41 43 51 52 --edits app-pdf` and, with
-   `QA_JOBS=1`, `editor 35 36 37 38 51 --edits app-copy-all` with the new exe.
-2. Paste a selection instead of a whole document.
-3. The next full pass takes about two hours with `QA_JOBS=2`. Pin the commit in a worktree with its own
-   `npm ci`, build `hidden.exe` there and point `DOCLIGHT_EXE` to the candidate.
+1. When 26 is fixed, repeat `editor 33 50 --edits app-split`.
+2. Compare comments in whole documents copied, which do not go with the text (fault F of `REVIEW-BETA.md`).
+3. For a full pass, pin the commit in a worktree with its own `npm ci`, put `hidden.exe` there and point
+   `DOCLIGHT_EXE` to the candidate. About two hours with two processes. Use `nice -n 10`.
 
 ## Word processes
 Every Word QA starts is recorded in `.work/pids` while it lives, and in
