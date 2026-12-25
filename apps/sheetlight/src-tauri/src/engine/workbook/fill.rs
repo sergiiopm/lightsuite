@@ -303,7 +303,8 @@ impl WorkbookBackend {
             } else if target.c1 < source.c1 {
                 cleared.push(CellRange { c0: target.c1 + 1, ..source });
             }
-            for range in cleared {
+            let filtered = self.filtered(sheet);
+            for range in cleared.into_iter().flat_map(|r| filtered.as_ref().map_or_else(|| vec![r], |f| f.split(r))) {
                 self.ic(b, |um| um.range_clear_contents(&super::area(index, &range)))?;
                 b.cells(sheet, range);
             }
@@ -340,6 +341,25 @@ impl WorkbookBackend {
         let mut src_positions: Vec<u32> =
             if vertical { (source.r0..=source.r1).collect() } else { (source.c0..=source.c1).collect() };
         let mut dst_positions: Vec<u32> = if vertical { (fill.r0..=fill.r1).collect() } else { (fill.c0..=fill.c1).collect() };
+        let filtered = self.filtered(sheet);
+        let mut lines = lines;
+        let mut through = false;
+        if let Some(f) = &filtered {
+            let hidden_ones = |rows: &mut Vec<u32>| {
+                let all = rows.len();
+                rows.retain(|r| !f.hides(*r));
+                rows.len() < all
+            };
+            if vertical {
+                hidden_ones(&mut src_positions);
+                through = hidden_ones(&mut dst_positions);
+            } else {
+                hidden_ones(&mut lines);
+            }
+        }
+        if src_positions.is_empty() {
+            return Ok(());
+        }
         if !forward {
             src_positions.reverse();
             dst_positions.reverse();
@@ -376,7 +396,8 @@ impl WorkbookBackend {
                         }
                     })
                     .collect();
-                let series = detect(&src);
+                // Over the hidden rows of a filter, Excel copies instead of counting.
+                let series = if through { Series::Copy } else { detect(&src) };
                 for (j, pos) in dst_positions.iter().enumerate() {
                     let k = n + j;
                     let (r, c) = at(*pos);

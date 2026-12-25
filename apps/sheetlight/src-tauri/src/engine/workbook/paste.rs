@@ -145,6 +145,18 @@ impl WorkbookBackend {
         }
     }
 
+    /// One row pasted over several goes only to those that a filter leaves in sight. A block of several
+    /// rows is written together, as in Excel.
+    fn visible_anchors(&self, sheet: SheetId, target: CellRange, h: u32, w: u32) -> Vec<(u32, u32)> {
+        let mut anchors = Self::anchors(target, h, w);
+        if h == 1 && anchors.len() > 1 {
+            if let Some(filtered) = self.filtered(sheet) {
+                anchors.retain(|(r, _)| !filtered.hides(*r));
+            }
+        }
+        anchors
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn paste_internal(
         &mut self,
@@ -175,9 +187,15 @@ impl WorkbookBackend {
         let mut pasted = Vec::new();
 
         if cut && mode == PasteMode::All {
+            let was_csv = self.former_token == Some(clip.owner);
+            let source_index = if was_csv { self.sheet_index(clip.sheet).ok() } else { source_index };
             let Some(source_index) = source_index else {
                 return Err(invalid("No se puede mover entre libros: copie y pegue en su lugar."));
             };
+            // A cut takes everything, also what a filter hides.
+            let from = clip.selected;
+            let h = from.r1 - from.r0 + 1;
+            let src_rect: Rect1 = (ic_row(from.r0), ic_col(from.c0), ic_row(from.r1), ic_col(from.c1));
             if !fits(target.r0, target.c0, h, w) {
                 return Err(invalid("El área de pegado no cabe en la hoja."));
             }
@@ -187,13 +205,13 @@ impl WorkbookBackend {
             // Notes move with the cells.
             let moved: Vec<((u32, u32), String)> = self
                 .extra(clip.sheet)
-                .map(|e| e.comments.iter().filter(|(k, _)| clip.range.contains(k.0, k.1)).map(|(k, v)| (*k, v.clone())).collect())
+                .map(|e| e.comments.iter().filter(|(k, _)| from.contains(k.0, k.1)).map(|(k, v)| (*k, v.clone())).collect())
                 .unwrap_or_default();
             for ((r, c), _) in &moved {
                 self.extra_mut(clip.sheet).comments.remove(&(*r, *c));
             }
             for ((r, c), text) in moved {
-                let key = (r - clip.range.r0 + target.r0, c - clip.range.c0 + target.c0);
+                let key = (r - from.r0 + target.r0, c - from.c0 + target.c0);
                 self.extra_mut(sheet).comments.insert(key, text);
             }
             let dest = CellRange { r0: target.r0, c0: target.c0, r1: target.r0 + h - 1, c1: target.c0 + w - 1 };
@@ -230,7 +248,7 @@ impl WorkbookBackend {
             return Ok(());
         }
 
-        for (r0, c0) in Self::anchors(target, h, w) {
+        for (r0, c0) in self.visible_anchors(sheet, target, h, w) {
             if !fits(r0, c0, h, w) {
                 return Err(invalid("El área de pegado no cabe en la hoja."));
             }
@@ -330,7 +348,7 @@ impl WorkbookBackend {
         }
         let transpose = mode == PasteMode::Transpose;
         let (dh, dw) = if transpose { (w, h) } else { (h, w) };
-        let anchors = if transpose { vec![(target.r0, target.c0)] } else { Self::anchors(target, h, w) };
+        let anchors = if transpose { vec![(target.r0, target.c0)] } else { self.visible_anchors(sheet, target, h, w) };
         let base = self.base_style.clone();
         let mut pasted = Vec::new();
         for (r0, c0) in anchors {

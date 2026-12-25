@@ -369,7 +369,12 @@ impl EngineState {
             imported.sheets.push(sheet);
         }
         let name = doc.path.as_deref().map(file_stem).unwrap_or_else(|| "Libro1".to_string());
-        let backend = workbook::import_workbook(imported, &name)?;
+        let mut backend = workbook::import_workbook(imported, &name)?;
+        backend.former_token = Some(csv_token(id));
+        // Without its filter, what is done to the rows in sight would be done to all of them.
+        if let Some(sheet) = backend.sheets().first() {
+            backend.set_view(&other.view_ops(sheet.id))?;
+        }
         doc.csv = doc.csv_format();
         doc.backend = Backend::Workbook(Box::new(backend));
         doc.dirty = true;
@@ -524,10 +529,15 @@ impl EngineState {
             Backend::Other(other) => {
                 check_range_size(&range)?;
                 let values = other.range_values(sheet, range)?;
-                Ok(workbook::copy_values(sheet, &values))
+                Ok(workbook::copy_values(csv_token(id), sheet, &values, other.filtered(sheet).as_ref()))
             }
         }
     }
+}
+
+/// Tells the clips of a CSV from those of the workbooks, which count from 1.
+fn csv_token(doc: DocumentId) -> u64 {
+    u64::MAX - u64::from(doc)
 }
 
 fn check_range_size(range: &CellRange) -> EngineResult<()> {

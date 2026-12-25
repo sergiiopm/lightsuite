@@ -10,6 +10,7 @@ use super::value::{type_input, Fmt, Src, Typed, Val};
 use super::SHEET_ID;
 use crate::engine::backend::ApplyOutcome;
 use crate::engine::types::*;
+use crate::engine::visible::{only_visible, Filtered};
 
 /// Undo record of one primitive change.
 #[derive(Clone)]
@@ -108,11 +109,47 @@ impl Bounds {
 }
 
 /// Applies a batch atomically: on error, already applied parts are reverted.
+/// The operations that give a sheet of a workbook this look. Widths of columns go apart.
+pub fn view_ops(view: &View, sheet: SheetId) -> Vec<EngineOp> {
+    let mut ops: Vec<EngineOp> = view.row_heights.iter().map(|(row, size)| EngineOp::SetRowHeights { sheet, rows: vec![*row], size: Some(*size) }).collect();
+    if (view.frozen_rows, view.frozen_cols) != (0, 0) {
+        ops.push(EngineOp::SetFrozen { sheet, rows: view.frozen_rows, cols: view.frozen_cols });
+    }
+    if !view.show_grid_lines {
+        ops.push(EngineOp::SetShowGridLines { sheet, show: false });
+    }
+    if view.auto_filter.is_some() {
+        ops.push(EngineOp::SetAutoFilter { sheet, range: view.auto_filter });
+        ops.extend(view.filters.iter().map(|(col, values)| EngineOp::FilterColumn { sheet, col: *col, criteria: Some(FilterCriteria { values: values.clone() }) }));
+    }
+    let rows: Vec<u32> = view.hidden_rows.iter().chain(view.filter_hidden.iter()).collect();
+    let cols: Vec<u32> = view.hidden_cols.iter().copied().collect();
+    for (axis, indices) in [(Axis::Row, rows), (Axis::Col, cols)] {
+        if !indices.is_empty() {
+            ops.push(EngineOp::SetHidden { sheet, axis, indices, hidden: true });
+        }
+    }
+    ops
+}
+
+/// The rows that the filter hides now, and those hidden by hand among them.
+pub fn filtered(data: &Data) -> Option<Filtered> {
+    let view = &data.view;
+    let range = view.auto_filter.filter(|_| !view.filter_hidden.is_empty())?;
+    let by_hand = view.hidden_rows.iter().filter(|r| (range.r0..=range.r1).contains(r));
+    Filtered::new(vec![(range.r0, range.r1)], view.filter_hidden.iter().chain(by_hand).collect())
+}
+
 pub fn apply(data: &mut Data, ops: &[EngineOp]) -> EngineResult<(Step, ApplyOutcome)> {
     let mut step = Step { ops: ops.to_vec(), undo: Vec::new() };
     let mut outcome = ApplyOutcome::default();
     for op in ops {
-        if let Err(error) = apply_one(data, op, &mut step.undo, &mut outcome) {
+        let done = match only_visible(op, |_| filtered(data)) {
+            Ok(None) => apply_one(data, op, &mut step.undo, &mut outcome),
+            Ok(Some(ops)) => ops.iter().try_for_each(|op| apply_one(data, op, &mut step.undo, &mut outcome)),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = done {
             revert(data, &step);
             return Err(error);
         }

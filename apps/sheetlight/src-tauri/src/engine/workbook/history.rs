@@ -157,6 +157,15 @@ impl WorkbookBackend {
         result.map_err(ic_error)
     }
 
+    /// What an imported sheet looks like: it is not something the user did, so it is not undone.
+    pub fn set_view(&mut self, ops: &[EngineOp]) -> EngineResult<()> {
+        if !ops.is_empty() {
+            self.apply_batch(ops)?;
+            self.history = History::default();
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply_batch(&mut self, ops: &[EngineOp]) -> EngineResult<ApplyOutcome> {
         let started = Instant::now();
         let _ = self.um.flush_send_queue();
@@ -166,7 +175,7 @@ impl WorkbookBackend {
         self.um.pause_evaluation();
         let mut failure = None;
         for op in ops {
-            if let Err(error) = self.apply_op(op, &mut batch) {
+            if let Err(error) = self.apply_visible(op, &mut batch) {
                 failure = Some(error);
                 break;
             }

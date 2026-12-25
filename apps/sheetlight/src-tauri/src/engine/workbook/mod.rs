@@ -120,6 +120,8 @@ pub struct WorkbookBackend {
     empty_queue_len: usize,
     /// Identifies this backend for internal cut/paste.
     token: u64,
+    /// The one of the CSV it was before.
+    pub former_token: Option<u64>,
     /// Scratch model used to check how IronCalc would read a text input.
     scratch: RefCell<Model<'static>>,
     /// Formulas of the file with another result than the one it says.
@@ -220,6 +222,7 @@ impl WorkbookBackend {
             base_style,
             history: History::default(),
             empty_queue_len,
+            former_token: None,
             token: NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             scratch: RefCell::new(scratch),
             different_results: 0,

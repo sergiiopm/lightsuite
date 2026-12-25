@@ -11,6 +11,8 @@ use super::display::{self, raw_value, RawValue};
 use super::styles::to_cell_style;
 use super::{ic_col, ic_row, norm, WorkbookBackend};
 use crate::engine::types::*;
+use crate::engine::visible::Filtered;
+use crate::xlsx_package::patch::refs::translate;
 
 #[derive(Debug, Clone)]
 pub struct ClipCell {
@@ -29,7 +31,10 @@ pub struct Clip {
     /// `WorkbookBackend::token` of the source document.
     pub owner: u64,
     pub sheet: SheetId,
+    /// Where the copied rows would be if they were together: those that a filter hides are not copied.
     pub range: CellRange,
+    /// All that was selected, which is what a cut moves.
+    pub selected: CellRange,
     /// Row-major, `range` sized.
     pub cells: Vec<Vec<ClipCell>>,
 }
@@ -185,7 +190,14 @@ impl WorkbookBackend {
             "<html><head><meta charset=\"utf-8\"></head><body><table border=\"0\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
         );
         let hidden = super::queries::hidden_rows(ws);
+        let filtered = self.filtered(sheet);
+        let mut kept = 0;
         for row in range.r0..=range.r1 {
+            if filtered.as_ref().is_some_and(|f| f.hides(row)) {
+                continue;
+            }
+            let gap = i64::from(range.r0 + kept) - i64::from(row);
+            kept += 1;
             let mut line = Vec::new();
             let (r, visible) = (ic_row(row), !hidden.contains(&ic_row(row)));
             if visible {
@@ -205,7 +217,8 @@ impl WorkbookBackend {
                         let shown = display::display(&raw, &style.num_fmt).text.into_owned();
                         let value_input = self.retype(&raw);
                         let input = if cell.has_formula() {
-                            model.get_localized_cell_content(sheet_index, r, c).unwrap_or_default()
+                            let formula = model.get_localized_cell_content(sheet_index, r, c).unwrap_or_default();
+                            if gap == 0 { formula } else { translate(&formula, gap, 0) }
                         } else {
                             value_input.clone()
                         };
@@ -240,18 +253,22 @@ impl WorkbookBackend {
         }
         html.push_str("</table></body></html>");
         let id = NEXT_CLIP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        store(Clip { id, owner: self.token(), sheet, range, cells });
+        let together = CellRange { r1: range.r0 + kept.max(1) - 1, ..range };
+        store(Clip { id, owner: self.token(), sheet, range: together, selected: range, cells });
         Ok(ClipboardData { clip_id: id, text, html })
     }
 }
 
 /// `engine.copy` for backends without IronCalc (CSV store): builds an
 /// unstyled internal clip from the values of the range.
-pub fn copy_values(sheet: SheetId, values: &RangeValues) -> ClipboardData {
+pub fn copy_values(owner: u64, sheet: SheetId, values: &RangeValues, filtered: Option<&Filtered>) -> ClipboardData {
     let mut text = String::new();
     let mut html = String::from("<html><head><meta charset=\"utf-8\"></head><body><table>");
     let mut cells = Vec::with_capacity(values.values.len());
-    for (row_values, row_display) in values.values.iter().zip(&values.display) {
+    for (row, (row_values, row_display)) in values.values.iter().zip(&values.display).enumerate() {
+        if filtered.is_some_and(|f| f.hides(values.range.r0 + row as u32)) {
+            continue;
+        }
         html.push_str("<tr>");
         let mut fields = Vec::with_capacity(row_values.len());
         let mut line = Vec::with_capacity(row_values.len());
@@ -278,7 +295,7 @@ pub fn copy_values(sheet: SheetId, values: &RangeValues) -> ClipboardData {
     }
     html.push_str("</table></body></html>");
     let id = NEXT_CLIP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    store(Clip { id, owner: 0, sheet, range: values.range, cells });
+    store(Clip { id, owner, sheet, range: CellRange { r1: values.range.r0 + (cells.len().max(1) as u32) - 1, ..values.range }, selected: values.range, cells });
     ClipboardData { clip_id: id, text, html }
 }
 

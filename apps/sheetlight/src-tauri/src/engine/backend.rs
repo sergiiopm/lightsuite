@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use super::blocks::BlockCells;
 use super::types::*;
+use super::visible::Filtered;
 
 /// Pushes events to the webview (`engine://event`). Cloneable, usable from
 /// background threads (CSV loader).
@@ -65,6 +66,19 @@ pub trait DocumentBackend: Send {
     fn incomplete(&self) -> bool {
         false
     }
+    /// The rows that a filter hides now.
+    fn filtered(&self, sheet: SheetId) -> Option<Filtered> {
+        let _ = sheet;
+        None
+    }
+
+    /// The operations that leave another sheet looking like this one: sizes, hidden and frozen
+    /// rows, and the filter (CSV store).
+    fn view_ops(&self, sheet: SheetId) -> Vec<EngineOp> {
+        let _ = sheet;
+        Vec::new()
+    }
+
     /// How the file it comes from is written (CSV store).
     fn csv_options(&self) -> Option<CsvOptions> {
         None

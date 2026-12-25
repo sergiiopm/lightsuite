@@ -294,6 +294,14 @@ impl DocumentBackend for CsvStore {
         vec![SheetMeta { id: SHEET_ID, name: self.name.clone(), hidden: false, color: None }]
     }
 
+    fn filtered(&self, _sheet: SheetId) -> Option<crate::engine::visible::Filtered> {
+        ops::filtered(&self.read())
+    }
+
+    fn view_ops(&self, sheet: SheetId) -> Vec<EngineOp> {
+        ops::view_ops(&self.read().view, sheet)
+    }
+
     fn active_sheet(&self) -> SheetId {
         SHEET_ID
     }

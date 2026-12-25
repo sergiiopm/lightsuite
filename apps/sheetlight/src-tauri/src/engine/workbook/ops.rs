@@ -10,6 +10,7 @@ use super::styles::{self, apply_patch, patch_to_paths};
 use super::units::{px_to_ic_col, px_to_ic_row, DEFAULT_COL_PX, DEFAULT_ROW_PX};
 use super::{area, full_cols, full_rows, ic_col, ic_row, norm, WorkbookBackend};
 use crate::engine::types::*;
+use crate::engine::visible::only_visible;
 use crate::xlsx_package::patch::Shift;
 
 pub(crate) fn invalid(message: &str) -> EngineError {
@@ -32,6 +33,12 @@ pub(crate) fn runs(indices: &[u32]) -> Vec<(u32, u32)> {
 }
 
 impl WorkbookBackend {
+    /// An operation on the rows that a filter leaves in sight.
+    pub(crate) fn apply_visible(&mut self, op: &EngineOp, b: &mut Batch) -> EngineResult<()> {
+        let Some(ops) = only_visible(op, |sheet| self.filtered(sheet))? else { return self.apply_op(op, b) };
+        ops.iter().try_for_each(|op| self.apply_op(op, b))
+    }
+
     pub(crate) fn apply_op(&mut self, op: &EngineOp, b: &mut Batch) -> EngineResult<()> {
         match op {
             EngineOp::SetCells { sheet, cells } => self.op_set_cells(b, *sheet, cells),
