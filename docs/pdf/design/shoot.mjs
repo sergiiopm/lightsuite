@@ -1,7 +1,7 @@
-// Takes the screenshots: PW=<playwright-core folder> CHROME=<chrome-headless-shell> node docs/pdf/design/shoot.mjs [part of a name]
+// Takes the screenshots: PW=<playwright-core folder> CHROME=<chrome-headless-shell> node docs/pdf/design/shoot.mjs [part of a name, or a regular expression]
 import fs from "node:fs"; import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)(process.env.PW);
-const dir = new URL("./", import.meta.url), out = new URL("shots/", dir), only = process.argv[2] || ""; fs.mkdirSync(out, { recursive: true });
+const dir = new URL("./", import.meta.url), out = new URL("shots/", dir), only = new RegExp(process.argv[2] || ""); fs.mkdirSync(out, { recursive: true });
 /* From a tab to the middle of the page, without letting go. */
 export const drag = async (p, n, x, y) => { const t = await p.locator(".tab").nth(n).boundingBox(); await p.mouse.move(t.x + 40, t.y + 20); await p.mouse.down(); await p.mouse.move(t.x + 60, t.y + 80, { steps: 4 }); await p.mouse.move(x, y, { steps: 10 }); await p.waitForTimeout(350); };
 /* A signature with the speed of a hand, slow at the start and quick at the end. */
@@ -19,7 +19,7 @@ const SHOTS = {
   index: { entera: [""], marca: ["", async p => { await p.evaluate(() => document.querySelector(".brand").scrollIntoView()); }] },
   receta: {
     leer: ["p=9"], buscar: ["", async p => { await p.keyboard.press("Control+f"); await p.keyboard.type("cubierta"); await p.keyboard.press("Enter"); }], escribir: ["", async p => { await p.click("#add"); }], paginas: ["p=23", async p => { await p.click("#add"); await p.keyboard.type("23-25, 31"); }],
-    unir: ["", async p => { await step(p, "unir anexo"); await end(p, 0); }], numeros: ["", async p => { await step(p, "firmar", "quitar 4-9"); await p.evaluate(() => { const d = doc(); shift(d.steps[1].id, -1); look(d.steps[1].id); byKey(false); document.activeElement.blur(); }); await p.waitForTimeout(1500); }], sacar: ["", async p => { await step(p, "unir anexo", "sacar 23-25, 31"); await end(p, 1); }],
+    soltar: ["p=12", async (p, w) => { await drag(p, 1, w > 900 ? 900 : 420, 220); }], unir: ["", async p => { await step(p, "unir anexo"); await end(p, 0); }], numeros: ["", async p => { await step(p, "firmar", "quitar 4-9"); await p.evaluate(() => { const d = doc(); shift(d.steps[1].id, -1); look(d.steps[1].id); byKey(false); document.activeElement.blur(); }); await p.waitForTimeout(1500); }], sacar: ["", async p => { await step(p, "unir anexo", "sacar 23-25, 31"); await end(p, 1); }],
     reducir: ["", async p => { await step(p, "unir anexo", "5 mb"); await end(p, 1); }], firmar: ["doc=contrato", async p => { await step(p, "firmar"); await p.mouse.move(700, 850); }], completa: ["", async p => { await step(p, "unir anexo", "sacar fontaneria", "sacar 23-25, 31", "5 mb", "firmar", "iniciales"); await end(p); await p.waitForTimeout(1500); }], cerrada: ["", async (p, w) => { await step(p, "unir anexo", "sacar 23-25, 31", "5 mb", "firmar"); await end(p); await p.evaluate(() => { slim() ? page.do.closeSide() : page.do.side(); }); }],
     guardada: ["", async p => { await step(p, "quitar 4-9", "5 mb"); await end(p); await p.keyboard.press("Control+s"); }], cerrar: ["", async p => { await step(p, "quitar 4-9"); await end(p); await p.locator("[data-shut=pliego]").click({ force: true }); }],
   },
@@ -43,7 +43,7 @@ const SHOTS = {
   },
 };
 const b = await chromium.launch({ executablePath: process.env.CHROME, headless: true }), jobs = [];
-for (const [page, l] of Object.entries(SHOTS)) for (const [name, [q, act]] of Object.entries(l)) for (const w of [1440, 820]) for (const dark of [0, 1]) { const id = `${page}-${name}-${w}${dark ? "-oscuro" : ""}`; if (id.includes(only)) jobs.push([id, page, q, act, w, dark, name]); }
+for (const [page, l] of Object.entries(SHOTS)) for (const [name, [q, act]] of Object.entries(l)) for (const w of [1440, 820]) for (const dark of [0, 1]) { const id = `${page}-${name}-${w}${dark ? "-oscuro" : ""}`; if (only.test(id)) jobs.push([id, page, q, act, w, dark, name]); }
 const work = async () => { for (let j; (j = jobs.shift());) { const [id, page, q, act, w, dark, name] = j, p = await b.newPage({ viewport: { width: w, height: 900 } }); p.on("pageerror", e => { console.log(id, e.message); process.exitCode = 1; });
   try { await p.goto(new URL(`${page}.html?${q}${dark ? "&tema=dark" : ""}`, dir).href); await p.waitForSelector("html[data-ready]", { state: "attached" }); await act?.(p, w); await p.waitForTimeout(260); const c = await p.context().newCDPSession(p), { data } = await c.send("Page.captureScreenshot", { format: "webp", quality: 90, captureBeyondViewport: name === "entera", ...(name === "entera" && { clip: { x: 0, y: 0, width: w, height: await p.evaluate(() => document.documentElement.scrollHeight), scale: 1 } }) }); fs.writeFileSync(new URL(id + ".webp", out), Buffer.from(data, "base64")); } catch (e) { console.log(id, e.message.split("\n")[0]); process.exitCode = 1; } await p.close(); } };
 await Promise.all(Array.from({ length: 4 }, work)); await b.close();
