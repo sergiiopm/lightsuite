@@ -44,7 +44,7 @@ function holds(xml: string): Holds {
 }
 
 /** The innermost control around the cursor, within its line. */
-function controlAt(tr: Pick<Transaction, "selection">): (MarkerPair & { holds: Holds }) | null {
+export function controlAt(tr: Pick<Transaction, "selection">): (MarkerPair & { holds: Holds }) | null {
   const paragraph = currentParagraph(tr);
   if (!paragraph) return null;
   const { from } = tr.selection;

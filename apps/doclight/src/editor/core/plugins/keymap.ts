@@ -3,6 +3,7 @@ import type { Command } from "@tiptap/pm/state";
 import { backspace, deleteForward, enter, insertColumnBreak, insertLineBreak, insertNoBreakHyphen, insertPageBreak, insertSoftHyphen, shiftTab, tab } from "../commands/editing";
 import { clearSelection, leaveLocked } from "../commands/controls";
 import { insertNote } from "../commands/insert";
+import { leaveObject } from "../commands/util";
 import { toggleList } from "../commands/lists";
 import { clearParagraphFormatting, setParagraph, setParagraphStyle, stepIndent } from "../commands/paragraph";
 import { changeCase, clearRunFormatting, selectedRuns, stepFontSize, toggleRun, toggleVertAlign } from "../commands/run";
@@ -11,7 +12,7 @@ import { setTrackChanges } from "../track/review";
 
 const line = (value: number): Command => setParagraph({ line: { value, rule: "auto" } });
 const insertText = (text: string): Command => (state, dispatch) => {
-  dispatch?.(leaveLocked(clearSelection(state.tr)).insertText(text).scrollIntoView());
+  dispatch?.(leaveLocked(clearSelection(leaveObject(state.tr))).insertText(text).scrollIntoView());
   return true;
 };
 /** Upper, lower, title: the next one depends on what is there. */

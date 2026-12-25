@@ -10,6 +10,7 @@ const editor = new Editor({
     author: () => settings.author,
     resolveMedia: (id) => urls.get(id) ?? null,
     addMedia, onOpenLink, onOpenNote, onEditLink, onPartsChange,
+    autoCorrect: () => settings.autoCorrect, // Partial<AutoCorrect> or false; without it, AUTO_CORRECT
   }),
 });
 
@@ -50,7 +51,7 @@ Deleted notes and comments stay in the editor's parts so undo can bring them bac
 | Tables | `insertTable`, `addRow`, `addColumn`, `deleteRow`, `mergeCells`, `splitCell`, `setCells`, `setCellBorders`, `setTableStyle`, `toggleTableRegion`, `setColumnWidth` |
 | Objects | `insertImage`, `insertShape`, `insertMath`, `setObject`, `resizeObject`, `setWrap` |
 | References | `setLink`, `insertBookmark`, `wrapBookmark`, `insertNote`, `insertField`, `updateFields`, `insertToc`, `insertCaption` |
-| Sections | `insertPageBreak`, `insertSectionBreak`, `setSection`, `setOrientation` |
+| Sections | `insertPageBreak`, `insertColumnBreak`, `insertSectionBreak`, `setSection`, `setOrientation` |
 | Review | `setTrackChanges`, `getChanges`, `acceptChange`, `rejectAllChanges`, `addComment`, `replyToComment`, `getCommentThreads` |
 | Search | `setFindQuery`, `getFind`, `findNext`, `replaceCurrent`, `replaceAll` |
 | Toolbar | `getFormatting` (with `"mixed"`), `getContext`, `getOutline`, `getDocumentCounts` |
@@ -61,7 +62,8 @@ Deleted notes and comments stay in the editor's parts so undo can bring them bac
 ## Things to know
 
 - Tiptap emits no `update` when only the parts change. Listen to `transaction` or use `onPartsChange`.
-- Undo groups edits made within 500 ms.
+- Undo groups edits made within 500 ms. An automatic correction is always a step of its own.
+- A new object leaves the cursor after it, not selected.
 - Not tracked: formatting of the paragraph mark, adding or removing columns, merging cells, and edits across a shape border.
 - An imported format change can only be rejected if the reader filled `formatChange.before`.
 - Not drawn: horizontal text scaling, frames other than drop caps, diagonal cell borders. They are kept in the file.

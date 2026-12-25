@@ -10,7 +10,7 @@ import { EMU_PER_PX } from "../units";
 import { clearSelection } from "./controls";
 import { formatOnly } from "../track/change";
 import { SKIP_LOCKS, lockTest } from "./locks";
-import { currentParagraph, ensureStyle, insertInline, resolverOf, setAttrs } from "./util";
+import { activeMarks, currentParagraph, ensureStyle, insertInline, resolverOf, setAttrs, withoutContentMarks } from "./util";
 
 /** Width available for an object at the end of the document, in EMU. */
 export function maxObjectWidth(state: EditorState): number {
@@ -46,7 +46,7 @@ export function insertImage(options: InsertImageOptions): Command {
     if (dispatch) {
       const { tr } = state;
       setPart(state, tr, ["media", options.media.id], options.media);
-      dispatch(insertInline(state, tr, state.schema.nodes.image.create(imageAttrs(state, options)), true));
+      dispatch(insertInline(state, tr, state.schema.nodes.image.create(imageAttrs(state, options))));
     }
     return true;
   };
@@ -105,7 +105,7 @@ export function insertShape(attrs: Partial<ShapeAttrs> = {}): Command {
       geometry: "rect", width: 1_800_000, height: 900_000, fill: "FFFFFF", stroke: { color: "000000", width: 9525 },
       textDoc: { type: "doc", content: [{ type: "paragraph" }] }, ...attrs,
     });
-    dispatch?.(insertInline(state, state.tr, node, true));
+    dispatch?.(insertInline(state, state.tr, node));
     return true;
   };
 }
@@ -175,6 +175,8 @@ export function insertNote(kind: "footnote" | "endnote", content?: NodeJson): Co
     const at = tr.selection.from;
     tr.insert(at, ref.mark([schema.marks.charStyle.create({ styleId: refStyle })]));
     tr.setSelection(TextSelection.create(tr.doc, at + 1));
+    // What is typed next goes on with the text before, not with the style of the mark.
+    tr.setStoredMarks(withoutContentMarks(activeMarks(state)));
     dispatch(tr.scrollIntoView());
     return true;
   };
@@ -358,7 +360,9 @@ export function insertSectionBreak(type: Section["type"] = "nextPage"): Command 
     while (parts.sections[`new${count}`]) count += 1;
     const id = `new${count}`;
     const at = tr.selection.$from.before(1);
+    const isWhole = tr.selection.$from.parentOffset === 0;
     tr.split(tr.selection.from);
+    if (!isWhole) setAttrs(tr, tr.selection.$from.before(1), { pageBreakBefore: null });
     setAttrs(tr, at, { sectionId: id, change: formatOnly(tr.doc.nodeAt(at)!.attrs.change) });
     setPart(state, tr, ["sections", id], { ...following, id, dirty: true });
     // Without its own headers the new section inherits the ones before it.

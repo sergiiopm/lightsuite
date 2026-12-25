@@ -1,8 +1,10 @@
+import { closeHistory } from "@tiptap/pm/history";
 import { DOMSerializer, type Node as PmNode } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection, type Plugin, type Transaction } from "@tiptap/pm/state";
 import { EditorView, type NodeView } from "@tiptap/pm/view";
 import type { NodeJson } from "@/model/document";
 import { lockTest } from "../commands/locks";
+import { CORRECTION } from "../plugins/autocorrect";
 import { PartStep, getParts, replaceParts } from "../parts";
 import type { ShapeAttrs } from "../schema/shapes";
 import { inkCss, paperCss } from "../styles/colors";
@@ -128,13 +130,18 @@ export class ShapeView implements NodeView {
     const tr = shouldTrack(inner.state, original) ? trackTransaction(inner.state, original, this.options.author()) : original;
     const { state, transactions } = inner.state.applyTransaction(tr);
     inner.updateState(state);
-    if (tr.getMeta("fromOutside") || !transactions.some((item) => item.docChanged)) return;
+    if (tr.getMeta("fromOutside")) return;
+    if (!transactions.some((item) => item.docChanged)) {
+      if (tr.getMeta(CORRECTION)) this.view.dispatch(closeHistory(this.view.state.tr));
+      return;
+    }
     const pos = this.getPos();
     if (pos === undefined) return;
     const outer = this.view.state.tr;
     for (const item of transactions) for (const step of item.steps) if (step instanceof PartStep) outer.step(step);
     outer.setNodeMarkup(pos, undefined, { ...this.node.attrs, textDoc: state.doc.toJSON() }, this.node.marks);
     if (this.view.state.selection instanceof NodeSelection) outer.setSelection(NodeSelection.create(outer.doc, pos));
+    if (tr.getMeta(CORRECTION)) closeHistory(outer);
     this.view.dispatch(outer.setMeta("skipTracking", true));
   }
 

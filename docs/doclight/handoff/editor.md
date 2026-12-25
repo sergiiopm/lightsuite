@@ -1,10 +1,44 @@
-# Editor core handoff (2026-12-25, fifth session)
+# Editor core handoff (2026-12-25, sixth session)
 
 Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/**` and their tests. No dependency was added. Usage is in `src/editor/core/README.md`.
 
 ## State
 
-Everything is committed. 246 of 246 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. 310 of 310 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+
+## Typing as in Word (findings 4, 5, 7 and 22 of REVIEW.md)
+
+- **After a mark or an object.** What is typed after a note, comment, reference, link or equation takes the format of the text beside it.
+  A new image, shape or equation leaves the cursor after it. With one selected by a click, typing goes after it and keeps it.
+  A feature that needs the new object selected has to select it.
+- **Double click.** WebView2 also selects the space after the word. It is left out, so typing over a word keeps it.
+- **Breaks.** A page break splits the paragraph and stays alone in a plain one. A column break starts the second half. Section breaks already
+  split. Breaks read from a file stay where they were, and the 46 QA files are identical after opening and saving.
+  With tracking on, a break goes after the selected text instead of replacing it, so that it can be rejected.
+- **Compared with Word.** `tests/editor/word/play_in_word.py` types 42 scenarios in Word, one of them a whole document, and keeps the
+  result in `scenarios.json`. `browser/typing.test.ts` types the same with the keyboard and compares the structure.
+
+## Option for the features agent: automatic corrections
+
+Pass `autoCorrect` in the options of `createDoclightEditorOptions`. A function is read on each use, so a setting applies at once:
+
+```ts
+import { AUTO_CORRECT, type AutoCorrect } from "@/editor/core";
+autoCorrect: () => settings.autoCorrect, // Partial<AutoCorrect>, or false to switch everything off
+```
+
+| Key | Default | Does |
+| --- | --- | --- |
+| `quotes` | on | Straight quotes become those of the language of the text |
+| `dashes` | on | `a--b` and `a - b` get a long and a short dash |
+| `ellipsis` | on | `...` becomes one character |
+| `symbols` | on | `(c)`, `(r)`, `(tm)` |
+| `capitals` | off | Capital at the start of a sentence |
+
+Without the option the defaults in `AUTO_CORRECT` apply. Each correction is one Ctrl+Z of its own. Text in Code styles is left alone.
+
+For QA: `page-break` in `wordqa/editor.py` expects at most two blocks, and now there are three, as in Word. It needs `blocks=(1, 3)`.
+Until then it reports 01, 31 and 39, and 33 counts 8 revisions for 7 because a tracked change of format now applies to both halves.
 
 ## Requests for the engine
 
@@ -111,6 +145,7 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 
 ## Known gaps
 
+- A page or column break inside a table cell stays in its paragraph. Word splits the table.
 - Group controls (`w:group`) and document protection are not enforced. Choosing a date or a list item has no interface.
 - Selecting a whole control and more, and deleting it, removes the control, as in Word.
 - Not tracked: paragraph mark formatting, column and merge operations, edits across a shape border.

@@ -230,6 +230,8 @@ describe("objects and references", () => {
     const editor = new Harness(doc(p("ab")));
     editor.cursor("b").undoable(() => editor.run(insertImage({ media: { id: "img1", mime: "image/png", width: 2000, height: 1000 }, alt: "foto" })));
     const image = () => editor.paragraph(0).child(1);
+    expect(editor.state.selection.from).toBe(editor.find("b"));
+    editor.selectNode("image");
     expect(getContext(editor.state).kind).toBe("image");
     expect(image().attrs.width / image().attrs.height).toBeCloseTo(2, 2);
     expect(image().attrs.width).toBeLessThan(6_000_000);
@@ -370,7 +372,8 @@ describe("objects and references", () => {
 
   it("breaks, sections and page setup", () => {
     const editor = new Harness(doc(p("onetwo"), p("three")));
-    editor.cursor("two").run(insertLineBreak, insertPageBreak);
+    editor.cursor("two").undoable(() => editor.run(insertLineBreak, insertPageBreak));
+    expect(editor.state.doc.children.map((node) => node.children.map((child) => child.text ?? child.type.name))).toEqual([["one", "hardBreak"], ["pageBreak"], ["two"], ["three"]]);
     editor.undoable(() => editor.run(insertSectionBreak("nextPage")));
     const first = sectionIdAt(editor.state, 1);
     expect(first).not.toBe("final");
@@ -379,9 +382,9 @@ describe("objects and references", () => {
     expect(editor.parts.sections.final.page).toMatchObject({ width: 16838, height: 11906, orientation: "landscape" });
     expect(editor.parts.sections[first].page.orientation).toBe("portrait");
     editor.cursor("two", 3).run(enter);
-    expect(editor.state.doc.children.map((node) => node.attrs.sectionId)).toEqual([first, null, null, null]);
+    expect(editor.state.doc.children.map((node) => node.attrs.sectionId)).toEqual([null, null, first, null, null, null]);
     editor.cursor("two").run(backspace);
-    expect(editor.state.doc.children.map((node) => node.attrs.sectionId)).toEqual([null, null, null]);
+    expect(editor.state.doc.children.map((node) => node.attrs.sectionId)).toEqual([null, null, null, null, null]);
   });
 
   it("inserts math", () => {

@@ -52,8 +52,9 @@ export class Harness {
   }
   dispatch = (original: Transaction) => {
     const tr = shouldTrack(this.state, original) ? trackTransaction(this.state, original, this.author) : original;
+    const { doc } = this.state;
     this.state = this.state.apply(tr);
-    this.state.doc.check();
+    if (this.state.doc !== doc) this.state.doc.check();
   };
   run(...commands: Command[]) {
     return commands.map((command) => command(this.state, this.dispatch)).every(Boolean);

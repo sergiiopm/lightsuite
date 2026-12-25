@@ -29,6 +29,7 @@ async function insertPicture() {
     }
     const media = await h.host.addMedia(h.editor, await canvas.convertToBlob(), "a.png");
     h.core.run(h.editor, h.core.insertImage({ media }));
+    h.selectNode("image"); // the cursor stays after a new object
   });
 }
 beforeEach(async () => {
@@ -214,7 +215,7 @@ describe("images and shapes", () => {
   });
 
   it("formats a shape", async () => {
-    await f.page.evaluate(() => { window.h.caret("Las ventas"); window.h.core.run(window.h.editor, window.h.core.insertShape({ geometry: "rect" })); });
+    await f.page.evaluate(() => { window.h.caret("Las ventas"); window.h.core.run(window.h.editor, window.h.core.insertShape({ geometry: "rect" })); window.h.selectNode("shape"); });
     await run("shape.format");
     await f.page.getByRole("combobox", { name: "Forma", exact: true }).selectOption("ellipse");
     await f.page.getByLabel("Relleno", { exact: true }).click();

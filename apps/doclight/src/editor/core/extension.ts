@@ -10,6 +10,7 @@ import type { DocumentParts, NodeJson } from "@/model/document";
 import { clipboardPlugin, type ClipboardOptions } from "./clipboard/plugin";
 import { lockTest } from "./commands/locks";
 import { getParts, partsPlugin } from "./parts";
+import { autoCorrectPlugin, type AutoCorrectOption } from "./plugins/autocorrect";
 import { doclightKeymap } from "./plugins/keymap";
 import { findPlugin } from "./plugins/find";
 import { referencesPlugin } from "./plugins/references";
@@ -18,7 +19,7 @@ import { stylesheetPlugin } from "./plugins/stylesheet";
 import { TabView, tabsPlugin } from "./plugins/tabs";
 import { compositionPlugin } from "./plugins/tracking";
 import { controlsPlugin } from "./plugins/controls";
-import { columnWidthPlugin, directTextPlugin, listShortcuts, paragraphMarkPlugin } from "./plugins/typing";
+import { columnWidthPlugin, directTextPlugin, homeKey, listShortcuts, paragraphMarkPlugin, wordSelectionPlugin } from "./plugins/typing";
 import { schemaExtensions } from "./schema";
 import { shouldTrack, trackTransaction } from "./track/rewrite";
 import { ImageView, type MediaResolver } from "./views/image";
@@ -36,6 +37,11 @@ export interface DoclightOptions extends ClipboardOptions {
   shortcuts?: Record<string, Command>;
   /** Start lists from "- " and "1. ". Default true. */
   listShortcuts?: boolean;
+  /**
+   * Corrections while typing. A function is read on every use, so a setting applies at once. False
+   * switches all of them off. By default everything but the capitals, see `AUTO_CORRECT`.
+   */
+  autoCorrect?: AutoCorrectOption;
   /** Ctrl+Shift+K, to ask for the address of a link. Without it the shortcut is free. */
   onEditLink?: () => void;
   /** Double click on an equation, or Enter with it selected. It is already selected, and `pos` is where it starts. */
@@ -125,8 +131,8 @@ function nestedPlugins(outer: EditorView, options: DoclightOptions): Plugin[] {
     return true;
   };
   return [
-    partsPlugin(getParts(outer.state)), structurePlugin(), clipboardPlugin(options),
-    keymap({ ...keys, "Mod-z": outside(undo), "Mod-y": outside(redo), "Mod-Shift-z": outside(redo) }), paragraphMarkPlugin(), controlsPlugin(),
+    partsPlugin(getParts(outer.state)), structurePlugin(), clipboardPlugin(options), autoCorrectPlugin(options.autoCorrect),
+    keymap({ ...keys, "Mod-z": outside(undo), "Mod-y": outside(redo), "Mod-Shift-z": outside(redo) }), paragraphMarkPlugin(), wordSelectionPlugin(), controlsPlugin(),
   ];
 }
 
@@ -150,8 +156,11 @@ export function createDoclightExtensions(options: DoclightOptions) {
         clipboardPlugin(options),
         compositionPlugin(authorOf(options)),
         ...(options.listShortcuts === false ? [] : [listShortcuts()]),
+        autoCorrectPlugin(options.autoCorrect),
         keymap({ Enter: equationShortcut(options) }),
         keymap({ ...doclightKeymap, ...linkShortcut(options), ...options.shortcuts }),
+        homeKey(),
+        wordSelectionPlugin(),
         columnWidthPlugin(),
         columnResizing({ View: null, handleWidth: 5, cellMinWidth: 20 }),
         tabsPlugin(),

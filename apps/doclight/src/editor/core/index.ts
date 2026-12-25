@@ -45,6 +45,7 @@ export {
 export * from "./queries";
 export { redo, undo } from "@tiptap/pm/history";
 export { doclightKeymap } from "./plugins/keymap";
+export { AUTO_CORRECT, type AutoCorrect, type AutoCorrectOption } from "./plugins/autocorrect";
 
 export {
   insertBlocks, looksLikeMarkdown, pasteHtml, pasteText, serializeSlice, type ClipboardOptions, type PasteMode,

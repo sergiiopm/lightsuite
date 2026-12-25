@@ -6,11 +6,11 @@ import { undoInputRule } from "@tiptap/pm/inputrules";
 import { TextSelection, type Command } from "@tiptap/pm/state";
 import { canSplit } from "@tiptap/pm/transform";
 import { CellSelection, deleteCellSelection, goToNextCell, isInTable } from "@tiptap/pm/tables";
-import { acrossMarkers, clearSelection, enterInControl, pastMarkers, stopAtControl } from "./controls";
+import { acrossMarkers, clearSelection, controlAt, enterInControl, pastMarkers, stopAtControl } from "./controls";
 import { changeListLevel, removeList } from "./lists";
 import { addRow } from "./tables";
 import {
-  CLEARED_PARAGRAPH, activeMarks, currentParagraph, cursorNear, insertInline, resolverOf, selectedParagraphs, setAttrs, withoutContentMarks,
+  CLEARED_PARAGRAPH, activeMarks, currentParagraph, cursorNear, insertInline, leaveObject, resolverOf, selectedParagraphs, setAttrs, withoutContentMarks,
 } from "./util";
 import { partsAfter } from "../parts";
 import { marksToRunProps } from "../props";
@@ -30,7 +30,7 @@ export const splitParagraph: Command = (state, dispatch) => {
   const marks = withoutContentMarks(activeMarks(state));
   if (state.selection instanceof CellSelection) return false;
   const isUneven = state.selection.$from.depth !== state.selection.$to.depth;
-  clearSelection(tr);
+  clearSelection(leaveObject(tr));
   if (isUneven && tr.docChanged && partsAfter(state, tr).settings.trackChanges) {
     // Text and part of a table: the deletion can be tracked, but not together with the new paragraph.
     dispatch?.(tr.scrollIntoView());
@@ -76,8 +76,46 @@ const insertLeaf = (name: string): Command => (state, dispatch) => {
   return true;
 };
 export const insertLineBreak = insertLeaf("hardBreak");
-export const insertPageBreak = insertLeaf("pageBreak");
-export const insertColumnBreak = insertLeaf("columnBreak");
+
+/**
+ * A break between two paragraphs, as Word does: a page break has one of its own, plain, and a column
+ * break starts the second. In a table or a content control, where the text cannot be parted, it is one more character.
+ */
+const insertBreak = (name: "pageBreak" | "columnBreak"): Command => (state, dispatch, view) => {
+  const { tr, schema } = state;
+  if (!currentParagraph(state)) return false;
+  const marks = withoutContentMarks(activeMarks(state));
+  // As with a section break, replacing text of several paragraphs could not be rejected.
+  if (partsAfter(state, tr).settings.trackChanges && state.selection instanceof TextSelection) tr.setSelection(TextSelection.create(tr.doc, tr.selection.to));
+  clearSelection(leaveObject(tr));
+  let { $from } = tr.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) if ($from.node(depth).type.name === "tableCell") return insertLeaf(name)(state, dispatch, view);
+  if (controlAt(tr) || $from.parent.type.name !== "paragraph" || !canSplit(tr.doc, $from.pos)) {
+    return insertLeaf(name)(state, dispatch, view);
+  }
+  if (!dispatch) return true;
+  const run = marksToRunProps(marks);
+  const markRun = Object.keys(run).length ? run : null;
+  // Column breaks one after another share their paragraph.
+  const isBroken = name === "columnBreak" && $from.parent.content.cut(0, $from.parentOffset).content.every((node) => node.type.name === name);
+  if ($from.parentOffset > 0 && !isBroken) {
+    const first = $from.before();
+    const { attrs } = $from.parent;
+    tr.split($from.pos, 1, [{ type: $from.parent.type, attrs: { ...attrs, pageBreakBefore: null } }]);
+    setAttrs(tr, first, { sectionId: null, change: formatOnly(attrs.change), ...(markRun && { markRun }) });
+    ({ $from } = tr.selection);
+  }
+  const node = schema.nodes[name].create(null, null, marks);
+  if (name === "pageBreak") {
+    const at = $from.before();
+    const paragraph = schema.nodes.paragraph.create({ markRun }, node);
+    tr.insert(at, paragraph).setSelection(TextSelection.create(tr.doc, at + paragraph.nodeSize + 1));
+  } else tr.insert($from.pos, node);
+  dispatch(tr.setStoredMarks(marks).scrollIntoView());
+  return true;
+};
+export const insertPageBreak = insertBreak("pageBreak");
+export const insertColumnBreak = insertBreak("columnBreak");
 export const insertTab = insertLeaf("tab");
 export const insertNoBreakHyphen = insertLeaf("noBreakHyphen");
 export const insertSoftHyphen = insertLeaf("softHyphen");

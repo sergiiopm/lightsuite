@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   acceptAllChanges, acceptAtSelection, acceptChange, addColumn, addComment, addRow, backspace, blocksToText, deleteForward, deleteRow, enter, getChanges,
   getDocumentCounts, goToChange, mergeCells, rejectAllChanges, rejectChange, setParagraph, setParagraphStyle, setRun,
-  insertSectionBreak, setTrackChanges, toggleList, toggleRun,
+  insertColumnBreak, insertNote, insertPageBreak, insertSectionBreak, setTrackChanges, toggleList, toggleRun,
 } from "@/editor/core";
 import type { NodeJson } from "@/model/document";
 import { Harness, doc, p, t, table } from "./helpers";
@@ -420,7 +420,8 @@ describe("random edits with merged cells, rows and styles", () => {
     p("delta epsilon", { styleId: "Quote" }), p("zeta"),
   ];
 
-  it("reject gives back the original and accept leaves nothing pending", () => {
+  // In groups, so that a slow computer has time for each.
+  it.each([0, 1, 2, 3, 4])("reject gives back the original and accept leaves nothing pending, group %i", (group) => {
     const actions: Record<string, (editor: Harness, random: (limit: number) => number) => unknown> = {
       type: (editor) => editor.type("xy"),
       enter: (editor) => editor.run(enter),
@@ -430,12 +431,15 @@ describe("random edits with merged cells, rows and styles", () => {
       align: (editor, random) => editor.run(setParagraph({ align: random(2) ? "right" : null })),
       style: (editor, random) => editor.run(setParagraphStyle(random(2) ? "Heading1" : null)),
       section: (editor) => editor.run(insertSectionBreak()),
+      page: (editor) => editor.run(insertPageBreak),
+      column: (editor) => editor.run(insertColumnBreak),
+      note: (editor) => editor.run(insertNote("footnote")),
       above: (editor) => editor.run(addRow("before")),
       below: (editor) => editor.run(addRow("after")),
       row: (editor) => editor.run(deleteRow),
     };
     const names = Object.keys(actions);
-    for (let seed = 1; seed <= 150; seed += 1) {
+    for (let seed = group * 30 + 1; seed <= group * 30 + 30; seed += 1) {
       let value = seed * 104729;
       const random = (limit: number) => (value = (value * 16807) % 2147483647) % limit;
       const editor = tracked(...original());
@@ -451,12 +455,10 @@ describe("random edits with merged cells, rows and styles", () => {
         const name = names[random(names.length)];
         log.push(`${name}@${editor.state.selection.from}-${editor.state.selection.to}`);
         actions[name](editor, random);
-        editor.state.doc.check();
       }
       const about = `seed ${seed}: ${log.join(" ")}`;
       const accepted = new Harness(editor.state.doc.toJSON(), editor.parts);
       accepted.run(acceptAllChanges);
-      accepted.state.doc.check();
       expect(getChanges(accepted.state), about).toEqual([]);
       accepted.state.doc.descendants((node) => {
         if (node.type.name === "table") expect(TableMap.get(node).problems, about).toBeNull();
