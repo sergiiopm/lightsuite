@@ -5,6 +5,7 @@
  *   cargo build --example hidden             from src-tauri
  *   node src-tauri/tests/app/app.mjs [part of a title]
  *
+ * `cargo test` leaves in its place an exe that looks for the development server: build it again after it.
  * `SHEETLIGHT_EXE` tests another build.
  */
 import assert from "node:assert/strict";

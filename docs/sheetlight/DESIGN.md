@@ -132,16 +132,16 @@ command by the interface tests.
 
 Built and checked. What the interface does not have yet, or needs somebody else:
 
-- **Pictures** of a file are kept but not shown: the engine does not give them.
-- **Tables of Excel** (`ListObject`): their filter buttons are not shown, because the
-  engine only gives the filter of the sheet. The bar changes only for that one.
+- **Pictures** of a file are seen and nothing else (`src/pictures`): the pointer goes through
+  them. Shapes, text boxes and pictures inside a group are kept but not shown.
+- **Tables of Excel** (`ListObject`) have their own filter buttons, with the look and the menu of
+  those of the sheet, and the bar changes for them too (`src/lib/filters.ts` says which one a cell has).
 - **Dark theme**: the colors of a file are not touched, so a dark text without a
   fill (the blue of a link) reads badly. Decide it for the whole suite.
 - **For Doclight** (nothing was changed there): closing a menu with the keyboard throws
   `InvalidStateError` in the console, because `tooltip.ts` shows the tooltip of the
   button that gets the focus back while the popover is still closing. Nothing breaks.
-- Findings of `REVIEW.md` about the engine and the files are open. Of S5, what is the
-  interface is done: shortcuts work while typing, and saving or closing settles the cell first.
+- The findings of `REVIEW.md` are answered there.
 
 ### How it was checked
 

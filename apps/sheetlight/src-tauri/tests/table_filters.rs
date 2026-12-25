@@ -64,7 +64,7 @@ fn written(path: &Path, table: &str) -> String {
     let rest = &text[from..];
     let open = &rest[..rest.find('>').unwrap() + 1];
     let end = if open.ends_with("/>") { open.len() } else { rest.find("</autoFilter>").unwrap() };
-    let at = open.find(" xr:uid").map_or(end, |p| p);
+    let at = open.find(" xr:uid").unwrap_or(end);
     rest[..at].to_string() + &rest[open.len().min(end)..end]
 }
 
