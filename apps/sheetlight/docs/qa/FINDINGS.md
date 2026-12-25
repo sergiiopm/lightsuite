@@ -29,6 +29,9 @@ Most serious first. Each one has a test.
 | Times and cents rounded down (`11:29` for `11:30`) | `horario_calendario` | The binary number was rounded, not the 15 digits |
 | Notes lost their format and conversations when their row moved | 10 | They were written again |
 | E-mail addresses turned blue and underlined when inserting a row | `clientes_inventario` | The cell was typed again |
+| A number typed in a cell of dates was saved as a date before 1904 | 24 | Only the dates typed were counted as the engine does |
+| In the file, the copy of a sheet went on using the names of the first one | 31 | Names of the workbook were not copied, and in the app they were |
+| New rows were left out of the group of the row above | 18 | They were written without their level |
 
 The faults that the independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
 
@@ -72,10 +75,10 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 
 | Importance | Difference | Workbook |
 |---|---|---|
-| Medium | A duplicated sheet does not take its slicers, which is said, nor its names of sheet, nor a copy of its pivot table | 07, 12, 13, 27 |
+| Medium | A duplicated sheet does not take its slicers, which is said, nor a copy of its pivot table | 07, 12, 13, 27 |
 | Medium | Deleting a column of a table turns the formulas that named it into ordinary references | 06 |
-| Medium | In a workbook that counts from 1904, a plain number typed in a cell of dates is saved as a date before 1904. Dates typed as dates are right | 24 |
-| Low | New rows do not join the group of the ones around them, nor extend sparklines | 14, 18 |
+| Low | In a workbook that counts from 1904, a plain number of 1,462 or more typed in a cell of dates is taken as one that counts from 1900. Dates typed as dates and smaller numbers are right | 24 |
+| Low | New rows do not extend sparklines | 14 |
 | Low | Editing one CSV cell writes the whole file: numbers lose the zeros at the end (`1,50` → `1,5`) and unneeded quotes go, as in Excel | CSV |
 | Low | Sorting does not leave the mark of the order in the file | 06, 10, 25, 26 |
 | Low | Some cells of a table, of a pivot table or of half a merged cell are not shifted, and one cell is not pasted over whole columns. A message says so. Excel does some of them | 03, 06, 12, 13, 31 |

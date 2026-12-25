@@ -523,6 +523,12 @@ impl Work<'_> {
         }
         edits.push(list.open_end, list.close_start, entries.iter().map(|e| e.1.as_str()).collect::<String>());
         let now = |old: usize| entries.iter().position(|(i, _)| *i == Some(old));
+        // Of a sheet that was not in the file.
+        let place = |part: &str| {
+            let rel = rels.iter().find(|r| !r.external && package::resolve_target(path, &r.target) == *part)?;
+            let quoted = format!("\"{}\"", rel.id);
+            entries.iter().position(|(old, x)| old.is_none() && x.contains(&quoted))
+        };
 
         for view in elems.iter().filter(|e| e.local() == "workbookView") {
             let mut tag = text[view.start..view.open_end].to_string();
@@ -537,7 +543,8 @@ impl Work<'_> {
         // Names: those of a sheet go with it, and a copy gets its own.
         if let Some(names) = elems.iter().find(|e| e.local() == "definedNames") {
             let mut kept = String::new();
-            for e in xml::children(&elems, names) {
+            let list: Vec<&xml::Elem<'_>> = xml::children(&elems, names).collect();
+            for e in &list {
                 let local = e.attr("localSheetId").and_then(|v| v.parse::<usize>().ok());
                 let source = local.and_then(|l| before.get(l)).and_then(|(p, _)| originals.iter().position(|(_, o)| o == p));
                 let own: &[Shift] = source.and_then(|s| plan.iter().find(|p| p.source == Some(s) && !p.copy)).map_or(&[], |p| &p.log);
@@ -556,15 +563,31 @@ impl Work<'_> {
                     out.push_str(&format!("{tag}{body}</{}>", e.name));
                 };
                 match local {
-                    None => write(fates, own, None, &mut kept),
+                    // The copy of a sheet gets its own one of what names that sheet.
+                    None => {
+                        write(fates, own, None, &mut kept);
+                        let formula = xml::unescape(e.inner(&text));
+                        for (sheet, part) in plan.iter().zip(paths).filter(|(s, _)| s.copy) {
+                            let Some((name, home)) = sheet.source.and_then(|s| originals.get(s)) else { continue };
+                            let mut only = Fates::default();
+                            only.insert(name, Fate { renamed: Some(sheet.name.clone()), ..Fate::default() });
+                            let l = before.iter().position(|(p, _)| p == home).map(|l| l.to_string());
+                            let has_one = |o: &&xml::Elem<'_>| o.attr("localSheetId").as_deref() == l.as_deref() && o.attr("name").is_some_and(|n| e.attr("name").is_some_and(|m| m.eq_ignore_ascii_case(&n)));
+                            if only.rewrite(&formula, &[]).is_none() || list.iter().any(has_one) {
+                                continue;
+                            }
+                            let Some(at) = place(part) else { continue };
+                            let mut mine = fates.clone();
+                            mine.insert(name, Fate { renamed: Some(sheet.name.clone()), deleted: false, log: sheet.log.clone() });
+                            write(&mine, &[], Some(at), &mut kept);
+                        }
+                    }
                     Some(l) => {
                         if let Some(at) = now(l) {
                             write(fates, own, Some(at), &mut kept);
                         }
                         for (sheet, part) in plan.iter().zip(paths).filter(|(s, _)| s.copy && s.source.is_some() && s.source == source) {
-                            let id = rels.iter().find(|r| !r.external && package::resolve_target(path, &r.target) == *part).map(|r| r.id.as_str()).unwrap_or_default();
-                            let quoted = format!("\"{id}\"");
-                            let Some(at) = entries.iter().position(|(old, x)| old.is_none() && x.contains(&quoted)) else { continue };
+                            let Some(at) = place(part) else { continue };
                             let mut mine = fates.clone();
                             mine.insert(&originals[source.unwrap_or(0)].0, Fate { renamed: Some(sheet.name.clone()), deleted: false, log: sheet.log.clone() });
                             write(&mine, &sheet.log, Some(at), &mut kept);

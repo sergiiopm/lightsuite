@@ -406,8 +406,14 @@ impl Rewriter<'_> {
         let (row_log, col_log) = (self.along(Axis::Row), self.along(Axis::Col));
         let cols_move = !col_log.is_empty();
         let mut out = String::with_capacity(data.len() + data.len() / 8);
+        let mut grouped = self.new_grouped_rows(data).into_iter().peekable();
+        let mut prefix = "";
         for (row, piece) in grid::rows(data) {
             let Some((new_row, _)) = shift_cell(row, 0, &row_log) else { continue };
+            prefix = piece.name().trim_end_matches("row");
+            while let Some((new, level)) = grouped.next_if(|(new, _)| *new < new_row) {
+                out.push_str(&format!(r#"<{prefix}row r="{}" outlineLevel="{level}"/>"#, new + 1));
+            }
             let mut tag = piece.tag.to_string();
             if new_row != row {
                 tag = xml::set_attr(&tag, "r", &(new_row + 1).to_string());
@@ -441,7 +447,34 @@ impl Rewriter<'_> {
             out.push_str(piece.name());
             out.push('>');
         }
+        for (new, level) in grouped {
+            out.push_str(&format!(r#"<{prefix}row r="{}" outlineLevel="{level}"/>"#, new + 1));
+        }
         Some(out)
+    }
+
+    /// The rows inserted under one of a group, which are of that group, and their level.
+    fn new_grouped_rows(&self, data: &str) -> Vec<(u32, u32)> {
+        let whole = |s: &&Shift| s.axis == Axis::Row && s.part.is_none();
+        if !self.own.iter().any(|s| s.insert && whole(&s)) {
+            return Vec::new();
+        }
+        // Row, level, and whether it is new.
+        let mut levels: Vec<(u32, u32, bool)> =
+            grid::rows(data).filter_map(|(row, piece)| Some((row, piece.attr("outlineLevel")?.parse().ok()?, false))).filter(|(_, level, _)| *level > 0).collect();
+        for shift in self.own.iter().filter(whole) {
+            let end = shift.index + shift.count;
+            if shift.insert {
+                let above = levels.iter().find(|(row, ..)| *row + 1 == shift.index).map(|(_, level, _)| *level);
+                levels.iter_mut().filter(|(row, ..)| *row >= shift.index).for_each(|(row, ..)| *row += shift.count);
+                levels.extend((shift.index..end).filter_map(|row| Some((row, above?, true))));
+            } else {
+                levels.retain(|(row, ..)| !(shift.index..end).contains(row));
+                levels.iter_mut().filter(|(row, ..)| *row >= end).for_each(|(row, ..)| *row -= shift.count);
+            }
+        }
+        levels.sort_unstable();
+        levels.into_iter().filter(|(.., new)| *new).map(|(row, level, _)| (row, level)).collect()
     }
 
     fn cell_formula(&self, f: &grid::Piece<'_>, row: u32, col: u32, masters: &Masters) -> String {
@@ -633,6 +666,13 @@ mod tests {
             r#"<row r="2" spans="1:3" ht="20"><c r="A2" s="4"><v>1</v></c><c r="C2"><f>A2*$B$2</f><v>2</v></c></row><row r="3"><c r="C3"><f>A3*$B$2</f><v>4</v></c></row>"#
         );
         assert!(run(&[COL_B]).starts_with(r#"<row r="2" ht="20"><c r="A2" s="4"><v>1</v></c><c r="D2"><f>A2*$C$2</f>"#));
+        // What Excel does: a new row is of the group of the one above it.
+        let grouped = r#"<row r="1"/><row r="2" outlineLevel="1"/><row r="3" outlineLevel="2"/><row r="4"/>"#;
+        let insert = |own: &[Shift]| Rewriter { own, fates: &fates, tables: &[] }.sheet_data(grouped).unwrap();
+        let at = |index: u32| Shift { index, ..ROW_3 };
+        assert_eq!(insert(&[at(1)]), r#"<row r="1"/><row r="3" outlineLevel="1"/><row r="4" outlineLevel="2"/><row r="5"/>"#);
+        assert_eq!(insert(&[at(2)]), r#"<row r="1"/><row r="2" outlineLevel="1"/><row r="3" outlineLevel="1"/><row r="4" outlineLevel="2"/><row r="5"/>"#);
+        assert_eq!(insert(&[at(3), at(3)]), r#"<row r="1"/><row r="2" outlineLevel="1"/><row r="3" outlineLevel="2"/><row r="4" outlineLevel="2"/><row r="5" outlineLevel="2"/><row r="6"/>"#);
         let mut renamed = Fates::default();
         renamed.insert("Hoja1", Fate { renamed: Some("Datos".into()), ..Fate::default() });
         let own = Rewriter { own: &[], fates: &renamed, tables: &[] };

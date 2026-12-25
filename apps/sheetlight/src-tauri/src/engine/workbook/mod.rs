@@ -144,6 +144,8 @@ pub struct Meta {
     pub tables: Arc<Vec<tables::Table>>,
     /// How many changes of place there have been.
     pub clock: u32,
+    /// Whether the file counts dates from 1904.
+    pub dates_1904: bool,
 }
 
 /// Per-xf (IronCalc style index) info cached for rendering.
@@ -324,6 +326,7 @@ impl WorkbookBackend {
             let sheet = ws.sheet_id;
             backend.extra_mut(sheet).table_filters.push(filter);
         }
+        backend.meta.dates_1904 = original.dates_from_1904;
         Ok(backend)
     }
 

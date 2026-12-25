@@ -315,6 +315,19 @@ impl WorkbookBackend {
 
     // ----- cells ---------------------------------------------------------------
 
+    /// A plain number typed as a date in a file that counts from 1904, as the engine counts. A date
+    /// typed comes already so, and is always from 1904 on.
+    fn number_as_date(&self, index: u32, cell: &CellInput) -> Option<String> {
+        if !self.meta.dates_1904 {
+            return None;
+        }
+        let Parsed::Number(n) = parse_canonical(&cell.input) else { return None };
+        let own = || self.model().get_style_for_cell(index, ic_row(cell.row), ic_col(cell.col)).map(|s| s.num_fmt).unwrap_or_default();
+        let format = cell.num_fmt.clone().unwrap_or_else(own);
+        let days = super::save::DAYS_1904;
+        (n < days && super::fill::is_date_format(&format)).then(|| plain_number(n + days))
+    }
+
     fn op_set_cells(&mut self, b: &mut Batch, sheet: SheetId, cells: &[CellInput]) -> EngineResult<()> {
         let index = self.sheet_index(sheet)?;
         let mut bounds: Option<CellRange> = None;
@@ -331,7 +344,8 @@ impl WorkbookBackend {
                     continue;
                 }
             }
-            self.write_input(b, index, row, col, &cell.input)?;
+            let moved = self.number_as_date(index, cell);
+            self.write_input(b, index, row, col, moved.as_deref().unwrap_or(&cell.input))?;
             if cell.input.starts_with('=') {
                 for name in super::doubtful::functions(&cell.input) {
                     if !b.doubtful.contains(&name) {
