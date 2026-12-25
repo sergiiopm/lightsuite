@@ -55,6 +55,8 @@ pub struct Reading {
     /// A text of the slide has a place of its own.
     pub by_hand: bool,
     pub things: Vec<Thing>,
+    /// Passed over when presenting.
+    pub hidden: bool,
 }
 
 /// How to arrange the text that is being written.
@@ -263,6 +265,7 @@ impl Deck {
             composition: self.related(slide, "slideLayout").and_then(|l| self.composition_of(&l)).map(|c| c.0),
             by_hand: boxes.iter().any(|b| b.placed) || title.is_some_and(|t| has_place(&doc, t)),
             things,
+            hidden: doc.root().and_then(|r| doc.plain(r, "show")).is_some_and(|v| v == "0" || v == "false"),
         })
     }
 

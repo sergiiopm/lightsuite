@@ -45,6 +45,8 @@ pub enum Edit {
     Order { order: Vec<u32> },
     Duplicate { slide: u32, copy: u32 },
     Delete { slide: u32 },
+    /// Passed over when presenting, or not.
+    Hide { slide: u32, on: bool },
 }
 
 /// A text measured by the page.
@@ -370,6 +372,7 @@ impl Session {
                 }
                 Ok(())
             }
+            Edit::Hide { slide, on } => self.deck.set_hidden(&self.part(slide)?, on),
             Edit::Delete { slide } => {
                 self.deck.delete_slide(self.index(slide)?)?;
                 self.forget(slide);

@@ -7,7 +7,7 @@ export const app = {
   close: "Cerrar presentación", showInFolder: "Mostrar en la carpeta", nextTab: "Presentación siguiente", previousTab: "Presentación anterior",
   undo: "Deshacer", redo: "Rehacer", bold: "Negrita", italic: "Cursiva", bullets: "Viñetas", numbers: "Numeración", indentMore: "Aumentar nivel", indentLess: "Reducir nivel",
   boldLetter: "N", italicLetter: "K",
-  newSlide: "Diapositiva nueva", duplicate: "Duplicar diapositiva", deleteSlide: "Eliminar diapositiva", slideUp: "Subir diapositiva", slideDown: "Bajar diapositiva",
+  newSlide: "Diapositiva nueva", duplicate: "Duplicar diapositiva", deleteSlide: "Eliminar diapositiva", hideSlide: "Ocultar o mostrar al presentar", hiddenSlide: "Oculta al presentar", slideUp: "Subir diapositiva", slideDown: "Bajar diapositiva",
   nextSlide: "Diapositiva siguiente", previousSlide: "Diapositiva anterior", script: "Mostrar u ocultar el guion", list: "Mostrar u ocultar las diapositivas", theme: "Cambiar entre claro y oscuro",
   auto: "Automática", autoTip: "La composición sigue al texto", present: "Presentar", presentTip: "Presentar desde el principio", presentHere: "Presentar desde esta diapositiva",
   nextArea: "Ir a la zona siguiente",
@@ -53,6 +53,6 @@ export const error = {
 /** What people call things, for the palette. */
 export const words = {
   new: "crear, documento", open: "cargar, archivo", save: "grabar", saveAs: "copia, exportar, renombrar", bullets: "lista, puntos", numbers: "lista numerada", newSlide: "añadir, insertar, página",
-  duplicate: "copiar diapositiva", deleteSlide: "borrar, quitar", present: "pantalla completa, proyectar, reproducir", presentHere: "pantalla completa, proyectar", theme: "modo oscuro, modo claro, noche",
+  duplicate: "copiar diapositiva", deleteSlide: "borrar, quitar", hideSlide: "diapositiva oculta, saltar", present: "pantalla completa, proyectar, reproducir", presentHere: "pantalla completa, proyectar", theme: "modo oscuro, modo claro, noche",
   compose: "composición, diseño, plantilla", auto: "composición automática, diseño", script: "texto, panel",
 };

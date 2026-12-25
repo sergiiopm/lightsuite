@@ -18,6 +18,8 @@ export interface SlideInfo {
   composition: Composition | null;
   byHand: boolean;
   things: Thing[];
+  /** Passed over when presenting. */
+  hidden: boolean;
 }
 export interface Changed {
   order: number[];
@@ -40,7 +42,8 @@ export type Edit =
   | { type: "notes"; slide: number; text: string }
   | { type: "order"; order: number[] }
   | { type: "duplicate"; slide: number; copy: number }
-  | { type: "delete"; slide: number };
+  | { type: "delete"; slide: number }
+  | { type: "hide"; slide: number; on: boolean };
 export interface Fitted { id: number; nth: number; scale: number; less: number }
 
 export const plain = (runs: readonly Run[]): string => runs.map(({ text }) => text).join("");

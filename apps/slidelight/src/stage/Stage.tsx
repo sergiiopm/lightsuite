@@ -169,7 +169,7 @@ export function Thumbs({ deck }: { deck: Deck }) {
   );
 }
 function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: number; current: boolean }) {
-  const { rev, title } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "" });
+  const { rev, title, hidden } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, hidden: slides.get(id)?.hidden ?? false, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "", hidden: false });
   const place = useRef<HTMLButtonElement>(null);
   const [near, setNear] = useState(false);
   const [html, setHtml] = useState("");
@@ -190,7 +190,7 @@ function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: nu
   }, [deck, id, rev, near]);
   return (
     <li>
-      <button ref={place} type="button" aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${title || t("app.untitled")}`} onClick={() => activeDeck()?.go(id)}>
+      <button ref={place} type="button" data-hidden={hidden || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${title || t("app.untitled")}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`} onClick={() => activeDeck()?.go(id)}>
         <i>{index + 1}</i><Frame html={html} size={deck.size} />
       </button>
     </li>

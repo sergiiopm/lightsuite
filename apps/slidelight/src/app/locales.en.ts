@@ -9,7 +9,7 @@ export const app: typeof es.app = {
   close: "Close presentation", showInFolder: "Show in folder", nextTab: "Next presentation", previousTab: "Previous presentation",
   undo: "Undo", redo: "Redo", bold: "Bold", italic: "Italic", bullets: "Bullets", numbers: "Numbering", indentMore: "Increase level", indentLess: "Decrease level",
   boldLetter: "B", italicLetter: "I",
-  newSlide: "New slide", duplicate: "Duplicate slide", deleteSlide: "Delete slide", slideUp: "Move slide up", slideDown: "Move slide down",
+  newSlide: "New slide", duplicate: "Duplicate slide", deleteSlide: "Delete slide", hideSlide: "Hide or show when presenting", hiddenSlide: "Hidden when presenting", slideUp: "Move slide up", slideDown: "Move slide down",
   nextSlide: "Next slide", previousSlide: "Previous slide", script: "Show or hide the script", list: "Show or hide the slides", theme: "Switch between light and dark",
   auto: "Automatic", autoTip: "The composition follows the text", present: "Present", presentTip: "Present from the beginning", presentHere: "Present from this slide",
   nextArea: "Go to the next area",
@@ -54,6 +54,6 @@ export const error: typeof es.error = {
 };
 export const words: typeof es.words = {
   new: "create, document", open: "load, file", save: "store", saveAs: "copy, export, rename", bullets: "list, points", numbers: "numbered list", newSlide: "add, insert, page",
-  duplicate: "copy slide", deleteSlide: "remove", present: "full screen, slideshow, play", presentHere: "full screen, slideshow", theme: "dark mode, light mode, night",
+  duplicate: "copy slide", deleteSlide: "remove", hideSlide: "hidden slide, skip", present: "full screen, slideshow, play", presentHere: "full screen, slideshow", theme: "dark mode, light mode, night",
   compose: "composition, layout, design, template", auto: "automatic composition, layout", script: "text, panel",
 };

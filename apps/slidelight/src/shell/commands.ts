@@ -91,6 +91,7 @@ registerCommands([
     if (deck.script) deck.script.run(deleteSlide);
     else void deck.edit({ type: "delete", slide: deck.current });
   } },
+  { id: "slide.hide", label: "app.hideSlide", words: "words.hideSlide", active: ({ slide }) => slide?.hidden ?? false, run: (deck) => void deck.edit({ type: "hide", slide: deck.current, on: !deck.slide?.hidden }) },
   { id: "slide.up", label: "app.slideUp", shortcut: "Alt+ArrowUp", enabled: ({ index }) => index > 0, run: move(-1) },
   { id: "slide.down", label: "app.slideDown", shortcut: "Alt+ArrowDown", enabled: ({ index, order }) => index < order.length - 1, run: move(1) },
   { id: "slide.next", label: "app.nextSlide", enabled: ({ index, order }) => index < order.length - 1, run: step(1) },
@@ -104,8 +105,8 @@ registerCommands([
     enabled: ({ script }) => script !== null, run: (deck) => void deck.edit({ type: "compose", slide: deck.current, composition }),
   })),
 
-  { id: "show.start", label: "app.present", words: "words.present", icon: "present", shortcut: "F5", run: (deck) => present(deck, 0) },
-  { id: "show.here", label: "app.presentHere", words: "words.presentHere", shortcut: "Shift+F5", run: (deck) => present(deck, deck.index) },
+  { id: "show.start", label: "app.present", words: "words.present", icon: "present", shortcut: "F5", run: (deck) => present(deck, null) },
+  { id: "show.here", label: "app.presentHere", words: "words.presentHere", shortcut: "Shift+F5", run: (deck) => present(deck, deck.current) },
   { id: "view.script", label: "app.script", words: "words.script", icon: "script", active: () => prefs.get().script, run: (deck) => {
     setPrefs({ script: !prefs.get().script });
     if (prefs.get().script) requestAnimationFrame(() => deck.focus());

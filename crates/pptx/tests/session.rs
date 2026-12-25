@@ -235,7 +235,7 @@ fn a_refused_change_leaves_nothing() {
 
 #[test]
 fn an_imported_deck_is_edited_without_a_script() {
-    let bytes = std::fs::read(format!("{}/tests/fixtures/{}", env!("CARGO_MANIFEST_DIR"), FIXTURE)).unwrap();
+    let bytes = fixture(FIXTURE);
     let mut s = Session::open(bytes.clone()).unwrap();
     assert!(!s.scripted());
     assert_eq!(s.bytes().unwrap(), Session::open(bytes).unwrap().bytes().unwrap());
@@ -248,6 +248,22 @@ fn an_imported_deck_is_edited_without_a_script() {
     s.apply(Edit::Delete { slide: 70_000 }, false, None, None).unwrap();
     let mut again = reopened(&s);
     assert_eq!(all(&mut again)[0].reading.notes, "Say hello");
+}
+
+#[test]
+fn hiding_a_slide_changes_one_attribute() {
+    let mut s = Session::open(fixture(FIXTURE)).unwrap();
+    let slide = s.everything().unwrap().order[1];
+    let c = s.apply(Edit::Hide { slide, on: true }, false, None, None).unwrap();
+    assert!(c.slides[0].reading.hidden);
+    let mut again = reopened(&s);
+    assert_eq!(all(&mut again).iter().filter(|v| v.reading.hidden).map(|v| v.id).collect::<Vec<_>>(), [slide]);
+    s.undo().unwrap();
+    assert!(!s.dirty() && !all(&mut s)[1].reading.hidden);
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
 }
 
 const FIXTURE: &str = "01-text.pptx";
