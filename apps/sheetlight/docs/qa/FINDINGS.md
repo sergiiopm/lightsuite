@@ -8,7 +8,7 @@ Last run: 25 December 2026.
 |---|---|
 | Open and save without edits | 28 of 28 workbooks the same, and CSV files byte for byte |
 | Eleven kinds of edits against the same ones in Excel | 223 pairs, none repaired or refused by Excel; 154 the same, 50 with the small differences below, 16 that Excel does not allow, 3 with nothing to compare |
-| Results of formulas | 562 of 602 in `30-functions`; the other 40 are below |
+| Results of formulas | 574 of 602 in `30-functions` and 3,815 of 4,267 in `31-edge-cases`; the corrections prepared for the engine bring them to 585 and 4,156 (see [`IRONCALC.md`](../../../../docs/sheetlight/IRONCALC.md)) |
 | What cells show | every cell written down from Excel, except one odd format and the short Spanish names of months and days, which depend on Windows |
 
 ## Corrected
@@ -33,17 +33,18 @@ Most serious first. Each one has a test.
 ## Open: results
 
 IronCalc works these out differently. The document warns when it is opened if a formula does not
-give the result that Excel saved; the formula is kept, and Excel calculates it again. They are to be
-corrected in the engine, either upstream or in a fork.
+give the result that Excel saved; the formula is kept, and Excel calculates it again. Most of them are
+corrected already in our copy of the engine, which Sheetlight does not use until it is published;
+what will still differ then is in [`IRONCALC.md`](../../../../docs/sheetlight/IRONCALC.md).
 
 | Importance | Formulas |
 |---|---|
-| High | `CONVERT` from F to C (19.65 for 20); `COUNTIF` with `<>text`, which leaves out blank cells; `LOOKUP(2,1/(…))`; `MATCH` with −1 on data out of order |
-| High | Not known: `AGGREGATE`, `GETPIVOTDATA`, `BAHTTEXT`, `A1#` |
-| High | Not read: references to several sheets (`SUM(Jan:Dec!A1)`), to other workbooks (their last value is not used), unions and intersections (`(A1:A3,A5)`), which cannot be typed either |
-| Medium | `STDEVA`, `VARA`, `STDEVPA`, `VARPA` with logical values; `SECOND` rounds down; `VALUE("16:48")`; `DATEDIF` with `"yd"`; `SHEET(ref)`; `TEXT` with `# ?/?`, `@@` or a language; `TRUE` joined to a text gives `TRUE` and not `VERDADERO` |
-| Medium | `FORECAST.ETS`, `CELL("address")`; `GROWTH` inside `INDEX`; `INDIRECT` with `F1C1` |
-| Low | `DATE` before March 1900; `LEN` with emoji; `UPPER("ß")`; the last digits of `BESSELJ`, `BESSELY`, `XIRR`, `IM…` |
+| High | `COUNTIF` with `<>text`, which leaves out blank cells; `SUMPRODUCT(1/COUNTIF(…))`; `MIN(IF(…))` with empty cells; `MATCH` with −1 on data out of order |
+| High | Not known: `GETPIVOTDATA`, `BAHTTEXT`, `A1#` |
+| High | Not read: references to several sheets (`SUM(Jan:Dec!A1)`), to other workbooks (their last value is not used) |
+| Medium | `STDEVA`, `VARA`, `STDEVPA`, `VARPA` with logical values; `VALUE("16:48")`; `DATEDIF` with `"yd"`; `SHEET(ref)`; `TEXT` with `# ?/?`, `@@` or a language; `TRUE` joined to a text gives `TRUE` and not `VERDADERO` |
+| Medium | `FORECAST.ETS`, `CELL("address")`; `INDIRECT` with `F1C1` |
+| Low | `LEN` with emoji; the last digits of `BESSELJ`, `BESSELY`, `XIRR`, `IM…` |
 
 `LAMBDA`, `MAP`, `VSTACK` and the like could not be compared, because this Excel does not have them.
 
