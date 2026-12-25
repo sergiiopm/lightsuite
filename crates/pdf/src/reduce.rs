@@ -31,7 +31,8 @@ const fn level(photo: f64, quality: u8, scan: f64) -> Level {
 pub const LOSSLESS: Level = Level { photo: None, quality: 100, scan: f64::MAX };
 pub const LIGHT: Level = level(200.0, 85, 400.0);
 pub const MEDIUM: Level = level(150.0, 75, 300.0);
-pub const STRONG: Level = level(100.0, 60, 200.0);
+/// Black and white stays at 300: at 200 a small 6 already looks like an 8.
+pub const STRONG: Level = level(100.0, 60, 300.0);
 
 /// Steps for a target size, from the least to the most damage.
 const LADDER: [Level; 9] = [
@@ -42,8 +43,8 @@ const LADDER: [Level; 9] = [
     MEDIUM,
     level(125.0, 65, 300.0),
     STRONG,
-    level(85.0, 45, 150.0),
-    level(72.0, 30, 100.0),
+    level(85.0, 45, 200.0),
+    level(72.0, 30, 150.0),
 ];
 
 pub struct Reduced {

@@ -298,7 +298,9 @@ def opens_in_pypdf(path, password=""):
     from pypdf import PdfReader
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        reader = PdfReader(str(path), password=password or None)
+        reader = PdfReader(str(path))
+        if reader.is_encrypted:
+            reader = PdfReader(str(path), password=password or None)
         return len(reader.pages)
 
 

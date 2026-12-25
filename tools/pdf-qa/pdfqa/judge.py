@@ -194,6 +194,10 @@ def judge(entry, wanted=None, spoil=None):
         broken = len(syntax(path, given or ""))
     except Exception:  # noqa: BLE001
         broken = 1
+    try:
+        second_reader = opens_in_pypdf(path, given) == n
+    except Exception:  # noqa: BLE001 pypdf cannot read the original either
+        second_reader = False
     beta = next(e for e in corpus() if e["name"] == "made-beta.pdf")["path"]
     middle, every = sorted({0, n // 2, n - 1}), list(range(n))
 
@@ -222,7 +226,7 @@ def judge(entry, wanted=None, spoil=None):
             # The XFA form stayed, and pdftotext reads the values from it.
             want = dict(want, text=[with_xfa[bare_text.index(t)] if t in bare_text else t for t in want["text"]])
         wrong = compare(want, got, said, lost)
-        if opens_in_pypdf(target, password) != want["pages"]:
+        if second_reader and opens_in_pypdf(target, password) != want["pages"]:
             wrong.append("pypdf counts other pages")
         if not broken and (problems := syntax(target, password)):
             wrong.append(f"qpdf: {problems[0]}")
@@ -235,7 +239,8 @@ def judge(entry, wanted=None, spoil=None):
 
     def appended(target, want, lost, password, pairs=(), said=()):
         if any(l.startswith("the damaged file") for l in lost):
-            want = dict(want, text=want["text"] if want["text"] != before["text"] else sound_text)
+            open_now = any(l.startswith("password protection") for l in lost)
+            want = dict(want, text=want["text"] if want["text"] != before["text"] else sound_text, encrypted=want["encrypted"] and not open_now)
         return intact(target, lost) + whole(target, want, set(said), lost, password, pairs, base=sound)
 
     out = lambda op: folder / f"{op}.pdf"  # noqa: E731

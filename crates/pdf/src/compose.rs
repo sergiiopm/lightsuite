@@ -145,7 +145,7 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
     }
     let labels = read_labels(&doc, pages.len());
     let catalog = doc.catalog()?.clone();
-    if let Some(d) = doc.catalog_mut().ok() {
+    if let Ok(d) = doc.catalog_mut() {
         d.remove(b"Threads");
     }
 
