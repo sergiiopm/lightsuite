@@ -191,7 +191,7 @@ fn path_data(doc: &Doc, path: Id, g: &Guides, sx: f64, sy: f64) -> String {
             }
             "arcTo" => {
                 let get = |n: &str| g.get(&doc.plain(c, n).unwrap_or_default());
-                at = arc(&mut out, at, get("wR") * sx, get("hR") * sy, get("stAng"), get("swAng"));
+                at = arc(&mut out, at, (get("wR"), get("hR")), (sx, sy), get("stAng"), get("swAng"));
                 continue;
             }
             _ => continue,
@@ -206,14 +206,15 @@ fn path_data(doc: &Doc, path: Id, g: &Guides, sx: f64, sy: f64) -> String {
 }
 
 /// An arc from the current point. Angles are the ones seen on the ellipse, not
-/// its parameter. Quarter turns keep SVG from having to choose a side.
-fn arc(out: &mut String, at: (f64, f64), rx: f64, ry: f64, start: f64, sweep: f64) -> (f64, f64) {
+/// its parameter, before the drawing is stretched to its shape. Quarter turns keep SVG from having to choose a side.
+fn arc(out: &mut String, at: (f64, f64), (w, h): (f64, f64), (sx, sy): (f64, f64), start: f64, sweep: f64) -> (f64, f64) {
     let param = |a: f64| {
         let turns = (a / 21_600_000.0).floor();
         let a = ((a / 60_000.0).rem_euclid(360.0)).to_radians();
-        let t = (rx * a.sin()).atan2(ry * a.cos());
+        let t = (w * a.sin()).atan2(h * a.cos());
         t.rem_euclid(std::f64::consts::TAU) + turns * std::f64::consts::TAU
     };
+    let (rx, ry) = (w * sx, h * sy);
     let (t0, t1) = (param(start), param(start + sweep));
     let (cx, cy) = (at.0 - rx * t0.cos(), at.1 - ry * t0.sin());
     let steps = ((t1 - t0).abs() / std::f64::consts::FRAC_PI_2).ceil().max(1.0);

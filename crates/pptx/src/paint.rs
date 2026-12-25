@@ -15,8 +15,8 @@ const THINNEST_LINE: f64 = 6_700.0;
 pub enum Way {
     /// Degrees, if it says so. `scaled`: they are those of a square that is then stretched to the shape.
     Line { angle: Option<f64>, scaled: bool },
-    /// From a rectangle, given as what it leaves at each side, out to the circle around the shape.
-    Circle([f64; 4]),
+    /// From a rectangle, given as what it leaves at each side, out to the circle around the second one, which is usually the shape.
+    Circle([f64; 4], [f64; 4]),
     /// The same, out to the edges.
     Rect([f64; 4]),
 }
@@ -109,8 +109,10 @@ fn paint(fill: &Fill, w: f64, h: f64, defs: &mut String, id: &dyn Fn() -> String
                 cx - x * half, cy - y * half, cx + x * half, cy + y * half
             ));
         }
-        Way::Circle(rect) => {
+        Way::Circle(rect, [tl, tt, tr, tb]) => {
             let [l, t, r, b] = inner(rect);
+            let (cx, cy) = (left + w * (1.0 + tl - tr) / 2.0, top + h * (1.0 + tt - tb) / 2.0);
+            let (w, h) = (w * (1.0 - tl - tr), h * (1.0 - tt - tb));
             defs.push_str(&format!(
                 "<radialGradient id=\"{name}\" gradientUnits=\"userSpaceOnUse\" cx=\"{cx:.0}\" cy=\"{cy:.0}\" r=\"{:.0}\" fx=\"{:.0}\" fy=\"{:.0}\">{list}</radialGradient>",
                 w.hypot(h) / 2.0, (l + r) / 2.0, (t + b) / 2.0
@@ -284,6 +286,31 @@ pub fn draw(o: &Outline, fill: &Fill, line: &Line, w: f64, h: f64, css: &str, id
     format!(
         "<svg width=\"{}\" height=\"{}\" style=\"left:0;top:0;{css}\"><defs>{defs}</defs>{picture}<g transform=\"scale({})\" stroke-miterlimit=\"8\">{body}</g></svg>",
         px(w.max(PX)), px(h.max(PX)), 1.0 / PX
+    )
+}
+
+/// A drawing of [`draw`] under some filters.
+pub fn filtered(svg: &str, filters: &str, id: &str) -> String {
+    let filter = format!("<defs><filter id=\"{id}\" color-interpolation-filters=\"sRGB\">{filters}</filter>");
+    svg.replacen("<defs>", &filter, 1).replacen("</defs>", &format!("</defs><g filter=\"url(#{id})\">"), 1).replacen("</svg>", "</g></svg>", 1)
+}
+
+/// The shape loses this much from its edge, half of it before the picture starts to fade.
+pub fn soft_edge(rad: f64) -> String {
+    format!(
+        "<feMorphology in=\"SourceAlpha\" operator=\"erode\" radius=\"{0}\"/><feGaussianBlur stdDeviation=\"{1}\" result=\"edge\"/><feComposite in=\"SourceGraphic\" in2=\"edge\" operator=\"in\"/>",
+        px(rad / 2.0),
+        px(rad / 4.0)
+    )
+}
+
+pub fn inner_shadow(x: f64, y: f64, blur: f64, color: Color) -> String {
+    format!(
+        "<feOffset in=\"SourceAlpha\" dx=\"{}\" dy=\"{}\"/><feGaussianBlur stdDeviation=\"{}\" result=\"away\"/><feFlood flood-color=\"{}\"/><feComposite in2=\"away\" operator=\"out\"/><feComposite in2=\"SourceAlpha\" operator=\"in\" result=\"shade\"/><feMerge><feMergeNode in=\"SourceGraphic\"/><feMergeNode in=\"shade\"/></feMerge>",
+        px(x),
+        px(y),
+        px(blur / 2.0),
+        color.css()
     )
 }
 

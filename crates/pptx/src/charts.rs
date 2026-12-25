@@ -262,6 +262,7 @@ fn line_height(line: &[(Run, String)]) -> f64 {
 }
 
 fn text_css(r: &Run) -> String {
+    r.font.used.set(true);
     let mut css = format!("font:{}{} {}px {};", if r.italic { "italic " } else { "" }, if r.bold { 700 } else { 400 }, n(r.size), r.font.css);
     match (r.underline, r.strike) {
         (true, _) => css.push_str("text-decoration:underline;"),
@@ -274,7 +275,7 @@ fn text_css(r: &Run) -> String {
     if r.spacing != 0.0 {
         css.push_str(&format!("letter-spacing:{}px;", n(r.spacing)));
     }
-    if r.kern.is_some_and(|from| from == 0.0 || from > r.size) {
+    if r.kern.is_none_or(|from| from == 0.0 || from > r.size) {
         css.push_str("font-kerning:none;");
     }
     css.push_str(&format!("fill:{};", r.color.map_or("#000".into(), |c| c.css())));
@@ -901,7 +902,7 @@ impl<'a> Ctx<'a> {
                 Words::plain(only?, &run)
             }
         };
-        Some((words.wrapped(w * 0.8), id))
+        Some((words.wrapped(w * 0.8 - 2.0 * TITLE_PAD), id))
     }
 
     /// Where the legend goes and its drawing. `size`: that of the chart and how far down the title comes.
@@ -1287,7 +1288,7 @@ impl<'a> Ctx<'a> {
         let mut names = Vec::new();
         for p in &pairs {
             for (axis, upright) in [(p.x, flat), (p.y, !flat)] {
-                let Some(id) = axis.title.filter(|_| !axis.gone) else { continue };
+                let Some(id) = axis.title else { continue };
                 let Some(words) = self.caption(s, id, base, Some("Axis Title")) else { continue };
                 let size = words.height() + TITLE_PAD;
                 let far = p.far(axis);

@@ -26,6 +26,15 @@ pub struct Rendered {
     pub media: Vec<(String, Vec<u8>)>,
 }
 
+/// What a slide shows otherwise than PowerPoint, for a notice.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lacks {
+    /// Fonts with text that this PC does not have. A similar one is drawn.
+    pub fonts: Vec<String>,
+    /// Charts and other objects shown as an empty box.
+    pub objects: usize,
+}
+
 /// A document and the part it comes from, to follow its relationships.
 #[derive(Clone, Copy)]
 struct Src<'a> {
@@ -43,7 +52,7 @@ struct Run {
     caps: Option<String>,
     baseline: f64,
     spacing: f64,
-    /// From which size its letters come closer when their shapes allow it. Zero is never.
+    /// From which size its letters come closer when their shapes allow it. Without one, or with zero, never.
     kern: Option<f64>,
     color: Option<Color>,
     highlight: Option<Color>,
@@ -58,6 +67,12 @@ struct Family {
     /// The one that is drawn.
     name: String,
     metrics: Metrics,
+    /// It is not the one that was asked for, because this PC does not have it.
+    similar: bool,
+    /// The deck says it carries it. PowerPoint then draws its letters without bringing them closer.
+    carried: bool,
+    /// Some text has it.
+    used: Cell<bool>,
 }
 
 /// A bit of a paragraph with its look. A line break is `\n`.
@@ -125,12 +140,16 @@ struct Out {
     ids: usize,
     /// Shapes drawn with each id, to name the ones that repeat it.
     seen: HashMap<u32, usize>,
+    /// Objects that are not drawn.
+    undrawn: usize,
+    /// Fonts with text that are not here.
+    absent: Vec<String>,
 }
 
 impl Deck {
     /// A slide as a page of its own.
     pub fn render(&self, index: usize) -> Result<Rendered> {
-        let (section, media) = self.draw(index, None)?;
+        let (section, Out { media, .. }) = self.draw(index, None)?;
         let lower = section.to_lowercase();
         let used = |rule: &str| rule.split('\'').nth(1).is_some_and(|name| lower.contains(&format!("'{name}'")));
         let faces = fonts::local_faces() + &fonts::office_faces(|_, file| address(file));
@@ -145,8 +164,13 @@ impl Deck {
         Ok(self.draw(index, Some(base))?.0)
     }
 
-    /// The drawing, and the parts of its pictures with their file names.
-    fn draw(&self, index: usize, base: Option<&str>) -> Result<(String, Vec<(String, String)>)> {
+    pub fn lacks(&self, index: usize) -> Result<Lacks> {
+        let out = self.draw(index, Some(""))?.1;
+        Ok(Lacks { fonts: out.absent, objects: out.undrawn })
+    }
+
+    /// The drawing, and what was learned while making it: among others the parts of its pictures with their file names.
+    fn draw(&self, index: usize, base: Option<&str>) -> Result<(String, Out)> {
         let slide = self.slides()?.into_iter().nth(index).ok_or(crate::Error::Invalid("no such slide".into()))?;
         let parts = self.chain(&slide);
         let texts = parts.iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
@@ -208,7 +232,10 @@ impl Deck {
         ctx.own.set(true);
         ctx.tree(&srcs, None, Space::SLIDE, false, &None, &mut body);
         let section = format!("<section style=\"width:{}px;height:{}px\">{body}</section>", px(w), px(h));
-        Ok((section, ctx.out.into_inner().media))
+        let mut out = ctx.out.into_inner();
+        out.absent = ctx.families.into_inner().into_iter().filter(|(_, f)| f.similar && f.used.get()).map(|(name, _)| name).collect();
+        out.absent.sort();
+        Ok((section, out))
     }
 }
 
@@ -312,9 +339,9 @@ impl<'a> Ctx<'a> {
                 stops.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let way = match (child(d, f, "path"), child(d, f, "lin")) {
                     (Some(p), _) => {
-                        let to = child(d, p, "fillToRect");
-                        let to = ["l", "t", "r", "b"].map(|n| to.and_then(|e| num(s, e, n)).unwrap_or(0.0) / 100_000.0);
-                        if d.plain(p, "path").as_deref() == Some("circle") { Way::Circle(to) } else { Way::Rect(to) }
+                        let rect = |e: Option<Id>| ["l", "t", "r", "b"].map(|n| e.and_then(|e| num(s, e, n)).unwrap_or(0.0) / 100_000.0);
+                        let to = rect(child(d, p, "fillToRect"));
+                        if d.plain(p, "path").as_deref() == Some("circle") { Way::Circle(to, rect(child(d, f, "tileRect"))) } else { Way::Rect(to) }
                     }
                     (None, Some(l)) => Way::Line { angle: num(s, l, "ang").map(|a| a / 60_000.0), scaled: on(s, l, "scaled").unwrap_or(false) },
                     // The one of the theme that the shape refers to, see `figure`.
@@ -583,7 +610,12 @@ impl<'a> Ctx<'a> {
                 out = self.draw(&outline, &under, &Line::default(), p.w, p.h, flip);
             }
         }
-        out.push_str(&self.draw(&outline, &fill, &stroke, p.w, p.h, &(shadow.unwrap_or_default() + flip)));
+        let drawn = self.draw(&outline, &fill, &stroke, p.w, p.h, &(shadow.unwrap_or_default() + flip));
+        let effect = props(0).and_then(|(s, pr)| self.inner_effect(s, child(s.doc, pr, "effectLst")?));
+        out.push_str(&match effect {
+            Some(effect) => paint::filtered(&drawn, &effect, &self.id()),
+            None => drawn,
+        });
         if self.own.get() && d.local(n) == "sp" {
             out.push_str(&self.hint(line));
         }
@@ -614,6 +646,21 @@ impl<'a> Ctx<'a> {
         format!("<div class=\"hint\" data-kind=\"{}\">{}</div>", escape_attr(&kind), escape_text(first))
     }
 
+    /// What an effect does inside the shape, as SVG filters.
+    fn inner_effect(&self, s: Src, effects: Id) -> Option<String> {
+        let mut out = String::new();
+        if let Some(e) = child(s.doc, effects, "innerShdw") {
+            let get = |n| num(s, e, n).unwrap_or(0.0);
+            let (sin, cos) = (get("dir") / 60_000.0).to_radians().sin_cos();
+            let color = self.palette().of(s.doc, e, None)?;
+            out.push_str(&paint::inner_shadow(-cos * get("dist"), -sin * get("dist"), get("blurRad"), color));
+        }
+        if let Some(rad) = child(s.doc, effects, "softEdge").and_then(|e| num(s, e, "rad")).filter(|r| *r > 0.0) {
+            out.push_str(&paint::soft_edge(rad));
+        }
+        Some(out).filter(|o| !o.is_empty())
+    }
+
     fn shadow(&self, s: Src, effects: Id, ph: Option<Color>) -> Option<String> {
         let e = child(s.doc, effects, "outerShdw")?;
         let c = self.palette().of(s.doc, e, ph)?;
@@ -637,7 +684,10 @@ impl<'a> Ctx<'a> {
             }
             ("ole", Some(data)) => {
                 if let Some(pic) = s.doc.descendants(data).filter(|&c| s.doc.is_element(c) && s.doc.local(c) == "pic").last() {
-                    self.shape(srcs, pic, Space::SLIDE, &None, out);
+                    // The picture fills the frame, wherever it says it is.
+                    let own = shapes::xfrm(s.doc, pic).and_then(|x| shapes::read_place(s.doc, x, Space::SLIDE));
+                    let space = own.and_then(|q| Space::between(&q, p)).unwrap_or(Space::SLIDE);
+                    self.shape(srcs, pic, space, &None, out);
                     return String::new();
                 }
             }
@@ -648,6 +698,7 @@ impl<'a> Ctx<'a> {
             }
             _ => {}
         }
+        self.out.borrow_mut().undrawn += 1;
         format!("<div class=\"x0\">{}</div>", escape_text(&kind))
     }
 
@@ -721,18 +772,20 @@ impl<'a> Ctx<'a> {
     /// A font as the page writes it: the one PowerPoint draws when this PC does not have it. The name itself is not
     /// written then, because the browser may find something with it, such as `Segoe UI Regular`.
     fn family(&self, name: &str) -> Rc<Family> {
-        let name = self.font(name);
+        // What the list of fonts of PowerPoint adds to the ones of the theme, written by other programs.
+        let name = self.font(name.trim_end_matches(" (Headings)").trim_end_matches(" (Body)"));
         if let Some(known) = self.families.borrow().get(&name) {
             return known.clone();
         }
         let clean = name.replace(['\'', '"', '<', '&', '\\'], "");
-        let other = fonts::stand_in(&name, self.embedded.contains(&name.to_lowercase()));
+        let embedded = self.embedded.contains(&name.to_lowercase());
+        let other = fonts::stand_in(&name, embedded);
         let css = match other {
             Some(other) if fonts::is_here(other) => format!("'{other}'"),
             Some(other) => format!("'{other}','Arial'"),
             None => format!("'{clean}'"),
         };
-        let family = Rc::new(Family { css, name: other.unwrap_or(&name).into(), metrics: fonts::metrics(other.unwrap_or(&name)) });
+        let family = Rc::new(Family { css, name: other.unwrap_or(&name).into(), metrics: fonts::metrics(other.unwrap_or(&name)), similar: other.is_some() && !name.trim().is_empty(), carried: other.is_some() && embedded, used: Cell::new(false) });
         self.families.borrow_mut().insert(name, family.clone());
         family
     }
@@ -840,7 +893,8 @@ impl<'a> Ctx<'a> {
             caps: None,
             baseline: 0.0,
             spacing: 0.0,
-            kern: None,
+            // What PowerPoint has of its own when the deck says nothing.
+            kern: if self.main.doc.root().is_some_and(|r| child(self.main.doc, r, "defaultTextStyle").is_some()) { None } else { Some(12.0) },
             color: None,
             highlight: None,
             font: self.family("+mn-lt"),
@@ -864,7 +918,11 @@ impl<'a> Ctx<'a> {
     }
 
     fn text_box(&self, s: Src<'a>, line: &[(Src<'a>, Id)], body: Id, rect: [f64; 4], p: &Place, base: Option<Color>) -> String {
-        let bodies: Vec<(Src, Id)> = line.iter().filter_map(|(s, m)| Some((*s, child(s.doc, *m, "txBody")?))).collect();
+        // A place the layout does not have takes nothing from the box of the master, unless it says it lost its layout.
+        const LOST: u32 = u32::MAX;
+        let known = shapes::placeholder(line[0].0.doc, line[0].1).is_some_and(|(_, idx)| idx == LOST);
+        let orphan = |s: &Src| !known && line.len() == 2 && !line[0].0.part.contains("/slideLayouts/") && self.master.is_some_and(|m| m.part == s.part);
+        let bodies: Vec<(Src, Id)> = line.iter().filter(|(s, _)| !orphan(s)).filter_map(|(s, m)| Some((*s, child(s.doc, *m, "txBody")?))).collect();
         let props: Vec<(Src, Id)> = bodies.iter().filter_map(|(s, b)| Some((*s, child(s.doc, *b, "bodyPr")?))).collect();
         let get = |n: &str| props.iter().find_map(|(s, b)| s.doc.plain(*b, n));
         let inset = |n: &str, d: f64| get(n).and_then(|v| v.parse().ok()).unwrap_or(d);
@@ -947,8 +1005,8 @@ impl<'a> Ctx<'a> {
             html
         };
         format!(
-            "<div class=\"t\" data-fit=\"{how}\" style=\"left:{}px;top:{}px;width:{}px;height:{}px;padding:{}px {}px {}px {}px;justify-content:{anchor}{center}{turn}{shrunk}\">{html}</div>",
-            px(x), px(y), px(w), px(h),
+            "<div class=\"t{}\" data-fit=\"{how}\" style=\"left:{}px;top:{}px;width:{}px;height:{}px;padding:{}px {}px {}px {}px;justify-content:{anchor}{center}{turn}{shrunk}\">{html}</div>",
+            if edges { " e1" } else { "" }, px(x), px(y), px(w), px(h),
             px(inset("tIns", 45_720.0)), px(inset("rIns", 91_440.0)), px(inset("bIns", 45_720.0)), px(inset("lIns", 91_440.0))
         )
     }
@@ -1005,7 +1063,10 @@ impl<'a> Ctx<'a> {
                         }
                     }
                 }
-                any |= !text.trim().is_empty();
+                if !text.trim().is_empty() {
+                    any = true;
+                    run.font.used.set(true);
+                }
                 // A break adds nothing to the height of a line with text.
                 if text == "\n" {
                     if let Some(before) = pieces.last().filter(|p| !p.text.ends_with('\n')) {
@@ -1062,7 +1123,8 @@ impl<'a> Ctx<'a> {
             let ratio = if empty { 1.0 } else { first.size / small };
             let mut own = first.clone();
             own.size /= ratio;
-            own.shade = None;
+            // These would reach every run.
+            (own.shade, own.highlight, own.underline, own.strike) = (None, None, false, false);
             // A percent is of the letters, also when they shrink. Points stay.
             let gap = |v: f64| if v >= 0.0 { format!("{:.3}em", v * 1.2 * ratio) } else { format!("{:.3}px", -v * 4.0 / 3.0) };
             let before = if i == 0 && !edges { "0".into() } else { gap(para.before) };
@@ -1078,7 +1140,16 @@ impl<'a> Ctx<'a> {
                 "just" | "dist" => "justify",
                 _ => "left",
             };
-            let spans = lay_out(&pieces, &para, !bullet.is_empty());
+            let mut spans = lay_out(&pieces, &para, !bullet.is_empty());
+            // Spaces at the end do not count for where the line goes.
+            if matches!(align, "center" | "right") {
+                if let Some(text) = spans.strip_suffix("</span>").filter(|t| t.ends_with(' ')) {
+                    let kept = text.trim_end_matches(' ').len();
+                    if !text[..kept].ends_with('>') {
+                        spans = format!("{}<span class=\"z\">{}</span></span>", &text[..kept], &text[kept..]);
+                    }
+                }
+            }
             let Metrics { ascent, descent, .. } = first.font.metrics;
             out.push_str(&format!(
                 "<div class=\"{class}\" style=\"--l:{:.4};--a:{:.3};--b:{:.3};{}margin:{before} 0 {} {}px;text-indent:{}px;text-align:{align};{}\">{bullet}{spans}{}</div>",
@@ -1222,8 +1293,9 @@ impl<'a> Ctx<'a> {
                         self.level(s, child(d, b, "lstStyle"), lvl, para);
                     })
                 });
-                let less = if short < 0.0 { format!("<div style=\"margin-top:{}px\"></div>", px(short)) } else { String::new() };
-                out.push_str(&format!("<td colspan=\"{cs}\" rowspan=\"{rs}\" style=\"{css}\">{}{less}</td>", text.unwrap_or_default()));
+                let text = text.unwrap_or_default();
+                let text = if short < 0.0 { format!("<div style=\"display:flow-root\">{text}</div><div style=\"margin-top:{}px\"></div>", px(short)) } else { text };
+                out.push_str(&format!("<td colspan=\"{cs}\" rowspan=\"{rs}\" style=\"{css}\">{text}</td>"));
             }
             out.push_str("</tr>");
         }
@@ -1312,7 +1384,7 @@ fn run_css(r: &Run) -> String {
     if r.spacing != 0.0 {
         css.push_str(&format!("letter-spacing:{:.2}px;", r.spacing * 4.0 / 3.0));
     }
-    if r.kern.is_some_and(|from| from == 0.0 || from > r.size) {
+    if r.font.carried || r.kern.is_none_or(|from| from == 0.0 || from > r.size) {
         css.push_str("font-kerning:none;");
     }
     if let Some(shade) = &r.shade {

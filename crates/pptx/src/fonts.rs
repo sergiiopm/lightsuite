@@ -75,29 +75,54 @@ fn about(text: &str, metrics: Metrics) -> f64 {
     text.chars().map(of).sum::<f64>() * metrics.average / USUAL.average
 }
 
+/// Weight from which a face is the bold one of its family.
+const BOLD: i32 = 600;
+
 /// `@font-face` rules for the families of Windows whose name says a weight or a width. Chromium takes them for the
 /// family without it, and draws another weight or no such font at all.
 pub fn local_faces() -> String {
-    const PARTS: [&str; 14] = ["light", "semilight", "semibold", "bold", "demi", "medium", "black", "heavy", "thin", "extrabold", "ultra", "condensed", "cond", "book"];
-    let named = |name: &&String| !name.starts_with('@') && name.contains(' ') && name.split(' ').next_back().is_some_and(|w| PARTS.contains(&w));
+    const PARTS: [&str; 17] = ["extralight", "semicondensed", "wide", "light", "semilight", "semibold", "bold", "demi", "medium", "black", "heavy", "thin", "extrabold", "ultra", "condensed", "cond", "book"];
+    // Windows cuts the names of families, and then only it knows them.
+    const LONGEST: usize = 31;
+    let cut = |name: &str| name.chars().count() == LONGEST;
+    let named = |name: &&String| !name.starts_with('@') && name.contains(' ') && (cut(name) || name.split(' ').next_back().is_some_and(|w| PARTS.contains(&w)));
     let mut names: Vec<&String> = here().installed.keys().filter(named).collect();
     names.sort();
     let mut out = String::new();
     for name in names {
         let faces = system::faces(name);
         let two = |italic: bool| faces.iter().filter(|f| f.2 == italic).count() > 1;
-        for (full, bold, italic) in &faces {
-            // The only weight there is serves for all.
-            let weight = match (two(*italic), bold) {
+        for (at, (full, weight, italic)) in faces.iter().enumerate() {
+            // The only weight there is serves for all. Windows, and the browser when told, thicken a light one for bold.
+            const THICKENED_UNDER: i32 = 550;
+            let weight = match (two(*italic), *weight) {
+                (false, w) if w < THICKENED_UNDER => "1 500",
                 (false, _) => "1 1000",
-                (true, false) => "400",
-                (true, true) => "700",
+                (true, w) if w < BOLD => "400",
+                (true, _) => "700",
             };
             let style = if *italic { "italic" } else { "normal" };
-            out.push_str(&format!("@font-face{{font-family:'{}';src:local('{}');font-weight:{weight};font-style:{style}}}", clean(name), clean(full)));
+            let (source, axes) = match instance(full) {
+                Some((font, width)) => (font, format!(";font-variation-settings:'wght' {},'wdth' {width}", faces[at].1)),
+                None => (full.clone(), String::new()),
+            };
+            out.push_str(&format!("@font-face{{font-family:'{}';src:local('{}');font-weight:{weight};font-style:{style}{axes}}}", clean(name), clean(&source)));
         }
     }
     out
+}
+
+/// The fonts of Windows that are one file for every weight and width. The browser finds the file by the name of one of
+/// them and draws the usual one, so it is told which: the font and its width.
+fn instance(full: &str) -> Option<(String, f64)> {
+    const LONG: &str = "Segoe UI Variable ";
+    if let Some(rest) = full.strip_prefix(LONG) {
+        let (size, weight) = rest.split_once(' ')?;
+        return (!weight.is_empty()).then(|| (format!("{LONG}{size}"), 100.0));
+    }
+    let look = full.strip_prefix("Bahnschrift ")?;
+    let width = if look.ends_with("SemiCondensed") { 87.5 } else if look.ends_with("Condensed") { 75.0 } else { 100.0 };
+    Some(("Bahnschrift".into(), width))
 }
 
 fn clean(name: &str) -> String {
@@ -344,14 +369,14 @@ mod system {
         font
     }
 
-    /// Full name, whether it is bold and whether it is italic, of each face of a family.
-    pub fn faces(name: &str) -> Vec<(String, bool, bool)> {
+    /// Full name, weight and whether it is italic, of each face of a family.
+    pub fn faces(name: &str) -> Vec<(String, i32, bool)> {
         unsafe extern "system" fn each(font: *const LogFont, _: *const [i32; 7], _: u32, given: isize) -> i32 {
             // SAFETY: with these calls Windows gives a whole ENUMLOGFONTEXW, where the full name comes after the font.
-            let (font, full, all) = unsafe { (&*font, &*font.add(1).cast::<[u16; 64]>(), &mut *(given as *mut Vec<(String, bool, bool)>)) };
+            let (font, full, all) = unsafe { (&*font, &*font.add(1).cast::<[u16; 64]>(), &mut *(given as *mut Vec<(String, i32, bool)>)) };
             let end = full.iter().position(|&c| c == 0).unwrap_or(full.len());
-            let face = (String::from_utf16_lossy(&full[..end]), font.numbers[4] >= 600, font.italic != 0);
-            if !all.iter().any(|f| (f.1, f.2) == (face.1, face.2)) {
+            let face = (String::from_utf16_lossy(&full[..end]), font.numbers[4], font.italic != 0);
+            if !all.iter().any(|f| (f.1 >= super::BOLD, f.2) == (face.1 >= super::BOLD, face.2)) {
                 all.push(face);
             }
             1
@@ -420,7 +445,7 @@ mod system {
     pub fn families() -> std::collections::HashMap<String, super::Metrics> {
         Default::default()
     }
-    pub fn faces(_: &str) -> Vec<(String, bool, bool)> {
+    pub fn faces(_: &str) -> Vec<(String, i32, bool)> {
         Vec::new()
     }
     pub fn width(_: &str, _: &str, _: bool, _: bool, _: Option<&std::path::Path>) -> Option<f64> {
@@ -454,6 +479,15 @@ mod tests {
         }
         tables.into_iter().for_each(|(_, table)| bytes.extend(table));
         bytes
+    }
+
+    #[test]
+    fn knows_the_fonts_of_every_weight() {
+        assert_eq!(instance("Bahnschrift SemiLight SemiCondensed"), Some(("Bahnschrift".into(), 87.5)));
+        assert_eq!(instance("Bahnschrift Light Condensed"), Some(("Bahnschrift".into(), 75.0)));
+        assert_eq!(instance("Segoe UI Variable Display Semibold"), Some(("Segoe UI Variable Display".into(), 100.0)));
+        assert_eq!(instance("Segoe UI Variable Text"), None);
+        assert_eq!(instance("Segoe UI Semibold"), None);
     }
 
     #[test]

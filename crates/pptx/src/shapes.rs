@@ -34,6 +34,15 @@ pub struct Space {
 }
 
 impl Space {
+    /// The space where what is at `from` ends up at `to`.
+    pub(crate) fn between(from: &Place, to: &Place) -> Option<Space> {
+        if from.w <= 0.0 || from.h <= 0.0 {
+            return None;
+        }
+        let (sx, sy) = (to.w / from.w, to.h / from.h);
+        Some(Space { m: [sx, 0.0, 0.0, sy, to.x - from.x * sx, to.y - from.y * sy], sx, sy, ..Space::SLIDE })
+    }
+
     pub const SLIDE: Space = Space { m: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], rot: 0.0, flip_h: false, flip_v: false, sx: 1.0, sy: 1.0 };
 
     pub(crate) fn apply(&self, x: f64, y: f64) -> (f64, f64) {

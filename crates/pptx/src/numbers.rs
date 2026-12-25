@@ -162,10 +162,11 @@ fn number(value: f64, tokens: &[Token], decimal: &str, thousand: &str) -> String
     let whole = &digits[..point.unwrap_or(digits.len())];
     let last = whole.iter().rposition(place);
     // A comma after the last figure divides by a thousand, and one between them parts the thousands.
-    let scale = last.map_or(0, |at| whole[at..].iter().filter(|&&c| c == ',').count());
     let parted = last.is_some_and(|at| whole[..at].iter().any(|&c| c == ',') && whole[..at].iter().any(place));
     let power = digits.iter().position(|&c| c == 'E');
     let part = point.map_or(&[][..], |at| &digits[at..power.unwrap_or(digits.len()).max(at)]);
+    let after = if part.is_empty() { &whole[last.unwrap_or(whole.len())..] } else { &part[part.iter().rposition(place).unwrap_or(0)..] };
+    let scale = after.iter().filter(|&&c| c == ',').count();
     let least = part.iter().filter(|&&c| c == '0').count();
     let most = part.iter().filter(|c| place(c)).count();
     let mut v = value.abs() / 1000f64.powi(scale as i32) * 100f64.powi(digits.iter().filter(|&&c| c == '%').count() as i32);

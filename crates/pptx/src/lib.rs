@@ -47,7 +47,7 @@ pub use media::{Media, Picture};
 pub use lines::{Line as ScriptLine, Reading, Thing};
 pub use motion::{Passing, Transition};
 pub use para::{List, Run};
-pub use render::{Rendered, STYLE};
+pub use render::{Lacks, Rendered, STYLE};
 pub use session::{Changed, Edit, Fitted, Session, SlideView, Written};
 pub use script::{Line, Script, Verdict};
 pub use shapes::{Place, Shape, ShapeKey};
