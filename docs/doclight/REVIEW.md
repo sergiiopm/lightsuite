@@ -1,0 +1,177 @@
+# Independent review of the beta candidate
+
+25 December 2026. Commit 47f1b13 and the `doclight.exe` built from it, driven hidden with its own data
+folder. The files were written for this review, not taken from the corpus, unless it says so. Word 365 was the judge.
+
+**Verdict: not ready for real work yet.** Opening, saving and recovering are solid. Findings 1 to 5 lose or leak
+content, or spoil common documents, without a warning. All five look like small fixes. After them it is fit for
+a beta.
+
+"Confirmed" means seen in the real app. Lines are those of 47f1b13, under `apps/doclight` unless another path is given.
+
+## Serious
+
+### 1. Mail merge, one file per row, replaces existing files without asking
+Confirmed. `src/app/host.ts:44`.
+1. Put an `Ana.docx` in a folder.
+2. Merge a list that has a row "Ana", with "One file per row", and choose that folder.
+
+`Ana.docx` is replaced, with no question, and the panel says "3 files saved". Running a merge again destroys any
+letter corrected by hand. **Fix:** look for existing names before writing the first file, then ask once whether to
+replace them, or number the new ones.
+
+### 2. Mail merge loses images that are not in the saved template
+Confirmed for both results. `src/app/host.ts:41-44`, `src/app/files.ts:89-94`.
+1. Open a saved `.docx` with merge fields, insert an image, do not save.
+2. Merge to one document, or to one file per row.
+
+The merged document shows empty images, and the saved files have no `word/media`. Nothing warns. The letters start from the
+template on disk, which does not have the image yet. From the code, not run: with a template that was never saved,
+"one file per row" copies no image at all, and `copyMedia` (`files.ts:101`) only walks the body, so a logo in a
+header is lost too. **Fix:** make the copies from the open session instead of the disk. Also make the
+engine refuse a `mediaId` it does not have, so that a lost image is an error and never a silent save.
+
+### 3. Deleted comments and footnotes stay inside the saved file
+Confirmed. `src/app/session.ts:236`.
+1. Open a file with a commented paragraph and a paragraph with a footnote.
+2. Select both paragraphs, delete them, save.
+3. Read `word/comments.xml` and `word/footnotes.xml` in the file. Both texts are still there.
+
+A contract can reach the other party with an internal comment its author believes deleted. The core has
+`partsForSaving` for exactly this, and the shell calls `getParts`. No product code calls `partsForSaving`. The tests
+and Word QA do (`tools/word-qa/editor/page.ts:45`), so they check a save that the app does not make. "Delete comment"
+removes its text (from the code). **Fix:** use `partsForSaving` in `content()`, and test through the app's own save.
+
+### 4. Text typed after a footnote is written as superscript
+Confirmed. `src/editor/core/commands/insert.ts:176`.
+1. Type "uno", press Ctrl+Alt+F, type the note, press Escape.
+2. Type " sigue".
+
+" sigue" takes the `FootnoteReference` style, on screen and in the file. Word goes on with normal text (checked).
+It happens with every note written in the middle of a sentence. The tests insert notes and never type after them.
+**Fix:** the style of a note mark must not pass to what is typed next.
+
+### 5. A page break stays inside the paragraph, so a heading takes the cover with it
+Confirmed, and compared with Word. `src/editor/core/commands/editing.ts:79`.
+1. New document. Type "Portada", press Ctrl+Enter.
+2. Press Ctrl+Alt+1 and type "Titulo".
+
+"Portada" also becomes Heading 1. The outline and the table of contents show "Portada Titulo" on page 1, and a table of
+contents inserted there lands on the cover. Word leaves three paragraphs, with the break alone in the second. This is
+the first thing anyone does in a proposal with a cover. **Fix:** split the paragraph when inserting the break, as Word does.
+
+## Important
+
+### 6. The first letters after Ctrl+N go to the previous document
+Confirmed. `src/app/files.ts:58`. Press Ctrl+N and type "Hola" at once. The "H" is added to the document that was open,
+which becomes modified, and the new one says "ola". The same happens while a file opens. Main has a fix since 3b5041d,
+not in this candidate and not reviewed here.
+
+### 7. Typing right after inserting an image deletes the image
+Confirmed. The new image stays selected, so the next letter replaces it. In Word, typing with a selected picture kept it
+(checked by automation). Ctrl+Z brings it back, but the user may be looking at the text.
+**Fix:** put the cursor after the image, or make typing with a selected image write after it.
+
+### 8. In Spanish, Ctrl+G does nothing
+Confirmed. `src/shell/keys.ts:10`, `src/shell/commands.ts:112-142`. Ctrl+G saves in Spanish Word. Here it is swallowed without a
+word and the document stays unsaved. Ctrl+N is bold there and opens a tab here, and the bar shows N, K and S,
+which invites those keys. The README says that the shortcuts follow Word in each language.
+**Fix:** at least make Ctrl+G save in Spanish. The rest is a decision for the owner.
+
+### 9. A rare failure of `ReplaceFileW` can delete both copies of a file
+From the code and Microsoft's documentation, not reproduced. `src-tauri/src/disk.rs:118` and `138`. Without a backup name, error
+1176 (`ERROR_UNABLE_TO_MOVE_REPLACEMENT`) means that the old file is already gone and the new one keeps its
+temporary name. If the `rename` that follows also fails, as with an antivirus or a sync client holding the file, the
+code deletes the temporary file. The text is then only in memory. **Fix:** pass a backup name, or keep the temporary
+file and name it in the error when the target no longer exists.
+
+### 10. `leftover.rs` can end the browser of a Doclight that is alive
+Confirmed, only with a data folder of its own. `src-tauri/src/leftover.rs:31`, `src-tauri/src/lib.rs:106`.
+1. Start with `DOCLIGHT_DATA_DIR=C:\x\data`.
+2. Start again with `C:\x\.\data\`.
+
+The single instance uses a hash of the text of the path, so both run. The second one ends the browser of the first, whose
+window stays dead. The installed app has a fixed identifier and I found no normal way to reach this.
+- **Another app:** it only ends `msedgewebview2.exe` that has our lock file open, so an antivirus or another app is safe.
+- **Reused pid:** there is a gap between `RmGetList` and `OpenProcess`. If the browser ends and its number goes to the
+  WebView2 of another app in that instant, that one is ended. It is extremely unlikely, but it cannot be excluded.
+
+**Fix:** hash the canonical path. After `OpenProcess`, compare the start time with `Process.ProcessStartTime`, which
+Restart Manager already gives.
+
+### 11. If the page crashes, the window stays dead
+Confirmed with `Page.crash`. Nothing listens to `ProcessFailed`. The window does nothing, the first close is ignored and the
+second, more than 4 s later, works. The recovery copies are kept. **Fix:** on `ProcessFailed`, load the page
+again, which already offers the recovery.
+
+### 12. A panic in the engine closes the app
+From the code. `src-tauri/Cargo.toml:51` sets `panic = "abort"`, so the "internal error" that `on_large_stack`
+(`crates/docx/src/session.rs`) prepares can never happen: every tab goes down, back to its last recovery copy. About 20,800
+mutated files caused no panic, so the risk is low. **Fix:** `panic = "unwind"` in the app, and measure the size.
+
+## Minor
+
+13. **Comments and changes are signed "Doclight"** until a name is set (`src/features/settings/store.ts:55`). A contract would
+    reach the other party like that. Ask for the name the first time. Confirmed.
+14. **Merged documents have no recovery copy** until they are edited (`files.ts:362` follows changes only). From the code.
+15. **A kill during a save leaves `~doclight-*.tmp`** beside the document for ever. Confirmed in 6 kills. The
+    document was whole every time. Clean them on the next save.
+16. **"Discard" in the recovery question** deletes every document at once, with no dates, no choice for each one and no second question.
+17. **Recovering a file that is already open** gives two tabs with the same name, and saving asks for a new
+    one. Say in the tab that it is recovered. Confirmed.
+18. **Pressing Alt+F4 several times** queues the same question as many times. Confirmed.
+19. **Extreme documents freeze the window**, and the other tabs with it: one paragraph of 1.6 million letters, in a file
+    of 4 kB. Tables of 2,500 rows and paragraphs of 72,000 letters are fast.
+20. **Documents without fonts of their own** appear in the interface typeface, where Word uses Times New Roman, and the size box is empty. Confirmed.
+21. **The number of a footnote disappears** while the note is being written. Confirmed.
+22. **No automatic corrections:** straight quotes, `--`, `(c)`. Lists with `- ` and `1. ` do work.
+23. **The palette is literal:** "page number" gives "Section and page numbers" first, and "plantillas" and "administrar estilos" give nothing.
+24. **Contrast in the light theme:** 3.7 to 1 in the text of the empty outline, 4.1 in "Mixed styles" and in the "Ctrl K" hint. The dark theme passes.
+25. **No key goes from the text to the bar.** F6, Alt and Alt+F10 do nothing. The palette covers most of it.
+
+## Safety with hostile files
+
+Nothing got through. Tried in the app or in the engine:
+- DTDs and entity bombs are refused. Nested tables, absurd spans and measures, cyclic styles, a 900-megapixel PNG and zip entries
+  with `..` are harmless. Nothing is extracted to disk.
+- Linked images, `INCLUDEPICTURE`, a remote template and an SVG with a script and a remote image made no request to a local server.
+- `file:` and UNC links are refused, `javascript:` and `data:` ones have no address. CSS in names and colors has no effect.
+- Pasted HTML with scripts, handlers, frames and styles leaves only the text.
+- The CSP and the Tauri permissions are tight.
+
+Defence in depth: `read_file`, `export_text` and `export_pdf` accept any path (`src-tauri/src/commands.rs`). A script in the
+page could read the user's files. Accept only paths that came from a dialog, a drop or the command line.
+
+## What worked
+
+- Save, save as, a name without extension, `.md` copies, a read-only folder, a file changed or deleted outside, closing with
+  several modified tabs, typing during a save, recovery with two documents, undo back to "saved".
+- Disk full, with a simulated error: the message is clear and the document stays modified.
+- Eight files saved by LibreOffice: identical content when untouched. After changing nearly every paragraph, the same pages, tables,
+  images, notes and changes in Word.
+- A contract with comments and tracked changes: suggesting, replying, accept all, reject all, undo. Word opens the result with the right changes.
+- Light and dark, 820 and 1440 px, 100 and 150 %, Spanish and English: nothing cut or outside the window, and every button has a name.
+
+## Code
+
+- `src/layout/engine.ts` has 1,846 lines, three times the next file. It is the part nobody would dare to touch. Split it by phase.
+- Test suite: 595 pass, 1 skipped (`tests/layout/word.test.ts`, when the engine CLI is not built).
+- The tests go around the shell where it fails: findings 1 to 5 live between the tested functions and the app.
+  Write a proposal, a contract and a merge in the real app, and check the saved file.
+
+## Public repository
+
+- **Personal data:** a personal email address is the author of some commits. Decide before the history is published.
+- **Local paths:** `doclight.exe` holds about 200 paths with the Windows user name, from Rust. Build with `--remap-path-prefix`.
+- **Notices:** there is no list of third-party licenses, and MIT, BSD and MPL ask for their notices with the binary. The licenses
+  themselves are compatible, and the font has its OFL file.
+- **Development tools:** `npm audit` reports `vite` (critical) and `source-map-js` (high). Neither ships in the app.
+
+## Not checked
+
+- A real full disk (needs administrator rights) and a real power cut. Killing the process was used instead.
+- Installing, updating, uninstalling and file associations.
+- Paper and the print dialog. PDF export was run, and its pages were not compared with Word.
+- Network and cloud folders, an elevated instance, a screen reader, a real input method.
+- A pixel comparison with the approved design. The screens were only looked at.
+- `leftover.rs` with a reused pid, reviewed only by reading.
