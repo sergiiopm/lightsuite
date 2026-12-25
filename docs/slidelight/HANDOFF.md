@@ -45,7 +45,18 @@ app that runs end to end. Later phases are split among agents as `PLAN.md` says.
 2. **Done.** Hidden slides are passed over when presenting.
 3. **Done.** Area A of `PLAN.md`, the slide canvas, by mouse and keyboard, with undo and with the script in step.
 4. **Done.** Area B, made in `feat/slidelight-pictures` and merged here. Its handoff is `PICTURES.md`.
-5. **Next.** Area C, the script. This branch goes on owning `session.rs`, the commands and the shell.
+5. **In hand.** Area C, the script, in this order:
+   1. Writing must feel perfect, since the whole app rests on it: letters on the slide within 50 ms also in long
+      decks, caret, selection across slides, undo, paste from Word and the web, Enter, Tab and Backspace at
+      every edge, dead keys and accents. Nothing typed is ever lost.
+   2. Copy shapes and pictures between slides and between decks.
+   3. Drag to reorder slides and lines, sections, links, find and replace.
+   4. Spelling with the Windows dictionaries, as Doclight does.
+   5. The script beside an imported deck, to read, find and move, only where it can be trusted (`PPTX.md`
+      measured how often it comes out well). Where it does not, the deck stays as it is today.
+6. Area D (PDF, printing, presenter with two screens, transitions) is made by another agent in the worktree
+   `slidelight-pictures`, branch `feat/slidelight-present`. Merged here when its agent says that it is ready.
+7. After that a new reviewer examines the whole app and starts from this file.
 
 Every edit is opened in PowerPoint without repair, only the touched parts change, and it is checked
 through the real app. At each milestone a runnable copy with a **new name** goes to
