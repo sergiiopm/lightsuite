@@ -31,6 +31,8 @@ laid out by the browser. The page needs `drawing::STYLE`, a positioned element a
 - `Lacks.fonts`: fonts with text that this PC does not have; a similar one is drawn.
 - `Lacks.objects`: kinds of the objects left as an empty box, one for each, such as `radar`, `stock` or `diagram`. The box is
   `<div class="x0" data-lacks="radar"></div>`, without words, because the page knows its language.
+- `Lacks.simpler`: kinds of what is drawn, but simpler than Office does, such as `3d` or `textEffect`. The list is in
+  `simpler.rs`. `Canvas::look_over` notes those of the XML that a host draws; charts and SmartArt look at their own.
 - A field in the text of Word is `<span data-field="PAGE \* roman">ii</span>`: its instruction, and the value that was
   last saved, or nothing. The page puts the live one.
 
@@ -39,7 +41,7 @@ laid out by the browser. The page needs `drawing::STYLE`, a positioned element a
 `word::Document` draws the objects of a document, and `docx::Session::objects` gives it all it needs:
 
 ```rust
-let objects = session.objects();
+let objects = session.objects().speaking("es"); // for the titles that Office writes on its own
 if let Some(object) = objects.draw(xml, links.as_ref(), "o12") {
     // object.html goes in a positioned box of object.width by object.height CSS pixels
 }
@@ -57,7 +59,8 @@ On a page with other things, `drawing::style_inside(".object")` gives the style 
 | `geometry`, `place` | preset and custom outlines; where a shape is inside its groups |
 | `color`, `paint` | colors of the theme and their changes; SVG of fills, lines and effects |
 | `fonts` | fonts of this PC, their measures, and what replaces the ones it lacks |
-| `word` | objects of Word: their frames, and text written as Word does |
+| `word` | objects of Word: their frames, and text written as Word does; `word/vml` the ones of before 2010, with their text boxes, WordArt and embedded objects |
+| `warp` | letters as outlines, bent to follow the lines of a WordArt |
 | `metafile` | EMF, WMF and TIFF as PNG, drawn by Windows |
 
 `xml`, `package`, `ns` and `error` are the files of `crates/docx`, compiled from there.

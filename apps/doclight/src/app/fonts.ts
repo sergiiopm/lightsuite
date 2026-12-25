@@ -22,7 +22,7 @@ export async function look(names: string[]): Promise<void> {
   if (fresh.length) {
     const asked = backend.findFonts(fresh).then((sources) => {
       declareFonts(sources);
-      return new Map(sources.map(({ name, installed, faces }) => [name.toLowerCase(), !installed && !faces.length]));
+      return new Map(sources.map(({ name, installed, faces, local }) => [name.toLowerCase(), !installed && !faces.length && !local?.length]));
     });
     // Without an answer, nothing is said about the font, and it is asked for again the next time.
     asked.catch(() => fresh.forEach((name) => known.delete(name.toLowerCase())));

@@ -512,7 +512,7 @@ impl Words<'_, '_, '_> {
                     "drawing" | "pict" | "object" | "AlternateContent" => {
                         // The canvas lives as long as the page, and this part of it is shorter.
                         let canvas: &Canvas = self.canvas;
-                        let Some((html, w, h)) = inside(canvas, s, e) else { continue };
+                        let Some((html, w, h)) = drawn(self.page, canvas, s, e) else { continue };
                         whole = Some(format!("<span class=\"o\" style=\"width:{:.2}px;height:{:.2}px\">{html}</span>", w / PX, h / PX));
                         String::new()
                     }
@@ -585,10 +585,6 @@ impl Words<'_, '_, '_> {
         }
         out.push_str("</table>");
     }
-}
-
-fn inside<'b>(canvas: &'b Canvas<'b>, s: Src<'b>, e: Id) -> Option<(String, f64, f64)> {
-    drawn(canvas, s, e)
 }
 
 /// What is in `parent`, without the wrappers that are not seen.

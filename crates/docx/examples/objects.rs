@@ -53,7 +53,7 @@ fn main() {
             list.push(json!(null));
             continue;
         };
-        list.push(json!({ "width": o.width, "height": o.height, "fonts": o.lacks.fonts, "objects": o.lacks.objects }));
+        list.push(json!({ "width": o.width, "height": o.height, "fonts": o.lacks.fonts, "objects": o.lacks.objects, "simpler": o.lacks.simpler }));
         let mut page = String::from("<!doctype html><meta charset=\"utf-8\">");
         write!(page, "<style>{faces}body{{margin:0}}{}</style>", drawing::style_inside(".object")).unwrap();
         write!(page, "<div class=\"object\" style=\"position:absolute;left:{MARGIN}px;top:{MARGIN}px;width:{}px;height:{}px\">{}</div>", o.width, o.height, o.html).unwrap();

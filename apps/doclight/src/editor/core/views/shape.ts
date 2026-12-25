@@ -9,7 +9,8 @@ import { PartStep, getParts, replaceParts } from "../parts";
 import type { ShapeAttrs } from "../schema/shapes";
 import { inkCss, paperCss } from "../styles/colors";
 import { shouldTrack, trackTransaction } from "../track/rewrite";
-import { EMU_PER_PT } from "../units";
+import { EMU_PER_PT, EMU_PER_PX } from "../units";
+import { paintShape, whenDrawn, type Drawing, type DrawingResolver, type DrawingSource } from "./drawing";
 import { ResizeHandles, placeObject } from "./object";
 
 /** Outlines in a 100 by 100 box. */
@@ -29,12 +30,27 @@ const PATHS: Record<string, string> = {
 };
 const ROUND = new Set(["roundRect", "round2SameRect", "wedgeRoundRectCallout", "flowChartAlternateProcess", "flowChartTerminator"]);
 
+const NOT_PLAIN = /<a:(?:gradFill|blipFill|pattFill|prstDash|custDash|headEnd|tailEnd|custGeom|alpha|scene3d|sp3d|effectLst>|effectDag>)|\srot="-?[1-9]|\sflip[HV]="(?:1|true)"|\scmpd="(?!sng)|Ref idx="[1-9]/;
+/** A rectangle of one color is drawn here. For anything else, what `resolveDrawing` has to draw. */
+export function shapeSource({ geometry, width, height, fill, stroke, raw, links }: ShapeAttrs): DrawingSource | null {
+  const look = raw ? /<wps:spPr\b[\s\S]*?<\/wps:spPr>/.exec(raw)?.[0] + (/<wps:style\b[\s\S]*?<\/wps:style>/.exec(raw)?.[0] ?? "") : "";
+  if (geometry === "rect" && !NOT_PLAIN.test(look)) return null;
+  return { xml: "", label: "shape", links, shape: { geometry, width, height, fill, stroke, raw, links } };
+}
+
+/** Degrees that the text turns with its shape. */
+function textTurn(raw: string | null): number {
+  const tag = /<wps:spPr\b[^>]*>\s*<a:xfrm\b[^>]*>/.exec(raw ?? "")?.[0] ?? "";
+  return (Number(/\srot="(-?\d+)"/.exec(tag)?.[1] ?? 0) / 60000 + (/\sflipV="(?:1|true)"/.test(tag) ? 180 : 0)) % 360;
+}
+
 export interface NestedEditorOptions {
   /** Plugins for the text inside shapes. Must not include history: undo belongs to the document. */
   plugins: () => Plugin[];
   /** Pictures and drawings, which the schema alone leaves empty. */
   objects: Record<string, NodeViewConstructor>;
   author: () => string;
+  resolveDrawing?: DrawingResolver;
 }
 
 export class ShapeView implements NodeView {
@@ -43,6 +59,9 @@ export class ShapeView implements NodeView {
   private readonly handles: ResizeHandles;
   private text: HTMLElement | null = null;
   private inner: EditorView | null = null;
+  private painted: { host: HTMLElement; width: number; height: number } | null = null;
+  /** The last one that was asked for. */
+  private wanted: Drawing | null | Promise<Drawing | null> = null;
 
   constructor(
     private node: PmNode, private readonly view: EditorView, private readonly getPos: () => number | undefined,
@@ -54,7 +73,7 @@ export class ShapeView implements NodeView {
     this.dom.contentEditable = "false";
     this.drawing = this.dom.appendChild(page.createElement("span"));
     this.drawing.style.cssText = "position:absolute;inset:0;pointer-events:none";
-    this.handles = new ResizeHandles(this.dom, view, getPos);
+    this.handles = new ResizeHandles(this.dom, view, getPos, (width, height) => this.stretch(width, height));
     this.dom.addEventListener("mousedown", (event) => {
       if (!this.handles.owns(event.target) && this.text?.contains(event.target as Node)) this.edit(event);
     });
@@ -62,16 +81,9 @@ export class ShapeView implements NodeView {
   }
 
   private render() {
-    const { geometry, fill, stroke, textDoc, textColor, textAnchor } = this.node.attrs as ShapeAttrs;
+    const { textDoc, textColor, textAnchor, raw } = this.node.attrs as ShapeAttrs;
     placeObject(this.dom, this.node);
-    const width = stroke ? stroke.width / EMU_PER_PT : 0;
-    const path = ROUND.has(geometry)
-      ? '<rect width="100%" height="100%" rx="8" ry="8"/>'
-      : PATHS[geometry]
-        ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" overflow="visible"><path vector-effect="non-scaling-stroke" d="${PATHS[geometry]}"/></svg>`
-        : '<rect width="100%" height="100%"/>';
-    this.drawing.innerHTML =
-      `<svg width="100%" height="100%" overflow="visible" fill="${paperCss(fill, "none")}" stroke="${inkCss(stroke?.color, stroke ? "currentColor" : "none")}" stroke-width="${width}pt">${path}</svg>`;
+    this.paint();
     if (!textDoc) {
       this.close();
       this.text?.remove();
@@ -83,10 +95,54 @@ export class ShapeView implements NodeView {
       this.text.className = "dl-textbox";
     }
     this.text.style.color = textColor ? inkCss(textColor, "") : "";
+    const turn = textTurn(raw);
+    this.text.style.transform = turn ? `rotate(${turn}deg)` : "";
     // `safe`: what does not fit goes out at the bottom, never at the top.
     this.text.style.alignContent = textAnchor ? `safe ${textAnchor === "middle" ? "center" : "end"}` : "";
     if (this.inner) this.syncInner(textDoc);
     else this.renderStatic(textDoc);
+  }
+
+  /** At once here, or by `resolveDrawing`, which can come later. The look before stays meanwhile. */
+  private paint() {
+    const attrs = this.node.attrs as ShapeAttrs;
+    const source = shapeSource(attrs);
+    const found = source && this.options.resolveDrawing?.(source, this.drawing);
+    this.wanted = found ?? null;
+    if (this.painted) this.stretch(attrs.width / EMU_PER_PX, attrs.height / EMU_PER_PX);
+    if (!(found instanceof Promise)) return this.use(found ?? null, source);
+    if (!this.painted) this.use(null, null);
+    whenDrawn(found, (drawing) => {
+      if (this.wanted !== found) return;
+      this.use(drawing, source);
+      this.dom.dispatchEvent(new Event("load"));
+    });
+  }
+
+  private use(drawing: Drawing | null, source: DrawingSource | null) {
+    this.painted = null;
+    if (!drawing || !source) return this.sketch();
+    this.painted = { host: paintShape(drawing, source, this.dom.ownerDocument), width: drawing.width, height: drawing.height };
+    this.drawing.replaceChildren(this.painted.host);
+  }
+
+  private stretch(width: number, height: number) {
+    if (!this.painted) return;
+    // A line has no height.
+    const part = (now: number, own: number) => (own < 1 || Math.abs(now / own - 1) < 0.002 ? 1 : now / own);
+    this.painted.host.style.transform = `scale(${part(width, this.painted.width)},${part(height, this.painted.height)})`;
+  }
+
+  private sketch() {
+    const { geometry, fill, stroke } = this.node.attrs as ShapeAttrs;
+    const width = stroke ? stroke.width / EMU_PER_PT : 0;
+    const path = ROUND.has(geometry)
+      ? '<rect width="100%" height="100%" rx="8" ry="8"/>'
+      : PATHS[geometry]
+        ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" overflow="visible"><path vector-effect="non-scaling-stroke" d="${PATHS[geometry]}"/></svg>`
+        : '<rect width="100%" height="100%"/>';
+    this.drawing.innerHTML =
+      `<svg width="100%" height="100%" overflow="visible" fill="${paperCss(fill, "none")}" stroke="${inkCss(stroke?.color, stroke ? "currentColor" : "none")}" stroke-width="${width}pt">${path}</svg>`;
   }
 
   private parse(json: NodeJson): PmNode {

@@ -4,7 +4,7 @@ import { t } from "@/app/i18n";
 import { prefs, rememberFont } from "@/app/prefs";
 import { activeDocument } from "@/app/session";
 import { fold } from "@/app/text";
-import { Menu, MenuItem, MenuLabel } from "@/ui";
+import { Menu, MenuItem, MenuLabel, useClosePopover } from "@/ui";
 import { documentFonts, type Format } from "./format";
 import { PickerButton } from "./PickerButton";
 
@@ -13,6 +13,10 @@ const installed = () => (loading ??= backend.installedFonts().catch(() => {
   loading = null;
   return [];
 }));
+
+/** Those that start like that go first. */
+const matching = (fonts: string[], wanted: string) => [...new Set(fonts)].filter((font) => fold(font).includes(wanted))
+  .sort((a, b) => Number(fold(b).startsWith(wanted)) - Number(fold(a).startsWith(wanted)));
 
 export function FontMenu({ value, onPick }: { value: Format["font"]; onPick(font: string): void }) {
   return (
@@ -36,29 +40,27 @@ function Fonts({ value, onPick }: { value: Format["font"]; onPick(font: string):
   useEffect(() => void installed().then(setAll), []);
   const wanted = fold(query.trim());
   const sections = useMemo(() => {
-    if (wanted) {
-      const names = [...new Set([...here, ...all])].filter((font) => fold(font).includes(wanted));
-      names.sort((a, b) => Number(fold(b).startsWith(wanted)) - Number(fold(a).startsWith(wanted)));
-      return [{ title: "", fonts: names }];
-    }
+    if (wanted) return [{ title: "", fonts: matching([...here, ...all], wanted) }];
     const recent = prefs.get().recentFonts.filter((font) => !here.includes(font));
     return [{ title: t("shell.fontsHere"), fonts: here }, { title: t("shell.fontsRecent"), fonts: recent }, { title: t("shell.fontsAll"), fonts: all }];
   }, [wanted, all, here]);
-  const first = sections.find(({ fonts }) => fonts.length)?.fonts[0];
+  const isEmpty = sections.every(({ fonts }) => !fonts.length);
+  const close = useClosePopover();
   return (
     <>
       <input
-        autoFocus className="ui-input menu-search" placeholder={t("shell.fontSearch")} aria-label={t("shell.fontSearch")} value={query} spellCheck={false}
+        data-autofocus className="ui-input menu-search" placeholder={t("shell.fontSearch")} aria-label={t("shell.fontSearch")} value={query} spellCheck={false}
         onChange={(event) => {
           setQuery(event.target.value);
           list.current?.scrollTo({ top: 0 });
         }}
         onKeyDown={(event) => {
-          // A font that is not installed can be asked for too: the document may travel to a PC that has it.
-          if (event.key === "Enter" && (first || query.trim())) {
-            event.preventDefault();
-            onPick(first ?? query.trim());
-          }
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          if (!wanted) return close();
+          // Whoever types fast is ahead of the list. A font that is not installed can be asked for too: the document may
+          // travel to a PC that has it.
+          void installed().then((fonts) => { if (list.current) onPick(matching([...here, ...fonts], wanted)[0] ?? query.trim()); });
         }}
       />
       <div className="menu-scroll" ref={list}>
@@ -70,7 +72,7 @@ function Fonts({ value, onPick }: { value: Format["font"]; onPick(font: string):
             ))}
           </div>
         ))}
-        {!first && <MenuLabel>{t("common.noResults")}</MenuLabel>}
+        {isEmpty && <MenuLabel>{t("common.noResults")}</MenuLabel>}
       </div>
     </>
   );

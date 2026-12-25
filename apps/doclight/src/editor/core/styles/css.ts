@@ -50,6 +50,8 @@ export const BASE_CSS = `
 .dl-doc .dl-raw-object{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;border:1px solid var(--dl-object-line,#c4c4c4);background:var(--dl-object,#f6f6f6);color:var(--dl-object-text,#6b6b6b);vertical-align:baseline;contain:layout}
 .dl-doc .dl-drawn{display:inline-block;position:relative;background:light-dark(transparent,#fff);text-indent:0;vertical-align:baseline;contain:layout}
 .dl-doc :is(.dl-raw-object,.dl-drawn){margin-bottom:var(--dl-below,0)!important}
+.dl-doc .dl-drawn.dl-bare{background:none}
+.dl-doc .dl-waiting{border-color:transparent;background:none;color:transparent}
 .dl-doc .dl-raw-object::before{content:attr(data-label);font:9pt system-ui,sans-serif}
 .dl-doc p.dl-dropcap{float:left;padding-right:3pt;margin-bottom:0}
 .dl-doc p.dl-dropcap-margin{float:none;position:absolute;right:100%}

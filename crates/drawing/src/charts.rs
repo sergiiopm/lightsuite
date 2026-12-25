@@ -69,6 +69,8 @@ struct Series {
     xs: Vec<Option<f64>>,
     values: Vec<Option<f64>>,
     code: String,
+    /// The format of `xs`.
+    across: String,
     fill: Option<Fill>,
     line: Line,
     marker: Option<Marker>,
@@ -90,6 +92,8 @@ struct Marker {
 
 struct Group {
     kind: Kind,
+    /// It is in 3D, and drawn flat.
+    deep: bool,
     /// Bars that lie down.
     flat: bool,
     stacked: bool,
@@ -332,7 +336,7 @@ fn nice(least: f64) -> f64 {
 }
 
 /// Ends and step of an axis, as Office chooses them. `room`: how many intervals fit.
-fn scale(lo: f64, hi: f64, axis: &Axis, percent: bool, room: f64) -> Scale {
+fn scale(lo: f64, hi: f64, axis: &Axis, percent: bool, deep: bool, room: f64) -> Scale {
     let (mut lo, mut hi) = if lo > hi { (0.0, 1.0) } else { (lo, hi) };
     if let Some(base) = axis.log.filter(|b| *b > 1.0) {
         let power = |v: f64, up: bool| {
@@ -356,7 +360,8 @@ fn scale(lo: f64, hi: f64, axis: &Axis, percent: bool, room: f64) -> Scale {
         (lo, hi) = if lo > 0.0 { (lo - d / 2.0, hi + d * 0.05) } else { (lo - d * 0.05, hi + d / 2.0) };
     } else {
         (lo, hi) = (lo.min(0.0), hi.max(0.0));
-        let pad = (hi - lo) * 0.05;
+        // Those in 3D go no further than they have to.
+        let pad = if deep { 0.0 } else { (hi - lo) * 0.05 };
         (lo, hi) = (if lo < 0.0 { lo - pad } else { 0.0 }, if hi > 0.0 { hi + pad } else { 0.0 });
     }
     lo = axis.min.unwrap_or(lo);
@@ -480,6 +485,14 @@ fn flag(s: Src, id: Id, name: &str) -> Option<bool> {
     child(s.doc, id, name).map(|e| on(s, e, "val").unwrap_or(true))
 }
 
+/// What Office writes in a title without words, for the chart and for an axis.
+fn unwritten(language: &str) -> [&'static str; 2] {
+    match language.split('-').next().unwrap_or_default() {
+        "es" => ["Título del gráfico", "Título del eje"],
+        _ => ["Chart Title", "Axis Title"],
+    }
+}
+
 /// The cache of a reference to the workbook, or what is written in its place.
 fn cache(s: Src, holder: Id) -> Option<Id> {
     let d = s.doc;
@@ -545,6 +558,9 @@ impl<'a> Canvas<'a> {
         let html = self.draw_chart(own, root, p.w / POINT, p.h / POINT);
         self.repaint(before);
         self.chart_fonts.take();
+        if html.is_some() {
+            self.look_over(own, root);
+        }
         html
     }
 
@@ -581,7 +597,7 @@ impl<'a> Canvas<'a> {
             line = Line { width: Some(0.75 * POINT), fill: Some(solid(self.palette().tinted("tx1", 0.75))), ..Line::default() };
         }
         let (fill, line) = self.look(s, Some(root), fill, line);
-        let around = if self.host.framed() && flag(s, root, "roundedCorners").unwrap_or(true) { rounded(all) } else { Shape::rect(all) };
+        let around = if self.host.framed() && flag(s, root, "roundedCorners").unwrap_or(false) { rounded(all) } else { Shape::rect(all) };
         self.paint(&mut pen, &around, &fill, &line);
 
         // What goes around the plot takes its room first.
@@ -723,6 +739,7 @@ impl<'a> Canvas<'a> {
         let series = d.elements(id).filter(|&e| d.local(e) == "ser").map(|e| self.series(s, e, kind, marked)).collect();
         Some(Group {
             kind,
+            deep: d.local(id).ends_with("3DChart"),
             flat: word(s, id, "barDir").as_deref() == Some("bar"),
             stacked: grouping == "stacked" || grouping == "percentStacked",
             percent: grouping == "percentStacked",
@@ -746,10 +763,10 @@ impl<'a> Canvas<'a> {
         let numbers = cat.and_then(|c| cache(s, c)).is_some_and(|c| d.local(c).starts_with("num"));
         let code = code_of(s, cat);
         let cats = names.into_iter().map(|v| v.unwrap_or_default());
-        let cats = cats.map(|v| match v.trim().parse() {
+        let cats: Vec<String> = cats.map(|v| match v.trim().parse() {
             Ok(x) if numbers => numbers::format(x, &code),
             _ => v,
-        });
+        }).collect();
         let name = child(d, id, "tx").map(|t| match child(d, t, "v") {
             Some(v) => say(d, v),
             None => points(s, Some(t)).into_iter().flatten().collect::<Vec<_>>().join(" "),
@@ -775,8 +792,9 @@ impl<'a> Canvas<'a> {
         Series {
             idx,
             name: name.unwrap_or_else(|| format!("Series{}", idx + 1)),
-            cats: cats.collect(),
+            cats,
             xs,
+            across: code,
             values: points(s, val).into_iter().map(|v| v?.trim().parse().ok().filter(|v: &f64| v.is_finite())).collect(),
             code: code_of(s, val),
             fill: sp.and_then(|sp| self.fill(s, sp, None, &None)),
@@ -848,7 +866,7 @@ impl<'a> Canvas<'a> {
     fn axis(&self, s: Src, id: Id, base: &Run) -> Axis {
         let d = s.doc;
         let local = d.local(id);
-        let color = if of_2010(s) { self.palette().tinted("tx1", 0.75) } else { self.palette().named("tx1") }.map(Fill::Solid);
+        let color = if of_2010(s) || of_2007(s) { self.palette().tinted("tx1", 0.75) } else { self.palette().named("tx1") }.map(Fill::Solid);
         let usual = || Line { fill: color.clone(), width: Some(THIN), ..Line::default() };
         let grid = |name: &str| child(d, id, name).map(|g| self.look(s, Some(g), Fill::None, usual()).1);
         let mut run = base.clone();
@@ -960,7 +978,7 @@ impl<'a> Canvas<'a> {
         };
         let id = child(s.doc, chart, "title");
         let words = match id {
-            Some(id) => self.caption(s, id, &run, only.or(Some("Chart Title")))?,
+            Some(id) => self.caption(s, id, &run, only.or(Some(unwritten(self.host.language())[0])))?,
             None if flag(s, chart, "autoTitleDeleted").unwrap_or(false) => return None,
             None => {
                 run.bold = true;
@@ -979,6 +997,8 @@ impl<'a> Canvas<'a> {
             marker: Option<Marker>,
             long: bool,
         }
+        // By their place among the entries that would be seen.
+        let hidden: Vec<usize> = s.doc.elements(id).filter(|&e| s.doc.local(e) == "legendEntry" && flag(s, e, "delete").unwrap_or(false)).filter_map(|e| Some(value(s, e, "idx")? as usize)).collect();
         let d = s.doc;
         let mut run = base.clone();
         self.text_props(s, id, &mut run);
@@ -1009,11 +1029,10 @@ impl<'a> Canvas<'a> {
             }
             entries.extend(own);
         }
-        let hidden: Vec<(usize, Option<Id>)> = d.elements(id).filter(|&e| d.local(e) == "legendEntry").filter_map(|e| Some((value(s, e, "idx")? as usize, flag(s, e, "delete").unwrap_or(false).then_some(e)))).collect();
-        let mut i = 0;
+        let mut number = 0;
         entries.retain(|_| {
-            i += 1;
-            !hidden.iter().any(|(n, gone)| *n == i - 1 && gone.is_some())
+            number += 1;
+            !hidden.contains(&(number - 1))
         });
         if entries.is_empty() {
             return None;
@@ -1354,7 +1373,7 @@ impl<'a> Canvas<'a> {
         for p in &pairs {
             for (axis, upright) in [(p.x, flat), (p.y, !flat)] {
                 let Some(id) = axis.title else { continue };
-                let Some(words) = self.caption(s, id, base, Some("Axis Title")) else { continue };
+                let Some(words) = self.caption(s, id, base, Some(unwritten(self.host.language())[1])) else { continue };
                 let size = words.height() + TITLE_PAD;
                 let far = p.far(axis);
                 let spot = manual(s, id, w, h);
@@ -1363,6 +1382,11 @@ impl<'a> Canvas<'a> {
                 let size = if upright && turn == 0.0 { words.width() + TITLE_PAD } else { size };
                 let auto = by_hand.is_none() && !flag(s, id, "overlay").unwrap_or(false);
                 let at = match (upright, far) {
+                    // Where somebody put the plot, they go after it.
+                    (true, false) if by_hand.is_some() => outer.x - size,
+                    (true, true) if by_hand.is_some() => outer.x + outer.w,
+                    (false, false) if by_hand.is_some() => outer.y + outer.h,
+                    (false, true) if by_hand.is_some() => outer.y - size,
                     (true, false) => outer.x,
                     (true, true) => outer.x + outer.w - size,
                     (false, false) => outer.y + outer.h - size,
@@ -1376,7 +1400,7 @@ impl<'a> Canvas<'a> {
                         (false, true) => (outer.y, outer.h) = (outer.y + size + EDGE, outer.h - size - EDGE),
                     }
                 }
-                names.push((words, id, upright, at + size / 2.0, spot, turn, far, size));
+                names.push((words, id, upright, at + size / 2.0, spot, turn, far));
             }
         }
 
@@ -1387,10 +1411,10 @@ impl<'a> Canvas<'a> {
             let size = p.y.run.size;
             let room = if flat { (outer.w / (3.8 * size)).floor() } else { (length / (1.2 * size)).floor() - 1.0 };
             let (lo, hi) = p.range();
-            p.scale = scale(lo, hi, p.y, p.percent(), room);
+            p.scale = scale(lo, hi, p.y, p.percent(), p.groups.iter().any(|g| g.deep), room);
             if p.scatter() {
                 let (lo, hi) = p.across();
-                p.wide = scale(lo, hi, p.x, false, (outer.w / (3.8 * p.x.run.size)).floor());
+                p.wide = scale(lo, hi, p.x, false, false, (outer.w / (3.8 * p.x.run.size)).floor());
             }
         }
 
@@ -1487,7 +1511,7 @@ impl<'a> Canvas<'a> {
                         }
                     }
                 } else {
-                    p.fold(inner.w, h);
+                    p.high = p.fold(inner.w, h);
                 }
             }
         }
@@ -1504,6 +1528,10 @@ impl<'a> Canvas<'a> {
         pen.defs.push_str(&format!("<clipPath id=\"{clip}\"><path d=\"{}\"/></clipPath>", Shape::rect(inner).data((0.0, 0.0), 1.0)));
         let mut labels = Vec::new();
         for kind in [Kind::Area, Kind::Bar, Kind::Line, Kind::Scatter] {
+            if kind == Kind::Line {
+                // Over the areas and the bars, and under the lines.
+                pairs.iter().for_each(|p| self.ruler(pen, p, inner));
+            }
             for p in &pairs {
                 for g in p.groups.iter().filter(|g| g.kind == kind) {
                     let cut = matches!(kind, Kind::Bar | Kind::Area);
@@ -1517,13 +1545,28 @@ impl<'a> Canvas<'a> {
                 }
             }
         }
-        for p in &pairs {
-            self.ruler(pen, p, inner);
-        }
         for (l, at) in &labels {
             self.put(pen, l, *at, (w, h));
         }
-        for (words, id, upright, at, spot, turn, _, size) in names {
+                // The labels are out of a plot that was measured without them.
+        let around = |upright: bool, far: bool| {
+            let labels = |p: &Pair| {
+                let (value, line) = (upright != flat, tall(if upright != flat { &p.y.run } else { &p.x.run }));
+                let axis = if value { p.y } else { p.x };
+                if !axis.shown() || p.far(axis) != far {
+                    return 0.0;
+                }
+                match (value, upright) {
+                    (true, true) => p.value_texts().iter().map(|t| wide(t, &p.y.run)).fold(0.0, f64::max) + line * 0.763,
+                    (true, false) => line * 1.52,
+                    (false, true) => p.widest + line * 0.763,
+                    (false, false) => p.high + line * 0.52,
+                }
+            };
+            if by_hand.is_none() || !inside { 0.0 } else { pairs.iter().map(labels).fold(0.0, f64::max) * if upright == far { 1.0 } else { -1.0 } }
+        };
+        for (words, id, upright, at, spot, turn, far) in names {
+            let at = at + if upright { around(true, far) } else { around(false, far) };
             let center = if upright { (at, inner.y + inner.h / 2.0) } else { (inner.x + inner.w / 2.0, at) };
             let (tw, th) = (words.width() + 2.0 * TITLE_PAD, words.height() + TITLE_PAD);
             let (bw, bh) = if turn.abs() == 90.0 { (th, tw) } else { (tw, th) };
@@ -1532,7 +1575,6 @@ impl<'a> Canvas<'a> {
             self.paint(pen, &Shape::rect(Rect { x: center.0 - bw / 2.0, y: center.1 - bh / 2.0, w: bw, h: bh }), &fill, &line);
             let (sin, cos) = turn.to_radians().sin_cos();
             let half = words.height() / 2.0;
-            let _ = size;
             pen.text(&words, (center.0 + sin * half, center.1 - cos * half), 0.5, turn);
         }
     }
@@ -1822,6 +1864,11 @@ fn of_2010(s: Src) -> bool {
     style_of(s).is_some_and(|v| v > 100.0)
 }
 
+/// Since Office 2010 all of them say it.
+fn of_2007(s: Src) -> bool {
+    s.doc.root().is_some_and(|r| child(s.doc, r, "roundedCorners").is_none())
+}
+
 /// The number of its style. From 101, those of 2010.
 fn style_of(s: Src) -> Option<f64> {
     let root = s.doc.root()?;
@@ -1876,6 +1923,8 @@ struct Pair<'a> {
     wide: Scale,
     /// Width of the labels of bars that lie down.
     widest: f64,
+    /// Height of those of the others.
+    high: f64,
     /// Labels of the categories, in lines or cut, and how they are turned.
     folded: Vec<Words>,
     turn: f64,
@@ -1887,7 +1936,7 @@ struct Pair<'a> {
 impl<'a> Pair<'a> {
     fn new(x: &'a Axis, y: &'a Axis, g: &'a Group) -> Pair<'a> {
         let none = || Scale { min: 0.0, max: 1.0, step: 1.0, log: None };
-        let mut p = Pair { x, y, groups: vec![g], flat: g.flat, scale: none(), wide: none(), widest: 0.0, folded: Vec::new(), turn: 0.0, every: 1, dates: None };
+        let mut p = Pair { x, y, groups: vec![g], flat: g.flat, scale: none(), wide: none(), widest: 0.0, high: 0.0, folded: Vec::new(), turn: 0.0, every: 1, dates: None };
         if x.dates {
             /// More days than that would not be seen.
             const MOST: i64 = 40_000;
@@ -1991,7 +2040,8 @@ impl<'a> Pair<'a> {
 
     fn categories(&self) -> Vec<String> {
         if self.scatter() {
-            let code = self.x.code.clone().unwrap_or_default();
+            // Its own format, or that of its cells.
+            let code = self.x.code.clone().or_else(|| self.groups.iter().flat_map(|g| &g.series).map(|x| x.across.clone()).next()).unwrap_or_default();
             return self.wide.marks().iter().map(|v| numbers::format(*v, &code)).collect();
         }
         let series = self.groups.iter().flat_map(|g| &g.series).max_by_key(|x| x.cats.len());

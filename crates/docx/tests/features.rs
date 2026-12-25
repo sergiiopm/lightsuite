@@ -1617,7 +1617,7 @@ fn unzip_has(name: &str, part: &str) -> bool {
 /// The `xml` and the `links` of the objects that the model keeps without editing them.
 fn kept(o: &Opened) -> Vec<(String, Value)> {
     fn look(v: &Value, out: &mut Vec<(String, Value)>) {
-        if let Some(xml) = v.pointer("/attrs/xml").or(v.pointer("/attrs/raw")).and_then(Value::as_str).filter(|x| x.contains("<w:drawing")) {
+        if let Some(xml) = v.pointer("/attrs/xml").or(v.pointer("/attrs/raw")).and_then(Value::as_str).filter(|x| ["<w:drawing", "<w:object"].iter().any(|t| x.contains(t))) {
             out.push((xml.into(), v.pointer("/attrs/links").cloned().unwrap_or_default()));
             return;
         }
@@ -1719,4 +1719,114 @@ fn fields_in_a_drawing_say_what_they_are() {
     let fields: Vec<(&str, &str)> = html.split(" data-field=\"").skip(1).map(|p| (p.split('"').next().unwrap(), p.split_once('>').unwrap().1.split('<').next().unwrap())).collect();
     assert_eq!(fields, [("PAGE \\* roman", "xii"), ("DOCPROPERTY &quot;Client&quot;", "Someone"), ("NUMPAGES", "")]);
     assert!(html.contains(">shown</span>") && html.contains(">other</span>") && !html.contains(">7</span>"));
+}
+
+/// An old object, with its text in quotes as Word writes it.
+fn pict(content: &str) -> String {
+    format!(
+        r#"<w:pict xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{content}</w:pict>"#
+    )
+}
+
+#[test]
+fn old_objects_are_drawn() {
+    let o = corpus_file("35");
+    let session = o.0.objects();
+    let draw = |content: &str| session.draw(&pict(content), None, "a").unwrap();
+
+    let text = "<v:textbox inset=\"0,0,0,0\"><w:txbxContent><w:p><w:r><w:t>Old box</w:t></w:r></w:p></w:txbxContent></v:textbox>";
+    let turned = draw(&format!("<v:rect style=\"width:150pt;height:60pt;rotation:20\" fillcolor=\"#1f3864\">{text}</v:rect>"));
+    assert_eq!((turned.width.round(), turned.height.round()), (200.0, 80.0));
+    assert!(turned.html.contains(">Old box</span>") && turned.html.contains("#1f3864") && turned.html.contains("color:#ffffff"));
+    // The shape turns, and its text does not.
+    assert!(turned.html.contains("rotate(20.000deg)") && turned.html.contains("rotate(-20.000deg)"));
+
+    // What is in a group is measured with the numbers of the group.
+    let group = draw(&format!("<v:group style=\"width:100pt;height:50pt\" coordorigin=\"1000,0\" coordsize=\"1000,500\"><v:oval style=\"position:absolute;left:1500;top:250;width:500;height:250\">{text}</v:oval></v:group>"));
+    assert!(group.html.contains("left:66.67px;top:33.33px;width:66.67px;height:33.33px"), "{}", group.html);
+
+    // Letters are drawn, and said to whoever cannot see them.
+    let mark = draw("<v:shape style=\"width:300pt;height:60pt\" path=\"m,l21600,m,21600l21600,21600e\" coordsize=\"21600,21600\" fillcolor=\"silver\" stroked=\"f\"><v:textpath on=\"t\" fitshape=\"t\" style=\"font-family:&quot;Arial&quot;\" string=\"DRAFT &amp; mine\"/></v:shape>");
+    assert!(mark.html.contains("aria-label=\"DRAFT &amp; mine\"") && mark.html.contains("#c0c0c0"));
+
+    // Nothing to draw, and nothing that makes it fall.
+    for bad in ["", "<v:rect/>", "<v:shape style=\"width:1pt;height:1pt\" path=\"m@9,l,,,,xqxe\" type=\"#none\"/>", "<v:shape style=\"width:9e99pt;height:0\"/>", "<v:rect o:hr=\"t\" style=\"width:10pt;height:1pt\"/>", "<v:shape style=\"width:9pt;height:9pt\" coordsize=\"0,0\" path=\"ar,,,,,,,ae1,2,3l\u{e9}\"><v:formulas><v:f eqn=\"prod @3 1 0\"/><v:f eqn=\"sqrt -1\"/></v:formulas></v:shape>"] {
+        session.draw(&pict(bad), None, "a");
+    }
+}
+
+#[test]
+fn a_shape_is_drawn_as_it_would_be_saved() {
+    let o = corpus_file("35");
+    fn shapes(v: &Value, out: &mut Vec<Value>) {
+        if v["type"] == "shape" {
+            out.push(v["attrs"].clone());
+        }
+        match v {
+            Value::Object(m) => m.values().for_each(|v| shapes(v, out)),
+            Value::Array(l) => l.iter().for_each(|v| shapes(v, out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    shapes(&serde_json::to_value(&o.1.body).unwrap(), &mut found);
+    let session = o.0.objects();
+    let ellipse = found.iter().find(|s| s["geometry"] == "ellipse").unwrap();
+    let drawn = session.shape(ellipse, "a").unwrap();
+    assert!(drawn.html.contains("linearGradient"), "{}", drawn.html);
+    let line = session.shape(found.iter().find(|s| s["geometry"] == "line").unwrap(), "a").unwrap();
+    let mut plain = found.iter().find(|s| s["geometry"] == "line").unwrap().clone();
+    plain["raw"] = Value::Null;
+    assert!(line.html.matches("<path").count() > session.shape(&plain, "a").unwrap().html.matches("<path").count(), "{}", line.html);
+
+    // What was changed here wins, and the text is never in it.
+    let mut changed = ellipse.clone();
+    changed["fill"] = "00FF00".into();
+    changed["width"] = 1_905_000.into();
+    let drawn = session.shape(&changed, "a").unwrap();
+    assert!(drawn.html.contains("#00ff00") && !drawn.html.contains("linearGradient") && drawn.width == 200.0, "{}", drawn.html);
+    let boxed = found.iter().find(|s| !s["textDoc"].is_null()).unwrap();
+    assert!(!session.shape(boxed, "a").unwrap().html.contains("wp\""));
+    let new = json!({"geometry": "star5", "width": 952500, "height": 952500, "fill": "FFC000", "stroke": null});
+    assert!(session.shape(&new, "a").unwrap().html.contains("#ffc000"));
+    // A damaged one is saved as a new one.
+    assert!(session.shape(&json!({"raw": "<w:drawing", "geometry": 3}), "a").is_some());
+}
+
+#[test]
+fn the_preview_of_an_embedded_object_is_drawn() {
+    let o = corpus_file("38");
+    let session = o.0.objects();
+    let previews: Vec<_> = kept(&o).iter().filter(|(xml, _)| xml.contains("<w:object")).map(|(xml, links)| session.draw(xml, Some(links), "a").unwrap()).collect();
+    assert!(!previews.is_empty());
+    assert!(previews.iter().all(|p| p.html.contains("url(") || p.html.contains("href=\"")), "{}", previews[0].html);
+}
+
+/// The document of the charts with the first one changed.
+fn chart_with(change: impl Fn(String) -> String, language: &str) -> docx::Object {
+    let bytes = std::fs::read(std::fs::read_dir("../../tests/docx-corpus/files").unwrap().map(|f| f.unwrap().path()).find(|p| p.file_name().unwrap().to_str().unwrap().starts_with("37")).unwrap()).unwrap();
+    let mut files = unzip(&bytes);
+    let name = files.keys().find(|n| n.starts_with("word/charts/chart") && n.ends_with(".xml")).unwrap().clone();
+    let text = change(String::from_utf8(files[&name].clone()).unwrap());
+    files.insert(name, text.into_bytes());
+    let o = docx::open(zip_bytes(&files)).unwrap();
+    let (xml, links) = kept(&o).remove(0);
+    let session = o.0.objects().speaking(language);
+    session.draw(&xml, Some(&links), "a").unwrap()
+}
+
+#[test]
+fn charts_say_what_they_leave_out() {
+    let plain = chart_with(|c| c, "es");
+    assert!(plain.lacks.simpler.is_empty(), "{:?}", plain.lacks.simpler);
+    assert!(plain.html.contains(">Norte</text>"));
+    let hidden = chart_with(|c| c.replacen("<c:legendPos", "<c:legendEntry><c:idx val=\"0\"/><c:delete val=\"1\"/></c:legendEntry><c:legendPos", 1), "es");
+    assert_eq!(plain.html.matches("</text>").count(), hidden.html.matches("</text>").count() + 1);
+    let untitled = |language| {
+        chart_with(|c| { let (a, b) = (c.find("<c:title>").unwrap(), c.find("</c:title>").unwrap()); format!("{}<c:title>{}", &c[..a], &c[b..]) }, language).html
+    };
+    assert!(untitled("es").contains(">Título del gráfico</text>") && untitled("en-US").contains(">Chart Title</text>"));
+    let deep = chart_with(|c| c.replace("c:barChart>", "c:bar3DChart>"), "es");
+    assert_eq!(deep.lacks.simpler, ["3d"]);
+    assert!(deep.lacks.objects.is_empty());
 }

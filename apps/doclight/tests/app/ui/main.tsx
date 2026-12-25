@@ -18,6 +18,7 @@ function Demo() {
   const [kind, setKind] = useState<"a" | "b" | "c" | null>("b");
   const [check, setCheck] = useState<boolean | "mixed">("mixed");
   const [text, setText] = useState("Informe");
+  const [found, setFound] = useState("");
   const [picked, setPicked] = useState("Calibri");
   const area = useRef<HTMLDivElement>(null);
   const fields = (
@@ -50,6 +51,14 @@ function Demo() {
             <MenuSeparator />
             <MenuItem icon="image" onSelect={() => setDialog(true)}>Imagen…</MenuItem>
             <MenuItem icon="table" disabled onSelect={() => undefined}>Tabla</MenuItem>
+          </Menu>
+          <Menu label="Buscador" role="listbox" autoFocus trigger={(props) => <button {...props} type="button" className="ui-tool" data-tip="Buscador" aria-label="Abrir buscador">{found || "…"}</button>}>
+            {(close) => (
+              <>
+                <input id="search" data-autofocus className="ui-input" onKeyDown={(event) => { if (event.key === "Enter") { setFound(event.currentTarget.value); close(); } }} />
+                <MenuItem checked onSelect={() => undefined}>Elegida</MenuItem>
+              </>
+            )}
           </Menu>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
