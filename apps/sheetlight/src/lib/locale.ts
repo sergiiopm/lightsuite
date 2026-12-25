@@ -500,7 +500,8 @@ export function parseLocaleNumber(text: string, locale: Locale): NumberParse | n
   const decimals = Math.min(frac.length, 30);
   let numFmt: string | undefined;
   if (percent) {
-    numFmt = `${grouped ? "#,##0" : "0"}${decimals > 0 ? "." + "0".repeat(decimals) : ""}%`;
+    // Two decimals or none, and no thousands, as Excel does.
+    numFmt = decimals > 0 ? "0.00%" : "0%";
   } else if (currency) {
     numFmt = currencyFormat(currency, decimals > 0);
   } else if (exp !== undefined) {

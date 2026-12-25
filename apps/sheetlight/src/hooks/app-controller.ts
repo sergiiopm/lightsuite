@@ -141,8 +141,6 @@ export class AppController {
   /** The data validation of the active cell, and whether its list is open. */
   readonly cellRule = createStore<{ readonly sheet: SheetId; readonly cell: CellAddress; readonly rule: CellRule | null } | null>(null);
   readonly ruleList = createStore(false);
-  /** Its list was asked for before anything was known of the cell. */
-  private listWanted = false;
   readonly painter = createStore<PainterState | null>(null);
   /** Sheet whose tab is in inline-rename mode (double click, "Cambiar nombre"). */
   readonly renamingSheet = createStore<SheetId | null>(null);
@@ -336,10 +334,9 @@ export class AppController {
       ]);
       if (token !== this.refreshToken || this.session !== session) return;
       this.activeCell.set(cell);
-      this.cellRule.set({ sheet, cell: selection.active, rule });
-      if (this.listWanted && rule?.kind === "list") this.ruleList.set(true);
-      this.listWanted = false;
       this.sheetInfo.set(info);
+      // The last one: with it, all of this is known of the active cell.
+      this.cellRule.set({ sheet, cell: selection.active, rule });
       this.registry.changed();
     } catch {
       // Document closed or sheet deleted meanwhile: the next refresh fixes it.
@@ -350,16 +347,20 @@ export class AppController {
   private leaveRule({ sheet, active }: SelectionState): void {
     const found = this.cellRule.get();
     if (found && found.sheet === sheet && found.cell.row === active.row && found.cell.col === active.col) return;
-    this.listWanted = false;
     this.ruleList.set(false);
     this.cellRule.set(null);
   }
 
-  /** Opens the list of the active cell, with its arrow or without it. */
-  openRuleList(): void {
-    const found = this.cellRule.get();
-    if (!found) this.listWanted = true;
-    else if (found.rule?.kind === "list") this.ruleList.set(true);
+  /** Does something when the active cell and its sheet are known, unless another one is active by then. */
+  whenCellKnown(act: () => void): void {
+    if (this.cellRule.get()) return act();
+    const selection = this.selection?.active;
+    const stop = this.cellRule.subscribe(() => {
+      if (!this.cellRule.get()) return;
+      stop();
+      const now = this.selection?.active;
+      if (now && now.row === selection?.row && now.col === selection.col) act();
+    });
   }
 
   // ----- mutations & navigation -------------------------------------------------

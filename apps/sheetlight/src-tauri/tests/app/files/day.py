@@ -34,7 +34,7 @@ TYPED = {
         ["A4", '=SUMAR.SI(Pedidos[Cliente],"Norte",Pedidos[Importe])'], ["A5", '=CONTAR.SI(Pedidos[Cliente],"Norte")'], ["A6", "=PROMEDIO(Pedidos[Unidades])"],
         ["A7", "=1/3"], ["A8", '=SI.ERROR(BUSCARV("Nadie",Pedidos[[Cliente]:[Importe]],4,FALSO),"no está")'], ["A9", "=SUMA(1.5,2)"],
         ["A10", "1,234.56"], ["A11", "12.5%"], ["A12", "3/4/2026"], ["A13", "verdadero"], ["A14", "=FILAS(Pedidos)"], ["A15", "=SI(A13,A12+1,0)"], ["A16", '=BUSCARV("x",B1:C2,2,FALSO)'],
-        ["C1", "1/31/2026"], ["C2", "2/28/2026"], ["D1", "1"], ["D2", "3"], ["E1", "=D1*2.5"], ["F1", "lunes"],
+        ["C1", "1/31/2026"], ["C2", "2/28/2026"], ["D1", "1"], ["D2", "3"], ["E1", "=D1*2.5"], ["F1", "Paso 1"],
     ],
     "Stock": [["F1", "=SUBTOTALES(9,C2:C11)"], ["G1", "=SUBTOTALES(109,C2:C11)"], ["H1", "=SUMA(C2:C11)"]],
 }

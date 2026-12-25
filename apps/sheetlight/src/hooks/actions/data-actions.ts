@@ -202,8 +202,8 @@ export async function sortFilterColumn(c: AppController, row: number, col: numbe
 /** Excel shows row heights in points and column widths in characters (Calibri 11). */
 export const pxToPoints = (px: number) => Math.round(px * 0.75 * 100) / 100;
 export const pointsToPx = (points: number) => Math.round(points / 0.75);
-export const pxToChars = (px: number) => Math.max(0, Math.round(((px - 5) / 7) * 100) / 100);
-export const charsToPx = (chars: number) => Math.round(chars * 7 + 5);
+export const pxToChars = (px: number) => Math.max(0, Math.round((px < 12 ? px / 12 : (px - 5) / 7) * 100) / 100);
+export const charsToPx = (chars: number) => Math.round(chars < 1 ? chars * 12 : chars * 7 + 5);
 
 function axisLimit(info: SheetInfo | null, axis: "row" | "col"): number {
   const used = info?.usedRange;

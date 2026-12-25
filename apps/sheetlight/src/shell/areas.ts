@@ -30,7 +30,8 @@ function openListOfCell(controller: AppController): void {
   const anchor = cell && controller.session?.grid?.getCellRect(cell);
   if (!anchor) return;
   if (!filter || !hasButton(filter, cell.col)) {
-    controller.openRuleList();
+    // With the arrow hidden too, as in Excel.
+    if (controller.cellRule.get()?.rule?.kind === "list") controller.ruleList.set(true);
     return;
   }
   openFilterMenu(controller, cell.row, cell.col, { x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height });
@@ -63,7 +64,7 @@ export function areaKey(controller: AppController, event: KeyboardEvent): boolea
   if (event.defaultPrevented || controller.modalOpen) return false;
   // As in Excel, on the header of a column with a filter. Elsewhere the browser would scroll the sheet.
   if (event.key === "ArrowDown" && event.altKey && !event.ctrlKey && (event.target as Element | null)?.closest?.("[data-grid-host]") && !controller.session?.editor?.isEditing()) {
-    openListOfCell(controller);
+    controller.whenCellKnown(() => openListOfCell(controller));
     return true;
   }
   if (event.key === "F6" && !event.ctrlKey && !event.altKey) {

@@ -121,7 +121,7 @@
    ],
    [
     "F1",
-    "lunes"
+    "Paso 1"
    ]
   ],
   "Stock": [
@@ -645,9 +645,9 @@
      "2.5"
     ],
     "F1": [
-     "lunes",
-     "lunes",
-     "lunes"
+     "Paso 1",
+     "Paso 1",
+     "Paso 1"
     ],
     "H1": [
      "1",
@@ -680,9 +680,9 @@
      "7.5"
     ],
     "F2": [
-     "lunes",
-     "lunes",
-     "lunes"
+     "Paso 2",
+     "Paso 2",
+     "Paso 2"
     ],
     "H2": [
      "3",
@@ -715,9 +715,9 @@
      "12.5"
     ],
     "F3": [
-     "lunes",
-     "lunes",
-     "lunes"
+     "Paso 3",
+     "Paso 3",
+     "Paso 3"
     ],
     "H3": [
      "5",
@@ -750,9 +750,9 @@
      "17.5"
     ],
     "F4": [
-     "lunes",
-     "lunes",
-     "lunes"
+     "Paso 4",
+     "Paso 4",
+     "Paso 4"
     ],
     "H4": [
      "7",
@@ -785,9 +785,9 @@
      "22.5"
     ],
     "F5": [
-     "lunes",
-     "lunes",
-     "lunes"
+     "Paso 5",
+     "Paso 5",
+     "Paso 5"
     ],
     "H5": [
      "9",
@@ -820,9 +820,9 @@
      "27.5"
     ],
     "F6": [
-     "lunes",
-     "lunes",
-     "lunes"
+     "Paso 6",
+     "Paso 6",
+     "Paso 6"
     ],
     "H6": [
      "11",

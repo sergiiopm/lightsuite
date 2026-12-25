@@ -207,6 +207,8 @@ export async function run(exe, tests, only) {
       console.log(`ok    ${title} (${Date.now() - begin} ms)`);
     } catch (error) {
       failed++;
+      const pictures = process.env.SHEETLIGHT_SHOTS;
+      for (const [i, app] of running.entries()) if (pictures) await app.page.screenshot({ path: path.join(pictures, `failed-${title.replace(/\W+/g, "-").slice(0, 40)}-${i}.png`), timeout: 3000 }).catch(() => {});
       console.log(`FAIL  ${title}\n${error.stack}`);
     }
     clearTimeout(timer);
