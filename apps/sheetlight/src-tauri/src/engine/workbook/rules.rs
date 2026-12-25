@@ -1,4 +1,4 @@
-//! The data validations of the file.
+//! The data validations of the file, and the conditional formats that draw something (`marks.rs`).
 //!
 //! They are read from the original XML after doing to it what saving would do (`structure::apply`):
 //! what is said of a cell is what the saved file will say of it.
@@ -28,6 +28,7 @@ struct Now {
 #[derive(Debug, Default)]
 pub(super) struct SheetRules {
     pub validations: Vec<Validation>,
+    pub marks: super::marks::MarkRules,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -83,7 +84,7 @@ impl Rules {
 
 fn read(text: &str) -> SheetRules {
     let elems = xml::elements(text);
-    let mut out = SheetRules::default();
+    let mut out = SheetRules { marks: super::marks::MarkRules::read(text, &elems), ..SheetRules::default() };
     for e in elems.iter().filter(|e| e.local() == "dataValidation") {
         let word = |name: &str| e.attr(name).map(|v| escapes(&v)).filter(|v| !v.is_empty());
         let on = |name: &str| e.attr(name).is_some_and(|v| matches!(&*v, "1" | "true" | "on"));

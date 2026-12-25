@@ -139,6 +139,25 @@ impl Actor {
         self.try_cell(doc, sheet, CellAddress { row, col }).expect("getCell")
     }
 
+    /// How the grid gets a cell: its style and what is drawn in it.
+    pub fn drawn(&self, doc: DocumentId, sheet: SheetId, row: u32, col: u32) -> (CellStyle, Option<CellMark>) {
+        let request = BlockRequest { sheet, keys: vec![BlockKey { br: row / BLOCK_ROWS, bc: col / BLOCK_COLS }], known_versions: None, priority: 0 };
+        let bytes = self.call(move |s| s.fetch_blocks(doc, &request)).unwrap();
+        let number = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        // The header of the answer, the one of the block, the places of the texts, and the styles.
+        let (state, texts, marks) = (number(16 + 12), number(16 + 16) as usize, number(16 + 20) as usize);
+        if state != 0 {
+            return (CellStyle::default(), None);
+        }
+        let index = ((row % BLOCK_ROWS) * BLOCK_COLS + col % BLOCK_COLS) as usize;
+        let styles = 16 + 24 + (BLOCK_SIZE + 1) * 4;
+        let id = number(styles + index * 4);
+        let after_text = (styles + BLOCK_SIZE * 6 + texts).next_multiple_of(4);
+        let marks: Vec<(usize, CellMark)> = if marks == 0 { Vec::new() } else { serde_json::from_slice(&bytes[after_text..after_text + marks]).unwrap() };
+        let style = self.call(move |s| s.styles(doc, &[id])).unwrap().pop().map(|(_, style)| style).unwrap_or_default();
+        (style, marks.into_iter().find(|(at, _)| *at == index).map(|(_, mark)| mark))
+    }
+
     pub fn try_cell(&self, doc: DocumentId, sheet: SheetId, at: CellAddress) -> EngineResult<CellDetails> {
         self.call(move |s| s.cell(doc, sheet, at))
     }

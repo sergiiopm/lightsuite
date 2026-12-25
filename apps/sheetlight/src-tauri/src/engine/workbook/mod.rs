@@ -26,6 +26,7 @@ mod bulk;
 mod read;
 mod auto_format;
 mod rules;
+mod marks;
 mod validate;
 mod save;
 mod sheets;
@@ -185,6 +186,8 @@ pub struct WorkbookBackend {
     many: usize,
     /// The data validations and conditional formats of the file.
     rules: rules::Rules,
+    /// What they draw in each sheet, until something changes.
+    marks: HashMap<SheetId, Arc<marks::SheetMarks>>,
 }
 
 static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -284,6 +287,7 @@ impl WorkbookBackend {
             without_formula: 0,
             many: bulk::MANY,
             rules: rules::Rules::default(),
+            marks: HashMap::new(),
         }
     }
 
@@ -519,6 +523,10 @@ impl DocumentBackend for WorkbookBackend {
         self.sheet_info_impl(sheet)
     }
 
+    fn prepare_blocks(&mut self, sheet: SheetId) -> EngineResult<()> {
+        self.prepare_marks(sheet)
+    }
+
     fn write_block(&self, sheet: SheetId, key: BlockKey, cells: &mut BlockCells) -> EngineResult<()> {
         self.write_block_impl(sheet, key, cells)
     }
@@ -575,14 +583,17 @@ impl DocumentBackend for WorkbookBackend {
     }
 
     fn apply(&mut self, ops: &[EngineOp]) -> EngineResult<ApplyOutcome> {
+        self.marks.clear();
         self.apply_batch(ops)
     }
 
     fn undo(&mut self) -> EngineResult<ApplyOutcome> {
+        self.marks.clear();
         self.undo_impl()
     }
 
     fn redo(&mut self) -> EngineResult<ApplyOutcome> {
+        self.marks.clear();
         self.redo_impl()
     }
 

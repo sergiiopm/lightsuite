@@ -834,6 +834,119 @@ def validations(app, wb, tmp):
         ws.Range(ws.Cells(row, 4), ws.Cells(row, 3 + len(RULE_INPUTS))).Value = [tuple(accepted)]
 
 
+# Values, limits (type and value) and options of the data bars of `35-bars-icons`. The types: 0 number,
+# 1 lowest, 2 highest, 3 percent, 4 formula, 5 percentile, 6 and 7 automatic.
+BAR_VALUES = {
+    "positive": [0, 1, 2.5, 5, 10], "mixed": [-5, -1, 0, 4, 10], "negative": [-10, -5, -2, -1, -0.5], "high": [100, 101, 103, 106, 110],
+    "same": [4, 4, 4, 4, 4], "below": [-4, -4, -4, -4, -4], "zeros": [0, 0, 0, 0, 0], "odd": [1, None, "x", True, 9], "error": [1, "=NA()", 9, 5, 3],
+}
+AUTO, WHOLE = ((6, None), (7, None)), ((1, None), (2, None))
+BARS = [
+    ("positive", *AUTO, {}),  # its full bar tells where the cell is in the page
+    *[(values, *AUTO, {}) for values in ("mixed", "negative", "high", "same", "below", "zeros", "odd", "error")],
+    *[(values, *WHOLE, {}) for values in ("positive", "mixed", "negative", "high", "same", "below", "zeros")],
+    *[(values, *limits, {"axis": axis}) for axis in (1, 2) for values, limits in (("mixed", AUTO), ("positive", AUTO), ("negative", AUTO), ("mixed", WHOLE), ("high", WHOLE), ("same", WHOLE), ("below", WHOLE))],
+    ("positive", (0, 2), (0, 8), {}), ("mixed", (0, -2), (0, 8), {}), ("mixed", (0, 2), (0, 8), {}), ("positive", (3, 20), (3, 80), {}), ("positive", (5, 20), (5, 80), {}),
+    ("positive", (4, "=1+1"), (4, "=5"), {}), ("positive", (4, "=$B$5"), (4, "=$B$6-1"), {}), ("high", (3, 10), (3, 90), {}), ("positive", (0, 8), (0, 2), {}),
+    ("negative", (0, -8), (0, -1), {}), ("mixed", (0, -20), (0, 5), {}), ("positive", (6, None), (0, 5), {}), ("high", (1, None), (7, None), {}),
+    *[(values, *AUTO, {"leftwards": True}) for values in ("positive", "mixed", "negative")],
+    ("mixed", *AUTO, {"leftwards": True, "axis": 1}),
+    ("positive", *AUTO, {"lengths": (10, 90)}), ("mixed", *AUTO, {"lengths": (10, 90)}), ("negative", *AUTO, {"lengths": (10, 90)}), ("high", *WHOLE, {"lengths": (20, 60)}),
+    ("same", *WHOLE, {"lengths": (10, 90)}), ("mixed", *WHOLE, {"lengths": (0, 50), "axis": 1}),
+]
+# Values, set, the limits after the first (type, value and whether it is not reached by the same value), and
+# options: turned round, or the icon of each step (its number, and its set and place) or nothing.
+ICON_VALUES = {"some": [0, 1, 2.5, 5, 10], "edges": [3.3, 6.7, 6.6, 10, 0], "same": [4, 4, 4], "odd": [1, None, "x", True, 9, 5], "error": [1, "=NA()", 9, 5], "negative": [-9, -6, -3, 0, -1]}
+ICONS = [
+    *[("some", which, None, {}) for which in range(1, 21)], *[(values, 1, None, {}) for values in ("edges", "same", "odd", "error", "negative")],
+    ("negative", 14, None, {}), ("some", 1, None, {"turned": True}), ("some", 14, None, {"turned": True}), ("some", 18, None, {"turned": True}),
+    ("some", 1, [(0, 2.5, False), (0, 5, False)], {}), ("some", 1, [(0, 2.5, True), (0, 5, True)], {}), ("some", 1, [(3, 20, False), (3, 80, False)], {}),
+    ("some", 1, [(5, 50, True), (5, 100, True)], {}), ("some", 1, [(5, 20, False), (5, 80, False)], {}), ("some", 1, [(4, "=1+1", False), (4, "=$B$5", False)], {}),
+    ("some", 1, [(0, 8, False), (0, 2, False)], {}), ("some", 1, [(0, 2, False), (3, 60, True)], {}),
+    ("some", 1, None, {"icons": [(1, 1, 3), None, (5, 2, 2)]}), ("some", 18, None, {"icons": [None, (7, 3, 3), (9, 3, 1)]}),
+]
+
+
+@recipe("35-bars-icons", "data bars and icon sets with every kind of limit; `marks` writes down where Excel draws them")
+def bars_icons(app, wb, tmp):
+    ws = wb.Worksheets(1)
+    ws.Name = "Barras"
+    for i, (values, low, high, options) in enumerate(BARS):
+        top = 2 + 6 * i
+        for k, value in enumerate(BAR_VALUES[values]):
+            ws.Cells(top + k, 2).Value = value
+        bar = ws.Range(ws.Cells(top, 2), ws.Cells(top + 4, 2)).FormatConditions.AddDatabar()
+        bar.BarFillType = 0
+        bar.BarColor.Color, bar.AxisColor.Color = 0x0000FF, 0xFF0000
+        bar.NegativeBarFormat.ColorType = 0
+        bar.NegativeBarFormat.Color.Color = 0x00FF00
+        bar.AxisPosition = options.get("axis", 0)
+        for point, (kind, value) in ((bar.MinPoint, low), (bar.MaxPoint, high)):
+            point.Modify(kind) if value is None else point.Modify(kind, value)
+        if options.get("leftwards"):
+            bar.Direction = -5004
+        if "lengths" in options:
+            bar.PercentMin, bar.PercentMax = options["lengths"]
+    ws.Columns(1).ColumnWidth = 2
+    ws.Columns(2).ColumnWidth = 40
+
+    ws = wb.Worksheets.Add(NONE, ws)
+    ws.Name = "Iconos"
+    row = 1
+    for values, which, limits, options in ICONS:
+        numbers = ICON_VALUES[values]
+        ws.Cells(row, 2).Value = "h"
+        for k, value in enumerate(numbers, 1):
+            ws.Cells(row + k, 2).Value = value
+        rule = ws.Range(ws.Cells(row + 1, 2), ws.Cells(row + len(numbers), 2)).FormatConditions.AddIconSetCondition()
+        rule.IconSet = wb.IconSets(which)
+        rule.ReverseOrder = options.get("turned", False)
+        for step, (kind, value, over) in enumerate(limits or [], 2):
+            limit = rule.IconCriteria(step)
+            limit.Type, limit.Value, limit.Operator = kind, value, 5 if over else 7
+        for step, icon in enumerate(options.get("icons", []), 1):
+            rule.IconCriteria(step).Icon = icon[0] if icon else -1
+        row += len(numbers) + 2
+
+    # Several rules in the same cells.
+    ws = wb.Worksheets.Add(NONE, ws)
+    ws.Name = "Juntas"
+    for col in range(1, 8):
+        for k in range(5):
+            ws.Cells(2 + k, col).Value = 10 + k
+    column = lambda col: ws.Range(ws.Cells(2, col), ws.Cells(6, col))
+
+    def above_12(col, stop, fill=None):
+        ws.Activate()
+        ws.Cells(2, col).Select()
+        rule = column(col).FormatConditions.Add(2, 0, f"={'ABCDEFG'[col - 1]}2>12")
+        rule.StopIfTrue = stop
+        if fill:
+            rule.Interior.Color = fill
+        rule.SetLastPriority()
+
+    def bar_of(col, color):
+        bar = column(col).FormatConditions.AddDatabar()
+        bar.BarFillType, bar.BarColor.Color = 0, color
+        bar.SetLastPriority()
+
+    above_12(1, True)
+    column(1).FormatConditions.AddIconSetCondition().SetLastPriority()
+    above_12(2, True)
+    bar_of(2, 0x0000FF)
+    above_12(3, False, 0xFF0000)
+    bar_of(3, 0x0000FF)
+    bar_of(4, 0x0000FF)
+    bar_of(4, 0x00FF00)
+    bar_of(5, 0x0000FF)
+    column(5).FormatConditions(1).ShowValue = False
+    icons = column(6).FormatConditions.AddIconSetCondition()
+    icons.ShowIconOnly = True
+    icons.SetLastPriority()
+    # The look that Excel gives by itself, and one with everything changed.
+    column(7).FormatConditions.AddDatabar()
+
+
 @recipe("30-functions", "one formula for almost every function", generated=True)
 def functions(app, wb, tmp):
     formulas.data(wb.Worksheets(1))

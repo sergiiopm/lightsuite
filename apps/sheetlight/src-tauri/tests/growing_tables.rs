@@ -201,3 +201,51 @@ fn when_it_does_not_grow() {
     actor.set(doc, sheet, 4, 6, "x");
     assert_eq!(range().c1, before.c1 + 1);
 }
+
+#[test]
+fn cutting_cells_leaves_the_format_of_the_formulas_that_use_them() {
+    let book = Book::table();
+    let format = || book.get("E4").format.num_fmt;
+    assert_eq!(format(), "General");
+    let actor = &book.actor;
+    let (doc, sheet) = (book.doc, book.sheet);
+    let clip_id = actor.call(move |state| state.copy(doc, sheet, CellRange { r0: 3, c0: 1, r1: 5, c1: 2 })).unwrap().clip_id;
+    let target = CellRange { r0: 59, c0: 7, r1: 59, c1: 7 };
+    actor.apply(book.doc, vec![EngineOp::Paste { sheet: book.sheet, target, source: PasteSource::Internal { clip_id, cut: true }, mode: PasteMode::All }]).unwrap();
+    assert_eq!(format(), "General");
+    actor.undo(book.doc);
+    assert_eq!(format(), "General");
+    actor.redo(book.doc);
+    assert_eq!(format(), "General");
+}
+
+#[test]
+fn rows_inserted_after_a_rule_have_it_too() {
+    let actor = Actor::start();
+    let info = actor.open(&corpus("34-validations.xlsx")).unwrap();
+    let book = Book { doc: info.doc, sheet: info.sheets[0].id, actor };
+    let rule = |row: u32| {
+        let (doc, sheet) = (book.doc, book.sheet);
+        book.actor.call(move |state| state.cell_rule(doc, sheet, CellAddress { row, col: 1 })).unwrap().map(|r| r.kind)
+    };
+    let after = rule(2);
+    book.actor.apply(book.doc, vec![EngineOp::InsertRows { sheet: book.sheet, index: 2, count: 2 }]).unwrap();
+    assert_eq!((rule(1), rule(2), rule(3), rule(4)), (Some(RuleKind::Whole), Some(RuleKind::Whole), Some(RuleKind::Whole), after));
+    let saved = part(&book.save("rows-after-a-rule.xlsx"), "xl/worksheets/sheet1.xml");
+    assert!(saved.contains(r#"sqref="B2:B4""#), "{saved}");
+}
+
+#[test]
+fn columns_inserted_after_a_conditional_format_have_it_too() {
+    let book = Book::table();
+    let bold = |cell: &str| {
+        let (row, col) = at(cell);
+        book.actor.drawn(book.doc, book.sheet, row, col).0.bold == Some(true)
+    };
+    book.set("F4", "5");
+    assert!(!bold("F4"));
+    book.actor.undo(book.doc);
+    book.actor.apply(book.doc, vec![EngineOp::InsertCols { sheet: book.sheet, index: 4, count: 1 }]).unwrap();
+    book.set("E4", "5");
+    assert!(bold("E4"));
+}

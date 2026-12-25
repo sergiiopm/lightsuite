@@ -22,7 +22,7 @@ use crate::xlsx_package::patch::refs::{translate, Corner};
 const MAX_ENTRIES: usize = 32_767;
 
 #[derive(Debug, Clone, PartialEq)]
-enum Value {
+pub(super) enum Value {
     Empty,
     Number(f64),
     Text(String),
@@ -244,7 +244,7 @@ impl WorkbookBackend {
     }
 
     /// The value that an input gives to a cell.
-    fn typed_value(&mut self, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Value> {
+    pub(super) fn typed_value(&mut self, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Value> {
         let at = self.place(sheet, cell.row, cell.col)?;
         let texts = self.model().get_style_for_cell(at.sheet, at.row, at.column).is_ok_and(|s| s.num_fmt == "@");
         Ok(match parse_canonical(input) {

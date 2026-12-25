@@ -97,6 +97,11 @@ pub trait DocumentBackend: Send {
 
     // ----- grid data ---------------------------------------------------------
     fn sheet_info(&self, sheet: SheetId) -> EngineResult<SheetInfo>;
+    /// What has to be worked out before the blocks of a sheet are written.
+    fn prepare_blocks(&mut self, sheet: SheetId) -> EngineResult<()> {
+        let _ = sheet;
+        Ok(())
+    }
     /// Fills `cells` (already cleared) with the display data of one block.
     fn write_block(&self, sheet: SheetId, key: BlockKey, cells: &mut BlockCells) -> EngineResult<()>;
     fn styles(&self, ids: &[StyleId]) -> Vec<(StyleId, CellStyle)>;

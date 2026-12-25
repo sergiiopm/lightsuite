@@ -1,11 +1,12 @@
 //! Carries row, column and sheet changes to the XML of a part: every place of SpreadsheetML,
 //! DrawingML and VML that names cells is in the tables below.
 
-use crate::engine::types::Axis;
+use crate::engine::types::{Axis, CellRange};
+use crate::xlsx_package::a1;
 use crate::xlsx_package::xml::{self, Elem};
 
 use super::grid;
-use super::refs::{self, shift_cell, shift_sqref, Fates, Shift};
+use super::refs::{self, shift_cell, shift_rule_cells, shift_sqref, Fates, Shift};
 
 /// `(element, attribute)` holding cell ranges of the sheet the part belongs to.
 const RANGE_ATTRS: [(&str, &str); 17] = [
@@ -140,6 +141,16 @@ fn bare_errors(formula: &str) -> String {
     out
 }
 
+/// The cells of a validation that no other one before it has.
+fn only_once(cells: &str, seen: &mut Vec<CellRange>) -> Option<String> {
+    let all: Vec<CellRange> = cells.split_ascii_whitespace().filter_map(a1::parse_range).collect();
+    let mine = seen.iter().fold(all.clone(), |list, other| list.into_iter().flat_map(|r| refs::left_over(r, *other)).collect());
+    let same = mine == all;
+    seen.extend(&mine);
+    let text = if same { cells.to_string() } else { mine.into_iter().map(a1::format_range).collect::<Vec<_>>().join(" ") };
+    (!text.is_empty()).then_some(text)
+}
+
 /// Position of each element's parent in `elems`.
 fn parents(elems: &[Elem<'_>]) -> Vec<Option<usize>> {
     let mut open: Vec<usize> = Vec::new();
@@ -187,6 +198,9 @@ impl Rewriter<'_> {
         let mut edits = Edits::default();
         let lines = self.lines();
         let mut gone = vec![false; elems.len()];
+        // Cells of the validations already seen: a cell has only one, and the first one keeps it.
+        let mut validated: Vec<CellRange> = Vec::new();
+        let deleted = self.own.iter().any(|s| s.part.is_some() && !s.insert);
         for (i, e) in elems.iter().enumerate() {
             if parents[i].is_some_and(|p| gone[p]) {
                 gone[i] = true;
@@ -197,7 +211,15 @@ impl Rewriter<'_> {
             if !self.own.is_empty() {
                 if let Some((_, name)) = RANGE_ATTRS.iter().find(|(element, name)| *element == local && e.attr(name).is_some()) {
                     let value = e.attr(name).unwrap_or_default();
-                    let moved = if *name == "sqref" { shift_sqref(&value, self.own) } else { shift_sqref(&value, &lines) };
+                    let moved = match *name {
+                        "sqref" if matches!(local, "conditionalFormatting" | "dataValidation") => shift_rule_cells(&value, self.own),
+                        "sqref" => shift_sqref(&value, self.own),
+                        _ => shift_sqref(&value, &lines),
+                    };
+                    let moved = match moved {
+                        Some(cells) if local == "dataValidation" && deleted => only_once(&cells, &mut validated),
+                        other => other,
+                    };
                     match moved {
                         Some(moved) if local == "mergeCell" && !moved.contains(':') => gone[i] = true,
                         Some(moved) if moved != *value => tag = xml::set_attr(&tag, name, &moved),
@@ -207,7 +229,8 @@ impl Rewriter<'_> {
                     }
                 }
                 if local == "sqref" {
-                    match shift_sqref(e.inner(text), self.own) {
+                    let of_rule = parents[i].is_some_and(|p| matches!(elems[p].local(), "conditionalFormatting" | "dataValidation"));
+                    match if of_rule { shift_rule_cells(e.inner(text), self.own) } else { shift_sqref(e.inner(text), self.own) } {
                         Some(moved) => edits.push(e.open_end, e.close_start, moved),
                         // The rule, validation or sparkline it belongs to.
                         None => gone[parents[i].unwrap_or(i)] = true,
@@ -602,6 +625,14 @@ mod tests {
     const NO_ROW_3: Shift = Shift { axis: Axis::Row, insert: false, index: 2, count: 1, table: None, part: None, time: 0 };
     const COL_B: Shift = Shift { axis: Axis::Col, insert: true, index: 1, count: 1, table: None, part: None, time: 0 };
     const NO_COL_B: Shift = Shift { axis: Axis::Col, insert: false, index: 1, count: 1, table: None, part: None, time: 0 };
+
+    #[test]
+    fn a_cell_has_one_validation() {
+        // Excel, deleting B4:C5 with the cells on the right moving: those of B stay.
+        let left = Shift { part: Some(refs::Part::Band(3, 4)), ..Shift::new(Axis::Col, false, 1, 2) };
+        let text = r#"<dataValidations><dataValidation type="whole" sqref="B2:B6"/><dataValidation type="date" sqref="D2:D6"/></dataValidations>"#;
+        assert_eq!(run(text, &[left]), r#"<dataValidations><dataValidation type="whole" sqref="B2:B6"/><dataValidation type="date" sqref="D2:D3 D6"/></dataValidations>"#);
+    }
 
     #[test]
     fn a_formula_inside_another_element() {

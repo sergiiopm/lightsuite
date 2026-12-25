@@ -9,6 +9,7 @@ What it found is in [`FINDINGS.md`](../../apps/sheetlight/docs/qa/FINDINGS.md).
 .\tools\excel-qa\qa.ps1 edit --only sort 06  # one kind of edit, one workbook
 .\tools\excel-qa\qa.ps1 values               # the results of the formulas
 .\tools\excel-qa\qa.ps1 display              # write down what Excel shows with each number format
+.\tools\excel-qa\qa.ps1 marks                # write down where Excel draws data bars and icons
 .\tools\excel-qa\qa.ps1 corpus               # make the workbooks again with Excel
 .\tools\excel-qa\qa.ps1 selftest             # damaged files must be noticed
 .\tools\excel-qa\qa.ps1 cleanup              # close the Excel processes that a broken run left
@@ -33,6 +34,9 @@ Python 3.12, Rust and Excel. The first run creates `.venv`. Sheetlight is run wi
   text, errors, whole columns, wildcards, dates and arrays.
 - **display**: writes `apps/sheetlight/tests/corpus/number-formats.json`, about 1,900 cells, which
   the Rust tests compare with the formatter of Sheetlight.
+- **marks**: writes `apps/sheetlight/tests/corpus/marks.json`, where Excel draws the 265 bars of
+  `35-bars-icons` (measured in a PDF, with and without the extensions of Excel 2010) and which icon
+  each of 193 cells has, which the Rust tests compare with Sheetlight.
 
 - **names**: asks Excel for the name of every function, error, logical value and part of a table in Spanish, by writing
   it in `Formula` and reading `FormulaLocal`, and writes `apps/sheetlight/src/editor/excel-names.json` and

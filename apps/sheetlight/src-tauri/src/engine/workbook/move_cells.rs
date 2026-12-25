@@ -18,7 +18,7 @@ use super::ops::invalid;
 use super::shift::{any_reference, Held, Kept, Repair};
 use super::{ic_col, ic_row, tables::Named, WorkbookBackend};
 use crate::engine::types::*;
-use crate::xlsx_package::patch::refs::{self, shift_cell, shift_cells, shift_sqref, Fate, Fates, Part, Shift};
+use crate::xlsx_package::patch::refs::{self, shift_cell, shift_cells, shift_rule_cells, Fate, Fates, Part, Shift};
 use crate::xlsx_package::package::{resolve_target, Package};
 use crate::xlsx_package::patch::rewrite::Rewriter;
 use crate::xlsx_package::{a1, xml};
@@ -51,6 +51,8 @@ pub(super) struct Plan {
     /// Formats that the cells take to the other sheet.
     taken: Vec<(String, CfRuleInput)>,
     named: HashMap<SheetId, Arc<Named>>,
+    /// Where the formulas without a format of number will be, in 1-based rows and columns.
+    plain: Vec<(SheetId, i32, i32)>,
 }
 
 fn overlap(a: &CellRange, b: &CellRange) -> bool {
@@ -147,6 +149,7 @@ impl WorkbookBackend {
         };
 
         let mut repair = Repair { sheet: going.sheet, only_cells: true, ..Repair::default() };
+        let mut plain = Vec::new();
         for (index, ws) in model.workbook.worksheets.iter().enumerate() {
             let Some(parsed) = model.parsed_formulas.get(index).filter(|p| !p.is_empty()) else { continue };
             let id = ws.sheet_id;
@@ -156,6 +159,9 @@ impl WorkbookBackend {
                 let (r, c) = ((row - 1) as u32, (col - 1) as u32);
                 let Some((sheet, new_row, new_col)) = going.place(id, r, c) else { continue };
                 let stays = (sheet, new_row, new_col) == (id, r, c);
+                if self.xf_info(cell.get_style()).num_fmt.eq_ignore_ascii_case("general") {
+                    plain.push((sheet, ic_row(new_row), ic_col(new_col)));
+                }
                 if stays && !parsed.get(f as usize).is_some_and(|(node, _)| any_reference(node, row, col, &touched)) {
                     continue;
                 }
@@ -194,7 +200,7 @@ impl WorkbookBackend {
             let log = going.log(ws.sheet_id);
             let rewriter = Rewriter { own: &log, fates: &fates, tables: &[] };
             for (index, format) in ws.conditional_formatting.iter().enumerate() {
-                let range = shift_sqref(&format.range, &log);
+                let range = shift_rule_cells(&format.range, &log);
                 let rule = |f: &dyn Fn(&str) -> Option<String>| with_formulas(&format.cf_rule, f);
                 let now = range.map(|range| (range, rule(&|f| rewriter.format_formula(f, &format.range))));
                 formats.push(Format { sheet: ws.sheet_id, index, now });
@@ -237,7 +243,7 @@ impl WorkbookBackend {
         }
         let named = named.into_iter().map(|(id, n)| (id, Arc::new(n))).collect();
         let used = super::queries::used_bounds(self.worksheet(going.sheet)?).map(|u| CellRange { r0: 0, c0: 0, r1: (u.r1 - 1) as u32, c1: (u.c1 - 1) as u32 });
-        Ok(Plan { going, used, fates, repair, names, formats, taken, named })
+        Ok(Plan { going, used, fates, repair, names, formats, taken, named, plain })
     }
 
     /// The formula of a cell that goes to another sheet.
@@ -286,6 +292,21 @@ impl WorkbookBackend {
         Ok(())
     }
 
+    /// Where the conditional formats of a sheet must be after inserting whole rows or columns.
+    pub(super) fn spread_formats(&self, sheet: SheetId, shift: Shift) -> EngineResult<Vec<(usize, String)>> {
+        let formats = self.worksheet(sheet)?.conditional_formatting.iter().enumerate();
+        Ok(formats.filter_map(|(index, f)| shift_rule_cells(&f.range, &[shift]).map(|range| (index, range))).collect())
+    }
+
+    pub(super) fn set_format_cells(&mut self, b: &mut Batch, sheet: SheetId, cells: Vec<(usize, String)>) -> EngineResult<()> {
+        let formats = cells.into_iter().filter_map(|(index, range)| {
+            let rule = self.worksheet(sheet).ok()?.conditional_formatting.get(index)?.cf_rule.clone();
+            Some(Format { sheet, index, now: Some((range, rule)) })
+        });
+        let formats = formats.collect();
+        self.write_formats(b, formats)
+    }
+
     fn write_formats(&mut self, b: &mut Batch, formats: Vec<Format>) -> EngineResult<()> {
         for Format { sheet, index, now } in formats.into_iter().rev() {
             let at = self.sheet_index(sheet)?;
@@ -314,7 +335,7 @@ impl WorkbookBackend {
             let rewriter = Rewriter { own: &log, fates, tables: &[] };
             for (index, format) in ws.conditional_formatting.iter().enumerate() {
                 let rule = with_formulas(&format.cf_rule, &|f| rewriter.format_formula(f, &format.range));
-                formats.push(Format { sheet: ws.sheet_id, index, now: shift_sqref(&format.range, &log).map(|range| (range, rule)) });
+                formats.push(Format { sheet: ws.sheet_id, index, now: shift_rule_cells(&format.range, &log).map(|range| (range, rule)) });
             }
         }
         self.write_formats(b, formats)?;
@@ -332,9 +353,18 @@ impl WorkbookBackend {
 
     /// Puts everything as it was planned, once the engine has moved the cells.
     pub(super) fn finish_move(&mut self, b: &mut Batch, plan: Plan) -> EngineResult<()> {
-        let Plan { going, used, fates, repair, names, formats, taken, named } = plan;
+        let Plan { going, used, fates, repair, names, formats, taken, named, plain } = plan;
         self.repair(&repair, false)?;
         b.repairs.push(repair);
+        // The engine gives a format to some of the formulas that it writes again.
+        for (sheet, row, col) in plain {
+            let index = self.sheet_index(sheet)?;
+            let xf = self.model().get_cell_style_index(index, row, col).map_err(super::ic_error)?;
+            if !self.xf_info(xf).num_fmt.eq_ignore_ascii_case("general") {
+                let one = CellRange { r0: (row - 1) as u32, c0: (col - 1) as u32, r1: (row - 1) as u32, c1: (col - 1) as u32 };
+                self.ic(b, |um| um.update_range_style(&super::area(index, &one), "num_fmt", "general"))?;
+            }
+        }
 
         for (name, scope, formula) in names {
             let same = |n: &ironcalc_base::types::DefinedName| n.name == name && n.sheet_id == scope && n.formula != formula;

@@ -739,6 +739,7 @@ impl WorkbookBackend {
         let (table_cells, tables, named) = self.plan_tables(sheet, shift)?;
         let moved = self.take_out(b, sheet, shift)?;
         let repair = self.plan_repair(sheet, shift)?;
+        let spread = if insert { self.spread_formats(sheet, shift)? } else { Vec::new() };
         match (axis, insert) {
             (Axis::Row, true) => self.ic(b, |um| um.insert_rows(sheet_index, at, n))?,
             (Axis::Row, false) => self.ic(b, |um| um.delete_rows(sheet_index, at, n))?,
@@ -747,6 +748,7 @@ impl WorkbookBackend {
         }
         self.repair(&repair, false)?;
         b.repairs.push(repair);
+        self.set_format_cells(b, sheet, spread)?;
         self.shift_names(b, sheet, shift)?;
         if insert {
             self.inherit_format(b, sheet, axis, index, count, first_row.as_ref())?;
