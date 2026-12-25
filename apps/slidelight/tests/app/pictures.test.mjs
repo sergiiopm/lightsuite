@@ -1,6 +1,6 @@
 /** Pictures, tables, looks and layouts in the real app. `--shots <folder>` also leaves pictures of the window. */
 import assert from "node:assert/strict";
-import { mkdir, stat } from "node:fs/promises";
+import { copyFile, mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { decks, hands, parts, place, readDeck, run, until } from "./harness.mjs";
 
@@ -135,6 +135,32 @@ export const failed = await run("pictures", {
     await t.showsPictures(3);
     await t.picturesAre("La plaza vacía a las tres|Plano|Imagen*");
     await t.shoot("tres");
+  },
+  async "on the slide it is moved and deleted, and the script knows"(t) {
+    const all = "La plaza vacía a las tres|Plano|Imagen";
+    const spot = await t.page.evaluate(() => {
+      const box = document.querySelector(".live .slide").shadowRoot.querySelector(".s image").getBoundingClientRect();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    });
+    const ready = () => t.page.waitForTimeout(400);
+    await t.page.mouse.click(...spot);
+    await t.page.waitForSelector('[data-command="picture.edit"]');
+    await t.page.mouse.move(...spot);
+    await t.page.mouse.down();
+    await t.page.mouse.move(spot[0] - 80, spot[1] + 40, { steps: 6 });
+    await t.page.mouse.up();
+    await ready();
+    assert.equal((await t.pictures()).replace("*", ""), all);
+    await t.press("Control+z");
+    await ready();
+    await t.page.mouse.click(...spot);
+    await ready();
+    await t.press("Delete");
+    await t.picturesAre("Plano|Imagen");
+    await t.showsPictures(2);
+    await t.press("Control+z");
+    await t.showsPictures(3);
+    assert.equal((await t.pictures()).replace("*", ""), all);
   },
   async "cut and pasted in another slide it is the same one"(t) {
     await t.page.click(".pic >> nth=0");
@@ -281,5 +307,7 @@ export const failed = await run("pictures", {
     assert.deepEqual(now.filter(([name]) => name.startsWith("ppt/media/") && !old.has(name)).map(([name]) => path.extname(name)).sort(), [".gif", ".png"]);
   },
 }, await start());
+// What the app saved, for PowerPoint to look at.
+if (shots) for (const name of ["plaza.pptx", "ajena.pptx"]) await copyFile(p.file(name), path.join(shots, name)).catch(() => {});
 await p.clean();
 process.exit(failed);
