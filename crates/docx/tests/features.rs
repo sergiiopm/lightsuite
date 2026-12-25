@@ -1696,3 +1696,27 @@ fn text_in_a_group_of_a_canvas_is_drawn_as_word_does() {
     assert!(light.contains("justify-content:safe flex-end"));
     assert!(!draw("DDDDDD", r#"anchor="b"><a:spAutoFit/>"#).contains("clip-path:inset(-999px"));
 }
+
+#[test]
+fn fields_in_a_drawing_say_what_they_are() {
+    let o = corpus_file("35");
+    let mark = |kind: &str| format!("<w:r><w:fldChar w:fldCharType=\"{kind}\"/></w:r>");
+    let code = |text: &str| format!("<w:r><w:instrText xml:space=\"preserve\">{text}</w:instrText></w:r>");
+    let run = |text: &str| format!("<w:r><w:rPr><w:b/></w:rPr><w:t>{text}</w:t></w:r>");
+    let (begin, then, end) = (mark("begin"), mark("separate"), mark("end"));
+    let text = [
+        // In several runs, with its instruction in two.
+        format!("{begin}{}{}{then}{}{}{end}", code(" PAGE  \\* "), code("roman "), run("x"), run("ii")),
+        format!("<w:fldSimple w:instr=\" DOCPROPERTY &quot;Client&quot; \">{}</w:fldSimple>", run("Someone")),
+        // Never brought up to date by Word.
+        format!("{begin}{}{end}", code("NUMPAGES")),
+        // One inside the instruction of another is not seen.
+        format!("{begin}{}{begin}{}{then}{}{end}{}{then}{}{end}", code("IF "), code("PAGE"), run("7"), code(" = 1 a b"), run("shown")),
+        format!("{begin}{}{then}{}{end}", code("REF a"), run("other")),
+    ];
+    let text: String = text.iter().map(|p| format!("<w:p>{p}</w:p>")).collect();
+    let html = o.0.objects().draw(&canvas_with_text("DDDDDD", "><a:noAutofit/>", &text), None, "a").unwrap().html;
+    let fields: Vec<(&str, &str)> = html.split(" data-field=\"").skip(1).map(|p| (p.split('"').next().unwrap(), p.split_once('>').unwrap().1.split('<').next().unwrap())).collect();
+    assert_eq!(fields, [("PAGE \\* roman", "xii"), ("DOCPROPERTY &quot;Client&quot;", "Someone"), ("NUMPAGES", "")]);
+    assert!(html.contains(">shown</span>") && html.contains(">other</span>") && !html.contains(">7</span>"));
+}

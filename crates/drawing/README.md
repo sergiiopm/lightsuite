@@ -31,6 +31,8 @@ laid out by the browser. The page needs `drawing::STYLE`, a positioned element a
 - `Lacks.fonts`: fonts with text that this PC does not have; a similar one is drawn.
 - `Lacks.objects`: kinds of the objects left as an empty box, one for each, such as `radar`, `stock` or `diagram`. The box is
   `<div class="x0" data-lacks="radar"></div>`, without words, because the page knows its language.
+- A field in the text of Word is `<span data-field="PAGE \* roman">ii</span>`: its instruction, and the value that was
+  last saved, or nothing. The page puts the live one.
 
 ## Word
 
