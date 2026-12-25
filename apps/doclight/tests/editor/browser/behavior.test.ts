@@ -429,4 +429,21 @@ describe("content controls", () => {
     await keys("Backspace");
     expect(await shown()).toEqual(["[a]b"]);
   });
+
+  it("locked ones refuse what the browser does by itself, and say so", async () => {
+    const locked = marker("wrapStart", '<w:sdt><w:sdtPr><w:lock w:val="contentLocked"/></w:sdtPr><w:sdtContent/></w:sdt>');
+    const body = doc({ type: "paragraph", content: [{ type: "text", text: "Name: " }, locked, { type: "text", text: "Ada😀" }, marker("wrapEnd")] });
+    await page().evaluate((body) => window.dl.open(body, undefined, { onLocked: () => window.dl.events.push("locked") }), body);
+    await caret("😀", 2);
+    await keys("Backspace", "Control+Backspace");
+    await caret("Ada", 1);
+    await page().keyboard.insertText("é");
+    await keys("x", "Control+b");
+    expect(await shown()).toEqual(["Name: [Ada😀]"]);
+    expect(await page().locator(".ProseMirror p").textContent()).toBe("Name: Ada😀");
+    expect(await page().evaluate(() => window.dl.events.length)).toBeGreaterThanOrEqual(4);
+    await caret("Name", 0);
+    await keys("End", "!");
+    expect(await shown()).toEqual(["Name: [Ada😀]!"]);
+  });
 });

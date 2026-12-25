@@ -5,6 +5,7 @@
  */
 import { Fragment, type Mark, type Node as PmNode, type ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection, type Command, type Transaction } from "@tiptap/pm/state";
+import { lockOf } from "./locks";
 import { currentParagraph, cursorNear } from "./util";
 
 export const isMarker = (node: PmNode | null | undefined): node is PmNode =>
@@ -66,6 +67,15 @@ function leaveAtEdge(tr: Transaction) {
   const [before, after] = [pastMarkers(tr.doc, from, -1), pastMarkers(tr.doc, from, 1)];
   if (after > from) tr.setSelection(TextSelection.create(tr.doc, after));
   else if (before < from) tr.setSelection(TextSelection.create(tr.doc, before));
+}
+
+/** Out of a control that cannot be edited, when the cursor is only at its edge. For what is about to be inserted. */
+export function leaveLocked(tr: Transaction): Transaction {
+  const control = tr.selection.empty ? controlAt(tr) : null;
+  if (!control || !lockOf(String(control.start.node.attrs.xml))?.content) return tr;
+  const { storedMarks } = tr;
+  leaveAtEdge(tr);
+  return tr.setStoredMarks(storedMarks);
 }
 
 /** Backspace and Delete look past markers for what to delete. */
@@ -203,7 +213,7 @@ function trim(tr: Transaction, $pos: ResolvedPos, depth: number, direction: -1 |
  */
 export function pasteInControl(tr: Transaction, blocks: readonly PmNode[], marks: readonly Mark[]): Fragment | null {
   if (controlAt(tr) && !tr.selection.empty) tr.deleteSelection();
-  const control = controlAt(tr);
+  const control = controlAt(leaveLocked(tr));
   if (!control) return null;
   const several = blocks.length > 1 || blocks.some((block) => !block.isInline && !block.isTextblock);
   if (several && control.end.pos > control.start.pos + 1) leaveAtEdge(tr);

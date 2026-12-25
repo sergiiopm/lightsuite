@@ -2,6 +2,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { lockTest } from "../commands/locks";
 import { TRACK_MARKS } from "../track/rewrite";
 import { BlockDecorations, type DrawnBlock } from "./block-decorations";
 
@@ -213,6 +214,7 @@ export function replaceCurrent(replacement: string): Command {
     const { matches, current, query } = getFind(state);
     const match = matches[current];
     if (!match || !query) return false;
+    if (lockTest(state.doc)(match.from, match.to)) return findNext()(state, dispatch);
     if (dispatch) {
       const { tr } = state;
       const text = replacementFor(state, query, match, replacement);
@@ -224,9 +226,12 @@ export function replaceCurrent(replacement: string): Command {
   };
 }
 
+/** Replaces every match, except those in locked controls. */
 export function replaceAll(replacement: string): Command {
   return (state, dispatch) => {
-    const { matches, query } = getFind(state);
+    const { matches: all, query } = getFind(state);
+    const isLocked = lockTest(state.doc);
+    const matches = all.filter(({ from, to }) => !isLocked(from, to));
     if (!matches.length || !query) return false;
     if (dispatch) {
       const { tr } = state;

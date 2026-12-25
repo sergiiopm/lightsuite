@@ -1,7 +1,10 @@
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { backspace, deleteForward, enter, insertBlocks, insertSectionBreak, setTrackChanges } from "@/editor/core";
+import {
+  acceptAllChanges, backspace, batch, deleteForward, enter, getChanges, insertBlocks, insertSectionBreak, replaceAll, replaceCurrent, setFindQuery,
+  setParagraph, setTrackChanges, toggleRun, updateFields,
+} from "@/editor/core";
 import type { NodeJson } from "@/model/document";
 import { Harness, doc, p, t } from "./helpers";
 
@@ -202,5 +205,117 @@ describe("a control around paragraphs", () => {
     h.undoable(() => h.run(enter));
     h.type("x");
     expect(shape(h)).toBe("{Plain}|x|After");
+  });
+});
+
+describe("locked controls", () => {
+  const lock = (kind: string) => `<w:lock w:val="${kind}"/>`;
+  const inLine = (kind: string) => new Harness(doc(line(lock(kind))));
+  const around = (kind: string) =>
+    new Harness(doc(p("Before"), { ...block(p("First"), p("Last")), attrs: { rawSdtPr: `<w:sdtPr>${lock(kind)}</w:sdtPr>` } }, p("After")));
+  /** The change is refused, and so nothing at all happens. */
+  const refused = (h: Harness, change: () => unknown) => {
+    const { doc: before } = h.state;
+    change();
+    expect(h.state.doc).toBe(before);
+  };
+
+  it.each(["contentLocked", "sdtContentLocked"])("%s keeps its content", (kind) => {
+    const h = inLine(kind);
+    h.cursor("Ada", 1);
+    for (const change of [() => h.type("x"), () => h.run(backspace), () => h.run(deleteForward), () => h.run(enter), () => paste(h, p("x")), () => paste(h, p("x"), p("y"))]) refused(h, change);
+    h.select("Ada");
+    for (const change of [() => h.type("x"), () => h.run(backspace), () => h.run(toggleRun("bold")), () => paste(h, p("x"))]) refused(h, change);
+    h.select("me: ", "Ada");
+    for (const change of [() => h.type("x"), () => h.run(backspace), () => h.run(toggleRun("bold"))]) refused(h, change);
+    h.undoable(() => h.run(setParagraph({ align: "center" })));
+  });
+
+  it("only those locked against it cannot be deleted", () => {
+    for (const [kind, stays] of [["contentLocked", false], ["sdtLocked", true], ["sdtContentLocked", true]] as const) {
+      const h = inLine(kind).select("me: ", " o");
+      if (stays) refused(h, () => h.run(backspace));
+      else h.undoable(() => h.run(backspace));
+      expect(shape(h)).toBe(stays ? "Name: [Ada King] ok" : "Nak");
+    }
+  });
+
+  it("sdtLocked can be edited", () => {
+    const h = inLine("sdtLocked").select("Ada King");
+    h.undoable(() => h.type("Eva"));
+    expect(shape(h)).toBe("Name: [Eva] ok");
+    h.select("Eva", " o");
+    h.run(backspace);
+    expect(shape(h)).toBe("Name: []k");
+  });
+
+  it("what is typed or pasted at the edges goes outside", () => {
+    const h = inLine("contentLocked").cursor("King", 4);
+    paste(h, p("!"));
+    expect(shape(h)).toBe("Name: [Ada King]! ok");
+    h.cursor("Ada");
+    paste(h, p("dear "));
+    expect(shape(h)).toBe("Name: dear [Ada King]! ok");
+  });
+
+  it("around paragraphs", () => {
+    let h = around("sdtContentLocked").cursor("First", 2);
+    for (const change of [() => h.type("x"), () => h.run(enter), () => h.run(setParagraph({ align: "center" }))]) refused(h, change);
+    h.select("fore", "Af");
+    refused(h, () => h.run(backspace));
+    h.select("fore", "Fi");
+    refused(h, () => h.run(backspace));
+    h.cursor("After", 2).type("x");
+    h.selectRange(h.find("Before")).run(enter);
+    expect(shape(h)).toBe("|Before|{First|Last}|Afxter");
+    h = around("contentLocked").select("fore", "Af");
+    h.run(backspace);
+    expect(shape(h)).toBe("Beter");
+    h = around("sdtLocked").select("fore", "Af");
+    refused(h, () => h.run(backspace));
+    h.cursor("First", 5).type("!");
+    expect(shape(h)).toBe("Before|{First!|Last}|After");
+  });
+
+  it("replacing skips them", () => {
+    const h = new Harness(doc(p("Ada"), line(lock("contentLocked")), p("Ada")));
+    h.selectRange(1).run(setFindQuery({ text: "Ada" }));
+    h.run(replaceCurrent("Eva"), replaceCurrent("Eva"));
+    expect(shape(h)).toBe("Eva|Name: [Ada King] ok|Ada");
+    h.undoable(() => h.run(replaceAll("Eva")));
+    expect(shape(h)).toBe("Eva|Name: [Ada King] ok|Eva");
+    expect(h.run(replaceAll("Eva"))).toBe(false);
+  });
+
+  it("fields inside are not updated, the rest are", () => {
+    const field: NodeJson = { type: "field", attrs: { instr: "DATE", kind: "date" }, content: [t("old")] };
+    const h = new Harness(doc(p([start(lock("contentLocked")), field, end, t(" "), field])));
+    h.run(batch(updateFields(() => "new")));
+    expect(h.texts.join("")).toContain("old new");
+  });
+
+  it("with tracked changes", () => {
+    for (const kind of ["contentLocked", "sdtLocked", "sdtContentLocked"]) {
+      const h = inLine(kind);
+      h.run(setTrackChanges(true));
+      h.select("King");
+      if (kind === "sdtLocked") h.undoable(() => h.run(backspace));
+      else refused(h, () => h.run(backspace));
+      h.select("me: ", " o");
+      if (kind !== "contentLocked") {
+        refused(h, () => h.run(backspace));
+        continue;
+      }
+      h.undoable(() => h.run(backspace));
+      expect(getChanges(h.state).length).toBeGreaterThan(0);
+      h.run(acceptAllChanges);
+      expect(shape(h)).toBe("Nak");
+    }
+  });
+
+  it("undo and the reviewing of changes pass", () => {
+    const h = inLine("contentLocked");
+    h.undoable(() => h.dispatch(h.state.tr.insertText("x", h.find("Ada", 1)).setMeta("skipTracking", true)));
+    expect(shape(h)).toBe("Name: [Axda King] ok");
   });
 });

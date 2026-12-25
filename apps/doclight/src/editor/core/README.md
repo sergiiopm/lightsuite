@@ -27,6 +27,7 @@ const enabled = can(editor, mergeCells);
 - **Structure.** List labels, note numbers, table regions and contextual spacing are decorations, never text. They are cached per top-level block, and typing only looks at the block that changed (`plugins/structure.ts`, `plugins/block-decorations.ts`).
 - **Keys.** Plain characters are written to the document directly (`directTextPlugin`). Composition (IME) goes through the browser.
 - **Content controls.** One in a line is two `rawInline` markers around its text, and `plugins/controls.ts` repairs the pair after any edit. To delete a selection in a new command use `clearSelection(tr)`, which keeps controls around paragraphs whole.
+- **Locks.** A change that touches a locked control (`w:lock`) is refused whole, as in Word, and `onLocked` is called. A command that changes many places uses `lockTest(doc)` to skip the locked ones. The `skipLocks` and `skipTracking` metas pass, and so does undo.
 - **Tracked changes.** With `settings.trackChanges` on, each transaction is rewritten before it is applied (`track/rewrite.ts`), so commands need no code of their own. Use the `skipTracking` meta to avoid it.
 - **Dark page.** Document colors are drawn with `light-dark()`: `inkCss` for text and lines, `paperCss` for fills. They follow the CSS `color-scheme` of the page. A white page inside a dark interface needs `color-scheme: light` on the editor.
 

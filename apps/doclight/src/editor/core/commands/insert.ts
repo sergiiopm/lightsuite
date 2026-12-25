@@ -8,6 +8,7 @@ import { wordAt } from "./paragraph";
 import type { Anchor, FieldKind, ImageAttrs, ShapeAttrs } from "../schema/shapes";
 import { EMU_PER_PX } from "../units";
 import { clearSelection } from "./controls";
+import { SKIP_LOCKS, lockTest } from "./locks";
 import { currentParagraph, ensureStyle, insertInline, resolverOf, setAttrs } from "./util";
 
 /** Width available for an object at the end of the document, in EMU. */
@@ -133,10 +134,11 @@ const createField = (state: EditorState, instr: string, kind: FieldKind, text: s
 export function updateFields(resolve: (field: { instr: string; kind: FieldKind; pos: number; text: string }) => string | null): Command {
   return (state, dispatch) => {
     const { tr } = state;
+    const isLocked = lockTest(state.doc);
     state.doc.descendants((node, pos) => {
       if (node.type.name !== "field") return true;
       const text = resolve({ instr: node.attrs.instr, kind: node.attrs.kind, pos, text: node.textContent });
-      if (text !== null && text !== node.textContent) {
+      if (text !== null && text !== node.textContent && !isLocked(pos + 1, pos + 1 + node.content.size)) {
         const marks = node.firstChild?.marks ?? node.marks;
         const from = tr.mapping.map(pos + 1);
         tr.replaceWith(from, from + node.content.size, text ? state.schema.text(text, marks) : []);
@@ -462,7 +464,7 @@ export function insertToc(options: TocOptions = {}): Command {
       const at = tr.mapping.map(paragraph!.pos, -1);
       tr.insert(at, toc);
     }
-    dispatch(tr.setMeta("skipTracking", true).scrollIntoView());
+    dispatch(tr.setMeta("skipTracking", true).setMeta(SKIP_LOCKS, true).scrollIntoView());
     return true;
   };
 }
@@ -480,6 +482,7 @@ export function findToc(doc: PmNode): { node: PmNode; pos: number } | null {
 /** Rewrites the numbers of the captions with a label in document order. */
 function renumberCaptions(tr: Transaction, label: string) {
   let count = 0;
+  const isLocked = lockTest(tr.doc);
   const fields: { from: number; to: number; text: string; marks: readonly Mark[] }[] = [];
   tr.doc.descendants((node, pos) => {
     const instr = node.type.name === "field" ? String(node.attrs.instr).trim() : "";
@@ -487,7 +490,7 @@ function renumberCaptions(tr: Transaction, label: string) {
     // `\\r5` restarts at 5 and `\\c` repeats the last one.
     const restart = /\\r\s*(\d+)/.exec(instr);
     count = restart ? Number(restart[1]) : /\\c\b/.test(instr) ? count : count + 1;
-    if (/^\d*$/.test(node.textContent) && node.textContent !== String(count)) {
+    if (/^\d*$/.test(node.textContent) && node.textContent !== String(count) && !isLocked(pos + 1, pos + 1 + node.content.size)) {
       fields.push({ from: pos + 1, to: pos + 1 + node.content.size, text: String(count), marks: node.firstChild?.marks ?? [] });
     }
   });

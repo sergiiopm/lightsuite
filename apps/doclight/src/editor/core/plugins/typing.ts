@@ -3,7 +3,7 @@ import { InputRule, inputRules } from "@tiptap/pm/inputrules";
 import { Plugin, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { columnResizingPluginKey } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
-import { clearSelection } from "../commands/controls";
+import { clearSelection, leaveLocked } from "../commands/controls";
 import { addList } from "../commands/lists";
 import { applyWidths, columnWidths } from "../commands/tables";
 import { ensureStyle, resolverOf, setAttrs } from "../commands/util";
@@ -52,7 +52,7 @@ export function directTextPlugin(): Plugin {
         const text = String.fromCharCode(event.charCode);
         const { selection } = view.state;
         if (view.composing || !(selection instanceof TextSelection) || /[\p{Cc}\p{Cs}]/u.test(text)) return false;
-        const insert = () => clearSelection(view.state.tr).insertText(text).scrollIntoView();
+        const insert = () => leaveLocked(clearSelection(view.state.tr)).insertText(text).scrollIntoView();
         if (!view.someProp("handleTextInput", (handle) => handle(view, selection.from, selection.to, text, insert))) {
           view.dispatch(insert());
         }

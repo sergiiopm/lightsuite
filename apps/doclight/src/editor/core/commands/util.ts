@@ -6,6 +6,8 @@ import { PARAGRAPH_KEYS } from "../props";
 import { BUILT_IN_STYLES } from "../styles/defaults";
 import { getResolver, type StyleResolver, type TableContext } from "../styles/resolve";
 import { tableContext } from "../plugins/structure";
+import { leaveLocked } from "./controls";
+import { SKIP_LOCKS } from "./locks";
 
 export type { Command };
 
@@ -98,7 +100,7 @@ export const withoutContentMarks = (marks: readonly Mark[]) => marks.filter((mar
 /** Inserts an inline node with the formatting at the cursor and leaves the cursor after it. */
 export function insertInline(state: EditorState, tr: Transaction, node: PmNode, select = false): Transaction {
   const marks = withoutContentMarks(activeMarks(state));
-  const from = tr.selection.from;
+  const { from } = leaveLocked(tr).selection;
   tr.replaceSelectionWith(node.mark(marks), false);
   const at = tr.mapping.map(from, -1);
   if (select && NodeSelection.isSelectable(node) && tr.doc.nodeAt(at)?.type === node.type) {
@@ -124,6 +126,7 @@ export function batch(...commands: Command[]): Command {
         if (step.selectionSet) {
           tr.setSelection(step.selection.getBookmark().resolve(tr.doc));
         }
+        if (step.getMeta(SKIP_LOCKS)) tr.setMeta(SKIP_LOCKS, true);
         if (step.storedMarksSet) tr.setStoredMarks(step.storedMarks);
         current = current.apply(step);
       }, view);

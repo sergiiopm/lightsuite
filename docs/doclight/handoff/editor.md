@@ -1,18 +1,16 @@
-# Editor core handoff (2026-12-25, third session)
+# Editor core handoff (2026-12-25, fourth session)
 
 Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/**` and their tests. No dependency was added. Usage is in `src/editor/core/README.md`.
 
 ## State
 
-Everything is committed. 193 of 193 editor tests and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. 204 of 204 editor tests and 41 of 41 equation tests pass, and the types of these paths are clean.
 
 ## Losses found by Word QA, fixed
 
 - **Equations.** Letters of other alphabets are written as Word does, a plain letter with `m:scr` and `m:sty`, and read back to the same LaTeX. This covers `\mathbb`, `\mathcal`, `\mathfrak`, `\ell`, `\Re`, `\Im` and `\mathbf`, and now also bold italic (`\boldsymbol`), sans-serif, monospace, bold script and bold fraktur. `qa.ps1 equations` keeps 57 of 60. The other three were already listed as harmless, `''` for primes, `*` for `\ast` and the empty equation.
 - **Content controls in a line.** `plugins/controls.ts` keeps the two markers in one paragraph after any edit, and `commands/controls.ts` has the rules for keys and paste. Enter does nothing in a plain-text, date or list control, adds a line break in rich or multi-line ones, and at the edges splits outside. Backspace and Delete pass the edges. Pasted paragraphs become one line.
 - **Controls around paragraphs.** Backspace, Delete, typing or pasting across the border no longer dissolves them.
-
-For QA: `qa.ps1 editor 39` reports `enter` and `rejoin` because its cursor is in the middle of a plain-text control. Enter does nothing there, as in Word, so the Backspace that follows deletes a character. The other edits agree. Use another paragraph for those two.
 
 ## The three failures
 
@@ -30,6 +28,13 @@ For QA: `qa.ps1 editor 39` reports `enter` and `rejoin` because its cursor is in
 - Features: `ommlToMathml` draws `m:scr`, bold and bold italic.
 - `setLink` already applied the Hyperlink style. There is now a test for it.
 
+## Locked content controls
+
+`commands/locks.ts` reads `w:lock` from the XML the model already has. `contentLocked` refuses typing, deleting, pasting and formatting inside, `sdtLocked` refuses deleting the control, and `sdtContentLocked` both. Replace all, field updates, caption numbers and accepting all changes skip the locked places. Text shapes and pictures inside cannot be opened or resized. A selection that includes locked text is refused whole.
+
+- Shell: option `onLocked`, to say in the status bar why nothing happened.
+- The requests in `shell.md` and `features.md` for the core were already done: dark page colors, captions in tables, `wrapBookmark` and `m:scr`.
+
 ## Latency
 
 Main-thread processor time per key, paint included, headless Chromium, corpus file `60-300-pages-en` (3,036 blocks). The computer was at 16% load before the run and 33% after it.
@@ -45,6 +50,8 @@ Main-thread processor time per key, paint included, headless Chromium, corpus fi
 
 An earlier run of the same file, at 15% load and before the color change, gave 11.4 ms p95 for typing at the start. So plain typing is around the 16 ms target, not safely under it everywhere.
 
+Run again after the content control work, with the computer busy, plain typing gave 16 to 24 ms p95, and 23 to 29 ms in another run at 36% load. That is not comparable with the table. The new code alone costs 0.13 ms at p50 and about 0.35 ms at p95 per key in the same document. Repeat the table on a quiet computer.
+
 In the synthetic document, where one list numbers about 900 items, Enter in the list takes 28 / 51 ms: every later label changes.
 
 ## For the layout owner
@@ -56,7 +63,8 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 
 ## Known gaps
 
-- Locked controls (`w:lock`) can be edited and deleted. Choosing a date or a list item has no interface.
+- Locks of controls around table rows or cells are not in the model: `collect` in `crates/docx/src/read.rs` looks through them. For the docx agent.
+- Group controls (`w:group`) and document protection are not enforced. Choosing a date or a list item has no interface.
 - Selecting a whole control and more, and deleting it, removes the control, as in Word.
 - Not tracked: paragraph mark formatting, column and merge operations, edits across a shape border.
 - Rejecting an imported format change needs `formatChange.before`.

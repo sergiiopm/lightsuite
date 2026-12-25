@@ -2,6 +2,7 @@ import { DOMSerializer, type Node as PmNode } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection, type Plugin, type Transaction } from "@tiptap/pm/state";
 import { EditorView, type NodeView } from "@tiptap/pm/view";
 import type { NodeJson } from "@/model/document";
+import { lockTest } from "../commands/locks";
 import { PartStep, getParts, replaceParts } from "../parts";
 import type { ShapeAttrs } from "../schema/shapes";
 import { inkCss, paperCss } from "../styles/colors";
@@ -93,7 +94,8 @@ export class ShapeView implements NodeView {
   /** A real editor is only created for the shape being edited. */
   edit(event?: MouseEvent) {
     const { textDoc } = this.node.attrs as ShapeAttrs;
-    if (!textDoc || this.inner || !this.view.editable) return;
+    const pos = this.getPos();
+    if (!textDoc || this.inner || !this.view.editable || pos === undefined || lockTest(this.view.state.doc)(pos, pos + 1)) return;
     // The click would give the focus back to the document, and dragging would move the shape instead of selecting.
     event?.preventDefault();
     this.dom.draggable = false;

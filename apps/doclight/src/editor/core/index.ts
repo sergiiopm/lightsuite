@@ -20,6 +20,7 @@ export { ListCounter, type ListItem } from "./numbering/counter";
 export { partsForSaving } from "./plugins/references";
 export { structureKey, type StructureState } from "./plugins/structure";
 
+export { SKIP_LOCKS, lockTest } from "./commands/locks";
 export { batch, type Command } from "./commands/util";
 export * from "./commands/run";
 export * from "./commands/paragraph";

@@ -1,8 +1,9 @@
-/** Keeps the two markers of an inline content control together, whatever command or browser edit split them. */
+/** Keeps content controls whole, whatever command or browser edit comes, and their locks closed. */
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
+import { respectsLocks } from "../commands/locks";
 import { isControl, isMarker, markersIn, type Marker } from "../commands/controls";
 
 interface Block { node: PmNode; pos: number }
@@ -118,6 +119,7 @@ function repair(transactions: readonly Transaction[], old: EditorState, state: E
 }
 
 export const controlsPlugin = (): Plugin => new Plugin({
+  filterTransaction: respectsLocks,
   appendTransaction(transactions, old, state) {
     if (transactions.some((tr) => tr.docChanged) && !transactions.some(isHistoryTransaction)) {
       const tr = repair(transactions, old, state);

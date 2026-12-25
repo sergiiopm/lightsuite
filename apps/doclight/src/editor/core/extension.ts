@@ -41,6 +41,8 @@ export interface DoclightOptions extends ClipboardOptions {
   onOpenLink?: (link: { href: string | null; anchor: string | null }) => void;
   /** Click on a note reference. */
   onOpenNote?: (note: { kind: "footnote" | "endnote"; id: string }) => void;
+  /** An edit was refused because it touches a locked content control. */
+  onLocked?: () => void;
   /** Called after an edit that changed the parts. */
   onPartsChange?: (parts: DocumentParts) => void;
 }
@@ -145,6 +147,7 @@ export function createDoclightExtensions(options: DoclightOptions) {
     dispatchTransaction({ transaction, next }) {
       const { state } = this.editor;
       next(shouldTrack(state, transaction) ? trackTransaction(state, transaction, authorOf(options)()) : transaction);
+      if (transaction.docChanged && this.editor.state === state) options.onLocked?.();
     },
   });
   return [...schemaExtensions, behavior];

@@ -1,4 +1,5 @@
 /** Placement and resize handles shared by images and shapes. */
+import { lockTest } from "../commands/locks";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
@@ -69,6 +70,8 @@ export class ResizeHandles {
   private start(event: PointerEvent, x: number, y: number, handle: HTMLElement) {
     event.preventDefault();
     event.stopPropagation();
+    const at = this.getPos();
+    if (at === undefined || lockTest(this.view.state.doc)(at, at + 1)) return;
     handle.setPointerCapture(event.pointerId);
     const { offsetWidth: width, offsetHeight: height } = this.dom;
     // The page may be zoomed.

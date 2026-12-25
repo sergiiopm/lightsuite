@@ -2,6 +2,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { ChangeInfo, ParagraphChange, RowChange } from "@/model/document";
+import { lockTest } from "../commands/locks";
 import { getParts, partsKey, setAt } from "../parts";
 import { FORMAT_MARKS, PARAGRAPH_KEYS, runPropsToMarks } from "../props";
 import { SKIP_TRACKING, TRACK_MARKS, type RunBefore } from "./rewrite";
@@ -113,8 +114,9 @@ export function resolveChanges(accept: boolean, matches: Matcher, range?: { from
   return (state, dispatch) => {
     const { schema } = state;
     const work: { change: TrackedChange; node: PmNode }[] = [];
+    const isLocked = lockTest(state.doc);
     visit(state.doc, range?.from ?? 0, range?.to ?? state.doc.content.size, (change, node) => {
-      if (matches(change)) work.push({ change, node });
+      if (matches(change) && !isLocked(change.from, change.to)) work.push({ change, node });
     });
     if (!work.length) return false;
     if (!dispatch) return true;
