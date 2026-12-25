@@ -50,6 +50,8 @@ export interface BrowserControls {
   /** Fonts whose file the browser refuses. */
   brokenFonts: Set<string>;
   failNext(method: keyof Backend, code: ErrorCode): void;
+  /** The next call never answers. `?silent=findFonts` in the address does it from the start. */
+  silence(method: keyof Backend): void;
   /** As if the files were opened from Explorer. */
   openFiles(paths: string[]): void;
   changeOnDisk(change: FileChange): void;
@@ -329,6 +331,7 @@ async function imageType(bytes: Uint8Array): Promise<string> {
 }
 
 const named = (parameter: string) => new Set(new URLSearchParams(typeof location === "undefined" ? "" : location.search).getAll(parameter));
+const silent = named("silent");
 const controls: BrowserControls = {
   files,
   dialogs,
@@ -337,6 +340,7 @@ const controls: BrowserControls = {
   missingFonts: named("missingFont"),
   brokenFonts: named("brokenFont"),
   failNext: (method, code) => void failures.set(method, code),
+  silence: (method) => void silent.add(method),
   openFiles: opening.emit,
   changeOnDisk: changes.emit,
   requestClose,
@@ -351,6 +355,7 @@ export const browser = Object.fromEntries(
       name,
       async (...args: unknown[]) => {
         log.push([name, ...args.filter((arg) => typeof arg === "string")].join(" "));
+        if (silent.delete(name)) return new Promise(() => {});
         const failure = failures.get(name);
         if (failure) {
           failures.delete(name);

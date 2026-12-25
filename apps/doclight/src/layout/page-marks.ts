@@ -33,18 +33,31 @@ const tagOf = (xml: string, name: string) => new RegExp(`<(?:\\w+:)?${name}\\b[^
 const attribute = (tag: string, name: string) => new RegExp(`\\s(?:\\w+:)?${name}="([^"]*)"`).exec(tag)?.[1];
 const integer = (tag: string, name: string) => Number.parseInt(attribute(tag, name) ?? "", 10) || 0;
 
-interface Marks { borders: PageBorders | null; numbers: LineNumbering | null }
+interface Marks {
+  borders: PageBorders | null;
+  numbers: LineNumbering | null;
+  /** Some border is made of pictures, which are not drawn. */
+  pictures: boolean;
+}
 const marks = new WeakMap<Section, Marks>();
 
 export function marksOf(section: Section | undefined): Marks {
-  if (!section?.raw) return { borders: null, numbers: null };
+  if (!section?.raw) return { borders: null, numbers: null, pictures: false };
   let found = marks.get(section);
-  if (!found) marks.set(section, (found = { borders: parseBorders(section.raw), numbers: parseNumbers(section.raw) }));
+  if (!found) marks.set(section, (found = { borders: parseBorders(section.raw), numbers: parseNumbers(section.raw), pictures: hasPictures(section.raw) }));
   return found;
 }
 
 /** Word has more than 160 borders made of pictures. Those are not drawn, and the app says so when it opens the file. */
 const LINES = /^(?:single|thick|double|dotted|dashed|dotDash|dotDotDash|triple|thin\w+Gap|thick\w+Gap|wave|doubleWave|dashSmallGap|dashDotStroked|threeDEmboss|threeDEngrave|outset|inset)$/;
+
+function hasPictures(raw: string): boolean {
+  const element = /<(\w+:)?pgBorders\b[^>]*>[\s\S]*?<\/\1?pgBorders>/.exec(raw)?.[0] ?? "";
+  return SIDES.some((side) => {
+    const style = attribute(tagOf(element, side) ?? "", "val");
+    return style && !LINES.test(style) && style !== "nil" && style !== "none";
+  });
+}
 
 function parseBorders(raw: string): PageBorders | null {
   const element = /<(\w+:)?pgBorders\b[^>]*>[\s\S]*?<\/\1?pgBorders>/.exec(raw)?.[0];

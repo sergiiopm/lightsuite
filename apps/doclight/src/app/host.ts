@@ -56,7 +56,7 @@ export const host: FeatureHost = {
   country: () => country,
   addMedia: async (editor, file) => backend.addMedia(documentFor(editor).id, new Uint8Array(await file.arrayBuffer())),
   mediaUrl: (editor, mediaId) => resolveMedia(documentFor(editor), mediaId),
-  confirmPages: (editor) => confirmFonts(documentFor(editor), "pages"),
+  confirmPages: (editor) => confirmFonts(documentFor(editor)),
   async openDocument({ title, body, parts }, source) {
     (await openContent(title, { body, parts }, source && documentFor(source))).editor.view.focus();
   },

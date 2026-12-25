@@ -6,7 +6,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { backend, describeError, type DocxContent, type DocxFile, type OpenedFile, type Recovery, type SavedFile, type SaveOptions } from "@/app/backend";
 import { BackendError } from "@/app/backend.error";
 import { withoutSources } from "@/app/content";
-import { confirmFonts, prepareFonts } from "@/app/fonts";
+import { prepareFonts } from "@/app/fonts";
 import { holdKeys } from "@/app/hold";
 import { formatDate, t, translate } from "@/app/i18n";
 import { mediaIds, withMedia } from "@/app/media";
@@ -16,7 +16,6 @@ import {
   titleOf, updateView, type OpenDocument,
 } from "@/app/session";
 import { SOURCE_MEDIA, insertImage, run, setPart } from "@/editor/core";
-import { getLayout, printPages } from "@/layout";
 import type { MediaInfo } from "@/model/document";
 
 const nameOf = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
@@ -511,46 +510,6 @@ export async function start(): Promise<void> {
   prepareSpare();
   void backend.ready();
   await recover();
-}
-
-// ---------------------------------------------------------------- output
-
-async function withPages<T>(target: OpenDocument, work: () => Promise<T>): Promise<T | undefined> {
-  target.story?.close();
-  const layout = getLayout(target.editor.view)!;
-  const { mode } = target.layout;
-  if (mode === "web") layout.setMode("pages");
-  layout.flush();
-  let result: T | undefined;
-  try {
-    await printPages(target.editor.view, async () => { result = await work(); });
-  } finally {
-    if (mode === "web") layout.setMode("web");
-  }
-  return result;
-}
-
-export async function print(target = activeDocument()): Promise<void> {
-  if (!target) return;
-  try {
-    await withPages(target, () => backend.print());
-  } catch (error) {
-    notify({ tone: "error", text: t("files.printFailed", { reason: describeError(error) }) });
-  }
-}
-
-export async function exportPdf(target = activeDocument()): Promise<void> {
-  if (!target || !(await confirmFonts(target, "pdf"))) return;
-  const { path, title } = target.view;
-  const suggested = `${(path ?? title).replace(/\.(docx|docm|dotx|dotm|md|markdown|txt)$/i, "")}.pdf`;
-  const chosen = await backend.pickSave({ suggested, formats: ["pdf"] });
-  if (!chosen) return;
-  try {
-    const saved = await withPages(target, () => backend.exportPdf(chosen));
-    if (saved) notify({ text: t("files.pdfDone", { name: saved.name }), actions: [{ label: t("files.show"), run: () => void backend.showInFolder(saved.path) }] });
-  } catch (error) {
-    notify({ tone: "error", text: t("files.pdfFailed", { reason: describeError(error) }) });
-  }
 }
 
 // ---------------------------------------------------------------- images and links

@@ -539,6 +539,39 @@ fn styles_and_numbering() {
 
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 2, 0, 0, 0, 3, 8, 6, 0, 0, 0];
 
+/// The color of the text of a shape comes from its style and its place from the box. Neither is written.
+#[test]
+fn text_of_a_shape() {
+    let shape = |font: &str, body: &str| {
+        format!(
+            "<w:p><w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"914400\" cy=\"914400\"/>\
+             <a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\">\
+             <wps:wsp xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:spPr><a:prstGeom prst=\"rect\"/></wps:spPr>\
+             <wps:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\">{font}</a:fontRef></wps:style>\
+             <wps:txbx><w:txbxContent><w:p><w:r><w:t>Text</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr{body}/></wps:wsp>\
+             </a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+        )
+    };
+    let read = |font: &str, body: &str| {
+        let o = open(&shape(font, body), &[]);
+        let node = o.1.body.content[0].content[0].clone();
+        assert_eq!(node.kind, "shape");
+        (o, node.str("textColor").map(str::to_string), node.str("textAnchor").map(str::to_string))
+    };
+    let some = |text: &str| Some(text.to_string());
+    let (o, color, place) = read("<a:srgbClr val=\"FFFFFF\"/>", " anchor=\"ctr\"");
+    assert_eq!((color, place), (some("FFFFFF"), some("middle")));
+    let (_, color, place) = read("", " anchor=\"b\"");
+    assert_eq!((color, place), (None, some("bottom")));
+    let (_, color, place) = read("", " anchor=\"t\"");
+    assert_eq!((color, place), (None, None));
+    let mut body = o.1.body.clone();
+    body.content[0].content[0].set("width", 1828800);
+    let saved = docx::open(save(&o, body, o.1.parts.clone())).unwrap();
+    let node = &saved.1.body.content[0].content[0];
+    assert_eq!((node.int("width"), node.str("textColor"), node.str("textAnchor")), (Some(1828800), Some("FFFFFF"), Some("middle")));
+}
+
 #[test]
 fn images_and_shapes() {
     let mut o = docx::new_blank().unwrap();

@@ -101,11 +101,11 @@ describe("the XML of a section", () => {
     expect(marks('<w:pgBorders w:display="notFirstPage"><w:top w:val="double" w:sz="12" w:space="6" w:color="2E74B5" w:shadow="1"/><w:left w:val="nil"/></w:pgBorders><w:lnNumType w:countBy="5" w:distance="720" w:restart="continuous"/>'))
       .toEqual({
         borders: { fromPage: false, display: "notFirstPage", sides: { top: { style: "double", size: 12, space: 6, color: "2E74B5", shadow: true } } },
-        numbers: { every: 5, start: 0, distance: 48, restart: "continuous" },
+        numbers: { every: 5, start: 0, distance: 48, restart: "continuous" }, pictures: false,
       });
   });
   it("leaves pictures and what says nothing", () => {
-    expect(marks('<w:pgBorders><w:top w:val="apples" w:sz="20" w:space="24"/></w:pgBorders><w:lnNumType w:start="3"/>')).toEqual({ borders: null, numbers: null });
-    expect(marksOf(undefined)).toEqual({ borders: null, numbers: null });
+    expect(marks('<w:pgBorders><w:top w:val="apples" w:sz="20" w:space="24"/></w:pgBorders><w:lnNumType w:start="3"/>')).toEqual({ borders: null, numbers: null, pictures: true });
+    expect(marksOf(undefined)).toEqual({ borders: null, numbers: null, pictures: false });
   });
 });

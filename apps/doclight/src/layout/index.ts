@@ -1,4 +1,6 @@
 /** Page layout of the editor. See README.md for how it works and how to use it. */
+export { marksOf } from "./page-marks";
+export { isWatermarkDrawn } from "./floating";
 export { getLayout, pagination, paginationKey, printPages, type PaginationConfig } from "./plugin";
 export type { LayoutEngine } from "./engine";
 export type { LayoutInfo, NoteKind, NoteRequest, PageInfo, PaginationOptions, StoryEditRequest, ViewMode } from "./types";

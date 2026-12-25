@@ -87,6 +87,9 @@ export interface ShapeAttrs {
   stroke: { color: string; width: number } | null;
   anchor: Anchor | null;
   textDoc: NodeJson | null;
+  /** Of the text that has no color of its own, and its place when it is not at the top. Read from the file, never written. */
+  textColor?: string | null;
+  textAnchor?: "middle" | "bottom" | null;
   raw: string | null;
 }
 

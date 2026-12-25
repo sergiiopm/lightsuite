@@ -30,7 +30,8 @@ interface Harness {
   flowLines(): { left: number; right: number; top: number; text: string }[];
   undo(): void;
   redo(): void;
-  print(): Promise<void>;
+  /** Resolves with the pictures that are missing. `limit` is the time without news of any. */
+  print(limit?: number): Promise<number>;
   endPrint(): void;
   exportLayout(): ExportedLayout;
 }
@@ -132,10 +133,10 @@ const page: Harness = {
   },
   undo: () => void undo(harness.view.state, harness.view.dispatch),
   redo: () => void redo(harness.view.state, harness.view.dispatch),
-  print: () => printPages(harness.view, () => new Promise<void>((resolve) => {
+  print: (limit) => printPages(harness.view, () => new Promise<void>((resolve) => {
     harness.endPrint = resolve;
     document.documentElement.dataset.print = "ready";
-  })),
+  }), limit),
   endPrint: () => {},
   exportLayout: () => exportLayout(harness.view, harness.layout),
 };

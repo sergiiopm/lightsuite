@@ -9,6 +9,7 @@ import { getLanguage, t } from "@/app/i18n";
 import { ask, dismissTag, notify } from "@/app/messages";
 import { activeDocument, onQuiet, type OpenDocument } from "@/app/session";
 import { declareFonts, getParts, loadFonts, usedFonts, type FontUse } from "@/editor/core";
+import { within } from "@/app/wait";
 import { getLayout } from "@/layout";
 
 /** Answers of the backend by name, true for a font that this PC does not have. */
@@ -43,8 +44,22 @@ export async function prepareFonts({ body, parts }: DocxContent): Promise<void> 
 
 const usesOf = ({ editor }: OpenDocument): FontUse[] => usedFonts(editor.state.doc, getParts(editor.state));
 
+/** For the fonts of this PC, which take milliseconds, and for the pages, when somebody waits for them. */
+const FONT_LIMIT = 8000;
+const PAGES_LIMIT = 20_000;
+
+/** The same as `missingFonts` in a time that a person can wait. A font that has not arrived by then counts as missing. */
+export async function missingFonts(target: OpenDocument): Promise<string[]> {
+  try {
+    return await within(FONT_LIMIT, awaitFonts(target));
+  } catch {
+    const late = usesOf(target).filter(({ name }) => !document.fonts.check(`16px "${name.replace(/["\\]/g, "")}"`)).map(({ name }) => name);
+    return [...new Set(late)].sort((a, b) => a.localeCompare(b));
+  }
+}
+
 /** Fonts of a document that are drawn with another one, once the rest are on the page. */
-async function missingFonts(target: OpenDocument): Promise<string[]> {
+async function awaitFonts(target: OpenDocument): Promise<string[]> {
   const uses = usesOf(target);
   const refused = await bring(uses);
   const names = new Map(uses.map(({ name }) => [name.toLowerCase(), name]));
@@ -56,14 +71,14 @@ async function missingFonts(target: OpenDocument): Promise<string[]> {
 const told = new WeakMap<OpenDocument, string>();
 async function tell(target: OpenDocument): Promise<void> {
   // One that was never saved is not waited for by any page of Word.
-  const missing = target.view.format === "docx" && target.view.path ? await missingFonts(target) : (await bring(usesOf(target)), []);
+  const missing = target.view.format === "docx" && target.view.path ? await awaitFonts(target) : (await bring(usesOf(target)), []);
   const names = missing.join("\n");
   if (names === (told.get(target) ?? "") || target.editor.isDestroyed) return;
   told.set(target, names);
   if (missing.length) notify({ document: target.key, tag: "fonts", lasting: true, text: t("fonts.missing", { names: listOf(missing), count: missing.length }) });
   else dismissTag("fonts", target.key);
 }
-const listOf = (names: string[]) => new Intl.ListFormat(getLanguage()).format(names);
+export const listOf = (names: string[]) => new Intl.ListFormat(getLanguage()).format(names);
 
 /** Also what is pasted or written later with another font. */
 export function followFonts(): void {
@@ -75,21 +90,21 @@ export function followFonts(): void {
 
 const agreed = new WeakMap<OpenDocument, Set<string>>();
 /**
- * Before writing page numbers or a PDF. Waits for the fonts and the pages, and asks if a font is missing: once for
- * each use of a document while the fonts are the same. False if the person prefers not to go on.
+ * Before writing page numbers. Waits for the fonts and the pages, and asks if a font is missing: once for
+ * each document while the fonts are the same. False if the person prefers not to go on.
  */
-export async function confirmFonts(target: OpenDocument, use: "pages" | "pdf"): Promise<boolean> {
-  const missing = await missingFonts(target).catch(() => []);
-  await getLayout(target.editor.view)?.whenComplete();
+export async function confirmFonts(target: OpenDocument): Promise<boolean> {
+  const missing = await missingFonts(target);
+  const layout = getLayout(target.editor.view);
+  await within(PAGES_LIMIT, layout?.whenComplete() ?? Promise.resolve()).catch(() => layout?.flush());
   if (target.editor.isDestroyed) return false;
-  // Without a file there are no pages of Word that the PDF should match, but the numbers stay in the document.
-  if (!missing.length || (use === "pdf" && !target.view.path)) return true;
-  const key = `${use} ${missing.join("\n")}`;
+  if (!missing.length) return true;
+  const key = missing.join("\n");
   if (agreed.get(target)?.has(key)) return true;
   const answer = await ask({
-    title: t("fonts.askTitle", { names: listOf(missing), count: missing.length }), text: t(use === "pdf" ? "fonts.askPdf" : "fonts.askPages"),
+    title: t("fonts.askTitle", { names: listOf(missing), count: missing.length }), text: t("fonts.askPages"),
     cancel: "cancel",
-    choices: [{ value: "cancel", label: t("common.cancel") }, { value: "go", label: t(use === "pdf" ? "fonts.goPdf" : "fonts.goPages"), variant: "primary" }],
+    choices: [{ value: "cancel", label: t("common.cancel") }, { value: "go", label: t("fonts.goPages"), variant: "primary" }],
   });
   if (answer !== "go") return false;
   agreed.set(target, (agreed.get(target) ?? new Set()).add(key));

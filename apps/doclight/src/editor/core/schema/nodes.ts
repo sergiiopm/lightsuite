@@ -234,7 +234,7 @@ export const Shape = Node.create({
   draggable: true,
   addAttributes: () => ({
     ...attrs({ geometry: "rect", width: 0, height: 0 }),
-    ...nulls("fill", "stroke", "anchor", "textDoc", "raw"),
+    ...nulls("fill", "stroke", "anchor", "textDoc", "textColor", "textAnchor", "raw"),
   }),
   renderHTML: ({ node }) => ["span", { class: "dl-shape", style: objectStyle(node) }],
 });
