@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Doclight, maqueta</title>
+<style>
+@font-face{font-family:"Schibsted Grotesk";src:url(data:font/woff2;base64,@@FONT@@) format("woff2");font-weight:400 900;font-display:block}
+:root{
+  color-scheme:light;
+  --canvas:#e9eaeb; --chrome:#f7f7f8; --paper:#fff; --pop:#fff;
+  --ink:#17181a; --ink-2:#5b5e63; --ink-3:#868a90; --hair:#d9dbde; --hover:#e9eaec; --press:#dfe1e4;
+  --light:#ffd21f; --on-light:#17181a; --sel:#cfd8e3;
+  --del:#b3261e; --ins:#0b6b4f; --ins-bg:#e2f3ec;
+  --paper-shadow:0 0 0 1px rgb(20 22 26/.06),0 1px 2px rgb(20 22 26/.05),0 12px 32px -12px rgb(20 22 26/.16);
+  --pop-shadow:0 0 0 1px rgb(20 22 26/.1),0 2px 6px rgb(20 22 26/.06),0 18px 40px -12px rgb(20 22 26/.26);
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --ui:"Schibsted Grotesk","Segoe UI",system-ui,sans-serif;
+  --doc:"Sitka Text",Cambria,Georgia,serif;
+}
+[data-theme=dark]{
+  color-scheme:dark;
+  --canvas:#111214; --chrome:#1a1b1e; --paper:#1f2124; --pop:#26282c;
+  --ink:#eeeff1; --ink-2:#a7abb2; --ink-3:#7d828a; --hair:#33363b; --hover:#2a2c30; --press:#34373c;
+  --sel:#3c4a5c; --del:#ff9a90; --ins:#7fd9b8; --ins-bg:#1d3a30;
+  --paper-shadow:0 0 0 1px rgb(255 255 255/.06),0 12px 32px -12px rgb(0 0 0/.6);
+  --pop-shadow:0 0 0 1px rgb(255 255 255/.1),0 18px 40px -12px rgb(0 0 0/.7);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:500 13px/1.4 var(--ui);color:var(--ink);background:var(--chrome);display:grid;grid-template-rows:40px 48px minmax(0,1fr) 30px;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;border-radius:5px;cursor:pointer;user-select:none;transition:transform 140ms var(--ease-out)}
+button:active{transform:scale(.97)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+svg.i{width:20px;height:20px;display:block;overflow:visible;flex:none}
+svg.i .h{fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:square;stroke-linejoin:miter;opacity:.62}
+svg.i .s{fill:currentColor;stroke:none}
+svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter}
+
+/* title row */
+.title{display:flex;align-items:stretch;padding-left:6px}
+.mark{width:36px;display:grid;place-items:center;align-self:center;height:32px}
+.mark svg{width:18px;height:20px}
+.tabs{display:flex;align-items:stretch;min-width:0;flex:1;margin-left:4px}
+.tab{position:relative;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;color:var(--ink-2);border-radius:0;min-width:0}
+.tab span.n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab:active{transform:none}
+.tab[aria-selected=true]{color:var(--ink);font-weight:650}
+.tab[aria-selected=true]::after{content:"";position:absolute;left:12px;right:12px;bottom:5px;height:3px;background:var(--light)}
+.tab .dot{width:5px;height:5px;background:currentColor;flex:none}
+.newtab{align-self:center;width:28px;height:28px;display:grid;place-items:center;color:var(--ink-2)}
+.win{display:flex}
+.win button{width:46px;border-radius:0;display:grid;place-items:center;color:var(--ink-2)}
+.win button:active{transform:none}
+
+/* contextual bar */
+.bar{display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid var(--hair);white-space:nowrap;container-type:inline-size}
+.b{height:32px;min-width:32px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--ink)}
+.b[aria-pressed=true]{background:var(--light);color:var(--on-light)}
+.b[aria-pressed=true] .h{opacity:.8}
+.b[aria-expanded=true]{background:var(--press)}
+.b .c{width:7px;height:4px;fill:currentColor;opacity:.55;flex:none}
+.b.sel{padding:0 9px;justify-content:space-between}
+.b.style{width:132px;font-weight:650}.b.font{width:120px}
+.b:disabled{opacity:.35;cursor:default}
+.gap{width:14px;flex:none}
+.push{flex:1}
+.glyph{font:700 16px/1 var(--doc);width:20px;text-align:center}
+.glyph.k{font-style:italic;font-weight:400}.glyph.s{font-weight:400;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+.size{display:flex;align-items:center}
+.size input{width:30px;height:32px;border:0;background:none;text-align:center;font-variant-numeric:tabular-nums;border-radius:5px}
+.size .b{min-width:24px;padding:0}
+.ctx{display:none;align-items:center;gap:2px}
+.ctx.on{display:flex}
+.pointer .ctx.on{transition:opacity 130ms var(--ease-out);@starting-style{opacity:0}}
+.swatch{display:flex;flex-direction:column;align-items:center;gap:1px;font:700 14px/1 var(--doc)}
+.swatch i{width:16px;height:4px;display:block}
+.where{color:var(--ink-3);padding:0 8px 0 4px}
+.mode{border:1px solid var(--hair);padding:0 10px 0 8px}
+.find{color:var(--ink-2);gap:10px;padding:0 9px}
+kbd{font:500 11px/1 var(--ui);color:var(--ink-3)}
+@media(hover:hover) and (pointer:fine){
+  .b:hover:not([aria-pressed=true],[aria-expanded=true],:disabled),.mark:hover,.newtab:hover,.win button:hover,.foot button:hover{background:var(--hover)}
+  .tab:hover{color:var(--ink)}
+  .win .x:hover{background:#c42b1c;color:#fff}
+}
+@container(max-width:1130px){.lbl{display:none}}
+@container(max-width:1000px){.b.font{display:none}.find kbd{display:none}}
+@container(max-width:850px){.o1{display:none}}
+
+/* canvas */
+.stage{position:relative;background:var(--canvas);min-height:0}
+.scroll{position:absolute;inset:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent;padding:28px 0 60px}
+.sheet{position:relative;width:794px;margin:0 auto 22px;zoom:var(--z,1)}
+.page{background:var(--paper);height:1123px;box-shadow:var(--paper-shadow);padding:96px;position:relative;font:400 14.667px/1.55 var(--doc);color:var(--ink)}
+.page ::selection{background:var(--sel)}
+.ed{font-variant-numeric:lining-nums;outline:none;caret-color:var(--ink)}
+.hd,.ft{position:absolute;left:96px;right:96px;display:flex;justify-content:space-between;font-size:12px;color:var(--ink-3)}
+.hd{top:46px}.ft{bottom:46px}
+.ed h1{font:700 36px/1.12 var(--doc);letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+.ed h2{font:700 21px/1.25 var(--doc);letter-spacing:-.01em;margin:26px 0 8px}
+.ed h3{font:700 16px/1.3 var(--doc);margin:18px 0 4px}
+.ed p{margin:0 0 11px}
+.ed p.sub{font-size:18px;color:var(--ink-2);margin-bottom:26px;line-height:1.4}
+.ed ul{margin:0 0 12px;padding-left:22px}.ed li{margin:0 0 4px}
+figure{margin:18px 0;position:relative}
+figure svg.pic{display:block;width:100%;height:auto}
+figure.on::before{content:"";position:absolute;inset:0 0 auto;height:250px;outline:2px solid var(--ink);pointer-events:none}
+figure .g{display:none;position:absolute;width:9px;height:9px;background:var(--light);outline:1.5px solid var(--ink)}
+figure.on .g{display:block}
+figcaption{font-size:12.5px;color:var(--ink-2);margin-top:7px}
+table{border-collapse:collapse;width:100%;margin:12px 0 16px;font-size:13.5px}
+td,th{padding:7px 10px;text-align:left;border-bottom:1px solid var(--hair);font-variant-numeric:lining-nums tabular-nums}
+th{font-weight:700;border-bottom:2px solid var(--ink)}
+td:last-child,th:last-child{text-align:right}
+td.cur{box-shadow:inset 0 0 0 2px var(--ink)}
+ins{text-decoration:underline;text-decoration-color:var(--ins);text-underline-offset:3px;color:var(--ins);background:var(--ins-bg)}
+del{color:var(--del);text-decoration-thickness:1.5px}
+.hl{background:color-mix(in srgb,var(--light) 38%,transparent);border-bottom:2px solid var(--light)}
+/* margin notes */
+.note{position:absolute;left:calc(100% + 22px);width:226px;padding:0 0 0 14px;border-left:3px solid var(--hair);font:500 13px/1.45 var(--ui);transition:border-color 140ms ease}
+.note.on{border-color:var(--light)}
+.note b{font-weight:700}.note time{color:var(--ink-3);margin-left:6px}
+.note p{margin:3px 0 7px;color:var(--ink)}
+.note .act{display:flex;gap:4px;margin-left:-7px}
+.note .act button{height:26px;padding:0 7px;color:var(--ink-2)}
+.note .act button:hover{background:var(--press);color:var(--ink)}
+@media(max-width:1330px){.sheet{margin-left:max(70px,calc(50vw - 520px))}}
+@media(max-width:930px){.spine{display:none}}
+@media(max-width:1130px){.note{display:none}.sheet{margin-inline:auto}}
+
+/* outline spine */
+.spine{position:absolute;left:0;top:28px;padding:6px 14px 6px 16px;z-index:2;border-radius:0 8px 8px 0}
+.spine button{display:flex;align-items:center;height:22px;width:100%;gap:10px;color:var(--ink-3);text-align:left}
+.spine button:active{transform:none}
+.spine i{height:2px;background:currentColor;flex:none;width:20px}
+.spine .l2 i{width:13px}.spine .l3 i{width:7px}
+.spine .cur{color:var(--ink)}.spine button{position:relative}.spine .cur i{height:4px;background:var(--ink)}.spine .cur::before{content:"";position:absolute;left:-16px;width:12px;height:4px;background:var(--light)}
+.spine span{display:none;white-space:nowrap;padding-right:6px}
+.spine:hover,.spine:focus-within{background:var(--pop);box-shadow:var(--pop-shadow)}
+.spine:hover span,.spine:focus-within span{display:block}
+.spine:hover i,.spine:focus-within i{width:0;opacity:0;margin-right:-10px}
+.spine:hover .l2 span,.spine:focus-within .l2 span{padding-left:12px}.spine:hover .l3 span,.spine:focus-within .l3 span{padding-left:24px}
+.spine:hover .cur span,.spine:focus-within .cur span{font-weight:700}
+.spine button:hover{color:var(--ink)}
+
+.foot{display:flex;align-items:center;justify-content:space-between;padding:0 8px;color:var(--ink-2);font-size:12px;font-variant-numeric:tabular-nums;border-top:1px solid var(--hair)}
+.foot div{display:flex;align-items:center}
+.foot button{height:22px;padding:0 8px}
+
+/* popovers */
+.pop{position:fixed;margin:0;border:0;padding:5px;background:var(--pop);color:var(--ink);box-shadow:var(--pop-shadow);border-radius:9px;min-width:200px;inset:auto;
+  opacity:0;transform:scale(.97);transition:opacity 110ms var(--ease-out),transform 110ms var(--ease-out),overlay 110ms allow-discrete,display 110ms allow-discrete}
+.pop:popover-open{opacity:1;transform:none;transition-duration:160ms;@starting-style{opacity:0;transform:scale(.97)}}
+.pop.now{transition:none}
+.pop button{display:flex;width:100%;align-items:center;gap:10px;height:32px;padding:0 9px;text-align:left}
+.pop button:hover,.pop button:focus-visible{background:var(--hover);outline:none}
+.pop button kbd{margin-left:auto;padding-left:26px}
+.pop hr{border:0;border-top:1px solid var(--hair);margin:5px 9px}
+.pop [aria-checked=true]{font-weight:700}
+.pop [aria-checked=true]::before{content:"";width:3px;height:16px;background:var(--light);margin:0 -6px 0 -4px}
+.styles button{height:auto;min-height:34px;padding-block:5px;font-family:var(--doc)}
+.grid{display:grid;grid-template-columns:repeat(8,24px);gap:4px;padding:6px}
+.grid button{width:24px;height:24px;padding:0;border-radius:4px;box-shadow:inset 0 0 0 1px rgb(128 128 128/.25)}
+.grid button:hover{background:var(--c);transform:scale(1.08)}
+.grid button{background:var(--c)}
+
+/* palette */
+dialog{border:0;padding:0;margin:13vh auto 0;width:min(580px,92vw);background:var(--pop);color:var(--ink);border-radius:12px;box-shadow:var(--pop-shadow);overflow:hidden}
+dialog::backdrop{background:rgb(10 11 13/.22)}
+dialog input{width:100%;height:54px;border:0;border-bottom:1px solid var(--hair);background:none;padding:0 18px;font-size:17px;outline:none}
+dialog input:focus-visible{outline:none}dialog input::placeholder{color:var(--ink-3)}
+.res{max-height:372px;overflow:auto;padding:6px;scrollbar-width:thin}
+.res div{color:var(--ink-3);font-size:12px;padding:9px 12px 4px}
+.res button{display:flex;width:100%;height:36px;padding:0 12px;align-items:center;gap:10px}
+.res button:active{transform:none}
+.res button[aria-selected=true]{background:var(--hover);box-shadow:inset 3px 0 0 var(--light);border-radius:3px 6px 6px 3px}
+.res kbd{margin-left:auto}.res em{font-style:normal;color:var(--ink-3)}
+@media(prefers-reduced-motion:reduce){*{transition-property:opacity!important;transform:none!important}}
+</style>
+</head>
+<body>
+<header class="title">
+  <button class="mark" aria-label="Menú de Doclight" data-pop="p-file"><svg viewBox="0 0 18 20"><path d="M1 0H11V7H18V20H1Z" fill="var(--ink)"/><path d="M12.5 0 18 5.5H12.5Z" fill="var(--light)"/></svg></button>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true"><span class="n">Propuesta mercado de Abastos</span><i class="dot" title="Cambios sin guardar"></i></button>
+    <button class="tab" role="tab" aria-selected="false"><span class="n">Contrato de obra v3</span></button>
+    <button class="tab" role="tab" aria-selected="false"><span class="n">notas.md</span></button>
+    <button class="newtab" aria-label="Documento nuevo" data-i="plus"></button>
+  </div>
+  <div class="win"><button aria-label="Minimizar" data-i="min"></button><button aria-label="Maximizar" data-i="max"></button><button class="x" aria-label="Cerrar" data-i="x"></button></div>
+</header>
+
+<div class="bar" role="toolbar" aria-label="Herramientas">
+  <button class="b o1" data-i="undo" data-cmd="undo" aria-label="Deshacer"></button>
+  <button class="b o1" data-i="redo" data-cmd="redo" aria-label="Rehacer"></button>
+  <i class="gap o1"></i>
+  <div class="ctx on" data-ctx="text">
+    <button class="b sel style" data-pop="p-style"><span id="styleName">Cuerpo</span><svg class="c"><path d="M0 0H7L3.5 4Z"/></svg></button>
+    <button class="b sel font" data-pop="p-font"><span>Sitka Text</span><svg class="c"><path d="M0 0H7L3.5 4Z"/></svg></button>
+    <div class="size"><button class="b" aria-label="Reducir tamaño" data-size="-1" data-i="minus"></button><input value="11" aria-label="Tamaño de letra" inputmode="decimal"><button class="b" aria-label="Aumentar tamaño" data-size="1" data-i="plus"></button></div>
+    <i class="gap"></i>
+    <button class="b" data-cmd="bold" aria-label="Negrita" aria-pressed="false"><span class="glyph">N</span></button>
+    <button class="b" data-cmd="italic" aria-label="Cursiva" aria-pressed="false"><span class="glyph k">K</span></button>
+    <button class="b" data-cmd="underline" aria-label="Subrayado" aria-pressed="false"><span class="glyph s">S</span></button>
+    <button class="b" data-pop="p-color" aria-label="Color de texto"><span class="swatch">A<i style="background:var(--ink)"></i></span></button>
+    <button class="b" data-pop="p-mark" aria-label="Resaltar" data-i="mark"></button>
+    <i class="gap"></i>
+    <button class="b" data-pop="p-align" aria-label="Alineación" id="alignBtn" data-i="left" data-c></button>
+    <button class="b" data-cmd="insertUnorderedList" aria-label="Viñetas" aria-pressed="false" data-i="bullets"></button>
+    <button class="b" data-cmd="insertOrderedList" aria-label="Numeración" aria-pressed="false" data-i="numbers"></button>
+    <button class="b" data-pop="p-space" aria-label="Espaciado" data-i="spacing" data-c></button>
+    <i class="gap"></i>
+    <button class="b" data-pop="p-insert" data-i="plus" data-l="Insertar" data-c aria-label="Insertar"></button>
+  </div>
+  <div class="ctx" data-ctx="table">
+    <span class="where">Tabla</span>
+    <button class="b" data-i="rowAbove" aria-label="Fila encima"></button><button class="b" data-i="rowBelow" aria-label="Fila debajo"></button>
+    <button class="b" data-i="colLeft" aria-label="Columna a la izquierda"></button><button class="b" data-i="colRight" aria-label="Columna a la derecha"></button>
+    <button class="b" data-i="delCells" data-c aria-label="Eliminar"></button>
+    <i class="gap"></i>
+    <button class="b" data-i="merge" data-l="Combinar" aria-label="Combinar celdas"></button><button class="b" data-i="split" aria-label="Dividir celda"></button>
+    <i class="gap"></i>
+    <button class="b" data-i="borders" data-c aria-label="Bordes"></button><button class="b" data-i="shade" data-pop="p-mark" aria-label="Sombreado"></button>
+    <button class="b" data-i="header" data-l="Encabezado" aria-pressed="true" data-toggle aria-label="Fila de encabezado"></button>
+    <i class="gap"></i>
+    <button class="b" data-cmd="bold" aria-label="Negrita" aria-pressed="false"><span class="glyph">N</span></button>
+    <button class="b" data-i="left" data-pop="p-align" data-c aria-label="Alineación"></button>
+  </div>
+  <div class="ctx" data-ctx="image">
+    <span class="where">Imagen</span>
+    <button class="b" data-i="wInline" data-r="w" aria-pressed="true" aria-label="En línea con el texto"></button><button class="b" data-i="wSquare" data-r="w" aria-pressed="false" aria-label="Texto alrededor"></button><button class="b" data-i="wTop" data-r="w" aria-pressed="false" aria-label="Texto arriba y abajo"></button><button class="b" data-i="wBehind" data-r="w" aria-pressed="false" aria-label="Detrás del texto"></button>
+    <i class="gap"></i>
+    <button class="b" data-i="crop" data-l="Recortar" aria-label="Recortar"></button>
+    <button class="b" data-i="image" data-l="Cambiar" aria-label="Cambiar imagen"></button>
+    <button class="b" data-i="caption" data-l="Pie de foto" aria-label="Pie de foto"></button>
+    <button class="b" data-i="alt" data-l="Descripción" aria-label="Texto alternativo"></button>
+  </div>
+  <i class="push"></i>
+  <button class="b" data-i="suggest" data-l="Sugerir cambios" data-toggle aria-pressed="false" aria-label="Sugerir cambios"></button>
+  <button class="b" data-i="comment" aria-label="Comentar"></button>
+  <button class="b find" id="openPal" aria-label="Buscar acción" data-i="search"><kbd>Ctrl K</kbd></button>
+</div>
+
+<main class="stage">
+  <nav class="spine" aria-label="Esquema del documento"></nav>
+  <div class="scroll" id="scroll">
+    <div class="sheet"><article class="page"><div class="hd"><span>Estudio Marea</span><span>Propuesta 041</span></div>
+      <div class="ed" contenteditable="true" spellcheck="false">
+        <h1>Un mercado que vuelve a abrir por la tarde</h1>
+        <p class="sub">Propuesta de reforma para el mercado de Abastos de Villaluz</p>
+        <p>El mercado cierra a las dos porque nada invita a quedarse. Falta sombra en la plaza, luz en los pasillos centrales y un lugar donde sentarse. Proponemos <span class="hl" data-n="n1">tres intervenciones que se pueden hacer sin cerrar ni un solo día</span>.</p>
+        <figure tabindex="0" contenteditable="false"><svg class="pic" viewBox="0 0 602 250" role="img" aria-label="Alzado del mercado con la nueva cubierta"><rect width="602" height="250" fill="#dfe6ea"/><circle cx="478" cy="70" r="30" fill="#ffd21f"/><path d="M0 206H602V250H0Z" fill="#b9c3c8"/><path d="M58 206V122L128 84L198 122L268 84L338 122L408 84L478 122V206Z" fill="#fff"/><path d="M50 124 128 80 198 118 268 80 338 118 408 80 486 124 478 128 408 90 338 128 268 90 198 128 128 90 58 128Z" fill="#17181a"/><g fill="#33424a"><path d="M82 206V148H114V206ZM142 206V148H174V206ZM222 206V148H254V206ZM282 206V148H314V206ZM362 206V148H394V206ZM422 206V148H454V206Z"/></g><path d="M478 142H574V148H478Z" fill="#17181a"/><path d="M568 148H572V206H568Z" fill="#17181a"/><g fill="#17181a"><path d="M504 194H548V198H504ZM508 198H511V206H508ZM541 198H544V206H541Z"/></g></svg><figcaption>Figura 1. Alzado sur, con la marquesina que da sombra a la plaza.</figcaption><i class="g" style="left:-5px;top:-5px"></i><i class="g" style="right:-5px;top:-5px"></i><i class="g" style="right:-5px;top:245px"></i><i class="g" style="left:-5px;top:245px"></i></figure>
+        <h2>Qué cambia</h2>
+        <h3>La cubierta</h3>
+        <p>Sustituimos una de cada tres placas por policarbonato celular. Entra luz natural hasta las siete en invierno <del>y se ahorra mucho en electricidad</del> <ins data-n="n2">y el consumo eléctrico baja un 38 %</ins>.</p>
+        <h3>La plaza</h3>
+        <p>Una marquesina de dieciocho metros une la entrada con la parada del autobús. Debajo caben doce mesas de los puestos que ya cocinan.</p>
+      </div><div class="ft"><span>Diciembre de 2026</span><span>1</span></div></article>
+      <aside class="note" id="n1" style="top:262px"><b>Lucía Ferrán</b><time>10:42</time><p>¿Podemos prometerlo? El pasillo norte necesita andamio.</p><div class="act"><button>Responder</button><button data-done>Resolver</button></div></aside>
+      <aside class="note" id="n2" style="top:816px"><b>Tomás Rey</b><time>ayer</time><p>Cambia una frase por el dato del estudio energético.</p><div class="act"><button data-acc>Aceptar</button><button data-rej>Rechazar</button></div></aside>
+    </div>
+    <div class="sheet"><article class="page"><div class="hd"><span>Estudio Marea</span><span>Propuesta 041</span></div>
+      <div class="ed" contenteditable="true" spellcheck="false">
+        <h2 style="margin-top:0">Calendario y coste</h2>
+        <p>Los trabajos se hacen de lunes a jueves, de tres a nueve. Los puestos no pierden ninguna mañana de venta.</p>
+        <table><tr><th>Fase</th><th>Semanas</th><th>Empieza</th><th>Importe</th></tr><tr><td>Cubierta</td><td>6</td><td>1 de febrero</td><td>84.200 €</td></tr><tr><td>Marquesina</td><td>5</td><td>15 de marzo</td><td>61.750 €</td></tr><tr><td>Iluminación</td><td>3</td><td>19 de abril</td><td>22.400 €</td></tr><tr><td><b>Total</b></td><td><b>14</b></td><td></td><td><b>168.350 €</b></td></tr></table>
+        <h2>Qué necesitamos</h2>
+        <ul><li>Acceso a la azotea desde el 25 de enero</li><li>Un punto de agua en la plaza</li><li>El listado de puestos que quieren mesa</li></ul>
+        <p>Con el visto bueno antes del 15 de enero, el mercado abre por la tarde en mayo.</p>
+      </div><div class="ft"><span>Diciembre de 2026</span><span>2</span></div></article></div>
+  </div>
+</main>
+
+<footer class="foot"><div><button id="pg">Página 1 de 2</button><button id="wc"></button><button>Español</button></div><div><button id="theme">Oscuro</button><button data-z="-10" aria-label="Alejar">−</button><button id="zv">100 %</button><button data-z="10" aria-label="Acercar">+</button></div></footer>
+
+<div popover class="pop" id="p-file"><button>Nuevo<kbd>Ctrl N</kbd></button><button>Abrir…<kbd>Ctrl O</kbd></button><button>Recientes</button><hr><button>Guardar<kbd>Ctrl S</kbd></button><button>Guardar como…<kbd>Ctrl Mayús S</kbd></button><button>Exportar a PDF…</button><button>Imprimir…<kbd>Ctrl P</kbd></button><hr><button>Combinar correspondencia…</button><button>Configurar página…</button><button>Ajustes</button></div>
+<div popover class="pop styles" id="p-style"><button data-st="h1" style="font-size:22px;font-weight:700">Título</button><button data-st="h2" style="font-size:18px;font-weight:700">Título 1</button><button data-st="h3" style="font-size:15px;font-weight:700">Título 2</button><button data-st="p">Cuerpo</button><button data-st="blockquote" style="font-style:italic">Cita</button><hr><button style="font-family:var(--ui)">Crear a partir de la selección…</button></div>
+<div popover class="pop" id="p-font"><button style="font-family:Aptos,Calibri">Aptos</button><button style="font-family:Calibri">Calibri</button><button style="font-family:Cambria">Cambria</button><button style="font-family:Georgia">Georgia</button><button style="font-family:'Sitka Text'" aria-checked="true">Sitka Text</button><button style="font-family:'Times New Roman'">Times New Roman</button></div>
+<div popover class="pop" id="p-color"><div class="grid" data-g="foreColor"></div></div>
+<div popover class="pop" id="p-mark"><div class="grid" data-g="hiliteColor"></div></div>
+<div popover class="pop" id="p-align"><button data-al="justifyLeft" data-i="left" data-l="Izquierda"><kbd>Ctrl Q</kbd></button><button data-al="justifyCenter" data-i="center" data-l="Centro"><kbd>Ctrl T</kbd></button><button data-al="justifyRight" data-i="right" data-l="Derecha"><kbd>Ctrl D</kbd></button><button data-al="justifyFull" data-i="just" data-l="Justificado"><kbd>Ctrl J</kbd></button></div>
+<div popover class="pop" id="p-space"><button>Sencillo</button><button aria-checked="true">1,15</button><button>1,5</button><button>Doble</button><hr><button>Sangría y espaciado…</button></div>
+<div popover class="pop" id="p-insert"><button data-i="image" data-l="Imagen…"></button><button data-i="table" data-l="Tabla"></button><button data-i="shape" data-l="Forma o cuadro de texto"></button><button data-i="eq" data-l="Ecuación"></button><hr><button data-i="link" data-l="Enlace"><kbd>Ctrl Mayús K</kbd></button><button data-i="foot" data-l="Nota al pie"></button><button data-i="toc" data-l="Índice"></button><hr><button data-i="break" data-l="Salto de página"><kbd>Ctrl Intro</kbd></button><button data-i="hf" data-l="Encabezado y pie"></button></div>
+<dialog id="pal" aria-label="Buscar acción"><input placeholder="Busca una acción o un título" role="combobox" aria-expanded="true" aria-controls="res"><div class="res" id="res" role="listbox"></div></dialog>
+
+<script>
+/* Icon language. h: hairline, what is already on the page. s/k: ink, what the tool does. */
+const I={
+plus:{s:"M9 4H11V9H16V11H11V16H9V11H4V9H9Z"},minus:{s:"M5 9H15V11H5Z"},
+min:{h:"M5.5 10.5H14.5"},max:{h:"M5.5 5.5H14.5V14.5H5.5Z"},x:{h:"M5.5 5.5 14.5 14.5M14.5 5.5 5.5 14.5"},
+undo:{h:"M6.5 7.5H12.5A4 4 0 0 1 12.5 15.5H7.5",s:"M2 7.5 7.5 3.5V11.5Z"},redo:{h:"M13.5 7.5H7.5A4 4 0 0 0 7.5 15.5H12.5",s:"M18 7.5 12.5 3.5V11.5Z"},
+left:{h:"M2.5 2.5V17.5",s:"M4 4H16V6H4ZM4 9H11V11H4ZM4 14H14V16H4Z"},right:{h:"M17.5 2.5V17.5",s:"M4 4H16V6H4ZM9 9H16V11H9ZM6 14H16V16H6Z"},
+center:{h:"M10.5 2V3M10.5 7V8M10.5 12V13M10.5 17V18",s:"M3 4H18V6H3ZM7 9H14V11H7ZM5 14H16V16H5Z"},just:{h:"M2.5 2.5V17.5M17.5 2.5V17.5",s:"M4 4H16V6H4ZM4 9H16V11H4ZM4 14H16V16H4Z"},
+bullets:{h:"M8.5 4.5H17.5M8.5 10.5H17.5M8.5 16.5H17.5",s:"M2 3H5V6H2ZM2 9H5V12H2ZM2 15H5V18H2Z"},
+numbers:{h:"M8.5 5.5H17.5M8.5 14.5H17.5",s:"M3 2H5V9H3.4V4H2V3ZM2 11H6V15H3.6V16.6H6V18H2V13.7H4.4V12.4H2Z"},
+spacing:{h:"M9.5 3.5H17.5M9.5 10.5H17.5M9.5 17.5H17.5",s:"M4.5 2 8 6.5H5.5V14.5H8L4.5 19 1 14.5H3.5V6.5H1Z"},
+mark:{h:"M2.5 17.5H17.5",s:"M12 2 17 7 10 14H5V9ZM3 14H5V16H3Z"},
+image:{h:"M2.5 3.5H17.5V16.5H2.5Z",s:"M4 15 8.5 8 11.5 12 13 10 16 15ZM12 5.5H15V8.5H12Z"},
+table:{h:"M2.5 7.5V16.5H17.5V7.5M2.5 12.5H17.5M7.5 7.5V16.5M12.5 7.5V16.5",s:"M2 3H18V7H2Z"},
+shape:{h:"M2.5 2.5H12.5V12.5H2.5Z",s:"M13 8A5 5 0 1 1 13 18 5 5 0 0 1 13 8Z"},
+eq:{h:"M8.5 4.5H17.5",k:"M2 11H4L6 16 8.5 4.5",s:"M10 8H12L13.5 10.5 15 8H17L14.5 12 17 16H15L13.5 13.5 12 16H10L12.5 12Z"},
+link:{h:"M7.5 5.5H2.5V14.5H7.5M12.5 5.5H17.5V14.5H12.5",s:"M6 9H14V11H6Z"},
+foot:{h:"M2.5 3.5H12.5M2.5 7.5H10.5M2.5 13.5H7.5",s:"M15 2H17V8H15.4V4H14V3ZM2 16H18V18H2Z"},
+toc:{h:"M8.5 4.5H13.5M10.5 10.5H13.5M8.5 16.5H13.5",s:"M2 3H8V6H2ZM4 9H10V12H4ZM2 15H8V18H2ZM15 3H18V6H15ZM15 9H18V12H15ZM15 15H18V18H15Z"},
+break:{h:"M4.5 6.5V2.5H15.5V6.5M4.5 13.5V17.5H15.5V13.5",s:"M1 9H5V11H1ZM8 9H12V11H8ZM15 9H19V11H15Z"},
+hf:{h:"M3.5 1.5H16.5V18.5H3.5Z",s:"M5 3H15V6H5ZM5 15H15V17H5Z"},
+suggest:{h:"M2.5 6.5H11.5M2.5 12.5H7.5",s:"M2 5.5H9V7.5H2ZM13 7 17 13H14V18H12V13H9Z"},
+comment:{h:"M2.5 3.5H17.5V13.5H9.5L5.5 17.5V13.5H2.5Z",s:"M5 6H15V8H5ZM5 10H11V11.5H5Z"},
+search:{h:"M5.5 8.5A3 3 0 0 1 8.5 5.5",k:"M8.5 3A5.5 5.5 0 1 1 8.5 14 5.5 5.5 0 0 1 8.5 3Z",s:"M12.2 13.6 13.6 12.2 18.4 17 17 18.4Z"},
+rowAbove:{h:"M2.5 9.5H17.5V17.5H2.5ZM2.5 13.5H17.5M10.5 9.5V17.5",s:"M2 2H18V7H2Z"},rowBelow:{h:"M2.5 2.5H17.5V10.5H2.5ZM2.5 6.5H17.5M10.5 2.5V10.5",s:"M2 13H18V18H2Z"},
+colLeft:{h:"M9.5 2.5H17.5V17.5H9.5ZM13.5 2.5V17.5M9.5 10.5H17.5",s:"M2 2H7V18H2Z"},colRight:{h:"M2.5 2.5H10.5V17.5H2.5ZM6.5 2.5V17.5M2.5 10.5H10.5",s:"M13 2H18V18H13Z"},
+delCells:{h:"M2.5 2.5H17.5V9M2.5 2.5V17.5H9M2.5 7.5H17.5M7.5 2.5V17.5",k:"M11 11 18 18M18 11 11 18"},
+merge:{h:"M2.5 3.5H17.5V16.5H2.5Z",s:"M4 9H6V6.5L9.5 10 6 13.5V11H4ZM16 9H14V6.5L10.5 10 14 13.5V11H16Z"},
+split:{h:"M2.5 3.5H17.5V16.5H2.5Z",s:"M9 3H11V17H9ZM8 7V13L4.5 10ZM12 7V13L15.5 10Z"},
+borders:{h:"M10.5 5V16M5 10.5H16",k:"M3 3H18V18H3Z"},shade:{h:"M2.5 2.5H17.5V17.5H2.5ZM10.5 2.5V17.5M2.5 10.5H17.5",s:"M11 11H17V17H11Z"},
+header:{h:"M2.5 8.5V17.5H17.5V8.5M2.5 13.5H17.5M10.5 8.5V17.5",s:"M2 2H18V8H2Z"},
+wInline:{h:"M2.5 4.5H17.5M12.5 12.5H17.5M2.5 16.5H17.5",s:"M2 7H10V13H2Z"},wSquare:{h:"M2.5 3.5H17.5M12.5 7.5H17.5M12.5 12.5H17.5M2.5 16.5H17.5",s:"M2 6H10V14H2Z"},wTop:{h:"M2.5 3.5H17.5M2.5 16.5H17.5",s:"M6 6H14V14H6Z"},wBehind:{h:"M1.5 4.5H4M16 4.5H18.5M1.5 8.5H4M16 8.5H18.5M1.5 12.5H4M16 12.5H18.5M1.5 16.5H18.5",s:"M5 3H15V14H5Z"},
+crop:{h:"M7.5 7.5H12.5V12.5H7.5Z",k:"M5 1V15H19M1 5H15V19"},caption:{h:"M2.5 2.5H17.5V12.5H2.5Z",s:"M2 15H13V17H2Z"},alt:{h:"M2.5 3.5H17.5V16.5H2.5Z",s:"M5 7H15V9H5ZM5 11H12V13H5Z"}
+};
+const icon=n=>{const d=I[n];return `<svg class="i" viewBox="0 0 20 20" aria-hidden="true">${d.h?`<path class="h" d="${d.h}"/>`:""}${d.s?`<path class="s" d="${d.s}"/>`:""}${d.k?`<path class="k" d="${d.k}"/>`:""}</svg>`};
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+$$("[data-i]").forEach(b=>{const rest=b.innerHTML;b.innerHTML=icon(b.dataset.i)+(b.dataset.l?`<span class="${b.closest(".bar")?"lbl":""}">${b.dataset.l}</span>`:"")+rest+("c" in b.dataset?'<svg class="c"><path d="M0 0H7L3.5 4Z"/></svg>':"")});
+$$(".bar [aria-label]").forEach(b=>b.title=b.getAttribute("aria-label"));
+
+/* popovers grow from their trigger; from the keyboard they just appear */
+let lastKey=false,opener;addEventListener("keydown",()=>lastKey=true,true);addEventListener("pointerdown",()=>lastKey=false,true);
+$$("[data-pop]").forEach(b=>{const p=$("#"+b.dataset.pop);b.setAttribute("aria-expanded","false");let was=false;
+  b.addEventListener("pointerdown",()=>was=p.matches(":popover-open"));
+  b.addEventListener("click",()=>{if(was&&!lastKey){was=false;return}opener=b;p.classList.toggle("now",lastKey);p.showPopover();const r=b.getBoundingClientRect(),w=p.offsetWidth,x=Math.min(r.left,innerWidth-w-8);p.style.left=x+"px";p.style.top=r.bottom+5+"px";p.style.transformOrigin=(r.left+r.width/2-x)+"px 0";b.setAttribute("aria-expanded","true");if(lastKey)$("button",p)?.focus()});
+  p.addEventListener("toggle",e=>{if(e.newState==="closed"&&(opener===b))b.setAttribute("aria-expanded","false")})});
+$$(".pop").forEach(p=>{p.addEventListener("mousedown",e=>e.preventDefault());p.addEventListener("click",e=>{if(e.target.closest("button"))p.hidePopover()});
+  p.addEventListener("keydown",e=>{const l=$$("button",p),i=l.indexOf(document.activeElement);if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();l[(i+(e.key==="ArrowDown"?1:-1)+l.length)%l.length].focus()}})});
+const cols=["#17181a","#5b5e63","#b3261e","#c65a11","#8a6d00","#0b6b4f","#1f5fa8","#6d3f9c"],marks=["transparent","#fff2a8","#ffd9b8","#ffd0d0","#d3f0e2","#cfe3fa","#e6dbf5","#e4e5e7"];
+$$(".grid").forEach(g=>(g.dataset.g==="foreColor"?cols:marks).forEach(c=>{const b=document.createElement("button");b.style.setProperty("--c",c);b.setAttribute("aria-label",c==="transparent"?"Sin color":c);b.onclick=()=>{document.execCommand(g.dataset.g,false,c);if(g.dataset.g==="foreColor")$(".swatch i").style.background=c};g.append(b)}));
+
+/* formatting on the real selection */
+const cmd=c=>{document.execCommand(c);sync()};
+$(".bar").addEventListener("mousedown",e=>{if(!e.target.closest("input"))e.preventDefault()});
+$$("[data-cmd]").forEach(b=>b.onclick=()=>cmd(b.dataset.cmd));
+$$("[data-st]").forEach(b=>b.onclick=()=>{document.execCommand("formatBlock",false,b.dataset.st);sync()});
+$$("[data-al]").forEach(b=>b.onclick=()=>{cmd(b.dataset.al);$("#alignBtn .i").outerHTML=icon(b.dataset.i)});
+$$("[data-toggle]").forEach(b=>b.onclick=()=>b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true"));
+$$("[data-r]").forEach(b=>b.onclick=()=>$$(`[data-r=${b.dataset.r}]`).forEach(o=>o.setAttribute("aria-pressed",o===b)));
+$$("[data-size]").forEach(b=>b.onclick=()=>{const i=$(".size input");i.value=Math.max(6,+i.value+ +b.dataset.size)});
+const names={H1:["Título","27"],H2:["Título 1","16"],H3:["Título 2","12"],BLOCKQUOTE:["Cita","11"]};
+function ctx(n){document.body.classList.toggle("pointer",!lastKey);$$(".ctx").forEach(c=>c.classList.toggle("on",c.dataset.ctx===n))}
+function sync(){const n=getSelection().anchorNode,el=n&&(n.nodeType===1?n:n.parentElement);if(!el?.closest(".ed"))return;
+  $$("[data-cmd][aria-pressed]").forEach(b=>b.setAttribute("aria-pressed",document.queryCommandState(b.dataset.cmd)));
+  const s=names[el.closest("h1,h2,h3,blockquote")?.tagName]||(el.closest(".sub")?["Subtítulo","13,5"]:["Cuerpo","11"]);$("#styleName").textContent=s[0];$(".size input").value=s[1];
+  const td=el.closest("td,th");$$(".cur",$("#scroll")).forEach(c=>c.classList.remove("cur"));td?.classList.add("cur");
+  $$("figure").forEach(f=>f.classList.remove("on"));ctx(td?"table":"text");
+  const h=el.closest("[data-n]");$$(".note").forEach(x=>x.classList.toggle("on",x.id===h?.dataset.n))}
+document.addEventListener("selectionchange",sync);
+$$("figure").forEach(f=>f.addEventListener("click",e=>{e.stopPropagation();getSelection().removeAllRanges();f.focus({preventScroll:true});f.classList.add("on");ctx("image")}));
+$$("[data-done]").forEach(b=>b.onclick=()=>{const n=b.closest(".note");$(`[data-n=${n.id}]`).classList.remove("hl");n.remove()});
+const settle=(b,a)=>{const n=b.closest(".note"),i=$("ins"),d=$("del");a?(i.replaceWith(...i.childNodes),d.remove()):(d.replaceWith(...d.childNodes),i.remove());n.remove()};
+$$("[data-acc]").forEach(b=>b.onclick=()=>settle(b,true));$$("[data-rej]").forEach(b=>b.onclick=()=>settle(b,false));
+
+/* outline */
+const heads=$$(".ed h1,.ed h2,.ed h3"),spine=$(".spine"),scr=$("#scroll");
+const go=h=>{scr.scrollTop+=h.getBoundingClientRect().top-scr.getBoundingClientRect().top-60};
+heads.forEach(h=>{const b=document.createElement("button");b.className="l"+h.tagName[1];b.innerHTML="<i></i><span></span>";b.lastChild.textContent=h.textContent;b.onclick=()=>go(h);spine.append(b)});
+function track(){const y=scr.getBoundingClientRect().top+90;let c=0;heads.forEach((h,i)=>{if(h.getBoundingClientRect().top<y)c=i});[...spine.children].forEach((b,i)=>b.classList.toggle("cur",i===c));const p=$$(".page").filter(p=>p.getBoundingClientRect().top<innerHeight/2).length;$("#pg").textContent=`Página ${p||1} de 2`}
+scr.addEventListener("scroll",track,{passive:true});track();
+const words=()=>$("#wc").textContent=$$(".ed").map(e=>e.innerText).join(" ").trim().split(/\s+/).length+" palabras";words();document.addEventListener("input",words);
+
+let z=100;$$("[data-z]").forEach(b=>b.onclick=()=>zoom(z+ +b.dataset.z));const zoom=v=>{z=Math.max(50,Math.min(200,v));document.documentElement.style.setProperty("--z",z/100);$("#zv").textContent=z+" %"};$("#zv").onclick=()=>zoom(100);
+const theme=()=>{const d=document.documentElement.dataset.theme==="dark";document.documentElement.dataset.theme=d?"light":"dark";$("#theme").textContent=d?"Oscuro":"Claro"};$("#theme").onclick=theme;
+
+/* command palette, never animated */
+const acts=[["Negrita","Ctrl N",()=>cmd("bold")],["Cursiva","Ctrl K",()=>cmd("italic")],["Insertar tabla",""],["Insertar imagen…",""],["Insertar ecuación",""],["Insertar índice",""],["Insertar nota al pie",""],["Salto de página","Ctrl Intro"],["Sugerir cambios","",()=>$("[data-i=suggest]").click()],["Aceptar todos los cambios",""],["Buscar y reemplazar","Ctrl H"],["Exportar a PDF…",""],["Imprimir…","Ctrl P"],["Combinar correspondencia…",""],["Cambiar entre claro y oscuro","",theme],["Página horizontal",""],["Contar palabras",""]];
+acts[0][1]="Ctrl B";acts[1][1]="Ctrl I";
+const pal=$("#pal"),inp=$("input",pal),res=$("#res");let cur=0,list=[],saved;
+const norm=s=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
+function draw(){const q=norm(inp.value.trim());const a=acts.filter(x=>norm(x[0]).includes(q)).slice(0,q?20:8),t=heads.filter(h=>norm(h.textContent).includes(q));list=[...a.map(x=>x[2]||(()=>{})),...t.map(h=>()=>go(h))];cur=Math.min(cur,Math.max(0,list.length-1));res.innerHTML="";let i=0;
+  const sec=(n,l,f)=>{if(!l.length)return;const d=document.createElement("div");d.textContent=n;res.append(d);l.forEach(x=>{const b=document.createElement("button"),k=i++;b.role="option";b.tabIndex=-1;b.setAttribute("aria-selected",k===cur);f(b,x);b.onmousemove=()=>{if(cur!==k){cur=k;mark()}};b.onclick=()=>run(k);res.append(b)})};
+  sec("Acciones",a,(b,x)=>{b.textContent=x[0];if(x[1]){const k=document.createElement("kbd");k.textContent=x[1];b.append(k)}});sec("En este documento",t,(b,h)=>{b.textContent=h.textContent});
+  if(!list.length){const d=document.createElement("div");d.textContent="Nada con ese nombre. Prueba con otra palabra.";res.append(d)}}
+const mark=()=>$$("button",res).forEach((b,i)=>{b.setAttribute("aria-selected",i===cur);if(i===cur)b.scrollIntoView({block:"nearest"})});
+const run=i=>{const f=list[i];pal.close();if(saved){const s=getSelection();s.removeAllRanges();s.addRange(saved)}f?.()};
+const open=()=>{const s=getSelection();saved=s.rangeCount?s.getRangeAt(0).cloneRange():null;inp.value="";cur=0;pal.showModal();draw()};
+$("#openPal").onclick=open;inp.oninput=()=>{cur=0;draw()};
+pal.addEventListener("keydown",e=>{if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();cur=(cur+(e.key==="ArrowDown"?1:-1)+list.length)%(list.length||1);mark()}if(e.key==="Enter"){e.preventDefault();run(cur)}});
+pal.addEventListener("click",e=>{if(e.target===pal)pal.close()});
+addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==="k"){e.preventDefault();pal.open?pal.close():open()}});
+</script>
+</body></html>
