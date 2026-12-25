@@ -41,7 +41,7 @@ export interface PopoverProps {
   /** `menu` moves with the arrows; `dialog` is for free content. */
   role?: "menu" | "listbox" | "dialog";
   label?: string;
-  /** Moves the focus inside even when it was opened with the pointer. */
+  /** Moves the focus inside even when it was opened with the pointer. It goes to `data-autofocus`, or to what is chosen, or to the first control. */
   autoFocus?: boolean;
   className?: string;
   style?: CSSProperties;
@@ -72,7 +72,8 @@ export function Popover({ open, onClose, anchor, align = "start", role = "dialog
     element.showPopover();
     place(element, anchor, align);
     if (instant || autoFocus) {
-      const start = element.querySelector<HTMLElement>('[autofocus],[aria-checked="true"],[aria-selected="true"]')
+      const start = element.querySelector<HTMLElement>("[data-autofocus]")
+        ?? element.querySelector<HTMLElement>('[aria-checked="true"],[aria-selected="true"]')
         ?? element.querySelector<HTMLElement>(FOCUSABLE);
       start?.focus();
       start?.scrollIntoView({ block: "nearest" });
@@ -111,6 +112,8 @@ export function Popover({ open, onClose, anchor, align = "start", role = "dialog
 
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation();
+    // If this closes it, the button that gets the focus back would hear the same key and open it again.
+    if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.target.form) event.preventDefault();
     if (event.key === "Tab" && role !== "dialog") {
       event.preventDefault();
       close.current();

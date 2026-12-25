@@ -43,6 +43,7 @@ node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or
 node src-tauri/tests/app/fonts.mjs        Aptos with the fonts of Office, without them and damaged: add --debug
 node src-tauri/tests/app/output.mjs       PDF and printing with far, broken and 200 big pictures, what is not drawn, and the memory: add --debug
 node src-tauri/tests/app/selected.mjs     keys with a chart, a diagram, an embedded file or a block selected: add --debug
+node src-tauri/tests/app/pickers.mjs      font, page and link: they open with the focus where one writes: add --debug
 node src-tauri/tests/app/measure.mjs      memory, time and size of the PDF of an album of 60 photographs, or as many as you say
 node src-tauri/tests/app/marks.mjs        page borders, line numbers and drop caps: add --debug
 node src-tauri/tests/app/start.mjs        time until the window and the text, release build

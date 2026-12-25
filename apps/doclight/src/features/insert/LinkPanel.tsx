@@ -62,7 +62,7 @@ export default function LinkPanel({ editor, close }: PanelProps) {
     <Popover open onClose={close} anchor={anchor} label={t("insert.link.title")} autoFocus className="fx-link">
       <form onSubmit={(event) => { event.preventDefault(); apply(); }}>
         {initial.single && <TextField label={t("insert.link.text")} value={text} onChange={setText} />}
-        <TextField label={t("insert.link.target")} value={target} placeholder={t("insert.link.placeholder")} ref={field}
+        <TextField label={t("insert.link.target")} value={target} placeholder={t("insert.link.placeholder")} ref={field} data-autofocus
           error={unsafe ? t("insert.link.unsafe") : undefined}
           onChange={(value) => { setTarget(value); setPlace(null); }}
           onKeyDown={(event) => {
