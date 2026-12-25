@@ -66,6 +66,8 @@ export interface FillOptions {
   room: NoteRoom | null;
   /** Place something even if it does not fit. False when another frame may be emptier. */
   force: boolean;
+  /** Rows are never cut: in columns a row can only move as a whole. */
+  wholeRows?: boolean;
   /** Content of a table cell. */
   nested?: boolean;
 }
@@ -81,7 +83,10 @@ export function topSpace(boxes: readonly Box[], index: number, mode: TopSpace): 
   const box = boxes[index];
   if (mode === "none") return 0;
   if (mode === "lead") return box.lead;
-  if (mode === "section") return Math.max(0, box.before - (index > 0 ? boxes[index - 1].after : 0));
+  if (mode === "section") {
+    const above = boxes[index - 1]?.mark ? boxes[index - 2] : boxes[index - 1];
+    return Math.max(0, box.before - (above?.after ?? 0));
+  }
   return box.before;
 }
 
@@ -149,7 +154,8 @@ export function fill(boxes: readonly Box[], start: Cursor, options: FillOptions)
 
     if (box.kind === "text") {
       const forced = box.forced.length > (resumed?.text?.forced ?? 0);
-      if (!continuing && !forced && box.notes.length === 0 && fitTop + box.fit <= available() + EPS) {
+      if (box.mark && !isFirst) accept(top + box.h, fit);
+      else if (!continuing && !forced && box.notes.length === 0 && fitTop + box.fit <= available() + EPS) {
         accept(top + box.h, fitTop + box.fit);
       } else {
         const result = placeText(box, resumed?.text, top, fitTop, limit, room, options.force && isFirst);
@@ -298,7 +304,7 @@ function placeTable(
       ? rows[at].cells().map((cell) => ({ cell, brk: null, bottom: bottoms[at]?.[0] ?? bottom }))
       : [];
     const next = new Map<Cell, Cursor | null>();
-    for (const cell of rows[at].spanning()) {
+    for (const cell of options.wholeRows ? [] : rows[at].spanning()) {
       const from = begun.has(cell) ? begun.get(cell)! : startOf;
       if (from === null) {
         next.set(cell, null);
@@ -352,7 +358,7 @@ function placeTable(
     }
 
     // Split the row when every cell can leave at least one line on this side.
-    if (!current.cantSplit || only) {
+    if (!options.wholeRows && (!current.cantSplit || only)) {
       const space = limit - (room?.height ?? 0);
       const start = bottom;
       const cells: CellBreak[] = [];

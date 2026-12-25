@@ -82,6 +82,9 @@ export function lineBoxes(
 
 const quarter = (value: number) => Math.round(value * 4) / 4;
 
+/** Ends a section and has nothing else in it. */
+export const isSectionMark = (node: PmNode): boolean => Boolean(node.attrs.sectionId) && node.content.size === 0;
+
 export class Measurer {
   private readonly css = new Map<string, BlockCss>();
   private natural = false;
@@ -131,7 +134,7 @@ export class Measurer {
     const isText = node.isTextblock;
     const topGap = !nested && host.hasTopGap(pos);
     if (node.type.name === "table" && host.hasGaps(pos, pos + node.nodeSize)) this.enterNatural();
-    const css = this.blockCss(el, isText && !nested, topGap);
+    const css = this.blockCss(el, isText && !nested && !node.attrs.sectionId, topGap);
     const rect = el.getBoundingClientRect();
     const gaps = isText && !this.natural ? host.lineGaps(pos, pos + node.nodeSize) : [];
     const h = rect.height / scale - gaps.reduce((sum, gap) => sum + gap.gap, 0);
@@ -149,7 +152,14 @@ export class Measurer {
       if (child.type.name === "footnoteRef") base.notes.push(String(child.attrs.noteId));
       else if (child.attrs.anchor && child.isInline) base.anchors.push(rel + 1);
     });
-    if (isText) return this.textBox(base, node, el, css);
+    if (isText) {
+      const box = this.textBox(base, node, el, css);
+      if (isSectionMark(node) && previous?.box.kind === "text" && !previous.box.sectionEnd) {
+        box.mark = true;
+        box.fit = 0;
+      }
+      return box;
+    }
     if (node.type.name === "table" && el instanceof HTMLTableElement) return this.tableBox(base, node, el);
     const atom: AtomBox = { ...base, kind: "atom" };
     return atom;

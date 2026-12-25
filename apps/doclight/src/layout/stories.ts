@@ -70,7 +70,11 @@ export class Stories {
         const label = document.createElement("sup");
         label.className = "dl-note-num";
         label.textContent = context.label ?? "";
-        first.prepend(label);
+        // The file has its own mark for the number, in a run that would make the line taller.
+        let mark: Element | null = first.querySelector("[title=noteNumber]");
+        while (mark && mark.parentElement !== first) mark = mark.parentElement;
+        if (mark) mark.replaceWith(label);
+        else first.prepend(label);
       } else if (context.label) {
         first?.querySelectorAll(".dl-note-ref").forEach((ref) => ref.setAttribute("data-mark", context.label!));
       }
@@ -116,7 +120,7 @@ export class Stories {
     }
     const lines = groupLines(rects);
     return lines.map((line, index) =>
-      Math.round((index === lines.length - 1 ? height : (line.bottom + lines[index + 1].top) / 2) * 4) / 4);
+      Math.round((index === lines.length - 1 ? height : (line.bottom + lines[index + 1].top) / 2) * 64) / 64);
   }
 
   /** One line of plain body text, which is what Word leaves for the rule above the notes. */
@@ -126,7 +130,7 @@ export class Stories {
     element.className = `${this.rootClass()} dl-story`;
     element.innerHTML = '<p class="s-default" style="--dl-lm:1;--dl-lf:0pt;--dl-sb:0pt;--dl-sa:0pt">x</p>';
     this.host().append(element);
-    this.separator = Math.round((element.getBoundingClientRect().height / this.scale()) * 4) / 4 || 18;
+    this.separator = Math.round((element.getBoundingClientRect().height / this.scale()) * 64) / 64 || 18;
     element.remove();
     return this.separator;
   }

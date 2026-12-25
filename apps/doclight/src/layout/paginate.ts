@@ -52,6 +52,8 @@ export interface Break {
   row?: number;
   /** Space added in the flow, pixels. Negative only for blocks. */
   gap: number;
+  /** Space after the block above, which collapses with the gap. */
+  above: number;
   /** Extra displacement that does not push what follows (columns). */
   shift: Shift;
   cells: CellGap[];
@@ -146,7 +148,7 @@ function resolve(
   const stretch = block || need >= 0;
   return {
     box: raw.box, at: raw.at, line: raw.line, forced: raw.forced, row: raw.row,
-    gap: stretch ? need : 0,
+    gap: stretch ? need : 0, above: 0,
     shift: { dx, dy: stretch ? 0 : need },
     cells: raw.at === "row" && stretch ? cellBreaks(raw, (bottom) => distance(bottom) + previous.dy, y) : [],
     oldBottom: raw.bottom, pagesBack, y, headerY: null,
@@ -195,7 +197,7 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
       let at: Cursor | null = cursor;
       for (let column = 0; column < columns.count && at; column += 1) {
         const result: FillResult = fill(boxes, at, {
-          limit, room, force: atTop && column === 0, top: column === 0 ? top : "none",
+          limit, room, wholeRows: columns.count > 1, force: atTop && column === 0, top: column === 0 ? top : "none",
         });
         results.push(result);
         at = result.next;
@@ -222,9 +224,18 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
         const target = env.snap(y + (raw.at === "block" ? first.y : 0) + result.headerHeight);
         const brk = resolve(raw, distance, target, pending.shift, dx, samePage ? 0 : 1);
         brk.oldBottom = bottom;
+        brk.above = boxes[first.box.index - 1]?.after ?? 0;
         if (result.headerHeight) brk.headerY = y;
         page.breaks.push(brk);
         shift = brk.shift;
+        const second = result.placed[1];
+        if (second && shift.dy) {
+          // The flow still counts the lines that went to the other column: pull the next block back.
+          page.breaks.push({
+            box: second.box, at: "block", gap: second.y - first.bottom + shift.dy, above: first.box.after,
+            shift: { dx, dy: 0 }, cells: [], oldBottom: y + first.bottom, pagesBack: 0, y: env.snap(y + second.y), headerY: null,
+          });
+        }
       }
       for (const placed of result.placed) {
         page.placed.push({ box: placed.box, x: dx, y: y + placed.y, bottom: y + placed.bottom });

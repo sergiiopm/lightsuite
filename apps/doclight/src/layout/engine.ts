@@ -16,6 +16,7 @@ import { Measurer, blockElement, flatten, type FlatBlock, type LineGap } from ".
 import type { NoteSlice } from "./notes";
 import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout } from "./paginate";
 import { buildPrint } from "./print";
+import { spaceCss } from "./spaces";
 import { Stories, fillFields, type StoryContext } from "./stories";
 import type { LayoutInfo, LayoutMeta, LayoutPluginState, PageInfo, PaginationOptions, StoryEditRequest, ViewMode } from "./types";
 
@@ -48,6 +49,7 @@ export class LayoutEngine {
   private readonly host = document.createElement("div");
   private readonly pendingStyle = document.createElement("style");
   private readonly farStyle = document.createElement("style");
+  private readonly spaceStyle = document.createElement("style");
   private far: { from: number; to: number } | null = null;
   private farPause: ReturnType<typeof setTimeout> | undefined;
   private exclusions: (Exclusion & { id: string })[] = [];
@@ -111,6 +113,7 @@ export class LayoutEngine {
     view.dom.addEventListener("keydown", this.onKeyDown, true);
     document.fonts?.addEventListener("loadingdone", this.onFonts);
     window.addEventListener("resize", this.onResize);
+    this.renderSpaces();
     this.schedule();
   }
 
@@ -137,6 +140,7 @@ export class LayoutEngine {
     dom.removeEventListener("keydown", this.onKeyDown, true);
     clearTimeout(this.farPause);
     this.farStyle.remove();
+    this.spaceStyle.remove();
     dom.classList.remove("dl-far", "dl-pending");
     document.fonts?.removeEventListener("loadingdone", this.onFonts);
     window.removeEventListener("resize", this.onResize);
@@ -488,6 +492,7 @@ export class LayoutEngine {
   private partsChanged(parts: DocumentParts): void {
     const old = this.parts;
     this.parts = parts;
+    if (old.styles !== parts.styles) this.renderSpaces();
     if (old.styles !== parts.styles || old.numbering !== parts.numbering || old.settings !== parts.settings) this.invalidate();
     else if (old.sections !== parts.sections || old.finalSectionId !== parts.finalSectionId) this.invalidate();
     else if (old.stories !== parts.stories || old.footnotes !== parts.footnotes || old.media !== parts.media) {
@@ -715,8 +720,9 @@ export class LayoutEngine {
     const own = Math.max(box.before, previous?.after ?? 0);
     if (box.kind === "text") {
       const fresh = this.measurer.box(box.node, box.pos, el, previous && above ? { box: previous, el: above } : null, null);
-      const { before, after, lead, fitLead } = fresh;
+      const { before, after, lead, fitLead, mark, h, fit } = fresh;
       Object.assign(box, { before, after, lead, fitLead });
+      if (mark || box.mark) Object.assign(box, { mark, h, fit });
       return;
     }
     box.lead = above && !gap ? (el.getBoundingClientRect().top - above.getBoundingClientRect().bottom) / this.zoom
@@ -1132,6 +1138,12 @@ export class LayoutEngine {
     return names.join(" ");
   }
 
+  private renderSpaces(): void {
+    const scope = this.rootClass().split(" ").find((name) => name.startsWith("dl-scope-")) ?? "ProseMirror";
+    if (!this.spaceStyle.isConnected) document.head.append(this.spaceStyle);
+    this.spaceStyle.textContent = spaceCss(this.parts, scope);
+  }
+
   private attachHost(): HTMLElement {
     const stage = this.stage ?? this.view.dom.parentElement!;
     if (this.host.parentElement !== stage) stage.append(this.host);
@@ -1299,13 +1311,26 @@ export class LayoutEngine {
     return this.view.state.schema;
   }
 
+  /** For tests: everything the layout decided, comparable between runs. */
+  signature(): string[] {
+    const signature = this.pages.map((page) => JSON.stringify([
+      page.number, page.section, page.variant, page.blank,
+      page.placed.map((placed) => [placed.box.index, Math.round(placed.x), Math.round(placed.y * 4) / 4]),
+      page.breaks.map((brk) => [brk.at, brk.line, brk.row, Math.round(brk.gap * 4) / 4]),
+      page.notes.map((slice) => [slice.id, slice.from, slice.to]),
+    ]));
+    return signature;
+  }
+
   /** For tests: where the text really is against where the layout says it is. */
   audit(): { worst: number; at: number } {
     let worst = 0;
     let at = -1;
+    const seen = new Set<Box>();
     this.pages.forEach((page, index) => {
       for (const placed of page.placed) {
-        if (this.pagesOf(placed.box.index)[0] !== index) continue;
+        if (seen.has(placed.box)) continue;
+        seen.add(placed.box);
         const el = this.elementOf(placed.box);
         if (!el) continue;
         const off = Math.abs(this.toStage(el.getBoundingClientRect().top) - this.tops[index] - placed.y);

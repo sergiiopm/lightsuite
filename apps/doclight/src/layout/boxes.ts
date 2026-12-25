@@ -39,6 +39,8 @@ interface BaseBox {
   breakBefore: boolean;
   /** Section that ends with this box. */
   sectionEnd: string | null;
+  /** An empty paragraph that only ends a section: Word draws it on the last line above, without height. */
+  mark?: boolean;
   /** Footnotes anywhere inside, in order. */
   notes: string[];
   /** Inline objects with an anchor: offsets from `pos`. */

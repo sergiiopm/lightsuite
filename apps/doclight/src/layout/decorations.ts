@@ -2,6 +2,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Decoration, type DecorationSet } from "@tiptap/pm/view";
 import type { Box } from "./boxes";
+import { isSectionMark } from "./measure";
 import type { Break, PageLayout } from "./paginate";
 
 export type SpecKind = "gap" | "static" | "inset" | "anchor" | "exclusion";
@@ -59,7 +60,9 @@ function lastInline(paragraph: PmNode, offset: number): { from: number; to: numb
 export function breakDecorations(brk: Break, into: Wanted[], until: number | null = null): void {
   const { box, gap, shift } = brk;
   if (brk.at === "block") {
-    into.push(node("gap", box, "dl-brk", `--dl-gap:${pxText(gap)}`, { top: true }));
+    // Positive margins collapse with the one above; negative ones add to it.
+    const margin = gap >= brk.above ? gap : gap - brk.above;
+    into.push(node("gap", box, "dl-brk", `--dl-gap:${pxText(margin)}`, { top: true }));
   } else if (brk.at === "line" && box.kind === "text") {
     const base = box.pos + 1;
     const start = base + box.lineStart(brk.line!);
@@ -88,7 +91,7 @@ export function breakDecorations(brk: Break, into: Wanted[], until: number | nul
       if (to > from) {
         into.push({
           from, to, key,
-          make: () => Decoration.inline(from, to, { nodeName: "span", class: "dl-shift", style }, { dl: "gap", key } satisfies LayoutSpec),
+          make: () => Decoration.inline(from, to, { class: "dl-shift", style }, { dl: "gap", key } satisfies LayoutSpec),
         });
       }
     }
@@ -147,8 +150,10 @@ export function staticDecorations(block: PmNode, pos: number): Decoration[] {
       }
     });
   };
-  if (block.isTextblock) visit(block, pos);
-  else block.descendants((child, rel) => {
+  if (block.isTextblock) {
+    visit(block, pos);
+    if (block.attrs.sectionId) add(pos, block, isSectionMark(block) ? "dl-section-end dl-section-mark" : "dl-section-end");
+  } else block.descendants((child, rel) => {
     if (!child.isTextblock) return true;
     visit(child, pos + 1 + rel);
     return false;

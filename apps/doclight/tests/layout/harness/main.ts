@@ -1,22 +1,19 @@
-/** Page the browser tests drive. Mounts the real schema, styles and structure with the pagination plugin. */
-import { baseKeymap } from "@tiptap/pm/commands";
-import { history, redo, undo } from "@tiptap/pm/history";
-import { keymap } from "@tiptap/pm/keymap";
-import { Node as PmNode } from "@tiptap/pm/model";
-import { EditorState, TextSelection } from "@tiptap/pm/state";
-import { EditorView } from "@tiptap/pm/view";
-import { partsPlugin } from "@/editor/core/parts";
-import { structurePlugin } from "@/editor/core/plugins/structure";
-import { stylesheetPlugin } from "@/editor/core/plugins/stylesheet";
-import { TabView, tabsPlugin } from "@/editor/core/plugins/tabs";
-import { doclightSchema } from "@/editor/core/schema";
-import { TableNodeView } from "@/editor/core/views/table";
+/** Page the browser tests drive. The editor exactly as the app creates it, with the pagination plugin. */
+import { Editor, Extension } from "@tiptap/core";
+import { redo, undo } from "@tiptap/pm/history";
+import { TextSelection } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
+import * as core from "@/editor/core";
 import { getLayout, pagination, printPages, type LayoutEngine, type LayoutInfo, type PaginationConfig } from "@/layout";
 import type { DocumentParts, NodeJson } from "@/model/document";
 import * as content from "./content";
 
 interface Harness {
+  core: typeof core;
+  editor: Editor;
   view: EditorView;
+  /** URL of each media id. */
+  media: Record<string, string>;
   layout: LayoutEngine;
   infos: LayoutInfo[];
   edits: unknown[];
@@ -38,6 +35,9 @@ const mount = document.querySelector<HTMLElement>("#mount")!;
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 const harness: Harness = {
+  core,
+  editor: null as unknown as Editor,
+  media: {},
   view: null as unknown as EditorView,
   layout: null as unknown as LayoutEngine,
   infos: [],
@@ -45,38 +45,28 @@ const harness: Harness = {
   content,
   timings: { dom: 0, first: 0, complete: 0 },
   async open(json, parts, config = {}, wait = true) {
-    harness.view?.destroy();
+    harness.editor?.destroy();
     mount.replaceChildren();
     scroller.scrollTop = 0;
     harness.infos = [];
     harness.edits = [];
-    const schema = doclightSchema();
-    for (const [name, role] of [["table", "table"], ["tableRow", "row"], ["tableCell", "cell"]]) {
-      schema.nodes[name].spec.tableRole = role;
-    }
-    const doc = PmNode.fromJSON(schema, json);
-    const holder = document.createElement("div");
-    mount.append(holder);
+    const element = document.createElement("div");
+    mount.append(element);
     const started = performance.now();
-    const state = EditorState.create({
-      doc,
-      plugins: [
-        partsPlugin(parts), stylesheetPlugin(), structurePlugin(), tabsPlugin(), history(), keymap(baseKeymap),
-        pagination({
-          scroller: () => scroller,
-          onChange: (info) => harness.infos.push(info),
-          onEditStory: ({ event: _event, ...request }) => harness.edits.push(request),
-          ...config,
-        }),
-      ],
+    const pages = Extension.create({
+      name: "pages",
+      addProseMirrorPlugins: () => [pagination({
+        scroller: () => scroller,
+        onChange: (info) => harness.infos.push(info),
+        onEditStory: ({ event: _event, ...request }) => harness.edits.push(request),
+        ...config,
+      })],
     });
-    harness.view = new EditorView({ mount: holder }, {
-      state,
-      nodeViews: {
-        table: (node, view) => new TableNodeView(node, view),
-        tab: (_node, view) => new TabView(view),
-      },
+    const { extensions, ...rest } = core.createDoclightEditorOptions(json, {
+      parts, author: () => "Ana", resolveMedia: (id) => harness.media[id] ?? null,
     });
+    harness.editor = new Editor({ element, ...rest, extensions: [...extensions, pages] });
+    harness.view = harness.editor.view;
     harness.layout = getLayout(harness.view)!;
     harness.timings.dom = performance.now() - started;
     await frame();

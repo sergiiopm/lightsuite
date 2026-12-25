@@ -2,6 +2,8 @@
    the selection and the clipboard never see them. */
 .dl-stage{position:relative;margin:0 auto;--dl-canvas:transparent}
 .dl-stage>.ProseMirror{position:absolute;top:0;left:0;box-sizing:border-box;margin:0;isolation:isolate;transform-origin:0 0;text-rendering:geometricPrecision;z-index:1;outline:none}
+/* Tiptap sets `break-spaces`, which wraps the space at the end of a line; in Word it hangs. */
+.dl-stage>.ProseMirror.dl-doc{white-space:pre-wrap}
 .dl-stage>.dl-layer{position:absolute;top:0;left:0;transform-origin:0 0;user-select:none;text-rendering:geometricPrecision}
 .dl-stage>.dl-pages{z-index:0}
 .dl-stage>.dl-over{z-index:2;pointer-events:none}
@@ -29,7 +31,7 @@
    has to start below it, and neither line breaks nor justification change. As the first
    thing of a line instead, it would trap the up arrow. */
 .ProseMirror:not(.dl-natural) .dl-line-gap::after{content:"";float:left;width:100%;height:var(--dl-gap);pointer-events:none}
-.ProseMirror:not(.dl-natural) .dl-shift{position:relative!important;left:var(--dl-dx);top:var(--dl-dy)}
+.ProseMirror:not(.dl-natural) .dl-shift:not(.dl-anchored){position:relative!important;left:var(--dl-dx);top:var(--dl-dy)}
 .ProseMirror:not(.dl-natural) .dl-clip{clip-path:var(--dl-clip)}
 .ProseMirror .dl-col{position:relative;left:var(--dl-dx)}
 .ProseMirror p.dl-inset{margin-right:calc(var(--dl-ir,0pt) - var(--dl-pr,0pt) + var(--dl-sr))!important}
@@ -37,6 +39,9 @@
 .ProseMirror .dl-table.dl-inset{max-width:calc(100% - var(--dl-sr))}
 .ProseMirror .dl-anchored{position:absolute!important;float:none!important;left:var(--dl-ax,0)!important;top:var(--dl-ay,0)!important;margin:0!important;z-index:1}
 .ProseMirror .dl-anchored.dl-behind{z-index:-1}
+/* Word draws the mark of an empty paragraph that ends a section on the line above it. */
+.ProseMirror p:not(.dl-section-end)+p.dl-section-mark{height:0!important;margin-bottom:0!important;padding:0!important;border:0!important;line-height:0!important}
+.ProseMirror p:not(.dl-section-end)+p.dl-section-mark:not(.dl-brk){margin-top:0!important}
 .dl-exclusion{pointer-events:none;user-select:none}
 .dl-pending>:nth-child(n+200){content-visibility:hidden;contain-intrinsic-size:auto 24px}
 
