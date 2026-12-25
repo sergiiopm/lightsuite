@@ -227,6 +227,9 @@ def judge(entry, wanted=None, spoil=None):
     rows, data = [], path.read_bytes()
     try:
         before = facts(path, given)
+    except (TypeError, KeyError, AttributeError, IndexError, NameError) as error:
+        # A fault of the judge must not pass for one of the file: it would stop looking at it and say nothing.
+        return [(name, "open", "WRONG", 0, f"the judge itself fails: {type(error).__name__} {error}, {traceback.extract_tb(error.__traceback__)[-1]}"[:300])]
     except Exception as error:  # noqa: BLE001 damaged on purpose
         code, _, why, _ = spike("delete", path, folder / "x.pdf", "1", password=given)
         return [(name, "open", "both refuse" if code in (1, 3, 4) else "no judge opens it", 0, f"{type(error).__name__}; spike: {why}"[:160])]
@@ -440,6 +443,8 @@ def main():
         fine, said = by.get("fine", []), [r for r in by.get("fine", []) if r[4]]
         wrong = sum(len(v) for k, v in by.items() if k.isupper())
         print(f"| {op:16} | {len(fine)} | {len(said)} | {len(by.get('refused', [])) + len(by.get('both refuse', []))} | {wrong} |")
+    if blind := [r[0] for r in rows if r[2] == "no judge opens it"]:
+        print(f"\nNothing is known of {', '.join(blind)}: no judge opens it.")
     print(f"\n{len(files)} files, {sum(r[2] != 'info' for r in rows)} checks, {len(bad)} wrong. Detail in judge.json")
     return bool(bad)
 

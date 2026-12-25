@@ -74,7 +74,7 @@ def field(path):
 
 # Drawing goes apart, as in the app: PDFium itself does not end with some of these files.
 OPS = {
-    "text": lambda a, b: ("text", a, "1"), "draw": lambda a, b: ("isolate", a, "low", "512", "8000"), "join": lambda a, b: ("join", b, a, a),
+    "text": lambda a, b: ("text", a, b), "draw": lambda a, b: ("isolate", a, "low", "512", "8000"), "join": lambda a, b: ("join", b, a, a),
     "split": lambda a, b: ("split", a, b.with_suffix(""), "1"), "turn": lambda a, b: ("turn", a, b, "1", "90"), "reduce": lambda a, b: ("reduce", a, b, "medium"),
     "protect": lambda a, b: ("protect", a, b, "x"), "info": lambda a, b: ("info", a),
     "order": lambda a, b: ("order", a, b, "1,1"), "fill": lambda a, b: ("fill", a, b, f"{field(a)}=x"), "highlight": lambda a, b: ("highlight", a, b, "page"),

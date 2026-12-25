@@ -210,7 +210,7 @@ class Reader:
             node = left.pop()
             if isinstance(node, Dictionary) and node.objgen not in owned:
                 owned.add(node.objgen)
-                left += node.get("/Kids") or []
+                left += list(node.get("/Kids") or [])
         notes = [n for page in self.pages for n in page.obj.get("/Annots") or []]
         return sum(isinstance(n, Dictionary) and n.get("/Subtype") == Name("/Widget") and n.objgen not in owned for n in notes)
 
@@ -309,7 +309,7 @@ class Reader:
             parts = list(parts) if isinstance(parts, Array) else [parts]
             try:
                 return {hashlib.sha256(p.read_bytes()).hexdigest() for p in parts if isinstance(p, Stream)}
-            except pikepdf.PdfError:
+            except (pikepdf.PdfError, UnicodeDecodeError):  # the second one, for a message with bytes of the file
                 return set()
         return [digest(p) for p in self.pages]
 
