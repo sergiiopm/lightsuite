@@ -2705,7 +2705,9 @@
         },
         "run": {
           "font": "Calibri",
+          "kern": 2,
           "lang": "es-ES",
+          "ligatures": true,
           "size": 22
         }
       },
@@ -3231,6 +3233,7 @@
           "quick": true,
           "run": {
             "font": "Cambria",
+            "kern": 28,
             "letterSpacing": -10,
             "size": 56
           },
@@ -3513,6 +3516,7 @@
           "name": "Título Car",
           "run": {
             "font": "Cambria",
+            "kern": 28,
             "letterSpacing": -10,
             "size": 56
           },

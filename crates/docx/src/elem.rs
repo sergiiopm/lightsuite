@@ -5,6 +5,8 @@
 //! writing, the raw element wins while its value is unchanged; otherwise only
 //! the attributes that changed are replaced, so nothing unknown is lost.
 
+use std::borrow::Cow;
+
 use crate::ns::Ns;
 use crate::xml::{escape_attr, local_name, Doc, Id};
 
@@ -55,8 +57,8 @@ impl E {
 
     pub fn write(&self, parent: &str, strict: bool, out: &mut String) {
         let name = out_element(parent, self.name, strict);
-        out.push_str("<w:");
-        out.push_str(name);
+        let prefix = if name.contains(':') { "" } else { "w:" };
+        out.push_str(&format!("<{prefix}{name}"));
         for (n, v) in &self.attrs {
             push_attr(out, self.name, n, v, strict);
         }
@@ -68,7 +70,7 @@ impl E {
         for k in &self.kids {
             k.write(self.name, strict, out);
         }
-        out.push_str(&format!("</w:{name}>"));
+        out.push_str(&format!("</{prefix}{name}>"));
     }
 
     pub fn xml(&self, parent: &str, strict: bool) -> String {
@@ -94,7 +96,7 @@ fn push_attr(out: &mut String, el: &str, name: &str, value: &str, strict: bool) 
     } else {
         (name, value)
     };
-    out.push_str(" w:");
+    out.push_str(if name.contains(':') { " " } else { " w:" });
     out.push_str(name);
     out.push_str("=\"");
     out.push_str(&escape_attr(value));
@@ -124,6 +126,15 @@ pub fn element_name<'a>(doc: &Doc<'a>, id: Id) -> &'a str {
         return if name == "start" { "left" } else { "right" };
     }
     name
+}
+
+/// The name an [`E`] has: with its prefix when it belongs to an extension.
+fn full_name<'a>(doc: &Doc<'a>, id: Id) -> Option<Cow<'a, str>> {
+    match doc.ns(id) {
+        Ns::W => Some(element_name(doc, id).into()),
+        Ns::W14 => Some(format!("w14:{}", doc.local(id)).into()),
+        _ => None,
+    }
 }
 
 fn attr_alias<'a>(el: &str, name: &'a str) -> &'a str {
@@ -305,7 +316,9 @@ fn order(parent: &str, name: &str) -> usize {
             "ins", "del", "moveFrom", "moveTo", "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike",
             "dstrike", "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing",
             "w", "kern", "position", "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs",
-            "em", "lang", "eastAsianLayout", "specVanish", "oMath",
+            "em", "lang", "eastAsianLayout", "specVanish", "oMath", "w14:glow", "w14:shadow", "w14:reflection", "w14:textOutline",
+            "w14:textFill", "w14:scene3d", "w14:props3d", "w14:ligatures", "w14:numForm", "w14:numSpacing", "w14:stylisticSets",
+            "w14:cntxtAlts",
         ],
         "tblPr" => &[
             "tblStyle", "tblpPr", "tblOverlap", "bidiVisual", "tblStyleRowBandSize", "tblStyleColBandSize", "tblW", "jc",
@@ -368,7 +381,7 @@ fn order(parent: &str, name: &str) -> usize {
     };
     match list.iter().position(|n| *n == name) {
         Some(i) => i,
-        // Extension run properties (w14:*) go before the change record.
+        // Unknown run properties go before the change record.
         None if parent == "rPr" && name == "rPrChange" => usize::MAX,
         None => usize::MAX - 1,
     }
@@ -396,7 +409,7 @@ pub fn merge_kids(parent: &str, new: &[E], old: &[E], doc: &Doc, holder: Id, str
     let region = |e: &E| (e.name == "tblStylePr").then(|| e.get("type").unwrap_or("").to_string());
     let region_of = |c: Id| (doc.local(c) == "tblStylePr").then(|| doc.wattr(c, "type").unwrap_or_default().into_owned());
     for e in new {
-        let found = raw.iter().position(|&c| doc.ns(c) == Ns::W && element_name(doc, c) == e.name && region(e) == region_of(c));
+        let found = raw.iter().position(|&c| full_name(doc, c).is_some_and(|n| n == e.name) && region(e) == region_of(c));
         let before = old.iter().find(|o| o.name == e.name && region(o) == region(e));
         let xml = match found {
             // Implied by the original rather than written in it.
@@ -414,21 +427,21 @@ pub fn merge_kids(parent: &str, new: &[E], old: &[E], doc: &Doc, holder: Id, str
         items.push((e.name.to_string(), xml));
     }
     for id in raw {
-        let name = element_name(doc, id);
-        let known = (doc.ns(id) == Ns::W).then(|| old.iter().find(|o| o.name == name && region(o) == region_of(id))).flatten();
+        let name = full_name(doc, id);
+        let known = old.iter().find(|o| name.as_deref() == Some(o.name) && region(o) == region_of(id));
         let xml = match known {
             // Present before, absent now: the user removed it.
             Some(o) => merge_element(parent, None, Some(o), doc, id, strict),
             None => Some(doc.raw(id)),
         };
-        items.extend(xml.map(|x| (name.to_string(), x)));
+        items.extend(xml.map(|x| (name.unwrap_or(doc.local(id).into()).into_owned(), x)));
     }
     items
 }
 
 fn merge_element(parent: &str, new: Option<&E>, old: Option<&E>, doc: &Doc, id: Id, strict: bool) -> Option<String> {
     let name = element_name(doc, id);
-    if name == "tabs" || (name == "cols" && differs(new, old, "num")) {
+    if matches!(name, "tabs" | "cols") || doc.ns(id) != Ns::W {
         return new.map(|e| e.xml(parent, strict));
     }
     let has_kids = doc.elements(id).next().is_some();

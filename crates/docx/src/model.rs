@@ -244,6 +244,11 @@ pub struct RunProps {
     pub hidden: Option<bool>,
     #[serde(deserialize_with = "num", skip_serializing_if = "Option::is_none")]
     pub letter_spacing: Option<i64>,
+    /// Only read in document defaults and styles, like `ligatures`. Elsewhere it stays raw.
+    #[serde(deserialize_with = "num", skip_serializing_if = "Option::is_none")]
+    pub kern: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ligatures: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
 }
@@ -471,6 +476,18 @@ pub struct Columns {
     #[serde(deserialize_with = "int")]
     pub space: i64,
     pub separator: bool,
+    /// One per column, when they are not all the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub widths: Option<Vec<ColumnWidth>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColumnWidth {
+    #[serde(deserialize_with = "int")]
+    pub width: i64,
+    #[serde(deserialize_with = "int")]
+    pub space: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

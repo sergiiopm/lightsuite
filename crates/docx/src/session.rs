@@ -230,6 +230,8 @@ impl Session {
         }
         if let Some(d) = &styles {
             parts.styles = read_styles(d, &s.theme, &style_levels);
+        } else {
+            parts.styles.defaults = plain_letters(Defaults::default());
         }
         let settings = s.settings.as_ref().map(parse).transpose()?;
         parts.settings = read_settings(settings.as_ref(), &parts.styles);

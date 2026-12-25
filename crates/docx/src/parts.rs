@@ -7,7 +7,8 @@ use crate::elem::{arrange, insert_point, merge_kids, render, value_alias, E};
 use crate::model::*;
 use crate::ns::Ns;
 use crate::props::{
-    int_attr, is_on, paragraph_elements, read_paragraph, read_run, read_table_style, run_elements, str_val, table_style_elements, to_map,
+    int_attr, is_on, paragraph_elements, read_paragraph, read_run, read_style_run, read_table_style, run_elements, str_val,
+    table_style_elements, to_map,
 };
 use crate::read::{flag, value};
 use crate::theme::Theme;
@@ -36,7 +37,7 @@ fn plain(parent: &str, new: &[E], strict: bool) -> String {
 pub type StyleLevels = HashMap<(String, String), i64>;
 
 pub fn read_styles(doc: &Doc, theme: &Theme, levels: &StyleLevels) -> StyleSheet {
-    let mut sheet = StyleSheet::default();
+    let mut sheet = StyleSheet { defaults: plain_letters(Defaults::default()), ..StyleSheet::default() };
     let Some(root) = doc.root() else { return sheet };
     if let Some(d) = doc.wchild(root, "docDefaults") {
         sheet.defaults = read_defaults(doc, d, theme);
@@ -57,10 +58,17 @@ pub fn read_styles(doc: &Doc, theme: &Theme, levels: &StyleLevels) -> StyleSheet
     sheet
 }
 
+/// Word neither kerns nor joins letters unless the file says so.
+pub fn plain_letters(mut defaults: Defaults) -> Defaults {
+    defaults.run.kern.get_or_insert(0);
+    defaults.run.ligatures.get_or_insert(false);
+    defaults
+}
+
 fn read_defaults(doc: &Doc, d: Id, theme: &Theme) -> Defaults {
-    let run = doc.wchild(d, "rPrDefault").and_then(|r| doc.wchild(r, "rPr")).map(|r| read_run(doc, r, theme));
+    let run = doc.wchild(d, "rPrDefault").and_then(|r| doc.wchild(r, "rPr")).map(|r| read_style_run(doc, r, theme));
     let paragraph = doc.wchild(d, "pPrDefault").and_then(|p| doc.wchild(p, "pPr")).map(|p| read_paragraph(doc, p, theme));
-    Defaults { run: run.unwrap_or_default(), paragraph: paragraph.unwrap_or_default() }
+    plain_letters(Defaults { run: run.unwrap_or_default(), paragraph: paragraph.unwrap_or_default() })
 }
 
 fn read_style(doc: &Doc, s: Id, theme: &Theme, levels: &StyleLevels) -> Style {
@@ -80,7 +88,7 @@ fn read_style(doc: &Doc, s: Id, theme: &Theme, levels: &StyleLevels) -> Style {
         next: value(doc, s, "next"),
         quick: flag(doc, s, "qFormat").then_some(true),
         hidden: (flag(doc, s, "semiHidden") || flag(doc, s, "hidden")).then_some(true),
-        run: doc.wchild(s, "rPr").map(|r| read_run(doc, r, theme)).and_then(non_empty),
+        run: doc.wchild(s, "rPr").map(|r| read_style_run(doc, r, theme)).and_then(non_empty),
         paragraph: paragraph.and_then(non_empty),
         table: (kind == "table").then(|| read_table_style(doc, s, theme)).and_then(non_empty),
         dirty: None,
@@ -461,7 +469,7 @@ pub fn read_section(doc: &Doc, sect: Option<Id>, id: &str) -> Section {
         kind: "nextPage".into(),
         page: Page { width: 12240, height: 15840, orientation: "portrait".into() },
         margins: PageMargins { top: 1440, right: 1440, bottom: 1440, left: 1440, header: 720, footer: 720, gutter: 0 },
-        columns: Columns { count: 1, space: 720, separator: false },
+        columns: Columns { count: 1, space: 720, separator: false, widths: None },
         ..Section::default()
     };
     let Some(sect) = sect else { return s };
@@ -503,6 +511,11 @@ pub fn read_section(doc: &Doc, sect: Option<Id>, id: &str) -> Section {
                 s.columns.space =
                     int_attr(doc, c, "space").or_else(|| cols.first().and_then(|&k| int_attr(doc, k, "space"))).unwrap_or(720);
                 s.columns.separator = doc.wattr(c, "sep").is_some_and(|v| !crate::elem::is_false(&v));
+                let equal = doc.wattr(c, "equalWidth").is_none_or(|v| !crate::elem::is_false(&v));
+                if !equal && cols.len() > 1 && cols.len() as i64 == s.columns.count {
+                    let size = |k, n| int_attr(doc, k, n).unwrap_or(0);
+                    s.columns.widths = Some(cols.iter().map(|&k| ColumnWidth { width: size(k, "w"), space: size(k, "space") }).collect());
+                }
             }
             Some("titlePg") => s.title_page = is_on(doc, c),
             Some("pgNumType") => {
@@ -543,7 +556,13 @@ fn section_elements(s: &Section) -> Vec<E> {
     if let Some(n) = s.page_numbers.as_ref().filter(|n| n.start.is_some() || n.format.is_some()) {
         out.push(E::new("pgNumType").opt("fmt", n.format.as_ref()).opt("start", n.start));
     }
-    out.push(cols.attr("space", s.columns.space));
+    cols = cols.attr("space", s.columns.space);
+    // Widths left over from another number of columns say nothing.
+    if let Some(widths) = s.columns.widths.as_ref().filter(|w| w.len() > 1 && w.len() as i64 == s.columns.count) {
+        cols = cols.attr("equalWidth", 0);
+        cols.kids = widths.iter().map(|w| E::new("col").attr("w", w.width).attr("space", w.space)).collect();
+    }
+    out.push(cols);
     if s.title_page {
         out.push(E::new("titlePg"));
     }

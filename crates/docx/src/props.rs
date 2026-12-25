@@ -9,7 +9,7 @@ use crate::elem::{element_name, is_false, leftovers, render, value_alias, E};
 use crate::model::*;
 use crate::ns::Ns;
 use crate::theme::Theme;
-use crate::xml::{escape_attr, Doc, Id};
+use crate::xml::{escape_attr, local_name, Doc, Id};
 
 pub fn is_on(doc: &Doc, id: Id) -> bool {
     !doc.val(id).is_some_and(|v| is_false(&v))
@@ -118,6 +118,20 @@ pub fn read_run(doc: &Doc, rpr: Id, theme: &Theme) -> RunProps {
     p
 }
 
+/// The formatting of a style or of the document defaults, with the kerning and the
+/// ligatures that runs keep raw.
+pub fn read_style_run(doc: &Doc, rpr: Id, theme: &Theme) -> RunProps {
+    let ligatures = doc.elements(rpr).find(|&c| doc.ns(c) == Ns::W14 && doc.local(c) == "ligatures");
+    RunProps {
+        kern: doc.wchild(rpr, "kern").and_then(|c| doc.val(c)).and_then(|v| measure(&v, 2.0)),
+        ligatures: ligatures.map(|c| {
+            let kinds = doc.attrs(c).iter().find(|a| local_name(a.name) == "val").map(|a| doc.attr_value(a));
+            kinds.is_some_and(|v| v == "all" || v.starts_with("standard"))
+        }),
+        ..read_run(doc, rpr, theme)
+    }
+}
+
 fn font(doc: &Doc, id: Id, theme: &Theme) -> Option<String> {
     let themed = |name: &str| doc.wattr(id, name).and_then(|v| theme.font(&v).map(str::to_string));
     let direct = |name: &str| doc.wattr(id, name).filter(|v| !v.is_empty()).map(|v| v.into_owned());
@@ -148,6 +162,7 @@ pub fn run_elements(style: Option<&str>, p: &RunProps) -> Vec<E> {
     toggle("vanish", None, p.hidden);
     out.extend(p.color.as_ref().map(|v| E::val("color", v)));
     out.extend(p.letter_spacing.map(|v| E::val("spacing", v)));
+    out.extend(p.kern.map(|v| E::val("kern", v)));
     if let Some(v) = p.size {
         out.push(E::val("sz", v));
         out.push(E::val("szCs", v));
@@ -157,6 +172,7 @@ pub fn run_elements(style: Option<&str>, p: &RunProps) -> Vec<E> {
     out.extend(p.shading.as_ref().map(|v| shading_e(v)));
     out.extend(p.vert_align.as_ref().map(|v| E::val("vertAlign", v)));
     out.extend(p.lang.as_ref().map(|v| E::val("lang", v)));
+    out.extend(p.ligatures.map(|v| E::new("w14:ligatures").attr("w14:val", if v { "standardContextual" } else { "none" })));
     out
 }
 

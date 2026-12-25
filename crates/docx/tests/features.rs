@@ -496,7 +496,7 @@ fn styles_and_numbering() {
     assert_eq!(s.paragraph.as_ref().unwrap().numbering, Some(Some(NumRef { num_id: "5".into(), level: 1 })));
     assert_eq!(o.1.parts.numbering.lists["5"].levels[0].start_override, Some(4));
     let mut parts = o.1.parts.clone();
-    parts.styles.styles.get_mut("H2").unwrap().run = Some(RunProps { bold: Some(true), ..RunProps::default() });
+    parts.styles.styles.get_mut("H2").unwrap().run = Some(RunProps { bold: Some(true), kern: Some(4), ..RunProps::default() });
     parts.styles.styles.remove("Old");
     parts.styles.styles.insert(
         "Mine".into(),
@@ -520,7 +520,7 @@ fn styles_and_numbering() {
     body.content[0].set("numbering", json!({"numId": "restarted", "level": 0}));
     let bytes = save(&o, body, parts.clone());
     let out = part(&bytes, "word/styles.xml");
-    assert!(out.contains("<w:name w:val=\"heading 2\"/><w:uiPriority w:val=\"9\"/><w:pPr><w:numPr><w:numId w:val=\"5\"/></w:numPr><w:kinsoku/></w:pPr><w:rPr><w:b/><w:bCs/><w:kern w:val=\"2\"/></w:rPr></w:style>"), "{out}");
+    assert!(out.contains("<w:name w:val=\"heading 2\"/><w:uiPriority w:val=\"9\"/><w:pPr><w:numPr><w:numId w:val=\"5\"/></w:numPr><w:kinsoku/></w:pPr><w:rPr><w:b/><w:bCs/><w:kern w:val=\"4\"/></w:rPr></w:style>"), "{out}");
     assert!(
         !out.contains("Old")
             && out.contains("w:styleId=\"Mine\"><w:name w:val=\"Mine\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/></w:style></w:styles>"),
@@ -764,4 +764,73 @@ fn an_edit_dates_the_document_and_names_nobody() {
     assert_eq!(part(&saved, "docProps/core.xml"), expected);
     let blank = docx::new_blank().unwrap();
     assert!(!part(&blank.0.save(blank.1.body, blank.1.parts).unwrap(), "docProps/core.xml").contains("creator"));
+}
+
+#[test]
+fn kerning_and_ligatures_of_styles() {
+    let w14 = "http://schemas.microsoft.com/office/word/2010/wordml";
+    let sheet = |defaults: &str, style: &str| {
+        format!("<w:styles xmlns:w=\"{W}\" xmlns:w14=\"{w14}\"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"22\"/>{defaults}</w:rPr></w:rPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:rPr>{style}</w:rPr></w:style></w:styles>")
+    };
+    let read = |o: &Opened| {
+        let s = &o.1.parts.styles;
+        let own = s.styles["Normal"].run.clone().unwrap_or_default();
+        (s.defaults.run.kern, s.defaults.run.ligatures, own.kern, own.ligatures)
+    };
+    // What a file does not say is off in Word, and is not written either.
+    let silent = sheet("", "<w:i/>");
+    let o = open("<w:p/>", &[("styles", "styles.xml", &silent)]);
+    assert_eq!(read(&o), (Some(0), Some(false), None, None));
+    let mut parts = o.1.parts.clone();
+    parts.styles.defaults.run.size = Some(24);
+    let out = part(&save(&o, o.1.body.clone(), parts.clone()), "word/styles.xml");
+    assert!(out.contains("w:val=\"24\"") && !out.contains("kern") && !out.contains("ligatures"), "{out}");
+    parts.styles.defaults.run.ligatures = Some(true);
+    let saved = save(&o, o.1.body.clone(), parts);
+    assert_eq!(docx::open(saved).unwrap().1.parts.styles.defaults.run.ligatures, Some(true));
+
+    let said = sheet(
+        "<w14:shadow/><w14:ligatures w14:val=\"standardHistorical\"/><w14:cntxtAlts/>",
+        "<w:kern w:val=\"28\"/><w14:ligatures w14:val=\"none\"/>",
+    );
+    let o = open("<w:p/>", &[("styles", "styles.xml", &said)]);
+    assert_eq!(read(&o), (Some(0), Some(true), Some(28), Some(false)));
+    let mut parts = o.1.parts.clone();
+    parts.styles.defaults.run.size = Some(24);
+    let out = part(&save(&o, o.1.body.clone(), parts.clone()), "word/styles.xml");
+    assert!(out.contains("<w14:shadow/><w14:ligatures w14:val=\"standardHistorical\"/><w14:cntxtAlts/>"), "{out}");
+    parts.styles.defaults.run.ligatures = Some(false);
+    parts.styles.styles.get_mut("Normal").unwrap().run.as_mut().unwrap().kern = Some(0);
+    let out = part(&save(&o, o.1.body.clone(), parts), "word/styles.xml");
+    assert!(out.contains("<w14:shadow/><w14:ligatures w14:val=\"none\"/><w14:cntxtAlts/>"), "{out}");
+    assert!(out.contains("<w:kern w:val=\"0\"/><w14:ligatures w14:val=\"none\"/>"), "{out}");
+}
+
+#[test]
+fn kerning_of_a_run_stays_as_it_was() {
+    let o = open("<w:p><w:r><w:rPr><w:kern w:val=\"16\"/></w:rPr><w:t>Hi</w:t></w:r></w:p>", &[]);
+    let mut body = o.1.body.clone();
+    body.content[0].content[0].text = Some("Ho".into());
+    assert!(document(&o, body).contains("<w:kern w:val=\"16\"/>"));
+}
+
+#[test]
+fn columns_of_different_width() {
+    let columns = "<w:cols w:num=\"2\" w:equalWidth=\"0\"><w:col w:w=\"3000\" w:space=\"400\"/><w:col w:w=\"5600\"/></w:cols>";
+    let o = open(&format!("<w:p/><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/>{columns}</w:sectPr>"), &[]);
+    let id = o.1.parts.sections.keys().next().unwrap().clone();
+    let widths = o.1.parts.sections[&id].columns.widths.clone().unwrap();
+    assert_eq!(widths.iter().map(|w| (w.width, w.space)).collect::<Vec<_>>(), [(3000, 400), (5600, 0)]);
+    let change = |edit: &dyn Fn(&mut Section)| {
+        let mut parts = o.1.parts.clone();
+        edit(parts.sections.get_mut(&id).unwrap());
+        part(&save(&o, o.1.body.clone(), parts), "word/document.xml")
+    };
+    assert!(change(&|s| s.page.width = 12000).contains(columns));
+    let out = change(&|s| s.columns.widths.as_mut().unwrap()[1].width = 5000);
+    assert!(out.contains("w:equalWidth=\"0\"><w:col w:w=\"3000\" w:space=\"400\"/><w:col w:w=\"5000\" w:space=\"0\"/></w:cols>"), "{out}");
+    // With another number of columns, or without widths, they are equal again.
+    for out in [change(&|s| s.columns.count = 3), change(&|s| s.columns.widths = None)] {
+        assert!(!out.contains("<w:col ") && !out.contains("equalWidth"), "{out}");
+    }
 }
