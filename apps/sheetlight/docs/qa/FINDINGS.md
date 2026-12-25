@@ -1,15 +1,17 @@
 # Sheetlight against Excel
 
-Found with [`tools/excel-qa`](../../../../tools/excel-qa/README.md) (Excel 16.0, build 20625) on 29
-workbooks made by Excel, 600 formulas, 1,900 formatted cells and the CSV files of `tests/corpus`.
+Found with [`tools/excel-qa`](../../../../tools/excel-qa/README.md) (Excel 16.0, build 20625) on 33
+workbooks made by Excel, 4,869 formulas, 1,915 formatted cells, 265 data bars, 193 icons and the CSV files of `tests/corpus`.
 Last run: 25 December 2026.
 
 | Check | Result |
 |---|---|
-| Open and save without edits | 29 of 29 workbooks the same, and CSV files byte for byte |
-| 25 kinds of edits against the same ones in Excel | 432 pairs, none repaired or refused by Excel: 300 the same, 82 with the differences below (12 are only the address of a linked file), 40 that Excel does not allow, 10 that Sheetlight refuses with a message |
+| Open and save without edits | 33 of 33 workbooks the same, and CSV files byte for byte |
+| 28 kinds of edits against the same ones in Excel | 505 pairs, none repaired by Excel: 351 the same, 99 with the differences below (13 are of the workbook with linked files, nearly all only its address), 43 that Excel does not allow, 12 that only Sheetlight refuses, with a message |
 | Results of formulas | 585 of 602 in `30-functions` and 4,156 of 4,267 in `31-edge-cases`. Half of the rest is not a fault: the Excel of the tests does not have `TEXTSPLIT` and the like |
-| What cells show | every cell written down from Excel, except one odd format and the short Spanish names of months and days, which depend on Windows |
+| What cells show | 1,915 cells with 147 formats, the ones that follow Windows (14 and 22) included. Not compared: `0;[<-5]"muy"0;"z"0`, and the short Spanish names of months and days, which depend on Windows. Of the formats that fill with a character (`* `, `0*-`), only that they say the same |
+| Data bars and icons | where Excel draws the 265 bars, and which of the 193 icons it puts |
+| Copied rules | 32 ways of copying, filling and clearing, with the rules and validations that Excel leaves |
 
 ## Corrected
 
@@ -33,11 +35,31 @@ Most serious first. Each one has a test.
 | In the file, the copy of a sheet went on using the names of the first one | 31 | Names of the workbook were not copied, and in the app they were |
 | New rows were left out of the group of the row above | 18 | They were written without their level |
 
+Found by the [review of the beta](../../../../docs/sheetlight/REVIEW-BETA.md), after the first beta. The first five left something false without a word:
+
+| Problem | Cause |
+|---|---|
+| **B1.** Amounts typed with the keypad were falsified: `12.5` was 12 May, `1.250` was 1250 | Nobody looked at which key it was. It writes the decimal mark of the region |
+| **B2.** `SUBTOTAL(9,…)` counted the rows that a filter set here hides, and that value was saved | The engine took them as hidden by hand |
+| **B3.** Dates with the default format of Excel (14, and 22 with the time) were shown with the month first | They were read as fixed codes. In Excel they follow Windows |
+| **B4.** Formulas that name a whole table: `Tabla1[]` of a file gave `#NAME?`, and `ROWS(Tabla1)` typed here gave `#¿NOMBRE?` in Excel | The engine did not read the brackets, and they were not written |
+| **B6.** Ends of month went on by 28 days when filling | It asked for the same day in all of them |
+| **B5.** Copying to another workbook turned formulas into values without a word | Now they go as formulas when they only refer to their own sheet and those cells. When they do not, a notice says how many arrived as values |
+| **B7.** Data validation was kept but not applied | What is typed is checked as Excel does, with its lists and messages |
+| **B8.** Rows typed or pasted under a table stayed out of it | The table grows, with its formats, rules and calculated columns |
+| **B9.** Formulas in Spanish were refused, or saved as `#NAME?` | They are read and shown as in Excel in Spanish. The file has them in English |
+| **B10.** Light fills could not be read in the dark theme | The text is dark or light by what is under it |
+| Data bars and icons were kept but not drawn | They are drawn as Excel does |
+| Conditional formats and validations of the cells copied, filled or painted were lost when saving | They only followed what moves. Now each way of copying leaves the rules that Excel leaves |
+| Rules did not go with the cells that move when others are deleted, and a rule without a format of its own painted with the first one of the workbook | The place of rules was worked out as that of references |
+| Editing one cell of a CSV filled its short lines with separators | Every line was written with the width of the longest |
+| Looking at another sheet asked to save; a workbook could be saved as `.xls` with another kind inside; formulas with names or `INDEX` had an `@` that Excel does not show | — |
+
 The faults that the independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
 
 ## Open: results
 
-The engine is our copy of IronCalc, with 14 corrections ([`IRONCALC.md`](../../../../docs/sheetlight/IRONCALC.md)).
+The engine is our copy of IronCalc, with 19 corrections ([`IRONCALC.md`](../../../../docs/sheetlight/IRONCALC.md)).
 The document warns when it is opened if a formula does not give the result that Excel saved; the
 formula is kept, and Excel calculates it again.
 
@@ -76,14 +98,16 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 | Importance | Difference | Workbook |
 |---|---|---|
 | Medium | A duplicated sheet does not take its slicers, which is said, nor a copy of its pivot table | 07, 12, 13, 27 |
-| High | Conditional formats of cells copied or filled are not saved, and copied bars and icons are not shown | rules of the app tests |
 | Medium | Deleting a column of a table turns the formulas that named it into ordinary references | 06 |
 | Low | In a workbook that counts from 1904, a plain number of 1,462 or more typed in a cell of dates is taken as one that counts from 1900. Dates typed as dates and smaller numbers are right | 24 |
 | Low | New rows do not extend sparklines | 14 |
 | Low | Editing one CSV cell writes the whole file: numbers lose the zeros at the end (`1,50` → `1,5`) and unneeded quotes go, as in Excel | CSV |
 | Low | Sorting does not leave the mark of the order in the file | 06, 10, 25, 26 |
 | Low | Some cells of a table, of a pivot table or of half a merged cell are not shifted, and one cell is not pasted over whole columns. A message says so. Excel does some of them | 03, 06, 12, 13, 31 |
-| Low | Cells cut or shifted: data bars lost when they go to another sheet, drawings that stay in their place, the look of the table that Excel leaves in cells taken out of it | 06, 09, 23, 26, 31 |
+| Low | Deleting cells in the middle of a rule: the ones that take their place have it here, and in Excel not always. Two rules that say the same in cells side by side are joined by Excel when it saves, and here not: they look the same | 26, 35 |
+| Low | Rules copied to another workbook: those that name another sheet stay behind, and the names of the workbook do not go with the ones that use them | — |
+| Low | A colour scale, bar or icon with a limit that is a formula (`$B$1`): inserting or deleting before that cell does not change the limit in the file | — |
+| Low | Cells cut or shifted: drawings that stay in their place, the look of the table that Excel leaves in cells taken out of it | 06, 09, 23, 26, 31 |
 | Low | Rows hidden by a filter do not move the drawings that are under them | 13 |
 | None | Active sheet after moving one, heights that Excel works out again, numbers inside pivot caches, order of links | several |
 
@@ -98,15 +122,16 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 
 ## Open: what is shown
 
-
 - Pictures are shown where they are, turned and cropped. Shapes, text boxes, grouped or linked pictures and
   EMF, WMF and TIFF ones are kept but not shown.
-
 - The styles of tables are shown; those of pivot tables are kept but not shown. The style of a table cannot be changed.
 - `.xls` files: only the formats of dates are read, not the other formats nor colours. The document
   says so, and the original is left alone because it is saved apart as `.xlsx`.
-- `=INDEX(…)` in old workbooks appears as `=@INDEX(…)`, and the engine drops parentheses that are not
-  needed.
+- The engine drops parentheses that are not needed, and shows an `@` that Excel does not in `INFO` and in a
+  `WEEKNUM` of several cells inside another function.
+- A bar with one of the 64 old colours by its number (`indexed`) is drawn with the usual colour of its kind.
+- A format written by hand with the same code as the format 14 or 22 (`mm-dd-yy`, `m/d/yy h:mm`) and a number of
+  its own is shown as those two, by the order of Windows. Excel shows it as it is written.
 - `718,8 - 59,9*12` shows `-0,00 €`, where Excel gives 0.
 - `* ` in a format does not fill the cell, so the currency of an accounting format stays next to the
   number.
