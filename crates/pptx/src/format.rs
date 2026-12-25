@@ -17,6 +17,7 @@ use crate::error::{Error, Result};
 use crate::find::paragraphs;
 use crate::looks;
 use crate::para::{attribute, children, end_props, is_on, prefix, run_props, set_attribute, set_flag, with_link, without_link, Looks, Para, Run};
+use crate::paint::Painted;
 use crate::render::{regions, Slide};
 use crate::shapes::{self, placeholder, ShapeKey};
 use crate::text::OBJECT;
@@ -137,6 +138,7 @@ pub struct Styles {
     pub colors: Vec<(String, String)>,
     /// Those of titles and of text.
     pub fonts: [String; 2],
+    pub shapes: Vec<Painted>,
 }
 
 // ---------------------------------------------------------------- what is said of some letters
@@ -150,7 +152,7 @@ const PARA_ORDER: &[&[&str]] = &[
 ];
 
 /// An element with others of its children in the place of those with some names. The rest is as it was.
-fn put(props: &str, order: &[&[&str]], names: &[&str], new: &str) -> String {
+pub(crate) fn put(props: &str, order: &[&[&str]], names: &[&str], new: &str) -> String {
     let old = children(props);
     let had: String = old.iter().filter(|c| names.contains(&c.0.as_str())).map(|c| c.1.as_str()).collect();
     if had == new {
@@ -613,7 +615,7 @@ fn sizes(doc: &Doc, tbl: Id) -> (usize, usize) {
 
 impl Slide<'_> {
     /// The shapes of the slide with what each inherits from.
-    fn line_of(&self, node: Id) -> Vec<(Src<'_>, Id)> {
+    pub(crate) fn line_of(&self, node: Id) -> Vec<(Src<'_>, Id)> {
         let docs: Vec<&Doc> = self.srcs.iter().map(|s| s.doc).collect();
         shapes::lineage(&docs, node).into_iter().map(|(i, n)| (self.srcs[i], n)).collect()
     }
@@ -655,6 +657,7 @@ impl Deck {
             out.looks = looks::describe(keys.into_iter());
             let palette = canvas.palette();
             out.colors = COLORS.iter().filter_map(|n| Some((n.to_string(), hex(&palette, n)?))).collect();
+            out.shapes = slide.all_painted();
             out.fonts = self.theme().map(|t| t.fonts).unwrap_or_default();
             Ok(out)
         })

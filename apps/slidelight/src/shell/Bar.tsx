@@ -4,6 +4,7 @@ import { Toolbar, type ToolGroup } from "@/shell/Toolbar";
 import { Menu, MenuSeparator, IconButton, fromKeyboard } from "@/ui";
 import { activeDeck, useDeck } from "~/app/session";
 import { back } from "~/format/commands";
+import { PaintTools } from "~/format/PaintTools";
 import { useTextTools } from "~/format/Tools";
 import { LooksTools, PictureTools } from "~/looks/Looks";
 import { pictureOf } from "~/looks/open";
@@ -39,7 +40,7 @@ function useGroups(kind: Kind, scripted: boolean, drawing: boolean): ToolGroup[]
   switch (kind) {
     case "slide": return [insert, ...slides];
     case "text": return [...text, insert, ...slides];
-    case "shape": return [...text, place, { ...insert, priority: 5 }];
+    case "shape": return [...text, { id: "paint", priority: 6, gap: true, content: <PaintTools /> }, place, { ...insert, priority: 5 }];
     case "picture": return [{ id: "picture", priority: 9, gap: true, content: <PictureTools /> }, place, insert];
   }
 }
@@ -56,7 +57,8 @@ export function Bar() {
   }, []);
   const [scripted, kind, drawing] = useDeck<[boolean, Kind, boolean]>((deck) => [
     deck.scripted,
-    deck.canvas?.writer ? "text" : pictureOf(deck) ? "picture" : deck.taken.length ? "shape" : deck.scripted ? "text" : "slide",
+    // While its text is written, the tools of the shape stay where they were.
+    deck.canvas?.writer ? "shape" : pictureOf(deck) ? "picture" : deck.taken.length ? "shape" : deck.scripted ? "text" : "slide",
     deck.drawing !== null,
   ], [true, "text", false]);
   const groups = useGroups(kind, scripted, drawing);

@@ -3,12 +3,12 @@ import { holdKeys } from "@/app/hold";
 import { createStore } from "@/app/store";
 import { backend } from "~/app/backend";
 import type { Deck } from "~/app/deck";
-import type { Block, Dress, Letters, Style, Styles, Wear } from "~/app/model";
+import type { Block, Dress, Letters, Style, Styles, Wear, Coat } from "~/app/model";
 import { APART, bold, italic, shiftLevel, toggleList } from "~/script/commands";
 import { learnLooks, lookBehind } from "~/script/looks";
 import { schema } from "~/script/schema";
 import { seen } from "./colors";
-import { refresh, stretches, takenOf, targetOf, type Target } from "./state";
+import { paintedOf, refresh, stretches, takenOf, targetOf, type Target } from "./state";
 import { copyLetters, lettersOf, placesOf, summary, worn, type Change, type Shown } from "./style";
 import { freshStyles, knownStyles } from "./styles";
 
@@ -20,7 +20,8 @@ async function relook(pairs: [Wear, Letters][]): Promise<Wear[]> {
 /** What is taken with its looks known, asking for them if they are not. */
 async function sure(deck: Deck): Promise<Target | null> {
   const target = targetOf(deck);
-  if (!target || target.known) return target;
+  // Those of whole shapes are what the engine said last. The key before may have changed them.
+  if (!target || target.known && target.kind !== "shapes") return target;
   const slides = target.kind === "script" ? [...new Set(stretches(deck.script!.view.state).map(({ slide }) => slide))] : [deck.current];
   await freshStyles(deck, slides);
   return targetOf(deck);
@@ -155,17 +156,20 @@ export function setList(deck: Deck, list: "bullet" | "number"): void {
 }
 
 /** The look of some letters and of their paragraph, to give it to others. */
-export const copied = createStore<{ letters: Change; block: Block } | null>(null);
-export async function copyFormat(deck: Deck): Promise<void> {
+export const copied = createStore<{ letters: Change; block: Block; coat?: Coat } | null>(null);
+// The next key can already be the one that gives it.
+export const copyFormat = (deck: Deck): Promise<void> => inTurn(deck, async () => {
   const target = await sure(deck);
   if (!target?.taken.length) return;
   const { para, pieces } = target.taken.find((item) => item.pieces.some(({ from, to }) => to > from)) ?? target.taken[0];
   const [{ wear }] = pieces;
+  const [shape] = target.kind === "shapes" ? paintedOf(deck) : [];
   copied.set({
     letters: copyLetters(worn(para.base, wear), wear),
     block: { align: para.align as Block["align"], ...(para.spacing !== null && { line: para.spacing }), before: Math.round(para.before * 100) / 100, after: Math.round(para.after * 100) / 100 },
+    ...(shape && { coat: { ...(shape.fills && shape.fill !== null && { fill: shape.fill }), ...(shape.line !== null && { line: shape.line, ...(shape.line !== "none" && { width: shape.width, ...(shape.dash !== "custom" && { dash: shape.dash }) }) }) } }),
   });
-}
+});
 /** Paragraphs that are taken whole get what is of the paragraph too. */
 export async function pasteFormat(deck: Deck): Promise<void> {
   const from = copied.get();
@@ -176,6 +180,7 @@ export async function pasteFormat(deck: Deck): Promise<void> {
     return inTurn(deck, async () => {
       const now = await sure(deck);
       if (now) await deck.canvas?.format(placesOf(deck.current, now.taken, now.kind === "shapes", from.letters, from.block));
+      if (now?.kind === "shapes" && from.coat) await deck.canvas?.paint(from.coat, true);
     });
   }
   await dressLetters(deck, from.letters);

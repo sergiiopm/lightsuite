@@ -8,6 +8,8 @@ import { registerCommands, type AppCommand } from "~/shell/commands";
 import { EMU, aligned, distributed, type Alignment } from "./places";
 
 const change = (deck: Deck, edit: Edit) => {
+  // A text that is being written is over: this is about the shape.
+  if (deck.canvas?.writer) deck.draft?.close();
   void deck.edit(edit);
   deck.canvas?.focus();
 };

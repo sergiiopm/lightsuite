@@ -154,7 +154,8 @@ export type Edit =
   | { type: "hide"; slide: number; on: boolean }
   /** Slides with a transition of others keep it. */
   | { type: "transition"; slides: number[]; kind: Passing }
-  | { type: "format"; places: Dress[] };
+  | { type: "format"; places: Dress[] }
+  | { type: "paint"; slide: number; shapes: Picked[]; coat: Coat };
 export interface Fitted { id: number; nth: number; scale: number; less: number }
 
 // ---------------------------------------------------------------- the format, of `crates/pptx/src/format.rs`
@@ -197,6 +198,10 @@ export interface Styled extends Picked {
   /** What would be written where there is nothing. */
   end: Wear;
 }
-export interface Styles { paras: Styled[]; looks: Record<string, Look>; colors: [string, string][]; fonts: [string, string] }
+/** "none" or a color as in Letters. Points for the width. */
+export interface Coat { fill?: string; line?: string; width?: number; dash?: string }
+/** Null is what is not one color. */
+export interface Painted { id: number; nth: number; fills: boolean; fill: string | null; line: string | null; width: number; dash: string }
+export interface Styles { shapes: Painted[]; paras: Styled[]; looks: Record<string, Look>; colors: [string, string][]; fonts: [string, string] }
 
 export const plain = (runs: readonly Run[]): string => runs.map(({ text }) => text).join("");

@@ -2,7 +2,7 @@
 import { t } from "@/app/i18n";
 import { holdKeys } from "@/app/hold";
 import { sameShape, type Deck, type Drawing } from "~/app/deck";
-import { plain, type Dress, type Edit, type End, type Picked, type Run, type ShapeInfo, type Shift, type Styled } from "~/app/model";
+import { plain, type Coat, type Dress, type Edit, type End, type Picked, type Run, type ShapeInfo, type Shift, type Styled } from "~/app/model";
 import { dressBlock } from "~/format/apply";
 import { freshStyles, knownStyles } from "~/format/styles";
 import { Picture } from "./drawing";
@@ -11,6 +11,7 @@ import { removePicture } from "~/looks/pictures";
 import { growth } from "./fit";
 import {
   EMU, boundsOf, centre, endsOf, isStill, nearest, resized, shiftTo, snap, together, turn, turnedTo, within, type Bounds, type Box, type Guide, type Handle, type Point,
+  familyOf,
 } from "./places";
 import { isTool, writeIn, type Reach, type Writer } from "./text";
 
@@ -130,10 +131,7 @@ export class Live {
   }
   /** The shape and all it holds. */
   private family(shape: ShapeInfo): ShapeInfo[] {
-    const at = this.shapes.indexOf(shape);
-    let end = at + 1;
-    while (end < this.shapes.length && this.shapes[end].depth > shape.depth) end++;
-    return this.shapes.slice(at, end);
+    return familyOf(this.shapes, shape);
   }
   private get taken(): ShapeInfo[] {
     return this.shown === this.deck.current ? this.deck.taken : [];
@@ -871,9 +869,14 @@ export class Live {
       let drawn = box(now);
       if (!drawn?.querySelector(".p")) drawn = box((await withLetter()) ?? "");
       if (!drawn || this.writer !== writer) return;
-      const around = drawn.parentElement!.style.cssText;
+      const drawnIn = drawn.parentElement!;
+      const around = drawnIn.style.cssText;
       writer.refill(drawn, known);
-      text.parentElement!.style.cssText = around;
+      const holder = text.parentElement!;
+      holder.style.cssText = around;
+      // Its fill and its line too.
+      for (const node of [...holder.childNodes]) if (node !== text) node.remove();
+      text.before(...[...drawnIn.childNodes].filter((node) => node !== drawn));
       tall = parseFloat(text.style.height) - told;
       last = JSON.stringify(writer.read());
       settle();
@@ -929,6 +932,16 @@ export class Live {
       // Letters of another size may need a box of another height.
       const boxes = new Map<string, Box>();
       if (this.settle(shapes, boxes)) await this.send({ type: "arrange", slide, shapes: shapes.map((shape) => shiftTo(shape, boxes.get(`${shape.id}/${shape.nth}`) ?? shape)).filter((shift) => !isStill(shift)) }, true);
+    } finally {
+      release(true);
+    }
+  }
+  async paint(coat: Coat, merge = false): Promise<void> {
+    const { deck, writer } = this;
+    const release = holdKeys();
+    try {
+      const shapes = this.taken.map(({ id, nth }) => ({ id, nth }));
+      if (shapes.length && await deck.edit({ type: "paint", slide: deck.current, shapes, coat }, merge) && this.writer === writer) await this.rewrite?.();
     } finally {
       release(true);
     }

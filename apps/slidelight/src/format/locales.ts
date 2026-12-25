@@ -5,22 +5,26 @@ const es = {
   fontsTheme: "De la presentación", headFont: "{name} (títulos)", textFont: "{name} (texto)", themeColors: "Del tema",
   tx1: "Texto 1", bg1: "Fondo 1", tx2: "Texto 2", bg2: "Fondo 2", accent1: "Color 1", accent2: "Color 2", accent3: "Color 3", accent4: "Color 4", accent5: "Color 5", accent6: "Color 6",
   lighter: "{name}, {percent} % más claro", darker: "{name}, {percent} % más oscuro",
+  noFill: "Sin relleno", noLine: "Sin contorno", width: "Grosor", points: "{size} pt", dashes: "Trazo",
+  solid: "Contorno continuo", sysDot: "Contorno de puntos", sysDash: "Rayas cortas", dash: "Contorno de rayas", lgDash: "Rayas largas", dashDot: "Raya y punto",
 
 };
 const en: Record<keyof typeof es, string> = {
   fontsTheme: "Of the presentation", headFont: "{name} (titles)", textFont: "{name} (text)", themeColors: "Theme",
   tx1: "Text 1", bg1: "Background 1", tx2: "Text 2", bg2: "Background 2", accent1: "Color 1", accent2: "Color 2", accent3: "Color 3", accent4: "Color 4", accent5: "Color 5", accent6: "Color 6",
   lighter: "{name}, {percent}% lighter", darker: "{name}, {percent}% darker",
+  noFill: "No fill", noLine: "No outline", width: "Width", points: "{size} pt", dashes: "Dashes",
+  solid: "Solid outline", sysDot: "Dotted outline", sysDash: "Short dashes", dash: "Dashed outline", lgDash: "Long dashes", dashDot: "Dash and dot",
 
 };
 const formatWords = {
   es: {
     bold: "resaltar, letra gruesa", italic: "inclinada", underline: "línea debajo, subrayar", strike: "tachar, línea", superscript: "elevado, exponente, volado", subscript: "bajo", larger: "agrandar letra, más grande", smaller: "encoger letra, más pequeña",
-    clear: "quitar formato, limpiar", copy: "brocha, pincel, estilo", paste: "brocha, pincel, aplicar estilo", align: "alinear texto, párrafo", spacing: "interlineado, separación entre líneas", level: "sangría, nivel de lista",
+    clear: "quitar formato, limpiar", fill: "relleno, fondo, transparente", line: "contorno, borde, línea, trazo", copy: "brocha, pincel, estilo", paste: "brocha, pincel, aplicar estilo", align: "alinear texto, párrafo", spacing: "interlineado, separación entre líneas", level: "sangría, nivel de lista",
   },
   en: {
     bold: "heavy, strong", italic: "slanted", underline: "line below", strike: "cross out, line", superscript: "raised, exponent", subscript: "lowered", larger: "grow font, bigger", smaller: "shrink font",
-    clear: "remove format, clean", copy: "painter, brush, style", paste: "painter, brush, apply style", align: "align text, paragraph", spacing: "leading, line height", level: "indent, list level",
+    clear: "remove format, clean", fill: "fill, background, transparent", line: "outline, border, stroke", copy: "painter, brush, style", paste: "painter, brush, apply style", align: "align text, paragraph", spacing: "leading, line height", level: "indent, list level",
   },
 };
 /** Why a command cannot be used now, in the palette. */

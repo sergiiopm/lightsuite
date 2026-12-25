@@ -120,6 +120,8 @@ pub enum Edit {
     Transition { slides: Vec<u32>, kind: Passing },
     /// The look of letters and paragraphs.
     Format { places: Vec<Dress> },
+    /// Changes the fill and the line of shapes.
+    Paint { slide: u32, shapes: Vec<ShapeKey>, coat: crate::Coat },
 }
 
 /// A text measured by the page.
@@ -652,6 +654,7 @@ impl Session {
                 }
                 Ok(())
             }
+            Edit::Paint { slide, shapes, coat } => self.deck.paint(self.index(slide)?, &shapes, &coat),
             Edit::Delete { slide } => {
                 self.deck.delete_slide(self.index(slide)?)?;
                 self.forget(slide);
