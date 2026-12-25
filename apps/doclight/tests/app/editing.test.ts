@@ -475,6 +475,7 @@ it.concurrent("corrects a word from the menu, keeps its format and adds words to
   await page.keyboard.press("Escape");
   await page.evaluate(() => document.body.spellcheck).then((on) => expect(on).toBe(true));
   await page.keyboard.press("Control+,");
+  await app.dialog().getByRole("tab", { name: "Escritura" }).click();
   await app.dialog().getByLabel("Revisar la ortografía").click();
   expect(await page.evaluate(() => document.body.spellcheck)).toBe(false);
   expect(errors).toEqual([]);
