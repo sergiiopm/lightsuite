@@ -39,7 +39,7 @@ impl RecentFiles {
         let mut list = self.list();
         edit(&mut list);
         if let Ok(bytes) = serde_json::to_vec(&list) {
-            let _ = disk::write(&self.file, &bytes);
+            let _ = disk::write_own(&self.file, &bytes);
         }
     }
 

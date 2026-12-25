@@ -4,7 +4,7 @@ use std::hash::{DefaultHasher, Hasher};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -88,59 +88,173 @@ pub fn access(path: &Path) -> Access {
     }
 }
 
-/// Replaces `path` with `bytes` in one step: they go to a temporary file in the
-/// same folder, reach the disk, and only then take the place of the old file.
-/// If anything fails the old file is as it was.
+/// Replaces a document with `bytes`: they go to a temporary file in the same folder,
+/// reach the disk, and only then take the place of the old file, which has another name
+/// meanwhile. If anything fails the old file is as it was, or the error (`CopyKept`)
+/// says where the new one is. There is always a whole copy on the disk.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<Stamp> {
+    write_with(path, bytes, swap, |from, to| std::fs::rename(from, to))
+}
+
+/// The same for a file of Doclight itself. A plain rename loses permissions and streams,
+/// but it is a single step even if the process dies in the middle.
+pub fn write_own(path: &Path, bytes: &[u8]) -> Result<Stamp> {
+    let no_swap = |_: &Path, _: &Path, _: &Path| Err(std::io::ErrorKind::Unsupported.into());
+    write_with(path, bytes, no_swap, |from, to| std::fs::rename(from, to))
+}
+
+/// `swap(new, target, old)` and `rename(from, to)` are apart so that tests can make them fail.
+fn write_with(
+    path: &Path,
+    bytes: &[u8],
+    swap: impl Fn(&Path, &Path, &Path) -> std::io::Result<()>,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<Stamp> {
     // Saving through a symbolic link keeps the link.
     let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let exists = match std::fs::metadata(&real) {
+    let existed = match std::fs::metadata(&real) {
         Ok(m) if m.is_dir() => return Err(Code::AccessDenied.into()),
         Ok(_) => true,
         Err(_) => false,
     };
-    if exists {
+    if existed {
         // Find out now that Word has it open, before writing anything.
         std::fs::OpenOptions::new().append(true).open(&real).map_err(|e| Error::io(&e, &real))?;
     }
     let temp = temporary(&real);
-    let result = (|| {
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).and_then(|mut file| {
         file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        replace(&temp, &real, exists)?;
-        std::fs::metadata(&real)
-    })();
-    match result {
-        Ok(meta) => Ok(Stamp::new(&meta, bytes)),
-        Err(e) => {
-            let _ = std::fs::remove_file(&temp);
-            Err(Error::io(&e, &real))
-        }
+        file.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(Error::io(&e, &real));
     }
+    if let Err(e) = replace(&temp, &real, existed, swap, &rename) {
+        return Err(match real.try_exists() {
+            Ok(false) if existed => match keep(&temp, &real, bytes, rename) {
+                Some(copy) => Error::new(Code::CopyKept, copy.display()),
+                None => Error::io(&e, &real),
+            },
+            // The drive does not answer: the temporary file may be the only copy.
+            Err(_) if existed => Error::io(&e, &real),
+            _ => {
+                let _ = std::fs::remove_file(&temp);
+                Error::io(&e, &real)
+            }
+        });
+    }
+    if existed {
+        clean(&real);
+    }
+    let meta = std::fs::metadata(&real).map_err(|e| Error::io(&e, &real))?;
+    Ok(Stamp::new(&meta, bytes))
 }
 
+/// `~doclight-<document>-<process>-<number>.tmp`
 fn temporary(target: &Path) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    target.with_file_name(format!("~doclight-{}-{n}.tmp", std::process::id()))
+    target.with_file_name(format!("{}{}-{n}{TEMPORARY}", mark(target), std::process::id()))
 }
 
-fn replace(temp: &Path, target: &Path, exists: bool) -> std::io::Result<()> {
-    #[cfg(windows)]
-    if exists {
-        use windows::core::HSTRING;
-        use windows::Win32::Storage::FileSystem::{ReplaceFileW, REPLACEFILE_IGNORE_MERGE_ERRORS};
-        // Unlike a rename it keeps permissions, creation date and alternate
-        // streams. Some network drives don't support it.
-        let (to, from) = (HSTRING::from(target), HSTRING::from(temp));
-        if unsafe { ReplaceFileW(&to, &from, None, REPLACEFILE_IGNORE_MERGE_ERRORS, None, None) }.is_ok() {
-            return Ok(());
+const TEMPORARY: &str = ".tmp";
+
+fn mark(target: &Path) -> String {
+    let name = target.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    format!("~doclight-{:016x}-", hash(name.as_bytes()))
+}
+
+/// Removes what a Doclight that was killed while saving this same document left beside it. Only
+/// after saving over the document: if it was missing, they may be the only copy of it.
+fn clean(target: &Path) {
+    let mark = mark(target);
+    let Some(Ok(entries)) = target.parent().map(std::fs::read_dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let ours = name.to_str().is_some_and(|n| n.starts_with(&mark) && n.ends_with(TEMPORARY));
+        // A recent one may be of another PC that is saving in the same network folder.
+        let old = || entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > ABANDONED));
+        if ours && old() {
+            let _ = std::fs::remove_file(entry.path());
         }
     }
-    let _ = exists;
-    std::fs::rename(temp, target)
+}
+
+/// Everything a killed Doclight was writing in a folder of its own.
+pub fn clean_own(folder: &Path) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_name().to_str().is_some_and(|n| n.starts_with("~doclight-") && n.ends_with(TEMPORARY)) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+const ABANDONED: Duration = Duration::from_secs(600);
+
+/// Puts the new file in place of the target, by any means.
+fn replace(
+    temp: &Path,
+    target: &Path,
+    existed: bool,
+    swap: impl Fn(&Path, &Path, &Path) -> std::io::Result<()>,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    if !existed {
+        return rename(temp, target);
+    }
+    let old = temporary(target);
+    let mut result = swap(temp, target, &old).or_else(|_| rename(temp, target));
+    // It failed half way: the target has already changed its name. An antivirus or a
+    // sync client usually lets go of the new file soon.
+    let start = Instant::now();
+    while result.is_err() && matches!(target.try_exists(), Ok(false)) && start.elapsed() < PATIENCE {
+        std::thread::sleep(Duration::from_millis(50));
+        result = rename(temp, target);
+    }
+    if result.is_ok() {
+        let _ = std::fs::remove_file(&old);
+    } else if matches!(target.try_exists(), Ok(false)) {
+        let _ = rename(&old, target);
+    }
+    result
+}
+
+const PATIENCE: Duration = Duration::from_secs(1);
+
+/// `ReplaceFileW`, which unlike a rename keeps permissions, creation date and alternate
+/// streams. Some network drives don't support it. Without a name for the old file, its
+/// error 1176 would mean that the old file is gone.
+fn swap(new: &Path, target: &Path, old: &Path) -> std::io::Result<()> {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::{ReplaceFileW, REPLACEFILE_IGNORE_MERGE_ERRORS};
+    let (target, new, old) = (HSTRING::from(target), HSTRING::from(new), HSTRING::from(old));
+    Ok(unsafe { ReplaceFileW(&target, &new, &old, REPLACEFILE_IGNORE_MERGE_ERRORS, None, None) }?)
+}
+
+/// The target is gone and nothing could take its place. Leaves the new content beside it with a
+/// name that the user can open, and says which.
+fn keep(temp: &Path, target: &Path, bytes: &[u8], rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Option<PathBuf> {
+    let stem = target.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = target.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let names = (1..100).map(|n| target.with_file_name(format!("{stem} (Doclight {n}){extension}")));
+    let copy = names.into_iter().find(|p| matches!(p.try_exists(), Ok(false)));
+    if let Some(copy) = copy {
+        if rename(temp, &copy).is_ok() {
+            return Some(copy);
+        }
+        // Whoever holds the temporary file does not hold a new one.
+        let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&copy).and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        });
+        if written.is_ok() {
+            let _ = std::fs::remove_file(temp);
+            return Some(copy);
+        }
+        let _ = std::fs::remove_file(&copy);
+    }
+    temp.exists().then(|| temp.to_path_buf())
 }
 
 /// For comparing paths written in different ways.
@@ -222,6 +336,118 @@ pub mod tests {
         assert_eq!(write(&dir.0.join("missing/a.docx"), b"x").unwrap_err().code, Code::NotFound);
         assert_eq!(write(&dir.0, b"x").unwrap_err().code, Code::AccessDenied);
         assert_eq!(access(&path), Access::Write);
+    }
+
+    type Step = dyn Fn(&Path, &Path) -> std::io::Result<()>;
+    const HELD: i32 = 32;
+    fn failed<T>(code: i32) -> std::io::Result<T> {
+        Err(std::io::Error::from_raw_os_error(code))
+    }
+    fn contents(dir: &Folder) -> Vec<(String, Vec<u8>)> {
+        dir.names().into_iter().map(|n| (n.clone(), std::fs::read(dir.0.join(n)).unwrap())).collect()
+    }
+
+    /// Each documented error of `ReplaceFileW`, and what it leaves, followed by every way
+    /// in which the next steps can go.
+    #[test]
+    fn a_save_never_ends_without_a_copy_on_the_disk() {
+        type Swap = fn(&Path, &Path, &Path) -> std::io::Result<()>;
+        // ERROR_UNABLE_TO_REMOVE_REPLACED: nothing moved.
+        let removed: Swap = |_, _, _| failed(1175);
+        // ERROR_UNABLE_TO_MOVE_REPLACEMENT: nothing moved, as we give a name for the old file...
+        let moved: Swap = |_, _, _| failed(1176);
+        // ...and what it does without one, in case some network drive ignores it.
+        let gone: Swap = |_, target, _| std::fs::remove_file(target).and_then(|()| failed(1176));
+        // ERROR_UNABLE_TO_MOVE_REPLACEMENT_2: the old file has its other name.
+        let half: Swap = |_, target, old| std::fs::rename(target, old).and_then(|()| failed(1177));
+        // Not supported there.
+        let unsupported: Swap = |_, _, _| failed(50);
+
+        let works: &Step = &|a, b| std::fs::rename(a, b);
+        let never: &Step = &|_, _| failed(HELD);
+        let is_new = |from: &Path| std::fs::read(from).is_ok_and(|b| b == b"new");
+        // Somebody holds the new file, but not the old one.
+        let only_old: &Step = &move |a, b| if is_new(a) { failed(HELD) } else { std::fs::rename(a, b) };
+
+        let new = |name: &str| (name.to_string(), b"new".to_vec());
+        let old = |name: &str| (name.to_string(), b"old".to_vec());
+        for (name, swap) in [("1175", removed), ("1176", moved), ("1176 gone", gone), ("1177", half), ("50", unsupported)] {
+            let save = |rename: &Step| {
+                let dir = Folder::new();
+                let path = dir.file("a.docx", b"old");
+                let result = write_with(&path, b"new", swap, rename);
+                (result.map(|_| ()), contents(&dir), dir)
+            };
+            let (result, files, _dir) = save(works);
+            assert_eq!((result, files), (Ok(()), vec![new("a.docx")]), "{name}");
+
+            let (result, files, dir) = save(only_old);
+            let error = result.unwrap_err();
+            if name == "1176 gone" {
+                assert_eq!((error.code, files), (Code::CopyKept, vec![new("a (Doclight 1).docx")]));
+                assert!(Path::new(&error.detail).ends_with("a (Doclight 1).docx"), "{error:?}");
+            } else {
+                assert_eq!((error.code, files), (Code::InUse, vec![old("a.docx")]), "{name}");
+            }
+            drop(dir);
+
+            let (result, files, _dir) = save(never);
+            let error = result.unwrap_err();
+            match name {
+                "1176 gone" => assert_eq!((error.code, files), (Code::CopyKept, vec![new("a (Doclight 1).docx")])),
+                // The old one could not come back either: both stay.
+                "1177" => {
+                    assert_eq!((error.code, files.len()), (Code::CopyKept, 2));
+                    assert!(files.contains(&new("a (Doclight 1).docx")) && files.iter().any(|f| f.1 == b"old"));
+                }
+                _ => assert_eq!((error.code, files), (Code::InUse, vec![old("a.docx")]), "{name}"),
+            }
+        }
+    }
+
+    #[test]
+    fn waits_for_who_holds_the_new_file_and_names_it_if_it_cannot_be_copied() {
+        let dir = Folder::new();
+        let path = dir.file("a.docx", b"old");
+        let half = |_: &Path, target: &Path, old: &Path| std::fs::rename(target, old).and_then(|()| failed(1177));
+        let tries = std::cell::Cell::new(0);
+        let third = |a: &Path, b: &Path| {
+            tries.set(tries.get() + 1);
+            if tries.get() < 3 { failed(HELD) } else { std::fs::rename(a, b) }
+        };
+        write_with(&path, b"new", half, third).unwrap();
+        assert_eq!(contents(&dir), [("a.docx".to_string(), b"new".to_vec())]);
+        // With a hundred copies already there, the temporary file itself is the copy.
+        (1..100).for_each(|n| _ = dir.file(&format!("a (Doclight {n}).docx"), b"x"));
+        let error = write_with(&path, b"newer", half, |_, _| failed(HELD)).unwrap_err();
+        assert_eq!((error.code, std::fs::read(&error.detail).unwrap()), (Code::CopyKept, b"newer".to_vec()));
+    }
+
+    #[test]
+    fn removes_what_a_killed_save_left_but_never_the_only_copy() {
+        let dir = Folder::new();
+        let path = dir.file("a.docx", b"old");
+        let long_ago = SystemTime::now() - Duration::from_secs(3600);
+        let left = |of: &str, n: u32, time: SystemTime| {
+            let name = format!("{}77-{n}.tmp", mark(Path::new(of)));
+            let file = std::fs::File::create(dir.0.join(&name)).unwrap();
+            file.set_modified(time).unwrap();
+            name
+        };
+        let (_, recent, other) = (left("A.DOCX", 1, long_ago), left("a.docx", 2, SystemTime::now()), left("b.docx", 3, long_ago));
+        dir.file("~doclight-notes.tmp", b"of somebody");
+        write(&path, b"new").unwrap();
+        let mut expected = vec!["a.docx".to_string(), recent, other.clone(), "~doclight-notes.tmp".into()];
+        expected.sort();
+        assert_eq!(dir.names(), expected);
+        let own = Folder::new();
+        own.file("~doclight-1-2.tmp", b"");
+        own.file("key.json", b"");
+        clean_own(&own.0);
+        assert_eq!(own.names(), ["key.json"]);
+        // b.docx is missing, so its leftover may be all there is.
+        write(&dir.0.join("b.docx"), b"new").unwrap();
+        assert!(dir.names().contains(&other));
     }
 
     #[test]

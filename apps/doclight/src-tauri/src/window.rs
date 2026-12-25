@@ -71,7 +71,7 @@ fn remember(window: &WebviewWindow) {
     let RECT { left, top, right, bottom } = placement.rcNormalPosition;
     let place = Place { left, top, right, bottom, maximized: window.is_maximized().unwrap_or(false) };
     if let Ok(bytes) = serde_json::to_vec(&place) {
-        let _ = crate::disk::write(&state(window.app_handle()).file, &bytes);
+        let _ = crate::disk::write_own(&state(window.app_handle()).file, &bytes);
     }
 }
 

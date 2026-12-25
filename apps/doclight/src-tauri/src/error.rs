@@ -13,6 +13,8 @@ pub enum Code {
     ReadOnly,
     AccessDenied,
     DiskFull,
+    /// The old file is gone and the new one could not take its place: `detail` is where it is.
+    CopyKept,
     ChangedOnDisk,
     AlreadyOpen,
     PasswordProtected,
