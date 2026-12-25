@@ -14,7 +14,7 @@ import { ScriptEditor } from "~/script/editor";
 import { slideNode, written } from "~/script/schema";
 import { isTooMuch, measure, prepare } from "~/stage/drawing";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
-import type { Changed, Edit, SlideInfo } from "./model";
+import type { Changed, Edit, Picked, ShapeInfo, SlideInfo } from "./model";
 
 /** What the interface shows of a deck in its tab. Replaced, never changed. */
 export interface DeckView {
@@ -26,8 +26,11 @@ export interface DeckView {
   saving: boolean;
 }
 export interface Hooks { pulse(): void; view(): void; edited(): void }
-/** A shape of the current slide. */
-export interface Picked { id: number; nth: number }
+/** The canvas of the deck while it is on the screen. */
+export interface Canvas { insert(drawing: Drawing): Promise<void>; focus(): void }
+/** What the next press on the slide draws. */
+export type Drawing = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow" | "line" | "arrow";
+export const sameShape = (a: Picked, b: Picked): boolean => a.id === b.id && a.nth === b.nth;
 /** Something half written outside the script: a text on the slide or the notes. */
 export interface Draft { commit(): void; close(): void; pending(): boolean }
 
@@ -43,7 +46,12 @@ export class Deck {
   order: number[] = [];
   slides = new Map<number, SlideInfo>();
   current = 0;
-  picked: Picked | null = null;
+  /** Shapes of the current slide that are taken. */
+  chosen: readonly Picked[] = [];
+  drawing: Drawing | null = null;
+  /** The shapes of the slide that is drawn. */
+  shapes: readonly ShapeInfo[] = [];
+  canvas: Canvas | null = null;
   canUndo = false;
   canRedo = false;
   revision = 0;
@@ -53,6 +61,7 @@ export class Deck {
   private readonly first: number;
   private unfit = new Set<number>();
   private full = new Set<number>();
+  private maps = new Map<number, { rev: number; shapes: ShapeInfo[] }>();
   private drawings = new Map<number, { rev: number; html: string }>();
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
@@ -104,6 +113,13 @@ export class Deck {
   get index(): number {
     return this.order.indexOf(this.current);
   }
+  get picked(): Picked | null {
+    return this.chosen.length === 1 ? this.chosen[0] : null;
+  }
+  /** What is known of the shapes that are chosen. */
+  get taken(): ShapeInfo[] {
+    return this.chosen.map((shape) => this.shapes.find((item) => sameShape(item, shape))).filter((shape) => shape !== undefined);
+  }
   get slide(): SlideInfo | undefined {
     return this.slides.get(this.current);
   }
@@ -120,7 +136,7 @@ export class Deck {
     this.hooks.view();
   }
   private mark(): void {
-    this.set({ dirty: this.unsaved || this.waiting || (this.draft?.pending() ?? false) });
+    this.set({ dirty: this.unsaved || this.waiting || this.works.size > 0 || (this.draft?.pending() ?? false) });
   }
   /** A letter in something half written. It counts at once, so that closing asks and the copy is made. */
   wrote(): void {
@@ -138,6 +154,19 @@ export class Deck {
   }
 
   // ---------------------------------------------------------------- the queue
+
+  private works = new Set<Promise<unknown>>();
+  /** A change that needs something else before it is sent. Saving, closing and undoing wait for it. */
+  async during(work: Promise<unknown>): Promise<void> {
+    this.works.add(work);
+    this.mark();
+    await work.catch(() => undefined);
+    this.works.delete(work);
+    this.mark();
+  }
+  private async rest(): Promise<void> {
+    while (this.works.size) await Promise.all([...this.works].map((work) => work.catch(() => undefined)));
+  }
 
   private run<T>(work: () => Promise<T>): Promise<T> {
     const next = this.queue.then(() => {
@@ -158,7 +187,7 @@ export class Deck {
     for (const slide of changed.slides) this.slides.set(slide.id, slide);
     if (this.slides.size > changed.order.length) {
       const alive = new Set(changed.order);
-      for (const id of [...this.slides.keys()]) if (!alive.has(id)) { this.slides.delete(id); this.drawings.delete(id); this.full.delete(id); }
+      for (const id of [...this.slides.keys()]) if (!alive.has(id)) { this.slides.delete(id); this.drawings.delete(id); this.maps.delete(id); this.full.delete(id); }
     }
     this.unfit = new Set(changed.unfit);
     this.revision = changed.revision;
@@ -168,6 +197,7 @@ export class Deck {
   /** After an answer. `theirs`: the engine knows better than the script what it says. */
   private take(changed: Changed, theirs: boolean): void {
     const at = this.index;
+    const before = this.current;
     this.learn(changed);
     if (this.script) {
       if (theirs) {
@@ -185,6 +215,8 @@ export class Deck {
       const place = changed.caret ? Number(changed.caret) : this.current;
       this.current = this.slides.has(place) ? place : this.order[Math.min(Math.max(at, 0), this.order.length - 1)];
     }
+    if (this.current !== before) this.chosen = [];
+    if (changed.made.length) this.chosen = changed.made;
     this.unsaved = changed.dirty;
     this.mark();
     this.hooks.edited();
@@ -239,7 +271,7 @@ export class Deck {
     const { current } = this.script!;
     if (current !== this.current) {
       this.current = current;
-      this.picked = null;
+      this.chosen = [];
       this.apart = true;
     }
     this.hooks.pulse();
@@ -282,6 +314,7 @@ export class Deck {
     this.draft?.close();
     const release = holdKeys();
     try {
+      await this.rest();
       await this.run(async () => {
         await this.send();
         const changed = await backend[way](this.id);
@@ -301,16 +334,28 @@ export class Deck {
     if (!this.slides.has(id) || id === this.current) return;
     this.draft?.commit();
     this.draft?.close();
-    this.picked = null;
+    this.chosen = [];
     if (this.script) this.script.goTo(id);
     else {
       this.current = id;
       this.hooks.pulse();
     }
   }
-  pick(shape: Picked | null): void {
-    if (this.picked?.id === shape?.id && this.picked?.nth === shape?.nth) return;
-    this.picked = shape && { id: shape.id, nth: shape.nth };
+  pick(shape: Picked | readonly Picked[] | null): void {
+    const next = shape === null ? [] : "length" in shape ? shape : [shape];
+    if (next.length === this.chosen.length && next.every((item, index) => sameShape(item, this.chosen[index]))) return;
+    this.chosen = next.map(({ id, nth }) => ({ id, nth }));
+    this.hooks.pulse();
+  }
+  /** What is drawn, from the canvas. */
+  drew(shapes: readonly ShapeInfo[]): void {
+    this.shapes = shapes;
+    this.hooks.pulse();
+  }
+  /** The next press on the slide draws this. */
+  draws(drawing: Drawing | null): void {
+    if (this.drawing === drawing) return;
+    this.drawing = drawing;
     this.hooks.pulse();
   }
 
@@ -330,7 +375,7 @@ export class Deck {
       const rev = this.slides.get(id)?.rev ?? 0;
       let [html] = await backend.render(this.id, [id]);
       if (this.unfit.has(id)) {
-        const { html: fitted, texts } = measure(html);
+        const { html: fitted, texts } = measure(html, this.slides.get(id)?.touched);
         html = fitted;
         if (await backend.fit(this.id, id, rev, texts)) this.unfit.delete(id);
       }
@@ -342,6 +387,28 @@ export class Deck {
       }
       return html;
     });
+  }
+  /** Where the shapes of a slide are. */
+  async map(id: number): Promise<ShapeInfo[]> {
+    const known = () => {
+      const map = this.maps.get(id);
+      return map && map.rev === this.slides.get(id)?.rev ? map.shapes : null;
+    };
+    return known() ?? this.run(async () => {
+      const already = known();
+      if (already) return already;
+      const rev = this.slides.get(id)?.rev ?? 0;
+      const shapes = await backend.shapes(this.id, id);
+      this.maps.set(id, { rev, shapes });
+      return shapes;
+    });
+  }
+  /** A slide as a change would leave it. */
+  preview(id: number, edit: Edit): Promise<string> {
+    return prepare().then(() => this.run(async () => {
+      const keys = edit.type === "arrange" ? edit.shapes : edit.type === "text" ? [edit] : [];
+      return measure(await backend.preview(this.id, id, edit), this.scripted ? null : [...(this.slides.get(id)?.touched ?? []), ...keys]).html;
+    }));
   }
   /** The current slide with each composition. */
   previews(id: number): Promise<{ composition: string; html: string }[]> {
@@ -357,6 +424,7 @@ export class Deck {
   async flush(): Promise<void> {
     const { refused } = this;
     this.commit();
+    await this.rest();
     await this.run(() => this.send());
     // Saving without it would say that all is safe.
     if (this.refused !== refused) throw new BackendError("notTaken");
@@ -377,6 +445,7 @@ export class Deck {
   /** Until what is written, even a moment ago, counts in `view.dirty`. */
   async settled(): Promise<void> {
     this.commit();
+    await this.rest();
     await this.run(() => this.send()).catch(() => undefined);
     this.mark();
   }

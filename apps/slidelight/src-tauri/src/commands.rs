@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use pptx::{Changed, Composition, Edit, Fitted};
+use pptx::{Changed, Composition, Edit, Fitted, ShapeView};
 use tauri::ipc::Response;
 use tauri::{AppHandle, State, WebviewWindow};
 
@@ -132,6 +132,20 @@ pub async fn deck_render(id: String, slides: Vec<u32>, store: Documents<'_>) -> 
 pub async fn deck_previews(id: String, slide: u32, store: Documents<'_>) -> Result<Vec<(Composition, String)>> {
     let store = store.inner().clone();
     work(move || store.previews(&id, slide)).await
+}
+
+/// The shapes of a slide, for the canvas.
+#[tauri::command]
+pub async fn deck_shapes(id: String, slide: u32, store: Documents<'_>) -> Result<Vec<ShapeView>> {
+    let store = store.inner().clone();
+    work(move || store.shapes(&id, slide)).await
+}
+
+/// The slide as an edit would leave it, while something is being dragged.
+#[tauri::command]
+pub async fn deck_preview(id: String, slide: u32, edit: Edit, store: Documents<'_>) -> Result<String> {
+    let store = store.inner().clone();
+    work(move || store.preview(&id, slide, edit)).await
 }
 
 /// How a slide is drawn, and the faces the page has to declare for it.

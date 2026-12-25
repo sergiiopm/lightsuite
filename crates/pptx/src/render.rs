@@ -727,7 +727,7 @@ impl<'a> Ctx<'a> {
         let get = |n: &str| props.iter().find_map(|(s, b)| s.doc.plain(*b, n));
         let inset = |n: &str, d: f64| get(n).and_then(|v| v.parse().ok()).unwrap_or(d);
         let fit = props.iter().find_map(|(s, b)| {
-            s.doc.elements(*b).find(|&c| s.doc.local(c).ends_with("utofit") || s.doc.local(c) == "noAutofit").map(|c| (*s, c))
+            s.doc.elements(*b).find(|&c| matches!(s.doc.local(c), "normAutofit" | "spAutoFit" | "noAutofit")).map(|c| (*s, c))
         });
         let (scale, less) = match fit {
             Some((s, f)) if s.doc.local(f) == "normAutofit" => {

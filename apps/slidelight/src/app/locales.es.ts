@@ -21,6 +21,12 @@ export const script = {
 export const stage = {
   live: "Diapositiva", compositions: "Composición", compositionOf: "Composición {name}", cover: "Portada", titleText: "Título y texto", columns: "Columnas", figure: "Dato", byHand: "A mano",
   notes: "Notas", notesEmpty: "Escribe las notas de esta diapositiva", failed: "Esta diapositiva no se puede dibujar. Al guardar se conserva como está.",
+  emptyTitle: "Haz clic para escribir un título", emptyText: "Haz clic para escribir",
+  insert: "Insertar", insertOf: "Insertar {name}", textBox: "Cuadro de texto", rect: "Rectángulo", roundRect: "Rectángulo redondeado", ellipse: "Elipse", triangle: "Triángulo", rightArrow: "Flecha gruesa",
+  line: "Línea", arrow: "Línea con flecha", align: "Alinear", order: "Ordenar",
+  alignLeft: "Alinear a la izquierda", alignCentre: "Centrar en horizontal", alignRight: "Alinear a la derecha", alignTop: "Alinear arriba", alignMiddle: "Centrar en vertical", alignBottom: "Alinear abajo",
+  spreadAcross: "Distribuir en horizontal", spreadDown: "Distribuir en vertical", front: "Traer al frente", forward: "Traer adelante", backward: "Enviar atrás", back: "Enviar al fondo",
+  group: "Agrupar", ungroup: "Desagrupar", copy: "Duplicar", remove: "Eliminar",
   end: "Fin de la presentación", ended: "Avanza o pulsa Esc para salir",
 };
 export const files = {
@@ -55,4 +61,5 @@ export const words = {
   new: "crear, documento", open: "cargar, archivo", save: "grabar", saveAs: "copia, exportar, renombrar", bullets: "lista, puntos", numbers: "lista numerada", newSlide: "añadir, insertar, página",
   duplicate: "copiar diapositiva", deleteSlide: "borrar, quitar", hideSlide: "diapositiva oculta, saltar", present: "pantalla completa, proyectar, reproducir", presentHere: "pantalla completa, proyectar", theme: "modo oscuro, modo claro, noche",
   compose: "composición, diseño, plantilla", auto: "composición automática, diseño", script: "texto, panel",
+  insert: "añadir, dibujar, forma, figura, caja", align: "colocar, posición, repartir", order: "capa, delante, detrás", copy: "copiar forma", remove: "borrar forma, quitar",
 };

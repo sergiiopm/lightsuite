@@ -11,6 +11,7 @@ import { acceptDrops, closeAll, keepSnapshots, openPaths, start, watchFiles } fr
 import { followTheme } from "~/app/prefs";
 import { decks } from "~/app/session";
 import { installKeys } from "~/shell/keys";
+import "~/stage/commands";
 import { prepare } from "~/stage/drawing";
 import "~/index.css";
 

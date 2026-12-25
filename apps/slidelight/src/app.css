@@ -76,8 +76,24 @@ body { user-select: none; }
 .live { position: relative; outline: none; touch-action: none; }
 .live .slide { box-shadow: var(--paper-shadow); }
 .live:focus-visible .slide { outline: 2px solid var(--ink); outline-offset: 3px; }
-.frame { position: absolute; box-sizing: border-box; border: 2px solid #17181a; box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff; pointer-events: none; }
-.frame[data-writing] { border-width: 1px; box-shadow: 0 0 0 1px #fff; }
+.live[data-drawing] { cursor: crosshair; }
+/* Over the slide, which has its own colors: the marks are ink with a white edge in light and in dark. */
+.over, .over > div { position: absolute; inset: 0; pointer-events: none; }
+.frame { position: absolute; box-sizing: border-box; outline: 1px solid #17181a; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #fff; }
+.frame-thin { outline-color: #6a6e75; }
+.frame-all { outline-style: dashed; box-shadow: none; }
+.over i { position: absolute; box-sizing: border-box; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; background: #fff; border: 1px solid #17181a; pointer-events: auto; }
+/* More to take than what is seen. */
+.over i::after { content: ""; position: absolute; inset: -6px; }
+.over i[data-handle="turn"], .over i[data-handle^="end"] { border-radius: 50%; }
+.over i[data-handle="turn"] { margin-top: -30px; }
+.over i[data-handle="turn"]::before { content: ""; position: absolute; left: 4px; top: 10px; width: 1px; height: 13px; background: #17181a; box-shadow: 0 0 0 1px #fff; }
+.live[data-drawing] .over * { pointer-events: none; }
+.hole { position: absolute; box-sizing: border-box; display: grid; place-content: center; padding: 4px 8px; overflow: hidden; border: 1px dashed #8a8f97; color: #5f646c; background: rgb(255 255 255 / .55); font: 500 13px/1.35 var(--ui); text-align: center; pointer-events: auto; cursor: text; }
+.guide { position: absolute; background: #17181a; box-shadow: 0 0 0 1px rgb(255 255 255 / .8); }
+.band { position: absolute; box-sizing: border-box; border: 1px solid #17181a; outline: 1px solid rgb(255 255 255 / .8); background: rgb(23 24 26 / .06); }
+.stroke { position: absolute; height: 1px; background: #17181a; box-shadow: 0 0 0 1px #fff; transform-origin: 0 50%; }
+.site { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; box-sizing: border-box; border-radius: 50%; background: #17181a; border: 1px solid #fff; }
 .show-failed { margin: 0; display: grid; place-content: center; text-align: center; background: var(--paper); color: var(--ink-2); box-shadow: var(--paper-shadow); padding: 0 40px; }
 .looks { display: flex; gap: 14px; margin-top: 20px; min-height: 104px; }
 .looks button { width: calc((100% - 56px) / 5); max-width: 150px; padding: 0; border: 0; background: none; text-align: left; font: 500 12px/1.4 var(--ui); color: var(--ink-2); cursor: pointer; outline: none; }
@@ -93,6 +109,7 @@ body { user-select: none; }
 @media (hover: hover) and (pointer: fine) {
   .things button:hover { background: var(--hover); color: var(--ink); }
   .looks button:hover, .thumbs button:hover { color: var(--ink); }
+  .hole:hover { background: rgb(255 255 255 / .8); border-color: #17181a; color: #17181a; }
   .looks [aria-checked="false"]:hover .slide, .thumbs button:not([aria-current]):hover .slide { box-shadow: 0 0 0 1px var(--ink-2); }
 }
 

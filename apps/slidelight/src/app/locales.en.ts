@@ -23,6 +23,12 @@ export const script: typeof es.script = {
 export const stage: typeof es.stage = {
   live: "Slide", compositions: "Composition", compositionOf: "Composition, {name}", cover: "Cover", titleText: "Title and text", columns: "Columns", figure: "Figure", byHand: "By hand",
   notes: "Notes", notesEmpty: "Write the notes of this slide", failed: "This slide can't be drawn. It is kept as it is when you save.",
+  emptyTitle: "Click to write a title", emptyText: "Click to write",
+  insert: "Insert", insertOf: "Insert {name}", textBox: "Text box", rect: "Rectangle", roundRect: "Rounded rectangle", ellipse: "Ellipse", triangle: "Triangle", rightArrow: "Block arrow",
+  line: "Line", arrow: "Line with arrow", align: "Align", order: "Order",
+  alignLeft: "Align left", alignCentre: "Center horizontally", alignRight: "Align right", alignTop: "Align top", alignMiddle: "Center vertically", alignBottom: "Align bottom",
+  spreadAcross: "Distribute horizontally", spreadDown: "Distribute vertically", front: "Bring to front", forward: "Bring forward", backward: "Send backward", back: "Send to back",
+  group: "Group", ungroup: "Ungroup", copy: "Duplicate", remove: "Delete",
   end: "End of the presentation", ended: "Go on or press Esc to leave",
 };
 export const files: typeof es.files = {
@@ -56,4 +62,5 @@ export const words: typeof es.words = {
   new: "create, document", open: "load, file", save: "store", saveAs: "copy, export, rename", bullets: "list, points", numbers: "numbered list", newSlide: "add, insert, page",
   duplicate: "copy slide", deleteSlide: "remove", hideSlide: "hidden slide, skip", present: "full screen, slideshow, play", presentHere: "full screen, slideshow", theme: "dark mode, light mode, night",
   compose: "composition, layout, design, template", auto: "automatic composition, layout", script: "text, panel",
+  insert: "add, draw, shape, box", align: "place, position, spread", order: "layer, above, below", copy: "copy shape", remove: "delete shape, erase",
 };

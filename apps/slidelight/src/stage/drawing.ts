@@ -3,7 +3,7 @@
  * so no style of the app reaches it, and a transform gives it the size of its place.
  */
 import { backend } from "~/app/backend";
-import type { Fitted } from "~/app/model";
+import type { Fitted, Picked } from "~/app/model";
 import { fitBox } from "./fit";
 
 const sheet = new CSSStyleSheet();
@@ -54,9 +54,17 @@ export class Picture {
     this.root.innerHTML = html;
     this.fit();
   }
+  /** What is drawn, to go back to it. */
+  get drawn(): string {
+    return this.html;
+  }
   /** Draws again what was changed by hand on the page. */
   restore(): void {
     this.root.innerHTML = this.html;
+    this.fit();
+  }
+  /** After its content was put by hand. */
+  refit(): void {
     this.fit();
   }
   private fit(): void {
@@ -76,8 +84,8 @@ export const isTooMuch = (html: string): boolean => /--k:\s*0?\.[0-4]/.test(html
 
 let bench: ShadowRoot | null = null;
 export interface Measured { html: string; texts: Fitted[] }
-/** Fits the texts of a slide out of sight and gives it back drawn like that. */
-export function measure(html: string): Measured {
+/** Fits the texts of a slide out of sight and gives it back drawn like that. `only`: the others keep the size they came with. */
+export function measure(html: string, only?: readonly Picked[] | null): Measured {
   if (!bench) {
     const { host, root } = holder();
     host.style.cssText = "position:fixed;left:0;top:0;width:10px;height:10px;visibility:hidden;pointer-events:none";
@@ -89,6 +97,7 @@ export function measure(html: string): Measured {
   const texts: Fitted[] = [];
   for (const box of bench.querySelectorAll<HTMLElement>('.s[data-id] > .t[data-fit="text"]')) {
     const { id, nth } = (box.parentElement as HTMLElement).dataset;
+    if (only && !only.some((shape) => shape.id === Number(id) && shape.nth === Number(nth))) continue;
     const { scale, less } = fitBox(box);
     texts.push({ id: Number(id), nth: Number(nth), scale, less });
   }

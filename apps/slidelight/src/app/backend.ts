@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getLanguage, translate } from "@/app/i18n";
-import type { Changed, Composition, Edit, Fitted } from "./model";
+import type { Changed, Composition, Edit, Fitted, ShapeInfo } from "./model";
 import "./locales";
 
 export type ErrorCode =
@@ -87,6 +87,8 @@ export const backend = {
   fit: (id: string, slide: number, rev: number, texts: Fitted[]) => call<boolean>("deck_fit", { id, slide, rev, texts }),
   render: (id: string, slides: number[]) => call<string[]>("deck_render", { id, slides }),
   previews: (id: string, slide: number) => call<[Composition, string][]>("deck_previews", { id, slide }),
+  shapes: (id: string, slide: number) => call<ShapeInfo[]>("deck_shapes", { id, slide }),
+  preview: (id: string, slide: number, edit: Edit) => call<string>("deck_preview", { id, slide, edit }),
   styles: () => call<[string, string]>("slide_styles"),
 
   pickOpen: () => call<string[]>("pick_open", { filters: filter(["pptx", "pptm", "ppsx", "potx"]), multiple: true }),

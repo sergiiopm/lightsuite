@@ -11,6 +11,9 @@ export const ICONS = {
   dup: { h: "M6.5 6V2.5H17.5V12.5H14", s: "M2 7H13V17H2Z" },
   present: { h: "M2.5 3.5H17.5V14.5H2.5ZM10.5 14.5V18.5", s: "M8 5.5 13.5 9 8 12.5Z" },
   comp: { h: "M2.5 3.5H17.5V16.5H2.5Z", s: "M4 5H9V15H4ZM11 5H16V9H11Z" },
+  align: { h: "M2.5 2.5V17.5", s: "M4 4H16V8H4ZM4 12H10V16H4Z" },
+  order: { h: "M14 8.5H17.5V17.5H8.5V14", s: "M2 2H12V12H2Z" },
+  trash: { h: "M5.5 7V17.5H14.5V7M8.5 9V15M11.5 9V15", s: "M8 2H12V4H17V6H3V4H8Z" },
   bars: { h: "M2.5 2.5V17.5H17.5", s: "M5 10H8V16H5ZM10 5H13V16H10ZM15 12H18V16H15Z" },
 } satisfies Record<string, IconShape>;
 export type GlyphName = keyof typeof ICONS;
