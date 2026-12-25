@@ -41,8 +41,10 @@ def has_window(pid: int) -> bool:
 class PowerPoint:
     """`with PowerPoint() as p: p.open(path)`. Each call that may hang has a limit."""
 
-    def __init__(self, limit: float = 60):
+    def __init__(self, limit: float = 60, window: bool = False):
+        """`window` is for scripts run by `hidden.py`, where every window is ours."""
         self.limit = limit
+        self.window = window
         self.mine: list = []
 
     def __enter__(self):
@@ -81,7 +83,7 @@ class PowerPoint:
             self._deadline = None
 
     def new(self):
-        p = self.app.Presentations.Add(WithWindow=False)
+        p = self.app.Presentations.Add(WithWindow=self.window)
         self.mine.append(p)
         return p
 
@@ -92,7 +94,7 @@ class PowerPoint:
         if repair:
             p = self.limited(self.app.Presentations.Open2007, str(path), read_only, False, False, True)
         else:
-            p = self.limited(self.app.Presentations.Open, str(path), read_only, False, False)
+            p = self.limited(self.app.Presentations.Open, str(path), read_only, False, self.window)
         self.mine.append(p)
         return p
 
@@ -109,7 +111,7 @@ class PowerPoint:
         try:
             for p in list(self.mine):
                 self.close(p)
-            if self.app.Presentations.Count == 0 and not has_window(self.pid):
+            if self.app.Presentations.Count == 0 and (self.window or not has_window(self.pid)):
                 self.app.Quit()
             else:
                 print("a presentation of someone else is open: PowerPoint is left running", flush=True)

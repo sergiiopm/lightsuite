@@ -2,7 +2,8 @@
 //! boxes placed by us, outlines in SVG, text laid out by the browser.
 //! Charts, effects other than an outer shadow, and vector metafiles are not drawn.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
 use crate::color::{number_of, Color, Palette};
 use crate::deck::{child, parse, path, Deck};
@@ -91,6 +92,10 @@ struct Ctx<'a> {
     tables: Option<Src<'a>>,
     palette: Palette,
     number: usize,
+    /// Prefix of the addresses of pictures. Without it they are files next to the page.
+    base: Option<&'a str>,
+    /// Drawing the slide itself, and not what it takes from its layout and master.
+    own: Cell<bool>,
     out: RefCell<Out>,
 }
 
@@ -98,10 +103,26 @@ struct Ctx<'a> {
 struct Out {
     media: Vec<(String, String)>,
     ids: usize,
+    /// Shapes drawn with each id, to name the ones that repeat it.
+    seen: HashMap<u32, usize>,
 }
 
 impl Deck {
+    /// A slide as a page of its own.
     pub fn render(&self, index: usize) -> Result<Rendered> {
+        let (section, media) = self.draw(index, None)?;
+        let html = format!("<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>body{{margin:0}}{STYLE}</style>\n{section}\n", index + 1);
+        let media = media.into_iter().filter_map(|(part, name)| Some((name, self.bytes(&part).ok()??))).collect();
+        Ok(Rendered { html, media })
+    }
+
+    /// A slide as a `section`, to be styled with [`STYLE`]. Pictures are at `base` and the name of their part.
+    pub fn section(&self, index: usize, base: &str) -> Result<String> {
+        Ok(self.draw(index, Some(base))?.0)
+    }
+
+    /// The drawing, and the parts of its pictures with their file names.
+    fn draw(&self, index: usize, base: Option<&str>) -> Result<(String, Vec<(String, String)>)> {
         let slide = self.slides()?.into_iter().nth(index).ok_or(crate::Error::Invalid("no such slide".into()))?;
         let parts = self.chain(&slide);
         let texts = parts.iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
@@ -129,6 +150,8 @@ impl Deck {
             tables: Some(Src { doc: &tables, part: &tables_part }),
             palette: Palette::new(&theme, &maps),
             number: index + 1,
+            base,
+            own: Cell::new(false),
             out: RefCell::default(),
         };
         let (w, h) = self.size()?;
@@ -146,33 +169,15 @@ impl Deck {
                 ctx.tree(&[*l], None, Space::SLIDE, true, &None, &mut body);
             }
         }
+        ctx.own.set(true);
         ctx.tree(&srcs, None, Space::SLIDE, false, &None, &mut body);
-        let html = format!(
-            "<!doctype html><meta charset=\"utf-8\"><title>Slide {}</title><style>{STYLE}</style>\n<section style=\"width:{}px;height:{}px\">{body}</section>\n<script>{}</script>\n",
-            index + 1,
-            px(w),
-            px(h),
-            SCRIPT.replace("LINE", LINE)
-        );
-        let out = ctx.out.into_inner();
-        let media = out.media.iter().filter_map(|(part, name)| Some((name.clone(), self.bytes(part).ok()??))).collect();
-        Ok(Rendered { html, media })
+        let section = format!("<section style=\"width:{}px;height:{}px\">{body}</section>", px(w), px(h));
+        Ok((section, ctx.out.into_inner().media))
     }
 }
 
-const STYLE: &str = "body{margin:0}section{position:relative;overflow:hidden;background:#fff}\
-section div.s,section svg{position:absolute;overflow:visible}.t{position:absolute;display:flex;flex-direction:column;box-sizing:border-box}\
-.p{white-space:pre-wrap;overflow-wrap:break-word;tab-size:96px;font-kerning:normal;font-variant-ligatures:none}.b{display:inline-block;white-space:pre}\
-table{position:absolute;border-collapse:collapse;table-layout:fixed}td{overflow:hidden}\
-.x{position:absolute;inset:0;border:1px dashed #999;color:#777;font:14px sans-serif;display:grid;place-items:center}";
-
-/// Line spacing, as a multiple of the size or in pixels. The paragraph itself
-/// takes no height unless it is empty: the runs of each line decide.
-const SCRIPT: &str =
-    "for(const p of document.querySelectorAll('.p')){const k=+p.dataset.l,h=k>0?LINE*k:-k+'px',s=p.querySelectorAll('span');\
-p.style.lineHeight=s.length?0:h;for(const e of s)e.style.lineHeight=h}";
-/// Height of a line of PowerPoint at 100 %, in sizes of the font.
-const LINE: &str = "1.2";
+/// The page uses the same file, so what is measured there is what is drawn here.
+pub const STYLE: &str = include_str!("../assets/slide.css");
 
 fn px(v: f64) -> String {
     let s = format!("{:.2}", v / PX);
@@ -191,7 +196,8 @@ impl<'a> Ctx<'a> {
     fn id(&self) -> String {
         let mut out = self.out.borrow_mut();
         out.ids += 1;
-        format!("i{}", out.ids)
+        // Several slides can be on one page.
+        format!("i{}-{}", self.number, out.ids)
     }
 
     /// Name of the file a picture relationship is written to.
@@ -200,6 +206,9 @@ impl<'a> Ctx<'a> {
         let r = rels.iter().find(|r| r.id == rel && !r.external)?;
         let part = resolve_target(s.part, &r.target);
         let name = part.rsplit('/').next()?.to_string();
+        if let Some(base) = self.base {
+            return Some(format!("{base}{part}"));
+        }
         let mut out = self.out.borrow_mut();
         if !out.media.iter().any(|(p, _)| *p == part) {
             out.media.push((part, name.clone()));
@@ -422,9 +431,17 @@ impl<'a> Ctx<'a> {
             return;
         }
         let rot = if p.rot == 0.0 { String::new() } else { format!(";transform:rotate({:.3}deg)", p.rot) };
+        let name = if self.own.get() {
+            let id = shapes::shape_id(d, n).unwrap_or(0);
+            let mut state = self.out.borrow_mut();
+            let nth = state.seen.entry(id).or_default();
+            *nth += 1;
+            format!(" data-id=\"{id}\" data-nth=\"{}\"", *nth - 1)
+        } else {
+            String::new()
+        };
         out.push_str(&format!(
-            "\n<div class=\"s\" data-id=\"{}\" style=\"left:{}px;top:{}px;width:{}px;height:{}px{rot}\">{inner}</div>",
-            shapes::shape_id(d, n).unwrap_or(0),
+            "\n<div class=\"s\"{name} style=\"left:{}px;top:{}px;width:{}px;height:{}px{rot}\">{inner}</div>",
             px(p.x),
             px(p.y),
             px(p.w),
@@ -527,7 +544,7 @@ impl<'a> Ctx<'a> {
             }
             _ => {}
         }
-        format!("<div class=\"x\">{}</div>", escape_text(&kind))
+        format!("<div class=\"x0\">{}</div>", escape_text(&kind))
     }
 
     /// PowerPoint keeps the drawing of a SmartArt next to its data.
@@ -708,7 +725,7 @@ impl<'a> Ctx<'a> {
             _ => (1.0, 0.0),
         };
         let kind = shapes::placeholder(line[0].0.doc, line[0].1).map(|p| p.0);
-        let paragraphs = self.paragraphs(s, body, scale, less, |lvl, para| {
+        let paragraphs = self.paragraphs(s, body, |lvl, para| {
             // Titles and bodies take their defaults from the master alone; the
             // rest starts from the ones of the presentation.
             let style = match kind.as_deref() {
@@ -757,7 +774,17 @@ impl<'a> Ctx<'a> {
         let center = if on_text(get("anchorCtr").as_deref()) { ";align-items:center" } else { "" };
         let turn = if turn == 0.0 { String::new() } else { format!(";transform:rotate({turn}deg)") };
         let html =
-            if nowrap.is_empty() { paragraphs } else { paragraphs.replace("class=\"p\" style=\"", "class=\"p\" style=\"white-space:pre;") };
+            if nowrap.is_empty() { paragraphs } else { paragraphs.replace(" style=\"--l:", " style=\"white-space:pre;--l:") };
+        let how = fit.map_or("none", |(s, f)| match s.doc.local(f) {
+            "normAutofit" => "text",
+            "spAutoFit" => "shape",
+            _ => "none",
+        });
+        let shrunk = match (scale, less) {
+            (1.0, 0.0) => String::new(),
+            (1.0, r) => format!(";--r:{r}"),
+            (k, r) => format!(";--k:{k};--r:{r};--q:1"),
+        };
         let columns = get("numCol").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
         let html = if columns > 1 {
             let gap = px(inset("spcCol", 0.0));
@@ -766,13 +793,13 @@ impl<'a> Ctx<'a> {
             html
         };
         format!(
-            "<div class=\"t\" style=\"left:{}px;top:{}px;width:{}px;height:{}px;padding:{}px {}px {}px {}px;justify-content:{anchor}{center}{turn}\">{html}</div>",
+            "<div class=\"t\" data-fit=\"{how}\" style=\"left:{}px;top:{}px;width:{}px;height:{}px;padding:{}px {}px {}px {}px;justify-content:{anchor}{center}{turn}{shrunk}\">{html}</div>",
             px(x), px(y), px(w), px(h),
             px(inset("tIns", 45_720.0)), px(inset("rIns", 91_440.0)), px(inset("bIns", 45_720.0)), px(inset("lIns", 91_440.0))
         )
     }
 
-    fn paragraphs(&self, s: Src, body: Id, scale: f64, less: f64, base: impl Fn(usize, &mut Para)) -> String {
+    fn paragraphs(&self, s: Src, body: Id, base: impl Fn(usize, &mut Para)) -> String {
         let d = s.doc;
         let mut out = String::new();
         let mut any = false;
@@ -804,7 +831,7 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 any |= !text.trim().is_empty();
-                spans.push_str(&format!("<span style=\"{}\">{}</span>", run_css(&run, scale), escape_text(&text)));
+                spans.push_str(&format!("<span style=\"{}\">{}</span>", run_css(&run), escape_text(&text)));
                 first.get_or_insert(run);
             }
             let empty = first.is_none();
@@ -841,18 +868,21 @@ impl<'a> Ctx<'a> {
                 run.underline = false;
                 run.font = para.bullet_font.clone().filter(|_| matches!(para.bullet, Bullet::Char(_))).unwrap_or(run.font);
                 bullet = format!(
-                    "<span class=\"b\" style=\"text-indent:0;min-width:{}px;{}\">{}</span>",
+                    "<span class=\"b\" contenteditable=\"false\" style=\"min-width:{}px;{}\">{}</span>",
                     px((-para.indent).max(0.0)),
-                    run_css(&run, scale),
+                    run_css(&run),
                     escape_text(&mark)
                 );
             }
-            let line = if para.line > 0.0 { format!("{:.4}", para.line - less) } else { format!("{:.3}", para.line * 4.0 / 3.0) };
-            let gap = |v: f64| if v >= 0.0 { v * first.size * 1.2 * scale } else { -v * scale } * 4.0 / 3.0;
-            // PowerPoint takes the space of tighter lines from above the text, and
-            // CSS takes half from each side.
-            let shift = if para.line > 0.0 { (para.line - less - 1.0) * 0.6 * first.size * scale * 4.0 / 3.0 } else { 0.0 };
-            let before = if i == 0 { 0.0 } else { gap(para.before) };
+            // Spacing in points shrinks with the letters; a percent is of the letters already.
+            let gap = |v: f64| if v >= 0.0 { format!("{:.3}em", v * 1.2) } else { format!("calc({:.3}px*var(--k,1))", -v * 4.0 / 3.0) };
+            let before = if i == 0 { "0".into() } else { gap(para.before) };
+            let class = match (para.line > 0.0, empty) {
+                (true, false) => "p",
+                (true, true) => "p e",
+                (false, false) => "p x",
+                (false, true) => "p x e",
+            };
             let align = match para.align.as_str() {
                 "ctr" => "center",
                 "r" => "right",
@@ -860,8 +890,8 @@ impl<'a> Ctx<'a> {
                 _ => "left",
             };
             out.push_str(&format!(
-                "<div class=\"p\" style=\"position:relative;top:{shift:.2}px;margin:{before:.2}px 0 {:.2}px {}px;text-indent:{}px;text-align:{align};{}\" data-l=\"{line}\">{bullet}{spans}{}</div>",
-                gap(para.after), px(para.left), px(para.indent), run_css(&first, scale), if empty { "\u{200b}" } else { "" }
+                "<div class=\"{class}\" style=\"--l:{:.4};margin:{before} 0 {} {}px;text-indent:{}px;text-align:{align};{}\">{bullet}{spans}{}</div>",
+                para.line.abs(), gap(para.after), px(para.left), px(para.indent), run_css(&first), if empty { "\u{200b}" } else { "" }
             ));
         }
         if any {
@@ -977,7 +1007,7 @@ impl<'a> Ctx<'a> {
                     _ => "vertical-align:top",
                 });
                 let text = child(d, tc, "txBody").map(|b| {
-                    self.paragraphs(s, b, 1.0, 0.0, |lvl, para| {
+                    self.paragraphs(s, b, |lvl, para| {
                         let main = self.main;
                         self.level(main, main.doc.root().and_then(|r| child(main.doc, r, "defaultTextStyle")), lvl, para);
                         for n in regions.iter().rev() {
@@ -1001,10 +1031,10 @@ fn on_text(v: Option<&str>) -> bool {
     matches!(v, Some("1" | "true"))
 }
 
-fn run_css(r: &Run, scale: f64) -> String {
+fn run_css(r: &Run) -> String {
     let small = r.baseline != 0.0;
-    let size = r.size * scale * if small { 2.0 / 3.0 } else { 1.0 } * 4.0 / 3.0;
-    let mut css = format!("font-family:'{}';font-size:{size:.3}px;", r.font.replace(['\'', '"', '<', '&'], ""));
+    let size = r.size * if small { 2.0 / 3.0 } else { 1.0 };
+    let mut css = format!("font-family:'{}';--z:{size:.4};", r.font.replace(['\'', '"', '<', '&'], ""));
     css.push_str(if r.bold { "font-weight:700;" } else { "font-weight:400;" });
     if r.italic {
         css.push_str("font-style:italic;");
@@ -1021,7 +1051,7 @@ fn run_css(r: &Run, scale: f64) -> String {
         _ => {}
     }
     if small {
-        css.push_str(&format!("vertical-align:{:.2}px;", r.baseline * r.size * scale * 4.0 / 3.0));
+        css.push_str(&format!("vertical-align:{:.3}em;", r.baseline * 1.5));
     }
     if r.spacing != 0.0 {
         css.push_str(&format!("letter-spacing:{:.2}px;", r.spacing * 4.0 / 3.0));

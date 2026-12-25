@@ -1,0 +1,17 @@
+/* How a slide is drawn. Written by render.rs, and used as it is by the page and by the tests.
+   A box of text has --k, the scale of its letters, and --r, what each line loses. Once letters shrink
+   PowerPoint rounds them to whole points (--q). A run has --z, its size in points, and --l its spacing. */
+section { position: relative; overflow: hidden; background: #fff; color: #000; text-align: left; text-rendering: geometricPrecision; }
+section *, section { box-sizing: content-box; }
+section div.s, section svg { position: absolute; overflow: visible; }
+.t { position: absolute; display: flex; flex-direction: column; box-sizing: border-box !important; --k: 1; --r: 0; --q: .01; }
+.p { position: relative; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 96px; font-kerning: normal; font-variant-ligatures: none; line-height: 0; flex: none;
+  top: calc((var(--l) - var(--r) - 1) * .6em); }
+.p, .p span { font-size: calc(round(var(--z) * var(--k), var(--q)) * 1.33333px); }
+.p span, .p.e { line-height: calc((var(--l) - var(--r)) * 1.2); }
+.p.x { top: 0; }
+.p.x span, .p.x.e { line-height: calc(var(--l) * 1.33333px); }
+.p .b { display: inline-block; white-space: pre; text-indent: 0; user-select: none; }
+section table { position: absolute; border-collapse: collapse; table-layout: fixed; }
+section td { overflow: hidden; }
+.x0 { position: absolute; inset: 0; border: 1px dashed #999; color: #777; font: 14px sans-serif; display: grid; place-items: center; }
