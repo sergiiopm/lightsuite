@@ -240,7 +240,7 @@ steps added to `beta.mjs` and `fonts.mjs`, which were only run with it.
   now they are repeated. Not covered: text composed with an input method, as in Chinese or Japanese. `tests/app/files.test.ts` and `beta.mjs`. The arrows and the paste are only tried in the first.
 - **C.** Fixed in e53feb7 and 7ba4ebe. The images that a kept piece names are copied with it, in the text, headers and notes. A picture watermark pasted with its header is in the
   saved file, and Word shows it. What needs more than images, as a chart or an embedded object, stays out, and a notice says how many. Before, it was shown
-  and disappeared on saving. `features.rs` of `crates/docx` and `behavior.test.ts`, whose test of the images was not run without the correction.
+  and disappeared on saving. `features.rs` of `crates/docx` and `behavior.test.ts`.
 - **B.** Fixed in 7ba4ebe. Measured in Word through its own commands, without the clipboard. When the end of a section is deleted, by a paste, a key or typing over it, the section that
   follows keeps its page setup, and also the headers and footers it was taking from the ones before. Doclight does the same, in `plugins/sections.ts`, for all of them. Typing over the end of a
   section left the text in the section before, and that is fixed too. **One change to what this review called right:** pasting sections without a selection. In Word, a section that takes its
