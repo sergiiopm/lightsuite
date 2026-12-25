@@ -28,11 +28,12 @@ chosen a mockup **and** Doclight has delivered its beta 3. The thread of the sui
 
 | Part | Where | State |
 |---|---|---|
-| Research | `docs/pdf/PDF.md` | started |
-| Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | started |
-| Three mockups and a comparison | `docs/pdf/design` | started |
-| Three names and three marks | in the same `index.html` | started |
-| Independent review | `docs/pdf/REVIEW.md` | waits for the four above |
+| Research, engine | `docs/pdf/PDF.md` | in hand, agent "PDF: motor, prueba técnica y evidencia" |
+| Research, tools | `docs/pdf/TOOLS.md` | done. Moves into `PDF.md` when the engine is decided, with the sizes of the features |
+| Technical test, no interface | `crates/pdf`, judge in `tools/pdf-qa` | in hand, same agent |
+| Three mockups | `docs/pdf/design`, brief in its `HANDOFF.md` | in hand, agent "PDF: maquetas Página, Mesa y Receta". Stage 1 is the shared core and Página; the coordinator reviews it before Mesa and Receta |
+| Names, marks and colors | `design/src/marks.js` and `marca.*` | done, to be placed in `index.html` |
+| Independent review | `docs/pdf/REVIEW.md` | waits for the others |
 
 At the end the owner is told in a few lines which mockup is recommended and why, where to open
 them and what has to be decided.
