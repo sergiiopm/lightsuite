@@ -98,6 +98,7 @@ impl WorkbookBackend {
             EngineOp::InsertCells { sheet, range, shift } => self.op_shift_cells(b, *sheet, norm(*range), *shift, true),
             EngineOp::DeleteCells { sheet, range, shift } => self.op_shift_cells(b, *sheet, norm(*range), *shift, false),
             EngineOp::SetRowHeights { sheet, rows, size } => self.op_sizes(b, *sheet, Axis::Row, rows, *size),
+            EngineOp::FitColumn { sheet, col, size } => self.op_sizes(b, *sheet, Axis::Col, &[*col], Some(*size)),
             EngineOp::SetColWidths { sheet, cols, size } => self.op_sizes(b, *sheet, Axis::Col, cols, *size),
             EngineOp::SetHidden { sheet, axis, indices, hidden } => self.op_hidden(b, *sheet, *axis, indices, *hidden),
             EngineOp::SetFrozen { sheet, rows, cols } => self.op_frozen(b, *sheet, *rows, *cols),

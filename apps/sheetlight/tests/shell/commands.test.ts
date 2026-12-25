@@ -309,9 +309,34 @@ describe("find and go to", () => {
     await controller.apply([{ type: "setCells", sheet, cells: [{ row: 0, col: 0, input: "uno" }, { row: 3, col: 0, input: "uno" }] }]);
     const options = { ...find.DEFAULT_FIND_OPTIONS, text: "uno" };
     await find.replaceOne(controller, options, "dos");
-    expect(engine.batches.at(-1)?.[0]).toMatchObject({ type: "replace", replacement: "dos", all: false, at: { sheet, row: 0, col: 0 } });
+    expect(engine.batches.at(-1)?.[0]).toMatchObject({ type: "setCells", sheet, cells: [{ row: 0, col: 0, input: "dos" }] });
     expect(session.selection.get().active).toEqual({ row: 3, col: 0 });
-    expect(await find.replaceAll(controller, options, "dos")).toBe(3);
+    expect(await find.replaceAll(controller, options, "dos")).toBe(1);
+  });
+
+  it("finds and replaces what the formula bar shows", async () => {
+    const { controller, engine, session } = await controllerSetup();
+    const sheet = session.activeSheet;
+    await controller.apply([{ type: "setCells", sheet, cells: [
+      { row: 0, col: 0, input: "=SUM(B1,1.5)" }, { row: 1, col: 0, input: "1.5" }, { row: 2, col: 0, input: "'0012" }, { row: 3, col: 0, input: "Resumen" },
+    ] }]);
+    const look = async (text: string, more = {}) => (await find.findAll(controller, { ...find.DEFAULT_FIND_OPTIONS, text, ...more })).map((m) => m.row);
+    expect(await look("suma(")).toEqual([0]);
+    expect(await look("SUM(")).toEqual([]);
+    expect(await look("1,5")).toEqual([0, 1]);
+    expect(await look("1,5", { wholeCell: true })).toEqual([1]);
+    expect(await look("0012", { wholeCell: true })).toEqual([2]);
+    const replace = (text: string, by: string) => find.replaceAll(controller, { ...find.DEFAULT_FIND_OPTIONS, text }, by);
+    expect(await replace("1,5", "2,5")).toBe(2);
+    expect(engine.batches.at(-1)?.[0]).toMatchObject({ cells: [{ input: "=SUM(B1,2.5)" }, { input: "2.5" }] });
+    expect(await replace("suma", "promedio")).toBe(1);
+    expect(engine.batches.at(-1)?.[0]).toMatchObject({ cells: [{ input: "=AVERAGE(B1,2.5)" }] });
+    expect(await replace("12", "13")).toBe(1);
+    expect(engine.batches.at(-1)?.[0]).toMatchObject({ cells: [{ input: "'0013" }] });
+    // What would not be understood changes nothing.
+    const before = engine.batches.length;
+    expect(await replace("promedio", "promediar")).toBe(0);
+    expect(engine.batches).toHaveLength(before);
   });
 
   it("goes to references on other sheets", async () => {

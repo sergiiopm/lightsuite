@@ -232,10 +232,15 @@ impl WorkbookBackend {
             for filter in self.extra(ws.sheet_id).into_iter().flat_map(|e| e.filters()) {
                 for (row, col) in filter.criteria.keys().flat_map(|c| (filter.range.r0 + 1..=filter.range.r1).map(move |r| (r, *c))) {
                     let Some(cell) = ws.sheet_data.cell(ic_row(row), ic_col(col)) else { continue };
-                    let RawValue::Number(n) = super::display::raw_value(&cell, &[]) else { continue };
-                    let code = self.xf_info(cell.get_style()).num_fmt;
-                    let old = super::display::format_number(n, &code).0;
-                    let now = number_format::Format::parse(&code, new).number(n, new).0;
+                    let value = super::display::raw_value(&cell, &[]);
+                    let (old, now) = if let RawValue::Number(n) = value {
+                        let code = self.xf_info(cell.get_style()).num_fmt;
+                        (super::display::format_number(n, &code).0, number_format::Format::parse(&code, new).number(n, new).0)
+                    } else {
+                        let shown = |language| super::display::shown_word(&value, language).map(std::borrow::Cow::into_owned);
+                        let (Some(old), Some(now)) = (shown(number_format::region().words), shown(new.words)) else { continue };
+                        (old, now)
+                    };
                     if old != now {
                         texts.insert(old, now);
                     }

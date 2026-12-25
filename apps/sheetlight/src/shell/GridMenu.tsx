@@ -25,7 +25,7 @@ export function GridMenu() {
   return (
     <Popover open={menu !== null} onClose={() => {
       controller.contextMenu.set(null);
-      controller.focusGrid();
+      controller.focusGrid(true);
     }} anchor={at.current} role="menu" autoFocus label={t("shell.contextMenu")}>
       {data ? (
         <>

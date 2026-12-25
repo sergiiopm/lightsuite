@@ -50,7 +50,8 @@ interface BoundSession {
 
 function createBound(latest: { readonly current: EditSessionOptions }): BoundSession {
   const o = latest.current;
-  const session = new EditSession({
+  // Every one of them, also those that need not be given: one that is forgotten here is never called.
+  const every: { [Key in keyof Required<EditSessionOptions>]: EditSessionOptions[Key] } = {
     engine: o.engine,
     doc: o.doc,
     selection: o.selection,
@@ -58,11 +59,13 @@ function createBound(latest: { readonly current: EditSessionOptions }): BoundSes
     valueAutoComplete: o.valueAutoComplete,
     getGrid: () => latest.current.getGrid(),
     onCommit: (ops, move) => latest.current.onCommit(ops, move),
+    checkRule: (sheet, cell) => latest.current.checkRule?.(sheet, cell) ?? null,
     onShortened: (typed) => latest.current.onShortened?.(typed),
     getSheets: () => latest.current.getSheets?.() ?? [],
     onNavigateSheet: (sheet, range) => latest.current.onNavigateSheet?.(sheet, range),
     now: () => latest.current.now?.() ?? new Date(),
-  });
+  };
+  const session = new EditSession(every);
   return { session, options: o, disposed: false };
 }
 

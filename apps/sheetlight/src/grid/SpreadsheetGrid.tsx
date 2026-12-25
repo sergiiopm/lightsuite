@@ -1,4 +1,5 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties } from "react";
+import type { CellStyle } from "@/engine/contract";
 import type { CellAddress, CellRange } from "@/engine/types";
 import type { GridHandle, GridProps, GridViewport, RefHighlight, ReferencePicker } from "./api";
 import { Grid } from "./core/Grid";
@@ -55,6 +56,7 @@ export const SpreadsheetGrid = forwardRef<GridHandle, SpreadsheetGridProps>(func
       setReferencePicker: (p: ReferencePicker | null) => gridRef.current?.setReferencePicker(p),
       setCopyMarquee: (r: CellRange | null) => gridRef.current?.setCopyMarquee(r),
       setCursorMode: (m: "default" | "formatPainter") => gridRef.current?.setCursorMode(m),
+      roomFor: (col: number, text: string, style: CellStyle) => gridRef.current?.roomFor(col, text, style) ?? { needed: 0, width: 64, usual: false },
       measureAutofit: (cols: ReadonlyArray<number>) => gridRef.current?.measureAutofit(cols) ?? Promise.resolve(cols.map(() => 64)),
       getRangeRect: (r: CellRange) => gridRef.current?.getRangeRect(r) ?? new DOMRect(0, 0, 0, 0),
       getOverlayHost: () => gridRef.current?.getOverlayHost() ?? (fallbackHost.current ??= document.createElement("div")),

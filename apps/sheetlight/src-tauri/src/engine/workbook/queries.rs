@@ -249,6 +249,9 @@ impl WorkbookBackend {
                 if !ws.links.is_empty() && ws.links.contains_key(&(row, col)) {
                     flags |= cell_flag::HYPERLINK;
                 }
+                if matches!(value.kind(), CellKind::Number) && display::is_general(&info.num_fmt) {
+                    flags |= cell_flag::GENERAL;
+                }
                 cells.set(index, &shown.text, value.kind(), style_id, flags);
             }
         }

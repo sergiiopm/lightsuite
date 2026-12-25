@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Mutex;
 
 use crate::engine::types::{DateOrder, Region};
 
@@ -18,11 +19,15 @@ pub struct Regional {
     pub language: Language,
     pub order: DateOrder,
     pub date_separator: char,
+    /// The short date of Windows, when it is not the usual one of its order.
+    pub date: Option<&'static str>,
+    /// The language of the functions: that of errors and booleans.
+    pub words: Language,
 }
 
-pub const ES: Regional = Regional { decimal: ',', thousands: '.', language: Language::Es, order: DateOrder::Dmy, date_separator: '/' };
+pub const ES: Regional = Regional { decimal: ',', thousands: '.', language: Language::Es, order: DateOrder::Dmy, date_separator: '/', date: None, words: Language::Es };
 #[cfg(test)]
-pub const EN: Regional = Regional { decimal: '.', thousands: ',', language: Language::En, order: DateOrder::Mdy, date_separator: '/' };
+pub const EN: Regional = Regional { decimal: '.', thousands: ',', language: Language::En, order: DateOrder::Mdy, date_separator: '/', date: None, words: Language::En };
 
 thread_local! {
     /// The one in use. Everything that shows a value does it in the thread of the engine.
@@ -43,13 +48,35 @@ pub fn set_region(new: Regional) {
 pub const SHORT_DATE: &str = "mm-dd-yy";
 pub const SHORT_DATE_TIME: &str = "m/d/yy h:mm";
 
+/// A date pattern of Windows as a format code, or `None` when it is not one. Only a few are ever
+/// used, and they are kept, so that a region can be copied.
+fn own_date(pattern: &str) -> Option<&'static str> {
+    static KNOWN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let code = pattern.replace('\'', "\"").to_lowercase();
+    let mut inside = false;
+    let letters: String = code.chars().filter(|c| { inside ^= *c == '"'; !inside && c.is_alphabetic() }).collect();
+    if code.len() > 40 || code.contains(';') || !['d', 'm', 'y'].iter().all(|c| letters.contains(*c)) || letters.contains(|c| !"dmy".contains(c)) {
+        return None;
+    }
+    let mut known = KNOWN.lock().ok()?;
+    if let Some(found) = known.iter().find(|one| **one == code) {
+        return Some(found);
+    }
+    let kept: &'static str = Box::leak(code.into_boxed_str());
+    known.push(kept);
+    Some(kept)
+}
+
 impl Regional {
     /// `None` when its numbers could not be read again.
     pub fn of(region: &Region) -> Option<Regional> {
         let only = |text: &str| text.chars().next().filter(|c| !c.is_ascii_alphanumeric() && *c != '-' && *c != '+');
         let (decimal, thousands) = (only(&region.decimal)?, only(&region.thousands)?);
         let date_separator = region.date_separator.chars().next().filter(|c| !c.is_alphanumeric())?;
-        (decimal != thousands).then_some(Regional { decimal, thousands, language: Language::Es, order: region.date_order, date_separator })
+        let words = if region.functions.as_deref() == Some("en") { Language::En } else { Language::Es };
+        let language = region.language.as_deref().map_or(Language::Es, Language::from_tag);
+        let date = region.short_date.as_deref().and_then(own_date);
+        (decimal != thousands).then_some(Regional { decimal, thousands, language, order: region.date_order, date_separator, date, words })
     }
 
     /// The same with other marks, for a file whose numbers are written in one way whatever the region.
@@ -58,6 +85,9 @@ impl Regional {
     }
 
     fn short_date(&self) -> &'static str {
+        if let Some(date) = self.date {
+            return date;
+        }
         match self.order {
             DateOrder::Dmy => "dd/mm/yyyy",
             DateOrder::Mdy => "m/d/yyyy",
@@ -95,6 +125,19 @@ struct Names {
 }
 
 impl Language {
+    /// From the name of a locale, such as `en-US`.
+    fn from_tag(tag: &str) -> Language {
+        match tag.split('-').next().unwrap_or_default() {
+            "es" => Language::Es,
+            "fr" => Language::Fr,
+            "de" => Language::De,
+            "it" => Language::It,
+            "pt" => Language::Pt,
+            "ca" => Language::Ca,
+            _ => Language::En,
+        }
+    }
+
     /// From a Windows language number, such as `C0A` in `[$-C0A]`.
     fn from_lcid(code: &str) -> Option<Language> {
         let id = u32::from_str_radix(code, 16).ok()?;
@@ -1018,9 +1061,12 @@ mod tests {
 
     #[test]
     fn follows_the_region() {
-        let usa = Region { decimal: ".".into(), thousands: ",".into(), date_order: DateOrder::Mdy, date_separator: "/".into() };
-        let german = Region { decimal: ",".into(), thousands: ".".into(), date_order: DateOrder::Dmy, date_separator: ".".into() };
-        let iso = Region { decimal: ".".into(), thousands: " ".into(), date_order: DateOrder::Ymd, date_separator: "-".into() };
+        let usa = Region { decimal: ".".into(), thousands: ",".into(), date_order: DateOrder::Mdy, date_separator: "/".into(), ..Region::default() };
+        let german = Region { decimal: ",".into(), thousands: ".".into(), date_order: DateOrder::Dmy, date_separator: ".".into(), ..Region::default() };
+        // The words of a language that is not here are the English ones.
+        let finnish = Region { short_date: Some("d.M.yyyy".into()), language: Some("fi-FI".into()), ..german.clone() };
+        let odd = Region { short_date: Some("tomorrow".into()), date_separator: "/".into(), ..german.clone() };
+        let iso = Region { decimal: ".".into(), thousands: " ".into(), date_order: DateOrder::Ymd, date_separator: "-".into(), ..Region::default() };
         let day = 46115.75;
         for (region, code, shown) in [
             (None, SHORT_DATE, "03/04/2026"),
@@ -1032,6 +1078,9 @@ mod tests {
             (Some(&german), r"d\/m", "3/4"),
             (Some(&iso), SHORT_DATE, "2026-04-03"),
             (Some(&iso), "#,##0.0", "46 115.8"),
+            (Some(&finnish), SHORT_DATE, "3.4.2026"),
+            (Some(&finnish), "mmmm", "April"),
+            (Some(&odd), SHORT_DATE, "03/04/2026"),
         ] {
             let regional = region.map_or(ES, |r| Regional::of(r).unwrap());
             assert_eq!(Format::parse(code, regional).number(day, regional).0, shown, "{code}");

@@ -117,6 +117,9 @@ export class WorkbookSession {
     return sent;
   }
 
+  /** Columns that were widened for what was typed, by sheet and column, with the width they got. */
+  readonly fitted = new Map<string, number>();
+
   /** What was typed is on its way to the engine. What comes after has to be sent after it. */
   typing: Promise<void> | null = null;
 

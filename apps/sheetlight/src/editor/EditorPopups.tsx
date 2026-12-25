@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { t } from "@/app/i18n";
 import { argForIndex, argLabel, categoryLabel, shownName } from "@/editor/functions";
+import type { RuleLevel } from "@/engine/contract";
 import type { EditSession, EditState } from "@/editor/session";
 import { Button, Dialog } from "@/ui";
 
@@ -68,9 +69,32 @@ function Signature({ session: { locale }, state }: { session: EditSession; state
   );
 }
 
+/** The three messages of a data validation: only `stop` does not let the value in. */
+function BreachDialog({ session, title, level, text }: { session: EditSession; title: string | null; level: RuleLevel; text: string }) {
+  const back = () => session.dismissError();
+  const keep = () => session.acceptBreach();
+  // As in Excel, what Enter does is to go back to the cell, unless the message only informs.
+  const main = level === "information" ? keep : back;
+  return (
+    <div data-sheetlight-editor="">
+      <Dialog alert title={title || t("msg.ruleTitle")} width={420} onClose={back} onSubmit={main}
+        footer={(
+          <>
+            <Button onClick={() => session.cancel()}>{t("common.cancel")}</Button>
+            {level === "warning" && <Button onClick={keep}>{t("msg.ruleKeep")}</Button>}
+            <Button type="submit" variant="primary" data-autofocus="">{t(level === "information" ? "common.ok" : "msg.ruleRetry")}</Button>
+          </>
+        )}>
+        <p>{text}</p>
+      </Dialog>
+    </div>
+  );
+}
+
 /** A formula that cannot be read. Accepting goes back to it, with the wrong part selected or corrected. */
 export function EditErrorDialog({ session, state }: { session: EditSession; state: EditState }) {
   if (state.error === null) return null;
+  if (state.breach) return <BreachDialog session={session} title={state.breach.title} level={state.breach.level} text={state.error} />;
   const [first, ...rest] = state.error.split("\n\n");
   const instead = state.wrong?.instead;
   return (

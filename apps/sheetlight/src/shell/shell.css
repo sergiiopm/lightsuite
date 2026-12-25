@@ -118,6 +118,16 @@ input.color-sample:focus-visible { outline: 2px solid var(--ink); outline-offset
 .filter-value small { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .filter-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 4px 4px; border-top: 1px solid var(--hair); }
 
+/* The data validation of the active cell. It comes with every step of the arrows, so nothing of it is animated. */
+.cell-rule { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
+.rule-arrow { position: absolute; display: grid; place-items: center; padding: 0; background: var(--pop); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--ink-3); pointer-events: auto; }
+.rule-arrow:hover, .rule-arrow[aria-expanded="true"] { background: var(--pop-hover); color: var(--ink); }
+.rule-arrow svg { width: 8px; height: 5px; fill: currentColor; }
+.rule-note { position: absolute; box-sizing: border-box; width: max-content; max-width: 240px; padding: 7px 10px; border-radius: 6px; background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.rule-note p { margin: 0; max-height: 7em; overflow: hidden; white-space: pre-line; }
+.rule-list { pointer-events: auto; }
+.rule-list .ui-item { min-height: 28px; }
+
 /* Over the sheet: in the flow, as in Doclight, they would resize it. */
 .work > .notices { position: absolute; left: 0; right: 0; bottom: 14px; z-index: 5; padding: 0 16px; border: 0; pointer-events: none; }
 .work > .notices > * { pointer-events: auto; }

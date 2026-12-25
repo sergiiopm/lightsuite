@@ -24,7 +24,7 @@
  *   `-5+3`) becomes a formula (`=-A1`) like Excel; `- comprar pan` stays text.
  */
 
-import { showFormula } from "@/editor/language";
+import { errorOf, showFormula, shownWord } from "@/editor/language";
 
 export type FunctionsLanguage = "es" | "en";
 
@@ -320,7 +320,7 @@ function splitSections(fmt: string): string[] {
 // parseUserInput
 // ---------------------------------------------------------------------------
 
-export type ParsedKind = "empty" | "formula" | "number" | "bool" | "date" | "time" | "text";
+export type ParsedKind = "empty" | "formula" | "number" | "bool" | "date" | "time" | "text" | "error";
 
 export interface ParsedInput {
   /** Canonical input for `CellInput.input`. */
@@ -359,6 +359,9 @@ export function parseUserInput(text: string, locale: Locale = currentLocale(), o
   const upper = trimmed.toUpperCase();
   if (upper === locale.trueWord || upper === "TRUE") return { input: "TRUE", kind: "bool" };
   if (upper === locale.falseWord || upper === "FALSE") return { input: "FALSE", kind: "bool" };
+
+  const error = first === "#" ? errorOf(trimmed) : null;
+  if (error) return { input: error, kind: "error" };
 
   const number = parseLocaleNumber(trimmed, locale);
   if (number) {
@@ -747,7 +750,7 @@ export function toEditText(details: EditTextSource, locale: Locale = currentLoca
     case "bool":
       return value.value ? locale.trueWord : locale.falseWord;
     case "error":
-      return input;
+      return shownWord(input.toUpperCase(), locale.functions);
     case "text": {
       if (input.startsWith("'")) return input;
       const text = input !== "" ? input : value.value;

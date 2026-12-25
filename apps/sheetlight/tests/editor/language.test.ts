@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { likelyFunction, otherFunctions, readFormula, showFormula, shownWord } from "@/editor/language";
 import EXCEL from "@/editor/excel-names.json";
 import { EN_US, ES_ES, makeLocale, SPAIN, UNITED_STATES, type Locale } from "@/lib/locale";
-import FORMULAS from "./excel-formulas.json";
+import OF_EXCEL from "./excel-formulas.json";
+
+/** Without the functions `TRUE()` and `FALSE()`: the engine keeps `TRUE` as one of them, so both are shown as `TRUE`. */
+const FORMULAS = OF_EXCEL.filter(([english]) => !/\b(TRUE|FALSE)\(\)/.test(english));
 
 /** Spanish functions with the region of the United States, as the Excel that wrote `excel-formulas.json`. */
 const MIXED = makeLocale(UNITED_STATES, "es");
@@ -35,6 +38,12 @@ describe("formulas in the language of the functions", () => {
   ])("%s is shown as %s, and read back", (english, spanish) => {
     expect(showFormula(english, ES_ES)).toBe(spanish);
     expect(read(spanish)).toBe(english);
+  });
+
+  it("shows the booleans that the engine keeps as functions as what they are", () => {
+    expect(showFormula("=IF(TRUE(),1,FALSE())", ES_ES)).toBe("=SI(VERDADERO;1;FALSO)");
+    expect(showFormula("=TRUE()", EN_US)).toBe("=TRUE");
+    expect(showFormula("=ISTRUE()", EN_US)).toBe("=ISTRUE()");
   });
 
   it("keeps apart the marks of the region and the language of the functions", () => {

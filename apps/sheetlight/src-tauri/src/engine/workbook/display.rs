@@ -2,8 +2,8 @@
 //!
 //! The IronCalc model runs with locale/language `en` so formulas stay en-US
 //! (`=SUM(A1:A3,2)`). Everything the user *sees* is formatted here in Spanish
-//! by `number_format` (`1.234,56 €`, `14/02/2025`). Booleans display `VERDADERO`/`FALSO`; errors keep the Excel
-//! codes (`#DIV/0!`), which Spanish Excel also shows.
+//! by `number_format` (`1.234,56 €`, `14/02/2025`). Booleans and errors are in the language of
+//! the functions (`VERDADERO`, `#N/D`), also as in Excel.
 
 use std::borrow::Cow;
 
@@ -14,8 +14,30 @@ use ironcalc_base::types::{Cell, FormulaValue, SpillValue};
 use super::number_format;
 use crate::engine::types::{CellKind, CellValue};
 
-pub const TRUE_ES: &str = "VERDADERO";
-pub const FALSE_ES: &str = "FALSO";
+/// Booleans and errors as Excel in Spanish shows them (`src/editor/excel-names.json`).
+const SPANISH: [(&str, &str); 13] = [
+    ("TRUE", "VERDADERO"),
+    ("FALSE", "FALSO"),
+    ("#NULL!", "#¡NULO!"),
+    ("#DIV/0!", "#¡DIV/0!"),
+    ("#VALUE!", "#¡VALOR!"),
+    ("#REF!", "#¡REF!"),
+    ("#NAME?", "#¿NOMBRE?"),
+    ("#NUM!", "#¡NUM!"),
+    ("#N/A", "#N/D"),
+    ("#GETTING_DATA", "#OBTENIENDO_DATOS"),
+    ("#SPILL!", "#¡DESBORDAMIENTO!"),
+    ("#CALC!", "#CALC!"),
+    ("#FIELD!", "#¡CAMPO!"),
+];
+
+fn word(english: &str, language: number_format::Language) -> Cow<'static, str> {
+    match SPANISH.iter().find(|(one, _)| *one == english) {
+        Some((_, spanish)) if language == number_format::Language::Es => Cow::Borrowed(spanish),
+        Some((one, _)) => Cow::Borrowed(one),
+        None => Cow::Owned(english.to_string()),
+    }
+}
 
 /// Raw value of a cell, borrowed when possible (shared strings are not cloned).
 #[derive(Debug, Clone, PartialEq)]
@@ -86,13 +108,21 @@ pub struct Shown<'a> {
     pub color: Option<&'static str>,
 }
 
-/// Formats a value for the grid / clipboard (es locale).
+/// What a boolean or an error shows with the functions in a language.
+pub fn shown_word(value: &RawValue<'_>, language: number_format::Language) -> Option<Cow<'static, str>> {
+    match value {
+        RawValue::Bool(true) => Some(word("TRUE", language)),
+        RawValue::Bool(false) => Some(word("FALSE", language)),
+        RawValue::Error(e) => Some(word(&e.to_string(), language)),
+        _ => None,
+    }
+}
+
+/// Formats a value for the grid and the clipboard, as the region has it.
 pub fn display<'a>(value: &'a RawValue<'a>, num_fmt: &str) -> Shown<'a> {
     match value {
         RawValue::Empty => Shown { text: Cow::Borrowed(""), color: None },
-        RawValue::Bool(true) => Shown { text: Cow::Borrowed(TRUE_ES), color: None },
-        RawValue::Bool(false) => Shown { text: Cow::Borrowed(FALSE_ES), color: None },
-        RawValue::Error(e) => Shown { text: Cow::Owned(e.to_string()), color: None },
+        RawValue::Bool(_) | RawValue::Error(_) => Shown { text: shown_word(value, number_format::region().words).unwrap_or_default(), color: None },
         RawValue::Text(t) => {
             // Few formats say anything about texts.
             if num_fmt != "@" && (num_fmt.contains('@') || num_fmt.contains(";;") || num_fmt.matches(';').count() > 2) {
@@ -268,7 +298,7 @@ mod tests {
     fn booleans_and_errors_display() {
         assert_eq!(display(&RawValue::Bool(true), "general").text, "VERDADERO");
         assert_eq!(display(&RawValue::Bool(false), "general").text, "FALSO");
-        assert_eq!(display(&RawValue::Error(IcError::DIV), "general").text, "#DIV/0!");
+        assert_eq!(display(&RawValue::Error(IcError::DIV), "general").text, "#¡DIV/0!");
     }
 
     #[test]

@@ -91,7 +91,7 @@ function NumberTab({ draft: { number, ...rest }, sample, onChange }: TabProps & 
               onChange={(negative) => set({ negative: negative as NumberDraft["negative"] })} />
           </Labeled>
         )}
-        {has("custom") && <TextField label={t("dlg.type")} value={localizeCode(number.customCode)} onChange={(code) => set({ customCode: delocalizeCode(code) })} />}
+        {has("custom") && <TextField data-numbers label={t("dlg.type")} value={localizeCode(number.customCode)} onChange={(code) => set({ customCode: delocalizeCode(code) })} />}
         {has("custom") && <Choices label={t("dlg.type")} value={number.customCode} options={CUSTOM_CODES.map((value) => ({ value, label: localizeCode(value) }))} onChange={(customCode) => set({ customCode })} />}
         {has("date") && <Labeled label={t("dlg.type")}><Choices label={t("dlg.type")} value={number.dateCode} options={shown(DATE_CODES)} onChange={(dateCode) => set({ dateCode })} /></Labeled>}
         {has("time") && <Labeled label={t("dlg.type")}><Choices label={t("dlg.type")} value={number.timeCode} options={shown(TIME_CODES)} onChange={(timeCode) => set({ timeCode })} /></Labeled>}

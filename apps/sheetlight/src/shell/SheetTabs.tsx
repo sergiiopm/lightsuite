@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@/app/i18n";
 import type { SheetMeta } from "@/engine/contract";
 import * as actions from "@/hooks/actions/sheet-actions";
@@ -107,12 +107,15 @@ function Rename({ name, onDone }: { name: string; onDone(name: string | null): v
   const [text, setText] = useState(name);
   const done = useRef(false);
   const input = useRef<HTMLInputElement>(null);
-  // A closing menu gives the focus back to the cells first.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
+  // At once, so that nothing typed goes to the cells, and again if a closing menu gave the focus back to them.
+  useLayoutEffect(() => {
+    const focus = () => {
+      if (document.activeElement === input.current) return;
       input.current?.focus();
       input.current?.select();
-    });
+    };
+    focus();
+    const frame = requestAnimationFrame(focus);
     return () => cancelAnimationFrame(frame);
   }, []);
   const finish = (next: string | null) => {

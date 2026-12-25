@@ -376,7 +376,9 @@ export class MemoryEngine implements WorkbookEngine {
         const display = displayOf(valueOf(cell.input));
         const hay0 = query.lookIn === "formulas" ? cell.input : display;
         const hay = query.matchCase ? hay0 : hay0.toLowerCase();
-        if (query.wholeCell ? hay === needle : hay.includes(needle)) {
+        if (query.candidates) {
+          matches.push({ sheet: sheet.meta.id, row, col, display, written: { input: cell.input, value: valueOf(cell.input), numFmt: this.numFmts[cell.styleId] ?? "General", filtered: false } });
+        } else if (query.wholeCell ? hay === needle : hay.includes(needle)) {
           matches.push({ sheet: sheet.meta.id, row, col, display });
           if (matches.length >= query.limit) return matches;
         }
@@ -469,6 +471,12 @@ export class MemoryEngine implements WorkbookEngine {
               if (op.size === null) sizes.delete(index);
               else sizes.set(index, op.size);
             }
+            sheet.version += 1;
+            break;
+          }
+          case "fitColumn": {
+            const sheet = this.sheet(doc, op.sheet);
+            sheet.colSizes.set(op.col, op.size);
             sheet.version += 1;
             break;
           }

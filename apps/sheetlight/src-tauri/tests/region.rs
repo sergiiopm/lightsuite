@@ -6,7 +6,7 @@ use common::actor::{scratch_dir, Actor};
 use sheetlight_lib::engine::types::*;
 
 fn region(decimal: &str, thousands: &str, date_order: DateOrder, date_separator: &str) -> Region {
-    Region { decimal: decimal.into(), thousands: thousands.into(), date_order, date_separator: date_separator.into() }
+    Region { decimal: decimal.into(), thousands: thousands.into(), date_order, date_separator: date_separator.into(), ..Region::default() }
 }
 
 fn change(actor: &Actor, region: Region) {
@@ -35,6 +35,24 @@ fn every_open_workbook_follows_the_region() {
     change(&actor, region(",", " ", DateOrder::Ymd, "-"));
     assert_eq!(shown(), ["2026-04-03", "2026-04-03 18:00", "1 234 567,50", "03-04-2026", "0,5"]);
     assert!(actor.call(|s| s.set_region(&region(",", ",", DateOrder::Dmy, "/"))).is_err());
+}
+
+#[test]
+fn booleans_and_errors_follow_the_language_of_the_functions() {
+    let actor = Actor::start();
+    let info = actor.new_document();
+    let (doc, sheet) = (info.doc, info.sheets[0].id);
+    for (row, input) in ["Todo", "=1=1", "=1/0", "=NA()"].into_iter().enumerate() {
+        put(&actor, doc, sheet, row as u32, input, "General");
+    }
+    let shown = || (1..4).map(|row| actor.cell(doc, sheet, row, 0).display).collect::<Vec<_>>();
+    assert_eq!(shown(), ["VERDADERO", "#¡DIV/0!", "#N/D"]);
+    actor.apply(doc, vec![EngineOp::SetAutoFilter { sheet, range: Some(CellRange { r0: 0, c0: 0, r1: 3, c1: 0 }) }]).unwrap();
+    actor.apply(doc, vec![EngineOp::FilterColumn { sheet, col: 0, criteria: Some(FilterCriteria { values: vec!["#N/D".into()] }) }]).unwrap();
+    change(&actor, Region { functions: Some("en".into()), ..region(",", ".", DateOrder::Dmy, "/") });
+    assert_eq!(shown(), ["TRUE", "#DIV/0!", "#N/A"]);
+    let values = actor.call(move |s| s.filter_values(doc, sheet, Some(0), 0, 100)).unwrap();
+    assert_eq!(values.iter().filter(|v| v.selected).map(|v| v.value.as_str()).collect::<Vec<_>>(), ["#N/A"]);
 }
 
 #[test]

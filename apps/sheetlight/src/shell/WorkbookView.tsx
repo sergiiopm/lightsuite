@@ -5,12 +5,14 @@ import { describeCsvOptions } from "@/files/csv";
 import { joinList, summarizeFidelity } from "@/files/fidelity";
 import { SpreadsheetGrid, type GridHandle } from "@/grid";
 import { openFilterMenu } from "@/hooks/actions/data-actions";
+import { fitTyped } from "@/hooks/actions/fit-typed";
 import { useStore } from "@/hooks/store";
 import { useLocale } from "@/hooks/use-locale";
 import { useSettings } from "@/hooks/use-settings";
 import type { WorkbookSession } from "@/hooks/workbook-session";
 import { PictureLayer } from "@/pictures/PictureLayer";
 import { Button, IconButton } from "@/ui";
+import { CellRuleView } from "./CellRule";
 import { useController } from "./context";
 
 /**
@@ -36,8 +38,23 @@ export function WorkbookView({ session }: { session: WorkbookSession }) {
     locale: useLocale(),
     getGrid: () => gridRef.current,
     getSheets: () => session.info.sheets,
-    onNavigateSheet: (target, range) => void controller.select(target, range),
-    onCommit: (ops) => controller.manager.applyEdit(session, ops),
+    onNavigateSheet: (target, range) => void controller.select(target, range).then(() => controller.focusGrid(true)),
+    onCommit: (ops) => {
+      const entered = controller.manager.applyEdit(session, ops);
+      // Whoever typed does not wait for the width.
+      void entered.then(async () => fitTyped(controller.manager, session, await ops)).catch(() => undefined);
+      return entered;
+    },
+    checkRule: (target, cell) => {
+      const known = controller.cellRule.get();
+      if (known && !known.rule && known.sheet === target && known.cell.row === cell.row && known.cell.col === cell.col) return null;
+      // It may depend on what was typed just before.
+      const before = session.typing;
+      return async (input) => {
+        await before;
+        return session.engine.checkRule(doc, target, cell, input);
+      };
+    },
     onShortened: (typed) => controller.notify(t("msg.shortened", { typed }), "info"),
   });
   const { status, mode } = useEditState(editor);
@@ -76,6 +93,7 @@ export function WorkbookView({ session }: { session: WorkbookSession }) {
           onViewportChange={(view) => session.setViewport(view)}
         />
         <CellEditor session={editor} grid={grid} defaultFontFamily={defaultFont.family} defaultFontSizePt={defaultFont.size} />
+        <CellRuleView grid={grid} editing={status === "editing"} />
         <PictureLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} />
         {ChartLayer && <ChartLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} apply={(ops) => controller.manager.apply(session, ops)} />}
       </div>

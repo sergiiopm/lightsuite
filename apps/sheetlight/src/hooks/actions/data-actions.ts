@@ -1,5 +1,5 @@
 import { t } from "@/app/i18n";
-import type { ApplyResult, EngineOp, SheetInfo, SortKey } from "@/engine/contract";
+import type { ApplyResult, EngineOp, RuleEntry, SheetInfo, SortKey } from "@/engine/contract";
 import { colName, rangeContains, type CellRange, type SheetId } from "@/engine/types";
 import { filterAt, filtersOf, tableAt } from "@/lib/filters";
 import type { AppController, MenuAnchor } from "@/hooks/app-controller";
@@ -179,6 +179,14 @@ export function openFilterMenu(c: AppController, row: number, col: number, ancho
   const session = c.session;
   if (!session) return;
   c.filterMenu.set({ sessionId: session.id, sheet: session.activeSheet, row, col, anchor });
+}
+
+/** Puts an entry of the list of the active cell in it. */
+export async function enterRuleEntry(c: AppController, entry: RuleEntry): Promise<void> {
+  const found = c.cellRule.get();
+  if (!found) return;
+  const { row, col } = found.cell;
+  await c.apply([{ type: "setCells", sheet: found.sheet, cells: [{ row, col, input: entry.input, ...(entry.numFmt && { numFmt: entry.numFmt }) }] }]);
 }
 
 /** Sorts the range of the filter by one column (buttons in the filter menu). */

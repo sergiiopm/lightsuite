@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { EngineError, type EngineOp } from "@/engine/contract";
+import { EngineError, type EngineOp, type RuleBreach } from "@/engine/contract";
 import { MemoryEngine } from "@/engine/memory-engine";
 import type { CellAddress, CellRange, DocumentId, SheetId } from "@/engine/types";
 import { createSelectionStore, singleCellSelection, type SelectionStore } from "@/model/selection";
@@ -25,6 +25,8 @@ interface Harness {
   commits: Array<{ ops: EngineOp[]; move: CommitMove }>;
   failNext: EngineError | null;
   shortened: string[];
+  /** What the data validation says of each text. */
+  rule: ((input: string) => RuleBreach | null) | null;
 }
 
 async function setup(options: { valueAutoComplete?: boolean } = {}): Promise<Harness> {
@@ -33,7 +35,7 @@ async function setup(options: { valueAutoComplete?: boolean } = {}): Promise<Har
   const sheet = info.activeSheet;
   const selection = createSelectionStore(singleCellSelection(sheet));
   const grid = new FakeGrid();
-  const h: Harness = { engine, doc: info.doc, sheet, selection, grid, session: null as unknown as EditSession, commits: [], failNext: null, shortened: [] };
+  const h: Harness = { engine, doc: info.doc, sheet, selection, grid, session: null as unknown as EditSession, commits: [], failNext: null, shortened: [], rule: null };
   h.session = new EditSession({
     engine,
     doc: info.doc,
@@ -55,6 +57,7 @@ async function setup(options: { valueAutoComplete?: boolean } = {}): Promise<Har
       }
       await engine.apply(info.doc, ops);
     },
+    checkRule: () => (h.rule ? async (input) => h.rule!(input) : null),
     onShortened: (typed) => h.shortened.push(typed),
     now: () => new Date(2025, 5, 10),
     valueAutoComplete: options.valueAutoComplete,
@@ -104,6 +107,33 @@ describe("EditSession — start and commit", () => {
     expect(h.grid.focused).toBeGreaterThan(0);
     await flush();
     expect((await h.engine.getCell(h.doc, h.sheet, A1)).input).toBe("12.5");
+  });
+
+  it("what the data validation refuses comes back selected, and may be kept", async () => {
+    h.rule = (input) => (input === "ok" ? null : { level: "warning", title: "Nota", text: "Mejor ok." });
+    type(h, "no");
+    h.session.handleKey(key("Enter"));
+    await flush();
+    expect(h.commits).toHaveLength(0);
+    expect(h.session.getState()).toMatchObject({ text: "no", selStart: 0, selEnd: 2, error: "Mejor ok.", breach: { level: "warning", title: "Nota" }, cell: A1 });
+    expect(h.selection.get().active).toEqual(A1);
+    h.session.dismissError();
+    expect(h.session.getState()).toMatchObject({ status: "editing", breach: null, selStart: 0, selEnd: 2 });
+    h.session.setText("ok", 2, 2, "insertText");
+    h.session.handleKey(key("Enter"));
+    await flush();
+    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "ok" }]);
+    // Now in a cell of which nothing is known yet.
+    const far = { row: 20, col: 3 };
+    type(h, "no", far);
+    h.session.handleKey(key("Enter"));
+    await flush();
+    await flush();
+    expect(h.session.getState()).toMatchObject({ breach: { level: "warning" }, cell: far });
+    h.session.acceptBreach();
+    await flush();
+    expect(cellsOf(h, 1)).toEqual([{ ...far, input: "no" }]);
+    expect(h.session.isEditing()).toBe(false);
   });
 
   it("sends the number format of typed dates, percents and currency", () => {

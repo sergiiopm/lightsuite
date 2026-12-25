@@ -1,4 +1,4 @@
-import { BLOCK_COLS, BLOCK_ROWS, BLOCK_SIZE, type CellBlock } from "@/engine/contract";
+import { BLOCK_COLS, BLOCK_ROWS, BLOCK_SIZE, type CellBlock, type CellMark } from "@/engine/contract";
 
 /**
  * A cached block in render-ready form. The wire block (`CellBlock`: one joined
@@ -15,6 +15,8 @@ export interface GridBlock {
   readonly kinds: Uint8Array;
   readonly styleIds: Uint32Array;
   readonly flags: Uint8Array;
+  /** Data bars and icons, by the index of their cell. */
+  readonly marks?: ReadonlyMap<number, CellMark>;
 }
 
 const EMPTY_TEXTS: ReadonlyArray<string | null> = Object.freeze(new Array<string | null>(BLOCK_SIZE).fill(null));
@@ -40,6 +42,7 @@ export function toGridBlock(block: CellBlock): GridBlock {
     kinds: block.kinds,
     styleIds: block.styleIds,
     flags: block.flags,
+    marks: block.marks,
   };
 }
 
@@ -115,31 +118,26 @@ export function shiftBlocks(
     const kinds = new Uint8Array(BLOCK_SIZE);
     const styleIds = new Uint32Array(BLOCK_SIZE);
     const flags = new Uint8Array(BLOCK_SIZE);
+    const marks = new Map<number, CellMark>();
+    const copy = (src: GridBlock, from: number, to: number): void => {
+      texts[to] = src.texts[from];
+      kinds[to] = src.kinds[from];
+      styleIds[to] = src.styleIds[from];
+      flags[to] = src.flags[from];
+      const mark = src.marks?.get(from);
+      if (mark) marks.set(to, mark);
+    };
     for (let k = 0; k < per; k++) {
       const src = srcOf(k);
       if (!src) continue;
       const sk = source((axis === "row" ? br : bc) * per + k) % per;
       if (axis === "row") {
-        for (let c = 0; c < BLOCK_COLS; c++) {
-          const from = sk * BLOCK_COLS + c;
-          const to = k * BLOCK_COLS + c;
-          texts[to] = src.texts[from];
-          kinds[to] = src.kinds[from];
-          styleIds[to] = src.styleIds[from];
-          flags[to] = src.flags[from];
-        }
+        for (let c = 0; c < BLOCK_COLS; c++) copy(src, sk * BLOCK_COLS + c, k * BLOCK_COLS + c);
       } else {
-        for (let r = 0; r < BLOCK_ROWS; r++) {
-          const from = r * BLOCK_COLS + sk;
-          const to = r * BLOCK_COLS + k;
-          texts[to] = src.texts[from];
-          kinds[to] = src.kinds[from];
-          styleIds[to] = src.styleIds[from];
-          flags[to] = src.flags[from];
-        }
+        for (let r = 0; r < BLOCK_ROWS; r++) copy(src, r * BLOCK_COLS + sk, r * BLOCK_COLS + k);
       }
     }
-    out.set(key, { br, bc, version: -1, texts, kinds, styleIds, flags });
+    out.set(key, { br, bc, version: -1, texts, kinds, styleIds, flags, marks: marks.size > 0 ? marks : undefined });
   }
   return out;
 }

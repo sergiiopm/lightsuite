@@ -1,4 +1,4 @@
-import type { BlockKey, EngineOp, SheetInfo } from "@/engine/contract";
+import type { BlockKey, CellStyle, EngineOp, SheetInfo } from "@/engine/contract";
 import { rangeName, type CellAddress, type CellRange, type SheetId } from "@/engine/types";
 import { hasButton } from "@/lib/filters";
 import { singleCellSelection, type SelectionState, type SelectionStore } from "@/model/selection";
@@ -574,6 +574,17 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
       out.push(Math.ceil(max + 2 * theme.cellPaddingX + 3 + button));
     }
     return out;
+  }
+
+  roomFor(col: number, text: string, style: CellStyle): { readonly needed: number; readonly width: number; readonly usual: boolean } {
+    const theme = this.themeValue;
+    const unit = new StyleResolver(theme, () => style);
+    const { cols } = this.geom;
+    return {
+      needed: Math.ceil(this.measurer.measure(unit.get(0).font, text) + 2 * theme.cellPaddingX + 3),
+      width: cols.storedSizeOf(col),
+      usual: cols.storedSizeOf(col) === cols.defaultSize,
+    };
   }
 
   getRangeRect(range: CellRange): DOMRect {

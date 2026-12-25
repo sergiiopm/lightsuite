@@ -46,6 +46,12 @@ export function shownWord(word: string, language: FunctionsLanguage): string {
   return language === "es" && has(names, word) ? names[word] : word;
 }
 
+/** The error of the engine that somebody wrote, in either language. */
+export function errorOf(written: string): string | null {
+  const error = written.toUpperCase();
+  return has(EXCEL.errors, error) ? error : has(ERRORS_FROM_SPANISH, error) ? ERRORS_FROM_SPANISH[error] : null;
+}
+
 /** The English name of a function written in either language. In the one of the settings first: `DECIMAL` is one thing in each. */
 export function englishName(written: string, language: FunctionsLanguage): string | null {
   const name = bare(written);
@@ -95,8 +101,15 @@ export function showFormula(formula: string, locale: Locale): string {
   const spanish = locale.functions === "es";
   const out: string[] = [];
   let braces = 0;
-  for (const token of tokenize(formula)) {
-    const { type, text } = token;
+  const tokens = tokenize(formula);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const { type, text } = tokens[i];
+    // The engine keeps `TRUE` as the function of the same name.
+    if (type === "function" && has(EXCEL.booleans, text.toUpperCase()) && tokens[i + 1]?.type === "open" && tokens[i + 2]?.type === "close") {
+      out.push(shownWord(text.toUpperCase(), locale.functions));
+      i += 2;
+      continue;
+    }
     if (type === "arrayOpen") braces += 1;
     else if (type === "arrayClose") braces -= 1;
     if (type === "comma") out.push(braces > 0 ? locale.arrayCol : locale.list);

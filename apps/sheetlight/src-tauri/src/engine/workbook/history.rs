@@ -141,6 +141,21 @@ impl History {
         self.undo.iter_mut().chain(&mut self.redo).flat_map(|s| [&mut s.meta_before, &mut s.meta_after])
     }
 
+    /// Makes one step of the last two.
+    fn join_last(&mut self) {
+        if self.undo.len() < 2 || self.undo.last().is_some_and(|step| !step.done.is_empty()) {
+            return;
+        }
+        let Some(last) = self.undo.pop() else { return };
+        let Some(step) = self.undo.last_mut() else { return };
+        step.iron += last.iron;
+        step.repairs.extend(last.repairs);
+        step.meta_after = last.meta_after;
+        step.active_after = last.active_after;
+        step.recalc |= last.recalc;
+        step.scope.info.extend(last.scope.info);
+    }
+
     /// Whether the document is as it was opened.
     pub fn pristine(&self) -> bool {
         self.undo.is_empty() && !self.dropped
@@ -234,6 +249,9 @@ impl WorkbookBackend {
                 active_after,
                 repairs: std::mem::take(&mut batch.repairs),
             });
+            if ops.iter().all(|op| matches!(op, EngineOp::FitColumn { .. })) {
+                self.history.join_last();
+            }
             // The IronCalc entries of the dropped steps stay below ours and are never replayed.
             while self.history.undo.len() > MAX_STEPS || (self.history.undo.len() > 1 && self.history.undo.iter().map(|s| s.cells).sum::<usize>() > MAX_KEPT_CELLS) {
                 self.history.undo.remove(0);

@@ -105,8 +105,10 @@ export const EditorTextarea = forwardRef<EditorTextareaHandle, EditorTextareaPro
           caretColor: "currentColor",
           WebkitTextFillColor: colored ? "transparent" : undefined,
         }}
-        onFocus={() => {
-          if (!editing) onIdleFocus?.();
+        onFocus={(e) => {
+          if (!editing) return onIdleFocus?.();
+          // Opened again under a dialog, it could not have the caret until now.
+          if (isActive) e.currentTarget.setSelectionRange(state.selStart, state.selEnd);
         }}
         onPointerDown={() => {
           if (editing) session.setSurface(surface);

@@ -104,8 +104,8 @@ def both(area):
             return [pair for written, shown in columns for pair in zip(written, shown)]
         except pywintypes.com_error:
             pass  # A whole range fails when it has some kinds of formula.
-    # `Formula2Local` leaves the ones entered with Ctrl+Shift+Enter in English.
-    return [(cell.Formula, cell.FormulaLocal) if cell.HasArray else (cell.Formula2, cell.Formula2Local) for cell in area]
+    # Excel gives the ones entered with Ctrl+Shift+Enter in English also when it is asked for its language.
+    return [(cell.Formula2, cell.Formula2Local) for cell in area if not cell.HasArray]
 
 
 def pairs(excel: Excel) -> dict[str, str]:

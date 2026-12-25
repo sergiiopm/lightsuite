@@ -41,8 +41,7 @@ export async function followRegion(engine: WorkbookEngine, settings: SettingsSto
     const before = currentLocale();
     const next = localeOf(settings.get(), system);
     setCurrentLocale(next);
-    const marks = ({ decimal, group, date }: typeof next) => [decimal, group, date].join("\n");
-    if (first || marks(before) !== marks(next)) await tellEngine(engine);
+    if (first || currentLocale() !== before) await tellEngine(engine);
     first = false;
   };
   let first = true;
@@ -51,6 +50,7 @@ export async function followRegion(engine: WorkbookEngine, settings: SettingsSto
 }
 
 async function tellEngine(engine: WorkbookEngine): Promise<void> {
-  const { decimal, group, dateOrder, dateSeparator } = currentLocale();
-  await engine.setRegion({ decimal, thousands: group, dateOrder: dateOrder.toLowerCase() as "dmy" | "mdy" | "ymd", dateSeparator });
+  const { decimal, group, dateOrder, dateSeparator, date, tag, functions } = currentLocale();
+  const order = dateOrder.toLowerCase() as Lowercase<typeof dateOrder>;
+  await engine.setRegion({ decimal, thousands: group, dateOrder: order, dateSeparator, shortDate: date, language: tag, functions });
 }

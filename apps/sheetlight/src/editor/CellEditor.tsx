@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { t } from "@/app/i18n";
 import type { CellStyle } from "@/engine/contract";
 import type { GridHandle } from "@/grid/api";
+import { inkOn } from "@/lib/contrast";
 import { EditErrorDialog, EditorPopups } from "@/editor/EditorPopups";
 import { EditorTextarea, type EditorTextareaHandle } from "@/editor/EditorTextarea";
 import type { EditSession } from "@/editor/session";
@@ -142,7 +143,7 @@ export function CellEditor({ session, grid, defaultFontFamily = DEFAULT_CELL_FON
         style={{
           ...boxStyle,
           background: style.fill ?? "var(--paper)",
-          color: style.color ?? (style.fill ? "#000" : "var(--ink)"),
+          color: style.color ?? (style.fill ? inkOn(style.fill) : "var(--ink)"),
           font,
           lineHeight: `${lineHeight}px`,
           textAlign,

@@ -14300,10 +14300,6 @@
 "=SUMA(SI(@Q!I2:I6=\"Norte\",Q!J2:J6))"
 ],
 [
-"=SUM(IF(B2:B7>1300,C2:C7))",
-"=SUM(IF(B2:B7>1300,C2:C7))"
-],
-[
 "=SUM(IF(Q!I2:I6=\"Norte\",Q!J2:J6))",
 "=SUMA(SI(Q!I2:I6=\"Norte\",Q!J2:J6))"
 ],
@@ -18578,10 +18574,6 @@
 [
 "=TINV(0.05,60)",
 "=DISTR.T.INV(0.05,60)"
-],
-[
-"=TRANSPOSE(B2:D4)",
-"=TRANSPOSE(B2:D4)"
 ],
 [
 "=TRANSPOSE(M1#)",

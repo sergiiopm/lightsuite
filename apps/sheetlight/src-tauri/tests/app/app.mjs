@@ -12,6 +12,9 @@ import assert from "node:assert/strict";
 import { cp, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pause, run, tauri, until, workbooks } from "./harness.mjs";
+import { day } from "./day.mjs";
+import { rules } from "./rules.mjs";
+import { typing } from "./typing.mjs";
 
 const exe = process.env.SHEETLIGHT_EXE ?? path.join(tauri, "target/debug/sheetlight.exe");
 const text = (file) => readFile(file, "utf8");
@@ -313,4 +316,4 @@ const tests = {
   },
 };
 
-process.exit((await run(exe, tests, process.argv[2])) ? 1 : 0);
+process.exit((await run(exe, { ...tests, ...typing, ...rules, ...day }, process.argv[2])) ? 1 : 0);

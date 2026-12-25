@@ -351,13 +351,19 @@ pub fn find(data: &Data, query: &FindQuery) -> Vec<FindMatch> {
                 } else {
                     data.write_display(other, &mut buf);
                 }
-                matcher.matches(&buf)
+                let hit = matcher.matches(&buf);
+                // Somebody who looks for `1,5` finds it too, as it is shown.
+                hit || (query.candidates && {
+                    buf.clear();
+                    data.write_display(other, &mut buf);
+                    matcher.matches(&buf)
+                })
             }
         };
         if hit {
             buf.clear();
             data.write_display(val, &mut buf);
-            out.push(FindMatch { sheet: SHEET_ID, row, col, display: buf.clone() });
+            out.push(FindMatch { sheet: SHEET_ID, row, col, display: buf.clone(), written: None });
         }
         out.len() >= query.limit as usize
     };

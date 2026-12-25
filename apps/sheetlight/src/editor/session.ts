@@ -1,5 +1,5 @@
 import { t } from "@/app/i18n";
-import { EngineError, type CellDetails, type CellInput, type EngineOp, type SheetMeta, type WorkbookEngine } from "@/engine/contract";
+import { EngineError, type CellDetails, type CellInput, type EngineOp, type RuleBreach, type SheetMeta, type WorkbookEngine } from "@/engine/contract";
 import {
   MAX_COLS,
   MAX_ROWS,
@@ -94,6 +94,8 @@ export interface EditState {
   readonly error: string | null;
   /** The part of the text that the error is about. */
   readonly wrong: Omit<FormulaProblem, "message"> | null;
+  /** The error is that the data validation of the cell does not accept the text, which its writer may still keep if it is not a `stop`. */
+  readonly breach: Pick<RuleBreach, "level" | "title"> | null;
   /** Details of the edited cell (style/format for the in-cell editor). */
   readonly details: CellDetails | null;
   /** Waiting for the cell's current input (F2 before details arrived). */
@@ -127,6 +129,11 @@ export interface EditSessionOptions {
    * which decides how the text is read, has not arrived yet: what is done after must wait for them.
    */
   readonly onCommit: (ops: EngineOp[] | Promise<EngineOp[]>, move: CommitMove) => Promise<unknown> | void;
+  /**
+   * The data validation of a cell, which says what is wrong with a text. Null when the cell is known to have none. It is
+   * asked for when the entry ends: its text may still have to wait, and what was typed before counts for the rule.
+   */
+  readonly checkRule?: (sheet: SheetId, cell: CellAddress) => ((input: string) => Promise<RuleBreach | null>) | null;
   /** A code was entered as a number and is not whole. */
   readonly onShortened?: (typed: string) => void;
   /** Sheets of the document (names for sheet-qualified refs and the name box). */
@@ -165,6 +172,14 @@ interface Entry {
   readonly problem?: FormulaProblem;
 }
 
+type CommitTrigger = "enter" | "tab" | "arrow" | "fill" | "button" | "click";
+
+class BreachError extends Error {
+  constructor(readonly breach: RuleBreach) {
+    super(breach.text ?? t("msg.ruleBroken"));
+  }
+}
+
 type Listener = () => void;
 
 const EMPTY_TOKENS: ReadonlyArray<Token> = [];
@@ -185,6 +200,8 @@ export class EditSession {
   private completionDismissedFor: string | null = null;
   private forcedCompletion = false;
   private suppressSuggestion = false;
+  /** How the text that a data validation refused was entered, to enter it all the same. */
+  private refused: { readonly move: CommitMove; readonly trigger: CommitTrigger } | null = null;
   private tabChain: { startCol: number; expect: CellAddress } | null = null;
   private applyingSelection = false;
   private startToken = 0;
@@ -636,7 +653,7 @@ export class EditSession {
    * a multi-cell selection and Enter after a Tab sequence returns to the
    * starting column; `fill` (Ctrl+Enter) writes every selected cell.
    */
-  commit(move: CommitMove, trigger: "enter" | "tab" | "arrow" | "fill" | "button" | "click" = "button"): boolean {
+  commit(move: CommitMove, trigger: CommitTrigger = "button", accepted = false): boolean {
     const s = this.state;
     if (s.status !== "editing" || !s.cell) return false;
     const cell = s.cell;
@@ -672,6 +689,8 @@ export class EditSession {
         return write(late);
       });
     } else if (!unchanged) ops = write(entry);
+    const check = accepted ? null : this.opts.checkRule?.(sheet, cell);
+    if (check) ops = ops instanceof Promise ? ops.then((list) => this.checked(cell, list, check)) : this.checked(cell, ops, check);
 
     // Close the editor and move first (optimistic): fast typing never waits for the engine.
     const snapshot = { ...s, text: entry.finalText, suggestion: "" };
@@ -683,14 +702,24 @@ export class EditSession {
       try {
         result = this.opts.onCommit(ops, move);
       } catch (error) {
-        this.reopenWithError(snapshot, error);
+        this.reopenWithError(snapshot, error, { move, trigger });
         return false;
       }
       if (result && typeof (result as Promise<unknown>).then === "function") {
-        (result as Promise<unknown>).catch((error: unknown) => this.reopenWithError(snapshot, error));
+        (result as Promise<unknown>).catch((error: unknown) => this.reopenWithError(snapshot, error, { move, trigger }));
       }
     }
     return true;
+  }
+
+  /** The same ops, once the data validation of the cell accepts them. The check goes in their place in the queue. */
+  private checked(cell: CellAddress, ops: EngineOp[], check: (input: string) => Promise<RuleBreach | null>): EngineOp[] | Promise<EngineOp[]> {
+    const first = ops[0]?.type === "setCells" ? ops[0].cells.find(({ row, col }) => row === cell.row && col === cell.col) : undefined;
+    if (!first) return ops;
+    return check(first.input).then((breach) => {
+      if (breach) throw new BreachError(breach);
+      return ops;
+    });
   }
 
   /** What a typed text is in a cell. Without its details, only the formulas that no format would make good are wrong. */
@@ -730,7 +759,15 @@ export class EditSession {
 
   dismissError(): void {
     if (this.state.error === null) return;
-    this.setState({ ...this.state, error: null, wrong: null, focusRequest: this.state.focusRequest + 1 });
+    this.setState({ ...this.state, error: null, wrong: null, breach: null, focusRequest: this.state.focusRequest + 1 });
+  }
+
+  /** Enters the text although the data validation of the cell does not accept it. */
+  acceptBreach(): void {
+    const how = this.refused;
+    if (!this.state.breach || !how) return;
+    this.setState({ ...this.state, error: null, breach: null });
+    this.commit(how.move, how.trigger, true);
   }
 
   /** Puts what was probably meant in the place of the part that is wrong. */
@@ -814,10 +851,12 @@ export class EditSession {
     grid?.focus();
   }
 
-  private reopenWithError(snapshot: EditState, error: unknown): void {
+  private reopenWithError(snapshot: EditState, error: unknown, how: { readonly move: CommitMove; readonly trigger: CommitTrigger }): void {
+    const breach = error instanceof BreachError ? error.breach : null;
+    this.refused = breach && how;
     const message =
       error instanceof EngineError ? error.message : error instanceof Error && error.message ? error.message : t("msg.commitFailed");
-    if (!(error instanceof EngineError)) console.error("Editor commit failed", error);
+    if (!(error instanceof EngineError) && !breach) console.error("Editor commit failed", error);
     if (!snapshot.cell) return;
     if (this.state.status === "editing") this.close();
     const sel = this.opts.selection.get();
@@ -841,9 +880,11 @@ export class EditSession {
         ...snapshot,
         status: "editing",
         mode: "edit",
-        selStart: caret,
+        // To write another value over it.
+        selStart: breach ? 0 : caret,
         selEnd: caret,
         error: message || t("msg.commitFailed"),
+        breach: breach && { level: breach.level, title: breach.title },
         wrong: null,
         focusRequest: this.state.focusRequest + 1,
       }),
@@ -1075,6 +1116,7 @@ function idleState(sheet: SheetId, focusRequest: number): EditState {
     canPick: false,
     error: null,
     wrong: null,
+    breach: null,
     details: null,
     loading: false,
     focusRequest,

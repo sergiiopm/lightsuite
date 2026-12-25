@@ -375,7 +375,10 @@ describe("toEditText", () => {
 
   it("handles empty and error values", () => {
     expect(toEditText(cell("", { type: "empty" }), ES_ES)).toBe("");
-    expect(toEditText(cell("#N/A", { type: "error", value: "#N/A" }), ES_ES)).toBe("#N/A");
+    expect(toEditText(cell("#N/A", { type: "error", value: "#N/A" }), ES_ES)).toBe("#N/D");
+    expect(es("#n/d")).toEqual({ input: "#N/A", kind: "error" });
+    expect(es("#¡DIV/0!")).toEqual({ input: "#DIV/0!", kind: "error" });
+    expect(es("#1")).toEqual({ input: "#1", kind: "text" });
   });
 
   it("round-trips edit text through parseUserInput", () => {

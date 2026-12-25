@@ -227,7 +227,7 @@ fn ctrl_arrow_edges() {
 #[test]
 fn find_text_and_numbers() {
     let s = store(SAMPLE);
-    let q = |text: &str, whole: bool, look_in: LookIn| FindQuery { text: text.into(), match_case: false, whole_cell: whole, look_in, sheet: None, within: None, by_columns: None, limit: 10 };
+    let q = |text: &str, whole: bool, look_in: LookIn| FindQuery { text: text.into(), match_case: false, whole_cell: whole, look_in, sheet: None, within: None, by_columns: None, candidates: false, limit: 10 };
     let hits = s.find(&q("málaga", false, LookIn::Values)).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!((hits[0].row, hits[0].col), (3, 2));
