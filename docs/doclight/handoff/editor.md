@@ -4,7 +4,7 @@ Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/
 
 ## State
 
-Everything is committed. 204 of 204 editor tests and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. 206 of 206 editor tests and 41 of 41 equation tests pass, and the types of these paths are clean.
 
 ## Losses found by Word QA, fixed
 
@@ -27,6 +27,18 @@ Everything is committed. 204 of 204 editor tests and 41 of 41 equation tests pas
 - Features: `wrapBookmark(tr, name, from, to)`; `insertCaption(label, text, position)` works inside tables, goes outside them and renumbers later captions.
 - Features: `ommlToMathml` draws `m:scr`, bold and bold italic.
 - `setLink` already applied the Hyperlink style. There is now a test for it.
+
+## Opening the equation panel
+
+Pass `onEditEquation` in the options of `createDoclightEditorOptions`, next to `onOpenLink`. It is called on a double click on an equation and on Enter with one selected. The equation is already selected, so running the existing command `equation.edit`, or opening the `equation` panel, is enough:
+
+```ts
+onEditEquation: () => runCommand("equation.edit", context), // from app/commands.ts, with the usual CommandContext
+```
+
+`{ pos }` is the position in the editor that called, so an editor for a header or a note needs its own callback if the panel is to work on it. Without the option nothing changes. An equation in a locked control calls `onLocked` instead. Equations inside a text shape do not call it.
+
+The index also exports `selectedParagraphs`, `ParagraphPatch`, `mergeRun` and `mergeParagraph`, so `features/format` can stop importing from inner files.
 
 ## Locked content controls
 

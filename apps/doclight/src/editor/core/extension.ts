@@ -3,11 +3,12 @@ import { dropCursor } from "@tiptap/pm/dropcursor";
 import { gapCursor } from "@tiptap/pm/gapcursor";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
-import { Plugin, type Command } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, type Command } from "@tiptap/pm/state";
 import { columnResizing, tableEditing } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import type { DocumentParts, NodeJson } from "@/model/document";
 import { clipboardPlugin, type ClipboardOptions } from "./clipboard/plugin";
+import { lockTest } from "./commands/locks";
 import { getParts, partsPlugin } from "./parts";
 import { doclightKeymap } from "./plugins/keymap";
 import { findPlugin } from "./plugins/find";
@@ -37,6 +38,8 @@ export interface DoclightOptions extends ClipboardOptions {
   listShortcuts?: boolean;
   /** Ctrl+Shift+K, to ask for the address of a link. Without it the shortcut is free. */
   onEditLink?: () => void;
+  /** Double click on an equation, or Enter with it selected. It is already selected, and `pos` is where it starts. */
+  onEditEquation?: (equation: { pos: number }) => void;
   /** Ctrl+click on a link. */
   onOpenLink?: (link: { href: string | null; anchor: string | null }) => void;
   /** Click on a note reference. */
@@ -49,6 +52,18 @@ export interface DoclightOptions extends ClipboardOptions {
 
 const linkShortcut = ({ onEditLink }: DoclightOptions): Record<string, Command> =>
   (onEditLink ? { "Mod-Shift-k": () => (onEditLink(), true) } : {});
+
+/** Selects the equation at `pos` and asks for its editor. Those in a locked control stay closed. */
+function editEquation(view: EditorView, pos: number, { onEditEquation, onLocked }: DoclightOptions): boolean {
+  if (!onEditEquation || !view.editable || view.state.doc.nodeAt(pos)?.type.name !== "math") return false;
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+  if (lockTest(view.state.doc)(pos, pos + 1)) onLocked?.();
+  else onEditEquation({ pos });
+  return true;
+}
+const equationShortcut = (options: DoclightOptions): Command => (state, _dispatch, view) =>
+  Boolean(view) && state.selection instanceof NodeSelection && editEquation(view!, state.selection.from, options);
+
 const authorOf = (options: DoclightOptions) => () => options.author?.() || "Doclight";
 
 function interactionPlugin(options: DoclightOptions): Plugin {
@@ -79,6 +94,7 @@ function interactionPlugin(options: DoclightOptions): Plugin {
         options.onOpenNote({ kind, id: node.attrs.noteId });
         return true;
       },
+      handleDoubleClickOn: (view, _pos, _node, nodePos, _event, direct) => direct && editEquation(view, nodePos, options),
       // Links are edited, not followed, so the browser must not navigate.
       handleDOMEvents: {
         click(_view, event) {
@@ -134,6 +150,7 @@ export function createDoclightExtensions(options: DoclightOptions) {
         clipboardPlugin(options),
         compositionPlugin(authorOf(options)),
         ...(options.listShortcuts === false ? [] : [listShortcuts()]),
+        keymap({ Enter: equationShortcut(options) }),
         keymap({ ...doclightKeymap, ...linkShortcut(options), ...options.shortcuts }),
         columnWidthPlugin(),
         columnResizing({ View: null, handleWidth: 5, cellMinWidth: 20 }),

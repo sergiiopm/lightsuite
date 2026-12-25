@@ -447,3 +447,33 @@ describe("content controls", () => {
     expect(await shown()).toEqual(["Name: [Ada😀]!"]);
   });
 });
+
+describe("equations", () => {
+  const math: NodeJson = { type: "math", attrs: { omml: "<m:oMath><m:r><m:t>x+y=z</m:t></m:r></m:oMath>", display: false } };
+  const marker = (label: string, xml = ""): NodeJson => ({ type: "rawInline", attrs: { label, text: "", xml } });
+  const openWith = (body: NodeJson, listens = true) => page().evaluate(({ body, listens }) => window.dl.open(body, undefined, listens
+    ? { onEditEquation: (equation) => window.dl.events.push(equation), onLocked: () => window.dl.events.push("locked") } : {}), { body, listens });
+  const events = () => page().evaluate(() => window.dl.events.splice(0));
+  const selected = () => page().evaluate(() => (window.dl.editor.state.selection.toJSON() as { type: string }).type);
+
+  it("open with a double click, or Enter when selected", async () => {
+    await openWith(doc({ type: "paragraph", content: [{ type: "text", text: "Let " }, math, { type: "text", text: " be" }] }));
+    await page().locator(".dl-math").dblclick();
+    expect(await events()).toEqual([{ pos: 5 }]);
+    expect(await selected()).toBe("node");
+    await keys("Enter");
+    expect(await events()).toEqual([{ pos: 5 }]);
+    expect(await texts()).toHaveLength(1);
+    await caret("Let", 1);
+    await keys("Enter");
+    expect(await events()).toEqual([]);
+    expect(await texts()).toHaveLength(2);
+  });
+
+  it("stay closed in a locked control", async () => {
+    const locked = marker("wrapStart", '<w:sdt><w:sdtPr><w:lock w:val="contentLocked"/></w:sdtPr><w:sdtContent/></w:sdt>');
+    await openWith(doc({ type: "paragraph", content: [{ type: "text", text: "Let " }, locked, math, marker("wrapEnd"), { type: "text", text: " be" }] }));
+    await page().locator(".dl-math").dblclick();
+    expect(await events()).toEqual(["locked"]);
+  });
+});

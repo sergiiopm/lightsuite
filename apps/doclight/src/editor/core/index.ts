@@ -10,7 +10,7 @@ export * from "./units";
 export {
   BUILT_IN_STYLES, createListLevels, createParts, createStyleSheet, type ListKind,
 } from "./styles/defaults";
-export { StyleResolver, getResolver, isNumbered, type ResolvedStyle, type ResolvedTableStyle, type TableContext } from "./styles/resolve";
+export { StyleResolver, getResolver, isNumbered, mergeParagraph, mergeRun, type ResolvedStyle, type ResolvedTableStyle, type TableContext } from "./styles/resolve";
 export { BASE_CSS, documentCss } from "./styles/css";
 export { colorCss, inkCss, paperCss } from "./styles/colors";
 export { borderCss, paragraphCss, runCss } from "./styles/declarations";
@@ -21,7 +21,7 @@ export { partsForSaving } from "./plugins/references";
 export { structureKey, type StructureState } from "./plugins/structure";
 
 export { SKIP_LOCKS, lockTest } from "./commands/locks";
-export { batch, type Command } from "./commands/util";
+export { batch, selectedParagraphs, type Command, type ParagraphPatch } from "./commands/util";
 export * from "./commands/run";
 export * from "./commands/paragraph";
 export * from "./commands/lists";
