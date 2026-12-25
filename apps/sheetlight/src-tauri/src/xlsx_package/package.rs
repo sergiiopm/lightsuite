@@ -78,6 +78,7 @@ impl Package {
                 package.entries[at].raw = Some(i);
             }
         }
+        super::complete::styles(&mut package);
         Ok(package)
     }
 

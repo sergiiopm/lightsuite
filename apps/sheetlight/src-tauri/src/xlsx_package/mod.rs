@@ -7,6 +7,7 @@
 
 pub(crate) mod a1;
 mod drawing;
+mod complete;
 mod deflate;
 mod inspect;
 pub(crate) mod limits;
