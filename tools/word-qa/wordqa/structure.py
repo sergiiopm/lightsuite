@@ -32,6 +32,8 @@ PREFIXES = {
 PARSER = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)
 # Written by Word as caches or editing traces; they carry no content.
 NOISE = {f"{{{W}}}{n}" for n in ("proofErr", "lastRenderedPageBreak", "rsid", "rsids")}
+XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+SPACED = {"w:t", "w:delText", "w:instrText", "w:delInstrText"}
 TRUE = {"1", "true", "on"}
 TOGGLES = {f"{{{W}}}{n}" for n in (
     "b bCs i iCs caps smallCaps strike dstrike vanish outline shadow emboss imprint keepNext keepLines pageBreakBefore "
@@ -75,9 +77,14 @@ class Node:
         return self
 
 
-def normalise(element) -> Node:
+def normalise(element, ignore: frozenset = frozenset()) -> Node:
     """Equivalent XML gives equal nodes: revision-save ids, caches, attribute
-    order, prefixes, toggle spellings and the way text is cut into runs."""
+    order, prefixes, toggle spellings and the way text is cut into runs.
+
+    `ignore` holds attribute names to drop. Dropping them here, not from the
+    result, matters: a changed id would make every paragraph look changed and
+    the diff would then pair the wrong ones.
+    """
     attrs = []
     for name, value in element.attrib.items():
         if name.startswith(f"{{{W}}}rsid") or name == f"{{{MC}}}Ignorable" or name.endswith("}space"):
@@ -86,18 +93,22 @@ def normalise(element) -> Node:
             if value in TRUE:
                 continue
             value = "0"
+        if ignore and (short(name) in ignore or f"{short(element.tag)}@{short(name)}" in ignore):
+            continue
         attrs.append((name, value))
     children = []
     for child in element:
-        if not isinstance(child.tag, str) or child.tag in NOISE:
+        if not isinstance(child.tag, str) or child.tag in NOISE or (ignore and short(child.tag) in ignore):
             continue
-        node = normalise(child)
+        node = normalise(child, ignore)
         if node.tag in (f"{{{W}}}rPr", f"{{{W}}}pPr") and not node.children:
             continue
         if children and _join(children[-1], node):
             continue
         children.append(node)
     text = element.text or ""
+    if short(element.tag) in SPACED and element.get(XML_SPACE) != "preserve":
+        text = text.strip(" \t\r\n")  # what a reader keeps without xml:space
     if children or not text.strip() and short(element.tag) not in ("w:t", "w:delText", "w:instrText", "m:t", "a:t"):
         text = ""
     return Node(element.tag, tuple(sorted(attrs)), text, children).seal()
@@ -201,7 +212,7 @@ def content_types(data: bytes) -> dict[str, str]:
     return {(e.get("PartName") or "." + (e.get("Extension") or "").lower()): e.get("ContentType") for e in parse(data) if isinstance(e.tag, str)}
 
 
-def diff(original: Path, saved: Path) -> list[Change]:
+def diff(original: Path, saved: Path, ignore: frozenset = frozenset()) -> list[Change]:
     a, b = read(original), read(saved)
     out: list[Change] = []
     for name in sorted(a.keys() - b.keys()):
@@ -220,7 +231,7 @@ def diff(original: Path, saved: Path) -> list[Change]:
                     out.append(Change(name, kind, "", key, f"{left.get(key)} -> {right.get(key)}"))
         elif name.endswith(".xml"):
             try:
-                diff_nodes(name, normalise(parse(a[name])), normalise(parse(b[name])), "", out)
+                diff_nodes(name, normalise(parse(a[name]), ignore), normalise(parse(b[name]), ignore), "", out)
             except etree.XMLSyntaxError as error:
                 out.append(Change(name, "broken", "", "XML", str(error)))
         else:
@@ -229,7 +240,9 @@ def diff(original: Path, saved: Path) -> list[Change]:
 
 
 PKG = "{http://schemas.microsoft.com/office/2006/xmlPackage}"
-VOLATILE = {"wp14:anchorId", "wp14:editId", "w14:anchorId", "w14:paraId", "w14:textId", "w16du:dateUtc", "ObjectID"}
+PARAGRAPH_IDS = frozenset({"w14:paraId", "w14:textId"})
+# Given at random by Word every time it writes a document.
+VOLATILE = PARAGRAPH_IDS | {"wp14:anchorId", "wp14:editId", "w14:anchorId", "w16du:dateUtc", "o:OLEObject@ObjectID", "w14:docId"}
 
 
 def diff_flat(before: Path, after: Path) -> list[Change]:
@@ -241,7 +254,7 @@ def diff_flat(before: Path, after: Path) -> list[Change]:
             name = part.get(f"{PKG}name").lstrip("/")
             data = part.find(f"{PKG}xmlData")
             if data is not None and len(data) and not name.endswith(".rels") and not name.startswith("docProps"):
-                found[name] = normalise(data[0])
+                found[name] = normalise(data[0], VOLATILE)
         return found
 
     a, b = load(before), load(after)
@@ -249,7 +262,7 @@ def diff_flat(before: Path, after: Path) -> list[Change]:
     out += [Change(n, "added", "", "part") for n in sorted(b.keys() - a.keys())]
     for name in sorted(a.keys() & b.keys()):
         diff_nodes(name, a[name], b[name], "", out)
-    return [c for c in out if c.what.split("@")[-1] not in VOLATILE and c.what != "w14:docId@w14:val"]
+    return out
 
 
 def summarise(changes: list[Change], limit: int = 12) -> list[str]:

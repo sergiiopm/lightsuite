@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -75,7 +76,34 @@ class Structure(Scratch):
     def test_equivalent_spellings(self):
         doc = "word/document.xml"
         self.assertEqual(self.kinds("01", {doc: (b"<w:b/>", b'<w:b w:val="true"/>')}), set())
-        self.assertEqual(self.kinds("01", {doc: (b"Texto normal", b"Texto </w:t></w:r><w:r><w:t>normal")}), set())
+        self.assertEqual(self.kinds("01", {doc: (b"Texto normal", b'Texto </w:t></w:r><w:r><w:t xml:space="preserve">normal')}), set())
+
+    def test_lost_xml_space(self):
+        lost = {"word/document.xml": (b'<w:t xml:space="preserve">Texto normal, </w:t>', b"<w:t>Texto normal, </w:t>")}
+        self.assertEqual(self.kinds("01", lost), {("text", "w:t")})
+        # Nothing to protect, nothing lost.
+        same = {"word/document.xml": (b"<w:t>negrita</w:t>", b'<w:t xml:space="preserve">negrita</w:t>')}
+        self.assertEqual(self.kinds("01", same), set())
+
+    def test_lost_ids_do_not_shift_the_pairing(self):
+        original = corpus("52")
+        saved = self.folder / "saved.docx"
+
+        def edit(parts):
+            name = "word/document.xml"
+            data = re.sub(rb' w14:(?:paraId|textId)="[^"]*"', b"", parts[name])
+            first = data.index(b"<w:bookmarkStart")  # an extra sibling early on
+            at = data.index(b"<w:p>") if b"<w:p>" in data[:first] else data.index(b"<w:p ")
+            parts[name] = data[:at] + b'<w:p><w:r><w:t>extra</w:t></w:r></w:p>' + data[at:]
+
+        shutil.copyfile(original, saved)
+        parts = structure.read(saved)
+        edit(parts)
+        with zipfile.ZipFile(saved, "w") as target:
+            for name, data in parts.items():
+                target.writestr(name, data)
+        changes = structure.diff(original, saved, structure.PARAGRAPH_IDS)
+        self.assertEqual([(c.kind, c.what) for c in changes], [("added", "w:p")])
 
     def test_losses(self):
         doc = "word/document.xml"

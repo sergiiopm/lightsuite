@@ -62,9 +62,8 @@ def convert(folder: Path, original: Path, home: Path, edited: bool = False) -> d
             written = engine.untouch(saved)
             if written < touched:  # more is fine: text boxes are stored twice
                 result["lint"].append(f"typed {touched} characters, {written} were saved")
-        changes = structure.diff(original, saved)
-        if edited:  # ids of a changed paragraph are Word's to give, losing them is harmless
-            changes = [c for c in changes if c.what not in ("w:p@w14:paraId", "w:p@w14:textId")]
+        # An edited paragraph may lose its ids: Word gives it new ones.
+        changes = structure.diff(original, saved, structure.PARAGRAPH_IDS if edited else frozenset())
         result["changes"] = len(changes)
         result["xml"] = structure.summarise(changes)
         result["lint"] += structure.lint(saved)
