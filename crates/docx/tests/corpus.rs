@@ -88,11 +88,11 @@ fn strip(n: &Node) -> Node {
 /// The model alone is enough to write the document again.
 #[test]
 fn rebuilding_from_the_model_loses_nothing_it_holds() {
-    each_file(|_, bytes| {
+    each_file(|name, bytes| {
         let (session, opened) = docx::open(bytes).map_err(|e| e.to_string())?;
         let saved = session.save_rebuilt(opened.body.clone(), opened.parts.clone()).map_err(|e| e.to_string())?;
         if let Ok(folder) = std::env::var("DOCX_REBUILT") {
-            std::fs::write(std::path::Path::new(&folder).join(format!("{}.docx", opened.id)), &saved).unwrap();
+            std::fs::write(std::path::Path::new(&folder).join(format!("{name}.docx")), &saved).unwrap();
         }
         check_reopened(saved, &opened.body, &opened.parts)
     });
