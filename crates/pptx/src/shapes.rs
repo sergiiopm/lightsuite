@@ -1,5 +1,7 @@
 //! Shapes of a slide with their text and resolved position.
 
+use serde::{Deserialize, Serialize};
+
 use crate::deck::{child, path};
 use crate::ns::Ns;
 use crate::text;
@@ -34,7 +36,7 @@ pub struct Space {
 impl Space {
     pub const SLIDE: Space = Space { m: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], rot: 0.0, flip_h: false, flip_v: false, sx: 1.0, sy: 1.0 };
 
-    fn apply(&self, x: f64, y: f64) -> (f64, f64) {
+    pub(crate) fn apply(&self, x: f64, y: f64) -> (f64, f64) {
         let [a, b, c, d, e, f] = self.m;
         (a * x + c * y + e, b * x + d * y + f)
     }
@@ -45,15 +47,62 @@ pub(crate) fn placeless(w: f64, h: f64) -> Option<Place> {
     Some(Place { x: 0.0, y: 0.0, w, h, rot: 0.0, flip_h: false, flip_v: false, space: Space::SLIDE })
 }
 
+/// The numbers of an `xfrm`, in the space it is written in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Local {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub rot: f64,
+    pub flip_h: bool,
+    pub flip_v: bool,
+}
+
 impl Place {
-    /// A distance on the slide in the space the shape is written in.
-    pub fn to_parent(&self, dx: f64, dy: f64) -> (f64, f64) {
-        let [a, b, c, d, ..] = self.space.m;
+    /// The space it is written in.
+    pub(crate) fn space(&self) -> Space {
+        self.space
+    }
+
+    pub fn centre(&self) -> (f64, f64) {
+        (self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+
+    /// A point given from the centre of the upright box, turned with it.
+    pub fn turned(&self, x: f64, y: f64) -> (f64, f64) {
+        let (sin, cos) = self.rot.to_radians().sin_cos();
+        let (cx, cy) = self.centre();
+        (cx + x * cos - y * sin, cy + x * sin + y * cos)
+    }
+
+    /// Left, top, right and bottom of what it covers once turned.
+    pub fn bounds(&self) -> [f64; 4] {
+        let (sin, cos) = self.rot.to_radians().sin_cos();
+        let (cx, cy) = self.centre();
+        let w = (self.w * cos.abs() + self.h * sin.abs()) / 2.0;
+        let h = (self.w * sin.abs() + self.h * cos.abs()) / 2.0;
+        [cx - w, cy - h, cx + w, cy + h]
+    }
+
+    /// What has to be written for the shape to be here: the way back of [`read_place`].
+    pub(crate) fn local(&self) -> Local {
+        let s = &self.space;
+        let [a, b, c, d, e, f] = s.m;
         let det = a * d - b * c;
-        if det == 0.0 {
-            return (dx, dy);
+        let (cx, cy) = self.centre();
+        let (dx, dy) = (cx - e, cy - f);
+        let (cx, cy) = if det == 0.0 { (cx, cy) } else { ((d * dx - c * dy) / det, (a * dy - b * dx) / det) };
+        let mut rot = self.rot - s.rot;
+        if s.flip_h != s.flip_v {
+            rot = -rot;
         }
-        ((d * dx - c * dy) / det, (a * dy - b * dx) / det)
+        let rot = rot.rem_euclid(360.0);
+        let side = (45.0..135.0).contains(&rot.rem_euclid(180.0));
+        let (sx, sy) = if side { (s.sy, s.sx) } else { (s.sx, s.sy) };
+        let over = |v: f64, k: f64| if k == 0.0 { v } else { v / k };
+        let (w, h) = (over(self.w, sx), over(self.h, sy));
+        Local { x: cx - w / 2.0, y: cy - h / 2.0, w, h, rot, flip_h: self.flip_h != s.flip_h, flip_v: self.flip_v != s.flip_v }
     }
 }
 
@@ -95,7 +144,7 @@ pub(crate) fn shape_id(doc: &Doc, id: Id) -> Option<u32> {
 
 /// A shape of a slide. PowerPoint accepts several with the same id, so the id
 /// alone does not name one: `nth` counts, from 0, those before it that share it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShapeKey {
     pub id: u32,
     pub nth: usize,
@@ -172,12 +221,12 @@ pub(crate) fn xfrm(doc: &Doc, id: Id) -> Option<Id> {
     child(doc, id, "xfrm").or_else(|| child(doc, xfrm_holder(doc, id)?, "xfrm")).filter(|&x| child(doc, x, "off").is_some())
 }
 
-fn pair(doc: &Doc, xfrm: Id, name: &str, a: &str, b: &str) -> Option<(f64, f64)> {
+pub(crate) fn pair(doc: &Doc, xfrm: Id, name: &str, a: &str, b: &str) -> Option<(f64, f64)> {
     let e = child(doc, xfrm, name)?;
     Some((doc.plain(e, a)?.parse().ok()?, doc.plain(e, b)?.parse().ok()?))
 }
 
-fn flag(doc: &Doc, id: Id, name: &str) -> bool {
+pub(crate) fn flag(doc: &Doc, id: Id, name: &str) -> bool {
     doc.plain(id, name).is_some_and(|v| v == "1" || v == "true")
 }
 
@@ -303,6 +352,14 @@ fn walk(docs: &[&Doc], parent: Id, space: Space, depth: usize, out: &mut Vec<Sha
             "graphicFrame" => frame_kind(doc, n),
             k => k.to_string(),
         };
+        if let (Some(p), true) = (&mut place, kind == "table") {
+            // A table is as wide as its columns and at least as tall as its rows, whatever its frame says.
+            if let Some(tbl) = path(doc, n, &["graphic", "graphicData", "tbl"]) {
+                let sum = |parent: Id, tag: &str, name: &str| doc.elements(parent).filter(|&e| doc.local(e) == tag).filter_map(|e| doc.plain(e, name)?.parse::<f64>().ok()).sum::<f64>();
+                p.w = child(doc, tbl, "tblGrid").map(|g| sum(g, "gridCol", "w")).filter(|w| *w > 0.0).unwrap_or(p.w);
+                p.h = Some(sum(tbl, "tr", "h")).filter(|h| *h > 0.0).unwrap_or(p.h);
+            }
+        }
         let id = shape_id(doc, n).unwrap_or(0);
         out.push(Shape {
             id,

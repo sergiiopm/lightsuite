@@ -46,6 +46,9 @@ const roomIn = (box: HTMLElement): number => {
   return parseFloat(box.style.height) - parseFloat(paddingTop) - parseFloat(paddingBottom);
 };
 
+/** Pixels that a box as tall as its text has to get taller, or shorter when negative. */
+export const growth = (box: HTMLElement): number => (box.dataset.fit === "shape" ? textHeight(box) - roomIn(box) : 0);
+
 /**
  * PowerPoint asks for a little air: in 90 boxes compared it never took a text filling more than 99.3 %.
  * A text a step too small is still inside its box; a step too large would spill in PowerPoint.

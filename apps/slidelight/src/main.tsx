@@ -13,6 +13,7 @@ import { installPictures } from "~/looks/pictures";
 import "~/looks/commands";
 import { decks } from "~/app/session";
 import { installKeys } from "~/shell/keys";
+import "~/stage/commands";
 import { prepare } from "~/stage/drawing";
 import "~/index.css";
 

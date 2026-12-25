@@ -1,5 +1,5 @@
 export const pictures = {
-  name: "Imagen", insert: "Insertar imagen…", edit: "Recortar y describir…", replace: "Cambiar por otra imagen…", remove: "Quitar imagen",
+  name: "Imagen", insert: "Insertar imagen…", edit: "Recortar y describir…", replace: "Cambiar por otra imagen…",
   insertWords: "foto, dibujo, añadir, png, jpg, svg", editWords: "encuadrar, texto alternativo, descripción, zoom", replaceWords: "sustituir, reemplazar foto",
   unread: "No se puede leer {name}. Prueba con una imagen PNG, JPEG, GIF o SVG.", left: "Las imágenes no se copian de una presentación a otra. Insértalas aquí.",
   title: "Recortar y describir", crop: "Encuadre. Arrastra la imagen o muévela con las flechas.", zoom: "Tamaño", fill: "Llenar el hueco", whole: "Entera",

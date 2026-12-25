@@ -1,5 +1,5 @@
 export const pictures = {
-  name: "Picture", insert: "Insert picture…", edit: "Crop and describe…", replace: "Change picture…", remove: "Remove picture",
+  name: "Picture", insert: "Insert picture…", edit: "Crop and describe…", replace: "Change picture…",
   insertWords: "photo, drawing, image, add, png, jpg, svg", editWords: "frame, alternative text, description, zoom", replaceWords: "replace, swap photo",
   unread: "{name} cannot be read. Try a PNG, JPEG, GIF or SVG picture.", left: "Pictures are not copied from one deck to another. Insert them here.",
   title: "Crop and describe", crop: "Framing. Drag the picture or move it with the arrows.", zoom: "Size", fill: "Fill the space", whole: "Whole",

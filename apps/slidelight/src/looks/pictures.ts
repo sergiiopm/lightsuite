@@ -1,5 +1,6 @@
 /** Pictures that come in: from a dialog, the clipboard or a drop, onto the slide and into the script. */
 import "./locales";
+import { deleteSelection } from "prosemirror-commands";
 import { t } from "@/app/i18n";
 import { notify } from "@/app/messages";
 import { backend } from "~/app/backend";
@@ -52,6 +53,15 @@ export async function replacePicture(deck: Deck, file: File): Promise<void> {
   const media = await stash(deck, file);
   // What the old one said is not true of the new one.
   if (media !== null) await deck.edit({ type: "replace", slide, id: old.id, nth: old.nth, media, name: nameOf(file), alt: "" });
+}
+
+/** Out of the script, when that is where it is. */
+export function removePicture(deck: Deck): boolean {
+  const line = pictureOf(deck)?.line ?? null;
+  if (!deck.script || line === null) return false;
+  deck.script.selectPicture(line);
+  deck.script.run(deleteSelection);
+  return true;
 }
 
 /** The page reads the files itself, so there is no path and nothing to allow. */

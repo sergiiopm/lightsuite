@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::arrange::Shift;
 use crate::error::{Error, Result};
 use crate::ns::{rel_kind, Ns};
 use crate::package::{parse_rels, relative_target, rels_path, resolve_target, Changes, ContentTypes, Package, Rel, CONTENT_TYPES};
@@ -174,7 +175,7 @@ impl Deck {
         Ok(out)
     }
 
-    fn slide(&self, index: usize) -> Result<(u32, String)> {
+    pub(crate) fn slide(&self, index: usize) -> Result<(u32, String)> {
         self.slide_ids()?.into_iter().nth(index).ok_or_else(|| Error::Invalid(format!("no slide {}", index + 1)))
     }
 
@@ -242,54 +243,12 @@ impl Deck {
     /// Moves a shape by a distance measured on the slide, in EMU.
     pub fn move_shape(&mut self, index: usize, shape: impl Into<ShapeKey>, dx: i64, dy: i64) -> Result<()> {
         let shape = shape.into();
-        self.whole(|deck| deck.shift(index, shape, dx, dy))
-    }
-
-    fn shift(&mut self, index: usize, shape: ShapeKey, dx: i64, dy: i64) -> Result<()> {
-        let place = self.shapes(index)?.into_iter().find(|s| s.key() == shape).and_then(|s| s.place);
-        let place = place.ok_or_else(|| Error::Invalid("the shape has no position".into()))?;
-        // Inside a group the numbers are in the space of the group.
-        let (lx, ly) = place.to_parent(dx as f64, dy as f64);
-        self.move_legacy(index, shape, [place.x + dx as f64, place.y + dy as f64])?;
-        self.edit_shape(index, shape, |doc, patch, node| {
-            let holder = shapes::xfrm_holder(doc, node);
-            // An embedded object repeats its place in the picture inside it.
-            let inner = doc.descendants(node).filter(|&n| doc.local(node) == "graphicFrame" && doc.is_element(n) && doc.local(n) == "pic");
-            let mut found = false;
-            for off in std::iter::once(node).chain(inner).filter_map(|n| child(doc, shapes::xfrm(doc, n)?, "off")) {
-                for (name, by) in [("x", lx), ("y", ly)] {
-                    let old: i64 = doc.plain(off, name).and_then(|v| v.parse().ok()).unwrap_or(0);
-                    patch.set_attr(off, name, &(old + by.round() as i64).to_string());
-                }
-                found = true;
-            }
-            if found {
-                return Ok(());
-            }
-            // An inherited position becomes the shape's own, size included.
-            let holder = holder.ok_or_else(|| Error::Invalid("the shape cannot be moved".into()))?;
-            let (x, y) = (place.x.round() as i64 + dx, place.y.round() as i64 + dy);
-            let rot = if place.rot == 0.0 { String::new() } else { format!(" rot=\"{}\"", (place.rot * 60_000.0).round()) };
-            let a = a_prefix(doc);
-            let xml = format!(
-                "<{a}xfrm{rot}><{a}off x=\"{x}\" y=\"{y}\"/><{a}ext cx=\"{}\" cy=\"{}\"/></{a}xfrm>",
-                place.w.round(),
-                place.h.round()
-            );
-            let xml = bind(doc, xml);
-            if doc.self_closed(holder) {
-                patch.set_inner(holder, &xml);
-            } else {
-                let at = doc.inner(holder).start;
-                patch.replace(at..at, xml);
-            }
-            Ok(())
-        })
+        self.arrange(index, &[Shift { id: shape.id, nth: shape.nth, dx, dy, ..Shift::default() }])
     }
 
     /// Embedded objects have a third copy of their place, in the VML drawing of
     /// the slide. When it disagrees PowerPoint shows both, as object and picture.
-    fn move_legacy(&mut self, index: usize, shape: ShapeKey, to: [f64; 2]) -> Result<()> {
+    pub(crate) fn place_legacy(&mut self, index: usize, shape: ShapeKey, to: [f64; 4]) -> Result<()> {
         let (_, part) = self.slide(index)?;
         let text = self.text(&part)?;
         let doc = parse(&part, &text)?;
@@ -310,6 +269,8 @@ impl Deck {
             .map(|rule| match rule.split(':').next().map(str::trim) {
                 Some("left") => format!("left:{}pt", (to[0] / 12_700.0).floor()),
                 Some("top") => format!("top:{}pt", (to[1] / 12_700.0).floor()),
+                Some("width") => format!("width:{}pt", (to[2] / 12_700.0).floor()),
+                Some("height") => format!("height:{}pt", (to[3] / 12_700.0).floor()),
                 _ => rule.to_string(),
             })
             .collect();
@@ -693,6 +654,11 @@ impl Deck {
         }
         let mut dead: BTreeSet<String> = before.difference(&after).cloned().collect();
         dead.insert(part);
+        self.bury(dead)
+    }
+
+    /// Takes parts out of the package, with their relations and their types.
+    pub(crate) fn bury(&mut self, mut dead: BTreeSet<String>) -> Result<()> {
         dead.extend(dead.iter().map(|n| rels_path(n)).collect::<Vec<_>>());
         for n in &dead {
             if self.exists(n) {

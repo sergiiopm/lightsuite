@@ -166,6 +166,8 @@ pub fn run() {
             commands::deck_theme,
             commands::deck_looks,
             commands::deck_layouts,
+            commands::deck_shapes,
+            commands::deck_preview,
             commands::slide_styles,
             commands::existing_files,
             commands::pick_open,

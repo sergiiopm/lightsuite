@@ -28,6 +28,8 @@ export interface AppCommand {
   of?: MessageKey;
   /** Its key is heard by the script or the list, not by the window. */
   quietKey?: boolean;
+  /** Where its key is heard, when another command has the same one for the rest of the window. */
+  heard?(): boolean;
   enabled?(deck: Deck): boolean;
   active?(deck: Deck): boolean;
   run(deck: Deck): void;

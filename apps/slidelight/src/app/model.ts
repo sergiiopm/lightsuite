@@ -38,6 +38,8 @@ export interface SlideInfo {
   rev: number;
   /** The composition follows the text. */
   auto: boolean;
+  /** The only texts to measure, on slides of others. */
+  touched: Picked[] | null;
   title: Run[];
   lines: Line[];
   notes: string;
@@ -59,13 +61,42 @@ export interface Changed {
   undo: boolean;
   redo: boolean;
   caret: string | null;
+  /** Shapes that this change made. */
+  made: Picked[];
+}
+/** A shape of a slide. PowerPoint lets several have the same id: `nth` counts those before it. */
+export interface Picked { id: number; nth: number }
+/** Distances in EMU of the slide, 9525 a pixel, and degrees. */
+export interface Shift extends Picked { dx?: number; dy?: number; dw?: number; dh?: number; turn?: number; flipH?: boolean; flipV?: boolean }
+export type Stack = "front" | "back" | "forward" | "backward";
+export type ShapeKind = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow";
+export interface To extends Picked { site: number }
+export interface End { x: number; y: number; to?: To | null }
+/** A shape as the canvas needs it. An upright box in EMU, turned around its centre. */
+export interface ShapeInfo extends Picked {
+  name: string; kind: string; depth: number;
+  x: number; y: number; w: number; h: number; rot: number; flipH: boolean; flipV: boolean;
+  placeholder: string | null;
+  /** Waits for its text. What its layout asks for, or nothing. */
+  empty: string | null;
+  line: boolean; resizes: boolean; turns: boolean; groups: boolean; copies: boolean; writes: boolean;
+  sites: [number, number][];
+  joins: [To | null, To | null];
 }
 export interface Written { id: number; title: Run[]; lines: Line[]; notes: string }
 export type Edit =
   | { type: "script"; order?: number[]; slides: Written[] }
   | { type: "compose"; slide: number; composition: Composition | null }
-  | { type: "move"; slide: number; id: number; nth: number; dx: number; dy: number }
-  | { type: "text"; slide: number; id: number; nth: number; text: string }
+  | { type: "arrange"; slide: number; shapes: Shift[] }
+  /** `grow`: how much a box that is as tall as its text goes down and gets taller. */
+  | { type: "text"; slide: number; id: number; nth: number; text: string; grow?: [number, number] }
+  | { type: "remove"; slide: number; shapes: Picked[] }
+  | { type: "stack"; slide: number; shapes: Picked[]; to: Stack }
+  | { type: "group"; slide: number; shapes: Picked[] }
+  | { type: "ungroup"; slide: number; shapes: Picked[] }
+  | { type: "copy"; slide: number; shapes: Picked[]; dx: number; dy: number }
+  | { type: "shape"; slide: number; kind: ShapeKind; at: [number, number, number, number] }
+  | { type: "line"; slide: number; line?: Picked; arrow?: boolean; ends: [End, End] }
   | { type: "notes"; slide: number; text: string }
   | { type: "order"; order: number[] }
   | { type: "duplicate"; slide: number; copy: number }

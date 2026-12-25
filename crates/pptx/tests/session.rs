@@ -1,6 +1,6 @@
 //! The script and the slides in step, through the same calls the app makes.
 
-use pptx::{Changed, Composition, Edit, Fitted, List, Run, ScriptLine, Session, SlideView, Written};
+use pptx::{Changed, Composition, Edit, Fitted, List, Run, ScriptLine, Session, Shift, SlideView, Written};
 
 fn run(text: &str) -> Vec<Run> {
     if text.is_empty() {
@@ -122,7 +122,7 @@ fn undo_covers_script_slides_and_notes() {
     let compose = v[1].id;
     s.apply(Edit::Compose { slide: compose, composition: Some(Composition::Text) }, false, None, None).unwrap();
     let shape = 2;
-    s.apply(Edit::Move { slide: 777, id: shape, nth: 0, dx: 9525, dy: 0 }, false, Some("caret".into()), None).unwrap();
+    s.apply(Edit::Arrange { slide: 777, shapes: vec![Shift { id: shape, dx: 9525, dy: 0, ..Shift::default() }] }, false, Some("caret".into()), None).unwrap();
     let last = s.bytes().unwrap();
     let back = s.undo().unwrap().unwrap();
     assert_eq!((back.slides.len(), back.slides[0].id, back.caret.as_deref()), (1, 777, Some("caret")));
@@ -162,7 +162,7 @@ fn a_slide_arranged_by_hand_keeps_its_places() {
     let mut s = deck();
     let shapes = s.deck().shapes(1).unwrap();
     let second = shapes.iter().find(|x| x.text.as_deref().is_some_and(|t| t.starts_with('9'))).unwrap().clone();
-    s.apply(Edit::Move { slide: 300, id: second.id, nth: 0, dx: 95_250, dy: 190_500 }, false, None, None).unwrap();
+    s.apply(Edit::Arrange { slide: 300, shapes: vec![Shift { id: second.id, dx: 95_250, dy: 190_500, ..Shift::default() }] }, false, None, None).unwrap();
     let mut s = reopened(&s);
     let v = all(&mut s).remove(1);
     assert!(v.reading.by_hand && !v.auto);
@@ -238,7 +238,7 @@ fn a_refused_change_leaves_nothing() {
     for order in [vec![], vec![256, 256], vec![5]] {
         assert!(s.apply(Edit::Script { order: Some(order), slides: vec![written(256, "x", &[], "")] }, false, None, None).is_err());
     }
-    assert!(s.apply(Edit::Move { slide: 256, id: 99, nth: 0, dx: 1, dy: 1 }, false, None, None).is_err());
+    assert!(s.apply(Edit::Arrange { slide: 256, shapes: vec![Shift { id: 99, dx: 1, dy: 1, ..Shift::default() }] }, false, None, None).is_err());
     assert_eq!(s.bytes().unwrap(), before);
     assert!(all(&mut s)[0].auto);
 }

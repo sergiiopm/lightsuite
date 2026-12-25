@@ -15,14 +15,14 @@ import { PictureDialog } from "./PictureDialog";
 export function LooksTools() {
   useLanguage();
   const scripted = useDeck((deck) => deck.scripted, true);
-  return <div className="tool-group" data-gap=""><Tool id="picture.insert" />{!scripted && <Tool id="slide.layout" />}<Tool id="looks.open" /></div>;
+  return <div className="tool-group" data-gap="">{!scripted && <Tool id="slide.layout" />}<Tool id="looks.open" /></div>;
 }
 /** Only while a picture is taken, at the end of the bar, so nothing moves. */
 export function PictureTools() {
   useLanguage();
-  const [taken, inScript] = useDeck((deck) => [pictureOf(deck) !== null, deck.scripted], [false, true]);
+  const taken = useDeck((deck) => pictureOf(deck) !== null, false);
   if (!taken) return null;
-  return <div className="tool-group picture-tools" data-gap=""><Tool id="picture.edit" /><Tool id="picture.replace" />{inScript && <Tool id="picture.remove" />}</div>;
+  return <div className="tool-group picture-tools" data-gap=""><Tool id="picture.edit" /><Tool id="picture.replace" /></div>;
 }
 
 const close = () => opened.set(null);

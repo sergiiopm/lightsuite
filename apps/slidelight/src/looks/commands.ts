@@ -1,13 +1,11 @@
 /** What this area adds to the actions of the app. */
 import "./locales";
-import { deleteSelection } from "prosemirror-commands";
 import type { Deck } from "~/app/deck";
 import { registerCommands } from "~/shell/commands";
 import { editPicture, opened, openLayouts, pictureOf } from "./open";
 import { choosePictures, insertPictures, replacePicture } from "./pictures";
 
 const hasPicture = (deck: Deck) => pictureOf(deck) !== null;
-const lineOf = (deck: Deck) => pictureOf(deck)?.line ?? null;
 
 registerCommands([
   {
@@ -24,13 +22,6 @@ registerCommands([
     run: async (deck) => {
       const [file] = await choosePictures(false);
       if (file) await replacePicture(deck, file);
-    },
-  },
-  {
-    id: "picture.remove", label: "pictures.remove", icon: "drop", enabled: (deck) => deck.script !== null && lineOf(deck) !== null,
-    run: (deck) => {
-      deck.script!.selectPicture(lineOf(deck)!);
-      deck.script!.run(deleteSelection);
     },
   },
   { id: "looks.open", label: "looks.open", words: "looks.words", icon: "look", run: (deck) => opened.set({ kind: "looks", deck }) },

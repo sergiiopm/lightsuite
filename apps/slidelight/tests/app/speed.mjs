@@ -116,7 +116,7 @@ for (let n = 10; n < 40; n++) {
   // Over the note, if it has one.
   let steps = 0;
   while ((await t.status()).startsWith(`Diapositiva ${n} `) && steps++ < 4) {
-    const seen = t.page.evaluate((wanted) => window.untilSays(wanted).catch(() => null), `Lámina ${n + 1}`);
+    const seen = t.page.evaluate((wanted) => window.untilSays(wanted).catch(() => null), `Lámina ${n + 1}`).catch(() => null); // Nobody waits for it when the caret stays.
     await t.press("ArrowDown");
     const moved = (await t.status()).startsWith(`Diapositiva ${n + 1} `);
     if (moved) { turns.push(await seen); break; }

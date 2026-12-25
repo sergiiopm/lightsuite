@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use pptx::{Changed, Composition, Edit, Fitted, LayoutView, Media, Session, Theme};
+use pptx::{Changed, Composition, Edit, Fitted, LayoutView, Media, Session, ShapeView, Theme};
 use serde::{Deserialize, Serialize};
 
 use crate::disk::{self, Access, Stamp};
@@ -268,6 +268,14 @@ impl Store {
 
     pub fn layouts(&self, id: &str, slide: u32, with: bool) -> Result<Layouts> {
         Ok(lock(&self.get(id)?.session).layouts(slide, with, &base(id))?)
+    }
+
+    pub fn shapes(&self, id: &str, slide: u32) -> Result<Vec<ShapeView>> {
+        Ok(lock(&self.get(id)?.session).shapes(slide)?)
+    }
+
+    pub fn preview(&self, id: &str, slide: u32, edit: Edit) -> Result<String> {
+        Ok(lock(&self.get(id)?.session).preview(slide, edit, &base(id))?)
     }
 
     pub fn media(&self, id: &str, part: &str) -> Option<(Vec<u8>, String)> {

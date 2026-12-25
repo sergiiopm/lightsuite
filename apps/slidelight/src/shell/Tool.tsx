@@ -33,5 +33,5 @@ export function Tool({ id, text, label, icon, children, className }: { id: strin
 export function CommandItem({ id }: { id: string }) {
   const command = getCommand(id)!;
   const deck = activeDeck();
-  return <MenuItem shortcut={shortcutOf(id)} disabled={!deck || command.enabled?.(deck) === false} onSelect={() => execute(id)}>{t(command.label)}</MenuItem>;
+  return <MenuItem data-command={id} shortcut={shortcutOf(id)} disabled={!deck || command.enabled?.(deck) === false} onSelect={() => execute(id)}>{t(command.label)}</MenuItem>;
 }

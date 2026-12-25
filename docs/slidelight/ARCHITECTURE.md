@@ -46,6 +46,11 @@ Save, save as, the recovery copy and the tests call the same two steps, in this 
 No other function may produce the bytes of a deck. (Lesson of Doclight's review: its tests
 saved in a way the app did not use.)
 
+Saving never fails in silence. The dialog says apart "cancelled" and "could not be shown", the file is
+read back after it is written, and an error stays in a notice of the window, whatever tab is open.
+Anything half done counts as unsaved: a text on the slide, the notes, or a change that is
+still being measured (`Deck.during`). Saving, closing and undoing wait for it.
+
 ## 3. Edits and undo
 
 - The page keeps the text being typed. After each change it sends the difference between
@@ -69,6 +74,21 @@ saved in a way the app did not use.)
   steps PowerPoint uses. See `RISKS.md`.
 - Imported slides keep the scale PowerPoint stored until their text changes.
 
+### The canvas
+
+- `src/stage/live.ts` has the pointer and the keys, `places.ts` the arithmetic, `commands.ts` the actions
+  of the bar and the palette. The engine draws and says where each shape is (`deck_shapes`).
+- The page sends **distances** (`dx, dy, dw, dh, turn`), never places. `arrange.rs` works on the
+  slide and writes them back through groups that are turned or scaled, fits the groups around their
+  content and takes along the lines that join a shape.
+- While a size or a turn is being dragged, `deck_preview` draws the slide as that edit would leave it, without
+  making it. Only the last one asked for is drawn. A move is only a transform of the page.
+- A press that comes before the last change is drawn waits for it. If not, its distance would be
+  measured from an old place.
+- `Changed.made` are the shapes that an edit created, which become the chosen ones. `SlideView.touched`
+  are the texts of an imported slide that have to be fitted; the others keep what PowerPoint stored.
+- In a deck with a script, taking away a box of the script takes away its lines.
+
 ## 5. Compositions
 
 Each composition is a layout of the deck with real placeholders, described as data in
@@ -91,12 +111,13 @@ One window, one WebView2, the engine in the main process. Commands run on worker
 
 `new_deck, open_deck, reload_deck, save_deck, close_deck`, `deck_edit(id, edit) -> Changed`,
 `deck_undo, deck_redo`, `deck_fit` (what the page measured), `deck_render(id, slide)`,
-`deck_previews(id, slide)` for the compositions, `save_snapshot, recoveries, open_recovery`,
+`deck_previews(id, slide)` for the compositions, `deck_shapes` and `deck_preview` for the canvas, `save_snapshot, recoveries, open_recovery`,
 and those of the window and the dialogs, as in Doclight. The list is in `src-tauri/src/lib.rs`
 and its contract in `src/app/{model,backend}.ts`. Pictures come from
 `http://slidelight-media.localhost/<deck>/<part>`.
 
-`Edit` is one of `Script, Compose, Move, Text, Notes, Order, Duplicate, Delete`. A new kind of
+`Edit` is one of `Script, Compose, Text, Notes, Order, Duplicate, Delete, Hide`, and for shapes `Arrange, Remove, Stack,
+Group, Ungroup, Copy, Shape, Line`. A new kind of
 change is a new variant, and gets undo, recovery and saving without more work.
 
 In the page, `src/app/deck.ts` has the only queue towards the engine. Keys that arrive while an
@@ -106,7 +127,7 @@ edit changes the order of the slides are held and given back, so none works on t
 
 | Path | Owns |
 |---|---|
-| `crates/pptx/src/{deck,text,shapes}.rs` | package edits |
+| `crates/pptx/src/{deck,text,shapes,arrange}.rs` | package edits |
 | `crates/pptx/src/render.rs`, `geometry.rs`, `color.rs` | drawing |
 | `crates/pptx/src/{lines,para,template}.rs` | script, compositions, new decks |
 | `crates/pptx/src/session.rs` | commands, history, the one way out |
@@ -133,4 +154,4 @@ To share for real once Doclight's beta is closed:
   `hold`, theme, title bar, question, notices, palette and its search, opening and closing files.
 - `crates/opc`: the four files above, with the changes listed in `PPTX.md`.
 - `crates/desk`: the seven Rust files above, with the app name as a parameter. Until then
-  temporary files are called `~doclight-*` and a rescued copy "(Doclight 1)".
+  `src-tauri/build.rs` writes a copy of `disk` with the names of Slidelight, so its temporary files are `~slidelight-*`.

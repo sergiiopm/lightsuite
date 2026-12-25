@@ -147,6 +147,9 @@ const reader = path.resolve(tauri, "../../../crates/pptx/target/release/pptx-spi
 /** A saved deck as the engine reads it, in a process that never saw it. */
 export const readDeck = (file) => execFileSync(reader, ["read", file], { encoding: "utf8" }).replaceAll("\r\n", "\n").trim();
 
+/** Every shape of a saved deck with its place, as the engine reads it. */
+export const listDeck = (file) => execFileSync(reader, ["list", file], { encoding: "utf8" }).replaceAll("\r\n", "\n");
+
 /** Name and content of every part of a package, in order. */
 export async function parts(file) {
   const data = await readFile(file);

@@ -38,39 +38,69 @@ app that runs end to end. Later phases are split among agents as `PLAN.md` says.
 - The PC is shared: no absolute timings.
 - Code and docs in English, reports in Spanish. State only what was verified.
 
-## State on 2026-12-25
+## Phase 2, the task in hand
 
-Phase 1 is finished and committed. Nothing is half done.
+1. **Done.** The "Save as" that failed once: find the races, and make it impossible for a save to
+   fail without the person seeing it.
+2. **Done.** Hidden slides are passed over when presenting.
+3. **Done.** Area A of `PLAN.md`, the slide canvas, by mouse and keyboard, with undo and with the script in step.
+4. Area B is done by another agent in the worktree `slidelight-pictures`, branch
+   `feat/slidelight-pictures`. This branch owns `session.rs`, the commands and the shell, and
+   merges that one when its agent says that it is ready.
+5. Area C comes after.
+
+Every edit is opened in PowerPoint without repair, only the touched parts change, and it is checked
+through the real app. At each milestone a runnable copy with a **new name** goes to
+`slidelight-candidate`, beside the worktrees. The owner may have an older one open: never
+overwrite or close it.
+
+## State on 2026-12-25
 
 | Read | For |
 |---|---|
 | `PLAN.md` | phases, who owns which paths, list for the beta |
-| `ARCHITECTURE.md` | model, the one way out, undo, commands, borrowed files |
+| `ARCHITECTURE.md` | model, the one way out, undo, canvas, commands, borrowed files |
 | `RISKS.md` | the three risks and how to prove them again |
 | `PPTX.md`, `REVIEW.md` | the format, and the review of the first spike |
 
 ### Works in the real app
 
-Script and live slide; Enter twice makes a slide; Cover, Title and text, Columns and Figure,
-chosen by the text or by hand; bold, italic, lists with levels, notes; duplicate, move and delete
-slides; undo and redo of all of it; text pasted from outside becomes slides; moving a box; tabs,
-new, open, drop, save, save as; recovery after a crash; files changed outside; text, notes and
-order of imported decks; full screen presentation; Ctrl+K; light and dark; Spanish and English.
+- **Script**: live slide; Enter twice makes a slide; Cover, Title and text, Columns and Figure,
+  chosen by the text or by hand; bold, italic, lists with levels, notes; text from outside becomes slides.
+- **Slides**: duplicate, move, delete, hide. Undo and redo of everything.
+- **Canvas**, in decks of both kinds: take one, several (Shift, band, Ctrl+A) or the inner shape of a
+  group; move, resize, turn, snap with guides, align, distribute, order, group, copy, delete; draw text
+  boxes, five shapes, lines and arrows that join shapes and follow them; write in empty places of
+  imported slides; boxes that grow with their text.
+- **Files**: tabs, new, open, drop, save, save as; recovery after a crash; files changed outside.
+- Full screen presentation, Ctrl+K, light and dark, Spanish and English.
+
+### The save that failed once
+
+The cause was **not proved**: 336 forced attempts (six windows at once, the dialog answered at 0, 100 and
+800 ms) never failed again. Two holes left exactly that trace, and both are closed: the dialog
+library answered "cancelled" when Windows could not show the dialog, and a disk could take longer than
+the test waited. Reading the path also found real silent losses, closed too:
+a text the engine refused was taken as sent, closing within a second of writing on the slide did not
+ask, two decks could be saved to the same new file, errors were seen only in their own tab, and
+the recovery copy was skipped during a save. Now dialogs are our own (`dialogs.rs`), what was written is read back,
+and any failure stays on screen with "Try again".
 
 ### Checked
 
-- Engine 53 tests, native side 19, script editor 44, real app 40.
-- PowerPoint: see "The same, through the app" in `RISKS.md`.
+- Engine 65 tests, native side, script and canvas arithmetic 52, real app 63 in 6 files, three runs.
+- 41 decks made by the engine tests (`PPTX_CASES`) and the ones saved by the canvas test open in
+  PowerPoint without repair, with each shape where we say (`tools/pptx-qa/canvas.py`).
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
 
 ### Known limits
 
-The list with its owners is in `PLAN.md`. Also: temporary files are called `~doclight-*`.
-
-The real app tests were run many times side by side. Two failures were seen once each and not
-again: "no file dialog", where the test started a window while the web view of the one before was
-still ending (it now waits), and "not written" after Save as in `samples`, **whose cause was not
-found**. If it comes back, the message now says which windows and notices were open.
+- Bent connectors follow their shapes but are not routed again around them.
+- No copy and paste of shapes between slides. SmartArt is not resized; charts and embedded objects are not
+  copied; placeholders and tables do not go into groups. The commands are off for them.
+- Deleting a place with text removes it at once. PowerPoint first leaves it empty.
+- Places that only take pictures, charts or tables are not written in. Area B fills them.
+- The rest, with its owners, is in `PLAN.md`.
 
 ### Not checked
 
@@ -87,10 +117,11 @@ found**. If it comes back, the message now says which windows and notices were o
     cargo build -j 6 --release --features tauri/custom-protocol          # src-tauri
     target/release/slidelight.exe
 
-    npm test                                                             # script editor
+    npm test                                                             # script editor and canvas arithmetic
     cargo test                                                           # src-tauri; with --release in crates/pptx
     npm run test:app                                                     # real app, 40 s; what it needs is in tests/app/all.mjs
     node tests/app/show.test.mjs --shots <folder>                        # pictures of the window
+    node tests/app/canvas.test.mjs --shots <folder>                      # the same of the canvas, with its decks
     node tests/app/speed.mjs                                             # against the targets
 
 Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, port 1430.
@@ -98,6 +129,9 @@ Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, p
 
 ## Next
 
-1. The owner tries the app and confirms the split of phase 2 in `PLAN.md`.
-2. Start with A, B and C, each in its worktree. D and E after them, or beside if the PC allows.
-3. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.
+1. Merge `feat/slidelight-pictures` when it is ready. `holds_script` in `arrange.rs` must then count the
+   pictures and the table of a script, the variants of `Edit` go together, and
+   `Edit::Move` is now `Edit::Arrange`.
+2. Area C, the script.
+3. D and E after them, or beside if the PC allows.
+4. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.

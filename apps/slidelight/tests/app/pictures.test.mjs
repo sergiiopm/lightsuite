@@ -149,14 +149,19 @@ export const failed = await run("pictures", {
     await t.shoot("grande");
   },
   async "a big photograph gets the size of a slide"(t) {
+    const steps = [Date.now()];
     const huge = await t.draw(6000, 4000);
+    steps.push(Date.now());
     assert.ok(huge.length > 5e6, `the test needs a heavy picture: ${huge.length}`);
     await t.page.click(".pic >> nth=2");
     await t.pick(() => t.command("picture.replace"), { name: "Torre.jpg", mimeType: "image/jpeg", buffer: huge });
     await t.picturesAre("Plano|Imagen|Torre*");
+    steps.push(Date.now());
     await t.press("Control+s");
     await t.answer(file);
     await t.clean();
+    steps.push(Date.now());
+    if (process.argv.includes("--times")) console.log("      drawn, in the script, saved:", steps.slice(1).map((at, index) => at - steps[index]).join(", "));
     const media = (await parts(file)).filter(([name]) => name.startsWith("ppt/media/"));
     assert.deepEqual(media.map(([name]) => path.extname(name)).sort(), [".jpeg", ".png", ".png", ".svg"]);
     const { size } = await stat(file);
@@ -242,9 +247,8 @@ export const failed = await run("pictures", {
     return next;
   },
   async "its empty places are written in, and another layout keeps the text"(t) {
-    const holes = () => t.page.evaluate(() => [...document.querySelector(".live .slide").shadowRoot.querySelectorAll(".s[data-id]")].filter((s) => s.querySelector(".hint")?.checkVisibility()).length);
-    await until(async () => (await holes()) > 0, "no empty places");
-    await t.page.dblclick(".live .slide .s[data-id]:has(.hint) >> nth=0");
+    await t.page.click(".live .hole >> nth=0");
+    await t.page.waitForSelector('.live [contenteditable]');
     await t.type("Un título propio");
     await t.press("Escape");
     await t.slideIs("Un título propio");

@@ -19,8 +19,9 @@ export function installKeys(): void {
       event.stopPropagation();
       return menu.hidePopover();
     }
-    const command = allCommands().find(({ id, shortcut, alias, quietKey }) =>
-      !quietKey && [shortcut, alias].some((keys) => keys && matchesShortcut(event, keys)) && (!inPalette || id === "view.palette"));
+    const matches = allCommands().filter(({ id, shortcut, alias, quietKey, heard }) =>
+      !quietKey && [shortcut, alias].some((keys) => keys && matchesShortcut(event, keys)) && (!inPalette || id === "view.palette") && heard?.() !== false);
+    const command = matches.find(({ heard }) => heard) ?? matches[0];
     if (command) {
       event.preventDefault();
       event.stopPropagation();

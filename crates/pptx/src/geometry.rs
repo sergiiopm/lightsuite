@@ -44,6 +44,23 @@ pub fn custom(doc: &Doc, geom: Id, w: f64, h: f64) -> Outline {
     outline(doc, geom, w, h, None)
 }
 
+/// Where connectors join a preset shape. The order is the one files number them by.
+pub fn sites(name: &str, w: f64, h: f64, adjust: Option<(&Doc, Id)>) -> Option<Vec<(f64, f64)>> {
+    let doc = Doc::parse(presets().get(name)?).ok()?;
+    let root = doc.root()?;
+    let mut g = Guides::new(w, h);
+    g.read(&doc, child(&doc, root, "avLst"));
+    if let Some((d, list)) = adjust {
+        g.read(d, Some(list));
+    }
+    g.read(&doc, child(&doc, root, "gdLst"));
+    let at = |c: Id| {
+        let pos = child(&doc, c, "pos")?;
+        Some((g.get(&doc.plain(pos, "x")?), g.get(&doc.plain(pos, "y")?)))
+    };
+    Some(doc.elements(child(&doc, root, "cxnLst")?).filter_map(at).collect())
+}
+
 struct Guides {
     values: HashMap<String, f64>,
 }

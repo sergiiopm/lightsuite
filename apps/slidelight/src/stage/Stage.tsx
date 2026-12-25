@@ -127,11 +127,11 @@ export function Stage({ deck }: { deck: Deck }) {
       live.current = null;
     };
   }, [deck]);
-  const state = useDeck(({ current, slide, picked }) => `${current}/${slide?.rev}/${picked?.id}/${picked?.nth}`, "");
+  const state = useDeck(({ current, slide, chosen, drawing }) => `${current}/${slide?.rev}/${drawing}/${chosen.map(({ id, nth }) => `${id}.${nth}`)}`, "");
   useEffect(() => live.current?.update(), [state]);
   const [w, h] = deck.size;
   return (
-    <div className="show">
+    <div className="show" onPointerDown={(event) => { if (event.target === event.currentTarget) deck.pick(null); }}>
       <div className="show-in" style={{ ["--ratio" as string]: w / h }}>
         <div className="show-live" ref={place} hidden={failed} />
         {failed && <p className="show-failed" style={{ aspectRatio: `${w} / ${h}` }}>{t("stage.failed")}</p>}

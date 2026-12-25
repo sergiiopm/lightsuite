@@ -11,9 +11,11 @@ export const ICONS = {
   dup: { h: "M6.5 6V2.5H17.5V12.5H14", s: "M2 7H13V17H2Z" },
   present: { h: "M2.5 3.5H17.5V14.5H2.5ZM10.5 14.5V18.5", s: "M8 5.5 13.5 9 8 12.5Z" },
   comp: { h: "M2.5 3.5H17.5V16.5H2.5Z", s: "M4 5H9V15H4ZM11 5H16V9H11Z" },
+  align: { h: "M2.5 2.5V17.5", s: "M4 4H16V8H4ZM4 12H10V16H4Z" },
+  order: { h: "M14 8.5H17.5V17.5H8.5V14", s: "M2 2H12V12H2Z" },
+  trash: { h: "M5.5 7V17.5H14.5V7M8.5 9V15M11.5 9V15", s: "M8 2H12V4H17V6H3V4H8Z" },
   bars: { h: "M2.5 2.5V17.5H17.5", s: "M5 10H8V16H5ZM10 5H13V16H10ZM15 12H18V16H15Z" },
   swap: { h: "M2.5 3.5H12.5V11.5H2.5Z", s: "M9 13H15V10.5L19 14 15 17.5V15H9Z" },
-  drop: { h: "M4.5 6.5H15.5V17.5H4.5ZM8.5 9V15M11.5 9V15", s: "M7 2H13V4H18V6H2V4H7Z" },
   look: { h: "M2.5 2.5H17.5V17.5H2.5Z", s: "M4 4H9V9H4ZM11 11H16V16H11Z" },
   layout: { h: "M2.5 3.5H17.5V16.5H2.5ZM2.5 7.5H17.5M9.5 7.5V16.5" },
 } satisfies Record<string, IconShape>;
