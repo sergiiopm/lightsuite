@@ -583,6 +583,34 @@ fn images_and_shapes() {
     );
 }
 
+/// What was pasted from another document names its images by their part, which is in this one.
+#[test]
+fn a_kept_piece_takes_its_images_to_another_document() {
+    let mark = |id: &str| format!("<w:p><w:r><w:pict xmlns:v=\"urn:schemas-microsoft-com:vml\"><v:shape id=\"WordPictureWatermark1\"><v:imagedata r:id=\"{id}\"/></v:shape></w:pict></w:r></w:p>");
+    let source = corpus_file("41");
+    let (_, plain) = docx::new_blank().unwrap();
+    let mut target = docx::new_blank().unwrap();
+    let png = source.0.media("word/media/none.png").unwrap();
+    assert!(png.is_none());
+    let info = target.0.add_media(PNG.to_vec()).unwrap();
+    let node = |id: &str| {
+        let xml = mark(id);
+        let xml = xml.trim_start_matches("<w:p>").trim_end_matches("</w:p>");
+        serde_json::from_value(serde_json::json!({ "type": "paragraph", "content": [{ "type": "rawInline", "attrs": { "xml": xml, "label": "image", "text": "", "media": { id: id } } }] })).unwrap()
+    };
+    let mut body = plain.body.clone();
+    body.content.insert(0, node(&info.id));
+    body.content.insert(0, node("rId99"));
+    let out = save(&target, body, plain.parts.clone());
+    let document = part(&out, "word/document.xml");
+    assert_eq!(document.matches("WordPictureWatermark1").count(), 1, "{document}");
+    let (again, read) = docx::open(out).unwrap();
+    let kept = read.body.content.iter().flat_map(|p| &p.content).find(|n| n.kind == "rawInline").unwrap();
+    let images: Vec<String> = kept.attr("media").unwrap().as_object().unwrap().values().map(|v| v.as_str().unwrap().to_string()).collect();
+    assert_eq!(images.len(), 1);
+    assert_eq!(again.media(&images[0]).unwrap().unwrap().0, PNG);
+}
+
 #[test]
 fn says_what_it_keeps_by_name() {
     let pict = |shape: &str| format!("<w:p><w:r><w:pict xmlns:v=\"urn:schemas-microsoft-com:vml\">{shape}</w:pict></w:r></w:p>");

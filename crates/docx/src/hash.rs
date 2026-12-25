@@ -27,6 +27,8 @@ fn default_value(key: &str, v: &Value) -> bool {
         Value::String(_) if key == "lock" => true,
         Value::String(s) => s.is_empty(),
         Value::Bool(_) if key == "locked" => true,
+        // Read from the piece it is with.
+        Value::Object(_) if key == "media" => true,
         // Around the row or the cell, not in it.
         Value::Array(_) if key == "controls" => true,
         Value::Bool(false) => matches!(key, "dirty" | "display" | "header" | "cantSplit"),

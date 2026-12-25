@@ -825,7 +825,8 @@ impl<'w, 's> Writer<'w, 's> {
     }
 
     /// A raw fragment usable in this part. Relationships of content that came
-    /// from another part are copied; `None` when they cannot be found.
+    /// from another part are copied, and an image can also go by the name of its part, as in
+    /// what was pasted from another document. `None` when they cannot be found.
     fn adopt(&mut self, raw: &str) -> Option<String> {
         if !has_rels(raw) {
             return well_formed(raw).then(|| raw.to_string());
@@ -842,7 +843,13 @@ impl<'w, 's> Writer<'w, 's> {
                 if value.is_empty() {
                     continue;
                 }
-                let rel = home?.get(&value)?;
+                let Some(rel) = home.and_then(|h| h.get(&value)) else {
+                    if !(self.shared.known_media)(&value) {
+                        return None;
+                    }
+                    p.set_attr(id, a.name, &self.rels.link_part("image", &value));
+                    continue;
+                };
                 let new = if rel.external {
                     self.rels.link_external(&rel.rel_type, &rel.target)
                 } else {
