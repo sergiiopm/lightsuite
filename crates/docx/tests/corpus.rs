@@ -56,10 +56,12 @@ fn editing_one_paragraph_touches_nothing_else() {
                 return Err("parts added".into());
             }
             // The two versions share everything around one paragraph.
-            let (a, b) = (
-                String::from_utf8_lossy(&before["word/document.xml"]).into_owned(),
-                String::from_utf8_lossy(&after["word/document.xml"]).into_owned(),
-            );
+            // The root may gain namespaces that were declared further in.
+            let body_of = |files: &std::collections::BTreeMap<String, Vec<u8>>| {
+                let xml = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+                xml[xml.find("<w:body").unwrap()..].to_string()
+            };
+            let (a, b) = (body_of(&before), body_of(&after));
             let head = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
             let tail = a.bytes().rev().zip(b.bytes().rev()).take_while(|(x, y)| x == y).count().min(a.len() - head);
             let from = a.as_bytes()[..head].windows(4).rposition(|w| w == b"<w:p").unwrap_or(0);

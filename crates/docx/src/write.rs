@@ -13,7 +13,9 @@ use crate::ids::Ids;
 use crate::model::{as_int, Attrs, DocumentParts, Mark, Node};
 use crate::ns::Ns;
 use crate::package::RelTable;
-use crate::props::{change_attrs, change_element, from_attr, render_cell, render_marks, render_paragraph_attrs, render_row, render_table};
+use crate::props::{
+    cell_attrs, change_attrs, change_element, from_attr, render_cell, render_marks, render_paragraph_attrs, render_row, render_table,
+};
 use crate::read::{field_code, has_rels, marker_xml, CommentEvent, Found, Origin, MERGED, SKIP};
 use crate::theme::Theme;
 use crate::xml::{escape_attr, escape_text, Doc, Patch};
@@ -406,9 +408,8 @@ impl<'w, 's> Writer<'w, 's> {
                     let owner = &rows[or].content[oi];
                     let span = cell_span(owner, "colspan");
                     let mut attrs = owner.attrs.clone();
-                    if let Some(raw) = merged_raw(owner, r - or - 1) {
-                        attrs = Attrs::new();
-                        attrs.insert("rawTcPr".into(), raw.into());
+                    if let Some(own) = merged_attrs(owner, r - or - 1, self.shared.theme) {
+                        attrs = own;
                     }
                     let width = grid[col..(col + span).min(cols)].iter().sum();
                     cells.push_str(&format!(
@@ -454,6 +455,7 @@ impl<'w, 's> Writer<'w, 's> {
     fn paragraph(&mut self, node: &Node, out: &mut String) {
         let sect = node.str("sectionId").and_then(|s| self.shared.sections.get(s)).cloned();
         let props = render_paragraph_attrs(&node.attrs, sect, self.shared.theme, self.shared.strict);
+        let start = out.len();
         out.push_str("<w:p>");
         if !props.is_empty() {
             out.push_str(&format!("<w:pPr>{props}</w:pPr>"));
@@ -464,7 +466,12 @@ impl<'w, 's> Writer<'w, 's> {
         out.push_str(&inject.0);
         emit(pieces, out);
         out.push_str(&inject.1);
-        out.push_str("</w:p>");
+        if out.len() == start + "<w:p>".len() {
+            out.truncate(start);
+            out.push_str("<w:p/>");
+        } else {
+            out.push_str("</w:p>");
+        }
     }
 
     fn inline(&mut self, nodes: &[Node], out: &mut Vec<Piece>) {
@@ -547,7 +554,8 @@ impl<'w, 's> Writer<'w, 's> {
 
     fn inline_node(&mut self, n: &Node, out: &mut Vec<Piece>) {
         let outer = self.outer(&n.marks);
-        let deleted = n.marks.iter().any(|m| m.kind == "deletion");
+        // Text that moved away keeps `w:t`; only `w:del` renames it.
+        let deleted = outer.changes.iter().any(|(_, name)| *name == "del");
         let rpr = |w: &Self, marks: &[Mark]| render_marks(marks, w.shared.theme, w.shared.strict);
         let mut run = |xml: String, rpr: String, outer: Outer| match out.last_mut() {
             Some(Piece::Run { outer: o, rpr: r, xml: x }) if *o == outer && *r == rpr => x.push_str(&xml),
@@ -684,7 +692,11 @@ impl<'w, 's> Writer<'w, 's> {
         }
         out.push(Piece::Whole { outer: outer.clone(), xml: head });
         self.inline(&n.content, out);
-        out.push(Piece::Whole { outer, xml: fld_char("end", &rpr) });
+        let end = match raw.and_then(|r| Some(&r[r.find("<w:rPr>")?..r.find("</w:rPr>")? + "</w:rPr>".len()])) {
+            Some(own) if rpr.is_empty() => own,
+            _ => &rpr,
+        };
+        out.push(Piece::Whole { outer, xml: fld_char("end", end) });
     }
 
     fn drawing(&mut self, n: &Node) -> Option<String> {
@@ -771,10 +783,11 @@ fn cell_span(cell: &Node, key: &str) -> usize {
     cell.int(key).unwrap_or(1).clamp(1, 1000) as usize
 }
 
-fn merged_raw(owner: &Node, index: usize) -> Option<String> {
+/// Attributes a cell had before the reader merged it into the one above.
+fn merged_attrs(owner: &Node, index: usize, theme: &Theme) -> Option<Attrs> {
     let doc = Doc::fragment(owner.str("rawTcPr")?).ok()?;
     let m = doc.elements(0).filter(|&c| doc.w(c) == Some(MERGED)).nth(index)?;
-    Some(doc.raw_children(m))
+    Some(cell_attrs(&doc, m, theme))
 }
 
 /// Column widths in twips, and which columns the user resized. A column is
@@ -888,7 +901,12 @@ fn emit(pieces: Vec<Piece>, out: &mut String) {
         if current == next {
             return;
         }
-        for (_, name) in current.changes.iter().rev() {
+        // A revision that goes on around the next piece stays open.
+        let shared = match current.link == next.link {
+            true => current.changes.iter().zip(&next.changes).take_while(|(a, b)| a == b).count(),
+            false => 0,
+        };
+        for (_, name) in current.changes[shared..].iter().rev() {
             out.push_str(&format!("</w:{name}>"));
         }
         if current.link != next.link {
@@ -897,7 +915,7 @@ fn emit(pieces: Vec<Piece>, out: &mut String) {
             }
             out.push_str(next.link.as_deref().unwrap_or(""));
         }
-        next.changes.iter().for_each(|(tag, _)| out.push_str(tag));
+        next.changes[shared..].iter().for_each(|(tag, _)| out.push_str(tag));
         *current = next.clone();
     };
     for (i, p) in pieces.iter().enumerate() {

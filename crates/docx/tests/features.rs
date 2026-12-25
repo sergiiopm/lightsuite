@@ -1,0 +1,599 @@
+//! Edits on small handwritten documents, one feature at a time.
+
+mod common;
+
+use common::*;
+use docx::model::*;
+use serde_json::{json, Value};
+
+type Opened = (docx::Session, OpenedDocument);
+
+fn open(body: &str, extra: &[(&str, &str, &str)]) -> Opened {
+    docx::open(package(body, extra)).unwrap()
+}
+
+fn blocks(v: Value) -> Vec<Node> {
+    serde_json::from_value(v).unwrap()
+}
+
+fn p(text: &str) -> Value {
+    json!({"type": "paragraph", "content": [{"type": "text", "text": text}]})
+}
+
+fn save(o: &Opened, body: Node, parts: DocumentParts) -> Vec<u8> {
+    let bytes = o.0.save(body, parts).unwrap();
+    docx::open(bytes.clone()).unwrap();
+    bytes
+}
+
+/// Saves the body as edited and returns `word/document.xml`.
+fn document(o: &Opened, body: Node) -> String {
+    part(&save(o, body, o.1.parts.clone()), "word/document.xml")
+}
+
+#[test]
+fn reads_every_prefix_and_the_strict_family() {
+    let strict = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+    for (prefix, uri) in [("w", W), ("z", W), ("w", strict), ("q", strict)] {
+        let x = format!(
+            "<{prefix}:document xmlns:{prefix}=\"{uri}\"><{prefix}:body><{prefix}:p><{prefix}:pPr><{prefix}:jc {prefix}:val=\"center\"/><{prefix}:odd/></{prefix}:pPr><{prefix}:r><{prefix}:rPr><{prefix}:b/></{prefix}:rPr><{prefix}:t>Hi</{prefix}:t></{prefix}:r></{prefix}:p><{prefix}:p/></{prefix}:body></{prefix}:document>"
+        );
+        let x = x.replace("<w:document", "<w:document "); // keep the marker `package` looks for
+        let o = docx::open(raw_document(&x)).unwrap();
+        let first = &o.1.body.content[0];
+        assert_eq!(first.str("align"), Some("center"), "{prefix} {uri}");
+        assert_eq!(first.content[0].marks[0].kind, "bold");
+        let mut body = o.1.body.clone();
+        body.content[0].content.push(Node::text("!", Vec::new()));
+        let again = docx::open(o.0.save(body, o.1.parts.clone()).unwrap()).unwrap().1.body;
+        assert_eq!(again.content[0].plain_text(), "Hi!\n");
+        assert_eq!(again.content[0].str("align"), Some("center"));
+        assert!(again.content[0].str("rawPPr").unwrap().contains(":odd"));
+    }
+}
+
+fn raw_document(x: &str) -> Vec<u8> {
+    let mut parts = unzip(&package("", &[]));
+    parts.insert("word/document.xml".into(), x.as_bytes().to_vec());
+    let texts: Vec<(String, String)> = parts.into_iter().map(|(n, d)| (n, String::from_utf8(d).unwrap())).collect();
+    zip(&texts.iter().map(|(n, d)| (n.as_str(), d.as_str())).collect::<Vec<_>>())
+}
+
+#[test]
+fn clashing_prefixes_are_normalized() {
+    let x = format!("<x:document xmlns:x=\"{W}\" xmlns:w=\"urn:other\"><x:body><x:p w:mark=\"1\"><x:r><x:t>a</x:t></x:r></x:p><x:p/></x:body></x:document>");
+    let bytes = raw_document(&x);
+    let o = docx::open(bytes.clone()).unwrap();
+    assert_eq!(o.0.save(o.1.body.clone(), o.1.parts.clone()).unwrap(), bytes);
+    let mut body = o.1.body.clone();
+    body.content[1].content.push(Node::text("b", Vec::new()));
+    let out = document(&o, body);
+    assert!(out.contains("ns0:mark=\"1\"") || out.contains("ns1:mark=\"1\""), "{out}");
+    assert!(out.contains("<w:t>b</w:t>"), "{out}");
+}
+
+#[test]
+fn malformed_input_is_an_error_not_a_panic() {
+    let good = package("<w:p><w:r><w:t>a</w:t></w:r></w:p>", &[]);
+    for n in (0..good.len()).step_by(7) {
+        let _ = docx::open(good[..n].to_vec());
+        let mut bad = good.clone();
+        bad[n] ^= 0x55;
+        let _ = docx::open(bad);
+    }
+    for x in ["", "<", "<w:document/>", "<!DOCTYPE x [<!ENTITY a \"b\">]><x>&a;</x>"] {
+        assert!(docx::open(raw_document(x)).is_err());
+    }
+    // Odd but well-formed structures.
+    let odd = "<w:tbl/><w:tbl><w:tr/></w:tbl><w:tbl><w:tr><w:tc/></w:tr></w:tbl><w:sdt/><w:sdt><w:sdtContent/></w:sdt><w:p><w:r><w:fldChar w:fldCharType=\"end\"/><w:fldChar/><w:instrText>X</w:instrText><w:drawing/><w:t/></w:r><w:hyperlink/><w:ins/><w:fldSimple/><w:sdt/><w:bookmarkStart/></w:p><w:p><w:pPr><w:ind w:left=\"99999999999999999999\"/><w:spacing w:line=\"x\"/><w:numPr/><w:tabs><w:tab/></w:tabs></w:pPr></w:p>";
+    let o = open(odd, &[]);
+    let mut body = o.1.body.clone();
+    body.content.push(Node::new("paragraph"));
+    document(&o, body);
+    o.0.save_rebuilt(o.1.body.clone(), o.1.parts.clone()).unwrap();
+}
+
+#[test]
+fn nesting_is_bounded() {
+    let deep = |n: usize| format!("{}<w:p/>{}<w:p/>", "<w:tbl><w:tr><w:tc>".repeat(n), "</w:tc></w:tr></w:tbl><w:p/>".repeat(n));
+    let x = deep(40);
+    let o = open(&x, &[]);
+    let json = serde_json::to_string(&o.1).unwrap();
+    serde_json::from_str::<OpenedDocument>(&json).expect("fits the default JSON depth");
+    assert!(docx::open(package(&deep(3000), &[])).is_err());
+}
+
+#[test]
+fn text_and_breaks() {
+    let o = open("<w:p><w:r><w:t> a </w:t><w:t xml:space=\"preserve\"> b</w:t><w:tab/><w:br/><w:br w:type=\"page\"/><w:cr/><w:noBreakHyphen/><w:sym w:font=\"Wingdings\" w:char=\"F0FC\"/></w:r></w:p>", &[]);
+    let kinds: Vec<&str> = o.1.body.content[0].content.iter().map(|n| n.kind.as_str()).collect();
+    assert_eq!(kinds, ["text", "tab", "hardBreak", "pageBreak", "hardBreak", "noBreakHyphen", "rawInline"]);
+    assert_eq!(o.1.body.content[0].content[0].text.as_deref(), Some("a b"));
+    let mut body = o.1.body.clone();
+    body.content[0].content[0].text = Some("x\ty\n<&>\u{1} z ".into());
+    let out = document(&o, body);
+    assert!(out.contains("<w:t>x</w:t><w:tab/><w:t>y</w:t><w:br/><w:t xml:space=\"preserve\">&lt;&amp;&gt; z </w:t><w:tab/><w:br/><w:br w:type=\"page\"/>"), "{out}");
+    assert!(out.contains("<w:sym w:font=\"Wingdings\" w:char=\"F0FC\"/>"));
+}
+
+#[test]
+fn unknown_content_survives_an_edit_next_to_it() {
+    let x = "<w:altChunk r:id=\"rId9\"/><w:p w:rsidR=\"1\"><w:pPr><w:kinsoku/></w:pPr><w:r><w:rPr><w:effect w:val=\"shimmer\"/></w:rPr><w:t>a</w:t></w:r><w:new w:x=\"1\"><w:r/></w:new></w:p><w:p w:rsidR=\"2\"><w:proofErr w:type=\"spellStart\"/><w:r w:rsidR=\"3\"><w:t>b</w:t></w:r></w:p>";
+    let o = open(x, &[]);
+    assert_eq!(o.1.body.content[0].kind, "rawBlock");
+    let mut body = through_editor(&o.1.body);
+    body.content[1].content.insert(0, Node::text("new ", Vec::new()));
+    let out = document(&o, body);
+    for kept in [
+        "<w:altChunk r:id=\"rId9\"/>",
+        "<w:kinsoku/>",
+        "<w:effect w:val=\"shimmer\"/>",
+        "<w:new w:x=\"1\"><w:r/></w:new>",
+        "<w:p w:rsidR=\"2\"><w:proofErr w:type=\"spellStart\"/><w:r w:rsidR=\"3\"><w:t>b</w:t></w:r></w:p>",
+    ] {
+        assert!(out.contains(kept), "{kept} in {out}");
+    }
+}
+
+#[test]
+fn blocks_can_move_repeat_and_disappear() {
+    let o = open("<w:p w:a=\"1\"><w:r><w:t>1</w:t></w:r></w:p><w:p w:a=\"2\"><w:r><w:t>2</w:t></w:r></w:p><w:p w:a=\"3\"><w:r><w:t>3</w:t></w:r></w:p>", &[]);
+    let mut body = o.1.body.clone();
+    body.content.remove(1);
+    let copy = body.content[0].clone();
+    body.content.push(copy);
+    let out = document(&o, body);
+    assert!(out.contains("<w:body><w:p w:a=\"1\"><w:r><w:t>1</w:t></w:r></w:p><w:p w:a=\"3\"><w:r><w:t>3</w:t></w:r></w:p><w:p><w:r><w:t>1</w:t></w:r></w:p></w:body>"), "{out}");
+}
+
+const MERGED: &str = r#"<w:tbl><w:tblPr><w:tblOverlap w:val="never"/><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="1500"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr w:rsidR="9"><w:tc><w:tcPr><w:tcW w:w="1500" w:type="dxa"/><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w="1500" w:type="dxa"/><w:vMerge/><w:tcBorders><w:bottom w:val="double" w:sz="4" w:color="auto"/></w:tcBorders></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="1500" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>c</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>d</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:gridBefore w:val="2"/><w:wBefore w:w="3000" w:type="dxa"/><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>e</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+
+#[test]
+fn merged_tables_read_as_spans() {
+    let o = open(MERGED, &[]);
+    let t = &o.1.body.content[0];
+    assert_eq!(t.attrs["grid"], json!([1500, 1500, 3000]));
+    let spans: Vec<Vec<(i64, i64)>> = t
+        .content
+        .iter()
+        .map(|r| r.content.iter().map(|c| (c.int("colspan").unwrap_or(1), c.int("rowspan").unwrap_or(1))).collect())
+        .collect();
+    assert_eq!(spans, [vec![(1, 2), (2, 1)], vec![(1, 1), (1, 1)], vec![(2, 1), (1, 1)]]);
+    assert_eq!(t.content[0].content[1].attrs["colwidth"], json!([100, 200]));
+}
+
+#[test]
+fn a_cell_edit_keeps_the_table_source() {
+    let o = open(MERGED, &[]);
+    let mut body = through_editor(&o.1.body);
+    body.content[0].content[1].content[1].content[0].content[0].text = Some("changed".into());
+    let out = document(&o, body);
+    assert!(out.contains(&MERGED.replace("<w:p><w:r><w:t>d</w:t></w:r></w:p>", "<w:p><w:r><w:t>changed</w:t></w:r></w:p>")), "{out}");
+}
+
+#[test]
+fn structural_table_edits() {
+    let o = open(MERGED, &[]);
+    // A new row at the end: the others keep their merge and fillers.
+    let mut body = o.1.body.clone();
+    let row: Node = serde_json::from_value(
+        json!({"type": "tableRow", "content": [{"type": "tableCell", "attrs": {"colspan": 3, "rowspan": 1}, "content": [p("new")]}]}),
+    )
+    .unwrap();
+    body.content[0].content.push(row);
+    let out = document(&o, body.clone());
+    assert!(out.contains(r#"<w:tcPr><w:tcW w:w="1500" w:type="dxa"/><w:vMerge/><w:tcBorders><w:bottom w:val="double" w:sz="4" w:color="auto"/></w:tcBorders></w:tcPr>"#), "{out}");
+    assert!(out.contains(r#"<w:trPr><w:gridBefore w:val="2"/><w:wBefore w:w="3000" w:type="dxa"/><w:cantSplit/></w:trPr><w:tc>"#), "{out}");
+    assert!(out.contains(r#"<w:tcW w:w="6000" w:type="dxa"/><w:gridSpan w:val="3"/>"#), "{out}");
+    let again = docx::open(o.0.save(body.clone(), o.1.parts.clone()).unwrap()).unwrap().1.body;
+    assert_eq!(diff(&json!(again.content[0].content[..3]), &json!(body.content[0].content[..3]), ""), None);
+    // Resizing a column rewrites the grid and the cells under it.
+    let mut body = o.1.body.clone();
+    body.content[0].content[0].content[1].set("colwidth", json!([100, 240]));
+    body.content[0].content[1].content[1].set("colwidth", json!([240]));
+    let out = document(&o, body);
+    assert!(out.contains(r#"<w:gridCol w:w="1500"/><w:gridCol w:w="1500"/><w:gridCol w:w="3600"/>"#), "{out}");
+    assert!(
+        out.contains(r#"<w:tcW w:w="5100" w:type="dxa"/><w:gridSpan w:val="2"/>"#) && out.contains(r#"<w:tcW w:w="3600" w:type="dxa"/>"#),
+        "{out}"
+    );
+}
+
+#[test]
+fn tables_from_scratch() {
+    let o = docx::new_blank().unwrap();
+    let cell = |t: &str, a: Value| json!({"type": "tableCell", "attrs": a, "content": [p(t)]});
+    let mut body = o.1.body.clone();
+    body.content = blocks(
+        json!([{"type": "table", "attrs": {"styleId": "TableGrid", "look": ["firstRow", "band1Horz"], "width": {"value": 5000, "type": "pct"}}, "content": [
+        {"type": "tableRow", "attrs": {"header": true}, "content": [cell("a", json!({"rowspan": 2, "colwidth": [200]})), cell("b", json!({"colwidth": [100], "shading": "FF0000"}))]},
+        {"type": "tableRow", "content": [cell("c", json!({"vAlign": "center", "margins": {"left": 50}}))]},
+    ]}, p("end")]),
+    );
+    let out = document(&o, body);
+    assert!(
+        out.contains(r#"<w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="1500"/></w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr>"#),
+        "{out}"
+    );
+    assert!(out.contains(r#"<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:vMerge/></w:tcPr><w:p/></w:tc>"#), "{out}");
+    assert!(out.contains(r#"<w:tcMar><w:left w:w="50" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/>"#), "{out}");
+}
+
+#[test]
+fn links_fields_and_bookmarks() {
+    let x = "<w:p><w:hyperlink w:anchor=\"m\" w:tgtFrame=\"_top\"><w:r><w:t>in</w:t></w:r></w:hyperlink><w:bookmarkStart w:id=\"0\" w:name=\"m\"/><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> IF </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:instrText> = 1</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>yes</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:bookmarkEnd w:id=\"0\"/><w:fldSimple w:instr=\" PAGE \" w:dirty=\"true\"><w:r><w:t>3</w:t></w:r></w:fldSimple></w:p>";
+    let o = open(x, &[]);
+    let kids = &o.1.body.content[0].content;
+    assert_eq!(kids.iter().map(|n| n.kind.as_str()).collect::<Vec<_>>(), ["text", "bookmarkStart", "field", "bookmarkEnd", "field"]);
+    assert_eq!(kids[2].str("instr"), Some(" IF {PAGE} = 1"));
+    assert_eq!((kids[4].str("kind"), kids[4].flag("dirty")), (Some("page"), true));
+    let mut body = o.1.body.clone();
+    body.content[0].content.push(serde_json::from_value(json!({"type": "field", "attrs": {"instr": " REF m ", "kind": "ref", "dirty": true}, "content": [{"type": "text", "text": "x", "marks": [{"type": "link", "attrs": {"href": "https://e.com/?a&b"}}]}]})).unwrap());
+    let bytes = save(&o, body.clone(), o.1.parts.clone());
+    let out = part(&bytes, "word/document.xml");
+    assert!(out.contains(&x[..x.len() - 6]), "{out}");
+    assert!(part(&bytes, "word/_rels/document.xml.rels").contains("Target=\"https://e.com/?a&amp;b\" TargetMode=\"External\""));
+    let again = docx::open(bytes).unwrap().1.body;
+    assert_eq!(again.content[0].content.last().unwrap().content, body.content[0].content.last().unwrap().content);
+    assert!(again.content[0].content.last().unwrap().flag("dirty"));
+}
+
+#[test]
+fn half_deleted_fields_are_not_written() {
+    let x = "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>TOC</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p><w:p/>";
+    let o = open(x, &[]);
+    let mut body = o.1.body.clone();
+    assert_eq!(body.content[0].content[0].str("label"), Some("fieldStart"));
+    body.content.remove(1);
+    let out = document(&o, body);
+    assert!(!out.contains("fldChar") && out.contains("one"), "{out}");
+}
+
+#[test]
+fn generated_contents_get_their_field() {
+    let o = docx::new_blank().unwrap();
+    let mut body = o.1.body.clone();
+    let line = |t: &str, s: &str| json!({"type": "paragraph", "attrs": {"styleId": s}, "content": [{"type": "text", "text": t}]});
+    body.content = blocks(
+        json!([{"type": "sdtBlock", "attrs": {"kind": "toc", "instr": "TOC \\o \"1-3\" \\h"}, "content": [line("Contents", "TOCHeading"), line("A", "TOC1"), line("B", "TOC1")]}, p("x")]),
+    );
+    let bytes = save(&o, body, o.1.parts.clone());
+    let again = docx::open(bytes).unwrap();
+    let toc = &again.1.body.content[0];
+    assert_eq!((toc.str("kind"), toc.str("instr")), (Some("toc"), Some("TOC \\o \"1-3\" \\h")));
+    assert_eq!(toc.content[1].content[0].str("label"), Some("fieldStart"));
+    // Regenerated without markers: they come back.
+    let mut body = again.1.body.clone();
+    body.content[0].content = blocks(json!([line("C", "TOC1")]));
+    let out = document(&again, body);
+    assert_eq!(out.matches("fldChar ").count(), 3, "{out}");
+}
+
+#[test]
+fn tracked_changes() {
+    let x = "<w:p><w:pPr><w:rPr><w:ins w:id=\"1\" w:author=\"A\" w:date=\"2024-01-01T00:00:00Z\"/></w:rPr></w:pPr><w:ins w:id=\"2\" w:author=\"A\"><w:r><w:t>in</w:t></w:r><w:del w:id=\"3\" w:author=\"B\"><w:r><w:delText>gone</w:delText></w:r></w:del></w:ins><w:moveFrom w:id=\"4\" w:author=\"C\"><w:r><w:t>m</w:t></w:r></w:moveFrom><w:r><w:rPr><w:b/><w:rPrChange w:id=\"5\" w:author=\"D\"><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr><w:t>f</w:t></w:r></w:p>";
+    let o = open(x, &[]);
+    let para = &o.1.body.content[0];
+    assert_eq!(para.attrs["change"]["insertion"]["author"], "A");
+    let marks = |i: usize| para.content[i].marks.iter().map(|m| m.kind.as_str()).collect::<Vec<_>>();
+    assert_eq!(
+        (marks(0), marks(1), marks(2), marks(3)),
+        (vec!["insertion"], vec!["insertion", "deletion"], vec!["deletion"], vec!["bold", "formatChange"])
+    );
+    assert_eq!(para.content[3].marks[1].attrs["before"], json!({"italic": true}));
+    let mut body = o.1.body.clone();
+    body.content[0].content.push(
+        serde_json::from_value(json!({"type": "text", "text": "z", "marks": [
+        {"type": "deletion", "attrs": {"id": "uuid-1", "author": "Me", "date": null, "raw": null}},
+        {"type": "bold", "attrs": {"on": true}},
+        {"type": "formatChange", "attrs": {"id": null, "author": "Me", "date": "2025-01-01T00:00:00Z", "before": {"size": 20}}}]}))
+        .unwrap(),
+    );
+    let out = document(&o, body.clone());
+    for want in ["<w:ins w:id=\"2\" w:author=\"A\"><w:r><w:t>in</w:t></w:r><w:del w:id=\"3\" w:author=\"B\"><w:r><w:delText>gone</w:delText></w:r></w:del></w:ins><w:moveFrom w:id=\"4\" w:author=\"C\">", "<w:del w:id=\"1000001\" w:author=\"Me\"><w:r><w:rPr><w:b/><w:bCs/><w:rPrChange", "<w:rPrChange w:id=\"1000002\" w:author=\"Me\" w:date=\"2025-01-01T00:00:00Z\"><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr></w:rPrChange>"] {
+        assert!(out.contains(want), "{want}\n in {out}");
+    }
+    // Accepting everything leaves no trace.
+    let first = &mut body.content[0];
+    first.attrs.remove("change");
+    first.content.truncate(1);
+    first.content[0].marks.clear();
+    let out = document(&o, body);
+    assert!(out.contains("<w:body><w:p><w:r><w:t>in</w:t></w:r></w:p></w:body>"), "{out}");
+}
+
+const NOTES: &str = "<w:footnotes xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p/></w:footnote><w:footnote w:id=\"1\"><w:p w:k=\"1\"><w:r><w:footnoteRef/></w:r><w:r><w:t>one</w:t></w:r></w:p></w:footnote><w:footnote w:id=\"2\"><w:p w:k=\"2\"><w:r><w:t>two</w:t></w:r></w:p></w:footnote></w:footnotes>";
+
+#[test]
+fn footnotes_change_one_by_one() {
+    let o = open(
+        "<w:p><w:r><w:footnoteReference w:id=\"1\"/><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"2\"/><w:t>*</w:t></w:r></w:p>",
+        &[("footnotes", "footnotes.xml", NOTES)],
+    );
+    assert_eq!(o.1.parts.footnotes.keys().collect::<Vec<_>>(), ["1", "2"]);
+    assert_eq!(o.1.body.content[0].content[1].str("customMark"), Some("*"));
+    let mut parts = o.1.parts.clone();
+    let mut body = o.1.body.clone();
+    parts.footnotes.get_mut("2").unwrap().content[0].content[0].text = Some("TWO".into());
+    parts.footnotes.insert("fn-x".into(), serde_json::from_value(json!({"type": "doc", "content": [p("three")]})).unwrap());
+    body.content[0].content.push(Node::new("footnoteRef").with("noteId", "fn-x"));
+    let bytes = save(&o, body, parts.clone());
+    let notes = part(&bytes, "word/footnotes.xml");
+    assert!(
+        notes.contains("<w:footnote w:id=\"1\"><w:p w:k=\"1\"><w:r><w:footnoteRef/></w:r><w:r><w:t>one</w:t></w:r></w:p></w:footnote>"),
+        "{notes}"
+    );
+    assert!(notes.contains("TWO") && notes.contains("<w:footnote w:id=\"3\"><w:p><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t><w:t>three</w:t>"), "{notes}");
+    assert!(part(&bytes, "word/document.xml").contains("<w:footnoteReference w:id=\"3\"/>"));
+    parts.footnotes.remove("1");
+    assert!(!part(&save(&o, o.1.body.clone(), parts), "word/footnotes.xml").contains("one"));
+}
+
+#[test]
+fn notes_and_comments_created_from_nothing() {
+    let o = docx::new_blank().unwrap();
+    let mut parts = o.1.parts.clone();
+    let mut body = o.1.body.clone();
+    let note: Node = serde_json::from_value(json!({"type": "doc", "content": [p("note")]})).unwrap();
+    parts.footnotes.insert("a".into(), note.clone());
+    parts.endnotes.insert("b".into(), note.clone());
+    for (id, parent) in [("c1", None), ("c2", Some("c1")), ("c3", Some("c2"))] {
+        parts.comments.insert(
+            id.into(),
+            Comment {
+                id: id.into(),
+                author: "Ana".into(),
+                parent_id: parent.map(str::to_string),
+                resolved: id == "c1",
+                doc: note.clone(),
+                ..Comment::default()
+            },
+        );
+    }
+    body.content = blocks(json!([{"type": "paragraph", "content": [
+        {"type": "text", "text": "hello", "marks": [{"type": "comment", "attrs": {"id": "c1"}}]},
+        {"type": "footnoteRef", "attrs": {"noteId": "a"}}, {"type": "endnoteRef", "attrs": {"noteId": "b"}}]}]));
+    let bytes = save(&o, body, parts);
+    let again = docx::open(bytes.clone()).unwrap().1;
+    assert_eq!((again.parts.footnotes.len(), again.parts.endnotes.len(), again.parts.comments.len()), (1, 1, 3));
+    let c: Vec<_> = again.parts.comments.values().map(|c| (c.id.as_str(), c.parent_id.as_deref(), c.resolved)).collect();
+    assert_eq!(c, [("1", None, true), ("2", Some("1"), false), ("3", Some("1"), false)]);
+    assert!(part(&bytes, "word/settings.xml").contains("<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>"));
+    let types = part(&bytes, "[Content_Types].xml");
+    for n in ["footnotes", "endnotes", "comments", "commentsExtended"] {
+        assert!(types.contains(&format!("/word/{n}.xml")), "{n}");
+    }
+    let doc = part(&bytes, "word/document.xml");
+    assert_eq!(
+        (doc.matches("commentRangeStart").count(), doc.matches("commentRangeEnd").count(), doc.matches("commentReference ").count()),
+        (3, 3, 3)
+    );
+}
+
+#[test]
+fn comment_edits() {
+    let comments = "<w:comments xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:comment w:id=\"0\" w:author=\"A\" w:date=\"2024-01-01T00:00:00Z\"><w:p><w:r><w:t>x</w:t></w:r></w:p></w:comment><w:comment w:id=\"1\" w:author=\"B\"><w:p><w:r><w:t>y</w:t></w:r></w:p></w:comment></w:comments>";
+    let x = "<w:p w:k=\"0\"><w:commentRangeStart w:id=\"0\"/><w:r><w:t>a</w:t></w:r></w:p><w:p w:k=\"1\"><w:r><w:t>b</w:t></w:r><w:commentRangeEnd w:id=\"0\"/><w:r><w:commentReference w:id=\"0\"/></w:r></w:p><w:p w:k=\"2\"><w:r><w:t>c</w:t></w:r><w:r><w:commentReference w:id=\"1\"/></w:r></w:p>";
+    let o = open(x, &[("comments", "comments.xml", comments)]);
+    assert_eq!(o.1.body.content[1].content[0].marks[0].attrs["id"], "0");
+    // Deleting the start of the range moves it, although the rest is the same.
+    let mut body = o.1.body.clone();
+    body.content[0].content.clear();
+    let out = document(&o, body);
+    assert!(out.contains("<w:p/><w:p><w:commentRangeStart w:id=\"0\"/><w:r><w:t>b</w:t></w:r><w:commentRangeEnd w:id=\"0\"/><w:r><w:commentReference w:id=\"0\"/></w:r></w:p><w:p w:k=\"2\">"), "{out}");
+    // Resolving only touches the comment parts.
+    let mut parts = o.1.parts.clone();
+    parts.comments.get_mut("0").unwrap().resolved = true;
+    let bytes = save(&o, o.1.body.clone(), parts);
+    assert!(part(&bytes, "word/document.xml").contains(x));
+    assert!(docx::open(bytes).unwrap().1.parts.comments["0"].resolved);
+    // Removing the comment removes its range even if the marks stayed.
+    let mut parts = o.1.parts.clone();
+    parts.comments.remove("0");
+    let out = part(&save(&o, o.1.body.clone(), parts), "word/document.xml");
+    assert!(!out.contains("commentRange"), "{out}");
+}
+
+#[test]
+fn sections_headers_and_settings() {
+    let sect = |a: &str| {
+        format!("<w:sectPr w:rsidR=\"7\">{a}<w:pgSz w:w=\"11906\" w:h=\"16838\" w:code=\"9\"/><w:pgMar w:top=\"1417\" w:right=\"1701\" w:bottom=\"1417\" w:left=\"1701\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/><w:cols w:space=\"708\"/><w:docGrid w:linePitch=\"360\"/></w:sectPr>")
+    };
+    let header = format!("<w:hdr xmlns:w=\"{W}\"><w:p><w:r><w:t>H</w:t></w:r></w:p></w:hdr>");
+    let x = format!("<w:p><w:pPr>{}</w:pPr></w:p><w:p/>{}", sect(""), sect("<w:headerReference w:type=\"default\" r:id=\"rId1\"/>"));
+    let o = open(
+        &x,
+        &[
+            ("header", "header1.xml", &header),
+            ("settings", "settings.xml", &format!("<w:settings xmlns:w=\"{W}\"><w:zoom w:percent=\"90\"/><w:rsids/></w:settings>")),
+        ],
+    );
+    assert_eq!((o.1.parts.sections.len(), o.1.parts.final_section_id.as_str()), (2, "s2"));
+    let mut parts = o.1.parts.clone();
+    let s1 = parts.sections.get_mut("s1").unwrap();
+    s1.page = Page { width: 16838, height: 11906, orientation: "landscape".into() };
+    s1.footers.insert("default".into(), "new-footer".into());
+    parts.stories.insert(
+        "new-footer".into(),
+        Story { kind: StoryKind::Footer, doc: serde_json::from_value(json!({"type": "doc", "content": [p("F")]})).unwrap() },
+    );
+    parts.settings.even_and_odd_headers = true;
+    parts.settings.track_changes = true;
+    let bytes = save(&o, o.1.body.clone(), parts);
+    let out = part(&bytes, "word/document.xml");
+    assert!(out.contains("<w:sectPr w:rsidR=\"7\"><w:footerReference w:type=\"default\" r:id=\"rId3\"/><w:pgSz w:w=\"16838\" w:h=\"11906\" w:orient=\"landscape\"/><w:pgMar"), "{out}");
+    assert!(out.contains(&sect("<w:headerReference w:type=\"default\" r:id=\"rId1\"/>")), "{out}");
+    assert!(part(&bytes, "word/footer1.xml").contains("<w:t>F</w:t>"));
+    assert_eq!(part(&bytes, "word/header1.xml"), header);
+    assert!(
+        part(&bytes, "word/settings.xml").contains("<w:zoom w:percent=\"90\"/><w:trackRevisions/><w:evenAndOddHeaders/><w:rsids/>"),
+        "{}",
+        part(&bytes, "word/settings.xml")
+    );
+}
+
+#[test]
+fn styles_and_numbering() {
+    let styles = format!("<w:styles xmlns:w=\"{W}\"><w:docDefaults/><w:latentStyles/><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"H2\"><w:name w:val=\"heading 2\"/><w:uiPriority w:val=\"9\"/><w:pPr><w:numPr><w:numId w:val=\"5\"/></w:numPr><w:kinsoku/></w:pPr><w:rPr><w:kern w:val=\"2\"/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Old\"><w:name w:val=\"Old\"/></w:style></w:styles>");
+    let lvl = |i: usize, x: &str| {
+        format!("<w:lvl w:ilvl=\"{i}\" w:tplc=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/>{x}<w:lvlText w:val=\"%1.\"/><w:lvlJc w:val=\"left\"/></w:lvl>")
+    };
+    let numbering = format!("<w:numbering xmlns:w=\"{W}\"><w:abstractNum w:abstractNumId=\"3\">{}{}</w:abstractNum><w:num w:numId=\"5\"><w:abstractNumId w:val=\"3\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"4\"/></w:lvlOverride></w:num><w:num w:numId=\"6\"><w:abstractNumId w:val=\"3\"/></w:num><w:numIdMacAtCleanup w:val=\"1\"/></w:numbering>", lvl(0, ""), lvl(1, "<w:pStyle w:val=\"H2\"/>"));
+    let o = open("<w:p/>", &[("styles", "styles.xml", &styles), ("numbering", "numbering.xml", &numbering)]);
+    let s = &o.1.parts.styles.styles["H2"];
+    assert_eq!(s.paragraph.as_ref().unwrap().numbering, Some(Some(NumRef { num_id: "5".into(), level: 1 })));
+    assert_eq!(o.1.parts.numbering.lists["5"].levels[0].start_override, Some(4));
+    let mut parts = o.1.parts.clone();
+    parts.styles.styles.get_mut("H2").unwrap().run = Some(RunProps { bold: Some(true), ..RunProps::default() });
+    parts.styles.styles.remove("Old");
+    parts.styles.styles.insert(
+        "Mine".into(),
+        Style {
+            id: "Mine".into(),
+            name: "Mine".into(),
+            kind: "paragraph".into(),
+            quick: Some(true),
+            based_on: Some("Normal".into()),
+            ..Style::default()
+        },
+    );
+    parts.numbering.lists.get_mut("6").unwrap().levels[0].format = "upperRoman".into();
+    let mut fresh = parts.numbering.lists["5"].clone();
+    fresh.levels[0].start_override = Some(1);
+    parts.numbering.lists.insert("restarted".into(), fresh.clone());
+    fresh.abstract_id = "brand-new".into();
+    fresh.levels[1].text = "•".into();
+    parts.numbering.lists.insert("other".into(), fresh);
+    let mut body = o.1.body.clone();
+    body.content[0].set("numbering", json!({"numId": "restarted", "level": 0}));
+    let bytes = save(&o, body, parts.clone());
+    let out = part(&bytes, "word/styles.xml");
+    assert!(out.contains("<w:name w:val=\"heading 2\"/><w:uiPriority w:val=\"9\"/><w:pPr><w:numPr><w:numId w:val=\"5\"/></w:numPr><w:kinsoku/></w:pPr><w:rPr><w:b/><w:bCs/><w:kern w:val=\"2\"/></w:rPr></w:style>"), "{out}");
+    assert!(
+        !out.contains("Old")
+            && out.contains("w:styleId=\"Mine\"><w:name w:val=\"Mine\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/></w:style></w:styles>"),
+        "{out}"
+    );
+    let out = part(&bytes, "word/numbering.xml");
+    assert!(out.find("w:abstractNumId=\"4\"").unwrap() < out.find("<w:num ").unwrap(), "{out}");
+    assert!(out.contains("<w:num w:numId=\"7\"><w:abstractNumId w:val=\"3\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>"), "{out}");
+    assert!(out.contains("<w:num w:numId=\"6\"><w:abstractNumId w:val=\"3\"/><w:lvlOverride w:ilvl=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"upperRoman\"/>"), "{out}");
+    assert!(part(&bytes, "word/document.xml").contains("<w:numId w:val=\"7\"/>"));
+}
+
+const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 2, 0, 0, 0, 3, 8, 6, 0, 0, 0];
+
+#[test]
+fn images_and_shapes() {
+    let mut o = docx::new_blank().unwrap();
+    let info = o.0.add_media(PNG.to_vec()).unwrap();
+    assert_eq!((info.id.as_str(), info.width, info.height), ("word/media/image1.png", Some(2), Some(3)));
+    o.0.add_media([PNG, b"unused"].concat()).unwrap();
+    let mut body = o.1.body.clone();
+    let anchor = json!({"wrap": "square", "hRel": "margin", "hAlign": "center", "vRel": "paragraph", "vOffset": 5000, "behind": false, "dist": {"t": 1, "r": 2, "b": 3, "l": 4}});
+    body.content = blocks(json!([{"type": "paragraph", "content": [
+        {"type": "image", "attrs": {"mediaId": info.id, "width": 914400, "height": 457200, "alt": "a \"b\"", "rotation": 90, "crop": {"l": 1000, "t": 0, "r": 0, "b": 0}}},
+        {"type": "image", "attrs": {"mediaId": info.id, "width": 100, "height": 100, "anchor": anchor}},
+        {"type": "shape", "attrs": {"geometry": "ellipse", "width": 900, "height": 800, "fill": "00FF00", "stroke": {"color": "FF0000", "width": 12700}, "anchor": anchor, "textDoc": {"type": "doc", "content": [p("inside")]}}}]}]));
+    let bytes = save(&o, body, o.1.parts.clone());
+    let files = unzip(&bytes);
+    assert!(files.contains_key("word/media/image1.png") && !files.contains_key("word/media/image2.png"));
+    let again = docx::open(bytes).unwrap();
+    let kids = again.1.body.content[0].content.clone();
+    assert_eq!((kids[0].str("alt"), kids[0].int("rotation"), kids[0].attrs["crop"]["l"].as_i64()), (Some("a \"b\""), Some(90), Some(1000)));
+    assert_eq!(kids[1].attrs["anchor"], anchor);
+    assert_eq!(
+        (kids[2].str("fill"), kids[2].str("geometry"), &kids[2].attrs["stroke"]),
+        (Some("00FF00"), Some("ellipse"), &json!({"color": "FF0000", "width": 12700}))
+    );
+    assert_eq!(kids[2].attrs["textDoc"]["content"][0]["content"][0]["text"], "inside");
+    // Patching: resize, float, retype.
+    let mut body = again.1.body.clone();
+    let kids = &mut body.content[0].content;
+    kids[0].set("width", 1000);
+    kids[0].set("anchor", anchor.clone());
+    kids[1].attrs.remove("anchor");
+    kids[2].set("fill", "0000FF");
+    kids[2].attrs["textDoc"]["content"][0]["content"][0]["text"] = json!("changed");
+    let third = docx::open(save(&again, body, again.1.parts.clone())).unwrap().1.body.content[0].content.clone();
+    assert_eq!(
+        (third[0].int("width"), &third[0].attrs["anchor"], third[0].int("rotation"), third[0].str("alt")),
+        (Some(1000), &anchor, Some(90), Some("a \"b\""))
+    );
+    assert!(third[1].attr("anchor").is_none());
+    assert_eq!(
+        (third[2].str("fill"), third[2].attrs["textDoc"]["content"][0]["content"][0]["text"].as_str()),
+        (Some("0000FF"), Some("changed"))
+    );
+}
+
+#[test]
+fn raw_content_moved_to_a_header_takes_its_relationships() {
+    let header = format!("<w:hdr xmlns:w=\"{W}\"><w:p/></w:hdr>");
+    let x = "<w:p><w:r><w:object><o:OLEObject xmlns:o=\"urn:schemas-microsoft-com:office:office\" r:id=\"rId2\"/></w:object></w:r></w:p>";
+    let o = open(x, &[("header", "header1.xml", &header), ("oleObject", "embeddings/a.bin", "data")]);
+    let mut parts = o.1.parts.clone();
+    let moved = o.1.body.content[0].clone();
+    parts.stories.get_mut("rId1").unwrap().doc.content = vec![moved.clone()];
+    let bytes = save(&o, o.1.body.clone(), parts);
+    assert!(part(&bytes, "word/_rels/header1.xml.rels").contains("Target=\"embeddings/a.bin\""));
+    // Content from another document has no relationship to take.
+    let other = docx::new_blank().unwrap();
+    let mut body = other.1.body.clone();
+    body.content.push(moved);
+    assert!(!document(&other, body).contains("OLEObject"));
+}
+
+#[test]
+fn inline_controls_keep_their_wrapper() {
+    let x = "<w:p><w:sdt><w:sdtPr><w:tag w:val=\"t\"/></w:sdtPr><w:sdtContent><w:r><w:t>v</w:t></w:r></w:sdtContent></w:sdt><w:smartTag w:uri=\"u\" w:element=\"e\"><w:r><w:t>s</w:t></w:r></w:smartTag></w:p>";
+    let o = open(x, &[]);
+    let mut body = o.1.body.clone();
+    let i = body.content[0].content.iter().position(|n| n.text.as_deref() == Some("v")).unwrap();
+    body.content[0].content[i].text = Some("w".into());
+    assert!(document(&o, body.clone()).contains(&x.replace("<w:t>v<", "<w:t>w<")));
+    // Half of the wrapper deleted: the content stays, unwrapped.
+    body.content[0].content.remove(0);
+    let out = document(&o, body);
+    assert!(!out.contains("<w:sdt>") && out.contains("<w:t>w</w:t>"), "{out}");
+}
+
+#[test]
+fn markers_between_blocks_follow_the_next_paragraph() {
+    let x = "<w:bookmarkStart w:id=\"1\" w:name=\"t\"/><w:tbl><w:tr><w:tc><w:p w:k=\"1\"/></w:tc></w:tr></w:tbl><w:bookmarkEnd w:id=\"1\"/><w:p w:k=\"2\"/><w:p w:k=\"3\"/>";
+    let o = open(x, &[]);
+    assert_eq!(o.1.body.content[0].content[0].content[0].content[0].content[0].kind, "bookmarkStart");
+    let mut body = o.1.body.clone();
+    body.content[2].content.push(Node::text("e", Vec::new()));
+    let out = document(&o, body.clone());
+    assert!(out.contains(&x.replace("<w:p w:k=\"3\"/>", "")), "{out}");
+    body.content[0].content[0].content[0].content[0].content.push(Node::text("cell", Vec::new()));
+    let out = document(&o, body);
+    assert_eq!((out.matches("bookmarkStart").count(), out.matches("bookmarkEnd").count()), (1, 1), "{out}");
+}
+
+#[test]
+fn blank_document() {
+    let o = docx::new_blank().unwrap();
+    let s = &o.1.parts.styles;
+    for name in [
+        "Normal",
+        "Title",
+        "Subtitle",
+        "heading 1",
+        "heading 6",
+        "Quote",
+        "caption",
+        "List Paragraph",
+        "Hyperlink",
+        "toc 1",
+        "toc 3",
+        "footnote text",
+        "footnote reference",
+        "Table Grid",
+    ] {
+        assert!(s.styles.values().any(|s| s.name == name), "{name}");
+    }
+    assert_eq!((o.1.parts.sections["s1"].page.width, o.1.parts.settings.compatibility_mode), (11906, 15));
+    assert_eq!(s.defaults.run.font.as_deref(), Some("Calibri"));
+}

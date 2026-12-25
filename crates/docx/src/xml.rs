@@ -276,11 +276,6 @@ impl<'a> Doc<'a> {
         out
     }
 
-    /// Raw source of every child element, concatenated.
-    pub fn raw_children(&self, id: Id) -> String {
-        self.elements(id).map(|c| self.raw(c)).collect()
-    }
-
     /// The root's own declarations as `(prefix, uri)`.
     pub fn root_decls(&self) -> Vec<(&'a str, &str)> {
         let Some(root) = self.root() else { return Vec::new() };

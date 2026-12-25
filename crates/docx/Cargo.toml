@@ -19,8 +19,4 @@ path = "src/bin/docx2json.rs"
 name = "json2docx"
 path = "src/bin/json2docx.rs"
 
-[profile.release]
-codegen-units = 1
-lto = true
-
 [workspace]
