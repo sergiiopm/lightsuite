@@ -41,7 +41,7 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:miter}
 .tab{position:relative;display:flex;align-items:center;gap:5px;padding:0 6px 0 12px;color:var(--ink-2);min-width:92px;max-width:280px;cursor:pointer;border-radius:5px;outline-offset:-3px;touch-action:none}
 .tab>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tab[aria-selected=true]{color:var(--ink);font-weight:650}
-.tab[aria-selected=true]::after{content:"";position:absolute;left:12px;right:12px;bottom:5px;height:2px;background:var(--ink)}
+.tab[aria-selected=true]::after{content:"";position:absolute;left:12px;right:31px;bottom:5px;height:2px;background:var(--ink)}
 .tab .end{position:relative;width:20px;height:20px;flex:none}
 .tab .dot{position:absolute;left:7px;top:8px;width:5px;height:5px;background:currentColor}
 .tab .shut{position:absolute;inset:0;opacity:0;border-radius:4px}
@@ -61,14 +61,15 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:miter}
 .b:disabled{opacity:.38;cursor:default}
 .go{height:32px;padding:0 13px;font-weight:600;box-shadow:inset 0 0 0 1px var(--hair);flex:none}
 .go.main{background:var(--ink);color:var(--pop);box-shadow:none}
-.go.main:active{background:color-mix(in srgb,var(--ink) 78%,var(--pop))}
+.go:disabled{opacity:.42;cursor:default}
+.go.main:active:not(:disabled){background:color-mix(in srgb,var(--ink) 78%,var(--pop))}
 .gap{width:14px;flex:none}.push{flex:1;min-width:0}
 .ctx{display:none;align-items:center;gap:2px;min-width:0;flex:1}.ctx.on{display:flex}
 .pointer .ctx.on{transition:opacity 130ms var(--ease-out);@starting-style{opacity:0}}
 .where{color:var(--ink-2);padding:0 8px 0 4px;flex:none}
 .say{color:var(--ink-2);min-width:0;overflow:hidden;text-overflow:ellipsis}
 .say b{color:var(--ink);font-weight:650}
-.fld{height:32px;border:0;border-radius:5px;background:var(--pop);padding:0 9px;box-shadow:inset 0 0 0 1px var(--hair);font-variant-numeric:tabular-nums;min-width:0;flex:none}
+.fld{height:32px;border:0;border-radius:5px;background:var(--pop);padding:0 9px;box-shadow:inset 0 0 0 1px var(--hair);min-width:0;flex:none}
 .fld::placeholder{color:var(--ink-3);opacity:1}
 .fld:focus-visible{outline-offset:0}
 .fld[aria-invalid=true]{text-decoration:underline wavy;text-underline-offset:3px}
@@ -105,7 +106,7 @@ svg.i .k{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:miter}
 .ob i::before{content:"";position:absolute;inset:calc(-9px/var(--k))}
 .ob.on{box-shadow:0 0 0 calc(1.5px/var(--k)) #17181a,0 0 0 calc(2.5px/var(--k)) #fff}
 .ob.on i{display:block}
-.ob:focus-visible{outline:calc(2px/var(--k)) solid #17181a;outline-offset:calc(5px/var(--k))}
+body:not(.pointer) .ob:focus{outline:calc(2px/var(--k)) solid #17181a;outline-offset:calc(5px/var(--k))}
 
 /* popovers */
 .pop{position:fixed;margin:0;border:0;padding:5px;background:var(--pop);color:var(--ink);--hover:color-mix(in srgb,var(--ink) 9%,var(--pop));box-shadow:var(--pop-shadow);border-radius:9px;min-width:200px;max-width:calc(100vw - 16px);max-height:calc(100vh - 110px);inset:auto;overflow:auto;scrollbar-width:thin;
@@ -133,7 +134,7 @@ dialog.pal::backdrop{background:rgb(10 11 13/.22)}
 .res button{display:flex;width:100%;height:36px;padding:0 12px;align-items:center;gap:12px;text-align:left}
 .res button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .res button[aria-selected=true]{background:var(--hover);box-shadow:inset 3px 0 0 var(--ink);border-radius:3px 6px 6px 3px}
-.res kbd{margin-left:auto}.res em{font-style:normal;color:var(--ink-2);min-width:18px;text-align:right;font-variant-numeric:tabular-nums}
+.res kbd{margin-left:auto}.res [aria-selected=true] kbd{color:var(--ink-2)}.res em{font-style:normal;color:var(--ink-2);min-width:18px;text-align:right;font-variant-numeric:tabular-nums}
 
 /* what has just happened, and how to go back */
 .notice{position:absolute;left:50%;bottom:18px;translate:-50% 0;z-index:9;display:flex;align-items:center;gap:4px;max-width:min(720px,calc(100% - 32px));padding:6px 6px 6px 16px;border-radius:9px;background:var(--pop);--hover:color-mix(in srgb,var(--ink) 9%,var(--pop));box-shadow:var(--pop-shadow);opacity:1}
@@ -151,7 +152,7 @@ dialog.pal::backdrop{background:rgb(10 11 13/.22)}
 @media(hover:hover) and (pointer:fine){
   .b:hover:not([aria-pressed=true],[aria-expanded=true],:disabled),.mark:hover,.newtab:hover,.win button:hover,.foot button:hover,.it:hover,.go:not(.main):hover,.tab .shut:hover{background-color:var(--hover)}
   .cmt button:hover{background:var(--press);color:var(--ink)}
-  .go.main:hover{background:color-mix(in srgb,var(--ink) 88%,var(--pop))}
+  .go.main:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 88%,var(--pop))}
   .tab:hover{color:var(--ink)}.tab:hover .shut{opacity:1}.tab:hover .dot{opacity:0}.win .x:hover{background:#c42b1c;color:#fff}
 }
 @media(prefers-reduced-motion:reduce){*{transition-property:opacity!important}}

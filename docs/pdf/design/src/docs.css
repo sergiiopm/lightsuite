@@ -1,5 +1,5 @@
 /* The paper. None of this follows the theme of the interface, because it is somebody's document. */
-.paper{color-scheme:light;color:#1b1d1f;background:#fff;font:400 14.5px/21px "Source Serif 4",Georgia,serif;font-feature-settings:"kern","liga","lnum";letter-spacing:normal;text-align:left;white-space:normal;font-synthesis:none;-webkit-font-smoothing:auto}
+.paper{color-scheme:light;color:#1b1d1f;background:#fff;font:400 16px/24px "Source Serif 4",Georgia,serif;font-feature-settings:"kern","liga","lnum";letter-spacing:normal;text-align:left;white-space:normal;font-synthesis:none;-webkit-font-smoothing:auto}
 .paper *{box-sizing:border-box}
 .paper ::selection{background:#c3d2e2}
 .paper p,.paper ul,.paper ol,.paper dl,.paper figure,.paper h1,.paper h2,.paper h3{margin:0}
@@ -15,26 +15,26 @@
 .csv{position:absolute;left:34px;bottom:90px;display:flex;align-items:center;gap:12px;font:400 8.5px/1 Archivo;color:#5a5f65;white-space:nowrap;transform-origin:0 100%;transform:translateY(-14px) rotate(-90deg) translateY(14px)}
 .pl h1{font:650 31px/36px Archivo;letter-spacing:-.012em;display:flex;gap:16px;margin-bottom:22px}
 .pl h1 i{font-style:normal;font-weight:400;color:#6b7076;min-width:22px}
-.pl h2{font:650 16px/21px Archivo;margin:21px 0 7px;display:flex;gap:9px}
-.pl h2:first-child,.pl h1+h2{margin-top:0}
+.pl h2{font:650 17.5px/24px Archivo;margin:26px 0 8px;display:flex;gap:9px}
+.pl header+h2,.pl h1+h2{margin-top:0}
 .pl h2 i{font-style:normal;font-weight:500;min-width:20px;color:#6b7076;font-variant-numeric:tabular-nums}
-.pl p{margin-bottom:8px;hyphens:auto;text-wrap:pretty}
+.pl p{margin-bottom:10px;hyphens:auto;text-wrap:pretty}
 .pl b{font-weight:650}
-.pl ul,.pl ol{padding:0 0 0 19px;margin-bottom:9px}.pl li{margin-bottom:4px;padding-left:4px}
-.pl ul{list-style:none;padding-left:0}.pl ul li{position:relative;padding-left:20px}.pl ul li::before{content:"";position:absolute;left:3px;top:10px;width:9px;height:1px;background:#1b1d1f}
+.pl ul,.pl ol{padding:0 0 0 19px;margin-bottom:12px}.pl li{margin-bottom:6px;padding-left:4px}
+.pl ul{list-style:none;padding-left:0}.pl ul li{position:relative;padding-left:20px}.pl ul li::before{content:"";position:absolute;left:3px;top:12px;width:9px;height:1px;background:#1b1d1f}
 .pl figure{margin:14px 0 12px}.pl figure img{display:block;width:100%;height:270px;object-fit:cover}
 .pl figcaption{font:400 11.5px/16px Archivo;color:#5a5f65;margin-top:6px}
-.num{font:400 12.5px/17px Archivo;margin:12px 0 15px;font-variant-numeric:lining-nums tabular-nums}
+.num{font:400 14px/19px Archivo;margin:14px 0 18px;font-variant-numeric:lining-nums tabular-nums}
 .num th{font-weight:600;text-align:left;padding:0 10px 7px 0;border-bottom:1.5px solid #1b1d1f;vertical-align:bottom}
-.num td{padding:7px 10px 7px 0;border-bottom:1px solid #d3d6d9;vertical-align:top}
+.num td{padding:9px 10px 9px 0;border-bottom:1px solid #d3d6d9;vertical-align:top}
 .num :is(th,td):last-child{padding-right:0;text-align:right}
 .num tfoot td{border-bottom:0;border-top:1.5px solid #1b1d1f;font-weight:700}.num tbody tr:last-child td{border-bottom:0}
 .num.res :is(td,th):nth-child(n+2){text-align:right;white-space:nowrap}
-.med{font:400 12px/16px Archivo;font-variant-numeric:lining-nums tabular-nums}
+.med{font:400 13px/18px Archivo;font-variant-numeric:lining-nums tabular-nums}
 .med th{font-weight:600;text-align:right;padding:0 0 7px 12px;border-bottom:1.5px solid #1b1d1f}
-.med td{padding:9px 0 10px 12px;border-bottom:1px solid #d3d6d9;text-align:right;vertical-align:top;white-space:nowrap}
+.med td{padding:11px 0 12px 12px;border-bottom:1px solid #d3d6d9;text-align:right;vertical-align:top;white-space:nowrap}
 .med :is(th,td):first-child{padding-left:0;text-align:left;width:46px}.med :is(th,td):nth-child(2){text-align:left;white-space:normal;width:310px;color:#4a4f55}
-.med td b{color:#1b1d1f;font-weight:600;font-size:12.5px}
+.med td b{color:#1b1d1f;font-weight:600;font-size:13.5px}
 .med tfoot td{border-bottom:0;border-top:1.5px solid #1b1d1f;font-weight:700;color:#1b1d1f!important}
 .pl .cont{font:650 16px/21px Archivo;margin-bottom:12px}.cont span{font-weight:400;color:#6b7076;font-size:13px}
 .firma{margin-top:22px;display:flex;justify-content:space-between;align-items:flex-end}.pl .firma p{margin:0}
@@ -45,7 +45,7 @@
 .cover{padding:0}.cover>img{position:absolute;left:0;top:0;width:794px;height:560px;object-fit:cover}
 .cover .cv{position:absolute;left:98px;right:82px;top:606px}
 .cover .esc{float:left;width:32px;height:38px;margin:1px 14px 0 0}.cover .cv>p:first-of-type{font:500 13px/19px Archivo}
-.cover h1{font:700 50px/52px Archivo;letter-spacing:-.022em;margin:34px 0 14px;clear:both;display:block}
+.cover h1{text-wrap:balance;font:700 50px/52px Archivo;letter-spacing:-.022em;margin:34px 0 14px;clear:both;display:block}
 .cover .sub{font:400 17px/25px "Source Serif 4";max-width:470px}
 .cover dl{display:grid;grid-template-columns:212px 1fr;font:400 13px/24px Archivo;margin-top:30px;font-variant-numeric:tabular-nums}.cover dt{color:#5a5f65}.cover dd{margin:0;font-weight:600}
 .cover .csv{bottom:60px}
@@ -71,16 +71,16 @@
 .sg1{display:flex;justify-content:flex-end;margin-top:24px}.sg1 .sig{width:300px;height:112px}.sg1 .sig span{position:absolute;left:0;top:calc(100% + 7px);font:400 11.5px/14px Archivo;color:#5a5f65}
 .pl .legal{position:absolute;left:98px;right:82px;bottom:78px;font:400 10.5px/15px Archivo;color:#5a5f65;margin:0}
 /* contract */
-.co{position:absolute;inset:0;padding:100px 104px 96px 116px;font:400 15.5px/24px "STIX Two Text",serif}
+.co{position:absolute;inset:0;padding:100px 104px 96px 116px;font:400 17px/27px "STIX Two Text",serif}
 .co h1{font:700 27px/34px "STIX Two Text";text-align:center;letter-spacing:.01em;margin-bottom:6px}
 .co .s{text-align:center;font-size:17px;margin-bottom:22px}.co .d{text-align:right;margin-bottom:20px}
-.co h2{font:700 15.5px/24px "STIX Two Text";margin:17px 0 5px}.co h2:first-child{margin-top:0}
-.co p{text-align:justify;hyphens:auto;margin-bottom:10px}.co b{font-weight:700}
+.co h2{font:700 17px/27px "STIX Two Text";margin:22px 0 6px}.co h2:first-child{margin-top:0}
+.co p{text-align:justify;hyphens:auto;margin-bottom:12px}.co b{font-weight:700}
 .co ol{padding-left:27px;margin-bottom:12px}.co li{margin-bottom:6px;text-align:justify;hyphens:auto;padding-left:4px}.co .rom{list-style:upper-roman}.co .let{list-style:lower-alpha}
 .co .cl{text-align:center;font-weight:700;margin:22px 0 0;letter-spacing:.08em;text-transform:uppercase;font-size:14px}
 .co footer{position:absolute;left:116px;right:104px;bottom:46px;display:flex;justify-content:space-between;font:400 12.5px/1 "STIX Two Text";color:#55595e}
-.co .num{font:400 14.5px/20px "STIX Two Text"}.co .num :is(td,th):nth-child(2){text-align:left}
-.co h3{font:700 15.5px/24px "STIX Two Text";margin:52px 0 0}
+.co .num{font:400 15.5px/21px "STIX Two Text"}.co .num :is(td,th):nth-child(2){text-align:left}
+.co h3{font:700 17px/27px "STIX Two Text";margin:52px 0 0}
 .fir{display:flex;gap:52px;margin-top:34px}.fir>div{flex:1}.fir .q{font-weight:700;margin:0;text-align:left}.fir p{text-align:left}.fir .sig{height:138px;margin-bottom:10px}
 .fir .sig svg{position:absolute;overflow:visible}
 /* scans */

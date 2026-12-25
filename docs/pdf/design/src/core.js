@@ -41,7 +41,9 @@ const readPages = (t, max) => { const out = new Set(); for (const p of t.split(/
 let uid = 1; const nid = () => "u" + uid++;
 const S = { tabs: [], cur: null, docs: {}, find: null, mode: "read" };
 let page = {}, lastKey = false;
-addEventListener("keydown", () => lastKey = true, true); addEventListener("pointerdown", () => lastKey = false, true);
+/* What comes from the keyboard never moves, and only it shows the focus on the large surfaces. */
+const byKey = on => { lastKey = on; document.body.classList.toggle("pointer", !on); };
+addEventListener("keydown", e => { if (!/^(Control|Shift|Alt|Meta)$/.test(e.key)) byKey(true); }, true); addEventListener("pointerdown", () => byKey(false), true);
 const open = (src, id = src) => { const s = PAPER[src]; S.docs[id] = { id, name: s.name, seal: s.seal || null, pages: s.pages.map((_, n) => ({ id: nid(), src, n, rot: 0 })), groups: {}, marks: [], notes: [], objs: [], fields: {}, pics: {}, sel: [], undo: [], redo: [], at: 0, zoom: 1, dirty: false, saved: true }; S.tabs.push(id); return S.docs[id]; };
 const doc = () => S.docs[S.cur], tpl = p => PAPER[p.src].pages[p.n], sized = p => { const t = tpl(p); return p.rot % 180 ? { w: t.h, h: t.w } : { w: t.w, h: t.h }; };
 const KEEP = ["pages", "groups", "marks", "notes", "objs", "fields", "pics", "seal", "broken"];
@@ -59,12 +61,12 @@ const LOST = d => d.seal && !d.broken ? `Al guardarlo se pierde la firma digital
 const breakSeal = d => { if (d.seal) d.broken = true; };
 
 /* ---------- the paper: one master of each page, measured once, and copies of it on screen ---------- */
-const masters = new Map(), norm = s => [...s].map(c => (c.normalize("NFD")[0] || c).toLowerCase()).join("");
+const masters = new Map(), norm = s => [...s].map(c => c === "\u00a0" ? " " : (c.normalize("NFD")[0] || c).toLowerCase()).join("");
 const textNodes = root => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, n => n.parentElement.closest("[data-skip],svg") || !n.data.trim() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT), l = []; while (w.nextNode()) l.push(w.currentNode); return l; };
 let stock;
 function master(src, n) { const key = src + n; if (masters.has(key)) return masters.get(key);
   const t = PAPER[src].pages[n], e = el(`<div class="paper" style="width:${t.w}px;height:${t.h}px">${t.html}</div>`); for (const i of $$("img[data-pic]", e)) i.src = PICS[i.dataset.pic]; stock.append(e);
-  const nodes = textNodes(e); let text = "", at = [], was = null; for (const q of nodes) { const b = q.parentElement.closest("p,li,td,th,h1,h2,h3,dt,dd,figcaption,a,label,text,div"); if (was && b !== was) text += "\n"; was = b; at.push(text.length); text += q.data; }
+  const nodes = textNodes(e); let text = "", at = [], was = null; for (const q of nodes) { const b = q.parentElement.closest("p,li,td,th,h1,h2,h3,dt,dd,figcaption,a,label,text,div"); const br = q.previousSibling || (q.parentElement !== b && q.parentElement.previousSibling); if (was && (b !== was || br?.nodeName === "BR")) text += "\n"; was = b; at.push(text.length); text += q.data; }
   const heads = $$("[data-h]", e).map(h => ({ l: +h.dataset.h, t: h.dataset.t, y: h.classList.contains("hh") ? 0 : place(h, e).y / t.h, quiet: "quiet" in h.dataset })), m = { e, text, low: norm(text), at, nodes, heads, sign: $$("[data-sign]", e).map(s => ({ who: s.dataset.sign, ...place(s, e) })) };
   masters.set(key, m); return m; }
 const place = (n, root) => { let x = 0, y = 0, e = n; while (e && e !== root) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; } return { x, y, w: n.offsetWidth, h: n.offsetHeight }; };
@@ -115,7 +117,7 @@ function turn(by) { const d = doc(), n = nums(); if (!n.length) return; snap(); 
 function drop() { const d = doc(), n = nums(); if (!n.length) return; if (n.length === d.pages.length) return tell("Un PDF tiene que tener al menos una página."); snap(); const l = LOST(d); breakSeal(d); d.pages = d.pages.filter(p => !d.sel.includes(p.id)); d.sel = []; page.all(n[0] - 1); changed(); tell(`${n.length === 1 ? "Quitada" : "Quitadas"} ${speak(n)}. ${l}`, ["Deshacer", undo]); }
 /* The pages taken out are a new file. The ones here stay, and the notice says so and offers to remove them. */
 function takeOut() { const d = doc(), n = nums(); if (!n.length) return; const id = nid(), from = d.id, ids = [...d.sel], pages = d.pages.filter(p => ids.includes(p.id)), map = {};
-  const e = S.docs[id] = { id, name: `${d.name}, ${write(n)}`, pages: pages.map(p => { const q = nid(); map[p.id] = q; return { ...p, id: q }; }), groups: { ...d.groups }, pics: { ...d.pics }, fields: {}, undo: [], redo: [], sel: [], at: 0, zoom: 1, dirty: true, seal: null };
+  const e = S.docs[id] = { id, name: `${n.length === 1 ? "Página" : "Páginas"} ${write(n)}`, pages: pages.map(p => { const q = nid(); map[p.id] = q; return { ...p, id: q }; }), groups: { ...d.groups }, pics: { ...d.pics }, fields: {}, undo: [], redo: [], sel: [], at: 0, zoom: 1, dirty: true, seal: null };
   for (const k of ["marks", "notes", "objs"]) e[k] = d[k].filter(m => map[m.pg]).map(m => ({ ...m, id: nid(), pg: map[m.pg] })); for (const p of pages) if (d.fields[p.id]) e.fields[map[p.id]] = { ...d.fields[p.id] };
   S.tabs.splice(S.tabs.indexOf(d.id) + 1, 0, id); d.sel = []; go(id); tell(`${n.length === 1 ? "Esta página sigue" : `Estas ${n.length} páginas siguen`} también en ${d.name}.`, ["Quitarlas de allí", () => { go(from); doc().sel = ids; drop(); }]); }
 function moveSel(to) { const d = doc(), m = d.pages.filter(p => d.sel.includes(p.id)); if (!m.length) return; const before = d.pages.slice(0, to).filter(p => !d.sel.includes(p.id)), after = d.pages.slice(to).filter(p => !d.sel.includes(p.id)), next = [...before, ...m, ...after]; if (next.every((p, i) => p === d.pages[i])) return; snap(); const l = LOST(d); breakSeal(d); d.pages = next; page.all(before.length); changed(); if (l) tell(l, ["Deshacer", undo]); }
@@ -190,7 +192,7 @@ function wire() {
   document.addEventListener("selectionchange", () => { const a = document.activeElement; if (a && /INPUT|TEXTAREA/.test(a.tagName)) return; const t = picked().length > 0; if (t !== !!S.text) { S.text = t; if (t && doc().sel.length) { doc().sel = []; page.chosen?.(); } if (t) S.obj = null; changed(); } });
 }
 const ctx = () => S.mode !== "read" ? S.mode : S.obj ? "obj" : S.text ? "text" : doc().sel.length ? "pages" : S.find ? "find" : "read";
-function syncBar() { const k = ctx(), d = doc(); document.body.classList.toggle("pointer", !lastKey); $$(".ctx").forEach(c => c.classList.toggle("on", c.dataset.ctx === k)); $("[data-do=undo]").disabled = !d.undo.length; $("[data-do=redo]").disabled = !d.redo.length; const c = $("#tintChip"); if (c) c.style.background = TINTS[S.tint][1]; page.bar?.(k); }
+function syncBar() { const k = ctx(), d = doc(); $$(".ctx").forEach(c => c.classList.toggle("on", c.dataset.ctx === k)); $("[data-do=undo]").disabled = !d.undo.length; $("[data-do=redo]").disabled = !d.redo.length; const c = $("#tintChip"); if (c) c.style.background = TINTS[S.tint][1]; page.bar?.(k); }
 function syncFoot() { const d = doc(); $("#fl").innerHTML = `<button data-do="focusPage" title="Ir a una página (Ctrl G)">Página ${(page.now?.() ?? 0) + 1} de ${d.pages.length.toLocaleString("es-ES")}</button><span>${mb(weight(d))}</span>${d.seal ? `<button data-pop="p-seal" aria-expanded="false">${d.broken ? "La firma digital se perderá al guardar" : "Con firma digital"}</button>` : ""}`; $("#zoom").textContent = `${Math.round((page.scale?.() || 1) * 100)} %`; }
 const changed = () => { drawTabs(); syncBar(); page.changed?.(); syncFoot(); };
 

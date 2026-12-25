@@ -1,6 +1,6 @@
 /* The page takes the window. The document is also a line at its left. */
 .scroll{position:absolute;inset:0;overflow:auto;scrollbar-width:none;outline:none}
-.scroll:focus-visible{outline:2px solid var(--ink);outline-offset:-3px}
+body:not(.pointer) .stage:has(>.scroll:focus)::after{content:"";position:absolute;inset:0;z-index:8;pointer-events:none;box-shadow:inset 0 0 0 2px var(--ink)}
 .col{position:relative}
 .pg{position:absolute;translate:0 var(--off,0px)}
 .far.pointer .pg{transition:translate 180ms var(--ease-out)}
@@ -26,12 +26,13 @@
 .labels button{position:absolute;left:41px;height:18px;max-width:calc(var(--lw) - 52px);padding:0 5px 0 4px;margin-left:-1px;border-radius:3px;font:500 13px/18px var(--ui);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .labels button.l1{left:53px;max-width:calc(var(--lw) - 64px)}
 .labels button[aria-current]{color:var(--ink);font-weight:700}
+.labels button i{font-style:normal;font-weight:500;color:var(--ink-2);margin-left:7px}
 .labels button.to{color:var(--ink);font-weight:700;background:var(--canvas);z-index:1}
 .peek{position:absolute;z-index:6;padding:0;background:var(--pop);box-shadow:var(--pop-shadow);border-radius:5px;overflow:hidden;pointer-events:none;visibility:hidden;opacity:0;transition:opacity 80ms var(--ease-out),visibility 80ms allow-discrete}
 .peek.on{visibility:visible;opacity:1;transition-duration:120ms}
 .peek .leaf{box-shadow:none}
-.peek p{margin:0;padding:7px 10px 8px;display:flex;gap:8px;width:var(--pw);line-height:17px;border-top:1px solid var(--hair)}
-.peek b{font-weight:700;font-variant-numeric:tabular-nums}.peek span{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.peek>p{margin:0;padding:7px 10px 8px;display:flex;gap:8px;width:var(--pw);line-height:17px;border-top:1px solid var(--hair)}
+.peek>p>b{font-weight:700;font-variant-numeric:tabular-nums}.peek>p>span{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* the sentences where the word is */
 .found{position:absolute;left:52px;top:0;bottom:0;right:14px;overflow:auto;scrollbar-width:none;padding:22px 0}
@@ -39,12 +40,13 @@
 .found h4:first-child{padding-top:0}
 .found h4 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .found h4 em{margin-left:auto;font-style:normal;font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums}
-.found button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;width:100%;padding:4px 8px 5px;text-align:left;color:var(--ink-2);line-height:18px;border-radius:4px}
+.found button span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.found button{display:block;width:100%;padding:4px 8px 5px;text-align:left;color:var(--ink-2);line-height:18px;border-radius:4px}
 .found button b{color:var(--ink);font-weight:700}
 .found button[aria-current]{background:var(--on);color:var(--ink)}
 .found button:focus-visible{outline-offset:-2px}
 .found p{margin:0;padding:10px 8px;color:var(--ink-2);text-wrap:pretty}
-.finding .labels{display:none}
+.finding :is(.labels,.hd:not(.ld)){display:none}
 .ribbon{position:absolute;left:0;right:0;top:0;z-index:4;height:38px;display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;background:var(--chrome);border-bottom:1px solid var(--hair);white-space:nowrap}
 .ribbon p{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink-2)}.ribbon p b{color:var(--ink);font-weight:700}
 .ribbon em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}
@@ -56,7 +58,7 @@
 .narrow .labels button.to{background:var(--chrome)}
 .narrow .line.open .labels,.narrow.dropping .labels{visibility:visible;opacity:1;transition-duration:120ms}
 .narrow .found{display:none;padding:16px 8px}.narrow .line.all .found{display:block}
-.narrow .hd{display:none}
+.narrow :is(.hd,.rail text){display:none}
 .narrow.finding .stage>.scroll,.narrow.finding .line{top:38px}
 
 /* ---------- joining ---------- */
@@ -64,11 +66,11 @@
 .band .ps{position:relative;height:88px;flex:none}
 .band .ps .leaf{position:absolute;top:0}
 .band .ps::before{content:"";position:absolute;left:-10px;right:-10px;top:-13px;height:3px;background:var(--ink)}.band .ps::after{content:"";position:absolute;left:-10px;right:-10px;bottom:-13px;height:3px;background:var(--ink)}
-.band p{margin:0;font-size:15px;line-height:21px}.band p b{display:block;font-weight:700}.band p small{display:block;font-size:12.5px;line-height:17px;color:var(--ink-2);margin-top:4px;white-space:normal;max-width:210px;text-wrap:pretty}
+.band>p{margin:0;font-size:15px;line-height:21px}.band>p>b{display:block;font-weight:700}.band>p>small{display:block;font-size:12.5px;line-height:17px;color:var(--ink-2);margin-top:4px;white-space:normal;max-width:210px;text-wrap:pretty}
 .pointer .band{transition:opacity 120ms var(--ease-out);@starting-style{opacity:0}}
-.ghost{position:fixed;left:0;top:0;z-index:30;pointer-events:none;will-change:transform;display:flex;align-items:center;gap:10px;height:40px;padding:0 14px 0 8px;background:var(--pop);box-shadow:var(--pop-shadow);border-radius:7px;font-weight:650;max-width:340px;white-space:nowrap}
-.ghost .leaf{box-shadow:0 0 0 1px var(--rail);flex:none}.ghost small{font-size:12px;font-weight:500;color:var(--ink-2)}
-.ghost span{overflow:hidden;text-overflow:ellipsis}
+.ghost{position:fixed;left:0;top:0;z-index:30;pointer-events:none;will-change:transform;display:flex;align-items:center;gap:10px;height:40px;padding:0 14px 0 8px;background:var(--pop);box-shadow:var(--pop-shadow);border-radius:7px;font-weight:650;max-width:340px;white-space:nowrap;transition:opacity 100ms var(--ease-out)}
+.ghost>.leaf{box-shadow:0 0 0 1px var(--rail);flex:none}.ghost>small{font-size:12px;font-weight:500;color:var(--ink-2)}
+.ghost>span{overflow:hidden;text-overflow:ellipsis}
 .grabbing,.grabbing *{cursor:grabbing!important}
 .tab.from{opacity:.45}
 
@@ -79,14 +81,14 @@
 .veil i{position:absolute;left:7px;top:calc(50% - 22px);width:30px;height:44px;background:#17181a;box-shadow:0 0 0 1px #fff;color:#fff;display:grid;place-items:center}
 .veil i .h{display:none}
 .veil:focus-visible i{outline:2px solid #17181a;outline-offset:3px;box-shadow:0 0 0 3px #fff}
-.veil p{position:absolute;top:14px;margin:0;padding:4px 9px;background:#17181a;box-shadow:0 0 0 1px #fff;color:#fff;font:500 12.5px/18px var(--ui);white-space:nowrap;font-variant-numeric:tabular-nums}
+.veil p{position:absolute;top:14px;margin:0;padding:4px 9px;background:#17181a;box-shadow:0 0 0 1px #fff;color:#fff;font:500 12.5px/18px var(--ui);white-space:nowrap}
 .veil p b{font-weight:700;margin-left:5px}
 .veil .was{right:34px}.veil .is{left:34px}
 .veil .same{left:34px}
-.lv{height:32px;padding:0 10px;display:inline-flex;gap:7px;align-items:center;flex:none}.lv small{font-size:12px;color:var(--ink-2);font-variant-numeric:tabular-nums;min-width:46px;text-align:left}
+.lv{height:32px;padding:0 10px;display:inline-flex;gap:7px;align-items:center;flex:none}.lv small{font-size:12px;color:var(--ink-2);min-width:46px;text-align:left}
 .lv[aria-checked=true]{background:var(--on)}.lv[aria-checked=true] small{color:var(--ink)}
 .lim{display:inline-flex;align-items:center;gap:7px;color:var(--ink-2);padding-left:8px}.lim .fld{width:46px;text-align:right}
-.sum{padding:0 14px 0 6px;font-variant-numeric:tabular-nums;color:var(--ink-2)}.sum b{color:var(--ink);font-weight:700}
+.sum{padding:0 14px 0 6px;color:var(--ink-2)}.sum b{color:var(--ink);font-weight:700}
 
 /* comments */
 .notes{position:absolute;left:0;top:0}

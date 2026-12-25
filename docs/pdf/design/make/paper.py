@@ -29,5 +29,5 @@ def scan(n):
 with ThreadPoolExecutor(4) as pool: list(pool.map(scan, range(1, 13)))
 for name, v, size in (("plaza", 0, (1240, 875)), ("nave", 1, (1240, 545)), ("canalon", 2, (1240, 545))):
     im = Image.open(src / f"v{v}.png").convert("RGB"); w, h = im.size; k = size[1] / size[0]
-    ch = int(w * k); top = int((h - ch) * .55); im = im.crop((0, top, w, top + ch)).resize(size, Image.LANCZOS)
+    cw = min(w, int(h / k)); ch = int(cw * k); left = (w - cw) // 2; top = int((h - ch) * .55); im = im.crop((left, top, left + cw, top + ch)).resize(size, Image.LANCZOS)
     a = np.asarray(im, "float32") + np.random.default_rng(v).normal(0, 2.2, (size[1], size[0], 1)); Image.fromarray(a.clip(0, 255).astype("uint8")).save(out / f"{name}.jpg", quality=74, optimize=True, progressive=True)
