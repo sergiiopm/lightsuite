@@ -46,6 +46,14 @@ the symbol, merge, object, find and crop panels open.
 - **23, palette.** `palette/search.ts` and `palette/synonyms.ts`, used by `src/shell/Palette.tsx`. A new action works without synonyms.
 - **24, contrast.** `--ink-3` in `src/ui/tokens.css`, with a test that measures every text of the window.
 
+## Findings of the beta review
+The answers are in `REVIEW-BETA.md`, 3, 5, 6, 7 and 8. The real app tests are `src-tauri/tests/app/cards.mjs` and `beta.mjs`.
+- **Rule for what floats.** Nothing that opens by itself covers the text. Without margin, `MarginNotes` draws in `.fx-dock`, a row of `.canvas`, as the notices do.
+  `keepFocus` of `src/ui/focus.ts` goes on any piece that must not take the keys from the text.
+- **Name of the build.** `product` in `src/app/product.ts`, read from Tauri. In the browser, `?product=Doclight Beta` in the address tries it.
+- **Proposal for the icon, not done.** The same page and fold for the beta, drawn as an outline in ink instead of filled in blue. It is told apart in the
+  taskbar by its shape, also in grey, without a badge or a new color. It is one more icon in `beta.conf.json`, with a light version if the taskbar is dark.
+
 ## Findings of Word QA
 - **12, contents without a control.** The dialog and F9 use `findToc` of the core, which already recognises it. The first update puts it in a
   content control, and there is never a second one.

@@ -39,17 +39,34 @@ The click falls on the card and the text loses the focus. "TRAS " is lost, and "
 it, and Ctrl+Z undoes it, but figures can end up in the wrong cell. **Fix:** put the card where it does not cover the block that is being
 edited, and keep the focus in the text when the card is clicked outside its buttons.
 
+**Answer:** fixed in 66f2f77. Where the page leaves no margin for the card, it opens in a strip under the document, which takes its room from the page
+instead of covering it. The line of the cursor stays in sight, and the strip waits 350 ms so that a double click or a drag is not moved. A click on it
+outside its buttons leaves the focus in the text. The same fault was in the notices, now in their own row, in the outline of narrow windows,
+which closes when one goes on writing, and in the find panel, which moves the page if the word found is behind it. `src-tauri/tests/app/cards.mjs`, with real
+mouse and keys at 820 x 420, 820 x 600, 1000 x 700, 1180 x 860 and 1440 x 900. Three of its steps fail with the build before the fix, with "7.000,00" covered.
+
 ## Minor
 
 4. **A drop cap made by Word is drawn over the line above**, on the screen and in the PDF. Confirmed. `src/layout/frames.ts`. The file is right.
 5. **After "Insert row below", the cursor stays in the old row**, so what is typed next goes there. Confirmed. `src/editor/core/commands/tables.ts:106`.
    That Word goes to the new row is from memory, not checked here.
+   **Answer:** fixed in 842e2c2. Checked in Word, for a row below and above and a column right and left. It selects what it adds, and what is typed goes to its
+   first cell. Doclight puts the cursor there. `tests/editor/commands.test.ts`, and `src-tauri/tests/app/beta.mjs` in the real app.
 6. **Pasting a whole document into another one drops its sections**: landscape pages become portrait, and the styles of its contents are duplicated
    ("TDC 11", "TDC 21"). The text arrives. Confirmed.
+   **Answer:** fixed in e4f38dc. What is copied takes its sections with their headers and footers, and a style that the document already has, of the same type and
+   name, is used instead of copied. As in Word, the last section pasted takes the page setup of the document it goes to, so a last page in landscape
+   becomes portrait unless there is a section break after it. `tests/editor/browser/behavior.test.ts` and `beta.mjs`.
 7. **The notice about content controls is not true.** It says that Doclight does not edit them, and the text inside can be edited and is saved well. A
    watermark is "1 elemento especial", which tells nobody what it is. Confirmed. `src/app/locales/files.es.ts`.
+   **Answer:** fixed in 6d2d4cf. The notice says that the text of the controls can be changed here, and that lists, dates and check boxes are changed in Word. A
+   watermark, a drawing and an image in an old format of Word have their names, and the rest is "partes que Doclight no reconoce". In Spanish and English.
+   `crates/docx/tests/features.rs`, `tests/features/app.browser.test.ts` and `beta.mjs`.
 8. **Nothing in the window says "Beta" or its version**, and it has the icon of the installed Doclight. With both installed it is easy to open the wrong
    one, and by its README 0.2 loses images, headers and comments when it saves a Word file. From the code, not installed.
+   **Answer:** fixed in 7859c6c. The window is called "Documento 1 - Doclight Beta", the title bar says "Beta" in grey, and the settings say "Doclight Beta
+   1.0.0-beta.1". It all comes from `beta.conf.json`, so the normal build shows none of it. Checked with both builds in `beta.mjs`. The icon is the same, with a
+   proposal in `handoff/features.md`.
 9. **The two READMEs are out of date.** They say pre-beta, not tested as a Windows app, not ready for real work.
 10. **A process killed while saving leaves its temporary file** until the next save of that document after 10 minutes. Confirmed, and reasonable.
 
