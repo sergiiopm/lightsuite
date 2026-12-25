@@ -45,6 +45,7 @@ export const es = {
   replace: "Reemplazar",
   number: "Conservar y numerar",
   imagesLost: "Una imagen no se ha podido leer y en su lugar queda su texto.|{count} imágenes no se han podido leer y en su lugar queda su texto.",
+  commentsNotPasted: "{count} comentario no se ha pegado. Los comentarios solo pueden ir en el texto del documento.|{count} comentarios no se han pegado. Los comentarios solo pueden ir en el texto del documento.",
   notPasted: "{count} objeto no se ha pegado, porque solo funciona en el documento del que viene.|{count} objetos no se han pegado, porque solo funcionan en el documento del que vienen.",
   autosaveFailed: "No se puede guardar la copia de recuperación. Guarda el documento a mano. {reason}",
   and: " y ",

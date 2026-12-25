@@ -203,7 +203,7 @@ export const resolveMedia = (target: OpenDocument, mediaId: string): string | nu
 };
 
 /** What the text of a document, or of its headers and notes, needs to take what is pasted. */
-export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia" | "copyParts" | "onCopied" | "onNotPasted"> {
+export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia" | "copyParts" | "onCopied" | "onNotPasted" | "onCommentsNotPasted"> {
   const addMedia = async (image: Blob): Promise<MediaInfo> => backend.addMedia(target.id, new Uint8Array(await image.arrayBuffer()));
   return {
     ...(target.view.format === "docx" && { addMedia }),
@@ -218,6 +218,7 @@ export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia"
     },
     onCopied: () => void backend.holdCopied(target.id).catch(() => undefined),
     onNotPasted: (count) => notify({ document: target.key, tag: "paste", lasting: true, text: t("files.notPasted", { count }) }),
+    onCommentsNotPasted: (count) => notify({ document: target.key, tag: "pasteComments", lasting: true, text: t("files.commentsNotPasted", { count }) }),
   };
 }
 

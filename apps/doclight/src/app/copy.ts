@@ -33,7 +33,7 @@ export function copyWithoutColors(editor: Editor, options: Pick<ClipboardOptions
   const { view, state } = editor;
   if (state.selection.empty) return false;
   const { content, openStart, openEnd } = state.selection.content();
-  const { html, text, data } = serializeSlice(new Slice(plainFragment(content), openStart, openEnd), getParts(state), options);
+  const { html, text, data } = serializeSlice(new Slice(plainFragment(content), openStart, openEnd), getParts(state), options, state.doc);
   // The browser only gives access to a private format inside the event.
   const onCopy = (event: ClipboardEvent) => {
     event.stopImmediatePropagation();
