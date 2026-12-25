@@ -233,6 +233,18 @@ pub mod tests {
         let read = |bytes: &[u8]| read_font(&mut std::io::Cursor::new(bytes), "0");
         assert!(read(&good).is_some());
         assert!((0..good.len()).all(|length| read(&good[..length]).is_none()), "a cut font was taken for a whole one");
+        // The end of a download, with a table that is not read here: the outlines, which are the last in real fonts.
+        let mut glyphs = good.clone();
+        glyphs[5] += 1;
+        for entry in glyphs[12..76].chunks_mut(16) {
+            let at = long(entry, 8).unwrap() + 16;
+            entry[8..12].copy_from_slice(&at.to_be_bytes());
+        }
+        let end = good.len() as u32 + 16;
+        glyphs.splice(76..76, [b"glyf".as_slice(), &[0; 4], &end.to_be_bytes(), &40u32.to_be_bytes()].concat());
+        glyphs.extend([0; 40]);
+        assert!(read(&glyphs).is_some());
+        assert!((end as usize..glyphs.len()).all(|length| read(&glyphs[..length]).is_none()), "a font without all of its outlines");
         for at in 0..good.len() {
             for value in [0, 1, 0x7f, 0x80, 0xff] {
                 for length in 1..=4 {

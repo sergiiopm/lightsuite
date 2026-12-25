@@ -511,6 +511,28 @@ it.concurrent("suggestions that arrive late move nothing in the menu, also at th
   expect(errors).toEqual([]);
 });
 
+it.concurrent("the line of the cursor stays in sight when something opens under the page", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["52-long-report-es.docx"], { viewport: { width: 1000, height: 700 } });
+  await app.text().locator("p").nth(30).click();
+  /** How much of the page is left under the line, in pixels. */
+  const room = () => page.evaluate(() => {
+    const line = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    return document.querySelector(".canvas-documents")!.getBoundingClientRect().bottom - line.bottom;
+  });
+  await page.evaluate(() => {
+    const line = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    const scroller = document.querySelector(".scroll:not(.is-hidden)")!;
+    scroller.scrollTop -= document.querySelector(".canvas-documents")!.getBoundingClientRect().bottom - line.bottom - 12;
+  });
+  await expect.poll(room).toBeLessThan(20);
+  await page.evaluate(() => { for (let id = 1; id < 6; id += 1) window.doclight!.changeOnDisk({ id: `browser-${id}`, kind: "changed" }); });
+  await page.locator(".notice", { hasText: "Volver a cargar" }).waitFor();
+  await expect.poll(room).toBeGreaterThan(8);
+  await page.waitForTimeout(200);
+  expect(await room()).toBeGreaterThan(8);
+  expect(errors).toEqual([]);
+});
+
 it.concurrent("what is typed while a new document or a panel is on its way goes there, and not to the text", async ({ expect }) => {
   const { page, app, errors } = await openApp(session);
   await page.keyboard.type("Viejo");
