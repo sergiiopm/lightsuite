@@ -2,6 +2,7 @@
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
 import { Plugin, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { columnResizingPluginKey } from "@tiptap/pm/tables";
+import type { EditorView } from "@tiptap/pm/view";
 import { addList } from "../commands/lists";
 import { applyWidths, columnWidths } from "../commands/tables";
 import { ensureStyle, resolverOf, setAttrs } from "../commands/util";
@@ -31,6 +32,12 @@ export const listShortcuts = (): Plugin => inputRules({
   rules: [listRule(/^[-*•]\s$/, "bullet"), listRule(/^(\d{1,3})[.)]\s$/, "decimal")],
 });
 
+/** The browser reports a caret it moved (Home, End, arrows) later, and the next key can arrive first. */
+function readSelection(view: EditorView): boolean {
+  if (!view.composing) (view as unknown as { domObserver: { flush(): void } }).domObserver.flush();
+  return false;
+}
+
 /**
  * Text goes straight to the document. Left to the browser, each character first runs its
  * own editing command, which takes most of a frame in a long document. Composition does
@@ -39,6 +46,7 @@ export const listShortcuts = (): Plugin => inputRules({
 export function directTextPlugin(): Plugin {
   return new Plugin({
     props: {
+      handleDOMEvents: { keydown: readSelection, keypress: readSelection },
       handleKeyPress(view, event) {
         const text = String.fromCharCode(event.charCode);
         const { selection } = view.state;
