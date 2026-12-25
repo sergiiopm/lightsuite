@@ -1,5 +1,5 @@
 //! Trouble on request, for the tests of the app: a slow disk, a dialog that Windows does not
-//! show, a change that the engine refuses.
+//! show, a change that the engine refuses, a print dialog that nobody would answer.
 //! Only in debug builds, and only with a file `trouble` in the data folder of the test.
 
 use std::time::Duration;
@@ -26,6 +26,11 @@ pub fn slow_disk() {
 /// The engine does not take a change.
 pub fn refuse() -> Result<()> {
     asked("refuse ").map_or(Ok(()), |_| Err(Error::unknown("on request")))
+}
+
+/// Printing stops before the dialog of Windows, with the pages ready.
+pub fn no_print_dialog() -> bool {
+    asked("paper ").is_some()
 }
 
 /// After that time, the dialog does not come up.

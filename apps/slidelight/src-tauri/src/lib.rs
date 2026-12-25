@@ -17,6 +17,7 @@ mod error;
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]
 mod leftover;
 mod media;
+mod output;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/page.rs"]
 mod page;
@@ -193,6 +194,8 @@ pub fn run() {
             commands::window_destroy,
             commands::window_maximize_button,
             commands::window_fullscreen,
+            output::export_pdf,
+            output::print_page,
         ])
         .run(context)
         .expect("error while running Slidelight");

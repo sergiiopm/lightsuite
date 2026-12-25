@@ -8,8 +8,12 @@ import { fitBox, fitTable } from "./fit";
 
 const sheet = new CSSStyleSheet();
 let ready: Promise<void> | null = null;
+let written = "";
+/** How the engine draws a slide. Empty until `prepare`. */
+export const styles = (): string => written;
 /** Styles and fonts, before the first slide: a text measured with another font would be wrong. */
 export const prepare = (): Promise<void> => (ready ??= backend.styles().then(async ([style, faces]) => {
+  written = style;
   sheet.replaceSync(`:host { display: block; position: relative; overflow: hidden; contain: strict; }
     section { position: absolute !important; left: 0; top: 0; transform-origin: 0 0; } ${style}`);
   const element = document.createElement("style");

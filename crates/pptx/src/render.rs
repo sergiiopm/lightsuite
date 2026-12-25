@@ -219,6 +219,12 @@ impl<'a> Ctx<'a> {
         Some(format!("media/{name}"))
     }
 
+    /// Where a link goes outside the file, for a PDF. The slide itself does not open anything.
+    fn link(&self, s: Src, click: Id) -> String {
+        let to = s.doc.attr(click, Ns::R, "id").and_then(|id| self.deck.rels(s.part).into_iter().find(|r| r.id == id && r.external));
+        to.map(|r| format!(" data-link=\"{}\"", escape_attr(&r.target))).unwrap_or_default()
+    }
+
     // Fills and lines.
 
     /// The fill written inside `holder`, if it says anything about it.
@@ -867,15 +873,17 @@ impl<'a> Ctx<'a> {
                     _ => continue,
                 };
                 let mut run = para.run.clone();
+                let mut link = String::new();
                 if let Some(rpr) = child(d, r, "rPr") {
                     self.run_props(s, rpr, &mut run);
-                    if child(d, rpr, "hlinkClick").is_some() {
+                    if let Some(click) = child(d, rpr, "hlinkClick") {
+                        link = self.link(s, click);
                         run.underline = true;
                         run.color = self.palette.style_link().or(run.color);
                     }
                 }
                 any |= !text.trim().is_empty();
-                spans.push_str(&format!("<span style=\"{}\">{}</span>", run_css(&run), escape_text(&text)));
+                spans.push_str(&format!("<span{link} style=\"{}\">{}</span>", run_css(&run), escape_text(&text)));
                 small = small.min(run.size);
                 first.get_or_insert(run);
             }

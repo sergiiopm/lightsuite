@@ -72,7 +72,7 @@ const parsed = async <T>(answer: Promise<unknown>): Promise<T> => {
 
 type WebViewHost = { chrome?: { webview?: { postMessageWithAdditionalObjects?(message: string, objects: ArrayLike<File>): void } } };
 let drops = 0;
-const filter = (kinds: string[]) => [{ name: translate("files.presentations"), extensions: kinds }];
+const filter = (kinds: string[]) => [{ name: translate(kinds[0] === "pdf" ? "print.file" : "files.presentations"), extensions: kinds }];
 
 export const backend = {
   newDeck: () => parsed<OpenedDeck>(call("new_deck", { language: getLanguage() === "es" ? "es-ES" : "en-US" })),
@@ -99,6 +99,10 @@ export const backend = {
 
   pickOpen: () => call<string[]>("pick_open", { filters: filter(["pptx", "pptm", "ppsx", "potx"]), multiple: true }),
   pickSave: (suggested: string, kind: string) => call<string | null>("pick_save", { suggested, filters: filter([kind]) }),
+  /** The page as it is laid out for paper. */
+  exportPdf: (path: string) => call<void>("export_pdf", { path }),
+  /** The print dialog of Windows. */
+  printPage: () => call<void>("print_page"),
   async droppedPaths(files: File[]): Promise<string[]> {
     const host = (window as unknown as WebViewHost).chrome?.webview;
     if (!host?.postMessageWithAdditionalObjects || !files.length) return [];
