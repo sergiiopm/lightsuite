@@ -1,6 +1,6 @@
 //! What an independent review broke, each finding of `docs/pdf/REVIEW.md` with the smallest file that shows it.
 
-use lopdf::{Dictionary, Document, Object, ObjectId};
+use lopdf::{Document, Object, ObjectId};
 use pdf::compose::{compose, Pick};
 use pdf::object::{array, get, key, open, sub, text, tree};
 use pdf::reduce::{reduce, MEDIUM};
@@ -157,5 +157,210 @@ fn f01_a_picture_with_other_data_than_its_size_asks_for_stays() {
         let made =
             reduce(&with_picture("/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/FlateDecode", &deflate(data), vec![]), None, MEDIUM);
         assert!(!is_jpeg(&picture(&made.unwrap().bytes)));
+    }
+}
+
+// ---------------------------------------------------------------- names, fields and places
+
+fn with_attachment(name: &str, content: &str) -> Vec<u8> {
+    let root = format!("/Names<</EmbeddedFiles<</Names[{name} 10 0 R]>>>>");
+    let more = vec![text_of(10, "<</Type/Filespec/F(factura.xml)/EF<</F 11 0 R>>>>"), stream(11, "/Type/EmbeddedFile", content.as_bytes())];
+    pages(1, &root, |_| String::new(), more)
+}
+
+/// `factura.xml` in UTF-16.
+const WIDE: &str = "<FEFF0066006100630074007500720061002E0078006D006C>";
+
+#[test]
+fn f02_two_attachments_with_one_name_in_two_encodings_stay() {
+    let (a, b) = (with_attachment("(factura.xml)", "one"), with_attachment(WIDE, "two"));
+    for files in [[&a[..], &b[..]], [&b, &a], [&a, &a], [&b, &b]] {
+        let doc = load(&join(&files).unwrap().bytes);
+        let catalog = doc.catalog().unwrap();
+        let found = tree(&doc, sub(&doc, sub(&doc, catalog, b"Names").unwrap(), b"EmbeddedFiles"), b"Names");
+        let names: std::collections::HashSet<String> = found.iter().map(|(k, _)| text(k.as_str().unwrap())).collect();
+        assert_eq!((found.len(), names.len()), (2, 2), "{names:?}");
+        let content = |v: &Object| {
+            let file = sub(&doc, pdf::object::dict(&doc, v).unwrap(), b"EF").unwrap();
+            key(&doc, file, b"F").as_stream().unwrap().get_plain_content().unwrap()
+        };
+        assert_eq!(
+            found.iter().map(|(_, v)| content(v)).collect::<std::collections::HashSet<_>>().len(),
+            if files[0] == files[1] { 1 } else { 2 }
+        );
+    }
+}
+
+fn with_field(name: &str, more: &str) -> Vec<u8> {
+    let field = format!("<</Type/Annot/Subtype/Widget/FT/Tx/T{name}/Rect[10 10 200 30]/DA(/Helv 10 Tf 0 g)/P 3 0 R{more}>>");
+    pages(1, "/AcroForm<</Fields[10 0 R]>>", |_| "/Annots[10 0 R]".into(), vec![text_of(10, &field)])
+}
+
+fn names(bytes: &[u8]) -> Vec<String> {
+    pdf::edit::fields(&load(bytes)).into_iter().map(|f| f.name).collect()
+}
+
+#[test]
+fn f09_two_fields_with_one_name_in_two_encodings_do_not_become_one() {
+    let (a, b) = (with_field("(Nombre)", ""), with_field("<FEFF004E006F006D006200720065>", ""));
+    let made = join(&[&a, &b]).unwrap();
+    assert_eq!(names(&made.bytes), ["Nombre", "Nombre-2"]);
+    says(&made, "the name of 1 form fields");
+    assert_eq!(names(&join(&[&b, &a]).unwrap().bytes), ["Nombre", "Nombre-2"]);
+}
+
+#[test]
+fn f04_a_place_to_sign_stays_and_a_signature_goes() {
+    let place = "/Type/Annot/Subtype/Widget/FT/Sig/Rect[0 0 90 30]";
+    let more = vec![
+        text_of(20, &format!("<<{place}/T(empty)/P 3 0 R/Lock<</Type/SigFieldLock/Action/All>>>>")),
+        text_of(21, &format!("<<{place}/T(signed)/P 3 0 R/V 22 0 R>>")),
+        text_of(22, "<</Type/Sig/Filter/Adobe.PPKLite/ByteRange[0 1 2 3]/Contents<00>>>"),
+        text_of(23, "<</FT/Sig/T(apart)/Kids[24 0 R]>>"),
+        text_of(24, "<</Type/Annot/Subtype/Widget/Rect[0 0 90 30]/Parent 23 0 R/P 4 0 R>>"),
+    ];
+    let notes = |n| ["/Annots[20 0 R 21 0 R]", "/Annots[24 0 R]", ""][n as usize].to_string();
+    let file = pages(3, "/AcroForm<</SigFlags 3/Fields[20 0 R 21 0 R 23 0 R]>>", notes, more);
+    let made = only(&file, &[2, 1, 0]);
+    assert_eq!(names(&made.bytes), ["empty", "apart"]);
+    says(&made, "1 digital signatures");
+    let doc = load(&made.bytes);
+    let form = sub(&doc, doc.catalog().unwrap(), b"AcroForm").unwrap();
+    assert_eq!(key(&doc, form, b"SigFlags").as_i64().unwrap(), 1);
+    assert_eq!(names(&only(&file, &[0, 2]).bytes), ["empty"]);
+    assert_eq!(names(&join(&[&with_field("(x)", ""), &file]).unwrap().bytes), ["x", "empty", "apart"]);
+}
+
+#[test]
+fn f06_a_deep_tree_of_fields_does_not_end_the_program() {
+    for deep in [300, 2_000, 20_000] {
+        let chain = (10..10 + deep).map(|i| text_of(i, &format!("<</T(a)/Kids[{} 0 R]>>", i + 1))).collect();
+        let file = pages(1, "/AcroForm<</Fields[10 0 R]>>", |_| String::new(), chain);
+        let made = compose(vec![open(&file, None).unwrap()], &[Pick { source: 0, page: 0, turn: 0 }]);
+        assert!(matches!(made, Err(Error::Refused(_))));
+        assert!(matches!(join(&[&file, &file]), Err(Error::Refused(_))));
+        let _ = pdf::edit::fields(&load(&file));
+    }
+}
+
+#[test]
+fn f22_many_equal_names_take_little_time() {
+    let refs: String = (10..30_010).map(|i| format!("{i} 0 R ")).collect();
+    let file = pages(
+        1,
+        &format!("/AcroForm<</Fields[{refs}]>>"),
+        |_| String::new(),
+        (10..30_010).map(|i| text_of(i, "<</FT/Tx/T(a)>>")).collect(),
+    );
+    let start = std::time::Instant::now();
+    join(&[&file, &file]).unwrap();
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}
+
+/// The page, counting from zero, to which each kind of place leads.
+fn places(bytes: &[u8]) -> Vec<(&'static str, Option<usize>)> {
+    let doc = load(bytes);
+    let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
+    let catalog = doc.catalog().unwrap();
+    let to = |place: &Object| {
+        let place = match get(&doc, place) {
+            Object::Dictionary(d) => key(&doc, d, b"D"),
+            other => other,
+        };
+        match place.as_array().ok()?.first()? {
+            Object::Reference(id) => pages.iter().position(|p| p == id),
+            Object::Integer(n) => panic!("still the number {n}"),
+            _ => None,
+        }
+    };
+    let mark = sub(&doc, sub(&doc, catalog, b"Outlines").unwrap(), b"First").unwrap();
+    let note = pages.iter().flat_map(|p| array(&doc, doc.get_dictionary(*p).unwrap(), b"Annots")).next().unwrap();
+    let named = tree(&doc, sub(&doc, sub(&doc, catalog, b"Names").unwrap(), b"Dests"), b"Names");
+    vec![
+        ("bookmark", to(key(&doc, mark, b"Dest"))),
+        ("link", to(key(&doc, pdf::object::dict(&doc, note).unwrap(), b"A"))),
+        ("name", to(&named[0].1)),
+        ("old name", to(key(&doc, sub(&doc, catalog, b"Dests").unwrap(), b"old"))),
+        ("opening", to(key(&doc, catalog, b"OpenAction"))),
+    ]
+}
+
+#[test]
+fn f10_a_place_said_with_a_page_number_follows_its_page() {
+    let root = "/Outlines 20 0 R/OpenAction[2/Fit]/Names<</Dests<</Names[(new)<</D[2/Fit]>>]>>>>/Dests<</old 23 0 R>>";
+    let more = vec![
+        text_of(20, "<</First 21 0 R/Last 21 0 R/Count 1>>"),
+        text_of(21, "<</Title(third)/Parent 20 0 R/Dest[2/XYZ 0 0 0]>>"),
+        text_of(22, "<</Type/Annot/Subtype/Link/Rect[0 0 9 9]/A<</S/GoTo/D 23 0 R>>>>"),
+        text_of(23, "[2/Fit]"),
+    ];
+    let file = pages(4, root, |n| if n == 0 { "/Annots[22 0 R]".into() } else { String::new() }, more);
+    assert!(places(&only(&file, &[0, 2, 3]).bytes).iter().all(|p| p.1 == Some(1)));
+    assert!(places(&only(&file, &[2, 1, 0]).bytes).iter().all(|p| p.1 == Some(0)));
+    let second = join(&[&pages(3, "", |_| String::new(), vec![]), &file]).unwrap();
+    let to: Vec<_> = places(&second.bytes[..]).into_iter().filter(|p| p.0 != "opening").collect();
+    assert!(to.iter().all(|p| p.1 == Some(5)), "{to:?}");
+    let gone = only(&file, &[0, 1, 3]);
+    says(&gone, "1 bookmarks that led to pages left out");
+    says(&gone, "1 links that led to pages left out");
+}
+
+#[test]
+fn f17_a_portfolio_joined_is_no_longer_one() {
+    let folder = pages(1, "/Collection<</View/D>>", |_| String::new(), vec![]);
+    let plain = pages(1, "", |_| String::new(), vec![]);
+    for files in [[&folder[..], &plain[..]], [&plain, &folder]] {
+        let made = join(&files).unwrap();
+        assert!(!load(&made.bytes).catalog().unwrap().has(b"Collection"));
+        says(&made, "portfolio");
+    }
+    assert!(load(&only(&folder, &[0]).bytes).catalog().unwrap().has(b"Collection"));
+}
+
+fn tagged(lang: &str, tag: &str) -> Vec<u8> {
+    let more = vec![
+        text_of(20, "<</Type/StructTreeRoot/K[21 0 R 22 0 R]/ParentTree<</Nums[]>>>>"),
+        text_of(21, "<</S/P/P 20 0 R/Pg 3 0 R/K 0>>"),
+        text_of(22, tag),
+    ];
+    pages(2, &format!("{lang}/MarkInfo<</Marked true>>/StructTreeRoot 20 0 R"), |_| String::new(), more)
+}
+
+#[test]
+fn f19_the_language_of_the_second_file_goes_with_its_tags() {
+    let spanish = tagged("/Lang(es-ES)", "<</S/P/P 20 0 R/Pg 4 0 R/K 0/Lang(fr)>>");
+    let languages = |bytes: &[u8]| {
+        let doc = load(bytes);
+        let root = sub(&doc, doc.catalog().unwrap(), b"StructTreeRoot").unwrap();
+        let of = |t: &Object| key(&doc, pdf::object::dict(&doc, t).unwrap(), b"Lang").as_str().map(text).unwrap_or_default();
+        array(&doc, root, b"K").iter().map(of).collect::<Vec<_>>()
+    };
+    let english = tagged("/Lang(en)", "<</S/P/P 20 0 R/Pg 4 0 R/K 0>>");
+    assert_eq!(languages(&join(&[&english, &spanish]).unwrap().bytes), ["", "", "es-ES", "fr"]);
+    assert_eq!(languages(&join(&[&pages(1, "/Lang(en)", |_| String::new(), vec![]), &spanish]).unwrap().bytes), ["es-ES", "fr"]);
+    says(&join(&[&english, &pages(1, "/Lang(es)", |_| String::new(), vec![])]).unwrap(), "language");
+}
+
+#[test]
+fn f20_the_words_of_a_picture_go_with_its_page() {
+    for tag in ["<</S/Figure/P 20 0 R/Pg 4 0 R/Alt(secret)>>", "<</S/Figure/P 20 0 R/Pg 4 0 R/K[]/Alt(secret)>>"] {
+        let file = tagged("", tag);
+        let has = |bytes: &[u8]| load(bytes).objects.values().any(|o| o.as_dict().is_ok_and(|d| d.has(b"Alt")));
+        assert!(has(&only(&file, &[1, 0]).bytes) && has(&only(&file, &[1]).bytes) && !has(&only(&file, &[0]).bytes));
+    }
+}
+
+#[test]
+fn f21_the_notes_of_a_repeated_page_speak_of_each_other() {
+    let more = vec![
+        text_of(20, "<</Type/Annot/Subtype/Text/Rect[0 0 9 9]/Contents(note)/Popup 21 0 R>>"),
+        text_of(21, "<</Type/Annot/Subtype/Popup/Rect[0 0 9 9]/Parent 20 0 R>>"),
+        text_of(22, "<</Type/Annot/Subtype/Text/Rect[0 0 9 9]/Contents(reply)/IRT 20 0 R>>"),
+    ];
+    let doc = load(&only(&pages(1, "", |_| "/Annots[20 0 R 21 0 R 22 0 R]".into(), more), &[0, 0]).bytes);
+    for page in doc.get_pages().into_values() {
+        let own = array(&doc, doc.get_dictionary(page).unwrap(), b"Annots").to_vec();
+        let of = |i: usize, name: &[u8]| doc.get_dictionary(own[i].as_reference().unwrap()).unwrap().get(name).unwrap().clone();
+        assert_eq!((of(0, b"Popup"), of(1, b"Parent"), of(2, b"IRT")), (own[1].clone(), own[0].clone(), own[0].clone()));
     }
 }

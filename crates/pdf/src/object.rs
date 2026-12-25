@@ -312,12 +312,13 @@ pub fn branch_trees(doc: &mut Document) {
 }
 
 /// The same for names that people read and no link uses. Mixed encodings cannot be put in one order, so
-/// one name with other letters turns all of them into UTF-16.
-pub fn label_tree(entries: BTreeMap<Vec<u8>, Object>) -> Dictionary {
-    let entries: Vec<(String, Object)> = entries.into_iter().map(|(k, v)| (text(&k), v)).collect();
+/// one name with other letters turns all of them into UTF-16. The names come decoded and without repeats.
+pub fn label_tree(mut entries: Vec<(String, Object)>) -> Dictionary {
     let plain = entries.iter().all(|(k, _)| k.is_ascii());
     let encode = |k: &str| if plain { k.as_bytes().to_vec() } else { utf16(k) };
-    name_tree(entries.into_iter().map(|(k, v)| (encode(&k), v)).collect())
+    entries.sort_by_cached_key(|(k, _)| encode(k));
+    let flat = entries.into_iter().flat_map(|(k, v)| [Object::string_literal(encode(&k)), v]).collect::<Vec<_>>();
+    one("Names", flat)
 }
 
 fn utf16(value: &str) -> Vec<u8> {

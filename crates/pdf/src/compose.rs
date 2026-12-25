@@ -3,8 +3,8 @@
 //! and page labels live outside the pages, and each has to follow the ones that stay.
 
 use crate::object::{
-    array, claims, dict, dict_mut, drop_claims, get, inherited, is_name, key, label_tree, name_tree, root, sub, text, tree, write, File,
-    Right,
+    array, claims, dict, dict_mut, drop_claims, get, inherited, is_name, key, label_tree, name_tree, root, sub, text, text_string, tree,
+    write, File, Right,
 };
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
@@ -82,6 +82,10 @@ pub fn compose(sources: Vec<File>, picks: &[Pick]) -> Result<Outcome> {
         return Err(Error::Refused(format!("there is no page {} in file {}", bad.page + 1, bad.source + 1)));
     }
 
+    let mut before = [0; 4];
+    for part in &parts {
+        tally(&part.doc)?.into_iter().zip(&mut before).for_each(|(n, sum)| *sum += n);
+    }
     let labels = page_labels(&parts, picks);
     let ids: Vec<Vec<ObjectId>> = parts.iter().map(|p| p.pages.clone()).collect();
     let mut parts = parts.into_iter();
@@ -111,6 +115,9 @@ pub fn compose(sources: Vec<File>, picks: &[Pick]) -> Result<Outcome> {
     }
     crate::object::branch_trees(&mut doc);
     doc.prune_objects();
+    if many && tally(&doc)?.iter().zip(&before).any(|(now, before)| now < before) {
+        return Err(Error::Engine("an attachment or a field would be lost on joining".into()));
+    }
     Ok(Outcome { bytes: write(&mut doc)?, lost: report.lost })
 }
 
@@ -160,7 +167,11 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
     let catalog = doc.catalog()?.clone();
     if let Ok(d) = doc.catalog_mut() {
         d.remove(b"Threads");
+        if report.many && d.remove(b"Collection").is_some() {
+            report.add(index, "the view as a portfolio: the pages show as in any file, and what it carried is among the attachments");
+        }
     }
+    settle_places(&mut doc, &pages);
 
     let notes = own_notes(&mut doc, &kept);
     let mut dests = Names::new();
@@ -171,13 +182,17 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
     }
     let mut old_dests: Names =
         sub(&doc, &catalog, b"Dests").map_or_else(Names::new, |d| d.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+    dests.values_mut().chain(old_dests.values_mut()).for_each(|place| settle_place(&doc, place, &pages));
     let bookmarks = {
         let look = Look { doc: &doc, pages: &pages, gone: &gone, dests: &dests, old_dests: &old_dests };
-        let mut dropped = 0;
+        let mut dropped = Dropped::default();
         let first = sub(&doc, &catalog, b"Outlines").and_then(|o| o.get(b"First").ok());
         let marks = first.map_or_else(Vec::new, |f| look.bookmarks(f, 0, &mut HashSet::new(), &mut dropped));
-        if dropped > 0 {
-            report.add(index, format!("{dropped} bookmarks that led to pages left out"));
+        if dropped.deep {
+            report.add(index, format!("bookmarks more than {} levels deep", limits::DEPTH));
+        }
+        if dropped.dead > 0 {
+            report.add(index, format!("{} bookmarks that led to pages left out", dropped.dead));
         }
         marks
     };
@@ -214,7 +229,7 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
     }
 
     let whole = gone.is_empty() && !report.many;
-    prune_form(&mut doc, &notes, whole, index, report);
+    prune_form(&mut doc, &notes, whole, index, report)?;
     prune_tags(&mut doc, &pages, &gone, &notes);
 
     // What a removed page had must not stay hidden in the file, whoever still points to it.
@@ -226,6 +241,57 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         doc.objects.remove(page);
     }
     Ok(Part { doc, pages, kept, notes, dests, old_dests, bookmarks, labels })
+}
+
+/// Some programs write the number of the page in a place, which the standard keeps for places in other files. Readers follow
+/// them, and they would lead to another page as soon as one moves. They become references.
+fn settle_place(doc: &Document, place: &mut Object, pages: &[ObjectId]) {
+    let there = match get(doc, place) {
+        Object::Array(a) => a,
+        Object::Dictionary(d) => match key(doc, d, b"D") {
+            Object::Array(a) => a,
+            _ => return,
+        },
+        _ => return,
+    };
+    let page = match there[..] {
+        [Object::Integer(n), Object::Name(_), ..] => usize::try_from(n).ok().and_then(|n| pages.get(n)),
+        _ => None,
+    };
+    if let Some(&page) = page {
+        let mut settled = there.clone();
+        settled[0] = page.into();
+        *place = settled.into();
+    }
+}
+
+fn settle_places(doc: &mut Document, pages: &[ObjectId]) {
+    /// Places in links, bookmarks and what the file does on opening. lopdf reads at most 100 levels.
+    fn walk(doc: &Document, object: &mut Object, pages: &[ObjectId], changed: &mut bool) {
+        let d = match object {
+            Object::Array(items) => return items.iter_mut().for_each(|o| walk(doc, o, pages, changed)),
+            Object::Dictionary(d) => d,
+            _ => return,
+        };
+        let goes = is_name(doc, d, b"S", b"GoTo");
+        for (name, value) in d.iter_mut() {
+            if (name == b"D" && goes) || name == b"Dest" || name == b"OpenAction" {
+                let old = value.clone();
+                settle_place(doc, value, pages);
+                *changed |= old != *value;
+            }
+            walk(doc, value, pages, changed);
+        }
+    }
+    let mut settled = Vec::new();
+    for (&id, object) in doc.objects.iter().filter(|(_, o)| matches!(o, Object::Dictionary(_) | Object::Array(_))) {
+        let (mut new, mut changed) = (object.clone(), false);
+        walk(doc, &mut new, pages, &mut changed);
+        if changed {
+            settled.push((id, new));
+        }
+    }
+    doc.objects.extend(settled);
 }
 
 /// Gives each kept page its own list of notes, each one an object, and returns them all.
@@ -258,6 +324,12 @@ enum Target {
     Gone,
     /// Not a page of this file, or nothing.
     None,
+}
+
+#[derive(Default)]
+struct Dropped {
+    dead: usize,
+    deep: bool,
 }
 
 struct Look<'a> {
@@ -296,18 +368,22 @@ impl Look<'_> {
             || sub(self.doc, entry, b"A").is_some_and(|a| self.action_leads_out(a))
     }
 
-    fn bookmarks(&self, first: &Object, depth: usize, seen: &mut HashSet<ObjectId>, dropped: &mut usize) -> Vec<Bookmark> {
+    fn bookmarks(&self, first: &Object, depth: usize, seen: &mut HashSet<ObjectId>, dropped: &mut Dropped) -> Vec<Bookmark> {
         let mut out = Vec::new();
         let mut next = first.as_reference().ok();
         while let Some(id) = next {
-            if depth > limits::DEPTH || !seen.insert(id) {
+            if !seen.insert(id) {
+                break;
+            }
+            if depth > limits::DEPTH {
+                dropped.deep = true;
                 break;
             }
             let Ok(item) = self.doc.get_dictionary(id) else { break };
             let kids = item.get(b"First").map_or_else(|_| Vec::new(), |f| self.bookmarks(f, depth + 1, seen, dropped));
             let dead = self.leads_out(item);
             if dead && kids.is_empty() {
-                *dropped += 1;
+                dropped.dead += 1;
             } else {
                 let mut entry = Dictionary::new();
                 for name in ["Title", "Dest", "A", "C", "F"] {
@@ -324,54 +400,74 @@ impl Look<'_> {
     }
 }
 
-/// Takes out fields whose boxes are gone, signatures (no longer true) and the second form of XFA.
-fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index: usize, report: &mut Report) {
-    fn keep(
-        doc: &mut Document,
-        id: ObjectId,
-        sig: bool,
-        notes: &HashSet<ObjectId>,
-        seen: &mut HashSet<ObjectId>,
-        signed: &mut Vec<ObjectId>,
-    ) -> bool {
-        let Ok(field) = doc.get_dictionary(id).cloned() else { return false };
-        if !seen.insert(id) || seen.len() > 1_000_000 {
-            return false;
+/// Walks the fields of a form. What each one inherits goes down with it.
+struct Fields<'a> {
+    notes: &'a HashSet<ObjectId>,
+    seen: HashSet<ObjectId>,
+    signed: Vec<ObjectId>,
+    places: usize,
+}
+
+impl Fields<'_> {
+    /// Whether something of the field is left. A place that waits for a signature stays: nothing about it is false yet.
+    fn keep(&mut self, doc: &mut Document, id: ObjectId, (mut sig, mut value): (bool, bool), depth: usize) -> Result<bool> {
+        let Ok(field) = doc.get_dictionary(id).cloned() else { return Ok(false) };
+        if depth > limits::DEPTH || self.seen.len() > 1_000_000 {
+            return Err(Error::Refused(format!("its form has more than {} levels of fields", limits::DEPTH)));
         }
-        let sig = if field.has(b"FT") { is_name(doc, &field, b"FT", b"Sig") } else { sig };
+        if !self.seen.insert(id) {
+            return Ok(false);
+        }
+        if field.has(b"FT") {
+            sig = is_name(doc, &field, b"FT", b"Sig");
+        }
+        value |= *key(doc, &field, b"V") != Object::Null;
         let kids: Vec<ObjectId> = array(doc, &field, b"Kids").iter().filter_map(|k| k.as_reference().ok()).collect();
         if kids.is_empty() {
-            if sig {
-                signed.push(id);
-                return false;
+            if sig && value {
+                self.signed.push(id);
+                return Ok(false);
             }
-            return !is_name(doc, &field, b"Subtype", b"Widget") || notes.contains(&id);
+            let stays = !is_name(doc, &field, b"Subtype", b"Widget") || self.notes.contains(&id);
+            self.places += usize::from(sig && stays);
+            return Ok(stays);
         }
-        let left: Vec<Object> = kids.into_iter().filter(|&k| keep(doc, k, sig, notes, seen, signed)).map(Object::Reference).collect();
+        let mut left: Vec<Object> = Vec::with_capacity(kids.len());
+        for kid in kids {
+            if self.keep(doc, kid, (sig, value), depth + 1)? {
+                left.push(kid.into());
+            }
+        }
         let any = !left.is_empty();
         if let Some(d) = dict_mut(doc, id) {
             d.set("Kids", left);
         }
-        any
+        Ok(any)
     }
+}
 
-    let Ok(catalog) = doc.catalog().cloned() else { return };
+/// Takes out fields whose boxes are gone, signatures (no longer true) and the second form of XFA.
+fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index: usize, report: &mut Report) -> Result<()> {
+    let catalog = doc.catalog()?.clone();
     if let Ok(d) = doc.catalog_mut() {
         if d.remove(b"Perms").is_some() {
             report.add(index, "permissions tied to a signature (Perms)");
         }
     }
-    let Some(form) = sub(doc, &catalog, b"AcroForm").cloned() else { return };
-    let fields = array(doc, &form, b"Fields").to_vec();
-    let (mut seen, mut signed) = (HashSet::new(), Vec::new());
-    let left: Vec<Object> =
-        fields.into_iter().filter(|f| f.as_reference().is_ok_and(|id| keep(doc, id, false, notes, &mut seen, &mut signed))).collect();
-    let mut form = form;
-    if !signed.is_empty() {
-        let real = signed.iter().filter(|&&id| doc.get_dictionary(id).is_ok_and(|d| d.has(b"V"))).count();
-        if real > 0 {
-            report.add(index, format!("{real} digital signatures, with their visible mark: a changed file is no longer signed"));
+    let Some(mut form) = sub(doc, &catalog, b"AcroForm").cloned() else { return Ok(()) };
+    let mut fields = Fields { notes, seen: HashSet::new(), signed: Vec::new(), places: 0 };
+    let mut left: Vec<Object> = Vec::new();
+    for field in array(doc, &form, b"Fields").to_vec() {
+        if let Ok(id) = field.as_reference() {
+            if fields.keep(doc, id, (false, false), 0)? {
+                left.push(field);
+            }
         }
+    }
+    let Fields { seen, signed, places, .. } = fields;
+    if !signed.is_empty() {
+        let count = signed.len();
+        report.add(index, format!("{count} digital signatures, with their visible mark: a changed file is no longer signed"));
         let dead: HashSet<ObjectId> = signed.into_iter().collect();
         for page in notes_pages(doc) {
             if let Some(Ok(list)) = dict_mut(doc, page).map(|d| d.get_mut(b"Annots").and_then(|a| a.as_array_mut())) {
@@ -385,6 +481,9 @@ fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index:
         report.add(index, "XFA version of the form: only the normal fields stay");
     }
     form.remove(b"SigFlags");
+    if places > 0 {
+        form.set("SigFlags", 1);
+    }
     let calculated: Vec<Object> = array(doc, &form, b"CO")
         .iter()
         .filter(|c| c.as_reference().is_ok_and(|id| doc.has_object(id) && seen.contains(&id)))
@@ -403,6 +502,7 @@ fn prune_form(doc: &mut Document, notes: &HashSet<ObjectId>, whole: bool, index:
             d.set("AcroForm", form);
         }
     }
+    Ok(())
 }
 
 fn notes_pages(doc: &Document) -> Vec<ObjectId> {
@@ -461,8 +561,19 @@ fn prune_tags(doc: &mut Document, pages: &[ObjectId], gone: &HashSet<ObjectId>, 
                 Ok(Object::Reference(id)) if doc.get_object(*id).is_ok_and(|o| o.as_array().is_ok()) => array(doc, &d, b"K").to_vec(),
                 Ok(Object::Array(a)) => a.clone(),
                 Ok(one) => vec![one.clone()],
-                Err(_) => return (Content::Empty, d),
+                Err(_) => Vec::new(),
             };
+            if kids.is_empty() {
+                // A picture may have no content of its own, and still say in words what a removed page showed.
+                let says = [&b"Alt"[..], b"ActualText", b"E"].iter().any(|k| d.has(k));
+                let content = match (d.get(b"Pg").and_then(Object::as_reference), page) {
+                    (Ok(own), _) if self.gone.contains(&own) => Content::Gone,
+                    (_, Some(page)) if says && self.gone.contains(&page) => Content::Gone,
+                    (_, Some(_)) if says => Content::Has,
+                    _ => Content::Empty,
+                };
+                return (content, d);
+            }
             let (mut left, mut has, mut lost) = (Vec::with_capacity(kids.len()), false, false);
             for kid in kids {
                 let (content, kid) = self.kid(doc, kid, page, depth + 1);
@@ -571,25 +682,64 @@ fn page_labels(parts: &[Part], picks: &[Pick]) -> Option<Dictionary> {
 
 // ---------------------------------------------------------------- several files
 
-fn free_name(name: &[u8], taken: impl Fn(&[u8]) -> bool) -> Vec<u8> {
-    (2..)
-        .map(|n| {
-            if name.starts_with(&[0xFE, 0xFF]) {
-                [name, &format!("-{n}").encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>()].concat()
+/// Names in use. Remembers the last number given to each, so that thousands of equal names take no longer than others.
+#[derive(Default)]
+struct Taken {
+    names: HashSet<Vec<u8>>,
+    last: HashMap<Vec<u8>, usize>,
+}
+
+impl Taken {
+    /// The name itself, or with a number at the end if another one has it.
+    fn give(&mut self, name: &[u8]) -> Vec<u8> {
+        if self.names.insert(name.to_vec()) {
+            return name.to_vec();
+        }
+        loop {
+            let number = self.last.entry(name.to_vec()).and_modify(|n| *n += 1).or_insert(2);
+            let end = format!("-{number}");
+            let new = if name.starts_with(&[0xFE, 0xFF]) {
+                [name, &end.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>()].concat()
             } else {
-                [name, format!("-{n}").as_bytes()].concat()
+                [name, end.as_bytes()].concat()
+            };
+            if self.names.insert(new.clone()) {
+                return new;
             }
-        })
-        .find(|n| !taken(n))
-        .expect("numbers do not end")
+        }
+    }
+
+    /// The same for a name that people read, already decoded.
+    fn give_text(&mut self, name: &str) -> String {
+        String::from_utf8(self.give(name.as_bytes())).expect("a name with a number at the end")
+    }
+}
+
+fn attachments(doc: &Document, catalog: &Dictionary) -> Vec<(String, Object)> {
+    let files = sub(doc, catalog, b"Names").and_then(|n| sub(doc, n, b"EmbeddedFiles"));
+    tree(doc, files, b"Names").into_iter().filter_map(|(k, v)| Some((text(k.as_str().ok()?), v))).collect()
+}
+
+/// How many attachments and fields there are, and how many different names. Joining may not lower any of them.
+fn tally(doc: &Document) -> Result<[usize; 4]> {
+    let catalog = doc.catalog()?;
+    let files = attachments(doc, catalog);
+    let fields = sub(doc, catalog, b"AcroForm").map_or(&[][..], |f| array(doc, f, b"Fields"));
+    let names: HashSet<String> = fields.iter().filter_map(|f| field_name(doc, f)).collect();
+    Ok([files.len(), files.iter().map(|f| &f.0).collect::<HashSet<_>>().len(), fields.len(), names.len()])
+}
+
+fn field_name(doc: &Document, field: &Object) -> Option<String> {
+    key(doc, dict(doc, field)?, b"T").as_str().ok().map(text)
 }
 
 fn merge(base: &mut Part, mut part: Part, index: usize, report: &mut Report) -> Result<()> {
     // Named places: the same name in two files means two places.
     let mut renamed: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
     for (names, others) in [(&mut base.dests, &mut part.dests), (&mut base.old_dests, &mut part.old_dests)] {
+        let mut taken = Taken { names: names.keys().cloned().collect(), last: HashMap::new() };
         for (name, place) in std::mem::take(others) {
-            let new = if names.contains_key(&name) { free_name(&name, |n| names.contains_key(n)) } else { name.clone() };
+            let new = taken.give(&name);
             if new != name {
                 renamed.insert(name, new.clone());
             }
@@ -670,13 +820,9 @@ fn merge(base: &mut Part, mut part: Part, index: usize, report: &mut Report) -> 
 fn merge_names(doc: &Document, ours: &mut Dictionary, theirs: &Dictionary, index: usize, report: &mut Report) {
     let Some(other) = sub(doc, theirs, b"Names") else { return };
     let mut names = sub(doc, ours, b"Names").cloned().unwrap_or_default();
-    let read = |d: &Dictionary| {
-        tree(doc, sub(doc, d, b"EmbeddedFiles"), b"Names").into_iter().filter_map(|(k, v)| Some((k.as_str().ok()?.to_vec(), v)))
-    };
-    let mut files: Names = read(&names).collect();
-    for (name, file) in read(other) {
-        let name = if files.contains_key(&name) { free_name(&name, |n| files.contains_key(n)) } else { name };
-        files.insert(name, file);
+    let (mut files, mut taken) = (Vec::new(), Taken::default());
+    for (name, file) in [&*ours, theirs].into_iter().flat_map(|c| attachments(doc, c)) {
+        files.push((taken.give_text(&name), file));
     }
     if !files.is_empty() {
         names.set("EmbeddedFiles", label_tree(files));
@@ -693,30 +839,31 @@ fn merge_form(doc: &mut Document, ours: &mut Dictionary, theirs: &Dictionary, in
         ours.set("AcroForm", other);
         return;
     };
-    let name = |doc: &Document, field: &Object| dict(doc, field).and_then(|d| key(doc, d, b"T").as_str().ok().map(<[u8]>::to_vec));
     let mut fields = array(doc, &form, b"Fields").to_vec();
-    let mut taken: HashSet<Vec<u8>> = fields.iter().filter_map(|f| name(doc, f)).collect();
+    let mut taken = Taken { names: fields.iter().filter_map(|f| Some(field_name(doc, f)?.into_bytes())).collect(), last: HashMap::new() };
     let default = other.get(b"DA").ok().cloned();
     let mut clashes = 0;
     for field in array(doc, &other, b"Fields").to_vec() {
-        let old = name(doc, &field).unwrap_or_default();
-        let new = if taken.contains(&old) { free_name(&old, |n| taken.contains(n)) } else { old.clone() };
-        clashes += usize::from(new != old);
+        let old = field_name(doc, &field);
+        let new = old.as_ref().map(|old| taken.give_text(old));
         if let Some(d) = field.as_reference().ok().and_then(|id| dict_mut(doc, id)) {
-            if new != old {
-                d.set("T", Object::string_literal(new.clone()));
+            if let Some(new) = new.filter(|n| Some(n) != old.as_ref()) {
+                d.set("T", text_string(&new));
+                clashes += 1;
             }
             if let (Some(default), false) = (&default, d.has(b"DA")) {
                 d.set("DA", default.clone());
             }
         }
-        taken.insert(new);
         fields.push(field);
     }
     if clashes > 0 {
         report.add(index, format!("the name of {clashes} form fields: another file used it, so they now end in a number"));
     }
     form.set("Fields", fields);
+    if key(doc, &other, b"SigFlags").as_i64().is_ok() {
+        form.set("SigFlags", 1);
+    }
     let order = [array(doc, &form, b"CO"), array(doc, &other, b"CO")].concat();
     if !order.is_empty() {
         form.set("CO", order);
@@ -790,18 +937,39 @@ fn merge_tags(
     if mine.is_some() != other.is_some() {
         report.add(index, "full tagging: only part of the result has tags for screen readers");
     }
-    let Some(other) = other else { return };
+    let spoken = |c: &Dictionary| key(doc, c, b"Lang").as_str().map(text).unwrap_or_default();
+    let lang = Some(spoken(theirs)).filter(|l| !l.is_empty() && *l != spoken(ours));
+    let Some(other) = other else {
+        if lang.is_some() {
+            report.add(index, "its language: it has no tags that could say it, and the result is read in that of the first file");
+        }
+        return;
+    };
+    let kids = |doc: &Document, d: &Dictionary| match key(doc, d, b"K") {
+        Object::Array(a) => a.clone(),
+        Object::Null => Vec::new(),
+        _ => d.get(b"K").cloned().into_iter().collect(),
+    };
+    if let (Some(lang), Ok(mut from)) = (lang, doc.get_dictionary(other).cloned()) {
+        let mut tags = kids(doc, &from);
+        for tag in &mut tags {
+            let tag = match tag {
+                Object::Reference(id) => dict_mut(doc, *id),
+                other => other.as_dict_mut().ok(),
+            };
+            if let Some(tag) = tag.filter(|t| !t.has(b"Lang")) {
+                tag.set("Lang", text_string(&lang));
+            }
+        }
+        from.set("K", tags);
+        doc.objects.insert(other, from.into());
+    }
     let Some(mine) = mine else {
         ours.set("StructTreeRoot", other);
         ours.set("MarkInfo", theirs.get(b"MarkInfo").cloned().unwrap_or(Object::Null));
         return;
     };
     let (Ok(mut to), Ok(from)) = (doc.get_dictionary(mine).cloned(), doc.get_dictionary(other).cloned()) else { return };
-    let kids = |doc: &Document, d: &Dictionary| match key(doc, d, b"K") {
-        Object::Array(a) => a.clone(),
-        Object::Null => Vec::new(),
-        _ => d.get(b"K").cloned().into_iter().collect(),
-    };
     let added = kids(doc, &from);
     for kid in &added {
         if let Some(d) = kid.as_reference().ok().and_then(|id| dict_mut(doc, id)) {
@@ -890,6 +1058,7 @@ fn build_pages(doc: &mut Document, catalog: ObjectId, picks: &[Pick], ids: &[Vec
             // A page used twice: the copy has the same content, and links of its own.
             page.remove(b"StructParents");
             let mut own = Vec::new();
+            let mut copies: HashMap<ObjectId, ObjectId> = HashMap::new();
             for note in array(doc, &page, b"Annots").to_vec() {
                 match dict(doc, &note).cloned() {
                     Some(d) if is_name(doc, &d, b"Subtype", b"Widget") => {
@@ -897,10 +1066,22 @@ fn build_pages(doc: &mut Document, catalog: ObjectId, picks: &[Pick], ids: &[Vec
                     }
                     Some(mut d) => {
                         d.remove(b"StructParent");
-                        d.remove(b"Popup");
-                        own.push(Object::Reference(doc.add_object(d)));
+                        let copy = doc.add_object(d);
+                        copies.extend(note.as_reference().map(|old| (old, copy)));
+                        own.push(Object::Reference(copy));
                     }
                     None => {}
+                }
+            }
+            // The box of a comment and its replies speak of the copy, not of the note of the first page.
+            for &copy in copies.values() {
+                let Some(d) = dict_mut(doc, copy) else { continue };
+                for name in [&b"Popup"[..], b"Parent", b"IRT"] {
+                    match d.get(name).and_then(Object::as_reference).map(|old| copies.get(&old)) {
+                        Ok(Some(&new)) => d.set(name, new),
+                        Ok(None) => drop(d.remove(name)),
+                        Err(_) => {}
+                    }
                 }
             }
             page.set("Annots", own);
