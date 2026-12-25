@@ -1,6 +1,7 @@
 //! The package as a deck, and the edits. Every edit patches the text of the
 //! parts it needs; the rest is copied from the original when saving.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -41,7 +42,13 @@ pub struct Deck {
     pub(crate) main: String,
     /// Names given to pictures. An undone one is not used again, because the page may still have the old picture.
     pictures: BTreeSet<String>,
+    /// The order of the slides, with the two parts it was read from.
+    known_order: RefCell<Option<KnownOrder>>,
 }
+
+/// What a part has in the edits: nothing, that it was removed, or its bytes.
+type Edited = Option<Option<Arc<[u8]>>>;
+type KnownOrder = ([Edited; 2], Arc<Vec<(u32, String)>>);
 
 impl Deck {
     pub fn open(bytes: Vec<u8>) -> Result<Deck> {
@@ -52,7 +59,7 @@ impl Deck {
             .find(|r| rel_kind(&r.rel_type) == "officeDocument" && !r.external)
             .map(|r| resolve_target("", &r.target))
             .ok_or_else(|| Error::MissingPart("presentation".into()))?;
-        let deck = Deck { package, edits: BTreeMap::new(), main, pictures: BTreeSet::new() };
+        let deck = Deck { package, edits: BTreeMap::new(), main, pictures: BTreeSet::new(), known_order: RefCell::new(None) };
         let text = deck.text(&deck.main)?;
         if parse(&deck.main, &text)?.root().is_none_or(|r| doc_local(&text, r) != "presentation") {
             return Err(Error::Invalid("not a presentation".into()));
@@ -160,14 +167,36 @@ impl Deck {
 
     /// Slide id and part, in order.
     pub(crate) fn slide_ids(&self) -> Result<Vec<(u32, String)>> {
+        self.order().map(|o| o.to_vec())
+    }
+
+    /// The same, read again only when the parts that say it changed: a letter asks for it many times.
+    pub(crate) fn order(&self) -> Result<Arc<Vec<(u32, String)>>> {
+        let from = [self.edits.get(&self.main).cloned(), self.edits.get(&rels_path(&self.main)).cloned()];
+        let same = |a: &Edited, b: &Edited| match (a, b) {
+            (Some(Some(a)), Some(Some(b))) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if let Some((of, order)) = self.known_order.borrow().as_ref() {
+            if of.iter().zip(&from).all(|(a, b)| same(a, b)) {
+                return Ok(order.clone());
+            }
+        }
+        let order = Arc::new(self.read_order()?);
+        *self.known_order.borrow_mut() = Some((from, order.clone()));
+        Ok(order)
+    }
+
+    fn read_order(&self) -> Result<Vec<(u32, String)>> {
         let text = self.text(&self.main)?;
         let doc = parse(&self.main, &text)?;
         let rels = self.rels(&self.main);
+        let rels: BTreeMap<&str, &Rel> = rels.iter().rev().map(|r| (r.id.as_str(), r)).collect();
         let Some(list) = child(&doc, doc.root().unwrap_or(0), "sldIdLst") else { return Ok(Vec::new()) };
         let mut out = Vec::new();
         for s in doc.elements(list) {
             let id = doc.plain(s, "id").and_then(|v| v.parse().ok());
-            let rel = doc.attr(s, Ns::R, "id").and_then(|r| rels.iter().find(|x| x.id == r));
+            let rel = doc.attr(s, Ns::R, "id").and_then(|r| rels.get(r.as_ref()));
             if let (Some(id), Some(rel)) = (id, rel) {
                 out.push((id, resolve_target(&self.main, &rel.target)));
             }
@@ -176,7 +205,7 @@ impl Deck {
     }
 
     pub(crate) fn slide(&self, index: usize) -> Result<(u32, String)> {
-        self.slide_ids()?.into_iter().nth(index).ok_or_else(|| Error::Invalid(format!("no slide {}", index + 1)))
+        self.order()?.get(index).cloned().ok_or_else(|| Error::Invalid(format!("no slide {}", index + 1)))
     }
 
     pub(crate) fn set_hidden(&mut self, slide: &str, on: bool) -> Result<()> {
