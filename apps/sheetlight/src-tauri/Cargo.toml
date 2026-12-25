@@ -9,7 +9,7 @@ edition = "2021"
 
 [lib]
 name = "sheetlight_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -35,6 +35,9 @@ zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
 calamine = { version = "0.40", default-features = false }
 encoding_rs = "0.8"
 memchr = "2"
+# The compression of the big parts of a package, in several threads (`xlsx_package::deflate`).
+flate2 = { version = "1", default-features = false }
+crc32fast = "1"
 # Engine actor replies (already in the tree through tauri / ironcalc).
 tokio = { version = "1", features = ["sync"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }

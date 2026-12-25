@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::io::Cursor;
 
 use ironcalc::export::save_xlsx_to_writer;
-use ironcalc::import::load_from_xlsx_bytes;
 use ironcalc_base::types::{Cell, Workbook};
 use ironcalc_base::Model;
 
@@ -16,7 +15,9 @@ use super::units::px_to_chars;
 use super::{area, WorkbookBackend};
 use crate::engine::backend::ImportedWorkbook;
 use crate::engine::types::*;
+use crate::xlsx_package::package::Package;
 use crate::xlsx_package::patch::styles::mark;
+use crate::xlsx_package::patch::without_data_tables;
 
 /// Model locale: `en` keeps formulas in en-US syntax (`,` separates arguments).
 pub const MODEL_LOCALE: &str = "en";
@@ -25,7 +26,7 @@ pub const DEFAULT_TIMEZONE: &str = "Europe/Madrid";
 /// Name of the first sheet of a new workbook (Excel es-ES).
 pub const FIRST_SHEET_NAME: &str = "Hoja1";
 
-fn parse_error(message: impl std::fmt::Display) -> EngineError {
+pub(super) fn parse_error(message: impl std::fmt::Display) -> EngineError {
     eprintln!("[engine] load error: {message}");
     EngineError::new(EngineErrorCode::Parse, "No se pudo leer el archivo: el formato no es válido o está dañado.")
 }
@@ -45,18 +46,21 @@ pub fn new_workbook() -> EngineResult<WorkbookBackend> {
     Ok(WorkbookBackend::from_model(empty_model("Libro1")?, Vec::new()))
 }
 
-/// Parses xlsx bytes into an IronCalc model (locale `en`).
+/// Loads an xlsx package into an IronCalc model (locale `en`).
 ///
 /// The formats are marked with the one of the file they are (see `patch::styles`), and the dates
 /// that count from 1904 are moved to the ones the engine uses.
 /// `look` sees the workbook before its formulas are worked out.
-pub fn load_with(bytes: &[u8], name: &str, dates_from_1904: bool, look: impl FnOnce(&Workbook)) -> EngineResult<Model<'static>> {
-    let mut workbook = load_from_xlsx_bytes(bytes, name, MODEL_LOCALE, DEFAULT_TIMEZONE).map_err(|e| parse_error(e.user_message()))?;
+pub fn load_with(pkg: &Package, name: &str, dates_from_1904: bool, look: impl FnOnce(&Workbook)) -> EngineResult<Model<'static>> {
+    // The engine refuses files with data tables.
+    let readable = without_data_tables(pkg);
+    let pkg = readable.as_ref().unwrap_or(pkg);
+    let mut workbook = super::read::workbook(pkg, name)?;
     mark(&mut workbook.styles);
     if dates_from_1904 {
         move_dates(&mut workbook);
     }
-    super::formulas::fix(bytes, &mut workbook);
+    super::formulas::fix(pkg, &mut workbook);
     look(&workbook);
     let mut model = Model::from_workbook(workbook, MODEL_LANGUAGE).map_err(parse_error)?;
     model.evaluate();

@@ -11,6 +11,7 @@ from .recipes import RECIPES
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="qa.ps1", description="Compares Sheetlight with Excel.")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in {

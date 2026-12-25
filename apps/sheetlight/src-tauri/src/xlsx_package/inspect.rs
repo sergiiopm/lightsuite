@@ -44,16 +44,13 @@ impl Counts {
     }
 }
 
-pub fn inspect(bytes: &[u8]) -> EngineResult<OriginalPackage> {
+pub fn inspect(bytes: &[u8]) -> EngineResult<(OriginalPackage, Package)> {
     let bytes = Arc::new(bytes.to_vec());
     let package = Package::read_shared(bytes.clone())?;
     let mut out = scan(&package);
-    if let Some(readable) = patch::without_data_tables(&package) {
-        out.engine_bytes = Some(readable.write_stored()?);
-    }
     out.dates_from_1904 = patch::dates_from_1904(&package);
     out.bytes = bytes;
-    Ok(out)
+    Ok((out, package))
 }
 
 /// What the engine does not load. Nothing is lost on save (see `patch`): the warnings only say
@@ -66,7 +63,7 @@ pub fn scan(package: &Package) -> OriginalPackage {
     workbook_level(package, &mut counts);
 
     for (index, (_, path)) in package.worksheets().into_iter().enumerate() {
-        let Some(text) = package.text(&path) else { continue };
+        let Some(text) = package.view(&path) else { continue };
         // Depth 1 only: `sheetData` can hold millions of cells.
         let elems = xml::elements_upto(&text, 1);
         let Some(root) = xml::root(&elems) else { continue };

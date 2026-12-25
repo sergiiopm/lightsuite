@@ -260,8 +260,9 @@ impl EngineState {
     }
 
     pub fn open_xlsx_bytes(&mut self, bytes: &[u8], name: &str, path: Option<String>) -> EngineResult<DocumentInfo> {
-        let original = xlsx_package::inspect(bytes)?;
-        let backend = WorkbookBackend::open(&original, name)?;
+        let (original, package) = xlsx_package::inspect_package(bytes)?;
+        let backend = WorkbookBackend::open_package(&original, &package, name)?;
+        drop(package);
         let mut doc = Self::workbook_doc(backend, SourceFormat::Xlsx, path);
         doc.warnings = original.warnings.clone();
         if let Backend::Workbook(workbook) = &doc.backend {

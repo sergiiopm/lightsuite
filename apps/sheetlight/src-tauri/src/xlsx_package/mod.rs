@@ -7,6 +7,7 @@
 
 pub(crate) mod a1;
 mod drawing;
+mod deflate;
 mod inspect;
 pub(crate) mod package;
 pub(crate) mod patch;
@@ -58,14 +59,17 @@ pub struct OriginalPackage {
     /// Data-validation ranges by sheet index (for `cell_flag::VALIDATION`).
     pub data_validations: Vec<(usize, Vec<CellRange>)>,
     pub bytes: Arc<Vec<u8>>,
-    /// The file as the engine has to read it, when it cannot read it as it is.
-    pub engine_bytes: Option<Vec<u8>>,
     pub dates_from_1904: bool,
 }
 
 /// Scans an `.xlsx` / `.xlsm` package. Fails only when the bytes are not a
 /// zip package at all (IronCalc would fail too).
 pub fn inspect(bytes: &[u8]) -> EngineResult<OriginalPackage> {
+    Ok(inspect_package(bytes)?.0)
+}
+
+/// The same, with the package read: it takes much more memory than the file.
+pub(crate) fn inspect_package(bytes: &[u8]) -> EngineResult<(OriginalPackage, package::Package)> {
     inspect::inspect(bytes)
 }
 

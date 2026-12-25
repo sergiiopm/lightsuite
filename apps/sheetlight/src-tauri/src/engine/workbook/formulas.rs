@@ -17,13 +17,11 @@ use crate::xlsx_package::{a1, xml};
 
 const THIS_ROW: &str = "[#This Row]";
 
-pub(super) fn fix(bytes: &[u8], workbook: &mut Workbook) {
+pub(super) fn fix(pkg: &Package, workbook: &mut Workbook) {
     if !workbook.tables.is_empty() {
-        if let Ok(pkg) = Package::read(bytes) {
-            for (index, (_, path)) in pkg.worksheets().iter().enumerate() {
-                if let Some(text) = pkg.text(path) {
-                    relative_rows(&text, workbook, index);
-                }
+        for (index, (_, path)) in pkg.worksheets().iter().enumerate() {
+            if let Some(text) = pkg.view(path) {
+                relative_rows(&text, workbook, index);
             }
         }
     }

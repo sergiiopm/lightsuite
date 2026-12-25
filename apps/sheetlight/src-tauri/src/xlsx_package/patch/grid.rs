@@ -65,8 +65,10 @@ impl<'a> Iterator for Pieces<'a> {
             let name = piece.name();
             // `</name>`, looked for from the start tag on.
             let mut from = gt + 1;
+            // A row has thousands of other end tags inside, so its own is looked for.
+            let end_tag = if name.len() < 3 { "</".to_string() } else { format!("</{name}") };
             loop {
-                let Some(at) = memchr::memmem::find(&text.as_bytes()[from..], b"</").map(|p| p + from) else {
+                let Some(at) = memchr::memmem::find(&text.as_bytes()[from..], end_tag.as_bytes()).map(|p| p + from) else {
                     self.rest = "";
                     piece.inner = &text[gt + 1..];
                     return Some(piece);

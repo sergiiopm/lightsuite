@@ -18,6 +18,7 @@ mod locale_in;
 mod ops;
 mod paste;
 mod queries;
+mod read;
 mod save;
 mod sheets;
 mod shift;
@@ -39,6 +40,7 @@ use super::backend::{ApplyOutcome, DocumentBackend};
 use super::blocks::BlockCells;
 use super::types::*;
 use crate::xlsx_package::patch::Shift;
+use crate::xlsx_package::package::Package;
 use crate::xlsx_package::OriginalPackage;
 
 pub use clipboard::copy_values;
@@ -216,9 +218,13 @@ impl WorkbookBackend {
 
     /// Opens an `.xlsx`: what the engine reads plus what `inspect` found.
     pub fn open(original: &OriginalPackage, name: &str) -> EngineResult<Self> {
-        let bytes = original.engine_bytes.as_deref().unwrap_or(&original.bytes);
+        Self::open_package(original, &Package::read_shared(original.bytes.clone())?, name)
+    }
+
+    /// The same, with the package already read.
+    pub fn open_package(original: &OriginalPackage, pkg: &Package, name: &str) -> EngineResult<Self> {
         let mut in_file = HashMap::new();
-        let model = io::load_with(bytes, name, original.dates_from_1904, |workbook| in_file = save::file_results(workbook))?;
+        let model = io::load_with(pkg, name, original.dates_from_1904, |workbook| in_file = save::file_results(workbook))?;
         let different = save::different_results(&in_file, &model);
         let mut extras: Vec<SheetExtra> =
             (0..model.workbook.worksheets.len()).map(|i| SheetExtra { original_index: Some(i), ..SheetExtra::default() }).collect();

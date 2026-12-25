@@ -157,6 +157,9 @@ impl CellWriter<'_> {
         // Up to here the original is copied, and from here it is pending.
         let mut copied = 0;
         for (row, piece) in grid::rows(data) {
+            if wanted.peek().is_none() && masters.is_empty() {
+                break;
+            }
             let start = piece.text.as_ptr() as usize - data.as_ptr() as usize;
             while let Some((new, cells)) = wanted.next_if(|(r, _)| *r < row) {
                 out.push_str(&data[copied..start]);

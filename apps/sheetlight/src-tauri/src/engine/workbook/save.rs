@@ -75,9 +75,7 @@ impl WorkbookBackend {
         let (paths, moved) = structure::apply(&mut pkg, &self.plan());
         let mut results = HashMap::new();
         let baseline = {
-            let readable = if moved { Some(patch::without_data_tables(&pkg).unwrap_or_else(|| pkg.clone()).write_stored()?) } else { None };
-            let bytes = readable.as_deref().or(original.engine_bytes.as_deref()).unwrap_or(&original.bytes);
-            io::load_with(bytes, "base", original.dates_from_1904, |workbook| {
+            io::load_with(&pkg, "base", original.dates_from_1904, |workbook| {
                 if moved {
                     results = file_results(workbook);
                 }
@@ -120,6 +118,7 @@ impl WorkbookBackend {
         let Diff { styles, strings, .. } = diff;
         changes.styles = styles.finish();
         changes.strings = strings.added;
+        drop(baseline);
         lost.extend(patch::write(&mut pkg, &paths, &changes)?);
         lost.dedup();
         Ok((pkg.write()?, lost))

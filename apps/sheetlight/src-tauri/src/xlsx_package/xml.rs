@@ -116,10 +116,15 @@ pub fn elements_upto(xml: &str, max_depth: u32) -> Vec<Elem<'_>> {
         } else {
             None
         };
-        if !empty {
-            stack.push(slot);
-        }
         i = end;
+        if empty {
+            continue;
+        }
+        if depth == max_depth && name == "sheetData" {
+            // The cells are most of the file, and nobody asked for them.
+            i = memchr::memmem::find(&bytes[end..], b"</sheetData").map_or(bytes.len(), |at| end + at);
+        }
+        stack.push(slot);
     }
     // Unclosed elements end at the end of the text.
     for index in stack.into_iter().flatten() {

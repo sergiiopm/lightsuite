@@ -1,6 +1,7 @@
 //! OPC package plumbing: zip entries, relationships, content types and part
 //! path arithmetic.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 use std::sync::Arc;
@@ -74,15 +75,20 @@ impl Package {
     }
 
     pub fn write(&self) -> EngineResult<Vec<u8>> {
-        self.write_with(zip::CompressionMethod::Deflated)
+        self.write_with(zip::CompressionMethod::Deflated, &HashMap::new())
     }
 
     /// Like `write`, without spending time compressing what changed.
     pub fn write_stored(&self) -> EngineResult<Vec<u8>> {
-        self.write_with(zip::CompressionMethod::Stored)
+        self.write_replacing(&HashMap::new())
     }
 
-    fn write_with(&self, method: zip::CompressionMethod) -> EngineResult<Vec<u8>> {
+    /// Like `write_stored`, with other contents for some parts.
+    pub fn write_replacing(&self, parts: &HashMap<&str, Vec<u8>>) -> EngineResult<Vec<u8>> {
+        self.write_with(zip::CompressionMethod::Stored, parts)
+    }
+
+    fn write_with(&self, method: zip::CompressionMethod, parts: &HashMap<&str, Vec<u8>>) -> EngineResult<Vec<u8>> {
         let mut source = if self.entries.iter().any(|e| e.raw.is_some()) {
             Some(zip::ZipArchive::new(Cursor::new(self.source.as_slice())).map_err(write_error)?)
         } else {
@@ -93,14 +99,23 @@ impl Package {
         // `[Content_Types].xml` first, as Excel writes it.
         let (types, rest): (Vec<&Entry>, Vec<&Entry>) = self.entries.iter().partition(|e| e.name == CONTENT_TYPES);
         for entry in types.into_iter().chain(rest) {
-            match (entry.raw, source.as_mut()) {
+            let new = parts.get(entry.name.as_str());
+            match (entry.raw.filter(|_| new.is_none()), source.as_mut()) {
                 (Some(i), Some(archive)) => {
                     let file = archive.by_index_raw(i).map_err(write_error)?;
                     zip.raw_copy_file_rename(file, entry.name.as_str()).map_err(write_error)?;
                 }
                 _ => {
-                    zip.start_file(entry.name.as_str(), options.large_file(entry.data.len() as u64 > u64::from(u32::MAX) / 2)).map_err(write_error)?;
-                    zip.write_all(&entry.data).map_err(write_error)?;
+                    let data = new.unwrap_or(&entry.data);
+                    if method == zip::CompressionMethod::Deflated {
+                        if let Some(part) = super::deflate::zip_of(&entry.name, data) {
+                            let mut part = zip::ZipArchive::new(Cursor::new(part)).map_err(write_error)?;
+                            zip.raw_copy_file(part.by_index_raw(0).map_err(write_error)?).map_err(write_error)?;
+                            continue;
+                        }
+                    }
+                    zip.start_file(entry.name.as_str(), options.large_file(data.len() as u64 > u64::from(u32::MAX) / 2)).map_err(write_error)?;
+                    zip.write_all(data).map_err(write_error)?;
                 }
             }
         }
@@ -113,6 +128,11 @@ impl Package {
 
     /// Part as text (lossy for invalid UTF-8; OOXML parts are UTF-8).
     pub fn text(&self, path: &str) -> Option<String> {
+        self.view(path).map(Cow::into_owned)
+    }
+
+    /// Like `text`, without a copy when the part is as it should be.
+    pub fn view(&self, path: &str) -> Option<Cow<'_, str>> {
         self.get(path).map(decode_xml)
     }
 
@@ -200,14 +220,14 @@ impl Package {
 }
 
 /// Decodes an XML part: UTF-8 (BOM stripped) or UTF-16 with BOM.
-pub fn decode_xml(bytes: &[u8]) -> String {
+pub fn decode_xml(bytes: &[u8]) -> Cow<'_, str> {
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         let (text, _, _) = encoding_rs::UTF_16LE.decode(bytes);
         // It is written back as UTF-8.
-        return text.replacen("UTF-16", "UTF-8", 1).replacen("utf-16", "UTF-8", 1);
+        return Cow::Owned(text.replacen("UTF-16", "UTF-8", 1).replacen("utf-16", "UTF-8", 1));
     }
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    String::from_utf8_lossy(bytes).into_owned()
+    String::from_utf8_lossy(bytes)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
