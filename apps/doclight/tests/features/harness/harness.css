@@ -3,8 +3,8 @@
 html, body, #root { height: 100%; margin: 0; }
 body { font: 500 13px/1.4 var(--ui); color: var(--ink); background: var(--chrome); overflow: hidden; -webkit-font-smoothing: antialiased; }
 #root > main { height: 100%; display: flex; }
-.canvas { position: relative; flex: 1; min-width: 0; background: var(--canvas); }
-.scroll { position: absolute; inset: 0; overflow: auto; padding: 28px 0 60px; scrollbar-width: thin; }
+.canvas { position: relative; flex: 1; min-width: 0; background: var(--canvas); display: flex; flex-direction: column; }
+.scroll { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 28px 0 60px; scrollbar-width: thin; }
 .dl-stage { --dl-paper: var(--paper); --dl-sheet-shadow: var(--paper-shadow); }
 :root {
   --dl-accent: var(--ink); --dl-auto-color: var(--ink); --dl-insertion: var(--ins); --dl-deletion: var(--del); --dl-comment: color-mix(in srgb, var(--note) 80%, transparent);

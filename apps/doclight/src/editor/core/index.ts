@@ -15,6 +15,8 @@ export { BASE_CSS, documentCss } from "./styles/css";
 export { colorCss, inkCss, paperCss } from "./styles/colors";
 export { borderCss, paragraphCss, runCss } from "./styles/declarations";
 export { clearFontMetrics, fontRatio } from "./styles/fonts";
+export { declareFonts, loadFonts, type FontSource } from "./styles/font-faces";
+export { usedFonts, type FontUse } from "./styles/used-fonts";
 export { formatNumber, labelText } from "./numbering/format";
 export { ListCounter, type ListItem } from "./numbering/counter";
 export { partsForSaving } from "./plugins/references";

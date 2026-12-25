@@ -263,7 +263,7 @@ export interface Settings {
 }
 
 export interface PreservedFeature {
-  kind: "chart" | "smartArt" | "ole" | "macro" | "contentControl" | "signature" | "columns" | "other";
+  kind: "chart" | "smartArt" | "ole" | "macro" | "contentControl" | "signature" | "columns" | "watermark" | "drawing" | "oldImage" | "other";
   count: number;
 }
 

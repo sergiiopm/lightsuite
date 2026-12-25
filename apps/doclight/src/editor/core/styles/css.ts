@@ -29,7 +29,7 @@ export const BASE_CSS = `
 .dl-doc p.dl-join-before{margin-top:0;border-top:var(--dl-between,none)}
 .dl-doc p.dl-join-after{margin-bottom:0;border-bottom:none;padding-bottom:var(--dl-sa)}
 .dl-doc p.dl-nodeco{text-decoration:none}
-.dl-doc p.dl-num::before{content:attr(data-num);box-sizing:border-box;display:inline-block;white-space:pre;text-indent:0;text-decoration:none;min-width:max(-1*var(--dl-fi),0pt);font-weight:var(--dl-lw,inherit);font-style:var(--dl-li,inherit);color:var(--dl-lc,inherit);font-size:var(--dl-ls,inherit)}
+.dl-doc p.dl-num::before{content:attr(data-num);box-sizing:border-box;display:inline-block;white-space:pre;text-indent:0;text-decoration:none;min-width:max(-1*var(--dl-fi),0pt);font-weight:var(--dl-lw,inherit);font-style:var(--dl-li,inherit);color:var(--dl-lc,inherit);font-size:var(--dl-ls,inherit);font-family:var(--dl-ln,inherit)}
 .dl-doc .dl-table{--dl-ct:0pt;--dl-cr:5.4pt;--dl-cb:0pt;--dl-cl:5.4pt;--dl-bt:none;--dl-bb:none;--dl-bl:none;--dl-br:none;--dl-bh:none;--dl-bv:none;border-collapse:collapse;border-spacing:0;color:var(--dl-auto-color,#000)}
 .dl-doc .dl-table.dl-fixed{table-layout:fixed}
 .dl-doc .dl-table>tbody>tr>td{box-sizing:border-box;position:relative;vertical-align:top;padding:var(--dl-ct) var(--dl-cr) var(--dl-cb) var(--dl-cl);border-style:none}

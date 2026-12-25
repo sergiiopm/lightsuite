@@ -53,8 +53,11 @@ export const en: typeof es = {
   smartArt: "{count} SmartArt diagram|{count} SmartArt diagrams",
   ole: "{count} embedded object|{count} embedded objects",
   macro: "macros|macros",
-  contentControl: "{count} content control|{count} content controls",
+  controls: "It has {count} content control. You can change its text here. Lists, dates and check boxes are changed in Word.|It has {count} content controls. You can change their text here. Lists, dates and check boxes are changed in Word.",
+  watermark: "a watermark|a watermark",
+  drawing: "{count} drawing|{count} drawings",
+  oldImage: "{count} image in an old Word format|{count} images in an old Word format",
   signature: "a digital signature, which will no longer be valid|digital signatures, which will no longer be valid",
   columns: "columns|columns",
-  other: "{count} special element|{count} special elements",
+  other: "{count} part that Doclight doesn't recognize|{count} parts that Doclight doesn't recognize",
 };

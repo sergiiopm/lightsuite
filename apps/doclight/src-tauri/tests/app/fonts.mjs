@@ -1,0 +1,101 @@
+/**
+ * Documents in Aptos, with the fonts that Office keeps on this PC and without them:
+ *
+ *   node src-tauri/tests/app/fonts.mjs --debug   from apps/doclight, with `npx tauri build --debug --no-bundle`
+ */
+import assert from "node:assert/strict";
+import { cp, readFile, readdir } from "node:fs/promises";
+import path from "node:path";
+import { open } from "./document.mjs";
+import { corpus, run, until } from "./harness.mjs";
+
+const cache = path.join(process.env.LOCALAPPDATA, "Microsoft/FontCache/4/CloudFonts/Aptos");
+const hasOffice = await readdir(cache).then((files) => files.length > 0, () => false);
+if (!hasOffice) console.log("\nSKIPPED: Office keeps no Aptos on this PC. Only the case without it is tested.\n");
+
+const names = ["43-aptos-en", "44-aptos-display-es", "45-aptos-narrow-en"];
+const pagesOf = async (name) => JSON.parse(await readFile(path.join(corpus, `../reference/${name}.json`), "utf8")).pages;
+const start = async (name, env) => {
+  const t = await open(undefined, env);
+  await cp(path.join(corpus, `${name}.docx`), t.at.file(`${name}.docx`));
+  await t.press("Control+o");
+  await t.answer(t.at.file(`${name}.docx`));
+  await until(async () => (await t.tab()) === name, "the document did not open");
+  /** The table of contents: its entries and page numbers. */
+  const toc = () => t.text.evaluate((root) => Array.from(root.querySelectorAll("p"), (p) => p.textContent).slice(1, 26));
+  const pdf = async () => {
+    const bytes = (await readFile(t.at.file("out.pdf"))).toString("latin1");
+    return { pages: [...bytes.matchAll(/\/MediaBox ?\[/g)].length, fonts: [...new Set([...bytes.matchAll(/\/BaseFont ?\/(?:[A-Z]{6}\+)?([^\s/<>[\]()]+)/g)].map((match) => match[1]))] };
+  };
+  const written = () => until(() => readFile(t.at.file("out.pdf")).then((bytes) => bytes.includes("%%EOF"), () => false), "no PDF");
+  return Object.assign(t, { toc, pdf, written });
+};
+
+let failed = 0;
+for (const name of hasOffice ? names : []) {
+  const t = await start(name);
+  const pages = await pagesOf(name);
+  failed += await run(name, {
+    async "has the pages of Word"() {
+      await t.page.getByText(new RegExp(`\\bde ${pages}\\b`)).first().waitFor();
+      const loaded = await t.page.evaluate(() => [...document.fonts].map((face) => `${face.family} ${face.status}`));
+      assert(loaded.some((face) => /^"?Aptos.* loaded$/.test(face)), `no face loaded: ${loaded}`);
+      assert.equal(await t.page.locator(".notice", { hasText: "fuente" }).count(), 0);
+    },
+    async "F9 writes the numbers Word wrote"() {
+      const before = await t.toc();
+      assert(before.filter((text) => /\d$/.test(text)).length > 20, "no table of contents");
+      await t.press("F9");
+      await t.page.waitForTimeout(800);
+      assert.equal(await t.page.locator("dialog[open]").count(), 0);
+      assert.deepEqual(await t.toc(), before);
+    },
+    async "the PDF has them too, in the same font"() {
+      await t.command("PDF");
+      await t.answer(t.at.file("out.pdf"));
+      await t.written();
+      const pdf = await t.pdf();
+      console.log("  fonts of the PDF:", pdf.fonts.join(" "));
+      assert.equal(pdf.pages, pages);
+      assert(pdf.fonts.some((font) => font.startsWith("Aptos")) && !pdf.fonts.some((font) => /Arial|Segoe/.test(font)), pdf.fonts.join());
+    },
+    async "the page gets no other file"() {
+      const answers = await t.page.evaluate(() => Promise.all(
+        ["1", "..%2F..%2Fa.ttf", "C%3A%5CWindows%5CFonts%5Carial.ttf", "..%5CCatalog%5Ca.xml"].map((id) => fetch(`http://doclight-media.localhost/font/office/${id}`).then(({ status }) => status)),
+      ));
+      assert.deepEqual(answers, [404, 404, 404, 404]);
+    },
+  }, t);
+  await t.at.clean();
+}
+
+{
+  const t = await start(names[0], { DOCLIGHT_OFFICE_FONTS: "C:\\nowhere" });
+  const dialog = t.page.locator("dialog[open]");
+  failed += await run("without the fonts", {
+    async "says which one is missing"() {
+      await t.page.locator(".notice", { hasText: "Aptos y Aptos Display" }).waitFor();
+    },
+    async "asks before the page numbers"() {
+      const before = await t.toc();
+      await t.press("F9");
+      await dialog.getByText("Los números de página se calculan con una fuente parecida").waitFor();
+      await dialog.getByRole("button", { name: "Cancelar" }).click();
+      assert.deepEqual(await t.toc(), before);
+      await t.press("F9");
+      await dialog.getByRole("button", { name: "Actualizar igualmente" }).click();
+      await dialog.waitFor({ state: "detached" });
+    },
+    async "asks before the PDF"() {
+      await t.command("PDF");
+      await dialog.getByRole("button", { name: "Crear el PDF igualmente" }).click();
+      await t.answer(t.at.file("out.pdf"));
+      await t.written();
+      const pdf = await t.pdf();
+      console.log("  pages:", pdf.pages, "fonts of the PDF:", pdf.fonts.join(" "));
+      assert(pdf.fonts.some((font) => /Segoe/.test(font)), pdf.fonts.join());
+    },
+  }, t);
+  await t.at.clean();
+}
+process.exit(failed ? 1 : 0);

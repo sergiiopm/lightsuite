@@ -66,6 +66,22 @@ describe("frames", () => {
     expect(new Set(lines)).toEqual(new Set([0]));
     expect(left).toBeCloseTo(-width, 0);
   });
+  it("leaves the space of the paragraphs around a drop cap as it is without it", async () => {
+    const between = await page().evaluate(async () => {
+      const { content } = harness;
+      const cap = content.p("X", { rawPPr: '<w:pPr><w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/></w:pPr>' } as never);
+      const gap = async (middle: ReturnType<typeof content.p>[]) => {
+        await harness.open(content.doc(content.p("Above", { spaceAfter: 160 }), ...middle, content.p("beside ".repeat(100).trim(), { spaceBefore: 240 })), content.plainParts());
+        harness.layout.flush();
+        const [above, below] = [...harness.view.dom.querySelectorAll("p:not(.dl-frame)")].map((el) => el.getBoundingClientRect());
+        return below.top - above.bottom;
+      };
+      return [await gap([]), await gap([cap])];
+    });
+    expect(between[0]).toBeCloseTo(16, 0);
+    expect(between[1]).toBeCloseTo(between[0], 1);
+    expect(await drift()).toBeLessThan(0.2);
+  });
   it("never leaves the letter on the page before", async () => {
     for (const before of [47, 48, 49, 50, 51]) {
       const found = await framed('<w:pPr><w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/></w:pPr>', "X", before);

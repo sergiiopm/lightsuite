@@ -45,6 +45,8 @@ export interface BrowserControls {
   log: string[];
   /** Words that `checkWord` does not know, with their suggestions. */
   misspelled: Map<string, string[]>;
+  /** Fonts that this PC does not have. */
+  missingFonts: Set<string>;
   failNext(method: keyof Backend, code: ErrorCode): void;
   /** As if the files were opened from Explorer. */
   openFiles(paths: string[]): void;
@@ -271,6 +273,8 @@ const methods: Backend = {
 
   region: async () => ({ country: /-([A-Z]{2})$/.exec(navigator.language)?.[1] ?? "", language: navigator.language }),
   installedFonts: async () => ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Georgia", "Segoe UI", "Times New Roman", "Verdana"],
+  /** `?missingFont=Calibri` in the address opens the page without that font. */
+  findFonts: async (names) => names.map((name) => ({ name, installed: !controls.missingFonts.has(name), faces: [] })),
   checkWord: async (word) => (controls.misspelled.has(word) ? { suggestions: controls.misspelled.get(word)! } : null),
   addToDictionary: async (word) => void controls.misspelled.delete(word),
   openExternal: async (url) => {
@@ -288,6 +292,8 @@ const methods: Backend = {
   onFileChanged: changes.on,
 
   setTitle: async (title) => void (document.title = title),
+  /** `?product=Doclight Beta` in the address tries another build. */
+  product: async () => ({ name: new URLSearchParams(location.search).get("product") ?? "Doclight", version: "1.2.3" }),
   minimize: async () => {},
   toggleMaximize: async () => maximizing.emit((maximized = !maximized)),
   requestClose: async () => void (await controls.requestClose()),
@@ -322,6 +328,7 @@ const controls: BrowserControls = {
   dialogs,
   log,
   misspelled: new Map(),
+  missingFonts: new Set(new URLSearchParams(typeof location === "undefined" ? "" : location.search).getAll("missingFont")),
   failNext: (method, code) => void failures.set(method, code),
   openFiles: opening.emit,
   changeOnDisk: changes.emit,
