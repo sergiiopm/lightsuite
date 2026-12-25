@@ -964,17 +964,20 @@ def edge_cases(app, wb, tmp):
     edges.data(wb.Worksheets(1))
     ws = wb.Worksheets.Add(NONE, wb.Worksheets(1))
     ws.Name = "Casos"
+    before = app.Calculation
     app.Calculation = -4135  # manual, until every formula is in place
-    for i, formula in enumerate(edges.cases(), 1):
-        try:
-            ws.Cells(i, 1).Formula2 = formula
-        except pywintypes.com_error:
-            ws.Cells(i, 1).Value = f"'rechazada {formula}"
-    old = wb.Worksheets.Add(NONE, wb.Worksheets(2))
-    old.Name = "Antiguas"
-    for i, formula in enumerate(edges.legacy(), 20):  # no row of the data beside them
-        old.Cells(i, 30).Formula = formula
-    app.Calculation = -4105
+    try:
+        for i, formula in enumerate(edges.cases(), 1):
+            try:
+                ws.Cells(i, 1).Formula2 = formula
+            except pywintypes.com_error:
+                ws.Cells(i, 1).Value = f"'rechazada {formula}"
+        old = wb.Worksheets.Add(NONE, wb.Worksheets(2))
+        old.Name = "Antiguas"
+        for i, formula in enumerate(edges.legacy(), 20):  # no row of the data beside them
+            old.Cells(i, 30).Formula = formula
+    finally:
+        app.Calculation = before
 
 
 @recipe("29-many-rows", "100,000 rows by 20 columns with formulas", generated=True)

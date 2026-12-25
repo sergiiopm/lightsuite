@@ -57,4 +57,11 @@ fictional, and authors, dates and paths are taken out.
 ## Excel
 
 Always a new hidden Excel, never one that was already open: the process is noted in `.work` with its
-time of creation and only that one is closed. Nothing is changed in its options.
+time of creation and only that one is closed, also when the script is cut, for example by a time
+limit: a guard waits for the script to end. Open files with `excel.open`; one opened in another way
+from outside the repository is taken for the user's, shown and left open.
+
+Excel keeps many options for the user of the PC: AutoCorrect (`AutoFillFormulasInLists` too),
+separators, calculation, default format, add-ins. They are not touched. When a test needs one, it is
+read first and put back in a `finally` (`excel.remembered(…)` does it). A script that is cut does not
+get there, so such a script has no time limit. The separators and the language are never changed.

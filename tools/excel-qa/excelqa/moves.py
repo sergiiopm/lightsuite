@@ -11,7 +11,7 @@ from __future__ import annotations
 import random
 import sys
 
-import win32com.client
+from .excelapp import Excel
 
 ROWS, COLUMNS, REFERENCES = 7, 5, 40
 
@@ -52,17 +52,14 @@ def one_move(book) -> str:
 
 def main(seed: int, moves: int) -> None:
     random.seed(seed)
-    excel = win32com.client.DispatchEx("Excel.Application")
-    try:
-        excel.Visible, excel.DisplayAlerts = False, False
+    with Excel() as own:
+        excel = own.app
         for _ in range(moves):
             book = excel.Workbooks.Add()
             while book.Worksheets.Count < 2:
                 book.Worksheets.Add()
             print(one_move(book), flush=True)
             book.Close(False)
-    finally:
-        excel.Quit()
 
 
 if __name__ == "__main__":

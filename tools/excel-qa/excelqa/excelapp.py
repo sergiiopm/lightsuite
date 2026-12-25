@@ -5,13 +5,17 @@
   so a recycled pid is never hit;
 * if somebody else's workbook ends up in our instance (Windows may route a double-clicked
   file to any running Excel), it is made visible and left alone;
-* options that Excel stores in the user's profile are never touched.
+* options that Excel stores in the user's profile are never touched: `remembered` is for the
+  case that needs one;
+* when this process is cut, and `finally` does not run, a guard closes the Excel it left.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -23,6 +27,8 @@ import win32api
 import win32com.client
 import win32com.client.dynamic
 import win32con
+import win32event
+import win32gui
 import win32process
 
 TOOL_DIR = Path(__file__).resolve().parents[1]
@@ -79,8 +85,32 @@ def kill_own(record: dict) -> str:
     return "still-running"
 
 
+def is_seen(pid: int) -> bool:
+    """Whether its main window is on the screen: somebody may be working in it. Its notices do not count."""
+    seen = []
+
+    def look(window, _):
+        if win32gui.IsWindowVisible(window) and win32gui.GetClassName(window) == "XLMAIN" and win32process.GetWindowThreadProcessId(window)[1] == pid:
+            seen.append(window)
+
+    win32gui.EnumWindows(look, None)
+    return bool(seen)
+
+
+def guard(file: Path) -> None:
+    """Waits for the owner of an Excel to end, and closes the Excel if it is still there."""
+    record = json.loads(file.read_text())
+    owner = _open(record["owner"], win32con.SYNCHRONIZE | 0x1000)
+    if owner and created_at(record["owner"]) == record["owner_created"]:
+        win32event.WaitForSingleObject(owner, win32event.INFINITE)
+    if file.exists() and not is_seen(record["pid"]):
+        kill_own(record)
+        file.unlink(missing_ok=True)
+
+
 class Excel:
     def __init__(self) -> None:
+        self._ours: set[str] = set()
         pythoncom.CoInitialize()
         before = excel_pids()
         self.app = win32com.client.dynamic.Dispatch(
@@ -96,6 +126,12 @@ class Excel:
         PID_DIR.mkdir(parents=True, exist_ok=True)
         self._file = PID_DIR / f"{pid}.json"
         self._file.write_text(json.dumps(self.record | {"owner": os.getpid(), "owner_created": created_at(os.getpid())}))
+        quiet = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        nothing = subprocess.DEVNULL
+        subprocess.Popen(
+            [sys.executable, "-m", "excelqa.excelapp", str(self._file)],
+            cwd=TOOL_DIR, creationflags=quiet, stdin=nothing, stdout=nothing, stderr=nothing,
+        )
         self.app.Visible = False
         self.app.DisplayAlerts = False
         self.app.AskToUpdateLinks = False
@@ -118,7 +154,18 @@ class Excel:
         return created_at(self.record["pid"]) == self.record["created"]
 
     def open(self, path: Path, read_only: bool = True):
+        self._ours.add(os.path.abspath(path).lower())
         return self.app.Workbooks.Open(str(path), UpdateLinks=0, ReadOnly=read_only, AddToMru=False, CorruptLoad=0)
+
+    @contextmanager
+    def remembered(self, owner, option: str, value):
+        """Sets an option that Excel keeps for its owner, and puts back the one there was."""
+        before = getattr(owner, option)
+        try:
+            setattr(owner, option, value)
+            yield
+        finally:
+            setattr(owner, option, before)
 
     def close_all(self) -> bool:
         """Closes our workbooks. False when a foreign one is open."""
@@ -126,7 +173,7 @@ class Excel:
         for index in range(self.app.Workbooks.Count, 0, -1):
             book = self.app.Workbooks(index)
             path = str(book.Path or "")
-            if not path or path.lower().startswith(ours):
+            if not path or path.lower().startswith(ours) or str(book.FullName).lower() in self._ours:
                 book.Close(False)
             else:
                 foreign = True
@@ -169,3 +216,7 @@ def sweep() -> list[str]:
         results.append(f"{record['pid']}: {kill_own(record)}")
         path.unlink(missing_ok=True)
     return results
+
+
+if __name__ == "__main__":
+    guard(Path(sys.argv[1]))
