@@ -105,7 +105,7 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
   const body = path.reduce<unknown>((value, key) => (value as Record<string, unknown>)?.[key], parts) as NodeJson;
   const locks = lockNotice(target.key);
   const { extensions, ...rest } = createDoclightEditorOptions(body, {
-    parts, documentId: target.key,
+    parts, documentId: target.key, inStory: true,
     author: () => currentAuthor().name,
     autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (mediaId) => resolveMedia(target, mediaId),

@@ -85,7 +85,7 @@ function Tabs() {
             requestAnimationFrame(() => row.current?.querySelector<HTMLElement>("[aria-selected=true]")?.focus());
           } else if (event.key === "Delete" && activeId) {
             event.preventDefault();
-            manager.requestClose(activeId);
+            void manager.requestClose(activeId);
           }
         }}>
         {sessions.map((session) => (
@@ -123,7 +123,7 @@ function Tab({ session, selected, reorder, onMenu }: { session: WorkbookSession;
         event.preventDefault();
         if (event.button === 0) manager.activate(session.id);
       }}
-      onAuxClick={(event) => { if (event.button === 1) manager.requestClose(session.id); }}
+      onAuxClick={(event) => { if (event.button === 1) void manager.requestClose(session.id); }}
       onContextMenu={(event) => {
         event.preventDefault();
         manager.activate(session.id);
@@ -134,7 +134,7 @@ function Tab({ session, selected, reorder, onMenu }: { session: WorkbookSession;
       <span className="tab-end" data-dirty={dirty || undefined}>
         {dirty && <i className="tab-dot" role="img" aria-label={t("shell.unsaved")} />}
         <button type="button" className="tab-close" tabIndex={-1} aria-label={t("shell.closeTab", { name })}
-          onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); }} onClick={() => manager.requestClose(session.id)}><Icon name="x" /></button>
+          onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); }} onClick={() => void manager.requestClose(session.id)}><Icon name="x" /></button>
       </span>
     </div>
   );

@@ -15,7 +15,7 @@ Public GitHub repo, MIT license, author `sergiiopm`. App UI in Spanish (like Doc
 - Formula syntax: **English (en-US)** — `=SUM(A1:A5,2)`, `,` argument separator, `.` decimal in formulas.
   Cell value entry/display: number/date display follows a locale setting (default: Windows regional settings, likely es-ES).
 - .ods: low priority (import only, after v0.1). .xls (legacy): import only.
-- Stack: Tauri 2 + React 19 + TypeScript + Vite + Tailwind 4 + Radix + lucide (same as Doclight).
+- Stack: Tauri 2 + React 19 + TypeScript + Vite + the interface pieces of Doclight.
 - Grid: custom **canvas-based virtualized renderer** (no DOM-per-cell grids).
 - Formula engine: **IronCalc** (Rust, MIT/Apache) — to be validated in Phase 0.
   Fallback: own TS parser + dependency graph + `formulajs`.
@@ -69,7 +69,7 @@ sheetlight/
     model/       commands, undo/redo, selection state, clipboard
     files/       open/save xlsx, csv, xls
     charts/      chart model + renderer
-    components/  toolbar, sheet & document tabs, status bar, dialogs
+    shell/       title bar, contextual bar, tabs, palette, dialogs, bottom bar
     lib/         number formats, locale, theme, utils
   src-tauri/     native I/O, file associations, dialogs (and possibly native engine)
   tests/         real-world .xlsx corpus, e2e, benchmarks

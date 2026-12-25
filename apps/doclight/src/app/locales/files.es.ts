@@ -51,8 +51,11 @@ export const es = {
   smartArt: "{count} diagrama SmartArt|{count} diagramas SmartArt",
   ole: "{count} objeto incrustado|{count} objetos incrustados",
   macro: "macros|macros",
-  contentControl: "{count} control de contenido|{count} controles de contenido",
+  controls: "Tiene {count} control de contenido. Aquí puedes cambiar su texto. Las listas, las fechas y las casillas se cambian en Word.|Tiene {count} controles de contenido. Aquí puedes cambiar su texto. Las listas, las fechas y las casillas se cambian en Word.",
+  watermark: "una marca de agua|una marca de agua",
+  drawing: "{count} dibujo|{count} dibujos",
+  oldImage: "{count} imagen en un formato antiguo de Word|{count} imágenes en un formato antiguo de Word",
   signature: "una firma digital, que dejará de ser válida|firmas digitales, que dejarán de ser válidas",
   columns: "columnas|columnas",
-  other: "{count} elemento especial|{count} elementos especiales",
+  other: "{count} parte que Doclight no reconoce|{count} partes que Doclight no reconoce",
 };

@@ -83,6 +83,7 @@ export class WorkbookSession {
    */
   editor: ShellEditor | null = null;
   private work: Promise<unknown> = Promise.resolve();
+  private waiting = 0;
   /** Engine data events of this document (cells, sheetData, sheetInfo, structure, charts…). */
   readonly dataEvents = new Emitter<EngineEvent>();
   source: OpenSource;
@@ -110,8 +111,14 @@ export class WorkbookSession {
 
   /** Remembers something sent to the engine, for `settle`. */
   track<T>(sent: Promise<T>): Promise<T> {
-    this.work = Promise.allSettled([this.work, sent]);
+    this.waiting += 1;
+    this.work = Promise.allSettled([this.work, sent]).then(() => { this.waiting -= 1; });
     return sent;
+  }
+
+  /** Whether something typed is not in its cell yet. */
+  get unsettled(): boolean {
+    return this.waiting > 0 || Boolean(this.editor?.isEditing());
   }
 
   /**

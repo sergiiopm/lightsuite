@@ -343,6 +343,43 @@ describe("objects", () => {
 });
 
 describe("clipboard", () => {
+  it("brings the sections of another document, as Word does, and none of its styles twice", async () => {
+    const result = await page().evaluate(() => {
+      const { dl } = window;
+      const { core, build: { p, doc } } = dl;
+      const fire = (type: string, data: DataTransfer) =>
+        dl.editor.view.dom.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+      const base = core.createParts();
+      const own = Object.values(base.sections)[0];
+      const story = (text: string) => ({ kind: "header" as const, doc: doc(p(text)) });
+      const toc = { id: "TDC1", name: "toc 1", type: "paragraph" as const };
+      const wide = { ...own, id: "wide", page: { width: own.page.height, height: own.page.width, orientation: "landscape" as const }, headers: { default: "h2" } };
+      dl.open(doc(p("Uno", { sectionId: "tall", styleId: "TDC1" }), p("Ancho", { sectionId: "wide" }), p("Final")), {
+        ...base, stories: { h1: story("Cabecera uno"), h2: story("Cabecera ancha") },
+        styles: { ...base.styles, styles: { ...base.styles.styles, TDC1: toc } },
+        sections: { tall: { ...own, id: "tall", headers: { default: "h1" } }, wide, [own.id]: { ...own, margins: { ...own.margins, left: 600 } } },
+      }, { documentId: "a" });
+      dl.select(1, dl.editor.state.doc.content.size - 1);
+      const data = new DataTransfer();
+      fire("copy", data);
+      dl.open(doc(p("Antes"), p(), p("Despues")), { ...base, styles: { ...base.styles, styles: { ...base.styles.styles, TOC1: { ...toc, id: "TOC1" } } } }, { documentId: "b" });
+      dl.select(dl.find("Antes", 5) + 2);
+      fire("paste", data);
+      const parts = core.getParts(dl.editor.state);
+      const header = (id: string) => parts.stories[parts.sections[id].headers.default!]?.doc.content?.[0].content?.[0]?.text ?? "";
+      const show = (text: string, id: string, style?: string) => [text, id === own.id ? "own" : parts.sections[id].page.orientation, header(id), style ?? null];
+      return {
+        sections: [...dl.editor.state.doc.children.filter((node) => node.attrs.sectionId).map((node) => show(node.textContent, node.attrs.sectionId, node.attrs.styleId)), show("", parts.finalSectionId)],
+        left: parts.sections[own.id].margins.left === own.margins.left, texts: dl.editor.state.doc.children.map((node) => node.textContent),
+        styles: Object.values(parts.styles.styles).filter((style) => style.name === "toc 1").map((style) => style.id),
+      };
+    });
+    expect(result).toEqual({
+      sections: [["Uno", "portrait", "Cabecera uno", "TOC1"], ["Ancho", "landscape", "Cabecera ancha", null], ["", "own", "", null]],
+      left: true, texts: ["Antes", "Uno", "Ancho", "Final", "Despues"], styles: ["TOC1"],
+    });
+  });
+
   it("pastes a whole list in an empty paragraph as a list", async () => {
     await open(doc(p("one", { numbering: { numId: "1", level: 0 } }), p("two", { numbering: { numId: "1", level: 1 } }), p()), true);
     await page().evaluate(() => {

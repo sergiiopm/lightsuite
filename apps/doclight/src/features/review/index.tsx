@@ -16,7 +16,7 @@ function Loading({ editor }: { editor: Editor }) {
   return null;
 }
 
-/** Comments and changes beside the text of an editor. */
-export const MarginNotes = ({ editor }: { editor: Editor }) => (
-  <Suspense fallback={<Loading editor={editor} />}><Notes editor={editor} /></Suspense>
+/** Comments and changes beside the text of an editor. `hidden` when another document is on screen. Goes under the page, in a column. */
+export const MarginNotes = ({ editor, hidden }: { editor: Editor; hidden?: boolean }) => (
+  <Suspense fallback={<Loading editor={editor} />}><Notes editor={editor} hidden={hidden} /></Suspense>
 );

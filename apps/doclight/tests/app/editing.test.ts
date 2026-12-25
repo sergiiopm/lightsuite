@@ -81,7 +81,8 @@ it.concurrent("inserts a table of the size chosen and changes the bar", async ({
   await app.tool("Fila debajo").click();
   expect(await app.text().locator("tr").count()).toBe(3);
   await page.keyboard.type("celda");
-  expect(await app.text().locator("td").first().textContent()).toBe("celda");
+  // The bar puts the cursor in the row it adds.
+  expect(await app.text().locator("tr").nth(1).locator("td").first().textContent()).toBe("celda");
   await app.tool("Eliminar").click();
   await app.menu().getByText("Eliminar tabla").click();
   expect(await app.text().locator("table").count()).toBe(0);

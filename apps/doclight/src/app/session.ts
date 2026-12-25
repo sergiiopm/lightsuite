@@ -160,6 +160,8 @@ export function useActive<T>(select: (document: OpenDocument, editor: Editor) =>
   });
 }
 
+/** Calls when the document has been still for a moment. */
+export const onQuiet = quiet.subscribe;
 /** The same for what reads the whole document: it waits for a pause in the typing. */
 export const useQuiet = <T,>(select: (document: OpenDocument, editor: Editor) => T, fallback: T): T => useActive(select, fallback, sameShape, quiet);
 

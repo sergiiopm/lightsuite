@@ -32,7 +32,7 @@ editing and saving a workbook loses nothing; correct results against Excel; spee
    the clear bottlenecks found in profiles. Leave one command that runs the whole
    benchmark in a few minutes; the coordinator runs it on an idle PC.
 
-Not yet: no interface redesign (it comes later, reusing Doclight's `src/ui`).
+The interface was redesigned afterwards on this branch with Doclight's pieces: see `DESIGN.md`.
 
 ## Rules
 
@@ -49,7 +49,7 @@ Not yet: no interface redesign (it comes later, reusing Doclight's `src/ui`).
   compare before and after with processor time and alternating runs.
 - Commit often, Conventional Commits, explicit paths, co-author trailer. No push, no
   merge into main, no version bump, no release.
-- Code, comments and docs in English; UI text in Spanish.
+- Code, comments and docs in English; UI text in Spanish and English.
 - No subagents. State only what was verified. Final report in Spanish, under 200 words
   (what works, what fails, what was not checked), ending with branch, worktree, commit.
 - Keep this file current at each milestone.

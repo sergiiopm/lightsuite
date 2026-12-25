@@ -59,6 +59,9 @@ export function spaceCss(parts: DocumentParts, scope: string, spaceWidth: (font:
 const widths = new Map<string, number>();
 let pen: CanvasRenderingContext2D | null | undefined;
 
+/** Fonts have arrived or changed. */
+export const clearSpaces = (): void => widths.clear();
+
 export function measureSpace(font: string): number {
   let width = widths.get(font);
   if (width === undefined) {

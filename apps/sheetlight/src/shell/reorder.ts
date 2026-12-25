@@ -35,10 +35,10 @@ export function useReorder(onMove: (id: string, to: number) => void) {
       }
       const box = boxes[from];
       const dx = Math.max(boxes[0].left - box.left, Math.min(boxes.at(-1)!.right - box.right, event.clientX - now.x));
-      const center = box.left + box.width / 2 + dx;
       const middle = (other: DOMRect) => other.left + other.width / 2;
-      const before = boxes.findIndex((other, index) => index < from && center < middle(other));
-      const after = boxes.findLastIndex((other, index) => index > from && center > middle(other));
+      // By the edge that goes ahead: by the center, a wide tab at the limit would never pass a narrow one.
+      const before = boxes.findIndex((other, index) => index < from && box.left + dx < middle(other));
+      const after = boxes.findLastIndex((other, index) => index > from && box.right + dx > middle(other));
       now.to = before >= 0 ? before : after >= 0 ? after : from;
       const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
       items.forEach((item, index) => {

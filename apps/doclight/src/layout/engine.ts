@@ -20,7 +20,7 @@ import { flowDecorations, outlineSpan, slotsAround, type FlowStyle } from "./flo
 import { firstBaseline, flowBottom, flowTop } from "./frames";
 import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout, type PlacedBox } from "./paginate";
 import { buildPrint } from "./print";
-import { measureSpace, spaceCss, tableCss } from "./spaces";
+import { clearSpaces, measureSpace, spaceCss, tableCss } from "./spaces";
 import { Stories, type StoryContext } from "./stories";
 import type { LayoutInfo, LayoutMeta, LayoutPluginState, NoteKind, PageInfo, PaginationOptions, StoryEditRequest, ViewMode } from "./types";
 
@@ -272,7 +272,11 @@ export class LayoutEngine {
     this.view.dom.classList.add("dl-far");
   }
 
-  private readonly onFonts = () => this.invalidate();
+  private readonly onFonts = () => {
+    clearSpaces();
+    this.renderSpaces();
+    this.invalidate();
+  };
   private readonly onCompositionEnd = () => {
     // Spacers inside the paragraph were left alone while the input method was at work.
     this.invalidateAt(this.view.state.selection.head);

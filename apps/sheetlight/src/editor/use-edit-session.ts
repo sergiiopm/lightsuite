@@ -116,3 +116,11 @@ export function measureTextWidth(text: string, font: string): number {
   measureCtx.font = font;
   return measureCtx.measureText(text).width;
 }
+
+/** Height of a font over and under its baseline, as the grid measures it. */
+export function measureFont(font: string): { ascent: number; descent: number } {
+  if (!measureCtx && measureTextWidth("x", font) >= 0 && !measureCtx) return { ascent: 0, descent: 0 };
+  measureCtx!.font = font;
+  const box = measureCtx!.measureText("x");
+  return { ascent: box.fontBoundingBoxAscent, descent: box.fontBoundingBoxDescent };
+}

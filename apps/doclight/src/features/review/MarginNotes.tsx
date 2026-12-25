@@ -1,10 +1,10 @@
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { t, useLanguage } from "@/app/i18n";
 import { getParts } from "@/editor/core";
-import { fromKeyboard } from "@/ui";
+import { fromKeyboard, keepFocus } from "@/ui";
 import { useSettings } from "../settings/store";
 import { getReviewItems, itemAt, type ReviewItem } from "./items";
 import "./messages";
@@ -19,12 +19,13 @@ interface Frame { entries: Entry[]; anchors: number[] }
 const GAP = 14;
 const NOTE_ROOM = 268;
 const GUESS = 92;
+const DOUBLE_CLICK = 350;
 /** Notes this far from the window are drawn too. */
 const MARGIN = 900;
 const EMPTY: Frame = { entries: [], anchors: [] };
 
 const NoteFrame = memo(function NoteFrame({ editor, entry, top, active, replying, measure }: {
-  editor: Editor; entry: Entry; top: number; active: boolean; replying: boolean; measure: ResizeObserver;
+  editor: Editor; entry: Entry; top: number | null; active: boolean; replying: boolean; measure: ResizeObserver;
 }) {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -36,7 +37,8 @@ const NoteFrame = memo(function NoteFrame({ editor, entry, top, active, replying
     <article
       ref={ref} data-key={entry.key} className="fx-note" data-active={active || undefined}
       data-resolved={(entry.type === "comment" && entry.comment.resolved) || undefined}
-      style={{ transform: `translateY(${top}px)` }}
+      style={top === null ? undefined : { transform: `translateY(${top}px)` }}
+      onMouseDown={keepFocus}
       onClick={(event) => {
         if (active || entry.type === "draft" || (event.target as Element).closest("button,textarea,input") || getSelection()?.type === "Range") return;
         const { doc, tr } = editor.state;
@@ -57,11 +59,40 @@ function scrollerOf(element: HTMLElement): HTMLElement {
   return document.documentElement;
 }
 
+/** The strip waits for the pointer, so the page does not move between two clicks nor while dragging a selection. */
+function useSettledPointer(on: boolean): boolean {
+  const [settled, setSettled] = useState(true);
+  useEffect(() => {
+    if (!on) return;
+    let timer = 0;
+    const down = (event: PointerEvent) => {
+      clearTimeout(timer);
+      if ((event.target as Element).closest?.(".ProseMirror")) setSettled(false);
+    };
+    const up = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setSettled(true), DOUBLE_CLICK);
+    };
+    addEventListener("pointerdown", down, true);
+    addEventListener("pointerup", up, true);
+    addEventListener("pointercancel", up, true);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("pointerdown", down, true);
+      removeEventListener("pointerup", up, true);
+      removeEventListener("pointercancel", up, true);
+      setSettled(true);
+    };
+  }, [on]);
+  return settled;
+}
+
 /**
  * Comments and tracked changes beside the text. Mount one per editor, anywhere: it draws in the
- * stage of the pages. When they do not fit, a mark at the edge of the page opens each one.
+ * stage of the pages. When they do not fit, a mark at the edge of the page opens each one under the
+ * page, in a strip that takes its room from it: over the page it would cover what is being edited.
  */
-export default function MarginNotes({ editor }: { editor: Editor }) {
+export default function MarginNotes({ editor, hidden = false }: { editor: Editor; hidden?: boolean }) {
   useLanguage();
   const stage = editor.view.dom.parentElement!;
   const { showResolved } = useSettings();
@@ -209,23 +240,25 @@ export default function MarginNotes({ editor }: { editor: Editor }) {
     return () => clearTimeout(timer);
   }, [activeKey, moves, layer]);
 
+  const settled = useSettledPointer(narrow);
+
   if (!entries.length) return null;
   const current = entries[active];
   const highlight = current?.type === "comment"
     ? `.dl-doc .dl-comment[data-comment="${current.comment.id}"]{background-color:var(--dl-comment-active,var(--note))}` : "";
-  const render = (index: number, top: number) => {
+  const render = (index: number, top: number | null) => {
     const entry = entries[index];
     return (
       <NoteFrame key={entry.key} editor={editor} entry={entry} top={top} active={index === active} measure={measure}
         replying={entry.type === "comment" && entry.comment.id === replying} />
     );
   };
-  return createPortal(
-    <section aria-label={t("review.notes")} data-narrow={narrow || undefined}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Escape" && !event.defaultPrevented) editor.view.focus();
-      }}>
+  const onKeyDown = (event: KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.key === "Escape" && !event.defaultPrevented) editor.view.focus();
+  };
+  const margin = createPortal(
+    <section aria-label={t("review.notes")} onKeyDown={onKeyDown}>
       {highlight && <style>{highlight}</style>}
       {narrow ? (
         <>
@@ -242,10 +275,17 @@ export default function MarginNotes({ editor }: { editor: Editor }) {
                 }} />
             );
           })}
-          {active >= 0 && render(active, anchors[active] + 26)}
         </>
       ) : entries.map((_, index) => (index === active || (tops[index] > view.top && tops[index] < view.bottom) ? render(index, tops[index]) : null))}
     </section>,
     layer,
+  );
+  return (
+    <>
+      {margin}
+      {narrow && !hidden && active >= 0 && (settled || current.type === "draft") && (
+        <section className="fx-dock" aria-label={t("review.notes")} onKeyDown={onKeyDown} onMouseDown={keepFocus}>{render(active, null)}</section>
+      )}
+    </>
   );
 }

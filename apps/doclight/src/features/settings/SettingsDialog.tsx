@@ -3,6 +3,8 @@ import { backend, describeError } from "@/app/backend";
 import { allCommands } from "@/app/commands";
 import { getLanguageChoice, setLanguage, t, translate, useLanguage, type LanguageChoice } from "@/app/i18n";
 import { notify } from "@/app/messages";
+import { product } from "@/app/product";
+import { useStore } from "@/app/store";
 import type { PanelProps } from "@/app/panels";
 import { formatShortcut } from "@/app/shortcuts";
 import { AUTO_CORRECT, type AutoCorrect } from "@/editor/core";
@@ -19,6 +21,7 @@ const CORRECTIONS = Object.keys(AUTO_CORRECT) as (keyof AutoCorrect)[];
 export default function SettingsDialog({ close }: PanelProps) {
   const settings = useSettings();
   const language = useLanguage();
+  const { name, version } = useStore(product);
   const [tab, setTab] = useState<Tab>("general");
   const [query, setQuery] = useState("");
   const rows = useMemo(() => allCommands().flatMap((command) => (command.shortcut ? [{ id: command.id, name: translate(command.label), keys: formatShortcut(command.shortcut) }] : []))
@@ -43,7 +46,7 @@ export default function SettingsDialog({ close }: PanelProps) {
               <Select label={t("settings.unit")} value={settings.unit} options={(["cm", "in", "pt"] as const).map((value) => ({ value, label: t(`settings.${value}`) }))} onChange={(unit) => updateSettings({ unit })} />
             </Row>
             <Checkbox checked={settings.showResolved} onChange={(showResolved) => updateSettings({ showResolved })}>{t("settings.showResolved")}</Checkbox>
-            <div><Button onClick={() => void backend.showNotices().catch((error) => notify({ tone: "error", text: describeError(error) }))}>{t("settings.notices")}</Button></div>
+            <div className="fx-about"><Button onClick={() => void backend.showNotices().catch((error) => notify({ tone: "error", text: describeError(error) }))}>{t("settings.notices")}</Button><span>{`${name} ${version}`}</span></div>
           </>
         )}
         {tab === "writing" && (

@@ -430,6 +430,11 @@ export class SessionManager {
     }));
   }
 
+  /** Whether closing now could lose something: unsaved changes, or text that is not in its cell yet. */
+  get unsettled(): boolean {
+    return this.anyDirty || this.sessions.some((session) => session.unsettled);
+  }
+
   async undo(session: WorkbookSession): Promise<ApplyResult | null> {
     return this.run(session, () => this.engine.undo(session.doc));
   }

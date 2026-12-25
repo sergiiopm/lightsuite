@@ -6,7 +6,7 @@ import { Fragment, Slice, type Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { CellSelection, handlePaste as pasteCells, isInTable } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
-import type { DocumentParts, MediaInfo, NodeJson, NumberingList, Style } from "@/model/document";
+import type { DocumentParts, MediaInfo, NodeJson, NumberingList, Section, Story, Style } from "@/model/document";
 import { clearSelection, pasteInControl, separateSelection } from "../commands/controls";
 import { currentParagraph, cursorNear, setAttrs, withoutContentMarks } from "../commands/util";
 import { PartsBuilder, SOURCE_MEDIA, type Converted } from "../convert/builder";
@@ -15,8 +15,8 @@ import { htmlToBlocks } from "../convert/html-import";
 import { withLastParagraph, withRtfPictures } from "../convert/word-html";
 import { markdownToDocument } from "../convert/markdown";
 import { blocksToText, textToBlocks } from "../convert/text";
-import { getParts, setPart } from "../parts";
-import { maxObjectWidth } from "../commands/insert";
+import { getParts, nextId, setPart } from "../parts";
+import { maxObjectWidth, sectionIdAt } from "../commands/insert";
 import { EMU_PER_PX } from "../units";
 
 export const SLICE_MIME = "application/x-doclight+json";
@@ -28,6 +28,8 @@ export type PasteMode = "source" | "merge" | "text";
 export interface ClipboardOptions {
   /** Identifies this document, so content pasted in another one brings its lists and styles. */
   documentId?: string;
+  /** For the text of a header, a note or a shape, which has no sections. */
+  inStory?: boolean;
   /** `merge` (default) keeps structure and emphasis; `source` also fonts, sizes and colors. */
   pasteMode?: () => PasteMode;
   /** Stores a pasted image, normally with `docx_add_media`. Without it images are not pasted. */
@@ -46,7 +48,21 @@ interface Payload {
   styles: Record<string, Style>;
   lists: Record<string, NumberingList>;
   notes: Record<"footnotes" | "endnotes", Record<string, NodeJson>>;
+  /** The sections whose end was copied, in order. As in Word, what follows the last end takes the section it is pasted in. */
+  sections?: Section[];
+  stories?: Record<string, Story>;
 }
+
+const AREAS = ["headers", "footers"] as const;
+const KINDS = ["default", "first", "even"] as const;
+/** The headers that a section shows, with those it takes from the ones before it. */
+function withInherited(section: Section, before: Section[]): Section {
+  const inherited = (area: (typeof AREAS)[number]) => Object.assign({}, ...before.map((one) => one[area]), section[area]) as Section["headers"];
+  return { ...section, headers: inherited("headers"), footers: inherited("footers") };
+}
+/** All the sections in the order of the text. */
+const sectionsOf = (doc: PmNode, parts: DocumentParts): Section[] =>
+  [...doc.children.map((node) => node.attrs.sectionId as string | null), parts.finalSectionId].flatMap((id) => (id && parts.sections[id]) || []);
 
 function walk(nodes: NodeJson[], visit: (node: NodeJson) => void) {
   for (const node of nodes) {
@@ -72,7 +88,7 @@ function closedBlocks(slice: Slice): NodeJson[] {
   return blocks;
 }
 
-function createPayload(slice: Slice, parts: DocumentParts, documentId: string | undefined): Payload {
+function createPayload(slice: Slice, parts: DocumentParts, documentId: string | undefined, doc?: PmNode): Payload {
   const payload: Payload = {
     documentId: documentId ?? null, content: slice.content.toJSON() ?? [], openStart: slice.openStart, openEnd: slice.openEnd,
     styles: {}, lists: {}, notes: { footnotes: {}, endnotes: {} },
@@ -86,7 +102,17 @@ function createPayload(slice: Slice, parts: DocumentParts, documentId: string | 
   const addList = (id: string | undefined) => {
     if (id && parts.numbering.lists[id]) payload.lists[id] = parts.numbering.lists[id];
   };
-  walk(payload.content, (node) => {
+  // The end of the last paragraph is only copied when it is whole.
+  const ends = payload.content.slice(0, slice.openEnd ? -1 : undefined).flatMap(({ attrs }) => parts.sections[String(attrs?.sectionId)] ?? []);
+  if (ends.length && doc) {
+    const all = sectionsOf(doc, parts);
+    payload.sections = [withInherited(ends[0], all.slice(0, all.indexOf(ends[0]))), ...ends.slice(1)];
+    payload.stories = {};
+    for (const section of payload.sections) {
+      for (const id of AREAS.flatMap((area) => Object.values(section[area]))) if (parts.stories[id]) payload.stories[id] = parts.stories[id];
+    }
+  }
+  walk([...payload.content, ...Object.values(payload.stories ?? {}).map((story) => story.doc)], (node) => {
     addStyle(node.attrs?.styleId);
     addList((node.attrs?.numbering as { numId: string } | null | undefined)?.numId);
     for (const mark of node.marks ?? []) if (mark.type === "charStyle") addStyle(mark.attrs?.styleId);
@@ -98,19 +124,19 @@ function createPayload(slice: Slice, parts: DocumentParts, documentId: string | 
 }
 
 /** What goes to the clipboard for a slice. */
-export function serializeSlice(slice: Slice, parts: DocumentParts, options: ClipboardOptions = {}) {
+export function serializeSlice(slice: Slice, parts: DocumentParts, options: ClipboardOptions = {}, doc?: PmNode) {
   const blocks = closedBlocks(slice);
   return {
     html: blocksToHtml(blocks, parts, { mediaUrl: options.copyMediaUrl }),
     text: blocksToText(blocks, parts),
-    data: JSON.stringify(createPayload(slice, parts, options.documentId)),
+    data: JSON.stringify(createPayload(slice, parts, options.documentId, doc)),
   };
 }
 
 function writeSelection(view: EditorView, event: ClipboardEvent, options: ClipboardOptions): boolean {
   const { selection } = view.state;
   if (selection.empty || !event.clipboardData) return false;
-  const { html, text, data } = serializeSlice(selection.content(), getParts(view.state), options);
+  const { html, text, data } = serializeSlice(selection.content(), getParts(view.state), options, options.inStory ? undefined : view.state.doc);
   event.preventDefault();
   event.clipboardData.clearData();
   event.clipboardData.setData("text/html", html);
@@ -131,11 +157,17 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
     if (!mapped && payload.lists[id]) lists.set(id, (mapped = builder.list(payload.lists[id].levels)));
     return mapped ?? "0";
   };
+  // The same style has another id in a document made in another language: Word looks at the name.
+  const known = new Map(Object.values(parts.styles.styles).map((style) => [`${style.type} ${style.name.toLowerCase()}`, style.id]));
+  const styleId = <T,>(id: T): T | string => {
+    const style = payload.styles[String(id)];
+    return (style && !parts.styles.styles[style.id] && known.get(`${style.type} ${style.name.toLowerCase()}`)) || id;
+  };
   for (const [id, style] of Object.entries(payload.styles)) {
-    if (builder.parts.styles.styles[id]) continue;
+    if (builder.parts.styles.styles[id] || styleId(id) !== id) continue;
     const numbering = style.paragraph?.numbering;
     builder.set(["styles", "styles", id], {
-      ...style, dirty: true,
+      ...style, dirty: true, ...(style.basedOn && { basedOn: styleId(style.basedOn) }), ...(style.next && { next: styleId(style.next) }),
       ...(numbering && { paragraph: { ...style.paragraph, numbering: { ...numbering, numId: listId(numbering.numId) } } }),
     });
   }
@@ -146,6 +178,7 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
     for (const mark of node.marks) if (mark.type.name === "comment") comments.add(mark.attrs.id);
   });
   const dropped = new Set<unknown>();
+  const sections = new Map<string, string>();
   const adopt = (nodes: NodeJson[]): NodeJson[] => nodes.flatMap((node): NodeJson[] => {
     const attrs = { ...node.attrs };
     if (node.type === "bookmarkStart" && bookmarks.has(String(attrs.name))) {
@@ -164,15 +197,37 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
     }
     const numbering = attrs.numbering as { numId: string; level: number } | null | undefined;
     if (numbering && numbering.numId !== "0") attrs.numbering = { ...numbering, numId: listId(numbering.numId) };
-    if ("sectionId" in attrs) attrs.sectionId = null;
+    if (attrs.styleId) attrs.styleId = styleId(attrs.styleId);
+    if ("sectionId" in attrs) attrs.sectionId = sections.get(String(attrs.sectionId)) ?? null;
     if ("change" in attrs) attrs.change = null;
     // What is around rows and cells stays where it was copied from.
     if ("lock" in attrs) Object.assign(attrs, { lock: null, controls: null });
     if (node.marks?.some((mark) => mark.type === "deletion")) return [];
     const marks = node.marks?.filter((mark) => !["insertion", "formatChange"].includes(mark.type) &&
-      (mark.type !== "comment" || (sameDocument && parts.comments[String(mark.attrs?.id)] && !comments.has(String(mark.attrs?.id)))));
+      (mark.type !== "comment" || (sameDocument && parts.comments[String(mark.attrs?.id)] && !comments.has(String(mark.attrs?.id)))))
+      .map((mark) => (mark.type === "charStyle" ? { ...mark, attrs: { ...mark.attrs, styleId: styleId(mark.attrs?.styleId) } } : mark));
     return [{ ...node, ...(node.attrs && { attrs }), ...(node.marks && { marks }), ...(node.content && { content: adopt(node.content) }) }];
   });
+  if (state.selection.$from.depth === 1 && !options.inStory && payload.sections) {
+    const stories = new Map<string, string>();
+    for (const [id, story] of Object.entries(payload.stories ?? {})) {
+      const own = `pasted${nextId(Object.keys(builder.parts.stories).map((key) => key.replace(/\D/g, "")))}`;
+      stories.set(id, own);
+      builder.set(["stories", own], { ...story, doc: { ...story.doc, content: adopt(story.doc.content ?? []) } });
+    }
+    for (const section of payload.sections) {
+      const own = `pasted${nextId(Object.keys(builder.parts.sections).map((key) => key.replace(/\D/g, "")))}`;
+      sections.set(section.id, own);
+      const [headers, footers] = AREAS.map((area) => Object.fromEntries(Object.entries(section[area]).flatMap(([kind, id]) => {
+        const story = stories.get(id);
+        return story ? [[kind, story]] : [];
+      })));
+      // The printer of the other document stays there.
+      const raw = section.raw?.replace(/<w:printerSettings\b[^>]*?(?:\/>|>.*?<\/w:printerSettings>)/gs, "");
+      builder.set(["sections", own], { ...section, id: own, headers, footers, ...(raw && { raw }), dirty: true });
+    }
+    keepHeaders(state, builder, [...sections.values()]);
+  }
   const content = adopt(payload.content);
   const fragment = Fragment.fromJSON(state.schema, content);
   const probe = Slice.maxOpen(fragment);
@@ -180,12 +235,35 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
   return { slice, patches: builder.patches, content };
 }
 
+/** The section it is pasted in would now take the headers of the pasted ones, so it keeps its own by name. */
+function keepHeaders(state: EditorState, builder: PartsBuilder, pasted: string[]) {
+  const id = sectionIdAt(state);
+  const all = sectionsOf(state.doc, builder.parts);
+  const at = all.findIndex((section) => section.id === id);
+  if (at < 0) return;
+  const shown = withInherited(all[at], all.slice(0, at));
+  const next = { ...all[at], headers: { ...all[at].headers }, footers: { ...all[at].footers }, dirty: true };
+  let changed = false;
+  for (const area of AREAS) {
+    for (const kind of KINDS) {
+      if (next[area][kind] || !pasted.some((one) => builder.parts.sections[one][area][kind])) continue;
+      changed = true;
+      next[area][kind] = shown[area][kind];
+      if (next[area][kind]) continue;
+      const empty = `pasted${nextId(Object.keys(builder.parts.stories).map((key) => key.replace(/\D/g, "")))}`;
+      builder.set(["stories", empty], { kind: area === "headers" ? "header" : "footer", doc: { type: "doc", content: [{ type: "paragraph" }] } } satisfies Story);
+      next[area][kind] = empty;
+    }
+  }
+  if (changed) builder.set(["sections", id], next);
+}
+
 function applyPatches(state: EditorState, tr: Transaction, patches: Converted["patches"]) {
   for (const { path, value } of patches) setPart(state, tr, path, value);
 }
 
 const childrenOf = (fragment: Fragment): PmNode[] => Array.from({ length: fragment.childCount }, (_, index) => fragment.child(index));
-const isPlain = (node: PmNode) => node.isTextblock && !node.attrs.styleId && !node.attrs.numbering;
+const isPlain = (node: PmNode) => node.isTextblock && !node.attrs.styleId && !node.attrs.numbering && !node.attrs.sectionId;
 
 /**
  * A paragraph's formatting travels with its end, as in Word: the first pasted paragraph
@@ -206,7 +284,7 @@ function replaceWithBlocks(tr: Transaction, slice: Slice): Transaction {
   tr.replaceSelection(slice);
   if (start < 0 || after < 0 || slice.content.childCount < 2) return tr;
   if (slice.openStart && first!.isTextblock && !isPlain(first!) && tr.doc.nodeAt(start)?.isTextblock) {
-    tr.setNodeMarkup(start, undefined, { ...first!.attrs, sectionId: null }, first!.marks);
+    tr.setNodeMarkup(start, undefined, first!.attrs, first!.marks);
   }
   const { $from: $end } = tr.selection;
   if (slice.openEnd && hasTail && $end.parent.isTextblock && $end.before() !== start) {
@@ -357,7 +435,8 @@ function pastePayload(view: EditorView, payload: Payload, options: ClipboardOpti
       ...(node.type === "image" && media.has(String(node.attrs?.mediaId)) && { attrs: { ...node.attrs, mediaId: media.get(String(node.attrs!.mediaId))!.id } }),
       ...(node.content && { content: swap(node.content) }),
     }));
-    const { slice, patches } = adoptPayload({ ...payload, content: swap(payload.content) }, state, options);
+    const stories = payload.stories && Object.fromEntries(Object.entries(payload.stories).map(([id, story]) => [id, { ...story, doc: swap([story.doc])[0] }]));
+    const { slice, patches } = adoptPayload({ ...payload, content: swap(payload.content), ...(stories && { stories }) }, state, options);
     if (state.selection instanceof CellSelection || (isInTable(state) && /table/.test(slice.content.firstChild?.type.name ?? ""))) {
       if (pasteCells(view, new Event("paste") as ClipboardEvent, slice)) return;
     }
@@ -371,7 +450,7 @@ function pastePayload(view: EditorView, payload: Payload, options: ClipboardOpti
   };
   const foreign = new Set<string>();
   if (payload.documentId !== (options.documentId ?? null)) {
-    walk(payload.content, (node) => {
+    walk([...payload.content, ...Object.values(payload.stories ?? {}).map((story) => story.doc)], (node) => {
       if (node.type === "image" && node.attrs?.mediaId) foreign.add(String(node.attrs.mediaId));
     });
   }

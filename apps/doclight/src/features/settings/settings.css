@@ -1,3 +1,5 @@
+.fx-about { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fx-about span { color: var(--ink-2); font-size: 12px; user-select: text; }
 .fx-keys { height: 310px; overflow: auto; scrollbar-width: thin; }
 .fx-keys table, .fx-counts { width: 100%; border-collapse: collapse; }
 .fx-keys th { position: sticky; top: 0; background: var(--pop); text-align: left; font-weight: 600; font-size: 12.5px; padding: 4px 0 8px; box-shadow: 0 1px 0 var(--hair); }

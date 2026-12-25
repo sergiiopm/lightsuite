@@ -164,6 +164,36 @@ describe("SessionManager: dirty state, save and close", () => {
     expect(hooks.destroyed).toBe(1);
   });
 
+  it("puts what is being typed in its cell before closing or saving", async () => {
+    const { manager, files, hooks } = await setup();
+    const session = manager.active!;
+    let editing = true;
+    const type = () => {
+      editing = true;
+      session.editor = {
+        isEditing: () => editing,
+        cancel: () => undefined,
+        commit: () => {
+          editing = false;
+          void manager.applyEdit(session, [{ type: "setCells", sheet: session.activeSheet, cells: [{ row: 0, col: 0, input: "typed" }] }]);
+          return true;
+        },
+      };
+    };
+    type();
+    expect(manager.unsettled).toBe(true);
+    expect(await manager.requestCloseWindow()).toBe(false);
+    expect(manager.pending.get()).toEqual({ sessionId: session.id, closeWindow: true });
+    expect(hooks.destroyed).toBe(0);
+    await manager.confirmPending("cancel");
+
+    files.savePath = "C:\\x.xlsx";
+    await manager.save(session);
+    type();
+    await manager.requestClose(session.id);
+    expect(manager.pending.get()).toEqual({ sessionId: session.id, closeWindow: false });
+  });
+
   it("closes the window directly when nothing is dirty", async () => {
     const { manager, hooks } = await setup();
     expect(await manager.requestCloseWindow()).toBe(true);

@@ -1,6 +1,7 @@
 //! Story reader: WordprocessingML blocks to document nodes, remembering where
 //! each block came from so that untouched ones can be written back verbatim.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
@@ -213,6 +214,14 @@ pub fn field_code(raw: &str) -> String {
         }
     }
     out
+}
+
+/// Word gives this name to the shapes of its watermarks, with text or with a picture.
+fn is_watermark(doc: &Doc, id: Id) -> bool {
+    ["shape", "rect"].into_iter().filter_map(|name| doc.find(id, Ns::V, name)).any(|shape| {
+        let named = |attr: Option<Cow<str>>| attr.is_some_and(|v| v.to_ascii_lowercase().contains("watermark"));
+        named(doc.plain(shape, "id")) || named(doc.attr(shape, Ns::O, "spid"))
+    })
 }
 
 fn field_kind(instr: &str) -> &'static str {
@@ -1046,8 +1055,9 @@ impl<'r, 'a> Reader<'r, 'a> {
                         "sym" => ("symbol", symbol(doc, k)),
                         "ptab" => ("tab", "\t".into()),
                         "pict" => {
-                            self.feature("other");
-                            (if doc.find(k, Ns::V, "imagedata").is_some() { "image" } else { "textBox" }, self.visible_text(k))
+                            let image = doc.find(k, Ns::V, "imagedata").is_some();
+                            self.feature(if is_watermark(doc, k) { "watermark" } else if image { "oldImage" } else { "drawing" });
+                            (if image { "image" } else { "textBox" }, self.visible_text(k))
                         }
                         "object" => {
                             self.feature("ole");
@@ -1087,7 +1097,8 @@ impl<'r, 'a> Reader<'r, 'a> {
                 self.feature(match label {
                     "chart" => "chart",
                     "smartArt" => "smartArt",
-                    _ => "other",
+                    _ if is_watermark(doc, k) => "watermark",
+                    _ => "drawing",
                 });
                 return raw_inline(format!("<w:r>{props}{}</w:r>", doc.raw(k)), label, self.visible_text(k), marks);
             }

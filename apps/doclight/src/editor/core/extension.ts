@@ -132,7 +132,7 @@ function nestedPlugins(outer: EditorView, options: DoclightOptions): Plugin[] {
     return true;
   };
   return [
-    partsPlugin(getParts(outer.state)), structurePlugin(), clipboardPlugin(options), autoCorrectPlugin(options.autoCorrect),
+    partsPlugin(getParts(outer.state)), structurePlugin(), clipboardPlugin({ ...options, inStory: true }), autoCorrectPlugin(options.autoCorrect),
     keymap({ ...keys, "Mod-z": outside(undo), "Mod-y": outside(redo), "Mod-Shift-z": outside(redo) }), paragraphMarkPlugin(), wordSelectionPlugin(), controlsPlugin(), pairsPlugin(),
   ];
 }

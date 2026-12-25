@@ -7,6 +7,7 @@ mod documents;
 mod error;
 mod leftover;
 mod media;
+mod office_fonts;
 mod page;
 mod recent;
 mod snap;
@@ -26,10 +27,13 @@ use tauri::{Emitter, Manager, WebviewWindowBuilder};
 use allowed::Allowed;
 use commands::{JumpList, Startup};
 use documents::Store;
+use office_fonts::OfficeFonts;
 use recent::RecentFiles;
 
 /// Runs apart from the user's Doclight, with its own data and its own single instance.
 const DATA_FOLDER: &str = "DOCLIGHT_DATA_DIR";
+/// Only with the one above: another folder for the fonts of Office, to test a PC without them.
+const FONT_FOLDER: &str = "DOCLIGHT_OFFICE_FONTS";
 /// WebView2 can take long after a cold boot, but sometimes it never answers.
 const WEBVIEW_PATIENCE: Duration = Duration::from_secs(30);
 const LOOK_FOR_CHANGES: Duration = Duration::from_secs(2);
@@ -76,6 +80,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(drops.clone());
     app.manage(Arc::new(RecentFiles::new(data.join("recent.json"))));
     app.manage(window::WindowState::new(data.join("window.json")));
+    let fonts = own.as_ref().and_then(|_| std::env::var_os(FONT_FOLDER)).map(PathBuf::from).or_else(OfficeFonts::default_folder);
+    app.manage(Arc::new(OfficeFonts::new(fonts)));
     app.manage(JumpList(own.is_none()));
     let files = files_in(&arguments, &here);
     let allowed = Allowed::default();
@@ -132,8 +138,9 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, |context, request, responder| {
-            let store = context.app_handle().state::<Arc<Store>>().inner().clone();
-            tauri::async_runtime::spawn_blocking(move || responder.respond(media::respond(&store, &request)));
+            let app = context.app_handle();
+            let (store, fonts) = (app.state::<Arc<Store>>().inner().clone(), app.state::<Arc<OfficeFonts>>().inner().clone());
+            tauri::async_runtime::spawn_blocking(move || responder.respond(media::respond(&store, &fonts, &request)));
         })
         .setup(setup)
         .on_window_event(window::on_event)
@@ -162,6 +169,7 @@ pub fn run() {
             commands::open_recovery,
             commands::discard_recovery,
             commands::installed_fonts,
+            commands::find_fonts,
             commands::open_external,
             commands::show_in_folder,
             commands::show_notices,

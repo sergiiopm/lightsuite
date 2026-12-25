@@ -21,6 +21,8 @@ export interface FeatureHost {
   addMedia(editor: Editor, file: Blob, name: string): Promise<MediaInfo>;
   /** The same as `resolveMedia` of the editor. */
   mediaUrl(editor: Editor, mediaId: string): string | null | Promise<string | null>;
+  /** Before writing page numbers. False if a font is missing and the person prefers not to go on. */
+  confirmPages(editor: Editor): Promise<boolean>;
   /**
    * Opens an unsaved document in a new tab. With `source`, the document uses images and
    * preserved parts of that one, so start from a copy of its package.
@@ -68,6 +70,7 @@ export function createMemoryHost(): MemoryHost {
       return { id, mime: file.type, ...(await imageSize(file)) };
     },
     mediaUrl: (_editor, id) => host.urls.get(id) ?? null,
+    confirmPages: async () => true,
     async openDocument(document) { host.opened.push(document); },
     async saveDocuments(names, make, _source, { onProgress, signal }) {
       const total = names.length;

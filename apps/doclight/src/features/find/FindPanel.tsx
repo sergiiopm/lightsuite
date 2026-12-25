@@ -1,9 +1,11 @@
+import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t, useLanguage } from "@/app/i18n";
 import type { PanelProps } from "@/app/panels";
 import { formatShortcut } from "@/app/shortcuts";
 import { getFind, replaceAll, replaceCurrent, run, setFindQuery, type FindQuery } from "@/editor/core";
-import { IconButton } from "@/ui";
+import { IconButton, keepFocus } from "@/ui";
 import { FeatureIcon } from "../shared/FeatureIcon";
 import { isNewRequest, useEditorValue } from "../shared/use-editor";
 import "./find.css";
@@ -16,6 +18,18 @@ function Toggle({ label, pressed, onChange, children }: { label: string; pressed
   return <IconButton label={label} pressed={pressed} onClick={() => onChange(!pressed)}><span className="fx-find-glyph">{children}</span></IconButton>;
 }
 
+function uncover(editor: Editor, panel: HTMLElement | null): void {
+  const scroller = editor.isDestroyed ? null : editor.view.dom.closest(".scroll");
+  if (!panel || !scroller) return;
+  const cover = panel.getBoundingClientRect();
+  try {
+    const line = editor.view.coordsAtPos(editor.state.selection.head);
+    if (line.top < cover.bottom && line.bottom > cover.top) scroller.scrollTop -= cover.bottom - line.top + 24;
+  } catch {
+    // The text has just changed.
+  }
+}
+
 export default function FindPanel({ editor, props, close }: PanelProps<FindProps | undefined>) {
   useLanguage();
   const [query, setQuery] = useState<FindQuery>(() => ({ ...lastQuery(), text: selectedText(editor) || lastQuery().text }));
@@ -24,6 +38,7 @@ export default function FindPanel({ editor, props, close }: PanelProps<FindProps
   const [done, setDone] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const second = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const status = useEditorValue(editor, (state) => {
     const { matches, current, error } = getFind(state);
     return `${error ? 1 : 0}/${current + 1}/${matches.length}`;
@@ -48,6 +63,21 @@ export default function FindPanel({ editor, props, close }: PanelProps<FindProps
     input.current?.focus();
     input.current?.select();
   }, [props]);
+  // What is found or written never stays behind the panel. A click there moves nothing, as a second one may follow.
+  useEffect(() => {
+    let handle = 0;
+    const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged && editor.view.hasFocus()) return;
+      cancelAnimationFrame(handle);
+      // The layout answers first.
+      handle = requestAnimationFrame(() => { handle = requestAnimationFrame(() => uncover(editor, panel.current)); });
+    };
+    editor.on("transaction", onTransaction);
+    return () => {
+      cancelAnimationFrame(handle);
+      editor.off("transaction", onTransaction);
+    };
+  }, [editor]);
   useEffect(() => () => {
     if (!editor.isDestroyed) run(editor, setFindQuery(null));
   }, [editor]);
@@ -86,7 +116,7 @@ export default function FindPanel({ editor, props, close }: PanelProps<FindProps
   const message = error ? t("find.invalid") : done !== null ? t("find.replaced", { count: done }) : !query.text ? ""
     : total ? t("find.position", { current, total }) : t("find.none");
   return (
-    <div className="fx-find" role="search" aria-label={t("find.title")} onKeyDown={onKeyDown}>
+    <div ref={panel} className="fx-find" role="search" aria-label={t("find.title")} onKeyDown={onKeyDown} onMouseDown={keepFocus}>
       <div className="fx-find-row">
         <div className="ui-input fx-find-box" data-error={error > 0 || undefined}>
           <input ref={input} type="text" value={query.text} placeholder={t("find.find")} aria-label={t("find.find")} spellCheck={false}

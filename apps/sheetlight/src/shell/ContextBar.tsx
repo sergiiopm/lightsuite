@@ -57,19 +57,23 @@ function FontPicker() {
       <PickerButton label={label} text={family} className="pick-font" disabled={!controller.session} {...props} />
     )}>
       {(close) => <Fonts value={family} onPick={(font) => {
+        controller.session?.grid?.focus();
         close();
         void fmt.setStyle(controller, { fontFamily: font });
       }} />}
     </Menu>
   );
 }
+/** For the menu, which looks for the attribute: React focuses and does not write it. */
+const focusFirst = (input: HTMLInputElement | null) => input?.setAttribute("autofocus", "");
+
 function Fonts({ value, onPick }: { value: string; onPick(font: string): void }) {
   const [query, setQuery] = useState("");
   const wanted = fold(query.trim());
   const fonts = familiesWith(value).filter((font) => fold(font).includes(wanted));
   return (
     <>
-      <input autoFocus className="ui-input menu-search" placeholder={t("shell.fontSearch")} aria-label={t("shell.fontSearch")} value={query} spellCheck={false}
+      <input ref={focusFirst} className="ui-input menu-search" placeholder={t("shell.fontSearch")} aria-label={t("shell.fontSearch")} value={query} spellCheck={false}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
           // One that is not in the list can be asked for too.
@@ -148,7 +152,7 @@ function BorderMenu() {
   if (page) {
     return (
       <>
-        <MenuItem keepOpen onSelect={() => setPage(null)}>{t("shell.back")}</MenuItem>
+        <MenuItem keepOpen className="stays" onSelect={() => setPage(null)}>{t("shell.back")}</MenuItem>
         <MenuSeparator />
         {page === "color" ? (
           <Colors value={last.color} onPick={(color) => {
@@ -156,7 +160,7 @@ function BorderMenu() {
             setPage(null);
           }} />
         ) : LINES.map((style) => (
-          <MenuItem key={style} keepOpen checked={style === last.style} onSelect={() => {
+          <MenuItem key={style} keepOpen className="stays" checked={style === last.style} onSelect={() => {
             controller.lastBorder.set({ ...last, style });
             setPage(null);
           }}>{t(`dlg.${style as "thin"}`)}</MenuItem>
@@ -168,8 +172,8 @@ function BorderMenu() {
     <>
       {BORDER_PRESETS.map(({ preset }) => <CommandItem key={preset} id={`format.borders.${preset}`} />)}
       <MenuSeparator />
-      <MenuItem keepOpen onSelect={() => setPage("lines")}><span className="line-now">{t("shell.lineStyle")}<small>{t(`dlg.${last.style as "thin"}`)}</small></span></MenuItem>
-      <MenuItem keepOpen onSelect={() => setPage("color")}><span className="line-now">{t("shell.lineColor")}<i style={{ background: last.color }} /></span></MenuItem>
+      <MenuItem keepOpen className="stays" onSelect={() => setPage("lines")}><span className="line-now">{t("shell.lineStyle")}<small>{t(`dlg.${last.style as "thin"}`)}</small></span></MenuItem>
+      <MenuItem keepOpen className="stays" onSelect={() => setPage("color")}><span className="line-now">{t("shell.lineColor")}<i style={{ background: last.color }} /></span></MenuItem>
       <CommandItem id="format.cells.border" />
     </>
   );
@@ -265,8 +269,8 @@ function cellGroups(say: (text: string) => string | undefined, table: boolean): 
     {
       id: "insert", priority: 6, gap: true, content: (
         <CommandMenu label={t("shell.insertDelete")} icon="plus" text={say(t("shell.insert"))}>
-          <CommandItem id="insert.rows" icon /><CommandItem id="insert.cols" icon /><CommandItem id="insert.cells" />
-          <CommandItem id="insert.chart" icon /><CommandItem id="sheet.new" icon />
+          <CommandItem id="insert.rows" /><CommandItem id="insert.cols" /><CommandItem id="insert.cells" />
+          <CommandItem id="insert.chart" /><CommandItem id="sheet.new" />
           <MenuSeparator />
           <CommandItem id="delete.rows" /><CommandItem id="delete.cols" /><CommandItem id="delete.cells" />
         </CommandMenu>
@@ -369,7 +373,11 @@ export function ContextBar() {
   if (shown.chart !== chart) setShown({ chart, fade: !fromKeyboard() });
 
   return (
-    <div className="bar" ref={bar} role="toolbar" aria-label={t("shell.tools")} data-chart-ui="" onKeyDown={(event) => {
+    <div className="bar" ref={bar} role="toolbar" aria-label={t("shell.tools")} data-chart-ui="" onClick={(event) => {
+      // Something was chosen in a menu: the cells have the keyboard again, as in Excel.
+      const item = (event.target as Element).closest(".ui-item,.swatches button");
+      if (item && !item.classList.contains("stays") && !chart) controller.session?.grid?.focus();
+    }} onKeyDown={(event) => {
       if (event.key === "Escape") controller.focusGrid(true);
       else moveWithArrows(event);
     }}>
