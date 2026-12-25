@@ -7,6 +7,7 @@ import { documents, setDocumentHooks } from "@/app/session";
 import { editNote, editStory } from "@/app/story";
 import { followTheme } from "@/app/theme";
 import { goToBookmark, run } from "@/editor/core";
+import { execute } from "@/shell/context";
 import { registerShellCommands } from "@/shell/commands";
 import { registerFeatures, setFeatureHost } from "@/features";
 import { installKeys } from "@/shell/keys";
@@ -24,6 +25,7 @@ export async function startApp(): Promise<void> {
   setDocumentHooks({
     onEditStory: editStory,
     onOpenNote: editNote,
+    onEditEquation: () => void execute("equation.edit"),
     onOpenLink({ editor }, { href, anchor }) {
       if (href) void openLink(anchor ? `${href}#${anchor}` : href);
       else if (anchor && run(editor, goToBookmark(anchor))) editor.view.focus();

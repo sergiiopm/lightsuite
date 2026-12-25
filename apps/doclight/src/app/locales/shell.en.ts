@@ -40,4 +40,5 @@ export const en: typeof es = {
   portrait: "Portrait page", landscape: "Landscape page", tableOptions: "Table options", allFonts: "Type a font name", 
   theme: "Switch between light and dark", zoomIn: "Zoom in", zoomOut: "Zoom out", zoomReset: "Zoom to 100%", webView: "Switch between pages and web", toggleOutline: "Show or hide the outline", palette: "Search actions",
   uiSpanish: "Interface in Spanish", uiEnglish: "Interface in English", openLink: "Open link", editLink: "Edit link…", removeLink: "Remove link",
+  locked: "The author of the document locked this part, so it can't be changed.",
 };

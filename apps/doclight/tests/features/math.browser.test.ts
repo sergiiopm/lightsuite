@@ -28,6 +28,8 @@ it("writes an equation with the keyboard and the palette, and edits it", async (
   expect(await f.page.locator(".fx-math-preview math").count()).toBe(1);
   await press("Enter");
   await expect.poll(async () => (await math())[0]?.omml).toMatch(/<m:f>.*<m:rad>/s);
+  // Later than the 500 ms that join two changes in one undo step.
+  await f.page.waitForTimeout(550);
   await f.page.evaluate(() => window.h.selectNode("math"));
   await run("equation.edit");
   const source = f.page.locator(".fx-math-source");

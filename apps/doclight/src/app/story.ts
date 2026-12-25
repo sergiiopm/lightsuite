@@ -6,7 +6,8 @@ import { Editor, Extension } from "@tiptap/core";
 import { DOMSerializer, type Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { backend } from "@/app/backend";
-import { refresh, resolveMedia, updateView, type OpenDocument } from "@/app/session";
+import { lockNotice } from "@/app/locked";
+import { contentRevision, editEquation, refresh, resolveMedia, updateView, type OpenDocument } from "@/app/session";
 import { PartStep, createDoclightEditorOptions, getParts, setPart, type PartPath } from "@/editor/core";
 import { currentAuthor } from "@/features/settings/store";
 import { getLayout, resolveStory, type StoryEditRequest, type StoryKind, type Variant } from "@/layout";
@@ -102,10 +103,13 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
   const outer = target.editor;
   const parts = getParts(outer.state);
   const body = path.reduce<unknown>((value, key) => (value as Record<string, unknown>)?.[key], parts) as NodeJson;
+  const locks = lockNotice(target.key);
   const { extensions, ...rest } = createDoclightEditorOptions(body, {
     parts, documentId: target.key,
     author: () => currentAuthor().name,
     resolveMedia: (mediaId) => resolveMedia(target, mediaId),
+    onLocked: () => locks.refused(editor),
+    onEditEquation: editEquation,
     addMedia: async (image) => backend.addMedia(target.id, new Uint8Array(await image.arrayBuffer())),
   });
   let steps: PartStep[] = [];
@@ -144,6 +148,7 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
         clearTimeout(timer);
         timer = window.setTimeout(commit, PAUSE);
       }
+      locks.moved(editor);
       refresh(transaction.docChanged);
     },
   });
@@ -172,6 +177,7 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
       if (target.story?.editor !== editor) return;
       commit();
       target.story = null;
+      contentRevision.set((value) => value + 1);
       host.removeEventListener("keydown", escape);
       target.element.removeEventListener("pointerdown", outside, true);
       editor.destroy();
@@ -179,6 +185,7 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
       refresh();
     },
   };
+  contentRevision.set((value) => value + 1);
   editor.view.focus();
   const at = event && editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
   if (at) editor.commands.setTextSelection(at.pos);

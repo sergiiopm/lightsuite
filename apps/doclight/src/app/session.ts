@@ -7,6 +7,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { backend, type DocxContent, type OpenedFile, type TextContent, type TextEncoding, type LineEnding } from "@/app/backend";
+import { lockNotice } from "@/app/locked";
 import { keepPagePlace } from "@/app/page-room";
 import { prefs } from "@/app/prefs";
 import { createStore, sameShape } from "@/app/store";
@@ -170,8 +171,12 @@ export interface MountOptions {
   title: string;
   onEditStory?(document: OpenDocument, request: StoryEditRequest): void;
   onOpenNote?(document: OpenDocument, note: { kind: "footnote" | "endnote"; id: string; event?: MouseEvent }): void;
+  onEditEquation?(): void;
   onOpenLink?(document: OpenDocument, link: { href: string | null; anchor: string | null }): void;
 }
+
+/** The equation is selected in the editor of the text or of the header. */
+export const editEquation = (): void => hooks.onEditEquation?.();
 
 /** Where the documents live. The canvas component gives it. */
 let mount: HTMLElement | null = null;
@@ -271,6 +276,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
   };
 
   const addMedia = async (image: Blob): Promise<MediaInfo> => backend.addMedia(target.id, new Uint8Array(await image.arrayBuffer()));
+  const locks = lockNotice(key);
   const { extensions, ...rest } = createDoclightEditorOptions(body, {
     parts, documentId: key,
     author: () => currentAuthor().name,
@@ -281,6 +287,8 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
       const url = source && resolveMedia(source, mediaId);
       return url ? addMedia(await (await fetch(url)).blob()) : null;
     },
+    onLocked: () => locks.refused(editor),
+    onEditEquation: editEquation,
     onOpenLink: (link) => hooks.onOpenLink?.(target, link),
     onOpenNote: (note) => hooks.onOpenNote?.(target, note),
   });
@@ -306,6 +314,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
         check();
         if (documents.get().active === key) contentRevision.set((value) => value + 1);
       }
+      locks.moved(editor);
       if (documents.get().active === key) refresh(transaction.docChanged);
     },
   });

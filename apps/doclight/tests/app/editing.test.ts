@@ -1,4 +1,6 @@
 /** The bar, the menus, the keys and the small editors, over real documents. */
+import type { Editor } from "@tiptap/core";
+import type { Page } from "playwright";
 import { afterAll, beforeAll, it, vi } from "vitest";
 import { openApp } from "./driver";
 import { startSession, type Session } from "./session";
@@ -26,6 +28,8 @@ it.concurrent("formats the selection and shows mixed states", async ({ expect })
   await page.keyboard.type(" tres");
   expect(await app.text().textContent()).toBe("uno dos tres");
   await page.keyboard.press("Control+a");
+  // The browser tells the editor a moment later.
+  await page.locator(".status", { hasText: "3 de 3" }).waitFor();
   await page.locator(".size input").fill("20");
   await page.keyboard.press("Enter");
   await expect.poll(() => app.text().locator("p").first().evaluate((element) => {
@@ -310,5 +314,129 @@ it.concurrent("the page number in an open footer is the one of its page, and sav
   const footer = Object.values(saved.parts.stories).map((story) => JSON.stringify(story)).find((story) => story.includes(" fin"))!;
   expect(footer).toContain('"kind":"page"');
   expect(footer).toContain('"kind":"numPages"');
+  expect(errors).toEqual([]);
+});
+
+/** Puts these blocks in the document that is open, as if they had come in the file. */
+const fill = (page: Page, content: unknown[]) => page.evaluate((blocks) => {
+  const { editor } = document.querySelector(".scroll:not(.is-hidden) .dl-stage > .ProseMirror") as HTMLElement & { editor: Editor };
+  editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.content.size, blocks.map((block) => editor.schema.nodeFromJSON(block))));
+}, content);
+const p = (...content: unknown[]) => ({ type: "paragraph", content });
+const t = (text: string) => ({ type: "text", text });
+const math = { type: "math", attrs: { omml: '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath>', display: false } };
+const locked = (...content: unknown[]) => ({ type: "sdtBlock", attrs: { rawSdtPr: '<w:sdtPr><w:lock w:val="contentLocked"/></w:sdtPr>' }, content });
+
+it.concurrent("tells once why a locked part does not change, until the caret leaves it", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await fill(page, [p(t("Antes")), locked(p(t("Fijo uno")), p(t("Fijo dos"))), p(t("Entre")), locked(p(t("Otro"), math))]);
+  const notice = page.locator(".notice");
+  await app.caret("Fijo uno");
+  await page.keyboard.type("abc");
+  await expect.poll(() => notice.allTextContents()).toEqual([expect.stringContaining("ha bloqueado esta parte")]);
+  const close = () => notice.getByRole("button").last().click();
+  await close();
+  // Closed, and still in the same control.
+  await app.caret("Fijo dos");
+  await page.keyboard.type("abc");
+  await page.waitForTimeout(150);
+  expect(await notice.count()).toBe(0);
+  // Straight to another control, and back after typing outside.
+  await app.caret("Otro");
+  await page.keyboard.press("Home");
+  await page.keyboard.type("abc");
+  await notice.waitFor();
+  await close();
+  await app.caret("Entre");
+  await page.keyboard.type("!");
+  expect(await notice.count()).toBe(0);
+  await app.caret("Fijo uno");
+  await page.keyboard.press("Backspace");
+  await notice.waitFor();
+  await close();
+  // An equation in there does not open its panel either.
+  await app.caret("Entre");
+  await app.text().locator("math").dblclick();
+  await notice.waitFor();
+  expect(await app.dialog().count()).toBe(0);
+  expect(await app.text().textContent()).toMatch(/^AntesFijo unoFijo dosEntre!Otro/);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("a double click or Enter on an equation opens it, in the text and in a header", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await fill(page, [p(t("Sea "), math, t(" un número"))]);
+  const source = page.getByLabel("Fórmula en LaTeX");
+  await app.text().locator("math").dblclick();
+  await expect.poll(() => source.inputValue()).toBe("x");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => app.dialog().count()).toBe(0);
+  await app.text().locator("math").click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => source.inputValue()).toBe("x");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => app.dialog().count()).toBe(0);
+
+  await app.command("encabezado");
+  const header = page.locator(".dl-stage .ProseMirror .ProseMirror, .dl-story-editor .ProseMirror, .dl-sheet .ProseMirror").first();
+  await header.waitFor();
+  await header.evaluate((element, block) => {
+    const { editor } = element as HTMLElement & { editor: Editor };
+    editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.content.size, editor.schema.nodeFromJSON(block)));
+  }, p(t("Y "), math));
+  await header.locator("math").dblclick();
+  await expect.poll(() => source.inputValue()).toBe("x");
+  await source.fill("y^2");
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => app.dialog().count()).toBe(0);
+  await expect.poll(() => header.locator("msup").count()).toBe(1);
+  expect(await app.text().locator("p").filter({ hasText: "Sea" }).locator("msup").count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("a side panel writes where the cursor is after opening and leaving a header", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.keyboard.type("Cuerpo");
+  await app.command("insertar simbolo");
+  const symbol = page.locator(".fx-symbols button").first();
+  await symbol.click();
+  await expect.poll(() => app.text().textContent()).toMatch(/^Cuerpo.$/);
+  const body = await app.text().textContent();
+  await page.locator(".dl-story-hit").first().dblclick();
+  const story = page.locator(".ProseMirror-focused");
+  await page.locator("[aria-label='Numeración']").waitFor();
+  await symbol.click();
+  await expect.poll(() => story.textContent()).toMatch(/^.$/);
+  expect(await app.text().textContent()).toBe(body);
+  await page.keyboard.press("Escape");
+  await symbol.click();
+  await expect.poll(() => app.text().textContent()).toHaveLength(body!.length + 1);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("menus and dialogs keep an equation selected, and the word count gives the keys back", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await fill(page, [p(t("Sea "), math, t(" un número")), p(t("Fin"))]);
+  const selected = () => page.locator(".ProseMirror-selectednode").count();
+  await app.text().locator("math").click();
+  await page.locator(".mark").click();
+  await app.menu().waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(80);
+  expect(await selected()).toBe(1);
+  // The question of the shell about a document with changes.
+  await page.keyboard.press("Control+w");
+  await app.dialog().waitFor();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => app.dialog().count()).toBe(0);
+  await page.waitForTimeout(80);
+  expect(await selected()).toBe(1);
+  await app.caret("Fin");
+  await page.locator(".status button", { hasText: "palabras" }).click();
+  await app.dialog().waitFor();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => app.dialog().count()).toBe(0);
+  await page.keyboard.type("al");
+  await expect.poll(() => app.text().textContent()).toContain("Final");
   expect(errors).toEqual([]);
 });

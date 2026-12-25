@@ -145,6 +145,8 @@ describe("images and shapes", () => {
   it("crops on the page and keeps the scale", async () => {
     await f.page.evaluate(() => window.h.caret("Las ventas"));
     await insertPicture();
+    // Later than the 500 ms that join two changes in one undo step.
+    await f.page.waitForTimeout(550);
     const [before] = await attrs("image");
     await run("image.crop");
     const handle = f.page.getByRole("button", { name: "Borde izquierdo" });

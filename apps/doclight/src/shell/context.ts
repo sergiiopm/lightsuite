@@ -4,10 +4,10 @@ import { getCommand, runCommand } from "@/app/commands";
 import { openPanel } from "@/app/panel-state";
 import { activeDocument, activeEditor } from "@/app/session";
 
-/** Panels work on the text of the document, also from a header. */
+/** On the header or note that is open, or on the text of the document. */
 export function commandContext(): CommandContext | null {
   const editor = activeEditor();
-  return editor ? { editor: editor as never, open: openPanel } : null;
+  return editor ? { editor: editor as never, open: (name, props) => openPanel(name, props) } : null;
 }
 
 const OVER_THE_DOCUMENT = /^(find|review|comment|page|file|tools|format\.styles)\b/;
@@ -15,7 +15,7 @@ const OVER_THE_DOCUMENT = /^(find|review|comment|page|file|tools|format\.styles)
 function contextFor(id: string): CommandContext | null {
   const context = commandContext();
   const main = activeDocument()?.editor;
-  return context && main && OVER_THE_DOCUMENT.test(id) ? { ...context, editor: main as never } : context;
+  return context && main && OVER_THE_DOCUMENT.test(id) ? { editor: main as never, open: (name, props) => openPanel(name, props, true) } : context;
 }
 
 export function execute(id: string): boolean {

@@ -59,6 +59,8 @@ const onMath: Step = async (at) => {
     // The page is laid out again.
     await at.page.waitForTimeout(300);
   }
+  // Two clicks in a row on an equation open it.
+  await at.page.waitForTimeout(550);
   await at.page.locator(`${SHOWN} math`).first().click();
 };
 
@@ -197,8 +199,7 @@ describe("keeps working when the document changes", () => {
   }, 60_000);
 });
 
-/** Waits for the shell: `PanelOf` gives the panels the body, not the open header. See the handoff. */
-it.fails("writes where the cursor is, also in a header", async () => {
+it("writes where the cursor is, also in a header", async () => {
   const opened = await openApp(session, ["50-contract-es.docx"]);
   const { page, errors } = opened;
   await page.locator(".dl-story-hit").first().dblclick();
