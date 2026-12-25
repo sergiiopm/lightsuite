@@ -162,3 +162,27 @@ they are all there, so it looks like painting without a graphics card. When comi
 away. Both have to be looked at on a normal screen.
 
 Not checked: pen, touch, a screen reader, and a real Windows screen with its graphics card.
+
+## Answers to the second look
+
+The six are fixed, with checks in `check-last.mjs` that fail on the version before.
+
+1. Fixed. Closing a tab, or the window, looks at what is half done too. A comment half written counts as a change, and the question says that it is
+   kept as well. With a signature half drawn the question is another one, "¿Cerrar X sin terminar la firma?".
+2. Fixed. Ctrl+S takes the comment being written and saves. While signing it says what to do first.
+3. Fixed. With nothing to undo it asks for the file from before reducing.
+4. Fixed. "Cerca de medio minuto".
+5. Fixed. The index names the three ways of splitting among what is not drawn yet.
+6. Fixed. "7. Plazo de ejecución", and Mesa says what happened to the digital signature after replacing the original.
+
+Found by the coordinator while looking at this, and fixed:
+
+- **The palette only had the orders of pages when some were chosen.** Writing "girar" with nothing chosen gave an empty list. Now it offers to turn, remove
+  or take out the page being read, with its number.
+- **It only found an order by its own name.** Now it also answers to the words that people use, such as comprimir, juntar, dividir, borrar, rotar or proteger.
+
+The suspicion about Mesa was true, and the graphics card had nothing to do with it. The page scrolls when one comes closer, and that scroll took the table
+out of the window in the first frame of the movement. Now it goes away with it. Painting it showed a second fault: the photos of the table were
+the whole scans, and opening them again stopped every movement 100 to 200 ms. On the table they are small copies now. Measured with the
+graphics card, four times each version in turns on a busy PC, the longest stop when stepping back goes from 130 to 30 ms, and coming closer stays as it was.
+Two checks in `check-mesa.mjs` fail on the version before.

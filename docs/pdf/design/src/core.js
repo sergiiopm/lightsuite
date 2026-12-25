@@ -98,7 +98,9 @@ const headAt = (at, d = doc(), eps = .02) => { const g = d.pages[clamp(0, Math.f
 function search(q, d = doc()) { const n = norm(q.trim()), hits = []; if (n.length < 2) return hits;
   d.pages.forEach((p, i) => { const m = master(p.src, p.n); for (let a = m.low.indexOf(n); a >= 0; a = m.low.indexOf(n, a + n.length)) { const w = whereIn(p, a); hits.push({ i: hits.length, p: i, a, b: a + n.length, at: i + w.fy, y: w.y, x: w.x, ...around(m.text, a, a + n.length, m.rows[m.at.findLastIndex(v => v <= a)]) }); } }); return hits; }
 function around(t, a, b, row) { /* A cell alone says little, so the name of its row goes before. */ let s = a, e = b; while (s > 0 && t[s - 1] !== "\n" && !(t[s - 1] === " " && /[.?!]/.test(t[s - 2] || "") && a - s > 2) && a - s < 46) s--; while (e < t.length && t[e] !== "\n" && !/[.?!]/.test(t[e]) && e - b < 80) e++;
-  const cutS = s > 0 && a - s >= 46, cutE = e < t.length && e - b >= 80; if (cutS) s = t.indexOf(" ", s) + 1 || s; if (cutE) e = t.lastIndexOf(" ", e); if (s > a) s = a; if (e < b) e = b; return { pre: (row ? row + ". " : "") + (cutS ? "… " : "") + t.slice(s, a), word: t.slice(a, b), post: t.slice(b, e) + (cutE ? " …" : "") }; }
+  const cutS = s > 0 && a - s >= 46, cutE = e < t.length && e - b >= 80; if (cutS) s = t.indexOf(" ", s) + 1 || s; if (cutE) e = t.lastIndexOf(" ", e); if (s > a) s = a; if (e < b) e = b;
+  /* The number of a heading touches its words in the page, where a gap parts them, and here it is written as in the index. */
+  const apart = v => v.replace(/(^|\s)(\d{1,2})(?=[A-ZÁÉÍÓÚÑ¿])/g, "$1$2. "), word = t.slice(a, b), pre = t.slice(s, a); return { pre: (row ? row + ". " : "") + (cutS ? "… " : "") + apart(/^[A-ZÁÉÍÓÚÑ¿]/.test(word) ? pre.replace(/(^|\s)(\d{1,2})$/, "$1$2. ") : pre), word: apart(word), post: t.slice(b, e) + (cutE ? " …" : "") }; }
 const scans = d => d.pages.filter(p => !master(p.src, p.n).text.trim()).length;
 /* Marks are painted with the Highlight API, over the text and without touching it, so that a selection survives. */
 const TINTS = { agua: ["Agua", "#c3e6e3"], coral: ["Coral", "#ffd3c7"], lila: ["Lila", "#ddd5f5"], gris: ["Gris", "#dcdfe3"] };
@@ -140,7 +142,7 @@ const LEVELS = { ligera: ["Ligera", [200, 200, .85]], media: ["Media", [150, 200
 const LADDER = [[200, 200, .85], [175, 200, .8], [150, 200, .75], [125, 150, .65], [100, 100, .6], [85, 85, .45], [72, 72, .3]];
 const reduced = (p, d = doc()) => picsOf(p).some(k => d.pics[k]);
 /* A button says what it undoes, so this one is there only when the reduction is the last thing that was done. */
-const already = what => { const last = doc().undo.at(-1)?.what === "reduce"; tell(`${what} ${last ? "Si quieres otro nivel, deshaz la reducción y vuelve a empezar." : "Para probar otro nivel, vuelve con Ctrl Z hasta antes de reducir."}`, last ? ["Deshacer la reducción", undo] : null); };
+const already = what => { const u = doc().undo, last = u.at(-1)?.what === "reduce"; tell(`${what} ${last ? "Si quieres otro nivel, deshaz la reducción y vuelve a empezar." : u.some(x => x.what === "reduce") ? "Para probar otro nivel, vuelve con Ctrl Z hasta antes de reducir." : "Para probar otro nivel hace falta el archivo de antes de reducir."}`, last ? ["Deshacer la reducción", undo] : null); };
 const loaded = {}, picture = k => loaded[k] ??= new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = PICS[k]; }), made = {};
 /* Draws the picture again with fewer dots and reads the bytes that come out. */
 const inches = {}, fills = {}; const inchesOf = p => { const t = tpl(p); for (const i of $$("img[data-pic]", master(p.src, p.n).e)) { inches[i.dataset.pic] = i.offsetWidth / 96; fills[i.dataset.pic] = i.offsetWidth > t.w * .9 && i.offsetHeight > t.h * .9; } }, isScan = p => !master(p.src, p.n).text.trim();
@@ -176,12 +178,16 @@ const fitTabs = again => { const t = $(".tabs"), key = S.cur + S.tabs.length; $(
 function go(id) { if (!S.docs[id] || id === S.cur) return; if (S.cur) page.leave?.(); S.cur = id; S.obj = null; hush(); getSelection().removeAllRanges(); if (S.find) S.find = null; page.arrive(); changed(); }
 /* Closing asks as Windows does, and what is asked can always be left as it was. */
 /* A page of the app may hold several files in one tab, and then it says their names and saves them itself. */
-const nameOf = d => page.nameOf?.(d) ?? d.name, NOQUIT = "Aquí se cerraría la ventana. La maqueta se queda abierta.";
-function shut(id, sure) { const d = S.docs[id]; if (d.dirty && !sure) return ask(`¿Guardar los cambios de ${nameOf(d)}?`, "", [["Guardar", () => save(d, () => shut(id, true))], ["No guardar", () => shut(id, true)]]);
+const UNSIGNED = "Termina la firma o cancélala, y después guarda.", nameOf = d => page.nameOf?.(d) ?? d.name, NOQUIT = "Aquí se cerraría la ventana. La maqueta se queda abierta.";
+/* A comment half written is one more change, and it is saved with the rest. A signature half drawn cannot be, so it is said. */
+const halfOf = id => id === S.cur ? page.half?.() : S.docs[id].draft?.text?.trim() ? "note" : S.docs[id].pen ? "sign" : null, pending = id => S.docs[id].dirty || halfOf(id);
+function askClose(id, then) { const d = S.docs[id], h = halfOf(id); if (h) go(id); if (h === "sign" && !d.dirty) return ask(`¿Cerrar ${nameOf(d)} sin terminar la firma?`, "", [["Cerrar sin firmar", then]]);
+  ask(`¿Guardar los cambios de ${nameOf(d)}?`, h === "note" ? "El comentario a medio escribir se guarda también." : h ? "La firma a medio dibujar no se guarda." : "", [["Guardar", () => { if (h === "note") act("noteOk"); save(d, then); }], ["No guardar", then]]); }
+function shut(id, sure) { const d = S.docs[id]; if (!sure && pending(id)) return askClose(id, () => shut(id, true));
   if (S.tabs.length === 1) return tell(NOQUIT); const i = S.tabs.indexOf(id), now = id === S.cur; if (now) page.leave?.(); S.tabs.splice(i, 1); d.draft = d.pen = null; if (d.dirty) forget(d); if (now) { S.cur = null; go(S.tabs[Math.min(i, S.tabs.length - 1)]); } else drawTabs(); }
 /* What was not saved is thrown away, so opening it again brings the file of the disk. */
 const forget = d => { if (!d.disk) return delete S.docs[d.id]; Object.assign(d, JSON.parse(d.disk), { undo: [], redo: [], sel: [], draft: null, pen: null }); settle(d); };
-function quit(skip = []) { const id = S.tabs.find(t => S.docs[t].dirty && !skip.includes?.(t)); if (!id) return tell(NOQUIT); const d = S.docs[id], next = () => quit([...(Array.isArray(skip) ? skip : []), id]); ask(`¿Guardar los cambios de ${nameOf(d)}?`, "", [["Guardar", () => save(d, next)], ["No guardar", next]]); }
+function quit(skip) { const l = Array.isArray(skip) ? skip : [], id = S.tabs.find(t => pending(t) && !l.includes(t)); if (!id) return tell(NOQUIT); askClose(id, () => quit([...l, id])); }
 /* The first answer is the one offered. Escape and Cancelar do nothing. */
 function ask(title, text, acts, field = "") { closePops(); hush(); const q = $(".ask"), back = document.activeElement; $("h2", q).textContent = title; $("p", q).textContent = text; $("p", q).hidden = !text; const row = $("div", q); $(".ask1", q)?.remove(); if (field) row.before(el(field)); const inp = $(".ask1 input", q); inp?.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("button", row).click(); } }); row.innerHTML = [...acts.map(a => a[0]), "Cancelar"].map((t, i) => `<button class="go${i ? "" : " main"}">${esc(t)}</button>`).join(""); q.classList.toggle("now", lastKey);
   $$("button", row).forEach((b, i) => b.addEventListener("click", e => { e.stopPropagation(); if (inp && !i && !inp.value) { inp.setAttribute("aria-invalid", true); return inp.focus(); } q.close(); if (back?.isConnected) back.focus({ preventScroll: true }); acts[i]?.[1](); })); q.showModal(); (inp || $("button", row)).focus(); }
@@ -244,11 +250,17 @@ const changed = () => { drawTabs(); syncBar(); page.changed?.(); syncFoot(); };
 /* ---------- palette ---------- */
 let hot = 0, list = [];
 const plain = t => norm(t);
-/* An order is its name, its key and the action it asks for, the same one of its button. What needs chosen pages is offered when there are some. */
-const chosenActs = () => { const n = page.taken?.() ?? doc().sel.length, l = n === 1 ? "la página elegida" : "las páginas elegidas"; return n ? [[`Girar ${l} a la derecha`, "R", "turnR"], [`Girar ${l} a la izquierda`, "Mayús R", "turnL"], [`Quitar ${l}`, "Supr", "drop"], [`Sacar ${l} a otro PDF`, "", page.do.toNew ? "toNew" : "takeOut"]] : []; };
+/* An order is its name, its key and the action it asks for, the same one of its button. With no page chosen, the ones for pages are for the page being
+   read, said by its number, and it is left chosen so that one sees what has changed. */
+const chosenActs = () => { const n = page.taken?.() ?? doc().sel.length, i = page.now(), p = doc().pages[i]; if (!n && !p) return [];
+  const l = n ? n === 1 ? "la página elegida" : "las páginas elegidas" : `la página ${page.num?.(i) ?? i + 1}`, to = a => n ? a : () => { choose([p.id]); act(a); }, k = t => n ? t : "";
+  return [[`Girar ${l} a la derecha`, k("R"), to("turnR")], [`Girar ${l} a la izquierda`, k("Mayús R"), to("turnL")], [`Quitar ${l}`, k("Supr"), to("drop")], [`Sacar ${l} a otro PDF`, "", to(page.do.toNew ? "toNew" : "takeOut")]]; };
+/* What other programs call the same thing. After the names, so that a name always goes first. */
+const ALSO = [[/^Reducir/, "comprimir optimizar aligerar"], [/^Unir/, "juntar combinar fusionar anadir"], [/^Sacar/, "separar dividir extraer partir"], [/^Girar/, "rotar voltear"], [/^Quitar/, "borrar eliminar suprimir"], [/^Poner contraseña/, "proteger cifrar bloquear clave"], [/^Guardar las páginas como/, "convertir exportar jpg jpeg png fotos"], [/^Ir a una página/, "seleccionar"]];
+const called = (t, q) => q.length > 2 && ALSO.some(([r, w]) => r.test(t) && w.split(" ").some(v => v.startsWith(q)));
 const orders = () => [...(page.acts?.() || []), ...chosenActs(), ["Imprimir…", "Ctrl P", "print"], ["Poner contraseña…", "", "lock"], ["Guardar las páginas como imágenes…", "", "toPics"], ["Cambiar entre claro y oscuro", "", "theme"], ["Guardar", "Ctrl S", "save"], ["Guardar una copia…", "", "saveAs"], ["Deshacer", "Ctrl Z", "undo"], ["Rehacer", "Ctrl Y", "redo"]];
 function openPal() { closePops(); const p = $(".pal"); $("input", p).value = ""; hot = 0; p.showModal(); drawPal(); }
-function drawPal() { const q = plain($(".pal input").value.trim()), a = orders().filter(x => plain(x[0]).includes(q)).slice(0, q ? 20 : 7), h = heads().filter(x => !x.quiet && plain(x.t).includes(q)).slice(0, q ? 40 : 12), sp = page.span?.() || [0, doc().pages.length], n = readPages(q, sp[1])?.map(v => v + sp[0]), say = l => speak(l.map(v => v - sp[0])), g = n?.length ? [n.length === 1 ? [`Ir a ${say(n)}`, "", () => page.goTo(n[0] - 1)] : [`Elegir ${say(n)}`, "", () => { choose(n.map(i => doc().pages[i - 1].id)); page.goTo(n[0] - 1); }]] : [];
+function drawPal() { const q = plain($(".pal input").value.trim()), o = orders(), a = [...o.filter(x => plain(x[0]).includes(q)), ...o.filter(x => !plain(x[0]).includes(q) && called(x[0], q))].slice(0, q ? 20 : 7), h = heads().filter(x => !x.quiet && plain(x.t).includes(q)).slice(0, q ? 40 : 12), sp = page.span?.() || [0, doc().pages.length], n = readPages(q, sp[1])?.map(v => v + sp[0]), say = l => speak(l.map(v => v - sp[0])), g = n?.length ? [n.length === 1 ? [`Ir a ${say(n)}`, "", () => page.goTo(n[0] - 1)] : [`Elegir ${say(n)}`, "", () => { choose(n.map(i => doc().pages[i - 1].id)); page.goTo(n[0] - 1); }]] : [];
   const l = [...g, ...a]; list = [...l.map(x => x[2]), ...h.map(x => () => page.goTo(x.at))]; hot = clamp(0, hot, Math.max(0, list.length - 1)); let i = 0; const row = s => `<button role="option" tabindex="-1" data-n="${i}" aria-selected="${i++ === hot}">${s}</button>`;
   $("#res").innerHTML = (l.length ? "<div>Acciones</div>" + l.map(x => row(`<span>${esc(x[0])}</span>` + (x[1] ? `<kbd>${x[1]}</kbd>` : ""))).join("") : "") + (h.length ? "<div>En este documento</div>" + h.map(x => row(`<span>${esc(x.t)}</span><em>${page.num?.(x.p) ?? x.p + 1}</em>`)).join("") : "") || "<div>Nada con ese nombre. Con Ctrl F se busca en el texto.</div>"; }
 const heat = () => $$("#res button").forEach((b, i) => { b.setAttribute("aria-selected", i === hot); if (i === hot) b.scrollIntoView({ block: "nearest" }); });
@@ -277,6 +289,8 @@ addEventListener("keydown", e => { const k = e.key.toLowerCase(), m = e.ctrlKey 
   if (m && k === "k") { e.preventDefault(); if (S.mode !== "read" || $(".ask").open) return; pal.open ? pal.close() : openPal(); return; }
   if ($(".ask")?.open) return; if (pal?.open) { if (k === "arrowdown" || k === "arrowup") { e.preventDefault(); hot = (hot + (k === "arrowdown" ? 1 : -1) + list.length) % (list.length || 1); heat(); } if (k === "enter" && !e.isComposing) { e.preventDefault(); runPal(hot); } return; }
   if ($(".pop:popover-open")) return;
+  /* Saving takes the comment that is being written. */
+  if (m && k === "s" && e.target.matches?.(".notes textarea")) { e.preventDefault(); act("noteOk"); return act("save"); } if (m && k === "s" && page.half?.() === "sign") { e.preventDefault(); return tell(UNSIGNED); }
   if (page.key?.(e, k, typing, m)) return;
   if (m && k === "z" && !typing) { e.preventDefault(); return act(e.shiftKey ? "redo" : "undo"); } if (m && k === "y" && !typing) { e.preventDefault(); return act("redo"); }
   if (m && k === "s") { e.preventDefault(); return act("save"); } if (m && k === "p") { e.preventDefault(); return act("print"); } if (m && k === "o") { e.preventDefault(); return act("openFile"); }

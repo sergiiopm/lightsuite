@@ -136,7 +136,7 @@ coordinator in `src/marks.js`.
 
 ## State
 
-Stage 2 done, corrected and reviewed: `pagina.html`, `mesa.html`, `receta.html` and `index.html`, with their scripts. All the checks of
+Stage 2 done, corrected and reviewed twice: `pagina.html`, `mesa.html`, `receta.html` and `index.html`, with their scripts. All the checks of
 `check.mjs` pass at 1440 and 820 px, light and dark. The recommendation (Página, with the table of Mesa when stepping back) and the cost of building each one are written in
 `src/index.html`. What is left is for the owner to choose.
 
@@ -163,9 +163,15 @@ What the review left as rules (`REVIEW.md` has the answers one by one):
 - **A stroke has to be long enough to be a signature** (`isInk`), and never replaces the one kept if it is not.
 - **Every list is one stop of Tab**, with the arrows inside (`data-list`).
 - **Tabs shrink to 92 px, then they scroll**, and a button opens the list of all.
+- **Closing asks through `pending(id)`**, which counts what is not saved and what is half done (`page.half()`), a comment or a signature. The same for the window.
+- **With no pages chosen, the orders of pages are about the one being read** (`chosenActs`), and they say its number. An order also answers to
+  the other words that people use for it (`ALSO`).
 
 - **In Mesa the sheets of the table are never taken out to read** (`.far`). They stay in a layer that moves whole and waits out of the window, and
-  the pages being read go in another (`.nigh`). Taking them out cost 110 to 145 ms at each step, now 11 to 19.
+  the pages being read go in another (`.nigh`). Taking them out cost 110 to 145 ms at each step, now 11 to 19. Until the movement ends nothing may
+  move that layer (`tuck`), and coming closer scrolls the page, which calls there too.
+- **On the table a photo is a small copy** (`SMALL`, 240 px), and the whole one is only for reading. The app needs the same, small pictures of the pages
+  kept apart, or every movement stops to open the scans again.
 
 Left for the app, from the review:
 
@@ -188,4 +194,5 @@ To decide in Mesa and Receta:
 
 - **Receta never writes over the original**, so saving a signed PDF asks nothing. The steps after taking pages out do not reach
   the file that was taken out.
-- **Not tested** with a pen, a touch screen or a real graphics card. The text of Mesa may look soft for an instant when coming closer.
+- **Not tested** with a pen or a touch screen. The movements of Mesa were recorded frame by frame in Chrome with a graphics card and no window, not yet on
+  the screen of a person. The text may look soft for an instant when coming closer.
