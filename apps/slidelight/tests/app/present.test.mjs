@@ -126,13 +126,13 @@ const failed = await run("present", {
   },
   async "the screens can be swapped"() {
     await t.page.click('.desk .ui-button:has-text("Cambiar pantallas")');
-    await until(async () => (await place2())[0] === 0, "the slide does not come here");
-    assert.deepEqual(await place2(), [0, 0, 1600, 900]);
+    // Its place comes first and its size after.
+    await until(async () => (await place2()).join() === "0,0,1600,900", "the slide does not come here");
     // On a screen that is not there it keeps its frame, which nobody sees, of 8 pixels.
     assert.ok(Math.abs((await mainAt())[0] - 1600) < 9, `the script is at ${await mainAt()}`);
     await audienceSees("A las dos, la plaza se vacía");
     await t.page.click('.desk .ui-button:has-text("Cambiar pantallas")');
-    await until(async () => (await place2())[0] === 1600, "the slide does not go back");
+    await until(async () => (await place2()).join() === "1600,0,1280,720", "the slide does not go back");
     assert.ok(Math.abs((await mainAt())[0]) < 9, `the script is at ${await mainAt()}`);
   },
   async "a screen that goes leaves the script here, and one that comes takes the slide"() {

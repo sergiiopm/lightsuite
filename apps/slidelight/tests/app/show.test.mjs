@@ -59,7 +59,11 @@ const shoot = async (t, name) => {
   await t.page.setViewportSize({ width: 1440, height: 900 });
 };
 /** Slide on the screen while presenting. */
-const shown = (t) => t.page.evaluate(() => [...document.querySelector(".present .slide").shadowRoot.querySelectorAll(".p")][0]?.textContent);
+const shown = async (t) => {
+  // On a busy PC the slide comes a little after its number.
+  await t.page.waitForFunction(() => document.querySelector(".present .slide")?.shadowRoot?.querySelector(".p"));
+  return t.page.evaluate(() => [...document.querySelector(".present .slide").shadowRoot.querySelectorAll(".p")][0]?.textContent);
+};
 
 export const failed = await run("show", {
   async "a whole text is a deck"(t) {
