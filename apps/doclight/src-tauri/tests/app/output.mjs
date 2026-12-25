@@ -9,8 +9,7 @@
 import assert from "node:assert/strict";
 import { cp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { crc32 } from "node:zlib";
-import { open } from "./document.mjs";
+import { open, zip } from "./document.mjs";
 import { corpus, run, until } from "./harness.mjs";
 
 const wanted = process.argv.slice(2).filter((argument) => !argument.startsWith("--"));
@@ -90,39 +89,6 @@ for (const [name, objects] of Object.entries({
   await t.at.clean();
 }
 
-/** A file with its parts as they are, not compressed. */
-function zip(parts) {
-  const files = [];
-  const list = [];
-  let at = 0;
-  for (const [name, content] of Object.entries(parts)) {
-    const data = Buffer.from(content);
-    const head = Buffer.alloc(30);
-    head.writeUInt32LE(0x04034b50);
-    head.writeUInt16LE(20, 4);
-    head.writeUInt32LE(crc32(data), 14);
-    head.writeUInt32LE(data.length, 18);
-    head.writeUInt32LE(data.length, 22);
-    head.writeUInt16LE(name.length, 26);
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50);
-    entry.writeUInt16LE(20, 4);
-    head.copy(entry, 6, 4, 28);
-    entry.writeUInt32LE(at, 42);
-    files.push(head, Buffer.from(name), data);
-    list.push(entry, Buffer.from(name));
-    at += 30 + name.length + data.length;
-  }
-  const names = Buffer.concat(list);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50);
-  end.writeUInt16LE(Object.keys(parts).length, 8);
-  end.writeUInt16LE(Object.keys(parts).length, 10);
-  end.writeUInt32LE(names.length, 12);
-  end.writeUInt32LE(at, 16);
-  return Buffer.concat([...files, names, end]);
-}
-
 /** A document with each of these JPEG files in a paragraph, two in each page. */
 function album(pictures) {
   const type = (name) => `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${name}`;
@@ -176,6 +142,47 @@ if (asked("broken")) {
     },
     "goes on working": () => t.isUsable(),
   }, t);
+  await t.at.clean();
+}
+
+if (asked("two")) {
+  const pictures = await photographs(60);
+  const t = await start("first", album(pictures));
+  const other = t.at.file("52-long-report-es.docx");
+  await cp(path.join(corpus, "52-long-report-es.docx"), other);
+  failed += await run("two documents", {
+    async "a second PDF says that the first one is being made"() {
+      await t.command("PDF");
+      await t.answer(t.at.file("out.pdf"));
+      await t.notice("Preparando las páginas de first").waitFor();
+      await t.press("Control+o");
+      await t.answer(other);
+      await until(async () => (await t.tab()) === "52-long-report-es", "the second document did not open");
+      await t.command("PDF");
+      await t.notice("Se están preparando las páginas de first. Espera").waitFor();
+      assert.equal(await t.notice("Preparando las páginas de 52").count(), 0);
+      assert.equal((await t.read(60)).pages, 30);
+      await until(async () => !(await t.notice("las páginas de").count()), "a notice stays for ever");
+    },
+    async "and it can be made then"() {
+      await t.command("PDF");
+      await t.answer(t.at.file("other.pdf"));
+      await t.notice("Se ha creado other.pdf").waitFor({ timeout: 30_000 });
+    },
+    async "closing the document once its pages are ready does not stop it"() {
+      await t.page.locator(".tab-name", { hasText: "first" }).first().click();
+      await t.command("PDF");
+      await t.answer(t.at.file("closed.pdf"));
+      await t.notice("Preparando las páginas de first").waitFor();
+      await t.press("Control+w");
+      await t.notice("Se ha creado closed.pdf").waitFor({ timeout: 60_000 });
+      const closed = (await readFile(t.at.file("closed.pdf"))).toString("latin1");
+      assert.equal([...closed.matchAll(/\/MediaBox ?\[/g)].length, 30);
+      const all = (await t.page.locator(".notice").allTextContents()).join(" ");
+      assert.doesNotMatch(all, /pagination|Preparando/);
+    },
+    "goes on working": () => t.isUsable(),
+  }, t, 110_000);
   await t.at.clean();
 }
 

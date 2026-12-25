@@ -6,9 +6,10 @@
  * With `DOCLIGHT_EDITION="Doclight Beta 1.0.0-beta.3"` it wants that name and that version on the window.
  */
 import assert from "node:assert/strict";
-import { copyFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { check, open, readDocx, textOf } from "./document.mjs";
+import { check, open, readDocx, textOf, zip } from "./document.mjs";
 import { corpus, until } from "./harness.mjs";
 
 const t = await open();
@@ -103,6 +104,69 @@ await check("beta", {
     await t.press("Backspace");
     await until(async () => (await shown()) !== old, "it was not loaded again");
     await until(async () => /Nada(?!h)/.test(await t.text.textContent()), "what was typed is lost");
+  },
+  async "the cursor stays in its words when another program writes before them"() {
+    const file = await openFile("12-tables-basic-en.docx");
+    const saved = await readDocx(file);
+    const { text } = saved.paragraphs.find((one) => one.text.length > 40);
+    const words = text.slice(12, 24);
+    const added = '<w:p><w:r><w:t>Another program wrote this line.</w:t></w:r></w:p>';
+    const parts = { ...Object.fromEntries(saved.parts), "word/document.xml": saved.document.replace("<w:body>", `<w:body>${added}${added}`) };
+    await t.click(words);
+    await writeFile(file, zip(parts));
+    const again = page.locator(".notice").getByRole("button", { name: "Volver a cargar" });
+    await again.waitFor({ timeout: 20_000 });
+    await again.click();
+    await until(async () => /Another program/.test(await t.text.textContent()), "it was not loaded again");
+    await page.waitForTimeout(500);
+    await t.type("QQ");
+    // The click goes in the middle of the words.
+    const middle = 12 + Math.floor(words.length / 2);
+    const all = await t.text.textContent();
+    assert(all.includes(`${text.slice(0, middle)}QQ${text.slice(middle)}`), all.slice(0, 400));
+    await t.press("Control+z");
+  },
+  async "cells are joined and split with changes tracked"() {
+    await t.press("Control+n");
+    await until(async () => /Documento/.test(await t.tab()), "no new document");
+    await t.command("Insertar tabla");
+    for (const text of ["a1", "b1", "c1", "a2", "b2", "c2", "a3", "b3"]) {
+      await t.type(text);
+      await t.press("Tab");
+    }
+    await t.type("c3");
+    await t.command("Sugerir cambios");
+    const cell = async (text) => {
+      const box = await t.text.locator("td", { hasText: text }).first().boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    const drag = async (from, to) => {
+      await page.mouse.move(...await cell(from));
+      await page.mouse.down();
+      await page.mouse.move(...await cell(to), { steps: 8 });
+      await page.mouse.up();
+    };
+    const spans = () => t.text.locator("tr").evaluateAll((all) => all.map((row) => [...row.cells].map((one) => `${one.innerText.trim().replace(/\s+/g, "/")}${one.colSpan > 1 ? ` x${one.colSpan}` : ""}`).join(" | ")));
+    const kept = async (name) => {
+      const docx = await t.save(t.at.file("celdas.docx"), !existsSync(t.at.file("celdas.docx")));
+      if (process.env.DOCLIGHT_SAVED) await copyFile(t.at.file("celdas.docx"), path.join(process.env.DOCLIGHT_SAVED, `${name}.docx`));
+      return docx;
+    };
+    await drag("a1", "b1");
+    await t.command("Combinar celdas");
+    assert.deepEqual(await spans(), ["a1/b1 x2 | c1", "a2 | b2 | c2", "a3 | b3 | c3"]);
+    const { document } = await kept("cells-joined");
+    // As Word: it is not a change that can be taken back.
+    assert.doesNotMatch(document, /<w:(?:ins|del|cellIns|cellDel|cellMerge)\b/);
+    await t.press("Control+z");
+    assert.deepEqual(await spans(), ["a1 | b1 | c1", "a2 | b2 | c2", "a3 | b3 | c3"]);
+    await t.press("Control+y");
+    await t.click("a2");
+    await page.locator(".bar").getByRole("button", { name: "Fila debajo", exact: true }).click();
+    await t.type("new");
+    await t.click("a3");
+    await page.locator(".bar").getByRole("button", { name: "Columna a la derecha", exact: true }).click();
+    await kept("cells-row-column");
   },
   async "the styles of the contents are not there twice"() {
     await openFile("25-toc-es.docx");

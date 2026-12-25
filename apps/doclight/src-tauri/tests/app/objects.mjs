@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { copyFile } from "node:fs/promises";
 import path from "node:path";
-import { check, open, readDocx } from "./document.mjs";
+import { check, open, readDocx, textOf } from "./document.mjs";
 import { corpus, until } from "./harness.mjs";
 
 const t = await open();
@@ -157,5 +157,46 @@ await check("objects", {
     assert.equal(await shown(), 0);
     assert.match(await notice(), /2 objetos no se han pegado/);
     assert.equal(objects(await save("nada")).charts, 0);
+  },
+  async "comments, with their replies, author, date and state"() {
+    const name = "30-comments-threads-en";
+    await openFile(name);
+    const threads = (docx) => {
+      const ids = [...docx.document.matchAll(/<w:commentReference [^>]*w:id="([^"]+)"/g)].map(([, id]) => id);
+      const state = new Map([...docx.xml("word/commentsExtended.xml").matchAll(/<w15:commentEx [^>]*>/g)].map(([one]) =>
+        [/paraId="([^"]+)"/.exec(one)[1], [/paraIdParent="([^"]+)"/.exec(one)?.[1], /done="1"/.test(one)]]));
+      const all = [...docx.xml("word/comments.xml").matchAll(/<w:comment ([^>]*)>(.*?)<\/w:comment>/gs)].map(([, attributes, body]) => {
+        const read = (key) => new RegExp(`w:${key}="([^"]*)"`).exec(attributes)?.[1];
+        const paragraph = [...body.matchAll(/w14:paraId="([^"]+)"/g)].at(-1)?.[1];
+        return { id: read("id"), author: read("author"), date: read("date"), text: textOf(body), paragraph };
+      });
+      const [byId, byParagraph] = [new Map(all.map((one) => [one.id, one])), new Map(all.map((one) => [one.paragraph, one]))];
+      return ids.map((id) => {
+        const { author, date, text, paragraph } = byId.get(id);
+        const [parent, done] = state.get(paragraph) ?? [];
+        return [author, date, text, byParagraph.get(parent)?.text ?? null, Boolean(done)];
+      });
+    };
+    const source = threads(await readDocx(t.at.file(`${name}.docx`)));
+    assert(source.some(([, , , parent]) => parent) && source.some((one) => one[4]), "the file has no replies or nothing solved");
+    await t.text.click();
+    await until(async () => {
+      await t.press("Control+a");
+      await page.waitForTimeout(300);
+      await clipboard("copy");
+      return page.evaluate(() => /"type":"comment"/.test(window.copied.getData("application/x-doclight+json")));
+    }, "nothing was copied");
+    await newDocument();
+    await paste();
+    const sorted = (list) => list.map((one) => JSON.stringify(one)).sort();
+    assert.deepEqual(sorted(threads(await save("comentarios"))), sorted(source));
+    await t.press("Control+End");
+    await paste();
+    assert.deepEqual(sorted(threads(await save("comentarios", false, "comentarios-twice"))), sorted([...source, ...source]));
+    await t.command("Insertar encabezado");
+    await page.locator(".dl-story-editor .ProseMirror-focused").waitFor();
+    await paste(".dl-story-editor .ProseMirror");
+    await until(async () => /comentarios no se han pegado/.test(await notice()), "nothing says that the comments stayed out");
+    await t.press("Escape");
   },
 }, t);

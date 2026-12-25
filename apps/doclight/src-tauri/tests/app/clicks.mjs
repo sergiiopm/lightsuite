@@ -33,6 +33,10 @@ const PLACES = {
   "37-charts-es.docx": {
     "right of a grey box": [[".dl-raw-object", 0, 1, 0.5, 20], ""],
   },
+  "52-long-report-es.docx": {
+    "header of a page": [[".dl-story-hit", 0], "Informe territorial"],
+    "footer of a page": [[".dl-story-hit", 1], ""],
+  },
   "46-dropcaps-en.docx": {
     "left of a drop cap": [[".dl-frame", 0, 0, 0.5, -40], "I"],
   },
