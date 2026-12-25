@@ -1,4 +1,5 @@
 /** Serves the app or a test page on a free port and drives it in headless Chromium. */
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
@@ -15,10 +16,11 @@ export interface Session {
 }
 
 export async function startSession(root = app): Promise<Session> {
+  const cacheDir = path.join(app, `node_modules/.vite-app-${process.pid}-${Date.now()}`);
   const server = await createServer({
     configFile: false,
     root,
-    cacheDir: path.join(app, `node_modules/.vite-app-${process.pid}`),
+    cacheDir,
     plugins: [react()],
     resolve: { alias: { "@": path.join(app, "src") } },
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null, fs: { allow: [path.resolve(app, "../..")] } },
@@ -44,6 +46,7 @@ export async function startSession(root = app): Promise<Session> {
     async close() {
       await browser.close();
       await server.close();
+      await rm(cacheDir, { recursive: true, force: true }).catch(() => undefined);
     },
   };
 }

@@ -15,7 +15,7 @@ import { editNote, editStoryOf, toggleVariant, unlinkStory } from "@/app/story";
 import { toggleTheme } from "@/app/theme";
 import {
   addColumn, addRow, can, changeCase, changeListLevel, clearFormatting, continueNumbering, copyFormat, deleteColumn, deleteRow, deleteTable,
-  distributeColumns, getContext, getFormatting, getParts, insertColumnBreak, insertField, insertNote, insertPageBreak, insertSectionBreak, insertShape,
+  distributeColumns, getContext, getFormatting, getParts, insertColumnBreak, insertField, insertNote, insertPageBreak, insertSectionBreak, insertShape, insertTable,
   mergeCells, pasteFormat, pasteHtml, pasteText, redo, removeLink, removeList, restartNumbering, run, setCells, setOrientation, setParagraph, setWrap,
   splitCell, stepFontSize, stepIndent, toggleHeaderRow, toggleList, toggleRun, toggleTableRegion, toggleVertAlign, undo, type Command,
   type CopiedFormat, type Formatting, type WrapMode,
@@ -188,6 +188,7 @@ const story = () => activeDocument()?.story ?? null;
 
 const insert: AppCommand[] = [
   app("insert.image", "shell.image", ({ editor }) => pickImage(editor), { icon: "image" }),
+  edit("insert.table", "shell.table", insertTable({ rows: 3, cols: 3 }), { icon: "table" }),
   edit("insert.textBox", "shell.shapeBox", insertShape({ fill: null }), { icon: "shape" }),
   edit("insert.rectangle", "shell.rectangle", insertShape({ textDoc: null })),
   edit("insert.ellipse", "shell.ellipse", insertShape({ geometry: "ellipse", width: 1_080_000, height: 1_080_000, textDoc: null })),

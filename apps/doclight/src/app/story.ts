@@ -125,7 +125,8 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
     target.story?.close();
   };
   const escape = (key: KeyboardEvent) => {
-    if (key.key !== "Escape" || key.defaultPrevented) return;
+    // ProseMirror always marks Escape as handled, so `defaultPrevented` says nothing here.
+    if (key.key !== "Escape") return;
     key.preventDefault();
     key.stopPropagation();
     target.story?.close();

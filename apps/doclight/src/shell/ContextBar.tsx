@@ -19,10 +19,13 @@ import { Toolbar, type ToolGroup } from "./Toolbar";
 type Kind = "text" | "list" | "table" | "image" | "shape" | "math" | "header" | "footer" | "footnote" | "endnote";
 
 function apply(command: Command): void {
+  adjust(command);
+  activeEditor()?.view.focus();
+}
+/** From a number: the arrows go on changing it, and Enter goes back to the text. */
+function adjust(command: Command): void {
   const editor = activeEditor();
-  if (!editor) return;
-  run(editor, command);
-  editor.view.focus();
+  if (editor) run(editor, command);
 }
 
 function StyleMenu({ format }: { format: Format }) {
@@ -117,7 +120,7 @@ function Size({ size }: { size: number | null }) {
   return (
     <div className="size" data-tip={t("shell.size")}>
       <Tool id="format.smaller" />
-      <NumberField plain aria-label={t("shell.size")} value={size} min={1} max={1638} step={1} precision={1} onChange={(value) => apply(setRun({ size: Math.round(value * 2) }))} />
+      <NumberField plain aria-label={t("shell.size")} value={size} min={1} max={1638} step={1} precision={1} onChange={(value) => adjust(setRun({ size: Math.round(value * 2) }))} />
       <Tool id="format.larger" />
     </div>
   );
@@ -337,7 +340,9 @@ export function ContextBar() {
 
 /** One stop with Tab, and the arrows inside, as a toolbar should. */
 function moveWithArrows(event: KeyboardEvent<HTMLDivElement>) {
-  if (event.key === "Escape") {
+  if (event.key === "Escape" || (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.target.closest("[popover]"))) {
+    // The rest of the key would reach the text and replace what is selected.
+    event.preventDefault();
     activeEditor()?.view.focus();
     return;
   }

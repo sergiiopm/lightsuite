@@ -1,0 +1,204 @@
+/** The bar, the menus, the keys and the small editors, over real documents. */
+import { afterAll, beforeAll, it, vi } from "vitest";
+import { openApp } from "./driver";
+import { startSession, type Session } from "./session";
+
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
+
+let session: Session;
+beforeAll(async () => {
+  session = await startSession();
+  // The first page compiles the modules for the rest.
+  await (await openApp(session)).page.context().close();
+});
+afterAll(() => session.close());
+
+it.concurrent("formats the selection and shows mixed states", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.keyboard.type("uno dos");
+  await app.selectBack(3);
+  await app.tool("Negrita").click();
+  await expect.poll(() => app.tool("Negrita").getAttribute("aria-pressed")).toBe("true");
+  await app.selectBack(2);
+  await expect.poll(() => app.tool("Negrita").getAttribute("aria-pressed")).toBe("mixed");
+  // The text keeps the focus all the time.
+  await page.keyboard.press("End");
+  await page.keyboard.type(" tres");
+  expect(await app.text().textContent()).toBe("uno dos tres");
+  await page.keyboard.press("Control+a");
+  await page.locator(".size input").fill("20");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => app.text().locator("p").first().evaluate((element) => {
+    while (element.firstElementChild) element = element.firstElementChild as HTMLElement;
+    return getComputedStyle(element).fontSize;
+  })).toMatch(/^26\.6/);
+  expect(await app.text().textContent()).toBe("uno dos tres");
+  await app.tool("Color de texto").click();
+  await app.menu().getByRole("menuitemradio", { name: "#B3261E" }).click();
+  await expect.poll(() => app.text().innerHTML()).toMatch(/color/);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("applies styles by their localized name, from the menu and from the palette", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  await page.keyboard.type("Capítulo");
+  await page.locator(".pick-style").click();
+  await app.menu().getByText("Título 1", { exact: true }).click();
+  await expect.poll(() => page.locator(".pick-style").textContent()).toBe("Título 1");
+  await expect.poll(() => page.locator(".outline button").allTextContents()).toEqual(["Capítulo"]);
+  await app.command("estilo titulo 2");
+  await expect.poll(() => page.locator(".pick-style").textContent()).toBe("Título 2");
+});
+
+it.concurrent("Spanish shortcuts align, and the palette opens and closes with Ctrl+K", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  await page.keyboard.type("Texto");
+  await page.keyboard.press("Control+t");
+  await expect.poll(() => app.text().locator("p").first().evaluate((element) => getComputedStyle(element).textAlign)).toBe("center");
+  await page.keyboard.press("Control+q");
+  await expect.poll(() => app.text().locator("p").first().evaluate((element) => getComputedStyle(element).textAlign)).toMatch(/left|start/);
+  await page.keyboard.press("Control+k");
+  expect(await page.locator("dialog.palette[open]").count()).toBe(1);
+  await page.keyboard.press("Control+k");
+  expect(await page.locator("dialog.palette[open]").count()).toBe(0);
+  await page.keyboard.type("!");
+  expect(await app.text().textContent()).toBe("Texto!");
+});
+
+it.concurrent("inserts a table of the size chosen and changes the bar", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await app.tool("Insertar").click();
+  await app.menu().getByText("Tabla", { exact: true }).click();
+  const grid = page.locator(".table-size-grid");
+  const box = (await grid.boundingBox())!;
+  await grid.click({ position: { x: (box.width / 10) * 3.5, y: (box.height / 8) * 1.5 } });
+  await expect.poll(() => app.text().locator("td").count()).toBe(8);
+  await page.locator(".tools[data-context=table]").waitFor();
+  await app.tool("Fila debajo").click();
+  expect(await app.text().locator("tr").count()).toBe(3);
+  await page.keyboard.type("celda");
+  expect(await app.text().locator("td").first().textContent()).toBe("celda");
+  await app.tool("Eliminar").click();
+  await app.menu().getByText("Eliminar tabla").click();
+  expect(await app.text().locator("table").count()).toBe(0);
+  await page.locator(".tools[data-context=text]").waitFor();
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("edits a header in place, and one undo takes it all back", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["50-contract-es.docx"]);
+  await page.locator(".dl-story-hit").first().dblclick();
+  await page.locator(".tools[data-context=header]").waitFor();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" final");
+  await page.waitForTimeout(700);
+  await page.keyboard.type(" dos");
+  await page.keyboard.press("Escape");
+  await page.locator(".tools:not([data-context=header])").waitFor();
+  const headers = () => page.locator(".dl-story[data-kind=header]").first().textContent();
+  await expect.poll(headers).toContain("final dos");
+  expect(await app.dirty()).toBe(true);
+  await page.keyboard.press("Control+z");
+  await expect.poll(headers).not.toContain("final");
+  expect(await app.dirty()).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("saving while a header is open saves what is in it", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["50-contract-es.docx"]);
+  await page.locator(".dl-story-hit").first().dblclick();
+  await page.locator(".tools[data-context=header]").waitFor();
+  await page.keyboard.type("ZZ");
+  await page.keyboard.press("Control+s");
+  await expect.poll(() => app.saved("50-contract-es.docx")).toContain("ZZ");
+  expect(await page.locator(".tools[data-context=header]").count()).toBe(1);
+});
+
+it.concurrent("creates a footer with a page number in a document without one", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.keyboard.type("Cuerpo");
+  await app.command("numero de pagina");
+  await page.locator(".tools[data-context=footer]").waitFor();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.locator(".dl-story[data-kind=footer]").first().textContent()).toBe("1");
+  await page.keyboard.type("!");
+  expect(await app.text().textContent()).toBe("Cuerpo!");
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("inserts a footnote and writes in it", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.keyboard.type("Dato");
+  await page.keyboard.press("Control+Alt+o");
+  await page.locator(".tools[data-context=footnote]").waitFor();
+  await page.keyboard.type("Fuente propia");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.locator(".dl-note-slice").first().textContent()).toContain("Fuente propia");
+  await page.keyboard.type(" final");
+  expect(await app.text().textContent()).toContain(" final");
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("the outline goes to a heading and follows the page", async ({ expect }) => {
+  const { page } = await openApp(session, ["52-long-report-es.docx"]);
+  const current = () => page.locator(".outline [aria-current]").textContent();
+  await page.locator(".outline button").getByText("Apartado 4.2").click();
+  await expect.poll(current).toBe("Apartado 4.2");
+  await page.locator(".scroll").evaluate((element) => { element.scrollTop = 0; });
+  await expect.poll(current).toBe("Capítulo 1");
+  await page.locator(".scroll").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await expect.poll(current).toBe("Apartado 6.3");
+});
+
+it.concurrent("moves, closes and lists tabs", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["50-contract-es.docx", "51-proposal-en.docx", "12-tables-basic-en.docx"]);
+  const order = ["50-contract-es", "51-proposal-en", "12-tables-basic-en"];
+  expect(await app.tabs()).toEqual(order);
+  const box = async (index: number) => (await page.locator(".tab").nth(index).boundingBox())!;
+  const [first, last] = [await box(0), await box(2)];
+  await page.mouse.move(first.x + 30, first.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(last.x + last.width - 10, last.y + 20, { steps: 8 });
+  await page.mouse.up();
+  expect(await app.tabs()).toEqual(["51-proposal-en", "12-tables-basic-en", "50-contract-es"]);
+  await page.keyboard.press("Control+Tab");
+  await page.locator(".tab").nth(1).click({ button: "middle" });
+  await expect.poll(app.tabs).toEqual(["51-proposal-en", "50-contract-es"]);
+});
+
+it.concurrent("everything in the bar is still at hand in a narrow window", async ({ expect }) => {
+  const { page, app } = await openApp(session, [], { viewport: { width: 800, height: 700 } });
+  const overflow = await page.evaluate(() => {
+    const bar = document.querySelector(".bar")!;
+    return bar.scrollWidth - bar.clientWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.keyboard.type("Texto");
+  await app.tool("Más herramientas").click();
+  await page.locator(".more-tools").getByRole("button", { name: "Espaciado" }).click();
+  await app.menu().getByText("Doble").click();
+  await expect.poll(() => app.text().locator("p").first().evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(30);
+  expect(await page.locator(".more-tools").getByRole("button", { name: "Deshacer" }).count()).toBe(1);
+});
+
+it.concurrent("the context menu works on what is under the pointer", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["12-tables-basic-en.docx"]);
+  await app.text().locator("td").nth(5).click({ button: "right" });
+  await app.menu().getByText("Fila encima").click();
+  await expect.poll(() => app.text().locator("table").first().locator("tr").count()).toBe(5);
+});
+
+it.concurrent("changes theme, zoom, view and language", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["50-contract-es.docx"]);
+  await page.getByRole("button", { name: "Oscuro" }).click();
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
+  await page.getByRole("button", { name: "Acercar" }).click();
+  await expect.poll(() => page.locator(".status-zoom").textContent()).toBe("110 %");
+  await page.getByRole("button", { name: "Vista web" }).click();
+  await page.locator(".dl-web").waitFor();
+  await page.getByRole("button", { name: "Vista de páginas" }).click();
+  await app.command("interfaz en ingles");
+  await expect.poll(() => page.locator(".pick-style").textContent()).toMatch(/Title|Body/);
+  await page.keyboard.press("Control+l");
+  expect(await app.dirty()).toBe(true);
+});

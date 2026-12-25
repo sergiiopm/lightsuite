@@ -32,7 +32,7 @@ export const es = {
   indentMore: "Aumentar sangría", indentLess: "Reducir sangría",
   bullets: "Viñetas", numbers: "Numeración", multilevel: "Lista multinivel", listOptions: "Opciones de lista", restart: "Empezar de nuevo en 1", continue: "Continuar la lista anterior", removeList: "Quitar la lista",
   // Insert
-  insert: "Insertar", image: "Imagen…", table: "Tabla", tableSize: "Tabla de {cols} por {rows}", shape: "Forma o cuadro de texto", shapeBox: "Cuadro de texto", rectangle: "Rectángulo", ellipse: "Elipse", lineShape: "Línea", arrow: "Flecha",
+  insertMore: "Más", insertThing: "Insertar {name}", insert: "Insertar", image: "Imagen…", table: "Tabla", tableSize: "Tabla de {cols} por {rows}", shape: "Forma o cuadro de texto", shapeBox: "Cuadro de texto", rectangle: "Rectángulo", ellipse: "Elipse", lineShape: "Línea", arrow: "Flecha",
   pageBreak: "Salto de página", columnBreak: "Salto de columna", section: "Salto de sección", footnote: "Nota al pie", endnote: "Nota al final", header: "Encabezado", footer: "Pie de página", pageNumber: "Número de página",
   // Table
   rowAbove: "Fila encima", rowBelow: "Fila debajo", columnLeft: "Columna a la izquierda", columnRight: "Columna a la derecha",

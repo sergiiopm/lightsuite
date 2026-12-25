@@ -26,7 +26,7 @@ export const en: typeof es = {
   single: "Single", double: "Double", lineSpacing: "Line spacing {value}", spaceBefore: "Add space before", noSpaceBefore: "Remove space before", spaceAfter: "Add space after", noSpaceAfter: "Remove space after",
   indentMore: "Increase indent", indentLess: "Decrease indent",
   bullets: "Bullets", numbers: "Numbering", multilevel: "Multilevel list", listOptions: "List options", restart: "Start again at 1", continue: "Continue the previous list", removeList: "Remove list",
-  insert: "Insert", image: "Image…", table: "Table", tableSize: "{cols} by {rows} table", shape: "Shape or text box", shapeBox: "Text box", rectangle: "Rectangle", ellipse: "Ellipse", lineShape: "Line", arrow: "Arrow",
+  insertMore: "More", insertThing: "Insert {name}", insert: "Insert", image: "Image…", table: "Table", tableSize: "{cols} by {rows} table", shape: "Shape or text box", shapeBox: "Text box", rectangle: "Rectangle", ellipse: "Ellipse", lineShape: "Line", arrow: "Arrow",
   pageBreak: "Page break", columnBreak: "Column break", section: "Section break", footnote: "Footnote", endnote: "Endnote", header: "Header", footer: "Footer", pageNumber: "Page number",
   rowAbove: "Row above", rowBelow: "Row below", columnLeft: "Column to the left", columnRight: "Column to the right",
   deleteCells: "Delete", deleteRow: "Delete row", deleteColumn: "Delete column", deleteTable: "Delete table",

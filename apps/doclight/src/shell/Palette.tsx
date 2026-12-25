@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { allCommands } from "@/app/commands";
+import { allCommands, type AppCommand } from "@/app/commands";
 import { t, translate } from "@/app/i18n";
 import { activeDocument, activeEditor } from "@/app/session";
 import { useStore } from "@/app/store";
@@ -19,6 +19,12 @@ const FIRST = [
   "find.replace", "review.suggest", "insert.table", "insert.image", "insert.link", "insert.equation", "insert.toc", "insert.pageBreak", "insert.footnote",
   "insert.header", "page.setup", "file.pdf", "file.print", "view.theme",
 ];
+
+/** In a list without context, "Image" has to say what it does with it. */
+function nameOf({ id, label }: AppCommand): string {
+  const text = translate(label);
+  return id.startsWith("insert.") ? t("shell.insertThing", { name: text[0].toLocaleLowerCase() + text.slice(1) }) : text;
+}
 
 /** Better matches first: at the start, at the start of a word, anywhere. */
 function search(entries: Entry[], query: string, limit: number): Entry[] {
@@ -66,7 +72,7 @@ function PaletteDialog() {
     const rank = (id: string) => (FIRST.includes(id) ? FIRST.indexOf(id) : FIRST.length);
     return {
       commands: usable.sort((a, b) => rank(a.id) - rank(b.id)).map((command): Entry => ({
-        key: command.id, text: translate(command.label), words: command.keywords && translate(command.keywords), hint: shortcutOf(command.id),
+        key: command.id, text: nameOf(command), words: command.keywords && translate(command.keywords), hint: shortcutOf(command.id),
         run: () => execute(command.id),
       })),
       styles: editor ? gallery(editor).map((style): Entry => ({
