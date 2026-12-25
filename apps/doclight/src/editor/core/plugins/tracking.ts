@@ -13,7 +13,7 @@ export function compositionPlugin(author: () => string): Plugin {
     props: {
       handleDOMEvents: {
         compositionstart(view) {
-          const move = leaveLocked(leaveObject(view.state.tr));
+          const move = leaveLocked(leaveObject(view.state.tr, "type"));
           if (move.selectionSet) view.dispatch(move);
           const { state } = view;
           if (!getParts(state).settings.trackChanges) return false;
