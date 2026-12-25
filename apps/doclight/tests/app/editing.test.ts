@@ -368,12 +368,14 @@ it.concurrent("a double click or Enter on an equation opens it, in the text and 
   await fill(page, [p(t("Sea "), math, t(" un número"))]);
   const source = page.getByLabel("Fórmula en LaTeX");
   await app.text().locator("math").dblclick();
-  await expect.poll(() => source.inputValue()).toBe("x");
+  await source.waitFor();
+  expect(await source.inputValue()).toBe("x");
   await page.keyboard.press("Escape");
   await expect.poll(() => app.dialog().count()).toBe(0);
   await app.text().locator("math").click();
   await page.keyboard.press("Enter");
-  await expect.poll(() => source.inputValue()).toBe("x");
+  await source.waitFor();
+  expect(await source.inputValue()).toBe("x");
   await page.keyboard.press("Escape");
   await expect.poll(() => app.dialog().count()).toBe(0);
 
@@ -385,7 +387,8 @@ it.concurrent("a double click or Enter on an equation opens it, in the text and 
     editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.content.size, editor.schema.nodeFromJSON(block)));
   }, p(t("Y "), math));
   await header.locator("math").dblclick();
-  await expect.poll(() => source.inputValue()).toBe("x");
+  await source.waitFor();
+  expect(await source.inputValue()).toBe("x");
   await source.fill("y^2");
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => app.dialog().count()).toBe(0);
@@ -503,5 +506,42 @@ it.concurrent("suggestions that arrive late move nothing in the menu, also at th
     await app.menu().locator(".suggestion").first().click();
     await expect.poll(() => app.text().textContent()).toContain("árbol");
   }
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("what is typed while a new document or a panel is on its way goes there, and not to the text", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  await page.keyboard.type("Viejo");
+  // The one that was ready goes with the first, and the next ones take their time.
+  await page.evaluate(`import("/src/app/backend.ts").then(({ backend }) => {
+    const now = backend.newDocx;
+    backend.newDocx = () => new Promise((resolve) => setTimeout(resolve, 400)).then(now);
+  })`);
+  for (const text of ["uno", "dos", "tres"]) {
+    await page.keyboard.press("Control+n");
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("fin");
+  }
+  await page.locator(".tab").nth(3).waitFor();
+  await expect.poll(() => app.text().locator("p").allTextContents()).toEqual(["tres", "fin"]);
+  const texts = () => page.locator(".dl-stage > .ProseMirror").evaluateAll((all) => all.map((one) => [...one.querySelectorAll("p")].map((line) => line.textContent).join("/")));
+  expect((await texts()).sort()).toEqual(["Viejo", "dos/fin", "tres/fin", "uno/fin"]);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("a panel whose code is still loading gets the keys that opened it and the next ones", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, [], { slow: "**/EquationDialog.tsx*" });
+  await fill(page, [p(t("Sea "), math, t(" un número"))]);
+  await app.text().locator("math").click();
+  await page.keyboard.press("Enter");
+  // The equation is selected in the text, so these would replace it.
+  await page.keyboard.type("+1");
+  const source = page.getByLabel("Fórmula en LaTeX");
+  await source.waitFor();
+  await expect.poll(() => source.inputValue()).toBe("+1x");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => app.dialog().count()).toBe(0);
+  expect(await app.text().textContent()).toMatch(/^Sea .*\+.* un número$/);
   expect(errors).toEqual([]);
 });

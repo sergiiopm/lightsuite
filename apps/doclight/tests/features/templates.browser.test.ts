@@ -12,8 +12,7 @@ const opened = () => f.page.evaluate(() => window.h.host.opened.map((item) => it
 
 it("creates from the keyboard, with the button and with a double click", async () => {
   await gallery();
-  const blank = f.page.getByRole("radio", { name: "En blanco" });
-  await expect.poll(() => blank.evaluate((node) => node === document.activeElement)).toBe(true);
+  await f.page.locator("[role=radio]:focus", { hasText: "En blanco" }).waitFor();
   await f.page.keyboard.press("ArrowRight");
   await f.shot("templates");
   await f.page.keyboard.press("Enter");

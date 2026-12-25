@@ -35,10 +35,11 @@ it.concurrent("an opened file takes the place of the untouched document", async 
   const { page, app } = await openApp(session);
   await app.answer("51-proposal-en.docx");
   await page.keyboard.press("Control+o");
-  await expect.poll(app.tabs).toEqual(["51-proposal-en"]);
+  await page.locator(".tab", { hasText: "51-proposal-en" }).waitFor();
+  expect(await app.tabs()).toEqual(["51-proposal-en"]);
   // The same file twice goes to its tab.
   await page.keyboard.press("Control+n");
-  expect(await app.tabs()).toHaveLength(2);
+  await page.locator(".tab").nth(1).waitFor();
   await app.answer("51-proposal-en.docx");
   await page.keyboard.press("Control+o");
   await expect.poll(app.activeTab).toBe("51-proposal-en");

@@ -181,6 +181,10 @@ export default function MarginNotes({ editor }: { editor: Editor }) {
     };
   }, [stage, layer]);
 
+  // A new comment is drawn, with the focus, within the key that asked for it. The next letter is already for it,
+  // and in the text it would replace the selection.
+  useLayoutEffect(() => { if (draft) read(); }, [draft, read]);
+
   const { entries, anchors } = frame;
   const { narrow } = view;
   useLayoutEffect(() => {

@@ -3,8 +3,9 @@ import "@/app/locales/common";
 import "@/app/locales/files";
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
-import { backend, describeError, type DocxContent, type OpenedFile, type SavedFile, type SaveOptions } from "@/app/backend";
+import { backend, describeError, type DocxContent, type DocxFile, type OpenedFile, type SavedFile, type SaveOptions } from "@/app/backend";
 import { BackendError } from "@/app/backend.error";
+import { holdKeys } from "@/app/hold";
 import { t, translate } from "@/app/i18n";
 import { ask, dismissTag, notify } from "@/app/messages";
 import {
@@ -55,13 +56,31 @@ function show(file: OpenedFile, title = file.name ? titleOf(file.name) : untitle
   return target;
 }
 
+/** An empty document always ready, so the first letter after Ctrl+N already goes to the new one. */
+let spare: DocxFile | null = null;
+function prepareSpare(): void {
+  if (!spare) requestIdleCallback(() => void backend.newDocx().then((file) => {
+    if (spare) void backend.close(file.id);
+    else spare = file;
+  }, () => undefined), { timeout: 500 });
+}
+
 export async function newDocument(): Promise<void> {
+  const ready = spare;
+  spare = null;
+  prepareSpare();
+  if (ready) return void addDocument(ready, { title: untitled() }).editor.view.focus();
+  const release = holdKeys();
+  let arrived = false;
   try {
     const file = await backend.newDocx();
     // Unlike a file, a second empty document is what was asked for.
     addDocument(file, { title: untitled() }).editor.view.focus();
+    arrived = true;
   } catch (error) {
     notify({ tone: "error", text: describeError(error) });
+  } finally {
+    release(arrived);
   }
 }
 
@@ -397,8 +416,9 @@ async function recover(): Promise<boolean> {
 export async function start(): Promise<void> {
   const [paths, blank] = await Promise.all([backend.startupFiles(), backend.newDocx()]);
   if (paths.length) await openPaths(paths);
-  if (documents.get().list.length) void backend.close(blank.id);
+  if (documents.get().list.length) spare = blank;
   else addDocument(blank, { title: untitled() }).editor.view.focus();
+  prepareSpare();
   void backend.ready();
   await recover();
 }
