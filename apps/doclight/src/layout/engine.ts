@@ -25,7 +25,7 @@ import { borderElement, countLines, marksOf, type LineCount, type NumberedLine }
 import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout, type PlacedBox } from "./paginate";
 import { buildPrint } from "./print";
 import { clearSpaces, measureSpace, spaceCss, tableCss } from "./spaces";
-import { Stories, type StoryContext } from "./stories";
+import { Stories, type PageValues, type StoryContext } from "./stories";
 import type { LayoutInfo, LayoutMeta, LayoutPluginState, NoteKind, PageInfo, PaginationOptions, StoryEditRequest, ViewMode } from "./types";
 
 const FIRST_BLOCKS = 120;
@@ -578,15 +578,30 @@ export class LayoutEngine {
     this.drawChrome();
   }
 
+  /** What the fields of a header say in a page. */
+  pageValues(page: number): PageValues | null {
+    const layout = this.pages[page - 1];
+    return layout ? this.valuesOf(layout) : null;
+  }
+
+  private valuesOf({ number, section }: PageLayout): PageValues {
+    const pages = this.pages;
+    return {
+      page: formatPageNumber(number, this.sections[section]?.pageNumbers?.format), pages: String(pages.length),
+      numbers: {
+        PAGE: number, NUMPAGES: pages.length, SECTION: section + 1,
+        // Only counted for a drawing that asks for it.
+        get SECTIONPAGES() { return pages.filter((page) => page.section === section).length; },
+      },
+    };
+  }
+
   private storyFor(page: PageLayout, kind: StoryKind) {
     const id = resolveStory(this.sections, page.section, kind, page.variant);
     const story = id ? this.parts.stories[id] : undefined;
     if (!id || !story) return null;
     const entry = this.stories.get(story.doc, { kind, id }, page.geometry.contentWidth, page.geometry);
-    const element = this.stories.copy(entry, {
-      page: formatPageNumber(page.number, this.sections[page.section]?.pageNumbers?.format),
-      pages: String(this.pages.length),
-    });
+    const element = this.stories.copy(entry, this.valuesOf(page));
     return { element, height: entry.height, id };
   }
 

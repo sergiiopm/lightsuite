@@ -17,11 +17,11 @@ const drawn = (page: Page, where = TEXT) => page.locator(`${where} .dl-drawn`).c
 const batches = async (log: Promise<string[]>) => (await log).filter((line) => line.startsWith("drawObjects")).length;
 
 /** A document of objects, each in a page of its own, whose drawings are a box with the number of the object. */
-async function openObjects(page: Page, objects: { label?: string; about?: string; lacks?: string; font?: string }[], name = "objects.docx") {
+async function openObjects(page: Page, objects: { label?: string; about?: string; inside?: string; lacks?: string; font?: string }[], name = "objects.docx") {
   await page.evaluate(async ({ objects, name }) => {
     const { parts } = await (await fetch("/src-tauri/fixtures/blank.json")).json();
-    const box = (index: number, about = "") =>
-      `<w:r><w:drawing><wp:inline><wp:extent cx="1905000" cy="952500"/><wp:docPr id="1" name="n${index}"${about}/><c:chart r:id="rId1"/></wp:inline></w:drawing></w:r>`;
+    const box = (index: number, about = "", inside = "") =>
+      `<w:r><w:drawing><wp:inline><wp:extent cx="1905000" cy="952500"/><wp:docPr id="1" name="n${index}"${about}/><c:chart r:id="rId1"/>${inside}</wp:inline></w:drawing></w:r>`;
     window.drawnNames = [];
     window.doclight!.draw ??= ({ xml, name }) => {
       const index = Number(/name="n(\d+)"/.exec(xml)![1]);
@@ -32,9 +32,9 @@ async function openObjects(page: Page, objects: { label?: string; about?: string
         width: 200, height: 100, lacks: lacks ? [lacks] : [], fonts: font ? [font] : [],
       };
     };
-    const content = objects.map(({ label = "chart", about }, index) => ({
+    const content = objects.map(({ label = "chart", about, inside }, index) => ({
       type: "paragraph", attrs: { pageBreakBefore: index > 0 },
-      content: [{ type: "text", text: `Page ${index} ` }, { type: "rawInline", attrs: { xml: box(index, about), label, text: "", links: { rId1: `word/charts/chart${index}.xml` } } }],
+      content: [{ type: "text", text: `Page ${index} ` }, { type: "rawInline", attrs: { xml: box(index, about, inside), label, text: "", links: { rId1: `word/charts/chart${index}.xml` } } }],
     }));
     window.doclight!.files.set(name, { body: { type: "doc", content }, parts });
     window.doclight!.openFiles([name]);
@@ -77,11 +77,51 @@ it("draws in batches, first what is near, and each object once", async ({ expect
 
 it("names before a PDF only what is still not drawn, also a part of a drawing", async ({ expect }) => {
   const { page, app } = await openApp(session);
-  await openObjects(page, [{}, { lacks: "radar" }, { label: "smartArt" }, { label: "group" }]);
-  await expect.poll(() => drawn(page)).toBe(3);
+  await openObjects(page, [{}, { lacks: "radar" }, { label: "smartArt" }, { label: "group" }, { label: "ole" }]);
+  await expect.poll(() => drawn(page)).toBe(4);
   expect(await page.locator(`${TEXT} .dl-drawn`).nth(1).evaluate((host) => host.shadowRoot!.querySelector("[data-lacks]")!.textContent)).toBe("Gráfico");
   await app.command("Exportar a PDF");
-  await app.dialog().getByText("En el PDF no saldrán 1 gráfico y 1 grupo de formas").waitFor();
+  await app.dialog().getByText("En el PDF no saldrán 1 gráfico y 1 objeto incrustado").waitFor();
+});
+
+it("leaves the box of a group with a result that depends on the page and was last saved", async ({ expect }) => {
+  const { page } = await openApp(session);
+  const mark = (type: string) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+  const field = (code: string, result = "") => `${mark("begin")}${code}${mark("separate")}${result}${mark("end")}`;
+  const code = (text: string) => `<w:r><w:instrText xml:space="preserve">${text}</w:instrText></w:r>`;
+  const simple = '<w:fldSimple w:instr=" page \\* MERGEFORMAT "><w:r><w:t>2</w:t></w:r></w:fldSimple>';
+  const inside = [
+    field(code("IF ") + field(code(" NUM") + code("PAGES ")) + code(" = 1 a b")), field(code("IF ") + simple),
+    field(code("PAGE")), simple, field(code("HYPERLINK a"), field(code("PAGE"))), field(code("IF ") + field(code("PAGEREF b"))),
+  ];
+  await openObjects(page, inside.map((inside) => ({ label: "group", inside })));
+  await expect.poll(() => drawn(page)).toBe(4);
+  expect(await page.evaluate(() => window.drawnNames.map((name) => name.split(" ")[0]).sort())).toEqual(["2", "3", "4", "5"]);
+});
+
+it("says the page in a header, open and closed", async ({ expect }) => {
+  const { page, app } = await openApp(session);
+  await page.evaluate(() => {
+    window.doclight!.draw = () => ({ html: '<p data-field="PAGE">9</p><p data-field="NUMPAGES">9</p>', width: 200, height: 100, lacks: [], fonts: [] });
+  });
+  await openObjects(page, [{}, {}]);
+  await expect.poll(() => drawn(page)).toBe(2);
+  await page.locator(`${TEXT} .dl-drawn`).first().click();
+  const clipboard = (type: string, where: string) => page.evaluate(([name, selector]) => {
+    const view = window as unknown as { copied: DataTransfer };
+    if (name === "copy") view.copied = new DataTransfer();
+    document.querySelector(selector)!.dispatchEvent(new ClipboardEvent(name, { clipboardData: view.copied, bubbles: true, cancelable: true }));
+  }, [type, where]);
+  await clipboard("copy", TEXT);
+  await page.keyboard.press("ArrowLeft");
+  await app.command("Insertar encabezado");
+  const open = ".dl-story-editor .ProseMirror";
+  await page.locator(open).waitFor();
+  await clipboard("paste", open);
+  const said = (where: string) => page.evaluate((where) => [...document.querySelectorAll(`${where} .dl-drawn`)].map((host) => host.shadowRoot!.querySelector(".dl-in")!.textContent), where);
+  await expect.poll(() => said(open)).toEqual(["12"]);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => said(".scroll:not(.is-hidden) .dl-page .dl-story")).toEqual(["12", "22"]);
 });
 
 it("asks nothing when everything is drawn, and waits for what is on its way", async ({ expect }) => {
@@ -100,9 +140,9 @@ it("asks nothing when everything is drawn, and waits for what is on its way", as
 
 it("says to a screen reader what the object is", async ({ expect }) => {
   const { page } = await openApp(session);
-  await openObjects(page, [{ about: ' descr="Sales &amp;&#10;costs" title="Not this"' }, { about: ' title="By zone"' }, {}, { label: "group" }]);
-  await expect.poll(() => drawn(page)).toBe(3);
-  for (const name of ["Sales & costs", "By zone", "Gráfico", "Grupo de formas"]) expect(await page.locator(TEXT).getByRole("img", { name, exact: true }).count(), name).toBe(1);
+  await openObjects(page, [{ about: ' descr="Sales &amp;&#10;costs" title="Not this"' }, { about: ' title="By zone"' }, {}, { label: "group" }, { label: "ole" }]);
+  await expect.poll(() => drawn(page)).toBe(4);
+  for (const name of ["Sales & costs", "By zone", "Gráfico", "Grupo de formas", "Objeto incrustado"]) expect(await page.locator(TEXT).getByRole("img", { name, exact: true }).count(), name).toBe(1);
 });
 
 it("says which font of a drawing is missing", async () => {

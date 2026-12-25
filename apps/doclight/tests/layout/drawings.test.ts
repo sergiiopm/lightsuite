@@ -141,6 +141,42 @@ describe("drawings of kept objects", () => {
     await expect.poll(() => boxes(".dl-page .dl-story")).toEqual([DRAWN, DRAWN]);
   });
 
+  it("in a footer, says the numbers of each page, also when there are more", async () => {
+    await page().evaluate(async (object) => {
+      const { content } = harness;
+      const field = (code: string) => `<b data-field="${code}">9</b>`;
+      harness.drawing = () => ({
+        html: ["PAGE", "PAGE \\* roman", "PAGE \\* Arabic \\* MERGEFORMAT", "NUMPAGES", "SECTION", "SECTIONPAGES", "AUTHOR"].map(field).join(" "), width: 200, height: 100, lacks: [],
+      });
+      const parts = content.plainParts();
+      parts.stories = { f: { kind: "footer", doc: content.doc(content.p([object as never])) } };
+      const { final } = parts.sections;
+      parts.sections = { first: { ...final, id: "first", footers: { default: "f" } }, final: { ...final, pageNumbers: { format: "upperRoman", start: 4 } } };
+      await harness.open(content.doc(content.p("one"), content.p("two", { pageBreakBefore: true, sectionId: "first" }), content.p("three")), parts);
+      harness.layout.flush();
+    }, raw());
+    const text = (where: string) => page().evaluate((where) => [...document.querySelectorAll(`${where} .dl-drawn`)].map((host) => host.shadowRoot!.querySelector(".dl-in")!.textContent), where);
+    // Only the pages near the window are there.
+    const said = async () => {
+      const found = [];
+      for (let number = 1; number <= await page().evaluate(() => harness.layout.info.pageCount); number += 1) {
+        await page().evaluate((number) => harness.layout.scrollToPage(number), number);
+        found.push(...await text(`.dl-page[data-page="${number}"] .dl-story`));
+      }
+      return found;
+    };
+    expect(await said()).toEqual(["1 i 1 3 1 2 9", "2 ii 2 3 1 2 9", "IV iv 4 3 2 1 9"]);
+    await page().evaluate(() => {
+      harness.view.dispatch(harness.view.state.tr.insertText("word ".repeat(1000), 2));
+      harness.layout.flush();
+    });
+    expect(await said()).toEqual(["1 i 1 4 1 3 9", "2 ii 2 4 1 3 9", "3 iii 3 4 1 3 9", "IV iv 4 4 2 1 9"]);
+    await page().evaluate(() => { void harness.print(); });
+    await page().waitForFunction(() => document.documentElement.dataset.print === "ready");
+    expect(await text("body>:last-child")).toEqual(["1 i 1 4 1 3 9", "2 ii 2 4 1 3 9", "3 iii 3 4 1 3 9", "IV iv 4 4 2 1 9"]);
+    await page().evaluate(() => { harness.endPrint(); delete document.documentElement.dataset.print; });
+  });
+
   it("goes to paper, and printing waits for it", async () => {
     await open("content.doc(content.p([objects[0]]), content.p([objects[1], content.text('word '.repeat(60))]))", [raw(), raw(FLOATING)], { late: true });
     await page().evaluate(() => { void harness.print(); });
