@@ -40,6 +40,11 @@ never saved. The rest of the package still starts from the file on disk, if ther
 the open document" in `tests/app/leaving.test.ts`. In the Windows app, photo and logo were in every file, with a template saved and never saved.
 An image that a Markdown file cannot read, as those of the web, leaves its text in the Word copy, with a notice.
 
+**Answer, engine:** fixed in 5b6399a. Saving a `mediaId` that is not in the package, in the text, a shape, a header, a note or
+a comment, is the error `missingImage` and writes nothing. A file that already came without one of its images can still
+be saved. Tests: `an_image_the_package_lacks_is_an_error` in `crates/docx/tests/features.rs`, and "an image that is not
+there" in `src-tauri/tests/app/native.mjs`.
+
 ### 3. Deleted comments and footnotes stay inside the saved file
 Confirmed. `src/app/session.ts:236`.
 1. Open a file with a commented paragraph and a paragraph with a footnote.
@@ -54,6 +59,10 @@ removes its text (from the code). **Fix:** use `partsForSaving` in `content()`, 
 **Answer:** fixed in 5d44841. `contentOf` in `src/app/content.ts` is the only way out, for save, save as, recovery copies, text copies and merged
 letters, and Word QA saves with it too. Test "deleted comments and notes are in no file" in `tests/app/leaving.test.ts`. In the Windows app, the text of a
 deleted note and of a deleted comment is in no part of the saved file. Deleted images leave the package since 5b6399a.
+
+**Answer, engine:** the same happened with a deleted image, chart, header or link: its file or address stayed inside the
+`.docx`. Fixed in 5b6399a (`crates/docx/src/unused.rs`). Tests: `what_is_deleted_leaves_the_file` empties every file of the
+corpus, and `what_stays_keeps_its_parts` deletes blocks one at a time. Word opened the 94 files they write.
 
 ### 4. Text typed after a footnote is written as superscript
 Confirmed. `src/editor/core/commands/insert.ts:176`.
@@ -107,6 +116,12 @@ temporary name. If the `rename` that follows also fails, as with an antivirus or
 code deletes the temporary file. The text is then only in memory. **Fix:** pass a backup name, or keep the temporary
 file and name it in the error when the target no longer exists.
 
+**Answer:** fixed in 5cb9fc9. The old file keeps another name during the swap, so error 1176 moves nothing. If the swap stops
+half way (1177), Doclight tries for a second more, then puts the old file back. If that fails too, the new content stays as
+`name (Doclight 1).docx` and the error `copyKept` says where. Tests in `src-tauri/src/disk.rs`:
+`a_save_never_ends_without_a_copy_on_the_disk` goes through 1175, 1176, 1177 and an unsupported drive, with every way the next
+steps can fail, and `waits_for_who_holds_the_new_file`. The errors are simulated: none has been seen in a real disk.
+
 ### 10. `leftover.rs` can end the browser of a Doclight that is alive
 Confirmed, only with a data folder of its own. `src-tauri/src/leftover.rs:31`, `src-tauri/src/lib.rs:106`.
 1. Start with `DOCLIGHT_DATA_DIR=C:\x\data`.
@@ -121,15 +136,28 @@ window stays dead. The installed app has a fixed identifier and I found no norma
 **Fix:** hash the canonical path. After `OpenProcess`, compare the start time with `Process.ProcessStartTime`, which
 Restart Manager already gives.
 
+**Answer:** fixed in 07c7571, both parts. Tests: `a_data_folder_has_one_instance` (`src-tauri/src/lib.rs`), the group `twins` of
+`shell.mjs` with the same steps in the real app, and `a_number_taken_by_another_browser_is_left_alone` (`leftover.rs`), with a
+process of the same name and number and another start time.
+
 ### 11. If the page crashes, the window stays dead
 Confirmed with `Page.crash`. Nothing listens to `ProcessFailed`. The window does nothing, the first close is ignored and the
 second, more than 4 s later, works. The recovery copies are kept. **Fix:** on `ProcessFailed`, load the page
 again, which already offers the recovery.
 
+**Answer:** fixed in 07c7571. The page loads again and offers the recovery. If what dies is the whole browser, the app starts
+again and offers it too. After four crashes in a minute, or if the browser dies in the first 10 s, a message says so instead of
+trying for ever. Test: group `crash` of `shell.mjs`, which kills both.
+
 ### 12. A panic in the engine closes the app
 From the code. `src-tauri/Cargo.toml:51` sets `panic = "abort"`, so the "internal error" that `on_large_stack`
 (`crates/docx/src/session.rs`) prepares can never happen: every tab goes down, back to its last recovery copy. About 20,800
 mutated files caused no panic, so the risk is low. **Fix:** `panic = "unwind"` in the app, and measure the size.
+
+**Answer:** fixed in 07c7571. The exe goes from 7.3 to 12.8 MB, or to 10.0 MB with `opt-level = "s"` for everything but the engine,
+which is what is set: opening and saving 300 pages takes the same. Test: group `panic` of `shell.mjs`, on a release exe built with the feature `test-panic`,
+where the engine panics when a document says so: that tab shows an error and keeps its text, the file is untouched, and the
+other tab and later saves work.
 
 ## Minor
 
@@ -143,6 +171,9 @@ mutated files caused no panic, so the risk is low. **Fix:** `panic = "unwind"` i
     "merged letters have the images" in `tests/app/leaving.test.ts`.
 15. **A kill during a save leaves `~doclight-*.tmp`** beside the document for ever. Confirmed in 6 kills. The
     document was whole every time. Clean them on the next save.
+    **Answer:** fixed in 5cb9fc9. The next save of the same document removes them once they are 10 minutes old, as a newer one may
+    be of another PC in the same network folder. If the document is missing they stay, because they may be its only copy.
+    Test: `removes_what_a_killed_save_left_but_never_the_only_copy` in `src-tauri/src/disk.rs`.
 16. **"Discard" in the recovery question** deletes every document at once, with no dates, no choice for each one and no second question.
     **Answer:** fixed in 5d44841. Each document has its date, its folder and a box. "Discard" asks again, Escape and "Not now" keep everything, and what is
     not marked stays for the next time. Test "recovers the documents one chooses" in `tests/app/leaving.test.ts`.
@@ -202,6 +233,10 @@ Nothing got through. Tried in the app or in the engine:
 Defence in depth: `read_file`, `export_text` and `export_pdf` accept any path (`src-tauri/src/commands.rs`). A script in the
 page could read the user's files. Accept only paths that came from a dialog, a drop or the command line.
 
+**Answer:** done in 07c7571 (`src-tauri/src/allowed.rs`), also for the recent files and for what is right inside a folder that
+was picked. Tests: `only_what_the_user_pointed_at`, and "other files only if the user pointed at them" in `native.mjs`. Opening
+and saving documents still take any path, but only of the types Doclight opens.
+
 ## What worked
 
 - Save, save as, a name without extension, `.md` copies, a read-only folder, a file changed or deleted outside, closing with
@@ -227,9 +262,12 @@ page could read the user's files. Accept only paths that came from a dialog, a d
 
 - **Personal data:** a personal email address is the author of some commits. Decide before the history is published.
 - **Local paths:** `doclight.exe` holds about 200 paths with the Windows user name, from Rust. Build with `--remap-path-prefix`.
+  **Answer:** `node src-tauri/release.mjs` builds without them, and fails if the exe names the folders of the PC. Commit 99591e8.
 - **Notices:** there is no list of third-party licenses, and MIT, BSD and MPL ask for their notices with the binary. The licenses
   themselves are compatible, and the font has its OFL file.
   **Answer:** the settings open the list since 139ee6c, "Third-party licenses". The list itself is of the native side.
+  **Answer:** `src-tauri/THIRD-PARTY-NOTICES.txt`, written by `src-tauri/notices.mjs` from what is really linked and bundled (229
+  components), goes in the installer. `backend.showNotices()` opens it. `notices.mjs --check` fails if it is old. Commit 99591e8.
 - **Development tools:** `npm audit` reports `vite` (critical) and `source-map-js` (high). Neither ships in the app.
 
 ## Not checked

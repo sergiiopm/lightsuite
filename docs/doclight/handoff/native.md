@@ -10,6 +10,8 @@ From `apps/doclight`, after `npm install`:
 npx tauri dev                        with hot reload
 npx tauri build --no-bundle          target/release/doclight.exe
 npx tauri build                      also the installer, in target/release/bundle/nsis
+node src-tauri/release.mjs           the same for publishing: no local paths in the exe
+node src-tauri/notices.mjs           after changing a dependency: writes THIRD-PARTY-NOTICES.txt
 npx tauri build --debug --no-bundle  builds in seconds, runs slower
 ```
 
@@ -26,14 +28,16 @@ cargo test --lib                          from src-tauri: files, errors, recover
 npx vitest run tests/app/backend.test.ts  the browser fallback
 node src-tauri/tests/app/native.mjs       every call of backend.ts in the real app
 cargo build --example hidden              once, from src-tauri, for the next one
-node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, files, window, clipboard or restart
+node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, clipboard, restart, crash, twins
 node src-tauri/tests/app/start.mjs        time until the window and the text, release build
 ```
 
 `native.mjs` replaces `target/debug/doclight.exe` with one that has a test page. Close every test
 process before building again, or the exe is locked.
 
-Measured on 0.2.6 (commit 47f1b13): `doclight.exe` 7.2 MB, installer 2.7 MB. Counted from the start of the
+The group `panic` of `shell.mjs` needs `npx tauri build --no-bundle --features test-panic`. Build again without it afterwards.
+
+`doclight.exe` is 10.0 MB since it unwinds after a panic (7.3 MB before). Measured on 0.2.6 (commit 47f1b13), installer 2.7 MB. Counted from the start of the
 process, the window shows after 0.4 to 0.65 s and the text of a document is painted after 0.7 to 0.9 s
 (medians of several rounds, with other work using about 60 % of the CPU). The files were already in memory: the
 first start after turning on the PC takes longer and is not measured.
@@ -47,7 +51,14 @@ adding a word to the dictionary, printing on paper, network drives, and the Snap
   `backend.browser.ts` runs on fixtures. ARCHITECTURE calls the commands `docx_open`, `docx_save`...;
   the real names are private to `backend.native.ts`.
 - **Saving**: parse and write on a worker thread, compare the file with the one that was read, write a
-  temporary file, flush it, and swap both with `ReplaceFileW`. A failure leaves the old file whole.
+  temporary file, flush it, and swap both with `ReplaceFileW`. A failure leaves the old file whole. If the old file is
+  gone and the new one cannot take its name, it stays beside it and the error `copyKept` has its path. The next save of
+  a document removes temporary files of it older than 10 minutes. The own files of Doclight use a plain rename.
+- **Files the page may touch** (`src/allowed.rs`): `readFile`, `exportText` and `exportPdf` take only paths from a dialog, a
+  drop, the command line, the recent files, or right inside a picked folder. `open` and the saves are not limited.
+- **Crashes**: `ProcessFailed` loads the page again, or starts the app again if the browser died (0.4 to 0.7 s, once about 9 s
+  with the PC busy). Any page load forgets the open documents and keeps their snapshots, so the page offers them.
+  A panic in the engine is an error of that call.
 - **Images** go through `http://doclight-media.localhost`, never as base64.
 - **Changes on disk**: date and size every 2 s, which also works on network and cloud folders. `reload(id)`
   returns the document again with a new id, and leaves the old one open if the file cannot be read.
@@ -71,7 +82,14 @@ adding a word to the dictionary, printing on paper, network drives, and the Snap
   window and taking the files of every later launch.
 - `icons/build.mjs` makes the icon from `packages/brand/marks`.
 
+## For the features
+- **Licenses**: `backend.showNotices()` opens `THIRD-PARTY-NOTICES.txt`, which the installer leaves next to the exe, in the
+  program the user has for text files. It fits in Settings, as "Licenses". It rejects with `notFound` if the file is
+  not there. Opening it in the user's program is not tested, as it would show a window.
+
 ## For the shell
+- `existing(paths)` says which files are already there. `missingImage` comes from both saves and from `saveSnapshot`.
+- One session can write many letters: each `saveDocx` starts from the package as it was opened, with the added images.
 - Spelling in the menu: on `contextmenu`, take the word under the pointer and the language of its run, and
   call `checkWord`. Null means it is well written. Then the menu with Ctrl is not needed.
 - `reload` in `src/app/files.ts` opens the file twice to be safe. `backend.reload(id)` does it in one step.
