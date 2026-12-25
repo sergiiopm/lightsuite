@@ -36,6 +36,12 @@ def corpus_files(names: list[str] | None = None) -> list:
     return files
 
 
+def _drop_panose(parts: dict[str, bytes]) -> None:
+    """The theme keeps the panose of the fonts it had before ours."""
+    name = "word/theme/theme1.xml"
+    parts[name] = re.sub(rb'(<a:latin typeface="(?:Calibri|Cambria)") panose="[^"]*"', rb"\1", parts[name])
+
+
 def run(names: list[str], rebuild_base: bool = False) -> int:
     from .wordapp import sweep
     sweep()
@@ -51,6 +57,8 @@ def run(names: list[str], rebuild_base: bool = False) -> int:
         from generator.scrub import private_strings, scrub
         if rebuild_base or not BASE_TEMPLATE.exists():
             word.call("make_base", path=str(BASE_TEMPLATE))
+            from generator.scrub import edit_package
+            edit_package(BASE_TEMPLATE, _drop_panose)
             scrub(BASE_TEMPLATE, "Lucía Ferrer", 0, "Lightsuite QA base")
         for recipe in chosen:
             started = time.monotonic()

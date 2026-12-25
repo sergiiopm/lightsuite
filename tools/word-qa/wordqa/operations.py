@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import sys
+from bisect import bisect_right
 from pathlib import Path
+
+import pywintypes
 
 from .paths import BASE_TEMPLATE, CORPUS_DIR
 from .wordapp import Word
@@ -33,7 +36,7 @@ def make_base(word: Word, path: str) -> None:
     setup.TopMargin = setup.BottomMargin = 70.85
     setup.LeftMargin = setup.RightMargin = 70.85
     normal = doc.Styles(-1)
-    normal.Font.Name, normal.Font.Size = "+Body", 11
+    normal.Font.Size = 11  # the font comes from the theme through the defaults
     fmt = normal.ParagraphFormat
     fmt.SpaceBefore, fmt.SpaceAfter = 0, 8
     fmt.LineSpacingRule, fmt.LineSpacing = 5, 12.95  # multiple, 1.08 lines
@@ -61,6 +64,7 @@ def build(word: Word, name: str, path: str, assets: str) -> dict:
 
     def store(edit=None):
         nonlocal phase
+        builder.doc.Saved = False  # Word copies the old file when it thinks nothing changed
         save(builder.doc, target)
         builder.doc.Close(0)
         if edit:
@@ -79,11 +83,184 @@ def build(word: Word, name: str, path: str, assets: str) -> dict:
     if phase == 0:
         builder.finish()
     store()
-    # One more pass so Word merges the runs that only differed in scrubbed data.
+    # One more pass so Word rewrites the injected parts and merges runs
+    # that only differed in scrubbed data.
     builder.doc = word.open(target, read_only=False)
     phase -= 1
     store()
     return {"phases": phase}
 
 
-OPERATIONS = {f.__name__: f for f in (whoami, make_base, build)}
+class Markup:
+    """Open a document read-only and show it the way the corpus is measured:
+    every tracked change visible inline, nothing hidden shown. The view goes
+    back to what it was before closing, because Word may remember it."""
+
+    SETTINGS = ("ShowAll", "ShowHiddenText", "ShowFieldCodes", "MarkupMode")
+
+    def __init__(self, word: Word, path: str) -> None:
+        self.word, self.path = word, path
+
+    def __enter__(self):
+        self.doc = self.word.open(self.path)
+        self.view = self.doc.Windows(1).View
+        self.before = {name: getattr(self.view, name) for name in self.SETTINGS}
+        self.filter = (self.view.RevisionsFilter.Markup, self.view.RevisionsFilter.View)
+        wanted = {"ShowAll": False, "ShowHiddenText": False, "ShowFieldCodes": False, "MarkupMode": 1}
+        self._apply(wanted, (2, 0))
+        self.doc.Repaginate()
+        return self.doc
+
+    def _apply(self, settings: dict, revisions: tuple) -> None:
+        for name, value in settings.items():
+            if getattr(self.view, name) != value:
+                setattr(self.view, name, value)
+        current = self.view.RevisionsFilter
+        if (current.Markup, current.View) != revisions:
+            current.Markup, current.View = revisions
+
+    def __exit__(self, *_exc) -> None:
+        try:
+            self._apply(self.before, self.filter)
+        finally:
+            self.doc.Close(0)
+
+
+def u16(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def body_paragraphs(doc) -> list[tuple[int, int, str]]:
+    """(start, end, text) of each body paragraph, without table row marks."""
+    found = []
+    for paragraph in doc.Paragraphs:
+        block = paragraph.Range
+        start, end, text = block.Start, block.End, block.Text or ""
+        if text == "\r\x07" and doc.Range(start, start).Information(31):  # wdAtEndOfRowMarker
+            continue
+        found.append((start, end, text))
+    return found
+
+
+def offset_in(doc, start: int, position: int, plain: bool) -> int:
+    """Visible UTF-16 units between a paragraph start and a position in it."""
+    if plain or position <= start:
+        return max(0, position - start)
+    return u16(doc.Range(start, position).Text or "")
+
+
+def measure(word: Word, path: str, pdf: str | None = None, detail_pages: int = 60) -> dict:
+    """Where Word puts everything. Format documented in README.md.
+
+    Every question about a long document costs Word tens of milliseconds, so
+    past `detail_pages` only page breaks and the page of each paragraph are kept.
+    """
+    with Markup(word, path) as doc:
+        pages = doc.ComputeStatistics(2)
+        paragraphs = body_paragraphs(doc)
+        starts = [p[0] for p in paragraphs]
+        plain = [u16(text) == end - start for start, end, text in paragraphs]
+
+        def locate(position: int) -> tuple[int, int]:
+            index = max(0, bisect_right(starts, position) - 1)
+            return index, offset_in(doc, starts[index], position, plain[index])
+
+        breaks, page_starts = [], [0]
+        for page in range(2, pages + 1):
+            position = doc.GoTo(1, 1, page).Start
+            index, offset = locate(position)
+            page_starts.append(position)
+            breaks.append({"page": page, "paragraph": index, "offset": offset})
+
+        lines: dict[int, list[int]] = {}
+        detailed = pages <= detail_pages
+        if detailed:
+            views = doc.Windows(1).Panes(1).Pages
+            for number in range(1, views.Count + 1):  # enumerating gives dead objects
+                for rectangle in views(number).Rectangles:
+                    try:
+                        if rectangle.RectangleType != 0 or rectangle.Range.StoryType != 1:
+                            continue
+                    except pywintypes.com_error:
+                        continue  # the page area itself, which has no type
+                    for line in rectangle.Lines:
+                        index, offset = locate(line.Range.Start)
+                        lines.setdefault(index, []).append(offset)
+
+        rows, probe = [], doc.Range(0, 0)
+        for index, (start, _end, text) in enumerate(paragraphs):
+            if detailed:
+                probe.SetRange(start, start)
+                row = {"i": index, "page": probe.Information(3), "y": round(probe.Information(6), 2)}
+            else:
+                row = {"i": index, "page": bisect_right(page_starts, start)}
+            if index in lines:
+                row["lines"] = sorted(set(lines[index]))
+            row["text"] = "".join(c if c >= " " else " " for c in text[:40]).strip()
+            rows.append(row)
+        if pdf:
+            export_pdf(doc, pdf)
+        return {"word": word.version, "pages": pages, "breaks": breaks, "paragraphs": rows}
+
+
+def export_pdf(doc, path: str) -> None:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    doc.ExportAsFixedFormat(path, 17, False, 0, UseISO19005_1=False)
+
+
+def story_text(story) -> str:
+    return (story.Range.Text or "").rstrip("\r")
+
+
+def snapshot(word: Word, path: str, pdf: str | None = None) -> dict:
+    """What Word sees in a document, for comparing two versions of it."""
+    with Markup(word, path) as doc:
+        blocks = []
+        if doc.Paragraphs.Count >= 1500:  # too slow one by one
+            blocks = [{"text": text} for text in doc.Content.Text.split("\r")]
+        for start, end, text in body_paragraphs(doc) if not blocks else ():
+            paragraph = doc.Range(start, end)
+            fmt = paragraph.ParagraphFormat
+            blocks.append({
+                "text": text, "style": str(paragraph.ParagraphStyle), "list": paragraph.ListFormat.ListString or "",
+                "format": [fmt.Alignment, fmt.LeftIndent, fmt.FirstLineIndent, fmt.SpaceBefore, fmt.SpaceAfter, fmt.LineSpacing],
+                "font": [paragraph.Font.Name, paragraph.Font.Size, paragraph.Font.Bold, paragraph.Font.Italic, paragraph.Font.Color],
+            })
+        comments = [{
+            "author": c.Author, "text": c.Range.Text, "scope": c.Scope.Text, "resolved": bool(c.Done),
+            "reply_to": c.Ancestor.Index if c.Ancestor is not None else None,
+        } for c in doc.Comments]
+        sections = []
+        for section in doc.Sections:
+            setup = section.PageSetup
+            stories = {}
+            for kind, collection in (("header", section.Headers), ("footer", section.Footers)):
+                for index, label in ((1, "default"), (2, "first"), (3, "even")):
+                    if collection(index).Exists:
+                        stories[f"{kind}.{label}"] = story_text(collection(index))
+            sections.append({
+                "page": [setup.PageWidth, setup.PageHeight, setup.Orientation, setup.TopMargin, setup.BottomMargin, setup.LeftMargin, setup.RightMargin],
+                "columns": setup.TextColumns.Count, "start": setup.SectionStart, "stories": stories,
+            })
+        result = {
+            "pages": doc.ComputeStatistics(2),
+            "paragraphs": blocks,
+            "tables": [{"rows": t.Rows.Count, "cells": t.Range.Cells.Count, "style": str(t.Style), "nested": t.Tables.Count} for t in doc.Tables],
+            "comments": comments,
+            "revisions": [{"type": r.Type, "author": r.Author, "date": str(r.Date), "text": (r.Range.Text or "")[:200]} for r in doc.Revisions],
+            "sections": sections,
+            "footnotes": [n.Range.Text for n in doc.Footnotes],
+            "endnotes": [n.Range.Text for n in doc.Endnotes],
+            "fields": [f.Code.Text.strip() for f in doc.Fields],
+            "bookmarks": [b.Name for b in doc.Bookmarks],
+            "links": [f"{h.Address or ''}#{h.SubAddress or ''}" for h in doc.Hyperlinks],
+            "controls": [f"{c.Type}:{c.Title}:{c.Range.Text}" for c in doc.ContentControls],
+            "objects": {"inline": [s.Type for s in doc.InlineShapes], "floating": [s.Type for s in doc.Shapes], "equations": doc.OMaths.Count},
+            "styles_in_use": sorted(str(s) for s in doc.Styles if s.InUse and not s.BuiltIn),
+        }
+        if pdf:
+            export_pdf(doc, pdf)
+        return result
+
+
+OPERATIONS = {f.__name__: f for f in (whoami, make_base, build, measure, snapshot)}
