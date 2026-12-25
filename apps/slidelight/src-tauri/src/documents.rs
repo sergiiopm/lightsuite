@@ -634,11 +634,16 @@ impl Drop for Taken<'_> {
 
 fn session(bytes: Vec<u8>) -> Result<Session> {
     let packaged = bytes.starts_with(b"PK");
-    Session::open(bytes).map_err(|e| match e {
+    let mut session = Session::open(bytes).map_err(|e| match e {
         // It starts like a package but cannot be read as one.
         pptx::Error::NotDocx if packaged => Error::new(Code::Damaged, e),
+        // A package of something else, as a document of Word.
+        pptx::Error::Invalid(_) => Error::new(Code::NotPptx, e),
         e => e.into(),
-    })
+    })?;
+    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    session.set_today([now.wYear, now.wMonth, now.wDay]);
+    Ok(session)
 }
 
 /// Keys come from the interface and name files, so only our own are accepted.

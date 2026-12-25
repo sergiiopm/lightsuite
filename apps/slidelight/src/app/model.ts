@@ -58,9 +58,13 @@ export interface SlideInfo {
   hidden: boolean;
   /** How it comes in. */
   transition: Transition;
+  /** What it has at the bottom. */
+  footers?: Footers;
   /** What it does while it is presented. */
   play?: Play;
 }
+/** `auto`: the one of the day it is shown. */
+export interface Footers { date?: { text: string; auto: boolean }; footer?: string; number?: boolean }
 /** Something that happens to some shapes, or to some paragraphs of them: the first one and the last one. */
 export interface Act {
   shapes: Picked[];
@@ -167,6 +171,8 @@ export type Edit =
   | { type: "theme"; theme: Theme }
   | { type: "delete"; slide: number }
   | { type: "hide"; slide: number; on: boolean }
+  /** Without `covers`, covers are left with none. */
+  | { type: "footers"; slides: number[]; covers: boolean; footers: Footers }
   /** Slides with a transition of others keep it. */
   | { type: "transition"; slides: number[]; kind: Passing };
 export interface Fitted { id: number; nth: number; scale: number; less: number }

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::deck::{a_prefix, child, parse, path, qualified, Deck};
 use crate::error::{Error, Result};
+use crate::footers::{self, Footers};
 use crate::links::Links;
 use crate::ns::rel_kind;
 use crate::package::rels_path;
@@ -71,6 +72,8 @@ pub struct Reading {
     /// Its videos, its sounds and what moves with each click.
     #[serde(skip_serializing_if = "Play::is_empty")]
     pub play: Play,
+    #[serde(skip_serializing_if = "Footers::is_empty")]
+    pub footers: Footers,
 }
 
 /// How to arrange the text that is being written.
@@ -305,7 +308,7 @@ impl Deck {
         out
     }
 
-    fn composition_of(&self, layout: &str) -> Option<(Composition, usize)> {
+    pub(crate) fn composition_of(&self, layout: &str) -> Option<(Composition, usize)> {
         let text = self.text(layout).ok()?;
         let doc = parse(layout, &text).ok()?;
         let all = doc.elements(tree(&doc).ok()?).filter_map(|n| placeholder(&doc, n));
@@ -399,6 +402,7 @@ impl Deck {
             hidden: doc.root().and_then(|r| doc.plain(r, "show")).is_some_and(|v| v == "0" || v == "false"),
             transition: motion::transition(&doc),
             play: self.play(slide, &doc),
+            footers: footers::read(&doc),
         })
     }
 

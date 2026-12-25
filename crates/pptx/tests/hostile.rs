@@ -316,5 +316,5 @@ fn what_cannot_be_opened_says_why() {
     assert!(matches!(open(changed("08-structure", |p| cut(p, "ppt/presentation.xml"))), Error::Xml { .. }));
     // A document of Word with another name.
     let word = changed("08-structure", |p| drop(p.insert("ppt/presentation.xml".into(), b"<w:document xmlns:w=\"w\"/>".to_vec())));
-    assert!(matches!(open(word), Error::NotDocx));
+    assert!(matches!(open(word), Error::Invalid(_)));
 }

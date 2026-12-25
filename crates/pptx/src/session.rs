@@ -14,6 +14,7 @@ use crate::clip::Clip;
 use crate::compose::{LayoutView, Theme, LOOKS};
 use crate::deck::{parse, Deck};
 use crate::error::{Error, Result};
+use crate::footers::Footers;
 use crate::find::{Rewrite, TextAt};
 use crate::lines::{guess, Arrange, Compositions, Line, Old, Reading};
 use crate::media::{Media, Pic};
@@ -110,6 +111,8 @@ pub enum Edit {
     Hide { slide: u32, on: bool },
     /// How slides come in. One with a transition of others keeps it.
     Transition { slides: Vec<u32>, kind: Passing },
+    /// The date, the footer and the number of these slides. Without `covers`, covers are left with none.
+    Footers { slides: Vec<u32>, covers: bool, footers: Footers },
 }
 
 /// A text measured by the page.
@@ -170,6 +173,8 @@ struct State {
     /// Layouts that are compositions.
     known: Arc<Compositions>,
 }
+
+const NONE: Footers = Footers { date: None, footer: None, number: false };
 
 type Edits = BTreeMap<String, Option<Arc<[u8]>>>;
 
@@ -252,6 +257,11 @@ impl Session {
     /// Whether the deck was written here, so it has a script.
     pub fn scripted(&self) -> bool {
         self.scripted
+    }
+
+    /// The day, for the dates that follow it.
+    pub fn set_today(&mut self, day: [u16; 3]) {
+        self.deck.today = Some(day);
     }
 
     pub fn deck(&self) -> &Deck {
@@ -658,6 +668,14 @@ impl Session {
                 }
                 Ok(())
             }
+            Edit::Footers { slides, covers, footers } => {
+                for &slide in slides.iter().filter(|s| slides.len() == 1 || !self.damaged.contains(s)) {
+                    let part = self.part(slide)?;
+                    let none = !covers && self.deck.is_cover(&part);
+                    self.deck.set_footers(&part, if none { &NONE } else { &footers })?;
+                }
+                Ok(())
+            }
             Edit::Delete { slide } => {
                 self.deck.delete_slide(self.place(slide)?)?;
                 self.forget(slide);
@@ -977,6 +995,8 @@ impl Session {
                 self.deck.set_transition(&self.part(*id)?, like)?;
             }
         }
+        // One that begins without words is a cover until it has some, and then it brings what the others have at the bottom.
+        let covers: Vec<u32> = slides.iter().map(|s| s.id).filter(|id| self.part(*id).is_ok_and(|p| self.deck.is_cover(&p))).collect();
         for s in &slides {
             let part = self.part(s.id)?;
             let first = order.first() == Some(&s.id);
@@ -991,6 +1011,14 @@ impl Session {
             self.next_line = self.next_line.max(s.lines.iter().map(|l| l.id).filter(|&i| i < 1 << 31).max().unwrap_or(0));
             self.state.lines.insert(s.id, ids);
             self.state.unfit.insert(s.id);
+        }
+        // When they have their composition, because a cover has none.
+        for (i, id) in order.iter().enumerate().filter(|(_, id)| covers.contains(id) || !have.iter().any(|h| h.0 == **id)) {
+            let part = self.part(*id)?;
+            if self.deck.is_cover(&part) || self.deck.has_footers(&part) {
+                continue;
+            }
+            self.deck.follow_footers(&part, i.checked_sub(1).map(|b| order[b]))?;
         }
         for id in gone {
             self.deck.delete_slide(self.index(id)?)?;

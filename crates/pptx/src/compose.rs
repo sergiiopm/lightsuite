@@ -200,6 +200,7 @@ impl Deck {
             let part = ids.iter().find(|s| s.0 == id).map(|s| s.1.clone()).ok_or_else(|| Error::Invalid("no slide".into()))?;
             let holes = deck.holes_of(layout)?;
             deck.add_holes(&part, holes.iter())?;
+            deck.follow_footers(&part, Some(after))?;
             let to = ids.iter().position(|s| s.0 == after).map_or(ids.len() - 1, |i| i + 1);
             deck.move_slide(ids.len() - 1, to.min(ids.len() - 1))
         })

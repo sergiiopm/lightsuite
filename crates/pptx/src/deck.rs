@@ -48,6 +48,8 @@ pub struct Deck {
     pictures: BTreeSet<String>,
     /// Whether the parts slides inherit from can be read, as they came in the file.
     sound: RefCell<BTreeMap<String, bool>>,
+    /// Year, month and day, for the dates that are always the ones of the day.
+    pub(crate) today: Option<[u16; 3]>,
     /// The order of the slides, with the two parts it was read from.
     known_order: RefCell<Option<KnownOrder>>,
 }
@@ -66,10 +68,10 @@ impl Deck {
             .find(|r| rel_kind(&r.rel_type) == "officeDocument" && !r.external)
             .map(|r| resolve_target("", &r.target))
             .ok_or(Error::NotDocx)?;
-        let deck = Deck { package, file, edits: BTreeMap::new(), main, pictures: BTreeSet::new(), sound: RefCell::default(), known_order: RefCell::new(None) };
+        let deck = Deck { package, file, edits: BTreeMap::new(), main, pictures: BTreeSet::new(), sound: RefCell::default(), today: None, known_order: RefCell::new(None) };
         let text = deck.text(&deck.main)?;
         if parse(&deck.main, &text)?.root().is_none_or(|r| doc_local(&text, r) != "presentation") {
-            return Err(Error::NotDocx);
+            return Err(Error::Invalid("not a presentation".into()));
         }
         Ok(deck)
     }

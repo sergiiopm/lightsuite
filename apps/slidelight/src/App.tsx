@@ -5,6 +5,7 @@ import { QuestionDialog } from "@/shell/Question";
 import type { Deck } from "~/app/deck";
 import { prefs } from "~/app/prefs";
 import { Comments } from "~/comments/Comments";
+import { FootersDialog } from "~/footers/Footers";
 import { useRemarks } from "~/comments/remarks";
 import { decks, getDeck } from "~/app/session";
 import { FindPanel } from "~/find/FindPanel";
@@ -69,6 +70,7 @@ export default function App() {
       <LinkPanel />
       <ContextMenu />
       <Print />
+      <FootersDialog />
       <Present />
     </>
   );

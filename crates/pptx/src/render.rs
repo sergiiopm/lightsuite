@@ -417,7 +417,11 @@ impl Host for Slide<'_> {
     }
 
     fn field(&self, kind: &str) -> Option<String> {
-        (kind == "slidenum").then(|| self.number.to_string())
+        match kind {
+            "slidenum" => Some(self.number.to_string()),
+            "datetime1" | "datetimeFigureOut" => crate::footers::short_date(&self.deck.language(), self.deck.today?),
+            _ => None,
+        }
     }
 
     /// Placeholders take what they do not say from the ones of the layout and the master.
