@@ -96,6 +96,8 @@ export interface TableBox extends BaseBox {
   rows: Row[];
   headerRows: number;
   /** Updates the positions of the cells read so far. */
+  /** Takes the node of an edit that changed text and no measure. */
+  adopt(node: PmNode): void;
   move(by: number): void;
 }
 

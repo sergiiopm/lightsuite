@@ -4,7 +4,7 @@ import type { EditorState, PluginKey, Transaction } from "@tiptap/pm/state";
 import { Decoration, type DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { DocumentParts, NodeJson, Section } from "@/model/document";
 import { columnArea, exclusionElement, exclusionFor, objectArea, type AnchorAttrs, type Exclusion } from "./anchors";
-import { moveBox, type Box } from "./boxes";
+import { moveBox, type Box, type TableBox } from "./boxes";
 import { Chrome } from "./chrome";
 import {
   breakDecorations, clipDecoration, columnDecoration, difference, insetDecoration, specOf, type LayoutSpec, type Wanted,
@@ -12,7 +12,7 @@ import {
 import {
   PX_PER_EMU, formatPageNumber, pageGeometry, resolveStory, storyVariant, type PageGeometry, type StoryKind, type Variant,
 } from "./geometry";
-import { Measurer, blockElement, flatten, type FlatBlock, type LineGap } from "./measure";
+import { Measurer, blockElement, flatten, onlyTextDiffers, type FlatBlock, type LineGap } from "./measure";
 import type { NoteSlice } from "./notes";
 import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout } from "./paginate";
 import { buildPrint } from "./print";
@@ -61,8 +61,10 @@ export class LayoutEngine {
   private full = true;
   private dirty: { from: number; to: number } | null = null;
   private relayPages = false;
+  private recordTable = false;
   private scrollAfter = false;
   private zoom: number;
+  private unscaled = false;
   private mode: ViewMode;
   private revision = 0;
   private scroller: HTMLElement | null = null;
@@ -71,6 +73,8 @@ export class LayoutEngine {
   private waiting: (() => void)[] = [];
   private lastInfo = "";
   private ratio = 1;
+  /** Heights on screen, spacers included, of the last table that was edited. */
+  private edited: { box: TableBox; height: number; rows: number[] } | null = null;
   private resizeObserver: ResizeObserver | null = null;
   /** Tab widths are set by the editor after layout; those paragraphs are checked again. */
   private readonly lateObserver = new ResizeObserver((entries) => this.onLateResize(entries));
@@ -88,7 +92,7 @@ export class LayoutEngine {
     this.host.className = "dl-measure-host";
     this.measurer = new Measurer({
       view,
-      scale: () => this.zoom,
+      scale: () => this.scale,
       props: (node) => this.options.paragraphProps(node, this.parts),
       lineGaps: (from, to) => this.lineGaps(from, to),
       hasTopGap: (pos) => this.set.find(pos, pos + 1, (spec) => (spec as LayoutSpec).top === true).some((d) => d.from === pos),
@@ -520,18 +524,33 @@ export class LayoutEngine {
         this.runWeb();
         return;
       }
+      this.unscale();
       if (this.full) this.restart();
       const change = this.sync();
       if (change) this.layoutFrom(change.from, change.to);
       if (this.boxes.length < this.total) this.measureChunk(sync);
+      this.rememberTable();
+      this.unscaled = false;
       this.afterLayout();
     } finally {
+      this.unscaled = false;
       this.measurer.leaveNatural();
       this.running = false;
     }
     if (this.complete) {
       if (!this.scheduled) this.settle();
     } else this.continueLater();
+  }
+
+  /** Pixels on screen per pixel of the document, now. */
+  private get scale(): number {
+    return this.unscaled ? 1 : this.zoom;
+  }
+
+  /** Zoomed coordinates carry rounding errors, so everything is measured at 100%. `applyStage` puts the zoom back. */
+  private unscale(): void {
+    this.unscaled = true;
+    set(this.view.dom.style, "transform", "");
   }
 
   private runWeb(): void {
@@ -638,6 +657,7 @@ export class LayoutEngine {
         return null;
       }
     }
+    if (removed.length === 1 && added.length === 1 && !this.dirty && this.adoptTable(removed[0], added[0].node)) return null;
     if (!this.uniform) this.fixInsets(from, added);
     const fresh = this.measureRange(added, from, boxes[from - 1] ?? null);
     const simple = removed.length === 1 && fresh.length === 1 && !this.dirty && this.sameLayout(removed[0], fresh[0]);
@@ -674,10 +694,63 @@ export class LayoutEngine {
 
   /** The same height and the same rules: the pages cannot change. */
   private sameLayout(a: Box, b: Box): boolean {
+    const close = (x: number, y: number) => Math.abs(x - y) < 0.01;
+    if (a.kind === "table" && b.kind === "table") {
+      return a.node.attrs === b.node.attrs && close(a.h, b.h) && close(a.lead, b.lead) && !a.notes.length && !b.notes.length &&
+        !a.anchors.length && !b.anchors.length && a.keepNext === b.keepNext && a.rows.length === b.rows.length &&
+        a.rows.every((row, index) => {
+          const other = b.rows[index];
+          return close(row.top, other.top) && close(row.bottom, other.bottom) && row.keepNext === other.keepNext &&
+            row.cantSplit === other.cantSplit;
+        });
+    }
     return a.kind === "text" && b.kind === "text" && a.node.attrs === b.node.attrs && a.uniform && b.uniform &&
       Math.abs(a.fit - b.fit) < 0.01 && Math.abs(a.h - b.h) < 0.01 && Math.abs(a.lead - b.lead) < 0.01 &&
       a.before === b.before && a.after === b.after && !a.notes.length && !b.notes.length &&
       !a.anchors.length && !b.anchors.length && !a.forced.length && !b.forced.length;
+  }
+
+  /**
+   * Typing in a cell mostly leaves every row as tall as it was, and that can be seen with
+   * the spacers on. Measuring a table that crosses pages needs them off, which makes the
+   * browser lay out the whole document twice.
+   */
+  private adoptTable(box: Box, node: PmNode): boolean {
+    if (box.kind !== "table" || box.notes.length || box.anchors.length || !onlyTextDiffers(box.node, node)) return false;
+    const { edited } = this;
+    const table = this.view.nodeDOM(box.pos);
+    const el = table instanceof HTMLElement ? blockElement(table) : null;
+    if (!edited || edited.box !== box || !(el instanceof HTMLTableElement)) {
+      this.recordTable = true;
+      return false;
+    }
+    const same = (a: number, b: number) => Math.abs(a - b) < 0.05;
+    let fits = same(el.getBoundingClientRect().height / this.scale, edited.height);
+    for (let row = 0; fits && row < node.childCount; row += 1) {
+      if (node.child(row) === box.node.child(row)) continue;
+      fits = same(el.rows[row].getBoundingClientRect().height / this.scale, edited.rows[row]) &&
+        // Where a cell is cut depends on its text.
+        !this.pagesOf(box.index).some((page) => this.pages[page].breaks.some((brk) =>
+          brk.box === box && brk.cells.some(({ cell, brk: inner }) => inner && cell.row === row)));
+    }
+    if (!fits) {
+      this.recordTable = true;
+      return false;
+    }
+    box.adopt(node);
+    this.stats.fast += 1;
+    return true;
+  }
+
+  private rememberTable(): void {
+    if (!this.recordTable) return;
+    this.recordTable = false;
+    const box = this.boxes[this.boxAt(this.view.state.selection.head)];
+    const el = box?.kind === "table" ? this.elementOf(box) : null;
+    if (box?.kind !== "table" || !(el instanceof HTMLTableElement)) return;
+    this.measurer.leaveNatural();
+    const height = (target: Element) => target.getBoundingClientRect().height / this.scale;
+    this.edited = { box, height: height(el), rows: Array.from(el.rows, height) };
   }
 
   private replaceInPlace(index: number, old: Box, fresh: Box): boolean {
@@ -727,7 +800,7 @@ export class LayoutEngine {
       return;
     }
     const measured = above && !gap
-      ? (el.getBoundingClientRect().top - above.getBoundingClientRect().bottom) / this.zoom : undefined;
+      ? (el.getBoundingClientRect().top - above.getBoundingClientRect().bottom) / this.scale : undefined;
     box.lead = measured === undefined || Math.abs(measured - own) < 0.1 ? this.measurer.leadFor(own, measured) : measured;
     box.fitLead = Math.abs(box.lead - own) < 0.1 ? own : Math.round(box.lead * 4) / 4;
   }
@@ -1020,6 +1093,7 @@ export class LayoutEngine {
 
   private dispatch(add: Decoration[], remove: Decoration[]): void {
     this.stats.dispatches += 1;
+    this.edited = null;
     const tr = this.view.state.tr.setMeta(this.key, { add, remove } satisfies LayoutMeta).setMeta("addToHistory", false);
     this.view.dispatch(tr);
   }
@@ -1057,7 +1131,7 @@ export class LayoutEngine {
     let start = Infinity;
     let end = 0;
     const origin = this.view.dom.getBoundingClientRect();
-    const { zoom } = this;
+    const zoom = this.scale;
     for (let index = from; index <= to && index < this.pages.length; index += 1) {
       const page = this.pages[index];
       for (const placed of page.placed) {
@@ -1186,7 +1260,7 @@ export class LayoutEngine {
     const { stage } = this;
     const { dom } = this.view;
     if (!stage) return;
-    const transform = this.zoom === 1 ? "" : `scale(${this.zoom})`;
+    const transform = this.scale === 1 ? "" : `scale(${this.scale})`;
     if (this.mode === "web") {
       const width = this.options.webWidth ?? 760;
       stage.style.width = `${width * this.zoom}px`;
@@ -1209,7 +1283,8 @@ export class LayoutEngine {
     set(dom.style, "padding", `${top}px ${this.stageWidth - left - this.baseWidth}px 0px ${left}px`);
     set(dom.style, "minHeight", `${Math.ceil(height)}px`);
     set(dom.style, "transform", transform);
-    for (const layer of [this.chrome.under, this.chrome.over]) set(layer.style, "transform", transform);
+    const layers = this.zoom === 1 ? "" : `scale(${this.zoom})`;
+    for (const layer of [this.chrome.under, this.chrome.over]) set(layer.style, "transform", layers);
   }
 
   private afterLayout(): void {
@@ -1231,7 +1306,7 @@ export class LayoutEngine {
   }
 
   private toStage(clientY: number): number {
-    return (clientY - this.view.dom.getBoundingClientRect().top) / this.zoom;
+    return (clientY - this.view.dom.getBoundingClientRect().top) / this.scale;
   }
   private stageOffset(): number {
     const scroller = this.scroller ?? this.findScroller();

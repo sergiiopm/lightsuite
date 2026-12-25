@@ -32,7 +32,7 @@ export const cell = (content: string | NodeJson[], attrs: Record<string, unknown
   type: "tableCell", attrs, content: typeof content === "string" ? [p(content)] : content,
 });
 export const row = (cells: (string | NodeJson)[], options: RowOptions = {}): NodeJson => ({
-  type: "tableRow", attrs: options, content: cells.map((item) => (typeof item === "string" ? cell(item) : item)),
+  type: "tableRow", attrs: { ...options }, content: cells.map((item) => (typeof item === "string" ? cell(item) : item)),
 });
 export const table = (rows: NodeJson[], columns: number, attrs: Record<string, unknown> = {}): NodeJson => ({
   type: "table",

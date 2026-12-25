@@ -334,8 +334,8 @@ export class Measurer {
       let cells = cellCache.get(index);
       if (!cells) {
         // Another part of the table may have spacers by now.
-        if (this.host.hasGaps(box.pos, box.pos + node.nodeSize)) this.enterNatural();
-        cells = this.cells(node.child(index), box.pos + 1 + starts[index], el.rows[index], index);
+        if (this.host.hasGaps(box.pos, box.pos + box.node.nodeSize)) this.enterNatural();
+        cells = this.cells(box.node.child(index), box.pos + 1 + starts[index], el.rows[index], index);
         cellCache.set(index, cells);
       }
       return cells;
@@ -376,12 +376,17 @@ export class Measurer {
     const box: TableBox = {
       ...base, kind: "table", rows, headerRows, keepNext: rows.at(-1)?.keepNext ?? false,
       move(by) {
-        for (const cells of cellCache.values()) {
-          for (const cell of cells) {
-            cell.pos += by;
-            for (const inner of cell.boxes) moveBox(inner, inner.pos + by);
-          }
-        }
+        for (const cells of cellCache.values()) moveCells(cells, by);
+      },
+      adopt(next) {
+        const old = box.node;
+        box.node = next;
+        next.forEach((row, offset, index) => {
+          const cells = cellCache.get(index);
+          if (row !== old.child(index)) cellCache.delete(index);
+          else if (cells) moveCells(cells, offset - starts[index]);
+          starts[index] = offset;
+        });
       },
     };
     return box;
@@ -438,6 +443,32 @@ export class Measurer {
     if (slack > 0 && slack < 4) for (const cell of cells) cell.padBottom += slack;
     return cells;
   }
+}
+
+function moveCells(cells: readonly Cell[], by: number): void {
+  if (!by) return;
+  for (const cell of cells) {
+    cell.pos += by;
+    for (const inner of cell.boxes) moveBox(inner, inner.pos + by);
+  }
+}
+
+/** Whether two versions of a block differ in text alone, with nothing in it that the layout looks at. */
+export function onlyTextDiffers(a: PmNode, b: PmNode): boolean {
+  if (a === b) return true;
+  if (a.type !== b.type || a.attrs !== b.attrs) return false;
+  if (a.isTextblock) return plain(a) && plain(b);
+  if (a.childCount !== b.childCount) return false;
+  for (let index = 0; index < a.childCount; index += 1) if (!onlyTextDiffers(a.child(index), b.child(index))) return false;
+  return true;
+}
+function plain(block: PmNode): boolean {
+  let found = true;
+  block.descendants((node) => {
+    if (!node.isText && (node.attrs.anchor || /^(?:footnoteRef|pageBreak|columnBreak)$/.test(node.type.name))) found = false;
+    return found;
+  });
+  return found;
 }
 
 /** Table views may wrap the table to add handles. */

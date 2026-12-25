@@ -34,7 +34,7 @@ const scroller = document.querySelector<HTMLElement>("#scroller")!;
 const mount = document.querySelector<HTMLElement>("#mount")!;
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-const harness: Harness = {
+const page: Harness = {
   core,
   editor: null as unknown as Editor,
   media: {},
@@ -107,7 +107,7 @@ const harness: Harness = {
 };
 
 declare global {
-  interface Window { harness: Harness }
+  var harness: Harness;
 }
-window.harness = harness;
+globalThis.harness = page;
 document.documentElement.dataset.ready = "yes";
