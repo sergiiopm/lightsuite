@@ -81,6 +81,8 @@ async function unreadable() {
   const encrypted = Buffer.concat([Buffer.from("d0cf11e0a1b11ae1", "hex"), Buffer.from("EncryptedPackage", "utf16le")]);
   await writeFile(at.file("contraseña.docx"), encrypted);
   await writeFile(at.file("antiguo.doc"), Buffer.from("d0cf11e0a1b11ae1", "hex"));
+  await writeFile(at.file("hoja.xlsx"), "hello");
+  await writeFile(at.file("viejo.doc"), Buffer.from("d0cf11e0a1b11ae1", "hex"));
   await writeFile(at.file("texto.docx"), "hello");
   await writeFile(at.file("roto.docx"), (await readFile(document("01-runs-es.docx"))).subarray(0, 4000));
   await cp(document("50-contract-es.docx"), at.file("contrato.docx"));
@@ -96,18 +98,20 @@ async function unreadable() {
       await t.typesInText();
     },
     async "tells why each of the others does not open"(t) {
-      for (const [name, reason] of [["antiguo.doc", /97-2003/], ["texto.docx", /no es un documento de Word/], ["roto.docx", /dañado/], ["cerrado.docx", /no deja leerlo/]]) {
-        // The command line leaves out other types, and the dialog of Windows the files it cannot read.
-        if (name.endsWith(".doc")) {
-          await t.page.keyboard.press("Control+o");
-          await t.answer(at.file(name));
-        } else await t.launch(at.file(name));
+      for (const [name, reason] of [["antiguo.doc", /97-2003/], ["hoja.xlsx", /guárdalo en uno de esos formatos/], ["texto.docx", /no es un documento de Word/], ["roto.docx", /dañado/], ["cerrado.docx", /no deja leerlo/]]) {
+        await t.launch(at.file(name));
         const found = t.notice.filter({ hasText: name });
         await found.waitFor();
         assert.match(await found.innerText(), reason);
       }
       const seen = await t.look("the rest");
       assert.equal(seen.focus, "text");
+    },
+    async "tells the same about a dropped file"(t) {
+      const devtools = await t.page.context().newCDPSession(t.page);
+      const data = { items: [], files: [at.file("viejo.doc")], dragOperationsMask: 1 };
+      for (const type of ["dragEnter", "dragOver", "drop"]) await devtools.send("Input.dispatchDragEvent", { type, x: 500, y: 400, data });
+      await t.notice.filter({ hasText: "viejo.doc" }).waitFor();
     },
     async "the title follows the tab"(t) {
       await release();
@@ -126,6 +130,16 @@ async function unreadable() {
       const box = await t.text.locator("p").first().boundingBox();
       await t.page.mouse.click(box.x + 15, box.y + box.height / 2, { button: "right" });
       await t.page.locator(".suggestion").first().waitFor();
+      const times = await t.page.evaluate(async () => {
+        const found = [];
+        for (const word of ["documentt", "casaa", "arbol"]) {
+          const start = performance.now();
+          await window.__TAURI_INTERNALS__.invoke("check_word", { word, language: "es-ES" });
+          found.push(Math.round(performance.now() - start));
+        }
+        return found;
+      });
+      console.log("  check_word", times.join(", "), "ms");
       const words = await t.page.locator(".suggestion").allTextContents();
       console.log("  suggestions", words.join(", "));
       await t.page.locator(".suggestion").first().click();

@@ -43,10 +43,11 @@ Without that import they can go.
 - `node src-tauri/tests/app/messages.mjs [screenshots folder]`, after `npx tauri build --debug --no-bundle`, walks in the real
   app through files that are protected, old, damaged, read-only, open in Word, changed or removed outside, and the recovery. It
   checks the text, the window title and that the keys go back to the document. It takes about 20 s.
-- `src/app/spelling.ts` puts the suggestions of Windows in the menu. The question starts when the right button is pressed.
-- **Native, request.** `check_word` takes about 220 ms every time, because it seems to create the checker again. Keeping one per
-  language would make the menu open at once. The menu waits for it up to 350 ms.
-- **Native, request.** A `.doc` given on the command line is ignored without a word. Opened from the dialog it explains why.
+- `src/app/spelling.ts` puts the suggestions of Windows in the menu. The question starts when the right button is pressed, and the
+  menu never waits for it. What arrives late makes the menu grow upwards, or scroll, so nothing moves under the pointer.
+- `src-tauri/src/spelling.rs` keeps one checker for each language on its own thread. A check went from about 220 ms to less than
+  1 ms for a well written word, and from 9 to 43 ms with suggestions.
+- The command line passes every file, also a `.doc` or an `.xlsx`, and `openPaths` says why it does not open and what to do.
 - Adding to the dictionary was only tried in the browser backend, not to change the dictionary of a real user. The underline may
   stay until the text is edited.
 - Templates take the paper from `region()` through `FeatureHost.country()`.

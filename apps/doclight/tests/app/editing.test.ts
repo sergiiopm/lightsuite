@@ -476,3 +476,32 @@ it.concurrent("corrects a word from the menu, keeps its format and adds words to
   expect(await page.evaluate(() => document.body.spellcheck)).toBe(false);
   expect(errors).toEqual([]);
 });
+
+it.concurrent("suggestions that arrive late move nothing in the menu, also at the edges of the window", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session);
+  // Answers when the test says.
+  // As text, so the import is the one of the page.
+  await page.evaluate(`import("/src/app/backend.ts").then(({ backend }) => {
+    const now = backend.checkWord;
+    backend.checkWord = (word) => new Promise((resolve) => { window.answer = () => resolve(now(word)); });
+  })`);
+  for (const [word, y] of [["arbol", 235], ["arbolx", 480], ["arboly", 790]] as const) {
+    await page.evaluate((text) => window.doclight!.misspelled.set(text, ["árbol", "arlo", "abro"]), word);
+    await fill(page, Array.from({ length: 40 }, () => p(t(word))));
+    const box = (await app.text().locator("p").first().boundingBox())!;
+    await page.mouse.click(box.x + 15, y, { button: "right" });
+    const item = app.menu().getByRole("menuitem").filter({ hasText: "Pegar solo el texto" });
+    await item.waitFor();
+    const before = (await item.boundingBox())!;
+    expect(await app.menu().locator(".suggestion").count()).toBe(0);
+    await page.evaluate(() => (window as unknown as { answer(): void }).answer());
+    await app.menu().locator(".suggestion").first().waitFor({ state: "attached" });
+    expect(Math.abs((await item.boundingBox())!.y - before.y)).toBeLessThan(1);
+    const menu = (await app.menu().boundingBox())!;
+    expect(menu.y).toBeGreaterThanOrEqual(8);
+    expect(menu.y + menu.height).toBeLessThanOrEqual(900);
+    await app.menu().locator(".suggestion").first().click();
+    await expect.poll(() => app.text().textContent()).toContain("árbol");
+  }
+  expect(errors).toEqual([]);
+});

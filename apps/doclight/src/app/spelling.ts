@@ -9,9 +9,6 @@ import { getSettings, subscribeSettings } from "@/features/settings/store";
 export interface Misspelling { word: string; from: number; to: number; language: string | undefined; suggestions: string[] }
 
 const LETTER = /[\p{L}\p{M}\p{N}'’]/u;
-/** Longer than this and the menu opens without suggestions. */
-const PATIENCE = 350;
-
 /** The last question. The press of the button asks it, and the menu, which opens on release, finds it on its way. */
 let asked: { key: string; answer: ReturnType<typeof backend.checkWord> } | null = null;
 function check(word: string, language: string | undefined) {
@@ -38,7 +35,7 @@ export function wordAt(editor: Editor, pos: number): { word: string; from: numbe
   return /\p{L}/u.test(word) ? { word, from: $pos.start() + from, to: $pos.start() + to } : null;
 }
 
-/** Null when it is well written, when nothing or something else is selected, or when Windows takes too long. */
+/** Null when it is well written, when nothing or something else is selected. */
 export async function misspellingAt(editor: Editor): Promise<Misspelling | null> {
   const { state } = editor;
   const { from, to, $from } = state.selection;
@@ -46,8 +43,7 @@ export async function misspellingAt(editor: Editor): Promise<Misspelling | null>
   const found = wordAt(editor, from);
   if (!found || (from !== to && (from !== found.from || to !== found.to))) return null;
   const language = getFormatting(state).run.lang ?? getParts(state).settings.language ?? undefined;
-  const late = new Promise<null>((resolve) => setTimeout(resolve, PATIENCE, null));
-  const answer = await Promise.race([check(found.word, language), late]);
+  const answer = await check(found.word, language);
   return answer && editor.state.doc === state.doc ? { ...found, language, suggestions: answer.suggestions } : null;
 }
 

@@ -2,6 +2,9 @@
 //! the one that WebView2 underlines words with. WebView2 also has them in its context
 //! menu, but there it fills their text in too late to read it.
 
+use std::collections::HashMap;
+use std::sync::{mpsc, OnceLock};
+
 use serde::Serialize;
 use windows::core::{Result, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::S_OK;
@@ -53,13 +56,53 @@ fn look(checker: &ISpellChecker, word: &str) -> Result<Option<Misspelled>> {
     }
 }
 
+type Checkers = HashMap<String, ISpellChecker>;
+type Job = Box<dyn FnOnce(&mut Checkers) + Send>;
+
+/// Runs `job` on the thread that keeps one checker for each language, because making one takes
+/// about 200 ms. Checkers live in another process that Windows may end, so a failure tries a new one.
+fn ask<T: Send + 'static>(language: Option<&str>, job: impl Fn(&ISpellChecker) -> Result<T> + Send + 'static) -> Option<Result<T>> {
+    static THREAD: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
+    let thread = THREAD.get_or_init(|| {
+        let (sender, jobs) = mpsc::channel::<Job>();
+        std::thread::spawn(move || {
+            with_com(|| {
+                let mut checkers = Checkers::new();
+                jobs.iter().for_each(|job| job(&mut checkers));
+            })
+        });
+        sender
+    });
+    let (answer, wait) = mpsc::channel();
+    let language = language.unwrap_or_default().to_string();
+    let run = move |checkers: &mut Checkers| {
+        let known = checkers.get(&language).and_then(|checker| job(checker).ok());
+        let result = known.map_or_else(
+            || {
+                checkers.remove(&language);
+                let checker = checker(Some(&language))?;
+                let result = job(&checker);
+                checkers.insert(language, checker);
+                result
+            },
+            Ok,
+        );
+        let _ = answer.send(result);
+    };
+    thread.send(Box::new(run)).ok()?;
+    wait.recv().ok()
+}
+
 /// None if the word is in the dictionary, or if Windows has no checker to ask.
 pub fn check(word: &str, language: Option<&str>) -> Option<Misspelled> {
-    with_com(|| look(&checker(language)?, word)).ok().flatten()
+    let word = word.to_string();
+    ask(language, move |checker| look(checker, &word))?.ok().flatten()
 }
 
 pub fn add(word: &str, language: Option<&str>) -> crate::error::Result<()> {
-    with_com(|| unsafe { checker(language)?.Add(&HSTRING::from(word)) }).map_err(Error::unknown)
+    let word = HSTRING::from(word);
+    let done = ask(language, move |checker| unsafe { checker.Add(&word) });
+    done.ok_or_else(|| Error::unknown("the spelling checker has ended"))?.map_err(Error::unknown)
 }
 
 #[cfg(test)]
@@ -74,6 +117,11 @@ mod tests {
         {
             return;
         }
+        let start = std::time::Instant::now();
+        for _ in 0..50 {
+            check("world", Some("en-US"));
+        }
+        println!("50 checks in {:?}", start.elapsed());
         assert_eq!(check("world", Some("en-US")), None);
         assert!(check("wrold", Some("en-US")).unwrap().suggestions.contains(&"world".to_string()));
     }

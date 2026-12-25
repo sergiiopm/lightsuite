@@ -23,7 +23,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, WebviewWindowBuilder};
 
 use commands::{JumpList, Startup};
-use documents::{Format, Store};
+use documents::Store;
 use recent::RecentFiles;
 
 /// Runs apart from the user's Doclight, with its own data and its own single instance.
@@ -32,10 +32,11 @@ const DATA_FOLDER: &str = "DOCLIGHT_DATA_DIR";
 const WEBVIEW_PATIENCE: Duration = Duration::from_secs(30);
 const LOOK_FOR_CHANGES: Duration = Duration::from_secs(2);
 
-/// Documents named in a command line, with relative paths resolved from `folder`.
+/// Files named in a command line, with relative paths resolved from `folder`. Also those of other
+/// types, so that the interface says why they do not open.
 fn files_in(arguments: &[String], folder: &Path) -> Vec<String> {
     let files = arguments.iter().skip(1).filter(|a| !a.starts_with('-')).map(|a| a.trim_matches('"'));
-    files.filter(|a| Format::of(Path::new(a)).is_ok()).map(|a| folder.join(a).to_string_lossy().into_owned()).collect()
+    files.filter(|a| !a.is_empty()).map(|a| folder.join(a).to_string_lossy().into_owned()).collect()
 }
 
 /// Asking for date and size every few seconds also works on network and cloud
@@ -174,6 +175,6 @@ mod tests {
     #[test]
     fn a_command_line_can_hold_several_documents() {
         let arguments = ["doclight.exe", "--flag", "\"C:\\Datos\\Oferta.DOCX\"", "notas.md", "C:\\x.xlsx", ""].map(String::from);
-        assert_eq!(files_in(&arguments, Path::new("D:\\aquí")), ["C:\\Datos\\Oferta.DOCX", "D:\\aquí\\notas.md"]);
+        assert_eq!(files_in(&arguments, Path::new("D:\\aquí")), ["C:\\Datos\\Oferta.DOCX", "D:\\aquí\\notas.md", "C:\\x.xlsx"]);
     }
 }
