@@ -1,0 +1,37 @@
+/* The window: title, tools, page and status. Nothing here animates except menus and notices. */
+html, body, #root { height: 100%; margin: 0; }
+body {
+  font: 500 13px/1.4 var(--ui); color: var(--ink); background: var(--chrome); overflow: hidden; overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+#root { display: grid; grid-template-rows: 40px 48px minmax(0, 1fr) 30px; grid-template-columns: minmax(0, 1fr); }
+:is(.dl-stage, .ui-dialog, .ui-side, input, textarea) { user-select: text; }
+
+.work { grid-row: 3; display: flex; min-height: 0; background: var(--canvas); }
+.canvas { position: relative; flex: 1; min-width: 0; }
+.canvas-documents { position: absolute; inset: 0; }
+.scroll {
+  position: absolute; inset: 0; overflow: auto; padding: 28px 0 60px; scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink-3) 70%, transparent) transparent;
+}
+/* It keeps its size, so its pages stay laid out. */
+.scroll.is-hidden { visibility: hidden; }
+
+/* What the document takes from the theme. The interface has no accent, so it is ink. */
+:root {
+  --dl-accent: var(--ink); --dl-auto-color: var(--ink); --dl-change: var(--ins);
+  --dl-comment: color-mix(in srgb, var(--note) 80%, transparent); --dl-comment-active: color-mix(in srgb, var(--note) 88%, var(--ink) 12%);
+  --dl-find: var(--note); --dl-find-current: color-mix(in srgb, var(--note) 55%, var(--ink) 45%);
+}
+.dl-stage { --dl-paper: var(--paper); --dl-sheet-shadow: var(--paper-shadow); }
+.dl-stage ::selection { background: var(--sel); }
+
+.notices { position: absolute; left: 0; right: 0; bottom: 14px; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.notice {
+  display: flex; align-items: center; gap: 6px; max-width: min(720px, calc(100% - 32px)); padding: 6px 6px 6px 16px; border-radius: 9px;
+  background: var(--pop); box-shadow: var(--pop-shadow); pointer-events: auto; transition: opacity 160ms var(--ease-out);
+}
+@starting-style { .notice { opacity: 0; } }
+.notice p { margin: 5px 10px 5px 0; line-height: 1.45; }
+.notice[data-tone="error"] p { color: var(--del); }
+.question-items { margin: 0; padding: 0 0 0 18px; line-height: 1.6; }

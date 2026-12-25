@@ -1,0 +1,506 @@
+/** Opening, saving, closing and recovering documents. Nothing here discards work without asking. */
+import "@/app/locales/common";
+import "@/app/locales/files";
+import type { Editor } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
+import { backend, describeError, type DocxContent, type OpenedFile, type SavedFile, type SaveOptions } from "@/app/backend";
+import { BackendError } from "@/app/backend.error";
+import { t, translate } from "@/app/i18n";
+import { ask, dismissTag, notify } from "@/app/messages";
+import {
+  activate, activeDocument, addDocument, allDocuments, contentRevision, documentOf, documents, getDocument, removeDocument, resolveMedia,
+  titleOf, updateView, type OpenDocument,
+} from "@/app/session";
+import { SOURCE_MEDIA, insertImage, run, setPart } from "@/editor/core";
+import { getLayout, printPages } from "@/layout";
+import type { MediaInfo, NodeJson } from "@/model/document";
+
+const nameOf = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+const codeOf = (error: unknown) => (error instanceof BackendError ? error.code : "unknown");
+
+// ---------------------------------------------------------------- opening
+
+const byId = (id: string | undefined) => allDocuments().find((item) => item.id === id);
+
+function untitled(): string {
+  const used = new Set(documents.get().list.map((view) => view.title));
+  let number = 1;
+  while (used.has(t("files.untitled", { number }))) number += 1;
+  return t("files.untitled", { number });
+}
+
+function show(file: OpenedFile, title = file.name ? titleOf(file.name) : untitled(), replace?: string): OpenDocument {
+  const current = activeDocument();
+  const target = addDocument(file, { title, replace: replace ?? (current?.untouched ? current.key : undefined) });
+  const { key } = target;
+  if (file.access !== "write") {
+    notify({
+      document: key, tag: "access", lasting: true, text: t(file.access === "inUse" ? "files.inUse" : "files.readOnly"),
+      actions: [{ label: t("files.saveAs"), run: () => void saveAs(target) }],
+    });
+  }
+  const kept = target.preserved.filter((feature) => feature.kind !== "columns" && feature.count > 0)
+    .map((feature) => translate(`files.${feature.kind}`, { count: feature.count }));
+  if (kept.length) {
+    const list = kept.length > 1 ? `${kept.slice(0, -1).join(", ")}${t("files.and")}${kept.at(-1)}` : kept[0];
+    notify({ document: key, tag: "preserved", lasting: true, text: t("files.preserved", { features: list }) });
+  }
+  target.editor.view.focus();
+  return target;
+}
+
+export async function newDocument(): Promise<void> {
+  try {
+    const file = await backend.newDocx();
+    // Unlike a file, a second empty document is what was asked for.
+    addDocument(file, { title: untitled() }).editor.view.focus();
+  } catch (error) {
+    notify({ tone: "error", text: describeError(error) });
+  }
+}
+
+/** One after another, in the order given. */
+export async function openPaths(paths: readonly string[]): Promise<void> {
+  for (const path of paths) {
+    try {
+      show(await backend.open(path));
+    } catch (error) {
+      const already = error instanceof BackendError && error.code === "alreadyOpen" ? byId(error.documentId) : undefined;
+      if (already) activate(already.key);
+      else {
+        notify({ tone: "error", text: t("files.openFailed", { name: nameOf(path), reason: describeError(error) }) });
+        if (codeOf(error) === "notFound") void backend.forgetRecent(path);
+      }
+    }
+  }
+}
+
+export async function openWithDialog(): Promise<void> {
+  await openPaths(await backend.pickOpen({ multiple: true }));
+}
+
+/** An unsaved document made by the app: a template or the result of a mail merge. */
+export async function openContent(title: string, content: DocxContent, source?: OpenDocument): Promise<OpenDocument> {
+  const file = source?.view.path && source.view.format === "docx"
+    ? await backend.open(source.view.path, { asTemplate: true }) : await backend.newDocx();
+  if (file.format !== "docx") throw new BackendError("unsupportedFormat");
+  const parts = source && source.view.path === null ? await copyMedia(content, source, file.id) : content.parts;
+  const target = addDocument({ ...file, body: content.body, parts, preserved: [], recovered: true }, { title });
+  return target;
+}
+
+// ---------------------------------------------------------------- saving
+
+/** Brings the images of a document to the package of another one, keeping the ids it can. */
+async function copyMedia(content: DocxContent, from: OpenDocument, id: string): Promise<DocxContent["parts"]> {
+  const media: Record<string, MediaInfo> = {};
+  const known = new Map<string, string>();
+  const visit = async (nodes: NodeJson[] | undefined): Promise<void> => {
+    for (const node of nodes ?? []) {
+      const mediaId = node.type === "image" ? (node.attrs?.mediaId as string | null) : null;
+      if (mediaId) {
+        if (!known.has(mediaId)) {
+          const url = resolveMedia(from, mediaId);
+          try {
+            if (!url) continue;
+            const info = await backend.addMedia(id, new Uint8Array(await (await fetch(url)).arrayBuffer()));
+            media[info.id] = info;
+            known.set(mediaId, info.id);
+          } catch {
+            // The address stays, so the image is not lost if the file appears later.
+            continue;
+          }
+        }
+        node.attrs = { ...node.attrs, mediaId: known.get(mediaId) };
+      }
+      await visit(node.content);
+    }
+  };
+  await visit(content.body.content);
+  return { ...content.parts, media: { ...content.parts.media, ...media } };
+}
+
+const extensionOf = (path: string) => /\.(\w+)$/.exec(path)?.[1].toLowerCase() ?? "";
+const formatOf = (path: string) => (/^(md|markdown)$/.test(extensionOf(path)) ? "md" : extensionOf(path) === "txt" ? "txt" : "docx");
+
+async function write(target: OpenDocument, path: string, options: SaveOptions & { utf8?: boolean }): Promise<boolean> {
+  target.story?.close();
+  const { state } = target.editor;
+  let saved: SavedFile;
+  if (target.view.format === "docx") saved = await backend.saveDocx(target.id, path, target.content(), options);
+  else {
+    const content = target.textContent();
+    if (options.utf8) {
+      content.encoding = "utf-8";
+      target.text = { ...target.text!, encoding: "utf-8" };
+    }
+    saved = await backend.saveText(target.id, path, content, options);
+  }
+  // What was typed while it was being written is still unsaved.
+  target.markSaved(state);
+  updateView(target, { path: saved.path, title: titleOf(saved.name), access: "write", external: null });
+  dismissTag("access", target.key);
+  dismissTag("external", target.key);
+  return true;
+}
+
+const writing = new Map<string, Promise<boolean>>();
+/** One write at a time for each document. */
+function queue(target: OpenDocument, work: () => Promise<boolean>): Promise<boolean> {
+  const before = writing.get(target.key) ?? Promise.resolve(true);
+  const next = before.catch(() => false).then(async () => {
+    updateView(target, { saving: true });
+    try {
+      return await work();
+    } finally {
+      updateView(target, { saving: false });
+    }
+  });
+  writing.set(target.key, next);
+  void next.finally(() => { if (writing.get(target.key) === next) writing.delete(target.key); }).catch(() => undefined);
+  return next;
+}
+
+/** Resolves to whether the document ended up saved. */
+async function saveTo(target: OpenDocument, path: string, options: SaveOptions & { utf8?: boolean } = {}): Promise<boolean> {
+  try {
+    return await queue(target, () => write(target, path, options));
+  } catch (error) {
+    const code = codeOf(error);
+    const name = nameOf(path);
+    if (code === "changedOnDisk") {
+      const answer = await ask({
+        title: t("files.changedTitle", { name }), text: t("files.changedText"), cancel: "cancel",
+        choices: [
+          { value: "cancel", label: t("common.cancel") }, { value: "overwrite", label: t("files.overwrite"), variant: "danger" },
+          { value: "copy", label: t("files.saveAs"), variant: "primary" },
+        ],
+      });
+      if (answer === "overwrite") return saveTo(target, path, { ...options, overwrite: true });
+      return answer === "copy" && saveAs(target);
+    }
+    if (code === "notEncodable") {
+      const answer = await ask({
+        title: t("files.saveFailedTitle", { name }), text: describeError(error), cancel: "cancel",
+        choices: [{ value: "cancel", label: t("common.cancel") }, { value: "utf8", label: t("files.utf8"), variant: "primary" }],
+      });
+      return answer === "utf8" && saveTo(target, path, { ...options, utf8: true });
+    }
+    if (["inUse", "readOnly", "accessDenied", "notFound", "diskFull"].includes(code)) {
+      const answer = await ask({
+        title: t("files.saveFailedTitle", { name }), text: describeError(error), cancel: "cancel",
+        choices: [{ value: "cancel", label: t("common.cancel") }, { value: "copy", label: t("files.saveAs"), variant: "primary" }],
+      });
+      return answer === "copy" && saveAs(target);
+    }
+    notify({ tone: "error", document: target.key, tag: "save", text: t("files.saveFailed", { name, reason: describeError(error) }) });
+    return false;
+  }
+}
+
+export async function save(target = activeDocument()): Promise<boolean> {
+  if (!target) return false;
+  return target.view.path ? saveTo(target, target.view.path) : saveAs(target);
+}
+
+export async function saveAs(target = activeDocument()): Promise<boolean> {
+  if (!target) return false;
+  const { view } = target;
+  const path = await backend.pickSave({ suggested: view.path ?? (view.format === "docx" ? `${view.title}.docx` : view.title) });
+  if (!path) return false;
+  const format = formatOf(path);
+  if (format === view.format) return saveTo(target, path);
+  if (format !== "docx") {
+    // Text formats lose formatting, so this is a copy: the document and its file stay as they are.
+    try {
+      const { name, path: written } = await backend.exportText(path, target.textContent(format));
+      notify({ document: target.key, text: t("files.exported", { name }), actions: [{ label: t("files.show"), run: () => void backend.showInFolder(written) }] });
+    } catch (error) {
+      notify({ tone: "error", text: t("files.saveFailed", { name: nameOf(path), reason: describeError(error) }) });
+    }
+    return false;
+  }
+  // A text document becomes a .docx, with its images inside.
+  try {
+    const { id } = await backend.newDocx();
+    const content = target.content();
+    const hasImages = Object.keys(content.parts.media).some((key) => key.startsWith(SOURCE_MEDIA));
+    const parts = hasImages ? await copyMedia(content, target, id) : content.parts;
+    const saved = await backend.saveDocx(id, path, { body: content.body, parts });
+    // Opened again, so the images on the page are those of the package.
+    await backend.close(id);
+    show(await backend.open(saved.path), undefined, target.key);
+    return true;
+  } catch (error) {
+    notify({ tone: "error", text: t("files.saveFailed", { name: nameOf(path), reason: describeError(error) }) });
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------- closing
+
+/** Whether the document can go away: it is saved, or the user does not want its changes. */
+async function settle(target: OpenDocument): Promise<boolean> {
+  target.story?.close();
+  await writing.get(target.key)?.catch(() => undefined);
+  if (!target.view.dirty) return true;
+  activate(target.key, false);
+  const answer = await ask({
+    title: t("files.unsavedTitle", { name: target.view.title }), text: t("files.unsavedText"), cancel: "cancel",
+    choices: [
+      { value: "discard", label: t("files.dontSave"), variant: "danger" }, { value: "cancel", label: t("common.cancel") },
+      { value: "save", label: t("common.save"), variant: "primary" },
+    ],
+  });
+  if (answer === "cancel") return false;
+  return answer === "discard" || save(target);
+}
+
+export async function closeDocument(key = documents.get().active): Promise<void> {
+  const target = getDocument(key);
+  if (!target || !(await settle(target)) || !getDocument(target.key)) return;
+  removeDocument(target.key);
+  if (!documents.get().list.length) await newDocument();
+  else activeDocument()?.editor.view.focus();
+}
+
+/** Asks about each document with changes. Returns whether the window can close. */
+export async function closeAll(): Promise<boolean> {
+  const discarded: OpenDocument[] = [];
+  for (const target of allDocuments()) {
+    if (!(await settle(target))) return false;
+    if (target.view.dirty) discarded.push(target);
+  }
+  // Closing removes their recovery copies too.
+  await Promise.all(discarded.map((target) => backend.close(target.id).catch(() => undefined)));
+  return true;
+}
+
+// ---------------------------------------------------------------- changes from outside
+
+export async function reload(target: OpenDocument): Promise<void> {
+  const { path, title } = target.view;
+  if (!path) return;
+  if (target.view.dirty) {
+    const answer = await ask({
+      title: t("files.reloadTitle", { name: title }), text: t("files.reloadText"), cancel: "cancel",
+      choices: [{ value: "cancel", label: t("common.cancel") }, { value: "reload", label: t("files.reload"), variant: "danger" }],
+    });
+    if (answer !== "reload") return;
+  }
+  try {
+    // Read once before letting go of what is open: it may be half written.
+    const probe = await backend.open(path, { asTemplate: true });
+    await backend.close(probe.id);
+    const { scrollTop } = target.element;
+    const at = target.editor.state.selection.from;
+    await backend.close(target.id);
+    const next = show(await backend.open(path), undefined, target.key);
+    next.editor.commands.setTextSelection(Math.min(at, next.editor.state.doc.content.size));
+    next.element.scrollTop = scrollTop;
+  } catch (error) {
+    notify({ tone: "error", document: target.key, text: t("files.openFailed", { name: title, reason: describeError(error) }) });
+  }
+}
+
+export function watchFiles(): () => void {
+  return backend.onFileChanged(({ id, kind }) => {
+    const target = byId(id);
+    if (!target) return;
+    updateView(target, { external: kind });
+    notify({
+      document: target.key, tag: "external", lasting: true, text: t(kind === "changed" ? "files.externalChanged" : "files.externalRemoved"),
+      actions: [kind === "changed"
+        ? { label: t("files.reload"), run: () => void reload(target) } : { label: t("common.save"), run: () => void save(target) }],
+    });
+    if (kind === "removed") target.markDirty();
+  });
+}
+
+// ---------------------------------------------------------------- recovery
+
+const IDLE = 3000;
+const LONGEST = 30_000;
+
+/** Keeps a copy of unsaved work a moment after the last edit, and at least twice a minute while typing. */
+export function keepSnapshots(): () => void {
+  const pending = new Map<string, { timer: number; since: number }>();
+  const kept = new Set<string>();
+  let failed = false;
+  const take = (key: string) => {
+    pending.delete(key);
+    const target = getDocument(key);
+    if (!target) return void kept.delete(key);
+    if (!target.view.dirty) {
+      if (kept.delete(key)) void backend.discardSnapshot(target.id).catch(() => undefined);
+      return;
+    }
+    requestIdleCallback(() => {
+      if (getDocument(key) !== target || !target.view.dirty || writing.has(key)) return;
+      kept.add(key);
+      const content = target.view.format === "docx" ? target.content() : target.textContent();
+      backend.saveSnapshot(target.id, target.view.title, content).then(() => { failed = false; }, (error: unknown) => {
+        if (failed || codeOf(error) === "closed") return;
+        failed = true;
+        notify({ tone: "error", document: key, tag: "snapshot", text: t("files.autosaveFailed", { reason: describeError(error) }) });
+      });
+    }, { timeout: 2000 });
+  };
+  return contentRevision.subscribe(() => {
+    const { active: key } = documents.get();
+    if (!key) return;
+    const waiting = pending.get(key);
+    const now = performance.now();
+    const since = waiting?.since ?? now;
+    clearTimeout(waiting?.timer);
+    pending.set(key, { since, timer: window.setTimeout(() => take(key), Math.max(0, Math.min(IDLE, since + LONGEST - now))) });
+  });
+}
+
+/** Offers what a previous session left unsaved. */
+async function recover(): Promise<boolean> {
+  const found = await backend.recoveries().catch(() => []);
+  if (!found.length) return false;
+  const answer = await ask({
+    title: t("files.recoverTitle"), text: t("files.recoverText"), items: found.map((item) => item.name || t("files.untitled", { number: 1 })), cancel: "recover",
+    choices: [{ value: "discard", label: t("files.discard"), variant: "danger" }, { value: "recover", label: t("files.recover"), variant: "primary" }],
+  });
+  let opened = false;
+  for (const item of found) {
+    try {
+      if (answer === "discard") await backend.discardRecovery(item.key);
+      else {
+        show(await backend.openRecovery(item.key), item.name ? titleOf(item.name) : undefined);
+        opened = true;
+      }
+    } catch (error) {
+      notify({ tone: "error", text: t("files.openFailed", { name: item.name, reason: describeError(error) }) });
+    }
+  }
+  return opened;
+}
+
+/** The first documents of the window. */
+export async function start(): Promise<void> {
+  const [paths, blank] = await Promise.all([backend.startupFiles(), backend.newDocx()]);
+  if (paths.length) await openPaths(paths);
+  if (documents.get().list.length) void backend.close(blank.id);
+  else addDocument(blank, { title: untitled() }).editor.view.focus();
+  void backend.ready();
+  await recover();
+}
+
+// ---------------------------------------------------------------- output
+
+async function withPages<T>(target: OpenDocument, work: () => Promise<T>): Promise<T | undefined> {
+  target.story?.close();
+  const layout = getLayout(target.editor.view)!;
+  const { mode } = target.layout;
+  if (mode === "web") layout.setMode("pages");
+  layout.flush();
+  let result: T | undefined;
+  try {
+    await printPages(target.editor.view, async () => { result = await work(); });
+  } finally {
+    if (mode === "web") layout.setMode("web");
+  }
+  return result;
+}
+
+export async function print(target = activeDocument()): Promise<void> {
+  if (!target) return;
+  try {
+    await withPages(target, () => backend.print());
+  } catch (error) {
+    notify({ tone: "error", text: t("files.printFailed", { reason: describeError(error) }) });
+  }
+}
+
+export async function exportPdf(target = activeDocument()): Promise<void> {
+  if (!target) return;
+  const { path, title } = target.view;
+  const suggested = `${(path ?? title).replace(/\.(docx|docm|dotx|dotm|md|markdown|txt)$/i, "")}.pdf`;
+  const chosen = await backend.pickSave({ suggested, formats: ["pdf"] });
+  if (!chosen) return;
+  try {
+    const saved = await withPages(target, () => backend.exportPdf(chosen));
+    if (saved) notify({ text: t("files.pdfDone", { name: saved.name }), actions: [{ label: t("files.show"), run: () => void backend.showInFolder(saved.path) }] });
+  } catch (error) {
+    notify({ tone: "error", text: t("files.pdfFailed", { reason: describeError(error) }) });
+  }
+}
+
+// ---------------------------------------------------------------- images and links
+
+export async function insertImageFiles(editor: Editor, images: readonly { name: string; bytes: Uint8Array }[], replace = false): Promise<void> {
+  const target = documentOf(editor);
+  if (!target) return;
+  for (const image of images) {
+    try {
+      const media = await backend.addMedia(target.id, image.bytes);
+      const { state } = editor;
+      const { selection } = state;
+      if (replace && selection instanceof NodeSelection && selection.node.type.name === "image") {
+        const { width } = selection.node.attrs as { width: number };
+        const height = media.width && media.height ? Math.round((width * media.height) / media.width) : selection.node.attrs.height;
+        const tr = state.tr.setNodeMarkup(selection.from, undefined, { ...selection.node.attrs, mediaId: media.id, height, crop: null, raw: null });
+        setPart(state, tr, ["media", media.id], media);
+        editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, selection.from)));
+      } else run(editor, insertImage({ media }));
+    } catch (error) {
+      notify({ tone: "error", document: target.key, text: t("files.imageFailed", { reason: describeError(error) }) });
+    }
+  }
+  editor.view.focus();
+}
+
+export async function pickImage(editor: Editor, replace = false): Promise<void> {
+  const paths = await backend.pickOpen({ type: "images", multiple: !replace });
+  try {
+    const images = await Promise.all(paths.map(async (path) => ({ name: nameOf(path), bytes: await backend.readFile(path) })));
+    await insertImageFiles(editor, images, replace);
+  } catch (error) {
+    notify({ tone: "error", text: t("files.imageFailed", { reason: describeError(error) }) });
+  }
+}
+
+export async function openLink(href: string): Promise<void> {
+  try {
+    await backend.openExternal(href);
+  } catch (error) {
+    notify({ tone: "error", text: t("files.linkFailed", { reason: describeError(error) }) });
+  }
+}
+
+/** Documents open; images go where they fall. */
+export function acceptDrops(): () => void {
+  const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
+  const over = (event: DragEvent) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer!.dropEffect = "copy";
+  };
+  const drop = (event: DragEvent) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const files = Array.from(event.dataTransfer!.files);
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    const rest = files.filter((file) => !images.includes(file));
+    if (rest.length) void backend.droppedPaths(rest).then(openPaths, (error: unknown) => notify({ tone: "error", text: describeError(error) }));
+    const target = activeDocument();
+    if (!images.length || !target) return;
+    const at = target.editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+    if (at) target.editor.commands.setTextSelection(at.pos);
+    void Promise.all(images.map(async (file) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })))
+      .then((list) => insertImageFiles(target.editor, list));
+  };
+  window.addEventListener("dragover", over, true);
+  window.addEventListener("drop", drop, true);
+  return () => {
+    window.removeEventListener("dragover", over, true);
+    window.removeEventListener("drop", drop, true);
+  };
+}
+
