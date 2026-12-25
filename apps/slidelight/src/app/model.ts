@@ -184,7 +184,8 @@ export type Edit =
   | { type: "footers"; slides: number[]; covers: boolean; footers: Footers }
   /** Slides with a transition of others keep it. */
   | { type: "transition"; slides: number[]; kind: Passing }
-  | { type: "format"; places: Dress[] };
+  | { type: "format"; places: Dress[] }
+  | { type: "paint"; slide: number; shapes: Picked[]; coat: Coat };
 export interface Fitted { id: number; nth: number; scale: number; less: number }
 
 // ---------------------------------------------------------------- the format, of `crates/pptx/src/format.rs`
@@ -210,7 +211,7 @@ export interface Block { align?: Align; list?: ListKind; step?: number; line?: n
 /** Where a change goes. Without a paragraph, all of the shape. */
 export interface Dress extends Picked { slide: number; para?: number; from?: number; to?: number; letters?: Letters; block?: Block }
 /** Letters with all that they inherit. */
-export interface Style { font: string; size: number; bold: boolean; italic: boolean; underline: boolean; strike: boolean; baseline: number; color: string | null }
+export interface Style { font: string; size: number; bold: boolean; italic: boolean; underline: boolean; strike: boolean; baseline: number; color: string | null; /** What a text that shrinks to fit leaves of its sizes. */ scale: number }
 export interface Styled extends Picked {
   /** Which one of the shape, those of its cells too. */
   para: number;
@@ -227,6 +228,10 @@ export interface Styled extends Picked {
   /** What would be written where there is nothing. */
   end: Wear;
 }
-export interface Styles { paras: Styled[]; looks: Record<string, Look>; colors: [string, string][]; fonts: [string, string] }
+/** "none" or a color as in Letters. Points for the width. */
+export interface Coat { fill?: string; line?: string; width?: number; dash?: string }
+/** Null is what is not one color. */
+export interface Painted { id: number; nth: number; fills: boolean; fill: string | null; line: string | null; width: number; dash: string }
+export interface Styles { shapes: Painted[]; paras: Styled[]; looks: Record<string, Look>; colors: [string, string][]; fonts: [string, string] }
 
 export const plain = (runs: readonly Run[]): string => runs.map(({ text }) => text).join("");

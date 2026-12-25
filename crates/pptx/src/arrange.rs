@@ -992,16 +992,23 @@ impl Deck {
             Kind::RightArrow => (["Flecha", "Arrow"], "rightArrow"),
         };
         let name = names[usize::from(!es)];
+        let fresh = self.fresh_colors(index, (at[0] + at[2] / 2) as f64, (at[1] + at[3] / 2) as f64)?;
         let id = self.on_top(index, |doc, id| {
             let (p, a) = (p_prefix(doc), a_prefix(doc));
             let [x, y, w, h] = at.map(|v| v as f64);
             let xfrm = xfrm_xml(&a, &Local { x, y, w: w.max(0.0), h: h.max(0.0), rot: 0.0, flip_h: false, flip_v: false });
             let lang = escape_attr(lang);
             let text = kind == Kind::Text;
-            let looks = if text { format!("<{a}noFill/>") } else { format!("<{a}ln><{a}noFill/></{a}ln>") };
-            let style = if text { String::new() } else { style(&p, &a, "0", "1", "lt1") };
+            let looks = if text { format!("<{a}noFill/>") } else if fresh.outline {
+                format!("<{a}ln w=\"12700\"><{a}solidFill><{a}schemeClr val=\"bg1\"/></{a}solidFill></{a}ln>")
+            } else {
+                format!("<{a}ln><{a}noFill/></{a}ln>")
+            };
+            let style = if text { String::new() } else { style(&p, &a, ("0", "accent1"), ("1", fresh.fill), fresh.text) };
+            // What is typed in a box goes on with the look of its end.
+            let ink = if fresh.ink == "tx1" { "/>".into() } else { format!("><{a}solidFill><{a}schemeClr val=\"{}\"/></{a}solidFill></{a}endParaRPr>", fresh.ink) };
             let body = if text {
-                format!("<{a}bodyPr wrap=\"square\" rtlCol=\"0\"><{a}spAutoFit/></{a}bodyPr><{a}lstStyle/><{a}p><{a}endParaRPr lang=\"{lang}\"/></{a}p>")
+                format!("<{a}bodyPr wrap=\"square\" rtlCol=\"0\"><{a}spAutoFit/></{a}bodyPr><{a}lstStyle/><{a}p><{a}endParaRPr lang=\"{lang}\"{ink}</{a}p>")
             } else {
                 format!("<{a}bodyPr rtlCol=\"0\" anchor=\"ctr\"/><{a}lstStyle/><{a}p><{a}pPr algn=\"ctr\"/><{a}endParaRPr lang=\"{lang}\"/></{a}p>")
             };
@@ -1013,6 +1020,7 @@ impl Deck {
 
     /// A line, with an arrow at its end or without. Its ends can be joined to shapes.
     pub fn insert_line(&mut self, index: usize, arrow: bool, ends: [End; 2], es: bool) -> Result<ShapeKey> {
+        let fresh = self.fresh_colors(index, (ends[0].x + ends[1].x) / 2.0, (ends[0].y + ends[1].y) / 2.0)?;
         self.whole(|deck| {
             let id = deck.on_top(index, |doc, id| {
                 let (p, a) = (p_prefix(doc), a_prefix(doc));
@@ -1020,7 +1028,7 @@ impl Deck {
                 let tail = if arrow { format!("<{a}tailEnd type=\"triangle\"/>") } else { String::new() };
                 let geometry = if arrow { "straightConnector1" } else { "line" };
                 let name = if es { "Conector" } else { "Connector" };
-                Ok(format!("<{p}cxnSp{}><{p}nvCxnSpPr><{p}cNvPr id=\"{id}\" name=\"{name} {id}\"/><{p}cNvCxnSpPr/><{p}nvPr/></{p}nvCxnSpPr><{p}spPr>{xfrm}<{a}prstGeom prst=\"{geometry}\"><{a}avLst/></{a}prstGeom><{a}ln w=\"19050\">{tail}</{a}ln></{p}spPr>{}</{p}cxnSp>", decl(doc), style(&p, &a, "1", "0", "tx1")))
+                Ok(format!("<{p}cxnSp{}><{p}nvCxnSpPr><{p}cNvPr id=\"{id}\" name=\"{name} {id}\"/><{p}cNvCxnSpPr/><{p}nvPr/></{p}nvCxnSpPr><{p}spPr>{xfrm}<{a}prstGeom prst=\"{geometry}\"><{a}avLst/></{a}prstGeom><{a}ln w=\"19050\">{tail}</{a}ln></{p}spPr>{}</{p}cxnSp>", decl(doc), style(&p, &a, ("1", if fresh.ink == "tx1" { "accent1" } else { fresh.fill }), ("0", "accent1"), "tx1")))
             })?;
             let key = ShapeKey { id, nth: 0 };
             deck.set_ends(index, key, ends)?;
@@ -1093,9 +1101,10 @@ pub(crate) fn doc_ph(doc: &Doc, node: Id) -> Option<Id> {
     path(doc, nv, &["nvPr", "ph"])
 }
 
-fn style(p: &str, a: &str, line: &str, fill: &str, text: &str) -> String {
+/// The numbers of the line and the fill in the theme, with their colors.
+fn style(p: &str, a: &str, line: (&str, &str), fill: (&str, &str), text: &str) -> String {
     let part = |tag: &str, idx: &str, color: &str| format!("<{a}{tag} idx=\"{idx}\"><{a}schemeClr val=\"{color}\"/></{a}{tag}>");
-    format!("<{p}style>{}{}{}{}</{p}style>", part("lnRef", line, "accent1"), part("fillRef", fill, "accent1"), part("effectRef", "0", "accent1"), part("fontRef", "minor", text))
+    format!("<{p}style>{}{}{}{}</{p}style>", part("lnRef", line.0, line.1), part("fillRef", fill.0, fill.1), part("effectRef", "0", "accent1"), part("fontRef", "minor", text))
 }
 
 /// What shapes cover together, in the space they are written in.

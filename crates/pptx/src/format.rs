@@ -17,6 +17,7 @@ use crate::error::{Error, Result};
 use crate::find::paragraphs;
 use crate::looks;
 use crate::para::{attribute, children, end_props, is_on, prefix, run_props, set_attribute, set_flag, with_link, without_link, Looks, Para, Run};
+use crate::paint::Painted;
 use crate::render::{regions, Slide};
 use crate::shapes::{self, placeholder, ShapeKey};
 use crate::text::OBJECT;
@@ -100,6 +101,8 @@ pub struct Style {
     pub baseline: f64,
     /// As in [`Letters`]. None is what the master leaves to PowerPoint, or a filling that is not one color.
     pub color: Option<String>,
+    /// What a text that shrinks to fit its box leaves of the sizes.
+    pub scale: f64,
 }
 
 /// One paragraph of a slide, as the bar has to show it.
@@ -137,6 +140,7 @@ pub struct Styles {
     pub colors: Vec<(String, String)>,
     /// Those of titles and of text.
     pub fonts: [String; 2],
+    pub shapes: Vec<Painted>,
 }
 
 // ---------------------------------------------------------------- what is said of some letters
@@ -150,7 +154,7 @@ const PARA_ORDER: &[&[&str]] = &[
 ];
 
 /// An element with others of its children in the place of those with some names. The rest is as it was.
-fn put(props: &str, order: &[&[&str]], names: &[&str], new: &str) -> String {
+pub(crate) fn put(props: &str, order: &[&[&str]], names: &[&str], new: &str) -> String {
     let old = children(props);
     let had: String = old.iter().filter(|c| names.contains(&c.0.as_str())).map(|c| c.1.as_str()).collect();
     if had == new {
@@ -493,7 +497,7 @@ struct Flow {
 
 impl Flow {
     fn new() -> Flow {
-        let style = Style { font: "+mn-lt".into(), size: 18.0, bold: false, italic: false, underline: false, strike: false, baseline: 0.0, color: None };
+        let style = Style { font: "+mn-lt".into(), size: 18.0, bold: false, italic: false, underline: false, strike: false, baseline: 0.0, color: None, scale: 1.0 };
         Flow { style, align: "l".into(), given: Given::default(), line: Some(1.0), before: (0.0, false), after: (0.0, false) }
     }
 
@@ -592,6 +596,12 @@ fn given(slide: &Slide, line: &[(Src, Id)], p: Id, level: usize) -> Flow {
         let (s, n) = line[i];
         flow.level(s, path(s.doc, n, &["txBody", "lstStyle"]), level);
     }
+    let fit = (0..line.len()).filter(|&i| slide.gives_text(line, i)).find_map(|i| {
+        let (s, n) = line[i];
+        let body = path(s.doc, n, &["txBody", "bodyPr"])?;
+        s.doc.elements(body).find(|&c| matches!(s.doc.local(c), "normAutofit" | "spAutoFit" | "noAutofit")).map(|c| (s, c))
+    });
+    flow.style.scale = fit.filter(|(s, c)| s.doc.local(*c) == "normAutofit").and_then(|(s, c)| num(s, c, "fontScale")).map_or(1.0, |v| v / 100_000.0);
     flow
 }
 
@@ -613,7 +623,7 @@ fn sizes(doc: &Doc, tbl: Id) -> (usize, usize) {
 
 impl Slide<'_> {
     /// The shapes of the slide with what each inherits from.
-    fn line_of(&self, node: Id) -> Vec<(Src<'_>, Id)> {
+    pub(crate) fn line_of(&self, node: Id) -> Vec<(Src<'_>, Id)> {
         let docs: Vec<&Doc> = self.srcs.iter().map(|s| s.doc).collect();
         shapes::lineage(&docs, node).into_iter().map(|(i, n)| (self.srcs[i], n)).collect()
     }
@@ -655,6 +665,7 @@ impl Deck {
             out.looks = looks::describe(keys.into_iter());
             let palette = canvas.palette();
             out.colors = COLORS.iter().filter_map(|n| Some((n.to_string(), hex(&palette, n)?))).collect();
+            out.shapes = slide.all_painted();
             out.fonts = self.theme().map(|t| t.fonts).unwrap_or_default();
             Ok(out)
         })

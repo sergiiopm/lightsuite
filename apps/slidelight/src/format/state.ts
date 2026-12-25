@@ -3,10 +3,11 @@ import { createStore, sameShape } from "@/app/store";
 import type { Node } from "prosemirror-model";
 import type { EditorState } from "prosemirror-state";
 import type { Deck } from "~/app/deck";
-import type { Styled, Wear } from "~/app/model";
+import type { Painted, Styled, Wear } from "~/app/model";
 import { activeDeck, decks, onPulse } from "~/app/session";
 import { pictureIn } from "~/script/commands";
 import { runsOf, schema } from "~/script/schema";
+import { familyOf } from "~/stage/places";
 import { learned, knownStyles, wantStyles } from "./styles";
 import { PLAIN, piecesOf, summary, wearOf, type Shown, type Taken } from "./style";
 
@@ -68,13 +69,7 @@ export function targetOf(deck: Deck): Target | null {
   // Notes that are being written have no format.
   if (draft) return null;
   if (chosen.length && !(script?.picture)) {
-    const { shapes, taken: roots } = deck;
-    const all = roots.flatMap((root) => {
-      const at = shapes.indexOf(root);
-      let end = at + 1;
-      while (end < shapes.length && shapes[end].depth > root.depth) end++;
-      return shapes.slice(at, end);
-    }).filter(({ writes, kind }) => writes || kind === "graphicFrame");
+    const all = deck.taken.flatMap((root) => familyOf(deck.shapes, root)).filter(({ writes, kind }) => writes || kind === "graphicFrame");
     if (!all.length) return null;
     const styles = knownStyles(deck, current);
     wantStyles(deck, [current]);
@@ -91,6 +86,11 @@ export function targetOf(deck: Deck): Target | null {
   return { kind: "script", caret: state.selection.empty, known: slides.every((slide) => knownStyles(deck, slide)), taken: parts.map((part) => takenOf(deck, part)).filter((item) => item !== null) };
 }
 
+/** Those that are taken, with what their groups hold, and the one that is being written. */
+export function paintedOf(deck: Deck): Painted[] {
+  const all = knownStyles(deck, deck.current)?.shapes ?? [];
+  return deck.taken.flatMap((shape) => familyOf(deck.shapes, shape)).map(({ id, nth }) => all.find((item) => item.id === id && item.nth === nth)).filter((item) => item !== undefined);
+}
 /** Null when there is nothing with a format. */
 export const shown = createStore<Shown & { kind: Target["kind"] } | null>(null);
 let waiting = 0;

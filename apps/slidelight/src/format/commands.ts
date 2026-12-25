@@ -6,7 +6,7 @@ import { registerCommands, type AppCommand } from "~/shell/commands";
 import { clearFormat, copied, copyFormat, dressBlock, dressLetters, pasteFormat, raise, setList, toggle } from "./apply";
 import "./locales";
 import { shown, targetOf } from "./state";
-import { stepSize, type Shown } from "./style";
+import { sizeSeen, stepSize, type Shown } from "./style";
 
 /** The words go on having the keys. */
 export function act(deck: Deck, work: Promise<unknown> | void): void {
@@ -29,7 +29,7 @@ const letter = (name: "bold" | "italic" | "underline" | "strike", shortcut?: str
   one(`text.${name}`, `shell.${name}`, `lookWords.${name}`, { shortcut, active: isNow((now) => now[name] === true), run: (deck) => act(deck, toggle(deck, name)) });
 const align = (how: Align, name: "left" | "center" | "right" | "justify", icon: AppCommand["icon"], shortcut: string): AppCommand =>
   one(`paragraph.${name}`, `shell.${name}`, "lookWords.align", { icon, shortcut, active: isNow((now) => now.align === how), run: (deck) => act(deck, dressBlock(deck, { align: how })) });
-const step = (by: 1 | -1) => (deck: Deck) => act(deck, dressLetters(deck, ({ size }) => ({ size: stepSize(size, by) })));
+const step = (by: 1 | -1) => (deck: Deck) => act(deck, dressLetters(deck, (now) => ({ size: stepSize(sizeSeen(now), by) })));
 const inList = (by: 1 | -1) => (deck: Deck): boolean => {
   const target = targetOf(deck);
   return target !== null && target.taken.some(({ para: { list, level } }) => (target.kind !== "script" || list !== "none" && level + by <= 4) && level + by >= 0 && level + by <= 8);

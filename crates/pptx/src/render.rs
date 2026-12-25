@@ -39,6 +39,7 @@ pub(crate) struct Slide<'a> {
     /// The slide, its layout and its master.
     pub(crate) srcs: Vec<Src<'a>>,
     pub(crate) main: Src<'a>,
+    pub(crate) theme: Src<'a>,
     /// Table styles: those of the file, and those it only names.
     tables: [Src<'a>; 2],
     number: usize,
@@ -111,6 +112,7 @@ impl Deck {
             deck: self,
             srcs,
             main: Src { doc: &main, part: &self.main },
+            theme: Src { doc: &theme, part: &theme_part },
             tables: [Src { doc: &tables, part: &tables_part }, Src { doc: &known, part: "" }],
             number: index + 1,
             size: (w, h),
@@ -205,7 +207,7 @@ pub(crate) fn regions(s: Src, tbl: Id, [row, column]: [usize; 2], bottom: bool, 
 
 impl Slide<'_> {
     /// The background of a slide: its own, or the one of its layout or master.
-    fn background(&self, canvas: &Canvas) -> Fill {
+    pub(crate) fn background(&self, canvas: &Canvas) -> Fill {
         for s in &self.srcs {
             let Some(bg) = s.doc.root().and_then(|r| path(s.doc, r, &["cSld", "bg"])) else { continue };
             return match child(s.doc, bg, "bgRef") {

@@ -144,7 +144,7 @@ fn paragraphs_change_what_is_asked_and_keep_the_rest() {
 fn styles_say_what_is_inherited() {
     let style = "<p:style><a:lnRef idx=\"2\"><a:schemeClr val=\"accent1\"/></a:lnRef><a:fillRef idx=\"1\"><a:schemeClr val=\"accent1\"/></a:fillRef><a:effectRef idx=\"0\"><a:schemeClr val=\"accent1\"/></a:effectRef><a:fontRef idx=\"minor\"><a:schemeClr val=\"lt1\"/></a:fontRef></p:style>";
     let s = deck(&boxed(50, style, RICH.replace("<a:hlinkClick r:id=\"rId1\"/>", "").as_str()));
-    let Styles { paras: all, looks, colors, fonts } = s.styles(256).unwrap();
+    let Styles { paras: all, looks, colors, fonts, .. } = s.styles(256).unwrap();
     let title = all.iter().find(|p| p.title).unwrap();
     assert!(title.base.size > 30.0, "{title:?}");
     let own = all.iter().find(|p| p.id == 50).unwrap();
@@ -220,4 +220,57 @@ fn a_line_that_is_split_or_joined_moves_its_letters() {
     assert_eq!(body(&s, 50), old);
     while s.undo().unwrap().is_some() {}
     assert_eq!(part(&s, SLIDE), before);
+}
+
+#[test]
+fn a_shape_is_painted_and_nothing_else_of_it_changes() {
+    let style = "<p:style><a:lnRef idx=\"2\"><a:schemeClr val=\"accent1\"/></a:lnRef><a:fillRef idx=\"1\"><a:schemeClr val=\"accent2\"/></a:fillRef><a:effectRef idx=\"0\"><a:schemeClr val=\"accent1\"/></a:effectRef><a:fontRef idx=\"minor\"/></p:style>";
+    let rest = "<a:effectLst/><a:extLst><a:ext uri=\"{1}\"/></a:extLst>";
+    let shape = |id, props: &str| boxed(id, style, "<a:p/>").replace("</a:prstGeom></p:spPr>", &format!("</a:prstGeom>{props}</p:spPr>"));
+    let line = "<a:ln w=\"25400\" cap=\"rnd\" foo:x=\"1\" xmlns:foo=\"urn:foo\"><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill><a:round/><a:tailEnd type=\"arrow\"/></a:ln>";
+    let group = format!("<p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"60\" name=\"g\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{}</p:grpSp>", shape(61, ""));
+    let mut s = deck(&(shape(50, "") + &shape(51, &format!("<a:gradFill><a:gsLst/></a:gradFill>{line}{rest}")) + &group));
+    let before = part(&s, SLIDE);
+    let seen = |s: &Session, id: u32| s.styles(256).unwrap().shapes.into_iter().find(|p| p.id == id).unwrap();
+    let (one, two) = (seen(&s, 50), seen(&s, 51));
+    assert_eq!((one.fill.as_deref(), one.line.as_deref(), one.fills), (Some("accent2"), Some("accent1"), true));
+    assert_eq!((two.fill.as_deref(), two.line.as_deref(), two.width, two.dash.as_str()), (None, Some("FF0000"), 2.0, "solid"));
+    let paint = |s: &mut Session, ids: &[u32], coat: Value| {
+        let shapes: Vec<Value> = ids.iter().map(|id| json!({ "id": id, "nth": 0 })).collect();
+        s.apply(serde_json::from_value(json!({ "type": "paint", "slide": 256, "shapes": shapes, "coat": coat })).unwrap(), false, None, None).unwrap();
+    };
+    paint(&mut s, &[50, 51, 60], json!({ "fill": "accent3 75000" }));
+    assert_eq!([50, 51, 61].map(|id| seen(&s, id).fill.unwrap()), ["accent3 75000"; 3]);
+    let fill = "<a:solidFill><a:schemeClr val=\"accent3\"><a:lumMod val=\"75000\"/></a:schemeClr></a:solidFill>";
+    assert!(part(&s, SLIDE).contains(&format!("</a:prstGeom>{fill}{line}{rest}</p:spPr>")));
+    paint(&mut s, &[51], json!({ "width": 4.5, "dash": "dash", "line": "tx1" }));
+    let new = line.replace("25400", "57150").replace("<a:srgbClr val=\"FF0000\"/></a:solidFill>", "<a:schemeClr val=\"tx1\"/></a:solidFill><a:prstDash val=\"dash\"/>");
+    assert!(part(&s, SLIDE).contains(&format!("{fill}{new}{rest}")), "{}", part(&s, SLIDE));
+    paint(&mut s, &[50], json!({ "line": "none", "fill": "none" }));
+    assert_eq!((seen(&s, 50).fill.unwrap(), seen(&s, 50).line.unwrap()), ("none".into(), "none".into()));
+    // A thickness is given to be seen.
+    paint(&mut s, &[50], json!({ "width": 3 }));
+    assert_eq!(seen(&s, 50).line.as_deref(), Some("tx1"));
+    leave(&s, "paint");
+    while s.undo().unwrap().is_some() {}
+    assert_eq!(part(&s, SLIDE), before);
+}
+
+#[test]
+fn what_is_new_is_seen_where_it_falls() {
+    let mut s = Session::new("es-ES").unwrap();
+    let add = |s: &mut Session, edit: Value| s.apply(serde_json::from_value(edit).unwrap(), false, None, None).unwrap();
+    // The cover of this program is dark, of the color of its shapes.
+    add(&mut s, json!({ "type": "shape", "slide": 256, "kind": "rect", "at": [600000, 600000, 2000000, 1000000] }));
+    add(&mut s, json!({ "type": "shape", "slide": 256, "kind": "text", "at": [600000, 3600000, 2000000, 400000] }));
+    let xml = part(&s, SLIDE);
+    let fill = xml.split("<a:fillRef idx=\"1\"><a:schemeClr val=\"").nth(1).unwrap().split('"').next().unwrap();
+    assert_ne!(fill, "accent1");
+    assert!(xml.contains("<a:endParaRPr lang=\"es-ES\"><a:solidFill><a:schemeClr val=\"bg1\"/></a:solidFill></a:endParaRPr>"), "{xml}");
+    // Over the shape that is there, another color.
+    let from = xml.len();
+    add(&mut s, json!({ "type": "shape", "slide": 256, "kind": "ellipse", "at": [900000, 700000, 400000, 400000] }));
+    let xml = part(&s, SLIDE);
+    assert!(xml.len() > from && xml.contains("<a:fillRef idx=\"1\"><a:schemeClr val=\"accent1\"/>"), "{xml}");
+    leave(&s, "fresh");
 }

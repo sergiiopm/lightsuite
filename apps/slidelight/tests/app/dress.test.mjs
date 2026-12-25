@@ -69,6 +69,8 @@ const writing = () => page.evaluate(() => document.querySelector(".live .slide")
 const RED = '><a:solidFill><a:schemeClr val="accent2"/></a:solidFill>';
 const JUMP = ` enlace{${LINK}} fin `;
 const lettersAre = async (expected) => { await save(); assert.equal(await letters(file, PART), expected); };
+/** Nothing while the file is being changed for the new one. */
+const shape = async (id) => { await save(); return new RegExp(`<p:cNvPr id="${id}".*?</p:sp>`, "s").exec(await xml().catch(() => ""))?.[0] ?? ""; };
 const REST = "\nSegunda línea\nOtra caja{sz=\"2400\"}";
 const selected = () => page.evaluate(() => getSelection().toString());
 const paragraphs = async () => [...(await xml()).matchAll(/<a:p>(<a:pPr.*?(?:\/>(?=<a:[re])|<\/a:pPr>))?/g)].map(([, props]) => props ?? "");
@@ -77,13 +79,17 @@ const menu = async (label, item) => {
   await page.click(`.bar [aria-label^="${label}"]`);
   await page.click(`.ui-pop:popover-open ${item}`);
 };
-const shoot = async (name) => {
+/** `label`: with that menu of the bar open. */
+const shoot = async (name, label) => {
   if (!shots) return;
   for (const dark of [false, true]) for (const width of [1440, 820]) {
     await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, dark ? "dark" : "light");
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(250);
+    const opened = label && await page.click(`.bar [aria-label^="${label}"]`, { timeout: 1000 }).then(() => true, () => false);
+    await page.waitForTimeout(label ? 200 : 0);
     await page.screenshot({ path: path.join(shots, `${name}-${width}${dark ? "-oscuro" : ""}.png`) });
+    if (opened) await t.press("Escape");
   }
   await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -210,7 +216,8 @@ export const failed = await run("dress", {
     await shoot("barra-varias");
     await t.press("Control+b");
     await until(async () => (await bar()).on.includes("bold"), "not bold");
-    await t.press("Control+Shift+>", "Control+e");
+    // Two in a row: the second goes on from the first.
+    await t.press("Control+Shift+>", "Control+Shift+>", "Control+Shift+<", "Control+e");
     await save();
     assert.equal(await letters(file, PART), `Uno {b="1" sz="2000"}dos tres{b="1" sz="2000"${RED}} enlace{b="1" sz="2000">${LINK}} fin {b="1" sz="2000"}\nSegunda línea{b="1" sz="2000"}\nOtra caja{sz="2800" b="1"}`);
     assert.match(await xml(), /<a:p><a:pPr algn="ctr"\/><a:endParaRPr lang="es-ES" b="1" sz="2000"\/><\/a:p>/);
@@ -229,6 +236,37 @@ export const failed = await run("dress", {
     await t.press("Control+Space");
     await until(async () => !(await bar()).on.includes("bold"), "not clear");
     await lettersAre(`Uno dos tres{b="1"${RED}}${JUMP}\nSegunda línea\nOtra caja{sz="2400"}`);
+    await undoAll();
+    await same();
+  },
+  async "fill and line of shapes, one, several and while writing"() {
+    await out();
+    await click(400, 240);
+    await menu("Relleno", '[data-color="accent3"]');
+    await until(async () => (await shape(3)).includes('<a:solidFill><a:schemeClr val="accent3"/></a:solidFill></p:spPr>'), "not filled");
+    // Something with a thickness is seen.
+    await menu("Contorno", '.strokes [aria-label="3 pt"]');
+    await until(async () => (await shape(3)).includes('<a:ln w="38100"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></p:spPr>'), "no line");
+    await page.click('.bar [aria-label^="Contorno"]');
+    const checked = () => page.evaluate(() => [...document.querySelectorAll(".ui-pop:popover-open [aria-checked=true]")].map((node) => node.getAttribute("aria-label")).join());
+    await until(async () => (await checked()) === "Texto 1,3 pt,Contorno continuo", "not said").catch(async () => assert.equal(await checked(), "Texto 1,3 pt,Contorno continuo"));
+    await t.press("Escape");
+    await shoot("menu-contorno", "Contorno");
+    await menu("Contorno", '.strokes [aria-label="Contorno de rayas"]');
+    await until(async () => (await shape(3)).includes('<a:prstDash val="dash"/></a:ln>'), "no dashes");
+    // Its look goes to another one, in one step.
+    await t.press("Control+Shift+c");
+    await click(400, 370);
+    await t.press("Control+Shift+v");
+    await until(async () => /accent3.*<a:prstDash val="dash"\/>/s.test(await shape(4)), "not copied");
+    await t.press("Control+z");
+    await until(async () => !(await shape(4)).includes("accent3"), "not one step");
+    await into(3, 0, 0, 4);
+    await menu("Relleno", ".ui-item");
+    await until(async () => (await shape(3)).includes("</a:prstGeom><a:noFill/><a:ln"), "still filled");
+    assert.equal(await selected(), "Otra");
+    await until(() => page.evaluate(() => !document.querySelector(".live .slide").shadowRoot.querySelector('.s[data-id="3"] path[fill]:not([fill=none])')), "drawn with the old fill");
+    await shoot("barra-texto-de-forma");
     await undoAll();
     await same();
   },
