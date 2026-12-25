@@ -93,6 +93,8 @@ export class Measurer {
 
   clearCache(): void {
     this.css.clear();
+    this.heights.clear();
+    this.leads.clear();
   }
 
   /** Spacers are off from here until `leaveNatural`. */
@@ -127,6 +129,19 @@ export class Measurer {
     return css;
   }
 
+  /**
+   * Space on screen for a margin of `own`. The browser cuts it to its own units, so it is
+   * learned from the first pair of blocks: far down a long document client coordinates
+   * lose their last decimals, and next to a page break there is nothing to measure.
+   */
+  leadFor(own: number, measured?: number): number {
+    const known = this.leads.get(own);
+    if (known !== undefined) return known;
+    if (measured === undefined) return this.host.floor(own);
+    this.leads.set(own, measured);
+    return measured;
+  }
+
   /** `previous` is the box above in the same flow; `origin`, the top of the cell when there is none. */
   box(node: PmNode, pos: number, el: HTMLElement, previous: { box: Box; el: HTMLElement } | null, origin: number | null, nested = false): Box {
     const { host } = this;
@@ -139,9 +154,10 @@ export class Measurer {
     const gaps = isText && !this.natural ? host.lineGaps(pos, pos + node.nodeSize) : [];
     const h = rect.height / scale - gaps.reduce((sum, gap) => sum + gap.gap, 0);
     const own = Math.max(css.before, previous?.box.after ?? 0);
-    let lead = host.floor(own);
+    let lead = this.leadFor(own);
     if (previous && (!topGap || this.natural)) lead = (rect.top - previous.el.getBoundingClientRect().bottom) / scale;
     else if (!previous) lead = origin === null ? css.before : (rect.top - origin) / scale;
+    if (previous && Math.abs(lead - own) < 0.1) lead = this.leadFor(own, lead);
     // Margins that no longer look like the styles say belong to an object beside the text.
     const fitLead = Math.abs(lead - own) < 0.1 ? own : quarter(lead);
     const base = {
@@ -182,6 +198,15 @@ export class Measurer {
     const inner = base.h - css.top - css.bottom;
     const count = css.line > 0 ? Math.round(inner / css.line) : 0;
     const uniform = count > 0 && Math.abs(inner - count * css.line) < 0.05 * count + 0.05;
+    if (uniform && Number.isInteger(devicePixelRatio)) {
+      // Same lines, same height. The first one measured is the one nearest the top, where
+      // client coordinates keep all their decimals. With a fractional pixel ratio lines snap to
+      // pixels depending on where they are, so there the measure stands.
+      const key = `${count}|${css.line}|${css.top}|${css.bottom}`;
+      const known = this.heights.get(key);
+      if (known !== undefined && Math.abs(known - base.h) < 0.05) base.h = known;
+      else this.heights.set(key, base.h);
+    }
     const box: TextBox = {
       ...base, kind: "text", uniform,
       fit: uniform ? count * css.line + css.top + css.bottom : base.fit,
@@ -195,6 +220,8 @@ export class Measurer {
     return box;
   }
 
+  private readonly leads = new Map<number, number>();
+  private readonly heights = new Map<string, number>();
   private readonly details = new WeakMap<TextBox, { lines: Line[]; forcedLines: number[]; starts: Map<number, number> }>();
 
   /** Client coordinates to a height inside the box, without the spacers above that point. */

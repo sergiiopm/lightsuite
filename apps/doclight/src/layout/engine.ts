@@ -725,8 +725,9 @@ export class LayoutEngine {
       if (mark || box.mark) Object.assign(box, { mark, h, fit });
       return;
     }
-    box.lead = above && !gap ? (el.getBoundingClientRect().top - above.getBoundingClientRect().bottom) / this.zoom
-      : Math.floor(own * 64 * this.ratio + 0.001) / (64 * this.ratio);
+    const measured = above && !gap
+      ? (el.getBoundingClientRect().top - above.getBoundingClientRect().bottom) / this.zoom : undefined;
+    box.lead = measured === undefined || Math.abs(measured - own) < 0.1 ? this.measurer.leadFor(own, measured) : measured;
     box.fitLead = Math.abs(box.lead - own) < 0.1 ? own : Math.round(box.lead * 4) / 4;
   }
 
