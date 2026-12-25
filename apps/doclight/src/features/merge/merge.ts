@@ -101,6 +101,42 @@ export function mergeOne({ body, parts }: Letter, find: Lookup, language: string
   };
 }
 
+interface NoteNumbers { restart?: string; start?: number }
+type NotedSection = DocumentParts["sections"][string] & { footnotePr?: NoteNumbers; endnotePr?: NoteNumbers };
+
+/**
+ * Numbers of the notes for each section of a letter. Word can only start again at a section, so the
+ * second section of a letter starts where the first one ended.
+ */
+function noteNumbers(body: NodeJson, { sections, finalSectionId }: DocumentParts): Map<string, Pick<NotedSection, "footnotePr" | "endnotePr">> {
+  const result = new Map<string, Pick<NotedSection, "footnotePr" | "endnotePr">>();
+  const inside = { footnotePr: 0, endnotePr: 0 };
+  const before = { footnotePr: 0, endnotePr: 0 };
+  const count = (node: NodeJson) => {
+    // A note with its own mark takes no number.
+    if ((node.type === "footnoteRef" || node.type === "endnoteRef") && node.attrs?.customMark == null) inside[node.type === "footnoteRef" ? "footnotePr" : "endnotePr"] += 1;
+    node.content?.forEach(count);
+  };
+  const close = (id: string) => {
+    const section = sections[id] as NotedSection;
+    const own: Pick<NotedSection, "footnotePr" | "endnotePr"> = {};
+    for (const kind of ["footnotePr", "endnotePr"] as const) {
+      const given = section[kind];
+      const isOwn = given?.restart === "eachSect" || given?.restart === "eachPage";
+      if (!isOwn) own[kind] = { ...given, restart: "eachSect", start: (given?.start ?? 1) + before[kind] };
+      before[kind] = isOwn ? 0 : before[kind] + inside[kind];
+      inside[kind] = 0;
+    }
+    result.set(id, own);
+  };
+  body.content?.forEach((node) => {
+    count(node);
+    if (node.attrs?.sectionId) close(String(node.attrs.sectionId));
+  });
+  close(finalSectionId);
+  return result;
+}
+
 /** All the letters one after another. Each starts on a new page and counts its pages, notes and lists from one. */
 export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], language: string): Letter {
   const resolver = getResolver(parts);
@@ -111,6 +147,7 @@ export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], lang
   order.push(parts.finalSectionId);
   const personal = new Set(Object.entries(parts.stories).filter(([, story]) => hasMerge(story.doc)).map(([id]) => id));
   let nextList = Math.max(0, ...Object.keys(parts.numbering.lists).map(Number).filter(Number.isFinite));
+  const numbers = noteNumbers(body, parts);
   let nextNote = 0;
   let nextMark = 0;
   let last = "";
@@ -163,7 +200,7 @@ export function mergeAll({ body, parts }: Letter, finds: readonly Lookup[], lang
       const section = parts.sections[id];
       const own = sections.get(id)!;
       result.sections[own] = {
-        ...section, id: own, headers: mapValues(section.headers as Record<string, string>, storyFor), footers: mapValues(section.footers as Record<string, string>, storyFor), dirty: true,
+        ...section, ...numbers.get(id), id: own, headers: mapValues(section.headers as Record<string, string>, storyFor), footers: mapValues(section.footers as Record<string, string>, storyFor), dirty: true,
         ...(at === 0 && index > 0 && { type: section.type === "oddPage" || section.type === "evenPage" ? section.type : "nextPage" as const }),
         ...(at === 0 && { pageNumbers: { ...section.pageNumbers, start: section.pageNumbers?.start ?? 1 } }),
       };

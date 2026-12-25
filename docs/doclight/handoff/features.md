@@ -33,27 +33,33 @@ The template of the minutes changed its margins on Letter afterwards; Letter was
 right click and its shortcut, and checks that the keys go back to the text. It also changes tab and closes every document with
 the symbol, merge, object, find and crop panels open.
 
-## Paper of the templates
-Letter or A4 comes from the time zone (`templates/paper.ts`), because the web view only knows the language of Windows, not its region.
+## Findings of Word QA
+- **12, contents without a control.** The dialog and F9 use `findToc` of the core, which already recognises it. The first update puts it in a
+  content control, and there is never a second one.
+- **15, locked fields.** `refresh` in `insert/fields.ts` reads `w:fldLock` from the `raw` of the field, or from the `fieldStart` of the
+  contents, so nothing is needed from the engine. A locked caption still counts for the ones after it.
+- **16 and 18.** "más atrás" and "más adelante", and a number only loses its last dot.
+- **4, notes of merged letters.** `mergeAll` writes `footnotePr` and `endnotePr` in each section. **It does nothing until the engine saves them**,
+  see Requests.
 
 ## Not checked, and gaps
-- Merged documents, and what the dialogs write, have not been opened in Word.
+- The fixes of the findings above have tests but have not been opened in Word again.
 - The application was tested in Chromium with the browser backend, not in the Windows package.
 - `IF`, `NEXT` and `ADDRESSBLOCK` merge fields are kept as they are. Old .xls files are refused with an explanation.
 
 ## Requests
 - **Shell, dialogs.** `ui/Dialog.tsx` gives the focus back with `before.focus()`, and with an image or equation selected the browser moves
   the cursor to the start of the document. `shared/lazy.tsx` repairs it for the panels of features; the dialogs of the shell need the same.
-- **Shell, writes in the wrong place.** `PanelOf` in `src/shell/Panels.tsx` always gives the panels `getDocument(key).editor`, the body. With a
-  header, footer or note open, `insert.date` (which is in the bar of the header), `format.font`, `format.paragraph`, `insert.symbol`, `insert.link`
-  and the rest change the body instead. `openPanel(name, props)` should keep the editor of the command context and `PanelOf` pass that one,
-  falling back to the body when the tab changes or the story closes. `contextFor` already gives the body to `find`, `page`, `file` and `tools`.
-  The `it.fails` test of `app.browser.test.ts` starts failing when this is done: change it to `it`.
 - **Shell.** In the status bar, the button of the word count takes the focus, so after closing the dialog the keys do not go back to the text.
   Add `onMouseDown={(event) => event.preventDefault()}`, as in `.mark`.
 - **Core, color of the deletions.** `src/editor/core/styles/css.ts` lines 66 to 71 use the same `--dl-change` for both, and the shell sets it to `--ins`.
   Exact change, in the core: `.dl-del{color:var(--dl-deletion,#b42318)}` and `.dl-ins{color:var(--dl-insertion,#0b6b4f)}`, and the same split for
   `.dl-mark-del::after` and `.dl-mark-ins::after`. In `src/shell/shell.css` line 22, `--dl-insertion: var(--ins); --dl-deletion: var(--del);` instead of
   `--dl-change`, and in line 190, for paper and print, `--dl-insertion: #0b6b4f; --dl-deletion: #b3261e;`.
-- **Shell.** `backend.region()` with the region of Windows (`GetUserDefaultGeoName`) would replace the time zone for the paper size.
+- **Docx and layout, numbers of notes (finding 4).** `mergeAll` already writes this in `Section`, both optional, with the names of `pageNumbers`:
+  `footnotePr?: { restart?: "continuous" | "eachSect" | "eachPage"; start?: number; format?: string }` and the same for `endnotePr`.
+  They are `w:numRestart`, `w:numStart` and `w:numFmt` of the `w:footnotePr` and `w:endnotePr` of `w:sectPr`. A letter with several sections gives the
+  second one a `start` after the notes of the first. With other names, change `noteNumbers` in `merge/merge.ts`. The layout has to number with them too.
+- **Docx, place of the endnotes.** All the endnotes of merged letters print together at the end. It needs `w:pos w:val="sectEnd"` in the
+  `w:endnotePr` of the settings.
 - **Docx.** A style deleted with `setPart(state, tr, ["styles", "styles", id], undefined)` must also disappear from the saved file.

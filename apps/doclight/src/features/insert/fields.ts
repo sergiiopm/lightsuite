@@ -61,11 +61,12 @@ function paragraphOf(doc: PmNode, pos: number): number {
   while (depth > 1 && $pos.node(depth).type.name !== "paragraph") depth -= 1;
   return $pos.before(depth);
 }
+/** Like Word, only the last dot goes: "1.1." gives "1.1" and "1)" stays. */
 export const numberAt = (state: EditorState, pos: number): string | null =>
-  listLabelAt(state, paragraphOf(state.doc, pos))?.trim().replace(/[.)]$/, "") || null;
+  listLabelAt(state, paragraphOf(state.doc, pos))?.trim().replace(/\.$/, "") || null;
 
 export const relative = (at: number, target: number, language: string) =>
-  language.toLowerCase().startsWith("es") ? (target < at ? "más arriba" : "más abajo") : target < at ? "above" : "below";
+  language.toLowerCase().startsWith("es") ? (target < at ? "más atrás" : "más adelante") : target < at ? "above" : "below";
 
 /** New text of a field, or null to leave it as it is. `sequences` counts the captions passed so far. */
 export function fieldText(
@@ -96,14 +97,37 @@ export function fieldText(
   }
 }
 
+/** `w:fldLock` on the first run of a field, which the model keeps in its XML. */
+const isLockedCode = (xml: unknown): boolean =>
+  /\bfldLock\s*=\s*["'](?:1|true|on)["']/.test(/<\w+:(?:fldChar|fldSimple)\b[^>]*>/.exec(String(xml ?? ""))?.[0] ?? "");
+
+/** The table of contents is locked by the run that starts it, or by its field when it is one line. */
+export function isTocLocked(toc: { node: PmNode } | null): boolean {
+  let code: unknown = null;
+  toc?.node.descendants((node) => {
+    if (code !== null) return false;
+    if (node.type.name === "rawInline" && node.attrs.label === "fieldStart") code = node.attrs.xml;
+    else if (node.type.name === "field" && node.attrs.kind === "toc") code = node.attrs.raw ?? "";
+    return code === null;
+  });
+  return isLockedCode(code);
+}
+
 /** A command that does nothing when it does not apply, instead of stopping the batch. */
 const optional = (command: Command): Command => (state, dispatch, view) => {
   command(state, dispatch, view);
   return true;
 };
-const refresh = (pageOf: PageOf): Command => (state, dispatch, view) => {
+export const refresh = (pageOf: PageOf): Command => (state, dispatch, view) => {
   const sequences = new Map<string, number>();
-  return updateFields((field) => fieldText(state, field, pageOf, sequences))(state, dispatch, view);
+  const toc = findToc(state.doc);
+  const locked = isTocLocked(toc) ? toc : null;
+  return updateFields((field) => {
+    // A locked caption is not written, but it counts for the ones after it.
+    const text = fieldText(state, field, pageOf, sequences);
+    const isInside = locked && field.pos >= locked.pos && field.pos < locked.end;
+    return isInside || isLockedCode(state.doc.nodeAt(field.pos)?.attrs.raw) ? null : text;
+  })(state, dispatch, view);
 };
 
 export const tocLevels = (instr: string | null | undefined): number => Number(/\\o\s*"?\d+-(\d+)/.exec(instr ?? "")?.[1]) || 3;
@@ -131,7 +155,7 @@ export async function updateAllFields(editor: Editor): Promise<void> {
   const toc = findToc(editor.state.doc);
   run(editor, batch(
     optional(refresh(pageOf)),
-    ...(toc ? [optional(insertToc({ levels: tocLevels(toc.node.attrs.instr), pageOf }))] : []),
+    ...(toc && !isTocLocked(toc) ? [optional(insertToc({ levels: tocLevels(toc.node.attrs.instr), pageOf }))] : []),
   ));
   await settlePages(editor);
 }

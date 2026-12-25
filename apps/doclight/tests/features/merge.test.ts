@@ -101,8 +101,18 @@ describe("letters", () => {
     const numbered = blocks.filter((block) => block.attrs?.numbering).map((block) => (block.attrs!.numbering as { numId: string }).numId);
     expect(numbered).toEqual(["1", "2", "3"]);
     expect(all.parts.numbering.lists[2].levels[0].startOverride).toBe(1);
+    for (const id of ["m0_final", "m1_final", "final"]) expect(all.parts.sections[id]).toMatchObject({ footnotePr: { restart: "eachSect", start: 1 }, endnotePr: { restart: "eachSect", start: 1 } });
     const flat = JSON.stringify(blocks);
     expect(flat).toContain("REF A_2 \\\\h");
     expect(new Set([...flat.matchAll(/"bookmarkStart","attrs":\{"id":"(\d+)"/g)].map(([, id]) => id)).size).toBe(3);
+  });
+  it("goes on counting notes in the sections of one letter, and starts again in the next", () => {
+    const starred: NodeJson = { type: "footnoteRef", attrs: { noteId: "3", customMark: "*" } };
+    const sections = { a: section("a"), b: section("b"), final: { ...section("final"), footnotePr: { restart: "eachPage" } } };
+    const long = doc(p([footnote("1"), footnote("2"), starred], { sectionId: "a" }), p([footnote("4")], { sectionId: "b" }), p("Fin"));
+    const all = mergeAll({ body: long, parts: createParts({ sections }) }, [find(0), find(1)], "es");
+    const starts = Object.values(all.parts.sections).map((item) => (item as { footnotePr?: { restart?: string; start?: number } }).footnotePr);
+    const letter = [{ restart: "eachSect", start: 1 }, { restart: "eachSect", start: 3 }, { restart: "eachPage" }];
+    expect(starts).toEqual([...letter, ...letter]);
   });
 });
