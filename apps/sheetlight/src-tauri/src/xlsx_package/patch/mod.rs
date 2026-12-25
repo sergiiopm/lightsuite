@@ -12,7 +12,7 @@
 
 pub mod cells;
 mod grid;
-mod refs;
+pub(crate) mod refs;
 mod rewrite;
 pub mod sheet;
 pub mod structure;
@@ -74,6 +74,8 @@ pub struct WorkbookChanges {
     pub strings: Vec<String>,
     /// `styles.xml` with new formats.
     pub styles: Option<String>,
+    /// Formulas moved, so Excel has to work them out again.
+    pub recalculate: bool,
 }
 
 /// Header cells and column names of a table, which have to say the same.
@@ -176,7 +178,7 @@ pub fn write(pkg: &mut Package, paths: &[String], changes: &WorkbookChanges) -> 
     let types_before = ct.write();
     let mut lost = Vec::new();
 
-    let edits_formulas = changes.sheets.iter().any(|s| s.cells.values().any(|c| c.remove || c.content.is_some()));
+    let edits_formulas = changes.recalculate || changes.sheets.iter().any(|s| s.cells.values().any(|c| c.remove || c.content.is_some()));
     let dynamic = changes.sheets.iter().any(|s| s.cells.values().any(|c| matches!(&c.content, Some(Content::Formula(f, _)) if f.array.is_some_and(|a| a.1))));
     let dynamic = if dynamic { Some(dynamic_metadata(pkg, &mut ct, &workbook)) } else { None };
     add_strings(pkg, &mut ct, &workbook, &changes.strings);
@@ -478,7 +480,7 @@ fn rename_columns(pkg: &mut Package, table: &TableRename) {
         }
         let text = pkg.text(&part).unwrap_or_default();
         let mut edits = Edits::default();
-        for e in xml::elements(&text).iter().filter(|e| rewrite::is_formula(e.local())) {
+        for e in xml::elements(&text).iter().filter(|e| rewrite::is_formula(e, &text)) {
             let formula = xml::unescape(e.inner(&text));
             let new = refs::rewrite_tables(&formula, |name, columns| {
                 let new = group(columns);

@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use ironcalc_base::UserModel;
 
+use super::shift::Repair;
 use super::{ic_error, Meta, WorkbookBackend};
 use crate::engine::backend::ApplyOutcome;
 use crate::engine::types::*;
@@ -41,6 +42,8 @@ pub(crate) struct Batch {
     pub recalc: bool,
     /// Sheet that should be active at the end of the batch.
     pub active: Option<SheetId>,
+    /// What to put right when the batch is undone or redone.
+    pub repairs: Vec<Repair>,
 }
 
 impl Batch {
@@ -76,6 +79,7 @@ pub(crate) struct Step {
     recalc: bool,
     active_before: SheetId,
     active_after: SheetId,
+    repairs: Vec<Repair>,
 }
 
 #[derive(Debug, Default)]
@@ -136,6 +140,9 @@ impl WorkbookBackend {
             for _ in 0..batch.iron {
                 let _ = self.um.undo();
             }
+            for repair in batch.repairs.iter().rev() {
+                let _ = self.repair(repair, true);
+            }
             let _ = self.um.flush_send_queue();
             self.meta = meta_before;
             self.um.resume_evaluation();
@@ -166,6 +173,7 @@ impl WorkbookBackend {
                 recalc: batch.recalc,
                 active_before,
                 active_after,
+                repairs: std::mem::take(&mut batch.repairs),
             });
             if self.history.undo.len() > MAX_STEPS {
                 // The IronCalc entries of the dropped step stay below ours and
@@ -228,6 +236,9 @@ impl WorkbookBackend {
                 result = Err(ic_error(e));
                 break;
             }
+        }
+        if result.is_ok() {
+            result = if undo { step.repairs.iter().rev().try_for_each(|r| self.repair(r, true)) } else { step.repairs.iter().try_for_each(|r| self.repair(r, false)) };
         }
         let _ = self.um.flush_send_queue();
         self.um.resume_evaluation();

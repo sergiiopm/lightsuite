@@ -1,0 +1,50 @@
+"""`qa.ps1 <command>`: see README.md."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from . import corpus, edits, roundtrip, selftest
+from .excelapp import sweep
+from .recipes import RECIPES
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="qa.ps1", description="Compares Sheetlight with Excel.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, text in {
+        "corpus": "make the test files again with Excel",
+        "roundtrip": "open and save must change nothing",
+        "edit": "the same edits in Sheetlight and in Excel",
+    }.items():
+        command = commands.add_parser(name, help=text)
+        command.add_argument("files", nargs="*", help="names, or their start (default: all)")
+        command.add_argument("-v", "--verbose", action="store_true")
+        if name == "edit":
+            command.add_argument("--only", action="append", choices=list(edits.EDITS), help="one kind of edit")
+            command.add_argument("--fresh", action="store_true", help="forget what Excel did last time")
+            command.add_argument("--shard", default="1/1", help="1/2 and 2/2 share the work between two runs")
+    commands.add_parser("selftest", help="damaged files must be noticed")
+    commands.add_parser("cleanup", help="close the Excel processes that a broken run left")
+    options = parser.parse_args()
+
+    if options.command == "cleanup":
+        print("\n".join(sweep()) or "nothing to close")
+        return 0
+    if options.command == "selftest":
+        return selftest.run()
+    everything = sorted(n for n, info in RECIPES.items() if options.command == "corpus" or not info["generated"])
+    names = [n for n in everything if not options.files or any(n.startswith(f) for f in options.files)]
+    if options.command == "corpus":
+        return corpus.build(names)
+    if options.command == "roundtrip":
+        return roundtrip.run(names, options.verbose)
+    if options.fresh:
+        edits.clear_cache()
+    part, parts = map(int, options.shard.split("/"))
+    return edits.run(names[part - 1 :: parts], options.only or list(edits.EDITS), options.verbose)
+
+
+if __name__ == "__main__":
+    sys.exit(1 if main() else 0)

@@ -5,7 +5,7 @@
 //!
 //! `jobs.json` is an array of `{"in", "out"?, "steps"?, "dump"?}`. A step is an array of
 //! engine operations (one undo step), `"undo"` or `"redo"`. Operations use the wire format
-//! of the contract, except that a sheet may be given by name.
+//! of the contract, except that a sheet may be given by name or, as `"#0"`, by position.
 
 #[allow(dead_code)]
 #[path = "../tests/common/actor.rs"]
@@ -18,12 +18,15 @@ use actor::Actor;
 use serde_json::{json, Value};
 use sheetlight_lib::engine::types::*;
 
-/// Replaces sheet names by the ids the engine gave them.
+/// Replaces sheet names and positions by the ids the engine gave them.
 fn resolve_sheets(value: &mut Value, sheets: &[SheetMeta]) {
     match value {
         Value::Object(map) => {
             for (key, inner) in map.iter_mut() {
-                let id = inner.as_str().filter(|_| key == "sheet").and_then(|name| sheets.iter().find(|s| s.name == name)).map(|s| s.id);
+                let id = inner.as_str().filter(|_| key == "sheet").and_then(|name| match name.strip_prefix('#').and_then(|n| n.parse::<usize>().ok()) {
+                    Some(index) => sheets.get(index),
+                    None => sheets.iter().find(|s| s.name == name),
+                }).map(|s| s.id);
                 match id {
                     Some(id) => *inner = json!(id),
                     None => resolve_sheets(inner, sheets),

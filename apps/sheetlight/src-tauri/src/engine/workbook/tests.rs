@@ -663,3 +663,70 @@ fn import_applies_number_formats() {
     assert_eq!(details(&b, s, 1, 0).display, "50%");
     assert_eq!(details(&b, s, 2, 0).format.num_fmt, "General");
 }
+
+// ----- rows and columns: what IronCalc gets wrong -------------------------------
+
+#[test]
+fn moved_cells_keep_their_text_numbers_and_links() {
+    let (mut b, s) = wb();
+    let long = "0.30000000000000004";
+    apply(&mut b, vec![cells(s, &[(1, 0, "'00123"), (1, 1, long), (1, 2, "'01/02/2025"), (1, 3, "VERDADERO"), (1, 4, "'TRUE"), (1, 5, "normal")])]);
+    apply(&mut b, vec![EngineOp::SetHyperlink { sheet: s, row: 1, col: 5, url: Some("https://example.com/a".into()) }]);
+    apply(&mut b, vec![cells(s, &[(1, 6, "https://example.com/b")])]);
+    let read = |b: &WorkbookBackend, row: u32| (0..7).map(|c| (input(b, s, row, c), details(b, s, row, c).format.num_fmt)).collect::<Vec<_>>();
+    let links = |b: &WorkbookBackend| b.worksheet(s).unwrap().links.keys().copied().collect::<std::collections::BTreeSet<_>>();
+    let (cells_before, links_before) = (read(&b, 1), links(&b));
+
+    apply(&mut b, vec![EngineOp::InsertRows { sheet: s, index: 0, count: 2 }]);
+    assert_eq!(read(&b, 3), cells_before);
+    assert_eq!(links(&b), links_before.iter().map(|(r, c)| (r + 2, *c)).collect());
+    b.undo().unwrap();
+    assert_eq!((read(&b, 1), links(&b)), (cells_before.clone(), links_before.clone()));
+    b.redo().unwrap();
+    assert_eq!(read(&b, 3), cells_before);
+    apply(&mut b, vec![EngineOp::DeleteCols { sheet: s, index: 0, count: 1 }]);
+    assert_eq!((0..6).map(|c| input(&b, s, 3, c)).collect::<Vec<_>>(), cells_before[1..].iter().map(|c| c.0.clone()).collect::<Vec<_>>());
+    b.undo().unwrap();
+    assert_eq!(read(&b, 3), cells_before);
+}
+
+#[test]
+fn ranges_get_shorter_and_come_back() {
+    let (mut b, s) = wb();
+    apply(&mut b, vec![cells(s, &[(0, 0, "1"), (1, 0, "2"), (2, 0, "3"), (3, 0, "=SUM(A1:A3)"), (0, 2, "=SUM(A1:A3)*A3")])]);
+    let formulas = |b: &WorkbookBackend, row: u32| (input(b, s, row, 0), input(b, s, 0, 2), shown(b, s, row, 0));
+    let before = formulas(&b, 3);
+    apply(&mut b, vec![EngineOp::DeleteRows { sheet: s, index: 2, count: 1 }]);
+    assert_eq!(formulas(&b, 2), ("=SUM(A1:A2)".into(), "=SUM(A1:A2)*#REF!".into(), "3".into()));
+    b.undo().unwrap();
+    assert_eq!(formulas(&b, 3), before);
+    b.redo().unwrap();
+    assert_eq!(formulas(&b, 2).0, "=SUM(A1:A2)");
+}
+
+#[test]
+fn new_rows_and_columns_look_like_the_previous_ones() {
+    let (mut b, s) = wb();
+    apply(&mut b, vec![cells(s, &[(0, 0, "1"), (1, 0, "2")]), EngineOp::SetStyle { sheet: s, ranges: vec![r(0, 0, 1, 0)], patch: StylePatch { num_fmt: Some("0.00".into()), ..StylePatch::default() } }]);
+    apply(&mut b, vec![EngineOp::SetColWidths { sheet: s, cols: vec![0], size: Some(150.0) }]);
+    apply(&mut b, vec![EngineOp::InsertRows { sheet: s, index: 1, count: 1 }, EngineOp::InsertCols { sheet: s, index: 1, count: 1 }]);
+    assert_eq!(details(&b, s, 1, 0).format.num_fmt, "0.00");
+    assert_eq!(details(&b, s, 2, 1).format.num_fmt, "0.00");
+    assert!(b.sheet_info(s).unwrap().col_overrides.iter().any(|o| o.index == 1 && o.size == Some(150.0)));
+    b.undo().unwrap();
+    assert_eq!(column(&b, s, 0, 3), ["1", "2", ""]);
+}
+
+#[test]
+fn a_column_inside_a_merged_title() {
+    let (mut b, s) = wb();
+    apply(&mut b, vec![
+        cells(s, &[(0, 0, "Título"), (1, 0, "1")]),
+        EngineOp::SetStyle { sheet: s, ranges: vec![r(0, 0, 0, 3)], patch: StylePatch { num_fmt: Some("0.00".into()), ..StylePatch::default() } },
+        EngineOp::Merge { sheet: s, range: r(0, 0, 0, 3), mode: MergeMode::MergeCenter },
+    ]);
+    apply(&mut b, vec![EngineOp::InsertCols { sheet: s, index: 1, count: 1 }]);
+    assert_eq!(b.sheet_info(s).unwrap().merges, vec![r(0, 0, 0, 4)]);
+    assert_eq!(input(&b, s, 0, 0), "Título");
+    assert_eq!(details(&b, s, 0, 1).format.num_fmt, "0.00");
+}

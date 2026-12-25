@@ -184,11 +184,38 @@ impl Work<'_> {
     fn copy_sheet(&mut self, path: &str) -> (String, Vec<(String, String)>) {
         self.copies += 1;
         let mut tables = Vec::new();
-        let new = self.copy_part(path, &mut HashMap::new(), &mut tables);
+        let blocks_before = self.shape_blocks(|_| true);
+        let mut copied = HashMap::new();
+        let new = self.copy_part(path, &mut copied, &mut tables);
         if let Some(text) = self.pkg.text(&new) {
             self.pkg.set_text(&new, clean_copy(&text));
         }
+        // Shapes of the old kind have numbers unique in the workbook, in blocks of 1024.
+        let copied: Vec<String> = copied.into_values().collect();
+        let next = blocks_before.last().map_or(1, |b| b + 1);
+        let blocks: HashMap<u32, u32> = self.shape_blocks(|n| copied.iter().any(|c| c == n)).into_iter().zip(next..).collect();
+        if !blocks.is_empty() {
+            for part in copied.iter().filter(|p| **p == new || p.starts_with("xl/drawings/")) {
+                let Some(text) = self.pkg.text(part) else { continue };
+                let numbered = with_shape_numbers(&text, &blocks);
+                if numbered != text {
+                    self.pkg.set_text(part, numbered);
+                }
+            }
+        }
         (new, tables)
+    }
+
+    /// The blocks of numbers that the VML drawings chosen use.
+    fn shape_blocks(&self, choose: impl Fn(&str) -> bool) -> BTreeSet<u32> {
+        let mut blocks = BTreeSet::new();
+        for part in self.pkg.names().filter(|n| n.ends_with(".vml") && choose(n)) {
+            let text = self.pkg.text(part).unwrap_or_default();
+            for map in xml::elements(&text).iter().filter(|e| e.local() == "idmap") {
+                blocks.extend(map.attr("data").unwrap_or_default().split(',').filter_map(|b| b.trim().parse::<u32>().ok()));
+            }
+        }
+        blocks
     }
 
     fn copy_part(&mut self, path: &str, memo: &mut HashMap<String, String>, tables: &mut Vec<(String, String)>) -> String {
@@ -517,7 +544,11 @@ impl Work<'_> {
         let rels: Vec<Rel> = rels.into_iter().filter(|r| r.external || self.pkg.contains(&package::resolve_target(workbook, &r.target))).collect();
         self.pkg.set_rels(workbook, &rels);
         if let Some(text) = self.pkg.text(workbook) {
-            self.pkg.set_text(workbook, without(&text, |e| matches!(e.local(), "slicerCache" | "timelineCacheRef") && e.attr("r:id").is_some_and(|id| !rels.iter().any(|r| r.id == id))));
+            self.pkg.set_text(workbook, without(&text, |e| {
+                // Each one has also a name, with an error as its value.
+                (matches!(e.local(), "slicerCache" | "timelineCacheRef") && e.attr("r:id").is_some_and(|id| !rels.iter().any(|r| r.id == id)))
+                    || (e.local() == "definedName" && e.attr("name").is_some_and(|n| gone.contains(n.as_ref())))
+            }));
         }
         // The slicers themselves, and the boxes that show them.
         let views: Vec<String> = self.pkg.names().filter(|n| n.starts_with("xl/slicers/") || n.starts_with("xl/timelines/")).filter(|n| n.ends_with(".xml")).map(str::to_string).collect();
@@ -580,7 +611,7 @@ fn without(text: &str, choose: impl Fn(&xml::Elem<'_>) -> bool) -> String {
         let elems = xml::elements(&text);
         let mut edits = Edits::default();
         for (i, e) in elems.iter().enumerate() {
-            let list = matches!(e.local(), "slicerCaches" | "timelineCacheRefs" | "slicerList" | "timelineRefs" | "ext" | "extLst");
+            let list = matches!(e.local(), "definedNames" | "slicerCaches" | "timelineCacheRefs" | "slicerList" | "timelineRefs" | "ext" | "extLst");
             let empty = list && elems.get(i + 1).is_none_or(|n| n.depth <= e.depth) && e.inner(&text).trim().is_empty();
             if (first && choose(e)) || empty {
                 edits.push(e.start, e.end, "");
@@ -625,6 +656,33 @@ fn clean_copy(text: &str) -> String {
         }
     }
     without(&edits.apply(text), |e| matches!(e.local(), "slicerList" | "timelineRefs"))
+}
+
+/// A sheet, drawing or VML part with its shapes in other blocks of numbers.
+fn with_shape_numbers(text: &str, blocks: &HashMap<u32, u32>) -> String {
+    let number = |id: u32| blocks.get(&(id / 1024)).map(|block| block * 1024 + id % 1024);
+    let mut edits = Edits::default();
+    for e in xml::elements(text) {
+        let mut tag = text[e.start..e.open_end].to_string();
+        for (name, value) in xml::attr_iter(e.attrs) {
+            let new = if let Some(id) = value.strip_prefix("_x0000_s") {
+                id.parse().ok().and_then(number).map(|id| format!("_x0000_s{id}"))
+            } else if name == "shapeId" || (name == "id" && e.local() == "cNvPr") {
+                value.parse().ok().and_then(number).map(|id| id.to_string())
+            } else if name == "data" && e.local() == "idmap" {
+                Some(value.split(',').filter_map(|b| blocks.get(&b.trim().parse().ok()?)).map(u32::to_string).collect::<Vec<_>>().join(","))
+            } else {
+                None
+            };
+            if let Some(new) = new {
+                tag = xml::set_attr(&tag, name, &new);
+            }
+        }
+        if tag != text[e.start..e.open_end] {
+            edits.push(e.start, e.open_end, tag);
+        }
+    }
+    edits.apply(text)
 }
 
 /// The same text with other GUIDs, the same ones for the same copy.
@@ -771,4 +829,21 @@ fn table(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
         edits.push(list.start, list.end, format!("{tag}{inner}</{}>", list.name));
     }
     Some(edits.apply(&new))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shapes_of_a_copy_have_their_own_numbers() {
+        let blocks = HashMap::from([(1, 4)]);
+        assert_eq!(
+            with_shape_numbers(r##"<xml><o:idmap v:ext="edit" data="1"/><v:shape id="_x0000_s1025" type="#_x0000_t201"/></xml>"##, &blocks),
+            r##"<xml><o:idmap v:ext="edit" data="4"/><v:shape id="_x0000_s4097" type="#_x0000_t201"/></xml>"##
+        );
+        assert_eq!(with_shape_numbers(r#"<control shapeId="1026" r:id="rId1"/>"#, &blocks), r#"<control shapeId="4098" r:id="rId1"/>"#);
+        let drawing = r#"<d><xdr:cNvPr id="2" name="a"/><xdr:cNvPr id="1025" name="b"><a14:compatExt spid="_x0000_s1025"/></xdr:cNvPr></d>"#;
+        assert_eq!(with_shape_numbers(drawing, &blocks), drawing.replace("1025", "4097"));
+    }
 }

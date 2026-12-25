@@ -58,9 +58,9 @@ const FORMULA_TEXTS: [&str; 11] = [
     "FmlaTxbx",
 ];
 
-/// Whether the text of an element is a formula.
-pub fn is_formula(local: &str) -> bool {
-    FORMULA_TEXTS.contains(&local)
+/// Whether an element holds a formula. In `x14` ones it is one level further down, in `xm:f`.
+pub fn is_formula(e: &Elem<'_>, text: &str) -> bool {
+    FORMULA_TEXTS.contains(&e.local()) && !e.inner(text).contains('<')
 }
 
 /// Elements that mean nothing without children.
@@ -127,6 +127,17 @@ impl Edits {
         out.push_str(&text[at..]);
         out
     }
+}
+
+/// `#REF!$A$1:$B$2` as `#REF!`.
+fn bare_errors(formula: &str) -> String {
+    let mut parts = formula.split("#REF!");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        out.push_str("#REF!");
+        out.push_str(part.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || matches!(c, '$' | ':')));
+    }
+    out
 }
 
 /// Position of each element's parent in `elems`.
@@ -231,9 +242,19 @@ impl Rewriter<'_> {
                     tag = xml::set_attr(&tag, name, &moved);
                 }
             }
-            if FORMULA_TEXTS.contains(&local) {
+            if is_formula(e, text) {
                 if let Some(moved) = self.escaped_formula(e.inner(text)) {
+                    // In the extensions of 2010, Excel does not open a file with `#REF!$A$1`.
+                    let moved = if e.prefix() == Some("xm") { bare_errors(&moved) } else { moved };
                     edits.push(e.open_end, e.close_start, moved);
+                }
+            }
+            // The pivot table of a chart: `[file.xlsx]Sheet!Table`.
+            if local == "name" && parents[i].is_some_and(|p| elems[p].local() == "pivotSource") {
+                let name = xml::unescape(e.inner(text));
+                let (from, to) = (name.find(']').map_or(0, |p| p + 1), name.rfind('!').unwrap_or(0));
+                if let Some(new) = name.get(from..to).and_then(|sheet| self.fates.new_name(sheet)) {
+                    edits.push(e.open_end, e.close_start, xml::escape(&format!("{}{new}{}", &name[..from], &name[to..])));
                 }
             }
             if tag != text[e.start..e.open_end] {
@@ -507,6 +528,25 @@ mod tests {
     const NO_ROW_3: Shift = Shift { axis: Axis::Row, insert: false, index: 2, count: 1 };
     const COL_B: Shift = Shift { axis: Axis::Col, insert: true, index: 1, count: 1 };
     const NO_COL_B: Shift = Shift { axis: Axis::Col, insert: false, index: 1, count: 1 };
+
+    #[test]
+    fn a_formula_inside_another_element() {
+        let moved = |log: &[Shift]| run(r#"<x14:dataValidation><x14:formula1><xm:f>H!$A$1:$A$3</xm:f></x14:formula1><xm:sqref>F2:F9</xm:sqref></x14:dataValidation>"#, log);
+        assert_eq!(moved(&[NO_ROW_3]), r#"<x14:dataValidation><x14:formula1><xm:f>H!$A$1:$A$3</xm:f></x14:formula1><xm:sqref>F2:F8</xm:sqref></x14:dataValidation>"#);
+    }
+
+    #[test]
+    fn what_named_a_sheet_that_changed() {
+        let mut fates = Fates::default();
+        fates.insert("Listas", Fate { deleted: true, ..Fate::default() });
+        fates.insert("Resumen", Fate { renamed: Some("A & B".into()), ..Fate::default() });
+        let run = |text: &str| Rewriter { own: &[], fates: &fates, tables: &[] }.xml(text).unwrap();
+        assert_eq!(run("<x14:formula1><xm:f>SUM(Listas!$A$1:$A$3)</xm:f></x14:formula1>"), "<x14:formula1><xm:f>SUM(#REF!)</xm:f></x14:formula1>");
+        assert_eq!(
+            run("<c:pivotSource><c:name>[a.xlsx]Resumen!Dinamica2</c:name><c:fmtId val=\"0\"/></c:pivotSource>"),
+            "<c:pivotSource><c:name>[a.xlsx]A &amp; B!Dinamica2</c:name><c:fmtId val=\"0\"/></c:pivotSource>"
+        );
+    }
 
     #[test]
     fn sheet_features_follow_their_cells() {

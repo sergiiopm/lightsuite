@@ -10,7 +10,7 @@ use std::sync::Arc;
 use ironcalc_base::expressions::parser::stringify::{to_excel_array_formula_string, to_excel_string};
 use ironcalc_base::expressions::parser::Node;
 use ironcalc_base::expressions::types::CellReferenceRC;
-use ironcalc_base::types::{ArrayKind, Cell, Col, Row, Worksheet};
+use ironcalc_base::types::{ArrayKind, Cell, Col, Row, Workbook, Worksheet};
 use ironcalc_base::Model;
 
 use super::display::{raw_value, RawValue};
@@ -73,10 +73,15 @@ impl WorkbookBackend {
         }
 
         let (paths, moved) = structure::apply(&mut pkg, &self.plan());
+        let mut results = HashMap::new();
         let baseline = {
             let readable = if moved { Some(patch::without_data_tables(&pkg).unwrap_or_else(|| pkg.clone()).write_stored()?) } else { None };
             let bytes = readable.as_deref().or(original.engine_bytes.as_deref()).unwrap_or(&original.bytes);
-            io::load_model(bytes, "base", original.dates_from_1904)?
+            io::load_with(bytes, "base", original.dates_from_1904, |workbook| {
+                if moved {
+                    results = file_results(workbook);
+                }
+            })?
         };
         let found = xlsx_package::scan(&pkg);
         let headers: Vec<Vec<TableHeader>> = paths.iter().map(|p| patch::table_headers(&pkg, p)).collect();
@@ -86,10 +91,11 @@ impl WorkbookBackend {
             now: self.model(),
             base: &baseline,
             dates_1904: original.dates_from_1904,
+            results,
             styles: StyleWriter::new(&styles_text, &baseline.workbook.styles),
             strings: Strings::new(&pkg, &baseline),
         };
-        let mut changes = WorkbookChanges::default();
+        let mut changes = WorkbookChanges { recalculate: moved, ..WorkbookChanges::default() };
         for (index, ws) in self.model().workbook.worksheets.iter().enumerate() {
             let Some(base) = baseline.workbook.worksheets.get(index) else {
                 return Err(EngineError::internal("El archivo guardado no tendría las mismas hojas."));
@@ -357,8 +363,43 @@ struct Diff<'a> {
     now: &'a Model<'a>,
     base: &'a Model<'a>,
     dates_1904: bool,
+    /// Results written in the file, when its formulas moved.
+    results: HashMap<(usize, i32, i32), Value>,
     styles: StyleWriter<'a>,
     strings: Strings,
+}
+
+/// The results the file has for its formulas.
+fn file_results(workbook: &Workbook) -> HashMap<(usize, i32, i32), Value> {
+    let mut out = HashMap::new();
+    for (sheet, ws) in workbook.worksheets.iter().enumerate() {
+        for (row, col, cell) in ws.sheet_data.cells().filter(|c| c.2.has_formula()) {
+            let value = match raw_value(&cell, &workbook.shared_strings) {
+                RawValue::Empty => Value::Empty,
+                RawValue::Bool(b) => Value::Bool(b),
+                RawValue::Number(n) => Value::Number(n),
+                RawValue::Text(t) => Value::Inline(t.into_owned()),
+                RawValue::Error(e) => Value::Error(e.to_string()),
+            };
+            out.insert((sheet, row, col), value);
+        }
+    }
+    out
+}
+
+/// Whether a result of the file is no longer true. The engine does not know every function
+/// and rounds the last digits in its own way, so in doubt the one of the file stays: Excel works
+/// it out when it opens.
+fn outdated(written: &Value, now: &RawValue<'_>) -> bool {
+    match (written, now) {
+        (Value::Number(a), RawValue::Number(b)) => (a - b).abs() > a.abs().max(b.abs()) * 1e-12,
+        (Value::Error(a), RawValue::Error(b)) => *a != b.to_string(),
+        (_, RawValue::Error(e)) => e.to_string() == "#REF!",
+        (Value::Inline(a), RawValue::Text(b)) => a != b,
+        (Value::Bool(a), RawValue::Bool(b)) => a != b,
+        (Value::Empty, RawValue::Empty) => false,
+        _ => true,
+    }
 }
 
 /// The formula of a cell in the engine's own notation, with the size of its block.
@@ -440,8 +481,14 @@ impl Diff<'_> {
         if let Some((old_f, old_array)) = old_formula {
             let same = text(ws, f) == text(base, old_f) || unreadable;
             // The size of the block counts only for the formulas that choose it.
-            if same && old_array.map(|a| a.1) == array.map(|a| a.1) && old_array.map(|a| a.0) == array.map(|a| a.0) {
-                return (!same_value(&value, &old)).then(|| Content::Result(self.value(&value, cell.get_style(), None)));
+            // A dynamic array of one cell is the same as no array: the engine cannot tell.
+            let block = |a: Option<((i32, i32), bool)>| a.filter(|a| *a != ((1, 1), true));
+            if same && block(old_array) == block(array) {
+                let changed = match self.results.get(&(sheet, at.0, at.1)) {
+                    Some(written) => outdated(written, &value),
+                    None => !same_value(&value, &old),
+                };
+                return changed.then(|| Content::Result(self.value(&value, cell.get_style(), None)));
             }
         }
         let place = CellReferenceRC { sheet: ws.name.clone(), row: at.0, column: at.1 };

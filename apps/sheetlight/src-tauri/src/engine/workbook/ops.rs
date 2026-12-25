@@ -166,7 +166,9 @@ impl WorkbookBackend {
         let um = &mut self.um;
         um.set_selected_sheet(sheet_index).map_err(super::ic_error)?;
         um.set_selected_cell(ic_row(range.r0), ic_col(range.c0)).map_err(super::ic_error)?;
-        um.set_selected_range(ic_row(range.r0), ic_col(range.c0), ic_row(range.r1), ic_col(range.c1))
+        // From a cell covered by a merged one, the engine goes to the corner of that one.
+        let [row, col, ..] = um.get_selected_view().range;
+        um.set_selected_range(ic_row(range.r0).min(row), ic_col(range.c0).min(col), ic_row(range.r1), ic_col(range.c1))
             .map_err(super::ic_error)
     }
 
@@ -566,11 +568,19 @@ impl WorkbookBackend {
                 }
             }
         }
+        let shift = Shift { axis, insert, index, count };
+        let repair = self.plan_repair(sheet, shift)?;
         match (axis, insert) {
             (Axis::Row, true) => self.ic(b, |um| um.insert_rows(sheet_index, at, n))?,
             (Axis::Row, false) => self.ic(b, |um| um.delete_rows(sheet_index, at, n))?,
             (Axis::Col, true) => self.ic(b, |um| um.insert_columns(sheet_index, at, n))?,
             (Axis::Col, false) => self.ic(b, |um| um.delete_columns(sheet_index, at, n))?,
+        }
+        self.repair(&repair, false)?;
+        b.repairs.push(repair);
+        self.shift_names(b, sheet, shift)?;
+        if insert {
+            self.inherit_format(b, sheet, axis, index, count)?;
         }
         self.shift_meta(sheet, axis, insert, index, count);
         self.shift_chart_refs(b, sheet, axis, insert, index, count);

@@ -520,6 +520,11 @@ impl Fates {
         })
     }
 
+    /// The name a sheet has now, when it is another one.
+    pub fn new_name(&self, name: &str) -> Option<&str> {
+        self.get(name)?.renamed.as_deref()
+    }
+
     /// Whether the text of a part can mention a sheet something happened to.
     pub fn mentioned_in(&self, text: &str) -> bool {
         self.by_name.keys().any(|name| {

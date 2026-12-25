@@ -19,7 +19,7 @@ REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 # Bookkeeping that changes on every save or that only speeds up loading.
 IGNORED_ATTRIBUTES = re.compile(r"^(\{[^}]*revision[^}]*\}.*|\{[^}]*2009/9/ac\}dyDescent|spans|aca|vm)$")
 IGNORED_PARTS = ("xl/calcChain.xml", "docProps/")
-IGNORED_ELEMENTS = {"revisionPtr", "calcPr", "fileVersion", "dimension"}
+IGNORED_ELEMENTS = {"absPath", "revisionPtr", "calcPr", "fileVersion", "dimension"}
 
 
 def local(tag) -> str:
@@ -137,7 +137,7 @@ class Book:
                     self.view[f"names/{scope}{item.get('name')}"] = f"{item.text} {rest or ''}".strip()
             elif name == "sheets":
                 self.view["workbook/sheets"] = "\n".join(f"{s.get('name')} {s.get('state', 'visible')}" for s in child)
-            elif text := self.lines(child, rels):
+            elif (text := self.lines(child, rels)) and name != "AlternateContent":  # the folder it was saved in
                 self.view[f"workbook/{name}"] = self.view.get(f"workbook/{name}", "") + text
         for sheet in root.find(f"{MAIN}sheets"):
             kind, part, _ = rels[sheet.get(f"{REL}id")]

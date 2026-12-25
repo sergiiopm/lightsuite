@@ -1,0 +1,274 @@
+"""The same edit made by Sheetlight and by Excel.
+
+Excel edits the original and saves it: that is the *expected* file. Sheetlight edits the
+original, Excel opens the result (it must not need a repair) and saves it again: that is the
+*obtained* one. Both were written by Excel, so whatever is different between them comes from
+Sheetlight.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+import pywintypes
+
+from . import engine
+from .corpus import FORMATS, path_of
+from .excelapp import WORK_DIR, Excel
+from .package import Book, compare, split_ref
+from .recipes import RECIPES
+
+EXPECTED = WORK_DIR / "expected"
+SAVED = WORK_DIR / "saved"
+OBTAINED = WORK_DIR / "obtained"
+
+Edit = tuple  # (steps for Sheetlight, function for Excel)
+
+
+def first_number(path: Path) -> tuple[str, str] | None:
+    """The first cell of the first worksheet with a number typed in."""
+    book = Book(path)
+    sheet = book.view["workbook/sheets"].splitlines()[0].rsplit(" ", 1)[0]
+    cells = []
+    for key, value in book.view.items():
+        match = re.fullmatch(re.escape(sheet) + r"/([A-Z]+\d+) value", key)
+        if match and value.startswith("n:") and f"{sheet}/{match[1]} formula" not in book.view:
+            cells.append(match[1])
+    return (sheet, min(cells, key=split_ref)) if cells else None
+
+
+def zero(ref: str) -> tuple[int, int]:
+    row, column = split_ref(ref)
+    return row - 1, column - 1
+
+
+def edit_cell(name: str) -> Edit | None:
+    found = first_number(path_of(name))
+    if not found:
+        return None
+    sheet, ref = found
+    row, col = zero(ref)
+
+    def excel(app, wb):
+        wb.Worksheets(1).Range(ref).Value2 = 77.5
+
+    return [[{"type": "setCells", "sheet": "#0", "cells": [{"row": row, "col": col, "input": "77.5"}]}]], excel
+
+
+def edit_format(name: str) -> Edit | None:
+    found = first_number(path_of(name))
+    if not found:
+        return None
+    row, col = zero(found[1])
+    area = {"r0": row, "c0": col, "r1": row, "c1": col}
+
+    def excel(app, wb):
+        cell = wb.Worksheets(1).Range(found[1])
+        cell.Font.Bold = True
+        cell.Interior.Color = 0x00FFFF
+        cell.NumberFormat = "0.000"
+
+    patch = {"bold": True, "fill": "#ffff00", "numFmt": "0.000"}
+    return [[{"type": "setStyle", "sheet": "#0", "ranges": [area], "patch": patch}]], excel
+
+
+def structure(kind: str, index: int, count: int):
+    def edit(name: str) -> Edit:
+        def excel(app, wb):
+            ws = wb.Worksheets(1)
+            block = ws.Rows(f"{index + 1}:{index + count}") if kind.endswith("Rows") else ws.Range(ws.Columns(index + 1), ws.Columns(index + count))
+            block.Insert() if kind.startswith("insert") else block.Delete()
+
+        return [[{"type": kind, "sheet": "#0", "index": index, "count": count}]], excel
+
+    return edit
+
+
+def edit_rename(name: str) -> Edit:
+    def excel(app, wb):
+        wb.Worksheets(1).Name = "Nombre nuevo"
+
+    return [[{"type": "renameSheet", "sheet": "#0", "name": "Nombre nuevo"}]], excel
+
+
+def edit_duplicate(name: str) -> Edit:
+    def excel(app, wb):
+        wb.Worksheets(1).Copy(None, wb.Worksheets(1))
+
+    return [[{"type": "duplicateSheet", "sheet": "#0"}]], excel
+
+
+def edit_delete_sheet(name: str) -> Edit | None:
+    if Book(path_of(name)).view["workbook/sheets"].count("\n") == 0:
+        return None
+
+    def excel(app, wb):
+        wb.Worksheets(1).Delete()
+
+    return [[{"type": "deleteSheet", "sheet": "#0"}]], excel
+
+
+def edit_move_sheet(name: str) -> Edit | None:
+    book = Book(path_of(name)).view["workbook/sheets"]
+    if book.count("\n") == 0 or name == "19-sheets":  # its chart sheet has no place in Sheetlight
+        return None
+
+    def excel(app, wb):
+        wb.Worksheets(1).Move(None, wb.Worksheets(wb.Worksheets.Count))
+
+    return [[{"type": "moveSheet", "sheet": "#0", "index": 99}]], excel
+
+
+# Sheet position, range with headers, and column to sort by.
+SORTS = {"26-report": None}
+
+
+def edit_sort(name: str) -> Edit | None:
+    target = SORTS.get(name)
+    if not target:
+        return None
+    sheet, ref, column = target
+    (r0, c0), (r1, c1) = (zero(part) for part in ref.split(":"))
+
+    def excel(app, wb):
+        area = wb.Worksheets(sheet + 1).Range(ref)
+        area.Sort(Key1=area.Columns(column + 1), Order1=2, Header=1)
+
+    keys = [{"col": c0 + column, "descending": True}]
+    return [[{"type": "sort", "sheet": f"#{sheet}", "range": {"r0": r0, "c0": c0, "r1": r1, "c1": c1}, "keys": keys, "hasHeader": True}]], excel
+
+
+EDITS = {
+    "cell": edit_cell,
+    "format": edit_format,
+    "insert-rows": structure("insertRows", 2, 2),
+    "delete-row": structure("deleteRows", 2, 1),
+    "insert-col": structure("insertCols", 1, 1),
+    "delete-col": structure("deleteCols", 1, 1),
+    "sort": edit_sort,
+    "rename": edit_rename,
+    "duplicate": edit_duplicate,
+    "delete-sheet": edit_delete_sheet,
+    "move-sheet": edit_move_sheet,
+}
+
+
+def repair_logs() -> set[str]:
+    return {p.name for p in Path(tempfile.gettempdir()).glob("error*.xml")}
+
+
+def resave(excel: Excel, source: Path, target: Path, change=None) -> str | None:
+    """Opens, changes and saves a file with Excel. Returns what went wrong."""
+    logs = repair_logs()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.unlink(missing_ok=True)
+    try:
+        with excel.limit(60):
+            try:
+                book = excel.open(source, read_only=False)
+            except pywintypes.com_error as error:
+                return f"does not open: {(error.excepinfo or ['', '', error.strerror])[2]}"
+            caption = str(book.Windows(1).Caption)
+            if re.search(r"\[(repaired|reparado)\]", caption, re.I) or repair_logs() - logs:
+                return "Excel repaired it"
+            if change:
+                try:
+                    change(excel.app, book)
+                except pywintypes.com_error as error:
+                    return f"refused: {(error.excepinfo or ['', '', error.strerror])[2]}"
+            book.SaveAs(str(target), FORMATS[source.suffix[1:]], AddToMru=False)
+            return None
+    except pywintypes.com_error as error:
+        return f"Excel failed: {error}"
+    finally:
+        if excel.alive:
+            excel.close_all()
+
+
+# What Excel writes in its own way every time: sizes in points that repeat the anchor, the heights
+# it measures again and the macros, which it compiles.
+OWN_WAY = re.compile(r"^\s*(off|ext) (x|cx)=|^\s*extLst$|^\s*graphicFrameLocks$")
+# Numbers it gives again to pivot caches and to the hidden names of the newer charts.
+NUMBERS = re.compile(r"\bcacheId=\d+|_xlchart\.v\d\.\d+")
+
+
+def differences(expected: Path, obtained: Path) -> list[tuple[str, str, str]]:
+    out = []
+    for key, a, b in compare(Book(expected), Book(obtained)):
+        if "/vbaProject" in key or "_xlchart" in key:
+            continue
+        a, b = ("\n".join(NUMBERS.sub("#", line) for line in text.splitlines() if not OWN_WAY.match(line)) for text in (a, b))
+        if a != b:
+            out.append((key, a, b))
+    return out
+
+
+def group(key: str) -> str:
+    """The kind of a difference, without the place."""
+    where = key.split("/", 1)[1]
+    return re.sub(r"\d+", "", re.sub(r"^[A-Z]+\d+ ", "cell ", where))
+
+
+def run(names: list[str], edits: list[str], verbose: bool, program: Path | None = None) -> int:
+    plans, jobs = [], []
+    for edit in edits:
+        for name in names:
+            made = EDITS[edit](name)
+            if made:
+                file = path_of(name)
+                out = SAVED / edit / file.name
+                out.parent.mkdir(parents=True, exist_ok=True)
+                plans.append((edit, name, file, out, made[1]))
+                jobs.append({"in": str(file), "out": str(out), "steps": made[0]})
+    results = engine.run(jobs, program)
+    failed, totals, started = 0, Counter(), time.time()
+    excel = Excel()
+    try:
+        for (edit, name, file, out, change), result in zip(plans, results):
+            if not excel.alive:
+                excel = Excel()
+            expected, refusal = EXPECTED / edit / file.name, EXPECTED / edit / f"{file.name}.txt"
+            if not refusal.exists() and (not expected.exists() or expected.stat().st_mtime < file.stat().st_mtime):
+                problem = resave(excel, file, expected, change)
+                if problem:
+                    refusal.write_text(problem, encoding="utf-8")
+            why = refusal.read_text(encoding="utf-8") if refusal.exists() else None
+            head = f"{edit:13}{name:24}"
+            if "error" in result:
+                totals["ok" if why else "failed"] += 1
+                failed += not why
+                print(f"{'ok   ' if why else 'FAIL '} {head} Sheetlight: {result['error']}" + (f" | Excel: {why}" if why else ""), flush=True)
+                continue
+            obtained = OBTAINED / edit / file.name
+            if problem := resave(excel, out, obtained):
+                failed += 1
+                print(f"FAIL  {head} {problem}", flush=True)
+                continue
+            if why:
+                totals["opens, Excel refused the edit"] += 1
+                print(f"ok    {head} opens; in Excel, {why}", flush=True)
+                continue
+            different = differences(expected, obtained)
+            totals["same" if not different else "different"] += 1
+            kinds = Counter(group(key) for key, _, _ in different)
+            print(f"{'ok   ' if not different else 'DIFF '} {head} {dict(kinds.most_common(8)) or ''}" + (f" lost {result['lost']}" if result.get("lost") else ""), flush=True)
+            for key, a, b in different[: 400 if verbose else 0]:
+                print(f"        {key}\n          Excel      {a[:300]!r}\n          Sheetlight {b[:300]!r}")
+    finally:
+        excel.quit()
+    print(f"{dict(totals)}, {failed} failed, {time.time() - started:.0f} s")
+    return failed
+
+
+def clear_cache() -> None:
+    for folder in (EXPECTED, SAVED, OBTAINED):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+ALL = sorted(n for n, i in RECIPES.items() if not i["generated"])

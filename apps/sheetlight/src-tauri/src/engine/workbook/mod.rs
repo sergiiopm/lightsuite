@@ -19,6 +19,7 @@ mod paste;
 mod queries;
 mod save;
 mod sheets;
+mod shift;
 mod sort;
 mod styles;
 mod units;
@@ -45,6 +46,7 @@ pub use functions::FUNCTION_NAMES;
 pub(crate) use styles::style_at;
 
 use history::History;
+use ops::plain_number;
 use styles::StyleTable;
 
 /// Autofilter modeled by Sheetlight (IronCalc drops `<autoFilter>`): the
