@@ -149,6 +149,36 @@ fn several_pictures_share_the_half() {
     assert!(reopened(&s).everything().unwrap().slides[1].auto);
 }
 
+/// The frames of the pictures of a slide, in pixels.
+fn frames(s: &Session) -> Vec<[i64; 4]> {
+    let bytes = s.bytes().unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("ppt/slides/slide2.xml").unwrap(), &mut xml).unwrap();
+    let value = |part: &str, name: &str| part.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse::<i64>().unwrap() / 9525;
+    xml.split("<p:pic>").skip(1).filter(|p| p.contains("<a:off")).map(|p| p.split("<a:off").nth(1).unwrap()).map(|p| [value(p, "x"), value(p, "y"), value(p, "cx"), value(p, "cy")]).collect()
+}
+#[test]
+fn pictures_without_a_place_do_not_cover_each_other() {
+    let mut s = deck();
+    s.apply(Edit::Compose { slide: 300, composition: Some(Composition::Text) }, false, None, None).unwrap();
+    for (i, (w, h)) in [(800, 600), (300, 900), (1200, 500), (640, 640)].into_iter().enumerate() {
+        insert(&mut s, 300, 900 + i as u32, None, png(w, h, i as u8), "x");
+        let all = frames(&s);
+        assert_eq!(all.len(), i + 1);
+        for (n, a) in all.iter().enumerate() {
+            for b in &all[n + 1..] {
+                assert!(a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1], "{a:?} {b:?}");
+            }
+        }
+    }
+    // The ones that stay grow again.
+    let small = frames(&s)[0];
+    let c = write(&mut s, &[256, 300, 301], vec![slide(300, "La plaza", vec![line(1, "Al sol"), shown(900, 900)])]);
+    assert_eq!(c.slides[0].reading.composition, Some(Composition::Text));
+    assert!(frames(&s)[0][2] > small[2]);
+}
+
 #[test]
 fn a_picture_is_replaced_cut_and_described() {
     let mut s = deck();

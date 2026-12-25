@@ -242,6 +242,15 @@ impl Pic {
     }
 
     /// Gives it a place, with the cut that the place asks for.
+    /// Where it is when it is shown as it is, inside of a place.
+    pub fn inside(&self, [x, y, w, h]: [i64; 4]) -> Option<[i64; 4]> {
+        let size = self.size?;
+        let [l, t, r, b] = self.crop().map(|c| c.max(0.0));
+        let (sw, sh) = (f64::from(size.0) * (1.0 - l - r), f64::from(size.1) * (1.0 - t - b));
+        let k = (w as f64 / sw).min(h as f64 / sh);
+        let (nw, nh) = ((sw * k).round() as i64, (sh * k).round() as i64);
+        Some([x + (w - nw) / 2, y + (h - nh) / 2, nw.max(1), nh.max(1)])
+    }
     pub fn arrange(&mut self, spot: Spot) {
         let fresh = std::mem::take(&mut self.fresh);
         let (whole, [l, t, r, b]) = (self.whole(fresh), self.crop());
@@ -249,11 +258,8 @@ impl Pic {
         let mut place = spot.rect();
         let crop = match (self.size, spot) {
             // Alone it is as it is, inside its place.
-            (Some(size), Spot::Free([x, y, w, h])) => {
-                let (sw, sh) = (f64::from(size.0) * (1.0 - l.max(0.0) - r.max(0.0)), f64::from(size.1) * (1.0 - t.max(0.0) - b.max(0.0)));
-                let k = (w as f64 / sw).min(h as f64 / sh);
-                let (nw, nh) = ((sw * k).round() as i64, (sh * k).round() as i64);
-                place = [x + (w - nw) / 2, y + (h - nh) / 2, nw.max(1), nh.max(1)];
+            (Some(_), Spot::Free(room)) => {
+                place = self.inside(room).unwrap_or(place);
                 [l.max(0.0), t.max(0.0), r.max(0.0), b.max(0.0)]
             }
             (Some(size), Spot::Hole(..)) => crop_for(size, place, whole, center),
@@ -594,6 +600,10 @@ impl Deck {
             set_crop(doc, patch, node, crop);
             if let Some(nv) = path(doc, node, &["nvPicPr", "cNvPr"]) {
                 patch.set_attr(nv, "descr", alt);
+                // A name with two marks pairs shapes between slides in PowerPoint's Morph.
+                if !doc.plain(nv, "name").is_some_and(|old| old.starts_with("!!")) {
+                    patch.set_attr(nv, "name", name);
+                }
             }
             Ok(())
         })?;

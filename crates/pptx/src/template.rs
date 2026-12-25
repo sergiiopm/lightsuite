@@ -211,16 +211,20 @@ pub fn holes(composition: Composition, boxes: usize, kind: &str) -> Vec<(u32, [i
     l.holes.iter().filter(|h| h.kind == kind).filter_map(|h| Some((h.idx?, h.at))).collect()
 }
 
-/// Where a picture goes in a composition without a place for it: on what is left free, `nth` after the ones before.
-pub fn spare_place(composition: Option<Composition>, nth: usize) -> [i64; 4] {
-    let by = 24 * nth as i64;
+/// Where a picture goes in a composition without a place for it: on what is left free, shared with the others.
+pub fn spare_place(composition: Option<Composition>, nth: usize, of: usize) -> [i64; 4] {
+    const GAP: i64 = 8;
     let [x, y, w, h] = match composition {
         Some(Composition::Text) => [64, 330, 500, 326],
         Some(Composition::Cover | Composition::Quote) => [848, 56, 368, 240],
         Some(_) => [896, 40, 320, 180],
         None => [320, 160, 640, 400],
     };
-    [x - by, y + by, w, h]
+    let of = of.max(nth + 1);
+    let cols = (1..=of).find(|c| c * c >= of).unwrap_or(1);
+    let rows = of.div_ceil(cols);
+    let (cw, ch) = ((w + GAP) / cols as i64 - GAP, (h + GAP) / rows as i64 - GAP);
+    [x + (nth % cols) as i64 * (cw + GAP), y + (nth / cols) as i64 * (ch + GAP), cw, ch]
 }
 
 /// Which composition the placeholders of a layout make, and how many boxes for lines.

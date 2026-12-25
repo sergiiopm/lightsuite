@@ -548,7 +548,8 @@ impl Session {
         let ids = self.state.lines.get(&slide).cloned().unwrap_or_default();
         let read = self.deck.reading(&part, &ids, &mut self.next_line)?;
         let mut lines = read.lines;
-        let at = after.and_then(|a| lines.iter().position(|l| l.id == a)).map_or(lines.len(), |i| i + 1);
+        // Zero is before all of them.
+        let at = if after == Some(0) { 0 } else { after.and_then(|a| lines.iter().position(|l| l.id == a)).map_or(lines.len(), |i| i + 1) };
         if ids.contains(&line) {
             return Err(Error::Invalid("that line is there already".into()));
         }

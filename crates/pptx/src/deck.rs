@@ -38,6 +38,8 @@ pub struct Deck {
     /// New or changed parts. `None` is a removed part.
     edits: BTreeMap<String, Option<Arc<[u8]>>>,
     pub(crate) main: String,
+    /// Names given to pictures. An undone one is not used again, because the page may still have the old picture.
+    pictures: BTreeSet<String>,
 }
 
 impl Deck {
@@ -49,7 +51,7 @@ impl Deck {
             .find(|r| rel_kind(&r.rel_type) == "officeDocument" && !r.external)
             .map(|r| resolve_target("", &r.target))
             .ok_or_else(|| Error::MissingPart("presentation".into()))?;
-        let deck = Deck { package, edits: BTreeMap::new(), main };
+        let deck = Deck { package, edits: BTreeMap::new(), main, pictures: BTreeSet::new() };
         let text = deck.text(&deck.main)?;
         if parse(&deck.main, &text)?.root().is_none_or(|r| doc_local(&text, r) != "presentation") {
             return Err(Error::Invalid("not a presentation".into()));
@@ -124,9 +126,14 @@ impl Deck {
     }
 
     /// A free name for a picture, with the extension of `like`.
-    pub(crate) fn free_media(&self, like: &str) -> String {
+    pub(crate) fn free_media(&mut self, like: &str) -> String {
         let ext = like.rsplit_once('.').map_or("png", |(_, e)| e);
-        self.free_name(&format!("ppt/media/image1.{ext}"))
+        let name = (1..)
+            .map(|i| format!("ppt/media/image{i}.{ext}"))
+            .find(|n| !self.pictures.contains(n) && !self.edits.contains_key(n) && !self.package.contains(n))
+            .unwrap_or_default();
+        self.pictures.insert(name.clone());
+        name
     }
 
     /// Takes a part out of the package, with its relations and its type.

@@ -11,6 +11,10 @@ const HEAD: f64 = 0.75;
 /// Pixels of a row with plenty of room.
 const TALL: i64 = 76;
 const GAP: i64 = 28;
+/// Pixels above and below the text of a cell. Many rows take them from the air and not from the letters.
+fn air(tall: i64) -> i64 {
+    ((tall - 24) / 4).clamp(1, 6)
+}
 
 #[derive(Debug, Clone)]
 pub struct Cell {
@@ -50,7 +54,7 @@ const STRONG: u32 = 38_100;
 const SOFT: u32 = 19_050;
 
 /// `tcPr` of a cell: rules above and below, and no boxes.
-fn cell(i: usize, rows: usize, total: bool, c: usize, cols: usize, a: &str) -> String {
+fn cell(i: usize, rows: usize, total: bool, c: usize, cols: usize, air: i64, a: &str) -> String {
     let rule = |side: &str, strong: bool| {
         let (w, soft) = if strong { (STRONG, String::new()) } else { (SOFT, format!("<{a}alpha val=\"30000\"/>")) };
         format!("<{a}ln{side} w=\"{w}\" cap=\"flat\" cmpd=\"sng\" algn=\"ctr\"><{a}solidFill><{a}schemeClr val=\"{COLOR}\">{soft}</{a}schemeClr></{a}solidFill><{a}prstDash val=\"solid\"/></{a}ln{side}>")
@@ -58,7 +62,7 @@ fn cell(i: usize, rows: usize, total: bool, c: usize, cols: usize, a: &str) -> S
     let strong = |below: usize| below == 1 || total && below + 1 == rows;
     let (l, r) = (if c == 0 { 0 } else { GAP / 2 }, if c + 1 == cols { 0 } else { GAP / 2 });
     let top = if i == 0 { String::new() } else { rule("T", strong(i)) };
-    format!("<{a}tcPr marL=\"{}\" marR=\"{}\" marT=\"57150\" marB=\"57150\" anchor=\"ctr\">{top}{}</{a}tcPr>", l * 9525, r * 9525, rule("B", strong(i + 1)))
+    format!("<{a}tcPr marL=\"{}\" marR=\"{}\" marT=\"{2}\" marB=\"{2}\" anchor=\"ctr\">{top}{3}</{a}tcPr>", l * 9525, r * 9525, air * 9525, rule("B", strong(i + 1)))
 }
 
 /// Whether nobody gave the cell a look of its own, also after PowerPoint wrote it again.
@@ -217,7 +221,7 @@ pub fn write(lines: &[(&Para, Option<&Row>)], old: Option<(&Doc, Id)>, wide: i64
                 para.dress((role == Role::Head).then_some(COLOR));
             }
             para.set_size(Some(size * 100));
-            let tcpr = kept.map(|k| k.props.clone()).filter(|p| !is_ours(p)).unwrap_or_else(|| cell(i, lines.len(), total, c, cols, a));
+            let tcpr = kept.map(|k| k.props.clone()).filter(|p| !is_ours(p)).unwrap_or_else(|| cell(i, lines.len(), total, c, cols, air(tall), a));
             out.push_str(&format!("<{a}tc><{a}txBody><{a}bodyPr/><{a}lstStyle/>{}</{a}txBody>{tcpr}</{a}tc>", para.write()));
         }
         out.push_str(&format!("</{a}tr>"));
@@ -249,8 +253,8 @@ mod tests {
 
     #[test]
     fn a_look_given_by_hand_is_told_from_ours() {
-        let ours = cell(1, 4, true, 0, 2, "a:");
-        assert!(is_ours(&ours) && is_ours(&cell(0, 1, false, 1, 2, "a:")));
+        let ours = cell(1, 4, true, 0, 2, 6, "a:");
+        assert!(is_ours(&ours) && is_ours(&cell(0, 1, false, 1, 2, 6, "a:")));
         assert!(!is_ours(&ours.replace("</a:tcPr>", "<a:solidFill><a:srgbClr val=\"FFFF00\"/></a:solidFill></a:tcPr>")));
         assert!(!is_ours("<a:tcPr anchor=\"b\"/>"));
     }

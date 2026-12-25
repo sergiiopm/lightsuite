@@ -685,7 +685,8 @@ impl Deck {
         let rect = |(idx, at): &(u32, [i64; 4])| (*idx, holes.get(idx).copied().unwrap_or(*at));
         let there = pics(&doc, tree);
         let mut kept: Vec<Id> = Vec::new();
-        let mut spare = 0;
+        let composition = target.as_ref().map(|t| t.0);
+        let spares = pictures.len().saturating_sub(places.len());
         let mut gone = false;
         for (i, (line, above)) in pictures.iter().enumerate() {
             let Some(o) = old.get(&line.id) else { continue };
@@ -695,15 +696,22 @@ impl Deck {
             let number = node.and_then(|n| placeholder(&doc, n)).map(|p| p.1);
             let orphan = node.is_some() && target.is_some() && number.is_some() && hole.is_none();
             let another = hole.is_some() && number != hole.map(|h| h.0);
-            let must = node.is_none() || matches!(arrange, Arrange::As(_)) || (target.is_some() && moves && (hole.is_some() || number.is_some())) || orphan || another;
+            // One left where these go makes room for the others. One moved by hand stays.
+            let spare = i.saturating_sub(places.len());
+            let spot = template::spare_place(composition, spare, spares);
+            let at = node.filter(|_| target.is_some() && hole.is_none()).and_then(|n| shapes::xfrm(&doc, n)).and_then(|x| shapes::read_place(&doc, x, shapes::Space::SLIDE));
+            let at = at.map(|r| [r.x, r.y, r.w, r.h].map(|v| (v / 9525.0).round() as i64));
+            if at.is_some() {
+                pic.size = pic.size.or_else(|| self.measure(&pic));
+            }
+            let fills = |room: [i64; 4]| at.zip(pic.inside(room)).is_some_and(|(r, to)| r.iter().zip(to).all(|(a, b)| (a - b).abs() <= 1));
+            let crowds = !fills(spot) && (1..=9).any(|of| (0..of).any(|n| fills(template::spare_place(composition, n, of))));
+            let must = node.is_none() || crowds || matches!(arrange, Arrange::As(_)) || (target.is_some() && moves && (hole.is_some() || number.is_some())) || orphan || another;
             if must {
                 pic.size = pic.size.or_else(|| self.measure(&pic));
                 let spot = match hole {
                     Some((idx, r)) => Spot::Hole(idx, r),
-                    None => {
-                        spare += 1;
-                        Spot::Free(template::spare_place(target.as_ref().map(|t| t.0), spare - 1))
-                    }
+                    None => Spot::Free(spot),
                 };
                 pic.arrange(spot);
             }

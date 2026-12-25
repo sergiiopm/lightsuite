@@ -96,6 +96,8 @@ struct Ctx<'a> {
     base: Option<&'a str>,
     /// Drawing the slide itself, and not what it takes from its layout and master.
     own: Cell<bool>,
+    /// The text being drawn is an empty place, which is there to be written in.
+    waits: Cell<bool>,
     out: RefCell<Out>,
 }
 
@@ -152,6 +154,7 @@ impl Deck {
             number: index + 1,
             base,
             own: Cell::new(false),
+            waits: Cell::new(false),
             out: RefCell::default(),
         };
         let (w, h) = self.size()?;
@@ -521,7 +524,9 @@ impl<'a> Ctx<'a> {
         }
         out.push_str(&self.draw(&outline, &fill, &stroke, p.w, p.h, &shadow.unwrap_or_default(), flip));
         if self.own.get() && d.local(n) == "sp" {
-            out.push_str(&self.hint(line));
+            let hint = self.hint(line);
+            self.waits.set(!hint.is_empty());
+            out.push_str(&hint);
         }
         if let Some(body) = child(d, n, "txBody") {
             // SmartArt drawings say where the text goes.
@@ -534,6 +539,7 @@ impl<'a> Ctx<'a> {
             let base = self.palette.style_color(d, style, "fontRef");
             out.push_str(&self.text_box(s, line, body, rect, p, base));
         }
+        self.waits.set(false);
         out
     }
 
@@ -935,7 +941,7 @@ impl<'a> Ctx<'a> {
                 para.line.abs(), if ratio == 1.0 { String::new() } else { format!("--f:{ratio:.4};") }, gap(para.after), px(para.left), px(para.indent), run_css(&own), if empty { "\u{200b}" } else { "" }
             ));
         }
-        if any {
+        if any || self.waits.get() {
             out
         } else {
             String::new()
