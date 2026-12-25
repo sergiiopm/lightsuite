@@ -71,7 +71,7 @@ export const failed = await run("write", {
     await t.press("Control+s");
     await t.answer(file);
     await t.clean();
-    assert.equal(await t.tabs(), "*mercado");
+    await t.tabsAre("*mercado");
     assert.equal(readDeck(file), `${DECK}\n257 Some(Columns) auto Qué cambia\n  None 0 31 grados a las tres\n  None 0 9 puestos abren\n258 Some(Text) auto Horario\n  Bullet 0 Mañana\n  Bullet 1 De ocho a dos\n  Bullet 0 Tarde *nueva*\n  > Contad lo de la señora / que comía de pie`);
   },
   async "saves at once what was typed a moment before"(t) {
@@ -86,7 +86,7 @@ export const failed = await run("write", {
     await t.stop();
     const next = await start([file]);
     await next.scriptIs(`*${before}`);
-    assert.equal(await next.tabs(), "*mercado");
+    await next.tabsAre("*mercado");
     await next.slideIs("El mercado abre por la tarde|Propuesta de reforma");
     return next;
   },

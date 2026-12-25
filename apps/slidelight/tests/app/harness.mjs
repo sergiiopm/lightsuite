@@ -34,6 +34,8 @@ export async function place(exe = app) {
   const folder = await mkdtemp(path.join(tmpdir(), "slidelight-app-"));
   const data = path.join(folder, "data");
   await mkdir(data);
+  // A test that fails may leave a window that nobody else knows.
+  const hosts = new Set();
 
   async function start(files = [], { lang = "es-ES", ...more } = {}, program = exe) {
     // WebView2 picks the port and writes it in its own folder, so tests side by side never share a window.
@@ -42,6 +44,8 @@ export async function place(exe = app) {
     const env = { ...process.env, SLIDELIGHT_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=0 --lang=${lang}`, ...more };
     const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [program, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
     const exited = once(host, "exit");
+    hosts.add(host);
+    void exited.then(() => hosts.delete(host));
     const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
     const pid = Number((await lines.next()).value.split(" ")[1]);
     const launched = Date.now();
@@ -79,7 +83,12 @@ export async function place(exe = app) {
     return { pid, launched, ask, page, connect, stop };
   }
 
-  const clean = () => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
+  const clean = async () => {
+    await Promise.all([...hosts].map((host) => { host.stdin.end(); return once(host, "exit"); }));
+    // Deleting a folder in use tries again for every file in it. What stays is only a temporary folder.
+    const free = () => rm(path.join(data, "EBWebView/lockfile"), { force: true }).then(() => true, () => false);
+    if (await until(free, "").then(() => true, () => false)) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+  };
   return { data, file: (name) => path.join(folder, name), start, clean };
 }
 

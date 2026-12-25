@@ -29,7 +29,7 @@ const enterText = async (t, words) => {
 
 export const failed = await run("files", {
   async "a deck of others opens without a script"(t) {
-    assert.equal(await t.tabs(), "*01-text");
+    await t.tabsAre("*01-text");
     assert.equal(await t.page.locator(".script").count(), 0);
     await t.slideIs("Quarterly review|Prepared for the board");
     assert.match(await t.status(), /^Diapositiva 1 de \d+$/);
@@ -94,13 +94,13 @@ export const failed = await run("files", {
     await t.press("Control+n");
     await t.type("Nueva");
     await t.scriptIs("*Nueva");
-    assert.equal(await t.tabs(), "copy + | *Presentación 1 +");
+    await t.tabsAre("copy + | *Presentación 1 +");
   },
   async "closing asks, and cancelling changes nothing"(t) {
     await t.press("Control+w");
     await t.page.waitForSelector(".ui-dialog[open]");
     await t.press("Escape");
-    assert.equal(await t.tabs(), "copy + | *Presentación 1 +");
+    await t.tabsAre("copy + | *Presentación 1 +");
     await t.press("Control+w");
     await t.choose("No guardar");
     await t.tabsAre("*copy +");
@@ -138,7 +138,8 @@ export const failed = await run("files", {
     assert.equal(await next.page.locator(".question-options input").count(), 2);
     await next.choose("Recuperar");
     await next.page.waitForSelector(".ui-dialog", { state: "detached" });
-    assert.match(await next.tabs(), /Presentación 1 \(recuperada\) \+/);
+    // The question goes away first, and then they open one by one.
+    await until(async () => /Presentación 1 \(recuperada\) \+/.test(await next.tabs()) && (await next.tabs()).split(" | ").length === 2, "not both recovered");
     await next.page.click('.tab:has-text("Presentación 1")');
     await next.scriptIs("*Sin guardar\na medias");
     return next;
@@ -159,7 +160,7 @@ export const failed = await run("files", {
     await t.press("Control+o");
     await t.answer(p.file("bad.pptx"));
     await t.page.waitForSelector('.notice[data-tone="error"]:has-text("bad.pptx")');
-    assert.equal(await t.tabs(), "*Presentación 1");
+    await t.tabsAre("*Presentación 1");
   },
 }, await start([text]));
 await p.clean();
