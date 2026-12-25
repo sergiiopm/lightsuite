@@ -1,0 +1,55 @@
+/**
+ * Doclight icons on a 20 px grid.
+ * `h` hairline: what is already on the page. `s` and `k` ink: what the tool does.
+ * Square corners, no round caps. Keep new icons on whole and half pixels.
+ */
+export interface IconShape { h?: string; s?: string; k?: string }
+
+export const ICONS = {
+  plus: { s: "M9 4H11V9H16V11H11V16H9V11H4V9H9Z" },
+  minus: { s: "M5 9H15V11H5Z" },
+  min: { h: "M5.5 10.5H14.5" },
+  max: { h: "M5.5 5.5H14.5V14.5H5.5Z" },
+  x: { h: "M5.5 5.5 14.5 14.5M14.5 5.5 5.5 14.5" },
+  undo: { h: "M6.5 7.5H12.5A4 4 0 0 1 12.5 15.5H7.5", s: "M2 7.5 7.5 3.5V11.5Z" },
+  redo: { h: "M13.5 7.5H7.5A4 4 0 0 0 7.5 15.5H12.5", s: "M18 7.5 12.5 3.5V11.5Z" },
+  left: { h: "M2.5 2.5V17.5", s: "M4 4H16V6H4ZM4 9H11V11H4ZM4 14H14V16H4Z" },
+  right: { h: "M17.5 2.5V17.5", s: "M4 4H16V6H4ZM9 9H16V11H9ZM6 14H16V16H6Z" },
+  center: { h: "M10.5 2V3M10.5 7V8M10.5 12V13M10.5 17V18", s: "M3 4H18V6H3ZM7 9H14V11H7ZM5 14H16V16H5Z" },
+  just: { h: "M2.5 2.5V17.5M17.5 2.5V17.5", s: "M4 4H16V6H4ZM4 9H16V11H4ZM4 14H16V16H4Z" },
+  bullets: { h: "M8.5 4.5H17.5M8.5 10.5H17.5M8.5 16.5H17.5", s: "M2 3H5V6H2ZM2 9H5V12H2ZM2 15H5V18H2Z" },
+  numbers: { h: "M8.5 5.5H17.5M8.5 14.5H17.5", s: "M3 2H5V9H3.4V4H2V3ZM2 11H6V15H3.6V16.6H6V18H2V13.7H4.4V12.4H2Z" },
+  spacing: { h: "M9.5 3.5H17.5M9.5 10.5H17.5M9.5 17.5H17.5", s: "M4.5 2 8 6.5H5.5V14.5H8L4.5 19 1 14.5H3.5V6.5H1Z" },
+  mark: { h: "M2.5 17.5H17.5", s: "M12 2 17 7 10 14H5V9ZM3 14H5V16H3Z" },
+  image: { h: "M2.5 3.5H17.5V16.5H2.5Z", s: "M4 15 8.5 8 11.5 12 13 10 16 15ZM12 5.5H15V8.5H12Z" },
+  table: { h: "M2.5 7.5V16.5H17.5V7.5M2.5 12.5H17.5M7.5 7.5V16.5M12.5 7.5V16.5", s: "M2 3H18V7H2Z" },
+  shape: { h: "M2.5 2.5H12.5V12.5H2.5Z", s: "M13 8A5 5 0 1 1 13 18 5 5 0 0 1 13 8Z" },
+  eq: { h: "M8.5 4.5H17.5", k: "M2 11H4L6 16 8.5 4.5", s: "M10 8H12L13.5 10.5 15 8H17L14.5 12 17 16H15L13.5 13.5 12 16H10L12.5 12Z" },
+  link: { h: "M7.5 5.5H2.5V14.5H7.5M12.5 5.5H17.5V14.5H12.5", s: "M6 9H14V11H6Z" },
+  foot: { h: "M2.5 3.5H12.5M2.5 7.5H10.5M2.5 13.5H7.5", s: "M15 2H17V8H15.4V4H14V3ZM2 16H18V18H2Z" },
+  toc: { h: "M6.5 8.5H17.5M10.5 12.5H17.5M6.5 16.5H17.5", s: "M2 3H14V5H2ZM3 8H5V10H3ZM7 12H9V14H7ZM3 16H5V18H3Z" },
+  break: { h: "M4.5 6.5V2.5H15.5V6.5M4.5 13.5V17.5H15.5V13.5", s: "M1 9H5V11H1ZM8 9H12V11H8ZM15 9H19V11H15Z" },
+  hf: { h: "M3.5 1.5H16.5V18.5H3.5Z", s: "M5 3H15V6H5ZM5 15H15V17H5Z" },
+  suggest: { h: "M2.5 6.5H11.5M2.5 12.5H7.5", s: "M2 5.5H9V7.5H2ZM13 7 17 13H14V18H12V13H9Z" },
+  comment: { h: "M2.5 3.5H17.5V13.5H9.5L5.5 17.5V13.5H2.5Z", s: "M5 6H15V8H5ZM5 10H11V11.5H5Z" },
+  search: { h: "M5.5 8.5A3 3 0 0 1 8.5 5.5", k: "M8.5 3A5.5 5.5 0 1 1 8.5 14 5.5 5.5 0 0 1 8.5 3Z", s: "M12.2 13.6 13.6 12.2 18.4 17 17 18.4Z" },
+  rowAbove: { h: "M2.5 9.5H17.5V17.5H2.5ZM2.5 13.5H17.5M10.5 9.5V17.5", s: "M2 2H18V7H2Z" },
+  rowBelow: { h: "M2.5 2.5H17.5V10.5H2.5ZM2.5 6.5H17.5M10.5 2.5V10.5", s: "M2 13H18V18H2Z" },
+  colLeft: { h: "M9.5 2.5H17.5V17.5H9.5ZM13.5 2.5V17.5M9.5 10.5H17.5", s: "M2 2H7V18H2Z" },
+  colRight: { h: "M2.5 2.5H10.5V17.5H2.5ZM6.5 2.5V17.5M2.5 10.5H10.5", s: "M13 2H18V18H13Z" },
+  delCells: { h: "M2.5 2.5H17.5V9M2.5 2.5V17.5H9M2.5 7.5H17.5M7.5 2.5V17.5", k: "M11 11 18 18M18 11 11 18" },
+  merge: { h: "M2.5 3.5H17.5V16.5H2.5Z", s: "M4 9H6V6.5L9.5 10 6 13.5V11H4ZM16 9H14V6.5L10.5 10 14 13.5V11H16Z" },
+  split: { h: "M2.5 3.5H17.5V16.5H2.5Z", s: "M9 3H11V17H9ZM8 7V13L4.5 10ZM12 7V13L15.5 10Z" },
+  borders: { h: "M10.5 5V16M5 10.5H16", k: "M3 3H18V18H3Z" },
+  shade: { h: "M2.5 2.5H17.5V17.5H2.5ZM10.5 2.5V17.5M2.5 10.5H17.5", s: "M11 11H17V17H11Z" },
+  header: { h: "M2.5 8.5V17.5H17.5V8.5M2.5 13.5H17.5M10.5 8.5V17.5", s: "M2 2H18V8H2Z" },
+  wInline: { h: "M2.5 4.5H17.5M12.5 12.5H17.5M2.5 16.5H17.5", s: "M2 7H10V13H2Z" },
+  wSquare: { h: "M2.5 3.5H17.5M12.5 7.5H17.5M12.5 12.5H17.5M2.5 16.5H17.5", s: "M2 6H10V14H2Z" },
+  wTop: { h: "M2.5 3.5H17.5M2.5 16.5H17.5", s: "M6 6H14V14H6Z" },
+  wBehind: { h: "M1.5 4.5H4M16 4.5H18.5M1.5 8.5H4M16 8.5H18.5M1.5 12.5H4M16 12.5H18.5M1.5 16.5H18.5", s: "M5 3H15V14H5Z" },
+  crop: { h: "M7.5 7.5H12.5V12.5H7.5Z", k: "M5 1V15H19M1 5H15V19" },
+  caption: { h: "M2.5 2.5H17.5V12.5H2.5Z", s: "M2 15H13V17H2Z" },
+  alt: { h: "M2.5 3.5H17.5V16.5H2.5Z", s: "M5 7H15V9H5ZM5 11H12V13H5Z" }
+} satisfies Record<string, IconShape>;
+
+export type IconName = keyof typeof ICONS;

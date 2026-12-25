@@ -187,6 +187,7 @@ del{color:var(--del);text-decoration-thickness:1.5px}
 .cmp div+b{margin-top:10px}
 .cmp button{display:block;width:100%;text-align:left;padding:5px 8px}
 .cmp summary{padding:2px 8px;font-weight:600;cursor:pointer}.cmp summary+b{margin-top:10px}
+.cmp[hidden]{display:none}
 .cmp:not([open]){width:auto;padding:8px}
 .cmp .mks{display:flex;gap:2px;padding-left:4px}
 .cmp .mks .mark{width:48px;height:44px;padding:0;display:grid;place-items:center}
@@ -314,7 +315,7 @@ dialog input:focus-visible{outline:none}dialog input::placeholder{color:var(--in
 <div popover class="pop" id="p-insert"><button data-i="image" data-l="Imagen…"></button><button data-i="table" data-l="Tabla"></button><button data-i="shape" data-l="Forma o cuadro de texto"></button><button data-i="eq" data-l="Ecuación"></button><hr><button data-i="link" data-l="Enlace"><kbd>Ctrl Mayús K</kbd></button><button data-i="foot" data-l="Nota al pie"></button><button data-i="toc" data-l="Índice"></button><hr><button data-i="break" data-l="Salto de página"><kbd>Ctrl Intro</kbd></button><button data-i="hf" data-l="Encabezado y pie"></button></div>
 <dialog id="pal" aria-label="Buscar acción"><input placeholder="Busca una acción o un título" role="combobox" aria-expanded="true" aria-controls="res"><div class="res" id="res" role="listbox"></div></dialog>
 
-<details class="cmp" open><summary>Comparar opciones</summary><b>Isotipo</b><div class="mks" data-k="mark"></div><b>Índice</b><div data-k="outline"><button data-v="texto">Solo texto</button><button data-v="paginas">Páginas en miniatura</button><button data-v="linea">Línea con marcador</button><button data-v="ruta">Ruta desplegable</button></div></details>
+<details class="cmp" hidden><summary>Comparar opciones</summary><b>Isotipo</b><div class="mks" data-k="mark"></div><b>Índice</b><div data-k="outline"><button data-v="texto">Solo texto</button><button data-v="paginas">Páginas en miniatura</button><button data-v="linea">Línea con marcador</button><button data-v="ruta">Ruta desplegable</button></div></details>
 <script>
 /* Lightsuite marks: paper strips, 11 wide, 2.6 apart, on a 64 grid.
    Flat color only. Overlaps are cut, never shaded. --a: main strip, --b: second strip. */
@@ -449,7 +450,7 @@ let picked=-1;function track(){const y=scr.getBoundingClientRect().top+90;let c=
 $("#outBtn").onclick=()=>{spine.hidden=!spine.hidden;$("#outBtn").setAttribute("aria-pressed",!spine.hidden);track()};
 scr.addEventListener("wheel",()=>picked=-1,{passive:true});scr.addEventListener("pointerdown",()=>picked=-1);
 scr.addEventListener("scroll",track,{passive:true});if(innerWidth<1100)$("#outBtn").click();
-pick("mark","tinta");pick("outline","texto");
+pick("mark","uno");pick("outline","linea");
 const words=()=>$("#wc").textContent=$$("#scroll .ed").map(e=>e.innerText).join(" ").trim().split(/\s+/).length+" palabras";words();document.addEventListener("input",words);
 
 let z=100;$$("[data-z]").forEach(b=>b.onclick=()=>zoom(z+ +b.dataset.z));const zoom=v=>{z=Math.max(50,Math.min(200,v));document.documentElement.style.setProperty("--z",z/100);$("#zv").textContent=z+" %"};$("#zv").onclick=()=>zoom(100);

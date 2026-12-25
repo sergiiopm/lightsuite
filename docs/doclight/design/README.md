@@ -9,6 +9,7 @@ suite marks and their colors. Edit the `.src.html` files; fonts and
 - **Interface is neutral** and set in Schibsted Grotesk (both decided). Color
   belongs only to the app mark.
 - **Text formats are letters**, set in type and localized (N K S in Spanish).
-- **The outline is under review**; the comparison box holds four designs.
+- **The outline is a thin line with a marker** on the current heading (decided).
+- **The mark is the flat ribbon in one color** (decided). See `packages/brand`.
 - **Nothing scales.** Presses darken the background; menus fade in over 120 ms
   and out over 80 ms.

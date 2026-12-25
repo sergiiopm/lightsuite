@@ -1,0 +1,35 @@
+/* Doclight design tokens. Neutral by decision: color lives in the document and the mark. */
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url("../assets/schibsted-grotesk.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: block;
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #e9eaeb; --chrome: #f7f7f8; --paper: #fff; --pop: #fff;
+  --ink: #17181a; --ink-2: #5b5e63; --ink-3: #74787e; --hair: #d9dbde;
+  --hover: #e9eaec; --press: #dfe1e4; --on: #dcdee1; --note: #e3e5e8; --sel: #cfd8e3;
+  --del: #b3261e; --ins: #0b6b4f; --ins-bg: #e2f3ec;
+  --paper-shadow: 0 0 0 1px rgb(20 22 26 / .06), 0 1px 2px rgb(20 22 26 / .05), 0 12px 32px -12px rgb(20 22 26 / .16);
+  --pop-shadow: 0 0 0 1px rgb(20 22 26 / .1), 0 2px 6px rgb(20 22 26 / .06), 0 18px 40px -12px rgb(20 22 26 / .26);
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ui: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #111214; --chrome: #1a1b1e; --paper: #1f2124; --pop: #26282c;
+  --ink: #eeeff1; --ink-2: #a7abb2; --ink-3: #8b9098; --hair: #33363b;
+  --hover: #2a2c30; --press: #34373c; --on: #3b3e44; --note: #3a3d43; --sel: #3c4a5c;
+  --del: #ff9a90; --ins: #7fd9b8; --ins-bg: #1d3a30;
+  --paper-shadow: 0 0 0 1px rgb(255 255 255 / .06), 0 12px 32px -12px rgb(0 0 0 / .6);
+  --pop-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 18px 40px -12px rgb(0 0 0 / .7);
+}
+
+.icon { width: 20px; height: 20px; display: block; flex: none; overflow: visible; }
+.icon-hair { fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: square; opacity: .62; }
+.icon-ink { fill: currentColor; }
+.icon-stroke { fill: none; stroke: currentColor; stroke-width: 2; }
+.caret { width: 7px; height: 4px; fill: currentColor; opacity: .55; flex: none; }
