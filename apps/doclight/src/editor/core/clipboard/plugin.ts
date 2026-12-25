@@ -165,6 +165,8 @@ function adoptPayload(payload: Payload, state: EditorState, options: ClipboardOp
     if (numbering && numbering.numId !== "0") attrs.numbering = { ...numbering, numId: listId(numbering.numId) };
     if ("sectionId" in attrs) attrs.sectionId = null;
     if ("change" in attrs) attrs.change = null;
+    // What is around rows and cells stays where it was copied from.
+    if ("lock" in attrs) Object.assign(attrs, { lock: null, controls: null });
     if (node.marks?.some((mark) => mark.type === "deletion")) return [];
     const marks = node.marks?.filter((mark) => !["insertion", "formatChange"].includes(mark.type) &&
       (mark.type !== "comment" || (sameDocument && parts.comments[String(mark.attrs?.id)] && !comments.has(String(mark.attrs?.id)))));

@@ -105,7 +105,7 @@ export const TableRow = Node.create({
   name: "tableRow",
   content: "tableCell+",
   ...role("tableRow", "row"),
-  addAttributes: () => nulls("height", "header", "cantSplit", "rawTrPr", "change"),
+  addAttributes: () => nulls("height", "header", "cantSplit", "rawTrPr", "change", "lock", "controls"),
   parseHTML: () => [{ tag: "tr" }],
   renderHTML: ({ node }) => {
     const { height, header, change } = node.attrs as TableRowAttrs;
@@ -144,7 +144,7 @@ export const TableCell = Node.create({
   ...role("tableCell", "cell"),
   addAttributes: () => ({
     ...attrs({ colspan: 1, rowspan: 1 }),
-    ...nulls("colwidth", "width", "borders", "shading", "margins", "vAlign", "rawTcPr"),
+    ...nulls("colwidth", "width", "borders", "shading", "margins", "vAlign", "rawTcPr", "lock", "controls"),
   }),
   parseHTML: () =>
     ["td", "th"].map((tag) => ({

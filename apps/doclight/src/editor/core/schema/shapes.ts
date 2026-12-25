@@ -1,5 +1,5 @@
 /** Attribute shapes of the document nodes. The contract file has the shared property types. */
-import type {
+import type { ControlLock,
   Border, CellMargins, ParagraphChange, ParagraphProps, RowChange, RunProps, TableBorders, TableRegion,
 } from "@/model/document";
 import type { NodeJson } from "@/model/document";
@@ -27,7 +27,19 @@ export interface TableAttrs {
   rawTblPr: string | null;
 }
 
-export interface TableRowAttrs {
+/**
+ * A content control around a row or cell, and the others next to it with the same `id`. The engine
+ * does not fill this in yet; the request is in docs/doclight/handoff/editor.md.
+ */
+export interface TableControl { id: string; xml: string }
+
+/** From the content controls around, the outermost first. */
+interface Controlled {
+  lock: ControlLock | null;
+  controls: TableControl[] | null;
+}
+
+export interface TableRowAttrs extends Controlled {
   height: { value: number; rule: "auto" | "exact" | "atLeast" } | null;
   header: boolean | null;
   cantSplit: boolean | null;
@@ -35,7 +47,7 @@ export interface TableRowAttrs {
   change: RowChange | null;
 }
 
-export interface TableCellAttrs {
+export interface TableCellAttrs extends Controlled {
   colspan: number;
   rowspan: number;
   colwidth: number[] | null;
