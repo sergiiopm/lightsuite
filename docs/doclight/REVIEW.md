@@ -65,6 +65,7 @@ It happens with every note written in the middle of a sentence. The tests insert
 **Fix:** the style of a note mark must not pass to what is typed next.
 **Answer:** fixed in 609306a. Typing after a note, comment, reference, link or equation takes the format of the text beside it. `tests/editor/browser/typing.test.ts`
 types 42 scenarios with the keyboard, one of them a whole document, and compares the structure with what Word left for the same steps.
+It still failed in the app once the note had text. Fixed in 8fb7cd2, test "writing a note does not change what is typed after its mark" in `tests/editor/fields.test.ts`.
 
 ### 5. A page break stays inside the paragraph, so a heading takes the cover with it
 Confirmed, and compared with Word. `src/editor/core/commands/editing.ts:79`.
@@ -213,6 +214,7 @@ page could read the user's files. Accept only paths that came from a dialog, a d
 
 - `src/layout/engine.ts` has 1,846 lines, three times the next file. It is the part nobody would dare to touch. Split it by phase.
 - Test suite: 595 pass, 1 skipped (`tests/layout/word.test.ts`, when the engine CLI is not built).
+  **Answer:** the slow random test of `tests/editor/track.test.ts` runs in groups since 609306a, under a second each, and covers more edits since 8fb7cd2.
 - The tests go around the shell where it fails: findings 1 to 5 live between the tested functions and the app.
   Write a proposal, a contract and a merge in the real app, and check the saved file.
   **Answer:** written in 7e8dbf1, `proposal.mjs`, `contract.mjs` and `merge.mjs` in `src-tauri/tests/app`. They use the keyboard, the mouse and the file dialogs of the hidden
