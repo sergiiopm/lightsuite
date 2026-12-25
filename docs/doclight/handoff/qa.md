@@ -5,7 +5,7 @@ Owner of `tests/docx-corpus/**` and `tools/word-qa/**`. Read
 PC with the user's own Word.
 
 ## Done
-- Corpus of 46 files made by Word, with its generator, manifest and reference.
+- Corpus of 51 files made by Word, with its generator, manifest and reference.
 - `roundtrip`, `editor`, `equations`, `layout`, `xmldiff`, `selftest`, `cleanup`,
   all through `tools/word-qa/qa.ps1`.
 - `editor` covers nine groups: basic edits, headers and notes, tables, objects,

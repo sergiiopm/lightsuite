@@ -1,11 +1,13 @@
 # Handoff: pagination layer
 
-State on 2026-12-25, fifth session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
+State on 2026-12-25, sixth session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
 How it works, API, figures and known gaps are in `apps/doclight/src/layout/README.md`.
 
 ## State
 
-156 of 156 tests pass (30 s on a busy PC). All 46 corpus documents break every page where Word does.
+All tests of the layer pass. All 51 corpus documents break every page where Word does, three of them in Aptos with the fonts of Office.
+Findings 1, 2 and 4 of `REVIEW-BETA.md` are done, with their answers there. In the real app: `src-tauri/tests/app/fonts.mjs` and `marks.mjs`.
+`tests/layout/tools/topdf.mjs` prints any `.docx` as Doclight does, to put beside the PDF of Word.
 
 | Asked for | Result |
 | --- | --- |
@@ -55,6 +57,10 @@ Two places need care: `layoutPagesOnly` replaces `placeObjects` for a moment, be
   created, or mounting it on a detached element, would save most of the 347 ms.
 - The links of the table of contents are blue and underlined here, black in Word.
 - `PageDialog` could offer columns of different width. The engine reads and writes them.
+
+## Added to the model
+
+- `Settings.bordersSkipHeader` and `bordersSkipFooter`, read only. `PreservedFeature.kind` has `pageBorder`, for borders made of pictures.
 
 ## Not checked
 

@@ -21,6 +21,7 @@ npx tauri build --debug --no-bundle  builds in seconds, runs slower
   it lives beside Doclight. The publisher matters: Tauri would take "doclight" from the identifier, and share
   `HKCU\Software\doclight`. The spelling dictionary of Windows is the only thing they share.
 - `DOCLIGHT_EXE=<path>` runs `shell.mjs`, `start.mjs`, `contract.mjs`, `merge.mjs` and `proposal.mjs` on another exe.
+- `DOCLIGHT_OFFICE_FONTS=<folder>` replaces the font cache of Office, only together with `DOCLIGHT_DATA_DIR`. An empty one tests a PC without Aptos.
 - **Set `DOCLIGHT_DATA_DIR` to a new folder to run a build next to the installed app.** It has
   its own data, WebView2 profile and single instance, and stays out of the taskbar menu. Without
   it, a build shares the identifier `com.doclight.app` with the installed app and hands its files to it.
@@ -35,6 +36,8 @@ npx vitest run tests/app/backend.test.ts  the browser fallback
 node src-tauri/tests/app/native.mjs       every call of backend.ts in the real app
 cargo build --example hidden              once, from src-tauri, for the next one
 node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, clipboard, restart, crash, twins, licenses
+node src-tauri/tests/app/fonts.mjs        Aptos with the fonts of Office and without them: add --debug
+node src-tauri/tests/app/marks.mjs        page borders, line numbers and drop caps: add --debug
 node src-tauri/tests/app/start.mjs        time until the window and the text, release build
 ```
 

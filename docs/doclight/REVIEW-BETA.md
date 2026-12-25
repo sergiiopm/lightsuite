@@ -5,7 +5,7 @@ The documents were made by Word 365 for this review and are not in the corpus. W
 "Confirmed" means seen in this exe. Lines are those of e49415b, under `apps/doclight` unless another path is given.
 
 **Verdict: the owner can install it.** No text was lost in a saved file, Word opened every file, and nothing changed where
-nobody had edited. One rule until finding 1 is fixed: do not update a table of contents, nor send a PDF whose
+nobody had edited. One rule until there is a build with finding 1 fixed (4717413): do not update a table of contents, nor send a PDF whose
 pages matter, from a document in Aptos, which is Word's own default font. Finish those in Word.
 
 ## Serious
@@ -23,12 +23,24 @@ font names in the file are kept. The corpus uses Calibri and Cambria, so no test
 **Fix:** load the fonts of the Office cache when they are there. If a font of the document is missing, name it in a notice, and warn before
 updating page numbers or exporting. Add documents in Aptos to the corpus.
 
+**Answer:** fixed in 4717413 and 0b1e471. The fonts of the Office cache are read where Office keeps them, only the faces a document uses, and only
+through a number, so the page gets no other file. Three documents of the corpus, in Aptos, Aptos Display and Aptos Narrow with a table of contents, have Word's
+page breaks (before, one of them had 8 wrong). In the real app F9 leaves Word's numbers and the PDF has the same pages, with Aptos inside. Without the cache, or with any other
+font missing, the text goes in the closest one with its widths adjusted, a notice names the font, and Doclight asks before updating page numbers or exporting. There a break
+can still differ from Word's: 11 pages for 12 in one of the three. Looking for the fonts took 17 ms on a busy PC. Tests: `tests/layout/{word,fonts}.test.ts`,
+`tests/app/fonts.test.ts` and `src-tauri/tests/app/fonts.mjs`. `word.test.ts` now says SKIPPED, and why, when it does not compare.
+
 ## Important
 
 ### 2. Page borders and line numbers are missing on the screen and in the PDF, without a notice
 Confirmed. `crates/docx/src/session.rs:352` (`preserved`). A document with both, exported from Doclight, has neither. The `.docx` keeps
 them. The README says that the app "tells you when it finds something it cannot show".
 **Fix:** count them in `preserved`, with a text that says that they are not shown nor printed. Later, draw them.
+
+**Answer:** fixed in c6dc258 by drawing them, on the screen and in the PDF. In `47-page-borders-line-numbers-en`, made with Word, the numbers of the nine pages are
+Word's, less than 1 pt from their place, and so are the borders: from the page or the text, with or without the header, only on the first page or on the others, with
+shadow. Borders made of pictures are not drawn, and a notice says that they are neither shown nor printed. Waves and combined lines are drawn with the
+nearest line of the same width. Tests: `tests/layout/page-marks.test.ts`, `crates/docx/tests/features.rs`, `src-tauri/tests/app/marks.mjs`.
 
 ### 3. The card of a tracked change covers the text, and what is typed next is lost or goes to another cell
 Confirmed at the default window size, 1180 px. `src/features/review/MarginNotes.tsx:166` and `230`.
@@ -48,6 +60,9 @@ mouse and keys at 820 x 420, 820 x 600, 1000 x 700, 1180 x 860 and 1440 x 900. T
 ## Minor
 
 4. **A drop cap made by Word is drawn over the line above**, on the screen and in the PDF. Confirmed. `src/layout/frames.ts`. The file is right.
+   **Answer:** fixed in 4717413 and 0b1e471. The space for the letter was that of Aptos, with an Arial drawn in it. With the right font, or with a substitute of the
+   same height, it stays in its place. The spaces of the paragraphs around it were also added up where Word joins them, up to 12 pt too low. The new
+   `46-dropcaps-en` looks as in Word. Tests: `tests/layout/{fonts,objects}.test.ts` and `src-tauri/tests/app/marks.mjs`.
 5. **After "Insert row below", the cursor stays in the old row**, so what is typed next goes there. Confirmed. `src/editor/core/commands/tables.ts:106`.
    That Word goes to the new row is from memory, not checked here.
    **Answer:** fixed in 842e2c2. Checked in Word, for a row below and above and a column right and left. It selects what it adds, and what is typed goes to its
