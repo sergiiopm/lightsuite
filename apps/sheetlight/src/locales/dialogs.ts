@@ -69,7 +69,7 @@ const texts = {
   // About
   about: ["Acerca de Sheetlight", "About Sheetlight"],
   aboutText: ["Hoja de cálculo ligera, rápida y local para Windows.", "A light, fast and local spreadsheet for Windows."],
-  aboutVersion: ["Versión {version}, con licencia MIT", "Version {version}, under the MIT license"],
+  aboutVersion: ["{name} {version}, con licencia MIT", "{name} {version}, under the MIT license"],
   aboutEngine: ["Las fórmulas las calcula IronCalc.", "Formulas are calculated by IronCalc."],
   // Sort
   sort: ["Ordenar", "Sort"],

@@ -1,3 +1,4 @@
+import { product } from "@/lib/product";
 import type {
   DocumentInfo,
   EngineEvent,
@@ -252,6 +253,7 @@ export function sessionFileName(meta: SessionMeta): string {
 
 /** Window title: "Libro1.xlsx — Sheetlight", with "• " when unsaved (like the tab dot). */
 export function windowTitle(meta: SessionMeta | null): string {
-  if (!meta) return "Sheetlight";
-  return `${meta.info.dirty ? "• " : ""}${sessionFileName(meta)} — Sheetlight`;
+  const { name } = product.get();
+  if (!meta) return name;
+  return `${meta.info.dirty ? "• " : ""}${sessionFileName(meta)} — ${name}`;
 }

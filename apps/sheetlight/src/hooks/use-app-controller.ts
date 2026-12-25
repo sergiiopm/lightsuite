@@ -7,6 +7,7 @@ import { registerShellCommands } from "@/hooks/app-commands";
 import { browserClipboard, contentsFromDataTransfer } from "@/hooks/clipboard";
 import { createFileGateway } from "@/hooks/file-gateway";
 import { isEditableTarget } from "@/hooks/shortcuts";
+import { product } from "@/lib/product";
 import { windowTitle } from "@/hooks/workbook-session";
 import { isTauri } from "@/lib/is-tauri";
 import { getSettingsStore } from "@/lib/settings";
@@ -114,6 +115,7 @@ function useWindowIntegration(controller: AppController | null): void {
       updateTitle();
     };
     const unsubscribeSessions = c.manager.state.subscribe(bindTitle);
+    const unsubscribeProduct = product.subscribe(updateTitle);
     bindTitle();
 
     return () => {
@@ -121,6 +123,7 @@ function useWindowIntegration(controller: AppController | null): void {
       document.removeEventListener("paste", onPaste);
       window.removeEventListener("pointerup", onPointerUp, true);
       unsubscribeSessions();
+      unsubscribeProduct();
       unsubscribeMeta?.();
     };
   }, [controller]);

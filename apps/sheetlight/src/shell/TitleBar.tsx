@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FileName } from "@doclight/shell/FileName";
 import { t, useLanguage } from "@/app/i18n";
+import { edition, product } from "@/lib/product";
 import { getFileName } from "@/files/path";
 import { useStore } from "@/hooks/store";
 import { useSettings } from "@/hooks/use-settings";
@@ -169,11 +170,13 @@ function WindowButtons() {
 
 export function TitleBar() {
   useLanguage();
+  const name = edition(useStore(product));
   return (
     <header className="title" data-tauri-drag-region>
       <AppMenu />
       <Tabs />
       <div className="title-space" data-tauri-drag-region />
+      {name && <span className="edition" data-tauri-drag-region>{name}</span>}
       <WindowButtons />
     </header>
   );

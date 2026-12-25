@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { t } from "@/app/i18n";
+import { product } from "@/lib/product";
 import type { PasteMode } from "@/engine/contract";
 import type { SheetId } from "@/engine/types";
 import { charsToPx, currentSize, pointsToPx, pxToChars, pxToPoints, setHidden, setSize, shiftCells } from "@/hooks/actions/data-actions";
@@ -9,7 +10,6 @@ import type { CellShift } from "@/hooks/selection-ops";
 import { sessionFileName } from "@/hooks/workbook-session";
 import { useStore } from "@/hooks/store";
 import { Button, Checkbox, Dialog, TextField } from "@/ui";
-import packageInfo from "../../../package.json";
 import { useController } from "../context";
 import { Mark } from "../Mark";
 import { OkCancel, Radios, type CloseProps } from "./parts";
@@ -122,7 +122,7 @@ export function AboutDialog({ onClose }: CloseProps) {
         <Mark size={44} />
         <div>
           <p>{t("dlg.aboutText")}</p>
-          <p className="ui-note">{t("dlg.aboutVersion", { version: packageInfo.version })}<br />{t("dlg.aboutEngine")}</p>
+          <p className="ui-note">{t("dlg.aboutVersion", { ...useStore(product) })}<br />{t("dlg.aboutEngine")}</p>
         </div>
       </div>
     </Dialog>
