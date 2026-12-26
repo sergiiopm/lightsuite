@@ -2,7 +2,7 @@
 
 ## Where beta 8 is, 26 December 2026
 - **Built from 016f9ba.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta8`, next to the other worktrees. Betas 4 to 7 stay in their folders, to test the update from them.
-- The exe begins with SHA-256 `8b8e7cf6d494a77e` and the installer with `4e6223937d84ad68`.
+- The exe begins with SHA-256 `8b8e7cf6d494a77e` and the installer with `3312b22ee864080b`, made again later with the same exe.
 - **Updating a table of contents keeps its levels** (e5d00aa). `tocLevels` answers with the range of its `\o`, or the deepest of its `\t`, or all nine. A new table takes three. Other levels chosen in the dialog are written in the instruction.
 - **Every test has passed.** All 35 steps of the exe did, `shell crash` by itself. The page tests lost some processes for lack of memory with four at a time, and three files among them were never named nor repeated, so the READY of the script was not whole.
   Run again whole with two at a time, over the same build, all 63 files pass at once, 1227 tests, in three minutes and without reaching 8 GB.
