@@ -106,8 +106,9 @@ impl WorkbookBackend {
                 return Err(EngineError::internal("El archivo guardado no tendría las mismas hojas."));
             };
             let mut sheet = SheetChanges { name: ws.name.clone(), ..SheetChanges::default() };
-            diff.cells(index, ws, base, &mut sheet);
-            diff.rows(ws, base, &mut sheet);
+            let mut refit = diff.cells(index, ws, base, &mut sheet);
+            refit.extend(self.extra(ws.sheet_id).into_iter().flat_map(|e| &e.refitted));
+            diff.rows(ws, base, refit, &mut sheet);
             diff.cols(ws, base, &mut sheet);
             diff.tables(ws, base, &headers[index], &mut sheet, self);
             view(ws, base, &mut sheet);
@@ -148,6 +149,9 @@ impl WorkbookBackend {
         let mut changes = WorkbookChanges::default();
         for ws in &self.model().workbook.worksheets {
             let mut sheet = SheetChanges { name: ws.name.clone(), ..SheetChanges::default() };
+            // The engine writes a height in every row that has something of its own.
+            let unsaid = ws.rows.iter().filter(|row| !self.is_height_said(ws.sheet_id, row));
+            sheet.rows = unsaid.map(|row| ((row.r - 1) as u32, RowChange { refit: true, ..RowChange::default() })).collect();
             if let Some(extra) = self.extra(ws.sheet_id) {
                 sheet.notes = extra.comments.iter().map(|(cell, text)| (*cell, NoteChange::Write(text.clone()))).collect();
                 sheet.filter = self.filter_change(ws, extra.filter.as_ref(), None);
@@ -504,7 +508,8 @@ impl Diff<'_> {
         self.styles.index(index, &self.now.workbook.styles)
     }
 
-    fn cells(&mut self, sheet: usize, ws: &Worksheet, base: &Worksheet, out: &mut SheetChanges) {
+    /// Returns the rows with a cell that was edited, and not only calculated again.
+    fn cells(&mut self, sheet: usize, ws: &Worksheet, base: &Worksheet, out: &mut SheetChanges) -> BTreeSet<u32> {
         let mut now = ws.sheet_data.cells().peekable();
         let mut old = base.sheet_data.cells().peekable();
         loop {
@@ -528,6 +533,8 @@ impl Diff<'_> {
                 }
             }
         }
+        let is_edited = |change: &CellChange| change.remove || change.style.is_some() || !matches!(change.content, None | Some(Content::Result(_)));
+        let edited = out.cells.iter().filter(|(_, change)| is_edited(change)).map(|((row, _), _)| *row).collect();
         // The results of the dynamic arrays are in the file as they were before moving, and the
         // engine reads others.
         let blocks: Vec<_> = self.blocks.iter().filter(|(at, _)| at.0 == sheet).map(|(at, size)| (at.1, at.2, *size)).collect();
@@ -545,6 +552,7 @@ impl Diff<'_> {
                 }
             }
         }
+        edited
     }
 
     fn cell(&mut self, sheet: usize, ws: &Worksheet, base: &Worksheet, at: (i32, i32), cell: &Cell, was: Option<&Cell>) -> Option<CellChange> {
@@ -621,7 +629,8 @@ impl Diff<'_> {
         super::style_at(&self.now.workbook.styles, style).is_some_and(|s| is_date_format(&s.num_fmt))
     }
 
-    fn rows(&mut self, ws: &Worksheet, base: &Worksheet, out: &mut SheetChanges) {
+    /// `refit` are the rows with something changed, whose height the file no longer knows.
+    fn rows(&mut self, ws: &Worksheet, base: &Worksheet, mut refit: BTreeSet<u32>, out: &mut SheetChanges) {
         let old: HashMap<i32, &Row> = base.rows.iter().map(|r| (r.r, r)).collect();
         let mut seen = HashSet::with_capacity(ws.rows.len());
         for row in &ws.rows {
@@ -641,16 +650,24 @@ impl Diff<'_> {
             let style = |r: &Row| r.custom_format.then_some(r.s);
             if was.and_then(style) != style(row) {
                 change.style = Some(style(row).map(|s| self.style(s)));
+                refit.insert((row.r - 1) as u32);
             }
             if change != RowChange::default() {
                 out.rows.insert((row.r - 1) as u32, change);
             }
         }
         for row in base.rows.iter().filter(|r| !seen.contains(&r.r)) {
-            let change = RowChange { height: None, hidden: row.hidden.then_some(false), style: row.custom_format.then_some(None) };
+            let change = RowChange { hidden: row.hidden.then_some(false), style: row.custom_format.then_some(None), ..RowChange::default() };
             if change != RowChange::default() {
                 out.rows.insert((row.r - 1) as u32, change);
             }
+        }
+        for row in ws.rows.iter().filter(|r| r.custom_height) {
+            refit.remove(&((row.r - 1) as u32));
+        }
+        for row in refit {
+            let change = out.rows.entry(row).or_default();
+            (change.height, change.refit) = (None, true);
         }
     }
 

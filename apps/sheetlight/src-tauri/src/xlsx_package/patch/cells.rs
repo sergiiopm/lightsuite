@@ -51,6 +51,8 @@ pub struct CellChange {
 pub struct RowChange {
     /// Points and whether it was set by hand.
     pub height: Option<(f64, bool)>,
+    /// What the file said of its height was for what it had: it says nothing, and Excel fits the row when it opens.
+    pub refit: bool,
     pub hidden: Option<bool>,
     /// Style of the row, or `Some(None)` for no style.
     pub style: Option<Option<u32>>,
@@ -211,6 +213,10 @@ impl CellWriter<'_> {
         if let Some((height, custom)) = change.height {
             tag = xml::set_attr(&tag, "ht", &number(height));
             tag = if custom { xml::set_attr(&tag, "customHeight", "1") } else { xml::remove_attr(&tag, "customHeight") };
+        }
+        if change.refit {
+            // With only the second one, Excel takes the row as fitted already.
+            tag = xml::remove_attr(&xml::remove_attr(&tag, "ht"), "x14ac:dyDescent");
         }
         match change.hidden {
             Some(true) => tag = xml::set_attr(&tag, "hidden", "1"),
@@ -448,9 +454,12 @@ mod tests {
         assert!(new.ends_with(r#"</row><row r="3"><c r="B3" t="s"><v>7</v></c></row><row r="4"><c r="A4" t="b" s="2"><v>1</v></c><c r="C4" t="b"><v>0</v></c></row><row r="9"><c r="A9" t="e"><v>#N/A</v></c></row>"#), "{new}");
         let gone = CellChange { remove: true, ..CellChange::default() };
         assert!(write(DATA, &[((3, 0), gone)], &[]).ends_with(r#"<row r="4"></row>"#));
-        let height = RowChange { height: Some((30.0, true)), hidden: Some(true), style: None };
+        let height = RowChange { height: Some((30.0, true)), hidden: Some(true), ..RowChange::default() };
         let new = write(DATA, &[], &[(3, height.clone()), (5, height)]);
         assert!(new.ends_with(r#"<row r="4" ht="30" customHeight="1" hidden="1"><c r="A4" t="b"><v>1</v></c></row><row r="6" ht="30" customHeight="1" hidden="1"></row>"#), "{new}");
+        let refit = RowChange { refit: true, ..RowChange::default() };
+        let new = write(r#"<row r="1" spans="1:2" ht="60" x14ac:dyDescent="0.25"/><row r="2" ht="30" x14ac:dyDescent="0.25"/>"#, &[], &[(0, refit.clone()), (4, refit)]);
+        assert_eq!(new, r#"<row r="1" spans="1:2"/><row r="2" ht="30" x14ac:dyDescent="0.25"/>"#);
     }
 
     #[test]
