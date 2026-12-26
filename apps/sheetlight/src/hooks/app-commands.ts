@@ -4,6 +4,7 @@ import { filterOf, filtersOf } from "@/lib/filters";
 import type { Command, CommandContext } from "@/model/commands";
 import { NUMBER_FORMAT_PRESETS, THOUSANDS_STYLE } from "@/lib/number-formats";
 import type { AppController } from "@/hooks/app-controller";
+import { printing } from "@/print/state";
 import type { CommandText } from "@/locales/commands";
 import * as data from "@/hooks/actions/data-actions";
 import * as fmt from "@/hooks/actions/format-actions";
@@ -79,6 +80,7 @@ export function shellCommandDefs(c: AppController): Def[] {
       enabled: has,
       run: run(() => c.session && c.manager.saveAs(c.session)),
     },
+    { id: "file.print", group: "file", shortcut: "Mod+P", enabled: has, run: run(async () => { if (await c.session?.settle()) printing.set(true); }) },
     {
       id: "file.close",
       group: "file",

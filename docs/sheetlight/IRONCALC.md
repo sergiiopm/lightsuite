@@ -4,6 +4,11 @@ Branch `feat/sheetlight-ironcalc`, its own git worktree, started from `feat/shee
 The copy of the engine is <https://github.com/sergiiopm/IronCalc>, branch `sheetlight`, and a clone next
 to this worktree (`fork` is the copy and `origin` the repository of the authors).
 
+## Where this stands
+
+26 December 2026, beta 3: the lookups that read the same range (engine `ad0598b6`) and printing with the setup of
+the file (`apps/sheetlight/src/print/README.md`) are finished. Nothing of this branch is half done.
+
 ## Goal
 
 The formulas of Sheetlight give the results of Excel. What IronCalc works out differently is

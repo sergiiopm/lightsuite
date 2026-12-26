@@ -21,6 +21,7 @@ import {
   type FindQuery,
   type FunctionName,
   type OpenOptions,
+  type PageSetup,
   type PictureSpec,
   type RangeValues,
   type Recovery,
@@ -156,6 +157,10 @@ export class TauriEngine implements WorkbookEngine {
 
   getPicture(doc: DocumentId, part: string): Promise<ArrayBuffer> {
     return call("engine_get_picture", { doc, part });
+  }
+
+  getPageSetup(doc: DocumentId, sheet: SheetId): Promise<PageSetup> {
+    return call("engine_get_page_setup", { doc, sheet });
   }
 
   apply(doc: DocumentId, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {

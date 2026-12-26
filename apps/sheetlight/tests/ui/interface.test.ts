@@ -103,6 +103,37 @@ describe.skipIf(!chromiumPath)("interface", { timeout: 60_000 }, () => {
     }
   });
 
+  it("prints the sheet, with what is chosen only for the paper", async () => {
+    await cell(0, 0);
+    await type("uno", "Tab", "12,5", "Enter");
+    await place().fill("J60");
+    await type("Enter", "lejos", "Enter");
+    await page.evaluate(() => {
+      window.print = () => {
+        const pages = [...document.querySelectorAll<HTMLElement>("#sl-print > div")];
+        Object.assign(window, { printed: pages.map((one) => [one.style.width, one.style.height, one.textContent]) });
+      };
+    });
+    await type("Control+p");
+    const dialog = page.getByRole("dialog");
+    const label = () => dialog.locator(".print-pages span").innerText();
+    await until(label).toBe("Página 1 de 4");
+    await until(() => dialog.locator(".print-paper svg text").allTextContents()).toEqual(["uno", "12,5"]);
+    await dialog.getByRole("button", { name: "Página siguiente" }).click();
+    await until(label).toBe("Página 2 de 4");
+    await dialog.getByLabel("Tamaño").selectOption("fitPage");
+    await until(label).toBe("Página 1 de 1");
+    await dialog.getByLabel("Orientación").selectOption("landscape");
+    await dialog.getByLabel("Letras y números").check();
+    await until(() => dialog.locator(".print-paper svg text").allTextContents()).toContain("J");
+    await dialog.getByRole("button", { name: "Imprimir" }).click();
+    await until(() => dialog.count()).toBe(0);
+    const printed = await page.evaluate(() => (window as unknown as { printed: string[][] }).printed);
+    expect(printed.map(([width, height]) => [width, height])).toEqual([["297mm", "210mm"]]);
+    expect(printed[0][2]).toContain("lejos");
+    expect(await page.locator("#sl-print").count()).toBe(0);
+  });
+
   it("goes to a cell from the name box and from the palette", async () => {
     await place().click();
     await place().fill("C7");

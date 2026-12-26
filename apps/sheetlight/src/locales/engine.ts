@@ -23,6 +23,7 @@ const ENGLISH: ReadonlyArray<readonly [es: string, en: string]> = [
   ["Separador decimal no admitido: {e}.", "Decimal separator not supported: {e}."],
   ["El separador decimal no puede ser igual al separador de campos.", "The decimal separator cannot be the same as the delimiter."],
   ["Hay caracteres que no existen en la codificación elegida.", "Some characters do not exist in the chosen encoding."],
+  ["No se pudo crear el PDF: {e}", "The PDF could not be created: {e}"],
   ["No se pudo escribir el CSV: {e}", "The CSV could not be written: {e}"],
   ["La hoja no existe.", "The sheet does not exist."],
   ["El archivo todavía se está cargando. Espera a que termine para editarlo.", "The file is still loading. Wait until it ends to edit it."],

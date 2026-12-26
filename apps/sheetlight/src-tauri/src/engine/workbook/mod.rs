@@ -22,6 +22,7 @@ mod move_cells;
 mod ops;
 pub mod outside;
 mod paste;
+mod print;
 mod queries;
 mod bulk;
 mod read;

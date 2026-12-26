@@ -13,6 +13,7 @@ import {
   type CellStyle,
   type CellValue,
   type ChartSpec,
+  type PageSetup,
   type PictureSpec,
   type ClipboardData,
   type DocumentInfo,
@@ -57,6 +58,14 @@ import {
  * undo/redo snapshots the whole document. Unsupported ops throw
  * `EngineError("unsupported")`. Do not use it for performance work.
  */
+
+/** The one of a sheet that says nothing. */
+export const USUAL_SETUP: PageSetup = {
+  landscape: false, paper: null, paperMm: null, margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
+  scale: 100, fit: null, areas: [], titleRows: null, titleCols: null, rowBreaks: [], colBreaks: [], overThenDown: false,
+  centerHorizontally: false, centerVertically: false, gridLines: false, headings: false, blackAndWhite: false, firstPage: null,
+  odd: { header: "", footer: "" }, even: null, first: null, headerScales: true, headerAligns: true, font: null,
+};
 
 interface MemCell {
   input: string;
@@ -407,6 +416,10 @@ export class MemoryEngine implements WorkbookEngine {
 
   async getPicture(): Promise<ArrayBuffer> {
     return new ArrayBuffer(0);
+  }
+
+  async getPageSetup(): Promise<PageSetup> {
+    return USUAL_SETUP;
   }
 
   async getCharts(): Promise<ChartSpec[]> {

@@ -615,6 +615,13 @@ impl EngineState {
         }
     }
 
+    pub fn page_setup(&self, doc: DocumentId, sheet: SheetId) -> EngineResult<PageSetup> {
+        match &self.doc(doc)?.backend {
+            Backend::Workbook(wb) => wb.page_setup(sheet),
+            Backend::Other(_) => Ok(PageSetup::default()),
+        }
+    }
+
     /// The file with a picture of the document.
     pub fn picture(&self, doc: DocumentId, part: &str) -> EngineResult<Vec<u8>> {
         const LARGEST: u64 = 256 << 20;

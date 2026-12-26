@@ -44,6 +44,8 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 csv = "1"
 
 [target."cfg(windows)".dependencies]
+# The PDF, as in Doclight.
+webview2-com = "0.39"
 # Snap layouts over the maximize button (`snap.rs`) and the WebView2 of a run that was killed
 # (`leftover.rs`), the version tauri uses.
 windows = { version = "0.62", features = [

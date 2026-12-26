@@ -206,6 +206,11 @@ pub async fn engine_get_pictures(engine: State<'_, Engine>, doc: DocumentId, she
     engine.call(move |s| s.pictures(doc, sheet)).await
 }
 
+#[tauri::command]
+pub async fn engine_get_page_setup(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<PageSetup> {
+    engine.call(move |s| s.page_setup(doc, sheet)).await
+}
+
 /// The bytes of a picture, as they are in the file.
 #[tauri::command]
 pub async fn engine_get_picture(engine: State<'_, Engine>, doc: DocumentId, part: String) -> EngineResult<Response> {

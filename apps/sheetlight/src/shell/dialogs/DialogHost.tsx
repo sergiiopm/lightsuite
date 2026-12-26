@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback } from "react";
 import { useStore } from "@/hooks/store";
+import { printing } from "@/print/state";
 import { useController } from "../context";
 
 // They load when first used, which keeps the start short.
@@ -18,6 +19,7 @@ const ShiftCellsDialog = lazy(() => simple().then((m) => ({ default: m.ShiftCell
 const SizeDialog = lazy(() => simple().then((m) => ({ default: m.SizeDialog })));
 const UnhideSheetsDialog = lazy(() => simple().then((m) => ({ default: m.UnhideSheetsDialog })));
 const QuestionDialog = lazy(() => simple().then((m) => ({ default: m.QuestionDialog })));
+const PrintDialog = lazy(() => import("@/print/PrintDialog").then((m) => ({ default: m.PrintDialog })));
 const UnsavedDialog = lazy(() => simple().then((m) => ({ default: m.UnsavedDialog })));
 
 export function DialogHost() {
@@ -25,6 +27,7 @@ export function DialogHost() {
   const dialog = useStore(controller.dialog);
   const pending = useStore(controller.manager.pending);
   const question = useStore(controller.manager.question);
+  const isPrinting = useStore(printing);
   const onClose = useCallback(() => controller.closeDialog(), [controller]);
   const content = () => {
     switch (dialog?.kind) {
@@ -45,5 +48,5 @@ export function DialogHost() {
       default: return null;
     }
   };
-  return <Suspense fallback={null}>{content()}{pending && <UnsavedDialog />}{question && <QuestionDialog />}</Suspense>;
+  return <Suspense fallback={null}>{content()}{isPrinting && <PrintDialog onClose={() => printing.set(false)} />}{pending && <UnsavedDialog />}{question && <QuestionDialog />}</Suspense>;
 }

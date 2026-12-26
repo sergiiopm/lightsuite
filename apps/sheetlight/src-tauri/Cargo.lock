@@ -3414,6 +3414,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
  "tokio",
+ "webview2-com",
  "windows",
  "zip 0.6.6",
 ]
