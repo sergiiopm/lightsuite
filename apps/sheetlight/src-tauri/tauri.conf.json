@@ -72,10 +72,18 @@
       }
     ],
     "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
       "nsis": {
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
+        "languages": [
+          "Spanish",
+          "English"
+        ],
         "installerHooks": "./windows/hooks.nsh"
       }
     },

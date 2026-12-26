@@ -113,6 +113,8 @@ async function installer() {
     const seen = new RegExp(`!define ${name} "(.*)"`).exec(script)?.[1];
     if (seen !== value) throw new Error(`Error: ${name} is ${seen}, not ${value}`);
   }
+  const languages = [...script.matchAll(/!insertmacro MUI_LANGUAGE "(.*)"/g)].map((one) => one[1]).join(", ");
+  if (languages !== "Spanish, English") throw new Error(`Error: it speaks ${languages}`);
   if (!existsSync(setup)) throw new Error("Error: there is no installer");
   return `${productName} ${version}`;
 }
