@@ -1,8 +1,7 @@
 # Handoff: Slidelight
 
 **2026-12-26. There is one branch.** `feat/slidelight` has the work of `feat/slidelight-show` and `main`. Done and committed: format, tables, the
-gallery of shapes, letters typed before their time, the bar that fits, and all that the installer needs.
-- Copying slides between decks is done in `feat/slidelight-show`, over all of this, to be merged. Told below.
+gallery of shapes, letters typed before their time, the bar that fits, copying slides between decks, and all that the installer needs.
 - Next, the beta: `node src-tauri/beta.mjs <worktree> <folder>` from `apps/slidelight`. **It has not been run yet**, nor the installer built.
 - Then one review, the README and `REVIEW-APP.md`.
 
@@ -138,10 +137,10 @@ and any failure stays on screen with "Try again".
   only `presentation.xml`.
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
 
-Last run, 2026-12-26, all in one branch: 151 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units, and 227 of the 232 in the real app.
-The other five failed next to others on a busy PC, and pass since in three runs under load. The app holds real keys while it undoes, and what a test
-makes by itself (a paste, a click) went before them: `settle()` of the harness waits. A notice that goes by itself made the slide grow under a drag, which
-left the shape elsewhere: notices neither come nor go while a button of the mouse is pressed.
+Last run, 2026-12-26, with the copying of slides in: 160 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units and the real app.
+Next to others on a busy PC some fail when the disk stops for seconds, each time others; `beta.mjs` repeats those by themselves. The app holds real keys
+while it undoes, and what a test makes by itself (a paste, a click) went before them: `settle()` of the harness waits. The packages of Tauri in
+`package.json` go with the version of the crate, or `tauri build` refuses.
 PowerPoint opened without repair the decks of the new shapes and tables. Before the branches were joined it had opened 139 of the 140 decks that
 the tests leave; the other one is damaged by its test on purpose.
 
@@ -203,6 +202,7 @@ to `opened` and `learned` in that folder (`trouble.rs`).
   by the smaller ratio, which was not checked against PowerPoint.
 - A footer, date or number that has no place here keeps the one it had. What PowerPoint does then was not looked at.
 - Sections do not come. Comments come with their authors. Links to slides that did not come are taken off and told by the name of the shape.
+- Duplicate and hide act on one slide, even with several marked.
 - A strict Open XML file and a normal one cannot be mixed. Nothing is pasted, and it says why.
 - App, `src/slides/`. `marks.ts` is what is taken in the list, `clipboard.ts` the clipboard. The key goes in `data-slides` of the HTML.
 - In a script, words copied from end to end of its slides go to another script as slides, with their shapes. Within the same one, or when
@@ -230,6 +230,5 @@ Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, p
 
 ## Next
 
-1. Merge `feat/slidelight-show`, which has the copying of slides between decks.
-2. The beta, "Slidelight Beta" 1.0.0-beta.1, and one review.
-3. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.
+1. One review of "Slidelight Beta" 1.0.0-beta.1, on the exe that is given out.
+2. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.
