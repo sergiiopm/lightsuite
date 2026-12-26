@@ -190,7 +190,9 @@ async function clean() {
   for (const file of given) {
     const bytes = await readFile(file);
     const narrow = bytes.toString("latin1").toLowerCase();
-    const found = forms.findIndex((word) => [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => {
+    // The licenses name the people who wrote the libraries, and a PC can be called like one of them.
+    const people = path.basename(file) === "THIRD-PARTY-NOTICES.txt";
+    const found = forms.findIndex((word) => !(people && word === hostname().toLowerCase()) && [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => {
       // The name of a PC can be part of that of somebody who wrote a library.
       for (let place = narrow.indexOf(form); place >= 0; place = narrow.indexOf(form, place + 1)) {
         if (word !== hostname().toLowerCase() || !/[a-z0-9]/.test(narrow[place - 1] + narrow[place + form.length])) return true;
