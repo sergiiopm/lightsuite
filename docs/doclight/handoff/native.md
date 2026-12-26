@@ -1,14 +1,15 @@
 # Native side handoff
 
-## Where beta 4 is, 26 December 2026
-- **Built from cd5ca6a.** The exe, the installer and `LEEME.md` are in `doclight-candidate-beta4`, next to the other worktrees. The next step is its review.
-- To build it again and run every test, from `apps/doclight` (13 minutes on eight slow cores):
+## Where beta 5 is, 26 December 2026
+- **Built from 47bb68f.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta5`, next to the other worktrees. The next step is its review. Beta 4 stays in its folder, to test the update from it.
+- The exe begins with SHA-256 `d072ac8b36ca05b2` and the installer with `ec01a2c663dd8563`.
+- **The script ended in NOT READY, and the files were copied by hand** once the three steps that failed had passed, over the same exe:
+  - "rust, the app" and "rust, docx": rustc died (0xc0000409) while compiling the tests next to the others, and the turn had reached its 8 GB. Alone, 46 and 85 tests pass.
+  - "page tests, by themselves": 228 of 229. "inserts a table of the size chosen" of `tests/app/editing.test.ts` ran out of time in a click. That file passed three times in a row by itself, 32 of 32.
+- Failed next to others, and passed by themselves in the same run: `shell crash`, `clicks`, `shell twins` (its WebView never answered) and the page tests.
+- `connect()` of `harness.mjs` now gives up after a minute, and `beta.mjs` ends a test of the exe after ten.
+- To build it again and run every test, from `apps/doclight` (13 minutes on eight slow cores, up to 45 with the PC full):
   `node src-tauri/beta.mjs ../../../lightsuite-worktrees/doclight-beta4 <new folder>`. With `--only <text>` it runs some steps again and copies nothing.
-- All the tests of the exe, the Rust ones and `native` passed. The page tests ran out of time next to the others, different ones each time, and passed by
-  themselves (111 of those files). The script does that second round on its own since then.
-- The check for private data stopped at an author of a library with the name of the PC. The notices are now free from that one word only.
-- Looked at in the exe: ten tabs with drawings, none seen through another, and real EMF and WMF files, loose, in a group and as previews.
-- Speed was not measured: `start` ran on the slow cores.
 
 Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`
 (see [docx.md](docx.md)).
