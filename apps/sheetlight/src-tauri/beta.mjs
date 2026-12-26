@@ -143,6 +143,16 @@ async function libraries() {
   return `Visual C++: none, of ${names.length}`;
 }
 
+/** Every size of the icon is in the exe, where the shortcut and the taskbar take it from. */
+async function icon() {
+  const [inside, file] = await Promise.all([readFile(exe), readFile(path.join(tauri, "icons/icon.ico"))]);
+  const images = Array.from({ length: file.readUInt16LE(4) }, (_, i) => 6 + 16 * i)
+    .map((at) => ({ size: file[at] || 256, image: file.subarray(file.readUInt32LE(at + 12), file.readUInt32LE(at + 12) + file.readUInt32LE(at + 8)) }));
+  const missing = images.filter(({ image }) => !inside.includes(image)).map(({ size }) => size);
+  if (missing.length || !images.length) throw new Error(`Error: these sizes are not in the exe: ${missing.join(", ")}`);
+  return `sizes ${images.map(({ size }) => size).join(", ")}`;
+}
+
 if (!only) {
   if (await git("status", "--porcelain")) throw new Error("there is something to commit");
   if (existsSync(path.join(folder, path.basename(setup)))) throw new Error(`${folder} already has ${version}`);
@@ -159,6 +169,7 @@ if (!built) await end();
 await step("nothing private inside", clean);
 await step("installer", installer);
 await step("libraries", libraries);
+await step("icon", icon);
 await step("hidden", () => command("hidden", "cargo", ["build", "--example", "hidden"], { cwd: tauri }).then(() => "built"));
 await step("rust", async () => {
   const text = await command("rust", "cargo", ["test", "--no-fail-fast"], { cwd: tauri });
