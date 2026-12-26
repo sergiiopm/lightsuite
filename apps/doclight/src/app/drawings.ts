@@ -50,6 +50,8 @@ interface Known {
   drawings: Map<string, Drawing | null | Promise<Drawing | null>>;
   queue: Waiting[];
   isRunning: boolean;
+  /** Fonts that the drawings ask for by their own name. */
+  fonts: Set<string>;
   /** Fonts of the drawings that this PC does not have. */
   missing: Set<string>;
 }
@@ -57,7 +59,7 @@ interface Known {
 const known = new WeakMap<OpenDocument, Known>();
 const of = (target: OpenDocument): Known => {
   let found = known.get(target);
-  if (!found) known.set(target, (found = { drawings: new Map(), queue: [], isRunning: false, missing: new Set() }));
+  if (!found) known.set(target, (found = { drawings: new Map(), queue: [], isRunning: false, fonts: new Set(), missing: new Set() }));
   return found;
 };
 const keyOf = ({ xml, links, shape }: DrawingSource) => (shape ? JSON.stringify(shape) : `${JSON.stringify(links ?? null)}${xml}`);
@@ -81,6 +83,7 @@ export const drawnIn = (target: OpenDocument) => (source: DrawingSource): Drawin
   const found = known.get(target)?.drawings.get(keyOf(source));
   return !found || found instanceof Promise ? null : found;
 };
+export const fontsDrawnIn = (target: OpenDocument): string[] => [...(known.get(target)?.fonts ?? [])];
 export const fontsMissingIn = (target: OpenDocument): string[] => [...(known.get(target)?.missing ?? [])];
 
 const NAMES = ["chart", "smartArt", "ole", "group", "canvas", "textBox", "drawing", "image"] as const;
@@ -151,9 +154,10 @@ async function draw(target: OpenDocument, state: Known, batch: Waiting[]): Promi
       const object = drawn[index];
       resolve(object && { html: object.html, width: object.width, height: object.height, lacks: object.lacks, simpler: object.simpler, css: style });
     });
-    const missing = state.missing.size;
+    const before = state.missing.size + state.fonts.size;
+    for (const object of drawn) if (object) for (const [font, other] of familiesOf(object)) if (font && !other) state.fonts.add(font);
     for (const object of drawn) for (const font of object?.fonts ?? []) state.missing.add(font);
-    if (state.missing.size > missing) refresh();
+    if (state.missing.size + state.fonts.size > before) refresh();
   } catch {
     // Closed meanwhile, or the backend failed: the boxes stay.
     for (const { resolve } of batch) resolve(null);
@@ -168,10 +172,10 @@ function rules() {
 }
 
 /** Names in `font-family:'Aptos'` and in `font:400 10px 'Aptos'`. */
-export function fontsOf({ html }: Pick<DrawnObject, "html">): string[] {
-  const found = [...html.matchAll(/\bfont(?:-family)?:([^;"]*)/g)].flatMap(([, value]) => [...value.matchAll(/'([^']+)'/g)].map(([, name]) => name));
-  return [...new Set(found)];
-}
+export const fontsOf = (object: Pick<DrawnObject, "html">): string[] => [...new Set(familiesOf(object).flat())];
+/** With a second name, the first one takes the place of a font that is not here, and may not be here either. */
+const familiesOf = ({ html }: Pick<DrawnObject, "html">): string[][] =>
+  [...html.matchAll(/\bfont(?:-family)?:([^;"]*)/g)].map(([, value]) => [...value.matchAll(/'([^']+)'/g)].map(([, name]) => name));
 
 const declared = new Set<string>();
 /** Only those in use, and in the page: a rule for a font does nothing in the tree of a drawing. */

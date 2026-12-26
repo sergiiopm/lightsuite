@@ -17,7 +17,7 @@ const drawn = (page: Page, where = TEXT) => page.locator(`${where} .dl-drawn`).c
 const batches = async (log: Promise<string[]>) => (await log).filter((line) => line.startsWith("drawObjects")).length;
 
 /** A document of objects, each in a page of its own, whose drawings are a box with the number of the object. */
-async function openObjects(page: Page, objects: { label?: string; about?: string; text?: string; inside?: string; isLeft?: boolean; lacks?: string; simpler?: string[]; font?: string }[], name = "objects.docx") {
+async function openObjects(page: Page, objects: { label?: string; about?: string; text?: string; inside?: string; isLeft?: boolean; lacks?: string; simpler?: string[]; font?: string; found?: string }[], name = "objects.docx") {
   await page.evaluate(async ({ objects, name }) => {
     const { parts } = await (await fetch("/src-tauri/fixtures/blank.json")).json();
     const box = (index: number, about = "", inside = "") =>
@@ -26,10 +26,10 @@ async function openObjects(page: Page, objects: { label?: string; about?: string
     window.doclight!.draw ??= ({ xml, name }) => {
       const index = Number(/name="n(\d+)"/.exec(xml)![1]);
       window.drawnNames.push(`${index} ${name}`);
-      const { lacks, simpler, font, isLeft } = objects[index];
+      const { lacks, simpler, font, found, isLeft } = objects[index];
       if (isLeft) return null;
       return {
-        html: `<svg width="200" height="100"><text y="20" style="font:400 10px '${font ?? "Calibri"}'">object ${index}</text></svg>${lacks ? `<div data-lacks="${lacks}"></div>` : ""}`,
+        html: `<svg width="200" height="100"><text y="20" style="font:400 10px '${font ?? found ?? "Calibri"}'">object ${index}</text></svg>${lacks ? `<div data-lacks="${lacks}"></div>` : ""}`,
         width: 200, height: 100, lacks: lacks ? [lacks] : [], simpler, fonts: font ? [font] : [],
       };
     };
@@ -159,6 +159,14 @@ it("says which font of a drawing is missing", async () => {
   const { page } = await openApp(session);
   await openObjects(page, [{ font: "Nowhere Sans" }]);
   await page.locator(".notice", { hasText: "Nowhere Sans" }).waitFor();
+});
+
+it("waits for the fonts that only a drawing has, and names one that the browser refuses", async ({ expect }) => {
+  const { page, app } = await openApp(session, [], { path: "?brokenFont=Broken+Sans" });
+  await openObjects(page, [{ found: "Broken Sans" }]);
+  await page.locator(".notice", { hasText: "Broken Sans" }).waitFor();
+  await app.command("Exportar a PDF");
+  expect(await app.dialog().textContent()).toContain("Broken Sans");
 });
 
 it("draws what is pasted in another document, and a failure leaves the box", async ({ expect }) => {
