@@ -104,6 +104,8 @@ pub enum News {
 #[derive(Default)]
 struct Line {
     work: BTreeMap<Id, Work>,
+    /// What was installed when its work began. While its files are changed there is nothing good to look at.
+    before: BTreeMap<Id, Option<String>>,
     /// The window is closed, and the app ends when there is nothing left to do.
     leaving: bool,
 }
@@ -167,8 +169,11 @@ impl Suite {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let work = self.line().work.clone();
-        let found: Vec<_> = Id::ALL.iter().map(|id| (*id, installed::find(&self.place, *id).map(|app| app.version))).collect();
+        let (work, mut before) = {
+            let line = self.line();
+            (line.work.clone(), line.before.clone())
+        };
+        let found: Vec<_> = Id::ALL.iter().map(|id| (*id, before.remove(id).unwrap_or_else(|| self.version(*id)))).collect();
         let mut recent = Vec::new();
         for (app, _) in found.iter().filter(|(_, version)| version.is_some()) {
             let app = *app;
@@ -182,6 +187,10 @@ impl Suite {
             AppState { id, installed, offered, update, work: work.get(&id).copied() }
         });
         Snapshot { apps: apps.collect(), recent, home: std::env::var_os("USERPROFILE").unwrap_or_default().into() }
+    }
+
+    fn version(&self, id: Id) -> Option<String> {
+        installed::find(&self.place, id).map(|app| app.version)
     }
 
     fn recent(&self, id: Id) -> RecentFiles {
@@ -210,12 +219,14 @@ impl Suite {
         if self.is_open(id) {
             return Err(Problem::AppOpen);
         }
+        let before = self.version(id);
         {
             let mut line = self.line();
             if line.work.contains_key(&id) {
                 return Err(Problem::Busy);
             }
             line.work.insert(id, Work::Waiting);
+            line.before.insert(id, before);
         }
         // The other end lives as long as the app.
         let _ = self.jobs.lock().unwrap_or_else(PoisonError::into_inner).send((id, action));
@@ -241,6 +252,7 @@ impl Suite {
         let finished = {
             let mut line = self.line();
             line.work.remove(&id);
+            line.before.remove(&id);
             line.leaving && line.work.is_empty()
         };
         self.look();
@@ -280,7 +292,7 @@ impl Suite {
         }
         let mut installer = self.start_closed(id, &sound.path, &arguments, Problem::InstallUnfinished)?;
         wait_for(INSTALL_TIME, || installer.try_wait().map_or(true, |ended| ended.is_some()));
-        // What it answers proves nothing.
+        // What it answers proves nothing, nor the version that Windows lists: it skips an exe that is in use.
         let there = || installed::find(&self.place, id).is_some_and(|app| app.version == entry.version);
         wait_for(REGISTRY_TIME, there).then_some(()).ok_or(Problem::InstallUnfinished)
     }
@@ -401,7 +413,8 @@ mod tests {
         const PING: &str = "C:\\Windows\\System32\\ping.exe";
         let own = Own::new();
         let exe = own.install(Id::Doclight, "1.0.0").join(Id::Doclight.exe());
-        std::fs::copy(PING, &exe).unwrap();
+        // An app that lasts and says that it is an old one.
+        std::fs::write(&exe, [std::fs::read(PING).unwrap(), crate::version::tests::stamp("1.0.0")].concat()).unwrap();
         let apps = own.1.local.join("apps");
         std::fs::create_dir(&apps).unwrap();
         std::fs::copy(PING, apps.join("setup.exe")).unwrap();

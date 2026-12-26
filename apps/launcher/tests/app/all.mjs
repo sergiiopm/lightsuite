@@ -6,7 +6,8 @@
  *   npm run test:app
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -14,13 +15,63 @@ import { alive, app, OFFERED, test, until } from "./harness.mjs";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const gone = (at, app) => !at.version(app) && !existsSync(at.file(`${app} Beta`));
+/** `hidden` says whether the window is shown and whether it is maximized, last. */
+const seen = async (t) => (await t.ask("window")).split(" ").at(-2) === "true";
 const uninstall = async (t, app) => {
   await t.press(`Más de ${app}`);
   await t.page.locator("[role=menuitem]").getByText("Desinstalar", { exact: true }).click();
   await t.page.locator("dialog[open] button").getByText("Desinstalar", { exact: true }).click();
 };
 
+/** Only the false app of this test, by its path. */
+const endApp = (at) => execFileSync("powershell", ["-NoProfile", "-Command",
+  `Get-Process doclight-beta -ErrorAction SilentlyContinue | Where-Object Path -eq '${at.file("Doclight Beta/doclight-beta.exe")}' | Stop-Process -Force`], { windowsHide: true });
+
+/** Somebody who opens an app and wants to update it at once. Whichever comes first, the other does not happen. */
+const quickly = (ms) => [async (at) => {
+  await at.install("Doclight", "1.0.0-beta.9");
+  await at.orders("stays 60000");
+  const t = await at.start();
+  await t.has("Actualizar Doclight");
+  await t.page.evaluate(async (ms) => {
+    const press = (label) => document.querySelector(`[aria-label="${label}"]`)?.click();
+    press("Abrir Doclight");
+    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+    press("Actualizar Doclight");
+  }, ms);
+  await t.alert(/Doclight está abierto|no está listo todavía/);
+  await wait(1500);
+  const kinds = (await at.ran()).map((line) => line.split(" ")[0]);
+  assert(kinds.includes("open") !== kinds.includes("begin"), kinds.join());
+  assert.doesNotMatch((await t.page.locator("[role=alert]").allInnerTexts()).join(), /no arranca/);
+  endApp(at);
+  await t.stop();
+}];
+
 const tests = {
+  "opened and updated in the same instant": quickly(0),
+  "opened and updated 60 ms later": quickly(60),
+  "opened and updated 300 ms later": quickly(300),
+
+  "an exe that the installer could not replace is not updated": [async (at) => {
+    await at.install("Doclight", "1.0.0-beta.9");
+    const holder = spawn("powershell", ["-NoProfile", "-Command", `$f = [IO.File]::Open('${at.file("Doclight Beta/doclight-beta.exe")}', 'Open', 'Read', 'Read'); 'held'; [void][Console]::In.ReadLine(); $f.Close()`], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+    await once(holder.stdout, "data");
+    const t = await at.start();
+    await t.press("Actualizar Doclight");
+    await t.alert(/instalación de Doclight no ha terminado/);
+    // Windows believes that it is the new one.
+    assert.equal(at.version("Doclight"), OFFERED.Doclight);
+    await t.has("Actualizar Doclight");
+    assert.equal(await t.page.locator(".app-version").first().innerText(), "1.0.0-beta.9");
+    holder.stdin.end("\n");
+    await once(holder, "exit");
+    await t.press("Actualizar Doclight");
+    await until(async () => (await t.page.locator(".app-version").first().innerText()) === OFFERED.Doclight, "it did not update");
+    assert.equal(await t.button("Actualizar Doclight").count(), 0);
+    await t.stop();
+  }],
+
   "nothing installed, and it carries the four real ones": [async (at) => {
     const t = await at.start();
     for (const app of Object.keys(OFFERED)) await t.has(`Instalar ${app}`);
@@ -67,9 +118,7 @@ const tests = {
     await uninstall(t, "Doclight");
     await wait(1500);
     assert.deepEqual([at.version("Doclight"), await at.ran()], ["1.0.0-beta.9", ["open doclight-beta.exe "]]);
-    // Only the false app of this test, by its path.
-    const exe = at.file("Doclight Beta/doclight-beta.exe");
-    execFileSync("powershell", ["-NoProfile", "-Command", `Get-Process doclight-beta -ErrorAction SilentlyContinue | Where-Object Path -eq '${exe.replaceAll("/", "\\")}' | Stop-Process -Force`], { windowsHide: true });
+    endApp(at);
     await wait(300);
     await t.press("Actualizar Doclight");
     await until(async () => at.version("Doclight") === OFFERED.Doclight, "it did not update");
@@ -191,7 +240,7 @@ const tests = {
     await t.press("Instalar Prooflight");
     await t.has("Instalando Doclight");
     await t.ask("close");
-    await until(async () => (await t.ask("window")).includes("false"), "the window is still there", 5);
+    await until(async () => !(await seen(t)), "the window is still there", 5);
     assert(alive(t.pid));
     await until(() => !alive(t.pid), "the launcher did not end", 20);
     assert.deepEqual([at.version("Doclight"), at.version("Prooflight")], [OFFERED.Doclight, OFFERED.Prooflight]);
@@ -214,9 +263,9 @@ const tests = {
     await t.press("Instalar Doclight");
     await t.has("Instalando Doclight");
     await t.ask("close");
-    await until(async () => (await t.ask("window")).includes("false"), "the window is still there", 5);
+    await until(async () => !(await seen(t)), "the window is still there", 5);
     assert.equal(await t.ask("run "), "true");
-    await until(async () => (await t.ask("window")).includes("true"), "the window did not come back", 5);
+    await until(() => seen(t), "the window did not come back", 5);
     await t.has("Abrir Doclight");
     await wait(500);
     assert(alive(t.pid));

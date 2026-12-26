@@ -34,6 +34,17 @@ const examples = path.join(tauri, "target/debug/examples");
 const reg = (...given) => { try { return execFileSync("reg", given, { stdio: ["ignore", "pipe", "ignore"], encoding: "utf8", windowsHide: true }); } catch { return ""; } };
 
 export const OFFERED = { Doclight: "1.0.0-beta.10", Sheetlight: "1.1.0-beta.6", Slidelight: "1.0.0-beta.2", Prooflight: "1.0.0-beta.4" };
+/** What an exe has inside to say its version, after the bytes of another. See `version.rs`. */
+function stamped(bytes, version) {
+  const wide = (text) => Buffer.from(`${text}\0`, "utf16le");
+  const four = (one) => Buffer.concat([one, Buffer.alloc(-one.length & 3)]);
+  const block = Buffer.concat([
+    four(Buffer.concat([Buffer.from([0, 0, 52, 0, 0, 0]), wide("VS_VERSION_INFO"), Buffer.alloc(2), Buffer.from([0xbd, 0x04, 0xef, 0xfe]), Buffer.alloc(48), Buffer.alloc(6), wide("ProductVersion")])),
+    wide(version),
+  ]);
+  block.writeUInt16LE(block.length, 0);
+  return Buffer.concat([four(bytes), block]);
+}
 const setupOf = (name) => `${name} Beta_${OFFERED[name]}_x64-setup.exe`;
 
 /** A place for one run. `own: false` leaves the installers that the exe carries. */
@@ -67,7 +78,7 @@ export async function place({ own = true } = {}) {
     async install(app, version = OFFERED[app]) {
       const home = file(`${app} Beta`);
       await mkdir(home, { recursive: true });
-      for (const name of [`${app.toLowerCase()}-beta.exe`, "uninstall.exe"]) await copyFile(path.join(examples, "pretend.exe"), path.join(home, name));
+      for (const name of [`${app.toLowerCase()}-beta.exe`, "uninstall.exe"]) await writeFile(path.join(home, name), stamped(await readFile(path.join(examples, "pretend.exe")), version));
       for (const [value, text] of [["DisplayVersion", version], ["InstallLocation", `"${home}"`], ["UninstallString", `"${home}\\uninstall.exe"`]]) {
         reg("add", `${key}\\${app} Beta`, "/v", value, "/d", text, "/f");
         if (!reg("query", `${key}\\${app} Beta`, "/v", value)) throw new Error("the registry did not take it");

@@ -17,6 +17,18 @@ use std::time::Duration;
 use windows::core::HSTRING;
 use windows::Win32::System::Registry::{RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
 
+/// What an exe has inside to say its version. See `version.rs`.
+fn stamp(version: &str) -> Vec<u8> {
+    let wide = |text: &str| text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let mut block = [&[0, 0, 52, 0, 0, 0], &wide("VS_VERSION_INFO")[..], &[0, 0], &0xfeef_04bd_u32.to_le_bytes(), &[0; 48]].concat();
+    block.extend([&[0; 6], &wide("ProductVersion")[..]].concat());
+    block.resize(block.len().next_multiple_of(4), 0);
+    block.extend(wide(version));
+    let size = block.len() as u16;
+    block[..2].copy_from_slice(&size.to_le_bytes());
+    block
+}
+
 fn main() {
     let folder = PathBuf::from(std::env::var_os("LIGHTSUITE_DATA_DIR").expect("a folder"));
     let key = format!("Software\\LightsuiteTest\\{}", std::env::var("LIGHTSUITE_TEST_KEY").expect("a key"));
@@ -36,9 +48,13 @@ fn main() {
         pause("slow");
         let home = folder.join(product);
         std::fs::create_dir_all(&home).unwrap();
+        let mut bytes = std::fs::read(&exe).unwrap();
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+        bytes.extend(stamp(version));
         let app = format!("{}.exe", product.to_lowercase().replace(' ', "-"));
         for file in [app.as_str(), "uninstall.exe"] {
-            std::fs::copy(&exe, home.join(file)).unwrap();
+            // The real one also skips what it cannot write, and goes on.
+            let _ = std::fs::write(home.join(file), &bytes);
         }
         if order("half").is_none() {
             let quoted = |path: &Path| format!("\"{}\"", path.display());

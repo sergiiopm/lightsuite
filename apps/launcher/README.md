@@ -9,7 +9,7 @@ The launcher of the suite. It installs, updates, opens and uninstalls Doclight, 
 ## How it works
 
 - **It carries the four installers inside**, in `apps/` beside its exe, and never goes out to the internet. A newer Lightsuite brings newer apps, and then it offers "Update" beside those that are older. It never goes back to an older one.
-- An app is installed if Windows lists it (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`) and its exe and its uninstaller are there. If one of them is missing it is offered to be installed again, which puts it back. Only the `uninstall.exe` beside the exe is ever run, whatever Windows says. What an installer answers proves nothing, so the registry is read again after it.
+- An app is installed if Windows lists it (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`) and its exe and its uninstaller are there. If one of them is missing it is offered to be installed again, which puts it back. Only the `uninstall.exe` beside the exe is ever run, whatever Windows says. The version is the one that the exe says, because an installer skips an exe that is in use and lists the new version all the same. What the installer answers proves nothing either, so all of it is looked at again after it.
 - Each installer is compared with its SHA-256 just before it runs, and nobody can change it while it runs.
 - **It never closes an open app.** The installers end the running app without asking when they run in silence, and what was not saved would be lost. If the app is open, nothing is done and the window says so. The installers look for the name of the exe, so a copy that runs without being installed counts too.
 - If Lightsuite is killed in the middle of an installation, the installer goes on, and the next Lightsuite waits for it before running another.
@@ -29,7 +29,11 @@ The launcher of the suite. It installs, updates, opens and uninstalls Doclight, 
 
 ## Known limits
 
-- An app that is opened in the instant between the last look and its installer is closed by that installer.
+- An app that is started from outside Lightsuite just as its update or its removal begins can be closed by its installer, or make it end halfway. The window then says that it did not finish, and trying again with the app closed puts it right.
+- Of what an installer leaves, only the version of the exe is looked at, not each of its other files.
+- An installation that fails for lack of space leaves its files in the folder until it is tried again.
+- If an app newer than the one that Lightsuite carries loses its `uninstall.exe`, "Install" puts the older one.
+- A list of recent documents with 100,000 entries takes 25 seconds to show. The apps keep 30.
 - If something fails while the window is closed, nobody says it. The next time, the app is shown as it is.
 - What an app without a window does, or one of another user of the PC, is not seen.
 - The recent documents cannot be removed from here.

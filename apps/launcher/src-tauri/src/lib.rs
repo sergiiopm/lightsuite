@@ -25,6 +25,7 @@ mod recent;
 mod snap;
 mod suite;
 mod system;
+mod version;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/window.rs"]
 mod window;

@@ -9,6 +9,7 @@ use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
 
 use crate::place::Place;
+use crate::version;
 
 /// The four betas, and nothing else: other editions are other products, which are not shown or touched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -83,12 +84,13 @@ pub fn listed(place: &Place, id: Id) -> bool {
 
 pub fn find(place: &Place, id: Id) -> Option<Installed> {
     let key = format!("{}\\{}", place.key, id.product());
-    let version = value(&key, "DisplayVersion")?;
     let folder = value(&key, "InstallLocation")?;
     let folder = Path::new(unquoted(&folder));
     // Whatever Windows says of the uninstaller, only the one beside the exe is run.
     let (exe, uninstaller) = (folder.join(id.exe()), folder.join("uninstall.exe"));
-    (exe.is_file() && uninstaller.is_file()).then(|| Installed { version: version.trim().into(), exe, uninstaller })
+    // Not the version that Windows lists. See `version.rs`.
+    let version = version::of(&exe).filter(|_| uninstaller.is_file())?;
+    Some(Installed { version, exe, uninstaller })
 }
 
 /// Where its exe would be: that of Windows, or else the folder that its installer takes.
@@ -125,7 +127,7 @@ pub mod tests {
         pub fn install(&self, id: Id, version: &str) -> PathBuf {
             let folder = self.1.local.join(id.product());
             std::fs::create_dir_all(&folder).unwrap();
-            std::fs::write(folder.join(id.exe()), b"exe").unwrap();
+            std::fs::write(folder.join(id.exe()), version::tests::stamp(version)).unwrap();
             std::fs::write(folder.join("uninstall.exe"), b"exe").unwrap();
             let quoted = |path: &Path| format!("\"{}\"", path.display());
             self.set(
@@ -167,6 +169,16 @@ pub mod tests {
         own.set(Id::Doclight, &[("UninstallString", "\"C:\\Windows\\System32\\calc.exe\"")]);
         assert_eq!(find(&own.1, Id::Doclight).unwrap().uninstaller, folder.join("uninstall.exe"));
         std::fs::remove_file(folder.join("uninstall.exe")).unwrap();
+        assert_eq!(find(&own.1, Id::Doclight), None);
+    }
+
+    #[test]
+    fn the_exe_says_its_version_and_not_windows() {
+        let own = Own::new();
+        let folder = own.install(Id::Doclight, "1.0.0-beta.4");
+        own.set(Id::Doclight, &[("DisplayVersion", "1.0.0-beta.8")]);
+        assert_eq!(find(&own.1, Id::Doclight).unwrap().version, "1.0.0-beta.4");
+        std::fs::write(folder.join(Id::Doclight.exe()), b"not a word").unwrap();
         assert_eq!(find(&own.1, Id::Doclight), None);
     }
 
