@@ -3,7 +3,7 @@
 The fourth app of Lightsuite, Prooflight. This file says what is wanted, what is
 decided and where the work is, so that it can go on after the PC is switched off.
 
-Branch `feat/pdf-discovery`, from local `main` at cccfe11. Nothing is pushed or merged.
+It was made in the branch `feat/pdf-discovery`, which is in `main`.
 
 ## Start here (26 December 2026)
 

@@ -8,8 +8,7 @@ gallery of shapes, letters typed before their time, the bar that fits, copying s
   The exe of dd701b0 (`slidelight-candidate-beta1`) has no hooks of the tests: links, dictionary and printing are real there. Never run the tests on it.
 - Next, the reviewer looks at that correction only.
 
-Branch `feat/slidelight`, from `main`. Never merge or push `feat/slidelight-discovery`:
-its history holds a font that is not ours to publish.
+It was made in the branch `feat/slidelight`, which is in `main`.
 
 ## Goal
 
