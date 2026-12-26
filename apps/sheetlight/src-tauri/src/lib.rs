@@ -19,16 +19,38 @@ mod snap;
 #[cfg(windows)]
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]
 mod leftover;
-/// What the tests of `leftover` take from Doclight.
-#[cfg(all(test, windows))]
+/// The list that the launcher of the suite reads. The interface has its own.
+#[allow(dead_code)]
+#[path = "../../../doclight/src-tauri/src/recent.rs"]
+mod recent;
+/// What `recent` takes from Doclight, and the tests of `leftover`.
+mod documents {
+    pub fn name(path: &std::path::Path) -> String {
+        path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    }
+}
 mod disk {
+    pub use crate::files::atomic_write as write_own;
+
+    /// Milliseconds since 1970.
+    pub fn now() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    }
+
+    #[cfg(test)]
     pub mod tests {
+        use std::sync::atomic::{AtomicU32, Ordering};
+
         pub struct Folder(pub std::path::PathBuf);
         impl Folder {
             pub fn new() -> Self {
-                let folder = std::env::temp_dir().join(format!("sheetlight-leftover-{}", std::process::id()));
+                static NEXT: AtomicU32 = AtomicU32::new(0);
+                let folder = std::env::temp_dir().join(format!("sheetlight-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
                 std::fs::create_dir_all(&folder).unwrap();
                 Self(folder)
+            }
+            pub fn file(&self, name: &str, bytes: &[u8]) {
+                std::fs::write(self.0.join(name), bytes).unwrap();
             }
         }
         impl Drop for Folder {
@@ -90,6 +112,21 @@ fn take_launch_paths(state: tauri::State<LaunchState>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+#[tauri::command(async)]
+fn add_recent(path: PathBuf, recent: tauri::State<recent::RecentFiles>) {
+    recent.add(&path);
+}
+
+#[tauri::command(async)]
+fn forget_recent(path: PathBuf, recent: tauri::State<recent::RecentFiles>) {
+    recent.forget(&path);
+}
+
+#[tauri::command(async)]
+fn clear_recent(recent: tauri::State<recent::RecentFiles>) {
+    recent.clear();
+}
+
 /// One instance for each data folder.
 fn own_instance(data: &Path) -> String {
     let mut hash = DefaultHasher::new();
@@ -138,6 +175,7 @@ pub fn run() {
                 paths: Mutex::new(workbook_paths_from_args(&args)),
             });
             let data = own.clone().map_or_else(|| app.path().app_local_data_dir(), Ok)?;
+            app.manage(recent::RecentFiles::new(data.join("recent.json")));
             app.manage(engine::commands::start_engine(app.handle().clone(), data.join("recovery")));
             #[cfg(windows)]
             leftover::clear(&data);
@@ -161,6 +199,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             window_maximize_button,
             take_launch_paths,
+            add_recent,
+            forget_recent,
+            clear_recent,
             region::system_region,
             #[cfg(windows)]
             print::export_pdf,

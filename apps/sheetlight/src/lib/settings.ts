@@ -1,4 +1,6 @@
+import { invoke } from "@tauri-apps/api/core";
 import type { CsvOptions } from "@/engine/contract";
+import { isTauri } from "@/lib/is-tauri";
 import type { FunctionsLanguage } from "@/lib/locale";
 
 /**
@@ -147,7 +149,10 @@ export interface SettingsStore {
   subscribe(listener: () => void): () => void;
 }
 
-export function createSettingsStore(storage: SettingsStorage = defaultStorage()): SettingsStore {
+/** Told of each change of the recent files. */
+export type RecentCopy = (change: "add" | "forget" | "clear", path?: string) => void;
+
+export function createSettingsStore(storage: SettingsStorage = defaultStorage(), copy?: RecentCopy): SettingsStore {
   let state = loadSettings(storage);
   const listeners = new Set<() => void>();
   const set = (next: AppSettings) => {
@@ -163,12 +168,15 @@ export function createSettingsStore(storage: SettingsStorage = defaultStorage())
     },
     addRecentFile(path) {
       set({ ...state, recentFiles: withRecentFile(state.recentFiles, path) });
+      copy?.("add", path);
     },
     removeRecentFile(path) {
       set({ ...state, recentFiles: withoutRecentFile(state.recentFiles, path) });
+      copy?.("forget", path);
     },
     clearRecentFiles() {
       set({ ...state, recentFiles: [] });
+      copy?.("clear");
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -181,8 +189,13 @@ export function createSettingsStore(storage: SettingsStorage = defaultStorage())
 
 let appSettings: SettingsStore | null = null;
 
+/** `recent.json`, for the launcher of the suite. Failing to write it is not an error for the user. */
+const copyRecent: RecentCopy = (change, path) => {
+  if (isTauri()) void invoke(`${change}_recent`, { path }).catch(() => {});
+};
+
 /** The app-wide settings store (localStorage). */
 export function getSettingsStore(): SettingsStore {
-  appSettings ??= createSettingsStore();
+  appSettings ??= createSettingsStore(undefined, copyRecent);
   return appSettings;
 }
