@@ -147,3 +147,31 @@ Pasting a chart and adding a link in a file with those types: the test did not m
 - **Eight real files without any default**, from the public tests of LibreOffice: five written by LibreOffice 5, one by 4.2, one by Word and one with a prefix in its types. In each, some text, a picture in the header and a picture in a note, saved apart. Word opens the 24. They are less rare than was said above: 89 of the 1,539 files there have none.
 - **Nothing else moved.** Ten documents with the usual types, a letter and then a picture in each: `[Content_Types].xml` is the same byte for byte as with beta 5, and so is every other part but the date in `core.xml`. Word opens the 20.
 - **The text box** that grows has 114.6 points, as in Word, its PDF has the eight lines, and undoing gives back the document of the file. The other known limits of beta 5 stay.
+
+## Beta 7
+
+26 December 2026. `doclight-beta.exe` of 147cd05 (SHA-256 `72745ff6…57beed`). **Verdict: deliver once fault 1 is fixed.** The outline by the name of the style is right.
+
+**1. `ENTRA`. Updating a table of contents that does not say its levels loses the entries from level 4 down, without a notice.**
+- Steps: open a file whose table is `TOC \h \u \z`, with no `\o "1-n"`, put the caret in it, "Actualizar". `F9` goes through the same code.
+- Expected: Word takes the nine levels. Got: three. In `testTOCFlag_u.docx`, from the public tests of LibreOffice, 7 entries before and in Word, 4 after. In three files made with the npm library `docx`, with headings of six levels, 18 entries become 9, also when the
+  instruction names them (`\t "Heading 1,1,…Heading 6,6,"`). With `\o "1-6"` the 18 stay. The headings and the text are not touched, and Word can build the table again.
+- Cause: `tocLevels` (`features/insert/fields.ts:134`) answers 3 when there is no range. For a table that is already in the file it should be 9, or the highest level of its `\t`.
+- The line is older, and beta 6 loses the same three entries in `testTOCFlag_u.docx`. What is new is its reach: in files whose styles have no level, beta 6 saw no headings and did not offer to rebuild the table. Now it does.
+
+What was right:
+- **Outline against `Paragraph.OutlineLevel` of Word, 39 documents**: npm `docx`, LibreOffice 5.1 to 26.8, one that by its parts seems to come from Google Docs, Word in Spanish, German, Dutch, Portuguese, Hungarian, French and English, styles without a level, styles based on
+  a heading, level 9 and levels in the paragraph itself. In 38 the headings, their order and their levels are the same. The other is under known limits.
+- **Updating the table, 16 real files**: Word opens all of them. Apart from fault 1 no entry is lost, in files with and without levels in the styles.
+- **Saving, 12 files**: untouched, each is the same byte for byte. After one letter, `styles.xml` is the same byte for byte, and only `document.xml` and `core.xml` change.
+- **`.md`**: the headings come out with their level, `#` to `######`. A heading inside a table comes out as text of the cell.
+- **The look of a heading style, 10 files**: italic and underline put into the style and saved. Word opens the 10, shows the change, and every outline level is the same as before. In `styles.xml` only that style changes, and no level is written into it.
+
+Known limits, none of them new:
+- `tdf154478.docx`, with two tables of contents, shows one of its two headings. Beta 6 does the same.
+- With some multilevel lists the number of a heading is not the one of Word (`tdf157131.docx`, `tdf170602.docx`), and updating writes that number in the table.
+- In four files the dialog does not recognise the table and offers only to insert another (`toc_doc.docx`, `TOC_field_f.docx`, `linked_char_style_heading.docx` and one made with npm `docx`). Not looked into.
+- With two tables in a file, "Actualizar" does one.
+- An empty paragraph with a heading style gives an empty `#` line in the `.md`.
+
+Not checked: a table of contents written by Google Docs itself, as there was no such file at hand. If its instruction has no range, fault 1 is what happens to it.
