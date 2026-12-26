@@ -41,7 +41,7 @@ How it compares with Excel, one by one, is in [`docs/qa/FINDINGS.md`](docs/qa/FI
 - Opening a file that is already open does not move it to the top of the recent files.
 - Hyperlinks and groups of rows or columns cannot be made. Those of a file are kept.
 - A row does not grow by itself with turned text, nor with a word longer than its cell.
-- When a row whose height is in the file grows here, the height that is saved is the old one, and Excel shows that until the row is fitted again.
+- In a very narrow column, a row can be one or two lines taller than it needs.
 - The height that a sheet gives to its empty rows, and the option that hides all the rows after the last one, are kept in the file but not applied. Those sheets can look different, and end their pages in other rows than in Excel.
 - A wrapped text that does not fit in its merged cell shows its last line, where Excel shows the first.
 
