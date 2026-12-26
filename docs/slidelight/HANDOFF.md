@@ -2,10 +2,11 @@
 
 **2026-12-26. There is one branch.** `feat/slidelight` has the work of `feat/slidelight-show` and `main`. Done and committed: format, tables, the
 gallery of shapes, letters typed before their time, the bar that fits, copying slides between decks, and all that the installer needs.
-- "Slidelight Beta" 1.0.0-beta.1 is built from c07f822, exe and installer (`slidelight-candidate-beta1b`): `node src-tauri/beta.mjs <worktree> <folder>` from `apps/slidelight`, here step by
+- The review of the first beta (`REVIEW-BETA1.md`) found one fault, corrected: a new `.rels` had no type in decks without a default for them, and
+  PowerPoint refused the file. "Slidelight Beta" 1.0.0-beta.2 has it, exe and installer (`slidelight-candidate-beta2`): `node src-tauri/beta.mjs <worktree> <folder>` from `apps/slidelight`, here step by
   step with `--only`, because a turn on this PC lasts ten minutes. The installer has not been run.
   The exe of dd701b0 (`slidelight-candidate-beta1`) has no hooks of the tests: links, dictionary and printing are real there. Never run the tests on it.
-- Next, one review on that exe.
+- Next, the reviewer looks at that correction only.
 
 Branch `feat/slidelight`, from `main`. Never merge or push `feat/slidelight-discovery`:
 its history holds a font that is not ours to publish.
@@ -233,5 +234,8 @@ Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, p
 
 ## Next
 
-1. One review of "Slidelight Beta" 1.0.0-beta.1, on the exe that is given out.
+1. After the beta, first of all:
+   - A click just below the title of a new deck should make a line of text. Now it goes to the notes.
+   - Letters lost at times in the last cells of a table with keys at machine speed (0 ms apart). See `leaveCell` in `src/stage/live.ts`: the loss is silent.
+   - Slide 6 of `template-Pitchbook` numbers a list (2)(3)(4) in the PDF, and PowerPoint (1)(2)(3). Cause not found; the file does not change.
 2. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.

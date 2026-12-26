@@ -31,6 +31,16 @@ A deck written here is one text, the script, and its slides compose themselves f
 - Comments cannot be written or answered.
 - Several slides can be copied, moved and deleted together. Duplicating and hiding is one by one.
 - Slides of a strict Open XML file cannot be pasted in a normal one, or the other way round.
+- In a new presentation, a click just below the title writes in the notes of who presents, and not on the slide. `Enter` after the title writes the text of the slide.
+- Links can be added and changed in the script only. Those of a deck made in PowerPoint work, and cannot be edited.
+- Slides that are pasted with the look of the new presentation can lose the design of a cover, or leave white text on white. "Keep the original look", right after pasting, gives it back.
+- When slides are copied, links to other slides that were not copied are lost. A notice names them.
+- A row added beside empty cells can come out taller than the others.
+- A table inserted in a slide of the script that already has text lies over it. Move it or the text.
+- Some tables that have no style in PowerPoint are drawn with color. The file does not change.
+- Large photos take one or two seconds each, and longer when there are many.
+- A long name of a section is cut in the list.
+- When a deck opens with several notices, they take a good part of a low window until they are closed.
 - It does not open old `.ppt` files or files with a password.
 
 The whole list is in the [handoff](../../docs/slidelight/HANDOFF.md).
