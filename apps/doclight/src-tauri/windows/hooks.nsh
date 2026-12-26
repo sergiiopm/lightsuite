@@ -11,6 +11,7 @@
 !macro DOCLIGHT_NAMES
   !ifndef DOCLIGHT_ID
     !searchreplace DOCLIGHT_ID "${PRODUCTNAME}" " " ""
+    !searchparse /noerrors "${PRODUCTNAME}" " Beta" DOCLIGHT_BETA
   !endif
 !macroend
 
@@ -25,12 +26,16 @@
   WriteRegStr SHCTX "Software\Classes\${PROGID}\shell\open\command" "" '"${DOCLIGHT_EXE}" "%1"'
 !macroend
 
-; Not in the `OpenWithProgids` of the extension. Windows then no longer trusts the program of a type that nobody chose
-; by hand, and opens this one or asks. As a registered application it is offered just the same. Older betas wrote it.
+; When a new program offers itself for a type that nobody gave to one by hand, Windows asks which one to use the next time that a
+; file is opened. It happens with `RegisteredApplications`, and with the `OpenWithProgids` or the `OpenWithList` of the type. The beta
+; does none of the three, so what is there goes on opening its files. "Open with" has it in the whole list. What older
+; betas wrote is taken out.
 !macro DOCLIGHT_EXTENSION EXTENSION PROGID
   DeleteRegValue SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids" "${PROGID}"
   WriteRegStr SHCTX "${DOCLIGHT_APP}\SupportedTypes" "${EXTENSION}" ""
-  WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
+  !ifndef DOCLIGHT_BETA
+    WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
+  !endif
 !macroend
 
 !macro DOCLIGHT_FORGET EXTENSION PROGID
@@ -61,10 +66,15 @@
   !insertmacro DOCLIGHT_EXTENSION ".markdown" "${DOCLIGHT_ID}.Markdown"
   !insertmacro DOCLIGHT_EXTENSION ".txt" "${DOCLIGHT_ID}.Txt"
 
-  WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
-  WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities" "ApplicationDescription" "A light document editor"
-  WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities" "ApplicationIcon" "${DOCLIGHT_EXE},0"
-  WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${DOCLIGHT_KEY}\Capabilities"
+  !ifdef DOCLIGHT_BETA
+    DeleteRegValue SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}"
+    DeleteRegKey SHCTX "${DOCLIGHT_KEY}\Capabilities"
+  !else
+    WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
+    WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities" "ApplicationDescription" "A light document editor"
+    WriteRegStr SHCTX "${DOCLIGHT_KEY}\Capabilities" "ApplicationIcon" "${DOCLIGHT_EXE},0"
+    WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${DOCLIGHT_KEY}\Capabilities"
+  !endif
   !insertmacro DOCLIGHT_REFRESH
 !macroend
 
