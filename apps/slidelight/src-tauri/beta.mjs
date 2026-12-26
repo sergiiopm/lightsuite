@@ -189,13 +189,15 @@ async function clean() {
     const sample = bytes.subarray(bytes.length >> 1, (bytes.length >> 1) + 48);
     if (new Set(sample).size > 16) samples.push(sample);
   }
+  // The licenses name the authors, and one can be called as the PC.
+  const pc = hostname().toLowerCase();
   for (const file of given) {
     const bytes = await readFile(file);
     const narrow = bytes.toString("latin1").toLowerCase();
-    const found = forms.findIndex((word) => [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => {
+    const found = forms.findIndex((word) => !(word === pc && file.endsWith("NOTICES.txt")) && [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => {
       // The name of a PC can be part of that of somebody who wrote a library.
       for (let place = narrow.indexOf(form); place >= 0; place = narrow.indexOf(form, place + 1)) {
-        if (word !== hostname().toLowerCase() || !/[a-z0-9]/.test(narrow[place - 1] + narrow[place + form.length])) return true;
+        if (word !== pc || !/[a-z0-9]/.test(narrow[place - 1] + narrow[place + form.length])) return true;
       }
       return false;
     }));

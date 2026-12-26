@@ -2,8 +2,10 @@
 
 **2026-12-26. There is one branch.** `feat/slidelight` has the work of `feat/slidelight-show` and `main`. Done and committed: format, tables, the
 gallery of shapes, letters typed before their time, the bar that fits, copying slides between decks, and all that the installer needs.
-- Next, the beta: `node src-tauri/beta.mjs <worktree> <folder>` from `apps/slidelight`. **It has not been run yet**, nor the installer built.
-- Then one review, the README and `REVIEW-APP.md`.
+- "Slidelight Beta" 1.0.0-beta.1 is built, exe and installer: `node src-tauri/beta.mjs <worktree> <folder>` from `apps/slidelight`, here step by
+  step with `--only`, because a turn on this PC lasts ten minutes. The installer has not been run.
+  The exe of dd701b0 (`slidelight-candidate-beta1`) has no hooks of the tests: links, dictionary and printing are real there. Never run the tests on it.
+- Next, one review on that exe.
 
 Branch `feat/slidelight`, from `main`. Never merge or push `feat/slidelight-discovery`:
 its history holds a font that is not ours to publish.
@@ -185,9 +187,9 @@ that day with less load (10 to 14 ms). To be measured again on an idle one.
 - Opening in PowerPoint with its repair dialog visible: it ran without alerts, in which case a
   file it would repair fails to open.
 - Speed on an idle PC.
-- The installer: what it needs is written, after Doclight's, and it has never been built.
+- The installer: it is built, and nobody has installed, updated or removed the app with it.
 
-Debug builds with a data folder of their own never open a browser nor change the dictionary of the person: they write
+Any build with a data folder of its own (`SLIDELIGHT_DATA_DIR`) never opens a browser nor changes the dictionary of the person: it writes
 to `opened` and `learned` in that folder (`trouble.rs`).
 
 ## Copying slides between decks (`feat/slidelight-show`, 2026-12-26)
