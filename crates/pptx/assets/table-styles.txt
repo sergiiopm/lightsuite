@@ -1,0 +1,265 @@
+# How the table styles that every Office has look. A file may only name one, and never say how it is.
+# `tables.rs` makes the elements of ECMA-376 out of this (part 1, 20.1.4.2). The README of this folder says where it comes from.
+#
+# = <number of the accent, or -> <the name a file gives it>
+# <region>: what it changes, with commas. Below its regions, a style is over.
+#   text <color>    fill <color>|none|theme<n>:<color>    effect theme<n>:<color>    bold
+#   <edges> <line>  edges are l r t b, and h v between cells. A line is <points>:<color>, double<points>:<color>, theme<n>:<color> or none
+# A color is one of the theme. `accent` is that of the style and `next` the one after it. `~20` is a tint, `_20` a shade, `%20` its opacity.
+
+= 1 5C22544A-7EE6-4342-B048-85BDC9FD1C3A
+= 2 21E4AEA4-8DFA-4A89-87EB-49C32662AFE0
+= 3 F5AB1C69-6EDB-4FF4-983F-18BD219EF322
+= 4 00A15C55-8517-42AA-B614-E9B94910E393
+= 5 7DF18680-E054-41AD-8BC1-D1AEF772440D
+= 6 93296810-A885-4BE3-A3E7-6D5BEEA58F35
+all: text dk1, lrtbhv 1:lt1, fill accent~20
+rows: fill accent~40
+columns: fill accent~40
+last-column: bold, text lt1, fill accent
+first-column: bold, text lt1, fill accent
+last-row: bold, text lt1, t 3:lt1, fill accent
+first-row: bold, text lt1, b 3:lt1, fill accent
+
+= - 793D81CF-94F2-401A-BA57-92F5A7B2D0C5
+all: text dk1, lrtbh 1:dk1, v none, fill lt1
+rows: fill dk1~20
+columns: fill dk1~20
+last-column: bold
+first-column: bold
+last-row: bold, t double4:dk1, fill lt1
+first-row: bold, text lt1, fill dk1
+
+= 1 B301B821-A1FF-4177-AEE7-76D212191A09
+= 2 9DCAF9ED-07DC-4A11-8D7F-57B35C25682E
+= 3 1FECB4D8-DB02-4DC6-A0A2-4F2EBAE1DC90
+= 4 1E171933-4619-4E11-9A3F-F7608DF75F80
+= 5 FABFCF23-3B69-468F-B69F-88F6DE6A72F2
+= 6 10A1B5D5-9B99-4C35-A422-299274C87663
+all: text dk1, lrtbh 1:accent, v none, fill lt1
+rows: fill accent~20
+columns: fill accent~20
+last-column: bold
+first-column: bold
+last-row: bold, t double4:accent, fill lt1
+first-row: bold, text lt1, fill accent
+
+= - 073A0DAA-6AF3-43AB-8588-CEC1D06C72B9
+all: text dk1, lrtbhv 1:lt1, fill dk1~20
+rows: fill dk1~40
+columns: fill dk1~40
+last-column: bold, text lt1, fill dk1
+first-column: bold, text lt1, fill dk1
+last-row: bold, text lt1, t 3:lt1, fill dk1
+first-row: bold, text lt1, b 3:lt1, fill dk1
+
+= - 8EC20E35-A176-4012-BC5E-935CFFF8708E
+all: text dk1, lrhv none, tb 2:dk1, fill lt1
+rows: fill dk1~20
+columns: fill dk1~20
+last-column: bold, text lt1, fill dk1
+first-column: bold, text lt1, fill dk1
+last-row: bold, t double4:dk1, fill lt1
+bottom-right: bold, text dk1
+bottom-left: bold, text dk1
+first-row: bold, text lt1, b 2:dk1, fill dk1
+
+= 1 6E25E649-3F16-4E02-A733-19D2CDBF48F0
+= 2 85BE263C-DBD7-4A20-BB59-AAB30ACAA65A
+= 3 EB344D84-9AFB-497E-A393-DC336BA19D2E
+= 4 EB9631B5-78F2-41C9-869B-9F39066F8104
+= 5 74C1A8A3-306A-4EB7-A6B1-4F7E0EB9C5D6
+= 6 2A488322-F2BA-4B5B-9748-0D474271808F
+all: text dk1, lrhv none, tb 2:dk1, fill lt1
+rows: fill dk1~20
+columns: fill dk1~20
+last-column: bold, text lt1, fill accent
+first-column: bold, text lt1, fill accent
+last-row: bold, t double4:dk1, fill lt1
+bottom-right: bold, text dk1
+bottom-left: bold, text dk1
+first-row: bold, text lt1, b 2:dk1, fill accent
+
+= - D7AC3CCA-C797-4891-BE02-D94E43425B78
+all: text dk1, lrtbhv 1:dk1, fill dk1~20
+rows: fill dk1~40
+columns: fill dk1~40
+last-column: bold
+first-column: bold
+last-row: bold, t 2:dk1, fill dk1~20
+first-row: bold, fill dk1~20
+
+= 1 69CF1AB2-1976-4502-BF36-3FF5EA218861
+= 2 8A107856-5554-42FB-B03E-39F5DBC370BA
+= 3 0505E3EF-67EA-436B-97B2-0124C06EBD24
+= 4 C4B1156A-380E-4F78-BDF5-A606A8083BF9
+= 5 22838BEF-8BB2-4498-84A7-C5851F593DF1
+= 6 16D9F66E-5EB9-4882-86FB-DCBF35E3C3E4
+all: text dk1, lrtbhv 1:accent, fill accent~20
+rows: fill accent~40
+columns: fill accent~40
+last-column: bold
+first-column: bold
+last-row: bold, t 2:accent, fill accent~20
+first-row: bold, fill accent~20
+
+= - E8034E78-7F5D-4C2E-B375-FC64B27BC917
+all: text lt1, lrtbhv none, fill dk1~20
+rows: fill dk1~40
+columns: fill dk1~40
+last-column: bold, l 2:lt1, fill dk1~60
+first-column: bold, r 2:lt1, fill dk1~60
+last-row: bold, t 2:lt1, fill dk1~60
+bottom-right: l none
+bottom-left: r none
+first-row: bold, b 2:lt1, fill dk1
+top-right: l none
+top-left: r none
+
+= 1 125E5076-3810-47DD-B79F-674D7AD40C01
+= 2 37CE84F3-28C3-443E-9E96-99CF82512B78
+= 3 D03447BB-5D67-496B-8E87-E561075AD55C
+= 4 E929F9F4-4A8F-4326-A1B4-22849713DDAB
+= 5 8FD4443E-F989-4FC4-A0C8-D5A2AF1F390B
+= 6 AF606853-7671-496A-8E4F-DF71F8EC918B
+all: text lt1, lrtbhv none, fill accent
+rows: fill accent_60
+columns: fill accent_60
+last-column: bold, l 2:lt1, fill accent_60
+first-column: bold, r 2:lt1, fill accent_60
+last-row: bold, t 2:lt1, fill accent_40
+bottom-right: l none
+bottom-left: r none
+first-row: bold, b 2:lt1, fill dk1
+top-right: l none
+top-left: r none
+
+= - 5202B0CA-FC54-4496-8BCA-5EF66A818D29
+all: text dk1, lrtbhv none, fill dk1~20
+rows: fill dk1~40
+columns: fill dk1~40
+last-column: bold
+first-column: bold
+last-row: bold, t double4:dk1, fill dk1~20
+first-row: bold, text lt1, fill dk1
+
+= 1 0660B408-B3CF-4A94-85FC-2B1E0A45F4A2
+= 3 91EBBBCC-DAD2-459C-BE2E-F6DE35CF9A28
+= 5 46F890A9-2807-4EBB-B81D-B2AA78EC7F39
+all: text dk1, lrtbhv none, fill accent~20
+rows: fill accent~40
+columns: fill accent~40
+last-column: bold
+first-column: bold
+last-row: bold, t double4:dk1, fill accent~20
+first-row: bold, text lt1, fill next
+
+= - 9D7B26C5-4107-4FEC-AEDC-1716B250A1EF
+all: text tx1, lrhv none, tb 1:tx1, fill none
+rows: fill tx1%20
+columns: fill tx1%20
+last-column: bold
+first-column: bold
+last-row: bold, t 1:tx1, fill none
+first-row: bold, b 1:tx1, fill none
+
+= 1 3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5
+= 2 0E3FDE45-AF77-4B5C-9715-49D594BDF05E
+= 3 C083E6E3-FA7D-4D7B-A595-EF9225AFEA82
+= 4 D27102A9-8310-4765-A935-A1911B00CA55
+= 5 5FD0F851-EC5A-4D38-B0AD-8093EC10F338
+= 6 68D230F3-CF80-4859-8CE7-A43EE81993B5
+all: text tx1, lrhv none, tb 1:accent, fill none
+rows: fill accent%20
+columns: fill accent%20
+last-column: bold
+first-column: bold
+last-row: bold, t 1:accent, fill none
+first-row: bold, b 1:accent, fill none
+
+= - 7E9639D4-E3E2-4D34-9284-5A2195B3D0D7
+all: text tx1, lrtb theme1:tx1, hv none, fill none
+rows: tb theme1:tx1
+columns: lr theme1:tx1
+other-columns: lr theme1:tx1
+last-column: bold
+first-column: bold
+last-row: bold, t double4:tx1
+first-row: bold, text bg1, fill theme1:tx1
+
+= 1 69012ECD-51FC-41F1-AA8D-1B2483CD663E
+= 2 72833802-FEF1-4C79-8D5D-14CF1EAF98D9
+= 3 F2DE63D5-997A-4646-A377-4702673A728D
+= 4 17292A2E-F333-43FB-9621-5CBBE7FDCDCB
+= 5 5A111915-BE36-4E01-A7E5-04B1672EAD32
+= 6 912C8C85-51F0-491E-9774-3900AFEF0FD7
+all: text tx1, lrtb theme1:accent, hv none, fill none
+rows: tb theme1:accent
+columns: lr theme1:accent
+other-columns: lr theme1:accent
+last-column: bold
+first-column: bold
+last-row: bold, t double4:accent
+first-row: bold, text bg1, fill theme1:accent
+
+= - 616DA210-FB5B-4158-B5E0-FEB733F419BA
+all: text tx1, lrtbhv 1:tx1, fill none
+rows: fill tx1%20
+columns: fill tx1%20
+last-column: bold
+first-column: bold
+last-row: bold, t double4:tx1, fill none
+first-row: bold, b 2:tx1, fill none
+
+= 1 BC89EF96-8CEA-46FF-86C4-4CE0E7609802
+= 2 5DA37D80-6434-44D0-A028-1B22A696006F
+= 3 8799B23B-EC83-4686-B30A-512413B5E67A
+= 4 ED083AE6-46FA-4A59-8FB0-9F97EB10719F
+= 5 BDBED569-4797-4DF1-A0F4-6AAB3CD982D8
+= 6 E8B1032C-EA38-4F05-BA0D-38AFFFC7BED3
+all: text tx1, lrtbhv 1:accent, fill none
+rows: fill accent%20
+columns: fill accent%20
+last-column: bold
+first-column: bold
+last-row: bold, t double4:accent, fill none
+first-row: bold, b 2:accent, fill none
+
+= - 2D5ABB26-0587-4C30-8999-92F81FD0307C
+all: text tx1, lrtbhv none, fill none
+
+= 1 3C2FFA5D-87B4-456A-9821-1D502468CF0F
+= 2 284E427A-3D55-4303-BF80-6455036E1DE7
+= 3 69C7853C-536D-4A76-A0AE-DD22124D55A5
+= 4 775DCB02-9BB8-47FD-8907-85C794F793BA
+= 5 35758FB7-9AC5-4552-8A53-C91805E547FA
+= 6 08FB837D-C827-4EFA-A057-4D05807E0F7C
+behind: fill theme2:accent, effect theme1:accent
+all: text dk1, lrtbhv theme1:accent, fill none
+rows: fill accent%40
+columns: tb theme1:accent, fill accent%40
+last-column: bold, l theme2:accent, rtbh theme1:accent, v none
+first-column: bold, ltbh theme1:accent, r theme2:accent, v none
+last-row: bold, lr theme1:accent, tb theme2:accent, hv none, fill none
+first-row: bold, text lt1, lrt theme1:accent, b theme2:lt1, hv none, fill accent
+
+= - 5940675A-B579-460E-94D1-54222C63F5DA
+all: text tx1, lrtbhv 1:tx1, fill none
+
+= 1 D113A9D2-9D6B-4929-AA2D-F23B5EE8CBE7
+= 2 18603FDC-E32A-4AB5-989C-0864C3EAD2B8
+= 3 306799F8-075E-4A3A-A7F6-7FBC6576F1A4
+= 4 E269D01E-BC32-4049-B463-5C60D7B0CCD2
+= 5 327F97BB-C833-4FB7-BDE5-3F7075034690
+= 6 638B1855-1B75-4FBE-930C-398BA8C253C6
+behind: fill theme3:accent, effect theme3:accent
+all: text lt1, lrtb theme1:accent~50, hv none, fill none
+rows: fill lt1%20
+columns: fill lt1%20
+last-column: bold, l theme2:lt1
+first-column: bold, r theme2:lt1
+last-row: bold, t theme2:lt1, fill none
+bottom-right: lt none
+bottom-left: rt none
+first-row: bold, b theme3:lt1, fill none
+top-right: b none

@@ -4,6 +4,7 @@
 use tauri::http::{header, Request, Response, StatusCode};
 
 use crate::documents::Store;
+use crate::reels;
 
 pub const SCHEME: &str = "slidelight-media";
 
@@ -23,7 +24,11 @@ pub fn respond(store: &Store, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         };
         return response.unwrap_or_default();
     }
-    let found = request.uri().path().trim_start_matches('/').split_once('/').and_then(|(id, part)| store.media(id, &percent_decode(part)));
+    let asked = request.uri().path().trim_start_matches('/').split_once('/').map(|(id, part)| (id, percent_decode(part)));
+    if let Some((id, part, mime)) = asked.as_ref().and_then(|(id, part)| Some((id, part, reels::mime(part)?))) {
+        return play(store, id, part, mime, request.headers().get(header::RANGE).and_then(|r| r.to_str().ok())).unwrap_or_default();
+    }
+    let found = asked.and_then(|(id, part)| store.media(id, &part));
     let response = match found {
         Some((bytes, mime)) => builder
             .header(header::CONTENT_TYPE, mime)
@@ -34,6 +39,30 @@ pub fn respond(store: &Store, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         None => builder.status(StatusCode::NOT_FOUND).body(Vec::new()),
     };
     response.unwrap_or_default()
+}
+
+/// A piece of a video or a sound. The browser asks for the next one when it needs it.
+fn play(store: &Store, id: &str, part: &str, mime: &str, asked: Option<&str>) -> tauri::http::Result<Response<Vec<u8>>> {
+    let builder = Response::builder().header(header::X_CONTENT_TYPE_OPTIONS, "nosniff").header(header::CACHE_CONTROL, "no-store");
+    let Some(reel) = store.reel(id, part) else { return builder.status(StatusCode::NOT_FOUND).body(Vec::new()) };
+    let size = reel.size();
+    let Some(range) = reels::range(asked, size) else {
+        return builder.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{size}")).body(Vec::new());
+    };
+    match reel.read(range.clone()) {
+        Ok(bytes) => builder
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::ACCEPT_RANGES, "bytes")
+            .header(header::CONTENT_RANGE, format!("bytes {}-{}/{size}", range.start, range.end - 1))
+            .body(bytes),
+        Err(_) => builder.status(StatusCode::INTERNAL_SERVER_ERROR).body(Vec::new()),
+    }
+}
+
+/// As `encodeURIComponent`.
+pub fn percent_encode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// Undoes `encodeURIComponent`.

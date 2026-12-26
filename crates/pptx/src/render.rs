@@ -12,7 +12,8 @@ use drawing::{fonts, geometry, metafile, Canvas, Host, Src};
 
 use crate::deck::{child, parse, path, Deck};
 use crate::error::Result;
-use crate::package::Rel;
+use crate::ns::Ns;
+use crate::package::{resolve_target, Rel};
 use crate::shapes::{self, placeholder, Place, Space};
 use crate::xml::{escape_attr, escape_text, Doc, Id};
 
@@ -27,8 +28,9 @@ pub struct Rendered {
 pub struct Lacks {
     /// Fonts with text that this PC does not have. A similar one is drawn.
     pub fonts: Vec<String>,
-    /// Charts and other objects shown as an empty box.
-    pub objects: usize,
+    /// Kinds of the charts and other objects shown as an empty box, one for each. Also `layout`, `theme`, `picture` and `linked`,
+    /// which are not in the file.
+    pub objects: Vec<String>,
 }
 
 /// What a slide gives to its shapes.
@@ -51,6 +53,8 @@ pub(crate) struct Slide<'a> {
     media: RefCell<Vec<(String, String)>>,
     /// Shapes drawn with each id, to name the ones that repeat it.
     seen: RefCell<HashMap<u32, usize>>,
+    /// Kinds of the pictures that are not in the file.
+    gone: RefCell<Vec<String>>,
 }
 
 impl Deck {
@@ -79,18 +83,22 @@ impl Deck {
     pub(crate) fn with_slide<T>(&self, index: usize, base: Option<&str>, work: impl for<'s> FnOnce(&'s Slide<'s>, Canvas<'s>) -> Result<T>) -> Result<T> {
         let slide = self.slides()?.into_iter().nth(index).ok_or(crate::Error::Invalid("no such slide".into()))?;
         let parts = self.chain(&slide);
-        let texts = parts.iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&parts)?;
         let docs = parts.iter().zip(&texts).map(|(p, t)| parse(p, t)).collect::<Result<Vec<_>>>()?;
+        if docs[0].root().and_then(|r| path(&docs[0], r, &["cSld", "spTree"])).is_none() {
+            return Err(crate::Error::Invalid("a slide without shapes".into()));
+        }
         let srcs: Vec<Src> = docs.iter().zip(&parts).map(|(doc, part)| Src { doc, part }).collect();
         let theme_part = parts.last().and_then(|p| self.related(p, "theme")).unwrap_or_default();
-        let theme_text = self.text(&theme_part).unwrap_or_else(|_| "<theme/>".into());
+        let read = |part: &str| if self.sound(part) { self.text(part) } else { Ok("<none/>".into()) };
+        let theme_text = if self.sound(&theme_part) { self.text(&theme_part)? } else { crate::template::theme() };
         let theme = parse(&theme_part, &theme_text)?;
         let main_text = self.text(&self.main)?;
         let main = parse(&self.main, &main_text)?;
         let tables_part = self.related(&self.main, "tableStyles").unwrap_or_default();
-        let tables_text = self.text(&tables_part).unwrap_or_else(|_| "<none/>".into());
+        let tables_text = read(&tables_part)?;
         let tables = parse(&tables_part, &tables_text)?;
-        let known_text = known_tables(&texts[0]);
+        let known_text = crate::tables::named_in(&texts[0]);
         let known = parse("", &known_text)?;
 
         let mut maps = Vec::new();
@@ -113,6 +121,7 @@ impl Deck {
             own: Cell::new(false),
             media: RefCell::default(),
             seen: RefCell::default(),
+            gone: RefCell::default(),
         };
         // Several slides can be on one page.
         let mut canvas = Canvas::new(&slide, Src { doc: &theme, part: &theme_part }, Palette::new(&theme, &maps), format!("i{}", index + 1));
@@ -152,33 +161,23 @@ impl Deck {
             shapes(&slide.srcs[0], &mut body);
             let section = format!("<section style=\"width:{}px;height:{}px\">{body}</section>", px(w), px(h));
             let lacks = canvas.lacks();
-            Ok((section, slide.media.take(), Lacks { fonts: lacks.fonts, objects: lacks.objects.len() }))
+            // What is missing in the file itself goes first.
+            let mut objects = Vec::new();
+            let (layout, master) = (slide.srcs[1].part, slide.srcs[2].part);
+            if !self.sound(layout) || self.related(layout, "slideMaster").is_none_or(|m| !self.sound(&m)) {
+                objects.push("layout".into());
+            } else if !self.related(master, "theme").is_some_and(|t| self.sound(&t)) {
+                objects.push("theme".into());
+            }
+            objects.extend(slide.gone.take());
+            objects.extend(lacks.objects);
+            Ok((section, slide.media.take(), Lacks { fonts: lacks.fonts, objects }))
         })
     }
 }
 
 /// How a slide is drawn. The page uses the same text, so what is measured there is what is drawn here.
 pub const STYLE: &str = concat!(include_str!("../../drawing/assets/objects.css"), include_str!("../assets/slide.css"));
-
-/// The styles every Office has, of those that a slide names. Files leave them out sometimes.
-fn known_tables(slide: &str) -> String {
-    const ALL: &str = include_str!("../assets/tableStyles.xml");
-    let mut out = String::from("<a:tblStyleLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">");
-    let mut done: Vec<&str> = Vec::new();
-    for name in slide.split("<a:tableStyleId>").skip(1).filter_map(|t| t.split('<').next()) {
-        let id = name.trim_matches(['{', '}']);
-        if id.len() != 36 || done.contains(&id) {
-            continue;
-        }
-        done.push(id);
-        let Some(line) = ALL.lines().find(|l| l.contains(id)) else { continue };
-        let Some((head, body)) = line.split_once("\">") else { continue };
-        let accent = head.split(id).nth(1).and_then(|t| t.as_bytes().get(1)).map_or(0, |b| b - b'0');
-        let body = body.replace("ACC", &format!("accent{accent}")).replace("SEC", &format!("accent{}", accent + 1));
-        out.push_str(&format!("<a:tblStyle styleId=\"{name}\">{body}"));
-    }
-    out + "</a:tblStyleLst>"
-}
 
 /// Fonts that travel in the file, which nobody reads yet.
 fn embedded(main: &Doc) -> Vec<String> {
@@ -218,6 +217,20 @@ impl Slide<'_> {
             .unwrap_or(Fill::None);
         }
         Fill::None
+    }
+
+    /// What a picture has instead of its image: nothing, or one that is out of the file.
+    fn without_picture(&self, s: Src, shape: Id) -> Option<&'static str> {
+        let blip = path(s.doc, shape, &["blipFill", "blip"]).filter(|_| s.doc.local(shape) == "pic")?;
+        let nv = child(s.doc, shape, "nvPicPr").and_then(|n| child(s.doc, n, "cNvPr"));
+        if nv.and_then(|n| on(s, n, "hidden")) == Some(true) {
+            return None;
+        }
+        let there = |rel: &str| self.deck.rels(s.part).iter().any(|r| r.id == rel && !r.external && self.deck.exists(&resolve_target(s.part, &r.target)));
+        match s.doc.attr(blip, Ns::R, "embed") {
+            Some(rel) => (!there(&rel)).then_some("picture"),
+            None => s.doc.attr(blip, Ns::R, "link").map(|_| "linked"),
+        }
     }
 
     /// The name of an empty place, for who edits. [`STYLE`] hides it, so it is not on the slide.
@@ -397,7 +410,11 @@ impl Host for Slide<'_> {
     }
 
     fn field(&self, kind: &str) -> Option<String> {
-        (kind == "slidenum").then(|| self.number.to_string())
+        match kind {
+            "slidenum" => Some(self.number.to_string()),
+            "datetime1" | "datetimeFigureOut" => crate::footers::short_date(&self.deck.language(), self.deck.today?),
+            _ => None,
+        }
     }
 
     /// Placeholders take what they do not say from the ones of the layout and the master.
@@ -423,7 +440,11 @@ impl Host for Slide<'_> {
         let mut seen = self.seen.borrow_mut();
         let nth = seen.entry(id).or_default();
         *nth += 1;
-        format!(" data-id=\"{id}\" data-nth=\"{}\"", *nth - 1)
+        let lacks = self.without_picture(s, shape).map(|kind| {
+            self.gone.borrow_mut().push(kind.into());
+            format!(" data-lacks=\"{kind}\"")
+        });
+        format!(" data-id=\"{id}\" data-nth=\"{}\"{}", *nth - 1, lacks.unwrap_or_default())
     }
 
     fn behind(&self, p: &Place) -> Fill {

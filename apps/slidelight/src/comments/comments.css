@@ -1,0 +1,38 @@
+/* Comments beside the slide. The marks are ink with a white edge, as all that goes over a slide. */
+.work[data-comments] { grid-template-columns: minmax(0, 1fr) 264px; }
+.work[data-side][data-comments] { grid-template-columns: 236px minmax(0, 1fr) 264px; }
+.work[data-side][data-scripted][data-comments] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 264px; }
+.remarks { overflow: auto; min-width: 0; min-height: 0; padding: 20px 20px 40px; border-left: 1px solid var(--hair); background: var(--chrome); scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink-3) 70%, transparent) transparent; scroll-padding: 20px 0; font: 500 13px/1.45 var(--ui); }
+.remarks h2 { margin: 0 0 10px; font: 600 12px/1.4 var(--ui); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.remarks [role="group"] + [role="group"] { margin-top: 24px; }
+.remarks [aria-current] h2 { color: var(--ink); }
+.remark { padding-left: 14px; border-left: 3px solid var(--hair); outline: none; overflow-wrap: anywhere; user-select: text; cursor: default; transition: border-color 140ms ease; }
+.remark + .remark { margin-top: 14px; }
+.remark[data-active] { border-color: var(--ink); }
+.remark[data-done]:not([data-active]) { color: var(--ink-3); }
+.remark:focus-visible { box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--ink); border-radius: 2px; }
+.remark-said + .remark-said { margin-top: 9px; }
+.remark-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.remark-head b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remark-head time { color: var(--ink-3); white-space: nowrap; }
+.remark p { margin: 3px 0 0; white-space: pre-wrap; }
+.remark .remark-done { margin-top: 5px; color: var(--ink-3); }
+
+.show-live { position: relative; }
+.remark-marks { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.remark-mark {
+  position: absolute; left: clamp(2px, 100% * var(--x) - 11px, 100% - 24px); top: clamp(2px, 100% * var(--y) - 9px, 100% - 20px); width: 22px; height: 18px; padding: 0; border: 0; border-radius: 4px 4px 4px 0; pointer-events: auto; cursor: pointer;
+  background: #fff; color: #17181a; box-shadow: 0 0 0 1px #17181a, 0 0 0 2px #fff; font: 700 11px/18px var(--ui); font-variant-numeric: tabular-nums; text-align: center;
+}
+.remark-mark[data-active] { background: #17181a; color: #fff; }
+.remark-mark[data-done]:not([data-active]) { color: #6a6e75; box-shadow: 0 0 0 1px #6a6e75, 0 0 0 2px #fff; }
+.remark-mark:focus-visible { outline: 2px solid #17181a; outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .remark-mark:hover { background: #17181a; color: #fff; } }
+
+@media (max-width: 1000px) {
+  /* Without room beside, they go under the slide and take their place from it. */
+  .work[data-comments] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .work[data-side][data-comments]:not([data-scripted]) { grid-template-columns: 168px minmax(0, 1fr); }
+  .work[data-side][data-scripted][data-comments] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .remarks { grid-column: 1 / -1; max-height: min(34cqh, 260px); box-sizing: border-box; padding-block: 14px; border-left: 0; border-top: 1px solid var(--hair); }
+}

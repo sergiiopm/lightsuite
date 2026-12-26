@@ -14,6 +14,7 @@ use crate::clip::Clip;
 use crate::compose::{LayoutView, Theme, LOOKS};
 use crate::deck::{parse, Deck};
 use crate::error::{Error, Result};
+use crate::footers::Footers;
 use crate::find::{Rewrite, TextAt};
 use crate::format::{Dress, Styles};
 use crate::lines::{guess, Arrange, Compositions, Line, Old, Reading};
@@ -22,7 +23,7 @@ use crate::media::{Media, Pic};
 use crate::motion::Passing;
 use crate::package::rels_path;
 use crate::para::Run;
-use crate::script::{Read, ReadLine};
+use crate::script::{Read, ReadLine, Verdict};
 use crate::sections::Section;
 use crate::shapes::ShapeKey;
 use crate::template::{self, Composition};
@@ -118,6 +119,8 @@ pub enum Edit {
     Hide { slide: u32, on: bool },
     /// How slides come in. One with a transition of others keeps it.
     Transition { slides: Vec<u32>, kind: Passing },
+    /// The date, the footer and the number of these slides. Without `covers`, covers are left with none.
+    Footers { slides: Vec<u32>, covers: bool, footers: Footers },
     /// The look of letters and paragraphs.
     Format { places: Vec<Dress> },
     /// Changes the fill and the line of shapes.
@@ -146,6 +149,9 @@ pub struct SlideView {
     pub auto: bool,
     /// The only texts to measure. None is all of them, on slides that are ours.
     pub touched: Option<Vec<ShapeKey>>,
+    /// It cannot be read. It is there, it can go, and nothing is written in it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub damaged: bool,
     #[serde(flatten)]
     pub reading: Reading,
 }
@@ -186,6 +192,8 @@ struct State {
     known: Arc<Compositions>,
 }
 
+const NONE: Footers = Footers { date: None, footer: None, number: false };
+
 type Edits = BTreeMap<String, Option<Arc<[u8]>>>;
 
 struct Entry {
@@ -199,6 +207,8 @@ pub struct Session {
     /// Everything of the state but the edits, which live in the deck.
     state: State,
     scripted: bool,
+    /// Slides that cannot be read.
+    damaged: BTreeSet<u32>,
     lang: String,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
@@ -226,13 +236,18 @@ impl Session {
 
     pub fn open(bytes: Vec<u8>) -> Result<Session> {
         let deck = Deck::open(bytes)?;
-        let scripted = deck.has_tag(template::TAG);
+        let slides = deck.slide_ids()?;
+        let damaged: BTreeSet<u32> = slides.iter().filter(|(_, part)| !deck.legible(part)).map(|s| s.0).collect();
+        // A script is written over whole slides, with their notes and their layouts. Without one of those it is a deck to touch by hand.
+        let whole = |part: &str| deck.notes(part).is_ok() && deck.chain(part)[1..].iter().all(|p| deck.sound(p));
+        let scripted = deck.has_tag(template::TAG) && damaged.is_empty() && slides.iter().all(|(_, part)| whole(part));
         let known = if scripted { deck.compositions() } else { Vec::new() };
         let lang = deck.language();
         let mut s = Session {
             deck,
             state: State { known: Arc::new(known), ..State::default() },
             scripted,
+            damaged,
             lang,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -262,8 +277,18 @@ impl Session {
         self.scripted
     }
 
+    /// The day, for the dates that follow it.
+    pub fn set_today(&mut self, day: [u16; 3]) {
+        self.deck.today = Some(day);
+    }
+
     pub fn deck(&self) -> &Deck {
         &self.deck
+    }
+
+    /// The slide in a place of the deck.
+    pub fn slide_at(&self, index: usize) -> Result<Option<u32>> {
+        Ok(self.deck.order()?.get(index).map(|s| s.0))
     }
 
     pub fn revision(&self) -> u64 {
@@ -276,7 +301,7 @@ impl Session {
     }
 
     pub fn unfit(&self) -> Vec<u32> {
-        self.state.unfit.iter().copied().collect()
+        self.state.unfit.difference(&self.damaged).copied().collect()
     }
 
     pub fn mark_saved(&mut self, revision: u64) {
@@ -302,10 +327,11 @@ impl Session {
         let mut slides = Vec::with_capacity(changed.len());
         for (id, part) in changed {
             let ids = self.state.lines.get(&id).cloned().unwrap_or_default();
-            let reading = self.deck.reading(&part, &ids, &mut self.next_line)?;
+            let damaged = self.damaged.contains(&id);
+            let reading = if damaged { Reading::default() } else { self.deck.reading(&part, &ids, &mut self.next_line)? };
             self.state.lines.insert(id, reading.lines.iter().map(|l| l.id).collect());
             let touched = (!self.scripted).then(|| self.state.touched.get(&id).cloned().unwrap_or_default());
-            slides.push(SlideView { id, rev: self.revs.get(&id).copied().unwrap_or(0), auto: self.state.auto.contains(&id), touched, reading });
+            slides.push(SlideView { id, rev: self.revs.get(&id).copied().unwrap_or(0), auto: self.state.auto.contains(&id), touched, damaged, reading });
         }
         let runs = slides.iter().flat_map(|s| s.reading.lines.iter().flat_map(|l| &l.runs).chain(&s.reading.title));
         let keys: BTreeSet<&str> = runs.filter_map(|r| r.look.as_deref()).collect();
@@ -434,11 +460,26 @@ impl Session {
         Ok(true)
     }
 
+    /// The place of a slide that can be read.
     fn index(&self, slide: u32) -> Result<usize> {
+        self.legible(slide)?;
+        self.place(slide)
+    }
+
+    fn legible(&self, slide: u32) -> Result<()> {
+        let part = || self.deck.order().ok()?.iter().find(|s| s.0 == slide).map(|s| s.1.clone());
+        match self.damaged.contains(&slide) {
+            true => Err(Error::Xml { part: part().unwrap_or_default(), message: "the slide is damaged".into() }),
+            false => Ok(()),
+        }
+    }
+
+    fn place(&self, slide: u32) -> Result<usize> {
         self.deck.order()?.iter().position(|s| s.0 == slide).ok_or_else(|| Error::Invalid(format!("no slide {slide}")))
     }
 
     fn part(&self, slide: u32) -> Result<String> {
+        self.legible(slide)?;
         let order = self.deck.order()?;
         order.iter().find(|s| s.0 == slide).map(|s| s.1.clone()).ok_or_else(|| Error::Invalid(format!("no slide {slide}")))
     }
@@ -646,10 +687,22 @@ impl Session {
                 Ok(())
             }
             Edit::Hide { slide, on } => self.deck.set_hidden(&self.part(slide)?, on),
-            Edit::Transition { slides, kind } => slides.iter().try_for_each(|&slide| {
-                let part = self.part(slide)?;
-                self.deck.set_transition(&part, kind)
-            }),
+            Edit::Transition { slides, kind } => {
+                // Those that are damaged stay as they are, and the rest does not wait for them.
+                for &slide in slides.iter().filter(|s| slides.len() == 1 || !self.damaged.contains(s)) {
+                    let part = self.part(slide)?;
+                    self.deck.set_transition(&part, kind)?;
+                }
+                Ok(())
+            }
+            Edit::Footers { slides, covers, footers } => {
+                for &slide in slides.iter().filter(|s| slides.len() == 1 || !self.damaged.contains(s)) {
+                    let part = self.part(slide)?;
+                    let none = !covers && self.deck.is_cover(&part);
+                    self.deck.set_footers(&part, if none { &NONE } else { &footers })?;
+                }
+                Ok(())
+            }
             Edit::Format { places } => {
                 let slides: BTreeSet<u32> = places.iter().map(|p| p.slide).collect();
                 for slide in slides {
@@ -677,7 +730,7 @@ impl Session {
                 Ok(())
             }
             Edit::Delete { slide } => {
-                self.deck.delete_slide(self.index(slide)?)?;
+                self.deck.delete_slide(self.place(slide)?)?;
                 self.forget(slide);
                 Ok(())
             }
@@ -785,14 +838,14 @@ impl Session {
     /// The layouts of the deck drawn: empty, or with what a slide has. The last one says which it has.
     pub fn layouts(&mut self, slide: u32, with: bool, base: &str) -> Result<(Vec<(LayoutView, String)>, Option<String>)> {
         let old = self.snapshot();
-        let index = self.index(slide)?;
-        let now = self.deck.related(&self.part(slide)?, "slideLayout");
+        let index = if with { self.index(slide)? } else { self.place(slide)? };
+        let now = self.deck.related(&self.deck.slide(index)?.1, "slideLayout");
         let mut out = Vec::new();
         for l in self.deck.layouts() {
             let drawn = if with {
                 self.deck.change_layout(index, &l.part).and_then(|()| self.render(slide, base))
             } else {
-                let id = (256..).find(|i| self.index(*i).is_err()).unwrap_or(u32::MAX);
+                let id = (256..).find(|i| self.place(*i).is_err()).unwrap_or(u32::MAX);
                 self.deck.insert_from_layout(id, &l.part, slide).and_then(|()| self.render(id, base))
             };
             self.restore(old.clone());
@@ -900,11 +953,17 @@ impl Session {
 
     /// The texts of a slide with their places.
     pub fn texts(&self, slide: u32) -> Result<Vec<TextAt>> {
+        if self.damaged.contains(&slide) {
+            return Ok(Vec::new());
+        }
         self.deck.texts(&self.part(slide)?, self.state.lines.get(&slide).map_or(&[], Vec::as_slice))
     }
 
     /// A slide of others as it is read, and how far that can be trusted.
     pub fn read(&self, slide: u32) -> Result<Read> {
+        if self.damaged.contains(&slide) {
+            return Ok(Read { verdict: Verdict::Poor, title: Vec::new(), lines: Vec::new(), things: Vec::new(), labels: 0 });
+        }
         let script = self.deck.script(self.index(slide)?)?;
         let texts: HashMap<(ShapeKey, usize), String> =
             self.texts(slide)?.into_iter().filter(|t| t.id > 0).map(|t| ((ShapeKey { id: t.id, nth: t.nth }, t.para), t.text)).collect();
@@ -994,6 +1053,8 @@ impl Session {
                 self.deck.set_transition(&self.part(*id)?, like)?;
             }
         }
+        // One that begins without words is a cover until it has some, and then it brings what the others have at the bottom.
+        let covers: Vec<u32> = slides.iter().map(|s| s.id).filter(|id| self.part(*id).is_ok_and(|p| self.deck.is_cover(&p))).collect();
         for s in &slides {
             let part = self.part(s.id)?;
             let first = order.first() == Some(&s.id);
@@ -1009,6 +1070,14 @@ impl Session {
             self.state.lines.insert(s.id, ids);
             self.state.unfit.insert(s.id);
         }
+        // When they have their composition, because a cover has none.
+        for (i, id) in order.iter().enumerate().filter(|(_, id)| covers.contains(id) || !have.iter().any(|h| h.0 == **id)) {
+            let part = self.part(*id)?;
+            if self.deck.is_cover(&part) || self.deck.has_footers(&part) {
+                continue;
+            }
+            self.deck.follow_footers(&part, i.checked_sub(1).map(|b| order[b]))?;
+        }
         for id in gone {
             self.deck.delete_slide(self.index(id)?)?;
             self.forget(id);
@@ -1021,7 +1090,7 @@ impl Session {
             return Ok(());
         }
         for (to, id) in order.iter().enumerate() {
-            let from = self.index(*id)?;
+            let from = self.place(*id)?;
             if from != to {
                 self.deck.move_slide(from, to)?;
             }

@@ -47,6 +47,7 @@ export class ResizeHandles {
     private readonly dom: HTMLElement,
     private readonly view: EditorView,
     private readonly getPos: () => number | undefined,
+    private readonly resized?: (width: number, height: number) => void,
   ) {}
 
   show() {
@@ -87,6 +88,7 @@ export class ResizeHandles {
       }
       this.dom.style.width = `${next.width}px`;
       this.dom.style.height = `${next.height}px`;
+      this.resized?.(next.width, next.height);
     };
     const end = () => {
       handle.removeEventListener("pointermove", move);

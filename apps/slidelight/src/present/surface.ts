@@ -1,6 +1,7 @@
 /** The slide that the audience sees, on whatever window shows it. */
-import type { Transition } from "~/app/model";
+import type { Picked, Transition } from "~/app/model";
 import { bringFonts, Picture } from "~/stage/drawing";
+import { Player, reelIn, type Scene } from "./player";
 import type { Blank } from "./run";
 
 /** All that is needed to draw a moment of the presentation. */
@@ -13,6 +14,7 @@ export interface Frame {
   end: [string, string] | null;
   /** How it comes in, when it comes after the one before. */
   pass?: Transition;
+  scene?: Scene;
 }
 
 /** Where the link that was pressed goes. The slide is in a shadow root. */
@@ -52,6 +54,8 @@ export class Surface {
   /** The slide and, while one comes in, the one that goes. Its edges cut what moves. */
   private readonly scene = document.createElement("div");
   private picture: Picture | null = null;
+  private player: Player | null = null;
+  private number = 0;
   private settle: (() => void) | null = null;
   private readonly end = document.createElement("div");
   private turn = 0;
@@ -76,24 +80,55 @@ export class Surface {
       return;
     }
     this.end.remove();
-    if (this.picture?.drawn === frame.html) return;
+    const { scene = null } = frame;
+    if (this.picture?.drawn === frame.html && this.number === frame.number && Boolean(scene) === Boolean(this.player)) {
+      this.player?.hold(frame.blank !== null);
+      if (scene) this.player!.learn(scene.reels);
+      if (!frame.blank && scene) this.go(scene);
+      return;
+    }
+    this.number = frame.number;
     const next = new Picture(this.size);
     next.set(frame.html);
-    this.put(next, frame.blank ? undefined : frame.pass);
+    const player = scene && new Player(next.root, scene, "room");
+    this.put(next, frame.blank ? undefined : frame.pass, player);
+    player?.hold(frame.blank !== null);
   }
-  private put(next: Picture | null, pass?: Transition): void {
+  /** A click later or a click before. What was still moving is done. */
+  private go({ done }: Scene): void {
+    if (this.player!.at === done) return;
+    this.settle?.();
+    this.player!.to(done);
+  }
+  /** Plays or stops the video or the sound that was pressed. False: there is none there. */
+  press(event: Event): boolean {
+    const reel = reelIn(event);
+    return reel !== null && this.toggle(reel);
+  }
+  toggle(reel: Picked): boolean {
+    return this.player?.toggle(reel) ?? false;
+  }
+  private put(next: Picture | null, pass?: Transition, player: Player | null = null): void {
     // Whoever goes on does not wait for the one that was coming in.
     this.settle?.();
     const old = this.picture;
+    // Nothing is heard of a slide that is gone, not even while the next one comes in.
+    this.player?.destroy();
+    this.player = player;
     this.picture = next;
     if (next) this.scene.append(next.host);
     const moves = old && next && pass ? play(old.host, next.host, pass) : [];
-    if (!moves.length) return void old?.destroy();
+    if (!moves.length) {
+      old?.destroy();
+      player?.start();
+      return;
+    }
     const settle = () => {
       if (this.settle !== settle) return;
       this.settle = null;
       moves.forEach((move) => move.cancel());
       old!.destroy();
+      if (this.player === player) player?.start();
     };
     this.settle = settle;
     void Promise.all(moves.map(({ finished }) => finished)).then(settle, () => undefined);

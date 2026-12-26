@@ -26,7 +26,8 @@ export function PictureTools() {
 }
 
 const close = () => opened.set(null);
-const toolOf = (id: string) => ({ current: document.querySelector(`[data-command="${id}"]`) });
+/** Its button, or the bar when what is taken leaves no room for it. */
+const toolOf = (id: string) => ({ current: [...document.querySelectorAll(`.bar [data-command="${id}"]`)].find((button) => button.checkVisibility()) ?? document.querySelector(".bar") });
 
 export function Looks() {
   useLanguage();
@@ -143,7 +144,7 @@ function Layouts({ deck, slide, way }: { deck: Deck; slide: number; way: "insert
     }, () => { if (!stale) setList([]); });
     return () => { stale = true; };
   }, [deck, slide, way]);
-  useEffect(() => { if (list) (grid.current?.querySelector<HTMLElement>("[aria-current]") ?? grid.current?.querySelector("button"))?.focus(); }, [list]);
+  useEffect(() => { if (list) (grid.current?.querySelector<HTMLElement>("[data-own]") ?? grid.current?.querySelector("button"))?.focus(); }, [list]);
   if (!list) return <div className="look-wait" />;
   if (!list.length) return <p className="layout-none">{t("layouts.none")}</p>;
   const choose = async (part: string) => {
@@ -161,7 +162,7 @@ function Layouts({ deck, slide, way }: { deck: Deck; slide: number; way: "insert
       buttons[Math.max(0, Math.min(buttons.length - 1, buttons.indexOf(document.activeElement as HTMLButtonElement) + step))].focus();
     }}>
       {list.map(({ layout: { part, name }, html }) => (
-        <button key={part} type="button" data-layout={part} aria-current={way === "change" && part === current ? true : undefined} onClick={() => void choose(part)}>
+        <button key={part} type="button" data-layout={part} data-own={part === current || undefined} aria-current={way === "change" && part === current ? true : undefined} onClick={() => void choose(part)}>
           <Frame html={html} size={deck.size} /><span>{name}</span>
         </button>
       ))}

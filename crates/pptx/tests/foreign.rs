@@ -28,7 +28,7 @@ fn every_common_chart_is_drawn() {
     // The radar has a box in its place, which says its kind and has no words, and is counted.
     assert!(charts[7].contains("<div class=\"x0\" data-lacks=\"radar\"></div>"));
     let deck = deck();
-    assert_eq!([0, 1, 2].map(|i| deck.lacks(i).unwrap().objects), [0, 1, 0]);
+    assert_eq!([0, 1, 2].map(|i| deck.lacks(i).unwrap().objects), [vec![], vec!["radar".to_string()], vec![]]);
 }
 
 #[test]

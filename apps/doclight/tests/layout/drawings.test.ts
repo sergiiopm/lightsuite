@@ -45,6 +45,7 @@ describe("drawings of kept objects", () => {
     ["in the line", "content.doc(content.p([content.text('a'), objects[0], content.text('b')]))", INLINE],
     ["floating, with text around", "content.doc(content.p([objects[0], content.text('word '.repeat(200))]), ...content.lines(3))", FLOATING],
     ["alone in its paragraph", "content.doc(content.p([objects[0]]), ...content.lines(3))", INLINE],
+    ["with text of its own", "(objects[0].attrs.text = 'inside', content.doc(content.p([content.text('a'), objects[0], content.text('b')])))", INLINE.replace("</wp:inline>", '<w:sym w:char="F0FC"/></wp:inline>')],
   ])("%s, in the size of the document, the same early or late", async (_name, make, xml) => {
     await open(make, [raw(xml)]);
     expect(await boxes(TEXT)).toEqual([DRAWN]);
@@ -97,6 +98,12 @@ describe("drawings of kept objects", () => {
     expect(place).toEqual([0, 0, 1]);
   });
 
+  it("above and below the text, stays in the page where it fits when its paragraph has nothing else", async () => {
+    const xml = FLOATING.replace(EXTENT, '<wp:extent cx="3810000" cy="4762500"/>').replace('<wp:wrapSquare wrapText="bothSides"/>', "<wp:wrapTopAndBottom/>");
+    await open("content.doc(...content.lines(5), content.p([objects[0]]), ...content.lines(3))", [raw(xml)]);
+    expect(await page().evaluate(() => harness.layout.info.pageCount)).toBe(1);
+  });
+
   it("in a cell", async () => {
     await open("content.doc({type:'table',attrs:{grid:[6000]},content:[{type:'tableRow',content:[{type:'tableCell',content:[content.p([objects[0]])]}]}]}, content.p('x'))", [raw()]);
     expect(await boxes(`${TEXT} td`)).toEqual([DRAWN]);
@@ -141,6 +148,42 @@ describe("drawings of kept objects", () => {
     await expect.poll(() => boxes(".dl-page .dl-story")).toEqual([DRAWN, DRAWN]);
   });
 
+  it("in a footer, says the numbers of each page, also when there are more", async () => {
+    await page().evaluate(async (object) => {
+      const { content } = harness;
+      const field = (code: string) => `<b data-field="${code}">9</b>`;
+      harness.drawing = () => ({
+        html: ["PAGE", "PAGE \\* roman", "PAGE \\* Arabic \\* MERGEFORMAT", "NUMPAGES", "SECTION", "SECTIONPAGES", "AUTHOR"].map(field).join(" "), width: 200, height: 100, lacks: [],
+      });
+      const parts = content.plainParts();
+      parts.stories = { f: { kind: "footer", doc: content.doc(content.p([object as never])) } };
+      const { final } = parts.sections;
+      parts.sections = { first: { ...final, id: "first", footers: { default: "f" } }, final: { ...final, pageNumbers: { format: "upperRoman", start: 4 } } };
+      await harness.open(content.doc(content.p("one"), content.p("two", { pageBreakBefore: true, sectionId: "first" }), content.p("three")), parts);
+      harness.layout.flush();
+    }, raw());
+    const text = (where: string) => page().evaluate((where) => [...document.querySelectorAll(`${where} .dl-drawn`)].map((host) => host.shadowRoot!.querySelector(".dl-in")!.textContent), where);
+    // Only the pages near the window are there.
+    const said = async () => {
+      const found = [];
+      for (let number = 1; number <= await page().evaluate(() => harness.layout.info.pageCount); number += 1) {
+        await page().evaluate((number) => harness.layout.scrollToPage(number), number);
+        found.push(...await text(`.dl-page[data-page="${number}"] .dl-story`));
+      }
+      return found;
+    };
+    expect(await said()).toEqual(["1 i 1 3 1 2 9", "2 ii 2 3 1 2 9", "IV iv 4 3 2 1 9"]);
+    await page().evaluate(() => {
+      harness.view.dispatch(harness.view.state.tr.insertText("word ".repeat(1000), 2));
+      harness.layout.flush();
+    });
+    expect(await said()).toEqual(["1 i 1 4 1 3 9", "2 ii 2 4 1 3 9", "3 iii 3 4 1 3 9", "IV iv 4 4 2 1 9"]);
+    await page().evaluate(() => { void harness.print(); });
+    await page().waitForFunction(() => document.documentElement.dataset.print === "ready");
+    expect(await text("body>:last-child")).toEqual(["1 i 1 4 1 3 9", "2 ii 2 4 1 3 9", "3 iii 3 4 1 3 9", "IV iv 4 4 2 1 9"]);
+    await page().evaluate(() => { harness.endPrint(); delete document.documentElement.dataset.print; });
+  });
+
   it("goes to paper, and printing waits for it", async () => {
     await open("content.doc(content.p([objects[0]]), content.p([objects[1], content.text('word '.repeat(60))]))", [raw(), raw(FLOATING)], { late: true });
     await page().evaluate(() => { void harness.print(); });
@@ -161,6 +204,50 @@ describe("drawings of kept objects", () => {
     await keys("Delete", "Control+z");
     expect(await page().evaluate(() => JSON.stringify(harness.view.state.doc))).toBe(before);
     expect(await boxes(TEXT)).toEqual([DRAWN]);
+  });
+
+  it("paints a shape under its text, which turns with it, and stretches it while it is resized", async () => {
+    const raw = '<w:drawing><wp:inline><wps:wsp><wps:spPr><a:xfrm rot="5400000"><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="ellipse"/><a:gradFill/></wps:spPr></wps:wsp></wp:inline></w:drawing>';
+    const shape: NodeJson = { type: "shape", attrs: { geometry: "ellipse", width: 1905000, height: 952500, raw, textDoc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "in it" }] }] } } };
+    const plain: NodeJson = { type: "shape", attrs: { geometry: "rect", width: 1905000, height: 952500, fill: "FF0000", stroke: null } };
+    await page().evaluate(async ([shape, plain]) => {
+      const asked: unknown[] = [];
+      Object.assign(window, { asked });
+      harness.drawing = (source) => {
+        asked.push(source.shape?.width);
+        const [width, height] = [Number(source.shape!.width) / 9525, Number(source.shape!.height) / 9525];
+        return new Promise((resolve) => setTimeout(resolve, 100, { html: `<svg width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#ffffff"/></svg>`, width, height, lacks: [] }));
+      };
+      const { content } = harness;
+      await harness.open(content.doc(content.p([shape as never, content.text(" and "), plain as never])), content.plainParts());
+      harness.layout.flush();
+    }, [shape, plain]);
+    const look = () => page().evaluate((text) => {
+      const dom = document.querySelector<HTMLElement>(`${text} .dl-shape`)!;
+      const rect = dom.querySelector(".dl-painted")?.shadowRoot!.querySelector("rect")!.getBoundingClientRect();
+      const box = dom.getBoundingClientRect();
+      return {
+        asked: (window as unknown as { asked: unknown[] }).asked, box: Math.round(box.width), painted: rect ? Math.round(rect.width) : null,
+        sketch: Boolean(dom.querySelector("svg")), turn: dom.querySelector<HTMLElement>(".dl-textbox")!.style.transform,
+        fits: !!rect && Math.abs(rect.top - box.top) < 0.6 && Math.abs(rect.bottom - box.bottom) < 0.6,
+      };
+    }, TEXT);
+    expect(await look()).toMatchObject({ painted: null, sketch: true, turn: "rotate(90deg)" });
+    await expect.poll(look).toEqual({ asked: [1905000], box: 200, painted: 200, sketch: false, turn: "rotate(90deg)", fits: true });
+    expect(await page().locator(`${TEXT} .dl-shape`).nth(1).locator(".dl-painted").count()).toBe(0);
+
+    await page().evaluate(() => { harness.editor.commands.setNodeSelection(1); });
+    const handle = (await page().locator(`${TEXT} .dl-resize`).nth(4).boundingBox())!;
+    await page().mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page().mouse.down();
+    await page().mouse.move(handle.x + handle.width / 2 + 100, handle.y + handle.height / 2 + 50);
+    // Nothing is drawn again until the button is up.
+    expect(await look()).toMatchObject({ asked: [1905000], box: 300, painted: 300, fits: true });
+    await page().mouse.up();
+    expect(await look()).toMatchObject({ box: 300, painted: 300, fits: true, sketch: false });
+    await expect.poll(async () => (await look()).asked).toEqual([1905000, 2857500]);
+    await expect.poll(() => page().evaluate((text) => document.querySelector<HTMLElement>(`${text} .dl-painted`)!.style.transform, TEXT)).toBe("");
+    expect(await look()).toMatchObject({ box: 300, painted: 300, fits: true });
   });
 
   it("keeps the grey box when there is no drawing", async () => {

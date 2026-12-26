@@ -6,7 +6,7 @@ Light, fast, local office apps for Windows. No accounts, no cloud, no waiting.
 |---|---|---|
 | <img src="packages/brand/marks/doclight.svg" width="20" alt=""> [Doclight](apps/doclight) | Documents: `.docx`, `.md`, `.txt` | 1.0 in beta, work on copies |
 | <img src="packages/brand/marks/sheetlight.svg" width="20" alt=""> [Sheetlight](apps/sheetlight) | Spreadsheets: `.xlsx`, `.csv` | 1.0 |
-| <img src="packages/brand/marks/slidelight.svg" width="20" alt=""> Slidelight | Presentations | Planned |
+| <img src="packages/brand/marks/slidelight.svg" width="20" alt=""> [Slidelight](apps/slidelight) | Presentations: `.pptx` | In development, no download yet |
 
 Each app installs and starts on its own. They share design and file code.
 

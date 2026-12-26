@@ -1,4 +1,5 @@
-//! Trouble on request, for the tests of the app: a slow disk, a dialog that Windows does not
+//! Trouble on request, for the tests of the app: a slow disk, one that
+//! keeps something else, a dialog that Windows does not
 //! show, a change that the engine refuses, a print dialog that nobody would answer.
 //! Only in debug builds, and only with a file `trouble` in the data folder of the test. Links are never
 //! opened there, and no word is learned: the browser and the dictionary belong to who uses the PC.
@@ -29,6 +30,20 @@ pub fn keeps(file: &str, what: &str) -> bool {
 /// Before the bytes go to the disk.
 pub fn slow_disk() {
     if let Some(ms) = asked("write ") {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
+
+/// The disk gives back something else than what it took.
+pub fn bad_disk(path: &std::path::Path) {
+    if asked("spoil ").is_some() {
+        let _ = std::fs::write(path, b"not what was written");
+    }
+}
+
+/// The engine is slow with a change.
+pub fn slow_edit() {
+    if let Some(ms) = asked("edit ") {
         std::thread::sleep(Duration::from_millis(ms));
     }
 }

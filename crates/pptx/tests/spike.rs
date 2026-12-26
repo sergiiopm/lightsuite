@@ -107,6 +107,30 @@ fn an_untouched_deck_is_the_same() {
     }
 }
 
+/// A type for a part that is not there is what PowerPoint calls a damaged file in some versions.
+fn every_type_has_its_part(all: &Parts, why: &str) {
+    let types = text(all, "[Content_Types].xml");
+    for name in types.split("PartName=\"").skip(1).filter_map(|t| t.split('"').next()) {
+        let there = all.keys().any(|k| k.eq_ignore_ascii_case(name.trim_start_matches('/')));
+        assert!(there, "{why}: {name} has a type and is not in the package");
+    }
+}
+
+#[test]
+fn what_is_deleted_leaves_the_types_too() {
+    for name in ["04-tables", "05-smartart", "06-media", "08-structure", "11-modern-comments", "12-foreign"] {
+        every_type_has_its_part(&parts(&bytes(name)), "as it came");
+        let slides = Deck::open(bytes(name)).unwrap().slides().unwrap().len();
+        for slide in 0..slides.min(5) {
+            if slides > 1 {
+                let (_, after, [_, _, gone]) = edit(name, |d| d.delete_slide(slide));
+                assert!(!gone.is_empty());
+                every_type_has_its_part(&after, &format!("{name} without slide {}", slide + 1));
+            }
+        }
+    }
+}
+
 #[test]
 fn typing_changes_one_part() {
     let (deck, _, [changed, new, gone]) = edit("01-text", |d| {

@@ -10,6 +10,7 @@ import "~/table/locales";
 import { beside, cellAt, edgesOf, next, placeOf, seenAt, textOf, type CellPlace, type Entry, type Way } from "./cells";
 import { Picture } from "./drawing";
 import { openPlace, openThing } from "~/looks/stage";
+import { atEdge } from "~/zoom/edge";
 import { removePicture } from "~/looks/pictures";
 import { growth } from "./fit";
 import {
@@ -233,7 +234,7 @@ export class Live {
       hole.className = "hole";
       hole.dataset.id = String(shape.id);
       hole.dataset.nth = String(shape.nth);
-      hole.textContent = shape.empty || t(/^(pic|clipArt)$/.test(shape.placeholder ?? "") ? "pictures.insert" : /itle/.test(shape.placeholder ?? "") ? "stage.emptyTitle" : "stage.emptyText");
+      hole.textContent = shape.empty || t(/^(pic|clipArt)$/.test(shape.placeholder ?? "") ? "pictures.insert" : /^(title|ctrTitle)$/.test(shape.placeholder ?? "") ? "stage.emptyTitle" : "stage.emptyText");
       this.place(hole, this.boxOf(shape));
       return hole;
     }));
@@ -324,16 +325,21 @@ export class Live {
   private drag(event: PointerEvent, { move, end, cancel }: Drag): void {
     const { element } = this;
     let moved = false;
-    const from = [event.clientX, event.clientY];
+    // Of the slide, which may move or change its size under the hand.
+    const from = this.pointOf(event);
     const onMove = (now: PointerEvent) => {
       if (now.pointerId !== event.pointerId) return;
-      const by: Point = [now.clientX - from[0], now.clientY - from[1]];
-      if (!moved && Math.hypot(...by) < 4) return;
+      const to = this.pointOf(now);
+      const by: Point = [to[0] - from[0], to[1] - from[1]];
+      if (!moved && Math.hypot(...by) * this.zoom < 4) return;
       if (!moved && !element.hasPointerCapture(event.pointerId) && now.isTrusted) element.setPointerCapture(event.pointerId);
       moved = true;
-      move([by[0] / this.zoom, by[1] / this.zoom], now);
+      move(by, now);
+      edge.follow(now, () => onMove(now));
     };
+    const edge = atEdge(element);
     const stop = () => {
+      edge.stop();
       element.removeEventListener("pointermove", onMove);
       element.removeEventListener("pointerup", onUp);
       element.removeEventListener("pointercancel", onCancel);
@@ -864,6 +870,8 @@ export class Live {
       // At the end the keys go on to the next thing of the window.
       if (!next) return deck.pick(null);
       deck.pick(next);
+      // Seen big, it may be out of sight.
+      requestAnimationFrame(() => this.marks.firstElementChild?.scrollIntoView({ block: "nearest", inline: "nearest" }));
     } else if (some && step && event.altKey) {
       if (!step[0]) return;
       arrange(taken.filter(({ turns }) => turns).map(({ id, nth }) => ({ id, nth, turn: step[0] * (event.shiftKey ? 1 : 15) })));

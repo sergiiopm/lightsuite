@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { t, useLanguage } from "@/app/i18n";
 import { activeEditor, useActive } from "@/app/session";
 import { styleName } from "@/app/style-names";
@@ -14,7 +14,7 @@ import { gallery, preview, useFormat, type Format } from "./format";
 import { InsertMenu } from "./InsertMenu";
 import { PickerButton } from "./PickerButton";
 import { CommandItem, Tool, labelOf, shortcutOf } from "./Tool";
-import { Toolbar, type ToolGroup } from "./Toolbar";
+import { Toolbar, useFit, useFitted, type ToolGroup } from "./Toolbar";
 
 type Kind = "text" | "list" | "table" | "image" | "shape" | "math" | "header" | "footer" | "footnote" | "endnote";
 
@@ -142,27 +142,25 @@ function TextColor({ value }: { value: string | null }) {
   );
 }
 
-function useGroups(kind: Kind, format: Format, labels: boolean): ToolGroup[] {
+function groupsOf(kind: Kind, format: Format, labels: boolean, inherited: boolean): ToolGroup[] {
   const say = (text: string) => (labels ? text : undefined);
   const insert: ToolGroup = { id: "insert", priority: 9, gap: true, content: <InsertMenu text={say(t("shell.insert"))} /> };
   const letters: ToolGroup = { id: "letters", priority: 8, gap: true, content: <Letters /> };
   const done: ToolGroup = { id: "done", priority: 9, gap: true, content: <Tool id="story.close" text={t("shell.done")} className="tool-done" /> };
-  const lists = (
-    <>
-      <Tool id="list.bullets" /><Tool id="list.numbers" />
-      {kind === "list" && (
-        <>
-          <Tool id="paragraph.outdent" icon="outdent" /><Tool id="paragraph.indent" icon="indent" />
-          <Menu label={t("shell.listOptions")} trigger={(props) => <IconButton icon="dots" label={t("shell.listOptions")} {...props} />}>
-            <CommandItem id="list.restart" /><CommandItem id="list.continue" /><CommandItem id="list.multilevel" />
-            <CommandItem id="format.lists" />
-            <MenuSeparator />
-            <CommandItem id="list.remove" />
-          </Menu>
-        </>
-      )}
-    </>
-  );
+  // At the end, and counted in a text too, so the rest stays in its place when the cursor goes into a list.
+  const levels: ToolGroup = {
+    id: "levels", priority: 0, gap: true, absent: kind !== "list", content: (
+      <>
+        <Tool id="paragraph.outdent" icon="outdent" /><Tool id="paragraph.indent" icon="indent" />
+        <Menu label={t("shell.listOptions")} trigger={(props) => <IconButton icon="dots" label={t("shell.listOptions")} {...props} />}>
+          <CommandItem id="list.restart" /><CommandItem id="list.continue" /><CommandItem id="list.multilevel" />
+          <CommandItem id="format.lists" />
+          <MenuSeparator />
+          <CommandItem id="list.remove" />
+        </Menu>
+      </>
+    ),
+  };
   const where = (key: Parameters<typeof t>[0]): ToolGroup => ({ id: "where", priority: 1, content: <span className="where">{t(key)}</span> });
 
   switch (kind) {
@@ -226,20 +224,21 @@ function useGroups(kind: Kind, format: Format, labels: boolean): ToolGroup[] {
       ];
     case "header":
     case "footer":
+      // The names of its options go before what gives format to the text.
       return [
         where(kind === "header" ? "shell.whereHeader" : "shell.whereFooter"),
         { ...letters, gap: false },
-        { id: "font", priority: 3, content: <><FontMenu value={format.font} onPick={(font) => apply(setRun({ font }))} /><Size size={format.size} /></> },
-        { id: "colors", priority: 2, content: <TextColor value={format.color} /> },
-        { id: "align", priority: 7, content: <AlignMenu align={format.align} /> },
+        { id: "font", priority: 7, content: <><FontMenu value={format.font} onPick={(font) => apply(setRun({ font }))} /><Size size={format.size} /></> },
+        { id: "colors", priority: 6, content: <TextColor value={format.color} /> },
+        { id: "align", priority: 5, content: <AlignMenu align={format.align} /> },
         { id: "number", priority: 8, gap: true, content: (
           <Menu label={t("shell.numbering")} trigger={(props) => <IconButton icon="hf" label={t("shell.numbering")} text={say(t("shell.numbering"))} caret {...props} />}>
             <CommandItem id="insert.pageNumber" /><CommandItem id="story.pageCount" /><CommandItem id="insert.date" />
           </Menu>
         ) },
-        { id: "first", priority: 6, content: <Tool id="story.first" text={t("shell.firstPage")} /> },
-        { id: "even", priority: 5, content: <Tool id="story.even" text={t("shell.evenPages")} /> },
-        { id: "unlink", priority: 4, content: <Unlink /> },
+        { id: "first", priority: 4, content: <Tool id="story.first" text={t("shell.firstPage")} /> },
+        { id: "even", priority: 3, content: <Tool id="story.even" text={t("shell.evenPages")} /> },
+        ...(inherited ? [{ id: "unlink", priority: 2, content: <Tool id="story.unlink" text={t("shell.unlink")} /> }] : []),
         done,
       ];
     case "footnote":
@@ -260,16 +259,12 @@ function useGroups(kind: Kind, format: Format, labels: boolean): ToolGroup[] {
         { id: "colors", priority: 6, content: <><TextColor value={format.color} /><Highlight value={format.highlight} /></> },
         { id: "more", priority: 2, content: <MoreFormat /> },
         { id: "align", priority: 5, gap: true, content: <AlignMenu align={format.align} /> },
-        { id: "lists", priority: kind === "list" ? 8 : 5, content: lists },
+        { id: "lists", priority: 5, content: <><Tool id="list.bullets" /><Tool id="list.numbers" /></> },
         { id: "spacing", priority: 3, content: <SpacingMenu {...format} /> },
         insert,
+        levels,
       ];
   }
-}
-
-function Unlink() {
-  const shown = useActive((document) => document.story?.request?.inherited ?? false, false);
-  return shown ? <Tool id="story.unlink" text={t("shell.unlink")} /> : null;
 }
 
 function BordersMenu() {
@@ -304,24 +299,19 @@ function ShapeColors() {
 export function ContextBar() {
   useLanguage();
   const bar = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState(() => innerWidth);
-  useLayoutEffect(() => {
-    const watch = new ResizeObserver(([entry]) => setRoom(Math.round(entry.contentRect.width)));
-    watch.observe(bar.current!);
-    return () => watch.disconnect();
-  }, []);
   const kind = useActive<Kind>((document, editor) => {
     const context = getContext(editor.state).kind;
     return document.story && (context === "text" || context === "list") ? document.story.kind : context;
   }, "text");
   const format = useFormat();
-  const labels = room >= 1130;
-  const groups = useGroups(kind, format, labels);
-  const narrow = room < 850;
-  if (narrow) groups.push({ id: "history", priority: 0, gap: true, content: <><Tool id="edit.undo" /><Tool id="edit.redo" /></> });
-
   // The tools fade in only when the pointer brought them.
   const shape = kind === "list" ? "text" : kind;
+  const inherited = useActive((document) => document.story?.request?.inherited ?? false, false);
+  const narrow = (bar.current?.clientWidth ?? innerWidth) < 870;
+  const { look, side, hidden, fit, isKnown } = useFit(bar, shape, narrow ? "narrow" : "wide");
+  const groups = groupsOf(kind, format, look === "words", inherited);
+  if (narrow) groups.push({ id: "history", priority: 1, gap: true, content: <><Tool id="edit.undo" /><Tool id="edit.redo" /></> });
+  useFitted(fit, groups);
   const [shown, setShown] = useState({ shape, fade: false });
   if (shown.shape !== shape) setShown({ shape, fade: !fromKeyboard() });
 
@@ -329,10 +319,10 @@ export function ContextBar() {
     <div className="bar" ref={bar} role="toolbar" aria-label={t("shell.tools")} onKeyDown={moveWithArrows}>
       <Tool id="view.outline" label={t("shell.outline")} />
       {!narrow && <><Tool id="edit.undo" /><Tool id="edit.redo" /><i className="gap" /></>}
-      <div className="tools-room" key={shape} data-fade={shown.fade || undefined}><Toolbar groups={groups} context={kind} room={room} /></div>
-      <Tool id="review.suggest" text={labels ? labelOf("review.suggest") : undefined} className="tool-suggest" />
+      <div className="tools-room" key={shape} data-fade={shown.fade || undefined}><Toolbar {...{ groups, hidden, isKnown, look }} context={kind} /></div>
+      <Tool id="review.suggest" text={side === "words" ? labelOf("review.suggest") : undefined} className="tool-suggest" />
       <Tool id="comment.add" />
-      <IconButton icon="search" label={t("shell.searchAction")} className="tool-search" text={room >= 1000 ? <kbd>{shortcutOf("view.palette")}</kbd> : undefined}
+      <IconButton icon="search" label={t("shell.searchAction")} className="tool-search" text={side !== "icons" ? <kbd>{shortcutOf("view.palette")}</kbd> : undefined}
         onClick={() => execute("view.palette")} />
     </div>
   );

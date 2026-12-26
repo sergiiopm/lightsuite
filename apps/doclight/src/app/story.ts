@@ -5,12 +5,12 @@
 import { Editor, Extension } from "@tiptap/core";
 import { DOMSerializer, type Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { drawingOf, objectName } from "@/app/drawings";
+import { drawingOf, objectName, onOpenEmbedded } from "@/app/drawings";
 import { lockNotice } from "@/app/locked";
 import { contentRevision, editEquation, pasting, refresh, resolveMedia, updateView, type OpenDocument } from "@/app/session";
 import { PartStep, createDoclightEditorOptions, getParts, setPart, type PartPath } from "@/editor/core";
 import { currentAuthor, getSettings } from "@/features/settings/store";
-import { getLayout, resolveStory, type StoryEditRequest, type StoryKind, type Variant } from "@/layout";
+import { fillFields, getLayout, resolveStory, type StoryEditRequest, type StoryKind, type Variant } from "@/layout";
 import type { NodeJson, Section } from "@/model/document";
 
 const PAUSE = 500;
@@ -109,8 +109,13 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
     author: () => currentAuthor().name,
     autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (mediaId) => resolveMedia(target, mediaId),
-    resolveDrawing: (source, host) => drawingOf(target, source, host),
+    resolveDrawing: (source, host) => {
+      const values = request && getLayout(outer.view)?.pageValues(request.page);
+      if (values) host.addEventListener("load", () => fillFields(host, values));
+      return drawingOf(target, source, host);
+    },
     objectName,
+    onOpenEmbedded,
     onLocked: () => locks.refused(editor),
     onEditEquation: editEquation,
     ...pasting(target),

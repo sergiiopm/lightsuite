@@ -136,7 +136,7 @@ async function duplicate(deck: Deck): Promise<void> {
   if (await deck.edit({ type: "duplicate", slide: deck.current, copy })) deck.go(copy);
 }
 function nextArea(): void {
-  const areas = [".script-page .text, .thumbs [aria-current], .read [aria-current]", ".live", ".looks [tabindex='0'], .notes textarea", ".bar button:not(:disabled)"]
+  const areas = [".script-page .text, .thumbs [aria-current], .read [aria-current]", ".live", ".looks [tabindex='0'], .notes textarea", ".remarks [tabindex='0']", ".bar button:not(:disabled)"]
     .map((selector) => [...document.querySelectorAll<HTMLElement>(selector)].find((element) => element.checkVisibility())).filter((element) => element !== undefined);
   const at = areas.findIndex((element) => element.contains(document.activeElement) || element.closest(".bar")?.contains(document.activeElement));
   areas[(at + 1) % areas.length]?.focus();

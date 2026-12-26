@@ -196,6 +196,34 @@ export async function parts(file) {
   return list;
 }
 
+/** Writes a package with these parts, as `parts` gives them. */
+export async function pack(file, list) {
+  const out = [];
+  const index = [];
+  let at = 0;
+  for (const [name, content] of list) {
+    const [title, data] = [Buffer.from(name, "utf8"), Buffer.from(content, "latin1")];
+    const head = Buffer.alloc(30);
+    // Stored, in UTF-8, with a date that zip knows.
+    for (const [place, value] of [[4, 20], [6, 0x800], [12, 0x21], [26, title.length]]) head.writeUInt16LE(value, place);
+    for (const [place, value] of [[0, 0x04034b50], [14, crc32(data)], [18, data.length], [22, data.length]]) head.writeUInt32LE(value, place);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(20, 4);
+    head.copy(entry, 6, 4, 30);
+    entry.writeUInt32LE(at, 42);
+    index.push(entry, title);
+    out.push(head, title, data);
+    at += 30 + title.length + data.length;
+  }
+  const size = index.reduce((sum, { length }) => sum + length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  for (const place of [8, 10]) end.writeUInt16LE(list.length, place);
+  end.writeUInt32LE(size, 12);
+  end.writeUInt32LE(at, 16);
+  await writeFile(file, Buffer.concat([...out, ...index, end]));
+}
 /** Writes a package again with other text in some of its parts, as another program would leave it. */
 export async function doctor(file, changes, to = file) {
   const list = await parts(file);

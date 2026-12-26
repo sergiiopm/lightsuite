@@ -474,7 +474,7 @@ impl Deck {
 
     /// The pictures of a slide, wherever they are in it.
     pub(crate) fn pictures(&self, part: &str) -> Result<Vec<Picture>> {
-        let texts = self.chain(part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&self.chain(part))?;
         let docs = texts.iter().map(|t| parse(part, t)).collect::<Result<Vec<_>>>()?;
         let all = shapes::list(&docs.iter().collect::<Vec<_>>());
         if !all.iter().any(|s| s.kind == "pic") {

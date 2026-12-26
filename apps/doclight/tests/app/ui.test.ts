@@ -77,3 +77,14 @@ it("chooses in a styled select", async () => {
   expect(await page.locator(".ui-side select").inputValue()).toBe("c");
   expect(errors).toEqual([]);
 });
+
+it("opens a popover with a field to write in it, and Enter does not open it again", async () => {
+  await page.click("[aria-label='Abrir buscador']");
+  expect(await focused()).toBe("search");
+  await page.keyboard.type("geo");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  expect(await page.locator(".ui-pop:popover-open").count()).toBe(0);
+  expect(await page.textContent("[aria-label='Abrir buscador']")).toContain("geo");
+  expect(errors).toEqual([]);
+});

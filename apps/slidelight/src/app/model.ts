@@ -47,6 +47,8 @@ export interface SlideInfo {
   id: number;
   /** Changes whenever the slide is drawn in another way. */
   rev: number;
+  /** It cannot be read. It stays as it is in the file. */
+  damaged?: boolean;
   /** The composition follows the text. */
   auto: boolean;
   /** The only texts to measure, on slides of others. */
@@ -62,8 +64,34 @@ export interface SlideInfo {
   hidden: boolean;
   /** How it comes in. */
   transition: Transition;
+  /** What it has at the bottom. */
+  footers?: Footers;
+  /** What it does while it is presented. */
+  play?: Play;
+}
+/** `auto`: the one of the day it is shown. */
+export interface Footers { date?: { text: string; auto: boolean }; footer?: string; number?: boolean }
+/** Something that happens to some shapes, or to some paragraphs of them: the first one and the last one. */
+export interface Act {
+  shapes: Picked[];
+  paras?: [number, number];
+  /** Only the shape behind its text. */
+  back?: boolean;
+  what: "in" | "out" | "play" | "toggle" | "pause" | "stop";
+  look: "none" | "fade" | "wipe";
+  /** Side that a wipe starts from. */
+  dir: "l" | "r" | "u" | "d";
+  /** Milliseconds from the click, and how long it takes. */
+  delay: number; ms: number;
+}
+/** A video or a sound. `cut`: milliseconds that are left out at each end. */
+export interface Reel extends Picked { video: boolean; volume: number; muted: boolean; loops: boolean; cut: [number, number]; rewinds: boolean; hides: boolean }
+export interface Play {
+  start: Act[];
+  clicks: Act[][];
+  reels: Reel[];
   /** Something of it moves in PowerPoint, and here it is shown at once. */
-  animated: boolean;
+  still: boolean;
 }
 export interface Changed {
   order: number[];
@@ -152,6 +180,8 @@ export type Edit =
   | { type: "theme"; theme: Theme }
   | { type: "delete"; slide: number }
   | { type: "hide"; slide: number; on: boolean }
+  /** Without `covers`, covers are left with none. */
+  | { type: "footers"; slides: number[]; covers: boolean; footers: Footers }
   /** Slides with a transition of others keep it. */
   | { type: "transition"; slides: number[]; kind: Passing }
   | { type: "format"; places: Dress[] }

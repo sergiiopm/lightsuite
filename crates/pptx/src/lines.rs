@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::deck::{a_prefix, child, parse, path, qualified, Deck};
 use crate::error::{Error, Result};
+use crate::footers::{self, Footers};
 use crate::links::Links;
 use crate::looks;
 use crate::ns::{rel_kind, Ns};
@@ -17,6 +18,7 @@ use crate::package::rels_path;
 use crate::para::{List, Para, Run};
 use crate::media::{self, Pic, Picture, Spot};
 use crate::motion::{self, Transition};
+use crate::play::Play;
 use crate::shapes::{self, placeholder};
 use crate::table;
 use crate::template::{self, Composition};
@@ -56,7 +58,7 @@ pub struct Thing {
 }
 
 /// A slide as the script reads it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reading {
     pub title: Vec<Run>,
@@ -70,8 +72,11 @@ pub struct Reading {
     /// Passed over when presenting.
     pub hidden: bool,
     pub transition: Transition,
-    /// Has animations, which only PowerPoint plays.
-    pub animated: bool,
+    /// Its videos, its sounds and what moves with each click.
+    #[serde(skip_serializing_if = "Play::is_empty")]
+    pub play: Play,
+    #[serde(skip_serializing_if = "Footers::is_empty")]
+    pub footers: Footers,
 }
 
 /// How to arrange the text that is being written.
@@ -311,7 +316,7 @@ impl Deck {
         out
     }
 
-    fn composition_of(&self, layout: &str) -> Option<(Composition, usize)> {
+    pub(crate) fn composition_of(&self, layout: &str) -> Option<(Composition, usize)> {
         let text = self.text(layout).ok()?;
         let doc = parse(layout, &text).ok()?;
         let all = doc.elements(tree(&doc).ok()?).filter_map(|n| placeholder(&doc, n));
@@ -335,6 +340,11 @@ impl Deck {
             Some(all.collect())
         };
         read().unwrap_or_default()
+    }
+
+    /// Whether a slide can be read at all.
+    pub(crate) fn legible(&self, slide: &str) -> bool {
+        self.text(slide).is_ok_and(|t| parse(slide, &t).is_ok_and(|d| tree(&d).is_ok()))
     }
 
     /// Reads a slide. Lines get the numbers of `ids`, and new ones from `next` when those run out.
@@ -392,14 +402,15 @@ impl Deck {
         Ok(Reading {
             title: title.map(|t| title_runs(&doc, t, &links)).unwrap_or_default(),
             lines,
-            notes: self.notes(slide)?,
+            notes: self.notes(slide).unwrap_or_default(),
             composition: layout.as_ref().and_then(|l| self.composition_of(l)).map(|c| c.0),
             by_hand: by_hand(&doc, tree, &boxes, title, || layout.map(|l| self.holes(&l)).unwrap_or_default()),
             things,
             pictures,
             hidden: doc.root().and_then(|r| doc.plain(r, "show")).is_some_and(|v| v == "0" || v == "false"),
             transition: motion::transition(&doc),
-            animated: motion::animated(&doc),
+            play: self.play(slide, &doc),
+            footers: footers::read(&doc),
         })
     }
 

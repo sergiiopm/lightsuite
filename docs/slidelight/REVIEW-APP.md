@@ -214,3 +214,32 @@ against all their tests, those of the page against the files of the app tests th
 - Pasting from a running Word or browser. Pictures dropped from the Explorer.
 - Speed: the PC was busy. PowerPoint's repair dialog, as alerts were off.
 - The whole suite in the real app was not run again; the engine tests were, and pass.
+
+## What was done
+
+In `feat/slidelight-show`, on 2026-12-25 and 26. The findings that are not here are of `feat/slidelight`: S1, S2, S3, H3, M1, M2 and row 13.
+
+| | Done | Left |
+|---|---|---|
+| H1 | Before saving or printing, the dialog lists the slides with something that is not drawn and its kind. The box on the slide says it in the language of the app, and on paper it is empty | |
+| H2 | Videos and sounds play as the file says. Those that cannot are told by slide, when opening and when presenting | WMV and AVI, and addresses of the network and the internet |
+| H4 | Count in the status bar, marks on the slide and a panel with answers, for old and modern comments | Writing them |
+| H5 | Entrances and exits of the main sequence, by shape and by paragraph, forwards and back | Emphasis, paths and other triggers, which the notice counts |
+| M3 | The layout of the current slide has the keys from the start | |
+| M4, row 30 | A dialog for footer, date and number. A new slide has those of its layout, as PowerPoint, or those of its neighbours. PowerPoint itself brings them only when the layout or the master asks | It does not write that wish in the master |
+| M5 | It opens by the bar | |
+| M6 | The other slides open, and the damaged one stays byte by byte. A missing part is named. 19 hostile files are a test of the engine | |
+| M7 | Not in this branch | All of it |
+| M8 | Zoom by wheel, keys and status bar. Moving, sizing, drawing and writing are tested at a small and a large one | |
+| M9 | In little height the compositions leave their place to the script, and the slide is smaller | |
+| Low | Files that did not open are told in one notice, by reason. What a kill left is cleaned at the next start. An empty subtitle no longer says that it is a title | |
+| Tests | Closing waits for changes, the saved file is read back, deleted parts leave the list of types, and the history has a limit. Each was undone in a copy and its test failed | The bold line after a bold one |
+| Documents | `HANDOFF.md`, `PLAN.md`, both `README.md`, and the origin of the table styles, which are now a list of our own with the same effect in the 74 | |
+
+Last run, 2026-12-26, with `feat/slidelight` up to `faf947d` taken in: 143 tests of the engine, 21 of `crates/drawing`, 30 of the native side, 122
+units and 210 in the real app, all passed. PowerPoint opened without repair 139 of the 140 decks that they left; the other one is damaged by its test on
+purpose. Opening a deck of 400 slides and drawing one took the same time in the engine as before this branch, within the noise of a PC at work.
+
+**Known to fail at times**: `dress.test.mjs`, "fill and line of shapes", in four of ten runs alone. `copyFormat` in `src/format/apply.ts` asks
+the engine first and looks at what is taken afterwards, so a click right after Ctrl+Shift+C copies the look of the shape that was clicked. What is taken has to be read
+before waiting.

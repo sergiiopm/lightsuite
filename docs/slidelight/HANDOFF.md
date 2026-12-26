@@ -64,9 +64,10 @@ app that runs end to end. Later phases are split among agents as `PLAN.md` says.
       measured how often it comes out well). Where it does not, the deck stays as it was.
 4. **Done.** Area D, PDF, printing, presenting and transitions, merged here from `feat/slidelight-present`. Its
    handoff is `PRESENT.md`.
-5. **In hand, by another agent.** Area E, charts, tables and fidelity, in the worktree `slidelight-pictures`, branch
-   `feat/slidelight-fidelity`. To be merged here when its agent says that it is ready.
-6. **Next.** A new reviewer examines the whole app and starts from this file.
+5. **Done.** Area E, charts, tables and fidelity. Its handoff is `FIDELITY.md`.
+6. **Done.** Independent review of the whole app, `REVIEW-APP.md`. Its last part says what was done with each finding.
+7. **In hand.** What it found. Format of text, tables, fill and lines in `feat/slidelight`; presenting, output, comments, damaged
+   files, footers, zoom and tests in `feat/slidelight-show`, to be merged there.
 
 Every edit is opened in PowerPoint without repair, only the touched parts change, and it is checked
 through the real app. At each milestone a runnable copy with a **new name** goes to
@@ -79,7 +80,8 @@ overwrite or close it.
 |---|---|
 | `PLAN.md` | phases, who owns which paths, list for the beta |
 | `ARCHITECTURE.md` | model, the one way out, undo, script, canvas, commands, borrowed files |
-| `PICTURES.md`, `PRESENT.md` | areas B and D |
+| `PICTURES.md`, `PRESENT.md`, `FIDELITY.md` | areas B, D and E |
+| `REVIEW-APP.md` | the review of the whole app, and what was done |
 | `RISKS.md` | the three risks and how to prove them again |
 | `PPTX.md`, `REVIEW.md` | the format, and the review of the first spike |
 
@@ -101,6 +103,14 @@ overwrite or close it.
   moves the slide, and a slide that reads poorly is shown drawn. A switch goes back to the slides and is
   remembered. It cannot be typed in: `PPTX.md` tells why.
 - **Pictures, themes and layouts** (`PICTURES.md`). **PDF, printing, two screens and transitions** (`PRESENT.md`).
+- **Videos, sounds and animations** when presenting (`PRESENT.md`). The PDF and the dialog of print say before going on what they do
+  not draw, and on which slides.
+- **Comments** of both kinds, to read: how many, a mark on the slide and a panel with their answers.
+- **Damaged decks**: a slide that cannot be read is shown as damaged, is never written, and the rest goes on. The same when a layout, a theme
+  or a picture is missing. When what is missing leaves nothing to open, the message names the part.
+- **Footer, date and number** (Ctrl+K, "pie"), in one slide or in all, with or without the covers. A new slide has them when its layout or
+  its master asks for them, as in PowerPoint, and also when most of the nearest slides do.
+- **Zoom** from 10 to 400 % (Ctrl and the wheel, +, - or 0, and the status bar). Something dragged to the edge moves the slide.
 - **Files**: tabs, new, open, drop, save, save as; recovery after a crash; files changed outside.
 - Ctrl+K, light and dark, Spanish and English.
 
@@ -129,8 +139,9 @@ and any failure stays on screen with "Try again".
   only `presentation.xml`.
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
 
-Last run, 2026-12-25: 96 engine tests, 23 of the native side, 107 units and 142 in the real app, in 16 files. PowerPoint
-opened without repair all 119 decks that the engine tests left and could be opened; one more is damaged by its test on purpose.
+Last run, 2026-12-26: 143 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units and 210 in the real app. PowerPoint
+opened without repair 139 of the 140 decks that they left; the other one is damaged by its test on purpose. `REVIEW-APP.md` tells of a test
+that fails at times, and why.
 
 `speed.mjs`, release build, with other agents compiling: letter on the slide 26 ms (95 %: 45), and 32 ms (95 %: 52 to 61) in a
 deck of 400 slides, over the target of 50. The copy before area C gave the same on the same loaded PC, and both met it earlier
@@ -138,6 +149,15 @@ that day with less load (10 to 14 ms). To be measured again on an idle one.
 
 ### Known limits
 
+- **Not there yet**: inserting or editing charts, SmartArt, tables on the canvas, videos and sounds; making animations; writing or answering
+  comments. What the main branch does with tables of others is told by its agent.
+- Videos linked in the network or in the internet are never opened, only told. WMV, AVI and any codec that WebView2 lacks do not play.
+  A sound that goes on across slides stops with its own. Animations: emphasis, paths and those started by another object stay still.
+- The date of a footer is shown as of today in the usual formats of nine languages. In any other it shows the text that is stored.
+- "In all" does not write in the master that new slides have footers, so in PowerPoint a slide added later may come without them.
+- Seen big, the slide does not go by itself to what find or a comment points at, only to what is chosen with Tab.
+- What a kill left beside a deck is cleaned at the next start only in folders of disks of the PC that hold recent files, and only when its deck is
+  still there. Elsewhere it waits for a later save, as before.
 - Bent connectors follow their shapes but are not routed again around them.
 - SmartArt is not resized; embedded objects and controls are not copied; places of text and tables do not go into groups.
 - Whole slides are not copied between decks. Sections cannot be folded.
@@ -164,6 +184,18 @@ that day with less load (10 to 14 ms). To be measured again on an idle one.
 Debug builds with a data folder of their own never open a browser nor change the dictionary of the person: they write
 to `opened` and `learned` in that folder (`trouble.rs`).
 
+## Copying slides between decks (`feat/slidelight-show`, 2026-12-26)
+
+- **Not started in code.** Only the design and the rules of PowerPoint, seen with `InsertFromFile` in 16.0, are done.
+- Layout: the one of the same `type`, then the same name; if none, that layout is added to the master there. Nothing empty is added.
+- The look of the destination drops the slide's own background and color map. Sections do not come. Comments and authors do.
+- Another size: loose shapes and letters by the smaller ratio, centered. Places of a kept master by width and height apart. Not known: its letters.
+- Plan: the clip keeps a snapshot of the source `Deck`. A new module brings the slide with its master (reused when equal), and for the
+  look of the destination calls `relayout` of `compose.rs` without adding holes or moving shapes, and takes that master out again.
+- The app has one window (single instance), so copying goes between tabs. Another process would need its own way.
+- Half done, not committed: `shell/Bar.tsx`, `app.css` and `present.css` follow the new `Toolbar` of Doclight, which broke the
+  types after merging `main`. It builds; the tests of the app have not run on it. Next: `show`, `dress`, `canvas`, then the module.
+
 ## Build, open and test
 
     npm install                                                          # apps/slidelight
@@ -173,7 +205,7 @@ to `opened` and `learned` in that folder (`trouble.rs`).
 
     npm test                                                             # script editor and canvas arithmetic
     cargo test                                                           # src-tauri; with --release in crates/pptx and crates/drawing
-    npm run test:app                                                     # real app, five windows at a time (JOBS), 80 s; what it needs is in tests/app/all.mjs
+    npm run test:app                                                     # real app, five windows at a time (JOBS), about three minutes; with four the dialogs of Windows are not late on a busy PC; what it needs is in tests/app/all.mjs
     node tests/app/reading.test.mjs --shots <folder> --deck <file>       # the script beside another deck, in pictures
     node tests/app/show.test.mjs --shots <folder>                        # pictures of the window
     node tests/app/canvas.test.mjs --shots <folder>                      # the same of the canvas, with its decks
@@ -184,6 +216,6 @@ Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, p
 
 ## Next
 
-1. Merge `feat/slidelight-fidelity` when it is ready, with every suite and a new copy.
-2. Independent review of the whole app.
+1. Merge `feat/slidelight-show` and finish the rest of the review.
+2. A new copy to try, and the installer.
 3. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.

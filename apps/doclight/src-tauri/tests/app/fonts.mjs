@@ -1,13 +1,15 @@
 /**
  * Documents in Aptos, with the fonts that Office keeps on this PC, without them, and with damaged ones:
  *
+ * and fonts asked for by their whole name, as "Arial Bold":
+ *
  *   node src-tauri/tests/app/fonts.mjs --debug   from apps/doclight, with `npx tauri build --debug --no-bundle`
  */
 import assert from "node:assert/strict";
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { open } from "./document.mjs";
+import { open, zip } from "./document.mjs";
 import { corpus, run, until } from "./harness.mjs";
 
 const cache = path.join(process.env.LOCALAPPDATA, "Microsoft/FontCache/4/CloudFonts/Aptos");
@@ -32,8 +34,11 @@ const start = async (name, env) => {
   return Object.assign(t, { toc, pdf, written });
 };
 
+/** One of them alone: aptos, missing, names or damaged. */
+const only = process.argv.slice(2).find((name) => !name.startsWith("--"));
+const asked = (name) => !only || only === name;
 let failed = 0;
-for (const name of hasOffice ? names : []) {
+for (const name of hasOffice && asked("aptos") ? names : []) {
   const t = await start(name);
   const pages = await pagesOf(name);
   failed += await run(name, {
@@ -70,7 +75,7 @@ for (const name of hasOffice ? names : []) {
   await t.at.clean();
 }
 
-{
+if (asked("missing")) {
   const t = await start(names[0], { DOCLIGHT_OFFICE_FONTS: "C:\\nowhere" });
   const dialog = t.page.locator("dialog[open]");
   failed += await run("without the fonts", {
@@ -99,6 +104,45 @@ for (const name of hasOffice ? names : []) {
   }, t);
   await t.at.clean();
 }
+if (asked("names")) {
+  const t = await open();
+  const words = "Hamburgefons 123";
+  const fonts = ["Cambria Bold", "Arial Bold", "Georgia-Italic", "No Such Bold"];
+  const paragraph = (font) => `<w:p><w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/><w:sz w:val="40"/></w:rPr><w:t>${words}</w:t></w:r></w:p>`;
+  await writeFile(t.at.file("whole.docx"), zip({
+    "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    "_rels/.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    "word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${fonts.map(paragraph).join("")}</w:body></w:document>`,
+  }));
+  failed += await run("by their whole name", {
+    async "only the one that is nowhere is missing"() {
+      await t.press("Control+o");
+      await t.answer(t.at.file("whole.docx"));
+      const notice = t.page.locator(".notice", { hasText: "fuente" });
+      await notice.waitFor();
+      const text = await notice.textContent();
+      assert(text.includes("No Such Bold") && !/Cambria|Arial|Georgia/.test(text), text);
+    },
+    async "and the others are drawn as Word does"() {
+      const seen = await t.page.evaluate(([words, fonts]) => {
+        const width = (font) => {
+          const context = document.createElement("canvas").getContext("2d");
+          context.font = font;
+          return Math.round(context.measureText(words).width);
+        };
+        return fonts.map((font) => [width(`40px "${font}", monospace`), width(`40px "${font.split(/[ -]/)[0]}"`), width(`bold 40px "${font.split(/[ -]/)[0]}"`)]);
+      }, [words, fonts]);
+      console.log("  width as asked, of the family and of its bold:", JSON.stringify(seen));
+      const [cambria, arial, georgia] = seen;
+      assert.equal(cambria[0], cambria[2]);
+      // Windows has this one in its own language.
+      assert(arial.slice(1).includes(arial[0]));
+      assert.equal(georgia[0], georgia[1]);
+      assert.deepEqual(t.errors, []);
+    },
+  }, t);
+  await t.at.clean();
+}
 /** What Doclight reads of a font, and nothing to draw, so the browser refuses it. */
 function hollow(family) {
   const names = Buffer.from(family, "utf16le").swap16();
@@ -121,7 +165,7 @@ function hollow(family) {
   return Buffer.concat([Buffer.from([0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0]), ...list, ...Object.values(tables)]);
 }
 
-{
+if (asked("damaged")) {
   const folder = path.join(tmpdir(), `doclight-fonts-${process.pid}`);
   await mkdir(path.join(folder, "Aptos"), { recursive: true });
   await writeFile(path.join(folder, "Aptos/1.ttf"), hollow("Aptos"));

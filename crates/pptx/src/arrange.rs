@@ -362,7 +362,7 @@ impl Deck {
     /// The shapes of a slide that are drawn, from back to front.
     pub fn shape_views(&self, index: usize) -> Result<Vec<ShapeView>> {
         let (_, part) = self.slide(index)?;
-        let texts = self.chain(&part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&self.chain(&part))?;
         let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
         let docs: Vec<&Doc> = docs.iter().collect();
         let doc = docs[0];
@@ -437,7 +437,7 @@ impl Deck {
     /// A place holds one picture, and none of it can be in a group.
     fn free_pictures(&mut self, index: usize, keys: &[ShapeKey]) -> Result<()> {
         let (_, part) = self.slide(index)?;
-        let texts = self.chain(&part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&self.chain(&part))?;
         let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
         let docs: Vec<&Doc> = docs.iter().collect();
         let doc = docs[0];

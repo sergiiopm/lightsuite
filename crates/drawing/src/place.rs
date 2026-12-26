@@ -145,7 +145,12 @@ pub fn flag(doc: &Doc, id: Id, name: &str) -> bool {
 pub fn read_place(doc: &Doc, xfrm: Id, space: Space) -> Option<Place> {
     let (x, y) = pair(doc, xfrm, "off", "x", "y")?;
     let (w, h) = pair(doc, xfrm, "ext", "cx", "cy")?;
-    let mut rot = doc.plain(xfrm, "rot").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 60_000.0;
+    let rot = doc.plain(xfrm, "rot").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 60_000.0;
+    Some(put([x, y, w, h], rot, [flag(doc, xfrm, "flipH"), flag(doc, xfrm, "flipV")], space))
+}
+
+/// What is written at `x`, `y` with a size, turned some degrees and mirrored, in a space.
+pub fn put([x, y, w, h]: [f64; 4], mut rot: f64, flips: [bool; 2], space: Space) -> Place {
     let (cx, cy) = space.apply(x + w / 2.0, y + h / 2.0);
     // A child lying on its side is stretched along the other axis of the group.
     let side = { (45.0..135.0).contains(&rot.rem_euclid(180.0)) };
@@ -154,16 +159,16 @@ pub fn read_place(doc: &Doc, xfrm: Id, space: Space) -> Option<Place> {
     if space.flip_h != space.flip_v {
         rot = -rot;
     }
-    Some(Place {
+    Place {
         x: cx - w / 2.0,
         y: cy - h / 2.0,
         w,
         h,
         rot: (rot + space.rot).rem_euclid(360.0),
-        flip_h: flag(doc, xfrm, "flipH") != space.flip_h,
-        flip_v: flag(doc, xfrm, "flipV") != space.flip_v,
+        flip_h: flips[0] != space.flip_h,
+        flip_v: flips[1] != space.flip_v,
         space,
-    })
+    }
 }
 
 /// The space inside a group.
@@ -172,6 +177,11 @@ pub fn group_space(doc: &Doc, group: Id, outer: Space) -> Space {
     let Some(p) = read_place(doc, x, outer) else { return outer };
     let (chx, chy) = pair(doc, x, "chOff", "x", "y").unwrap_or((0.0, 0.0));
     let (chw, chh) = pair(doc, x, "chExt", "cx", "cy").unwrap_or((p.w, p.h));
+    inside(&p, [chx, chy, chw, chh])
+}
+
+/// The space where the box `x`, `y`, width and height is all of a place.
+pub fn inside(p: &Place, [chx, chy, chw, chh]: [f64; 4]) -> Space {
     let sx = if chw == 0.0 { 1.0 } else { p.w / chw };
     let sy = if chh == 0.0 { 1.0 } else { p.h / chh };
     let (fx, fy) = (if p.flip_h { -sx } else { sx }, if p.flip_v { -sy } else { sy });

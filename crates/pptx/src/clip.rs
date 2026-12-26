@@ -366,7 +366,7 @@ impl Deck {
     /// Texts and objects that fill a place of the layout become loose ones, and look the same where they are.
     pub(crate) fn free_places(&mut self, index: usize, keys: &[ShapeKey]) -> Result<()> {
         let (_, part) = self.slide(index)?;
-        let texts = self.chain(&part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&self.chain(&part))?;
         let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
         let docs: Vec<&Doc> = docs.iter().collect();
         let doc = docs[0];

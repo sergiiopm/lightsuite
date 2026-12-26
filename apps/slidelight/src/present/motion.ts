@@ -5,7 +5,7 @@ import type { Deck } from "~/app/deck";
 import type { Passing, SlideInfo } from "~/app/model";
 
 export const PASSINGS = ["none", "fade", "push"] as const satisfies readonly Passing[];
-export const isStill = (slide: SlideInfo | undefined): boolean => slide !== undefined && (slide.animated || slide.transition.kind === "other");
+export const isStill = (slide: SlideInfo | undefined): boolean => slide !== undefined && Boolean(slide.play?.still || slide.transition.kind === "other");
 const mine = (slide: SlideInfo | null | undefined): slide is SlideInfo => Boolean(slide) && slide!.transition.kind !== "other";
 export const canPass = ({ slide }: Deck): boolean => mine(slide);
 export const setPassing = (deck: Deck, kind: Passing): void => {

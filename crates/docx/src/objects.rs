@@ -6,29 +6,49 @@ use drawing::Host;
 use serde_json::Value;
 
 use crate::copies;
+use crate::drawing as shapes;
+use crate::model::Node;
 use crate::ns::rel_kind;
 use crate::package::{Rel, RelTable, EXTERNAL};
 use crate::session::Session;
+use crate::theme::Theme;
 
 /// Draws the objects of a document one by one.
 pub struct Objects<'a> {
     session: &'a Session,
     document: Document,
+    theme: std::cell::OnceCell<Theme>,
 }
 
 impl Session {
     pub fn objects(&self) -> Objects<'_> {
-        Objects { session: self, document: Document::new(&Files { session: self, links: None }, &self.main) }
+        Objects { session: self, document: Document::new(&Files { session: self, links: None }, &self.main), theme: Default::default() }
     }
 }
 
 impl Objects<'_> {
+    /// The language of the program, as `es`: Office writes in it the titles of charts that say nothing.
+    pub fn speaking(mut self, language: &str) -> Self {
+        self.document.language = language.into();
+        self
+    }
+
     /// Draws a node by its `xml` or its `raw`, and its `links`. `prefix`: letters and numbers of this object alone, for
     /// the ids of its drawing. None when it cannot be drawn: then its box stays.
     pub fn draw(&self, xml: &str, links: Option<&Value>, prefix: &str) -> Option<Object> {
         // A damaged object must not take the application with it.
         let files = Files { session: self.session, links };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.document.object(&files, OBJECT, xml, prefix))).ok()?
+    }
+
+    /// Draws a `shape` by the attributes of its node, as it would be saved now, and without its text, which has its own
+    /// place in the page. `anchor` does not count.
+    pub fn shape(&self, attrs: &Value, prefix: &str) -> Option<Object> {
+        let node: Node = serde_json::from_value(serde_json::json!({ "type": "shape", "attrs": attrs })).ok()?;
+        let mut rels = RelTable::new("", Vec::new(), false);
+        let theme = self.theme.get_or_init(|| self.session.theme());
+        let xml = shapes::write(&node, node.str("raw"), Some(""), &mut shapes::Out { rels: &mut rels, theme, next_id: &mut 0 })?;
+        self.draw(&xml, node.attr("links"), prefix)
     }
 }
 

@@ -103,6 +103,23 @@ mod system {
         })
     }
 
+    /// Whether an EMF has a picture with transparency, such as the icon of an embedded file. The new records lose it.
+    fn translucent(bytes: &[u8]) -> bool {
+        const ALPHA_BLEND: u32 = 114;
+        let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+        let mut at = 0;
+        while let (Some(kind), Some(size)) = (word(at), word(at + 4)) {
+            if kind == ALPHA_BLEND {
+                return true;
+            }
+            if size < 8 {
+                break;
+            }
+            at += size as usize;
+        }
+        false
+    }
+
     pub fn png(bytes: &[u8]) -> Option<Vec<u8>> {
         if !ready() {
             return None;
@@ -137,7 +154,7 @@ mod system {
                 GdipSetSmoothingMode(pen.0, SMOOTH);
                 GdipSetTextRenderingHint(pen.0, SMOOTH);
                 GdipSetInterpolationMode(pen.0, BICUBIC);
-                if kind == METAFILE {
+                if kind == METAFILE && !translucent(bytes) {
                     // The old records draw without smoothing and leave no transparency; turned into the new ones they do.
                     const NEW_ONLY: i32 = 4;
                     let mut better = Held(null_mut(), dispose);

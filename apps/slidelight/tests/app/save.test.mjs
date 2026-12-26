@@ -149,6 +149,42 @@ export const failed = await run("save", {
     await t.tabsAre("*Presentación 1");
     assert.match(readDeck(p.file("otra.pptx")), /^\d+ .*x/m);
   },
+  // Nothing of it is on the screen yet when it is asked to close: only waiting for the engine tells that there is work.
+  async "closing waits for a change on its way, and asks"(t) {
+    await copyFile(path.join(decks, "08-structure.pptx"), p.file("viva.pptx"));
+    for (const [way, close] of [["tab", () => t.press("Control+w")], ["window", () => t.ask("close")]]) {
+      await t.press("Control+o");
+      await t.answer(p.file("viva.pptx"));
+      await t.tabsAre("*viva");
+      await t.page.waitForSelector(".live[data-slide]");
+      // On the slide that key is for its shapes.
+      await t.page.click(".thumbs [aria-current]");
+      await trouble("edit 1500");
+      await t.press("Control+d");
+      await close();
+      await t.page.waitForSelector('.ui-dialog:has-text("¿Guardar los cambios de viva?")', { timeout: 5000 }).catch(() => assert.fail(`${way}: the change was lost without a word`));
+      await trouble();
+      await t.choose(way === "tab" ? "No guardar" : "Cancelar");
+      if (way === "tab") await t.tabsAre("*Presentación 1");
+    }
+    await t.press("Control+w");
+    await t.choose("No guardar");
+    await t.tabsAre("*Presentación 1");
+  },
+  async "a disk that keeps something else is told, and the work stays"(t) {
+    await t.type("Leído");
+    await trouble("spoil 1");
+    await t.press("Control+s");
+    await t.answer(p.file("leido.pptx"));
+    await notice(t, "El disco no ha guardado bien el archivo");
+    assert.match(await t.tabs(), /\+$/);
+    await trouble();
+    await t.page.click('.notice button:text-is("Reintentar")');
+    await t.clean();
+    assert.match(readDeck(p.file("leido.pptx")), /Leído/);
+    await t.press("Control+w");
+    await t.tabsAre("*Presentación 1");
+  },
   async "a folder that is gone is told"(t) {
     await mkdir(p.file("sitio"));
     await t.type("Nada");

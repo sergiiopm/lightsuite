@@ -6,5 +6,9 @@ export const show = {
   stillDeck: "Una diapositiva tiene animaciones o una transición que aquí no se reproducen. Se conservan en el archivo.|{count} diapositivas tienen animaciones o transiciones que aquí no se reproducen. Se conservan en el archivo.",
   more: "Más formas de presentar", pass: "Transición de esta diapositiva", passOther: "La suya, de PowerPoint", passOf: "Transición, {name}", none: "Ninguna", fade: "Fundido", push: "Empuje",
   passAll: "Usar esta transición en todas", passWords: "animación, efecto, paso entre diapositivas",
+  type: "La diapositiva {list} tiene un vídeo o un sonido en un formato que aquí no se reproduce.|Las diapositivas {list} tienen vídeos o sonidos en un formato que aquí no se reproduce.",
+  missing: "La diapositiva {list} enlaza un vídeo o un sonido que no está en su sitio.|Las diapositivas {list} enlazan vídeos o sonidos que no están en su sitio.",
+  away: "La diapositiva {list} enlaza un vídeo o un sonido de la red o de internet, y no se abre.|Las diapositivas {list} enlazan vídeos o sonidos de la red o de internet, y no se abren.",
+  left: "Queda un clic|Quedan {count} clics", film: "Reproducir o parar",
   noScreen: "No se puede usar la otra pantalla. {reason}",
 };

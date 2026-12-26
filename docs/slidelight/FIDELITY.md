@@ -42,8 +42,8 @@ What put more slides wrong went first, also before what the plan asked for:
 - `charts.rs` writes SVG: bar, column, line, area, pie, doughnut and scatter, also mixed and with a second axis.
   Sheetlight's charts were not used: it paints them on a canvas from the page, and here the same drawing has to be
   sharp at any size and serve the slide, the thumbnails, the window of the audience and the PDF.
-- `numbers.rs` number formats. `metafile.rs` EMF and WMF. `fonts.rs` fonts of the PC. `assets/tableStyles.xml` the
-  styles of tables that PowerPoint knows by heart.
+- `numbers.rs` number formats. `metafile.rs` EMF and WMF. `fonts.rs` fonts of the PC. `tables.rs` and
+  `assets/table-styles.txt` the styles of tables that Office knows by heart, in a list of our own.
 - App: `media.rs` serves the fonts of Office at `/font/<id>`, read where Office has them and copied nowhere.
   `stage/drawing.ts` `bringFonts` loads only the ones a slide uses. `stage/lacks.ts` tells, once per deck, which fonts
   are missing and how many objects are not drawn. Those are always kept in the file.

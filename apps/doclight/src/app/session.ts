@@ -8,7 +8,7 @@ import type { EditorState } from "@tiptap/pm/state";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { backend, type DocxContent, type OpenedFile, type TextContent, type TextEncoding, type LineEnding } from "@/app/backend";
 import { contentOf } from "@/app/content";
-import { drawingOf, objectName } from "@/app/drawings";
+import { drawingOf, objectName, onOpenEmbedded } from "@/app/drawings";
 import "@/app/locales/files";
 import { t } from "@/app/i18n";
 import { lockNotice } from "@/app/locked";
@@ -310,6 +310,7 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
     resolveMedia: (id) => resolveMedia(target, id),
     resolveDrawing: (source, host) => drawingOf(target, source, host),
     objectName,
+    onOpenEmbedded,
     ...pasting(target),
     onLocked: () => locks.refused(editor),
     onEditEquation: editEquation,
