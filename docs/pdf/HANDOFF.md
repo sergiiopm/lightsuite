@@ -1,21 +1,31 @@
 # PDF app, handoff
 
-The fourth app of Lightsuite. It has no name yet. This file says what is wanted, what is
+The fourth app of Lightsuite, Prooflight. This file says what is wanted, what is
 decided and where the work is, so that it can go on after the PC is switched off.
 
 Branch `feat/pdf-discovery`, from local `main` at cccfe11. Nothing is pushed or merged.
 
-## Start here (26 December 2026, 00:55, the PC was switched off)
+## Start here (26 December 2026)
 
-- **The owner chose Página with the table of Mesa on stepping back.** Name, mark and color are still open. Building starts tomorrow.
-- **Engine, `crates/pdf`.** Faults A to L fixed, and PDFium compares each result with the originals before it is given. `cargo test` passes.
+- **It is called Prooflight.** Mark Cinta with magenta `#c2189b`, only in the mark. The interface is Página, with the table of Mesa on stepping back.
+- **The app is in `apps/prooflight`**, by `ARCHITECTURE.md`. Written and being tested in the real app: reading, finding, the table, reducing, password,
+  pictures, forms, notes, signing, printing and recovery. What it does not do is in its `README.md`.
 - **Known fault in `20f0c68`, no test sees it.** On joining, some fields lose their `/DA` (font and size). It is in `merge_form`, `compose.rs`.
 - **Known fault, silent.** On rescuing `Broken_Offsets` the properties go and the warning of `work.rs` is not given.
 - **Half done, not committed:** the judge, `tools/pdf-qa` (`README.md`, `pdfqa/{facts,judge,make,selftest,capped,odd}.py`). The new `odd.py` and the 48 cases of `selftest` have not been run whole.
 - **To verify** with odd files: notes of `comments~direct.pdf` after joining, a link in `file_pdfjs_form~direct.pdf`, page labels with an indirect `/St`.
-- **Mockups** finished and committed. Mesa no longer loses its sheets when coming closer.
-- **First step tomorrow:** a failing test for the lost `/DA`, fix `merge_form`, run the judge. At the same time merge local `main` into this branch
-  (no conflicts on 26 December), write `docs/pdf/ARCHITECTURE.md` and start `apps/pdf` from Slidelight's native layer.
+
+### Build and test
+
+From `apps/prooflight`, with the engine of `src-tauri/pdfium.mjs` brought once.
+
+| What | How |
+|---|---|
+| Engine | `PDFIUM_DLL=<src-tauri/pdfium/pdfium.dll> cargo test` in `crates/pdf` |
+| Native | `cargo test --lib` in `src-tauri`, with the exe built before |
+| Page | `npx vitest run` |
+| Real app, on a hidden desktop | the commands at the top of `tests/app/all.mjs` |
+| Installer | `node src-tauri/release.mjs --beta`, or `beta.mjs`, which also runs every test on that exe |
 
 ## What the owner asked for
 

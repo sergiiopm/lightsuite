@@ -1,0 +1,19 @@
+.found { position: absolute; left: 52px; right: 14px; top: 0; bottom: 0; overflow: auto; padding: 22px 0; scrollbar-width: none; }
+.found h4 { display: flex; gap: 7px; margin: 0; padding: 10px 8px 3px; font: 700 12px/16px var(--ui); color: var(--ink); }
+.found > div:first-child h4 { padding-top: 0; }
+.found h4 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.found h4 em { margin-left: auto; font-style: normal; font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.found button { display: block; width: 100%; padding: 4px 8px 5px; border: 0; border-radius: 4px; background: none; color: var(--ink-2); font: inherit; line-height: 18px; text-align: left; cursor: pointer; }
+.found button span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.found button b { color: var(--ink); font-weight: 700; }
+.found button[aria-current] { background: var(--on); color: var(--ink); }
+.found button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.found p { margin: 0; padding: 10px 8px; color: var(--ink-2); text-wrap: pretty; }
+.ribbon { position: absolute; left: 0; right: 0; top: 0; z-index: 4; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--hair); background: var(--chrome); white-space: nowrap; }
+.ribbon p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.ribbon p b { color: var(--ink); font-weight: 700; }
+.ribbon em { font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stage[data-kind="narrow"][data-finding] :is(.pages, .line) { top: 38px; }
+.stage[data-kind="narrow"] .found { display: none; left: 44px; right: auto; width: 244px; z-index: 2; padding: 16px 8px; background: var(--chrome); box-shadow: 1px 0 0 var(--hair), -1px 0 0 var(--hair); }
+.stage[data-kind="narrow"] .line[data-all] .found { display: block; }
+@media (hover: hover) and (pointer: fine) { .found button:hover { color: var(--ink); } .found button:not([aria-current]):hover { background: var(--hover); } }

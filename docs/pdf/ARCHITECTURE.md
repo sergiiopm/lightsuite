@@ -38,7 +38,7 @@ source.find(words, from page) -> hits                     // without case or acc
 source.outline() -> bookmarks
 ```
 
-- `Edit`: `move`, `turn`, `remove`, `insert`, `fill`, `note`, `unnote`, `ink`, `unink`, `reduce`, `protect`.
+- `Edit`: `move`, `copy`, `turn`, `remove`, `insert`, `fill`, `note` (also ink), `unnote`, `drop` (a note that came with the file), `size`, `lock`.
 - A **sheet** is a page of the plan. Its id never changes, and a page can be there twice.
 - **Places are in points of the PDF page**, `[left, bottom, right, top]`, before any turn. `Facts` has the visible box of the page and its own turn.
   `geometry.ts` is the only code that goes from there to the screen.
@@ -50,20 +50,21 @@ What the writer has to offer, each `(bytes, password, ...) -> Outcome`, in the o
 | Step | Function | State |
 |---|---|---|
 | Values, for each source, by its own names | `edit::fill` | there |
-| Notes removed, for each source, by their place in `/Annots` | `notes::remove` | to do, engine |
+| Notes removed, for each source, by their place in `/Annots` | `notes::remove` | there |
 | Pages, if they are not the ones of the only source in order | `compose::compose` | there |
 | Turns alone, appended | `edit::turn` | there |
-| Highlight, underline, strike out, note at a point, with text | `notes::add` | to do, engine |
-| Ink: closed outlines, filled, in one note for each signature | `notes::add` | to do, engine |
+| Highlight, underline, strike out, note at a point, with text | `notes::add` | there |
+| Ink: lines of points `x, y, thickness`, in one note for each signature | `notes::add` | there |
 | Size, by level or by bytes | `reduce::reduce`, `reduce_to` | there |
 | Password: keep, new or none | `protect` | there |
-| Pictures to PDF, one page each | `pictures::to_pdf` | to do, engine |
+| Pictures to PDF, one page each, a JPEG as it is | `pictures::to_pdf` | there |
 
 ## 4. The window
 
 - Native: from Slidelight, compiled by path where it is Doclight's (`allowed, leftover, page, recent, snap, window`, and `disk` through
   `build.rs`). `documents.rs` is the store: identity of files, saving, watching, recovery.
 - Pictures of pages go by `http://prooflight-media.localhost/<doc>/<sheet>?w=..&r=..` as BMP, and never as base64.
+- Links and fields, notes and ink are layers over the page (`src/fill`, `src/mark`, `src/sign`), and `read/geometry.ts` places them all.
 - Printing: the result is drawn in the reader, in bands, and the app sends them to the printer. The printer never sees the PDF.
 - Recovery: the sources are copied once and the plan at each pause. Passwords are not written there, so they are asked again.
 - Front: React, `@/` is Doclight's `src` and `~/` is its own. The page object, the state of each tab and the commands have no React.

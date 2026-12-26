@@ -1,0 +1,52 @@
+//! Trouble on request, for the tests of the app: a slow disk, a dialog that Windows does not
+//! show, a change that the engine refuses, a print dialog that nobody would answer.
+//! Only in debug builds, and only with a file `trouble` in the data folder of the test. Links are never
+//! opened there, and no word is learned: the browser and the dictionary belong to who uses the PC.
+
+use std::time::Duration;
+
+use crate::error::{Code, Error, Result};
+
+/// The number after a word of the file, as in `write 3000`.
+fn asked(word: &str) -> Option<u64> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let file = std::path::PathBuf::from(std::env::var_os(crate::DATA_FOLDER)?).join("trouble");
+    let text = std::fs::read_to_string(file).ok()?;
+    text.lines().find_map(|line| line.strip_prefix(word)?.trim().parse().ok())
+}
+
+/// With a data folder of a test, what would go out of the app is written down in a file there, and goes nowhere.
+pub fn keeps(file: &str, what: &str) -> bool {
+    let Some(folder) = std::env::var_os(crate::DATA_FOLDER).filter(|_| cfg!(debug_assertions)) else { return false };
+    let file = std::path::PathBuf::from(folder).join(file);
+    let before = std::fs::read_to_string(&file).unwrap_or_default();
+    let _ = std::fs::write(file, format!("{before}{what}\n"));
+    true
+}
+
+/// Before the bytes go to the disk.
+pub fn slow_disk() {
+    if let Some(ms) = asked("write ") {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
+
+/// The engine does not take a change.
+pub fn refuse() -> Result<()> {
+    asked("refuse ").map_or(Ok(()), |_| Err(Error::unknown("on request")))
+}
+
+/// Without the dialog: what is printed goes to a file `paper.pdf` in the data folder, by the printer of Windows that makes them.
+pub fn paper() -> Option<std::path::PathBuf> {
+    asked("paper ").and_then(|_| Some(std::path::PathBuf::from(std::env::var_os(crate::DATA_FOLDER)?).join("paper.pdf")))
+}
+
+/// After that time, the dialog does not come up.
+pub fn no_dialog() -> Result<()> {
+    asked("dialog ").map_or(Ok(()), |ms| {
+        std::thread::sleep(Duration::from_millis(ms));
+        Err(Error::new(Code::NoDialog, "0x80004005"))
+    })
+}

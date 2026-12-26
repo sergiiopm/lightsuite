@@ -1,0 +1,45 @@
+/** How the window was left. Personal, so it is not in the file. */
+import { createStore } from "@/app/store";
+
+export interface Prefs {
+  theme: "system" | "light" | "dark";
+  /** The last color to highlight. */
+  tint: string;
+  /** Who signs the comments. */
+  author: string;
+}
+const STORAGE = "prooflight.window";
+const defaults: Prefs = { theme: "system", tint: "water", author: "" };
+function read(): Prefs {
+  try {
+    return { ...defaults, ...(JSON.parse(localStorage.getItem(STORAGE) ?? "{}") as Partial<Prefs>) };
+  } catch {
+    return defaults;
+  }
+}
+export const prefs = createStore<Prefs>(read());
+prefs.subscribe(() => {
+  try {
+    localStorage.setItem(STORAGE, JSON.stringify(prefs.get()));
+  } catch {
+    // Private storage: it lasts until the window closes.
+  }
+});
+export const setPrefs = (patch: Partial<Prefs>): void => prefs.set((value) => ({ ...value, ...patch }));
+
+const system = matchMedia("(prefers-color-scheme: dark)");
+export const isDark = (): boolean => {
+  const { theme } = prefs.get();
+  return theme === "dark" || (theme === "system" && system.matches);
+};
+const apply = () => void (document.documentElement.dataset.theme = isDark() ? "dark" : "light");
+export function followTheme(): void {
+  apply();
+  prefs.subscribe(apply);
+  system.addEventListener("change", apply);
+}
+/** Back to following the system when the choice is what the system has. */
+export function toggleTheme(): void {
+  const dark = !isDark();
+  setPrefs({ theme: dark === system.matches ? "system" : dark ? "dark" : "light" });
+}

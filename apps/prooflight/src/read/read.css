@@ -1,0 +1,71 @@
+/* The page takes the window. The document is also a line at its left. */
+.stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: clip; background: var(--canvas); }
+.pages { position: absolute; inset: 0; }
+.pages > .scroll { position: absolute; inset: 0; padding: 0; overflow: auto; scrollbar-width: none; outline: none; user-select: none; cursor: default; }
+.pages > .scroll[data-text] { cursor: text; }
+.pages:has(> .scroll:focus-visible)::after { content: ""; position: absolute; inset: 0; z-index: 8; pointer-events: none; box-shadow: inset 0 0 0 2px var(--ink); }
+.column { position: relative; }
+.leaf { position: absolute; }
+.side { position: absolute; right: calc(100% + 8px); top: -3px; bottom: 0; }
+.number {
+  display: block; position: sticky; top: 6px; min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--ink-2);
+  font: 500 13px/1 var(--ui); font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; touch-action: none;
+}
+.leaf[data-now] .number { color: var(--ink); font-weight: 700; }
+.number:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+/* The paper is of somebody, so it stays white in the dark theme. */
+.page { position: absolute; inset: 0; overflow: clip; background: #fff; box-shadow: var(--paper-shadow); color: #17181a; }
+.page[data-failed]:not([data-ready])::before { content: attr(data-failed); position: absolute; inset: 0; display: grid; place-content: center; padding: 40px; color: #5b5e63; }
+.picture { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.picture.near { inset: auto; }
+.over { position: absolute; inset: 0; pointer-events: none; }
+.over > * { position: absolute; }
+.selected > i { background: #b8cae0; mix-blend-mode: multiply; }
+.hits > i { background: #cdd2d8; mix-blend-mode: multiply; }
+/* White letters on black, whatever they are in the picture. */
+.hits > .now { background: #fff; mix-blend-mode: difference; }
+.links > a { pointer-events: auto; cursor: pointer; }
+
+/* The line */
+.line { position: absolute; left: 0; top: 0; bottom: 0; z-index: 3; background: var(--canvas); }
+.rail { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; shape-rendering: crispEdges; }
+.rail-line { fill: var(--rail); }
+.rail-ink { fill: var(--ink); }
+.rail-lead { fill: none; stroke: var(--ink-2); stroke-width: 1; shape-rendering: auto; }
+.rail-now { stroke: var(--ink); }
+.rail text { font: 500 11px/1 var(--ui); fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+.marker { position: absolute; left: 25px; top: 0; width: 3px; background: var(--ink); pointer-events: none; }
+.axis { position: absolute; left: 8px; top: 0; bottom: 0; width: 32px; border-radius: 4px; cursor: pointer; touch-action: none; }
+.axis:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+.labels button {
+  position: absolute; left: 41px; display: flex; height: 18px; max-width: calc(100% - 52px); margin-left: -1px; padding: 0 5px 0 4px; border: 0; border-radius: 3px; background: none; color: var(--ink-2);
+  font: 500 13px/18px var(--ui); white-space: nowrap; overflow: hidden; text-align: left; cursor: pointer;
+}
+.labels button[data-low] { left: 53px; max-width: calc(100% - 64px); }
+.labels button[aria-current] { color: var(--ink); font-weight: 700; }
+.labels button:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
+.labels button :is(span, i) { overflow: hidden; text-overflow: ellipsis; }
+.labels button span { flex: 0 1 auto; }
+.labels button:has(i) span { flex: none; max-width: 70%; }
+.labels button i { min-width: 0; margin-left: 7px; font-style: normal; font-weight: 500; color: var(--ink-2); }
+.peek { position: absolute; z-index: 6; overflow: hidden; border-radius: 5px; background: var(--pop); box-shadow: var(--pop-shadow); pointer-events: none; transition: opacity 120ms var(--ease-out); }
+@starting-style { .peek { opacity: 0; } }
+.peek-page { overflow: hidden; background: #fff; }
+.peek-page img { display: block; width: 100%; }
+.peek p { display: flex; gap: 8px; margin: 0; padding: 7px 10px 8px; border-top: 1px solid var(--hair); line-height: 17px; }
+.peek b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.peek p > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink-2); }
+
+/* Narrow. The line is alone, and what it knows comes out over the page when it is touched. */
+.stage[data-kind="narrow"] .labels {
+  position: absolute; left: 44px; top: 0; bottom: 0; width: 244px; z-index: 2; background: var(--chrome); box-shadow: 1px 0 0 var(--hair), -1px 0 0 var(--hair); visibility: hidden; opacity: 0;
+  transition: opacity 80ms var(--ease-out), visibility 80ms allow-discrete;
+}
+.stage[data-kind="narrow"] .line[data-open] .labels:not(:empty) { visibility: visible; opacity: 1; transition-duration: 120ms; }
+.stage[data-kind="narrow"] .labels button { left: 8px; max-width: 228px; }
+.stage[data-kind="narrow"] .labels button[data-low] { left: 20px; max-width: 216px; }
+.stage[data-kind="narrow"] :is(.rail-lead, .rail text) { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .number:hover { background: var(--press); color: var(--ink); }
+  .labels button:hover { color: var(--ink); }
+}
