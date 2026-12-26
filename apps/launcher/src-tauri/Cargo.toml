@@ -1,0 +1,65 @@
+[package]
+name = "lightsuite"
+version = "0.0.1"
+description = "Installs, updates and opens the apps of Lightsuite"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[lib]
+name = "lightsuite_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+semver = "1"
+sha2 = "0.10"
+base64 = "0.22"
+# The same versions Tauri uses, for what it does not cover.
+webview2-com = "0.38"
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_RestartManager",
+  "Win32_System_Threading",
+  "Win32_UI_Controls",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Graphics_Gdi",
+] }
+
+# Only for the examples.
+[dev-dependencies]
+windows = { version = "0.61", features = ["Win32_Security", "Win32_System_StationsAndDesktops"] }
+
+# Runs the app on a desktop that nobody sees.
+[[example]]
+name = "hidden"
+path = "../../prooflight/src-tauri/examples/hidden.rs"
+
+# A false installer, uninstaller and app, for the tests.
+[[example]]
+name = "pretend"
+
+# Disk is short on the machines this is built on.
+[profile.dev]
+debug = false
+incremental = false
+
+[profile.release]
+# As Doclight: a build on the slow cores takes a quarter of the time, for 2 MB more.
+codegen-units = 16
+lto = "thin"
+opt-level = "s"
+strip = true
