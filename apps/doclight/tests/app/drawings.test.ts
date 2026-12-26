@@ -87,11 +87,11 @@ it("names before a PDF only what is still not drawn, also a part of a drawing", 
 
 it("says apart before a PDF what is drawn simpler than in Word", async ({ expect }) => {
   const { page, app } = await openApp(session);
-  await openObjects(page, [{ simpler: ["dataTable", "3d"] }, { simpler: ["displayUnits"] }]);
+  await openObjects(page, [{ simpler: ["trendline", "3d"] }, { simpler: ["3d"] }]);
   await expect.poll(() => drawn(page)).toBe(2);
   await app.command("Exportar a PDF");
   await app.dialog().getByText("En el PDF algún dibujo se verá más sencillo que en Word").waitFor();
-  expect(await app.dialog().textContent()).toContain("sin el efecto 3D y la tabla de datos del gráfico. En el documento no cambia nada. Un gráfico tiene las cifras en miles");
+  expect(await app.dialog().textContent()).toContain("sin el efecto 3D y la línea de tendencia. En el documento no cambia nada.");
 });
 
 it("leaves the box of a group with a result that depends on the page and was last saved", async ({ expect }) => {
