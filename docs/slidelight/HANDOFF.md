@@ -140,7 +140,7 @@ and any failure stays on screen with "Try again".
   only `presentation.xml`.
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
 
-Last run, 2026-12-26, with the copying of slides in: 160 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units, and 240 in the
+Last run, 2026-12-26, on beta 2: 161 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units, and 240 in the
 real app, on the very exe of the beta.
 Next to others on a busy PC some fail when the disk stops for seconds, each time others; `beta.mjs` repeats those by themselves. The app holds real keys
 while it undoes, and what a test makes by itself (a paste, a click) went before them: `settle()` of the harness waits. The packages of Tauri in

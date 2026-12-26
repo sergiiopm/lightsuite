@@ -243,7 +243,7 @@ On 2026-12-25 and 26, in two branches that are now one.
 | Tests | Closing waits for changes, the saved file is read back, deleted parts leave the list of types, and the history has a limit. Each was undone in a copy and its test failed | The bold line after a bold one |
 | Documents | `HANDOFF.md`, `PLAN.md`, both `README.md`, and the origin of the table styles, which are now a list of our own with the same effect in the 74 | |
 
-Last run, 2026-12-26, with the copying of slides in: 160 tests of the engine, 21 of `crates/drawing`, 30 of the native side, 122 units, and 240 in the
+Last run, 2026-12-26, on beta 2: 161 tests of the engine, 21 of `crates/drawing`, 30 of the native side, 122 units, and 240 in the
 real app, on the very exe of the beta. PowerPoint opened without repair the decks of the new shapes and tables, and, before the branches were joined, 139 of the 140 that the tests
 leave; the other one is damaged by its test on purpose. Opening a deck of 400 slides and drawing one took the same time in the engine as before this branch, within the noise of a PC at work.
 
