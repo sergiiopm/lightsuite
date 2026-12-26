@@ -154,6 +154,7 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
   its cell, which Excel breaks. It is fitted again when a column changes its width, and in Excel it is not.
 - The height that the file says is still saved after the row grows here: Excel shows the old one until the row is
   fitted again.
+- A wrapped text that does not fit in its merged cell shows its last line, where Excel shows the first.
 
 ## Open: what is printed
 

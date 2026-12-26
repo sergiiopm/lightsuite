@@ -38,6 +38,9 @@ How it compares with Excel, one by one, is in [`docs/qa/FINDINGS.md`](docs/qa/FI
 - Sorting from an empty cell beside a list sorts nothing, although the message says that row 1 has been sorted. Click inside the list first.
 - Opening a file that is already open does not move it to the top of the recent files.
 - Hyperlinks and groups of rows or columns cannot be made. Those of a file are kept.
+- A row does not grow by itself with turned text, nor with a word longer than its cell.
+- When a row whose height is in the file grows here, the height that is saved is the old one, and Excel shows that until the row is fitted again.
+- A wrapped text that does not fit in its merged cell shows its last line, where Excel shows the first.
 
 ## Requirements (for building)
 

@@ -69,10 +69,17 @@ export async function place(exe) {
     const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [exe, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
     const exited = once(host, "exit");
     const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
-    const pid = Number((await lines.next()).value.split(" ")[1]);
+    /** The next answer of `hidden`. The app writes in the same place ("Unexpected feature", of the engine), and that is not one. */
+    const answered = async () => {
+      for (;;) {
+        const { value, done } = await lines.next();
+        if (done || /^(pid \d+|ok|none|-?\d+ -?\d+ \d+ \d+ (true|false) (true|false))$/.test(value)) return value;
+      }
+    };
+    const pid = Number((await answered()).split(" ")[1]);
     const ask = async (line) => {
       host.stdin.write(`${line}\n`);
-      return (await lines.next()).value;
+      return answered();
     };
     let browser;
     // By the clock, and not by the tries: one that nobody answers takes long.

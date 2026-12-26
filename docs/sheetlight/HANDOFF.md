@@ -1,6 +1,6 @@
 # Sheetlight handoff
 
-**Now (26 December 2026, branch `feat/sheetlight-beta2`): all of the correction list is done, and `main` and `feat/sheetlight-ironcalc` (printing, fast lookups) are merged. Beta 3 has been reviewed (`REVIEW-BETA3.md`). Of its ten points, G1, E4 and E5 are done here, with the icon and the build; G2 to G5 and E1 to E3 are in the branch `feat/sheetlight-ironcalc`. Then beta 4 (`1.1.0-beta.4`), with `node src-tauri/beta.mjs <folder>`, which runs every test on the exe that it gives.**
+**Now (26 December 2026, branch `feat/sheetlight-beta2`): all of the correction list is done, and `main` and `feat/sheetlight-ironcalc` (printing, fast lookups) are merged. Beta 3 has been reviewed (`REVIEW-BETA3.md`). Of its ten points, all are done and merged, those of the engine (G2 to G5, E1 to E3) with `feat/sheetlight-ironcalc`. What is given is beta 4 (`1.1.0-beta.4`), made with `node src-tauri/beta.mjs <folder>`, which runs every test on the exe that it gives.**
 - What Excel would not open is refused in `src/editor/limits.ts`: numbers of arguments (`excel-counts.json`, from `qa.ps1 counts`) and lengths. `readFormula` asks it for typing, filling and replacing, and `SessionManager.send` for the length of any cell. A file is never asked.
 - `@tauri-apps/cli` and `api` stay in 2.12, with the crate `tauri`: 2.11 refuses to build with it, and 2.13 asks for libraries of Visual C++. `beta.mjs` looks at them.
 - `recent.json`, in the data folder, is a copy of the recent files for the launcher, written by the shared `recent.rs` of Doclight.
