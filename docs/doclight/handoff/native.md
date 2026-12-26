@@ -1,16 +1,15 @@
 # Native side handoff
 
-## Where beta 4 is, 26 December 2026
-- Build it and run every test, from `apps/doclight` (about 25 minutes the first time):
-  `node src-tauri/beta.mjs ../../../lightsuite-worktrees/doclight-beta4 ../../../lightsuite-worktrees/doclight-candidate-beta4`
-- **Beta 4 is not built.** One rehearsal ended, on b627900. The second, on 865e2ca, was stopped while it compiled, so no full run has passed yet.
-- Passed: 1212 page tests, the Rust tests, the installer names, and all the tests of the exe but those below.
-- A real fault: drawings of one tab were seen through the others. 1809991 fixes it. The new test in `drawings.mjs` failed on the old exe as it should, and has not run on a fixed one.
-- Old tests, corrected and passing on that exe: `selected`, `output` (35, 38, a new old picture, and two documents with 120 photographs) and `start`.
-- The check for private data took a person's name in the notices for that of the PC. Corrected, not run again.
-- `start` gave 1.6 s to the window with the PC busy, against 0.4 to 0.65 s before. Measure it again with nothing else running.
-- Nothing is half done in the files. The README for the owner is `LEEME.md` in the folder of the result.
-- Next: run the command above on the last commit, look at several tabs with drawings, and read `LEEME.md` against that exe.
+## Where beta 5 is, 26 December 2026
+- **Built from 47bb68f.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta5`, next to the other worktrees. The next step is its review. Beta 4 stays in its folder, to test the update from it.
+- The exe begins with SHA-256 `d072ac8b36ca05b2` and the installer with `ec01a2c663dd8563`.
+- **The script ended in NOT READY, and the files were copied by hand** once the three steps that failed had passed, over the same exe:
+  - "rust, the app" and "rust, docx": rustc died (0xc0000409) while compiling the tests next to the others, and the turn had reached its 8 GB. Alone, 46 and 85 tests pass.
+  - "page tests, by themselves": 228 of 229. "inserts a table of the size chosen" of `tests/app/editing.test.ts` ran out of time in a click. That file passed three times in a row by itself, 32 of 32.
+- Failed next to others, and passed by themselves in the same run: `shell crash`, `clicks`, `shell twins` (its WebView never answered) and the page tests.
+- `connect()` of `harness.mjs` now gives up after a minute, and `beta.mjs` ends a test of the exe after ten.
+- To build it again and run every test, from `apps/doclight` (13 minutes on eight slow cores, up to 45 with the PC full):
+  `node src-tauri/beta.mjs ../../../lightsuite-worktrees/doclight-beta4 <new folder>`. With `--only <text>` it runs some steps again and copies nothing.
 
 Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`
 (see [docx.md](docx.md)).

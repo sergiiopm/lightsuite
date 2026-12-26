@@ -143,7 +143,9 @@ fn general(value: f64, decimal: &str) -> String {
         return "0".into();
     }
     let figures = value.abs().log10().floor() as i32;
-    if !(-10..11).contains(&figures) {
+    // A small one keeps its zeros while it is no longer than `0.0000005`.
+    let after = || format!("{:.8e}", value.abs()).split('e').next().map_or(0, |m| m.trim_end_matches('0').len().saturating_sub(2)) as i32 - figures;
+    if figures > 10 || figures < -4 && after() > 7 {
         let text = format!("{value:.5e}");
         let (m, e) = text.split_once('e').unwrap_or((&text, "0"));
         let m = m.trim_end_matches('0').trim_end_matches('.').replace('.', decimal);
@@ -298,6 +300,9 @@ mod tests {
             (45_292.75, "dddd d, h:mm AM/PM", "Monday 1, 6:00 PM"),
             (0.4, "#", ""),
             (123456.0, "0.00E+00", "1.23E+05"),
+            (0.000_000_5, "General", "0.0000005"),
+            (0.000_000_52, "General", "5.2E-07"),
+            (0.000_052, "General", "0.000052"),
             (2.5, "0", "3"),
         ] {
             assert_eq!(f(v, code), text, "{v} as {code}");

@@ -1,5 +1,11 @@
 # Drawing of Office objects
 
+**Where this stands (26 Dec 2026).** Finished for beta 4 of Doclight: data tables, units of the axes, series of hidden cells, legends
+placed by hand, turned and mirrored old shapes, and types of old shapes that are with another object. Nothing is half done.
+Out of this delivery, for later: radar, bubble, stock and pie of pie (empty boxes that say it), shadow of letters, outlined letters, bent
+WordArt, trend lines, error bars, patterns, tiles, the language for Slidelight, and a small bitmap used as a fill, which shows as
+blocks in the PDF because Chromium embeds it as it is.
+
 One crate, `crates/drawing`, draws shapes with their text, groups, SmartArt and charts for every application.
 How it is used is in [its README](../crates/drawing/README.md). Branch `feat/drawing-crate`.
 
@@ -58,16 +64,24 @@ and `polyline`, `arc` and `curve`, which are not drawn. What was found in Word:
 - The angles of `ae` and `al` go counterclockwise.
 - The text of a turned shape does not turn, and its margins begin at the inner edge of the line.
 - A `shapetype` can be with another object of the document, the first that used it.
+- `rotation` with a `flip` in one axis goes the other way round, and with both it does not.
 
 ## What is drawn simpler than Office does
 
-`Lacks.simpler` says it, one word for each kind, from `crates/drawing/src/simpler.rs`: `3d`, `dataTable`, `displayUnits`,
+`Lacks.simpler` says it, one word for each kind, from `crates/drawing/src/simpler.rs`: `3d`,
 `trendline`, `errorBars`, `chartLines` (up and down bars, high and low lines, drop lines, lines between piles), `pattern`,
 `tile`, `effect` (glow, reflection, blur), `textEffect`, `wordArt` (bent text of DrawingML), `doubleLine` and `shape`
 (three old kinds of VML). Whatever is left out has to be there. `Lacks.objects` is only for the empty boxes.
 
 Charts in 3D are drawn flat, with the axis they have in 3D: it ends at the highest value, without the room that flat ones leave.
 Files of Office 2007 do not say `roundedCorners`: they have none, and their lines are grey.
+
+Of 40 charts with a data table or with titles and units of their own 33 are as Word draws them, and 7 of 12 with units. The others
+are very small charts, where Word crops or wraps a title and here it is whole. What was found:
+
+- A series with a reference and no saved values is of hidden cells: it is neither drawn nor in the legend.
+- A legend at the bottom placed by hand takes from the plot the height it has by hand when its entries need several rows, and the
+  usual one when they fit in one.
 
 ## Step 1
 

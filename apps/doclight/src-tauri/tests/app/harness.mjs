@@ -57,9 +57,11 @@ export async function place(exe) {
     let browser;
     const connect = async () => {
       browser = undefined;
+      // Time and not tries: a WebView that does not answer keeps each try until it gives up.
+      const end = Date.now() + 60_000;
       for (let i = 0; !browser?.contexts()[0]?.pages()[0]; i++) {
-        browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
-        if (i > 200) {
+        browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 }).catch(() => undefined);
+        if (Date.now() > end) {
           host.stdin.end();
           assert.fail("the app did not start");
         }

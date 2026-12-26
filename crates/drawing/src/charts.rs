@@ -68,6 +68,8 @@ struct Series {
     /// Of categories that are numbers or dates, and of the horizontal axis of a scatter.
     xs: Vec<Option<f64>>,
     values: Vec<Option<f64>>,
+    /// The file has its values, or says that there are none.
+    saved: bool,
     code: String,
     /// The format of `xs`.
     across: String,
@@ -128,6 +130,8 @@ struct Axis {
     log: Option<f64>,
     back: bool,
     code: Option<String>,
+    /// What its labels are divided by, and its name when it is written.
+    unit_of: (f64, Option<String>),
     marks: [String; 2],
     side: Side,
     grid: Option<Line>,
@@ -493,6 +497,24 @@ fn unwritten(language: &str) -> [&'static str; 2] {
     }
 }
 
+/// How much a unit of an axis is, and what Office calls it.
+fn unit(kind: &str, language: &str) -> (f64, &'static str) {
+    let spanish = language.starts_with("es");
+    let (by, english, other) = match kind {
+        "hundreds" => (1e2, "Hundreds", "Cientos"),
+        "thousands" => (1e3, "Thousands", "Millares"),
+        "tenThousands" => (1e4, "x 10000", "x 10000"),
+        "hundredThousands" => (1e5, "x 100000", "x 100000"),
+        "millions" => (1e6, "Millions", "Millones"),
+        "tenMillions" => (1e7, "x 10000000", "x 10000000"),
+        "hundredMillions" => (1e8, "x 100000000", "x 100000000"),
+        "billions" => (1e9, "Billions", "Miles de millones"),
+        "trillions" => (1e12, "Trillions", "Billones"),
+        _ => (1.0, "", ""),
+    };
+    (by, if spanish { other } else { english })
+}
+
 /// The cache of a reference to the workbook, or what is written in its place.
 fn cache(s: Src, holder: Id) -> Option<Id> {
     let d = s.doc;
@@ -581,6 +603,10 @@ impl<'a> Canvas<'a> {
                 return None;
             };
             groups.push(group);
+        }
+        // The cells of a series without saved values are hidden, and Office does not draw it.
+        if groups.iter().flat_map(|g| &g.series).any(|x| x.saved) {
+            groups.iter_mut().for_each(|g| g.series.retain(|x| x.saved));
         }
         let count: usize = groups.iter().map(|g| g.series.len()).sum();
         for g in &mut groups {
@@ -796,6 +822,7 @@ impl<'a> Canvas<'a> {
             xs,
             across: code,
             values: points(s, val).into_iter().map(|v| v?.trim().parse().ok().filter(|v: &f64| v.is_finite())).collect(),
+            saved: val.is_none_or(|v| cache(s, v).is_some()),
             code: code_of(s, val),
             fill: sp.and_then(|sp| self.fill(s, sp, None, &None)),
             line,
@@ -886,6 +913,13 @@ impl<'a> Canvas<'a> {
             log: limit("logBase"),
             back: scaling.and_then(|c| word(s, c, "orientation")).as_deref() == Some("maxMin"),
             code: format.filter(|_| !linked).and_then(|f| d.plain(f, "formatCode")).map(|c| c.into_owned()),
+            unit_of: child(d, id, "dispUnits").map_or((1.0, None), |u| {
+                let kind = word(s, u, "builtInUnit").unwrap_or_default();
+                let (by, name) = unit(&kind, self.host.language());
+                let by = value(s, u, "custUnit").filter(|v| *v > 0.0).unwrap_or(by);
+                let name = if name.is_empty() { format!("x {by}") } else { name.into() };
+                (by, child(d, u, "dispUnitsLbl").map(|_| name))
+            }),
             marks: ["majorTickMark", "minorTickMark"].map(|m| word(s, id, m).unwrap_or(if m.starts_with("major") { "cross".into() } else { "none".into() })),
             side: match word(s, id, "tickLblPos").as_deref() {
                 Some("none") => Side::None,
@@ -990,13 +1024,6 @@ impl<'a> Canvas<'a> {
 
     /// Where the legend goes and its drawing. `size`: that of the chart and how far down the title comes.
     fn legend(&self, s: Src, id: Id, groups: &[Group], base: &Run, (w, h, top): (f64, f64, f64), free: &mut Rect) -> Option<Pen> {
-        struct Entry {
-            words: Words,
-            fill: Fill,
-            line: Line,
-            marker: Option<Marker>,
-            long: bool,
-        }
         // By their place among the entries that would be seen.
         let hidden: Vec<usize> = s.doc.elements(id).filter(|&e| s.doc.local(e) == "legendEntry" && flag(s, e, "delete").unwrap_or(false)).filter_map(|e| Some(value(s, e, "idx")? as usize)).collect();
         let d = s.doc;
@@ -1079,10 +1106,11 @@ impl<'a> Canvas<'a> {
                 let fit = ((room / each).floor() as usize).clamp(1, count);
                 let rows = count.div_ceil(fit);
                 columns = count.div_ceil(rows);
-                let most = if hand.is_some() { h } else { h * 0.35 };
                 let total = (each * columns as f64).min(room);
                 gap = 0.0;
-                r = Rect { x: (w - total) / 2.0, y: 0.0, w: total, h: (rows as f64 * row).min(most) };
+                // In several rows the plot gives it the height it has by hand, wherever it is. In one row it does not.
+                let high = hand.map_or((rows as f64 * row).min(h * 0.35), |m| m.3);
+                r = Rect { x: (w - total) / 2.0, y: 0.0, w: total, h: high };
             }
         }
         let r = if place == "t" { Rect { y: top, ..r } } else if place == "b" { Rect { y: h - EDGE - r.h, ..r } } else { r };
@@ -1107,7 +1135,7 @@ impl<'a> Canvas<'a> {
         let count = if columns == 0 { 1 } else { entries.len().div_ceil(columns) };
         let spread = if hand.is_some() && columns != 0 { (r.h - total) / count as f64 } else { 0.0 };
         let sum: f64 = entries.iter().map(|e| e.words.width() + key).sum();
-        let gap = if columns == 0 { (r.w - sum) / (entries.len() + 1) as f64 } else { gap };
+        let gap = if columns == 0 { (r.w - sum) / (entries.len() + 1) as f64 } else if columns == 1 && !beside { ((r.w - widest(&entries)) / 2.0).max(0.0) } else { gap };
         let (mut x, mut y) = (r.x + if columns == 1 && beside { TITLE_PAD / 2.0 } else { gap }, r.y);
         if columns == 0 {
             y += (r.h - row) / 2.0;
@@ -1120,15 +1148,7 @@ impl<'a> Canvas<'a> {
             }
             let top = y + (height - e.words.height()) / 2.0;
             let middle = top + line / 2.0;
-            if e.long {
-                self.paint(&mut pen, &Shape::line(&[(x + 3.5, middle), (x + LONG_KEY - 1.6, middle)]), &Fill::None, &e.line);
-                if let Some(m) = &e.marker {
-                    self.mark(&mut pen, m, (x + LONG_KEY / 2.0 + 1.0, middle));
-                }
-            } else {
-                let (kx, kw) = if long { (x + 3.0, LONG_KEY - 5.0) } else { (x + side / 2.0, side) };
-                self.paint(&mut pen, &Shape::rect(Rect { x: kx, y: middle - side / 2.0, w: kw, h: side }), &e.fill, &e.line);
-            }
+            self.key(&mut pen, (x, middle), side, long, e);
             pen.text(&e.words, (x + key, top), 0.0, 0.0);
             if columns == 0 {
                 x += e.words.width() + key + gap;
@@ -1140,6 +1160,95 @@ impl<'a> Canvas<'a> {
             }
         }
         Some(pen)
+    }
+
+    /// What tells a series in a legend. `long`: there are lines among them.
+    fn key(&self, pen: &mut Pen, (x, middle): (f64, f64), side: f64, long: bool, e: &Entry) {
+        if e.long {
+            self.paint(pen, &Shape::line(&[(x + 3.5, middle), (x + LONG_KEY - 1.6, middle)]), &Fill::None, &e.line);
+            if let Some(m) = &e.marker {
+                self.mark(pen, m, (x + LONG_KEY / 2.0 + 1.0, middle));
+            }
+        } else {
+            let (x, w) = if long { (x + 3.0, LONG_KEY - 5.0) } else { (x + side / 2.0, side) };
+            self.paint(pen, &Shape::rect(Rect { x, y: middle - side / 2.0, w, h: side }), &e.fill, &e.line);
+        }
+    }
+
+    /// The table with the values that goes under a chart.
+    fn table(&self, s: Src, id: Id, p: &Pair, base: &Run) -> Table {
+        let mut run = base.clone();
+        self.text_props(s, id, &mut run);
+        let says = |name: &str| flag(s, id, name).unwrap_or(false);
+        let head: Vec<Words> = p.categories().iter().map(|t| Words::plain(t, &run)).collect();
+        let mut rows = Vec::new();
+        for g in &p.groups {
+            let from = rows.len();
+            for x in &g.series {
+                let long = matches!(g.kind, Kind::Line | Kind::Scatter);
+                let entry = Entry { words: Words::plain(&x.name, &run), fill: x.fill.clone().unwrap_or(Fill::None), line: x.line.clone(), marker: x.marker.clone(), long };
+                let mut cells = vec![Words::default(); head.len()];
+                for (i, v) in x.values.iter().enumerate() {
+                    if let (Some(cell), Some(v)) = (p.index(x, i).and_then(|at| cells.get_mut(at)), v) {
+                        *cell = Words::plain(&numbers::format(*v, &x.code), &run);
+                    }
+                }
+                rows.push((entry, cells));
+            }
+            // As in a legend at a side.
+            if if g.flat { !g.stacked } else { g.stacked } {
+                rows[from..].reverse();
+            }
+        }
+        let line = tall(&run);
+        let long = rows.iter().any(|r| r.0.long);
+        let key = if !says("showKeys") { 0.0 } else if long { LONG_KEY - 1.5 } else { line * 0.805 };
+        let side = rows.iter().map(|r| r.0.words.width()).fold(0.0, f64::max) + key + 5.0;
+        let usual = Line { fill: self.palette().tinted("tx1", 0.75).map(Fill::Solid), width: Some(THIN), ..Line::default() };
+        Table { head, rows, line, key, long, side, flat: p.flat, look: self.look(s, Some(id), Fill::None, usual), across: says("showHorzBorder"), down: says("showVertBorder"), around: says("showOutline") }
+    }
+
+    /// `top`: where it begins. `back`: from the last category to the first.
+    fn put_table(&self, pen: &mut Pen, t: &Table, r: Rect, top: f64, flat: bool, back: bool) {
+        let (left, right, first) = (r.x - t.side, r.x + r.w, top + t.top());
+        let bottom = top + t.height();
+        let row = t.line + Table::PAD;
+        let slot = r.w / t.head.len().max(1) as f64;
+        let mut rule = |a: (f64, f64), b: (f64, f64)| self.paint(pen, &Shape::line(&[a, b]), &Fill::None, &t.look.1);
+        if t.around {
+            if flat {
+                rule((r.x, top), (right, top));
+            }
+            for (a, b) in [((left, first), (right, first)), ((left, bottom), (right, bottom)), ((left, first), (left, bottom)), ((r.x, top), (r.x, bottom)), ((right, top), (right, bottom))] {
+                rule(a, b);
+            }
+        }
+        if t.across {
+            for i in if t.around { 1 } else { 0 }..t.rows.len() {
+                let y = first + row * i as f64;
+                rule((left, y), (right, y));
+            }
+        }
+        if t.down {
+            for i in 1..t.head.len() {
+                let x = r.x + slot * i as f64;
+                rule((x, top), (x, bottom));
+            }
+        }
+        let middle = |i: usize| r.x + slot * (if back { t.head.len() - 1 - i } else { i } as f64 + 0.5);
+        for (i, words) in t.head.iter().enumerate() {
+            pen.text(words, (middle(i), top + (t.top() - words.height()) / 2.0), 0.5, 0.0);
+        }
+        for (n, (entry, cells)) in t.rows.iter().enumerate() {
+            let y = first + row * n as f64 + Table::PAD / 2.0;
+            if t.key > 0.0 {
+                self.key(pen, (left, y + t.line / 2.0), t.line * 0.45, t.long, entry);
+            }
+            pen.text(&entry.words, (left + 2.0 + t.key, y), 0.0, 0.0);
+            for (i, words) in cells.iter().enumerate() {
+                pen.text(words, (middle(i), y), 0.5, 0.0);
+            }
+        }
     }
 
     fn mark(&self, pen: &mut Pen, m: &Marker, (x, y): (f64, f64)) {
@@ -1400,14 +1509,50 @@ impl<'a> Canvas<'a> {
                         (false, true) => (outer.y, outer.h) = (outer.y + size + EDGE, outer.h - size - EDGE),
                     }
                 }
-                names.push((words, id, upright, at + size / 2.0, spot, turn, far));
+                names.push((words, Some(id), upright, at + size / 2.0, spot, turn, far));
+            }
+            // The unit of the values, at the end of their axis.
+            for (axis, upright) in [(p.x, flat), (p.y, !flat)] {
+                let Some(name) = axis.unit_of.1.as_ref().filter(|_| !axis.gone) else { continue };
+                let words = Words::plain(name, &Run { bold: true, ..axis.run.clone() });
+                let size = words.height() + TITLE_PAD;
+                let far = p.far(axis);
+                let apart = if by_hand.is_none() { 0.0 } else { size };
+                let at = match (upright, far) {
+                    (true, false) => outer.x - apart,
+                    (true, true) => outer.x + outer.w - size + apart,
+                    (false, false) => outer.y + outer.h - size + apart,
+                    (false, true) => outer.y - apart,
+                };
+                if by_hand.is_none() {
+                    match (upright, far) {
+                        (true, false) => (outer.x, outer.w) = (outer.x + size + EDGE, outer.w - size - EDGE),
+                        (true, true) => outer.w -= size + EDGE,
+                        (false, false) => outer.h -= size + EDGE,
+                        (false, true) => (outer.y, outer.h) = (outer.y + size + EDGE, outer.h - size - EDGE),
+                    }
+                }
+                names.push((words, None, upright, at + size / 2.0, None, if upright { -90.0 } else { 0.0 }, far));
             }
         }
+        let mut taken = 0.0;
+        // A table with the values goes where the labels of the categories would, or under a chart of bars that lie down.
+        let mut table = child(s.doc, area, "dTable").filter(|_| !first.scatter()).map(|id| self.table(s, id, &pairs[0], base));
+        if let Some(t) = &mut table {
+            // It can go under the name of the axis of the values.
+            taken = outer.x - free.x;
+            if !flat && by_hand.is_none() {
+                (outer.x, outer.w, outer.h) = (outer.x + EDGE, outer.w - EDGE, outer.h + EDGE);
+            }
+            t.wrap((outer.w - t.side) / pairs[0].count() as f64);
+        }
+        pairs[0].table = table.is_some();
 
         // The scales, with a guess of how long their axes will be.
         for p in &mut pairs {
             let line = tall(&p.x.run);
-            let length = if flat { outer.w } else { outer.h - if p.x.gone { 0.0 } else { line * 1.52 - 4.48 } };
+            let under = table.as_ref().map_or(0.0, |t| t.height());
+            let length = if flat { outer.w } else if table.is_some() { outer.h - under } else { outer.h - if p.x.gone { 0.0 } else { line * 1.52 - 4.48 } };
             let size = p.y.run.size;
             let room = if flat { (outer.w / (3.8 * size)).floor() } else { (length / (1.2 * size)).floor() - 1.0 };
             let (lo, hi) = p.range();
@@ -1447,10 +1592,14 @@ impl<'a> Canvas<'a> {
                     }
                 }
             }
+            if let Some(table) = &table {
+                l = l.max(table.side - taken);
+                b = if flat { b + table.height() + tall(&pairs[0].y.run) * 0.82 } else { table.height() };
+            }
             (inner.x, inner.y, inner.w, inner.h) = (outer.x + l, outer.y + t, outer.w - l - r, outer.h - t - b);
             // Those of the categories need to know how wide each one is.
             for p in &mut pairs {
-                if !p.x.shown() {
+                if !p.x.shown() || p.table && !flat {
                     continue;
                 }
                 let line = tall(&p.x.run);
@@ -1548,7 +1697,11 @@ impl<'a> Canvas<'a> {
         for (l, at) in &labels {
             self.put(pen, l, *at, (w, h));
         }
-                // The labels are out of a plot that was measured without them.
+                if let Some(t) = &table {
+            let top = inner.y + inner.h + if flat { tall(&pairs[0].y.run) * 2.034 } else { 0.0 };
+            self.put_table(pen, t, inner, top, flat, pairs[0].x.back && !flat);
+        }
+        // The labels are out of a plot that was measured without them.
         let around = |upright: bool, far: bool| {
             let labels = |p: &Pair| {
                 let (value, line) = (upright != flat, tall(if upright != flat { &p.y.run } else { &p.x.run }));
@@ -1567,11 +1720,12 @@ impl<'a> Canvas<'a> {
         };
         for (words, id, upright, at, spot, turn, far) in names {
             let at = at + if upright { around(true, far) } else { around(false, far) };
-            let center = if upright { (at, inner.y + inner.h / 2.0) } else { (inner.x + inner.w / 2.0, at) };
+            let half = if id.is_some() { [inner.h / 2.0, inner.w / 2.0] } else { [words.width() / 2.0, inner.w - words.width() / 2.0] };
+            let center = if upright { (at, inner.y + half[0]) } else { (inner.x + half[1], at) };
             let (tw, th) = (words.width() + 2.0 * TITLE_PAD, words.height() + TITLE_PAD);
             let (bw, bh) = if turn.abs() == 90.0 { (th, tw) } else { (tw, th) };
             let center = spot.map_or(center, |m| (m.0 + bw / 2.0, m.1 + bh / 2.0));
-            let (fill, line) = self.look(s, Some(id), Fill::None, Line { fill: Some(Fill::None), ..Line::default() });
+            let (fill, line) = self.look(s, id, Fill::None, Line { fill: Some(Fill::None), ..Line::default() });
             self.paint(pen, &Shape::rect(Rect { x: center.0 - bw / 2.0, y: center.1 - bh / 2.0, w: bw, h: bh }), &fill, &line);
             let (sin, cos) = turn.to_radians().sin_cos();
             let half = words.height() / 2.0;
@@ -1658,7 +1812,7 @@ impl<'a> Canvas<'a> {
                 }
             }
         }
-        if !p.x.shown() {
+        if !p.x.shown() || p.table && !flat {
             return;
         }
         let run = &p.x.run;
@@ -1913,6 +2067,45 @@ fn manual(s: Src, holder: Id, w: f64, h: f64) -> Option<Spot> {
 }
 
 /// Two axes and what is drawn between them. `x` is the one of the categories, also when bars lie down.
+struct Table {
+    head: Vec<Words>,
+    rows: Vec<(Entry, Vec<Words>)>,
+    line: f64,
+    key: f64,
+    long: bool,
+    /// Width of the names of the series.
+    side: f64,
+    flat: bool,
+    look: (Fill, Line),
+    across: bool,
+    down: bool,
+    around: bool,
+}
+
+impl Table {
+    /// What a row has besides its letters.
+    const PAD: f64 = 3.35;
+
+    fn wrap(&mut self, slot: f64) {
+        self.head.iter_mut().for_each(|w| *w = w.wrapped(slot));
+    }
+    fn top(&self) -> f64 {
+        self.head.iter().map(Words::height).fold(self.line, f64::max) + if self.flat { 0.0 } else { 3.7 }
+    }
+    fn height(&self) -> f64 {
+        self.top() + (self.line + Table::PAD) * self.rows.len() as f64
+    }
+}
+
+/// A series as a legend shows it.
+struct Entry {
+    words: Words,
+    fill: Fill,
+    line: Line,
+    marker: Option<Marker>,
+    long: bool,
+}
+
 struct Pair<'a> {
     x: &'a Axis,
     y: &'a Axis,
@@ -1925,6 +2118,8 @@ struct Pair<'a> {
     widest: f64,
     /// Height of those of the others.
     high: f64,
+    /// The values are in a table under it.
+    table: bool,
     /// Labels of the categories, in lines or cut, and how they are turned.
     folded: Vec<Words>,
     turn: f64,
@@ -1936,7 +2131,7 @@ struct Pair<'a> {
 impl<'a> Pair<'a> {
     fn new(x: &'a Axis, y: &'a Axis, g: &'a Group) -> Pair<'a> {
         let none = || Scale { min: 0.0, max: 1.0, step: 1.0, log: None };
-        let mut p = Pair { x, y, groups: vec![g], flat: g.flat, scale: none(), wide: none(), widest: 0.0, high: 0.0, folded: Vec::new(), turn: 0.0, every: 1, dates: None };
+        let mut p = Pair { x, y, groups: vec![g], flat: g.flat, scale: none(), wide: none(), widest: 0.0, high: 0.0, table: false, folded: Vec::new(), turn: 0.0, every: 1, dates: None };
         if x.dates {
             /// More days than that would not be seen.
             const MOST: i64 = 40_000;
@@ -1978,7 +2173,7 @@ impl<'a> Pair<'a> {
     }
     /// Whether the first category is on the axis, and not half a place after it.
     fn centered(&self) -> bool {
-        self.y.middle && !self.groups.iter().any(|g| g.kind == Kind::Bar)
+        self.y.middle && !self.table && !self.groups.iter().any(|g| g.kind == Kind::Bar)
     }
 
     /// Smallest and largest of what is drawn.
@@ -2020,7 +2215,7 @@ impl<'a> Pair<'a> {
             }
             self.groups.iter().flat_map(|g| &g.series).map(|x| x.code.clone()).next().unwrap_or_default()
         });
-        self.scale.marks().iter().map(|v| numbers::format(*v, &code)).collect()
+        self.scale.marks().iter().map(|v| numbers::format(*v / self.y.unit_of.0, &code)).collect()
     }
 
     fn count(&self) -> usize {
@@ -2042,7 +2237,7 @@ impl<'a> Pair<'a> {
         if self.scatter() {
             // Its own format, or that of its cells.
             let code = self.x.code.clone().or_else(|| self.groups.iter().flat_map(|g| &g.series).map(|x| x.across.clone()).next()).unwrap_or_default();
-            return self.wide.marks().iter().map(|v| numbers::format(*v, &code)).collect();
+            return self.wide.marks().iter().map(|v| numbers::format(*v / self.x.unit_of.0, &code)).collect();
         }
         let series = self.groups.iter().flat_map(|g| &g.series).max_by_key(|x| x.cats.len());
         let Some(x) = series else { return Vec::new() };

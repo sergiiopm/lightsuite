@@ -565,6 +565,11 @@ fn text_of_a_shape() {
     assert_eq!((color, place), (None, some("bottom")));
     let (_, color, place) = read("", " anchor=\"t\"");
     assert_eq!((color, place), (None, None));
+    // One as tall as its text says it with the room around it. It is only read too.
+    let fit = |body: &str| read("", body).0 .1.body.content[0].content[0].attr("fit").cloned();
+    assert_eq!(fit("><a:spAutoFit/></wps:bodyPr><wps:none"), Some(json!({"t": 45720, "r": 91440, "b": 45720, "l": 91440})));
+    assert_eq!(fit(" vert=\"horz\" tIns=\"0\" rIns=\"5\"><a:spAutoFit/></wps:bodyPr><wps:none"), Some(json!({"t": 0, "r": 5, "b": 45720, "l": 91440})));
+    assert_eq!((fit(" vert=\"vert270\"><a:spAutoFit/></wps:bodyPr><wps:none"), fit("><a:noAutofit/></wps:bodyPr><wps:none")), (None, None));
     let mut body = o.1.body.clone();
     body.content[0].content[0].set("width", 1828800);
     let saved = docx::open(save(&o, body, o.1.parts.clone())).unwrap();
@@ -1749,10 +1754,33 @@ fn old_objects_are_drawn() {
     let mark = draw("<v:shape style=\"width:300pt;height:60pt\" path=\"m,l21600,m,21600l21600,21600e\" coordsize=\"21600,21600\" fillcolor=\"silver\" stroked=\"f\"><v:textpath on=\"t\" fitshape=\"t\" style=\"font-family:&quot;Arial&quot;\" string=\"DRAFT &amp; mine\"/></v:shape>");
     assert!(mark.html.contains("aria-label=\"DRAFT &amp; mine\"") && mark.html.contains("#c0c0c0"));
 
+    // Mirrored in one axis it turns the other way, and in both it does not.
+    for (flip, turn) in [("", 70), ("x", 290), ("y", 290), ("x y", 70)] {
+        let arrow = draw(&format!("<v:rect style=\"width:42pt;height:13pt;rotation:70;flip:{flip}\"/>"));
+        assert!(arrow.html.contains(&format!("rotate({turn}.000deg)")), "{flip}: {}", arrow.html);
+    }
+
     // Nothing to draw, and nothing that makes it fall.
     for bad in ["", "<v:rect/>", "<v:shape style=\"width:1pt;height:1pt\" path=\"m@9,l,,,,xqxe\" type=\"#none\"/>", "<v:shape style=\"width:9e99pt;height:0\"/>", "<v:rect o:hr=\"t\" style=\"width:10pt;height:1pt\"/>", "<v:shape style=\"width:9pt;height:9pt\" coordsize=\"0,0\" path=\"ar,,,,,,,ae1,2,3l\u{e9}\"><v:formulas><v:f eqn=\"prod @3 1 0\"/><v:f eqn=\"sqrt -1\"/></v:formulas></v:shape>"] {
         session.draw(&pict(bad), None, "a");
     }
+}
+
+/// Word writes a type once, with the first object that uses it.
+#[test]
+fn an_old_object_takes_its_type_from_an_earlier_one() {
+    let kind = "<v:shapetype id=\"_x0000_t75\" coordsize=\"21600,21600\" o:spt=\"75\" path=\"m,l,21600r21600,l21600,xe\" filled=\"f\" stroked=\"f\"/>";
+    let shape = "<v:shape type=\"#_x0000_t75\" style=\"width:30pt;height:30pt\"/>";
+    let bytes = std::fs::read(std::fs::read_dir("../../tests/docx-corpus/files").unwrap().map(|f| f.unwrap().path()).find(|p| p.file_name().unwrap().to_str().unwrap().starts_with("35")).unwrap()).unwrap();
+    let mut files = unzip(&bytes);
+    let text = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+    let drawn = |files: &_| docx::open(zip_bytes(files)).unwrap().0.objects().draw(&pict(shape), None, "a").map_or(String::new(), |o| o.html);
+    assert!(drawn(&files).contains("stroke=\"#000000\""));
+    let at = text.find("<w:body>").unwrap() + "<w:body>".len();
+    let first = format!("{}<w:p><w:r>{}</w:r></w:p>{}", &text[..at], pict(&format!("{}</v:shapetype>", kind.replace("/>", ">"))), &text[at..]);
+    files.insert("word/document.xml".into(), first.into_bytes());
+    let html = drawn(&files);
+    assert!(!html.contains("stroke=\"#000000\""), "{html}");
 }
 
 #[test]
@@ -1826,6 +1854,27 @@ fn charts_say_what_they_leave_out() {
         chart_with(|c| { let (a, b) = (c.find("<c:title>").unwrap(), c.find("</c:title>").unwrap()); format!("{}<c:title>{}", &c[..a], &c[b..]) }, language).html
     };
     assert!(untitled("es").contains(">Título del gráfico</text>") && untitled("en-US").contains(">Chart Title</text>"));
+
+    // The numbers under the plot, with the names of the series, that are then twice in the drawing.
+    let table = "<c:dTable><c:showHorzBorder val=\"1\"/><c:showVertBorder val=\"1\"/><c:showOutline val=\"1\"/><c:showKeys val=\"1\"/></c:dTable>";
+    let with = chart_with(|c| c.replacen("</c:valAx>", &format!("</c:valAx>{table}"), 1), "es");
+    assert!(with.lacks.simpler.is_empty(), "{:?}", with.lacks.simpler);
+    assert!(with.html.matches("</text>").count() > plain.html.matches("</text>").count() + 2);
+
+    // The labels in thousands, and the word for them in the language of the program.
+    let units = "<c:dispUnits><c:builtInUnit val=\"thousands\"/><c:dispUnitsLbl/></c:dispUnits></c:valAx>";
+    let with = |language| chart_with(|c| c.replacen("</c:valAx>", units, 1), language);
+    assert!(with("es").lacks.simpler.is_empty());
+    assert!(with("es").html.contains(">Millares</text>") && with("en").html.contains(">Thousands</text>"));
+
+    // Office neither draws nor lists a series of hidden cells, that has no values in the file.
+    let gone = chart_with(|c| {
+        let (a, b) = (c.find("<c:val>").unwrap(), c.find("</c:val>").unwrap());
+        format!("{}<c:val><c:numRef><c:f>A1</c:f></c:numRef>{}", &c[..a], &c[b..])
+    }, "es");
+    assert_eq!(plain.html.matches(">Norte</text>").count(), 1);
+
+    assert!(gone.html.matches("<path").count() < plain.html.matches("<path").count());
     let deep = chart_with(|c| c.replace("c:barChart>", "c:bar3DChart>"), "es");
     assert_eq!(deep.lacks.simpler, ["3d"]);
     assert!(deep.lacks.objects.is_empty());

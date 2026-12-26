@@ -65,7 +65,8 @@ pub(super) fn drawn<'a>(page: &Page, canvas: &Canvas<'a>, s: Src<'a>, holder: Id
     if d.attr(n, Ns::O, "hr").is_some_and(|v| yes(&v)) {
         return None;
     }
-    let vml = Vml { page, canvas };
+    let lost = lost_types(page, d, holder);
+    let vml = Vml { page, canvas, lost: &lost };
     let shape = vml.shape(s, n);
     let mut place = vml.place(&shape, None)?;
     let (w, h) = (place.w, place.h);
@@ -75,17 +76,34 @@ pub(super) fn drawn<'a>(page: &Page, canvas: &Canvas<'a>, s: Src<'a>, holder: Id
     (!html.is_empty()).then_some((html, w, h))
 }
 
+/// The types that are with another object, the first one that used them.
+fn lost_types<'p>(page: &Page<'p>, d: &Doc, holder: Id) -> Vec<Doc<'p>> {
+    let mut ids: Vec<String> = d.descendants(holder).filter_map(|n| d.plain(n, "type")).filter_map(|t| t.strip_prefix('#').map(Into::into)).collect();
+    ids.sort();
+    ids.dedup();
+    ids.retain(|id| type_in(d, id).is_none());
+    ids.iter().filter_map(|id| Doc::fragment(find_type((page.types)(), id)?).ok()).collect()
+}
+
+fn type_in(d: &Doc, id: &str) -> Option<Id> {
+    d.descendants(0).find(|&e| d.local(e) == "shapetype" && d.plain(e, "id").as_deref() == Some(id))
+}
+
 struct Vml<'c, 'p, 'a> {
     page: &'c Page<'p>,
     canvas: &'c Canvas<'a>,
+    lost: &'c [Doc<'c>],
 }
 
-impl<'a> Vml<'_, '_, 'a> {
-    fn shape<'s>(&self, s: Src<'s>, n: Id) -> Shape<'s, 's> {
+impl<'c, 'a> Vml<'c, '_, 'a> {
+    fn shape<'s>(&self, s: Src<'s>, n: Id) -> Shape<'s, 's>
+    where
+        'c: 's,
+    {
         let d = s.doc;
         let id = d.plain(n, "type").map(|t| t.trim_start_matches('#').to_string());
-        let kind = id.and_then(|id| d.descendants(0).find(|&e| d.local(e) == "shapetype" && d.plain(e, "id").as_deref() == Some(id.as_str())));
-        Shape { s, n, kind: kind.map(|k| (d, k)), style: styles(&d.plain(n, "style").unwrap_or_default()) }
+        let kind = id.and_then(|id| std::iter::once(d).chain(self.lost).find_map(|d| Some((d, type_in(d, &id)?))));
+        Shape { s, n, kind, style: styles(&d.plain(n, "style").unwrap_or_default()) }
     }
 
     /// Where a shape is. In a group its numbers are those of the group.
@@ -93,6 +111,7 @@ impl<'a> Vml<'_, '_, 'a> {
         let unit = |v: &str| if group.is_some() { v.trim().parse().ok().or_else(|| length(v)) } else { length(v) };
         let get = |n: &str| shape.style.get(n).and_then(|v| unit(v));
         let mut flips = shape.style.get("flip").map_or([false; 2], |f| [f.contains('x'), f.contains('y')]);
+        let mirrored = flips[0] != flips[1];
         let square = if shape.s.doc.local(shape.n) == "line" {
             let end = |n: &str| {
                 let v = shape.attr(n).unwrap_or_else(|| "0,0".into());
@@ -106,6 +125,8 @@ impl<'a> Vml<'_, '_, 'a> {
             [get("left").unwrap_or(0.0), get("top").unwrap_or(0.0), get("width")?, get("height")?]
         };
         let turn = shape.style.get("rotation").and_then(|v| v.strip_suffix("fd").map_or_else(|| v.parse::<f64>().ok(), |v| Some(v.parse::<f64>().ok()? / FD))).unwrap_or(0.0);
+        // Mirrored in one axis, it turns the other way.
+        let turn = if mirrored { -turn } else { turn };
         Some(place::put(square, turn, flips, group.unwrap_or(Space::PAGE)))
     }
 
@@ -413,26 +434,15 @@ impl<'a> Vml<'_, '_, 'a> {
             _ => {}
         }
         let own = shape.attr("path").filter(|p| !p.trim().is_empty());
-        let borrowed;
-        // The type can be with another object, the first one that used it.
-        let (path, from) = match own {
-            Some(path) => (path, None),
+        let path = match own {
+            Some(path) => path,
             None if picture => return (known("rect"), Vec::new()),
             None => {
-                let id = shape.attr("type").unwrap_or_default();
-                let text = find_type((self.page.types)(), id.trim_start_matches('#'));
-                borrowed = text.and_then(|t| Doc::fragment(t).ok());
-                let kind = borrowed.as_ref().and_then(|b| Some((b, b.root()?)));
-                match kind.and_then(|(b, k)| b.plain(k, "path").map(|p| p.into_owned())) {
-                    Some(path) => (path, kind),
-                    None => {
-                        let name = shape.number().and_then(preset_of).unwrap_or("rect");
-                        return (known(name), if name == "rect" { plain(w, h) } else { Vec::new() });
-                    }
-                }
+                let name = shape.number().and_then(preset_of).unwrap_or("rect");
+                return (known(name), if name == "rect" { plain(w, h) } else { Vec::new() });
             }
         };
-        let kind = shape.kind.or(from);
+        let kind = shape.kind;
         let size = |n: &str, usual: f64| {
             let v = shape.attr(n).or_else(|| kind.and_then(|(d, k)| d.plain(k, n).map(|v| v.into_owned()))).unwrap_or_default();
             let mut each = v.split(',').map(|v| v.trim().parse::<f64>().ok());

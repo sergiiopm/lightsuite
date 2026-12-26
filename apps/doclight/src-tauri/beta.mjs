@@ -45,13 +45,20 @@ const seconds = (since) => `${Math.round((Date.now() - since) / 1000)} s`;
 const environment = { ...process.env, CARGO_BUILD_JOBS: "6", DOCX_CLI_DIR: path.join(crates, "release") };
 for (const name of Object.keys(environment)) if (/^DOCLIGHT_|^(CARGO_TARGET_DIR|RUSTFLAGS|TAURI_CONFIG)$/.test(name)) delete environment[name];
 
+/** For a test of the exe. The slowest one takes less than two minutes. */
+const LIMIT = 10 * 60_000;
 /** Runs a command to its end. Its output is only in the log, and in the answer. */
 async function command(name, program, given, { cwd = app, env = {} } = {}) {
   const log = await open(path.join(logs, `${name.replace(/\W+/g, "-")}.txt`), "w");
   const child = spawn(program, given, { cwd, env: { ...environment, ...env }, stdio: ["ignore", log.fd, log.fd], windowsHide: true });
+  let isLate = false;
+  // The app of the test ends with it.
+  const timer = given[0]?.startsWith("src-tauri/tests/app/") && setTimeout(() => (isLate = child.kill()), LIMIT);
   const code = await new Promise((resolve) => child.once("exit", resolve).once("error", (error) => resolve(error.message)));
+  clearTimeout(timer);
   await log.close();
   const text = await readFile(path.join(logs, `${name.replace(/\W+/g, "-")}.txt`), "utf8");
+  if (isLate) throw Object.assign(new Error(name), { text: `${text}\nError: ended after ${LIMIT / 60_000} minutes` });
   if (code !== 0) throw Object.assign(new Error(`${name} ended with ${code}`), { text });
   return text;
 }
@@ -151,12 +158,21 @@ const units = (async () => {
 const counted = (text) => `${[...text.matchAll(/(\d+) passed/g)].reduce((sum, [, count]) => sum + Number(count), 0)} tests`;
 
 /** The tests of the page. What is left out is a fault here: it means that something was not built. */
-async function vitest() {
-  const text = (await node("page tests", ["node_modules/vitest/vitest.mjs", "run", "--dir", "tests", "--maxWorkers", "6"], { env: { NO_COLOR: "1" } })).slice(-3000);
-  const total = /Tests\s+(.*)/.exec(text)?.[1] ?? "";
-  if (!/passed/.test(total) || /skipped/.test(total)) throw Object.assign(new Error("some were left out"), { text: `Error: ${total}` });
-  return total;
+async function vitest(name, given) {
+  const passed = (text) => {
+    const total = /Tests\s+(.*)/.exec(text.slice(-3000))?.[1] ?? "";
+    if (!/passed/.test(total) || /skipped/.test(total)) throw Object.assign(new Error("some were left out"), { text: `Error: ${total}` });
+    return total;
+  };
+  try {
+    return passed(await node(name, ["node_modules/vitest/vitest.mjs", "run", "--dir", "tests", ...given], { env: { NO_COLOR: "1" } }));
+  } catch (error) {
+    slowPages = [...new Set([...(error.text ?? "").matchAll(/^ FAIL\s+(\S+\.test\.ts)/gm)].map(([, file]) => file))];
+    throw error;
+  }
 }
+/** The files of the page tests that failed next to others. */
+let slowPages = [];
 
 const app_tests = [
   ...["files", "window", "clipboard", "restart", "crash", "twins", "licenses"].map((group) => ["shell", group]),
@@ -164,7 +180,10 @@ const app_tests = [
   ...["18-", "52-", "35-", "36-", "37-", "38-", "51-", "old-", "broken"].map((group) => ["output", group]),
 ];
 async function real() {
-  if (!(await built)) return failures.push("tests of the exe, not run");
+  if (!(await built)) {
+    if ((await pages) === undefined) failures.push("page tests");
+    return failures.push("tests of the exe, not run");
+  }
   await tools;
   const left = app_tests.map(([name, group]) => ({ title: `exe, ${group ? `${name} ${group}` : name}`, given: [`src-tauri/tests/app/${name}.mjs`, ...(group ? [group] : [])], env: here }));
   left.push({ title: "exe, panic", given: ["src-tauri/tests/app/shell.mjs", "panic"], env: { DOCLIGHT_EXE: panics } });
@@ -180,8 +199,14 @@ async function real() {
   };
   await Promise.all([worker(), worker(), worker()]);
   await units;
-  await pages;
   // By themselves: those that failed, in case it was for lack of time, and those that measure.
+  if ((await pages) === undefined) {
+    const files = slowPages;
+    await step("page tests, by themselves", () => {
+      if (!files.length) throw new Error("nobody knows which ones failed");
+      return vitest("page tests, by themselves", [...files, "--maxWorkers", "1"]);
+    });
+  }
   for (const one of alone) await step(`${one.title}, by itself`, () => test(one));
   for (const group of ["two", "album", "memory"]) await step(`exe, output ${group}`, () => test({ title: `exe, output ${group}`, given: ["src-tauri/tests/app/output.mjs", group], env: here }));
   await step("exe, start", () => node("exe, start", ["src-tauri/tests/app/start.mjs"], { env: here }).then((text) => text.trim().split("\n").at(-1)));
@@ -207,13 +232,15 @@ async function clean() {
     const sample = bytes.subarray(bytes.length >> 1, (bytes.length >> 1) + 48);
     if (new Set(sample).size > 16) samples.push(sample);
   }
+  // The notices are written from the licenses of others, and one of their authors can have the name of the PC.
+  const pc = hostname().toLowerCase();
   for (const file of given) {
     const bytes = await readFile(file);
     const narrow = bytes.toString("latin1").toLowerCase();
-    const found = forms.findIndex((word) => [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => {
+    const found = forms.findIndex((word) => !(word === pc && file.endsWith("NOTICES.txt")) && [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => {
       // The name of a PC can be part of that of somebody who wrote a library.
       for (let place = narrow.indexOf(form); place >= 0; place = narrow.indexOf(form, place + 1)) {
-        if (word !== hostname().toLowerCase() || !/[a-z0-9]/.test(narrow[place - 1] + narrow[place + form.length])) return true;
+        if (word !== pc || !/[a-z0-9]/.test(narrow[place - 1] + narrow[place + form.length])) return true;
       }
       return false;
     }));
@@ -236,7 +263,7 @@ async function installer() {
   if (!existsSync(setup)) throw new Error("Error: there is no installer");
 }
 
-const pages = tools.then(() => step("page tests", vitest));
+const pages = tools.then(() => step("page tests", () => vitest("page tests", ["--maxWorkers", "6"]), true));
 await Promise.all([units, pages, real(), built.then(() => Promise.all([step("nothing private inside", clean), step("installer", installer)]))]);
 
 if (!only && !failures.length) {

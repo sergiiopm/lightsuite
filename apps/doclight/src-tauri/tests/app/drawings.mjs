@@ -115,6 +115,32 @@ await check("drawings", {
     await until(async () => await count(".dl-drawn", story) === 1, "it is not in the open note");
     await t.press("Escape");
   },
+  async "a box that Word fits to its text grows with it, and undone the file is the one that was"() {
+    const source = await readDocx(path.join(corpus, "35-shapes-es.docx"));
+    const at = source.document.indexOf("<wps:bodyPr", source.document.indexOf("con dos párrafos"));
+    const parts = Object.fromEntries(source.parts);
+    parts["word/document.xml"] = source.document.slice(0, at) + source.document.slice(at).replace("<a:noAutofit/>", "<a:spAutoFit/>");
+    const file = t.at.file("ajustado.docx");
+    await writeFile(file, zip(parts));
+    await openFile("ajustado");
+    const box = page.locator(`${VIEW} .dl-textbox`, { hasText: "con dos párrafos" });
+    const size = () => box.evaluate((text) => ({ height: text.offsetHeight, left: text.scrollHeight - text.clientHeight, top: text.scrollTop }));
+    const before = await size();
+    await box.locator("p").last().click();
+    await t.press("End");
+    for (let index = 1; index <= 6; index += 1) {
+      await t.press("Enter");
+      await t.type(`Más ${index}`);
+    }
+    const after = await size();
+    assert(after.height > before.height + 60 && after.left <= 1 && after.top === 0, JSON.stringify([before, after]));
+    const { document } = await t.save(file);
+    const saved = document.slice(document.lastIndexOf("<wp:anchor", document.indexOf("Más 6")), document.indexOf("Más 6"));
+    const heights = [/<wp:extent cx="\d+" cy="(\d+)"/, /<a:ext cx="\d+" cy="(\d+)"/].map((tag) => Number(tag.exec(saved)[1]));
+    assert(heights[0] === heights[1] && Math.abs(heights[0] / 9525 - after.height) < 1, `${heights} and ${after.height}`);
+    for (let index = 0; index < 40 && (await box.textContent()).includes("Más"); index += 1) await t.press("Control+z");
+    assert.equal((await t.save(file)).document, parts["word/document.xml"]);
+  },
   async "nothing of the drawings goes to the file"() {
     const source = await readDocx(t.at.file("uno.docx"));
     const docx = await t.save(t.at.file("uno.docx"));

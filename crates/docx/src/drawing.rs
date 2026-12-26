@@ -93,9 +93,16 @@ pub fn read(doc: &Doc, id: Id, rels: &RelTable, theme: &Theme) -> Drawing {
             node.set("stroke", color.map(|c| json!({"color": c, "width": line_width})));
             // What the text takes from the shape when it says nothing of its own. Only read.
             node.set("textColor", style.and_then(|s| doc.child(s, Ns::A, "fontRef")).and_then(|r| theme.drawing_color(doc, r)));
-            let place = doc.child(object, Ns::Wps, "bodyPr").and_then(|b| doc.plain(b, "anchor"));
+            let body = doc.child(object, Ns::Wps, "bodyPr");
+            let place = body.and_then(|b| doc.plain(b, "anchor"));
             node.set("textAnchor", place.and_then(|a| match a.as_ref() { "ctr" => Some("middle"), "b" => Some("bottom"), _ => None }));
             let text = doc.child(object, Ns::Wps, "txbx").and_then(|t| doc.wchild(t, "txbxContent"));
+            // Word makes it as tall as its text. With the text turned, it is its width that grows.
+            let upright = |b: Id| doc.plain(b, "vert").is_none_or(|v| v == "horz");
+            if let Some(b) = body.filter(|&b| text.is_some() && upright(b) && doc.child(b, Ns::A, "spAutoFit").is_some()) {
+                let side = |n: &str, default: i64| int(doc, b, n).unwrap_or(default);
+                node.set("fit", json!({"t": side("tIns", 45_720), "r": side("rIns", 91_440), "b": side("bIns", 45_720), "l": side("lIns", 91_440)}));
+            }
             Drawing::Shape(node, text)
         }
         (Ns::Wpg, _) => Drawing::Other("group"),

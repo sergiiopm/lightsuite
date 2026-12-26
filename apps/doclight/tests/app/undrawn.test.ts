@@ -38,7 +38,7 @@ it("does not count the headers of first and even pages that the document keeps a
 
 it("says apart what is drawn simpler, once and in its order", () => {
   const drawingOf = ({ xml }: { xml: string }) => ({ html: "", width: 1, height: 1, lacks: [], simpler: xml.split(" ") });
-  expect(simplerIn(line(raw("chart", "displayUnits 3d"), raw("group", "3d effect"), raw("group", "unknown")), createParts(), drawingOf)).toEqual(["3d", "effect", "displayUnits"]);
+  expect(simplerIn(line(raw("chart", "trendline 3d"), raw("group", "3d effect"), raw("group", "unknown")), createParts(), drawingOf)).toEqual(["3d", "trendline", "effect"]);
 });
 
 it("names only what a drawing lacks", () => {

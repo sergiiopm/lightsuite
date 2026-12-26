@@ -41,11 +41,9 @@ fn kind(s: Src, n: Id, name: &str, text: bool) -> Option<&'static str> {
     let some = |n: Id| child(d, n, "noFill").is_none();
     match name {
         _ if name.ends_with("3DChart") => Some("3d"),
-        "dTable" => Some("dataTable"),
         "trendline" => Some("trendline"),
         "errBars" => Some("errorBars"),
         "upDownBars" | "hiLowLines" | "dropLines" | "serLines" => Some("chartLines"),
-        "dispUnits" => Some("displayUnits"),
         "pattFill" => Some("pattern"),
         "tile" => is(d.local(d.parent(n)) == "blipFill", "tile"),
         "glow" | "reflection" | "fillOverlay" => Some(effect),

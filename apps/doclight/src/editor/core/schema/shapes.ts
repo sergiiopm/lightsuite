@@ -90,6 +90,8 @@ export interface ShapeAttrs {
   /** Of the text that has no color of its own, and its place when it is not at the top. Read from the file, never written. */
   textColor?: string | null;
   textAnchor?: "middle" | "bottom" | null;
+  /** Word makes it as tall as its text, with this room around, in EMU. Null for a fixed height. Read from the file, never written. */
+  fit?: { t: number; r: number; b: number; l: number } | null;
   raw: string | null;
   links?: unknown;
 }

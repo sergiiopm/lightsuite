@@ -14,7 +14,7 @@ const KINDS: Record<string, Undrawn> = {
 interface AnyNode { type: string; attrs?: Record<string, unknown> | null; content?: AnyNode[] }
 
 /** What is drawn, but simpler than Word does, by the names of `crates/drawing/src/simpler.rs`. As they are named. */
-const SIMPLER = ["3d", "dataTable", "trendline", "errorBars", "chartLines", "pattern", "tile", "effect", "textEffect", "wordArt", "doubleLine", "shape", "displayUnits"] as const;
+const SIMPLER = ["3d", "trendline", "errorBars", "chartLines", "pattern", "tile", "effect", "textEffect", "wordArt", "doubleLine", "shape"] as const;
 export type Simpler = (typeof SIMPLER)[number];
 
 type DrawingOf = (source: DrawingSource) => Drawing | null | undefined;

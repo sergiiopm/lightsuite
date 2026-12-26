@@ -21,8 +21,16 @@ dependencies = [
 name = "docx"
 version = "0.1.0"
 dependencies = [
+ "drawing",
  "serde",
  "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "drawing"
+version = "0.0.0"
+dependencies = [
  "zip",
 ]
 

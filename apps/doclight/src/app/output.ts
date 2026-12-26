@@ -37,9 +37,7 @@ async function confirmOutput(target: OpenDocument, use: Use): Promise<boolean> {
   if (agreed.get(target)?.has(key)) return true;
   const features = listOf([...undrawn].map(([kind, number]) => t(`output.${kind}`, { count: number })));
   const names = listOf(fonts);
-  // A chart in thousands shows other numbers, which is more than being simpler.
-  const without = listOf(simpler.filter((kind) => kind !== "displayUnits").map((kind) => t(`output.no_${kind}`)));
-  const units = simpler.includes("displayUnits") && t("output.units");
+  const without = listOf(simpler.map((kind) => t(`output.no_${kind}`)));
   const answer = await ask({
     title: count ? t(use === "pdf" ? "output.pdfTitle" : "output.printTitle", { features, count })
       : fonts.length ? t("fonts.askTitle", { names, count: fonts.length })
@@ -48,7 +46,6 @@ async function confirmOutput(target: OpenDocument, use: Use): Promise<boolean> {
       count > 0 && t("output.why", { count }),
       fonts.length > 0 && (count ? t("output.font", { names, count: fonts.length }) : t(use === "pdf" ? "fonts.askPdf" : "output.printFont")),
       without && t(count || fonts.length ? "output.alsoSimpler" : "output.simpler", { features: without }),
-      units,
     ].filter(Boolean).join(" "),
     cancel: "cancel",
     choices: [

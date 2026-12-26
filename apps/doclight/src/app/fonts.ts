@@ -5,7 +5,7 @@
  */
 import "@/app/locales/fonts";
 import { backend, type DocxContent } from "@/app/backend";
-import { fontsMissingIn } from "@/app/drawings";
+import { fontsDrawnIn, fontsMissingIn } from "@/app/drawings";
 import { getLanguage, t } from "@/app/i18n";
 import { ask, dismissTag, notify } from "@/app/messages";
 import { activeDocument, onQuiet, type OpenDocument } from "@/app/session";
@@ -55,14 +55,18 @@ export async function missingFonts(target: OpenDocument): Promise<string[]> {
   try {
     return await within(FONT_LIMIT, awaitFonts(target));
   } catch {
-    const late = usesOf(target).filter(({ name }) => !document.fonts.check(`16px "${name.replace(/["\\]/g, "")}"`)).map(({ name }) => name);
+    const late = [...usesOf(target), ...drawnWith(target)].filter(({ name }) => !document.fonts.check(`16px "${name.replace(/["\\]/g, "")}"`)).map(({ name }) => name);
     return [...new Set(late)].sort((a, b) => a.localeCompare(b));
   }
 }
 
+/** The drawings do not say in which of its four looks each font is. */
+const drawnWith = (target: OpenDocument): FontUse[] =>
+  fontsDrawnIn(target).flatMap((name) => [false, true].flatMap((bold) => [false, true].map((italic) => ({ name, bold, italic }))));
+
 /** Fonts of a document that are drawn with another one, once the rest are on the page. */
 async function awaitFonts(target: OpenDocument): Promise<string[]> {
-  const uses = usesOf(target);
+  const uses = [...usesOf(target), ...drawnWith(target)];
   const refused = await bring(uses);
   const names = new Map(uses.map(({ name }) => [name.toLowerCase(), name]));
   const missing = await Promise.all([...names.keys()].map(async (key) => refused.has(key) || await known.get(key)));
