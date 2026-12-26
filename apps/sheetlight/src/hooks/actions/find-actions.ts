@@ -3,6 +3,7 @@ import { EngineError, type CellInput, type EngineOp, type FindMatch, type FindQu
 import { cellName, cellRange, type CellAddress } from "@/engine/types";
 import { otherFunctions, readFormula } from "@/editor/language";
 import type { AppController } from "@/hooks/app-controller";
+import type { WorkbookSession } from "@/hooks/workbook-session";
 import { isSingleCell, parseReference } from "@/hooks/selection-ops";
 import { currentLocale, parseUserInput, toEditText } from "@/lib/locale";
 
@@ -176,12 +177,12 @@ export async function findNext(c: AppController, options: FindOptions, backwards
 }
 
 /** Replaces in the matches; null when it could not. A file of data has no formulas, and its engine does it all. */
-async function replaceIn(c: AppController, matches: ReadonlyArray<FindMatch>, query: FindQuery, replacement: string, whole: EngineOp): Promise<number | null> {
-  if (matches.some((match) => !match.written)) return (await c.apply([whole]))?.affected ?? null;
+async function replaceIn(c: AppController, session: WorkbookSession | null, matches: ReadonlyArray<FindMatch>, query: FindQuery, replacement: string, whole: EngineOp): Promise<number | null> {
+  if (matches.some((match) => !match.written)) return (await c.apply([whole], session))?.affected ?? null;
   try {
     const ops = replacing(matches, query, replacement);
     const count = ops.reduce((sum, op) => sum + (op.type === "setCells" ? op.cells.length : 0), 0);
-    return count === 0 || (await c.apply(ops)) ? count : null;
+    return count === 0 || (await c.apply(ops, session)) ? count : null;
   } catch (error) {
     c.notify(error instanceof Error ? error.message : t("msg.findFailed"), "error");
     return null;
@@ -196,11 +197,12 @@ export async function replaceOne(c: AppController, options: FindOptions, replace
   const s = session.selection.get();
   const at = { sheet: s.sheet, row: s.active.row, col: s.active.col };
   const here = await search(c, { ...query, lookIn: "formulas", sheet: s.sheet, within: [cellRange(s.active)], limit: 1 }).catch(() => []);
-  if (here.length > 0 && (await replaceIn(c, here, query, replacement, { type: "replace", query, replacement, all: false, at })) === null) return null;
+  if (here.length > 0 && (await replaceIn(c, session, here, query, replacement, { type: "replace", query, replacement, all: false, at })) === null) return null;
   return findNext(c, options);
 }
 
 export async function replaceAll(c: AppController, options: FindOptions, replacement: string): Promise<number> {
+  const session = c.session;
   const query = buildQuery(c, options, EVERY_MATCH);
   if (!query) return 0;
   const found = await search(c, { ...query, lookIn: "formulas" }).catch(() => null);
@@ -209,7 +211,7 @@ export async function replaceAll(c: AppController, options: FindOptions, replace
     return 0;
   }
   const whole: EngineOp = { type: "replace", query: { ...query, limit: FIND_LIMIT }, replacement, all: true };
-  const count = await replaceIn(c, found.filter((match) => !match.written?.filtered), query, replacement, whole);
+  const count = await replaceIn(c, session, found.filter((match) => !match.written?.filtered), query, replacement, whole);
   if (count !== null) c.notify(count === 0 ? t("msg.notFound", { text: options.text }) : t("msg.replaced", { count }), "info");
   return count ?? 0;
 }

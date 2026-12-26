@@ -125,6 +125,12 @@ export interface AppControllerDeps {
 
 let nextNoticeId = 1;
 
+interface PastePlace {
+  readonly session: WorkbookSession;
+  readonly selection: SelectionState;
+  readonly changes: number;
+}
+
 export class AppController {
   readonly engine: WorkbookEngine;
   readonly manager: SessionManager;
@@ -164,6 +170,10 @@ export class AppController {
   private boundSession: WorkbookSession | null = null;
   private unbindSession: (() => void) | null = null;
   private pasteTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Where Ctrl+V was pressed, until its event comes. */
+  private pasteAsked: PastePlace | null = null;
+  /** The paste that is waiting for the clipboard. */
+  private pasting: string | null = null;
   private readonly disposers: Array<() => void> = [];
 
   constructor(deps: AppControllerDeps) {
@@ -380,9 +390,8 @@ export class AppController {
 
   // ----- mutations & navigation -------------------------------------------------
 
-  /** Applies ops to the active document (one undo step). */
-  async apply(ops: ReadonlyArray<EngineOp>): Promise<ApplyResult | null> {
-    const session = this.session;
+  /** Applies ops to a document (one undo step). Whoever has waited for something says which: the active one may be another by then. */
+  async apply(ops: ReadonlyArray<EngineOp>, session = this.session): Promise<ApplyResult | null> {
     if (!session) return null;
     const result = await this.manager.apply(session, ops);
     if (result) this.scheduleRefresh(true);
@@ -459,20 +468,32 @@ export class AppController {
 
   private expectPasteEvent(): void {
     if (this.pasteTimer) clearTimeout(this.pasteTimer);
+    const place = this.pastePlace();
+    this.pasteAsked = place;
     this.pasteTimer = setTimeout(() => {
       this.pasteTimer = null;
-      void this.paste("all");
+      void this.paste("all", undefined, place);
     }, this.pasteFallbackMs);
+  }
+
+  private pastePlace(): PastePlace | null {
+    const session = this.session;
+    return session && { session, selection: session.selection.get(), changes: session.changes };
   }
 
   /** Document `paste` event (outside text fields). */
   handlePasteEvent(contents: ClipboardContents | null): boolean {
     if (this.modalOpen) return false;
+    const place = this.pasteAsked;
+    this.pasteAsked = null;
     if (this.pasteTimer) {
       clearTimeout(this.pasteTimer);
       this.pasteTimer = null;
+    } else if (place) {
+      // The key was already answered without waiting for this.
+      return true;
     }
-    void this.paste("all", contents);
+    void this.paste("all", contents, place ?? undefined);
     return true;
   }
 
@@ -527,18 +548,32 @@ export class AppController {
 
   /**
    * Pastes into the selection. `contents` comes from a DOM paste event; when
-   * absent, or when it came empty, the system clipboard is read through the Clipboard API.
+   * absent, or when it came empty, the system clipboard is read through the Clipboard API. That can
+   * wait for another program, and nothing is pasted if the workbook, the sheet or its cells are not those of when it was asked for.
    */
-  async paste(mode: PasteMode, contents?: ClipboardContents | null): Promise<void> {
-    const session = this.session;
-    if (!session) return;
-    const selection = session.selection.get();
+  async paste(mode: PasteMode, contents?: ClipboardContents | null, place = this.pastePlace()): Promise<void> {
+    if (!place) return;
+    const { session, selection } = place;
+    // Asked for again in the same place, while it waits.
+    const asked = JSON.stringify([session.id, selection, mode]);
+    if (this.pasting === asked) return;
+    this.pasting = asked;
+    try {
+      await this.pasteIn(place, mode, contents);
+    } finally {
+      if (this.pasting === asked) this.pasting = null;
+    }
+  }
+
+  private async pasteIn(place: PastePlace, mode: PasteMode, contents?: ClipboardContents | null): Promise<void> {
+    const { session, selection } = place;
     if (selection.ranges.length > 1) {
       this.notify(t("msg.multiSelection"), "error");
       return;
     }
     let data = contents ?? null;
-    if (!data || isBusy(data) || (data.text === null && data.html === null)) {
+    const read = !data || isBusy(data) || (data.text === null && data.html === null);
+    if (read) {
       try {
         data = await this.clipboard.system.read();
       } catch {
@@ -555,12 +590,21 @@ export class AppController {
       this.notify(t("msg.pasteOwnOnly"), "error");
       return;
     }
-    if (source.kind === "html" && fromExcel(source.html)) {
+    if (source.kind === "html" && (read || fromExcel(source.html))) {
       const spreadsheet = await this.engine.clipboardSpreadsheet?.().catch(() => null);
       if (spreadsheet) source = { ...source, spreadsheet };
     }
     const target = activeRangeOf(selection);
-    const result = await this.apply([{ type: "paste", sheet: selection.sheet, target, source, mode }]);
+    const same = this.session === session && session.activeSheet === selection.sheet && session.changes === place.changes && !session.editor?.isEditing();
+    if (!same) {
+      this.notify(t("msg.pasteMoved"), "error");
+      return;
+    }
+    const now = session.selection.get();
+    const moved = JSON.stringify(now) !== JSON.stringify(selection);
+    const result = await this.apply([{ type: "paste", sheet: selection.sheet, target, source, mode }], session);
+    // Whoever has gone on to another cell stays there.
+    if (result && moved && session.activeSheet === selection.sheet) session.selection.set(now);
     if (result && source.kind === "internal" && source.cut) this.clipboard.clear();
   }
 

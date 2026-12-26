@@ -138,7 +138,7 @@ impl WorkbookBackend {
             PasteSource::Html { html, spreadsheet } => {
                 let mut table = outside::read(Writing::of_windows(), |writing| parse_html_table(html, writing));
                 if let Some(spreadsheet) = spreadsheet {
-                    table = outside::with_values(table, spreadsheet);
+                    table = outside::with_values(table, spreadsheet, !html.contains("mso-number-format"));
                 }
                 if table.cells.is_empty() {
                     return Err(invalid("El portapapeles no contiene una tabla."));

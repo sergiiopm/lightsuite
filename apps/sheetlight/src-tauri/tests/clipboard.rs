@@ -75,6 +75,34 @@ fn from_excel_with_only_what_it_shows() {
     check(&pasted(HTML, None), false);
 }
 
+/// As a browser gives it when it cleans it: no formats, and nothing of what is hidden.
+fn clean() -> String {
+    let mut out = HTML[HTML.find("<table").unwrap()..HTML.find("</table>").unwrap()].to_string();
+    while let Some(at) = out.find("<span") {
+        out.replace_range(at..at + out[at..].find("</span>").unwrap() + 7, "");
+    }
+    out.truncate(out.find("<![if").unwrap());
+    out + "</table>"
+}
+
+#[test]
+fn from_excel_through_a_browser_that_cleans_it() {
+    check(&pasted(&clean(), Some(XML)), true);
+    // Of other cells: a text that is not the same, also when it looks like a number.
+    let code = |spreadsheet: &str| {
+        let (actor, doc, sheet) = pasted(&clean(), Some(spreadsheet));
+        actor.cell(doc, sheet, 0, 0).value
+    };
+    assert_eq!(code(XML), text("08001"));
+    for (from, to) in [("08001", "08002"), ("título", "otro"), ("1234567890123456789", "9934567890123456789")] {
+        assert_eq!(code(&XML.replace(from, to)), number(8001.0), "{from}");
+    }
+    // A table of a page, next to cells that are not its own.
+    let page = "<table><tr><td>Pera</td><td>1,5</td></tr><tr><td>Uva</td><td>2</td></tr></table>";
+    let (actor, doc, sheet) = pasted(page, Some(XML));
+    assert_eq!((actor.cell(doc, sheet, 0, 0).value, actor.cell(doc, sheet, 1, 1).value), (text("Pera"), number(2.0)));
+}
+
 #[test]
 fn the_values_of_other_cells_are_not_used() {
     let other = XML.replace("08001", "08002");

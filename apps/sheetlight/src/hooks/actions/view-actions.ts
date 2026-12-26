@@ -25,10 +25,10 @@ export function isFrozen(sheet: SheetInfo | null): boolean {
 
 /** "Inmovilizar paneles" / "Movilizar paneles" toggle at the active cell. */
 export async function toggleFreezePanes(c: AppController): Promise<void> {
-  const s = c.selection;
+  const { session, selection: s } = c;
   if (!s) return;
   if (isFrozen(await info(c))) {
-    await c.apply([{ type: "setFrozen", sheet: s.sheet, rows: 0, cols: 0 }]);
+    await c.apply([{ type: "setFrozen", sheet: s.sheet, rows: 0, cols: 0 }], session);
     return;
   }
   const { rows, cols } = freezeAt(s.active);
@@ -36,7 +36,7 @@ export async function toggleFreezePanes(c: AppController): Promise<void> {
     c.notify(t("msg.freezeWhere"), "info");
     return;
   }
-  await c.apply([{ type: "setFrozen", sheet: s.sheet, rows, cols }]);
+  await c.apply([{ type: "setFrozen", sheet: s.sheet, rows, cols }], session);
 }
 
 export async function freeze(c: AppController, rows: number, cols: number): Promise<void> {
@@ -45,9 +45,9 @@ export async function freeze(c: AppController, rows: number, cols: number): Prom
 }
 
 export async function toggleGridLines(c: AppController): Promise<void> {
-  const s = c.selection;
+  const { session, selection: s } = c;
   const sheet = await info(c);
-  if (s && sheet) await c.apply([{ type: "setShowGridLines", sheet: s.sheet, show: !sheet.showGridLines }]);
+  if (s && sheet) await c.apply([{ type: "setShowGridLines", sheet: s.sheet, show: !sheet.showGridLines }], session);
 }
 
 export function setZoom(c: AppController, zoom: number): void {

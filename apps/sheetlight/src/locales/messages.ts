@@ -6,6 +6,7 @@ const texts = {
   multiSelection: ["Este comando no se puede usar con selecciones múltiples.", "This command cannot be used on multiple selections."],
   clipboardUnread: ["No hay nada que se pueda pegar, o el portapapeles está ocupado. Prueba otra vez.", "There is nothing that can be pasted, or the clipboard is busy. Try again."],
   clipboardError: ["No se puede leer el portapapeles.", "The clipboard cannot be read."],
+  pasteMoved: ["No se ha pegado nada. Mientras se leía el portapapeles has cambiado de libro, de hoja o de contenido. Vuelve a pegar.", "Nothing was pasted. The workbook, the sheet or the content changed while the clipboard was being read. Paste again."],
   pasteOwnOnly: ["Solo se pueden pegar formatos o fórmulas copiados desde Sheetlight.", "Only formats or formulas copied from Sheetlight can be pasted."],
   chartsOff: ["Los gráficos todavía no están disponibles en esta versión.", "Charts are not available in this version yet."],
   painterSheet: ["El formato solo se puede copiar dentro de la misma hoja.", "The format can only be copied within the same sheet."],

@@ -92,9 +92,10 @@ const WAIT_MS = 100;
 
 /** What the async Clipboard API gives, and whether it may be only that somebody else has the clipboard. */
 async function readOnce(clipboard: Clipboard): Promise<{ readonly contents: ClipboardContents; readonly again: boolean }> {
-  if (clipboard.read) {
+  if ("read" in clipboard) {
     try {
-      const items = await clipboard.read();
+      // As it is: what the browser cleans loses the mark of Excel, the number formats and the end of the long texts.
+      const items = await (clipboard as { read(options?: object): Promise<ClipboardItems> }).read({ unsanitized: ["text/html"] });
       let text: string | null = null;
       let html: string | null = null;
       for (const item of items) {

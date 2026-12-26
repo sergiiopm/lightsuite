@@ -93,6 +93,9 @@ function withExtension(name: string, ext: string): string {
   return `${dot > Math.max(name.lastIndexOf("\\"), name.lastIndexOf("/")) + 1 ? name.slice(0, dot) : name}.${ext}`;
 }
 
+/** What changes neither the cells nor their place. A column can grow by itself after typing. */
+const LOOKS = /^(set(RowHeights|ColWidths|Style|Borders|Hidden|Frozen|ShowGridLines|ActiveSheet)|fitColumn|copyFormat)$/;
+
 export class SessionManager {
   readonly state: Store<SessionsState> = createStore<SessionsState>({ sessions: [], activeId: null });
   readonly pending: Store<PendingClose | null> = createStore<PendingClose | null>(null);
@@ -500,6 +503,7 @@ export class SessionManager {
   /** Every mutation goes through here: one call = one undo step. */
   async apply(session: WorkbookSession, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult | null> {
     if (ops.length === 0) return null;
+    if (ops.some((op) => !LOOKS.test(op.type))) session.changes += 1;
     return this.run(session, () => this.send(session, ops));
   }
 
@@ -516,6 +520,7 @@ export class SessionManager {
    */
   async applyEdit(session: WorkbookSession, ops: ReadonlyArray<EngineOp> | Promise<ReadonlyArray<EngineOp>>): Promise<ApplyResult | null> {
     let sent: Promise<{ readonly result: Promise<ApplyResult> } | null>;
+    session.changes += 1;
     if (!(ops instanceof Promise) && !session.typing) sent = Promise.resolve({ result: this.send(session, ops) });
     else {
       // The entries reach the engine in the order in which they were typed.
@@ -538,10 +543,12 @@ export class SessionManager {
   }
 
   async undo(session: WorkbookSession): Promise<ApplyResult | null> {
+    session.changes += 1;
     return this.run(session, () => this.engine.undo(session.doc));
   }
 
   async redo(session: WorkbookSession): Promise<ApplyResult | null> {
+    session.changes += 1;
     return this.run(session, () => this.engine.redo(session.doc));
   }
 

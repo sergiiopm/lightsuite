@@ -188,8 +188,9 @@ pub fn format_to_css(format: &str) -> String {
 // ----- XML Spreadsheet -------------------------------------------------------
 
 /// The table that comes in the HTML of Excel, with the values, number formats and merged cells of
-/// its `XML Spreadsheet`. Without changes when they are not the same cells.
-pub(super) fn with_values(mut table: HtmlTable, text: &str) -> HtmlTable {
+/// its `XML Spreadsheet`. Without changes when they are not the same cells. The HTML is `clean` when
+/// a browser has taken out the formats, and also what Excel hides: the end of the texts that do not fit.
+pub(super) fn with_values(mut table: HtmlTable, text: &str, clean: bool) -> HtmlTable {
     let Some(sheet) = Sheet::read(text) else { return table };
     let blank = |value: &LocalValue| match value {
         LocalValue::Empty => true,
@@ -198,11 +199,18 @@ pub(super) fn with_values(mut table: HtmlTable, text: &str) -> HtmlTable {
     };
     let words = |text: &str| text.split_whitespace().collect::<String>();
     let known: HashMap<(usize, usize), &LocalValue> = sheet.cells.iter().filter(|c| !blank(&c.value)).map(|c| ((c.row, c.col), &c.value)).collect();
+    // Without its format, a text like `08001` has been read as a number.
+    let read_as = |text: &str, value: &LocalValue| {
+        let writings = [Writing::of_windows(), Writing::SPAIN, Writing::USA];
+        let cut = |n: &f64| text.trim_start_matches('0').starts_with(&n.to_string());
+        writings.iter().any(|w| ExtCell::from_text(text.to_string(), *w).value == *value) || matches!(value, LocalValue::Number(n) if cut(n))
+    };
     // What is shown is there, and the texts are the same ones.
     let shown = |row: usize, col: usize, cell: &ExtCell| match (known.get(&(row, col)), &cell.value) {
         (_, value) if blank(value) => true,
         (None, _) => false,
-        (Some(LocalValue::Text(a)), LocalValue::Text(b)) => words(a) == words(b),
+        (Some(LocalValue::Text(a)), LocalValue::Text(b)) => words(a) == words(b) || clean && words(a).starts_with(&words(b)),
+        (Some(LocalValue::Text(a)), value) if clean => read_as(a, value),
         _ => true,
     };
     let inside = known.keys().all(|(row, col)| table.cells.get(*row).is_some_and(|line| *col < line.len()));

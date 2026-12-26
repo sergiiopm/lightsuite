@@ -254,6 +254,93 @@ const tests = {
     assert.match(html, /mso-displayed-decimal-separator/);
   },
 
+  async "P1 what Excel copies keeps its values however it is pasted"({ start, file }) {
+    const app = await start();
+    const { page, keys, dialog } = app;
+    const example = (name) => readFile(path.join(tauri, "tests/clipboard", name), "utf8");
+    await writeFile(file("copied.html"), clipboardHtml(await example("excel.html")));
+    await writeFile(file("copied.xml"), await example("excel.xml"));
+    assert.equal(await app.ask(`clipboard HTML Format=${file("copied.html")}|XML Spreadsheet=${file("copied.xml")}`), "ok");
+    const ways = {
+      "Ctrl+V": () => keys.press("Control+v"),
+      "Shift+Insert": () => keys.press("Shift+Insert"),
+      "Ctrl+Shift+V": () => keys.press("Control+Shift+v"),
+      menu: async (cell) => {
+        await app.clickCell(cell, { button: "right" });
+        await page.getByRole("menuitem", { name: /^Pegar(?! valores| especial)/ }).first().click();
+      },
+      "menu, values": async (cell) => {
+        await app.clickCell(cell, { button: "right" });
+        await page.getByRole("menuitem", { name: /^Pegar valores/ }).first().click();
+      },
+      search: async () => {
+        await keys.press("Control+k");
+        await keys.type("Pegar");
+        await page.getByRole("option", { name: /^Pegar(?! valores| especial)/ }).first().click();
+      },
+      special: async () => {
+        await keys.press("Control+Alt+v");
+        await dialog.waitFor();
+        await dialog.getByText("Valores", { exact: true }).click();
+        await keys.press("Enter");
+        await dialog.waitFor({ state: "detached" });
+      },
+    };
+    for (const [name, way] of Object.entries(ways)) {
+      await app.go("A1:C6");
+      await keys.press("Delete");
+      await app.go("A1");
+      assert.equal(await app.read("A1"), "", name);
+      await way("A1");
+      await until(async () => (await app.read("A1")) !== "", `${name} did nothing`);
+      const got = [];
+      for (const cell of ["A1", "B1", "C1", "A2", "B2", "A6"]) got.push(await app.read(cell));
+      const values = ["08001", "1234567890123456789", "00123", "0,12345", "1234,567", "un texto que no cabe en su columna"];
+      // With its format, a percentage is written as one.
+      assert.deepEqual(got.map((one) => one.replace(/^'/, "").replace("12,345%", "0,12345")), values, name);
+    }
+  },
+
+  async "P2 a paste that waits does not go to another workbook, nor over what is typed"({ start, file }) {
+    await writeFile(file("uno.csv"), "a;b\r\n1;2\r\n");
+    await writeFile(file("dos.csv"), "c;d\r\n3;4\r\n");
+    const app = await start(file("uno.csv"), file("dos.csv"));
+    const { page, keys } = app;
+    await app.opened("dos.csv");
+    // As when another program has the clipboard, until `free`.
+    await page.evaluate(async () => {
+      await navigator.clipboard.writeText("pegado");
+      const read = navigator.clipboard.read.bind(navigator.clipboard);
+      navigator.clipboard.read = (...given) => new Promise((resolve) => { window.free = () => resolve(read(...given)); });
+    });
+    const told = (message) => until(async () => /No se ha pegado nada/.test(await app.said()), message);
+    await app.go("A1");
+    await keys.press("Control+Shift+v");
+    await page.locator(".tab").first().click();
+    await app.opened("uno.csv");
+    await page.evaluate(() => window.free());
+    await told("nothing said of the other workbook");
+    assert.equal(await app.read("A1"), "a");
+    await page.locator(".tab").last().click();
+    await app.opened("dos.csv");
+    assert.equal(await app.read("A1"), "c");
+    await page.locator(".notice button").last().click();
+    await app.go("A1");
+    await keys.press("Control+Shift+v");
+    await keys.type("escrito");
+    await keys.press("Enter");
+    await page.evaluate(() => window.free());
+    await told("nothing said of what is typed");
+    assert.equal(await app.read("A1"), "escrito");
+    // Going on to the next cell is not a reason.
+    await app.go("B1");
+    await keys.press("Control+Shift+v");
+    await keys.press("ArrowDown");
+    await page.evaluate(() => window.free());
+    await until(async () => (await app.read("B1")) === "pegado", "not pasted where it was asked for");
+    assert.equal(await app.read("B2"), "4");
+  },
+
   async "what is typed is what stays"({ start }) {
     const app = await start();
     await app.type("A1", "1234.5");
@@ -322,6 +409,15 @@ const tests = {
 };
 
 // `SHEETLIGHT_PART=2/3` runs the second third of them, so that several go at once.
+// The hidden desktops of all of them have the same clipboard (not that of the user), so those that use it go in the first one.
 const [part, parts] = (process.env.SHEETLIGHT_PART ?? "1/1").split("/").map(Number);
-const all = Object.entries({ ...tests, ...typing, ...rules, ...marks, ...day, ...lists, ...print, ...refused }).filter((_, i) => i % parts === part - 1);
+const every = Object.entries({ ...tests, ...typing, ...rules, ...marks, ...day, ...lists, ...print, ...refused });
+const copies = every.filter(([, test]) => /Control\+(Shift\+|Alt\+)?[cxv]"|Pegar|clipboard/i.test(String(test)));
+const others = every.filter((one) => !copies.includes(one));
+// As many in each one, those of the clipboard among them.
+const size = Math.ceil(every.length / parts);
+const first = [...copies, ...others.slice(0, Math.max(0, size - copies.length))];
+const rest = others.filter((one) => !first.includes(one));
+const all = part === 1 ? first : rest.filter((_, i) => i % (parts - 1) === part - 2);
+if (parts > 1) console.log(`${all.length} of ${every.length} tests, ${copies.length} with the clipboard`);
 process.exit((await run(exe, Object.fromEntries(all), process.argv[2])) ? 1 : 0);

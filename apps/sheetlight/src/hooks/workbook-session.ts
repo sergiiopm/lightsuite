@@ -86,6 +86,8 @@ export class WorkbookSession {
   editor: ShellEditor | null = null;
   private work: Promise<unknown> = Promise.resolve();
   private waiting = 0;
+  /** How many times something of the cells has been changed. */
+  changes = 0;
   /** Engine data events of this document (cells, sheetData, sheetInfo, structure, charts…). */
   readonly dataEvents = new Emitter<EngineEvent>();
   source: OpenSource;

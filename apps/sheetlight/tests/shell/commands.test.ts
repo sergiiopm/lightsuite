@@ -4,6 +4,7 @@ import type { GridHandle } from "@/grid/api";
 import { browserClipboard } from "@/hooks/clipboard";
 import { rangeSelection } from "@/hooks/selection-ops";
 import { pickNext } from "@/hooks/actions/find-actions";
+import { sortQuick } from "@/hooks/actions/data-actions";
 import * as find from "@/hooks/actions/find-actions";
 import { controllerSetup } from "./helpers";
 
@@ -394,6 +395,115 @@ describe("clipboard", () => {
     controller.handlePasteEvent({ text: "", html: "" });
     await flush();
     expect(engine.lastOps()[0]).toMatchObject({ type: "paste", source: { kind: "text", text: "x" } });
+  });
+
+  it("does not paste in another place than the one it was asked for", async () => {
+    const { controller, engine, clipboard, session } = await controllerSetup();
+    const sheet = session.activeSheet;
+    const cell = (row: number) => rangeSelection(sheet, { r0: row, c0: 0, r1: row, c1: 0 });
+    const set = (input: string) => controller.manager.applyEdit(session, [{ type: "setCells", sheet, cells: [{ row: 0, col: 0, input }] }]);
+    let free = () => {};
+    clipboard.read = () => new Promise((resolve) => { free = () => resolve({ text: "x", html: null }); });
+    const pastes = () => engine.batches.flat().filter((op) => op.type === "paste").length;
+    let editing = false;
+    session.editor = { isEditing: () => editing, commit: () => true, propose: () => {}, cancel: () => {} };
+    const moves: Record<string, () => unknown> = {
+      content: () => set("typed"),
+      undo: () => controller.manager.undo(session),
+      editing: () => { editing = true; },
+      workbook: () => controller.manager.newWorkbook(),
+    };
+    for (const [name, move] of Object.entries(moves)) {
+      session.selection.set(cell(0));
+      controller.notices.set([]);
+      const pasted = controller.paste("values");
+      await move();
+      free();
+      await pasted;
+      expect(pastes(), name).toBe(0);
+      expect(controller.notices.get().map((one) => one.message), name).toEqual([expect.stringMatching(/No se ha pegado nada/)]);
+      editing = false;
+    }
+    // In the same place, once, although it is asked for several times. The width of a column does not matter.
+    controller.manager.activate(session.id);
+    session.selection.set(cell(0));
+    controller.notices.set([]);
+    const several = [controller.paste("values"), controller.paste("values")];
+    await controller.apply([{ type: "setColWidths", sheet, cols: [0], size: 90 }]);
+    free();
+    await Promise.all(several);
+    expect(pastes()).toBe(1);
+    expect(controller.notices.get()).toEqual([]);
+  });
+
+  it("pastes where it was asked for when the selection has gone on, and leaves it there", async () => {
+    const { controller, engine, session } = await controllerSetup();
+    const sheet = session.activeSheet;
+    let free = () => {};
+    Object.assign(engine, { clipboardSpreadsheet: () => new Promise((resolve) => { free = () => resolve("<Workbook/>"); }) });
+    engine.nextResult = { selection: { sheet, ranges: [{ r0: 0, c0: 0, r1: 0, c1: 0 }], active: { row: 0, col: 0 } } };
+    controller.handleKey(key("v", { ctrl: true }), "grid");
+    controller.handlePasteEvent({ text: "1", html: '<style>td {mso-number-format:"0"}</style><table><tr><td>1</td></tr></table>' });
+    await flush();
+    const below = rangeSelection(sheet, { r0: 1, c0: 0, r1: 1, c1: 0 });
+    session.selection.set(below);
+    free();
+    await flush();
+    expect(engine.lastOps()[0]).toMatchObject({ type: "paste", target: { r0: 0, c0: 0 }, source: { spreadsheet: "<Workbook/>" } });
+    expect(session.selection.get()).toEqual(below);
+    expect(controller.notices.get()).toEqual([]);
+  });
+
+  it("does not answer a Ctrl+V twice when its event comes late", async () => {
+    const { controller, engine, clipboard } = await controllerSetup();
+    clipboard.contents = { text: "x", html: null };
+    controller.handleKey(key("v", { ctrl: true }), "grid");
+    await flush();
+    controller.handlePasteEvent({ text: "x", html: null });
+    await flush();
+    expect(engine.batches.flat().filter((op) => op.type === "paste")).toHaveLength(1);
+    // An event that never came takes nothing from the next key. Shift+Insert reads by itself.
+    controller.handleKey(key("v", { ctrl: true }), "grid");
+    await flush();
+    const insert = key("Insert", { shift: true });
+    clipboard.contents = { text: "y", html: null };
+    controller.handleKey(insert, "grid");
+    await flush();
+    expect(insert.prevented).toBe(true);
+    expect(engine.lastOps()[0]).toMatchObject({ source: { kind: "text", text: "y" } });
+    controller.handleKey(key("v", { ctrl: true }), "grid");
+    controller.handlePasteEvent({ text: "z", html: null });
+    await flush();
+    expect(engine.lastOps()[0]).toMatchObject({ source: { kind: "text", text: "z" } });
+  });
+
+  it("asks for the values of Excel for what it has read by itself", async () => {
+    const { controller, engine, clipboard } = await controllerSetup();
+    Object.assign(engine, { clipboardSpreadsheet: async () => "<Workbook/>" });
+    clipboard.contents = { text: "1", html: "<table><tr><td>1</td></tr></table>" };
+    await controller.paste("values");
+    expect(engine.lastOps()[0]).toMatchObject({ source: { kind: "html", spreadsheet: "<Workbook/>" } });
+  });
+
+  it("sorts and replaces in the workbook where it was asked for", async () => {
+    for (const what of ["sort", "replace"]) {
+      const { controller, engine, session } = await controllerSetup();
+      const sheet = session.activeSheet;
+      await controller.apply([{ type: "setCells", sheet, cells: [{ row: 0, col: 0, input: "2" }, { row: 1, col: 0, input: "1" }] }]);
+      let free = () => {};
+      const wait = new Promise<void>((resolve) => { free = resolve; });
+      const [list, search] = [engine.listAt.bind(engine), engine.find.bind(engine)];
+      engine.listAt = async (...given) => { await wait; return list(...given); };
+      engine.find = async (...given) => { await wait; return search(...given); };
+      const docs: number[] = [];
+      const apply = engine.apply.bind(engine);
+      engine.apply = (doc, ops) => { if (ops.some((op) => op.type !== "setActiveSheet")) docs.push(doc); return apply(doc, ops); };
+      const done = what === "sort" ? sortQuick(controller, true) : find.replaceAll(controller, { ...find.DEFAULT_FIND_OPTIONS, text: "2" }, "3");
+      await controller.manager.newWorkbook();
+      free();
+      await done;
+      expect(docs, what).toEqual([session.doc]);
+    }
   });
 
   it("consumes a cut on its first paste", async () => {

@@ -88,7 +88,7 @@ export async function setSheetHidden(c: AppController, sheet: SheetId, hidden: b
     const next = visible[index + 1] ?? visible[index - 1];
     if (next) await activateSheet(c, next.id);
   }
-  const result = await c.apply([{ type: "setSheetHidden", sheet, hidden }]);
+  const result = await c.apply([{ type: "setSheetHidden", sheet, hidden }], session);
   if (result && !hidden) await activateSheet(c, sheet);
 }
 
