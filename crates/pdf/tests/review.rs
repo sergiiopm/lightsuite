@@ -982,3 +982,20 @@ fn the_number_of_a_page_can_be_an_object_of_its_own() {
     assert_eq!(first.get(b"S").unwrap().as_name().unwrap(), b"r");
     assert_eq!(first.get(b"P").unwrap().as_str().unwrap(), b"A-");
 }
+
+#[test]
+fn the_piece_of_a_tag_can_be_an_object_of_its_own() {
+    for kids in ["23 0 R", "[23 0 R]", "24 0 R"] {
+        let more = vec![
+            text_of(20, "<</Type/StructTreeRoot/K[21 0 R 22 0 R]/ParentTree<</Nums[]>>>>"),
+            text_of(21, &format!("<</S/P/P 20 0 R/Pg 3 0 R/K {kids}>>")),
+            text_of(22, &format!("<</S/P/P 20 0 R/Pg 4 0 R/K {kids}>>")),
+            text_of(23, "0"),
+            text_of(24, "[23 0 R]"),
+        ];
+        let file = pages(2, "/MarkInfo<</Marked true>>/StructTreeRoot 20 0 R", |_| String::new(), more);
+        let doc = load(&only(&file, &[0]).bytes);
+        let left = array(&doc, sub(&doc, doc.catalog().unwrap(), b"StructTreeRoot").unwrap(), b"K").len();
+        assert_eq!(left, 1, "{kids}");
+    }
+}

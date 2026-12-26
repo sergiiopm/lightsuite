@@ -646,10 +646,17 @@ fn prune_tags(doc: &mut Document, pages: &[ObjectId], gone: &HashSet<ObjectId>, 
             }
             match kid {
                 Object::Reference(id) => {
+                    // The number of a piece of the page, in an object that several tags can share.
+                    if let Object::Integer(n) = *get(doc, &kid) {
+                        return self.kid(doc, n.into(), page, depth);
+                    }
                     if !self.seen.insert(id) {
                         return (Content::Has, kid);
                     }
-                    let Ok(d) = doc.get_dictionary(id).cloned() else { return (Content::Gone, Object::Null) };
+                    let d = match get(doc, &kid) {
+                        Object::Dictionary(d) => d.clone(),
+                        _ => return (Content::Gone, Object::Null),
+                    };
                     let (content, d) = self.node(doc, d, page, depth);
                     match content {
                         Content::Gone => drop(doc.objects.remove(&id)),
