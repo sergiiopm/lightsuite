@@ -91,8 +91,6 @@ async function output(target: OpenDocument, use: Use, work: () => Promise<void>)
 
 async function withPages(target: OpenDocument, work: () => Promise<void>, resolution?: number): Promise<void> {
   if (target.editor.isDestroyed) throw new Closed();
-  // Those that no browser reads were in the question.
-  const known = undrawnIn(target.editor.state.doc.toJSON(), getParts(target.editor.state)).get("oldImage") ?? 0;
   const slow = setTimeout(() => working(target), SLOW);
   const layout = getLayout(target.editor.view);
   const { mode } = target.layout;
@@ -104,7 +102,7 @@ async function withPages(target: OpenDocument, work: () => Promise<void>, resolu
     await backend.holdPrinted(target.id);
     if (target.editor.isDestroyed) throw new Closed();
     const lost = await printPages(target.editor.view, work, { resolution });
-    if (lost > known) notify({ tone: "error", document: target.editor.isDestroyed ? undefined : target.key, text: t("output.pictures", { count: lost - known }) });
+    if (lost) notify({ tone: "error", document: target.editor.isDestroyed ? undefined : target.key, text: t("output.pictures", { count: lost }) });
   } finally {
     clearTimeout(slow);
     void backend.holdPrinted(null).catch(() => undefined);

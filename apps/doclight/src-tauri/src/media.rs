@@ -35,7 +35,8 @@ fn find(store: &Store, fonts: &OfficeFonts, path: &str) -> Result<(Vec<u8>, Stri
     match kind {
         // Any part of the file could be asked for, but only images are served.
         "part" => store.media(id, &name).and_then(|(bytes, mime)| match mime.starts_with("image/") {
-            true => Ok((bytes, mime)),
+            // Metafiles and TIFF as Windows draws them. The file keeps its own.
+            true => Ok(drawing::metafile::drawable(bytes, mime)),
             false => Err(Error::new(Code::NotFound, mime)),
         }),
         "near" => store.near_image(id, &name),
@@ -75,6 +76,32 @@ mod tests {
         assert_eq!(percent_decode("C%3A%5CA%C3%B1o%202026.docx"), "C:\\Año 2026.docx");
         assert_eq!(percent_decode("100%"), "100%");
         assert_eq!(percent_decode("%+1é%zz"), "%+1é%zz");
+    }
+
+    /// A page of 100 by 50 with a rectangle.
+    fn metafile() -> Vec<u8> {
+        let words = |words: &[i32]| words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let mut header = words(&[1, 108, 0, 0, 99, 49, 0, 0, 2646, 1323]);
+        header.extend(b" EMF");
+        // Version, bytes, records, one handle, no description, and the size of the screen in pixels and in millimeters.
+        header.extend(words(&[0x10000, 152, 3, 1, 0, 0, 0, 1000, 1000, 265, 265]));
+        header.resize(108, 0);
+        [header, words(&[43, 24, 10, 10, 90, 40]), words(&[14, 20, 0, 16, 20])].concat()
+    }
+
+    #[test]
+    fn shows_a_metafile_and_keeps_it_in_the_file() {
+        let dir = Folder::new();
+        let store = Store::new(dir.0.clone());
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/docx-corpus/files/51-proposal-en.docx");
+        let id = store.open(&source, false).unwrap().id;
+        let added = store.add_media(&id, metafile()).unwrap();
+        assert_eq!(added.mime, "image/x-emf");
+        let request = Request::builder().uri(format!("http://doclight-media.localhost/part/{id}/{}", added.id.replace('/', "%2F"))).body(Vec::new()).unwrap();
+        let shown = respond(&store, &OfficeFonts::new(Vec::new()), &request);
+        assert_eq!(shown.headers()["content-type"], "image/png");
+        assert!(shown.body().starts_with(b"\x89PNG"));
+        assert_eq!(store.media(&id, &added.id).unwrap(), (metafile(), "image/x-emf".into()));
     }
 
     #[test]

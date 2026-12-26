@@ -5,6 +5,9 @@ import { ResizeHandles, placeObject } from "./object";
 
 export type MediaResolver = (mediaId: string) => string | null | Promise<string | null>;
 
+/** Their lines are black on nothing, which cannot be seen on dark paper. */
+const METAFILE = /\.[ew]mf$/i;
+
 export class ImageView implements NodeView {
   readonly dom: HTMLElement;
   private readonly frame: HTMLElement;
@@ -39,6 +42,7 @@ export class ImageView implements NodeView {
     this.image.style.cssText =
       `position:absolute;max-width:none;width:${width}%;height:${height}%;left:${(-l / 100000) * width}%;top:${(-t / 100000) * height}%`;
     this.frame.style.transform = rotation ? `rotate(${rotation}deg)` : "";
+    this.frame.style.background = METAFILE.test(mediaId ?? "") ? "light-dark(transparent,#fff)" : "";
     if (mediaId !== this.mediaId) {
       this.mediaId = mediaId;
       this.image.removeAttribute("src");

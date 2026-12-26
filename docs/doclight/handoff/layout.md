@@ -3,17 +3,18 @@
 State on 2026-12-25, seventh session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
 How it works, API, figures and known gaps are in `apps/doclight/src/layout/README.md`.
 
-## Where the drawings stopped, 2026-12-26 at 00:46
+## Where the drawings are, 2026-12-26 in the morning
 
-**Do not build beta 4 yet.** The page crashed (`Target crashed`) once while 35-shapes-es was made a PDF, in the debug build of b773e67 with the PC at 97 %. It is not known whether the load or a fault did it. Repeat it alone first, ten times.
+**Nothing of this layer stops beta 4.** The PDF of 35-shapes-es, made ten times in a row, never crashed. The crash of the night came when the processes of the check were being ended, with the PC at 97 %, and no fault was found.
 
-- Done and committed: old text boxes, WordArt, watermarks, previews of embedded files, loose shapes as `crates/drawing` paints them, objects in a cell placed by the cell (measured in Word), a watermark painted once, the question before a PDF about what is drawn simpler (4e1a32a).
-- Tested only in part: the layout and app tests of what changed pass. The whole vitest, the corpus of 51, `cargo test` and the tests of the real app have NOT run since 7f70c32. The new test of the watermark in `src-tauri/tests/app/drawings.mjs` has never run.
-- Not compared with Word: the loose shapes (35 and 15 public files), the watermark after its correction, print, dark theme.
-- Not begun: old text boxes that can be edited (they are drawn, found and counted), the narrow tab of the list of `TableOnPage3`, `selected` 20 times.
-- For `crates/drawing`: `tdf105875_VmlShapeRotationWithFlip` has two arrows the wrong way (turn of 70 with a flip in one axis); in `tdf87569_vml` pictures get a black frame, as their `v:shapetype` is in an earlier object.
+- Pictures in EMF, WMF and TIFF are drawn by Windows when the page asks for them (`src-tauri/src/media.rs` with `drawing::metafile`), so the page, the PDF and print have them. The file keeps its own. On dark paper metafiles have a white ground. One that Windows cannot read is still a gap, and is said after the PDF.
+- Compared with Word: the loose shapes of file 35 and of 15 public files, and the watermark, in the PDF. On the screen they were looked at in both themes.
+- The watermark of a hidden tab is hidden too (`shell.css`).
+- Corpus: 48 of 51 files break every page as Word with the exporter; 43, 44 and 45 need the fonts of Office, that it does not have. `selected.mjs` passed 20 times in a row.
+- Known limits: glows and patterns are simpler (the question before a PDF says so); the letters of a table inside a shape do not take the color of the shape; text goes over a turned picture instead of beside it (`position-and-rotation`); the rows of the labels of `tdf87569_vml` are a bit lower in Word; text of a shape turned 270 and flipped is some points to one side.
+- Not done: old text boxes that can be edited (they are drawn, found and counted), and the narrow tab of the list of `TableOnPage3`.
+- For `crates/drawing`: two arrows of `tdf105875_VmlShapeRotationWithFlip` the wrong way, and the black frame of `tdf87569_vml`.
 - Public files: LibreOffice core, `chart2/qa/extras/data/docx/` (`TableOnPage3.docx`; `fdo74115_WallBitmapFill.docx`, page 1, is the pixelated one) and `sw/qa/extras/`.
-- To clean: the worktree `doclight-drawing-check`, whose `apps/doclight/node_modules` is a junction to take away first with `cmd /c rmdir`, and `apps/doclight/node_modules/.layout-work`.
 
 ## State
 
