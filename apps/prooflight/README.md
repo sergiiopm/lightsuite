@@ -41,6 +41,7 @@ A PDF is opened and one works on it. There is no list of separate tools. Step ba
 - A text that does not fit in its field is cut in other readers, because letters of automatic size do not go below 4 points. The whole value is in the file.
 - Some fields allow a number of letters and do not say so while they are being filled in. With more, the file cannot be saved, and the message says why.
 - When a page is duplicated, its fields get another name, so scripts of the form do not count them.
+- Deleting, in the copy of a page, a note that the file already had deletes it in the first page too.
 - Files whose links go by a name written in an uncommon way cannot be joined or split. It is said, and no file is written.
 
 ## Shortcuts
