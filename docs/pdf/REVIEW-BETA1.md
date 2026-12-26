@@ -94,3 +94,60 @@ The replacement of Windows is in two steps, and the code keeps the new content b
 
 The installer (nothing is installed on this PC), printing (the test hook is only in debug builds, so only the code was read), dropping files with the pointer, Acrobat, a full disk, measured contrast, a screen reader, a whole session with the keyboard only,
 and taking a password off or signing by hand beyond what the tests of the app do.
+
+# Beta 2
+
+26 December 2026. Tested: `prooflight-beta.exe`, SHA-256 `be10674e…c7cc`, built from `eb9b68e`, with the same files, judges and hidden desktop. Nothing was fixed.
+
+## Verdict
+
+**Not yet. Three GRAVE faults prevent it**, all in forms: two are what is left of faults 1 and 4, and one is new and comes from the correction of 4. The other four faults are closed, and nothing that was right in the
+161 operations and 48 forms is now different.
+
+## What prevents it
+
+### A. GRAVE. After duplicating a page with a form, filling in the copy writes over the first page
+- Steps: open a form, `Ctrl+M`, choose page 1, `Ctrl+D`, `Ctrl+S`. It says "Los campos de la página duplicada llevan otro nombre, para rellenarse aparte". Without closing the file, write "Persona 1" in page 1 and "Persona 2" in page 2, and save.
+- Both pages have "Persona 2", in the window and in the file (`name` and `name-2`). What was written in page 1 is lost, and nothing says so. Seen twice in the window and once by the commands with `qpdf-form-filled-by-acrobat.pdf`.
+- After closing and opening the file again, each copy is filled in apart as it should.
+- Cause: the window still works on the pages it opened, where the copy and the first page are the same field. The names are only made when writing the file.
+- Expected: a copy with values of its own in the same session, or the saved file read again after saving, and before saving something that does not let one write over the other unseen.
+
+### B. GRAVE, new in beta 2. Joining a form that asks to be drawn can leave its filled fields blank
+- Steps: join after any PDF a form with `NeedAppearances`, whose field has "Łódź", Greek, Russian, or a value with a typographic dash or quotes ("a – b") kept in the usual coding of PDF. Save.
+- In MuPDF and pdf.js the field was seen before joining and is blank after. The value is still in the file, and Prooflight shows it, so who joins does not notice. Nothing is said. Beta 1 left it visible.
+  "Ñandú", "José" and "1.200 €" are right. Seen with three different forms, and once in the window. It also happens with `qpdf__field-types.pdf` as it comes ("salad πʬ xyz").
+- Cause: `own_looks` takes the flag out, and `draw_all` cannot draw those letters. It only counts as blind the box that has no drawing at all, and these have an old empty one, so "boxes without a drawing" is not reported.
+- Expected: draw them, or keep the flag when one cannot be drawn. At the very least, say it.
+
+### C. GRAVE, the other side of fault 4. If the first file is the one that asks to be drawn, the joined form changes its looks
+- Steps: open `qpdf__field-types.pdf`, join `r2/Formulario_prueba_PDF.pdf`, save. In MuPDF the picture of a button, the bar code and the mark of the list disappear from the joined page: 7.56 % of it changes, and 0.00 % with the flag off.
+  The same with `qpdf__need-appearances-utf8.pdf` first, and 2.33 % when `annotation-text-widget.pdf` is joined. Nothing is said. It was there in beta 1 and the first review did not try this order.
+- Cause: `own_looks` is only for `index > 0`. The flag of the first file stays, and it is for all the form.
+
+## The six faults of beta 1
+
+| Fault | Now |
+| --- | --- |
+| 1. Copy of a page with a form | In the file, right: 10 forms copied three times each, same fields, 0.00 % of difference, no shared names. Reopened and filled in, 108 values, all in their page. In the same session, fault A |
+| 2. Password | Closed. See below |
+| 3. Pages of a big PDF | Closed. The five files, and `type3font.pdf` joined, pass qpdf and pikepdf |
+| 4. `NeedAppearances` | The first file does not change (0.00 %). See B and C |
+| 5. Notice of a rescue | Closed. "Se pierden el título, el autor y las demás propiedades del archivo dañado" |
+| 6. Reducir in a narrow window | Closed. At 560 px "Aplicar" ends at 550, and it is whole at every width up to 900. `Enter` applies |
+
+## What else was tried and is right
+
+- **Password**: opened with one and joined with a plain file, the other way round, two protected files with different passwords (RC4, AES-128 and AES-256, also with "contraseña"), with the pages of the first or of the second removed, with the password changed or taken off,
+  and saved twice in nearly every case. The result always has the password of the file that was opened, or the one that was asked for, and the bar agrees. Pages taken out to a new file keep it too, and the bar says so.
+- **Pages of big PDFs**: 8 pages of `pdf32000`, 6 of `irs-p17`, 5 of `intel-sdm`, 4 of `rfc9110`, 3 of `freeculture`. Text, drawing, links to the web and between the pages that stay, outline and page labels are right, also after a second save. In files without labels the pages count again from 1.
+- **From right to left**: `uscis-m618-ar.pdf` (116 pages) with a Spanish one, an English one, a Hebrew one and a form, in both orders, and in the middle of another. Text, drawing and links are the same.
+- Copying a page of an XFA form now removes the XFA version. It is asked before saving.
+
+## Known limits, for the README
+
+- A file that writes its protection straight in the trailer, as MuPDF and PyMuPDF do, opens and cannot be saved: "Tiene contraseña", with no way out. The same if it is joined to another. It was the same in beta 1, nothing is lost, and 1 of 79 protected files of the collection is like that.
+
+## Not looked at
+
+What was not looked at in beta 1, and the 360 cases of the debug build, which were not repeated. Saving over 6 s with a busy disk was not seen again and not looked for.
