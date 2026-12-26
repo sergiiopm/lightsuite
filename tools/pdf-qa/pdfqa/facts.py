@@ -22,13 +22,24 @@ UNREADABLE = (pikepdf.PdfError, UnicodeDecodeError)
 def _text(value):
     if isinstance(value, Name):
         # Bytes one by one: a name has no encoding, and `Sí` may come in Latin-1.
-        return re.sub(rb"#([0-9A-Fa-f]{2})", lambda m: bytes([int(m[1], 16)]), value.unparse()).decode("latin-1")
+        return re.sub(rb"#([0-9A-Fa-f]{2})", lambda m: bytes([int(m[1], 16)]), value.unparse(resolved=True)).decode("latin-1")
     if isinstance(value, Stream):  # a long value of a field can be kept apart
         value = String(bytes(value.read_bytes()))
     try:
         return str(value)
     except Exception:  # noqa: BLE001 a string of the file with a broken encoding
         return repr(bytes(value))
+
+
+def _loose(value, depth=0):
+    """The same without what changes when a file is written again: the length of a stream, and the numbers of objects."""
+    if isinstance(value, Stream):
+        return "stream " + hashlib.sha256(bytes(value.read_bytes())).hexdigest()[:16]
+    if isinstance(value, Dictionary):
+        return "dictionary " + " ".join(f"{k} {_loose(v, depth + 1)}" for k, v in sorted(value.items())) if depth < 5 else ""
+    if isinstance(value, Array):
+        return "[" + " ".join(_loose(v, depth + 1) for v in value) + "]" if depth < 5 else ""
+    return _text(value)
 
 
 def _plain(value, depth=0):
@@ -54,6 +65,12 @@ class Reader:
         self.root = self.pdf.Root
         self.pages = list(self.pdf.pages)
         self.index = {p.obj.objgen: i for i, p in enumerate(self.pages)}
+        # On which pages each note is. Some files give one note to several.
+        self.shown = {}
+        for i, page in enumerate(self.pages):
+            for note in page.obj.get("/Annots") or []:
+                if isinstance(note, Dictionary) and note.is_indirect:
+                    self.shown.setdefault(note.objgen, set()).add(i)
         self.named = {}
         old = self.root.get("/Dests")
         if isinstance(old, Dictionary):
@@ -152,7 +169,8 @@ class Reader:
         return pages
 
     def fields(self):
-        out, seen = {}, set()
+        """Each field by its name. The pages of its boxes stay in `field_at`, because two fields can share a name."""
+        out, seen, self.field_at = {}, set(), {}
 
         KEPT = ("/Ff", "/MaxLen", "/TU", "/TM", "/DV", "/Q", "/DA", "/Opt")
 
@@ -166,7 +184,11 @@ class Reader:
             if "/V" in node:
                 v = node["/V"]
                 value = "signature" if kind == "/Sig" else " ".join(map(_text, v)) if isinstance(v, Array) else _text(v)
+            scripted = above.get("/AA", frozenset())
             above = {k: _plain(node[k]) if k in node else above.get(k) for k in KEPT}
+            # What has a script above it has it too: a field can lose the kids that made it one with several names.
+            done = lambda n: frozenset(n["/AA"].keys()) if isinstance(n.get("/AA"), Dictionary) else frozenset()  # noqa: E731
+            above["/AA"] = scripted | done(node)
             kids = [k for k in node.get("/Kids") or [] if isinstance(k, Dictionary)]
             if any("/T" in k for k in kids):
                 for kid in kids:
@@ -174,13 +196,14 @@ class Reader:
                 return
             boxes = kids or [node]
             looks = sorted(_text(b.get("/AS", "")) for b in boxes) if kind == "/Btn" else []
-            scripts = tuple(sorted({k for b in (node, *boxes) if isinstance(b.get("/AA"), Dictionary) for k in b["/AA"].keys()}))
+            scripts = tuple(sorted(above["/AA"].union(*map(done, boxes))))
             # Zero is what a flag or an alignment is when nobody says it, and only text is written with a font.
             idle = [k for k in ("/Ff", "/Q") if above[k] in (0, 0.0, "0", "0.0")] + ([] if kind in ("/Tx", "/Ch") else ["/DA"])
             more = tuple("None" if k in idle else str(above[k])[:2000] for k in KEPT) + (scripts,)
             while name in out:  # two with one name, which readers take for one
                 name += " (again)"
             out[name] = (kind, value, len(boxes), looks, more)
+            self.field_at[name] = set().union(*(self.shown.get(b.objgen, set()) for b in boxes if b.is_indirect))
 
         form = self.root.get("/AcroForm")
         if isinstance(form, Dictionary):
@@ -188,12 +211,12 @@ class Reader:
                 walk(field, "", "", "", 0, {k: _plain(form[k]) for k in ("/DA", "/Q") if k in form})
         return out
 
-    def field_pages(self, hidden=True):
-        """Name of each field and the pages where it has a box, or one that is seen."""
+    def seen_pages(self):
+        """Name of each field and the pages where it has a box that is seen."""
         where = {}
         for i, page in enumerate(self.pages):
             for note in page.obj.get("/Annots") or []:
-                if isinstance(note, Dictionary) and note.get("/Subtype") == Name("/Widget") and ("/T" in note or "/Parent" in note) and (hidden or not int(note.get("/F", 0)) & 0x22):
+                if isinstance(note, Dictionary) and note.get("/Subtype") == Name("/Widget") and ("/T" in note or "/Parent" in note) and not int(note.get("/F", 0)) & 0x22:
                     names, node = [], note
                     for _ in range(DEPTH):
                         if "/T" in node:
@@ -225,7 +248,10 @@ class Reader:
             while name in out:
                 name += " (again)"
             try:
-                content = hashlib.sha256(data.read_bytes()).hexdigest()[:16] if data is not None else ""
+                whole = data.read_bytes() if data is not None else b""
+                # Without its length nobody knows whether the last end of line is of the content or of the file.
+                tail = whole[len(whole.rstrip(b"\r\n")):] if data is None or "/Length" in data else None
+                content = (hashlib.sha256(whole.rstrip(b"\r\n")).hexdigest()[:16], tail)
             except UNREADABLE:
                 content = "unreadable"
             named = tuple(_text(spec[k]) if k in spec else None for k in ("/F", "/UF", "/Desc")) if isinstance(spec, Dictionary) else ()
@@ -293,7 +319,8 @@ class Reader:
 
     def properties(self):
         """Title, author and the rest, in their two places. The second one as its texts, in any order."""
-        info = {k: _text(v) for k, v in self.pdf.docinfo.items()} if "/Info" in self.pdf.trailer else {}
+        # An entry that leads to nothing says the same as none.
+        info = {k: _loose(v) for k, v in self.pdf.docinfo.items() if v is not None} if "/Info" in self.pdf.trailer else {}
         xmp = self.root.get("/Metadata")
         data = xmp.read_bytes().decode("utf-8", "replace") if isinstance(xmp, Stream) else ""
         said = {t.strip() for t in re.findall(r">([^<>]+)<", data) + re.findall(r"=[\"']([^\"']+)[\"']", data)} - {""}
@@ -334,7 +361,8 @@ class Reader:
 
     def labels(self):
         try:
-            return [p.label for p in self.pages] if "/PageLabels" in self.root else None
+            numbered = any(True for _ in self.tree(self.root.get("/PageLabels"), "/Nums"))
+            return [p.label for p in self.pages] if numbered else None  # an empty tree says nothing
         except (pikepdf.PdfError, ValueError):
             return None
 
@@ -350,20 +378,42 @@ class Reader:
             try:
                 box = tuple(round(float(v), 1) for v in page.mediabox)
                 crop = tuple(round(float(v), 1) for v in page.cropbox)
-            except Exception:  # noqa: BLE001 pages of damaged files may lack one
-                box = crop = ()
+            except Exception:  # noqa: BLE001 pages of damaged files may lack one, and then every reader takes a letter
+                box = crop = (0.0, 0.0, 612.0, 792.0)
             out.append((box, int(turn or 0) % 360, crop, float(page.obj.get("/UserUnit", 1))))
         return out
 
 
-def pdftotext(path, password="", raw=False, count=None):
-    """The text of each page. With `count` pages known, a form feed inside the text does not pass for the end of one."""
+PATIENCE = 60  # seconds
+silent = set()  # Files with which pdftotext never ends. Of them, and of what comes from them, there is no text to compare.
+
+
+def pdftotext(path, password="", raw=False, count=None, apart=False):
+    """The text of each page. With `count` pages known, a form feed inside the text does not pass for the end of one.
+    `apart` is for the files whose pages share notes. It reads one page at a time, because each run reads a note once, and
+    a copy without the form, because with it the box of a field is only read on the first page that has it."""
     command = ["pdftotext", "-enc", "UTF-8", "-q", *(["-raw"] if raw else [])]
     if password:
         command += ["-upw", password, "-opw", password]
-    read = lambda *more: subprocess.run([*command, *more, str(path), "-"], capture_output=True).stdout.decode("utf-8", "replace")  # noqa: E731
-    pages = read().split("\f")[:-1]
-    if count and len(pages) > count:
+    if silent:
+        return [""] * (count or 0)
+
+    if apart and count:
+        copy = OUT / f"{hashlib.md5(str(path).encode()).hexdigest()}.apart.pdf"
+        with pikepdf.open(path, password=password or "") as pdf:
+            if "/AcroForm" in pdf.Root:
+                del pdf.Root["/AcroForm"]
+            pdf.save(copy, encryption=False)
+        path, command = copy, command[:-4] if password else command
+
+    def read(*more):
+        try:
+            return subprocess.run([*command, *more, str(path), "-"], capture_output=True, timeout=PATIENCE).stdout.decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            silent.add(path)
+            return ""
+    pages = [] if apart and count else read().split("\f")[:-1]
+    if count and (apart or len(pages) > count):
         pages = [read("-f", str(n), "-l", str(n)) for n in range(1, count + 1)]
     return [re.sub(r"\s+", " ", p).strip() for p in pages]
 
@@ -441,16 +491,17 @@ def plain(path, password):
 
 def facts(path, password=""):
     r = Reader(path, password)
-    text = pdftotext(path, password, count=len(r.pages))
-    if not text and r.pdf.is_encrypted:
+    shared = any(len(on) > 1 for on in r.shown.values())
+    text = pdftotext(path, password, count=len(r.pages), apart=shared)
+    if not any(text) and r.pdf.is_encrypted:
         # pdftotext 4.00 knows neither AES-256 nor what encrypts its content and not its strings.
-        text = pdftotext(plain(path, password), count=len(r.pages))
+        text = pdftotext(plain(path, password), count=len(r.pages), apart=shared)
     text += [""] * (len(r.pages) - len(text))  # it says nothing of a file without a single letter
-    tags = r.tags()
+    tags, fields = r.tags(), r.fields()
     return dict(
         lang=r.lang(), properties=r.properties(), catalog=r.catalog(), contents=r.contents(), words=r.words if tags is not None else [],
         pages=len(r.pages), boxes=r.boxes(), text=text, bookmarks=r.bookmarks(), notes=r.notes(),
-        fields=r.fields(), orphans=r.orphans(), field_pages=r.field_pages(), seen_pages=r.field_pages(hidden=False), attachments=r.attachments(), layers=r.layers(), tags=tags,
+        form=[*r.root.AcroForm.keys()] if isinstance(r.root.get("/AcroForm"), Dictionary) else [], fields=fields, field_at=r.field_at, shared=shared, orphans=r.orphans(), seen_pages=r.seen_pages(), attachments=r.attachments(), layers=r.layers(), tags=tags,
         parents=r.parents(), labels=r.labels(), encrypted=r.pdf.is_encrypted,
     )
 

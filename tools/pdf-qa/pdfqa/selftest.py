@@ -267,6 +267,24 @@ def place_to_sign(pdf):
     pdf.Root.AcroForm.Fields = Array([f for f in fields if f.get("/FT") != Name.Sig])
 
 
+def link_of_another(pdf):
+    """The number of a link given again: the page keeps its link, which is now the one of the other file."""
+    pdf.pages[0].obj.Annots[0] = pdf.pages[-1].obj.Annots[0]
+
+
+def half(pdf):
+    """What a reader gives that stops at a wrong checksum."""
+    data = pdf.pages[1].obj.Contents.read_bytes()
+    pdf.pages[1].obj.Contents = pdf.make_stream(data[:len(data) // 2])
+
+
+def closed_to_all(target, lost):
+    data = target.read_bytes()
+    assert b"/V 5" in data
+    target.write_bytes(data.replace(b"/V 5", b"/V 9"))
+    return lost
+
+
 CASES = [
     ("a bookmark missing", "made-alpha", "join", change(bookmark)), ("a bookmark that leads to another page", "made-alpha", "join", change(bookmark_target)),
     ("a link that leads to another page", "made-alpha", "join", change(link)), ("the attachments missing", "made-alpha", "join", change(attachment)),
@@ -296,13 +314,16 @@ CASES = [
     ("a black square on page 3 of 11", "boe-sumario", "join", change(square(2))), ("page 3 of 11 cropped", "boe-sumario", "join", change(cropped)),
     ("text that no longer copies", "boe-constitucion", "reduce-medium", change(unreadable)),
     ("the content of a removed page left in the file", "made-alpha", "split", hidden_page),
+    ("a link that is now one of the other file", "made-inside", "join", change(link_of_another)),
+    ("half of a page lost", "made-checksums", "reduce-medium", change(half)),
+    ("a password after which nobody opens it", "made-alpha", "protect", closed_to_all),
 ]
 
 
 def run(cases):
     """The same operation without a fault goes first, and has to come out fine. Otherwise the fault would prove nothing."""
     out = []
-    whole = [("nothing wrong", name, op, change(lambda pdf: None) if op not in ("save", "fill", "highlight") and "aes" not in name else None)
+    whole = [("nothing wrong", name, op, change(lambda pdf: None) if op not in ("save", "fill", "highlight", "protect") and "aes" not in name else None)
              for name, op in sorted({c[1:3] for c in cases})]
     for what, name, op, spoil in whole + cases:
         entry = next(e for e in corpus() if e["name"] == name + ".pdf")

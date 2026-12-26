@@ -15,9 +15,10 @@ import time
 import traceback
 import warnings
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .capped import alone
 from .paths import ENGINES, MADE, OUT, SPIKE, WORK, corpus
 
 BIG = 20_000_000
@@ -64,7 +65,7 @@ def pick(f, keep):
 
     fields = {}
     for name, (kind, value, boxes, looks, more) in f["fields"].items():
-        where = f["field_pages"].get(name, set())
+        where = f["field_at"][name]
         if kind == "/Sig" and value:
             said.add("signature")
             continue
@@ -85,6 +86,9 @@ def pick(f, keep):
     ), said - {""}
 
 
+AGAIN = " (again)"  # what facts.py adds to a field whose name is taken
+
+
 def join(a, b):
     """The second file after the first. Names that clash get a number."""
     by, said = a["pages"], set()
@@ -96,14 +100,14 @@ def join(a, b):
 
     move = lambda w: ("page", w[1] + by, *w[2:]) if w[0] == "page" and w[1] is not None else w  # noqa: E731
     fields = dict(a["fields"])
-    tops = {n.split(".")[0] for n in fields}
+    tops = {n.replace(AGAIN, "").split(".")[0] for n in fields}
     renamed = {}
     for name, value in b["fields"].items():
-        top, _, rest = name.partition(".")
+        top, _, rest = name.replace(AGAIN, "").partition(".")
         renamed.setdefault(top, free(top, tops | set(renamed.values())))
         if renamed[top] != top:
             said.add("fields")
-        fields[renamed[top] + ("." + rest if rest else "")] = value
+        fields[renamed[top] + ("." + rest if rest else "") + AGAIN * name.count(AGAIN)] = value
     files = dict(a["attachments"])
     for name, sha in b["attachments"].items():
         files[free(name, files)] = sha
@@ -139,8 +143,12 @@ def compare(want, got, said, lost):
     wrong = []
     for key in ("pages", "boxes", "text", "bookmarks", "notes", "attachments", "layers", "tags", "labels", "encrypted", "lang"):
         a, b = want[key], got[key]
+        if key == "attachments":  # the end of line of one without its length, which each reader takes for what it likes
+            b = {n: ((v[0][0], None), *v[1:]) if n in a and v[0] and a[n][0] and a[n][0][1] is None else v for n, v in b.items()}
         if key == "tags" and not (a and any(a)) and not (b and any(b)):
             continue
+        if key == "text" and want.get("damaged"):  # where a font is broken, the order of the letters is anybody's guess
+            a, b = (["".join(sorted("".join(t.split()))) for t in x] for x in (a, b))
         if a != b:
             detail = ""
             if isinstance(a, list) and isinstance(b, list):
@@ -149,7 +157,13 @@ def compare(want, got, said, lost):
             elif not isinstance(a, (list, dict)):
                 detail = f": {a} is {b}"
             wrong.append(f"{key}{detail}")
-    names = lambda f: {n: (*v[:2], *v[4:]) for n, v in f["fields"].items()}  # noqa: E731
+
+    def names(f):
+        """Those that share a name, together and in any order: which one is the second says nothing."""
+        out = {}
+        for n, v in f["fields"].items():
+            out.setdefault(n.replace(AGAIN, ""), []).append((*v[:2], *v[4:]))
+        return {n: sorted(v, key=repr) for n, v in out.items()}
     plain, expected = names(got), names(want)
     if plain != expected:
         odd = sorted(n for n in set(plain) | set(expected) if plain.get(n) != expected.get(n))
@@ -158,7 +172,7 @@ def compare(want, got, said, lost):
     if said_words != kept_words:
         wrong.append(f"words for who does not see: {list((said_words - kept_words) or (kept_words - said_words))[:1]}"[:300])
     (info, xmp), (new_info, new_xmp) = want["properties"], got["properties"]
-    if info != new_info:
+    if info != new_info and not (not new_info and "the damaged file said of itself" in "\n".join(lost)):
         wrong.append(f"title, author and the rest: {info} is {new_info}"[:200])
     # Without its claim to be PDF/A the metadata lacks a few letters and numbers, which had to be said.
     if any(len(t) > (4 if "the claim to be" in "\n".join(lost) else 0) for t in xmp - new_xmp):
@@ -187,6 +201,18 @@ def once(path, pages, password=""):
     return [known[p] for p in pages]
 
 
+def with_trailer(path, target):
+    """A copy of a file that ends without saying where its catalog is, with that said at its end, or None.
+
+    The copy that qpdf makes of such a file can lose its last object, and no other program reads it as it is."""
+    data = path.read_bytes()
+    root = re.findall(rb"(\d+)\s+(\d+)\s+obj\b(?:(?!endobj).){0,400}?/Type\s*/Catalog\b", data, re.S)
+    if b"trailer" in data or b"/XRef" in data or not root:
+        return None
+    target.write_bytes(data + b"\ntrailer\n<< /Root %s %s R >>\n%%%%EOF\n" % root[-1])
+    return target
+
+
 def look_same(a, b, pairs, pw_a="", pw_b="", limit=0.05):
     from .draw import difference, draw
     if not pairs:
@@ -203,20 +229,78 @@ def look_alike(a, b, password, pages):
     return [f"picture: {worst:.2f} % of page {page} looks different"] if worst > 0.2 else []
 
 
-def syntax(path, password=""):
+def unlocked(path, password=""):
     import pikepdf
-    with pikepdf.open(path, password=password) as pdf:
+    try:
+        return pikepdf.open(path, password=password or "")
+    except pikepdf.PasswordError:
+        # Before AES-256 passwords were not UTF-8.
+        return pikepdf.open(path, password=(password or "").encode("latin-1"))
+
+
+def syntax(path, password=""):
+    with unlocked(path, password) as pdf:
         return pdf.check_pdf_syntax() if hasattr(pdf, "check_pdf_syntax") else pdf.check()
 
 
-def judge(entry, wanted=None, spoil=None):
+def boxes(page):
+    return [n for n in page.obj.get("/Annots") or [] if n.get("/Subtype") == "/Widget"]
+
+
+def asks(target, first, given, password):
+    """Whether joining makes viewers draw again a form that did not ask for it, or leaves the other one without drawing."""
+    need = lambda pdf: bool((pdf.Root.get("/AcroForm") or {}).get("/NeedAppearances", False))  # noqa: E731
+    with unlocked(first, given) as a, unlocked(target, password) as b:
+        wrong = ["the first form is drawn again by whoever opens it"] if need(b) and not need(a) else []
+        return wrong + ([] if need(b) or all("/AP" in n for n in boxes(b.pages[-1])) else ["a field of the joined file has no drawing"])
+
+
+def repeated(target, password, broken, orphans):
+    """A page used twice: both have the same fields with the same values, each one its own, and look the same."""
+    from .facts import facts
+    said = [] if broken else [p for p in syntax(target, password) if not (orphans and "not reachable from /AcroForm" in str(p))]
+    wrong = [f"qpdf: {p}" for p in said[:1]]
+    with unlocked(target, password) as pdf:
+        one, two = (boxes(p) for p in pdf.pages)
+        if len(one) != len(two):
+            wrong.append(f"{len(one)} fields on the page and {len(two)} on its copy")
+        if {n.objgen for n in one} & {n.objgen for n in two}:
+            wrong.append("the page and its copy share a field")
+    got = facts(target, password)
+    # A box that the form of the file does not list is not a field for anybody.
+    names = [{k for k, on in got["seen_pages"].items() if p in on and k in got["fields"]} for p in (0, 1)]
+    if names[0] & names[1]:
+        wrong.append(f"what is written in {sorted(names[0] & names[1])[0]} goes to both")
+    if sorted(str(got["fields"][k]) for k in names[0]) != sorted(str(got["fields"][k]) for k in names[1]):
+        wrong.append("the fields of the copy are not the same")
+    if got["text"][0] != got["text"][1]:
+        wrong.append("the text of the copy is another")
+    return wrong + look_same(target, target, [(0, 1)], password, password)
+
+
+def rejected():
+    """What another engine says of a file it cannot open."""
+    from pikepdf import PasswordError, PdfError
+    return PasswordError, PdfError
+
+
+def judge(entry, wanted=None, spoil=None, tell=None):
     """Rows (file, operation, status, seconds, detail) for one file.
 
-    `spoil` breaks each result before it is checked, to prove that the judge sees it (selftest.py)."""
+    `spoil` breaks each result before it is checked, to prove that the judge sees it (selftest.py). `tell` gets each row as
+    soon as it is known, in case the rest never comes."""
     from .draw import draw
+    from . import facts as reading
     from .facts import drawn, facts, left_behind, opens_in_pypdf, pdftotext, plain, reference, signatures
+    class Rows(list):
+        def append(self, row):
+            super().append(row)
+            if tell:
+                tell(row)
+
     warnings.simplefilter("ignore")
     _drawn.clear()
+    reading.silent.clear()
     path, name, stem = entry["path"], entry["name"], entry["name"][:-4]
     given = entry.get("password")
     folder = OUT / "judge" / stem
@@ -224,19 +308,35 @@ def judge(entry, wanted=None, spoil=None):
     gc.collect()  # closes what an earlier check left open
     for old in folder.rglob("*.pdf"):  # a result of another day must not pass for one of today
         old.unlink()
-    rows, data = [], path.read_bytes()
+    rows, data = Rows(), path.read_bytes()
     try:
         before = facts(path, given)
     except (TypeError, KeyError, AttributeError, IndexError, NameError) as error:
         # A fault of the judge must not pass for one of the file: it would stop looking at it and say nothing.
-        return [(name, "open", "WRONG", 0, f"the judge itself fails: {type(error).__name__} {error}, {traceback.extract_tb(error.__traceback__)[-1]}"[:300])]
+        rows.append((name, "open", "WRONG", 0, f"the judge itself fails: {type(error).__name__} {error}, {traceback.extract_tb(error.__traceback__)[-1]}"[:300]))
+        return rows
     except Exception as error:  # noqa: BLE001 damaged on purpose
         code, _, why, _ = spike("delete", path, folder / "x.pdf", "1", password=given)
-        return [(name, "open", "both refuse" if code in (1, 3, 4) else "no judge opens it", 0, f"{type(error).__name__}; spike: {why}"[:160])]
+        rows.append((name, "open", "both refuse" if code in (1, 3, 4) else "no judge opens it", 0, f"{type(error).__name__}; spike: {why}"[:160]))
+        return rows
+    if reading.silent:
+        rows.append((name, "text", "not compared", 0, "pdftotext does not end"))
     n = before["pages"]
     sound, bare = reference(path, folder / "sound.pdf", given), reference(path, folder / "bare.pdf", given, bare=True)
-    bare_text, sound_text = (t + [""] * (n - len(t)) for t in (pdftotext(bare, count=n), pdftotext(sound, count=n)))
-    with_xfa = pdftotext(reference(path, folder / "unsigned.pdf", given, bare=True, xfa=True), count=n)
+    every = list(range(n))
+    middle = every if n <= FEW else sorted({0, n // 4, n // 2, n * 3 // 4, n - 1})
+    read = lambda file: (t := pdftotext(file, count=n, apart=before["shared"])) + [""] * (n - len(t))  # noqa: E731
+    copied = read(sound)
+    if not given and (copied != before["text"] or look_same(sound, path, [(p, p) for p in middle])):
+        # The copy of qpdf does not look like the original, which is then the one to compare with.
+        if draw(path, [0])[0] is not None:
+            sound = path
+            if "/XFA" not in before["form"] and not any(v[0] == "/Sig" and v[1] for v in before["fields"].values()):
+                bare = path
+        elif (mended := with_trailer(path, folder / "mended.pdf")) and draw(mended, [0])[0] is not None:
+            sound = bare = mended
+    bare_text, sound_text = read(bare), read(sound)
+    with_xfa = read(reference(path, folder / "unsigned.pdf", given, bare=True, xfa=True))
     try:
         broken = len(syntax(path, given or ""))
     except Exception:  # noqa: BLE001
@@ -245,12 +345,11 @@ def judge(entry, wanted=None, spoil=None):
         second_reader = opens_in_pypdf(path, given) == n
     except Exception:  # noqa: BLE001 pypdf cannot read the original either
         second_reader = False
+    before["damaged"] = broken > 0
     # PDFium does not open what encrypts its content and not its strings, not even the original.
     closed = bool(given) and draw(path, [0], given)[0] is None
     seen = lambda target, password: (plain(target, password), "") if closed and password == given else (target, password)  # noqa: E731
     beta = next(e for e in corpus() if e["name"] == "made-beta.pdf")["path"]
-    every = list(range(n))
-    middle = every if n <= FEW else sorted({0, n // 4, n // 2, n * 3 // 4, n - 1})
 
     def run(op, args, check, out=None, password=given):
         if wanted and op not in wanted:
@@ -269,6 +368,8 @@ def judge(entry, wanted=None, spoil=None):
                 detail = "; ".join(wrong) if wrong else ("said: " + " | ".join(lost) if lost else "")
             else:
                 status, detail = "refused" if code in (3, 4, 5) or error.startswith("ERROR damaged") else "FELL", error
+        except rejected() as error:
+            status, detail = "WRONG", f"another engine does not open it: {type(error).__name__} {error}".replace(str(folder), "")
         except Exception:  # noqa: BLE001 a judge that falls is a result too
             status, detail = "JUDGE FELL", traceback.format_exc(limit=-2).replace("\n", " ")
         rows.append((name, op, status, round(time.time() - start, 1), detail[:400]))
@@ -315,10 +416,17 @@ def judge(entry, wanted=None, spoil=None):
         turned, away = pick(before, every[::-1])
         run("order", ("order", path, out("order"), ",".join(str(p + 1) for p in every[::-1])),
             lambda t, lost: whole(t, turned, away, lost, pairs=[(p, n - 1 - p) for p in middle])) if n < 60 else None
+        # One page of a big file, which has to stand without the rest.
+        last, others = pick(before, every[-1:])
+        run("single", ("split", path, folder / "single", str(n)), lambda t, lost: whole(t, last, others, lost, pairs=[(n - 1, 0)]), folder / "single" / "1.pdf")
+    run("repeat", ("order", path, out("repeat"), "1,1"), lambda t, lost: repeated(t, (given or "") if before["encrypted"] else "", broken, before["orphans"]))
     other = facts(beta)
     alone, a1 = pick(before, every)
     both, a2 = join(alone, other)
     run("join", ("join", out("join"), path, beta), lambda t, lost: whole(t, both, a1 | a2, lost, pairs=[(p, p) for p in middle]))
+    # The first file has to look as it did, also for who draws again what a form asks for.
+    if (MADE / "made-asks.pdf").exists():
+        run("join-asks", ("join", out("join-asks"), path, MADE / "made-asks.pdf"), lambda t, lost: asks(t, path, given or "", (given or "") if before["encrypted"] else ""))
     after, a3 = join(other, alone)
     run("join-after", ("join", out("join-after"), beta, path), lambda t, lost: whole(t, after, a1 | a3, lost, pairs=[(p, p + other["pages"]) for p in middle]))
 
@@ -331,9 +439,11 @@ def judge(entry, wanted=None, spoil=None):
         def marked(target, lost):
             got = facts(target, given)
             added = sum(len(p) for p in got["notes"]) - sum(len(p) for p in before["notes"])
-            wrong = [] if added > 0 or target.read_bytes() == data else ["nothing was marked"]
+            nowhere = lambda: not spike("find", path, words, password=given)[3].strip()  # noqa: E731 PDFium reads other letters
+            wrong = [] if added > 0 or target.read_bytes() == data or nowhere() else ["nothing was marked"]
             clean = dict(got, notes=[sorted([x for x in p if not (x[0] == "/Highlight" and x[2] == "judge")], key=repr) for p in got["notes"]])
-            wrong += compare(before, clean, set(), lost)
+            mended = any(l.startswith("the damaged file") for l in lost)
+            wrong += compare(dict(before, text=sound_text) if mended else before, clean, set(), lost)
             return wrong + intact(target, lost)
         run("highlight", ("highlight", path, out("highlight"), words, "judge"), marked)
     run("sign", ("sign", path, out("sign"), "1", "200", "200"), lambda t, lost: appended(
@@ -353,7 +463,8 @@ def judge(entry, wanted=None, spoil=None):
         scripted = [f[0] for f in texts + lists if set(before["fields"].get(f[0], [()])[-1]) & {"/F", "/K", "/V"}]
 
         def filled(target, lost):
-            fields = {k: (v[0], ("/" + values[k] if v[0] == "/Btn" else values[k]) if k in values else v[1], *v[2:]) for k, v in before["fields"].items()}
+            asked = lambda name: values.get(name.replace(AGAIN, ""))  # noqa: E731 all that have the name take it
+            fields = {k: (v[0], v[1] if asked(k) is None else "/" + asked(k) if v[0] == "/Btn" else asked(k), *v[2:]) for k, v in before["fields"].items()}
             got = facts(target, given)
             wrong = compare(dict(before, fields=fields, text=got["text"]), got, set(), lost)
             if scripted and "scripts that give form" not in " ".join(lost):
@@ -378,7 +489,9 @@ def judge(entry, wanted=None, spoil=None):
     before = dict(before, text=sound_text)
     for level in ("light", "medium", "strong"):
         def reduced(target, lost):
-            if target.stat().st_size > len(data):
+            # What PDFium mended may be somewhat larger: the damaged file did not have all it needed.
+            mended = sound.stat().st_size + 1024 if any(l.startswith("the damaged file") for l in lost) else 0
+            if target.stat().st_size > max(len(data), mended):
                 return ["larger than the original"]
             if target.read_bytes() == data:
                 return []
@@ -392,7 +505,10 @@ def judge(entry, wanted=None, spoil=None):
             pikepdf.open(target)
             return ["opens without the password"]
         except pikepdf.PasswordError:
-            return compare(dict(before, encrypted=True), facts(target, "páss word"), set(), lost) + look_same(sound, target, [(0, 0)], "", "páss word")
+            got = facts(target, "páss word")
+            # Of a damaged file pdftotext can read less in the original than in the copy of qpdf, which says what there was.
+            text = copied if got["text"] == copied else sound_text
+            return compare(dict(before, encrypted=True, text=text), got, set(), lost) + look_same(sound, target, [(0, 0)], "", "páss word")
     run("protect", ("protect", path, out("protect"), "páss word"), locked)
     if out("protect").exists() and (not wanted or "unprotect" in wanted):
         run("unprotect", ("unprotect", out("protect"), out("unprotect")), lambda t, lost: whole(
@@ -409,12 +525,43 @@ def judge(entry, wanted=None, spoil=None):
     return rows
 
 
+# What one file may take of the PC. The whole of it ends when it goes over, with everything it started.
+MEGABYTES, SECONDS = 3000, 900
+
+
+def apart(entry, wanted, megabytes, seconds):
+    """The judge in a process of its own. A file that goes over the limits says so, and the others go on."""
+    rows, why = alone(judge, (entry, wanted), megabytes, seconds)
+    return rows + ([(entry["name"], "limits", "not finished", seconds, f"{len(rows)} checks done; {why}")] if why else [])
+
+
+def written_oddly(files, folder):
+    """Each file in the seven ways of odd.py, which all say the same. Those that pikepdf cannot read are left out."""
+    import shutil
+
+    from .odd import make
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    out = []
+    for entry in files:
+        try:
+            made = make(entry["path"], folder, password=entry.get("password") or "")
+        except Exception as error:  # noqa: BLE001 the file is damaged, or what odd.py cannot write
+            print(f"{entry['name']}: not written in other ways, {type(error).__name__} {str(error)[:80]}")
+            continue
+        out += [dict(name=p.name, path=p, category="odd") for p in made]
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("names", nargs="*", help="beginnings of file names; all without them")
     parser.add_argument("--ops", help="only these operations, with commas")
     parser.add_argument("--folder", type=Path, help="every PDF of another folder, instead of the usual files")
     parser.add_argument("--big", action="store_true", help="also the files over 20 MB")
+    parser.add_argument("--odd", action="store_true", help="those files written in seven other ways that say the same (odd.py), instead of the files")
+    parser.add_argument("--seconds", type=int, default=SECONDS, help="time for each file")
+    parser.add_argument("--megabytes", type=int, default=MEGABYTES, help="memory for each process")
     parser.add_argument("--jobs", type=int, default=5)
     args = parser.parse_args()
     known = corpus()
@@ -422,11 +569,13 @@ def main():
         known = [dict(name=p.name, path=p.resolve(), category="other") for p in sorted(args.folder.glob("*.pdf"))]
     files = [e for e in known if e["category"] != "bomb" and (not args.names or e["name"].startswith(tuple(args.names)))]
     files = [e for e in files if args.big or args.names or e["path"].stat().st_size < BIG]
+    if args.odd:
+        files = written_oddly([e for e in files if e["category"] not in ("hostile", "damaged") and not e.get("limited")], WORK / "odd" / (args.names[0] if args.names else "all"))
     files.sort(key=lambda e: -e["path"].stat().st_size)
     ops = set(args.ops.split(",")) if args.ops else None
     rows = []
-    with ProcessPoolExecutor(args.jobs) as pool:
-        for result in pool.map(judge, files, [ops] * len(files)):
+    with ThreadPoolExecutor(args.jobs) as pool:  # each one waits for a process
+        for result in pool.map(lambda e: apart(e, ops, args.megabytes, args.seconds), files):
             rows += result
     rows.sort()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -445,6 +594,9 @@ def main():
         print(f"| {op:16} | {len(fine)} | {len(said)} | {len(by.get('refused', [])) + len(by.get('both refuse', []))} | {wrong} |")
     if blind := [r[0] for r in rows if r[2] == "no judge opens it"]:
         print(f"\nNothing is known of {', '.join(blind)}: no judge opens it.")
+    for r in rows:
+        if r[2] in ("not compared", "not finished"):
+            print(f"\n{r[2]}: {r[0]}, {r[4]}")
     print(f"\n{len(files)} files, {sum(r[2] != 'info' for r in rows)} checks, {len(bad)} wrong. Detail in judge.json")
     return bool(bad)
 

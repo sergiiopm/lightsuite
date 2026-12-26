@@ -33,7 +33,7 @@ class Raw:
             data, extra = zlib.compress(data, 9), extra + " /Filter /FlateDecode"
         return self.add(f"<< {extra} /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream")
 
-    def save(self, root, extra=""):
+    def save(self, root, extra="", ident=None):
         out, offsets = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"), []
         for i, body in enumerate(self.objects, 1):
             offsets.append(len(out))
@@ -41,8 +41,8 @@ class Raw:
         start = len(out)
         out += f"xref\n0 {len(offsets) + 1}\n0000000000 65535 f \n".encode()
         out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
-        ident = hashlib.md5(bytes(out)).hexdigest()
-        out += (f"trailer\n<< /Size {len(offsets) + 1} /Root {root} 0 R /ID [<{ident}> <{ident}>] {extra} >>\n"
+        ident = ident or "[<{0}> <{0}>]".format(hashlib.md5(bytes(out)).hexdigest())
+        out += (f"trailer\n<< /Size {len(offsets) + 1} /Root {root} 0 R /ID {ident} {extra} >>\n"
                 f"startxref\n{start}\n%%EOF\n").encode()
         return bytes(out)
 
@@ -163,6 +163,85 @@ def odd():
     r.set(tree, f"<< /Type /Pages /Count 1 /Kids [{leaf} 0 R] >>")
     tags = r.add("<< /Type /StructTreeRoot >>")
     r.set(root, f"<< /Type /Catalog /Pages {tree} 0 R /StructTreeRoot {tags} 0 R /AcroForm << /Fields [{long} 0 R {yes} 0 R] /DA (/Helv 12 Tf 0 g) >> >>")
+    return r.save(root)
+
+
+def inside():
+    """Links written inside their page and tags inside the catalog, without a number of their own. Joining it with another
+    file once made its links lead to those of the other one, without a word."""
+    r = Raw()
+    root, tree, font = r.add(), r.add(), r.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    kids, tags = [r.add() for _ in range(5)], [r.add() for _ in range(5)]
+    for i, kid in enumerate(kids):
+        body = r.stream(f"/P << /MCID 0 >> BDC BT /F1 18 Tf 72 700 Td (Inside page {i + 1}) Tj ET EMC".encode())
+        links = "".join(f"<< /Type /Annot /Subtype /Link /Rect [72 {500 - 20 * n} 200 {515 - 20 * n}] /Border [0 0 0] "
+                        f"/Dest [{kids[(i + n + 1) % 5]} 0 R /XYZ 0 {700 - n} 0] >> " for n in range(i + 1))
+        web = f"<< /Type /Annot /Subtype /Link /Rect [72 300 200 315] /Border [0 0 0] /A << /S /URI /URI (https://example.com/inside/{i}) >> >>"
+        r.set(kid, f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 595 842] /Contents {body} 0 R /StructParents {i} "
+                   f"/Resources << /Font << /F1 {font} 0 R >> >> /Annots [{links}{web}] >>")
+        r.set(tags[i], f"<< /S /P /Pg {kid} 0 R /K 0 >>")
+    r.set(tree, f"<< /Type /Pages /Count 5 /Kids [{' '.join(f'{k} 0 R' for k in kids)}] >>")
+    owners = " ".join(f"{i} [{t} 0 R]" for i, t in enumerate(tags))
+    r.set(root, f"<< /Type /Catalog /Pages {tree} 0 R /Lang (en) /MarkInfo << /Marked true >> /StructTreeRoot << /Type /StructTreeRoot "
+                f"/K [{' '.join(f'{t} 0 R' for t in tags)}] /ParentTree << /Nums [{owners}] >> /ParentTreeNextKey 5 >> >>")
+    return r.save(root)
+
+
+def twice():
+    """The same thing two times: a page, the name of a field, a note on two pages. Besides, its identity kept apart, a link
+    to a page that does not exist, no pages in the list of labels and a title that is nothing."""
+    r = Raw()
+    root, tree, font = r.add(), r.add(), r.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    one, two, three = r.add(), r.add(), r.add()
+    look = r.stream(b"/Tx BMC BT /Helv 12 Tf 2 5 Td (old) Tj ET EMC", f"/Type /XObject /Subtype /Form /BBox [0 0 200 20] /Resources << /Font << /Helv {font} 0 R >> >>")
+    fields = [r.add(f"<< /Type /Annot /Subtype /Widget /FT /Tx /T (twin) /V (old) /Rect [72 {600 - 40 * i} 272 {620 - 40 * i}] /F 4 "
+                    f"/DA (/Helv 12 Tf 0 g) /AP << /N {look} 0 R >> >>") for i in range(2)]
+    stamp = r.stream(b"BT /Helv 12 Tf 2 5 Td (shared) Tj ET", f"/Type /XObject /Subtype /Form /BBox [0 0 200 20] /Resources << /Font << /Helv {font} 0 R >> >>")
+    shared = r.add(f"<< /Type /Annot /Subtype /Stamp /Rect [72 400 272 420] /F 4 /AP << /N {stamp} 0 R >> >>")
+    far = r.add("<< /Type /Annot /Subtype /Link /Rect [72 300 200 315] /Border [0 0 0] /Dest [7 /XYZ 0 0 0] >>")
+    for i, (kid, notes) in enumerate([(one, [far]), (two, [fields[0], shared]), (three, [fields[1], shared])]):
+        body = r.stream(f"BT /F1 18 Tf 72 700 Td (Twice page {i + 1}) Tj ET".encode())
+        r.set(kid, f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 595 842] /Contents {body} 0 R /Resources << /Font << /F1 {font} 0 R >> >> "
+                   f"/Annots [{' '.join(f'{a} 0 R' for a in notes)}] >>")
+    r.set(tree, f"<< /Type /Pages /Count 4 /Kids [{one} 0 R {two} 0 R {one} 0 R {three} 0 R] >>")
+    r.set(root, f"<< /Type /Catalog /Pages {tree} 0 R /PageLabels << /Nums [] >> /AcroForm << /Fields [{fields[0]} 0 R {fields[1]} 0 R] "
+                f"/DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv {font} 0 R >> >> >> >>")
+    string, info = r.add("<00112233445566778899AABBCCDDEEFF>"), r.add("<< /Title null /Author (Nobody) >>")
+    ident = r.add(f"[{string} 0 R {string} 0 R]")
+    return r.save(root, f"/Info {info} 0 R", f"{ident} 0 R")
+
+
+def asks():
+    """A form that leaves its drawing to each viewer, with a value without one, a list and a box."""
+    r = Raw()
+    root, tree, page, font = r.add(), r.add(), r.add(), r.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    box = lambda i, more: r.add(f"<< /Type /Annot /Subtype /Widget /F 4 /P {page} 0 R /Rect [72 {600 - 40 * i} 272 {620 - 40 * i}] {more} >>")  # noqa: E731
+    fields = [box(0, "/FT /Tx /T (asks.word) /V (written)"), box(1, "/FT /Ch /Ff 131072 /T (asks.list) /Opt [[(1) (One)] [(2) (Two)]] /V (2)")]
+    r.set(page, f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 595 842] /Resources << >> /Annots [{' '.join(f'{f} 0 R' for f in fields)}] >>")
+    r.set(tree, f"<< /Type /Pages /Count 1 /Kids [{page} 0 R] >>")
+    r.set(root, f"<< /Type /Catalog /Pages {tree} 0 R /AcroForm << /NeedAppearances true /Fields [{' '.join(f'{f} 0 R' for f in fields)}] "
+                f"/DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv {font} 0 R >> >> >> >>")
+    return r.save(root)
+
+
+def checksums():
+    """Every stream ends with a wrong checksum, as some printers write them, and each page has more than 32 KB of content.
+    A library that gives up at the checksum gives what it had until then, and half of each page was lost with it."""
+    r = Raw()
+
+    def wrong(data, extra=""):
+        packed = bytearray(zlib.compress(data, 9))
+        packed[-1] ^= 0x55
+        return r.stream(bytes(packed), extra + " /Filter /FlateDecode", compress=False)
+
+    root, tree, font = r.add(), r.add(), r.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    kids = [r.add() for _ in range(3)]
+    for i, kid in enumerate(kids):
+        lines = "".join(f"1 0 0 1 {30 + 180 * (n % 3)} {820 - 4 * (n // 3)} Tm ({hashlib.md5(f'{i} {n}'.encode()).hexdigest()}) Tj\n" for n in range(600))
+        body = wrong(f"BT /F1 4 Tf\n{lines}ET".encode())
+        r.set(kid, f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 595 842] /Contents {body} 0 R /Resources << /Font << /F1 {font} 0 R >> >> >>")
+    r.set(tree, f"<< /Type /Pages /Count 3 /Kids [{' '.join(f'{k} 0 R' for k in kids)}] >>")
+    r.set(root, f"<< /Type /Catalog /Pages {tree} 0 R >>")
     return r.save(root)
 
 
@@ -328,6 +407,11 @@ def main():
     put("made-beta.pdf", two, "rich")
     put("made-wide.pdf", wide(), "rich")
     put("made-odd.pdf", odd(), "rich")
+    put("made-inside.pdf", inside(), "rich")
+    put("made-twice.pdf", twice(), "rich")
+    # Not one of the files that are judged: it is joined to all of them.
+    (MADE / "made-asks.pdf").write_bytes(asks())
+    put("made-checksums.pdf", checksums(), "rich")
     put("made-deep-fields.pdf", deep_fields(), "hostile")
     for name, data in signed(one).items():
         put(name, data, "signed-ours")
