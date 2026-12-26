@@ -565,6 +565,11 @@ fn text_of_a_shape() {
     assert_eq!((color, place), (None, some("bottom")));
     let (_, color, place) = read("", " anchor=\"t\"");
     assert_eq!((color, place), (None, None));
+    // One as tall as its text says it with the room around it. It is only read too.
+    let fit = |body: &str| read("", body).0 .1.body.content[0].content[0].attr("fit").cloned();
+    assert_eq!(fit("><a:spAutoFit/></wps:bodyPr><wps:none"), Some(json!({"t": 45720, "r": 91440, "b": 45720, "l": 91440})));
+    assert_eq!(fit(" vert=\"horz\" tIns=\"0\" rIns=\"5\"><a:spAutoFit/></wps:bodyPr><wps:none"), Some(json!({"t": 0, "r": 5, "b": 45720, "l": 91440})));
+    assert_eq!((fit(" vert=\"vert270\"><a:spAutoFit/></wps:bodyPr><wps:none"), fit("><a:noAutofit/></wps:bodyPr><wps:none")), (None, None));
     let mut body = o.1.body.clone();
     body.content[0].content[0].set("width", 1828800);
     let saved = docx::open(save(&o, body, o.1.parts.clone())).unwrap();

@@ -29,6 +29,7 @@ import { ImageView, type MediaResolver } from "./views/image";
 import { RawView, type DrawingResolver } from "./views/drawing";
 import { MathView } from "./views/math";
 import { ShapeView } from "./views/shape";
+import { shapeFitPlugin } from "./plugins/shape-fit";
 import { TableNodeView } from "./views/table";
 
 export interface DoclightOptions extends ClipboardOptions {
@@ -82,11 +83,14 @@ const equationShortcut = (options: DoclightOptions): Command => (state, _dispatc
 
 const authorOf = (options: DoclightOptions) => () => options.author?.() || "Doclight";
 
+/** Pictures and drawings, in the text and inside shapes. */
+const objectViews = (options: DoclightOptions): Record<string, NodeViewConstructor> => ({
+  image: (node, view, getPos) => new ImageView(node, view, getPos, options.resolveMedia ?? (() => null)),
+  rawInline: (node) => new RawView(node, options),
+});
+
 function interactionPlugin(options: DoclightOptions): Plugin {
-  const objects: Record<string, NodeViewConstructor> = {
-    image: (node, view, getPos) => new ImageView(node, view, getPos, options.resolveMedia ?? (() => null)),
-    rawInline: (node) => new RawView(node, options),
-  };
+  const objects = objectViews(options);
   return new Plugin({
     props: {
       nodeViews: {
@@ -188,6 +192,7 @@ export function createDoclightExtensions(options: DoclightOptions) {
         dropCursor({ color: "var(--dl-accent,#2563eb)", width: 2 }),
         gapCursor(),
         interactionPlugin(options),
+        shapeFitPlugin(objectViews(options)),
         directTextPlugin(),
       ];
     },

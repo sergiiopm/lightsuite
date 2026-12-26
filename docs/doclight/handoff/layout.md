@@ -3,6 +3,17 @@
 State on 2026-12-25, seventh session. Owner paths: `apps/doclight/src/layout/**`, `apps/doclight/tests/layout/**`.
 How it works, API, figures and known gaps are in `apps/doclight/src/layout/README.md`.
 
+## Text boxes that grow with their text, 2026-12-26 at noon
+
+**Fault 1 of `REVIEW-BETA4.md` is fixed.** A shape with `a:spAutoFit` has `fit` in the model, and `plugins/shape-fit.ts` gives it the height of its text when its text or its width changes, in the same undo. Without an edit nothing is measured and nothing changes in the file.
+
+- Against Word, with the file saved by the app: 114.63 pt (Word 114.6) after six lines more, 20.63 (20.65) after deleting all but one, 154.92 (154.9) in `t2.docx`. The eight lines are in the PDF.
+- `drawings.mjs` checks it in the real app, and `tests/editor/browser/shape-fit.test.ts` the heights of Word one by one.
+- A box of a fixed size goes back to its first line when the cursor leaves it.
+- Do not grow: boxes with turned text, and old ones (they are not edited). A change of style, or in a box of a header that is not open, counts at the next edit of the box.
+- The fonts of the drawings are waited for before a PDF, and named when they are missing.
+- Seen: `Ctrl+End` in a box takes the cursor out, to the end of the document.
+
 ## Where the drawings are, 2026-12-26 in the morning
 
 **Nothing of this layer stops beta 4.** The PDF of 35-shapes-es, made ten times in a row, never crashed. The crash of the night came when the processes of the check were being ended, with the PC at 97 %, and no fault was found.
