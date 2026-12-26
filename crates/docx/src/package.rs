@@ -10,6 +10,7 @@ use crate::ns;
 use crate::xml::{escape_attr, Doc, Patch};
 
 pub const CONTENT_TYPES: &str = "[Content_Types].xml";
+const RELATIONSHIPS: &str = "application/vnd.openxmlformats-package.relationships+xml";
 pub const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const REL_BASE_STRICT: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships/";
 pub const EXTERNAL: &str = "external ";
@@ -128,9 +129,29 @@ impl Package {
         self.text(&rels_path(part)).ok().flatten().map(|x| parse_rels(&x)).unwrap_or_default()
     }
 
-    /// Rewrites the package. Untouched entries keep their compressed bytes.
+    /// The content types once every `.rels` that is written has one. Some files name each of theirs and give the
+    /// extension no type, and Word refuses a package with a part that has none.
+    fn types_for_rels(&self, changes: &Changes) -> Result<Option<Vec<u8>>> {
+        let mut written = changes.parts.iter().map(|(name, _)| name).filter(|name| name.to_ascii_lowercase().ends_with(".rels")).peekable();
+        if written.peek().is_none() {
+            return Ok(None);
+        }
+        let text = match changes.get(CONTENT_TYPES) {
+            Some(data) => Some(String::from_utf8_lossy(data).into_owned()),
+            None => self.text(CONTENT_TYPES)?,
+        };
+        let Some(mut types) = text.map(ContentTypes::parse).transpose()? else { return Ok(None) };
+        if written.all(|name| types.of(name).is_some()) {
+            return Ok(None);
+        }
+        types.add_default("rels", RELATIONSHIPS);
+        Ok(Some(types.write().into_bytes()))
+    }
+
+    /// Rewrites the package. Untouched entries keep their compressed bytes. All that is saved goes out through here.
     pub fn write(&self, changes: &Changes) -> Result<Vec<u8>> {
         let fail = |_| Error::Invalid("could not write the package".into());
+        let types = self.types_for_rels(changes)?;
         let size: usize = changes.parts.iter().map(|(_, d)| d.len() / 4).sum();
         let mut out = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(size + (1 << 20))));
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -143,7 +164,8 @@ impl Package {
             if changes.removed.iter().any(|r| r.eq_ignore_ascii_case(name)) {
                 continue;
             }
-            if let Some(data) = changes.get(name) {
+            let own_types = types.as_deref().filter(|_| name.eq_ignore_ascii_case(CONTENT_TYPES));
+            if let Some(data) = own_types.or_else(|| changes.get(name)) {
                 out.start_file(name.as_str(), options).map_err(fail)?;
                 out.write_all(data).map_err(|_| Error::Invalid("could not write the package".into()))?;
             } else {
@@ -468,12 +490,16 @@ impl ContentTypes {
         let ext = part.rsplit_once('.').map_or("", |(_, e)| e).to_ascii_lowercase();
         // Images share an extension default, as Word writes them.
         if content_type.starts_with("image/") && !self.defaults.iter().any(|(e, _)| *e == ext) {
-            self.added.push_str(&format!("<Default Extension=\"{}\" ContentType=\"{}\"/>", escape_attr(&ext), escape_attr(content_type)));
-            self.defaults.push((ext, content_type.to_string()));
+            self.add_default(&ext, content_type);
             return;
         }
         self.added.push_str(&format!("<Override PartName=\"/{}\" ContentType=\"{}\"/>", escape_attr(part), escape_attr(content_type)));
         self.overrides.push((part.to_ascii_lowercase(), content_type.to_string()));
+    }
+
+    fn add_default(&mut self, extension: &str, content_type: &str) {
+        self.added.push_str(&format!("<Default Extension=\"{}\" ContentType=\"{}\"/>", escape_attr(extension), escape_attr(content_type)));
+        self.defaults.push((extension.to_string(), content_type.to_string()));
     }
 
     pub fn changed(&self) -> bool {
