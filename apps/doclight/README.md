@@ -35,9 +35,19 @@ A Word file is saved by changing only the parts you edited. What Doclight does n
 - Charts, SmartArt, groups of shapes, WordArt, old text boxes and previews of embedded files are drawn, but cannot be edited. They stay in the Word file.
 - Some of them look simpler than in Word, for example without the 3D effect or the trendline of a chart. Doclight says so before printing or exporting.
 - A table with text around it goes on its own line.
+- A picture that is flipped in Word, or has other colors, blur, glow, reflection or perspective, is drawn without that, and nothing says so before a PDF.
+- The letters of a dark shape stay black when their color is automatic. Word makes them white.
+- Shapes sized as a part of the page keep the size that was last saved.
+- Old shapes that overlap can be in another order, and some lose the grey of their sides.
+- In a pie chart, two labels can be one over the other.
+- A text box with its text turned, or an old one, does not grow with its text.
+- A file without a paper size opens in Letter.
+- In a narrow window with many tabs, the open one can be out of sight. It is in the list of tabs.
+- After inserting a text box, click inside it to write.
+- On dark paper, some drawings have a white ground.
 - A PDF has its pictures at 200 pixels per inch, as those that Word makes. "Export to PDF with the original images", in the palette, keeps them whole.
 - Saving as `.md` or `.txt` leaves out the formatting those files cannot hold.
-- Fonts that Office downloads for itself, such as Aptos, are used only if Office has them on that PC. Without a font, the closest one is used, and pages can break elsewhere. When that happens in a Word file, a notice names the font.
+- Fonts that Office downloads for itself, such as Aptos, are used only if Office has them on that PC. Without a font, the closest one is used, and pages can break elsewhere. When that happens in a Word file, also in a drawing, a notice names the font.
 - Spelling uses the languages that Windows has installed.
 
 ## Shortcuts

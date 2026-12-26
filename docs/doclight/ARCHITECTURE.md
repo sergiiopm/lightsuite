@@ -55,7 +55,7 @@ means inherited. Names and units match `ParagraphProps` / `RunProps`.
   1/1000 %, `rotation`, `anchor` (null when inline; else `{wrap, hRel, hOffset,
   hAlign, vRel, vOffset, vAlign, behind, dist}`), `raw`, `links`
 - `shape` (atom): `geometry`, `width`, `height`, `fill`, `stroke`, `anchor`,
-  `textDoc` (doc JSON or null), `textColor` and `textAnchor` (`middle`, `bottom` or null; read
+  `textDoc` (doc JSON or null), `textColor`, `fit` (the room around the text of a shape that Word makes as tall as its text, or null) and `textAnchor` (`middle`, `bottom` or null; read
   from the file for the text without a color of its own, never written), `raw`, `links`
 - `math` (atom): `omml`, `display`
 - `field`: `inline*`. attrs: `instr`, `kind` (page, numPages, toc, ref, date,

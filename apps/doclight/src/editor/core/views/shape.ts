@@ -9,7 +9,7 @@ import { PartStep, getParts, replaceParts } from "../parts";
 import type { ShapeAttrs } from "../schema/shapes";
 import { inkCss, paperCss } from "../styles/colors";
 import { shouldTrack, trackTransaction } from "../track/rewrite";
-import { EMU_PER_PT, EMU_PER_PX } from "../units";
+import { EMU_PER_PT, EMU_PER_PX, emuCss } from "../units";
 import { paintShape, whenDrawn, type Drawing, type DrawingResolver, type DrawingSource } from "./drawing";
 import { ResizeHandles, placeObject } from "./object";
 
@@ -53,6 +53,18 @@ export interface NestedEditorOptions {
   resolveDrawing?: DrawingResolver;
 }
 
+/** What is in a text box, without an editor. */
+export function textBoxContent(json: NodeJson, view: EditorView, objects: NestedEditorOptions["objects"]): DocumentFragment | HTMLElement {
+  const { schema } = view.state;
+  const base = DOMSerializer.fromSchema(schema);
+  const nodes = { ...base.nodes };
+  for (const [name, make] of Object.entries(objects)) {
+    nodes[name] = (node) => make(node, view, () => undefined, [], DecorationSet.empty).dom as HTMLElement;
+  }
+  return new DOMSerializer(nodes, base.marks).serializeFragment(schema.nodeFromJSON(json).content);
+}
+export const paddingOf = ({ fit }: Pick<ShapeAttrs, "fit">): string => (fit ? [fit.t, fit.r, fit.b, fit.l].map(emuCss).join(" ") : "");
+
 export class ShapeView implements NodeView {
   readonly dom: HTMLElement;
   private readonly drawing: HTMLElement;
@@ -94,6 +106,7 @@ export class ShapeView implements NodeView {
       this.text = this.dom.appendChild(this.dom.ownerDocument.createElement("div"));
       this.text.className = "dl-textbox";
     }
+    this.text.style.padding = paddingOf(this.node.attrs as ShapeAttrs);
     this.text.style.color = textColor ? inkCss(textColor, "") : "";
     const turn = textTurn(raw);
     this.text.style.transform = turn ? `rotate(${turn}deg)` : "";
@@ -150,13 +163,7 @@ export class ShapeView implements NodeView {
   }
 
   private renderStatic(json: NodeJson) {
-    const { schema } = this.node.type;
-    const base = DOMSerializer.fromSchema(schema);
-    const nodes = { ...base.nodes };
-    for (const [name, view] of Object.entries(this.options.objects)) {
-      nodes[name] = (node) => view(node, this.view, () => undefined, [], DecorationSet.empty).dom as HTMLElement;
-    }
-    this.text!.replaceChildren(new DOMSerializer(nodes, base.marks).serializeFragment(this.parse(json).content));
+    this.text!.replaceChildren(textBoxContent(json, this.view, this.options.objects));
   }
 
   /** A real editor is only created for the shape being edited. */
@@ -234,6 +241,8 @@ export class ShapeView implements NodeView {
     if (this.inner) this.dom.draggable = true;
     this.inner?.destroy();
     this.inner = null;
+    // What does not fit was in sight while it was written.
+    if (this.text) this.text.scrollTop = 0;
   }
 
   update(node: PmNode) {
