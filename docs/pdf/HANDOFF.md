@@ -20,7 +20,8 @@ Branch `feat/pdf-discovery`, from local `main` at cccfe11. Nothing is pushed or 
 - **Beta 2 was reviewed** too, with three faults of forms, fixed in **beta 3**. A copy of a page has its own number (`Sheet::copy`), and what is written in its form is kept by it. `Order::run` turns the copies into pages
   of the file with `compose` before writing in any of them, and `apart` has their values. On joining, every form that asks to be drawn is drawn by `edit::draw_all`, the first one too, and `NeedAppearances` only stays if a box
   could not be drawn with all its letters, which is said. `edit::letters` says which letters a font has.
-- **Left:** that the reviewer checks those three on beta 3.
+- **Beta 3 was reviewed** with those three closed and two faults more, fixed in **beta 4**. The letters of a font are read from its `/Differences` by `letters` in `edit.rs`, because `lopdf` drops all of them for one name that it does not know. The copy of a page is saved also without the first one.
+- **Left:** that the reviewer checks those two on beta 4.
 
 ### Build and test
 
