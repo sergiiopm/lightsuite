@@ -63,3 +63,35 @@ With that value pointing to another program, that program is run with `/S`. The 
 ## Not looked at
 
 Screen reader, a network drive that is off, two users of Windows at once, restarting Windows in the middle of an installation, the wizard of the installer of the launcher, updating the launcher over itself, and changing the scale of Windows for real (150 % was drawn by the page).
+
+# Beta 2
+
+26 December 2026, built from `434b3e2`. Installer `8ae81c0f…c63cb`, exe `36126371…6617`; the sums match. Only the five faults, the focus and what is next to them were looked at.
+
+**Verdict: faults 1, 3, 4 and 5 and the focus are fixed. Fault 2 is half fixed:** nothing changes hands any more, but Windows still asks which program to use for some types.
+
+| Fault | Now |
+|---|---|
+| 1. False update | Fixed. With the exe held (2 of 2) and with the app opened at 0 ms from outside (2 of 2) it says "no ha terminado", shows beta.4 and offers "Actualizar" again. Pressed once the exe was free, it updates (2 of 2). |
+| 2. Types of file | **Half fixed**, see below. |
+| 3. "Abrir" and then "Actualizar" | Fixed. With 0, 60, 200 and 500 ms (VM, 2 of 2 each) the app stays open, is not updated, and the window says that it is open. The same on the PC with 0 to 300 ms. |
+| 4. Ended in the middle | Fixed (PC, 2 of 2). It waits for the installer that is running, and only one ran. |
+| 5. `UninstallString` | Fixed (PC, 2 of 2). The other program is not run, the app is uninstalled with its own, and the line goes on. Without `uninstall.exe` it offers "Instalar", which repairs it. |
+| Focus after "Actualizar" | Fixed. It stays in the row. |
+
+## What is left of fault 2
+
+With the normal Doclight and Sheetlight, the new betas and no program chosen by hand (VM, three runs):
+
+- `.docx` opens the normal Doclight, as before.
+- `.md`, `.xlsx` and `.csv` do not open at once. Windows asks "Seleccione una aplicación", with the normal app marked as the default one and the beta as "Nueva". Seen with a double click in Explorer (`.md` twice, `.xlsx` once) and by opening them from a script.
+- `AssocQueryString` says the normal app all the time, so a test that only asks that function does not see it. Files have to be opened.
+- The cause is the value of the beta in `RegisteredApplications`. Taking it out of the registry, the four types open the normal app at once; putting it back, Windows asks again. Taking out `Applications\doclight-beta.exe` changes nothing.
+- In two other runs from a script, with the launcher open, nothing appeared at all in 12 s for these types. It did not happen in Explorer, and why it did in the script is not known.
+- Not tried: whether "Siempre" ends the question, and whether the betas stay in "Open with" without that value.
+
+It loses nothing and the right app is already marked, so it can be delivered with a line in the LEEME. Taking the value out of the installers of the betas is the complete fix.
+
+## Around the changes, without faults
+
+A full disk while updating and installing (says that it did not finish, and installs once there is space), an app opened while it waited in line, two copies at once, a folder deleted by hand, damaged `apps.json`, odd paths, and the normal apps open all the time with unsaved text: never closed, their files and data identical.
