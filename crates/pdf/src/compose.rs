@@ -957,7 +957,8 @@ fn merge_form(doc: &mut Document, ours: &mut Dictionary, theirs: &Dictionary, in
     };
     let mut fields = array(doc, &form, b"Fields").to_vec();
     let default = other.get(b"DA").ok().cloned();
-    if let (None, Some(own)) = (&default, form.remove(b"DA")) {
+    if let (None, Some(own)) = (&default, form.get(b"DA").ok().cloned()) {
+        form.remove(b"DA");
         // How the fields of the first file are written says nothing of those of a file that is silent about it.
         for field in &fields {
             if let Some(d) = field.as_reference().ok().and_then(|id| dict_mut(doc, id)) {

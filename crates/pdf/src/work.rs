@@ -64,8 +64,10 @@ pub fn load(bytes: Vec<u8>, tries: &[Option<&str>], pdfium: &Path, notes: &mut V
                 let rescued = Engine::load(pdfium)?.open(bytes.clone(), password)?.rescue()?;
                 let file = object::open(&rescued, password)?;
                 notes.push(format!("the damaged file as it was: PDFium repaired it first ({why})"));
-                // PDFium follows the last index only, and what an older one said of the file does not come.
-                if !file.trailer.has(b"Info") && bytes.windows(6).any(|w| w == b"/Info ") {
+                // PDFium follows the last index only, and what an older one said of the file does not come. The place where it
+                // was may still be named, with nothing there.
+                let says = file.trailer.get(b"Info").ok().and_then(|info| object::dict(&file, info)).is_some_and(|info| !info.is_empty());
+                if !says && bytes.windows(6).any(|w| w == b"/Info ") {
                     notes.push("the title, the author and what else the damaged file said of itself".into());
                 }
                 return Ok((rescued, file));

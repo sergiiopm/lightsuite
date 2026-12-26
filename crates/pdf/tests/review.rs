@@ -916,6 +916,16 @@ fn how_a_form_is_written_does_not_reach_another_one() {
         let has: Vec<bool> = array(&doc, &form, b"Fields").iter().map(|f| doc.get_dictionary(f.as_reference().unwrap()).unwrap().has(b"DA")).collect();
         assert_eq!(has, [first, !first]);
     }
+    // When both say it, each field is still written as its own file says.
+    let other = form("/DA(/Helv 8 Tf 0 g)");
+    let doc = load(&join(&[&says, &other]).unwrap().bytes);
+    let form = sub(&doc, doc.catalog().unwrap(), b"AcroForm").unwrap();
+    let sizes: Vec<Vec<u8>> = array(&doc, form, b"Fields")
+        .iter()
+        .map(|f| doc.get_dictionary(f.as_reference().unwrap()).unwrap())
+        .map(|f| f.get(b"DA").or(form.get(b"DA")).unwrap().as_str().unwrap().to_vec())
+        .collect();
+    assert_eq!(sizes, [b"/Helv 12 Tf 0 g".to_vec(), b"/Helv 8 Tf 0 g".to_vec()]);
 }
 
 #[test]
