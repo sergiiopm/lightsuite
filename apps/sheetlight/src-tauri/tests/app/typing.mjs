@@ -382,6 +382,6 @@ export const typing = {
     await until(async () => !(await app.dirty()), "not saved");
     assert.equal(await app.said(), "");
     for (const code of ["001", "002", "003"]) await app.type("B1", code);
-    assert.match(await app.said(), /^[^\n]*003[^\n]*$/);
+    await until(async () => /^[^\n]*003[^\n]*$/.test(await app.said()), "not only the last notice");
   },
 };
