@@ -155,7 +155,7 @@ export class Table implements Stage {
     });
     this.scroll.addEventListener("keydown", (event) => this.key(event));
     this.scroll.addEventListener("wheel", (event) => this.wheel(event), { passive: false });
-    this.watch = new ResizeObserver(() => { if (this.scroll.clientWidth !== this.grid.W || this.scroll.clientHeight !== this.grid.H) this.update(); });
+    this.watch = new ResizeObserver(() => { if (this.scroll.clientWidth !== this.grid.W || this.scroll.clientHeight !== this.grid.H) { this.update(); paper.pulse(); } });
     this.watch.observe(this.scroll);
     this.stops = [carrying.subscribe(() => this.carried())];
     setGround({ gap: (x, y) => this.gap(x, y), reveal: (to) => this.reveal(to) });

@@ -2,6 +2,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatNumber, t } from "@/app/i18n";
 import type { Head, Hit, Paper } from "~/app/paper";
+import { usePaper } from "~/app/session";
 import { headAt } from "~/read/headings";
 import { onLine } from "~/read/layout";
 import type { Reader } from "~/read/reader";
@@ -65,13 +66,14 @@ export function Found({ paper, reader }: { paper: Paper; reader: Reader }) {
 const Sentence = memo(function Sentence({ paper, hit: { found }, index, now }: { paper: Paper; hit: Hit; index: number; now: boolean }) {
   return (
     <button type="button" tabIndex={now ? 0 : -1} aria-current={now || undefined} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(paper, index)}>
-      <span>{found.before}<b>{found.text}</b>{found.after}</span>
+      <span><i>{found.before}<b>{found.text}</b>{found.after}</i></span>
     </button>
   );
 });
 
 /** In a narrow window there is only room for the present one, over the page. */
 export function Ribbon({ paper }: { paper: Paper }) {
+  usePaper(({ find }) => [find?.hits, find?.at], [undefined, undefined]);
   const [all, setAll] = useState(false);
   const { hits, at } = paper.find!;
   const hit = hits[at];

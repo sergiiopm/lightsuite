@@ -16,6 +16,7 @@ export function Desk({ paper }: { paper: Paper }) {
     const table = new Table(paper, host.current!, (sheet) => nearer(paper, sheet));
     if (document.activeElement === document.body) table.focus();
     const stop = onPulse(() => table.update());
+    paper.pulse();
     return () => {
       stop();
       table.destroy();

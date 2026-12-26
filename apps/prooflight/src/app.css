@@ -19,6 +19,7 @@
 @container bar (max-width: 1180px) { .say-long { display: none; } }
 @container bar (max-width: 1010px) { .bar .ui-tool:not(.keep) > .ui-tool-text { display: none; } }
 @container bar (max-width: 880px) { .say-short { display: none; } .bar .gap { width: 6px; } }
+@container bar (max-width: 640px) { .bar .ui-tool.keep > .ui-tool-text { display: none; } }
 @container bar (max-width: 760px) { .bar kbd { display: none; } .bar .gap { width: 2px; } }
 
 .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: auto; padding: 24px; }

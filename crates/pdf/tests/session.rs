@@ -72,6 +72,7 @@ fn a_page_is_read_drawn_and_searched() {
     assert_eq!(form.rect, [50.0, 50.0, 200.0, 70.0]);
     let found = source.search("TRAMITE", 0).unwrap();
     assert_eq!((found.hits.len(), found.hits[0].page, found.hits[0].from, found.next), (1, 1, 3, None));
+    assert_eq!((found.hits[0].before.as_str(), found.hits[0].text.as_str(), found.hits[0].after.as_str()), ("El ", "trámite", ""));
     let whole = source.shoot(&Shot { page: 1, width: 600, ..Shot::default() }).unwrap();
     assert_eq!((whole.width, whole.height), (600, 800));
     let part = source.shoot(&Shot { page: 1, width: 600, part: Some([90, 150, 200, 60]), ..Shot::default() }).unwrap();

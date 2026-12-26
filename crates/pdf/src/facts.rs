@@ -433,8 +433,12 @@ impl Reader<'_> {
                 let start = at + step;
                 let (first, last) = (places[start], places[start + needle.len() - 1] + 1);
                 let near = |range: std::ops::Range<usize>| -> String {
-                    let (text, _) = tidy(&letters[range]);
-                    text.into_iter().collect()
+                    // Without the spaces beside the words, they would be read as one with those next to them.
+                    let gap = |at: Option<&char>, yes: bool| if yes && at.is_some_and(|c| c.is_whitespace()) { " " } else { "" };
+                    let part = &letters[range.clone()];
+                    let (text, _) = tidy(part);
+                    let text: String = text.into_iter().collect();
+                    format!("{}{}{}", gap(part.first(), range.start == last), text.trim(), gap(part.last(), range.end == first))
                 };
                 found.hits.push(Found {
                     page,

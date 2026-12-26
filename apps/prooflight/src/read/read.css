@@ -3,7 +3,7 @@
 .pages { position: absolute; inset: 0; }
 .pages > .scroll { position: absolute; inset: 0; padding: 0; overflow: auto; scrollbar-width: none; outline: none; user-select: none; cursor: default; }
 .pages > .scroll[data-text] { cursor: text; }
-.pages:has(> .scroll:focus-visible)::after { content: ""; position: absolute; inset: 0; z-index: 8; pointer-events: none; box-shadow: inset 0 0 0 2px var(--ink); }
+[data-areas] .pages:has(> .scroll:focus-visible)::after { content: ""; position: absolute; inset: 0; z-index: 8; pointer-events: none; box-shadow: inset 0 0 0 2px var(--ink); }
 .column { position: relative; }
 .leaf { position: absolute; }
 .side { position: absolute; right: calc(100% + 8px); top: -3px; bottom: 0; }

@@ -21,6 +21,8 @@ export function Read({ paper }: { paper: Paper }) {
     look();
     setReader(next);
     const stops = [onPulse(() => next.update()), next.onMove(look)];
+    // The size of the page is known now, and the bar below says it.
+    paper.pulse();
     const copy = (event: ClipboardEvent) => {
       const target = event.target as Element;
       if (paper.range && !target.closest?.("input, textarea, dialog")) onCopy(event, paper);

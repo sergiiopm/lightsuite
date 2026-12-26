@@ -9,6 +9,10 @@ const PLAIN = /^(Arrow|Enter$|Delete$)/;
 export const isWriting = (target: EventTarget | null): boolean => target instanceof Element && target.closest("input:not([type=checkbox], [type=radio]), textarea") !== null;
 
 export function installKeys(): void {
+  // The page has the focus nearly always. A frame around it only helps whoever goes from one part of the window to another.
+  const root = document.documentElement;
+  window.addEventListener("keydown", ({ key, ctrlKey }) => { if (key === "F6" || (key === "Tab" && !ctrlKey)) root.toggleAttribute("data-areas", true); }, true);
+  window.addEventListener("pointerdown", () => root.removeAttribute("data-areas"), true);
   window.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
     // Letters are the many, and no shortcut is a letter alone.

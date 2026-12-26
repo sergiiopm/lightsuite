@@ -94,6 +94,7 @@ export class Reader implements Stage {
       if (!clientWidth || (clientWidth === this.layout.W && clientHeight === this.layout.H)) return;
       this.arrange();
       this.restore();
+      paper.pulse();
     });
     this.watch.observe(this.scroll);
     paper.stage = this;
