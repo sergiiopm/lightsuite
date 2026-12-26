@@ -5,8 +5,8 @@
  * (src-tauri/benches/engine.rs) and then measures the app itself: cold start,
  * idle memory, opening a big workbook, and scrolling it.
  *
- *   npm run bench                 everything, with the `quick` profile
- *   npm run bench -- --release    with the profile that ships (building takes over 10 minutes)
+ *   npm run bench                 everything, with the build of tests and betas
+ *   npm run bench -- --published  with the build that is published (building takes over 10 minutes)
  *   npm run bench -- --app        only the app; --engine only the engine
  *   npm run bench -- --no-build   with what was built the last time
  *   npm run bench -- --jobs 6     threads to build with
@@ -29,7 +29,8 @@ const root = path.resolve(here, "../..");
 const rust = path.join(root, "src-tauri");
 const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
-const profile = has("--release") ? "release" : "quick";
+const published = has("--published");
+const profile = published ? "published" : "release";
 const jobs = has("--jobs") ? args[args.indexOf("--jobs") + 1] : String(Math.max(1, cpus().length - 2));
 const RUNS = 5;
 
@@ -47,8 +48,8 @@ function build() {
   };
   const out = spawnSync(
     "cargo",
-    ["build", "-j", jobs, "--profile", profile, "--features", "tauri/custom-protocol", "--bin", "sheetlight", "--bench", "engine", "--target-dir", "target/bench", "--message-format", "json-render-diagnostics"],
-    { cwd: rust, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, TAURI_CONFIG: JSON.stringify(config) }, encoding: "utf8", maxBuffer: 1 << 28 },
+    ["build", "-j", jobs, "--release", "--features", "tauri/custom-protocol", "--bin", "sheetlight", "--bench", "engine", "--target-dir", "target/bench", "--message-format", "json-render-diagnostics"],
+    { cwd: rust, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, TAURI_CONFIG: JSON.stringify(config), ...(published && { CARGO_PROFILE_RELEASE_LTO: "fat", CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1" }) }, encoding: "utf8", maxBuffer: 1 << 28 },
   );
   if (out.status !== 0) throw new Error("cargo build failed");
   const programs = {};

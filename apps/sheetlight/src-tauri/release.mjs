@@ -29,6 +29,8 @@ const env = { ...process.env, RUSTFLAGS: "", CARGO_ENCODED_RUSTFLAGS: flags.join
 delete env.RUSTFLAGS;
 
 const beta = process.argv.includes("--beta");
+// What is published is optimised in one piece: smaller, and several times slower to build.
+if (!beta) Object.assign(env, { CARGO_PROFILE_RELEASE_LTO: "fat", CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1" });
 const name = beta ? "sheetlight-beta.exe" : "sheetlight.exe";
 const given = process.argv.slice(2).filter((argument) => argument !== "--beta");
 if (beta) given.unshift("--config", path.join(tauri, "beta.conf.json"));

@@ -6,11 +6,11 @@ Every performance target of `docs/PLAN.md`, in one command (Windows):
 npm run bench                 # builds, measures the engine and then the app
 npm run bench -- --no-build   # again, with what is built: one minute
 npm run bench -- --jobs 6     # threads to build with
-npm run bench -- --release    # with the profile that ships; building takes over 10 minutes
+npm run bench -- --published  # with the build that is published; building takes over 10 minutes
 ```
 
-Run it on an idle PC. The usual profile (`quick` in `Cargo.toml`) is a release with a lighter
-link, which builds in about five minutes.
+Run it on an idle PC. The usual build is that of the tests and the betas, with a
+lighter link than what is published, and takes about five minutes.
 
 - **Engine** (`src-tauri/benches/engine.rs`): through the engine actor, the same path as the
   commands of the app. The big files are made on the spot (`benches/support/data.rs`) and never

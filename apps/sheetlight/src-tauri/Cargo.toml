@@ -78,18 +78,14 @@ name = "hidden"
 path = "../../doclight/src-tauri/examples/hidden.rs"
 
 [profile.release]
-codegen-units = 1
-lto = true
+# For tests, benchmarks and betas. In one piece it takes several times longer, on one core, so only
+# `release.mjs` without `--beta` asks for that.
+codegen-units = 16
+lto = "thin"
 opt-level = 3
 # The engine catches the panics of a bad file or operation instead of closing the app.
 panic = "unwind"
 strip = true
-
-# What `npm run bench` measures: as fast as a release in practice, and much quicker to build.
-[profile.quick]
-inherits = "release"
-lto = "thin"
-codegen-units = 16
 
 # Engine benchmarks vs the PLAN targets (WS5): `cargo bench --bench engine`.
 [[bench]]
