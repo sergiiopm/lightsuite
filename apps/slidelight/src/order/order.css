@@ -1,0 +1,25 @@
+/* Moving slides and lines, and the names of the sections. Nothing here moves by itself: it is the hand that does. */
+.grip { position: absolute; left: 32px; width: 24px; height: 24px; display: grid; place-content: center; border-radius: 5px; color: var(--ink-3); cursor: grab; user-select: none; }
+.grip[data-slide] { background: var(--paper); color: var(--ink-2); }
+.grip .icon { width: 16px; height: 16px; }
+:root[data-sorting], :root[data-sorting] * { cursor: grabbing !important; }
+.drop { position: absolute; right: 24px; height: 2px; margin-top: -1px; background: var(--ink); pointer-events: none; z-index: 2; }
+.thumbs { position: relative; }
+.thumbs > .drop { right: 18px; }
+.away, .sec[data-away], .thumbs [data-away] { opacity: .35; }
+.sec { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0 0 12px 19px; user-select: none; cursor: grab; }
+.blk + .sec { padding-top: 4px; }
+.sec::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.sec-name { box-sizing: border-box; max-width: 70%; height: 24px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--ink-2); font: 600 12.5px/24px var(--ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+input.sec-name { width: 70%; background: var(--field, var(--paper)); color: var(--ink); outline: 2px solid var(--ink); outline-offset: -1px; user-select: text; }
+.sec-x { display: grid; place-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--ink-3); opacity: 0; cursor: pointer; }
+.sec-x .icon { width: 14px; height: 14px; }
+.sec-x:focus-visible { opacity: 1; outline: 2px solid var(--ink); }
+.thumbs .sec { padding: 8px 0 4px 2px; }
+.thumbs li:first-child .sec { padding-top: 0; }
+
+@media (hover: hover) and (pointer: fine) {
+  .grip:hover { background: var(--hover); color: var(--ink); }
+  .sec:hover .sec-x { opacity: 1; }
+  .sec-name:hover:not(input), .sec-x:hover { background: var(--hover); color: var(--ink); }
+}

@@ -4,9 +4,10 @@
  * start repeats an earlier one.
  */
 import type { Section } from "@/model/document";
+import { objectKey, type Around, type PageObject } from "./around";
 import type { Box, Cell, TableBox } from "./boxes";
 import { fillEndnotes, type NoteCursor, type PlacedEndnotes } from "./endnotes";
-import { fill, headerHeightOf, topSpace, type Cursor, type FillResult, type RawBreak, type TopSpace } from "./fill";
+import { afterOf, fill, headerHeightOf, topSpace, type Cursor, type FillResult, type RawBreak, type TopSpace } from "./fill";
 import { storyVariant, type PageGeometry, type Variant } from "./geometry";
 import { NoteRoom, type NoteLookup, type NoteSlice } from "./notes";
 
@@ -68,7 +69,15 @@ export interface Break {
   headerY: number | null;
 }
 
-export interface PlacedBox { box: Box; x: number; y: number; bottom: number }
+export interface PlacedBox {
+  box: Box;
+  x: number;
+  y: number;
+  bottom: number;
+  /** Lines of a paragraph that are here. */
+  from: number;
+  to: number;
+}
 
 export interface Region {
   section: number;
@@ -100,6 +109,8 @@ export interface PageLayout {
   tail?: boolean;
   /** Offset from the left of the widest page to the text of this one. */
   x: number;
+  /** What is out of the text. */
+  objects?: readonly PageObject[];
 }
 
 export interface LayoutEnv {
@@ -115,6 +126,10 @@ export interface LayoutEnv {
   notesBeneath(section: number): boolean;
   noteSeparator: number;
   pageGap: number;
+  /** The objects of a page just laid out. */
+  objects(page: PageLayout): PageObject[];
+  /** See `Around`. `last`: there are no more columns in the page. */
+  reach(page: PageLayout, column: { left: number; width: number }, last: boolean, box: Box, rel: number, atTop: boolean): number | null;
   /** Rounds a place on the page to what the browser can represent. */
   snap(value: number): number;
 }
@@ -171,7 +186,43 @@ function resolve(
 
 export interface PageResult { page: PageLayout; next: PageStart | null }
 
+/** Objects placed one by one. With more in the page, several go at the same time. */
+const OBJECT_PASSES = 16;
+
 export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutEnv): PageResult {
+  if (start.blank) return layoutAround(boxes, start, env, [], new Set());
+  // As in Word, an object goes where the text it follows is without it, once the ones before are in place, and stays
+  // there although the text around it moves. Following the text it could go up and down for ever.
+  const placed = new Map<string, PageObject>();
+  const banned = new Set<string>();
+  for (;;) {
+    const objects = [...placed.values()];
+    const result = layoutAround(boxes, start, env, objects, banned);
+    const found = env.objects(result.page);
+    const here = new Set(found.map(objectKey));
+    const gone = objects.find((object) => !here.has(objectKey(object)));
+    if (gone) {
+      placed.delete(objectKey(gone));
+      banned.add(objectKey(gone));
+      continue;
+    }
+    const left = found.filter((object) => !placed.has(objectKey(object)));
+    let room = Math.ceil(left.length / OBJECT_PASSES);
+    for (const object of left) {
+      if (room === 0) break;
+      placed.set(objectKey(object), object);
+      // The ones that move no text let the next go in too.
+      if (moves(object) && !banned.has(objectKey(object))) room -= 1;
+    }
+    if (!left.some(moves)) {
+      result.page.objects = [...placed.values()];
+      return result;
+    }
+  }
+}
+const moves = ({ anchor }: PageObject) => anchor.wrap !== "none";
+
+function layoutAround(boxes: readonly Box[], start: PageStart, env: LayoutEnv, objects: readonly PageObject[], banned: ReadonlySet<string>): PageResult {
   let section = start.section;
   const geometry = env.geometries[section];
   const variant = storyVariant(env.sections[section], start.sectionPage, start.number, env.evenAndOdd);
@@ -209,6 +260,13 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
   while (cursor) {
     const { columns } = env.geometries[section];
     const height = area.bottom - y;
+    const aroundOf = (column: number): Around => {
+      const place = { left: env.geometries[section].left + columns.at[column].x, width: columns.at[column].width };
+      return {
+        ...place, top: y, objects, banned,
+        reach: (box, rel, atTop) => env.reach(page, place, column + 1 === columns.count, box, rel, atTop),
+      };
+    };
     const sectionType = env.sections[section + 1]?.type;
     const flowsOn = sectionType === "continuous" || (sectionType === "nextColumn" && columns.count === 1);
     const run = (limit: number): FillResult[] => {
@@ -218,6 +276,7 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
         const result: FillResult = fill(boxes, at, {
           limit, room, wholeRows: columns.count > 1, force: atTop && column === 0, top: column === 0 ? top : "none",
           width: columns.unequal ? columns.at[column].width : undefined,
+          around: aroundOf(column),
         });
         results.push(result);
         at = result.next;
@@ -257,9 +316,15 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
           });
         }
       }
-      for (const placed of result.placed) {
-        page.placed.push({ box: placed.box, x: dx, y: y + placed.y, bottom: y + placed.bottom });
-      }
+      result.placed.forEach(({ box, lowered, ...placed }, index) => {
+        page.placed.push({ box, x: dx, y: y + placed.y, bottom: y + placed.bottom, from: placed.from, to: placed.to });
+        if (!lowered || page.breaks.some((brk) => brk.box === box && brk.at === "block")) return;
+        const bottom = index ? result.placed[index - 1].bottom : 0;
+        page.breaks.push({
+          box, at: "block", gap: placed.y - bottom, above: boxes[box.index - 1]?.after ?? 0,
+          shift: { dx, dy: 0 }, cells: [], oldBottom: y + bottom, pagesBack: 0, y: env.snap(y + placed.y), headerY: null,
+        });
+      });
       const last = result.placed.at(-1)!;
       // A shift only lives as long as the box it started in.
       if (last.box !== first.box || !pending || pending.raw.at === "block") {
@@ -275,7 +340,8 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
     cursor = last.next;
     if (!cursor) break;
     if (last.reason === "section") {
-      const result = afterSection(region.bottom, null, wasColumns);
+      const bottom = y + (last.placed.at(-1)?.bottom ?? 0);
+      const result = afterSection(region.bottom, null, wasColumns, bottom);
       if (result) return result;
       continue;
     }
@@ -298,7 +364,7 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
   }
 
   /** The endnotes of the section that ends at `bottom`, and the way into the next one. Null when that one goes on in this page. */
-  function afterSection(bottom: number, from: NoteCursor | null, wasColumns = false): PageResult | null {
+  function afterSection(bottom: number, from: NoteCursor | null, wasColumns = false, lastBottom = bottom): PageResult | null {
     const ids = env.sectionNotes(section);
     let end = bottom;
     if (ids.length) {
@@ -317,9 +383,11 @@ export function layoutPage(boxes: readonly Box[], start: PageStart, env: LayoutE
     section = Math.min(section + 1, env.sections.length - 1);
     if (flowsOn && paper.width === geometry.width && paper.height === geometry.height &&
       !boxes[cursor!.index].breakBefore && area.bottom - end - room.height > 1) {
-      y = env.snap(end);
+      // The space after the text belongs to the section that ends, and only its last column counts it.
+      const columns = !ids.length && (wasColumns || env.geometries[section].columns.count > 1);
+      y = env.snap(columns ? Math.max(end, lastBottom + Math.min(afterOf(boxes, cursor!.index), boxes[cursor!.index].lead)) : end);
       atTop = false;
-      top = ids.length ? "full" : "lead";
+      top = ids.length ? "full" : columns ? "rest" : "lead";
       natural = !ids.length && !wasColumns && env.geometries[section].left === env.geometries[section - 1].left;
       return null;
     }
@@ -361,6 +429,8 @@ function settleColumns(
     return run(next);
   };
   const bottomOf = (list: FillResult[]) => Math.max(...list.map((result) => result.y));
+  /** Levelled, the last column also counts the space after its text. */
+  const tail = (list: FillResult[]) => list.at(-1)?.placed.at(-1)?.box.after ?? 0;
   // `limit` only decreases, so this ends.
   for (let pass = 0; pass < 6; pass += 1) {
     const notes = room.height;
@@ -369,10 +439,10 @@ function settleColumns(
     results = again(limit);
   }
   const complete = (list: FillResult[], within = Infinity) =>
-    list.at(-1)?.reason === "section" && list.every((r) => r.reason !== "column" && r.fit <= within + 0.1);
+    list.at(-1)?.reason === "section" && list.every((r, index) => r.reason !== "column" && r.fit + (index === list.length - 1 && within < Infinity ? tail(list) : 0) <= within + 0.1);
   if (!balance || !complete(results)) return results;
   let low = 0;
-  let high = bottomOf(results) + room.height;
+  let high = bottomOf(results) + room.height + tail(results);
   for (let pass = 0; pass < 14 && high - low > 1; pass += 1) {
     const middle = (low + high) / 2;
     if (complete(again(middle), middle)) high = middle;
@@ -386,7 +456,7 @@ function sameCursor(a: Cursor | null, b: Cursor | null): boolean {
   return a.index === b.index && sameInner(a, b);
 }
 function sameInner(a: Pick<Cursor, "text" | "row">, b: Pick<Cursor, "text" | "row">): boolean {
-  if (a.text?.line !== b.text?.line || a.text?.forced !== b.text?.forced) return false;
+  if (a.text?.line !== b.text?.line || a.text?.forced !== b.text?.forced || a.text?.at !== b.text?.at) return false;
   if (!a.row || !b.row) return a.row === b.row;
   if (a.row.row !== b.row.row || a.row.cells.size !== b.row.cells.size) return false;
   for (const [cell, cursor] of a.row.cells) {

@@ -118,6 +118,7 @@ const file: AppCommand[] = [
   app("file.save", "shell.save", () => save(), { shortcut: "Mod+S", get alias() { return getLanguage() === "es" ? "Mod+G" : undefined; } }),
   app("file.saveAs", "shell.saveAs", () => saveAs(), { shortcut: "Mod+Shift+S" }),
   app("file.pdf", "shell.exportPdf", () => exportPdf()),
+  app("file.pdfOriginal", "shell.exportPdfOriginal", () => exportPdf(undefined, "original")),
   app("file.print", "shell.print", () => print(), { shortcut: "Mod+P" }),
   app("file.close", "shell.close", () => closeDocument(), { shortcut: "Mod+W" }),
   app("file.reveal", "shell.showInFolder", () => backend.showInFolder(activeDocument()!.view.path!), { enabled: () => Boolean(activeDocument()?.view.path) }),

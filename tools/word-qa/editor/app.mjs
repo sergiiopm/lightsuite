@@ -7,7 +7,7 @@ import path from "node:path";
 import { place, tauri, until } from "../../../apps/doclight/src-tauri/tests/app/harness.mjs";
 
 const [folder, ...wanted] = process.argv.slice(2);
-const own = wanted.filter((edit) => ["app-copy", "app-copy-all"].includes(edit)).length > 0;
+const own = wanted.some((edit) => edit.startsWith("app-copy"));
 if (own && !wanted.every((edit) => edit.startsWith("app-copy"))) throw new Error("app-copy goes alone, because it needs a clipboard of its own");
 const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, "target/debug/doclight.exe");
 /** The same records as features.ts. */
@@ -247,29 +247,10 @@ const EDITS = {
     await t.page.waitForTimeout(200);
     return at;
   },
-  /** The whole document into a new one, saved beside the first. */
-  "copy-all": async (t, file, where) => {
-    if (!(await click(t, "body"))) return null;
-    await t.page.keyboard.press("Control+a");
-    await t.page.waitForTimeout(500);
-    await t.page.keyboard.press("Control+c");
-    await t.page.waitForTimeout(1500);
-    const name = await t.page.locator(".tab[aria-selected=true] .tab-name").textContent();
-    // An empty file that is already there: the dialog to name one does not open in that window station.
-    const other = path.join(path.dirname(file), "copy.docx");
-    await fs.copyFile(path.join(where, "empty.docx"), other);
-    await t.ask(`run ${path.resolve(other)}`);
-    await until(async () => (await t.page.locator(".tab[aria-selected=true] .tab-name").textContent()) === "copy", "no empty document");
-    await t.page.waitForTimeout(300);
-    await t.page.locator(`${VIEW} .dl-stage > .ProseMirror`).click();
-    await t.page.keyboard.press("Control+v");
-    await t.page.waitForTimeout(2500);
-    await t.page.keyboard.press("Control+s");
-    await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "the copy was not saved");
-    await t.page.keyboard.press("Control+w");
-    await until(async () => (await t.page.locator(".tab[aria-selected=true] .tab-name").textContent()) === name, "the copy did not close");
-    return {};
-  },
+  /** The whole document into an empty one, twice, and to the end of one with its own content. */
+  "copy-all": (t, file, where) => copyAll(t, file, path.join(where, "empty.docx")),
+  "copy-twice": (t, file, where) => copyAll(t, file, path.join(where, "empty.docx"), { times: 2 }),
+  "copy-into": (t, file, where) => copyAll(t, file, path.join(where, "host.docx"), { atEnd: true }),
   f9: async (t) => {
     if (!(await click(t, "body"))) return null;
     await t.page.keyboard.press("F9");
@@ -283,14 +264,118 @@ const EDITS = {
     await t.page.keyboard.type("QQ");
     await t.page.keyboard.press("Control+s");
     await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "it was not saved");
-    const pdf = path.join(path.dirname(file), "ours.pdf");
-    await command(t, "export to pdf");
-    // It asks first when the file has something that is not drawn or a font that is not here.
-    await t.page.getByRole("button", { name: "Create the PDF anyway" }).click({ timeout: 1500 }).catch(() => {});
-    await until(async () => (await t.ask(`answer ${pdf}`)) === "ok", "no file dialog");
-    await patient(() => fs.stat(pdf).then(({ size }) => size > 0, () => false), "no PDF");
-    await t.page.waitForTimeout(500);
-    return at;
+    return { ...at, ...(await makePdf(t, file)) };
+  },
+  /** As it opens, with no click and no scroll. */
+  "pdf-untouched": (t, file) => makePdf(t, file),
+  /** Up to the dialog of Windows, which cannot be answered here: what the page has when it would open. */
+  print: async (t) => {
+    await t.page.evaluate(() => {
+      window.printed = [];
+      window.print = () => {
+        const copy = document.querySelector("body > :last-child");
+        window.printed.push({
+          pages: copy.querySelectorAll(".dl-print-page, .dl-sheet").length, text: copy.textContent.length,
+          blank: [...copy.querySelectorAll("img:not(.ProseMirror-separator)")].filter((image) => !image.complete || !image.naturalWidth).length,
+        });
+      };
+    });
+    await t.page.keyboard.press("Control+p");
+    const asked = await question(t, "Print anyway", () => t.page.evaluate(() => window.printed.length > 0));
+    await patient(() => t.page.evaluate(() => window.printed.length > 0), "nothing was printed");
+    const [printed] = await t.page.evaluate(() => window.printed);
+    if (printed.blank) throw new Error(`${printed.blank} pictures are blank on paper`);
+    if (!printed.text && !printed.pages) throw new Error("the paper is empty");
+    await until(async () => !(await t.page.locator("html.dl-printing").count()), "the page stays as it is printed");
+    return { asked, printed };
+  },
+  /** Two cells of a row become one and two again. */
+  split: async (t) => {
+    const row = await t.page.evaluate((view) => {
+      const rows = [...document.querySelectorAll(`${view} .dl-stage > .ProseMirror tr`)];
+      const found = rows.find((one) => one.cells.length > 1 && [...one.cells].slice(0, 2).every((cell) => cell.colSpan === 1 && cell.rowSpan === 1 && cell.innerText.trim()));
+      if (!found) return null;
+      found.scrollIntoView({ block: "center" });
+      return rows.indexOf(found);
+    }, VIEW);
+    if (row === null) return null;
+    await t.page.waitForTimeout(300);
+    const boxes = await t.page.evaluate(([view, index]) => [...[...document.querySelectorAll(`${view} .dl-stage > .ProseMirror tr`)][index].cells].slice(0, 2)
+      .map((cell) => { const { left, top, width, height } = cell.getBoundingClientRect(); return { x: left + width / 2, y: top + height / 2 }; }), [VIEW, row]);
+    await t.page.mouse.move(boxes[0].x, boxes[0].y);
+    await t.page.mouse.down();
+    await t.page.mouse.move(boxes[1].x, boxes[1].y, { steps: 8 });
+    await t.page.mouse.up();
+    await command(t, "merge cells");
+    await t.page.waitForTimeout(200);
+    const cells = () => t.page.evaluate(([view, index]) => [...document.querySelectorAll(`${view} .dl-stage > .ProseMirror tr`)][index].cells.length, [VIEW, row]);
+    const merged = await cells();
+    await command(t, "split cell");
+    await t.page.waitForTimeout(200);
+    if ((await cells()) !== merged + 1) throw new Error(`the row had ${merged} cells once merged, and ${await cells()} once split`);
+    return {};
+  },
+  /** Two paragraphs joined with changes tracked, and then all accepted or rejected. */
+  "join-accept": (t, file) => settleJoin(t, file, "accept all"),
+  "join-reject": (t, file) => settleJoin(t, file, "reject all"),
+  /** Clicks beside the text, and what is typed has to be in the paragraph nearest to the click. */
+  click: async (t) => {
+    const done = [];
+    for (const place of ["dots", "left", "right", "border", "below"]) {
+      const look = () => t.page.evaluate(([view, kind]) => {
+        const body = document.querySelector(`${view} .dl-stage > .ProseMirror`);
+        const plain = (p) => p.innerText.trim().length > 2 && !p.querySelector("[contenteditable=false] p") && !p.closest(".dl-frame, .dl-shape, .dl-toc-locked");
+        const blocks = [...body.querySelectorAll("p, h1, h2, h3")].filter(plain);
+        let block, x, y;
+        if (kind === "dots") {
+          const tab = [...body.querySelectorAll(".dl-tab")].find((one) => one.getBoundingClientRect().width > 12);
+          if (!tab) return null;
+          block = tab.closest("p, h1, h2, h3");
+          block.scrollIntoView({ block: "center" });
+          const box = tab.getBoundingClientRect();
+          [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+        } else if (kind === "border") {
+          const cell = [...body.querySelectorAll("td, th")].find((one) => one.nextElementSibling && one.innerText.trim());
+          if (!cell) return null;
+          block = cell;
+          cell.scrollIntoView({ block: "center" });
+          const box = cell.getBoundingClientRect();
+          [x, y] = [box.right, box.top + Math.min(box.height / 2, 200)];
+        } else {
+          const own = blocks.filter((p) => p.parentElement === body && !/right|center/.test(getComputedStyle(p).textAlign) && !p.querySelector(".dl-tab, .dl-anchored, .dl-image, .dl-math"));
+          block = kind === "below" ? own.at(-1) : own[Math.floor(own.length / 2)];
+          if (!block || (kind === "below" && block !== body.lastElementChild)) return null;
+          block.scrollIntoView({ block: "center" });
+          const range = document.createRange();
+          range.selectNodeContents(block);
+          const lines = [...range.getClientRects()].filter((box) => box.width > 2);
+          const line = lines.at(-1);
+          [x, y] = kind === "left" ? [lines[0].left - 45, lines[0].top + lines[0].height / 2] : kind === "right" ? [line.right + 12, line.top + line.height / 2] : [line.left + 40, line.bottom + 45];
+        }
+        body.querySelectorAll("[data-qa]").forEach((one) => one.removeAttribute("data-qa"));
+        window.qaBlock = block;
+        return { x, y, start: block.innerText.trim().slice(0, 30), before: [...body.innerText].filter((c) => c === "\ue000").length };
+      }, [VIEW, place]);
+      if (!(await look())) continue;
+      await t.page.waitForTimeout(250);
+      const at = await look();
+      await t.page.mouse.click(at.x, at.y);
+      await t.page.waitForTimeout(80);
+      await t.page.keyboard.type(MARK);
+      await t.page.waitForTimeout(120);
+      const got = await t.page.evaluate(([view, start]) => {
+        const body = document.querySelector(`${view} .dl-stage > .ProseMirror`);
+        const all = [...body.innerText].filter((c) => c === "\ue000").length;
+        const node = getSelection().focusNode;
+        const block = (node?.nodeType === 1 ? node : node?.parentElement)?.closest("td, th, p, h1, h2, h3");
+        return { all, here: (block?.innerText ?? "").replaceAll("\ue000", "").trim().slice(0, 30), wanted: start.replaceAll("\ue000", ""),
+          next: (window.qaBlock.matches("td, th") && window.qaBlock.nextElementSibling?.innerText.replaceAll("\ue000", "").trim().slice(0, 30)) || null };
+      }, [VIEW, at.start]);
+      done.push({ place, ...got });
+      if (got.all !== at.before + 1) throw new Error(`${place}: typed nothing beside "${at.start}"`);
+      if (!(got.here.startsWith(got.wanted.slice(0, 20)) || got.wanted.startsWith(got.here.slice(0, 20)) || got.here === got.next)) throw new Error(`${place}: clicked beside "${got.wanted}", typed in "${got.here}"`);
+    }
+    return done.length ? { count: done.length, done } : null;
   },
   /** The text goes to the row or the column just added, without a click. */
   "row-type": (t) => typeInNew(t, "row below", (from, to) => to.row === from.row + 1 && to.cell === 0),
@@ -385,6 +470,101 @@ const EDITS = {
   },
 };
 
+async function copyAll(t, file, target, { times = 1, atEnd = false } = {}) {
+  const tab = () => t.page.locator(".tab[aria-selected=true] .tab-name").textContent();
+  const notices = () => t.page.locator(".notice").allInnerTexts();
+  const text = t.page.locator(`${VIEW} .dl-stage > .ProseMirror`);
+  const size = async () => (await text.evaluate((node) => node.innerHTML)).length;
+  if (!(await click(t, "body"))) return null;
+  await t.page.keyboard.press("Control+a");
+  await t.page.waitForTimeout(500);
+  const name = await tab();
+  const long = name.startsWith("60-");
+  await t.page.keyboard.press("Control+c");
+  await t.page.waitForTimeout(long ? 15_000 : 1500);
+  // A file that is already there: the dialog to name one does not open in that window station.
+  const other = path.join(path.dirname(file), "copy.docx");
+  await fs.copyFile(target, other);
+  await t.ask(`run ${path.resolve(other)}`);
+  await patient(async () => (await tab()) === "copy", "no other document");
+  await t.page.waitForTimeout(500);
+  if (atEnd) await click(t, "body");
+  else await text.click();
+  await t.page.keyboard.press(atEnd ? "Control+End" : "Control+Home");
+  if (atEnd) await t.page.keyboard.press("Enter");
+  const before = await notices();
+  for (let round = 0; round < times; round += 1) {
+    if (round) await t.page.keyboard.press("Enter");
+    const was = await size();
+    await t.page.keyboard.press("Control+v");
+    await patient(async () => (await size()) !== was, "nothing was pasted");
+    await t.page.waitForTimeout(long ? 10_000 : 2000);
+  }
+  const said = (await notices()).filter((one) => !before.includes(one));
+  await t.page.screenshot({ path: path.join(path.dirname(file), "pasted.png") });
+  await t.page.keyboard.press("Control+s");
+  await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "the copy was not saved");
+  await t.page.keyboard.press("Control+w");
+  await until(async () => (await tab()) === name, "the copy did not close");
+  return { said };
+}
+
+/** Says yes to the question about what is not drawn, if there is one before `done`, and gives its words. */
+async function question(t, button, done) {
+  const yes = t.page.getByRole("button", { name: button });
+  let asked = null;
+  await patient(async () => {
+    if (!asked && (await yes.count())) {
+      asked = (await t.page.locator("dialog[open]").innerText()).replace(/\s+/g, " ");
+      await yes.click();
+    }
+    return done();
+  }, "neither a question nor an answer");
+  return asked;
+}
+
+async function makePdf(t, file) {
+  const pdf = path.join(path.dirname(file), "ours.pdf");
+  await command(t, "export to pdf");
+  const asked = await question(t, "Create the PDF anyway", async () => (await t.ask(`answer ${pdf}`)) === "ok");
+  await patient(() => fs.readFile(pdf).then((bytes) => bytes.subarray(-1024).includes("%%EOF"), () => false), "no PDF");
+  await t.page.waitForTimeout(300);
+  const said = await t.page.locator(".notice").allInnerTexts();
+  return { asked, said };
+}
+
+async function settleJoin(t, file, how) {
+  const dirty = t.page.locator(".tab[aria-selected=true] .tab-dot");
+  const point = () => t.page.evaluate((view) => {
+    const body = document.querySelector(`${view} .dl-stage > .ProseMirror`);
+    if (body.querySelector(".dl-ins, .dl-del")) return null;
+    const own = [...body.children];
+    const words = (node) => node && /^(P|H\d)$/.test(node.tagName) && node.innerText.trim().length > 12 && !node.querySelector("[contenteditable=false], a, .dl-field");
+    const block = own.find((node, index) => words(node) && words(own[index + 1]));
+    if (!block) return null;
+    block.scrollIntoView({ block: "center" });
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    const line = [...range.getClientRects()].filter((box) => box.width > 2).at(-1);
+    return { x: line.right - 3, y: line.top + line.height / 2 };
+  }, VIEW);
+  if (!(await point())) return null;
+  await t.page.waitForTimeout(150);
+  const at = await point();
+  await command(t, "suggest changes");
+  await t.page.mouse.click(at.x, at.y);
+  await t.page.keyboard.press("End");
+  await t.page.keyboard.press("Delete");
+  await t.page.waitForTimeout(200);
+  await t.page.keyboard.press("Control+s");
+  await patient(async () => !(await dirty.count()), "the join was not saved");
+  await fs.copyFile(file, path.join(path.dirname(file), "tracked.docx"));
+  await command(t, how);
+  await t.page.waitForTimeout(200);
+  if (!(await dirty.count())) throw new Error("there was no join to settle");
+  return {};
+}
+
 /** `until` for what takes longer in a file of 300 pages. */
 const patient = async (check, message) => {
   for (let round = 0; round < 5; round += 1) if (await until(check, message).then(() => true, () => false)) return;
@@ -435,7 +615,7 @@ async function work() {
         await t.page.locator(`${VIEW} .dl-stage > .ProseMirror > *`).first().waitFor();
         t.folder = path.dirname(file);
         const target = await EDITS[edit.replace("app-", "")](t, file, where);
-        if (target && !edit.endsWith("save-as") && !edit.endsWith("merge") && !["app-copy-all", "app-pdf"].includes(edit)) {
+        if (target && !edit.endsWith("save-as") && !edit.endsWith("merge") && !/^app-(copy-|pdf|print)/.test(edit)) {
           await t.page.keyboard.press("Control+s");
           await patient(async () => !(await t.page.locator(".tab[aria-selected=true] .tab-dot").count()), "it was not saved");
           await t.page.waitForTimeout(150);

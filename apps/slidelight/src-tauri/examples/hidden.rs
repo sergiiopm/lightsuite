@@ -1,0 +1,222 @@
+//! Runs the app on a desktop nobody sees, so that tests never open a window on the
+//! user's screen: `hidden <exe> [arguments]`. With `DOCLIGHT_OWN_CLIPBOARD` the desktop
+//! is in another window station, which has its own clipboard but where Windows says
+//! that no window is visible. Prints `pid <n>`, then answers one line
+//! per line of input:
+//!
+//! - `button <hover|press|release|leave>`: the mouse over the maximize button. Answers
+//!   what the button says it is to Windows, 9 being a maximize button.
+//! - `window`: place, visibility and whether it is maximized.
+//! - `close`: what Alt+F4 does.
+//! - `windows`: class and title of every visible window, separated by `|`.
+//! - `answer <path>`: writes the path in the file dialog and accepts it.
+//! - `dismiss`: closes the open dialog.
+//! - `run <file>`: starts the app again with a file, and waits for it to end.
+//! - `twin <folder>|<file>`: the same, with another way to write its data folder.
+//! - `restart`: kills the app and starts it again at once, with no file. Answers its `pid <n>`.
+//!
+//! The app is killed when the input ends.
+
+use std::io::BufRead;
+
+use windows::core::{w, BOOL, HSTRING, PWSTR};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::System::StationsAndDesktops::{
+    CreateDesktopW, CreateWindowStationW, EnumDesktopWindows, GetUserObjectInformationW, SetProcessWindowStation, SetThreadDesktop,
+    DESKTOP_CONTROL_FLAGS, DESKTOP_CREATEWINDOW, DESKTOP_ENUMERATE, DESKTOP_READOBJECTS, DESKTOP_WRITEOBJECTS, HDESK, UOI_NAME,
+};
+use windows::Win32::System::Threading::{
+    CreateProcessW, TerminateProcess, WaitForSingleObject, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW,
+};
+use windows::Win32::UI::Controls::EM_SETSEL;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+fn text(read: impl Fn(&mut [u16]) -> i32) -> String {
+    let mut buffer = [0u16; 256];
+    let length = read(&mut buffer) as usize;
+    String::from_utf16_lossy(&buffer[..length])
+}
+
+struct Found {
+    hwnd: HWND,
+    pid: u32,
+    class: String,
+}
+
+fn windows_of(desktop: HDESK) -> Vec<Found> {
+    unsafe extern "system" fn look(hwnd: HWND, list: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(list.0 as *mut Vec<Found>) };
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        list.push(Found { hwnd, pid, class: text(|b| unsafe { GetClassNameW(hwnd, b) }) });
+        true.into()
+    }
+    let mut list = Vec::new();
+    let _ = unsafe { EnumDesktopWindows(Some(desktop), Some(look), LPARAM(&raw mut list as isize)) };
+    list
+}
+
+fn main_window(desktop: HDESK, pid: u32) -> Option<HWND> {
+    windows_of(desktop).into_iter().find(|w| w.pid == pid && w.class == "Tauri Window").map(|w| w.hwnd)
+}
+
+/// The box for the name, which the dialogs to save, to open and to choose a folder keep in different places.
+fn name_box(dialog: HWND) -> Option<HWND> {
+    unsafe extern "system" fn look(hwnd: HWND, found: LPARAM) -> BOOL {
+        let found = unsafe { &mut *(found.0 as *mut Option<HWND>) };
+        let id = unsafe { GetDlgCtrlID(hwnd) };
+        if text(|b| unsafe { GetClassNameW(hwnd, b) }) == "Edit" && matches!(id, 1001 | 1148 | 1152) {
+            *found = Some(hwnd);
+        }
+        true.into()
+    }
+    let mut found = None;
+    let _ = unsafe { EnumChildWindows(Some(dialog), Some(look), LPARAM(&raw mut found as isize)) };
+    found
+}
+
+fn dialog(desktop: HDESK, line: &str) -> Option<String> {
+    let visible = windows_of(desktop).into_iter().filter(|w| unsafe { IsWindowVisible(w.hwnd) }.as_bool());
+    if line == "windows" {
+        let names = visible.map(|w| format!("{} {}", w.class, text(|b| unsafe { GetWindowTextW(w.hwnd, b) })));
+        return Some(names.collect::<Vec<_>>().join("|"));
+    }
+    let dialog = visible.into_iter().find(|w| w.class == "#32770")?.hwnd;
+    let press = |id: i32| unsafe { PostMessageW(Some(dialog), WM_COMMAND, WPARAM(id as usize), LPARAM(0)) }.ok();
+    // `hurry <ms> <path>` answers before the dialog may be ready, as nobody can but a test.
+    let (wait, line) = match line.strip_prefix("hurry ").and_then(|l| l.split_once(' ')) {
+        Some((ms, path)) => (ms.parse().unwrap_or(0), format!("answer {path}")),
+        None => (800, line.to_string()),
+    };
+    if let Some(path) = line.strip_prefix("answer ") {
+        let name = name_box(dialog)?;
+        let send = |message, w: usize, l: isize| unsafe { SendMessageW(name, message, Some(WPARAM(w)), Some(LPARAM(l))) }.0;
+        // The dialog writes its own suggestion when it finishes loading.
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        // Typed, because the dialog does not notice a text that is set, and would save
+        // with its suggestion wherever the user was last.
+        send(EM_SETSEL, 0, -1);
+        path.encode_utf16().for_each(|c| _ = send(WM_CHAR, c.into(), 0));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let mut buffer = [0u16; 1024];
+        let length = send(WM_GETTEXT, buffer.len(), buffer.as_mut_ptr() as isize) as usize;
+        let typed = String::from_utf16_lossy(&buffer[..length]);
+        if typed != path {
+            return Some(format!("typed {typed}"));
+        }
+        // The dialog for folders only listens to its button.
+        let button = unsafe { GetDlgItem(Some(dialog), IDOK.0) }.ok()?;
+        return unsafe { PostMessageW(Some(button), BM_CLICK, WPARAM(0), LPARAM(0)) }.ok().map(|()| "ok".into());
+    }
+    press(IDCANCEL.0).map(|()| "ok".into())
+}
+
+fn answer(window: HWND, line: &str) -> Option<String> {
+    let mut rect = RECT::default();
+    let send = |hwnd, message, wparam: u32| unsafe { SendMessageW(hwnd, message, Some(WPARAM(wparam as usize)), Some(LPARAM(0))) }.0;
+    match line.split_once(' ').unwrap_or((line, "")) {
+        ("button", action) => {
+            let button = unsafe { FindWindowExW(Some(window), None, w!("DoclightMaximizeButton"), None) }.ok()?;
+            match action {
+                "hover" => send(button, WM_NCMOUSEMOVE, HTMAXBUTTON),
+                "press" => send(button, WM_NCLBUTTONDOWN, HTMAXBUTTON),
+                "release" => send(button, WM_NCLBUTTONUP, HTMAXBUTTON),
+                _ => send(button, WM_NCMOUSELEAVE, 0),
+            };
+            let hit = send(button, WM_NCHITTEST, 0);
+            let mut client = RECT::default();
+            unsafe { GetWindowRect(button, &mut rect).and_then(|()| GetWindowRect(window, &mut client)) }.ok()?;
+            let first = unsafe { GetWindow(window, GW_CHILD) }.ok()? == button;
+            Some(format!(
+                "{hit} {} {} {} {} {first}",
+                client.right - rect.left,
+                rect.top - client.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top
+            ))
+        }
+        ("window", _) => {
+            unsafe { GetWindowRect(window, &mut rect) }.ok()?;
+            let (shown, zoomed) = unsafe { (IsWindowVisible(window).as_bool(), IsZoomed(window).as_bool()) };
+            Some(format!("{} {} {} {} {shown} {zoomed}", rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top))
+        }
+        ("close", _) => unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.ok().map(|()| "ok".into()),
+        _ => None,
+    }
+}
+
+fn start(desktop: &str, exe: &str, arguments: impl Iterator<Item = String>) -> windows::core::Result<PROCESS_INFORMATION> {
+    let wide = |s: String| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let mut line = wide(arguments.fold(format!("\"{exe}\""), |line, a| format!("{line} \"{a}\"")));
+    let mut place = wide(desktop.to_string());
+    let startup =
+        STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, lpDesktop: PWSTR(place.as_mut_ptr()), ..Default::default() };
+    let mut process = PROCESS_INFORMATION::default();
+    let line = Some(PWSTR(line.as_mut_ptr()));
+    unsafe { CreateProcessW(None, line, None, None, false, PROCESS_CREATION_FLAGS(0), None, None, &startup, &mut process)? };
+    Ok(process)
+}
+
+fn own_station() -> windows::core::Result<String> {
+    const ALL_ACCESS: u32 = 0x37f;
+    let mut name = [0u16; 128];
+    let size = std::mem::size_of_val(&name) as u32;
+    unsafe {
+        // Only administrators may choose its name.
+        let station = CreateWindowStationW(None, 0, ALL_ACCESS, None)?;
+        SetProcessWindowStation(station)?;
+        GetUserObjectInformationW(HANDLE(station.0), UOI_NAME, Some(name.as_mut_ptr().cast()), size, None)?;
+    }
+    Ok(String::from_utf16_lossy(&name).trim_end_matches('\0').to_string())
+}
+
+fn main() -> windows::core::Result<()> {
+    let name = format!("doclight-test-{}", std::process::id());
+    let access = DESKTOP_CREATEWINDOW.0 | DESKTOP_ENUMERATE.0 | DESKTOP_READOBJECTS.0 | DESKTOP_WRITEOBJECTS.0;
+    let station = if std::env::var_os("DOCLIGHT_OWN_CLIPBOARD").is_some() { own_station()? } else { "winsta0".into() };
+    let desktop = unsafe { CreateDesktopW(&HSTRING::from(&name), None, None, DESKTOP_CONTROL_FLAGS(0), access, None)? };
+    let place = format!("{station}\\{name}");
+    let mut arguments = std::env::args().skip(1);
+    let exe = arguments.next().unwrap_or_default();
+    let mut process = start(&place, &exe, arguments)?;
+    unsafe { SetThreadDesktop(desktop)? };
+    println!("pid {}", process.dwProcessId);
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        if let Some(file) = line.strip_prefix("run ") {
+            let ended = start(&place, &exe, [file.to_string()].into_iter())
+                .map(|p| unsafe { WaitForSingleObject(p.hProcess, 20_000) } == WAIT_OBJECT_0);
+            println!("{}", ended.unwrap_or(false));
+            continue;
+        }
+        if let Some((folder, file)) = line.strip_prefix("twin ").and_then(|l| l.split_once('|')) {
+            const DATA: &str = "DOCLIGHT_DATA_DIR";
+            let before = std::env::var_os(DATA).unwrap_or_default();
+            std::env::set_var(DATA, folder);
+            let ended = start(&place, &exe, [file.to_string()].into_iter()).map(|p| unsafe {
+                let ended = WaitForSingleObject(p.hProcess, 20_000) == WAIT_OBJECT_0;
+                let _ = TerminateProcess(p.hProcess, 1);
+                ended
+            });
+            std::env::set_var(DATA, before);
+            println!("{}", ended.unwrap_or(false));
+            continue;
+        }
+        if line == "restart" {
+            unsafe {
+                TerminateProcess(process.hProcess, 1)?;
+                WaitForSingleObject(process.hProcess, 5_000);
+            }
+            process = start(&place, &exe, std::iter::empty())?;
+            println!("pid {}", process.dwProcessId);
+            continue;
+        }
+        if line == "windows" || line == "dismiss" || line.starts_with("answer ") || line.starts_with("hurry ") {
+            println!("{}", dialog(desktop, &line).unwrap_or_else(|| "none".into()));
+            continue;
+        }
+        let window = main_window(desktop, process.dwProcessId);
+        println!("{}", window.and_then(|w| answer(w, line.trim())).unwrap_or_else(|| "none".into()));
+    }
+    let _ = unsafe { TerminateProcess(process.hProcess, 0) };
+    Ok(())
+}

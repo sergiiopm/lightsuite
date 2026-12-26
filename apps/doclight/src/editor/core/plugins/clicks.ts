@@ -32,16 +32,32 @@ const boxAt = (view: EditorView, pos: number): Box | null => {
   return box.width || box.height ? box : null;
 };
 
+/** Where the lines of a paragraph are, without the objects that are out of them. */
+function linesOf(dom: HTMLElement): Box[] {
+  const range = dom.ownerDocument.createRange();
+  range.selectNodeContents(dom);
+  const boxes = Array.from(range.getClientRects()).filter((box) => box.height > 0);
+  const key = ({ left, top, right, bottom }: Box) => [left, top, right, bottom].map(Math.round).join();
+  const out = new Set(Array.from(dom.querySelectorAll(".dl-anchored, .dl-anchored *"), (element) => key(element.getBoundingClientRect())));
+  return out.size ? boxes.filter((box) => !out.has(key(box))) : boxes;
+}
+
 /** The paragraph nearest to the point inside `parent`, on the page that was clicked if it has any. */
 function nearestBlock(view: EditorView, parent: PmNode, start: number, point: Point, page: Box | null): number {
   const children: { node: PmNode; pos: number }[] = [];
   parent.forEach((node, offset) => {
     if (node.isTextblock || !node.isLeaf) children.push({ node, pos: start + offset });
   });
-  const boxOf = ({ pos }: { pos: number }) => boxAt(view, pos);
+  const onThePage = (box: Box) => !page || (box.top < page.bottom && box.bottom > page.top);
+  const boxOf = ({ pos }: { pos: number }) => {
+    const dom = view.nodeDOM(pos);
+    // One that goes on in another column has a box where its lines are not.
+    if (dom instanceof HTMLElement && dom.querySelector(":scope .dl-shift:not(.dl-anchored)")) return nearest(linesOf(dom).filter(onThePage), (box) => box, point);
+    return boxAt(view, pos);
+  };
   const onPage = page && children.filter((child) => {
     const box = boxOf(child);
-    return box && box.top < page.bottom && box.bottom > page.top;
+    return box && onThePage(box);
   });
   const child = nearest(onPage?.length ? onPage : children, boxOf, point);
   if (!child) return -1;
@@ -52,9 +68,7 @@ function nearestBlock(view: EditorView, parent: PmNode, start: number, point: Po
 function nearestInLine(view: EditorView, pos: number, point: Point, page: Box | null): number {
   const dom = view.nodeDOM(pos) as HTMLElement;
   const end = pos + view.state.doc.nodeAt(pos)!.nodeSize - 1;
-  const range = dom.ownerDocument.createRange();
-  range.selectNodeContents(dom);
-  const boxes = Array.from(range.getClientRects()).filter((box) => box.height > 0);
+  const boxes = linesOf(dom);
   const onPage = page ? boxes.filter((box) => box.top < page.bottom && box.bottom > page.top) : [];
   const all = onPage.length ? onPage : boxes;
   const beside = nearest(all, (box) => box, point);
@@ -63,7 +77,42 @@ function nearestInLine(view: EditorView, pos: number, point: Point, page: Box | 
   const line = nearest(all.filter((box) => box.top < beside.bottom - 1 && box.bottom > beside.top + 1), ({ left, right }) => ({ left, right, top: point.y, bottom: point.y }), point)!;
   const within = (at: number, from: number, to: number) => Math.max(from, Math.min(at, to));
   const found = view.posAtCoords({ left: within(point.x, line.left + 0.5, line.right - 0.5), top: within(point.y, line.top + 1, line.bottom - 1) });
-  return found && found.pos > pos && found.pos <= end ? found.pos : point.x > line.right || point.y > line.bottom ? end : pos + 1;
+  if (found && found.pos > pos && found.pos <= end) {
+    const caret = view.coordsAtPos(found.pos);
+    if (!outside((caret.top + caret.bottom) / 2, line.top, line.bottom)) return found.pos;
+  }
+  return nearestLetter(view, dom, line, point) ?? (point.x > line.right || point.y > line.bottom ? end : pos + 1);
+}
+
+/** The browser finds nothing where something covers the line, as a floating picture does. */
+function nearestLetter(view: EditorView, dom: HTMLElement, line: Box, { x }: Point): number | null {
+  let found: (() => number) | null = null;
+  let least = Infinity;
+  const consider = (box: Box, before: () => number, after: (() => number) | null) => {
+    if (outside((box.top + box.bottom) / 2, line.top, line.bottom) || outside((box.left + box.right) / 2, line.left, line.right)) return;
+    if (Math.abs(x - box.left) < least) [least, found] = [Math.abs(x - box.left), before];
+    if (after && Math.abs(x - box.right) < least) [least, found] = [Math.abs(x - box.right), after];
+  };
+  const range = dom.ownerDocument.createRange();
+  const texts = dom.ownerDocument.createTreeWalker(dom, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode as Text;
+    range.selectNodeContents(node);
+    if (node.parentElement?.closest("[contenteditable=false]") || !Array.from(range.getClientRects()).some((box) => box.top < line.bottom && box.bottom > line.top)) continue;
+    for (let offset = 0; offset < node.length; offset += 1) {
+      range.setStart(node, offset);
+      range.setEnd(node, offset + 1);
+      const box = range.getBoundingClientRect();
+      // After the space that ends a line, the cursor would be in the next one.
+      if (box.width) consider(box, () => view.posAtDOM(node, offset), /\s/.test(node.data[offset]) ? null : () => view.posAtDOM(node, offset + 1));
+    }
+  }
+  const pos = view.posAtDOM(dom, 0);
+  view.state.doc.nodeAt(pos - 1)!.descendants((node, offset) => {
+    const box = node.isLeaf && !node.isText ? boxAt(view, pos + offset) : null;
+    if (box) consider(box, () => pos + offset, () => pos + offset + node.nodeSize);
+  });
+  return (found as (() => number) | null)?.() ?? null;
 }
 
 /** Start of the paragraph around a position, also from inside a field. */
@@ -127,8 +176,9 @@ export function clicksPlugin(inStory = false): Plugin {
         // Dragging selects, moves or resizes.
         if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 3) return;
         if (!view.dom.contains(target)) {
-          // The page and what is around it. Headers and notes answer on their own, and so do scroll bars.
-          if (inStory || !(target.contains(view.dom) || target.closest(".dl-pages")) || target.closest(".dl-story-hit,.dl-note-slice")) return;
+          // The page and what is around it. Notes answer on their own, and so do scroll bars. A header only opens with a
+          // double click, and one leaves the cursor in the nearest line of its page.
+          if (inStory || !(target.contains(view.dom) || target.closest(".dl-layer")) || target.closest(".dl-note-slice")) return;
           const box = target.getBoundingClientRect();
           if (event.clientX - box.left > target.clientLeft + target.clientWidth || event.clientY - box.top > target.clientTop + target.clientHeight) return;
           if (target === page.documentElement || target === page.body) return;

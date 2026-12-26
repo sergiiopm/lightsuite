@@ -47,6 +47,7 @@ export const en: typeof es = {
   replace: "Replace",
   number: "Keep and number",
   imagesLost: "One image could not be read, and its text is there instead.|{count} images could not be read, and their text is there instead.",
+  commentsNotPasted: "{count} comment wasn't pasted. Only the text of the document can have comments.|{count} comments weren't pasted. Only the text of the document can have comments.",
   notPasted: "{count} object wasn't pasted, because it only works in the document it comes from.|{count} objects weren't pasted, because they only work in the document they come from.",
   autosaveFailed: "The recovery copy can't be saved. Save the document yourself. {reason}",
   and: " and ",

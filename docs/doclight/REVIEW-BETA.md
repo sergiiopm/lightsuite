@@ -4,7 +4,7 @@
 The documents were made by Word 365 for this review and are not in the corpus. Word was the judge.
 "Confirmed" means seen in this exe. Lines are those of e49415b, under `apps/doclight` unless another path is given.
 
-**Verdict: the owner can install it.** No text was lost in a saved file, Word opened every file, and nothing changed where
+**Verdict: it can be installed.** No text was lost in a saved file, Word opened every file, and nothing changed where
 nobody had edited. One rule until there is a build with finding 1 fixed (4717413): do not update a table of contents, nor send a PDF whose
 pages matter, from a document in Aptos, which is Word's own default font. Finish those in Word.
 
@@ -152,7 +152,7 @@ keys, and its data only if the box is ticked. There are no automatic updates, an
 - Installing, updating and uninstalling for real, and "Open with".
 - Printing on paper, a full disk, a power cut, network and cloud folders, a screen reader, a real input method.
 - Speed. The PC was busy.
-- Adding to the Windows dictionary, so as not to change the owner's.
+- Adding to the Windows dictionary, so as not to change the one of the user.
 - Antivirus: Windows refused to start a script of this review that wrote files with commands inside. They were replaced by harmless ones, so DDE fields were not tried.
 
 ## Review of beta.2
@@ -223,7 +223,7 @@ True, with 51 documents in the corpus, except for two phrases. "Several windows"
 ### Not checked
 
 - The installer, "Open with", paper, and the same list as in the review of beta.1.
-- Real Ctrl+C and Ctrl+V with whole documents. The page got its own clipboard, so as not to touch the owner's. `shell.mjs clipboard` uses the real one, apart, with a short text.
+- Real Ctrl+C and Ctrl+V with whole documents. The page got its own clipboard, so as not to touch the one of the user. `shell.mjs clipboard` uses the real one, apart, with a short text.
 - Pasting sections with tracked changes on, borders measured from the text in own documents, and side panels other than cards, find and notices.
 - `native.mjs`, which needs another build, `start.mjs`, the `panic` and `licenses` groups, and the whole suite of the interface. 118 of its tests were run, in eight files, and the 69 of `crates/docx`. All pass.
 
@@ -247,3 +247,94 @@ steps added to `beta.mjs` and `fonts.mjs`, which were only run with it.
   footer from the one before then shows that of the pasted one, and now it does here. `commands.test.ts`, `behavior.test.ts` and `beta.mjs`.
 - **Tests.** `keepHeaders` is gone, and what replaces it fails without it. In 613275d, `uncover`, `keepLineInSight` and the check of the tables of a font have theirs.
 - **The READMEs.** Corrected both phrases.
+
+## Review of beta.3
+
+25 December 2026. `doclight-beta.exe` of 6a72813 (SHA-256 `d26c8f59…353949`), run hidden with its own data. The changes are those of 1436aa6..6a72813. The documents
+were made by Word 365 for this review and are not in the corpus. The full comparison with Word is a separate review.
+
+**Verdict: hand it over.** The corrections close the findings. No text, object or file was lost in anything tried here. What is left is minor, and two of the faults are new in this beta, A and B.
+
+### What was checked
+
+| # | State | How |
+|---|---|---|
+| 1. PDF and printing | Closed, see C | Own files of 14 and 196 pages, with far pictures, a PNG of 11000×8000, broken ones, and old formats. All the pages come out, the question and the notice count well, and the file on disk does not change. Typing during the export goes to the document. Closing the window during it leaves no half file. A folder that disappears gives a notice |
+| 2. Objects to another document | Closed, see F | Two charts (one linked to an outside workbook), two SmartArt, an embedded Word file, WordArt, pictures in header and notes. Whole document copied, source closed, pasted once and twice, undone, redone, cut and pasted back, saved each time and opened again. No repeated, missing or orphan part. Word opens the four results it was given without repair |
+| 3. Typing after a click | Closed for the text, see A and E | About 900 clicks over a grid at 1180 and 820 px and at 67 %, in columns, tables and next to floating pictures. After each, a letter and an undo, and the text is whole. In right-to-left and left-to-right text cut by a page, all lines right, also at 125 and 150 % |
+| 4. Typing during a reload | Closed, see D | Five kinds of change made by another program, the same paragraph included. What was typed arrives whole and in order, and undo takes only that |
+| 5. Pasted sections | **The author is right** | See below |
+| 6. Cells and joins | Closed, see B | Own merged cells and joins with tracked changes, accepted and rejected, equal to Word paragraph by paragraph |
+| 7. Saving | No step back | See below |
+
+**5.** In Word, through `FormattedText`, `InsertFile` and `InsertXML`, a section that inherits its footer shows the one of the pasted section after a paste before it. The three agree, and Doclight's saved file has the same
+footers, headers and orientation. Ctrl+V of Word itself was not used, so as not to touch the clipboard of the person.
+
+**7.** Four documents with unsaved work, two of them with objects pasted from a third. The app was killed. All four came back, each with its own text, and after saving no part was missing. The files on disk had not been touched before that. `contentOf` did not change.
+
+### Faults
+
+**A. Minor, new in this beta. A click in the right margin beside a floating picture can send the cursor to the end of the paragraph.** `nearestInLine` in `src/editor/core/plugins/clicks.ts`. When `posAtCoords` finds nothing in the paragraph, the
+result is the `end` of the whole paragraph and not that of the line. With one column it was 1 line in each of two documents, of 34 and of 204 lines, always 336 px away. With two columns and a paragraph that goes on in the next page it was
+7 or 8 of 28, and the cursor was on the next page, out of sight. Beta.2 stays at the right height in all of them. What is typed is not lost, and undo takes it back. **Fix:** fall back to the end of `line`.
+
+**B. Minor, new in this beta. Splitting a merged cell that begins with a table repeats a letter.** `splitCell` in `src/editor/core/commands/tables.ts`. If the last block of the first column is a table, an empty paragraph is added to `own`, and
+its size is then counted when cutting the first cell, so the cut starts two positions late. "Hola mundo" goes to its place and an extra "H" stays in the first cell, also in the saved file. **Fix:** measure `own` before adding the paragraph, and insert it.
+
+**C. Minor. Exporting a second document while the first is being made does nothing, and its notice never goes away.** `output` in `src/app/output.ts`. It says "Preparando las páginas de B", B has no PDF, and the notice stays after A ends, because
+`dismissTag` only takes the one of A. The person may believe that it is still working. **Fix:** say that another export is under way, and remove that notice at the end. In the same file, closing the tab during the export gives
+an error in English inside the Spanish notice, "The view has no pagination".
+
+**D. Minor. After a reload the cursor is kept as a number.** `showAgain` in `src/app/files.ts`. If the other program added text before it, what is typed lands inside another word, as in "pueAbc finrto". Nothing is lost.
+**Fix:** look for the same paragraph, or go to the start of the one at that place.
+
+**E. Minor, also in beta.2. One click on a header or a footer, and typing, writes where the cursor was before**, maybe out of sight. It opens with a double click, as in Word.
+
+**F. Minor, also in beta.2. Comments do not go with the text to another document, and nothing says so.** The notice for what cannot come does not count them.
+
+### Tests
+
+Twenty-eight pieces of the corrections were undone one by one in a copy of the repository, twenty of the interface and eight of `crates/docx`, and their tests run again. Twenty-two make a test fail, as they should. Six do not:
+
+- `MOVES_ONLY` in `track/rewrite.ts`. The test that splits a cell with changes tracked passes without it.
+- The headers, footers and notes in `undrawnIn` (`src/app/undrawn.ts`). A chart that is only in a header could stop being named before the PDF.
+- `pasteCopied` in the paste of the menu (`src/shell/commands.ts`). No test names it.
+- `drop_added` in `unused.rs`, and the ready drawing of a diagram that was just added in `copies.rs`.
+- `ignoreMutation` of tabs. `clicksPlugin` settles the same clicks by itself, so this one is no gap.
+
+On this exe pass `beta`, `clicks`, `objects`, `output`, `fonts`, `marks`, `cards`, `contract`, `proposal`, `merge`, `messages`, and the groups `files`, `window`, `clipboard`, `restart`, `crash` and `twins` of `shell.mjs`.
+The PDF of 200 photographs did not end in its 100 seconds with the PC busy. Repeated alone, it did in 21.
+
+### The READMEs
+
+What changed in them is true, with three exceptions, all small:
+
+- `src/editor/core/README.md` says that a click "never leaves the old cursor for the next key". By E, not in headers and footers. And by A, it is not always the nearest line.
+- `apps/doclight/README.md` says that Doclight "tells you when it finds something it cannot show". Gradients and arrowheads are not drawn and nothing says it, as `handoff/layout.md` admits. One line under "Known limits" is enough.
+- The "Not tested" list of the root README leaves out the full disk, which the one of Doclight has.
+
+### Not checked
+
+- Printing on paper, and the dialog of Windows beyond opening it. Installer, "Open with", network and cloud folders, and a full disk.
+- Real Ctrl+C and Ctrl+V with whole documents. The page got its own clipboard, so as not to touch the one of the user. `shell.mjs clipboard` uses the real one, apart, with a short text.
+- Groups of shapes in own documents, since Word would not make them hidden. `objects.mjs` covers them with file 35.
+- Clicks on text with tracked changes in right-to-left paragraphs, and in the notes at the foot of the page.
+- `native.mjs`, `start.mjs`, the `panic` and `licenses` groups, and the whole suite of the interface. Only the files of the corrections were run.
+
+### Answers, for beta 4
+
+What Doclight has to do was measured in Word 365 before each correction. Each of the new tests was run without its correction and fails.
+
+- **A.** Fixed in bfe2f01. The place that is found has to be in the line that was clicked. If it is not, the nearest letter of that line is taken. `tests/layout/clicks-beside.test.ts`.
+- **B, and finding 26 of `tools/word-qa/FINDINGS.md`.** Fixed in b891ca3. A cell that has a table in it keeps all its content in the first cell when it is split. With "Suggest changes" on, Word
+  merges, splits, adds and takes out columns without marking it, so there is nothing to accept or reject afterwards, and now Doclight does the same. Rows are marked, as before.
+  Whole rows that are merged become one. `tests/editor/tables.test.ts` compares 21 cases with what Word has after saving, opening, and accepting or rejecting (`tests/editor/word/tables_in_word.py`), and `beta.mjs` does it in the app.
+- **C.** Fixed in 8981764. A second PDF says which document is being prepared, no notice stays, and closing the tab before the pages are ready says so in the language of the app. Closed later, the PDF is finished and a notice says it. `tests/app/output.test.ts` and `output.mjs`.
+- **D.** Fixed in 272eb39. The cursor goes to the same words, wherever they are now. If they are gone, to the paragraph at that place. `src/app/place.ts`, `tests/app/place.test.ts`, `files.test.ts` and `beta.mjs`.
+- **E.** Fixed in 80437ab and 94ac107. In Word, one click on a header or a footer puts the cursor in the nearest line of the text of that page, and it is what it does now. `tests/layout/clicks.test.ts` and `clicks.mjs`.
+- **F.** Fixed in d26858e. As in Word, a comment goes when all of its text is copied, with its replies, author, date and state, and does not when only a part is. Copied inside its document it is repeated. Word has no
+  comments in notes, headers or footers, and leaves them out in silence. Doclight does too, and says how many. `behavior.test.ts` and `objects.mjs`.
+- **Tests.** Five of the six have theirs, in b891ca3 and f5c8345. `ignoreMutation` of tabs has none, for the reason given above.
+- **The READMEs.** The three lines are corrected.
+
+New, and not corrected. **In a section with columns, a floating picture that text goes around is not well laid out.** It can be drawn in another column, with a hole where the text avoids it, and text can go over the bottom margin.

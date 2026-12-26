@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slidelight, tres propuestas</title>
+<style>
+/*@@FACES@@*/
+:root{color-scheme:light;--bg:#f7f7f8;--ink:#17181a;--ink-2:#5b5e63;--ink-3:#63676d;--hair:#d9dbde;--hover:#e9eaec;--rule:rgb(23 24 26/.2)}
+[data-theme=dark]{color-scheme:dark;--bg:#1a1b1e;--ink:#eeeff1;--ink-2:#a7abb2;--ink-3:#8b9098;--hair:#33363b;--hover:#2a2c30;--rule:rgb(238 239 241/.24)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.5 "Schibsted Grotesk","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+header{display:flex;align-items:center;gap:12px;padding:20px 40px 0}
+header svg{width:26px;height:26px}header b{font-weight:700}
+header button{margin-left:auto;border:0;background:none;font:inherit;font-size:13px;color:var(--ink-2);height:32px;padding:0 10px;border-radius:5px;cursor:pointer}
+header button:active{background:var(--hair)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+main{padding:28px 40px 56px;max-width:1560px;margin:auto}
+h1{font:700 32px/1.15 "Schibsted Grotesk",sans-serif;letter-spacing:-.018em;margin:0 0 10px;text-wrap:balance}
+.lead{margin:0 0 32px;max-width:68ch;color:var(--ink-2);text-wrap:pretty}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 32px}
+article{display:grid;grid-template-rows:subgrid;grid-row:span 6;row-gap:0;align-content:start}
+.shot{display:block;color:inherit;text-decoration:none}
+.shot img{display:block;width:100%;height:auto;aspect-ratio:1440/900;box-shadow:0 0 0 1px var(--hair)}
+[data-theme=light] .d,[data-theme=dark] .l{display:none}
+h2{font:700 21px/1.2 "Schibsted Grotesk",sans-serif;letter-spacing:-.01em;margin:18px 0 4px}
+h2 a{color:inherit;text-decoration-thickness:1px;text-underline-offset:4px;text-decoration-color:var(--rule)}
+h2 span{font-size:13px;font-weight:600;letter-spacing:0;margin-left:10px;padding-left:9px;border-left:3px solid var(--ink)}
+p{margin:0;text-wrap:pretty}
+dl{margin:0;padding:14px 0 0 0}
+dt{font-size:13px;color:var(--ink-3)}dd{margin:0}
+table{border-collapse:collapse;width:100%;margin:44px 0 0;table-layout:fixed;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 24px 9px 0;border-top:1px solid var(--hair)}
+thead th{border:0;font-weight:700}tbody th{font-weight:500;color:var(--ink-2)}col.a{width:19%}
+.rec{margin-top:44px;padding-left:18px;border-left:3px solid var(--ink);max-width:76ch}
+.rec h2{margin:0 0 6px}.rec p+p{margin-top:10px}
+@media(hover:hover) and (pointer:fine){.shot:hover img{box-shadow:0 0 0 2px var(--ink)}header button:hover{background:var(--hover)}h2 a:hover{text-decoration-color:currentColor}}
+@media(max-width:1000px){header{padding-inline:24px}main{padding-inline:24px}.three{grid-template-columns:minmax(0,1fr);gap:40px}article{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto;gap:0 24px;grid-row:auto}article .shot{grid-row:1/7}article h2{margin-top:0}article dl{padding-top:8px}article>div,article>dl{grid-column:2}}
+</style>
+</head>
+<body>
+<header><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#f4511e" fill-rule="evenodd" d="M3 21.6H47.4V57H3ZM14 32.6V46H36.4V32.6ZM16.6 8H61V43.4H50V19H16.6Z"/></svg><b>Slidelight</b><button id="t">Oscuro</button></header>
+<main>
+<h1>Tres maneras de hacer una presentación</h1>
+<p class="lead">Las tres abren la misma propuesta de doce diapositivas y se pueden usar. Cambia dónde viven las diapositivas y por dónde empiezas a trabajar. En las tres, abrir, guardar y exportar son de muestra, y ninguna ha abierto todavía un PowerPoint real.</p>
+<div class="three">
+<article><a class="shot" href="escena.html"><img class="l" src="@@SHOT:escena-1440@@" alt="Escena, la diapositiva grande con la línea de tiempo debajo"><img class="d" src="@@SHOT:escena-1440-oscuro@@" alt="Escena en oscuro"></a>
+<div><h2><a href="escena.html">Escena</a></h2><p>La diapositiva ocupa la ventana y la presentación es una línea de tiempo.</p></div>
+<dl><dt>Lo que hace mejor</dt><dd>Es la que da más sitio a la diapositiva mientras la editas, y dice si vas a pasarte de tiempo.</dd></dl>
+<dl><dt>Lo que cuesta</dt><dd>No ves todas a la vez. Reordenar va de una en una.</dd></dl>
+<dl><dt>Prueba esto</dt><dd>Arrastra por la línea. Después pulsa Ensayar, pasa con las flechas y para el reloj.</dd></dl>
+<dl><dt>Límite de la maqueta</dt><dd>El reloj del ensayo va veinte veces más rápido que el real.</dd></dl></article>
+<article><a class="shot" href="guion.html"><img class="l" src="@@SHOT:guion-1440@@" alt="Guion, el texto a la izquierda y la diapositiva a la derecha"><img class="d" src="@@SHOT:guion-1440-oscuro@@" alt="Guion en oscuro"></a>
+<div><h2><a href="guion.html">Guion</a><span>La que recomiendo</span></h2><p>Escribes un texto seguido y cada diapositiva se compone sola.</p></div>
+<dl><dt>Lo que hace mejor</dt><dd>Pasa de la idea a la propuesta escrita sin colocar cajas. Las notas van en el mismo texto y al presentar son el teleprónter.</dd></dl>
+<dl><dt>Lo que cuesta</dt><dd>Es la más cara de construir y la que peor lleva los PowerPoint de otros. Si están hechos con cajas sueltas, el guion saldrá desordenado o incompleto y habrá que trabajar sobre la diapositiva, que es más pequeña.</dd></dl>
+<dl><dt>Prueba esto</dt><dd>Al final de una línea pulsa Intro dos veces y escribe un título y tres líneas que empiecen por una cifra.</dd></dl>
+<dl><dt>Límite de la maqueta</dt><dd>El guion solo admite texto sencillo, así que al pegar se pierden las negritas y los enlaces.</dd></dl></article>
+<article><a class="shot" href="mural.html"><img class="l" src="@@SHOT:mural-1440@@" alt="Mural, todas las diapositivas por secciones"><img class="d" src="@@SHOT:mural-1440-oscuro@@" alt="Mural en oscuro"></a>
+<div><h2><a href="mural.html">Mural</a></h2><p>Toda la presentación en una pared. Te acercas para escribir y te alejas para ordenar.</p></div>
+<dl><dt>Lo que hace mejor</dt><dd>Ordena la historia, saca versiones cortas y cambia todos los títulos a la vez. Al presentar saltas a cualquier diapositiva.</dd></dl>
+<dl><dt>Lo que cuesta</dt><dd>Hay que entrar y salir para editar. Con sesenta diapositivas las miniaturas ya no se leen.</dd></dl>
+<dl><dt>Prueba esto</dt><dd>Abre Reunión corta y quita o añade diapositivas. Haz doble clic en una para editarla.</dd></dl>
+<dl><dt>Límite de la maqueta</dt><dd>Nueva versión recorta con una regla sencilla de minutos, sin leer lo que dicen las diapositivas.</dd></dl></article>
+</div>
+<table><colgroup><col class="a"><col><col><col></colgroup><thead><tr><th></th><th>Escena</th><th>Guion</th><th>Mural</th></tr></thead><tbody>
+<tr><th>Cómo te mueves</th><td>Por la línea de tiempo</td><td>Por el texto</td><td>Por la pared</td></tr>
+<tr><th>Dónde se ajusta el diseño</th><td>En la barra y sobre la diapositiva</td><td>En las composiciones de debajo</td><td>En la barra, en una o en todas</td></tr>
+<tr><th>Las notas</th><td>Debajo, siempre a la vista</td><td>Dentro del guion</td><td>Debajo, al acercarte</td></tr>
+<tr><th>Al presentar ves</th><td>El tiempo real sobre el previsto</td><td>Tus palabras en grande</td><td>El mapa entero para saltar</td></tr>
+<tr><th>Con un PowerPoint hecho por otros</th><td>No cambia nada, se edita sobre la diapositiva</td><td>El guion sale bien si los textos están en los huecos de la plantilla, y mal si son cajas sueltas</td><td>No cambia nada, se edita sobre la diapositiva</td></tr>
+<tr><th>Lo que añade al coste, a ojo</th><td>Poco, la línea de tiempo y el ensayo</td><td>Mucho, un guion sincronizado, las composiciones y sacar el guion de archivos ajenos</td><td>Algo, las versiones y el cambio en todas a la vez</td></tr>
+<tr><th>Ancho de la diapositiva en una ventana de 1440</th><td>1072 px</td><td>808 px, o 1035 px con el guion oculto</td><td>1045 px de cerca</td></tr></tbody></table>
+<div class="rec"><h2>Elegiría Guion, con una condición</h2>
+<p>Una propuesta para un cliente es primero un texto. Guion es la única que ayuda en esa parte y la que más se parece a Doclight.</p>
+<p>La condición es probar antes cómo sale el guion de unos cuantos PowerPoint reales. Si casi siempre vas a retocar presentaciones de otros, elige Escena, que debería costar menos y no depende de eso.</p>
+<p>A cualquiera de las dos le sentarían bien las versiones de Mural.</p></div>
+</main>
+<script>
+const t=document.getElementById("t"),r=document.documentElement,links=[...document.querySelectorAll("article a")];
+t.onclick=()=>{const d=r.dataset.theme!=="dark";r.dataset.theme=d?"dark":"light";t.textContent=d?"Claro":"Oscuro";links.forEach(a=>a.href=a.getAttribute("href").split("?")[0]+(d?"?tema=dark":""))};
+</script>
+</body>
+</html>

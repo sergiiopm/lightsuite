@@ -1,7 +1,5 @@
 /** Places floating objects on their page and works out the room text has to leave them. */
 import { PX_PER_EMU } from "./geometry";
-import type { Box } from "./boxes";
-import type { wrapSide } from "./floating";
 import type { PageLayout, PlacedBox } from "./paginate";
 
 export interface AnchorAttrs {
@@ -28,7 +26,7 @@ const aligned = (align: string | undefined, from: number, to: number, size: numb
 /** Page coordinates of an object. `paragraph` is the block that holds it. */
 export function objectArea(
   anchor: AnchorAttrs, size: { width: number; height: number }, page: PageLayout,
-  column: { left: number; width: number }, paragraph: { left: number; top: number },
+  column: { left: number; width: number }, paragraph: { left: number; top: number; line?: number },
 ): Area {
   const { geometry } = page;
   const even = page.number % 2 === 0;
@@ -45,7 +43,7 @@ export function objectArea(
     outsideMargin: [geometry.bottom, geometry.height],
   };
   const [x0, x1] = spansH[anchor.hRel ?? "column"] ?? [column.left, column.left + column.width];
-  const [y0, y1] = spansV[anchor.vRel ?? "paragraph"] ?? [paragraph.top, geometry.height];
+  const [y0, y1] = spansV[anchor.vRel ?? "paragraph"] ?? [anchor.vRel === "line" ? (paragraph.line ?? paragraph.top) : paragraph.top, geometry.height];
   const left = anchor.hAlign
     ? aligned(anchor.hAlign, x0, x1, size.width, even)
     : x0 + (anchor.hOffset ?? 0) * PX_PER_EMU;
@@ -55,31 +53,56 @@ export function objectArea(
   return { left, top, right: left + size.width, bottom: top + size.height };
 }
 
+/** A cell in page coordinates, by its edges and by the room of its text. */
+export interface CellArea { left: number; right: number; top: number; from: number; to: number }
+
+export function cellArea(cell: HTMLElement, page: { left: number; top: number }, scale = 1): CellArea {
+  const { left, right, top } = cell.getBoundingClientRect();
+  const css = getComputedStyle(cell);
+  const start = (left - page.left) / scale;
+  const end = (right - page.left) / scale;
+  return { left: start, right: end, top: (top - page.top) / scale, from: start + parseFloat(css.paddingLeft), to: end - parseFloat(css.paddingRight) };
+}
+
+/** The same in a cell, that is the page of its objects: measured in Word 365. What goes by the page or by its margins
+    starts at the top of the cell, also when it asks for the middle or the bottom. */
+export function objectInCell(
+  anchor: AnchorAttrs, size: { width: number; height: number }, cell: CellArea, paragraph: { left: number; top: number; line?: number },
+): Area {
+  const start: [number, number] = [cell.left, cell.from];
+  const end: [number, number] = [cell.to, cell.right];
+  const spans: Record<string, [number, number]> = {
+    page: [cell.left, cell.right], leftMargin: start, insideMargin: start, rightMargin: end, outsideMargin: end, character: [paragraph.left, cell.to],
+  };
+  const [x0, x1] = spans[anchor.hRel ?? "column"] ?? [cell.from, cell.to];
+  const left = anchor.hAlign ? aligned(anchor.hAlign, x0, x1, size.width, false) : x0 + (anchor.hOffset ?? 0) * PX_PER_EMU;
+  const follows = /^(?:paragraph|line)$/.test(anchor.vRel ?? "paragraph");
+  const from = !follows ? cell.top : anchor.vRel === "line" ? (paragraph.line ?? paragraph.top) : paragraph.top;
+  const top = from + (anchor.vAlign ? 0 : (anchor.vOffset ?? 0) * PX_PER_EMU);
+  return { left, top, right: left + size.width, bottom: top + size.height };
+}
+
 export interface Exclusion {
   /** Block the float goes before. */
   host: PlacedBox;
-  /** Where it keeps text out, or `both` when the text goes on at each side: that needs no float. */
-  side: "left" | "right" | "all" | "both";
+  /** Where it keeps text out. */
+  side: "left" | "right" | "all";
   width: number;
   /** From where the float starts to the top of the object, and to its bottom. */
   skip: number;
   height: number;
-  /** From the top of the host to where the float ends. */
-  below: number;
-  affected: Box[];
+  /** The same float has the same one. */
   key: string;
-  /** What `both` leaves out: across, from the left of the column, and down the page. */
-  taken?: { left: number; right: number; top: number; bottom: number };
 }
 
 /** Narrowest strip Word still puts text in: a quarter of an inch, measured in Word 365. */
 export const MIN_STRIP = 24;
 const round = (value: number) => Math.round(value * 64) / 64;
 
-/** The float that keeps text out of `area`, given the blocks of its column. */
+/** The float that keeps text out of `area` in a header, a footer or a note, given its blocks. */
 export function exclusionFor(
   anchor: AnchorAttrs, area: Area, column: { left: number; width: number }, blocks: PlacedBox[],
-  floatTop: (host: PlacedBox) => number, text: ReturnType<typeof wrapSide> = "largest",
+  floatTop: (host: PlacedBox) => number,
 ): Exclusion | null {
   if (anchor.wrap === "none") return null;
   const dist = anchor.dist ?? { t: 0, r: 0, b: 0, l: 0 };
@@ -94,20 +117,14 @@ export function exclusionFor(
   const before = Math.max(0, left - column.left);
   const after = Math.max(0, end - right);
   let side: Exclusion["side"] = before > after ? "right" : "left";
-  if (text === "left" || text === "right") side = text === "left" ? "right" : "left";
   const strip = side === "right" ? before : after;
   if (anchor.wrap === "topAndBottom" || strip < MIN_STRIP) side = "all";
   const width = side === "all" ? column.width : side === "left" ? right - column.left : end - left;
-  const affected = blocks.filter((block) => block.box.index >= host.box.index && block.y < bottom).map((block) => block.box);
-  if (text === "both" && side !== "all" && Math.min(before, after) >= MIN_STRIP) {
-    const taken = { left: round(before), right: round(right - column.left), top: round(top), bottom: round(bottom) };
-    return { host, side: "both", width: 0, skip: 0, height: 0, below: 0, affected, taken, key: `both|${Object.values(taken).join("|")}` };
-  }
   const start = floatTop(host);
   const skip = round(Math.max(0, top - start));
   const height = round(bottom - start);
   if (height <= 0) return null;
-  return { host, side, width: round(width), skip, height, below: start + height - host.y, affected, key: `${side}|${round(width)}|${skip}|${height}` };
+  return { host, side, width: round(width), skip, height, key: `${side}|${round(width)}|${skip}|${height}` };
 }
 
 export function exclusionElement(exclusion: Exclusion): HTMLElement {

@@ -1,5 +1,5 @@
 import { Mark, type Attrs, type Node as PmNode } from "@tiptap/pm/model";
-import { NodeSelection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection, type Selection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { ParagraphProps } from "@/model/document";
 import { getParts, partsAfter, setPart } from "../parts";
 import { PARAGRAPH_KEYS, runPropsToMarks } from "../props";
@@ -128,13 +128,30 @@ const isLinked = (node: PmNode) => node.marks.some((mark) => mark.type.name === 
 const withoutLinkStyle = (marks: readonly Mark[], hyperlinkId: string | undefined) =>
   marks.filter((mark) => !(hyperlinkId && mark.type.name === "charStyle" && mark.attrs.styleId === hyperlinkId));
 
+/** Drawn in its own place and not in the line that holds it. */
+const isFloating = ({ attrs }: PmNode) =>
+  Boolean(attrs.anchor) || /<wp:anchor\b|<v:\w+\b[^>]*\sstyle="[^"]*position:absolute(?![\s\S]*<wp:inline\b)/.test(String(attrs.xml ?? ""));
+
+/** Block kept as the file has it, with nothing to write in. */
+export const isSelectedBlock = (selection: Selection): selection is NodeSelection =>
+  selection instanceof NodeSelection && selection.node.isBlock && selection.node.isAtom;
+
 /**
- * Where typing goes when it must not touch what is there: after a selected object instead of replacing
+ * Where typing goes when it must not touch what is there: beside a selected object instead of replacing
  * it, and out of a field when the cursor is at one of its ends, as updating it would lose the text.
+ * As in Word, what is typed goes before an object in the line and after a floating one, and Enter before both.
+ * A block has no text beside it, and gets a paragraph.
  */
-export function leaveObject(tr: Transaction): Transaction {
+export function leaveObject(tr: Transaction, what: "insert" | "type" | "enter" = "insert"): Transaction {
   const { selection } = tr;
-  if (selection instanceof NodeSelection && selection.node.isInline) return tr.setSelection(TextSelection.create(tr.doc, selection.to));
+  if (isSelectedBlock(selection)) {
+    const at = what === "insert" ? selection.to : selection.from;
+    return tr.insert(at, tr.doc.type.schema.nodes.paragraph.create()).setSelection(TextSelection.create(tr.doc, at + 1));
+  }
+  if (selection instanceof NodeSelection && selection.node.isInline) {
+    const isBefore = what === "enter" || (what === "type" && !isFloating(selection.node));
+    return tr.setSelection(TextSelection.create(tr.doc, isBefore ? selection.from : selection.to));
+  }
   const { $from, empty } = selection;
   if (!empty || $from.parent.type.name !== "field") return tr;
   const { storedMarks } = tr;

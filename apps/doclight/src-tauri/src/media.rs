@@ -85,7 +85,7 @@ mod tests {
         let id = store.open(&source, false).unwrap().id;
         let get = |path: &str| {
             let request = Request::builder().uri(format!("http://doclight-media.localhost{path}")).body(Vec::new()).unwrap();
-            respond(&store, &OfficeFonts::new(None), &request)
+            respond(&store, &OfficeFonts::new(Vec::new()), &request)
         };
         let image = get(&format!("/part/{id}/word%2Fmedia%2Fimage1.png"));
         assert_eq!((image.status().as_u16(), image.headers()["content-type"].to_str().unwrap()), (200, "image/png"));

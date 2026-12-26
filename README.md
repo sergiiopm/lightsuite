@@ -21,17 +21,23 @@ keeps images, headers and comments when it saves a Word file. Work on copies of
 your files.
 
 - **Tested in the real Windows app**, by automatic tests: opening, editing and
-  saving, tracked changes, mail merge, the clipboard, PDF, several documents
-  at once, opening Doclight a second time, and recovery after a crash
+  saving, tracked changes, mail merge, the clipboard, PDF, the print dialog,
+  several documents at once, opening Doclight a second time, and recovery after
+  a crash
 - **Compared with Microsoft Word**: the pages of a set of 51 documents, and the
-  files that Doclight saves
+  files that Doclight saves. The last full comparison of those files was with
+  the second beta, and this is the third
+- **Not drawn yet**: charts, SmartArt, embedded objects and other drawings.
+  They stay in the file, and Doclight warns before it prints or makes a PDF
 - **Not tested**: installing, updating and uninstalling, "Open with", printing
-  on paper, network and cloud folders, and screen readers
+  on paper, network and cloud folders, a full disk, and screen readers
 
 What it is made of:
 
 - **`crates/docx`** reads and saves `.docx` by patching the original file, so
   whatever Doclight does not understand is kept
+- **`crates/drawing`** draws the shapes, SmartArt and charts of Office files, for
+  every application
 - **`apps/doclight/src/editor/core`** is the editor: styles, lists, tables,
   comments, tracked changes, find and replace
 - **`apps/doclight/src/shell`** and **`src/features`** are the interface and its

@@ -5,7 +5,7 @@ use std::path::Path;
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Globalization::{GetUserDefaultGeoName, GetUserDefaultUILanguage, LCIDToLocaleName};
-use windows::Win32::Graphics::Gdi::{EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW};
+use windows::Win32::Graphics::Gdi::{EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, ENUMLOGFONTEXW, LOGFONTW, TEXTMETRICW};
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{SHAddToRecentDocs, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW, SHARD_PATHW};
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND, SW_SHOWNORMAL};
@@ -36,23 +36,58 @@ pub fn fonts() -> Vec<String> {
     names
 }
 
-/// Whether Windows knows a family by this name, also by one of the old ones it translates.
-pub fn has_font(name: &str) -> bool {
-    unsafe extern "system" fn found(_: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, any: LPARAM) -> i32 {
-        unsafe { *(any.0 as *mut bool) = true };
-        0
+/// One of the fonts of a family, by the whole name that Windows gives it, in its own language: "Arial Negrita".
+#[derive(Debug, Clone, PartialEq)]
+pub struct Named {
+    pub family: String,
+    pub name: String,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// What Windows answers to the name of a font.
+#[derive(Debug, PartialEq)]
+pub enum Known {
+    /// A family, also by one of the old names it translates.
+    Family(Vec<Named>),
+    /// The whole name of only one of its fonts. The browser does not find these.
+    One(Named),
+    No,
+}
+
+pub fn look_for_font(name: &str) -> Known {
+    /// Weight from which a font is the bold one of its family.
+    const BOLD: i32 = 600;
+    unsafe extern "system" fn found(font: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, all: LPARAM) -> i32 {
+        // Windows always gives the long form here.
+        let (all, font) = unsafe { (&mut *(all.0 as *mut Vec<Named>), &*(font as *const ENUMLOGFONTEXW)) };
+        let text = |units: &[u16]| String::from_utf16_lossy(&units[..units.iter().position(|&c| c == 0).unwrap_or(units.len())]);
+        let look = &font.elfLogFont;
+        let named = Named { family: text(&look.lfFaceName), name: text(&font.elfFullName), bold: look.lfWeight >= BOLD, italic: look.lfItalic != 0 };
+        // Once for each alphabet it has.
+        if !all.contains(&named) {
+            all.push(named);
+        }
+        1
     }
     let mut wanted = LOGFONTW { lfCharSet: DEFAULT_CHARSET, ..Default::default() };
     // Windows cuts longer names, and always leaves a zero at the end.
     let end = wanted.lfFaceName.len() - 1;
     wanted.lfFaceName.iter_mut().zip(name.encode_utf16().take(end)).for_each(|(to, from)| *to = from);
-    let mut any = false;
+    let mut all: Vec<Named> = Vec::new();
     unsafe {
         let dc = GetDC(None);
-        EnumFontFamiliesExW(dc, &wanted, Some(found), LPARAM(&raw mut any as isize), 0);
+        EnumFontFamiliesExW(dc, &wanted, Some(found), LPARAM(&raw mut all as isize), 0);
         ReleaseDC(None, dc);
     }
-    any && !name.is_empty()
+    let same = |other: &str| other.to_lowercase() == name.to_lowercase();
+    match all.first() {
+        // Without a name it lists them all.
+        _ if name.is_empty() => Known::No,
+        None => Known::No,
+        Some(first) if same(&first.name) && !same(&first.family) => Known::One(first.clone()),
+        Some(_) => Known::Family(all),
+    }
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -174,13 +209,17 @@ mod tests {
     #[test]
     fn knows_which_fonts_are_there() {
         for name in ["Arial", "times new roman", "Helvetica"] {
-            assert!(has_font(name), "{name}");
+            assert!(matches!(look_for_font(name), Known::Family(_)), "{name}");
         }
         for name in ["", "No Such Font", "Arial Nowhere"] {
-            assert!(!has_font(name), "{name}");
+            assert_eq!(look_for_font(name), Known::No, "{name}");
         }
         // The names of the list are the ones asked for.
-        assert!(fonts().iter().all(|name| has_font(name)));
+        assert!(fonts().iter().all(|name| matches!(look_for_font(name), Known::Family(_))));
+        // The whole name depends on the language of Windows, so it is Windows who says it.
+        let Known::Family(all) = look_for_font("Arial") else { panic!("no Arial") };
+        let bold = all.into_iter().find(|font| font.bold && !font.italic).unwrap();
+        assert_eq!(look_for_font(&bold.name.to_uppercase()), Known::One(bold));
     }
 
     #[test]

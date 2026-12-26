@@ -1,5 +1,17 @@
 # Native side handoff
 
+## Where beta 4 is, 26 December 2026
+- Build it and run every test, from `apps/doclight` (about 25 minutes the first time):
+  `node src-tauri/beta.mjs ../../../lightsuite-worktrees/doclight-beta4 ../../../lightsuite-worktrees/doclight-candidate-beta4`
+- **Beta 4 is not built.** One rehearsal ended, on b627900. The second, on 865e2ca, was stopped while it compiled, so no full run has passed yet.
+- Passed: 1212 page tests, the Rust tests, the installer names, and all the tests of the exe but those below.
+- A real fault: drawings of one tab were seen through the others. 1809991 fixes it. The new test in `drawings.mjs` failed on the old exe as it should, and has not run on a fixed one.
+- Old tests, corrected and passing on that exe: `selected`, `output` (35, 38, a new old picture, and two documents with 120 photographs) and `start`.
+- The check for private data took a person's name in the notices for that of the PC. Corrected, not run again.
+- `start` gave 1.6 s to the window with the PC busy, against 0.4 to 0.65 s before. Measure it again with nothing else running.
+- Nothing is half done in the files. The README for the owner is `LEEME.md` in the folder of the result. Images in EMF still show as broken.
+- Next: run the command above on the last commit, look at several tabs with drawings, and read `LEEME.md` against that exe.
+
 Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`
 (see [docx.md](docx.md)).
 
@@ -21,10 +33,17 @@ npx tauri build --debug --no-bundle  builds in seconds, runs slower
   it lives beside Doclight. The publisher matters: Tauri would take "doclight" from the identifier, and share
   `HKCU\Software\doclight`. The spelling dictionary of Windows is the only thing they share.
 - `DOCLIGHT_EXE=<path>` runs every test of `tests/app` on another exe, except `native.mjs`, which needs its own page.
-  `beta.mjs` also wants `DOCLIGHT_EDITION="Doclight Beta 1.0.0-beta.2"`.
+  `beta.mjs` also wants `DOCLIGHT_EDITION`, with the name and the version, such as "Doclight Beta 1.0.0-beta.4".
+- **To make a beta**, raise the version in `beta.conf.json`, commit, and run `node src-tauri/beta.mjs <worktree> <folder> [commit]`. It installs,
+  builds, runs every test on that exe, looks for anything private inside, and gives the two files only if all pass.
+- **Drawings** (`src/drawings.rs`): `draw_objects` draws a few objects of an open document outside its thread, and `drawing_rules` gives the
+  style and the fonts that all share. Nothing here changes a document.
 - **Fonts of Office** (`src/office_fonts.rs`): the page asks by a number, which only a font found inside the folder has. On each
   request the file must still be there, not be a link, and still be a whole font. A cut font counts as missing, so the notice appears.
   One damaged inside is refused by the browser: the text goes in another font, and no notice says so.
+- **A font by its whole name** ("Arial Negrita", "Cambria Bold") is what Word does: if Windows has that whole name, that font. If it only knows
+  the family once the style is taken off ("Arial Bold" on a Spanish Windows), the regular one of the family. Otherwise it is missing. The browser
+  knows no whole names, so the page declares them with `local()`.
 - `DOCLIGHT_OFFICE_FONTS=<folder>` replaces the font cache of Office, only together with `DOCLIGHT_DATA_DIR`. An empty one tests a PC without Aptos.
 - **Set `DOCLIGHT_DATA_DIR` to a new folder to run a build next to the installed app.** It has
   its own data, WebView2 profile and single instance, and stays out of the taskbar menu. Without
@@ -40,8 +59,12 @@ npx vitest run tests/app/backend.test.ts  the browser fallback
 node src-tauri/tests/app/native.mjs       every call of backend.ts in the real app
 cargo build --example hidden              once, from src-tauri, for the next one
 node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, clipboard, restart, crash, twins, licenses
-node src-tauri/tests/app/fonts.mjs        Aptos with the fonts of Office, without them and damaged: add --debug
-node src-tauri/tests/app/output.mjs       PDF and printing with far, broken and 200 big pictures, and what is not drawn: add --debug
+node src-tauri/tests/app/fonts.mjs        Aptos with the fonts of Office, without them, damaged, and by whole name: add --debug, or a group: aptos, missing, names, damaged
+node src-tauri/tests/app/output.mjs       PDF and printing with far, broken and 200 big pictures, what is not drawn, and the memory: add --debug
+node src-tauri/tests/app/selected.mjs     keys with a chart, a diagram, an embedded file or a block selected: add --debug
+node src-tauri/tests/app/pickers.mjs      font, page and link: they open with the focus where one writes: add --debug
+node tests/app/shots-bar.ts <folder>      the bar at nine widths, in both languages and for each selection, to look at it
+node src-tauri/tests/app/measure.mjs      memory, time and size of the PDF of an album of 60 photographs, or as many as you say
 node src-tauri/tests/app/marks.mjs        page borders, line numbers and drop caps: add --debug
 node src-tauri/tests/app/start.mjs        time until the window and the text, release build
 ```
@@ -80,6 +103,13 @@ adding a word to the dictionary, printing on paper, network drives, and the Snap
   close the window deletes it. A page that hangs can be closed on the second try and keeps its snapshots.
 - **PDF** uses DevTools `Page.printToPDF`, the engine of `PrintToPdf`, because it respects the size of each
   `@page` and adds the outline and the accessibility tags.
+  The browser keeps the PDF and `IO.read` gives it 4 MB at a time, so the memory of the app does not depend on its size.
+  Before, 60 photographs of 12 megapixels (145 MB of PDF) took 1.6 GB of the app. Now they take what the open document does, 187 MB.
+- **Pictures of a PDF** (`src/layout/print-pictures.ts`): 200 pixels per inch, which is what Word 365 leaves with its default options. It brings
+  down 300 and leaves 240, so the limit here is 250. A JPEG stays a JPEG, the others are PNG, and an SVG is not touched. "Export to PDF with the
+  original images" skips it, and so does printing. The pictures come a few at a time, so `holdPrinted` keeps those of a document closed meanwhile.
+- `src-tauri/tests/app/measure.mjs` measures an album: opening, going through it and its PDF. The open document stays whole in the memory of
+  the app, 480 MB for 200 photographs and twice that for a moment while it opens. The page does not keep the pictures decoded.
 - **Snap Layouts**: an invisible child window over the maximize button tells Windows what it is
   (`src/snap.rs`). It needs `supportedOS` in `windows/app.manifest`. The page paints the states from
   `onMaximizeButton`.

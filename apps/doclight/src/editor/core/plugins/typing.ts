@@ -7,7 +7,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { clearSelection, leaveLocked } from "../commands/controls";
 import { addList } from "../commands/lists";
 import { applyWidths, columnWidths } from "../commands/tables";
-import { ensureStyle, leaveObject, resolverOf, setAttrs, typingMarks } from "../commands/util";
+import { ensureStyle, isSelectedBlock, leaveObject, resolverOf, setAttrs, typingMarks } from "../commands/util";
 import { runPropsToMarks } from "../props";
 import { createListLevels, type ListKind } from "../styles/defaults";
 
@@ -92,13 +92,18 @@ export function wordSelectionPlugin(): Plugin {
 export function directTextPlugin(): Plugin {
   return new Plugin({
     props: {
-      handleDOMEvents: { keydown: readSelection, keypress: readSelection },
+      handleDOMEvents: {
+        keydown: readSelection, keypress: readSelection,
+        // ProseMirror writes its selection again 20 ms after the focus. The browser says late that a key moved the cursor,
+        // so an End pressed just as a document opens was undone. This one, asked for before, goes first and reads it.
+        focus: (view) => void setTimeout(() => { if (!view.isDestroyed && view.hasFocus()) readSelection(view); }, 20),
+      },
       handleKeyPress(view, event) {
         const text = String.fromCharCode(event.charCode);
         const { selection } = view.state;
-        const isObject = selection instanceof NodeSelection && selection.node.isInline;
+        const isObject = (selection instanceof NodeSelection && selection.node.isInline) || isSelectedBlock(selection);
         if (view.composing || !(isObject || selection instanceof TextSelection) || /[\p{Cc}\p{Cs}]/u.test(text)) return false;
-        const insert = () => leaveLocked(clearSelection(leaveObject(view.state.tr))).insertText(text).scrollIntoView();
+        const insert = () => leaveLocked(clearSelection(leaveObject(view.state.tr, "type"))).insertText(text).scrollIntoView();
         if (!view.someProp("handleTextInput", (handle) => handle(view, selection.from, selection.to, text, insert))) {
           view.dispatch(insert());
         }

@@ -8,6 +8,7 @@ import type { EditorState } from "@tiptap/pm/state";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { backend, type DocxContent, type OpenedFile, type TextContent, type TextEncoding, type LineEnding } from "@/app/backend";
 import { contentOf } from "@/app/content";
+import { drawingOf, objectName, onOpenEmbedded } from "@/app/drawings";
 import "@/app/locales/files";
 import { t } from "@/app/i18n";
 import { lockNotice } from "@/app/locked";
@@ -203,7 +204,7 @@ export const resolveMedia = (target: OpenDocument, mediaId: string): string | nu
 };
 
 /** What the text of a document, or of its headers and notes, needs to take what is pasted. */
-export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia" | "copyParts" | "onCopied" | "onNotPasted"> {
+export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia" | "copyParts" | "onCopied" | "onNotPasted" | "onCommentsNotPasted"> {
   const addMedia = async (image: Blob): Promise<MediaInfo> => backend.addMedia(target.id, new Uint8Array(await image.arrayBuffer()));
   return {
     ...(target.view.format === "docx" && { addMedia }),
@@ -218,6 +219,7 @@ export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia"
     },
     onCopied: () => void backend.holdCopied(target.id).catch(() => undefined),
     onNotPasted: (count) => notify({ document: target.key, tag: "paste", lasting: true, text: t("files.notPasted", { count }) }),
+    onCommentsNotPasted: (count) => notify({ document: target.key, tag: "pasteComments", lasting: true, text: t("files.commentsNotPasted", { count }) }),
   };
 }
 
@@ -306,6 +308,9 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
     author: () => currentAuthor().name,
     autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (id) => resolveMedia(target, id),
+    resolveDrawing: (source, host) => drawingOf(target, source, host),
+    objectName,
+    onOpenEmbedded,
     ...pasting(target),
     onLocked: () => locks.refused(editor),
     onEditEquation: editEquation,

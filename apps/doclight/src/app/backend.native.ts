@@ -2,6 +2,7 @@
 import { getName, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { FontSource } from "@/editor/core/styles/font-faces";
 import type { Backend, ButtonArea, DocumentFormat, FileFilter, OpenDialog, Unlisten } from "./backend";
 import { BackendError, type ErrorCode } from "./backend.error";
 import { dialogFilters } from "./backend.filters";
@@ -66,6 +67,9 @@ export const native: Backend = {
   addMedia: (id, bytes) => call("add_media", bytes, { id }),
   copyParts: (from, to, ids) => call("copy_parts", { from, to, ids }),
   holdCopied: (id) => call("hold_copied", { id }),
+  drawObjects: (id, objects, language) => call("draw_objects", { id, objects, language }),
+  drawingRules: () => call("drawing_rules"),
+  holdPrinted: (id) => call("hold_printed", { id }),
 
   readFile: async (path) => new Uint8Array(await call<ArrayBuffer>("read_file", { path })),
   pickOpen: (options: OpenDialog = {}) => {
@@ -102,7 +106,7 @@ export const native: Backend = {
   region: () => call("region"),
   installedFonts: () => call("installed_fonts"),
   findFonts: async (names) => {
-    const found = await call<{ name: string; installed: boolean; faces: { id: string; bold: boolean; italic: boolean; line: number }[] }[]>("find_fonts", { names });
+    const found = await call<{ name: string; installed: boolean; faces: { id: string; bold: boolean; italic: boolean; line: number }[]; local: FontSource["local"] }[]>("find_fonts", { names });
     return found.map((font) => ({ ...font, faces: font.faces.map(({ id, ...face }) => ({ ...face, url: `${MEDIA}/font/office/${id}` })) }));
   },
   checkWord: (word, language) => call("check_word", { word, language }),

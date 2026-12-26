@@ -1,10 +1,21 @@
-# Editor core handoff (2026-12-25, seventh session)
+# Editor core handoff (2026-12-25, eighth session)
 
 Scope: `apps/doclight/src/editor/core/**`, `apps/doclight/src/features/equation/**` and their tests. No dependency was added. Usage is in `src/editor/core/README.md`.
 
 ## State
 
-Everything is committed. 328 of 328 tests under `tests/editor` (the browser ones included) and 41 of 41 equation tests pass, and the types of these paths are clean.
+Everything is committed. All 803 tests under `tests/editor` and `tests/layout` and the 280 under `tests/app` and `tests/features` pass, and the types are clean.
+
+## Corrections for beta 4 (faults A to F of "Review of beta.3" in REVIEW-BETA.md, with their answers there)
+
+- **Tables with changes tracked.** `MOVES_ONLY` marks merging, splitting, and adding or taking out columns as not tracked, as in Word. Rows are tracked. The locks of controls still apply.
+- **Comments in the clipboard.** `commentsOf` takes those whose whole text is copied. `adoptPayload` gives them a new id, and keeps the old one only when they were cut and come back. A note, a header or a shape
+  leaves them out and calls `onCommentsNotPasted`. The text of pasted notes now goes through `adopt` too, so its styles and lists are those of the new document.
+- **Clicks.** What is over the text is in `.dl-layer.dl-over`, not in `.dl-pages`. A test of clicks has to check that what is typed arrives: one that accepted "nothing changed" hid this fault.
+- **Something selected that is not text.** As in Word with a picture: typing goes before an object in the line and after a floating one, Enter before both, and
+  Backspace and Delete take it out. A block gets a paragraph before it. `tests/editor/word/press_in_word.py` presses the keys in a hidden Word. On purpose, not all is as there:
+  Word ignores the letters with a chart selected, and a letter replaces an embedded file in the line. Here nothing typed is lost and no object goes by typing.
+  In Word the arrows move a floating object, and here they leave it. Pasting takes the place of the object. That was not measured, because it needs the clipboard.
 
 ## Clicks on what is not text (finding 25 of `tools/word-qa/FINDINGS.md`)
 
@@ -18,7 +29,7 @@ Everything is committed. 328 of 328 tests under `tests/editor` (the browser ones
 ## Typing as in Word (findings 4, 5, 7 and 22 of REVIEW.md)
 
 - **After a mark or an object.** What is typed after a note, comment, reference, link or equation takes the format of the text beside it.
-  A new image, shape or equation leaves the cursor after it. With one selected by a click, typing goes after it and keeps it.
+  A new image, shape or equation leaves the cursor after it. With one selected by a click, see above.
   A feature that needs the new object selected has to select it.
 - **Double click.** WebView2 also selects the space after the word. It is left out, so typing over a word keeps it.
 - **Breaks.** A page break splits the paragraph and stays alone in a plain one. A column break starts the second half. Section breaks already
@@ -170,7 +181,7 @@ In the synthetic document, where one list numbers about 900 items, Enter in the 
 - A page or column break inside a table cell stays in its paragraph. Word splits the table.
 - Group controls (`w:group`) and document protection are not enforced. Choosing a date or a list item has no interface.
 - Selecting a whole control and more, and deleting it, removes the control, as in Word.
-- Not tracked: paragraph mark formatting, column and merge operations, edits across a shape border.
+- Not tracked: paragraph mark formatting, edits across a shape border, and, as in Word, columns and merged or split cells.
 - Rejecting an imported format change needs `formatChange.before`.
 - Not drawn: horizontal text scaling, frames other than drop caps, diagonal cell borders.
 - Tabs inside shapes keep a default width. There is no command to delete a style.

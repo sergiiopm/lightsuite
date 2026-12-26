@@ -1,16 +1,16 @@
 /**
  * PDF and printing of files with pictures far from the window and with objects that are not drawn yet, of a broken
- * picture and of 200 photographs:
+ * picture and of 200 photographs, and the memory of the app with a PDF of 100 MB:
  *
  *   node src-tauri/tests/app/output.mjs --debug   from apps/doclight, with `npx tauri build --debug --no-bundle`
  *
  * With `DOCLIGHT_PDFS`, a folder, it keeps the PDFs, to compare them with those of Word.
  */
 import assert from "node:assert/strict";
-import { cp, readFile, writeFile } from "node:fs/promises";
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { crc32 } from "node:zlib";
-import { open } from "./document.mjs";
+import { album, photographs } from "./album.mjs";
+import { open, readDocx, zip } from "./document.mjs";
 import { corpus, run, until } from "./harness.mjs";
 
 const wanted = process.argv.slice(2).filter((argument) => !argument.startsWith("--"));
@@ -57,13 +57,31 @@ async function start(name, bytes) {
   return Object.assign(t, { dialog, notice, read, isUsable });
 }
 
+/** File 17 with its first picture in a format of old Windows, which is not drawn. */
+async function oldPicture() {
+  const { parts } = await readDocx(path.join(corpus, "17-images-inline-es.docx"));
+  const files = Object.fromEntries(parts);
+  // Only the header of an enhanced metafile, by which it is known.
+  const picture = Buffer.alloc(108);
+  picture.writeUInt32LE(1, 0);
+  picture.writeUInt32LE(108, 4);
+  picture.write(" EMF", 40, "latin1");
+  files["word/media/image1.emf"] = picture;
+  delete files["word/media/image1.png"];
+  const change = (name, from, to) => (files[name] = Buffer.from(files[name].toString("utf8").replace(from, to)));
+  change("word/_rels/document.xml.rels", "image1.png", "image1.emf");
+  change("[Content_Types].xml", /(<Types[^>]*>)/, '$1<Default Extension="emf" ContentType="image/x-emf"/>');
+  return zip(files);
+}
+
 let failed = 0;
 for (const [name, objects] of Object.entries({
-  "18-images-floating-en": null, "52-long-report-es": null, "35-shapes-es": "1 grupo de formas y 1 texto de WordArt",
-  "36-smartart-en": "2 diagramas SmartArt", "37-charts-es": "2 gráficos", "38-ole-en": "1 objeto incrustado", "51-proposal-en": "1 gráfico",
+  "18-images-floating-en": null, "52-long-report-es": null, "35-shapes-es": null,
+  "36-smartart-en": null, "37-charts-es": null, "38-ole-en": null, "51-proposal-en": null,
+  "old-picture": "1 imagen en un formato antiguo",
 })) {
   if (!asked(name)) continue;
-  const t = await start(name);
+  const t = await start(name, objects && await oldPicture());
   failed += await run(name, {
     async "the PDF"() {
       await t.command("PDF");
@@ -75,7 +93,7 @@ for (const [name, objects] of Object.entries({
       const begin = Date.now();
       const pdf = await t.read(20);
       console.log(`  ${pdf.pages} pages, ${pdf.images} images, ${Date.now() - begin} ms`);
-      assert.equal(pdf.pages, await pagesOf(name));
+      assert.equal(pdf.pages, await pagesOf(objects ? "17-images-inline-es" : name));
       await t.notice("Se ha creado out.pdf").waitFor();
       assert.equal(await t.notice("podido leer").count(), 0);
     },
@@ -83,85 +101,11 @@ for (const [name, objects] of Object.entries({
       await t.press("Control+p");
       if (objects) await t.dialog.getByRole("button", { name: "Imprimir igualmente" }).click();
       await until(() => t.page.evaluate(() => window.printed.length === 1), "nothing was printed");
-      assert(!(await t.page.evaluate(() => window.printed[0])).includes(false), "a picture is missing");
+      assert.equal((await t.page.evaluate(() => window.printed[0])).filter((there) => !there).length, objects ? 1 : 0, "pictures that are missing");
     },
     "goes on working": () => t.isUsable(),
   }, t);
   await t.at.clean();
-}
-
-/** A file with its parts as they are, not compressed. */
-function zip(parts) {
-  const files = [];
-  const list = [];
-  let at = 0;
-  for (const [name, content] of Object.entries(parts)) {
-    const data = Buffer.from(content);
-    const head = Buffer.alloc(30);
-    head.writeUInt32LE(0x04034b50);
-    head.writeUInt16LE(20, 4);
-    head.writeUInt32LE(crc32(data), 14);
-    head.writeUInt32LE(data.length, 18);
-    head.writeUInt32LE(data.length, 22);
-    head.writeUInt16LE(name.length, 26);
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50);
-    entry.writeUInt16LE(20, 4);
-    head.copy(entry, 6, 4, 28);
-    entry.writeUInt32LE(at, 42);
-    files.push(head, Buffer.from(name), data);
-    list.push(entry, Buffer.from(name));
-    at += 30 + name.length + data.length;
-  }
-  const names = Buffer.concat(list);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50);
-  end.writeUInt16LE(Object.keys(parts).length, 8);
-  end.writeUInt16LE(Object.keys(parts).length, 10);
-  end.writeUInt32LE(names.length, 12);
-  end.writeUInt32LE(at, 16);
-  return Buffer.concat([...files, names, end]);
-}
-
-/** A document with each of these JPEG files in a paragraph, two in each page. */
-function album(pictures) {
-  const type = (name) => `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${name}`;
-  const relations = (items) => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${items.join("")}</Relationships>`;
-  const size = 'cx="5400000" cy="4050000"';
-  const paragraph = (_, index) => `<w:p><w:r><w:drawing><wp:inline><wp:extent ${size}/><wp:docPr id="${index + 1}" name="p"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
-    `<pic:pic><pic:nvPicPr><pic:cNvPr id="${index + 1}" name="p"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="r${index}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
-    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
-  return zip({
-    "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-      '<Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
-    "_rels/.rels": relations([`<Relationship Id="d" Type="${type("officeDocument")}" Target="word/document.xml"/>`]),
-    "word/_rels/document.xml.rels": relations(pictures.map((_, index) => `<Relationship Id="r${index}" Type="${type("image")}" Target="media/p${index}.jpg"/>`)),
-    "word/document.xml": '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
-      'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
-      `<w:body>${pictures.map(paragraph).join("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`,
-    ...Object.fromEntries(pictures.map((bytes, index) => [`word/media/p${index}.jpg`, bytes])),
-  });
-}
-
-/** Photographs of 12 megapixels, with grain so that they take what a real one does. */
-async function photographs(count) {
-  const t = await open();
-  const made = await t.page.evaluate(async () => {
-    const canvas = new OffscreenCanvas(4000, 3000);
-    const pen = canvas.getContext("2d");
-    const grain = new ImageData(500, 500);
-    for (let index = 0; index < grain.data.length; index += 1) grain.data[index] = index % 4 === 3 ? 255 : 90 + Math.random() * 70;
-    for (let x = 0; x < 4000; x += 500) for (let y = 0; y < 3000; y += 500) pen.putImageData(grain, x, y);
-    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.7 })).arrayBuffer());
-    let text = "";
-    for (let index = 0; index < bytes.length; index += 8192) text += String.fromCharCode(...bytes.subarray(index, index + 8192));
-    return btoa(text);
-  });
-  await t.stop();
-  await t.at.clean();
-  const jpeg = Buffer.from(made, "base64");
-  // Another file each time: a comment with its number after the first mark.
-  return Array.from({ length: count }, (_, index) => Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xfe, 0, 4, index >> 8, index & 255]), jpeg.subarray(2)]));
 }
 
 if (asked("broken")) {
@@ -179,6 +123,47 @@ if (asked("broken")) {
   await t.at.clean();
 }
 
+if (asked("two")) {
+  const pictures = await photographs(120);
+  const t = await start("first", album(pictures));
+  const other = t.at.file("52-long-report-es.docx");
+  await cp(path.join(corpus, "52-long-report-es.docx"), other);
+  failed += await run("two documents", {
+    async "a second PDF says that the first one is being made"() {
+      await t.command("PDF");
+      await t.answer(t.at.file("out.pdf"));
+      await t.notice("Preparando las páginas de first").waitFor();
+      await t.press("Control+o");
+      await t.answer(other);
+      await until(async () => (await t.tab()) === "52-long-report-es", "the second document did not open");
+      await t.command("PDF");
+      await t.notice("Se están preparando las páginas de first. Espera").waitFor();
+      assert.equal(await t.notice("Preparando las páginas de 52").count(), 0);
+      assert.equal((await t.read(60)).pages, 60);
+      await until(async () => !(await t.notice("las páginas de").count()), "a notice stays for ever");
+    },
+    async "and it can be made then"() {
+      await t.command("PDF");
+      await t.answer(t.at.file("other.pdf"));
+      await t.notice("Se ha creado other.pdf").waitFor({ timeout: 30_000 });
+    },
+    async "closing the document once its pages are ready does not stop it"() {
+      await t.page.locator(".tab-name", { hasText: "first" }).first().click();
+      await t.command("PDF");
+      await t.answer(t.at.file("closed.pdf"));
+      await t.notice("Preparando las páginas de first").waitFor();
+      await t.press("Control+w");
+      await t.notice("Se ha creado closed.pdf").waitFor({ timeout: 60_000 });
+      const closed = (await readFile(t.at.file("closed.pdf"))).toString("latin1");
+      assert.equal([...closed.matchAll(/\/MediaBox ?\[/g)].length, 60);
+      const all = (await t.page.locator(".notice").allTextContents()).join(" ");
+      assert.doesNotMatch(all, /pagination|Preparando/);
+    },
+    "goes on working": () => t.isUsable(),
+  }, t, 110_000);
+  await t.at.clean();
+}
+
 if (asked("album")) {
   const pictures = await photographs(200);
   console.log(`200 photographs of ${(pictures[0].length / 1e6).toFixed(1)} MB`);
@@ -189,14 +174,44 @@ if (asked("album")) {
       await t.answer(t.at.file("out.pdf"));
       await t.notice("Preparando las páginas").waitFor();
     },
-    // Some 30 to 40 seconds in a debug build: 200 photographs are a PDF of 500 MB.
+    // Each photograph is made smaller first, as Word does.
     async "the PDF"() {
       const begin = Date.now();
       const pdf = await t.read(100);
       console.log(`  ${pdf.pages} pages, ${pdf.images} images, ${(pdf.size / 1e6).toFixed(0)} MB, ${Date.now() - begin} ms`);
       assert.deepEqual([pdf.pages, pdf.images >= 200], [100, true]);
+      // The first command of the palette is the one with light pictures.
+      assert(pdf.size < 60e6, `${pdf.size} bytes`);
       await t.notice("Se ha creado out.pdf").waitFor();
       assert.equal(await t.notice("podido leer").count(), 0);
+    },
+    "goes on working": () => t.isUsable(),
+  }, t, 110_000);
+  await t.at.clean();
+}
+/** The PDF never is whole in the process of the app, however big it is. */
+if (asked("memory")) {
+  const t = await start("memory", album(await photographs(40)));
+  failed += await run("memory", {
+    async "stays the same for a PDF of 100 MB"() {
+      // Each of the pictures goes through the app when the copy of the pages asks for it, a few at a time: some 60 MB. With
+      // the whole PDF in the answer of the browser it was ten times its size.
+      const [before] = (await t.ask("memory start")).split(" ").map(Number);
+      await t.command("PDF con las imágenes originales");
+      await t.answer(t.at.file("out.pdf"));
+      const { size } = await t.read(100);
+      await t.notice("Se ha creado out.pdf").waitFor();
+      const [, most, , all] = (await t.ask("memory")).split(" ").map(Number);
+      console.log(`  ${(size / 1e6).toFixed(0)} MB of PDF, ${before} MB before, ${most} MB at most, ${all} MB with the browser`);
+      assert(size > 80e6, `the pictures are not the original ones: ${size} bytes`);
+      assert(most - before < 100, `${most - before} MB more for a PDF of ${(size / 1e6).toFixed(0)} MB`);
+    },
+    async "and the usual PDF is light"() {
+      await t.command("Exportar a PDF");
+      await rm(t.at.file("out.pdf"));
+      await t.answer(t.at.file("out.pdf"));
+      const { size, images } = await t.read(100);
+      assert(images >= 40 && size < 20e6, `${images} pictures in ${size} bytes`);
     },
     "goes on working": () => t.isUsable(),
   }, t, 110_000);

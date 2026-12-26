@@ -5,6 +5,7 @@
  */
 import "@/app/locales/fonts";
 import { backend, type DocxContent } from "@/app/backend";
+import { fontsMissingIn } from "@/app/drawings";
 import { getLanguage, t } from "@/app/i18n";
 import { ask, dismissTag, notify } from "@/app/messages";
 import { activeDocument, onQuiet, type OpenDocument } from "@/app/session";
@@ -15,12 +16,13 @@ import { getLayout } from "@/layout";
 /** Answers of the backend by name, true for a font that this PC does not have. */
 const known = new Map<string, Promise<boolean>>();
 
-async function look(names: string[]): Promise<void> {
+/** Asks where these fonts are, once for each, and tells the page. */
+export async function look(names: string[]): Promise<void> {
   const fresh = [...new Set(names)].filter((name) => !known.has(name.toLowerCase()));
   if (fresh.length) {
     const asked = backend.findFonts(fresh).then((sources) => {
       declareFonts(sources);
-      return new Map(sources.map(({ name, installed, faces }) => [name.toLowerCase(), !installed && !faces.length]));
+      return new Map(sources.map(({ name, installed, faces, local }) => [name.toLowerCase(), !installed && !faces.length && !local?.length]));
     });
     // Without an answer, nothing is said about the font, and it is asked for again the next time.
     asked.catch(() => fresh.forEach((name) => known.delete(name.toLowerCase())));
@@ -64,7 +66,8 @@ async function awaitFonts(target: OpenDocument): Promise<string[]> {
   const refused = await bring(uses);
   const names = new Map(uses.map(({ name }) => [name.toLowerCase(), name]));
   const missing = await Promise.all([...names.keys()].map(async (key) => refused.has(key) || await known.get(key)));
-  return [...names.values()].filter((_, index) => missing[index]).sort((a, b) => a.localeCompare(b));
+  const all = new Set([...[...names.values()].filter((_, index) => missing[index]), ...fontsMissingIn(target)]);
+  return [...all].sort((a, b) => a.localeCompare(b));
 }
 
 /** What was last said in each document. */

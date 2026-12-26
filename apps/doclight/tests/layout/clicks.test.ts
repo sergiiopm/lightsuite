@@ -53,9 +53,10 @@ const CASES: Case[] = [
   ["right of a shape", { on: ".dl-shape", x: 1, dx: 40 }, ["Shape", "Around"]],
   ["blank end of a page", { on: "p:has(.dl-page-break)", x: 0.6, y: 0, dy: 70 }, ["Cut here"]],
   ["left margin of the blank end", { on: "p:has(.dl-page-break)", x: 0, dx: -60, y: 0, dy: 50 }, ["Cut here"]],
-  ["header", { on: ".dl-story[data-kind=header]" }, []],
-  ["header, on its tab", { on: ".dl-story[data-kind=header] .dl-tab" }, []],
-  ["footer", { on: ".dl-story[data-kind=footer]" }, []],
+  ["header", { on: ".dl-story[data-kind=header]" }, ["START"]],
+  ["header, on its tab", { on: ".dl-story[data-kind=header] .dl-tab" }, ["START"]],
+  ["header of the second page", { on: ".dl-story[data-kind=header]", nth: 1 }, ["Second page"]],
+  ["footer", { on: ".dl-story[data-kind=footer]" }, ["Cut here"]],
   ["line over the notes", { on: ".dl-note-rule" }, ["Cut here"]],
   ["note", { on: ".dl-note-slice" }, []],
   ["line number", { on: ".dl-line-number > span", nth: 2 }, ["Entry two"]],
@@ -132,6 +133,8 @@ describe.each(Object.keys(ACTIONS))("a click and then %s", (action) => {
     const changed = before.slice(first, before.length - last).map(({ text }) => text.slice(0, 20));
     const about = `${changed.join(" | ")} -> ${after.slice(first, after.length - last).map(({ text }) => text.slice(0, 20)).join(" | ")}`;
     if (action === "nothing") return expect(after, about).toEqual(before);
+    // What is typed is never lost, except in a note, which opens with its click, and in a block, which is selected and has no text.
+    if (/letter|paste/.test(action) && lands.length && spot.on !== ".dl-raw-block") expect(changed, "it went nowhere").not.toEqual([]);
     // Enter at an end only adds a paragraph, and Backspace at the start of one joins it to the one before.
     if (changed.length === 0) return expect(after.length === before.length || isLanding(first) || isLanding(first - 1), about).toBe(true);
     const isJoin = action === "Backspace" && changed.length === 2 && isLanding(first + 1);

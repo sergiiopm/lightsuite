@@ -156,9 +156,17 @@ EDITS = {
     # Alone, in a window station whose clipboard is not the user's.
     "app-copy": Edit("app-copy", blocks=(1, 3), parts=NOTES_TOO[1:], kinds="added ", text="more"),
     "app-copy-all": Edit("app-copy", blocks=None, parts=".*", text=None),
+    "app-copy-twice": Edit("app-copy", blocks=None, parts=".*", text=None),
+    "app-copy-into": Edit("app-copy", blocks=None, parts=".*", text=None),
     # What the second beta changed.
     "app-f9": Edit("app-more", blocks=None, parts=".*", text=None),
     "app-pdf": Edit("app-more", parts=".*", text=None),
+    "app-pdf-untouched": Edit("app-more", "bytes"),
+    "app-print": Edit("app-more", "bytes"),
+    "app-split": Edit("app-more", kinds=CELLS + "|added w:cnfStyle", text="grow"),
+    "app-join-accept": Edit("app-more", blocks=None, parts=".*", text=None),
+    "app-join-reject": Edit("app-more", blocks=None, parts=".*", text=None),
+    "app-click": Edit("app-more", "exact", None, typed=True),
     "app-row-type": Edit("app-more", kinds="added w:tr$", text="grow"),
     "app-col-type": Edit("app-more", kinds="added w:|(attribute|missing) w:(gridCol|tcW|gridSpan|tblW)", text="grow"),
     "app-card": Edit("app-more", "exact", typed=True),
@@ -168,6 +176,9 @@ EDITS = {
     "paste-picture": Edit("objects", parts=r"word/media/.*|" + NEW_PART, kinds="added w:(r|drawing)$"),
     "paste-source": Edit("paste", blocks=None, parts=r"word/(numbering|styles|settings|(foot|end)notes).xml|word/media/.*|" + NEW_PART, text=None),
 }
+WHOLE = {"app-copy-all", "app-copy-twice", "app-copy-into"}
+COPY_HOST = "51"  # a chart, a picture, notes, comments, lists and sections of its own
+NOTHING = {"paragraphs": [], "tables": [], "footnotes": [], "endnotes": [], "objects": {"inline": [], "floating": []}}
 GROUPS = list(dict.fromkeys(e.group for e in EDITS.values()))
 BODY = f"{{{structure.W}}}body"
 DOCUMENT = "word/document.xml"
@@ -290,17 +301,18 @@ def orphans(path: Path) -> set[str]:
     return found
 
 
-def arrived(source: dict, before: dict, after: dict) -> list[str]:
-    """What Word sees of a document pasted whole into another."""
+def arrived(source: dict, before: dict, after: dict, times: int = 1) -> list[str]:
+    """What Word sees of a document pasted whole into another, whose own content stays."""
     from .features import flat
-    want, got = flat(source["paragraphs"]), Counter(flat(after["paragraphs"]))
-    found = [f"not pasted: {text[:80]!r}" for text in want if not got[text]]
+    got, there, copied = (Counter(flat(x["paragraphs"])) for x in (after, before, source))
+    found = [f"not pasted: {text[:80]!r}" for text in dict.fromkeys(flat(source["paragraphs"])) if got[text] < (copied[text] * times if times > 1 else 1)]
+    found += [f"LOST where it was pasted: {text[:80]!r}" for text in there if not got[text]]
     for key in ("tables", "footnotes", "endnotes"):
-        if len(after[key]) != len(before[key]) + len(source[key]):
-            found.append(f"{key}: {len(source[key])} in what was copied, {len(after[key]) - len(before[key])} arrived")
+        if len(after[key]) != len(before[key]) + times * len(source[key]):
+            found.append(f"{key}: {times * len(source[key])} in what was copied, {len(after[key]) - len(before[key])} arrived")
     pictures = [sum(len(x["objects"][k]) for k in ("inline", "floating")) for x in (source, before, after)]
-    if pictures[2] != pictures[0] + pictures[1]:
-        found.append(f"objects: {pictures[0]} in what was copied, {pictures[2] - pictures[1]} arrived")
+    if pictures[2] != times * pictures[0] + pictures[1]:
+        found.append(f"objects: {times * pictures[0]} in what was copied, {pictures[2] - pictures[1]} arrived")
     return found
 
 
@@ -418,7 +430,7 @@ def save(folder: Path, original: Path, home: Path, name: str, report: dict) -> d
                 if structure.read(original) != structure.read(saved):
                     problems.append("saving as another file changed the first one")
                 shutil.move(out / "copy.docx", saved)
-            if name == "app-copy-all":
+            if name in WHOLE:
                 shutil.move(out / "copy.docx", saved)
         else:
             write(folder, original, home / f"{name}.json", saved, home / "media.json")
@@ -432,7 +444,7 @@ def save(folder: Path, original: Path, home: Path, name: str, report: dict) -> d
         if edit.rule == "bytes":
             problems += [f"{part}: rewritten" for part in sorted(a.keys() | b.keys()) if a.get(part) != b.get(part) and part not in STAMPS]
         changes = [c for c in structure.diff(original, saved, SETTINGS) if c.part not in STAMPS]
-        if not changes and edit.rule == "local" and name != "app-copy-all":  # a perfect copy changes nothing
+        if not changes and edit.rule == "local" and name not in WHOLE | {"app-join-reject", "app-split"}:  # when perfect, nothing changes
             problems.append("the edit was not saved")
         if edit.rule == "bytes":
             changes = []  # said already
@@ -614,6 +626,7 @@ def prepare(folder: Path, files: list[Path], group: str) -> dict[str, tuple[Path
             (out / path.stem / "source.txt").write_text(str(path), encoding="utf-8")
             if group == "app-copy":
                 emptied(corpus_files(["01"])[0], out / path.stem / "empty.docx")
+                shutil.copyfile(corpus_files([COPY_HOST])[0], out / path.stem / "host.docx")
         return {f.stem: (f, out / f.stem) for f in files}
     if group == "paste":
         host = corpus_files([PASTE_HOST])[0]
@@ -700,6 +713,11 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
                             ask_word(word, homes[stem][0], name, results[stem][name])
 
         def ask_word(word: WordWorker, original: Path, name: str, result: dict) -> None:
+            if result["saved"] and name == "app-pdf-untouched":
+                with originals[original]:
+                    view, words, _ = original_snapshot(word, original)
+                if not view["revisions"]:
+                    closer.append((result, processes.submit(same_print, Path(result["saved"]).parent / "ours.pdf", words)))
             if not result["saved"] or EDITS[name].rule == "bytes" and not result["problems"]:
                 return
             out = Path(result["saved"]).parent
@@ -714,8 +732,16 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
                 after = word.call("snapshot", timeout=600, path=result["saved"], pdf=str(pdf) if exact or name == "app-pdf" else None, xml=str(xml))
                 (out / "word.json").write_text(json.dumps(after, ensure_ascii=False, indent=1), encoding="utf-8")
                 result["word"] = compare_snapshots(before, after) if exact else meaning(name, before, after, result["report"])
-                if name == "app-copy-all":
-                    result["word"] = arrived(before, {"paragraphs": [], "tables": [], "footnotes": [], "endnotes": [], "objects": {"inline": [], "floating": []}}, after) + sections_apart(before, after)
+                if name in WHOLE:
+                    host = original_snapshot(word, corpus_files([COPY_HOST])[0])[0] if name == "app-copy-into" else NOTHING
+                    result["word"] = arrived(before, host, after, 2 if name == "app-copy-twice" else 1)
+                    if name == "app-copy-all":
+                        result["word"] += sections_apart(before, after)
+                if name.startswith("app-join"):
+                    accept, theirs, ours = name == "app-join-accept", out / "word-does.xml", out / "ours.xml"
+                    word.call("resolve", timeout=600, path=str(out / "tracked.docx"), accept=accept, xml=str(theirs))
+                    word.call("resolve", timeout=600, path=result["saved"], accept=None, xml=str(ours))
+                    result["word"] = same_in_word("against Word doing the same", ours, theirs)
                 if name == "app-pdf" and not after["revisions"]:  # Word prints here without the marks of the changes
                     closer.append((result, processes.submit(same_print, out / "ours.pdf", pdf)))
                 if name == "app-paste":
@@ -723,7 +749,8 @@ def run_group(folder: Path, files: list[Path], group: str, edits: list[str], wit
                     result["word"] = [x for x in result["word"] if "revisions" not in x] + arrived(source, before, after)
                 if EDITS[name].group == "features" or name in ("app-toc", "app-f9"):
                     result["word"] += features.ask(word, name, result, before, after)
-                closer.append((result, processes.submit(look_closer, name, exact, before_pdf, pdf, before_xml, xml, out / "pages")))
+                if not name.startswith("app-join"):
+                    closer.append((result, processes.submit(look_closer, name, exact, before_pdf, pdf, before_xml, xml, out / "pages")))
                 if EDITS[name].group == "tracking":
                     ask_about_changes(word, original, name, result, out)
             except WordError as error:
