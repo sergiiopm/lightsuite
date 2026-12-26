@@ -14,6 +14,8 @@ const texts = {
   duplicates: ["Sheetlight todavía no quita duplicados. La función UNICOS da la lista sin ellos.", "Sheetlight does not remove duplicates yet. The function UNIQUE gives the list without them."],
   columns: ["Sheetlight todavía no separa un texto en columnas.", "Sheetlight does not split text into columns yet."],
   protection: ["Sheetlight no aplica la protección de las hojas ni la pone. La que trae un archivo se conserva.", "Sheetlight does not apply or set the protection of sheets. That of a file is kept."],
+  links: ["Sheetlight todavía no pone hipervínculos en las celdas. Los que trae un archivo se conservan.", "Sheetlight does not add hyperlinks to cells yet. Those of a file are kept."],
+  groups: ["Sheetlight todavía no agrupa filas o columnas, ni las pliega. Los grupos que trae un archivo se conservan.", "Sheetlight does not group or fold rows and columns yet. The groups of a file are kept."],
 } as const;
 
 export type Missing = keyof typeof texts;
@@ -32,6 +34,8 @@ export const MISSING: Record<Missing, string> = {
   duplicates: "quitar duplicados, eliminar duplicados, valores únicos, remove duplicates, unique values",
   columns: "texto en columnas, separar texto, dividir texto, text to columns, split text",
   protection: "proteger hoja, proteger libro, desproteger, contraseña, protect sheet, protect workbook, password",
+  links: "hipervínculo, vínculo, enlace, insertar enlace, hyperlink, link, insert link",
+  groups: "agrupar, desagrupar, esquema, grupos, plegar filas, group, ungroup, outline, collapse rows",
 };
 
 declare module "@/app/i18n" {
