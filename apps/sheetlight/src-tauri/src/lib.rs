@@ -9,6 +9,8 @@ pub mod csv_store;
 #[doc(hidden)]
 pub mod engine;
 mod files;
+#[cfg(windows)]
+mod print;
 mod region;
 // The one of Doclight, until the suite shares its window (docs/sheetlight/DESIGN.md).
 #[cfg(windows)]
@@ -160,6 +162,8 @@ pub fn run() {
             window_maximize_button,
             take_launch_paths,
             region::system_region,
+            #[cfg(windows)]
+            print::export_pdf,
             engine::commands::engine_new_document,
             engine::commands::engine_open_document,
             engine::commands::engine_get_document_info,
@@ -185,6 +189,7 @@ pub fn run() {
             engine::commands::engine_set_region,
             engine::commands::engine_get_charts,
             engine::commands::engine_get_pictures,
+            engine::commands::engine_get_page_setup,
             engine::commands::engine_get_picture,
             engine::commands::engine_apply,
             engine::commands::engine_undo,

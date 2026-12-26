@@ -601,6 +601,102 @@ pub struct ChartSpec {
     pub from_file: bool,
 }
 
+/// In inches, as in the file.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct PageMargins {
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub bottom: f64,
+    pub header: f64,
+    pub footer: f64,
+}
+
+impl Default for PageMargins {
+    fn default() -> Self {
+        PageMargins { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 }
+    }
+}
+
+/// With the codes of the file: `&L`, `&P`, `&"Arial,Bold"`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct HeaderFooter {
+    pub header: String,
+    pub footer: String,
+}
+
+/// How the file says that a sheet is printed. Rows and columns count from 0.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageSetup {
+    pub landscape: bool,
+    /// The number of the paper in the file (9 is A4); `None` when it says nothing.
+    pub paper: Option<u32>,
+    /// Width and height, for a paper without a number.
+    pub paper_mm: Option<(f64, f64)>,
+    pub margins: PageMargins,
+    /// Per cent.
+    pub scale: u32,
+    /// Instead of the scale: pages across and down. 0 is as many as needed.
+    pub fit: Option<(u32, u32)>,
+    /// What is printed, each on its own pages. Empty is the whole sheet.
+    pub areas: Vec<CellRange>,
+    /// First and last row that are repeated on every page.
+    pub title_rows: Option<(u32, u32)>,
+    pub title_cols: Option<(u32, u32)>,
+    /// The first row of each page that starts where the user said.
+    pub row_breaks: Vec<u32>,
+    pub col_breaks: Vec<u32>,
+    pub over_then_down: bool,
+    pub center_horizontally: bool,
+    pub center_vertically: bool,
+    pub grid_lines: bool,
+    pub headings: bool,
+    pub black_and_white: bool,
+    pub first_page: Option<i32>,
+    pub odd: HeaderFooter,
+    /// `None` when they are as the odd ones.
+    pub even: Option<HeaderFooter>,
+    pub first: Option<HeaderFooter>,
+    /// Headers change their size with the scale.
+    pub header_scales: bool,
+    /// Headers go from margin to margin, and not from fixed places of the paper.
+    pub header_aligns: bool,
+    /// The font of the Normal style, with its points: the headers and the width of the columns are its own.
+    pub font: Option<(String, f64)>,
+}
+
+impl Default for PageSetup {
+    fn default() -> Self {
+        PageSetup {
+            landscape: false,
+            paper: None,
+            paper_mm: None,
+            margins: PageMargins::default(),
+            scale: 100,
+            fit: None,
+            areas: Vec::new(),
+            title_rows: None,
+            title_cols: None,
+            row_breaks: Vec::new(),
+            col_breaks: Vec::new(),
+            over_then_down: false,
+            center_horizontally: false,
+            center_vertically: false,
+            grid_lines: false,
+            headings: false,
+            black_and_white: false,
+            first_page: None,
+            odd: HeaderFooter::default(),
+            even: None,
+            first: None,
+            header_scales: true,
+            header_aligns: true,
+            font: None,
+        }
+    }
+}
+
 /// A picture of the file. It is shown where it is, and nothing else.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -23,6 +23,7 @@ mod move_cells;
 mod ops;
 pub mod outside;
 mod paste;
+mod print;
 mod queries;
 mod bulk;
 mod read;
@@ -143,6 +144,8 @@ pub struct SheetExtra {
     pub pivots: Arc<[CellRange]>,
     /// It has slicers or timelines, which a copy does not get.
     pub slicers: bool,
+    /// How wide the columns are that say nothing, in the characters of the file.
+    pub default_width: Option<f64>,
     /// The CSV file the sheet comes from.
     pub csv: Option<crate::csv_store::Origin>,
 }
@@ -314,6 +317,7 @@ impl WorkbookBackend {
             (0..model.workbook.worksheets.len()).map(|i| SheetExtra { original_index: Some(i), ..SheetExtra::default() }).collect();
         for (extra, (_, path)) in extras.iter_mut().zip(pkg.worksheets()) {
             extra.slicers = pkg.rels(&path).iter().any(|rel| rel.rel_type.ends_with("/slicer") || rel.rel_type.ends_with("/timeline"));
+            extra.default_width = pkg.view(&path).and_then(|text| crate::xlsx_package::patch::sheet::default_width(&text));
         }
         for chart in &original.charts {
             if let (Some(extra), Some(ws)) = (extras.get_mut(chart.sheet), model.workbook.worksheets.get(chart.sheet)) {

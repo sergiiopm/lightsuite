@@ -41,7 +41,7 @@ function AppMenu() {
           <CommandItem id="file.new" /><CommandItem id="file.open" />
           {isTauri() && <MenuItem keepOpen onSelect={() => setRecent(true)}>{t("shell.recent")}</MenuItem>}
           <MenuSeparator />
-          <CommandItem id="file.save" /><CommandItem id="file.saveAs" /><CommandItem id="file.close" />
+          <CommandItem id="file.save" /><CommandItem id="file.saveAs" /><CommandItem id="file.print" /><CommandItem id="file.close" />
           <MenuSeparator />
           <CommandItem id="file.csvOptions" /><CommandItem id="app.options" /><CommandItem id="app.about" />
         </>

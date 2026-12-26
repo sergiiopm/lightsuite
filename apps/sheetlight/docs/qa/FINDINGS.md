@@ -54,6 +54,7 @@ Found by the [review of the beta](../../../../docs/sheetlight/REVIEW-BETA.md), a
 | Rules did not go with the cells that move when others are deleted, and a rule without a format of its own painted with the first one of the workbook | The place of rules was worked out as that of references |
 | Editing one cell of a CSV filled its short lines with separators | Every line was written with the width of the longest |
 | The styles of tables were kept but not shown | The 60 of Excel and those of the workbook are drawn, compared cell by cell with its PDFs |
+| Columns without a width of their own were narrower than in Excel: 64 px instead of 80 in every file of the Spanish Excel | `baseColWidth` and `defaultColWidth` were not read |
 | Cells made bold by a rule were also shown in italics | `<i val="0"/>` was read as an italic |
 | Looking at another sheet asked to save; a workbook could be saved as `.xls` with another kind inside; formulas with names or `INDEX` had an `@` that Excel does not show | — |
 | **Sorting from a cell took rows apart**: other lists, titles and totals of the sheet were moved with the list | Review of beta 2 (S1) | The whole used range was sorted. The list around a cell is now worked out as Excel does, in one place for sorting, filters and charts, and what was taken as a header is said |
@@ -145,6 +146,18 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 - `718,8 - 59,9*12` shows `-0,00 €`, where Excel gives 0.
 - `* ` in a format does not fill the cell, so the currency of an accounting format stays next to the
   number.
+
+## Open: what is printed
+
+The app prints and makes PDFs with the setup of the file (`src/print/README.md`). Its pages and breaks
+are those of the PDF of Excel in 24 workbooks made for it and in the corpus, except for these:
+
+- A fit to 2 by 2 pages can differ in one row, because the percentage is 76 where Excel takes 74 or 75.
+- Texts in a font that is not in Windows, such as Aptos Narrow, are written with Calibri, which is wider: a text
+  that goes out of its cell can end one page later.
+- What is not shown on the screen is not printed either (shapes, slicers, sheets that are only a chart, some kinds of
+  chart), nor the pages that only had that. Notes at the end and pictures in headers are left out too.
+- Theme colours in headers and footers are black. A print has 1,000 pages at most.
 
 ## Warned before saving
 

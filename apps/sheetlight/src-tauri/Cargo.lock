@@ -1901,7 +1901,7 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 [[package]]
 name = "ironcalc"
 version = "0.9.1"
-source = "git+https://github.com/sergiiopm/IronCalc?rev=a3e36092deed627b21f9f6680c15214672f3077d#a3e36092deed627b21f9f6680c15214672f3077d"
+source = "git+https://github.com/sergiiopm/IronCalc?rev=ad0598b6b83a4aba5db8584fffa44c65c6eeab80#ad0598b6b83a4aba5db8584fffa44c65c6eeab80"
 dependencies = [
  "bitcode",
  "chrono",
@@ -1916,7 +1916,7 @@ dependencies = [
 [[package]]
 name = "ironcalc_base"
 version = "0.9.1"
-source = "git+https://github.com/sergiiopm/IronCalc?rev=a3e36092deed627b21f9f6680c15214672f3077d#a3e36092deed627b21f9f6680c15214672f3077d"
+source = "git+https://github.com/sergiiopm/IronCalc?rev=ad0598b6b83a4aba5db8584fffa44c65c6eeab80#ad0598b6b83a4aba5db8584fffa44c65c6eeab80"
 dependencies = [
  "bitcode",
  "chrono",
@@ -3414,6 +3414,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
  "tokio",
+ "webview2-com",
  "windows",
  "zip 0.6.6",
 ]

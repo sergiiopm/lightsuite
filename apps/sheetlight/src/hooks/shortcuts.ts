@@ -108,6 +108,7 @@ export const GLOBAL_COMMANDS: ReadonlySet<CommandId> = new Set([
   "file.open",
   "file.save",
   "file.saveAs",
+  "file.print",
   "file.close",
   "workbook.next",
   "workbook.previous",

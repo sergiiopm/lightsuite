@@ -471,6 +471,50 @@ export interface PictureSpec {
   readonly description: string;
 }
 
+/** The two texts of a page, with the codes of the file: `&L`, `&P`, `&"Arial,Bold"`. */
+export interface HeaderFooter {
+  readonly header: string;
+  readonly footer: string;
+}
+
+/** How the file says that a sheet is printed. */
+export interface PageSetup {
+  readonly landscape: boolean;
+  /** The number of the paper in the file (9 is A4); null when it says nothing. */
+  readonly paper: number | null;
+  /** Width and height, for a paper without a number. */
+  readonly paperMm: readonly [number, number] | null;
+  /** Inches. */
+  readonly margins: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number; readonly header: number; readonly footer: number };
+  /** Per cent. */
+  readonly scale: number;
+  /** Instead of the scale: pages across and down. 0 is as many as needed. */
+  readonly fit: readonly [number, number] | null;
+  /** What is printed, each on its own pages. Empty is the whole sheet. */
+  readonly areas: ReadonlyArray<CellRange>;
+  /** First and last row that are repeated on every page. */
+  readonly titleRows: readonly [number, number] | null;
+  readonly titleCols: readonly [number, number] | null;
+  /** The first row of each page that starts where the user said. */
+  readonly rowBreaks: ReadonlyArray<number>;
+  readonly colBreaks: ReadonlyArray<number>;
+  readonly overThenDown: boolean;
+  readonly centerHorizontally: boolean;
+  readonly centerVertically: boolean;
+  readonly gridLines: boolean;
+  readonly headings: boolean;
+  readonly blackAndWhite: boolean;
+  readonly firstPage: number | null;
+  readonly odd: HeaderFooter;
+  /** Null when they are as the odd ones. */
+  readonly even: HeaderFooter | null;
+  readonly first: HeaderFooter | null;
+  readonly headerScales: boolean;
+  readonly headerAligns: boolean;
+  /** The font of the Normal style, with its points. */
+  readonly font: readonly [string, number] | null;
+}
+
 export interface ChartSpec {
   readonly id: ChartId;
   readonly sheet: SheetId;
@@ -878,6 +922,7 @@ export interface WorkbookEngine {
   /** From the one at the back to the one in front. */
   getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]>;
   getPicture(doc: DocumentId, part: string): Promise<ArrayBuffer>;
+  getPageSetup(doc: DocumentId, sheet: SheetId): Promise<PageSetup>;
 
   // mutations
   apply(doc: DocumentId, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult>;
