@@ -100,6 +100,22 @@ fn a_link_to_the_other_file_is_not_given() {
     assert!(answer.as_ref().is_err_and(|e| e.contains("a link of page 1")), "{answer:?}");
 }
 
+/// The order of the letters that PDFium gives follows the direction of the whole file, which is that of the first one.
+#[test]
+fn a_file_read_from_the_right_joins_with_another() {
+    let Some(pdfium) = pdfium() else { return };
+    let words = ["one, 12 (two)", "3 - 4. five", "six"];
+    let mut doc = pdf::object::open(&file(words, [1, 2, 0]), None).unwrap().doc;
+    doc.catalog_mut().unwrap().set("ViewerPreferences", lopdf::dictionary! { "Direction" => "R2L" });
+    let (right, left) = (pdf::object::write(&mut doc).unwrap(), file(words, [1, 2, 0]));
+    for files in [vec![right.clone(), left.clone()], vec![left, right]] {
+        let mut joined = Vec::new();
+        let work = Work { words: vec!["join".into()], files: files.clone(), password: None, pdfium: &pdfium };
+        write(Path::new(PROGRAM), work, |outcome| Ok(joined = outcome.bytes)).unwrap();
+        said(&pdfium, &["join"], &files, joined).unwrap();
+    }
+}
+
 /// Every operation, the whole way: made in a process apart, compared, and given.
 #[test]
 fn what_is_as_it_had_to_be_is_given() {

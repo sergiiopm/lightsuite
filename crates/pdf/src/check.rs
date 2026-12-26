@@ -241,7 +241,8 @@ impl<'a> Originals<'a> {
             let added = |kind: i64| self.notes.added.get(&(page, kind)).copied().unwrap_or(0);
             // The window of a note goes and comes with it.
             let popups = [self.notes.gone.keys().any(|k| (k.0, k.1) == (pick.source, pick.page)), self.notes.added.keys().any(|k| k.0 == page)];
-            if if turned { was.loose != is.loose } else { (was.text, was.letters) != (is.text, is.letters) } {
+            // A joined file is read in the direction of the first one, and PDFium orders the same letters by it.
+            if if turned || pick.source > 0 { was.loose != is.loose } else { (was.text, was.letters) != (is.text, is.letters) } {
                 return wrong(format!("the text of page {named} had {} letters and has {}", was.letters, is.letters));
             }
             for (&kind, &had) in &was.notes {
