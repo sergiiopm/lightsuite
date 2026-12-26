@@ -120,7 +120,7 @@ export const FUNCTIONS_EN: Readonly<Record<string, readonly [description: string
   "NORM.DIST": ["Returns the normal distribution.", "x: Value | mean: Arithmetic mean | standard_dev: Standard deviation | cumulative: TRUE = cumulative distribution function"],
   "NORM.INV": ["Returns the inverse of the cumulative normal distribution.", "probability: Probability | mean: Arithmetic mean | standard_dev: Standard deviation"],
 
-  IF: ["Checks a condition, and returns one value if it is TRUE and another if it is FALSE.", "logical_test: Condition to check, such as A1>10 | [value_if_true]: Value when the condition is TRUE | [value_if_false]: Value when the condition is FALSE"],
+  IF: ["Checks a condition, and returns one value if it is TRUE and another if it is FALSE.", "logical_test: Condition to check, such as A1>10 | value_if_true: Value when the condition is TRUE | [value_if_false]: Value when the condition is FALSE"],
   IFS: ["Checks several conditions and returns the value of the first one that is TRUE.", "logical_test1: First condition | value_if_true1: Value when logical_test1 is TRUE | [logical_test2]...: More conditions and values, in pairs"],
   IFERROR: ["Returns a value if the expression is an error, and the expression itself if not.", "value: Expression to check | value_if_error: Value when there is an error"],
   IFNA: ["Returns a value if the expression gives #N/A, and the expression itself if not.", "value: Expression to check | value_if_na: Value when the result is #N/A"],

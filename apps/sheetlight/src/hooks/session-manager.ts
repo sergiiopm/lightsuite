@@ -13,6 +13,7 @@ import {
 } from "@/engine/contract";
 import type { SheetId } from "@/engine/types";
 import { functionName } from "@/editor/language";
+import { refuseLong } from "@/editor/limits";
 import { csvSaveOptions } from "@/files/csv";
 import { currentLocale } from "@/lib/locale";
 import { featureLabel, joinList } from "@/files/fidelity";
@@ -499,7 +500,12 @@ export class SessionManager {
   /** Every mutation goes through here: one call = one undo step. */
   async apply(session: WorkbookSession, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult | null> {
     if (ops.length === 0) return null;
-    return this.run(session, () => this.engine.apply(session.doc, ops));
+    return this.run(session, () => this.send(session, ops));
+  }
+
+  private async send(session: WorkbookSession, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {
+    refuseLong(ops);
+    return this.engine.apply(session.doc, ops);
   }
 
   /**
@@ -510,10 +516,10 @@ export class SessionManager {
    */
   async applyEdit(session: WorkbookSession, ops: ReadonlyArray<EngineOp> | Promise<ReadonlyArray<EngineOp>>): Promise<ApplyResult | null> {
     let sent: Promise<{ readonly result: Promise<ApplyResult> } | null>;
-    if (!(ops instanceof Promise) && !session.typing) sent = Promise.resolve({ result: this.engine.apply(session.doc, ops) });
+    if (!(ops instanceof Promise) && !session.typing) sent = Promise.resolve({ result: this.send(session, ops) });
     else {
       // The entries reach the engine in the order in which they were typed.
-      sent = Promise.all([ops, session.typing]).then(([list]) => (list.length ? { result: this.engine.apply(session.doc, list) } : null));
+      sent = Promise.all([ops, session.typing]).then(([list]) => (list.length ? { result: this.send(session, list) } : null));
       const typing = sent.then(() => undefined, () => undefined).then(() => { if (session.typing === typing) session.typing = null; });
       session.typing = typing;
     }

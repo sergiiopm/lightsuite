@@ -741,6 +741,8 @@ export class EditSession {
     const beyond = details && notHere(details.input) ? null : notHere(parsed.input);
     const reading = beyond ?? readFormula(parsed.input, this.locale, details ? otherFunctions(details.input) : undefined);
     if (!("message" in reading)) return { finalText, parsed: { ...parsed, input: reading.formula } };
+    // What a file has is not asked about.
+    if (details?.input.startsWith("=") && typed === toEditText(details, this.locale)) return { finalText, parsed: { ...parsed, input: details.input } };
     // `-A1` got its equal sign.
     const added = parsed.input.length - finalText.length;
     const [start, end] = [reading.start, reading.end].map((at) => Math.max(0, Math.min(finalText.length, at - added)));

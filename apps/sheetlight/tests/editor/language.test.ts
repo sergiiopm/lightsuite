@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { likelyFunction, notHere, otherFunctions, readFormula, showFormula, shownWord } from "@/editor/language";
 import EXCEL from "@/editor/excel-names.json";
+import { argumentsOf } from "@/editor/limits";
 import { EN_US, ES_ES, makeLocale, SPAIN, UNITED_STATES, type Locale } from "@/lib/locale";
 import OF_EXCEL from "./excel-formulas.json";
 
@@ -69,8 +70,10 @@ describe("formulas in the language of the functions", () => {
 
   it("knows every function in both languages", () => {
     for (const [english, spanish] of Object.entries(EXCEL.functions)) {
-      expect(read(`=${spanish}(A1)`), spanish).toBe(`=${english}(A1)`);
-      expect(read(`=${english}(A1,B1)`, EN_US), english).toBe(`=${english}(A1,B1)`);
+      const [least = 1] = argumentsOf(english) ?? [];
+      const given = Array(least).fill("A1");
+      expect(read(`=${spanish}(${given.join(";")})`), spanish).toBe(`=${english}(${given.join()})`);
+      expect(read(`=${english}(${given.join()})`, EN_US), english).toBe(`=${english}(${given.join()})`);
     }
   });
 });

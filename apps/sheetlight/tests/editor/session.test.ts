@@ -401,13 +401,13 @@ describe("EditSession — formulas", () => {
 
   it("reopens the editor when the engine rejects the formula", async () => {
     h.failNext = new EngineError("invalidFormula", "La fórmula contiene un error.");
-    type(h, "=SUMA(");
+    type(h, "=SUMA(1");
     expect(h.session.getState().completion).toBeNull();
     h.session.handleKey(key("Enter"));
     expect(h.selection.get().active).toEqual({ row: 1, col: 0 });
     await flush();
     const s = h.session.getState();
-    expect(s).toMatchObject({ status: "editing", cell: A1, text: "=SUMA()", error: "La fórmula contiene un error." });
+    expect(s).toMatchObject({ status: "editing", cell: A1, text: "=SUMA(1)", error: "La fórmula contiene un error." });
     expect(h.selection.get().active).toEqual(A1);
   });
 

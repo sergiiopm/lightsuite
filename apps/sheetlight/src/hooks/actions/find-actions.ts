@@ -121,7 +121,7 @@ function replacing(matches: ReadonlyArray<FindMatch>, query: FindQuery, replacem
     let { input } = parsed;
     if (parsed.kind === "formula") {
       const reading = readFormula(input, locale, otherFunctions(written.input));
-      if ("message" in reading) throw new EngineError("invalidFormula", t("msg.badReplacement", { cell: cellName({ row, col }), formula: typed }));
+      if ("message" in reading) throw new EngineError("invalidFormula", `${t("msg.badReplacement", { cell: cellName({ row, col }), formula: typed.length > 200 ? `${typed.slice(0, 200)}…` : typed })} ${reading.message.split("\n")[0]}`);
       input = reading.formula;
     }
     const cells = sheets.get(sheet) ?? [];

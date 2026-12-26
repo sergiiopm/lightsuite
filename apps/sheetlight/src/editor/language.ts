@@ -1,5 +1,6 @@
 import EXCEL from "@/editor/excel-names.json";
 import { translate } from "@/app/i18n";
+import { limitProblem, MAX_FORMULA } from "@/editor/limits";
 import { ENGLISH_MARKS, tokenize, type FormulaMarks, type Token } from "@/editor/tokenizer";
 import type { FunctionsLanguage, Locale } from "@/lib/locale";
 
@@ -157,7 +158,12 @@ export function readFormula(text: string, locale: Locale, known: Known = NONE): 
   for (const { marks, names } of ways) {
     const tokens = tokenize(text, marks);
     if (syntaxProblem(tokens, marks) || unknownFunction(tokens, names, known)) continue;
-    return { formula: translateTokens(tokens, marks, names ?? locale.functions) };
+    const language = names ?? locale.functions;
+    const own = ownNames(tokens);
+    const beyond = limitProblem(tokens, (name) => (own.has(bare(name)) ? null : englishName(name, language)));
+    if (beyond) return beyond;
+    const formula = translateTokens(tokens, marks, language);
+    return formula.length > MAX_FORMULA ? { message: translate("msg.longFormula", { count: MAX_FORMULA }), start: 0, end: text.length } : { formula };
   }
   const tokens = tokenize(text, marks);
   // A name that does not exist says more than the separators that come with it.

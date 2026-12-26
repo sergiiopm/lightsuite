@@ -139,6 +139,19 @@ const texts = {
   separatorOutside: ["El separador {part} solo va dentro de una función.", "The separator {part} only goes inside a function."],
   missingOperator: ["Falta algo delante de {part} en esta fórmula.", "Something is missing before {part} in this formula."],
   missingOperatorHint: ["Puede ser un operador, como + o *, o el separador de argumentos, que es {list}.", "It may be an operator, such as + or *, or the separator between arguments, which is {list}."],
+  noArguments: ["{name} no lleva argumentos.", "{name} takes no arguments."],
+  fewArguments: ["A {name} le faltan argumentos. Necesita al menos {count}.", "{name} needs more arguments. It takes at least {count}."],
+  manyArguments: ["{name} tiene demasiados argumentos. Admite {count} como máximo.", "{name} has too many arguments. It takes {count} at most."],
+  pairs: ["A {name} le falta o le sobra un argumento, porque van por parejas.", "{name} has one argument too few or too many, because they go in pairs."],
+  longText: [
+    "Un texto dentro de una fórmula puede tener {count} caracteres como máximo. Repártelo en varios y únelos con &.",
+    "A text inside a formula can have {count} characters at most. Split it and join the parts with &.",
+  ],
+  longFormula: ["La fórmula es demasiado larga. El máximo son {count} caracteres.", "The formula is too long. The most is {count} characters."],
+  longCell: [
+    "En una celda caben {count} caracteres como máximo, y aquí habría una con {length}. No se ha cambiado nada.",
+    "A cell holds {count} characters at most, and one here would have {length}. Nothing was changed.",
+  ],
   badFormula: ["Hay un problema con esta fórmula.", "There is a problem with this formula."],
   badFormulaHint: [
     "¿No pretendías escribir una fórmula? Si el primer carácter es un signo igual (=) o menos (-), se interpreta como una fórmula. Para escribir texto, empieza con un apóstrofo (').",

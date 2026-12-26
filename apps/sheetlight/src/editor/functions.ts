@@ -157,7 +157,7 @@ const RAW: Record<FunctionCategory, ReadonlyArray<Row>> = {
     ["NORM.INV", "Devuelve el inverso de la distribución normal acumulativa.", "probabilidad: Probabilidad | media: Media aritmética | desv_estándar: Desviación estándar"],
   ],
   logical: [
-    ["IF", "Comprueba si se cumple una condición y devuelve un valor si es VERDADERO y otro si es FALSO.", "prueba_lógica: Condición que se evalúa (p. ej. A1>10) | [valor_si_verdadero]: Valor devuelto si la condición es VERDADERO | [valor_si_falso]: Valor devuelto si la condición es FALSO"],
+    ["IF", "Comprueba si se cumple una condición y devuelve un valor si es VERDADERO y otro si es FALSO.", "prueba_lógica: Condición que se evalúa (p. ej. A1>10) | valor_si_verdadero: Valor devuelto si la condición es VERDADERO | [valor_si_falso]: Valor devuelto si la condición es FALSO"],
     ["IFS", "Comprueba varias condiciones y devuelve el valor de la primera que sea VERDADERO.", "prueba_lógica1: Primera condición | valor_si_verdadero1: Valor si prueba_lógica1 es VERDADERO | [prueba_lógica2]...: Condiciones y valores adicionales, por pares"],
     ["IFERROR", "Devuelve un valor si la expresión es un error y el valor de la expresión si no lo es.", "valor: Expresión que se comprueba | valor_si_error: Valor devuelto si hay error"],
     ["IFNA", "Devuelve un valor si la expresión da #N/A y el valor de la expresión si no.", "valor: Expresión que se comprueba | valor_si_nd: Valor devuelto si el resultado es #N/A"],

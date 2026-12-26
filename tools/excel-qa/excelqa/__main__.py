@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import corpus, display, edits, keys, lists, marks, names as spanish, roundtrip, selftest, values
+from . import corpus, counts, display, edits, keys, lists, marks, names as spanish, roundtrip, selftest, values
 from .excelapp import sweep
 from .recipes import RECIPES
 
@@ -33,6 +33,7 @@ def main() -> int:
     command.add_argument("cases", nargs="*", help="`around`, or names of cases to print without writing")
     commands.add_parser("keys", help="write down what Ctrl+D, Ctrl+R and Alt+= leave in Excel, for the Rust tests")
     commands.add_parser("names", help="ask Excel in Spanish for its names of functions and errors, for the app")
+    commands.add_parser("counts", help="ask Excel how many arguments each function takes, for the app")
     commands.add_parser("selftest", help="damaged files must be noticed")
     commands.add_parser("cleanup", help="close the Excel processes that a broken run left")
     options = parser.parse_args()
@@ -44,6 +45,8 @@ def main() -> int:
         return selftest.run()
     if options.command == "names":
         return spanish.run()
+    if options.command == "counts":
+        return counts.main()
     if options.command == "display":
         return display.run()
     if options.command == "lists":
