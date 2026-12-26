@@ -1088,9 +1088,53 @@ fn b4_a_joined_form_that_leaves_its_drawing_to_the_viewer_does_not_touch_the_oth
     assert!(!made.lost.iter().any(|l| l.contains("without a drawing")));
     let list = load(&join(&[&first, &asks("/FT/Ch/Ff 131072/Opt[[(c1)(Red)][(c2)(Blue)]]/V(c2)")]).unwrap().bytes);
     assert!(drawing(&list).unwrap().contains("(Blue) Tj"));
-    // A button has no value to draw, and that is said.
-    let button = join(&[&first, &asks("/FT/Btn/Ff 65536")]).unwrap();
-    assert!(!needs(&load(&button.bytes)));
-    says(&button, "1 boxes without a drawing");
-    assert!(needs(&load(&join(&[&asks("/FT/Tx/V(two)"), &first]).unwrap().bytes)), "the first file keeps what it asks for");
+    // The other way round, the first file is the one that is drawn.
+    let turned = join(&[&asks("/FT/Tx/V(two)"), &first]).unwrap();
+    let doc = load(&turned.bytes);
+    assert!(!needs(&doc) && drawing(&doc).unwrap().contains("(two) Tj"));
+    assert!(!turned.lost.iter().any(|l| l.contains("without a drawing")));
+    // Dashes, quotes and a bullet as PDF keeps them, over the empty drawing that a program left.
+    let empty = |field: &str| {
+        let form = "/AcroForm<</NeedAppearances true/DA(/Helv 10 Tf 0 g)/Fields[20 0 R]/DR<</Font<</Helv 31 0 R/Doc 32 0 R>>>>>>";
+        let more = vec![
+            text_of(20, &format!("<</Type/Annot/Subtype/Widget/Rect[10 10 90 30]/T(second)/AP<</N 30 0 R>>{field}>>")),
+            stream(30, "/Type/XObject/Subtype/Form/BBox[0 0 80 20]", b"/Tx BMC EMC"),
+            text_of(31, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"),
+            text_of(32, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Type/Encoding/Differences[133/endash 141/quotedblleft/quotedblright]>>>>"),
+        ];
+        pages(1, form, |_| "/Annots[20 0 R]".into(), more)
+    };
+    let codes = |file: &[u8]| {
+        let doc = load(file);
+        assert!(!needs(&doc));
+        let shown = drawing(&doc).unwrap();
+        shown.split_once("Tm (").unwrap().1.split_once(") Tj").unwrap().0.chars().map(|c| c as u32 as u8).collect::<Vec<u8>>()
+    };
+    let value = "/FT/Tx/V(a \\205 \\215b\\216)";
+    for files in [[&first, &empty(value)], [&empty(value), &first]] {
+        assert_eq!(codes(&join(&files.map(|f| &f[..])).unwrap().bytes), b"a \x96 \x93b\x94");
+    }
+    assert_eq!(codes(&join(&[&first, &empty(&format!("{value}/DA(/Doc 10 Tf)"))]).unwrap().bytes), b"a \x85 \x8db\x8e", "each font has its codes");
+    // Letters that no usual font has: each viewer draws them, as before, and that is said. Never an empty field.
+    let named = "/MK<</BC[0]>>/FT/Btn/Ff 65536";
+    let bar = "/FT/Tx/V(code)/PMD<</Type/PaperMetaData>>";
+    for field in ["/FT/Tx/V<FEFF014100F30064017A>", "/FT/Tx/V<FEFF03B103B2>", "/FT/Tx/V<FEFF041F0440>", bar] {
+        for files in [[&first, &empty(field)], [&empty(field), &first]] {
+            let made = join(&files.map(|f| &f[..])).unwrap();
+            says(&made, "1 boxes without a drawing");
+            assert!(needs(&load(&made.bytes)), "{field}");
+        }
+    }
+    let made = join(&[&first, &asks(named)]).unwrap();
+    says(&made, "1 boxes without a drawing");
+    assert!(needs(&load(&made.bytes)));
+}
+
+#[test]
+fn a_page_used_twice_turns_each_one_by_its_own() {
+    let file = pages(1, "", |_| "/Rotate 90".into(), Vec::new());
+    let picks = [90, 90, 0].map(|turn| Pick { source: 0, page: 0, turn });
+    let doc = load(&compose(vec![open(&file, None).unwrap()], &picks).unwrap().bytes);
+    let turns: Vec<i64> = doc.get_pages().into_values().map(|id| key(&doc, doc.get_dictionary(id).unwrap(), b"Rotate").as_i64().unwrap()).collect();
+    assert_eq!(turns, [180, 180, 90]);
 }

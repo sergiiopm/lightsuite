@@ -105,6 +105,9 @@ pub struct Sheet {
     pub page: usize,
     /// Degrees over its own turn.
     pub turn: i64,
+    /// Which copy of the page it is, 0 for the one that came in the file. What is written in a copy is only of that copy.
+    #[serde(default)]
+    pub copy: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -119,6 +122,8 @@ pub struct Placed {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Value {
     pub source: usize,
+    #[serde(default)]
+    pub copy: u32,
     pub name: String,
     pub value: String,
 }
@@ -126,7 +131,7 @@ pub struct Value {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Plan {
     sheets: Arc<Vec<Sheet>>,
-    values: Arc<BTreeMap<(usize, String), String>>,
+    values: Arc<BTreeMap<(usize, u32, String), String>>,
     notes: Arc<Vec<Placed>>,
     gone: Arc<Vec<Gone>>,
     size: Option<Size>,
@@ -157,7 +162,14 @@ pub enum Edit {
     Remove { sheets: Vec<u32> },
     /// Pages of a file that was added, all of them if none is said.
     Insert { source: usize, pages: Option<Vec<usize>>, to: usize },
-    Fill { source: usize, name: String, value: String },
+    Fill {
+        source: usize,
+        /// The one of the page where it is written.
+        #[serde(default)]
+        copy: u32,
+        name: String,
+        value: String,
+    },
     /// Without an id it is a new one. With it, it takes the place of the one that had it.
     Note { note: Placed },
     Unnote { id: u32 },
@@ -208,6 +220,7 @@ pub struct SheetView {
     pub id: u32,
     pub source: usize,
     pub page: usize,
+    pub copy: u32,
     pub turn: i64,
     /// In points, once turned.
     pub w: f32,
@@ -263,7 +276,7 @@ impl Session {
 
     fn of(desk: &Desk, sources: Vec<Arc<Source>>) -> Session {
         let pages = sources[0].pages();
-        let sheets = (0..pages).map(|page| Sheet { id: page as u32 + 1, source: 0, page, turn: 0 }).collect();
+        let sheets = (0..pages).map(|page| Sheet { id: page as u32 + 1, source: 0, page, turn: 0, copy: 0 }).collect();
         let plan = Plan { sheets: Arc::new(sheets), ..Plan::default() };
         let now = Step { plan, name: "", number: 0 };
         Session {
@@ -300,7 +313,7 @@ impl Session {
     }
 
     fn untouched(plan: &Plan, sources: &[Arc<Source>]) -> bool {
-        plan.sheets.len() == sources[0].pages() && plan.sheets.iter().enumerate().all(|(n, s)| s.source == 0 && s.page == n && s.turn % 360 == 0)
+        plan.sheets.len() == sources[0].pages() && plan.sheets.iter().enumerate().all(|(n, s)| s.source == 0 && s.copy == 0 && s.page == n && s.turn % 360 == 0)
     }
 
     /// The pages as they go now.
@@ -325,7 +338,7 @@ impl Session {
                     std::mem::swap(&mut w, &mut h);
                 }
                 let label = info.labels.get(s.page).cloned().unwrap_or_default();
-                SheetView { id: s.id, source: s.source, page: s.page, turn: s.turn.rem_euclid(360), w, h, label }
+                SheetView { id: s.id, source: s.source, page: s.page, copy: s.copy, turn: s.turn.rem_euclid(360), w, h, label }
             };
             plan.sheets.iter().map(one).collect()
         });
@@ -410,7 +423,12 @@ impl Session {
                 let mut copies = Vec::new();
                 for sheet in all.iter().filter(|s| chosen.contains(&s.id)) {
                     self.ids += 1;
-                    let copy = Sheet { id: self.ids, ..*sheet };
+                    let copy = Sheet { id: self.ids, copy: self.ids, ..*sheet };
+                    // It starts with what its page has now, and from there each one goes its way.
+                    let values: Vec<_> = plan.values.range((sheet.source, sheet.copy, String::new())..).take_while(|(k, _)| (k.0, k.1) == (sheet.source, sheet.copy)).map(|(k, v)| ((k.0, copy.copy, k.2.clone()), v.clone())).collect();
+                    if !values.is_empty() {
+                        Arc::make_mut(&mut plan.values).extend(values);
+                    }
                     for note in plan.notes.iter().filter(|n| n.sheet == sheet.id) {
                         self.ids += 1;
                         notes.push(Placed { id: self.ids, sheet: copy.id, note: note.note.clone() });
@@ -447,13 +465,25 @@ impl Session {
                 }
                 let first = self.ids + 1;
                 self.ids += pages.len() as u32;
-                let new = pages.into_iter().enumerate().map(|(n, page)| Sheet { id: first + n as u32, source, page, turn: 0 });
+                let mut there: HashSet<usize> = plan.sheets.iter().filter(|s| s.source == source).map(|s| s.page).collect();
+                let new: Vec<Sheet> = pages
+                    .into_iter()
+                    .enumerate()
+                    .map(|(n, page)| {
+                        let id = first + n as u32;
+                        Sheet { id, source, page, turn: 0, copy: if there.insert(page) { 0 } else { id } }
+                    })
+                    .collect();
                 let all = Arc::make_mut(&mut plan.sheets);
                 let to = to.min(all.len());
                 all.splice(to..to, new);
             }
-            Edit::Fill { source, name, value } => {
-                Arc::make_mut(&mut plan.values).insert((source, name), value);
+            Edit::Fill { source, copy, name, value } => {
+                // A copy is known by its page. Written in one that is not here, it would be lost without a word.
+                if copy != 0 && !plan.sheets.iter().any(|s| s.source == source && s.copy == copy) {
+                    return Err(Error::Refused("that page is not here".into()));
+                }
+                Arc::make_mut(&mut plan.values).insert((source, copy, name), value);
             }
             Edit::Note { mut note } => {
                 let notes = Arc::make_mut(&mut plan.notes);
@@ -559,7 +589,7 @@ impl Session {
         session.ids = kept.next;
         session.now.plan = Plan {
             sheets: Arc::new(kept.sheets),
-            values: Arc::new(kept.values.into_iter().map(|v| ((v.source, v.name), v.value)).collect()),
+            values: Arc::new(kept.values.into_iter().map(|v| ((v.source, v.copy, v.name), v.value)).collect()),
             notes: Arc::new(kept.notes),
             gone: Arc::new(kept.gone),
             size: kept.size,
@@ -571,7 +601,7 @@ impl Session {
 }
 
 fn values(plan: &Plan) -> Vec<Value> {
-    plan.values.iter().map(|((source, name), value)| Value { source: *source, name: name.clone(), value: value.clone() }).collect()
+    plan.values.iter().map(|((source, copy, name), value)| Value { source: *source, copy: *copy, name: name.clone(), value: value.clone() }).collect()
 }
 
 /// A plan and its files, to make the result.
@@ -630,7 +660,14 @@ impl Job {
             joined,
             passwords: used.iter().map(|s| self.sources[*s].password.clone()).collect(),
             picks: plan.sheets.iter().filter_map(|s| Some(Pick { source: place(s.source)?, page: s.page, turn: s.turn })).collect(),
-            values: plan.values.iter().filter_map(|((source, name), v)| Some((place(*source)?, name.clone(), v.clone()))).collect(),
+            values: plan.values.iter().filter(|(k, _)| k.1 == 0).filter_map(|((source, _, name), v)| Some((place(*source)?, name.clone(), v.clone()))).collect(),
+            copies: plan.sheets.iter().filter(|s| place(s.source).is_some()).map(|s| s.copy).collect(),
+            apart: plan
+                .values
+                .iter()
+                .filter(|(k, _)| k.1 != 0)
+                .filter_map(|((source, copy, name), v)| Some((place(*source)?, *copy, name.clone(), v.clone())))
+                .collect(),
             gone: plan
                 .gone
                 .iter()

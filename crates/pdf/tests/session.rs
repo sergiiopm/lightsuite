@@ -94,7 +94,7 @@ fn a_plan_is_undone_saved_and_taken_out() {
     edit(&mut session, r#"{"do":"fill","source":0,"name":"nombre","value":"Ana"}"#);
     let mark = session.sheet(1).unwrap().0.facts(0).unwrap().fields.swap_remove(1);
     assert_eq!((mark.name.as_str(), mark.on.as_str(), mark.checked), ("acepto", "Si", false));
-    session.edit(Edit::Fill { source: 0, name: mark.name, value: mark.on }, false).unwrap();
+    session.edit(Edit::Fill { source: 0, copy: 0, name: mark.name, value: mark.on }, false).unwrap();
     let other = Source::open(&desk, "b.pdf", file(&["cuatro", "cinco"]), None).unwrap();
     let added = session.add(Arc::new(other));
     session.edit(Edit::Insert { source: added, pages: Some(vec![1]), to: 1 }, false).unwrap();
@@ -261,4 +261,86 @@ fn the_password_is_that_of_the_file_that_was_opened_whatever_pages_are_left() {
     session.edit(Edit::Lock { lock: Lock::Off }, false).unwrap();
     assert!(!session.view().locked);
     assert_eq!(words(&desk, session.job().run().unwrap().bytes, None), ["eva"]);
+}
+
+/// Writes in the form of a page, by its place, as the window does.
+fn write(session: &mut Session, page: usize, value: &str) {
+    let (_, sheet) = session.sheet(session.order()[page]).unwrap();
+    session.edit(Edit::Fill { source: sheet.source, copy: sheet.copy, name: "nombre".into(), value: value.into() }, false).unwrap();
+}
+
+/// What the form of each page says in the file. A page without it says nothing.
+fn written(desk: &Desk, session: &Session) -> Vec<String> {
+    let made = session.job().run().unwrap().bytes;
+    let source = Source::open(desk, "", made, session.job().password()).unwrap();
+    (0..source.pages()).map(|p| source.facts(p).unwrap().fields.iter().find(|f| f.name.contains("nombre")).map_or(String::new(), |f| f.value.clone())).collect()
+}
+
+#[test]
+fn what_is_written_in_a_copy_is_only_in_it() {
+    let Some(desk) = desk() else { return };
+    let open = || Session::open(&desk, "a.pdf", file(&["uno", "dos"]), None).unwrap();
+    let copy = |s: &mut Session, page: usize, to: usize| {
+        let sheets = vec![s.order()[page]];
+        s.edit(Edit::Copy { sheets, to }, false).unwrap();
+    };
+    // Before saving, and again after it: the session goes on with the pages that it opened.
+    let mut s = open();
+    copy(&mut s, 0, 1);
+    assert_eq!(written(&desk, &s), ["", "", ""]);
+    s.mark_saved(s.revision());
+    write(&mut s, 0, "Ana");
+    write(&mut s, 1, "Eva");
+    assert_eq!(written(&desk, &s), ["Ana", "Eva", ""]);
+    assert!(s.undo());
+    assert_eq!(written(&desk, &s), ["Ana", "", ""], "the copy does not take what is written later in the first one");
+    assert!(s.redo());
+    // A copy of a copy starts as it, and each one goes its way.
+    copy(&mut s, 1, 0);
+    assert_eq!(written(&desk, &s), ["Eva", "Ana", "Eva", ""]);
+    write(&mut s, 0, "Luis");
+    write(&mut s, 2, "Mar");
+    copy(&mut s, 1, 4);
+    assert_eq!(written(&desk, &s), ["Luis", "Ana", "Mar", "", "Ana"]);
+    // As the recovery copy leaves it, and some pages to a file apart.
+    let (back, _) = Session::restore(&desk, s.sources().to_vec(), &s.kept()).unwrap();
+    assert_eq!(written(&desk, &back), ["Luis", "Ana", "Mar", "", "Ana"]);
+    let order = s.order();
+    assert_eq!(written(&desk, &s.take(&[order[2], order[0]]).unwrap()), ["Luis", "Mar"]);
+    // Without the first one, moved and turned.
+    s.edit(Edit::Remove { sheets: vec![order[1]] }, false).unwrap();
+    s.edit(Edit::Turn { sheets: vec![order[2]], by: 90 }, false).unwrap();
+    s.edit(Edit::Move { sheets: vec![order[4]], to: 0 }, false).unwrap();
+    assert_eq!(written(&desk, &s), ["Ana", "Luis", "Mar", ""]);
+    // Written in a page that is not here, it would be lost.
+    let gone = Edit::Fill { source: 0, copy: 9999, name: "nombre".into(), value: "x".into() };
+    assert!(s.edit(gone, false).is_err());
+}
+
+#[test]
+fn a_copy_fills_in_apart_with_a_password_and_in_a_joined_file() {
+    let Some(desk) = desk() else { return };
+    let mut shut = Session::open(&desk, "a.pdf", file(&["uno"]), None).unwrap();
+    shut.edit(Edit::Lock { lock: Lock::Put("clave".into()) }, false).unwrap();
+    let shut = shut.job().run().unwrap().bytes;
+    let mut s = Session::open(&desk, "a.pdf", shut, Some("clave".into())).unwrap();
+    let source = s.add(Arc::new(Source::open(&desk, "b.pdf", file(&["tres"]), None).unwrap()));
+    s.edit(Edit::Insert { source, pages: None, to: 1 }, false).unwrap();
+    let sheets = s.order();
+    s.edit(Edit::Copy { sheets, to: 2 }, false).unwrap();
+    for (page, value) in ["a", "b", "c", "d"].into_iter().enumerate() {
+        write(&mut s, page, value);
+    }
+    assert_eq!(written(&desk, &s), ["a", "b", "c", "d"]);
+    // The same file put again is a copy too.
+    s.edit(Edit::Insert { source, pages: None, to: 0 }, false).unwrap();
+    write(&mut s, 0, "e");
+    assert_eq!(written(&desk, &s), ["e", "a", "b", "c", "d"]);
+    s.undo();
+    s.undo();
+    // Only the copies are left.
+    let order = s.order();
+    s.edit(Edit::Remove { sheets: order[..2].to_vec() }, false).unwrap();
+    write(&mut s, 0, "f");
+    assert_eq!(written(&desk, &s), ["f", "d"]);
 }

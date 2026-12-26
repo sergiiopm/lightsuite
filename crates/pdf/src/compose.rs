@@ -44,6 +44,8 @@ struct Part {
     old_dests: Names,
     bookmarks: Vec<Bookmark>,
     labels: Option<Vec<(Dictionary, i64)>>,
+    /// It still leaves the drawing of its fields to each viewer.
+    asks: bool,
     /// The notes that each page had when the file came in, to compare them with those of the result.
     traces: Vec<Vec<String>>,
 }
@@ -96,6 +98,7 @@ pub fn compose(sources: Vec<File>, picks: &[Pick]) -> Result<Outcome> {
     let labels = page_labels(&parts, picks);
     let ids: Vec<Vec<ObjectId>> = parts.iter().map(|p| p.pages.clone()).collect();
     let notes = expected_notes(&parts, picks);
+    let asks = parts.iter().any(|p| p.asks);
     let mut parts = parts.into_iter();
     let mut base = parts.next().ok_or_else(|| Error::Refused("no files".into()))?;
     base.doc.max_id = offset;
@@ -106,6 +109,10 @@ pub fn compose(sources: Vec<File>, picks: &[Pick]) -> Result<Outcome> {
     let Part { mut doc, dests, old_dests, bookmarks, .. } = base;
     let catalog = root(&doc).ok_or_else(|| Error::Damaged("no catalog".into()))?;
     build_pages(&mut doc, catalog, picks, &ids, &mut report)?;
+    if let (true, Some(mut form)) = (asks, sub(&doc, doc.catalog()?, b"AcroForm").cloned()) {
+        form.set("NeedAppearances", true);
+        doc.catalog_mut()?.set("AcroForm", form);
+    }
     write_names(&mut doc, catalog, dests, old_dests);
     write_bookmarks(&mut doc, catalog, bookmarks);
     let node = doc.catalog_mut()?;
@@ -327,9 +334,7 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         .filter_map(|note| note.as_reference().ok())
         .collect();
     let signed = prune_form(&mut doc, &notes, &away, whole, index, report)?;
-    if index > 0 {
-        own_looks(&mut doc, index, report);
-    }
+    let asks = report.many && own_looks(&mut doc, index, report);
     prune_tags(&mut doc, &pages, &gone, &notes);
 
     // What a removed page had must not stay hidden in the file, whoever still points to it.
@@ -341,7 +346,7 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         doc.objects.remove(page);
     }
     let traces = came.into_iter().map(|page| page.into_iter().filter(|(id, _)| !signed.contains(id)).map(|(_, t)| t).collect()).collect();
-    Ok(Part { doc, pages, kept, notes, dests, old_dests, bookmarks, labels, traces })
+    Ok(Part { doc, pages, kept, notes, dests, old_dests, bookmarks, labels, asks, traces })
 }
 
 /// Some programs write the number of the page in a place, which the standard keeps for places in other files. Readers follow
@@ -553,18 +558,20 @@ impl Fields<'_> {
 }
 
 /// `NeedAppearances` tells viewers to draw every field again, and in a joined file that would be those of the others too.
-/// So the fields that ask for it get their drawing here, and the order goes.
-fn own_looks(doc: &mut Document, index: usize, report: &mut Report) {
+/// So the fields that ask for it get their drawing here, and the order goes. It stays if one cannot be drawn with all its
+/// letters: better another look, which is said, than a field that seems empty. Says whether it stays.
+fn own_looks(doc: &mut Document, index: usize, report: &mut Report) -> bool {
     let form = doc.catalog().ok().and_then(|c| sub(doc, c, b"AcroForm")).cloned();
-    let Some(mut form) = form.filter(|f| key(doc, f, b"NeedAppearances").as_bool().unwrap_or(false)) else { return };
+    let Some(mut form) = form.filter(|f| key(doc, f, b"NeedAppearances").as_bool().unwrap_or(false)) else { return false };
     let blind = crate::edit::draw_all(doc);
     if blind > 0 {
-        report.add(index, format!("{blind} boxes without a drawing: the file left it to each viewer"));
+        report.add(index, format!("{blind} boxes without a drawing of all their letters: each viewer draws the fields in its own way"));
     }
     form.remove(b"NeedAppearances");
     if let Ok(d) = doc.catalog_mut() {
         d.set("AcroForm", form);
     }
+    blind > 0
 }
 
 /// The list with a number for each field, and for those below. Some files write them inside the list, and the rest works by number.
@@ -900,7 +907,7 @@ fn tally(doc: &Document) -> Result<[usize; 4]> {
 }
 
 fn field_name(doc: &Document, field: &Object) -> Option<String> {
-    key(doc, dict(doc, field)?, b"T").as_str().ok().map(text)
+    key(doc, dict(doc, field)?, b"T").as_str().ok().map(crate::object::said)
 }
 
 fn merge(base: &mut Part, mut part: Part, index: usize, report: &mut Report) -> Result<()> {
@@ -1273,7 +1280,7 @@ impl CopiedFields {
                 Some(parent) => d.set("Parent", parent),
                 None => {
                     d.remove(b"Parent");
-                    if let Ok(name) = key(doc, &d, b"T").as_str().map(text) {
+                    if let Ok(name) = key(doc, &d, b"T").as_str().map(crate::object::said) {
                         d.set("T", text_string(&self.taken.give_text(&name)));
                         self.renamed += 1;
                     }
@@ -1327,9 +1334,12 @@ fn build_pages(doc: &mut Document, catalog: ObjectId, picks: &[Pick], ids: &[Vec
     let tree = doc.add_object(Dictionary::new());
     let (mut kids, mut used) = (Vec::with_capacity(picks.len()), HashSet::new());
     let mut copied = CopiedFields::new(doc);
+    // As they came, because each one turns from there.
+    let came: HashMap<ObjectId, Dictionary> =
+        picks.iter().map(|p| ids[p.source][p.page]).filter_map(|id| Some((id, doc.get_dictionary(id).ok()?.clone()))).collect();
     for pick in picks {
         let original = ids[pick.source][pick.page];
-        let mut page = doc.get_dictionary(original)?.clone();
+        let mut page = came.get(&original).cloned().ok_or_else(|| Error::Damaged("a page that is not one".into()))?;
         let id = if used.insert(original) {
             original
         } else {

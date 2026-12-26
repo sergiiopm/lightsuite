@@ -1,7 +1,7 @@
 //! Changes that are appended as an incremental update: turn a page, fill in a form, highlight,
 //! comment and draw a signature. The original bytes stay at the start of the file, untouched.
 
-use crate::object::{array, claims, dict, get, inherited, is_name, key, one, open, root, sub, text, text_string, unclaim, Append, Right};
+use crate::object::{array, claims, dict, get, inherited, is_name, key, one, open, root, said, sub, text, text_string, unclaim, Append, Right};
 use crate::pdfium::Rect;
 use crate::unpack::{unpack, whole};
 use crate::{limits, Error, Outcome, Result};
@@ -64,7 +64,7 @@ fn closed(doc: &Document) -> (Vec<Closed>, Option<i64>) {
             .filter(|r| is_name(doc, r, b"TransformMethod", b"FieldMDP"))
             .filter_map(|r| sub(doc, r, b"TransformParams"));
         for rule in rules.chain(sub(doc, d, b"Lock")) {
-            let but: Vec<String> = array(doc, rule, b"Fields").iter().filter_map(|n| get(doc, n).as_str().ok()).map(text).collect();
+            let but: Vec<String> = array(doc, rule, b"Fields").iter().filter_map(|n| get(doc, n).as_str().ok()).map(said).collect();
             match key(doc, rule, b"Action").as_name() {
                 Ok(b"All") => out.push(Closed { all: true, but: Vec::new() }),
                 Ok(b"Exclude") => out.push(Closed { all: true, but }),
@@ -348,9 +348,9 @@ pub fn fields(doc: &Document) -> Vec<Field> {
     }
     fn alone(value: &Object) -> String {
         match value {
-            Object::String(s, _) => text(s),
+            Object::String(s, _) => said(s),
             Object::Name(n) => text(n),
-            Object::Stream(s) => unpack(s, 1 << 20).map_or(String::new(), |b| text(&b.bytes)),
+            Object::Stream(s) => unpack(s, 1 << 20).map_or(String::new(), |b| said(&b.bytes)),
             _ => String::new(),
         }
     }
@@ -363,7 +363,7 @@ pub fn fields(doc: &Document) -> Vec<Field> {
         if depth > limits::DEPTH || out.len() > 200_000 || !seen.insert(id) {
             return;
         }
-        let part = key(doc, d, b"T").as_str().map(text).unwrap_or_default();
+        let part = key(doc, d, b"T").as_str().map(said).unwrap_or_default();
         let here = Above {
             name: match (up.name.is_empty(), part.is_empty()) {
                 (true, _) => part,
@@ -488,7 +488,7 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
             match field.kind {
                 Kind::Text | Kind::Choice => {
                     undrawn |= !set_text(&mut edit, field, value)?;
-                    foreign |= !field.boxes.iter().all(|&b| has_font(edit.file.before(), b, field));
+                    foreign |= !field.boxes.iter().all(|&b| has_font(edit.file.before(), b, field) && !matches!(appearance(edit.file.before(), b, field, value, &[]), Some((_, false))));
                 }
                 Kind::Check | Kind::Radio => set_state(&mut edit, field, value, &states)?,
                 Kind::Button | Kind::Signature => return Err(Error::Refused(format!("the field \"{name}\" does not take a value"))),
@@ -613,7 +613,7 @@ fn draw(edit: &mut Editing, field: &Field, value: &str, chosen: &[usize]) -> Res
     let mut drawn = true;
     for &widget in &field.boxes {
         match appearance(edit.file.before(), widget, field, value, chosen) {
-            Some(look) => {
+            Some((look, _)) => {
                 let look = edit.file.add(look);
                 edit.file.edit(widget)?.set("AP", one("N", look));
             }
@@ -627,10 +627,13 @@ fn draw(edit: &mut Editing, field: &Field, value: &str, chosen: &[usize]) -> Res
 }
 
 /// Draws the value of every field to write in or to choose from, for a file that leaves it to each viewer. Says how many
-/// boxes are left without any drawing.
+/// boxes are left without a drawing that shows all of it.
 pub(crate) fn draw_all(doc: &mut Document) -> usize {
     let mut blind = 0;
     for field in fields(doc) {
+        if matches!(field.kind, Kind::Signature) {
+            continue;
+        }
         let chosen: Vec<usize> = match field.kind {
             Kind::Choice => {
                 let has = |v: &str| field.options.iter().position(|o| o.code == v).or_else(|| field.options.iter().position(|o| o.text == v));
@@ -644,22 +647,44 @@ pub(crate) fn draw_all(doc: &mut Document) -> usize {
         let shown = chosen.first().map_or(field.value.as_str(), |&i| &field.options[i].text);
         for &widget in &field.boxes {
             let Ok(d) = doc.get_dictionary(widget) else { continue };
-            let has = sub(doc, d, b"AP").is_some_and(|ap| *key(doc, ap, b"N") != Object::Null);
-            // Text with its own form, and bar codes, are drawn by who made them.
-            let special = [d, doc.get_dictionary(field.id).unwrap_or(d)].iter().any(|d| d.has(b"RV") || d.has(b"PMD"));
-            let ours = matches!(field.kind, Kind::Text | Kind::Choice) && !(has && special);
-            match ours.then(|| appearance(doc, widget, &field, shown, &chosen)).flatten() {
-                Some(look) => {
+            if !matches!(field.kind, Kind::Text | Kind::Choice) {
+                let has = sub(doc, d, b"AP").is_some_and(|ap| *key(doc, ap, b"N") != Object::Null);
+                blind += usize::from(!has && seen(doc, d, &field));
+                continue;
+            }
+            // Text with its own form, and bar codes, are drawn by who made them, if they are.
+            let own = [d, doc.get_dictionary(field.id).unwrap_or(d)];
+            let code = own.iter().any(|d| d.has(b"PMD"));
+            if (code || own.iter().any(|d| d.has(b"RV"))) && (shown.trim().is_empty() || shows(doc, d)) {
+                continue;
+            }
+            match (!code).then(|| appearance(doc, widget, &field, shown, &chosen)).flatten() {
+                Some((look, _)) => {
                     let look = doc.add_object(look);
                     if let Some(d) = crate::object::dict_mut(doc, widget) {
                         d.set("AP", one("N", look));
                     }
                 }
-                None => blind += usize::from(!has && field.kind != Kind::Signature),
+                None => blind += 1,
             }
         }
     }
     blind
+}
+
+/// Whether a box without a drawing would show something if a viewer made it.
+fn seen(doc: &Document, widget: &Dictionary, field: &Field) -> bool {
+    let style = sub(doc, widget, b"MK").is_some_and(|s| [&b"BG"[..], b"BC", b"CA", b"I"].iter().any(|k| s.has(k)));
+    let on = matches!(field.kind, Kind::Check | Kind::Radio) && !matches!(field.value.as_str(), "" | OFF);
+    style || on
+}
+
+/// Whether the drawing of a box writes or paints something, and is not the empty one that some programs leave.
+fn shows(doc: &Document, widget: &Dictionary) -> bool {
+    let Some(Object::Stream(look)) = sub(doc, widget, b"AP").map(|ap| key(doc, ap, b"N")) else { return false };
+    let Some(content) = whole(look, 16 << 20) else { return true };
+    let paints = |op: &[u8]| matches!(op, b"Tj" | b"TJ" | b"'" | b"\"" | b"Do" | b"f" | b"F" | b"f*" | b"S" | b"s" | b"B" | b"b" | b"sh" | b"BI");
+    content.split(|c| c.is_ascii_whitespace() || matches!(c, b')' | b']' | b'>')).any(paints)
 }
 
 /// Whether the file carries the font that draws the value, as PDF/A and PDF/UA ask.
@@ -691,7 +716,45 @@ fn win_ansi(c: char) -> Option<u8> {
     }
 }
 
-fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str, chosen: &[usize]) -> Option<Stream> {
+/// The code of each letter in a font of the form, or nothing for a font whose letters cannot be told apart from here. A
+/// letter that is not in it would be drawn as another one, or as nothing.
+fn letters(doc: &Document, font: &Dictionary) -> Option<HashMap<char, u8>> {
+    let kind = key(doc, font, b"Subtype").as_name().ok()?;
+    if !matches!(kind, b"Type1" | b"MMType1" | b"TrueType") {
+        return None;
+    }
+    let base = key(doc, font, b"BaseFont").as_name().map(text).unwrap_or_default();
+    let detail = sub(doc, font, b"FontDescriptor");
+    let carried = detail.is_some_and(|f| [&b"FontFile"[..], b"FontFile2", b"FontFile3"].iter().any(|k| f.has(k)));
+    let symbols = detail.is_some_and(|f| key(doc, f, b"Flags").as_i64().unwrap_or(0) & 4 != 0) || base.contains("Symbol") || base.contains("Dingbats");
+    if symbols && !font.has(b"Encoding") {
+        return None;
+    }
+    let encoding = font.get_font_encoding_with_limit(doc, 1 << 20).ok()?;
+    let first = key(doc, font, b"FirstChar").as_i64().unwrap_or(0);
+    let widths = array(doc, font, b"Widths");
+    let mut out = HashMap::new();
+    for code in 32..=255u8 {
+        let Ok(letter) = encoding.bytes_to_string(&[code]) else { continue };
+        let mut letter = letter.chars();
+        let (Some(c), None) = (letter.next(), letter.next()) else { continue };
+        let there = if carried {
+            let place = usize::try_from(i64::from(code) - first).ok();
+            place.and_then(|p| widths.get(p)).and_then(|w| get(doc, w).as_float().ok()).is_some_and(|w| w > 0.0)
+        } else {
+            // Those that every viewer has for a font that does not come in the file.
+            win_ansi(c).is_some() || "ŁłıﬁﬂŽž−⁄˘˙˝˛ˇ".contains(c)
+        };
+        if there {
+            out.entry(c).or_insert(code);
+        }
+    }
+    Some(out)
+}
+
+/// The value drawn, and whether it is with the font of the form. If that one does not have all the letters it is Helvetica,
+/// and if that one does not either, nothing.
+fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str, chosen: &[usize]) -> Option<(Stream, bool)> {
     let d = doc.get_dictionary(widget).ok()?;
     let rect: Vec<f64> = array(doc, d, b"Rect").iter().filter_map(|n| get(doc, n).as_float_f64().ok()).collect();
     let [x1, y1, x2, y2] = rect[..] else { return None };
@@ -703,26 +766,34 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str, chos
     }
     let look = key(doc, d, b"DA").as_str().map_or_else(|_| field.look.clone(), text);
     let parts: Vec<&str> = look.split_whitespace().collect();
-    let at = parts.iter().position(|p| *p == "Tf")?;
-    let name = parts.get(at.checked_sub(2)?)?.trim_start_matches('/');
+    let written = parts.iter().position(|p| *p == "Tf").filter(|at| *at >= 2 && parts[at - 1].parse::<f64>().is_ok());
+    let parts = if written.is_some() { parts } else { vec!["/Helv", "0", "Tf", "0", "g"] };
+    let at = written.unwrap_or(2);
+    let name = parts[at - 2].trim_start_matches('/');
     let wanted: f64 = parts[at - 1].parse().ok()?;
     let color: String = parts.iter().enumerate().filter(|(i, _)| *i > at || *i + 2 < at).map(|(_, p)| format!("{p} ")).collect();
 
     let form = sub(doc, doc.catalog().ok()?, b"AcroForm")?;
     let fonts = sub(doc, form, b"DR").and_then(|r| sub(doc, r, b"Font"));
     let font = fonts.and_then(|f| f.get(name.as_bytes()).ok());
-    let detail = font.and_then(|f| dict(doc, f));
-    if detail.is_some_and(|f| is_name(doc, f, b"Subtype", b"Type0")) {
-        return None;
-    }
     // A list box shows all it offers, from the line it was at, or from the one chosen if that would stay out.
     let all: String = if field.is_box() {
         field.options.iter().map(|o| format!("{}\n", o.text.replace(['\r', '\n'], " "))).collect()
     } else {
         value.replace("\r\n", "\n")
     };
-    let lines: Option<Vec<Vec<u8>>> = all.split(['\n', '\r']).map(|l| l.chars().map(win_ansi).collect()).collect();
-    let lines = lines?;
+    // A hidden value is drawn as stars, whatever it says.
+    let hidden = field.flags & (1 << 13) != 0;
+    let all = if hidden { "*".repeat(value.chars().count()) } else { all };
+    let all = all.replace('\t', " ");
+    let coded = |code: &dyn Fn(char) -> Option<u8>| -> Option<Vec<Vec<u8>>> { all.split(['\n', '\r']).map(|l| l.chars().map(code).collect()).collect() };
+    let own = font.and_then(|f| dict(doc, f)).and_then(|f| letters(doc, f)).and_then(|own| coded(&|c| own.get(&c).copied()));
+    let font = font.filter(|_| own.is_some());
+    let detail = font.and_then(|f| dict(doc, f));
+    let lines = match own {
+        Some(lines) => lines,
+        None => coded(&win_ansi)?,
+    };
     let first = detail.map_or(0, |f| key(doc, f, b"FirstChar").as_i64().unwrap_or(0));
     let widths = detail.map_or(&[][..], |f| array(doc, f, b"Widths"));
     let advance = |c: u8| {
@@ -733,8 +804,6 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str, chos
 
     let multiline = field.kind == Kind::Text && field.flags & (1 << 12) != 0;
     let comb = field.flags & (1 << 24) != 0 && field.limit.is_some_and(|m| m > 0) && !multiline;
-    let hidden = field.flags & (1 << 13) != 0;
-    let lines: Vec<Vec<u8>> = if hidden { vec![vec![b'*'; value.chars().count()]] } else { lines };
     let room = (w - 4.0).max(1.0);
     let wrap = |size: f64| -> Vec<Vec<u8>> {
         let mut out = Vec::new();
@@ -842,6 +911,7 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str, chos
         )
         .into()
     });
+    let ours = font.is_some();
     resource.set("Font", Dictionary::from_iter([(name, known)]));
     let mut dict = Dictionary::from_iter([("Type", Object::from("XObject")), ("Subtype", "Form".into()), ("Resources", resource.into())]);
     dict.set("BBox", [0.0, 0.0, w, h].map(Object::from).to_vec());
@@ -854,7 +924,7 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str, chos
     if let Some(m) = matrix {
         dict.set("Matrix", m.map(Object::from).to_vec());
     }
-    Some(Stream::new(dict, content))
+    Some((Stream::new(dict, content), ours))
 }
 
 // ---------------------------------------------------------------- notes

@@ -519,6 +519,27 @@ pub fn text(bytes: &[u8]) -> String {
     }
 }
 
+/// A string that a person wrote or reads, which without a mark is in PDFDocEncoding. It is Latin-1 with other dashes, quotes
+/// and a few letters where that has nothing. Names of objects are not, see [`text`].
+pub fn said(bytes: &[u8]) -> String {
+    const LOW: [char; 8] = ['˘', 'ˇ', 'ˆ', '˙', '˝', '˛', '˚', '˜'];
+    #[rustfmt::skip]
+    const HIGH: [char; 31] = [
+        '•', '†', '‡', '…', '—', '–', 'ƒ', '⁄', '‹', '›', '−', '‰', '„', '“', '”', '‘', '’', '‚', '™', 'ﬁ', 'ﬂ', 'Ł', 'Œ', 'Š', 'Ÿ',
+        'Ž', 'ı', 'ł', 'œ', 'š', 'ž',
+    ];
+    if matches!(bytes, [0xFE, 0xFF, ..] | [0xFF, 0xFE, ..] | [0xEF, 0xBB, 0xBF, ..]) {
+        return text(bytes);
+    }
+    let one = |&b: &u8| match b {
+        0x18..=0x1F => LOW[b as usize - 0x18],
+        0x80..=0x9E => HIGH[b as usize - 0x80],
+        0xA0 => '€',
+        _ => b as char,
+    };
+    bytes.iter().map(one).collect()
+}
+
 pub fn text_string(value: &str) -> Object {
     if value.is_ascii() {
         return Object::string_literal(value);
