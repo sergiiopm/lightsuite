@@ -155,6 +155,7 @@ export function PrintDialog({ onClose }: { onClose(): void }) {
           {size === "percent" && <NumberField label={t("print.scale")} value={common((setup) => setup.scale)} min={10} max={400} step={5} precision={0} unit="%" onChange={(scale) => change({ scale })} />}
           <Checkbox checked={common((setup) => setup.gridLines) ?? "mixed"} onChange={(gridLines) => change({ gridLines })}>{t("print.gridLines")}</Checkbox>
           <Checkbox checked={common((setup) => setup.headings) ?? "mixed"} onChange={(headings) => change({ headings })}>{t("print.headings")}</Checkbox>
+          <p className="ui-note">{t("print.leftOut")}</p>
           {isTooLong && <p className="ui-note" data-error="">{t("print.tooMany", { pages: count, max: MAX_PAGES })}</p>}
           {error && <p className="ui-note" data-error="" role="alert">{error}</p>}
         </div>

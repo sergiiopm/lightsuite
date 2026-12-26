@@ -20,7 +20,7 @@ impl Counts {
     }
 
     fn into_warnings(self) -> Vec<FidelityWarning> {
-        const FEATURES: [FidelityFeature; 14] = [
+        const FEATURES: [FidelityFeature; 15] = [
             FidelityFeature::Charts,
             FidelityFeature::Images,
             FidelityFeature::Shapes,
@@ -34,6 +34,7 @@ impl Counts {
             FidelityFeature::ExternalLinks,
             FidelityFeature::Sparklines,
             FidelityFeature::Slicers,
+            FidelityFeature::ChartSheets,
             FidelityFeature::Other,
         ];
         const SAVES: [OnSave; 3] = [OnSave::Preserved, OnSave::Editable, OnSave::Lost];
@@ -213,7 +214,7 @@ fn workbook_level(package: &Package, counts: &mut Counts) {
             let Some(id) = sheet.attr("r:id") else { continue };
             let Some(rel) = rels.iter().find(|r| r.id == id) else { continue };
             if rel.rel_type.ends_with("/chartsheet") {
-                counts.add(FidelityFeature::Charts, OnSave::Preserved, 1);
+                counts.add(FidelityFeature::ChartSheets, OnSave::Preserved, 1);
             } else if !rel.rel_type.ends_with("/worksheet") {
                 counts.add(FidelityFeature::Other, OnSave::Preserved, 1);
             }

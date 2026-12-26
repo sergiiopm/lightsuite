@@ -778,6 +778,8 @@ pub enum FidelityFeature {
     ExternalLinks,
     Sparklines,
     Slicers,
+    /// Sheets that are only a chart.
+    ChartSheets,
     Other,
     /// Formulas with another result than in Excel or, when `Lost`, read as their last result.
     Formulas,

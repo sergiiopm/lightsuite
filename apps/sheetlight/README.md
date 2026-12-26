@@ -26,7 +26,10 @@ How it compares with Excel, one by one, is in [`docs/qa/FINDINGS.md`](docs/qa/FI
 - Ctrl+A selects the whole sheet. Excel selects first the list around the cell.
 - Filling from one cell copies a time (`8:00`) and adds a day, not a month, to a date shown as `Jan-25`. From two cells it goes on well.
 - Tables, data validation, conditional formats, notes and pivot tables of a file are kept, but new ones cannot be made. Looking for them with Ctrl+K says so.
-- Macros are kept and not run. Shapes and text boxes are kept and not shown.
+- Macros are kept and not run. Shapes, text boxes, slicers and sheets that are only a chart are kept, and neither shown nor printed.
+- Turned or vertical text is drawn straight and gradient fills are not drawn, on the screen and on paper. The file keeps them.
+- Printing leaves out pictures in headers and footers, and notes at the end. Theme colours in headers and footers are black.
+- A print or a PDF has 1,000 pages at most.
 
 ## Requirements (for building)
 

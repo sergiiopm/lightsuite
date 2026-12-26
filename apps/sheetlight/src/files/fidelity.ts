@@ -55,7 +55,7 @@ export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): Fid
     messages.push(t("msg.formulasFixed", { count: unread }));
   }
   const some = (features: ReadonlyArray<FidelityFeature>) => joinList(warnings.filter((w) => w.onSave === "preserved" && w.count > 0 && features.includes(w.feature)).map(describeWarning));
-  const unseen = some(["shapes", "slicers", "sparklines"]);
+  const unseen = some(["shapes", "slicers", "sparklines", "chartSheets"]);
   const still = some(["pivotTables", "externalLinks", "macros"]);
   return {
     limits: unseen || still ? [unseen && t("msg.unseen", { list: unseen }), still && t("msg.still", { list: still }), t("msg.nothingLost")].filter(Boolean).join(" ") : null,

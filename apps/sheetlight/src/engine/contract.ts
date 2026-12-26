@@ -556,6 +556,7 @@ export type FidelityFeature =
   | "externalLinks"
   | "sparklines"
   | "slicers"
+  | "chartSheets"
   | "other"
   /** Formulas with another result than the one Excel left in the file or, when `lost`, read as their last result. */
   | "formulas"

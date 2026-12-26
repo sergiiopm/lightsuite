@@ -30,6 +30,10 @@ const texts = {
   after: ["Página siguiente", "Next page"],
   nothing: ["No hay nada que imprimir.", "There is nothing to print."],
   tooMany: ["Son {pages} páginas y se pueden imprimir {max}. Elige una selección o una sola hoja.", "There are {pages} pages and {max} can be printed. Choose a selection or a single sheet."],
+  leftOut: [
+    "No se imprimen formas, segmentaciones, hojas de gráfico, degradados, notas ni imágenes del encabezado. El texto girado sale recto.",
+    "Shapes, slicers, chart sheets, gradients, notes and header pictures are not printed. Turned text comes out straight.",
+  ],
   pdf: ["Guardar como PDF", "Save as PDF"],
   print: ["Imprimir", "Print"],
   preparing: ["Preparando {page} de {pages}", "Preparing {page} of {pages}"],

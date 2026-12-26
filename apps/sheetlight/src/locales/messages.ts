@@ -101,6 +101,7 @@ const texts = {
   externalLinks: ["vínculo externo|vínculos externos", "external link|external links"],
   sparklines: ["minigráfico|minigráficos", "sparkline|sparklines"],
   slicers: ["segmentación|segmentaciones", "slicer|slicers"],
+  chartSheets: ["hoja de gráfico|hojas de gráfico", "chart sheet|chart sheets"],
   other: ["otro elemento|otros elementos", "other item|other items"],
   formulas: ["fórmula|fórmulas", "formula|formulas"],
   formatting: ["formato|formatos", "format|formats"],
