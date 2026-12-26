@@ -65,3 +65,18 @@ None.
 Installing, updating and uninstalling. Paper printing and its dialog. Following links and adding words to the dictionary. A deck really open in PowerPoint (only a simulated lock). Accepting the overwrite of a file open in another tab. 50 photos in one deck. A real second screen, or losing it halfway. Strict files. Screen readers. Network folders. Video and sound by eye. The owner's own decks.
 
 `beta1` had no test hooks, so its actions were real. Checked in the scripts used: no link was opened, no word was added to the dictionary and nothing was printed. There is nothing to undo.
+
+## Beta 2
+
+**Verdict: deliver.** GRAVE 1 is corrected. No file was lost, changed in silence or refused by PowerPoint.
+
+Looked at: only that correction (d7f7069), on the exe of 1.0.0-beta.2 (SHA-256 `fd181545…e926`, built from de69134).
+
+- **Files.** 13 real ones without the default for `rels`: the three of the report and the 10 found among 425 `.pptx` of LibreOffice's tests (`sd/qa/unit/data/pptx`, those under 3 MB). And 5 more decks (four of PowerPoint's kind, one of 31 slides, and one made in Slidelight), each without the default for `rels` and without any default at all.
+- **Routes.** Notes, new slide, slide duplicated, layout changed, picture, shapes with charts pasted, slides copied from another deck with SmartArt and with sound and video (with both looks), and several of these in one file. Links in the deck made in Slidelight, since those of other decks cannot be edited.
+- **PowerPoint** opens the 219 results, with the right number of slides. The notes, links, sound, video and charts added were read back in the real files and in the deck made in Slidelight. The pictures of two files with several routes were looked at and are right.
+- **The check does see the fault.** The same note written with beta 1b in two of LibreOffice's files gives files that PowerPoint refuses.
+- **Undo.** Undoing and saving gives back every part of the original, byte for byte, in the 219.
+- **Ordinary decks.** The same steps (text, note, slide duplicated, slide pasted, picture) in five decks with beta 1b and with beta 2 give the same file, byte for byte, in 5 of 5.
+
+Not looked at: a deck that beta 1 already saved without the type. PowerPoint still refuses it as it is; the test of the branch says that adding a slide in beta 2 mends it.
