@@ -66,6 +66,11 @@ await check("drawings", {
     console.log(`  a key, ${one.toFixed(1)} ms with one and ${many.toFixed(1)} ms with thirty`);
     assert(many < one * 1.5 + 8, "writing is slower");
   },
+  async "those of another tab are not seen through this one"() {
+    const seen = await page.locator(".scroll.is-hidden .dl-drawn").evaluateAll((hosts) => hosts.map((host) =>
+      [...host.shadowRoot.querySelectorAll("*")].some((item) => item.checkVisibility({ visibilityProperty: true }))));
+    assert(seen.length && !seen.includes(true), `${seen}`);
+  },
   async "one is the size of its box at any zoom"() {
     const fits = () => page.locator(`${VIEW} .dl-drawn`).first().evaluate((host) => {
       const [box, inside] = [host, host.shadowRoot.querySelector("svg")].map((item) => item.getBoundingClientRect());

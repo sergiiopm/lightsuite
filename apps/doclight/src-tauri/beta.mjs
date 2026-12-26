@@ -73,7 +73,7 @@ async function step(name, work, again = false) {
   const since = Date.now();
   try {
     const note = await work();
-    say(`ok    ${name} (${seconds(since)})${typeof note === "string" ? `. ${note}` : ""}`);
+    say(`ok    ${name} (${seconds(since)})${typeof note === "string" && !note.includes("\n") ? `. ${note}` : ""}`);
     return true;
   } catch (error) {
     const seen = (error.text ?? error.stack).split("\n").filter((line) => /FAIL|error|Error|panicked|✗|×/.test(line)).slice(0, 12);
@@ -99,9 +99,14 @@ const hash = await git("rev-parse", `${commit}^{commit}`);
 if (existsSync(tree)) {
   const top = await git("-C", root, "rev-parse", "--show-toplevel");
   if (path.resolve(top) !== root) throw new Error(`${root} is not a worktree`);
-  const [branch, changed] = [await git("-C", root, "branch", "--show-current"), await git("-C", root, "status", "--porcelain")];
+  const branch = await git("-C", root, "branch", "--show-current");
+  const changed = await git("-C", root, "diff", "HEAD", "--numstat") + await git("-C", root, "ls-files", "--others", "--exclude-standard");
   if (branch || changed) throw new Error(`${root} is somebody's: ${branch || changed}`);
-  if (!only) await git("-C", root, "checkout", "--quiet", "--detach", hash);
+  if (!only) {
+    // Tauri writes the ends of the lines of Cargo.toml again, and nothing else.
+    await git("-C", root, "checkout", "--quiet", "--", ".");
+    await git("-C", root, "checkout", "--quiet", "--detach", hash);
+  }
 } else await git("worktree", "add", "--quiet", "--detach", root, hash);
 await mkdir(logs, { recursive: true });
 
@@ -156,11 +161,12 @@ async function vitest() {
 const app_tests = [
   ...["files", "window", "clipboard", "restart", "crash", "twins", "licenses"].map((group) => ["shell", group]),
   ...["beta", "cards", "clicks", "contract", "drawings", "fonts", "marks", "merge", "messages", "objects", "pickers", "proposal", "selected"].map((name) => [name]),
+  ...["18-", "52-", "35-", "36-", "37-", "38-", "51-", "old-", "broken"].map((group) => ["output", group]),
 ];
 async function real() {
   if (!(await built)) return failures.push("tests of the exe, not run");
   await tools;
-  const left = app_tests.map(([name, group]) => ({ title: `exe, ${group ?? name}`, given: [`src-tauri/tests/app/${name}.mjs`, ...(group ? [group] : [])], env: here }));
+  const left = app_tests.map(([name, group]) => ({ title: `exe, ${group ? `${name} ${group}` : name}`, given: [`src-tauri/tests/app/${name}.mjs`, ...(group ? [group] : [])], env: here }));
   left.push({ title: "exe, panic", given: ["src-tauri/tests/app/shell.mjs", "panic"], env: { DOCLIGHT_EXE: panics } });
   const alone = [];
   const test = async ({ title, given, env }) => {
@@ -177,7 +183,7 @@ async function real() {
   await pages;
   // By themselves: those that failed, in case it was for lack of time, and those that measure.
   for (const one of alone) await step(`${one.title}, by itself`, () => test(one));
-  await step("exe, output", () => test({ title: "exe, output", given: ["src-tauri/tests/app/output.mjs"], env: here }));
+  for (const group of ["two", "album", "memory"]) await step(`exe, output ${group}`, () => test({ title: `exe, output ${group}`, given: ["src-tauri/tests/app/output.mjs", group], env: here }));
   await step("exe, start", () => node("exe, start", ["src-tauri/tests/app/start.mjs"], { env: here }).then((text) => text.trim().split("\n").at(-1)));
   await step("exe, album", () => node("exe, album", ["src-tauri/tests/app/measure.mjs"], { env: here }).then((text) => text.trim().split("\n").at(-1)));
   // Last, as it leaves another page in the debug exe.
@@ -204,7 +210,13 @@ async function clean() {
   for (const file of given) {
     const bytes = await readFile(file);
     const narrow = bytes.toString("latin1").toLowerCase();
-    const found = forms.findIndex((word) => narrow.includes(word) || narrow.includes(Buffer.from(word, "utf16le").toString("latin1")));
+    const found = forms.findIndex((word) => [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => {
+      // The name of a PC can be part of that of somebody who wrote a library.
+      for (let place = narrow.indexOf(form); place >= 0; place = narrow.indexOf(form, place + 1)) {
+        if (word !== hostname().toLowerCase() || !/[a-z0-9]/.test(narrow[place - 1] + narrow[place + form.length])) return true;
+      }
+      return false;
+    }));
     // The word itself is not written anywhere.
     if (found >= 0) throw new Error(`Error: ${path.basename(file)} names this PC, word ${found}`);
     if (samples.some((sample) => bytes.includes(sample))) throw new Error(`Error: ${path.basename(file)} has a font of Office`);

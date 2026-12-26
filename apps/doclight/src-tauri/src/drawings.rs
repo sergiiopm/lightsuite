@@ -30,6 +30,8 @@ pub struct Drawn {
     height: f64,
     /// Kinds of what is left as an empty box.
     lacks: Vec<String>,
+    /// Kinds of what is drawn, but simpler than Word does.
+    simpler: Vec<String>,
     /// Fonts that are not on this PC.
     fonts: Vec<String>,
 }
@@ -42,11 +44,13 @@ pub struct Rules {
     faces: String,
 }
 
-/// None for what stays as a box.
-fn draw(store: &Store, id: &str, objects: &[Wanted]) -> Result<Vec<Option<Drawn>>> {
+/// None for what stays as a box. `language`: that of the titles that Office writes by itself.
+fn draw(store: &Store, id: &str, objects: &[Wanted], language: &str) -> Result<Vec<Option<Drawn>>> {
     store.look(id, |session| {
-        let page = session.objects();
-        let drawn = |object: docx::Object| Drawn { html: object.html, width: object.width, height: object.height, lacks: object.lacks.objects, fonts: object.lacks.fonts };
+        let page = session.objects().speaking(language);
+        let drawn = |docx::Object { html, width, height, lacks }: docx::Object| {
+            Drawn { html, width, height, lacks: lacks.objects, simpler: lacks.simpler, fonts: lacks.fonts }
+        };
         let draw = |o: &Wanted| match &o.shape {
             Some(attrs) => page.shape(attrs, &o.name),
             None => page.draw(&o.xml, o.links.as_ref(), &o.name),
@@ -57,9 +61,9 @@ fn draw(store: &Store, id: &str, objects: &[Wanted]) -> Result<Vec<Option<Drawn>
 
 /// In small batches: what adds something to the document waits meanwhile.
 #[tauri::command]
-pub async fn draw_objects(id: String, objects: Vec<Wanted>, store: State<'_, Arc<Store>>) -> Result<Vec<Option<Drawn>>> {
+pub async fn draw_objects(id: String, objects: Vec<Wanted>, language: String, store: State<'_, Arc<Store>>) -> Result<Vec<Option<Drawn>>> {
     let store = store.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || draw(&store, &id, &objects)).await.map_err(Error::unknown)?
+    tauri::async_runtime::spawn_blocking(move || draw(&store, &id, &objects, &language)).await.map_err(Error::unknown)?
 }
 
 /// What every drawing needs from the page.
@@ -98,11 +102,11 @@ mod tests {
             let opened = store.open(&path, false).unwrap();
             let object = find(&serde_json::to_value(&opened).unwrap(), label).unwrap();
             let damaged = Wanted { xml: object.xml[..object.xml.len() / 2].into(), links: None, name: "o2".into(), shape: None };
-            let drawn = draw(&store, &opened.id, &[object, damaged]).unwrap();
+            let drawn = draw(&store, &opened.id, &[object, damaged], "es").unwrap();
             let first = drawn[0].as_ref().unwrap();
             assert!(first.html.contains(text) && first.width > 100.0 && first.lacks.is_empty(), "{first:?}");
             assert!(drawn[1].is_none());
         }
-        assert_eq!(draw(&store, "none", &[]).unwrap_err().code, Code::Closed);
+        assert_eq!(draw(&store, "none", &[], "es").unwrap_err().code, Code::Closed);
     }
 }

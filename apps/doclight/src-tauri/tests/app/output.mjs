@@ -1,5 +1,5 @@
 /**
- * PDF and printing of files with pictures far from the window and with objects that are not drawn yet, of a broken
+ * PDF and printing of files with pictures far from the window, with drawings and with a metafile, of a broken
  * picture and of 200 photographs, and the memory of the app with a PDF of 100 MB:
  *
  *   node src-tauri/tests/app/output.mjs --debug   from apps/doclight, with `npx tauri build --debug --no-bundle`
@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { album, photographs } from "./album.mjs";
-import { open } from "./document.mjs";
+import { open, readDocx, zip } from "./document.mjs";
 import { corpus, run, until } from "./harness.mjs";
 
 const wanted = process.argv.slice(2).filter((argument) => !argument.startsWith("--"));
@@ -57,34 +57,55 @@ async function start(name, bytes) {
   return Object.assign(t, { dialog, notice, read, isUsable });
 }
 
+/** File 17 with its first picture in a format of old Windows, which Windows draws for the page. */
+async function oldPicture() {
+  const { parts } = await readDocx(path.join(corpus, "17-images-inline-es.docx"));
+  const files = Object.fromEntries(parts);
+  // An enhanced metafile of 100 by 50 with a rectangle.
+  const picture = Buffer.alloc(152);
+  const words = [1, 108, 0, 0, 99, 49, 0, 0, 2646, 1323, 0x464d4520, 0x10000, 152, 3, 1, 0, 0, 0, 1000, 1000, 265, 265];
+  [...words, ...Array(5).fill(0), 43, 24, 10, 10, 90, 40, 14, 20, 0, 16, 20].forEach((word, index) => picture.writeInt32LE(word, index * 4));
+  files["word/media/image1.emf"] = picture;
+  delete files["word/media/image1.png"];
+  const change = (name, from, to) => (files[name] = Buffer.from(files[name].toString("utf8").replace(from, to)));
+  change("word/_rels/document.xml.rels", "image1.png", "image1.emf");
+  change("[Content_Types].xml", /(<Types[^>]*>)/, '$1<Default Extension="emf" ContentType="image/x-emf"/>');
+  return zip(files);
+}
+
 let failed = 0;
-for (const [name, objects] of Object.entries({
-  "18-images-floating-en": null, "52-long-report-es": null, "35-shapes-es": "1 texto de WordArt",
-  "36-smartart-en": null, "37-charts-es": null, "38-ole-en": "1 objeto incrustado", "51-proposal-en": null,
-})) {
+for (const name of [
+  "18-images-floating-en", "52-long-report-es", "35-shapes-es", "36-smartart-en", "37-charts-es", "38-ole-en", "51-proposal-en", "old-picture",
+]) {
+  const isOld = name === "old-picture";
   if (!asked(name)) continue;
-  const t = await start(name);
+  const t = await start(name, isOld && await oldPicture());
   failed += await run(name, {
     async "the PDF"() {
       await t.command("PDF");
-      if (objects) {
-        assert.match(await t.dialog.textContent(), new RegExp(`En el PDF no saldrán? ${objects}`));
-        await t.dialog.getByRole("button", { name: "Crear el PDF igualmente" }).click();
-      }
       await t.answer(t.at.file("out.pdf"));
       const begin = Date.now();
       const pdf = await t.read(20);
       console.log(`  ${pdf.pages} pages, ${pdf.images} images, ${Date.now() - begin} ms`);
-      assert.equal(pdf.pages, await pagesOf(name));
+      assert.equal(pdf.pages, await pagesOf(isOld ? "17-images-inline-es" : name));
       await t.notice("Se ha creado out.pdf").waitFor();
       assert.equal(await t.notice("podido leer").count(), 0);
     },
     async "the printer"() {
       await t.press("Control+p");
-      if (objects) await t.dialog.getByRole("button", { name: "Imprimir igualmente" }).click();
       await until(() => t.page.evaluate(() => window.printed.length === 1), "nothing was printed");
-      assert(!(await t.page.evaluate(() => window.printed[0])).includes(false), "a picture is missing");
+      assert.equal((await t.page.evaluate(() => window.printed[0])).filter((there) => !there).length, 0, "pictures that are missing");
     },
+    ...(isOld && {
+      async "it is seen on dark paper"() {
+        const seen = await t.text.locator(".dl-image-box").first().evaluate((box) => {
+          const { dataset } = document.documentElement;
+          const colors = ["light", "dark"].map((theme) => { dataset.theme = theme; return getComputedStyle(box.firstElementChild).backgroundColor; });
+          return [box.querySelector("img").naturalWidth > 0, ...colors];
+        });
+        assert.deepEqual(seen, [true, "rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"]);
+      },
+    }),
     "goes on working": () => t.isUsable(),
   }, t);
   await t.at.clean();
@@ -106,7 +127,7 @@ if (asked("broken")) {
 }
 
 if (asked("two")) {
-  const pictures = await photographs(60);
+  const pictures = await photographs(120);
   const t = await start("first", album(pictures));
   const other = t.at.file("52-long-report-es.docx");
   await cp(path.join(corpus, "52-long-report-es.docx"), other);
@@ -121,7 +142,7 @@ if (asked("two")) {
       await t.command("PDF");
       await t.notice("Se están preparando las páginas de first. Espera").waitFor();
       assert.equal(await t.notice("Preparando las páginas de 52").count(), 0);
-      assert.equal((await t.read(60)).pages, 30);
+      assert.equal((await t.read(60)).pages, 60);
       await until(async () => !(await t.notice("las páginas de").count()), "a notice stays for ever");
     },
     async "and it can be made then"() {
@@ -137,7 +158,7 @@ if (asked("two")) {
       await t.press("Control+w");
       await t.notice("Se ha creado closed.pdf").waitFor({ timeout: 60_000 });
       const closed = (await readFile(t.at.file("closed.pdf"))).toString("latin1");
-      assert.equal([...closed.matchAll(/\/MediaBox ?\[/g)].length, 30);
+      assert.equal([...closed.matchAll(/\/MediaBox ?\[/g)].length, 60);
       const all = (await t.page.locator(".notice").allTextContents()).join(" ");
       assert.doesNotMatch(all, /pagination|Preparando/);
     },

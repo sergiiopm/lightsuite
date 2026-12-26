@@ -48,7 +48,7 @@ async function untilWindow(at) {
 /** Until the first paint of text of the document, as the page itself recorded it. */
 async function untilText(at) {
   const app = await at.start([file]);
-  await app.page.locator(".ProseMirror p").first().waitFor();
+  await app.page.locator(".dl-stage > .ProseMirror p >> visible=true").first().waitFor();
   await pause(300);
   const painted = await app.page.evaluate(() => new Promise((resolve) => {
     new PerformanceObserver((list) => {

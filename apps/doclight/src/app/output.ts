@@ -7,7 +7,7 @@ import { listOf, missingFonts } from "@/app/fonts";
 import { t } from "@/app/i18n";
 import { ask, dismissTag, notify } from "@/app/messages";
 import { activeDocument, type OpenDocument } from "@/app/session";
-import { undrawnIn } from "@/app/undrawn";
+import { simplerIn, undrawnIn } from "@/app/undrawn";
 import { TooLong, within } from "@/app/wait";
 import { drawingsReady, getParts } from "@/editor/core";
 import { getLayout, printPages, WORD_RESOLUTION } from "@/layout";
@@ -28,18 +28,28 @@ async function confirmOutput(target: OpenDocument, use: Use): Promise<boolean> {
   // Without a file there are no pages of Word to match.
   const fonts = target.view.path ? await missingFonts(target) : [];
   if (target.editor.isDestroyed) return false;
-  const undrawn = undrawnIn(target.editor.state.doc.toJSON(), getParts(target.editor.state), drawnIn(target));
-  if (!fonts.length && !undrawn.size) return true;
+  const found = [target.editor.state.doc.toJSON(), getParts(target.editor.state), drawnIn(target)] as const;
+  const undrawn = undrawnIn(...found);
+  const simpler = simplerIn(...found);
+  if (!fonts.length && !undrawn.size && !simpler.length) return true;
   const count = [...undrawn.values()].reduce((sum, value) => sum + value, 0);
-  const key = JSON.stringify([use, fonts, ...undrawn]);
+  const key = JSON.stringify([use, fonts, simpler, ...undrawn]);
   if (agreed.get(target)?.has(key)) return true;
   const features = listOf([...undrawn].map(([kind, number]) => t(`output.${kind}`, { count: number })));
   const names = listOf(fonts);
+  // A chart in thousands shows other numbers, which is more than being simpler.
+  const without = listOf(simpler.filter((kind) => kind !== "displayUnits").map((kind) => t(`output.no_${kind}`)));
+  const units = simpler.includes("displayUnits") && t("output.units");
   const answer = await ask({
-    title: count ? t(use === "pdf" ? "output.pdfTitle" : "output.printTitle", { features, count }) : t("fonts.askTitle", { names, count: fonts.length }),
-    text: count
-      ? [t("output.why", { count }), fonts.length && t("output.font", { names, count: fonts.length })].filter(Boolean).join(" ")
-      : t(use === "pdf" ? "fonts.askPdf" : "output.printFont"),
+    title: count ? t(use === "pdf" ? "output.pdfTitle" : "output.printTitle", { features, count })
+      : fonts.length ? t("fonts.askTitle", { names, count: fonts.length })
+      : t(use === "pdf" ? "output.pdfSimpler" : "output.printSimpler"),
+    text: [
+      count > 0 && t("output.why", { count }),
+      fonts.length > 0 && (count ? t("output.font", { names, count: fonts.length }) : t(use === "pdf" ? "fonts.askPdf" : "output.printFont")),
+      without && t(count || fonts.length ? "output.alsoSimpler" : "output.simpler", { features: without }),
+      units,
+    ].filter(Boolean).join(" "),
     cancel: "cancel",
     choices: [
       { value: "cancel", label: t("common.cancel") },
@@ -81,8 +91,6 @@ async function output(target: OpenDocument, use: Use, work: () => Promise<void>)
 
 async function withPages(target: OpenDocument, work: () => Promise<void>, resolution?: number): Promise<void> {
   if (target.editor.isDestroyed) throw new Closed();
-  // Those that no browser reads were in the question.
-  const known = undrawnIn(target.editor.state.doc.toJSON(), getParts(target.editor.state)).get("oldImage") ?? 0;
   const slow = setTimeout(() => working(target), SLOW);
   const layout = getLayout(target.editor.view);
   const { mode } = target.layout;
@@ -94,7 +102,7 @@ async function withPages(target: OpenDocument, work: () => Promise<void>, resolu
     await backend.holdPrinted(target.id);
     if (target.editor.isDestroyed) throw new Closed();
     const lost = await printPages(target.editor.view, work, { resolution });
-    if (lost > known) notify({ tone: "error", document: target.editor.isDestroyed ? undefined : target.key, text: t("output.pictures", { count: lost - known }) });
+    if (lost) notify({ tone: "error", document: target.editor.isDestroyed ? undefined : target.key, text: t("output.pictures", { count: lost }) });
   } finally {
     clearTimeout(slow);
     void backend.holdPrinted(null).catch(() => undefined);

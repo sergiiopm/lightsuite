@@ -17,6 +17,8 @@ export interface Drawing {
   css?: string;
   /** Kinds of what is left as an empty box, one for each. Those boxes have `data-lacks`. */
   lacks: string[];
+  /** Kinds of what is drawn, but simpler than Word does. Only for who asks. */
+  simpler?: string[];
 }
 
 /** What an object needs to be drawn: its XML, and where its relationships lead. */
