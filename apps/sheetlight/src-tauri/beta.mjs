@@ -117,6 +117,32 @@ async function installer() {
   return `${productName} ${version}`;
 }
 
+/** The libraries of Visual C++ are not in every Windows, and the app would not start without them. */
+async function libraries() {
+  const bytes = await readFile(exe);
+  const pe = bytes.readUInt32LE(0x3c);
+  const top = pe + 24;
+  const directories = top + (bytes.readUInt16LE(top) === 0x20b ? 112 : 96);
+  const sections = Array.from({ length: bytes.readUInt16LE(pe + 6) }, (_, i) => top + bytes.readUInt16LE(pe + 20) + 40 * i + 8)
+    .map((from) => [0, 4, 8, 12].map((offset) => bytes.readUInt32LE(from + offset)));
+  const place = (address) => {
+    const [, start, , raw] = sections.find(([size, from, stored]) => address >= from && address < from + Math.max(size, stored));
+    return address - start + raw;
+  };
+  const names = [];
+  // Those of the start, and those that are asked for when they are used.
+  for (const [index, size, where] of [[1, 20, 12], [13, 32, 4]]) {
+    const table = bytes.readUInt32LE(directories + 8 * index);
+    for (let entry = table && place(table), name; entry && (name = bytes.readUInt32LE(entry + where)); entry += size) {
+      const from = place(name);
+      names.push(bytes.toString("latin1", from, bytes.indexOf(0, from)));
+    }
+  }
+  const missing = names.filter((name) => /^(vcruntime|msvcp|concrt)/i.test(name));
+  if (missing.length || !names.length) throw new Error(`Error: it needs ${missing.join(", ") || "nothing, which cannot be"}`);
+  return `Visual C++: none, of ${names.length}`;
+}
+
 if (!only) {
   if (await git("status", "--porcelain")) throw new Error("there is something to commit");
   if (existsSync(path.join(folder, path.basename(setup)))) throw new Error(`${folder} already has ${version}`);
@@ -132,8 +158,9 @@ const built = await step("build", async () => {
 if (!built) await end();
 await step("nothing private inside", clean);
 await step("installer", installer);
+await step("libraries", libraries);
 await step("hidden", () => command("hidden", "cargo", ["build", "--example", "hidden"], { cwd: tauri }).then(() => "built"));
-const rust = step("rust", async () => {
+await step("rust", async () => {
   const text = await command("rust", "cargo", ["test", "--no-fail-fast"], { cwd: tauri });
   return `${[...text.matchAll(/(\d+) passed/g)].reduce((sum, [, count]) => sum + Number(count), 0)} tests`;
 });
@@ -143,7 +170,6 @@ await step("page tests", async () => {
   if (!/passed/.test(total) || /skipped/.test(total)) throw new Error(`Error: some were left out: ${total}`);
   return total;
 });
-await rust;
 const real = async (name, title = "", part = "1/1") => {
   const text = await command(name, process.execPath, ["src-tauri/tests/app/app.mjs", title], { env: { SHEETLIGHT_PART: part, SHEETLIGHT_EXE: exe, SHEETLIGHT_EDITION: `${productName} ${version}` } });
   const passed = text.match(/^ok /gm)?.length ?? 0;

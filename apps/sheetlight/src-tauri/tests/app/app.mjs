@@ -6,7 +6,7 @@
  *   node src-tauri/tests/app/app.mjs [part of a title]
  *
  * `cargo test` leaves in its place an exe that looks for the development server: build it again after it.
- * `SHEETLIGHT_EXE` tests another build, and `SHEETLIGHT_EDITION="Sheetlight Beta 1.1.0-beta.3"` wants that name and version.
+ * `SHEETLIGHT_EXE` tests another build, and `SHEETLIGHT_EDITION="Sheetlight Beta 1.1.0-beta.4"` wants that name and version.
  */
 import assert from "node:assert/strict";
 import { cp, readFile, readdir, writeFile } from "node:fs/promises";
@@ -16,6 +16,7 @@ import { day } from "./day.mjs";
 import { lists } from "./lists.mjs";
 import { marks } from "./marks.mjs";
 import { print } from "./print.mjs";
+import { refused } from "./refused.mjs";
 import { rules } from "./rules.mjs";
 import { typing } from "./typing.mjs";
 
@@ -322,5 +323,5 @@ const tests = {
 
 // `SHEETLIGHT_PART=2/3` runs the second third of them, so that several go at once.
 const [part, parts] = (process.env.SHEETLIGHT_PART ?? "1/1").split("/").map(Number);
-const all = Object.entries({ ...tests, ...typing, ...rules, ...marks, ...day, ...lists, ...print }).filter((_, i) => i % parts === part - 1);
+const all = Object.entries({ ...tests, ...typing, ...rules, ...marks, ...day, ...lists, ...print, ...refused }).filter((_, i) => i % parts === part - 1);
 process.exit((await run(exe, Object.fromEntries(all), process.argv[2])) ? 1 : 0);

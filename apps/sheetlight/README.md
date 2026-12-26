@@ -30,6 +30,14 @@ How it compares with Excel, one by one, is in [`docs/qa/FINDINGS.md`](docs/qa/FI
 - Turned or vertical text is drawn straight and gradient fills are not drawn, on the screen and on paper. The file keeps them.
 - Printing leaves out pictures in headers and footers, and notes at the end. Theme colours in headers and footers are black.
 - A print or a PDF has 1,000 pages at most.
+- A sheet whose file does not say its paper is printed on Letter. Choose A4 in the print dialog.
+- A column wider than the page is printed up to the edge of the paper, past the margin.
+- Fitting a sheet to several pages, such as 2 by 3, can put the end of a page in another row than Excel.
+- In a very narrow column, a number shows `####` where Excel rounds it to make it fit.
+- Alt+= does nothing when the whole block is selected and has no empty cells. Select also the row below it, or the column beside it.
+- Sorting from an empty cell beside a list sorts nothing, although the message says that row 1 has been sorted. Click inside the list first.
+- Opening a file that is already open does not move it to the top of the recent files.
+- Hyperlinks and groups of rows or columns cannot be made. Those of a file are kept.
 
 ## Requirements (for building)
 
