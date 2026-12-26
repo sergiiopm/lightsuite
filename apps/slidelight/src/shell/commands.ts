@@ -17,6 +17,7 @@ import { present } from "~/present/show";
 import "~/reading/locales";
 import { isTrusted } from "~/reading/reads";
 import { canLink, deleteSlide, linesIn, linkAt, newSlide } from "~/script/commands";
+import { deleteSlides } from "~/slides/clipboard";
 import type { GlyphName } from "./icons";
 
 export interface AppCommand {
@@ -92,7 +93,7 @@ registerCommands([
   { id: "slide.duplicate", label: "app.duplicate", words: "words.duplicate", icon: "dup", shortcut: "Mod+D", run: duplicate },
   { id: "slide.delete", label: "app.deleteSlide", words: "words.deleteSlide", icon: "delSlide", enabled: ({ order, script }) => order.length > 1 || script !== null, run: (deck) => {
     if (deck.script) deck.script.run(deleteSlide);
-    else void deck.edit({ type: "delete", slide: deck.current });
+    else deleteSlides(deck);
   } },
   { id: "slide.hide", label: "app.hideSlide", words: "words.hideSlide", active: ({ slide }) => slide?.hidden ?? false, run: (deck) => void deck.edit({ type: "hide", slide: deck.current, on: !deck.slide?.hidden }) },
   { id: "slide.up", label: "app.slideUp", shortcut: "Alt+ArrowUp", enabled: (deck) => canStep(deck, -1), run: (deck) => stepSlide(deck, -1) },

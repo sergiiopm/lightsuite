@@ -196,6 +196,13 @@ pub async fn deck_copy(id: String, key: String, slide: Option<u32>, shapes: Vec<
     work(move || store.copy(&id, key, slide, &shapes, &lines)).await
 }
 
+/// Keeps whole slides, for any deck. Nothing changes in this one.
+#[tauri::command]
+pub async fn deck_carry(id: String, key: String, slides: Vec<u32>, store: Documents<'_>) -> Result<()> {
+    let store = store.inner().clone();
+    work(move || store.carry(&id, key, &slides)).await
+}
+
 #[tauri::command]
 pub async fn deck_adopt(id: String, key: String, lines: Vec<(u32, u32)>, store: Documents<'_>) -> Result<Vec<u32>> {
     let store = store.inner().clone();

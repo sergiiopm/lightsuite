@@ -113,7 +113,7 @@ fn breaks_one(f: impl FnOnce(&mut Parts)) {
     assert_eq!((again.everything().unwrap().order, damaged), (order, vec![0]));
 
     // And it can go, and come back.
-    let left = apply(&mut again, Edit::Delete { slide: bad }).unwrap();
+    let left = apply(&mut again, Edit::Delete { slide: bad, more: Vec::new() }).unwrap();
     assert_eq!(left.order.len(), ids.len() - 1);
     let (_, damaged) = all_of(&again.bytes().unwrap());
     assert!(damaged.is_empty());

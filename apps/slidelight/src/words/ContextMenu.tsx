@@ -114,6 +114,7 @@ function Items({ deck, found, late }: Open) {
         </>
       ) : <CommandItem id="text.link" />}
       <MenuSeparator />
+      <CommandItem id="slide.cut" /><CommandItem id="slide.copy" /><CommandItem id="slide.paste" />
       <CommandItem id="slide.duplicate" /><CommandItem id="slide.delete" />
     </>
   );

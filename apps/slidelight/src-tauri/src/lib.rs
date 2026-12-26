@@ -187,6 +187,7 @@ pub fn run() {
             commands::deck_read,
             commands::deck_preview,
             commands::deck_copy,
+            commands::deck_carry,
             commands::deck_adopt,
             commands::slide_styles,
             commands::deck_lacks,

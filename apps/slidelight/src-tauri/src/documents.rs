@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use pptx::{Changed, Clip, Composition, Edit, Fitted, LayoutView, Media, Session, ShapeKey, ShapeView, Theme};
+use pptx::{Carried, Changed, Clip, Composition, Edit, Fitted, LayoutView, Media, Session, ShapeKey, ShapeView, Theme};
 use serde::{Deserialize, Serialize};
 
 use crate::disk::{self, Access, Stamp};
@@ -174,6 +174,8 @@ pub struct Store {
     next: AtomicU64,
     /// The last thing copied in any deck, by the key that it has on the clipboard of Windows.
     clip: Mutex<Option<(String, Arc<Clip>)>>,
+    /// The same for whole slides. Apart, because words of a script are copied with their pictures and with their slides.
+    slides: Mutex<Option<(String, Arc<Carried>)>>,
 }
 
 /// A change that panics is undone by the session or never reached it, so the data stays usable.
@@ -194,7 +196,7 @@ impl Store {
         // Never repeats, so that copies and addresses of two runs don't mix.
         let run = format!("{:x}", disk::now());
         disk::clean_own(&recovery);
-        Store { documents: Mutex::default(), taken: Mutex::default(), recovery, run, next: AtomicU64::new(1), clip: Mutex::default() }
+        Store { documents: Mutex::default(), taken: Mutex::default(), recovery, run, next: AtomicU64::new(1), clip: Mutex::default(), slides: Mutex::default() }
     }
 
     fn get(&self, id: &str) -> Result<Arc<Document>> {
@@ -282,6 +284,12 @@ impl Store {
                 session.offer(clip, held, &[]);
             }
         }
+        if let Edit::PasteSlides { clip, .. } = &edit {
+            let held = lock(&self.slides).as_ref().filter(|c| c.0 == *clip).map(|c| c.1.clone());
+            if let Some(held) = held {
+                session.offer_slides(clip, held);
+            }
+        }
         Ok(session.apply(edit, merge, before, after)?)
     }
 
@@ -298,6 +306,13 @@ impl Store {
             None => session.take_lines(lines)?,
         };
         *lock(&self.clip) = Some((key, Arc::new(clip)));
+        Ok(())
+    }
+
+    /// Whole slides, for this deck or another.
+    pub fn carry(&self, id: &str, key: String, slides: &[u32]) -> Result<()> {
+        let carried = lock(&self.get(id)?.session).carry(slides)?;
+        *lock(&self.slides) = Some((key, Arc::new(carried)));
         Ok(())
     }
 

@@ -186,15 +186,21 @@ to `opened` and `learned` in that folder (`trouble.rs`).
 
 ## Copying slides between decks (`feat/slidelight-show`, 2026-12-26)
 
-- **Not started in code.** Only the design and the rules of PowerPoint, seen with `InsertFromFile` in 16.0, are done.
-- Layout: the one of the same `type`, then the same name; if none, that layout is added to the master there. Nothing empty is added.
-- The look of the destination drops the slide's own background and color map. Sections do not come. Comments and authors do.
-- Another size: loose shapes and letters by the smaller ratio, centered. Places of a kept master by width and height apart. Not known: its letters.
-- Plan: the clip keeps a snapshot of the source `Deck`. A new module brings the slide with its master (reused when equal), and for the
-  look of the destination calls `relayout` of `compose.rs` without adding holes or moving shapes, and takes that master out again.
-- The app has one window (single instance), so copying goes between tabs. Another process would need its own way.
-- Half done, not committed: `shell/Bar.tsx`, `app.css` and `present.css` follow the new `Toolbar` of Doclight, which broke the
-  types after merging `main`. It builds; the tests of the app have not run on it. Next: `show`, `dress`, `canvas`, then the module.
+- Done, with tests in the engine (`crates/pptx/tests/carry.rs`) and in the app (`tests/app/slides.test.mjs`).
+- Engine, `carry.rs`. The clipboard keeps a clone of the source `Deck`, which shares its bytes. `Edit::PasteSlides` brings each slide with
+  what hangs from it, parts that several share once. `again` puts them in the place of the last change, so keeping the look they had is
+  the same entry of the history, and only when nothing else was changed since.
+- Look of here: the layout of the same `type`, then the same name; if none, that layout is added to the master here. No empty places are
+  added, and the background and color map of the slide go, as in PowerPoint. Look of there: its master comes once, whatever is pasted later.
+- Another size: loose shapes and letters by the smaller ratio, centered. Places of a kept master by width and height apart, and its letters
+  by the smaller ratio, which was not checked against PowerPoint.
+- A footer, date or number that has no place here keeps the one it had. What PowerPoint does then was not looked at.
+- Sections do not come. Comments come with their authors. Links to slides that did not come are taken off and told by the name of the shape.
+- A strict Open XML file and a normal one cannot be mixed. Nothing is pasted, and it says why.
+- App, `src/slides/`. `marks.ts` is what is taken in the list, `clipboard.ts` the clipboard. The key goes in `data-slides` of the HTML.
+- In a script, words copied from end to end of its slides go to another script as slides, with their shapes. Within the same one, or when
+  only a piece is selected, they are words, as always.
+- The app has one window (single instance), so copying goes between tabs.
 
 ## Build, open and test
 

@@ -18,6 +18,7 @@ import "~/print/commands";
 import "~/comments/commands";
 import "~/footers/commands";
 import "~/zoom/commands";
+import "~/slides/commands";
 import { decks } from "~/app/session";
 import { leave } from "~/present/show";
 import { installKeys } from "~/shell/keys";

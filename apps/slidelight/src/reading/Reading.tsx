@@ -10,6 +10,7 @@ import { slideGaps } from "~/order/script";
 import { headersOf, moveSlides } from "~/order/sections";
 import { THINGS } from "~/script/things";
 import { Glyph } from "~/shell/Glyph";
+import { slidesWith, useMarked } from "~/slides/marks";
 import { Mini, SectionRow, Thumbs, moveByKeys } from "~/stage/Stage";
 import "./locales";
 import { isFooter, isTrusted, judge, judged, load, readOf, shown } from "./reads";
@@ -102,9 +103,10 @@ function Block({ deck, id, index, current }: { deck: Deck; id: number; index: nu
         onClick={(event) => { event.stopPropagation(); go(shape); }} onDoubleClick={() => { if (shape) void deck.canvas?.open(id, shape, part.para); }}>{shown(part.text)}</p>
     );
   };
+  const marked = useMarked(deck, id);
   const poor = read?.verdict === "poor";
   return (
-    <li ref={page} className={`blk${current ? " cur" : ""}${hidden ? " skip" : ""}`} data-slide={id} aria-current={current || undefined} tabIndex={current ? 0 : -1}
+    <li ref={page} className={`blk${current ? " cur" : ""}${hidden ? " skip" : ""}`} data-slide={id} data-marked={marked || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1}
       aria-label={`${t("app.slideName", { at: index + 1 })}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`}
       onClick={() => go()}
       onPointerDown={(event) => {
@@ -115,7 +117,7 @@ function Block({ deck, id, index, current }: { deck: Deck; id: number; index: nu
         const list = block.closest<HTMLElement>(".read")!;
         drag(event.nativeEvent, list, () => {
           block.classList.add("away");
-          return { gaps: slideGaps(deck, list, 25, (spot) => { deck.go(id); moveSlides(deck, [id], spot); }), end: () => block.classList.remove("away") };
+          return { gaps: slideGaps(deck, list, 25, (spot) => { const ids = slidesWith(deck, id); if (ids.length < 2) deck.go(id); moveSlides(deck, ids, spot); }), end: () => block.classList.remove("away") };
         }, () => block.focus({ preventScroll: true }));
       }}>
       {poor ? <Mini deck={deck} id={id} name={t("reading.poor")} /> : (

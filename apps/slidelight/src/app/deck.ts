@@ -22,7 +22,7 @@ import { bringFonts, isTooMuch, measure, prepare } from "~/stage/drawing";
 import type { CellPlace } from "~/stage/cells";
 import type { Writer } from "~/stage/text";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
-import { COLOR_NAMES, type Changed, type Coat, type Dress, type Edit, type Picked, type PictureInfo, type Section, type ShapeInfo, type SlideInfo, type TableChange, type Cell, type Theme } from "./model";
+import { COLOR_NAMES, type Arrived, type Changed, type Coat, type Dress, type Edit, type Picked, type PictureInfo, type Section, type ShapeInfo, type SlideInfo, type TableChange, type Cell, type Theme } from "./model";
 
 /** What the interface shows of a deck in its tab. Replaced, never changed. */
 export interface DeckView {
@@ -76,6 +76,8 @@ export class Deck {
   revision = 0;
   /** Its colors and fonts, to offer them. */
   theme: Theme | null = null;
+  /** What became of the slides that the last change brought, when it brought any. */
+  arrived: Arrived | null = null;
   readonly script: ScriptEditor | null = null;
   draft: Draft | null = null;
 
@@ -250,6 +252,7 @@ export class Deck {
     this.revision = changed.revision;
     this.canUndo = changed.undo;
     this.canRedo = changed.redo;
+    this.arrived = changed.arrived ?? null;
   }
   /** After an answer. `theirs`: the engine knows better than the script what it says. */
   private take(changed: Changed, theirs: boolean): void {
@@ -356,12 +359,12 @@ export class Deck {
   async edit(edit: Edit, merge = false): Promise<boolean> {
     if (edit.type !== "text" && edit.type !== "notes") this.commit();
     // The next key may be about the order of the slides, which is not known until this is done.
-    const release = ["order", "sections", "duplicate", "insert", "delete"].includes(edit.type) ? holdKeys() : null;
+    const release = ["order", "sections", "duplicate", "insert", "delete", "pasteSlides"].includes(edit.type) ? holdKeys() : null;
     try {
       await this.run(async () => {
         await this.send();
         const caret = this.script?.caret() ?? String(this.current);
-        const made = this.script ? null : edit.type === "duplicate" ? edit.copy : edit.type === "insert" ? edit.slide : null;
+        const made = this.script ? null : edit.type === "duplicate" ? edit.copy : edit.type === "insert" ? edit.slide : edit.type === "pasteSlides" ? edit.ids.at(-1)! : null;
         const after = made === null ? caret : String(made);
         const changed = await backend.edit(this.id, edit, merge, caret, after).catch((error: unknown) => {
           this.refused += 1;
