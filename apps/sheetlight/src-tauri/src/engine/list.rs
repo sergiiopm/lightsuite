@@ -56,7 +56,7 @@ pub fn around(cells: &impl Cells, seed: CellRange) -> Option<CellRange> {
     let (last_row, last_col) = cells.last()?;
     let mut r = seed;
     // The rows in which the columns beside the rectangle are already known to be empty.
-    let (mut left, mut right): (Option<(u32, u32)>, Option<(u32, u32)>) = (None, None);
+    let (mut left, mut right) = (None::<(u32, u32)>, None::<(u32, u32)>);
     loop {
         let before = r;
         while r.r0 > 0 && cells.row_has(r.r0 - 1, r.c0.saturating_sub(1), r.c1 + 1) {

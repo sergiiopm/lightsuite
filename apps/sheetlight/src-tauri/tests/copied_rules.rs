@@ -5,6 +5,7 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use common::actor::{scratch_dir, Actor};
 use common::book::book_with_styles;
@@ -106,7 +107,11 @@ fn by_cell(rules: Rules) -> BTreeSet<((u32, u32), String)> {
     rules.into_iter().flat_map(|(cells, what)| cells.into_iter().map(move |c| (c, what.clone()))).collect()
 }
 
+/// The app keeps its last copies, and forgets them if several tests copy at once.
+static ONE: Mutex<()> = Mutex::new(());
+
 struct Book {
+    _turn: MutexGuard<'static, ()>,
     actor: Actor,
     doc: DocumentId,
     sheet: SheetId,
@@ -115,13 +120,14 @@ struct Book {
 
 impl Book {
     fn open() -> Book {
+        let turn = ONE.lock().unwrap_or_else(PoisonError::into_inner);
         let path = book_with_styles("copied-rules", &rules(), Some(STYLES));
         let actor = Actor::start();
         let info = actor.open(&path).unwrap();
         let sheet = info.sheets[0].id;
         actor.apply(info.doc, vec![EngineOp::AddSheet { name: Some("Otra".into()), index: None }]).unwrap();
         let other = actor.info(info.doc).sheets.iter().find(|s| s.name == "Otra").unwrap().id;
-        Book { actor, doc: info.doc, sheet, other }
+        Book { _turn: turn, actor, doc: info.doc, sheet, other }
     }
 
     fn apply(&self, op: EngineOp) {

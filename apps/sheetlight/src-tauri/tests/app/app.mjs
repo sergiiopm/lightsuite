@@ -15,6 +15,7 @@ import { pause, run, tauri, until, workbooks } from "./harness.mjs";
 import { day } from "./day.mjs";
 import { lists } from "./lists.mjs";
 import { marks } from "./marks.mjs";
+import { print } from "./print.mjs";
 import { rules } from "./rules.mjs";
 import { typing } from "./typing.mjs";
 
@@ -319,4 +320,4 @@ const tests = {
   },
 };
 
-process.exit((await run(exe, { ...tests, ...typing, ...rules, ...marks, ...day, ...lists }, process.argv[2])) ? 1 : 0);
+process.exit((await run(exe, { ...tests, ...typing, ...rules, ...marks, ...day, ...lists, ...print }, process.argv[2])) ? 1 : 0);
