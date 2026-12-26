@@ -30,7 +30,7 @@ fn main() {
         let mut file = std::fs::OpenOptions::new().append(true).create(true).open(folder.join("ran.txt")).unwrap();
         file.write_all(format!("{what}\n").as_bytes()).unwrap();
     };
-    if let Some((product, rest)) = name.split_once('_') {
+    if let Some((product, rest)) = name.split_once('_').filter(|_| name.ends_with("-setup.exe")) {
         let version = rest.split('_').next().unwrap();
         note(&format!("begin {product} {version} {}", arguments.join(" ")));
         pause("slow");

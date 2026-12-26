@@ -1,0 +1,220 @@
+/**
+ * The launcher itself, on a hidden desktop with false installers. Four at once, each in its place.
+ *
+ *   node src-tauri/apps.mjs && npx tauri build --no-bundle      or LIGHTSUITE_EXE
+ *   cargo build --examples                                      from src-tauri
+ *   npm run test:app
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { alive, app, OFFERED, test, until } from "./harness.mjs";
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const gone = (at, app) => !at.version(app) && !existsSync(at.file(`${app} Beta`));
+const uninstall = async (t, app) => {
+  await t.press(`Más de ${app}`);
+  await t.page.locator("[role=menuitem]").getByText("Desinstalar", { exact: true }).click();
+  await t.page.locator("dialog[open] button").getByText("Desinstalar", { exact: true }).click();
+};
+
+const tests = {
+  "nothing installed, and it carries the four real ones": [async (at) => {
+    const t = await at.start();
+    for (const app of Object.keys(OFFERED)) await t.has(`Instalar ${app}`);
+    assert.equal(await t.page.locator(".recent-documents").count(), 0);
+    const versions = await t.page.locator(".app-version").allInnerTexts();
+    const list = JSON.parse(await readFile(path.join(path.dirname(app), "apps/apps.json"), "utf8"));
+    assert.deepEqual(versions, list.map(({ version }) => version));
+    assert.equal(await t.ask("windows").then((all) => all.split("|").filter((one) => one.startsWith("Tauri Window")).join()), "Tauri Window Lightsuite");
+    // The window of the suite: the maximize button is one to Windows.
+    assert.match(await t.ask("button hover"), /^9 /);
+    await t.stop();
+  }, { own: false }],
+
+  "installs three in line, one after another": [async (at) => {
+    await at.orders("slow 1200");
+    const t = await at.start();
+    for (const app of ["Sheetlight", "Slidelight", "Prooflight"]) await t.press(`Instalar ${app}`);
+    await t.has("Instalando Sheetlight");
+    await t.has("Slidelight, en espera");
+    const width = () => t.page.locator(".row-main").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().width));
+    const before = await width();
+    for (const app of ["Sheetlight", "Slidelight", "Prooflight"]) await t.has(`Abrir ${app}`);
+    assert.deepEqual(await width(), before);
+    const seen = (await at.ran()).map((line) => line.split(" ").slice(0, 2).join(" "));
+    assert.deepEqual(seen, ["Sheetlight", "Slidelight", "Prooflight"].flatMap((app) => [`begin ${app}`, `end ${app}`]));
+    assert.match((await at.ran())[0], / \/S$/);
+    assert.equal(at.version("Sheetlight"), OFFERED.Sheetlight);
+    await t.has("Instalar Doclight");
+    await t.stop();
+  }],
+
+  "updates an older one, never while it is open": [async (at) => {
+    await at.install("Doclight", "1.0.0-beta.9");
+    await at.install("Sheetlight", "1.1.0");
+    await at.orders("stays 60000");
+    const t = await at.start();
+    await t.has("Actualizar Doclight");
+    // Newer than what is carried: never back.
+    assert.equal(await t.button("Actualizar Sheetlight").count(), 0);
+    await t.press("Abrir Doclight");
+    await until(async () => (await at.ran()).length === 1, "Doclight did not open");
+    await t.press("Actualizar Doclight");
+    await t.alert(/Doclight está abierto\. Guarda y ciérralo/);
+    await uninstall(t, "Doclight");
+    await wait(1500);
+    assert.deepEqual([at.version("Doclight"), await at.ran()], ["1.0.0-beta.9", ["open doclight-beta.exe "]]);
+    // Only the false app of this test, by its path.
+    const exe = at.file("Doclight Beta/doclight-beta.exe");
+    execFileSync("powershell", ["-NoProfile", "-Command", `Get-Process doclight-beta -ErrorAction SilentlyContinue | Where-Object Path -eq '${exe.replaceAll("/", "\\")}' | Stop-Process -Force`], { windowsHide: true });
+    await wait(300);
+    await t.press("Actualizar Doclight");
+    await until(async () => at.version("Doclight") === OFFERED.Doclight, "it did not update");
+    await until(async () => (await t.button("Actualizar Doclight").count()) === 0, "it still offers the update");
+    assert.match((await at.ran()).find((line) => line.startsWith("begin")), /^begin Doclight Beta 1\.0\.0-beta\.10 \/S \/UPDATE$/);
+    await t.stop();
+  }],
+
+  "does not run a damaged installer, and says what did not finish": [async (at) => {
+    const good = await readFile(at.installer("Slidelight"));
+    const bad = Buffer.from(good);
+    bad[bad.length - 100] ^= 255;
+    await writeFile(at.installer("Slidelight"), bad);
+    const t = await at.start();
+    await t.press("Instalar Slidelight");
+    await t.alert(/instalador de Slidelight está dañado/);
+    assert.deepEqual(await at.ran(), []);
+    await writeFile(at.installer("Slidelight"), good);
+    await at.orders("half");
+    await t.press("Instalar Slidelight");
+    await t.alert(/instalación de Slidelight no ha terminado/);
+    await t.has("Instalar Slidelight");
+    await at.orders("");
+    await t.press("Instalar Slidelight");
+    await t.has("Abrir Slidelight");
+    assert.equal(await t.page.locator("[role=alert]").count(), 0);
+    await t.stop();
+  }],
+
+  "uninstalls after asking, and leaves the documents": [async (at) => {
+    await at.install("Prooflight");
+    await at.documents("Prooflight", [["C:\\d\\a.pdf", 3]]);
+    const t = await at.start();
+    await t.press("Más de Prooflight");
+    await t.page.locator("[role=menuitem]").click();
+    const question = t.page.locator("dialog[open]");
+    assert.match(await question.innerText(), /¿Desinstalar Prooflight\?[^]*Tus documentos y tus ajustes se quedan/);
+    await t.page.keyboard.press("Escape");
+    await wait(500);
+    assert.equal(at.version("Prooflight"), OFFERED.Prooflight);
+    await uninstall(t, "Prooflight");
+    await t.has("Desinstalando Prooflight");
+    await t.has("Instalar Prooflight");
+    assert(gone(at, "Prooflight"));
+    // Not before the copy of the uninstaller ended, or it would spoil an installation that came next.
+    assert.deepEqual(await at.ran(), ["uninstalled Prooflight Beta"]);
+    assert(existsSync(at.file("com.prooflight.beta/recent.json")));
+    assert.equal(await t.page.locator(".recent-documents").count(), 0);
+    await t.stop();
+  }],
+
+  "the documents of all, newest first, and they open": [async (at) => {
+    const real = at.file("Año nuevo & 'cuentas'.xlsx");
+    await writeFile(real, "x");
+    await at.install("Doclight");
+    await at.install("Sheetlight");
+    await at.documents("Doclight", [["C:\\no such folder\\Informe.docx", 5], ["C:\\d\\Viejo.md", 9000]]);
+    await at.documents("Sheetlight", [[real, 60]]);
+    await at.documents("Slidelight", [["C:\\d\\No.pptx", 1]]);
+    await at.documents("Prooflight", "[{");
+    const t = await at.start();
+    assert.deepEqual(await t.documents(), ["Informe.docx", "Año nuevo & 'cuentas'.xlsx", "Viejo.md"]);
+    // The arrows go through the apps and then the documents.
+    for (let i = 0; i < 6; i++) await t.page.keyboard.press("ArrowDown");
+    assert.match(await t.page.evaluate(() => document.activeElement.ariaLabel), /^Año nuevo/);
+    await t.page.keyboard.press("Enter");
+    await until(async () => (await at.ran()).length === 1, "it did not open");
+    assert.deepEqual(await at.ran(), [`open sheetlight-beta.exe ${real}`]);
+    await t.page.locator(".document").first().click();
+    await t.alert(/Ya no está Informe\.docx/);
+    // One that is opened meanwhile comes on its own.
+    await at.documents("Doclight", [["C:\\d\\Nuevo.docx", 0]]);
+    await until(async () => (await t.documents())[0] === "Nuevo.docx", "the list is an old one");
+    // The page cannot ask for anything else, nor for another program.
+    const invoke = (command, given) => t.page.evaluate(([command, given]) => window.__TAURI_INTERNALS__.invoke(command, given).then(() => "done", (why) => String(why)), [command, given]);
+    assert.equal(await invoke("open_document", { app: "sheetlight", path: "C:\\Windows\\win.ini" }), "notListed");
+    assert.match(await invoke("open_app", { app: "calc" }), /unknown variant/);
+    await at.orders("crash");
+    await t.press("Abrir Doclight");
+    await t.alert(/Doclight no arranca/);
+    await t.stop();
+  }],
+
+  "closed in the middle, it ends what is in line and then itself": [async (at) => {
+    await at.orders("slow 1500");
+    const t = await at.start();
+    await t.press("Instalar Doclight");
+    await t.press("Instalar Prooflight");
+    await t.has("Instalando Doclight");
+    await t.ask("close");
+    await until(async () => (await t.ask("window")).includes("false"), "the window is still there", 5);
+    assert(alive(t.pid));
+    await until(() => !alive(t.pid), "the launcher did not end", 20);
+    assert.deepEqual([at.version("Doclight"), at.version("Prooflight")], [OFFERED.Doclight, OFFERED.Prooflight]);
+    await t.stop();
+    // With nothing to do it ends at once, and an app that it opened stays.
+    await at.orders("stays 8000");
+    const again = await at.start();
+    await again.press("Abrir Doclight");
+    await until(async () => (await at.ran()).some((line) => line.startsWith("open")), "it did not open");
+    await again.ask("close");
+    await until(() => !alive(again.pid), "the launcher did not end", 5);
+    await assert.rejects(unlink(at.file("Doclight Beta/doclight-beta.exe")), "the app ended with the launcher");
+    await again.stop();
+    await wait(8000);
+  }],
+
+  "opened again while it ends its work, it comes back": [async (at) => {
+    await at.orders("slow 4000");
+    const t = await at.start();
+    await t.press("Instalar Doclight");
+    await t.has("Instalando Doclight");
+    await t.ask("close");
+    await until(async () => (await t.ask("window")).includes("false"), "the window is still there", 5);
+    assert.equal(await t.ask("run "), "true");
+    await until(async () => (await t.ask("window")).includes("true"), "the window did not come back", 5);
+    await t.has("Abrir Doclight");
+    await wait(500);
+    assert(alive(t.pid));
+    await t.stop();
+  }],
+
+  "in English, and never wider than the window": [async (at) => {
+    await at.install("Doclight", "1.0.0-beta.1");
+    await at.documents("Doclight", [[`C:\\${"long folder\\".repeat(8)}${"a very long name ".repeat(8)}.docx`, 5]]);
+    const t = await at.start({ lang: "en-US" });
+    for (const label of ["Update Doclight", "Open Doclight", "More for Doclight", "Install Sheetlight"]) await t.has(label);
+    await t.page.setViewportSize({ width: 560, height: 480 });
+    await wait(300);
+    assert(await t.page.evaluate(() => [...document.querySelectorAll("main, .app, .document, .fit, .row-main, .app-version")].every((node) => node.scrollWidth <= node.clientWidth + 1)));
+    assert.match(await t.page.locator(".document").innerText(), /….*\.docx/);
+    await t.stop();
+  }],
+};
+
+const only = process.argv[2];
+const left = Object.entries(tests).filter(([title]) => !only || title.includes(only));
+let failed = 0;
+await Promise.all(Array.from({ length: 4 }, async () => {
+  for (let one = left.shift(); one; one = left.shift()) {
+    const code = await test(one[0], one[1][0], one[1][1]);
+    failed += code;
+  }
+}));
+// Only if nobody else has a test there.
+try { execFileSync("powershell", ["-NoProfile", "-Command", "$k = 'HKCU:\\Software\\LightsuiteTest'; if ((Test-Path $k) -and -not (Get-ChildItem $k)) { Remove-Item $k }"], { windowsHide: true }); } catch { /* it stays, empty */ }
+console.log(failed ? `${failed} failed` : "all passed");
+process.exit(failed);

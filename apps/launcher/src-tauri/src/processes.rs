@@ -1,5 +1,4 @@
-//! The processes of Windows, to know if an app is open. By the path of its exe and not by its windows: each app also has a
-//! hidden one.
+//! The processes of Windows, to know if an app is open. By its exe and not by its windows: each app also has a hidden one.
 
 use std::path::Path;
 
@@ -51,13 +50,14 @@ fn session(id: u32) -> Option<u32> {
     unsafe { ProcessIdToSessionId(id, &mut session) }.ok().map(|()| session)
 }
 
-/// Whether the program is running. What cannot be known counts as open, because an installer would end it without asking.
-pub fn is_open(exe: &Path) -> bool {
+/// Whether a program with that name runs, from any folder: the installers end by its name what they find, also a copy that
+/// was never installed. In a test only the one of its folder counts, or the others and the PC would get in its way.
+pub fn is_open(exe: &Path, only_there: bool) -> bool {
     let name = exe.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-    let wanted = disk::identity(exe);
+    // What cannot be known counts as open.
     let Ok(all) = all() else { return true };
     all.iter().filter(|process| process.name.to_lowercase() == name).any(|process| match path_of(process.id) {
-        Some(path) => disk::identity(Path::new(&path)) == wanted,
+        Some(path) => !only_there || disk::identity(Path::new(&path)) == disk::identity(exe),
         // It may have just ended, or belong to somebody else who also uses this PC.
         None => session(process.id).is_some_and(|s| Some(s) == session(unsafe { GetCurrentProcessId() })),
     })
@@ -75,21 +75,22 @@ mod tests {
     use std::process::{Command, Stdio};
 
     #[test]
-    fn an_open_app_is_known_by_its_path() {
+    fn an_open_app_is_known_by_its_name_or_its_path() {
         let folder = Folder::new();
-        let exe = folder.0.join("doclight-beta.exe");
+        // A name that nobody else has.
+        let exe = folder.0.join(format!("lightsuite-test-{}.exe", std::process::id()));
         std::fs::copy("C:\\Windows\\System32\\ping.exe", &exe).unwrap();
-        assert!(!is_open(&exe));
+        assert!(!is_open(&exe, false) && !is_open(&exe, true));
         let mut app = Command::new(&exe).args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
-        assert!(is_open(&exe) && is_open(Path::new(&exe.to_string_lossy().to_uppercase())));
+        assert!(is_open(&exe, true) && is_open(Path::new(&exe.to_string_lossy().to_uppercase()), true));
         assert!(has_children(std::process::id()) && !has_children(app.id()));
-        // Another program with the same name, as the Doclight of always.
+        // Installed in another folder, its installer would end this one too.
         std::fs::create_dir(folder.0.join("other")).unwrap();
-        let other = folder.0.join("other\\doclight-beta.exe");
+        let other = folder.0.join("other").join(exe.file_name().unwrap());
         std::fs::copy(&exe, &other).unwrap();
-        assert!(!is_open(&other));
+        assert!(is_open(&other, false) && !is_open(&other, true));
         app.kill().unwrap();
         app.wait().unwrap();
-        assert!(!is_open(&exe));
+        assert!(!is_open(&exe, false));
     }
 }

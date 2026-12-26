@@ -192,9 +192,7 @@ impl Suite {
     }
 
     fn is_open(&self, id: Id) -> bool {
-        let usual = self.place.local.join(id.product()).join(id.exe());
-        let exe = installed::exe(&self.place, id);
-        processes::is_open(&exe) || (exe != usual && processes::is_open(&usual))
+        processes::is_open(&installed::exe(&self.place, id), self.place.test)
     }
 
     /// Puts it in line. What can be known now is said now.

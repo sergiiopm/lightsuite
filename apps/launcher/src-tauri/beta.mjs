@@ -4,12 +4,12 @@
  *   node src-tauri/beta.mjs <folder for the result>     from apps/launcher, with everything in a commit
  *   node src-tauri/beta.mjs --test                      only the tests, on what is already built
  *
- * The exe that Tauri builds asks for `apps/` beside it, so what is given out is the installer. Logs go to `src-tauri/target/beta`.
+ * The exe goes with its folder `apps/`, without which it has nothing to install. Logs go to `src-tauri/target/beta`.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir, hostname, userInfo } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,8 +82,10 @@ async function clean() {
   const given = [exe, path.join(tauri, "THIRD-PARTY-NOTICES.txt"), path.join(release, "apps/apps.json"), ...(await files(path.join(app, "dist")))];
   for (const file of given) {
     const text = (await readFile(file)).toString("latin1").toLowerCase();
+    // The licenses name the people who wrote the libraries, and a PC can be called like one of them.
+    const people = path.basename(file) === "THIRD-PARTY-NOTICES.txt";
     // The word itself is not written anywhere.
-    const found = forms.findIndex((word) => [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => text.includes(form)));
+    const found = forms.findIndex((word) => !(people && word === hostname().toLowerCase()) && [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => text.includes(form)));
     if (found >= 0) throw new Error(`${path.basename(file)} names this PC, word ${found}`);
   }
   return `${given.length} files`;
@@ -135,6 +137,7 @@ if (!onlyTests) {
     await copyFile(file, path.join(result, path.basename(file)));
     sums.push(`${await sum(path.join(result, path.basename(file)))} *${path.basename(file)}`);
   }
+  await cp(path.join(release, "apps"), path.join(result, "apps"), { recursive: true });
   await writeFile(path.join(result, "SHA256.txt"), `${sums.join("\n")}\n`);
   say(`\n${sums.join("\n")}\n`);
 }
