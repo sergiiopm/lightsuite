@@ -80,3 +80,62 @@ The question before the PDF came in those with 3D, patterns, textures and effect
 - The clipboard of Windows. The page got its own, so as not to touch that of the user.
 - A picture in TIFF, a chart of the kinds that stay as a grey box, text around objects in columns, and clicks in headers and columns. The tests of the app cover part of it, and were not run again here.
 - The tests of the repository, and speed as such: the PC was busy.
+
+## Beta 5
+
+26 December 2026. `doclight-beta.exe` of 47bb68f (SHA-256 `d072ac8b…d61b78`), run hidden. Only the fix of the fault above was looked at, what it can have broken, and four points that came with it.
+
+**Verdict: not delivered yet. One `GRAVE`, which was there before this beta.** The fix of the text boxes is right, and nothing else stops the delivery.
+
+### `GRAVE`. Word refuses a file that got its first picture in a header or in a note, if its package has no default type for `.rels`
+Some programs write `[Content_Types].xml` without `<Default Extension="rels">`, and give each `.rels` its own `Override`. Word opens such a file. Two routes, each seen twice:
+1. `01-runs-es` with its types written that way. "Insertar encabezado", "Insertar imagen", save. `word/_rels/header1.xml.rels` has no type.
+2. `23-footnotes-es`, the same way. A new note with a picture in it, save. `word/_rels/footnotes.xml.rels` has no type.
+
+Word says that both files seem to be corrupt. Doclight says nothing. The same steps in the same files with their usual types give files that Word opens. In a changed package, typing, a header with only text and a picture in the body are right too.
+None of the 217 documents on this disk comes like that, so it is rare, but the person is left with a file that Word does not open.
+**Fix:** `finish()` in `crates/docx/src/session.rs` writes new `.rels` in two places, and neither tells `ContentTypes`. `copies.rs` (mail merge) also writes them without a type. That one was read and not run.
+
+### Text boxes that grow
+Heights are in points: that of the file saved by Doclight, and that of Word 365 once it sizes the box again. Most boxes were made by Word itself.
+
+| | Doclight | Word |
+|---|---|---|
+| The box of the fault, with six more lines | 114.6 | 114.6 |
+| Its text replaced by one line | 20.6 | 20.6 |
+| A long text that wraps | 87.8 | 87.8 |
+| The same, wider by its handle | 47.5 | 47.5 |
+| Bold and larger letters | 52.0 | 51.2 |
+| In a paragraph and in a table cell, six lines | 142.6 | 142.6 |
+| The second of two in one paragraph, and in a header, five lines | 120.1 | 120.2 |
+| Round corners, five lines | 133.4 | 133.6 |
+| With changes suggested | 120.1 | 120.2 |
+
+- The PDF has all the lines. Each undo takes the height back with its text, and a change of width is one step.
+- With nobody editing a box, the boxes of the file stay as they were. After undoing everything, only the date in `core.xml` differs.
+- Of two boxes in a paragraph, only the one that is edited changes. A fixed box keeps its height, goes back to its first line, and its PDF cuts it where Word does. Those in a group stay as they were.
+- Word opens the 18 files of these checks without repair.
+
+### Fonts of drawings
+The PDF had Aptos in the seven tries with the document that failed once, at once after opening, later, edited and after other documents. NVIDIA Sans, which is missing, is named in the notice and before the PDF.
+One case is still open, and is the limit that was already written. A drawing in Barlow Semi Condensed is drawn in Times, on the page and in the PDF, with no notice. The app does find its four files among those of Office (`find_fonts`), but the page never gets them.
+So the README and the notes of the beta promise a notice that does not come here.
+
+### The window that stayed blank
+**63 starts and none blank.** With a new data folder, 15 with the PC as it was and 15 with every core busy. With the same folder, 15 and 18. The median was 1.2 s as it was, and the longest 14 s. Busy, the longest was 28 s, with every core at its limit.
+Closing the window and opening the app again at once worked 26 times of 27, in about a second with the PC as it was.
+The other time, with 24 threads burning on 20 cores, there was no page in 40 s, and it is not known if it would have come.
+An app killed and started again at once, under the same load, had no page nor visible main window in 30 s once in four times. Killed and started again, it opened in 6 s. In both cases Word also ran out of time in other checks, so it is noted as lack of processor and not as a fault.
+This does not explain the 25 minutes in `about:blank`, which was not seen again.
+
+### `Ctrl+End` inside a text box
+**It can stay as a known limit.** The view goes to the end of the document, the cursor is seen there, and so is what is typed. Nothing is deleted, and it can be undone. `Ctrl+Home` does the same with the start, and `PageDown` leaves the box.
+Those that could delete stay inside the box: `Ctrl+A`, `Ctrl+Shift+End` and `Ctrl+Shift+Home`, followed by typing or by `Delete`.
+
+### More known limits
+- Text that is turned inside its box (`vert270`) is drawn straight, and what does not fit is missing from the PDF, without a notice. Word makes the box wider.
+- "Replace all" does not touch the text in boxes, although the search counts it.
+- A box in a header does not push the text of the page down, as it does in Word.
+
+### Not checked
+Pasting a chart and adding a link in a file with those types: the test did not manage to add them. A comment with a link, and a file really written by LibreOffice 5. Installing and updating, which are tested elsewhere.
