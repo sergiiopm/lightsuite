@@ -14,7 +14,8 @@ A light word processor for Windows. It opens and saves `.docx`, `.md` and `.txt`
 | --- | --- |
 | Tested in the real Windows app, by automatic tests | Opening, editing and saving, tracked changes, mail merge, the clipboard, PDF export, opening the print dialog, window controls, files changed or locked by other programs, and recovery after a crash |
 | Compared with Word | The pages of 51 documents, and the files that Doclight saves. The last full comparison of those files was with 1.0.0-beta.2 |
-| Not tested | Installing, updating and uninstalling, "Open with", printing on paper, network and cloud folders, a full disk, and screen readers |
+| Tested in a newly installed Windows 11 | Installing, updating, opening a document, the place in "Open with", and uninstalling, which leaves the documents as they were |
+| Not tested | Printing on paper, network and cloud folders, a full disk, and screen readers |
 
 There is no download of the beta yet. The [releases page](https://github.com/sergiiopm/doclight/releases) still has 0.2, which loses images, headers and comments when it saves a Word file.
 
