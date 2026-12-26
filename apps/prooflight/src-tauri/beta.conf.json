@@ -1,0 +1,9 @@
+{
+  "productName": "Prooflight Beta",
+  "mainBinaryName": "prooflight-beta",
+  "version": "1.0.0-beta.4",
+  "identifier": "com.prooflight.beta",
+  "bundle": {
+    "publisher": "Prooflight Beta"
+  }
+}

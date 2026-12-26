@@ -1,0 +1,7 @@
+[data-mode="sign"] .page { cursor: crosshair; touch-action: none; }
+.page > .wet path { fill: rgb(18 28 87); }
+.last-sign { display: inline-flex; align-items: center; gap: 9px; flex: none; height: 32px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--ink); font: inherit; }
+.last-sign svg { width: 62px; height: 24px; fill: currentColor; }
+.last-sign:disabled { opacity: .4; }
+@media (hover: hover) and (pointer: fine) { .last-sign:not(:disabled):hover { background: var(--hover); } }
+@container (max-width: 760px) { .last-sign > span { display: none; } }

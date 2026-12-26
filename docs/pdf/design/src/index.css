@@ -1,0 +1,40 @@
+/* The page that shows the three mockups. The columns of the table are the mockups, from the picture to the cost. */
+:root{color-scheme:light;--bg:#f7f7f8;--ink:#17181a;--ink-2:#5b5e63;--ink-3:#60646a;--hair:#d9dbde;--hover:#e9eaec;--rule:rgb(23 24 26/.24)}
+[data-theme=dark]{color-scheme:dark;--bg:#1a1b1e;--ink:#eeeff1;--ink-2:#a7abb2;--ink-3:#9ca1a9;--hair:#33363b;--hover:#2a2c30;--rule:rgb(238 239 241/.28)}
+*,::before,::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.5 "Schibsted Grotesk","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+header,main{max-width:1600px;margin:auto;padding-inline:48px}
+header{display:flex;align-items:center;gap:12px;padding-top:20px;height:52px}
+header span{display:block;height:26px}header svg{display:block}header b{font-weight:700}
+header button{margin-left:auto;margin-right:-10px;border:0;background:none;font:inherit;font-size:13px;color:var(--ink-2);height:32px;padding:0 10px;border-radius:5px;cursor:pointer}
+header button:active{background:var(--hair)}
+main{padding-top:36px;padding-bottom:88px}
+h1{font-size:36px;line-height:1.12;font-weight:700;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.012em;margin:0 0 12px}
+p{margin:0;text-wrap:pretty}
+.lead{max-width:70ch;color:var(--ink-2)}
+table{display:block;margin:36px 0 0}thead,tbody{display:block}
+tr{display:grid;grid-template-columns:132px repeat(3,minmax(0,1fr));gap:0 32px;border-top:1px solid var(--hair)}
+th,td{display:block;padding:0;text-align:left;font-weight:500;min-width:0;text-wrap:pretty}
+.top{border:0;padding-bottom:30px}
+.shot{display:block}.shot img{display:block;width:100%;height:auto;aspect-ratio:1440/900;box-shadow:0 0 0 1px var(--hair)}
+[data-theme=light] .shot .d,[data-theme=dark] .shot .l{display:none}
+.nm{display:inline-block;margin:18px 0 4px;font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.012em;color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px;text-decoration-color:var(--rule)}
+.top p{color:var(--ink-2)}
+tbody th{padding:11px 0 13px;color:var(--ink-3);font-size:13px;line-height:22px}
+tbody td{padding:11px 0 13px}
+.flows a{display:block;margin:-11px 0 -13px;padding:11px 0 13px;color:var(--ink-2);text-decoration:none}
+.flows b{font-weight:700;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;text-decoration-color:var(--rule)}
+.flows a:focus-visible{outline-offset:-1px}
+.says tr:first-child{margin-top:34px}
+main>section{margin-top:72px}
+.rec{margin-left:164px;padding-left:20px;border-left:3px solid var(--ink);max-width:80ch}.rec p+p{margin-top:10px}
+.lim{display:grid;grid-template-columns:132px minmax(0,1fr);gap:0 32px}.lim h2{grid-column:2}
+.lim ul{grid-column:2;margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 32px;color:var(--ink-2)}.lim b{display:block;color:var(--ink);font-weight:700}
+.brand{border-top:1px solid var(--hair);padding-top:40px}.brand .lead{margin-bottom:36px}.brand .note{max-width:80ch;margin-top:8px;font-size:13px;color:var(--ink-2)}
+@media(hover:hover) and (pointer:fine){.shot:hover img{box-shadow:0 0 0 2px var(--ink)}header button:hover{background:var(--hover)}.nm:hover,.flows a:hover b{text-decoration-color:currentColor}}
+/* Narrow, the name of each row goes above it and the three stay side by side. */
+@media(max-width:1100px){header,main{padding-inline:28px}h1{font-size:30px}tr{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 22px}.void{display:none}tbody th{grid-column:1/-1;padding:12px 0 0}tbody td{padding-top:4px}.flows a{margin-top:-4px;padding-top:4px}
+  .shot img{aspect-ratio:820/900}body{font-size:14px}.nm{font-size:20px}.rec{margin-left:0}.lim{display:block}.lim ul{gap:20px 22px;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){header,main{padding-inline:18px}tr,.lim ul{grid-template-columns:minmax(0,1fr)}.top{gap:32px}}

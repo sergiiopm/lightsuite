@@ -1,0 +1,25 @@
+/* Under what hears the pointer, so that the text is selected through them. */
+.page > .notes, .page > .theirs { pointer-events: none; }
+.note { position: absolute; inset: 0; }
+.note > i, .note > b { position: absolute; }
+.note.highlight > i { mix-blend-mode: multiply; }
+.page > .notes { mix-blend-mode: multiply; }
+.note.comment > i { width: 18px; border-radius: 3px 3px 3px 0; box-shadow: inset 0 0 0 1px #17181a; }
+.note > em { position: absolute; width: 9px; height: 8px; margin: -5px 0 0 1px; background: #17181a; clip-path: polygon(0 0, 100% 0, 100% 72%, 45% 72%, 12% 100%, 12% 72%, 0 72%); }
+.note[data-held] > i { outline: 1.5px solid #17181a; outline-offset: 1px; }
+.note.ink > i { background: none; }
+.ink-drawn { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.card { position: absolute; z-index: 6; width: 270px; padding: 10px; border-radius: 9px; background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); transition: opacity 120ms var(--ease-out); }
+@starting-style { .card { opacity: 0; } }
+.card[data-instant] { transition: none; }
+.card[hidden] { display: none; }
+.card textarea { display: block; box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--rail); border-radius: 5px; background: transparent; color: var(--ink); font: inherit; line-height: 1.45; resize: vertical; field-sizing: content; min-height: 66px; max-height: 240px; outline: none; }
+.card textarea:focus { border-color: var(--ink); }
+.card-who { margin: 2px 4px 4px; font-weight: 650; }
+.card-text { max-height: 240px; margin: 0 4px 6px; overflow: auto; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.card-foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.tint { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(20 22 26 / .22); }
+.tint[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--pop), 0 0 0 3.5px var(--ink); }
+.ui-tool:has(> .tint-line) { position: relative; }
+.tint-line { position: absolute; left: 8px; bottom: 4px; width: 18px; height: 3px; box-shadow: 0 0 0 .5px rgb(20 22 26 / .3); }
+.tints { display: flex; gap: 8px; padding: 8px; }

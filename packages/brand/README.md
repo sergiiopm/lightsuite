@@ -1,6 +1,6 @@
 # Lightsuite brand
 
-One drawing system for the three apps: paper strips of equal width, equally
+One drawing system for the four apps: paper strips of equal width, equally
 spaced, in one flat color. Never add shadows, gradients or a second tone.
 
 | App | Color |
@@ -8,6 +8,7 @@ spaced, in one flat color. Never add shadows, gradients or a second tone.
 | Doclight | `#2456f5` |
 | Sheetlight | `#00965a` |
 | Slidelight | `#f4511e` |
+| Prooflight | `#c2189b` |
 
 Use `<app>-small.svg` at 24 px and below: it is drawn on the 16 px grid.
 Color belongs to the mark only. The interface is neutral, in Schibsted Grotesk.

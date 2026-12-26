@@ -1,0 +1,676 @@
+[
+ {
+  "name": "boe-constitucion.pdf",
+  "url": "https://www.boe.es/buscar/pdf/1978/BOE-A-1978-31229-consolidado.pdf",
+  "license": "BOE, reuse allowed naming the source",
+  "category": "tagged",
+  "live": true,
+  "sha256": "a1a347f0f45ddddbdad20aaf969e178a76090e15d46f0cadc7e425a0609250b7",
+  "bytes": 330445
+ },
+ {
+  "name": "boe-sumario.pdf",
+  "url": "https://www.boe.es/boe/dias/2025/01/02/pdfs/BOE-S-2025-2.pdf",
+  "license": "BOE, reuse allowed naming the source",
+  "category": "signed",
+  "sha256": "7fe6e7954271f5047edfee8ae0098ddf15c230e6607e183e91f87bd32bc34306",
+  "bytes": 309782
+ },
+ {
+  "name": "boe-disposicion.pdf",
+  "url": "https://www.boe.es/boe/dias/2025/01/03/pdfs/BOE-A-2025-76.pdf",
+  "license": "BOE, reuse allowed naming the source",
+  "category": "signed",
+  "sha256": "3da4685b0207dcc37b09fc3aae448a4e29a20b0235732a0d9718003b5e2e593c",
+  "bytes": 5370195
+ },
+ {
+  "name": "govinfo-bill.pdf",
+  "url": "https://www.govinfo.gov/content/pkg/BILLS-117hr3684enr/pdf/BILLS-117hr3684enr.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "signed",
+  "big": true,
+  "sha256": "60477c5964b398ec6b5569e245848650124682f75349d363eb96ff2fda8aa728",
+  "bytes": 2416174
+ },
+ {
+  "name": "govinfo-fr-issue.pdf",
+  "url": "https://www.govinfo.gov/content/pkg/FR-2024-05-01/pdf/FR-2024-05-01.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "signed",
+  "big": true,
+  "sha256": "56a71aad0a5b6d62f2418807c87484ed52ba52068d387fb3931920c792dca06d",
+  "bytes": 30886459
+ },
+ {
+  "name": "irs-w9.pdf",
+  "url": "https://www.irs.gov/pub/irs-pdf/fw9.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "form-xfa",
+  "live": true,
+  "sha256": "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53",
+  "bytes": 140815
+ },
+ {
+  "name": "irs-1040.pdf",
+  "url": "https://www.irs.gov/pub/irs-pdf/f1040.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "form-xfa",
+  "live": true,
+  "sha256": "b9c7d6f6027374fdd5dc4688bd9c8b1098084fabe719910aa2607c8e897ee2ef",
+  "bytes": 279773
+ },
+ {
+  "name": "uscis-i9.pdf",
+  "url": "https://www.uscis.gov/sites/default/files/document/forms/i-9.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "form",
+  "live": true,
+  "sha256": "780f348c34df694bb0b4dbbfaf9f22b99b9757b80d16a37ba89aadf069597281",
+  "bytes": 524095
+ },
+ {
+  "name": "irs-p17.pdf",
+  "url": "https://www.irs.gov/pub/irs-pdf/p17.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "text",
+  "live": true,
+  "sha256": "2d2381d62c7c77ed4b64b83ac23c28ed85b7c8304eb580c09bd9fd660be0840b",
+  "bytes": 3088632
+ },
+ {
+  "name": "irs-p1-zh.pdf",
+  "url": "https://www.irs.gov/pub/irs-pdf/p1zhs.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "chinese",
+  "live": true,
+  "sha256": "ddc9463616f224865e2dd60637fd03869572a4f04d7ac55f7fa863cef9da446e",
+  "bytes": 164978
+ },
+ {
+  "name": "irs-p596-zh.pdf",
+  "url": "https://www.irs.gov/pub/irs-pdf/p596zhs.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "chinese",
+  "live": true,
+  "sha256": "7d1cff45bc567f1257ea1aa1e2ce67945aafb12708b2e22901ce6392436590c2",
+  "bytes": 2674617
+ },
+ {
+  "name": "uscis-m618-ar.pdf",
+  "url": "https://www.uscis.gov/sites/default/files/document/guides/M-618_a.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "rtl",
+  "live": true,
+  "sha256": "354effbbe38450664959b8832d136cfd158d3c17d1ba777b8b1e4a5b6aa36d54",
+  "bytes": 4156497
+ },
+ {
+  "name": "rfc9110.pdf",
+  "url": "https://www.rfc-editor.org/rfc/rfc9110.pdf",
+  "license": "IETF Trust, copying allowed unmodified",
+  "category": "attachment",
+  "sha256": "60b30efa1048900833d1758440247fe8ac85a3134f2327388dcb24e07d814c89",
+  "bytes": 2858365
+ },
+ {
+  "name": "scotus.pdf",
+  "url": "https://www.supremecourt.gov/opinions/23pdf/22-451_7m58.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "text",
+  "sha256": "12f5ea075004886774c25e7831ea1608fd0f831f0113e83bb0e85811c0a4bb6e",
+  "bytes": 637387
+ },
+ {
+  "name": "naca-scan.pdf",
+  "url": "https://ntrs.nasa.gov/api/citations/19930091108/downloads/19930091108.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "scan-bw",
+  "sha256": "ed7f7a0c24f95bf62c3a66868765f6f6a2b6430c4bd79299724fb001201c7d41",
+  "bytes": 6126770
+ },
+ {
+  "name": "nasa-scan.pdf",
+  "url": "https://ntrs.nasa.gov/api/citations/19690022643/downloads/19690022643.pdf",
+  "license": "Work of the US government, public domain",
+  "category": "scan-color",
+  "big": true,
+  "sha256": "0b145751e2b23bd6881d30f1b8f6b6d1bd52947e06eb232dcbb342b647b757ef",
+  "bytes": 131188148
+ },
+ {
+  "name": "intel-sdm.pdf",
+  "url": "https://cdrdv2-public.intel.com/929349/325462-093-sdm-vol-1-2abcd-3abcd-4.pdf",
+  "license": "Intel, all rights reserved. Downloaded to test, never kept in the repo",
+  "category": "text",
+  "big": true,
+  "sha256": "a4a62e6a7ba11a76c7753a195b825087306812aac39b930973f9168ee599f321",
+  "bytes": 26664929
+ },
+ {
+  "name": "pdf32000.pdf",
+  "url": "https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf",
+  "license": "Adobe, all rights reserved. Downloaded to test, never kept in the repo",
+  "category": "tagged",
+  "big": true,
+  "password": "",
+  "sha256": "9de0ca9e8570d6209e8bd48a355be8eb6ec376acfc3fc3ae97cd8730351417ff",
+  "bytes": 22491828
+ },
+ {
+  "name": "tracemonkey.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/tracemonkey.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "text",
+  "sha256": "3662ff519e485810520552bf301d8c3b2b917fd2f83303f4965d7abed367e113",
+  "bytes": 1016315
+ },
+ {
+  "name": "freeculture.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/freeculture.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "text",
+  "sha256": "753441c619c529c8d0fc3e7e470f07c9547838fc7229bea8c1dcf854acee03b4",
+  "bytes": 2598727
+ },
+ {
+  "name": "perf_images_scan_gray.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/perf_images_scan_gray.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "scan-color",
+  "sha256": "a2404eebb2dd6f7451009dc8034e0236c03db43d36c5f49f916d0a67257e39e8",
+  "bytes": 1736302
+ },
+ {
+  "name": "images.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/images.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "scan-color",
+  "sha256": "f7a44ca650d951cfea007440cda297dabbf2cf0c8f77a948a580cc0e99496725",
+  "bytes": 1494439
+ },
+ {
+  "name": "perf_images_jpeg_large.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/perf_images_jpeg_large.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "scan-color",
+  "sha256": "d525f5852cff16a1003f644bc9558e07e0002e0e7cddddc6503ca5033316c60a",
+  "bytes": 1431555
+ },
+ {
+  "name": "perf_images_cmyk.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/perf_images_cmyk.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "scan-color",
+  "sha256": "d5bb1a090bdc7dc81199f784c0f1cc091053b9811caa1f26b54c2cdb3116f11a",
+  "bytes": 2047725
+ },
+ {
+  "name": "perf_images_smask.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/perf_images_smask.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "scan-color",
+  "sha256": "91e10c78568c8dd3cfb3397612358650ba0418f9c3bb520672da29b9e089dadd",
+  "bytes": 2308446
+ },
+ {
+  "name": "perf_codecs_jpx.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/perf_codecs_jpx.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "scan-color",
+  "sha256": "0f8479d461d0d7e5fb3875f8336ecbbc995ec180bc60b07a7a8be757a9e22169",
+  "bytes": 524879
+ },
+ {
+  "name": "perf_codecs_ccitt.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/perf_codecs_ccitt.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "scan-bw",
+  "sha256": "8b262e6df39f1d66151830911b1371ccdb98cedc53b50589a209143293c98221",
+  "bytes": 38113
+ },
+ {
+  "name": "perf_codecs_jbig2.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/perf_codecs_jbig2.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "scan-bw",
+  "sha256": "c7cdfb036282939f6a5461d67c34c895910856266c598f118cc41c9b7ca1d82e",
+  "bytes": 9909
+ },
+ {
+  "name": "22060_A1_01_Plans.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/22060_A1_01_Plans.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "plan",
+  "sha256": "bd0203ede39cfe101c7d1ea6555e1c9fc408247627a47de549ebf2590f1b887b",
+  "bytes": 6264322
+ },
+ {
+  "name": "annotation-text-widget.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/annotation-text-widget.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "form",
+  "sha256": "9f091ceb368ad0406094efaa6c50d5033735ee52f383e0973dc53a7467089d7c",
+  "bytes": 93171
+ },
+ {
+  "name": "annotation-choice-widget.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/annotation-choice-widget.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "form",
+  "sha256": "2fcab2aed82afe9775359c1d166fb7aae77e99d25fe03be177e233d02d572538",
+  "bytes": 91556
+ },
+ {
+  "name": "annotation-button-widget.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/annotation-button-widget.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "form",
+  "sha256": "f7b1c9c7b2ecb909f6b168cc1b137230076533f977a205472b212b7f0d3a78d7",
+  "bytes": 23785
+ },
+ {
+  "name": "file_pdfjs_form.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/file_pdfjs_form.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "form",
+  "sha256": "808af1e794952475e8af824ad1ee6ac41d6646de122e5ac91975e75b0951c80b",
+  "bytes": 8586
+ },
+ {
+  "name": "form_two_pages.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/form_two_pages.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "form",
+  "sha256": "6d7c608d0102fa1e1b3cbc2c3b0a989783e90f84ff1a7fe7cbdb6dc2a1b60fbd",
+  "bytes": 23136
+ },
+ {
+  "name": "xfa_filled_imm1344e.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/xfa_filled_imm1344e.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "form-xfa",
+  "sha256": "8313c52ea97b49908137fd744e85fc37584b502210fcc0a73d6c272cca9d7889",
+  "bytes": 3023968
+ },
+ {
+  "name": "xfa_issue14315.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/xfa_issue14315.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "form-xfa",
+  "sha256": "d039a40ea28384bae8d1a24929a4288aae1aeb433c441fd39c04fad618fa6f19",
+  "bytes": 11568
+ },
+ {
+  "name": "comments.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/comments.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "comments",
+  "sha256": "283b215db9937fcdf148b22e7310892d148e43047bccffa6bf56eb4156592e5d",
+  "bytes": 1065760
+ },
+ {
+  "name": "tracemonkey_with_annotations.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/tracemonkey_with_annotations.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "comments",
+  "sha256": "4271377f0efc94e1405b0d2a5ce008daa697faf25d8fdfba2e22793d087d9862",
+  "bytes": 1021717
+ },
+ {
+  "name": "annotation-highlight.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/annotation-highlight.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "comments",
+  "sha256": "72b6387356ccfdfb95a0a5eff5e1ceb9b7667019807d7b04abaf64dad7ea143a",
+  "bytes": 92397
+ },
+ {
+  "name": "annotation-link-text-popup.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/annotation-link-text-popup.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "comments",
+  "sha256": "06917202feda6b6bb8b57b048655f946f749bdff5a8bfcb35eb0116f38910312",
+  "bytes": 98997
+ },
+ {
+  "name": "nested_outline.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/nested_outline.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "bookmarks",
+  "sha256": "1283aa2173bc57def82323ea2601a4e08ada5beb2466873aec8aa04ddd74c013",
+  "bytes": 5929
+ },
+ {
+  "name": "outlines_for_editor.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/outlines_for_editor.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "bookmarks",
+  "sha256": "084e3b2eb28f5d512f12cd3871bb8b161226f5ee43c82f89c7c5ee0987f58d1e",
+  "bytes": 2982
+ },
+ {
+  "name": "issue17679.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/issue17679.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "layers",
+  "sha256": "7f1148f82e5e597ce4b0aef7c87c34e45a5f0368f9bc3e23021433fd37968e09",
+  "bytes": 2221
+ },
+ {
+  "name": "issue18823.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/issue18823.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "layers",
+  "sha256": "bb1d3ed3d19f43acde7fec6431941ed48f0b17d3714e0116f98a75249c679e1b",
+  "bytes": 26596
+ },
+ {
+  "name": "issue13931.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/issue13931.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "layers",
+  "sha256": "c8548f91ccb744c81c00778ca6b93912756c5b70c5324acbcc198ccdfc198298",
+  "bytes": 303176
+ },
+ {
+  "name": "ArabicCIDTrueType.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/ArabicCIDTrueType.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "rtl",
+  "sha256": "1cad1de912ba29f89a6d8b08bc5b0f84382874ffedab2c8f9e05ef608c265bb1",
+  "bytes": 39370
+ },
+ {
+  "name": "arabic_rtl_logical_order.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/arabic_rtl_logical_order.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "rtl",
+  "sha256": "22f86721114c600e0756f91b97761ac2ddbb5c5b3ee58bf7dd6a274b57b8cb3b",
+  "bytes": 62718
+ },
+ {
+  "name": "attachment.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/attachment.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "attachment",
+  "sha256": "9acec9f83f1557183c83a87111b85141e657849ac2aa92864ffd63cc91572379",
+  "bytes": 15299
+ },
+ {
+  "name": "signed_verified.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/signed_verified.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "signed",
+  "sha256": "1fe9051d9ac1f39828988040db471916251dc2953c1a32efd6596e4975da848c",
+  "bytes": 10252
+ },
+ {
+  "name": "poppler-90-0-fuzzed.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/poppler-90-0-fuzzed.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "damaged",
+  "sha256": "233c39dc16ed862911668784739d07dc9a27ae844d63188de7019da4f012f942",
+  "bytes": 611575
+ },
+ {
+  "name": "bug1782186.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/bug1782186.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "encrypted",
+  "password": "Hello",
+  "sha256": "4c021f37d739c8231cecab5ddd1a93db692f7ba81026315ae1ca39b9b710e86e",
+  "bytes": 5879
+ },
+ {
+  "name": "issue3371.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/issue3371.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "encrypted",
+  "password": "ELXRTQWS",
+  "sha256": "0c3fb45d9b61ea762b4b3298c8c47e5375e83d151d356d87d740bcb85d953473",
+  "bytes": 12323
+ },
+ {
+  "name": "Brotli-Prototype-FileA.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/901028623eabe97a7bd611627200d4a3659de4aa/test/pdfs/Brotli-Prototype-FileA.pdf",
+  "license": "Apache-2.0 (repository of pdf.js; origin of the single file not checked)",
+  "category": "new-filter",
+  "sha256": "88d7f8b3f6e8cb26fdde69bbcd27990f2f61f807472afce7b5dbe2ae8f4f3ff7",
+  "bytes": 1305278
+ },
+ {
+  "name": "qpdf-bad1.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/bad1.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "damaged",
+  "sha256": "fe19778cf1ce280658154f2b9c01ffbccd825a23460141dcf3794e7a2c0eb629",
+  "bytes": 5
+ },
+ {
+  "name": "qpdf-bad10.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/bad10.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "damaged",
+  "sha256": "3e32c1a662d80691c7cfc811267682fb75aa48e0dad4d831bfa73c2a6005389e",
+  "bytes": 765
+ },
+ {
+  "name": "qpdf-bad-xref.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/bad-xref.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "damaged",
+  "sha256": "5895dfedf978f600b12e29643617dbb111869b60526d957878e349571e1467d1",
+  "bytes": 819
+ },
+ {
+  "name": "qpdf-bad-xref-entry.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/bad-xref-entry.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "damaged",
+  "sha256": "1d3b6ed9362c92c3f24f6ee7650e1768387204b1bbb66327a4eba226ce801bb4",
+  "bytes": 1113
+ },
+ {
+  "name": "qpdf-damaged-stream.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/damaged-stream.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "damaged",
+  "sha256": "91e119f2db2e9f738f696ddacea90498d460b0afda0fcdf71bb6281fc5085819",
+  "bytes": 77635
+ },
+ {
+  "name": "qpdf-append-page-content-damaged.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/append-page-content-damaged.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "damaged",
+  "sha256": "53ee40fa62175f0f7bf721497832ebaadf39b2551559ec28abdace73196f4e28",
+  "bytes": 17369
+ },
+ {
+  "name": "qpdf-enc-r6-attachments.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/enc-XI-R6%2CV5%2CU%3Dattachment%2Cencrypted-attachments.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "encrypted",
+  "password": "attachment",
+  "sha256": "814df59a61f34da60df347ab1a268b6375d2b0de9058d33200d00b4b34e59a66",
+  "bytes": 17868
+ },
+ {
+  "name": "qpdf-page-labels-and-outlines.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/page-labels-and-outlines.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "bookmarks",
+  "sha256": "08b0f999c02abb75cae0854eb042f4ed75ad0b65017a0a584276b90d5e8194b7",
+  "bytes": 15986
+ },
+ {
+  "name": "qpdf-digitally-signed.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/digitally-signed.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "signed",
+  "sha256": "05e969415b03d9782b0b132f147b86cb42eafddf6176aaf2710334a9cc643c3c",
+  "bytes": 68846
+ },
+ {
+  "name": "qpdf-form-filled-by-acrobat.pdf",
+  "url": "https://raw.githubusercontent.com/qpdf/qpdf/5ff75f866cd8a23149c78d445920f35d957603f4/qpdf/qtest/qpdf/form-filled-by-acrobat.pdf",
+  "license": "Apache-2.0 (repository of qpdf)",
+  "category": "form",
+  "sha256": "465e30fe69d3b53d883ea1f01ea56a225ff0498f231ecda6f6fc986b9c5676ff",
+  "bytes": 61841
+ },
+ {
+  "name": "pdfium-parser_rebuildxref_error_notrailer.pdf",
+  "url": "https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26/testing/resources/parser_rebuildxref_error_notrailer.pdf?format=TEXT",
+  "license": "BSD-3-Clause (repository of PDFium)",
+  "category": "damaged",
+  "base64": true,
+  "sha256": "d47175f63d3734205e652c3640a42214b956062c299ce761d4c0353e69bac1f8",
+  "bytes": 577
+ },
+ {
+  "name": "pdfium-two_signatures.pdf",
+  "url": "https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26/testing/resources/two_signatures.pdf?format=TEXT",
+  "license": "BSD-3-Clause (repository of PDFium)",
+  "category": "signed",
+  "base64": true,
+  "sha256": "47b9aa0d893f1f70a675a9d703fc072b0a435ad566ac789ff15b167e15443119",
+  "bytes": 2781
+ },
+ {
+  "name": "pdfium-docmdp.pdf",
+  "url": "https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26/testing/resources/docmdp.pdf?format=TEXT",
+  "license": "BSD-3-Clause (repository of PDFium)",
+  "category": "signed",
+  "base64": true,
+  "sha256": "43c95566197a9c7855d8461cfbf27878a756e3442d2043249ad08c72163d4ef0",
+  "bytes": 1262
+ },
+ {
+  "name": "pdfium-named_dests.pdf",
+  "url": "https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26/testing/resources/named_dests.pdf?format=TEXT",
+  "license": "BSD-3-Clause (repository of PDFium)",
+  "category": "links",
+  "base64": true,
+  "sha256": "817f8b5cd3071c5f3c8dc26a186ca4939ec0f954a877a4755f0083fa88d98856",
+  "bytes": 2010
+ },
+ {
+  "name": "pdfium-weblinks.pdf",
+  "url": "https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26/testing/resources/weblinks.pdf?format=TEXT",
+  "license": "BSD-3-Clause (repository of PDFium)",
+  "category": "links",
+  "base64": true,
+  "sha256": "158f3335cb1f0b56b0b0873168267c89bf55c2b9a4f7ff1b6f1229b9859dc402",
+  "bytes": 1172
+ },
+ {
+  "name": "pdfium-tagged_table.pdf",
+  "url": "https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26/testing/resources/tagged_table.pdf?format=TEXT",
+  "license": "BSD-3-Clause (repository of PDFium)",
+  "category": "tagged",
+  "base64": true,
+  "sha256": "ebb88569b2f7dac985e57922501b9158d32a345c415d81cf5673c8823ee6fc15",
+  "bytes": 3205
+ },
+ {
+  "name": "pdfium-hebrew_mirrored.pdf",
+  "url": "https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26/testing/resources/hebrew_mirrored.pdf?format=TEXT",
+  "license": "BSD-3-Clause (repository of PDFium)",
+  "category": "rtl",
+  "base64": true,
+  "sha256": "03f74864b9127c68eeabba2632dcf4ace1aff8c25fbf5877f1b3396457d8ec01",
+  "bytes": 5931
+ },
+ {
+  "name": "pdfium-embedded_attachments.pdf",
+  "url": "https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26/testing/resources/embedded_attachments.pdf?format=TEXT",
+  "license": "BSD-3-Clause (repository of PDFium)",
+  "category": "attachment",
+  "base64": true,
+  "sha256": "a1a8de01f6201abcc3a5050fd5047336c6182305eedc3f8c10b49712296a968b",
+  "bytes": 10447
+ },
+ {
+  "name": "pdfium-text_form.pdf",
+  "url": "https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26/testing/resources/text_form.pdf?format=TEXT",
+  "license": "BSD-3-Clause (repository of PDFium)",
+  "category": "form",
+  "base64": true,
+  "sha256": "62fab6a70e762c832152132b84ee0d1fff0d63a5e2c99f2ae8e7cbe6aad9876f",
+  "bytes": 927
+ },
+ {
+  "name": "vera-2b-layers.pdf",
+  "url": "https://raw.githubusercontent.com/veraPDF/veraPDF-corpus/bb75f4f0073d9350dfd058c0162a367e6fadf25e/PDF_A-2b/6.9%20Optional%20content/veraPDF%20test%20suite%206-9-t03-pass-a.pdf",
+  "license": "CC BY 4.0, veraPDF corpus",
+  "category": "pdfa",
+  "sha256": "d186ec4942005768abc07e6d86669cf8ed10c0c979b1213824de2f6d0aa5fc9d",
+  "bytes": 14126
+ },
+ {
+  "name": "vera-2b-form.pdf",
+  "url": "https://raw.githubusercontent.com/veraPDF/veraPDF-corpus/bb75f4f0073d9350dfd058c0162a367e6fadf25e/PDF_A-2b/6.4%20Interactive%20forms/6.4.1%20General/veraPDF%20test%20suite%206-4-1-t02-pass-a.pdf",
+  "license": "CC BY 4.0, veraPDF corpus",
+  "category": "pdfa",
+  "sha256": "e6b83a07001c5b2a04de3cec3536733fb8250ffe561aef557bf0bfa820b5dc82",
+  "bytes": 5418
+ },
+ {
+  "name": "vera-3b-embedded.pdf",
+  "url": "https://raw.githubusercontent.com/veraPDF/veraPDF-corpus/bb75f4f0073d9350dfd058c0162a367e6fadf25e/PDF_A-3b/6.8%20Embedded%20files/veraPDF%20test%20suite%206-8-t02-pass-b.pdf",
+  "license": "CC BY 4.0, veraPDF corpus",
+  "category": "pdfa",
+  "sha256": "a30ffd89591ff9fcc95ab351528330c2d41b593ff642104b63018197091ad99a",
+  "bytes": 71251
+ },
+ {
+  "name": "vera-1b-annotation.pdf",
+  "url": "https://raw.githubusercontent.com/veraPDF/veraPDF-corpus/bb75f4f0073d9350dfd058c0162a367e6fadf25e/PDF_A-1b/6.5%20Annotations/6.5.3%20Annotation%20dictionaries/veraPDF%20test%20suite%206-5-3-t01-pass-a.pdf",
+  "license": "CC BY 4.0, veraPDF corpus",
+  "category": "pdfa",
+  "sha256": "7e2a86317a415809a31dcc6794d4abb6c78fe078452630dc0cf65d7c363503b4",
+  "bytes": 6065
+ },
+ {
+  "name": "vera-ua1-annotation.pdf",
+  "url": "https://raw.githubusercontent.com/veraPDF/veraPDF-corpus/bb75f4f0073d9350dfd058c0162a367e6fadf25e/PDF_UA-1/7.18%20Annotations/7.18.1%20General/7.18.1-t01-pass-a.pdf",
+  "license": "CC BY 4.0, veraPDF corpus",
+  "category": "tagged",
+  "sha256": "b48f1f6eff429bf13d314ff4f3b066edb5094550a4545ffdc45d51b1f8b1fbe9",
+  "bytes": 35457
+ },
+ {
+  "name": "vera-ua1-form.pdf",
+  "url": "https://raw.githubusercontent.com/veraPDF/veraPDF-corpus/bb75f4f0073d9350dfd058c0162a367e6fadf25e/PDF_UA-1/7.18%20Annotations/7.18.4%20Forms/7.18.4-t01-pass-a.pdf",
+  "license": "CC BY 4.0, veraPDF corpus",
+  "category": "tagged",
+  "sha256": "eebd601e070cfa18b46837436149157036e44420d07e6c575120c5d22a2148c6",
+  "bytes": 29426
+ },
+ {
+  "name": "XRECHNUNG_Einfach.pdf",
+  "url": "https://raw.githubusercontent.com/ZUGFeRD/corpus/031269e9c4f15dc1ce79da7e4b3f7dd5d294f059/XML-Rechnung/FX/XRECHNUNG_Einfach.pdf",
+  "license": "Apache-2.0 (repository of the ZUGFeRD corpus)",
+  "category": "pdfa-attachment",
+  "sha256": "3fedc66a282b885c2f15086ae08166fd6fc39cb248f1ec11ba1dd844c25dfe4b",
+  "bytes": 153579
+ },
+ {
+  "name": "Facture_FR_BASICWL.pdf",
+  "url": "https://raw.githubusercontent.com/ZUGFeRD/corpus/031269e9c4f15dc1ce79da7e4b3f7dd5d294f059/ZUGFeRDv2/correct/FNFE-factur-x-examples/Facture_FR_BASICWL.pdf",
+  "license": "Apache-2.0 (repository of the ZUGFeRD corpus)",
+  "category": "pdfa-attachment",
+  "sha256": "2e783dddb6bb77166d65057138826b6cbe96178afe11ee33e6d60c9679809b6e",
+  "bytes": 91446
+ },
+ {
+  "name": "Facture_UE_MINIMUM.pdf",
+  "url": "https://raw.githubusercontent.com/ZUGFeRD/corpus/031269e9c4f15dc1ce79da7e4b3f7dd5d294f059/ZUGFeRDv2/correct/FNFE-factur-x-examples/Facture_UE_MINIMUM.pdf",
+  "license": "Apache-2.0 (repository of the ZUGFeRD corpus)",
+  "category": "pdfa-attachment",
+  "sha256": "a98e340871b6864357ea09294efa662fc063e39c990c35afb8fe535e24fc3ab5",
+  "bytes": 106202
+ }
+]

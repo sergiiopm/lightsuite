@@ -1,0 +1,120 @@
+/* The page takes the window. The document is also a line at its left. */
+.scroll{position:absolute;inset:0;overflow:auto;scrollbar-width:none;outline:none}
+body:not(.pointer) .stage:has(>.scroll.tabbed:focus)::after{content:"";position:absolute;inset:0;z-index:8;pointer-events:none;box-shadow:inset 0 0 0 2px var(--ink)}
+.col{position:relative}
+.pg{position:absolute;translate:0 var(--off,0px)}
+.far.pointer .pg{transition:translate 180ms var(--ease-out)}
+.far.pointer .pg.fresh{transition:none}
+/* One movement: the whole and every page inside it, together. What is not the page waits. */
+.pages{transform-origin:0 0}
+body.gliding.gliding.gliding .pg{transition:translate 220ms var(--ease-out)}
+.pointer :is(.no,.notes){transition:opacity 120ms var(--ease-out)}
+.gliding :is(.no,.notes,.band){opacity:0;transition:none!important}
+.nos{position:absolute;right:calc(100% + 8px);top:-3px;bottom:0}
+.no{display:block;position:sticky;top:calc(6px - var(--off,0px));min-width:28px;height:28px;padding:0 6px;color:var(--ink-2);font-variant-numeric:tabular-nums;text-align:center;touch-action:none}
+.pg.now>.no{color:var(--ink);font-weight:700}
+.pg.sel>.no{background:var(--ink);color:var(--canvas);font-weight:700}
+.pg.sel>.leaf{box-shadow:0 0 0 2px #17181a,0 0 0 3.5px #fff}
+[data-theme=dark] .pg.sel>.leaf{box-shadow:0 0 0 2px #17181a,0 0 0 4px #fff}
+.sign .leaf{cursor:crosshair}.sign .leaf .paper{user-select:none;touch-action:none}.sign .leaf :is(input,label,a,.ob){pointer-events:none}
+.here{position:absolute;height:3px;background:#17181a;pointer-events:none}
+.inkl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.inkl path{fill:#1c2f86}
+.dropping .leaf{pointer-events:none}
+
+/* ---------- the line ---------- */
+.line{position:absolute;left:0;top:0;bottom:0;width:var(--lw);background:var(--canvas);z-index:3}
+.line svg.rail{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;shape-rendering:crispEdges}
+.rail :is(.ax,.tk,.wt){fill:var(--rail)}.rail .hd{fill:none;stroke:var(--ink-2);stroke-width:1;shape-rendering:auto}
+.rail .lt{fill:var(--ink)}.rail text{font:500 11px/1 var(--ui);fill:var(--ink-3);font-variant-numeric:tabular-nums}
+.mk{position:absolute;left:25px;top:0;width:3px;background:var(--ink);pointer-events:none}
+.axis{position:absolute;left:8px;top:0;bottom:0;width:32px;cursor:pointer;touch-action:none;border-radius:4px}
+.axis:focus-visible{outline-offset:-4px}
+.labels button{position:absolute;left:41px;height:18px;max-width:calc(var(--lw) - 52px);padding:0 5px 0 4px;margin-left:-1px;border-radius:3px;font:500 13px/18px var(--ui);color:var(--ink-2);white-space:nowrap;overflow:hidden;display:flex;text-align:left}
+.labels button.l1{left:53px;max-width:calc(var(--lw) - 64px)}
+.labels button[aria-current]{color:var(--ink);font-weight:700}
+.labels button :is(span,i){overflow:hidden;text-overflow:ellipsis}.labels button span{flex:0 1 auto}.labels button:has(i) span{flex:none;max-width:70%}
+.labels button i{font-style:normal;font-weight:500;color:var(--ink-2);margin-left:7px;min-width:0}
+.labels .kb b{min-width:24px;font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink)}
+.labels button.to{color:var(--ink);font-weight:700;background:var(--canvas);z-index:1}
+.peek{position:absolute;z-index:6;padding:0;background:var(--pop);box-shadow:var(--pop-shadow);border-radius:5px;overflow:hidden;pointer-events:none;visibility:hidden;opacity:0;transition:opacity 80ms var(--ease-out),visibility 80ms allow-discrete}
+.peek.on{visibility:visible;opacity:1;transition-duration:120ms}
+.peek .leaf{box-shadow:none}
+.peek>p{margin:0;padding:7px 10px 8px;display:flex;gap:8px;width:var(--pw);line-height:17px;border-top:1px solid var(--hair)}
+.peek>p>b{font-weight:700;font-variant-numeric:tabular-nums}.peek>p>span{color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+
+/* the sentences where the word is */
+.found{position:absolute;left:52px;top:0;bottom:0;right:14px;overflow:auto;scrollbar-width:none;padding:22px 0}
+.found h4{margin:0;padding:10px 8px 3px;font:700 12px/16px var(--ui);color:var(--ink);display:flex;gap:7px}
+.found h4:first-child{padding-top:0}
+.found h4 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.found h4 em{margin-left:auto;font-style:normal;font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.found button span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.found button{display:block;width:100%;padding:4px 8px 5px;text-align:left;color:var(--ink-2);line-height:18px;border-radius:4px}
+.found button b{color:var(--ink);font-weight:700}
+.found button[aria-current]{background:var(--on);color:var(--ink)}
+.found button:focus-visible{outline-offset:-2px}
+.found p{margin:0;padding:10px 8px;color:var(--ink-2);text-wrap:pretty}
+.finding :is(.labels,.hd:not(.ld)){display:none}
+.ribbon{position:absolute;left:0;right:0;top:0;z-index:4;height:38px;display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;background:var(--chrome);border-bottom:1px solid var(--hair);white-space:nowrap}
+.ribbon p{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink-2)}.ribbon p b{color:var(--ink);font-weight:700}
+.ribbon em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* narrow. The line is alone, and what it knows comes out over the page when it is touched */
+.narrow .labels,.narrow .found{left:44px;right:auto;width:244px;background:var(--chrome);box-shadow:1px 0 0 var(--hair),-1px 0 0 var(--hair);z-index:2}
+.narrow .labels{position:absolute;top:0;bottom:0;visibility:hidden;pointer-events:none;opacity:0;transition:opacity 80ms var(--ease-out),visibility 80ms allow-discrete}
+.narrow .labels button{left:8px;max-width:228px}.narrow .labels button.l1{left:20px;max-width:216px}
+.narrow .labels button.to{background:var(--chrome)}
+.narrow .line.open .labels,.narrow.dropping .labels{visibility:visible;pointer-events:auto;opacity:1;transition-duration:120ms}
+.narrow .found{display:none;padding:16px 8px}.narrow .line.all .found{display:block}
+.narrow :is(.hd,.rail text){display:none}
+.narrow.finding .stage>.scroll,.narrow.finding .line{top:38px}
+
+/* ---------- joining ---------- */
+.band{position:absolute;display:flex;align-items:center;gap:24px;height:var(--gh);pointer-events:none;white-space:nowrap}
+.band .ps{position:relative;height:88px;flex:none}
+.band .ps .leaf{position:absolute;top:0}
+.band .ps::before{content:"";position:absolute;left:-10px;right:-10px;top:-13px;height:3px;background:var(--ink)}.band .ps::after{content:"";position:absolute;left:-10px;right:-10px;bottom:-13px;height:3px;background:var(--ink)}
+.band>p{margin:0;font-size:15px;line-height:21px}.band>p>b{display:block;font-weight:700}.band>p>small{display:block;font-size:12.5px;line-height:17px;color:var(--ink-2);margin-top:4px;white-space:normal;max-width:210px;text-wrap:pretty}
+.pointer .band{transition:opacity 120ms var(--ease-out);@starting-style{opacity:0}}
+.ghost{position:fixed;left:0;top:0;z-index:30;pointer-events:none;will-change:transform;display:flex;align-items:center;gap:10px;height:40px;padding:0 14px 0 8px;background:var(--pop);box-shadow:var(--pop-shadow);border-radius:7px;font-weight:650;max-width:340px;white-space:nowrap;transition:opacity 100ms var(--ease-out)}
+.ghost>.leaf{box-shadow:0 0 0 1px var(--rail);flex:none}.ghost>small{font-size:12px;font-weight:500;color:var(--ink-2)}
+.ghost>span{overflow:hidden;text-overflow:ellipsis}
+
+.tab.from{opacity:.45}
+
+/* ---------- the curtain ---------- */
+.aft{position:absolute;display:block;object-fit:cover;pointer-events:none}
+.veil{position:absolute;left:0;top:0;bottom:0;width:44px;margin-left:-22px;z-index:2;cursor:ew-resize;touch-action:none;outline:none;will-change:transform}
+.veil::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:#17181a;box-shadow:0 0 0 1px #fff}
+.veil i{position:absolute;left:7px;top:calc(50% - 22px);width:30px;height:44px;background:#17181a;box-shadow:0 0 0 1px #fff;color:#fff;display:grid;place-items:center}
+.veil i .h{display:none}
+.veil:focus-visible i{outline:2px solid #17181a;outline-offset:3px;box-shadow:0 0 0 3px #fff}
+.veil p{position:absolute;top:14px;margin:0;padding:4px 9px;background:#17181a;box-shadow:0 0 0 1px #fff;color:#fff;font:500 12.5px/18px var(--ui);white-space:nowrap}
+.veil p b{font-weight:700;margin-left:5px}
+.veil .was{right:34px}.veil .is{left:34px}
+.veil .same{left:34px}
+.lv{height:32px;padding:0 10px;display:inline-flex;gap:7px;align-items:center;flex:none}.lv small{font-size:12px;color:var(--ink-2);min-width:46px;text-align:left}
+.lv[aria-checked=true]{background:var(--on)}.lv[aria-checked=true] small{color:var(--ink)}
+.lim{display:inline-flex;align-items:center;gap:7px;color:var(--ink-2);padding-left:8px}.lim .fld{width:46px;text-align:right}
+.sum{padding:0 14px 0 6px;color:var(--ink-2)}.sum b{color:var(--ink);font-weight:700}
+
+/* comments */
+.notes{position:absolute;left:0;top:0}
+.notes .cmt{position:absolute;width:214px}
+.nb{position:absolute;width:28px;height:28px;display:grid;place-items:center;color:var(--ink-2)}
+.nb[aria-expanded=true]{background:var(--on)}
+.cmt.float{z-index:2;width:270px;padding:12px 14px 8px;border:0;border-radius:9px;background:var(--pop);box-shadow:var(--pop-shadow)}
+.cmt.float button{--press:var(--on)}
+
+/* bar */
+#pf{width:88px}.of{color:var(--ink-2);padding:0 10px 0 6px;font-variant-numeric:tabular-nums}
+#sf{width:min(260px,26cqw)}.cnt{min-width:84px;padding:0 8px 0 10px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+#rf{width:132px}
+#tintChip{width:16px;height:4px;display:block}.sw{display:flex;flex-direction:column;align-items:center;gap:0}.sw svg{margin:-1px 0 -3px}
+.sg{height:32px;padding:0 10px;display:inline-flex;align-items:center;gap:9px;flex:none}.sg svg{height:24px;width:62px;fill:currentColor;overflow:visible}
+.hint{position:absolute;z-index:9;left:0;top:6px;padding:5px 9px;border-radius:5px;background:var(--ink);color:var(--pop);font:500 12px/1.4 var(--ui);pointer-events:none}
+@media(hover:hover) and (pointer:fine){
+  .no:hover{background:var(--press);color:var(--ink)}.pg.sel>.no:hover{background:var(--ink);color:var(--canvas)}
+  .labels button:hover,.found button:hover{color:var(--ink)}.found button:not([aria-current]):hover{background:var(--hover)}
+  .lv:not([aria-checked=true]):hover,.sg:hover,.nb:hover{background:var(--hover)}
+}

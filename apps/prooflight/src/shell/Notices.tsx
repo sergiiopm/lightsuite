@@ -1,0 +1,32 @@
+import { t, useLanguage } from "@/app/i18n";
+import { dismiss, notices } from "@/app/messages";
+import { useStore } from "@/app/store";
+import { Button, IconButton } from "@/ui";
+import { activePaper, papers } from "~/app/session";
+
+/** The button goes away with its notice, so the keys go back to the text first. A dialog then returns them there. */
+function leave(id: number): void {
+  activePaper()?.focus();
+  dismiss(id);
+}
+
+/** Strips over the page, for what the person should know but does not have to answer. */
+export function Notices() {
+  useLanguage();
+  const list = useStore(notices);
+  const active = useStore(papers, (value) => value.active);
+  const shown = list.filter((notice) => !notice.document || notice.document === active);
+  return (
+    <div className="notices" role="region" aria-live="polite" aria-label={t("app.notices")}>
+      {shown.map(({ id, tone, text, actions }) => (
+        <div key={id} className="notice" data-tone={tone} role={tone === "error" ? "alert" : undefined}>
+          <p>{text}</p>
+          {actions?.map(({ label, run }) => (
+            <Button key={label} onClick={() => { leave(id); run(); }}>{label}</Button>
+          ))}
+          <IconButton icon="x" label={t("app.dismiss")} onClick={() => leave(id)} />
+        </div>
+      ))}
+    </div>
+  );
+}

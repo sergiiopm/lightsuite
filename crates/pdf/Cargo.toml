@@ -1,0 +1,56 @@
+[package]
+name = "pdf"
+version = "0.1.0"
+description = "The engine of Prooflight: draws with PDFium, changes files on lopdf, and does both in processes apart"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[dependencies]
+flate2 = "1"
+getrandom = "0.4"
+hayro-ccitt = "0.6"
+hayro-jbig2 = "0.5"
+hayro-jpeg2000 = "0.6"
+jpeg-encoder = "0.7"
+libloading = "0.9"
+lopdf = { version = "0.48", default-features = false, features = ["rayon"] }
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+weezl = "0.2"
+zune-jpeg = "0.5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_JobObjects",
+    "Win32_System_Memory",
+    "Win32_System_Pipes",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+hayro = "0.10"
+
+# Tests pack and unpack pictures. Without this they wait for it.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "pdf-spike"
+path = "src/bin/pdf-spike.rs"
+
+[[test]]
+name = "child"
+harness = false
+
+[workspace]
