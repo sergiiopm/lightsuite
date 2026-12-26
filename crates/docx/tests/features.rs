@@ -1826,6 +1826,27 @@ fn charts_say_what_they_leave_out() {
         chart_with(|c| { let (a, b) = (c.find("<c:title>").unwrap(), c.find("</c:title>").unwrap()); format!("{}<c:title>{}", &c[..a], &c[b..]) }, language).html
     };
     assert!(untitled("es").contains(">Título del gráfico</text>") && untitled("en-US").contains(">Chart Title</text>"));
+
+    // The numbers under the plot, with the names of the series, that are then twice in the drawing.
+    let table = "<c:dTable><c:showHorzBorder val=\"1\"/><c:showVertBorder val=\"1\"/><c:showOutline val=\"1\"/><c:showKeys val=\"1\"/></c:dTable>";
+    let with = chart_with(|c| c.replacen("</c:valAx>", &format!("</c:valAx>{table}"), 1), "es");
+    assert!(with.lacks.simpler.is_empty(), "{:?}", with.lacks.simpler);
+    assert!(with.html.matches("</text>").count() > plain.html.matches("</text>").count() + 2);
+
+    // The labels in thousands, and the word for them in the language of the program.
+    let units = "<c:dispUnits><c:builtInUnit val=\"thousands\"/><c:dispUnitsLbl/></c:dispUnits></c:valAx>";
+    let with = |language| chart_with(|c| c.replacen("</c:valAx>", units, 1), language);
+    assert!(with("es").lacks.simpler.is_empty());
+    assert!(with("es").html.contains(">Millares</text>") && with("en").html.contains(">Thousands</text>"));
+
+    // Office neither draws nor lists a series of hidden cells, that has no values in the file.
+    let gone = chart_with(|c| {
+        let (a, b) = (c.find("<c:val>").unwrap(), c.find("</c:val>").unwrap());
+        format!("{}<c:val><c:numRef><c:f>A1</c:f></c:numRef>{}", &c[..a], &c[b..])
+    }, "es");
+    assert_eq!(plain.html.matches(">Norte</text>").count(), 1);
+
+    assert!(gone.html.matches("<path").count() < plain.html.matches("<path").count());
     let deep = chart_with(|c| c.replace("c:barChart>", "c:bar3DChart>"), "es");
     assert_eq!(deep.lacks.simpler, ["3d"]);
     assert!(deep.lacks.objects.is_empty());

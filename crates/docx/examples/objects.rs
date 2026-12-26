@@ -38,7 +38,7 @@ fn main() {
     let mut found = Vec::new();
     collect(&serde_json::to_value::<&Node>(&opened.body).unwrap(), &mut found);
     let start = Instant::now();
-    let objects = session.objects();
+    let objects = session.objects().speaking(&std::env::var("OBJECTS_LANGUAGE").unwrap_or("en".into()));
     let drawn: Vec<_> = found.iter().enumerate().map(|(i, (xml, links))| objects.draw(xml, links.as_ref(), &format!("o{i}"))).collect();
     let time = start.elapsed();
     if args.iter().any(|a| a == "--time") {
