@@ -296,6 +296,19 @@ function sprite(icon: CellIcon, size: number, dark: boolean): OffscreenCanvas | 
 
 export function drawIcon(ctx: Ctx, icon: CellIcon, x: number, y: number, size: number, dark: boolean): void {
   if (size < 1) return;
+  if (typeof ctx.drawImage !== "function") {
+    // The paper has no pixels: there it is drawn as it is.
+    const draw = DRAW[icon.set];
+    if (!draw || icon.index < 0 || icon.index >= Number(icon.set[0])) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size / 24, size / 24);
+    ctx.lineWidth = 1;
+    ctx.lineJoin = "round";
+    draw(new Pen(ctx, dark), icon.index);
+    ctx.restore();
+    return;
+  }
   const picture = sprite(icon, size, dark);
   if (picture) ctx.drawImage(picture, x, y);
 }
