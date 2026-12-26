@@ -182,7 +182,7 @@ const app_tests = [
 ];
 async function real() {
   if (!(await built)) {
-    if ((await pages) === undefined) failures.push("page tests");
+    if ((await pageTests()) === undefined) failures.push("page tests");
     return failures.push("tests of the exe, not run");
   }
   await units;
@@ -200,7 +200,7 @@ async function real() {
   };
   await Promise.all([worker(), worker(), worker()]);
   // By themselves: those that failed, in case it was for lack of time, and those that measure.
-  if ((await pages) === undefined) {
+  if ((await pageTests()) === undefined) {
     const files = slowPages;
     await step("page tests, by themselves", () => {
       if (!files.length) throw new Error("nobody knows which ones failed");
@@ -263,9 +263,9 @@ async function installer() {
   if (!existsSync(setup)) throw new Error("Error: there is no installer");
 }
 
-// After all the compilers, and with few browsers: next to them, and to the tests of the exe, 8 GB of memory were not enough.
-const pages = Promise.all([built, units]).then(() => step("page tests", () => vitest("page tests", ["--maxWorkers", "3"]), true));
-await Promise.all([units, pages, real(), built.then(() => Promise.all([step("nothing private inside", clean), step("installer", installer)]))]);
+/** After the compilers and the tests of the exe: next to them, 8 GB of memory were not enough. */
+const pageTests = () => step("page tests", () => vitest("page tests", ["--maxWorkers", "4"]), true);
+await Promise.all([units, real(), built.then(() => Promise.all([step("nothing private inside", clean), step("installer", installer)]))]);
 
 if (!only && !failures.length) {
   await mkdir(folder, { recursive: true });
