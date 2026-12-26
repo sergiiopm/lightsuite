@@ -1,15 +1,17 @@
 # Native side handoff
 
-## Where beta 6 is, 26 December 2026
-- **Built from ccf82a0.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta6`, next to the other worktrees. Betas 4 and 5 stay in their folders, to test the update from them.
-- The exe begins with SHA-256 `760dfa598aec79a2` and the installer with `89c075a3b5c3a188`.
-- **The fault of beta 5 is fixed** (914c933). `Package::write`, through which every saved file goes, gives the extension `.rels` its type when one that is written has none. A package that already types them is saved as before.
-  Word opens the results of a header, a note, a comment with a link, pasted and repeated charts, and mail merge, on packages without that type.
-- **Every test passed, some at the second try.** All 35 steps of the exe did, two of them by themselves (`shell restart`, `pickers`). Of the 61 files of page tests, 55 passed at once and two by themselves.
-  Another four were lost with their process, for lack of memory, and the script said READY without them. Run by hand after it, they pass, 71 tests. Since then the script repeats those too.
-- To build it again and run every test, from `apps/doclight` (13 minutes):
+## Where beta 7 is, 26 December 2026
+- **Built from 147cd05.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta7`, next to the other worktrees. Betas 4 to 6 stay in their folders, to test the update from them.
+- The exe begins with SHA-256 `72745ff6221dbcaf` and the installer with `41a5697e6de8c3cd`.
+- **The outline is no longer empty in files whose heading styles do not say their level** (59ccd18), as those of Doclight 0.2. `read_style` takes the level from the name, `heading 1` to `heading 9`, as Word does, and it is not written unless somebody edits it.
+  A 9 is kept now, and is body text. In a built-in heading the level of the paragraph itself does not count (`outlineOf` in `styles/resolve.ts`). Nothing changes in the 51 documents of the corpus: all their headings already say the level of their name.
+- **The script ended in NOT READY, with the PC at 87 %, and the files were copied by hand** once what failed had passed, over the same exe:
+  - "shell restart", twice out of time. By itself it passed three times in a row, with a window in 0.8 to 2.7 s.
+  - "page tests, by themselves": `shape-fit.test.ts` and `typing.test.ts` did not start in 10 s. By themselves, 63 of 63 tests.
+- Failed next to others, and passed by themselves in the same run: `shell licenses`, `cards`, `clicks`, `pickers`, `drawings` and 10 files of page tests. Each of the 63 files has passed.
+- To build it again and run every test, from `apps/doclight` (13 minutes, 33 from nothing and with the PC full):
   `node src-tauri/beta.mjs ../../../lightsuite-worktrees/doclight-beta4 <new folder>`. With `--only <text>` it runs some steps again and copies nothing.
-- A turn of 8 GB is still not enough for the page tests next to those of the exe.
+- A turn of 8 GB is not enough for the page tests next to those of the exe. One after the other would be better.
 
 ### Después
 1. A drawing in Barlow Semi Condensed is drawn in Times, on the page and in the PDF, with no notice. `find_fonts` finds its files among those of Office, and the page never gets them.
@@ -17,6 +19,7 @@
 3. Text that is turned in its box (`vert270`) is drawn straight, and is cut in the PDF without a notice.
 4. Closing the app and opening it again at once can leave no window when the PC is very busy (1 of 27).
 5. A file that beta 5 left without that type is given it only when its `.rels` are written again.
+6. The PDF has no bookmarks for the headings: the page draws them as plain paragraphs.
 
 Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`
 (see [docx.md](docx.md)).
