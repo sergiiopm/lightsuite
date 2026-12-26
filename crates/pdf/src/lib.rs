@@ -17,6 +17,7 @@ pub mod notes;
 pub mod object;
 pub mod order;
 pub mod pdfium;
+pub mod pictures;
 pub mod protect;
 pub mod reduce;
 pub mod session;

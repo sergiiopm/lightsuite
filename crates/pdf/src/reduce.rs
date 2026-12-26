@@ -158,7 +158,7 @@ fn is_name_direct(d: &Dictionary, name: &[u8], value: &[u8]) -> bool {
     d.get(name).and_then(Object::as_name).is_ok_and(|n| n == value)
 }
 
-fn deflate(plain: &[u8]) -> Vec<u8> {
+pub(crate) fn deflate(plain: &[u8]) -> Vec<u8> {
     use std::io::Write;
     let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
     encoder.write_all(plain).and_then(|()| encoder.finish()).expect("writing to memory does not fail")

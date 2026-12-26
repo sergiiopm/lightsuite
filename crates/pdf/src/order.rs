@@ -77,9 +77,9 @@ pub struct Note {
     /// When, as `D:20261226120000`.
     #[serde(default)]
     pub at: String,
-    /// Closed outlines, one for each stroke, filled with the color.
+    /// The points of each stroke, with how thick it is there.
     #[serde(default)]
-    pub ink: Vec<Vec<(f64, f64)>>,
+    pub ink: Vec<Vec<[f64; 3]>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

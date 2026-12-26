@@ -303,6 +303,11 @@ impl Session {
         plan.sheets.len() == sources[0].pages() && plan.sheets.iter().enumerate().all(|(n, s)| s.source == 0 && s.page == n && s.turn % 360 == 0)
     }
 
+    /// The pages as they go now.
+    pub fn order(&self) -> Vec<u32> {
+        self.now.plan.sheets.iter().map(|s| s.id).collect()
+    }
+
     /// Everything again, for a window that has nothing yet.
     pub fn everything(&mut self) -> View {
         self.given = None;

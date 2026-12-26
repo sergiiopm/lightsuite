@@ -8,8 +8,8 @@ use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-struct Editing {
-    file: Append,
+pub(crate) struct Editing {
+    pub(crate) file: Append,
     pages: Vec<ObjectId>,
     lost: Vec<String>,
 }
@@ -79,7 +79,7 @@ fn closed(doc: &Document) -> (Vec<Closed>, Option<i64>) {
 
 impl Editing {
     /// `needs` is the least level of a certified file that allows the change.
-    fn start(bytes: &[u8], password: Option<&str>, right: Right, needs: i64) -> Result<Self> {
+    pub(crate) fn start(bytes: &[u8], password: Option<&str>, right: Right, needs: i64) -> Result<Self> {
         let doc = open(bytes, password)?;
         doc.allows(right)?;
         let mut lost = Vec::new();
@@ -108,7 +108,7 @@ impl Editing {
 
     /// The page, to be changed. Some files show one page in several places. The one that is touched becomes a page of its own,
     /// or all of them would change.
-    fn own_page(&mut self, index: usize) -> Result<ObjectId> {
+    pub(crate) fn own_page(&mut self, index: usize) -> Result<ObjectId> {
         let page = self.page(index)?;
         if self.pages.iter().filter(|p| **p == page).count() == 1 {
             return Ok(page);
@@ -188,7 +188,7 @@ impl Editing {
     }
 
     /// The notes of a page as it is now.
-    fn notes_of(&self, page: ObjectId) -> Result<Vec<Object>> {
+    pub(crate) fn notes_of(&self, page: ObjectId) -> Result<Vec<Object>> {
         let page = self.file.now(page)?;
         let list = match page.get(b"Annots") {
             Ok(Object::Reference(id)) if self.file.changed(*id).is_some() => self.file.changed(*id),
@@ -203,17 +203,22 @@ impl Editing {
     }
 
     /// Adds a note to a page, touching only the list of notes when that list is an object of its own.
-    fn annotate(&mut self, page: ObjectId, note: Dictionary) -> Result<ObjectId> {
+    pub(crate) fn annotate(&mut self, page: ObjectId, note: Dictionary) -> Result<ObjectId> {
         let id = self.file.add(note);
         let mut notes = self.notes_of(page)?;
         notes.push(id.into());
+        self.set_notes(page, notes)?;
+        Ok(id)
+    }
+
+    pub(crate) fn set_notes(&mut self, page: ObjectId, notes: Vec<Object>) -> Result<()> {
         let list = |p: &ObjectId| self.file.now(*p).ok()?.get(b"Annots").ok()?.as_reference().ok();
         // Two pages can have one list between them, and the note is of one.
         match list(&page).filter(|own| self.pages.iter().filter(|p| list(p) == Some(*own)).count() == 1) {
             Some(own) => *self.file.edit_object(own)? = notes.into(),
             None => self.file.edit(page)?.set("Annots", notes),
         }
-        Ok(id)
+        Ok(())
     }
 
     /// Takes off the claim to be PDF/A or PDF/UA that the change makes false, and says so.
@@ -233,7 +238,7 @@ impl Editing {
     }
 
     /// PDF/A only allows plain RGB when the file says which RGB it means.
-    fn breaks_by_note(&mut self, transparent: bool) -> Result<()> {
+    pub(crate) fn breaks_by_note(&mut self, transparent: bool) -> Result<()> {
         let doc = self.file.before();
         let catalog = doc.catalog()?;
         let rgb = array(doc, catalog, b"OutputIntents").iter().filter_map(|i| dict(doc, i)).any(
@@ -248,7 +253,7 @@ impl Editing {
         self.breaks("pdfuaid", "the new note has no tag")
     }
 
-    fn finish(self) -> Result<Outcome> {
+    pub(crate) fn finish(self) -> Result<Outcome> {
         Ok(Outcome { bytes: self.file.finish()?, lost: self.lost })
     }
 }
@@ -518,6 +523,26 @@ pub fn fill(bytes: &[u8], password: Option<&str>, values: &[(String, String)]) -
         edit.lost.push("special rights for Adobe Reader, which end when the file changes".into());
     }
     edit.finish()
+}
+
+/// What each box to mark is called when it is marked, and whether it is, by its page and its place among the notes of it.
+/// PDFium says neither of them well: it does not find the name.
+pub(crate) fn marks(doc: &Document) -> HashMap<(usize, usize), (String, bool)> {
+    let mut out = HashMap::new();
+    for (page, id) in doc.get_pages().into_values().enumerate() {
+        let Ok(page_dict) = doc.get_dictionary(id) else { continue };
+        for (index, note) in array(doc, page_dict, b"Annots").iter().enumerate() {
+            let Some(widget) = dict(doc, note).filter(|d| is_name(doc, d, b"Subtype", b"Widget")) else { continue };
+            let Some(normal) = sub(doc, widget, b"AP").and_then(|ap| ap.get(b"N").ok()) else { continue };
+            // A field to write in has its drawing there, and not a list of them.
+            let Object::Dictionary(states) = get(doc, normal) else { continue };
+            if let Some(on) = states.iter().map(|(k, _)| text(k)).find(|k| k != OFF) {
+                let now = key(doc, widget, b"AS").as_name().is_ok_and(|name| text(name) == on);
+                out.insert((page, index), (on, now));
+            }
+        }
+    }
+    out
 }
 
 fn set_state(edit: &mut Editing, field: &Field, value: &str, states: &[&str]) -> Result<()> {
@@ -798,13 +823,13 @@ fn appearance(doc: &Document, widget: ObjectId, field: &Field, value: &str, chos
 
 // ---------------------------------------------------------------- notes
 
-fn bounds(points: impl Iterator<Item = (f64, f64)>, margin: f64) -> [f64; 4] {
+pub(crate) fn bounds(points: impl Iterator<Item = (f64, f64)>, margin: f64) -> [f64; 4] {
     let start = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     let b = points.fold(start, |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]);
     [b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin]
 }
 
-fn note(kind: &str, page: ObjectId, rect: [f64; 4], color: [f64; 3]) -> Dictionary {
+pub(crate) fn note(kind: &str, page: ObjectId, rect: [f64; 4], color: [f64; 3]) -> Dictionary {
     let mut d = Dictionary::from_iter([("Type", Object::from("Annot")), ("Subtype", kind.into())]);
     d.set("Rect", rect.map(Object::from).to_vec());
     d.set("P", page);
@@ -813,7 +838,7 @@ fn note(kind: &str, page: ObjectId, rect: [f64; 4], color: [f64; 3]) -> Dictiona
     d
 }
 
-fn drawing(rect: [f64; 4], content: String, extra: Dictionary) -> Stream {
+pub(crate) fn drawing(rect: [f64; 4], content: String, extra: Dictionary) -> Stream {
     let mut d = Dictionary::from_iter([("Type", Object::from("XObject")), ("Subtype", "Form".into())]);
     d.set("BBox", rect.map(Object::from).to_vec());
     d.set("Resources", extra);

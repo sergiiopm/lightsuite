@@ -4,7 +4,7 @@
 //! nor `Sync`: to draw several pages at once, run several reading processes (see [`crate::child`]).
 
 use crate::{limits, Error, Result};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CString};
 use std::marker::PhantomData;
 use std::path::Path;
@@ -71,13 +71,11 @@ api! {
     FPDFAnnot_GetFormFieldName(Ptr, Ptr, *mut u16, c_ulong) -> c_ulong;
     FPDFAnnot_GetFormFieldAlternateName(Ptr, Ptr, *mut u16, c_ulong) -> c_ulong;
     FPDFAnnot_GetFormFieldValue(Ptr, Ptr, *mut u16, c_ulong) -> c_ulong;
-    FPDFAnnot_GetFormFieldExportValue(Ptr, Ptr, *mut u16, c_ulong) -> c_ulong;
     FPDFAnnot_GetFormFieldType(Ptr, Ptr) -> c_int;
     FPDFAnnot_GetFormFieldFlags(Ptr, Ptr) -> c_int;
     FPDFAnnot_GetOptionCount(Ptr, Ptr) -> c_int;
     FPDFAnnot_GetOptionLabel(Ptr, Ptr, c_int, *mut u16, c_ulong) -> c_ulong;
     FPDFAnnot_GetFontSize(Ptr, Ptr, *mut f32) -> c_int;
-    FPDFAnnot_IsChecked(Ptr, Ptr) -> c_int;
     FPDFAnnot_GetNumberValue(Ptr, *const c_char, *mut f32) -> c_int;
     FPDFAnnot_GetStringValue(Ptr, *const c_char, *mut u16, c_ulong) -> c_ulong;
     FPDFAnnot_GetRect(Ptr, *mut Float4) -> c_int;
@@ -205,7 +203,16 @@ impl Engine {
         // The boxes of a form are drawn by this other part of PDFium; the page alone leaves them out.
         let mut info = Box::new(FormInfo { version: 1, calls: [std::ptr::null_mut(); 63] });
         let form = unsafe { (self.api.FPDFDOC_InitFormFillEnvironment)(handle, &mut *info) };
-        let reader = Reader { api: &self.api, handle, form, pages, _info: info, _bytes: bytes };
+        let reader = Reader {
+            api: &self.api,
+            handle,
+            form,
+            pages,
+            _info: info,
+            bytes,
+            password: password.and_then(|p| p.into_string().ok()),
+            marks: std::cell::OnceCell::new(),
+        };
         if pages > limits::PAGES {
             return Err(Error::Refused(format!("{pages} pages, more than the {} allowed", limits::PAGES)));
         }
@@ -225,7 +232,9 @@ pub struct Reader<'e> {
     pub(crate) form: Ptr,
     pub(crate) pages: usize,
     _info: Box<FormInfo>,
-    _bytes: Vec<u8>,
+    bytes: Vec<u8>,
+    password: Option<String>,
+    marks: std::cell::OnceCell<HashMap<(usize, usize), (String, bool)>>,
 }
 
 impl Drop for Reader<'_> {
@@ -398,6 +407,17 @@ impl Reader<'_> {
             }
             hits
         })
+    }
+
+    /// See [`crate::edit::marks`]. Read once, and only when there is something to mark.
+    pub(crate) fn mark(&self, page: usize, index: usize) -> (String, bool) {
+        let read = || {
+            let password = self.password.as_deref();
+            // A damaged one is repaired in the same way when it is saved.
+            let file = crate::object::open(&self.bytes, password).or_else(|_| crate::object::open(&self.rescue()?, password));
+            file.map(|file| crate::edit::marks(&file)).unwrap_or_default()
+        };
+        self.marks.get_or_init(read).get(&(page, index)).cloned().unwrap_or_default()
     }
 
     /// The file as PDFium understands it, written again. Only used to rescue damaged files.

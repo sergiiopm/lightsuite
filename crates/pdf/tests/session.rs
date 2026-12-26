@@ -17,21 +17,25 @@ fn desk() -> Option<Desk> {
     Some(Desk { program: env!("CARGO_BIN_EXE_pdf-spike").into(), pdfium: pdfium? })
 }
 
-/// Pages with one word each, and a field in the first one.
+/// Pages with one word each, and a field and a box to mark in the first one.
 fn file(words: &[&str]) -> Vec<u8> {
     let kids: String = (0..words.len()).map(|n| format!("{} 0 R ", 5 + n * 2)).collect();
+    let mark = 5 + words.len() * 2;
     let mut objects = vec![
-        "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R]/DA(/Helv 10 Tf 0 g)/DR<</Font<</Helv 3 0 R>>>>>>>>".to_string(),
+        format!("<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R {mark} 0 R]/DA(/Helv 10 Tf 0 g)/DR<</Font<</Helv 3 0 R>>>>>>>>"),
         format!("<</Type/Pages/Count {}/Kids[{kids}]/MediaBox[0 0 300 400]/Resources<</Font<</F1 3 0 R>>>>>>", words.len()),
         "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>".into(),
         "<</Type/Annot/Subtype/Widget/FT/Tx/T(nombre)/TU(Nombre completo)/MaxLen 9/Rect[50 50 200 70]/F 4/P 5 0 R>>".into(),
     ];
     for (n, word) in words.iter().enumerate() {
-        let notes = if n == 0 { "/Annots[4 0 R]" } else { "" };
+        let notes = if n == 0 { format!("/Annots[4 0 R {mark} 0 R]") } else { String::new() };
         objects.push(format!("<</Type/Page/Parent 2 0 R/Contents {} 0 R{notes}>>", 6 + n * 2));
         let content = format!("BT /F1 20 Tf 50 300 Td ({word}) Tj ET");
         objects.push(format!("<</Length {}>>stream\n{content}\nendstream", content.len()));
     }
+    let look = mark + 1;
+    objects.push(format!("<</Type/Annot/Subtype/Widget/FT/Btn/T(acepto)/Rect[50 100 66 116]/F 4/P 5 0 R/V/Off/AS/Off/AP<</N<</Si {look} 0 R/Off {look} 0 R>>>>>>"));
+    objects.push("<</Type/XObject/Subtype/Form/BBox[0 0 16 16]/Length 0>>stream\n\nendstream".into());
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut places = Vec::new();
     for (n, object) in objects.iter().enumerate() {
@@ -87,6 +91,9 @@ fn a_plan_is_undone_saved_and_taken_out() {
     edit(&mut session, r#"{"do":"move","sheets":[1],"to":3}"#);
     edit(&mut session, r#"{"do":"turn","sheets":[2],"by":90}"#);
     edit(&mut session, r#"{"do":"fill","source":0,"name":"nombre","value":"Ana"}"#);
+    let mark = session.sheet(1).unwrap().0.facts(0).unwrap().fields.swap_remove(1);
+    assert_eq!((mark.name.as_str(), mark.on.as_str(), mark.checked), ("acepto", "Si", false));
+    session.edit(Edit::Fill { source: 0, name: mark.name, value: mark.on }, false).unwrap();
     let other = Source::open(&desk, "b.pdf", file(&["cuatro", "cinco"]), None).unwrap();
     let added = session.add(Arc::new(other));
     session.edit(Edit::Insert { source: added, pages: Some(vec![1]), to: 1 }, false).unwrap();
@@ -97,7 +104,8 @@ fn a_plan_is_undone_saved_and_taken_out() {
     assert_eq!(words(&desk, done.bytes.clone(), None), ["dos", "cinco", "tres", "uno"]);
     let result = Source::open(&desk, "", done.bytes, None).unwrap();
     assert_eq!(result.info.sizes[0], [400.0, 300.0]);
-    assert_eq!(result.facts(3).unwrap().fields[0].value, "Ana");
+    let fields = result.facts(3).unwrap().fields;
+    assert_eq!((fields[0].value.as_str(), fields[1].checked), ("Ana", true));
 
     let taken = session.take(&[1, 3]).unwrap();
     assert_eq!(words(&desk, taken.job().run().unwrap().bytes, None), ["tres", "uno"]);
@@ -140,4 +148,70 @@ fn notes_go_to_their_page() {
     let notes = done.facts(0).unwrap().notes;
     assert_eq!((notes.len(), notes[0].kind, notes[0].text.as_str()), (1, 9, "Mirar"));
     assert_eq!(notes[0].rects, [[50.0, 295.0, 90.0, 320.0]]);
+}
+
+#[test]
+fn notes_come_and_go() {
+    let Some(desk) = desk() else { return };
+    let mut session = Session::open(&desk, "a.pdf", file(&["uno", "dos"]), None).unwrap();
+    let mark = |kind: &str| format!(r#"{{"do":"note","note":{{"sheet":1,"kind":"{kind}","rects":[[50,298,90,316]],"color":[1,0.8,0.7],"text":"¿Sí?","author":"Ana","at":"D:20261226120000"}}}}"#);
+    for kind in ["highlight", "underline", "strike", "comment"] {
+        edit(&mut session, &mark(kind));
+    }
+    edit(&mut session, r#"{"do":"note","note":{"sheet":2,"kind":"ink","color":[0,0,0.3],"ink":[[[100,100,2],[150,140,3],[200,100,1]],[[120,90,3]]]}}"#);
+    let bytes = session.job().run().unwrap().bytes;
+    let done = Source::open(&desk, "", bytes.clone(), None).unwrap();
+    let seen = done.facts(0).unwrap().notes;
+    assert_eq!(seen.iter().map(|n| n.kind).collect::<Vec<_>>(), [9, 10, 12, 1]);
+    assert!(seen.iter().all(|n| n.text == "¿Sí?" && n.author == "Ana"), "{seen:?}");
+    assert_eq!(seen[1].rects, [[50.0, 298.0, 90.0, 316.0]]);
+    assert_eq!(done.facts(1).unwrap().notes[0].kind, 15);
+    let page = done.shoot(&Shot { page: 1, width: 300, ..Shot::default() }).unwrap();
+    // On the stroke, which goes up from left to right.
+    let dark = |x: usize, y: usize| page.pixels[((400 - y) * 300 + x) * 4] < 150;
+    assert!(dark(125, 120) && !dark(125, 180));
+
+    let mut again = Session::with(&desk, done);
+    for note in &seen[1..3] {
+        let gone = format!(r#"{{"do":"drop","gone":{{"source":0,"page":0,"index":{},"kind":{}}}}}"#, note.index, note.kind);
+        edit(&mut again, &gone);
+    }
+    let left = Source::open(&desk, "", again.job().run().unwrap().bytes, None).unwrap();
+    let facts = left.facts(0).unwrap();
+    assert_eq!(facts.notes.iter().map(|n| n.kind).collect::<Vec<_>>(), [9, 1]);
+    assert_eq!(facts.fields.len(), 2, "the boxes of the form stay");
+    // The box of a form is not a note.
+    let field = r#"{"do":"drop","gone":{"source":0,"page":0,"index":0,"kind":20}}"#;
+    edit(&mut again, field);
+    assert!(again.job().run().is_err());
+}
+
+#[test]
+fn pictures_make_a_file_and_pages_make_pictures() {
+    let Some(desk) = desk() else { return };
+    let half: Vec<u8> = (0..60 * 40).flat_map(|i| if i % 60 < 30 { [255, 0, 0, 0] } else { [0, 0, 255, 0] }).collect();
+    let bitmap = pdf::pdfium::Bitmap { width: 60, height: 40, pixels: half };
+    let (png, mut jpeg) = (pdf::pictures::to_png(&bitmap, 96.0).unwrap(), pdf::pictures::to_jpeg(&bitmap, 96.0).unwrap());
+    // Held on its side: the sixth way of Exif is a quarter to the right.
+    let exif = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+    let mut block = vec![0xff, 0xe1];
+    block.extend((exif.len() as u16 + 2).to_be_bytes());
+    block.extend(exif);
+    jpeg.splice(2..2, block);
+    let made = pdf::pictures::to_pdf([("a.png", &png[..]), ("b.jpg", &jpeg[..])]).unwrap();
+    assert!(!made.windows(4).any(|w| w == b"Exif"));
+    let file = Source::open(&desk, "", made, None).unwrap();
+    assert_eq!(file.info.sizes, [[45.0, 30.0], [30.0, 45.0]]);
+    let near = |page: usize, x: usize, y: usize, blue: bool| {
+        let shot = file.shoot(&Shot { page, width: 90, ..Shot::default() }).unwrap();
+        let p = &shot.pixels[(y * shot.width + x) * 4..][..3];
+        // The bytes go as in `Bitmap`.
+        let (one, other) = (p[0] > 200 && p[2] < 60, p[2] > 200 && p[0] < 60);
+        assert!(if blue { other } else { one }, "{page} {x} {y}: {p:?}");
+    };
+    near(0, 10, 30, false);
+    near(0, 80, 30, true);
+    near(1, 45, 10, false);
+    near(1, 45, 120, true);
+    assert!(pdf::pictures::to_pdf([("c.jpg", &jpeg[..90])]).is_err());
 }

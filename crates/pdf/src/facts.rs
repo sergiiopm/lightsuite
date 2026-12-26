@@ -205,10 +205,10 @@ impl Reader<'_> {
         })
     }
 
-    pub fn facts(&self, page: usize) -> Result<Facts> {
+    pub fn facts(&self, number: usize) -> Result<Facts> {
         let api = self.api;
-        let (text, boxes) = self.letters(page)?;
-        let page = self.page(page)?;
+        let (text, boxes) = self.letters(number)?;
+        let page = self.page(number)?;
         let mut facts = Facts { text: text.into_iter().collect(), boxes, ..Facts::default() };
         // SAFETY: what comes from the page is used while it is open.
         unsafe {
@@ -248,7 +248,12 @@ impl Reader<'_> {
                     continue;
                 }
                 match (api.FPDFAnnot_GetSubtype)(note.1) {
-                    20 => facts.fields.extend(self.field(note.1)),
+                    20 => facts.fields.extend(self.field(note.1).map(|mut field| {
+                        if matches!(field.kind, FieldKind::Check | FieldKind::Radio) {
+                            (field.on, field.checked) = self.mark(number, index as usize);
+                        }
+                        field
+                    })),
                     // Links are above, and a popup is the window of another note.
                     0 | 2 | 16 => {}
                     kind => facts.notes.push(self.note(note.1, index as usize, kind)),
@@ -336,8 +341,8 @@ impl Reader<'_> {
             kind,
             rect: rect(place),
             value: wide(|b, n| (api.FPDFAnnot_GetFormFieldValue)(form, note, b, n)),
-            on: wide(|b, n| (api.FPDFAnnot_GetFormFieldExportValue)(form, note, b, n)),
-            checked: (api.FPDFAnnot_IsChecked)(form, note) != 0,
+            on: String::new(),
+            checked: false,
             options,
             read_only: has(1),
             required: has(2),
