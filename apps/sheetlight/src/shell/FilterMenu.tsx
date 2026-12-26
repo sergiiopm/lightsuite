@@ -89,7 +89,7 @@ function Values({ state, onClose }: { state: FilterMenuState; onClose(): void })
         {t("shell.clearColumnFilter", { name: colName(state.col) })}
       </MenuItem>
       <MenuSeparator />
-      <input ref={(input) => input?.setAttribute("autofocus", "")} data-numbers className="ui-input" placeholder={t("shell.filterSearch")} aria-label={t("shell.filterSearch")} value={query} spellCheck={false}
+      <input data-autofocus="" data-numbers className="ui-input" placeholder={t("shell.filterSearch")} aria-label={t("shell.filterSearch")} value={query} spellCheck={false}
         onChange={(event) => { setQuery(event.target.value); setTop(0); }}
         onKeyDown={(event) => { if (event.key === "Enter") accept(); }} />
       <div className="filter-all">

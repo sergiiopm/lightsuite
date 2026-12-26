@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { PickerButton } from "@doclight/shell/PickerButton";
-import { Toolbar, type ToolGroup } from "@doclight/shell/Toolbar";
+import { Toolbar, useFit, useFitted, type ToolGroup } from "@doclight/shell/Toolbar";
 import { t, translate, useLanguage } from "@/app/i18n";
 import { fold } from "@/app/text";
 import { CHART_VARIANTS } from "@/charts/variants";
@@ -66,7 +66,7 @@ function FontPicker() {
   );
 }
 /** For the menu, which looks for the attribute: React focuses and does not write it. */
-const focusFirst = (input: HTMLInputElement | null) => input?.setAttribute("autofocus", "");
+const focusFirst = (input: HTMLInputElement | null) => input?.setAttribute("data-autofocus", "");
 
 function Fonts({ value, onPick }: { value: string; onPick(font: string): void }) {
   const [query, setQuery] = useState("");
@@ -356,18 +356,16 @@ export function ContextBar() {
   const controller = useController();
   useStore(controller.manager.state);
   const bar = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState(() => innerWidth);
-  useLayoutEffect(() => {
-    const watch = new ResizeObserver(([entry]) => setRoom(Math.round(entry.contentRect.width)));
-    watch.observe(bar.current!);
-    return () => watch.disconnect();
-  }, []);
   const chart = useStore(controller.charts.selected) !== null;
   const info = useStore(controller.sheetInfo);
   const cell = useStore(controller.activeCell);
   const table = Boolean(cell && filtersOf(info).some((filter) => rangeContains(filter.range, cell.row, cell.col)));
   const search = useCommand("view.palette");
-  const say = (text: string) => (room >= 1130 ? text : undefined);
+  // `text` is what the bar has most of the time: here, the tools of the cells.
+  const { look, side, hidden, fit, isKnown } = useFit(bar, chart ? "chart" : table ? "table" : "text", "");
+  const say = (text: string) => (look === "words" ? text : undefined);
+  const groups = chart ? chartGroups(say) : cellGroups(say, table);
+  useFitted(fit, groups);
 
   // The tools fade in only when the pointer brought them.
   const [shown, setShown] = useState({ chart, fade: false });
@@ -384,9 +382,9 @@ export function ContextBar() {
     }}>
       <Tool id="edit.undo" /><Tool id="edit.redo" /><i className="gap" />
       <div className="tools-room" key={String(chart)} data-fade={shown.fade || undefined}>
-        <Toolbar groups={chart ? chartGroups(say) : cellGroups(say, table)} context={chart ? "chart" : table ? "table" : "cells"} room={room} />
+        <Toolbar {...{ groups, hidden, isKnown, look }} context={chart ? "chart" : table ? "table" : "cells"} />
       </div>
-      <IconButton icon="search" label={search.label} className="tool-search" text={room >= 1000 ? <kbd>{search.shortcut}</kbd> : undefined} onClick={() => controller.palette.set(true)} />
+      <IconButton icon="search" label={search.label} className="tool-search" text={side !== "icons" ? <kbd>{search.shortcut}</kbd> : undefined} onClick={() => controller.palette.set(true)} />
     </div>
   );
 }
