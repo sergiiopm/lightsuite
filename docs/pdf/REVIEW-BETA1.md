@@ -151,3 +151,39 @@ and taking a password off or signing by hand beyond what the tests of the app do
 ## Not looked at
 
 What was not looked at in beta 1, and the 360 cases of the debug build, which were not repeated. Saving over 6 s with a busy disk was not seen again and not looked for.
+
+# Beta 3
+
+26 December 2026. Tested: `prooflight-beta.exe`, SHA-256 `d5c1b3a2…`, built from `b22e912`, only for A, B and C of beta 2. Nothing was fixed.
+
+## Verdict
+
+**Not yet, for one GRAVE fault (D).** What is written with a dash, typographic quotes or an ellipsis is saved with other letters drawn, in silence. A is closed for the values. B is closed for blank fields, but D comes in there too.
+C is closed when all the letters can be drawn, and is told when not. There is also a new refusal (E) that does not lose anything but leaves without saving, and should go in the same build.
+
+### D. GRAVE. "a – b" is written in a form as "a ± b"
+- Steps: open `form_two_pages.pdf` or `aeat-145.pdf`, write `a – “b”…` in a text field, save, and open it in another reader. It reads `a ± ªbº¼` in MuPDF and in pdf.js. The value in the file is right, and Prooflight shows the value, so who fills it in does not see it.
+  Nothing is said. The same when joining a form with `NeedAppearances` that has such a value: "a – b" was seen well before and is "a ± b" after.
+- In 40 of 59 public forms where it could be tried, among them `160F-2019`, `aeat-145` and `ss-ta1`. The letters of Spanish, "€" and "º" are right. Wrong: – — … “ ” ‘ ’ • ƒ. Word and phones write the dash, the quotes and the ellipsis on their own, so pasted text has them.
+- It was already in beta 1 and 2, with other wrong letters and with "€" too ("5 €" was drawn as "5 •"). The first review compared the values of the 48 forms and only the first letters of the drawing, so it did not see it.
+- Cause: the usual font of Acrobat forms, `/Helv`, has an `/Encoding` with `/Differences` and no `/BaseEncoding`. `letters` asks lopdf for the encoding, which answers with the standard one and leaves the differences out.
+  There the dash is 0xB1, which in that font is "±".
+- Expected: read `/Differences` over the base, or, when they are there, draw with the own Helvetica in WinAnsi, which is what already happens with "ñ".
+
+### E. Known limit, but worth correcting. A page of a form duplicated and the first one removed cannot be saved
+- Steps: a form of two pages, `Ctrl+M`, duplicate page 1, remove the first of the two, `Ctrl+S`. "No se ha guardado F.pdf. El archivo no se ha podido leer entero." The same with "Guardar como", and with a form of one page. Undoing the removal lets it save. In beta 2 the same kind of removal was saved.
+- Nothing is lost and it is said, although the sentence is about something else. The engine says "it has 2 pages and had to have 1".
+- Cause: in `order.rs`, `whole` compares the pages chosen with `sources[0].2`, the number before the copies were added. When both are the same number and in order, the file goes out with the extra page and the check stops it.
+
+## A, B and C
+
+- **A. Closed for the values.** In the window: a page filled in, copied, and the copy copied again. Each one keeps what is written, also the check box, after three undos and redos, two saves without closing, and killing the app and recovering. Lists too.
+  By commands, work at random over 10 forms (duplicate, fill in text, boxes, round ones and lists, undo, redo, move, turn, remove, save, close and open): 702 saved files and 20,907 values against a model of its own, **none in another page or lost**. The only refusals were those of E.
+- **B.** The three forms with Łódź, Greek, Russian, dashes, quotes, "€" and an emoji: never blank in MuPDF. In pdf.js they look as they did before joining. When a letter cannot be drawn, the flag stays and it is said after saving: "Algunos campos se pueden ver distintos en otros programas". The dash is fault D.
+- **C.** With forms whose letters can be drawn, 9 pairs in both orders: the page of the other file is identical (0.00 %), with the picture, the bar code and the mark of the list. With the three pairs as they come, whose file has "salad πʬ xyz", the flag stays
+  and MuPDF still draws `Formulario_prueba_PDF` without them (7.56 %), now in both orders. It is said, but in general words and after saving, so it is a known limit.
+- **What was right**: the 161 operations and the 48 forms give the same as in beta 2, line by line.
+
+## Not looked at
+
+Acrobat, printing of the wrong letters, and everything outside A, B and C.
