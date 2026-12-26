@@ -21,7 +21,12 @@ Branch `feat/pdf-discovery`, from local `main` at cccfe11. Nothing is pushed or 
   of the file with `compose` before writing in any of them, and `apart` has their values. On joining, every form that asks to be drawn is drawn by `edit::draw_all`, the first one too, and `NeedAppearances` only stays if a box
   could not be drawn with all its letters, which is said. `edit::letters` says which letters a font has.
 - **Beta 3 was reviewed** with those three closed and two faults more, fixed in **beta 4**. The letters of a font are read from its `/Differences` by `letters` in `edit.rs`, because `lopdf` drops all of them for one name that it does not know. The copy of a page is saved also without the first one.
-- **Left:** that the reviewer checks those two on beta 4.
+- **Beta 4 was reviewed and is delivered.** The judge ran over all its files with that engine, 4,051 checks, and 17 are marked. None of them is new to beta 4:
+  - 12 are two test files whose links by name are written in objects apart (`made-aes256~indirect`, `made-alpha~indirect`). They are refused and no file is made, as the `README.md` says.
+  - 4 are `libreoffice-form` and `pdflatex-forms`, that ask for `NeedAppearances`. Joined, they are seen with the drawing of the file and of the engine, and 0.1 % of the page changes. The button of the second is written twice because the drawing that came with it writes over the page.
+  - 1 is `cosigned`, a false alarm. The value is drawn, and is too small for the judge to see it.
+- The judge needs parts of under 10 minutes. `intel-sdm` goes alone, with a few `--ops` at a time.
+- **Left:** nothing of this round. Nobody has opened the saved files in Acrobat yet.
 
 ### Build and test
 
