@@ -10,6 +10,9 @@ What it found is in [`FINDINGS.md`](../../apps/sheetlight/docs/qa/FINDINGS.md).
 .\tools\excel-qa\qa.ps1 values               # the results of the formulas
 .\tools\excel-qa\qa.ps1 display              # write down what Excel shows with each number format
 .\tools\excel-qa\qa.ps1 marks                # write down where Excel draws data bars and icons
+.\tools\excel-qa\qa.ps1 lists                # what goes together around a cell, for sorting and filters
+.\tools\excel-qa\qa.ps1 lists around         # what sorting and filtering leave in a sheet with more around the list
+.\tools\excel-qa\qa.ps1 keys                 # what Ctrl+D, Ctrl+R and Alt+= write
 .\tools\excel-qa\qa.ps1 corpus               # make the workbooks again with Excel
 .\tools\excel-qa\qa.ps1 selftest             # damaged files must be noticed
 .\tools\excel-qa\qa.ps1 cleanup              # close the Excel processes that a broken run left

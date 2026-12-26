@@ -192,6 +192,16 @@ pub async fn engine_check_rule(
 }
 
 #[tauri::command]
+pub async fn engine_list_at(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId, range: CellRange) -> EngineResult<Option<ListInfo>> {
+    engine.call(move |s| s.list_at(doc, sheet, range)).await
+}
+
+#[tauri::command]
+pub async fn engine_sums_at(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId, range: CellRange) -> EngineResult<SumProposal> {
+    engine.call(move |s| s.sums_at(doc, sheet, range)).await
+}
+
+#[tauri::command]
 pub async fn engine_set_region(engine: State<'_, Engine>, region: Region) -> EngineResult<()> {
     engine.call(move |s| s.set_region(&region)).await
 }

@@ -27,6 +27,8 @@ export const DEFAULT_FIND_OPTIONS: FindOptions = {
 };
 
 export const FIND_LIMIT = 10_000;
+/** The engine counts them in 32 bits. */
+const EVERY_MATCH = 0xffff_ffff;
 
 /** Engine query for the options; a multi-cell selection restricts the search like Excel. */
 export function buildQuery(c: AppController, options: FindOptions, limit = FIND_LIMIT): FindQuery | null {
@@ -199,7 +201,7 @@ export async function replaceOne(c: AppController, options: FindOptions, replace
 }
 
 export async function replaceAll(c: AppController, options: FindOptions, replacement: string): Promise<number> {
-  const query = buildQuery(c, options, Number.MAX_SAFE_INTEGER);
+  const query = buildQuery(c, options, EVERY_MATCH);
   if (!query) return 0;
   const found = await search(c, { ...query, lookIn: "formulas" }).catch(() => null);
   if (!found) {

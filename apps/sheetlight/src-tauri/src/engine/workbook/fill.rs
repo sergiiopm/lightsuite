@@ -351,7 +351,7 @@ fn generate(series: &Series, k: usize, n: usize) -> Generated {
 }
 
 impl WorkbookBackend {
-    pub(crate) fn op_fill(&mut self, b: &mut Batch, sheet: SheetId, source: CellRange, target: CellRange) -> EngineResult<()> {
+    pub(crate) fn op_fill(&mut self, b: &mut Batch, sheet: SheetId, source: CellRange, target: CellRange, copy: bool) -> EngineResult<()> {
         let index = self.sheet_index(sheet)?;
         let contains = target.r0 <= source.r0 && target.c0 <= source.c0 && target.r1 >= source.r1 && target.c1 >= source.c1;
         let inside = source.r0 <= target.r0 && source.c0 <= target.c0 && source.r1 >= target.r1 && source.c1 >= target.c1;
@@ -411,7 +411,10 @@ impl WorkbookBackend {
                 rows.len() < all
             };
             if vertical {
-                hidden_ones(&mut src_positions);
+                // Only the first line is there with Ctrl+D, and it is copied also when it is not seen.
+                if !copy {
+                    hidden_ones(&mut src_positions);
+                }
                 through = hidden_ones(&mut dst_positions);
             } else {
                 hidden_ones(&mut lines);
@@ -458,7 +461,7 @@ impl WorkbookBackend {
                     })
                     .collect();
                 // Over the hidden rows of a filter, Excel copies instead of counting.
-                let series = if through { Series::Copy } else { detect(&src, if forward { 1 } else { -1 }) };
+                let series = if copy || through { Series::Copy } else { detect(&src, if forward { 1 } else { -1 }) };
                 for (j, pos) in dst_positions.iter().enumerate() {
                     let k = n + j;
                     let (r, c) = at(*pos);
@@ -526,7 +529,9 @@ impl WorkbookBackend {
             r1: source.r1.max(fill.r1),
             c1: source.c1.max(fill.c1),
         };
-        b.select(sheet, vec![whole]);
+        if !copy {
+            b.select(sheet, vec![whole]);
+        }
         Ok(())
     }
 }

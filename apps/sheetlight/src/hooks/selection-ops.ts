@@ -4,7 +4,6 @@ import type {
   BorderStyle,
   ClearWhat,
   EngineOp,
-  RangeValues,
   SelectionHint,
   SheetMeta,
   StylePatch,
@@ -210,38 +209,6 @@ export function selectionForContextClick(
           : { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col };
   const active = region === "rowHeader" ? { row: cell.row, col: 0 } : region === "colHeader" ? { row: 0, col: cell.col } : region === "corner" ? { row: 0, col: 0 } : cell;
   return rangeSelection(selection.sheet, range, active);
-}
-
-/**
- * Data range for sort/filter: the selection, or the used range when only one
- * cell is selected (Excel expands to the current region; the used range is a
- * close, cheap approximation). Whole columns/rows are clipped to the used range.
- */
-export function dataRangeFor(range: CellRange, usedRange: CellRange | null): CellRange | null {
-  if (!usedRange) return isSingleCell(range) ? null : range;
-  if (isSingleCell(range)) return usedRange;
-  const kind = kindOfRange(range);
-  if (kind === "cells") return range;
-  const clipped = {
-    r0: Math.max(range.r0, usedRange.r0),
-    c0: Math.max(range.c0, usedRange.c0),
-    r1: Math.min(range.r1, usedRange.r1),
-    c1: Math.min(range.c1, usedRange.c1),
-  };
-  return clipped.r0 <= clipped.r1 && clipped.c0 <= clipped.c1 ? clipped : null;
-}
-
-/**
- * Excel's header guess for sort: the first row is a header when it is all
- * text and the second row has at least one non-text value (or when the first
- * row is text-only and differs in kind from the rest).
- */
-export function guessHasHeader(values: RangeValues): boolean {
-  const [first, second] = values.values;
-  if (!first || !second) return false;
-  const firstAllText = first.every((v) => v.type === "text");
-  if (!firstAllText) return false;
-  return second.some((v) => v.type !== "text" && v.type !== "empty") || first.some((v, i) => v.type === "text" && second[i]?.type === "empty");
 }
 
 export interface ParsedReference {

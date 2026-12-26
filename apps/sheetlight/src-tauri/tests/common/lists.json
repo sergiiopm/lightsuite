@@ -1,0 +1,2216 @@
+{
+ "gap": {
+  "cell": "A4",
+  "region": "A1:C5",
+  "sorted": {
+   "A1": "Cliente",
+   "B1": "Zona",
+   "C1": "Total",
+   "E1": "x",
+   "F1": "9",
+   "A2": "Coco",
+   "B2": "O",
+   "C2": "5",
+   "E2": "y",
+   "F2": "8",
+   "A3": "Kiwi",
+   "B3": "E",
+   "C3": "2",
+   "E3": "z",
+   "F3": "7",
+   "A4": "Pera",
+   "B4": "N",
+   "C4": "3",
+   "A5": "Uva",
+   "B5": "S",
+   "C5": "1"
+  },
+  "filter": "A1:C5"
+ },
+ "corner": {
+  "cell": "A2",
+  "region": "A1:D5",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "A2": "c",
+   "B2": "2",
+   "A3": "n",
+   "B3": "1",
+   "C4": "q",
+   "D4": "5",
+   "C5": "p",
+   "D5": "6"
+  },
+  "filter": "A1:D5"
+ },
+ "gap row": {
+  "cell": "A2",
+  "region": "A1:B3",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "A2": "c",
+   "B2": "2",
+   "A3": "n",
+   "B3": "1",
+   "A5": "q",
+   "B5": "5",
+   "A6": "p",
+   "B6": "6"
+  },
+  "filter": "A1:B3"
+ },
+ "one column": {
+  "cell": "C3",
+  "region": "C1:C4",
+  "sorted": {
+   "A1": "n",
+   "C1": "w",
+   "E1": "n",
+   "A2": "c",
+   "C2": "x",
+   "E2": "c",
+   "A3": "a",
+   "C3": "y",
+   "C4": "z"
+  },
+  "filter": "C1:C4"
+ },
+ "title above": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Clientes de 2025",
+   "A2": "Cliente",
+   "B2": "Total",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Uva",
+   "B5": "1"
+  },
+  "filter": "A2:B5"
+ },
+ "title apart": {
+  "cell": "A5",
+  "region": "A3:B6",
+  "sorted": {
+   "A1": "Clientes de 2025",
+   "A3": "Cliente",
+   "B3": "Total",
+   "A4": "Kiwi",
+   "B4": "2",
+   "A5": "Pera",
+   "B5": "3",
+   "A6": "Uva",
+   "B6": "1"
+  },
+  "filter": "A3:B6"
+ },
+ "total below": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Cliente",
+   "B1": "Total",
+   "A2": "Kiwi",
+   "B2": "2",
+   "A3": "Pera",
+   "B3": "3",
+   "A4": "Total",
+   "B4": "=SUM(B1:B3)",
+   "A5": "Uva",
+   "B5": "1"
+  },
+  "filter": "A1:B5"
+ },
+ "total apart": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Cliente",
+   "B1": "Total",
+   "A2": "Kiwi",
+   "B2": "2",
+   "A3": "Pera",
+   "B3": "3",
+   "A4": "Uva",
+   "B4": "1",
+   "A6": "Total",
+   "B6": "=SUM(B2:B4)"
+  },
+  "filter": "A1:B4"
+ },
+ "merged title": {
+  "cell": "A4",
+  "region": "A1:C5",
+  "sorted": {
+   "A1": "Clientes",
+   "A2": "Cliente",
+   "B2": "Total",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Uva",
+   "B5": "1"
+  },
+  "filter": "A2:C5"
+ },
+ "merged bridge": {
+  "cell": "A2",
+  "region": "A1:F3",
+  "sorted": null,
+  "filter": "A1:F3"
+ },
+ "merged far": {
+  "cell": "A2",
+  "region": "A1:B3",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "A2": "c",
+   "B2": "2",
+   "A3": "n",
+   "B3": "1",
+   "C5": "ancha"
+  },
+  "filter": "A1:B3"
+ },
+ "only format": {
+  "cell": "A2",
+  "region": "A1:B3",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "D1": "q",
+   "A2": "c",
+   "B2": "2",
+   "D2": "p",
+   "A3": "n",
+   "B3": "1",
+   "A5": "m"
+  },
+  "filter": "A1:B3"
+ },
+ "empty text": {
+  "cell": "A2",
+  "region": "A1:D3",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "D1": "o",
+   "A2": "c",
+   "B2": "2",
+   "C2": "=\"\"",
+   "D2": "p",
+   "A3": "n",
+   "B3": "1",
+   "D3": "q"
+  },
+  "filter": "A1:D3"
+ },
+ "apostrophe": {
+  "cell": "A2",
+  "region": "A1:D3",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "D1": "o",
+   "A2": "c",
+   "B2": "2",
+   "D2": "p",
+   "A3": "n",
+   "B3": "1",
+   "D3": "q"
+  },
+  "filter": "A1:D3"
+ },
+ "space": {
+  "cell": "A2",
+  "region": "A1:D3",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "D1": "o",
+   "A2": "c",
+   "B2": "2",
+   "C2": " ",
+   "D2": "p",
+   "A3": "n",
+   "B3": "1",
+   "D3": "q"
+  },
+  "filter": "A1:D3"
+ },
+ "note": {
+  "cell": "A2",
+  "region": "A1:B3",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "D1": "q",
+   "A2": "c",
+   "B2": "2",
+   "D2": "p",
+   "A3": "n",
+   "B3": "1",
+   "D3": "o"
+  },
+  "filter": "A1:B3"
+ },
+ "hidden row empty": {
+  "cell": "A2",
+  "region": "A1:B3",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "A2": "c",
+   "B2": "2",
+   "A3": "n",
+   "B3": "1",
+   "A5": "q",
+   "B5": "5",
+   "A6": "p",
+   "B6": "6"
+  },
+  "filter": "A1:B3"
+ },
+ "hidden row full": {
+  "cell": "A2",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "b",
+   "B1": "6",
+   "A2": "c",
+   "B2": "2",
+   "A3": "a",
+   "B3": "3",
+   "A4": "n",
+   "B4": "1",
+   "A5": "q",
+   "B5": "5"
+  },
+  "filter": "A1:B5"
+ },
+ "hidden column": {
+  "cell": "A2",
+  "region": "A1:C3",
+  "sorted": {
+   "A1": "a",
+   "B1": "8",
+   "C1": "3",
+   "A2": "c",
+   "B2": "7",
+   "C2": "2",
+   "A3": "n",
+   "C3": "1"
+  },
+  "filter": "A1:C3"
+ },
+ "empty cell beside": {
+  "cell": "C2",
+  "region": "A1:C3",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "A2": "c",
+   "B2": "2",
+   "A3": "n",
+   "B3": "1"
+  },
+  "filter": "A1:B3"
+ },
+ "empty cell alone": {
+  "cell": "F9",
+  "region": "F9",
+  "sorted": null,
+  "filter": null
+ },
+ "one cell": {
+  "cell": "C3",
+  "region": "C3",
+  "sorted": null,
+  "filter": "C3"
+ },
+ "gaps inside": {
+  "cell": "A2",
+  "region": "A1:C5",
+  "sorted": {
+   "A1": "a",
+   "B1": "3",
+   "A2": "b",
+   "B2": "2",
+   "C2": "z",
+   "A3": "c",
+   "A4": "n",
+   "B4": "1",
+   "C4": "x",
+   "C5": "y"
+  },
+  "filter": "A1:C5"
+ },
+ "table": {
+  "cell": "A3",
+  "region": "A1:D4",
+  "sorted": {
+   "A1": "Cliente",
+   "B1": "Total",
+   "C1": "q",
+   "D1": "1",
+   "A2": "Kiwi",
+   "B2": "2",
+   "C2": "p",
+   "D2": "2",
+   "A3": "Pera",
+   "B3": "3",
+   "C3": "o",
+   "D3": "3",
+   "A4": "Uva",
+   "B4": "1",
+   "C4": "m",
+   "D4": "4"
+  }
+ },
+ "beside a table": {
+  "cell": "C3",
+  "region": "A1:D4",
+  "sorted": {
+   "A1": "Cliente",
+   "B1": "Total",
+   "C1": "m",
+   "D1": "4",
+   "A2": "Pera",
+   "B2": "3",
+   "C2": "o",
+   "D2": "3",
+   "A3": "Uva",
+   "B3": "1",
+   "C3": "p",
+   "D3": "2",
+   "A4": "Kiwi",
+   "B4": "2",
+   "C4": "q",
+   "D4": "1"
+  },
+  "filter": "C1:D4"
+ },
+ "under a table": {
+  "cell": "A6",
+  "region": "A1:B7",
+  "sorted": {
+   "A1": "Cliente",
+   "B1": "Total",
+   "A2": "Pera",
+   "B2": "3",
+   "A3": "Uva",
+   "B3": "1",
+   "A4": "Kiwi",
+   "B4": "2",
+   "A5": "o",
+   "B5": "3",
+   "A6": "p",
+   "B6": "2",
+   "A7": "q",
+   "B7": "1"
+  },
+  "filter": "A5:B7"
+ },
+ "table with totals": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Cliente",
+   "B1": "Total",
+   "A2": "Kiwi",
+   "B2": "2",
+   "A3": "Pera",
+   "B3": "3",
+   "A4": "Uva",
+   "B4": "1",
+   "A5": "Total",
+   "B5": "=SUBTOTAL(109,[Total])"
+  }
+ },
+ "formulas beside": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Cliente",
+   "B1": "Total",
+   "D1": "=B2",
+   "A2": "Kiwi",
+   "B2": "2",
+   "D2": "=SUM(B2:B4)",
+   "A3": "Pera",
+   "B3": "3",
+   "D3": "=A3",
+   "A4": "Uva",
+   "B4": "1"
+  },
+  "filter": "A1:B4"
+ },
+ "texts": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "Oeste",
+   "A2": "Kiwi",
+   "B2": "Este",
+   "A3": "Nombre",
+   "B3": "Zona",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "texts bold": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "texts filled": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "texts italic": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "texts bigger": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "texts colour": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "texts centred": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "texts line": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "texts capitals": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "NOMBRE",
+   "B1": "ZONA",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "all bold": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "Oeste",
+   "A2": "Kiwi",
+   "B2": "Este",
+   "A3": "Nombre",
+   "B3": "Zona",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "one bold": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "numbers": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Total",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Uva",
+   "B5": "1"
+  },
+  "filter": "A1:B5"
+ },
+ "numbers bold": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Total",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Uva",
+   "B5": "1"
+  },
+  "filter": "A1:B5"
+ },
+ "no header": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "5",
+   "A2": "Kiwi",
+   "B2": "2",
+   "A3": "Pera",
+   "B3": "3",
+   "A4": "Uva",
+   "B4": "1"
+  },
+  "filter": "A1:B4"
+ },
+ "no header bold": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Pera",
+   "B1": "3",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Uva",
+   "B4": "1"
+  },
+  "filter": "A1:B4"
+ },
+ "dates": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Alta",
+   "A2": "Kiwi",
+   "B2": "45691",
+   "A3": "Pera",
+   "B3": "45720",
+   "A4": "Uva",
+   "B4": "45659"
+  },
+  "filter": "A1:B4"
+ },
+ "header with a gap": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "5",
+   "A2": "Kiwi",
+   "B2": "2",
+   "A3": "Nombre",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Uva",
+   "B5": "1"
+  },
+  "filter": "A1:B5"
+ },
+ "header with a gap in texts": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "Oeste",
+   "A2": "Kiwi",
+   "B2": "Este",
+   "A3": "Nombre",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "header starts empty": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "B1": "Total",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Uva",
+   "B5": "1"
+  },
+  "filter": "A1:B5"
+ },
+ "years": {
+  "cell": "A3",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Kiwi",
+   "B1": "2",
+   "C1": "9",
+   "A2": "Nombre",
+   "B2": "2024",
+   "C2": "2025",
+   "A3": "Pera",
+   "B3": "3",
+   "C3": "4",
+   "A4": "Uva",
+   "B4": "1",
+   "C4": "2"
+  },
+  "filter": "A1:C4"
+ },
+ "years bold": {
+  "cell": "A3",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "2024",
+   "C1": "2025",
+   "A2": "Kiwi",
+   "B2": "2",
+   "C2": "9",
+   "A3": "Pera",
+   "B3": "3",
+   "C3": "4",
+   "A4": "Uva",
+   "B4": "1",
+   "C4": "2"
+  },
+  "filter": "A1:C4"
+ },
+ "two rows": {
+  "cell": "A2",
+  "region": "A1:B2",
+  "sorted": null,
+  "filter": "A1:B2"
+ },
+ "two rows of text": {
+  "cell": "A2",
+  "region": "A1:B2",
+  "sorted": null,
+  "filter": "A1:B2"
+ },
+ "one row": {
+  "cell": "A1",
+  "region": "A1:B1",
+  "sorted": null,
+  "filter": "A1:B1"
+ },
+ "column of text": {
+  "cell": "A3",
+  "region": "A1:A4",
+  "sorted": {
+   "A1": "Kiwi",
+   "A2": "Nombre",
+   "A3": "Pera",
+   "A4": "Uva"
+  },
+  "filter": "A1:A4"
+ },
+ "column of numbers": {
+  "cell": "A3",
+  "region": "A1:A4",
+  "sorted": {
+   "A1": "Total",
+   "A2": "1",
+   "A3": "2",
+   "A4": "3"
+  },
+  "filter": "A1:A4"
+ },
+ "column of only numbers": {
+  "cell": "A3",
+  "region": "A1:A4",
+  "sorted": {
+   "A1": "1",
+   "A2": "2",
+   "A3": "3",
+   "A4": "9"
+  },
+  "filter": "A1:A4"
+ },
+ "mixed": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Dato",
+   "A2": "Kiwi",
+   "B2": "2",
+   "A3": "Pera",
+   "B3": "3",
+   "A4": "Uva",
+   "B4": "x"
+  },
+  "filter": "A1:B4"
+ },
+ "mixed, text first": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Dato",
+   "A2": "Pera",
+   "B2": "x",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Uva",
+   "B4": "1"
+  },
+  "filter": "A2:B4"
+ },
+ "empty below": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Kiwi",
+   "B1": "x",
+   "A2": "Nombre",
+   "B2": "Nota",
+   "A3": "Pera",
+   "A4": "Uva"
+  },
+  "filter": "A1:B4"
+ },
+ "logical": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Pagado",
+   "A2": "Kiwi",
+   "B2": "TRUE",
+   "A3": "Pera",
+   "B3": "TRUE",
+   "A4": "Uva",
+   "B4": "FALSE"
+  },
+  "filter": "A1:B4"
+ },
+ "formulas": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Doble",
+   "A2": "Kiwi",
+   "B2": "=2*2",
+   "A3": "Pera",
+   "B3": "=2*3",
+   "A4": "Uva",
+   "B4": "=2*1"
+  },
+  "filter": "A1:B4"
+ },
+ "formula of text": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Kiwi",
+   "B1": "=\"E\"&\"1\"",
+   "A2": "Nombre",
+   "B2": "Zona",
+   "A3": "Pera",
+   "B3": "=\"N\"&\"1\"",
+   "A4": "Uva",
+   "B4": "=\"S\"&\"1\""
+  },
+  "filter": "A1:B4"
+ },
+ "currency": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Total",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Uva",
+   "B5": "1"
+  },
+  "filter": "A1:B5"
+ },
+ "header of two rows": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Ventas",
+   "A2": "Kiwi",
+   "B2": "2",
+   "A3": "Pera",
+   "B3": "3",
+   "A4": "Uva",
+   "B4": "1",
+   "B5": "2025"
+  },
+  "filter": "A1:B5"
+ },
+ "numbers as text": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Código",
+   "B1": "Total",
+   "A2": "001",
+   "B2": "1",
+   "A3": "002",
+   "B3": "2",
+   "A4": "003",
+   "B4": "3"
+  },
+  "filter": "A1:B4"
+ },
+ "text of the header longer": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "Oeste",
+   "A2": "Kiwi",
+   "B2": "Este",
+   "A3": "Nombre completo del cliente",
+   "B3": "Zona",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "texts, half bold": {
+  "cell": "A3",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "C1": "País",
+   "A2": "Kiwi",
+   "B2": "Este",
+   "C2": "c",
+   "A3": "Pera",
+   "B3": "Norte",
+   "C3": "a",
+   "A4": "Uva",
+   "B4": "Sur",
+   "C4": "b"
+  },
+  "filter": "A1:C4"
+ },
+ "header bold and data italic": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "first row of data bold too": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Pera",
+   "B2": "Norte",
+   "A3": "Coco",
+   "B3": "Oeste",
+   "A4": "Kiwi",
+   "B4": "Este",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A2:B5"
+ },
+ "last row bold": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "Oeste",
+   "A2": "Kiwi",
+   "B2": "Este",
+   "A3": "Nombre",
+   "B3": "Zona",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "alternate fills": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "header another format": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "2023",
+   "B1": "2024",
+   "A2": "1",
+   "B2": "2",
+   "A3": "2",
+   "B3": "9",
+   "A4": "3",
+   "B4": "4"
+  },
+  "filter": "A1:B4"
+ },
+ "header is a date": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "45658",
+   "B1": "45689",
+   "A2": "1",
+   "B2": "2",
+   "A3": "2",
+   "B3": "9",
+   "A4": "3",
+   "B4": "4"
+  },
+  "filter": "A1:B4"
+ },
+ "text in the first column only": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Pera",
+   "B1": "3",
+   "A2": "Uva",
+   "B2": "1",
+   "A3": "Coco",
+   "B3": "5",
+   "A4": "Kiwi",
+   "B4": "x"
+  },
+  "filter": "A2:B4"
+ },
+ "number first and text after": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Dato",
+   "A2": "Coco",
+   "B2": "z",
+   "A3": "Kiwi",
+   "B3": "y",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Uva",
+   "B5": "x"
+  },
+  "filter": "A1:B5"
+ },
+ "text for many rows": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "5",
+   "A2": "Kiwi",
+   "B2": "z",
+   "A3": "Nombre",
+   "B3": "Dato",
+   "A4": "Pera",
+   "B4": "x",
+   "A5": "Uva",
+   "B5": "y"
+  },
+  "filter": "A1:B5"
+ },
+ "two titles": {
+  "cell": "A5",
+  "region": "A1:B6",
+  "sorted": {
+   "A1": "De enero",
+   "A2": "Informe",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Nombre",
+   "B4": "Total",
+   "A5": "Pera",
+   "B5": "3",
+   "A6": "Uva",
+   "B6": "1"
+  },
+  "filter": "A1:B6"
+ },
+ "title and texts": {
+  "cell": "A4",
+  "region": "A1:B6",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "Oeste",
+   "A2": "Informe",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Nombre",
+   "B4": "Zona",
+   "A5": "Pera",
+   "B5": "Norte",
+   "A6": "Uva",
+   "B6": "Sur"
+  },
+  "filter": "A1:B6"
+ },
+ "title and header bold": {
+  "cell": "A4",
+  "region": "A1:B6",
+  "sorted": {
+   "A1": "Informe",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Nombre",
+   "B4": "Zona",
+   "A5": "Pera",
+   "B5": "Norte",
+   "A6": "Uva",
+   "B6": "Sur"
+  },
+  "filter": "A1:B6"
+ },
+ "title of two cells": {
+  "cell": "A4",
+  "region": "A1:C5",
+  "sorted": {
+   "A1": "Informe",
+   "C1": "2025",
+   "A2": "Nombre",
+   "B2": "Zona",
+   "C2": "Total",
+   "A3": "Kiwi",
+   "B3": "E",
+   "C3": "2",
+   "A4": "Pera",
+   "B4": "N",
+   "C4": "3",
+   "A5": "Uva",
+   "B5": "S",
+   "C5": "1"
+  },
+  "filter": "A2:C5"
+ },
+ "units under the header": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Peso",
+   "A2": "texto",
+   "B2": "kg",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Uva",
+   "B5": "1"
+  },
+  "filter": "A2:B5"
+ },
+ "column by number": {
+  "cell": "B3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Total",
+   "A2": "Uva",
+   "B2": "1",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "3",
+   "A5": "Coco",
+   "B5": "5"
+  },
+  "filter": "A1:B5"
+ },
+ "column by date": {
+  "cell": "B3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Alta",
+   "A2": "Uva",
+   "B2": "45659",
+   "A3": "Kiwi",
+   "B3": "45691",
+   "A4": "Pera",
+   "B4": "45720"
+  },
+  "filter": "A1:B4"
+ },
+ "number over text": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Pera",
+   "B1": "3",
+   "A2": "Coco",
+   "B2": "z",
+   "A3": "Higo",
+   "B3": "w",
+   "A4": "Kiwi",
+   "B4": "y",
+   "A5": "Uva",
+   "B5": "x"
+  },
+  "filter": "A1:B5"
+ },
+ "number over text over number": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Pera",
+   "B1": "3",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Higo",
+   "B3": "6",
+   "A4": "Kiwi",
+   "B4": "4",
+   "A5": "Uva",
+   "B5": "x"
+  },
+  "filter": "A1:B5"
+ },
+ "text, text, number, blank": {
+  "cell": "A4",
+  "region": "A1:C5",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "c",
+   "C1": "2",
+   "A2": "Higo",
+   "B2": "d",
+   "C2": "7",
+   "A3": "Kiwi",
+   "B3": "b",
+   "C3": "1",
+   "A4": "Pera",
+   "B4": "a",
+   "C4": "3",
+   "A5": "Uva",
+   "C5": "b"
+  },
+  "filter": "A1:C5"
+ },
+ "title and bold header": {
+  "cell": "A5",
+  "region": "A1:B6",
+  "sorted": {
+   "A1": "Ventas",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Nombre",
+   "B4": "Total",
+   "A5": "Pera",
+   "B5": "3",
+   "A6": "Uva",
+   "B6": "1"
+  },
+  "filter": "A1:B6"
+ },
+ "title of two and bold header": {
+  "cell": "A5",
+  "region": "A1:B6",
+  "sorted": {
+   "A1": "Ventas",
+   "B1": "Enero",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Nombre",
+   "B4": "Total",
+   "A5": "Pera",
+   "B5": "3",
+   "A6": "Uva",
+   "B6": "1"
+  },
+  "filter": "A1:B6"
+ },
+ "bold title and plain header": {
+  "cell": "A5",
+  "region": "A1:B6",
+  "sorted": {
+   "A1": "Ventas",
+   "B1": "Enero",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Nombre",
+   "B4": "Total",
+   "A5": "Pera",
+   "B5": "3",
+   "A6": "Uva",
+   "B6": "1"
+  },
+  "filter": "A1:B6"
+ },
+ "bold title and bold header": {
+  "cell": "A5",
+  "region": "A1:B6",
+  "sorted": {
+   "A1": "Ventas",
+   "A2": "Nombre",
+   "B2": "Total",
+   "A3": "Coco",
+   "B3": "5",
+   "A4": "Kiwi",
+   "B4": "2",
+   "A5": "Pera",
+   "B5": "3",
+   "A6": "Uva",
+   "B6": "1"
+  },
+  "filter": "A2:B6"
+ },
+ "bold title over texts": {
+  "cell": "A5",
+  "region": "A1:B6",
+  "sorted": {
+   "A1": "Ventas",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Nombre",
+   "B4": "Zona",
+   "A5": "Pera",
+   "B5": "Norte",
+   "A6": "Uva",
+   "B6": "Sur"
+  },
+  "filter": "A1:B6"
+ },
+ "first of the data bold": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "second of the data bold": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Pera",
+   "B2": "Norte",
+   "A3": "Coco",
+   "B3": "Oeste",
+   "A4": "Kiwi",
+   "B4": "Este",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A2:B5"
+ },
+ "a filled cell in the data": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "a filled cell in the second": {
+  "cell": "A4",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "Pera",
+   "B2": "Norte",
+   "A3": "Coco",
+   "B3": "Oeste",
+   "A4": "Kiwi",
+   "B4": "Este",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A2:B5"
+ },
+ "numbers, first bold": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "3",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "1"
+  },
+  "filter": "A1:B4"
+ },
+ "numbers, second bold": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "3",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "1"
+  },
+  "filter": "A1:B4"
+ },
+ "numbers, third bold": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "3",
+   "A2": "Pera",
+   "B2": "1",
+   "A3": "Coco",
+   "B3": "5",
+   "A4": "Kiwi",
+   "B4": "2"
+  },
+  "filter": "A2:B4"
+ },
+ "formats of numbers": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "3",
+   "A2": "Coco",
+   "B2": "5",
+   "A3": "Kiwi",
+   "B3": "2",
+   "A4": "Pera",
+   "B4": "1"
+  },
+  "filter": "A1:B4"
+ },
+ "blank with format": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "c",
+   "A2": "Kiwi",
+   "B2": "b",
+   "A3": "Pera",
+   "B3": "a",
+   "A4": "Uva"
+  },
+  "filter": "A1:B4"
+ },
+ "number over logical": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "3",
+   "A2": "Coco",
+   "B2": "TRUE",
+   "A3": "Kiwi",
+   "B3": "FALSE",
+   "A4": "Pera",
+   "B4": "TRUE"
+  },
+  "filter": "A1:B4"
+ },
+ "logical over text": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "TRUE",
+   "A2": "Coco",
+   "B2": "c",
+   "A3": "Kiwi",
+   "B3": "b",
+   "A4": "Pera",
+   "B4": "a"
+  },
+  "filter": "A1:B4"
+ },
+ "text over blank over number": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "1",
+   "A2": "Kiwi",
+   "B2": "3",
+   "A3": "Pera",
+   "A4": "Uva",
+   "B4": "x"
+  },
+  "filter": "A1:B4"
+ },
+ "blank, text, number": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "A2": "Pera",
+   "B2": "x",
+   "A3": "Coco",
+   "B3": "1",
+   "A4": "Kiwi",
+   "B4": "3"
+  },
+  "filter": "A2:B4"
+ },
+ "number, blank, text": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "y",
+   "A2": "Kiwi",
+   "B2": "x",
+   "A3": "Pera",
+   "A4": "Uva",
+   "B4": "2"
+  },
+  "filter": "A1:B4"
+ },
+ "two dates and a number": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "45658",
+   "A2": "Pera",
+   "B2": "45659",
+   "A3": "Coco",
+   "B3": "1",
+   "A4": "Kiwi",
+   "B4": "3"
+  },
+  "filter": "A2:B4"
+ },
+ "second hidden": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "Zona",
+   "A2": "Pera",
+   "B2": "a",
+   "A3": "Coco",
+   "B3": "1",
+   "A4": "Kiwi",
+   "B4": "3"
+  },
+  "filter": "A2:B4"
+ },
+ "first hidden": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "1",
+   "A3": "Kiwi",
+   "B3": "3",
+   "A4": "Pera",
+   "B4": "4"
+  },
+  "filter": "A1:B4"
+ },
+ "widths and heights": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "d",
+   "A2": "Kiwi",
+   "B2": "c",
+   "A3": "Pera",
+   "B3": "b",
+   "A4": "Uva",
+   "B4": "a"
+  },
+  "filter": "A1:B4"
+ },
+ "wrapped": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "a",
+   "A2": "Coco",
+   "B2": "d",
+   "A3": "Kiwi",
+   "B3": "c",
+   "A4": "Pera",
+   "B4": "b"
+  },
+  "filter": "A1:B4"
+ },
+ "another font": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "a",
+   "A2": "Coco",
+   "B2": "d",
+   "A3": "Kiwi",
+   "B3": "c",
+   "A4": "Pera",
+   "B4": "b"
+  },
+  "filter": "A1:B4"
+ },
+ "percent": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "1",
+   "A2": "Coco",
+   "B2": "4",
+   "A3": "Kiwi",
+   "B3": "3",
+   "A4": "Pera",
+   "B4": "2"
+  },
+  "filter": "A1:B4"
+ },
+ "blank after the change": {
+  "cell": "A4",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "Dato",
+   "A2": "Coco",
+   "B2": "3",
+   "C2": "c",
+   "A3": "Kiwi",
+   "B3": "2",
+   "C3": "b",
+   "A4": "Pera",
+   "B4": "1",
+   "C4": "a"
+  },
+  "filter": "A1:C4"
+ },
+ "blank below after the change": {
+  "cell": "A4",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "Dato",
+   "C1": "Nota",
+   "A2": "Coco",
+   "B2": "3",
+   "C2": "c",
+   "A3": "Kiwi",
+   "B3": "2",
+   "C3": "b",
+   "A4": "Pera",
+   "B4": "1"
+  },
+  "filter": "A1:C4"
+ },
+ "blank below before the change": {
+  "cell": "A4",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Uva",
+   "B1": "Nota",
+   "C1": "Dato",
+   "A2": "Coco",
+   "B2": "c",
+   "C2": "3",
+   "A3": "Kiwi",
+   "B3": "b",
+   "C3": "2",
+   "A4": "Pera",
+   "C4": "1"
+  },
+  "filter": "A1:C4"
+ },
+ "second starts empty": {
+  "cell": "B4",
+  "region": "A1:B4",
+  "sorted": null,
+  "filter": "A2:B4"
+ },
+ "second with a blank": {
+  "cell": "A4",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "y",
+   "C1": "3",
+   "A2": "Kiwi",
+   "B2": "x",
+   "C2": "2",
+   "A3": "Pera",
+   "C3": "c",
+   "A4": "Uva",
+   "B4": "a",
+   "C4": "b"
+  },
+  "filter": "A1:C4"
+ },
+ "bold after a blank": {
+  "cell": "A4",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "z",
+   "C1": "e",
+   "A2": "Kiwi",
+   "B2": "y",
+   "C2": "d",
+   "A3": "Pera",
+   "B3": "x",
+   "C3": "c",
+   "A4": "Uva",
+   "C4": "b"
+  },
+  "filter": "A1:C4"
+ },
+ "two blanks first": {
+  "cell": "C4",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Pera",
+   "B1": "a",
+   "C1": "1",
+   "A2": "Kiwi",
+   "B2": "b",
+   "C2": "2",
+   "A3": "Coco",
+   "B3": "c",
+   "C3": "3",
+   "C4": "Dato"
+  },
+  "filter": "A1:C4"
+ },
+ "capitals in one": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "NOMBRE",
+   "B1": "Zona",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "capitals in the last": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "ZONA",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "small letters": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "Coco",
+   "B1": "Oeste",
+   "A2": "Kiwi",
+   "B2": "Este",
+   "A3": "nombre",
+   "B3": "zona",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "capitals below": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "KIWI",
+   "B1": "ESTE",
+   "A2": "Nombre",
+   "B2": "Zona",
+   "A3": "PERA",
+   "B3": "NORTE",
+   "A4": "UVA",
+   "B4": "SUR"
+  },
+  "filter": "A1:B4"
+ },
+ "capitals in all": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "KIWI",
+   "B1": "ESTE",
+   "A2": "NOMBRE",
+   "B2": "ZONA",
+   "A3": "PERA",
+   "B3": "NORTE",
+   "A4": "UVA",
+   "B4": "SUR"
+  },
+  "filter": "A1:B4"
+ },
+ "capitals in the second": {
+  "cell": "A4",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Zona",
+   "A2": "PERA",
+   "B2": "NORTE",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Uva",
+   "B4": "Sur"
+  },
+  "filter": "A2:B4"
+ },
+ "small letters below": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "kiwi",
+   "B1": "este",
+   "A2": "Nombre",
+   "B2": "Zona",
+   "A3": "pera",
+   "B3": "norte",
+   "A4": "uva",
+   "B4": "sur"
+  },
+  "filter": "A1:B4"
+ },
+ "capitals and small letters": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "NOMBRE",
+   "B1": "ZONA",
+   "A2": "kiwi",
+   "B2": "este",
+   "A3": "pera",
+   "B3": "norte",
+   "A4": "uva",
+   "B4": "sur"
+  },
+  "filter": "A1:B4"
+ },
+ "one capital letter": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "N",
+   "B1": "Z",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "one capital letter over small": {
+  "cell": "A3",
+  "region": "A1:A4",
+  "sorted": {
+   "A1": "N",
+   "A2": "k",
+   "A3": "p",
+   "A4": "u"
+  },
+  "filter": "A1:A4"
+ },
+ "capitals with digits": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "COL 1",
+   "B1": "COL 2",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "text of digits": {
+  "cell": "A3",
+  "region": "A1:B5",
+  "sorted": {
+   "A1": "2024",
+   "B1": "2025",
+   "A2": "Coco",
+   "B2": "Oeste",
+   "A3": "Kiwi",
+   "B3": "Este",
+   "A4": "Pera",
+   "B4": "Norte",
+   "A5": "Uva",
+   "B5": "Sur"
+  },
+  "filter": "A1:B5"
+ },
+ "capitals over digits": {
+  "cell": "A3",
+  "region": "A1:A4",
+  "sorted": {
+   "A1": "001",
+   "A2": "002",
+   "A3": "003",
+   "A4": "COL"
+  },
+  "filter": "A1:A4"
+ },
+ "capitals with accents": {
+  "cell": "A3",
+  "region": "A1:A4",
+  "sorted": {
+   "A1": "ÁÑÓ",
+   "A2": "Kiwi",
+   "A3": "Pera",
+   "A4": "Uva"
+  },
+  "filter": "A1:A4"
+ },
+ "capital start": {
+  "cell": "A3",
+  "region": "A1:A4",
+  "sorted": {
+   "A1": "Kiwi",
+   "A2": "NOMBRe",
+   "A3": "Pera",
+   "A4": "Uva"
+  },
+  "filter": "A1:A4"
+ },
+ "codes in capitals": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Pera",
+   "B1": "ES",
+   "A2": "Uva",
+   "B2": "FR",
+   "A3": "Coco",
+   "B3": "IT",
+   "A4": "Kiwi",
+   "B4": "Es"
+  },
+  "filter": "A2:B4"
+ },
+ "two blanks first, two after": {
+  "cell": "C4",
+  "region": "A1:D4",
+  "sorted": {
+   "A1": "Pera",
+   "B1": "a",
+   "C1": "1",
+   "D1": "4",
+   "A2": "Kiwi",
+   "B2": "b",
+   "C2": "2",
+   "D2": "5",
+   "A3": "Coco",
+   "B3": "c",
+   "C3": "3",
+   "D3": "6",
+   "C4": "Dato",
+   "D4": "Otro"
+  },
+  "filter": "A1:D4"
+ },
+ "two blanks first, texts bold": {
+  "cell": "C4",
+  "region": "A1:C4",
+  "sorted": {
+   "C1": "Dato",
+   "A2": "Coco",
+   "B2": "c",
+   "C2": "f",
+   "A3": "Kiwi",
+   "B3": "b",
+   "C3": "g",
+   "A4": "Pera",
+   "B4": "a",
+   "C4": "h"
+  },
+  "filter": "A1:C4"
+ },
+ "a blank first, two after": {
+  "cell": "C4",
+  "region": "A1:C4",
+  "sorted": null,
+  "filter": "A1:C4"
+ },
+ "a blank first, texts": {
+  "cell": "C4",
+  "region": "A1:C4",
+  "sorted": null,
+  "filter": "A1:C4"
+ },
+ "two blanks first and below": {
+  "cell": "C4",
+  "region": "A1:C4",
+  "sorted": {
+   "A1": "Pera",
+   "C1": "1",
+   "A2": "Kiwi",
+   "B2": "b",
+   "C2": "2",
+   "A3": "Coco",
+   "B3": "c",
+   "C3": "3",
+   "C4": "Dato"
+  },
+  "filter": "A1:C4"
+ },
+ "three blanks first": {
+  "cell": "D4",
+  "region": "A1:D4",
+  "sorted": {
+   "A1": "Pera",
+   "B1": "a",
+   "C1": "7",
+   "D1": "1",
+   "A2": "Kiwi",
+   "B2": "b",
+   "C2": "8",
+   "D2": "2",
+   "A3": "Coco",
+   "B3": "c",
+   "C3": "9",
+   "D3": "3",
+   "D4": "Dato"
+  },
+  "filter": "A1:D4"
+ },
+ "errors": {
+  "cell": "A3",
+  "region": "A1:B4",
+  "sorted": {
+   "A1": "Nombre",
+   "B1": "Total",
+   "A2": "Kiwi",
+   "B2": "2",
+   "A3": "Pera",
+   "B3": "=1/0",
+   "A4": "Uva",
+   "B4": "1"
+  },
+  "filter": "A1:B4"
+ }
+}

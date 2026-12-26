@@ -45,6 +45,8 @@ export function normalizeKeyEvent(event: KeyLike): KeyLike {
     // Ctrl+1, Ctrl+5… regardless of what the layout prints on the key.
     key = event.code.slice(5);
   }
+  // Where the equals sign needs the shift key, as in Spanish.
+  if (key === "=" && event.altKey && !mod) shiftKey = false;
   if (key === "+" || event.code === "NumpadAdd") {
     key = "Plus";
     shiftKey = false;

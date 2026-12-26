@@ -1,13 +1,11 @@
 # Sheetlight handoff
 
-**Now (26 December 2026, branch `feat/sheetlight-beta2`): S1 of REVIEW-BETA2.md is half done, and none of its code is committed.**
-- Rule: `engine/list.rs` (block, headers), `engine/workbook/lists.rs` (tables), `csv_store/query.rs`, sent by `engine_list_at`. Sort, filter and charts use it; the copies in `selection-ops.ts` and `charts/infer.ts` are gone.
-- Interface, also written: question before sorting part of the columns (`data-actions.ts`), notice about the header with a button (`Notices.tsx`, `app-controller.ts`).
-- Last runs: `cargo test --test lists` failed with 7 differences; `vitest run tests/shell tests/charts` 174 passed, 2 failed (`commands.test.ts`, new tests; look at the tests first). `tsc` has two unused helpers in `selection-ops.test.ts`.
-- Edited after that and neither compiled nor tested: capitals and the leading blank in `list.rs`; the guard in `tools/excel-qa/excelqa/excelapp.py`.
-- `tests/common/lists.xlsx` and `lists.json` are older than the cases in `excelqa/lists.py` (capitals, blanks, tables made after the loose cells). Make them again with `python -m excelqa.lists`.
-- To correct: with an empty active column, Excel sorts by the first column of the list (case "empty cell beside").
-- Next: those points, then the test that nothing outside the block changes (engine, and exe with the mouse), all the tests, a row in FINDINGS.md, commit. After it, "After S1" of the coordinator.
+**Now (26 December 2026, branch `feat/sheetlight-beta2`): S1, S2 and H1 of REVIEW-BETA2.md, the keys, what is not done and the build profile are finished. Next is beta 3, with the branch of printing.**
+- Lists: `engine/list.rs` (block, headers), `engine/workbook/lists.rs` (tables), `csv_store/query.rs`, sent by `engine_list_at`. Sort, filter and charts use it. Reference: `excelqa lists`, `tests/lists.rs`.
+- Alt+=: `engine/sums.rs`, sent by `engine_sums_at`. Ctrl+D and Ctrl+R are `EngineOp::Fill` with `copy`. Reference: `excelqa keys`, `tests/keys.rs`. Where they are not those of Excel is in `OWN` of each test and in FINDINGS.md.
+- What is not done is said once, from `src/locales/missing.ts` (search) and `src/files/fidelity.ts` (`limits`, when a file has it).
+- `[profile.release]` is thin LTO with 16 units; `release.mjs` without `--beta` and `run.mjs --published` build in one piece.
+- On the real app: `node src-tauri/tests/app/app.mjs`, with `lists.mjs` for all this.
 
 Branch `feat/sheetlight-fidelity`, its own git worktree. Read this first, then
 `apps/sheetlight/CLAUDE.md`, `apps/sheetlight/docs/ARCHITECTURE.md` and

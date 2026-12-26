@@ -18,7 +18,7 @@ import { classifyNumFmt, currentLocale, parseUserInput, toEditText, type Locale,
 import { buildFunctionList, completionContext, filterFunctions, signatureContext, valueCompletion } from "@/editor/autocomplete";
 import { CellDetailsCache } from "@/editor/details-cache";
 import { genericFunctionInfo, getFunctionInfo, shownName, type FunctionInfo } from "@/editor/functions";
-import { englishName, otherFunctions, readFormula, type FormulaProblem } from "@/editor/language";
+import { englishName, notHere, otherFunctions, readFormula, showFormula, type FormulaProblem } from "@/editor/language";
 import { isMultiCellSelection, moveCell, nextInSelection } from "@/editor/moves";
 import { colorRefs, refHighlights, type ColoredRef } from "@/editor/ref-colors";
 import {
@@ -277,6 +277,14 @@ export class EditSession {
     }
     this.begin(request.cell, request.source, request.initialText);
   };
+
+  /** Starts with a formula of the engine, whose cells are chosen: pointing at others puts them in their place. */
+  propose(cell: CellAddress, formula: string): void {
+    const text = showFormula(formula, this.locale);
+    this.start({ cell, source: "type", initialText: text });
+    // `SUBTOTAL` has what it does before its cells.
+    this.setSelection(text.search(/(?<=[(;,])(\$?[A-Z]+\$?\d|\)$)/), text.length - 1);
+  }
 
   /** Starts editing the active cell in the formula bar (click/focus while idle). */
   startInBar(): void {
@@ -729,7 +737,9 @@ export class EditSession {
     const finalText = typed.startsWith("=") && !asText ? autoCloseFormula(typed, this.locale) : typed;
     const parsed = parseUserInput(finalText, this.locale, { today: this.opts.now?.() ?? new Date(), cellNumFmt: details?.format.numFmt });
     if (parsed.kind !== "formula" || asText) return { finalText, parsed };
-    const reading = readFormula(parsed.input, this.locale, details ? otherFunctions(details.input) : undefined);
+    // The formulas that a file has can be edited.
+    const beyond = details && notHere(details.input) ? null : notHere(parsed.input);
+    const reading = beyond ?? readFormula(parsed.input, this.locale, details ? otherFunctions(details.input) : undefined);
     if (!("message" in reading)) return { finalText, parsed: { ...parsed, input: reading.formula } };
     // `-A1` got its equal sign.
     const added = parsed.input.length - finalText.length;

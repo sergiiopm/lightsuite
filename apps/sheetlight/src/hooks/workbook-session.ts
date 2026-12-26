@@ -5,7 +5,7 @@ import type {
   SelectionHint,
   WorkbookEngine,
 } from "@/engine/contract";
-import type { DocumentId, SheetId } from "@/engine/types";
+import type { CellAddress, DocumentId, SheetId } from "@/engine/types";
 import { getFileName, untitledFileName } from "@/files/path";
 import type { GridHandle, GridViewport } from "@/grid/api";
 import {
@@ -58,6 +58,7 @@ export interface LoadState {
 export interface ShellEditor {
   isEditing(): boolean;
   commit(move: "none"): boolean;
+  propose(cell: CellAddress, formula: string): void;
   cancel(): void;
 }
 

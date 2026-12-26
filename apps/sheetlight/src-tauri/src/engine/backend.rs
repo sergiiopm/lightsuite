@@ -126,6 +126,17 @@ pub trait DocumentBackend: Send {
         let _ = (sheet, cell, input);
         Ok(None)
     }
+    /// The list around a cell, or with several cells what they are as a list. None when there is
+    /// nothing in them.
+    fn list_at(&self, sheet: SheetId, range: CellRange) -> EngineResult<Option<ListInfo>> {
+        let _ = (sheet, range);
+        Ok(None)
+    }
+    /// The totals of some cells, as Alt+= writes them.
+    fn sums_at(&self, sheet: SheetId, range: CellRange) -> EngineResult<SumProposal> {
+        let _ = sheet;
+        Ok(SumProposal { edit: true, cells: Vec::new(), selected: range })
+    }
     /// Another region is going to be used to show numbers and dates: what is known by how it is
     /// shown, as the values of a filter, has to be said in the new one.
     fn change_region(&mut self, region: &Region) {

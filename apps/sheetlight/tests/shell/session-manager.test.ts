@@ -230,6 +230,7 @@ describe("SessionManager: dirty state, save and close", () => {
       session.editor = {
         isEditing: () => editing,
         cancel: () => undefined,
+        propose: () => undefined,
         commit: () => {
           editing = false;
           void manager.applyEdit(session, [{ type: "setCells", sheet: session.activeSheet, cells: [{ row: 0, col: 0, input: "typed" }] }]);

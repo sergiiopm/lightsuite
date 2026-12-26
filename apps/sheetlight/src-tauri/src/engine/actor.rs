@@ -583,6 +583,14 @@ impl EngineState {
         self.doc_mut(doc)?.backend.get_mut().check_rule(sheet, cell, input)
     }
 
+    pub fn list_at(&self, doc: DocumentId, sheet: SheetId, range: CellRange) -> EngineResult<Option<ListInfo>> {
+        self.doc(doc)?.backend.get().list_at(sheet, range)
+    }
+
+    pub fn sums_at(&self, doc: DocumentId, sheet: SheetId, range: CellRange) -> EngineResult<SumProposal> {
+        self.doc(doc)?.backend.get().sums_at(sheet, range)
+    }
+
     /// How numbers and dates are shown from now on, in every document.
     pub fn set_region(&mut self, region: &Region) -> EngineResult<()> {
         let new = workbook::number_format::Regional::of(region).ok_or_else(|| EngineError::new(EngineErrorCode::InvalidOp, "No se pudo completar la operación."))?;

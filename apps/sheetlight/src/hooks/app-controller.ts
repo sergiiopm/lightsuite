@@ -63,6 +63,13 @@ export interface Notice {
   readonly message: string;
   /** What it is about, so that what happens next can take it away: saving a workbook. */
   readonly about?: string;
+  /** Something to do about it, as long as nothing else changes. */
+  readonly action?: NoticeAction;
+}
+
+export interface NoticeAction {
+  readonly label: string;
+  readonly run: () => void | Promise<void>;
 }
 
 export interface MenuAnchor {
@@ -167,6 +174,7 @@ export class AppController {
     this.manager = new SessionManager(deps.engine, deps.files, {
       onError: (message, about) => this.notify(message, "error", about),
       onSettled: (about) => this.notices.update((list) => (list.some((n) => n.about === about) ? list.filter((n) => n.about !== about) : list)),
+      onChange: () => this.dropOffers(),
       onInfo: (message) => this.notify(message, "info"),
       onPathUsed: (path) => this.settings.addRecentFile(path),
       destroyWindow: deps.destroyWindow,
@@ -214,8 +222,8 @@ export class AppController {
   // ----- notices & dialogs ---------------------------------------------------
 
   /** They do not pile up: one with information, one for each thing that failed, and never more than two of those. */
-  notify(message: string, kind: Notice["kind"] = "info", about?: string): void {
-    const notice: Notice = { id: nextNoticeId++, kind, message, about };
+  notify(message: string, kind: Notice["kind"] = "info", about?: string, action?: NoticeAction): void {
+    const notice: Notice = { id: nextNoticeId++, kind, message, about, action };
     this.notices.update((list) => {
       const rest = list.filter((n) => n.message !== message && (kind === "info" ? n.kind !== "info" : about === undefined || n.about !== about));
       const errors = [...rest, notice].filter((n) => n.kind === "error").slice(-2);
@@ -225,6 +233,11 @@ export class AppController {
 
   dismissNotice(id: number): void {
     this.notices.update((list) => list.filter((n) => n.id !== id));
+  }
+
+  /** What a notice offers is about the last change of the workbook in view. */
+  private dropOffers(): void {
+    this.notices.update((list) => (list.some((n) => n.action) ? list.filter((n) => !n.action) : list));
   }
 
   openDialog(state: DialogState): void {
@@ -265,6 +278,7 @@ export class AppController {
     if (session === this.boundSession) return;
     this.unbindSession?.();
     this.boundSession = session;
+    this.dropOffers();
     this.activeCell.set(null);
     this.cellRule.set(null);
     this.ruleList.set(false);

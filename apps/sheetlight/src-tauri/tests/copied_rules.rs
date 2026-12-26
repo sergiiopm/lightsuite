@@ -143,7 +143,7 @@ impl Book {
     }
 
     fn fill(&self, source: &str, target: &str) {
-        self.apply(EngineOp::Fill { sheet: self.sheet, source: range(source), target: range(target) });
+        self.apply(EngineOp::Fill { sheet: self.sheet, source: range(source), target: range(target), copy: false });
     }
 
     fn clear(&self, what: ClearWhat) {

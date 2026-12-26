@@ -96,7 +96,7 @@ fn deleting_rows_leaves_the_hidden_ones() {
 fn filling_and_typing_in_a_selection_skip_the_hidden_rows() {
     for list in both() {
         let sheet = list.sheet;
-        list.apply(vec![EngineOp::Fill { sheet, source: b(1, 1), target: b(1, 7) }]);
+        list.apply(vec![EngineOp::Fill { sheet, source: b(1, 1), target: b(1, 7), copy: false }]);
         list.check("1 2 1 4 1 6 1 8 -");
         list.actor.undo(list.doc);
         let cells = (1..=7).map(|row| CellInput { row, col: 1, input: "9".into(), num_fmt: None, typed: None }).collect();

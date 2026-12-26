@@ -13,6 +13,8 @@ import { familiesWith } from "../fonts";
 import { OkCancel, type CloseProps } from "./parts";
 
 const MAX_LEVELS = 64;
+/** Those that the list offers. */
+const MAX_COLUMNS = 500;
 
 export function SortDialog({ onClose }: CloseProps) {
   const controller = useController();
@@ -32,7 +34,10 @@ export function SortDialog({ onClose }: CloseProps) {
   }, [controller, onClose]);
   if (!setup) return null;
 
-  const columns = setup.columns.map(({ col }) => ({ value: String(col), label: (hasHeader && setup.headerLabels[col - setup.range.c0]) || t("msg.column", { name: colName(col) }) }));
+  const columns = Array.from({ length: Math.min(setup.range.c1 - setup.range.c0 + 1, MAX_COLUMNS) }, (_, i) => {
+    const col = setup.range.c0 + i;
+    return { value: String(col), label: (hasHeader && setup.headerLabels[i]) || t("msg.column", { name: colName(col) }) };
+  });
   const change = (index: number, patch: Partial<SortKey>) => setLevels(levels.map((level, at) => (at === index ? { ...level, ...patch } : level)));
   return (
     <Dialog title={t("dlg.sort")} width={520} onClose={onClose} footer={<OkCancel onClose={onClose} ok={t("dlg.sort")} />} onSubmit={() => {

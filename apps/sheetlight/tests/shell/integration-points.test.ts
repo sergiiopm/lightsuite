@@ -15,6 +15,10 @@ function fakeEditor(editing: boolean, accept = true) {
       if (accept) editor.editing = false;
       return accept;
     },
+    propose: (_, formula) => {
+      calls.push(formula);
+      editor.editing = true;
+    },
     cancel: () => {
       calls.push("cancel");
       editor.editing = false;

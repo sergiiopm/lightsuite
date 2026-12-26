@@ -311,6 +311,9 @@ export function shellCommandDefs(c: AppController): Def[] {
     { id: "chart.delete", group: "chart", enabled: () => c.charts.selected.get() !== null, run: run(() => c.charts.selected.get()?.remove()) },
 
     // ----- Data
+    { id: "edit.fillDown", group: "edit", shortcut: "Mod+D", enabled: has, run: run(() => data.fillFrom(c, "down")) },
+    { id: "edit.fillRight", group: "edit", shortcut: "Mod+R", enabled: has, run: run(() => data.fillFrom(c, "right")) },
+    { id: "edit.sum", group: "edit", shortcut: "Alt+=", enabled: has, run: run(() => data.autoSum(c)) },
     { id: "data.sortAsc", group: "data", enabled: has, run: run(() => data.sortQuick(c, true)) },
     { id: "data.sortDesc", group: "data", enabled: has, run: run(() => data.sortQuick(c, false)) },
     { id: "data.sortCustom", group: "data", enabled: has, run: run(() => c.openDialog({ kind: "sortCustom" })) },

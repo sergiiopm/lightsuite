@@ -10,22 +10,24 @@ import { UNITED_STATES, pause, until } from "./harness.mjs";
 
 const files = path.join(path.dirname(fileURLToPath(import.meta.url)), "files");
 
-/** What every cell of the workbook has: its formula and what it shows. The hidden rows of a sheet are in `hidden`. */
-const snapshot = (page, name) => page.evaluate(async (file) => {
+/** What every cell of the workbook has: its formula and what it shows. The hidden rows of a sheet are in `hidden`, and where its filter is in `filters`. */
+export const snapshot = (page, name) => page.evaluate(async (file) => {
   const invoke = window.__TAURI_INTERNALS__.invoke;
   let info;
   for (let doc = 1; doc < 20 && !info?.path?.endsWith(file); doc += 1) info = await invoke("engine_get_document_info", { doc }).catch(() => info);
   const cells = {};
   const hidden = {};
+  const filters = {};
   for (const { id, name: sheet } of info.sheets) {
     cells[sheet] = {};
     const asked = [];
     for (let row = 0; row < 24; row += 1) for (let col = 0; col < 9; col += 1) asked.push(invoke("engine_get_cell", { doc: info.doc, sheet: id, cell: { row, col } }));
     for (const { row, col, input, display } of await Promise.all(asked)) if (input) cells[sheet][`${"ABCDEFGHI"[col]}${row + 1}`] = [input, display];
-    const { rowOverrides } = await invoke("engine_get_sheet_info", { doc: info.doc, sheet: id });
+    const { rowOverrides, autoFilter } = await invoke("engine_get_sheet_info", { doc: info.doc, sheet: id });
+    filters[sheet] = autoFilter?.range ?? null;
     hidden[sheet] = rowOverrides.filter((row) => row.hidden).map((row) => row.index + 1);
   }
-  return { cells, hidden };
+  return { cells, hidden, filters };
 }, name);
 
 export const day = {

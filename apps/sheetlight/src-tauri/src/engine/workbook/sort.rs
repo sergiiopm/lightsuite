@@ -16,7 +16,7 @@ impl WorkbookBackend {
         if keys.is_empty() {
             return Ok(());
         }
-        let range = self.current_region(sheet, range)?;
+        let range = self.sort_range(sheet, range)?;
         if keys.iter().any(|k| k.col < range.c0 || k.col > range.c1) {
             return Err(invalid("La columna de ordenación está fuera del rango."));
         }
@@ -27,6 +27,9 @@ impl WorkbookBackend {
         }
         if (range.r1 - first + 1) as u64 * (range.c1 - range.c0 + 1) as u64 > 5_000_000 {
             return Err(EngineError::new(EngineErrorCode::TooLarge, "El rango es demasiado grande para ordenarlo."));
+        }
+        if self.splits_table(sheet, CellRange { r0: first, ..range }) {
+            return Err(invalid("No se puede ordenar solo una parte de una tabla."));
         }
         {
             let ws = self.worksheet(sheet)?;

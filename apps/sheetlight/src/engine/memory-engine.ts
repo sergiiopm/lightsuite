@@ -25,6 +25,8 @@ import {
   type FunctionName,
   type RangeValues,
   type Recovery,
+  type ListInfo,
+  type SumProposal,
   type RuleBreach,
   type SaveOptions,
   type SaveResult,
@@ -40,6 +42,7 @@ import {
   MAX_COLS,
   MAX_ROWS,
   rangeContains,
+  rangeName,
   type CellAddress,
   type CellRange,
   type Direction,
@@ -366,6 +369,8 @@ export class MemoryEngine implements WorkbookEngine {
 
   async find(id: DocumentId, query: FindQuery): Promise<FindMatch[]> {
     const doc = this.doc(id);
+    // The real engine refuses the query.
+    if (!Number.isInteger(query.limit) || query.limit < 0 || query.limit > 0xffff_ffff) throw new Error("limit out of range");
     const needle = query.matchCase ? query.text : query.text.toLowerCase();
     const matches: FindMatch[] = [];
     for (const sheet of doc.sheets) {
@@ -397,6 +402,53 @@ export class MemoryEngine implements WorkbookEngine {
 
   async checkRule(): Promise<RuleBreach | null> {
     return null;
+  }
+
+  /** Only by the kind of the cells: this engine has no tables, and the looks are for the real one. */
+  async listAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ListInfo | null> {
+    const cells = [...this.sheet(this.doc(doc), sheet).cells].filter(([, cell]) => cell.input !== "").map(([k, cell]) => ({ ...parseKey(k), kind: valueOf(cell.input).type }));
+    const kindAt = (row: number, col: number) => cells.find((cell) => cell.row === row && cell.col === col)?.kind;
+    const grow = (from: CellRange): CellRange => {
+      let r = from;
+      for (let more = true; more; ) {
+        more = false;
+        for (const { row, col } of cells) {
+          if (row < r.r0 - 1 || row > r.r1 + 1 || col < r.c0 - 1 || col > r.c1 + 1 || rangeContains(r, row, col)) continue;
+          r = { r0: Math.min(r.r0, row), c0: Math.min(r.c0, col), r1: Math.max(r.r1, row), c1: Math.max(r.c1, col) };
+          more = true;
+        }
+      }
+      return r;
+    };
+    const one = range.r0 === range.r1 && range.c0 === range.c1;
+    const inside = one ? [] : cells.filter(({ row, col }) => rangeContains(range, row, col));
+    if (!one && !inside.length) return null;
+    const list = one ? grow(range) : {
+      r0: Math.min(...inside.map((c) => c.row)), c0: Math.min(...inside.map((c) => c.col)),
+      r1: Math.max(...inside.map((c) => c.row)), c1: Math.max(...inside.map((c) => c.col)),
+    };
+    if (list.r0 === list.r1 && list.c0 === list.c1 && !kindAt(list.r0, list.c0)) return null;
+    let headerRows = 0;
+    let texts = true;
+    for (let col = list.c0; col <= list.c1; col += 1) {
+      const [up, down] = [kindAt(list.r0, col), kindAt(list.r0 + 1, col)];
+      texts &&= up === "text";
+      if (up && down && up !== down) headerRows = 1;
+    }
+    const whole = grow(list);
+    return { range: list, headerRows, sure: headerRows ? texts : !texts, table: false, wider: !one && (whole.c0 < list.c0 || whole.c1 > list.c1) ? whole : null };
+  }
+
+  /** The numbers just above each cell. */
+  async sumsAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<SumProposal> {
+    const { cells } = this.sheet(this.doc(doc), sheet);
+    const number = (row: number, col: number) => valueOf(cells.get(key(row, col))?.input ?? "").type === "number";
+    const sums = Array.from({ length: range.c1 - range.c0 + 1 }, (_, i) => range.c0 + i).flatMap((col) => {
+      let top = range.r0;
+      while (top > 0 && number(top - 1, col)) top -= 1;
+      return top === range.r0 ? [] : [{ row: range.r0, col, input: `=SUM(${rangeName({ r0: top, c0: col, r1: range.r0 - 1, c1: col })})` }];
+    });
+    return { edit: sums.length === 0 || range.c0 === range.c1, cells: sums, selected: range };
   }
 
   async setRegion(): Promise<void> {}

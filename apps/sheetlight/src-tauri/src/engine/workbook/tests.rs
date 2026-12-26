@@ -436,9 +436,9 @@ fn find_and_replace() {
 fn fill_series_numbers_and_formulas() {
     let (mut b, s) = wb();
     apply(&mut b, vec![cells(s, &[(0, 0, "1"), (1, 0, "3"), (0, 1, "=A1*10")])]);
-    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 0, 1, 0), target: r(0, 0, 4, 0) }]);
+    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 0, 1, 0), target: r(0, 0, 4, 0), copy: false }]);
     assert_eq!(column(&b, s, 0, 5), vec!["1", "3", "5", "7", "9"]);
-    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 1, 0, 1), target: r(0, 1, 2, 1) }]);
+    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 1, 0, 1), target: r(0, 1, 2, 1), copy: false }]);
     assert_eq!(column(&b, s, 1, 3), vec!["=A1*10", "=A2*10", "=A3*10"]);
     assert_eq!(details(&b, s, 2, 1).value, CellValue::Number { value: 50.0 });
 }
@@ -447,7 +447,7 @@ fn fill_series_numbers_and_formulas() {
 fn fill_month_names() {
     let (mut b, s) = wb();
     apply(&mut b, vec![cells(s, &[(0, 0, "enero")])]);
-    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 0, 0, 0), target: r(0, 0, 2, 0) }]);
+    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 0, 0, 0), target: r(0, 0, 2, 0), copy: false }]);
     assert_eq!(column(&b, s, 0, 3), vec!["enero", "febrero", "marzo"]);
 }
 

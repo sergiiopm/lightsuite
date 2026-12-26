@@ -64,7 +64,7 @@ impl Sheet {
     }
 
     fn fill(&self, source: CellRange, target: CellRange) -> ApplyResult {
-        self.op(EngineOp::Fill { sheet: self.sheet, source, target })
+        self.op(EngineOp::Fill { sheet: self.sheet, source, target, copy: false })
     }
 
     fn edge(&self, row: u32, col: u32, dir: Direction) -> (u32, u32) {

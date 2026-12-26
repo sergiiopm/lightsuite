@@ -360,6 +360,28 @@ export interface CellRule {
   readonly prompt: { readonly title: string; readonly text: string } | null;
 }
 
+/** A list of the sheet: the one around a cell, or some cells taken as one. */
+export interface ListInfo {
+  readonly range: CellRange;
+  /** Rows at the top that look like headers: 0, 1 or 2. */
+  readonly headerRows: number;
+  /** Whether that leaves no doubt. */
+  readonly sure: boolean;
+  /** It is a table of the workbook, without its totals. */
+  readonly table: boolean;
+  /** For several cells, when there is more at their sides: the whole of what they are part of. */
+  readonly wider: CellRange | null;
+}
+
+/** What Alt+= writes in some cells. */
+export interface SumProposal {
+  /** Only a proposal, to go on typing in the cell. It may have none. */
+  readonly edit: boolean;
+  readonly cells: ReadonlyArray<CellInput>;
+  /** The numbers and their totals. */
+  readonly selected: CellRange;
+}
+
 /** `stop` has to be corrected; with the other two, the user may keep what they typed. */
 export type RuleLevel = "stop" | "warning" | "information";
 
@@ -650,7 +672,7 @@ export type EngineOp =
   // cells
   | { readonly type: "setCells"; readonly sheet: SheetId; readonly cells: ReadonlyArray<CellInput> }
   | { readonly type: "clear"; readonly sheet: SheetId; readonly ranges: ReadonlyArray<CellRange>; readonly what: ClearWhat }
-  | { readonly type: "fill"; readonly sheet: SheetId; readonly source: CellRange; readonly target: CellRange }
+  | { readonly type: "fill"; readonly sheet: SheetId; readonly source: CellRange; readonly target: CellRange; /** Ctrl+D and Ctrl+R: no series, and the selection stays. */ readonly copy?: boolean }
   | { readonly type: "paste"; readonly sheet: SheetId; readonly target: CellRange; readonly source: PasteSource; readonly mode: PasteMode }
   | { readonly type: "sort"; readonly sheet: SheetId; readonly range: CellRange; readonly keys: ReadonlyArray<SortKey>; readonly hasHeader: boolean }
   | { readonly type: "replace"; readonly query: FindQuery; readonly replacement: string; readonly all: boolean; readonly at?: { readonly sheet: SheetId; readonly row: number; readonly col: number } }
@@ -846,6 +868,12 @@ export interface WorkbookEngine {
    * is pasted or filled.
    */
   checkRule(doc: DocumentId, sheet: SheetId, cell: CellAddress, input: string): Promise<RuleBreach | null>;
+  /**
+   * The list that goes together around a cell, or what several cells are as a list. It is the only
+   * rule for that: the used range of the sheet has other lists too.
+   */
+  listAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ListInfo | null>;
+  sumsAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<SumProposal>;
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]>;
   /** From the one at the back to the one in front. */
   getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]>;

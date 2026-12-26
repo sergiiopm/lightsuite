@@ -25,6 +25,8 @@ import {
   type RangeValues,
   type Recovery,
   type Region,
+  type ListInfo,
+  type SumProposal,
   type RuleBreach,
   type SaveOptions,
   type SaveResult,
@@ -144,6 +146,14 @@ export class TauriEngine implements WorkbookEngine {
 
   checkRule(doc: DocumentId, sheet: SheetId, cell: CellAddress, input: string): Promise<RuleBreach | null> {
     return call("engine_check_rule", { doc, sheet, cell, input });
+  }
+
+  listAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ListInfo | null> {
+    return call("engine_list_at", { doc, sheet, range });
+  }
+
+  sumsAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<SumProposal> {
+    return call("engine_sums_at", { doc, sheet, range });
   }
 
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]> {

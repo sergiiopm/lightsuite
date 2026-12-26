@@ -10,7 +10,7 @@ use ironcalc_base::types::Workbook;
 use super::display::RawValue;
 use super::history::Batch;
 use super::ops::{invalid, runs};
-use super::queries::{hidden_rows, used_bounds};
+use super::queries::hidden_rows;
 use super::{ic_col, ic_row, number_format, AutoFilter, WorkbookBackend};
 use crate::engine::types::*;
 use crate::engine::visible::Filtered;
@@ -64,63 +64,12 @@ impl WorkbookBackend {
         Ok(())
     }
 
-    /// Whether a cell (0-based) holds a non-empty value.
-    pub(crate) fn has_value(&self, sheet_index: u32, row: u32, col: u32) -> bool {
-        let ws = &self.model().workbook.worksheets[sheet_index as usize];
-        match ws.sheet_data.cell(ic_row(row), ic_col(col)) {
-            None => false,
-            Some(cell) => {
-                cell.has_formula()
-                    || !super::display::raw_value(&cell, &self.model().workbook.shared_strings).is_empty()
-            }
-        }
-    }
-
     fn segment_has_value(&self, sheet_index: u32, row: u32, c0: u32, c1: u32) -> bool {
         let ws = &self.model().workbook.worksheets[sheet_index as usize];
         let shared = &self.model().workbook.shared_strings;
         ws.sheet_data
             .cells_in_row_between(ic_row(row), ic_col(c0), ic_col(c1))
             .any(|(_, cell)| cell.has_formula() || !super::display::raw_value(&cell, shared).is_empty())
-    }
-
-    /// Excel's "current region": the block of non-empty cells around `range`
-    /// bounded by empty rows and columns. Whole rows/columns are clamped to
-    /// the used area.
-    pub(crate) fn current_region(&self, sheet: SheetId, range: CellRange) -> EngineResult<CellRange> {
-        let sheet_index = self.sheet_index(sheet)?;
-        let ws = self.worksheet(sheet)?;
-        let Some(bounds) = used_bounds(ws) else { return Ok(range) };
-        let (last_row, last_col) = ((bounds.r1 - 1) as u32, (bounds.c1 - 1) as u32);
-        let mut r = CellRange { r0: range.r0, c0: range.c0, r1: range.r1.min(last_row.max(range.r0)), c1: range.c1.min(last_col.max(range.c0)) };
-        if r.r0 != r.r1 || r.c0 != r.c1 {
-            return Ok(r);
-        }
-        // Grow while a bordering row/column segment holds data.
-        for _ in 0..100_000 {
-            let mut grown = false;
-            if r.r0 > 0 && self.segment_has_value(sheet_index, r.r0 - 1, r.c0.saturating_sub(1), (r.c1 + 1).min(last_col.max(r.c1))) {
-                r.r0 -= 1;
-                grown = true;
-            }
-            if r.r1 < last_row && self.segment_has_value(sheet_index, r.r1 + 1, r.c0.saturating_sub(1), (r.c1 + 1).min(last_col.max(r.c1))) {
-                r.r1 += 1;
-                grown = true;
-            }
-            let rows = r.r0.saturating_sub(1)..=(r.r1 + 1).min(last_row.max(r.r1));
-            if r.c0 > 0 && rows.clone().any(|row| self.has_value(sheet_index, row, r.c0 - 1)) {
-                r.c0 -= 1;
-                grown = true;
-            }
-            if r.c1 < last_col && rows.clone().any(|row| self.has_value(sheet_index, row, r.c1 + 1)) {
-                r.c1 += 1;
-                grown = true;
-            }
-            if !grown {
-                break;
-            }
-        }
-        Ok(r)
     }
 
     pub(crate) fn op_set_auto_filter(&mut self, b: &mut Batch, sheet: SheetId, range: Option<CellRange>) -> EngineResult<()> {
@@ -135,7 +84,7 @@ impl WorkbookBackend {
         let filter = match range {
             None => None,
             Some(range) => {
-                let mut region = self.current_region(sheet, range)?;
+                let mut region = self.filter_range(sheet, range)?;
                 if region.r1 == region.r0 {
                     // Header only: include the data below it.
                     while region.r1 + 1 < MAX_ROWS && self.segment_has_value(sheet_index, region.r1 + 1, region.c0, region.c1) {

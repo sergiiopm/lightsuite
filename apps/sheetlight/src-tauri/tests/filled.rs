@@ -27,8 +27,8 @@ fn series_go_on_as_in_excel() {
             actor.apply(doc, vec![EngineOp::SetCells { sheet, cells: vec![CellInput { row: 10 + i as u32, col, input, num_fmt, typed: None }] }]).unwrap();
         }
         let from = CellRange { r0: 10, c0: col, r1: last, c1: col };
-        actor.apply(doc, vec![EngineOp::Fill { sheet, source: from, target: CellRange { r1: last + 7, ..from } }]).unwrap();
-        actor.apply(doc, vec![EngineOp::Fill { sheet, source: from, target: CellRange { r0: 6, ..from } }]).unwrap();
+        actor.apply(doc, vec![EngineOp::Fill { sheet, source: from, target: CellRange { r1: last + 7, ..from }, copy: false }]).unwrap();
+        actor.apply(doc, vec![EngineOp::Fill { sheet, source: from, target: CellRange { r0: 6, ..from }, copy: false }]).unwrap();
         for (name, rows) in [("down", (last + 1..=last + 7).collect::<Vec<_>>()), ("up", (6..10).rev().collect())] {
             let here: Vec<Value> = rows
                 .into_iter()

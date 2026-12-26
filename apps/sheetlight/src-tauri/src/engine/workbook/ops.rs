@@ -85,8 +85,8 @@ impl WorkbookBackend {
                 bounds.map_or(Ok(()), |range| self.grow_tables(b, *sheet, range, false))
             }
             EngineOp::Clear { sheet, ranges, what } => self.op_clear(b, *sheet, ranges, *what),
-            EngineOp::Fill { sheet, source, target } => {
-                self.op_fill(b, *sheet, norm(*source), norm(*target))?;
+            EngineOp::Fill { sheet, source, target, copy } => {
+                self.op_fill(b, *sheet, norm(*source), norm(*target), *copy)?;
                 self.grow_tables(b, *sheet, norm(*target), true)
             }
             EngineOp::Paste { sheet, target, source, mode } => {

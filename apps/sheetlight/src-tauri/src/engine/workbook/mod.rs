@@ -16,6 +16,7 @@ mod functions;
 mod filter;
 mod find;
 mod history;
+mod lists;
 mod io;
 mod locale_in;
 mod move_cells;
@@ -593,6 +594,14 @@ impl DocumentBackend for WorkbookBackend {
 
     fn check_rule(&mut self, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Option<RuleBreach>> {
         self.check_rule_impl(sheet, cell, input)
+    }
+
+    fn list_at(&self, sheet: SheetId, range: CellRange) -> EngineResult<Option<ListInfo>> {
+        self.list_of(sheet, range)
+    }
+
+    fn sums_at(&self, sheet: SheetId, range: CellRange) -> EngineResult<SumProposal> {
+        self.sums_of(sheet, range)
     }
 
     fn change_region(&mut self, region: &Region) {

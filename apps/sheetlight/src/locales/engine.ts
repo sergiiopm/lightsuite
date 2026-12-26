@@ -50,6 +50,7 @@ const ENGLISH: ReadonlyArray<readonly [es: string, en: string]> = [
   ["La columna está fuera del rango filtrado.", "The column is outside the filtered range."],
   ["La columna está fuera del filtro.", "The column is outside the filter."],
   ["La columna de ordenación está fuera del rango.", "The column to sort by is outside the range."],
+  ["No se puede ordenar solo una parte de una tabla.", "Only a part of a table cannot be sorted."],
   ["No se puede ordenar un rango con celdas combinadas.", "A range with merged cells cannot be sorted."],
   ["No se encontró el archivo.", "The file was not found."],
   ["No hay permiso para abrir el archivo.", "There is no permission to open the file."],

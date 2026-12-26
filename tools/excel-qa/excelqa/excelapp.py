@@ -128,9 +128,12 @@ class Excel:
         self._file.write_text(json.dumps(self.record | {"owner": os.getpid(), "owner_created": created_at(os.getpid())}))
         quiet = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
         nothing = subprocess.DEVNULL
-        subprocess.Popen(
-            [sys.executable, "-m", "excelqa.excelapp", str(self._file)],
-            cwd=TOOL_DIR, creationflags=quiet, stdin=nothing, stdout=nothing, stderr=nothing,
+        # From a process that ends at once: `timeout` of Git Bash cuts all the descendants too, and
+        # the guard is not one of them when its parent is gone.
+        start = "import subprocess, sys; subprocess.Popen([sys.executable, '-m', 'excelqa.excelapp', sys.argv[1]], creationflags=int(sys.argv[2]))"
+        subprocess.run(
+            [sys.executable, "-c", start, str(self._file), str(quiet)],
+            cwd=TOOL_DIR, creationflags=quiet, stdin=nothing, stdout=nothing, stderr=nothing, check=True,
         )
         self.app.Visible = False
         self.app.DisplayAlerts = False

@@ -8,7 +8,7 @@ import { ChartDialog, type ChartDialogEdit, type ChartDialogInsert, type ChartDr
 import { onChartInsertRequest, type ChartInsertRequest } from "@/charts/commands";
 import { ChartLayerController } from "@/charts/controller";
 import { anchorNextTo } from "@/charts/geometry";
-import { currentRegion, trimEmpty } from "@/charts/infer";
+import { trimEmpty } from "@/charts/infer";
 import { CHART_VARIANTS, variantOf } from "@/charts/variants";
 import type { SelectedChart } from "@/hooks/chart-integration";
 
@@ -35,8 +35,9 @@ async function sourceBlock(engine: WorkbookEngine, doc: DocumentId, sheet: Sheet
   const range = req.ranges[0];
   if (!range) return null;
   if (range.r0 === range.r1 && range.c0 === range.c1) {
-    const region = await currentRegion(engine, doc, sheet, req.active);
-    return region.r0 === region.r1 && region.c0 === region.c1 ? null : region;
+    const { row, col } = req.active;
+    const list = (await engine.listAt(doc, sheet, { r0: row, c0: col, r1: row, c1: col }))?.range;
+    return !list || (list.r0 === list.r1 && list.c0 === list.c1) ? null : list;
   }
   const info = await engine.getSheetInfo(doc, sheet);
   const used = info.usedRange;

@@ -56,6 +56,8 @@ export interface SessionManagerHooks {
   /** What had failed is right now. */
   onSettled?(about: string): void;
   onInfo(message: string): void;
+  /** A workbook has changed. */
+  onChange?(): void;
   /** A document was opened from or saved to `path` (recent files). */
   onPathUsed?(path: string): void;
   /** Really closes the native window (after the unsaved-changes walk). */
@@ -517,6 +519,7 @@ export class SessionManager {
     }
     return session.track(sent.then((entry) => entry?.result ?? null).then((result) => {
       if (!result) return result;
+      this.hooks.onChange?.();
       session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
       if (result.doubtful?.length) this.hooks.onInfo(t("msg.doubtful", { count: result.doubtful.length, list: joinList(result.doubtful.map((name) => functionName(name, currentLocale().functions))) }));
       return result;
@@ -549,6 +552,7 @@ export class SessionManager {
   }
 
   private async afterApply(session: WorkbookSession, result: ApplyResult): Promise<void> {
+    this.hooks.onChange?.();
     session.patchInfo({ dirty: result.dirty, canUndo: result.canUndo, canRedo: result.canRedo });
     if (result.lost?.length) this.hooks.onInfo(t("msg.copyWithout", { list: joinList(result.lost.map((feature) => featureLabel(feature, 2))) }));
     if (result.asValues) this.hooks.onInfo(t("msg.asValues", { count: result.asValues }));

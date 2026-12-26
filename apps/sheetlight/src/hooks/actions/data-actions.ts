@@ -1,17 +1,17 @@
 import { t } from "@/app/i18n";
-import type { ApplyResult, EngineOp, RuleEntry, SheetInfo, SortKey } from "@/engine/contract";
-import { colName, rangeContains, type CellRange, type SheetId } from "@/engine/types";
+import type { ApplyResult, EngineOp, ListInfo, RuleEntry, SheetInfo, SortKey } from "@/engine/contract";
+import { MAX_COLS, MAX_ROWS, rangeContains, rangeName, type CellRange, type SheetId } from "@/engine/types";
 import { filterAt, filtersOf, tableAt } from "@/lib/filters";
 import type { AppController, MenuAnchor } from "@/hooks/app-controller";
+import { errorMessage } from "@/hooks/session-manager";
 import {
   activeRangeOf,
   axisIndices,
-  dataRangeFor,
   deleteColsOps,
   deleteRowsOps,
-  guessHasHeader,
   insertColsOps,
   insertRowsOps,
+  isSingleCell,
   rangeSelection,
   shiftCellsOps,
   smartStructureOps,
@@ -75,41 +75,55 @@ async function sheetInfo(c: AppController): Promise<SheetInfo | null> {
   }
 }
 
+/** The list that some cells are about: the one around a cell, or those cells. */
+async function listAt(c: AppController, sheet: SheetId, range: CellRange): Promise<ListInfo | null> {
+  const session = c.session;
+  return session ? session.after(() => c.engine.listAt(session.doc, sheet, range)) : null;
+}
+
+/** Sorting only a part of the columns takes each cell away from the rest of its row. */
+async function widened(c: AppController, sheet: SheetId, list: ListInfo): Promise<ListInfo | null> {
+  if (!list.wider) return list;
+  const choice = await c.manager.ask({
+    title: t("dlg.widenTitle"),
+    text: t("dlg.widenText", { range: rangeName(list.range), whole: rangeName(list.wider) }),
+    choices: [{ id: "only", label: t("dlg.widenOnly") }, { id: "widen", label: t("dlg.widen") }],
+  });
+  return choice === "widen" ? listAt(c, sheet, list.wider) : choice === "only" ? list : null;
+}
+
 export interface SortSetup {
   readonly range: CellRange;
   readonly hasHeader: boolean;
-  /** Column choices for the levels: absolute index + label ("Columna B" or the header text). */
-  readonly columns: ReadonlyArray<{ readonly col: number; readonly label: string }>;
+  /** Whether it is clear that the first row is a header, or that it is not. */
+  readonly sure: boolean;
   readonly headerLabels: ReadonlyArray<string>;
   readonly activeCol: number;
 }
 
-/** Range, header guess and column labels for sorting the current selection. */
+/** What to sort from the current selection, its header and the texts of it. */
 export async function prepareSort(c: AppController): Promise<SortSetup | null> {
   const session = c.session;
   const s = c.selection;
   if (!session || !s) return null;
-  const info = await sheetInfo(c);
-  const range = dataRangeFor(activeRangeOf(s), info?.usedRange ?? null);
-  if (!range) {
-    c.notify(t("msg.sortNeedsData"), "info");
+  try {
+    const found = await listAt(c, s.sheet, activeRangeOf(s));
+    if (!found) {
+      c.notify(t("msg.sortNeedsData"), "info");
+      return null;
+    }
+    const list = await widened(c, s.sheet, found);
+    if (!list) return null;
+    // Of two rows of headers, only the second one is for its columns.
+    const range = { ...list.range, r0: list.range.r0 + Math.max(list.headerRows, 1) - 1 };
+    const top = await session.after(() => c.engine.getRangeValues(session.doc, s.sheet, { ...range, r1: range.r0 }));
+    // From an empty cell beside the list, Excel goes by the first column.
+    const activeCol = s.active.col >= range.c0 && s.active.col <= range.c1 ? s.active.col : range.c0;
+    return { range, hasHeader: list.headerRows > 0, sure: list.sure, headerLabels: top.display[0] ?? [], activeCol };
+  } catch (error) {
+    c.notify(errorMessage(error), "error");
     return null;
   }
-  let hasHeader = false;
-  let headerLabels: string[] = [];
-  try {
-    const top = await session.after(() => c.engine.getRangeValues(session.doc, s.sheet, { ...range, r1: Math.min(range.r1, range.r0 + 1) }));
-    hasHeader = guessHasHeader(top);
-    headerLabels = [...(top.display[0] ?? [])];
-  } catch {
-    hasHeader = false;
-  }
-  const columns = [];
-  for (let col = range.c0; col <= range.c1 && columns.length < 500; col += 1) {
-    columns.push({ col, label: t("msg.column", { name: colName(col) }) });
-  }
-  const activeCol = Math.min(Math.max(s.active.col, range.c0), range.c1);
-  return { range, hasHeader, columns, headerLabels, activeCol };
 }
 
 export async function sortRange(c: AppController, range: CellRange, keys: ReadonlyArray<SortKey>, hasHeader: boolean): Promise<ApplyResult | null> {
@@ -127,7 +141,60 @@ export async function sortRange(c: AppController, range: CellRange, keys: Readon
 export async function sortQuick(c: AppController, ascending: boolean): Promise<void> {
   const setup = await prepareSort(c);
   if (!setup) return;
-  await sortRange(c, setup.range, [{ col: setup.activeCol, ascending }], setup.hasHeader);
+  const { range, hasHeader, sure, activeCol } = setup;
+  const session = c.session;
+  const keys = [{ col: activeCol, ascending }];
+  const result = await sortRange(c, range, keys, hasHeader);
+  if (!result || !session || sure || range.r0 === range.r1) return;
+  c.notify(t(hasHeader ? "msg.sortedUnder" : "msg.sortedAll", { row: range.r0 + 1 }), "info", undefined, {
+    label: t(hasHeader ? "msg.sortItToo" : "msg.itIsHeader"),
+    // The notice is gone as soon as anything else changes, so the last step is still that one.
+    run: async () => {
+      if (result.affected > 0 && !(await c.manager.undo(session))) return;
+      await sortRange(c, range, keys, !hasHeader);
+    },
+  });
+}
+
+// ----- fill --------------------------------------------------------------------------
+
+/**
+ * Ctrl+D and Ctrl+R: the first row or column of the selection goes over the rest of it, or the one
+ * before when the selection has only one. It copies, and formulas move with it: there are no series.
+ */
+export async function fillFrom(c: AppController, way: "down" | "right"): Promise<void> {
+  const s = c.selection;
+  if (!s) return;
+  const used = (await sheetInfo(c))?.usedRange;
+  const ops = s.ranges.flatMap((range): EngineOp[] => {
+    const down = way === "down";
+    const [from, to] = down ? [range.r0, range.r1] : [range.c0, range.c1];
+    const first = from === to ? from - 1 : from;
+    // Whole columns and rows, as far as there is something.
+    const target = { ...range, r1: Math.min(range.r1, Math.max(range.r0, used?.r1 ?? 0)), c1: Math.min(range.c1, Math.max(range.c0, used?.c1 ?? 0)) };
+    const cut = { ...(range.r1 === MAX_ROWS - 1 || range.c1 === MAX_COLS - 1 ? target : range) };
+    if (first < 0) return [];
+    const source = down ? { ...cut, r0: first, r1: first } : { ...cut, c0: first, c1: first };
+    return [{ type: "fill", sheet: s.sheet, source, target: cut, copy: true }];
+  });
+  if (ops.length > 0) await c.apply(ops);
+}
+
+/** Alt+=: in one cell it is a proposal, with its cells chosen so that others can take their place. */
+export async function autoSum(c: AppController): Promise<void> {
+  const session = c.session;
+  const s = c.selection;
+  if (!session || !s) return;
+  const ask = (range: CellRange) => session.after(() => c.engine.sumsAt(session.doc, s.sheet, range));
+  const one = { r0: s.active.row, c0: s.active.col, r1: s.active.row, c1: s.active.col };
+  const found = await Promise.all(s.ranges.map(ask));
+  const cells = found.flatMap((part) => part.cells);
+  if (cells.length > 0 && (found.length > 1 || !found[0].edit)) {
+    if ((await c.apply([{ type: "setCells", sheet: s.sheet, cells }])) && found.length === 1) session.selection.set(rangeSelection(s.sheet, found[0].selected, s.active));
+    return;
+  }
+  const proposal = (cells.length > 0 ? found[0] : await ask(one)).cells[0]?.input ?? "=SUM()";
+  if (c.session === session && c.selection === s) session.editor?.propose(s.active, proposal);
 }
 
 // ----- autofilter --------------------------------------------------------------------
@@ -146,12 +213,14 @@ export async function toggleAutoFilter(c: AppController): Promise<void> {
     await c.apply([{ type: "setAutoFilter", sheet: s.sheet, range: null }]);
     return;
   }
-  const range = dataRangeFor(activeRangeOf(s), info?.usedRange ?? null);
-  if (!range) {
+  const range = activeRangeOf(s);
+  const list = await listAt(c, s.sheet, range).catch(() => null);
+  if (!list) {
     c.notify(t("msg.filterNeedsData"), "info");
     return;
   }
-  await c.apply([{ type: "setAutoFilter", sheet: s.sheet, range }]);
+  // From one cell, the engine knows where the header of its list is.
+  await c.apply([{ type: "setAutoFilter", sheet: s.sheet, range: isSingleCell(range) ? range : list.range }]);
 }
 
 export async function clearAllFilters(c: AppController): Promise<void> {

@@ -368,6 +368,17 @@ describe("EditSession — formulas", () => {
     h = await setup();
   });
 
+  it("proposes a sum with its cells chosen, in the language of the user", () => {
+    h.session.propose(A1, "=SUBTOTAL(9,B2:B6)");
+    const s = h.session.getState();
+    expect(s.text).toBe("=SUBTOTALES(9;B2:B6)");
+    expect(s.text.slice(s.selStart, s.selEnd)).toBe("B2:B6");
+    h.session.handleKey(key("Enter"));
+    expect(cellsOf(h)).toMatchObject([{ row: 0, col: 0, input: "=SUBTOTAL(9,B2:B6)" }]);
+    h.session.propose(A1, "=SUM()");
+    expect(h.session.getState()).toMatchObject({ text: "=SUMA()", selStart: 6, selEnd: 6 });
+  });
+
   it("auto-closes parentheses on commit", () => {
     type(h, "=SUM(B1:B3");
     expect(h.session.getState().completion).toBeNull();

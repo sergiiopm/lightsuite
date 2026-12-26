@@ -10,7 +10,7 @@ import {
 import { dragBox, lookOf, toUpdate } from "@/charts/controller";
 import { chartDependencies, resolveChartData } from "@/charts/data";
 import { anchorNextTo, anchorToBox, boxToAnchor, pointToCell, type GridGeometry } from "@/charts/geometry";
-import { currentRegion, inferSeries, trimEmpty } from "@/charts/infer";
+import { inferSeries, trimEmpty } from "@/charts/infer";
 
 /** Fake grid geometry: 64 x 20 px cells, column B 100 px wide, origin scrolled by (sx, sy). */
 function fakeGrid(zoom = 1, sx = 0, sy = 0): GridGeometry {
@@ -170,12 +170,6 @@ async function seeded() {
 }
 
 describe("chart data from the engine", () => {
-  it("expands a single cell to the current region", async () => {
-    const { engine, doc, sheet } = await seeded();
-    expect(await currentRegion(engine, doc, sheet, { row: 4, col: 2 })).toEqual({ r0: 2, c0: 1, r1: 6, c1: 3 });
-    expect(await currentRegion(engine, doc, sheet, { row: 20, col: 20 })).toEqual({ r0: 20, c0: 20, r1: 20, c1: 20 });
-  });
-
   it("resolves series values, names, categories, gaps and text as zero", async () => {
     const { engine, doc, sheet, sheets } = await seeded();
     const range = { r0: 2, c0: 1, r1: 6, c1: 3 };

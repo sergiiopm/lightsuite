@@ -101,7 +101,7 @@ fn dragging_to_the_side_goes_on_to_the_next_columns() {
     book.actor.set(book.doc, book.sheet, 42, 0, "=SUM(Pedidos[[Unidades]:[Precio]])");
     for row in 40..43 {
         let target = CellRange { r0: row, c0: 0, r1: row, c1: 2 };
-        book.actor.apply(book.doc, vec![EngineOp::Fill { sheet: book.sheet, source: at(row, 0), target }]).unwrap();
+        book.actor.apply(book.doc, vec![EngineOp::Fill { sheet: book.sheet, source: at(row, 0), target, copy: false }]).unwrap();
     }
     assert_eq!(book.value(40, 2), book.value(1, 9));
     let formula = book.saved(SHEET);

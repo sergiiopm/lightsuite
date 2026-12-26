@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_COLS } from "@/engine/types";
+import { MAX_COLS, MAX_ROWS } from "@/engine/types";
 import type { GridHandle } from "@/grid/api";
 import { rangeSelection } from "@/hooks/selection-ops";
 import { pickNext } from "@/hooks/actions/find-actions";
@@ -111,7 +111,7 @@ describe("structure and data commands", () => {
     expect(controller.dialog.get()).toEqual({ kind: "deleteCells" });
   });
 
-  it("sorts the used range by the active column with a header guess", async () => {
+  it("sorts the list by the active column with a header guess", async () => {
     const { controller, engine, session } = await controllerSetup();
     const sheet = session.activeSheet;
     await controller.apply([
@@ -133,13 +133,134 @@ describe("structure and data commands", () => {
     expect(engine.lastOps()).toEqual([{ type: "sort", sheet, range: { r0: 0, c0: 0, r1: 2, c1: 1 }, keys: [{ col: 1, ascending: false }], hasHeader: true }]);
   });
 
-  it("toggles the autofilter on the used range", async () => {
-    const { controller, engine, session } = await controllerSetup();
-    const sheet = session.activeSheet;
-    await controller.apply([{ type: "setCells", sheet, cells: [{ row: 0, col: 0, input: "a" }, { row: 4, col: 2, input: "b" }] }]);
+  /** A list in A1:C4 and, apart from it, another in E1:F3 and a total in A6. */
+  async function blocks(first = ["Nombre", "Zona", "Total"]) {
+    const all = await controllerSetup();
+    const sheet = all.session.activeSheet;
+    const put = (row: number, col: number, values: string[]) => values.map((input, i) => ({ row, col: col + i, input }));
+    await all.controller.apply([{ type: "setCells", sheet, cells: [
+      ...put(0, 0, first), ...put(1, 0, ["Pera", "Norte", "3"]), ...put(2, 0, ["Uva", "Sur", "1"]), ...put(3, 0, ["Kiwi", "Este", "2"]),
+      ...put(0, 4, ["x", "9"]), ...put(1, 4, ["y", "8"]), ...put(2, 4, ["z", "7"]), ...put(5, 0, ["Total"]),
+    ] }]);
+    const select = (r0: number, c0: number, r1 = r0, c1 = c0) => all.session.selection.set(rangeSelection(sheet, { r0, c0, r1, c1 }));
+    return { ...all, sheet, select };
+  }
+  const list = { r0: 0, c0: 0, r1: 3, c1: 2 };
+
+  it("sorts only the list around the cell, not the other blocks of the sheet", async () => {
+    const { controller, engine, select } = await blocks();
+    select(2, 0);
+    await controller.runCommand("data.sortAsc");
+    expect(engine.lastOps()).toMatchObject([{ type: "sort", range: list, keys: [{ col: 0, ascending: true }], hasHeader: true }]);
+    expect(controller.manager.question.get()).toBeNull();
+    expect(controller.notices.get()).toEqual([]);
+  });
+
+  it("says that there is nothing to sort or filter in an empty place", async () => {
+    const { controller, engine, select } = await blocks();
+    const before = engine.lastOps();
+    select(20, 20);
+    await controller.runCommand("data.sortAsc");
+    await controller.runCommand("data.filter");
+    expect(engine.lastOps()).toBe(before);
+    expect(controller.notices.get()).toHaveLength(1);
+  });
+
+  it("asks before it separates some cells from their rows", async () => {
+    const { controller, engine, select } = await blocks();
+    const before = engine.lastOps();
+    const run = async (answer: string | null) => {
+      select(1, 0, 3, 0);
+      const done = controller.runCommand("data.sortAsc");
+      await flush();
+      const question = controller.manager.question.get();
+      expect(question?.choices.map((c) => c.id)).toEqual(["only", "widen"]);
+      expect(question?.text).toContain("A2:A4");
+      expect(question?.text).toContain("A1:C4");
+      question?.answer(answer);
+      await done;
+      return engine.lastOps();
+    };
+    expect(await run(null)).toBe(before);
+    expect(await run("widen")).toMatchObject([{ type: "sort", range: list, hasHeader: true }]);
+    expect(await run("only")).toMatchObject([{ type: "sort", range: { r0: 1, c0: 0, r1: 3, c1: 0 }, hasHeader: false }]);
+  });
+
+  it("does not ask when whole rows of the list are selected", async () => {
+    const { controller, engine, select } = await blocks();
+    select(1, 0, 3, 2);
+    await controller.runCommand("data.sortAsc");
+    expect(controller.manager.question.get()).toBeNull();
+    expect(engine.lastOps()).toMatchObject([{ type: "sort", range: { r0: 1, c0: 0, r1: 3, c1: 2 } }]);
+  });
+
+  it("says which row it took as a header when it is not clear, and changes it", async () => {
+    const { controller, engine, sheet, select } = await blocks(["Nombre", "Zona", "Nota"]);
+    // All texts: nothing tells the first row from the others.
+    await controller.apply([{ type: "setCells", sheet, cells: [1, 2, 3].map((row) => ({ row, col: 2, input: "nota" })) }]);
+    select(2, 0);
+    await controller.runCommand("data.sortAsc");
+    expect(engine.lastOps()).toMatchObject([{ type: "sort", hasHeader: false }]);
+    const [notice] = controller.notices.get();
+    expect(notice.message).toContain("1");
+    await notice.action?.run();
+    expect(engine.lastOps()).toMatchObject([{ type: "sort", range: list, hasHeader: true }]);
+  });
+
+  it("takes the offer away when something else changes", async () => {
+    const { controller, session, sheet, select } = await blocks(["Nombre", "Zona", "Nota"]);
+    await controller.apply([{ type: "setCells", sheet, cells: [1, 2, 3].map((row) => ({ row, col: 2, input: "nota" })) }]);
+    select(2, 0);
+    await controller.runCommand("data.sortAsc");
+    expect(controller.notices.get()).toHaveLength(1);
+    await controller.manager.applyEdit(session, [{ type: "setCells", sheet, cells: [{ row: 9, col: 9, input: "1" }] }]);
+    expect(controller.notices.get()).toEqual([]);
+  });
+
+  it("puts the filter on the list of the cell, or on the cells selected", async () => {
+    const { controller, engine, sheet, select } = await blocks();
+    select(2, 1);
     controller.handleKey(key("L", { ctrl: true, shift: true }), "grid");
     await flush();
-    expect(engine.lastOps()).toEqual([{ type: "setAutoFilter", sheet, range: { r0: 0, c0: 0, r1: 4, c1: 2 } }]);
+    // The engine finds the list, with the row of its header.
+    expect(engine.lastOps()).toEqual([{ type: "setAutoFilter", sheet, range: { r0: 2, c0: 1, r1: 2, c1: 1 } }]);
+    select(0, 0, 3, 1);
+    await controller.runCommand("data.filter");
+    expect(engine.lastOps()).toEqual([{ type: "setAutoFilter", sheet, range: { r0: 0, c0: 0, r1: 3, c1: 1 } }]);
+  });
+
+  it("Ctrl+D and Ctrl+R copy the first row or column over the rest, or the one before", async () => {
+    const { controller, engine, sheet, select } = await blocks();
+    const press = async (letter: string) => { controller.handleKey(key(letter, { ctrl: true }), "grid"); await flush(); return engine.lastOps(); };
+    select(1, 0, 3, 2);
+    expect(await press("d")).toEqual([{ type: "fill", sheet, source: { r0: 1, c0: 0, r1: 1, c1: 2 }, target: { r0: 1, c0: 0, r1: 3, c1: 2 }, copy: true }]);
+    expect(await press("r")).toEqual([{ type: "fill", sheet, source: { r0: 1, c0: 0, r1: 3, c1: 0 }, target: { r0: 1, c0: 0, r1: 3, c1: 2 }, copy: true }]);
+    select(2, 1);
+    expect(await press("d")).toMatchObject([{ source: { r0: 1, r1: 1 }, target: { r0: 2, r1: 2 } }]);
+    // A whole column goes as far as the data.
+    select(0, 1, MAX_ROWS - 1, 1);
+    expect(await press("d")).toMatchObject([{ source: { r0: 0, r1: 0 }, target: { r0: 0, c0: 1, r1: 5, c1: 1 } }]);
+    const last = engine.lastOps();
+    select(0, 0);
+    await press("d");
+    expect(await press("r")).toBe(last);
+  });
+
+  it("Alt+= writes the totals of several cells, and proposes that of one", async () => {
+    const { controller, engine, session, sheet, select } = await blocks();
+    await controller.apply([{ type: "setCells", sheet, cells: [1, 2].flatMap((row) => [6, 7].map((col) => ({ row, col, input: String(row * col) }))) }]);
+    const proposed: string[] = [];
+    session.editor = { isEditing: () => false, commit: () => true, cancel: () => undefined, propose: (_, formula) => { proposed.push(formula); } };
+    // On a Spanish keyboard the equals sign is with the shift key.
+    const press = async () => { controller.handleKey(key("=", { alt: true, shift: true, code: "Digit0" }), "grid"); await flush(); return engine.lastOps(); };
+    select(3, 6, 3, 7);
+    const written = [{ type: "setCells", sheet, cells: [{ row: 3, col: 6, input: "=SUM(G2:G3)" }, { row: 3, col: 7, input: "=SUM(H2:H3)" }] }];
+    expect(await press()).toEqual(written);
+    select(3, 6);
+    expect(await press()).toEqual(written);
+    select(9, 9);
+    await press();
+    expect(proposed).toEqual(["=SUM(G2:G3)", "=SUM()"]);
   });
 
   it("freezes panes at the active cell", async () => {

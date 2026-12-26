@@ -35,6 +35,7 @@ use std::sync::{Arc, Condvar, Mutex, RwLock, RwLockReadGuard};
 
 use crate::engine::backend::{ApplyOutcome, DocumentBackend, EventSink};
 use crate::engine::blocks::BlockCells;
+use crate::engine::sums;
 use crate::engine::types::*;
 
 use data::Data;
@@ -292,6 +293,16 @@ impl DocumentBackend for CsvStore {
 
     fn sheets(&self) -> Vec<SheetMeta> {
         vec![SheetMeta { id: SHEET_ID, name: self.name.clone(), hidden: false, color: None }]
+    }
+
+    fn list_at(&self, sheet: SheetId, range: CellRange) -> EngineResult<Option<ListInfo>> {
+        Self::check_sheet(sheet)?;
+        Ok(query::list_at(&self.read(), range))
+    }
+
+    fn sums_at(&self, sheet: SheetId, range: CellRange) -> EngineResult<SumProposal> {
+        Self::check_sheet(sheet)?;
+        Ok(sums::sums(&*self.read(), range))
     }
 
     fn change_region(&mut self, region: &Region) {

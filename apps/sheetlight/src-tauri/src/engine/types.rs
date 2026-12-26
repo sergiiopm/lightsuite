@@ -438,6 +438,32 @@ pub enum RuleLevel {
     Information,
 }
 
+/// A list of the sheet: the one around a cell, or some cells taken as one.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListInfo {
+    pub range: CellRange,
+    /// Rows at the top that look like headers: 0, 1 or 2.
+    pub header_rows: u32,
+    /// The header leaves no doubt.
+    pub sure: bool,
+    /// It is a table of the workbook, without its totals.
+    pub table: bool,
+    /// For several cells, when there is more at their sides: the whole of what they are part of.
+    pub wider: Option<CellRange>,
+}
+
+/// What Alt+= writes in some cells.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SumProposal {
+    /// Only a proposal, to go on typing in the cell. It may have none.
+    pub edit: bool,
+    pub cells: Vec<CellInput>,
+    /// The numbers and their totals.
+    pub selected: CellRange,
+}
+
 /// An input that the data validation of its cell does not accept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuleBreach {
@@ -933,7 +959,8 @@ pub enum EngineOp {
     // cells
     SetCells { sheet: SheetId, cells: Vec<CellInput> },
     Clear { sheet: SheetId, ranges: Vec<CellRange>, what: ClearWhat },
-    Fill { sheet: SheetId, source: CellRange, target: CellRange },
+    /// `copy` is Ctrl+D and Ctrl+R: no series, and the selection stays.
+    Fill { sheet: SheetId, source: CellRange, target: CellRange, #[serde(default)] copy: bool },
     Paste { sheet: SheetId, target: CellRange, source: PasteSource, mode: PasteMode },
     Sort { sheet: SheetId, range: CellRange, keys: Vec<SortKey>, has_header: bool },
     Replace { query: FindQuery, replacement: String, all: bool, #[serde(default)] at: Option<CellPosition> },

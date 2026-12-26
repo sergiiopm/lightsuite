@@ -8,6 +8,8 @@ use super::data::Data;
 use super::value::{Fmt, Val};
 use super::SHEET_ID;
 use crate::engine::blocks::BlockCells;
+use crate::engine::list::{self, Cells, Kind};
+use crate::engine::sums::{Addend, Addends};
 use crate::engine::types::*;
 
 fn kind_of(val: Val) -> CellKind {
@@ -17,6 +19,63 @@ fn kind_of(val: Val) -> CellKind {
         Val::Bool(..) => CellKind::Bool,
         Val::Text(_) => CellKind::Text,
     }
+}
+
+impl Cells for Data {
+    fn last(&self) -> Option<(u32, u32)> {
+        self.used_range().map(|r| (r.r1, r.c1))
+    }
+
+    fn row_has(&self, row: u32, c0: u32, c1: u32) -> bool {
+        (c0..=c1.min(self.ncols().saturating_sub(1))).any(|col| !self.get(row, col).is_empty())
+    }
+
+    fn kind(&self, row: u32, col: u32) -> Kind {
+        match self.get(row, col) {
+            Val::Empty => Kind::Blank,
+            Val::Num(..) => Kind::Number,
+            Val::Bool(..) => Kind::Bool,
+            Val::Text(id) => Kind::of_text(self.strings.get(id)),
+        }
+    }
+
+    /// The look of a number is its format.
+    fn same_look(&self, one: CellAddress, other: CellAddress) -> bool {
+        match (self.get(one.row, one.col), self.get(other.row, other.col)) {
+            (Val::Num(_, a, _), Val::Num(_, b, _)) => a == b,
+            _ => true,
+        }
+    }
+}
+
+impl Addends for Data {
+    fn last(&self) -> Option<(u32, u32)> {
+        Cells::last(self)
+    }
+
+    fn has(&self, row: u32, col: u32) -> bool {
+        Cells::has(self, row, col)
+    }
+
+    fn addend(&self, row: u32, col: u32) -> Addend {
+        match self.get(row, col) {
+            Val::Empty | Val::Text(_) => Addend::Gap,
+            Val::Num(_, fmt, _) if !fmt.is_date() => Addend::Number,
+            _ => Addend::Other,
+        }
+    }
+
+    fn filtered(&self) -> bool {
+        !self.view.filters.is_empty()
+    }
+}
+
+/// The list around a cell, or what several cells are as a list.
+pub fn list_at(data: &Data, range: CellRange) -> Option<ListInfo> {
+    if (range.r0, range.c0) == (range.r1, range.c1) {
+        return list::around(data, range).map(|range| list::info(data, list::trimmed(data, range)));
+    }
+    list::several(data, range)
 }
 
 /// Fills one 64x16 block. One scratch buffer per call, no per-cell allocation.

@@ -56,6 +56,9 @@ Found by the [review of the beta](../../../../docs/sheetlight/REVIEW-BETA.md), a
 | The styles of tables were kept but not shown | The 60 of Excel and those of the workbook are drawn, compared cell by cell with its PDFs |
 | Cells made bold by a rule were also shown in italics | `<i val="0"/>` was read as an italic |
 | Looking at another sheet asked to save; a workbook could be saved as `.xls` with another kind inside; formulas with names or `INDEX` had an `@` that Excel does not show | — |
+| **Sorting from a cell took rows apart**: other lists, titles and totals of the sheet were moved with the list | Review of beta 2 (S1) | The whole used range was sorted. The list around a cell is now worked out as Excel does, in one place for sorting, filters and charts, and what was taken as a header is said |
+| **Sorting one column left the others where they were** | Review of beta 2 (S2) | It was not asked. Now it is, as in Excel, and a table is never sorted by a part |
+| "Replace all" never worked | Review of beta 2 (H1) | Its limit did not fit in the number that the engine expects |
 
 The faults that the independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
 
@@ -121,6 +124,11 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 - Filling does not go on with ordinals (`1er`, `9no`).
 - HTML from a program that is not Excel does not say which cells are merged when their text only overflows: they are
   taken as not merged.
+
+- Lists and Alt+= are those of Excel in the 215 cases of `tests/lists.rs` and `tests/keys.rs`, but for these, on purpose. A
+  table is a list of its own, and what is beside it is not sorted with it. Totals in a column with numbers above and
+  at the left are of the left ones. Totals side by side add the same rows, also when the first column has a gap. With
+  whole columns, the total goes under the data and not in the last row.
 
 ## Open: what is shown
 

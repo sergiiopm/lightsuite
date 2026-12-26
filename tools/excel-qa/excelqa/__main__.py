@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import corpus, display, edits, marks, names as spanish, roundtrip, selftest, values
+from . import corpus, display, edits, keys, lists, marks, names as spanish, roundtrip, selftest, values
 from .excelapp import sweep
 from .recipes import RECIPES
 
@@ -29,6 +29,9 @@ def main() -> int:
             command.add_argument("--shard", default="1/1", help="1/2 and 2/2 share the work between two runs")
     commands.add_parser("display", help="write down what Excel shows with each number format, for the Rust tests")
     commands.add_parser("marks", help="write down where Excel draws data bars and icons, for the Rust tests")
+    command = commands.add_parser("lists", help="write down what Excel sorts and filters from a cell, for the Rust tests")
+    command.add_argument("cases", nargs="*", help="`around`, or names of cases to print without writing")
+    commands.add_parser("keys", help="write down what Ctrl+D, Ctrl+R and Alt+= leave in Excel, for the Rust tests")
     commands.add_parser("names", help="ask Excel in Spanish for its names of functions and errors, for the app")
     commands.add_parser("selftest", help="damaged files must be noticed")
     commands.add_parser("cleanup", help="close the Excel processes that a broken run left")
@@ -43,6 +46,10 @@ def main() -> int:
         return spanish.run()
     if options.command == "display":
         return display.run()
+    if options.command == "lists":
+        return lists.main(options.cases)
+    if options.command == "keys":
+        return keys.main()
     if options.command == "marks":
         return marks.run()
     everything = sorted(n for n, info in RECIPES.items() if options.command in ("corpus", "values") or not info["generated"])

@@ -349,7 +349,10 @@ fn apply_one(data: &mut Data, op: &EngineOp, undo: &mut Vec<Undo>, out: &mut App
         }
         EngineOp::SetAutoFilter { range, .. } => {
             undo.push(Undo::View(Box::new(data.view.clone())));
-            data.view.auto_filter = *range;
+            data.view.auto_filter = range.map(|range| match super::query::list_at(data, range) {
+                Some(list) if (range.r0, range.c0) == (range.r1, range.c1) => crate::engine::list::for_filter(&list),
+                _ => range,
+            });
             data.view.filters.clear();
             data.view.filter_hidden.clear();
             out.events.push(info_event(data));
