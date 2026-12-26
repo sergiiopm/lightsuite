@@ -4,6 +4,7 @@
  *
  * One request at a time, in order. What is typed while one is on its way goes together in the next.
  */
+import type { Drawing } from "~/shapes/list";
 import type { Node } from "prosemirror-model";
 import type { EditorState, Transaction } from "prosemirror-state";
 import { holdKeys } from "@/app/hold";
@@ -35,9 +36,8 @@ export interface DeckView {
 }
 export interface Hooks { pulse(): void; view(): void; edited(): void }
 /** The canvas of the deck while it is on the screen. */
-export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void; /** The text that is being written has the keys again. False when there is none. */ resume(): boolean; /** What is being written. */ readonly writer: Writer | null; /** Changes the format of what is written, or of the shapes that are taken. */ format(places: Dress[]): Promise<void>; /** Changes the fill and the line of what is taken. `merge`: together with the change before. */ paint(coat: Coat, merge?: boolean): Promise<void>; /** The cell where one writes. */ readonly cell: CellPlace | null; /** Changes the table that is taken, and goes on writing in a cell of it. */ table(change: TableChange, next?: Cell): Promise<void>; insertTable(rows: number, columns: number): Promise<void> }
+export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void; /** The text that is being written has the keys again. False when there is none. */ resume(): boolean; /** What is being written. */ readonly writer: Writer | null; /** Changes the format of what is written, or of the shapes that are taken. */ format(places: Dress[]): Promise<void>; /** Changes the fill and the line of what is taken. `merge`: together with the change before. */ paint(coat: Coat, merge?: boolean, shapes?: readonly Picked[], slide?: number): Promise<void>; /** The cell where one writes. */ readonly cell: CellPlace | null; /** Changes the table that is taken, and goes on writing in a cell of it. */ table(change: TableChange, next?: Cell): Promise<void>; insertTable(rows: number, columns: number): Promise<void> }
 /** What the next press on the slide draws. */
-export type Drawing = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow" | "line" | "arrow";
 export const sameShape = (a: Picked, b: Picked): boolean => a.id === b.id && a.nth === b.nth;
 /** Something half written outside the script: a text on the slide or the notes. */
 export interface Draft {
@@ -217,7 +217,8 @@ export class Deck {
     this.works.delete(work);
     this.mark();
   }
-  private async rest(): Promise<void> {
+  /** Until those are done. */
+  async rest(): Promise<void> {
     while (this.works.size) await Promise.all([...this.works].map((work) => work.catch(() => undefined)));
   }
 

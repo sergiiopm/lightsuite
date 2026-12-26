@@ -65,8 +65,8 @@ export const failed = await run("foreign", {
     await t.choose("Imprimir…");
     await until(() => t.page.evaluate(() => document.querySelectorAll(".print-root .print-slide").length === 4), "no pages");
     assert.deepEqual(await word(".print-root > :nth-child(3) .print-slide"), ["none", "rgba(0, 0, 0, 0)"]);
-    await t.page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
-    await until(() => t.page.evaluate(() => !document.querySelector(".print-root")), "the pages stay");
+    // Again and again: the app may not be waiting for it when the pages are there.
+    await until(() => t.page.evaluate(() => { window.dispatchEvent(new Event("afterprint")); return !document.querySelector(".print-root"); }), "the pages stay");
     await rm(path.join(p.data, "trouble"));
   },
   "a font of Office is read where it is, and only when a slide asks for it": async () => {

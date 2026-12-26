@@ -190,6 +190,7 @@ pub fn run() {
             commands::deck_carry,
             commands::deck_adopt,
             commands::slide_styles,
+            commands::shape_outlines,
             commands::deck_lacks,
             commands::deck_reels,
             commands::deck_remarks,

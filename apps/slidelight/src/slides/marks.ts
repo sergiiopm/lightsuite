@@ -1,10 +1,15 @@
 /** Several slides taken at once in the list of a deck without a script. In a script they are the ones of the selected text. */
 import { createStore, useStore } from "@/app/store";
 import type { Deck } from "~/app/deck";
-import { activeDeck } from "~/app/session";
+import { activeDeck, onPulse } from "~/app/session";
 
 /** `at`: the current slide when they were taken. With another one they are not any more. `from`: where a stretch starts. */
 const taken = createStore<{ deck: string; ids: readonly number[]; at: number; from: number } | null>(null);
+// Going back to that slide does not bring the others: a key would take away what nobody marked now.
+onPulse(() => {
+  const [now, deck] = [taken.get(), activeDeck()];
+  if (now && now.deck === deck?.key && now.at !== deck.current) taken.set(null);
+});
 const LIST = ".thumbs, .read";
 
 const valid = (deck: Deck) => {

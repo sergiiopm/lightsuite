@@ -1,9 +1,10 @@
 /** What is done to the shapes of a slide, for the bar, the keys and the palette. */
 import type { MessageKey } from "@/app/i18n";
 import { fromKeyboard } from "@/ui/input-mode";
-import type { Deck, Drawing } from "~/app/deck";
+import type { Deck } from "~/app/deck";
 import type { Edit, Shift, Stack } from "~/app/model";
 import { removePicture } from "~/looks/pictures";
+import { ALL, type Drawing } from "~/shapes/list";
 import { registerCommands, type AppCommand } from "~/shell/commands";
 import { EMU, aligned, distributed, type Alignment } from "./places";
 
@@ -17,8 +18,8 @@ const arrange = (deck: Deck, shapes: Shift[]) => {
   if (shapes.length) change(deck, { type: "arrange", slide: deck.current, shapes });
 };
 const some = ({ taken }: Deck) => taken.length > 0;
-const insert = (drawing: Drawing, label: MessageKey): AppCommand => ({
-  id: `insert.${drawing}`, label, of: "stage.insertOf", words: "words.insert", enabled: ({ canvas }) => canvas !== null,
+const insert = (drawing: Drawing, label: MessageKey, words: MessageKey): AppCommand => ({
+  id: `insert.${drawing}`, label, of: "stage.insertOf", words, enabled: ({ canvas }) => canvas !== null,
   // With the pointer it is drawn where one wants. With the keys it goes to the middle.
   run: (deck) => {
     if (fromKeyboard()) return void deck.canvas?.insert(drawing);
@@ -40,13 +41,11 @@ const spread = (axis: 0 | 1, label: MessageKey): AppCommand => ({
   id: axis ? "shape.spreadDown" : "shape.spreadAcross", label, words: "words.align", enabled: ({ taken }) => taken.length > 2, run: (deck) => arrange(deck, distributed(deck.taken, axis)),
 });
 
-export const INSERTS = ["text", "rect", "roundRect", "ellipse", "triangle", "rightArrow", "line", "arrow"].map((drawing) => `insert.${drawing}`);
 export const ALIGNMENTS = [["left", "centre", "right"], ["top", "middle", "bottom"], ["spreadAcross", "spreadDown"]].map((group) => group.map((how) => `shape.${how}`));
 export const ORDERS = [["front", "forward", "backward", "back"], ["group", "ungroup"]].map((group) => group.map((how) => `shape.${how}`));
 
 registerCommands([
-  insert("text", "stage.textBox"), insert("rect", "stage.rect"), insert("roundRect", "stage.roundRect"), insert("ellipse", "stage.ellipse"),
-  insert("triangle", "stage.triangle"), insert("rightArrow", "stage.rightArrow"), insert("line", "stage.line"), insert("arrow", "stage.arrow"),
+  ...ALL.map(({ drawing, label, words }) => insert(drawing, label, words)),
   align("left", "stage.alignLeft"), align("centre", "stage.alignCentre"), align("right", "stage.alignRight"),
   align("top", "stage.alignTop"), align("middle", "stage.alignMiddle"), align("bottom", "stage.alignBottom"),
   spread(0, "stage.spreadAcross"), spread(1, "stage.spreadDown"),

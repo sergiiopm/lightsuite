@@ -125,7 +125,8 @@ body { user-select: none; }
 .hole { position: absolute; box-sizing: border-box; display: grid; place-content: center; padding: 4px 8px; overflow: hidden; border: 1px dashed #8a8f97; color: #5f646c; background: rgb(255 255 255 / .55); font: 500 13px/1.35 var(--ui); text-align: center; pointer-events: auto; cursor: text; }
 .guide { position: absolute; background: #17181a; box-shadow: 0 0 0 1px rgb(255 255 255 / .8); }
 .band { position: absolute; box-sizing: border-box; border: 1px solid #17181a; outline: 1px solid rgb(255 255 255 / .8); background: rgb(23 24 26 / .06); }
-.stroke { position: absolute; height: 1px; background: #17181a; box-shadow: 0 0 0 1px #fff; transform-origin: 0 50%; }
+.stroke { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: #fff; stroke-width: 3; }
+.stroke path + path { stroke: #17181a; stroke-width: 1; }
 .site { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; box-sizing: border-box; border-radius: 50%; background: #17181a; border: 1px solid #fff; }
 .slide-broken { display: grid; place-content: center; background: var(--paper); color: var(--ink-2); box-shadow: 0 0 0 1px var(--rule); font: 500 12px/1.4 var(--ui); }
 .mini > .slide-broken { display: grid; }

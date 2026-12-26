@@ -3,7 +3,7 @@ import { getLanguage, t, type MessageKey } from "@/app/i18n";
 import { notify } from "@/app/messages";
 import type { Deck } from "~/app/deck";
 import { getDeck } from "~/app/session";
-import { lacksOf, MISSING } from "~/print/lacks";
+import { lacksOf, MISSING, simplerSaid } from "~/print/lacks";
 
 /** Names that fit in a notice. A deck can ask for dozens. */
 const MOST = 4;
@@ -17,7 +17,7 @@ export function tellLacks(deck: Deck): void {
     notify({ document: deck.key, tag: "damaged", lasting: true, text: t("stage.damagedSlides", { count: damaged.length, list: listed(list) }) });
   }
   // All the slides are looked at, so the first ones are drawn before.
-  requestIdleCallback(() => void lacksOf(deck).then(({ fonts, objects }) => {
+  requestIdleCallback(() => void lacksOf(deck).then(({ fonts, objects, simpler }) => {
     if (getDeck(deck.key) !== deck) return;
     if (fonts.length) {
       const names = fonts.length > MOST ? [...fonts.slice(0, MOST - 1), t("stage.moreFonts", { count: fonts.length - MOST + 1 })] : fonts;
@@ -27,6 +27,7 @@ export function tellLacks(deck: Deck): void {
     const count = objects.reduce((sum, [, kinds]) => sum + kinds.filter((kind) => kind !== "slide" && !MISSING.includes(kind)).length, 0);
     const missing = MISSING.filter((kind) => objects.some(([, kinds]) => kinds.includes(kind)));
     if (missing.length) notify({ document: deck.key, tag: "missing", text: t("stage.missing", { names: listed(missing.map((kind) => t(`stage.missing_${kind}` as MessageKey))) }) });
-    if (count) notify({ document: deck.key, tag: "undrawn", text: t("stage.undrawn", { count }) });
+    const text = [count ? t("stage.undrawn", { count }) : "", simplerSaid(simpler)].filter(Boolean).join(" ");
+    if (text) notify({ document: deck.key, tag: "undrawn", text });
   }, () => undefined), { timeout: 3000 });
 }

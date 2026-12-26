@@ -1,4 +1,5 @@
 /** Thin calls to the Rust commands in `src-tauri`. Nothing else talks to them. */
+import { getName, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getLanguage, translate } from "@/app/i18n";
@@ -74,7 +75,7 @@ const parsed = async <T>(answer: Promise<unknown>): Promise<T> => {
 };
 
 /** `objects`: slides with something that is not drawn, and its kinds. `slide` is one that cannot be drawn at all. */
-export interface Lacks { fonts: string[]; objects: [slide: number, kinds: string[]][] }
+export interface Lacks { fonts: string[]; objects: [slide: number, kinds: string[]][]; /** Drawn, but simpler than PowerPoint does. */ simpler: [slide: number, kinds: string[]][] }
 /** `there`: it can be read, but only a player knows whether it plays. `away`: of the network or of the internet, and nobody looked. */
 export interface ReelAt extends Picked { slide: number; video: boolean; state: "there" | "type" | "missing" | "away"; url: string | null }
 /** A comment. `when`: as the file says it. `shape`: what it is about. `at`: its place, in EMU. */
@@ -111,6 +112,8 @@ export const backend = {
   read: (id: string, slides: number[]) => parsed<Read[]>(call("deck_read", { id, slides })),
   preview: (id: string, slide: number, edit: Edit) => call<string>("deck_preview", { id, slide, edit }),
   /** Goes through all the slides. */
+  /** The outline of each shape at a size: its pieces, and whether they are filled and have a line. */
+  outlines: (shapes: [name: string, w: number, h: number][]) => call<[path: string, fill: boolean, line: boolean][][]>("shape_outlines", { shapes }),
   lacks: (id: string) => call<Lacks>("deck_lacks", { id }),
   /** Its videos and sounds, looked for one by one. */
   reels: (id: string) => call<ReelAt[]>("deck_reels", { id }),
@@ -158,6 +161,10 @@ export const backend = {
   onOpenFiles: (listener: (paths: string[]) => void) => on("open-files", listener),
   onFileChanged: (listener: (change: { id: string; kind: "changed" | "removed" }) => void) => on("file-changed", listener),
 
+  product: async () => {
+    const [name, version] = await Promise.all([getName(), getVersion()]);
+    return { name, version };
+  },
   setTitle: (title: string) => call<void>("window_title", { title }),
   minimize: () => call<void>("window_minimize"),
   toggleMaximize: () => call<void>("window_toggle_maximize"),

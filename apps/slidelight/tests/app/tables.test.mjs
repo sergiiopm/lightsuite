@@ -351,6 +351,33 @@ export const failed = await run("tables", {
     assert.match(now, /<a:t>Ventas<\/a:t>/);
     if (kept) await copyFile(written, path.join(kept, "script.pptx"));
   },
+  async "larger and smaller, the hand still finds the cells and the edges"() {
+    await page.click('[role="tab"]:has-text("tablas")');
+    const scale = () => page.evaluate(() => document.querySelector(".live .slide").getBoundingClientRect().width / 1280);
+    for (const [wanted, key] of [[2, "Control++"], [0.5, "Control+-"]]) {
+      await page.keyboard.press("Control+0");
+      await fresh();
+      for (let times = 0; times < 12 && (wanted > 1 ? (await scale()) < 1.99 : (await scale()) > 0.501); times++) { await page.keyboard.press(key); await page.waitForTimeout(60); }
+      assert.ok(Math.abs((await scale()) - wanted) < 0.02, `${await scale()} is not ${wanted}`);
+      await page.evaluate(() => { const view = document.querySelector(".show-view"); view.scrollTo(0, 0); });
+      await page.waitForTimeout(80);
+      await click(385, 120);
+      await whereIs("1,0 6");
+      await t.press("Tab");
+      await whereIs(`1,1 "12"`);
+      await t.press("Shift+Tab", "End");
+      await t.type(" norte");
+      await tableIs(2, FIRST.replace("Puerto", "Puerto norte"));
+      await drag([400, 85], [460, 85]);
+      const widths = [...(await xml()).matchAll(/<a:gridCol w="(\d+)"/g)].slice(0, 2).map(([, w]) => Number(w) / 9525);
+      // A pixel of the window is half of one of the slide, or two.
+      assert.ok(Math.abs(widths[0] - 360) <= 1.5 / wanted + 1 && Math.abs(widths[0] + widths[1] - 600) < 0.01, `${widths} at ${wanted}`);
+      if (shots) await page.screenshot({ path: path.join(shots, `tabla-${wanted * 100}.png`) });
+      await out();
+      await same();
+    }
+    await page.keyboard.press("Control+0");
+  },
   async "what cannot be written says so once"() {
     await page.click('[role="tab"]:has-text("tablas")');
     await fresh();

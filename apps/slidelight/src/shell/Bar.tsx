@@ -8,7 +8,8 @@ import { PaintTools } from "~/format/PaintTools";
 import { useTextTools } from "~/format/Tools";
 import { LooksTools, PictureTools } from "~/looks/Looks";
 import { pictureOf } from "~/looks/open";
-import { ALIGNMENTS, INSERTS, ORDERS } from "~/stage/commands";
+import { GalleryMenu } from "~/shapes/Gallery";
+import { ALIGNMENTS, ORDERS } from "~/stage/commands";
 import { TableMenu, tableTools } from "~/table/Tools";
 import { tableOf } from "~/table/commands";
 import { Glyph } from "./Glyph";
@@ -29,7 +30,7 @@ type Kind = "slide" | "text" | "shape" | "picture" | "table";
 
 function useGroups(kind: Kind, scripted: boolean, drawing: boolean, look: Look): ToolGroup[] {
   const text = useTextTools(scripted && kind === "text");
-  const insert: ToolGroup = { id: "insert", priority: 8, gap: true, content: <><ToolMenu name={t("stage.insert")} icon="shape" groups={[INSERTS]} pressed={drawing || undefined} /><Tool id="picture.insert" /><TableMenu /></> };
+  const insert: ToolGroup = { id: "insert", priority: 8, gap: true, content: <><GalleryMenu pressed={drawing || undefined} /><Tool id="picture.insert" /><TableMenu /></> };
   const slides: ToolGroup[] = [
     { id: "new", priority: 9, gap: true, content: <Tool id="slide.new" /> },
     { id: "slide", priority: 3, content: <><Tool id="slide.duplicate" /><Tool id="slide.delete" /></> },

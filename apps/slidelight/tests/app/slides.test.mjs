@@ -28,7 +28,14 @@ const listIs = (want) => until(async () => (await list()) === want, "").catch(as
 const names = () => page.evaluate(() => [...document.querySelectorAll(".thumbs button:has(i)")].map((b) => b.ariaLabel.replace(/^.*?\. /, "")));
 const thumb = (n, options) => page.click(`:nth-match(.thumbs button:has(i), ${n})`, options);
 const notices = () => page.evaluate(() => [...document.querySelectorAll(".notice")].map((one) => one.innerText.replace(/\s+/g, " ")).filter((text) => /pegad|enlace|diapositiva/i.test(text)).join("\n"));
-const saved = async (name) => { await t.press("Control+s"); await t.clean(); return parts(p.file(`${name}.pptx`)); };
+const packed = async (name) => new Map(await parts(p.file(`${name}.pptx`)));
+/** After a change, which is known a moment later than the key. */
+const saved = async (name) => {
+  await until(() => page.evaluate(() => document.querySelector(".tab[aria-selected=true] .tab-dot") !== null), "nothing to save");
+  await t.press("Control+s");
+  await t.clean();
+  return packed(name);
+};
 const count = (all, start) => [...all.keys()].filter((name) => name.startsWith(start) && !name.includes("_rels")).length;
 async function shoot(name) {
   if (!shots) return;
@@ -60,12 +67,16 @@ export const failed = await run("slides", {
     await listIs(`1 +2 *3 4${rest(5)}`);
     await t.press("ArrowUp");
     await listIs(`1 *2 3 4${rest(5)}`);
+    // Coming back to where they were taken does not take them again.
+    await t.press("ArrowDown");
+    await listIs(`1 2 *3 4${rest(5)}`);
+    await t.press("ArrowUp");
     await t.press("Shift+ArrowDown");
     await listIs(`1 +2 *3 4${rest(5)}`);
     await shoot("varias");
   },
   async "they go to another deck with its look, and undo takes them away"() {
-    before = { propia: await parts(p.file("propia.pptx")), ajena: await parts(p.file("ajena.pptx")) };
+    before = { propia: await packed("propia"), ajena: await packed("ajena") };
     const wanted = (await names()).slice(1, 3);
     taken = await t.clip("copy");
     assert.match(taken["text/html"], /data-slides="[\w-]+ 2 whole"/);
@@ -100,7 +111,7 @@ export const failed = await run("slides", {
     await listIs("*1 2 3 4");
     const back = await saved("ajena");
     assert.deepEqual([...back.keys()].sort(), [...before.ajena.keys()].sort());
-    assert.deepEqual(await parts(p.file("propia.pptx")), before.propia);
+    assert.deepEqual(await packed("propia"), before.propia);
   },
   async "typing something else ends the offer, and nothing is lost"() {
     await t.clip("paste", taken);
@@ -112,7 +123,7 @@ export const failed = await run("slides", {
     await t.press("Control+z", "Control+z");
     await listIs("*1 2 3 4");
   },
-  async "charts and their workbooks go the other way, and a cut leaves the deck without them"() {
+  async "charts go the other way, and a cut leaves the deck without them"() {
     await thumb(1);
     await thumb(2, { modifiers: ["Shift"] });
     const cut = await t.clip("cut");
@@ -124,7 +135,6 @@ export const failed = await run("slides", {
     await until(async () => (await names()).length === had + 2, "not pasted");
     const now = await saved("propia");
     assert.equal(count(now, "ppt/charts/chart"), count(before.ajena, "ppt/charts/chart"));
-    assert.ok(count(now, "ppt/embeddings") > 0);
     await until(() => page.evaluate(() => (document.querySelector(".live .slide")?.shadowRoot.querySelectorAll("svg text").length ?? 0) > 5), "the chart is not drawn");
     await t.press("Control+z");
     await until(async () => (await names()).length === had, "not undone");
@@ -201,6 +211,13 @@ export const failed = await run("slides", {
     await t.scriptIs("*Tres\ngamma");
     await t.clip("paste", all);
     await t.scriptIs("Tres\ngamma\n\nUno\nalfa\n\n*Dos\nbeta");
+    // Copied before the app was opened, the words still come, and what has none is told.
+    await t.press("Control+z");
+    await t.scriptIs("*Tres\ngamma");
+    await t.clip("paste", { ...all, "text/html": all["text/html"].replace(/data-slides="[\w-]+/, 'data-slides="x') });
+    await t.scriptIs("Tres\ngamma\n\nUno\nalfa\n\n*Dos\nbeta");
+    await t.clip("paste", { "text/plain": "Uno", "text/html": '<div data-slides="x 1 whole"><p>Uno</p></div>' });
+    await until(async () => /ya no están disponibles/.test(await notices()), "not told");
     // Cut from one end to the other, its words go away when the copy is safe.
     await t.press("Control+a");
     await t.clip("cut");

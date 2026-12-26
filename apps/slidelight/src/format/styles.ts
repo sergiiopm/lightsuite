@@ -16,7 +16,8 @@ export const learned = createStore(0);
 
 /** They may be those of a moment ago. */
 export const knownStyles = (deck: Deck, slide: number): Styles | undefined => of(deck).get(slide)?.styles;
-const isFresh = (deck: Deck, slide: number) => of(deck).get(slide)?.rev === deck.slides.get(slide)?.rev;
+/** They are those of now. */
+export const isFresh = (deck: Deck, slide: number) => of(deck).get(slide)?.rev === deck.slides.get(slide)?.rev;
 /** Those of now, with everything that is written. */
 export async function freshStyles(deck: Deck, slides: readonly number[]): Promise<void> {
   await deck.query(async () => {

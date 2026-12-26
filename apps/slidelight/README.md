@@ -11,7 +11,9 @@ A deck written here is one text, the script, and its slides compose themselves f
 ## What it does
 
 - Script with a live slide, compositions, looks and colors
-- Letters, paragraphs, shapes, lines and pictures on the slide, with guides, alignment and groups
+- Letters, paragraphs and pictures on the slide, with guides, alignment and groups
+- 41 shapes and 7 lines from a gallery with search, with fill and line. They are shapes of PowerPoint
+- Tables: writing in their cells, rows and columns, and new ones
 - Zoom, sections, find and replace, links, spelling with the dictionaries of Windows
 - Copying slides between presentations, with the look of the one they come to or the one they had
 - Footer, date and number, in one slide or in all of them
@@ -23,6 +25,8 @@ A deck written here is one text, the script, and its slides compose themselves f
 ## Known limits
 
 - Charts, SmartArt and embedded objects are drawn but not edited. Some kinds of chart, 3D and equations are not drawn. A box says what is missing, and the PDF and the print dialog warn before going on.
+- Cells of a table cannot be merged or split. Those that already are stay as they are.
+- Slides are not copied from one deck to another. Shapes are.
 - Animations play as entrances and exits. Emphasis, paths and those that start with another object stay still, and Slidelight says how many.
 - Videos and sounds play when Windows can play them in a web page, which leaves out WMV and AVI. Those linked from the network or the internet are not opened.
 - Comments cannot be written or answered.

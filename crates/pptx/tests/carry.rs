@@ -182,6 +182,23 @@ fn every_slide_goes_to_every_kind_of_deck_and_comes_back() {
 }
 
 #[test]
+fn charts_bring_their_workbooks_and_pictures_come_once() {
+    for (name, folder) in [("09-objects", "ppt/embeddings/"), ("06-media", "ppt/media/")] {
+        let held = |bytes: &[u8]| {
+            let mut all: Vec<Vec<u8>> = parts(bytes).into_iter().filter(|(n, _)| n.starts_with(folder)).map(|p| p.1).collect();
+            all.sort();
+            all
+        };
+        let mut from = Session::open(file(name)).unwrap();
+        let mut to = script();
+        let all = ids(&mut from);
+        paste(&mut from, &all, &mut to, false);
+        assert!(!held(&file(name)).is_empty());
+        assert!(held(&to.bytes().unwrap()) == held(&file(name)), "{name}");
+    }
+}
+
+#[test]
 fn the_look_is_the_one_of_here_or_the_one_it_had() {
     let mut from = Session::open(dyed(file("01-text"), "AA0000")).unwrap();
     let mut to = Session::open(dyed(file("12-foreign"), "0055AA")).unwrap();

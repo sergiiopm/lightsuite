@@ -37,10 +37,16 @@ function keep(deck: Deck, ids: readonly number[]): { html: string; text: string;
     done: carry(deck, key, ids),
   };
 }
+/** The copy that the engine has. What is on the clipboard may be from before the app was opened. */
+let held = "";
 function carry(deck: Deck, key: string, ids: readonly number[]): Promise<void> {
+  held = key;
   const done = deck.query(() => backend.carry(deck.id, key, ids));
   copy(done);
-  done.catch(() => notify({ tone: "error", document: deck.key, tag: "copy", text: t("stage.copyFailed") }));
+  done.catch(() => {
+    if (held === key) held = "";
+    notify({ tone: "error", document: deck.key, tag: "copy", text: t("stage.copyFailed") });
+  });
   return done;
 }
 /** Nothing goes away before its copy is safe. */
@@ -87,6 +93,7 @@ export async function pasteFromMenu(deck: Deck): Promise<void> {
 }
 
 function paste(deck: Deck, { key, count }: Copy): void {
+  if (key !== held) return void notify({ document: deck.key, tag: "copy", text: t("slides.gone") });
   // What is written now goes in before they do.
   deck.commit();
   void deck.during(copied().then(async () => {
@@ -205,7 +212,7 @@ window.addEventListener("paste", (event) => {
   if (!deck || !found || isField(event) || inDialog()) return;
   // Words that come from a script go in another as words, unless they are its slides from end to end.
   const from = deckOf(html);
-  if (deck.script && from !== null && (from === deck.id || !found.whole)) return;
+  if (deck.script && from !== null && (from === deck.id || !found.whole || found.key !== held)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   paste(deck, found);

@@ -26,8 +26,8 @@ export const stage = {
   notes: "Notas", notesEmpty: "Escribe las notas de esta diapositiva", failed: "Esta diapositiva no se puede dibujar. Al guardar se conserva como está.", broken: "Dañada", moreSlides: "una más|{count} más", damagedSlides: "La diapositiva {list} está dañada. Las demás funcionan. Al presentar se salta y al guardar se conserva como está.|Las diapositivas {list} están dañadas. Las demás funcionan. Al presentar se saltan y al guardar se conservan como están.",
   missing: "Al archivo le falta {names}. Se ve lo que hay, y al guardar no se pierde nada.", missing_layout: "el diseño de alguna diapositiva", missing_theme: "su tema de colores y fuentes", missing_picture: "alguna imagen", missing_linked: "alguna imagen enlazada de fuera", damaged: "Esta diapositiva está dañada y no se puede mostrar. Al guardar se conserva como está.",
   emptyTitle: "Haz clic para escribir un título", emptyText: "Haz clic para escribir",
-  insert: "Insertar", insertOf: "Insertar {name}", textBox: "Cuadro de texto", rect: "Rectángulo", roundRect: "Rectángulo redondeado", ellipse: "Elipse", triangle: "Triángulo", rightArrow: "Flecha gruesa",
-  line: "Línea", arrow: "Línea con flecha", align: "Alinear", order: "Ordenar",
+  insertOf: "Insertar {name}",
+  align: "Alinear", order: "Ordenar",
   alignLeft: "Alinear a la izquierda", alignCentre: "Centrar en horizontal", alignRight: "Alinear a la derecha", alignTop: "Alinear arriba", alignMiddle: "Centrar en vertical", alignBottom: "Alinear abajo",
   spreadAcross: "Distribuir en horizontal", spreadDown: "Distribuir en vertical", front: "Traer al frente", forward: "Traer adelante", backward: "Enviar atrás", back: "Enviar al fondo",
   group: "Agrupar", ungroup: "Desagrupar", copy: "Duplicar", remove: "Eliminar", noCopy: "Un objeto incrustado o un control no se puede copiar.", copyFailed: "No se ha podido copiar.",
@@ -67,7 +67,7 @@ export const words = {
   new: "crear, documento", open: "cargar, archivo", save: "grabar", saveAs: "copia, exportar, renombrar", bullets: "lista, puntos", numbers: "lista numerada", newSlide: "añadir, insertar, página",
   duplicate: "copiar diapositiva", deleteSlide: "borrar, quitar", hideSlide: "diapositiva oculta, saltar", present: "pantalla completa, proyectar, reproducir", presentHere: "pantalla completa, proyectar", theme: "modo oscuro, modo claro, noche",
   compose: "composición, diseño, plantilla", auto: "composición automática, diseño", script: "texto, panel",
-  insert: "añadir, dibujar, forma, figura, caja", align: "colocar, posición, repartir", order: "capa, delante, detrás", copy: "copiar forma", remove: "borrar forma, quitar",
+  align: "colocar, posición, repartir", order: "capa, delante, detrás", copy: "copiar forma", remove: "borrar forma, quitar",
 };
 export const sections = {
   new: "Sección nueva aquí", rename: "Cambiar el nombre de la sección", remove: "Quitar sección", removeTip: "Quitar la sección y dejar sus diapositivas", up: "Subir sección", down: "Bajar sección",

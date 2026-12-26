@@ -3,7 +3,7 @@ import type { MessageKey } from "@/app/i18n";
 import type { Deck } from "~/app/deck";
 import type { Align } from "~/app/model";
 import { registerCommands, type AppCommand } from "~/shell/commands";
-import { clearFormat, copied, copyFormat, dressBlock, dressLetters, pasteFormat, raise, setList, toggle } from "./apply";
+import { canPaste, clearFormat, copyFormat, dressBlock, dressLetters, pasteFormat, raise, setList, toggle } from "./apply";
 import "./locales";
 import { shown, targetOf } from "./state";
 import { sizeSeen, stepSize, type Shown } from "./style";
@@ -43,7 +43,7 @@ registerCommands([
   one("text.smaller", "shell.smaller", "lookWords.smaller", { icon: "minus", shortcut: "Mod+Shift+<", run: step(-1) }),
   one("text.clear", "shell.clear", "lookWords.clear", { shortcut: "Mod+Space", run: (deck) => act(deck, clearFormat(deck)) }),
   one("text.copyFormat", "shell.copyFormat", "lookWords.copy", { shortcut: "Mod+Shift+C", run: (deck) => act(deck, copyFormat(deck)) }),
-  one("text.pasteFormat", "shell.pasteFormat", "lookWords.paste", { shortcut: "Mod+Shift+V", why: "why.copy", enabled: (deck) => copied.get() !== null && enabled(deck), run: (deck) => act(deck, pasteFormat(deck)) }),
+  one("text.pasteFormat", "shell.pasteFormat", "lookWords.paste", { shortcut: "Mod+Shift+V", why: "why.copy", enabled: (deck) => canPaste() && enabled(deck), run: (deck) => act(deck, pasteFormat(deck)) }),
   align("l", "left", "left", "Mod+L"), align("ctr", "center", "center", "Mod+E"), align("r", "right", "right", "Mod+R"), align("just", "justify", "just", "Mod+J"),
   one("text.bullets", "shell.bullets", "words.bullets", { icon: "bullets", shortcut: "Mod+Shift+8", active: isNow(({ list }) => list === "bullet"), run: (deck) => act(deck, setList(deck, "bullet")) }),
   one("text.numbers", "shell.numbers", "words.numbers", { icon: "numbers", shortcut: "Mod+Shift+7", active: isNow(({ list }) => list === "number"), run: (deck) => act(deck, setList(deck, "number")) }),

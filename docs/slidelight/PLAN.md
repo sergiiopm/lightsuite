@@ -62,7 +62,8 @@ Independent review, real decks, speed, accessibility, installer, first beta.
 - [x] Canvas: resize, align, text boxes and basic shapes
 - [x] Format of text: font, size, bold, italic, underline, color, alignment, bullets, levels and spacing, in the script and on the slide
 - [x] Fill and line of shapes
-- [ ] Write in the cells of tables of others
+- [x] Write in the cells of tables of others
+- [x] A gallery of shapes, with search
 - [x] Order of slides by dragging, sections, find
 - [x] Presenter view with the script on a second screen
 - [x] PDF, which says before what it does not draw

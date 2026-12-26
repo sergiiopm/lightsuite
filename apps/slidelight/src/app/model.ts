@@ -121,7 +121,7 @@ export interface Picked { id: number; nth: number }
 /** Distances in EMU of the slide, 9525 a pixel, and degrees. */
 export interface Shift extends Picked { dx?: number; dy?: number; dw?: number; dh?: number; turn?: number; flipH?: boolean; flipV?: boolean }
 export type Stack = "front" | "back" | "forward" | "backward";
-export type ShapeKind = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow";
+export type Route = "straight" | "elbow" | "curve";
 export interface To extends Picked { site: number }
 export interface End { x: number; y: number; to?: To | null }
 /** A shape as the canvas needs it. An upright box in EMU, turned around its centre. */
@@ -167,8 +167,8 @@ export type Edit =
   | { type: "copy"; slide: number; shapes: Picked[]; dx: number; dy: number }
   /** What was copied with this key. */
   | { type: "paste"; slide: number; clip: string }
-  | { type: "shape"; slide: number; kind: ShapeKind; at: [number, number, number, number] }
-  | { type: "line"; slide: number; line?: Picked; arrow?: boolean; ends: [End, End] }
+  | { type: "shape"; slide: number; kind: string; at: [number, number, number, number] }
+  | { type: "line"; slide: number; line?: Picked; route?: Route; arrows?: [boolean, boolean]; ends: [End, End] }
   | { type: "notes"; slide: number; text: string }
   | { type: "order"; order: number[] }
   | { type: "sections"; sections: Section[] }

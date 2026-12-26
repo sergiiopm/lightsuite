@@ -11,7 +11,8 @@ import { crc32, inflateRawSync } from "node:zlib";
 import { chromium } from "playwright";
 
 export const tauri = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src-tauri");
-export const app = path.join(tauri, "target/debug/slidelight.exe");
+/** With `SLIDELIGHT_EXE`, the build that is going to be given out. */
+export const app = process.env.SLIDELIGHT_EXE ?? path.join(tauri, "target/debug/slidelight.exe");
 export const decks = path.resolve(tauri, "../../../crates/pptx/tests/fixtures");
 
 export const until = async (check, message, seconds = 10) => {
@@ -88,6 +89,8 @@ export async function place(exe = app) {
       watch.observe(document.documentElement, { subtree: true, childList: true });
       document.documentElement.append("");
     });
+    // The caret comes with a frame, which on a busy PC can be late, and what is typed before it goes nowhere.
+    await until(() => page.evaluate(() => document.activeElement !== document.body), "", 5).catch(() => {});
     const stop = async () => {
       host.stdin.end();
       await exited;

@@ -60,7 +60,7 @@ export const failed = await run("words", {
   },
   async "one that is right has none, and a strange one can be learned"() {
     await menuOn("una");
-    assert.deepEqual(await items(), ["Cortar*", "Copiar*", "Pegar", "Pegar solo el texto", "Enlace…", "Duplicar diapositiva", "Eliminar diapositiva"]);
+    assert.deepEqual(await items(), ["Cortar*", "Copiar*", "Pegar", "Pegar solo el texto", "Enlace…", "Cortar diapositiva*", "Copiar diapositiva", "Pegar diapositivas", "Duplicar diapositiva", "Eliminar diapositiva"]);
     await t.press("Escape");
     await menuOn("xqzwkj");
     await choose("Añadir al diccionario");

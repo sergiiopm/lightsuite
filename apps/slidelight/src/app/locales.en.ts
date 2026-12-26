@@ -28,8 +28,8 @@ export const stage: typeof es.stage = {
   notes: "Notes", notesEmpty: "Write the notes of this slide", failed: "This slide can't be drawn. It is kept as it is when you save.", broken: "Damaged", moreSlides: "one more|{count} more", damagedSlides: "Slide {list} is damaged. The others work. It is skipped when presenting and kept as it is when saving.|Slides {list} are damaged. The others work. They are skipped when presenting and kept as they are when saving.",
   missing: "The file lacks {names}. You see what there is, and saving loses nothing.", missing_layout: "the layout of some slide", missing_theme: "its theme of colors and fonts", missing_picture: "some picture", missing_linked: "some picture linked from outside", damaged: "This slide is damaged and can't be shown. It is kept as it is when you save.",
   emptyTitle: "Click to write a title", emptyText: "Click to write",
-  insert: "Insert", insertOf: "Insert {name}", textBox: "Text box", rect: "Rectangle", roundRect: "Rounded rectangle", ellipse: "Ellipse", triangle: "Triangle", rightArrow: "Block arrow",
-  line: "Line", arrow: "Line with arrow", align: "Align", order: "Order",
+  insertOf: "Insert {name}",
+  align: "Align", order: "Order",
   alignLeft: "Align left", alignCentre: "Center horizontally", alignRight: "Align right", alignTop: "Align top", alignMiddle: "Center vertically", alignBottom: "Align bottom",
   spreadAcross: "Distribute horizontally", spreadDown: "Distribute vertically", front: "Bring to front", forward: "Bring forward", backward: "Send backward", back: "Send to back",
   group: "Group", ungroup: "Ungroup", copy: "Duplicate", remove: "Delete", noCopy: "An embedded object or a control cannot be copied.", copyFailed: "It could not be copied.",
@@ -67,7 +67,7 @@ export const words: typeof es.words = { find: "substitute, change, locate, text"
   new: "create, document", open: "load, file", save: "store", saveAs: "copy, export, rename", bullets: "list, points", numbers: "numbered list", newSlide: "add, insert, page",
   duplicate: "copy slide", deleteSlide: "remove", hideSlide: "hidden slide, skip", present: "full screen, slideshow, play", presentHere: "full screen, slideshow", theme: "dark mode, light mode, night",
   compose: "composition, layout, design, template", auto: "automatic composition, layout", script: "text, panel",
-  insert: "add, draw, shape, box", align: "place, position, spread", order: "layer, above, below", copy: "copy shape", remove: "delete shape, erase",
+  align: "place, position, spread", order: "layer, above, below", copy: "copy shape", remove: "delete shape, erase",
 };
 export const sections = {
   new: "New section here", rename: "Rename section", remove: "Remove section", removeTip: "Remove the section and keep its slides", up: "Move section up", down: "Move section down",

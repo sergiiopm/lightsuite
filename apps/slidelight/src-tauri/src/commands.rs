@@ -223,6 +223,13 @@ pub async fn slide_styles() -> Result<[String; 2]> {
     work(|| Ok([pptx::STYLE.into(), pptx::local_faces() + &pptx::office_faces(|id, _| crate::media::font_address(id))])).await
 }
 
+/// The outlines of the shapes that can be drawn, each at the size asked for: a path, and whether it is filled and has a line.
+#[tauri::command]
+pub async fn shape_outlines(shapes: Vec<(String, f64, f64)>) -> Result<Vec<Vec<(String, bool, bool)>>> {
+    let pieces = |(name, w, h): &(String, f64, f64)| pptx::outline(name, *w, *h).unwrap_or_default().into_iter().map(|p| (p.d, p.fill != "none", p.stroke)).collect();
+    work(move || Ok(shapes.iter().map(pieces).collect())).await
+}
+
 /// What the deck shows otherwise than PowerPoint: fonts that this PC does not have, and objects that are not drawn.
 #[tauri::command]
 pub async fn deck_lacks(id: String, store: Documents<'_>) -> Result<Lacks> {

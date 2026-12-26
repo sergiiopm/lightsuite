@@ -95,3 +95,14 @@ fn a_text_after_a_tab_starts_at_its_stop() {
     assert_eq!(text.matches("class=\"w\"").count(), 4);
     assert!(text.contains("min-width:200px"));
 }
+
+#[test]
+fn what_is_drawn_simpler_is_said_by_the_slide_that_has_it() {
+    let of = |name: &str| {
+        let deck = Deck::open(std::fs::read(format!("{}/tests/fixtures/{name}.pptx", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+        (0..deck.slides().unwrap().len()).map(|i| deck.lacks(i).unwrap().simpler).collect::<Vec<_>>()
+    };
+    assert!(of("01-text").iter().all(Vec::is_empty));
+    let drawing = of("03-drawing");
+    assert_eq!(drawing.iter().filter(|s| s.contains(&"pattern".to_string())).count(), 1, "{drawing:?}");
+}

@@ -53,8 +53,10 @@ incremental = false
 opt-level = 2
 
 [profile.release]
-codegen-units = 1
-lto = true
+# For tests and betas. What is published is made in one piece, which is slower to build and smaller: `release.mjs`
+# without `--beta` asks for that.
+codegen-units = 16
+lto = "thin"
 opt-level = "s"
 # A panic in the engine is an error in one tab, not the end of the app.
 panic = "unwind"

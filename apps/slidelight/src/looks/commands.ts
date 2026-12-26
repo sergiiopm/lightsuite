@@ -20,8 +20,9 @@ registerCommands([
   {
     id: "picture.replace", label: "pictures.replace", words: "pictures.replaceWords", icon: "swap", enabled: hasPicture,
     run: async (deck) => {
+      const [old, slide] = [pictureOf(deck), deck.current];
       const [file] = await choosePictures(false);
-      if (file) await replacePicture(deck, file);
+      if (file && old) await replacePicture(deck, file, slide, old);
     },
   },
   { id: "looks.open", label: "looks.open", words: "looks.words", icon: "look", run: (deck) => opened.set({ kind: "looks", deck }) },
