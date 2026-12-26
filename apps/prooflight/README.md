@@ -4,7 +4,7 @@ A light app for PDF files on Windows. Everything is done on your own computer, w
 
 ## State
 
-**Beta. Work on copies of your files.** There is no download yet.
+**Beta. Work on copies of your files.** There is no download yet. It has been installed, updated and uninstalled in a newly installed Windows 11. Nobody has tried yet to print on paper, network and cloud folders, a full disk, or a screen reader.
 
 A PDF is opened and one works on it. There is no list of separate tools. Step back with `Ctrl` and the wheel, or with `Ctrl+M`, and the pages lie on a table, where they are ordered, turned, taken out and joined with those of other files. The files that you open are never changed until you save, and each result is compared with the original before it is written.
 
