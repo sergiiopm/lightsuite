@@ -162,16 +162,27 @@ Pasting a chart and adding a link in a file with those types: the test did not m
 What was right:
 - **Outline against `Paragraph.OutlineLevel` of Word, 39 documents**: npm `docx`, LibreOffice 5.1 to 26.8, one that by its parts seems to come from Google Docs, Word in Spanish, German, Dutch, Portuguese, Hungarian, French and English, styles without a level, styles based on
   a heading, level 9 and levels in the paragraph itself. In 38 the headings, their order and their levels are the same. The other is under known limits.
-- **Updating the table, 16 real files**: Word opens all of them. Apart from fault 1 no entry is lost, in files with and without levels in the styles.
+- **Updating the table, 16 real files**: Word opens all of them. Apart from fault 1 and `tdf154478.docx` (known limits) no entry is lost, in files with and without levels in the styles.
 - **Saving, 12 files**: untouched, each is the same byte for byte. After one letter, `styles.xml` is the same byte for byte, and only `document.xml` and `core.xml` change.
 - **`.md`**: the headings come out with their level, `#` to `######`. A heading inside a table comes out as text of the cell.
 - **The look of a heading style, 10 files**: italic and underline put into the style and saved. Word opens the 10, shows the change, and every outline level is the same as before. In `styles.xml` only that style changes, and no level is written into it.
 
 Known limits, none of them new:
-- `tdf154478.docx`, with two tables of contents, shows one of its two headings. Beta 6 does the same.
+- `tdf154478.docx` shows one of its two headings, and updating leaves 1 entry of 3 and takes away its second table, which was empty. Of the two lost, one is the title of the table and the other an empty heading. Betas 6, 7 and 8 write the same.
 - With some multilevel lists the number of a heading is not the one of Word (`tdf157131.docx`, `tdf170602.docx`), and updating writes that number in the table.
 - In four files the dialog does not recognise the table and offers only to insert another (`toc_doc.docx`, `TOC_field_f.docx`, `linked_char_style_heading.docx` and one made with npm `docx`). Not looked into.
 - With two tables in a file, "Actualizar" does one.
 - An empty paragraph with a heading style gives an empty `#` line in the `.md`.
 
 Not checked: a table of contents written by Google Docs itself, as there was no such file at hand. If its instruction has no range, fault 1 is what happens to it.
+
+### With beta 8
+
+26 December 2026. `doclight-beta.exe` of 016f9ba (SHA-256 `8b8e7cf6…964097`). **Verdict: deliver.** Fault 1 is fixed.
+- **The four files of the fault**, with "Actualizar" and with `F9`: `testTOCFlag_u.docx` keeps its 7 entries and the three of npm `docx` their 18. Their instruction is not changed. The file that beta 7 had left with 4 gets its 7 back.
+- **The 16 real files**: "Actualizar" and `F9` write the same `document.xml` in each. No entry is lost but in `tdf154478.docx`, as before. Word opens all of them.
+- **Other levels in the dialog**, five files, first 2 and then 5: the instruction says `\o "1-2"` and `\o "1-5"`, the dialog shows the new number after reopening, and `F9` keeps the entries. Word opens them and its own update gives the same number of entries.
+- **A new table** stays at 3 levels, two files.
+
+One more known limit. With no `\o`, the numbers of `\t` are levels of the table and not of the headings. In a table that puts them at other levels, `\t "Heading 2,1,Heading 3,2"`, beta 8 takes the headings of levels 1 and 2 and leaves out those of level 3, which beta 7 kept. Seen only in
+files made for this. None of 493 documents at hand has such a table, and Word did not build one from those files, so there is nothing to compare with. Taking all nine levels when there is no `\o` would leave none out, at the cost of entries too many.
