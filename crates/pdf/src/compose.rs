@@ -755,7 +755,11 @@ fn prune_tags(doc: &mut Document, pages: &[ObjectId], gone: &HashSet<ObjectId>, 
 fn read_labels(doc: &Document, pages: usize) -> Option<Vec<(Dictionary, i64)>> {
     let mut ranges: Vec<(i64, Dictionary)> = tree(doc, sub(doc, doc.catalog().ok()?, b"PageLabels"), b"Nums")
         .into_iter()
-        .filter_map(|(k, v)| Some((k.as_i64().ok()?, dict(doc, &v)?.clone())))
+        .filter_map(|(k, v)| {
+            // Style, prefix and number can be objects of their own, and here they are read out of the file.
+            let range = dict(doc, &v)?.iter().map(|(name, value)| (name.clone(), get(doc, value).clone())).collect();
+            Some((k.as_i64().ok()?, range))
+        })
         .collect();
     if ranges.is_empty() {
         return None;

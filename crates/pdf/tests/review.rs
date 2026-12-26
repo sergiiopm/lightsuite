@@ -970,3 +970,15 @@ fn g_looking_for_wrong_checksums_changes_nothing_else() {
         assert_eq!(links(&bytes), [["https://example.com"]]);
     }
 }
+
+#[test]
+fn the_number_of_a_page_can_be_an_object_of_its_own() {
+    let more = || vec![text_of(20, "<< /Nums [0 21 0 R 1 21 0 R] >>"), text_of(21, "<< /S 22 0 R /P 23 0 R /St 24 0 R >>"), text_of(22, "/r"), text_of(23, "(A-)"), text_of(24, "6")];
+    let file = pages(2, "/PageLabels 20 0 R", |_| String::new(), more());
+    let doc = load(&only(&file, &[1, 0]).bytes);
+    let labels = doc.catalog().unwrap().get_deref(b"PageLabels", &doc).unwrap().as_dict().unwrap();
+    let first = doc.dereference(&labels.get_deref(b"Nums", &doc).unwrap().as_array().unwrap()[1]).unwrap().1.as_dict().unwrap();
+    assert_eq!(first.get(b"St").unwrap().as_i64().unwrap(), 6);
+    assert_eq!(first.get(b"S").unwrap().as_name().unwrap(), b"r");
+    assert_eq!(first.get(b"P").unwrap().as_str().unwrap(), b"A-");
+}
