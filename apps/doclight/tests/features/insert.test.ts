@@ -2,7 +2,7 @@ import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { createListLevels, createParts, createStatePlugins, doclightSchema, findToc, insertCaption, type Command } from "@/editor/core";
 import { formatDate } from "@/features/insert/dates";
-import { fieldText, isTocLocked, numberAt, parseField, refresh, relative, tocCommand } from "@/features/insert/fields";
+import { fieldText, isTocLocked, numberAt, parseField, refresh, relative, tocCommand, tocLevels } from "@/features/insert/fields";
 import { getTargets, insertReference } from "@/features/insert/references";
 import { doc, p } from "../layout/harness/content";
 import type { NodeJson } from "@/model/document";
@@ -101,6 +101,34 @@ describe("what Word does", () => {
     expect(blocks).toEqual(["Índice", "Uno\t4", "Uno", "Dos", "Texto"]);
     expect(findToc(state.doc)!.node.attrs.instr).toBe('TOC \\o "1-1" \\h');
     expect(JSON.stringify(state.doc)).not.toContain("fieldStart");
+  });
+  it("takes the levels of a table that is there as Word does", () => {
+    const levels: [string, number][] = [
+      ['TOC \\o "1-3" \\h \\z \\u', 3], ['TOC \\h \\o "1-6"', 6], ["TOC \\o 1-2 \\h", 2], [" TOC \\o \\h \\z \\u ", 9], ["TOC \\h \\u \\z", 9], ["TOC", 9],
+      ['TOC \\h \\u \\z \\t "Heading 1,1,Heading 2,2,Heading 3,3,Heading 4,4,Heading 5,5,Heading 6,6,"', 6], ['TOC \\t "Título 9;1;Anexo; 2"', 2],
+      ['TOC \\o "1-3" \\t "Anexo,1"', 3],
+    ];
+    for (const [instr, wanted] of levels) expect([instr, tocLevels(instr)]).toEqual([instr, wanted]);
+  });
+  /** Headings as `[text, level]`, below a table with that instruction. */
+  const deep = (instr: string, headings: [string, number][]) => open(doc(
+    { type: "sdtBlock", attrs: { kind: "toc", instr }, content: headings.map(([text]) => p(`${text}\t1`)) },
+    ...headings.map(([text, level]) => p(text, { styleId: `Heading${level}` })),
+  ));
+  const entries = (state: EditorState) => findToc(state.doc)!.node.children.map((node) => node.textContent.split("\t")[0]);
+  it.each([
+    ["testTOCFlag_u.docx", " TOC \\o \\h \\z \\u ", [1, 2, 3, 4, 5, 6, 1]],
+    ["one of npm docx", "TOC \\h \\u \\z", [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6]],
+    ["one of npm docx with its styles", 'TOC \\h \\u \\z \\t "Heading 1,1,Heading 2,2,Heading 3,3,Heading 4,4,Heading 5,5,Heading 6,6,"', [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6]],
+  ])("updating keeps every entry of %s", (_name, instr, levels) => {
+    const headings = levels.map((level, index): [string, number] => [`Title ${index + 1}`, level]);
+    const state = apply(deep(instr, headings), tocCommand({ levels: tocLevels(instr) }, () => "1"));
+    expect(entries(state)).toEqual(headings.map(([text]) => text));
+    expect(findToc(state.doc)!.node.attrs.instr).toBe(instr);
+    // Other levels chosen by hand are said in the instruction, so that the next update keeps them.
+    const less = apply(state, tocCommand({ levels: 2 }, () => "1"));
+    expect(tocLevels(findToc(less.doc)!.node.attrs.instr as string)).toBe(2);
+    expect(entries(less)).toHaveLength(levels.filter((level) => level < 3).length);
   });
   it("knows a locked table of contents and keeps its pages", () => {
     const state = contents(' w:fldLock="1"');

@@ -4,7 +4,7 @@ import type { PanelProps } from "@/app/panels";
 import { findToc, getOutline } from "@/editor/core";
 import { Button, Checkbox, Dialog, NumberField, TextField } from "@/ui";
 import "../shared/controls.css";
-import { documentLanguage, pagesOf, tocLevels, updateAllFields, writeToc } from "./fields";
+import { NEW_TOC_LEVELS, documentLanguage, pagesOf, tocLevels, updateAllFields, writeToc } from "./fields";
 import "./insert.css";
 import "./messages";
 
@@ -14,7 +14,7 @@ export default function TocDialog({ editor, close }: PanelProps) {
     const pageOf = pagesOf(editor);
     return getOutline(editor.state).filter((item) => item.text).slice(0, 400).map((item) => ({ ...item, page: pageOf(item.pos + 1) }));
   }, []);
-  const [levels, setLevels] = useState(tocLevels(existing?.node.attrs.instr));
+  const [levels, setLevels] = useState(existing ? tocLevels(existing.node.attrs.instr) : NEW_TOC_LEVELS);
   const [withTitle, setWithTitle] = useState(!existing);
   const [title, setTitle] = useState(documentLanguage(editor.state).startsWith("en") ? "Contents" : t("insert.toc.default"));
   const shown = headings.filter((item) => item.level < levels);

@@ -131,14 +131,25 @@ export const refresh = (pageOf: PageOf): Command => (state, dispatch, view) => {
   })(state, dispatch, view);
 };
 
-export const tocLevels = (instr: string | null | undefined): number => Number(/\\o\s*"?\d+-(\d+)/.exec(instr ?? "")?.[1]) || 3;
+/** For a new table, as Word does. */
+export const NEW_TOC_LEVELS = 3;
+/** Levels of a table that is already there: those of its range, or the deepest of the styles it names, or all nine. */
+export function tocLevels(instr: string | null | undefined): number {
+  const range = /\\o\s*"?\d+-(\d+)/.exec(instr ?? "");
+  if (range) return Number(range[1]) || 9;
+  const styles = /\\t\s*"([^"]*)"/.exec(instr ?? "")?.[1].split(/[,;]/) ?? [];
+  return Math.min(9, Math.max(0, ...styles.map((part, index) => (index % 2 && Number(part)) || 0))) || 9;
+}
 
 export interface TocChoice { levels: number; title?: string }
 export function tocCommand({ levels, title }: TocChoice, pageOf: PageOf): Command {
   return batch(insertToc({ levels, title, pageOf }), (state, dispatch) => {
     const toc = findToc(state.doc);
     const instr = String(toc?.node.attrs.instr ?? "");
-    const next = /\\o\s*"?\d+-\d+"?/.test(instr) ? instr.replace(/\\o\s*"?\d+-\d+"?/, `\\o "1-${levels}"`) : instr;
+    const range = `\\o "1-${levels}"`;
+    const has = /\\o\b(?:\s*"?\d+-\d+"?)?/;
+    // One that does not say its levels goes on like that, unless somebody chose others.
+    const next = !toc || tocLevels(instr) === levels ? instr : has.test(instr) ? instr.replace(has, range) : `${instr.trimEnd()} ${range}`;
     if (toc && next !== instr) dispatch?.(state.tr.setNodeAttribute(toc.pos, "instr", next));
     return true;
   });
