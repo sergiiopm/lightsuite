@@ -289,6 +289,8 @@ describe("keyboard", () => {
   it("typing keys: printable characters and AltGr, not shortcuts", () => {
     expect(isTypingKey(key("a"))).toBe(true);
     expect(isTypingKey(key("€", { ctrl: true, alt: true }))).toBe(true);
+    // Ctrl+Alt+V says "v": it is the shortcut of paste special.
+    expect(isTypingKey(key("v", { ctrl: true, alt: true }))).toBe(false);
     expect(isTypingKey(key("a", { ctrl: true }))).toBe(false);
     expect(isTypingKey(key("Shift"))).toBe(false);
     expect(isTypingKey(key("😀"))).toBe(true);

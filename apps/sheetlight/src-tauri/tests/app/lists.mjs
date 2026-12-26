@@ -169,8 +169,32 @@ export const lists = {
     assert.deepEqual(north.map((row) => after[`E${row}`]), north.map((row) => before[`E${row}`]));
     await app.go("E10");
     await keys.press("Alt+=");
+    await until(async () => (await page.locator("textarea").first().inputValue()) === "=SUBTOTALES(9;E6:E9)", "no proposal under a filter");
     await keys.press("Enter");
     await has({ E10: "=SUBTOTAL(9,E6:E9)" }, "the total of what is seen");
+    assert.deepEqual(app.errors, []);
+  },
+
+  async "keys Ctrl+Alt+V opens paste special and writes nothing, and AltGr writes its characters"({ start }) {
+    const app = await start();
+    await app.type("B2", "7");
+    await app.go("B2");
+    await app.keys.press("Control+c");
+    await app.keys.press("Control+Alt+v");
+    await app.dialog.waitFor();
+    await app.keys.press("Escape");
+    await app.dialog.waitFor({ state: "detached" });
+    assert.equal(await app.read("B2"), "7");
+    // As Windows sends them, with Ctrl and Alt down.
+    const session = await app.page.context().newCDPSession(app.page);
+    for (const [cell, key, code, number] of [["C2", "€", "KeyE", 69], ["C3", "@", "Digit2", 50], ["C4", "#", "Digit3", 51]]) {
+      await app.go(cell);
+      const event = { key, code, windowsVirtualKeyCode: number, modifiers: 3 };
+      await session.send("Input.dispatchKeyEvent", { type: "keyDown", ...event, text: key });
+      await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+      await app.keys.press("Enter");
+      assert.equal(await app.read(cell), key);
+    }
     assert.deepEqual(app.errors, []);
   },
 };
