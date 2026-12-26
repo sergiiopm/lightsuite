@@ -6,7 +6,7 @@ import { backend } from "~/app/backend";
 import { sizeOf } from "~/app/lost";
 import { addLayer, addPress, type Leaf, type Reader } from "~/read/reader";
 import { Glyph } from "~/shell/Glyph";
-import { curtain, shrinking } from "./shrink";
+import { apply, curtain, shrinking } from "./shrink";
 
 const cut = (leaf: Leaf, reader: Reader, part: number) => {
   const { layout, scroll } = reader;
@@ -65,7 +65,8 @@ export function Veil({ reader }: { reader: Reader }) {
       onKeyDown={(event) => {
         const side = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
         const down = { ArrowDown: 64, ArrowUp: -64, PageDown: reader.layout.H - 60, PageUp: 60 - reader.layout.H }[event.key];
-        if (side) curtain(now.part + side * (event.shiftKey ? 0.1 : 0.01));
+        if (event.key === "Enter") void apply();
+        else if (side) curtain(now.part + side * (event.shiftKey ? 0.1 : 0.01));
         else if (down) reader.scrollBy(down);
         else return;
         event.preventDefault();

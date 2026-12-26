@@ -17,3 +17,6 @@
 .sum { flex: none; padding: 0 10px 0 6px; color: var(--ink-2); white-space: nowrap; } .sum b { color: var(--ink); font-weight: 700; }
 @media (hover: hover) and (pointer: fine) { .levels button:not([aria-checked="true"]):hover { background: var(--hover); } }
 @container (max-width: 860px) { .sum > span { display: none; } .levels small { min-width: 0; } }
+/* The two sizes are also in the page, beside the curtain. */
+@container bar (max-width: 840px) { .levels small { display: none; } }
+@container bar (max-width: 700px) { .bar .limit, .bar .sum { padding: 0; } .levels button { padding: 0 8px; } .sum { display: none; } .bar:has(.levels) .where { display: none; } }

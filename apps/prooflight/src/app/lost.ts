@@ -7,7 +7,8 @@ const SAYS: readonly { is: RegExp; say: MessageKey; grave?: true; quiet?: true }
   { is: /(\d+) digital signatures/, say: "lost.signatures", grave: true },
   { is: /signature covers the version before/, say: "lost.before" },
   { is: /claim to be/, say: "lost.archive", grave: true },
-  { is: /damaged file/, say: "lost.repaired" },
+  // Before the damaged file itself, which this one also names.
+  { is: /the title, the author/, say: "lost.properties" }, { is: /damaged file/, say: "lost.repaired" },
   { is: /scripts of the document/, say: "lost.scripts", grave: true },
   { is: /calculates|scripts that give form/, say: "lost.calculated" },
   { is: /XFA/, say: "lost.xfa", grave: true },
@@ -21,6 +22,7 @@ const SAYS: readonly { is: RegExp; say: MessageKey; grave?: true; quiet?: true }
   { is: /password protection/, say: "lost.password" },
   { is: /portfolio/, say: "lost.portfolio" },
   { is: /(\d+) bookmarks/, say: "lost.bookmarks" }, { is: /(\d+) links/, say: "lost.links" },
+  { is: /fields in the copy of page/, say: "lost.copied" }, { is: /boxes without a drawing/, say: "lost.looks" },
   { is: /form fields/, say: "lost.fields" }, { is: /tagging/, say: "lost.tags" },
 ];
 export interface Loss { text: string; grave: boolean }

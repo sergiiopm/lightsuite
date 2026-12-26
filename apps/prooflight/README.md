@@ -4,7 +4,7 @@ A light app for PDF files on Windows. Everything is done on your own computer, w
 
 ## State
 
-**In development. Work on copies of your files.** There is no download yet.
+**Beta. Work on copies of your files.** There is no download yet.
 
 A PDF is opened and one works on it. There is no list of separate tools. Step back with `Ctrl` and the wheel, or with `Ctrl+M`, and the pages lie on a table, where they are ordered, turned, taken out and joined with those of other files. The files that you open are never changed until you save, and each result is compared with the original before it is written.
 
@@ -28,6 +28,16 @@ A PDF is opened and one works on it. There is no list of separate tools. Step ba
 - Pictures go in as JPEG or PNG. Pages come out as PNG at 200 dots per inch.
 - Text that is written from right to left is selected and copied, but the selection does not follow its order well.
 - Passwords are not kept in the recovery copy, so they are asked for again.
+- In a certified file that allows no changes, turning or marking is accepted and then cannot be saved. The message does not say why.
+- A file whose owner forbids it can be joined, and only saving says no, without saying which one it is.
+- After turning a page of a signed file the bar says that the signature will be lost, and it stays, covering the version before.
+- Bookmarks, links and names of fields that change are told after saving, not before.
+- The title and author of a joined file, and what it did when opened, go without a word.
+- Some lists that keep a code show the code, and not its text, when the file is opened again.
+- The search says "Nothing" for an instant while it is still looking.
+- A file with an unusual protection filter opens and cannot be saved.
+- When a page is duplicated, its fields get another name, so scripts of the form do not count them.
+- Files whose links go by a name written in an uncommon way cannot be joined or split. It is said, and no file is written.
 
 ## Shortcuts
 

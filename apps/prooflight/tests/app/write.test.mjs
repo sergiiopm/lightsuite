@@ -133,6 +133,20 @@ const failed = await run("write", {
     await t.press("Escape");
     await until(async () => (await t.page.locator(".note.comment").count()) === 0, "it stays");
   },
+  async "the copy of a page keeps its fields, and that is what is said"(t) {
+    await t.press("Control+m");
+    await t.page.click(".sheet");
+    await t.press("Control+d");
+    await until(async () => (await t.page.locator(".sheet").count()) === 5, "not duplicated");
+    await t.press("Escape", "Escape");
+    await t.press("Control+s");
+    await t.clean();
+    await until(async () => (await t.page.textContent("body")).includes("Los campos de la página duplicada llevan otro nombre"), "it does not say it");
+    await again(t);
+    const names = () => t.page.evaluate(() => [...document.querySelectorAll('.field[aria-label="Full name"]')].map((node) => node.value));
+    await until(async () => (await names()).length === 2, `fields: ${await names()}`);
+    assert.deepEqual(await names(), ["Ana Ruiz", "Ana Ruiz"]);
+  },
 }, hands(await at.start([form])));
 await at.clean();
 process.exit(failed ? 1 : 0);

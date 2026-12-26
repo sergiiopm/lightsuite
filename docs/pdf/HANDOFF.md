@@ -11,9 +11,12 @@ Branch `feat/pdf-discovery`, from local `main` at cccfe11. Nothing is pushed or 
 - **The app is in `apps/prooflight`**, by `ARCHITECTURE.md`, with all of the first version: reading, finding, the table, reducing, password,
   pictures, forms, notes, signing, printing and recovery, each with its tests in the real app. What it does not do is in its `README.md`.
 - **The two faults that were known are fixed**, with tests: the `/DA` that some fields lost on joining, and the warning of the properties that go on rescuing `Broken_Offsets`.
-- **Left:** a review by somebody else and its round of fixes. The installer is made with `beta.mjs`, by steps with `--only` when a turn is short.
-- **Half done, not committed:** the judge, `tools/pdf-qa` (`README.md`, `pdfqa/{facts,judge,make,selftest,capped,odd}.py`). The new `odd.py` and the 48 cases of `selftest` have not been run whole.
-- **To verify** with odd files: notes of `comments~direct.pdf` after joining, a link in `file_pdfjs_form~direct.pdf`, page labels with an indirect `/St`.
+- **Beta 1 was reviewed** in `REVIEW-BETA1.md`, with six faults to fix. The six are fixed, each with its test, and go in **beta 2**. What is left as it is, in the "Known limits" of its `README.md`.
+- **The password is that of the file that was opened**, whatever pages it has left. A joined file never brings its own. The bar (`Session::view`) and what is saved (`Session::order`) follow it, and `tests/session.rs` compares both.
+- **The judge** of `tools/pdf-qa` has three more operations after that review, `single`, `repeat` and `join-asks`, which see its faults 1, 3 and 4 in the engine of beta 1.
+- With `PROOFLIGHT_DATA_DIR` nothing goes out of the app in any build: links go to a file and what is printed too. So the tests run whole on the exe that is given out.
+- The installer is made with `beta.mjs`, by steps with `--only`. The build itself needs up to 25 minutes in a turn when the PC is busy, and 3 when it is not.
+- **Left:** that the reviewer repeats the six on beta 2.
 
 ### Build and test
 

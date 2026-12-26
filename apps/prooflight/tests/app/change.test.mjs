@@ -75,6 +75,33 @@ const failed = await run("change", {
     await t.press("Control+z", "Control+s");
     await until(async () => (await size(made)) === before, "undone, it is not as it was", 30);
   },
+  async "in the narrowest window it is applied too, and with Enter"(t) {
+    await t.clean();
+    for (const width of [560, 700, 760, 820]) {
+      await t.page.setViewportSize({ width, height: 600 });
+      await t.command("shrink");
+      await t.page.waitForSelector(".veil");
+      await until(() => t.page.evaluate(() => !document.querySelector(".bar .ui-button:last-child").disabled), "it cannot be applied", 40);
+      const out = await t.page.evaluate(() => [...document.querySelectorAll(".bar button, .bar input")].filter((node) => node.offsetParent && (node.getBoundingClientRect().right > innerWidth || node.getBoundingClientRect().left < 0)).map((node) => `${node.textContent} ${Math.round(node.getBoundingClientRect().right)}`));
+      assert.deepEqual(out, [], `out of ${width}`);
+      const over = await t.page.evaluate(() => { const all = [...document.querySelectorAll(".bar button, .bar input")].filter((node) => node.offsetParent).map((node) => node.getBoundingClientRect()); return all.some((box, at) => at && box.left < all[at - 1].right - 1); });
+      assert(!over, `one over another at ${width}`);
+      await shot(t, `shrink-${width}`);
+      await t.press("Escape");
+      await t.page.waitForSelector(".veil", { state: "detached" });
+    }
+    await t.page.setViewportSize({ width: 560, height: 600 });
+    await t.command("shrink");
+    await t.page.waitForSelector(".veil");
+    await until(() => t.page.evaluate(() => !document.querySelector(".bar .ui-button:last-child").disabled), "it cannot be applied", 40);
+    await t.page.focus(".veil");
+    await t.press("Enter");
+    await t.page.waitForSelector(".veil", { state: "detached" });
+    await until(async () => (await t.tabs()).includes("+"), "Enter did not apply it");
+    await t.press("Control+z");
+    await t.clean();
+    await t.page.setViewportSize({ width: 1280, height: 860 });
+  },
   async "Escape leaves it as it was"(t) {
     await t.clean();
     await t.command("shrink");

@@ -12,8 +12,6 @@ import { chromium } from "playwright";
 export const tauri = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src-tauri");
 /** `PROOFLIGHT_EXE` runs the tests on another build, like the one that is given out. */
 export const app = path.resolve(process.env.PROOFLIGHT_EXE ?? path.join(tauri, "target/debug/prooflight.exe"));
-/** Nothing is kept from going out of the app in that build, see `trouble.rs`. */
-export const given = Boolean(process.env.PROOFLIGHT_EXE);
 
 export const until = async (check, message, seconds = 10) => {
   for (let i = 0; i < seconds * 10; i++) {

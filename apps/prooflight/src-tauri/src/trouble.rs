@@ -1,7 +1,7 @@
 //! Trouble on request, for the tests of the app: a slow disk, a dialog that Windows does not
 //! show, a change that the engine refuses, a print dialog that nobody would answer.
-//! Only in debug builds, and only with a file `trouble` in the data folder of the test. Links are never
-//! opened there, and no word is learned: the browser and the dictionary belong to who uses the PC.
+//! Only with a file `trouble` in the data folder of the test, and only in debug builds. But with such a folder, in any build,
+//! links are not opened and nothing reaches a printer: the browser and the printer belong to who uses the PC.
 
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ fn asked(word: &str) -> Option<u64> {
 
 /// With a data folder of a test, what would go out of the app is written down in a file there, and goes nowhere.
 pub fn keeps(file: &str, what: &str) -> bool {
-    let Some(folder) = std::env::var_os(crate::DATA_FOLDER).filter(|_| cfg!(debug_assertions)) else { return false };
+    let Some(folder) = std::env::var_os(crate::DATA_FOLDER) else { return false };
     let file = std::path::PathBuf::from(folder).join(file);
     let before = std::fs::read_to_string(&file).unwrap_or_default();
     let _ = std::fs::write(file, format!("{before}{what}\n"));
@@ -38,9 +38,10 @@ pub fn refuse() -> Result<()> {
     asked("refuse ").map_or(Ok(()), |_| Err(Error::unknown("on request")))
 }
 
-/// Without the dialog: what is printed goes to a file `paper.pdf` in the data folder, by the printer of Windows that makes them.
+/// With a data folder of a test there is no dialog, in any build: what is printed goes to a file `paper.pdf` in it, by the
+/// printer of Windows that makes them.
 pub fn paper() -> Option<std::path::PathBuf> {
-    asked("paper ").and_then(|_| Some(std::path::PathBuf::from(std::env::var_os(crate::DATA_FOLDER)?).join("paper.pdf")))
+    std::env::var_os(crate::DATA_FOLDER).map(|folder| std::path::PathBuf::from(folder).join("paper.pdf"))
 }
 
 /// After that time, the dialog does not come up.
