@@ -20,6 +20,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 docx = { path = "../../../crates/docx" }
+drawing = { path = "../../../crates/drawing" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
@@ -46,11 +47,18 @@ windows = { version = "0.61", features = [
 
 # Only for examples/hidden.rs.
 [dev-dependencies]
-windows = { version = "0.61", features = ["Win32_Security", "Win32_System_StationsAndDesktops"] }
+windows = { version = "0.61", features = [
+  "Win32_Security",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_ProcessStatus",
+  "Win32_System_StationsAndDesktops",
+] }
 
 [profile.release]
-codegen-units = 1
-lto = true
+# For tests and betas: 90 s after a change on the slow cores. In one piece it takes over 5 minutes, on one core, and
+# gives 2 MB less, so only `release.mjs` without `--beta` asks for that.
+codegen-units = 16
+lto = "thin"
 # Unwinding adds 5.5 MB at level 3 and half of that at "s", and opening and saving 300 pages takes the same.
 opt-level = "s"
 # A panic in the engine is an error in one tab, not the end of the app.

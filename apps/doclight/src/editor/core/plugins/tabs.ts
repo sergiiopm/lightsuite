@@ -5,7 +5,7 @@
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import type { EditorView, NodeView } from "@tiptap/pm/view";
+import type { EditorView, NodeView, ViewMutationRecord } from "@tiptap/pm/view";
 import type { TabStop } from "@/model/document";
 import { getParts } from "../parts";
 import { getResolver } from "../styles/resolve";
@@ -20,8 +20,9 @@ export class TabView implements NodeView {
     this.dom.className = "dl-tab";
     this.dom.textContent = "\t";
   }
-  ignoreMutation() {
-    return true;
+  /** A click can leave the caret of the browser in here, and the document has to know. */
+  ignoreMutation({ type }: ViewMutationRecord) {
+    return type !== "selection";
   }
 }
 

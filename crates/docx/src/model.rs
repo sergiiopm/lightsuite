@@ -563,6 +563,11 @@ pub struct Settings {
     pub footnotes: Option<NoteNumbering>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endnotes: Option<NoteNumbering>,
+    /// Page borders measured from the text leave the header or the footer out. Read only.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub borders_skip_header: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub borders_skip_footer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

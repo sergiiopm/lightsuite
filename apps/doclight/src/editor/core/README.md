@@ -9,6 +9,7 @@ const editor = new Editor({
     parts,
     author: () => settings.author,
     resolveMedia: (id) => urls.get(id) ?? null,
+    resolveDrawing: ({ xml, label, links }) => drawings.get(xml, links), // Drawing, null or a promise
     addMedia, onOpenLink, onOpenNote, onEditLink, onPartsChange,
     autoCorrect: () => settings.autoCorrect, // Partial<AutoCorrect> or false; without it, AUTO_CORRECT
   }),
@@ -23,6 +24,7 @@ const enabled = can(editor, mergeCells);
 
 ## How it works
 
+- **Clicks.** A click on what is not text goes to the nearest line of the same page (`plugins/clicks.ts`), also one in a header or a footer, which open with two. Notes answer on their own. The `ignoreMutation` of a node view has to let `selection` through, or a click inside it is lost.
 - **Parts.** Styles, lists, notes, comments and sections live in a plugin (`getParts(state)`) and change through `setPart`, a ProseMirror step. Undo covers text and parts together. `replaceParts` changes them without an undo entry.
 - **Styles.** Named styles are a generated stylesheet and only direct formatting is inline. Changing a style never touches the document. The cascade is defaults, table style, style chain, numbering, direct formatting.
 - **Structure.** List labels, note numbers, table regions and contextual spacing are decorations, never text. They are cached per top-level block, and typing only looks at the block that changed (`plugins/structure.ts`, `plugins/block-decorations.ts`).
@@ -31,6 +33,7 @@ const enabled = can(editor, mergeCells);
 - **Pairs.** `plugins/pairs.ts` does the same for the two ends of bookmarks and of fields across paragraphs.
 - **Locks.** A change that touches a locked control (`w:lock`) is refused whole, as in Word, and `onLocked` is called. A command that changes many places uses `lockTest(doc)` to skip the locked ones. The `skipLocks` and `skipTracking` metas pass, and so does undo.
 - **Tracked changes.** With `settings.trackChanges` on, each transaction is rewritten before it is applied (`track/rewrite.ts`), so commands need no code of their own. Use the `skipTracking` meta to avoid it.
+- **Drawings.** What the document keeps as XML, such as charts, is drawn by `resolveDrawing` (`views/drawing.ts`), and without it a grey box says what it is. The HTML goes in a shadow tree, so its classes and ids do not meet those of the page, and is never part of the document. It is already turned and cropped, and takes the size that the document gives. An empty `[data-lacks]` box gets the label. `objectName` gives the label in the language of the interface. A screen reader gets the description of the object, its title, or its kind and its text.
 - **Dark page.** Document colors are drawn with `light-dark()`: `inkCss` for text and lines, `paperCss` for fills. They follow the CSS `color-scheme` of the page. A white page inside a dark interface needs `color-scheme: light` on the editor.
 
 ## Saving

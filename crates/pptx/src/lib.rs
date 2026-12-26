@@ -1,0 +1,43 @@
+//! The engine of Slidelight: opens a `.pptx`, reads its script, edits it by
+//! patching the original package, and draws slides as HTML.
+//!
+//! What is not only of presentations, such as shapes, charts, colors and fonts, is in `crates/drawing`.
+
+use drawing::{error, geometry, ns, package, xml};
+
+mod arrange;
+mod clip;
+mod compose;
+mod deck;
+mod find;
+mod lines;
+mod links;
+mod media;
+mod motion;
+mod para;
+mod render;
+mod script;
+mod sections;
+mod session;
+mod shapes;
+mod table;
+mod template;
+mod text;
+
+pub use arrange::{End, Kind, ShapeView, Shift, Stack, To};
+pub use clip::Clip;
+pub use deck::Deck;
+pub use drawing::fonts::{local_faces, office_faces, office_font};
+pub use error::{Error, Result};
+pub use find::{Rewrite, Role, TextAt};
+pub use compose::{LayoutView, Look, Theme, LOOKS};
+pub use media::{Media, Picture};
+pub use lines::{Line as ScriptLine, Reading, Thing};
+pub use motion::{Passing, Transition};
+pub use para::{List, Run};
+pub use render::{Lacks, Rendered, STYLE};
+pub use sections::Section;
+pub use session::{Changed, Edit, Fitted, Session, SlideView, Written};
+pub use script::{Item, Line, Read, ReadLine, Script, Verdict};
+pub use shapes::{Place, Shape, ShapeKey};
+pub use template::Composition;

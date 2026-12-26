@@ -1,0 +1,155 @@
+/* What Slidelight adds to the window of the suite. Looks and measures from docs/slidelight/design. */
+:root { --rule: color-mix(in srgb, var(--ink) 18%, transparent); }
+body { user-select: none; }
+.work { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); container: work / size; }
+.work[data-side] { grid-template-columns: 236px minmax(0, 1fr); }
+.work[data-side][data-scripted] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+.work:not([data-side]) > :is(.script, .thumbs, .side) { display: none; }
+.tool-search kbd { font: inherit; color: var(--ink-3); }
+
+/* Script */
+.script { position: relative; background: var(--paper); border-right: 1px solid var(--hair); min-width: 0; min-height: 0; }
+.script-page {
+  position: absolute; inset: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink-3) 70%, transparent) transparent; scroll-padding: 40px 0;
+}
+.text {
+  min-height: 100%; box-sizing: border-box; padding: 30px 40px 40cqh 0; outline: none; user-select: text; caret-color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word;
+  counter-reset: slide; font-variant-ligatures: none; cursor: text;
+}
+.script ::highlight(found) { background-color: var(--dl-find); }
+.script ::highlight(found-now) { background-color: var(--dl-find-current); }
+.text ::selection { background: var(--sel); }
+.blk { position: relative; padding: 0 0 24px 62px; counter-increment: slide; }
+.blk::before { content: ""; position: absolute; left: 25px; top: 0; bottom: 0; width: 1px; background: var(--rule); }
+.blk.cur::before { width: 3px; bottom: 24px; background: var(--ink); }
+.blk::after {
+  content: counter(slide); position: absolute; left: 30px; top: 1px; width: 28px; font: 600 12px/24px var(--ui); color: var(--ink-3); text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.blk.cur::after { color: var(--ink); }
+.blk.skip::after { text-decoration: line-through; }
+.blk > * { position: relative; margin: 0; text-wrap: pretty; }
+.ti { font: 700 19px/1.3 var(--ui); letter-spacing: -.008em; padding-bottom: 4px; }
+.li { font: 500 15px/1.5 var(--ui); padding: 2px 0; }
+.text strong { font-weight: 750; }
+.li:not([data-list="none"]) { padding-left: 20px; }
+.ui-pop.fx-link { padding: 14px; }
+.ui-pop .suggestion { font-weight: 700; }
+.ui-pop [role="none"] > .ui-separator:last-child { display: block; }
+.link { text-decoration: underline; text-decoration-color: var(--ink-3); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.li[data-level="1"] { margin-left: 20px; } .li[data-level="2"] { margin-left: 40px; } .li[data-level="3"] { margin-left: 60px; } .li[data-level="4"] { margin-left: 80px; }
+.li[data-list="bullet"]::before { content: ""; position: absolute; left: 4px; top: 12px; width: 5px; height: 5px; background: currentColor; }
+/* Each run of numbers starts again, as on the slide. */
+.blk { counter-reset: n0 n1 n2 n3 n4; }
+.li:not([data-list="number"]):not([data-level="1"], [data-level="2"], [data-level="3"], [data-level="4"]) { counter-reset: n0 n1 n2 n3 n4; }
+.li[data-list="number"][data-level="0"] { counter-increment: n0; counter-set: n1 0 n2 0; } .li[data-list="number"][data-level="1"] { counter-increment: n1; counter-set: n2 0; }
+.li[data-list="number"][data-level="2"] { counter-increment: n2; } .li[data-list="number"][data-level="3"] { counter-increment: n3; } .li[data-list="number"][data-level="4"] { counter-increment: n4; }
+.li[data-list="number"]::before { position: absolute; left: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.li[data-list="number"][data-level="0"]::before { content: counter(n0) "."; } .li[data-list="number"][data-level="1"]::before { content: counter(n1) "."; }
+.li[data-list="number"][data-level="2"]::before { content: counter(n2) "."; } .li[data-list="number"][data-level="3"]::before { content: counter(n3) "."; } .li[data-list="number"][data-level="4"]::before { content: counter(n4) "."; }
+.no { font: 500 13.5px/1.5 var(--ui); color: var(--ink-2); margin-top: 8px !important; padding-left: 14px; border-left: 1px solid var(--rule); white-space: pre-wrap; }
+.nil::before { position: absolute; color: var(--ink-3); pointer-events: none; }
+.ti.nil::before { content: var(--say-title); }
+.no.nil::before { content: var(--say-note); }
+.blk:not(.cur) > .no.nil { display: none; }
+.full { position: sticky !important; bottom: 0; margin-top: 8px !important; padding: 8px 0 8px 11px; border-left: 3px solid var(--ink); background: var(--paper); font: 500 12.5px/1.5 var(--ui); user-select: none; cursor: default; }
+.things { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 4px 0 0 -7px !important; user-select: none; }
+.things button {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; max-width: 100%; padding: 0 7px; border: 0; border-radius: 5px; background: none; color: var(--ink-2);
+  font: 500 12.5px/1 var(--ui); cursor: pointer;
+}
+.things button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+.things .icon { width: 16px; height: 16px; }
+
+/* The script beside a deck of others: the same page, to read. */
+.side { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--paper); }
+.side:empty { background: var(--chrome); border-right: 1px solid var(--hair); }
+.side-head { display: flex; gap: 2px; padding: 8px 12px; border-right: 1px solid var(--hair); border-bottom: 1px solid var(--hair); background: var(--chrome); }
+.side-head button { height: 26px; padding: 0 9px; border: 0; border-radius: 5px; background: none; color: var(--ink-2); font: 500 12.5px/1 var(--ui); cursor: pointer; }
+.side-head [aria-pressed="true"] { background: var(--hover); color: var(--ink); font-weight: 700; }
+.read::after { content: ""; display: block; height: 30cqh; }
+.read { margin: 0; padding: 26px 32px 0 0; list-style: none; box-sizing: border-box; counter-reset: slide; user-select: text; overflow-wrap: break-word; white-space: pre-wrap; font-variant-ligatures: none; }
+.read ::selection { background: var(--sel); }
+.read .blk { outline: none; }
+.read .blk:focus-visible::after { outline: 2px solid var(--ink); outline-offset: -1px; border-radius: 5px; }
+.read .blk::after { cursor: grab; }
+.read .ti + .ti { font-size: 15px; font-weight: 600; }
+.read [data-at], .read .nil { cursor: default; }
+.read .ti.nil { color: var(--ink-3); } .read .ti.nil::before { content: none; }
+.read [data-taken] { background: var(--hover); box-shadow: -7px 0 0 var(--hover), 7px 0 0 var(--hover); }
+.read .no { user-select: text; }
+.mini { display: block; max-width: 300px; padding: 2px 0; } .mini > span { display: block; } .mini .slide { box-shadow: 0 0 0 1px var(--rule); }
+
+/* Slides of a deck without a script */
+.thumbs {
+  margin: 0; padding: 20px 20px 40px 12px; list-style: none; overflow: auto; border-right: 1px solid var(--hair); background: var(--chrome); scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink-3) 70%, transparent) transparent; scroll-padding: 20px 0;
+}
+.thumbs button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 11px; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--ink-3); font: 600 12px/1.4 var(--ui); text-align: right; cursor: pointer; outline: none; }
+.thumbs i { font-style: normal; font-variant-numeric: tabular-nums; }
+.thumbs [aria-current] { color: var(--ink); }
+.thumbs [data-hidden] i { text-decoration: line-through; }
+.thumbs [data-hidden] .slide { opacity: .45; }
+.slide { background: #fff; }
+.thumbs .slide, .looks .slide { box-shadow: 0 0 0 1px var(--rule); }
+.thumbs [aria-current] .slide, .looks [aria-checked="true"] .slide { outline: 2px solid var(--ink); outline-offset: 3px; }
+.thumbs button:focus-visible .slide { outline-width: 3px; }
+
+/* The slide */
+.show { container: show / size; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 0; padding: 0 28px; }
+.show-in { --below: 200px; width: min(100%, (100cqh - var(--below)) * var(--ratio)); min-width: min(100%, 260px); display: flex; flex-direction: column; }
+.live { position: relative; outline: none; touch-action: none; }
+.live .slide { box-shadow: var(--paper-shadow); }
+.live:focus-visible:not([data-chosen]) .slide { outline: 2px solid var(--ink); outline-offset: 3px; }
+.live[data-drawing] { cursor: crosshair; }
+/* Over the slide, which has its own colors: the marks are ink with a white edge in light and in dark. */
+.over, .over > div { position: absolute; inset: 0; pointer-events: none; }
+.frame { position: absolute; box-sizing: border-box; outline: 1px solid #17181a; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #fff; }
+.frame-thin { outline-color: #6a6e75; }
+.frame-all { outline-style: dashed; box-shadow: none; }
+.over i { position: absolute; box-sizing: border-box; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; background: #fff; border: 1px solid #17181a; pointer-events: auto; }
+/* More to take than what is seen. */
+.over i::after { content: ""; position: absolute; inset: -6px; }
+.over i[data-handle="turn"], .over i[data-handle^="end"] { border-radius: 50%; }
+.over i[data-handle="turn"] { margin-top: -30px; }
+.over i[data-handle="turn"]::before { content: ""; position: absolute; left: 4px; top: 10px; width: 1px; height: 13px; background: #17181a; box-shadow: 0 0 0 1px #fff; }
+.live[data-drawing] .over * { pointer-events: none; }
+.hole { position: absolute; box-sizing: border-box; display: grid; place-content: center; padding: 4px 8px; overflow: hidden; border: 1px dashed #8a8f97; color: #5f646c; background: rgb(255 255 255 / .55); font: 500 13px/1.35 var(--ui); text-align: center; pointer-events: auto; cursor: text; }
+.guide { position: absolute; background: #17181a; box-shadow: 0 0 0 1px rgb(255 255 255 / .8); }
+.band { position: absolute; box-sizing: border-box; border: 1px solid #17181a; outline: 1px solid rgb(255 255 255 / .8); background: rgb(23 24 26 / .06); }
+.stroke { position: absolute; height: 1px; background: #17181a; box-shadow: 0 0 0 1px #fff; transform-origin: 0 50%; }
+.site { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; box-sizing: border-box; border-radius: 50%; background: #17181a; border: 1px solid #fff; }
+.show-failed { margin: 0; display: grid; place-content: center; text-align: center; background: var(--paper); color: var(--ink-2); box-shadow: var(--paper-shadow); padding: 0 40px; }
+.looks { display: flex; gap: 14px; margin-top: 20px; min-height: 104px; }
+.looks button { flex: 1 1 0; min-width: 0; max-width: min(150px, (100% - 56px) / 5); padding: 0; border: 0; background: none; text-align: left; font: 500 12px/1.4 var(--ui); color: var(--ink-2); cursor: pointer; outline: none; }
+.looks .slide { margin-bottom: 8px; }
+.looks [aria-checked="true"] { color: var(--ink); font-weight: 700; cursor: default; }
+.looks button:focus-visible .slide { outline: 3px solid var(--ink); outline-offset: 3px; }
+.notes { display: block; margin-top: 20px; min-height: 104px; }
+.notes span { display: block; margin-bottom: 4px; font-size: 12px; color: var(--ink-3); }
+.notes textarea { display: block; box-sizing: border-box; width: 100%; height: 78px; resize: none; padding: 8px 12px; border: 0; border-left: 1px solid var(--rule); background: none; color: var(--ink); font: 500 13.5px/1.5 var(--ui); outline: none; scrollbar-width: thin; }
+.notes textarea:focus { border-left: 3px solid var(--ink); padding-left: 10px; }
+.notes textarea::placeholder { color: var(--ink-3); }
+
+@media (hover: hover) and (pointer: fine) {
+  .things button:hover { background: var(--hover); color: var(--ink); }
+  .looks button:hover, .thumbs button:hover, .side-head button:hover { color: var(--ink); }
+  .hole:hover { background: rgb(255 255 255 / .8); border-color: #17181a; color: #17181a; }
+  .looks [aria-checked="false"]:hover .slide, .thumbs button:not([aria-current]):hover .slide { box-shadow: 0 0 0 1px var(--ink-2); }
+}
+
+@media (max-width: 1000px) {
+  /* Over the slide it would hide what it finds. */
+  .work[data-side][data-scripted]:has(> .fx-find) { grid-template-rows: auto auto minmax(0, 1fr); }
+  .work[data-side][data-scripted] > .fx-find { position: static; order: -2; width: auto; max-width: none; border-radius: 0; box-shadow: 0 1px 0 var(--hair); }
+  .bar [data-command="slide.auto"] .ui-tool-text { display: none; }
+  .work[data-side][data-scripted] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .work[data-side]:not([data-scripted]) { grid-template-columns: 168px minmax(0, 1fr); }
+  .work[data-side][data-scripted] .show { order: -1; container: none; padding: 18px 24px 14px; border-bottom: 1px solid var(--hair); }
+  .work[data-side][data-scripted] .show-in { width: min(100%, 600px, 46vh * var(--ratio)); }
+  .work[data-side][data-scripted] .looks { margin-top: 14px; min-height: 0; gap: 10px; }
+  .script { border-right: 0; }
+  .text { padding-right: 28px; padding-bottom: 20cqh; }
+}
+
+.ui-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -8,9 +8,15 @@ A light word processor for Windows. It opens and saves `.docx`, `.md` and `.txt`
 
 ## State
 
-**Pre-beta.** Version 1.0 is a new app that replaces the simple editor of 0.2. Its interface is tested in a browser with sample documents. It has not been tested yet as an installed Windows app, so window controls, printing, PDF export, the clipboard and "Open with" may fail there. Work on copies of your files.
+**Beta. Work on copies of your files.** Version 1.0 is a new app that replaces the simple editor of 0.2.
 
-The [releases page](https://github.com/sergiiopm/doclight/releases) still has 0.2, which loses images, headers and comments when it saves a Word file.
+| | |
+| --- | --- |
+| Tested in the real Windows app, by automatic tests | Opening, editing and saving, tracked changes, mail merge, the clipboard, PDF export, opening the print dialog, window controls, files changed or locked by other programs, and recovery after a crash |
+| Compared with Word | The pages of 51 documents, and the files that Doclight saves. The last full comparison of those files was with 1.0.0-beta.2 |
+| Not tested | Installing, updating and uninstalling, "Open with", printing on paper, network and cloud folders, a full disk, and screen readers |
+
+There is no download of the beta yet. The [releases page](https://github.com/sergiiopm/doclight/releases) still has 0.2, which loses images, headers and comments when it saves a Word file.
 
 ## What it does
 
@@ -26,8 +32,13 @@ A Word file is saved by changing only the parts you edited. What Doclight does n
 
 - It is compared with Word on a set of test files, not on every kind of document, and pages can break at different places.
 - It does not open old `.doc` files or files with a password.
+- Charts, SmartArt, groups of shapes, WordArt, old text boxes and previews of embedded files are drawn, but cannot be edited. They stay in the Word file.
+- Some of them look simpler than in Word, for example without the 3D effect or the trendline of a chart. Doclight says so before printing or exporting.
+- A table with text around it goes on its own line.
+- A PDF has its pictures at 200 pixels per inch, as those that Word makes. "Export to PDF with the original images", in the palette, keeps them whole.
 - Saving as `.md` or `.txt` leaves out the formatting those files cannot hold.
-- Spelling suggestions come from the system menu, with Ctrl and right click.
+- Fonts that Office downloads for itself, such as Aptos, are used only if Office has them on that PC. Without a font, the closest one is used, and pages can break elsewhere. When that happens in a Word file, a notice names the font.
+- Spelling uses the languages that Windows has installed.
 
 ## Shortcuts
 

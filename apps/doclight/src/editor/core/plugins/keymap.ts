@@ -1,5 +1,5 @@
 import { redo, undo } from "@tiptap/pm/history";
-import type { Command } from "@tiptap/pm/state";
+import { AllSelection, TextSelection, type Command } from "@tiptap/pm/state";
 import { backspace, deleteForward, enter, insertColumnBreak, insertLineBreak, insertNoBreakHyphen, insertPageBreak, insertSoftHyphen, shiftTab, tab } from "../commands/editing";
 import { clearSelection, leaveLocked } from "../commands/controls";
 import { insertNote } from "../commands/insert";
@@ -12,7 +12,7 @@ import { setTrackChanges } from "../track/review";
 
 const line = (value: number): Command => setParagraph({ line: { value, rule: "auto" } });
 const insertText = (text: string): Command => (state, dispatch) => {
-  dispatch?.(leaveLocked(clearSelection(leaveObject(state.tr))).insertText(text).scrollIntoView());
+  dispatch?.(leaveLocked(clearSelection(leaveObject(state.tr, "type"))).insertText(text).scrollIntoView());
   return true;
 };
 /** Upper, lower, title: the next one depends on what is there. */
@@ -20,6 +20,15 @@ const cycleCase: Command = (state, dispatch, view) => {
   const text = selectedRuns(state).map((run) => run.node.text ?? "").join("");
   const mode = text === text.toLowerCase() ? "title" : text === text.toUpperCase() ? "lower" : "upper";
   return changeCase(mode)(state, dispatch, view);
+};
+
+/** The browser would leave out a picture or an object at either end. */
+export const selectAll: Command = (state, dispatch) => {
+  const { doc } = state;
+  // The commands of the text work with a selection of text.
+  const isText = doc.firstChild?.isTextblock && doc.lastChild?.isTextblock;
+  dispatch?.(state.tr.setSelection(isText ? TextSelection.create(doc, 1, doc.content.size - 1) : new AllSelection(doc)));
+  return true;
 };
 
 /** Word's shortcuts. Ctrl+K stays free for the command palette, and Ctrl+Shift+K for links (see `onEditLink`). */
@@ -33,6 +42,7 @@ export const doclightKeymap: Record<string, Command> = {
   Delete: deleteForward,
   Tab: tab,
   "Shift-Tab": shiftTab,
+  "Mod-a": selectAll,
   "Mod-z": undo,
   "Mod-y": redo,
   "Mod-Shift-z": redo,

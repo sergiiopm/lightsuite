@@ -1,40 +1,113 @@
 # Findings
 
-What Doclight loses or changes, judged by Word. Run on 25 December 2026 over the
-46 files of the corpus with commit 405590b, the last full pass. What was fixed later was run
-again on the files of each finding, with commits 6666b36 and 47f1b13 in a worktree of their
-own, and closed here. The summary is not updated until the next full pass. Kept by QA, which
-does not edit the engine or the editor.
+What Doclight loses or changes, judged by Word. Last run on 25 December 2026 over the 51 files
+of the corpus with the candidate **1.0.0-beta.3**, commit 6a72813, SHA-256 `d26c8f59…3949`, in the
+real app with that very exe. Kept by QA, which does not edit the engine or the editor.
+
+**Verdict. Hand it over.** No file loses anything when it is opened and saved, and the two serious faults
+of beta.2 are gone. The worst that is left is finding 26, with changes tracked, and Ctrl+Z undoes it.
 
 ## Summary
 
+The first two rows, paste, tables and tracked changes are of beta.3. The others of this table are of beta.2, and were not run again.
+
+A file is right when Word sees nothing in it that the edit did not ask for. Differences seen in
+Word or on the image and found harmless, or made by the check itself, are listed under "Harmless".
+
 | Check | Files right |
 |---|---|
-| Opened and saved without edits | 46 of 46 |
-| A character in every paragraph, note and header, engine alone | 46 of 46 |
-| Basic edits | none 46 of 46, undo 46 of 46, type 45 of 46, cell 14 of 14, bold 46 of 46, enter 45 of 46, control-enter 1 of 1, unbold 46 of 46, rejoin 45 of 46, all 46 of 46 |
-| Headers, footers, notes, text boxes | header 6 of 6, footer 5 of 5, footnote 3 of 3, endnote 1 of 1, textbox 1 of 1, stories 8 of 8, header-enter 6 of 6, footnote-enter 3 of 3, header-new 38 of 38, footnote-new 45 of 45, endnote-new 45 of 45 |
-| Tables | row-insert 10 of 13, row-delete 10 of 13, col-insert 12 of 13, col-delete 11 of 13, merge-across 12 of 13, merge-down 12 of 13, split 11 of 13, col-resize 12 of 13, col-drag 12 of 13 |
-| Images, lists, breaks | image-insert 45 of 45, image-resize 5 of 5, object-copy 3 of 9, list-level 2 of 4, list-restart 4 of 4, page-break 45 of 45, section-break 42 of 45 |
-| Comments, seven files | comment-add 2 of 7, comment-reply 0 of 2, comment-resolve 2 of 2, comment-delete 0 of 2 |
-| Tracked changes, ten files | track-type 8 of 10, track-delete 8 of 10, track-bold 8 of 10, track-enter 8 of 10, track-align 7 of 10, track-join 0 of 8, track-row-insert 2 of 4, track-row-delete 2 of 4, accept-all 2 of 4, reject-all 1 of 4 |
-| Dialogs and mail merge | toc 7 of 12, captions 38 of 45, references 0 of 42, setup-all 43 of 45, setup-onward 37 of 45, table-borders 11 of 13, paragraph-borders 43 of 45, list-legal 28 of 30, list-headings 12 of 12, style-new 41 of 45, style-edit 45 of 45, style-delete 45 of 45, crop 5 of 5, merge 36 of 45 |
-| Paste from Word | paste-merge 4 of 16, paste-source 4 of 16 |
+| Opened and saved without edits | 51 of 51 |
+| A character in every paragraph, note and header, engine alone | 51 of 51 |
+| Basic edits | all 51 of 51, cell 18 of 18, control-enter 1 of 1 |
+| Headers, footers, notes, text boxes | all |
+| Tables, 17 files | row-insert 16, row-delete 15, col-insert 17, col-delete 16, merge-across 16, merge-down 16, split 16, col-resize 16, col-drag 16. All that is left is harmless |
+| Images, lists, breaks | image-insert 51 of 51, image-resize 6 of 6, object-copy 6 of 10, list-level 4 of 4, list-restart 4 of 4, page-break 50 of 51, section-break 51 of 51, picture pasted alone 51 of 51 |
+| Comments | all, comment-add 49 of 49 |
+| Tracked changes, 50 files | type 49 of 50, delete 48 of 50, bold 49 of 50, enter 49 of 50, align 50 of 50, join 40 of 42, rows 17 of 17, accept-all 4 of 4, reject-all 3 of 4 |
+| Dialogs and mail merge | toc 17 of 17, captions 51 of 51, references 46 of 48, language 51 of 51, setup-all 50 of 51, setup-onward 50 of 51, table-borders 17 of 18, paragraph-borders 50 of 51, list-legal 32 of 34, list-headings 17 of 17, style-new 47 of 51, style-edit 51 of 51, style-delete 51 of 51, crop 6 of 6, merge 47 of 51 |
+| Paste from Word | merge 12 of 16, source 12 of 16 |
 | Equations read back after Word saves them | 57 of 60, the other three harmless |
 
-"Files right" counts files with no difference of any kind, so a harmless one also
-takes a file off. File 60, 300 pages, is only in the first two rows and in the basic
-edits. `references` is 0 because of finding 16 alone in most files. Word also guesses the
-language of notes while it saves, which moves a file or two from run to run (23).
+"Files right" counts files with no difference of any kind, so a harmless one also takes a file off.
+
+### The Windows app itself, beta.3
+
+| Edit | Files right |
+|---|---|
+| export to PDF, untouched and without scrolling, against Word's | 45 of 50, the other five name first what is not drawn, see 20 |
+| export to PDF after typing | 45 of 50, the same five |
+| printing, up to the dialog of Windows, with no picture blank | 50 of 50 |
+| whole document to an empty one, twice to an empty one, to the end of file 51 | 51 of 51 each |
+| three blocks copied inside a file | 50 of 50 |
+| clicks beside the text and typing, 5 places | 50 of 50. In seven the test expected another place, and it was the cell, column, note or shape beside the click, a footer, or a page still moving |
+| two cells merged and split again, changes not tracked | 14 of 14, the original comes back. 44 was not reached by the test, its row goes over two pages |
+| the same with changes tracked, 33 and 50 | 0 of 2, see 26 |
+| join tracked and then accepted, or rejected, against Word doing the same | 27 of 27 each |
+| F9 6 of 6, row and column just added 17 of 17 each, comment cards 6 of 6 | all |
+| what Word copies | 13 of 16, as beta.2 |
+| nothing, undo, type, save as, bold, Enter, page setup, page break, table of contents | 50 of 50 each |
+| cell and row below 17 of 17, header 8 of 8, comment, note or their paragraph deleted | all |
+| mail merge | 47 of 50, the three are 20, 26 and 52, harmless |
+| typing while a file is loaded again, 01, 15, 18, 52, 60 | 5 of 5, each key once and in order |
+| PMingLiU, two files | the notice, and the question before F9 and the PDF, are there |
+
+File 60 is in the first two rows of the summary, the copies and the reload. Its PDF, tables and tracked changes were not run with beta.3.
+200 photographs give a whole PDF of 484 MB in 42 s. In a first try with the PC full, the page of the app started again in the middle of it. That was not seen again.
 
 ## Open
 
-- **9, what is left. A section break drops the tracked deletion of a paragraph mark.** File 31,
-  `section-break`. The `w:rPr` of the mark is lost from its `w:pPr`. Enter is right.
-  Owner **editor** (`split`).
+- **20. Known limit. Charts, SmartArt, embedded objects, grouped shapes and WordArt are grey boxes in the PDF
+  and on paper.** Files 35, 36, 37, 38, 51. Since 365bc6d a question names them before, with the right
+  number in the five files, for the PDF and for printing, and also the border of pictures of 47. Owner **layout**.
+- **23. Minor. Pasting from Word brings a chart as a picture and turns a heading cell bold.** File 51.
+  Owner **editor (html-import)**.
+- **26. Important. With "Suggest changes" on, merging cells of the same row breaks the row.** File 12. Turn on
+  "Suggest changes", drag from "Item" to "Quantity" in the first table, "Merge cells". "Item" takes two
+  columns, "Quantity" stays as a cell of its own, and the row has five columns in a table of four, on the screen and in the saved file.
+  "Split cell" is not offered then, and there is no change to reject. No text is lost and Ctrl+Z undoes it. Merging down, columns and
+  rows are right. Files 33 and 50 have the changes on when they open. beta.2 does the same. Owner **editor (tables)**.
 
-Not a loss: a new style on a paragraph with a pending format change, 33. The file keeps every
-change, but Word shows one fewer.
+The review of beta.3 (`docs/doclight/REVIEW-BETA.md`) adds six minor ones, A to F, with their steps. A and B are new in beta.3, a
+click at the right of a floating picture that goes to the end of the paragraph, and a letter repeated when a merged cell that begins with a table is split.
+F says that comments do not go with the text to another document. The checks of copies here did not look at comments.
+
+## Harmless
+
+- Closing 43 at once after "Save as" asked whether to save, once in four tries and with the PC busy. Nothing was lost.
+- `w:proofState`, a note of Word about its own spelling check, comes and goes in tracked changes of 17, 28, 34, 36, 37. It was not counted.
+- An accepted join in 51 leaves the font Cambria by its name where Word says the heading font of the theme, which is Cambria. Not the same if the theme is changed.
+- 28 keeps a bookmark when a tracked change is settled where Word drops it, and 39 differs in the mark of a content control with its sample text.
+- Mail merge. 20 has blank pages that Word adds between sections, and 26, 52 and 60 print the total number
+  of pages of the whole result, as Word does.
+- Copying a whole document leaves out what was deleted with changes tracked, 31, 32, 33, 50.
+- Paste. 31 leaves out the deleted text on purpose, 40 brings one Symbol character more, 28 a link mark on a picture.
+- Any edit of a table drops `w:tblGridChange`, 33. Deleting a row takes its comment with it, 29.
+- Rejecting keeps the comments that Word drops with the rejected text, 29, 50.
+- PDF. 01, 03, 05, 17 and 52 have the same words, but Word writes small capitals and the "fi" ligature with other letters.
+  In 41 the watermark looks the same, but Word draws it without text.
+- `references` in 25 and 26 and `setup-all` in 12 are fields and column widths that Word or the check pairs differently.
+  Every field is still in the file.
+- Empty marks of moves stay after accepting or rejecting, 32. A new style on a paragraph with a
+  pending format change shows one change fewer in Word, 33, though the file has them all.
+- `w:fldSimple` stays in our file. It is Word that writes it as a complex field.
+- Equations. Primes and `*` are stored as plain signs, and an empty equation disappears.
+
+The difference in the header of file 41 was an empty `w:t` that our own check left when taking its mark
+away. Doclight writes that header as Word does.
+
+## Against the earlier candidates
+
+| | beta.1, 8478b8b | beta.2, 1436aa6 | beta.3, 6a72813 |
+|---|---|---|---|
+| Files | 46 | 51 | 51 |
+| Untouched, and a character everywhere | 46, 46 | 51, 51 | 51, 51 |
+| PDF of 18 and 52 without scrolling | fails, 18 | never ends | right |
+| What the PDF does not draw | grey box, not said | grey box, not said | grey box, named before |
+| Whole document to another | not tried | 45 of 50 | 51 of 51 |
+| Tracked join | 35 of 37 | 41 of 43 | 40 of 42 without file 60 |
+| Cell split again | loses alignment | loses alignment, 12 and 51 | right |
+| Typing after a click on dots, borders or margins | not tried | goes elsewhere | right, but for fault A of the review |
+| Paste from Word | 12 of 16 | 12 of 16 | 12 of 16 |
 
 ## Closed
 
@@ -51,67 +124,29 @@ Each was seen right in Word, in the files where it failed.
 | 7. Deleting a row across a vertical merge was not tracked | 13 | 6666b36 |
 | 8. Accepting or rejecting left changes in table properties | 33 | 6666b36 |
 | 9. Enter dropped a pending format change | 31, 33 | 47f1b13 |
+| 9b. A section break dropped a tracked deletion. Not a loss, Word writes the same | 31 | 47f1b13 |
 | 10. An accepted join kept the wrong paragraph format | 01, 05, 30 to 33, 50 | 6666b36 |
 | 11. Columns of different widths stayed when their number changed | 22 | 47f1b13 |
 | 12. A table of contents without a content control was duplicated | 25, 51, 52 | 6666b36 |
 | 13. The title of a table of contents took a number | 10 | 6666b36 |
-| 14. The language was that of the theme | 10, by its references only | 47f1b13 |
+| 14. The language was that of the theme | all | 47f1b13 |
 | 15. "Update fields" changed locked fields | 26 | 6666b36 |
 | 16. "más arriba" where Word writes "más atrás" | 27 | 47f1b13 |
 | 17. Demoting an item of a list with one level | 09, 11 | 47f1b13 |
 | 18. A reference to "1)" showed "1" | 11 | 6666b36 |
-
-After a tracked join inside a table of contents, 25, a small difference is left.
-In merged letters Word goes on counting captions, and so does Doclight.
-
-## Paste from Word
-
-9 of 16 fixtures arrive whole, as "merge" with 47f1b13 and as "source" with 6666b36. It was 4.
-Images, equations, notes, multilevel numbers and continued lists now arrive. A picture
-pasted alone is right in 46 of 46 files. Owner **editor (html-import)**.
-
-- The last list item of a paste loses its number or bullet, 10, 11.
-- A chart arrives as a picture, and a heading cell turns bold, 51.
-- Tracked changes arrive as if accepted, without the deleted text, 31. Not a fault if intended.
-- An italic that came from a style becomes direct, 03.
-- An extra Symbol character, 40, and a link mark on an image, 28. Both harmless.
-
-## The Windows app itself
-
-`editor --edits app` runs doclight.exe on a hidden desktop and opens, edits and saves with
-mouse and keyboard. Tried on 17 files, three of them with only some edits, with 47f1b13 or 6666b36, all right in the end:
-nothing, undo, type, cell, header, save as, bold, Enter, row below, page setup and table
-of contents. Without edits the saved parts have the same bytes. No fault of the app found.
-
-## Minor, no visible effect in Word
-
-- Empty `w:moveFromRangeStart`, `w:moveToRangeStart` and their ends stay after accepting
-  or rejecting moves. File 32. **Editor**.
-- Adding, answering or deleting a comment creates empty `footnotes.xml` and
-  `endnotes.xml`. Also deleting rows in 29. **Engine** (`session.rs`).
-- A cell split again loses its alignment, 51. Any edit of a table drops
-  `w:tblGridChange`, 33. **Editor**.
-
-## Equations
-
-57 of 60 read back the same after Word saves them, inline and display. The other
-three are changes Word makes. Primes and `*` are stored as plain signs, and an empty
-equation disappears.
-
-## Fixed and checked again
-
-- Double-struck, script and fraktur letters, and `\mathbf`, survive Word.
-- `w:bCs`, `w:iCs` and `w:szCs` no longer appear, the ends of tracked moves and the
-  bookmarks of links stay in place, and field ends keep their properties. With a
-  character typed in every paragraph, 46 of 46 files go back to the original.
-- `w:fldSimple` stays in our file. It is Word that writes it as a complex field.
-- Enter in a plain-text content control leaves the document as it was, byte for byte.
-- A style deleted in the editor disappears from the file, and nothing keeps its name.
+| Notes and comments stayed in the file after deleting their text | 23, 24, 29, 30, 52 | 8478b8b |
+| A tracked deletion that ends in a field was not tracked | 26 | 8478b8b |
+| Accepting a join lost bookmarks | 25, 27 | 8478b8b |
+| 19. A file with pictures further down made no PDF and did not print, in silence | 18, 52 | 6a72813 |
+| 21. A whole document copied to another lost charts, SmartArt and embedded objects | 35 to 38, 51 | 6a72813 |
+| 22. A cell split again lost its alignment | 12, 51 | 6a72813 |
+| 24. A title with direct format took another when a tracked join was settled | 51 | 6a72813 |
+| 25. Typing after a click on the dots of a table of contents went to the start | 25, 43 to 45, 52 | 6a72813 |
 
 ## Not covered
 
-- The full pass with the current engine, and the app on the other 29 files.
-- In the app, dialogs other than page setup, table of contents and save as, and the real clipboard.
-- Tracking runs on ten files, those with revisions or something hard to track.
+- What happens on paper: Ctrl+P was followed up to the moment of printing, not to a printer.
+- PDFs of documents with tracked changes. Word prints them without marks, so they are not compared.
+- In the app, dialogs other than page setup, table of contents, mail merge, save as and export to PDF.
 - Paste uses what Word offers for a whole document, not a selection. The user's clipboard is never touched.
-- Borders of pages, and everything else the dialogs do not offer.
+- The dialogs do not offer page borders or line numbers. They are only checked to survive edits.

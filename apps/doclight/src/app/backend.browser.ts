@@ -9,7 +9,7 @@
  *   await page.evaluate(() => window.doclight.files.get("a.docx"));
  */
 import type { DocumentParts, MediaInfo } from "@/model/document";
-import type { Backend, DocumentFormat, DocxContent, DocxFile, FileChange, OpenedFile, RecentFile, Recovery, SavedFile, TextContent } from "./backend";
+import type { Backend, DocumentFormat, DocxContent, DocxFile, DrawnObject, FileChange, KeptObject, OpenedFile, RecentFile, Recovery, SavedFile, TextContent } from "./backend";
 import { BackendError, type ErrorCode } from "./backend.error";
 import { dialogFilters } from "./backend.filters";
 import { mediaIds } from "./media";
@@ -47,7 +47,13 @@ export interface BrowserControls {
   misspelled: Map<string, string[]>;
   /** Fonts that this PC does not have. */
   missingFonts: Set<string>;
+  /** Draws an object. Without it, as with one that cannot be drawn, the grey boxes stay. */
+  draw: ((object: KeptObject) => DrawnObject | null) | null;
+  /** Fonts whose file the browser refuses. */
+  brokenFonts: Set<string>;
   failNext(method: keyof Backend, code: ErrorCode): void;
+  /** The next call never answers. `?silent=findFonts` in the address does it from the start. */
+  silence(method: keyof Backend): void;
   /** As if the files were opened from Explorer. */
   openFiles(paths: string[]): void;
   changeOnDisk(change: FileChange): void;
@@ -76,6 +82,7 @@ function dropSnapshot(key: string) {
   if (snapshots.delete(key)) keepSnapshots();
 }
 const failures = new Map<string, ErrorCode>();
+let held: { id: string; document: Open } | null = null;
 const opening = new Signal<string[]>();
 const changes = new Signal<FileChange>();
 const closing = new Signal<void>();
@@ -202,7 +209,7 @@ const methods: Backend = {
     return { path, name: nameOf(path) };
   },
   close: async (id) => {
-    opened.get(id)?.media.forEach((url) => URL.revokeObjectURL(url));
+    if (id !== held?.id) opened.get(id)?.media.forEach((url) => URL.revokeObjectURL(url));
     opened.delete(id);
     dropSnapshot(id);
   },
@@ -221,6 +228,29 @@ const methods: Backend = {
     document.media.set(info.id, URL.createObjectURL(blob));
     return info;
   },
+
+  copyParts: async (from, to, ids) => {
+    const target = entry(to);
+    const source = opened.get(from) ?? (held?.id === from ? held.document : undefined);
+    return Promise.all(ids.map(async (id) => {
+      if (source?.format !== "docx") return null;
+      if (/\/media\/[^/]+$/.test(id)) {
+        const url = source.media.get(id) ?? (source.fixture && source.known.has(id) ? `${FIXTURES}/media/${source.fixture}/${nameOf(id)}` : null);
+        return url ? methods.addMedia(to, new Uint8Array(await (await fetch(url)).arrayBuffer())).catch(() => null) : null;
+      }
+      const added = id.replace(/\d*(\.\w+)$/, `${next++}$1`);
+      target.known.add(added);
+      return { id: added, mime: "application/xml" };
+    }));
+  },
+  holdCopied: async (id) => void (held = { id, document: entry(id) }),
+  drawObjects: async (id, objects) => {
+    entry(id);
+    return objects.map((object) => controls.draw?.(object) ?? null);
+  },
+  drawingRules: async () => ({ style: "", faces: "" }),
+  // Here the images are files with an address of their own.
+  holdPrinted: async () => {},
 
   readFile: async (path) => {
     const saved = files.get(path);
@@ -273,8 +303,11 @@ const methods: Backend = {
 
   region: async () => ({ country: /-([A-Z]{2})$/.exec(navigator.language)?.[1] ?? "", language: navigator.language }),
   installedFonts: async () => ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Georgia", "Segoe UI", "Times New Roman", "Verdana"],
-  /** `?missingFont=Calibri` in the address opens the page without that font. */
-  findFonts: async (names) => names.map((name) => ({ name, installed: !controls.missingFonts.has(name), faces: [] })),
+  /** `?missingFont=Calibri` in the address opens the page without that font, and `?brokenFont=Calibri` with a file that is not one. */
+  findFonts: async (names) => names.map((name) => {
+    const isBroken = controls.brokenFonts.has(name);
+    return { name, installed: !isBroken && !controls.missingFonts.has(name), faces: isBroken ? [{ url: "data:font/ttf;base64,AAEAAA==", bold: false, italic: false, line: 1.2 }] : [] };
+  }),
   checkWord: async (word) => (controls.misspelled.has(word) ? { suggestions: controls.misspelled.get(word)! } : null),
   addToDictionary: async (word) => void controls.misspelled.delete(word),
   openExternal: async (url) => {
@@ -323,13 +356,18 @@ async function imageType(bytes: Uint8Array): Promise<string> {
   throw new BackendError("unsupportedImage");
 }
 
+const named = (parameter: string) => new Set(new URLSearchParams(typeof location === "undefined" ? "" : location.search).getAll(parameter));
+const silent = named("silent");
 const controls: BrowserControls = {
   files,
   dialogs,
   log,
   misspelled: new Map(),
-  missingFonts: new Set(new URLSearchParams(typeof location === "undefined" ? "" : location.search).getAll("missingFont")),
+  missingFonts: named("missingFont"),
+  draw: null,
+  brokenFonts: named("brokenFont"),
   failNext: (method, code) => void failures.set(method, code),
+  silence: (method) => void silent.add(method),
   openFiles: opening.emit,
   changeOnDisk: changes.emit,
   requestClose,
@@ -344,6 +382,7 @@ export const browser = Object.fromEntries(
       name,
       async (...args: unknown[]) => {
         log.push([name, ...args.filter((arg) => typeof arg === "string")].join(" "));
+        if (silent.delete(name)) return new Promise(() => {});
         const failure = failures.get(name);
         if (failure) {
           failures.delete(name);

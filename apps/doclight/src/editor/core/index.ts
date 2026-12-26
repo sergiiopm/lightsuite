@@ -6,6 +6,7 @@ export {
 export { PartStep, getAt, getParts, partsAfter, partsKey, replaceParts, setAt, setPart, type PartPath } from "./parts";
 export { NO_NUMBERING, attrsToParagraphProps, marksToRunProps, runPropsToMarkJson, runPropsToMarks } from "./props";
 export * from "./units";
+export { mapParts, moveParts, partsOf } from "./media";
 
 export {
   BUILT_IN_STYLES, createListLevels, createParts, createStyleSheet, type ListKind,
@@ -42,15 +43,15 @@ export {
   resolveChanges, setTrackChanges, type ChangeKind, type TrackedChange,
 } from "./track/review";
 export {
-  findMatches, findNext, getFind, replaceAll, replaceCurrent, setFindQuery, type FindMatch, type FindQuery, type FindState,
+  findMatches, findNext, getFind, replaceAll, replaceCurrent, setFindQuery, textInside, type FindMatch, type FindQuery, type FindState,
 } from "./plugins/find";
 export * from "./queries";
 export { redo, undo } from "@tiptap/pm/history";
-export { doclightKeymap } from "./plugins/keymap";
+export { doclightKeymap, selectAll } from "./plugins/keymap";
 export { AUTO_CORRECT, type AutoCorrect, type AutoCorrectOption } from "./plugins/autocorrect";
 
 export {
-  insertBlocks, looksLikeMarkdown, pasteHtml, pasteText, serializeSlice, type ClipboardOptions, type PasteMode,
+  insertBlocks, looksLikeMarkdown, pasteHtml, pasteCopied, pasteText, serializeSlice, writeCopied, type ClipboardOptions, type PasteMode,
 } from "./clipboard/plugin";
 export { PartsBuilder, SOURCE_MEDIA, type Converted } from "./convert/builder";
 export { htmlToBlocks, type HtmlImportOptions } from "./convert/html-import";
@@ -59,3 +60,6 @@ export { blocksToMarkdown, markdownToDocument } from "./convert/markdown";
 export { blocksToText, textToBlocks, textToDocument } from "./convert/text";
 export { ommlToMathml } from "./views/omml";
 export type { MediaResolver } from "./views/image";
+export { drawingsReady } from "./views/drawing";
+export { shapeSource } from "./views/shape";
+export type { Drawing, DrawingResolver, DrawingSource } from "./views/drawing";

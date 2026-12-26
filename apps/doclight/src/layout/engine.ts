@@ -2,26 +2,30 @@
 import type { Node as PmNode, Schema } from "@tiptap/pm/model";
 import type { EditorState, PluginKey, Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { charStyleClass } from "@/editor/core/styles/classes";
 import type { DocumentParts, NodeJson, Section, Settings } from "@/model/document";
-import { MIN_STRIP, columnArea, exclusionElement, exclusionFor, objectArea, type Exclusion } from "./anchors";
+import { MIN_STRIP, cellArea, columnArea, objectArea, objectInCell, type AnchorAttrs, type Area } from "./anchors";
+import { afterOf } from "./fill";
+import type { PageObject } from "./around";
 import { moveBox, type Box, type TableBox } from "./boxes";
 import { Chrome } from "./chrome";
 import {
   breakDecorations, clipDecoration, columnDecoration, difference, insetDecoration, markDecoration, narrowDecoration, specOf, type LayoutSpec, type Wanted,
 } from "./decorations";
 import {
-  PX_PER_TWIP, formatPageNumber, pageGeometry, resolveStory, storyVariant, type PageGeometry, type StoryKind, type Variant,
+  PX_PER_EMU, PX_PER_TWIP, formatPageNumber, pageGeometry, resolveStory, storyVariant, type PageGeometry, type StoryKind, type Variant,
 } from "./geometry";
 import { Measurer, blockElement, flatten, onlyTextDiffers, type FlatBlock, type LineGap } from "./measure";
 import { endnotesOf, placeEndnotes } from "./endnotes";
 import { beneathText, endnotesBySection, numberNotes, type NoteRef } from "./note-numbers";
-import { floatingOf, wrapOutline, wrapSide } from "./floating";
-import { flowDecorations, outlineSpan, slotsAround, type FlowStyle } from "./flow";
-import { firstBaseline, flowBottom, flowTop } from "./frames";
+import { floatingOf, leavesCell, wrapOutline, wrapSide } from "./floating";
+import { flowDecorations, type FlowLine, type FlowStyle } from "./flow";
+import { firstBaseline, flowBottom, flowTop, textBaselines } from "./frames";
+import { borderElement, countLines, marksOf, type LineCount, type NumberedLine } from "./page-marks";
 import { firstStart, layoutPage, pagePitch, sameStart, type Break, type LayoutEnv, type PageLayout, type PlacedBox } from "./paginate";
 import { buildPrint } from "./print";
 import { clearSpaces, measureSpace, spaceCss, tableCss } from "./spaces";
-import { Stories, type StoryContext } from "./stories";
+import { Stories, type PageValues, type StoryContext } from "./stories";
 import type { LayoutInfo, LayoutMeta, LayoutPluginState, NoteKind, PageInfo, PaginationOptions, StoryEditRequest, ViewMode } from "./types";
 
 const FIRST_BLOCKS = 120;
@@ -31,7 +35,6 @@ export const PENDING_MIN = 260;
 export const LONG_DOCUMENT = 200_000;
 /** For finding where the pages of very long paragraphs start, before the window gets a turn. */
 const CUTS_MS = 24;
-const MAX_PASSES = 6;
 /** From this many blocks, the ones far from the window are not painted. */
 const FAR_MIN = 400;
 const JUMP_KEYS = /^(?:Home|End|PageUp|PageDown|a|A)$/;
@@ -43,7 +46,7 @@ type DescElement = HTMLElement & { pmViewDesc?: { node?: PmNode } };
 /** Tracking changes or the language have no effect on pages. */
 const sameSettings = (a: Settings, b: Settings) => a === b ||
   (a.evenAndOddHeaders === b.evenAndOddHeaders && a.defaultTabStop === b.defaultTabStop && a.compatibilityMode === b.compatibilityMode &&
-    a.endnotes?.position === b.endnotes?.position);
+    a.endnotes?.position === b.endnotes?.position && a.bordersSkipHeader === b.bordersSkipHeader && a.bordersSkipFooter === b.bordersSkipFooter);
 
 export class LayoutEngine {
   private boxes: Box[] = [];
@@ -76,7 +79,6 @@ export class LayoutEngine {
   private readonly spaceStyle = document.createElement("style");
   private far: Range[] | null = null;
   private farPause: ReturnType<typeof setTimeout> | undefined;
-  private exclusions: (Exclusion & { id: string })[] = [];
   private scheduled = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private frame = 0;
@@ -121,6 +123,7 @@ export class LayoutEngine {
       view,
       scale: () => this.scale,
       props: (node) => this.options.paragraphProps(node, this.parts),
+      tabStop: () => (this.parts.settings.defaultTabStop || 720) * PX_PER_TWIP,
       lineGaps: (from, to) => this.lineGaps(from, to),
       hasTopGap: (pos) => this.set.find(pos, pos + 1, (spec) => (spec as LayoutSpec).top === true).some((d) => d.from === pos),
       floor: (value) => Math.floor(value * 64 * this.ratio + 0.001) / (64 * this.ratio),
@@ -146,6 +149,10 @@ export class LayoutEngine {
       noteSeparator: () => this.stories.noteSeparator(),
       tableElement: (box) => this.elementOf(box) as HTMLTableElement | null,
       revision: () => this.revision,
+      border: (page) => this.borderFor(page),
+      linesKey: (index) => this.linesKey(index),
+      lineNumbers: (index) => this.lineNumbers(index),
+      numberClass: () => this.numberClass(),
       rootClass: () => this.rootClass(),
       onStory: (page, kind, event) => this.openStory(page, kind, event),
       onNote: (page, kind, id, event) => this.options.onNoteClick?.({ kind, id, page: page + 1, event }),
@@ -175,7 +182,7 @@ export class LayoutEngine {
     const { $anchor, $head } = tr.selection;
     const ends = [$anchor.index(0), $head.index(0)];
     if (ends.every((index) => this.isNear(index))) return;
-    this.showOnly([...this.far, ...ends.map((index): Range => [index, index + this.exclusions.length])]);
+    this.showOnly([...this.far, ...ends.map((index): Range => [index, index])]);
   }
 
   destroy(): void {
@@ -243,8 +250,8 @@ export class LayoutEngine {
     const to = this.pages[last]?.placed.at(-1)?.box ?? this.boxes.at(-1)!;
     // Exclusions are elements too, so leave a margin wider than any page has of them.
     const wanted: Range[] = [
-      [this.topLevelIndex(from.pos), this.topLevelIndex(to.pos) + this.exclusions.length],
-      [selection.$head.index(0), selection.$head.index(0) + this.exclusions.length],
+      [this.topLevelIndex(from.pos), this.topLevelIndex(to.pos)],
+      [selection.$head.index(0), selection.$head.index(0)],
     ];
     const size = (ranges: Range[]) => ranges.reduce((sum, [low, high]) => sum + high - low, 0);
     if (this.far && wanted.every(([low, high]) => this.isNear(low) && this.isNear(high)) && size(this.far) < size(wanted) * 2 + 220) return;
@@ -381,7 +388,6 @@ export class LayoutEngine {
     this.boxes = [];
     this.pages = [];
     this.tops = [];
-    this.exclusions = [];
     this.full = true;
     if (mode === "web") this.view.dom.classList.remove("dl-pending", "dl-long");
     this.schedule();
@@ -572,16 +578,87 @@ export class LayoutEngine {
     this.drawChrome();
   }
 
+  /** What the fields of a header say in a page. */
+  pageValues(page: number): PageValues | null {
+    const layout = this.pages[page - 1];
+    return layout ? this.valuesOf(layout) : null;
+  }
+
+  private valuesOf({ number, section }: PageLayout): PageValues {
+    const pages = this.pages;
+    return {
+      page: formatPageNumber(number, this.sections[section]?.pageNumbers?.format), pages: String(pages.length),
+      numbers: {
+        PAGE: number, NUMPAGES: pages.length, SECTION: section + 1,
+        // Only counted for a drawing that asks for it.
+        get SECTIONPAGES() { return pages.filter((page) => page.section === section).length; },
+      },
+    };
+  }
+
   private storyFor(page: PageLayout, kind: StoryKind) {
     const id = resolveStory(this.sections, page.section, kind, page.variant);
     const story = id ? this.parts.stories[id] : undefined;
     if (!id || !story) return null;
     const entry = this.stories.get(story.doc, { kind, id }, page.geometry.contentWidth, page.geometry);
-    const element = this.stories.copy(entry, {
-      page: formatPageNumber(page.number, this.sections[page.section]?.pageNumbers?.format),
-      pages: String(this.pages.length),
-    });
+    const element = this.stories.copy(entry, this.valuesOf(page));
     return { element, height: entry.height, id };
+  }
+
+  // ---------------------------------------------------------------- page borders and line numbers
+
+  private borderFor(page: PageLayout): HTMLElement | null {
+    const { borders } = marksOf(this.sections[page.section]);
+    const first = page.start.sectionPage === 1;
+    if (!borders || (borders.display === "firstPage" && !first) || (borders.display === "notFirstPage" && first)) return null;
+    const { geometry, bodyTop, bodyBottom } = page;
+    const { settings } = this.parts;
+    const around = (kind: StoryKind) => {
+      const id = resolveStory(this.sections, page.section, kind, page.variant);
+      return Boolean(id && this.parts.stories[id]);
+    };
+    return borderElement(borders, geometry, {
+      left: geometry.left, right: geometry.left + geometry.contentWidth,
+      top: !settings.bordersSkipHeader && around("header") ? geometry.headerTop : bodyTop,
+      bottom: !settings.bordersSkipFooter && around("footer") ? geometry.height - geometry.footerBottom : bodyBottom,
+    });
+  }
+
+  /** The count at the start of each page, worked out when it is needed and until the pages change. */
+  private lineCounts: LineCount[] | null = null;
+
+  private linesFrom(index: number): LineCount | null {
+    if (!this.sections.some((section) => marksOf(section).numbers)) return null;
+    const counts = (this.lineCounts ??= [{ count: 0, numbered: false }]);
+    for (let page = counts.length; page <= index; page += 1) {
+      counts.push(countLines(this.pages[page - 1], this.pages[page], this.sections, counts[page - 1]).end);
+    }
+    return counts[index];
+  }
+
+  private linesKey(index: number): string {
+    const from = this.linesFrom(index);
+    if (!from) return "";
+    const { placed } = this.pages[index];
+    return `${from.count}${from.numbered}${placed.map(({ box, x, y }) =>
+      `,${Math.round(x)}:${Math.round(y * 4)}:${Math.round(box.h * 4)}:${box.kind === "text" ? box.lines().length : ""}${box.node.attrs.rawPPr ?? ""}`).join("")}`;
+  }
+
+  private lineNumbers(index: number): NumberedLine[] {
+    const from = this.linesFrom(index);
+    if (!from) return [];
+    const top = this.tops[index];
+    const { height } = this.pages[index].geometry;
+    return countLines(this.pages[index], this.pages[index + 1], this.sections, from, (box) => {
+      const element = this.elementOf(box);
+      return element ? textBaselines(element).map((y) => this.toStage(y) - top).filter((y) => y > 0 && y < height) : [];
+    }).lines;
+  }
+
+  /** Word has a character style for them, that is in the file once somebody uses it. */
+  private numberClass(): string {
+    const style = Object.values(this.parts.styles.styles).find(({ name, type }) => type === "character" && name.toLowerCase() === "line number");
+    return style ? charStyleClass(style.id) : "";
   }
 
   /** Images and shapes, drawn by the editor's own views. */
@@ -785,7 +862,6 @@ export class LayoutEngine {
     this.boxes = [];
     this.pages = [];
     this.tops = [];
-    this.exclusions = [];
     this.endnotes = [];
     this.noteRefs = [];
     this.noteLabels = { footnote: new Map(), endnote: new Map() };
@@ -875,7 +951,6 @@ export class LayoutEngine {
     }
     if (removed.length === 1 && added.length === 1 && !this.dirty && this.adoptTable(removed[0], added[0].node)) return null;
     if (!this.uniform) this.fixInsets(from, added);
-    if (removed.some((box) => this.exclusions.some(({ affected }) => affected.includes(box)))) this.closeLines(added);
     const fresh = this.measureRange(added, from, boxes[from - 1] ?? null);
     if (removed.length === 1 && fresh.length === 1) this.measurer.inherit(fresh[0], removed[0]);
     const simple = removed.length === 1 && fresh.length === 1 && !this.dirty && this.sameLayout(removed[0], fresh[0]);
@@ -975,7 +1050,6 @@ export class LayoutEngine {
     const pages = this.pagesOf(index);
     if (pages.length !== 1) return false;
     const page = this.pages[pages[0]];
-    if (this.exclusions.some((exclusion) => exclusion.affected.includes(old))) return false;
     if (page.breaks.some((brk) => brk.box === old && brk.at !== "block")) return false;
     fresh.index = index;
     this.boxes[index] = fresh;
@@ -996,15 +1070,7 @@ export class LayoutEngine {
     const start = Math.max(0, from);
     if (end < start) return { from: start, to: start };
     const blocks = this.boxes.slice(start, end + 1);
-    const cuts = this.exclusions.length ? blocks.map((box) => this.cutBeside(box)) : [];
     const fresh = this.measureRange(blocks, start, this.boxes[start - 1] ?? null);
-    fresh.forEach((box, index) => {
-      const old = blocks[index];
-      const cut = cuts[index];
-      if (cut !== undefined && box.kind === "text" && box.split && old.kind === "text" && old.node === box.node) {
-        box.whole = { fit: old.split ? (old.whole?.fit ?? 0) : old.fit, cut };
-      }
-    });
     for (const box of blocks) box.index = -1;
     this.boxes.splice(start, blocks.length, ...fresh);
     if (this.boxes[end + 1]) this.refreshLead(this.boxes[end + 1]);
@@ -1126,6 +1192,14 @@ export class LayoutEngine {
       notesBeneath: (section) => beneathText(this.sections[section]),
       noteSeparator: this.boxes.some((box) => box.notes.length || box.endnotes.length) ? this.stories.noteSeparator() : 0,
       pageGap: this.options.pageGap ?? 24,
+      objects: (page) => this.objectsOf(page),
+      reach: (page, column, last, box, rel, atTop) => {
+        const { anchor, width, height } = floatingOf(box.node.nodeAt(rel - 1)!)!;
+        if (anchor.wrap === "none" || !withText(anchor)) return null;
+        const area = objectArea(anchor, { width, height }, page, column, { left: column.left, top: 0 });
+        if (!last && goesAlone(anchor, area, column)) return null;
+        return depth(anchor, height, area, column, box) - (atTop ? 0 : Math.max(0, box.lead - afterOf(this.boxes, box.index)));
+      },
       snap: (value) => Math.round(value * 64 * ratio) / (64 * ratio),
     };
   }
@@ -1165,7 +1239,9 @@ export class LayoutEngine {
         while (candidate < old.length && (old[candidate].start.box?.index ?? Infinity) < index) candidate += 1;
         let same = candidate;
         while (same < old.length && old[same].start.box === next.box && !sameStart(old[same].start, next, numbers)) same += 1;
-        if (same < old.length && sameStart(old[same].start, next, numbers)) {
+        // The lines of a paragraph worked out here have been worked out again, also those of the next page.
+        const planned = next.text && next.box?.kind === "text" && next.box.plan;
+        if (same < old.length && !planned && sameStart(old[same].start, next, numbers)) {
           resumedAt = pages.length;
           const shift = next.number - old[same].number;
           const tail = old.slice(same);
@@ -1187,6 +1263,7 @@ export class LayoutEngine {
     const ending = this.endnotes.at(-1) ?? [];
     if (ending.length && boxes.length === this.total) placeEndnotes(pages, ending, env.endnote, env.noteSeparator, boxes.at(-1)?.after ?? 0, env);
     this.pages = pages;
+    this.lineCounts = null;
     this.refreshTops(first);
     this.finishPages(first, last);
   }
@@ -1202,7 +1279,7 @@ export class LayoutEngine {
       return;
     }
     this.applyBreaks(first, last);
-    if (this.exclusions.length || boxes.some((box) => box.anchors.length || box.frame)) this.placeObjects(first, last);
+    if (boxes.some((box) => box.anchors.length || box.frame)) this.placeObjects(first, last);
     if (this.notesByPage && !this.renumbering) this.renumber();
   }
 
@@ -1339,7 +1416,7 @@ export class LayoutEngine {
       }
       const base = pages[pieces.get(brk.box)?.[0].page ?? page].placed.find((placed) => placed.box === brk.box)?.x ?? 0;
       const own = brk.at === "block" ? brk : { ...brk, shift: { dx: brk.shift.dx - base, dy: brk.shift.dy } };
-      breakDecorations(own, wanted, until, own.at === "line" ? this.overhang(own, pages[page - own.pagesBack]) : 0);
+      breakDecorations(own, wanted, until);
     });
     for (const [box, list] of pieces) {
       if (list.length < 2 || (box.kind === "text" ? !box.painted : box.kind !== "table")) continue;
@@ -1359,37 +1436,19 @@ export class LayoutEngine {
     if (add.length || remove.length) this.dispatch(add, remove);
   }
 
-  /** Line where a block is cut by the end of a page that an object beside it reaches. */
-  private cutBeside(box: Box): number | undefined {
-    if (box.kind !== "text") return undefined;
-    for (const page of this.pagesOf(box.index)) {
-      const brk = this.pages[page].breaks.find((item) => item.box === box && item.at === "line" && item.forced === undefined);
-      if (brk) return this.overhang(brk, this.pages[page - brk.pagesBack]) > 0 ? brk.line : undefined;
-    }
-    return undefined;
-  }
-
-  /** How far an object beside a paragraph goes below its last line in the page. */
-  private overhang({ box, oldBottom }: Break, page: PageLayout | undefined): number {
-    let most = 0;
-    for (const { side, host, below } of this.exclusions) {
-      if (side === "both") continue;
-      const now = page?.placed.find((item) => item.box.pos === host.box.pos);
-      if (now && now.box.index <= box.index) most = Math.max(most, now.y + below - oldBottom);
-    }
-    return most;
-  }
-
   /** Holds a paragraph to its column, where columns differ. */
   private fitColumn({ box, y }: PlacedBox, page: PageLayout, wanted: Wanted[]): void {
     if (box.kind !== "text" || !box.plan) return;
-    const region = page.regions.findLast((item) => item.columns.unequal && item.top <= y + 0.5);
+    const region = page.regions.findLast((item) => item.top <= y + 0.5);
     const { flow, lines, widths } = box.plan;
     if (!region || !widths.length) return;
     const width = Math.max(...widths);
-    if (region.columns.width - width > 0.05) wanted.push(narrowDecoration(box, region.columns.width - width));
-    const el = flow && widths.some((item) => width - item > 0.5) ? this.elementOf(box) : null;
-    if (el) flowDecorations(flow!, lines, { base: box.pos + 1, width: width - flow!.insets, ...textCss(el), kind: "gap" }, wanted);
+    if (region.columns.unequal && region.columns.width - width > 0.05) wanted.push(narrowDecoration(box, region.columns.width - width));
+    if (!flow) return;
+    const own = (line: FlowLine, index: number) => line.rise || line.parts.length > 1 || line.parts[0].slot.left > (index ? 0 : flow.indent) + 0.02 ||
+      width - flow.insets - line.parts[0].slot.right > 0.5;
+    const el = lines.some(own) ? this.elementOf(box) : null;
+    if (el) flowDecorations(flow, lines, { base: box.pos + 1, width: width - flow.insets, ...textCss(el), kind: "gap", height: box.line }, wanted);
   }
 
   private bands(box: Box, pieces: { page: number; y: number; bottom: number }[]): [number, number][] | null {
@@ -1418,192 +1477,128 @@ export class LayoutEngine {
 
   // ---------------------------------------------------------------- floating objects
 
+  /** Takes the objects from their paragraphs to where `objectsOf` said, or those in cells to where the cell says. */
   private placeObjects(first: number, last: number): void {
-    let from = first;
-    let to = last;
-    for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-      const changed = this.placeOnce(from, to);
-      if (!changed || pass === MAX_PASSES - 1) return;
-      if (changed.moved) this.closeLines(this.boxes.slice(changed.from, changed.to + 1));
-      const range = this.remeasure(changed.from, changed.to);
-      const before = this.pages.length;
-      this.layoutPagesOnly(range.from, range.to);
-      from = Math.max(0, Math.min(from, (this.pagesOf(range.from)[0] ?? 1) - 1));
-      to = Math.min(this.pages.length - 1, Math.max(to, before - 1));
-    }
-  }
-
-  /** Takes away the spaces inside paragraphs: they are where lines ended before the text beside an object changed. */
-  private closeLines(blocks: readonly { pos: number; node: PmNode }[]): void {
-    const stale = blocks.flatMap(({ pos, node }) => (node.isTextblock
-      ? this.set.find(pos, pos + node.nodeSize, (spec) => (spec as LayoutSpec).key?.startsWith("line|")).filter((item) => item.from > pos && item.to < pos + node.nodeSize)
-      : []));
-    if (stale.length) this.dispatch([], stale);
-  }
-
-  private layoutPagesOnly(from: number, to: number): void {
-    const anchored = this.placeObjects;
-    this.slices = false;
-    // Objects are placed by the loop that called us.
-    this.placeObjects = () => {};
-    try {
-      this.layoutFrom(Math.max(0, from), to);
-    } finally {
-      this.placeObjects = anchored;
-    }
-  }
-
-  private placeOnce(from: number, to: number): { from: number; to: number; moved: boolean } | null {
     this.measurer.leaveNatural();
     const anchors: Wanted[] = [];
-    const found: (Exclusion & { id: string })[] = [];
-    /** Objects with text at both sides, and the float to use when that cannot be. */
-    const both: { exclusion: Exclusion & { id: string }; page: PageLayout; other: () => Exclusion | null; width: number; outline?: [number, number][] }[] = [];
     let start = Infinity;
     let end = 0;
-    const origin = this.view.dom.getBoundingClientRect();
-    const zoom = this.scale;
-    for (let index = from; index <= to && index < this.pages.length; index += 1) {
+    for (let index = first; index <= last && index < this.pages.length; index += 1) {
       const page = this.pages[index];
       for (const placed of page.placed) {
         const { box } = placed;
         start = Math.min(start, box.pos);
         end = Math.max(end, box.pos + box.node.nodeSize);
-        if (box.frame) this.placeFrame(page, placed, anchors, found);
-        if (!box.anchors.length) continue;
-        if (this.pagesOf(box.index)[0] !== index) continue;
-        for (const rel of box.anchors) {
-          const pos = box.pos + rel;
-          const node = this.view.state.doc.nodeAt(pos);
-          const dom = this.view.nodeDOM(pos);
-          const floating = node && floatingOf(node);
-          if (!floating || !(dom instanceof HTMLElement)) continue;
-          const { anchor } = floating;
-          const host = dom.closest("p") ?? dom.parentElement!;
-          const rect = host.getBoundingClientRect();
-          const hostLeft = (rect.left - origin.left) / zoom;
-          const hostTop = (rect.top - origin.top) / zoom;
-          const column = columnArea(page, placed);
-          const top = this.tops[index];
-          const paragraph = { left: hostLeft - page.x, top: hostTop - top };
-          const cell = dom.closest("td");
-          const area = objectArea(anchor, floating, page, cell ? { left: paragraph.left, width: rect.width / zoom } : column, paragraph);
-          const style = `--dl-ax:${fix(area.left + page.x - hostLeft)}px;--dl-ay:${fix(area.top + top - hostTop)}px` +
-            (node.type.name === "rawInline" ? `;width:${fix(floating.width)}px;height:${fix(floating.height)}px;max-width:none` : "");
-          const key = `anchor|${style}`;
-          anchors.push({
-            from: pos, to: pos + node.nodeSize, key,
-            make: () => Decoration.node(pos, pos + node.nodeSize, { style }, { dl: "anchor", key } satisfies LayoutSpec),
-          });
-          if (cell) continue;
-          const blocks = page.placed.filter((item) => item.x === placed.x && !item.box.frame);
-          const exclude = (side?: ReturnType<typeof wrapSide>) => exclusionFor(anchor, area, column, blocks, (host) => this.floatTop(host, page), side);
-          const exclusion = exclude(wrapSide(node));
-          if (exclusion?.side === "both") {
-            const outline = /^(?:tight|through)$/.test(anchor.wrap) ? wrapOutline(node) : null;
-            both.push({
-              exclusion: { ...exclusion, id: "" }, page, other: () => exclude(), width: column.width,
-              outline: outline?.map(([x, y]) => [area.left - column.left + x * floating.width, area.top + y * floating.height]),
-            });
-          }
-          else if (exclusion) found.push({ ...exclusion, id: `${pos}|${exclusion.host.box.pos}|${exclusion.key}` });
-        }
+        if (box.frame) this.placeFrame(page, placed, anchors);
+        else if (box.kind === "table" && box.anchors.length && this.pagesOf(box.index)[0] === index) this.placeInCells(index, placed, anchors);
+      }
+      for (const { box, rel, area } of page.objects ?? []) {
+        const host = rel ? this.elementOf(box) : null;
+        if (host) anchors.push(...this.anchorAt(index, box.pos + rel, host, area));
       }
     }
-    if (start === Infinity) return null;
-    const wraps: Wanted[] = [];
-    for (const [index, { exclusion, page, other, width, outline }] of both.entries()) {
-      const shared = (item: Exclusion) => item.affected.some((box) => exclusion.affected.includes(box));
-      const alone = !found.some(shared) && !both.some((item, at) => at !== index && shared(item.exclusion));
-      const wrap = alone ? this.wrapBoth(exclusion, page, width, outline) : null;
-      const used = wrap ? exclusion : other();
-      if (wrap) wraps.push(...wrap);
-      if (used) found.push({ ...used, id: used.key });
-    }
-    const inRange = (exclusion: Exclusion) => exclusion.host.box.index < 0 || (exclusion.host.box.pos >= start && exclusion.host.box.pos < end);
-    const old = this.exclusions.filter(inRange);
-    const id = (exclusion: Exclusion) => `${exclusion.host.box.pos}|${exclusion.key}`;
-    const oldIds = new Set(old.map(id));
-    const newIds = new Set(found.map(id));
-    const changed = [...old.filter((exclusion) => !newIds.has(id(exclusion))), ...found.filter((exclusion) => !oldIds.has(id(exclusion)))];
-    this.exclusions = [...this.exclusions.filter((exclusion) => !inRange(exclusion)), ...found];
-    const widgets: Wanted[] = found.filter((exclusion) => exclusion.side !== "both").map((exclusion) => {
-      const { pos } = exclusion.host.box;
-      const key = `exclusion|${exclusion.key}`;
-      return {
-        from: pos, to: pos, key,
-        make: () => Decoration.widget(pos, () => exclusionElement(exclusion), { side: -1, key, dl: "exclusion", ignoreSelection: true } as LayoutSpec & { side: number }),
-      };
-    });
-    const a = difference(this.set, anchors, start, end, "anchor");
-    const b = difference(this.set, widgets, start, end, "exclusion");
-    const c = difference(this.set, wraps, start, end, "wrap");
-    const add = [...a.add, ...b.add, ...c.add];
-    const remove = [...a.remove, ...b.remove, ...c.remove];
+    if (start === Infinity) return;
+    const { add, remove } = difference(this.set, anchors, start, end, "anchor");
     if (add.length || remove.length) this.dispatch(add, remove);
-    // A block just edited is not the one the object was next to before.
-    const touched = [...b.add, ...b.remove, ...c.add, ...c.remove].map((decoration) => this.boxAt(decoration.from));
-    // Beside an object, a cut changes how much text goes in the lines after it.
-    const recut = found.filter((exclusion) => exclusion.side !== "both").flatMap((exclusion) => exclusion.affected.filter((box) =>
-      box.index >= 0 && box.kind === "text" && box.split !== (this.cutBeside(box) !== undefined) && (!box.split || this.pagesOf(box.index).length < 2)));
-    if (!changed.length && !b.add.length && !b.remove.length && !c.add.length && !c.remove.length && !recut.length) return null;
-    const indexes = [...[...changed, ...found].flatMap((exclusion) => exclusion.affected.map((box) => box.index)), ...touched, ...recut.map((box) => box.index)]
-      .filter((index) => index >= 0);
-    return indexes.length ? { from: Math.min(...indexes), to: Math.max(...indexes), moved: changed.length > 0 } : null;
   }
 
-  /** Lines at both sides of an object. Null when some block beside it has none that can be worked out. */
-  private wrapBoth({ affected, taken }: Exclusion, page: PageLayout, width: number, outline?: [number, number][]): Wanted[] | null {
-    const wanted: Wanted[] = [];
-    const x = (outline ?? []).map((point) => point[0]);
-    /** Distances to the text, kept along the outline. */
-    const before = outline ? Math.min(...x) - taken!.left : 0;
-    const after = outline ? taken!.right - Math.max(...x) : 0;
-    const takenAt = (top: number, bottom: number) => {
-      if (bottom <= taken!.top + 0.01 || top >= taken!.bottom - 0.01) return null;
-      const span = outline ? outlineSpan(outline, top, bottom) : taken!;
-      return span && { left: span.left - before, right: span.right + after };
-    };
-    /** What the blocks above have grown. */
-    let moved = 0;
-    for (const box of affected) {
-      const placed = page.placed.find((item) => item.box === box)!;
-      const top = placed.y + moved;
-      if (top >= taken!.bottom) break;
-      const el = this.elementOf(box);
-      if (box.kind !== "text" || !box.uniform || box.plan || !el) return null;
-      if (!box.node.content.size) continue;
-      const css = textCss(el);
-      const flow = this.measurer.flowOf(box.node, box.pos, el);
-      if (!flow) return null;
-      const resumed = page.start.box === box ? (page.start.text?.line ?? 0) : 0;
-      const first = top + (resumed ? 0 : box.padTop) - resumed * box.line;
-      const room = width - flow.insets;
-      const inset = this.contentLeft(el);
-      const beside = (line: number) => (line < resumed ? null : takenAt(first + line * box.line, first + (line + 1) * box.line));
-      const lines = flow.lines((line) => {
-        const span = beside(line);
-        return slotsAround(room, span ? [{ left: span.left - inset, right: span.right - inset }] : [], MIN_STRIP);
-      });
-      if (!lines) return null;
-      moved += (lines.length - Math.round((box.fit - box.padTop) / box.line)) * box.line;
-      if (lines.some((_, line) => beside(line))) flowDecorations(flow, lines, { base: box.pos + 1, width: room, ...css, kind: "wrap" }, wanted);
+  /** Objects in a table go by their cell, and move no text. */
+  private placeInCells(index: number, { box }: PlacedBox, anchors: Wanted[]): void {
+    const page = this.pages[index];
+    const origin = this.view.dom.getBoundingClientRect();
+    for (const rel of box.anchors) {
+      const pos = box.pos + rel;
+      const floating = floatingOf(this.view.state.doc.nodeAt(pos)!);
+      const dom = this.view.nodeDOM(pos);
+      const host = dom instanceof HTMLElement ? (dom.closest("p") ?? dom.parentElement!) : null;
+      if (!floating || !host) continue;
+      const rect = host.getBoundingClientRect();
+      const place = { left: (rect.left - origin.left) / this.scale - page.x, top: (rect.top - origin.top) / this.scale - this.tops[index] };
+      const cell = host.closest("td");
+      const area = cell && !(this.parts.settings.compatibilityMode < 15 && leavesCell(this.view.state.doc.nodeAt(pos)!))
+        ? objectInCell(floating.anchor, floating, cellArea(cell, { left: origin.left + page.x * this.scale, top: origin.top + this.tops[index] * this.scale }, this.scale), place)
+        : objectArea(floating.anchor, floating, page, { left: place.left, width: rect.width / this.scale }, place);
+      anchors.push(...this.anchorAt(index, pos, host, area));
     }
-    return wanted;
   }
 
-  /** From the left of the column to the text of a paragraph. */
-  private contentLeft(el: HTMLElement): number {
-    const style = getComputedStyle(el);
-    return px(style.marginLeft) + px(style.borderLeftWidth) + px(style.paddingLeft);
+  /** What is out of the text in a page just laid out, except in cells. */
+  private objectsOf(page: PageLayout): PageObject[] {
+    const found: PageObject[] = [];
+    for (const [index, placed] of page.placed.entries()) {
+      const { box } = placed;
+      if (box.frame) {
+        const area = this.frameArea(page, placed)?.area;
+        if (area) found.push({ box, rel: 0, area, anchor: box.frame.anchor, side: "largest", outline: null });
+      }
+      if (box.kind !== "text") continue;
+      for (const rel of box.anchors) {
+        const node = box.node.nodeAt(rel - 1)!;
+        const { anchor, width, height } = floatingOf(node)!;
+        const line = box.lineOf(rel - 1);
+        // It goes where its line goes.
+        if (line < placed.from || line >= placed.to) continue;
+        let column = columnArea(page, placed);
+        let top = placed.y - this.spaceAbove(page, index);
+        const across = objectArea(anchor, { width, height }, page, column, { left: column.left, top });
+        if (goesAlone(anchor, across, column) && top + depth(anchor, height, across, column, box) > page.bodyBottom + 0.1) {
+          const region = page.regions.findLast((item) => item.top <= placed.y + 0.5);
+          const next = region?.columns.at.find(({ x }) => x > placed.x + 0.5);
+          if (next) [column, top] = [columnArea(page, { x: next.x, y: placed.y }), region!.top];
+        }
+        const lines = anchor.vRel === "line" ? box.lines() : [];
+        const paragraph = {
+          left: column.left, top,
+          ...(lines[line] && { line: placed.y + lines[line].top - lines[placed.from].top + (box.plan?.lines[line]?.rise ?? 0) }),
+        };
+        const outline = /^(?:tight|through)$/.test(anchor.wrap) ? wrapOutline(node) : null;
+        found.push({ box, rel, area: objectArea(anchor, { width, height }, page, column, paragraph), anchor, side: wrapSide(node), outline });
+      }
+    }
+    return found;
+  }
+
+  /** Part of the space above a paragraph that is its own. Word measures from the top of it. */
+  private spaceAbove(page: PageLayout, index: number): number {
+    const { box, x, y, from } = page.placed[index];
+    if (from > 0 || box.lead <= 0) return 0;
+    const above = page.placed[index - 1];
+    const joined = above?.x === x && above.y <= y;
+    const start = joined ? above.bottom : (page.regions.findLast((region) => region.top <= y + 0.5)?.top ?? page.bodyTop);
+    return Math.max(0, Math.min(y - start, box.lead) - (joined ? afterOf(this.boxes, box.index) : 0));
+  }
+
+  private anchorAt(index: number, pos: number, host: HTMLElement, area: Area): Wanted[] {
+    const node = this.view.state.doc.nodeAt(pos);
+    if (!node) return [];
+    const origin = this.view.dom.getBoundingClientRect();
+    const rect = host.getBoundingClientRect();
+    const left = area.left + this.pages[index].x - (rect.left - origin.left) / this.scale;
+    const top = area.top + this.tops[index] - (rect.top - origin.top) / this.scale;
+    return [anchorDecoration(pos, node, left, top, area)];
   }
 
   /** A frame of one or more paragraphs, seen from the first one. */
-  private placeFrame(page: PageLayout, placed: PlacedBox, anchors: Wanted[], found: (Exclusion & { id: string })[]): void {
+  private placeFrame(page: PageLayout, placed: PlacedBox, anchors: Wanted[]): void {
+    const seen = this.frameArea(page, placed);
+    if (!seen) return;
+    const frame = placed.box.frame!;
+    const { parts, area, shift, column } = seen;
+    for (const { box, y } of parts) {
+      const style = `--dl-ax:${fix(area.left - column.left)}px;--dl-ay:${fix(frame.dropLines ? shift : area.top + y - placed.y)}px` +
+        (frame.width ? `;--dl-fw:${fix(frame.width * PX_PER_TWIP)}px` : "");
+      const id = `anchor|${style}`;
+      const end = box.pos + box.node.nodeSize;
+      anchors.push({ from: box.pos, to: end, key: id, make: () => Decoration.node(box.pos, end, { style }, { dl: "anchor", key: id } satisfies LayoutSpec) });
+    }
+  }
+
+  /** Where a frame goes in its page. Null when it is not the first of its paragraphs. */
+  private frameArea(page: PageLayout, placed: PlacedBox) {
     const frame = placed.box.frame!;
     const at = page.placed.indexOf(placed);
     const { key } = frame;
-    if (!frame.dropLines && page.placed[at - 1]?.box.frame?.key === key) return;
+    if (!frame.dropLines && page.placed[at - 1]?.box.frame?.key === key) return null;
     const parts: { box: Box; el: HTMLElement; y: number }[] = [];
     let next = at;
     let height = 0;
@@ -1611,7 +1606,7 @@ export class LayoutEngine {
     for (; page.placed[next]?.box.frame?.key === key && (next === at || !frame.dropLines); next += 1) {
       const { box } = page.placed[next];
       const el = this.elementOf(box);
-      if (!el) return;
+      if (!el) return null;
       parts.push({ box, el, y: height });
       width = Math.max(width, el.getBoundingClientRect().width / this.scale);
       height += el.scrollHeight;
@@ -1635,24 +1630,7 @@ export class LayoutEngine {
       }
       if (frame.anchor.wrap === "none") area = { ...area, left: area.left - width, right: area.left };
     }
-    for (const { box, y } of parts) {
-      const style = `--dl-ax:${fix(area.left - column.left)}px;--dl-ay:${fix(frame.dropLines ? shift : area.top + y - placed.y)}px` +
-        (frame.width ? `;--dl-fw:${fix(frame.width * PX_PER_TWIP)}px` : "");
-      const id = `anchor|${style}`;
-      const end = box.pos + box.node.nodeSize;
-      anchors.push({ from: box.pos, to: end, key: id, make: () => Decoration.node(box.pos, end, { style }, { dl: "anchor", key: id } satisfies LayoutSpec) });
-    }
-    const blocks = page.placed.filter((item) => item.x === placed.x && !item.box.frame);
-    const exclusion = exclusionFor(frame.anchor, area, column, blocks, (host) => this.floatTop(host, page));
-    if (exclusion) found.push({ ...exclusion, id: `${placed.box.pos}|${exclusion.host.box.pos}|${exclusion.key}` });
-  }
-
-  /** Where a float before a block starts, in its page: right after the margin of the block above. */
-  private floatTop(host: { box: Box; y: number }, page: PageLayout): number {
-    const brk = page.breaks.find((item) => item.box === host.box && item.at === "block");
-    const previous = this.boxes[host.box.index - 1];
-    const margin = brk ? brk.gap : previous ? host.box.lead : host.box.before;
-    return host.y - margin + (previous?.after ?? 0);
+    return { parts, area, shift, column };
   }
 
   // ---------------------------------------------------------------- stage and chrome
@@ -1746,6 +1724,7 @@ export class LayoutEngine {
   }
 
   private afterLayout(): void {
+    this.lineCounts = null;
     this.applyStage();
     this.drawChrome();
     this.notify();
@@ -1890,6 +1869,34 @@ function textCss(el: HTMLElement): FlowStyle {
 }
 
 const fix = (value: number) => Math.round(value * 100) / 100;
+
+/** Whether an object goes up and down with its paragraph. */
+const withText = ({ vRel = "paragraph", vAlign }: AnchorAttrs) => vRel === "paragraph" && !vAlign;
+
+type Column = { left: number; width: number };
+
+/**
+ * Whether an object that does not fit goes to the next column of the page without its paragraph. Strange, but measured:
+ * Word does it when the text is only above and below and the object is at one side of the column.
+ */
+const goesAlone = (anchor: AnchorAttrs, { left, right }: Area, column: Column) =>
+  anchor.wrap === "topAndBottom" && withText(anchor) && (left <= column.left + 0.5 || right >= column.left + column.width - 0.5);
+
+/** From the top of its paragraph to the bottom of an object. Without text beside it, one more line has to fit under it. */
+function depth(anchor: AnchorAttrs, height: number, { left, right }: Area, column: Column, box: Box): number {
+  const { l, r } = anchor.dist ?? { l: 0, r: 0 };
+  const closed = anchor.wrap === "topAndBottom" ||
+    Math.max(left - l * PX_PER_EMU - column.left, column.left + column.width - right - r * PX_PER_EMU) < MIN_STRIP;
+  return (anchor.vOffset ?? 0) * PX_PER_EMU + height + (closed && box.kind === "text" ? box.line + 0.2 : 0);
+}
+
+function anchorDecoration(pos: number, node: PmNode, left: number, top: number, area: Area): Wanted {
+  const style = `--dl-ax:${fix(left)}px;--dl-ay:${fix(top)}px` +
+    (node.type.name === "rawInline" ? `;width:${fix(area.right - area.left)}px;height:${fix(area.bottom - area.top)}px;max-width:none` : "");
+  const key = `anchor|${style}`;
+  const to = pos + node.nodeSize;
+  return { from: pos, to, key, make: () => Decoration.node(pos, to, { style }, { dl: "anchor", key } satisfies LayoutSpec) };
+}
 
 function set(style: CSSStyleDeclaration, name: "width" | "height" | "padding" | "minHeight" | "transform", value: string): void {
   if (style[name] !== value) style[name] = value;

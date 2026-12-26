@@ -1,0 +1,12 @@
+[package]
+name = "drawing"
+version = "0.0.0"
+description = "Draws the shapes, charts and SmartArt of Office files as SVG"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[dependencies]
+zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[workspace]

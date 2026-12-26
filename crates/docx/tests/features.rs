@@ -539,6 +539,39 @@ fn styles_and_numbering() {
 
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 2, 0, 0, 0, 3, 8, 6, 0, 0, 0];
 
+/// The color of the text of a shape comes from its style and its place from the box. Neither is written.
+#[test]
+fn text_of_a_shape() {
+    let shape = |font: &str, body: &str| {
+        format!(
+            "<w:p><w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"914400\" cy=\"914400\"/>\
+             <a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\">\
+             <wps:wsp xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:spPr><a:prstGeom prst=\"rect\"/></wps:spPr>\
+             <wps:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\">{font}</a:fontRef></wps:style>\
+             <wps:txbx><w:txbxContent><w:p><w:r><w:t>Text</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr{body}/></wps:wsp>\
+             </a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+        )
+    };
+    let read = |font: &str, body: &str| {
+        let o = open(&shape(font, body), &[]);
+        let node = o.1.body.content[0].content[0].clone();
+        assert_eq!(node.kind, "shape");
+        (o, node.str("textColor").map(str::to_string), node.str("textAnchor").map(str::to_string))
+    };
+    let some = |text: &str| Some(text.to_string());
+    let (o, color, place) = read("<a:srgbClr val=\"FFFFFF\"/>", " anchor=\"ctr\"");
+    assert_eq!((color, place), (some("FFFFFF"), some("middle")));
+    let (_, color, place) = read("", " anchor=\"b\"");
+    assert_eq!((color, place), (None, some("bottom")));
+    let (_, color, place) = read("", " anchor=\"t\"");
+    assert_eq!((color, place), (None, None));
+    let mut body = o.1.body.clone();
+    body.content[0].content[0].set("width", 1828800);
+    let saved = docx::open(save(&o, body, o.1.parts.clone())).unwrap();
+    let node = &saved.1.body.content[0].content[0];
+    assert_eq!((node.int("width"), node.str("textColor"), node.str("textAnchor")), (Some(1828800), Some("FFFFFF"), Some("middle")));
+}
+
 #[test]
 fn images_and_shapes() {
     let mut o = docx::new_blank().unwrap();
@@ -583,6 +616,7 @@ fn images_and_shapes() {
     );
 }
 
+/// What was pasted from another document names its images by their part, which is in this one.
 #[test]
 fn says_what_it_keeps_by_name() {
     let pict = |shape: &str| format!("<w:p><w:r><w:pict xmlns:v=\"urn:schemas-microsoft-com:vml\">{shape}</w:pict></w:r></w:p>");
@@ -851,6 +885,11 @@ fn columns_of_different_width() {
 }
 
 /// Parts of a type that some drawing of the body uses, in order.
+fn values(bytes: &[u8], attr: &str) -> Vec<String> {
+    let xml = part(bytes, "word/document.xml");
+    xml.split(&format!(" {attr}=\"")).skip(1).map(|x| x.split('"').next().unwrap().to_string()).collect()
+}
+
 fn used(bytes: &[u8], story: &str, attr: &str) -> Vec<String> {
     let xml = part(bytes, &format!("word/{story}.xml"));
     let rels = part(bytes, &format!("word/_rels/{story}.xml.rels"));
@@ -928,6 +967,283 @@ fn repeated_diagrams_keep_their_drawing() {
     }
 }
 
+/// What a content names in its package, wherever it is.
+fn each_link(n: &mut Node, f: &mut dyn FnMut(&mut Value)) {
+    if let Some(Value::Object(links)) = n.attrs.get_mut("links") {
+        links.values_mut().filter(|v| !v.as_str().unwrap().starts_with("external ")).for_each(&mut *f);
+    }
+    if let Some(media) = n.attrs.get_mut("mediaId") {
+        f(media);
+    }
+    if let Some(mut text) = n.attrs.get("textDoc").and_then(|t| serde_json::from_value::<Node>(t.clone()).ok()) {
+        each_link(&mut text, f);
+        n.attrs.insert("textDoc".into(), serde_json::to_value(text).unwrap());
+    }
+    n.content.iter_mut().for_each(|c| each_link(c, f));
+}
+
+/// The content of a document as another one takes it when it is pasted.
+fn brought(from: &docx::Session, to: &mut docx::Session, body: &Node) -> Node {
+    let mut body = body.clone();
+    let mut ids = Vec::new();
+    each_link(&mut body, &mut |v| ids.push(v.as_str().unwrap().to_string()));
+    ids.sort();
+    ids.dedup();
+    let bundles = from.export(&ids).unwrap();
+    let moved: Vec<String> = bundles.into_iter().map(|b| to.import(b.unwrap()).unwrap().id).collect();
+    each_link(&mut body, &mut |v| *v = moved[ids.iter().position(|i| i == v.as_str().unwrap()).unwrap()].clone().into());
+    body
+}
+
+/// Every part has something that leads to it, and nothing leads to a part that is not there.
+fn assert_whole(bytes: &[u8]) {
+    let files = unzip(bytes);
+    let mut found = std::collections::BTreeSet::new();
+    let mut pending = vec![String::new()];
+    while let Some(source) = pending.pop() {
+        let (dir, file) = source.rsplit_once('/').unwrap_or(("", &source));
+        let Some(rels) = files.get(format!("{dir}/_rels/{file}.rels").trim_start_matches('/')) else { continue };
+        for rel in String::from_utf8_lossy(rels).split("<Relationship ").skip(1).filter(|r| !r.contains("TargetMode=\"External\"")) {
+            let target = rel.split("Target=\"").nth(1).unwrap().split('"').next().unwrap();
+            let mut path: Vec<&str> = if target.starts_with('/') || dir.is_empty() { Vec::new() } else { dir.split('/').collect() };
+            for step in target.split('/').filter(|s| !s.is_empty()) {
+                if step == ".." {
+                    path.pop();
+                } else {
+                    path.push(step)
+                }
+            }
+            let target = path.join("/");
+            assert!(files.contains_key(&target), "{source} leads to {target}");
+            if found.insert(target.clone()) {
+                pending.push(target);
+            }
+        }
+    }
+    let types = String::from_utf8_lossy(&files["[Content_Types].xml"]).to_lowercase();
+    for name in files.keys().filter(|n| !n.ends_with(".rels") && *n != "[Content_Types].xml") {
+        assert!(found.contains(name), "nothing leads to {name}");
+        let known = |t: &str| types.contains(&t.to_lowercase());
+        assert!(known(&format!("partname=\"/{name}\"")) || known(&format!("extension=\"{}\"", name.rsplit('.').next().unwrap())), "{name}");
+    }
+}
+
+const OBJECTS: &[&str] = &["charts/", "diagrams/", "embeddings/", "media/"];
+
+/// The parts of objects, by folder and content, without the relationship a diagram names its drawing by.
+fn objects(bytes: &[u8]) -> Vec<(String, String)> {
+    let mut out: Vec<_> = unzip(bytes)
+        .into_iter()
+        .filter(|(n, _)| OBJECTS.iter().any(|o| n.contains(o)) && !n.contains("_rels"))
+        .map(|(n, d)| {
+            let text = String::from_utf8_lossy(&d).into_owned();
+            let text = text.split_once(" relId=\"").map_or(text.clone(), |(a, b)| format!("{a}{}", b.split_once('"').unwrap().1));
+            (n.rsplit_once('/').unwrap().0.to_string(), text)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn objects_go_to_another_document_with_all_their_parts() {
+    for (name, count) in [("35", 1), ("36", 10), ("37", 4), ("38", 2), ("51", 3)] {
+        let source = corpus_file(name);
+        let original =
+            std::fs::read(corpus().into_iter().find(|p| p.file_name().unwrap().to_string_lossy().starts_with(name)).unwrap()).unwrap();
+        let mut target = docx::new_blank().unwrap();
+        let pasted = brought(&source.0, &mut target.0, &source.1.body);
+        // The same again adds nothing.
+        assert_eq!(
+            serde_json::to_value(&pasted).unwrap(),
+            serde_json::to_value(brought(&source.0, &mut target.0, &source.1.body)).unwrap()
+        );
+        let (mut body, parts) = (pasted.clone(), target.1.parts.clone());
+        body.content.iter_mut().for_each(|b| drop(b.attrs.remove("sectionId")));
+        let once = save(&target, body.clone(), parts.clone());
+        assert_whole(&once);
+        assert_eq!(objects(&once), objects(&original), "{name}");
+        assert_eq!(objects(&once).len(), count, "{name}");
+        // Pasted twice, each drawing has parts of its own.
+        body.content.extend_from_within(..);
+        let twice = save(&target, body.clone(), parts.clone());
+        assert_whole(&twice);
+        for attr in ["r:dm", "r:lo"] {
+            let mut used = used(&twice, "document", attr);
+            let all = used.len();
+            used.sort();
+            used.dedup();
+            assert_eq!(used.len(), all, "{name}");
+        }
+        let shapes = values(&twice, "ShapeID");
+        for (n, shape) in shapes.iter().enumerate() {
+            assert_eq!(shapes.iter().position(|s| s == shape), Some(n), "Word leaves one of the objects without its file");
+            assert_eq!(values(&twice, "id").iter().filter(|id| *id == shape).count(), 1, "{shape}");
+        }
+        assert_eq!(shapes.len(), if name == "38" { 2 } else { 0 });
+        let kinds =
+            |bytes: &[u8]| docx::open(bytes.to_vec()).unwrap().1.preserved.into_iter().map(|f| (f.kind, f.count)).collect::<Vec<_>>();
+        let expected: Vec<_> = kinds(&once).into_iter().map(|(k, n)| (k, n * 2)).collect();
+        assert_eq!(kinds(&twice), expected, "{name}");
+        // Undone, nothing of it stays.
+        let undone = save(&target, target.1.body.clone(), parts.clone());
+        assert!(objects(&undone).is_empty());
+        // From there to a third one, and to the text of a new header.
+        let mut third = docx::new_blank().unwrap();
+        let again = brought(&target.0, &mut third.0, &pasted);
+        let mut parts = third.1.parts.clone();
+        let id = parts.final_section_id.clone();
+        parts.stories.insert("new".into(), Story { kind: StoryKind::Header, doc: again });
+        parts.sections.get_mut(&id).unwrap().headers.insert("default".into(), "new".into());
+        let last = save(&third, third.1.body.clone(), parts);
+        assert_whole(&last);
+        assert_eq!(objects(&last), objects(&original), "{name}");
+    }
+}
+
+/// The relationships of a story, by id: `(kind, target)`.
+fn rels_of(bytes: &[u8], story: &str) -> std::collections::BTreeMap<String, (String, String)> {
+    let text = part(bytes, &format!("word/_rels/{story}.xml.rels"));
+    let value = |rel: &str, name: &str| rel.split(&format!("{name}=\"")).nth(1).unwrap().split('"').next().unwrap().to_string();
+    let rels = text.split("<Relationship ").skip(1);
+    rels.map(|r| (value(r, "Id"), (value(r, "Type").rsplit('/').next().unwrap().to_string(), value(r, "Target")))).collect()
+}
+
+#[test]
+fn a_pasted_diagram_that_is_repeated_keeps_its_drawing() {
+    let source = corpus_file("36");
+    let mut target = docx::new_blank().unwrap();
+    let mut body = brought(&source.0, &mut target.0, &source.1.body);
+    body.content.iter_mut().for_each(|b| drop(b.attrs.remove("sectionId")));
+    let once = objects(&save(&target, body.clone(), target.1.parts.clone()));
+    body.content.extend_from_within(..);
+    let out = save(&target, body, target.1.parts.clone());
+    assert_eq!(objects(&out).len(), once.len() * 2);
+    let rels = rels_of(&out, "document");
+    let mut drawings = Vec::new();
+    for data in used(&out, "document", "r:dm") {
+        let xml = part(&out, &format!("word/{data}"));
+        let (kind, target) = &rels[xml.split(" relId=\"").nth(1).unwrap().split('"').next().unwrap()];
+        assert_eq!(kind, "diagramDrawing");
+        drawings.push(target.clone());
+    }
+    let all = drawings.len();
+    drawings.sort();
+    drawings.dedup();
+    assert_eq!((drawings.len(), all), (4, 4));
+}
+
+#[test]
+fn a_story_does_not_name_the_objects_of_another() {
+    for name in ["36", "37"] {
+        let source = corpus_file(name);
+        let mut target = docx::new_blank().unwrap();
+        let mut body = brought(&source.0, &mut target.0, &source.1.body);
+        body.content.iter_mut().for_each(|b| drop(b.attrs.remove("sectionId")));
+        let mut parts = target.1.parts.clone();
+        let id = parts.final_section_id.clone();
+        parts.stories.insert("new".into(), Story { kind: StoryKind::Header, doc: body.clone() });
+        parts.sections.get_mut(&id).unwrap().headers.insert("default".into(), "new".into());
+        let out = save(&target, body, parts);
+        assert_whole(&out);
+        for story in ["document", "header1"] {
+            let text = part(&out, &format!("word/{story}.xml"));
+            for (id, (kind, target)) in rels_of(&out, story) {
+                // The data of a diagram names its drawing, and the document has what is not named, as the styles.
+                if kind.starts_with("chart") || (kind.starts_with("diagram") && kind != "diagramDrawing") {
+                    assert!(text.contains(&format!("\"{id}\"")), "{name}: {story} does not use {target}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_object_is_not_taken_for_the_one_in_its_place() {
+    // Both files call their chart rId8 or rId4, and the names of the parts are the same too.
+    let (source, mut target) = (corpus_file("51"), corpus_file("37"));
+    let mut body = target.1.body.clone();
+    let mut chart = brought(&source.0, &mut target.0, &source.1.body);
+    chart.content.retain(|b| b.content.iter().any(|n| n.str("label") == Some("chart")));
+    assert_eq!(chart.content.len(), 1);
+    // As if the kept piece were written the same in both.
+    let own = target.1.body.content.iter().flat_map(|b| &b.content).find(|n| n.str("label") == Some("chart")).unwrap().clone();
+    let link = chart.content[0]
+        .content
+        .iter()
+        .find(|n| n.str("label") == Some("chart"))
+        .unwrap()
+        .attr("links")
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    let rel = own.attr("links").unwrap().as_object().unwrap().keys().next().unwrap().clone();
+    let mut twin = own.clone();
+    twin.attrs.insert("links".into(), json!({ rel: link }));
+    let mut line = Node::new("paragraph");
+    line.content.push(twin);
+    body.content.push(line);
+    let out = save(&target, body, target.1.parts.clone());
+    assert_whole(&out);
+    let charts = used(&out, "document", "r:id");
+    let last = part(&out, &format!("word/{}", charts.iter().filter(|c| c.contains("chart")).next_back().unwrap()));
+    let whole = std::fs::read(corpus().into_iter().find(|p| p.file_name().unwrap().to_string_lossy().starts_with("51")).unwrap()).unwrap();
+    assert_eq!(last, part(&whole, "word/charts/chart1.xml"));
+}
+
+#[test]
+fn what_a_picture_or_a_shape_keeps_goes_with_it() {
+    let link = "<a:hlinkClick xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" r:id=\"rId2\"/>";
+    let a = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"";
+    let picture = format!("<w:p><w:r><w:drawing xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wp:inline><wp:extent cx=\"9\" cy=\"9\"/><wp:docPr id=\"1\" name=\"a\">{link}</wp:docPr><a:graphic {a}><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:blipFill><a:blip r:embed=\"rId1\"/></pic:blipFill><pic:spPr><a:ln w=\"77\"/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+    let shape = format!("<w:p><w:r><w:drawing xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wp:inline><wp:extent cx=\"9\" cy=\"9\"/><wp:docPr id=\"2\" name=\"b\"/><a:graphic {a}><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:spPr><a:prstGeom prst=\"rect\"/><a:blipFill><a:blip r:embed=\"rId1\"/></a:blipFill></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:object><o:OLEObject xmlns:o=\"urn:schemas-microsoft-com:office:office\" r:id=\"rId3\"/></w:object></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+    let mut files = unzip(&package(
+        &(picture + &shape),
+        &[("image", "media/a.png", "PNG"), ("hyperlink", "b.xml", ""), ("oleObject", "embeddings/a.bin", "data")],
+    ));
+    files.insert("word/media/a.png".into(), PNG.to_vec());
+    let rels = String::from_utf8(files["word/_rels/document.xml.rels"].clone()).unwrap();
+    files.insert(
+        "word/_rels/document.xml.rels".into(),
+        rels.replace("Target=\"b.xml\"", "Target=\"https://a.b/\" TargetMode=\"External\"").into_bytes(),
+    );
+    let source = docx::open(zip_files(&files)).unwrap();
+    let mut target = docx::new_blank().unwrap();
+    let body = brought(&source.0, &mut target.0, &source.1.body);
+    let out = save(&target, body, target.1.parts.clone());
+    let document = part(&out, "word/document.xml");
+    assert!(document.contains("<a:ln w=\"77\"/>") && document.contains("<a:blipFill") && document.contains("OLEObject"), "{document}");
+    assert_eq!(used(&out, "document", "r:embed"), vec!["media/a1.png"; 2]);
+    assert_eq!(used(&out, "document", "r:id"), ["https://a.b/", "embeddings/a1.bin"]);
+}
+
+#[test]
+fn objects_change_dialect_with_the_document() {
+    let chart = "<c:chartSpace xmlns:c=\"http://purl.oclc.org/ooxml/drawingml/chart\"/>";
+    let x = "<w:p><w:r><w:drawing xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wp:inline><wp:extent cx=\"9\" cy=\"9\"/><wp:docPr id=\"1\" name=\"a\"/><a:graphic xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\"><a:graphicData uri=\"http://purl.oclc.org/ooxml/drawingml/chart\"><c:chart xmlns:c=\"http://purl.oclc.org/ooxml/drawingml/chart\" r:id=\"rId1\"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>";
+    let mut files = unzip(&package(x, &[("chart", "charts/chart1.xml", chart)]));
+    for name in ["_rels/.rels", "word/_rels/document.xml.rels", "[Content_Types].xml"] {
+        let text = String::from_utf8(files[name].clone()).unwrap();
+        let text = text.replace(
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/",
+            "http://purl.oclc.org/ooxml/officeDocument/relationships/",
+        );
+        files.insert(name.into(), text.replace("</Types>", "<Override PartName=\"/word/charts/chart1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"/></Types>").into_bytes());
+    }
+    let source = docx::open(zip_files(&files)).unwrap();
+    let mut target = docx::new_blank().unwrap();
+    let body = brought(&source.0, &mut target.0, &source.1.body);
+    let out = save(&target, body, target.1.parts.clone());
+    assert!(part(&out, "word/charts/chart1.xml").contains("http://schemas.openxmlformats.org/drawingml/2006/chart"));
+    for name in ["word/document.xml", "word/_rels/document.xml.rels"] {
+        assert!(!part(&out, name).contains("purl.oclc.org"), "{name}");
+    }
+}
+
 #[test]
 fn codes_of_deleted_fields() {
     let field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> REF a </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>one</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
@@ -975,6 +1291,30 @@ fn a_new_section_takes_what_the_model_does_not_know() {
     assert!(first.contains(rest) && first.contains(notes) && first.contains("w:code=\"9\"") && first.contains("w:top=\"1440\""), "{out}");
     assert!(first.contains("</w:footnotePr><w:endnotePr><w:numStart w:val=\"3\"/></w:endnotePr><w:type"), "{out}");
     assert_eq!(out.matches(rest).count(), 2, "{out}");
+}
+
+#[test]
+fn page_borders_that_nobody_draws_are_told() {
+    let kinds = |style: &str| {
+        let border = format!(
+            "<w:pgBorders w:offsetFrom=\"page\"><w:top w:val=\"single\" w:sz=\"4\"/><w:left w:val=\"{style}\" w:sz=\"20\"/></w:pgBorders>"
+        );
+        open(&format!("<w:p/><w:sectPr>{border}<w:lnNumType w:countBy=\"5\"/></w:sectPr>"), &[])
+            .1
+            .preserved
+            .into_iter()
+            .map(|f| (f.kind, f.count))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kinds("apples"), [("pageBorder".to_string(), 1)]);
+    for line in ["double", "thinThickSmallGap", "dashSmallGap", "wave", "nil"] {
+        assert_eq!(kinds(line), [], "{line}");
+    }
+    let settings = |xml: &str| format!("<w:settings xmlns:w=\"{W}\">{xml}</w:settings>");
+    let read = |xml: &str| open("<w:p/>", &[("settings", "settings.xml", &settings(xml))]).1.parts.settings;
+    let around = read("<w:bordersDoNotSurroundHeader/>");
+    assert!(around.borders_skip_header && !around.borders_skip_footer);
+    assert!(!read("").borders_skip_header);
 }
 
 #[test]
@@ -1101,7 +1441,8 @@ fn controls_stay_around_the_rows_and_cells_of_a_changed_table() {
 #[test]
 fn an_image_the_package_lacks_is_an_error() {
     let mut o = docx::new_blank().unwrap();
-    let image = |id: &str| json!({"type": "paragraph", "content": [{"type": "image", "attrs": {"mediaId": id, "width": 100, "height": 100}}]});
+    let image =
+        |id: &str| json!({"type": "paragraph", "content": [{"type": "image", "attrs": {"mediaId": id, "width": 100, "height": 100}}]});
     let with = |v: Value| -> Node { serde_json::from_value(json!({"type": "doc", "content": [v]})).unwrap() };
     let lost = Err(docx::Error::MissingMedia("word/media/image9.png".into()));
     let bad = image("word/media/image9.png");
@@ -1155,7 +1496,9 @@ fn relationships(files: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<(St
         let text = String::from_utf8_lossy(data);
         let (folder, file) = name.split_once("_rels/").unwrap();
         for rel in text.split("Relationship ").skip(1) {
-            let get = |a: &str| rel.split(&format!(" {a}=\"")).nth(1).or(rel.strip_prefix(&format!("{a}=\""))).map(|v| v.split('"').next().unwrap());
+            let get = |a: &str| {
+                rel.split(&format!(" {a}=\"")).nth(1).or(rel.strip_prefix(&format!("{a}=\""))).map(|v| v.split('"').next().unwrap())
+            };
             let target = get("Target").unwrap().to_string();
             let kind = get("Type").unwrap().rsplit('/').next().unwrap().to_string();
             all.push((format!("{folder}{}", file.trim_end_matches(".rels")), kind, target));
@@ -1269,4 +1612,265 @@ fn what_stays_keeps_its_parts() {
 fn unzip_has(name: &str, part: &str) -> bool {
     let path = corpus().into_iter().find(|f| f.file_stem().is_some_and(|n| n.to_string_lossy() == name)).unwrap();
     unzip(&std::fs::read(path).unwrap()).contains_key(part)
+}
+
+/// The `xml` and the `links` of the objects that the model keeps without editing them.
+fn kept(o: &Opened) -> Vec<(String, Value)> {
+    fn look(v: &Value, out: &mut Vec<(String, Value)>) {
+        if let Some(xml) = v.pointer("/attrs/xml").or(v.pointer("/attrs/raw")).and_then(Value::as_str).filter(|x| ["<w:drawing", "<w:object"].iter().any(|t| x.contains(t))) {
+            out.push((xml.into(), v.pointer("/attrs/links").cloned().unwrap_or_default()));
+            return;
+        }
+        match v {
+            Value::Object(o) => o.values().for_each(|v| look(v, out)),
+            Value::Array(a) => a.iter().for_each(|v| look(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    look(&serde_json::to_value(&o.1.body).unwrap(), &mut out);
+    out
+}
+
+#[test]
+fn charts_are_drawn_with_their_text() {
+    let o = corpus_file("37");
+    let found = kept(&o);
+    assert_eq!(found.len(), 2);
+    let draw = |prefix: &str| {
+        let session = o.0.objects();
+        found.iter().enumerate().map(|(i, (xml, links))| session.draw(xml, Some(links), &format!("{prefix}{i}")).unwrap()).collect::<Vec<_>>()
+    };
+    let drawn = draw("a");
+    for text in ["Ventas por zona", "Norte", "140", "2025"] {
+        assert!(drawn[0].html.contains(&format!(">{text}</text>")), "{text}");
+    }
+    assert!(drawn.iter().all(|o| o.width > 100.0 && o.height > 100.0 && o.lacks.objects.is_empty()));
+    // The same every time, and nothing in common with the ids of another object.
+    assert_eq!(drawn, draw("a"));
+    let ids = |html: &str| html.split(" id=\"").skip(1).map(|p| p.split('"').next().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(!ids(&drawn[0].html).is_empty());
+    assert!(ids(&drawn[0].html).iter().all(|i| i.starts_with("a0-")));
+}
+
+#[test]
+fn an_object_that_cannot_be_read_is_not_drawn() {
+    let o = corpus_file("37");
+    let session = o.0.objects();
+    let (xml, links) = kept(&o).remove(0);
+    assert!(session.draw(&xml, None, "a").is_none());
+    assert!(session.draw(&xml, Some(&serde_json::json!({})), "a").is_none());
+    assert!(session.draw(&xml[..xml.len() / 2], Some(&links), "a").is_none());
+    assert!(session.draw("", Some(&links), "a").is_none());
+    let lost = xml.replace("cx=\"", "cx=\"-");
+    session.draw(&lost, Some(&links), "a");
+}
+
+/// A group in a canvas with a box of Word text, which says `body` and is filled with `fill`.
+fn canvas_with_text(fill: &str, body: &str, text: &str) -> String {
+    let frame = r#"<a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/><a:chOff x="0" y="0"/><a:chExt cx="1270000" cy="635000"/></a:xfrm>"#;
+    let own = r#"<a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="rect"/>"#;
+    format!(
+        r#"<w:drawing xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"><wp:inline><wp:extent cx="1270000" cy="635000"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"><wpc:wpc><wpg:wgp><wpg:grpSpPr>{frame}</wpg:grpSpPr><wps:wsp><wps:spPr>{own}<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill></wps:spPr><wps:txbx><w:txbxContent>{text}</w:txbxContent></wps:txbx><wps:bodyPr {body}</wps:bodyPr></wps:wsp></wpg:wgp></wpc:wpc></a:graphicData></a:graphic></wp:inline></w:drawing>"#
+    )
+}
+
+#[test]
+fn text_in_a_group_of_a_canvas_is_drawn_as_word_does() {
+    let o = corpus_file("35");
+    let session = o.0.objects();
+    let draw = |fill: &str, body: &str| {
+        let xml = canvas_with_text(fill, body, "<w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:p><w:r><w:rPr><w:color w:val=\"FF0000\"/></w:rPr><w:t>Red</w:t></w:r></w:p>");
+        session.draw(&xml, None, "a").unwrap().html
+    };
+    let color = |html: &str, text: &str| {
+        let before = &html[..html.find(&format!(">{text}</span>")).unwrap()];
+        before.rsplit("color:").next().unwrap().split(';').next().unwrap().to_string()
+    };
+    // Without a color it is black, or white over what is dark.
+    let light = draw("DDDDDD", r#"anchor="b"><a:noAutofit/>"#);
+    let dark = draw("1F3864", r#"anchor="b"><a:noAutofit/>"#);
+    assert_eq!((color(&light, "Plain"), color(&dark, "Plain")), ("#000000".into(), "#ffffff".into()));
+    assert_eq!((color(&light, "Red"), color(&dark, "Red")), ("#ff0000".into(), "#ff0000".into()));
+    // What does not fit begins at the top, and goes no further than the margin unless the shape grows.
+    assert!(light.contains("justify-content:safe flex-end"));
+    assert!(!draw("DDDDDD", r#"anchor="b"><a:spAutoFit/>"#).contains("clip-path:inset(-999px"));
+}
+
+#[test]
+fn fields_in_a_drawing_say_what_they_are() {
+    let o = corpus_file("35");
+    let mark = |kind: &str| format!("<w:r><w:fldChar w:fldCharType=\"{kind}\"/></w:r>");
+    let code = |text: &str| format!("<w:r><w:instrText xml:space=\"preserve\">{text}</w:instrText></w:r>");
+    let run = |text: &str| format!("<w:r><w:rPr><w:b/></w:rPr><w:t>{text}</w:t></w:r>");
+    let (begin, then, end) = (mark("begin"), mark("separate"), mark("end"));
+    let text = [
+        // In several runs, with its instruction in two.
+        format!("{begin}{}{}{then}{}{}{end}", code(" PAGE  \\* "), code("roman "), run("x"), run("ii")),
+        format!("<w:fldSimple w:instr=\" DOCPROPERTY &quot;Client&quot; \">{}</w:fldSimple>", run("Someone")),
+        // Never brought up to date by Word.
+        format!("{begin}{}{end}", code("NUMPAGES")),
+        // One inside the instruction of another is not seen.
+        format!("{begin}{}{begin}{}{then}{}{end}{}{then}{}{end}", code("IF "), code("PAGE"), run("7"), code(" = 1 a b"), run("shown")),
+        format!("{begin}{}{then}{}{end}", code("REF a"), run("other")),
+    ];
+    let text: String = text.iter().map(|p| format!("<w:p>{p}</w:p>")).collect();
+    let html = o.0.objects().draw(&canvas_with_text("DDDDDD", "><a:noAutofit/>", &text), None, "a").unwrap().html;
+    let fields: Vec<(&str, &str)> = html.split(" data-field=\"").skip(1).map(|p| (p.split('"').next().unwrap(), p.split_once('>').unwrap().1.split('<').next().unwrap())).collect();
+    assert_eq!(fields, [("PAGE \\* roman", "xii"), ("DOCPROPERTY &quot;Client&quot;", "Someone"), ("NUMPAGES", "")]);
+    assert!(html.contains(">shown</span>") && html.contains(">other</span>") && !html.contains(">7</span>"));
+}
+
+/// An old object, with its text in quotes as Word writes it.
+fn pict(content: &str) -> String {
+    format!(
+        r#"<w:pict xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{content}</w:pict>"#
+    )
+}
+
+#[test]
+fn old_objects_are_drawn() {
+    let o = corpus_file("35");
+    let session = o.0.objects();
+    let draw = |content: &str| session.draw(&pict(content), None, "a").unwrap();
+
+    let text = "<v:textbox inset=\"0,0,0,0\"><w:txbxContent><w:p><w:r><w:t>Old box</w:t></w:r></w:p></w:txbxContent></v:textbox>";
+    let turned = draw(&format!("<v:rect style=\"width:150pt;height:60pt;rotation:20\" fillcolor=\"#1f3864\">{text}</v:rect>"));
+    assert_eq!((turned.width.round(), turned.height.round()), (200.0, 80.0));
+    assert!(turned.html.contains(">Old box</span>") && turned.html.contains("#1f3864") && turned.html.contains("color:#ffffff"));
+    // The shape turns, and its text does not.
+    assert!(turned.html.contains("rotate(20.000deg)") && turned.html.contains("rotate(-20.000deg)"));
+
+    // What is in a group is measured with the numbers of the group.
+    let group = draw(&format!("<v:group style=\"width:100pt;height:50pt\" coordorigin=\"1000,0\" coordsize=\"1000,500\"><v:oval style=\"position:absolute;left:1500;top:250;width:500;height:250\">{text}</v:oval></v:group>"));
+    assert!(group.html.contains("left:66.67px;top:33.33px;width:66.67px;height:33.33px"), "{}", group.html);
+
+    // Letters are drawn, and said to whoever cannot see them.
+    let mark = draw("<v:shape style=\"width:300pt;height:60pt\" path=\"m,l21600,m,21600l21600,21600e\" coordsize=\"21600,21600\" fillcolor=\"silver\" stroked=\"f\"><v:textpath on=\"t\" fitshape=\"t\" style=\"font-family:&quot;Arial&quot;\" string=\"DRAFT &amp; mine\"/></v:shape>");
+    assert!(mark.html.contains("aria-label=\"DRAFT &amp; mine\"") && mark.html.contains("#c0c0c0"));
+
+    // Mirrored in one axis it turns the other way, and in both it does not.
+    for (flip, turn) in [("", 70), ("x", 290), ("y", 290), ("x y", 70)] {
+        let arrow = draw(&format!("<v:rect style=\"width:42pt;height:13pt;rotation:70;flip:{flip}\"/>"));
+        assert!(arrow.html.contains(&format!("rotate({turn}.000deg)")), "{flip}: {}", arrow.html);
+    }
+
+    // Nothing to draw, and nothing that makes it fall.
+    for bad in ["", "<v:rect/>", "<v:shape style=\"width:1pt;height:1pt\" path=\"m@9,l,,,,xqxe\" type=\"#none\"/>", "<v:shape style=\"width:9e99pt;height:0\"/>", "<v:rect o:hr=\"t\" style=\"width:10pt;height:1pt\"/>", "<v:shape style=\"width:9pt;height:9pt\" coordsize=\"0,0\" path=\"ar,,,,,,,ae1,2,3l\u{e9}\"><v:formulas><v:f eqn=\"prod @3 1 0\"/><v:f eqn=\"sqrt -1\"/></v:formulas></v:shape>"] {
+        session.draw(&pict(bad), None, "a");
+    }
+}
+
+/// Word writes a type once, with the first object that uses it.
+#[test]
+fn an_old_object_takes_its_type_from_an_earlier_one() {
+    let kind = "<v:shapetype id=\"_x0000_t75\" coordsize=\"21600,21600\" o:spt=\"75\" path=\"m,l,21600r21600,l21600,xe\" filled=\"f\" stroked=\"f\"/>";
+    let shape = "<v:shape type=\"#_x0000_t75\" style=\"width:30pt;height:30pt\"/>";
+    let bytes = std::fs::read(std::fs::read_dir("../../tests/docx-corpus/files").unwrap().map(|f| f.unwrap().path()).find(|p| p.file_name().unwrap().to_str().unwrap().starts_with("35")).unwrap()).unwrap();
+    let mut files = unzip(&bytes);
+    let text = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+    let drawn = |files: &_| docx::open(zip_bytes(files)).unwrap().0.objects().draw(&pict(shape), None, "a").map_or(String::new(), |o| o.html);
+    assert!(drawn(&files).contains("stroke=\"#000000\""));
+    let at = text.find("<w:body>").unwrap() + "<w:body>".len();
+    let first = format!("{}<w:p><w:r>{}</w:r></w:p>{}", &text[..at], pict(&format!("{}</v:shapetype>", kind.replace("/>", ">"))), &text[at..]);
+    files.insert("word/document.xml".into(), first.into_bytes());
+    let html = drawn(&files);
+    assert!(!html.contains("stroke=\"#000000\""), "{html}");
+}
+
+#[test]
+fn a_shape_is_drawn_as_it_would_be_saved() {
+    let o = corpus_file("35");
+    fn shapes(v: &Value, out: &mut Vec<Value>) {
+        if v["type"] == "shape" {
+            out.push(v["attrs"].clone());
+        }
+        match v {
+            Value::Object(m) => m.values().for_each(|v| shapes(v, out)),
+            Value::Array(l) => l.iter().for_each(|v| shapes(v, out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    shapes(&serde_json::to_value(&o.1.body).unwrap(), &mut found);
+    let session = o.0.objects();
+    let ellipse = found.iter().find(|s| s["geometry"] == "ellipse").unwrap();
+    let drawn = session.shape(ellipse, "a").unwrap();
+    assert!(drawn.html.contains("linearGradient"), "{}", drawn.html);
+    let line = session.shape(found.iter().find(|s| s["geometry"] == "line").unwrap(), "a").unwrap();
+    let mut plain = found.iter().find(|s| s["geometry"] == "line").unwrap().clone();
+    plain["raw"] = Value::Null;
+    assert!(line.html.matches("<path").count() > session.shape(&plain, "a").unwrap().html.matches("<path").count(), "{}", line.html);
+
+    // What was changed here wins, and the text is never in it.
+    let mut changed = ellipse.clone();
+    changed["fill"] = "00FF00".into();
+    changed["width"] = 1_905_000.into();
+    let drawn = session.shape(&changed, "a").unwrap();
+    assert!(drawn.html.contains("#00ff00") && !drawn.html.contains("linearGradient") && drawn.width == 200.0, "{}", drawn.html);
+    let boxed = found.iter().find(|s| !s["textDoc"].is_null()).unwrap();
+    assert!(!session.shape(boxed, "a").unwrap().html.contains("wp\""));
+    let new = json!({"geometry": "star5", "width": 952500, "height": 952500, "fill": "FFC000", "stroke": null});
+    assert!(session.shape(&new, "a").unwrap().html.contains("#ffc000"));
+    // A damaged one is saved as a new one.
+    assert!(session.shape(&json!({"raw": "<w:drawing", "geometry": 3}), "a").is_some());
+}
+
+#[test]
+fn the_preview_of_an_embedded_object_is_drawn() {
+    let o = corpus_file("38");
+    let session = o.0.objects();
+    let previews: Vec<_> = kept(&o).iter().filter(|(xml, _)| xml.contains("<w:object")).map(|(xml, links)| session.draw(xml, Some(links), "a").unwrap()).collect();
+    assert!(!previews.is_empty());
+    assert!(previews.iter().all(|p| p.html.contains("url(") || p.html.contains("href=\"")), "{}", previews[0].html);
+}
+
+/// The document of the charts with the first one changed.
+fn chart_with(change: impl Fn(String) -> String, language: &str) -> docx::Object {
+    let bytes = std::fs::read(std::fs::read_dir("../../tests/docx-corpus/files").unwrap().map(|f| f.unwrap().path()).find(|p| p.file_name().unwrap().to_str().unwrap().starts_with("37")).unwrap()).unwrap();
+    let mut files = unzip(&bytes);
+    let name = files.keys().find(|n| n.starts_with("word/charts/chart") && n.ends_with(".xml")).unwrap().clone();
+    let text = change(String::from_utf8(files[&name].clone()).unwrap());
+    files.insert(name, text.into_bytes());
+    let o = docx::open(zip_bytes(&files)).unwrap();
+    let (xml, links) = kept(&o).remove(0);
+    let session = o.0.objects().speaking(language);
+    session.draw(&xml, Some(&links), "a").unwrap()
+}
+
+#[test]
+fn charts_say_what_they_leave_out() {
+    let plain = chart_with(|c| c, "es");
+    assert!(plain.lacks.simpler.is_empty(), "{:?}", plain.lacks.simpler);
+    assert!(plain.html.contains(">Norte</text>"));
+    let hidden = chart_with(|c| c.replacen("<c:legendPos", "<c:legendEntry><c:idx val=\"0\"/><c:delete val=\"1\"/></c:legendEntry><c:legendPos", 1), "es");
+    assert_eq!(plain.html.matches("</text>").count(), hidden.html.matches("</text>").count() + 1);
+    let untitled = |language| {
+        chart_with(|c| { let (a, b) = (c.find("<c:title>").unwrap(), c.find("</c:title>").unwrap()); format!("{}<c:title>{}", &c[..a], &c[b..]) }, language).html
+    };
+    assert!(untitled("es").contains(">Título del gráfico</text>") && untitled("en-US").contains(">Chart Title</text>"));
+
+    // The numbers under the plot, with the names of the series, that are then twice in the drawing.
+    let table = "<c:dTable><c:showHorzBorder val=\"1\"/><c:showVertBorder val=\"1\"/><c:showOutline val=\"1\"/><c:showKeys val=\"1\"/></c:dTable>";
+    let with = chart_with(|c| c.replacen("</c:valAx>", &format!("</c:valAx>{table}"), 1), "es");
+    assert!(with.lacks.simpler.is_empty(), "{:?}", with.lacks.simpler);
+    assert!(with.html.matches("</text>").count() > plain.html.matches("</text>").count() + 2);
+
+    // The labels in thousands, and the word for them in the language of the program.
+    let units = "<c:dispUnits><c:builtInUnit val=\"thousands\"/><c:dispUnitsLbl/></c:dispUnits></c:valAx>";
+    let with = |language| chart_with(|c| c.replacen("</c:valAx>", units, 1), language);
+    assert!(with("es").lacks.simpler.is_empty());
+    assert!(with("es").html.contains(">Millares</text>") && with("en").html.contains(">Thousands</text>"));
+
+    // Office neither draws nor lists a series of hidden cells, that has no values in the file.
+    let gone = chart_with(|c| {
+        let (a, b) = (c.find("<c:val>").unwrap(), c.find("</c:val>").unwrap());
+        format!("{}<c:val><c:numRef><c:f>A1</c:f></c:numRef>{}", &c[..a], &c[b..])
+    }, "es");
+    assert_eq!(plain.html.matches(">Norte</text>").count(), 1);
+
+    assert!(gone.html.matches("<path").count() < plain.html.matches("<path").count());
+    let deep = chart_with(|c| c.replace("c:barChart>", "c:bar3DChart>"), "es");
+    assert_eq!(deep.lacks.simpler, ["3d"]);
+    assert!(deep.lacks.objects.is_empty());
 }

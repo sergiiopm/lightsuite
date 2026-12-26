@@ -15,6 +15,8 @@ interface Harness {
   view: EditorView;
   /** URL of each media id. */
   media: Record<string, string>;
+  /** Draws the objects kept as XML. */
+  drawing: core.DrawingResolver | null;
   layout: LayoutEngine;
   infos: LayoutInfo[];
   edits: unknown[];
@@ -30,7 +32,8 @@ interface Harness {
   flowLines(): { left: number; right: number; top: number; text: string }[];
   undo(): void;
   redo(): void;
-  print(): Promise<void>;
+  /** Resolves with the pictures that are missing. `limit` is the time without news of any. */
+  print(limit?: number, resolution?: number): Promise<number>;
   endPrint(): void;
   exportLayout(): ExportedLayout;
 }
@@ -43,6 +46,7 @@ const page: Harness = {
   core,
   editor: null as unknown as Editor,
   media: {},
+  drawing: null,
   view: null as unknown as EditorView,
   layout: null as unknown as LayoutEngine,
   infos: [],
@@ -71,7 +75,7 @@ const page: Harness = {
       })],
     });
     const { extensions, ...rest } = core.createDoclightEditorOptions(json, {
-      parts, author: () => "Ana", resolveMedia: (id) => harness.media[id] ?? null,
+      parts, author: () => "Ana", resolveMedia: (id) => harness.media[id] ?? null, resolveDrawing: (source, host) => harness.drawing?.(source, host) ?? null,
     });
     harness.editor = new Editor({ element, ...rest, extensions: [...extensions, pages] });
     harness.view = harness.editor.view;
@@ -132,10 +136,10 @@ const page: Harness = {
   },
   undo: () => void undo(harness.view.state, harness.view.dispatch),
   redo: () => void redo(harness.view.state, harness.view.dispatch),
-  print: () => printPages(harness.view, () => new Promise<void>((resolve) => {
+  print: (limit, resolution) => printPages(harness.view, () => new Promise<void>((resolve) => {
     harness.endPrint = resolve;
     document.documentElement.dataset.print = "ready";
-  })),
+  }), { limit, resolution }),
   endPrint: () => {},
   exportLayout: () => exportLayout(harness.view, harness.layout),
 };

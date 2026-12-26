@@ -5,12 +5,12 @@
 import { Editor, Extension } from "@tiptap/core";
 import { DOMSerializer, type Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { backend } from "@/app/backend";
+import { drawingOf, objectName, onOpenEmbedded } from "@/app/drawings";
 import { lockNotice } from "@/app/locked";
-import { contentRevision, editEquation, refresh, resolveMedia, updateView, type OpenDocument } from "@/app/session";
+import { contentRevision, editEquation, pasting, refresh, resolveMedia, updateView, type OpenDocument } from "@/app/session";
 import { PartStep, createDoclightEditorOptions, getParts, setPart, type PartPath } from "@/editor/core";
 import { currentAuthor, getSettings } from "@/features/settings/store";
-import { getLayout, resolveStory, type StoryEditRequest, type StoryKind, type Variant } from "@/layout";
+import { fillFields, getLayout, resolveStory, type StoryEditRequest, type StoryKind, type Variant } from "@/layout";
 import type { NodeJson, Section } from "@/model/document";
 
 const PAUSE = 500;
@@ -105,13 +105,20 @@ function open(target: OpenDocument, kind: StoryKind | NoteKind, id: string, path
   const body = path.reduce<unknown>((value, key) => (value as Record<string, unknown>)?.[key], parts) as NodeJson;
   const locks = lockNotice(target.key);
   const { extensions, ...rest } = createDoclightEditorOptions(body, {
-    parts, documentId: target.key, inStory: true,
+    parts, documentId: target.id, inStory: true,
     author: () => currentAuthor().name,
     autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (mediaId) => resolveMedia(target, mediaId),
+    resolveDrawing: (source, host) => {
+      const values = request && getLayout(outer.view)?.pageValues(request.page);
+      if (values) host.addEventListener("load", () => fillFields(host, values));
+      return drawingOf(target, source, host);
+    },
+    objectName,
+    onOpenEmbedded,
     onLocked: () => locks.refused(editor),
     onEditEquation: editEquation,
-    addMedia: async (image) => backend.addMedia(target.id, new Uint8Array(await image.arrayBuffer())),
+    ...pasting(target),
   });
   let steps: PartStep[] = [];
   let saved: PmNode | null = null;

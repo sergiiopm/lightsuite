@@ -200,6 +200,25 @@ describe("tables", () => {
     expect(editor.table.child(0).children.map((cell) => cell.firstChild!.attrs.align)).toEqual([null, "right", "right", null]);
   });
 
+  it("a cell split again gives each paragraph back to its column, as Word does", () => {
+    const paragraphs = (editor: ReturnType<typeof grid>) =>
+      editor.table.child(0).children.map((cell) => cell.children.map((node) => `${node.textContent}:${node.attrs.align}`).join(" "));
+    const editor = grid();
+    editor.cursor("b").run(setParagraph({ align: "right" }));
+    editor.cursor("c").run(setParagraph({ align: "center" }));
+    const before = paragraphs(editor);
+    editor.selectCells([0, 0], [0, 2]).run(mergeCells);
+    editor.undoable(() => editor.run(splitCell));
+    expect(paragraphs(editor)).toEqual(before);
+    // More paragraphs than cells: the first ones take one more.
+    editor.selectCells([0, 0], [0, 2]).run(mergeCells);
+    editor.cursor("a").run(enter, splitCell);
+    expect(paragraphs(editor)).toEqual([":null a:null", "b:right", "c:center"]);
+    // Fewer: the last one gives its format to the empty ones.
+    editor.selectCells([0, 1], [1, 1]).run(mergeCells, splitCell);
+    expect(editor.table.child(1).child(1).firstChild!.attrs.align).toBe("right");
+  });
+
   it("draws borders on both sides of a shared edge", () => {
     const editor = grid();
     editor.cursor("e").undoable(() => editor.run(setCellBorders("left", { style: "single", size: 8, color: "FF0000" })));
@@ -386,6 +405,34 @@ describe("objects and references", () => {
     expect(bookmarkText(editor.state.doc, "_Ref2")).toBe("abc");
   });
 
+  it("a section goes on showing its headers when the break before it goes, as in Word", () => {
+    const parts = createParts();
+    const { final } = parts.sections;
+    const story = (text: string) => ({ kind: "footer" as const, doc: doc(p(text)) });
+    const start = (middle: boolean) => new Harness(doc(p("Uno fin", { sectionId: "a" }), p("Dos fin", { sectionId: "b" }), p("Tres fin")), {
+      ...parts, stories: { fa: story("Pie A"), fb: story("Pie B") },
+      sections: { a: { ...final, id: "a", footers: { default: "fa" } }, b: { ...final, id: "b", footers: middle ? { default: "fb" } : {} }, final },
+    });
+    /** The footer of its own of each section. Without one, it shows that of the one before. */
+    const footers = ({ state, parts: { sections, stories, finalSectionId } }: Harness) =>
+      [...state.doc.children.flatMap((node) => (node.attrs.sectionId as string | null) ?? []), finalSectionId].map((id) => {
+        const own = sections[id].footers.default;
+        return own ? stories[own].doc.content![0].content![0].text : "";
+      });
+    const change = (editor: Harness, from: string, to: string) => {
+      editor.selectRange(editor.find(from, 4), editor.find(to, to.length - 4)).undoable(() => editor.type("X"));
+      expect(editor.texts).toContain(`${from.slice(0, 4)}X fin`);
+      return footers(editor);
+    };
+    expect(change(start(true), "Dos fin", "Tres fin")).toEqual(["Pie A", "Pie B"]);
+    expect(change(start(true), "Uno fin", "Dos fin")).toEqual(["Pie B", ""]);
+    expect(change(start(true), "Uno fin", "Tres fin")).toEqual(["Pie B"]);
+    // The middle one took it from the first, which goes.
+    expect(change(start(false), "Uno fin", "Dos fin")).toEqual(["Pie A", ""]);
+    // The first is still there, and shows it.
+    expect(change(start(false), "Dos fin", "Tres fin")).toEqual(["Pie A", ""]);
+  });
+
   it("breaks, sections and page setup", () => {
     const editor = new Harness(doc(p("onetwo"), p("three")));
     editor.cursor("two").undoable(() => editor.run(insertLineBreak, insertPageBreak));
@@ -462,6 +509,19 @@ describe("find and replace", () => {
     expect(editor.texts).toEqual(["piso y nido, nidodo", "nido", "x", "nido."]);
     editor.run(setFindQuery({ text: "(n)(ido)", regex: true }), replaceAll("$2$1"));
     expect(editor.texts[1]).toBe("idon");
+  });
+
+  it("finds the text of a box, and leaves it when replacing", () => {
+    const box = (textDoc: NodeJson): NodeJson => ({ type: "shape", attrs: { textDoc } });
+    const old: NodeJson = { type: "rawInline", attrs: { xml: "<w:pict/>", label: "textBox", text: "casa casa" } };
+    const editor = new Harness(doc(p([t("una casa"), box(doc(p([t("ca"), t("sa", { bold: true })]))), old])));
+    editor.run(setFindQuery({ text: "casa" }));
+    expect(getFind(editor.state).matches.map(({ from, isInside }) => [from, Boolean(isInside)])).toEqual([[5, false], [9, true], [10, true], [10, true]]);
+    editor.run(replaceAll("piso"));
+    expect(editor.state.doc.child(0).childCount).toBe(3);
+    expect(getFind(editor.state).matches).toHaveLength(3);
+    editor.run(replaceCurrent("x"));
+    expect(editor.state.doc.child(0).childCount).toBe(3);
   });
 });
 

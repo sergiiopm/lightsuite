@@ -163,6 +163,24 @@ pub async fn add_media(request: Request<'_>, store: Documents<'_>) -> Result<Med
 }
 
 #[tauri::command]
+pub async fn copy_parts(from: String, to: String, ids: Vec<String>, store: Documents<'_>) -> Result<Vec<Option<MediaInfo>>> {
+    let store = store.inner().clone();
+    work(move || store.copy_parts(&from, &to, &ids)).await
+}
+
+/// Not in the background, so that a document closed right after is still found.
+#[tauri::command]
+pub fn hold_copied(id: String, store: Documents<'_>) -> Result<()> {
+    store.hold_copied(&id)
+}
+
+/// The same reason.
+#[tauri::command]
+pub fn hold_printed(id: Option<String>, store: Documents<'_>) -> Result<()> {
+    store.hold_printed(id.as_deref())
+}
+
+#[tauri::command]
 pub async fn read_file(path: PathBuf, allowed: Permits<'_>, recent: Recents<'_>) -> Result<Response> {
     let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
     work(move || {
@@ -310,7 +328,7 @@ pub async fn installed_fonts() -> Result<Vec<String>> {
 #[tauri::command]
 pub async fn find_fonts(fonts: State<'_, Arc<OfficeFonts>>, names: Vec<String>) -> Result<Vec<Found>> {
     let fonts = fonts.inner().clone();
-    work(move || Ok(fonts.find(names, system::has_font))).await
+    work(move || Ok(fonts.find(names, system::look_for_font))).await
 }
 
 #[tauri::command]
@@ -350,7 +368,7 @@ pub async fn export_pdf(path: PathBuf, window: WebviewWindow, allowed: Permits<'
     let (allowed, recent) = (allowed.inner().clone(), recent.inner().clone());
     work(move || {
         allowed.check(&path, &recent)?;
-        disk::write(&path, &page::pdf(&window)?)?;
+        page::write_pdf(&window, &path)?;
         Ok(Saved::new(&path))
     })
     .await

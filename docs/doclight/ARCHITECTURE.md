@@ -23,7 +23,7 @@
 
 Tauri commands, wired in phase 2: `docx_open(path)`, `docx_new()`,
 `docx_save(id, path, body, parts)`, `docx_media(id, mediaId)`,
-`docx_add_media(id, bytes)`, `docx_close(id)`.
+`docx_add_media(id, bytes)`, `docx_copy_parts(from, to, ids)`, `docx_hold_copied(id)`, `docx_close(id)`.
 
 ## 3. Schema
 All paragraph and run attributes hold **direct formatting only**; absent (null)
@@ -44,7 +44,7 @@ means inherited. Names and units match `ParagraphProps` / `RunProps`.
   prosemirror-tables expects; the engine writes the width from it only when it
   differs from `width`), `width` (twips), `borders`, `shading`, `margins`,
   `vAlign`, `rawTcPr`, `lock` (`ControlLock`, read only), `controls`
-- `rawBlock` (atom): `xml`, `label`, `text`. Anything unknown at block level
+- `rawBlock` (atom): `xml`, `label`, `text`, `links`. Anything unknown at block level
 - `sdtBlock`: `block+`. attrs: `rawSdtPr`, `kind` ("toc" or null),
   `instr` (field code when Doclight generated the contents and `rawSdtPr` is null)
 
@@ -53,15 +53,20 @@ means inherited. Names and units match `ParagraphProps` / `RunProps`.
 - `tab`, `hardBreak`, `pageBreak`, `columnBreak`, `noBreakHyphen`, `softHyphen`
 - `image` (atom): `mediaId`, `width`, `height` (EMU), `alt`, `crop {l,t,r,b}` in
   1/1000 %, `rotation`, `anchor` (null when inline; else `{wrap, hRel, hOffset,
-  hAlign, vRel, vOffset, vAlign, behind, dist}`), `raw`
+  hAlign, vRel, vOffset, vAlign, behind, dist}`), `raw`, `links`
 - `shape` (atom): `geometry`, `width`, `height`, `fill`, `stroke`, `anchor`,
-  `textDoc` (doc JSON or null), `raw`
+  `textDoc` (doc JSON or null), `textColor` and `textAnchor` (`middle`, `bottom` or null; read
+  from the file for the text without a color of its own, never written), `raw`, `links`
 - `math` (atom): `omml`, `display`
 - `field`: `inline*`. attrs: `instr`, `kind` (page, numPages, toc, ref, date,
   mergeField, other), `dirty`, `raw`
 - `footnoteRef`, `endnoteRef` (atoms): `noteId`, `customMark`
 - `bookmarkStart`, `bookmarkEnd` (atoms): `id`, `name`
-- `rawInline` (atom): `xml`, `label`, `text`
+- `rawInline` (atom): `xml`, `label`, `text`, `links`. In the attribute
+  `links` each relationship named in the kept XML has what it leads to: the name
+  of a part, or `external <type> <address>`. The XML itself never changes. What
+  goes to another document gets the names that `docx_copy_parts` gives, and the
+  writer makes the relationships
 
 ### Marks
 `bold`, `italic`, `strike`, `doubleStrike`, `caps`, `smallCaps`, `hidden` each

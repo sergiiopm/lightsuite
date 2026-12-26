@@ -16,6 +16,8 @@ body {
 }
 /* It keeps its size, so its pages stay laid out. */
 .scroll.is-hidden { visibility: hidden; }
+/* What a header puts under the text says by itself that it is seen, over a layer that is not. */
+.scroll.is-hidden .dl-story .dl-anchored { visibility: hidden; }
 
 /* What the document takes from the theme. The interface has no accent, so it is ink. */
 :root {

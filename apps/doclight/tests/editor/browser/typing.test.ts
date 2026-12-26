@@ -193,21 +193,21 @@ describe("corrections while typing", () => {
 });
 
 describe("a selected object", () => {
-  it("is not replaced by typing, which goes after it", async () => {
+  it("is not replaced by typing, which goes before it", async () => {
     await open("en-US", {}, "one");
     await command("image", undefined);
     await page().keyboard.type("X");
     await page().evaluate(() => window.dl.selectNode("image"));
     await page().keyboard.type("two");
     const shape = () => page().evaluate(() => window.dl.editor.state.doc.children.map((node) => node.children.map((child) => child.text ?? child.type.name)));
-    expect(await shape()).toEqual([["one", "image", "twoX"]]);
+    expect(await shape()).toEqual([["onetwo", "image", "X"]]);
     await page().evaluate(() => window.dl.selectNode("image"));
     await press("Enter");
-    expect(await shape()).toEqual([["one", "image"], ["twoX"]]);
+    expect(await shape()).toEqual([["onetwo"], ["image", "X"]]);
     await page().locator(".ProseMirror img, .ProseMirror .dl-image").first().click();
     expect(await page().evaluate(() => window.dl.core.getContext(window.dl.editor.state).kind)).toBe("image");
     await press("Delete");
-    expect(await shape()).toEqual([["one"], ["twoX"]]);
+    expect(await shape()).toEqual([["onetwo"], ["X"]]);
   });
 
   it("typing at the end of a field stays out of it", async () => {

@@ -8,7 +8,7 @@ import {
 import type { Border, CellMargins, TableBorders, TableRegion } from "@/model/document";
 import { partsAfter } from "../parts";
 import type { TableAttrs, TableCellAttrs, TableRowAttrs } from "../schema/shapes";
-import { DELETED_ROWS, type DeletedRows } from "../track/rewrite";
+import { DELETED_ROWS, type DeletedRows, MOVES_ONLY } from "../track/rewrite";
 import { settleProperties } from "../track/properties";
 import { BREAKS_LOCK, lockOfCell, sharedControls, unlessLocked } from "./locks";
 import { cursorNear, currentParagraph, ensureStyle, setAttrs } from "./util";
@@ -171,6 +171,7 @@ export function addColumn(side: "before" | "after"): Command {
     const scale = total / (total + width);
     applyWidths(tr, tr.mapping.map(tableStart - 1, -1), next.map((value) => Math.round(value * scale)));
     if (first >= 0) cursorNear(tr, first + 2).scrollIntoView();
+    tr.setMeta(MOVES_ONLY, true);
     return true;
   });
 }
@@ -206,11 +207,11 @@ export const deleteRow: Command = unlessLocked((state, dispatch) => {
 export const deleteColumn: Command = unlessLocked((state, dispatch) => {
   if (!isInTable(state)) return false;
   const rect = selectedRect(state);
-  if (rect.left === 0 && rect.right === rect.map.width) return deleteTable(state, dispatch);
+  if (rect.left === 0 && rect.right === rect.map.width) return deleteTable(state, dispatch && ((tr) => dispatch(tr.setMeta(MOVES_ONLY, true))));
   const widths = columnWidths(rect.table);
   return pmDeleteColumn(state, dispatch && ((tr) => {
     setGrid(tr, rect, [...widths.slice(0, rect.left), ...widths.slice(rect.right)]);
-    dispatch(tr);
+    dispatch(tr.setMeta(MOVES_ONLY, true));
   }));
 });
 
@@ -239,7 +240,18 @@ export const mergeCells: Command = unlessLocked((state, dispatch) => {
   const rect = selectedRect(state);
   const width = columnWidths(rect.table).slice(rect.left, rect.right).reduce((sum, value) => sum + value, 0);
   return pmMerge(state, dispatch && ((tr) => {
-    setAttrs(tr, tr.selection.ranges[0].$from.before(), { width, colwidth: null });
+    const cell = tr.selection.ranges[0].$from.before();
+    setAttrs(tr, cell, { width, colwidth: null });
+    // Whole rows become one.
+    if (rect.left === 0 && rect.right === rect.map.width && rect.bottom - rect.top > 1) {
+      const table = tr.doc.nodeAt(rect.tableStart - 1)!;
+      const from = tr.doc.resolve(cell).after();
+      let to = from;
+      for (let row = rect.top + 1; row < rect.bottom; row += 1) to += table.child(row).nodeSize;
+      tr.delete(from, to);
+      setAttrs(tr, cell, { rowspan: 1 });
+    }
+    tr.setMeta(MOVES_ONLY, true);
     dispatch(hasLocks(rect) ? tr.setMeta(BREAKS_LOCK, true) : tr);
   }));
 });
@@ -249,17 +261,27 @@ export const splitCell: Command = unlessLocked((state, dispatch) => {
   const rect = selectedRect(state);
   return pmSplit(state, dispatch && ((tr) => {
     applyWidths(tr, rect.tableStart - 1, columnWidths(rect.table));
-    // The new cells are written like the one they come from.
-    const origin = rect.table.nodeAt(rect.map.map[rect.top * rect.map.width + rect.left])!.firstChild;
+    // As in Word, the paragraphs go along the first row, and a cell left without one is written like the last of
+    // them. Those of the rows below are written like the first.
     const table = tr.doc.nodeAt(rect.tableStart - 1)!;
-    const cells = TableMap.get(table).cellsInRect(rect).slice(1);
-    for (const pos of cells) setAttrs(tr, rect.tableStart + pos, settleProperties(table.nodeAt(pos)!, true));
-    for (const pos of origin?.type.name === "paragraph" ? cells : []) {
-      const paragraph = table.nodeAt(pos)!.firstChild!;
-      if (table.nodeAt(pos)!.childCount === 1 && paragraph.content.size === 0) {
-        setAttrs(tr, rect.tableStart + pos + 1, { ...origin!.attrs, sectionId: null, change: null });
-      }
-    }
+    const cells = TableMap.get(table).cellsInRect(rect);
+    const blocks = table.nodeAt(cells[0])!.children;
+    const columns = rect.right - rect.left;
+    // With a table among them, all of them stay where they are.
+    const isWhole = blocks.some((block) => block.type.name === "table");
+    const start = (column: number) => column * Math.floor(blocks.length / columns) + Math.min(column, blocks.length % columns);
+    const empty = (like: PmNode) => state.schema.nodes.paragraph.create(like.type.name === "paragraph" ? { ...like.attrs, sectionId: null, change: null } : null);
+    cells.map((pos, index) => ({ pos, index })).reverse().forEach(({ pos, index }) => {
+      const cell = table.nodeAt(pos)!;
+      const at = rect.tableStart + pos;
+      if (!index && isWhole) return;
+      const own = index < columns && !isWhole ? blocks.slice(start(index), start(index + 1)) : [];
+      if (!own.length) own.push(empty(index < columns ? blocks[blocks.length - 1] : blocks[0]));
+      if (index) tr.replaceWith(at + 1, at + cell.nodeSize - 1, own);
+      else if (columns > 1 && blocks.length > 1) tr.replaceWith(at + 1 + own.reduce((size, node) => size + node.nodeSize, 0), at + cell.nodeSize - 1, []);
+      if (index) setAttrs(tr, at, settleProperties(cell, true));
+    });
+    tr.setMeta(MOVES_ONLY, true);
     dispatch(hasLocks(rect) ? tr.setMeta(BREAKS_LOCK, true) : tr);
   }));
 });

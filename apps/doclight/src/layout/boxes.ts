@@ -4,7 +4,7 @@
  * that do not depend on the pixel ratio, and decide where pages break.
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
-import type { FlowLine, TextFlow } from "./flow";
+import type { Beside, FlowLine, TextFlow } from "./flow";
 import type { Frame } from "./frames";
 
 export interface Line {
@@ -50,9 +50,11 @@ interface BaseBox {
   endnotes: string[];
   /** Inline objects with an anchor: offsets from `pos`. */
   anchors: number[];
+  /** From the left of the column, what it needs to have free beside an object, when its lines cannot go around. */
+  across(): { left: number; right: number };
 }
 
-/** The lines of a paragraph in columns of different width. */
+/** The lines of a paragraph worked out here: in columns of different width, or with objects. */
 export interface FlowPlan {
   flow: TextFlow | null;
   lines: FlowLine[];
@@ -80,15 +82,13 @@ export interface TextBox extends BaseBox {
   /** Offset in the paragraph content where line `index` starts. */
   lineStart(index: number): number;
   plan?: FlowPlan;
-  /** Measured with the space of a page break inside. */
-  split: boolean;
   /**
-   * Cut beside an object that reaches the end of the page. The rest of the text no longer
-   * has the object beside it and takes less, but it was cut for what it took there.
+   * Works out the lines again for a column, from line `from` on. `beside` are the objects of the page, and `top` where
+   * the paragraph starts in it, or line `from`.
    */
-  whole?: { fit: number; cut: number };
-  /** Works out the lines again for a column, from line `from` on. */
-  reflow(width: number, from: number): void;
+  reflow(width: number, from: number, around?: { beside: Beside; top: number }): void;
+  /** Line with the object at an offset of the content. */
+  lineOf(offset: number): number;
 }
 
 export interface Cell {

@@ -50,11 +50,32 @@ Measured in Word 365:
 justified text narrows spaces by up to a quarter to fit one more word. It also gives table cells what the
 browser adds to their borders to reach whole pixels.
 
-CSS cannot put text on both sides of an object, nor let a paragraph go on in a column of another width.
-There `flow.ts` works out the lines from the widths of the words, and empty boxes lead the browser to the
-same ones. A strip narrower than a quarter of an inch stays empty, and tight wrapping follows the outline of
-the object, both as measured in Word. A paragraph cut beside an object keeps the cut decided with the object
-there, although the rest takes less room on the next page.
+CSS cannot put text on both sides of an object, nor let a paragraph go on in a column of another width, and a
+float also pushes the text of other columns and pages, because the browser has them all one under the other. So
+no float is used in the body. A page keeps a list of what its objects take (`around.ts`), every column goes around it,
+`flow.ts` works out the lines from the widths of the words, and empty boxes lead the browser to the same ones.
+Headers, footers and notes have no columns and still use floats (`story-objects.ts`). Measured in Word 365:
+
+- An object takes room in every column it is over, whichever column its text is in.
+- It goes in the column of the line that holds it. "Paragraph" is the top of the part of the paragraph in that column, with its own space above.
+- Objects are placed one by one, in the order of the text, where the text is without them, and stay there when it moves.
+- One with text around it that does not fit under its paragraph takes its line to the next column or page. One with text
+  above and below, at an edge of its column, goes alone to the next column.
+- Whether an object fits is measured from the top of its paragraph, also when its line goes under it.
+- A line where no word fits goes under the object. A strip narrower than a quarter of an inch stays empty.
+- Tight wrapping follows the outline of the object.
+
+`page-marks.ts` reads page borders and line numbers from `Section.raw`, and `chrome.ts` draws them. Measured in Word 365:
+
+- Tables, notes, frames and the mark that only ends a section have no numbers and are not counted. Empty paragraphs are.
+- `w:start` is one less than the first number. The numbers of a section without numbers in between are forgotten, and in the middle of a page only
+  `newSection` starts again.
+- Without a distance, a number ends 18 pt before the text, or 9 pt in columns.
+- A border measured from the page has its outer edge at that distance. One measured from the text has its inner edge there, and goes around the header
+  and footer if the page has them and the settings do not say otherwise.
+- A border measured from the page without the one at its end reaches the edge of the paper.
+
+Fonts that Office keeps, or that are missing, are declared in `src/editor/core/styles/font-faces.ts`. When one arrives, the pages are laid out again.
 
 Frames and drop caps (`frames.ts`) stay in the flow without height and are drawn in their place. Headers,
 footers and notes are laid out with their tabs (`story-tabs.ts`), objects and frames (`story-objects.ts`).
@@ -97,22 +118,28 @@ Options of `pagination`: `mode` (`pages` or `web`), `zoom`, `pageGap`, `webWidth
 | `whenComplete()`, `flush()` | Wait for all pages, or finish them now. |
 | `invalidate()`, `invalidateAt(pos)` | Measure again after something the editor cannot see. |
 
-`printPages(view)` prints. The second argument replaces `window.print()`.
+`printPages(view)` prints. The second argument replaces `window.print()`. It brings the pictures that the screen has not needed yet and
+resolves with how many are missing: a broken one, or those of which there is no news in 15 seconds. It never waits for ever.
+With `resolution`, as in the PDF, the pictures of the copy that have many more pixels than they need are made smaller first, a few at a time.
 
 ## Agreement with Word
 
-`tests/docx-corpus` holds 46 documents with Word's own layout. Measured on 2026-12-25 with
+`tests/docx-corpus` holds 51 documents with Word's own layout. Measured on 2026-12-25 with
 `tools/word-qa/qa.ps1 layout`:
 
-- All 46 have Word's page count and every page break at the same character, the 300-page one included.
-  `word.test.ts` fails if one break differs.
+- All 51 have Word's page count and every page break at the same character, the 300-page one included.
+  `word.test.ts` fails if one break differs. The three in Aptos need the fonts of Office, and it says so when they are not there.
 - The lines of `22-columns-en`, with columns of different width, end at the same words as in Word.
 - Ten documents made to test notes (all numberings, both places of endnotes, 41 pages) match Word in every mark
   and in the place of every line, except endnotes in columns, below.
 
 Checked directly in Word: chains of "keep with next" longer than a page, rows that must not be cut and are
-taller than a page, space above a paragraph with a page break before. Text at both sides of an object breaks as
-in Word in 216 of 223 lines, and in columns of different width in 808 of 810.
+taller than a page, space above a paragraph with a page break before.
+
+`tests/layout/columns` holds 41 documents with floating objects, 32 of them in columns. 39 have every line and every
+object where Word has them, within 1.5 pt. The other two have floating tables. In all, 2,928 of 3,012 lines and 51 of 52
+objects, and 1,304 and 32 with floats. `node tests/layout/tools/columns.mjs -v` says what differs, and
+`columns/make.py` measures them again in Word.
 
 ## Speed
 
@@ -133,7 +160,8 @@ rest at 77%.
 What is left of building the editor is Tiptap, which draws the document twice, and the style sheet plugin,
 which measures fonts.
 
-Repeat with `node tests/layout/tools/run.mjs tests/layout/tools/perf.js`, `open.js` or `cells.js`.
+Repeat with `node tests/layout/tools/run.mjs tests/layout/tools/perf.js`, `open.js` or `cells.js`. `cpu.mjs` gives the
+processor time, to compare two versions by turns on a busy computer.
 
 ## Tests
 
@@ -145,11 +173,14 @@ the same time. `word.test.ts` needs `docx2json` and is skipped without it. The t
 
 ## Gaps
 
-- Text goes only on the wider side of an object when a paragraph beside it has tabs or lines of different
-  height, when a table is beside it, or when two objects share a paragraph.
-- In columns of different width, paragraphs with tabs, floating objects or lines of different height are not cut between
-  columns, and tables keep their width.
-- What follows a section with levelled columns can be 8 pt lower than in Word (`22-columns-en`).
+- To fit one more word in a justified line, Word narrows its spaces only if that is less than about half of what the shorter line would stretch.
+  The second half of the rule is missing: in `44-aptos-display-es` 375 of 392 lines end where Word's do. All its page breaks agree.
+- Word puts the extra of a "multiple" line spacing under the line, and CSS half above and half below, so the text looks a few points lower.
+- `w:suppressLineNumbers` works in a paragraph, not in a style.
+- Page borders made of pictures are not drawn. Waves and lines of three or more are drawn as single or double.
+- Tables with text around them (`w:tblpPr`) are drawn in the text, whole and without anything beside them.
+- A paragraph whose lines cannot be worked out, such as one with an equation on its own line, goes under an object and not beside it.
+- In columns of different width, tables keep their width.
 - Rows are not cut inside columns.
 - The browser lays out a paragraph in one piece: with 1.6 million letters, 0.2 to 0.4 s for each key.
 - PAGE and NUMPAGES in the body keep the value of the file. `pageAt` gives the right one.

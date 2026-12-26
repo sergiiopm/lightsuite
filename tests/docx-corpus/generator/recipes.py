@@ -998,6 +998,61 @@ def _(b):
         cap.Position, cap.LinesToDrop = 1, lines
 
 
+@recipe("47-page-borders-line-numbers-en", "en", "Page borders and line numbers", "pageBorders lineNumbers section columns footnotes table header footer")
+def _(b):
+    b.p("Border from the page, numbers on every page", H1)
+    b.lorem(3)
+    b.p("")
+    b.lorem(3, para={"NoLineNumber": True})
+    noted = b.lorem(3, para={"SpaceBefore": 18, "SpaceAfter": 18})
+    b.doc.Footnotes.Add(b.find(".", noted), Text="A note has no line numbers.")
+    b.table([["A table has", "no numbers"], ["in Word", "either"]])
+    b.lorem(3, Size=20)
+    b.lorem(3, para={"LineSpacingRule": 2})
+    for _i in range(7):
+        b.lorem(5)
+    b.section_break(2)
+    b.p("Border around the text, every five lines", H1)
+    for _i in range(12):
+        b.lorem(5)
+    b.section_break(2)
+    b.p("Only on the first page, two columns", H1)
+    for _i in range(16):
+        b.lorem(5)
+    b.section_break(2)
+    b.p("All but the first page, no numbers", H1)
+    for _i in range(11):
+        b.lorem(5)
+    b.section_break(2)
+    b.p("Pictures as a border", H1)
+    b.lorem(3)
+    sections = b.doc.Sections
+    sections(1).Headers(1).Range.Text = "Header of the document"
+    sections(1).Footers(1).Range.Text = "Footer of the document"
+    sections(3).PageSetup.TextColumns.SetCount(2)
+    yield Phase(page_marks)
+
+
+def page_marks(parts):
+    """Page borders and line numbers of each section. Setting them through automation hangs Word."""
+    def borders(attributes, val, size, space, color, sides=("top", "left", "bottom", "right")):
+        return f"<w:pgBorders {attributes}>" + "".join(f'<w:{side} w:val="{val}" w:sz="{size}" w:space="{space}" w:color="{color}"/>' for side in sides) + "</w:pgBorders>"
+
+    marks = [
+        borders('w:offsetFrom="page"', "single", 6, 24, "auto") + '<w:lnNumType w:countBy="1"/>',
+        borders('w:offsetFrom="text"', "double", 12, 6, "2E74B5") + '<w:lnNumType w:countBy="5" w:distance="720" w:restart="continuous"/>',
+        borders('w:display="firstPage" w:offsetFrom="page"', "dashed", 12, 15, "C00000") + '<w:lnNumType w:countBy="2" w:start="9" w:restart="newSection"/>',
+        borders('w:display="notFirstPage" w:offsetFrom="page"', "single", 36, 20, "548235", ("top", "bottom")),
+        borders('w:offsetFrom="page"', "apples", 20, 24, "auto"),
+    ]
+    xml = parts["word/document.xml"]
+    text = xml.decode("utf-8") if isinstance(xml, bytes) else xml
+    pieces = re.split(r"(<w:pgMar [^>]*/>)", text)
+    assert len(pieces) == 2 * len(marks) + 1
+    text = "".join(piece + (marks[i // 2] if i % 2 else "") for i, piece in enumerate(pieces))
+    parts["word/document.xml"] = text.encode("utf-8") if isinstance(xml, bytes) else text
+
+
 # Realistic ----------------------------------------------------------------------
 @recipe("50-contract-es", "es", "Contrato de prestación de servicios", "realistic multilevelList trackedInsert trackedDelete trackedRunFormat comments commentReplies header footer crossReference signatureTable twoAuthors", timeout=240)
 def _(b):

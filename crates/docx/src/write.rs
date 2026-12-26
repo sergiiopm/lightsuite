@@ -12,7 +12,7 @@ use crate::drawing;
 use crate::hash::{identity, measure, Meta, Metas};
 use crate::ids::Ids;
 use crate::model::{as_int, Attrs, DocumentParts, Mark, Node};
-use crate::ns::Ns;
+use crate::ns::{in_dialect, Ns};
 use crate::package::RelTable;
 use crate::props::{
     cell_attrs, change_attrs, change_element, from_attr, render_cell, render_marks, render_paragraph_attrs, render_row, render_table,
@@ -38,6 +38,8 @@ pub struct Shared<'s> {
     pub controls: HashSet<String>,
     pub next_control: i32,
     pub known_media: &'s dyn Fn(&str) -> bool,
+    /// Type of the relationship to a part that is not in the package.
+    pub added_type: &'s dyn Fn(&str) -> Option<String>,
     /// Images the file already lacked when it was opened. They stay as they were.
     pub lost_media: HashSet<String>,
     /// The first image that the package does not have. The save fails.
@@ -285,7 +287,7 @@ impl<'w, 's> Writer<'w, 's> {
                     }
                 }
             }
-            "rawBlock" => match node.str("xml").map(|x| self.adopt(x)) {
+            "rawBlock" => match node.str("xml").map(|x| self.adopt(x, node.attr("links"))) {
                 Some(Some(xml)) => out.push_str(&xml),
                 _ => out.push_str(&plain_paragraph(node.str("text").unwrap_or(""))),
             },
@@ -354,7 +356,7 @@ impl<'w, 's> Writer<'w, 's> {
             return;
         }
         let toc = "<w:sdtPr><w:docPartObj><w:docPartGallery w:val=\"Table of Contents\"/><w:docPartUnique/></w:docPartObj></w:sdtPr>";
-        let props = match self.adopt(raw) {
+        let props = match self.adopt(raw, None) {
             Some(r) if !r.is_empty() => r,
             _ if node.str("kind") == Some("toc") => toc.to_string(),
             _ => String::new(),
@@ -481,7 +483,7 @@ impl<'w, 's> Writer<'w, 's> {
         }
         for c in &next[kept..] {
             // What cannot be written still counts, to keep the order of the others.
-            let xml = self.adopt(&c.xml).unwrap_or_default();
+            let xml = self.adopt(&c.xml, None).unwrap_or_default();
             let again = !self.shared.controls.insert(c.id.clone());
             let (start, close) = halves(&if again { self.with_new_id(&xml) } else { xml });
             out.push_str(&start);
@@ -692,7 +694,7 @@ impl<'w, 's> Writer<'w, 's> {
                     out.push(Piece::Close(String::new()));
                     return;
                 }
-                let Some(xml) = n.str("xml").filter(|x| !x.is_empty()).and_then(|x| self.adopt(x)) else {
+                let Some(xml) = n.str("xml").filter(|x| !x.is_empty()).and_then(|x| self.adopt(x, n.attr("links"))) else {
                     let text = n.str("text").unwrap_or("");
                     if !text.is_empty() {
                         run(text_xml(text, "t"), String::new(), outer);
@@ -785,7 +787,7 @@ impl<'w, 's> Writer<'w, 's> {
     }
 
     fn drawing(&mut self, n: &Node) -> Option<String> {
-        let raw = n.str("raw").filter(|r| !r.is_empty()).and_then(|r| self.adopt(r));
+        let raw = n.str("raw").filter(|r| !r.is_empty()).and_then(|r| self.adopt(r, n.attr("links")));
         if n.kind == "image" {
             match n.str("mediaId") {
                 Some(m) if !(self.shared.known_media)(m) && !(raw.is_some() && self.shared.lost_media.contains(m)) => {
@@ -824,17 +826,26 @@ impl<'w, 's> Writer<'w, 's> {
         crate::read::read_text_box(&doc, content, self.shared.theme, self.rels)
     }
 
-    /// A raw fragment usable in this part. Relationships of content that came
-    /// from another part are copied; `None` when they cannot be found.
-    fn adopt(&mut self, raw: &str) -> Option<String> {
+    /// A raw fragment usable in this part. Relationships of content that came from another
+    /// part or document are made here, to what `links` says that they lead to or, without it,
+    /// to what they lead to in the part it was read from. `None` when that is not known.
+    fn adopt(&mut self, raw: &str, links: Option<&Value>) -> Option<String> {
+        let twin = if self.shared.strict { "schemas.openxmlformats.org/drawingml/" } else { "purl.oclc.org/ooxml/" };
+        let turned = raw.contains(twin).then(|| in_dialect(raw, self.shared.strict));
+        let (origin, raw) = (raw, turned.as_deref().unwrap_or(raw));
         if !has_rels(raw) {
             return well_formed(raw).then(|| raw.to_string());
         }
         let doc = Doc::fragment(raw).ok()?;
-        if self.source.is_some_and(|(_, f)| f.rel_raws.contains(raw)) {
-            return Some(raw.to_string());
-        }
-        let home = self.shared.raw_homes.iter().find(|(raws, _)| raws.contains(raw)).map(|(_, r)| *r);
+        let own = self.source.is_some_and(|(_, f)| f.rel_raws.contains(origin));
+        let homes = &self.shared.raw_homes;
+        let home = homes.iter().find(|(raws, _)| raws.contains(origin)).map(|(_, r)| *r);
+        let kind = |part: &str| {
+            let of = |r: &RelTable| {
+                r.rels.iter().find(|x| r.target(&x.id).is_some_and(|t| t.eq_ignore_ascii_case(part))).map(|x| x.rel_type.clone())
+            };
+            (self.shared.added_type)(part).or_else(|| homes.iter().find_map(|(_, r)| of(r)))
+        };
         let mut p = Patch::new(&doc);
         for id in doc.descendants(0).filter(|&c| doc.is_element(c)) {
             for a in doc.attrs(id).iter().filter(|a| a.ns == Ns::R) {
@@ -842,16 +853,15 @@ impl<'w, 's> Writer<'w, 's> {
                 if value.is_empty() {
                     continue;
                 }
-                let rel = home?.get(&value)?;
-                let new = if rel.external {
-                    self.rels.link_external(&rel.rel_type, &rel.target)
-                } else {
-                    self.rels.link_part(&rel.rel_type, &home?.target(&value)?)
-                };
-                p.set_attr(id, a.name, &new);
+                let link = links.and_then(|l| l.get(value.as_ref())).and_then(Value::as_str);
+                if link.map_or(own, |link| self.rels.link_of(&value).is_some_and(|l| l == link)) {
+                    continue;
+                }
+                let link = link.map(str::to_string).or_else(|| home?.link_of(&value))?;
+                p.set_attr(id, a.name, &self.rels.link(&link, kind)?);
             }
         }
-        Some(p.finish())
+        Some(if p.is_empty() { raw.to_string() } else { p.finish() })
     }
 }
 

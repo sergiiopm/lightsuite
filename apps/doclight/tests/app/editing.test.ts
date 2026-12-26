@@ -186,6 +186,55 @@ it.concurrent("everything in the bar is still at hand in a narrow window", async
   expect(await page.locator(".more-tools").getByRole("button", { name: "Deshacer" }).count()).toBe(1);
 });
 
+it.concurrent.for(["es-ES", "en-US"])("the words of the bar go before its tools, and nothing moves in a list (%s)", async (locale, { expect }) => {
+  const { page, errors } = await openApp(session, [], { viewport: { width: 1180, height: 700 }, locale });
+  const look = () => page.evaluate(() => {
+    const bar = document.querySelector<HTMLElement>(".bar")!;
+    const tools = bar.querySelector<HTMLElement>(".tools")!;
+    const at = (item: Element) => `${item.getAttribute("data-group") ?? item.getAttribute("aria-label")} ${Math.round(item.getBoundingClientRect().left)}`;
+    return {
+      look: tools.dataset.look, font: Boolean(bar.querySelector(".pick-font")), more: Boolean(tools.querySelector(":scope > button")),
+      fits: bar.scrollWidth <= bar.clientWidth && tools.scrollWidth <= tools.clientWidth,
+      words: bar.querySelectorAll(".ui-tool-text").length, places: [...tools.children, ...bar.children].map(at).filter((place) => !/^(levels|null|M)/.test(place)),
+    };
+  });
+  // The size of the window when it opens for the first time.
+  expect(await look()).toMatchObject({ font: true, more: false, fits: true });
+  const widths = Array.from({ length: 33 }, (_, index) => 700 + index * 25);
+  const seen = async (order: number[]) => {
+    const all = new Map<number, Awaited<ReturnType<typeof look>>>();
+    for (const width of order) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      all.set(width, await look());
+    }
+    return all;
+  };
+  const text = await seen(widths);
+  for (const [width, { fits, more, words }] of text) expect([width, fits, more && words > 0]).toEqual([width, true, false]);
+  expect([text.get(700)!.look, text.get(1500)!.look]).toEqual(["icons", "words"]);
+  // The same on the way back: what it shows depends on the width alone.
+  const back = await seen([...widths].reverse());
+  for (const width of widths) expect(back.get(width)).toEqual(text.get(width));
+  await page.keyboard.type("- uno");
+  await page.locator(".tools[data-context=list]").waitFor();
+  const list = await seen(widths);
+  for (const width of widths) expect(list.get(width)!.places).toEqual(text.get(width)!.places);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("what is beside the tools stays in its place when a picture is selected", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["17-images-inline-es.docx"], { viewport: { width: 1440, height: 700 } });
+  const places = () => page.evaluate(() => [...document.querySelectorAll(".bar > button")].map((button) => Math.round(button.getBoundingClientRect().left)));
+  const widths = [1440, 1280, 1180, 1000, 900];
+  const text: number[][] = [];
+  for (const width of widths) { await page.setViewportSize({ width, height: 700 }); await page.waitForTimeout(50); text.push(await places()); }
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await app.text().locator(".dl-image-box").first().click();
+  await page.locator(".tools[data-context=image]").waitFor();
+  for (const [index, width] of widths.entries()) { await page.setViewportSize({ width, height: 700 }); await page.waitForTimeout(50); expect([width, await places()]).toEqual([width, text[index]]); }
+});
+
 it.concurrent("the context menu works on what is under the pointer", async ({ expect }) => {
   const { page, app } = await openApp(session, ["12-tables-basic-en.docx"]);
   await app.text().locator("td").nth(5).click({ button: "right" });
@@ -482,6 +531,29 @@ it.concurrent("corrects a word from the menu, keeps its format and adds words to
   expect(errors).toEqual([]);
 });
 
+it.concurrent("the paste of the menu brings what only this app writes in the clipboard", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["30-comments-threads-en.docx"]);
+  const marks = () => page.locator(".scroll:not(.is-hidden) [data-comment]").count();
+  // The page gets a clipboard of its own, with the two formats that a browser gives to a menu.
+  await app.text().locator("p").first().click();
+  await page.keyboard.press("Control+a");
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    document.querySelector(".scroll:not(.is-hidden) .dl-stage > .ProseMirror")!.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+    const items = [new ClipboardItem(Object.fromEntries(["text/html", "text/plain"].map((type) => [type, new Blob([data.getData(type)], { type })])))];
+    Object.defineProperty(navigator, "clipboard", { value: { read: async () => items } });
+  });
+  const source = await marks();
+  expect(source).toBeGreaterThan(0);
+  await page.keyboard.press("Control+n");
+  await expect.poll(() => app.tabs().then((all) => all.length)).toBe(2);
+  expect(await marks()).toBe(0);
+  await app.text().locator("p").first().click({ button: "right" });
+  await app.menu().getByRole("menuitem", { name: "Pegar", exact: false }).first().click();
+  await expect.poll(marks).toBe(source);
+  expect(errors).toEqual([]);
+});
+
 it.concurrent("suggestions that arrive late move nothing in the menu, also at the edges of the window", async ({ expect }) => {
   const { page, app, errors } = await openApp(session);
   // Answers when the test says.
@@ -508,6 +580,28 @@ it.concurrent("suggestions that arrive late move nothing in the menu, also at th
     await app.menu().locator(".suggestion").first().click();
     await expect.poll(() => app.text().textContent()).toContain("árbol");
   }
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("the line of the cursor stays in sight when something opens under the page", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["52-long-report-es.docx"], { viewport: { width: 1000, height: 700 } });
+  await app.text().locator("p").nth(30).click();
+  /** How much of the page is left under the line, in pixels. */
+  const room = () => page.evaluate(() => {
+    const line = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    return document.querySelector(".canvas-documents")!.getBoundingClientRect().bottom - line.bottom;
+  });
+  await page.evaluate(() => {
+    const line = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    const scroller = document.querySelector(".scroll:not(.is-hidden)")!;
+    scroller.scrollTop -= document.querySelector(".canvas-documents")!.getBoundingClientRect().bottom - line.bottom - 12;
+  });
+  await expect.poll(room).toBeLessThan(20);
+  await page.evaluate(() => { for (let id = 1; id < 6; id += 1) window.doclight!.changeOnDisk({ id: `browser-${id}`, kind: "changed" }); });
+  await page.locator(".notice", { hasText: "Volver a cargar" }).waitFor();
+  await expect.poll(room).toBeGreaterThan(8);
+  await page.waitForTimeout(200);
+  expect(await room()).toBeGreaterThan(8);
   expect(errors).toEqual([]);
 });
 

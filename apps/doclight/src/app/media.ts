@@ -1,21 +1,12 @@
-/** The images of a document, wherever they are: body, headers, footers, notes, comments and text boxes. */
+/** The images and other parts of a document, wherever they are: body, headers, footers, notes, comments and text boxes. */
+import { mapParts, moveParts, partsOf } from "@/editor/core";
 import type { DocumentParts, MediaInfo, NodeJson } from "@/model/document";
 
 interface Content { body: NodeJson; parts: DocumentParts }
 
-/** Changes the images of a text and of the boxes inside it. What has none stays the same object. */
-function mapImages(node: NodeJson, change: (image: NodeJson) => NodeJson): NodeJson {
-  if (node.type === "image") return change(node);
-  const box = node.type === "shape" ? node.attrs?.textDoc as NodeJson | null | undefined : null;
-  const nextBox = box && mapImages(box, change);
-  const content = node.content?.map((child) => mapImages(child, change));
-  const same = nextBox === box && (content ?? []).every((child, index) => child === node.content![index]);
-  return same ? node : { ...node, ...(nextBox && { attrs: { ...node.attrs, textDoc: nextBox } }), ...(content && { content }) };
-}
-
-export function mapEverywhere({ body, parts }: Content, change: (image: NodeJson) => NodeJson): Content {
+export function mapEverywhere({ body, parts }: Content, change: (node: NodeJson) => NodeJson): Content {
   const each = <T,>(store: Record<string, T>, map: (value: T) => T) => Object.fromEntries(Object.entries(store).map(([id, value]) => [id, map(value)]));
-  const text = (doc: NodeJson) => mapImages(doc, change);
+  const text = (doc: NodeJson) => mapParts(doc, change)!;
   return {
     body: text(body),
     parts: {
@@ -28,21 +19,28 @@ export function mapEverywhere({ body, parts }: Content, change: (image: NodeJson
 /** Images shown anywhere in the document. */
 export function mediaIds(content: Content): Set<string> {
   const ids = new Set<string>();
-  mapEverywhere(content, (image) => {
-    if (image.attrs?.mediaId) ids.add(String(image.attrs.mediaId));
-    return image;
+  mapEverywhere(content, (node) => {
+    if (node.type === "image" && node.attrs?.mediaId) ids.add(String(node.attrs.mediaId));
+    return node;
   });
   return ids;
 }
 
-/** Gives the images the ids they have in another package. */
+/** What the document needs from its file: the images, and the parts of charts and other objects. */
+export function partIds(content: Content): Set<string> {
+  const ids = new Set<string>();
+  mapEverywhere(content, (node) => {
+    partsOf(node).forEach((id) => ids.add(id));
+    return node;
+  });
+  return ids;
+}
+
+/** Gives the parts the ids they have in another package. */
 export function withMedia(content: Content, moved: ReadonlyMap<string, MediaInfo>): Content {
   if (!moved.size) return content;
-  const next = mapEverywhere(content, (image) => {
-    const media = moved.get(String(image.attrs?.mediaId));
-    return media ? { ...image, attrs: { ...image.attrs, mediaId: media.id } } : image;
-  });
+  const next = mapEverywhere(content, (node) => moveParts(node, (id) => moved.get(id)?.id));
   const media = Object.fromEntries(Object.entries(content.parts.media).filter(([id]) => !moved.has(id)));
-  for (const info of moved.values()) media[info.id] = info;
+  for (const info of moved.values()) if (info.mime.startsWith("image/")) media[info.id] = info;
   return { ...next, parts: { ...next.parts, media } };
 }

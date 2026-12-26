@@ -8,12 +8,16 @@ import type { EditorState } from "@tiptap/pm/state";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { backend, type DocxContent, type OpenedFile, type TextContent, type TextEncoding, type LineEnding } from "@/app/backend";
 import { contentOf } from "@/app/content";
+import { drawingOf, objectName, onOpenEmbedded } from "@/app/drawings";
+import "@/app/locales/files";
+import { t } from "@/app/i18n";
 import { lockNotice } from "@/app/locked";
+import { notify } from "@/app/messages";
 import { keepPagePlace } from "@/app/page-room";
 import { prefs } from "@/app/prefs";
 import { createStore, sameShape } from "@/app/store";
 import {
-  SOURCE_MEDIA, blocksToMarkdown, blocksToText, createDoclightEditorOptions, createParts, getParts, markdownToDocument, textToDocument,
+  SOURCE_MEDIA, blocksToMarkdown, blocksToText, createDoclightEditorOptions, createParts, getParts, markdownToDocument, textToDocument, type ClipboardOptions,
 } from "@/editor/core";
 import { currentAuthor, getSettings } from "@/features/settings/store";
 import { getLayout, pagination, type LayoutInfo, type StoryEditRequest } from "@/layout";
@@ -199,6 +203,26 @@ export const resolveMedia = (target: OpenDocument, mediaId: string): string | nu
   return /^[a-z][a-z\d+.-]+:/i.test(source) ? null : backend.relativeImageUrl(target.id, source);
 };
 
+/** What the text of a document, or of its headers and notes, needs to take what is pasted. */
+export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia" | "copyParts" | "onCopied" | "onNotPasted" | "onCommentsNotPasted"> {
+  const addMedia = async (image: Blob): Promise<MediaInfo> => backend.addMedia(target.id, new Uint8Array(await image.arrayBuffer()));
+  return {
+    ...(target.view.format === "docx" && { addMedia }),
+    copyParts: async (ids, from) => {
+      const source = [...open.values()].find((item) => item.id === from);
+      if (!source || source.view.format === "docx") return backend.copyParts(from, target.id, ids);
+      // The images of a text file are next to it or inside it.
+      return Promise.all(ids.map(async (id) => {
+        const url = resolveMedia(source, id);
+        return url ? addMedia(await (await fetch(url)).blob()).catch(() => null) : null;
+      }));
+    },
+    onCopied: () => void backend.holdCopied(target.id).catch(() => undefined),
+    onNotPasted: (count) => notify({ document: target.key, tag: "paste", lasting: true, text: t("files.notPasted", { count }) }),
+    onCommentsNotPasted: (count) => notify({ document: target.key, tag: "pasteComments", lasting: true, text: t("files.commentsNotPasted", { count }) }),
+  };
+}
+
 export function addDocument(file: OpenedFile, options: { title: string; replace?: string; index?: number }): OpenDocument {
   const key = `doc-${nextKey++}`;
   let body: NodeJson;
@@ -278,19 +302,16 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
     updateView(target, { dirty });
   };
 
-  const addMedia = async (image: Blob): Promise<MediaInfo> => backend.addMedia(target.id, new Uint8Array(await image.arrayBuffer()));
   const locks = lockNotice(key);
   const { extensions, ...rest } = createDoclightEditorOptions(body, {
-    parts, documentId: key,
+    parts, documentId: file.id,
     author: () => currentAuthor().name,
     autoCorrect: () => getSettings().autoCorrect,
     resolveMedia: (id) => resolveMedia(target, id),
-    ...(file.format === "docx" && { addMedia }),
-    transferMedia: async (mediaId, from) => {
-      const source = getDocument(from);
-      const url = source && resolveMedia(source, mediaId);
-      return url ? addMedia(await (await fetch(url)).blob()) : null;
-    },
+    resolveDrawing: (source, host) => drawingOf(target, source, host),
+    objectName,
+    onOpenEmbedded,
+    ...pasting(target),
     onLocked: () => locks.refused(editor),
     onEditEquation: editEquation,
     onOpenLink: (link) => hooks.onOpenLink?.(target, link),

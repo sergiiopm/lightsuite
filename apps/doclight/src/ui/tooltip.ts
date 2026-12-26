@@ -55,7 +55,8 @@ export function installTooltips(): () => void {
     if (!target.dataset?.tip || !target.matches(":focus-visible")) return;
     hide();
     owner = target;
-    show(target);
+    // Not at once: a popover that closes gives the focus back, and until it ends nothing else can be shown.
+    timer = window.setTimeout(() => show(target));
   };
   document.addEventListener("pointerover", over);
   document.addEventListener("focusin", focus);

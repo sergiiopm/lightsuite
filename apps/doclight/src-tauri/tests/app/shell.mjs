@@ -127,7 +127,7 @@ async function output() {
     async "opens the print dialog"(t) {
       const address = `http://127.0.0.1:${t.port}/json`;
       const dialog = async () => (await (await fetch(address)).json()).find(({ url }) => url.startsWith("edge://print"));
-      void t.page.keyboard.press("Control+p").catch(() => {});
+      await t.page.keyboard.press("Control+p");
       await until(dialog, "no dialog");
       // The page must stay as `@media print` needs it until the dialog closes.
       const free = t.page.evaluate(() => true);

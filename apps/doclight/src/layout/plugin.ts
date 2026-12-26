@@ -3,11 +3,13 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { getParts } from "@/editor/core/parts";
 import { getResolver } from "@/editor/core/styles/resolve";
+import { drawingsReady, picturesIn } from "@/editor/core/views/drawing";
 import type { DocumentParts } from "@/model/document";
 import { staticDecorations } from "./decorations";
 import { LONG_DOCUMENT, LayoutEngine, PENDING_MIN } from "./engine";
 import { installFastDecorations } from "./fast-decorations";
 import "./layout.css";
+import { PATIENCE, loadPictures, type PictureOptions, type Pictures } from "./print-pictures";
 import type { LayoutMeta, LayoutPluginState, PaginationOptions } from "./types";
 
 export const paginationKey = new PluginKey<LayoutPluginState>("doclight-layout");
@@ -106,18 +108,27 @@ export function pagination(config: PaginationConfig = {}): Plugin<LayoutPluginSt
 /** The layout of a view that has the pagination plugin. */
 export const getLayout = (view: EditorView): LayoutEngine | null => engines.get(view) ?? null;
 
-/** Prints the pages exactly as they are on screen. Resolves when the dialog closes. */
-export async function printPages(view: EditorView, print: () => void | Promise<void> = () => window.print()): Promise<void> {
+/**
+ * Prints the pages exactly as they are on screen. Resolves when the dialog closes, with how many pictures are missing
+ * in them. `resolution` makes the pictures lighter for a PDF, without touching the document.
+ */
+export async function printPages(
+  view: EditorView, print: () => void | Promise<void> = () => window.print(), { limit = PATIENCE, resolution }: PictureOptions = {},
+): Promise<number> {
   const layout = getLayout(view);
   if (!layout) throw new Error("The view has no pagination");
+  await drawingsReady(limit);
   const root = layout.buildPrint();
   const html = document.documentElement;
   document.body.append(root);
   html.classList.add("dl-printing");
+  let loaded: Pictures | undefined;
   try {
-    await Promise.all([...root.querySelectorAll("img")].map((image) => image.decode().catch(() => undefined)));
+    loaded = await loadPictures(picturesIn(root), { limit, resolution });
     await print();
+    return loaded.missing;
   } finally {
+    loaded?.release();
     html.classList.remove("dl-printing");
     root.remove();
   }

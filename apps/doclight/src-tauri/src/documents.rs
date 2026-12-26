@@ -163,6 +163,10 @@ struct Document {
 
 pub struct Store {
     documents: Mutex<HashMap<String, Arc<Document>>>,
+    /// The last one something was copied from. What is in the clipboard can still be pasted once it is closed.
+    copied: Mutex<Option<Arc<Document>>>,
+    /// The one whose pages go to a PDF or to the printer. Its images are still needed if it is closed meanwhile.
+    printed: Mutex<Option<Arc<Document>>>,
     recovery: PathBuf,
     run: String,
     next: AtomicU64,
@@ -178,7 +182,7 @@ impl Store {
         // Never repeats, so that snapshots and image addresses of two runs don't mix.
         let run = format!("{:x}", disk::now());
         disk::clean_own(&recovery);
-        Store { documents: Mutex::default(), recovery, run, next: AtomicU64::new(1) }
+        Store { documents: Mutex::default(), copied: Mutex::default(), printed: Mutex::default(), recovery, run, next: AtomicU64::new(1) }
     }
 
     fn get(&self, id: &str) -> Result<Arc<Document>> {
@@ -339,6 +343,7 @@ impl Store {
 
     /// The page that had the documents is gone. Their snapshots stay, for the next one to offer them.
     pub fn abandon(&self) {
+        *lock(&self.printed) = None;
         for document in std::mem::take(&mut *lock(&self.documents)).into_values() {
             lock(&document.state).closed = true;
         }
@@ -348,8 +353,19 @@ impl Store {
         self.all().iter().for_each(|d| self.close(&d.id));
     }
 
+    /// Until it is called again without a document.
+    pub fn hold_printed(&self, id: Option<&str>) -> Result<()> {
+        *lock(&self.printed) = id.map(|id| self.get(id)).transpose()?;
+        Ok(())
+    }
+
+    /// An open document, or the one that is being printed.
+    fn drawn(&self, id: &str) -> Result<Arc<Document>> {
+        self.get(id).or_else(|closed| lock(&self.printed).clone().filter(|d| d.id == id).ok_or(closed))
+    }
+
     pub fn media(&self, id: &str, media: &str) -> Result<(Vec<u8>, String)> {
-        let document = self.get(id)?;
+        let document = self.drawn(id)?;
         let Kind::Docx(session) = &document.kind else { return Err(Code::NotFound.into()) };
         let session = session.read().unwrap_or_else(PoisonError::into_inner);
         session.media(media)?.ok_or_else(|| Code::NotFound.into())
@@ -362,10 +378,36 @@ impl Store {
         session.add_media(bytes).map_err(|e| Error::new(Code::UnsupportedImage, e))
     }
 
+    /// Something about a `.docx`, without changing it.
+    pub fn look<T>(&self, id: &str, look: impl FnOnce(&docx::Session) -> T) -> Result<T> {
+        let document = self.get(id)?;
+        let Kind::Docx(session) = &document.kind else { return Err(Code::UnsupportedFormat.into()) };
+        let session = session.read().unwrap_or_else(PoisonError::into_inner);
+        Ok(look(&session))
+    }
+
+    pub fn hold_copied(&self, id: &str) -> Result<()> {
+        *lock(&self.copied) = Some(self.get(id)?);
+        Ok(())
+    }
+
+    /// Brings images, charts and other objects of a document to another with all their parts, and gives their ids
+    /// there. `None` for what cannot come, as when the document they are of is gone.
+    pub fn copy_parts(&self, from: &str, to: &str, ids: &[String]) -> Result<Vec<Option<MediaInfo>>> {
+        let target = self.get(to)?;
+        let Kind::Docx(target) = &target.kind else { return Err(Code::UnsupportedFormat.into()) };
+        let source = self.get(from).ok().or_else(|| lock(&self.copied).clone().filter(|d| d.id == from));
+        let Some(source) = source else { return Ok(vec![None; ids.len()]) };
+        let Kind::Docx(source) = &source.kind else { return Ok(vec![None; ids.len()]) };
+        let bundles = source.read().unwrap_or_else(PoisonError::into_inner).export(ids)?;
+        let mut target = target.write().unwrap_or_else(PoisonError::into_inner);
+        bundles.into_iter().map(|b| b.map(|b| target.import(b)).transpose().map_err(Error::from)).collect()
+    }
+
     /// An image next to a Markdown file. Only relative paths: an address like
     /// `\\server\x.png` would send the user's credentials to that server.
     pub fn near_image(&self, id: &str, source: &str) -> Result<(Vec<u8>, String)> {
-        let document = self.get(id)?;
+        let document = self.drawn(id)?;
         let base = lock(&document.state).path.clone().ok_or(Code::NotFound)?;
         let source = Path::new(source);
         let relative = source.components().all(|c| {
@@ -602,9 +644,39 @@ mod tests {
         let first = store.open(&path, false).unwrap();
         let taken = store.save_docx(&first.id, &copy, edited(&first, "x"), true).unwrap_err();
         assert_eq!(taken.document_id, Some(opened.id.clone()));
+        store.hold_printed(Some(&opened.id)).unwrap();
         store.close(&opened.id);
+        assert_eq!(store.media(&opened.id, image).unwrap().1, "image/png");
+        assert_eq!(store.hold_printed(Some(&opened.id)).unwrap_err().code, Code::Closed);
+        store.hold_printed(None).unwrap();
         assert_eq!(store.media(&opened.id, image).unwrap_err().code, Code::Closed);
         assert_eq!(store.save_docx(&opened.id, &copy, edited(&first, "x"), false).unwrap_err().code, Code::Closed);
+    }
+
+    #[test]
+    fn what_was_copied_can_be_pasted_once_its_document_is_closed() {
+        let dir = Folder::new();
+        let store = store(&dir);
+        let mut opened = Vec::new();
+        for (name, chart) in [("37-charts-es.docx", "word/charts/chart1.xml"), ("51-proposal-en.docx", "word/charts/chart1.xml")] {
+            opened.push((store.open(&dir.file(name, &corpus(name)), false).unwrap().id, chart.to_string()));
+        }
+        let target = store.new_docx().unwrap().id;
+        let bring = |from: &str, id: &str| store.copy_parts(from, &target, &[id.to_string(), "word/none.xml".into()]).unwrap();
+        let (charts, chart) = &opened[0];
+        store.hold_copied(charts).unwrap();
+        store.close(charts);
+        let first = bring(charts, chart);
+        assert_eq!(first[0].as_ref().unwrap().id, "word/charts/chart1.xml");
+        assert_eq!(first[1], None);
+        // Another copy takes its place, and what is only open can come too.
+        let (proposal, chart) = &opened[1];
+        assert_eq!(bring(proposal, chart)[0].as_ref().unwrap().id, "word/charts/chart2.xml");
+        store.hold_copied(proposal).unwrap();
+        assert_eq!(bring(charts, chart), [None, None]);
+        // Within one document nothing moves.
+        assert_eq!(store.copy_parts(proposal, proposal, std::slice::from_ref(chart)).unwrap()[0].as_ref().unwrap().id, *chart);
+        assert_eq!(bring("other-run-1", chart), [None, None]);
     }
 
     #[test]
