@@ -72,7 +72,7 @@ Installing, updating and uninstalling. Paper printing and its dialog. Following 
 
 Looked at: only that correction (d7f7069), on the exe of 1.0.0-beta.2 (SHA-256 `fd181545…e926`, built from de69134).
 
-- **Files.** 13 real ones without the default for `rels`: the three of the report and the 10 found among 425 `.pptx` of LibreOffice's tests (`sd/qa/unit/data/pptx`, those under 3 MB). And 5 more decks (four of PowerPoint's kind, one of 31 slides, and one made in Slidelight), each without the default for `rels` and without any default at all.
+- **Files.** 13 real ones without the default for `rels`: the three of the report and the 10 found among 425 `.pptx` of LibreOffice's tests (`sd/qa/unit/data/pptx`, those under 3 MB). And 4 more decks (two test files, a real one of 31 slides and one made in Slidelight), each without the default for `rels` and without any default at all.
 - **Routes.** Notes, new slide, slide duplicated, layout changed, picture, shapes with charts pasted, slides copied from another deck with SmartArt and with sound and video (with both looks), and several of these in one file. Links in the deck made in Slidelight, since those of other decks cannot be edited.
 - **PowerPoint** opens the 219 results, with the right number of slides. The notes, links, sound, video and charts added were read back in the real files and in the deck made in Slidelight. The pictures of two files with several routes were looked at and are right.
 - **The check does see the fault.** The same note written with beta 1b in two of LibreOffice's files gives files that PowerPoint refuses.
