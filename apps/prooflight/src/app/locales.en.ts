@@ -71,7 +71,7 @@ export const lost = {
   scripts: "The programs inside the file are lost.", extras: "Private data of other programs is taken out.", detail: "Detail is lost in one picture.|Detail is lost in {count} pictures.",
   kept: "One picture stays as it was.|{count} pictures stay as they were.", size: "The size you asked for is not reached.", unchecked: "The original cannot be read whole, so the result could not be compared.",
   password: "The password is that of the file that you opened, if it had one.", portfolio: "What the portfolio carried stays as attachments.", bookmarks: "A bookmark that led to a page that is gone is removed.|{count} bookmarks that led to pages that are gone are removed.",
-  links: "A link that led to a page that is gone is removed.|{count} links that led to pages that are gone are removed.", fields: "Some fields with the same name in both files change their name.", copied: "The fields of the duplicated page have another name, to be filled in apart.", looks: "Some field of the added file may look empty in other programs.", tags: "Only a part has tags for screen readers.",
+  links: "A link that led to a page that is gone is removed.|{count} links that led to pages that are gone are removed.", fields: "Some fields with the same name in both files change their name.", copied: "The fields of the duplicated page have another name, to be filled in apart.", looks: "Some fields may look different in other programs.", tags: "Only a part has tags for screen readers.",
   other: "Something else changes ({text}).",
 };
 export const table = {

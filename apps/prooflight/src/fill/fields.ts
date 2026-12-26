@@ -1,24 +1,27 @@
 /** The boxes of a form, to write in them where they are. The picture under them has the values that came with the file. */
-import type { FieldBox } from "~/app/model";
+import type { FieldBox, Sheet } from "~/app/model";
 import type { Paper } from "~/app/paper";
 import { addLayer, place, type Leaf } from "~/read/reader";
 
 const OFF = "Off";
 type Input = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-interface Made { field: FieldBox; source: number; element: HTMLElement }
+interface Made { field: FieldBox; element: HTMLElement }
 const made = new WeakMap<HTMLElement, { key: string; list: Made[] }>();
 
-const valueOf = (paper: Paper, source: number, field: FieldBox): string | undefined => paper.doc.values.find((value) => value.source === source && value.name === field.name)?.value;
+/** What is written in the form of a page. Its copies have their own. */
+type Form = Pick<Sheet, "source" | "copy">;
+const valueOf = (paper: Paper, { source, copy }: Form, field: FieldBox): string | undefined => paper.doc.values.find((value) => value.source === source && value.copy === copy && value.name === field.name)?.value;
 /** One step to undo for each time that one is in a box, and not for each letter. */
-let writing: { paper: Paper; name: string } | null = null;
-const fill = (paper: Paper, source: number, field: FieldBox, value: string): void => {
-  const same = writing?.paper === paper && writing.name === field.name;
-  writing = { paper, name: field.name };
-  void paper.edit({ do: "fill", source, name: field.name, value }, same);
+let writing: { paper: Paper; copy: number; name: string } | null = null;
+const fill = (paper: Paper, { source, copy }: Form, field: FieldBox, value: string): void => {
+  const same = writing?.paper === paper && writing.copy === copy && writing.name === field.name;
+  writing = { paper, copy, name: field.name };
+  void paper.edit({ do: "fill", source, copy, name: field.name, value }, same);
 };
 
 function make(paper: Paper, leaf: Leaf, field: FieldBox): HTMLElement {
-  const { source } = leaf.sheet;
+  const { source, copy } = leaf.sheet;
+  const form = { source, copy };
   const { kind, name } = field;
   let element: HTMLElement;
   if (kind === "check" || kind === "radio") {
@@ -30,7 +33,7 @@ function make(paper: Paper, leaf: Leaf, field: FieldBox): HTMLElement {
       // A round one is only taken off by another one.
       if (on && kind === "radio") return;
       writing = null;
-      fill(paper, source, field, on ? OFF : field.on);
+      fill(paper, form, field, on ? OFF : field.on);
     });
   } else if (kind === "text" || (kind === "combo" && field.free)) {
     const input = document.createElement(field.multiline ? "textarea" : "input");
@@ -45,7 +48,7 @@ function make(paper: Paper, leaf: Leaf, field: FieldBox): HTMLElement {
     }
     input.spellcheck = false;
     input.autocomplete = "off";
-    input.addEventListener("input", () => fill(paper, source, field, input.value));
+    input.addEventListener("input", () => fill(paper, form, field, input.value));
     element = input;
   } else {
     const select = document.createElement("select");
@@ -54,7 +57,7 @@ function make(paper: Paper, leaf: Leaf, field: FieldBox): HTMLElement {
       select.multiple = field.many;
     } else if (!field.options.includes("")) select.append(new Option("", ""));
     select.append(...field.options.map((option) => new Option(option)));
-    select.addEventListener("change", () => fill(paper, source, field, [...select.selectedOptions].map(({ value }) => value).join("\n")));
+    select.addEventListener("change", () => fill(paper, form, field, [...select.selectedOptions].map(({ value }) => value).join("\n")));
     element = select;
   }
   element.className = `field ${kind}`;
@@ -109,14 +112,14 @@ addLayer((leaf, paper, reader) => {
   layer.toggleAttribute("inert", !can);
   layer.hidden = !paper.may.fill;
   let now = made.get(layer);
-  const key = `${leaf.sheet.source}/${leaf.sheet.page}`;
+  const key = `${leaf.sheet.source}/${leaf.sheet.page}/${leaf.sheet.copy}`;
   if (now?.key !== key) {
     layer.replaceChildren();
-    now = { key, list: fields.map((field) => ({ field, source: leaf.sheet.source, element: make(paper, leaf, field) })) };
+    now = { key, list: fields.map((field) => ({ field, element: make(paper, leaf, field) })) };
     made.set(layer, now);
     layer.append(...now.list.map(({ element }) => element));
   }
-  for (const { field, source, element } of now.list) {
+  for (const { field, element } of now.list) {
     const box = reader.box(leaf, field.rect);
     place(element, box, leaf.scale);
     const lines = field.kind === "list" ? field.options.length : 1;
@@ -124,6 +127,6 @@ addLayer((leaf, paper, reader) => {
     element.style.fontSize = `${size * leaf.scale}px`;
     if (field.comb && field.limit) element.style.setProperty("--cell", `${(box.w / field.limit) * leaf.scale}px`);
     element.toggleAttribute("data-comb", field.comb);
-    show(element, field, valueOf(paper, source, field));
+    show(element, field, valueOf(paper, leaf.sheet, field));
   }
 });

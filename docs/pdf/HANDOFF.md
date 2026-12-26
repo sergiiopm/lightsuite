@@ -17,7 +17,10 @@ Branch `feat/pdf-discovery`, from local `main` at cccfe11. Nothing is pushed or 
 - With `PROOFLIGHT_DATA_DIR` nothing goes out of the app in any build: links go to a file and what is printed too. So the tests run whole on the exe that is given out.
 - **Beta 1 does not start in a clean Windows.** It asks for the libraries of Visual C++. The command of Tauri 2.13 no longer tells the crate 2.11 to put them inside, so both stay in 2.11 in `package.json`. `runtime.mjs` stops a build that needs them.
 - The installer is made with `beta.mjs`, by steps with `--only`. The build itself needs up to 25 minutes in a turn when the PC is busy, and 3 when it is not.
-- **Left:** that the reviewer repeats the six on beta 2.
+- **Beta 2 was reviewed** too, with three faults of forms, fixed in **beta 3**. A copy of a page has its own number (`Sheet::copy`), and what is written in its form is kept by it. `Order::run` turns the copies into pages
+  of the file with `compose` before writing in any of them, and `apart` has their values. On joining, every form that asks to be drawn is drawn by `edit::draw_all`, the first one too, and `NeedAppearances` only stays if a box
+  could not be drawn with all its letters, which is said. `edit::letters` says which letters a font has.
+- **Left:** that the reviewer checks those three on beta 3.
 
 ### Build and test
 

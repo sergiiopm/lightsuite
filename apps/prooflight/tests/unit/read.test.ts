@@ -26,7 +26,7 @@ describe("places of a page", () => {
     expect(toView([10, 220], { area, turn: 90 })).toEqual([200, 0]);
   });
   it("are the same going and coming along the pages", () => {
-    const layout = measure([{ w: 600, h: 800 }, { w: 600, h: 800 }, { w: 300, h: 100 }].map((size, id) => ({ id, source: 0, page: id, turn: 0, ...size })), 1280, 700, 1);
+    const layout = measure([{ w: 600, h: 800 }, { w: 600, h: 800 }, { w: 300, h: 100 }].map((size, id) => ({ id, source: 0, page: id, copy: 0, turn: 0, ...size })), 1280, 700, 1);
     expect(layout.widths).toEqual([layout.col, layout.col, layout.col / 2]);
     expect(placeAt(layout, heightOf(layout, 1.5))).toBeCloseTo(1.5);
   });

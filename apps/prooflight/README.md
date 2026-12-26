@@ -36,6 +36,8 @@ A PDF is opened and one works on it. There is no list of separate tools. Step ba
 - Some lists that keep a code show the code, and not its text, when the file is opened again.
 - The search says "Nothing" for an instant while it is still looking.
 - A file with an unusual protection filter opens and cannot be saved.
+- A file protected by MuPDF or PyMuPDF, which write the protection straight in the trailer, opens and cannot be saved.
+- Letters that the usual fonts do not have, such as Greek or Cyrillic, leave the drawing of the fields to each program when a form that asks for it is joined. It is said.
 - When a page is duplicated, its fields get another name, so scripts of the form do not count them.
 - Files whose links go by a name written in an uncommon way cannot be joined or split. It is said, and no file is written.
 

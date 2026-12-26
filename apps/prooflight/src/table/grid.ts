@@ -38,7 +38,7 @@ export function lay(sheets: readonly Sheet[], W: number, H: number, cell: number
 /** The biggest size at which all of them are seen, inside reason. */
 export function comfortable(count: number, W: number, H: number): number {
   for (let cell = 200; cell > 104; cell -= 8) {
-    const { height } = lay(Array.from({ length: count }, (_, id) => ({ id, source: 0, page: 0, turn: 0, w: 1, h: 1.4145 })), W, H, cell);
+    const { height } = lay(Array.from({ length: count }, (_, id) => ({ id, source: 0, page: 0, copy: 0, turn: 0, w: 1, h: 1.4145 })), W, H, cell);
     if (height - 60 <= H) return cell;
   }
   return 128;

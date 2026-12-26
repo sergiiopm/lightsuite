@@ -74,7 +74,7 @@ export const lost = {
   scripts: "Se pierden los programas que llevaba dentro el archivo.", extras: "Se quitan datos privados de otros programas.", detail: "Se pierde detalle en una imagen.|Se pierde detalle en {count} imágenes.",
   kept: "Una imagen se queda como estaba.|{count} imágenes se quedan como estaban.", size: "No se llega al tamaño que has pedido.", unchecked: "El original no se puede leer entero, así que el resultado no se ha podido comparar.",
   password: "La contraseña es la del archivo que abriste, si la tenía.", portfolio: "Lo que llevaba dentro el portafolio queda como archivos adjuntos.", bookmarks: "Se quita un marcador que llevaba a una página que ya no está.|Se quitan {count} marcadores que llevaban a páginas que ya no están.",
-  links: "Se quita un enlace que llevaba a una página que ya no está.|Se quitan {count} enlaces que llevaban a páginas que ya no están.", fields: "Algunos campos con el mismo nombre en los dos archivos cambian de nombre.", copied: "Los campos de la página duplicada llevan otro nombre, para rellenarse aparte.", looks: "Algún campo del archivo añadido puede verse vacío en otros programas.", tags: "Solo una parte lleva etiquetas para lectores de pantalla.",
+  links: "Se quita un enlace que llevaba a una página que ya no está.|Se quitan {count} enlaces que llevaban a páginas que ya no están.", fields: "Algunos campos con el mismo nombre en los dos archivos cambian de nombre.", copied: "Los campos de la página duplicada llevan otro nombre, para rellenarse aparte.", looks: "Algunos campos se pueden ver distintos en otros programas.", tags: "Solo una parte lleva etiquetas para lectores de pantalla.",
   other: "Cambia algo más ({text}).",
 };
 /** All the pages together, to put them in order. */

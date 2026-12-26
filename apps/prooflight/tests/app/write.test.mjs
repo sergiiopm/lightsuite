@@ -92,10 +92,10 @@ const failed = await run("write", {
     const box = () => t.page.locator(".note.ink > i").boundingBox();
     const was = await box();
     await t.page.click('[data-command="ink.more"]');
-    await until(async () => (await box()).width > was.width * 1.05, "not bigger");
+    await until(async () => ((await box())?.width ?? 0) > was.width * 1.05, "not bigger");
     const big = await box();
     await t.press("ArrowDown");
-    await until(async () => (await box()).y > big.y + 1, "the arrows do not move it");
+    await until(async () => ((await box())?.y ?? 0) > big.y + 1, "the arrows do not move it");
     const now = await box();
     await t.page.mouse.move(now.x + now.width / 2, now.y + now.height / 2);
     await t.page.mouse.down();
@@ -146,6 +146,55 @@ const failed = await run("write", {
     const names = () => t.page.evaluate(() => [...document.querySelectorAll('.field[aria-label="Full name"]')].map((node) => node.value));
     await until(async () => (await names()).length === 2, `fields: ${await names()}`);
     assert.deepEqual(await names(), ["Ana Ruiz", "Ana Ruiz"]);
+  },
+  async "each copy of a page is filled in apart, also without closing the file"(t) {
+    const names = () => t.page.evaluate(() => [...document.querySelectorAll('.field[aria-label="Full name"]')].map((node) => node.value).slice(0, 3));
+    const are = async (want, why) => {
+      let now;
+      await until(async () => (now = (await names()).join()) === want, why).catch((error) => { throw new Error(`${error.message}: ${now}, and not ${want}`); });
+    };
+    const write = async (nth, value) => {
+      await t.page.locator('.field[aria-label="Full name"]').nth(nth).click();
+      await t.press("Control+a");
+      await t.type(value);
+      await t.page.focus(".scroll");
+    };
+    const copy = async (nth) => {
+      const before = await t.page.locator(".leaf").count();
+      await t.press("Control+m");
+      const all = await t.page.locator(".sheet").count();
+      await t.page.locator(".sheet").nth(nth).click();
+      await t.press("Control+d");
+      await until(async () => (await t.page.locator(".sheet").count()) === all + 1, "not duplicated");
+      await t.press("Escape", "Escape");
+      await until(async () => (await t.page.locator(".leaf").count()) >= Math.min(before, 1), "not back");
+      await t.press("Control+Home");
+    };
+    // Small enough for the first three pages to be there at once.
+    const small = async () => { for (let time = 0; time < 6; time += 1) await t.press("Control+-"); };
+    await small();
+    await copy(0);
+    await are("Ana Ruiz,Ana Ruiz,Ana Ruiz", "a copy starts as its page");
+    await saved(t);
+    await write(0, "Eva Uno");
+    await write(1, "Eva Dos");
+    await are("Eva Uno,Eva Dos,Ana Ruiz", "one writes over another");
+    await t.press("Control+z");
+    await are("Eva Uno,Ana Ruiz,Ana Ruiz", "undone in another");
+    await t.press("Control+y");
+    await copy(1);
+    await are("Eva Uno,Eva Dos,Eva Dos", "a copy of a copy");
+    await write(2, "Eva Tres");
+    await t.page.locator('.field[aria-label="Agree"]').nth(1).click();
+    const agreed = () => t.page.evaluate(() => [...document.querySelectorAll('.field[aria-label="Agree"]')].map((node) => node.ariaChecked).slice(0, 3).join());
+    await until(async () => (await agreed()) === "true,false,true", `the boxes: ${await agreed()}`);
+    await shot(t, "copies");
+    await saved(t);
+    await are("Eva Uno,Eva Dos,Eva Tres", "saved, it changes");
+    await again(t);
+    await small();
+    await are("Eva Uno,Eva Dos,Eva Tres", "it is not so in the file");
+    assert.equal(await agreed(), "true,false,true");
   },
 }, hands(await at.start([form])));
 await at.clean();

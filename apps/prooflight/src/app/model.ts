@@ -4,8 +4,9 @@
 export type Rect = [number, number, number, number];
 
 export interface SourceView { name: string; pages: number; bytes: number; signatures: number; locked: boolean; form: boolean; xfa: boolean }
-/** A page of the document. Its id is the same wherever it goes. `turn`: over its own one. `w` and `h`: once turned. */
-export interface Sheet { id: number; source: number; page: number; turn: number; w: number; h: number; label?: string }
+/** A page of the document. Its id is the same wherever it goes. `copy`: which copy of the page it is, 0 for the one that came, and
+ * its form is apart from the others. `turn`: over its own one. `w` and `h`: once turned. */
+export interface Sheet { id: number; source: number; page: number; copy: number; turn: number; w: number; h: number; label?: string }
 export type NoteKind = "highlight" | "underline" | "strike" | "comment" | "ink";
 export interface Note {
   id: number; sheet: number; kind: NoteKind; rects: Rect[]; color: [number, number, number]; text: string; author: string;
@@ -13,7 +14,7 @@ export interface Note {
   at: string;
   ink: [x: number, y: number, thick: number][][];
 }
-export interface Value { source: number; name: string; value: string }
+export interface Value { source: number; copy: number; name: string; value: string }
 /** A note that came with the file and is taken away. */
 export interface Gone { source: number; page: number; index: number; kind: number }
 export type Size = "light" | "medium" | "strong" | { under: number };
@@ -30,7 +31,7 @@ export type Edit =
   | { do: "turn"; sheets: number[]; by: number }
   | { do: "remove"; sheets: number[] }
   | { do: "insert"; source: number; pages?: number[]; to: number }
-  | { do: "fill"; source: number; name: string; value: string }
+  | { do: "fill"; source: number; copy: number; name: string; value: string }
   | { do: "note"; note: Omit<Partial<Note>, "sheet" | "kind"> & Pick<Note, "sheet" | "kind"> }
   | { do: "unnote"; id: number }
   | { do: "drop"; gone: Gone }
