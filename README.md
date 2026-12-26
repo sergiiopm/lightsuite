@@ -8,6 +8,8 @@ Light, fast, local office apps for Windows. No accounts, no cloud, no waiting.
 | <img src="packages/brand/marks/sheetlight.svg" width="20" alt=""> [Sheetlight](apps/sheetlight) | Spreadsheets: `.xlsx`, `.csv` | 1.0 |
 | <img src="packages/brand/marks/slidelight.svg" width="20" alt=""> [Slidelight](apps/slidelight) | Presentations: `.pptx` | In development, no download yet |
 
+[Lightsuite](apps/launcher), the launcher, installs, updates and opens them.
+
 Each app installs and starts on its own. They share design and file code.
 
 ![Doclight with a long report open](apps/doclight/docs/screenshot.png)

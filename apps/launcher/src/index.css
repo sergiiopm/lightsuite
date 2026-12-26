@@ -1,0 +1,48 @@
+@import "@/ui/tokens.css";
+@import "@/ui/ui.css";
+@import "@/shell/shell.css";
+
+/* What the launcher adds to the window of the suite: four rows and a list. */
+#root { grid-template-rows: 40px minmax(0, 1fr); }
+.brand { display: flex; align-items: center; gap: 9px; padding: 0 7px; font-weight: 650; }
+.app-mark { display: block; flex: none; }
+.title .app-mark, .title .brand { pointer-events: none; }
+main { position: relative; display: flex; flex-direction: column; min-height: 0; }
+ul { margin: 0; padding: 0; list-style: none; }
+
+.apps { flex: none; padding: 6px 12px 12px 20px; }
+.app { display: flex; align-items: center; gap: 8px; height: 58px; }
+.app-what { width: 112px; margin-left: 6px; }
+.app h2 { margin: 0; font: 650 14.5px/1.35 var(--ui); }
+.app small { display: block; font-size: 12px; line-height: 1.35; color: var(--ink-2); white-space: nowrap; }
+.app-version { flex: 1; min-width: 0; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* As wide as the longest word, so that nothing moves when it changes. */
+.row-main, .row-update { width: 112px; padding: 0; }
+.row-main[aria-disabled] { box-shadow: none; background: none !important; color: var(--ink-2); font-weight: 500; cursor: default; }
+.app-more { width: 32px; flex: none; }
+
+.recent-documents { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+.recent-documents h2 { flex: none; margin: 0; padding: 14px 20px 6px; font: 500 12px/1.4 var(--ui); color: var(--ink-3); }
+.recent-documents p { margin: 0; padding: 4px 20px; color: var(--ink-2); }
+.recent-documents ul {
+  flex: 1; min-height: 0; overflow: auto; padding: 0 12px 12px; scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink-3) 70%, transparent) transparent;
+}
+.document {
+  display: grid; grid-template-columns: 16px minmax(0, 1.5fr) minmax(0, 1fr) 104px; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 8px;
+  border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.document:active { background: var(--press); }
+.document:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.fit { min-width: 0; overflow: hidden; white-space: pre; }
+.folder { color: var(--ink-2); }
+.document time { color: var(--ink-2); text-align: right; white-space: nowrap; }
+
+/* Without the keys, the button that has the focus of a question does not need to show it. */
+:root[data-pointer] .ui-button:focus-visible { outline: none; }
+
+main > .notices:not(:empty) { position: absolute; z-index: 20; left: 0; right: 0; bottom: 10px; padding: 8px 16px; border: 0; pointer-events: none; }
+main > .notices > * { pointer-events: auto; }
+
+@media (hover: hover) and (pointer: fine) { .document:hover:not(:active) { background: var(--hover); } }
+@media (prefers-reduced-motion: reduce) { * { transition-property: opacity !important; } }
