@@ -167,7 +167,8 @@ async function vitest(name, given) {
   try {
     return passed(await node(name, ["node_modules/vitest/vitest.mjs", "run", "--dir", "tests", ...given], { env: { NO_COLOR: "1" } }));
   } catch (error) {
-    slowPages = [...new Set([...(error.text ?? "").matchAll(/^ FAIL\s+(\S+\.test\.ts)/gm)].map(([, file]) => file))];
+    // A process that dies takes its file with it, and vitest does not count it among those that failed.
+    slowPages = [...new Set([...(error.text ?? "").matchAll(/^ FAIL\s+(\S+\.test\.ts)|while running test file \S*\/apps\/doclight\/(\S+\.test\.ts)/gm)].map(([, file, lost]) => file ?? lost))];
     throw error;
   }
 }
