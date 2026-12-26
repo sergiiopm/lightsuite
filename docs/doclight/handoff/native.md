@@ -9,7 +9,7 @@
 - Old tests, corrected and passing on that exe: `selected`, `output` (35, 38, a new old picture, and two documents with 120 photographs) and `start`.
 - The check for private data took a person's name in the notices for that of the PC. Corrected, not run again.
 - `start` gave 1.6 s to the window with the PC busy, against 0.4 to 0.65 s before. Measure it again with nothing else running.
-- Nothing is half done in the files. The README for the owner is `LEEME.md` in the folder of the result. Images in EMF still show as broken.
+- Nothing is half done in the files. The README for the owner is `LEEME.md` in the folder of the result.
 - Next: run the command above on the last commit, look at several tabs with drawings, and read `LEEME.md` against that exe.
 
 Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`

@@ -1,5 +1,5 @@
 /**
- * PDF and printing of files with pictures far from the window and with objects that are not drawn yet, of a broken
+ * PDF and printing of files with pictures far from the window, with drawings and with a metafile, of a broken
  * picture and of 200 photographs, and the memory of the app with a PDF of 100 MB:
  *
  *   node src-tauri/tests/app/output.mjs --debug   from apps/doclight, with `npx tauri build --debug --no-bundle`
@@ -57,15 +57,14 @@ async function start(name, bytes) {
   return Object.assign(t, { dialog, notice, read, isUsable });
 }
 
-/** File 17 with its first picture in a format of old Windows, which is not drawn. */
+/** File 17 with its first picture in a format of old Windows, which Windows draws for the page. */
 async function oldPicture() {
   const { parts } = await readDocx(path.join(corpus, "17-images-inline-es.docx"));
   const files = Object.fromEntries(parts);
-  // Only the header of an enhanced metafile, by which it is known.
-  const picture = Buffer.alloc(108);
-  picture.writeUInt32LE(1, 0);
-  picture.writeUInt32LE(108, 4);
-  picture.write(" EMF", 40, "latin1");
+  // An enhanced metafile of 100 by 50 with a rectangle.
+  const picture = Buffer.alloc(152);
+  const words = [1, 108, 0, 0, 99, 49, 0, 0, 2646, 1323, 0x464d4520, 0x10000, 152, 3, 1, 0, 0, 0, 1000, 1000, 265, 265];
+  [...words, ...Array(5).fill(0), 43, 24, 10, 10, 90, 40, 14, 20, 0, 16, 20].forEach((word, index) => picture.writeInt32LE(word, index * 4));
   files["word/media/image1.emf"] = picture;
   delete files["word/media/image1.png"];
   const change = (name, from, to) => (files[name] = Buffer.from(files[name].toString("utf8").replace(from, to)));
@@ -75,34 +74,38 @@ async function oldPicture() {
 }
 
 let failed = 0;
-for (const [name, objects] of Object.entries({
-  "18-images-floating-en": null, "52-long-report-es": null, "35-shapes-es": null,
-  "36-smartart-en": null, "37-charts-es": null, "38-ole-en": null, "51-proposal-en": null,
-  "old-picture": "1 imagen en un formato antiguo",
-})) {
+for (const name of [
+  "18-images-floating-en", "52-long-report-es", "35-shapes-es", "36-smartart-en", "37-charts-es", "38-ole-en", "51-proposal-en", "old-picture",
+]) {
+  const isOld = name === "old-picture";
   if (!asked(name)) continue;
-  const t = await start(name, objects && await oldPicture());
+  const t = await start(name, isOld && await oldPicture());
   failed += await run(name, {
     async "the PDF"() {
       await t.command("PDF");
-      if (objects) {
-        assert.match(await t.dialog.textContent(), new RegExp(`En el PDF no saldrán? ${objects}`));
-        await t.dialog.getByRole("button", { name: "Crear el PDF igualmente" }).click();
-      }
       await t.answer(t.at.file("out.pdf"));
       const begin = Date.now();
       const pdf = await t.read(20);
       console.log(`  ${pdf.pages} pages, ${pdf.images} images, ${Date.now() - begin} ms`);
-      assert.equal(pdf.pages, await pagesOf(objects ? "17-images-inline-es" : name));
+      assert.equal(pdf.pages, await pagesOf(isOld ? "17-images-inline-es" : name));
       await t.notice("Se ha creado out.pdf").waitFor();
       assert.equal(await t.notice("podido leer").count(), 0);
     },
     async "the printer"() {
       await t.press("Control+p");
-      if (objects) await t.dialog.getByRole("button", { name: "Imprimir igualmente" }).click();
       await until(() => t.page.evaluate(() => window.printed.length === 1), "nothing was printed");
-      assert.equal((await t.page.evaluate(() => window.printed[0])).filter((there) => !there).length, objects ? 1 : 0, "pictures that are missing");
+      assert.equal((await t.page.evaluate(() => window.printed[0])).filter((there) => !there).length, 0, "pictures that are missing");
     },
+    ...(isOld && {
+      async "it is seen on dark paper"() {
+        const seen = await t.text.locator(".dl-image-box").first().evaluate((box) => {
+          const { dataset } = document.documentElement;
+          const colors = ["light", "dark"].map((theme) => { dataset.theme = theme; return getComputedStyle(box.firstElementChild).backgroundColor; });
+          return [box.querySelector("img").naturalWidth > 0, ...colors];
+        });
+        assert.deepEqual(seen, [true, "rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"]);
+      },
+    }),
     "goes on working": () => t.isUsable(),
   }, t);
   await t.at.clean();

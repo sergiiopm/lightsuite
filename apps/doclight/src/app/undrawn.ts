@@ -10,8 +10,6 @@ const ORDER: readonly Undrawn[] = ["chart", "smartArt", "ole", "group", "wordArt
 const KINDS: Record<string, Undrawn> = {
   chart: "chart", smartArt: "smartArt", ole: "ole", group: "group", canvas: "group", textBox: "textBox", drawing: "drawing", image: "oldImage",
 };
-/** Pictures that no browser reads. */
-const OLD_IMAGE = /^image\/(?:x-)?(?:wmf|emf|tiff?)$/;
 
 interface AnyNode { type: string; attrs?: Record<string, unknown> | null; content?: AnyNode[] }
 
@@ -42,8 +40,7 @@ export function undrawnIn(body: AnyNode, parts: DocumentParts, drawingOf?: Drawi
       const kind = KINDS[String(attrs.label)];
       const drawing = kind && drawingOf?.({ xml, label: String(attrs.label), links: attrs.links });
       if (kind && !(drawing && !drawing.lacks.length)) add(kind === "textBox" && /<v:textpath\b/.test(xml) ? "wordArt" : kind);
-    } else if (node.type === "image" && OLD_IMAGE.test(parts.media[String(attrs.mediaId)]?.mime ?? "")) add("oldImage");
-    else if (node.type === "shape") {
+    } else if (node.type === "shape") {
       const source = shapeSource(attrs as unknown as Parameters<typeof shapeSource>[0]);
       const drawing = source && drawingOf?.(source);
       if (source && !(drawing && !drawing.lacks.length)) add("shape");
