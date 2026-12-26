@@ -133,7 +133,7 @@ if (!built) await end();
 await step("nothing private inside", clean);
 await step("installer", installer);
 await step("hidden", () => command("hidden", "cargo", ["build", "--example", "hidden"], { cwd: tauri }).then(() => "built"));
-await step("rust", async () => {
+const rust = step("rust", async () => {
   const text = await command("rust", "cargo", ["test", "--no-fail-fast"], { cwd: tauri });
   return `${[...text.matchAll(/(\d+) passed/g)].reduce((sum, [, count]) => sum + Number(count), 0)} tests`;
 });
@@ -143,18 +143,20 @@ await step("page tests", async () => {
   if (!/passed/.test(total) || /skipped/.test(total)) throw new Error(`Error: some were left out: ${total}`);
   return total;
 });
-const real = async (name, ...title) => {
-  const text = await command(name, process.execPath, ["src-tauri/tests/app/app.mjs", ...title], { env: { SHEETLIGHT_EXE: exe, SHEETLIGHT_EDITION: `${productName} ${version}` } });
+await rust;
+const real = async (name, title = "", part = "1/1") => {
+  const text = await command(name, process.execPath, ["src-tauri/tests/app/app.mjs", title], { env: { SHEETLIGHT_PART: part, SHEETLIGHT_EXE: exe, SHEETLIGHT_EDITION: `${productName} ${version}` } });
   const passed = text.match(/^ok /gm)?.length ?? 0;
   if (!passed) throw new Error("Error: it tested nothing");
   return `${passed} tests`;
 };
-let slow = [];
-await step("the app", () => real("the app").catch((error) => {
-  slow = [...(error.text ?? "").matchAll(/^FAIL {2}(.*)$/gm)].map(([, title]) => title.trim());
-  if (!slow.length) throw error;
-  return `${error.text.match(/^ok /gm)?.length ?? 0} tests, and ${slow.length} once more`;
-}));
+const slow = [];
+await Promise.all([1, 2, 3].map((part) => step(`the app, ${part} of 3`, () => real(`the app ${part}`, "", `${part}/3`).catch((error) => {
+  const failed = [...(error.text ?? "").matchAll(/^FAIL {2}(.*)$/gm)].map(([, title]) => title.trim());
+  if (!failed.length) throw error;
+  slow.push(...failed);
+  return `${error.text.match(/^ok /gm)?.length ?? 0} tests, and ${failed.length} once more`;
+}))));
 // Others work on this PC, and what waits for a window can be late. Said, and it has to pass now.
 for (const [i, title] of slow.entries()) await step(`the app, again: ${title}`, () => real(`again ${i}`, title));
 

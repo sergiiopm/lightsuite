@@ -320,4 +320,7 @@ const tests = {
   },
 };
 
-process.exit((await run(exe, { ...tests, ...typing, ...rules, ...marks, ...day, ...lists, ...print }, process.argv[2])) ? 1 : 0);
+// `SHEETLIGHT_PART=2/3` runs the second third of them, so that several go at once.
+const [part, parts] = (process.env.SHEETLIGHT_PART ?? "1/1").split("/").map(Number);
+const all = Object.entries({ ...tests, ...typing, ...rules, ...marks, ...day, ...lists, ...print }).filter((_, i) => i % parts === part - 1);
+process.exit((await run(exe, Object.fromEntries(all), process.argv[2])) ? 1 : 0);
