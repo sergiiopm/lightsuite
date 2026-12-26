@@ -51,13 +51,13 @@ Each was seen at least twice on this exe, except the drawing part of 4, measured
 ## What was compared and is right
 
 - **161 cases** on this exe, 23 files by 7 operations (turn, order, duplicate, join, reduce, password, note): text, drawing, values, notes, links, outline, attachments, layers, metadata. Apart from the above, nothing changed that was not
-  announced, except the small things under "Known limits". 14 of the 161 were refusals to open or to save.
+  announced, except the small things under "Known limits". 16 of the 161 were refusals, 14 to open two very damaged files and 2 to save a certified one.
 - **48 forms** filled in, up to 25 fields each: every text value is in the file, and no field that was not touched changed.
 - **360 cases more**, 120 public files by 3 operations, only on the debug build of the same code. They gave faults 3 and 4.
 - Undo after saving and saving again gives back the original byte by byte. Redo and save works.
 - Reducing: 2.3 MB to 356 KB with no difference that can be seen in the text at 200 dpi. In no case was the result bigger.
 - Highlights fall on their words in pages turned by 0, 90, 180 and 270 degrees with a crop box.
-- Killed with work not saved: fields, notes and joined files are offered again, and it asks for the password again. Killed 0.9 s after asking to save: the original was whole and the copy was offered.
+- Killed with work not saved: fields, notes and joined files are offered again and are in the file saved from the recovered copy, and it asks for the password again. Killed 0.9 s after asking to save: the original was whole and the copy was offered.
 - File in use, read-only, path of 397 characters, folder, empty file, other kinds of file, wrong password, same file twice, saving over a file, closing with changes: always said, and nothing lost.
 - Pictures to PDF: turn from the camera, CMYK, transparency, 16 bits and palette. Pages out as JPEG with a number each.
 - Search without accents or case, and through a hyphen at the end of a line.
