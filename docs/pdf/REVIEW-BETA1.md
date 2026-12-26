@@ -187,3 +187,27 @@ C is closed when all the letters can be drawn, and is told when not. There is al
 ## Not looked at
 
 Acrobat, printing of the wrong letters, and everything outside A, B and C.
+
+# Beta 4
+
+26 December 2026. Tested: `prooflight-beta.exe`, SHA-256 `ed32ebf1…`, built from `fc1583a`, only for D and E of beta 3 and the quick cases of A, B and C. Nothing was fixed.
+
+## Verdict
+
+**Deliver.** D and E are closed, A, B and C still are, and nothing was found that is lost or changed in silence.
+
+- **D. Closed.** `a – “b”… • ƒ ñ € ‘c’ ™ Ž` was written in 61 forms of the public collection, 546 fields, and in six forms of the reviewer's own making, and read in full in MuPDF and pdf.js. No letter comes out as another one.
+  `aeat-145`, `160F-2019`, `ss-ta1` and `form_two_pages` are among them. Also in fields of several lines, one letter per box, automatic size, drop-down and list.
+- **D, joined.** Five forms that ask to be drawn, with that text, joined after a PDF and before another form: no letter changed.
+- **E. Closed.** 24 cases with six forms of one, two and more pages: duplicated and the first removed, duplicated twice and the first removed, the first two removed, and the last page duplicated and removed. Each one saved, opened again, filled in and saved twice: 304 values, all in their place.
+  In the window too, also with "Guardar como", undo and saving again.
+- **A, B and C.** At random over 10 forms, 276 saved files and 7,639 values, none in another page, and no refusal. No field is blank after joining, and the 9 pairs in both orders keep the other form identical (0.00 %).
+
+## Known limits, for the README
+
+- A text that does not fit in its box is cut at the edge in other readers. With automatic size the letter goes down to 4 points and no further, as in the small boxes of `aeat-145`. The value in the file is whole.
+- In `ss-48533.pdf` the field "Texto65" admits two letters, and by commands the limit is not told beforehand. With three, saving is refused and it says why. It was the same in beta 3. Its other fields were not read with the whole text.
+
+## Not looked at
+
+Acrobat, printing, and everything outside D, E and those quick cases.
