@@ -1,15 +1,22 @@
 # Native side handoff
 
-## Where beta 5 is, 26 December 2026
-- **Built from 47bb68f.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta5`, next to the other worktrees. The next step is its review. Beta 4 stays in its folder, to test the update from it.
-- The exe begins with SHA-256 `d072ac8b36ca05b2` and the installer with `ec01a2c663dd8563`.
-- **The script ended in NOT READY, and the files were copied by hand** once the three steps that failed had passed, over the same exe:
-  - "rust, the app" and "rust, docx": rustc died (0xc0000409) while compiling the tests next to the others, and the turn had reached its 8 GB. Alone, 46 and 85 tests pass.
-  - "page tests, by themselves": 228 of 229. "inserts a table of the size chosen" of `tests/app/editing.test.ts` ran out of time in a click. That file passed three times in a row by itself, 32 of 32.
-- Failed next to others, and passed by themselves in the same run: `shell crash`, `clicks`, `shell twins` (its WebView never answered) and the page tests.
-- `connect()` of `harness.mjs` now gives up after a minute, and `beta.mjs` ends a test of the exe after ten.
-- To build it again and run every test, from `apps/doclight` (13 minutes on eight slow cores, up to 45 with the PC full):
+## Where beta 6 is, 26 December 2026
+- **Built from ccf82a0.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta6`, next to the other worktrees. Betas 4 and 5 stay in their folders, to test the update from them.
+- The exe begins with SHA-256 `760dfa598aec79a2` and the installer with `89c075a3b5c3a188`.
+- **The fault of beta 5 is fixed** (914c933). `Package::write`, through which every saved file goes, gives the extension `.rels` its type when one that is written has none. A package that already types them is saved as before.
+  Word opens the results of a header, a note, a comment with a link, pasted and repeated charts, and mail merge, on packages without that type.
+- **Every test passed, some at the second try.** All 35 steps of the exe did, two of them by themselves (`shell restart`, `pickers`). Of the 61 files of page tests, 55 passed at once and two by themselves.
+  Another four were lost with their process, for lack of memory, and the script said READY without them. Run by hand after it, they pass, 71 tests. Since then the script repeats those too.
+- To build it again and run every test, from `apps/doclight` (13 minutes):
   `node src-tauri/beta.mjs ../../../lightsuite-worktrees/doclight-beta4 <new folder>`. With `--only <text>` it runs some steps again and copies nothing.
+- A turn of 8 GB is still not enough for the page tests next to those of the exe.
+
+### Después
+1. A drawing in Barlow Semi Condensed is drawn in Times, on the page and in the PDF, with no notice. `find_fonts` finds its files among those of Office, and the page never gets them.
+2. "Reemplazar todo" does not change the text in boxes, although the search counts it.
+3. Text that is turned in its box (`vert270`) is drawn straight, and is cut in the PDF without a notice.
+4. Closing the app and opening it again at once can leave no window when the PC is very busy (1 of 27).
+5. A file that beta 5 left without that type is given it only when its `.rels` are written again.
 
 Owns `apps/doclight/src-tauri/**`, `apps/doclight/src/app/backend*.ts` and `crates/docx`
 (see [docx.md](docx.md)).

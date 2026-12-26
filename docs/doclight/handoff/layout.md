@@ -11,7 +11,7 @@ How it works, API, figures and known gaps are in `apps/doclight/src/layout/READM
 - `drawings.mjs` checks it in the real app, and `tests/editor/browser/shape-fit.test.ts` the heights of Word one by one.
 - A box of a fixed size goes back to its first line when the cursor leaves it.
 - Do not grow: boxes with turned text, and old ones (they are not edited). A change of style, or in a box of a header that is not open, counts at the next edit of the box.
-- The fonts of the drawings are waited for before a PDF, and named when they are missing.
+- The fonts of the drawings are waited for before a PDF, and named when they are missing, in most cases (see "Después" in `native.md`).
 - Seen: `Ctrl+End` in a box takes the cursor out, to the end of the document.
 
 ## Where the drawings are, 2026-12-26 in the morning
