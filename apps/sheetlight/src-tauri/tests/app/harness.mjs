@@ -187,8 +187,8 @@ function actions(page, ask) {
       await until(async () => !(await dirty()), `not saved: ${await said()}`);
     },
     dialog: page.locator("[role=alertdialog], [role=dialog], dialog[open]"),
-    /** Answers the file dialog of Windows. */
-    answer: (file) => until(async () => (await ask(`answer ${file}`)) === "ok", "no file dialog"),
+    /** Answers the file dialog of Windows, which takes more than 8 s to come with several apps at once. */
+    answer: (file) => until(async () => (await ask(`answer ${file}`)) === "ok", "no file dialog", 30),
     /** What Alt+F4 does. */
     close: () => ask("close"),
   };
