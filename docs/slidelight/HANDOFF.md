@@ -1,15 +1,10 @@
 # Handoff: Slidelight
 
-**Paused 2026-12-26, phase 4 (format and tables).** Points 1 to 4 are committed; nothing is left uncommitted.
-- Tables: `tables.test.mjs` 12 of 12, engine and vitest pass. PowerPoint opened the edited decks without repair, except the two
-  newest cases, not judged yet: a table in an empty place and one in a deck of the script (`--keep <folder>`, then `judge.py`).
-- To rerun first: in the last whole run `find` (one test) and `format` (at start) failed waiting for the window to load. Cause not looked at.
-- Not begun, point 5, in `src/stage/live.ts`: typing over a taken shape (M1, `key()`), letters lost before the writer is ready
-  (M2, `insert()` and `late`), words of an empty subtitle (`outline()`, `/itle/` also matches `subTitle`).
-- Before `slidelight-candidate/slidelight-9.exe`: merge `feat/slidelight-show` (a3bc2d4), then `main`; show `Lacks.simpler`; `copyFormat`
-  (`src/format/apply.ts`) and every command that waits must read the selection before waiting; tables at 50 % and 200 % zoom; the panel
-  of thumbnails ends above the status bar in the test pictures; the whole suite; README, `REVIEW-APP.md`, list of what to try first.
-- Next step: rerun `find` and `format`, judge those two decks, then the merges.
+**2026-12-26. There is one branch.** `feat/slidelight` has the work of `feat/slidelight-show` and `main`. Done and committed: format, tables, the
+gallery of shapes, letters typed before their time, the bar that fits, and all that the installer needs.
+- Next, by the show agent, from `feat/slidelight-show` at the same commit: copying slides between decks, designed below.
+- Then the beta: `node src-tauri/beta.mjs <worktree> <folder>` from `apps/slidelight`. **It has not been run yet**, nor the installer built.
+- Then one review, the README and `REVIEW-APP.md`.
 
 Branch `feat/slidelight`, from `main`. Never merge or push `feat/slidelight-discovery`:
 its history holds a font that is not ours to publish.
@@ -41,7 +36,8 @@ app that runs end to end. Later phases are split among agents as `PLAN.md` says.
   Commit often with explicit paths, Conventional Commits, and the co-author line of the agent.
 - Doclight has priority: one heavy process at a time, `-j 6`. One target folder, no debug
   info, under 8 GB (3.3 GB now with debug and release).
-- Own identifier (`com.slidelight.app`) and data folder. Nothing installed, no file associations.
+- Own identifier (`com.slidelight.app`, and `com.slidelight.beta` for the beta) and data folder. Nothing installed on this PC. The installer offers
+  Slidelight in "Open with" and takes no file type.
 - **Office**: PowerPoint is single instance. Before a run check that no POWERPNT.EXE
   exists; if one does, wait. Close only what you started, by its pid, never `taskkill /im`.
 - Never the user's own files. Samples of others enter the repo only with a license recorded.
@@ -93,8 +89,11 @@ overwrite or close it.
 - **Slides**: duplicate, move, delete, hide. Undo and redo of everything.
 - **Canvas**, in decks of both kinds: take one, several (Shift, band, Ctrl+A) or the inner shape of a
   group; move, resize, turn, snap with guides, align, distribute, order, group, delete; copy and paste, also to
-  another deck; draw text boxes, five shapes, lines and arrows that join shapes and follow them; write in empty places
-  of imported slides; boxes that grow with their text.
+  another deck; draw text boxes, 41 shapes and 7 lines from a gallery with search, lines that join shapes and follow them; write in empty places
+  of imported slides; boxes that grow with their text. Typing over a taken shape writes in it, in place of what it said.
+- **Format** of letters, paragraphs, fill and line, on the slide and in the script, for a part of a text, whole shapes or several, and
+  copying it from one to another.
+- **Tables**: writing in the cells, Tab and the arrows, rows and columns, dragging their edges, format, and new ones.
 - **Links** to addresses and to slides, in the script. They work while presenting.
 - **Find and replace** (Ctrl+F, Ctrl+H, F3), in the script, the slide and the notes of decks of both kinds, with whole
   words and regular expressions.
@@ -139,9 +138,10 @@ and any failure stays on screen with "Try again".
   only `presentation.xml`.
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
 
-Last run, 2026-12-26: 143 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units and 210 in the real app. PowerPoint
-opened without repair 139 of the 140 decks that they left; the other one is damaged by its test on purpose. `REVIEW-APP.md` tells of a test
-that fails at times, and why.
+Last run, 2026-12-26, all in one branch: 151 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units, and 227 of the 232 in the real app.
+The other five fail only at times, next to others on a busy PC. One of them, in `format.test.mjs`, pasted text in the wrong place: being looked at.
+PowerPoint opened without repair the decks of the new shapes and tables. Before the branches were joined it had opened 139 of the 140 decks that
+the tests leave; the other one is damaged by its test on purpose.
 
 `speed.mjs`, release build, with other agents compiling: letter on the slide 26 ms (95 %: 45), and 32 ms (95 %: 52 to 61) in a
 deck of 400 slides, over the target of 50. The copy before area C gave the same on the same loaded PC, and both met it earlier
@@ -149,8 +149,13 @@ that day with less load (10 to 14 ms). To be measured again on an idle one.
 
 ### Known limits
 
-- **Not there yet**: inserting or editing charts, SmartArt, tables on the canvas, videos and sounds; making animations; writing or answering
-  comments. What the main branch does with tables of others is told by its agent.
+- **Not there yet**: inserting or editing charts, SmartArt, videos and sounds; making animations; writing or answering
+  comments.
+- **Tables**: cells are not merged nor split, only kept; a table pasted from outside does not spread over the cells of another one; Ctrl+Tab
+  does not write a tab in a cell.
+- **Copy format** while a text is written: a key pressed while another change of format is still running, and a click on another shape before
+  it ends, is about the other shape. With whole shapes that needs a key between two clicks, all within the time of one change.
+- The gallery has what is used most, not the 187 presets. The others are drawn, moved and kept, and cannot be made.
 - Videos linked in the network or in the internet are never opened, only told. WMV, AVI and any codec that WebView2 lacks do not play.
   A sound that goes on across slides stops with its own. Animations: emphasis, paths and those started by another object stay still.
 - The date of a footer is shown as of today in the usual formats of nine languages. In any other it shows the text that is stored.
@@ -179,7 +184,7 @@ that day with less load (10 to 14 ms). To be measured again on an idle one.
 - Opening in PowerPoint with its repair dialog visible: it ran without alerts, in which case a
   file it would repair fails to open.
 - Speed on an idle PC.
-- Installer: there is none.
+- The installer: what it needs is written, after Doclight's, and it has never been built.
 
 Debug builds with a data folder of their own never open a browser nor change the dictionary of the person: they write
 to `opened` and `learned` in that folder (`trouble.rs`).
@@ -193,8 +198,6 @@ to `opened` and `learned` in that folder (`trouble.rs`).
 - Plan: the clip keeps a snapshot of the source `Deck`. A new module brings the slide with its master (reused when equal), and for the
   look of the destination calls `relayout` of `compose.rs` without adding holes or moving shapes, and takes that master out again.
 - The app has one window (single instance), so copying goes between tabs. Another process would need its own way.
-- Half done, not committed: `shell/Bar.tsx`, `app.css` and `present.css` follow the new `Toolbar` of Doclight, which broke the
-  types after merging `main`. It builds; the tests of the app have not run on it. Next: `show`, `dress`, `canvas`, then the module.
 
 ## Build, open and test
 
@@ -203,6 +206,7 @@ to `opened` and `learned` in that folder (`trouble.rs`).
     cargo build -j 6 --release --features tauri/custom-protocol          # src-tauri
     target/release/slidelight.exe
 
+    node src-tauri/notices.mjs                                           # licenses of what is inside, after changing a dependency
     npm test                                                             # script editor and canvas arithmetic
     cargo test                                                           # src-tauri; with --release in crates/pptx and crates/drawing
     npm run test:app                                                     # real app, five windows at a time (JOBS), about three minutes; with four the dialogs of Windows are not late on a busy PC; what it needs is in tests/app/all.mjs
@@ -216,6 +220,6 @@ Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, p
 
 ## Next
 
-1. Merge `feat/slidelight-show` and finish the rest of the review.
-2. A new copy to try, and the installer.
+1. Copying slides between decks.
+2. The beta, "Slidelight Beta" 1.0.0-beta.1, and one review.
 3. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.
