@@ -22,7 +22,7 @@ pub struct Entry {
 
 #[derive(Debug, Default)]
 pub struct Carried {
-    folder: PathBuf,
+    pub folder: PathBuf,
     list: Vec<Entry>,
 }
 

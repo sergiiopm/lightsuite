@@ -1,5 +1,5 @@
 /**
- * The launcher itself, on a hidden desktop with false installers. Four at once, each in its place.
+ * The launcher itself, on a hidden desktop with false installers. Six at once, each in its place.
  *
  *   node src-tauri/apps.mjs && npx tauri build --no-bundle      or LIGHTSUITE_EXE
  *   cargo build --examples                                      from src-tauri
@@ -75,6 +75,37 @@ const tests = {
     await until(async () => at.version("Doclight") === OFFERED.Doclight, "it did not update");
     await until(async () => (await t.button("Actualizar Doclight").count()) === 0, "it still offers the update");
     assert.match((await at.ran()).find((line) => line.startsWith("begin")), /^begin Doclight Beta 1\.0\.0-beta\.10 \/S \/UPDATE$/);
+    await t.stop();
+  }],
+
+  "killed in the middle of an installation, it does not run another over it": [async (at) => {
+    await at.orders("slow 5000");
+    const t = await at.start();
+    await t.press("Instalar Doclight");
+    await until(async () => (await at.ran()).length === 1, "the installer did not start");
+    await t.stop();
+    const again = await at.start();
+    await again.press("Instalar Doclight");
+    await again.has("Instalando Doclight");
+    assert.equal((await at.ran()).length, 1, "another one started, or it was too late to see it");
+    await again.has("Abrir Doclight");
+    await wait(500);
+    assert.deepEqual((await at.ran()).map((line) => line.split(" ")[0]), ["begin", "end"]);
+    assert.equal(await again.page.locator("[role=alert]").count(), 0);
+    await again.stop();
+  }],
+
+  "an update from the keyboard keeps the focus in its row": [async (at) => {
+    await at.install("Doclight", "1.0.0-beta.9");
+    await at.orders("slow 1500");
+    const t = await at.start();
+    const focused = () => t.page.evaluate(() => document.activeElement.ariaLabel);
+    for (const key of ["ArrowDown", "ArrowLeft"]) await t.page.keyboard.press(key);
+    assert.equal(await focused(), "Actualizar Doclight");
+    await t.page.keyboard.press("Enter");
+    await until(async () => (await focused()) === "Actualizando Doclight", "the focus was lost");
+    await t.has("Abrir Doclight");
+    assert.equal(await focused(), "Abrir Doclight");
     await t.stop();
   }],
 
@@ -208,7 +239,7 @@ const tests = {
 const only = process.argv[2];
 const left = Object.entries(tests).filter(([title]) => !only || title.includes(only));
 let failed = 0;
-await Promise.all(Array.from({ length: 4 }, async () => {
+await Promise.all(Array.from({ length: 6 }, async () => {
   for (let one = left.shift(); one; one = left.shift()) {
     const code = await test(one[0], one[1][0], one[1][1]);
     failed += code;

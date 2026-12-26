@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { t } from "@/app/i18n";
 import { useStore } from "@/app/store";
 import { Button, IconButton, Menu, MenuItem } from "@/ui";
@@ -19,6 +20,24 @@ function Main({ id, installed, work }: AppState) {
   );
 }
 
+/** It goes away when the work begins, and leaves the focus to the button that tells how it goes. */
+function Update({ id, offered }: AppState) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = ref.current!;
+    const main = button.closest("[data-line]")?.querySelector<HTMLElement>("[data-main]");
+    return () => { if (document.activeElement === button) main?.focus(); };
+  }, []);
+  return (
+    <Button
+      ref={ref} variant="primary" className="row-update" aria-label={t("suite.updateApp", { app: NAMES[id] })}
+      data-tip={t("suite.updateTo", { version: offered ?? "" })} onClick={() => void act(id, "update")}
+    >
+      {t("suite.update")}
+    </Button>
+  );
+}
+
 function Row({ app }: { app: AppState }) {
   const { id, installed, offered, update, work } = app;
   const name = NAMES[id];
@@ -30,11 +49,7 @@ function Row({ app }: { app: AppState }) {
         <small>{OPENS[id]}</small>
       </div>
       <span className="app-version">{installed ?? offered}</span>
-      {update && !work && (
-        <Button variant="primary" className="row-update" aria-label={t("suite.updateApp", { app: name })} data-tip={t("suite.updateTo", { version: offered ?? "" })} onClick={() => void act(id, "update")}>
-          {t("suite.update")}
-        </Button>
-      )}
+      {update && !work && <Update {...app} />}
       <Main {...app} />
       <span className="app-more">
         {installed && !work && (

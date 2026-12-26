@@ -63,6 +63,18 @@ pub fn is_open(exe: &Path, only_there: bool) -> bool {
     })
 }
 
+/// Whether an installer of that product runs, of any version. In a test, only from its folder.
+pub fn is_installing(product: &str, only_in: Option<&Path>) -> bool {
+    let start = format!("{product}_").to_lowercase();
+    let Ok(all) = all() else { return true };
+    let named = |name: String| name.starts_with(&start) && name.ends_with("-setup.exe");
+    all.iter().filter(|process| named(process.name.to_lowercase())).any(|process| match (path_of(process.id), only_in) {
+        (Some(path), Some(folder)) => Path::new(&path).parent().is_some_and(|parent| disk::identity(parent) == disk::identity(folder)),
+        (Some(_), None) => true,
+        (None, _) => session(process.id).is_some_and(|s| Some(s) == session(unsafe { GetCurrentProcessId() })),
+    })
+}
+
 /// Whether a process that this one started is still there. The uninstaller goes on in a copy of itself.
 pub fn has_children(id: u32) -> bool {
     all().is_ok_and(|all| all.iter().any(|process| process.parent == id && process.id != id))

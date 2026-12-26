@@ -1,4 +1,5 @@
-//! What Windows says that is installed. An app is installed only if its exe is there too.
+//! What Windows says that is installed. An app is installed only if its exe and its uninstaller are there too: without one of
+//! them it is offered to be installed, which puts both back.
 
 use std::path::{Path, PathBuf};
 
@@ -84,9 +85,10 @@ pub fn find(place: &Place, id: Id) -> Option<Installed> {
     let key = format!("{}\\{}", place.key, id.product());
     let version = value(&key, "DisplayVersion")?;
     let folder = value(&key, "InstallLocation")?;
-    let uninstaller = value(&key, "UninstallString")?;
-    let exe = Path::new(unquoted(&folder)).join(id.exe());
-    exe.is_file().then(|| Installed { version: version.trim().into(), exe, uninstaller: unquoted(&uninstaller).into() })
+    let folder = Path::new(unquoted(&folder));
+    // Whatever Windows says of the uninstaller, only the one beside the exe is run.
+    let (exe, uninstaller) = (folder.join(id.exe()), folder.join("uninstall.exe"));
+    (exe.is_file() && uninstaller.is_file()).then(|| Installed { version: version.trim().into(), exe, uninstaller })
 }
 
 /// Where its exe would be: that of Windows, or else the folder that its installer takes.
@@ -124,6 +126,7 @@ pub mod tests {
             let folder = self.1.local.join(id.product());
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join(id.exe()), b"exe").unwrap();
+            std::fs::write(folder.join("uninstall.exe"), b"exe").unwrap();
             let quoted = |path: &Path| format!("\"{}\"", path.display());
             self.set(
                 id,
@@ -155,6 +158,16 @@ pub mod tests {
         assert!(find(&own.1, Id::Sheetlight).is_none());
         std::fs::remove_file(folder.join("doclight-beta.exe")).unwrap();
         assert!(find(&own.1, Id::Doclight).is_none() && listed(&own.1, Id::Doclight));
+    }
+
+    #[test]
+    fn only_the_uninstaller_beside_the_exe_counts() {
+        let own = Own::new();
+        let folder = own.install(Id::Doclight, "1.0.0");
+        own.set(Id::Doclight, &[("UninstallString", "\"C:\\Windows\\System32\\calc.exe\"")]);
+        assert_eq!(find(&own.1, Id::Doclight).unwrap().uninstaller, folder.join("uninstall.exe"));
+        std::fs::remove_file(folder.join("uninstall.exe")).unwrap();
+        assert_eq!(find(&own.1, Id::Doclight), None);
     }
 
     #[test]

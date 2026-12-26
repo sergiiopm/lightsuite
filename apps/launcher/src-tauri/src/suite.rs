@@ -112,6 +112,8 @@ pub struct Suite {
     place: Place,
     carried: Carried,
     line: Mutex<Line>,
+    /// Held while an app or its installer is started, with the look that says it can be. Nothing slow goes inside.
+    launch: Mutex<()>,
     jobs: Mutex<mpsc::Sender<(Id, Action)>>,
     last: Mutex<Option<Snapshot>>,
     tell: Box<dyn Fn(News) + Send + Sync>,
@@ -141,6 +143,7 @@ impl Suite {
             place,
             carried,
             line: Mutex::default(),
+            launch: Mutex::default(),
             jobs: Mutex::new(jobs),
             last: Mutex::default(),
             tell: Box::new(tell),
@@ -157,6 +160,10 @@ impl Suite {
 
     fn line(&self) -> MutexGuard<'_, Line> {
         self.line.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn launch(&self) -> MutexGuard<'_, ()> {
+        self.launch.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -245,23 +252,33 @@ impl Suite {
         }
     }
 
+    /// Starts what would end the app without asking, only if it is not open.
+    fn start_closed(&self, id: Id, program: &Path, arguments: &[&Path], failed: Problem) -> Result<Child> {
+        let _launch = self.launch();
+        if self.is_open(id) {
+            return Err(Problem::AppOpen);
+        }
+        start(program, &std::env::temp_dir(), arguments).map_err(|_| failed)
+    }
+
     fn install(&self, id: Id) -> Result<()> {
         let entry = self.carried.get(id).ok_or(Problem::Damaged)?;
+        // One of a Lightsuite that was killed goes on by itself. Two at once would write over each other.
+        let folder = self.place.test.then_some(self.carried.folder.as_path());
+        if !wait_for(INSTALL_TIME, || !processes::is_installing(id.product(), folder)) {
+            return Err(Problem::InstallUnfinished);
+        }
         let before = installed::find(&self.place, id);
         // Somebody else may have installed it while this waited. Never back to an older one.
         if before.as_ref().is_some_and(|app| !newer(&entry.version, &app.version)) {
             return Ok(());
         }
         let sound = self.carried.check(entry).ok_or(Problem::Damaged)?;
-        // At the very last, because the installer ends an open app without asking.
-        if self.is_open(id) {
-            return Err(Problem::AppOpen);
-        }
         let mut arguments = vec![Path::new("/S")];
         if before.is_some() {
             arguments.push(Path::new("/UPDATE"));
         }
-        let mut installer = start(&sound.path, &std::env::temp_dir(), &arguments).map_err(|_| Problem::InstallUnfinished)?;
+        let mut installer = self.start_closed(id, &sound.path, &arguments, Problem::InstallUnfinished)?;
         wait_for(INSTALL_TIME, || installer.try_wait().map_or(true, |ended| ended.is_some()));
         // What it answers proves nothing.
         let there = || installed::find(&self.place, id).is_some_and(|app| app.version == entry.version);
@@ -270,11 +287,7 @@ impl Suite {
 
     fn uninstall(&self, id: Id) -> Result<()> {
         let Some(app) = installed::find(&self.place, id) else { return Ok(()) };
-        if self.is_open(id) {
-            return Err(Problem::AppOpen);
-        }
-        let mut uninstaller =
-            start(&app.uninstaller, &std::env::temp_dir(), &[Path::new("/S")]).map_err(|_| Problem::UninstallUnfinished)?;
+        let mut uninstaller = self.start_closed(id, &app.uninstaller, &[Path::new("/S")], Problem::UninstallUnfinished)?;
         let process = uninstaller.id();
         let gone = || {
             let ended = uninstaller.try_wait().map_or(true, |ended| ended.is_some());
@@ -297,9 +310,16 @@ impl Suite {
                 return Err(Problem::Gone);
             }
         }
-        let app = installed::find(&self.place, id).ok_or(Problem::NoStart)?;
-        let folder = app.exe.parent().unwrap_or(Path::new("."));
-        let mut child = start(&app.exe, folder, document.as_slice()).map_err(|_| Problem::NoStart)?;
+        let mut child = {
+            let _launch = self.launch();
+            // Again: the document may have taken a while.
+            if self.line().work.contains_key(&id) {
+                return Err(Problem::Busy);
+            }
+            let app = installed::find(&self.place, id).ok_or(Problem::NoStart)?;
+            let folder = app.exe.parent().unwrap_or(Path::new("."));
+            start(&app.exe, folder, document.as_slice()).map_err(|_| Problem::NoStart)?
+        };
         let suite = self.clone();
         // Without the libraries it needs, for example, it starts and ends at once.
         std::thread::spawn(move || {
@@ -374,6 +394,49 @@ mod tests {
         // Its exe is not a program.
         assert_eq!(suite.open(Id::Doclight, None), Err(Problem::NoStart));
         assert_eq!(suite.open(Id::Prooflight, None), Err(Problem::NoStart));
+    }
+
+    #[test]
+    fn an_app_and_its_installer_never_start_at_once() {
+        const PING: &str = "C:\\Windows\\System32\\ping.exe";
+        let own = Own::new();
+        let exe = own.install(Id::Doclight, "1.0.0").join(Id::Doclight.exe());
+        std::fs::copy(PING, &exe).unwrap();
+        let apps = own.1.local.join("apps");
+        std::fs::create_dir(&apps).unwrap();
+        std::fs::copy(PING, apps.join("setup.exe")).unwrap();
+        let bytes = std::fs::read(PING).unwrap();
+        let sum: String = <sha2::Sha256 as sha2::Digest>::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        let list = format!(r#"[{{"id":"doclight","version":"1.0.1","file":"setup.exe","size":{},"sha256":"{sum}"}}]"#, bytes.len());
+        std::fs::write(apps.join("apps.json"), list).unwrap();
+        let (tell, news) = mpsc::channel();
+        let tell = Mutex::new(tell);
+        let suite = Suite::start(own.1.clone(), Carried::read(apps), move |now| _ = tell.lock().unwrap().send(now));
+
+        // Work comes when the app was about to start.
+        let held = suite.launch();
+        let other = suite.clone();
+        let open = std::thread::spawn(move || other.open(Id::Doclight, None));
+        std::thread::sleep(Duration::from_millis(500));
+        suite.line().work.insert(Id::Doclight, Work::Waiting);
+        drop(held);
+        assert_eq!(open.join().unwrap(), Err(Problem::Busy));
+        suite.line().work.clear();
+
+        // The app starts when its installer was about to.
+        let held = suite.launch();
+        suite.act(Id::Doclight, Action::Update).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let mut app = Command::new(&exe).args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+        drop(held);
+        let problem = loop {
+            if let News::Trouble(trouble) = news.recv_timeout(Duration::from_secs(20)).unwrap() {
+                break trouble.problem;
+            }
+        };
+        app.kill().unwrap();
+        app.wait().unwrap();
+        assert_eq!(problem, Problem::AppOpen);
     }
 
     #[test]
