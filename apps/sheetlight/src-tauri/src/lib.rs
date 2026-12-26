@@ -180,7 +180,8 @@ pub fn run() {
             #[cfg(windows)]
             leftover::clear(&data);
             let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
-            let mut window = WebviewWindowBuilder::from_config(app.handle(), config)?;
+            // For the paste commands of the menus. The page only ever runs our own code.
+            let mut window = WebviewWindowBuilder::from_config(app.handle(), config)?.enable_clipboard_access();
             if let Some(folder) = own {
                 window = window.data_directory(folder);
             }
