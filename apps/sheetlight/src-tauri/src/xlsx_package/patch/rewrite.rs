@@ -541,6 +541,8 @@ fn remove(text: &str, elems: &[Elem<'_>], parents: &[Option<usize>], mut gone: V
         if gone[i] {
             if let Some(parent) = parents[i] {
                 left[parent] -= 1;
+                // A group keeps its colours, which are of nothing without the sparklines.
+                gone[parent] |= elems[i].local() == "sparklines";
             }
         }
     }
