@@ -9,6 +9,7 @@
 
 use crate::child::{Child, Lock};
 use crate::compose::Pick;
+use crate::order::Order;
 use crate::pdfium::Seen;
 use crate::work::plan;
 use crate::{limits, Error, Outcome, Result};
@@ -25,6 +26,7 @@ const PROCESSES: usize = 4;
 
 const HIGHLIGHT: i64 = 9;
 const INK: i64 = 15;
+const POPUP: i64 = 16;
 const WIDGET: i64 = 20;
 
 /// A page as PDFium sees it, or none when it cannot read it.
@@ -82,6 +84,17 @@ impl<'a> Opened<'a> {
     }
 }
 
+/// What an operation may change of the notes of the pages it touches.
+#[derive(Default)]
+struct Notes {
+    /// For each page of the result and kind, how many are added.
+    added: HashMap<(usize, i64), u64>,
+    /// For each source, page and kind, how many go.
+    gone: HashMap<(usize, usize, i64), u64>,
+    /// Pages of the result that turn.
+    turned: HashSet<usize>,
+}
+
 /// The originals as PDFium sees them, and which of their pages each result must have.
 pub struct Originals<'a> {
     program: &'a Path,
@@ -93,6 +106,7 @@ pub struct Originals<'a> {
     /// Pages of each original.
     counts: Vec<usize>,
     results: Vec<Vec<Pick>>,
+    notes: Notes,
     pages: Vec<Pages>,
     /// For each page, the first one that is like it. Some files show one page in several places, and a link may lead to any.
     like: Vec<HashMap<usize, usize>>,
@@ -122,8 +136,16 @@ impl<'a> Originals<'a> {
         password: Option<&'a str>,
         stop: &AtomicBool,
     ) -> Result<Known<'a>> {
+        let order = match words {
+            [first, order] if first == "plan" => Some(Order::read(order)?),
+            _ => None,
+        };
         let mut open = Vec::new();
-        for file in files {
+        for (index, file) in files.iter().enumerate() {
+            let password = match &order {
+                Some(order) => order.password(index),
+                None => password,
+            };
             // Of several files, some may have the password and others none.
             let mut tried = Opened::new(program, pdfium, file, password);
             if files.len() > 1 && password.is_some() && matches!(tried, Err(Error::Password)) {
@@ -136,7 +158,20 @@ impl<'a> Originals<'a> {
         }
         let counts: Vec<usize> = open.iter().map(|o| o.first.pages).collect();
         let results = plan(words, &counts)?;
-        let touched = touched(words, counts[0]);
+        let mut notes = Notes::default();
+        let touched = match &order {
+            Some(order) => {
+                for note in &order.notes {
+                    *notes.added.entry((note.page, note.kind.number())).or_default() += 1;
+                }
+                for gone in &order.gone {
+                    *notes.gone.entry((gone.source, gone.page, i64::from(gone.kind))).or_default() += 1;
+                }
+                notes.turned = order.picks.iter().enumerate().filter(|(_, p)| p.turn % 360 != 0).map(|(n, _)| n).collect();
+                order.notes.iter().map(|n| n.page).chain(notes.turned.iter().copied()).collect()
+            }
+            None => touched(words, counts[0]),
+        };
         let mut wanted = vec![BTreeSet::new(); files.len()];
         for picks in &results {
             for at in sample(picks.len(), &touched) {
@@ -146,6 +181,7 @@ impl<'a> Originals<'a> {
         let password = match words.first().map(String::as_str) {
             Some("protect") => words.get(1).cloned(),
             Some("unprotect") => None,
+            Some("plan") => order.as_ref().and_then(|o| o.result_password()).map(str::to_owned),
             _ => open[0].password.map(str::to_owned),
         };
         let mut pages = Vec::new();
@@ -156,7 +192,7 @@ impl<'a> Originals<'a> {
             }
         }
         let like = pages.iter().map(first_like).collect();
-        Ok(Known::Yes(Originals { program, pdfium, words, files, password, counts, results, pages, like }))
+        Ok(Known::Yes(Originals { program, pdfium, words, files, password, counts, results, notes, pages, like }))
     }
 
     /// Compares one result, by its order among those asked for.
@@ -182,7 +218,11 @@ impl<'a> Originals<'a> {
         if result.first.pages != picks.len() {
             return wrong(format!("it has {} pages and had to have {}", result.first.pages, picks.len()));
         }
-        let moved = touched(self.words, picks.len());
+        let word = self.words.first().map_or("", String::as_str);
+        let moved = match word {
+            "plan" => self.notes.turned.iter().copied().chain(self.notes.added.keys().map(|(page, _)| *page)).collect(),
+            _ => touched(self.words, picks.len()),
+        };
         let chosen = sample(picks.len(), &moved);
         let there = match result.read(&chosen, &AtomicBool::new(false)) {
             Ok(there) => there,
@@ -191,7 +231,6 @@ impl<'a> Originals<'a> {
         let kept: HashSet<(usize, usize)> = picks.iter().map(|p| (p.source, p.page)).collect();
         let mut times: HashMap<(usize, usize), usize> = HashMap::new();
         picks.iter().for_each(|p| *times.entry((p.source, p.page)).or_default() += 1);
-        let word = self.words.first().map_or("", String::as_str);
         let signed = outcome.lost.iter().any(|l| l.contains("signature"));
         for page in chosen {
             let pick = picks[page];
@@ -199,7 +238,11 @@ impl<'a> Originals<'a> {
             let Some(Some(was)) = self.pages[pick.source].get(&pick.page) else { continue };
             let named = page + 1;
             let Some(Some(is)) = there.get(&page) else { return wrong(format!("page {named} cannot be read")) };
-            let turned = word == "turn" && moved.contains(&page);
+            let turned = word == "turn" && moved.contains(&page) || self.notes.turned.contains(&page);
+            let gone = |kind: i64| self.notes.gone.get(&(pick.source, pick.page, kind)).copied().unwrap_or(0);
+            let added = |kind: i64| self.notes.added.get(&(page, kind)).copied().unwrap_or(0);
+            // The window of a note goes and comes with it.
+            let popups = [self.notes.gone.keys().any(|k| (k.0, k.1) == (pick.source, pick.page)), self.notes.added.keys().any(|k| k.0 == page)];
             if if turned { was.loose != is.loose } else { (was.text, was.letters) != (is.text, is.letters) } {
                 return wrong(format!("the text of page {named} had {} letters and has {}", was.letters, is.letters));
             }
@@ -207,13 +250,14 @@ impl<'a> Originals<'a> {
                 let has = is.notes.get(&kind).copied().unwrap_or(0);
                 // The boxes of a signature go, and that is said. A repeated page cannot have the same field twice.
                 let fewer = kind == WIDGET && (signed || times[&(pick.source, pick.page)] > 1);
-                if has < had && !fewer {
+                if has < (had + added(kind)).saturating_sub(gone(kind)) && !fewer && !(kind == POPUP && popups[0]) {
                     return wrong(format!("page {named} had {had} notes or fields of kind {kind} and has {has}"));
                 }
             }
             for (&kind, &has) in &is.notes {
-                let added = matches!((word, kind), ("highlight", HIGHLIGHT) | ("sign", INK));
-                if has > was.notes.get(&kind).copied().unwrap_or(0) && !added {
+                let had = was.notes.get(&kind).copied().unwrap_or(0);
+                let any = matches!((word, kind), ("highlight", HIGHLIGHT) | ("sign", INK)) || kind == POPUP && popups[1];
+                if has > (had + added(kind)).saturating_sub(gone(kind)) && !any {
                     return wrong(format!("page {named} has notes or fields of kind {kind} that nobody asked for"));
                 }
             }

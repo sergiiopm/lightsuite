@@ -9,12 +9,14 @@ use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CString};
 use std::marker::PhantomData;
 use std::path::Path;
 
-type Ptr = *mut c_void;
+pub(crate) type Ptr = *mut c_void;
+/// Left, top, right, bottom, as PDFium orders them.
+pub(crate) type Float4 = [f32; 4];
 
 macro_rules! api {
     ($($name:ident($($arg:ty),*) $(-> $ret:ty)?;)*) => {
         #[allow(non_snake_case)]
-        struct Api { $($name: unsafe extern "system" fn($($arg),*) $(-> $ret)?,)* _library: libloading::Library }
+        pub(crate) struct Api { $(pub(crate) $name: unsafe extern "system" fn($($arg),*) $(-> $ret)?,)* _library: libloading::Library }
         impl Api {
             unsafe fn load(library: libloading::Library) -> std::result::Result<Api, libloading::Error> {
                 Ok(Api { $($name: *library.get(concat!(stringify!($name), "\0").as_bytes())?,)* _library: library })
@@ -61,18 +63,56 @@ api! {
     FPDFAction_GetType(Ptr) -> c_ulong;
     FPDFDest_GetDestPageIndex(Ptr, Ptr) -> c_int;
     FPDF_SaveAsCopy(Ptr, *mut FileWrite, c_ulong) -> c_int;
+    FPDFText_GetUnicode(Ptr, c_int) -> c_uint;
+    FPDFText_GetLooseCharBox(Ptr, c_int, *mut Float4) -> c_int;
+    FPDFText_IsGenerated(Ptr, c_int) -> c_int;
+    FPDF_GetPageBoundingBox(Ptr, *mut Float4) -> c_int;
+    FPDFPage_GetRotation(Ptr) -> c_int;
+    FPDFAnnot_GetFormFieldName(Ptr, Ptr, *mut u16, c_ulong) -> c_ulong;
+    FPDFAnnot_GetFormFieldAlternateName(Ptr, Ptr, *mut u16, c_ulong) -> c_ulong;
+    FPDFAnnot_GetFormFieldValue(Ptr, Ptr, *mut u16, c_ulong) -> c_ulong;
+    FPDFAnnot_GetFormFieldExportValue(Ptr, Ptr, *mut u16, c_ulong) -> c_ulong;
+    FPDFAnnot_GetFormFieldType(Ptr, Ptr) -> c_int;
+    FPDFAnnot_GetFormFieldFlags(Ptr, Ptr) -> c_int;
+    FPDFAnnot_GetOptionCount(Ptr, Ptr) -> c_int;
+    FPDFAnnot_GetOptionLabel(Ptr, Ptr, c_int, *mut u16, c_ulong) -> c_ulong;
+    FPDFAnnot_GetFontSize(Ptr, Ptr, *mut f32) -> c_int;
+    FPDFAnnot_IsChecked(Ptr, Ptr) -> c_int;
+    FPDFAnnot_GetNumberValue(Ptr, *const c_char, *mut f32) -> c_int;
+    FPDFAnnot_GetStringValue(Ptr, *const c_char, *mut u16, c_ulong) -> c_ulong;
+    FPDFAnnot_GetRect(Ptr, *mut Float4) -> c_int;
+    FPDFAnnot_GetColor(Ptr, c_int, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_int;
+    FPDFAnnot_CountAttachmentPoints(Ptr) -> usize;
+    FPDFAnnot_GetAttachmentPoints(Ptr, usize, *mut [f32; 8]) -> c_int;
+    FPDFAnnot_GetFlags(Ptr) -> c_int;
+    FPDFAnnot_SetFlags(Ptr, c_int) -> c_int;
+    FPDFLink_GetAnnotRect(Ptr, *mut Float4) -> c_int;
+    FPDFAction_GetDest(Ptr, Ptr) -> Ptr;
+    FPDFAction_GetURIPath(Ptr, Ptr, *mut u8, c_ulong) -> c_ulong;
+    FPDFDest_GetLocationInPage(Ptr, *mut c_int, *mut c_int, *mut c_int, *mut f32, *mut f32, *mut f32) -> c_int;
+    FPDFBookmark_GetFirstChild(Ptr, Ptr) -> Ptr;
+    FPDFBookmark_GetNextSibling(Ptr, Ptr) -> Ptr;
+    FPDFBookmark_GetTitle(Ptr, *mut u16, c_ulong) -> c_ulong;
+    FPDFBookmark_GetDest(Ptr, Ptr) -> Ptr;
+    FPDFBookmark_GetAction(Ptr) -> Ptr;
+    FPDFBookmark_GetCount(Ptr) -> c_int;
+    FPDF_GetPageLabel(Ptr, c_int, *mut u16, c_ulong) -> c_ulong;
+    FPDF_GetMetaText(Ptr, *const c_char, *mut u16, c_ulong) -> c_ulong;
+    FPDF_GetSignatureCount(Ptr) -> c_int;
+    FPDF_GetDocPermissions(Ptr) -> c_ulong;
+    FPDF_GetFormType(Ptr) -> c_int;
 }
 
 /// `FPDF_FORMFILLINFO`: a version and calls back to us, all empty. Without them nothing in a form can
 /// open an address, start a program or run a script. The real structure is smaller than this.
 #[repr(C)]
-struct FormInfo {
+pub(crate) struct FormInfo {
     version: c_int,
     calls: [*mut c_void; 63],
 }
 
 #[repr(C)]
-struct FileWrite {
+pub(crate) struct FileWrite {
     version: c_int,
     write: unsafe extern "system" fn(*mut FileWrite, *const c_void, c_ulong) -> c_int,
     out: Vec<u8>,
@@ -180,10 +220,10 @@ impl Drop for Engine {
 }
 
 pub struct Reader<'e> {
-    api: &'e Api,
-    handle: Ptr,
-    form: Ptr,
-    pages: usize,
+    pub(crate) api: &'e Api,
+    pub(crate) handle: Ptr,
+    pub(crate) form: Ptr,
+    pub(crate) pages: usize,
     _info: Box<FormInfo>,
     _bytes: Vec<u8>,
 }
@@ -199,7 +239,7 @@ impl Drop for Reader<'_> {
     }
 }
 
-struct Closing<'a>(&'a Api, Ptr, unsafe extern "system" fn(Ptr));
+pub(crate) struct Closing<'a>(pub(crate) &'a Api, pub(crate) Ptr, pub(crate) unsafe extern "system" fn(Ptr));
 
 impl Drop for Closing<'_> {
     fn drop(&mut self) {
@@ -221,7 +261,7 @@ impl Reader<'_> {
         }
     }
 
-    fn page(&self, page: usize) -> Result<Closing<'_>> {
+    pub(crate) fn page(&self, page: usize) -> Result<Closing<'_>> {
         let handle = unsafe { (self.api.FPDF_LoadPage)(self.handle, page as c_int) };
         if handle.is_null() {
             return Err(Error::Damaged(format!("page {} cannot be read", page + 1)));
@@ -268,7 +308,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn with_text<T>(&self, page: usize, read: impl FnOnce(Ptr) -> T) -> Result<T> {
+    pub(crate) fn with_text<T>(&self, page: usize, read: impl FnOnce(Ptr) -> T) -> Result<T> {
         let page = self.page(page)?;
         let text = unsafe { (self.api.FPDFText_LoadPage)(page.1) };
         if text.is_null() {

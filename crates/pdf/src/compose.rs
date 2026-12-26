@@ -8,10 +8,11 @@ use crate::object::{
 };
 use crate::{limits, Error, Outcome, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// One page of the result: which file, which page from zero, and degrees to turn it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Pick {
     pub source: usize,
     pub page: usize,

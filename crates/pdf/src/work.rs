@@ -3,6 +3,7 @@
 
 use crate::compose::{compose, Pick};
 use crate::object::{self, File};
+use crate::order::Order;
 use crate::pdfium::Engine;
 use crate::{edit, protect, reduce, Error, Outcome, Result};
 use std::collections::HashSet;
@@ -48,8 +49,31 @@ pub fn plan(words: &[impl AsRef<str>], counts: &[usize]) -> Result<Vec<Vec<Pick>
             vec![picks((0..count).filter(|p| !out.contains(p)).collect())]
         }
         ["order", list] => vec![picks(pages(list, count)?)],
+        ["plan", order] => vec![Order::read(order)?.picks],
         _ => vec![picks((0..count).collect())],
     })
+}
+
+/// Opens a file with the first password that fits. One too damaged for lopdf goes first through PDFium, which repairs more.
+pub fn load(bytes: Vec<u8>, tries: &[Option<&str>], pdfium: &Path, notes: &mut Vec<String>) -> Result<(Vec<u8>, File)> {
+    let mut last = Error::Password;
+    for &password in tries {
+        match object::open(&bytes, password) {
+            Ok(file) => return Ok((bytes, file)),
+            Err(Error::Damaged(why)) => {
+                let rescued = Engine::load(pdfium)?.open(bytes.clone(), password)?.rescue()?;
+                let file = object::open(&rescued, password)?;
+                notes.push(format!("the damaged file as it was: PDFium repaired it first ({why})"));
+                // PDFium follows the last index only, and what an older one said of the file does not come.
+                if !file.trailer.has(b"Info") && bytes.windows(6).any(|w| w == b"/Info ") {
+                    notes.push("the title, the author and what else the damaged file said of itself".into());
+                }
+                return Ok((rescued, file));
+            }
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
 }
 
 impl Work<'_> {
@@ -59,24 +83,7 @@ impl Work<'_> {
         // Of several files, some may have the password and others none.
         let given = self.password.as_deref();
         let tries = if self.files.len() > 1 && given.is_some() { vec![given, None] } else { vec![given] };
-        let mut last = Error::Password;
-        for password in tries {
-            match object::open(&bytes, password) {
-                Ok(file) => return Ok((bytes, file)),
-                Err(Error::Damaged(why)) => {
-                    let rescued = Engine::load(self.pdfium)?.open(bytes.clone(), password)?.rescue()?;
-                    let file = object::open(&rescued, password)?;
-                    notes.push(format!("the damaged file as it was: PDFium repaired it first ({why})"));
-                    // PDFium follows the last index only, and what an older one said of the file does not come.
-                    if !file.trailer.has(b"Info") && bytes.windows(6).any(|w| w == b"/Info ") {
-                        notes.push("the title, the author and what else the damaged file said of itself".into());
-                    }
-                    return Ok((rescued, file));
-                }
-                Err(error) => last = error,
-            }
-        }
-        Err(last)
+        load(bytes, &tries, self.pdfium, notes)
     }
 
     /// Does it, and gives each result as soon as it is ready. Only `split` has more than one.
@@ -84,6 +91,9 @@ impl Work<'_> {
         let mut notes = Vec::new();
         let words = std::mem::take(&mut self.words);
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        if let ["plan", order] = words[..] {
+            return ready(Order::read(order)?.run(self.files, self.pdfium)?);
+        }
         if words == ["join"] {
             let mut sources = Vec::new();
             for index in 0..self.files.len() {

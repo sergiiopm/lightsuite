@@ -10,6 +10,7 @@
 #![cfg(windows)]
 
 use crate::check::{Known, Originals};
+use crate::facts::{Bookmark, Facts, Finding, Info, Shot};
 use crate::pdfium::{Bitmap, Engine, Reader, Seen};
 use crate::work::Work;
 use crate::{limits, Error, Outcome, Result};
@@ -41,6 +42,16 @@ const FIND: u8 = 4;
 const PROBE: u8 = 5;
 const CRASH: u8 = 6;
 const SEEN: u8 = 7;
+const INFO: u8 = 8;
+const FACTS: u8 = 9;
+const OUTLINE: u8 = 10;
+const SEARCH: u8 = 11;
+const SHOOT: u8 = 12;
+
+/// Shared pixels of the readers of the app, which draw a large page in parts.
+const PART: usize = 64 << 20;
+/// How long a search keeps the reader before letting others in.
+const TURN: Duration = Duration::from_millis(120);
 
 struct Owned(HANDLE);
 // SAFETY: a handle of the kernel can be used from any thread.
@@ -271,6 +282,11 @@ impl Child {
         Child::with(program, dll, file, password, lock, memory, 4096)
     }
 
+    /// One for the window: it draws pages in parts and tells what there is on them.
+    pub fn viewer(program: &Path, dll: &Path, file: &[u8], password: Option<&str>) -> Result<Child> {
+        Child::with(program, dll, file, password, Lock::Low, limits::MEMORY, PART)
+    }
+
     fn with(program: &Path, dll: &Path, file: &[u8], password: Option<&str>, lock: Lock, memory: usize, room: usize) -> Result<Child> {
         let mut shared = Shared::new(file.len().max(1))?;
         shared.bytes()[..file.len()].copy_from_slice(file);
@@ -311,13 +327,45 @@ impl Child {
         }
     }
 
-    pub fn draw(&mut self, page: usize, scale: f32) -> Result<Bitmap> {
-        let size = self.ask(request(DRAW, page, &scale.to_le_bytes()))?;
-        let (width, height) = (number(&size, 0), number(&size, 1));
+    fn told<T: serde::de::DeserializeOwned>(&mut self, kind: u8, page: usize, rest: &[u8]) -> Result<T> {
+        let answer = self.ask(request(kind, page, rest))?;
+        serde_json::from_slice(&answer).map_err(|e| Error::Engine(format!("the reading process gave half an answer: {e}")))
+    }
+
+    pub fn info(&mut self) -> Result<Info> {
+        self.told(INFO, 0, &[])
+    }
+
+    pub fn facts(&mut self, page: usize) -> Result<Facts> {
+        self.told(FACTS, page, &[])
+    }
+
+    pub fn outline(&mut self) -> Result<Vec<Bookmark>> {
+        self.told(OUTLINE, 0, &[])
+    }
+
+    /// Some of the places where `words` are, from a page on, and where to go on.
+    pub fn search(&mut self, words: &str, from: usize) -> Result<Finding> {
+        self.told(SEARCH, from, words.as_bytes())
+    }
+
+    /// A page or a part of it, as blue, green, red and one unused.
+    pub fn shoot(&mut self, shot: &Shot) -> Result<Bitmap> {
+        let size = self.ask(request(SHOOT, 0, &serde_json::to_vec(shot).unwrap_or_default()))?;
+        self.canvas_of(&size)
+    }
+
+    fn canvas_of(&mut self, size: &[u8]) -> Result<Bitmap> {
+        let (width, height) = (number(size, 0), number(size, 1));
         // The numbers come from a process that a hostile file may control.
-        let length = width.checked_mul(height).and_then(|n| n.checked_mul(4)).filter(|n| *n <= CANVAS);
+        let length = width.checked_mul(height).and_then(|n| n.checked_mul(4)).filter(|n| *n <= self.canvas.size);
         let length = length.ok_or_else(|| Error::Engine("the reading process gave a false size".into()))?;
         Ok(Bitmap { width, height, pixels: self.canvas.bytes()[..length].to_vec() })
+    }
+
+    pub fn draw(&mut self, page: usize, scale: f32) -> Result<Bitmap> {
+        let size = self.ask(request(DRAW, page, &scale.to_le_bytes()))?;
+        self.canvas_of(&size)
     }
 
     /// The same with the pixels by the pipe, only to compare its cost.
@@ -636,6 +684,10 @@ fn told(frame: &[u8]) -> Error {
     }
 }
 
+fn json(value: &impl serde::Serialize) -> Result<Vec<u8>> {
+    serde_json::to_vec(value).map_err(|e| Error::Engine(e.to_string()))
+}
+
 fn answer(reader: &Reader, request: &[u8], canvas: &mut [u8]) -> Result<Vec<u8>> {
     let (page, rest) = (number(&request[1..], 0), request.get(9..).unwrap_or_default());
     let sizes = |w: usize, h: usize| [w as u64, h as u64].map(u64::to_le_bytes).concat();
@@ -661,6 +713,15 @@ fn answer(reader: &Reader, request: &[u8], canvas: &mut [u8]) -> Result<Vec<u8>>
             Ok(numbers.flat_map(u64::to_le_bytes).collect())
         }
         TEXT => Ok(reader.text(page)?.into_bytes()),
+        INFO => json(&reader.info()?),
+        FACTS => json(&reader.facts(page)?),
+        OUTLINE => json(&reader.outline()),
+        SEARCH => json(&reader.search(&String::from_utf8_lossy(rest), page, TURN)),
+        SHOOT => {
+            let shot: Shot = serde_json::from_slice(rest).map_err(|e| Error::Engine(e.to_string()))?;
+            let (w, h) = reader.shoot(&shot, canvas)?;
+            Ok(sizes(w, h))
+        }
         FIND => {
             let needle = String::from_utf8_lossy(rest).into_owned();
             let mut count = 0;

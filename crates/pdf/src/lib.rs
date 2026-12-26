@@ -1,5 +1,6 @@
-//! Technical test of the PDF app. PDFium draws, finds and reads text; `lopdf` holds the objects of
-//! the file, and everything that changes it is written here. See `docs/pdf/PDF.md`.
+//! The engine of Prooflight. PDFium draws, finds and reads text; `lopdf` holds the objects of
+//! the file, and everything that changes it is written here. See `docs/pdf/PDF.md`,
+//! and `docs/pdf/ARCHITECTURE.md` for what the window uses, which is [`session`].
 //!
 //! Rules every operation follows:
 //! - without a change the file is returned with the same bytes;
@@ -10,11 +11,15 @@ pub mod check;
 pub mod child;
 pub mod compose;
 pub mod edit;
+pub mod facts;
 pub mod jbig2;
+pub mod notes;
 pub mod object;
+pub mod order;
 pub mod pdfium;
 pub mod protect;
 pub mod reduce;
+pub mod session;
 pub mod unpack;
 pub mod work;
 
