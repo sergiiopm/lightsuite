@@ -157,22 +157,22 @@ const units = (async () => {
 })();
 const counted = (text) => `${[...text.matchAll(/(\d+) passed/g)].reduce((sum, [, count]) => sum + Number(count), 0)} tests`;
 
-/** The tests of the page. What is left out is a fault here: it means that something was not built. */
-async function vitest(name, given) {
-  const passed = (text) => {
-    const total = /Tests\s+(.*)/.exec(text.slice(-3000))?.[1] ?? "";
-    if (!/passed/.test(total) || /skipped/.test(total)) throw Object.assign(new Error("some were left out"), { text: `Error: ${total}` });
-    return total;
-  };
-  try {
-    return passed(await node(name, ["node_modules/vitest/vitest.mjs", "run", "--dir", "tests", ...given], { env: { NO_COLOR: "1" } }));
-  } catch (error) {
-    // A process that dies takes its file with it, and vitest does not count it among those that failed.
-    slowPages = [...new Set([...(error.text ?? "").matchAll(/^ FAIL\s+(\S+\.test\.ts)|while running test file \S*\/apps\/doclight\/(\S+\.test\.ts)/gm)].map(([, file, lost]) => file ?? lost))];
-    throw error;
-  }
+const pageFiles = async () => (await files(path.join(app, "tests"))).filter((file) => file.endsWith(".test.ts")).map((file) => path.relative(app, file).replaceAll("\\", "/"));
+
+/** The tests of the page. What is left out is a fault here: it means that something was not built, or that a process died with its file. */
+async function vitest(name, wanted, workers) {
+  const report = path.join(logs, `${name.replace(/\W+/g, "-")}.json`);
+  await rm(report, { force: true });
+  const given = ["node_modules/vitest/vitest.mjs", "run", "--dir", "tests", ...wanted, "--maxWorkers", `${workers}`, "--reporter", "default", "--reporter", "json", `--outputFile.json=${report}`];
+  const failed = await node(name, given, { env: { NO_COLOR: "1" } }).then(() => null, (error) => error);
+  const { testResults } = JSON.parse(await readFile(report, "utf8"));
+  const whole = testResults.filter(({ status, assertionResults: tests }) => status === "passed" && tests.length && tests.every((test) => test.status === "passed"));
+  const passed = new Set(whole.map(({ name: file }) => path.relative(app, file).replaceAll("\\", "/")));
+  slowPages = wanted.filter((file) => !passed.has(file));
+  if (slowPages.length || failed) throw failed ?? Object.assign(new Error("some were left out"), { text: `Error: not whole: ${slowPages.join(", ")}` });
+  return `${whole.reduce((sum, { assertionResults: tests }) => sum + tests.length, 0)} tests of ${passed.size} files`;
 }
-/** The files of the page tests that failed next to others. */
+/** The files of the page tests that have not passed whole. */
 let slowPages = [];
 
 const app_tests = [
@@ -201,10 +201,10 @@ async function real() {
   await Promise.all([worker(), worker(), worker()]);
   // By themselves: those that failed, in case it was for lack of time, and those that measure.
   if ((await pageTests()) === undefined) {
-    const files = slowPages;
+    const again = slowPages;
     await step("page tests, by themselves", () => {
-      if (!files.length) throw new Error("nobody knows which ones failed");
-      return vitest("page tests, by themselves", [...files, "--maxWorkers", "1"]);
+      if (!again.length) throw new Error("nobody knows which ones failed");
+      return vitest("page tests, by themselves", again, 1);
     });
   }
   for (const one of alone) await step(`${one.title}, by itself`, () => test(one));
@@ -263,8 +263,8 @@ async function installer() {
   if (!existsSync(setup)) throw new Error("Error: there is no installer");
 }
 
-/** After the compilers and the tests of the exe: next to them, 8 GB of memory were not enough. */
-const pageTests = () => step("page tests", () => vitest("page tests", ["--maxWorkers", "4"]), true);
+/** After the compilers and the tests of the exe, and two at a time: with four, 8 GB of memory were not enough. */
+const pageTests = () => step("page tests", async () => vitest("page tests", await pageFiles(), 2), true);
 await Promise.all([units, real(), built.then(() => Promise.all([step("nothing private inside", clean), step("installer", installer)]))]);
 
 if (!only && !failures.length) {
