@@ -229,8 +229,6 @@ impl<'a> Originals<'a> {
             Err(why) => return wrong(format!("PDFium does not read it ({why})")),
         };
         let kept: HashSet<(usize, usize)> = picks.iter().map(|p| (p.source, p.page)).collect();
-        let mut times: HashMap<(usize, usize), usize> = HashMap::new();
-        picks.iter().for_each(|p| *times.entry((p.source, p.page)).or_default() += 1);
         let signed = outcome.lost.iter().any(|l| l.contains("signature"));
         for page in chosen {
             let pick = picks[page];
@@ -248,8 +246,8 @@ impl<'a> Originals<'a> {
             }
             for (&kind, &had) in &was.notes {
                 let has = is.notes.get(&kind).copied().unwrap_or(0);
-                // The boxes of a signature go, and that is said. A repeated page cannot have the same field twice.
-                let fewer = kind == WIDGET && (signed || times[&(pick.source, pick.page)] > 1);
+                // The boxes of a signature go, and that is said.
+                let fewer = kind == WIDGET && signed;
                 if has < (had + added(kind)).saturating_sub(gone(kind)) && !fewer && !(kind == POPUP && popups[0]) {
                     return wrong(format!("page {named} had {had} notes or fields of kind {kind} and has {has}"));
                 }

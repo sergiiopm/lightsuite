@@ -201,15 +201,9 @@ fn sorted(notes: impl Iterator<Item = String>) -> Vec<String> {
     out
 }
 
-/// The notes that each page of the result has to have. The copy of a page used twice has no fields.
+/// The notes that each page of the result has to have.
 fn expected_notes(parts: &[Part], picks: &[Pick]) -> Vec<Vec<String>> {
-    let mut used = HashSet::new();
-    let of = |pick: &Pick| {
-        let part = &parts[pick.source];
-        let copy = !used.insert(part.pages[pick.page]);
-        sorted(part.traces[pick.page].iter().filter(|t| !(copy && t.split(' ').next() == Some("Widget"))).cloned())
-    };
-    picks.iter().map(of).collect()
+    picks.iter().map(|pick| sorted(parts[pick.source].traces[pick.page].iter().cloned())).collect()
 }
 
 // ---------------------------------------------------------------- one file
@@ -333,6 +327,9 @@ fn prepare(mut doc: Document, offset: u32, picked: &BTreeSet<usize>, index: usiz
         .filter_map(|note| note.as_reference().ok())
         .collect();
     let signed = prune_form(&mut doc, &notes, &away, whole, index, report)?;
+    if index > 0 {
+        own_looks(&mut doc, index, report);
+    }
     prune_tags(&mut doc, &pages, &gone, &notes);
 
     // What a removed page had must not stay hidden in the file, whoever still points to it.
@@ -552,6 +549,21 @@ impl Fields<'_> {
             d.set("Kids", left);
         }
         Ok(any)
+    }
+}
+
+/// `NeedAppearances` tells viewers to draw every field again, and in a joined file that would be those of the others too.
+/// So the fields that ask for it get their drawing here, and the order goes.
+fn own_looks(doc: &mut Document, index: usize, report: &mut Report) {
+    let form = doc.catalog().ok().and_then(|c| sub(doc, c, b"AcroForm")).cloned();
+    let Some(mut form) = form.filter(|f| key(doc, f, b"NeedAppearances").as_bool().unwrap_or(false)) else { return };
+    let blind = crate::edit::draw_all(doc);
+    if blind > 0 {
+        report.add(index, format!("{blind} boxes without a drawing: the file left it to each viewer"));
+    }
+    form.remove(b"NeedAppearances");
+    if let Ok(d) = doc.catalog_mut() {
+        d.set("AcroForm", form);
     }
 }
 
@@ -1039,9 +1051,6 @@ fn merge_form(doc: &mut Document, ours: &mut Dictionary, theirs: &Dictionary, in
     if !order.is_empty() {
         form.set("CO", order);
     }
-    if key(doc, &other, b"NeedAppearances").as_bool().unwrap_or(false) {
-        form.set("NeedAppearances", true);
-    }
     let mut resources = sub(doc, &form, b"DR").cloned().unwrap_or_default();
     let mut differ = false;
     for (kind, value) in sub(doc, &other, b"DR").cloned().unwrap_or_default().iter() {
@@ -1215,9 +1224,109 @@ fn reachable_streams(doc: &Document, pages: &HashSet<ObjectId>) -> Vec<ObjectId>
 
 // ---------------------------------------------------------------- writing
 
+/// The fields of the pages that are used twice. A copy fills in apart, so it needs fields of its own, with other names.
+struct CopiedFields {
+    form: Option<Dictionary>,
+    /// The fields without another above, of the whole file.
+    tops: HashSet<ObjectId>,
+    taken: Taken,
+    fields: Vec<Object>,
+    order: Vec<Object>,
+    renamed: usize,
+}
+
+impl CopiedFields {
+    fn new(doc: &Document) -> CopiedFields {
+        let form = doc.catalog().ok().and_then(|c| sub(doc, c, b"AcroForm")).cloned();
+        let list = |name: &[u8]| form.as_ref().map_or_else(Vec::new, |f| array(doc, f, name).to_vec());
+        let (fields, order) = (list(b"Fields"), list(b"CO"));
+        let names = fields.iter().filter_map(|f| Some(field_name(doc, f)?.into_bytes())).collect();
+        let tops = fields.iter().filter_map(|f| f.as_reference().ok()).collect();
+        CopiedFields { form, tops, taken: Taken { names, last: HashMap::new() }, fields, order, renamed: 0 }
+    }
+
+    /// The box for the copy of its page, with the fields above it. `made` has those of this copy, which boxes can share.
+    fn copy(&mut self, doc: &mut Document, widget: ObjectId, page: ObjectId, made: &mut HashMap<ObjectId, ObjectId>) -> ObjectId {
+        let mut chain = vec![widget];
+        while let Some(above) = doc.get_dictionary(chain[chain.len() - 1]).ok().and_then(|d| d.get(b"Parent").ok()?.as_reference().ok()) {
+            if chain.len() > limits::DEPTH || chain.contains(&above) || doc.get_dictionary(above).is_err() {
+                break;
+            }
+            chain.push(above);
+        }
+        let mut parent: Option<ObjectId> = None;
+        for old in chain.into_iter().rev() {
+            if let Some(&known) = made.get(&old) {
+                parent = Some(known);
+                continue;
+            }
+            let Ok(mut d) = doc.get_dictionary(old).cloned() else { continue };
+            d.remove(b"Kids");
+            d.remove(b"StructParent");
+            if old == widget {
+                d.set("P", page);
+                if let Some(look) = d.get(b"AP").ok().cloned() {
+                    d.set("AP", own_look(doc, &look, 0));
+                }
+            }
+            match parent {
+                Some(parent) => d.set("Parent", parent),
+                None => {
+                    d.remove(b"Parent");
+                    if let Ok(name) = key(doc, &d, b"T").as_str().map(text) {
+                        d.set("T", text_string(&self.taken.give_text(&name)));
+                        self.renamed += 1;
+                    }
+                }
+            }
+            let new = doc.add_object(d);
+            made.insert(old, new);
+            if let Some(above) = parent.and_then(|p| dict_mut(doc, p)) {
+                match above.get_mut(b"Kids").and_then(Object::as_array_mut) {
+                    Ok(kids) => kids.push(new.into()),
+                    Err(_) => above.set("Kids", vec![new.into()]),
+                }
+            } else if self.tops.contains(&old) {
+                self.fields.push(new.into());
+            }
+            if self.order.contains(&old.into()) {
+                self.order.push(new.into());
+            }
+            parent = Some(new);
+        }
+        made[&widget]
+    }
+
+    /// Says if the second form of XFA was taken out: it does not know the copies, and a reader that follows it hides them.
+    fn finish(self, doc: &mut Document) -> bool {
+        let (true, Some(mut form)) = (self.renamed > 0, self.form) else { return false };
+        let second = form.remove(b"XFA").is_some();
+        form.set("Fields", self.fields);
+        if !self.order.is_empty() {
+            form.set("CO", self.order);
+        }
+        if let Ok(d) = doc.catalog_mut() {
+            d.set("AcroForm", form);
+        }
+        second
+    }
+}
+
+/// The drawings of a box, for a copy of it: a program can change them where they are when it fills one in.
+fn own_look(doc: &mut Document, look: &Object, depth: usize) -> Object {
+    match get(doc, look).clone() {
+        Object::Dictionary(d) if depth < 3 => {
+            Object::Dictionary(d.iter().map(|(name, value)| (name.clone(), own_look(doc, value, depth + 1))).collect())
+        }
+        stream @ Object::Stream(_) => doc.add_object(stream).into(),
+        other => other,
+    }
+}
+
 fn build_pages(doc: &mut Document, catalog: ObjectId, picks: &[Pick], ids: &[Vec<ObjectId>], report: &mut Report) -> Result<()> {
     let tree = doc.add_object(Dictionary::new());
     let (mut kids, mut used) = (Vec::with_capacity(picks.len()), HashSet::new());
+    let mut copied = CopiedFields::new(doc);
     for pick in picks {
         let original = ids[pick.source][pick.page];
         let mut page = doc.get_dictionary(original)?.clone();
@@ -1228,19 +1337,28 @@ fn build_pages(doc: &mut Document, catalog: ObjectId, picks: &[Pick], ids: &[Vec
             page.remove(b"StructParents");
             let mut own = Vec::new();
             let mut copies: HashMap<ObjectId, ObjectId> = HashMap::new();
+            let copy = doc.add_object(Dictionary::new());
+            let (mut made, before) = (HashMap::new(), copied.renamed);
             for note in array(doc, &page, b"Annots").to_vec() {
-                match dict(doc, &note).cloned() {
-                    Some(d) if is_name(doc, &d, b"Subtype", b"Widget") => {
-                        report.add(pick.source, format!("form fields in the copy of page {}", pick.page + 1))
+                match (dict(doc, &note).cloned(), &note) {
+                    (Some(d), Object::Reference(id)) if is_name(doc, &d, b"Subtype", b"Widget") => {
+                        own.push(copied.copy(doc, *id, copy, &mut made).into());
                     }
-                    Some(mut d) => {
+                    (Some(mut d), _) => {
                         d.remove(b"StructParent");
+                        if d.has(b"P") {
+                            d.set("P", copy);
+                        }
                         let copy = doc.add_object(d);
                         copies.extend(note.as_reference().map(|old| (old, copy)));
                         own.push(Object::Reference(copy));
                     }
-                    None => {}
+                    _ => {}
                 }
+            }
+            if copied.renamed > before {
+                let count = copied.renamed - before;
+                report.add(pick.source, format!("the name of {count} fields in the copy of page {}: they now end in a number", pick.page + 1));
             }
             // The box of a comment and its replies speak of the copy, not of the note of the first page.
             for &copy in copies.values() {
@@ -1254,7 +1372,7 @@ fn build_pages(doc: &mut Document, catalog: ObjectId, picks: &[Pick], ids: &[Vec
                 }
             }
             page.set("Annots", own);
-            doc.add_object(Dictionary::new())
+            copy
         };
         if pick.turn % 360 != 0 {
             let now = key(doc, &page, b"Rotate").as_i64().unwrap_or(0);
@@ -1263,6 +1381,9 @@ fn build_pages(doc: &mut Document, catalog: ObjectId, picks: &[Pick], ids: &[Vec
         page.set("Parent", tree);
         doc.objects.insert(id, page.into());
         kids.push(Object::Reference(id));
+    }
+    if copied.finish(doc) {
+        report.add(picks[0].source, "XFA version of the form: only the normal fields stay");
     }
     let count = kids.len() as i64;
     doc.objects.insert(

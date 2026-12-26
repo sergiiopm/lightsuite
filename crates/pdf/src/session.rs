@@ -620,7 +620,14 @@ impl Job {
         let place = |source: usize| used.iter().position(|s| *s == source);
         let plan = &self.plan;
         let pages: HashSet<(usize, usize)> = plan.sheets.iter().map(|s| (s.source, s.page)).collect();
+        // The file that was opened gives the password, also when none of its pages is left.
+        let joined = used.first().is_some_and(|s| *s != 0);
+        let lock = match (&plan.lock, &self.sources[0].password) {
+            (Lock::Keep, Some(own)) if joined => Lock::Put(own.clone()),
+            (lock, _) => lock.clone(),
+        };
         let order = Order {
+            joined,
             passwords: used.iter().map(|s| self.sources[*s].password.clone()).collect(),
             picks: plan.sheets.iter().filter_map(|s| Some(Pick { source: place(s.source)?, page: s.page, turn: s.turn })).collect(),
             values: plan.values.iter().filter_map(|((source, name), v)| Some((place(*source)?, name.clone(), v.clone()))).collect(),
@@ -636,7 +643,7 @@ impl Job {
                 .filter_map(|n| Some(Note { page: plan.sheets.iter().position(|s| s.id == n.sheet)?, ..n.note.clone() }))
                 .collect(),
             size: plan.size,
-            lock: plan.lock.clone(),
+            lock,
         };
         (used.iter().map(|s| &self.sources[*s]).collect(), order)
     }

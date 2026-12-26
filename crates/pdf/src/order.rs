@@ -2,6 +2,7 @@
 //! where the operations are put together.
 
 use crate::compose::{compose, Pick};
+use crate::object::Right;
 use crate::pdfium::Rect;
 use crate::{edit, notes, protect, reduce, work, Error, Outcome, Result};
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,8 @@ use std::path::Path;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Order {
+    /// The first source was joined, not opened: the file that was opened has no pages left. Its password does not come.
+    pub joined: bool,
     /// The password of each source.
     pub passwords: Vec<Option<String>>,
     /// The pages of the result.
@@ -95,7 +98,7 @@ pub enum Size {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lock {
-    /// The one of the first source, if it has any.
+    /// The one of the file that was opened, if it has any.
     #[default]
     Keep,
     Put(String),
@@ -114,7 +117,7 @@ impl Order {
     /// The one that opens the result.
     pub fn result_password(&self) -> Option<&str> {
         match &self.lock {
-            Lock::Keep => self.password(0),
+            Lock::Keep => self.password(0).filter(|_| !self.joined),
             Lock::Put(new) => Some(new),
             Lock::Off => None,
         }
@@ -150,8 +153,16 @@ impl Order {
         if sources.is_empty() {
             return Err(Error::Refused("no files".into()));
         }
-        let password = self.password(0);
-        let whole = !many && self.picks.len() == sources[0].2 && self.picks.iter().enumerate().all(|(n, p)| p.page == n && p.source == 0);
+        let mut password = self.password(0);
+        let loose = self.joined && sources[0].1.encryption_state.is_some();
+        if loose {
+            // Of a file that was joined only the pages come, and who cannot take its protection off cannot take them.
+            sources[0].1.allows(Right::All)?;
+            sources[0].1.doc.encryption_state = None;
+            password = None;
+            lost.push("password protection: a joined file does not bring its own".into());
+        }
+        let whole = !loose && !many && self.picks.len() == sources[0].2 && self.picks.iter().enumerate().all(|(n, p)| p.page == n && p.source == 0);
         let mut bytes = Vec::new();
         let mut take = |outcome: Outcome| {
             for line in outcome.lost {
@@ -194,6 +205,7 @@ impl Order {
         match &self.lock {
             Lock::Keep => {}
             Lock::Put(new) => bytes = take(protect::protect(&bytes, password, new)?),
+            Lock::Off if password.is_none() && self.joined => {}
             Lock::Off => bytes = take(protect::unprotect(&bytes, password.unwrap_or(""))?),
         }
         Ok(Outcome { bytes, lost })

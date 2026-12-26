@@ -1011,3 +1011,86 @@ fn fields_written_inside_their_list_stay_and_a_signature_among_them_is_told() {
     assert_eq!(fields.iter().map(named).collect::<Vec<_>>(), ["one", "two"]);
     assert_eq!(array(&doc, pdf::object::dict(&doc, &fields[1]).unwrap(), b"Kids").iter().map(named).collect::<Vec<_>>(), ["three"]);
 }
+
+// ---------------------------------------------------------------- the review of the first beta
+
+#[test]
+fn b1_the_copy_of_a_page_keeps_its_fields_with_other_names() {
+    let more = vec![
+        text_of(20, "<</Type/Annot/Subtype/Widget/FT/Tx/T(name)/V(Ana)/Rect[10 10 90 30]/P 3 0 R/AP<</N 30 0 R>>>>"),
+        // One field with a box in each page, and one of two boxes in the same page.
+        text_of(21, "<</FT/Tx/T(both)/V(x)/Kids[22 0 R 23 0 R]>>"),
+        text_of(22, "<</Type/Annot/Subtype/Widget/Parent 21 0 R/Rect[10 40 90 60]/P 3 0 R>>"),
+        text_of(23, "<</Type/Annot/Subtype/Widget/Parent 21 0 R/Rect[10 40 90 60]/P 4 0 R>>"),
+        text_of(24, "<</FT/Btn/Ff 32768/T(pick)/V/a/Kids[25 0 R 26 0 R]>>"),
+        text_of(25, "<</Type/Annot/Subtype/Widget/Parent 24 0 R/Rect[10 70 20 80]/AS/a/AP<</N<</a 30 0 R>>>>>>"),
+        text_of(26, "<</Type/Annot/Subtype/Widget/Parent 24 0 R/Rect[30 70 40 80]/AS/Off/AP<</N<</b 30 0 R>>>>>>"),
+        stream(30, "/Type/XObject/Subtype/Form/BBox[0 0 9 9]", b"0 0 9 9 re f"),
+    ];
+    let notes = |n| ["/Annots[20 0 R 22 0 R 25 0 R 26 0 R]", "/Annots[23 0 R]"][n as usize].to_string();
+    let file = pages(2, "/AcroForm<</Fields[20 0 R 21 0 R 24 0 R]/CO[20 0 R]/XFA(<xdp/>)>>", notes, more);
+    let made = only(&file, &[0, 0, 1, 0]);
+    says(&made, "the name of 3 fields in the copy of page 1");
+    says(&made, "XFA version of the form");
+    assert!(!made.lost.iter().any(|l| l.contains("form fields")), "{:?}", made.lost);
+    let doc = load(&made.bytes);
+    let fields: Vec<(String, String)> = pdf::edit::fields(&doc).into_iter().map(|f| (f.name, f.value)).collect();
+    let own = |end: &str| [("name", "Ana"), ("both", "x"), ("pick", "a")].map(|(n, v)| (format!("{n}{end}"), v.to_string()));
+    assert_eq!(fields, [own(""), own("-2"), own("-3")].concat());
+    let ids: Vec<_> = doc.get_pages().into_values().collect();
+    let boxes = |page: usize| array(&doc, doc.get_dictionary(ids[page]).unwrap(), b"Annots").to_vec();
+    assert_eq!([0, 1, 2, 3].map(|p| boxes(p).len()), [4, 4, 1, 4]);
+    for page in [1, 3] {
+        for (at, note) in boxes(page).iter().enumerate() {
+            let d = pdf::object::dict(&doc, note).unwrap();
+            assert!(at != 0 || d.get(b"P").unwrap().as_reference().unwrap() == ids[page]);
+            assert!(!boxes(0).contains(note));
+        }
+    }
+    let form = sub(&doc, doc.catalog().unwrap(), b"AcroForm").unwrap();
+    assert_eq!(array(&doc, form, b"CO").len(), 3);
+    assert!(!form.has(b"XFA"), "it does not know the copies");
+    // What is written in the copy stays out of the first one.
+    let filled = pdf::edit::fill(&made.bytes, None, &[("name-2".into(), "Eva".into())]).unwrap().bytes;
+    let values: Vec<String> = pdf::edit::fields(&load(&filled)).into_iter().filter(|f| f.name.starts_with("name")).map(|f| f.value).collect();
+    assert_eq!(values, ["Ana", "Eva", "Ana"]);
+}
+
+#[test]
+fn b3_a_page_taken_out_does_not_keep_the_numbers_of_the_whole_file() {
+    let more = vec![text_of(70_001, "<</Type/Annot/Subtype/Link/Rect[0 0 9 9]/Dest[4 0 R/Fit]/Lost 60000 0 R>>")];
+    let file = pages(2, "", |_| "/Annots[70001 0 R]".into(), more);
+    let doc = load(&only(&file, &[1]).bytes);
+    assert!(doc.objects.keys().all(|id| id.0 < 20 && id.1 == 0), "{:?}", doc.objects.keys());
+    let page = doc.get_pages()[&1];
+    let link = pdf::object::dict(&doc, &array(&doc, doc.get_dictionary(page).unwrap(), b"Annots")[0]).unwrap();
+    assert_eq!(array(&doc, link, b"Dest")[0].as_reference().unwrap(), page);
+    // What pointed to nothing does not point to another object now.
+    assert!(link.get(b"Lost").map_or(true, |o| matches!(o, Object::Null)));
+}
+
+#[test]
+fn b4_a_joined_form_that_leaves_its_drawing_to_the_viewer_does_not_touch_the_others() {
+    let asks = |field: &str| {
+        let form = "/AcroForm<</NeedAppearances true/DA(/Helv 10 Tf 0 g)/Fields[20 0 R]>>";
+        pages(1, form, |_| "/Annots[20 0 R]".into(), vec![text_of(20, &format!("<</Type/Annot/Subtype/Widget/Rect[10 10 90 30]/T(second){field}>>"))])
+    };
+    let first = with_field("(first)", "/V(one)");
+    let needs = |doc: &Document| sub(doc, doc.catalog().unwrap(), b"AcroForm").unwrap().has(b"NeedAppearances");
+    let drawing = |doc: &Document| {
+        let named = |d: &&lopdf::Dictionary| key(doc, d, b"T").as_str().is_ok_and(|t| text(t) == "second");
+        let ap = sub(doc, doc.objects.values().filter_map(|o| o.as_dict().ok()).find(named).unwrap(), b"AP")?;
+        Some(text(&key(doc, ap, b"N").as_stream().ok()?.get_plain_content().ok()?))
+    };
+    let made = join(&[&first, &asks("/FT/Tx/V(two)")]).unwrap();
+    let doc = load(&made.bytes);
+    assert!(!needs(&doc) && drawing(&doc).unwrap().contains("(two) Tj"));
+    assert!(!made.lost.iter().any(|l| l.contains("without a drawing")));
+    let list = load(&join(&[&first, &asks("/FT/Ch/Ff 131072/Opt[[(c1)(Red)][(c2)(Blue)]]/V(c2)")]).unwrap().bytes);
+    assert!(drawing(&list).unwrap().contains("(Blue) Tj"));
+    // A button has no value to draw, and that is said.
+    let button = join(&[&first, &asks("/FT/Btn/Ff 65536")]).unwrap();
+    assert!(!needs(&load(&button.bytes)));
+    says(&button, "1 boxes without a drawing");
+    assert!(needs(&load(&join(&[&asks("/FT/Tx/V(two)"), &first]).unwrap().bytes)), "the first file keeps what it asks for");
+}

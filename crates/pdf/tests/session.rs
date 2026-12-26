@@ -216,3 +216,49 @@ fn pictures_make_a_file_and_pages_make_pictures() {
     near(1, 45, 120, true);
     assert!(pdf::pictures::to_pdf([("c.jpg", &jpeg[..90])]).is_err());
 }
+
+#[test]
+fn the_password_is_that_of_the_file_that_was_opened_whatever_pages_are_left() {
+    let Some(desk) = desk() else { return };
+    let plain = file(&["uno", "dos"]);
+    let shut = |word: &str, key: &str| {
+        let mut one = Session::open(&desk, "a.pdf", file(&[word]), None).unwrap();
+        one.edit(Edit::Lock { lock: Lock::Put(key.into()) }, false).unwrap();
+        one.job().run().unwrap().bytes
+    };
+    // Opened and what is joined, with the password that the result has to have.
+    let cases = [
+        (shut("ana", "clave"), Some("clave"), plain.clone(), None),
+        (plain.clone(), None, shut("eva", "otra"), Some("otra")),
+        (shut("ana", "clave"), Some("clave"), shut("eva", "otra"), Some("otra")),
+    ];
+    for (opened, own, joined, other) in cases {
+        for left in ["both", "joined", "opened"] {
+            let mut session = Session::open(&desk, "a.pdf", opened.clone(), own.map(Into::into)).unwrap();
+            let pages = session.order().len();
+            let source = session.add(Arc::new(Source::open(&desk, "b.pdf", joined.clone(), other.map(Into::into)).unwrap()));
+            session.edit(Edit::Insert { source, pages: None, to: pages }, false).unwrap();
+            let sheets = session.order();
+            match left {
+                "joined" => session.edit(Edit::Remove { sheets: sheets[..pages].to_vec() }, false).unwrap(),
+                "opened" => session.edit(Edit::Remove { sheets: sheets[pages..].to_vec() }, false).unwrap(),
+                _ => {}
+            }
+            assert_eq!(session.view().locked, own.is_some(), "what the bar says");
+            let job = session.job();
+            assert_eq!(job.password().as_deref(), own);
+            let made = job.run().unwrap().bytes;
+            assert_eq!(matches!(Session::open(&desk, "c.pdf", made.clone(), None), Err(Error::Password)), own.is_some(), "{left}, {own:?}");
+            assert!(!words(&desk, made, own).is_empty());
+        }
+    }
+    // Taken off on purpose, also with pages of another only.
+    let mut session = Session::open(&desk, "a.pdf", shut("ana", "clave"), Some("clave".into())).unwrap();
+    let source = session.add(Arc::new(Source::open(&desk, "b.pdf", shut("eva", "otra"), Some("otra".into())).unwrap()));
+    session.edit(Edit::Insert { source, pages: None, to: 1 }, false).unwrap();
+    let first = session.order()[0];
+    session.edit(Edit::Remove { sheets: vec![first] }, false).unwrap();
+    session.edit(Edit::Lock { lock: Lock::Off }, false).unwrap();
+    assert!(!session.view().locked);
+    assert_eq!(words(&desk, session.job().run().unwrap().bytes, None), ["eva"]);
+}

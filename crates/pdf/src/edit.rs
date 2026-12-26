@@ -626,6 +626,42 @@ fn draw(edit: &mut Editing, field: &Field, value: &str, chosen: &[usize]) -> Res
     Ok(drawn)
 }
 
+/// Draws the value of every field to write in or to choose from, for a file that leaves it to each viewer. Says how many
+/// boxes are left without any drawing.
+pub(crate) fn draw_all(doc: &mut Document) -> usize {
+    let mut blind = 0;
+    for field in fields(doc) {
+        let chosen: Vec<usize> = match field.kind {
+            Kind::Choice => {
+                let has = |v: &str| field.options.iter().position(|o| o.code == v).or_else(|| field.options.iter().position(|o| o.text == v));
+                let mut chosen: Vec<usize> = field.value.lines().filter_map(has).collect();
+                chosen.sort_unstable();
+                chosen.dedup();
+                chosen
+            }
+            _ => Vec::new(),
+        };
+        let shown = chosen.first().map_or(field.value.as_str(), |&i| &field.options[i].text);
+        for &widget in &field.boxes {
+            let Ok(d) = doc.get_dictionary(widget) else { continue };
+            let has = sub(doc, d, b"AP").is_some_and(|ap| *key(doc, ap, b"N") != Object::Null);
+            // Text with its own form, and bar codes, are drawn by who made them.
+            let special = [d, doc.get_dictionary(field.id).unwrap_or(d)].iter().any(|d| d.has(b"RV") || d.has(b"PMD"));
+            let ours = matches!(field.kind, Kind::Text | Kind::Choice) && !(has && special);
+            match ours.then(|| appearance(doc, widget, &field, shown, &chosen)).flatten() {
+                Some(look) => {
+                    let look = doc.add_object(look);
+                    if let Some(d) = crate::object::dict_mut(doc, widget) {
+                        d.set("AP", one("N", look));
+                    }
+                }
+                None => blind += usize::from(!has && field.kind != Kind::Signature),
+            }
+        }
+    }
+    blind
+}
+
 /// Whether the file carries the font that draws the value, as PDF/A and PDF/UA ask.
 fn has_font(doc: &Document, widget: ObjectId, field: &Field) -> bool {
     let own = doc.get_dictionary(widget).ok().and_then(|d| key(doc, d, b"DA").as_str().ok()).map(text);

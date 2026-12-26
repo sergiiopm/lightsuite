@@ -7,7 +7,7 @@ use lopdf::{
     dictionary, Dictionary, Document, EncryptionState, IncrementalDocument, LoadOptions, Object, ObjectId, ObjectStream, Permissions,
     SaveOptions, Writer,
 };
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -586,8 +586,8 @@ pub fn write(doc: &mut Document) -> Result<Vec<u8>> {
     doc.trailer.remove(b"XRefStm");
     // Containers of the old file, which the writer leaves out but would still count.
     doc.objects.retain(|_, o| !matches!(o.type_name(), Ok(b"ObjStm" | b"XRef")));
-    doc.max_id = doc.objects.keys().map(|id| id.0).max().unwrap_or(0);
     settle_identity(doc)?;
+    renumber(doc);
     if let Some(state) = doc.encryption_state.take() {
         return write_protected(doc, &state);
     }
@@ -599,6 +599,33 @@ pub fn write(doc: &mut Document) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     doc.save_with_options(&mut out, options)?;
     Ok(out)
+}
+
+/// Numbers the objects from one, with no gaps. A few pages of a big file would keep numbers over what qpdf believes of so
+/// few bytes, and it refuses the file. What pointed to nothing says so, or it would point to another object.
+fn renumber(doc: &mut Document) {
+    fn point(object: &mut Object, new: &HashMap<ObjectId, u32>) {
+        match object {
+            Object::Reference(id) => match new.get(id) {
+                Some(&number) => *id = (number, 0),
+                None => *object = Object::Null,
+            },
+            Object::Array(items) => items.iter_mut().for_each(|o| point(o, new)),
+            Object::Dictionary(d) => d.iter_mut().for_each(|(_, o)| point(o, new)),
+            Object::Stream(s) => s.dict.iter_mut().for_each(|(_, o)| point(o, new)),
+            _ => {}
+        }
+    }
+    let new: HashMap<ObjectId, u32> = doc.objects.keys().copied().zip(1..).collect();
+    doc.objects = std::mem::take(&mut doc.objects)
+        .into_iter()
+        .map(|(id, mut object)| {
+            point(&mut object, &new);
+            ((new[&id], 0), object)
+        })
+        .collect();
+    doc.trailer.iter_mut().for_each(|(_, o)| point(o, &new));
+    doc.max_id = new.len() as u32;
 }
 
 /// The two strings that identify a file. In a protected one they are part of the lock, so they cannot be other objects,
