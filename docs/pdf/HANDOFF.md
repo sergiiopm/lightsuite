@@ -8,10 +8,10 @@ Branch `feat/pdf-discovery`, from local `main` at cccfe11. Nothing is pushed or 
 ## Start here (26 December 2026)
 
 - **It is called Prooflight.** Mark Cinta with magenta `#c2189b`, only in the mark. The interface is Página, with the table of Mesa on stepping back.
-- **The app is in `apps/prooflight`**, by `ARCHITECTURE.md`. Written and being tested in the real app: reading, finding, the table, reducing, password,
-  pictures, forms, notes, signing, printing and recovery. What it does not do is in its `README.md`.
-- **Known fault in `20f0c68`, no test sees it.** On joining, some fields lose their `/DA` (font and size). It is in `merge_form`, `compose.rs`.
-- **Known fault, silent.** On rescuing `Broken_Offsets` the properties go and the warning of `work.rs` is not given.
+- **The app is in `apps/prooflight`**, by `ARCHITECTURE.md`, with all of the first version: reading, finding, the table, reducing, password,
+  pictures, forms, notes, signing, printing and recovery, each with its tests in the real app. What it does not do is in its `README.md`.
+- **The two faults that were known are fixed**, with tests: the `/DA` that some fields lost on joining, and the warning of the properties that go on rescuing `Broken_Offsets`.
+- **Left:** a review by somebody else and its round of fixes. The installer is made with `beta.mjs`, by steps with `--only` when a turn is short.
 - **Half done, not committed:** the judge, `tools/pdf-qa` (`README.md`, `pdfqa/{facts,judge,make,selftest,capped,odd}.py`). The new `odd.py` and the 48 cases of `selftest` have not been run whole.
 - **To verify** with odd files: notes of `comments~direct.pdf` after joining, a link in `file_pdfjs_form~direct.pdf`, page labels with an indirect `/St`.
 

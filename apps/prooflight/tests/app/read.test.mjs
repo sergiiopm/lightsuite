@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { hands, place, run, until } from "./harness.mjs";
+import { given, hands, place, run, until } from "./harness.mjs";
 import { lines, pdf } from "./pdf.mjs";
 
 const at = await place();
@@ -65,7 +65,7 @@ const failed = await run("read", {
     for (let time = 0; time < 5; time++) await t.press("Control++");
     await t.statusIs("Página 8 de 40");
     const width = await t.page.evaluate(() => document.querySelector(".leaf").getBoundingClientRect().width);
-    await until(() => t.page.evaluate(() => document.querySelector(".leaf[data-now] .near") !== null || document.querySelector(".leaf[data-now] .picture").naturalWidth >= document.querySelector(".leaf").getBoundingClientRect().width * devicePixelRatio - 1), "not sharp when it is seen big");
+    await until(() => t.page.evaluate(() => document.querySelector(".leaf[data-now] .near") !== null || document.querySelector(".leaf[data-now] .picture")?.naturalWidth >= document.querySelector(".leaf").getBoundingClientRect().width * devicePixelRatio - 1), "not sharp when it is seen big");
     await t.press("Control+0");
     await t.statusIs("Página 8 de 40");
     assert(await t.page.evaluate(() => document.querySelector(".leaf").getBoundingClientRect().width) < width / 1.9);
@@ -111,8 +111,9 @@ const failed = await run("read", {
   async "links lead to their page, and outside only through Windows"(t) {
     await t.press("Control+Home");
     await t.page.waitForSelector(".leaf[data-now] .links a");
-    await t.page.evaluate(() => document.querySelectorAll(".leaf[data-now] .links a")[1].click());
-    await until(async () => (await readFile(path.join(at.data, "opened"), "utf8").catch(() => "")).includes("https://example.org/x"), "the address was not asked for");
+    // The build that is given out would open the browser of who uses the PC.
+    if (!given) await t.page.evaluate(() => document.querySelectorAll(".leaf[data-now] .links a")[1].click());
+    if (!given) await until(async () => (await readFile(path.join(at.data, "opened"), "utf8").catch(() => "")).includes("https://example.org/x"), "the address was not asked for");
     await t.page.evaluate(() => document.querySelector(".leaf[data-now] .links a").click());
     await t.statusIs("Página 21 de 40");
   },
@@ -130,13 +131,14 @@ const failed = await run("read", {
     await t.tabsAre("*Long | Side");
     await t.statusIs("Página 21 de 40");
   },
-  async "it is printed"(t) {
+  // And it would show the dialog of Windows.
+  ...(given ? {} : { async "it is printed"(t) {
     await writeFile(path.join(at.data, "trouble"), "paper 1");
     await t.press("Control+Tab");
     await t.press("Control+p");
     await until(async () => ((await stat(path.join(at.data, "paper.pdf")).catch(() => null))?.size ?? 0) > 1000, "nothing was printed", 30);
     assert.equal((await readFile(path.join(at.data, "paper.pdf"))).subarray(0, 5).toString(), "%PDF-");
-  },
+  } }),
 }, hands(await at.start([long])));
 await at.clean();
 process.exit(failed);
