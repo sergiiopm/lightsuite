@@ -5,4 +5,5 @@ import "./commands";
 import "./dialogs";
 import "./editor";
 import "./messages";
+import "./missing";
 import "./shell";

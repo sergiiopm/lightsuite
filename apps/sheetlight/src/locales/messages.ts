@@ -12,6 +12,10 @@ const texts = {
   insertWhole: ["No se pueden insertar celdas con toda la hoja seleccionada.", "Cells cannot be inserted with the whole sheet selected."],
   deleteWhole: ["No se puede eliminar toda la hoja.", "The whole sheet cannot be deleted."],
   sortNeedsData: ["Selecciona una celda de un rango con datos para ordenar.", "Select a cell in a range with data to sort it."],
+  sortedUnder: ["La fila {row} se ha quedado arriba, como encabezado.", "Row {row} stayed at the top, as a header."],
+  sortItToo: ["Ordenarla también", "Sort it too"],
+  sortedAll: ["La fila {row} se ha ordenado con las demás.", "Row {row} was sorted with the others."],
+  itIsHeader: ["Es un encabezado", "It is a header"],
   filterNeedsData: ["Selecciona una celda de un rango con datos para filtrar.", "Select a cell in a range with data to filter it."],
   column: ["Columna {name}", "Column {name}"],
   notFound: ["No se encuentra \"{text}\".", "\"{text}\" was not found."],
@@ -58,6 +62,9 @@ const texts = {
   // Fidelity
   and: ["y", "and"],
   willLose: ["Este archivo contiene {list} que Sheetlight no admite y que se perderán al guardarlo.", "This file has {list} that Sheetlight does not support and that will be lost when you save it."],
+  unseen: ["En este libro hay {list} que Sheetlight no muestra.", "This workbook has {list} that Sheetlight does not show."],
+  still: ["Aquí no se puede editar ni actualizar {list}.", "It is not possible to edit or refresh {list} here."],
+  nothingLost: ["Al guardar no se pierde nada de eso.", "None of that is lost when you save."],
   formulasDiffer: [
     "Una fórmula no da aquí el mismo resultado que en Excel. Al guardar se conserva, y Excel la vuelve a calcular.|{count} fórmulas no dan aquí el mismo resultado que en Excel. Al guardar se conservan, y Excel las vuelve a calcular.",
     "One formula does not give the same result here as in Excel. It is kept when you save, and Excel calculates it again.|{count} formulas do not give the same result here as in Excel. They are kept when you save, and Excel calculates them again.",

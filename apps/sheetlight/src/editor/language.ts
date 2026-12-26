@@ -262,6 +262,21 @@ const UNARY = new Set(["+", "-", "@"]);
 /** `A1:B2`, or a part of a table. */
 const isPlace = ({ type, text }: Token) => type === "ref" || (type === "name" && text.endsWith("]"));
 
+/** `[Libro.xlsx]Hoja1!`, also with its folder. */
+const OTHER_BOOK = /'[^']*\[[^\]]+\][^']*'!|\[[^[\]]+\][^\s'!()[\]*/+\-&=<>,;^:]*!/u;
+/** `Ene:Dic!`. What comes after another `!` is the end of a range. */
+const SEVERAL_SHEETS = /'[^':]+:[^':]+'!|(?<![!$.\p{L}\p{N}_])(?!\p{L}{1,3}\d+:)[\p{L}_][\p{L}\p{N}_.]*:[\p{L}_][\p{L}\p{N}_.]*!/u;
+
+/** A reference that Excel has and is not calculated here. It is not a mistake of who writes, and it is said as what it is. */
+export function notHere(formula: string): FormulaProblem | null {
+  const text = formula.replace(/"[^"]*"/g, (quoted) => " ".repeat(quoted.length));
+  for (const [what, key] of [[OTHER_BOOK, "otherBooks"], [SEVERAL_SHEETS, "severalSheets"]] as const) {
+    const found = what.exec(text);
+    if (found) return { message: translate(`missing.${key}`), start: found.index, end: found.index + found[0].length };
+  }
+  return null;
+}
+
 /**
  * Cheap check before sending a formula to the engine, which has its own and the last word.
  * Null when nothing obvious is wrong.

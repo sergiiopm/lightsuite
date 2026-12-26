@@ -106,7 +106,7 @@ function Banner({ session }: { session: WorkbookSession }) {
   useLanguage();
   const controller = useController();
   const { info, warningsDismissed, csvHintDismissed } = useStore(session.meta);
-  const { message, preserved, editable } = summarizeFidelity(info.warnings);
+  const { message, limits, preserved, editable } = summarizeFidelity(info.warnings);
   const kept = [...preserved, ...editable];
   const close = (patch: Parameters<WorkbookSession["patchMeta"]>[0]) => (
     <IconButton icon="x" label={t("shell.dismiss")} onClick={() => {
@@ -122,6 +122,7 @@ function Banner({ session }: { session: WorkbookSession }) {
       </div>
     );
   }
+  if (limits && !warningsDismissed) return <div role="status" className="banner"><p>{limits}</p>{close({ warningsDismissed: true })}</div>;
   if (!info.csv || info.sourceFormat !== "csv" || csvHintDismissed || session.source.kind === "new") return null;
   return (
     <div className="banner">

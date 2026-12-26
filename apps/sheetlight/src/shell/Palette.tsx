@@ -10,6 +10,7 @@ import { formatShortcut } from "@/hooks/shortcuts";
 import { useStore } from "@/hooks/store";
 import { sessionFileName } from "@/hooks/workbook-session";
 import { SYNONYMS, type CommandText } from "@/locales/commands";
+import { MISSING, type Missing } from "@/locales/missing";
 import { useController } from "./context";
 
 interface Entry { key: string; text: string; words?: string; hint?: string; run(): void }
@@ -52,6 +53,14 @@ export function commandsFor(commands: Entry[], query: string): Entry[] {
   return [...exact, ...found.filter((entry) => !exact.includes(entry))];
 }
 
+const absent = (Object.keys(MISSING) as Missing[]).map((id) => {
+  const [text, ...words] = MISSING[id].split(", ");
+  return { id, text, words: words.join(", ") };
+});
+
+/** What is looked for and is not here. */
+export const missingFor = (query: string): Missing[] => (fold(query.trim()).length < 3 ? [] : searchBy(absent, query, 1).map(({ id }) => id));
+
 export function Palette() {
   const { palette } = useController();
   return useStore(palette) ? <PaletteDialog /> : null;
@@ -87,6 +96,7 @@ function PaletteDialog() {
     ? [{ key: "ref", text: t("shell.goToRef", { ref: typed.toUpperCase() }), run: () => void goTo(controller, typed).then((error) => { if (error) controller.notify(error, "error"); }) }] : [];
   const actions = commandsFor(commands, query);
   const places = [...reference, ...searchBy(known, query, typed ? 30 : 12)];
+  const missing = missingFor(query);
   const all = reference.length ? [...places, ...actions] : [...actions, ...places];
   const current = Math.min(at, all.length - 1);
   useEffect(() => { list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [current, query]);
@@ -134,7 +144,8 @@ function PaletteDialog() {
           onChange={(event) => { setQuery(event.target.value); setAt(0); }} />
         <div className="palette-list" id="palette-list" role="listbox" ref={list}>
           {reference.length ? sections.reverse() : sections}
-          {all.length === 0 && <div className="palette-title">{t("shell.nothing")}</div>}
+          {missing.map((id) => <p key={id} role="note" className="palette-note">{t(`missing.${id}`)}</p>)}
+          {all.length + missing.length === 0 && <div className="palette-title">{t("shell.nothing")}</div>}
         </div>
       </div>
     </dialog>

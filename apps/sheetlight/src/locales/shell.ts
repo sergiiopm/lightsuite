@@ -107,7 +107,7 @@ const texts = {
   // Notices
   notices: ["Avisos", "Notices"],
   dismiss: ["Cerrar aviso", "Dismiss"],
-  willKeep: ["Se conservarán {list}.", "These are kept: {list}."],
+  willKeep: ["Al guardar se mantiene lo demás, es decir, {list}.", "The rest is kept when you save, that is, {list}."],
   csvOpened: ["CSV abierto con {options}", "CSV opened with {options}"],
   change: ["Cambiar…", "Change…"],
   // No workbook

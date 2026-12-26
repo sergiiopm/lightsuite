@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { likelyFunction, otherFunctions, readFormula, showFormula, shownWord } from "@/editor/language";
+import { likelyFunction, notHere, otherFunctions, readFormula, showFormula, shownWord } from "@/editor/language";
 import EXCEL from "@/editor/excel-names.json";
 import { EN_US, ES_ES, makeLocale, SPAIN, UNITED_STATES, type Locale } from "@/lib/locale";
 import OF_EXCEL from "./excel-formulas.json";
@@ -138,6 +138,14 @@ describe("what is not understood", () => {
     expect(read("=MACRO1(1,5;2)", ES_ES, otherFunctions("=MACRO1(1.5,2)"))).toBe("=MACRO1(1.5,2)");
     expect(read("=LET(doble;LAMBDA(x;x*2);doble(3))")).toBe("=LET(doble,LAMBDA(x,x*2),doble(3))");
   });
+});
+
+it("knows the references that are not calculated here", () => {
+  const part = (formula: string) => { const found = notHere(formula); return found && formula.slice(found.start, found.end); };
+  expect(["=SUMA(Ene:Dic!A1)", "=SUMA('Ene 25:Dic 25'!A1)", "=[Libro.xlsx]Hoja1!A1", "='C:\\Datos\\[Mi libro.xlsx]Hoja 1'!A1*2", "=[1]Hoja1!$A$1"].map(part))
+    .toEqual(["Ene:Dic!", "'Ene 25:Dic 25'!", "[Libro.xlsx]Hoja1!", "'C:\\Datos\\[Mi libro.xlsx]Hoja 1'!", "[1]Hoja1!"]);
+  expect(["=A1:Hoja1!B2", "=Hoja1!A1:Hoja1!B2", "=SUMA(Tabla1[Total])+Hoja1!A1", "=[@Precio]*Hoja1!B2", '="Ene:Dic!A1"', "=SUMA('Mi hoja'!A1:B2)", "=Tabla1[[#Todo];[Uno]]+Hoja1!A1", "=$A$1:Hoja1!B2"].map(part))
+    .toEqual(Array(8).fill(null));
 });
 
 it("says errors and booleans as Excel", () => {

@@ -41,7 +41,10 @@ describe("fidelity", () => {
     expect(summary.message).toBe(
       "Este archivo contiene 1 tabla dinámica y macros que Sheetlight no admite y que se perderán al guardarlo.",
     );
-    expect(summarizeFidelity([{ feature: "images", count: 1, onSave: "preserved" }]).message).toBeNull();
+    const images = summarizeFidelity([{ feature: "images", count: 1, onSave: "preserved" }]);
+    expect([images.message, images.limits]).toEqual([null, null]);
+    expect(summarizeFidelity([{ feature: "shapes", count: 2, onSave: "preserved" }, { feature: "pivotTables", count: 1, onSave: "preserved" }]).limits)
+      .toBe("En este libro hay 2 formas que Sheetlight no muestra. Aquí no se puede editar ni actualizar 1 tabla dinámica. Al guardar no se pierde nada de eso.");
     expect(describeWarning({ feature: "comments", count: 1, onSave: "preserved" })).toBe("1 comentario");
   });
 

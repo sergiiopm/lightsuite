@@ -21,6 +21,8 @@ export interface FidelitySummary {
   readonly editable: ReadonlyArray<string>;
   /** Dropped when saving as .xlsx. */
   readonly lost: ReadonlyArray<string>;
+  /** What is in the file and is not seen, or is seen and does not work. Null when there is nothing of that. */
+  readonly limits: string | null;
   /** Banner text, or null when nothing will be lost and every result is right. */
   readonly message: string | null;
 }
@@ -52,7 +54,11 @@ export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): Fid
   if (unread > 0) {
     messages.push(t("msg.formulasFixed", { count: unread }));
   }
+  const some = (features: ReadonlyArray<FidelityFeature>) => joinList(warnings.filter((w) => w.onSave === "preserved" && w.count > 0 && features.includes(w.feature)).map(describeWarning));
+  const unseen = some(["shapes", "slicers", "sparklines"]);
+  const still = some(["pivotTables", "externalLinks", "macros"]);
   return {
+    limits: unseen || still ? [unseen && t("msg.unseen", { list: unseen }), still && t("msg.still", { list: still }), t("msg.nothingLost")].filter(Boolean).join(" ") : null,
     preserved: pick("preserved"),
     editable: pick("editable"),
     lost,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { installCharts } from "@/charts/shell-integration";
-import { commandsFor, entriesOf } from "@/shell/Palette";
+import { commandsFor, entriesOf, missingFor } from "@/shell/Palette";
 import { controllerSetup } from "./helpers";
 
 /** The commands of the version before this interface. A redesign moves them, and loses none. */
@@ -43,5 +43,11 @@ describe("actions of the interface", () => {
     installCharts(controller);
     const { actions } = entriesOf(controller);
     expect(actions.filter(({ text }) => commandsFor(actions, text)[0]?.text !== text).map(({ text }) => [text, commandsFor(actions, text)[0]?.text])).toEqual([]);
+  });
+
+  it("says what it does not have when somebody looks for it, and only then", () => {
+    expect(["tabla dinámica", "macro", "validación", "insertar nota", "cuadro de texto", "crear tabla", "vínculos externos", "referencia 3D"].map((words) => missingFor(words)[0]))
+      .toEqual(["pivots", "macros", "validation", "notes", "shapes", "tables", "otherBooks", "severalSheets"]);
+    expect(["", "ne", "negrita", "ordenar", "guardar", "filtro", "gráfico"].flatMap((words) => missingFor(words))).toEqual([]);
   });
 });
