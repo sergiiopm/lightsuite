@@ -45,13 +45,20 @@ const seconds = (since) => `${Math.round((Date.now() - since) / 1000)} s`;
 const environment = { ...process.env, CARGO_BUILD_JOBS: "6", DOCX_CLI_DIR: path.join(crates, "release") };
 for (const name of Object.keys(environment)) if (/^DOCLIGHT_|^(CARGO_TARGET_DIR|RUSTFLAGS|TAURI_CONFIG)$/.test(name)) delete environment[name];
 
+/** For a test of the exe. The slowest one takes less than two minutes. */
+const LIMIT = 10 * 60_000;
 /** Runs a command to its end. Its output is only in the log, and in the answer. */
 async function command(name, program, given, { cwd = app, env = {} } = {}) {
   const log = await open(path.join(logs, `${name.replace(/\W+/g, "-")}.txt`), "w");
   const child = spawn(program, given, { cwd, env: { ...environment, ...env }, stdio: ["ignore", log.fd, log.fd], windowsHide: true });
+  let isLate = false;
+  // The app of the test ends with it.
+  const timer = given[0]?.startsWith("src-tauri/tests/app/") && setTimeout(() => (isLate = child.kill()), LIMIT);
   const code = await new Promise((resolve) => child.once("exit", resolve).once("error", (error) => resolve(error.message)));
+  clearTimeout(timer);
   await log.close();
   const text = await readFile(path.join(logs, `${name.replace(/\W+/g, "-")}.txt`), "utf8");
+  if (isLate) throw Object.assign(new Error(name), { text: `${text}\nError: ended after ${LIMIT / 60_000} minutes` });
   if (code !== 0) throw Object.assign(new Error(`${name} ended with ${code}`), { text });
   return text;
 }
