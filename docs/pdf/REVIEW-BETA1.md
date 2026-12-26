@@ -57,7 +57,7 @@ Each was seen at least twice on this exe, except the drawing part of 4, measured
 - Undo after saving and saving again gives back the original byte by byte. Redo and save works.
 - Reducing: 2.3 MB to 356 KB with no difference that can be seen in the text at 200 dpi. In no case was the result bigger.
 - Highlights fall on their words in pages turned by 0, 90, 180 and 270 degrees with a crop box.
-- Killed with work not saved: fields, notes and joined files are offered again and are in the file saved from the recovered copy, and it asks for the password again. Killed 0.9 s after asking to save: the original was whole and the copy was offered.
+- Killed with work not saved: fields and notes come back and are in the file saved from the recovered copy. Joined pages come back on the screen (not saved and read again), and it asks for the password again. Killed 0.9 s after asking to save: the original was whole and the copy was offered.
 - File in use, read-only, path of 397 characters, folder, empty file, other kinds of file, wrong password, same file twice, saving over a file, closing with changes: always said, and nothing lost.
 - Pictures to PDF: turn from the camera, CMYK, transparency, 16 bits and palette. Pages out as JPEG with a number each.
 - Search without accents or case, and through a hyphen at the end of a line.
