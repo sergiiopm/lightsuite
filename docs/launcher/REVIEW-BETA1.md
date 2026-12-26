@@ -95,3 +95,25 @@ It loses nothing and the right app is already marked, so it can be delivered wit
 ## Around the changes, without faults
 
 A full disk while updating and installing (says that it did not finish, and installs once there is space), an app opened while it waited in line, two copies at once, a folder deleted by hand, damaged `apps.json`, odd paths, and the normal apps open all the time with unsaved text: never closed, their files and data identical.
+
+# Beta 3
+
+26 December 2026, built from `65b9deb`. Installer `65fec433…af62`, exe `e27debf1…5637`; the sums match. Only the types of file were looked at, with real double clicks in Explorer on `.docx`, `.md`, `.xlsx` and `.csv` in the VM.
+
+**Verdict: deliver. Fault 2 is fixed.** With the normal Doclight and Sheetlight installed, the four types open the normal app at once and Windows does not ask:
+
+- with the four betas installed from the window of the launcher, with it open and closed;
+- after opening Doclight Beta and Sheetlight Beta with "Abrir", and a document of each from "Recientes";
+- after choosing each of those two once for a file ("Solo una vez");
+- over the installers of before, which did make Windows ask: with the new ones run over them, and with the betas uninstalled and installed again from the launcher.
+
+One double click in the run over the installers of before did nothing: the `.xlsx` was only selected. That run was much slower than the others, and two clicks before the change had done the same. It did not come back in four more rounds of the same case, so it is taken for a click of the test that was lost.
+
+## Known limits, for the README
+
+- **Who already has the betas of before does not get this from the launcher.** The versions have the same number, so it offers only "Abrir". They have to be uninstalled and installed again from it.
+- On a PC where nothing else opens those types, Windows asks which program to use, with the beta as the one suggested for `.xlsx`, the only list that was looked at.
+
+## Not looked at
+
+"Siempre", a real Microsoft Office, `.pptx` and `.pdf`, and Windows 10.
