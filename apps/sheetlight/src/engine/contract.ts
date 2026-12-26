@@ -282,6 +282,22 @@ export interface TextSample {
   readonly styleId: StyleId;
 }
 
+/** A font that makes a row taller. Its size is in points. */
+export interface RowFont {
+  readonly family: string;
+  readonly size: number;
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+
+/** What the height of a row depends on, when nobody has set it and it may need more than the usual one. */
+export interface RowFit {
+  readonly row: number;
+  readonly fonts: ReadonlyArray<RowFont>;
+  /** With the width of their column, in px. */
+  readonly texts: ReadonlyArray<{ readonly text: string; readonly width: number; readonly font: RowFont }>;
+}
+
 /** Values of a range for charts, row-major. */
 export interface RangeValues {
   readonly range: CellRange;
@@ -924,6 +940,8 @@ export interface WorkbookEngine {
   getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]>;
   getPicture(doc: DocumentId, part: string): Promise<ArrayBuffer>;
   getPageSetup(doc: DocumentId, sheet: SheetId): Promise<PageSetup>;
+  /** Of the rows from `r0` to `r1`, only those that may need more than the usual height. */
+  getRowFits(doc: DocumentId, sheet: SheetId, r0: number, r1: number): Promise<RowFit[]>;
 
   // mutations
   apply(doc: DocumentId, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult>;

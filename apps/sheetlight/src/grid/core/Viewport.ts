@@ -250,6 +250,28 @@ export class Viewport implements ScrollTarget {
     return { row: L.main.r0, col: L.main.c0 };
   }
 
+  /**
+   * Changes the size of rows without moving the one at the top of the screen, unless `seen`, a row that is
+   * whole on the screen, would go out of it. Returns how much the scroll moves.
+   */
+  keepTop(change: () => void, seen: number | null): number {
+    const { rows, frozenRows } = this.geom;
+    const { viewH } = this.extent();
+    const base = rows.offsetOf(frozenRows);
+    const before = this.scrollY;
+    const top = rows.indexAt(base + before);
+    const into = base + before - rows.offsetOf(top);
+    const isWhole = (row: number, y: number) => rows.offsetOf(row) - rows.offsetOf(frozenRows) >= y && rows.endOf(row) - rows.offsetOf(frozenRows) <= y + viewH;
+    const keeps = seen !== null && seen >= frozenRows && isWhole(seen, before);
+    change();
+    const now = rows.offsetOf(frozenRows);
+    let y = rows.offsetOf(top) + Math.min(into, rows.sizeOf(top)) - now;
+    if (keeps && !isWhole(seen, y)) y = Math.min(rows.offsetOf(seen) - now, rows.endOf(seen) - now - viewH);
+    this.scrollY = Math.max(0, y);
+    this.invalidateLayout();
+    return this.scrollY - before;
+  }
+
   // ---------------------------------------------------------------- zoom
 
   setZoom(z: number): boolean {

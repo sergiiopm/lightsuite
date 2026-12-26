@@ -13,7 +13,7 @@ import {
   type CellStyle,
   type CellValue,
   type ChartSpec,
-  type PageSetup,
+  type PageSetup, type RowFit,
   type PictureSpec,
   type ClipboardData,
   type DocumentInfo,
@@ -468,6 +468,10 @@ export class MemoryEngine implements WorkbookEngine {
 
   async getPicture(): Promise<ArrayBuffer> {
     return new ArrayBuffer(0);
+  }
+
+  async getRowFits(): Promise<RowFit[]> {
+    return [];
   }
 
   async getPageSetup(): Promise<PageSetup> {

@@ -8,7 +8,10 @@ import { drawPage } from "./draw";
 import { measureFont, paperSize, scaled, type FontMeasure, type Scaled } from "./paper";
 import { paginate, sizeOf, type Axis, type Page } from "./pages";
 import { SvgFonts } from "./svg-context";
+import { heightsOf, withHeights } from "@/grid/geometry/heights";
 import { SheetGeometry } from "@/grid/geometry/SheetGeometry";
+import { TextMeasurer } from "@/grid/render/TextMeasurer";
+import { LIGHT_THEME } from "@/grid/render/theme";
 
 /** What the dialog changes of the setup of the file. It is only for that print. */
 export type PrintChanges = Partial<Pick<PageSetup, "landscape" | "paper" | "margins" | "scale" | "fit" | "gridLines" | "headings">>;
@@ -17,6 +20,9 @@ export type PrintWhat = "workbook" | "sheet" | "selection";
 
 /** More are not laid out: the browser would not hold them. */
 export const MAX_PAGES = 1000;
+
+/** Rows whose height is asked for at once. */
+const ROWS = 5000;
 
 /** Width of the column of the headings, in points: up to three digits and each one more. */
 const HEADING = 20.76;
@@ -82,7 +88,13 @@ export class PrintJob {
 
   private async read(id: SheetId): Promise<SheetToPrint> {
     const { engine, doc } = this;
-    const [info, setup, charts, pictures] = await Promise.all([engine.getSheetInfo(doc, id), engine.getPageSetup(doc, id), engine.getCharts(doc, id), engine.getPictures(doc, id)]);
+    const [said, setup, charts, pictures] = await Promise.all([engine.getSheetInfo(doc, id), engine.getPageSetup(doc, id), engine.getCharts(doc, id), engine.getPictures(doc, id)]);
+    const heights = new Map<number, number>();
+    const measurer = new TextMeasurer();
+    for (let r0 = said.usedRange?.r0 ?? 1, last = said.usedRange?.r1 ?? 0; r0 <= last; r0 += ROWS) {
+      for (const [row, height] of await heightsOf(engine, doc, id, r0, Math.min(last, r0 + ROWS - 1), said.defaultRowHeight, measurer, LIGHT_THEME)) heights.set(row, height);
+    }
+    const info = { ...said, rowOverrides: withHeights(said.rowOverrides, heights) };
     const geometry = new SheetGeometry();
     geometry.apply(info);
     const font = setup.font ?? ["Calibri", 11];

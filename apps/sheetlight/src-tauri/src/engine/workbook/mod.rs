@@ -14,6 +14,7 @@ mod fill;
 mod formulas;
 mod functions;
 mod filter;
+mod heights;
 mod find;
 mod history;
 mod lists;
@@ -146,6 +147,8 @@ pub struct SheetExtra {
     pub slicers: bool,
     /// How wide the columns are that say nothing, in the characters of the file.
     pub default_width: Option<f64>,
+    /// Rows changed since the file worked out their height, which is theirs no more.
+    pub refitted: BTreeSet<u32>,
     /// The CSV file the sheet comes from.
     pub csv: Option<crate::csv_store::Origin>,
 }

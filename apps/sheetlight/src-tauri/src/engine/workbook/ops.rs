@@ -809,6 +809,9 @@ impl WorkbookBackend {
         if let Some(csv) = extra.csv.as_mut() {
             csv.shift(axis, insert, index, count);
         }
+        if axis == Axis::Row {
+            extra.refitted = super::heights::moved(&extra.refitted, &whole);
+        }
         let comments = std::mem::take(&mut extra.comments);
         for ((row, col), text) in comments {
             let moved = if axis == Axis::Row { shift(row).map(|r| (r, col)) } else { shift(col).map(|c| (row, c)) };
@@ -902,7 +905,18 @@ impl WorkbookBackend {
             let (s, e) = (start as i32 + 1, end as i32 + 1);
             match axis {
                 Axis::Row => self.ic(b, |um| um.set_rows_hidden(index, s, e, hidden))?,
-                Axis::Col => self.ic(b, |um| um.set_columns_hidden(index, s, e, hidden))?,
+                Axis::Col => {
+                    self.ic(b, |um| um.set_columns_hidden(index, s, e, hidden))?;
+                    if !hidden && self.hides_the_rest(sheet) {
+                        // They were hidden by having no width.
+                        let width = px_to_ic_col(self.default_col_px(sheet));
+                        let has = |c: &i32| self.worksheet(sheet).is_ok_and(|ws| ws.cols.iter().any(|col| col.custom_width && (col.min..=col.max).contains(c)));
+                        let bare: Vec<u32> = (s..=e).filter(|c| !has(c)).map(|c| c as u32).collect();
+                        for (first, last) in runs(&bare) {
+                            self.ic(b, |um| um.set_columns_width(index, first as i32, last as i32, width))?;
+                        }
+                    }
+                }
             }
         }
         if axis == Axis::Row {

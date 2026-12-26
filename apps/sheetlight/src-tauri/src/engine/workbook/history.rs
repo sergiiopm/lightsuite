@@ -229,6 +229,7 @@ impl WorkbookBackend {
             self.set_active(active_before);
             return Err(error);
         }
+        self.refit_changed(&mut batch);
         self.um.resume_evaluation();
         if batch.recalc && batch.changed() {
             self.um.evaluate();

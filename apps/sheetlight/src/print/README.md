@@ -4,6 +4,7 @@ Printing and PDF with the page setup of the file. The dialog changes it for that
 
 - `PrintDialog.tsx`, `state.ts`, `texts.ts`, `print.css`: Ctrl+P, with a preview of each page.
 - `job.ts`: one print. It reads each sheet once and lays it out as many times as something is changed.
+- Rows whose height nobody set get it from `src/grid/geometry/heights.ts`, as on the screen.
 - `content.ts`: what there is to print of a sheet without a print area.
 - `pages.ts`: which rows and columns go in each page. Pure, with tests that compare it with Excel.
 - `paper.ts`: papers, and how large a column and a row are in them.

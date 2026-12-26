@@ -97,6 +97,12 @@ class Harness {
     this.host = null;
   }
 
+  /** The document and the sheet of the grid. */
+  selected(): Pick<GridProps, "doc" | "sheet"> {
+    if (!this.props) throw new Error("not mounted");
+    return { doc: this.props.doc, sheet: this.props.sheet };
+  }
+
   private g(): Grid {
     if (!this.grid) throw new Error("not mounted");
     return this.grid;
