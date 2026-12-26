@@ -57,7 +57,7 @@ function Panel({ deck }: { deck: Deck }) {
     <Popover open onClose={close} anchor={anchor} label={t("links.title")} autoFocus className="fx-link">
       <form onSubmit={(event) => { event.preventDefault(); apply(); }}>
         {initial.single && <TextField label={t("links.text")} value={text} onChange={setText} />}
-        <TextField label={t("links.target")} value={target} placeholder={t("links.placeholder")} ref={field} error={unsafe ? t("links.unsafe") : undefined}
+        <TextField label={t("links.target")} value={target} placeholder={t("links.placeholder")} ref={field} data-autofocus error={unsafe ? t("links.unsafe") : undefined}
           onChange={(value) => { setTarget(value); setPlace(null); }}
           onKeyDown={(event) => {
             if (event.key !== "ArrowDown" || !shown.length) return;
