@@ -2,26 +2,31 @@
 
 A lightweight, fast local spreadsheet app for Windows.
 
-> **Work in progress.** Sheetlight is in its first development phase. The app
-> shell, file associations and installer are in place; the grid, formula engine
-> and file import/export are not implemented yet. See [`docs/PLAN.md`](docs/PLAN.md).
+Open a workbook, browse it instantly, edit cells and formulas, and save it. No accounts, no cloud, no ribbon. Sister app of [Doclight](../doclight).
+What is not edited stays in the file as it was, also what Sheetlight does not show.
 
-Open a workbook, browse it instantly, edit cells and formulas, and save it. No accounts, no cloud, no ribbon. Sister app of [Doclight](https://github.com/sergiiopm/doclight).
+The interface is in Spanish or in English, as Windows. Functions, dates and numbers too.
 
-> The app interface is in Spanish.
+## What it does
 
-## Planned for v0.1
-
-- Opens and saves `.xlsx` and `.csv` (with a fast path for very large CSV files); opens `.xls`
-- Smooth canvas-based grid that stays fast with a million rows
-- Excel-like keyboard navigation, formula bar, function autocomplete
-- Around 150 of the most used functions, using English formula syntax (`=SUM(A1:A5,2)`)
-- Number formats, fonts, colors, borders, alignment, merge, format painter
-- Sort, autofilter, find and replace, undo and redo
-- Clipboard interop with Excel, Google Sheets and LibreOffice
-- Basic charts (bar, column, line, pie)
+- Opens and saves `.xlsx`, `.xlsm` and `.csv`, with a fast path for very large CSV files, and opens `.xls`
+- Keyboard and formula bar as in Excel, with help for the functions
+- Formats, borders, merged cells, and the conditional formats, tables, validation and pictures of a file
+- Sorting, filters, find and replace, fill, undo and redo
+- Copies and pastes with Excel and other spreadsheets
+- Charts of bars, columns, lines and pies
 - Light and dark themes
-- Registers itself under **Open with** for `.xlsx`, `.xls` and `.csv`
+
+How it compares with Excel, one by one, is in [`docs/qa/FINDINGS.md`](docs/qa/FINDINGS.md).
+
+## Known limits
+
+- The protection of a sheet is kept in the file but not applied: locked cells can be edited.
+- Workbooks saved as "Strict Open XML" are not opened. Save them in Excel as a normal `.xlsx`.
+- Ctrl+A selects the whole sheet. Excel selects first the list around the cell.
+- Filling from one cell copies a time (`8:00`) and adds a day, not a month, to a date shown as `Jan-25`. From two cells it goes on well.
+- Tables, data validation, conditional formats, notes and pivot tables of a file are kept, but new ones cannot be made. Looking for them with Ctrl+K says so.
+- Macros are kept and not run. Shapes and text boxes are kept and not shown.
 
 ## Requirements (for building)
 

@@ -1,6 +1,6 @@
 # Sheetlight handoff
 
-**Now (26 December 2026, branch `feat/sheetlight-beta2`): S1, S2 and H1 of REVIEW-BETA2.md, the keys, what is not done and the build profile are finished. Next is beta 3, with the branch of printing.**
+**Now (26 December 2026, branch `feat/sheetlight-beta2`): all of the correction list is done and `main` is merged. Beta 3 (`1.1.0-beta.3`) waits for the branch `feat/sheetlight-ironcalc` (printing). Then merge it, complete `LEEME.md` of `sheetlight-candidate-beta3`, and build it with all the tests.**
 - Lists: `engine/list.rs` (block, headers), `engine/workbook/lists.rs` (tables), `csv_store/query.rs`, sent by `engine_list_at`. Sort, filter and charts use it. Reference: `excelqa lists`, `tests/lists.rs`.
 - Alt+=: `engine/sums.rs`, sent by `engine_sums_at`. Ctrl+D and Ctrl+R are `EngineOp::Fill` with `copy`. Reference: `excelqa keys`, `tests/keys.rs`. Where they are not those of Excel is in `OWN` of each test and in FINDINGS.md.
 - What is not done is said once, from `src/locales/missing.ts` (search) and `src/files/fidelity.ts` (`limits`, when a file has it).
