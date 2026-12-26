@@ -1,6 +1,6 @@
 /**
- * Builds the beta from the commit that is checked out, runs every test, those of the app on that very exe, and leaves both
- * files in a folder if all is well:
+ * Builds the beta from the commit that is checked out, leaves both files in a folder, and runs every test, those of the app on
+ * that very exe. The last line says whether they are good:
  *
  *   node src-tauri/beta.mjs <folder for the result>     from apps/sheetlight, with nothing to commit
  *
@@ -172,6 +172,17 @@ await step("nothing private inside", clean);
 await step("installer", installer);
 await step("libraries", libraries);
 await step("icon", icon);
+if (!only) {
+  if (failures.length) await end();
+  await mkdir(folder, { recursive: true });
+  say("");
+  for (const file of [exe, setup]) {
+    await copyFile(file, path.join(folder, path.basename(file)));
+    const bytes = await readFile(path.join(folder, path.basename(file)));
+    say(`${path.basename(file)}, ${bytes.length} bytes, sha256 ${createHash("sha256").update(bytes).digest("hex")}`);
+  }
+  say("Both are in the folder. They are not good until the last line says READY.\n");
+}
 await step("hidden", () => command("hidden", "cargo", ["build", "--example", "hidden"], { cwd: tauri }).then(() => "built"));
 await step("rust", async () => {
   const text = await command("rust", "cargo", ["test", "--no-fail-fast"], { cwd: tauri });
@@ -215,13 +226,6 @@ await Promise.all([1, 2, 3].map((part) => step(`the app, ${part} of 3`, () => re
 // Others work on this PC, and what waits for a window can be late. Said, and it has to pass now.
 for (const [i, title] of slow.entries()) await step(`the app, again: ${title}`, () => real(`again ${i}`, title));
 
-if (!only && !failures.length) {
-  await mkdir(folder, { recursive: true });
-  say("");
-  for (const file of [exe, setup]) {
-    await copyFile(file, path.join(folder, path.basename(file)));
-    const bytes = await readFile(path.join(folder, path.basename(file)));
-    say(`${path.basename(file)}, ${bytes.length} bytes, sha256 ${createHash("sha256").update(bytes).digest("hex")}`);
-  }
-}
+// What is in the folder is what has been tested.
+if (!only) for (const file of [exe, setup]) if (!(await readFile(file)).equals(await readFile(path.join(folder, path.basename(file))))) failures.push(`the copy of ${path.basename(file)}`);
 await end();

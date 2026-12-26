@@ -2,6 +2,8 @@
 
 A lightweight, fast local spreadsheet app for Windows.
 
+**This is a beta. Work with copies of your files, and keep the originals.** Installing, updating and uninstalling have been tried on a newly installed Windows 11.
+
 Open a workbook, browse it instantly, edit cells and formulas, and save it. No accounts, no cloud, no ribbon. Sister app of [Doclight](../doclight).
 What is not edited stays in the file as it was, also what Sheetlight does not show.
 
