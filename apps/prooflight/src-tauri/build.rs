@@ -1,6 +1,8 @@
 use std::path::Path;
 
 fn main() {
+    // Without it the exe asks for the libraries of Visual C++. See `runtime.mjs`.
+    println!("cargo:rerun-if-env-changed=STATIC_VCRUNTIME");
     disk();
     pdfium();
     println!("cargo:rerun-if-changed=windows/app.manifest");

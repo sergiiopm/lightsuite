@@ -15,6 +15,7 @@ import { copyFile, mkdir, open, readFile, readdir, rm, writeFile } from "node:fs
 import { constants, freemem, homedir, hostname, setPriority, userInfo } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { alone } from "./runtime.mjs";
 
 const args = process.argv.slice(2);
 const at = args.indexOf("--only");
@@ -206,6 +207,12 @@ async function clean() {
   return `${given.length} files, against ${samples.length} fonts of Office`;
 }
 
+/** It starts in a Windows where nothing else was installed. */
+async function starts() {
+  if (!(await built)) throw new Error("there is no exe");
+  return alone(exe, path.join(release, "pdfium.dll"));
+}
+
 /** The installer keeps the names of the beta, so that it updates the one before and stays away from Prooflight. */
 async function installer() {
   if (!(await built)) throw new Error("there is no installer");
@@ -219,7 +226,7 @@ async function installer() {
 }
 
 const pages = tools.then(() => step("page tests", vitest));
-await Promise.all([units, pages, real(), built.then(() => Promise.all([step("nothing private inside", clean), step("installer", installer)]))]);
+await Promise.all([units, pages, real(), built.then(() => Promise.all([step("nothing private inside", clean), step("installer", installer), step("no library of Visual C++", starts)]))]);
 
 if (!only && !failures.length) {
   await mkdir(folder, { recursive: true });

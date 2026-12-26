@@ -15,6 +15,7 @@ Branch `feat/pdf-discovery`, from local `main` at cccfe11. Nothing is pushed or 
 - **The password is that of the file that was opened**, whatever pages it has left. A joined file never brings its own. The bar (`Session::view`) and what is saved (`Session::order`) follow it, and `tests/session.rs` compares both.
 - **The judge** of `tools/pdf-qa` has three more operations after that review, `single`, `repeat` and `join-asks`, which see its faults 1, 3 and 4 in the engine of beta 1.
 - With `PROOFLIGHT_DATA_DIR` nothing goes out of the app in any build: links go to a file and what is printed too. So the tests run whole on the exe that is given out.
+- **Beta 1 does not start in a clean Windows.** It asks for the libraries of Visual C++. The command of Tauri 2.13 no longer tells the crate 2.11 to put them inside, so both stay in 2.11 in `package.json`. `runtime.mjs` stops a build that needs them.
 - The installer is made with `beta.mjs`, by steps with `--only`. The build itself needs up to 25 minutes in a turn when the PC is busy, and 3 when it is not.
 - **Left:** that the reviewer repeats the six on beta 2.
 

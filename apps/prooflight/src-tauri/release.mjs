@@ -10,6 +10,7 @@ import { readFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { alone } from "./runtime.mjs";
 
 const tauri = path.dirname(fileURLToPath(import.meta.url));
 const output = (command, ...args) => execFileSync(command, args, { encoding: "utf8", cwd: tauri }).trim();
@@ -50,6 +51,12 @@ const found = [homedir(), `\\Users\\${userInfo().username}\\`, path.resolve(taur
 );
 if (found.length) {
   console.error(`${name} still names this PC ${found.length} times`);
+  process.exit(1);
+}
+try {
+  console.log(await alone(...[name, "pdfium.dll"].map((file) => path.join(tauri, "target/release", file))));
+} catch (error) {
+  console.error(error.message);
   process.exit(1);
 }
 console.log(`${name}, ${exe.length} bytes, without local paths`);
