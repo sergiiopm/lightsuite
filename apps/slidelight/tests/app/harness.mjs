@@ -7,11 +7,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 import { chromium } from "playwright";
 
 export const tauri = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src-tauri");
-export const app = path.join(tauri, "target/debug/slidelight.exe");
+/** With `SLIDELIGHT_EXE`, the build that is going to be given out. */
+export const app = process.env.SLIDELIGHT_EXE ?? path.join(tauri, "target/debug/slidelight.exe");
 export const decks = path.resolve(tauri, "../../../crates/pptx/tests/fixtures");
 
 export const until = async (check, message, seconds = 10) => {
@@ -61,10 +62,12 @@ export async function place(exe = app) {
     let browser;
     const connect = async () => {
       browser = undefined;
+      // Time and not tries: a WebView that does not answer keeps each try until it gives up.
+      const end = Date.now() + 60_000;
       for (let i = 0; !browser?.contexts()[0]?.pages()[0]; i++) {
         const port = Number((await readFile(active, "utf8").catch(() => "")).split("\n")[0]);
-        if (port) browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
-        if (i > 200) {
+        if (port) browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 }).catch(() => undefined);
+        if (Date.now() > end) {
           host.stdin.end();
           assert.fail("the app did not start");
         }
@@ -88,6 +91,8 @@ export async function place(exe = app) {
       watch.observe(document.documentElement, { subtree: true, childList: true });
       document.documentElement.append("");
     });
+    // The caret comes with a frame, which on a busy PC can be late, and what is typed before it goes nowhere.
+    await until(() => page.evaluate(() => document.activeElement !== document.body), "", 5).catch(() => {});
     const stop = async () => {
       host.stdin.end();
       await exited;
@@ -117,7 +122,10 @@ export const DISK = 30;
 export async function run(name, tests, first) {
   let failed = 0;
   let running = first;
-  for (const [title, test] of Object.entries(tests)) {
+  // `--only <words>` runs the ones that say them, and the first, which opens the file.
+  const only = process.argv.indexOf("--only") + 1;
+  for (const [index, [title, test]] of Object.entries(tests).entries()) {
+    if (only && index && !title.includes(process.argv[only])) continue;
     const begin = Date.now();
     let timer;
     const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("took too long")), 70_000)));
@@ -149,15 +157,21 @@ export function hands(t) {
   /** Every letter written on the live slide. */
   const slide = () => page.evaluate(() => [...(document.querySelector(".live .slide")?.shadowRoot.querySelectorAll(".p") ?? [])].map((p) => p.textContent.replaceAll("\u200b", "").replaceAll("\n", "/")).filter(Boolean).join("|"));
   const says = (read, expected) => until(async () => (await read()) === expected, `not what was expected: ${expected}`).catch(async (error) => { throw new Error(`${error.message}\nbut\n${await read()}`); });
+  /** The app keeps real keys while it undoes or saves, and what a test makes by itself would go before them. This one goes behind. */
+  const settle = async () => {
+    await page.evaluate(() => { globalThis.settled = false; const hear = (event) => { if (event.key === "Pause") { globalThis.settled = true; window.removeEventListener("keydown", hear, true); } }; window.addEventListener("keydown", hear, true); });
+    await press("Pause");
+    await until(() => page.evaluate(() => globalThis.settled), "the keys are still waiting", DISK);
+  };
   /** On a clipboard of the page only: the one of Windows belongs to who uses the PC. Answers what is on it. */
-  const clip = (kind, types = {}) => page.evaluate(([event, given]) => {
+  const clip = async (kind, types = {}) => (await settle(), page.evaluate(([event, given]) => {
     const data = new DataTransfer();
     for (const [name, text] of Object.entries(given)) data.setData(name, text);
     (document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent(event, { clipboardData: data, bubbles: true, cancelable: true }));
     return Object.fromEntries(data.types.map((name) => [name, data.getData(name)]));
-  }, [kind, types]);
+  }, [kind, types]));
   return {
-    ...t, press, type, command, script, slide, clip,
+    ...t, press, settle, type, command, script, slide, clip,
     scriptIs: (expected) => says(script, expected),
     slideIs: (expected) => says(slide, expected),
     look: () => page.evaluate(() => document.querySelector(".looks [aria-checked=true]")?.dataset.look ?? null),
@@ -191,4 +205,68 @@ export async function parts(file) {
     at += 46 + names + extra + note;
   }
   return list;
+}
+
+/** Writes a package with these parts, as `parts` gives them. */
+export async function pack(file, list) {
+  const out = [];
+  const index = [];
+  let at = 0;
+  for (const [name, content] of list) {
+    const [title, data] = [Buffer.from(name, "utf8"), Buffer.from(content, "latin1")];
+    const head = Buffer.alloc(30);
+    // Stored, in UTF-8, with a date that zip knows.
+    for (const [place, value] of [[4, 20], [6, 0x800], [12, 0x21], [26, title.length]]) head.writeUInt16LE(value, place);
+    for (const [place, value] of [[0, 0x04034b50], [14, crc32(data)], [18, data.length], [22, data.length]]) head.writeUInt32LE(value, place);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(20, 4);
+    head.copy(entry, 6, 4, 30);
+    entry.writeUInt32LE(at, 42);
+    index.push(entry, title);
+    out.push(head, title, data);
+    at += 30 + title.length + data.length;
+  }
+  const size = index.reduce((sum, { length }) => sum + length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  for (const place of [8, 10]) end.writeUInt16LE(list.length, place);
+  end.writeUInt32LE(size, 12);
+  end.writeUInt32LE(at, 16);
+  await writeFile(file, Buffer.concat([...out, ...index, end]));
+}
+/** Writes a package again with other text in some of its parts, as another program would leave it. */
+export async function doctor(file, changes, to = file) {
+  const list = await parts(file);
+  const [body, index] = [[], []];
+  let at = 0;
+  for (const [name, content] of list) {
+    const change = changes[name];
+    const data = change ? Buffer.from(change(Buffer.from(content, "latin1").toString("utf8")), "utf8") : Buffer.from(content, "latin1");
+    const title = Buffer.from(name, "utf8");
+    const head = Buffer.alloc(26);
+    head.writeUInt16LE(20, 0);
+    head.writeUInt32LE(crc32(data), 10);
+    head.writeUInt32LE(data.length, 14);
+    head.writeUInt32LE(data.length, 18);
+    head.writeUInt16LE(title.length, 22);
+    const place = Buffer.alloc(12);
+    place.writeUInt32LE(at, 8);
+    body.push(Buffer.from("PK\x03\x04", "latin1"), head, title, data);
+    index.push(Buffer.from("PK\x01\x02\x14\x00", "latin1"), head, Buffer.alloc(2), place.subarray(0, 8), place.subarray(8), title);
+    at += 30 + title.length + data.length;
+  }
+  const middle = Buffer.concat(index);
+  const end = Buffer.alloc(18);
+  end.writeUInt16LE(list.length, 4);
+  end.writeUInt16LE(list.length, 6);
+  end.writeUInt32LE(middle.length, 8);
+  end.writeUInt32LE(at, 12);
+  await writeFile(to, Buffer.concat([...body, middle, Buffer.from("PK\x05\x06", "latin1"), end]));
+}
+/** The letters of a part with the look of each run: `text{attributes and children}`, a line for each paragraph. */
+export async function letters(file, part) {
+  const xml = Buffer.from((await parts(file)).find(([name]) => name === part)[1], "latin1").toString("utf8");
+  const look = (props) => props.replace(/ (?:lang|altLang|dirty|err|smtClean)="[^"]*"/g, "").replace(/^<a:rPr ?/, "").replace(/^\/?>|\/>$|<\/a:rPr>$/g, "").trim();
+  return [...xml.matchAll(/<a:p>(.*?)<\/a:p>/gs)].map(([, p]) => [...p.matchAll(/<a:r>(<a:rPr.*?(?:\/>(?=<a:t)|<\/a:rPr>))?<a:t>(.*?)<\/a:t>/gs)].map(([, props = "", text]) => (look(props) ? `${text}{${look(props)}}` : text)).join("")).filter(Boolean).join("\n");
 }

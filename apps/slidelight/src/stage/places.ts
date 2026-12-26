@@ -145,3 +145,10 @@ export function turnedTo(angle: number, steps: boolean): number {
   const round = steps ? Math.round(angle / 15) * 15 : Math.abs(angle - Math.round(angle / 90) * 90) < 3 ? Math.round(angle / 90) * 90 : Math.round(angle);
   return ((round % 360) + 360) % 360;
 }
+/** The shape and all it holds. */
+export function familyOf(shapes: readonly ShapeInfo[], shape: ShapeInfo): ShapeInfo[] {
+  const at = shapes.indexOf(shape);
+  let end = at + 1;
+  while (end < shapes.length && shapes[end].depth > shape.depth) end++;
+  return shapes.slice(at, end);
+}

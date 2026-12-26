@@ -1,9 +1,10 @@
 /* What Slidelight adds to the window of the suite. Looks and measures from docs/slidelight/design. */
 :root { --rule: color-mix(in srgb, var(--ink) 18%, transparent); }
 body { user-select: none; }
-.work { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); container: work / size; }
+.work { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); container: work / size; }
 .work[data-side] { grid-template-columns: 236px minmax(0, 1fr); }
 .work[data-side][data-scripted] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+.work > .notices { grid-column: 1 / -1; }
 .work:not([data-side]) > :is(.script, .thumbs, .side) { display: none; }
 .tool-search kbd { font: inherit; color: var(--ink-3); }
 
@@ -36,6 +37,11 @@ body { user-select: none; }
 .ui-pop.fx-link { padding: 14px; }
 .ui-pop .suggestion { font-weight: 700; }
 .ui-pop [role="none"] > .ui-separator:last-child { display: block; }
+/* What letters look like on their slide, as far as a script can say it. Colors are brought to where they are read. */
+.look { text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.look-color { color: oklch(from var(--letter, var(--ink)) clamp(.3, l, .6) c h); }
+:root[data-theme="dark"] .look-color { color: oklch(from var(--letter, var(--ink)) clamp(.7, l, .95) c h); }
+.look-up, .look-down { font-size: .72em; line-height: 0; vertical-align: super; } .look-down { vertical-align: sub; }
 .link { text-decoration: underline; text-decoration-color: var(--ink-3); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .li[data-level="1"] { margin-left: 20px; } .li[data-level="2"] { margin-left: 40px; } .li[data-level="3"] { margin-left: 60px; } .li[data-level="4"] { margin-left: 80px; }
 .li[data-list="bullet"]::before { content: ""; position: absolute; left: 4px; top: 12px; width: 5px; height: 5px; background: currentColor; }
@@ -113,12 +119,19 @@ body { user-select: none; }
 .over i[data-handle="turn"], .over i[data-handle^="end"] { border-radius: 50%; }
 .over i[data-handle="turn"] { margin-top: -30px; }
 .over i[data-handle="turn"]::before { content: ""; position: absolute; left: 4px; top: 10px; width: 1px; height: 13px; background: #17181a; box-shadow: 0 0 0 1px #fff; }
+.over b { position: absolute; pointer-events: auto; cursor: col-resize; }
+.over b[data-edge^="row"] { cursor: row-resize; }
 .live[data-drawing] .over * { pointer-events: none; }
 .hole { position: absolute; box-sizing: border-box; display: grid; place-content: center; padding: 4px 8px; overflow: hidden; border: 1px dashed #8a8f97; color: #5f646c; background: rgb(255 255 255 / .55); font: 500 13px/1.35 var(--ui); text-align: center; pointer-events: auto; cursor: text; }
 .guide { position: absolute; background: #17181a; box-shadow: 0 0 0 1px rgb(255 255 255 / .8); }
 .band { position: absolute; box-sizing: border-box; border: 1px solid #17181a; outline: 1px solid rgb(255 255 255 / .8); background: rgb(23 24 26 / .06); }
-.stroke { position: absolute; height: 1px; background: #17181a; box-shadow: 0 0 0 1px #fff; transform-origin: 0 50%; }
+.stroke { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: #fff; stroke-width: 3; }
+.stroke path + path { stroke: #17181a; stroke-width: 1; }
 .site { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; box-sizing: border-box; border-radius: 50%; background: #17181a; border: 1px solid #fff; }
+.slide-broken { display: grid; place-content: center; background: var(--paper); color: var(--ink-2); box-shadow: 0 0 0 1px var(--rule); font: 500 12px/1.4 var(--ui); }
+.mini > .slide-broken { display: grid; }
+.thumbs [aria-current] .slide-broken { outline: 2px solid var(--ink); outline-offset: 3px; }
+.thumbs button:focus-visible .slide-broken { outline-width: 3px; }
 .show-failed { margin: 0; display: grid; place-content: center; text-align: center; background: var(--paper); color: var(--ink-2); box-shadow: var(--paper-shadow); padding: 0 40px; }
 .looks { display: flex; gap: 14px; margin-top: 20px; min-height: 104px; }
 .looks button { flex: 1 1 0; min-width: 0; max-width: min(150px, (100% - 56px) / 5); padding: 0; border: 0; background: none; text-align: left; font: 500 12px/1.4 var(--ui); color: var(--ink-2); cursor: pointer; outline: none; }
@@ -142,7 +155,6 @@ body { user-select: none; }
   /* Over the slide it would hide what it finds. */
   .work[data-side][data-scripted]:has(> .fx-find) { grid-template-rows: auto auto minmax(0, 1fr); }
   .work[data-side][data-scripted] > .fx-find { position: static; order: -2; width: auto; max-width: none; border-radius: 0; box-shadow: 0 1px 0 var(--hair); }
-  .bar [data-command="slide.auto"] .ui-tool-text { display: none; }
   .work[data-side][data-scripted] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .work[data-side]:not([data-scripted]) { grid-template-columns: 168px minmax(0, 1fr); }
   .work[data-side][data-scripted] .show { order: -1; container: none; padding: 18px 24px 14px; border-bottom: 1px solid var(--hair); }
@@ -152,4 +164,15 @@ body { user-select: none; }
   .text { padding-right: 28px; padding-bottom: 20cqh; }
 }
 
+/* So little height is for writing: the compositions are also in Ctrl+K. */
+@media (max-width: 1000px) and (max-height: 640px) {
+  .work[data-side][data-scripted] .show { padding-block: 12px; }
+  .work[data-side][data-scripted] .show-in { width: min(100%, 34vh * var(--ratio)); min-width: 0; }
+  .work[data-side][data-scripted] .show[data-zoomed] .show-view { height: 34vh; }
+  .work[data-side][data-scripted] .looks { display: none; }
+  .work[data-side][data-scripted][data-comments] .show-in { width: min(100%, 20vh * var(--ratio)); }
+  .work[data-side][data-scripted][data-comments] .show[data-zoomed] .show-view { height: 20vh; }
+}
+
+.notice p { white-space: pre-line; }
 .ui-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

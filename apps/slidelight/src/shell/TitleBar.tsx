@@ -7,6 +7,7 @@ import { Icon, IconButton, Menu, MenuItem, MenuLabel, MenuSeparator, Popover } f
 import { backend, type RecentFile } from "~/app/backend";
 import type { DeckView } from "~/app/deck";
 import { closeDeck, newDeck, openPaths } from "~/app/files";
+import { edition, product } from "~/app/product";
 import { activate, decks, moveDeck } from "~/app/session";
 import { Mark } from "./Glyph";
 import { CommandItem, shortcutOf } from "./Tool";
@@ -197,11 +198,13 @@ function WindowButtons() {
 
 export function TitleBar() {
   useLanguage();
+  const name = useStore(product, edition);
   return (
     <header className="title" data-tauri-drag-region>
       <AppMenu />
       <Tabs />
       <div className="title-space" data-tauri-drag-region />
+      {name && <span className="edition" data-tauri-drag-region>{name}</span>}
       <WindowButtons />
     </header>
   );

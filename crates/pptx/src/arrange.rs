@@ -46,15 +46,68 @@ pub enum Stack {
     Backward,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// The shapes that can be drawn, by their preset, and how they are called in the file.
+const GALLERY: &[(&str, [&str; 2])] = &[
+    ("rect", ["Rectángulo", "Rectangle"]),
+    ("roundRect", ["Rectángulo redondeado", "Rounded rectangle"]),
+    ("snip1Rect", ["Rectángulo con esquina cortada", "Snipped rectangle"]),
+    ("round2SameRect", ["Rectángulo redondeado arriba", "Rectangle with round top"]),
+    ("ellipse", ["Elipse", "Ellipse"]),
+    ("triangle", ["Triángulo", "Triangle"]),
+    ("rtTriangle", ["Triángulo rectángulo", "Right triangle"]),
+    ("parallelogram", ["Paralelogramo", "Parallelogram"]),
+    ("trapezoid", ["Trapecio", "Trapezoid"]),
+    ("diamond", ["Rombo", "Diamond"]),
+    ("pentagon", ["Pentágono", "Pentagon"]),
+    ("hexagon", ["Hexágono", "Hexagon"]),
+    ("octagon", ["Octágono", "Octagon"]),
+    ("plus", ["Cruz", "Cross"]),
+    ("donut", ["Anillo", "Ring"]),
+    ("can", ["Cilindro", "Cylinder"]),
+    ("cube", ["Cubo", "Cube"]),
+    ("cloud", ["Nube", "Cloud"]),
+    ("heart", ["Corazón", "Heart"]),
+    ("rightArrow", ["Flecha derecha", "Right arrow"]),
+    ("leftArrow", ["Flecha izquierda", "Left arrow"]),
+    ("upArrow", ["Flecha arriba", "Up arrow"]),
+    ("downArrow", ["Flecha abajo", "Down arrow"]),
+    ("leftRightArrow", ["Flecha doble horizontal", "Left-right arrow"]),
+    ("upDownArrow", ["Flecha doble vertical", "Up-down arrow"]),
+    ("homePlate", ["Flecha de bloque", "Arrow block"]),
+    ("chevron", ["Cheurón", "Chevron"]),
+    ("flowChartProcess", ["Proceso", "Process"]),
+    ("flowChartDecision", ["Decisión", "Decision"]),
+    ("flowChartTerminator", ["Inicio o fin", "Start or end"]),
+    ("flowChartInputOutput", ["Datos", "Data"]),
+    ("flowChartDocument", ["Documento", "Document"]),
+    ("flowChartMagneticDisk", ["Base de datos", "Database"]),
+    ("wedgeRectCallout", ["Bocadillo rectangular", "Rectangular callout"]),
+    ("wedgeRoundRectCallout", ["Bocadillo redondeado", "Rounded callout"]),
+    ("wedgeEllipseCallout", ["Bocadillo ovalado", "Oval callout"]),
+    ("cloudCallout", ["Bocadillo de pensamiento", "Thought bubble"]),
+    ("star4", ["Estrella de 4 puntas", "4-point star"]),
+    ("star5", ["Estrella de 5 puntas", "5-point star"]),
+    ("star8", ["Estrella de 8 puntas", "8-point star"]),
+    ("irregularSeal1", ["Explosión", "Explosion"]),
+];
+pub fn gallery() -> impl Iterator<Item = &'static str> {
+    GALLERY.iter().map(|g| g.0)
+}
+
+/// How a shape of the gallery is drawn at a size, for its button.
+pub fn outline(name: &str, w: f64, h: f64) -> Option<Vec<geometry::Piece>> {
+    GALLERY.iter().find(|g| g.0 == name)?;
+    Some(geometry::preset(name, w, h, None)?.pieces)
+}
+
+/// The way of a line from an end to the other.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Kind {
-    Text,
-    Rect,
-    RoundRect,
-    Ellipse,
-    Triangle,
-    RightArrow,
+pub enum Route {
+    #[default]
+    Straight,
+    Elbow,
+    Curve,
 }
 
 /// A shape, and the number of the place of its outline where a connector joins it.
@@ -362,10 +415,11 @@ impl Deck {
     /// The shapes of a slide that are drawn, from back to front.
     pub fn shape_views(&self, index: usize) -> Result<Vec<ShapeView>> {
         let (_, part) = self.slide(index)?;
-        let texts = self.chain(&part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&self.chain(&part))?;
         let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
         let docs: Vec<&Doc> = docs.iter().collect();
         let doc = docs[0];
+        let scripted = self.has_tag(crate::template::TAG);
         let mut out = Vec::new();
         for s in shapes::list(&docs) {
             let Some(p) = s.place else { continue };
@@ -422,7 +476,7 @@ impl Deck {
                 turns: !frame && s.kind != "contentPart",
                 groups: (s.placeholder.is_none() || s.kind == "pic") && s.kind != "table",
                 copies: !owns,
-                writes: s.kind == "sp" && !straight,
+                writes: s.kind == "sp" && !straight || s.kind == "table" && !(scripted && crate::lines::is_script_table(doc, node)),
                 placeholder: s.placeholder.map(|p| p.0),
                 joins: joins(doc, node).map(|j| j.map(|(id, site)| To { id, nth: 0, site })),
                 kind: s.kind,
@@ -436,7 +490,7 @@ impl Deck {
     /// A place holds one picture, and none of it can be in a group.
     fn free_pictures(&mut self, index: usize, keys: &[ShapeKey]) -> Result<()> {
         let (_, part) = self.slide(index)?;
-        let texts = self.chain(&part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&self.chain(&part))?;
         let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
         let docs: Vec<&Doc> = docs.iter().collect();
         let doc = docs[0];
@@ -980,28 +1034,30 @@ impl Deck {
         Ok(id)
     }
 
-    /// A box of text or a basic shape, with the colors of the theme.
-    pub fn add_shape(&mut self, index: usize, kind: Kind, at: [i64; 4], lang: &str) -> Result<ShapeKey> {
+    /// A box of text (`text`) or a shape of the gallery, with the colors of the theme.
+    pub fn add_shape(&mut self, index: usize, kind: &str, at: [i64; 4], lang: &str) -> Result<ShapeKey> {
         let es = lang.to_ascii_lowercase().starts_with("es");
-        let (names, geometry) = match kind {
-            Kind::Text => (["Cuadro de texto", "Text box"], "rect"),
-            Kind::Rect => (["Rectángulo", "Rectangle"], "rect"),
-            Kind::RoundRect => (["Rectángulo redondeado", "Rounded rectangle"], "roundRect"),
-            Kind::Ellipse => (["Elipse", "Ellipse"], "ellipse"),
-            Kind::Triangle => (["Triángulo", "Triangle"], "triangle"),
-            Kind::RightArrow => (["Flecha", "Arrow"], "rightArrow"),
+        let text = kind == "text";
+        let &(geometry, names) = if text { &("rect", ["Cuadro de texto", "Text box"]) } else {
+            GALLERY.iter().find(|g| g.0 == kind).ok_or_else(|| Error::Invalid(format!("no shape called {kind}")))?
         };
         let name = names[usize::from(!es)];
+        let fresh = self.fresh_colors(index, (at[0] + at[2] / 2) as f64, (at[1] + at[3] / 2) as f64)?;
         let id = self.on_top(index, |doc, id| {
             let (p, a) = (p_prefix(doc), a_prefix(doc));
             let [x, y, w, h] = at.map(|v| v as f64);
             let xfrm = xfrm_xml(&a, &Local { x, y, w: w.max(0.0), h: h.max(0.0), rot: 0.0, flip_h: false, flip_v: false });
             let lang = escape_attr(lang);
-            let text = kind == Kind::Text;
-            let looks = if text { format!("<{a}noFill/>") } else { format!("<{a}ln><{a}noFill/></{a}ln>") };
-            let style = if text { String::new() } else { style(&p, &a, "0", "1", "lt1") };
+            let looks = if text { format!("<{a}noFill/>") } else if fresh.outline {
+                format!("<{a}ln w=\"12700\"><{a}solidFill><{a}schemeClr val=\"bg1\"/></{a}solidFill></{a}ln>")
+            } else {
+                format!("<{a}ln><{a}noFill/></{a}ln>")
+            };
+            let style = if text { String::new() } else { style(&p, &a, ("0", "accent1"), ("1", fresh.fill), fresh.text) };
+            // What is typed in a box goes on with the look of its end.
+            let ink = if fresh.ink == "tx1" { "/>".into() } else { format!("><{a}solidFill><{a}schemeClr val=\"{}\"/></{a}solidFill></{a}endParaRPr>", fresh.ink) };
             let body = if text {
-                format!("<{a}bodyPr wrap=\"square\" rtlCol=\"0\"><{a}spAutoFit/></{a}bodyPr><{a}lstStyle/><{a}p><{a}endParaRPr lang=\"{lang}\"/></{a}p>")
+                format!("<{a}bodyPr wrap=\"square\" rtlCol=\"0\"><{a}spAutoFit/></{a}bodyPr><{a}lstStyle/><{a}p><{a}endParaRPr lang=\"{lang}\"{ink}</{a}p>")
             } else {
                 format!("<{a}bodyPr rtlCol=\"0\" anchor=\"ctr\"/><{a}lstStyle/><{a}p><{a}pPr algn=\"ctr\"/><{a}endParaRPr lang=\"{lang}\"/></{a}p>")
             };
@@ -1011,16 +1067,23 @@ impl Deck {
         Ok(ShapeKey { id, nth: 0 })
     }
 
-    /// A line, with an arrow at its end or without. Its ends can be joined to shapes.
-    pub fn insert_line(&mut self, index: usize, arrow: bool, ends: [End; 2], es: bool) -> Result<ShapeKey> {
+    /// A line, with an arrow at its start, at its end or at none. Its ends can be joined to shapes.
+    pub fn insert_line(&mut self, index: usize, route: Route, arrows: [bool; 2], ends: [End; 2], es: bool) -> Result<ShapeKey> {
+        let fresh = self.fresh_colors(index, (ends[0].x + ends[1].x) / 2.0, (ends[0].y + ends[1].y) / 2.0)?;
         self.whole(|deck| {
             let id = deck.on_top(index, |doc, id| {
                 let (p, a) = (p_prefix(doc), a_prefix(doc));
                 let xfrm = xfrm_xml(&a, &Local { x: ends[0].x, y: ends[0].y, w: 1.0, h: 1.0, rot: 0.0, flip_h: false, flip_v: false });
-                let tail = if arrow { format!("<{a}tailEnd type=\"triangle\"/>") } else { String::new() };
-                let geometry = if arrow { "straightConnector1" } else { "line" };
+                let tip = |on: bool, end: &str| if on { format!("<{a}{end} type=\"triangle\"/>") } else { String::new() };
+                let tips = tip(arrows[0], "headEnd") + &tip(arrows[1], "tailEnd");
+                let geometry = match route {
+                    Route::Straight if arrows == [false; 2] => "line",
+                    Route::Straight => "straightConnector1",
+                    Route::Elbow => "bentConnector3",
+                    Route::Curve => "curvedConnector3",
+                };
                 let name = if es { "Conector" } else { "Connector" };
-                Ok(format!("<{p}cxnSp{}><{p}nvCxnSpPr><{p}cNvPr id=\"{id}\" name=\"{name} {id}\"/><{p}cNvCxnSpPr/><{p}nvPr/></{p}nvCxnSpPr><{p}spPr>{xfrm}<{a}prstGeom prst=\"{geometry}\"><{a}avLst/></{a}prstGeom><{a}ln w=\"19050\">{tail}</{a}ln></{p}spPr>{}</{p}cxnSp>", decl(doc), style(&p, &a, "1", "0", "tx1")))
+                Ok(format!("<{p}cxnSp{}><{p}nvCxnSpPr><{p}cNvPr id=\"{id}\" name=\"{name} {id}\"/><{p}cNvCxnSpPr/><{p}nvPr/></{p}nvCxnSpPr><{p}spPr>{xfrm}<{a}prstGeom prst=\"{geometry}\"><{a}avLst/></{a}prstGeom><{a}ln w=\"19050\">{tips}</{a}ln></{p}spPr>{}</{p}cxnSp>", decl(doc), style(&p, &a, ("1", if fresh.ink == "tx1" { "accent1" } else { fresh.fill }), ("0", "accent1"), "tx1")))
             })?;
             let key = ShapeKey { id, nth: 0 };
             deck.set_ends(index, key, ends)?;
@@ -1093,9 +1156,10 @@ pub(crate) fn doc_ph(doc: &Doc, node: Id) -> Option<Id> {
     path(doc, nv, &["nvPr", "ph"])
 }
 
-fn style(p: &str, a: &str, line: &str, fill: &str, text: &str) -> String {
+/// The numbers of the line and the fill in the theme, with their colors.
+fn style(p: &str, a: &str, line: (&str, &str), fill: (&str, &str), text: &str) -> String {
     let part = |tag: &str, idx: &str, color: &str| format!("<{a}{tag} idx=\"{idx}\"><{a}schemeClr val=\"{color}\"/></{a}{tag}>");
-    format!("<{p}style>{}{}{}{}</{p}style>", part("lnRef", line, "accent1"), part("fillRef", fill, "accent1"), part("effectRef", "0", "accent1"), part("fontRef", "minor", text))
+    format!("<{p}style>{}{}{}{}</{p}style>", part("lnRef", line.0, line.1), part("fillRef", fill.0, fill.1), part("effectRef", "0", "accent1"), part("fontRef", "minor", text))
 }
 
 /// What shapes cover together, in the space they are written in.

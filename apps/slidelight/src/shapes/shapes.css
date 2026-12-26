@@ -1,0 +1,7 @@
+.gallery { width: 338px; overflow: hidden; }
+.gallery:popover-open { display: flex; flex-direction: column; }
+.gallery .menu-scroll { max-height: min(520px, calc(100vh - 150px)); }
+.gallery-row { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px 5px 4px; }
+.gallery-row .ui-tool { width: 36px; height: 32px; padding: 0; justify-content: center; }
+.shape-icon { width: 22px; height: 22px; flex: none; overflow: visible; fill: color-mix(in srgb, var(--ink) 9%, transparent); stroke: var(--ink); stroke-width: 1; stroke-linejoin: round; }
+.gallery .ui-item-text { display: flex; align-items: center; gap: 10px; }

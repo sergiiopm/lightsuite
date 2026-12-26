@@ -8,11 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use pptx::{Changed, Clip, Composition, Edit, Fitted, LayoutView, Media, Session, ShapeKey, ShapeView, Theme};
+use pptx::{Carried, Changed, Clip, Composition, Edit, Fitted, LayoutView, Media, Session, ShapeKey, ShapeView, Theme};
 use serde::{Deserialize, Serialize};
 
 use crate::disk::{self, Access, Stamp};
 use crate::error::{Code, Error, Result};
+use crate::reels::{self, Place, Reel};
 
 const TYPES: [&str; 4] = ["pptx", "pptm", "ppsx", "potx"];
 
@@ -37,8 +38,38 @@ pub fn name(path: &Path) -> String {
 #[derive(Debug, Default, Serialize)]
 pub struct Lacks {
     pub fonts: Vec<String>,
-    pub objects: usize,
+    /// Slides with something that is not drawn, and its kinds. `slide` is one that cannot be drawn at all.
+    pub objects: Vec<(u32, Vec<String>)>,
+    /// Slides with something that is drawn simpler than PowerPoint does, and its kinds.
+    pub simpler: Vec<(u32, Vec<String>)>,
 }
+
+/// Mirrors `ReelAt` in `backend.ts`.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ReelAt {
+    pub slide: u32,
+    pub id: u32,
+    pub nth: usize,
+    pub video: bool,
+    pub state: ReelState,
+    /// Where the page asks for it.
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReelState {
+    /// It is there. Whether it can be played, only the page knows.
+    There,
+    /// Of a type that is not played.
+    Type,
+    Missing,
+    /// Linked from the network or from the internet, and not looked at.
+    Away,
+}
+
+/// Before the address of a linked one, which no part can have in its name.
+const LINKED: &str = ":";
 
 /// Mirrors `Opened` in `backend.ts`.
 #[derive(Debug, Serialize)]
@@ -130,6 +161,10 @@ struct Document {
     state: Mutex<State>,
     /// Held while writing the file or the copy.
     writing: Mutex<()>,
+    /// The linked videos and sounds that were found, which are the only files that the page can ask for.
+    linked: Mutex<HashMap<String, PathBuf>>,
+    /// Those that are open, by their part or their link.
+    playing: Mutex<HashMap<String, Reel>>,
 }
 
 pub struct Store {
@@ -141,6 +176,8 @@ pub struct Store {
     next: AtomicU64,
     /// The last thing copied in any deck, by the key that it has on the clipboard of Windows.
     clip: Mutex<Option<(String, Arc<Clip>)>>,
+    /// The same for whole slides. Apart, because words of a script are copied with their pictures and with their slides.
+    slides: Mutex<Option<(String, Arc<Carried>)>>,
 }
 
 /// A change that panics is undone by the session or never reached it, so the data stays usable.
@@ -161,7 +198,7 @@ impl Store {
         // Never repeats, so that copies and addresses of two runs don't mix.
         let run = format!("{:x}", disk::now());
         disk::clean_own(&recovery);
-        Store { documents: Mutex::default(), taken: Mutex::default(), recovery, run, next: AtomicU64::new(1), clip: Mutex::default() }
+        Store { documents: Mutex::default(), taken: Mutex::default(), recovery, run, next: AtomicU64::new(1), clip: Mutex::default(), slides: Mutex::default() }
     }
 
     fn get(&self, id: &str) -> Result<Arc<Document>> {
@@ -232,6 +269,8 @@ impl Store {
             session: Mutex::new(session),
             state: Mutex::new(state),
             writing: Mutex::new(()),
+            linked: Mutex::default(),
+            playing: Mutex::default(),
         };
         lock(&self.documents).insert(id, Arc::new(document));
         Ok(opened)
@@ -245,6 +284,12 @@ impl Store {
         if let Edit::Paste { clip, .. } = &edit {
             if let Some(held) = self.held(clip) {
                 session.offer(clip, held, &[]);
+            }
+        }
+        if let Edit::PasteSlides { clip, .. } = &edit {
+            let held = lock(&self.slides).as_ref().filter(|c| c.0 == *clip).map(|c| c.1.clone());
+            if let Some(held) = held {
+                session.offer_slides(clip, held);
             }
         }
         Ok(session.apply(edit, merge, before, after)?)
@@ -263,6 +308,13 @@ impl Store {
             None => session.take_lines(lines)?,
         };
         *lock(&self.clip) = Some((key, Arc::new(clip)));
+        Ok(())
+    }
+
+    /// Whole slides, for this deck or another.
+    pub fn carry(&self, id: &str, key: String, slides: &[u32]) -> Result<()> {
+        let carried = lock(&self.get(id)?.session).carry(slides)?;
+        *lock(&self.slides) = Some((key, Arc::new(carried)));
         Ok(())
     }
 
@@ -322,6 +374,12 @@ impl Store {
         slides.iter().map(|&slide| Ok(session.texts(slide)?)).collect()
     }
 
+    pub fn styles(&self, id: &str, slides: &[u32]) -> Result<Vec<pptx::Styles>> {
+        let deck = self.get(id)?;
+        let session = lock(&deck.session);
+        slides.iter().map(|&slide| Ok(session.styles(slide)?)).collect()
+    }
+
     pub fn read(&self, id: &str, slides: &[u32]) -> Result<Vec<pptx::Read>> {
         let deck = self.get(id)?;
         let session = lock(&deck.session);
@@ -337,15 +395,17 @@ impl Store {
         let mut all = Lacks::default();
         for index in 0.. {
             let document = self.get(id)?;
-            // One that cannot be drawn says so in its place.
-            let found = {
+            let (slide, found) = {
                 let session = lock(&document.session);
-                if index >= session.deck().slides()?.len() {
-                    break;
-                }
-                session.deck().lacks(index).unwrap_or_default()
+                let Some(slide) = session.slide_at(index)? else { break };
+                (slide, session.deck().lacks(index).unwrap_or_else(|_| pptx::Lacks { objects: vec!["slide".into()], ..Default::default() }))
             };
-            all.objects += found.objects;
+            if !found.objects.is_empty() {
+                all.objects.push((slide, found.objects));
+            }
+            if !found.simpler.is_empty() {
+                all.simpler.push((slide, found.simpler));
+            }
             all.fonts.extend(found.fonts);
         }
         all.fonts.sort();
@@ -355,6 +415,65 @@ impl Store {
 
     pub fn media(&self, id: &str, part: &str) -> Option<(Vec<u8>, String)> {
         lock(&self.get(id).ok()?.session).deck().media(part)
+    }
+
+    pub fn remarks(&self, id: &str) -> Result<Vec<(u32, Vec<pptx::Remark>)>> {
+        Ok(lock(&self.get(id)?.session).deck().remarks()?)
+    }
+
+    /// Slide by slide, as `lacks`.
+    pub fn reels(&self, id: &str) -> Result<Vec<ReelAt>> {
+        let mut all = Vec::new();
+        for index in 0.. {
+            let document = self.get(id)?;
+            let (slide, found, there) = {
+                let session = lock(&document.session);
+                let Some(slide) = session.slide_at(index)? else { break };
+                let found = session.deck().reels(index).unwrap_or_default();
+                let there: Vec<bool> = found.iter().map(|r| r.part.as_deref().is_some_and(|p| session.deck().stream(p).is_ok())).collect();
+                (slide, found, there)
+            };
+            let beside = lock(&document.state).path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+            for (reel, there) in found.into_iter().zip(there) {
+                let key = match (&reel.part, &reel.link) {
+                    (Some(part), _) => part.clone(),
+                    (None, Some(link)) => format!("{LINKED}{link}"),
+                    (None, None) => String::new(),
+                };
+                let place = reel.link.as_deref().filter(|_| reel.part.is_none()).map(|link| reels::locate(link, beside.as_deref()));
+                let state = match place {
+                    Some(Place::Away) => ReelState::Away,
+                    Some(Place::Missing) => ReelState::Missing,
+                    None if !there => ReelState::Missing,
+                    _ if reels::mime(&key).is_none() => ReelState::Type,
+                    Some(Place::Here(path)) => {
+                        lock(&document.linked).insert(key.clone(), path);
+                        ReelState::There
+                    }
+                    None => ReelState::There,
+                };
+                let url = (state == ReelState::There).then(|| format!("{}{}", base(id), crate::media::percent_encode(&key)));
+                all.push(ReelAt { slide, id: reel.id, nth: reel.nth, video: reel.video, state, url });
+            }
+        }
+        Ok(all)
+    }
+
+    /// A video or a sound, to be read by pieces.
+    pub fn reel(&self, id: &str, key: &str) -> Option<Reel> {
+        let document = self.get(id).ok()?;
+        if let Some(reel) = lock(&document.playing).get(key) {
+            return Some(reel.clone());
+        }
+        let reel = if key.starts_with(LINKED) {
+            Reel::open(lock(&document.linked).get(key)?).ok()?
+        } else {
+            let stream = lock(&document.session).deck().stream(key).ok()?;
+            Reel::of(stream, &self.recovery.with_file_name("playing")).ok()?
+        };
+        // Two may have come at once, and one copy is enough.
+        let mut playing = lock(&document.playing);
+        Some(playing.entry(key.to_string()).or_insert(reel).clone())
     }
 
     // Its file.
@@ -396,6 +515,7 @@ impl Store {
         };
         crate::trouble::slow_disk();
         let stamp = disk::write(path, &bytes)?;
+        crate::trouble::bad_disk(path);
         // Only what can be read back is saved.
         if !disk::read(path).is_ok_and(|(_, found)| found.same_content(&stamp)) {
             return Err(Code::NotWritten.into());
@@ -540,11 +660,16 @@ impl Drop for Taken<'_> {
 
 fn session(bytes: Vec<u8>) -> Result<Session> {
     let packaged = bytes.starts_with(b"PK");
-    Session::open(bytes).map_err(|e| match e {
+    let mut session = Session::open(bytes).map_err(|e| match e {
         // It starts like a package but cannot be read as one.
         pptx::Error::NotDocx if packaged => Error::new(Code::Damaged, e),
+        // A package of something else, as a document of Word.
+        pptx::Error::Invalid(_) => Error::new(Code::NotPptx, e),
         e => e.into(),
-    })
+    })?;
+    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    session.set_today([now.wYear, now.wMonth, now.wDay]);
+    Ok(session)
 }
 
 /// Keys come from the interface and name files, so only our own are accepted.

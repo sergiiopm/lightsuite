@@ -32,6 +32,7 @@
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob: http://slidelight-media.localhost",
+        "media-src": "http://slidelight-media.localhost",
         "font-src": "'self' data: http://slidelight-media.localhost",
         "connect-src": "'self' ipc: http://ipc.localhost",
         "base-uri": "'none'",
@@ -42,7 +43,23 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"]
+    "active": true,
+    "targets": "nsis",
+    "resources": {
+      "THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "languages": ["Spanish", "English"],
+        "compression": "lzma",
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    },
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "shortDescription": "A light presentation editor"
   }
 }

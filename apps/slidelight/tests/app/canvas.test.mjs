@@ -15,6 +15,7 @@ function canvas(t) {
   const live = (read, arg) => page.evaluate(([code, value]) => new Function("root", "arg", `return (${code})(root, arg)`)(document.querySelector(".live .slide").shadowRoot, value), [read.toString(), arg]);
   /** Pixels of the window of the live slide. */
   const slide = () => page.evaluate(() => { const { x, y, width } = document.querySelector(".live .slide").getBoundingClientRect(); return { x, y, width }; });
+  let told = false;
   const c = {
     ...t,
     width: 1280,
@@ -24,8 +25,9 @@ function canvas(t) {
       const scale = box.width / c.width;
       return [box.x + x * scale, box.y + y * scale];
     },
-    async click(x, y, options) { await page.mouse.click(...await c.point(x, y), options); },
+    async click(x, y, options) { await t.settle(); await page.mouse.click(...await c.point(x, y), options); },
     async drag(from, to, keys = [], held = null) {
+      await t.settle();
       const [a, b] = [await c.point(...from), await c.point(...to)];
       for (const key of keys) await page.keyboard.down(key);
       await page.mouse.move(...a);
@@ -63,6 +65,14 @@ function canvas(t) {
       await until(async () => (await t.tabs()).includes(`*own-${name.replace(".pptx", "")}`), "not open");
       await page.waitForSelector(".live .slide");
       await until(() => live((root) => root.querySelectorAll(".s").length > 0), "not drawn");
+      // Said once, when it is opened and not when its tab comes back.
+      if (name === "03-drawing.pptx" && !told) {
+        told = true;
+        await until(() => page.evaluate(() => /más simples que PowerPoint, sin .*la trama exacta/.test(document.querySelector(".notices")?.innerText)), "what is drawn simpler is not said");
+        // It goes by itself after some seconds, and the slide grows.
+        await page.click('.notices [aria-label="Cerrar aviso"]');
+        await page.waitForTimeout(150);
+      }
       return file;
     },
     async go(nth) {
@@ -72,7 +82,7 @@ function canvas(t) {
     },
     /** A command by its menu, with the mouse. */
     async item(id) {
-      const menu = id.startsWith("insert") ? "Insertar" : /front|back|forward|backward|group/.test(id) ? "Ordenar" : "Alinear";
+      const menu = id.startsWith("insert") ? "Formas" : /front|back|forward|backward|group/.test(id) ? "Ordenar" : "Alinear";
       await page.click(`.bar [aria-label="${menu}"]`);
       await page.click(`.ui-pop:popover-open [data-command="${id}"]`);
     },
@@ -470,7 +480,7 @@ export const failed = await run("canvas", {
     // With what was copied after it, its pictures are gone, and the words still come.
     await t.press("Control+z", "Control+z");
     await until(async () => (await names()) === "", "not undone");
-    await t.clip("paste", { ...data, "text/html": data["text/html"].replace(/data-clip="[^"]*"/, 'data-clip="x"') });
+    await t.clip("paste", { ...data, "text/html": data["text/html"].replace(/data-clip="[^"]*"/, 'data-clip="x"').replace(/data-slides="[\w-]+/, 'data-slides="x') });
     await t.page.waitForSelector(".notice");
     assert.match(await t.script(), /La plaza/);
     assert.equal(await names(), "");

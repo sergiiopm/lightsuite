@@ -50,9 +50,19 @@ every half second, starting from what it told the page, and a presentation waits
 - Played only when going on to the next one. Going on again ends the one that runs. With less movement asked for in
   Windows, a push is a fade.
 - An imported deck says once, when it opens, how many slides have effects that are not played, and the view with the
-  script says it on each. Its animated shapes are all shown from the start.
+  script says it on each.
 - Animations follow their paragraph when lines come, go or change, and die with it. What is equal is matched by
   its text; between two equal ones, the changed ones in order.
+
+**Animations by click** (`crates/pptx/src/play.rs`, `src/present/player.ts`). The engine reads the main sequence as steps, each with what comes
+in or goes out, whole or by paragraphs, and when: on the click, with the one before or after it. The page plays entrances and exits
+as appear, fade or wipe, and the rest as a fade, at most 0.7 s each. Going back undoes the last step at once. The view with the
+script shows what is still to come. With less movement asked for in Windows, shapes come and go at once. PDF and thumbnails show it all.
+
+**Videos and sounds** (`src-tauri/src/reels.rs`, `src/present/reels.ts`). Those inside the file are written to `playing` in the data folder,
+where Windows deletes them as they are closed, and are served in parts. They follow volume, muted, loop, trims and poster frame of the
+file, start by themselves, with a click of the sequence or with one on them, and stop with their slide. The page asks the player of WebView2
+whether it can play each one, and what it cannot, or is missing or far away, is told when the deck opens and when presenting starts.
 
 ## Checks
 
@@ -71,5 +81,6 @@ every half second, starting from what it told the page, and a presentation waits
   two real screens, but on the hidden desktop: each window covers its own. Not seen: the taskbar and other windows
   under the slide. No real clicker was tried, only the keys that they send.
 - PowerPoint said which transition each slide has and how long it lasts. Its playing was not compared by eye with ours.
+- A film of 97 MB played with about 125 MB of memory in the process of the app, which was seen once and is not a promise.
 - Not done: transitions when jumping, going back or on the first slide, their sound, and slides that go on by
   themselves after a time. All of it stays in the file.

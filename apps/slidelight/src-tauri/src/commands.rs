@@ -11,7 +11,7 @@ use tauri::{AppHandle, State, WebviewWindow};
 use crate::allowed::Allowed;
 use crate::dialogs::{self, Filter};
 use crate::disk;
-use crate::documents::{Lacks, Layouts, Opened, Recovery, Saved, Store};
+use crate::documents::{Lacks, Layouts, Opened, Recovery, ReelAt, Saved, Store};
 use crate::error::{Error, Result};
 use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
@@ -99,6 +99,7 @@ pub async fn deck_edit(
     let store = store.inner().clone();
     work(move || {
         trouble::refuse()?;
+        trouble::slow_edit();
         store.edit(&id, edit, merge, before, after)
     })
     .await
@@ -195,6 +196,13 @@ pub async fn deck_copy(id: String, key: String, slide: Option<u32>, shapes: Vec<
     work(move || store.copy(&id, key, slide, &shapes, &lines)).await
 }
 
+/// Keeps whole slides, for any deck. Nothing changes in this one.
+#[tauri::command]
+pub async fn deck_carry(id: String, key: String, slides: Vec<u32>, store: Documents<'_>) -> Result<()> {
+    let store = store.inner().clone();
+    work(move || store.carry(&id, key, &slides)).await
+}
+
 #[tauri::command]
 pub async fn deck_adopt(id: String, key: String, lines: Vec<(u32, u32)>, store: Documents<'_>) -> Result<Vec<u32>> {
     let store = store.inner().clone();
@@ -215,11 +223,32 @@ pub async fn slide_styles() -> Result<[String; 2]> {
     work(|| Ok([pptx::STYLE.into(), pptx::local_faces() + &pptx::office_faces(|id, _| crate::media::font_address(id))])).await
 }
 
+/// The outlines of the shapes that can be drawn, each at the size asked for: a path, and whether it is filled and has a line.
+#[tauri::command]
+pub async fn shape_outlines(shapes: Vec<(String, f64, f64)>) -> Result<Vec<Vec<(String, bool, bool)>>> {
+    let pieces = |(name, w, h): &(String, f64, f64)| pptx::outline(name, *w, *h).unwrap_or_default().into_iter().map(|p| (p.d, p.fill != "none", p.stroke)).collect();
+    work(move || Ok(shapes.iter().map(pieces).collect())).await
+}
+
 /// What the deck shows otherwise than PowerPoint: fonts that this PC does not have, and objects that are not drawn.
 #[tauri::command]
 pub async fn deck_lacks(id: String, store: Documents<'_>) -> Result<Lacks> {
     let store = store.inner().clone();
     work(move || store.lacks(&id)).await
+}
+
+/// The videos and sounds of the deck, with whether each one can be reached.
+#[tauri::command]
+pub async fn deck_reels(id: String, store: Documents<'_>) -> Result<Vec<ReelAt>> {
+    let store = store.inner().clone();
+    work(move || store.reels(&id)).await
+}
+
+/// The comments of the slides that have any.
+#[tauri::command]
+pub async fn deck_remarks(id: String, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.remarks(&id)?)).await
 }
 
 #[tauri::command]
@@ -396,4 +425,24 @@ pub fn window_maximize_button(area: Option<snap::Area>, app: AppHandle, window: 
     };
     let scale = window.scale_factor().map_err(Error::unknown)?;
     snap::set(&app, window.hwnd().map_err(Error::unknown)?, scale, area).map_err(Error::unknown)
+}
+
+/// How the texts of some slides look, with everything they inherit.
+#[tauri::command]
+pub async fn deck_styles(id: String, slides: Vec<u32>, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.styles(&id, &slides)?)).await
+}
+
+/// Letters that are on the page, each after its change, and what the page has to know of their looks.
+#[tauri::command]
+pub async fn relook(letters: Vec<(pptx::Wear, pptx::Letters)>) -> Result<Response> {
+    let new: Vec<pptx::Wear> = letters.iter().map(|(now, change)| pptx::relook(now, change)).collect();
+    let looks = pptx::describe(new.iter().filter_map(|w| w.look.as_deref()));
+    json(&(new, looks))
+}
+
+#[tauri::command]
+pub async fn installed_fonts() -> Result<Vec<String>> {
+    work(|| Ok(system::fonts())).await
 }

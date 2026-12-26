@@ -1,13 +1,15 @@
 /** Thin calls to the Rust commands in `src-tauri`. Nothing else talks to them. */
+import { getName, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getLanguage, translate } from "@/app/i18n";
-import type { Changed, Composition, Edit, Fitted, LayoutView, Picked, ShapeInfo, Read, TextAt, Theme } from "./model";
+import type { Look } from "~/script/looks";
+import type { Changed, Composition, Edit, Fitted, LayoutView, Letters, Picked, ShapeInfo, Read, Styles, TextAt, Theme, Wear } from "./model";
 import "./locales";
 
 export type ErrorCode =
   | "notFound" | "inUse" | "readOnly" | "accessDenied" | "diskFull" | "copyKept" | "changedOnDisk" | "notWritten" | "noDialog" | "notTaken" | "alreadyOpen" | "passwordProtected"
-  | "legacyFormat" | "notPptx" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "blockedLink" | "unknown";
+  | "legacyFormat" | "notPptx" | "damaged" | "missingPart" | "tooLarge" | "unsupportedFormat" | "closed" | "blockedLink" | "unknown";
 
 export class BackendError extends Error {
   readonly code: ErrorCode;
@@ -72,6 +74,12 @@ const parsed = async <T>(answer: Promise<unknown>): Promise<T> => {
   return (typeof value === "string" ? JSON.parse(value) : value) as T;
 };
 
+/** `objects`: slides with something that is not drawn, and its kinds. `slide` is one that cannot be drawn at all. */
+export interface Lacks { fonts: string[]; objects: [slide: number, kinds: string[]][]; /** Drawn, but simpler than PowerPoint does. */ simpler: [slide: number, kinds: string[]][] }
+/** `there`: it can be read, but only a player knows whether it plays. `away`: of the network or of the internet, and nobody looked. */
+export interface ReelAt extends Picked { slide: number; video: boolean; state: "there" | "type" | "missing" | "away"; url: string | null }
+/** A comment. `when`: as the file says it. `shape`: what it is about. `at`: its place, in EMU. */
+export interface Remark { author: string; when: string; text: string; done: boolean; shape: Picked | null; at: [number, number] | null; answers: Remark[] }
 export interface Screen { name: string; x: number; y: number; width: number; height: number; scale: number; primary: boolean }
 /** `own`: the one with this window. `audience`: the one with the slide alone, if there is. */
 export interface Screens { list: Screen[]; own: string; audience: string | null }
@@ -104,12 +112,25 @@ export const backend = {
   read: (id: string, slides: number[]) => parsed<Read[]>(call("deck_read", { id, slides })),
   preview: (id: string, slide: number, edit: Edit) => call<string>("deck_preview", { id, slide, edit }),
   /** Goes through all the slides. */
-  lacks: (id: string) => call<{ fonts: string[]; objects: number }>("deck_lacks", { id }),
+  /** The outline of each shape at a size: its pieces, and whether they are filled and have a line. */
+  outlines: (shapes: [name: string, w: number, h: number][]) => call<[path: string, fill: boolean, line: boolean][][]>("shape_outlines", { shapes }),
+  lacks: (id: string) => call<Lacks>("deck_lacks", { id }),
+  /** Its videos and sounds, looked for one by one. */
+  reels: (id: string) => call<ReelAt[]>("deck_reels", { id }),
+  /** The comments of each slide that has any. */
+  remarks: (id: string) => parsed<[slide: number, remarks: Remark[]][]>(call("deck_remarks", { id })),
   /** Keeps shapes of a slide, or pictures of the script by their lines, to be pasted in any deck. */
   copy: (id: string, key: string, { slide, shapes = [], lines = [] }: { slide?: number; shapes?: readonly Picked[]; lines?: readonly number[] }) => call<void>("deck_copy", { id, key, slide, shapes, lines }),
+  /** Keeps whole slides, to be pasted in any deck. */
+  carry: (id: string, key: string, slides: readonly number[]) => call<void>("deck_carry", { id, key, slides }),
   /** Pictures copied elsewhere for lines that this script is about to have, as pairs of old and new. Answers the new ones there are. */
   adopt: (id: string, key: string, lines: readonly [number, number][]) => call<number[]>("deck_adopt", { id, key, lines }),
   styles: () => call<[string, string]>("slide_styles"),
+  /** How every paragraph of some slides looks. */
+  stylesOf: (id: string, slides: number[]) => parsed<Styles[]>(call("deck_styles", { id, slides })),
+  /** Letters of the page after a change of each, and what is behind their keys. */
+  relook: (letters: [Wear, Letters][]) => parsed<[Wear[], Record<string, Look>]>(call("relook", { letters })),
+  installedFonts: () => call<string[]>("installed_fonts"),
 
   pickOpen: () => call<string[]>("pick_open", { filters: filter(["pptx", "pptm", "ppsx", "potx"]), multiple: true }),
   pickSave: (suggested: string, kind: string) => call<string | null>("pick_save", { suggested, filters: filter([kind]) }),
@@ -140,6 +161,10 @@ export const backend = {
   onOpenFiles: (listener: (paths: string[]) => void) => on("open-files", listener),
   onFileChanged: (listener: (change: { id: string; kind: "changed" | "removed" }) => void) => on("file-changed", listener),
 
+  product: async () => {
+    const [name, version] = await Promise.all([getName(), getVersion()]);
+    return { name, version };
+  },
   setTitle: (title: string) => call<void>("window_title", { title }),
   minimize: () => call<void>("window_minimize"),
   toggleMaximize: () => call<void>("window_toggle_maximize"),

@@ -1,7 +1,9 @@
-//! Trouble on request, for the tests of the app: a slow disk, a dialog that Windows does not
+//! Trouble on request, for the tests of the app: a slow disk, one that
+//! keeps something else, a dialog that Windows does not
 //! show, a change that the engine refuses, a print dialog that nobody would answer.
-//! Only in debug builds, and only with a file `trouble` in the data folder of the test. Links are never
-//! opened there, and no word is learned: the browser and the dictionary belong to who uses the PC.
+//! Only with a data folder of a test, which nobody has by chance, and with a file `trouble` in it. Also in the build that is
+//! given out, because the tests run on that very exe. Links are never opened there, and no word is learned: the browser and
+//! the dictionary belong to who uses the PC.
 
 use std::time::Duration;
 
@@ -9,9 +11,6 @@ use crate::error::{Code, Error, Result};
 
 /// The number after a word of the file, as in `write 3000`.
 fn asked(word: &str) -> Option<u64> {
-    if !cfg!(debug_assertions) {
-        return None;
-    }
     let file = std::path::PathBuf::from(std::env::var_os(crate::DATA_FOLDER)?).join("trouble");
     let text = std::fs::read_to_string(file).ok()?;
     text.lines().find_map(|line| line.strip_prefix(word)?.trim().parse().ok())
@@ -19,7 +18,7 @@ fn asked(word: &str) -> Option<u64> {
 
 /// With a data folder of a test, what would go out of the app is written down in a file there, and goes nowhere.
 pub fn keeps(file: &str, what: &str) -> bool {
-    let Some(folder) = std::env::var_os(crate::DATA_FOLDER).filter(|_| cfg!(debug_assertions)) else { return false };
+    let Some(folder) = std::env::var_os(crate::DATA_FOLDER) else { return false };
     let file = std::path::PathBuf::from(folder).join(file);
     let before = std::fs::read_to_string(&file).unwrap_or_default();
     let _ = std::fs::write(file, format!("{before}{what}\n"));
@@ -33,6 +32,20 @@ pub fn slow_disk() {
     }
 }
 
+/// The disk gives back something else than what it took.
+pub fn bad_disk(path: &std::path::Path) {
+    if asked("spoil ").is_some() {
+        let _ = std::fs::write(path, b"not what was written");
+    }
+}
+
+/// The engine is slow with a change.
+pub fn slow_edit() {
+    if let Some(ms) = asked("edit ") {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
+
 /// The engine does not take a change.
 pub fn refuse() -> Result<()> {
     asked("refuse ").map_or(Ok(()), |_| Err(Error::unknown("on request")))
@@ -40,9 +53,6 @@ pub fn refuse() -> Result<()> {
 
 /// Screens that are not there, as the list that `look` would answer, in a file `screens`.
 pub fn screens() -> Option<Vec<crate::screens::Screen>> {
-    if !cfg!(debug_assertions) {
-        return None;
-    }
     let file = std::path::PathBuf::from(std::env::var_os(crate::DATA_FOLDER)?).join("screens");
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
 }

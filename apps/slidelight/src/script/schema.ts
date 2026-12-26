@@ -1,6 +1,7 @@
 /** The script as a text: slides with a title, lines and a note. */
 import { Fragment, Schema, type Node } from "prosemirror-model";
-import type { Line, ListKind, Run, SlideInfo, Written } from "~/app/model";
+import { looksSame, type Line, type ListKind, type Run, type SlideInfo, type Written } from "~/app/model";
+import { dressed } from "./looks";
 
 export const schema = new Schema({
   nodes: {
@@ -9,9 +10,9 @@ export const schema = new Schema({
       content: "title (line | picture)* note", attrs: { id: { default: 0 } }, isolating: true,
       toDOM: () => ["section", { class: "blk" }, 0], parseDOM: [{ tag: "section.blk" }],
     },
-    title: { content: "inline*", marks: "link strong em", defining: true, toDOM: () => ["h2", { class: "ti" }, 0], parseDOM: [{ tag: "h2.ti" }] },
+    title: { content: "inline*", marks: "look link strong em", defining: true, toDOM: () => ["h2", { class: "ti" }, 0], parseDOM: [{ tag: "h2.ti" }] },
     line: {
-      content: "inline*", marks: "link strong em", attrs: { id: { default: 0 }, list: { default: "none" }, level: { default: 0 } },
+      content: "inline*", marks: "look link strong em", attrs: { id: { default: 0 }, list: { default: "none" }, level: { default: 0 } },
       toDOM: ({ attrs: { list, level } }) => ["p", { class: "li", "data-list": list, "data-level": level }, 0],
       parseDOM: [{ tag: "p.li", getAttrs: (dom) => ({ list: dom.dataset.list ?? "none", level: Number(dom.dataset.level ?? 0) }) }],
     },
@@ -27,6 +28,8 @@ export const schema = new Schema({
     br: { inline: true, group: "inline", selectable: false, linebreakReplacement: true, toDOM: () => ["br"], parseDOM: [{ tag: "br" }], leafText: () => "\n" },
   },
   marks: {
+    /** The key of everything else that makes these letters look as they do. It goes with them wherever they go. */
+    look: { attrs: { key: {} }, toDOM: ({ attrs: { key } }) => ["span", { ...dressed(key as string) }, 0], parseDOM: [{ tag: "span.look", getAttrs: (dom) => ({ key: dom.dataset.look }) }] },
     /** An address, or "#" and the number of a slide. What is typed after it is not part of it. */
     link: { attrs: { href: {} }, inclusive: false, toDOM: ({ attrs: { href } }) => ["span", { class: "link", "data-href": href as string }, 0], parseDOM: [{ tag: "span.link", getAttrs: (dom) => ({ href: dom.dataset.href }) }] },
     strong: { toDOM: () => ["strong", 0], parseDOM: [{ tag: "strong" }, { tag: "b" }] },
@@ -34,26 +37,26 @@ export const schema = new Schema({
   },
 });
 const { slide, title, line, picture, note, br } = schema.nodes;
-const { strong, em, link } = schema.marks;
+const { strong, em, link, look } = schema.marks;
 
 /** Numbers for new lines. The engine gives low ones, so these never meet. */
 let lastLine = 2 ** 31;
 export const newLineId = (): number => (lastLine += 1);
 
-export const inline = (runs: readonly Run[]): Node[] => runs.flatMap(({ text, bold, italic, link: href }) => {
-  const marks = [...(href ? [link.create({ href })] : []), ...(bold ? [strong.create()] : []), ...(italic ? [em.create()] : [])];
+export const inline = (runs: readonly Run[]): Node[] => runs.flatMap(({ text, bold, italic, link: href, look: key }) => {
+  const marks = [...(key ? [look.create({ key })] : []), ...(href ? [link.create({ href })] : []), ...(bold ? [strong.create()] : []), ...(italic ? [em.create()] : [])];
   return text.split("\v").flatMap((piece, index) => [...(index ? [br.create(null, null, marks)] : []), ...(piece ? [schema.text(piece, marks)] : [])]);
 });
 export const runsOf = (node: Node): Run[] => {
   const runs: Run[] = [];
   node.forEach((child) => {
     const text = child.isText ? child.text! : "\v";
-    const bold = strong.isInSet(child.marks) !== undefined;
-    const italic = em.isInSet(child.marks) !== undefined;
     const href = link.isInSet(child.marks)?.attrs.href as string | undefined;
+    const key = look.isInSet(child.marks)?.attrs.key as string | undefined;
+    const now = { ...(strong.isInSet(child.marks) && { bold: true }), ...(em.isInSet(child.marks) && { italic: true }), ...(href && { link: href }), ...(key && { look: key }) };
     const last = runs.at(-1);
-    if (last && Boolean(last.bold) === bold && Boolean(last.italic) === italic && last.link === href) last.text += text;
-    else runs.push({ text, ...(bold && { bold }), ...(italic && { italic }), ...(href && { link: href }) });
+    if (last && looksSame(last, now)) last.text += text;
+    else runs.push({ text, ...now });
   });
   return runs;
 };

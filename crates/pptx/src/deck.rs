@@ -16,6 +16,9 @@ use crate::template;
 use crate::text;
 use crate::xml::{escape_attr, Doc, Id, Patch};
 
+/// The type of every `.rels`.
+const RELS_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
+
 /// Relationships a duplicated slide shares with the original. Any other part,
 /// known or not, is copied, so no two slides ever edit the same one. PowerPoint
 /// does the same with notes, charts, their workbooks and comments of both kinds.
@@ -37,13 +40,20 @@ const SHARED: &[&str] = &[
 /// Slide ids go from 256 to below 2147483648 (ECMA-376 Part 1, 19.7.13).
 const SLIDE_IDS: std::ops::RangeInclusive<u32> = 256..=2_147_483_647;
 
+#[derive(Clone)]
 pub struct Deck {
     package: Package,
+    /// The file as it came, for what is read from it by pieces.
+    pub(crate) file: Arc<[u8]>,
     /// New or changed parts. `None` is a removed part.
     edits: BTreeMap<String, Option<Arc<[u8]>>>,
     pub(crate) main: String,
     /// Names given to pictures. An undone one is not used again, because the page may still have the old picture.
     pictures: BTreeSet<String>,
+    /// Whether the parts slides inherit from can be read, as they came in the file.
+    sound: RefCell<BTreeMap<String, bool>>,
+    /// Year, month and day, for the dates that are always the ones of the day.
+    pub(crate) today: Option<[u16; 3]>,
     /// The order of the slides, with the two parts it was read from.
     known_order: RefCell<Option<KnownOrder>>,
 }
@@ -54,14 +64,15 @@ type KnownOrder = ([Edited; 2], Arc<Vec<(u32, String)>>);
 
 impl Deck {
     pub fn open(bytes: Vec<u8>) -> Result<Deck> {
-        let package = Package::read(Arc::from(bytes))?;
+        let file: Arc<[u8]> = bytes.into();
+        let package = Package::read(file.clone())?;
         let main = package
             .rels("")
             .iter()
             .find(|r| rel_kind(&r.rel_type) == "officeDocument" && !r.external)
             .map(|r| resolve_target("", &r.target))
-            .ok_or_else(|| Error::MissingPart("presentation".into()))?;
-        let deck = Deck { package, edits: BTreeMap::new(), main, pictures: BTreeSet::new(), known_order: RefCell::new(None) };
+            .ok_or(Error::NotDocx)?;
+        let deck = Deck { package, file, edits: BTreeMap::new(), main, pictures: BTreeSet::new(), sound: RefCell::default(), today: None, known_order: RefCell::new(None) };
         let text = deck.text(&deck.main)?;
         if parse(&deck.main, &text)?.root().is_none_or(|r| doc_local(&text, r) != "presentation") {
             return Err(Error::Invalid("not a presentation".into()));
@@ -126,8 +137,29 @@ impl Deck {
     /// Stores a patched XML part, once it parses.
     pub(crate) fn put(&mut self, part: &str, text: String) -> Result<()> {
         parse(part, &text)?;
+        if part.ends_with(".rels") {
+            self.type_rels(part)?;
+        }
         self.edits.insert(part.to_string(), Some(text.into_bytes().into()));
         Ok(())
+    }
+
+    /// Some writers, as LibreOffice 5, give each `.rels` a type of its own and no default for the rest.
+    /// PowerPoint refuses the whole file for one that has none.
+    fn type_rels(&mut self, part: &str) -> Result<()> {
+        let text = self.text(CONTENT_TYPES)?;
+        // Nearly every deck has it, and these are written once for each slide that is pasted.
+        if text.contains("Extension=\"rels\"") || ContentTypes::parse(text.clone())?.of(part).is_some() {
+            return Ok(());
+        }
+        let doc = parse(CONTENT_TYPES, &text)?;
+        let root = doc.root().unwrap_or(0);
+        let name = doc.src[doc.span(root)][1..].split(|c: char| c.is_whitespace() || c == '/' || c == '>').next().unwrap_or_default();
+        let prefix = name.split_once(':').map_or(String::new(), |(p, _)| format!("{p}:"));
+        let mut patch = Patch::new(&doc);
+        patch.append(root, &format!("<{prefix}Default Extension=\"rels\" ContentType=\"{RELS_TYPE}\"/>"));
+        let out = patch.finish();
+        self.put(CONTENT_TYPES, out)
     }
 
     /// Stores a part that is not XML.
@@ -199,8 +231,10 @@ impl Deck {
         for s in doc.elements(list) {
             let id = doc.plain(s, "id").and_then(|v| v.parse().ok());
             let rel = doc.attr(s, Ns::R, "id").and_then(|r| rels.get(r.as_ref()));
-            if let (Some(id), Some(rel)) = (id, rel) {
-                out.push((id, resolve_target(&self.main, &rel.target)));
+            // One without a part is in the list too, so that nobody takes the deck for a shorter one.
+            if let Some(id) = id {
+                let part = rel.filter(|r| !r.external).map(|r| resolve_target(&self.main, &r.target));
+                out.push((id, part.unwrap_or_else(|| format!("ppt/slides/missing{id}.xml"))));
             }
         }
         Ok(out)
@@ -232,20 +266,41 @@ impl Deck {
         Ok((get("cx").unwrap_or(9_144_000), get("cy").unwrap_or(6_858_000)))
     }
 
-    /// The parts a slide inherits from, the slide first.
-    pub(crate) fn chain(&self, slide: &str) -> Vec<String> {
-        let mut out = vec![slide.to_string()];
-        if let Some(layout) = self.related(slide, "slideLayout") {
-            let master = self.related(&layout, "slideMaster");
-            out.push(layout);
-            out.extend(master);
+    /// Whether a part is there and can be read. What is written here always can.
+    pub(crate) fn sound(&self, part: &str) -> bool {
+        if let Some(edit) = self.edits.get(part) {
+            return edit.is_some();
         }
-        out
+        if let Some(known) = self.sound.borrow().get(part) {
+            return *known;
+        }
+        let is = self.text(part).is_ok_and(|t| parse(part, &t).is_ok_and(|d| d.root().is_some()));
+        self.sound.borrow_mut().insert(part.into(), is);
+        is
+    }
+
+    /// The parts a slide inherits from, the slide first. When its master is not there, the first one of the deck takes its place.
+    pub(crate) fn chain(&self, slide: &str) -> Vec<String> {
+        let layout = self.related(slide, "slideLayout").unwrap_or_default();
+        let own = self.related(&layout, "slideMaster").filter(|m| self.sound(m));
+        let master = own.or_else(|| self.related(&self.main, "slideMaster").filter(|m| self.sound(m)));
+        vec![slide.to_string(), layout, master.unwrap_or_default()]
+    }
+
+    /// Their texts. A layout that is not there has nothing, a master is a plain one, and only a slide can fail.
+    pub(crate) fn chain_texts(&self, chain: &[String]) -> Result<Vec<String>> {
+        let text = |(i, part): (usize, &String)| match i {
+            0 => self.text(part),
+            _ if self.sound(part) => self.text(part),
+            2 => Ok(template::master()),
+            _ => Ok("<none/>".into()),
+        };
+        chain.iter().enumerate().map(text).collect()
     }
 
     pub fn shapes(&self, index: usize) -> Result<Vec<Shape>> {
         let (_, part) = self.slide(index)?;
-        let texts = self.chain(&part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&self.chain(&part))?;
         let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
         Ok(shapes::list(&docs.iter().collect::<Vec<_>>()))
     }
@@ -265,13 +320,7 @@ impl Deck {
     /// Replaces the text of a shape. Lines are paragraphs, `\u{b}` a line break.
     /// Only what differs is rewritten, so formatting around the change stays.
     pub fn set_text(&mut self, index: usize, shape: impl Into<ShapeKey>, new: &str) -> Result<()> {
-        let part = self.slide(index)?.1;
-        let moving = self.moving(&part)?;
-        self.edit_shape(index, shape.into(), |doc, patch, node| {
-            let body = child(doc, node, "txBody").ok_or_else(|| Error::Invalid("the shape has no text".into()))?;
-            text::replace(doc, patch, body, new)
-        })?;
-        self.keep_moving(&part, moving)
+        self.write_text(index, shape.into(), None, new, None)
     }
 
     /// Moves a shape by a distance measured on the slide, in EMU.
@@ -343,6 +392,9 @@ impl Deck {
         if from == to {
             return Ok(());
         }
+        if ids.iter().collect::<BTreeSet<_>>().len() != ids.len() {
+            return Err(Error::Invalid("two slides with the same number".into()));
+        }
         let id = ids.remove(from);
         ids.insert(to, id);
         let text = self.text(&self.main)?;
@@ -392,24 +444,37 @@ impl Deck {
         }
         let new_id = self.free_slide_id(wanted)?;
 
-        // Two slides must not share the id co-authoring knows them by. Shapes have
-        // a `creationId` too, inside the tree; those stay, as do the ones of
-        // the notes and the comments: PowerPoint's own duplicate leaves them.
-        let text = self.text(&new_part)?;
-        let doc = parse(&new_part, &text)?;
+        self.renew(&new_part, new_id)?;
+        self.list_slide(&new_part, new_id, old_id)
+    }
+
+    /// Two slides must not share the id co-authoring knows them by. Shapes have
+    /// a `creationId` too, inside the tree; those stay, as do the ones of
+    /// the notes and the comments: PowerPoint's own duplicate leaves them.
+    /// Gives back the old one and the new one.
+    pub(crate) fn renew(&mut self, part: &str, new_id: u32) -> Result<Option<(u32, u32)>> {
+        let text = self.text(part)?;
+        let doc = parse(part, &text)?;
         let root = doc.root().unwrap_or(0);
         let lists = [path(&doc, root, &["cSld", "extLst"]), child(&doc, root, "extLst")];
         let mut found = lists.into_iter().flatten().flat_map(|l| doc.descendants(l));
         if let Some(c) = found.find(|&d| doc.is_element(d) && doc.local(d) == "creationId") {
             if let Some(v) = doc.plain(c, "val").and_then(|v| v.parse::<u32>().ok()) {
                 let mut patch = Patch::new(&doc);
-                patch.set_attr(c, "val", &(v ^ new_id.wrapping_mul(2_654_435_761)).to_string());
+                let new = v ^ new_id.wrapping_mul(2_654_435_761);
+                patch.set_attr(c, "val", &new.to_string());
                 let out = patch.finish();
-                self.put(&new_part, out)?;
+                self.put(part, out)?;
+                return Ok(Some((v, new)));
             }
         }
+        Ok(None)
+    }
 
-        self.list_slide(&new_part, new_id, old_id)
+    /// The name itself when nothing has or had it, and the first free one with a number otherwise.
+    pub(crate) fn free_part(&self, part: &str) -> String {
+        let taken = self.edits.contains_key(part) || self.package.contains(part);
+        if taken { self.free_name(part) } else { part.to_string() }
     }
 
     /// Links a slide from the presentation, and lists it after another one and in its section.
@@ -502,7 +567,7 @@ impl Deck {
         })
     }
 
-    fn notes_master(&mut self) -> Result<String> {
+    pub(crate) fn notes_master(&mut self) -> Result<String> {
         let main = self.main.clone();
         if let Some(m) = self.related(&main, "notesMaster") {
             return Ok(m);
@@ -573,7 +638,7 @@ impl Deck {
 
     /// The next slide id, or the lowest free one when a slide holds the last.
     /// An id that only a section still names counts as taken.
-    fn free_slide_id(&self, wanted: Option<u32>) -> Result<u32> {
+    pub(crate) fn free_slide_id(&self, wanted: Option<u32>) -> Result<u32> {
         let text = self.text(&self.main)?;
         let doc = parse(&self.main, &text)?;
         let entries = doc.descendants(0).filter(|&e| doc.is_element(e) && doc.local(e) == "sldId");
@@ -623,9 +688,8 @@ impl Deck {
         }
         let out = patch.finish();
         // Some writers give each .rels a type of its own instead of a default.
-        if let Some(ct) = types.of(&rels_name).map(str::to_string) {
-            types.ensure(&rels_path(&new), &ct);
-        }
+        let ct = types.of(&rels_name).unwrap_or(RELS_TYPE).to_string();
+        types.ensure(&rels_path(&new), &ct);
         self.put(&rels_path(&new), out)?;
         Ok(new)
     }
@@ -673,7 +737,8 @@ impl Deck {
         for e in doc.descendants(0).filter(|&e| doc.is_element(e)) {
             let by_rel =
                 matches!(doc.local(e), "sldId" | "sld") && doc.attr(e, Ns::R, "id").is_some_and(|r| gone.contains(&r.into_owned()));
-            if by_rel || Some(e) == section_entry(&doc, id) {
+            let listed = doc.local(e) == "sldId" && doc.attr(e, Ns::R, "id").is_some() && doc.plain(e, "id").is_some_and(|v| v == id.to_string());
+            if by_rel || listed || Some(e) == section_entry(&doc, id) {
                 patch.remove(e);
             }
         }

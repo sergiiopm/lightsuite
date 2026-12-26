@@ -3,6 +3,7 @@ import { t } from "@/app/i18n";
 import { useStore } from "@/app/store";
 import { Button, Checkbox, Dialog, Select } from "@/ui";
 import type { Deck } from "~/app/deck";
+import { Gaps } from "./Gaps";
 import { printPaper, printing, savePdf } from "./output";
 import { build, chosenSlides, MARGIN, pagesOf, paper, PER_PAGE, type Choice, type Kind } from "./sheets";
 
@@ -56,6 +57,7 @@ function PrintDialog({ deck }: { deck: Deck }) {
           {hidden > 0 && <div className="print-hidden"><Checkbox checked={choice.hidden} onChange={(on) => set({ hidden: on })}>{t("print.hidden", { count: hidden })}</Checkbox></div>}
         </fieldset>
       </div>
+      <Gaps deck={deck} hidden={choice.hidden} />
     </Dialog>
   );
 }

@@ -1,0 +1,9 @@
+{
+  "productName": "Slidelight Beta",
+  "mainBinaryName": "slidelight-beta",
+  "version": "1.0.0-beta.2",
+  "identifier": "com.slidelight.beta",
+  "bundle": {
+    "publisher": "Slidelight Beta"
+  }
+}

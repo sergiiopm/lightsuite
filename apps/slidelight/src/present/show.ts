@@ -5,11 +5,14 @@ import { createStore } from "@/app/store";
 import { notify } from "@/app/messages";
 import { backend, describeError, type Screens } from "~/app/backend";
 import type { Deck } from "~/app/deck";
+import type { Picked } from "~/app/model";
 import { jumpOf, openAddress } from "~/links/links";
 import { getDeck } from "~/app/session";
 import { faces, prepare, styles } from "~/stage/drawing";
 import { channel, type FromAudience, type ToAudience } from "./channel";
 import { begin, ended, following, goTo, press, step, type Press, type Run } from "./run";
+import { reelsOf } from "./reels";
+import type { Scene } from "./player";
 import type { Frame } from "./surface";
 
 export interface ShowView {
@@ -31,6 +34,8 @@ export class Show {
   readonly started = createStore(Date.now());
   private readonly line = channel();
   private readonly stops: (() => void)[];
+  private readonly reels;
+  private urls: ReadonlyMap<string, string> | null = null;
   private turn = 0;
   private over = false;
   private opening = false;
@@ -38,10 +43,13 @@ export class Show {
   private swapAgain = false;
 
   constructor(readonly deck: Deck, from: number | null, private readonly script: boolean) {
-    const hidden = new Set(deck.order.filter((id) => deck.slides.get(id)?.hidden));
+    const hidden = new Set(deck.order.filter((id) => deck.slides.get(id)?.hidden || deck.slides.get(id)?.damaged));
     // Hidden ones can be all there is.
-    const run = begin(deck.order, hidden.size === deck.order.length ? new Set() : hidden, from);
+    // From one that is damaged, the next one that can be seen.
+    if (from !== null && deck.slides.get(from)?.damaged) from = deck.order.slice(deck.order.indexOf(from)).find((id) => !hidden.has(id)) ?? null;
+    const run = begin(deck.order, hidden.size === deck.order.length ? new Set() : hidden, from, new Map([...deck.slides.values()].flatMap(({ id, play }) => (play?.clicks.length ? [[id, play.clicks.length] as const] : []))));
     this.state = createStore<ShowView>({ run, frame: null, next: null, view: null, screens: null });
+    this.reels = reelsOf(deck).then(({ urls }) => urls);
     this.line.onmessage = ({ data }: MessageEvent<FromAudience>) => {
       if (data.type === "hello") void this.greet();
       else if (data.type === "key") this.press(data.press);
@@ -51,6 +59,8 @@ export class Show {
     this.stops = [backend.onScreens((screens) => void this.arrange(screens)), backend.onShowLeave(() => leave())];
   }
   async start(): Promise<void> {
+    // What is playable is asked for now, so that the first slide does not wait for it.
+    void this.reels.then((known) => { this.urls = known; if (!this.over) void this.draw(); }, () => undefined);
     void this.draw();
     let screens: Screens | null = null;
     try {
@@ -152,7 +162,19 @@ export class Show {
     if (run === before) return;
     this.set({ run });
     // Only going on, as in PowerPoint: whoever goes back or looks for a slide wants to see it now.
-    if (run.at !== before.at || run.blank !== before.blank) void this.draw(!before.blank && run.order[run.at] === following(before));
+    const on = run.at !== before.at && !before.blank && run.order[run.at] === following(before);
+    if (run.at !== before.at || run.blank !== before.blank || run.done !== before.done) void this.draw(on);
+  }
+  private scene(id: number, { done, fresh }: Run): Scene | undefined {
+    const play = this.deck.slides.get(id)?.play;
+    if (!play || !(play.start.length || play.clicks.length || play.reels.length)) return undefined;
+    // Without a place to read it from, its picture stays.
+    const reels = play.reels.map((reel) => ({ ...reel, url: this.urls?.get(`${id}:${reel.id}:${reel.nth}`) ?? null }));
+    return { ...play, reels, done, fresh };
+  }
+  /** From the script, for a video of the window of the audience. */
+  playReel(reel: Picked): void {
+    this.tell({ type: "reel", reel });
   }
   private async draw(on = false): Promise<void> {
     const turn = ++this.turn;
@@ -160,7 +182,7 @@ export class Show {
     const last = ended(run);
     const html = last ? "" : await this.deck.draw(run.order[run.at]).catch(() => "");
     if (turn !== this.turn || this.over) return;
-    const frame: Frame = { number: run.at + 1, html, blank: run.blank, end: last ? [t("stage.end"), t("stage.ended")] : null };
+    const frame: Frame = { number: run.at + 1, html, blank: run.blank, end: last ? [t("stage.end"), t("stage.ended")] : null, scene: last ? undefined : this.scene(run.order[run.at], run) };
     const pass = on && !last ? this.deck.slides.get(run.order[run.at])?.transition : undefined;
     this.set({ frame: { ...frame, pass } });
     this.tell({ type: "frame", frame: { ...frame, pass } });

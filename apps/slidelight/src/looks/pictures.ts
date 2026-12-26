@@ -5,6 +5,7 @@ import { t } from "@/app/i18n";
 import { notify } from "@/app/messages";
 import { backend } from "~/app/backend";
 import type { Deck } from "~/app/deck";
+import type { Picked } from "~/app/model";
 import { activeDeck } from "~/app/session";
 import { newLineId } from "~/script/schema";
 import { isPicture, readPicture } from "./images";
@@ -46,10 +47,8 @@ export async function insertPictures(deck: Deck, files: readonly File[], place?:
     if (made) deck.pick(made);
   }
 }
-export async function replacePicture(deck: Deck, file: File): Promise<void> {
-  const old = pictureOf(deck);
-  const slide = deck.current;
-  if (!old) return;
+/** `old`: the one that was taken when it was asked for, and not after the dialog. */
+export async function replacePicture(deck: Deck, file: File, slide: number, old: Picked): Promise<void> {
   const media = await stash(deck, file);
   // What the old one said is not true of the new one.
   if (media !== null) await deck.edit({ type: "replace", slide, id: old.id, nth: old.nth, media, name: nameOf(file), alt: "" });

@@ -1,6 +1,6 @@
 /** What decks made by others bring: charts, fonts of Office and what is told when something is missing. `--shots <folder>` leaves pictures. */
 import assert from "node:assert/strict";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DISK, decks, hands, parts, place, run, screen, until } from "./harness.mjs";
 
@@ -43,6 +43,31 @@ export const failed = await run("foreign", {
         await t.page.screenshot({ path: path.join(shots, `foreign-${index + 1}-${width}-${dark ? "dark" : "light"}.png`) });
       }
     }
+  },
+  "the box of what is not drawn says what it is, and the PDF warns of it": async () => {
+    await go(1);
+    const word = (host) => t.page.evaluate((selector) => {
+      const box = document.querySelector(selector)?.shadowRoot.querySelector(".x0");
+      return box && [getComputedStyle(box, "::before").content, getComputedStyle(box).borderTopColor];
+    }, host);
+    assert.equal((await word(".live .slide"))[0], '"Gráfico radial"');
+    assert.equal((await word(".thumbs li:nth-child(2) .slide"))[0], "none");
+    await t.press("Control+p");
+    await t.page.waitForSelector(".print-gaps");
+    assert.match(await t.page.innerText(".print-gaps"), /Una diapositiva no sale completa\s+Diapositiva 2\s+Gráfico radial/);
+    if (shots) for (const dark of [false, true]) {
+      await t.page.evaluate((value) => { document.documentElement.dataset.theme = value ? "dark" : "light"; }, dark);
+      await t.page.waitForTimeout(300);
+      await t.page.screenshot({ path: path.join(shots, `aviso-pdf-${dark ? "dark" : "light"}.png`) });
+    }
+    // On paper nothing is written in its place.
+    await writeFile(path.join(p.data, "trouble"), "paper 1");
+    await t.choose("Imprimir…");
+    await until(() => t.page.evaluate(() => document.querySelectorAll(".print-root .print-slide").length === 4), "no pages");
+    assert.deepEqual(await word(".print-root > :nth-child(3) .print-slide"), ["none", "rgba(0, 0, 0, 0)"]);
+    // Again and again: the app may not be waiting for it when the pages are there.
+    await until(() => t.page.evaluate(() => { window.dispatchEvent(new Event("afterprint")); return !document.querySelector(".print-root"); }), "the pages stay");
+    await rm(path.join(p.data, "trouble"));
   },
   "a font of Office is read where it is, and only when a slide asks for it": async () => {
     await go(2);

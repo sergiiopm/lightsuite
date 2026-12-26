@@ -1,11 +1,13 @@
 /** What this window has while presenting: the slide alone, or the script for who presents. */
-import { useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { t } from "@/app/i18n";
 import { useStore } from "@/app/store";
 import { Button } from "@/ui";
 import { plain } from "~/app/model";
 import { Picture } from "~/stage/drawing";
-import { blankTo, ended } from "./run";
+import { Player, reelIn, type Scene } from "./player";
+import { faultsOf, reelsOf } from "./reels";
+import { blankTo, ended, left } from "./run";
 import { isStill } from "./motion";
 import { leave, presenting, type Show, type ShowView } from "./show";
 import { linkIn, shyPointer, Surface } from "./surface";
@@ -14,7 +16,7 @@ export function Present() {
   const show = useStore(presenting);
   return show && <Showing show={show} />;
 }
-/** Buttons never take the focus from the keys of the presentation. */
+/** Neither buttons nor what is on the slide ever take the focus from the keys of the presentation. */
 const quiet = { onMouseDown: (event: MouseEvent) => event.preventDefault() };
 
 function Showing({ show }: { show: Show }) {
@@ -44,10 +46,31 @@ function Showing({ show }: { show: Show }) {
       }}>
       {view === "slide" && <Alone show={show} state={state} />}
       {view === "script" && <Presenter show={show} state={state} />}
+      <Faults show={show} />
       {run.typed && <div className="present-typed" role="status">{t("show.goTo", { number: run.typed })}</div>}
       <div className="ui-hidden" aria-live="polite">{ended(run) ? t("stage.end") : t("app.slide", { at: run.at + 1, total: run.order.length })}</div>
     </dialog>
   );
+}
+
+/** What will not play is told again before anybody waits for it. It goes away alone, or with the first step. */
+function Faults({ show }: { show: Show }) {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    let timer = 0;
+    let over = false;
+    const { run } = show.state.get();
+    const end = () => { over = true; clearTimeout(timer); stop(); setText(""); };
+    const stop = show.state.subscribe(() => { if (show.state.get().run !== run) end(); });
+    void reelsOf(show.deck).then((reels) => {
+      const said = over ? "" : faultsOf(show.deck, reels).join(" ");
+      if (!said) return;
+      setText(said);
+      timer = window.setTimeout(end, 5000 + said.length * 30);
+    }, () => undefined);
+    return () => { over = true; clearTimeout(timer); stop(); };
+  }, [show]);
+  return text ? <div className="present-faults" role="status">{text}</div> : null;
 }
 
 function Alone({ show, state: { frame } }: { show: Show; state: ShowView }) {
@@ -62,10 +85,10 @@ function Alone({ show, state: { frame } }: { show: Show; state: ShowView }) {
   useEffect(() => { if (frame) void surface.current!.show(frame); }, [frame]);
   return (
     <>
-      <div ref={place} className="present-all" onClick={(event) => {
+      <div ref={place} className="present-all" {...quiet} onClick={(event) => {
         const to = linkIn(event.nativeEvent);
         if (to) show.follow(to);
-        else show.step(1);
+        else if (!surface.current!.press(event.nativeEvent)) show.step(1);
       }} onContextMenu={(event) => { event.preventDefault(); show.step(-1); }} />
       <div className="present-tools" {...quiet}><Button onClick={() => show.toggleView()}>{t("show.script")}</Button><Button onClick={leave}>{t("show.end")}</Button></div>
     </>
@@ -137,15 +160,15 @@ function Presenter({ show, state: { run, frame, next, screens } }: { show: Show;
         })}
       </div>
       <aside>
-        <h2>{run.blank ? t(run.blank === "black" ? "show.nowBlack" : "show.nowWhite") : t("show.now")}</h2>
-        <Small show={show} html={frame?.html ?? ""} blank={over ? "black" : run.blank} name={t("show.now")} />
+        <h2>{run.blank ? t(run.blank === "black" ? "show.nowBlack" : "show.nowWhite") : t("show.now")}{!over && left(run) > 0 && <span className="present-left">{t("show.left", { count: left(run) })}</span>}</h2>
+        <Small show={show} html={frame?.html ?? ""} scene={frame?.scene} number={frame?.number} blank={over ? "black" : run.blank} name={t("show.now")} />
         <h2>{next === null ? t("show.last") : t("show.next")}</h2>
         <Small show={show} html={next ?? ""} empty={next === null} name={t("show.next")} />
       </aside>
     </div>
   );
 }
-function Small({ show, html, blank, empty, name }: { show: Show; html: string; blank?: string | null; empty?: boolean; name: string }) {
+function Small({ show, html, scene, number, blank, empty, name }: { show: Show; html: string; scene?: Scene; number?: number; blank?: string | null; empty?: boolean; name: string }) {
   const place = useRef<HTMLDivElement>(null);
   const picture = useRef<Picture | null>(null);
   useEffect(() => {
@@ -154,6 +177,20 @@ function Small({ show, html, blank, empty, name }: { show: Show; html: string; b
     place.current!.append(made.host);
     return () => made.destroy();
   }, [show, name]);
+  const player = useRef<Player | null>(null);
   useEffect(() => { picture.current!.set(html); }, [html]);
-  return <div ref={place} className="present-small" data-blank={blank ?? undefined} data-empty={empty || undefined} style={{ aspectRatio: `${show.deck.size[0]} / ${show.deck.size[1]}` }} />;
+  // What is still to come is seen through.
+  useEffect(() => {
+    if (!scene) return;
+    // What the one before left on the drawing goes away with it.
+    picture.current!.restore();
+    player.current = new Player(picture.current!.root, scene, "desk");
+    return () => { player.current?.destroy(); player.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [html, number, Boolean(scene)]);
+  useEffect(() => { if (scene) player.current?.to(scene.done); }, [scene]);
+  return <div ref={place} className="present-small" onClick={scene && ((event) => {
+    const reel = reelIn(event.nativeEvent);
+    if (reel) show.playReel(reel);
+  })} data-blank={blank ?? undefined} data-empty={empty || undefined} style={{ aspectRatio: `${show.deck.size[0]} / ${show.deck.size[1]}` }} />;
 }

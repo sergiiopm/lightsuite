@@ -55,7 +55,7 @@ pub(crate) fn wide(text: &str) -> usize {
 }
 
 /// The paragraphs of a shape, those of its cells too.
-fn paragraphs(doc: &Doc, shape: Id) -> Vec<Id> {
+pub(crate) fn paragraphs(doc: &Doc, shape: Id) -> Vec<Id> {
     if doc.local(shape) == "grpSp" {
         return Vec::new();
     }
@@ -94,7 +94,7 @@ impl Deck {
                 before += length;
             }
         }
-        for (para, text) in self.notes(part)?.split('\n').enumerate().filter(|t| !t.1.is_empty()) {
+        for (para, text) in self.notes(part).unwrap_or_default().split('\n').enumerate().filter(|t| !t.1.is_empty()) {
             out.push(TextAt { id: 0, nth: 0, para, role: Role::Notes, line: None, at: 0, text: text.into() });
         }
         let mut before = 0;

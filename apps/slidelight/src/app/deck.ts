@@ -4,6 +4,7 @@
  *
  * One request at a time, in order. What is typed while one is on its way goes together in the next.
  */
+import type { Drawing } from "~/shapes/list";
 import type { Node } from "prosemirror-model";
 import type { EditorState, Transaction } from "prosemirror-state";
 import { holdKeys } from "@/app/hold";
@@ -15,11 +16,14 @@ import { APART, pictureIn } from "~/script/commands";
 import { header, headersOf } from "~/order/sections";
 import { installGrip } from "~/order/script";
 import { ScriptEditor } from "~/script/editor";
+import { learnLooks } from "~/script/looks";
 import { written } from "~/script/schema";
 import { copied, copy, pasteShapes } from "~/stage/clipboard";
 import { bringFonts, isTooMuch, measure, prepare } from "~/stage/drawing";
+import type { CellPlace } from "~/stage/cells";
+import type { Writer } from "~/stage/text";
 import { BackendError, backend, describeError, type OpenedDeck } from "./backend";
-import type { Changed, Edit, Picked, PictureInfo, Section, ShapeInfo, SlideInfo } from "./model";
+import { COLOR_NAMES, type Arrived, type Changed, type Coat, type Dress, type Edit, type Picked, type PictureInfo, type Section, type ShapeInfo, type SlideInfo, type TableChange, type Cell, type Theme } from "./model";
 
 /** What the interface shows of a deck in its tab. Replaced, never changed. */
 export interface DeckView {
@@ -32,12 +36,17 @@ export interface DeckView {
 }
 export interface Hooks { pulse(): void; view(): void; edited(): void }
 /** The canvas of the deck while it is on the screen. */
-export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void }
+export interface Canvas { insert(drawing: Drawing, at?: undefined, text?: string): Promise<void>; textOf(shapes: readonly Picked[]): string; /** To write in a paragraph of a shape, as soon as its slide is there. */ open(slide: number, shape: Picked, para: number): Promise<void>; focus(): void; /** The text that is being written has the keys again. False when there is none. */ resume(): boolean; /** What is being written. */ readonly writer: Writer | null; /** Changes the format of what is written, or of the shapes that are taken. */ format(places: Dress[]): Promise<void>; /** Changes the fill and the line of what is taken. `merge`: together with the change before. */ paint(coat: Coat, merge?: boolean, shapes?: readonly Picked[], slide?: number): Promise<void>; /** The cell where one writes. */ readonly cell: CellPlace | null; /** Changes the table that is taken, and goes on writing in a cell of it. */ table(change: TableChange, next?: Cell): Promise<void>; insertTable(rows: number, columns: number): Promise<void> }
 /** What the next press on the slide draws. */
-export type Drawing = "text" | "rect" | "roundRect" | "ellipse" | "triangle" | "rightArrow" | "line" | "arrow";
 export const sameShape = (a: Picked, b: Picked): boolean => a.id === b.id && a.nth === b.nth;
 /** Something half written outside the script: a text on the slide or the notes. */
-export interface Draft { commit(): void; close(): void; pending(): boolean }
+export interface Draft {
+  commit(): void; close(): void; pending(): boolean;
+  /** Goes on with it where it was, after something else changed the deck. */
+  again?(): () => Promise<void>;
+  /** It was made for nothing: closing it already undoes it. */
+  vanishes?(): boolean;
+}
 
 /** `joins`: it goes to the same entry of the history as the one before. */
 interface Step { doc: Node; joins: boolean; caret: string }
@@ -65,6 +74,10 @@ export class Deck {
   canUndo = false;
   canRedo = false;
   revision = 0;
+  /** Its colors and fonts, to offer them. */
+  theme: Theme | null = null;
+  /** What became of the slides that the last change brought, when it brought any. */
+  arrived: Arrived | null = null;
   readonly script: ScriptEditor | null = null;
   draft: Draft | null = null;
 
@@ -130,6 +143,7 @@ export class Deck {
       this.sent = this.script.view.state.doc;
       installGrip(this);
     }
+    void this.askTheme();
   }
 
   /** Never touched and never saved: opening a file takes its place. */
@@ -178,8 +192,18 @@ export class Deck {
     this.mark();
   }
   focus(): void {
-    if (this.script) this.script.view.focus();
+    if (this.canvas?.resume()) return;
+    if (this.canvas && this.chosen.length && !this.ofScript) this.canvas.focus();
+    else if (this.script) this.script.view.focus();
     else document.querySelector<HTMLElement>(".thumbs [aria-current], .read [aria-current], .live")?.focus();
+  }
+
+  private async askTheme(): Promise<void> {
+    const theme = await this.run(() => backend.theme(this.id)).catch(() => null);
+    if (!theme || this.closed) return;
+    this.theme = theme;
+    COLOR_NAMES.forEach((names, index) => { for (const name of names) this.script?.element.style.setProperty(`--deck-${name}`, `#${theme.colors[index]}`); });
+    this.hooks.pulse();
   }
 
   // ---------------------------------------------------------------- the queue
@@ -193,7 +217,8 @@ export class Deck {
     this.works.delete(work);
     this.mark();
   }
-  private async rest(): Promise<void> {
+  /** Until those are done. */
+  async rest(): Promise<void> {
     while (this.works.size) await Promise.all([...this.works].map((work) => work.catch(() => undefined)));
   }
 
@@ -211,6 +236,7 @@ export class Deck {
   }
 
   private learn(changed: Changed): void {
+    learnLooks(changed.looks);
     this.order = changed.order;
     // The same ones keep their place in memory, so nothing is drawn again for them.
     if (JSON.stringify(changed.sections) !== JSON.stringify(this.sections)) this.sections = changed.sections;
@@ -227,6 +253,7 @@ export class Deck {
     this.revision = changed.revision;
     this.canUndo = changed.undo;
     this.canRedo = changed.redo;
+    this.arrived = changed.arrived ?? null;
   }
   /** After an answer. `theirs`: the engine knows better than the script what it says. */
   private take(changed: Changed, theirs: boolean): void {
@@ -333,12 +360,12 @@ export class Deck {
   async edit(edit: Edit, merge = false): Promise<boolean> {
     if (edit.type !== "text" && edit.type !== "notes") this.commit();
     // The next key may be about the order of the slides, which is not known until this is done.
-    const release = ["order", "sections", "duplicate", "insert", "delete"].includes(edit.type) ? holdKeys() : null;
+    const release = ["order", "sections", "duplicate", "insert", "delete", "pasteSlides"].includes(edit.type) ? holdKeys() : null;
     try {
       await this.run(async () => {
         await this.send();
         const caret = this.script?.caret() ?? String(this.current);
-        const made = this.script ? null : edit.type === "duplicate" ? edit.copy : edit.type === "insert" ? edit.slide : null;
+        const made = this.script ? null : edit.type === "duplicate" ? edit.copy : edit.type === "insert" ? edit.slide : edit.type === "pasteSlides" ? edit.ids.at(-1)! : null;
         const after = made === null ? caret : String(made);
         const changed = await backend.edit(this.id, edit, merge, caret, after).catch((error: unknown) => {
           this.refused += 1;
@@ -353,11 +380,14 @@ export class Deck {
       return false;
     } finally {
       release?.(true);
+      if (edit.type === "theme") void this.askTheme();
     }
   }
   /** Keys wait, because the text they are for may be about to change. */
   async travel(way: "undo" | "redo"): Promise<void> {
+    if (way === "undo" && this.draft?.vanishes?.()) return this.draft.close();
     this.draft?.commit();
+    const again = this.draft?.again?.();
     this.draft?.close();
     const release = holdKeys();
     try {
@@ -371,7 +401,9 @@ export class Deck {
     } catch (error) {
       this.failed(error);
     } finally {
+      await again?.().catch(() => undefined);
       release(true);
+      void this.askTheme();
     }
   }
 
@@ -411,6 +443,10 @@ export class Deck {
   /** What is drawn, from the canvas. */
   drew(shapes: readonly ShapeInfo[]): void {
     this.shapes = shapes;
+    this.hooks.pulse();
+  }
+  /** The canvas began to write in something: what can be done now is another thing. */
+  writes(): void {
     this.hooks.pulse();
   }
   /** The next press on the slide draws this. */

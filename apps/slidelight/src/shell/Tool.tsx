@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { t, useLanguage } from "@/app/i18n";
 import { formatShortcut } from "@/app/shortcuts";
-import { IconButton, MenuItem } from "@/ui";
+import { IconButton, MenuItem, type IconName } from "@/ui";
 import { activeDeck, useDeck } from "~/app/session";
 import { useStore } from "@/app/store";
 import { prefs } from "~/app/prefs";
+import { shown } from "~/format/state";
 import { execute, getCommand } from "./commands";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./icons";
@@ -18,6 +19,7 @@ export const shortcutOf = (id: string): string | undefined => {
 export function Tool({ id, text, label, icon, children, className }: { id: string; text?: string; label?: string; icon?: GlyphName; children?: ReactNode; className?: string }) {
   useLanguage();
   useStore(prefs);
+  useStore(shown);
   const command = getCommand(id)!;
   const [enabled, active] = useDeck((deck) => [command.enabled?.(deck) ?? true, command.active?.(deck) ?? null], [false, null]);
   const drawn = icon ?? command.icon;
@@ -29,10 +31,12 @@ export function Tool({ id, text, label, icon, children, className }: { id: strin
   );
 }
 
-/** Menu item of a command. Read when the menu opens, because a menu does not outlive a change. */
-/** `choice`: one of several, with the one in use marked. */
-export function CommandItem({ id, choice, children }: { id: string; choice?: boolean; children?: ReactNode }) {
+/**
+ * Menu item of a command. Read when the menu opens, because a menu does not outlive a change.
+ * `choice`: one of several, with the one in use marked. `icon`: with its own.
+ */
+export function CommandItem({ id, choice, icon, children }: { id: string; choice?: boolean; icon?: boolean; children?: ReactNode }) {
   const command = getCommand(id)!;
   const deck = activeDeck();
-  return <MenuItem data-command={id} checked={choice ? (deck && command.active?.(deck)) ?? false : undefined} shortcut={shortcutOf(id)} disabled={!deck || command.enabled?.(deck) === false} onSelect={() => execute(id)}>{children ?? t(command.label)}</MenuItem>;
+  return <MenuItem data-command={id} checked={choice ? (deck && command.active?.(deck)) ?? false : undefined} shortcut={shortcutOf(id)} disabled={!deck || command.enabled?.(deck) === false} onSelect={() => execute(id)} icon={icon ? command.icon as IconName : undefined}>{children ?? t(command.label)}</MenuItem>;
 }

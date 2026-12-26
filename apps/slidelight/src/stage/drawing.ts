@@ -23,7 +23,7 @@ export const prepare = (given?: readonly [string, string]): Promise<void> => (re
   sheet.replaceSync(`:host { display: block; position: relative; overflow: hidden; contain: strict; }
     section { position: absolute !important; left: 0; top: 0; transform-origin: 0 0; }
     :host-context([data-pointer]) [data-link] { cursor: pointer; }
-    ::highlight(found) { background-color: rgb(127 127 127 / .4); } ::highlight(found-now) { background-color: #17181a; color: #fff; } ::highlight(found-light) { background-color: #fff; color: #17181a; } ${style}`);
+    ::highlight(kept) { background-color: rgb(127 127 127 / .35); } ::highlight(found) { background-color: rgb(127 127 127 / .4); } ::highlight(found-now) { background-color: #17181a; color: #fff; } ::highlight(found-light) { background-color: #fff; color: #17181a; } ${style}`);
   const element = document.createElement("style");
   element.textContent = faces;
   document.head.append(element);
@@ -83,6 +83,10 @@ export class Picture {
   restore(): void {
     this.root.innerHTML = this.html;
     this.fit();
+  }
+  /** What is on the page was changed by hand and stays until there is another drawing. */
+  forget(): void {
+    this.html = "";
   }
   /** After its content was put by hand. */
   refit(): void {

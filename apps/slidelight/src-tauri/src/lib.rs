@@ -18,6 +18,8 @@ mod error;
 mod leftover;
 mod media;
 mod output;
+mod reels;
+mod remains;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/page.rs"]
 mod page;
@@ -94,7 +96,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(store.clone());
     app.manage(drops.clone());
     app.manage(screens::Showing::default());
-    app.manage(Arc::new(RecentFiles::new(data.join("recent.json"))));
+    let recent = Arc::new(RecentFiles::new(data.join("recent.json")));
+    let known = recent.clone();
+    std::thread::spawn(move || remains::clear(known.list().into_iter().map(|r| r.path)));
+    app.manage(recent);
     app.manage(window::WindowState::new(data.join("window.json")));
     let files = files_in(&arguments, &here);
     let allowed = Allowed::default();
@@ -182,9 +187,13 @@ pub fn run() {
             commands::deck_read,
             commands::deck_preview,
             commands::deck_copy,
+            commands::deck_carry,
             commands::deck_adopt,
             commands::slide_styles,
+            commands::shape_outlines,
             commands::deck_lacks,
+            commands::deck_reels,
+            commands::deck_remarks,
             commands::existing_files,
             commands::pick_open,
             commands::pick_save,
@@ -216,6 +225,9 @@ pub fn run() {
             screens::show_start,
             screens::show_open,
             screens::show_end,
+            commands::deck_styles,
+            commands::relook,
+            commands::installed_fonts,
         ])
         .run(context)
         .expect("error while running Slidelight");

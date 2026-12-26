@@ -11,6 +11,13 @@ drawing = { path = "../drawing" }
 serde = { version = "1", features = ["derive"] }
 zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+[dev-dependencies]
+serde_json = "1"
+
+[profile.dev]
+debug = false
+incremental = false
+
 [[bin]]
 name = "pptx-spike"
 path = "src/bin/pptx-spike.rs"

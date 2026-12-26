@@ -47,7 +47,7 @@ impl Clip {
 }
 
 /// The source of an element with every prefix it uses.
-fn alone(doc: &Doc, node: Id) -> String {
+pub(crate) fn alone(doc: &Doc, node: Id) -> String {
     let raw = &doc.src[doc.span(node)];
     let name = crate::deck::qualified(doc, node);
     let head = &raw[..raw.find('>').unwrap_or(raw.len())];
@@ -70,7 +70,7 @@ fn alone(doc: &Doc, node: Id) -> String {
 }
 
 /// Attributes that name a relationship.
-fn rel_values<'d>(doc: &'d Doc, node: Id) -> impl Iterator<Item = (Id, String, String)> + 'd {
+pub(crate) fn rel_values<'d>(doc: &'d Doc, node: Id) -> impl Iterator<Item = (Id, String, String)> + 'd {
     std::iter::once(node).chain(doc.descendants(node)).filter(|&n| doc.is_element(n)).flat_map(move |n| {
         let named = doc.attrs(n).iter().filter(|a| a.ns == Ns::R).map(move |a| (n, a.name.to_string(), doc.attr_value(a).into_owned()));
         // A diagram says in its own part which relationship of the slide has its drawing.
@@ -79,7 +79,7 @@ fn rel_values<'d>(doc: &'d Doc, node: Id) -> impl Iterator<Item = (Id, String, S
     })
 }
 /// Writes the new names of the relationships. Links to what did not come go away.
-fn relinked(xml: &str, names: &BTreeMap<String, Option<String>>) -> Result<String> {
+pub(crate) fn relinked(xml: &str, names: &BTreeMap<String, Option<String>>) -> Result<String> {
     let doc = Doc::fragment(xml).map_err(|e| Error::Invalid(e.message.into()))?;
     let mut patch = Patch::new(&doc);
     let mut gone = BTreeSet::new();
@@ -349,7 +349,7 @@ impl Deck {
         Ok(new)
     }
 
-    fn put_style(&mut self, id: &str, style: &str) -> Result<()> {
+    pub(crate) fn put_style(&mut self, id: &str, style: &str) -> Result<()> {
         let main = self.main.clone();
         let Some(part) = self.related(&main, "tableStyles") else { return Ok(()) };
         let text = self.text(&part)?;
@@ -366,7 +366,7 @@ impl Deck {
     /// Texts and objects that fill a place of the layout become loose ones, and look the same where they are.
     pub(crate) fn free_places(&mut self, index: usize, keys: &[ShapeKey]) -> Result<()> {
         let (_, part) = self.slide(index)?;
-        let texts = self.chain(&part).iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&self.chain(&part))?;
         let docs = texts.iter().map(|t| parse(&part, t)).collect::<Result<Vec<_>>>()?;
         let docs: Vec<&Doc> = docs.iter().collect();
         let doc = docs[0];

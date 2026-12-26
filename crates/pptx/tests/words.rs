@@ -3,7 +3,7 @@
 use pptx::{Changed, Edit, List, Rewrite, Role, Run, ScriptLine, Section, Session, SlideView, Written};
 
 fn run(text: &str) -> Run {
-    Run { text: text.into(), bold: false, italic: false, link: None }
+    Run { text: text.into(), bold: false, italic: false, link: None, look: None }
 }
 fn linked(text: &str, to: &str) -> Run {
     Run { link: Some(to.into()), ..run(text) }

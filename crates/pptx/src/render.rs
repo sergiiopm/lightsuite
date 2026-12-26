@@ -12,7 +12,8 @@ use drawing::{fonts, geometry, metafile, Canvas, Host, Src};
 
 use crate::deck::{child, parse, path, Deck};
 use crate::error::Result;
-use crate::package::Rel;
+use crate::ns::Ns;
+use crate::package::{resolve_target, Rel};
 use crate::shapes::{self, placeholder, Place, Space};
 use crate::xml::{escape_attr, escape_text, Doc, Id};
 
@@ -27,16 +28,20 @@ pub struct Rendered {
 pub struct Lacks {
     /// Fonts with text that this PC does not have. A similar one is drawn.
     pub fonts: Vec<String>,
-    /// Charts and other objects shown as an empty box.
-    pub objects: usize,
+    /// Kinds of the charts and other objects shown as an empty box, one for each. Also `layout`, `theme`, `picture` and `linked`,
+    /// which are not in the file.
+    pub objects: Vec<String>,
+    /// Kinds of what is drawn, but simpler than PowerPoint does. See `simpler.rs` of `crates/drawing`.
+    pub simpler: Vec<String>,
 }
 
 /// What a slide gives to its shapes.
-struct Slide<'a> {
+pub(crate) struct Slide<'a> {
     deck: &'a Deck,
     /// The slide, its layout and its master.
-    srcs: Vec<Src<'a>>,
-    main: Src<'a>,
+    pub(crate) srcs: Vec<Src<'a>>,
+    pub(crate) main: Src<'a>,
+    pub(crate) theme: Src<'a>,
     /// Table styles: those of the file, and those it only names.
     tables: [Src<'a>; 2],
     number: usize,
@@ -50,6 +55,8 @@ struct Slide<'a> {
     media: RefCell<Vec<(String, String)>>,
     /// Shapes drawn with each id, to name the ones that repeat it.
     seen: RefCell<HashMap<u32, usize>>,
+    /// Kinds of the pictures that are not in the file.
+    gone: RefCell<Vec<String>>,
 }
 
 impl Deck {
@@ -74,22 +81,26 @@ impl Deck {
         Ok(self.draw(index, Some(""))?.2)
     }
 
-    /// The drawing, the parts of its pictures with their file names, and what it does not show as it is.
-    fn draw(&self, index: usize, base: Option<&str>) -> Result<(String, Vec<(String, String)>, Lacks)> {
+    /// Everything a slide takes its look from, for who draws it or asks about it.
+    pub(crate) fn with_slide<T>(&self, index: usize, base: Option<&str>, work: impl for<'s> FnOnce(&'s Slide<'s>, Canvas<'s>) -> Result<T>) -> Result<T> {
         let slide = self.slides()?.into_iter().nth(index).ok_or(crate::Error::Invalid("no such slide".into()))?;
         let parts = self.chain(&slide);
-        let texts = parts.iter().map(|p| self.text(p)).collect::<Result<Vec<_>>>()?;
+        let texts = self.chain_texts(&parts)?;
         let docs = parts.iter().zip(&texts).map(|(p, t)| parse(p, t)).collect::<Result<Vec<_>>>()?;
+        if docs[0].root().and_then(|r| path(&docs[0], r, &["cSld", "spTree"])).is_none() {
+            return Err(crate::Error::Invalid("a slide without shapes".into()));
+        }
         let srcs: Vec<Src> = docs.iter().zip(&parts).map(|(doc, part)| Src { doc, part }).collect();
         let theme_part = parts.last().and_then(|p| self.related(p, "theme")).unwrap_or_default();
-        let theme_text = self.text(&theme_part).unwrap_or_else(|_| "<theme/>".into());
+        let read = |part: &str| if self.sound(part) { self.text(part) } else { Ok("<none/>".into()) };
+        let theme_text = if self.sound(&theme_part) { self.text(&theme_part)? } else { crate::template::theme() };
         let theme = parse(&theme_part, &theme_text)?;
         let main_text = self.text(&self.main)?;
         let main = parse(&self.main, &main_text)?;
         let tables_part = self.related(&self.main, "tableStyles").unwrap_or_default();
-        let tables_text = self.text(&tables_part).unwrap_or_else(|_| "<none/>".into());
+        let tables_text = read(&tables_part)?;
         let tables = parse(&tables_part, &tables_text)?;
-        let known_text = known_tables(&texts[0]);
+        let known_text = crate::tables::named_in(&texts[0]);
         let known = parse("", &known_text)?;
 
         let mut maps = Vec::new();
@@ -103,6 +114,7 @@ impl Deck {
             deck: self,
             srcs,
             main: Src { doc: &main, part: &self.main },
+            theme: Src { doc: &theme, part: &theme_part },
             tables: [Src { doc: &tables, part: &tables_part }, Src { doc: &known, part: "" }],
             number: index + 1,
             size: (w, h),
@@ -111,64 +123,66 @@ impl Deck {
             own: Cell::new(false),
             media: RefCell::default(),
             seen: RefCell::default(),
+            gone: RefCell::default(),
         };
         // Several slides can be on one page.
         let mut canvas = Canvas::new(&slide, Src { doc: &theme, part: &theme_part }, Palette::new(&theme, &maps), format!("i{}", index + 1));
         canvas.embedded = embedded(&main);
         // What PowerPoint has of its own when the deck says nothing.
         canvas.kern = if main.root().is_some_and(|r| child(&main, r, "defaultTextStyle").is_some()) { None } else { Some(12.0) };
-        let mut body = String::new();
-        let back = slide.background(&canvas);
-        if !matches!(back, Fill::None) {
-            let whole = geometry::preset("rect", w, h, None);
-            body.extend(whole.map(|o| canvas.draw(&o, &back, &Line::default(), w, h, "")));
-        }
-        slide.back.replace(back);
-        let shows = |s: &Src| !s.doc.root().and_then(|r| s.doc.plain(r, "showMasterSp")).is_some_and(|v| v == "0" || v == "false");
-        let shapes = |s: &Src, body: &mut String| {
-            if let Some(tree) = s.doc.root().and_then(|r| path(s.doc, r, &["cSld", "spTree"])) {
-                canvas.tree(*s, tree, Space::PAGE, &None, body);
+        work(&slide, canvas)
+    }
+
+    /// The drawing, the parts of its pictures with their file names, and what it does not show as it is.
+    fn draw(&self, index: usize, base: Option<&str>) -> Result<(String, Vec<(String, String)>, Lacks)> {
+        self.with_slide(index, base, |slide, canvas| {
+            let (w, h) = slide.size;
+            let mut body = String::new();
+            let back = slide.background(&canvas);
+            if !matches!(back, Fill::None) {
+                let whole = geometry::preset("rect", w, h, None);
+                body.extend(whole.map(|o| canvas.draw(&o, &back, &Line::default(), w, h, "")));
             }
-        };
-        let layout = slide.srcs.get(1);
-        if shows(&slide.srcs[0]) {
-            if let Some(m) = slide.srcs.get(2).filter(|_| layout.is_none_or(shows)) {
-                shapes(m, &mut body);
+            slide.back.replace(back);
+            let shows = |s: &Src| !s.doc.root().and_then(|r| s.doc.plain(r, "showMasterSp")).is_some_and(|v| v == "0" || v == "false");
+            let shapes = |s: &Src, body: &mut String| {
+                if let Some(tree) = s.doc.root().and_then(|r| path(s.doc, r, &["cSld", "spTree"])) {
+                    canvas.tree(*s, tree, Space::PAGE, &None, body);
+                    for n in s.doc.elements(tree).filter(|&n| s.part == slide.srcs[0].part || placeholder(s.doc, n).is_none()) {
+                        canvas.look_over(*s, n);
+                    }
+                }
+            };
+            let layout = slide.srcs.get(1);
+            if shows(&slide.srcs[0]) {
+                if let Some(m) = slide.srcs.get(2).filter(|_| layout.is_none_or(shows)) {
+                    shapes(m, &mut body);
+                }
+                if let Some(l) = layout {
+                    shapes(l, &mut body);
+                }
             }
-            if let Some(l) = layout {
-                shapes(l, &mut body);
+            slide.own.set(true);
+            shapes(&slide.srcs[0], &mut body);
+            let section = format!("<section style=\"width:{}px;height:{}px\">{body}</section>", px(w), px(h));
+            let lacks = canvas.lacks();
+            // What is missing in the file itself goes first.
+            let mut objects = Vec::new();
+            let (layout, master) = (slide.srcs[1].part, slide.srcs[2].part);
+            if !self.sound(layout) || self.related(layout, "slideMaster").is_none_or(|m| !self.sound(&m)) {
+                objects.push("layout".into());
+            } else if !self.related(master, "theme").is_some_and(|t| self.sound(&t)) {
+                objects.push("theme".into());
             }
-        }
-        slide.own.set(true);
-        shapes(&slide.srcs[0], &mut body);
-        let section = format!("<section style=\"width:{}px;height:{}px\">{body}</section>", px(w), px(h));
-        let lacks = canvas.lacks();
-        Ok((section, slide.media.take(), Lacks { fonts: lacks.fonts, objects: lacks.objects.len() }))
+            objects.extend(slide.gone.take());
+            objects.extend(lacks.objects);
+            Ok((section, slide.media.take(), Lacks { fonts: lacks.fonts, objects, simpler: lacks.simpler }))
+        })
     }
 }
 
 /// How a slide is drawn. The page uses the same text, so what is measured there is what is drawn here.
 pub const STYLE: &str = concat!(include_str!("../../drawing/assets/objects.css"), include_str!("../assets/slide.css"));
-
-/// The styles every Office has, of those that a slide names. Files leave them out sometimes.
-fn known_tables(slide: &str) -> String {
-    const ALL: &str = include_str!("../assets/tableStyles.xml");
-    let mut out = String::from("<a:tblStyleLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">");
-    let mut done: Vec<&str> = Vec::new();
-    for name in slide.split("<a:tableStyleId>").skip(1).filter_map(|t| t.split('<').next()) {
-        let id = name.trim_matches(['{', '}']);
-        if id.len() != 36 || done.contains(&id) {
-            continue;
-        }
-        done.push(id);
-        let Some(line) = ALL.lines().find(|l| l.contains(id)) else { continue };
-        let Some((head, body)) = line.split_once("\">") else { continue };
-        let accent = head.split(id).nth(1).and_then(|t| t.as_bytes().get(1)).map_or(0, |b| b - b'0');
-        let body = body.replace("ACC", &format!("accent{accent}")).replace("SEC", &format!("accent{}", accent + 1));
-        out.push_str(&format!("<a:tblStyle styleId=\"{name}\">{body}"));
-    }
-    out + "</a:tblStyleLst>"
-}
 
 /// Fonts that travel in the file, which nobody reads yet.
 fn embedded(main: &Doc) -> Vec<String> {
@@ -177,9 +191,28 @@ fn embedded(main: &Doc) -> Vec<String> {
     list.map(|l| main.elements(l).filter_map(name).collect()).unwrap_or_default()
 }
 
+/// Regions of a table style that a cell is in, from the most specific one to the whole table.
+pub(crate) fn regions(s: Src, tbl: Id, [row, column]: [usize; 2], bottom: bool, right: bool) -> Vec<&'static str> {
+    let pr = child(s.doc, tbl, "tblPr");
+    let has = |n: &str| pr.and_then(|p| on(s, p, n)).unwrap_or(false);
+    let band = |i: usize, first: bool| (i - usize::from(first && i > 0)).is_multiple_of(2);
+    [
+        (has("firstRow") && row == 0, "firstRow"),
+        (has("lastRow") && bottom, "lastRow"),
+        (has("firstCol") && column == 0, "firstCol"),
+        (has("lastCol") && right, "lastCol"),
+        (has("bandRow"), if band(row, has("firstRow")) { "band1H" } else { "band2H" }),
+        (has("bandCol"), if band(column, has("firstCol")) { "band1V" } else { "band2V" }),
+        (true, "wholeTbl"),
+    ]
+    .into_iter()
+    .filter_map(|(is, name)| is.then_some(name))
+    .collect()
+}
+
 impl Slide<'_> {
     /// The background of a slide: its own, or the one of its layout or master.
-    fn background(&self, canvas: &Canvas) -> Fill {
+    pub(crate) fn background(&self, canvas: &Canvas) -> Fill {
         for s in &self.srcs {
             let Some(bg) = s.doc.root().and_then(|r| path(s.doc, r, &["cSld", "bg"])) else { continue };
             return match child(s.doc, bg, "bgRef") {
@@ -189,6 +222,20 @@ impl Slide<'_> {
             .unwrap_or(Fill::None);
         }
         Fill::None
+    }
+
+    /// What a picture has instead of its image: nothing, or one that is out of the file.
+    fn without_picture(&self, s: Src, shape: Id) -> Option<&'static str> {
+        let blip = path(s.doc, shape, &["blipFill", "blip"]).filter(|_| s.doc.local(shape) == "pic")?;
+        let nv = child(s.doc, shape, "nvPicPr").and_then(|n| child(s.doc, n, "cNvPr"));
+        if nv.and_then(|n| on(s, n, "hidden")) == Some(true) {
+            return None;
+        }
+        let there = |rel: &str| self.deck.rels(s.part).iter().any(|r| r.id == rel && !r.external && self.deck.exists(&resolve_target(s.part, &r.target)));
+        match s.doc.attr(blip, Ns::R, "embed") {
+            Some(rel) => (!there(&rel)).then_some("picture"),
+            None => s.doc.attr(blip, Ns::R, "link").map(|_| "linked"),
+        }
     }
 
     /// The name of an empty place, for who edits. [`STYLE`] hides it, so it is not on the slide.
@@ -204,16 +251,19 @@ impl Slide<'_> {
         format!("<div class=\"hint\" data-kind=\"{}\">{}</div>", escape_attr(&kind), escape_text(first))
     }
 
+    /// The style that a table names, of the file or of every Office.
+    pub(crate) fn table_style(&self, s: Src, tbl: Id) -> Option<(Src<'_>, Id)> {
+        let id = path(s.doc, tbl, &["tblPr", "tableStyleId"]).map(|i| s.doc.text_of(i).into_owned());
+        self.tables.iter().find_map(|&t| {
+            let root = t.doc.root()?;
+            let found = t.doc.elements(root).find(|&e| t.doc.plain(e, "styleId").map(|v| v.into_owned()) == id)?;
+            Some((t, found))
+        })
+    }
+
     fn draw_table(&self, canvas: &Canvas, s: Src, tbl: Id) -> String {
         let d = s.doc;
-        let pr = child(d, tbl, "tblPr");
-        let has = |n: &str| pr.and_then(|p| on(s, p, n)).unwrap_or(false);
-        let style = pr.and_then(|p| child(d, p, "tableStyleId")).map(|i| d.text_of(i).into_owned());
-        let style = self.tables.iter().find_map(|&t| {
-            let root = t.doc.root()?;
-            let found = t.doc.elements(root).find(|&e| t.doc.plain(e, "styleId").map(|v| v.into_owned()) == style)?;
-            Some((t, found))
-        });
+        let style = self.table_style(s, tbl);
         let cols: Vec<f64> = child(d, tbl, "tblGrid").map(|g| d.elements(g).filter_map(|c| num(s, c, "w")).collect()).unwrap_or_default();
         let rows: Vec<Id> = d.elements(tbl).filter(|&r| d.local(r) == "tr").collect();
         let mut out = format!("<table style=\"left:0;top:0;width:{}px\"><colgroup>", px(cols.iter().sum()));
@@ -232,21 +282,7 @@ impl Slide<'_> {
                 let (top, left) = (ri == 0, ci == 0);
                 let (bottom, right) = (ri + rs >= rows.len(), ci + cs >= cols.len());
                 // From the most specific region of the style to the whole table.
-                let regions_at = |ri: usize, ci: usize, bottom: bool, right: bool| -> Vec<&'static str> {
-                    let band = |i: usize, first: bool| (i - usize::from(first && i > 0)).is_multiple_of(2);
-                    [
-                        (has("firstRow") && ri == 0, "firstRow"),
-                        (has("lastRow") && bottom, "lastRow"),
-                        (has("firstCol") && ci == 0, "firstCol"),
-                        (has("lastCol") && right, "lastCol"),
-                        (has("bandRow"), if band(ri, has("firstRow")) { "band1H" } else { "band2H" }),
-                        (has("bandCol"), if band(ci, has("firstCol")) { "band1V" } else { "band2V" }),
-                        (true, "wholeTbl"),
-                    ]
-                    .into_iter()
-                    .filter_map(|(is, name)| is.then_some(name))
-                    .collect()
-                };
+                let regions_at = |ri: usize, ci: usize, bottom: bool, right: bool| regions(s, tbl, [ri, ci], bottom, right);
                 let regions = regions_at(ri, ci, bottom, right);
                 let under = regions_at(ri + rs, ci, ri + rs + 1 >= rows.len(), right);
                 let next = regions_at(ri, ci + cs, bottom, ci + cs + 1 >= cols.len());
@@ -344,7 +380,7 @@ impl Slide<'_> {
                 });
                 let text = text.unwrap_or_default();
                 let text = if short < 0.0 { format!("<div style=\"display:flow-root\">{text}</div><div style=\"margin-top:{}px\"></div>", px(short)) } else { text };
-                out.push_str(&format!("<td colspan=\"{cs}\" rowspan=\"{rs}\" style=\"{css}\">{text}</td>"));
+                out.push_str(&format!("<td data-cell=\"{ri},{ci}\" colspan=\"{cs}\" rowspan=\"{rs}\" style=\"{css}\">{text}</td>"));
             }
             out.push_str("</tr>");
         }
@@ -379,7 +415,11 @@ impl Host for Slide<'_> {
     }
 
     fn field(&self, kind: &str) -> Option<String> {
-        (kind == "slidenum").then(|| self.number.to_string())
+        match kind {
+            "slidenum" => Some(self.number.to_string()),
+            "datetime1" | "datetimeFigureOut" => crate::footers::short_date(&self.deck.language(), self.deck.today?),
+            _ => None,
+        }
     }
 
     /// Placeholders take what they do not say from the ones of the layout and the master.
@@ -405,7 +445,11 @@ impl Host for Slide<'_> {
         let mut seen = self.seen.borrow_mut();
         let nth = seen.entry(id).or_default();
         *nth += 1;
-        format!(" data-id=\"{id}\" data-nth=\"{}\"", *nth - 1)
+        let lacks = self.without_picture(s, shape).map(|kind| {
+            self.gone.borrow_mut().push(kind.into());
+            format!(" data-lacks=\"{kind}\"")
+        });
+        format!(" data-id=\"{id}\" data-nth=\"{}\"{}", *nth - 1, lacks.unwrap_or_default())
     }
 
     fn behind(&self, p: &Place) -> Fill {

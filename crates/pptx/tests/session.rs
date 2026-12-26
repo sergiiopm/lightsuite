@@ -6,7 +6,7 @@ fn run(text: &str) -> Vec<Run> {
     if text.is_empty() {
         return Vec::new();
     }
-    vec![Run { text: text.into(), bold: false, italic: false, link: None }]
+    vec![Run { text: text.into(), bold: false, italic: false, link: None, look: None }]
 }
 
 /// `- ` opens a bullet and `1. ` a number.
@@ -255,7 +255,7 @@ fn an_imported_deck_is_edited_without_a_script() {
     s.apply(Edit::Duplicate { slide: order[0], copy: 70_000 }, false, None, None).unwrap();
     let v = all(&mut s);
     assert_eq!((v[1].id, v[0].reading.notes.as_str(), v[1].reading.notes.as_str()), (70_000, "Say hello", "Say hello"));
-    s.apply(Edit::Delete { slide: 70_000 }, false, None, None).unwrap();
+    s.apply(Edit::Delete { slide: 70_000, more: Vec::new() }, false, None, None).unwrap();
     let mut again = reopened(&s);
     assert_eq!(all(&mut again)[0].reading.notes, "Say hello");
 }
@@ -326,7 +326,7 @@ fn animations_of_others_follow_their_paragraph() {
     let slides = all(&mut s);
     let kinds: Vec<Passing> = slides.iter().map(|v| v.reading.transition.kind).collect();
     assert_eq!(kinds, [Passing::Other, Passing::Other, Passing::Fade, Passing::None, Passing::Other, Passing::Other]);
-    assert_eq!(slides.iter().map(|v| v.reading.animated).collect::<Vec<_>>(), [true, true, false, false, false, false]);
+    assert_eq!(slides.iter().map(|v| v.reading.play.still).collect::<Vec<_>>(), [true, true, false, false, false, false]);
     let slide = slides[0].id;
     let was = ranges(&s);
     let last = was.iter().map(|r| r.1).max().unwrap();
@@ -334,7 +334,7 @@ fn animations_of_others_follow_their_paragraph() {
     let shapes = pptx::Deck::open(s.bytes().unwrap()).unwrap().shapes(0).unwrap();
     let old: Vec<String> = shapes.into_iter().find(|v| v.id == 3).unwrap().text.unwrap().split('\n').map(str::to_string).collect();
     let set = |s: &mut Session, text: &[String]| {
-        s.apply(Edit::Text { slide, id: 3, nth: 0, text: text.join("\n"), grow: None }, false, None, None).unwrap();
+        s.apply(Edit::Text { slide, id: 3, nth: 0, text: text.join("\n"), runs: None, cell: None, grow: None }, false, None, None).unwrap();
     };
     // One more on top: all go one down.
     let mut more = old.clone();
@@ -352,4 +352,20 @@ fn animations_of_others_follow_their_paragraph() {
     // Transitions of others are not changed, not even when asked for.
     s.apply(Edit::Transition { slides: slides.iter().map(|v| v.id).collect(), kind: Passing::Push }, false, None, None).unwrap();
     assert_eq!(passing(&mut s), [Passing::Other, Passing::Other, Passing::Push, Passing::Push, Passing::Other, Passing::Other]);
+}
+
+/// Without a limit, a long day of work would keep every version of every part.
+#[test]
+fn the_history_has_a_limit_and_forgets_the_oldest() {
+    let mut s = Session::new("en-US").unwrap();
+    for n in 0..520 {
+        write(&mut s, &[256], vec![written(256, &format!("Title {n}"), &[], "")]);
+    }
+    let mut steps = 0;
+    while s.undo().unwrap().is_some() {
+        steps += 1;
+    }
+    assert_eq!(steps, 500);
+    // The one before the oldest that is kept, and not an empty deck.
+    assert_eq!(text(&all(&mut s)[0].reading.title), "Title 19");
 }
