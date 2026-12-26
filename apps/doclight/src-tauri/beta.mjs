@@ -184,7 +184,7 @@ async function real() {
     if ((await pages) === undefined) failures.push("page tests");
     return failures.push("tests of the exe, not run");
   }
-  await tools;
+  await units;
   const left = app_tests.map(([name, group]) => ({ title: `exe, ${group ? `${name} ${group}` : name}`, given: [`src-tauri/tests/app/${name}.mjs`, ...(group ? [group] : [])], env: here }));
   left.push({ title: "exe, panic", given: ["src-tauri/tests/app/shell.mjs", "panic"], env: { DOCLIGHT_EXE: panics } });
   const alone = [];
@@ -198,7 +198,6 @@ async function real() {
     for (let one; (one = left.shift()); ) if ((await step(one.title, () => test(one), true)) === undefined) alone.push(one);
   };
   await Promise.all([worker(), worker(), worker()]);
-  await units;
   // By themselves: those that failed, in case it was for lack of time, and those that measure.
   if ((await pages) === undefined) {
     const files = slowPages;
@@ -263,7 +262,8 @@ async function installer() {
   if (!existsSync(setup)) throw new Error("Error: there is no installer");
 }
 
-const pages = tools.then(() => step("page tests", () => vitest("page tests", ["--maxWorkers", "6"]), true));
+// After all the compilers, and with few browsers: next to them, and to the tests of the exe, 8 GB of memory were not enough.
+const pages = Promise.all([built, units]).then(() => step("page tests", () => vitest("page tests", ["--maxWorkers", "3"]), true));
 await Promise.all([units, pages, real(), built.then(() => Promise.all([step("nothing private inside", clean), step("installer", installer)]))]);
 
 if (!only && !failures.length) {
