@@ -123,7 +123,9 @@ adding a word to the dictionary, printing on paper, network drives, and the Snap
   WebView2's underlines. `ContextMenuRequested` was tried first: its suggestions arrive with no text,
   because WebView2 fills them in later.
 - **File types**: `windows/hooks.nsh` adds Doclight to "Open with" and to Default apps and takes no type from
-  Word. Do not use `fileAssociations` of `tauri.conf.json`, which does take them.
+  Word. Do not use `fileAssociations` of `tauri.conf.json`, which does take them, nor `OpenWithProgids`: with one more
+  name there, Windows no longer trusts the program of a type that nobody chose by hand, and opens the new one or asks.
+  Seen in a new Windows 11 with four installers. `RegisteredApplications` is enough to be offered.
 - **Starting after a crash**: the WebView2 processes of a dead Doclight keep the data folder for 0.2 to 5 s, and a
   new webview waits for them (up to 10 s seen) or joins them and never answers. `src/leftover.rs` waits half a
   second for the folder and then ends whoever has it. Only that: it checks that it is `msedgewebview2.exe` with

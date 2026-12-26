@@ -25,8 +25,10 @@
   WriteRegStr SHCTX "Software\Classes\${PROGID}\shell\open\command" "" '"${SHEETLIGHT_EXE}" "%1"'
 !macroend
 
+; Not in the `OpenWithProgids` of the extension. Windows then no longer trusts the program of a type that nobody chose
+; by hand, and opens this one or asks. As a registered application it is offered just the same. Older betas wrote it.
 !macro SHEETLIGHT_EXTENSION EXTENSION PROGID
-  WriteRegStr SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids" "${PROGID}" ""
+  DeleteRegValue SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids" "${PROGID}"
   WriteRegStr SHCTX "${SHEETLIGHT_APP}\SupportedTypes" "${EXTENSION}" ""
   WriteRegStr SHCTX "${SHEETLIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
 !macroend
