@@ -380,7 +380,8 @@ export const typing = {
     await chmod(file("libro.xlsx"), 0o666);
     await app.keys.press("Control+s");
     await until(async () => !(await app.dirty()), "not saved");
-    assert.equal(await app.said(), "");
+    // The engine says that it is saved a moment before the answer that takes the message away.
+    await until(async () => (await app.said()) === "", "the message stays");
     for (const code of ["001", "002", "003"]) await app.type("B1", code);
     await until(async () => /^[^\n]*003[^\n]*$/.test(await app.said()), "not only the last notice");
   },
