@@ -13,6 +13,8 @@ import { View } from "~/zoom/View";
 import { turnWheel, zoom } from "~/zoom/zoom";
 import { Live } from "./live";
 import { Marks } from "~/comments/Marks";
+import { slidesWith, takeByKeys, useMarked } from "~/slides/marks";
+import { deleteSlides } from "~/slides/clipboard";
 
 /** A drawing that React only gives a place to. */
 export function Frame({ html, size }: { html: string; size: readonly [number, number] }) {
@@ -153,12 +155,14 @@ export function Stage({ deck }: { deck: Deck }) {
 
 /** The keys of a list of slides. */
 export function moveByKeys(deck: Deck, event: React.KeyboardEvent): void {
-  if (event.ctrlKey || event.altKey || event.metaKey || event.target instanceof HTMLInputElement) return;
+  if (event.target instanceof HTMLInputElement) return;
   const { order, current } = deck;
   const at = order.indexOf(current);
   const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 5, PageUp: at - 5, Home: 0, End: order.length - 1 }[event.key];
+  if (takeByKeys(deck, event, to)) return event.preventDefault();
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
   if (to === undefined) {
-    if (event.key === "Delete" && order.length > 1) void deck.edit({ type: "delete", slide: current });
+    if (event.key === "Delete" && order.length > 1) deleteSlides(deck);
     else return;
   } else deck.go(order[Math.max(0, Math.min(order.length - 1, to))]);
   event.preventDefault();
@@ -202,7 +206,7 @@ function takeSlide(deck: Deck, id: number, press: React.PointerEvent<HTMLElement
   const list = row.closest<HTMLElement>(".thumbs")!;
   drag(press.nativeEvent, list, () => {
     row.dataset.away = "";
-    return { gaps: slideGaps(deck, list, 40, (spot) => { deck.go(id); moveSlides(deck, [id], spot); }), end: () => delete row.dataset.away };
+    return { gaps: slideGaps(deck, list, 40, (spot) => { const ids = slidesWith(deck, id); if (ids.length < 2) deck.go(id); moveSlides(deck, ids, spot); }), end: () => delete row.dataset.away };
   });
 }
 /** The drawing of a slide of a list, from when it comes near. */
@@ -239,9 +243,10 @@ function Thumb({ deck, id, index, current }: { deck: Deck; id: number; index: nu
   const { rev, title, hidden, damaged } = useDeck(({ slides }) => ({ rev: slides.get(id)?.rev, damaged: slides.get(id)?.damaged ?? false, hidden: slides.get(id)?.hidden ?? false, title: slides.get(id)?.title.map(({ text }) => text).join("").replace(/\v/g, " ") ?? "" }), { rev: 0, title: "", hidden: false, damaged: false });
   const place = useRef<HTMLButtonElement>(null);
   const html = useDrawing(deck, id, rev, place);
+  const marked = useMarked(deck, id);
   return (
     <li className="thumb">
-      <button ref={place} onPointerDown={(event) => takeSlide(deck, id, event)} type="button" data-hidden={hidden || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${damaged ? t("stage.broken") : title || t("app.untitled")}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`} onClick={() => activeDeck()?.go(id)}>
+      <button ref={place} onPointerDown={(event) => takeSlide(deck, id, event)} type="button" data-marked={marked || undefined} aria-pressed={marked || undefined} data-hidden={hidden || undefined} aria-current={current || undefined} tabIndex={current ? 0 : -1} aria-label={`${t("app.slideName", { at: index + 1 })}. ${damaged ? t("stage.broken") : title || t("app.untitled")}${hidden ? `. ${t("app.hiddenSlide")}` : ""}`} onClick={() => activeDeck()?.go(id)}>
         <i>{index + 1}</i>{damaged ? <Broken size={deck.size} /> : <Frame html={html} size={deck.size} />}
       </button>
     </li>

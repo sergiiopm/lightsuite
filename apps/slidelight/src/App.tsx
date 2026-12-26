@@ -20,6 +20,7 @@ import { StatusBar } from "~/shell/StatusBar";
 import { TitleBar } from "~/shell/TitleBar";
 import { Side, useReading } from "~/reading/Reading";
 import { Stage } from "~/stage/Stage";
+import { SlideMenu } from "~/slides/SlideMenu";
 import { ContextMenu } from "~/words/ContextMenu";
 
 /** The script keeps its editor while its tab is away. Here it only gets a place. */
@@ -69,6 +70,7 @@ export default function App() {
       <Looks />
       <LinkPanel />
       <ContextMenu />
+      <SlideMenu />
       <Print />
       <FootersDialog />
       <Present />

@@ -255,7 +255,7 @@ fn an_imported_deck_is_edited_without_a_script() {
     s.apply(Edit::Duplicate { slide: order[0], copy: 70_000 }, false, None, None).unwrap();
     let v = all(&mut s);
     assert_eq!((v[1].id, v[0].reading.notes.as_str(), v[1].reading.notes.as_str()), (70_000, "Say hello", "Say hello"));
-    s.apply(Edit::Delete { slide: 70_000 }, false, None, None).unwrap();
+    s.apply(Edit::Delete { slide: 70_000, more: Vec::new() }, false, None, None).unwrap();
     let mut again = reopened(&s);
     assert_eq!(all(&mut again)[0].reading.notes, "Say hello");
 }

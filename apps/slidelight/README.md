@@ -15,6 +15,7 @@ A deck written here is one text, the script, and its slides compose themselves f
 - 41 shapes and 7 lines from a gallery with search, with fill and line. They are shapes of PowerPoint
 - Tables: writing in their cells, rows and columns, and new ones
 - Zoom, sections, find and replace, links, spelling with the dictionaries of Windows
+- Copying slides between presentations, with the look of the one they come to or the one they had
 - Footer, date and number, in one slide or in all of them
 - Presenting on one or two screens, with the script, transitions, animations, videos and sounds
 - Comments, to read
@@ -29,6 +30,8 @@ A deck written here is one text, the script, and its slides compose themselves f
 - Animations play as entrances and exits. Emphasis, paths and those that start with another object stay still, and Slidelight says how many.
 - Videos and sounds play when Windows can play them in a web page, which leaves out WMV and AVI. Those linked from the network or the internet are not opened.
 - Comments cannot be written or answered.
+- Several slides can be copied, moved and deleted together. Duplicating and hiding is one by one.
+- Slides of a strict Open XML file cannot be pasted in a normal one, or the other way round.
 - It does not open old `.ppt` files or files with a password.
 
 The whole list is in the [handoff](../../docs/slidelight/HANDOFF.md).
@@ -41,6 +44,8 @@ The whole list is in the [handoff](../../docs/slidelight/HANDOFF.md).
 | New slide | `Ctrl+M` |
 | Present from the start, from this slide | `F5`, `Shift+F5` |
 | Zoom in, zoom out, see the whole slide | `Ctrl` `+`, `Ctrl` `-`, `Ctrl+0`, or `Ctrl` and the wheel |
+| Copy, cut, paste slides | `Ctrl+C`, `Ctrl+X`, `Ctrl+V` in the list of slides |
+| Take several slides | `Shift` or `Ctrl` and a click, `Shift+↑`, `Shift+↓`, `Ctrl+A` |
 | Find, replace | `Ctrl+F`, `Ctrl+H` |
 | PDF and print | `Ctrl+P` |
 | Go to the next part of the window | `F6` |

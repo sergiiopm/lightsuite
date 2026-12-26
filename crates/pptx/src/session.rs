@@ -10,6 +10,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::arrange::{holds_script, End, Route, ShapeView, Shift, Stack};
+use crate::carry::{self, Arrived, Carried};
 use crate::clip::Clip;
 use crate::compose::{LayoutView, Theme, LOOKS};
 use crate::deck::{parse, Deck};
@@ -98,7 +99,23 @@ pub enum Edit {
     /// Other letters here and there, which look like the ones that go.
     Rewrite { changes: Vec<Rewrite> },
     Duplicate { slide: u32, copy: u32 },
-    Delete { slide: u32 },
+    /// `more`: others that go with it.
+    Delete {
+        slide: u32,
+        #[serde(default)]
+        more: Vec<u32>,
+    },
+    /// Slides from the clipboard after another one, by their key: see [`Session::offer_slides`]. `ids` are the numbers they get.
+    /// `keep`: with the look they had. `again`: in the place of what the last change was.
+    PasteSlides {
+        after: u32,
+        ids: Vec<u32>,
+        clip: String,
+        #[serde(default)]
+        keep: bool,
+        #[serde(default)]
+        again: bool,
+    },
     /// A picture from [`Session::stash`]. In a script it is one more line, after another one.
     Picture {
         slide: u32,
@@ -177,6 +194,9 @@ pub struct Changed {
     /// Shapes that this change made, to go on with them.
     pub made: Vec<ShapeKey>,
     pub sections: Vec<Section>,
+    /// What became of the slides that this change brought.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrived: Option<Arrived>,
     /// What is behind the keys of the letters of these slides.
     pub looks: BTreeMap<String, Look>,
 }
@@ -226,6 +246,10 @@ pub struct Session {
     made: Vec<ShapeKey>,
     number: u64,
     clip: Option<(String, Arc<Clip>)>,
+    carried: Option<(String, Arc<Carried>)>,
+    arrived: Option<Arrived>,
+    /// The revision that the last slides that came in made.
+    pasted: Option<u64>,
 }
 
 impl Session {
@@ -264,6 +288,9 @@ impl Session {
             made: Vec::new(),
             number: SESSIONS.fetch_add(1, Ordering::Relaxed),
             clip: None,
+            carried: None,
+            arrived: None,
+            pasted: None,
         };
         for (i, (id, part)) in s.deck.slide_ids()?.into_iter().enumerate() {
             let Ok(read) = s.deck.reading(&part, &[], &mut s.next_line) else { continue };
@@ -352,6 +379,7 @@ impl Session {
             caret,
             made: std::mem::take(&mut self.made),
             sections: self.deck.sections()?,
+            arrived: self.arrived.take(),
         })
     }
 
@@ -403,7 +431,11 @@ impl Session {
 
     /// One change and one entry of the history. `merge` joins it to the entry before.
     pub fn apply(&mut self, edit: Edit, merge: bool, before: Option<String>, after: Option<String>) -> Result<Changed> {
+        if matches!(edit, Edit::PasteSlides { again: true, .. }) {
+            return self.instead(edit, after);
+        }
         let old = self.snapshot();
+        let brings = matches!(edit, Edit::PasteSlides { .. });
         if let Err(e) = self.run(edit) {
             self.restore(old);
             return Err(e);
@@ -419,6 +451,9 @@ impl Session {
         self.counter += 1;
         self.state.revision = self.counter;
         self.redo.clear();
+        if brings {
+            self.pasted = Some(self.state.revision);
+        }
         match self.undo.last_mut().filter(|_| merge) {
             Some(last) => last.after = after,
             None => self.undo.push(Entry { state: old, before, after }),
@@ -426,6 +461,29 @@ impl Session {
         if self.undo.len() > HISTORY {
             self.undo.remove(0);
         }
+        self.report(changed, None)
+    }
+
+    /// Makes a change in the place of the last one, which leaves no trace.
+    fn instead(&mut self, edit: Edit, after: Option<String>) -> Result<Changed> {
+        // Something written meanwhile is not to be thrown away.
+        if self.pasted != Some(self.state.revision) {
+            return Err(Error::Invalid("something else was changed since".into()));
+        }
+        let now = self.snapshot();
+        let last = self.undo.pop().ok_or_else(|| Error::Invalid("there is nothing to change".into()))?;
+        self.restore(last.state.clone());
+        if let Err(e) = self.run(edit) {
+            self.restore(now);
+            self.undo.push(last);
+            return Err(e);
+        }
+        let changed = self.differences(&now.edits)?;
+        self.counter += 1;
+        self.state.revision = self.counter;
+        self.redo.clear();
+        self.pasted = Some(self.state.revision);
+        self.undo.push(Entry { after, ..last });
         self.report(changed, None)
     }
 
@@ -733,12 +791,49 @@ impl Session {
                 self.made = vec![self.deck.add_table(self.index(slide)?, rows, columns, &self.lang, self.scripted)?];
                 Ok(())
             }
-            Edit::Delete { slide } => {
-                self.deck.delete_slide(self.place(slide)?)?;
-                self.forget(slide);
+            Edit::Delete { slide, more } => {
+                for slide in std::iter::once(slide).chain(more) {
+                    self.deck.delete_slide(self.place(slide)?)?;
+                    self.forget(slide);
+                }
                 Ok(())
             }
+            Edit::PasteSlides { after, ids, clip, keep, .. } => self.paste_slides(after, &ids, &clip, keep),
         }
+    }
+
+    /// Slides for the clipboard, as they are now.
+    pub fn carry(&self, slides: &[u32]) -> Result<Carried> {
+        let places = slides.iter().map(|&s| self.index(s)).collect::<Result<_>>()?;
+        Ok(self.deck.carry(places, self.number, self.scripted))
+    }
+
+    /// What the next [`Edit::PasteSlides`] with this key puts.
+    pub fn offer_slides(&mut self, key: &str, carried: Arc<Carried>) {
+        self.carried = Some((key.to_string(), carried));
+    }
+
+    fn paste_slides(&mut self, after: u32, ids: &[u32], clip: &str, keep: bool) -> Result<()> {
+        let carried = self.carried.as_ref().filter(|c| c.0 == clip).map(|c| c.1.clone());
+        let carried = carried.ok_or_else(|| Error::Invalid("that is not on the clipboard any more".into()))?;
+        let arrived = self.deck.put_slides(&carried, carried.from == self.number, after, ids, keep, &self.state.known)?;
+        for &id in ids.iter().filter(|_| !arrived.refused) {
+            let index = self.place(id)?;
+            let part = self.deck.slide(index)?.1;
+            let read = self.deck.reading(&part, &[], &mut self.next_line)?;
+            self.state.lines.insert(id, read.lines.iter().map(|l| l.id).collect());
+            if self.scripted {
+                if !read.by_hand && read.composition == Some(guess(&read.title, &read.lines, index == 0)) {
+                    self.state.auto.insert(id);
+                }
+                self.state.unfit.insert(id);
+            } else if arrived.other_look {
+                let texts = carry::texts_of(&self.deck, index)?;
+                self.touch(id, &texts);
+            }
+        }
+        self.arrived = Some(arrived);
+        Ok(())
     }
 
     /// Whether a master only has other layouts in its list than it had.

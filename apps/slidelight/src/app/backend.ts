@@ -121,6 +121,8 @@ export const backend = {
   remarks: (id: string) => parsed<[slide: number, remarks: Remark[]][]>(call("deck_remarks", { id })),
   /** Keeps shapes of a slide, or pictures of the script by their lines, to be pasted in any deck. */
   copy: (id: string, key: string, { slide, shapes = [], lines = [] }: { slide?: number; shapes?: readonly Picked[]; lines?: readonly number[] }) => call<void>("deck_copy", { id, key, slide, shapes, lines }),
+  /** Keeps whole slides, to be pasted in any deck. */
+  carry: (id: string, key: string, slides: readonly number[]) => call<void>("deck_carry", { id, key, slides }),
   /** Pictures copied elsewhere for lines that this script is about to have, as pairs of old and new. Answers the new ones there are. */
   adopt: (id: string, key: string, lines: readonly [number, number][]) => call<number[]>("deck_adopt", { id, key, lines }),
   styles: () => call<[string, string]>("slide_styles"),

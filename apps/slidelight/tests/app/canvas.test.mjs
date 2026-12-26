@@ -480,7 +480,7 @@ export const failed = await run("canvas", {
     // With what was copied after it, its pictures are gone, and the words still come.
     await t.press("Control+z", "Control+z");
     await until(async () => (await names()) === "", "not undone");
-    await t.clip("paste", { ...data, "text/html": data["text/html"].replace(/data-clip="[^"]*"/, 'data-clip="x"') });
+    await t.clip("paste", { ...data, "text/html": data["text/html"].replace(/data-clip="[^"]*"/, 'data-clip="x"').replace(/data-slides="[\w-]+/, 'data-slides="x') });
     await t.page.waitForSelector(".notice");
     assert.match(await t.script(), /La plaza/);
     assert.equal(await names(), "");

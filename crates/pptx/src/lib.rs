@@ -6,6 +6,7 @@
 use drawing::{error, geometry, ns, package, xml};
 
 mod arrange;
+mod carry;
 mod clip;
 mod comments;
 mod compose;
@@ -34,6 +35,7 @@ mod template;
 mod text;
 
 pub use arrange::{gallery, outline, End, Route, ShapeView, Shift, Stack, To};
+pub use carry::{Arrived, Carried};
 pub use clip::Clip;
 pub use comments::Remark;
 pub use deck::Deck;

@@ -37,6 +37,7 @@ const SHARED: &[&str] = &[
 /// Slide ids go from 256 to below 2147483648 (ECMA-376 Part 1, 19.7.13).
 const SLIDE_IDS: std::ops::RangeInclusive<u32> = 256..=2_147_483_647;
 
+#[derive(Clone)]
 pub struct Deck {
     package: Package,
     /// The file as it came, for what is read from it by pieces.
@@ -419,24 +420,37 @@ impl Deck {
         }
         let new_id = self.free_slide_id(wanted)?;
 
-        // Two slides must not share the id co-authoring knows them by. Shapes have
-        // a `creationId` too, inside the tree; those stay, as do the ones of
-        // the notes and the comments: PowerPoint's own duplicate leaves them.
-        let text = self.text(&new_part)?;
-        let doc = parse(&new_part, &text)?;
+        self.renew(&new_part, new_id)?;
+        self.list_slide(&new_part, new_id, old_id)
+    }
+
+    /// Two slides must not share the id co-authoring knows them by. Shapes have
+    /// a `creationId` too, inside the tree; those stay, as do the ones of
+    /// the notes and the comments: PowerPoint's own duplicate leaves them.
+    /// Gives back the old one and the new one.
+    pub(crate) fn renew(&mut self, part: &str, new_id: u32) -> Result<Option<(u32, u32)>> {
+        let text = self.text(part)?;
+        let doc = parse(part, &text)?;
         let root = doc.root().unwrap_or(0);
         let lists = [path(&doc, root, &["cSld", "extLst"]), child(&doc, root, "extLst")];
         let mut found = lists.into_iter().flatten().flat_map(|l| doc.descendants(l));
         if let Some(c) = found.find(|&d| doc.is_element(d) && doc.local(d) == "creationId") {
             if let Some(v) = doc.plain(c, "val").and_then(|v| v.parse::<u32>().ok()) {
                 let mut patch = Patch::new(&doc);
-                patch.set_attr(c, "val", &(v ^ new_id.wrapping_mul(2_654_435_761)).to_string());
+                let new = v ^ new_id.wrapping_mul(2_654_435_761);
+                patch.set_attr(c, "val", &new.to_string());
                 let out = patch.finish();
-                self.put(&new_part, out)?;
+                self.put(part, out)?;
+                return Ok(Some((v, new)));
             }
         }
+        Ok(None)
+    }
 
-        self.list_slide(&new_part, new_id, old_id)
+    /// The name itself when nothing has or had it, and the first free one with a number otherwise.
+    pub(crate) fn free_part(&self, part: &str) -> String {
+        let taken = self.edits.contains_key(part) || self.package.contains(part);
+        if taken { self.free_name(part) } else { part.to_string() }
     }
 
     /// Links a slide from the presentation, and lists it after another one and in its section.
@@ -529,7 +543,7 @@ impl Deck {
         })
     }
 
-    fn notes_master(&mut self) -> Result<String> {
+    pub(crate) fn notes_master(&mut self) -> Result<String> {
         let main = self.main.clone();
         if let Some(m) = self.related(&main, "notesMaster") {
             return Ok(m);
@@ -600,7 +614,7 @@ impl Deck {
 
     /// The next slide id, or the lowest free one when a slide holds the last.
     /// An id that only a section still names counts as taken.
-    fn free_slide_id(&self, wanted: Option<u32>) -> Result<u32> {
+    pub(crate) fn free_slide_id(&self, wanted: Option<u32>) -> Result<u32> {
         let text = self.text(&self.main)?;
         let doc = parse(&self.main, &text)?;
         let entries = doc.descendants(0).filter(|&e| doc.is_element(e) && doc.local(e) == "sldId");

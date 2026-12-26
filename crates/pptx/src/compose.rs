@@ -84,23 +84,38 @@ impl Deck {
         let master = self.related(&main, "slideMaster").ok_or_else(|| Error::Invalid("no master".into()))?;
         let part = self.free_name("ppt/slideLayouts/slideLayout1.xml");
         self.add_part(&part, xml, &kind, &[("slideMaster", &master)])?;
-        let name = rels_path(&master);
-        let old = self.text(&name)?;
-        let mut table = RelTable::new(&master, parse_rels(&old), false);
-        let rel = table.link_part("slideLayout", &part);
-        self.put(&name, table.write(Some(&old)))?;
+        self.list_layout(&master, &part)?;
+        if c == Composition::Table {
+            self.add_table_style()?;
+        }
+        Ok(part)
+    }
 
-        // Numbers of masters and layouts share one list for the whole deck.
+    /// The highest number of masters and layouts, which share one list for the whole deck.
+    pub(crate) fn top_id(&self) -> Result<u32> {
+        let main = &self.main;
         let mut top = 2_147_483_648u32;
-        let masters: Vec<String> = self.rels(&main).iter().filter(|r| rel_kind(&r.rel_type) == "slideMaster").map(|r| resolve_target(&main, &r.target)).collect();
-        for p in masters.iter().chain([&main]) {
+        let masters: Vec<String> = self.rels(main).iter().filter(|r| rel_kind(&r.rel_type) == "slideMaster").map(|r| resolve_target(main, &r.target)).collect();
+        for p in masters.iter().chain([main]).filter(|p| self.exists(p)) {
             let text = self.text(p)?;
             let doc = parse(p, &text)?;
             let ids = doc.descendants(0).filter(|&n| doc.is_element(n) && matches!(doc.local(n), "sldLayoutId" | "sldMasterId"));
             top = ids.filter_map(|n| doc.plain(n, "id")?.parse().ok()).fold(top, u32::max);
         }
-        let text = self.text(&master)?;
-        let doc = parse(&master, &text)?;
+        Ok(top)
+    }
+
+    /// Puts a layout at the end of the ones of a master.
+    pub(crate) fn list_layout(&mut self, master: &str, part: &str) -> Result<()> {
+        let name = rels_path(master);
+        let old = self.text(&name)?;
+        let mut table = RelTable::new(master, parse_rels(&old), false);
+        let rel = table.link_part("slideLayout", part);
+        self.put(&name, table.write(Some(&old)))?;
+
+        let top = self.top_id()?;
+        let text = self.text(master)?;
+        let doc = parse(master, &text)?;
         let root = doc.root().unwrap_or(0);
         let p = qualified(&doc, root).split_once(':').map_or(String::new(), |(p, _)| format!("{p}:"));
         let r = doc.root_decls().into_iter().find(|(_, u)| classify(u) == Ns::R).map_or("r", |(p, _)| p);
@@ -114,11 +129,7 @@ impl Deck {
             }
         }
         let out = patch.finish();
-        self.put(&master, out)?;
-        if c == Composition::Table {
-            self.add_table_style()?;
-        }
-        Ok(part)
+        self.put(master, out)
     }
 
     fn add_table_style(&mut self) -> Result<()> {

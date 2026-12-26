@@ -1,0 +1,4 @@
+/* Slides taken together with the current one: its line, a little lighter. */
+.thumbs [data-marked] { color: var(--ink); }
+.thumbs [data-marked] :is(.slide, .slide-broken) { outline: 2px solid var(--ink-3); outline-offset: 3px; }
+.read .blk[data-marked] { box-shadow: inset 3px 0 0 var(--ink-3); }

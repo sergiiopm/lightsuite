@@ -107,9 +107,13 @@ export interface Changed {
   /** Shapes that this change made. */
   made: Picked[];
   sections: Section[];
+  /** What became of the slides that this change brought. */
+  arrived?: Arrived;
   /** What is behind the keys of the letters of these slides. */
   looks: Record<string, Look>;
 }
+/** `otherLook`: they took the one of here. `links`: shapes whose link went to a slide that did not come. `refused`: the two files cannot be mixed. */
+export interface Arrived { otherLook: boolean; links: string[]; missing: string[]; refused: boolean }
 /** A name for a stretch of slides. All of them are in one, or there are none. */
 export interface Section { id: string; name: string; slides: number[] }
 /** A shape of a slide. PowerPoint lets several have the same id: `nth` counts those before it. */
@@ -178,7 +182,10 @@ export type Edit =
   | { type: "insert"; slide: number; layout: string; after: number }
   | { type: "layout"; slide: number; layout: string }
   | { type: "theme"; theme: Theme }
-  | { type: "delete"; slide: number }
+  /** `more`: others that go with it. */
+  | { type: "delete"; slide: number; more?: number[] }
+  /** Slides that were copied with this key, with new numbers. `keep`: as they looked there. `again`: in the place of the last change. */
+  | { type: "pasteSlides"; after: number; ids: number[]; clip: string; keep?: boolean; again?: boolean }
   | { type: "hide"; slide: number; on: boolean }
   /** Without `covers`, covers are left with none. */
   | { type: "footers"; slides: number[]; covers: boolean; footers: Footers }
