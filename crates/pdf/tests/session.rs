@@ -318,6 +318,30 @@ fn what_is_written_in_a_copy_is_only_in_it() {
 }
 
 #[test]
+fn the_copy_of_a_page_is_saved_without_the_first_one() {
+    let Some(desk) = desk() else { return };
+    // As many pages as at the start, and in the same order: only the copy tells them apart.
+    for (texts, left) in [(&["uno"][..], &["Eva"][..]), (&["uno", "dos"], &["Eva", ""])] {
+        for filled in [true, false] {
+            let mut s = Session::open(&desk, "a.pdf", file(texts), None).unwrap();
+            let first = s.order()[0];
+            s.edit(Edit::Copy { sheets: vec![first], to: 1 }, false).unwrap();
+            if filled {
+                write(&mut s, 1, "Eva");
+            }
+            s.edit(Edit::Remove { sheets: vec![first] }, false).unwrap();
+            let left: Vec<&str> = left.iter().map(|v| if filled { *v } else { "" }).collect();
+            assert_eq!(written(&desk, &s), left);
+            // The copy of two pages and none of the first ones.
+            let sheets = s.order();
+            s.edit(Edit::Copy { sheets: sheets.clone(), to: sheets.len() }, false).unwrap();
+            s.edit(Edit::Remove { sheets }, false).unwrap();
+            assert_eq!(written(&desk, &s), left);
+        }
+    }
+}
+
+#[test]
 fn a_copy_fills_in_apart_with_a_password_and_in_a_joined_file() {
     let Some(desk) = desk() else { return };
     let mut shut = Session::open(&desk, "a.pdf", file(&["uno"]), None).unwrap();

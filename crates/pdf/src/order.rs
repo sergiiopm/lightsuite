@@ -238,7 +238,7 @@ impl Order {
             }
             let file = if same { file } else { crate::object::open(&bytes, password)? };
             lost.extend(said.into_iter().map(|l| if many { format!("file {}: {l}", index + 1) } else { l }));
-            sources.push((bytes, file, pages));
+            sources.push((bytes, file));
         }
         if sources.is_empty() {
             return Err(Error::Refused("no files".into()));
@@ -252,7 +252,7 @@ impl Order {
             password = None;
             lost.push("password protection: a joined file does not bring its own".into());
         }
-        let whole = !loose && !many && picks.len() == sources[0].2 && picks.iter().enumerate().all(|(n, p)| p.page == n && p.source == 0);
+        let whole = !loose && !many && picks.len() == sources[0].1.get_pages().len() && picks.iter().enumerate().all(|(n, p)| p.page == n && p.source == 0);
         let mut bytes = Vec::new();
         let mut take = |outcome: Outcome| {
             for line in outcome.lost {

@@ -708,12 +708,47 @@ const HELVETICA: [u16; 95] = [
     333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,
 ];
 
+/// The letters of WinAnsi from 128 on. Those that are controls do not exist.
+const HIGH: &str = "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ";
+
 fn win_ansi(c: char) -> Option<u8> {
-    const HIGH: &str = "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ";
     match c as u32 {
         32..=126 | 160..=255 => Some(c as u8),
         _ => HIGH.chars().position(|h| h == c).map(|i| 128 + i as u8),
     }
+}
+
+/// The letter that a name of a font stands for, of those that WinAnsi and the usual fonts have.
+fn letter(name: &[u8]) -> Option<char> {
+    const LOW: &str = "space exclam quotedbl numbersign dollar percent ampersand quotesingle parenleft parenright asterisk plus comma hyphen period slash \
+        zero one two three four five six seven eight nine colon semicolon less equal greater question at \
+        A B C D E F G H I J K L M N O P Q R S T U V W X Y Z bracketleft backslash bracketright asciicircum underscore grave \
+        a b c d e f g h i j k l m n o p q r s t u v w x y z braceleft bar braceright asciitilde";
+    const LATIN: &str = "nbspace exclamdown cent sterling currency yen brokenbar section dieresis copyright ordfeminine guillemotleft logicalnot \
+        sfthyphen registered macron degree plusminus twosuperior threesuperior acute mu paragraph periodcentered cedilla onesuperior \
+        ordmasculine guillemotright onequarter onehalf threequarters questiondown \
+        Agrave Aacute Acircumflex Atilde Adieresis Aring AE Ccedilla Egrave Eacute Ecircumflex Edieresis Igrave Iacute Icircumflex Idieresis \
+        Eth Ntilde Ograve Oacute Ocircumflex Otilde Odieresis multiply Oslash Ugrave Uacute Ucircumflex Udieresis Yacute Thorn germandbls \
+        agrave aacute acircumflex atilde adieresis aring ae ccedilla egrave eacute ecircumflex edieresis igrave iacute icircumflex idieresis \
+        eth ntilde ograve oacute ocircumflex otilde odieresis divide oslash ugrave uacute ucircumflex udieresis yacute thorn ydieresis";
+    const OTHERS: &str = "Euro € quotesinglbase ‚ florin ƒ quotedblbase „ ellipsis … dagger † daggerdbl ‡ circumflex ˆ perthousand ‰ Scaron Š \
+        guilsinglleft ‹ OE Œ Zcaron Ž quoteleft ‘ quoteright ’ quotedblleft “ quotedblright ” bullet • endash – emdash — tilde ˜ trademark ™ \
+        scaron š guilsinglright › oe œ zcaron ž Ydieresis Ÿ Lslash Ł lslash ł dotlessi ı fi ﬁ fl ﬂ minus − fraction ⁄ breve ˘ dotaccent ˙ \
+        hungarumlaut ˝ ogonek ˛ caron ˇ middot ·";
+    let name = std::str::from_utf8(name).ok()?;
+    let place = |all: &str, from: u32| all.split_whitespace().position(|n| n == name).and_then(|at| char::from_u32(from + at as u32));
+    let mut others = OTHERS.split_whitespace();
+    place(LOW, 32).or_else(|| place(LATIN, 160)).or_else(|| others.find(|n| *n == name).and_then(|_| others.next()?.chars().next())).or_else(|| {
+        let code = name.strip_prefix("uni").filter(|n| n.len() == 4)?;
+        char::from_u32(u32::from_str_radix(code, 16).ok()?)
+    })
+}
+
+/// The only letter of a text, if it has one.
+fn alone(text: Option<String>) -> Option<char> {
+    let text = text?;
+    let mut all = text.chars();
+    all.next().filter(|_| all.next().is_none())
 }
 
 /// The code of each letter in a font of the form, or nothing for a font whose letters cannot be told apart from here. A
@@ -726,18 +761,65 @@ fn letters(doc: &Document, font: &Dictionary) -> Option<HashMap<char, u8>> {
     let base = key(doc, font, b"BaseFont").as_name().map(text).unwrap_or_default();
     let detail = sub(doc, font, b"FontDescriptor");
     let carried = detail.is_some_and(|f| [&b"FontFile"[..], b"FontFile2", b"FontFile3"].iter().any(|k| f.has(k)));
-    let symbols = detail.is_some_and(|f| key(doc, f, b"Flags").as_i64().unwrap_or(0) & 4 != 0) || base.contains("Symbol") || base.contains("Dingbats");
-    if symbols && !font.has(b"Encoding") {
+    let symbols = detail.is_some_and(|f| key(doc, f, b"Flags").as_i64().unwrap_or(0) & 4 != 0);
+    if base.contains("Symbol") || base.contains("Dingbats") || symbols && !font.has(b"Encoding") {
         return None;
     }
-    let encoding = font.get_font_encoding_with_limit(doc, 1 << 20).ok()?;
+    // What the font says of its codes. `lopdf` is not asked for the differences: with one name that it does not know it
+    // leaves all of them out, and says nothing.
+    let coding = key(doc, font, b"Encoding");
+    let own = dict(doc, coding);
+    let named = own.map_or(coding, |d| key(doc, d, b"BaseEncoding")).as_name().ok();
+    let mut codes = [None; 256];
+    match named {
+        Some(b"WinAnsiEncoding") => {
+            for c in (32..=255).filter_map(char::from_u32).chain(HIGH.chars().filter(|c| !c.is_control())) {
+                if let Some(code) = win_ansi(c) {
+                    codes[code as usize] = Some(c);
+                }
+            }
+        }
+        // The coding of a font that comes in the file, when it is not said here, is inside of it.
+        None if carried => {}
+        None | Some(b"StandardEncoding" | b"MacRomanEncoding") => {
+            let mut plain = Dictionary::new();
+            plain.set("Type", Object::Name(b"Font".to_vec()));
+            plain.set("Subtype", Object::Name(b"Type1".to_vec()));
+            plain.set("Encoding", Object::Name(named.unwrap_or(b"StandardEncoding").to_vec()));
+            let base = plain.get_font_encoding_with_limit(doc, 1 << 20).ok()?;
+            for code in 32..=255u8 {
+                codes[code as usize] = alone(base.bytes_to_string(&[code]).ok());
+            }
+        }
+        Some(_) => return None,
+    }
+    let mut at = 0;
+    for part in own.map_or(&[][..], |d| array(doc, d, b"Differences")) {
+        match get(doc, part) {
+            Object::Integer(n) => at = usize::try_from(*n).unwrap_or(256),
+            Object::Name(name) => {
+                if let Some(code) = codes.get_mut(at) {
+                    *code = letter(name);
+                }
+                at = at.saturating_add(1);
+            }
+            _ => return None,
+        }
+    }
+    // What the font says when its text is copied. It has to say the same, and is all there is when it says nothing else.
+    if font.has(b"ToUnicode") {
+        let copied = font.get_font_encoding_with_limit(doc, 1 << 20).ok()?;
+        for code in 32..=255u8 {
+            let c = alone(copied.bytes_to_string(&[code]).ok());
+            let known = &mut codes[code as usize];
+            *known = if carried && named.is_none() && own.is_none() { c } else { known.filter(|k| Some(*k) == c) };
+        }
+    }
     let first = key(doc, font, b"FirstChar").as_i64().unwrap_or(0);
     let widths = array(doc, font, b"Widths");
     let mut out = HashMap::new();
     for code in 32..=255u8 {
-        let Ok(letter) = encoding.bytes_to_string(&[code]) else { continue };
-        let mut letter = letter.chars();
-        let (Some(c), None) = (letter.next(), letter.next()) else { continue };
+        let Some(c) = codes[code as usize] else { continue };
         let there = if carried {
             let place = usize::try_from(i64::from(code) - first).ok();
             place.and_then(|p| widths.get(p)).and_then(|w| get(doc, w).as_float().ok()).is_some_and(|w| w > 0.0)

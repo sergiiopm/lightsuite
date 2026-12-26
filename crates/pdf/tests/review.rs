@@ -1121,12 +1121,12 @@ fn b4_a_joined_form_that_leaves_its_drawing_to_the_viewer_does_not_touch_the_oth
     for field in ["/FT/Tx/V<FEFF014100F30064017A>", "/FT/Tx/V<FEFF03B103B2>", "/FT/Tx/V<FEFF041F0440>", bar] {
         for files in [[&first, &empty(field)], [&empty(field), &first]] {
             let made = join(&files.map(|f| &f[..])).unwrap();
-            says(&made, "1 boxes without a drawing");
+            assert!(says(&made, "1 boxes without a drawing"), "{:?}", made.lost);
             assert!(needs(&load(&made.bytes)), "{field}");
         }
     }
     let made = join(&[&first, &asks(named)]).unwrap();
-    says(&made, "1 boxes without a drawing");
+    assert!(says(&made, "1 boxes without a drawing"));
     assert!(needs(&load(&made.bytes)));
 }
 
@@ -1137,4 +1137,77 @@ fn a_page_used_twice_turns_each_one_by_its_own() {
     let doc = load(&compose(vec![open(&file, None).unwrap()], &picks).unwrap().bytes);
     let turns: Vec<i64> = doc.get_pages().into_values().map(|id| key(&doc, doc.get_dictionary(id).unwrap(), b"Rotate").as_i64().unwrap()).collect();
     assert_eq!(turns, [180, 180, 90]);
+}
+
+/// Every letter of WinAnsi, with the code that it has there.
+fn usual_letters() -> Vec<(char, u8)> {
+    let high = "€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ".chars().zip(128..=159u8).filter(|(c, _)| *c != ' ');
+    (32..=126u8).map(|c| (c as char, c)).chain(high).chain((160..=255u8).map(|c| (c as char, c))).collect()
+}
+
+#[test]
+fn d_every_letter_of_a_form_is_drawn_with_the_code_of_its_font() {
+    // As Acrobat writes its /Helv, with names that nobody knows among the others, and the differences in another object.
+    let acrobat = "/Differences 32 0 R";
+    let names = "[24/breve/caron/circumflex/dotaccent/hungarumlaut/ogonek/ring/tilde 39/quotesingle 96/grave 128/bullet/dagger/daggerdbl/ellipsis\
+        /emdash/endash/florin/fraction/guilsinglleft/guilsinglright/minus/perthousand/quotedblbase/quotedblleft/quotedblright/quoteleft\
+        /quoteright/quotesinglbase/trademark/fi/fl/Lslash/OE/Scaron/Ydieresis/Zcaron/dotlessi/lslash/oe/scaron/zcaron/nobodyknows 160/Euro\
+        /exclamdown/cent/sterling/currency/yen/brokenbar/section/dieresis/copyright/ordfeminine/guillemotleft/logicalnot 177/plusminus]";
+    let form = |field: &str, coding: &str| {
+        let root = "/AcroForm<</NeedAppearances true/DA(/Helv 10 Tf 0 g)/Fields[20 0 R]/DR<</Font<</Helv 31 0 R>>>>>>";
+        let more = vec![
+            text_of(20, &format!("<</Type/Annot/Subtype/Widget/FT/Tx/Rect[10 10 5000 30]/T(second){field}>>")),
+            text_of(31, &format!("<</Type/Font/Subtype/Type1/BaseFont/Helvetica{coding}>>")),
+            text_of(32, names),
+        ];
+        pages(1, root, |_| "/Annots[20 0 R]".into(), more)
+    };
+    // The codes that are shown, and whether they are of the font of the form.
+    let shown = |bytes: &[u8]| -> (Vec<u8>, bool) {
+        let doc = load(bytes);
+        let field = doc.objects.values().filter_map(|o| o.as_dict().ok()).find(|d| key(&doc, d, b"T").as_str().is_ok_and(|t| text(t) == "second")).unwrap();
+        let look = key(&doc, sub(&doc, field, b"AP").unwrap(), b"N").as_stream().unwrap();
+        let fonts = sub(&doc, sub(&doc, &look.dict, b"Resources").unwrap(), b"Font").unwrap();
+        let coding = key(&doc, sub(&doc, fonts, b"Helv").unwrap(), b"Encoding");
+        let content = lopdf::content::Content::decode(&look.get_plain_content().unwrap()).unwrap();
+        let codes = content.operations.iter().filter(|o| o.operator == "Tj").flat_map(|o| o.operands[0].as_str().unwrap().to_vec()).collect();
+        (codes, coding.as_name().is_ok_and(|n| n == b"WinAnsiEncoding"))
+    };
+    let by_name = |c: char| match c {
+        '•' => Some(128),
+        '…' => Some(131),
+        '—' => Some(132),
+        '–' => Some(133),
+        '“' => Some(141),
+        '”' => Some(142),
+        '‘' => Some(143),
+        '’' => Some(144),
+        '€' => Some(160),
+        '±' => Some(177),
+        'a' => Some(b'a'),
+        '\'' => Some(39),
+        // In the coding of the form there is none.
+        _ => None,
+    };
+    let coding = format!("/Encoding<</Type/Encoding{acrobat}>>");
+    for (c, win) in usual_letters() {
+        let utf16: String = c.encode_utf16(&mut [0; 2]).iter().map(|u| format!("{u:04X}")).collect();
+        let filled = pdf::edit::fill(&form("", &coding), None, &[("second".into(), c.to_string())]).unwrap().bytes;
+        let joined = join(&[&with_field("(first)", ""), &form(&format!("/V<FEFF{utf16}>"), &coding)]).unwrap().bytes;
+        for (bytes, how) in [(filled, "written"), (joined, "joined")] {
+            let (codes, usual) = shown(&bytes);
+            if usual {
+                assert_eq!(codes, [win], "{c} {how}");
+            }
+            if let Some(code) = by_name(c) {
+                assert_eq!((codes, usual), (vec![code], false), "{c} {how}");
+            }
+        }
+    }
+    // All at once there are some that the form does not have, so the whole value goes with the usual coding. "Ł" is nowhere.
+    let (all, codes): (String, Vec<u8>) = usual_letters().into_iter().unzip();
+    for coding in [&coding[..], "/Encoding<</BaseEncoding/WinAnsiEncoding>>", "/Encoding/WinAnsiEncoding", "/Encoding/MacRomanEncoding", "/Encoding/Whatever", ""] {
+        let made = pdf::edit::fill(&form("", coding), None, &[("second".into(), all.clone())]).unwrap().bytes;
+        assert_eq!(shown(&made).0, codes, "{coding}");
+    }
 }
