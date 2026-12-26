@@ -1,17 +1,14 @@
 # Native side handoff
 
-## Where beta 7 is, 26 December 2026
-- **Built from 147cd05.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta7`, next to the other worktrees. Betas 4 to 6 stay in their folders, to test the update from them.
-- The exe begins with SHA-256 `72745ff6221dbcaf` and the installer with `41a5697e6de8c3cd`.
-- **The outline is no longer empty in files whose heading styles do not say their level** (59ccd18), as those of Doclight 0.2. `read_style` takes the level from the name, `heading 1` to `heading 9`, as Word does, and it is not written unless somebody edits it.
-  A 9 is kept now, and is body text. In a built-in heading the level of the paragraph itself does not count (`outlineOf` in `styles/resolve.ts`). Nothing changes in the 51 documents of the corpus: all their headings already say the level of their name.
-- **The script ended in NOT READY, with the PC at 87 %, and the files were copied by hand** once what failed had passed, over the same exe:
-  - "shell restart", twice out of time. By itself it passed three times in a row, with a window in 0.8 to 2.7 s.
-  - "page tests, by themselves": `shape-fit.test.ts` and `typing.test.ts` did not start in 10 s. By themselves, 63 of 63 tests.
-- Failed next to others, and passed by themselves in the same run: `shell licenses`, `cards`, `clicks`, `pickers`, `drawings` and 10 files of page tests. Each of the 63 files has passed.
-- To build it again and run every test, from `apps/doclight` (13 minutes, 33 from nothing and with the PC full):
+## Where beta 8 is, 26 December 2026
+- **Built from 016f9ba.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta8`, next to the other worktrees. Betas 4 to 7 stay in their folders, to test the update from them.
+- The exe begins with SHA-256 `8b8e7cf6d494a77e` and the installer with `4e6223937d84ad68`.
+- **Updating a table of contents keeps its levels** (e5d00aa). `tocLevels` answers with the range of its `\o`, or the deepest of its `\t`, or all nine. A new table takes three. Other levels chosen in the dialog are written in the instruction.
+- **Every test has passed.** All 35 steps of the exe did, `shell crash` by itself. The page tests lost some processes for lack of memory with four at a time, and three files among them were never named nor repeated, so the READY of the script was not whole.
+  Run again whole with two at a time, over the same build, all 63 files pass at once, 1227 tests, in three minutes and without reaching 8 GB.
+- Since then `beta.mjs` runs them after the exe, two at a time, and compares what passed with the files on the disk, so that one that is lost cannot go unseen.
+- To build it again and run every test, from `apps/doclight` (17 minutes):
   `node src-tauri/beta.mjs ../../../lightsuite-worktrees/doclight-beta4 <new folder>`. With `--only <text>` it runs some steps again and copies nothing.
-- A turn of 8 GB is not enough for the page tests next to those of the exe. One after the other would be better.
 
 ### Después
 1. A drawing in Barlow Semi Condensed is drawn in Times, on the page and in the PDF, with no notice. `find_fonts` finds its files among those of Office, and the page never gets them.
