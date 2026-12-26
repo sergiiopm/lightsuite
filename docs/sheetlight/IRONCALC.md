@@ -6,9 +6,10 @@ to this worktree (`fork` is the copy and `origin` the repository of the authors)
 
 ## Where this stands
 
-26 December 2026, after the review of beta 3: G2, G3, G4, G5, E1, E2 and E3 of `REVIEW-BETA3.md` are finished on
-`feat/sheetlight-ironcalc`. G1, E4 and E5 are of `feat/sheetlight-beta2`. Nothing of this branch is half done. What
-rows do not do as in Excel is in `apps/sheetlight/docs/qa/FINDINGS.md`.
+26 December 2026, after the review of beta 5: what was left of E1 in `REVIEW-BETA3.md` is finished on
+`feat/sheetlight-ironcalc` (engine `a88adb75`, and rows that were edited saved without a height). P1 and P2, of
+pasting, are of `feat/sheetlight-beta2`. Nothing of this branch is half done.
+What rows do not do as in Excel is in `apps/sheetlight/docs/qa/FINDINGS.md`.
 
 ## Goal
 
@@ -35,9 +36,9 @@ to go are the wrong values that come **without an error**, because nobody notice
 
 ## State
 
-26 December 2026. `Cargo.toml` points to the copy, commit `ad0598b6b83a4aba5db8584fffa44c65c6eeab80`:
-IronCalc 0.9.1 (`119aada6`) and the 20 changes below. Built from there, all the tests pass, and so
-do `qa.ps1 roundtrip` (33 of 33) and `edit` (505 pairs, none refused or repaired by Excel).
+26 December 2026. `Cargo.toml` points to the copy, commit `a88adb75b3b884fd1bc5f654fd2a23e93096bc1e`:
+IronCalc 0.9.1 (`119aada6`) and the 21 changes below. Built from there, all the tests pass. With
+the one before, `ad0598b6`, `qa.ps1 roundtrip` (33 of 33) and `edit` (505 pairs, none refused or repaired by Excel).
 
 The pull requests are not sent, and only the branch `sheetlight` is on GitHub: the branches `pr/…` are in
 the clone. Nothing is written to the authors without the maintainer deciding it.
@@ -84,6 +85,7 @@ and passes the tests by itself.
 | 18 | `rules-without-format` | A conditional format without a format of its own painted with the first one of the workbook | yes | | only in `sheetlight` |
 | 19 | `single-values` | `@` before `ROUND(name,2)` and `INDEX` with `MATCH`; typed, they were saved as dynamic arrays | no | 6 | only in `sheetlight` |
 | 20 | `searched-ranges` | 5,000 `VLOOKUP` over 20,000 rows took 16 s at each edit: every one read the whole column | — | 4, 7 | only in `sheetlight` |
+| 21 | `typed-heights` | Typing several lines or in a large font set a height for the row, too small and as if by hand | yes | | only in `sheetlight` |
 
 0.9.1 already corrected `CONVERT` of temperatures, `SECOND`, `AGGREGATE`, `AREAS`, unions and
 intersections, `LOOKUP(2,1/(…))`, `UPPER("ß")` and dates of 1900.

@@ -64,12 +64,13 @@ Found by the [review of the beta](../../../../docs/sheetlight/REVIEW-BETA.md), a
 | A sheet with the rest of its columns hidden (`defaultColWidth="0"`) showed them and could not be printed | Review of beta 3 (G2) | They are hidden |
 | **Excel did not open the file** after deleting all the cells of a group of sparklines, after adding a chart to a package that names its `.rels` one by one, or after duplicating a sheet with cells of an XML map | Review of beta 3 (G3, G4, G5) | The group goes with them, the new `.rels` have a type, and that part is not copied |
 | A workbook with icons could not be printed, and a centred text that went out of the last column was cut | Review of beta 3 (E2, E3) | Icons are drawn in the paper, and the text is part of what is printed |
+| A row did not grow with a large font chosen before typing, nor with Alt+Enter, and one that grew here was not taller in Excel | Review of beta 5 (E1) | The engine set a height of its own as if by hand. Now it sets none, and a row that was edited is saved without the old one |
 
 The faults that the independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
 
 ## Open: results
 
-The engine is our copy of IronCalc, with 19 corrections ([`IRONCALC.md`](../../../../docs/sheetlight/IRONCALC.md)).
+The engine is our copy of IronCalc, with 21 corrections ([`IRONCALC.md`](../../../../docs/sheetlight/IRONCALC.md)).
 The document warns when it is opened if a formula does not give the result that Excel saved; the
 formula is kept, and Excel calculates it again.
 
@@ -152,8 +153,8 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
   number.
 - A row grows with its largest letter and its wrapped texts, not with a rotated text nor with a word longer than
   its cell, which Excel breaks. It is fitted again when a column changes its width, and in Excel it is not.
-- The height that the file says is still saved after the row grows here: Excel shows the old one until the row is
-  fitted again.
+- The rows with something edited are saved without a height, unless it was set by hand, and Excel fits them when it
+  opens the file. The others keep what the file said, also the ones that grow here with a narrower column.
 - A wrapped text that does not fit in its merged cell shows its last line, where Excel shows the first.
 
 ## Open: what is printed

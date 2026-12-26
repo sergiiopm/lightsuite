@@ -53,11 +53,11 @@ fn the_height_of_the_file_is_used_until_the_row_changes() {
     assert_eq!([2, 3].map(|row| size(&actor, doc, sheet, row)), [None, Some(40.0)]);
     actor.undo(doc);
 
-    // What is saved says what it said: nothing is written that was not there.
+    // The one that changed says nothing, and Excel fits it.
     let path = scratch_dir("heights-saved").join("libro.xlsx");
     actor.save_as(doc, &path, SaveFormat::Xlsx);
     let saved = sheet_xml(&path);
-    assert!(saved.contains("<row r=\"1\" ht=\"60\">") && saved.contains("ht=\"30\" customHeight=\"1\"") && saved.contains("<row r=\"3\">"), "{saved}");
+    assert!(saved.contains("<row r=\"1\">") && saved.contains("ht=\"30\" customHeight=\"1\"") && saved.contains("<row r=\"3\">"), "{saved}");
 
     actor.undo(doc);
     actor.undo(doc);
@@ -100,4 +100,74 @@ fn the_rest_of_the_columns_can_be_hidden() {
     let again = actor.open(&path).unwrap();
     let info = actor.sheet_info(again.doc, again.sheets[0].id);
     assert_eq!(info.col_overrides.iter().filter(|o| o.hidden != Some(true)).count(), 4);
+}
+
+/// The start tags of the rows of the sheet.
+fn row_tags(path: &std::path::Path) -> Vec<String> {
+    sheet_xml(path).split("<row ").skip(1).map(|row| format!("<row {}>", row.split_once('>').unwrap().0)).collect()
+}
+
+/// Large letters before typing, three lines, and a long text that starts to wrap, in rows 1 to 3 and 5.
+fn three_ways(actor: &Actor, doc: DocumentId, sheet: SheetId) {
+    let range = |row| vec![CellRange { r0: row, c0: 0, r1: row, c1: 0 }];
+    let style = |row, patch: StylePatch| EngineOp::SetStyle { sheet, ranges: range(row), patch };
+    let wrap = || StylePatch { wrap: Some(true), ..StylePatch::default() };
+    actor.apply(doc, vec![style(0, StylePatch { font_size: Some(Some(28.0)), ..StylePatch::default() })]).unwrap();
+    actor.set(doc, sheet, 0, 0, "Título");
+    let lines = CellInput { row: 1, col: 0, input: "uno\ndos\ntres".into(), num_fmt: None, typed: None };
+    actor.apply(doc, vec![EngineOp::SetCells { sheet, cells: vec![lines] }, style(1, wrap())]).unwrap();
+    actor.apply(doc, vec![style(2, wrap())]).unwrap();
+}
+
+#[test]
+fn rows_that_changed_are_left_for_excel_to_fit() {
+    let long = "Un texto que ocupa varias líneas en su celda";
+    let rows = format!(
+        "<sheetData><row r=\"1\" x14ac:dyDescent=\"0.25\"><c r=\"B1\"><v>1</v></c></row><row r=\"2\" ht=\"18\" x14ac:dyDescent=\"0.3\"><c r=\"B2\"><v>1</v></c></row><row r=\"3\" x14ac:dyDescent=\"0.25\">{}</row><row r=\"4\" ht=\"60\" x14ac:dyDescent=\"0.25\">{}<c r=\"B4\"><f>B1*2</f><v>2</v></c></row><row r=\"5\" ht=\"42\" customHeight=\"1\" x14ac:dyDescent=\"0.25\"><c r=\"A5\"><v>1</v></c></row></sheetData>",
+        text("A3", 0, long), text("A4", 1, long),
+    );
+    let actor = Actor::start();
+    let file = book_with_styles("refit", &rows, Some(STYLES));
+    let info = actor.open(&file).unwrap();
+    let (doc, sheet) = (info.doc, info.sheets[0].id);
+    let folder = scratch_dir("refit-saved");
+    let save = |name: &str| {
+        let path = folder.join(name);
+        actor.save_as(doc, &path, SaveFormat::Xlsx);
+        row_tags(&path)
+    };
+    let before = row_tags(&file);
+    three_ways(&actor, doc, sheet);
+    // The result of row 4 changes, and that is not an edit. The height of row 5 was set by hand.
+    actor.set(doc, sheet, 0, 1, "5");
+    actor.set(doc, sheet, 4, 0, "7");
+    assert_eq!([0, 1, 2, 3, 4].map(|row| size(&actor, doc, sheet, row)), [None, None, None, Some(80.0), Some(56.0)]);
+    let changed = save("changed.xlsx");
+    assert_eq!(changed[..3], ["<row r=\"1\">", "<row r=\"2\">", "<row r=\"3\">"]);
+    assert_eq!(changed[3..], before[3..]);
+    // Nor when it is saved again over the file that says nothing.
+    actor.set(doc, sheet, 1, 1, "8");
+    assert_eq!(save("again.xlsx"), changed);
+    for _ in 0..7 {
+        actor.undo(doc);
+    }
+    assert_eq!(save("undone.xlsx"), before);
+}
+
+#[test]
+fn a_new_book_says_only_the_heights_set_by_hand() {
+    let actor = Actor::start();
+    let info = actor.new_document();
+    let (doc, sheet) = (info.doc, info.sheets[0].id);
+    three_ways(&actor, doc, sheet);
+    let whole = CellRange { r0: 5, c0: 0, r1: 5, c1: 16383 };
+    actor.apply(doc, vec![EngineOp::SetStyle { sheet, ranges: vec![whole], patch: StylePatch { font_size: Some(Some(20.0)), ..StylePatch::default() } }]).unwrap();
+    actor.set(doc, sheet, 6, 0, "x");
+    actor.apply(doc, vec![EngineOp::SetRowHeights { sheet, rows: vec![6], size: Some(40.0) }]).unwrap();
+    let path = scratch_dir("new-heights").join("libro.xlsx");
+    actor.save_as(doc, &path, SaveFormat::Xlsx);
+    let tags = row_tags(&path);
+    for tag in &tags {
+        assert_eq!(tag.contains(" ht="), tag.contains("r=\"7\""), "{tags:?}");
+    }
 }
