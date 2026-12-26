@@ -396,3 +396,67 @@ fn in_its_own_deck_nothing_is_adapted_and_several_go_at_once() {
     assert!(s.apply(Edit::Delete { slide: all[0], more: all[1..].to_vec() }, false, None, None).is_err());
     assert_eq!(s.bytes().unwrap(), before);
 }
+
+/// As LibreOffice 5 wrote them: a type for each `.rels` and none for the rest.
+fn without_default(bytes: &[u8]) -> Vec<u8> {
+    let rels: Vec<String> = parts(bytes).into_keys().filter(|n| n.ends_with(".rels")).collect();
+    let out = with(bytes, "[Content_Types].xml", |t| {
+        let at = t.find("Extension=\"rels\"").unwrap();
+        let (from, to) = (t[..at].rfind('<').unwrap(), at + t[at..].find("/>").unwrap() + 2);
+        let own: String = rels.iter().map(|n| format!("<Override PartName=\"/{n}\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>")).collect();
+        format!("{}{}", &t[..from], &t[to..]).replace("</Types>", &format!("{own}</Types>"))
+    });
+    assert!(!text(&parts(&out), "[Content_Types].xml").contains("Extension=\"rels\""));
+    out
+}
+
+/// With `PPTX_REAL=<folder>`, also with the decks that are there.
+#[test]
+fn a_new_rels_has_a_type_in_a_deck_without_a_default() {
+    let mut decks: Vec<(String, Vec<u8>)> = ["01-text", "08-structure", "12-foreign"].map(|n| (n.to_string(), without_default(&file(n)))).into();
+    if let Some(folder) = std::env::var_os("PPTX_REAL") {
+        decks.extend(std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), std::fs::read(p).unwrap())));
+    }
+    for (name, original) in decks {
+        for route in ["note", "new", "pasted", "shapes", "duplicate"] {
+            let mut s = Session::open(original.clone()).unwrap();
+            let had = parts(&s.bytes().unwrap());
+            let slide = ids(&mut s)[0];
+            match route {
+                "note" => drop(s.apply(Edit::Notes { slide, text: "Una nota".into() }, false, None, None).unwrap()),
+                "new" => {
+                    let layout = s.layouts(slide, false, "").unwrap().0[0].0.part.clone();
+                    s.apply(Edit::Insert { slide: 9_000, layout, after: slide }, false, None, None).unwrap();
+                }
+                "pasted" => drop(paste(&mut Session::open(file("05-smartart")).unwrap(), &[256], &mut s, true)),
+                "shapes" => {
+                    let mut from = Session::open(file("05-smartart")).unwrap();
+                    let keys: Vec<_> = from.deck().shapes(0).unwrap().iter().map(|x| x.key()).collect();
+                    s.offer("k", Arc::new(from.take(256, &keys).unwrap()), &[]);
+                    s.apply(Edit::Paste { slide, clip: "k".into() }, false, None, None).unwrap();
+                }
+                _ => drop(s.apply(Edit::Duplicate { slide, copy: 9_000 }, false, None, None).unwrap()),
+            }
+            let saved = s.bytes().unwrap();
+            let all = parts(&saved);
+            let types = text(&all, "[Content_Types].xml");
+            for rels in all.keys().filter(|n| n.ends_with(".rels")) {
+                assert!(types.contains("Extension=\"rels\"") || types.contains(&format!("PartName=\"/{rels}\"")), "{name}, {route}: {rels} has no type");
+            }
+            assert!(types.matches("Extension=\"rels\"").count() < 2, "{name}, {route}");
+            leave(&format!("rels-{route}-{name}"), &saved);
+            s.undo().unwrap();
+            assert!(parts(&s.bytes().unwrap()) == had, "{name}, {route}: undone is not the same");
+            if route == "note" {
+                // As the first beta left it: one more slide mends it.
+                let bad = with(&saved, "[Content_Types].xml", |t| t.replace("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>", ""));
+                let mut s = Session::open(bad).unwrap();
+                let layout = s.layouts(slide, false, "").unwrap().0[0].0.part.clone();
+                s.apply(Edit::Insert { slide: 9_000, layout, after: slide }, false, None, None).unwrap();
+                let mended = s.bytes().unwrap();
+                assert!(text(&parts(&mended), "[Content_Types].xml").contains("Extension=\"rels\""), "{name}: not mended");
+                leave(&format!("rels-mended-{name}"), &mended);
+            }
+        }
+    }
+}

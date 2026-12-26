@@ -16,6 +16,9 @@ use crate::template;
 use crate::text;
 use crate::xml::{escape_attr, Doc, Id, Patch};
 
+/// The type of every `.rels`.
+const RELS_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
+
 /// Relationships a duplicated slide shares with the original. Any other part,
 /// known or not, is copied, so no two slides ever edit the same one. PowerPoint
 /// does the same with notes, charts, their workbooks and comments of both kinds.
@@ -134,8 +137,29 @@ impl Deck {
     /// Stores a patched XML part, once it parses.
     pub(crate) fn put(&mut self, part: &str, text: String) -> Result<()> {
         parse(part, &text)?;
+        if part.ends_with(".rels") {
+            self.type_rels(part)?;
+        }
         self.edits.insert(part.to_string(), Some(text.into_bytes().into()));
         Ok(())
+    }
+
+    /// Some writers, as LibreOffice 5, give each `.rels` a type of its own and no default for the rest.
+    /// PowerPoint refuses the whole file for one that has none.
+    fn type_rels(&mut self, part: &str) -> Result<()> {
+        let text = self.text(CONTENT_TYPES)?;
+        // Nearly every deck has it, and these are written once for each slide that is pasted.
+        if text.contains("Extension=\"rels\"") || ContentTypes::parse(text.clone())?.of(part).is_some() {
+            return Ok(());
+        }
+        let doc = parse(CONTENT_TYPES, &text)?;
+        let root = doc.root().unwrap_or(0);
+        let name = doc.src[doc.span(root)][1..].split(|c: char| c.is_whitespace() || c == '/' || c == '>').next().unwrap_or_default();
+        let prefix = name.split_once(':').map_or(String::new(), |(p, _)| format!("{p}:"));
+        let mut patch = Patch::new(&doc);
+        patch.append(root, &format!("<{prefix}Default Extension=\"rels\" ContentType=\"{RELS_TYPE}\"/>"));
+        let out = patch.finish();
+        self.put(CONTENT_TYPES, out)
     }
 
     /// Stores a part that is not XML.
@@ -664,9 +688,8 @@ impl Deck {
         }
         let out = patch.finish();
         // Some writers give each .rels a type of its own instead of a default.
-        if let Some(ct) = types.of(&rels_name).map(str::to_string) {
-            types.ensure(&rels_path(&new), &ct);
-        }
+        let ct = types.of(&rels_name).unwrap_or(RELS_TYPE).to_string();
+        types.ensure(&rels_path(&new), &ct);
         self.put(&rels_path(&new), out)?;
         Ok(new)
     }
