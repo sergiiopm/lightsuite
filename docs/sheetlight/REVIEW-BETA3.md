@@ -105,3 +105,66 @@ Paths of code are inside `apps/sheetlight`. Books named with a number are in `to
 - Text from the emoji panel or from dictation.
 - Workbooks with the 1904 dates and arrays at the same time.
 - Code undone against the tests. The tests were not run in this review.
+
+# Beta 4 and beta 5
+
+26 December 2026. Only the ten points above, and the same checks of saving as for beta 3. G1 to G5, E1 to E3 and E5 were checked on the exe of beta 4 (`af7e9bd0…`), and E4 on that of beta 5 (`0b40eb14…`), which changes only how the clipboard is read.
+
+**Verdict. Do not deliver beta 5 yet. Two faults of pasting prevent it, P1 and P2. Both change data without a word, and both have a small fix. The other nine points do not prevent it.**
+
+## What prevents it
+
+### P1. Pasting from Excel with anything but Ctrl+V changes the values without a word
+
+- Copy cells in Excel and use "Pegar" of the menu or of the search, "Pegar valores", Ctrl+Shift+V, or paste special with "Valores".
+- What comes in is what Excel shows, and not what the cells have. `08001` becomes 8001, `00123` becomes 123, 0.12345 becomes 0.12, 1234.567 becomes 1234.57, and a code of 19 digits becomes 1.23E+18.
+- Ctrl+V with the same clipboard is right in all of them.
+- To repeat it, put `src-tauri/tests/clipboard/excel.html` and `excel.xml` on the clipboard, as "HTML Format" and "XML Spreadsheet". Seen in four runs. I could not copy from a running Excel on a hidden desktop, so these files of the repository, which look like a real copy, stand for it.
+- Cause. `navigator.clipboard.read()` cleans the HTML. It takes out `mso-number-format` and the mark of Excel, so `fromExcel` (`src/hooks/clipboard.ts:56`) says no, and the `XML Spreadsheet` is not asked for. I checked that both are missing in what it gives.
+- What to do. When the HTML comes from that reading, always ask the engine for the `XML Spreadsheet`.
+- Beta 3 pasted nothing in these ways, so the fault could not be seen.
+
+### P2. A paste that waits for the clipboard can land in another workbook
+
+- With the clipboard held by another program, press Ctrl+V or Ctrl+Shift+V in a workbook, and go to another one before it is free. The paste goes to the second workbook, over the cell that was selected in the first. In the test, A1 of the other book was overwritten, and the first book did not change. Seen twice with each key.
+- In the same wait, what is typed in the cell is overwritten when the paste arrives.
+- Cause. `paste` (`src/hooks/app-controller.ts:532`) takes the selection before reading, and `apply` uses the workbook that is on the screen after reading. Beta 5 waits up to 6 seconds, so there is time for it.
+- What to do. Apply it to the workbook where it was asked for, and give it up, saying so, when the workbook or the cell has changed since then.
+
+## The ten points
+
+| Point | Result |
+| --- | --- |
+| G1 | Fixed. All the formulas and long texts of the first list are refused with a clear message, also with Alt+= and with "Reemplazar todo". Pasted from outside, or in a CSV, they stay as text, and Excel opens the file. |
+| G2 | Fixed. A book made in Excel and `ExcelTables.xlsx` are shown, edited, saved and printed as in Excel, with the same pages and texts. The rest stays hidden in Excel. Showing the columns and undoing it are right. |
+| G3 | Fixed. `14-sparklines.xlsx` opens in Excel after deleting its rows and columns. |
+| G4 | Fixed. Also with no default type at all, in the corpus, my own books and the public ones, after duplicating, inserting a chart, and a new sheet with a chart. |
+| G5 | Fixed. |
+| E1 | Fixed for the files that come from Excel, on the screen and in the PDF. Not for what is typed here, see below. |
+| E2 | Fixed. The icons are printed as in Excel. |
+| E3 | Fixed. The end of the centred texts is printed. |
+| E4 | It pastes text and cells of Sheetlight in the six ways. An empty clipboard is told. One held for 0.6 seconds is waited for, and so is one held for 5 seconds. One held for 14 seconds is told after 6. See P1 and P2. |
+| E5 | Fixed. |
+
+## E1, what is left
+
+These do not lose data. They are worth fixing, because `LEEME.md` says that the rows grow by themselves.
+
+- **A row does not grow when the size of the letter is chosen before typing, nor with Alt+Enter.** Choose size 28 in an empty cell and type a title, and its top is cut. Type three lines with Alt+Enter, and only the last one can be read. It is the same in beta 3.
+  - Cause. On typing, `set_user_input` of the fork (`base/src/user_model/common.rs`) sets a height of its own for the row, too small, and marks it as set by hand. In Excel the row has 23 points instead of 36, and 33 instead of 45, so Excel cuts the text too.
+  - What to do. Do not set a height there. Undoing leaves the mark as well.
+- **A row that grows here is not taller in Excel**, also when its file said no height. After "Ajustar texto" on a long text, Excel shows 15 points instead of 60, and only the last line can be read. `LEEME.md` says it only for the rows that already had a height.
+  - What to do. In the rows that changed, write neither `ht` nor `x14ac:dyDescent`. I took both out by hand, and Excel gave each row its right height. Taking out only `ht` is not enough.
+- Untouched rows keep the height of the file. Undoing, inserting and deleting rows, sorting and changing the width of a column are right in Sheetlight, and the heights in the PDF are within 3 points of those of Excel.
+- 70,000 rows with heights take as long as in beta 3 to open, edit, sort, insert, undo, replace, save and lay out for printing. In one first run, inserting a row took 9.8 seconds, with other heavy work on the PC. It did not happen again in two more runs.
+
+## Nothing else is worse
+
+- 25 books with two edits each, 38 with sort, fill, replace, filter and undo, 56 with rows and columns deleted, and those with sheets deleted, duplicated and with charts give the same as in beta 3, except G3 and G5, which are now right.
+- 20 books printed again give the same pages and texts as Excel, except for the known limits.
+
+## Not looked at in beta 4 and 5
+
+- Copying from an Excel that is running.
+- The heights with other screens than 100 %.
+- The books of G4 with images inserted here.
