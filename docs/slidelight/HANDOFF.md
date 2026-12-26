@@ -2,7 +2,7 @@
 
 **2026-12-26. There is one branch.** `feat/slidelight` has the work of `feat/slidelight-show` and `main`. Done and committed: format, tables, the
 gallery of shapes, letters typed before their time, the bar that fits, copying slides between decks, and all that the installer needs.
-- "Slidelight Beta" 1.0.0-beta.1 is built, exe and installer: `node src-tauri/beta.mjs <worktree> <folder>` from `apps/slidelight`, here step by
+- "Slidelight Beta" 1.0.0-beta.1 is built from c07f822, exe and installer (`slidelight-candidate-beta1b`): `node src-tauri/beta.mjs <worktree> <folder>` from `apps/slidelight`, here step by
   step with `--only`, because a turn on this PC lasts ten minutes. The installer has not been run.
   The exe of dd701b0 (`slidelight-candidate-beta1`) has no hooks of the tests: links, dictionary and printing are real there. Never run the tests on it.
 - Next, one review on that exe.
@@ -139,7 +139,8 @@ and any failure stays on screen with "Try again".
   only `presentation.xml`.
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
 
-Last run, 2026-12-26, with the copying of slides in: 160 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units and the real app.
+Last run, 2026-12-26, with the copying of slides in: 160 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units, and 240 in the
+real app, on the very exe of the beta.
 Next to others on a busy PC some fail when the disk stops for seconds, each time others; `beta.mjs` repeats those by themselves. The app holds real keys
 while it undoes, and what a test makes by itself (a paste, a click) went before them: `settle()` of the harness waits. The packages of Tauri in
 `package.json` go with the version of the crate, or `tauri build` refuses.
