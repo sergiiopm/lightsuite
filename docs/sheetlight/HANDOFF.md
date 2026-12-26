@@ -1,11 +1,12 @@
 # Sheetlight handoff
 
-**Now (26 December 2026, branch `feat/sheetlight-beta2`): all of the correction list is done and `main` is merged. Beta 3 (`1.1.0-beta.3`) waits for the branch `feat/sheetlight-ironcalc` (printing). Then merge it, complete `LEEME.md` of `sheetlight-candidate-beta3`, and build it with all the tests.**
+**Now (26 December 2026, branch `feat/sheetlight-beta2`): all of the correction list is done, and `main` and `feat/sheetlight-ironcalc` (printing, fast lookups) are merged. Beta 3 (`1.1.0-beta.3`) is made with `node src-tauri/beta.mjs <folder>`, which runs every test on the exe that it gives. Next, its review.**
+- `recent.json`, in the data folder, is a copy of the recent files for the launcher, written by the shared `recent.rs` of Doclight.
 - Lists: `engine/list.rs` (block, headers), `engine/workbook/lists.rs` (tables), `csv_store/query.rs`, sent by `engine_list_at`. Sort, filter and charts use it. Reference: `excelqa lists`, `tests/lists.rs`.
 - Alt+=: `engine/sums.rs`, sent by `engine_sums_at`. Ctrl+D and Ctrl+R are `EngineOp::Fill` with `copy`. Reference: `excelqa keys`, `tests/keys.rs`. Where they are not those of Excel is in `OWN` of each test and in FINDINGS.md.
 - What is not done is said once, from `src/locales/missing.ts` (search) and `src/files/fidelity.ts` (`limits`, when a file has it).
 - `[profile.release]` is thin LTO with 16 units; `release.mjs` without `--beta` and `run.mjs --published` build in one piece.
-- On the real app: `node src-tauri/tests/app/app.mjs`, with `lists.mjs` for all this.
+- On the real app: `node src-tauri/tests/app/app.mjs`, with `lists.mjs` for all this and `print.mjs` for printing, PDF and `recent.json`.
 
 Branch `feat/sheetlight-fidelity`, its own git worktree. Read this first, then
 `apps/sheetlight/CLAUDE.md`, `apps/sheetlight/docs/ARCHITECTURE.md` and

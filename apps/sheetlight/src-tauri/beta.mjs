@@ -1,0 +1,170 @@
+/**
+ * Builds the beta from the commit that is checked out, runs every test, those of the app on that very exe, and leaves both
+ * files in a folder if all is well:
+ *
+ *   node src-tauri/beta.mjs <folder for the result>     from apps/sheetlight, with nothing to commit
+ *
+ * The version is that of `beta.conf.json`. Logs and `summary.txt` go to `src-tauri/target/beta`. `--only <text>` runs just
+ * the steps with that in the name, over what is already built, and leaves no result.
+ */
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir, hostname, userInfo } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const args = process.argv.slice(2);
+const at = args.indexOf("--only");
+const only = at < 0 ? undefined : args.splice(at, 2)[1];
+if (!args[0]) throw new Error("node src-tauri/beta.mjs <folder for the result>");
+const folder = path.resolve(args[0]);
+const tauri = path.dirname(fileURLToPath(import.meta.url));
+const app = path.dirname(tauri);
+const root = path.resolve(app, "../..");
+const logs = path.join(tauri, "target/beta");
+const release = path.join(tauri, "target/release");
+
+const begin = Date.now();
+const lines = [];
+const failures = [];
+const say = (text) => {
+  lines.push(text);
+  console.log(text);
+};
+const seconds = (since) => `${Math.round((Date.now() - since) / 1000)} s`;
+
+const environment = { CARGO_BUILD_JOBS: "4", ...process.env, NO_COLOR: "1" };
+for (const name of Object.keys(environment)) if (/^(SHEETLIGHT_(?!CHROMIUM)|DOCLIGHT_)|^(CARGO_TARGET_DIR|RUSTFLAGS|TAURI_CONFIG|SHOTS)$/.test(name)) delete environment[name];
+
+/** Runs a command to its end. Its output is only in the log, and in the answer. */
+async function command(name, program, given, { cwd = app, env = {} } = {}) {
+  const file = path.join(logs, `${name.replace(/\W+/g, "-")}.txt`);
+  const log = await open(file, "w");
+  const child = spawn(program, given, { cwd, env: { ...environment, ...env }, stdio: ["ignore", log.fd, log.fd], windowsHide: true });
+  const code = await new Promise((resolve) => child.once("exit", resolve).once("error", (error) => resolve(error.message)));
+  await log.close();
+  const text = await readFile(file, "utf8");
+  if (code !== 0) throw Object.assign(new Error(`${name} ended with ${code}`), { text });
+  return text;
+}
+const git = (...given) => command(`git ${given[0]}`, "git", given, { cwd: root }).then((text) => text.trim());
+
+/** One step. What fails is told at the end too, and does not stop the others. */
+async function step(name, work) {
+  if (only && !name.includes(only)) return true;
+  const since = Date.now();
+  try {
+    const note = await work();
+    say(`ok    ${name} (${seconds(since)}). ${note}`);
+    return true;
+  } catch (error) {
+    failures.push(name);
+    const seen = (error.text ?? error.stack).split("\n").filter((line) => /FAIL|error|Error|panicked|×/.test(line)).slice(0, 12);
+    say(`FAIL  ${name} (${seconds(since)})\n${seen.join("\n") || error.message}`);
+    return false;
+  }
+}
+
+async function end() {
+  say(failures.length ? `\nNOT READY, ${failures.length} failed: ${failures.join(", ")}` : `\n${only ? "These pass" : "READY"}`);
+  say(`${seconds(begin)} in all. Logs in ${path.relative(root, logs)}`);
+  await writeFile(path.join(logs, "summary.txt"), lines.join("\n"));
+  process.exit(failures.length ? 1 : 0);
+}
+
+const files = async (from) => (await readdir(from, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
+
+await mkdir(logs, { recursive: true });
+const { version, productName, identifier, mainBinaryName } = JSON.parse(await readFile(path.join(tauri, "beta.conf.json"), "utf8"));
+const exe = path.join(release, `${mainBinaryName}.exe`);
+const setup = path.join(release, `bundle/nsis/${productName}_${version}_x64-setup.exe`);
+
+/** Nothing of this PC in what is given out. */
+async function clean() {
+  const mail = await git("config", "user.email").catch(() => "");
+  const user = userInfo().username;
+  const pc = hostname().toLowerCase();
+  const words = [homedir(), root, path.dirname(root), pc, mail, `\\Users\\${user}`].filter(Boolean);
+  const forms = [...new Set(words.flatMap((word) => [word, word.replaceAll("\\", "/")]).map((word) => word.toLowerCase()))];
+  const given = [exe, path.join(tauri, "THIRD-PARTY-NOTICES.txt"), ...(await files(path.join(app, "dist")))];
+  for (const file of given) {
+    const narrow = (await readFile(file)).toString("latin1").toLowerCase();
+    const found = forms.findIndex((word) => [word, Buffer.from(word, "utf16le").toString("latin1")].some((form) => {
+      // The name of a PC can be part of that of somebody who wrote a library, or theirs in the notices.
+      if (word === pc && file.endsWith("NOTICES.txt")) return false;
+      for (let place = narrow.indexOf(form); place >= 0; place = narrow.indexOf(form, place + 1)) {
+        if (word !== pc || !/[a-z0-9]/.test(narrow[place - 1] + narrow[place + form.length])) return true;
+      }
+      return false;
+    }));
+    // The word itself is not written anywhere.
+    if (found >= 0) throw new Error(`Error: ${path.basename(file)} names this PC, word ${found}`);
+  }
+  return `${given.length} files`;
+}
+
+/** The installer keeps the names of the beta, so that it updates the one before and stays away from Sheetlight. */
+async function installer() {
+  const script = await readFile(path.join(release, "nsis/x64/installer.nsi"), "utf8");
+  const wanted = { VERSION: version, BUNDLEID: identifier, PRODUCTNAME: productName, MANUFACTURER: productName, MAINBINARYNAME: mainBinaryName, INSTALLMODE: "currentUser" };
+  for (const [name, value] of Object.entries(wanted)) {
+    const seen = new RegExp(`!define ${name} "(.*)"`).exec(script)?.[1];
+    if (seen !== value) throw new Error(`Error: ${name} is ${seen}, not ${value}`);
+  }
+  if (!existsSync(setup)) throw new Error("Error: there is no installer");
+  return `${productName} ${version}`;
+}
+
+if (!only) {
+  if (await git("status", "--porcelain")) throw new Error("there is something to commit");
+  if (existsSync(path.join(folder, path.basename(setup)))) throw new Error(`${folder} already has ${version}`);
+}
+say(`${productName} ${version} from ${await git("rev-parse", "--short", "HEAD")}\n`);
+
+const built = await step("build", async () => {
+  // An old one would pass for the new one.
+  await rm(exe, { force: true });
+  await rm(path.dirname(setup), { recursive: true, force: true });
+  return (await command("build", process.execPath, ["src-tauri/release.mjs", "--beta"])).trim().split("\n").at(-1);
+});
+if (!built) await end();
+await step("nothing private inside", clean);
+await step("installer", installer);
+await step("hidden", () => command("hidden", "cargo", ["build", "--example", "hidden"], { cwd: tauri }).then(() => "built"));
+await step("rust", async () => {
+  const text = await command("rust", "cargo", ["test", "--no-fail-fast"], { cwd: tauri });
+  return `${[...text.matchAll(/(\d+) passed/g)].reduce((sum, [, count]) => sum + Number(count), 0)} tests`;
+});
+await step("page tests", async () => {
+  const total = /Tests\s+(.*)/.exec((await command("page tests", process.execPath, ["node_modules/vitest/vitest.mjs", "run"])).slice(-3000))?.[1] ?? "";
+  // What is left out is a fault here: it means that something was not built.
+  if (!/passed/.test(total) || /skipped/.test(total)) throw new Error(`Error: some were left out: ${total}`);
+  return total;
+});
+const real = async (name, ...title) => {
+  const text = await command(name, process.execPath, ["src-tauri/tests/app/app.mjs", ...title], { env: { SHEETLIGHT_EXE: exe, SHEETLIGHT_EDITION: `${productName} ${version}` } });
+  const passed = text.match(/^ok /gm)?.length ?? 0;
+  if (!passed) throw new Error("Error: it tested nothing");
+  return `${passed} tests`;
+};
+let slow = [];
+await step("the app", () => real("the app").catch((error) => {
+  slow = [...(error.text ?? "").matchAll(/^FAIL {2}(.*)$/gm)].map(([, title]) => title.trim());
+  if (!slow.length) throw error;
+  return `${error.text.match(/^ok /gm)?.length ?? 0} tests, and ${slow.length} once more`;
+}));
+// Others work on this PC, and what waits for a window can be late. Said, and it has to pass now.
+for (const [i, title] of slow.entries()) await step(`the app, again: ${title}`, () => real(`again ${i}`, title));
+
+if (!only && !failures.length) {
+  await mkdir(folder, { recursive: true });
+  say("");
+  for (const file of [exe, setup]) {
+    await copyFile(file, path.join(folder, path.basename(file)));
+    const bytes = await readFile(path.join(folder, path.basename(file)));
+    say(`${path.basename(file)}, ${bytes.length} bytes, sha256 ${createHash("sha256").update(bytes).digest("hex")}`);
+  }
+}
+await end();
