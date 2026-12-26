@@ -1,6 +1,6 @@
-import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useRef, useState, type KeyboardEvent } from "react";
 import { t, useLanguage } from "@/app/i18n";
-import { Toolbar, type ToolGroup } from "@/shell/Toolbar";
+import { Toolbar, useFit, useFitted, type Look, type ToolGroup } from "@/shell/Toolbar";
 import { Menu, MenuSeparator, IconButton, fromKeyboard } from "@/ui";
 import { activeDeck, useDeck } from "~/app/session";
 import { back } from "~/format/commands";
@@ -25,14 +25,14 @@ function ToolMenu({ name, icon, groups, pressed }: { name: string; icon: GlyphNa
 /** What the bar is about: a slide, letters, shapes, or a picture. */
 type Kind = "slide" | "text" | "shape" | "picture";
 
-function useGroups(kind: Kind, scripted: boolean, drawing: boolean): ToolGroup[] {
+function useGroups(kind: Kind, scripted: boolean, drawing: boolean, look: Look): ToolGroup[] {
   const text = useTextTools(scripted && kind === "text");
   const insert: ToolGroup = { id: "insert", priority: 8, gap: true, content: <><ToolMenu name={t("stage.insert")} icon="shape" groups={[INSERTS]} pressed={drawing || undefined} /><Tool id="picture.insert" /></> };
   const slides: ToolGroup[] = [
     { id: "new", priority: 9, gap: true, content: <Tool id="slide.new" /> },
     { id: "slide", priority: 3, content: <><Tool id="slide.duplicate" /><Tool id="slide.delete" /></> },
     { id: "looks", priority: 8, content: <LooksTools /> },
-    ...(scripted ? [{ id: "auto", priority: 5, gap: true, content: <Tool id="slide.auto" icon="comp" label={t("app.autoTip")} text={t("app.auto")} /> }] : []),
+    ...(scripted ? [{ id: "auto", priority: 5, gap: true, content: <Tool id="slide.auto" icon="comp" label={t("app.autoTip")} text={look === "words" ? t("app.auto") : undefined} /> }] : []),
   ];
   const place: ToolGroup = { id: "place", priority: 9, gap: true, content: (
     <><ToolMenu name={t("stage.align")} icon="align" groups={ALIGNMENTS} /><ToolMenu name={t("stage.order")} icon="order" groups={ORDERS} /><Tool id="shape.delete" /></>
@@ -49,33 +49,29 @@ function useGroups(kind: Kind, scripted: boolean, drawing: boolean): ToolGroup[]
 export function Bar() {
   useLanguage();
   const bar = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState(() => innerWidth);
-  useLayoutEffect(() => {
-    const watch = new ResizeObserver(([entry]) => setRoom(Math.round(entry.contentRect.width)));
-    watch.observe(bar.current!);
-    return () => watch.disconnect();
-  }, []);
   const [scripted, kind, drawing] = useDeck<[boolean, Kind, boolean]>((deck) => [
     deck.scripted,
     // While its text is written, the tools of the shape stay where they were.
     deck.canvas?.writer ? "shape" : pictureOf(deck) ? "picture" : deck.taken.length ? "shape" : deck.scripted ? "text" : "slide",
     deck.drawing !== null,
   ], [true, "text", false]);
-  const groups = useGroups(kind, scripted, drawing);
+  const { look, side, hidden, fit, isKnown } = useFit(bar, kind, "bar");
+  const groups = useGroups(kind, scripted, drawing, look);
+  useFitted(fit, groups);
   // The tools fade in only when the pointer brought them.
   const [now, setNow] = useState<{ kind: Kind; fade: boolean }>({ kind, fade: false });
   if (now.kind !== kind) setNow({ kind, fade: !fromKeyboard() });
   return (
     <div className="bar" ref={bar} role="toolbar" aria-label={t("app.tools")} onKeyDown={moveWithArrows}>
       <Tool id="view.script" icon={scripted ? "script" : "list"} label={scripted ? undefined : t("app.list")} /><Tool id="edit.undo" /><Tool id="edit.redo" /><i className="gap" />
-      <div className="tools-room" key={kind} data-fade={now.fade || undefined}><Toolbar groups={groups} context={kind} room={room} /></div>
+      <div className="tools-room" key={kind} data-fade={now.fade || undefined}><Toolbar {...{ groups, hidden, isKnown, look }} context={kind} /></div>
       <Tool id="show.start" label={t("app.presentTip")} text={t("app.present")} />
       <PresentMenu />
-      <Tool id="view.palette" className="tool-search"><SearchIcon /></Tool>
+      <Tool id="view.palette" className="tool-search"><SearchIcon keys={side !== "icons"} /></Tool>
     </div>
   );
 }
-const SearchIcon = () => <><Glyph name="search" /><kbd>{shortcutOf("view.palette")}</kbd></>;
+const SearchIcon = ({ keys }: { keys: boolean }) => <><Glyph name="search" />{keys && <kbd>{shortcutOf("view.palette")}</kbd>}</>;
 
 /** One stop with Tab, and the arrows inside, as a toolbar should. */
 function moveWithArrows(event: KeyboardEvent<HTMLDivElement>) {

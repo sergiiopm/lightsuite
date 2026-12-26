@@ -152,7 +152,6 @@ body { user-select: none; }
   /* Over the slide it would hide what it finds. */
   .work[data-side][data-scripted]:has(> .fx-find) { grid-template-rows: auto auto minmax(0, 1fr); }
   .work[data-side][data-scripted] > .fx-find { position: static; order: -2; width: auto; max-width: none; border-radius: 0; box-shadow: 0 1px 0 var(--hair); }
-  .bar [data-command="slide.auto"] .ui-tool-text { display: none; }
   .work[data-side][data-scripted] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .work[data-side]:not([data-scripted]) { grid-template-columns: 168px minmax(0, 1fr); }
   .work[data-side][data-scripted] .show { order: -1; container: none; padding: 18px 24px 14px; border-bottom: 1px solid var(--hair); }

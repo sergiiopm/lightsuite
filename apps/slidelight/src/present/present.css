@@ -59,5 +59,4 @@
   .present-roll p { font-size: 28px; }
   .present-alone { display: none; }
 }
-@media (max-width: 860px) { .tool-search kbd { display: none; } }
 .present-more { min-width: 22px; padding: 0; margin-left: -2px; }

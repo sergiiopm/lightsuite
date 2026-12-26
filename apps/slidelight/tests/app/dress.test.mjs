@@ -135,7 +135,7 @@ export const failed = await run("dress", {
     assert.match(await xml(), /<a:rPr lang="en-GB" b="1" dirty="0" u="sng" sz="2000" i="1">/);
     // Undoing goes on where it was, one step at a time.
     await t.press("Control+z");
-    await until(async () => (await bar()).size === "20" && !(await bar()).on.includes("italic"), "not undone");
+    await until(async () => (await bar()).size === "20" && !(await bar()).on.includes("italic") && (await selected()) === "o do", "not undone");
     assert.equal(await selected(), "o do");
     await undoAll();
     await same();

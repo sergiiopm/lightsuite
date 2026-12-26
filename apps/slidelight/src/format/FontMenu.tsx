@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "@/app/i18n";
 import { fold } from "@/app/text";
 import { PickerButton } from "@/shell/PickerButton";
-import { Menu, MenuItem, MenuLabel } from "@/ui";
+import { Menu, MenuItem, MenuLabel, useClosePopover } from "@/ui";
 import { backend } from "~/app/backend";
 import { prefs, rememberFont } from "~/app/prefs";
 import { activeDeck } from "~/app/session";
@@ -61,24 +61,23 @@ function Fonts({ value, onPick }: { value: string | null; onPick(font: string): 
     const recent = prefs.get().recentFonts.filter((font) => !here.some((item) => item.font === font));
     return [{ title: t("look.fontsTheme"), fonts: here }, { title: t("shell.fontsRecent"), fonts: plain(recent) }, { title: t("shell.fontsAll"), fonts: plain(all) }];
   }, [wanted, all, here]);
-  const first = sections.find(({ fonts }) => fonts.length)?.fonts[0].font;
+  const isEmpty = sections.every(({ fonts }) => !fonts.length);
+  const close = useClosePopover();
   return (
     <>
       <input
-        // The menu gives the keys to what has the attribute, and React does not write it.
-        ref={(node) => node?.setAttribute("autofocus", "")} className="ui-input menu-search" placeholder={t("shell.fontSearch")} aria-label={t("shell.fontSearch")} value={query} spellCheck={false}
+        data-autofocus className="ui-input menu-search" placeholder={t("shell.fontSearch")} aria-label={t("shell.fontSearch")} value={query} spellCheck={false}
         onChange={(event) => {
           setQuery(event.target.value);
           list.current?.scrollTo({ top: 0 });
         }}
         onKeyDown={(event) => {
-          // A font that is not installed can be asked for too: the deck may travel to a PC that has it.
-          if (event.key === "Enter" && (first || query.trim())) {
-            event.preventDefault();
-            // The first time, the names may still be on their way.
-            if (first || all.length) onPick(first ?? query.trim());
-            else void installed().then((fonts) => onPick(found(fonts)[0]?.font ?? query.trim()));
-          }
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          if (!wanted) return close();
+          // Whoever types fast is ahead of the list. A font that is not installed can be asked for too: the deck may
+          // travel to a PC that has it.
+          void installed().then((fonts) => { if (list.current) onPick(found(fonts)[0]?.font ?? query.trim()); });
         }}
       />
       <div className="menu-scroll" ref={list}>
@@ -90,7 +89,7 @@ function Fonts({ value, onPick }: { value: string | null; onPick(font: string): 
             ))}
           </div>
         ))}
-        {!first && <MenuLabel>{t("common.noResults")}</MenuLabel>}
+        {isEmpty && <MenuLabel>{t("common.noResults")}</MenuLabel>}
       </div>
     </>
   );
