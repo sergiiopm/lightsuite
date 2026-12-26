@@ -213,6 +213,21 @@ pub fn child(sheet: &str, name: &str) -> Option<String> {
     elems.iter().find(|e| e.local() == name && e.depth == 1).map(|e| e.text(sheet).to_string())
 }
 
+/// The width of the columns of a sheet that say none, in the characters of the file. Excel gives it
+/// in `defaultColWidth`, or only the digits that fit (10 in the Spanish Excel) without the margin and
+/// what is missing up to 8 px.
+pub fn default_width(sheet: &str) -> Option<f64> {
+    let head = &sheet[..sheet.find("sheetData").unwrap_or(sheet.len())];
+    let at = head.find("sheetFormatPr")?;
+    let tag = &head[head[..at].rfind('<')?..at + head[at..].find('>')? + 1];
+    let elems = xml::elements(tag);
+    let number = |name: &str| elems.first()?.attr(name)?.trim().parse::<f64>().ok().filter(|v| (0.0..=255.0).contains(v));
+    number("defaultColWidth").or_else(|| {
+        let px = ((number("baseColWidth")? * 7.0 + 5.0) / 8.0).ceil() * 8.0;
+        Some((px / 7.0 * 256.0).floor() / 256.0)
+    })
+}
+
 /// A sheet being written, with the parts it leads to.
 pub struct SheetParts<'a> {
     pub pkg: &'a mut Package,
@@ -534,6 +549,15 @@ mod tests {
     use super::*;
 
     const SHEET: &str = r#"<worksheet><sheetPr codeName="H"><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView tabSelected="1" workbookViewId="0"><selection activeCell="B2" sqref="B2:C3"/></sheetView></sheetViews><sheetData/></worksheet>"#;
+
+    #[test]
+    fn the_width_of_the_columns_that_say_none() {
+        let width = |tag: &str| default_width(&format!("<worksheet>{tag}<sheetData/></worksheet>"));
+        assert_eq!(width(r#"<sheetFormatPr baseColWidth="10" defaultRowHeight="15" x14ac:dyDescent="0.25"/>"#), Some(11.42578125));
+        assert_eq!(width(r#"<x:sheetFormatPr baseColWidth="8" defaultRowHeight="15"></x:sheetFormatPr>"#), Some(9.140625));
+        assert_eq!(width(r#"<sheetFormatPr baseColWidth="10" defaultColWidth="12.7109375"/>"#), Some(12.7109375));
+        assert_eq!((width(r#"<sheetFormatPr defaultRowHeight="15"/>"#), width("")), (None, None));
+    }
 
     #[test]
     fn views_and_colours() {

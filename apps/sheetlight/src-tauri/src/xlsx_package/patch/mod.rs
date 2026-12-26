@@ -309,7 +309,7 @@ fn write_cells(text: &str, sheet: &SheetChanges, dynamic: Option<u32>) -> String
     out.push_str(&text[data.end..]);
     if !sheet.cols.is_empty() {
         let old = sheet::child(&out, "cols");
-        let width = sheet::child(&out, "sheetFormatPr").and_then(|t| xml::elements(&t).first().and_then(|e| e.attr("defaultColWidth")?.parse::<f64>().ok())).unwrap_or(9.140625);
+        let width = sheet::default_width(&out).unwrap_or(9.140625);
         out = cells::set_child(&out, "cols", &cells::cols(old.as_deref(), &sheet.cols, &p, width));
     }
     out

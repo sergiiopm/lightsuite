@@ -8,7 +8,7 @@ use super::display::{parse_canonical, Parsed, RawValue};
 use super::history::Batch;
 use super::queries::used_bounds;
 use super::styles::{self, apply_patch, patch_to_paths};
-use super::units::{px_to_ic_col, px_to_ic_row, DEFAULT_COL_PX, DEFAULT_ROW_PX};
+use super::units::{px_to_ic_col, px_to_ic_row, DEFAULT_ROW_PX};
 use super::{area, full_cols, full_rows, ic_col, ic_row, norm, AutoFilter, WorkbookBackend};
 use crate::engine::types::*;
 use crate::engine::visible::only_visible;
@@ -887,7 +887,7 @@ impl WorkbookBackend {
                     self.ic(b, |um| um.set_rows_height(index, s, e, value))?;
                 }
                 Axis::Col => {
-                    let value = px_to_ic_col(size.unwrap_or(DEFAULT_COL_PX));
+                    let value = px_to_ic_col(size.unwrap_or_else(|| self.default_col_px(sheet)));
                     self.ic(b, |um| um.set_columns_width(index, s, e, value))?;
                 }
             }

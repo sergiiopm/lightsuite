@@ -100,6 +100,11 @@ impl WorkbookBackend {
             .collect()
     }
 
+    /// The width of the columns of a sheet that have none of their own.
+    pub(super) fn default_col_px(&self, sheet: SheetId) -> f64 {
+        self.extra(sheet).and_then(|e| e.default_width).map_or(DEFAULT_COL_PX, chars_to_px)
+    }
+
     pub(crate) fn sheet_info_impl(&self, sheet: SheetId) -> EngineResult<SheetInfo> {
         let ws = self.worksheet(sheet)?;
         let used_range = used_bounds(ws).map(|b| CellRange {
@@ -122,7 +127,7 @@ impl WorkbookBackend {
 
         // A column range reaching the last column with a custom width is how
         // files set the sheet's default width.
-        let mut default_col_width = DEFAULT_COL_PX;
+        let mut default_col_width = self.default_col_px(sheet);
         let mut col_overrides = Vec::new();
         for col in &ws.cols {
             if !(col.custom_width || col.hidden) {
