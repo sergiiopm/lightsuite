@@ -3,6 +3,8 @@ import type { SheetGeometry } from "../geometry/SheetGeometry";
 import { focusOf } from "../selection/selection";
 import type { GridInteractions } from "./GridInteractions";
 import type { SelectionState } from "@/model/selection";
+import { isKeypadDecimal } from "@/lib/keypad";
+import { currentLocale } from "@/lib/locale";
 
 const ARROWS: Record<string, Direction> = {
   ArrowUp: "up",
@@ -32,6 +34,8 @@ export function isTypingKey(e: KeyboardEvent): boolean {
   if (e.metaKey) return false;
   const altGr = e.ctrlKey && e.altKey;
   if ((e.ctrlKey || e.altKey) && !altGr) return false;
+  // €, @ and # come so. A letter or a digit is what the key says without a character of its own there: a shortcut.
+  if (altGr && /^[a-z\d]$/i.test(e.key)) return false;
   return true;
 }
 
@@ -136,7 +140,7 @@ export function handleKeyDown(k: KeyboardContext, e: KeyboardEvent): KeyResult {
       break;
   }
   if (isTypingKey(e)) {
-    g.requestEdit("type", e.key);
+    g.requestEdit("type", isKeypadDecimal(e) ? currentLocale().decimal : e.key);
     return "handled";
   }
   return "unhandled";

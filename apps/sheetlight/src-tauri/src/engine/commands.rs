@@ -14,14 +14,16 @@ use tauri::{AppHandle, Emitter, State};
 
 use super::actor::{function_names, Engine};
 use super::backend::EventSink;
+use super::recovery::Recovery;
 use super::types::*;
 
 /// Starts the engine thread; its events go to the webview as `engine://event`.
-pub fn start_engine(app: AppHandle) -> Engine {
+/// `recovery` is the folder for the copies of the unsaved documents.
+pub fn start_engine(app: AppHandle, recovery: std::path::PathBuf) -> Engine {
     let sink: EventSink = Arc::new(move |event: EngineEvent| {
         let _ = app.emit(ENGINE_EVENT, event);
     });
-    Engine::start(sink)
+    Engine::start_with_recoveries(sink, recovery)
 }
 
 #[tauri::command]
@@ -61,6 +63,21 @@ pub async fn engine_close_document(engine: State<'_, Engine>, doc: DocumentId) -
             Ok(())
         })
         .await
+}
+
+#[tauri::command]
+pub async fn engine_recoveries(engine: State<'_, Engine>) -> EngineResult<Vec<Recovery>> {
+    engine.call(|s| Ok(s.recoveries())).await
+}
+
+#[tauri::command]
+pub async fn engine_open_recovery(engine: State<'_, Engine>, key: String) -> EngineResult<DocumentInfo> {
+    engine.call(move |s| s.open_recovery(&key)).await
+}
+
+#[tauri::command]
+pub async fn engine_discard_recovery(engine: State<'_, Engine>, key: String) -> EngineResult<()> {
+    engine.call(move |s| s.discard_recovery(&key)).await
 }
 
 #[tauri::command]
@@ -146,15 +163,73 @@ pub async fn engine_get_filter_values(
     engine: State<'_, Engine>,
     doc: DocumentId,
     sheet: SheetId,
+    row: Option<u32>,
     col: u32,
     limit: u32,
 ) -> EngineResult<Vec<FilterValue>> {
-    engine.call(move |s| s.filter_values(doc, sheet, col, limit)).await
+    engine.call(move |s| s.filter_values(doc, sheet, row, col, limit)).await
+}
+
+#[tauri::command]
+pub async fn engine_cell_rule(
+    engine: State<'_, Engine>,
+    doc: DocumentId,
+    sheet: SheetId,
+    cell: CellAddress,
+) -> EngineResult<Option<CellRule>> {
+    engine.call(move |s| s.cell_rule(doc, sheet, cell)).await
+}
+
+#[tauri::command]
+pub async fn engine_check_rule(
+    engine: State<'_, Engine>,
+    doc: DocumentId,
+    sheet: SheetId,
+    cell: CellAddress,
+    input: String,
+) -> EngineResult<Option<RuleBreach>> {
+    engine.call(move |s| s.check_rule(doc, sheet, cell, &input)).await
+}
+
+#[tauri::command]
+pub async fn engine_list_at(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId, range: CellRange) -> EngineResult<Option<ListInfo>> {
+    engine.call(move |s| s.list_at(doc, sheet, range)).await
+}
+
+#[tauri::command]
+pub async fn engine_sums_at(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId, range: CellRange) -> EngineResult<SumProposal> {
+    engine.call(move |s| s.sums_at(doc, sheet, range)).await
+}
+
+#[tauri::command]
+pub async fn engine_set_region(engine: State<'_, Engine>, region: Region) -> EngineResult<()> {
+    engine.call(move |s| s.set_region(&region)).await
 }
 
 #[tauri::command]
 pub async fn engine_get_charts(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<ChartSpec>> {
     engine.call(move |s| s.charts(doc, sheet)).await
+}
+
+#[tauri::command]
+pub async fn engine_get_pictures(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<PictureSpec>> {
+    engine.call(move |s| s.pictures(doc, sheet)).await
+}
+
+#[tauri::command]
+pub async fn engine_get_row_fits(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId, r0: u32, r1: u32) -> EngineResult<Vec<RowFit>> {
+    engine.call(move |s| s.row_fits(doc, sheet, r0, r1)).await
+}
+
+#[tauri::command]
+pub async fn engine_get_page_setup(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<PageSetup> {
+    engine.call(move |s| s.page_setup(doc, sheet)).await
+}
+
+/// The bytes of a picture, as they are in the file.
+#[tauri::command]
+pub async fn engine_get_picture(engine: State<'_, Engine>, doc: DocumentId, part: String) -> EngineResult<Response> {
+    engine.call(move |s| s.picture(doc, &part)).await.map(Response::new)
 }
 
 #[tauri::command]
@@ -180,6 +255,12 @@ pub async fn engine_copy(
     range: CellRange,
 ) -> EngineResult<ClipboardData> {
     engine.call(move |s| s.copy(doc, sheet, range)).await
+}
+
+/// What Excel has in the clipboard with its values as they are, which the web view does not give.
+#[tauri::command]
+pub async fn engine_clipboard_spreadsheet() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(super::workbook::outside::clipboard_spreadsheet).await.ok().flatten()
 }
 
 #[tauri::command]

@@ -14,7 +14,7 @@
  *   onNavigateSheet: (sheet, range) => switchSheetAndSelect(sheet, range),
  *   // One undo step. Do NOT apply ApplyResult.selection: the session already
  *   // moved the selection. Reject with EngineError to reopen the editor with
- *   // the (Spanish) message.
+ *   // the message.
  *   onCommit: (ops) => engine.apply(doc, ops),
  * });
  *
@@ -29,13 +29,14 @@
  * not run while editing (undo, paste…) can check `session.isEditing()`.
  * Keys typed in the editor never bubble to global shortcuts.
  */
+import { t } from "@/app/i18n";
+
 export { CellEditor, DEFAULT_CELL_FONT_FAMILY, DEFAULT_CELL_FONT_SIZE_PT, type CellEditorProps } from "@/editor/CellEditor";
-export { FormulaBar, type FormulaBarProps } from "@/editor/FormulaBar";
-export { NameBox, type NameBoxProps } from "@/editor/NameBox";
+export { FormulaBar } from "@/editor/FormulaBar";
+export { NameBox } from "@/editor/NameBox";
 export {
   EditSession,
   MAX_FILL_CELLS,
-  NAME_BOX_ERROR,
   createEditSession,
   fillCellCount,
   type CommitMove,
@@ -48,11 +49,10 @@ export {
   type SignatureState,
 } from "@/editor/session";
 export { useActiveCellDetails, useEditSession, useEditState } from "@/editor/use-edit-session";
-export { FUNCTIONS, CATEGORY_LABELS, formatSignature, getFunctionInfo, type FunctionCategory, type FunctionInfo } from "@/editor/functions";
+export { FUNCTIONS, formatSignature, getFunctionInfo, type FunctionCategory, type FunctionInfo } from "@/editor/functions";
 export { REF_COLORS } from "@/editor/ref-colors";
 
-/** Spanish status-bar label of an edit mode (Excel: "Listo / Introducir / Modificar / Señalar"). */
+/** Status bar label of an edit mode (Excel: "Ready / Enter / Edit / Point"). */
 export function editModeLabel(status: "idle" | "editing", mode: "enter" | "edit" | "point"): string {
-  if (status === "idle") return "Listo";
-  return mode === "edit" ? "Modificar" : mode === "point" ? "Señalar" : "Introducir";
+  return t(`msg.${status === "idle" ? "ready" : mode}`);
 }

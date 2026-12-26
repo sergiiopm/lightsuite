@@ -116,10 +116,15 @@ pub fn elements_upto(xml: &str, max_depth: u32) -> Vec<Elem<'_>> {
         } else {
             None
         };
-        if !empty {
-            stack.push(slot);
-        }
         i = end;
+        if empty {
+            continue;
+        }
+        if depth == max_depth && name == "sheetData" {
+            // The cells are most of the file, and nobody asked for them.
+            i = memchr::memmem::find(&bytes[end..], b"</sheetData").map_or(bytes.len(), |at| end + at);
+        }
+        stack.push(slot);
     }
     // Unclosed elements end at the end of the text.
     for index in stack.into_iter().flatten() {
@@ -134,7 +139,7 @@ fn find_after(xml: &str, from: usize, pat: &str) -> usize {
 }
 
 /// Offset of the `>` closing a tag that starts before `from`, skipping quoted values.
-fn tag_end(bytes: &[u8], from: usize) -> Option<usize> {
+pub fn tag_end(bytes: &[u8], from: usize) -> Option<usize> {
     let mut quote = 0u8;
     let mut i = from;
     while i < bytes.len() {
@@ -253,14 +258,21 @@ pub fn root<'a>(elems: &[Elem<'a>]) -> Option<Elem<'a>> {
     elems.iter().find(|e| e.depth == 0).copied()
 }
 
+/// What is inside `parent`, of a list in document order.
+pub fn within<'a, 'b>(elems: &'b [Elem<'a>], parent: &Elem<'a>) -> &'b [Elem<'a>] {
+    let first = elems.partition_point(|e| e.start <= parent.start);
+    let count = elems[first..].partition_point(|e| e.start < parent.end);
+    &elems[first..first + count]
+}
+
 /// Direct children of `parent`.
 pub fn children<'a, 'b>(elems: &'b [Elem<'a>], parent: &'b Elem<'a>) -> impl Iterator<Item = &'b Elem<'a>> + 'b {
-    elems.iter().filter(move |e| e.depth == parent.depth + 1 && parent.contains(e) && e.start != parent.start)
+    within(elems, parent).iter().filter(move |e| e.depth == parent.depth + 1)
 }
 
 /// Descendants of `parent` with local name `name`.
 pub fn descendants<'a, 'b>(elems: &'b [Elem<'a>], parent: &'b Elem<'a>, name: &'b str) -> impl Iterator<Item = &'b Elem<'a>> + 'b {
-    elems.iter().filter(move |e| e.depth > parent.depth && parent.contains(e) && e.local() == name)
+    within(elems, parent).iter().filter(move |e| e.local() == name)
 }
 
 /// Text content of the first descendant named `name` (e.g. `<xdr:col>3</xdr:col>`).
@@ -291,6 +303,33 @@ pub fn replace_attr(start_tag: &str, name: &str, value: &str) -> Option<String> 
         search = at + name.len();
     }
     None
+}
+
+/// `start_tag` with attribute `name` set to `value`, adding it when absent.
+pub fn set_attr(start_tag: &str, name: &str, value: &str) -> String {
+    if let Some(replaced) = replace_attr(start_tag, name, value) {
+        return replaced;
+    }
+    let body = start_tag.strip_suffix("/>").or_else(|| start_tag.strip_suffix('>')).unwrap_or(start_tag);
+    let tail = &start_tag[body.len()..];
+    format!("{} {name}=\"{}\"{tail}", body.trim_end(), escape(value))
+}
+
+/// `start_tag` without attribute `name`.
+pub fn remove_attr(start_tag: &str, name: &str) -> String {
+    let mut search = 0;
+    while let Some(pos) = start_tag[search..].find(name) {
+        let at = search + pos;
+        let after = start_tag[at + name.len()..].trim_start();
+        if at > 0 && start_tag.as_bytes()[at - 1].is_ascii_whitespace() && after.starts_with('=') {
+            let value = after[1..].trim_start();
+            if let Some(close) = value.chars().next().and_then(|q| value[1..].find(q)) {
+                return format!("{}{}", start_tag[..at].trim_end(), &value[close + 2..]);
+            }
+        }
+        search = at + name.len();
+    }
+    start_tag.to_string()
 }
 
 /// `xmlns` / `xmlns:p` declarations of a start tag as `(attribute, value)`.
@@ -331,6 +370,11 @@ mod tests {
         assert_eq!(e[0].attr("id").as_deref(), Some("rId2"));
         assert_eq!(e[0].attr("name").as_deref(), Some("a&b"));
         assert_eq!(replace_attr(tag, "r:id", "rId9").unwrap(), r#"<drawing r:id="rId9" name="a&amp;b"/>"#);
+        assert_eq!(set_attr(tag, "r:id", "rId9"), r#"<drawing r:id="rId9" name="a&amp;b"/>"#);
+        assert_eq!(set_attr("<c r=\"A1\">", "s", "3"), "<c r=\"A1\" s=\"3\">");
+        assert_eq!(set_attr("<c/>", "s", "3"), "<c s=\"3\"/>");
+        assert_eq!(remove_attr(r#"<c r="A1" s="3" t="s">"#, "s"), r#"<c r="A1" t="s">"#);
+        assert_eq!(remove_attr(r#"<c r="A1"/>"#, "s"), r#"<c r="A1"/>"#);
         assert_eq!(unescape("&#65;&#x42;&lt;&bogus;"), "AB<&bogus;");
     }
 

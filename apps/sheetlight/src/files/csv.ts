@@ -1,6 +1,9 @@
-import type { CsvOptions } from "@/engine/contract";
+import { t } from "@/app/i18n";
+import { option } from "@/locales/area";
+import type { CsvOptions, DocumentInfo } from "@/engine/contract";
+import { currentLocale } from "@/lib/locale";
 
-// CSV import/export options for dialogs (labels are user-facing, in Spanish).
+// CSV import/export options for dialogs (labels follow the language).
 // `null` values mean "auto-detect" and are resolved by the native CSV store.
 
 export type CsvDelimiter = NonNullable<CsvOptions["delimiter"]>;
@@ -13,29 +16,31 @@ export interface Choice<T> {
 }
 
 export const CSV_DELIMITERS: ReadonlyArray<Choice<CsvDelimiter>> = [
-  { value: ";", label: "Punto y coma (;)" },
-  { value: ",", label: "Coma (,)" },
-  { value: "\t", label: "Tabulación" },
-  { value: "|", label: "Barra vertical (|)" },
+  option(";", () => t("msg.semicolon")),
+  option(",", () => t("msg.comma")),
+  option("\t", () => t("msg.tab")),
+  option("|", () => t("msg.pipe")),
 ];
 
 export const CSV_ENCODINGS: ReadonlyArray<Choice<CsvEncoding>> = [
-  { value: "utf-8", label: "Unicode (UTF-8)" },
-  { value: "windows-1252", label: "Europeo occidental (Windows-1252)" },
-  { value: "utf-16le", label: "Unicode (UTF-16)" },
+  option("utf-8", () => t("msg.utf8")),
+  option("utf-8-bom", () => t("msg.utf8bom")),
+  option("windows-1252", () => t("msg.latin")),
+  option("utf-16le", () => t("msg.utf16le")),
+  option("utf-16be", () => t("msg.utf16be")),
 ];
 
 export const CSV_DECIMALS: ReadonlyArray<Choice<CsvDecimal>> = [
-  { value: ",", label: "Coma (1.234,56)" },
-  { value: ".", label: "Punto (1,234.56)" },
+  option(",", () => t("msg.decimalComma")),
+  option(".", () => t("msg.decimalPoint")),
 ];
 
-export const AUTO_LABEL = "Detectar automáticamente";
+export const autoLabel = () => t("msg.auto");
 
 export const AUTO_CSV_OPTIONS: CsvOptions = { delimiter: null, encoding: null, decimal: null };
 
 function labelOf<T>(choices: ReadonlyArray<Choice<T>>, value: T | null): string {
-  if (value === null) return AUTO_LABEL;
+  if (value === null) return autoLabel();
   return choices.find((c) => c.value === value)?.label ?? String(value);
 }
 
@@ -49,21 +54,13 @@ export function describeCsvOptions(options: CsvOptions): string {
 }
 
 /**
- * Options for saving a CSV opened from disk: keep what was detected on open
- * (so a `;`/Windows-1252/decimal-comma file is written back the same way),
- * with explicit user choices winning.
+ * Options for saving as CSV. What was a CSV keeps its delimiter, encoding and decimal mark,
+ * which the engine knows. The others get `delimiter`, or the mark between lists of the region, and
+ * its decimal mark, as Excel writes them.
  */
-export function csvSaveOptions(
-  detected: CsvOptions | null,
-  chosen?: Partial<CsvOptions>,
-): Partial<CsvOptions> {
-  const out: { -readonly [K in keyof CsvOptions]?: CsvOptions[K] } = {};
-  for (const key of ["delimiter", "encoding", "decimal"] as const) {
-    const value = chosen?.[key] ?? detected?.[key] ?? null;
-    if (value !== null) {
-      // Each key keeps its own literal type.
-      (out as Record<string, string>)[key] = value;
-    }
-  }
-  return out;
+export function csvSaveOptions(info: DocumentInfo, delimiter: CsvDelimiter | null): Partial<CsvOptions> | undefined {
+  if (info.csv) return undefined;
+  const { list, decimal } = currentLocale();
+  const own = CSV_DELIMITERS.find(({ value }) => value === list)?.value ?? ";";
+  return { delimiter: delimiter ?? own, decimal: decimal === "," ? "," : "." };
 }

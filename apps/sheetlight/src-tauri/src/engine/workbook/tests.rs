@@ -16,7 +16,7 @@ fn r(r0: u32, c0: u32, r1: u32, c1: u32) -> CellRange {
 fn cells(sheet: SheetId, list: &[(u32, u32, &str)]) -> EngineOp {
     EngineOp::SetCells {
         sheet,
-        cells: list.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None }).collect(),
+        cells: list.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None, typed: None }).collect(),
     }
 }
 
@@ -83,9 +83,9 @@ fn number_formats_display_in_spanish() {
     let op = EngineOp::SetCells {
         sheet: s,
         cells: vec![
-            CellInput { row: 0, col: 0, input: "1234.5".into(), num_fmt: Some("#,##0.00".into()) },
-            CellInput { row: 1, col: 0, input: "45702".into(), num_fmt: Some("dd/mm/yyyy".into()) },
-            CellInput { row: 2, col: 0, input: "0.25".into(), num_fmt: Some("0%".into()) },
+            CellInput { row: 0, col: 0, input: "1234.5".into(), num_fmt: Some("#,##0.00".into()), typed: None },
+            CellInput { row: 1, col: 0, input: "45702".into(), num_fmt: Some("dd/mm/yyyy".into()), typed: None },
+            CellInput { row: 2, col: 0, input: "0.25".into(), num_fmt: Some("0%".into()), typed: None },
         ],
     };
     apply(&mut b, vec![op]);
@@ -170,7 +170,7 @@ fn blocks_carry_display_kind_style_and_flags() {
     assert_eq!(block.text(1), "1234,5");
     assert_eq!(block.kind(1), CellKind::Number as u8);
     let i = BLOCK_COLS as usize;
-    assert_eq!(block.text(i), "#DIV/0!", "error codes stay en-US like formulas");
+    assert_eq!(block.text(i), "#¡DIV/0!");
     assert_eq!(block.kind(i), CellKind::Error as u8);
     assert_eq!(block.flags(i) & cell_flag::FORMULA, cell_flag::FORMULA);
     // Cell (70, 17) lives in block (1, 1) at (6, 1).
@@ -319,6 +319,35 @@ fn sizes_hidden_frozen_and_grid_lines() {
     assert!(info.version > version, "version is monotonic across undo");
 }
 
+#[test]
+fn a_column_widened_for_what_was_typed_is_undone_with_it() {
+    let (mut b, s) = wb();
+    let width = |b: &WorkbookBackend| b.sheet_info(s).unwrap().col_overrides.iter().find(|o| o.index == 0).and_then(|o| o.size);
+    apply(&mut b, vec![cells(s, &[(0, 0, "1")])]);
+    apply(&mut b, vec![cells(s, &[(1, 0, "46370.4")])]);
+    apply(&mut b, vec![EngineOp::FitColumn { sheet: s, col: 0, size: 110.0 }]);
+    assert_eq!(width(&b), Some(110.0));
+    b.undo().unwrap();
+    assert_eq!((width(&b).unwrap_or(64.0), column(&b, s, 0, 2)), (64.0, vec!["1".to_string(), String::new()]));
+    b.redo().unwrap();
+    assert_eq!((width(&b), column(&b, s, 0, 2)), (Some(110.0), vec!["1".to_string(), "46370.4".to_string()]));
+    b.undo().unwrap();
+    b.undo().unwrap();
+    assert!(!b.can_undo());
+}
+
+#[test]
+fn blocks_say_which_numbers_are_general() {
+    let (mut b, s) = wb();
+    apply(&mut b, vec![cells(s, &[(0, 0, "0.5"), (1, 0, "texto"), (2, 0, "=1/3")])]);
+    let percent = CellInput { row: 3, col: 0, input: "0.5".to_string(), num_fmt: Some("0%".to_string()), typed: None };
+    apply(&mut b, vec![EngineOp::SetCells { sheet: s, cells: vec![percent] }]);
+    let mut block = BlockCells::new();
+    b.write_block(s, BlockKey { br: 0, bc: 0 }, &mut block).unwrap();
+    let general = |row: usize| block.flags(row * BLOCK_COLS as usize) & cell_flag::GENERAL != 0;
+    assert_eq!([general(0), general(1), general(2), general(3)], [true, false, true, false]);
+}
+
 // ----- sort, find, fill, filter ---------------------------------------------------
 
 #[test]
@@ -337,6 +366,29 @@ fn sort_with_header_and_undo() {
     assert_eq!(column(&b, s, 0, 4), vec!["Nombre", "Carmen", "álvaro", "Beatriz"]);
 }
 
+/// What the interface may look for in its own language: formulas always, and numbers and words by how they may be written.
+#[test]
+fn candidates_of_a_search_hold_what_is_in_the_cell() {
+    let (mut b, s) = wb();
+    let date = CellInput { row: 4, col: 0, input: "46381".into(), num_fmt: Some("mm-dd-yy".into()), typed: None };
+    apply(&mut b, vec![
+        cells(s, &[(0, 0, "=SUM(B1:B2)"), (1, 0, "1.5"), (2, 0, "TRUE"), (3, 0, "Resumen"), (5, 0, "270")]),
+        EngineOp::SetCells { sheet: s, cells: vec![date] },
+    ]);
+    let rows = |text: &str| {
+        let mut rows: Vec<u32> = b.find(&FindQuery { candidates: true, limit: 1, ..query(text) }).unwrap().iter().map(|m| m.row).collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(rows("suma"), [0, 2]);
+    assert_eq!(rows("sum"), [0, 2, 3]);
+    assert_eq!(rows("1,5"), [0, 1, 2, 4]);
+    assert_eq!(rows("25/12"), [0, 2, 4]);
+    let found = b.find(&FindQuery { candidates: true, ..query("25/12") }).unwrap();
+    let written = found.iter().find(|m| m.row == 4).and_then(|m| m.written.clone()).unwrap();
+    assert_eq!((written.input.as_str(), written.num_fmt.as_str(), written.filtered), ("46381", "mm-dd-yy", false));
+}
+
 fn query(text: &str) -> FindQuery {
     FindQuery {
         text: text.into(),
@@ -346,6 +398,7 @@ fn query(text: &str) -> FindQuery {
         sheet: None,
         within: None,
         by_columns: None,
+        candidates: false,
         limit: 100,
     }
 }
@@ -383,9 +436,9 @@ fn find_and_replace() {
 fn fill_series_numbers_and_formulas() {
     let (mut b, s) = wb();
     apply(&mut b, vec![cells(s, &[(0, 0, "1"), (1, 0, "3"), (0, 1, "=A1*10")])]);
-    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 0, 1, 0), target: r(0, 0, 4, 0) }]);
+    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 0, 1, 0), target: r(0, 0, 4, 0), copy: false }]);
     assert_eq!(column(&b, s, 0, 5), vec!["1", "3", "5", "7", "9"]);
-    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 1, 0, 1), target: r(0, 1, 2, 1) }]);
+    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 1, 0, 1), target: r(0, 1, 2, 1), copy: false }]);
     assert_eq!(column(&b, s, 1, 3), vec!["=A1*10", "=A2*10", "=A3*10"]);
     assert_eq!(details(&b, s, 2, 1).value, CellValue::Number { value: 50.0 });
 }
@@ -394,7 +447,7 @@ fn fill_series_numbers_and_formulas() {
 fn fill_month_names() {
     let (mut b, s) = wb();
     apply(&mut b, vec![cells(s, &[(0, 0, "enero")])]);
-    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 0, 0, 0), target: r(0, 0, 2, 0) }]);
+    apply(&mut b, vec![EngineOp::Fill { sheet: s, source: r(0, 0, 0, 0), target: r(0, 0, 2, 0), copy: false }]);
     assert_eq!(column(&b, s, 0, 3), vec!["enero", "febrero", "marzo"]);
 }
 
@@ -405,7 +458,7 @@ fn autofilter_hides_rows_and_reports_values() {
     apply(&mut b, vec![EngineOp::SetAutoFilter { sheet: s, range: Some(r(0, 0, 0, 0)) }]);
     let info = b.sheet_info(s).unwrap();
     assert_eq!(info.auto_filter.as_ref().map(|f| f.range), Some(r(0, 0, 3, 0)));
-    let values = b.filter_values(s, 0, 100).unwrap();
+    let values = b.filter_values(s, None, 0, 100).unwrap();
     let madrid = values.iter().find(|v| v.value == "Madrid").expect("madrid");
     assert_eq!(madrid.count, 2);
     let criteria = FilterCriteria { values: vec!["Sevilla".into()] };
@@ -586,8 +639,9 @@ fn xlsx_round_trip_keeps_values_formulas_and_formats() {
     apply(&mut b, vec![cells(s, &[(0, 0, "1234.5"), (1, 0, "=A1*2"), (2, 0, "hola")])]);
     let patch = StylePatch { bold: Some(true), num_fmt: Some("#,##0.00".into()), ..StylePatch::default() };
     apply(&mut b, vec![EngineOp::SetStyle { sheet: s, ranges: vec![r(0, 0, 0, 0)], patch }]);
-    let bytes = b.xlsx_bytes().unwrap();
-    let back = WorkbookBackend::from_model(load_xlsx(&bytes, "prueba").unwrap(), Vec::new());
+    let (bytes, lost) = b.save_xlsx(None, false).unwrap();
+    assert!(lost.is_empty());
+    let back = WorkbookBackend::open(&crate::xlsx_package::inspect(&bytes).unwrap(), "prueba").unwrap();
     let s2 = back.active_sheet();
     assert_eq!(back.sheets()[0].name, "Hoja1");
     assert_eq!(input(&back, s2, 1, 0), "=A1*2");
@@ -604,22 +658,9 @@ fn export_cells_and_csv() {
     b.export_cells(s, &mut |row, col, input| seen.push((row, col, input.to_string()))).unwrap();
     assert_eq!(seen, vec![(0, 0, "a;b".to_string()), (0, 1, "1.5".to_string()), (1, 1, "=B1*2".to_string())]);
     let mut out = Vec::new();
-    let options = CsvOptions { delimiter: Some(";".into()), encoding: None, decimal: Some(",".into()) };
+    let options = CsvOptions { delimiter: Some(";".into()), encoding: Some("utf-8".into()), decimal: Some(",".into()) };
     b.write_csv(s, &mut out, &options).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "\"a;b\";1,5\r\n;3\r\n");
-}
-
-#[test]
-fn small_csv_import_types_values() {
-    let csv = "Fecha;Importe;Nombre\r\n14/02/2025;1.234,5;Ana\r\n15/02/2025;7;=1+1\r\n";
-    let import = import_csv_small(csv.as_bytes(), &CsvOptions::default(), "datos").unwrap();
-    assert_eq!(import.options.delimiter.as_deref(), Some(";"));
-    assert_eq!(import.options.decimal.as_deref(), Some(","));
-    let b = import.backend;
-    let s = b.active_sheet();
-    assert_eq!(shown(&b, s, 1, 0), "14/02/2025");
-    assert_eq!(details(&b, s, 1, 1).value, CellValue::Number { value: 1234.5 });
-    assert_eq!(details(&b, s, 2, 2).value, CellValue::Number { value: 2.0 });
 }
 
 #[test]
@@ -661,4 +702,71 @@ fn import_applies_number_formats() {
     assert_eq!(details(&b, s, 0, 0).format.num_fmt, "0%");
     assert_eq!(details(&b, s, 1, 0).display, "50%");
     assert_eq!(details(&b, s, 2, 0).format.num_fmt, "General");
+}
+
+// ----- rows and columns: what IronCalc gets wrong -------------------------------
+
+#[test]
+fn moved_cells_keep_their_text_numbers_and_links() {
+    let (mut b, s) = wb();
+    let long = "0.30000000000000004";
+    apply(&mut b, vec![cells(s, &[(1, 0, "'00123"), (1, 1, long), (1, 2, "'01/02/2025"), (1, 3, "VERDADERO"), (1, 4, "'TRUE"), (1, 5, "normal")])]);
+    apply(&mut b, vec![EngineOp::SetHyperlink { sheet: s, row: 1, col: 5, url: Some("https://example.com/a".into()) }]);
+    apply(&mut b, vec![cells(s, &[(1, 6, "https://example.com/b")])]);
+    let read = |b: &WorkbookBackend, row: u32| (0..7).map(|c| (input(b, s, row, c), details(b, s, row, c).format.num_fmt)).collect::<Vec<_>>();
+    let links = |b: &WorkbookBackend| b.worksheet(s).unwrap().links.keys().copied().collect::<std::collections::BTreeSet<_>>();
+    let (cells_before, links_before) = (read(&b, 1), links(&b));
+
+    apply(&mut b, vec![EngineOp::InsertRows { sheet: s, index: 0, count: 2 }]);
+    assert_eq!(read(&b, 3), cells_before);
+    assert_eq!(links(&b), links_before.iter().map(|(r, c)| (r + 2, *c)).collect());
+    b.undo().unwrap();
+    assert_eq!((read(&b, 1), links(&b)), (cells_before.clone(), links_before.clone()));
+    b.redo().unwrap();
+    assert_eq!(read(&b, 3), cells_before);
+    apply(&mut b, vec![EngineOp::DeleteCols { sheet: s, index: 0, count: 1 }]);
+    assert_eq!((0..6).map(|c| input(&b, s, 3, c)).collect::<Vec<_>>(), cells_before[1..].iter().map(|c| c.0.clone()).collect::<Vec<_>>());
+    b.undo().unwrap();
+    assert_eq!(read(&b, 3), cells_before);
+}
+
+#[test]
+fn ranges_get_shorter_and_come_back() {
+    let (mut b, s) = wb();
+    apply(&mut b, vec![cells(s, &[(0, 0, "1"), (1, 0, "2"), (2, 0, "3"), (3, 0, "=SUM(A1:A3)"), (0, 2, "=SUM(A1:A3)*A3")])]);
+    let formulas = |b: &WorkbookBackend, row: u32| (input(b, s, row, 0), input(b, s, 0, 2), shown(b, s, row, 0));
+    let before = formulas(&b, 3);
+    apply(&mut b, vec![EngineOp::DeleteRows { sheet: s, index: 2, count: 1 }]);
+    assert_eq!(formulas(&b, 2), ("=SUM(A1:A2)".into(), "=SUM(A1:A2)*#REF!".into(), "3".into()));
+    b.undo().unwrap();
+    assert_eq!(formulas(&b, 3), before);
+    b.redo().unwrap();
+    assert_eq!(formulas(&b, 2).0, "=SUM(A1:A2)");
+}
+
+#[test]
+fn new_rows_and_columns_look_like_the_previous_ones() {
+    let (mut b, s) = wb();
+    apply(&mut b, vec![cells(s, &[(0, 0, "1"), (1, 0, "2")]), EngineOp::SetStyle { sheet: s, ranges: vec![r(0, 0, 1, 0)], patch: StylePatch { num_fmt: Some("0.00".into()), ..StylePatch::default() } }]);
+    apply(&mut b, vec![EngineOp::SetColWidths { sheet: s, cols: vec![0], size: Some(150.0) }]);
+    apply(&mut b, vec![EngineOp::InsertRows { sheet: s, index: 1, count: 1 }, EngineOp::InsertCols { sheet: s, index: 1, count: 1 }]);
+    assert_eq!(details(&b, s, 1, 0).format.num_fmt, "0.00");
+    assert_eq!(details(&b, s, 2, 1).format.num_fmt, "0.00");
+    assert!(b.sheet_info(s).unwrap().col_overrides.iter().any(|o| o.index == 1 && o.size == Some(150.0)));
+    b.undo().unwrap();
+    assert_eq!(column(&b, s, 0, 3), ["1", "2", ""]);
+}
+
+#[test]
+fn a_column_inside_a_merged_title() {
+    let (mut b, s) = wb();
+    apply(&mut b, vec![
+        cells(s, &[(0, 0, "Título"), (1, 0, "1")]),
+        EngineOp::SetStyle { sheet: s, ranges: vec![r(0, 0, 0, 3)], patch: StylePatch { num_fmt: Some("0.00".into()), ..StylePatch::default() } },
+        EngineOp::Merge { sheet: s, range: r(0, 0, 0, 3), mode: MergeMode::MergeCenter },
+    ]);
+    apply(&mut b, vec![EngineOp::InsertCols { sheet: s, index: 1, count: 1 }]);
+    assert_eq!(b.sheet_info(s).unwrap().merges, vec![r(0, 0, 0, 4)]);
+    assert_eq!(input(&b, s, 0, 0), "Título");
+    assert_eq!(details(&b, s, 0, 1).format.num_fmt, "0.00");
 }

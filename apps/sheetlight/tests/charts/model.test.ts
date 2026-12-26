@@ -2,19 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { ChartSpec, RangeValues } from "@/engine/contract";
 import { MemoryEngine } from "@/engine/memory-engine";
 import type { CellRange } from "@/engine/types";
-import { CommandRegistry } from "@/model/commands";
-import { createSelectionStore, singleCellSelection } from "@/model/selection";
 import {
-  CHART_INSERT_COMMAND,
-  createChartFromSelection,
   onChartInsertRequest,
-  registerChartCommands,
+  requestChartInsert,
   type ChartInsertRequest,
 } from "@/charts/commands";
 import { dragBox, lookOf, toUpdate } from "@/charts/controller";
 import { chartDependencies, resolveChartData } from "@/charts/data";
 import { anchorNextTo, anchorToBox, boxToAnchor, pointToCell, type GridGeometry } from "@/charts/geometry";
-import { currentRegion, inferSeries, trimEmpty } from "@/charts/infer";
+import { inferSeries, trimEmpty } from "@/charts/infer";
 
 /** Fake grid geometry: 64 x 20 px cells, column B 100 px wide, origin scrolled by (sx, sy). */
 function fakeGrid(zoom = 1, sx = 0, sy = 0): GridGeometry {
@@ -174,12 +170,6 @@ async function seeded() {
 }
 
 describe("chart data from the engine", () => {
-  it("expands a single cell to the current region", async () => {
-    const { engine, doc, sheet } = await seeded();
-    expect(await currentRegion(engine, doc, sheet, { row: 4, col: 2 })).toEqual({ r0: 2, c0: 1, r1: 6, c1: 3 });
-    expect(await currentRegion(engine, doc, sheet, { row: 20, col: 20 })).toEqual({ r0: 20, c0: 20, r1: 20, c1: 20 });
-  });
-
   it("resolves series values, names, categories, gaps and text as zero", async () => {
     const { engine, doc, sheet, sheets } = await seeded();
     const range = { r0: 2, c0: 1, r1: 6, c1: 3 };
@@ -285,38 +275,15 @@ describe("anchor geometry", () => {
 });
 
 describe("chart commands", () => {
-  it("registers chart.insert and forwards the selection to the mounted layer", async () => {
-    const registry = new CommandRegistry();
-    const engine = new MemoryEngine();
-    const info = await engine.newDocument();
-    const selection = createSelectionStore(singleCellSelection(info.activeSheet, { row: 3, col: 1 }));
-    let readOnly = false;
-    registerChartCommands(registry, () => ({ engine, doc: info.doc, sheet: info.activeSheet, selection, readOnly }));
-    const cmd = registry.get(CHART_INSERT_COMMAND);
-    expect(cmd?.label).toBe("Insertar gráfico");
+  it("reports whether a chart layer took the insert request", () => {
+    const request: ChartInsertRequest = { doc: 7, sheet: 1, ranges: [{ r0: 0, c0: 0, r1: 0, c1: 0 }], active: { row: 0, col: 0 } };
+    expect(requestChartInsert(request)).toBe(false);
     const got: ChartInsertRequest[] = [];
-    const off = onChartInsertRequest(info.doc, (r) => got.push(r));
-    expect(await registry.run(CHART_INSERT_COMMAND)).toBe(true);
-    expect(got).toHaveLength(1);
-    expect(got[0]).toMatchObject({ doc: info.doc, sheet: info.activeSheet, active: { row: 3, col: 1 } });
-    readOnly = true;
-    expect(await registry.run(CHART_INSERT_COMMAND)).toBe(false);
+    const off = onChartInsertRequest(7, (r) => got.push(r));
+    expect(requestChartInsert(request)).toBe(true);
+    expect(got).toEqual([request]);
     off();
-  });
-
-  it("createChartFromSelection reports whether a chart layer took the request", async () => {
-    const engine = new MemoryEngine();
-    const info = await engine.newDocument();
-    const selection = createSelectionStore(singleCellSelection(info.activeSheet, { row: 0, col: 0 }));
-    const ctx = { engine, doc: info.doc, sheet: info.activeSheet, selection };
-    expect(createChartFromSelection(ctx)).toBe(false);
-    const got: ChartInsertRequest[] = [];
-    const off = onChartInsertRequest(info.doc, (r) => got.push(r));
-    expect(createChartFromSelection(ctx)).toBe(true);
-    expect(createChartFromSelection({ ...ctx, readOnly: true })).toBe(false);
-    expect(got).toHaveLength(1);
-    expect(got[0].ranges).toEqual([{ r0: 0, c0: 0, r1: 0, c1: 0 }]);
-    off();
+    expect(requestChartInsert(request)).toBe(false);
   });
 
   it("builds updateChart payloads without fromFile", () => {

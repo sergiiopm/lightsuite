@@ -1,0 +1,1249 @@
+{
+ "down formulas": {
+  "key": "FillDown",
+  "cells": "A1:A4",
+  "editing": false,
+  "left": {
+   "A1": "=B1*2+$C$1+B$2",
+   "B1": "1",
+   "C1": "9",
+   "A2": "=B2*2+$C$1+B$2",
+   "B2": "2",
+   "A3": "=B3*2+$C$1+B$2",
+   "B3": "3",
+   "A4": "=B4*2+$C$1+B$2",
+   "B4": "4"
+  },
+  "selected": "A1:A4"
+ },
+ "down no series": {
+  "key": "FillDown",
+  "cells": "A1:D4",
+  "editing": false,
+  "left": {
+   "A1": "Item 1",
+   "B1": "5",
+   "C1": "45688",
+   "D1": "enero",
+   "A2": "Item 1",
+   "B2": "5",
+   "C2": "45688",
+   "D2": "enero",
+   "A3": "Item 1",
+   "B3": "5",
+   "C3": "45688",
+   "D3": "enero",
+   "A4": "Item 1",
+   "B4": "5",
+   "C4": "45688",
+   "D4": "enero"
+  },
+  "selected": "A1:D4"
+ },
+ "down over data": {
+  "key": "FillDown",
+  "cells": "A2:B4",
+  "editing": false,
+  "left": {
+   "A1": "h",
+   "B1": "h",
+   "A2": "a",
+   "B2": "1",
+   "A3": "a",
+   "B3": "1",
+   "A4": "a",
+   "B4": "1"
+  },
+  "selected": "A2:B4"
+ },
+ "down blank": {
+  "key": "FillDown",
+  "cells": "A1:A3",
+  "editing": false,
+  "left": {},
+  "selected": "A1:A3"
+ },
+ "down one row": {
+  "key": "FillDown",
+  "cells": "A2:B2",
+  "editing": false,
+  "left": {
+   "A1": "x",
+   "B1": "=C1",
+   "A2": "x",
+   "B2": "=C2",
+   "C2": "7"
+  },
+  "selected": "A2:B2"
+ },
+ "down one cell": {
+  "key": "FillDown",
+  "cells": "B3",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "=A1",
+   "A2": "2",
+   "B2": "=A2+1",
+   "A3": "3",
+   "B3": "=A3+1"
+  },
+  "selected": "B3"
+ },
+ "down first row": {
+  "key": "FillDown",
+  "cells": "A1:B1",
+  "editing": false,
+  "left": {
+   "A1": "x",
+   "B1": "1",
+   "A2": "y",
+   "B2": "2"
+  },
+  "selected": "A1:B1"
+ },
+ "down two areas": {
+  "key": "FillDown",
+  "cells": "A1:A3,C1:C3",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "C1": "=A1",
+   "A2": "1",
+   "C2": "=A2",
+   "A3": "1",
+   "C3": "=A3"
+  },
+  "selected": "A1:A3,C1:C3"
+ },
+ "down filtered": {
+  "key": "FillDown",
+  "cells": "B2:B6",
+  "editing": false,
+  "left": {
+   "A1": "k",
+   "B1": "v",
+   "A2": "a",
+   "B2": "=A2&1",
+   "A3": "x",
+   "B3": "2",
+   "A4": "b",
+   "B4": "=A4&1",
+   "A5": "x",
+   "B5": "4",
+   "A6": "c",
+   "B6": "=A6&1"
+  },
+  "selected": "B2:B6"
+ },
+ "down filtered one": {
+  "key": "FillDown",
+  "cells": "B4",
+  "editing": false,
+  "left": {
+   "A1": "k",
+   "B1": "v",
+   "A2": "a",
+   "B2": "=A2&1",
+   "A3": "x",
+   "B3": "2",
+   "A4": "b",
+   "B4": "2",
+   "A5": "x",
+   "B5": "4",
+   "A6": "c",
+   "B6": "5"
+  },
+  "selected": "B4"
+ },
+ "right filtered": {
+  "key": "FillRight",
+  "cells": "B2:C6",
+  "editing": false,
+  "left": {
+   "A1": "k",
+   "B1": "v",
+   "C1": "w",
+   "A2": "a",
+   "B2": "1",
+   "C2": "1",
+   "A3": "x",
+   "B3": "2",
+   "C3": "7",
+   "A4": "b",
+   "B4": "3",
+   "C4": "3",
+   "A5": "x",
+   "B5": "4",
+   "C5": "7",
+   "A6": "c",
+   "B6": "5",
+   "C6": "5"
+  },
+  "selected": "B2:C6"
+ },
+ "right formulas": {
+  "key": "FillRight",
+  "cells": "A1:D1",
+  "editing": false,
+  "left": {
+   "A1": "=A2*2+$A$3",
+   "B1": "=B2*2+$A$3",
+   "C1": "=C2*2+$A$3",
+   "D1": "=D2*2+$A$3",
+   "A2": "1",
+   "B2": "2",
+   "C2": "3",
+   "D2": "4",
+   "A3": "9"
+  },
+  "selected": "A1:D1"
+ },
+ "right no series": {
+  "key": "FillRight",
+  "cells": "A1:C2",
+  "editing": false,
+  "left": {
+   "A1": "Item 1",
+   "B1": "Item 1",
+   "C1": "Item 1",
+   "A2": "5",
+   "B2": "5",
+   "C2": "5"
+  },
+  "selected": "A1:C2"
+ },
+ "right one column": {
+  "key": "FillRight",
+  "cells": "B1:B2",
+  "editing": false,
+  "left": {
+   "A1": "=A3",
+   "B1": "=B3",
+   "A2": "y",
+   "B2": "y",
+   "A3": "4",
+   "B3": "5"
+  },
+  "selected": "B1:B2"
+ },
+ "right first column": {
+  "key": "FillRight",
+  "cells": "A1:A2",
+  "editing": false,
+  "left": {
+   "A1": "x",
+   "A2": "y"
+  },
+  "selected": "A1:A2"
+ },
+ "sum below": {
+  "key": "AutoSum",
+  "cells": "A4:B4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A4": "=SUM(A1:A3)",
+   "B4": "=SUM(B1:B3)"
+  },
+  "selected": "A4:B4"
+ },
+ "sum after a gap": {
+  "key": "AutoSum",
+  "cells": "A5:B5",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A5": "=SUM(A1:A4)",
+   "B5": "=SUM(B1:B4)"
+  },
+  "selected": "A5:B5"
+ },
+ "sum after two gaps": {
+  "key": "AutoSum",
+  "cells": "A6:B6",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A6": "=SUM(A1:A5)",
+   "B6": "=SUM(B1:B5)"
+  },
+  "selected": "A6:B6"
+ },
+ "sum over a gap": {
+  "key": "AutoSum",
+  "cells": "A6:B6",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A5": "4",
+   "B5": "4",
+   "A6": "=SUM(A5)",
+   "B6": "=SUM(B5)"
+  },
+  "selected": "A6:B6"
+ },
+ "sum with header": {
+  "key": "AutoSum",
+  "cells": "A4:B4",
+  "editing": false,
+  "left": {
+   "A1": "n",
+   "B1": "m",
+   "A2": "1",
+   "B2": "1",
+   "A3": "2",
+   "B3": "2",
+   "A4": "=SUM(A2:A3)",
+   "B4": "=SUM(B2:B3)"
+  },
+  "selected": "A4:B4"
+ },
+ "sum text between": {
+  "key": "AutoSum",
+  "cells": "A6:B6",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "x",
+   "B3": "x",
+   "A4": "5",
+   "B4": "5",
+   "A5": "6",
+   "B5": "6",
+   "A6": "=SUM(A4:A5)",
+   "B6": "=SUM(B4:B5)"
+  },
+  "selected": "A6:B6"
+ },
+ "sum text above": {
+  "key": "AutoSum",
+  "cells": "A4:B4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "x",
+   "B3": "x",
+   "A4": "=SUM(A1:A3)",
+   "B4": "=SUM(B1:B3)"
+  },
+  "selected": "A4:B4"
+ },
+ "sum subtotals": {
+  "key": "AutoSum",
+  "cells": "A7:B7",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "=SUM(A1:A2)",
+   "B3": "=SUM(B1:B2)",
+   "A4": "3",
+   "B4": "3",
+   "A5": "4",
+   "B5": "4",
+   "A6": "=SUM(A4:A5)",
+   "B6": "=SUM(B4:B5)",
+   "A7": "=SUM(A6,A3)",
+   "B7": "=SUM(B6,B3)"
+  },
+  "selected": "A7:B7"
+ },
+ "sum one subtotal": {
+  "key": "AutoSum",
+  "cells": "A5:B5",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "=SUM(A1:A2)",
+   "B3": "=SUM(B1:B2)",
+   "A4": "3",
+   "B4": "3",
+   "A5": "=SUM(A4)",
+   "B5": "=SUM(B4)"
+  },
+  "selected": "A5:B5"
+ },
+ "sum again": {
+  "key": "AutoSum",
+  "cells": "A4:B4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "=SUM(A1:A2)",
+   "B3": "=SUM(B1:B2)",
+   "A4": "=SUM(A3)",
+   "B4": "=SUM(B3)"
+  },
+  "selected": "A4:B4"
+ },
+ "sum formulas": {
+  "key": "AutoSum",
+  "cells": "A4:B4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "=A1*2",
+   "B2": "=B1*2",
+   "A3": "=A1+A2",
+   "B3": "=B1+B2",
+   "A4": "=SUM(A1:A3)",
+   "B4": "=SUM(B1:B3)"
+  },
+  "selected": "A4:B4"
+ },
+ "sum dates": {
+  "key": "AutoSum",
+  "cells": "A3:B3",
+  "editing": true,
+  "left": {
+   "A1": "45658",
+   "B1": "45658",
+   "A2": "45659",
+   "B2": "45659"
+  },
+  "selected": "A3:B3"
+ },
+ "sum selected with room": {
+  "key": "AutoSum",
+  "cells": "A1:A4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "A2": "2",
+   "A3": "3",
+   "A4": "=SUM(A1:A3)"
+  },
+  "selected": "A1:A4"
+ },
+ "sum selected full": {
+  "key": "AutoSum",
+  "cells": "A1:A3",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "A2": "2",
+   "A3": "3",
+   "A4": "=SUM(A1:A3)"
+  },
+  "selected": "A1:A4"
+ },
+ "sum selected full, busy below": {
+  "key": "AutoSum",
+  "cells": "A1:A3",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "A2": "2",
+   "A3": "3",
+   "A4": "x",
+   "A5": "=SUM(A1:A3)"
+  },
+  "selected": "A1:A4"
+ },
+ "sum block with room": {
+  "key": "AutoSum",
+  "cells": "A1:C4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "C1": "=SUM(A1:B1)",
+   "A2": "2",
+   "B2": "2",
+   "C2": "=SUM(A2:B2)",
+   "A3": "3",
+   "B3": "3",
+   "C3": "=SUM(A3:B3)",
+   "A4": "=SUM(A1:A3)",
+   "B4": "=SUM(B1:B3)",
+   "C4": "=SUM(A4:B4)"
+  },
+  "selected": "A1:C4"
+ },
+ "sum block with room below": {
+  "key": "AutoSum",
+  "cells": "A1:B4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A4": "=SUM(A1:A3)",
+   "B4": "=SUM(B1:B3)"
+  },
+  "selected": "A1:B4"
+ },
+ "sum block with room at the righ": {
+  "key": "AutoSum",
+  "cells": "A1:C3",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "C1": "=SUM(A1:B1)",
+   "A2": "2",
+   "B2": "2",
+   "C2": "=SUM(A2:B2)",
+   "A3": "3",
+   "B3": "3",
+   "C3": "=SUM(A3:B3)"
+  },
+  "selected": "A1:C3"
+ },
+ "sum block full": {
+  "key": "AutoSum",
+  "cells": "A1:B3",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A4": "=SUM(A1:A3)",
+   "B4": "=SUM(B1:B3)"
+  },
+  "selected": "A1:B4"
+ },
+ "sum block with header": {
+  "key": "AutoSum",
+  "cells": "A1:B4",
+  "editing": false,
+  "left": {
+   "A1": "n",
+   "B1": "m",
+   "A2": "1",
+   "B2": "4",
+   "A3": "2",
+   "B3": "5",
+   "A4": "=SUM(A2:A3)",
+   "B4": "=SUM(B2:B3)"
+  },
+  "selected": "A2:B4"
+ },
+ "sum block with names": {
+  "key": "AutoSum",
+  "cells": "A1:D4",
+  "editing": false,
+  "left": {
+   "B1": "x",
+   "C1": "y",
+   "A2": "a",
+   "B2": "1",
+   "C2": "4",
+   "D2": "=SUM(B2:C2)",
+   "A3": "b",
+   "B3": "2",
+   "C3": "5",
+   "D3": "=SUM(B3:C3)",
+   "B4": "=SUM(B2:B3)",
+   "C4": "=SUM(C2:C3)",
+   "D4": "=SUM(B4:C4)"
+  },
+  "selected": "B2:D4"
+ },
+ "sum at the right": {
+  "key": "AutoSum",
+  "cells": "C1:C2",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "=SUM(A1:B1)",
+   "A2": "3",
+   "B2": "4",
+   "C2": "=SUM(A2:B2)"
+  },
+  "selected": "C1:C2"
+ },
+ "sum at the right of names": {
+  "key": "AutoSum",
+  "cells": "D2:D3",
+  "editing": false,
+  "left": {
+   "B1": "x",
+   "C1": "y",
+   "A2": "a",
+   "B2": "1",
+   "C2": "4",
+   "D2": "=SUM(B2:C2)",
+   "A3": "b",
+   "B3": "2",
+   "C3": "5",
+   "D3": "=SUM(B3:C3)"
+  },
+  "selected": "D2:D3"
+ },
+ "sum at the right after a gap": {
+  "key": "AutoSum",
+  "cells": "D1:D2",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "D1": "=SUM(A1:C1)",
+   "A2": "3",
+   "B2": "4",
+   "D2": "=SUM(A2:C2)"
+  },
+  "selected": "D1:D2"
+ },
+ "sum row selected with room": {
+  "key": "AutoSum",
+  "cells": "A1:D1",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "3",
+   "D1": "=SUM(A1:C1)"
+  },
+  "selected": "A1:D1"
+ },
+ "sum row selected full": {
+  "key": "AutoSum",
+  "cells": "A1:C1",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "3",
+   "D1": "=SUM(A1:C1)"
+  },
+  "selected": "A1:D1"
+ },
+ "sum above and left": {
+  "key": "AutoSum",
+  "cells": "C3:D3",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "3",
+   "D1": "3",
+   "A2": "4",
+   "B2": "5",
+   "C2": "6",
+   "D2": "6",
+   "A3": "7",
+   "B3": "8",
+   "C3": "=SUM(C1:C2)",
+   "D3": "=SUM(D1:D2)"
+  },
+  "selected": "C3:D3"
+ },
+ "sum nothing": {
+  "key": "AutoSum",
+  "cells": "E9:F9",
+  "editing": true,
+  "left": {
+   "A1": "1"
+  },
+  "selected": "E9:F9"
+ },
+ "sum filtered": {
+  "key": "AutoSum",
+  "cells": "B7:C7",
+  "editing": false,
+  "left": {
+   "A1": "k",
+   "B1": "v",
+   "C1": "v",
+   "A2": "a",
+   "B2": "1",
+   "C2": "1",
+   "A3": "x",
+   "B3": "2",
+   "C3": "2",
+   "A4": "b",
+   "B4": "3",
+   "C4": "3",
+   "A5": "x",
+   "B5": "4",
+   "C5": "4",
+   "A6": "c",
+   "B6": "5",
+   "C6": "5",
+   "B7": "=SUBTOTAL(9,B2:B6)",
+   "C7": "=SUBTOTAL(9,C2:C6)"
+  },
+  "selected": "B7:C7"
+ },
+ "one above and left": {
+  "key": "AutoSum",
+  "cells": "C3",
+  "editing": true,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "3",
+   "A2": "4",
+   "B2": "5",
+   "C2": "6",
+   "A3": "7",
+   "B3": "8",
+   "C3": "=SUM(C1:C2)"
+  },
+  "selected": "C4"
+ },
+ "one left, above farther": {
+  "key": "AutoSum",
+  "cells": "C4",
+  "editing": true,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "3",
+   "A2": "4",
+   "B2": "5",
+   "C2": "6",
+   "A4": "7",
+   "B4": "8",
+   "C4": "=SUM(A4:B4)"
+  },
+  "selected": "C5"
+ },
+ "one above farther, left farther": {
+  "key": "AutoSum",
+  "cells": "D4",
+  "editing": true,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "3",
+   "D1": "4",
+   "A2": "4",
+   "B2": "5",
+   "C2": "6",
+   "D2": "7",
+   "A4": "7",
+   "B4": "8",
+   "D4": "=SUM(D1:D3)"
+  },
+  "selected": "D5"
+ },
+ "one left text, above farther": {
+  "key": "AutoSum",
+  "cells": "D4",
+  "editing": true,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "3",
+   "D1": "4",
+   "A2": "4",
+   "B2": "5",
+   "C2": "6",
+   "D2": "7",
+   "A4": "7",
+   "B4": "8",
+   "C4": "x",
+   "D4": "=SUM(D1:D3)"
+  },
+  "selected": "D5"
+ },
+ "none under a header": {
+  "key": "AutoSum",
+  "cells": "A2",
+  "editing": true,
+  "left": {
+   "A1": "n",
+   "B2": "1"
+  },
+  "selected": "A2"
+ },
+ "one filtered": {
+  "key": "AutoSum",
+  "cells": "B7",
+  "editing": true,
+  "left": {
+   "A1": "k",
+   "B1": "v",
+   "C1": "v",
+   "A2": "a",
+   "B2": "1",
+   "C2": "1",
+   "A3": "x",
+   "B3": "2",
+   "C3": "2",
+   "A4": "b",
+   "B4": "3",
+   "C4": "3",
+   "A5": "x",
+   "B5": "4",
+   "C5": "4",
+   "A6": "c",
+   "B6": "5",
+   "C6": "5",
+   "B7": "=SUBTOTAL(9,B2:B6)"
+  },
+  "selected": "B8"
+ },
+ "one filtered right": {
+  "key": "AutoSum",
+  "cells": "D6",
+  "editing": true,
+  "left": {
+   "A1": "k",
+   "B1": "v",
+   "C1": "v",
+   "A2": "a",
+   "B2": "1",
+   "C2": "1",
+   "A3": "x",
+   "B3": "2",
+   "C3": "2",
+   "A4": "b",
+   "B4": "3",
+   "C4": "3",
+   "A5": "x",
+   "B5": "4",
+   "C5": "4",
+   "A6": "c",
+   "B6": "5",
+   "C6": "5",
+   "D6": "=SUBTOTAL(9,B6:C6)"
+  },
+  "selected": "D7"
+ },
+ "one with a number": {
+  "key": "AutoSum",
+  "cells": "A3",
+  "editing": true,
+  "left": {
+   "A1": "1",
+   "A2": "2",
+   "A3": "=SUM(A1:A2)",
+   "A4": "4"
+  },
+  "selected": "A4"
+ },
+ "sum column, above and left": {
+  "key": "AutoSum",
+  "cells": "C2:C3",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "3",
+   "A2": "4",
+   "B2": "5",
+   "C2": "=SUM(C1)",
+   "A3": "7",
+   "B3": "8",
+   "C3": "=SUM(C2)"
+  },
+  "selected": "C2:C3"
+ },
+ "sum empty block": {
+  "key": "AutoSum",
+  "cells": "C3:D4",
+  "editing": true,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "3",
+   "D1": "3",
+   "A2": "4",
+   "B2": "5",
+   "C2": "6",
+   "D2": "6",
+   "A3": "7",
+   "B3": "8",
+   "A4": "9",
+   "B4": "9"
+  },
+  "selected": "C3:D4"
+ },
+ "sum block with two rows": {
+  "key": "AutoSum",
+  "cells": "A1:B5",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A5": "=SUM(A1:A4)",
+   "B5": "=SUM(B1:B4)"
+  },
+  "selected": "A1:B5"
+ },
+ "sum block with two columns": {
+  "key": "AutoSum",
+  "cells": "A1:D3",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "D1": "=SUM(A1:C1)",
+   "A2": "2",
+   "B2": "2",
+   "D2": "=SUM(A2:C2)",
+   "A3": "3",
+   "B3": "3",
+   "D3": "=SUM(A3:C3)"
+  },
+  "selected": "A1:D3"
+ },
+ "sum block from a blank": {
+  "key": "AutoSum",
+  "cells": "A1:B6",
+  "editing": false,
+  "left": {
+   "A3": "1",
+   "B3": "1",
+   "A4": "2",
+   "B4": "2",
+   "A5": "3",
+   "B5": "3",
+   "A6": "=SUM(A3:A5)",
+   "B6": "=SUM(B3:B5)"
+  },
+  "selected": "A3:B6"
+ },
+ "sum block with a hole": {
+  "key": "AutoSum",
+  "cells": "A1:B5",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A4": "4",
+   "B4": "4",
+   "A5": "=SUM(A1:A4)",
+   "B5": "=SUM(B1:B4)"
+  },
+  "selected": "A1:B5"
+ },
+ "sum block with a text": {
+  "key": "AutoSum",
+  "cells": "A1:B5",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "x",
+   "A3": "3",
+   "B3": "3",
+   "A4": "4",
+   "B4": "4",
+   "A5": "=SUM(A1:A4)",
+   "B5": "=SUM(B1:B4)"
+  },
+  "selected": "A1:B5"
+ },
+ "sum block with a text column": {
+  "key": "AutoSum",
+  "cells": "A1:C4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "x",
+   "C1": "1",
+   "A2": "2",
+   "B2": "y",
+   "C2": "2",
+   "A3": "3",
+   "B3": "z",
+   "C3": "3",
+   "A4": "=SUM(A1:A3)",
+   "C4": "=SUM(C1:C3)"
+  },
+  "selected": "A1:C4"
+ },
+ "sum block with subtotals": {
+  "key": "AutoSum",
+  "cells": "A1:A7",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "A2": "2",
+   "A3": "=SUM(A1:A2)",
+   "A4": "3",
+   "A5": "4",
+   "A6": "=SUM(A4:A5)",
+   "A7": "=SUM(A6,A3)"
+  },
+  "selected": "A1:A7"
+ },
+ "sum block with one subtotal": {
+  "key": "AutoSum",
+  "cells": "A1:A5",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "A2": "2",
+   "A3": "=SUM(A1:A2)",
+   "A4": "3",
+   "A5": "=SUM(A4)"
+  },
+  "selected": "A1:A5"
+ },
+ "sum block with dates": {
+  "key": "AutoSum",
+  "cells": "A1:B4",
+  "editing": false,
+  "left": {
+   "A1": "45658",
+   "B1": "1",
+   "A2": "45659",
+   "B2": "2",
+   "A3": "45660",
+   "B3": "3",
+   "B4": "=SUM(B1:B3)"
+  },
+  "selected": "B1:B4"
+ },
+ "sum block filtered": {
+  "key": "AutoSum",
+  "cells": "B2:C7",
+  "editing": false,
+  "left": {
+   "A1": "k",
+   "B1": "v",
+   "C1": "v",
+   "A2": "a",
+   "B2": "1",
+   "C2": "1",
+   "A3": "x",
+   "B3": "2",
+   "C3": "2",
+   "A4": "b",
+   "B4": "3",
+   "C4": "3",
+   "A5": "x",
+   "B5": "4",
+   "C5": "4",
+   "A6": "c",
+   "B6": "5",
+   "C6": "5",
+   "B7": "=SUBTOTAL(9,B2:B6)",
+   "C7": "=SUBTOTAL(9,C2:C6)"
+  },
+  "selected": "B2:C7"
+ },
+ "sum block filtered full": {
+  "key": "AutoSum",
+  "cells": "B2:C6",
+  "editing": false,
+  "left": {
+   "A1": "k",
+   "B1": "v",
+   "C1": "v",
+   "A2": "a",
+   "B2": "1",
+   "C2": "1",
+   "A3": "x",
+   "B3": "2",
+   "C3": "2",
+   "A4": "b",
+   "B4": "3",
+   "C4": "3",
+   "A5": "x",
+   "B5": "4",
+   "C5": "4",
+   "A6": "c",
+   "B6": "5",
+   "C6": "5",
+   "B7": "=SUBTOTAL(9,B2:B6)",
+   "C7": "=SUBTOTAL(9,C2:C6)"
+  },
+  "selected": "B2:C7"
+ },
+ "sum block busy at the right": {
+  "key": "AutoSum",
+  "cells": "A1:B1",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "2",
+   "C1": "x",
+   "D1": "=SUM(A1:B1)"
+  },
+  "selected": "A1:C1"
+ },
+ "sum block last text": {
+  "key": "AutoSum",
+  "cells": "A1:B4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A4": "Total",
+   "A5": "=SUM(A1:A4)",
+   "B5": "=SUM(B1:B4)"
+  },
+  "selected": "A1:B5"
+ },
+ "sum block a side busy": {
+  "key": "AutoSum",
+  "cells": "A1:C4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "D1": "=SUM(A1:C1)",
+   "A2": "2",
+   "B2": "2",
+   "C2": "x",
+   "D2": "=SUM(A2:C2)",
+   "A3": "3",
+   "B3": "3",
+   "D3": "=SUM(A3:C3)",
+   "A4": "=SUM(A1:A3)",
+   "B4": "=SUM(B1:B3)",
+   "D4": "=SUM(A4:C4)"
+  },
+  "selected": "A1:D4"
+ },
+ "sum whole columns": {
+  "key": "AutoSum",
+  "cells": "A:B",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3"
+  },
+  "selected": "A:B"
+ },
+ "sum two areas": {
+  "key": "AutoSum",
+  "cells": "A4:B4,D4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "D1": "1",
+   "A2": "2",
+   "B2": "2",
+   "D2": "2",
+   "A3": "3",
+   "B3": "3",
+   "D3": "3",
+   "A4": "=SUM(A1:A3)",
+   "B4": "=SUM(B1:B3)",
+   "D4": "=SUM(D1:D3)"
+  },
+  "selected": "A4:B4,D4"
+ },
+ "sum booleans": {
+  "key": "AutoSum",
+  "cells": "A4:B4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "=1/0",
+   "A2": "TRUE",
+   "B2": "2",
+   "A3": "2",
+   "B3": "3",
+   "A4": "=SUM(A3)",
+   "B4": "=SUM(B3)"
+  },
+  "selected": "A4:B4"
+ },
+ "sum error above": {
+  "key": "AutoSum",
+  "cells": "A4:B4",
+  "editing": true,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "=1/0",
+   "B3": "=NA()"
+  },
+  "selected": "A4:B4"
+ },
+ "sum subtotal function": {
+  "key": "AutoSum",
+  "cells": "A5:B5",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "=SUBTOTAL(9,A1:A2)",
+   "B3": "=SUM(B1:B2)+1",
+   "A4": "3",
+   "B4": "3",
+   "A5": "=SUM(A4)",
+   "B5": "=SUM(B4)"
+  },
+  "selected": "A5:B5"
+ },
+ "sum over the selected": {
+  "key": "AutoSum",
+  "cells": "A4:B4",
+  "editing": false,
+  "left": {
+   "A1": "1",
+   "B1": "1",
+   "A2": "2",
+   "B2": "2",
+   "A3": "3",
+   "B3": "3",
+   "A4": "9",
+   "B4": "9",
+   "C4": "=SUM(A4:B4)"
+  },
+  "selected": "A4:C4"
+ }
+}

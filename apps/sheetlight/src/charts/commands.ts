@@ -1,16 +1,4 @@
-import type { WorkbookEngine } from "@/engine/contract";
 import type { CellAddress, CellRange, DocumentId, SheetId } from "@/engine/types";
-import type { CommandRegistry } from "@/model/commands";
-import type { SelectionStore } from "@/model/selection";
-
-/** What the shell knows about the active document when a chart command runs. */
-export interface ChartCommandContext {
-  readonly engine: WorkbookEngine;
-  readonly doc: DocumentId;
-  readonly sheet: SheetId;
-  readonly selection: SelectionStore;
-  readonly readOnly?: boolean;
-}
 
 /** "Insert chart" request sent from a command to the `ChartLayer` of a document. */
 export interface ChartInsertRequest {
@@ -43,42 +31,4 @@ export function requestChartInsert(request: ChartInsertRequest): boolean {
   if (!set || set.size === 0) return false;
   for (const listener of set) listener(request);
   return true;
-}
-
-export const CHART_INSERT_COMMAND = "chart.insert";
-
-/**
- * "Insertar > Gráfico" handler for the shell: opens the "Crear gráfico"
- * dialog of the document's mounted `ChartLayer` with the current selection
- * (a single cell expands to its current region, like Excel). Returns false
- * when the document is read-only or no chart layer is mounted for it.
- */
-export function createChartFromSelection(ctx: ChartCommandContext): boolean {
-  if (ctx.readOnly) return false;
-  const sel = ctx.selection.get();
-  return requestChartInsert({ doc: ctx.doc, sheet: ctx.sheet, ranges: sel.ranges, active: sel.active });
-}
-
-/**
- * Registers chart commands (`chart.insert`, "Insertar gráfico"). The command
- * opens the create-chart dialog of the mounted `ChartLayer` with the current
- * selection. Returns the unregister function.
- */
-export function registerChartCommands(
-  registry: CommandRegistry,
-  getContext: () => ChartCommandContext | null,
-): () => void {
-  return registry.register({
-    id: CHART_INSERT_COMMAND,
-    label: "Insertar gráfico",
-    group: "Insertar",
-    isEnabled: () => {
-      const ctx = getContext();
-      return !!ctx && !ctx.readOnly;
-    },
-    run: () => {
-      const ctx = getContext();
-      if (ctx) createChartFromSelection(ctx);
-    },
-  });
 }

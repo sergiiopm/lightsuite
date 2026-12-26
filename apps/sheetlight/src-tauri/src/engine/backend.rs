@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use super::blocks::BlockCells;
 use super::types::*;
+use super::visible::Filtered;
 
 /// Pushes events to the webview (`engine://event`). Cloneable, usable from
 /// background threads (CSV loader).
@@ -24,6 +25,12 @@ pub struct ApplyOutcome {
     /// Ids created by the batch (sheets, charts), in op order.
     pub created: Vec<u32>,
     pub affected: u64,
+    /// Functions of what was typed that may not give the result of Excel.
+    pub doubtful: Vec<&'static str>,
+    /// Copied formulas that were pasted as their result.
+    pub as_values: u32,
+    /// What a copy does not have.
+    pub lost: Vec<FidelityFeature>,
     /// Invalidation events to emit (cells / sheetData / sheetInfo / structure /
     /// sheets / charts). The actor adds `DocState` itself.
     pub events: Vec<EngineEvent>,
@@ -47,6 +54,9 @@ pub struct ImportedSheet {
     pub merges: Vec<CellRange>,
     /// (range, numFmt) for cells with a non-General number format (dates).
     pub number_formats: Vec<(CellRange, String)>,
+    /// (row, col, result) of the formulas, as the program that wrote the file left them.
+    pub results: Vec<(u32, u32, CellValue)>,
+    pub csv: Option<crate::csv_store::Origin>,
 }
 
 pub trait DocumentBackend: Send {
@@ -58,8 +68,40 @@ pub trait DocumentBackend: Send {
         false
     }
 
+    /// Part of the file could not be loaded: it must not be written over.
+    fn incomplete(&self) -> bool {
+        false
+    }
+    /// The rows that a filter hides now.
+    fn filtered(&self, sheet: SheetId) -> Option<Filtered> {
+        let _ = sheet;
+        None
+    }
+
+    /// The operations that leave another sheet looking like this one: sizes, hidden and frozen
+    /// rows, and the filter (CSV store).
+    fn view_ops(&self, sheet: SheetId) -> Vec<EngineOp> {
+        let _ = sheet;
+        Vec::new()
+    }
+
+    /// How the file it comes from is written (CSV store).
+    fn csv_options(&self) -> Option<CsvOptions> {
+        None
+    }
+
+    /// The file it comes from, to keep its texts when this becomes a workbook (CSV store).
+    fn csv_origin(&self) -> Option<crate::csv_store::Origin> {
+        None
+    }
+
     // ----- grid data ---------------------------------------------------------
     fn sheet_info(&self, sheet: SheetId) -> EngineResult<SheetInfo>;
+    /// What has to be worked out before the blocks of a sheet are written.
+    fn prepare_blocks(&mut self, sheet: SheetId) -> EngineResult<()> {
+        let _ = sheet;
+        Ok(())
+    }
     /// Fills `cells` (already cleared) with the display data of one block.
     fn write_block(&self, sheet: SheetId, key: BlockKey, cells: &mut BlockCells) -> EngineResult<()>;
     fn styles(&self, ids: &[StyleId]) -> Vec<(StyleId, CellStyle)>;
@@ -71,7 +113,35 @@ pub trait DocumentBackend: Send {
     fn range_values(&self, sheet: SheetId, range: CellRange) -> EngineResult<RangeValues>;
     fn selection_stats(&self, sheet: SheetId, ranges: &[CellRange]) -> EngineResult<SelectionStats>;
     fn find(&self, query: &FindQuery) -> EngineResult<Vec<FindMatch>>;
-    fn filter_values(&self, sheet: SheetId, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>>;
+    /// `row` says which filter: that of its header, or the one of the sheet.
+    fn filter_values(&self, sheet: SheetId, row: Option<u32>, col: u32, limit: u32) -> EngineResult<Vec<FilterValue>>;
+
+    /// The data validation of a cell.
+    fn cell_rule(&mut self, sheet: SheetId, cell: CellAddress) -> EngineResult<Option<CellRule>> {
+        let _ = (sheet, cell);
+        Ok(None)
+    }
+    /// What is wrong with an input for the data validation of its cell.
+    fn check_rule(&mut self, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Option<RuleBreach>> {
+        let _ = (sheet, cell, input);
+        Ok(None)
+    }
+    /// The list around a cell, or with several cells what they are as a list. None when there is
+    /// nothing in them.
+    fn list_at(&self, sheet: SheetId, range: CellRange) -> EngineResult<Option<ListInfo>> {
+        let _ = (sheet, range);
+        Ok(None)
+    }
+    /// The totals of some cells, as Alt+= writes them.
+    fn sums_at(&self, sheet: SheetId, range: CellRange) -> EngineResult<SumProposal> {
+        let _ = sheet;
+        Ok(SumProposal { edit: true, cells: Vec::new(), selected: range })
+    }
+    /// Another region is going to be used to show numbers and dates: what is known by how it is
+    /// shown, as the values of a filter, has to be said in the new one.
+    fn change_region(&mut self, region: &Region) {
+        let _ = region;
+    }
 
     // ----- mutations ---------------------------------------------------------
     /// Whether this backend can apply `op` itself (CSV store: values, clear,

@@ -34,12 +34,12 @@ impl Sheet {
     }
 
     fn set_all(&self, cells: &[(u32, u32, &str)]) -> ApplyResult {
-        let cells = cells.iter().map(|(row, col, v)| CellInput { row: *row, col: *col, input: v.to_string(), num_fmt: None }).collect();
+        let cells = cells.iter().map(|(row, col, v)| CellInput { row: *row, col: *col, input: v.to_string(), num_fmt: None, typed: None }).collect();
         self.op(EngineOp::SetCells { sheet: self.sheet, cells })
     }
 
     fn set_fmt(&self, row: u32, col: u32, input: &str, fmt: &str) {
-        let cells = vec![CellInput { row, col, input: input.into(), num_fmt: Some(fmt.into()) }];
+        let cells = vec![CellInput { row, col, input: input.into(), num_fmt: Some(fmt.into()), typed: None }];
         self.op(EngineOp::SetCells { sheet: self.sheet, cells });
     }
 
@@ -64,7 +64,7 @@ impl Sheet {
     }
 
     fn fill(&self, source: CellRange, target: CellRange) -> ApplyResult {
-        self.op(EngineOp::Fill { sheet: self.sheet, source, target })
+        self.op(EngineOp::Fill { sheet: self.sheet, source, target, copy: false })
     }
 
     fn edge(&self, row: u32, col: u32, dir: Direction) -> (u32, u32) {
@@ -232,7 +232,6 @@ fn paste_values_and_transpose() {
 /// EB-C4b: transposing a formula transposes its references inside the copied
 /// range (Excel: C1 `=A1+B1` pasted transposed at A5 becomes A7 `=A5+A6`).
 #[test]
-#[ignore = "BUG (WS2, paste transpose): formula references are shifted by the paste offset instead of transposed, so A7 becomes #REF! instead of =A5+A6"]
 fn transpose_paste_transposes_formula_references() {
     let s = Sheet::new(&[(0, 0, "1"), (0, 1, "2"), (0, 2, "=A1+B1")]);
     let clip = s.copy(r(0, 0, 0, 2));
@@ -342,6 +341,7 @@ fn find_respects_whole_cell_and_case() {
             sheet: None,
             within: None,
             by_columns: None,
+            candidates: false,
             limit: 100,
         };
         let doc = s.doc;
@@ -363,4 +363,34 @@ fn status_bar_stats_follow_excel() {
     assert_eq!(stats.numeric_count, 3);
     assert_eq!(stats.sum, 7.0);
     assert_eq!(stats.average, Some(7.0 / 3.0));
+}
+
+/// EB-T1: a text that looks like a number is still a text, with all its digits, wherever it goes:
+/// `08001` in a cell with the format `@`, with an apostrophe, or as it came in a file.
+#[test]
+fn texts_that_look_like_numbers_stay_texts() {
+    let s = Sheet::new(&[(0, 0, "'08001"), (0, 1, "0.1234567890123456789"), (1, 0, "'1/2"), (2, 0, "z"), (2, 1, "=A1")]);
+    let range = r(0, 0, 0, 0);
+    let patch = StylePatch { num_fmt: Some("@".into()), ..StylePatch::default() };
+    s.op(EngineOp::SetStyle { sheet: s.sheet, ranges: vec![range, r(5, 0, 5, 1)], patch });
+    let text = |row, col| match s.cell(row, col).value {
+        CellValue::Text { value } => value,
+        other => panic!("({row},{col}) {other:?}"),
+    };
+    // Typed in a cell that has the format of texts.
+    s.set_all(&[(5, 0, "00123"), (5, 1, "=A1")]);
+    assert_eq!((text(5, 0).as_str(), text(5, 1).as_str(), s.input(5, 0).as_str()), ("00123", "=A1", "00123"));
+    let clip = s.copy(r(5, 0, 5, 1));
+    s.paste(r(6, 0, 6, 0), PasteSource::Internal { clip_id: clip.clip_id, cut: false }, PasteMode::All);
+    s.paste(r(7, 0, 7, 0), PasteSource::Internal { clip_id: clip.clip_id, cut: false }, PasteMode::Transpose);
+    s.paste(r(9, 0, 9, 0), PasteSource::Internal { clip_id: clip.clip_id, cut: false }, PasteMode::Values);
+    s.fill(r(5, 0, 5, 1), r(5, 0, 5, 1));
+    assert_eq!([text(6, 0), text(6, 1), text(7, 0), text(8, 0), text(9, 0)], ["00123", "=A1", "00123", "=A1", "00123"]);
+    let clip = s.copy(r(6, 0, 6, 1));
+    s.paste(r(12, 0, 12, 0), PasteSource::Internal { clip_id: clip.clip_id, cut: true }, PasteMode::All);
+    assert_eq!((text(12, 0).as_str(), text(12, 1).as_str()), ("00123", "=A1"));
+    s.op(EngineOp::InsertCells { sheet: s.sheet, range: r(0, 0, 0, 0), shift: ShiftDir::Down });
+    assert_eq!((text(1, 0).as_str(), text(2, 0).as_str(), text(13, 0).as_str()), ("08001", "1/2", "00123"));
+    s.op(EngineOp::Sort { sheet: s.sheet, range: r(1, 0, 3, 1), keys: vec![SortKey { col: 0, ascending: false }], has_header: false });
+    assert_eq!((text(1, 0).as_str(), text(2, 0).as_str(), text(3, 0).as_str()), ("z", "1/2", "08001"));
 }

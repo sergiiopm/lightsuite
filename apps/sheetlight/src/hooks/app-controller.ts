@@ -1,8 +1,10 @@
+import { t } from "@/app/i18n";
 import type {
   ApplyResult,
   BorderPreset,
   BorderStyle,
   CellDetails,
+  CellRule,
   EngineOp,
   PasteMode,
   SheetInfo,
@@ -16,6 +18,8 @@ import type { SettingsStore } from "@/lib/settings";
 import {
   ClipboardState,
   choosePasteSource,
+  fromExcel,
+  isBusy,
   type ClipboardContents,
   type SystemClipboard,
 } from "@/hooks/clipboard";
@@ -58,6 +62,15 @@ export interface Notice {
   readonly id: number;
   readonly kind: "error" | "info";
   readonly message: string;
+  /** What it is about, so that what happens next can take it away: saving a workbook. */
+  readonly about?: string;
+  /** Something to do about it, as long as nothing else changes. */
+  readonly action?: NoticeAction;
+}
+
+export interface NoticeAction {
+  readonly label: string;
+  readonly run: () => void | Promise<void>;
 }
 
 export interface MenuAnchor {
@@ -70,6 +83,8 @@ export interface MenuAnchor {
 export interface FilterMenuState {
   readonly sessionId: string;
   readonly sheet: SheetId;
+  /** The header of the filter. */
+  readonly row: number;
   readonly col: number;
   readonly anchor: MenuAnchor;
 }
@@ -110,6 +125,12 @@ export interface AppControllerDeps {
 
 let nextNoticeId = 1;
 
+interface PastePlace {
+  readonly session: WorkbookSession;
+  readonly selection: SelectionState;
+  readonly changes: number;
+}
+
 export class AppController {
   readonly engine: WorkbookEngine;
   readonly manager: SessionManager;
@@ -122,6 +143,8 @@ export class AppController {
   readonly charts = new ChartIntegration();
 
   readonly dialog = createStore<DialogState | null>(null);
+  /** The Ctrl+K palette is open. */
+  readonly palette = createStore(false);
   readonly filterMenu = createStore<FilterMenuState | null>(null);
   readonly contextMenu = createStore<ContextMenuState | null>(null);
   readonly notices = createStore<ReadonlyArray<Notice>>([]);
@@ -129,12 +152,15 @@ export class AppController {
   readonly activeCell = createStore<CellDetails | null>(null);
   /** Info of the active sheet (frozen panes, grid lines, autofilter). */
   readonly sheetInfo = createStore<SheetInfo | null>(null);
+  /** The data validation of the active cell, and whether its list is open. */
+  readonly cellRule = createStore<{ readonly sheet: SheetId; readonly cell: CellAddress; readonly rule: CellRule | null } | null>(null);
+  readonly ruleList = createStore(false);
   readonly painter = createStore<PainterState | null>(null);
   /** Sheet whose tab is in inline-rename mode (double click, "Cambiar nombre"). */
   readonly renamingSheet = createStore<SheetId | null>(null);
   /** Last colors / border used by the split buttons. */
   readonly lastFontColor = createStore("#c00000");
-  readonly lastFill = createStore("#ffff00");
+  readonly lastFill = createStore("#d9d9d9");
   readonly lastBorder = createStore<BorderChoice>({ preset: "bottom", style: "thin", color: "#000000" });
 
   private readonly refreshDelay: number;
@@ -144,6 +170,10 @@ export class AppController {
   private boundSession: WorkbookSession | null = null;
   private unbindSession: (() => void) | null = null;
   private pasteTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Where Ctrl+V was pressed, until its event comes. */
+  private pasteAsked: PastePlace | null = null;
+  /** The paste that is waiting for the clipboard. */
+  private pasting: string | null = null;
   private readonly disposers: Array<() => void> = [];
 
   constructor(deps: AppControllerDeps) {
@@ -153,7 +183,9 @@ export class AppController {
     this.refreshDelay = deps.refreshDelayMs ?? 60;
     this.pasteFallbackMs = deps.pasteFallbackMs ?? 120;
     this.manager = new SessionManager(deps.engine, deps.files, {
-      onError: (message) => this.notify(message, "error"),
+      onError: (message, about) => this.notify(message, "error", about),
+      onSettled: (about) => this.notices.update((list) => (list.some((n) => n.about === about) ? list.filter((n) => n.about !== about) : list)),
+      onChange: () => this.dropOffers(),
       onInfo: (message) => this.notify(message, "info"),
       onPathUsed: (path) => this.settings.addRecentFile(path),
       destroyWindow: deps.destroyWindow,
@@ -168,6 +200,7 @@ export class AppController {
       () => this.stats.dispose(),
       this.manager.state.subscribe(() => this.bindActiveSession()),
       this.charts.insertHandler.subscribe(() => this.registry.changed()),
+      this.charts.selected.subscribe(() => this.registry.changed()),
       this.clipboard.clip.subscribe(() => {
         this.updateMarquee();
         this.registry.changed();
@@ -199,13 +232,23 @@ export class AppController {
 
   // ----- notices & dialogs ---------------------------------------------------
 
-  notify(message: string, kind: Notice["kind"] = "info"): void {
-    const notice: Notice = { id: nextNoticeId++, kind, message };
-    this.notices.update((list) => [...list.filter((n) => n.message !== message), notice].slice(-4));
+  /** They do not pile up: one with information, one for each thing that failed, and never more than two of those. */
+  notify(message: string, kind: Notice["kind"] = "info", about?: string, action?: NoticeAction): void {
+    const notice: Notice = { id: nextNoticeId++, kind, message, about, action };
+    this.notices.update((list) => {
+      const rest = list.filter((n) => n.message !== message && (kind === "info" ? n.kind !== "info" : about === undefined || n.about !== about));
+      const errors = [...rest, notice].filter((n) => n.kind === "error").slice(-2);
+      return [...rest, notice].filter((n) => n.kind === "info" || errors.includes(n));
+    });
   }
 
   dismissNotice(id: number): void {
     this.notices.update((list) => list.filter((n) => n.id !== id));
+  }
+
+  /** What a notice offers is about the last change of the workbook in view. */
+  private dropOffers(): void {
+    this.notices.update((list) => (list.some((n) => n.action) ? list.filter((n) => !n.action) : list));
   }
 
   openDialog(state: DialogState): void {
@@ -236,7 +279,7 @@ export class AppController {
   get modalOpen(): boolean {
     const dialog = this.dialog.get();
     // "Buscar y reemplazar" is modeless (like Excel): the grid keeps working.
-    return (dialog !== null && dialog.kind !== "find") || this.manager.pending.get() !== null;
+    return (dialog !== null && dialog.kind !== "find") || this.palette.get() || this.manager.pending.get() !== null || this.manager.question.get() !== null;
   }
 
   // ----- active session tracking -----------------------------------------------
@@ -246,7 +289,10 @@ export class AppController {
     if (session === this.boundSession) return;
     this.unbindSession?.();
     this.boundSession = session;
+    this.dropOffers();
     this.activeCell.set(null);
+    this.cellRule.set(null);
+    this.ruleList.set(false);
     this.sheetInfo.set(null);
     if (!session) {
       this.unbindSession = null;
@@ -256,7 +302,10 @@ export class AppController {
     let lastSheet = session.activeSheet;
     let lastUndo = `${session.info.canUndo}/${session.info.canRedo}/${session.info.backend}`;
     const unsubs = [
-      session.selection.subscribe(() => this.scheduleRefresh(false)),
+      session.selection.subscribe(() => {
+        this.leaveRule(session.selection.get());
+        this.scheduleRefresh(false);
+      }),
       session.meta.subscribe(() => {
         const undo = `${session.info.canUndo}/${session.info.canRedo}/${session.info.backend}`;
         if (session.activeSheet !== lastSheet) {
@@ -301,26 +350,48 @@ export class AppController {
     const selection = session.selection.get();
     const sheet = selection.sheet;
     try {
-      const [cell, info] = await Promise.all([
+      const [cell, info, rule] = await Promise.all([
         this.engine.getCell(session.doc, sheet, selection.active),
         sheetToo || !this.sheetInfo.get() || this.sheetInfo.get()?.sheet !== sheet
           ? this.engine.getSheetInfo(session.doc, sheet)
           : Promise.resolve(this.sheetInfo.get()),
+        this.engine.cellRule(session.doc, sheet, selection.active),
       ]);
       if (token !== this.refreshToken || this.session !== session) return;
       this.activeCell.set(cell);
       this.sheetInfo.set(info);
+      // The last one: with it, all of this is known of the active cell.
+      this.cellRule.set({ sheet, cell: selection.active, rule });
       this.registry.changed();
     } catch {
       // Document closed or sheet deleted meanwhile: the next refresh fixes it.
     }
   }
 
+  /** The arrow and the list of a cell go at once with it: used a moment later, they would be those of another. */
+  private leaveRule({ sheet, active }: SelectionState): void {
+    const found = this.cellRule.get();
+    if (found && found.sheet === sheet && found.cell.row === active.row && found.cell.col === active.col) return;
+    this.ruleList.set(false);
+    this.cellRule.set(null);
+  }
+
+  /** Does something when the active cell and its sheet are known, unless another one is active by then. */
+  whenCellKnown(act: () => void): void {
+    if (this.cellRule.get()) return act();
+    const selection = this.selection?.active;
+    const stop = this.cellRule.subscribe(() => {
+      if (!this.cellRule.get()) return;
+      stop();
+      const now = this.selection?.active;
+      if (now && now.row === selection?.row && now.col === selection.col) act();
+    });
+  }
+
   // ----- mutations & navigation -------------------------------------------------
 
-  /** Applies ops to the active document (one undo step). */
-  async apply(ops: ReadonlyArray<EngineOp>): Promise<ApplyResult | null> {
-    const session = this.session;
+  /** Applies ops to a document (one undo step). Whoever has waited for something says which: the active one may be another by then. */
+  async apply(ops: ReadonlyArray<EngineOp>, session = this.session): Promise<ApplyResult | null> {
     if (!session) return null;
     const result = await this.manager.apply(session, ops);
     if (result) this.scheduleRefresh(true);
@@ -397,20 +468,32 @@ export class AppController {
 
   private expectPasteEvent(): void {
     if (this.pasteTimer) clearTimeout(this.pasteTimer);
+    const place = this.pastePlace();
+    this.pasteAsked = place;
     this.pasteTimer = setTimeout(() => {
       this.pasteTimer = null;
-      void this.paste("all");
+      void this.paste("all", undefined, place);
     }, this.pasteFallbackMs);
+  }
+
+  private pastePlace(): PastePlace | null {
+    const session = this.session;
+    return session && { session, selection: session.selection.get(), changes: session.changes };
   }
 
   /** Document `paste` event (outside text fields). */
   handlePasteEvent(contents: ClipboardContents | null): boolean {
     if (this.modalOpen) return false;
+    const place = this.pasteAsked;
+    this.pasteAsked = null;
     if (this.pasteTimer) {
       clearTimeout(this.pasteTimer);
       this.pasteTimer = null;
+    } else if (place) {
+      // The key was already answered without waiting for this.
+      return true;
     }
-    void this.paste("all", contents);
+    void this.paste("all", contents, place ?? undefined);
     return true;
   }
 
@@ -446,12 +529,12 @@ export class AppController {
     if (!session) return;
     const selection = session.selection.get();
     if (selection.ranges.length > 1) {
-      this.notify("Este comando no se puede usar con selecciones múltiples.", "error");
+      this.notify(t("msg.multiSelection"), "error");
       return;
     }
     const range = activeRangeOf(selection);
     try {
-      const data = await this.engine.copy(session.doc, selection.sheet, range);
+      const data = await session.after(() => this.engine.copy(session.doc, selection.sheet, range));
       this.clipboard.remember({ sessionId: session.id, doc: session.doc, sheet: selection.sheet, range, clipId: data.clipId, cut, text: data.text });
       try {
         await this.clipboard.system.write(data.text, data.html);
@@ -465,18 +548,32 @@ export class AppController {
 
   /**
    * Pastes into the selection. `contents` comes from a DOM paste event; when
-   * absent the system clipboard is read through the Clipboard API.
+   * absent, or when it came empty, the system clipboard is read through the Clipboard API. That can
+   * wait for another program, and nothing is pasted if the workbook, the sheet or its cells are not those of when it was asked for.
    */
-  async paste(mode: PasteMode, contents?: ClipboardContents | null): Promise<void> {
-    const session = this.session;
-    if (!session) return;
-    const selection = session.selection.get();
+  async paste(mode: PasteMode, contents?: ClipboardContents | null, place = this.pastePlace()): Promise<void> {
+    if (!place) return;
+    const { session, selection } = place;
+    // Asked for again in the same place, while it waits.
+    const asked = JSON.stringify([session.id, selection, mode]);
+    if (this.pasting === asked) return;
+    this.pasting = asked;
+    try {
+      await this.pasteIn(place, mode, contents);
+    } finally {
+      if (this.pasting === asked) this.pasting = null;
+    }
+  }
+
+  private async pasteIn(place: PastePlace, mode: PasteMode, contents?: ClipboardContents | null): Promise<void> {
+    const { session, selection } = place;
     if (selection.ranges.length > 1) {
-      this.notify("Este comando no se puede usar con selecciones múltiples.", "error");
+      this.notify(t("msg.multiSelection"), "error");
       return;
     }
     let data = contents ?? null;
-    if (contents === undefined) {
+    const read = !data || isBusy(data) || (data.text === null && data.html === null);
+    if (read) {
       try {
         data = await this.clipboard.system.read();
       } catch {
@@ -484,17 +581,30 @@ export class AppController {
       }
     }
     const clip = this.clipboard.clip.get();
-    const source = choosePasteSource(clip, data);
+    let source = choosePasteSource(clip, data);
     if (!source) {
-      if (data === null && !clip) this.notify("No se puede leer el portapapeles. Usa Ctrl+V para pegar.", "error");
+      this.notify(t("msg.clipboardUnread"), "error");
       return;
     }
     if (source.kind !== "internal" && (mode === "formats" || mode === "formulas")) {
-      this.notify("Solo se pueden pegar formatos o fórmulas copiados desde Sheetlight.", "error");
+      this.notify(t("msg.pasteOwnOnly"), "error");
       return;
     }
+    if (source.kind === "html" && (read || fromExcel(source.html))) {
+      const spreadsheet = await this.engine.clipboardSpreadsheet?.().catch(() => null);
+      if (spreadsheet) source = { ...source, spreadsheet };
+    }
     const target = activeRangeOf(selection);
-    const result = await this.apply([{ type: "paste", sheet: selection.sheet, target, source, mode }]);
+    const same = this.session === session && session.activeSheet === selection.sheet && session.changes === place.changes && !session.editor?.isEditing();
+    if (!same) {
+      this.notify(t("msg.pasteMoved"), "error");
+      return;
+    }
+    const now = session.selection.get();
+    const moved = JSON.stringify(now) !== JSON.stringify(selection);
+    const result = await this.apply([{ type: "paste", sheet: selection.sheet, target, source, mode }], session);
+    // Whoever has gone on to another cell stays there.
+    if (result && moved && session.activeSheet === selection.sheet) session.selection.set(now);
     if (result && source.kind === "internal" && source.cut) this.clipboard.clear();
   }
 
@@ -511,7 +621,7 @@ export class AppController {
     const session = this.session;
     if (!session) return;
     if (!handler) {
-      this.notify("Los gráficos todavía no están disponibles en esta versión.", "info");
+      this.notify(t("msg.chartsOff"), "info");
       return;
     }
     await handler({
@@ -551,7 +661,7 @@ export class AppController {
     if (!painter || !session || painter.sessionId !== session.id) return;
     const selection = session.selection.get();
     if (selection.sheet !== painter.sheet) {
-      this.notify("El formato solo se puede copiar dentro de la misma hoja.", "error");
+      this.notify(t("msg.painterSheet"), "error");
       this.stopFormatPainter();
       return;
     }

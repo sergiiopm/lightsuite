@@ -15,6 +15,10 @@ function fakeEditor(editing: boolean, accept = true) {
       if (accept) editor.editing = false;
       return accept;
     },
+    propose: (_, formula) => {
+      calls.push(formula);
+      editor.editing = true;
+    },
     cancel: () => {
       calls.push("cancel");
       editor.editing = false;
@@ -27,7 +31,7 @@ describe("chart integration seam", () => {
   it("keeps Insertar > Gráfico disabled until a handler is injected", async () => {
     const { controller, session } = await controllerSetup();
     const command = controller.registry.get("insert.chart");
-    expect(command?.label).toBe("Gráfico");
+    expect(command?.label).toBe("Insertar gráfico…");
     expect(command?.isEnabled?.()).toBe(false);
 
     const received: ChartInsertContext[] = [];

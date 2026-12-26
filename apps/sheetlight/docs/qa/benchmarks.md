@@ -1,22 +1,26 @@
-# Engine benchmarks
+# Benchmarks
 
-Benchmarks for every performance target in `docs/PLAN.md` that the engine
-controls, measured through the engine actor (the same path the Tauri
-commands take). Source: `src-tauri/benches/engine.rs`; the big files are
-generated deterministically at bench time (`src-tauri/benches/support/data.rs`)
-and never committed.
+Every performance target of `docs/PLAN.md`, in one command (Windows):
 
 ```bash
-cd src-tauri
-cargo bench --bench engine                      # release (LTO), all benchmarks
-cargo bench --bench engine -- open_csv recalc   # name filters
-SHEETLIGHT_BENCH_SCALE=0.1 cargo test --bench engine   # quick debug smoke run
+npm run bench                 # builds, measures the engine and then the app
+npm run bench -- --no-build   # again, with what is built: one minute
+npm run bench -- --jobs 6     # threads to build with
+npm run bench -- --published  # with the build that is published; building takes over 10 minutes
 ```
 
-CI: the **Benchmarks** workflow (`.github/workflows/bench.yml`, manual
-`workflow_dispatch`) runs the release build on `windows-latest` and puts the
-table in the job summary; every CI run also does a 1 % debug smoke run so the
-bench cannot rot.
+Run it on an idle PC. The usual build is that of the tests and the betas, with a
+lighter link than what is published, and takes about five minutes.
+
+- **Engine** (`src-tauri/benches/engine.rs`): through the engine actor, the same path as the
+  commands of the app. The big files are made on the spot (`benches/support/data.rs`) and never
+  committed. On its own, and with filters: `cd src-tauri && cargo bench --bench engine -- open_csv recalc`.
+- **App** (`tests/bench/run.mjs`): starts the real app and asks its page through the devtools
+  protocol. It has its own identifier and browser folder and its window is out of the screen, so an
+  installed Sheetlight is left alone, and only the processes it starts are closed.
+
+CI: the **Benchmarks** workflow (`.github/workflows/bench.yml`, by hand) runs the engine part on
+`windows-latest`; every CI run also does a 1 % debug run so the bench cannot rot.
 
 ## Targets
 
@@ -27,10 +31,39 @@ bench cannot rot.
 | Recalc 100k chained formulas < 200 ms | `recalc_chain` | < 200 ms | `setCells` A1 on `A2=A1+1 … A100000`, wall time of the apply (full recalc) |
 | Scroll / selection 60 fps, also at 1M rows | `fetch_blocks_csv`, `fetch_blocks_xlsx` | < 16 ms per viewport | `fetchBlocks` for a 50 x 20 viewport (4 blocks of 64 x 16) at random rows, the engine half of a scroll jump; the grid's 60 fps is measured by `tests/grid/browser/perf.test.ts` |
 | Save (no PLAN number) | `save_csv`, `save_xlsx` | = the open budget | `saveDocument` of the opened big file |
-| Edit on a big workbook | `edit_big` | info | `setCells` G2 on the 100k x 20 workbook: one full recalc of 2M cells |
-| Cold start < 1 s, idle RAM < 150 MB, installer < 15 MB | — | — | app-level: measured on the release build by the orchestrator (not reachable from the engine bench); the bench reports peak RSS per step for reference |
+| Edit on a big workbook | `edit_big`, `big_ops` | info | `setCells` G2 with a full recalc of 2M cells; inserting a row, deleting a column, sorting, bold and clearing a column, with the time to undo |
+| Cold start < 1 s | `start` | < 1000 ms | from starting the process to the first frame with a whole sheet (`sheetlight:sheet-drawn`), median of 5 |
+| Idle RAM < 150 MB | `idle memory` | < 150 MB | private working set of the app and its WebView2 processes, 8 s after starting |
+| Scroll 60 fps | `scroll …` | 60 fps | time between frames during 4 s of wheel over the two big files |
+| Installer < 15 MB | — | — | not measured here |
 
 ## Results
+
+### 2026-12-25, Windows, `quick` profile
+
+i5-13600KF, 32 GB, in use by other programs meanwhile, so take the times as a rough guide. "Before"
+is the same engine bench at the start of this work, on the same PC.
+
+| Benchmark | Target | Before | Now |
+|---|---|---|---|
+| start | < 1000 ms | — | 310–400 ms |
+| idle memory | < 150 MB | — | 97–100 MB |
+| scroll, 100k x 20 workbook and 1M row CSV | 60 fps | — | 144 fps (that of the screen), no late frames |
+| start with the 100k x 20 workbook | info | — | 0.9–1.2 s |
+| open_xlsx | < 2000 ms | 2605 ms | 450–670 ms |
+| save_xlsx | < 2000 ms | 4334 ms | 0.9–1.7 s |
+| open_csv | < 5000 ms | — | 410–510 ms |
+| save_csv | < 5000 ms | — | 610–750 ms |
+| recalc_chain | < 200 ms | — | 14–37 ms |
+| edit_big | info | — | 145–270 ms |
+| sort 100k x 20 | info | 88 s and 9.9 GB | 0.6 s |
+| insert a row | info | 6.6–13 s | 0.5 s |
+| delete a column | info | 3.5 s | 2.1 s |
+
+With the big workbook open, the app takes 375 MB, 172 MB of them in the engine.
+
+What is left to gain: deleting a column spends its two seconds in the formulas that the engine
+moves one by one, and `edit_big` in recalculating everything after each edit (IronCalc #849).
 
 ### 2026-10-14 — Linux container, **debug build** (not comparable with the targets)
 
@@ -61,15 +94,5 @@ What the debug run already shows:
   full viewport jump), on both backends.
 - **`recalc_chain` is already ~245 ms in debug**, so the release build should
   be well under 200 ms.
-- **CSV save memory**: peak RSS jumps from 91 MB to 247 MB while saving the
-  82 MB CSV: `save_document` holds the store's output, a lossy UTF-8 copy and
-  the re-encoded bytes at the same time (≈3x the file). It is the same code
-  path as the double-encoding bug (known-gaps `roundtrip_csv`); fixing it
-  should stream the store's bytes straight to the temp file.
 - **`save_xlsx` is the slowest path** (35 s debug, 1.3x the open). Watch it in
   the release run against the 2 s budget.
-
-### Release (Windows) — pending
-
-Run **Actions → Benchmarks → Run workflow** (defaults: all, scale 1, 3 runs)
-and paste the job-summary table here with its machine line.

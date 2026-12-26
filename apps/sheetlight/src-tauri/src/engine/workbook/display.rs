@@ -1,28 +1,42 @@
 //! Locale layer: display strings for the `es` locale and canonical inputs.
 //!
 //! The IronCalc model runs with locale/language `en` so formulas stay en-US
-//! (`=SUM(A1:A3,2)`). Everything the user *sees* is formatted here with
-//! IronCalc's public formatter and the `es` locale (`1.234,56 €`,
-//! `14/02/2025`). Booleans display `VERDADERO`/`FALSO`; errors keep the Excel
-//! codes (`#DIV/0!`), which Spanish Excel also shows.
+//! (`=SUM(A1:A3,2)`). Everything the user *sees* is formatted here in Spanish
+//! by `number_format` (`1.234,56 €`, `14/02/2025`). Booleans and errors are in the language of
+//! the functions (`VERDADERO`, `#N/D`), also as in Excel.
 
 use std::borrow::Cow;
 
 use ironcalc_base::expressions::token::Error as IcError;
-use ironcalc_base::formatter::format::format_number;
-use ironcalc_base::locale::{get_locale, Locale};
 use ironcalc_base::number_format::to_excel_precision_str;
 use ironcalc_base::types::{Cell, FormulaValue, SpillValue};
 
+use super::number_format;
 use crate::engine::types::{CellKind, CellValue};
 
-pub const TRUE_ES: &str = "VERDADERO";
-pub const FALSE_ES: &str = "FALSO";
+/// Booleans and errors as Excel in Spanish shows them (`src/editor/excel-names.json`).
+const SPANISH: [(&str, &str); 13] = [
+    ("TRUE", "VERDADERO"),
+    ("FALSE", "FALSO"),
+    ("#NULL!", "#¡NULO!"),
+    ("#DIV/0!", "#¡DIV/0!"),
+    ("#VALUE!", "#¡VALOR!"),
+    ("#REF!", "#¡REF!"),
+    ("#NAME?", "#¿NOMBRE?"),
+    ("#NUM!", "#¡NUM!"),
+    ("#N/A", "#N/D"),
+    ("#GETTING_DATA", "#OBTENIENDO_DATOS"),
+    ("#SPILL!", "#¡DESBORDAMIENTO!"),
+    ("#CALC!", "#CALC!"),
+    ("#FIELD!", "#¡CAMPO!"),
+];
 
-/// The display locale (Spanish).
-pub fn es_locale() -> &'static Locale {
-    #[allow(clippy::expect_used)]
-    get_locale("es").expect("IronCalc ships the es locale")
+fn word(english: &str, language: number_format::Language) -> Cow<'static, str> {
+    match SPANISH.iter().find(|(one, _)| *one == english) {
+        Some((_, spanish)) if language == number_format::Language::Es => Cow::Borrowed(spanish),
+        Some((one, _)) => Cow::Borrowed(one),
+        None => Cow::Owned(english.to_string()),
+    }
 }
 
 /// Raw value of a cell, borrowed when possible (shared strings are not cloned).
@@ -94,76 +108,59 @@ pub struct Shown<'a> {
     pub color: Option<&'static str>,
 }
 
-/// Formats a value for the grid / clipboard (es locale).
+/// What a boolean or an error shows with the functions in a language.
+pub fn shown_word(value: &RawValue<'_>, language: number_format::Language) -> Option<Cow<'static, str>> {
+    match value {
+        RawValue::Bool(true) => Some(word("TRUE", language)),
+        RawValue::Bool(false) => Some(word("FALSE", language)),
+        RawValue::Error(e) => Some(word(&e.to_string(), language)),
+        _ => None,
+    }
+}
+
+/// `VERDADERO` or `TRUE`, by the language of the functions.
+pub fn bool_word(value: bool) -> Cow<'static, str> {
+    word(if value { "TRUE" } else { "FALSE" }, number_format::region().words)
+}
+
+/// Formats a value for the grid and the clipboard, as the region has it.
 pub fn display<'a>(value: &'a RawValue<'a>, num_fmt: &str) -> Shown<'a> {
     match value {
         RawValue::Empty => Shown { text: Cow::Borrowed(""), color: None },
-        RawValue::Bool(true) => Shown { text: Cow::Borrowed(TRUE_ES), color: None },
-        RawValue::Bool(false) => Shown { text: Cow::Borrowed(FALSE_ES), color: None },
-        RawValue::Error(e) => Shown { text: Cow::Owned(e.to_string()), color: None },
+        RawValue::Bool(_) | RawValue::Error(_) => Shown { text: shown_word(value, number_format::region().words).unwrap_or_default(), color: None },
         RawValue::Text(t) => {
-            // A 4th format section (`;;;@`, `"x"@`) applies to text too; the
-            // common case (`General`, `@`, number formats) shows the text as is.
+            // Few formats say anything about texts.
+            if num_fmt != "@" && (num_fmt.contains('@') || num_fmt.contains(";;") || num_fmt.matches(';').count() > 2) {
+                if let Some((text, color)) = number_format::of(num_fmt).text(t) {
+                    return Shown { text: Cow::Owned(text), color };
+                }
+            }
             Shown { text: Cow::Borrowed(t.as_ref()), color: None }
         }
         RawValue::Number(n) => {
-            let (text, color) = format_number_es(*n, num_fmt);
+            let (text, color) = format_number(*n, num_fmt);
             Shown { text: Cow::Owned(text), color }
         }
     }
 }
 
-/// Formats a number with an Excel format code in the es locale.
-pub fn format_number_es(value: f64, num_fmt: &str) -> (String, Option<&'static str>) {
+/// Formats a number with an Excel format code, in Spanish and with the marks of the region.
+pub fn format_number(value: f64, num_fmt: &str) -> (String, Option<&'static str>) {
     if is_general(num_fmt) {
-        if let Some(text) = general_fast(value) {
-            return (text, None);
+        if value.fract() == 0.0 && value.abs() < 1.0e11 {
+            return (format!("{}", value as i64), None);
         }
+        return (number_format::general(value, number_format::region()), None);
     }
-    let formatted = format_number(value, num_fmt, es_locale());
-    let color = formatted.color.and_then(format_color);
-    (formatted.text, color)
+    number_format::of(num_fmt).number(value, number_format::region())
 }
 
 pub fn is_general(num_fmt: &str) -> bool {
     num_fmt.eq_ignore_ascii_case("general")
 }
 
-/// Fast path for `General` (same output as IronCalc's formatter for values in
-/// `[1e-8, 1e11)`, with a decimal comma).
-fn general_fast(value: f64) -> Option<String> {
-    if value == 0.0 {
-        return Some("0".to_string());
-    }
-    let abs = value.abs();
-    if !(1.0e-8..1.0e11).contains(&abs) {
-        return None;
-    }
-    if value.fract() == 0.0 && abs < 1.0e15 {
-        return Some(format!("{}", value as i64));
-    }
-    let mut text = format!("{value:.9}");
-    while text.ends_with('0') {
-        text.pop();
-    }
-    if text.ends_with('.') {
-        text.pop();
-    }
-    Some(text.replace('.', ","))
-}
-
-/// IronCalc color token index → `#rrggbb`. Names map to 0..=6 (black, white,
-/// red, green, blue, yellow, magenta); `[ColorN]` maps to N (Excel palette).
-fn format_color(index: i32) -> Option<&'static str> {
-    const NAMED: [&str; 7] = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff"];
-    if (0..7).contains(&index) {
-        return Some(NAMED[index as usize]);
-    }
-    EXCEL_PALETTE.get((index - 1) as usize).copied()
-}
-
 /// Excel's legacy 56-color palette (`[Color1]`..`[Color56]`).
-const EXCEL_PALETTE: [&str; 56] = [
+pub(super) const EXCEL_PALETTE: [&str; 56] = [
     "#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#800000", "#008000",
     "#000080", "#808000", "#800080", "#008080", "#c0c0c0", "#808080", "#9999ff", "#993366", "#ffffcc", "#ccffff",
     "#660066", "#ff8080", "#0066cc", "#ccccff", "#000080", "#ff00ff", "#ffff00", "#00ffff", "#800080", "#800000",
@@ -265,38 +262,48 @@ mod tests {
 
     #[test]
     fn spanish_number_formats() {
-        assert_eq!(format_number_es(1234.56, "#,##0.00 \"€\"").0, "1.234,56 €");
-        assert_eq!(format_number_es(45702.0, "dd/mm/yyyy").0, "14/02/2025");
-        assert_eq!(format_number_es(0.256, "0.0%").0, "25,6%");
-        assert_eq!(format_number_es(1234.5, "general").0, "1234,5");
-        assert_eq!(format_number_es(1234.5, "General").0, "1234,5");
-        assert_eq!(format_number_es(-3.0, "0.00").0, "-3,00");
-        assert_eq!(format_number_es(1.0 / 3.0, "general").0, "0,333333333");
-        assert_eq!(format_number_es(42.0, "general").0, "42");
+        assert_eq!(format_number(1234.56, "#,##0.00 \"€\"").0, "1.234,56 €");
+        assert_eq!(format_number(45702.0, "dd/mm/yyyy").0, "14/02/2025");
+        assert_eq!(format_number(0.256, "0.0%").0, "25,6%");
+        assert_eq!(format_number(1234.5, "general").0, "1234,5");
+        assert_eq!(format_number(1234.5, "General").0, "1234,5");
+        assert_eq!(format_number(-3.0, "0.00").0, "-3,00");
+        assert_eq!(format_number(1.0 / 3.0, "general").0, "0,333333333");
+        assert_eq!(format_number(42.0, "general").0, "42");
     }
 
     #[test]
-    fn general_fast_path_matches_ironcalc() {
-        for v in [0.5, 1.25, 123456.789, -0.001, 99999999999.0, 3.0e-7, 1.0 / 7.0, 1e10 + 0.5] {
-            let fast = general_fast(v).unwrap();
-            let slow = format_number(v, "general", es_locale()).text;
-            assert_eq!(fast, slow, "value {v}");
+    fn rounds_what_it_shows_as_excel_does() {
+        for (value, format, shown) in [
+            (4048.395, "#,##0.00", "4.048,40"),
+            (1.005, "0.00", "1,01"),
+            (-2.675, "0.00", "-2,68"),
+            (1.004, "0.00", "1,00"),
+            (0.999999999999999, "0.000000000000000", "0,999999999999999"),
+            (9.5 / 24.0, "hh:mm", "09:30"),
+            (1.0 / 3.0, "h:mm:ss", "8:00:00"),
+            (11.499_8 / 24.0, "hh:mm", "11:29"),
+            (11.499_99 / 24.0, "hh:mm", "11:30"),
+            (0.999_997, "[h]:mm:ss", "24:00:00"),
+            (46_000.0 + 11.0 / 24.0, "dd/mm/yyyy h:mm", "09/12/2025 11:00"),
+        ] {
+            assert_eq!(format_number(value, format).0, shown, "{value} {format}");
         }
     }
 
     #[test]
     fn number_format_colors() {
-        let (text, color) = format_number_es(-5.0, "0;[Red]-0");
+        let (text, color) = format_number(-5.0, "0;[Red]-0");
         assert_eq!(text, "-5");
         assert_eq!(color, Some("#ff0000"));
-        assert_eq!(format_number_es(5.0, "0;[Red]-0").1, None);
+        assert_eq!(format_number(5.0, "0;[Red]-0").1, None);
     }
 
     #[test]
     fn booleans_and_errors_display() {
         assert_eq!(display(&RawValue::Bool(true), "general").text, "VERDADERO");
         assert_eq!(display(&RawValue::Bool(false), "general").text, "FALSO");
-        assert_eq!(display(&RawValue::Error(IcError::DIV), "general").text, "#DIV/0!");
+        assert_eq!(display(&RawValue::Error(IcError::DIV), "general").text, "#¡DIV/0!");
     }
 
     #[test]

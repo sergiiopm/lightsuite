@@ -1,6 +1,6 @@
 # Test corpus
 
-Realistic Spanish workbooks and CSVs used by the engine, file-layer, e2e and
+Realistic Spanish workbooks and CSVs used by the engine, file-layer and
 benchmark tests. Everything here is produced by a deterministic generator; the
 expected values are computed independently in Python (`corpus_lib/esfmt.py`),
 never read back from a spreadsheet engine.
@@ -192,7 +192,8 @@ Each has a small `.expected.json` (rows, cols, CSV options, a few cells).
 
 ## Known gaps found by the IronCalc baseline (2026-10-14, rev `341ec87`)
 
-Listed cell by cell in `known-gaps.json` (section `ironcalc`); WS2 owns the fixes or workarounds.
+Listed cell by cell in `known-gaps.json` (section `ironcalc`). They are what IronCalc does on its
+own: Sheetlight corrects 1, 2 and 4.
 
 1. **Time and x.xx5 rounding**: IronCalc formats the raw double; Excel rounds
    to 15 significant digits first. Times built with `A3+TIME(0,30,0)` show
@@ -210,24 +211,8 @@ Booleans and errors are not display-checked in the baseline: the es display
 (`VERDADERO`/`FALSO`, error text) is a Sheetlight decision checked at the
 backend level (`engine_corpus.rs`); see `docs/qa/excel-behavior.md`.
 
-## Bugs found through the engine actor (2026-10-14, WS5)
+## Gaps through the engine
 
-Recorded in `known-gaps.json` (and as ignored tests); owners in parentheses.
-
-1. **CSV save double-encodes** (WS2/WS3): `csv_store::write_csv` already
-   encodes and adds the BOM, then `save_document` decodes it lossily and
-   encodes again. Windows-1252 accents become `?`, UTF-16 output is garbage,
-   UTF-8 gets two BOMs (section `roundtrip_csv`).
-2. **Detected encoding `utf-8-bom`** is not a `CsvOptions.encoding` value
-   (WS3, contract) (sections `csv_store`, `roundtrip_csv`).
-3. **`.xls` 3-D area references** to another sheet are rewritten to the
-   formula's own sheet (`Empleados!$C$2:$C$25` → `Resumen!$C$2:$C$25`), so
-   `COUNTIF`/`SUMIF`/`MAX` read the wrong data (WS3) (section `workbook`).
-4. **Active autofilter criteria of a file are not imported**: range and hidden
-   rows are, `filteredCols` is empty (WS2/WS3) (section `workbook`).
-5. **Transpose paste** shifts formula references instead of transposing them
-   (WS2) (`excel_behavior.rs`, ignored).
-6. **Reference intersection / union operators** are rejected on input
-   (IronCalc parser) (`engine_functions.rs` `KNOWN`).
-7. Charts are not extracted until WS6 replaces the `parse_chart_xml` stub
-   (sections `inspect`, `fidelity`; pending, not a bug).
+`known-gaps.json`, section `workbook`: formulas that the engine writes in another way (`@INDEX`,
+parentheses), the formats of `.xls` files, which are not read, and `-0,00 €` for a result that is
+almost 0. The rest of what differs from Excel is in `docs/qa/FINDINGS.md`.

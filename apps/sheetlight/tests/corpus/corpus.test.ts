@@ -39,7 +39,7 @@ interface Expected {
 
 const FIDELITY_FEATURES = new Set([
   "charts", "images", "shapes", "comments", "dataValidation", "autoFilter", "conditionalFormatting",
-  "pivotTables", "tables", "macros", "externalLinks", "sparklines", "slicers", "other",
+  "pivotTables", "tables", "macros", "externalLinks", "sparklines", "slicers", "chartSheets", "other",
 ]);
 
 const dataFiles = readdirSync(filesDir).filter((n) => !n.endsWith(".expected.json") && !n.startsWith("."));

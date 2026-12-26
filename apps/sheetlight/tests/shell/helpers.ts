@@ -1,4 +1,4 @@
-import type { DocumentInfo, OpenOptions } from "@/engine/contract";
+import type { DocumentInfo, OpenOptions, SaveOptions, SaveResult } from "@/engine/contract";
 import { MemoryEngine } from "@/engine/memory-engine";
 import type { FileGateway, PickedFile } from "@/hooks/file-gateway";
 import { SessionManager, type SessionManagerHooks } from "@/hooks/session-manager";
@@ -8,6 +8,8 @@ export class PathMemoryEngine extends MemoryEngine {
   readonly files = new Map<string, string>();
   readonly opened: Array<{ path: string; options?: OpenOptions }> = [];
   readonly saved: Array<{ path: string; format: string }> = [];
+  /** What saving gives instead of a saved file. */
+  answer: (path: string, options: SaveOptions) => SaveResult | null = () => null;
 
   override async openDocument(path: string, options?: OpenOptions): Promise<DocumentInfo> {
     this.opened.push({ path, options });
@@ -18,6 +20,8 @@ export class PathMemoryEngine extends MemoryEngine {
 
   override async saveDocument(...args: Parameters<MemoryEngine["saveDocument"]>) {
     this.saved.push({ path: args[1], format: args[2].format });
+    const answer = this.answer(args[1], args[2]);
+    if (answer) return answer;
     return super.saveDocument(...args);
   }
 }

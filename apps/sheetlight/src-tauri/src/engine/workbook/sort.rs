@@ -2,23 +2,21 @@
 //! formulas move with their row (relative references shift like a copy),
 //! and rows hidden by a filter stay where they are.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use super::filter::{sort_key, SortKey as ValueKey};
 use super::history::Batch;
 use super::ops::invalid;
-use super::paste::CellData;
 use super::queries::hidden_rows;
 use super::{ic_col, ic_row, WorkbookBackend};
 use crate::engine::types::*;
 
 impl WorkbookBackend {
     pub(crate) fn op_sort(&mut self, b: &mut Batch, sheet: SheetId, range: CellRange, keys: &[SortKey], has_header: bool) -> EngineResult<()> {
-        let sheet_index = self.sheet_index(sheet)?;
         if keys.is_empty() {
             return Ok(());
         }
-        let range = self.current_region(sheet, range)?;
+        let range = self.sort_range(sheet, range)?;
         if keys.iter().any(|k| k.col < range.c0 || k.col > range.c1) {
             return Err(invalid("La columna de ordenación está fuera del rango."));
         }
@@ -30,6 +28,9 @@ impl WorkbookBackend {
         if (range.r1 - first + 1) as u64 * (range.c1 - range.c0 + 1) as u64 > 5_000_000 {
             return Err(EngineError::new(EngineErrorCode::TooLarge, "El rango es demasiado grande para ordenarlo."));
         }
+        if self.splits_table(sheet, CellRange { r0: first, ..range }) {
+            return Err(invalid("No se puede ordenar solo una parte de una tabla."));
+        }
         {
             let ws = self.worksheet(sheet)?;
             if ws.merged_cells.iter().any(|m| {
@@ -39,6 +40,11 @@ impl WorkbookBackend {
             }) {
                 return Err(invalid("No se puede ordenar un rango con celdas combinadas."));
             }
+        }
+
+        if b.recalc && b.changed() {
+            // The rows go by the results of what was done before in the batch.
+            self.um.evaluate();
         }
 
         // Rows taking part (visible ones) and their keys.
@@ -84,16 +90,52 @@ impl WorkbookBackend {
             return Ok(());
         }
 
-        let (c0, c1) = (ic_col(range.c0), ic_col(range.c1));
-        let snapshot = self.read_cells(sheet_index, (ic_row(first), c0, ic_row(range.r1), c1))?;
         // Destination row → source row (0-based), only for rows that move.
-        let moves: Vec<(u32, u32)> =
-            order.iter().enumerate().map(|(i, src)| (rows[i], rows[*src])).filter(|(d, s)| d != s).collect();
+        let moves: Vec<(u32, u32)> = order.iter().enumerate().map(|(i, src)| (rows[i], rows[*src])).filter(|(d, s)| d != s).collect();
+        #[cfg(test)]
+        let retyped = self.many == usize::MAX && {
+            self.retype_rows(b, self.sheet_index(sheet)?, range, &moves)?;
+            true
+        };
+        #[cfg(not(test))]
+        let retyped = false;
+        if !retyped {
+            self.permute_rows(b, sheet, range, &moves)?;
+        }
 
+        // Notes travel with their row.
+        let extra = self.extra_mut(sheet);
+        if let Some(csv) = extra.csv.as_mut() {
+            csv.permute(&moves);
+        }
+        let mut moved_notes = Vec::new();
+        for (dest, src) in &moves {
+            for ((_, col), text) in extra.comments.range((*src, range.c0)..=(*src, range.c1)) {
+                moved_notes.push(((*dest, *col), text.clone()));
+            }
+        }
+        let rows: HashSet<u32> = moves.iter().map(|m| m.0).collect();
+        extra.comments.retain(|(r, c), _| !(rows.contains(r) && (range.c0..=range.c1).contains(c)));
+        extra.comments.extend(moved_notes);
+
+        b.affected += moves.len() as u64;
+        b.data(sheet);
+        b.select(sheet, vec![range]);
+        Ok(())
+    }
+
+    /// Moves rows by typing them again, to compare with `permute_rows`.
+    #[cfg(test)]
+    fn retype_rows(&mut self, b: &mut Batch, sheet_index: u32, range: CellRange, moves: &[(u32, u32)]) -> EngineResult<()> {
+        use super::paste::CellData;
+        use std::collections::HashMap;
+        let (c0, c1) = (ic_col(range.c0), ic_col(range.c1));
+        let first = moves.iter().map(|m| m.0).min().unwrap_or(range.r0);
+        let snapshot = self.read_cells(sheet_index, (ic_row(first), c0, ic_row(range.r1), c1))?;
         // 1. Values and styles of every moved row in one in-place write.
         let mut block: HashMap<(i32, i32), CellData> = HashMap::new();
         let (mut lo, mut hi) = (u32::MAX, 0);
-        for (dest, src) in &moves {
+        for (dest, src) in moves {
             lo = lo.min(*dest);
             hi = hi.max(*dest);
             for col in c0..=c1 {
@@ -115,7 +157,7 @@ impl WorkbookBackend {
         self.write_block_in_place(b, sheet_index, (ic_row(lo), c0, ic_row(hi), c1), &block)?;
 
         // 2. Rows with formulas are pasted as a copy so relative references shift.
-        for (dest, src) in &moves {
+        for (dest, src) in moves {
             let row: HashMap<(i32, i32), CellData> = (c0..=c1)
                 .filter_map(|col| snapshot.get(&(ic_row(*src), col)).map(|c| ((ic_row(*src), col), c.clone())))
                 .collect();
@@ -124,27 +166,6 @@ impl WorkbookBackend {
                 self.paste_cells(b, sheet_index, (ic_row(*dest), c0), sheet_index, rect, &row, false)?;
             }
         }
-
-        // 3. Notes travel with their row.
-        let extra = self.extra_mut(sheet);
-        let mut moved_notes = Vec::new();
-        for (dest, src) in &moves {
-            for col in range.c0..=range.c1 {
-                if let Some(text) = extra.comments.get(&(*src, col)) {
-                    moved_notes.push(((*dest, col), text.clone()));
-                }
-            }
-        }
-        for (dest, _) in &moves {
-            extra.comments.retain(|(r, c), _| !(*r == *dest && *c >= range.c0 && *c <= range.c1));
-        }
-        for (key, text) in moved_notes {
-            extra.comments.insert(key, text);
-        }
-
-        b.affected += moves.len() as u64;
-        b.data(sheet);
-        b.select(sheet, vec![range]);
         Ok(())
     }
 }

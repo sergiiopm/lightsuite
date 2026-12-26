@@ -85,6 +85,14 @@ pub struct FieldSpan {
     pub end: u32,
     /// Quoted field containing doubled quotes: needs unescaping.
     pub escaped: bool,
+    /// Where the closing quote is when more text follows it (`"abc"def` is `abcdef`, as in Excel).
+    pub close: Option<u32>,
+}
+
+impl FieldSpan {
+    fn plain(start: usize, end: usize) -> Self {
+        Self { start: start as u32, end: end as u32, escaped: false, close: None }
+    }
 }
 
 /// Parses one record starting at `pos`. Pushes field spans (content without
@@ -128,14 +136,12 @@ pub fn parse_record(buf: &[u8], pos: usize, delim: u8, eof: bool, fields: &mut V
                     }
                 }
             }
-            // Lenient: characters after the closing quote up to the delimiter
-            // are appended (`"abc"def` -> `abc"def` would be odd; Excel keeps
-            // `abcdef`). We keep the quoted part and skip stray text.
             let mut k = j;
             while k < buf.len() && buf[k] != delim && buf[k] != b'\n' && buf[k] != b'\r' {
                 k += 1;
             }
-            fields.push(FieldSpan { start: start as u32, end: end as u32, escaped });
+            let close = (k > j).then_some(end as u32);
+            fields.push(FieldSpan { start: start as u32, end: if close.is_some() { k } else { end } as u32, escaped, close });
             if k >= buf.len() {
                 if !eof {
                     return None;
@@ -152,7 +158,7 @@ pub fn parse_record(buf: &[u8], pos: usize, delim: u8, eof: bool, fields: &mut V
         match memchr3(delim, b'\n', b'\r', &buf[i..]) {
             Some(off) => {
                 let k = i + off;
-                fields.push(FieldSpan { start: i as u32, end: k as u32, escaped: false });
+                fields.push(FieldSpan::plain(i, k));
                 if buf[k] == delim {
                     i = k + 1;
                     continue;
@@ -163,7 +169,7 @@ pub fn parse_record(buf: &[u8], pos: usize, delim: u8, eof: bool, fields: &mut V
                 if !eof {
                     return None;
                 }
-                fields.push(FieldSpan { start: i as u32, end: buf.len() as u32, escaped: false });
+                fields.push(FieldSpan::plain(i, buf.len()));
                 return Some(buf.len());
             }
         }
@@ -189,16 +195,19 @@ pub fn field_text<'a>(buf: &'a [u8], span: FieldSpan, scratch: &'a mut String) -
     let bytes = &buf[span.start as usize..span.end as usize];
     // The buffer is valid UTF-8 and spans start/end at ASCII bytes.
     let text = std::str::from_utf8(bytes).unwrap_or("");
-    if !span.escaped {
-        return text;
-    }
+    let (quoted, after) = match span.close {
+        Some(close) => (&text[..(close - span.start) as usize], &text[(close - span.start) as usize + 1..]),
+        None if !span.escaped => return text,
+        None => (text, ""),
+    };
     scratch.clear();
-    let mut rest = text;
+    let mut rest = quoted;
     while let Some(p) = rest.find("\"\"") {
         scratch.push_str(&rest[..=p]);
         rest = &rest[p + 2..];
     }
     scratch.push_str(rest);
+    scratch.push_str(after);
     scratch
 }
 
@@ -245,37 +254,50 @@ pub fn detect_delimiter(sample: &str, eof: bool) -> u8 {
     best.1
 }
 
-/// Decides the decimal separator for non-comma-delimited files by counting
-/// Spanish-style (`1.234,56`, `12,5`) vs English-style (`1,234.56`, `12.5`)
-/// numbers in the sample.
-pub fn detect_decimal(sample: &str, delim: u8, eof: bool) -> u8 {
-    if delim == b',' {
-        return b'.';
-    }
+/// Decides the decimal separator by counting Spanish-style (`1.234,56`, `12,5`) vs English-style
+/// (`1,234.56`, `12.5`) numbers in the sample, and says whether there was any. Without them (only
+/// `1.234`, or whole numbers) it is the comma, as in Excel in Spanish, except when the comma
+/// separates the fields.
+pub fn detect_decimal(sample: &str, delim: u8, eof: bool) -> (u8, bool) {
     let buf = sample.as_bytes();
     let mut fields = Vec::new();
     let mut scratch = String::new();
     let (mut comma, mut dot) = (0usize, 0usize);
     let mut pos = 0;
-    let mut records = 0;
-    while pos < buf.len() && records < 200 {
+    while pos < buf.len() {
         let Some(next) = parse_record(buf, pos, delim, eof, &mut fields) else { break };
-        for span in fields.clone() {
-            let text = field_text(buf, span, &mut scratch).trim();
-            match classify_decimal(text) {
+        for span in &fields {
+            match decimal_evidence(field_text(buf, *span, &mut scratch)) {
                 Some(b',') => comma += 1,
                 Some(_) => dot += 1,
                 None => {}
             }
         }
         pos = next;
-        records += 1;
     }
-    if comma > dot {
-        b','
-    } else {
-        b'.'
+    let comma_wins = if delim == b',' { comma > dot } else { comma >= dot };
+    (if comma_wins { b',' } else { b'.' }, comma + dot > 0)
+}
+
+/// The line break of the first record, `\r\n` when there is none.
+pub fn detect_newline(sample: &str, delim: u8) -> &'static str {
+    let end = parse_record(sample.as_bytes(), 0, delim, true, &mut Vec::new()).unwrap_or(0);
+    match &sample.as_bytes()[..end] {
+        [.., b'\r', b'\n'] => "\r\n",
+        [.., b'\n'] => "\n",
+        [.., b'\r'] => "\r",
+        _ => "\r\n",
     }
+}
+
+/// The decimal separator that a field shows without a doubt.
+pub fn decimal_evidence(field: &str) -> Option<u8> {
+    let first = *field.as_bytes().first()?;
+    if first > b'9' || memchr::memchr2(b',', b'.', field.as_bytes()).is_none() {
+        return None;
+    }
+    let text = field.trim();
+    classify_decimal(text.strip_suffix('%').unwrap_or(text).trim_end())
 }
 
 /// `Some(b',')` for unambiguous decimal-comma numbers, `Some(b'.')` for
@@ -356,10 +378,13 @@ mod tests {
 
     #[test]
     fn detects_decimal() {
-        assert_eq!(detect_decimal("a;b\n1.234,56;12,5\n3;4\n", b';', true), b',');
-        assert_eq!(detect_decimal("a;b\n1234.56;12.5\n", b';', true), b'.');
-        assert_eq!(detect_decimal("a,b\n1,5\n", b',', true), b'.');
-        assert_eq!(detect_decimal("a;b\n1.234;2.345\n", b';', true), b'.', "ambiguous stays '.'");
+        assert_eq!(detect_decimal("a;b\n1.234,56;12,5\n3;4\n", b';', true), (b',', true));
+        assert_eq!(detect_decimal("a;b\n1234.56;12.5\n", b';', true), (b'.', true));
+        assert_eq!(detect_decimal("a,b\n1,5\n", b',', true), (b'.', false));
+        assert_eq!(detect_decimal("a;b\n1.234;2.500\n", b';', true), (b',', false), "whole thousands");
+        assert_eq!(detect_decimal("a,b\n1.234,2.500\n", b',', true), (b'.', false));
+        assert_eq!(detect_decimal("a,b\nx,\"12,50\"\n", b',', true), (b',', true));
+        assert_eq!(detect_decimal("a;b\n1.234;12.5\n", b';', true), (b'.', true));
     }
 
     #[test]

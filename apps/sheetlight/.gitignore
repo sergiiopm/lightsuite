@@ -33,6 +33,5 @@ tests/corpus/generated/
 tests/corpus/.venv/
 __pycache__/
 tests/bench/results/
-tests/e2e/.output/
 test-results/
 playwright-report/

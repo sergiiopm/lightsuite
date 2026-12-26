@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { EngineError, type EngineOp } from "@/engine/contract";
+import { EngineError, type EngineOp, type RuleBreach } from "@/engine/contract";
 import { MemoryEngine } from "@/engine/memory-engine";
 import type { CellAddress, CellRange, DocumentId, SheetId } from "@/engine/types";
 import { createSelectionStore, singleCellSelection, type SelectionStore } from "@/model/selection";
@@ -24,6 +24,9 @@ interface Harness {
   session: EditSession;
   commits: Array<{ ops: EngineOp[]; move: CommitMove }>;
   failNext: EngineError | null;
+  shortened: string[];
+  /** What the data validation says of each text. */
+  rule: ((input: string) => RuleBreach | null) | null;
 }
 
 async function setup(options: { valueAutoComplete?: boolean } = {}): Promise<Harness> {
@@ -32,7 +35,7 @@ async function setup(options: { valueAutoComplete?: boolean } = {}): Promise<Har
   const sheet = info.activeSheet;
   const selection = createSelectionStore(singleCellSelection(sheet));
   const grid = new FakeGrid();
-  const h: Harness = { engine, doc: info.doc, sheet, selection, grid, session: null as unknown as EditSession, commits: [], failNext: null };
+  const h: Harness = { engine, doc: info.doc, sheet, selection, grid, session: null as unknown as EditSession, commits: [], failNext: null, shortened: [], rule: null };
   h.session = new EditSession({
     engine,
     doc: info.doc,
@@ -43,7 +46,9 @@ async function setup(options: { valueAutoComplete?: boolean } = {}): Promise<Har
       { id: 99, name: "Mi hoja", hidden: false },
     ],
     onNavigateSheet: (id, range) => navigations.push({ id, range }),
-    onCommit: async (ops, move) => {
+    onCommit: async (typed, move) => {
+      const ops = typed instanceof Promise ? await typed : typed;
+      if (!ops.length) return;
       h.commits.push({ ops, move });
       if (h.failNext) {
         const e = h.failNext;
@@ -52,9 +57,13 @@ async function setup(options: { valueAutoComplete?: boolean } = {}): Promise<Har
       }
       await engine.apply(info.doc, ops);
     },
+    checkRule: () => (h.rule ? async (input) => h.rule!(input) : null),
+    onShortened: (typed) => h.shortened.push(typed),
     now: () => new Date(2025, 5, 10),
     valueAutoComplete: options.valueAutoComplete,
   });
+  // The formula bar has asked for the cells where the tests write.
+  for (let row = 0; row < 6; row += 1) for (let col = 0; col < 6; col += 1) await h.session.cache.get(sheet, { row, col });
   return h;
 }
 
@@ -92,7 +101,7 @@ describe("EditSession — start and commit", () => {
     expect(s).toMatchObject({ status: "editing", mode: "enter", text: "12,5", cell: A1, surface: "cell" });
     expect(h.session.handleKey(key("Enter"))).toBe(true);
     expect(h.session.getState().status).toBe("idle");
-    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "12.5" }]);
+    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "12.5", typed: "12,5" }]);
     expect(h.commits[0].move).toBe("down");
     expect(h.selection.get().active).toEqual({ row: 1, col: 0 });
     expect(h.grid.focused).toBeGreaterThan(0);
@@ -100,10 +109,37 @@ describe("EditSession — start and commit", () => {
     expect((await h.engine.getCell(h.doc, h.sheet, A1)).input).toBe("12.5");
   });
 
+  it("what the data validation refuses comes back selected, and may be kept", async () => {
+    h.rule = (input) => (input === "ok" ? null : { level: "warning", title: "Nota", text: "Mejor ok." });
+    type(h, "no");
+    h.session.handleKey(key("Enter"));
+    await flush();
+    expect(h.commits).toHaveLength(0);
+    expect(h.session.getState()).toMatchObject({ text: "no", selStart: 0, selEnd: 2, error: "Mejor ok.", breach: { level: "warning", title: "Nota" }, cell: A1 });
+    expect(h.selection.get().active).toEqual(A1);
+    h.session.dismissError();
+    expect(h.session.getState()).toMatchObject({ status: "editing", breach: null, selStart: 0, selEnd: 2 });
+    h.session.setText("ok", 2, 2, "insertText");
+    h.session.handleKey(key("Enter"));
+    await flush();
+    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "ok" }]);
+    // Now in a cell of which nothing is known yet.
+    const far = { row: 20, col: 3 };
+    type(h, "no", far);
+    h.session.handleKey(key("Enter"));
+    await flush();
+    await flush();
+    expect(h.session.getState()).toMatchObject({ breach: { level: "warning" }, cell: far });
+    h.session.acceptBreach();
+    await flush();
+    expect(cellsOf(h, 1)).toEqual([{ ...far, input: "no" }]);
+    expect(h.session.isEditing()).toBe(false);
+  });
+
   it("sends the number format of typed dates, percents and currency", () => {
     type(h, "14/02/2025");
     h.session.handleKey(key("Enter"));
-    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "45702", numFmt: "dd/mm/yyyy" }]);
+    expect(cellsOf(h)).toEqual([{ row: 0, col: 0, input: "45702", numFmt: "mm-dd-yy", typed: "14/02/2025" }]);
   });
 
   it("Shift+Enter moves up, Tab right, Shift+Tab left", () => {
@@ -221,7 +257,17 @@ describe("EditSession — start and commit", () => {
     type(h, "5%");
     h.session.handleKey(key("Enter", { ctrlKey: true }));
     expect(cellsOf(h)).toHaveLength(3);
-    expect(cellsOf(h)[2]).toEqual({ row: 2, col: 0, input: "0.05", numFmt: "0%" });
+    expect(cellsOf(h)[2]).toEqual({ row: 2, col: 0, input: "0.05", numFmt: "0%", typed: "5%" });
+  });
+
+  it("Ctrl+Enter does not fill only a part", () => {
+    const range = { r0: 0, c0: 0, r1: 300_000, c1: 0 };
+    h.selection.set({ sheet: h.sheet, ranges: [range], activeRange: 0, active: A1, anchor: A1, kind: "cells" });
+    type(h, "5");
+    h.session.handleKey(key("Enter", { ctrlKey: true }));
+    expect(h.commits).toHaveLength(0);
+    expect(h.session.getState()).toMatchObject({ status: "editing", text: "5" });
+    expect(h.session.getState().error).toMatch(/200/);
   });
 
   it("Enter and Tab walk a multi-cell selection", () => {
@@ -263,10 +309,74 @@ describe("EditSession — start and commit", () => {
   });
 });
 
+describe("EditSession — typing faster than the engine answers", () => {
+  /** The engine takes its time to say what a cell has. */
+  async function slow(numFmt?: string) {
+    const h = await setup();
+    if (numFmt) await h.engine.apply(h.doc, [{ type: "setStyle", sheet: h.sheet, ranges: [{ r0: 0, c0: 0, r1: 9, c1: 0 }], patch: { numFmt } }]);
+    h.session.cache.clear();
+    return h;
+  }
+
+  it("a code with zeros stays whole in a cell with the format of texts, without a notice", async () => {
+    const h = await slow("@");
+    type(h, "0012");
+    h.session.commit("down", "enter");
+    expect(h.selection.get().active).toEqual({ row: 1, col: 0 });
+    type(h, "=foo(");
+    h.session.commit("down", "enter");
+    await flush();
+    await flush();
+    expect(h.shortened).toEqual([]);
+    const written = h.commits.map((_, at) => cellsOf(h, at)[0]).sort((a, b) => a.row - b.row);
+    expect(written.map(({ typed, input }) => typed ?? input)).toEqual(["0012", "=foo("]);
+    expect(h.session.isEditing()).toBe(false);
+  });
+
+  it("a percentage stays one", async () => {
+    const h = await slow("0%");
+    type(h, "12");
+    h.session.commit("down", "enter");
+    await flush();
+    expect(cellsOf(h)[0].input).toBe("0.12");
+  });
+
+  it("what is added to a cell does not take away what it had", async () => {
+    const h = await setup();
+    await h.engine.apply(h.doc, [{ type: "setCells", sheet: h.sheet, cells: [{ row: 0, col: 0, input: "hola" }] }]);
+    h.session.cache.clear();
+    h.session.start({ cell: A1, source: "f2" });
+    h.session.setText("s", 1, 1, "insertText");
+    h.session.commit("down", "enter");
+    await flush();
+    expect(cellsOf(h)[0].input).toBe("holas");
+  });
+
+  it("a wrong formula is told once that it is known that the cell is not a text", async () => {
+    const h = await slow();
+    type(h, "=foo(");
+    expect(h.session.commit("down", "enter")).toBe(false);
+    await flush();
+    expect(h.session.getState().error).toMatch(/foo/i);
+    expect(h.commits).toHaveLength(0);
+  });
+});
+
 describe("EditSession — formulas", () => {
   let h: Harness;
   beforeEach(async () => {
     h = await setup();
+  });
+
+  it("proposes a sum with its cells chosen, in the language of the user", () => {
+    h.session.propose(A1, "=SUBTOTAL(9,B2:B6)");
+    const s = h.session.getState();
+    expect(s.text).toBe("=SUBTOTALES(9;B2:B6)");
+    expect(s.text.slice(s.selStart, s.selEnd)).toBe("B2:B6");
+    h.session.handleKey(key("Enter"));
+    expect(cellsOf(h)).toMatchObject([{ row: 0, col: 0, input: "=SUBTOTAL(9,B2:B6)" }]);
+    h.session.propose(A1, "=SUM()");
+    expect(h.session.getState()).toMatchObject({ text: "=SUMA()", selStart: 6, selEnd: 6 });
   });
 
   it("auto-closes parentheses on commit", () => {
@@ -281,7 +391,8 @@ describe("EditSession — formulas", () => {
     h.session.handleKey(key("Enter"));
     const s = h.session.getState();
     expect(s.status).toBe("editing");
-    expect(s.error).toMatch(/Hay un problema con esta fórmula/);
+    expect(s.error).toMatch(/Falta algo detrás de \+/);
+    expect(s).toMatchObject({ selStart: 3, selEnd: 4 });
     expect(h.commits).toHaveLength(0);
     h.session.handleKey(key("Enter"));
     expect(h.session.getState().error).toBeNull();
@@ -290,13 +401,13 @@ describe("EditSession — formulas", () => {
 
   it("reopens the editor when the engine rejects the formula", async () => {
     h.failNext = new EngineError("invalidFormula", "La fórmula contiene un error.");
-    type(h, "=FOO(");
+    type(h, "=SUMA(1");
     expect(h.session.getState().completion).toBeNull();
     h.session.handleKey(key("Enter"));
     expect(h.selection.get().active).toEqual({ row: 1, col: 0 });
     await flush();
     const s = h.session.getState();
-    expect(s).toMatchObject({ status: "editing", cell: A1, text: "=FOO()", error: "La fórmula contiene un error." });
+    expect(s).toMatchObject({ status: "editing", cell: A1, text: "=SUMA(1)", error: "La fórmula contiene un error." });
     expect(h.selection.get().active).toEqual(A1);
   });
 
@@ -365,7 +476,7 @@ describe("EditSession — formulas", () => {
     expect(h.session.getState().completion?.index).toBe(1);
     h.session.handleKey(key("Tab"));
     s = h.session.getState();
-    expect(s).toMatchObject({ text: "=SUMIFS(", selStart: 8, completion: null, status: "editing" });
+    expect(s).toMatchObject({ text: "=SUMAR.SI.CONJUNTO(", selStart: 19, completion: null, status: "editing" });
     expect(s.signature).toMatchObject({ fn: { name: "SUMIFS" }, argIndex: 0 });
     type(h, "A1:A3,");
     expect(h.session.getState().signature?.argIndex).toBe(1);
@@ -383,7 +494,7 @@ describe("EditSession — formulas", () => {
     type(h, "=BUSCARV");
     expect(h.session.getState().completion?.items[0].name).toBe("VLOOKUP");
     h.session.handleKey(key("Enter"));
-    expect(h.session.getState().text).toBe("=VLOOKUP(");
+    expect(h.session.getState().text).toBe("=BUSCARV(");
   });
 
   it("fx opens the function list in the formula bar", () => {

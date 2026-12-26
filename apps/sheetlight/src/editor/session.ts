@@ -1,4 +1,5 @@
-import { EngineError, type CellDetails, type CellInput, type EngineOp, type SheetMeta, type WorkbookEngine } from "@/engine/contract";
+import { t } from "@/app/i18n";
+import { EngineError, type CellDetails, type CellInput, type EngineOp, type RuleBreach, type SheetMeta, type WorkbookEngine } from "@/engine/contract";
 import {
   MAX_COLS,
   MAX_ROWS,
@@ -13,10 +14,11 @@ import {
 } from "@/engine/types";
 import type { EditRequest, GridHandle, RefHighlight, ReferencePicker } from "@/grid/api";
 import type { SelectionKind, SelectionState, SelectionStore } from "@/model/selection";
-import { DEFAULT_LOCALE, parseUserInput, toEditText, type Locale } from "@/lib/locale";
+import { classifyNumFmt, currentLocale, parseUserInput, toEditText, type Locale, type ParsedInput } from "@/lib/locale";
 import { buildFunctionList, completionContext, filterFunctions, signatureContext, valueCompletion } from "@/editor/autocomplete";
 import { CellDetailsCache } from "@/editor/details-cache";
-import { genericFunctionInfo, getFunctionInfo, type FunctionInfo } from "@/editor/functions";
+import { genericFunctionInfo, getFunctionInfo, shownName, type FunctionInfo } from "@/editor/functions";
+import { englishName, notHere, otherFunctions, readFormula, showFormula, type FormulaProblem } from "@/editor/language";
 import { isMultiCellSelection, moveCell, nextInSelection } from "@/editor/moves";
 import { colorRefs, refHighlights, type ColoredRef } from "@/editor/ref-colors";
 import {
@@ -26,7 +28,6 @@ import {
   rangeToRefText,
   refToRange,
   shiftFormula,
-  validateFormula,
 } from "@/editor/references";
 import { tokenize, type Token } from "@/editor/tokenizer";
 
@@ -89,8 +90,12 @@ export interface EditState {
   readonly suggestion: string;
   /** A reference can be picked at the caret (grid clicks/arrows insert refs). */
   readonly canPick: boolean;
-  /** Spanish error message to show in a dialog (invalid formula…). */
+  /** Error message to show in a dialog (invalid formula…). */
   readonly error: string | null;
+  /** The part of the text that the error is about. */
+  readonly wrong: Omit<FormulaProblem, "message"> | null;
+  /** The error is that the data validation of the cell does not accept the text, which its writer may still keep if it is not a `stop`. */
+  readonly breach: Pick<RuleBreach, "level" | "title"> | null;
   /** Details of the edited cell (style/format for the in-cell editor). */
   readonly details: CellDetails | null;
   /** Waiting for the cell's current input (F2 before details arrived). */
@@ -120,9 +125,17 @@ export interface EditSessionOptions {
    * Applies the ops as one undo step (normally `engine.apply(doc, ops)`).
    * The selection has already been moved by the session; do not apply
    * `ApplyResult.selection` for editor commits. Reject with `EngineError` to
-   * reopen the editor with the error message.
+   * reopen the editor with the error message. The ops are a promise when the format of the cell,
+   * which decides how the text is read, has not arrived yet: what is done after must wait for them.
    */
-  readonly onCommit: (ops: EngineOp[], move: CommitMove) => Promise<unknown> | void;
+  readonly onCommit: (ops: EngineOp[] | Promise<EngineOp[]>, move: CommitMove) => Promise<unknown> | void;
+  /**
+   * The data validation of a cell, which says what is wrong with a text. Null when the cell is known to have none. It is
+   * asked for when the entry ends: its text may still have to wait, and what was typed before counts for the rule.
+   */
+  readonly checkRule?: (sheet: SheetId, cell: CellAddress) => ((input: string) => Promise<RuleBreach | null>) | null;
+  /** A code was entered as a number and is not whole. */
+  readonly onShortened?: (typed: string) => void;
   /** Sheets of the document (names for sheet-qualified refs and the name box). */
   readonly getSheets?: () => ReadonlyArray<SheetMeta>;
   /** The name box asked for a range on another sheet: switch to it and select the range. */
@@ -137,8 +150,6 @@ export interface EditSessionOptions {
 /** Hard cap for Ctrl+Enter fills (each cell is one entry in the `setCells` op). */
 export const MAX_FILL_CELLS = 200_000;
 
-export const NAME_BOX_ERROR = "Referencia no válida.";
-const GENERIC_COMMIT_ERROR = "No se pudo introducir el contenido de la celda.";
 
 interface PickSlot {
   readonly start: number;
@@ -152,6 +163,21 @@ interface Snapshot {
   readonly text: string;
   readonly selStart: number;
   readonly selEnd: number;
+}
+
+/** A typed text, read. */
+interface Entry {
+  readonly finalText: string;
+  readonly parsed: ParsedInput;
+  readonly problem?: FormulaProblem;
+}
+
+type CommitTrigger = "enter" | "tab" | "arrow" | "fill" | "button" | "click";
+
+class BreachError extends Error {
+  constructor(readonly breach: RuleBreach) {
+    super(breach.text ?? t("msg.ruleBroken"));
+  }
 }
 
 type Listener = () => void;
@@ -174,12 +200,14 @@ export class EditSession {
   private completionDismissedFor: string | null = null;
   private forcedCompletion = false;
   private suppressSuggestion = false;
+  /** How the text that a data validation refused was entered, to enter it all the same. */
+  private refused: { readonly move: CommitMove; readonly trigger: CommitTrigger } | null = null;
   private tabChain: { startCol: number; expect: CellAddress } | null = null;
   private applyingSelection = false;
   private startToken = 0;
   private undoStack: Snapshot[] = [];
   private redoStack: Snapshot[] = [];
-  private functionList: FunctionInfo[] = buildFunctionList(null);
+  private functionList: FunctionInfo[];
   private functionsLoaded = false;
   private readonly columnSamples = new Map<string, string[]>();
   private gridHighlightsKey = "";
@@ -190,7 +218,8 @@ export class EditSession {
 
   constructor(options: EditSessionOptions) {
     this.opts = options;
-    this.locale = options.locale ?? DEFAULT_LOCALE;
+    this.locale = options.locale ?? currentLocale();
+    this.functionList = buildFunctionList(null, this.locale.functions);
     this.cache = new CellDetailsCache(options.engine, options.doc);
     this.state = idleState(options.selection.get().sheet, 0);
     this.unsubscribeSelection = options.selection.subscribe((next) => this.onSelectionChange(next));
@@ -248,6 +277,14 @@ export class EditSession {
     }
     this.begin(request.cell, request.source, request.initialText);
   };
+
+  /** Starts with a formula of the engine, whose cells are chosen: pointing at others puts them in their place. */
+  propose(cell: CellAddress, formula: string): void {
+    const text = showFormula(formula, this.locale);
+    this.start({ cell, source: "type", initialText: text });
+    // `SUBTOTAL` has what it does before its cells.
+    this.setSelection(text.search(/(?<=[(;,])(\$?[A-Z]+\$?\d|\)$)/), text.length - 1);
+  }
 
   /** Starts editing the active cell in the formula bar (click/focus while idle). */
   startInBar(): void {
@@ -430,7 +467,7 @@ export class EditSession {
         return true;
       case "F4": {
         if (!s.isFormula) return true;
-        const r = cycleRefsInText(s.text, s.selStart, s.selEnd);
+        const r = cycleRefsInText(s.text, s.selStart, s.selEnd, this.locale);
         if (r) {
           this.pushUndo();
           this.pick = null;
@@ -493,7 +530,7 @@ export class EditSession {
     if (!c) return;
     const item = c.items[index ?? c.index];
     if (!item) return;
-    this.insertFunctionAt(item.name, c.start, c.end);
+    this.insertFunctionAt(shownName(item, this.locale.functions), c.start, c.end);
   }
 
   /**
@@ -531,7 +568,7 @@ export class EditSession {
     this.functionsLoaded = true;
     this.opts.engine.listFunctions().then(
       (names) => {
-        if (names.length > 0) this.functionList = buildFunctionList(names.map((n) => n.name));
+        if (names.length > 0) this.functionList = buildFunctionList(names.map((n) => n.name), this.locale.functions);
       },
       () => {
         /* keep the catalog */
@@ -624,49 +661,105 @@ export class EditSession {
    * a multi-cell selection and Enter after a Tab sequence returns to the
    * starting column; `fill` (Ctrl+Enter) writes every selected cell.
    */
-  commit(move: CommitMove, trigger: "enter" | "tab" | "arrow" | "fill" | "button" | "click" = "button"): boolean {
+  commit(move: CommitMove, trigger: CommitTrigger = "button", accepted = false): boolean {
     const s = this.state;
     if (s.status !== "editing" || !s.cell) return false;
     const cell = s.cell;
     const sheet = s.sheet;
     const typed = s.text + s.suggestion;
-    const finalText = typed.startsWith("=") ? autoCloseFormula(typed) : typed;
-    const parsed = parseUserInput(finalText, this.locale, {
-      today: this.opts.now?.() ?? new Date(),
-      cellNumFmt: s.details?.format.numFmt,
-    });
-    if (parsed.kind === "formula") {
-      const error = validateFormula(parsed.input);
-      if (error) {
-        const caret = finalText.length;
-        this.setState(this.derive({ ...s, text: finalText, suggestion: "", selStart: caret, selEnd: caret, error }));
-        return false;
-      }
+    const entry = this.read(typed, s.details);
+    if (entry.problem) {
+      if (s.details) this.showProblem(s, entry);
+      else this.whenLoaded(sheet, cell, () => this.commit(move, trigger), () => this.showProblem(s, entry));
+      return false;
     }
 
     const selection = this.opts.selection.get();
     const fill = trigger === "fill" && isMultiCellSelection(selection);
     const unchanged = !fill && this.source !== "type" && this.source !== "backspace" && !s.loading && typed === this.originalText;
-    const ops = unchanged ? [] : this.buildOps(sheet, cell, parsed.input, parsed.numFmt, parsed.kind === "formula", fill ? selection.ranges : null, finalText.includes("\n") && parsed.kind !== "formula");
+    if (fill && selection.ranges.reduce((sum, r) => sum + (r.r1 - r.r0 + 1) * (r.c1 - r.c0 + 1), 0) > MAX_FILL_CELLS) {
+      this.setState(this.derive({ ...s, error: t("msg.fillTooLarge", { count: MAX_FILL_CELLS }) }));
+      return false;
+    }
+    const write = (read: Entry): EngineOp[] => {
+      const { finalText, parsed } = read;
+      if (parsed.shortened) this.opts.onShortened?.(finalText.trim());
+      const written = finalText !== parsed.input ? finalText : undefined;
+      return this.buildOps(sheet, cell, parsed.input, parsed.numFmt, written, parsed.kind === "formula", fill ? selection.ranges : null, finalText.includes("\n") && parsed.kind !== "formula");
+    };
+    let ops: EngineOp[] | Promise<EngineOp[]> = [];
+    if (!s.details) {
+      // Fast typing gets here before the format of the cell, and `0012` is a text or a number by it.
+      ops = this.cache.get(sheet, cell).then((details) => {
+        if (s.loading && typed === "") return [];
+        const late = this.read(s.loading ? toEditText(details, this.locale) + typed : typed, details);
+        if (late.problem) throw new EngineError("invalidFormula", late.problem.message);
+        return write(late);
+      });
+    } else if (!unchanged) ops = write(entry);
+    const check = accepted ? null : this.opts.checkRule?.(sheet, cell);
+    if (check) ops = ops instanceof Promise ? ops.then((list) => this.checked(cell, list, check)) : this.checked(cell, ops, check);
 
     // Close the editor and move first (optimistic): fast typing never waits for the engine.
-    const snapshot = { ...s, text: finalText, suggestion: "" };
+    const snapshot = { ...s, text: entry.finalText, suggestion: "" };
     this.close();
     this.applyMove(sheet, cell, move, trigger);
 
-    if (ops.length > 0) {
+    if (ops instanceof Promise || ops.length > 0) {
       let result: Promise<unknown> | void;
       try {
         result = this.opts.onCommit(ops, move);
       } catch (error) {
-        this.reopenWithError(snapshot, error);
+        this.reopenWithError(snapshot, error, { move, trigger });
         return false;
       }
       if (result && typeof (result as Promise<unknown>).then === "function") {
-        (result as Promise<unknown>).catch((error: unknown) => this.reopenWithError(snapshot, error));
+        (result as Promise<unknown>).catch((error: unknown) => this.reopenWithError(snapshot, error, { move, trigger }));
       }
     }
     return true;
+  }
+
+  /** The same ops, once the data validation of the cell accepts them. The check goes in their place in the queue. */
+  private checked(cell: CellAddress, ops: EngineOp[], check: (input: string) => Promise<RuleBreach | null>): EngineOp[] | Promise<EngineOp[]> {
+    const first = ops[0]?.type === "setCells" ? ops[0].cells.find(({ row, col }) => row === cell.row && col === cell.col) : undefined;
+    if (!first) return ops;
+    return check(first.input).then((breach) => {
+      if (breach) throw new BreachError(breach);
+      return ops;
+    });
+  }
+
+  /** What a typed text is in a cell. Without its details, only the formulas that no format would make good are wrong. */
+  private read(typed: string, details: CellDetails | null): Entry {
+    // In a cell with the format of texts, everything is a text.
+    const asText = details !== null && classifyNumFmt(details.format.numFmt) === "text";
+    const finalText = typed.startsWith("=") && !asText ? autoCloseFormula(typed, this.locale) : typed;
+    const parsed = parseUserInput(finalText, this.locale, { today: this.opts.now?.() ?? new Date(), cellNumFmt: details?.format.numFmt });
+    if (parsed.kind !== "formula" || asText) return { finalText, parsed };
+    // The formulas that a file has can be edited.
+    const beyond = details && notHere(details.input) ? null : notHere(parsed.input);
+    const reading = beyond ?? readFormula(parsed.input, this.locale, details ? otherFunctions(details.input) : undefined);
+    if (!("message" in reading)) return { finalText, parsed: { ...parsed, input: reading.formula } };
+    // What a file has is not asked about.
+    if (details?.input.startsWith("=") && typed === toEditText(details, this.locale)) return { finalText, parsed: { ...parsed, input: details.input } };
+    // `-A1` got its equal sign.
+    const added = parsed.input.length - finalText.length;
+    const [start, end] = [reading.start, reading.end].map((at) => Math.max(0, Math.min(finalText.length, at - added)));
+    return { finalText, parsed, problem: { ...reading, start, end } };
+  }
+
+  /** For what only the format of the cell can tell. Nothing happens if the edit is over by then. */
+  private whenLoaded(sheet: SheetId, cell: CellAddress, then: () => void, failed: () => void): void {
+    const token = this.startToken;
+    const still = (run: () => void) => () => { if (token === this.startToken && this.state.status === "editing") run(); };
+    void this.cache.get(sheet, cell).then(still(then), still(failed));
+  }
+
+  private showProblem(s: EditState, { finalText, problem }: Entry): void {
+    if (!problem) return;
+    const { message, ...wrong } = problem;
+    this.setState(this.derive({ ...s, text: finalText, suggestion: "", selStart: wrong.start, selEnd: wrong.end, error: message, wrong }));
   }
 
   /** Esc / ✕: discard the edit. */
@@ -678,7 +771,32 @@ export class EditSession {
 
   dismissError(): void {
     if (this.state.error === null) return;
-    this.setState({ ...this.state, error: null, focusRequest: this.state.focusRequest + 1 });
+    this.setState({ ...this.state, error: null, wrong: null, breach: null, focusRequest: this.state.focusRequest + 1 });
+  }
+
+  /** Enters the text although the data validation of the cell does not accept it. */
+  acceptBreach(): void {
+    const how = this.refused;
+    if (!this.state.breach || !how) return;
+    this.setState({ ...this.state, error: null, breach: null });
+    this.commit(how.move, how.trigger, true);
+  }
+
+  /** Puts what was probably meant in the place of the part that is wrong. */
+  acceptInstead(): void {
+    const s = this.state;
+    if (!s.wrong?.instead) return;
+    const { start, end, instead } = s.wrong;
+    this.pushUndo();
+    this.setState(this.derive({
+      ...s, text: s.text.slice(0, start) + instead + s.text.slice(end), selStart: start + instead.length, selEnd: start + instead.length,
+      error: null, wrong: null, focusRequest: s.focusRequest + 1,
+    }));
+  }
+
+  /** The decimal key of the numeric keypad: the mark of the region, whatever the layout of the keyboard gives. */
+  typeDecimal(): void {
+    if (this.state.status === "editing") this.insertText(this.locale.decimal);
   }
 
   private buildOps(
@@ -686,17 +804,17 @@ export class EditSession {
     cell: CellAddress,
     input: string,
     numFmt: string | undefined,
+    typed: string | undefined,
     isFormula: boolean,
     fillRanges: ReadonlyArray<CellRange> | null,
     wrap: boolean,
   ): EngineOp[] {
-    const make = (row: number, col: number, text: string): CellInput => (numFmt !== undefined ? { row, col, input: text, numFmt } : { row, col, input: text });
+    const make = (row: number, col: number, text: string): CellInput => ({ row, col, input: text, ...(numFmt !== undefined && { numFmt }), ...(typed !== undefined && { typed }) });
     const cells: CellInput[] = [];
     if (fillRanges) {
-      outer: for (const r of fillRanges) {
+      for (const r of fillRanges) {
         for (let row = r.r0; row <= r.r1; row += 1) {
           for (let col = r.c0; col <= r.c1; col += 1) {
-            if (cells.length >= MAX_FILL_CELLS) break outer;
             cells.push(make(row, col, isFormula ? shiftFormula(input, row - cell.row, col - cell.col) : input));
           }
         }
@@ -745,10 +863,12 @@ export class EditSession {
     grid?.focus();
   }
 
-  private reopenWithError(snapshot: EditState, error: unknown): void {
+  private reopenWithError(snapshot: EditState, error: unknown, how: { readonly move: CommitMove; readonly trigger: CommitTrigger }): void {
+    const breach = error instanceof BreachError ? error.breach : null;
+    this.refused = breach && how;
     const message =
-      error instanceof EngineError ? error.message : error instanceof Error && error.message ? error.message : GENERIC_COMMIT_ERROR;
-    if (!(error instanceof EngineError)) console.error("Editor commit failed", error);
+      error instanceof EngineError ? error.message : error instanceof Error && error.message ? error.message : t("msg.commitFailed");
+    if (!(error instanceof EngineError) && !breach) console.error("Editor commit failed", error);
     if (!snapshot.cell) return;
     if (this.state.status === "editing") this.close();
     const sel = this.opts.selection.get();
@@ -772,9 +892,12 @@ export class EditSession {
         ...snapshot,
         status: "editing",
         mode: "edit",
-        selStart: caret,
+        // To write another value over it.
+        selStart: breach ? 0 : caret,
         selEnd: caret,
-        error: message || GENERIC_COMMIT_ERROR,
+        error: message || t("msg.commitFailed"),
+        breach: breach && { level: breach.level, title: breach.title },
+        wrong: null,
         focusRequest: this.state.focusRequest + 1,
       }),
     );
@@ -797,15 +920,15 @@ export class EditSession {
    */
   navigateTo(text: string): string | null {
     const trimmed = text.trim();
-    if (trimmed === "") return NAME_BOX_ERROR;
+    if (trimmed === "") return t("msg.badName");
     const tokens = tokenize(`=${trimmed}`);
-    if (tokens.length !== 2 || tokens[1].type !== "ref" || !tokens[1].ref || tokens[1].ref.spill) return NAME_BOX_ERROR;
+    if (tokens.length !== 2 || tokens[1].type !== "ref" || !tokens[1].ref || tokens[1].ref.spill) return t("msg.badName");
     const ref = tokens[1].ref;
     const range = refToRange(ref);
     const current = this.opts.selection.get();
     if (ref.sheet !== null) {
       const target = this.opts.getSheets?.().find((sh) => sh.name.toLowerCase() === ref.sheet?.toLowerCase());
-      if (!target) return NAME_BOX_ERROR;
+      if (!target) return t("msg.badName");
       if (target.id !== current.sheet) {
         if (this.state.status === "editing") this.commit("none");
         this.opts.onNavigateSheet?.(target.id, range);
@@ -896,7 +1019,7 @@ export class EditSession {
   private derive(s: EditState, typed = false): EditState {
     if (s.status !== "editing") return s;
     const isFormula = s.text.startsWith("=");
-    const tokens = isFormula ? tokenize(s.text) : EMPTY_TOKENS;
+    const tokens = isFormula ? tokenize(s.text, this.locale) : EMPTY_TOKENS;
     const refs = isFormula ? colorRefs(tokens) : EMPTY_REFS;
     const collapsed = s.selStart === s.selEnd;
     const caret = s.selEnd;
@@ -910,7 +1033,7 @@ export class EditSession {
         if (this.completionDismissedFor !== s.text) {
           const ctx = completionContext(s.text, caret, tokens);
           if (ctx) {
-            const items = filterFunctions(ctx.prefix, this.functionList);
+            const items = filterFunctions(ctx.prefix, this.functionList, this.locale.functions);
             if (items.length > 0) completion = { items, index: 0, start: ctx.start, end: ctx.end };
           } else if (this.forcedCompletion) {
             completion = { items: this.functionList, index: 0, start: caret, end: caret };
@@ -919,7 +1042,8 @@ export class EditSession {
       }
       const sig = signatureContext(tokens, caret);
       if (sig) {
-        const fn = getFunctionInfo(sig.name) ?? genericFunctionInfo(sig.name);
+        const name = englishName(sig.name, this.locale.functions) ?? sig.name;
+        const fn = getFunctionInfo(name) ?? genericFunctionInfo(name);
         signature = { fn, argIndex: sig.argIndex };
       }
     }
@@ -1003,6 +1127,8 @@ function idleState(sheet: SheetId, focusRequest: number): EditState {
     suggestion: "",
     canPick: false,
     error: null,
+    wrong: null,
+    breach: null,
     details: null,
     loading: false,
     focusRequest,

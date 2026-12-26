@@ -24,7 +24,7 @@ pub struct CellAddress {
 }
 
 /// Inclusive, normalized range (r0 <= r1, c0 <= c1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CellRange {
     pub r0: u32,
     pub c0: u32,
@@ -65,6 +65,7 @@ pub mod cell_flag {
     pub const VALIDATION: u8 = 1 << 2;
     pub const SPILL: u8 = 1 << 3;
     pub const HYPERLINK: u8 = 1 << 4;
+    pub const GENERAL: u8 = 1 << 5;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,7 +101,10 @@ pub struct AxisOverride {
 #[serde(rename_all = "camelCase")]
 pub struct AutoFilterInfo {
     pub range: CellRange,
+    /// Those with a criterion, also of a kind that the program does not have.
     pub filtered_cols: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_button: Vec<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -128,6 +132,9 @@ pub struct SheetInfo {
     pub frozen_cols: u32,
     pub show_grid_lines: bool,
     pub auto_filter: Option<AutoFilterInfo>,
+    pub table_filters: Vec<AutoFilterInfo>,
+    /// Tables with a header, with their totals.
+    pub tables: Vec<CellRange>,
     pub version: u32,
 }
 
@@ -305,15 +312,33 @@ pub struct FindQuery {
     pub within: Option<Vec<CellRange>>,
     #[serde(default)]
     pub by_columns: Option<bool>,
+    /// Every cell that may have the text once it is written as the formula bar shows it, in the language and
+    /// with the marks of the user, which only the interface knows. The limit does not count here.
+    #[serde(default)]
+    pub candidates: bool,
     pub limit: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FindMatch {
     pub sheet: SheetId,
     pub row: u32,
     pub col: u32,
     pub display: String,
+    /// Only with `candidates`: what is in the cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<Written>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Written {
+    pub input: String,
+    pub value: CellValue,
+    pub num_fmt: String,
+    /// A filter hides its row, so it is not replaced with the rest.
+    pub filtered: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -321,6 +346,171 @@ pub struct FilterValue {
     pub value: String,
     pub count: u64,
     pub selected: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Data bars and icons
+// ---------------------------------------------------------------------------
+
+/// What a conditional format draws in a cell besides its style.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CellMark {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar: Option<CellBar>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<CellIcon>,
+}
+
+/// A data bar. The places go from 0 (left edge of the cell) to 1 (right edge).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CellBar {
+    pub from: f64,
+    pub to: f64,
+    pub color: String,
+    pub gradient: bool,
+    pub border: Option<String>,
+    pub leftwards: bool,
+    pub axis: Option<f64>,
+    pub axis_color: String,
+    pub hide_value: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CellIcon {
+    /// `3Arrows`, `5Quarters`… as in the file.
+    pub set: String,
+    /// 0 is the one of the lowest values.
+    pub index: u32,
+    pub hide_value: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Data validation
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuleKind {
+    #[default]
+    Any,
+    Whole,
+    Decimal,
+    List,
+    Date,
+    Time,
+    TextLength,
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleEntry {
+    pub shown: String,
+    /// What to write in the cell.
+    pub input: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_fmt: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RulePrompt {
+    pub title: String,
+    pub text: String,
+}
+
+/// The data validation of a cell.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CellRule {
+    pub kind: RuleKind,
+    pub entries: Vec<RuleEntry>,
+    pub arrow: bool,
+    pub prompt: Option<RulePrompt>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuleLevel {
+    #[default]
+    Stop,
+    Warning,
+    Information,
+}
+
+/// A list of the sheet: the one around a cell, or some cells taken as one.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListInfo {
+    pub range: CellRange,
+    /// Rows at the top that look like headers: 0, 1 or 2.
+    pub header_rows: u32,
+    /// The header leaves no doubt.
+    pub sure: bool,
+    /// It is a table of the workbook, without its totals.
+    pub table: bool,
+    /// For several cells, when there is more at their sides: the whole of what they are part of.
+    pub wider: Option<CellRange>,
+}
+
+/// What Alt+= writes in some cells.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SumProposal {
+    /// Only a proposal, to go on typing in the cell. It may have none.
+    pub edit: bool,
+    pub cells: Vec<CellInput>,
+    /// The numbers and their totals.
+    pub selected: CellRange,
+}
+
+/// An input that the data validation of its cell does not accept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleBreach {
+    pub level: RuleLevel,
+    pub title: Option<String>,
+    pub text: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Region
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DateOrder {
+    #[default]
+    Dmy,
+    Mdy,
+    Ymd,
+}
+
+/// How numbers and dates are written where a format leaves it to the system.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Region {
+    pub decimal: String,
+    pub thousands: String,
+    pub date_order: DateOrder,
+    pub date_separator: String,
+    /// The pattern of the short date of Windows, such as `d.M.yyyy`. Without it, the usual one of the order.
+    #[serde(default)]
+    pub short_date: Option<String>,
+    /// `en-US`: for the names of months and days. Spanish without it.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// `en` shows `TRUE` and `#N/A`; anything else, `VERDADERO` and `#N/D`.
+    #[serde(default)]
+    pub functions: Option<String>,
+    /// The one of the built-in formats of currency. The euro, after the number, when it is not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Currency>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Currency {
+    pub symbol: String,
+    pub before: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -411,6 +601,160 @@ pub struct ChartSpec {
     pub from_file: bool,
 }
 
+/// In inches, as in the file.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct PageMargins {
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub bottom: f64,
+    pub header: f64,
+    pub footer: f64,
+}
+
+impl Default for PageMargins {
+    fn default() -> Self {
+        PageMargins { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 }
+    }
+}
+
+/// With the codes of the file: `&L`, `&P`, `&"Arial,Bold"`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct HeaderFooter {
+    pub header: String,
+    pub footer: String,
+}
+
+/// A font that makes a row taller.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowFont {
+    pub family: String,
+    /// Points.
+    pub size: f64,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WrappedText {
+    pub text: String,
+    /// Of its column, in px.
+    pub width: f64,
+    pub font: RowFont,
+}
+
+/// What the height of a row depends on, when nobody has set it and it may need more than the usual one.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowFit {
+    pub row: u32,
+    pub fonts: Vec<RowFont>,
+    pub texts: Vec<WrappedText>,
+}
+
+/// How the file says that a sheet is printed. Rows and columns count from 0.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageSetup {
+    pub landscape: bool,
+    /// The number of the paper in the file (9 is A4); `None` when it says nothing.
+    pub paper: Option<u32>,
+    /// Width and height, for a paper without a number.
+    pub paper_mm: Option<(f64, f64)>,
+    pub margins: PageMargins,
+    /// Per cent.
+    pub scale: u32,
+    /// Instead of the scale: pages across and down. 0 is as many as needed.
+    pub fit: Option<(u32, u32)>,
+    /// What is printed, each on its own pages. Empty is the whole sheet.
+    pub areas: Vec<CellRange>,
+    /// First and last row that are repeated on every page.
+    pub title_rows: Option<(u32, u32)>,
+    pub title_cols: Option<(u32, u32)>,
+    /// The first row of each page that starts where the user said.
+    pub row_breaks: Vec<u32>,
+    pub col_breaks: Vec<u32>,
+    pub over_then_down: bool,
+    pub center_horizontally: bool,
+    pub center_vertically: bool,
+    pub grid_lines: bool,
+    pub headings: bool,
+    pub black_and_white: bool,
+    pub first_page: Option<i32>,
+    pub odd: HeaderFooter,
+    /// `None` when they are as the odd ones.
+    pub even: Option<HeaderFooter>,
+    pub first: Option<HeaderFooter>,
+    /// Headers change their size with the scale.
+    pub header_scales: bool,
+    /// Headers go from margin to margin, and not from fixed places of the paper.
+    pub header_aligns: bool,
+    /// The font of the Normal style, with its points: the headers and the width of the columns are its own.
+    pub font: Option<(String, f64)>,
+}
+
+impl Default for PageSetup {
+    fn default() -> Self {
+        PageSetup {
+            landscape: false,
+            paper: None,
+            paper_mm: None,
+            margins: PageMargins::default(),
+            scale: 100,
+            fit: None,
+            areas: Vec::new(),
+            title_rows: None,
+            title_cols: None,
+            row_breaks: Vec::new(),
+            col_breaks: Vec::new(),
+            over_then_down: false,
+            center_horizontally: false,
+            center_vertically: false,
+            grid_lines: false,
+            headings: false,
+            black_and_white: false,
+            first_page: None,
+            odd: HeaderFooter::default(),
+            even: None,
+            first: None,
+            header_scales: true,
+            header_aligns: true,
+            font: None,
+        }
+    }
+}
+
+/// A picture of the file. It is shown where it is, and nothing else.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PictureSpec {
+    /// Its part in the package.
+    pub part: String,
+    pub anchor: ChartAnchor,
+    /// CSS px, for the ones that do not end in a cell.
+    pub size: Option<(f64, f64)>,
+    /// What is cut from each side: left, top, right and bottom, from 0 to 1.
+    pub crop: [f64; 4],
+    /// Degrees, clockwise.
+    pub rotation: f64,
+    pub flip: (bool, bool),
+    /// The alternative text.
+    pub description: String,
+    /// What it does when its cells move.
+    #[serde(skip)]
+    pub follows: Follows,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Follows {
+    /// Moves and changes its size with them.
+    Both,
+    Moves,
+    Nothing,
+}
+
 /// Chart with id but without `fromFile` (as sent by `updateChart`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChartUpdate {
@@ -463,7 +807,15 @@ pub enum FidelityFeature {
     ExternalLinks,
     Sparklines,
     Slicers,
+    /// Sheets that are only a chart.
+    ChartSheets,
     Other,
+    /// Formulas with another result than in Excel or, when `Lost`, read as their last result.
+    Formulas,
+    /// Fonts, fills, borders and number formats (of an `.xls`).
+    Formatting,
+    /// Sheets that a CSV does not hold.
+    Sheets,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -480,6 +832,9 @@ pub struct FidelityWarning {
     pub feature: FidelityFeature,
     pub count: u32,
     pub on_save: OnSave,
+    /// Some of the cells, as `Sheet!A1`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cells: Vec<String>,
 }
 
 /// `null` fields = auto-detect. On the wire `delimiter` is one of `,` `;` `\t` `|`.
@@ -487,7 +842,7 @@ pub struct FidelityWarning {
 pub struct CsvOptions {
     #[serde(default)]
     pub delimiter: Option<String>,
-    /// `utf-8` | `utf-16le` | `windows-1252`
+    /// `utf-8` | `utf-8-bom` | `utf-16le` | `utf-16be` | `windows-1252`
     #[serde(default)]
     pub encoding: Option<String>,
     /// `.` | `,`
@@ -525,6 +880,21 @@ pub struct SaveOptions {
     pub sheet: Option<SheetId>,
     #[serde(default)]
     pub csv: Option<CsvOptions>,
+    /// What the user has already said yes to.
+    #[serde(default)]
+    pub agreed: Vec<SaveQuestion>,
+}
+
+/// Something to ask before a file is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SaveQuestion {
+    /// Another program has changed the file since it was opened or saved.
+    Changed,
+    /// The format does not hold what is in `SaveResult::lost`.
+    Losses,
+    /// The document has only part of the file. There is no yes to this one: it is saved apart.
+    Incomplete,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -532,6 +902,11 @@ pub struct SaveResult {
     pub path: String,
     pub format: SaveFormat,
     pub lost: Vec<FidelityFeature>,
+    /// Nothing has been written: this has to be asked first.
+    pub question: Option<SaveQuestion>,
+    /// Whether the document is now that file. When something was left out it is not: it keeps the
+    /// file it had and its unsaved changes.
+    pub attached: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -546,6 +921,10 @@ pub struct CellInput {
     pub input: String,
     #[serde(default)]
     pub num_fmt: Option<String>,
+    /// What the user wrote, for the cells with the format of texts: the zeros of `08001` are not in
+    /// its number.
+    #[serde(default)]
+    pub typed: Option<String>,
 }
 
 /// Partial style change. For `Option<Option<T>>` fields: absent = keep,
@@ -647,7 +1026,12 @@ pub struct SortKey {
 pub enum PasteSource {
     Internal { clip_id: u32, cut: bool },
     Text { text: String },
-    Html { html: String },
+    Html {
+        html: String,
+        /// The `XML Spreadsheet` that Excel gives with it, which has the values as they are.
+        #[serde(default)]
+        spreadsheet: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -702,7 +1086,8 @@ pub enum EngineOp {
     // cells
     SetCells { sheet: SheetId, cells: Vec<CellInput> },
     Clear { sheet: SheetId, ranges: Vec<CellRange>, what: ClearWhat },
-    Fill { sheet: SheetId, source: CellRange, target: CellRange },
+    /// `copy` is Ctrl+D and Ctrl+R: no series, and the selection stays.
+    Fill { sheet: SheetId, source: CellRange, target: CellRange, #[serde(default)] copy: bool },
     Paste { sheet: SheetId, target: CellRange, source: PasteSource, mode: PasteMode },
     Sort { sheet: SheetId, range: CellRange, keys: Vec<SortKey>, has_header: bool },
     Replace { query: FindQuery, replacement: String, all: bool, #[serde(default)] at: Option<CellPosition> },
@@ -722,6 +1107,8 @@ pub enum EngineOp {
     InsertCells { sheet: SheetId, range: CellRange, shift: ShiftDir },
     DeleteCells { sheet: SheetId, range: CellRange, shift: ShiftDir },
     SetRowHeights { sheet: SheetId, rows: Vec<u32>, size: Option<f64> },
+    /// Widens a column for what was typed just before. It is undone with it.
+    FitColumn { sheet: SheetId, col: u32, size: f64 },
     SetColWidths { sheet: SheetId, cols: Vec<u32>, size: Option<f64> },
     SetHidden { sheet: SheetId, axis: Axis, indices: Vec<u32>, hidden: bool },
     SetFrozen { sheet: SheetId, rows: u32, cols: u32 },
@@ -738,6 +1125,10 @@ pub enum EngineOp {
     // filter
     SetAutoFilter { sheet: SheetId, range: Option<CellRange> },
     FilterColumn { sheet: SheetId, col: u32, criteria: Option<FilterCriteria> },
+    /// The filter buttons of the table that the cell is in.
+    SetTableFilter { sheet: SheetId, row: u32, col: u32, on: bool },
+    /// `row` is that of its header.
+    FilterTable { sheet: SheetId, row: u32, col: u32, criteria: Option<FilterCriteria> },
     // charts
     AddChart { chart: ChartDraft },
     UpdateChart { chart: ChartUpdate },
@@ -760,6 +1151,12 @@ pub struct ApplyResult {
     pub selection: Option<SelectionHint>,
     pub created: Vec<u32>,
     pub affected: u64,
+    /// Functions of what was typed that may not give the result of Excel.
+    pub doubtful: Vec<String>,
+    /// Copied formulas that were pasted as their result.
+    pub as_values: u32,
+    /// What the copy of a sheet does not have.
+    pub lost: Vec<FidelityFeature>,
     pub elapsed_ms: f64,
 }
 

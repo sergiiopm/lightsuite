@@ -8,15 +8,74 @@ use super::data::Data;
 use super::value::{Fmt, Val};
 use super::SHEET_ID;
 use crate::engine::blocks::BlockCells;
+use crate::engine::list::{self, Cells, Kind};
+use crate::engine::sums::{Addend, Addends};
 use crate::engine::types::*;
 
 fn kind_of(val: Val) -> CellKind {
     match val {
         Val::Empty => CellKind::Empty,
         Val::Num(..) => CellKind::Number,
-        Val::Bool(_) => CellKind::Bool,
+        Val::Bool(..) => CellKind::Bool,
         Val::Text(_) => CellKind::Text,
     }
+}
+
+impl Cells for Data {
+    fn last(&self) -> Option<(u32, u32)> {
+        self.used_range().map(|r| (r.r1, r.c1))
+    }
+
+    fn row_has(&self, row: u32, c0: u32, c1: u32) -> bool {
+        (c0..=c1.min(self.ncols().saturating_sub(1))).any(|col| !self.get(row, col).is_empty())
+    }
+
+    fn kind(&self, row: u32, col: u32) -> Kind {
+        match self.get(row, col) {
+            Val::Empty => Kind::Blank,
+            Val::Num(..) => Kind::Number,
+            Val::Bool(..) => Kind::Bool,
+            Val::Text(id) => Kind::of_text(self.strings.get(id)),
+        }
+    }
+
+    /// The look of a number is its format.
+    fn same_look(&self, one: CellAddress, other: CellAddress) -> bool {
+        match (self.get(one.row, one.col), self.get(other.row, other.col)) {
+            (Val::Num(_, a, _), Val::Num(_, b, _)) => a == b,
+            _ => true,
+        }
+    }
+}
+
+impl Addends for Data {
+    fn last(&self) -> Option<(u32, u32)> {
+        Cells::last(self)
+    }
+
+    fn has(&self, row: u32, col: u32) -> bool {
+        Cells::has(self, row, col)
+    }
+
+    fn addend(&self, row: u32, col: u32) -> Addend {
+        match self.get(row, col) {
+            Val::Empty | Val::Text(_) => Addend::Gap,
+            Val::Num(_, fmt, _) if !fmt.is_date() => Addend::Number,
+            _ => Addend::Other,
+        }
+    }
+
+    fn filtered(&self) -> bool {
+        !self.view.filters.is_empty()
+    }
+}
+
+/// The list around a cell, or what several cells are as a list.
+pub fn list_at(data: &Data, range: CellRange) -> Option<ListInfo> {
+    if (range.r0, range.c0) == (range.r1, range.c1) {
+        return list::around(data, range).map(|range| list::info(data, list::trimmed(data, range)));
+    }
+    list::several(data, range)
 }
 
 /// Fills one 64x16 block. One scratch buffer per call, no per-cell allocation.
@@ -151,15 +210,15 @@ pub fn column_text_samples(data: &Data, col: u32, limit: u32) -> Vec<TextSample>
 pub fn cell_value(data: &Data, val: Val) -> CellValue {
     match val {
         Val::Empty => CellValue::Empty,
-        Val::Num(v, _) => CellValue::Number { value: v },
-        Val::Bool(b) => CellValue::Bool { value: b },
+        Val::Num(v, ..) => CellValue::Number { value: v },
+        Val::Bool(b, _) => CellValue::Bool { value: b },
         Val::Text(id) => CellValue::Text { value: data.strings.get(id).to_string() },
     }
 }
 
 fn num_fmt(val: Val) -> &'static str {
     match val {
-        Val::Num(_, fmt) => fmt.code(),
+        Val::Num(_, fmt, _) => fmt.code(),
         _ => Fmt::General.code(),
     }
 }
@@ -255,7 +314,7 @@ pub fn selection_stats(data: &Data, ranges: &[CellRange]) -> SelectionStats {
                 }
                 match column.get(row) {
                     Val::Empty => {}
-                    Val::Num(v, _) => {
+                    Val::Num(v, ..) => {
                         s.count += 1;
                         s.numeric_count += 1;
                         s.sum += v;
@@ -351,13 +410,19 @@ pub fn find(data: &Data, query: &FindQuery) -> Vec<FindMatch> {
                 } else {
                     data.write_display(other, &mut buf);
                 }
-                matcher.matches(&buf)
+                let hit = matcher.matches(&buf);
+                // Somebody who looks for `1,5` finds it too, as it is shown.
+                hit || (query.candidates && {
+                    buf.clear();
+                    data.write_display(other, &mut buf);
+                    matcher.matches(&buf)
+                })
             }
         };
         if hit {
             buf.clear();
             data.write_display(val, &mut buf);
-            out.push(FindMatch { sheet: SHEET_ID, row, col, display: buf.clone() });
+            out.push(FindMatch { sheet: SHEET_ID, row, col, display: buf.clone(), written: None });
         }
         out.len() >= query.limit as usize
     };
@@ -388,7 +453,7 @@ fn class_of(val: Val) -> u8 {
     match val {
         Val::Num(..) => 0,
         Val::Text(_) => 1,
-        Val::Bool(_) => 2,
+        Val::Bool(..) => 2,
         Val::Empty => 3,
     }
 }
@@ -412,8 +477,8 @@ pub fn filter_values(data: &Data, col: u32, limit: u32) -> Vec<FilterValue> {
             let val = column.map_or(Val::Empty, |c| c.get(row));
             let key = match val {
                 Val::Empty => (3, 0),
-                Val::Num(v, fmt) => (0, v.to_bits() ^ ((fmt as u64) << 56)),
-                Val::Bool(b) => (2, u64::from(b)),
+                Val::Num(v, fmt, _) => (0, v.to_bits() ^ ((fmt as u64) << 56)),
+                Val::Bool(b, _) => (2, u64::from(b)),
                 Val::Text(id) => (1, u64::from(id)),
             };
             counts.entry(key).or_insert((val, 0)).1 += 1;
@@ -431,7 +496,7 @@ pub fn filter_values(data: &Data, col: u32, limit: u32) -> Vec<FilterValue> {
         let ca = class_of(a.1);
         let cb = class_of(b.1);
         ca.cmp(&cb).then_with(|| match (a.1, b.1) {
-            (Val::Num(x, _), Val::Num(y, _)) => x.total_cmp(&y),
+            (Val::Num(x, ..), Val::Num(y, ..)) => x.total_cmp(&y),
             _ => super::ops::collate(&a.0, &b.0),
         })
     });

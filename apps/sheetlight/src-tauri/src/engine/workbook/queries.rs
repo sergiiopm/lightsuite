@@ -11,6 +11,8 @@ use super::styles::{display_num_fmt, resolve_color, to_cell_style};
 use super::units::{chars_to_px, points_to_px, DEFAULT_COL_PX, DEFAULT_ROW_PX};
 use super::{ic_col, ic_row, parse_a1, WorkbookBackend};
 use crate::engine::blocks::BlockCells;
+use crate::csv_store::write::{self, CsvTarget, EncodedWriter};
+use super::number_format;
 use crate::engine::types::*;
 
 /// Inclusive 1-based rectangle.
@@ -98,6 +100,16 @@ impl WorkbookBackend {
             .collect()
     }
 
+    /// The width of the columns of a sheet that have none of their own.
+    pub(super) fn default_col_px(&self, sheet: SheetId) -> f64 {
+        self.extra(sheet).and_then(|e| e.default_width).map(chars_to_px).filter(|px| *px >= 1.0).unwrap_or(DEFAULT_COL_PX)
+    }
+
+    /// Whether the columns that say nothing are hidden, as Excel writes it when all the rest are.
+    pub(super) fn hides_the_rest(&self, sheet: SheetId) -> bool {
+        self.extra(sheet).and_then(|e| e.default_width).is_some_and(|width| chars_to_px(width) < 1.0)
+    }
+
     pub(crate) fn sheet_info_impl(&self, sheet: SheetId) -> EngineResult<SheetInfo> {
         let ws = self.worksheet(sheet)?;
         let used_range = used_bounds(ws).map(|b| CellRange {
@@ -109,18 +121,19 @@ impl WorkbookBackend {
         let mut row_overrides: Vec<AxisOverride> = ws
             .rows
             .iter()
-            .filter(|r| r.custom_height || r.hidden)
             .map(|r| AxisOverride {
                 index: (r.r - 1) as u32,
-                size: r.custom_height.then(|| points_to_px(r.height)),
+                size: self.is_height_said(sheet, r).then(|| points_to_px(r.height)).filter(|px| r.custom_height || *px != DEFAULT_ROW_PX),
                 hidden: r.hidden.then_some(true),
             })
+            .filter(|o| o.size.is_some() || o.hidden.is_some())
             .collect();
         row_overrides.sort_by_key(|o| o.index);
 
         // A column range reaching the last column with a custom width is how
         // files set the sheet's default width.
-        let mut default_col_width = DEFAULT_COL_PX;
+        let mut default_col_width = self.default_col_px(sheet);
+        let mut hides_the_rest = self.hides_the_rest(sheet);
         let mut col_overrides = Vec::new();
         for col in &ws.cols {
             if !(col.custom_width || col.hidden) {
@@ -128,7 +141,8 @@ impl WorkbookBackend {
             }
             let span = col.max - col.min + 1;
             if col.max >= MAX_COLS as i32 && span > 256 && !col.hidden {
-                default_col_width = chars_to_px(col.width);
+                default_col_width = chars_to_px(col.width).max(1.0);
+                hides_the_rest = false;
                 continue;
             }
             for index in col.min..=col.max.min(MAX_COLS as i32) {
@@ -138,6 +152,10 @@ impl WorkbookBackend {
                     hidden: col.hidden.then_some(true),
                 });
             }
+        }
+        if hides_the_rest {
+            let said: std::collections::HashSet<u32> = col_overrides.iter().map(|o| o.index).collect();
+            col_overrides.extend((0..MAX_COLS).filter(|c| !said.contains(c)).map(|index| AxisOverride { index, size: None, hidden: Some(true) }));
         }
         col_overrides.sort_by_key(|o| o.index);
 
@@ -151,10 +169,9 @@ impl WorkbookBackend {
                 c1: (m.last_column() - 1) as u32,
             })
             .collect();
-        let auto_filter = self.extra(sheet).and_then(|e| e.filter.as_ref()).map(|f| AutoFilterInfo {
-            range: f.range,
-            filtered_cols: f.criteria.keys().copied().collect(),
-        });
+        let info = |f: &super::AutoFilter| AutoFilterInfo { range: f.range, filtered_cols: f.filtered_cols(), no_button: f.no_button.iter().copied().collect() };
+        let auto_filter = self.extra(sheet).and_then(|e| e.filter.as_ref()).map(info);
+        let table_filters = self.extra(sheet).map(|e| e.table_filters.iter().map(info).collect()).unwrap_or_default();
         Ok(SheetInfo {
             sheet,
             row_count: MAX_ROWS,
@@ -169,6 +186,8 @@ impl WorkbookBackend {
             frozen_cols: ws.frozen_columns.max(0) as u32,
             show_grid_lines: ws.show_grid_lines,
             auto_filter,
+            table_filters,
+            tables: self.table_lists(sheet),
             version: self.info_version(sheet),
         })
     }
@@ -212,6 +231,9 @@ impl WorkbookBackend {
             .filter(|r| r.intersects(&block))
             .collect();
         let comments = self.extra(sheet).map(|e| &e.comments);
+        let marks = self.marks.get(&sheet).filter(|m| !m.is_empty());
+        let dressed = self.dressed(sheet, CellRange { r0: (r0 - 1) as u32, c0: (c0 - 1) as u32, r1: (r1 - 1) as u32, c1: (c1 - 1) as u32 });
+        let worn = |row: i32, col: i32| if dressed.is_empty() { None } else { self.worn_in(&dressed, (row - 1) as u32, (col - 1) as u32) };
 
         let mut filled = [false; BLOCK_SIZE];
         for row in r0..=r1 {
@@ -223,13 +245,17 @@ impl WorkbookBackend {
                 let value = raw_value(&cell, shared);
                 let info = self.xf_info(xf);
                 let shown = display::display(&value, &info.num_fmt);
+                let mut drawn = (false, false);
                 let style_id = if !cf_rects.is_empty() && cf_rects.iter().any(|r| r.contains(row, col)) {
                     match model.get_extended_style_for_cell(sheet_index, row, col) {
-                        Ok(ext) => self.render_style_id_for(&ext.style, shown.color),
-                        Err(_) => self.render_style_id(xf, shown.color),
+                        Ok(ext) => {
+                            drawn = Self::draws(&ext);
+                            self.render_style_id_for(&ext.style, shown.color, worn(row, col))
+                        }
+                        Err(_) => self.render_style_id(xf, shown.color, worn(row, col)),
                     }
                 } else {
-                    self.render_style_id(xf, shown.color)
+                    self.render_style_id(xf, shown.color, worn(row, col))
                 };
                 let mut flags = 0u8;
                 match &*cell {
@@ -246,13 +272,21 @@ impl WorkbookBackend {
                 if !ws.links.is_empty() && ws.links.contains_key(&(row, col)) {
                     flags |= cell_flag::HYPERLINK;
                 }
+                if matches!(value.kind(), CellKind::Number) && display::is_general(&info.num_fmt) {
+                    flags |= cell_flag::GENERAL;
+                }
                 cells.set(index, &shown.text, value.kind(), style_id, flags);
+                if let (Some(marks), RawValue::Number(n)) = (marks, &value) {
+                    if let Some(mark) = marks.of(&model.workbook.theme, (row - 1) as u32, (col - 1) as u32, *n, drawn) {
+                        cells.mark(index, mark);
+                    }
+                }
             }
         }
 
         // Styled cells without an entry (row / column styles), comments and
         // conditional formats on empty cells.
-        if !row_styles.is_empty() || any_col_style || !cf_rects.is_empty() {
+        if !row_styles.is_empty() || any_col_style || !cf_rects.is_empty() || !dressed.is_empty() {
             for row in r0..=r1 {
                 let row_style = row_styles.iter().find(|(r, _)| *r == row).map(|(_, s)| *s);
                 for col in c0..=c1 {
@@ -261,13 +295,14 @@ impl WorkbookBackend {
                         continue;
                     }
                     let xf = row_style.unwrap_or(col_styles[(col - c0) as usize]);
+                    let worn = worn(row, col);
                     let style_id = if cf_rects.iter().any(|r| r.contains(row, col)) {
                         match model.get_extended_style_for_cell(sheet_index, row, col) {
-                            Ok(ext) => self.render_style_id_for(&ext.style, None),
-                            Err(_) => self.render_style_id(xf, None),
+                            Ok(ext) => self.render_style_id_for(&ext.style, None, worn),
+                            Err(_) => self.render_style_id(xf, None, worn),
                         }
-                    } else if xf != 0 {
-                        self.render_style_id(xf, None)
+                    } else if xf != 0 || worn.is_some() {
+                        self.render_style_id(xf, None, worn)
                     } else {
                         continue;
                     };
@@ -310,7 +345,7 @@ impl WorkbookBackend {
                     _ => None,
                 };
                 let input = if cell.has_formula() {
-                    model.get_localized_cell_content(sheet_index, row, col).unwrap_or_default()
+                    self.formula_input(sheet_index, sheet, row, col)
                 } else if spill_anchor.is_some() {
                     String::new()
                 } else {
@@ -391,15 +426,14 @@ impl WorkbookBackend {
     pub(crate) fn selection_stats_impl(&self, sheet: SheetId, ranges: &[CellRange]) -> EngineResult<SelectionStats> {
         let ws = self.worksheet(sheet)?;
         let shared = &self.model().workbook.shared_strings;
-        let filtered = self.extra(sheet).and_then(|e| e.filter.as_ref()).is_some_and(|f| !f.criteria.is_empty());
-        let hidden = if filtered { hidden_rows(ws) } else { HashSet::new() };
+        let filtered = self.filtered(sheet);
         let mut stats = SelectionStats::default();
         let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
         for range in ranges {
             let range = super::norm(*range);
             let (c0, c1) = (ic_col(range.c0), ic_col(range.c1));
             for row in rows_between(ws, ic_row(range.r0), ic_row(range.r1)) {
-                if filtered && hidden.contains(&row) {
+                if filtered.as_ref().is_some_and(|f| f.hides((row - 1) as u32)) {
                     continue;
                 }
                 if let Some(numbers) = ws.sheet_data.numbers_in_row_between(row, c0, c1) {
@@ -575,10 +609,15 @@ impl WorkbookBackend {
             let info = self.xf_info(xf);
             let raw = raw_value(&cell, &model.workbook.shared_strings);
             let shown = display::display(&raw, &info.num_fmt);
-            let style_id = self.render_style_id(xf, shown.color);
+            let worn = self.worn_at(sheet, (row - 1) as u32, col);
+            let style_id = self.render_style_id(xf, shown.color, worn);
             out.push(TextSample { text: shown.text.into_owned(), style_id });
         }
         Ok(out)
+    }
+
+    fn formula_input(&self, sheet_index: u32, sheet: SheetId, row: i32, col: i32) -> String {
+        self.shown_formula(sheet, row, col).unwrap_or_else(|| self.model().get_localized_cell_content(sheet_index, row, col).unwrap_or_default())
     }
 
     /// Canonical input of an existing cell (formula en-US or value).
@@ -588,7 +627,7 @@ impl WorkbookBackend {
             None => String::new(),
             Some(cell) => {
                 if cell.has_formula() {
-                    model.get_localized_cell_content(sheet_index, row, col).unwrap_or_default()
+                    self.formula_input(sheet_index, ws.sheet_id, row, col)
                 } else if matches!(&*cell, Cell::SpillCell { .. }) {
                     String::new()
                 } else {
@@ -616,17 +655,19 @@ impl WorkbookBackend {
 
     pub(crate) fn write_csv_impl(&self, sheet: SheetId, out: &mut dyn std::io::Write, options: &CsvOptions) -> EngineResult<()> {
         let ws = self.worksheet(sheet)?;
-        let delimiter = options.delimiter.as_deref().and_then(|d| d.bytes().next()).unwrap_or(b';');
-        let dot_decimal = options.decimal.as_deref() == Some(".");
-        let en = ironcalc_base::locale::get_locale("en").ok();
+        let mut target = CsvTarget::for_workbook(options)?;
+        let origin = self.meta.sheets.get(&sheet).and_then(|e| e.csv.as_ref());
+        let mut open_end = false;
+        if let Some(origin) = origin {
+            (target.newline, open_end) = origin.line_ends();
+        }
+        let delimiter = char::from(target.delim);
+        let decimal = target.decimal;
         let shared = &self.model().workbook.shared_strings;
-        let mut writer = csv::WriterBuilder::new()
-            .delimiter(delimiter)
-            .terminator(csv::Terminator::CRLF)
-            .from_writer(out);
-        let io_err = |e: csv::Error| EngineError::io(format!("No se pudo escribir el CSV: {e}"));
+        let mut writer = EncodedWriter::new(out, target.enc).map_err(write::io)?;
+        let mut line = String::new();
         if let Some(bounds) = used_bounds(ws) {
-            let width = bounds.c1.max(1) as usize;
+            let width = bounds.c1.max(origin.map_or(1, |o| o.width().min(MAX_COLS) as i32)) as usize;
             let mut record: Vec<String> = vec![String::new(); width];
             for row in 1..=bounds.r1 {
                 for field in record.iter_mut() {
@@ -635,19 +676,45 @@ impl WorkbookBackend {
                 for (col, cell) in ws.sheet_data.cells_in_row_between(row, 1, bounds.c1) {
                     let raw = raw_value(&cell, shared);
                     let info = self.xf_info(cell.get_style());
-                    let text: Cow<'_, str> = match (&raw, dot_decimal, en) {
-                        (RawValue::Number(n), true, Some(en)) => {
-                            Cow::Owned(ironcalc_base::formatter::format::format_number(*n, &info.num_fmt, en).text)
+                    if let Some(origin) = origin.filter(|_| !cell.has_formula()) {
+                        let field = &mut record[(col - 1) as usize];
+                        if origin.text((row - 1) as u32, (col - 1) as u32, &raw.to_contract(), &info.num_fmt, &target, field) {
+                            continue;
+                        }
+                        // Edited: with every digit, as the same cell before becoming a workbook.
+                        if let (RawValue::Number(n), true) = (&raw, info.num_fmt.eq_ignore_ascii_case("general")) {
+                            write::write_plain(*n, &target, field);
+                            continue;
+                        }
+                    }
+                    let text: Cow<'_, str> = match &raw {
+                        RawValue::Number(n) if decimal != number_format::region().decimal => {
+                            Cow::Owned(number_format::of(&info.num_fmt).number(*n, number_format::region().with_decimal(decimal)).0)
                         }
                         _ => display::display(&raw, &info.num_fmt).text,
                     };
                     record[(col - 1) as usize] = text.into_owned();
                 }
-                writer.write_record(&record).map_err(io_err)?;
+                line.clear();
+                // The records that were shorter in the file stay so.
+                let (fields, mut end) = (origin.map_or(usize::MAX, |o| o.fields((row - 1) as u32)), 0);
+                for (i, field) in record.iter().enumerate() {
+                    if i > 0 {
+                        line.push(delimiter);
+                    }
+                    write::push_field(&mut line, field, delimiter);
+                    if i < fields || !field.is_empty() {
+                        end = line.len();
+                    }
+                }
+                line.truncate(end);
+                if row < bounds.r1 || !open_end {
+                    line.push_str(target.newline);
+                }
+                writer.write_str(&line).map_err(write::io)?;
             }
         }
-        writer.flush().map_err(|e| EngineError::io(format!("No se pudo escribir el CSV: {e}")))?;
-        Ok(())
+        writer.finish().map_err(write::io)
     }
 }
 

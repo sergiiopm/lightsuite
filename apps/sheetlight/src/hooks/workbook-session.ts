@@ -1,10 +1,11 @@
+import { product } from "@/lib/product";
 import type {
   DocumentInfo,
   EngineEvent,
   SelectionHint,
   WorkbookEngine,
 } from "@/engine/contract";
-import type { DocumentId, SheetId } from "@/engine/types";
+import type { CellAddress, DocumentId, SheetId } from "@/engine/types";
 import { getFileName, untitledFileName } from "@/files/path";
 import type { GridHandle, GridViewport } from "@/grid/api";
 import {
@@ -57,8 +58,12 @@ export interface LoadState {
 export interface ShellEditor {
   isEditing(): boolean;
   commit(move: "none"): boolean;
+  propose(cell: CellAddress, formula: string): void;
   cancel(): void;
 }
+
+/** Excel status-bar mode: nothing being written, entry, edit, picking a reference. */
+export type EditStatus = "ready" | "enter" | "edit" | "point";
 
 export const DEFAULT_VIEW: GridViewport = { topLeft: { row: 0, col: 0 }, zoom: 1 };
 
@@ -72,13 +77,17 @@ export class WorkbookSession {
   readonly load: Store<LoadState | null>;
   /** Zoom of the active sheet (status bar, Vista menu). */
   readonly zoom: Store<number>;
-  /** Excel status-bar mode of the editor: "Listo", "Introducir", "Modificar" or "Señalar". */
-  readonly editMode = createStore("Listo");
+  /** Excel status-bar mode of the editor. */
+  readonly editMode = createStore<EditStatus>("ready");
   /**
    * The mounted editor of this document (set by the workbook view). The
    * shell commits a pending edit before running toolbar/menu commands.
    */
   editor: ShellEditor | null = null;
+  private work: Promise<unknown> = Promise.resolve();
+  private waiting = 0;
+  /** How many times something of the cells has been changed. */
+  changes = 0;
   /** Engine data events of this document (cells, sheetData, sheetInfo, structure, charts…). */
   readonly dataEvents = new Emitter<EngineEvent>();
   source: OpenSource;
@@ -102,6 +111,45 @@ export class WorkbookSession {
       info.loading ? { rowsLoaded: 0, bytesRead: 0, bytesTotal: 0, done: false, error: null } : null,
     );
     this.zoom = createStore(DEFAULT_VIEW.zoom);
+  }
+
+  /** Remembers something sent to the engine, for `settle`. */
+  track<T>(sent: Promise<T>): Promise<T> {
+    this.waiting += 1;
+    this.work = Promise.allSettled([this.work, sent]).then(() => { this.waiting -= 1; });
+    return sent;
+  }
+
+  /** Columns that were widened for what was typed, by sheet and column, with the width they got. */
+  readonly fitted = new Map<string, number>();
+
+  /** What was typed is on its way to the engine. What comes after has to be sent after it. */
+  typing: Promise<void> | null = null;
+
+  /** Sends something to the engine after all that was typed. */
+  after<T>(send: () => Promise<T>): Promise<T> {
+    return this.typing ? this.typing.then(send) : send();
+  }
+
+  /** Whether something typed is not in its cell yet. */
+  get unsettled(): boolean {
+    return this.waiting > 0 || Boolean(this.editor?.isEditing());
+  }
+
+  /**
+   * Enters what is being typed and waits for the engine, so that `info` says whether there is
+   * something unsaved. False when the entry is not valid: the editor stays open.
+   */
+  async settle(): Promise<boolean> {
+    if (this.editor?.isEditing() && !this.editor.commit("none")) return false;
+    let work;
+    do {
+      work = this.work;
+      await work;
+      // An entry that the engine refuses opens the editor again just after.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } while (work !== this.work);
+    return !this.editor?.isEditing();
   }
 
   get doc(): DocumentId {
@@ -219,6 +267,7 @@ export function sessionFileName(meta: SessionMeta): string {
 
 /** Window title: "Libro1.xlsx — Sheetlight", with "• " when unsaved (like the tab dot). */
 export function windowTitle(meta: SessionMeta | null): string {
-  if (!meta) return "Sheetlight";
-  return `${meta.info.dirty ? "• " : ""}${sessionFileName(meta)} — Sheetlight`;
+  const { name } = product.get();
+  if (!meta) return name;
+  return `${meta.info.dirty ? "• " : ""}${sessionFileName(meta)} — ${name}`;
 }

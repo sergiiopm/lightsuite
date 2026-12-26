@@ -7,8 +7,11 @@ import { registerShellCommands } from "@/hooks/app-commands";
 import { browserClipboard, contentsFromDataTransfer } from "@/hooks/clipboard";
 import { createFileGateway } from "@/hooks/file-gateway";
 import { isEditableTarget } from "@/hooks/shortcuts";
+import { product } from "@/lib/product";
 import { windowTitle } from "@/hooks/workbook-session";
 import { isTauri } from "@/lib/is-tauri";
+import { typeKeypadDecimal } from "@/lib/keypad";
+import { followRegion } from "@/lib/region";
 import { getSettingsStore } from "@/lib/settings";
 import { applyTheme, resolveTheme, watchSystemTheme } from "@/lib/theme";
 
@@ -29,7 +32,11 @@ async function destroyWindow(): Promise<void> {
 }
 
 export function getAppController(): Promise<AppController> {
+  // The headers of the grid are painted once with their font, not twice.
+  const font = Promise.all([document.fonts.load("500 11px 'Schibsted Grotesk'"), document.fonts.load("650 11px 'Schibsted Grotesk'")]).catch(() => undefined);
   controllerPromise ??= getEngine().then(async (engine) => {
+    // Before the first workbook shows a number.
+    await followRegion(engine, getSettingsStore());
     const controller = new AppController({
       engine,
       files: createFileGateway(),
@@ -39,7 +46,7 @@ export function getAppController(): Promise<AppController> {
     });
     registerShellCommands(controller);
     installCharts(controller);
-    await controller.manager.ensureOne();
+    await Promise.all([controller.manager.ensureOne(), font]);
     return controller;
   });
   return controllerPromise;
@@ -92,6 +99,7 @@ function useWindowIntegration(controller: AppController | null): void {
       if (!target?.closest?.("[data-grid-host]")) return;
       setTimeout(() => void c.finishFormatPainter(), 0);
     };
+    window.addEventListener("keydown", typeKeypadDecimal, true);
     window.addEventListener("keydown", onKeyDown);
     document.addEventListener("paste", onPaste);
     window.addEventListener("pointerup", onPointerUp, true);
@@ -112,13 +120,16 @@ function useWindowIntegration(controller: AppController | null): void {
       updateTitle();
     };
     const unsubscribeSessions = c.manager.state.subscribe(bindTitle);
+    const unsubscribeProduct = product.subscribe(updateTitle);
     bindTitle();
 
     return () => {
+      window.removeEventListener("keydown", typeKeypadDecimal, true);
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("paste", onPaste);
       window.removeEventListener("pointerup", onPointerUp, true);
       unsubscribeSessions();
+      unsubscribeProduct();
       unsubscribeMeta?.();
     };
   }, [controller]);
@@ -139,12 +150,11 @@ function useWindowIntegration(controller: AppController | null): void {
       if (!launchPathsTaken) {
         launchPathsTaken = true;
         const paths = await invoke<string[]>("take_launch_paths").catch(() => []);
-        if (paths.length > 0) void c.manager.openPaths(paths);
+        void c.manager.openPaths(paths).then(() => c.manager.recover());
       }
       if (cancelled) return;
       const handlers = await Promise.all([
         getCurrentWindow().onCloseRequested(async (event) => {
-          if (!c.manager.anyDirty) return;
           event.preventDefault();
           await c.manager.requestCloseWindow();
         }),
@@ -177,7 +187,7 @@ function browserFilePlumbing(c: AppController): () => void {
     );
   };
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
-    if (!c.manager.anyDirty) return;
+    if (!c.manager.unsettled) return;
     event.preventDefault();
     event.returnValue = "";
   };

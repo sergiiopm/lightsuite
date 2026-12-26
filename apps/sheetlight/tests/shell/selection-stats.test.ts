@@ -47,7 +47,7 @@ describe("status bar statistics", () => {
     expect(loadLabel(load)).toBe("Cargando… 120.000 filas (35 %)");
     expect(loadLabel({ ...load, rowsLoaded: 1, bytesTotal: 0 })).toBe("Cargando… 1 fila");
     expect(loadLabel({ ...load, done: true })).toBeNull();
-    expect(loadLabel({ ...load, error: "disco lleno" })).toBe("Error al cargar: disco lleno");
+    expect(loadLabel({ ...load, error: "disco lleno" })).toBe("Error al cargar. disco lleno");
     expect(loadLabel(null)).toBeNull();
   });
 

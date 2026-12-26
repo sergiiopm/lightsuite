@@ -1,8 +1,10 @@
 //! OPC package plumbing: zip entries, relationships, content types and part
 //! path arithmetic.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
+use std::sync::Arc;
 
 use crate::engine::types::{EngineError, EngineErrorCode, EngineResult};
 
@@ -17,60 +19,150 @@ pub const CT_CHART: &str = "application/vnd.openxmlformats-officedocument.drawin
 
 /// Uncompressed size above which a package is rejected (zip bomb guard).
 const MAX_TOTAL_BYTES: u64 = 2 << 30;
+/// What deflate can shrink at most.
+const MAX_RATIO: u64 = 1032;
 
 pub fn parse_error() -> EngineError {
     EngineError::new(EngineErrorCode::Parse, "El archivo no es un libro de Excel válido o está dañado.")
 }
 
-/// All entries of a zip package, in their original order.
+/// One part of a package, without reading the others. `None` when it is not there or is larger than `limit`.
+pub fn read_part(bytes: &[u8], path: &str, limit: u64) -> Option<Vec<u8>> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let name = archive.file_names().find(|n| n.trim_start_matches('/') == path)?.to_string();
+    let mut data = Vec::new();
+    archive.by_name(&name).ok()?.take(limit + 1).read_to_end(&mut data).ok()?;
+    (data.len() as u64 <= limit).then_some(data)
+}
+
+/// All entries of a zip package, in their original order. Entries nobody
+/// changes are written back exactly as they were compressed.
 #[derive(Debug, Default, Clone)]
 pub struct Package {
-    entries: Vec<(String, Vec<u8>)>,
+    entries: Vec<Entry>,
     index: HashMap<String, usize>,
+    source: Arc<Vec<u8>>,
+}
+
+#[derive(Debug, Clone)]
+struct Entry {
+    name: String,
+    data: Vec<u8>,
+    /// Position in `source` while the entry is as it was read.
+    raw: Option<usize>,
+}
+
+fn write_error<E>(_: E) -> EngineError {
+    EngineError::internal("No se pudo generar el archivo .xlsx.")
 }
 
 impl Package {
     pub fn read(bytes: &[u8]) -> EngineResult<Package> {
-        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| parse_error())?;
-        let mut package = Package::default();
+        Self::read_shared(Arc::new(bytes.to_vec()))
+    }
+
+    pub fn read_shared(bytes: Arc<Vec<u8>>) -> EngineResult<Package> {
+        Self::read_up_to(bytes, MAX_TOTAL_BYTES)
+    }
+
+    fn read_up_to(bytes: Arc<Vec<u8>>, max_total: u64) -> EngineResult<Package> {
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|_| parse_error())?;
+        let mut package = Package { source: bytes.clone(), ..Package::default() };
         let mut total: u64 = 0;
         for i in 0..archive.len() {
             let mut file = archive.by_index(i).map_err(|_| parse_error())?;
             if file.is_dir() {
                 continue;
             }
-            total += file.size();
-            if total > MAX_TOTAL_BYTES {
+            let name = file.name().trim_start_matches('/').to_string();
+            // The size the file declares may be a lie: what counts is what is read.
+            let mut data = Vec::with_capacity(file.size().min(file.compressed_size().saturating_mul(MAX_RATIO)).min(64 << 20) as usize);
+            (&mut file).take(max_total - total + 1).read_to_end(&mut data).map_err(|_| parse_error())?;
+            total += data.len() as u64;
+            if total > max_total {
                 return Err(EngineError::new(EngineErrorCode::TooLarge, "El archivo es demasiado grande."));
             }
-            let name = file.name().trim_start_matches('/').to_string();
-            let mut data = Vec::with_capacity(file.size().min(64 << 20) as usize);
-            file.read_to_end(&mut data).map_err(|_| parse_error())?;
             package.set(&name, data);
+            if let Some(&at) = package.index.get(&name) {
+                package.entries[at].raw = Some(i);
+            }
         }
+        super::complete::styles(&mut package);
         Ok(package)
     }
 
     pub fn write(&self) -> EngineResult<Vec<u8>> {
-        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        let options = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        let fail = |_| EngineError::internal("No se pudo generar el archivo .xlsx.");
+        self.write_with(zip::CompressionMethod::Deflated, &HashMap::new())
+    }
+
+    /// Like `write`, without spending time compressing what changed.
+    pub fn write_stored(&self) -> EngineResult<Vec<u8>> {
+        self.write_replacing(&HashMap::new())
+    }
+
+    /// Like `write_stored`, with other contents for some parts.
+    pub fn write_replacing(&self, parts: &HashMap<&str, Vec<u8>>) -> EngineResult<Vec<u8>> {
+        self.write_with(zip::CompressionMethod::Stored, parts)
+    }
+
+    fn write_with(&self, method: zip::CompressionMethod, parts: &HashMap<&str, Vec<u8>>) -> EngineResult<Vec<u8>> {
+        let mut source = if self.entries.iter().any(|e| e.raw.is_some()) {
+            Some(zip::ZipArchive::new(Cursor::new(self.source.as_slice())).map_err(write_error)?)
+        } else {
+            None
+        };
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(self.source.len())));
+        let options = zip::write::FileOptions::default().compression_method(method);
+        let typed = self.types_with_rels();
         // `[Content_Types].xml` first, as Excel writes it.
-        let order = self.entries.iter().filter(|(n, _)| n == "[Content_Types].xml").chain(self.entries.iter().filter(|(n, _)| n != "[Content_Types].xml"));
-        for (name, data) in order {
-            zip.start_file(name.as_str(), options).map_err(fail)?;
-            zip.write_all(data).map_err(|_| EngineError::internal("No se pudo generar el archivo .xlsx."))?;
+        let (types, rest): (Vec<&Entry>, Vec<&Entry>) = self.entries.iter().partition(|e| e.name == CONTENT_TYPES);
+        for entry in types.into_iter().chain(rest) {
+            let new = parts.get(entry.name.as_str()).or(typed.as_ref().filter(|_| entry.name == CONTENT_TYPES));
+            match (entry.raw.filter(|_| new.is_none()), source.as_mut()) {
+                (Some(i), Some(archive)) => {
+                    let file = archive.by_index_raw(i).map_err(write_error)?;
+                    zip.raw_copy_file_rename(file, entry.name.as_str()).map_err(write_error)?;
+                }
+                _ => {
+                    let data = new.unwrap_or(&entry.data);
+                    if method == zip::CompressionMethod::Deflated {
+                        if let Some(part) = super::deflate::zip_of(&entry.name, data) {
+                            let mut part = zip::ZipArchive::new(Cursor::new(part)).map_err(write_error)?;
+                            zip.raw_copy_file(part.by_index_raw(0).map_err(write_error)?).map_err(write_error)?;
+                            continue;
+                        }
+                    }
+                    zip.start_file(entry.name.as_str(), options.large_file(data.len() as u64 > u64::from(u32::MAX) / 2)).map_err(write_error)?;
+                    zip.write_all(data).map_err(write_error)?;
+                }
+            }
         }
-        let cursor = zip.finish().map_err(fail)?;
-        Ok(cursor.into_inner())
+        Ok(zip.finish().map_err(write_error)?.into_inner())
+    }
+
+    /// The content types with that of the `.rels`, when one of the written ones has none: some packages name
+    /// theirs one by one, and Excel does not open a file with a new one that nobody named.
+    fn types_with_rels(&self) -> Option<Vec<u8>> {
+        let mut types = self.contains(CONTENT_TYPES).then(|| self.content_types())?;
+        let new = |e: &&Entry| e.raw.is_none() && e.name.to_ascii_lowercase().ends_with(".rels");
+        if self.entries.iter().filter(new).all(|e| types.of(&e.name).is_some()) {
+            return None;
+        }
+        types.defaults.push(("rels".to_string(), CT_RELS.to_string()));
+        Some(types.write().into_bytes())
     }
 
     pub fn get(&self, path: &str) -> Option<&[u8]> {
-        self.index.get(path).map(|&i| self.entries[i].1.as_slice())
+        self.index.get(path).map(|&i| self.entries[i].data.as_slice())
     }
 
     /// Part as text (lossy for invalid UTF-8; OOXML parts are UTF-8).
     pub fn text(&self, path: &str) -> Option<String> {
+        self.view(path).map(Cow::into_owned)
+    }
+
+    /// Like `text`, without a copy when the part is as it should be.
+    pub fn view(&self, path: &str) -> Option<Cow<'_, str>> {
         self.get(path).map(decode_xml)
     }
 
@@ -80,16 +172,45 @@ impl Package {
 
     pub fn set(&mut self, path: &str, data: Vec<u8>) {
         match self.index.get(path) {
-            Some(&i) => self.entries[i].1 = data,
+            Some(&i) => {
+                self.entries[i].data = data;
+                self.entries[i].raw = None;
+            }
             None => {
                 self.index.insert(path.to_string(), self.entries.len());
-                self.entries.push((path.to_string(), data));
+                self.entries.push(Entry { name: path.to_string(), data, raw: None });
+            }
+        }
+    }
+
+    pub fn set_text(&mut self, path: &str, text: String) {
+        self.set(path, text.into_bytes());
+    }
+
+    pub fn remove(&mut self, path: &str) {
+        if let Some(at) = self.index.remove(path) {
+            self.entries.remove(at);
+            for position in self.index.values_mut().filter(|p| **p > at) {
+                *position -= 1;
             }
         }
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.entries.iter().map(|(n, _)| n.as_str())
+        self.entries.iter().map(|e| e.name.as_str())
+    }
+
+    pub fn set_rels(&mut self, part: &str, rels: &[Rel]) {
+        let path = rels_path(part);
+        if rels.is_empty() {
+            self.remove(&path);
+        } else {
+            self.set_text(&path, write_rels(rels));
+        }
+    }
+
+    pub fn content_types(&self) -> ContentTypes {
+        self.text(CONTENT_TYPES).map(|t| ContentTypes::parse(&t)).unwrap_or_default()
     }
 
     /// Relationships of `part` (empty when it has none).
@@ -129,13 +250,14 @@ impl Package {
 }
 
 /// Decodes an XML part: UTF-8 (BOM stripped) or UTF-16 with BOM.
-pub fn decode_xml(bytes: &[u8]) -> String {
+pub fn decode_xml(bytes: &[u8]) -> Cow<'_, str> {
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         let (text, _, _) = encoding_rs::UTF_16LE.decode(bytes);
-        return text.into_owned();
+        // It is written back as UTF-8.
+        return Cow::Owned(text.replacen("UTF-16", "UTF-8", 1).replacen("utf-16", "UTF-8", 1));
     }
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    String::from_utf8_lossy(bytes).into_owned()
+    String::from_utf8_lossy(bytes)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,6 +391,7 @@ pub struct ContentTypes {
 }
 
 pub const CONTENT_TYPES: &str = "[Content_Types].xml";
+const CT_RELS: &str = "application/vnd.openxmlformats-package.relationships+xml";
 
 impl ContentTypes {
     pub fn parse(text: &str) -> ContentTypes {
@@ -354,6 +477,21 @@ mod tests {
         for (src, dst) in [("xl/worksheets/sheet1.xml", "xl/comments1.xml"), ("xl/charts/chart1.xml", "xl/charts/colors1.xml"), ("xl/drawings/d.xml", "xl/media/image1.png")] {
             assert_eq!(resolve_target(src, &relative_target(src, dst)), dst);
         }
+    }
+
+    /// A size of ten bytes is declared for a part of a million.
+    #[test]
+    fn what_counts_is_what_is_read() {
+        let mut package = Package::default();
+        package.set("xl/a.xml", vec![b' '; 1_000_000]);
+        let mut bytes = package.write().unwrap();
+        let real = 1_000_000u32.to_le_bytes();
+        while let Some(at) = memchr::memmem::find(&bytes, &real) {
+            bytes[at..at + 4].copy_from_slice(&10u32.to_le_bytes());
+        }
+        let bytes = Arc::new(bytes);
+        assert_eq!(Package::read_up_to(bytes.clone(), 500_000).unwrap_err().code, EngineErrorCode::TooLarge);
+        assert_eq!(Package::read_up_to(bytes, 1_000_000).unwrap().get("xl/a.xml").unwrap().len(), 1_000_000);
     }
 
     #[test]

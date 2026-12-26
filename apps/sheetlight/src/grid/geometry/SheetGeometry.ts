@@ -1,5 +1,6 @@
 import type { AutoFilterInfo, SheetInfo } from "@/engine/contract";
 import { MAX_COLS, MAX_ROWS } from "@/engine/types";
+import { filtersOf, hasButton } from "@/lib/filters";
 import { AxisModel } from "./AxisModel";
 import { MergeIndex } from "./MergeIndex";
 
@@ -12,7 +13,8 @@ export class SheetGeometry {
   private frozenC = 0;
   private local = 0;
   showGridLines = true;
-  autoFilter: AutoFilterInfo | null = null;
+  /** The filter of the sheet and those of its tables. */
+  filters: ReadonlyArray<AutoFilterInfo> = [];
 
   constructor(rowCount = MAX_ROWS, colCount = MAX_COLS, defaultRowHeight = 20, defaultColWidth = 64) {
     this.rows = new AxisModel(rowCount, defaultRowHeight);
@@ -43,8 +45,13 @@ export class SheetGeometry {
     this.merges.setAll(info.merges);
     this.setFrozen(info.frozenRows, info.frozenCols);
     this.showGridLines = info.showGridLines;
-    this.autoFilter = info.autoFilter;
+    this.filters = filtersOf(info);
     this.local++;
+  }
+
+  /** Whether the cell has the button of a filter. */
+  hasFilterButton(row: number, col: number): boolean {
+    return this.filters.some((f) => row === f.range.r0 && hasButton(f, col));
   }
 
   /** Bump the version for changes the sub-models don't track (gridlines, filter). */

@@ -2,11 +2,12 @@
 //! (sizes, hidden rows/cols, frozen panes, autofilter). Shared between the
 //! backend (actor thread) and the background loader behind an `RwLock`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::column::{Column, Strings};
 use super::value::{self, Val};
 use crate::engine::types::{CellRange, MAX_COLS, MAX_ROWS};
+use crate::engine::workbook::number_format;
 
 
 /// Growable bit set for row flags (hidden rows, filtered rows).
@@ -139,6 +140,95 @@ fn shift_span(lo: u32, hi: u32, index: u32, count: u32, insert: bool) -> Option<
     Some((lo - before_lo, hi - up_to_hi))
 }
 
+/// How many fields each record of the file has, as runs of rows that have the same. The records
+/// that are shorter than the others, as a title above the table, stay so when the file is saved.
+#[derive(Clone, Default, Debug)]
+pub struct Fields {
+    /// First row of the run, and its fields: `WHOLE` as many as the longest record.
+    runs: Vec<(u32, u32)>,
+    irregular: bool,
+}
+
+const WHOLE: u32 = u32::MAX;
+/// A file with more runs than this has no shape to keep.
+const MAX_RUNS: usize = 10_000;
+
+impl Fields {
+    pub fn at(&self, row: u32) -> u32 {
+        let next = self.runs.partition_point(|(first, _)| *first <= row);
+        next.checked_sub(1).map_or(WHOLE, |i| self.runs[i].1)
+    }
+
+    /// The next record of the file.
+    pub fn push(&mut self, row: u32, fields: u32) {
+        if self.irregular || self.runs.last().is_some_and(|(_, last)| *last == fields) {
+            return;
+        }
+        self.runs.push((row, fields));
+        if self.runs.len() > MAX_RUNS {
+            *self = Self { runs: Vec::new(), irregular: true };
+        }
+    }
+
+    /// The records that follow, until `end`.
+    pub fn append(&mut self, more: &Fields, end: u32) {
+        if self.runs.last().is_some_and(|(_, fields)| *fields == WHOLE) {
+            self.runs.pop();
+        }
+        if more.irregular {
+            *self = more.clone();
+        }
+        for (first, fields) in &more.runs {
+            self.push(*first, *fields);
+        }
+        self.push(end, WHOLE);
+    }
+
+    /// Rows `r0..=r1` get as many fields as the longest record. Says whether they had others.
+    pub fn even(&mut self, r0: u32, r1: u32) -> bool {
+        let different = self.runs.iter().any(|(first, _)| (r0 + 1..=r1).contains(first));
+        if different {
+            self.delete(r0, r1 - r0 + 1);
+            self.insert(r0, r1 - r0 + 1);
+        }
+        different
+    }
+
+    fn insert(&mut self, index: u32, count: u32) {
+        if self.runs.is_empty() {
+            return;
+        }
+        let after = self.at(index);
+        let at = self.runs.partition_point(|(first, _)| *first < index);
+        if self.runs.get(at).is_some_and(|(first, _)| *first == index) {
+            self.runs.remove(at);
+        }
+        for run in &mut self.runs[at..] {
+            run.0 += count;
+        }
+        self.runs.splice(at..at, [(index, WHOLE), (index + count, after)]);
+    }
+
+    fn delete(&mut self, index: u32, count: u32) {
+        if self.runs.is_empty() {
+            return;
+        }
+        let after = self.at(index + count);
+        self.runs.retain(|(first, _)| !(index..=index + count).contains(first));
+        let at = self.runs.partition_point(|(first, _)| *first < index);
+        for run in &mut self.runs[at..] {
+            run.0 -= count;
+        }
+        self.runs.insert(at, (index, after));
+    }
+
+    fn shift_cols(&mut self, index: u32, count: u32, insert: bool) {
+        for (_, fields) in self.runs.iter_mut().filter(|(_, fields)| *fields != WHOLE && index < *fields) {
+            *fields = if insert { *fields + count } else { *fields - count.min(*fields - index) };
+        }
+    }
+}
+
 /// View/geometry state; cloned as a whole for undo of view ops.
 #[derive(Clone, Debug)]
 pub struct View {
@@ -154,6 +244,19 @@ pub struct View {
     pub filters: BTreeMap<u32, Vec<String>>,
     /// Rows hidden by the autofilter.
     pub filter_hidden: BitSet,
+    /// Fields of the longest record of the file: its empty columns at the end are kept.
+    pub width: u32,
+    pub fields: Fields,
+}
+
+impl View {
+    pub fn change_texts(&mut self, texts: &HashMap<String, String>) {
+        for value in self.filters.values_mut().flatten() {
+            if let Some(new) = texts.get(value) {
+                value.clone_from(new);
+            }
+        }
+    }
 }
 
 impl Default for View {
@@ -169,17 +272,27 @@ impl Default for View {
             auto_filter: None,
             filters: BTreeMap::new(),
             filter_hidden: BitSet::default(),
+            width: 0,
+            fields: Fields::default(),
         }
     }
 }
 
 impl View {
+    /// Fields that the record of a row needs at least: `u32::MAX`, all of them, unless it was
+    /// shorter than the others in the file.
+    pub fn least_fields(&self, row: u32) -> u32 {
+        Some(self.fields.at(row)).filter(|fields| *fields < self.width).unwrap_or(WHOLE)
+    }
+
     pub fn shift_rows(&mut self, index: u32, count: u32, insert: bool) {
         self.row_heights = shift_map(&self.row_heights, index, count, insert);
         if insert {
+            self.fields.insert(index, count);
             self.hidden_rows.insert_gap(index, count);
             self.filter_hidden.insert_gap(index, count);
         } else {
+            self.fields.delete(index, count);
             self.hidden_rows.remove_range(index, count);
             self.filter_hidden.remove_range(index, count);
         }
@@ -193,6 +306,10 @@ impl View {
 
     pub fn shift_cols(&mut self, index: u32, count: u32, insert: bool) {
         self.col_widths = shift_map(&self.col_widths, index, count, insert);
+        self.fields.shift_cols(index, count, insert);
+        if index < self.width {
+            self.width = if insert { self.width + count } else { self.width - count.min(self.width - index) };
+        }
         let hidden: Vec<u32> = self.hidden_cols.iter().copied().collect();
         self.hidden_cols = hidden
             .into_iter()
@@ -233,13 +350,19 @@ pub struct Data {
     /// Estimated total rows while loading (for `Pending` placeholders).
     pub est_rows: u32,
     pub loading: bool,
+    /// Part of the file could not be loaded.
+    pub incomplete: bool,
+    /// How the file is written.
+    pub format: super::Resolved,
+    /// The file does not end with a line break.
+    pub open_end: bool,
     pub view: View,
     pub info_version: u32,
 }
 
 impl Default for Data {
     fn default() -> Self {
-        Self { cols: Vec::new(), strings: Strings::default(), rows: 0, est_rows: 0, loading: false, view: View::default(), info_version: 1 }
+        Self { cols: Vec::new(), strings: Strings::default(), rows: 0, est_rows: 0, loading: false, incomplete: false, format: super::Resolved::default(), open_end: false, view: View::default(), info_version: 1 }
     }
 }
 
@@ -278,8 +401,8 @@ impl Data {
     pub fn write_display(&self, val: Val, out: &mut String) {
         match val {
             Val::Empty => {}
-            Val::Num(v, fmt) => value::write_number_display(v, fmt, out),
-            Val::Bool(b) => out.push_str(if b { value::TRUE_DISPLAY } else { value::FALSE_DISPLAY }),
+            Val::Num(v, fmt, _) => value::write_number_display(v, fmt, number_format::region(), out),
+            Val::Bool(b, _) => out.push_str(if b { value::TRUE_DISPLAY } else { value::FALSE_DISPLAY }),
             Val::Text(id) => out.push_str(self.strings.get(id)),
         }
     }
@@ -288,8 +411,8 @@ impl Data {
     pub fn write_input(&self, val: Val, out: &mut String) {
         match val {
             Val::Empty => {}
-            Val::Num(v, _) => value::write_canonical_number(v, out),
-            Val::Bool(b) => out.push_str(if b { "TRUE" } else { "FALSE" }),
+            Val::Num(v, ..) => value::write_canonical_number(v, out),
+            Val::Bool(b, _) => out.push_str(if b { "TRUE" } else { "FALSE" }),
             Val::Text(id) => super::write_text_input(self.strings.get(id), out),
         }
     }
@@ -377,6 +500,24 @@ impl Data {
             }
         }
         self.view.filter_hidden = hidden;
+    }
+
+    /// What the values of the filtered columns show now, and what they will show in another region.
+    pub fn other_texts(&self, new: number_format::Regional) -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        let Some(range) = self.view.auto_filter else { return out };
+        for col in self.view.filters.keys() {
+            for row in range.r0 + 1..=range.r1.min(self.row_bound().saturating_sub(1)) {
+                let Val::Num(v, fmt, _) = self.get(row, *col) else { continue };
+                let (mut old, mut now) = (String::new(), String::new());
+                value::write_number_display(v, fmt, number_format::region(), &mut old);
+                value::write_number_display(v, fmt, new, &mut now);
+                if old != now {
+                    out.insert(old, now);
+                }
+            }
+        }
+        out
     }
 
     /// Replaces the data of a column wholesale (undo of column deletes).

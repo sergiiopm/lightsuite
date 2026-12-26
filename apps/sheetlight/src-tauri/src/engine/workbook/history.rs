@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use ironcalc_base::UserModel;
 
+pub(super) use super::shift::Repair;
 use super::{ic_error, Meta, WorkbookBackend};
 use crate::engine::backend::ApplyOutcome;
 use crate::engine::types::*;
@@ -29,21 +30,61 @@ pub(crate) struct Scope {
     pub charts: BTreeSet<SheetId>,
 }
 
+/// What was done to a model that is no longer the one in use, because another took its place.
+pub(crate) struct Segment {
+    pub iron: u32,
+    pub repairs: Vec<Repair>,
+    /// The one in use before or after, whichever is not in use now.
+    pub other: Box<UserModel<'static>>,
+}
+
+impl std::fmt::Debug for Segment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Segment").field("iron", &self.iron).finish_non_exhaustive()
+    }
+}
+
+/// Cells in the models kept to undo, above which the oldest steps are forgotten.
+const MAX_KEPT_CELLS: usize = 12_000_000;
+
+fn cells_of(um: &UserModel<'_>) -> usize {
+    // By rows: counting the cells would take longer than the operation.
+    um.get_model().workbook.worksheets.iter().map(|ws| {
+        let rows = ws.sheet_data.rows();
+        let step = (rows.len() / 100).max(1);
+        rows.iter().step_by(step).map(|r| ws.sheet_data.columns_in_row(*r).len()).sum::<usize>() * step
+    }).sum()
+}
+
 /// Mutable state of the batch being applied.
 #[derive(Debug, Default)]
 pub(crate) struct Batch {
+    /// What came before the model in use, in order.
+    pub done: Vec<Segment>,
     pub iron: u32,
     pub scope: Scope,
     pub selection: Option<SelectionHint>,
     pub created: Vec<u32>,
     pub affected: u64,
+    /// Functions of what was typed that may not give the result of Excel.
+    pub doubtful: Vec<&'static str>,
+    /// Copied formulas that were pasted as their result.
+    pub as_values: u32,
+    /// What a copy does not have.
+    pub lost: Vec<FidelityFeature>,
     /// Values may have changed: recalculate at the end.
     pub recalc: bool,
     /// Sheet that should be active at the end of the batch.
     pub active: Option<SheetId>,
+    /// What to put right when the batch is undone or redone.
+    pub repairs: Vec<Repair>,
 }
 
 impl Batch {
+    pub fn changed(&self) -> bool {
+        self.iron > 0 || !self.done.is_empty()
+    }
+
     pub fn cells(&mut self, sheet: SheetId, range: CellRange) {
         self.scope.cells.entry(sheet).or_default().push(range);
         self.recalc = true;
@@ -68,6 +109,9 @@ impl Batch {
 
 #[derive(Debug)]
 pub(crate) struct Step {
+    done: Vec<Segment>,
+    /// Cells in the models of `done`.
+    cells: usize,
     iron: u32,
     meta_before: Meta,
     meta_after: Meta,
@@ -76,17 +120,45 @@ pub(crate) struct Step {
     recalc: bool,
     active_before: SheetId,
     active_after: SheetId,
+    repairs: Vec<Repair>,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// Some step was forgotten.
+    dropped: bool,
 }
 
 impl History {
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
+    }
+
+    /// Every state that can come back.
+    pub fn metas(&mut self) -> impl Iterator<Item = &mut Meta> {
+        self.undo.iter_mut().chain(&mut self.redo).flat_map(|s| [&mut s.meta_before, &mut s.meta_after])
+    }
+
+    /// Makes one step of the last two.
+    fn join_last(&mut self) {
+        if self.undo.len() < 2 || self.undo.last().is_some_and(|step| !step.done.is_empty()) {
+            return;
+        }
+        let Some(last) = self.undo.pop() else { return };
+        let Some(step) = self.undo.last_mut() else { return };
+        step.iron += last.iron;
+        step.repairs.extend(last.repairs);
+        step.meta_after = last.meta_after;
+        step.active_after = last.active_after;
+        step.recalc |= last.recalc;
+        step.scope.info.extend(last.scope.info);
+    }
+
+    /// Whether the document is as it was opened.
+    pub fn pristine(&self) -> bool {
+        self.undo.is_empty() && !self.dropped
     }
 
     pub fn can_redo(&self) -> bool {
@@ -111,6 +183,15 @@ impl WorkbookBackend {
         result.map_err(ic_error)
     }
 
+    /// What an imported sheet looks like: it is not something the user did, so it is not undone.
+    pub fn set_view(&mut self, ops: &[EngineOp]) -> EngineResult<()> {
+        if !ops.is_empty() {
+            self.apply_batch(ops)?;
+            self.history = History::default();
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply_batch(&mut self, ops: &[EngineOp]) -> EngineResult<ApplyOutcome> {
         let started = Instant::now();
         let _ = self.um.flush_send_queue();
@@ -120,19 +201,27 @@ impl WorkbookBackend {
         self.um.pause_evaluation();
         let mut failure = None;
         for op in ops {
-            if let Err(error) = self.apply_op(op, &mut batch) {
+            if let Err(error) = self.apply_visible(op, &mut batch) {
                 failure = Some(error);
                 break;
             }
         }
+        if failure.is_none() {
+            failure = self.tell_filters(&mut batch).err();
+            batch.recalc |= self.tell_tables();
+        }
         if let Some(error) = failure {
-            for _ in 0..batch.iron {
-                let _ = self.um.undo();
+            let changed = batch.changed();
+            loop {
+                let _ = self.replay_iron(batch.iron, &batch.repairs, true);
+                let Some(Segment { iron, repairs, mut other }) = batch.done.pop() else { break };
+                self.exchange(&mut other);
+                (batch.iron, batch.repairs) = (iron, repairs);
             }
             let _ = self.um.flush_send_queue();
             self.meta = meta_before;
             self.um.resume_evaluation();
-            if batch.iron > 0 {
+            if changed {
                 self.um.evaluate();
                 // IronCalc dropped its redo list when the batch started.
                 self.history.redo.clear();
@@ -140,8 +229,9 @@ impl WorkbookBackend {
             self.set_active(active_before);
             return Err(error);
         }
+        self.refit_changed(&mut batch);
         self.um.resume_evaluation();
-        if batch.recalc && batch.iron > 0 {
+        if batch.recalc && batch.changed() {
             self.um.evaluate();
         }
         let active_after = batch.active.filter(|id| self.sheet_index(*id).is_ok()).unwrap_or(active_before);
@@ -149,8 +239,11 @@ impl WorkbookBackend {
         let active_after = <Self as crate::engine::backend::DocumentBackend>::active_sheet(self);
 
         let meta_changed = self.meta != meta_before;
-        if batch.iron > 0 || meta_changed {
+        if batch.changed() || meta_changed {
+            let done = std::mem::take(&mut batch.done);
             self.history.undo.push(Step {
+                cells: done.iter().map(|s| cells_of(&s.other)).sum(),
+                done,
                 iron: batch.iron,
                 meta_before,
                 meta_after: self.meta.clone(),
@@ -159,11 +252,15 @@ impl WorkbookBackend {
                 recalc: batch.recalc,
                 active_before,
                 active_after,
+                repairs: std::mem::take(&mut batch.repairs),
             });
-            if self.history.undo.len() > MAX_STEPS {
-                // The IronCalc entries of the dropped step stay below ours and
-                // are never replayed.
+            if ops.iter().all(|op| matches!(op, EngineOp::FitColumn { .. })) {
+                self.history.join_last();
+            }
+            // The IronCalc entries of the dropped steps stay below ours and are never replayed.
+            while self.history.undo.len() > MAX_STEPS || (self.history.undo.len() > 1 && self.history.undo.iter().map(|s| s.cells).sum::<usize>() > MAX_KEPT_CELLS) {
                 self.history.undo.remove(0);
+                self.history.dropped = true;
             }
             self.history.redo.clear();
         }
@@ -176,57 +273,81 @@ impl WorkbookBackend {
             selection: batch.selection,
             created: batch.created,
             affected: batch.affected,
+            doubtful: batch.doubtful,
+            as_values: batch.as_values,
+            lost: batch.lost,
             events,
         })
     }
 
     pub(crate) fn undo_impl(&mut self) -> EngineResult<ApplyOutcome> {
-        let Some(step) = self.history.undo.pop() else {
+        let Some(mut step) = self.history.undo.pop() else {
             return Ok(ApplyOutcome::default());
         };
-        self.replay(&step, true)?;
+        self.replay(&mut step, true)?;
         let outcome = ApplyOutcome {
             selection: step.selection.clone(),
-            created: Vec::new(),
-            affected: 0,
             events: self.scope_events(&step.scope, step.recalc, true),
+            ..ApplyOutcome::default()
         };
         self.history.redo.push(step);
         Ok(outcome)
     }
 
     pub(crate) fn redo_impl(&mut self) -> EngineResult<ApplyOutcome> {
-        let Some(step) = self.history.redo.pop() else {
+        let Some(mut step) = self.history.redo.pop() else {
             return Ok(ApplyOutcome::default());
         };
-        self.replay(&step, false)?;
+        self.replay(&mut step, false)?;
         let outcome = ApplyOutcome {
             selection: step.selection.clone(),
-            created: Vec::new(),
-            affected: 0,
             events: self.scope_events(&step.scope, step.recalc, false),
+            ..ApplyOutcome::default()
         };
         self.history.undo.push(step);
         Ok(outcome)
     }
 
-    fn replay(&mut self, step: &Step, undo: bool) -> EngineResult<()> {
+    /// Undoes or redoes what was done to the model in use.
+    fn replay_iron(&mut self, iron: u32, repairs: &[Repair], undo: bool) -> EngineResult<()> {
+        for _ in 0..iron {
+            if undo { self.um.undo() } else { self.um.redo() }.map_err(ic_error)?;
+        }
+        if undo {
+            repairs.iter().rev().try_for_each(|r| self.repair(r, true))
+        } else {
+            repairs.iter().try_for_each(|r| self.repair(r, false))
+        }
+    }
+
+    fn replay(&mut self, step: &mut Step, undo: bool) -> EngineResult<()> {
         let _ = self.um.flush_send_queue();
         self.um.pause_evaluation();
-        let mut result = Ok(());
-        for _ in 0..step.iron {
-            let r = if undo { self.um.undo() } else { self.um.redo() };
-            if let Err(e) = r {
-                result = Err(ic_error(e));
-                break;
+        // The last thing done to the model that ends up in use.
+        let mut iron = step.iron;
+        let result = if undo {
+            let mut result = self.replay_iron(step.iron, &step.repairs, true);
+            for segment in step.done.iter_mut().rev() {
+                self.exchange(&mut segment.other);
+                iron = segment.iron;
+                result = result.and_then(|()| self.replay_iron(segment.iron, &segment.repairs, true));
             }
-        }
+            result
+        } else {
+            let mut result = Ok(());
+            for segment in &mut step.done {
+                result = result.and_then(|()| self.replay_iron(segment.iron, &segment.repairs, false));
+                self.exchange(&mut segment.other);
+            }
+            result.and_then(|()| self.replay_iron(step.iron, &step.repairs, false))
+        };
         let _ = self.um.flush_send_queue();
+        self.meta = if undo { step.meta_before.clone() } else { step.meta_after.clone() };
+        let tables = self.tell_tables();
         self.um.resume_evaluation();
-        if step.iron > 0 && step.recalc {
+        if tables || (iron > 0 && step.recalc) {
             self.um.evaluate();
         }
-        self.meta = if undo { step.meta_before.clone() } else { step.meta_after.clone() };
         self.set_active(if undo { step.active_before } else { step.active_after });
         result
     }
@@ -283,6 +404,12 @@ impl WorkbookBackend {
         };
         let any_formulas = !formula_sheets.is_empty();
         data.extend(formula_sheets);
+        if recalc {
+            // So can a conditional format, whose colors depend on other cells.
+            data.extend(self.model().workbook.worksheets.iter().filter(|ws| !ws.conditional_formatting.is_empty()).map(|ws| ws.sheet_id));
+        }
+        // Rows that hide or tables that grow change the stripes of the ones under them.
+        data.extend(info.iter().copied().filter(|sheet| self.has_dressed_table(*sheet)));
         let mut cells: BTreeMap<SheetId, Vec<CellRange>> = BTreeMap::new();
         for (sheet, ranges) in &scope.cells {
             if (any_formulas && recalc) || reverse || data.contains(sheet) {

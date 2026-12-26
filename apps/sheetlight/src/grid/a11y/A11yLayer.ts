@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import { cellName, MAX_COLS, MAX_ROWS, type CellAddress } from "@/engine/types";
 
 let nextId = 1;
@@ -49,7 +50,7 @@ export class A11yLayer {
     root.appendChild(this.box);
 
     scroller.setAttribute("role", "grid");
-    scroller.setAttribute("aria-label", "Hoja de cálculo");
+    scroller.setAttribute("aria-label", t("msg.gridLabel"));
     scroller.setAttribute("aria-rowcount", String(MAX_ROWS));
     scroller.setAttribute("aria-colcount", String(MAX_COLS));
     scroller.setAttribute("aria-multiselectable", "true");
@@ -72,7 +73,7 @@ export class A11yLayer {
    */
   update(cell: CellAddress, text: string | null, selectionLabel: string | null): void {
     const name = cellName(cell);
-    const value = text === null ? "" : text === "" ? "vacía" : text;
+    const value = text === null ? "" : text === "" ? t("msg.emptyCell") : text;
     this.row.setAttribute("aria-rowindex", String(cell.row + 1));
     this.cell.setAttribute("aria-colindex", String(cell.col + 1));
     this.cell.textContent = value;

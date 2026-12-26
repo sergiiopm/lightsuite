@@ -112,7 +112,7 @@ def big_1m_csv(out_dir: str, rows: int = 1_000_000) -> list[dict]:
     common = {"kind": "csv", "rows": rows + 1, "cols": 10}
     return [
         dict(common, file="big_1M.csv", csv={"delimiter": ",", "encoding": "utf-8", "decimal": "."}, bom=False),
-        dict(common, file="big_1M_es.csv", csv={"delimiter": ";", "encoding": "utf-8", "decimal": ","}, bom=True),
+        dict(common, file="big_1M_es.csv", csv={"delimiter": ";", "encoding": "utf-8-bom", "decimal": ","}, bom=True),
     ]
 
 

@@ -9,7 +9,7 @@ edition = "2021"
 
 [lib]
 name = "sheetlight_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -22,29 +22,73 @@ serde_json = "1"
 # Chart XML (WS6); same version IronCalc already pulls in.
 quick-xml = "0.42"
 base64 = "0.22"
-tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
-# Formula engine, pinned to IronCalc main (see docs/spikes/ironcalc-engine.md).
-ironcalc = { git = "https://github.com/ironcalc/IronCalc", rev = "341ec870afa5c898479ca92ab03800cf86dee2f1" }
-ironcalc_base = { git = "https://github.com/ironcalc/IronCalc", rev = "341ec870afa5c898479ca92ab03800cf86dee2f1" }
-# Files (WS3). zip: same version IronCalc already links (no size cost), used by
-# the xlsx fidelity layer. calamine: legacy .xls import only (LTO strips its
+# Formula engine: our copy of IronCalc with corrections (docs/sheetlight/IRONCALC.md).
+# `test` is what gives the workbook with the results of the file, before working them out.
+ironcalc = { git = "https://github.com/sergiiopm/IronCalc", rev = "a88adb75b3b884fd1bc5f654fd2a23e93096bc1e", features = ["test"] }
+ironcalc_base = { git = "https://github.com/sergiiopm/IronCalc", rev = "a88adb75b3b884fd1bc5f654fd2a23e93096bc1e" }
+# Files (WS3). zip: used by the xlsx fidelity layer (IronCalc links a newer one).
+# calamine: legacy .xls import only (LTO strips its
 # xlsx/ods readers). encoding_rs: CSV Windows-1252/UTF-16 decode+encode.
 # memchr: SIMD byte scanning in the CSV parser and the package XML scanner.
 zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
-calamine = { version = "0.36", default-features = false }
+calamine = { version = "0.40", default-features = false }
 encoding_rs = "0.8"
 memchr = "2"
+# The compression of the big parts of a package, in several threads (`xlsx_package::deflate`).
+flate2 = { version = "1", default-features = false }
+crc32fast = "1"
 # Engine actor replies (already in the tree through tauri / ironcalc).
 tokio = { version = "1", features = ["sync"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 csv = "1"
 
+[target."cfg(windows)".dependencies]
+# The PDF, as in Doclight.
+webview2-com = "0.39"
+# Snap layouts over the maximize button (`snap.rs`) and the WebView2 of a run that was killed
+# (`leftover.rs`), the version tauri uses.
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Gdi",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_RestartManager",
+  "Win32_System_Threading",
+  "Win32_UI_Controls",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Only for the example `hidden`.
+[target."cfg(windows)".dev-dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_ProcessStatus",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_Threading",
+  "Win32_UI_Controls",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Starts the app on a desktop nobody sees, for `tests/app`. The one of Doclight.
+[[example]]
+name = "hidden"
+path = "../../doclight/src-tauri/examples/hidden.rs"
+
 [profile.release]
-codegen-units = 1
-lto = true
+# For tests, benchmarks and betas. In one piece it takes several times longer, on one core, so only
+# `release.mjs` without `--beta` asks for that.
+codegen-units = 16
+lto = "thin"
 opt-level = 3
-panic = "abort"
+# The engine catches the panics of a bad file or operation instead of closing the app.
+panic = "unwind"
 strip = true
 
 # Engine benchmarks vs the PLAN targets (WS5): `cargo bench --bench engine`.

@@ -113,7 +113,7 @@ fn inspect_report(gaps: &BTreeMap<String, String>) -> Report {
         // Autofilter ranges are extracted per original sheet index.
         for (i, sheet) in exp.sheets.iter().enumerate() {
             let want = exp.features.get(sheet).and_then(|f| f.auto_filter.as_deref()).map(parse_range);
-            let got = pkg.auto_filters.iter().find(|(idx, _)| *idx == i).map(|(_, r)| *r);
+            let got = pkg.auto_filters.iter().find(|(idx, _)| *idx == i).map(|(_, f)| f.range);
             report.checked += 1;
             let problems = if want == got { Vec::new() } else { vec![format!("autofilter {got:?} != {want:?}")] };
             report.record(gaps, &exp.file, &format!("{sheet}!@autoFilter"), problems, "");
@@ -145,7 +145,7 @@ fn open_csv_and_wait(path: &std::path::Path) -> (Box<dyn DocumentBackend>, CsvOp
     let sink: EventSink = Arc::new(move |e| {
         let _ = tx.lock().unwrap().send(e);
     });
-    let (backend, detected) = sheetlight_lib::csv_store::open(path.to_str().unwrap(), &CsvOptions::default(), 1, sink)
+    let (backend, detected) = sheetlight_lib::csv_store::open(path.to_str().unwrap(), &CsvOptions::default(), None, 1, sink)
         .unwrap_or_else(|e| panic!("{}: csv_store::open failed: {e}", path.display()));
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {

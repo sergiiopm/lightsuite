@@ -1,9 +1,9 @@
+import { t } from "@/app/i18n";
 import type {
   BorderPreset,
   BorderStyle,
   ClearWhat,
   EngineOp,
-  RangeValues,
   SelectionHint,
   SheetMeta,
   StylePatch,
@@ -211,38 +211,6 @@ export function selectionForContextClick(
   return rangeSelection(selection.sheet, range, active);
 }
 
-/**
- * Data range for sort/filter: the selection, or the used range when only one
- * cell is selected (Excel expands to the current region; the used range is a
- * close, cheap approximation). Whole columns/rows are clipped to the used range.
- */
-export function dataRangeFor(range: CellRange, usedRange: CellRange | null): CellRange | null {
-  if (!usedRange) return isSingleCell(range) ? null : range;
-  if (isSingleCell(range)) return usedRange;
-  const kind = kindOfRange(range);
-  if (kind === "cells") return range;
-  const clipped = {
-    r0: Math.max(range.r0, usedRange.r0),
-    c0: Math.max(range.c0, usedRange.c0),
-    r1: Math.min(range.r1, usedRange.r1),
-    c1: Math.min(range.c1, usedRange.c1),
-  };
-  return clipped.r0 <= clipped.r1 && clipped.c0 <= clipped.c1 ? clipped : null;
-}
-
-/**
- * Excel's header guess for sort: the first row is a header when it is all
- * text and the second row has at least one non-text value (or when the first
- * row is text-only and differs in kind from the rest).
- */
-export function guessHasHeader(values: RangeValues): boolean {
-  const [first, second] = values.values;
-  if (!first || !second) return false;
-  const firstAllText = first.every((v) => v.type === "text");
-  if (!firstAllText) return false;
-  return second.some((v) => v.type !== "text" && v.type !== "empty") || first.some((v, i) => v.type === "text" && second[i]?.type === "empty");
-}
-
 export interface ParsedReference {
   readonly sheet: SheetId | null;
   readonly range: CellRange;
@@ -286,10 +254,10 @@ export function freeSheetName(sheets: ReadonlyArray<SheetMeta>, base = "Hoja"): 
 /** Validates a sheet name like Excel; returns a Spanish error or null. */
 export function sheetNameError(name: string, sheets: ReadonlyArray<SheetMeta>, self: SheetId | null): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return "El nombre de la hoja no puede estar vacío.";
-  if (trimmed.length > 31) return "El nombre de la hoja no puede tener más de 31 caracteres.";
-  if (/[\\/?*[\]:]/.test(trimmed)) return "El nombre de la hoja no puede contener \\ / ? * [ ] :";
-  if (trimmed.startsWith("'") || trimmed.endsWith("'")) return "El nombre de la hoja no puede empezar ni terminar con un apóstrofo.";
-  if (sheets.some((s) => s.id !== self && s.name.toLowerCase() === trimmed.toLowerCase())) return "Ya existe una hoja con ese nombre.";
+  if (!trimmed) return t("msg.sheetEmptyName");
+  if (trimmed.length > 31) return t("msg.sheetLongName");
+  if (/[\\/?*[\]:]/.test(trimmed)) return t("msg.sheetBadName");
+  if (trimmed.startsWith("'") || trimmed.endsWith("'")) return t("msg.sheetQuoteName");
+  if (sheets.some((s) => s.id !== self && s.name.toLowerCase() === trimmed.toLowerCase())) return t("msg.sheetSameName");
   return null;
 }

@@ -1,7 +1,7 @@
 //! SpreadsheetML drawing parts (`xl/drawings/drawingN.xml`): anchor
 //! classification on open, anchor editing and new chart anchors on save.
 
-use crate::engine::types::{AnchorPoint, ChartAnchor, ChartId};
+use crate::engine::types::{AnchorPoint, ChartAnchor, ChartId, Follows, PictureSpec};
 
 use super::xml;
 
@@ -129,6 +129,41 @@ pub fn chart_anchor(xml_text: &str, anchor: &Anchor) -> ChartAnchor {
     }
 }
 
+/// The picture of an anchor. `None` when it is linked to a file outside, or inside a group.
+pub fn picture(xml_text: &str, anchor: &Anchor, part_of: impl Fn(&str) -> Option<String>) -> Option<PictureSpec> {
+    let text = &xml_text[anchor.start..anchor.end];
+    let elems = xml::elements(text);
+    let root = xml::root(&elems)?;
+    let pic = xml::children(&elems, &root).find(|e| e.local() == "pic")?;
+    let inside = |name: &'static str| xml::descendants(&elems, pic, name).next();
+    let part = part_of(&inside("blip")?.attr("r:embed")?)?;
+    let number = |e: Option<&xml::Elem<'_>>, name: &str| e.and_then(|e| e.attr(name)?.parse::<f64>().ok()).unwrap_or(0.0);
+    let on = |e: Option<&xml::Elem<'_>>, name: &str| e.and_then(|e| e.attr(name)).is_some_and(|v| v == "1" || v == "true");
+    let (source, frame) = (inside("srcRect"), inside("xfrm"));
+    let mut place = chart_anchor(xml_text, anchor);
+    let ext = xml::children(&elems, &root).find(|e| e.local() == "ext");
+    let two = root.local() == "twoCellAnchor";
+    if root.local() == "absoluteAnchor" {
+        let at = xml::children(&elems, &root).find(|e| e.local() == "pos");
+        place.from = AnchorPoint { row: 0, col: 0, dx: number(at, "x") / EMU_PER_PX, dy: number(at, "y") / EMU_PER_PX };
+    }
+    let follows = match (root.local(), root.attr("editAs").as_deref()) {
+        ("absoluteAnchor", _) | (_, Some("absolute")) => Follows::Nothing,
+        ("oneCellAnchor", _) | (_, Some("oneCell")) => Follows::Moves,
+        _ => Follows::Both,
+    };
+    Some(PictureSpec {
+        part,
+        anchor: place,
+        size: (!two).then(|| (number(ext, "cx") / EMU_PER_PX, number(ext, "cy") / EMU_PER_PX)),
+        crop: ["l", "t", "r", "b"].map(|side| number(source, side) / 100_000.0),
+        rotation: number(frame, "rot") / 60_000.0,
+        flip: (on(frame, "flipH"), on(frame, "flipV")),
+        description: inside("cNvPr").and_then(|e| e.attr("descr")).map(|d| d.into_owned()).unwrap_or_default(),
+        follows,
+    })
+}
+
 /// Excel's default chart size: 8 columns x 15 rows starting at E2.
 fn default_anchor() -> ChartAnchor {
     ChartAnchor { from: AnchorPoint { row: 1, col: 4, dx: 0.0, dy: 0.0 }, to: AnchorPoint { row: 16, col: 12, dx: 0.0, dy: 0.0 } }
@@ -158,6 +193,22 @@ pub fn chart_anchor_xml(anchor: &ChartAnchor, rel_id: &str, shape_id: u32, name:
         xml::escape(name),
         xml::escape(rel_id)
     )
+}
+
+/// The same anchor in another place, or `None` when it is not one over two cells.
+pub fn move_anchor_to(anchor: &str, to: &ChartAnchor) -> Option<String> {
+    let elems = xml::elements(anchor);
+    let root = xml::root(&elems).filter(|r| r.local() == "twoCellAnchor")?;
+    let mut out = anchor.to_string();
+    // Back to front, so that the spans stay valid.
+    for (name, point) in [("to", &to.to), ("from", &to.from)] {
+        let corner = xml::children(&elems, &root).find(|e| e.local() == name)?;
+        for (field, value) in [("rowOff", emu(point.dy)), ("row", i64::from(point.row)), ("colOff", emu(point.dx)), ("col", i64::from(point.col))] {
+            let e = xml::children(&elems, corner).find(|e| e.local() == field)?;
+            out.replace_range(e.open_end..e.close_start, &value.to_string());
+        }
+    }
+    Some(out)
 }
 
 pub fn empty_drawing_xml() -> String {
@@ -231,5 +282,7 @@ mod tests {
         assert_eq!(anchors[0].chart.as_ref().unwrap().rel_id, "rId5");
         let back = chart_anchor(&drawing, &anchors[0]);
         assert_eq!(back, pos);
+        let other = ChartAnchor { from: AnchorPoint { row: 20, col: 0, dx: 0.0, dy: 1.0 }, to: AnchorPoint { row: 30, col: 5, dx: 2.0, dy: 0.0 } };
+        assert_eq!(move_anchor_to(&anchor, &other).unwrap(), chart_anchor_xml(&other, "rId5", 9, "Gráfico <1>"));
     }
 }

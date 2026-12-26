@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { CellValue } from "@/engine/contract";
 import { MAX_COLS, MAX_ROWS, type CellRange } from "@/engine/types";
 import type { SelectionState } from "@/model/selection";
 import {
   axisIndices,
   axisSpans,
-  dataRangeFor,
   freeSheetName,
-  guessHasHeader,
   hintToSelection,
   insertRowsOps,
   mergeOps,
@@ -27,8 +24,6 @@ function sel(ranges: CellRange[], kind: SelectionState["kind"] = "cells"): Selec
   return { sheet: 1, ranges, activeRange: ranges.length - 1, active: { row: last.r0, col: last.c0 }, anchor: { row: last.r0, col: last.c0 }, kind };
 }
 
-const text = (value: string): CellValue => ({ type: "text", value });
-const num = (value: number): CellValue => ({ type: "number", value });
 
 describe("structure ops", () => {
   it("merges spans and applies them bottom-up", () => {
@@ -106,21 +101,6 @@ describe("selection helpers", () => {
     expect(row?.kind).toBe("rows");
     expect(row?.ranges).toEqual([r(7, 0, 7, MAX_COLS - 1)]);
     expect(selectionForContextClick(row!, "rowHeader", { row: 7, col: 0 })).toBeNull();
-  });
-
-  it("expands single cells to the used range for sort/filter", () => {
-    const used = r(0, 0, 99, 4);
-    expect(dataRangeFor(r(5, 2, 5, 2), used)).toEqual(used);
-    expect(dataRangeFor(r(1, 1, 3, 3), used)).toEqual(r(1, 1, 3, 3));
-    expect(dataRangeFor(r(0, 2, MAX_ROWS - 1, 2), used)).toEqual(r(0, 2, 99, 2));
-    expect(dataRangeFor(r(5, 2, 5, 2), null)).toBeNull();
-  });
-
-  it("guesses header rows", () => {
-    const range = r(0, 0, 1, 1);
-    expect(guessHasHeader({ range, values: [[text("Nombre"), text("Importe")], [text("Ana"), num(5)]], display: [] })).toBe(true);
-    expect(guessHasHeader({ range, values: [[text("b"), text("x")], [text("a"), text("y")]], display: [] })).toBe(false);
-    expect(guessHasHeader({ range, values: [[num(1), text("x")], [num(2), num(3)]], display: [] })).toBe(false);
   });
 });
 

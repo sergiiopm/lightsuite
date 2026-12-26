@@ -97,7 +97,7 @@ fn ironcalc_matches_corpus_expectations() {
             }
             if let (Some(want), CellValue::Number { value }) = (&cell.display, &got) {
                 let fmt = model.get_style_for_cell(sheet, row, col).expect("style").num_fmt;
-                let shown = format_number(*value, &fmt, es).text;
+                let shown = format_number(*value, &fmt, es, ironcalc_base::types::DateSystem::Excel1900).text;
                 if &shown != want {
                     problems.push(format!("display {shown:?} != {want:?} (format {fmt:?})"));
                 }

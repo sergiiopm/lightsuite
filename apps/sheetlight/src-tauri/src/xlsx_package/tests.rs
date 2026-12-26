@@ -1,16 +1,17 @@
 //! Fidelity round trips: an original package with charts, images, shapes,
 //! comments, validation, autofilter, tables, sparklines, pivot tables and
-//! macros is opened with IronCalc, saved by IronCalc and post-processed.
+//! macros is opened, edited and saved.
 
 use std::io::Cursor;
 
 use ironcalc::base::Model;
 use ironcalc::export::save_xlsx_to_writer;
-use ironcalc::import::load_from_xlsx_bytes;
 
 use super::package::{self, ContentTypes, Package, CONTENT_TYPES};
 use super::*;
-use crate::engine::types::{AnchorPoint, ChartAnchor, ChartDraft, ChartGrouping, ChartSeries, ChartType, EngineError, FidelityFeature, LegendPosition, OnSave};
+use crate::engine::backend::DocumentBackend;
+use crate::engine::types::{CellInput, EngineOp, FidelityFeature, OnSave};
+use crate::engine::workbook::WorkbookBackend;
 
 const SHEET1: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">
@@ -94,9 +95,17 @@ fn original() -> Vec<u8> {
         ("xl/tables/table1.xml", TABLE1.as_bytes()),
         ("xl/printerSettings/printerSettings1.bin", b"bin"),
         ("xl/vbaProject.bin", b"vba"),
+        ("xl/pivotTables/pivotTable1.xml", br#"<pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="T"><location ref="F1:G4"/></pivotTableDefinition>"#),
     ] {
         pkg.set(path, data.to_vec());
     }
+    let workbook = pkg.workbook_path();
+    // A file that does not ask for a calculation yet, unlike the ones IronCalc writes.
+    let text = pkg.text(&workbook).unwrap().replace(r#" fullCalcOnLoad="1""#, "");
+    pkg.set(&workbook, text.into_bytes());
+    let mut rels = pkg.rels(&workbook);
+    rels.push(package::Rel { id: "rId90".into(), rel_type: "http://schemas.microsoft.com/office/2006/relationships/vbaProject".into(), target: "vbaProject.bin".into(), external: false });
+    pkg.set_rels(&workbook, &rels);
     let mut ct = ContentTypes::parse(&pkg.text(CONTENT_TYPES).unwrap());
     ct.ensure("xl/media/image1.png", "image/png", true);
     ct.ensure("xl/drawings/vmlDrawing1.vml", "application/vnd.openxmlformats-officedocument.vmlDrawing", true);
@@ -105,21 +114,44 @@ fn original() -> Vec<u8> {
     ct.ensure("xl/charts/chart1.xml", package::CT_CHART, false);
     ct.ensure("xl/charts/colors1.xml", "application/vnd.ms-office.chartcolorstyle+xml", false);
     ct.ensure("xl/comments1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml", false);
+    ct.ensure("xl/vbaProject.bin", "application/vnd.ms-office.vbaProject", false);
+    ct.ensure("xl/pivotTables/pivotTable1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml", false);
     ct.ensure("xl/tables/table1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml", false);
     pkg.set(CONTENT_TYPES, ct.write().into_bytes());
     pkg.write().unwrap()
 }
 
-fn reload(bytes: &[u8]) -> Model<'static> {
-    let workbook = load_from_xlsx_bytes(bytes, "libro", "en", "UTC").expect("ironcalc reads the package");
-    Model::from_workbook(workbook, "en").unwrap()
+/// Opens the package, runs `edit` as one batch and saves it.
+fn edited(bytes: &[u8], macros: bool, edit: impl FnOnce(&[u32], &[ChartSpec]) -> Vec<EngineOp>) -> (Package, Vec<FidelityFeature>) {
+    let original = inspect(bytes).unwrap();
+    let mut doc = WorkbookBackend::open(&original, "libro").unwrap();
+    let ids: Vec<u32> = doc.sheets().iter().map(|s| s.id).collect();
+    let ops = edit(&ids, &doc.all_charts());
+    doc.apply(&ops).unwrap();
+    let (out, lost) = doc.save_xlsx(Some(&original), macros).unwrap();
+    // What comes out opens again with the same cells.
+    let again = WorkbookBackend::open(&inspect(&out).unwrap(), "libro").unwrap();
+    for (a, b) in doc.sheets().iter().zip(again.sheets()) {
+        assert_eq!(a.name, b.name);
+        let read = |d: &WorkbookBackend, id| {
+            let mut cells = Vec::new();
+            d.export_cells(id, &mut |r, c, v| cells.push((r, c, v.to_string()))).unwrap();
+            cells
+        };
+        assert_eq!(read(&doc, a.id), read(&again, b.id), "{}", a.name);
+    }
+    (assert_consistent(&out), lost)
 }
 
-fn save_infos() -> Vec<SheetSaveInfo> {
-    vec![
-        SheetSaveInfo { id: 1, name: "Ventas".into(), original_index: Some(0), auto_filter: Some(CellRange { r0: 0, c0: 0, r1: 2, c1: 1 }) },
-        SheetSaveInfo { id: 2, name: "Notas".into(), original_index: Some(1), auto_filter: None },
-    ]
+fn set(sheet: u32, row: u32, col: u32, input: &str) -> EngineOp {
+    EngineOp::SetCells { sheet, cells: vec![CellInput { row, col, input: input.into(), num_fmt: None, typed: None }] }
+}
+
+/// Parts that are not the same in both packages.
+fn changed_parts(before: &[u8], after: &Package) -> Vec<String> {
+    let before = Package::read(before).unwrap();
+    let names: std::collections::BTreeSet<&str> = before.names().chain(after.names()).collect();
+    names.into_iter().filter(|n| before.get(n) != after.get(n)).map(str::to_string).collect()
 }
 
 fn warning(pkg: &OriginalPackage, feature: FidelityFeature) -> Option<(u32, OnSave)> {
@@ -149,39 +181,25 @@ fn sheet_xml(pkg: &Package, index: usize) -> String {
     pkg.text(&pkg.worksheets()[index].1).unwrap()
 }
 
-/// Positions of the given elements must follow the schema order.
-fn assert_order(xml_text: &str, names: &[&str]) {
-    let mut last = 0;
-    for name in names {
-        let at = xml_text.find(&format!("<{name}")).unwrap_or_else(|| panic!("missing <{name}> in {xml_text}"));
-        assert!(at > last, "<{name}> out of order");
-        last = at;
-    }
-}
-
 #[test]
 fn inspect_reports_every_feature() {
     let pkg = inspect(&original()).unwrap();
     assert_eq!(warning(&pkg, FidelityFeature::Charts), Some((1, OnSave::Preserved)));
     assert_eq!(warning(&pkg, FidelityFeature::Images), Some((1, OnSave::Preserved)));
     assert_eq!(warning(&pkg, FidelityFeature::Shapes), Some((1, OnSave::Preserved)));
-    assert_eq!(warning(&pkg, FidelityFeature::Comments), Some((2, OnSave::Preserved)));
+    assert_eq!(warning(&pkg, FidelityFeature::Comments), Some((2, OnSave::Editable)));
     assert_eq!(warning(&pkg, FidelityFeature::DataValidation), Some((1, OnSave::Preserved)));
     assert_eq!(warning(&pkg, FidelityFeature::AutoFilter), Some((1, OnSave::Editable)));
     assert_eq!(warning(&pkg, FidelityFeature::ConditionalFormatting), Some((1, OnSave::Editable)));
     assert_eq!(warning(&pkg, FidelityFeature::Tables), Some((1, OnSave::Preserved)));
     assert_eq!(warning(&pkg, FidelityFeature::Sparklines), Some((1, OnSave::Preserved)));
-    assert_eq!(warning(&pkg, FidelityFeature::PivotTables), Some((1, OnSave::Lost)));
-    assert_eq!(warning(&pkg, FidelityFeature::Macros), Some((1, OnSave::Lost)));
+    assert_eq!(warning(&pkg, FidelityFeature::PivotTables), Some((1, OnSave::Preserved)));
+    assert_eq!(warning(&pkg, FidelityFeature::Macros), Some((1, OnSave::Preserved)));
     assert_eq!(warning(&pkg, FidelityFeature::Slicers), None);
-    assert_eq!(pkg.auto_filters, vec![(0, CellRange { r0: 0, c0: 0, r1: 2, c1: 1 })]);
+    assert_eq!((pkg.auto_filters[0].0, pkg.auto_filters[0].1.range), (0, CellRange { r0: 0, c0: 0, r1: 2, c1: 1 }));
+    assert_eq!(pkg.auto_filters[0].1.columns, vec![(0, Some(FileCriteria { values: vec!["1".into()], ..FileCriteria::default() }))]);
     assert_eq!(pkg.data_validations[0].0, 0);
     assert_eq!(pkg.data_validations[0].1.len(), 2);
-    // Only the parts that can be re-inserted are kept in memory.
-    assert!(pkg.state.parts.contains("xl/media/image1.png"));
-    assert!(pkg.state.parts.contains("xl/charts/colors1.xml"));
-    assert!(!pkg.state.parts.contains("xl/sharedStrings.xml"));
-    assert!(!pkg.state.parts.contains("xl/printerSettings/printerSettings1.bin"));
 }
 
 #[test]
@@ -193,152 +211,114 @@ fn plain_ironcalc_files_have_no_warnings() {
 }
 
 #[test]
-fn save_reinserts_preserved_parts() {
-    let original_bytes = original();
-    let original = inspect(&original_bytes).unwrap();
-    let model = reload(&original_bytes);
-    let fresh = ironcalc_bytes(&model);
-    let out = post_process(fresh, Some(&original), &save_infos(), &[]).unwrap();
+fn unedited_files_are_saved_byte_for_byte() {
+    let bytes = original();
+    let original = inspect(&bytes).unwrap();
+    let mut doc = WorkbookBackend::open(&original, "libro").unwrap();
+    // The package says it is a plain workbook, so it is saved as one.
+    let (out, lost) = doc.save_xlsx(Some(&original), false).unwrap();
+    assert_eq!(lost, [FidelityFeature::Macros]);
+    let clean = inspect(&out).unwrap();
+    assert!(!assert_consistent(&out).contains("xl/vbaProject.bin"));
 
-    let pkg = assert_consistent(&out);
-    for part in ["xl/drawings/drawing1.xml", "xl/charts/chart1.xml", "xl/charts/colors1.xml", "xl/media/image1.png", "xl/comments1.xml", "xl/drawings/vmlDrawing1.vml", "xl/tables/table1.xml"] {
-        assert!(pkg.contains(part), "missing {part}");
-    }
-    assert!(!pkg.contains("xl/vbaProject.bin"));
-    let sheet = sheet_xml(&pkg, 0);
-    assert_order(&sheet, &["sheetData", "autoFilter", "dataValidations", "pageMargins", "pageSetup", "drawing", "legacyDrawing", "tableParts", "extLst"]);
-    assert!(sheet.contains("<filterColumn colId=\"0\">"), "unchanged autofilter keeps its criteria");
-    assert!(!sheet.contains("rId5"), "printer settings relationship dropped");
-    assert!(sheet.contains("xmlns:x14ac="), "root namespaces copied");
-    assert!(sheet.contains("sparklineGroup"));
-    let rels = pkg.rels(&pkg.worksheets()[0].1);
-    for t in ["/drawing", "/vmlDrawing", "/comments", "/table"] {
-        assert!(rels.iter().any(|r| r.rel_type.ends_with(t)), "rel {t}");
-    }
-    assert!(!rels.iter().any(|r| r.rel_type.ends_with("/pivotTable")));
-    assert!(!sheet_xml(&pkg, 1).contains("<drawing"));
+    let sheet = doc.active_sheet();
+    doc.apply(&[set(sheet, 1, 0, "7")]).unwrap();
+    doc.undo().unwrap();
+    let mut doc = WorkbookBackend::open(&clean, "libro").unwrap();
+    doc.apply(&[set(sheet, 1, 0, "7")]).unwrap();
+    doc.undo().unwrap();
+    assert_eq!(doc.save_xlsx(Some(&clean), false).unwrap(), (out, Vec::new()));
+}
 
-    // IronCalc reads its own post-processed output, values intact.
-    let again = reload(&out);
-    assert_eq!(again.get_formatted_cell_value(0, 3, 2).unwrap(), "20");
-    // A second open/save cycle keeps everything (idempotent).
-    let inspected = inspect(&out).unwrap();
-    for feature in [FidelityFeature::Charts, FidelityFeature::Images, FidelityFeature::Comments, FidelityFeature::Tables, FidelityFeature::Sparklines, FidelityFeature::DataValidation] {
-        assert_eq!(warning(&inspected, feature).map(|w| w.1), Some(OnSave::Preserved), "{feature:?}");
-    }
-    let out2 = post_process(ironcalc_bytes(&again), Some(&inspected), &save_infos(), &[]).unwrap();
-    let pkg2 = assert_consistent(&out2);
-    assert_eq!(pkg2.names().filter(|n| n.starts_with("xl/drawings/drawing")).count(), 1);
+#[test]
+fn an_edited_cell_changes_only_its_sheet() {
+    let bytes = original();
+    let (pkg, lost) = edited(&bytes, true, |s, _| vec![set(s[0], 1, 1, "12")]);
+    assert!(lost.is_empty());
+    assert!(pkg.contains("xl/vbaProject.bin"));
+    // The workbook asks Excel to calculate, and its type is the one with macros.
+    let sheet = pkg.worksheets()[0].1.clone();
+    assert_eq!(changed_parts(&bytes, &pkg), [CONTENT_TYPES, "xl/workbook.xml", sheet.as_str()]);
+    let expected = SHEET1
+        .replace(r#"<c r="B2"><v>10</v></c>"#, r#"<c r="B2"><v>12</v></c>"#)
+        .replace("<f>B2*2</f><v>20</v>", "<f>B2*2</f><v>24</v>");
+    assert_eq!(pkg.text(&sheet).unwrap(), expected);
 }
 
 #[test]
 fn parts_follow_sheets_on_reorder_and_delete() {
-    let original_bytes = original();
-    let original = inspect(&original_bytes).unwrap();
-    let fresh = ironcalc_bytes(&reload(&original_bytes));
-    // "Notas" moved first: the drawing goes with "Ventas" to the second sheet.
-    let infos = vec![
-        SheetSaveInfo { id: 2, name: "Notas".into(), original_index: Some(1), auto_filter: None },
-        SheetSaveInfo { id: 1, name: "Ventas".into(), original_index: Some(0), auto_filter: None },
-    ];
-    let pkg = assert_consistent(&post_process(fresh.clone(), Some(&original), &infos, &[]).unwrap());
+    let bytes = original();
+    let (pkg, _) = edited(&bytes, true, |s, _| {
+        vec![EngineOp::MoveSheet { sheet: s[1], index: 0 }, EngineOp::SetAutoFilter { sheet: s[0], range: None }]
+    });
     assert!(!sheet_xml(&pkg, 0).contains("<drawing"));
     assert!(sheet_xml(&pkg, 1).contains("<drawing"));
     assert!(!sheet_xml(&pkg, 1).contains("<autoFilter"), "autofilter removed by the user");
-    // "Ventas" deleted (and a new sheet in its slot): nothing is re-inserted.
-    let infos = vec![
-        SheetSaveInfo { id: 2, name: "Notas".into(), original_index: Some(1), auto_filter: None },
-        SheetSaveInfo { id: 3, name: "Hoja3".into(), original_index: None, auto_filter: Some(CellRange { r0: 0, c0: 0, r1: 4, c1: 2 }) },
-    ];
-    let pkg = assert_consistent(&post_process(fresh, Some(&original), &infos, &[]).unwrap());
-    assert!(!pkg.contains("xl/drawings/drawing1.xml"));
-    assert!(sheet_xml(&pkg, 1).contains(r#"<autoFilter ref="A1:C5"/>"#));
-}
 
-fn spec(id: u32, sheet: u32, from_file: bool) -> ChartSpec {
-    ChartSpec {
-        id,
-        from_file,
-        draft: ChartDraft {
-            sheet,
-            chart_type: ChartType::Column,
-            title: Some("Ventas".into()),
-            series: vec![ChartSeries { name_ref: None, name: None, categories_ref: None, values_ref: "Ventas!$B$2:$B$3".into(), color: None, chart_type: None }],
-            anchor: ChartAnchor { from: AnchorPoint { row: 2, col: 4, dx: 0.0, dy: 0.0 }, to: AnchorPoint { row: 12, col: 10, dx: 0.0, dy: 0.0 } },
-            legend: LegendPosition::Bottom,
-            grouping: ChartGrouping::Clustered,
-            x_axis_title: None,
-            y_axis_title: None,
-        },
+    let (pkg, _) = edited(&bytes, true, |s, _| {
+        vec![
+            EngineOp::DeleteSheet { sheet: s[0] },
+            EngineOp::SetCells { sheet: s[1], cells: (0..5).map(|row| CellInput { row, col: 0, input: row.to_string(), num_fmt: None, typed: None }).collect() },
+            EngineOp::SetAutoFilter { sheet: s[1], range: Some(CellRange { r0: 0, c0: 0, r1: 4, c1: 0 }) },
+        ]
+    });
+    for part in ["xl/drawings/drawing1.xml", "xl/charts/chart1.xml", "xl/tables/table1.xml", "xl/comments1.xml", "xl/media/image1.png"] {
+        assert!(!pkg.contains(part), "{part} belonged to the deleted sheet");
     }
-}
-
-fn fake_writer(chart: &ChartSpec, sheet: &str) -> EngineResult<String> {
-    if chart.id == 13 {
-        return Err(EngineError::unsupported("gráfico"));
-    }
-    Ok(format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><!--{sheet}#{}--></c:chartSpace>"#, chart.id))
-}
-
-/// The original with its chart modeled as id 1 (as if the chart parser knew it).
-fn modeled_original(bytes: &[u8]) -> OriginalPackage {
-    let mut original = inspect(bytes).unwrap();
-    let (_, drawing) = original.state.sheets[0].drawing.as_mut().unwrap();
-    drawing.anchors[0].chart.as_mut().unwrap().model = Some(1);
-    original.charts.push((0, spec(1, 0, true)));
-    original
+    assert!(sheet_xml(&pkg, 0).contains(r#"<autoFilter ref="A1:A5"/>"#));
+    assert!(pkg.text("xl/workbook.xml").unwrap().contains("_xlnm._FilterDatabase"));
 }
 
 #[test]
-fn charts_deleted_edited_and_created() {
-    let original_bytes = original();
-    let original = modeled_original(&original_bytes);
-    let fresh = ironcalc_bytes(&reload(&original_bytes));
-
-    // Deleted: the chart anchor and its relationship go, the picture stays.
-    let (out, dropped) = post::post_process(fresh.clone(), Some(&original), &save_infos(), &[], &fake_writer).unwrap();
-    assert!(dropped.is_empty());
-    let pkg = assert_consistent(&out);
-    let drawing = pkg.text("xl/drawings/drawing1.xml").unwrap();
-    assert!(!drawing.contains("c:chart"));
-    assert!(drawing.contains("xdr:pic"));
-    assert!(!pkg.rels("xl/drawings/drawing1.xml").iter().any(|r| r.rel_type == package::REL_CHART));
-
-    // Edited: same part, new XML, new anchor; its color style part is kept.
-    let edited = spec(1, 1, false);
-    let (out, _) = post::post_process(fresh.clone(), Some(&original), &save_infos(), &[edited], &fake_writer).unwrap();
-    let pkg = assert_consistent(&out);
-    assert!(pkg.text("xl/charts/chart1.xml").unwrap().contains("<!--Ventas#1-->"));
-    assert!(pkg.contains("xl/charts/colors1.xml"));
-    let drawing = pkg.text("xl/drawings/drawing1.xml").unwrap();
-    assert!(drawing.contains("<xdr:col>4</xdr:col>"));
-    assert_eq!(drawing.matches("c:chart ").count(), 1);
-
-    // New charts on both sheets (one the writer rejects), original kept.
-    let charts = [spec(1, 1, true), spec(7, 1, false), spec(8, 2, false), spec(13, 2, false)];
-    let (out, dropped) = post::post_process(fresh, Some(&original), &save_infos(), &charts, &fake_writer).unwrap();
-    assert_eq!(dropped, vec![13]);
-    let pkg = assert_consistent(&out);
-    assert_eq!(pkg.text("xl/drawings/drawing1.xml").unwrap().matches("c:chart ").count(), 2);
-    assert!(pkg.text("xl/charts/chart1.xml").unwrap().contains("barChart"), "untouched chart is byte-identical");
-    let notas = sheet_xml(&pkg, 1);
-    assert!(notas.contains("<drawing r:id="));
-    let notas_drawing = pkg.rels(&pkg.worksheets()[1].1).into_iter().find(|r| r.rel_type == package::REL_DRAWING).unwrap();
-    let path = package::resolve_target(&pkg.worksheets()[1].1, &notas_drawing.target);
-    assert_eq!(pkg.text(&path).unwrap().matches("c:chart ").count(), 1);
-    reload(&out);
+fn notes_are_added_changed_and_removed() {
+    let bytes = original();
+    let note = |sheet, row, col, text: Option<&str>| EngineOp::SetComment { sheet, row, col, text: text.map(str::to_string) };
+    let (pkg, _) = edited(&bytes, true, |s, _| vec![note(s[0], 1, 0, None), note(s[0], 2, 1, Some("Cambiada")), note(s[0], 0, 1, Some("Nueva")), note(s[1], 0, 0, Some("Otra"))]);
+    let comments = pkg.text("xl/comments1.xml").unwrap();
+    assert!(!comments.contains("Primero") && comments.contains("Cambiada") && comments.contains("Nueva"), "{comments}");
+    assert!(sheet_xml(&pkg, 1).contains("<legacyDrawing"));
+    let again = inspect(&pkg.write().unwrap()).unwrap();
+    assert_eq!(warning(&again, FidelityFeature::Comments), Some((3, OnSave::Editable)));
 }
 
 #[test]
-fn new_chart_in_a_file_without_original() {
-    let model = Model::new_empty("libro", "en", "UTC", "en").unwrap();
-    let fresh = ironcalc_bytes(&model);
-    let infos = [SheetSaveInfo { id: 1, name: "Sheet1".into(), original_index: None, auto_filter: None }];
-    assert_eq!(post_process(fresh.clone(), None, &infos, &[]).unwrap(), fresh, "nothing to do: bytes untouched");
-    let (out, dropped) = post::post_process(fresh, None, &infos, &[spec(5, 1, false)], &fake_writer).unwrap();
-    assert!(dropped.is_empty());
-    let pkg = assert_consistent(&out);
-    assert!(pkg.contains("xl/drawings/drawing1.xml"));
-    assert!(pkg.contains("xl/charts/chart1.xml"));
-    reload(&out);
+fn rows_and_columns_move_everything_the_sheet_has() {
+    let bytes = original();
+    let (pkg, _) = edited(&bytes, true, |s, _| vec![EngineOp::InsertRows { sheet: s[0], index: 1, count: 2 }]);
+    let sheet = sheet_xml(&pkg, 0);
+    // What covers all the rows of the table covers the new ones too, as Excel does.
+    for part in [r#"<autoFilter ref="A1:B5">"#, r#"sqref="B2:B5""#, r#"sqref="A2:A5 D1""#, "<xm:f>Ventas!B2:B5</xm:f>", "<xm:sqref>C5</xm:sqref>", r#"<dimension ref="A1:B5"/>"#, "<f>B4*2</f>"] {
+        assert!(sheet.contains(part), "{part} in {sheet}");
+    }
+    assert!(pkg.text("xl/tables/table1.xml").unwrap().contains(r#"ref="A1:B5""#));
+    assert!(pkg.text("xl/comments1.xml").unwrap().contains(r#"<comment ref="B5""#));
+    assert!(pkg.text("xl/drawings/vmlDrawing1.vml").unwrap().contains("<x:Row>3</x:Row>"));
+    assert!(pkg.text("xl/drawings/drawing1.xml").unwrap().contains("<xdr:row>3</xdr:row>"));
+}
+
+#[test]
+fn a_table_header_keeps_the_name_of_its_column() {
+    let bytes = original();
+    let (pkg, _) = edited(&bytes, true, |s, _| vec![set(s[0], 0, 1, "Importe"), set(s[1], 0, 0, "x")]);
+    assert!(pkg.text("xl/tables/table1.xml").unwrap().contains(r#"<tableColumn id="2" name="Importe"/>"#));
+    // Two columns cannot have the same name, and none can be empty.
+    let original = inspect(&bytes).unwrap();
+    let mut doc = WorkbookBackend::open(&original, "libro").unwrap();
+    let sheet = doc.active_sheet();
+    doc.apply(&[set(sheet, 0, 1, "Mes")]).unwrap();
+    let (out, _) = doc.save_xlsx(Some(&original), true).unwrap();
+    assert!(assert_consistent(&out).text("xl/tables/table1.xml").unwrap().contains(r#"name="Mes2""#));
+    doc.apply(&[set(sheet, 0, 1, "")]).unwrap();
+    let (out, _) = doc.save_xlsx(Some(&original), true).unwrap();
+    assert!(assert_consistent(&out).text("xl/tables/table1.xml").unwrap().contains(r#"name="Total""#));
+}
+
+#[test]
+fn a_filter_of_the_file_is_known_and_can_change() {
+    let bytes = original();
+    let original = inspect(&bytes).unwrap();
+    let doc = WorkbookBackend::open(&original, "libro").unwrap();
+    let sheet = doc.active_sheet();
+    let values = doc.filter_values(sheet, None, 0, 10).unwrap();
+    assert_eq!(values.iter().map(|v| (v.value.as_str(), v.selected)).collect::<Vec<_>>(), [("1", true), ("2", false)]);
 }

@@ -28,9 +28,9 @@ calls `apply`.
 | Folder | What |
 | --- | --- |
 | `core/` | `Grid` (composition root, DOM, `GridHandle`), `Viewport` (scroll, zoom, layout, Excel scroll extent), `RenderScheduler` (damage tracking, rAF loop, block prefetch), `FrameStats` |
-| `geometry/` | `AxisModel` (sparse sizes/hidden + prefix sums, O(log k)), `MergeIndex`, `SheetGeometry`, `layout.ts` (panes, exact device-pixel math) |
+| `geometry/` | `AxisModel` (sparse sizes/hidden + prefix sums, O(log k)), `MergeIndex`, `SheetGeometry`, `layout.ts` (panes, exact device-pixel math), `heights.ts` (rows whose height nobody set: the engine says what they have, and their texts are measured here, by blocks and only near the screen) |
 | `data/` | `EngineDataSource` (one sheet of a `WorkbookEngine`: blocks, styles, SheetInfo, events, data edge), `BlockCache` (sync LRU of 64x16 blocks, stale-while-refresh, `knownVersions`), `GridBlock`, `dataEdge.ts` (Ctrl+Arrow skipping hidden rows) |
-| `render/` | `BaseRenderer` (cell layer), `OverlayRenderer` (selection layer), `StyleResolver`, `TextMeasurer`, `CanvasLayer`, `theme.ts` |
+| `render/` | `BaseRenderer` (cell layer), `OverlayRenderer` (selection layer), `StyleResolver`, `marks.ts` (data bars and icon sets), `general.ts` (digits that a General number gives away), `TextMeasurer`, `CanvasLayer`, `theme.ts` |
 | `input/` | `PointerController` (mouse), `keyboard.ts`, `GridInteractions` (Excel semantics, ops), `SmoothScroller`, `NativeScrollbars`, `hitTest.ts` |
 | `selection/` | Pure Excel selection functions over `SelectionState` (`src/model/selection.ts`), visible stepping |
 | `a11y/` | Hidden ARIA grid mirroring the active cell + polite live region |

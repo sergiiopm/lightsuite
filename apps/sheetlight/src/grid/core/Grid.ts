@@ -1,11 +1,13 @@
-import type { BlockKey, EngineOp, SheetInfo } from "@/engine/contract";
+import type { BlockKey, CellStyle, EngineOp, SheetInfo } from "@/engine/contract";
 import { rangeName, type CellAddress, type CellRange, type SheetId } from "@/engine/types";
+import { hasButton } from "@/lib/filters";
 import { singleCellSelection, type SelectionState, type SelectionStore } from "@/model/selection";
 import type { EditRequest, GridContextMenuEvent, GridHandle, GridProps, GridViewport, RefHighlight, ReferencePicker } from "../api";
 import { A11yLayer } from "../a11y/A11yLayer";
 import { EngineDataSource } from "../data/DataSource";
 import { BlockCache } from "../data/BlockCache";
 import type { GridLayout } from "../geometry/layout";
+import { heightsOf, RowHeights, withHeights } from "../geometry/heights";
 import { SheetGeometry } from "../geometry/SheetGeometry";
 import { GridInteractions, type InteractionHost } from "../input/GridInteractions";
 import { handleKeyDown, type KeyboardContext } from "../input/keyboard";
@@ -71,6 +73,22 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
   private props: GridProps;
   private dataSource: EngineDataSource | null = null;
   private loadToken = 0;
+  /** Of the rows that nobody gave one to. */
+  private readonly heights = new RowHeights({
+    read: async (r0, r1) => {
+      const { props, dataSource } = this;
+      const heights = await heightsOf(props.engine, props.doc, dataSource!.sheet, r0, r1, this.geom.rows.defaultSize, this.measurer, this.themeValue);
+      return dataSource === this.dataSource ? heights : new Map();
+    },
+    nextVisible: (row) => (row < this.geom.rows.count ? this.geom.rows.nextVisible(row, 1) : -1),
+    changed: () => {
+      const info = this.dataSource?.info;
+      if (this.disposed || !info) return;
+      const active = this.smooth.isAnimating ? null : this.selection().active.row;
+      this.smooth.moved(this.viewport.keepTop(() => this.geom.rows.reset(info.rowCount, info.defaultRowHeight, withHeights(info.rowOverrides, this.heights.all)), active));
+      this.scheduler.invalidate(LAYER_ALL);
+    },
+  });
   private unsubscribeSelection: (() => void) | null = null;
   private writingSelection = false;
   private highlights: ReadonlyArray<ResolvedHighlight> = EMPTY_HIGHLIGHTS;
@@ -165,7 +183,7 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
 
   private watchAppTheme(): void {
     const obs = new MutationObserver(() => this.setTheme(currentAppTheme()));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     this.cleanups.push(() => obs.disconnect());
   }
 
@@ -240,8 +258,10 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
     const token = ++this.loadToken;
     const source: EngineDataSource = new EngineDataSource(this.props.engine, this.props.doc, sheet, {
       onBlocksLoaded: (keys) => this.onBlocksLoaded(source, keys),
-      onDataInvalidated: () => {
-        if (source === this.dataSource) this.scheduler.invalidate(LAYER_DATA);
+      onDataInvalidated: (ranges) => {
+        if (source !== this.dataSource) return;
+        this.heights.stale(ranges);
+        this.scheduler.invalidate(LAYER_DATA);
       },
       onSheetInfo: (info) => {
         if (source === this.dataSource) this.applyInfo(info, false);
@@ -269,6 +289,7 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
     const old = this.dataSource;
     this.dataSource = source;
     old?.dispose();
+    this.heights.clear();
     this.applyInfo(info, true);
     if (view) {
       this.viewport.setZoom(view.zoom);
@@ -281,7 +302,9 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
   }
 
   private applyInfo(info: SheetInfo, initial: boolean): void {
-    this.geom.apply(info);
+    // The width of a column or what the file says of a row may be other.
+    this.heights.stale();
+    this.geom.apply({ ...info, rowOverrides: withHeights(info.rowOverrides, this.heights.all) });
     const used = info.usedRange;
     this.viewport.setUsedEnd(used ? { row: used.r1, col: used.c1 } : { row: 0, col: 0 });
     this.viewport.invalidateLayout();
@@ -291,6 +314,7 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
   private onStructure(axis: "row" | "col", insert: boolean, index: number, count: number): void {
     (axis === "row" ? this.geom.rows : this.geom.cols).shift(index, count, insert);
     this.geom.merges.shift(axis, index, count, insert);
+    if (axis === "row") this.heights.shift(index, count, insert);
     this.geom.touch();
     this.scheduler.reset();
   }
@@ -371,8 +395,8 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
     this.props.onContextMenu?.(e);
   }
 
-  filterButton(col: number, anchor: DOMRect): void {
-    this.props.onFilterButton?.(col, anchor);
+  filterButton(row: number, col: number, anchor: DOMRect): void {
+    this.props.onFilterButton?.(row, col, anchor);
   }
 
   resizeAxis(axis: "row" | "col", index: number, size: number): void {
@@ -449,6 +473,12 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
   }
 
   afterFrame(L: GridLayout): void {
+    if (this.dataSource) {
+      if (this.geom.frozenRows > 0) this.heights.look(0, this.geom.frozenRows - 1);
+      // Also those that a turn of the wheel shows, so that they are not seen growing.
+      const more = L.main.r1 - L.main.r0 + 1;
+      this.heights.look(Math.max(0, L.main.r0 - more), Math.min(this.geom.rows.count - 1, L.main.r1 + more));
+    }
     // Overlay host: the cell area below the headers, excluding the native scrollbars.
     const hr = this.hostRect;
     const w = Math.max(0, L.width - L.headerW);
@@ -560,7 +590,6 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
     const theme = this.themeValue;
     const unit = new StyleResolver(theme, (id) => data.style(id));
     unit.setScale(1);
-    const af = this.geom.autoFilter;
     const out: number[] = [];
     for (const col of cols) {
       const samples = await data.columnSamples(col, 64);
@@ -570,10 +599,21 @@ export class Grid implements GridHandle, InteractionHost, PointerHost, Scheduler
       }
       let max = 0;
       for (const s of samples) max = Math.max(max, this.measurer.measure(unit.get(s.styleId).font, s.text));
-      const button = af && col >= af.range.c0 && col <= af.range.c1 ? 18 : 0;
+      const button = this.geom.filters.some((f) => hasButton(f, col)) ? 18 : 0;
       out.push(Math.ceil(max + 2 * theme.cellPaddingX + 3 + button));
     }
     return out;
+  }
+
+  roomFor(col: number, text: string, style: CellStyle): { readonly needed: number; readonly width: number; readonly usual: boolean } {
+    const theme = this.themeValue;
+    const unit = new StyleResolver(theme, () => style);
+    const { cols } = this.geom;
+    return {
+      needed: Math.ceil(this.measurer.measure(unit.get(0).font, text) + 2 * theme.cellPaddingX + 3),
+      width: cols.storedSizeOf(col),
+      usual: cols.storedSizeOf(col) === cols.defaultSize,
+    };
   }
 
   getRangeRect(range: CellRange): DOMRect {

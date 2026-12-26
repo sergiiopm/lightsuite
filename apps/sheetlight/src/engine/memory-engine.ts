@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import {
   BLOCK_COLS,
   BLOCK_ROWS,
@@ -8,9 +9,12 @@ import {
   type BlockRequest,
   type CellBlock,
   type CellDetails,
+  type CellRule,
   type CellStyle,
   type CellValue,
   type ChartSpec,
+  type PageSetup, type RowFit,
+  type PictureSpec,
   type ClipboardData,
   type DocumentInfo,
   type EngineEvent,
@@ -21,6 +25,10 @@ import {
   type FindQuery,
   type FunctionName,
   type RangeValues,
+  type Recovery,
+  type ListInfo,
+  type SumProposal,
+  type RuleBreach,
   type SaveOptions,
   type SaveResult,
   type SelectionStats,
@@ -35,6 +43,7 @@ import {
   MAX_COLS,
   MAX_ROWS,
   rangeContains,
+  rangeName,
   type CellAddress,
   type CellRange,
   type Direction,
@@ -52,6 +61,14 @@ import {
  * undo/redo snapshots the whole document. Unsupported ops throw
  * `EngineError("unsupported")`. Do not use it for performance work.
  */
+
+/** The one of a sheet that says nothing. */
+export const USUAL_SETUP: PageSetup = {
+  landscape: false, paper: null, paperMm: null, margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
+  scale: 100, fit: null, areas: [], titleRows: null, titleCols: null, rowBreaks: [], colBreaks: [], overThenDown: false,
+  centerHorizontally: false, centerVertically: false, gridLines: false, headings: false, blackAndWhite: false, firstPage: null,
+  odd: { header: "", footer: "" }, even: null, first: null, headerScales: true, headerAligns: true, font: null,
+};
 
 interface MemCell {
   input: string;
@@ -159,12 +176,12 @@ export class MemoryEngine implements WorkbookEngine {
   }
 
   async openDocument(path: string): Promise<DocumentInfo> {
-    throw new EngineError("unsupported", `El motor de pruebas no puede abrir «${path}».`);
+    throw new EngineError("unsupported", `The test engine cannot open "${path}".`);
   }
 
   async openBytes(fileName: string, bytes: Uint8Array): Promise<DocumentInfo> {
     if (!fileName.toLowerCase().endsWith(".csv")) {
-      throw new EngineError("unsupported", "El motor de pruebas solo abre CSV.");
+      throw new EngineError("unsupported", "The test engine only opens CSV.");
     }
     const info = await this.newDocument();
     const doc = this.doc(info.doc);
@@ -190,7 +207,7 @@ export class MemoryEngine implements WorkbookEngine {
     doc.path = path;
     doc.dirty = false;
     this.emitDocState(doc);
-    return { path, format: options.format, lost: [] };
+    return { path, format: options.format, lost: [], question: null, attached: true };
   }
 
   async closeDocument(id: DocumentId): Promise<void> {
@@ -361,6 +378,8 @@ export class MemoryEngine implements WorkbookEngine {
 
   async find(id: DocumentId, query: FindQuery): Promise<FindMatch[]> {
     const doc = this.doc(id);
+    // The real engine refuses the query.
+    if (!Number.isInteger(query.limit) || query.limit < 0 || query.limit > 0xffff_ffff) throw new Error("limit out of range");
     const needle = query.matchCase ? query.text : query.text.toLowerCase();
     const matches: FindMatch[] = [];
     for (const sheet of doc.sheets) {
@@ -371,7 +390,9 @@ export class MemoryEngine implements WorkbookEngine {
         const display = displayOf(valueOf(cell.input));
         const hay0 = query.lookIn === "formulas" ? cell.input : display;
         const hay = query.matchCase ? hay0 : hay0.toLowerCase();
-        if (query.wholeCell ? hay === needle : hay.includes(needle)) {
+        if (query.candidates) {
+          matches.push({ sheet: sheet.meta.id, row, col, display, written: { input: cell.input, value: valueOf(cell.input), numFmt: this.numFmts[cell.styleId] ?? "General", filtered: false } });
+        } else if (query.wholeCell ? hay === needle : hay.includes(needle)) {
           matches.push({ sheet: sheet.meta.id, row, col, display });
           if (matches.length >= query.limit) return matches;
         }
@@ -382,6 +403,79 @@ export class MemoryEngine implements WorkbookEngine {
 
   async getFilterValues(): Promise<FilterValue[]> {
     return [];
+  }
+
+  async cellRule(): Promise<CellRule | null> {
+    return null;
+  }
+
+  async checkRule(): Promise<RuleBreach | null> {
+    return null;
+  }
+
+  /** Only by the kind of the cells: this engine has no tables, and the looks are for the real one. */
+  async listAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ListInfo | null> {
+    const cells = [...this.sheet(this.doc(doc), sheet).cells].filter(([, cell]) => cell.input !== "").map(([k, cell]) => ({ ...parseKey(k), kind: valueOf(cell.input).type }));
+    const kindAt = (row: number, col: number) => cells.find((cell) => cell.row === row && cell.col === col)?.kind;
+    const grow = (from: CellRange): CellRange => {
+      let r = from;
+      for (let more = true; more; ) {
+        more = false;
+        for (const { row, col } of cells) {
+          if (row < r.r0 - 1 || row > r.r1 + 1 || col < r.c0 - 1 || col > r.c1 + 1 || rangeContains(r, row, col)) continue;
+          r = { r0: Math.min(r.r0, row), c0: Math.min(r.c0, col), r1: Math.max(r.r1, row), c1: Math.max(r.c1, col) };
+          more = true;
+        }
+      }
+      return r;
+    };
+    const one = range.r0 === range.r1 && range.c0 === range.c1;
+    const inside = one ? [] : cells.filter(({ row, col }) => rangeContains(range, row, col));
+    if (!one && !inside.length) return null;
+    const list = one ? grow(range) : {
+      r0: Math.min(...inside.map((c) => c.row)), c0: Math.min(...inside.map((c) => c.col)),
+      r1: Math.max(...inside.map((c) => c.row)), c1: Math.max(...inside.map((c) => c.col)),
+    };
+    if (list.r0 === list.r1 && list.c0 === list.c1 && !kindAt(list.r0, list.c0)) return null;
+    let headerRows = 0;
+    let texts = true;
+    for (let col = list.c0; col <= list.c1; col += 1) {
+      const [up, down] = [kindAt(list.r0, col), kindAt(list.r0 + 1, col)];
+      texts &&= up === "text";
+      if (up && down && up !== down) headerRows = 1;
+    }
+    const whole = grow(list);
+    return { range: list, headerRows, sure: headerRows ? texts : !texts, table: false, wider: !one && (whole.c0 < list.c0 || whole.c1 > list.c1) ? whole : null };
+  }
+
+  /** The numbers just above each cell. */
+  async sumsAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<SumProposal> {
+    const { cells } = this.sheet(this.doc(doc), sheet);
+    const number = (row: number, col: number) => valueOf(cells.get(key(row, col))?.input ?? "").type === "number";
+    const sums = Array.from({ length: range.c1 - range.c0 + 1 }, (_, i) => range.c0 + i).flatMap((col) => {
+      let top = range.r0;
+      while (top > 0 && number(top - 1, col)) top -= 1;
+      return top === range.r0 ? [] : [{ row: range.r0, col, input: `=SUM(${rangeName({ r0: top, c0: col, r1: range.r0 - 1, c1: col })})` }];
+    });
+    return { edit: sums.length === 0 || range.c0 === range.c1, cells: sums, selected: range };
+  }
+
+  async setRegion(): Promise<void> {}
+
+  async getPictures(): Promise<PictureSpec[]> {
+    return [];
+  }
+
+  async getPicture(): Promise<ArrayBuffer> {
+    return new ArrayBuffer(0);
+  }
+
+  async getRowFits(): Promise<RowFit[]> {
+    return [];
+  }
+
+  async getPageSetup(): Promise<PageSetup> {
+    return USUAL_SETUP;
   }
 
   async getCharts(): Promise<ChartSpec[]> {
@@ -446,6 +540,12 @@ export class MemoryEngine implements WorkbookEngine {
               if (op.size === null) sizes.delete(index);
               else sizes.set(index, op.size);
             }
+            sheet.version += 1;
+            break;
+          }
+          case "fitColumn": {
+            const sheet = this.sheet(doc, op.sheet);
+            sheet.colSizes.set(op.col, op.size);
             sheet.version += 1;
             break;
           }
@@ -515,7 +615,7 @@ export class MemoryEngine implements WorkbookEngine {
             break;
           }
           case "deleteSheet": {
-            if (doc.sheets.length === 1) throw new EngineError("invalidOp", "Un libro debe contener al menos una hoja visible.");
+            if (doc.sheets.length === 1) throw new EngineError("invalidOp", t("msg.lastSheet"));
             doc.sheets = doc.sheets.filter((s) => s.meta.id !== op.sheet);
             if (doc.activeSheet === op.sheet) doc.activeSheet = doc.sheets[0].meta.id;
             sheetsChanged = true;
@@ -524,10 +624,10 @@ export class MemoryEngine implements WorkbookEngine {
           case "renameSheet": {
             const name = op.name.trim();
             if (!name || name.length > 31 || /[\\/?*[\]:]/.test(name)) {
-              throw new EngineError("sheetName", "El nombre de la hoja no es válido.");
+              throw new EngineError("sheetName", t("msg.sheetBadName"));
             }
             if (doc.sheets.some((s) => s.meta.id !== op.sheet && s.meta.name.toLowerCase() === name.toLowerCase())) {
-              throw new EngineError("sheetName", "Ya existe una hoja con ese nombre.");
+              throw new EngineError("sheetName", t("msg.sheetSameName"));
             }
             const sheet = this.sheet(doc, op.sheet);
             sheet.meta = { ...sheet.meta, name };
@@ -557,7 +657,7 @@ export class MemoryEngine implements WorkbookEngine {
             break;
           }
           default:
-            throw new EngineError("unsupported", `Operación no disponible en el motor de pruebas: ${op.type}.`);
+            throw new EngineError("unsupported", `Operation not available in the test engine: ${op.type}.`);
         }
       }
     } catch (error) {
@@ -588,6 +688,16 @@ export class MemoryEngine implements WorkbookEngine {
     return { clipId: 1, text, html };
   }
 
+  async recoveries(): Promise<Recovery[]> {
+    return [];
+  }
+
+  async openRecovery(): Promise<DocumentInfo> {
+    throw new EngineError("notFound", "");
+  }
+
+  async discardRecovery(): Promise<void> {}
+
   async listFunctions(): Promise<FunctionName[]> {
     return ["SUM", "AVERAGE", "COUNT", "COUNTA", "MIN", "MAX", "IF", "VLOOKUP", "XLOOKUP", "SUMIF", "SUMIFS", "ROUND", "TODAY"].map((name) => ({ name }));
   }
@@ -601,13 +711,13 @@ export class MemoryEngine implements WorkbookEngine {
 
   private doc(id: DocumentId): MemDoc {
     const doc = this.docs.get(id);
-    if (!doc) throw new EngineError("notFound", "El documento ya no está abierto.");
+    if (!doc) throw new EngineError("notFound", "The document is no longer open.");
     return doc;
   }
 
   private sheet(doc: MemDoc, id: SheetId): MemSheet {
     const sheet = doc.sheets.find((s) => s.meta.id === id);
-    if (!sheet) throw new EngineError("notFound", "La hoja no existe.");
+    if (!sheet) throw new EngineError("notFound", "The sheet does not exist.");
     return sheet;
   }
 

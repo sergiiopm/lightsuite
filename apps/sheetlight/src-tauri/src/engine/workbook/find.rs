@@ -1,8 +1,10 @@
 //! Find and replace (IronCalc has neither).
 
 use super::history::Batch;
+use super::display::{is_general, raw_value, RawValue};
 use super::ops::invalid;
 use super::queries::{rows_between, used_bounds};
+use super::styles::display_num_fmt;
 use super::{norm, WorkbookBackend};
 use crate::engine::types::*;
 
@@ -17,6 +19,26 @@ impl Matcher {
     fn new(query: &FindQuery) -> Self {
         let needle = if query.match_case { query.text.clone() } else { query.text.to_lowercase() };
         Self { needle, match_case: query.match_case, whole_cell: query.whole_cell }
+    }
+
+    /// Whether a value may have the text once it is written in the marks of the region.
+    fn may_be_in(&self, value: &RawValue<'_>, input: &str, num_fmt: &str) -> bool {
+        match value {
+            RawValue::Empty => false,
+            RawValue::Text(text) => self.is_match_in(text) || self.is_match_in(input),
+            RawValue::Bool(_) | RawValue::Error(_) => true,
+            RawValue::Number(_) => {
+                // Digits, marks, a sign, an exponent, a percentage and the hours.
+                let written = |c: char| c.is_ascii_digit() || !c.is_alphabetic() || matches!(c, 'a' | 'p' | 'm' | 'e' | 'A' | 'P' | 'M' | 'E');
+                let plain = is_general(num_fmt) && !input.contains(['e', 'E']);
+                self.needle.chars().all(written) && (!plain || input.contains(self.needle.replace(',', ".").as_str()))
+            }
+        }
+    }
+
+    /// Anywhere in the text, although the whole cell is asked for.
+    fn is_match_in(&self, text: &str) -> bool {
+        if self.match_case { text.contains(&self.needle) } else { text.to_lowercase().contains(&self.needle) }
     }
 
     fn is_match(&self, text: &str) -> bool {
@@ -148,11 +170,49 @@ impl WorkbookBackend {
         Ok(())
     }
 
+    /// The cells that may have the text of a query as the formula bar shows it, with what they hold.
+    fn candidates(&self, query: &FindQuery) -> EngineResult<Vec<FindMatch>> {
+        let matcher = Matcher::new(query);
+        let mut out = Vec::new();
+        if matcher.needle.is_empty() {
+            return Ok(out);
+        }
+        for sheet in self.query_sheets(query)? {
+            let index = self.sheet_index(sheet)?;
+            let ws = &self.model().workbook.worksheets[index as usize];
+            let filtered = self.filtered(sheet);
+            for (row, col, cell) in ws.sheet_data.cells() {
+                let (r, c) = ((row - 1) as u32, (col - 1) as u32);
+                let inside = |range: &CellRange| (range.r0..=range.r1).contains(&r) && (range.c0..=range.c1).contains(&c);
+                if query.within.as_ref().is_some_and(|within| !within.is_empty() && !within.iter().map(|x| norm(*x)).any(|x| inside(&x))) {
+                    continue;
+                }
+                let raw = raw_value(&cell, &self.model().workbook.shared_strings);
+                let info = self.xf_info(cell.get_style());
+                let input = self.cell_input(index, ws, row, col);
+                if input.is_empty() || !(cell.has_formula() || matcher.may_be_in(&raw, &input, &info.num_fmt)) {
+                    continue;
+                }
+                let written = Written {
+                    input,
+                    value: raw.to_contract(),
+                    num_fmt: display_num_fmt(&info.num_fmt),
+                    filtered: filtered.as_ref().is_some_and(|f| f.hides(r)),
+                };
+                out.push(FindMatch { sheet, row: r, col: c, display: self.value_display(ws, row, col).1, written: Some(written) });
+            }
+        }
+        Ok(out)
+    }
+
     pub(crate) fn find_impl(&self, query: &FindQuery) -> EngineResult<Vec<FindMatch>> {
+        if query.candidates {
+            return self.candidates(query);
+        }
         let limit = query.limit.max(1) as usize;
         let mut out = Vec::new();
         self.scan(query, query.look_in, &mut |sheet, row, col, display| {
-            out.push(FindMatch { sheet, row, col, display });
+            out.push(FindMatch { sheet, row, col, display, written: None });
             out.len() < limit
         })?;
         Ok(out)
@@ -173,6 +233,10 @@ impl WorkbookBackend {
                 targets.push((sheet, row, col));
                 true
             })?;
+            let sheets: std::collections::BTreeSet<SheetId> = targets.iter().map(|t| t.0).collect();
+            for (sheet, filtered) in sheets.into_iter().filter_map(|s| Some((s, self.filtered(s)?))) {
+                targets.retain(|t| t.0 != sheet || !filtered.hides(t.1));
+            }
         } else if let Some(at) = at {
             let matcher = Matcher::new(query);
             let sheet_index = self.sheet_index(at.sheet)?;

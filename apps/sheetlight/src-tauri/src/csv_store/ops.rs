@@ -6,10 +6,11 @@ use std::collections::HashMap;
 
 use super::column::Column;
 use super::data::{Data, View};
-use super::value::{type_input, Fmt, Typed, Val};
+use super::value::{type_input, Fmt, Src, Typed, Val};
 use super::SHEET_ID;
 use crate::engine::backend::ApplyOutcome;
 use crate::engine::types::*;
+use crate::engine::visible::{only_visible, Filtered};
 
 /// Undo record of one primitive change.
 #[derive(Clone)]
@@ -36,6 +37,20 @@ pub struct Step {
 impl Step {
     pub fn is_empty(&self) -> bool {
         self.undo.is_empty()
+    }
+
+    /// Its filters, in the texts of another region.
+    pub fn change_texts(&mut self, texts: &std::collections::HashMap<String, String>) {
+        for undo in &mut self.undo {
+            if let Undo::View(view) = undo {
+                view.change_texts(texts);
+            }
+        }
+        for op in &mut self.ops {
+            if let EngineOp::FilterColumn { criteria: Some(criteria), .. } = op {
+                criteria.values.iter_mut().for_each(|v| if let Some(new) = texts.get(v) { v.clone_from(new) });
+            }
+        }
     }
 }
 
@@ -108,11 +123,47 @@ impl Bounds {
 }
 
 /// Applies a batch atomically: on error, already applied parts are reverted.
+/// The operations that give a sheet of a workbook this look. Widths of columns go apart.
+pub fn view_ops(view: &View, sheet: SheetId) -> Vec<EngineOp> {
+    let mut ops: Vec<EngineOp> = view.row_heights.iter().map(|(row, size)| EngineOp::SetRowHeights { sheet, rows: vec![*row], size: Some(*size) }).collect();
+    if (view.frozen_rows, view.frozen_cols) != (0, 0) {
+        ops.push(EngineOp::SetFrozen { sheet, rows: view.frozen_rows, cols: view.frozen_cols });
+    }
+    if !view.show_grid_lines {
+        ops.push(EngineOp::SetShowGridLines { sheet, show: false });
+    }
+    if view.auto_filter.is_some() {
+        ops.push(EngineOp::SetAutoFilter { sheet, range: view.auto_filter });
+        ops.extend(view.filters.iter().map(|(col, values)| EngineOp::FilterColumn { sheet, col: *col, criteria: Some(FilterCriteria { values: values.clone() }) }));
+    }
+    let rows: Vec<u32> = view.hidden_rows.iter().chain(view.filter_hidden.iter()).collect();
+    let cols: Vec<u32> = view.hidden_cols.iter().copied().collect();
+    for (axis, indices) in [(Axis::Row, rows), (Axis::Col, cols)] {
+        if !indices.is_empty() {
+            ops.push(EngineOp::SetHidden { sheet, axis, indices, hidden: true });
+        }
+    }
+    ops
+}
+
+/// The rows that the filter hides now, and those hidden by hand among them.
+pub fn filtered(data: &Data) -> Option<Filtered> {
+    let view = &data.view;
+    let range = view.auto_filter.filter(|_| !view.filter_hidden.is_empty())?;
+    let by_hand = view.hidden_rows.iter().filter(|r| (range.r0..=range.r1).contains(r));
+    Filtered::new(vec![(range.r0, range.r1)], view.filter_hidden.iter().chain(by_hand).collect())
+}
+
 pub fn apply(data: &mut Data, ops: &[EngineOp]) -> EngineResult<(Step, ApplyOutcome)> {
     let mut step = Step { ops: ops.to_vec(), undo: Vec::new() };
     let mut outcome = ApplyOutcome::default();
     for op in ops {
-        if let Err(error) = apply_one(data, op, &mut step.undo, &mut outcome) {
+        let done = match only_visible(op, |_| filtered(data)) {
+            Ok(None) => apply_one(data, op, &mut step.undo, &mut outcome),
+            Ok(Some(ops)) => ops.iter().try_for_each(|op| apply_one(data, op, &mut step.undo, &mut outcome)),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = done {
             revert(data, &step);
             return Err(error);
         }
@@ -131,7 +182,8 @@ fn apply_one(data: &mut Data, op: &EngineOp, undo: &mut Vec<Undo>, out: &mut App
             for cell in cells {
                 let val = input_value(data, cell);
                 let prev = data.get(cell.row, cell.col);
-                if prev == val {
+                // Entered again as it was: the file keeps its text.
+                if prev.same_as(&val) {
                     continue;
                 }
                 old.push((cell.row, cell.col, prev));
@@ -164,7 +216,7 @@ fn apply_one(data: &mut Data, op: &EngineOp, undo: &mut Vec<Undo>, out: &mut App
                         let next = match (what, prev) {
                             (_, Val::Empty) => continue,
                             (ClearWhat::Contents | ClearWhat::All, _) => Val::Empty,
-                            (ClearWhat::Formats, Val::Num(v, f)) if f != Fmt::General => Val::Num(v, Fmt::General),
+                            (ClearWhat::Formats, Val::Num(v, f, _)) if f != Fmt::General => Val::Num(v, Fmt::General, Src::PLAIN),
                             _ => continue,
                         };
                         old.push((row, col, prev));
@@ -297,7 +349,10 @@ fn apply_one(data: &mut Data, op: &EngineOp, undo: &mut Vec<Undo>, out: &mut App
         }
         EngineOp::SetAutoFilter { range, .. } => {
             undo.push(Undo::View(Box::new(data.view.clone())));
-            data.view.auto_filter = *range;
+            data.view.auto_filter = range.map(|range| match super::query::list_at(data, range) {
+                Some(list) if (range.r0, range.c0) == (range.r1, range.c1) => crate::engine::list::for_filter(&list),
+                _ => range,
+            });
             data.view.filters.clear();
             data.view.filter_hidden.clear();
             out.events.push(info_event(data));
@@ -328,12 +383,12 @@ fn input_value(data: &mut Data, cell: &CellInput) -> Val {
     let fmt = cell.num_fmt.as_deref().and_then(Fmt::from_code);
     match type_input(&cell.input).unwrap_or(Typed::Text) {
         Typed::Empty => Val::Empty,
-        Typed::Bool(b) => Val::Bool(b),
-        Typed::Num(v, f) => {
+        Typed::Bool(b, src) => Val::Bool(b, src),
+        Typed::Num(v, f, src) => {
             let mut fmt = fmt.unwrap_or(f);
             // Keep the source style of an ISO date column for CSV saves.
             if fmt.is_date() {
-                if let Some(Val::Num(_, existing)) = data.cols.get(cell.col as usize).map(|c| c.get(cell.row)) {
+                if let Some(Val::Num(_, existing, _)) = data.cols.get(cell.col as usize).map(|c| c.get(cell.row)) {
                     if existing.is_date() && existing.as_iso() == existing {
                         fmt = fmt.as_iso();
                     }
@@ -344,7 +399,7 @@ fn input_value(data: &mut Data, cell: &CellInput) -> Val {
                     }
                 }
             }
-            Val::Num(v, fmt)
+            Val::Num(v, fmt, src)
         }
         Typed::Text => {
             let text = cell.input.strip_prefix('\'').unwrap_or(&cell.input);
@@ -493,9 +548,9 @@ fn sort(data: &mut Data, range: CellRange, keys: &[SortKey], has_header: bool, u
         let column = data.cols.get(k.col as usize);
         let vec: Vec<Key> = (start..=end)
             .map(|row| match column.map_or(Val::Empty, |c| c.get(row)) {
-                Val::Num(v, _) => Key { class: 0, value: v },
+                Val::Num(v, ..) => Key { class: 0, value: v },
                 Val::Text(id) => Key { class: 1, value: ranks[&id] },
-                Val::Bool(b) => Key { class: 2, value: f64::from(u8::from(b)) },
+                Val::Bool(b, _) => Key { class: 2, value: f64::from(u8::from(b)) },
                 Val::Empty => Key { class: 3, value: 0.0 },
             })
             .collect();
@@ -528,6 +583,10 @@ fn sort(data: &mut Data, range: CellRange, keys: &[SortKey], has_header: bool, u
     });
     if perm.iter().enumerate().all(|(i, p)| i as u32 == *p) {
         return Ok(());
+    }
+    let before = data.view.clone();
+    if data.view.fields.even(start, end) {
+        undo.push(Undo::View(Box::new(before)));
     }
     let c1 = range.c1.min(ncols.saturating_sub(1));
     for col in range.c0..=c1 {

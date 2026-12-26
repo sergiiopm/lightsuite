@@ -53,6 +53,11 @@ impl StyleTable {
         self.by_xf.get(&(xf, color)).copied()
     }
 
+    /// The style numbers are now those of another model.
+    pub fn forget_xf(&mut self) {
+        self.by_xf.clear();
+    }
+
     pub fn cache_xf(&mut self, xf: i32, color: Option<&'static str>, id: StyleId) {
         self.by_xf.insert((xf, color), id);
     }

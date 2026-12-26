@@ -50,7 +50,7 @@ def _expected(name: str, description: str, delim: str, encoding: str, decimal: s
     return {
         "file": name, "kind": "csv", "description": description,
         "sheets": [os.path.splitext(name)[0]], "activeSheet": os.path.splitext(name)[0],
-        "csv": {"delimiter": delim, "encoding": encoding, "decimal": decimal},
+        "csv": {"delimiter": delim, "encoding": "utf-8-bom" if bom and encoding == "utf-8" else encoding, "decimal": decimal},
         "bom": bom, "lineEnding": "crlf" if eol == "\r\n" else "lf",
         "rows": len(records), "cols": max(len(r) for r in records),
         "cells": cells,

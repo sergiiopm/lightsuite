@@ -2,7 +2,7 @@ import type { EngineOp } from "@/engine/contract";
 import type { CellRange } from "@/engine/types";
 import type { EditRequest, GridContextMenuEvent, GridProps, GridViewport } from "@/grid/api";
 import { Grid } from "@/grid/core/Grid";
-import { LIGHT_THEME } from "@/grid/render/theme";
+import { DARK_THEME, LIGHT_THEME } from "@/grid/render/theme";
 import { createSelectionStore, singleCellSelection, type SelectionState, type SelectionStore } from "@/model/selection";
 import { SyntheticEngine, type SyntheticOptions } from "./synthetic-engine";
 
@@ -17,6 +17,7 @@ export interface MountOptions extends SyntheticOptions {
   readonly zoom?: number;
   readonly incremental?: boolean;
   readonly readOnly?: boolean;
+  readonly dark?: boolean;
 }
 
 export interface HarnessLog {
@@ -36,6 +37,8 @@ export interface HarnessLog {
  * from real differences (missing / misplaced content).
  */
 const AA_TOLERANCE = 40;
+/** Skia scatters the levels of a gradient by the place in the canvas, so those of a bar that was scrolled are up to this far. */
+const DITHER = 2;
 
 class Harness {
   grid: Grid | null = null;
@@ -69,10 +72,10 @@ class Harness {
       onEditRequest: (r) => log.edits.push(r),
       onUnhandledKey: (e) => log.keys.push(`${e.ctrlKey ? "Ctrl+" : ""}${e.key}`),
       onContextMenu: (e) => log.menus.push(e),
-      onFilterButton: (col) => log.filters.push(col),
+      onFilterButton: (_row, col) => log.filters.push(col),
       onViewportChange: (v) => log.views.push(v),
     };
-    const grid = new Grid(host, props, { incrementalRender: o.incremental !== false, theme: LIGHT_THEME });
+    const grid = new Grid(host, props, { incrementalRender: o.incremental !== false, theme: o.dark ? DARK_THEME : LIGHT_THEME });
     this.props = props;
     this.host = host;
     this.grid = grid;
@@ -92,6 +95,12 @@ class Harness {
     this.host?.remove();
     this.grid = null;
     this.host = null;
+  }
+
+  /** The document and the sheet of the grid. */
+  selected(): Pick<GridProps, "doc" | "sheet"> {
+    if (!this.props) throw new Error("not mounted");
+    return { doc: this.props.doc, sheet: this.props.sheet };
   }
 
   private g(): Grid {
@@ -157,7 +166,7 @@ class Harness {
     let box: [number, number, number, number] | null = null;
     for (let i = 0; i < before.length; i += 4) {
       const d = Math.max(Math.abs(before[i] - after[i]), Math.abs(before[i + 1] - after[i + 1]), Math.abs(before[i + 2] - after[i + 2]), Math.abs(before[i + 3] - after[i + 3]));
-      if (d === 0) continue;
+      if (d <= DITHER) continue;
       if (d <= AA_TOLERANCE) {
         antialias++;
         continue;
@@ -179,6 +188,19 @@ class Harness {
     const d = c.getContext("2d")?.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data;
     if (!d) throw new Error("no ctx");
     return [d[0], d[1], d[2], d[3]];
+  }
+
+  /** The colours of a cell without its gridlines, from left to right: `#rrggbb` and how many pixels of each, by columns of the canvas. */
+  colorsOf(row: number, col: number): string[][] {
+    const rect = this.g().getCellRect({ row, col });
+    if (!rect) throw new Error("not in sight");
+    const host = this.baseCanvas().getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const [x0, y0] = [Math.round((rect.left - host.left) * dpr) + 1, Math.round((rect.top - host.top) * dpr) + 1];
+    const [w, h] = [Math.round(rect.width * dpr) - 3, Math.round(rect.height * dpr) - 3];
+    const { data } = this.baseCanvas().getContext("2d")!.getImageData(x0, y0, w, h);
+    return Array.from({ length: w }, (_, x) =>
+      Array.from({ length: h }, (_, y) => `#${[0, 1, 2].map((i) => data[(y * w + x) * 4 + i].toString(16).padStart(2, "0")).join("")}`));
   }
 
   /** Center of a cell in page coordinates (null when not visible). */

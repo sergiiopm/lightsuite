@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   EN_US,
   ES_ES,
+  TYPED_CURRENCY,
+  TYPED_CURRENCY_CENTS,
+  UNITED_STATES,
   canonicalNumber,
   classifyNumFmt,
   dateToSerial,
+  makeLocale,
   parseUserInput,
   serialToDate,
   toEditText,
@@ -85,7 +89,9 @@ describe("parseUserInput (es-ES) — numbers", () => {
 
   it.each([
     ["12%", "0.12", "0%"],
-    ["12,5 %", "0.125", "0.0%"],
+    ["12,5 %", "0.125", "0.00%"],
+    ["1.234%", "12.34", "0%"],
+    ["0,255%", "0.00255", "0.00%"],
     ["-3%", "-0.03", "0%"],
     ["7%", "0.07", "0%"],
     ["100%", "1", "0%"],
@@ -95,13 +101,13 @@ describe("parseUserInput (es-ES) — numbers", () => {
   });
 
   it.each([
-    ["1.234,56 €", "1234.56", '#,##0.00\\ "€"'],
-    ["€1.234,56", "1234.56", '#,##0.00\\ "€"'],
-    ["-5 €", "-5", '#,##0\\ "€"'],
-    ["5€", "5", '#,##0\\ "€"'],
-    ["-€5", "-5", '#,##0\\ "€"'],
-    ["€-5", "-5", '#,##0\\ "€"'],
-    ["(5 €)", "-5", '#,##0\\ "€"'],
+    ["1.234,56 €", "1234.56", TYPED_CURRENCY_CENTS],
+    ["€1.234,56", "1234.56", TYPED_CURRENCY_CENTS],
+    ["-5 €", "-5", TYPED_CURRENCY],
+    ["5€", "5", TYPED_CURRENCY],
+    ["-€5", "-5", TYPED_CURRENCY],
+    ["€-5", "-5", TYPED_CURRENCY],
+    ["(5 €)", "-5", TYPED_CURRENCY],
     ["$10,5", "10.5", '"$"#,##0.00'],
   ])("currency %s → %s", (text, input, numFmt) => {
     expect(es(text)).toEqual({ input, numFmt, kind: "number" });
@@ -111,7 +117,7 @@ describe("parseUserInput (es-ES) — numbers", () => {
     "%s stays text",
     (text) => {
       expect(es(text).kind).toBe("text");
-      expect(es(text).input).toBe(text);
+      expect(es(text).input.replace(/^'/, "")).toBe(text);
     },
   );
 });
@@ -120,14 +126,14 @@ describe("parseUserInput (es-ES) — dates and times", () => {
   const serial = (y: number, m: number, d: number) => String(dateToSerial(y, m, d));
 
   it.each([
-    ["14/02/2025", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["14/2/25", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["14-2-2025", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["14.02.2025", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["1/1/30", serial(1930, 1, 1), "dd/mm/yyyy"],
-    ["1/1/29", serial(2029, 1, 1), "dd/mm/yyyy"],
-    ["2025-02-14", serial(2025, 2, 14), "dd/mm/yyyy"],
-    ["2025/2/14", serial(2025, 2, 14), "dd/mm/yyyy"],
+    ["14/02/2025", serial(2025, 2, 14), "mm-dd-yy"],
+    ["14/2/25", serial(2025, 2, 14), "mm-dd-yy"],
+    ["14-2-2025", serial(2025, 2, 14), "mm-dd-yy"],
+    ["14.02.2025", serial(2025, 2, 14), "mm-dd-yy"],
+    ["1/1/30", serial(1930, 1, 1), "mm-dd-yy"],
+    ["1/1/29", serial(2029, 1, 1), "mm-dd-yy"],
+    ["2025-02-14", serial(2025, 2, 14), "mm-dd-yy"],
+    ["2025/2/14", serial(2025, 2, 14), "mm-dd-yy"],
     ["14/2", serial(2025, 2, 14), "d-mmm"],
     ["1.5", serial(2025, 5, 1), "d-mmm"],
     ["1-2", serial(2025, 2, 1), "d-mmm"],
@@ -139,7 +145,7 @@ describe("parseUserInput (es-ES) — dates and times", () => {
     ["feb-2025", serial(2025, 2, 1), "mmm-yy"],
     ["2/2025", serial(2025, 2, 1), "mmm-yy"],
     ["2/25", serial(2025, 2, 1), "mmm-yy"],
-    ["29/02/1900", "60", "dd/mm/yyyy"],
+    ["29/02/1900", "60", "mm-dd-yy"],
   ])("%s → serial %s (%s)", (text, input, numFmt) => {
     const r = es(text);
     expect(r.kind).toBe("date");
@@ -177,8 +183,8 @@ describe("parseUserInput (es-ES) — dates and times", () => {
     const r = es("14/02/2025 9:30");
     expect(r.kind).toBe("date");
     expect(Number(r.input)).toBeCloseTo(45702 + 9.5 / 24, 10);
-    expect(r.numFmt).toBe("dd/mm/yyyy h:mm");
-    expect(es("2025-02-14 14:05:10").numFmt).toBe("dd/mm/yyyy h:mm:ss");
+    expect(r.numFmt).toBe("m/d/yy h:mm");
+    expect(es("2025-02-14 14:05:10").numFmt).toBe("m/d/yy h:mm");
   });
 });
 
@@ -191,6 +197,22 @@ describe("parseUserInput — booleans, text and formulas", () => {
     ["False", "FALSE"],
   ])("%s → %s", (text, input) => {
     expect(es(text)).toEqual({ input, kind: "bool" });
+  });
+
+  it("marks the texts that the engine would read as numbers", () => {
+    for (const text of ["1234.5", "9.999", "-0.12345", "1.5e3", "12.3456"]) {
+      const parsed = parseUserInput(text);
+      if (parsed.kind === "text") expect(parsed.input).toBe(`'${text}`);
+      else expect(parsed.input).not.toBe(text);
+    }
+    expect(parseUserInput("1234.5")).toEqual({ input: "'1234.5", kind: "text" });
+    expect(parseUserInput("9.99")).toEqual({ input: "'9.99", kind: "text" });
+  });
+
+  it("says when a code loses something as a number", () => {
+    const shortened = (text: string) => parseUserInput(text).shortened ?? false;
+    expect(["08001", "1234567890123456"].map(shortened)).toEqual([true, true]);
+    expect(["0", "8001", "0,5", "123456789012345", "1234567890000000000", "'08001"].map(shortened)).toEqual([false, false, false, false, false, false]);
   });
 
   it("keeps a leading apostrophe as forced text", () => {
@@ -241,8 +263,8 @@ describe("parseUserInput — target cell format", () => {
   });
 
   it("overrides a different family", () => {
-    expect(es("12%", { today, cellNumFmt: "dd/mm/yyyy" }).numFmt).toBe("0%");
-    expect(es("5 €", { today, cellNumFmt: "0.00" }).numFmt).toBe('#,##0\\ "€"');
+    expect(es("12%", { today, cellNumFmt: "mm-dd-yy" }).numFmt).toBe("0%");
+    expect(es("5 €", { today, cellNumFmt: "0.00" }).numFmt).toBe(TYPED_CURRENCY);
   });
 });
 
@@ -250,12 +272,12 @@ describe("parseUserInput (en-US)", () => {
   it("uses . as decimal and , as group", () => {
     expect(en("1,234.56")).toEqual({ input: "1234.56", numFmt: "#,##0.00", kind: "number" });
     expect(en("1.5")).toEqual({ input: "1.5", kind: "number" });
-    expect(en("$1,234.50")).toEqual({ input: "1234.5", numFmt: '"$"#,##0.00', kind: "number" });
+    expect(en("$1,234.50")).toEqual({ input: "1234.5", numFmt: TYPED_CURRENCY_CENTS, kind: "number" });
     expect(en("1,5").kind).toBe("text");
   });
 
   it("parses MDY dates", () => {
-    expect(en("2/14/2025")).toEqual({ input: "45702", numFmt: "m/d/yyyy", kind: "date" });
+    expect(en("2/14/2025")).toEqual({ input: "45702", numFmt: "mm-dd-yy", kind: "date" });
     expect(en("2/14")).toEqual({ input: String(dateToSerial(2025, 2, 14)), numFmt: "d-mmm", kind: "date" });
     expect(en("14/2/2025").kind).toBe("text");
     expect(en("feb 14, 2025")).toEqual({ input: "45702", numFmt: "d-mmm-yy", kind: "date" });
@@ -277,7 +299,7 @@ describe("classifyNumFmt", () => {
     ['#,##0.00\\ "€"', "currency"],
     ["[$€-C0A] #,##0.00", "currency"],
     ['"$"#,##0.00', "currency"],
-    ["dd/mm/yyyy", "date"],
+    ["mm-dd-yy", "date"],
     ["d-mmm", "date"],
     ["mmm-yy", "date"],
     ["mmmm", "date"],
@@ -285,7 +307,7 @@ describe("classifyNumFmt", () => {
     ["[h]:mm:ss", "time"],
     ["mm:ss", "time"],
     ["h:mm AM/PM", "time"],
-    ["dd/mm/yyyy h:mm", "datetime"],
+    ["m/d/yy h:mm", "datetime"],
     ["0.00E+00", "scientific"],
     ["@", "text"],
     ['0.00 "días"', "number"],
@@ -312,8 +334,12 @@ describe("toEditText", () => {
     format: { numFmt },
   });
 
-  it("shows formulas as stored", () => {
-    expect(toEditText(cell("=SUM(A1:A3)", { type: "number", value: 6 }), ES_ES)).toBe("=SUM(A1:A3)");
+  it("shows formulas in the language of the functions and with the marks of the region", () => {
+    const formula = cell("=SUM(A1:A3,1.5)", { type: "number", value: 6 });
+    expect(toEditText(formula, ES_ES)).toBe("=SUMA(A1:A3;1,5)");
+    expect(toEditText(formula, EN_US)).toBe("=SUM(A1:A3,1.5)");
+    // Excel in Spanish in a PC with the region of the US.
+    expect(toEditText(formula, makeLocale(UNITED_STATES, "es"))).toBe("=SUMA(A1:A3,1.5)");
   });
 
   it("shows numbers with the locale decimal and no grouping", () => {
@@ -353,14 +379,17 @@ describe("toEditText", () => {
 
   it("handles empty and error values", () => {
     expect(toEditText(cell("", { type: "empty" }), ES_ES)).toBe("");
-    expect(toEditText(cell("#N/A", { type: "error", value: "#N/A" }), ES_ES)).toBe("#N/A");
+    expect(toEditText(cell("#N/A", { type: "error", value: "#N/A" }), ES_ES)).toBe("#N/D");
+    expect(es("#n/d")).toEqual({ input: "#N/A", kind: "error" });
+    expect(es("#¡DIV/0!")).toEqual({ input: "#DIV/0!", kind: "error" });
+    expect(es("#1")).toEqual({ input: "#1", kind: "text" });
   });
 
   it("round-trips edit text through parseUserInput", () => {
     const samples: Array<[string, number, string]> = [
       ["1234.5", 1234.5, "General"],
       ["0.125", 0.125, "0.0%"],
-      ["45702", 45702, "dd/mm/yyyy"],
+      ["45702", 45702, "mm-dd-yy"],
     ];
     for (const [input, value, numFmt] of samples) {
       const text = toEditText(cell(input, { type: "number", value }, numFmt), ES_ES);

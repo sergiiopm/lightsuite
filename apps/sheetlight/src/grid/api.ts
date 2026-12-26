@@ -1,4 +1,4 @@
-import type { EngineOp, WorkbookEngine } from "@/engine/contract";
+import type { CellStyle, EngineOp, WorkbookEngine } from "@/engine/contract";
 import type { CellAddress, CellRange, DocumentId, SheetId } from "@/engine/types";
 import type { SelectionStore } from "@/model/selection";
 
@@ -23,8 +23,8 @@ export interface GridProps {
   /** Keys the grid does not handle (shortcuts) bubble here. */
   readonly onUnhandledKey?: (event: KeyboardEvent) => void;
   readonly onContextMenu?: (event: GridContextMenuEvent) => void;
-  /** Click on an autofilter dropdown button in a header cell. */
-  readonly onFilterButton?: (col: number, anchor: DOMRect) => void;
+  /** Click on a filter dropdown button in a header cell. */
+  readonly onFilterButton?: (row: number, col: number, anchor: DOMRect) => void;
   readonly onViewportChange?: (view: GridViewport) => void;
   readonly readOnly?: boolean;
 }
@@ -83,6 +83,8 @@ export interface GridHandle {
   setCursorMode(mode: "default" | "formatPainter"): void;
   /** Measures text and returns the best width for columns (CSS px @100%), for autofit commands. */
   measureAutofit(cols: ReadonlyArray<number>): Promise<ReadonlyArray<number>>;
+  /** Width that a text needs in a column (CSS px @100%), and the width of the column; `usual` when nobody chose it. */
+  roomFor(col: number, text: string, style: CellStyle): { readonly needed: number; readonly width: number; readonly usual: boolean };
   /**
    * Rectangle of a range in overlay-host coordinates (see `getOverlayHost`),
    * also for ranges outside the viewport. Used to place floating objects

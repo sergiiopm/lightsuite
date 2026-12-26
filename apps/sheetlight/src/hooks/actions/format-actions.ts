@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type { ApplyResult, ClearWhat, HAlign, StylePatch, VAlign } from "@/engine/contract";
 import { rangeContains } from "@/engine/types";
 import { adjustDecimals, displayDecimals } from "@/lib/number-formats";
@@ -83,7 +84,7 @@ export function merge(c: AppController, mode: "merge" | "mergeCenter" | "mergeAc
   if (!selection) return Promise.resolve(null);
   const ops = mergeOps(selection, mode);
   if (ops.length === 0) {
-    c.notify("Selecciona más de una celda para combinar.", "info");
+    c.notify(t("msg.mergeOne"), "info");
     return Promise.resolve(null);
   }
   return c.apply(ops);

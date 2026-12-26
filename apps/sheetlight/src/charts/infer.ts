@@ -1,5 +1,5 @@
-import type { CellValue, ChartSeries, ChartType, RangeValues, WorkbookEngine } from "@/engine/contract";
-import type { CellAddress, CellRange, DocumentId, SheetId } from "@/engine/types";
+import type { CellValue, ChartSeries, ChartType, RangeValues } from "@/engine/contract";
+import type { CellRange } from "@/engine/types";
 import { formatRef } from "@/charts/refs";
 
 /**
@@ -119,63 +119,6 @@ export function inferSeries(
     }
   }
   return { series, orientation, headerRow, headerCol };
-}
-
-/**
- * Excel's "current region": grows a rectangle from `cell` while any cell on
- * its border (including diagonals) is non-empty. Looks at a bounded window
- * around the cell to stay fast on huge sheets.
- */
-export async function currentRegion(
-  engine: WorkbookEngine,
-  doc: DocumentId,
-  sheet: SheetId,
-  cell: CellAddress,
-  window: { rows: number; cols: number } = { rows: 500, cols: 60 },
-): Promise<CellRange> {
-  const win: CellRange = {
-    r0: Math.max(0, cell.row - window.rows),
-    c0: Math.max(0, cell.col - window.cols),
-    r1: cell.row + window.rows,
-    c1: cell.col + window.cols,
-  };
-  const data = await engine.getRangeValues(doc, sheet, win);
-  const filled = (r: number, c: number) => {
-    const v = data.values[r - win.r0]?.[c - win.c0];
-    return v !== undefined && !isEmpty(v);
-  };
-  let r0 = cell.row;
-  let r1 = cell.row;
-  let c0 = cell.col;
-  let c1 = cell.col;
-  for (let changed = true; changed; ) {
-    changed = false;
-    const rowHas = (r: number) => {
-      for (let c = Math.max(win.c0, c0 - 1); c <= Math.min(win.c1, c1 + 1); c += 1) if (filled(r, c)) return true;
-      return false;
-    };
-    const colHas = (c: number) => {
-      for (let r = Math.max(win.r0, r0 - 1); r <= Math.min(win.r1, r1 + 1); r += 1) if (filled(r, c)) return true;
-      return false;
-    };
-    if (r0 > win.r0 && rowHas(r0 - 1)) {
-      r0 -= 1;
-      changed = true;
-    }
-    if (r1 < win.r1 && rowHas(r1 + 1)) {
-      r1 += 1;
-      changed = true;
-    }
-    if (c0 > win.c0 && colHas(c0 - 1)) {
-      c0 -= 1;
-      changed = true;
-    }
-    if (c1 < win.c1 && colHas(c1 + 1)) {
-      c1 += 1;
-      changed = true;
-    }
-  }
-  return { r0, c0, r1, c1 };
 }
 
 /** Removes empty outer rows/columns of a selection (e.g. whole columns selected). */

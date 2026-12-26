@@ -8,7 +8,7 @@
  "activeSheet": "movimientos_banco_es",
  "csv": {
   "delimiter": ";",
-  "encoding": "utf-8",
+  "encoding": "utf-8-bom",
   "decimal": ","
  },
  "bom": true,

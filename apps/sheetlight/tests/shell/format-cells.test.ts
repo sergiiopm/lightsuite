@@ -53,7 +53,7 @@ describe("Formato de celdas: number codes", () => {
 
   it("starts date/time/fraction lists on the current code or the first entry", () => {
     expect(numberDraftFromCode("d-mmm-yy")).toMatchObject({ category: "date", dateCode: "d-mmm-yy" });
-    expect(numberDraftFromCode("General").dateCode).toBe("dd/mm/yyyy");
+    expect(numberDraftFromCode("General").dateCode).toBe("mm-dd-yy");
   });
 });
 

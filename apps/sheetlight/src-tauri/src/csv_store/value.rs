@@ -2,6 +2,8 @@
 //! and allocation-free display formatting that matches the workbook engine
 //! (IronCalc's `General` and date formats rendered for the `es` locale).
 
+use crate::engine::types::DateOrder;
+use crate::engine::workbook::number_format;
 use std::fmt::Write as _;
 
 /// Number format of a numeric cell. Kept tiny (`u8`) because it is stored per
@@ -28,8 +30,8 @@ impl Fmt {
             Fmt::General => "General",
             Fmt::Percent0 => "0%",
             Fmt::Percent2 => "0.00%",
-            Fmt::DateDmy | Fmt::DateIso => "dd/mm/yyyy",
-            Fmt::DateTimeDmy | Fmt::DateTimeIso => "dd/mm/yyyy hh:mm",
+            Fmt::DateDmy | Fmt::DateIso => number_format::SHORT_DATE,
+            Fmt::DateTimeDmy | Fmt::DateTimeIso => number_format::SHORT_DATE_TIME,
             Fmt::DateTimeSecDmy | Fmt::DateTimeSecIso => "dd/mm/yyyy hh:mm:ss",
         }
     }
@@ -44,8 +46,8 @@ impl Fmt {
         Some(match code {
             "0%" => Fmt::Percent0,
             "0.00%" => Fmt::Percent2,
-            "dd/mm/yyyy" => Fmt::DateDmy,
-            "dd/mm/yyyy hh:mm" => Fmt::DateTimeDmy,
+            number_format::SHORT_DATE | "dd/mm/yyyy" => Fmt::DateDmy,
+            number_format::SHORT_DATE_TIME | "dd/mm/yyyy hh:mm" => Fmt::DateTimeDmy,
             "dd/mm/yyyy hh:mm:ss" => Fmt::DateTimeSecDmy,
             _ => return None,
         })
@@ -78,12 +80,62 @@ impl Fmt {
     }
 }
 
+/// How a number or a boolean was written in the file, so a cell nobody edits is saved with the same
+/// text. `PLAIN` is the text the store writes by itself, and what an edited cell has. The usual
+/// styles are a few bits, the same for a whole column; anything else is the id of a string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Src(u32);
+
+impl Src {
+    pub const PLAIN: Src = Src(0);
+    const DECIMALS: u32 = 0x0f;
+    const GROUPED: u32 = 0x10;
+    /// Dates with `T` between day and time.
+    const T: u32 = 0x20;
+    /// Only while loading: `PLAIN` gives this text too.
+    const ALSO_PLAIN: u32 = 0x40;
+    /// Only while loading: below 1,000, so it looks the same with thousands separators.
+    const SMALL: u32 = 0x80;
+    /// Only from `type_field`: the text itself has to be kept.
+    pub const OWN: Src = Src(1 << 30);
+    const TEXT: u32 = 1 << 31;
+
+    pub fn text(id: u32) -> Src {
+        // Past the ids that fit, the cell loses its style, never its value.
+        if id < Self::TEXT { Src(Self::TEXT | id) } else { Src::PLAIN }
+    }
+
+    pub fn text_id(self) -> Option<u32> {
+        (self.0 & Self::TEXT != 0).then_some(self.0 & !Self::TEXT)
+    }
+
+    fn decimals(self) -> usize {
+        (self.0 & Self::DECIMALS) as usize
+    }
+
+    /// The final style of a cell that goes in a column where most are written as `column`.
+    pub fn settle(self, column: Src) -> Src {
+        if self.0 & (Self::TEXT | Self::T) != 0 || self == Self::PLAIN {
+            return self;
+        }
+        let own = Src(self.0 & (Self::DECIMALS | Self::GROUPED));
+        let small = self.0 & Self::SMALL != 0;
+        if own == column || (small && Src(own.0 | Self::GROUPED) == column) {
+            column
+        } else if self.0 & Self::ALSO_PLAIN != 0 {
+            Self::PLAIN
+        } else {
+            own
+        }
+    }
+}
+
 /// One cell. 16 bytes; text lives in the store's string table.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Val {
     Empty,
-    Num(f64, Fmt),
-    Bool(bool),
+    Num(f64, Fmt, Src),
+    Bool(bool, Src),
     Text(u32),
 }
 
@@ -91,14 +143,23 @@ impl Val {
     pub fn is_empty(&self) -> bool {
         matches!(self, Val::Empty)
     }
+
+    /// The same content, however it was written in the file.
+    pub fn same_as(&self, other: &Val) -> bool {
+        match (self, other) {
+            (Val::Num(a, f, _), Val::Num(b, g, _)) => a == b && f.code() == g.code(),
+            (Val::Bool(a, _), Val::Bool(b, _)) => a == b,
+            _ => self == other,
+        }
+    }
 }
 
 /// Result of typing one CSV field / one plain input.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Typed {
     Empty,
-    Num(f64, Fmt),
-    Bool(bool),
+    Num(f64, Fmt, Src),
+    Bool(bool, Src),
     Text,
 }
 
@@ -116,18 +177,20 @@ pub fn type_field(field: &str, decimal: u8) -> Typed {
     let bytes = trimmed.as_bytes();
     let first = bytes[0];
     if first.is_ascii_digit() || first == b'-' || first == b'+' || first == b'.' || first == b',' {
-        if let Some((value, fmt)) = parse_number(bytes, decimal) {
-            return Typed::Num(value, fmt);
+        let whole = |src| if trimmed.len() == field.len() { src } else { Src::OWN };
+        if let Some((value, fmt, src)) = parse_number(bytes, decimal) {
+            return Typed::Num(value, fmt, whole(src));
         }
         if first.is_ascii_digit() {
             if let Some((serial, fmt)) = parse_date(bytes) {
-                return Typed::Num(serial, fmt);
+                return Typed::Num(serial, fmt, whole(date_src(bytes, fmt)));
             }
         }
         return Typed::Text;
     }
     if let Some(value) = parse_bool(trimmed) {
-        return Typed::Bool(value);
+        let plain = field == if value { "TRUE" } else { "FALSE" };
+        return Typed::Bool(value, if plain { Src::PLAIN } else { Src::OWN });
     }
     Typed::Text
 }
@@ -151,13 +214,13 @@ pub fn type_input(input: &str) -> Option<Typed> {
         return Some(Typed::Text);
     }
     if let Some(value) = parse_canonical_number(trimmed) {
-        return Some(Typed::Num(value, Fmt::General));
+        return Some(Typed::Num(value, Fmt::General, Src::PLAIN));
     }
     if trimmed.eq_ignore_ascii_case("true") {
-        return Some(Typed::Bool(true));
+        return Some(Typed::Bool(true, Src::PLAIN));
     }
     if trimmed.eq_ignore_ascii_case("false") {
-        return Some(Typed::Bool(false));
+        return Some(Typed::Bool(false, Src::PLAIN));
     }
     // Things IronCalc would parse into numbers (percentages, currencies,
     // dates, grouped numbers): let the workbook engine handle them.
@@ -232,14 +295,14 @@ fn valid_plain_number(bytes: &[u8], dec: u8) -> bool {
     i == bytes.len()
 }
 
-/// Parses a locale number field into `(value, fmt)`. Rules (chosen to keep
+/// Parses a locale number field into `(value, fmt, how it is written)`. Rules (chosen to keep
 /// identifiers intact, unlike Excel):
 /// - integers with leading zeros (`007`) and integers with more than 15
 ///   digits stay text;
 /// - the non-decimal separator is accepted only as a correctly grouped
 ///   thousands separator (`1.234.567,8` / `1,234,567.8`);
 /// - a trailing `%` makes a percentage.
-fn parse_number(bytes: &[u8], decimal: u8) -> Option<(f64, Fmt)> {
+fn parse_number(bytes: &[u8], decimal: u8) -> Option<(f64, Fmt, Src)> {
     let group = if decimal == b',' { b'.' } else { b',' };
     let (body, percent) = match bytes.last() {
         Some(b'%') => (bytes[..bytes.len() - 1].strip_suffix(b" ").unwrap_or(&bytes[..bytes.len() - 1]), true),
@@ -260,7 +323,6 @@ fn parse_number(bytes: &[u8], decimal: u8) -> Option<(f64, Fmt)> {
     let int_start = i;
     let mut digits_in_group = 0usize;
     let mut groups = 0usize;
-    let mut first_group_len = 0usize;
     let mut int_digits = 0usize;
     while i < body.len() {
         let b = body[i];
@@ -274,7 +336,6 @@ fn parse_number(bytes: &[u8], decimal: u8) -> Option<(f64, Fmt)> {
                 if digits_in_group == 0 || digits_in_group > 3 {
                     return None;
                 }
-                first_group_len = digits_in_group;
             } else if digits_in_group != 3 {
                 return None;
             }
@@ -288,13 +349,13 @@ fn parse_number(bytes: &[u8], decimal: u8) -> Option<(f64, Fmt)> {
     if groups > 0 && digits_in_group != 3 {
         return None;
     }
-    let _ = first_group_len;
     let int_part = &body[int_start..i];
     if groups > 0 && int_part.first() == Some(&b'0') {
         return None;
     }
     let mut frac_digits = 0;
-    if i < body.len() && body[i] == decimal {
+    let mark = i < body.len() && body[i] == decimal;
+    if mark {
         buf[n] = b'.';
         n += 1;
         i += 1;
@@ -346,12 +407,46 @@ fn parse_number(bytes: &[u8], decimal: u8) -> Option<(f64, Fmt)> {
     if !value.is_finite() {
         return None;
     }
+    // Written in the ordinary way, with digits an f64 gives back exactly.
+    let ordinary = !has_exp
+        && body[0] != b'+'
+        && int_digits > 0
+        && !(int_digits > 1 && int_part[0] == b'0')
+        && mark == (frac_digits > 0)
+        && !(value == 0.0 && body[0] == b'-')
+        && if percent { bytes[bytes.len() - 2] != b' ' && frac_digits <= 6 && int_digits + frac_digits <= 13 } else { int_digits + frac_digits <= 15 };
+    let src = if ordinary {
+        let mut bits = frac_digits as u32;
+        if groups > 0 {
+            bits |= Src::GROUPED;
+        } else if frac_digits == 0 || body[body.len() - 1] != b'0' {
+            bits |= Src::ALSO_PLAIN;
+        }
+        if int_digits <= 3 {
+            bits |= Src::SMALL;
+        }
+        Src(bits)
+    } else {
+        Src::OWN
+    };
     if percent {
         value /= 100.0;
         let fmt = if frac_digits > 0 { Fmt::Percent2 } else { Fmt::Percent0 };
-        return Some((value, fmt));
+        return Some((value, fmt, src));
     }
-    Some((value, Fmt::General))
+    Some((value, Fmt::General, src))
+}
+
+/// How a date is written: `PLAIN` when `write_date_source` gives the same text.
+fn date_src(bytes: &[u8], fmt: Fmt) -> Src {
+    let full = [10, 16, 19][fmt.time_precision() as usize];
+    if bytes.len() != full || bytes.contains(&b'.') {
+        Src::OWN
+    } else if bytes.get(10) == Some(&b'T') {
+        Src(Src::T)
+    } else {
+        Src::PLAIN
+    }
 }
 
 fn digits(bytes: &[u8], at: usize, min: usize, max: usize) -> Option<(u32, usize)> {
@@ -495,35 +590,6 @@ pub fn civil_from_serial(serial: i64) -> (i32, u32, u32) {
 // Formatting
 // ---------------------------------------------------------------------------
 
-/// IronCalc's `General` rendering (see `formatter::format::format_number`),
-/// written into `out` without allocating. `decimal` replaces `.`.
-pub fn write_general(value: f64, decimal: char, out: &mut String) {
-    let start = out.len();
-    let abs = value.abs();
-    if (1.0e-8..1.0e+11).contains(&abs) {
-        let _ = write!(out, "{value:.9}");
-        let trimmed = out[start..].trim_end_matches('0').trim_end_matches('.').len();
-        out.truncate(start + trimmed);
-    } else if abs == 0.0 {
-        out.push('0');
-        return;
-    } else {
-        let exponent = abs.log10().floor();
-        let mantissa = value / 10.0_f64.powf(exponent);
-        let _ = write!(out, "{mantissa:.5}");
-        let trimmed = out[start..].trim_end_matches('0').trim_end_matches('.').len();
-        out.truncate(start + trimmed);
-        let sign = if exponent < 0.0 { '-' } else { '+' };
-        let _ = write!(out, "E{sign}{:02}", exponent.abs());
-    }
-    if decimal != '.' {
-        // Only ASCII in the buffer: replace in place.
-        if let Some(pos) = out[start..].find('.') {
-            out.replace_range(start + pos..start + pos + 1, decimal.encode_utf8(&mut [0; 4]));
-        }
-    }
-}
-
 fn push2(out: &mut String, v: u32) {
     out.push(char::from(b'0' + (v / 10 % 10) as u8));
     out.push(char::from(b'0' + (v % 10) as u8));
@@ -542,22 +608,79 @@ fn split_serial(serial: f64) -> (i64, u32, u32, u32) {
     (days, (rest / 3600) as u32, (rest / 60 % 60) as u32, (rest % 60) as u32)
 }
 
-/// Writes a date serial using `fmt` (display: always `dd/mm/yyyy[ hh:mm[:ss]]`).
-pub fn write_date_display(serial: f64, fmt: Fmt, out: &mut String) {
+/// Writes a date serial with the short date of a region, and the hour of `fmt`.
+fn write_date(serial: f64, fmt: Fmt, region: &number_format::Regional, out: &mut String) {
     let (days, h, m, s) = split_serial(serial);
     let (y, mo, d) = civil_from_serial(days);
-    push2(out, d);
-    out.push('/');
-    push2(out, mo);
-    out.push('/');
-    push4(out, y);
+    let mark = region.date_separator;
+    match region.order {
+        DateOrder::Dmy => {
+            push2(out, d);
+            out.push(mark);
+            push2(out, mo);
+            out.push(mark);
+            push4(out, y);
+        }
+        DateOrder::Mdy => {
+            let _ = write!(out, "{mo}{mark}{d}{mark}");
+            push4(out, y);
+        }
+        DateOrder::Ymd => {
+            push4(out, y);
+            out.push(mark);
+            push2(out, mo);
+            out.push(mark);
+            push2(out, d);
+        }
+    }
     write_time(out, fmt.time_precision(), h, m, s);
+}
+
+/// Writes a number as the file had it. `decimal` is the mark of the target; the thousands separator
+/// is only written when the mark is also that of the file (`grouping`).
+pub fn write_number_source(value: f64, fmt: Fmt, src: Src, decimal: char, grouping: bool, out: &mut String) {
+    if fmt.is_date() {
+        let start = out.len();
+        write_date_source(value, fmt, out);
+        if src.0 & Src::T != 0 && out.as_bytes().get(start + 10) == Some(&b' ') {
+            out.replace_range(start + 10..start + 11, "T");
+        }
+        return;
+    }
+    let percent = matches!(fmt, Fmt::Percent0 | Fmt::Percent2);
+    let shown = if percent { value * 100.0 } else { value };
+    let start = out.len();
+    if src == Src::PLAIN {
+        write_canonical_number(shown, out);
+        // Trim float noise (12.300000000000001 -> 12.3).
+        if percent && out[start..].find('.').is_some_and(|p| out.len() - (start + p + 1) > 10) {
+            out.truncate(start);
+            write_canonical_number((shown * 1e10).round() / 1e10, out);
+        }
+    } else {
+        let _ = write!(out, "{shown:.*}", src.decimals());
+    }
+    let mark = out[start..].find('.').map(|p| start + p);
+    if let Some(p) = mark.filter(|_| decimal != '.') {
+        out.replace_range(p..p + 1, ",");
+    }
+    if grouping && src.0 & Src::GROUPED != 0 {
+        let first = start + usize::from(value < 0.0);
+        let mut at = mark.unwrap_or(out.len());
+        while at > first + 3 {
+            at -= 3;
+            out.insert(at, if decimal == '.' { ',' } else { '.' });
+        }
+    }
+    if percent {
+        out.push('%');
+    }
 }
 
 /// Writes a date in its source style (ISO or dd/mm/yyyy), used by CSV export.
 pub fn write_date_source(serial: f64, fmt: Fmt, out: &mut String) {
     if !fmt.is_iso() {
-        write_date_display(serial, fmt, out);
+        write_date(serial, fmt, &number_format::ES, out);
         return;
     }
     let (days, h, m, s) = split_serial(serial);
@@ -584,21 +707,12 @@ fn write_time(out: &mut String, precision: u8, h: u32, m: u32, s: u32) {
     }
 }
 
-/// Display string of a numeric cell for the es locale.
-pub fn write_number_display(value: f64, fmt: Fmt, out: &mut String) {
+/// What a numeric cell shows in a region.
+pub fn write_number_display(value: f64, fmt: Fmt, region: number_format::Regional, out: &mut String) {
     match fmt {
-        Fmt::General => write_general(value, ',', out),
-        Fmt::Percent0 | Fmt::Percent2 => {
-            let locale = ironcalc_base::locale::get_locale("es").ok();
-            match locale {
-                Some(locale) => {
-                    let formatted = ironcalc_base::formatter::format::format_number(value, fmt.code(), locale);
-                    out.push_str(&formatted.text);
-                }
-                None => write_general(value * 100.0, ',', out),
-            }
-        }
-        _ => write_date_display(value, fmt, out),
+        Fmt::General => out.push_str(&number_format::general(value, region)),
+        Fmt::Percent0 | Fmt::Percent2 => out.push_str(&number_format::of(fmt.code()).number(value, region).0),
+        _ => write_date(value, fmt, &region, out),
     }
 }
 
@@ -617,85 +731,101 @@ pub const FALSE_DISPLAY: &str = "FALSO";
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ironcalc_base::formatter::format::format_number;
-    use ironcalc_base::locale::get_locale;
-
-    fn general(v: f64) -> String {
-        let mut s = String::new();
-        write_general(v, ',', &mut s);
-        s
-    }
-
     #[test]
-    fn general_matches_ironcalc_es() {
-        let es = get_locale("es").unwrap();
-        for v in [
-            0.0, 1.0, -1.0, 1234.56, -1234.56, 0.1 + 0.2, 1e-9, 1.5e-8, 123456789012.0, 1e15, -2.5e20, 1.234567891234,
-            99999999999.0, 1e11, 0.000123, 45678.0, 7.0 / 3.0, 1e-300, 1e300,
-        ] {
-            assert_eq!(general(v), format_number(v, "general", es).text, "value {v}");
-        }
-    }
-
-    #[test]
-    fn dates_match_ironcalc_es() {
-        let es = get_locale("es").unwrap();
+    fn dates_are_the_same_as_in_a_workbook() {
+        let shown = |serial, code| number_format::of(code).number(serial, number_format::ES).0;
         for serial in [61.0, 367.0, 45678.0, 2_958_465.0, 44_000.0] {
             let mut s = String::new();
-            write_date_display(serial, Fmt::DateDmy, &mut s);
-            assert_eq!(s, format_number(serial, "dd/mm/yyyy", es).text);
+            write_date(serial, Fmt::DateDmy, &number_format::ES, &mut s);
+            assert_eq!(s, shown(serial, "dd/mm/yyyy"));
         }
         let mut s = String::new();
-        write_date_display(45678.75, Fmt::DateTimeSecDmy, &mut s);
-        assert_eq!(s, format_number(45678.75, "dd/mm/yyyy hh:mm:ss", es).text);
+        write_date(45678.75, Fmt::DateTimeSecDmy, &number_format::ES, &mut s);
+        assert_eq!(s, shown(45678.75, "dd/mm/yyyy hh:mm:ss"));
     }
 
     #[test]
     fn half_past_twelve_is_not_rounded_down() {
         let (serial, fmt) = match type_field("2025-02-14 12:30", b'.') {
-            Typed::Num(v, f) => (v, f),
+            Typed::Num(v, f, _) => (v, f),
             other => panic!("{other:?}"),
         };
         let mut s = String::new();
-        write_number_display(serial, fmt, &mut s);
+        write_number_display(serial, fmt, number_format::ES, &mut s);
         assert_eq!(s, "14/02/2025 12:30");
         s.clear();
         write_date_source(serial, fmt, &mut s);
         assert_eq!(s, "2025-02-14 12:30");
     }
 
+    /// `type_field` without how the value was written.
+    fn typed(field: &str, decimal: u8) -> Typed {
+        match type_field(field, decimal) {
+            Typed::Num(v, f, _) => Typed::Num(v, f, Src::PLAIN),
+            Typed::Bool(b, _) => Typed::Bool(b, Src::PLAIN),
+            other => other,
+        }
+    }
+
+    /// The text is kept by the style alone, in a column of any style.
+    #[test]
+    fn numbers_and_dates_are_written_as_they_were() {
+        let styled = [
+            "0", "7", "1.234", "2.500", "1.234.567,80", "12,50", "12,5", "0,00", "-0,50", "-1.234,5", "999", "999,00", "123456789012,345",
+            "12%", "12,50%", "1.234,5%", "0,07%", "2025-02-14", "14/02/2025", "2025-02-14T08:05", "2025-02-14 08:05:09", "14/02/2025 23:59:59", "TRUE",
+        ];
+        let columns = [Src::PLAIN, Src(2), Src(Src::GROUPED), Src(Src::GROUPED | 2), Src(1)];
+        for text in styled {
+            for column in columns {
+                let mut out = String::new();
+                match type_field(text, b',') {
+                    Typed::Num(v, fmt, src) => {
+                        assert_ne!(src, Src::OWN, "{text}");
+                        write_number_source(v, fmt, src.settle(column), ',', true, &mut out);
+                    }
+                    Typed::Bool(true, Src::PLAIN) => out.push_str("TRUE"),
+                    other => panic!("{text}: {other:?}"),
+                }
+                assert_eq!(out, text, "in a column of {column:?}");
+            }
+        }
+        for text in ["+5", ",5", "5,", "00,5", "-0", "1e5", " 12 ", "12 %", "1/2/2025", "2025-02-14 8:05", "2025-02-14T08:05:09.123", "true", "Verdadero", "0,1234567890123456"] {
+            assert!(matches!(type_field(text, b','), Typed::Num(_, _, Src::OWN) | Typed::Bool(_, Src::OWN)), "{text}");
+        }
+    }
+
     #[test]
     fn types_fields() {
-        assert_eq!(type_field("", b'.'), Typed::Empty);
-        assert_eq!(type_field("  ", b'.'), Typed::Text);
-        assert_eq!(type_field("12", b'.'), Typed::Num(12.0, Fmt::General));
-        assert_eq!(type_field(" -1.5 ", b'.'), Typed::Num(-1.5, Fmt::General));
-        assert_eq!(type_field("1,234.5", b'.'), Typed::Num(1234.5, Fmt::General));
-        assert_eq!(type_field("1.234,56", b','), Typed::Num(1234.56, Fmt::General));
-        assert_eq!(type_field("1234,56", b','), Typed::Num(1234.56, Fmt::General));
-        assert_eq!(type_field("1.234", b','), Typed::Num(1234.0, Fmt::General));
-        assert_eq!(type_field("1,23", b'.'), Typed::Text, "bad grouping");
-        assert_eq!(type_field("007", b'.'), Typed::Text, "leading zeros keep ids");
-        assert_eq!(type_field("0.5", b'.'), Typed::Num(0.5, Fmt::General));
-        assert_eq!(type_field("1234567890123456789", b'.'), Typed::Text);
-        assert_eq!(type_field("1e3", b'.'), Typed::Num(1000.0, Fmt::General));
-        assert_eq!(type_field("12%", b'.'), Typed::Num(0.12, Fmt::Percent0));
-        assert_eq!(type_field("NaN", b'.'), Typed::Text);
-        assert_eq!(type_field("inf", b'.'), Typed::Text);
-        assert_eq!(type_field("TRUE", b'.'), Typed::Bool(true));
-        assert_eq!(type_field("falso", b'.'), Typed::Bool(false));
-        assert_eq!(type_field("2025-02-14", b'.'), Typed::Num(45702.0, Fmt::DateIso));
-        assert_eq!(type_field("14/02/2025", b'.'), Typed::Num(45702.0, Fmt::DateDmy));
-        assert_eq!(type_field("1/3/1900", b'.'), Typed::Num(61.0, Fmt::DateDmy));
-        assert_eq!(type_field("31/02/2025", b'.'), Typed::Text);
-        assert_eq!(type_field("2025-02-14T08:05:09", b'.'), Typed::Num(45702.0 + (8.0 * 3600.0 + 5.0 * 60.0 + 9.0) / 86400.0, Fmt::DateTimeSecIso));
-        assert_eq!(type_field("Madrid", b'.'), Typed::Text);
+        assert_eq!(typed("", b'.'), Typed::Empty);
+        assert_eq!(typed("  ", b'.'), Typed::Text);
+        assert_eq!(typed("12", b'.'), Typed::Num(12.0, Fmt::General, Src::PLAIN));
+        assert_eq!(typed(" -1.5 ", b'.'), Typed::Num(-1.5, Fmt::General, Src::PLAIN));
+        assert_eq!(typed("1,234.5", b'.'), Typed::Num(1234.5, Fmt::General, Src::PLAIN));
+        assert_eq!(typed("1.234,56", b','), Typed::Num(1234.56, Fmt::General, Src::PLAIN));
+        assert_eq!(typed("1234,56", b','), Typed::Num(1234.56, Fmt::General, Src::PLAIN));
+        assert_eq!(typed("1.234", b','), Typed::Num(1234.0, Fmt::General, Src::PLAIN));
+        assert_eq!(typed("1,23", b'.'), Typed::Text, "bad grouping");
+        assert_eq!(typed("007", b'.'), Typed::Text, "leading zeros keep ids");
+        assert_eq!(typed("0.5", b'.'), Typed::Num(0.5, Fmt::General, Src::PLAIN));
+        assert_eq!(typed("1234567890123456789", b'.'), Typed::Text);
+        assert_eq!(typed("1e3", b'.'), Typed::Num(1000.0, Fmt::General, Src::PLAIN));
+        assert_eq!(typed("12%", b'.'), Typed::Num(0.12, Fmt::Percent0, Src::PLAIN));
+        assert_eq!(typed("NaN", b'.'), Typed::Text);
+        assert_eq!(typed("inf", b'.'), Typed::Text);
+        assert_eq!(typed("TRUE", b'.'), Typed::Bool(true, Src::PLAIN));
+        assert_eq!(typed("falso", b'.'), Typed::Bool(false, Src::PLAIN));
+        assert_eq!(typed("2025-02-14", b'.'), Typed::Num(45702.0, Fmt::DateIso, Src::PLAIN));
+        assert_eq!(typed("14/02/2025", b'.'), Typed::Num(45702.0, Fmt::DateDmy, Src::PLAIN));
+        assert_eq!(typed("1/3/1900", b'.'), Typed::Num(61.0, Fmt::DateDmy, Src::PLAIN));
+        assert_eq!(typed("31/02/2025", b'.'), Typed::Text);
+        assert_eq!(typed("2025-02-14T08:05:09", b'.'), Typed::Num(45702.0 + (8.0 * 3600.0 + 5.0 * 60.0 + 9.0) / 86400.0, Fmt::DateTimeSecIso, Src::PLAIN));
+        assert_eq!(typed("Madrid", b'.'), Typed::Text);
     }
 
     #[test]
     fn types_inputs() {
-        assert_eq!(type_input("1234.5"), Some(Typed::Num(1234.5, Fmt::General)));
-        assert_eq!(type_input("TRUE"), Some(Typed::Bool(true)));
+        assert_eq!(type_input("1234.5"), Some(Typed::Num(1234.5, Fmt::General, Src::PLAIN)));
+        assert_eq!(type_input("TRUE"), Some(Typed::Bool(true, Src::PLAIN)));
         assert_eq!(type_input("hola"), Some(Typed::Text));
         assert_eq!(type_input("'007"), Some(Typed::Text));
         assert_eq!(type_input(""), Some(Typed::Empty));

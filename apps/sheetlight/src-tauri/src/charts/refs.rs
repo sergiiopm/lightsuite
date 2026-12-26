@@ -15,10 +15,12 @@ pub struct RefShift {
     /// 0-based first row/column inserted or deleted.
     pub index: u32,
     pub count: u32,
+    /// The first and the last row of data of a table that grows with this insertion.
+    pub table: Option<(u32, u32)>,
 }
 
 /// Splits a union `(A!$B$2:$B$5,A!$C$2)` into areas, honoring quoted sheet names.
-fn split_areas(formula: &str) -> Vec<&str> {
+pub(crate) fn split_areas(formula: &str) -> Vec<&str> {
     let text = formula.trim();
     let text = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(text);
     let mut parts = Vec::new();
@@ -39,7 +41,7 @@ fn split_areas(formula: &str) -> Vec<&str> {
 }
 
 /// `(sheet name unquoted, cells part)`; the sheet is None when unqualified.
-fn split_sheet(area: &str) -> (Option<String>, &str) {
+pub(crate) fn split_sheet(area: &str) -> (Option<String>, &str) {
     match area.rsplit_once('!') {
         Some((sheet, cells)) => {
             let sheet = sheet.trim();
@@ -139,6 +141,9 @@ fn format_endpoint(e: &Endpoint) -> String {
 fn shift_interval(a: u32, z: u32, shift: &RefShift) -> Option<(u32, u32)> {
     let (index, count) = (shift.index, shift.count);
     if shift.insert {
+        if shift.table == Some((a, z)) {
+            return Some((a, z.saturating_add(count)));
+        }
         let a2 = if a >= index { a.saturating_add(count) } else { a };
         let z2 = if z >= index { z.saturating_add(count) } else { z };
         return Some((a2, z2));
@@ -275,7 +280,7 @@ pub fn rename_sheet_ref(formula: &str, old: &str, new: &str) -> Option<String> {
 }
 
 /// Applies `f` to every reference of a chart; true when any changed.
-fn rewrite_draft(draft: &mut ChartDraft, f: impl Fn(&str) -> Option<String>) -> bool {
+pub fn rewrite_chart_refs(draft: &mut ChartDraft, f: impl Fn(&str) -> Option<String>) -> bool {
     let mut changed = false;
     for series in &mut draft.series {
         for reference in [&mut series.name_ref, &mut series.categories_ref].into_iter().flatten() {
@@ -295,12 +300,12 @@ fn rewrite_draft(draft: &mut ChartDraft, f: impl Fn(&str) -> Option<String>) -> 
 /// Moves every series reference of a chart that lives on `chart_sheet` for an
 /// insert/delete on `target_sheet`. True when any reference changed.
 pub fn shift_chart_refs(draft: &mut ChartDraft, chart_sheet: &str, target_sheet: &str, shift: &RefShift) -> bool {
-    rewrite_draft(draft, |r| shift_ref(r, chart_sheet, target_sheet, shift))
+    rewrite_chart_refs(draft, |r| shift_ref(r, chart_sheet, target_sheet, shift))
 }
 
 /// Points the chart's references at a renamed sheet. True when any changed.
 pub fn rename_chart_refs(draft: &mut ChartDraft, old: &str, new: &str) -> bool {
-    rewrite_draft(draft, |r| rename_sheet_ref(r, old, new))
+    rewrite_chart_refs(draft, |r| rename_sheet_ref(r, old, new))
 }
 
 #[cfg(test)]
@@ -308,11 +313,11 @@ mod tests {
     use super::*;
 
     const fn rows(insert: bool, index: u32, count: u32) -> RefShift {
-        RefShift { rows: true, insert, index, count }
+        RefShift { rows: true, insert, index, count, table: None }
     }
 
     const fn cols(insert: bool, index: u32, count: u32) -> RefShift {
-        RefShift { rows: false, insert, index, count }
+        RefShift { rows: false, insert, index, count, table: None }
     }
 
     fn shift(f: &str, s: RefShift) -> String {
@@ -359,7 +364,7 @@ mod tests {
         assert_eq!(shift_ref("$B$2:$B$5", "Otra", "Hoja1", &rows(true, 0, 1)), None);
         assert_eq!(shift_ref("$B$2:$B$5", "Hoja1", "hoja1", &rows(true, 0, 1)).as_deref(), Some("$B$3:$B$6"));
         // Quoted names and unions.
-        assert_eq!(shift("'Mi hoja'!$A$1:$A$3", RefShift { rows: true, insert: true, index: 0, count: 1 }), "'Mi hoja'!$A$1:$A$3");
+        assert_eq!(shift("'Mi hoja'!$A$1:$A$3", RefShift { rows: true, insert: true, index: 0, count: 1, table: None }), "'Mi hoja'!$A$1:$A$3");
         assert_eq!(
             shift_ref("'Mi hoja'!$A$1:$A$3", "X", "Mi hoja", &rows(true, 0, 1)).as_deref(),
             Some("'Mi hoja'!$A$2:$A$4")

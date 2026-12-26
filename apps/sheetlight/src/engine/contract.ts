@@ -50,6 +50,8 @@ export const CellFlag = {
   Validation: 1 << 2,
   Spill: 1 << 3,
   Hyperlink: 1 << 4,
+  /** A number with the General format, which gives digits away when the column is narrow. */
+  General: 1 << 5,
 } as const;
 
 export interface BlockKey {
@@ -74,6 +76,50 @@ export interface CellBlock extends BlockKey {
   readonly kinds: Uint8Array;
   readonly styleIds: Uint32Array;
   readonly flags: Uint8Array;
+  /** Data bars and icons, by the index of their cell. Absent when the block has none. */
+  readonly marks?: ReadonlyMap<number, CellMark>;
+}
+
+/** What a conditional format draws in a cell besides its style. */
+export interface CellMark {
+  readonly bar?: CellBar;
+  readonly icon?: CellIcon;
+}
+
+/** A data bar. The places go from 0 (left edge of the cell) to 1 (right edge). */
+export interface CellBar {
+  /** Where the bar is, `from <= to`. Equal when there is no bar to draw, only its axis. */
+  readonly from: number;
+  readonly to: number;
+  /** `#rrggbb` */
+  readonly color: string;
+  /** Fades from `color` to white, away from the side it grows from. */
+  readonly gradient: boolean;
+  /** `#rrggbb`; null without a border. */
+  readonly border: string | null;
+  /** It grows to the left: a negative value, or a bar from right to left. */
+  readonly leftwards: boolean;
+  /** Where the axis is; null when there is none to draw. */
+  readonly axis: number | null;
+  /** `#rrggbb` */
+  readonly axisColor: string;
+  /** The cell shows the bar and not its number. */
+  readonly hideValue: boolean;
+}
+
+/** Names of the file format, with the number of icons first. */
+export type IconSetName =
+  | "3Arrows" | "3ArrowsGray" | "3Flags" | "3TrafficLights1" | "3TrafficLights2" | "3Signs" | "3Symbols" | "3Symbols2"
+  | "3Stars" | "3Triangles"
+  | "4Arrows" | "4ArrowsGray" | "4RedToBlack" | "4Rating" | "4TrafficLights"
+  | "5Arrows" | "5ArrowsGray" | "5Rating" | "5Quarters" | "5Boxes";
+
+export interface CellIcon {
+  readonly set: IconSetName;
+  /** 0 is the one of the lowest values, as in the file format. */
+  readonly index: number;
+  /** The cell shows the icon and not its number. */
+  readonly hideValue: boolean;
 }
 
 export interface BlockRequest {
@@ -103,6 +149,8 @@ export interface AutoFilterInfo {
   readonly range: CellRange;
   /** Columns (absolute indices) that currently have a filter applied. */
   readonly filteredCols: ReadonlyArray<number>;
+  /** Columns whose button the file hides. */
+  readonly noButton?: ReadonlyArray<number>;
 }
 
 export interface SheetMeta {
@@ -129,6 +177,10 @@ export interface SheetInfo {
   readonly frozenCols: number;
   readonly showGridLines: boolean;
   readonly autoFilter: AutoFilterInfo | null;
+  /** Those of the tables of the workbook, from the header to the last row of data. */
+  readonly tableFilters?: ReadonlyArray<AutoFilterInfo>;
+  /** Tables with a header, with their totals. */
+  readonly tables?: ReadonlyArray<CellRange>;
   /** Increases on every change to anything in this struct. */
   readonly version: number;
 }
@@ -230,6 +282,22 @@ export interface TextSample {
   readonly styleId: StyleId;
 }
 
+/** A font that makes a row taller. Its size is in points. */
+export interface RowFont {
+  readonly family: string;
+  readonly size: number;
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+
+/** What the height of a row depends on, when nobody has set it and it may need more than the usual one. */
+export interface RowFit {
+  readonly row: number;
+  readonly fonts: ReadonlyArray<RowFont>;
+  /** With the width of their column, in px. */
+  readonly texts: ReadonlyArray<{ readonly text: string; readonly width: number; readonly font: RowFont }>;
+}
+
 /** Values of a range for charts, row-major. */
 export interface RangeValues {
   readonly range: CellRange;
@@ -249,6 +317,11 @@ export interface FindQuery {
   /** Restrict to these ranges (e.g. current multi-cell selection). */
   readonly within?: ReadonlyArray<CellRange>;
   readonly byColumns?: boolean;
+  /**
+   * Every cell that may have the text once it is written as the formula bar shows it, each with what it holds and in
+   * no order. Who asks decides. The limit does not count.
+   */
+  readonly candidates?: boolean;
   /** Maximum matches to return. */
   readonly limit: number;
 }
@@ -258,6 +331,14 @@ export interface FindMatch {
   readonly row: number;
   readonly col: number;
   readonly display: string;
+  /** Only with `candidates`. */
+  readonly written?: {
+    readonly input: string;
+    readonly value: CellValue;
+    readonly numFmt: string;
+    /** A filter hides its row, so it is not replaced with the rest. */
+    readonly filtered: boolean;
+  };
 }
 
 export interface FilterValue {
@@ -267,6 +348,97 @@ export interface FilterValue {
   /** Currently visible under the active filter. */
   readonly selected: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// Data validation
+// ---------------------------------------------------------------------------
+
+/** `any` accepts everything: it is there for its prompt. */
+export type RuleKind = "any" | "whole" | "decimal" | "list" | "date" | "time" | "textLength" | "custom";
+
+export interface RuleEntry {
+  /** What the list shows. */
+  readonly shown: string;
+  /** What to write in the cell, for `CellInput.input`. */
+  readonly input: string;
+  /** For `CellInput.numFmt`, when the entry is a date, a percentage… */
+  readonly numFmt?: string;
+}
+
+/** The data validation of a cell. */
+export interface CellRule {
+  readonly kind: RuleKind;
+  /** Those of a `list`, without the blank ones; empty for the other kinds. */
+  readonly entries: ReadonlyArray<RuleEntry>;
+  /** Whether the button that opens the list is shown. */
+  readonly arrow: boolean;
+  /** What is shown beside the cell when it is selected. The title may be empty. */
+  readonly prompt: { readonly title: string; readonly text: string } | null;
+}
+
+/** A list of the sheet: the one around a cell, or some cells taken as one. */
+export interface ListInfo {
+  readonly range: CellRange;
+  /** Rows at the top that look like headers: 0, 1 or 2. */
+  readonly headerRows: number;
+  /** Whether that leaves no doubt. */
+  readonly sure: boolean;
+  /** It is a table of the workbook, without its totals. */
+  readonly table: boolean;
+  /** For several cells, when there is more at their sides: the whole of what they are part of. */
+  readonly wider: CellRange | null;
+}
+
+/** What Alt+= writes in some cells. */
+export interface SumProposal {
+  /** Only a proposal, to go on typing in the cell. It may have none. */
+  readonly edit: boolean;
+  readonly cells: ReadonlyArray<CellInput>;
+  /** The numbers and their totals. */
+  readonly selected: CellRange;
+}
+
+/** `stop` has to be corrected; with the other two, the user may keep what they typed. */
+export type RuleLevel = "stop" | "warning" | "information";
+
+/** An input that the data validation of its cell does not accept. */
+export interface RuleBreach {
+  readonly level: RuleLevel;
+  /** Null when the rule has none of its own: the interface puts the usual one. */
+  readonly title: string | null;
+  readonly text: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Region
+// ---------------------------------------------------------------------------
+
+/** How numbers and dates are written where a format leaves it to the system. */
+export interface Region {
+  readonly decimal: string;
+  readonly thousands: string;
+  readonly dateOrder: "dmy" | "mdy" | "ymd";
+  readonly dateSeparator: string;
+  /** The pattern of the short date of Windows (`d.M.yyyy`); without it, the usual one of the order. */
+  readonly shortDate?: string;
+  /** `en-US`: for the names of months and days. Spanish without it. */
+  readonly language?: string;
+  /** The one of errors and booleans: `#N/D` or `#N/A`. Spanish without it. */
+  readonly functions?: "es" | "en";
+  /** Of the built-in currency formats. The euro, after the number, when it is not said. */
+  readonly currency?: { readonly symbol: string; readonly before: boolean };
+}
+
+/** The one of the engine until `setRegion` is called. */
+export const DEFAULT_REGION: Region = { decimal: ",", thousands: ".", dateOrder: "dmy", dateSeparator: "/" };
+
+/**
+ * Built-in formats 14 and 22: the short date of the region, alone and with the hour. The file only
+ * has their number, and each computer shows them its own way. They are what Excel gives to a date
+ * that is typed and to `=TODAY()`.
+ */
+export const SHORT_DATE = "mm-dd-yy";
+export const SHORT_DATE_TIME = "m/d/yy h:mm";
 
 // ---------------------------------------------------------------------------
 // Charts
@@ -297,6 +469,66 @@ export interface ChartSeries {
 export interface ChartAnchor {
   readonly from: CellAddress & { readonly dx: number; readonly dy: number };
   readonly to: CellAddress & { readonly dx: number; readonly dy: number };
+}
+
+/** A picture of the file. It is shown where it is, and nothing else. */
+export interface PictureSpec {
+  /** Its part in the package, for `getPicture`. */
+  readonly part: string;
+  readonly anchor: ChartAnchor;
+  /** CSS px at 100% zoom, for the ones that do not end in a cell. */
+  readonly size: readonly [number, number] | null;
+  /** What is cut from each side: left, top, right and bottom, from 0 to 1. */
+  readonly crop: readonly [number, number, number, number];
+  /** Degrees, clockwise. */
+  readonly rotation: number;
+  /** Sideways and upside down. */
+  readonly flip: readonly [boolean, boolean];
+  readonly description: string;
+}
+
+/** The two texts of a page, with the codes of the file: `&L`, `&P`, `&"Arial,Bold"`. */
+export interface HeaderFooter {
+  readonly header: string;
+  readonly footer: string;
+}
+
+/** How the file says that a sheet is printed. */
+export interface PageSetup {
+  readonly landscape: boolean;
+  /** The number of the paper in the file (9 is A4); null when it says nothing. */
+  readonly paper: number | null;
+  /** Width and height, for a paper without a number. */
+  readonly paperMm: readonly [number, number] | null;
+  /** Inches. */
+  readonly margins: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number; readonly header: number; readonly footer: number };
+  /** Per cent. */
+  readonly scale: number;
+  /** Instead of the scale: pages across and down. 0 is as many as needed. */
+  readonly fit: readonly [number, number] | null;
+  /** What is printed, each on its own pages. Empty is the whole sheet. */
+  readonly areas: ReadonlyArray<CellRange>;
+  /** First and last row that are repeated on every page. */
+  readonly titleRows: readonly [number, number] | null;
+  readonly titleCols: readonly [number, number] | null;
+  /** The first row of each page that starts where the user said. */
+  readonly rowBreaks: ReadonlyArray<number>;
+  readonly colBreaks: ReadonlyArray<number>;
+  readonly overThenDown: boolean;
+  readonly centerHorizontally: boolean;
+  readonly centerVertically: boolean;
+  readonly gridLines: boolean;
+  readonly headings: boolean;
+  readonly blackAndWhite: boolean;
+  readonly firstPage: number | null;
+  readonly odd: HeaderFooter;
+  /** Null when they are as the odd ones. */
+  readonly even: HeaderFooter | null;
+  readonly first: HeaderFooter | null;
+  readonly headerScales: boolean;
+  readonly headerAligns: boolean;
+  /** The font of the Normal style, with its points. */
+  readonly font: readonly [string, number] | null;
 }
 
 export interface ChartSpec {
@@ -340,7 +572,13 @@ export type FidelityFeature =
   | "externalLinks"
   | "sparklines"
   | "slicers"
-  | "other";
+  | "chartSheets"
+  | "other"
+  /** Formulas with another result than the one Excel left in the file or, when `lost`, read as their last result. */
+  | "formulas"
+  /** Fonts, fills, borders and number formats (of an `.xls`). */
+  | "formatting"
+  | "sheets";
 
 export interface FidelityWarning {
   readonly feature: FidelityFeature;
@@ -352,13 +590,15 @@ export interface FidelityWarning {
    * - `lost`: will be dropped when saving as .xlsx.
    */
   readonly onSave: "preserved" | "editable" | "lost";
+  /** Some of the cells, as `Sheet!A1`. */
+  readonly cells?: ReadonlyArray<string>;
 }
 
 export interface CsvOptions {
   /** null = auto-detect. */
   readonly delimiter: "," | ";" | "\t" | "|" | null;
   /** null = auto-detect (UTF-8 with/without BOM, UTF-16, Windows-1252). */
-  readonly encoding: "utf-8" | "utf-16le" | "windows-1252" | null;
+  readonly encoding: "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "windows-1252" | null;
   /** Decimal separator used when parsing numbers; null = auto-detect. */
   readonly decimal: "." | "," | null;
 }
@@ -390,13 +630,25 @@ export interface SaveOptions {
   /** CSV writes only this sheet (default: active sheet). */
   readonly sheet?: SheetId;
   readonly csv?: Partial<CsvOptions>;
+  /** What the user has already said yes to. */
+  readonly agreed?: ReadonlyArray<SaveQuestion>;
 }
+
+/**
+ * Something to ask before a file is written: another program changed it, the format does not hold
+ * what is in `SaveResult.lost`, or the document has only part of it (there is no yes to this one).
+ */
+export type SaveQuestion = "changed" | "losses" | "incomplete";
 
 export interface SaveResult {
   readonly path: string;
   readonly format: SaveFormat;
   /** Features that were dropped by this save (empty when nothing was lost). */
   readonly lost: ReadonlyArray<FidelityFeature>;
+  /** Nothing has been written: this has to be asked first. */
+  readonly question: SaveQuestion | null;
+  /** Whether the document is now that file. Otherwise it keeps its own, and its unsaved changes. */
+  readonly attached: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -414,6 +666,11 @@ export interface CellInput {
   readonly input: string;
   /** Number format to apply together with the value (e.g. a typed date or %). */
   readonly numFmt?: string;
+  /**
+   * What the user wrote, for the cells with the format of texts: the zeros of `08001` are not in
+   * its number.
+   */
+  readonly typed?: string;
 }
 
 /** Partial style change. `null` resets a field to the default. */
@@ -463,7 +720,7 @@ export type PasteSource =
   /** From the system clipboard (other apps): tab-separated text. */
   | { readonly kind: "text"; readonly text: string }
   /** From the system clipboard: HTML table (Excel, Google Sheets, LibreOffice). */
-  | { readonly kind: "html"; readonly html: string };
+  | { readonly kind: "html"; readonly html: string; readonly spreadsheet?: string };
 
 export type PasteMode = "all" | "values" | "formats" | "formulas" | "transpose";
 
@@ -476,7 +733,7 @@ export type EngineOp =
   // cells
   | { readonly type: "setCells"; readonly sheet: SheetId; readonly cells: ReadonlyArray<CellInput> }
   | { readonly type: "clear"; readonly sheet: SheetId; readonly ranges: ReadonlyArray<CellRange>; readonly what: ClearWhat }
-  | { readonly type: "fill"; readonly sheet: SheetId; readonly source: CellRange; readonly target: CellRange }
+  | { readonly type: "fill"; readonly sheet: SheetId; readonly source: CellRange; readonly target: CellRange; /** Ctrl+D and Ctrl+R: no series, and the selection stays. */ readonly copy?: boolean }
   | { readonly type: "paste"; readonly sheet: SheetId; readonly target: CellRange; readonly source: PasteSource; readonly mode: PasteMode }
   | { readonly type: "sort"; readonly sheet: SheetId; readonly range: CellRange; readonly keys: ReadonlyArray<SortKey>; readonly hasHeader: boolean }
   | { readonly type: "replace"; readonly query: FindQuery; readonly replacement: string; readonly all: boolean; readonly at?: { readonly sheet: SheetId; readonly row: number; readonly col: number } }
@@ -498,6 +755,8 @@ export type EngineOp =
   | { readonly type: "deleteCells"; readonly sheet: SheetId; readonly range: CellRange; readonly shift: "left" | "up" }
   /** `size` null = back to default size. */
   | { readonly type: "setRowHeights"; readonly sheet: SheetId; readonly rows: ReadonlyArray<number>; readonly size: number | null }
+  /** Widens a column for what was typed just before. It is undone with it. */
+  | { readonly type: "fitColumn"; readonly sheet: SheetId; readonly col: number; readonly size: number }
   | { readonly type: "setColWidths"; readonly sheet: SheetId; readonly cols: ReadonlyArray<number>; readonly size: number | null }
   | { readonly type: "setHidden"; readonly sheet: SheetId; readonly axis: "row" | "col"; readonly indices: ReadonlyArray<number>; readonly hidden: boolean }
   | { readonly type: "setFrozen"; readonly sheet: SheetId; readonly rows: number; readonly cols: number }
@@ -514,6 +773,10 @@ export type EngineOp =
   // filter
   | { readonly type: "setAutoFilter"; readonly sheet: SheetId; readonly range: CellRange | null }
   | { readonly type: "filterColumn"; readonly sheet: SheetId; readonly col: number; readonly criteria: FilterCriteria | null }
+  /** The buttons of the table that the cell is in. */
+  | { readonly type: "setTableFilter"; readonly sheet: SheetId; readonly row: number; readonly col: number; readonly on: boolean }
+  /** `row` is that of the header of the table. */
+  | { readonly type: "filterTable"; readonly sheet: SheetId; readonly row: number; readonly col: number; readonly criteria: FilterCriteria | null }
   // charts
   | { readonly type: "addChart"; readonly chart: Omit<ChartSpec, "id" | "fromFile"> }
   | { readonly type: "updateChart"; readonly chart: Omit<ChartSpec, "fromFile"> }
@@ -537,6 +800,12 @@ export interface ApplyResult {
   readonly created: ReadonlyArray<number>;
   /** Number of cells changed by `replace`, `fill`, `paste`… (for status messages). */
   readonly affected: number;
+  /** Functions of what was typed that may not give the result of Excel. */
+  readonly doubtful?: ReadonlyArray<string>;
+  /** Copied formulas that a paste of everything, or of formulas, left as their result. */
+  readonly asValues?: number;
+  /** What the copy of a sheet does not have. */
+  readonly lost?: ReadonlyArray<FidelityFeature>;
   /** Engine time spent, for diagnostics. */
   readonly elapsedMs: number;
 }
@@ -611,6 +880,15 @@ export interface FunctionName {
   readonly name: string;
 }
 
+/** Changes that were not saved when the app ended. */
+export interface Recovery {
+  readonly key: string;
+  /** `null` for a workbook that was never saved. */
+  readonly path: string | null;
+  /** Milliseconds since 1970. */
+  readonly savedAt: number;
+}
+
 export interface WorkbookEngine {
   // documents
   newDocument(): Promise<DocumentInfo>;
@@ -620,6 +898,11 @@ export interface WorkbookEngine {
   getDocumentInfo(doc: DocumentId): Promise<DocumentInfo>;
   saveDocument(doc: DocumentId, path: string, options: SaveOptions): Promise<SaveResult>;
   closeDocument(doc: DocumentId): Promise<void>;
+  /** The newest first. */
+  recoveries(): Promise<Recovery[]>;
+  /** The document is open and unsaved. Without a path when it cannot take the place of its file. */
+  openRecovery(key: string): Promise<DocumentInfo>;
+  discardRecovery(key: string): Promise<void>;
 
   // grid data
   getSheetInfo(doc: DocumentId, sheet: SheetId): Promise<SheetInfo>;
@@ -636,8 +919,29 @@ export interface WorkbookEngine {
   getRangeValues(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<RangeValues>;
   getSelectionStats(doc: DocumentId, sheet: SheetId, ranges: ReadonlyArray<CellRange>): Promise<SelectionStats>;
   find(doc: DocumentId, query: FindQuery): Promise<FindMatch[]>;
-  getFilterValues(doc: DocumentId, sheet: SheetId, col: number, limit: number): Promise<FilterValue[]>;
+  /** `row` is that of the header of the filter. */
+  getFilterValues(doc: DocumentId, sheet: SheetId, row: number, col: number, limit: number): Promise<FilterValue[]>;
+  /** The data validation of a cell; null without one. */
+  cellRule(doc: DocumentId, sheet: SheetId, cell: CellAddress): Promise<CellRule | null>;
+  /**
+   * What is wrong with an input for the data validation of its cell, or null when it is accepted.
+   * `input` is the one of `setCells`. As in Excel, only what is typed is to be checked, and not what
+   * is pasted or filled.
+   */
+  checkRule(doc: DocumentId, sheet: SheetId, cell: CellAddress, input: string): Promise<RuleBreach | null>;
+  /**
+   * The list that goes together around a cell, or what several cells are as a list. It is the only
+   * rule for that: the used range of the sheet has other lists too.
+   */
+  listAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ListInfo | null>;
+  sumsAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<SumProposal>;
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]>;
+  /** From the one at the back to the one in front. */
+  getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]>;
+  getPicture(doc: DocumentId, part: string): Promise<ArrayBuffer>;
+  getPageSetup(doc: DocumentId, sheet: SheetId): Promise<PageSetup>;
+  /** Of the rows from `r0` to `r1`, only those that may need more than the usual height. */
+  getRowFits(doc: DocumentId, sheet: SheetId, r0: number, r1: number): Promise<RowFit[]>;
 
   // mutations
   apply(doc: DocumentId, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult>;
@@ -645,6 +949,12 @@ export interface WorkbookEngine {
   redo(doc: DocumentId): Promise<ApplyResult>;
   /** Copies a range into the engine clipboard and returns text/HTML for the system clipboard. */
   copy(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ClipboardData>;
+  /** What Excel put in the clipboard with its values as they are, which the web view does not give. */
+  clipboardSpreadsheet?(): Promise<string | null>;
+
+  // settings
+  /** For every document, open or not yet. Those that are open send `sheetData` events. */
+  setRegion(region: Region): Promise<void>;
 
   // formulas
   listFunctions(): Promise<FunctionName[]>;

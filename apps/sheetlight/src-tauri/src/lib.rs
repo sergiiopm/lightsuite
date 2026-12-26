@@ -9,12 +9,69 @@ pub mod csv_store;
 #[doc(hidden)]
 pub mod engine;
 mod files;
+#[cfg(windows)]
+mod print;
+mod region;
+// The one of Doclight, until the suite shares its window (docs/sheetlight/DESIGN.md).
+#[cfg(windows)]
+#[path = "../../../doclight/src-tauri/src/snap.rs"]
+mod snap;
+#[cfg(windows)]
+#[path = "../../../doclight/src-tauri/src/leftover.rs"]
+mod leftover;
+/// The list that the launcher of the suite reads. The interface has its own.
+#[allow(dead_code)]
+#[path = "../../../doclight/src-tauri/src/recent.rs"]
+mod recent;
+/// What `recent` takes from Doclight, and the tests of `leftover`.
+mod documents {
+    pub fn name(path: &std::path::Path) -> String {
+        path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    }
+}
+mod disk {
+    pub use crate::files::atomic_write as write_own;
+
+    /// Milliseconds since 1970.
+    pub fn now() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    }
+
+    #[cfg(test)]
+    pub mod tests {
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        pub struct Folder(pub std::path::PathBuf);
+        impl Folder {
+            pub fn new() -> Self {
+                static NEXT: AtomicU32 = AtomicU32::new(0);
+                let folder = std::env::temp_dir().join(format!("sheetlight-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+                std::fs::create_dir_all(&folder).unwrap();
+                Self(folder)
+            }
+            pub fn file(&self, name: &str, bytes: &[u8]) {
+                std::fs::write(self.0.join(name), bytes).unwrap();
+            }
+        }
+        impl Drop for Folder {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+    }
+}
 #[allow(dead_code)]
 #[doc(hidden)]
 pub mod xlsx_package;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{Emitter, Manager};
+
+use tauri::{Emitter, Manager, WebviewWindowBuilder};
+
+/// Runs apart from the user's Sheetlight, with its own data and its own single instance (tests).
+const DATA_FOLDER: &str = "SHEETLIGHT_DATA_DIR";
 
 /// Extensions Sheetlight accepts from the command line ("Open with", double click).
 const WORKBOOK_EXTENSIONS: [&str; 4] = [".xlsx", ".xlsm", ".xls", ".csv"];
@@ -55,11 +112,54 @@ fn take_launch_paths(state: tauri::State<LaunchState>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+#[tauri::command(async)]
+fn add_recent(path: PathBuf, recent: tauri::State<recent::RecentFiles>) {
+    recent.add(&path);
+}
+
+#[tauri::command(async)]
+fn forget_recent(path: PathBuf, recent: tauri::State<recent::RecentFiles>) {
+    recent.forget(&path);
+}
+
+#[tauri::command(async)]
+fn clear_recent(recent: tauri::State<recent::RecentFiles>) {
+    recent.clear();
+}
+
+/// One instance for each data folder.
+fn own_instance(data: &Path) -> String {
+    let mut hash = DefaultHasher::new();
+    data.hash(&mut hash);
+    format!(".test{:x}", hash.finish())
+}
+
+/// Where the interface draws the maximize button, or nothing while it is covered.
+#[cfg(windows)]
+#[tauri::command]
+fn window_maximize_button(area: Option<snap::Area>, app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    let Some(area) = area else {
+        snap::remove();
+        return Ok(());
+    };
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    snap::set(&app, hwnd, scale, area).map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn window_maximize_button() {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    let own = std::env::var_os(DATA_FOLDER).map(PathBuf::from);
+    if let Some(folder) = &own {
+        context.config_mut().identifier.push_str(&own_instance(folder));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
         // A second launch ("Open with" while running) hands its files to this
         // window instead of starting another instance.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -69,23 +169,51 @@ pub fn run() {
             }
             focus_main(app);
         }))
-        .setup(|app| {
+        .setup(move |app| {
             let args: Vec<String> = std::env::args().collect();
             app.manage(LaunchState {
                 paths: Mutex::new(workbook_paths_from_args(&args)),
             });
-            app.manage(engine::commands::start_engine(app.handle().clone()));
+            let data = own.clone().map_or_else(|| app.path().app_local_data_dir(), Ok)?;
+            app.manage(recent::RecentFiles::new(data.join("recent.json")));
+            app.manage(engine::commands::start_engine(app.handle().clone(), data.join("recovery")));
+            #[cfg(windows)]
+            leftover::clear(&data);
+            let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
+            // For the paste commands of the menus. The page only ever runs our own code.
+            let mut window = WebviewWindowBuilder::from_config(app.handle(), config)?.enable_clipboard_access();
+            if let Some(folder) = own {
+                window = window.data_directory(folder);
+            }
+            window.build()?;
             Ok(())
         })
+        .on_window_event(|_window, _event| {
+            #[cfg(windows)]
+            match _event {
+                tauri::WindowEvent::Resized(_) => snap::place(None),
+                tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } => snap::place(Some(*scale_factor)),
+                tauri::WindowEvent::Destroyed => snap::remove(),
+                _ => {}
+            }
+        })
         .invoke_handler(tauri::generate_handler![
-            files::read_file_bytes,
-            files::write_file_bytes,
+            window_maximize_button,
             take_launch_paths,
+            add_recent,
+            forget_recent,
+            clear_recent,
+            region::system_region,
+            #[cfg(windows)]
+            print::export_pdf,
             engine::commands::engine_new_document,
             engine::commands::engine_open_document,
             engine::commands::engine_get_document_info,
             engine::commands::engine_save_document,
             engine::commands::engine_close_document,
+            engine::commands::engine_recoveries,
+            engine::commands::engine_open_recovery,
+            engine::commands::engine_discard_recovery,
             engine::commands::engine_get_sheet_info,
             engine::commands::engine_fetch_blocks,
             engine::commands::engine_get_styles,
@@ -96,14 +224,24 @@ pub fn run() {
             engine::commands::engine_get_selection_stats,
             engine::commands::engine_find,
             engine::commands::engine_get_filter_values,
+            engine::commands::engine_cell_rule,
+            engine::commands::engine_check_rule,
+            engine::commands::engine_list_at,
+            engine::commands::engine_sums_at,
+            engine::commands::engine_set_region,
             engine::commands::engine_get_charts,
+            engine::commands::engine_get_pictures,
+            engine::commands::engine_get_page_setup,
+            engine::commands::engine_get_row_fits,
+            engine::commands::engine_get_picture,
             engine::commands::engine_apply,
             engine::commands::engine_undo,
             engine::commands::engine_redo,
             engine::commands::engine_copy,
+            engine::commands::engine_clipboard_spreadsheet,
             engine::commands::engine_list_functions
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Sheetlight");
 }
 

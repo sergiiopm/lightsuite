@@ -7,6 +7,7 @@ import {
   type BlockRequest,
   type CellBlock,
   type CellDetails,
+  type CellRule,
   type CellStyle,
   type ChartSpec,
   type ClipboardData,
@@ -20,7 +21,14 @@ import {
   type FindQuery,
   type FunctionName,
   type OpenOptions,
+  type PageSetup, type RowFit,
+  type PictureSpec,
   type RangeValues,
+  type Recovery,
+  type Region,
+  type ListInfo,
+  type SumProposal,
+  type RuleBreach,
   type SaveOptions,
   type SaveResult,
   type SelectionStats,
@@ -28,6 +36,7 @@ import {
   type TextSample,
   type WorkbookEngine,
 } from "@/engine/contract";
+import { engineMessage } from "@/locales/engine";
 import type { CellAddress, CellRange, Direction, DocumentId, SheetId, StyleId } from "@/engine/types";
 
 /** Tauri event carrying `EngineEvent`s (see `src-tauri/src/engine/types.rs`). */
@@ -37,9 +46,9 @@ function toEngineError(error: unknown): EngineError {
   if (error instanceof EngineError) return error;
   if (error && typeof error === "object" && "code" in error && "message" in error) {
     const { code, message } = error as { code: EngineErrorCode; message: string };
-    return new EngineError(code, message);
+    return new EngineError(code, engineMessage(message));
   }
-  return new EngineError("internal", typeof error === "string" ? error : "Error inesperado del motor.");
+  return new EngineError("internal", engineMessage(typeof error === "string" ? error : "Error inesperado del motor."));
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -64,7 +73,7 @@ export class TauriEngine implements WorkbookEngine {
   }
 
   async openBytes(): Promise<DocumentInfo> {
-    throw new EngineError("unsupported", "En la aplicación de escritorio los libros se abren por ruta.");
+    throw new EngineError("unsupported", engineMessage("En la aplicación de escritorio los libros se abren por ruta."));
   }
 
   getDocumentInfo(doc: DocumentId): Promise<DocumentInfo> {
@@ -77,6 +86,18 @@ export class TauriEngine implements WorkbookEngine {
 
   closeDocument(doc: DocumentId): Promise<void> {
     return call("engine_close_document", { doc });
+  }
+
+  recoveries(): Promise<Recovery[]> {
+    return call("engine_recoveries");
+  }
+
+  openRecovery(key: string): Promise<DocumentInfo> {
+    return call("engine_open_recovery", { key });
+  }
+
+  discardRecovery(key: string): Promise<void> {
+    return call("engine_discard_recovery", { key });
   }
 
   getSheetInfo(doc: DocumentId, sheet: SheetId): Promise<SheetInfo> {
@@ -116,12 +137,44 @@ export class TauriEngine implements WorkbookEngine {
     return call("engine_find", { doc, query });
   }
 
-  getFilterValues(doc: DocumentId, sheet: SheetId, col: number, limit: number): Promise<FilterValue[]> {
-    return call("engine_get_filter_values", { doc, sheet, col, limit });
+  getFilterValues(doc: DocumentId, sheet: SheetId, row: number, col: number, limit: number): Promise<FilterValue[]> {
+    return call("engine_get_filter_values", { doc, sheet, row, col, limit });
+  }
+
+  cellRule(doc: DocumentId, sheet: SheetId, cell: CellAddress): Promise<CellRule | null> {
+    return call("engine_cell_rule", { doc, sheet, cell });
+  }
+
+  checkRule(doc: DocumentId, sheet: SheetId, cell: CellAddress, input: string): Promise<RuleBreach | null> {
+    return call("engine_check_rule", { doc, sheet, cell, input });
+  }
+
+  listAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ListInfo | null> {
+    return call("engine_list_at", { doc, sheet, range });
+  }
+
+  sumsAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<SumProposal> {
+    return call("engine_sums_at", { doc, sheet, range });
   }
 
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]> {
     return call("engine_get_charts", { doc, sheet });
+  }
+
+  getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]> {
+    return call("engine_get_pictures", { doc, sheet });
+  }
+
+  getPicture(doc: DocumentId, part: string): Promise<ArrayBuffer> {
+    return call("engine_get_picture", { doc, part });
+  }
+
+  getPageSetup(doc: DocumentId, sheet: SheetId): Promise<PageSetup> {
+    return call("engine_get_page_setup", { doc, sheet });
+  }
+
+  getRowFits(doc: DocumentId, sheet: SheetId, r0: number, r1: number): Promise<RowFit[]> {
+    return call("engine_get_row_fits", { doc, sheet, r0, r1 });
   }
 
   apply(doc: DocumentId, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {
@@ -140,6 +193,14 @@ export class TauriEngine implements WorkbookEngine {
     return call("engine_copy", { doc, sheet, range });
   }
 
+  clipboardSpreadsheet(): Promise<string | null> {
+    return call("engine_clipboard_spreadsheet");
+  }
+
+  setRegion(region: Region): Promise<void> {
+    return call("engine_set_region", { region });
+  }
+
   listFunctions(): Promise<FunctionName[]> {
     return call("engine_list_functions");
   }
@@ -147,7 +208,8 @@ export class TauriEngine implements WorkbookEngine {
   subscribe(listener: EngineEventListener): () => void {
     this.listeners.add(listener);
     this.unlisten ??= listen<EngineEvent>(ENGINE_EVENT, ({ payload }) => {
-      for (const l of this.listeners) l(payload);
+      const event = payload.type === "loadProgress" && payload.error ? { ...payload, error: engineMessage(payload.error) } : payload;
+      for (const l of this.listeners) l(event);
     });
     return () => {
       this.listeners.delete(listener);

@@ -81,8 +81,13 @@ pub fn column_name(col: u32) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+/// `A1`.
+pub fn cell_name(row: u32, col: u32) -> String {
+    format!("{}{}", column_name(col), row + 1)
+}
+
 pub fn format_range(range: CellRange) -> String {
-    let a = format!("{}{}", column_name(range.c0), range.r0 + 1);
+    let a = cell_name(range.r0, range.c0);
     if range.r0 == range.r1 && range.c0 == range.c1 {
         a
     } else {

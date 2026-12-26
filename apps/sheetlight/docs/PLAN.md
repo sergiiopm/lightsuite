@@ -15,7 +15,7 @@ Public GitHub repo, MIT license, author `sergiiopm`. App UI in Spanish (like Doc
 - Formula syntax: **English (en-US)** — `=SUM(A1:A5,2)`, `,` argument separator, `.` decimal in formulas.
   Cell value entry/display: number/date display follows a locale setting (default: Windows regional settings, likely es-ES).
 - .ods: low priority (import only, after v0.1). .xls (legacy): import only.
-- Stack: Tauri 2 + React 19 + TypeScript + Vite + Tailwind 4 + Radix + lucide (same as Doclight).
+- Stack: Tauri 2 + React 19 + TypeScript + Vite + the interface pieces of Doclight.
 - Grid: custom **canvas-based virtualized renderer** (no DOM-per-cell grids).
 - Formula engine: **IronCalc** (Rust, MIT/Apache) — to be validated in Phase 0.
   Fallback: own TS parser + dependency graph + `formulajs`.
@@ -69,7 +69,7 @@ sheetlight/
     model/       commands, undo/redo, selection state, clipboard
     files/       open/save xlsx, csv, xls
     charts/      chart model + renderer
-    components/  toolbar, sheet & document tabs, status bar, dialogs
+    shell/       title bar, contextual bar, tabs, palette, dialogs, bottom bar
     lib/         number formats, locale, theme, utils
   src-tauri/     native I/O, file associations, dialogs (and possibly native engine)
   tests/         real-world .xlsx corpus, e2e, benchmarks
@@ -81,7 +81,7 @@ Reports: `docs/spikes/ironcalc-engine.md`, `docs/spikes/canvas-grid.md`.
   specific IronCalc git `main` commit (0.8.3 crashes on deep reverse chains and uses ~1 GB to open a 15 MB file).
   One engine thread (actor) holds a model per document; the TS `WorkbookEngine` contract stays async.
 - **Fidelity layer** owned by Sheetlight: IronCalc drops charts, images, comments, data validation and autofilter
-  on save → detect + warn on open, re-insert original parts on save, model autofilter/validation ourselves.
+  on save → the original package is patched with what was edited (see `ARCHITECTURE.md`), autofilter/validation modelled ourselves.
 - **Locale layer**: model runs with locale `en` (English formulas); values are formatted for es via IronCalc's
   native formatter; Sheetlight owns parsing of locale-style typed input.
 - **Large CSV fast path**: native typed-column store (engine would use ~940 MB for 1M rows); promote to an
@@ -106,6 +106,6 @@ Reports: `docs/spikes/ironcalc-engine.md`, `docs/spikes/canvas-grid.md`.
 
 ## Risks
 - IronCalc is 0.x: gaps / API churn → Phase 0 validation, swappable contract, fallback ready.
-- .xlsx save fidelity (charts, images, pivots, cond. formats may be dropped) → detect & warn; consider preserving unknown parts of the original package.
+- .xlsx save fidelity (charts, images, pivots, cond. formats may be dropped) → solved by patching the original package; checked against Excel with `tools/excel-qa`.
 - Large CSV memory use in engine → possible columnar fast path for CSV.
 - Excel-like interaction details (IME, selection, clipboard) → dedicated QA workstream with Excel behavior spec.

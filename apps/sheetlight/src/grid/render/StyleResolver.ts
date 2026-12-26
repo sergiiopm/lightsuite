@@ -1,5 +1,6 @@
 import type { BorderSpec, CellStyle, HAlign, VAlign } from "@/engine/contract";
 import type { StyleId } from "@/engine/types";
+import { inkOn } from "@/lib/contrast";
 import type { GridTheme } from "./theme";
 
 /** A CellStyle with defaults applied and fonts pre-built for the current scale. */
@@ -8,6 +9,8 @@ export interface ResolvedStyle {
   /** Font size in device px. */
   readonly fontPx: number;
   readonly color: string;
+  /** The text has no colour of its own: it takes the one that is read over what is behind. */
+  readonly autoColor: boolean;
   readonly fill: string | null;
   readonly hAlign: HAlign;
   readonly vAlign: VAlign;
@@ -89,7 +92,8 @@ export class StyleResolver {
     return {
       font,
       fontPx,
-      color: s.color ?? t.defaultTextColor,
+      color: s.color ?? (s.fill ? inkOn(s.fill) : t.defaultTextColor),
+      autoColor: s.color === undefined,
       fill: s.fill ?? null,
       hAlign: s.hAlign ?? "general",
       vAlign: s.vAlign ?? "bottom",

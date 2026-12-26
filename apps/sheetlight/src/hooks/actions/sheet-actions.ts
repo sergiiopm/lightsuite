@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import type { SheetId } from "@/engine/types";
 import type { AppController } from "@/hooks/app-controller";
 import { freeSheetName, sheetNameError } from "@/hooks/selection-ops";
@@ -50,7 +51,7 @@ export function requestDeleteSheet(c: AppController, sheet: SheetId): void {
   const session = c.session;
   if (!session) return;
   if (session.info.sheets.filter((s) => !s.hidden).length <= 1) {
-    c.notify("Un libro debe contener al menos una hoja visible.", "error");
+    c.notify(t("msg.lastSheet"), "error");
     return;
   }
   c.openDialog({ kind: "deleteSheet", sheet });
@@ -79,7 +80,7 @@ export async function setSheetHidden(c: AppController, sheet: SheetId, hidden: b
   if (!session) return;
   const visible = session.info.sheets.filter((s) => !s.hidden);
   if (hidden && visible.length <= 1) {
-    c.notify("Un libro debe contener al menos una hoja visible.", "error");
+    c.notify(t("msg.lastSheet"), "error");
     return;
   }
   if (hidden && sheet === session.activeSheet) {
@@ -87,7 +88,7 @@ export async function setSheetHidden(c: AppController, sheet: SheetId, hidden: b
     const next = visible[index + 1] ?? visible[index - 1];
     if (next) await activateSheet(c, next.id);
   }
-  const result = await c.apply([{ type: "setSheetHidden", sheet, hidden }]);
+  const result = await c.apply([{ type: "setSheetHidden", sheet, hidden }], session);
   if (result && !hidden) await activateSheet(c, sheet);
 }
 

@@ -1,6 +1,5 @@
 //! End-to-end chart round trips through a real `.xlsx` package: IronCalc
-//! writes the workbook, `xlsx_package::post_process` adds the chart parts
-//! produced by `write_chart_xml`, and `xlsx_package::inspect` reads them back
+//! writes the workbook, saving adds the chart parts produced by `write_chart_xml`, and `xlsx_package::inspect` reads them back
 //! with `parse_chart_xml`. Also covers a chart part made by Excel 365 and an
 //! unsupported chart kind.
 
@@ -12,10 +11,12 @@ use ironcalc::import::load_from_xlsx_bytes;
 
 use super::parse_chart_xml;
 use crate::engine::types::{
-    AnchorPoint, ChartAnchor, ChartDraft, ChartGrouping, ChartSeries, ChartSpec, ChartType, FidelityFeature,
-    LegendPosition, OnSave,
+    AnchorPoint, CellInput, ChartAnchor, ChartDraft, ChartGrouping, ChartSeries, ChartSpec, ChartType, ChartUpdate, EngineOp,
+    FidelityFeature, LegendPosition, OnSave,
 };
-use crate::xlsx_package::{inspect, post_process, SheetSaveInfo};
+use crate::engine::backend::DocumentBackend;
+use crate::engine::workbook::WorkbookBackend;
+use crate::xlsx_package::inspect;
 
 const EXCEL_COLUMN: &str = include_str!("fixtures/excel365_column.xml");
 const RADAR: &str = include_str!("fixtures/unsupported_radar.xml");
@@ -32,10 +33,6 @@ fn workbook() -> Vec<u8> {
     }
     model.evaluate();
     save_xlsx_to_writer(&model, Cursor::new(Vec::new())).unwrap().into_inner()
-}
-
-fn infos(original_index: Option<usize>) -> Vec<SheetSaveInfo> {
-    vec![SheetSaveInfo { id: 1, name: "Hoja1".into(), original_index, auto_filter: None }]
 }
 
 fn chart(id: u32, chart_type: ChartType, grouping: ChartGrouping) -> ChartSpec {
@@ -104,27 +101,21 @@ fn chart_part(bytes: &[u8]) -> String {
         .expect("a chart part")
 }
 
-/// Saves `charts` into a fresh workbook with no original package.
+/// Saves `charts` into a workbook that has none.
 fn save_new(charts: &[ChartSpec]) -> Vec<u8> {
-    post_process(workbook(), None, &infos(None), charts).unwrap()
+    resave(&workbook(), |_| charts.iter().map(|c| EngineOp::AddChart { chart: c.draft.clone() }).collect())
 }
 
-/// Opens `bytes` (inspect + IronCalc) and saves again with `charts` as the engine would.
-fn resave(bytes: &[u8], charts: impl FnOnce(&[ChartSpec]) -> Vec<ChartSpec>) -> Vec<u8> {
+/// Opens `bytes`, makes the changes and one more so that it is not saved as it was, and saves.
+fn resave(bytes: &[u8], edit: impl FnOnce(&[ChartSpec]) -> Vec<EngineOp>) -> Vec<u8> {
     let original = inspect(bytes).unwrap();
-    let workbook = load_from_xlsx_bytes(bytes, "libro", "en", "UTC").expect("IronCalc opens the package");
-    let model = Model::from_workbook(workbook, "en").unwrap();
-    let fresh = save_xlsx_to_writer(&model, Cursor::new(Vec::new())).unwrap().into_inner();
-    let opened: Vec<ChartSpec> = original
-        .charts
-        .iter()
-        .map(|(_, c)| {
-            let mut c = c.clone();
-            c.draft.sheet = 1;
-            c
-        })
-        .collect();
-    post_process(fresh, Some(&original), &infos(Some(0)), &charts(&opened)).unwrap()
+    let mut doc = WorkbookBackend::open(&original, "libro").unwrap();
+    let mut ops = edit(&doc.all_charts());
+    ops.push(EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 20, col: 0, input: "x".into(), num_fmt: None, typed: None }] });
+    doc.apply(&ops).unwrap();
+    let (out, lost) = doc.save_xlsx(Some(&original), false).unwrap();
+    assert!(lost.is_empty());
+    out
 }
 
 #[test]
@@ -141,8 +132,8 @@ fn sheetlight_charts_survive_save_and_reopen() {
         let saved = save_new(std::slice::from_ref(&created));
         let reopened = inspect(&saved).unwrap();
         assert_eq!(reopened.charts.len(), 1, "{t:?}");
-        let (index, spec) = &reopened.charts[0];
-        assert_eq!(*index, 0);
+        let spec = &reopened.charts[0].spec;
+        assert_eq!(reopened.charts[0].sheet, 0);
         assert!(spec.from_file);
         let mut expected = created.draft.clone();
         expected.sheet = 0;
@@ -152,9 +143,9 @@ fn sheetlight_charts_survive_save_and_reopen() {
 
         // Open + save without edits: the chart part is written back byte for byte.
         let chart_xml = part(&saved, &chart_part(&saved)).unwrap();
-        let again = resave(&saved, |opened| opened.to_vec());
+        let again = resave(&saved, |_| Vec::new());
         assert_eq!(part(&again, &chart_part(&again)).unwrap(), chart_xml, "{t:?}");
-        assert_eq!(inspect(&again).unwrap().charts[0].1.draft, expected, "{t:?}");
+        assert_eq!(inspect(&again).unwrap().charts[0].spec.draft, expected, "{t:?}");
     }
 }
 
@@ -162,13 +153,13 @@ fn sheetlight_charts_survive_save_and_reopen() {
 fn several_charts_and_deletion() {
     let saved = save_new(&[chart(1, ChartType::Column, ChartGrouping::Clustered), chart(2, ChartType::Line, ChartGrouping::Standard)]);
     let reopened = inspect(&saved).unwrap();
-    let types: Vec<ChartType> = reopened.charts.iter().map(|(_, c)| c.draft.chart_type).collect();
+    let types: Vec<ChartType> = reopened.charts.iter().map(|c| c.spec.draft.chart_type).collect();
     assert_eq!(types, [ChartType::Column, ChartType::Line]);
     // Deleting the first chart in Sheetlight drops it from the saved file.
-    let again = resave(&saved, |opened| opened[1..].to_vec());
+    let again = resave(&saved, |opened| vec![EngineOp::DeleteChart { sheet: 1, id: opened[0].id }]);
     let after = inspect(&again).unwrap();
     assert_eq!(after.charts.len(), 1);
-    assert_eq!(after.charts[0].1.draft.chart_type, ChartType::Line);
+    assert_eq!(after.charts[0].spec.draft.chart_type, ChartType::Line);
 }
 
 #[test]
@@ -183,22 +174,21 @@ fn excel_made_chart_round_trips() {
     let mut expected = parse_chart_xml(EXCEL_COLUMN).unwrap().expect("Excel column chart is modeled");
     expected.sheet = 0;
     expected.anchor = chart(1, ChartType::Column, ChartGrouping::Clustered).draft.anchor;
-    assert_eq!(opened.charts[0].1.draft, expected);
+    assert_eq!(opened.charts[0].spec.draft, expected);
 
     // Untouched: Excel's XML is written back unchanged (styles, effects, ext lists).
-    let untouched = resave(&excel, |c| c.to_vec());
+    let untouched = resave(&excel, |_| Vec::new());
     assert_eq!(part(&untouched, &chart_part(&untouched)).unwrap(), EXCEL_COLUMN);
 
     // Edited in Sheetlight (title + move): rewritten, everything else parsed back equal.
     let edited = resave(&excel, |c| {
         let mut c = c[0].clone();
-        c.from_file = false;
         c.draft.title = Some("Nuevo título".into());
         c.draft.anchor.from.row = 3;
         c.draft.anchor.to.row = 18;
-        vec![c]
+        vec![EngineOp::UpdateChart { chart: ChartUpdate { id: c.id, draft: c.draft } }]
     });
-    let back = inspect(&edited).unwrap().charts[0].1.draft.clone();
+    let back = inspect(&edited).unwrap().charts[0].spec.draft.clone();
     assert_eq!(back.title.as_deref(), Some("Nuevo título"));
     assert_eq!((back.anchor.from.row, back.anchor.to.row), (3, 18));
     assert_eq!(back.chart_type, expected.chart_type);
@@ -206,7 +196,7 @@ fn excel_made_chart_round_trips() {
     assert_eq!(back.series, expected.series);
     assert_eq!(back.legend, expected.legend);
     // IronCalc still reads the rewritten package.
-    load_from_xlsx_bytes(&edited, "libro", "en", "UTC").unwrap();
+    load_from_xlsx_bytes(&edited, "libro", "en", "UTC", "en").unwrap();
 }
 
 #[test]
@@ -221,7 +211,7 @@ fn unsupported_chart_is_reported_and_preserved() {
     assert_eq!((warning.count, warning.on_save), (1, OnSave::Preserved));
 
     // Saved back byte for byte, still anchored in the drawing.
-    let saved = resave(&radar, |c| c.to_vec());
+    let saved = resave(&radar, |_| Vec::new());
     assert_eq!(part(&saved, &chart_part(&saved)).unwrap(), RADAR);
     let drawing = names(&saved).into_iter().find(|n| n.starts_with("xl/drawings/drawing") && n.ends_with(".xml")).unwrap();
     assert!(part(&saved, &drawing).unwrap().contains("c:chart"));

@@ -16,7 +16,7 @@ fn input(s: &CsvStore, row: u32, col: u32) -> String {
 }
 
 fn set(s: &mut CsvStore, cells: &[(u32, u32, &str)]) -> ApplyOutcome {
-    let cells = cells.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None }).collect();
+    let cells = cells.iter().map(|(row, col, input)| CellInput { row: *row, col: *col, input: input.to_string(), num_fmt: None, typed: None }).collect();
     s.apply(&[EngineOp::SetCells { sheet: SHEET_ID, cells }]).unwrap()
 }
 
@@ -47,7 +47,7 @@ fn loads_typed_values_with_spanish_display() {
     assert_eq!(display(&s, 2, 4), "FALSO");
     let details = s.cell_details(SHEET_ID, CellAddress { row: 1, col: 1 }).unwrap();
     assert_eq!(details.input, "45702");
-    assert_eq!(details.format.num_fmt, "dd/mm/yyyy");
+    assert_eq!(details.format.num_fmt, "mm-dd-yy");
     assert_eq!(details.value, CellValue::Number { value: 45702.0 });
     assert_eq!(input(&s, 1, 3), "1234.5");
     let info = s.sheet_info(SHEET_ID).unwrap();
@@ -103,7 +103,7 @@ fn edits_and_undo_redo() {
     s.redo().unwrap();
     assert_eq!(display(&s, 1, 2), "Bilbao");
     // Dates typed in an ISO column keep the ISO style on save.
-    s.apply(&[EngineOp::SetCells { sheet: SHEET_ID, cells: vec![CellInput { row: 3, col: 1, input: "45703".into(), num_fmt: Some("dd/mm/yyyy".into()) }] }]).unwrap();
+    s.apply(&[EngineOp::SetCells { sheet: SHEET_ID, cells: vec![CellInput { row: 3, col: 1, input: "45703".into(), num_fmt: Some("dd/mm/yyyy".into()), typed: None }] }]).unwrap();
     assert_eq!(display(&s, 3, 1), "15/02/2025");
     let mut out = Vec::new();
     s.write_csv(SHEET_ID, &mut out, &CsvOptions::default()).unwrap();
@@ -113,9 +113,9 @@ fn edits_and_undo_redo() {
 #[test]
 fn supports_only_plain_ops() {
     let s = store(SAMPLE);
-    let plain = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "x".into(), num_fmt: None }] };
-    let formula = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "=A2".into(), num_fmt: None }] };
-    let currency = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "1".into(), num_fmt: Some("#,##0.00 €".into()) }] };
+    let plain = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "x".into(), num_fmt: None, typed: None }] };
+    let formula = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "=A2".into(), num_fmt: None, typed: None }] };
+    let currency = EngineOp::SetCells { sheet: 1, cells: vec![CellInput { row: 0, col: 0, input: "1".into(), num_fmt: Some("#,##0.00 €".into()), typed: None }] };
     let style = EngineOp::SetStyle { sheet: 1, ranges: vec![], patch: StylePatch::default() };
     assert!(s.supports(&plain));
     assert!(!s.supports(&formula));
@@ -150,7 +150,7 @@ fn autofilter_hides_rows_and_lists_values() {
     let mut s = store("ciudad,n\nMadrid,1\nSevilla,2\nMadrid,3\n,4\n");
     let range = CellRange { r0: 0, c0: 0, r1: 4, c1: 1 };
     s.apply(&[EngineOp::SetAutoFilter { sheet: 1, range: Some(range) }]).unwrap();
-    let values = s.filter_values(1, 0, 100).unwrap();
+    let values = s.filter_values(1, None, 0, 100).unwrap();
     let names: Vec<_> = values.iter().map(|v| (v.value.as_str(), v.count, v.selected)).collect();
     assert_eq!(names, vec![("Madrid", 2, true), ("Sevilla", 1, true), ("", 1, true)]);
     s.apply(&[EngineOp::FilterColumn { sheet: 1, col: 0, criteria: Some(FilterCriteria { values: vec!["Madrid".into()] }) }]).unwrap();
@@ -158,7 +158,7 @@ fn autofilter_hides_rows_and_lists_values() {
     let hidden: Vec<u32> = info.row_overrides.iter().filter(|o| o.hidden == Some(true)).map(|o| o.index).collect();
     assert_eq!(hidden, vec![2, 4]);
     assert_eq!(info.auto_filter.as_ref().unwrap().filtered_cols, vec![0]);
-    let values = s.filter_values(1, 0, 100).unwrap();
+    let values = s.filter_values(1, None, 0, 100).unwrap();
     assert!(values.iter().find(|v| v.value == "Sevilla").is_some_and(|v| !v.selected));
     // Status bar skips filtered rows.
     let stats = s.selection_stats(1, &[CellRange { r0: 1, c0: 1, r1: 4, c1: 1 }]).unwrap();
@@ -227,7 +227,7 @@ fn ctrl_arrow_edges() {
 #[test]
 fn find_text_and_numbers() {
     let s = store(SAMPLE);
-    let q = |text: &str, whole: bool, look_in: LookIn| FindQuery { text: text.into(), match_case: false, whole_cell: whole, look_in, sheet: None, within: None, by_columns: None, limit: 10 };
+    let q = |text: &str, whole: bool, look_in: LookIn| FindQuery { text: text.into(), match_case: false, whole_cell: whole, look_in, sheet: None, within: None, by_columns: None, candidates: false, limit: 10 };
     let hits = s.find(&q("málaga", false, LookIn::Values)).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!((hits[0].row, hits[0].col), (3, 2));
@@ -263,7 +263,7 @@ fn export_for_promotion() {
     assert!(cells.contains(&(2, 2, "Sevilla, Triana".into())));
     let mut formats = Vec::new();
     s.export_number_formats(1, &mut |r, f| formats.push((r, f.to_string()))).unwrap();
-    assert_eq!(formats, vec![(CellRange { r0: 1, c0: 1, r1: 2, c1: 1 }, "dd/mm/yyyy".to_string())]);
+    assert_eq!(formats, vec![(CellRange { r0: 1, c0: 1, r1: 2, c1: 1 }, "mm-dd-yy".to_string())]);
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn csv_round_trip_with_options() {
     s.write_csv(1, &mut out, &CsvOptions::default()).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "nombre;importe;fecha\r\n\"Pérez; Juan\";1234,56;2025-02-14\r\n\"Ana \"\"la\"\"\";2;14/02/2025\r\n"
+        "nombre;importe;fecha\n\"Pérez; Juan\";1.234,56;2025-02-14\n\"Ana \"\"la\"\"\";2;14/02/2025\n"
     );
     let mut out = Vec::new();
     let opts = CsvOptions { delimiter: Some(",".into()), encoding: Some("utf-8-bom".into()), decimal: Some(".".into()) };
@@ -284,8 +284,94 @@ fn csv_round_trip_with_options() {
     let opts = CsvOptions { delimiter: None, encoding: Some("windows-1252".into()), decimal: None };
     s.write_csv(1, &mut out, &opts).unwrap();
     assert!(out.windows(2).any(|w| w == [b'P', 0xE9]), "é encoded as 0xE9");
-    let bad = CsvOptions { delimiter: Some(",".into()), encoding: None, decimal: Some(",".into()) };
-    assert!(s.write_csv(1, &mut Vec::new(), &bad).is_err());
+    // The decimal mark is the delimiter: in quotes, as Excel does.
+    let mut out = Vec::new();
+    let same = CsvOptions { delimiter: Some(",".into()), encoding: None, decimal: Some(",".into()) };
+    s.write_csv(1, &mut out, &same).unwrap();
+    assert!(String::from_utf8_lossy(&out).contains("Pérez; Juan,\"1.234,56\",2025-02-14"));
+}
+
+fn saved(s: &CsvStore) -> String {
+    let mut out = Vec::new();
+    s.write_csv(1, &mut out, &CsvOptions::default()).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn short_records_stay_short() {
+    let text = "Informe de ventas\n\nid;zona;total;\n1;Norte;5;\n2;Sur;3;\nTotal;;8\n";
+    let mut s = store(text);
+    set(&mut s, &[(3, 1, "Este")]);
+    assert_eq!(saved(&s), text.replace("Norte", "Este"));
+    // What is written further on is kept, and the others do not change.
+    set(&mut s, &[(0, 2, "2026")]);
+    assert_eq!(saved(&s), text.replace("Norte", "Este").replace("ventas", "ventas;;2026"));
+    s.undo().unwrap();
+    // The new rows are whole, and the others go with theirs.
+    s.apply(&[EngineOp::InsertRows { sheet: 1, index: 1, count: 1 }, EngineOp::DeleteRows { sheet: 1, index: 4, count: 1 }]).unwrap();
+    assert_eq!(saved(&s), "Informe de ventas\n;;;\n\nid;zona;total;\n2;Sur;3;\nTotal;;8\n");
+    s.undo().unwrap();
+    s.apply(&[EngineOp::InsertCols { sheet: 1, index: 1, count: 1 }]).unwrap();
+    assert_eq!(saved(&s), "Informe de ventas\n\nid;;zona;total;\n1;;Este;5;\n2;;Sur;3;\nTotal;;;8\n");
+    s.apply(&[EngineOp::DeleteCols { sheet: 1, index: 0, count: 2 }]).unwrap();
+    assert_eq!(saved(&s), "\n\nzona;total;\nEste;5;\nSur;3;\n;8\n");
+    s.undo().unwrap();
+    s.undo().unwrap();
+    // A new column is for all the rows of the table.
+    set(&mut s, &[(2, 4, "nota")]);
+    assert_eq!(saved(&s), "Informe de ventas\n\nid;zona;total;;nota\n1;Este;5;;\n2;Sur;3;;\nTotal;;8\n");
+    s.undo().unwrap();
+    // Sorted, they are no longer where they were.
+    let range = CellRange { r0: 3, c0: 0, r1: 5, c1: 3 };
+    s.apply(&[EngineOp::Sort { sheet: 1, range, keys: vec![SortKey { col: 2, ascending: true }], has_header: false }]).unwrap();
+    assert_eq!(saved(&s), "Informe de ventas\n\nid;zona;total;\n2;Sur;3;\n1;Este;5;\nTotal;;8;\n");
+    s.undo().unwrap();
+    assert_eq!(saved(&s), text.replace("Norte", "Este"));
+}
+
+/// S2 of the review: whole thousands are thousands, and the file keeps its texts.
+#[test]
+fn cells_nobody_edits_keep_their_text() {
+    let text = "concepto;importe;tasa;fecha;ok;\nAlquiler;1.234;12,50%;2025-02-14T08:30;true;\nObra;2.500;7%;2025-02-15T09:00;false;\nLuz;80;+1,5;1/2/2025;TRUE;\nAgua;999,90;1e3;;;";
+    let mut s = store(text);
+    assert_eq!(s.selection_stats(1, &[CellRange { r0: 1, c0: 1, r1: 3, c1: 1 }]).unwrap().sum, 3814.0);
+    assert_eq!(saved(&s), text);
+    // Entered again as it is: nothing changes.
+    assert_eq!(input(&s, 1, 1), "1234");
+    set(&mut s, &[(1, 1, "1234")]);
+    assert_eq!(saved(&s), text);
+    set(&mut s, &[(2, 1, "2600.5")]);
+    assert_eq!(saved(&s), text.replace("2.500", "2600,5"));
+    s.undo().unwrap();
+    assert_eq!(saved(&s), text);
+}
+
+/// Longer than the first bytes that are looked at.
+#[test]
+fn the_whole_file_decides_the_decimal_and_the_encoding() {
+    let mut text = String::from("id;importe\n");
+    for i in 0..40_000 {
+        text.push_str(&format!("{i};1.234\n"));
+    }
+    assert!(text.len() > SNIFF_BYTES);
+    text.push_str("fin;0.5\n");
+    let s = store(&text);
+    assert_eq!(input(&s, 1, 1), "1.234");
+    assert_eq!(s.sheet_info(1).unwrap().used_range, Some(CellRange { r0: 0, c0: 0, r1: 40_001, c1: 1 }));
+    assert_eq!(saved(&s), text);
+
+    let mut bytes = text.replace("0.5", "0,5").into_bytes();
+    bytes.extend_from_slice(b"a\xf1o;1\n");
+    let path = temp_file("late.csv", &bytes);
+    let (backend, first) = open(path.to_str().unwrap(), &CsvOptions::default(), None, 9, Arc::new(|_| {})).unwrap();
+    assert_eq!(first.encoding.as_deref(), Some("utf-8"));
+    let mut out = Vec::new();
+    backend.write_csv(1, &mut out, &CsvOptions::default()).unwrap();
+    assert!(out == bytes, "the same file");
+    assert_eq!(backend.csv_options().unwrap().encoding.as_deref(), Some("windows-1252"));
+    assert_eq!(backend.cell_details(1, CellAddress { row: 40_002, col: 0 }).unwrap().display, "año");
+    assert_eq!(backend.cell_details(1, CellAddress { row: 1, col: 1 }).unwrap().input, "1234");
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -296,7 +382,7 @@ fn opens_files_in_other_encodings_and_reports_progress() {
 
     // Windows-1252 with ';'.
     let path = temp_file("ansi.csv", b"a\xf1o;importe\n2025;1,5\n");
-    let (backend, opts) = open(path.to_str().unwrap(), &CsvOptions::default(), 7, sink.clone()).unwrap();
+    let (backend, opts) = open(path.to_str().unwrap(), &CsvOptions::default(), None, 7, sink.clone()).unwrap();
     assert_eq!(opts.encoding.as_deref(), Some("windows-1252"));
     assert_eq!(opts.delimiter.as_deref(), Some(";"));
     while backend.loading() {
@@ -313,7 +399,7 @@ fn opens_files_in_other_encodings_and_reports_progress() {
         bytes.extend_from_slice(&unit.to_le_bytes());
     }
     let path = temp_file("utf16.csv", &bytes);
-    let (backend, opts) = open(path.to_str().unwrap(), &CsvOptions::default(), 8, sink).unwrap();
+    let (backend, opts) = open(path.to_str().unwrap(), &CsvOptions::default(), None, 8, sink).unwrap();
     assert_eq!(opts.encoding.as_deref(), Some("utf-16le"));
     assert_eq!(opts.delimiter.as_deref(), Some("\t"));
     while backend.loading() {
@@ -448,5 +534,8 @@ fn big_csv_bench() {
         stats.sum
     );
     println!("{}", backend.cell_details(1, CellAddress { row: 1_000_000, col: 9 }).unwrap().display);
+    let t = std::time::Instant::now();
+    backend.write_csv(1, &mut std::io::sink(), &CsvOptions::default()).unwrap();
+    println!("saved in {:?}", t.elapsed());
     println!("heap estimate: {} MB", backend.heap_bytes() / (1 << 20));
 }

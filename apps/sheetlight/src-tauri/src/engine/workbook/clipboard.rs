@@ -7,10 +7,15 @@ use std::sync::{Arc, Mutex};
 
 use ironcalc_base::types::{Cell, Link, Style};
 
-use super::display::{self, raw_value, RawValue};
+use super::copied_rules::ClipRules;
+use super::display::{self, raw_value};
+use super::number_format::region;
+use super::outside::format_to_css;
 use super::styles::to_cell_style;
 use super::{ic_col, ic_row, norm, WorkbookBackend};
 use crate::engine::types::*;
+use crate::engine::visible::Filtered;
+use crate::xlsx_package::patch::refs::translate;
 
 #[derive(Debug, Clone)]
 pub struct ClipCell {
@@ -21,6 +26,10 @@ pub struct ClipCell {
     pub style: Style,
     pub link: Option<Link>,
     pub is_spill: bool,
+    /// Whether the formula, or the one it is a result of, says the same in another workbook.
+    pub alone: bool,
+    /// The formula with the tables it names.
+    pub named: Option<Arc<str>>,
 }
 
 #[derive(Debug)]
@@ -29,9 +38,18 @@ pub struct Clip {
     /// `WorkbookBackend::token` of the source document.
     pub owner: u64,
     pub sheet: SheetId,
+    /// Where the copied rows would be if they were together: those that a filter hides are not copied.
     pub range: CellRange,
+    /// All that was selected, which is what a cut moves.
+    pub selected: CellRange,
+    /// Whole rows or whole columns, of which only what they have is here.
+    pub whole: (bool, bool),
+    /// What was asked for, with the whole rows or columns.
+    pub asked: CellRange,
     /// Row-major, `range` sized.
     pub cells: Vec<Vec<ClipCell>>,
+    /// Their conditional formats and validations.
+    pub rules: Option<Arc<ClipRules>>,
 }
 
 impl Clip {
@@ -69,11 +87,34 @@ fn escape_html(text: &str) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            '\n' => out.push_str("<br>"),
+            '\n' => out.push_str("<br style=\"mso-data-placement:same-cell\">"),
             _ => out.push(c),
         }
     }
     out
+}
+
+/// The start of the HTML. It says how the numbers that are shown are written, for Excel.
+fn html_start() -> String {
+    let region = region();
+    format!(
+        "<html xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><head><meta charset=\"utf-8\"><style>\
+         table {{mso-displayed-decimal-separator:\"\\{}\"; mso-displayed-thousand-separator:\"\\{}\";}}\
+         </style></head><body>",
+        region.decimal, region.thousands
+    )
+}
+
+/// What a cell has, for the programs that would otherwise guess it from what it shows.
+fn exact(value: &CellValue) -> String {
+    match value {
+        CellValue::Empty => String::new(),
+        CellValue::Number { value } => format!(" x:num=\"{value}\""),
+        CellValue::Bool { value } => format!(" x:bool=\"{}\"", if *value { "TRUE" } else { "FALSE" }),
+        // An error alone is a text for Excel, and it does not understand its own `x:err`.
+        CellValue::Error { value } => format!(" x:fmla=\"={}\"", escape_html(value)),
+        CellValue::Text { .. } => " x:str".to_string(),
+    }
 }
 
 fn tsv_field(text: &str) -> String {
@@ -169,6 +210,8 @@ impl WorkbookBackend {
     pub fn copy(&self, sheet: SheetId, range: CellRange) -> EngineResult<ClipboardData> {
         let sheet_index = self.sheet_index(sheet)?;
         let mut range = norm(range);
+        let asked = range;
+        let whole = (super::full_rows(&range), super::full_cols(&range));
         if super::full_cols(&range) || super::full_rows(&range) {
             range = self.clamp_to_used(sheet, range)?.unwrap_or(CellRange { r1: range.r0, c1: range.c0, ..range });
         }
@@ -181,11 +224,19 @@ impl WorkbookBackend {
         let theme = &model.workbook.theme;
         let mut cells = Vec::new();
         let mut text = String::new();
-        let mut html = String::from(
-            "<html><head><meta charset=\"utf-8\"></head><body><table border=\"0\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
+        let mut html = format!(
+            "{}<table border=\"0\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
+            html_start()
         );
         let hidden = super::queries::hidden_rows(ws);
+        let filtered = self.filtered(sheet);
+        let mut kept = 0;
         for row in range.r0..=range.r1 {
+            if filtered.as_ref().is_some_and(|f| f.hides(row)) {
+                continue;
+            }
+            let gap = i64::from(range.r0 + kept) - i64::from(row);
+            kept += 1;
             let mut line = Vec::new();
             let (r, visible) = (ic_row(row), !hidden.contains(&ic_row(row)));
             if visible {
@@ -198,24 +249,29 @@ impl WorkbookBackend {
                 let merge = ws.merged_cell_containing(r, c);
                 let covered = merge.is_some_and(|m| (m.row, m.column) != (r, c));
                 let style = model.get_style_for_cell(sheet_index, r, c).unwrap_or_default();
-                let (input, value_input, shown, is_number, is_spill) = match ws.cell(r, c) {
-                    None => (String::new(), String::new(), String::new(), false, false),
+                let (input, value_input, shown, value, is_spill) = match ws.cell(r, c) {
+                    None => (String::new(), String::new(), String::new(), CellValue::Empty, false),
                     Some(cell) => {
                         let raw = raw_value(&cell, &model.workbook.shared_strings);
                         let shown = display::display(&raw, &style.num_fmt).text.into_owned();
-                        let value_input = self.ic_input(&display::canonical_value_input(&raw, style.quote_prefix));
+                        let value_input = self.retype(&raw);
                         let input = if cell.has_formula() {
-                            model.get_localized_cell_content(sheet_index, r, c).unwrap_or_default()
+                            let formula = model.get_localized_cell_content(sheet_index, r, c).unwrap_or_default();
+                            if gap == 0 { formula } else { translate(&formula, gap, 0) }
                         } else {
                             value_input.clone()
                         };
                         let is_spill = matches!(&*cell, Cell::SpillCell { .. });
-                        (input, value_input, shown, matches!(raw, RawValue::Number(_)), is_spill)
+                        (input, value_input, shown, raw.to_contract(), is_spill)
                     }
                 };
                 fields.push(tsv_field(&shown));
                 if visible && !covered {
-                    let css = css_of(&to_cell_style(&style, &self.base_style, theme, None), is_number);
+                    let mut css = css_of(&to_cell_style(&style, &self.base_style, theme, None), matches!(value, CellValue::Number { .. }));
+                    if !style.num_fmt.eq_ignore_ascii_case("general") {
+                        css.push(';');
+                        css.push_str(&format_to_css(&style.num_fmt));
+                    }
                     let mut span = String::new();
                     if let Some(m) = merge {
                         let rows = m.last_row().min(ic_row(range.r1)) - r + 1;
@@ -227,9 +283,18 @@ impl WorkbookBackend {
                             span.push_str(&format!(" colspan=\"{cols}\""));
                         }
                     }
-                    html.push_str(&format!("<td{span} style=\"{css}\">{}</td>", escape_html(&shown)));
+                    html.push_str(&format!("<td{span}{} style=\"{css}\">{}</td>", exact(&value), escape_html(&shown)));
                 }
-                line.push(ClipCell { input, value_input, style, link: ws.links.get(&(r, c)).cloned(), is_spill });
+                let named = self.named_formula(sheet, row, col).map(|text| if gap == 0 { text } else { translate(&text, gap, 0).into() });
+                // The formula of a spilled cell is the one of its first cell, which has to come too.
+                let formula = match ws.cell(r, c).as_deref() {
+                    Some(Cell::SpillCell { a, .. }) if a.0 >= ic_row(range.r0) && a.1 >= ic_col(range.c0) => ws.cell(a.0, a.1).and_then(|c| c.get_formula()),
+                    Some(cell) => cell.get_formula(),
+                    None => None,
+                };
+                let node = formula.and_then(|f| model.parsed_formulas.get(sheet_index as usize)?.get(f as usize));
+                let alone = named.is_none() && node.is_some_and(|(node, _)| super::bulk::stands_alone(node));
+                line.push(ClipCell { input, value_input, style, link: ws.links.get(&(r, c)).cloned(), is_spill, alone, named });
             }
             if visible {
                 html.push_str("</tr>");
@@ -240,18 +305,22 @@ impl WorkbookBackend {
         }
         html.push_str("</table></body></html>");
         let id = NEXT_CLIP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        store(Clip { id, owner: self.token(), sheet, range, cells });
+        let together = CellRange { r1: range.r0 + kept.max(1) - 1, ..range };
+        store(Clip { id, owner: self.token(), sheet, range: together, selected: range, whole, asked, cells, rules: self.clip_rules(sheet, asked)? });
         Ok(ClipboardData { clip_id: id, text, html })
     }
 }
 
 /// `engine.copy` for backends without IronCalc (CSV store): builds an
 /// unstyled internal clip from the values of the range.
-pub fn copy_values(sheet: SheetId, values: &RangeValues) -> ClipboardData {
+pub fn copy_values(owner: u64, sheet: SheetId, asked: CellRange, values: &RangeValues, filtered: Option<&Filtered>) -> ClipboardData {
     let mut text = String::new();
-    let mut html = String::from("<html><head><meta charset=\"utf-8\"></head><body><table>");
+    let mut html = format!("{}<table>", html_start());
     let mut cells = Vec::with_capacity(values.values.len());
-    for (row_values, row_display) in values.values.iter().zip(&values.display) {
+    for (row, (row_values, row_display)) in values.values.iter().zip(&values.display).enumerate() {
+        if filtered.is_some_and(|f| f.hides(values.range.r0 + row as u32)) {
+            continue;
+        }
         html.push_str("<tr>");
         let mut fields = Vec::with_capacity(row_values.len());
         let mut line = Vec::with_capacity(row_values.len());
@@ -268,8 +337,8 @@ pub fn copy_values(sheet: SheetId, values: &RangeValues) -> ClipboardData {
             };
             fields.push(tsv_field(shown));
             let align = if matches!(value, CellValue::Number { .. }) { " style=\"text-align:right\"" } else { "" };
-            html.push_str(&format!("<td{align}>{}</td>", escape_html(shown)));
-            line.push(ClipCell { value_input: input.clone(), input, style: Style::default(), link: None, is_spill: false });
+            html.push_str(&format!("<td{}{align}>{}</td>", exact(value), escape_html(shown)));
+            line.push(ClipCell { value_input: input.clone(), input, style: Style::default(), link: None, is_spill: false, alone: false, named: None });
         }
         html.push_str("</tr>");
         text.push_str(&fields.join("\t"));
@@ -278,7 +347,7 @@ pub fn copy_values(sheet: SheetId, values: &RangeValues) -> ClipboardData {
     }
     html.push_str("</table></body></html>");
     let id = NEXT_CLIP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    store(Clip { id, owner: 0, sheet, range: values.range, cells });
+    store(Clip { id, owner, sheet, range: CellRange { r1: values.range.r0 + (cells.len().max(1) as u32) - 1, ..values.range }, selected: values.range, whole: (super::full_rows(&norm(asked)), super::full_cols(&norm(asked))), asked: norm(asked), cells, rules: None });
     ClipboardData { clip_id: id, text, html }
 }
 

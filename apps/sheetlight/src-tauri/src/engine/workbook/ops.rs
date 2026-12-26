@@ -3,13 +3,17 @@
 use ironcalc_base::expressions::parser::Node;
 use ironcalc_base::types::{Cell, Link, Style};
 
-use super::display::{parse_canonical, Parsed};
+use super::copied_rules::{From, How};
+use super::display::{parse_canonical, Parsed, RawValue};
 use super::history::Batch;
 use super::queries::used_bounds;
 use super::styles::{self, apply_patch, patch_to_paths};
-use super::units::{px_to_ic_col, px_to_ic_row, DEFAULT_COL_PX, DEFAULT_ROW_PX};
-use super::{area, full_cols, full_rows, ic_col, ic_row, norm, WorkbookBackend};
+use super::units::{px_to_ic_col, px_to_ic_row, DEFAULT_ROW_PX};
+use super::{area, full_cols, full_rows, ic_col, ic_row, norm, AutoFilter, WorkbookBackend};
 use crate::engine::types::*;
+use crate::engine::visible::only_visible;
+use crate::xlsx_package::patch::refs::Part;
+use crate::xlsx_package::patch::Shift;
 
 pub(crate) fn invalid(message: &str) -> EngineError {
     EngineError::new(EngineErrorCode::InvalidOp, message)
@@ -30,13 +34,66 @@ pub(crate) fn runs(indices: &[u32]) -> Vec<(u32, u32)> {
     out
 }
 
+/// As the file will have it, see `Rewriter::move_anchor`.
+fn move_picture(picture: &mut PictureSpec, shift: &Shift) {
+    if picture.follows == Follows::Nothing {
+        return;
+    }
+    let edge = |at: u32| {
+        if at < shift.index {
+            (at, true)
+        } else if shift.insert {
+            (at + shift.count, true)
+        } else if at < shift.index + shift.count {
+            (shift.index, false)
+        } else {
+            (at - shift.count, true)
+        }
+    };
+    let ChartAnchor { from, to } = &mut picture.anchor;
+    let sides = if shift.axis == Axis::Row { [(&mut from.row, &mut from.dy), (&mut to.row, &mut to.dy)] } else { [(&mut from.col, &mut from.dx), (&mut to.col, &mut to.dx)] };
+    let [(first, first_gap), (last, last_gap)] = sides;
+    let (start, alive) = edge(*first);
+    let (end, end_alive) = if picture.follows == Follows::Both { edge(*last) } else { ((*last + start).saturating_sub(*first), true) };
+    if !alive {
+        *first_gap = 0.0;
+    }
+    if !end_alive {
+        *last_gap = 0.0;
+    }
+    (*first, *last) = (start, end);
+}
+
+fn grow(bounds: &mut Option<CellRange>, cell: &CellInput) {
+    let r = bounds.unwrap_or(CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col });
+    *bounds = Some(CellRange { r0: r.r0.min(cell.row), c0: r.c0.min(cell.col), r1: r.r1.max(cell.row), c1: r.c1.max(cell.col) });
+}
+
 impl WorkbookBackend {
+    /// An operation on the rows that a filter leaves in sight.
+    pub(crate) fn apply_visible(&mut self, op: &EngineOp, b: &mut Batch) -> EngineResult<()> {
+        let Some(ops) = only_visible(op, |sheet| self.filtered(sheet))? else { return self.apply_op(op, b) };
+        ops.iter().try_for_each(|op| self.apply_op(op, b))
+    }
+
     pub(crate) fn apply_op(&mut self, op: &EngineOp, b: &mut Batch) -> EngineResult<()> {
         match op {
-            EngineOp::SetCells { sheet, cells } => self.op_set_cells(b, *sheet, cells),
+            EngineOp::SetCells { sheet, cells } => {
+                self.op_set_cells(b, *sheet, cells)?;
+                let mut bounds = None;
+                cells.iter().for_each(|c| grow(&mut bounds, c));
+                bounds.map_or(Ok(()), |range| self.grow_tables(b, *sheet, range, false))
+            }
             EngineOp::Clear { sheet, ranges, what } => self.op_clear(b, *sheet, ranges, *what),
-            EngineOp::Fill { sheet, source, target } => self.op_fill(b, *sheet, norm(*source), norm(*target)),
-            EngineOp::Paste { sheet, target, source, mode } => self.op_paste(b, *sheet, norm(*target), source, *mode),
+            EngineOp::Fill { sheet, source, target, copy } => {
+                self.op_fill(b, *sheet, norm(*source), norm(*target), *copy)?;
+                self.grow_tables(b, *sheet, norm(*target), true)
+            }
+            EngineOp::Paste { sheet, target, source, mode } => {
+                self.op_paste(b, *sheet, norm(*target), source, *mode)?;
+                let written = b.selection.as_ref().filter(|s| s.sheet == *sheet).and_then(|s| s.ranges.first().copied());
+                written.map_or(Ok(()), |range| self.grow_tables(b, *sheet, range, true))
+            }
             EngineOp::Sort { sheet, range, keys, has_header } => self.op_sort(b, *sheet, norm(*range), keys, *has_header),
             EngineOp::Replace { query, replacement, all, at } => self.op_replace(b, query, replacement, *all, at.as_ref()),
             EngineOp::SetComment { sheet, row, col, text } => self.op_set_comment(b, *sheet, *row, *col, text.as_deref()),
@@ -55,6 +112,7 @@ impl WorkbookBackend {
             EngineOp::InsertCells { sheet, range, shift } => self.op_shift_cells(b, *sheet, norm(*range), *shift, true),
             EngineOp::DeleteCells { sheet, range, shift } => self.op_shift_cells(b, *sheet, norm(*range), *shift, false),
             EngineOp::SetRowHeights { sheet, rows, size } => self.op_sizes(b, *sheet, Axis::Row, rows, *size),
+            EngineOp::FitColumn { sheet, col, size } => self.op_sizes(b, *sheet, Axis::Col, &[*col], Some(*size)),
             EngineOp::SetColWidths { sheet, cols, size } => self.op_sizes(b, *sheet, Axis::Col, cols, *size),
             EngineOp::SetHidden { sheet, axis, indices, hidden } => self.op_hidden(b, *sheet, *axis, indices, *hidden),
             EngineOp::SetFrozen { sheet, rows, cols } => self.op_frozen(b, *sheet, *rows, *cols),
@@ -78,6 +136,8 @@ impl WorkbookBackend {
             }
             EngineOp::SetAutoFilter { sheet, range } => self.op_set_auto_filter(b, *sheet, range.map(norm)),
             EngineOp::FilterColumn { sheet, col, criteria } => self.op_filter_column(b, *sheet, *col, criteria.as_ref()),
+            EngineOp::SetTableFilter { sheet, row, col, on } => self.op_set_table_filter(b, *sheet, *row, *col, *on),
+            EngineOp::FilterTable { sheet, row, col, criteria } => self.op_filter_table(b, *sheet, *row, *col, criteria.as_ref()),
             EngineOp::AddChart { chart } => self.op_add_chart(b, chart),
             EngineOp::UpdateChart { chart } => self.op_update_chart(b, chart),
             EngineOp::DeleteChart { sheet, id } => self.op_delete_chart(b, *sheet, *id),
@@ -89,6 +149,10 @@ impl WorkbookBackend {
     /// Whether IronCalc would read `text` as something other than plain text
     /// (number, date, percent, currency, boolean, error, formula).
     pub(crate) fn text_needs_quote(&self, text: &str) -> bool {
+        // No number or date is that long, and the engine reads some texts as formulas.
+        if text.len() > 8192 {
+            return true;
+        }
         let trimmed = text.trim_start();
         let Some(first) = trimmed.chars().next() else { return false };
         let suspicious = first.is_ascii_digit()
@@ -132,15 +196,85 @@ impl WorkbookBackend {
         }
     }
 
+    /// What to type in IronCalc to have a value again exactly as it is.
+    pub(crate) fn retype(&self, value: &RawValue<'_>) -> String {
+        match value {
+            RawValue::Empty => String::new(),
+            RawValue::Number(n) => plain_number(*n),
+            RawValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
+            RawValue::Error(e) => e.to_string(),
+            RawValue::Text(t) if t.is_empty() || t.starts_with('\'') || self.text_needs_quote(t) => format!("'{t}"),
+            RawValue::Text(t) => t.to_string(),
+        }
+    }
+
     /// Writes one cell (1-based) from a canonical input; rejects broken formulas.
     pub(crate) fn write_input(&mut self, b: &mut Batch, sheet_index: u32, row: i32, col: i32, input: &str) -> EngineResult<()> {
-        let value = self.ic_input(input);
+        if !input.is_empty() && !input.starts_with('\'') {
+            let style = self.model().get_style_for_cell(sheet_index, row, col).map_err(super::ic_error)?;
+            if style.num_fmt == "@" {
+                // Everything typed in a cell with the format of texts is a text.
+                self.ic(b, |um| um.set_user_input(sheet_index, row, col, &format!("'{input}")))?;
+                let one = CellRange { r0: (row - 1) as u32, c0: (col - 1) as u32, r1: (row - 1) as u32, c1: (col - 1) as u32 };
+                return self.write_styles(b, sheet_index, one, |_, _, s| {
+                    s.quote_prefix = style.quote_prefix;
+                    Ok(())
+                }).map(|_| ());
+            }
+        }
+        let mut value = self.ic_input(input);
         let is_formula = value.starts_with('=');
+        let before = if is_formula { self.xf_info(self.model().get_cell_style_index(sheet_index, row, col).map_err(super::ic_error)?).num_fmt } else { String::new() };
+        let mut names_tables = false;
+        if is_formula {
+            crate::xlsx_package::limits::check_typed(&value)?;
+            let sheet = self.sheet_id_at(sheet_index).unwrap_or(0);
+            if let Some(new) = super::formulas::Constants::of(&self.model().workbook, sheet).put_in(&value) {
+                value = new;
+            }
+            if let Some(new) = super::tables::canonical(&value, &self.meta.tables, self.table_at(sheet, row, col).as_deref()) {
+                value = new;
+            }
+            // The engine knows the tables only as they were in the file.
+            let (r, c) = ((row - 1) as u32, (col - 1) as u32);
+            if let Some(cells) = self.without_tables(&value, &self.meta.tables, sheet, r) {
+                self.set_named(sheet, r, c, std::mem::replace(&mut value, cells).into());
+                names_tables = true;
+            }
+        }
         self.ic(b, |um| um.set_user_input(sheet_index, row, col, &value))?;
+        if is_formula && value.to_lowercase().contains("[#this row]") {
+            let written = self.model().get_cell_formula(sheet_index, row, col).ok().flatten();
+            if let Some(relative) = written.and_then(|f| super::formulas::relative_a1(&f, row)) {
+                self.ic(b, |um| um.set_user_input(sheet_index, row, col, &relative))?;
+            }
+        }
         if is_formula && self.has_parse_error(sheet_index, row, col) {
             return Err(EngineError::new(EngineErrorCode::InvalidFormula, "Hay un problema con esta fórmula."));
         }
+        if is_formula {
+            // The engine gives formats of its own, also to a cell that has one.
+            let format = if !before.eq_ignore_ascii_case("general") {
+                before
+            } else if names_tables {
+                "general".to_string()
+            } else {
+                super::auto_format::of(self.model(), sheet_index, row, col).unwrap_or(before)
+            };
+            let now = self.xf_info(self.model().get_cell_style_index(sheet_index, row, col).map_err(super::ic_error)?).num_fmt;
+            if now != format {
+                let one = CellRange { r0: (row - 1) as u32, c0: (col - 1) as u32, r1: (row - 1) as u32, c1: (col - 1) as u32 };
+                self.ic(b, |um| um.update_range_style(&area(sheet_index, &one), "num_fmt", &format))?;
+            }
+        }
         Ok(())
+    }
+
+    /// The table a cell is in.
+    pub(super) fn table_at(&self, sheet: SheetId, row: i32, col: i32) -> Option<String> {
+        let (row, col) = ((row - 1) as u32, (col - 1) as u32);
+        let holds = |r: &CellRange| (r.r0..=r.r1).contains(&row) && (r.c0..=r.c1).contains(&col);
+        self.meta.tables.iter().find(|t| t.sheet == sheet && holds(&t.range)).map(|t| t.name.clone())
     }
 
     /// Writes an IronCalc-ready input (already shifted / quoted).
@@ -165,7 +299,9 @@ impl WorkbookBackend {
         let um = &mut self.um;
         um.set_selected_sheet(sheet_index).map_err(super::ic_error)?;
         um.set_selected_cell(ic_row(range.r0), ic_col(range.c0)).map_err(super::ic_error)?;
-        um.set_selected_range(ic_row(range.r0), ic_col(range.c0), ic_row(range.r1), ic_col(range.c1))
+        // From a cell covered by a merged one, the engine goes to the corner of that one.
+        let [row, col, ..] = um.get_selected_view().range;
+        um.set_selected_range(ic_row(range.r0).min(row), ic_col(range.c0).min(col), ic_row(range.r1), ic_col(range.c1))
             .map_err(super::ic_error)
     }
 
@@ -212,6 +348,19 @@ impl WorkbookBackend {
 
     // ----- cells ---------------------------------------------------------------
 
+    /// A plain number typed as a date in a file that counts from 1904, as the engine counts. A date
+    /// typed comes already so, and is always from 1904 on.
+    fn number_as_date(&self, index: u32, cell: &CellInput) -> Option<String> {
+        if !self.meta.dates_1904 {
+            return None;
+        }
+        let Parsed::Number(n) = parse_canonical(&cell.input) else { return None };
+        let own = || self.model().get_style_for_cell(index, ic_row(cell.row), ic_col(cell.col)).map(|s| s.num_fmt).unwrap_or_default();
+        let format = cell.num_fmt.clone().unwrap_or_else(own);
+        let days = super::save::DAYS_1904;
+        (n < days && super::fill::is_date_format(&format)).then(|| plain_number(n + days))
+    }
+
     fn op_set_cells(&mut self, b: &mut Batch, sheet: SheetId, cells: &[CellInput]) -> EngineResult<()> {
         let index = self.sheet_index(sheet)?;
         let mut bounds: Option<CellRange> = None;
@@ -220,17 +369,29 @@ impl WorkbookBackend {
                 return Err(invalid("La celda está fuera de la hoja."));
             }
             let (row, col) = (ic_row(cell.row), ic_col(cell.col));
-            self.write_input(b, index, row, col, &cell.input)?;
+            if let Some(typed) = cell.typed.as_deref().filter(|t| !t.is_empty()) {
+                if self.model().get_style_for_cell(index, row, col).is_ok_and(|s| s.num_fmt == "@") {
+                    self.write_input(b, index, row, col, typed)?;
+                    grow(&mut bounds, cell);
+                    b.affected += 1;
+                    continue;
+                }
+            }
+            let moved = self.number_as_date(index, cell);
+            self.write_input(b, index, row, col, moved.as_deref().unwrap_or(&cell.input))?;
+            if cell.input.starts_with('=') {
+                for name in super::doubtful::functions(&cell.input) {
+                    if !b.doubtful.contains(&name) {
+                        b.doubtful.push(name);
+                    }
+                }
+            }
             if let Some(fmt) = &cell.num_fmt {
                 let one = CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col };
                 let fmt = styles::normalize_num_fmt(fmt);
                 self.ic(b, |um| um.update_range_style(&area(index, &one), "num_fmt", &fmt))?;
             }
-            let one = CellRange { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col };
-            bounds = Some(match bounds {
-                None => one,
-                Some(r) => CellRange { r0: r.r0.min(one.r0), c0: r.c0.min(one.c0), r1: r.r1.max(one.r1), c1: r.c1.max(one.c1) },
-            });
+            grow(&mut bounds, cell);
             b.affected += 1;
         }
         if let Some(range) = bounds {
@@ -282,6 +443,9 @@ impl WorkbookBackend {
                         self.ic(b, |um| um.delete_cell_link(index, r, c))?;
                     }
                 }
+            }
+            if matches!(what, ClearWhat::Formats | ClearWhat::All) {
+                self.copy_rules(b, sheet, &[range], &From::Nowhere, How { all: what == ClearWhat::All, ..How::default() })?;
             }
             match (what, whole) {
                 (ClearWhat::Contents | ClearWhat::All, true) => b.data(sheet),
@@ -462,6 +626,7 @@ impl WorkbookBackend {
                 target.r1 = (target.r0 + h - 1).min(MAX_ROWS - 1);
                 target.c1 = (target.c0 + w - 1).min(MAX_COLS - 1);
             }
+            self.copy_rules(b, sheet, &[target], &From::Here(source), How::default())?;
             if full_cols(&target) || full_rows(&target) {
                 target = match self.clamp_to_used(sheet, target)? {
                     Some(t) => t,
@@ -486,6 +651,10 @@ impl WorkbookBackend {
         let index = self.sheet_index(sheet)?;
         if range.r0 == range.r1 && range.c0 == range.c1 {
             return Ok(());
+        }
+        // A file with more than that could not be opened again.
+        if u64::from(range.r1 - range.r0 + 1) * u64::from(range.c1 - range.c0 + 1) > crate::xlsx_package::limits::MAX_MERGED {
+            return Err(EngineError::new(EngineErrorCode::TooLarge, "El rango es demasiado grande para combinarlo."));
         }
         // Like Excel, merging keeps only the first value (per row for "across").
         let groups: Vec<CellRange> = if mode == MergeMode::MergeAcross {
@@ -565,14 +734,46 @@ impl WorkbookBackend {
                 }
             }
         }
+        let table = if insert && axis == Axis::Row { self.growing_table(sheet, index) } else { None };
+        let first_row = table.filter(|t| t.r0 == index).map(|t| {
+            let cells = self.worksheet(sheet).map(|ws| ws.sheet_data.cells_in_row(at)).unwrap_or_default();
+            let styles = cells.into_iter().map(|(c, cell)| ((c - 1) as u32, cell.get_style())).filter(|(c, _)| (t.c0..=t.c1).contains(c));
+            (t, styles.collect())
+        });
+        let shift = Shift { table, ..Shift::new(axis, insert, index, count) };
+        let (table_cells, tables, named) = self.plan_tables(sheet, shift)?;
+        let moved = self.take_out(b, sheet, shift)?;
+        let repair = self.plan_repair(sheet, shift)?;
+        let spread = if insert { self.spread_formats(sheet, shift)? } else { Vec::new() };
         match (axis, insert) {
             (Axis::Row, true) => self.ic(b, |um| um.insert_rows(sheet_index, at, n))?,
             (Axis::Row, false) => self.ic(b, |um| um.delete_rows(sheet_index, at, n))?,
             (Axis::Col, true) => self.ic(b, |um| um.insert_columns(sheet_index, at, n))?,
             (Axis::Col, false) => self.ic(b, |um| um.delete_columns(sheet_index, at, n))?,
         }
-        self.shift_meta(sheet, axis, insert, index, count);
-        self.shift_chart_refs(b, sheet, axis, insert, index, count);
+        self.repair(&repair, false)?;
+        b.repairs.push(repair);
+        self.set_format_cells(b, sheet, spread)?;
+        self.shift_names(b, sheet, shift)?;
+        if insert {
+            self.inherit_format(b, sheet, axis, index, count, first_row.as_ref())?;
+        }
+        if let Some(moved) = moved {
+            self.put_back(b, sheet, moved)?;
+        }
+        if let Some(repair) = table_cells {
+            self.repair(&repair, false)?;
+            b.repairs.push(repair);
+        }
+        self.shift_meta(sheet, shift);
+        self.meta.tables = tables;
+        for (id, formulas) in named {
+            self.extra_mut(id).named = formulas;
+        }
+        if insert && axis == Axis::Row {
+            self.fill_calculated(b, sheet, index, count)?;
+        }
+        self.shift_chart_refs(b, sheet, shift);
         let op = if insert { StructureOp::Insert } else { StructureOp::Delete };
         b.scope.structure.push((sheet, axis, op, index, count));
         b.data(sheet);
@@ -588,7 +789,8 @@ impl WorkbookBackend {
     }
 
     /// Moves comments, the autofilter and chart anchors with inserted/deleted rows or columns.
-    pub(crate) fn shift_meta(&mut self, sheet: SheetId, axis: Axis, insert: bool, index: u32, count: u32) {
+    pub(crate) fn shift_meta(&mut self, sheet: SheetId, whole: Shift) {
+        let Shift { axis, insert, index, count, .. } = whole;
         let shift = |pos: u32| -> Option<u32> {
             if pos < index {
                 Some(pos)
@@ -600,7 +802,16 @@ impl WorkbookBackend {
                 Some(pos - count)
             }
         };
+        self.meta.clock += 1;
+        let time = self.meta.clock;
         let extra = self.extra_mut(sheet);
+        extra.log.push(Shift { time, ..whole });
+        if let Some(csv) = extra.csv.as_mut() {
+            csv.shift(axis, insert, index, count);
+        }
+        if axis == Axis::Row {
+            extra.refitted = super::heights::moved(&extra.refitted, &whole);
+        }
         let comments = std::mem::take(&mut extra.comments);
         for ((row, col), text) in comments {
             let moved = if axis == Axis::Row { shift(row).map(|r| (r, col)) } else { shift(col).map(|c| (row, c)) };
@@ -608,7 +819,7 @@ impl WorkbookBackend {
                 extra.comments.insert(key, text);
             }
         }
-        if let Some(filter) = extra.filter.as_mut() {
+        let moved = |filter: &mut AutoFilter| -> bool {
             let (a, z) = if axis == Axis::Row { (filter.range.r0, filter.range.r1) } else { (filter.range.c0, filter.range.c1) };
             let new_a = shift(a);
             let new_z = if insert { shift(z) } else { shift(z).or_else(|| index.checked_sub(1)) };
@@ -626,10 +837,35 @@ impl WorkbookBackend {
                                 filter.criteria.insert(c, values);
                             }
                         }
+                        filter.kept = filter.kept.iter().filter_map(|c| shift(*c)).collect();
+                        filter.no_button = filter.no_button.iter().filter_map(|c| shift(*c)).collect();
                     }
+                    true
                 }
-                _ => extra.filter = None,
+                _ => false,
             }
+        };
+        extra.filter = extra.filter.take().and_then(|mut filter| moved(&mut filter).then_some(filter));
+        extra.table_filters.retain_mut(|filter| {
+            let data = CellRange { r0: filter.range.r0 + 1, ..filter.range };
+            // New rows between the data and the totals are of the table.
+            let grows = axis == Axis::Row && index == data.r1 + 1 && whole.table == Some(data);
+            let stays = moved(filter);
+            if let Some(Part::Grown { table, rows, cols, .. }) = whole.part {
+                if (table.r0, table.c0) == (filter.range.r0, filter.range.c0) {
+                    filter.range.r1 += rows;
+                    filter.range.c1 += cols;
+                }
+            }
+            if grows {
+                filter.range.r1 += count;
+            }
+            // A table has at least one row of data.
+            filter.range.r1 = filter.range.r1.max(filter.range.r0 + 1);
+            stays
+        });
+        for picture in &mut extra.pictures {
+            move_picture(picture, &whole);
         }
         for chart in &mut extra.charts {
             let anchor = &mut chart.draft.anchor;
@@ -654,7 +890,7 @@ impl WorkbookBackend {
                     self.ic(b, |um| um.set_rows_height(index, s, e, value))?;
                 }
                 Axis::Col => {
-                    let value = px_to_ic_col(size.unwrap_or(DEFAULT_COL_PX));
+                    let value = px_to_ic_col(size.unwrap_or_else(|| self.default_col_px(sheet)));
                     self.ic(b, |um| um.set_columns_width(index, s, e, value))?;
                 }
             }
@@ -669,8 +905,23 @@ impl WorkbookBackend {
             let (s, e) = (start as i32 + 1, end as i32 + 1);
             match axis {
                 Axis::Row => self.ic(b, |um| um.set_rows_hidden(index, s, e, hidden))?,
-                Axis::Col => self.ic(b, |um| um.set_columns_hidden(index, s, e, hidden))?,
+                Axis::Col => {
+                    self.ic(b, |um| um.set_columns_hidden(index, s, e, hidden))?;
+                    if !hidden && self.hides_the_rest(sheet) {
+                        // They were hidden by having no width.
+                        let width = px_to_ic_col(self.default_col_px(sheet));
+                        let has = |c: &i32| self.worksheet(sheet).is_ok_and(|ws| ws.cols.iter().any(|col| col.custom_width && (col.min..=col.max).contains(c)));
+                        let bare: Vec<u32> = (s..=e).filter(|c| !has(c)).map(|c| c as u32).collect();
+                        for (first, last) in runs(&bare) {
+                            self.ic(b, |um| um.set_columns_width(index, first as i32, last as i32, width))?;
+                        }
+                    }
+                }
             }
+        }
+        if axis == Axis::Row {
+            // `SUBTOTAL(109, …)` leaves out what is not seen.
+            b.data(sheet);
         }
         b.scope.info.insert(sheet);
         Ok(())
@@ -694,11 +945,12 @@ impl WorkbookBackend {
 
     /// Rewrites chart series references (on every sheet) that point into rows or
     /// columns inserted/deleted on `sheet`; IronCalc only rewrites cell formulas.
-    fn shift_chart_refs(&mut self, b: &mut Batch, sheet: SheetId, axis: Axis, insert: bool, index: u32, count: u32) {
+    fn shift_chart_refs(&mut self, b: &mut Batch, sheet: SheetId, shift: Shift) {
+        let Shift { axis, insert, index, count, table, .. } = shift;
         let names: std::collections::HashMap<SheetId, String> =
             self.model().workbook.worksheets.iter().map(|ws| (ws.sheet_id, ws.name.clone())).collect();
         let Some(target) = names.get(&sheet) else { return };
-        let shift = crate::charts::RefShift { rows: axis == Axis::Row, insert, index, count };
+        let shift = crate::charts::RefShift { rows: axis == Axis::Row, insert, index, count, table: table.map(|t| (t.r0, t.r1)) };
         for (id, extra) in self.meta.sheets.iter_mut() {
             let Some(own) = names.get(id) else { continue };
             for chart in &mut extra.charts {
@@ -737,6 +989,7 @@ impl WorkbookBackend {
         self.extra_mut(chart.draft.sheet)
             .charts
             .push(ChartSpec { id: chart.id, draft: chart.draft.clone(), from_file: false });
+        self.extra_mut(chart.draft.sheet).edited_charts.insert(chart.id);
         b.scope.charts.insert(old_sheet);
         b.scope.charts.insert(chart.draft.sheet);
         Ok(())

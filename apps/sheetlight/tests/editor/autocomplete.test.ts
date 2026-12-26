@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildFunctionList, completionContext, filterFunctions, signatureContext, valueCompletion } from "@/editor/autocomplete";
 import { FUNCTIONS, argForIndex, formatSignature, getFunctionInfo } from "@/editor/functions";
 import { tokenize } from "@/editor/tokenizer";
+import { EN_US, ES_ES } from "@/lib/locale";
 
 const ctx = (text: string, caret = text.length) => completionContext(text, caret, tokenize(text));
 const sig = (text: string, caret = text.length) => signatureContext(tokenize(text), caret);
@@ -25,9 +26,13 @@ describe("function catalog", () => {
   });
 
   it("formats signatures", () => {
-    expect(formatSignature(getFunctionInfo("SUMIF")!)).toBe("SUMIF(rango, criterio, [rango_suma])");
-    expect(formatSignature(getFunctionInfo("SUM")!)).toBe("SUM(número1, [número2...])");
-    expect(formatSignature(getFunctionInfo("TODAY")!)).toBe("TODAY()");
+    expect(formatSignature(getFunctionInfo("SUMIF")!, EN_US)).toBe("SUMIF(rango, criterio, [rango_suma])");
+    expect(formatSignature(getFunctionInfo("SUM")!, EN_US)).toBe("SUM(número1, [número2...])");
+    expect(formatSignature(getFunctionInfo("TODAY")!, EN_US)).toBe("TODAY()");
+  });
+
+  it("writes them as the settings say", () => {
+    expect(formatSignature(getFunctionInfo("SUMIF")!, ES_ES)).toBe("SUMAR.SI(rango; criterio; [rango_suma])");
   });
 
   it("maps argument indexes through repeating groups", () => {
@@ -44,13 +49,13 @@ describe("function catalog", () => {
 
 describe("buildFunctionList", () => {
   it("intersects the catalog with engine names and keeps unknown engine functions", () => {
-    const list = buildFunctionList(["sum", "SUM", "FOOBAR", "_xlfn.X", "VLOOKUP"]);
+    const list = buildFunctionList(["sum", "SUM", "FOOBAR", "_xlfn.X", "VLOOKUP"], "en");
     expect(list.map((f) => f.name)).toEqual(["FOOBAR", "SUM", "VLOOKUP"]);
     expect(list[0].description).toBe("");
   });
 
   it("falls back to the whole catalog", () => {
-    expect(buildFunctionList(null).length).toBe(FUNCTIONS.length);
+    expect(buildFunctionList(null, "en").length).toBe(FUNCTIONS.length);
   });
 });
 
@@ -75,23 +80,32 @@ describe("completionContext", () => {
 });
 
 describe("filterFunctions", () => {
-  const list = buildFunctionList(null);
+  const list = buildFunctionList(null, "en");
   it("matches by prefix, alphabetically", () => {
-    const names = filterFunctions("sumi", list).map((f) => f.name);
+    const names = filterFunctions("sumi", list, "en").map((f) => f.name);
     expect(names.slice(0, 2)).toEqual(["SUMIF", "SUMIFS"]);
   });
 
+  it("has the names of the language of the functions first, in their order", () => {
+    const spanish = buildFunctionList(null, "es");
+    const names = (prefix: string) => filterFunctions(prefix, spanish, "es").map((f) => f.es);
+    expect(names("sumar")).toEqual(["SUMAR.SI", "SUMAR.SI.CONJUNTO"]);
+    expect(names("si")[0]).toBe("SI");
+    expect(names("vloo")).toEqual(["BUSCARV"]);
+    expect(names("ano")[0]).toBe("AÑO");
+  });
+
   it("matches Spanish names after English ones", () => {
-    expect(filterFunctions("BUSCARV", list)[0].name).toBe("VLOOKUP");
-    const si = filterFunctions("SI", list).map((f) => f.name);
+    expect(filterFunctions("BUSCARV", list, "en")[0].name).toBe("VLOOKUP");
+    const si = filterFunctions("SI", list, "en").map((f) => f.name);
     expect(si[0]).toBe("SIGN");
     expect(si).toContain("IF");
     expect(si.indexOf("IF")).toBeGreaterThan(si.indexOf("SIN"));
   });
 
   it("adds 'contains' matches for 3+ characters", () => {
-    expect(filterFunctions("LOOKUP", list).map((f) => f.name)).toEqual(["LOOKUP", "HLOOKUP", "VLOOKUP", "XLOOKUP"]);
-    expect(filterFunctions("UP", list).map((f) => f.name)).toEqual(["UPPER"]);
+    expect(filterFunctions("LOOKUP", list, "en").map((f) => f.name)).toEqual(["LOOKUP", "HLOOKUP", "VLOOKUP", "XLOOKUP"]);
+    expect(filterFunctions("UP", list, "en").map((f) => f.name)).toEqual(["UPPER"]);
   });
 });
 

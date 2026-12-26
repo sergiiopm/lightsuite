@@ -1,28 +1,11 @@
+import { t } from "@/app/i18n";
 import type { FidelityFeature, FidelityWarning } from "@/engine/contract";
 
-// Spanish wording for the fidelity banner shown after opening a file
+// Wording for the fidelity banner shown after opening a file
 // (`DocumentInfo.warnings`) and after saving (`SaveResult.lost`).
 
-const FEATURE_LABELS: Record<FidelityFeature, readonly [singular: string, plural: string]> = {
-  charts: ["gráfico", "gráficos"],
-  images: ["imagen", "imágenes"],
-  shapes: ["forma", "formas"],
-  comments: ["comentario", "comentarios"],
-  dataValidation: ["validación de datos", "validaciones de datos"],
-  autoFilter: ["autofiltro", "autofiltros"],
-  conditionalFormatting: ["formato condicional", "formatos condicionales"],
-  pivotTables: ["tabla dinámica", "tablas dinámicas"],
-  tables: ["tabla", "tablas"],
-  macros: ["macros", "macros"],
-  externalLinks: ["vínculo externo", "vínculos externos"],
-  sparklines: ["minigráfico", "minigráficos"],
-  slicers: ["segmentación", "segmentaciones"],
-  other: ["otro elemento", "otros elementos"],
-};
-
 export function featureLabel(feature: FidelityFeature, count = 1): string {
-  const [singular, plural] = FEATURE_LABELS[feature];
-  return count === 1 ? singular : plural;
+  return t(`msg.${feature}`, { count });
 }
 
 /** "3 gráficos", "1 comentario", "macros". */
@@ -38,33 +21,47 @@ export interface FidelitySummary {
   readonly editable: ReadonlyArray<string>;
   /** Dropped when saving as .xlsx. */
   readonly lost: ReadonlyArray<string>;
-  /** Banner text, or null when nothing will be lost. */
+  /** What is in the file and is not seen, or is seen and does not work. Null when there is nothing of that. */
+  readonly limits: string | null;
+  /** Banner text, or null when nothing will be lost and every result is right. */
   readonly message: string | null;
 }
 
-function joinEs(items: ReadonlyArray<string>): string {
+export function joinList(items: ReadonlyArray<string>): string {
   if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`;
+  return `${items.slice(0, -1).join(", ")} ${t("msg.and")} ${items[items.length - 1]}`;
 }
 
 export function summarizeFidelity(warnings: ReadonlyArray<FidelityWarning>): FidelitySummary {
   const pick = (onSave: FidelityWarning["onSave"]) =>
-    warnings.filter((w) => w.onSave === onSave && w.count > 0).map(describeWarning);
+    warnings.filter((w) => w.onSave === onSave && w.count > 0 && w.feature !== "formulas" && w.feature !== "formatting").map(describeWarning);
   const lost = pick("lost");
+  const different = warnings.find((w) => w.feature === "formulas" && w.onSave !== "lost");
+  const formulas = different?.count ?? 0;
+  const unread = warnings.find((w) => w.feature === "formulas" && w.onSave === "lost")?.count ?? 0;
+  const messages: string[] = [];
+  if (lost.length > 0) {
+    messages.push(t("msg.willLose", { list: joinList(lost) }));
+  }
+  if (formulas > 0) {
+    messages.push(t("msg.formulasDiffer", { count: formulas }));
+    const cells = different?.cells ?? [];
+    if (cells.length > 0) messages.push(t(cells.length < formulas ? "msg.formulasSome" : "msg.formulasWhere", { count: cells.length, list: joinList(cells) }));
+  }
+  if (warnings.some((w) => w.feature === "formatting")) {
+    messages.push(t("msg.xlsFormats"));
+  }
+  if (unread > 0) {
+    messages.push(t("msg.formulasFixed", { count: unread }));
+  }
+  const some = (features: ReadonlyArray<FidelityFeature>) => joinList(warnings.filter((w) => w.onSave === "preserved" && w.count > 0 && features.includes(w.feature)).map(describeWarning));
+  const unseen = some(["shapes", "slicers", "sparklines", "chartSheets"]);
+  const still = some(["pivotTables", "externalLinks", "macros"]);
   return {
+    limits: unseen || still ? [unseen && t("msg.unseen", { list: unseen }), still && t("msg.still", { list: still }), t("msg.nothingLost")].filter(Boolean).join(" ") : null,
     preserved: pick("preserved"),
     editable: pick("editable"),
     lost,
-    message:
-      lost.length === 0
-        ? null
-        : `Este archivo contiene ${joinEs(lost)} que Sheetlight no admite: se perderán al guardarlo.`,
+    message: messages.length === 0 ? null : messages.join(" "),
   };
-}
-
-/** Message after a save that dropped features (`SaveResult.lost`). */
-export function lostOnSaveMessage(lost: ReadonlyArray<FidelityFeature>): string | null {
-  if (lost.length === 0) return null;
-  const labels = lost.map((f) => featureLabel(f, 2));
-  return `Se guardó el archivo sin ${joinEs(labels)}.`;
 }

@@ -36,7 +36,7 @@ export interface InteractionHost {
   editRequest(req: EditRequest): void;
   unhandledKey(e: KeyboardEvent): void;
   contextMenu(e: GridContextMenuEvent): void;
-  filterButton(col: number, anchor: DOMRect): void;
+  filterButton(row: number, col: number, anchor: DOMRect): void;
   /** Local (optimistic) axis size change while dragging; full repaint. */
   resizeAxis(axis: "row" | "col", index: number, size: number): void;
   setResizeGuide(guide: { axis: "col" | "row"; index: number } | null): void;

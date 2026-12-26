@@ -1,4 +1,7 @@
+import { invoke } from "@tauri-apps/api/core";
 import type { CsvOptions } from "@/engine/contract";
+import { isTauri } from "@/lib/is-tauri";
+import type { FunctionsLanguage } from "@/lib/locale";
 
 /**
  * User settings persisted in localStorage: theme, recent files, default font
@@ -8,13 +11,16 @@ import type { CsvOptions } from "@/engine/contract";
 
 export type ThemePreference = "light" | "dark" | "system";
 
+/** How numbers and dates are written: as Windows says, or as in one of the two languages. */
+export type RegionChoice = "system" | FunctionsLanguage;
+
 export interface CsvDefaults {
   /** null = auto-detect when opening. */
   readonly delimiter: CsvOptions["delimiter"];
   readonly encoding: CsvOptions["encoding"];
   readonly decimal: CsvOptions["decimal"];
-  /** Delimiter used when saving as CSV (Excel ES uses ";"). */
-  readonly saveDelimiter: NonNullable<CsvOptions["delimiter"]>;
+  /** Delimiter used when saving as CSV; null = the mark between lists of the region, as Excel. */
+  readonly saveDelimiter: CsvOptions["delimiter"];
 }
 
 export interface AppSettings {
@@ -22,7 +28,13 @@ export interface AppSettings {
   readonly recentFiles: ReadonlyArray<string>;
   readonly defaultFont: { readonly family: string; readonly size: number };
   readonly csv: CsvDefaults;
+  readonly region: RegionChoice;
+  /** Language of the names of the functions; null = that of the interface. */
+  readonly functions: FunctionsLanguage | null;
 }
+
+/** Of a new installation. */
+export const INITIAL_REGION: RegionChoice = "system";
 
 export const MAX_RECENT_FILES = 12;
 
@@ -30,7 +42,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
   recentFiles: [],
   defaultFont: { family: "Calibri", size: 11 },
-  csv: { delimiter: null, encoding: null, decimal: null, saveDelimiter: ";" },
+  csv: { delimiter: null, encoding: null, decimal: null, saveDelimiter: null },
+  region: INITIAL_REGION,
+  functions: null,
 };
 
 const STORAGE_KEY = "sheetlight-settings";
@@ -59,7 +73,7 @@ function defaultStorage(): SettingsStorage {
 }
 
 const DELIMITERS = new Set([",", ";", "\t", "|"]);
-const ENCODINGS = new Set(["utf-8", "utf-16le", "windows-1252"]);
+const ENCODINGS = new Set(["utf-8", "utf-8-bom", "utf-16le", "utf-16be", "windows-1252"]);
 
 function pick<T>(value: unknown, allowed: Set<unknown>, fallback: T): T {
   return allowed.has(value) ? (value as T) : fallback;
@@ -76,6 +90,8 @@ export function parseSettings(raw: unknown, legacyTheme?: string | null): AppSet
   const size = typeof font.size === "number" && font.size >= 6 && font.size <= 72 ? font.size : DEFAULT_SETTINGS.defaultFont.size;
   const family = typeof font.family === "string" && font.family.trim() ? font.family.trim() : DEFAULT_SETTINGS.defaultFont.family;
   const csv = (data.csv && typeof data.csv === "object" ? data.csv : {}) as Record<string, unknown>;
+  // Before there was a region, `;` was what everybody had without having chosen it.
+  const unchosen = data.region === undefined && csv.saveDelimiter === ";";
   return {
     theme,
     recentFiles,
@@ -84,8 +100,10 @@ export function parseSettings(raw: unknown, legacyTheme?: string | null): AppSet
       delimiter: pick(csv.delimiter, DELIMITERS, null),
       encoding: pick(csv.encoding, ENCODINGS, null),
       decimal: pick(csv.decimal, new Set([".", ","]), null),
-      saveDelimiter: pick(csv.saveDelimiter, DELIMITERS, DEFAULT_SETTINGS.csv.saveDelimiter),
+      saveDelimiter: unchosen ? null : pick(csv.saveDelimiter, DELIMITERS, null),
     },
+    region: pick(data.region, new Set(["system", "es", "en"]), INITIAL_REGION),
+    functions: pick(data.functions, new Set(["es", "en"]), null),
   };
 }
 
@@ -131,7 +149,10 @@ export interface SettingsStore {
   subscribe(listener: () => void): () => void;
 }
 
-export function createSettingsStore(storage: SettingsStorage = defaultStorage()): SettingsStore {
+/** Told of each change of the recent files. */
+export type RecentCopy = (change: "add" | "forget" | "clear", path?: string) => void;
+
+export function createSettingsStore(storage: SettingsStorage = defaultStorage(), copy?: RecentCopy): SettingsStore {
   let state = loadSettings(storage);
   const listeners = new Set<() => void>();
   const set = (next: AppSettings) => {
@@ -147,12 +168,15 @@ export function createSettingsStore(storage: SettingsStorage = defaultStorage())
     },
     addRecentFile(path) {
       set({ ...state, recentFiles: withRecentFile(state.recentFiles, path) });
+      copy?.("add", path);
     },
     removeRecentFile(path) {
       set({ ...state, recentFiles: withoutRecentFile(state.recentFiles, path) });
+      copy?.("forget", path);
     },
     clearRecentFiles() {
       set({ ...state, recentFiles: [] });
+      copy?.("clear");
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -165,8 +189,13 @@ export function createSettingsStore(storage: SettingsStorage = defaultStorage())
 
 let appSettings: SettingsStore | null = null;
 
+/** `recent.json`, for the launcher of the suite. Failing to write it is not an error for the user. */
+const copyRecent: RecentCopy = (change, path) => {
+  if (isTauri()) void invoke(`${change}_recent`, { path }).catch(() => {});
+};
+
 /** The app-wide settings store (localStorage). */
 export function getSettingsStore(): SettingsStore {
-  appSettings ??= createSettingsStore();
+  appSettings ??= createSettingsStore(undefined, copyRecent);
   return appSettings;
 }

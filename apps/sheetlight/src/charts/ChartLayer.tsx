@@ -1,3 +1,4 @@
+import { t } from "@/app/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChartSpec, SheetMeta, WorkbookEngine } from "@/engine/contract";
 import type { CellRange, DocumentId, SheetId } from "@/engine/types";
@@ -7,7 +8,9 @@ import { ChartDialog, type ChartDialogEdit, type ChartDialogInsert, type ChartDr
 import { onChartInsertRequest, type ChartInsertRequest } from "@/charts/commands";
 import { ChartLayerController } from "@/charts/controller";
 import { anchorNextTo } from "@/charts/geometry";
-import { currentRegion, trimEmpty } from "@/charts/infer";
+import { trimEmpty } from "@/charts/infer";
+import { CHART_VARIANTS, variantOf } from "@/charts/variants";
+import type { SelectedChart } from "@/hooks/chart-integration";
 
 export interface ChartLayerProps {
   readonly engine: WorkbookEngine;
@@ -17,6 +20,8 @@ export interface ChartLayerProps {
   readonly readOnly?: boolean;
   /** Optional sink for user-facing errors (Spanish). */
   readonly onError?: (message: string) => void;
+  /** The chart that has the selection, for the bar. */
+  readonly onSelect?: (chart: SelectedChart | null) => void;
 }
 
 type DialogState = { request: ChartDialogInsert | ChartDialogEdit; sheets: ReadonlyArray<SheetMeta> };
@@ -30,8 +35,9 @@ async function sourceBlock(engine: WorkbookEngine, doc: DocumentId, sheet: Sheet
   const range = req.ranges[0];
   if (!range) return null;
   if (range.r0 === range.r1 && range.c0 === range.c1) {
-    const region = await currentRegion(engine, doc, sheet, req.active);
-    return region.r0 === region.r1 && region.c0 === region.c1 ? null : region;
+    const { row, col } = req.active;
+    const list = (await engine.listAt(doc, sheet, { r0: row, c0: col, r1: row, c1: col }))?.range;
+    return !list || (list.r0 === list.r1 && list.c0 === list.c1) ? null : list;
   }
   const info = await engine.getSheetInfo(doc, sheet);
   const used = info.usedRange;
@@ -52,12 +58,14 @@ async function sourceBlock(engine: WorkbookEngine, doc: DocumentId, sheet: Sheet
  * with the grid's handle; it renders nothing in React except the chart dialog
  * and context menu (chart elements live in `grid.getOverlayHost()`).
  */
-export function ChartLayer({ engine, doc, sheet, grid, readOnly = false, onError }: ChartLayerProps) {
+export function ChartLayer({ engine, doc, sheet, grid, readOnly = false, onError, onSelect }: ChartLayerProps) {
   const controllerRef = useRef<ChartLayerController | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
 
   const openEdit = useCallback(async (chart: ChartSpec) => {
     const sheets = controllerRef.current?.getSheets() ?? (await engine.getDocumentInfo(doc)).sheets;
@@ -76,12 +84,29 @@ export function ChartLayer({ engine, doc, sheet, grid, readOnly = false, onError
         onEdit: (chart) => void openEdit(chart),
         onContextMenu: (chart, x, y) => setMenu({ chart, x, y }),
         onError: (message) => onErrorRef.current?.(message),
+        onSelectionChange: (id) => onSelectRef.current?.(id === null ? null : {
+          get variant() {
+            const chart = controller.getChart(id);
+            return chart ? variantOf(chart.type, chart.grouping).id : null;
+          },
+          edit: () => {
+            const chart = controller.getChart(id);
+            if (chart) void openEdit(chart);
+          },
+          setVariant: (variant) => {
+            const to = CHART_VARIANTS.find((item) => item.id === variant);
+            if (to) void controller.changeType(id, to.type, to.grouping);
+          },
+          copyImage: () => void controller.copyAsImage(id),
+          remove: () => void controller.deleteChart(id),
+        }),
       },
     });
     controllerRef.current = controller;
     controller.start();
     return () => {
       controller.dispose();
+      onSelectRef.current?.(null);
       if (controllerRef.current === controller) controllerRef.current = null;
       setMenu(null);
     };
@@ -95,12 +120,12 @@ export function ChartLayer({ engine, doc, sheet, grid, readOnly = false, onError
           try {
             const [range, info] = await Promise.all([sourceBlock(engine, doc, sheet, req), engine.getDocumentInfo(doc)]);
             if (!range) {
-              onErrorRef.current?.("Seleccione un rango con datos para crear el gráfico.");
+              onErrorRef.current?.(t("chart.needsData"));
               return;
             }
             setDialog({ request: { mode: "insert", range }, sheets: info.sheets });
           } catch {
-            onErrorRef.current?.("No se pudo leer la selección.");
+            onErrorRef.current?.(t("chart.readFailed"));
           }
         })();
       }),
