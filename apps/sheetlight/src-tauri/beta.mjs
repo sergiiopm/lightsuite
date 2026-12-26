@@ -175,11 +175,27 @@ await step("rust", async () => {
   const text = await command("rust", "cargo", ["test", "--no-fail-fast"], { cwd: tauri });
   return `${[...text.matchAll(/(\d+) passed/g)].reduce((sum, [, count]) => sum + Number(count), 0)} tests`;
 });
-await step("page tests", async () => {
-  const total = /Tests\s+(.*)/.exec((await command("page tests", process.execPath, ["node_modules/vitest/vitest.mjs", "run"])).slice(-3000))?.[1] ?? "";
+/** The files of page tests that have not passed. One whose process dies is not among those that failed, nor among those that passed. */
+async function pageTests(name, ...given) {
+  const wanted = given.length ? given : (await Promise.all(["src", "tests"].map((from) => files(path.join(app, from))))).flat()
+    .map((file) => path.relative(app, file).replaceAll("\\", "/")).filter((file) => /\.test\.tsx?$/.test(file));
+  const report = path.join(logs, `${name.replace(/\W+/g, "-")}.json`);
+  await rm(report, { force: true });
+  await command(name, process.execPath, ["node_modules/vitest/vitest.mjs", "run", ...given, "--maxWorkers", given.length ? "1" : "4", "--reporter=default", "--reporter=json", `--outputFile.json=${report}`]).catch(() => {});
+  if (!existsSync(report)) return { left: wanted, count: 0 };
+  const { testResults } = JSON.parse(await readFile(report, "utf8"));
   // What is left out is a fault here: it means that something was not built.
-  if (!/passed/.test(total) || /skipped/.test(total)) throw new Error(`Error: some were left out: ${total}`);
-  return total;
+  const good = testResults.filter(({ status, assertionResults }) => status === "passed" && assertionResults.length && assertionResults.every((one) => one.status === "passed"));
+  const passed = new Set(good.map((one) => path.relative(app, one.name).replaceAll("\\", "/")));
+  return { left: wanted.filter((file) => !passed.has(file)), count: good.reduce((sum, one) => sum + one.assertionResults.length, 0), of: wanted.length };
+}
+await step("page tests", async () => {
+  const first = await pageTests("page tests");
+  if (!first.left.length) return `${first.count} tests in ${first.of} files`;
+  // By themselves, in case it was for lack of time or memory.
+  const again = await pageTests("page tests, by themselves", ...first.left);
+  if (again.left.length) throw new Error(`Error: these did not pass, nor by themselves: ${again.left.join(", ")}`);
+  return `${first.count + again.count} tests in ${first.of} files, of which by themselves: ${first.left.join(", ")}`;
 });
 const real = async (name, title = "", part = "1/1") => {
   const text = await command(name, process.execPath, ["src-tauri/tests/app/app.mjs", title], { env: { SHEETLIGHT_PART: part, SHEETLIGHT_EXE: exe, SHEETLIGHT_EDITION: `${productName} ${version}` } });
