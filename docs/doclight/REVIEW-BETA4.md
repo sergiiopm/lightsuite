@@ -139,3 +139,11 @@ Those that could delete stay inside the box: `Ctrl+A`, `Ctrl+Shift+End` and `Ctr
 
 ### Not checked
 Pasting a chart and adding a link in a file with those types: the test did not manage to add them. A comment with a link, and a file really written by LibreOffice 5. Installing and updating, which are tested elsewhere.
+
+## Beta 6
+
+26 December 2026. `doclight-beta.exe` of ccf82a0 (SHA-256 `760dfa59…711a31`). **Verdict: deliver.**
+- **The `GRAVE` is fixed.** The two routes, a comment with a link that comes pasted, and the mail merge (three letters and one document, with charts and a picture in the header), each in packages without the default for `rels` and without any default. Word opens all of them, with their pictures, charts and links.
+- **Eight real files without any default**, from the public tests of LibreOffice: five written by LibreOffice 5, one by 4.2, one by Word and one with a prefix in its types. In each, some text, a picture in the header and a picture in a note, saved apart. Word opens the 24. They are less rare than was said above: 89 of the 1,539 files there have none.
+- **Nothing else moved.** Ten documents with the usual types, a letter and then a picture in each: `[Content_Types].xml` is the same byte for byte as with beta 5, and so is every other part but the date in `core.xml`. Word opens the 20.
+- **The text box** that grows has 114.6 points, as in Word, its PDF has the eight lines, and undoing gives back the document of the file. The other known limits of beta 5 stay.
