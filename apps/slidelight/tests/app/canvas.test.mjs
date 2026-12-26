@@ -72,7 +72,7 @@ function canvas(t) {
     },
     /** A command by its menu, with the mouse. */
     async item(id) {
-      const menu = id.startsWith("insert") ? "Insertar" : /front|back|forward|backward|group/.test(id) ? "Ordenar" : "Alinear";
+      const menu = id.startsWith("insert") ? "Formas" : /front|back|forward|backward|group/.test(id) ? "Ordenar" : "Alinear";
       await page.click(`.bar [aria-label="${menu}"]`);
       await page.click(`.ui-pop:popover-open [data-command="${id}"]`);
     },
@@ -122,6 +122,7 @@ export const failed = await run("canvas", {
   async "a shape is taken, moved, stopped at the others, and undone"() {
     file = await t.open("03-drawing.pptx");
     before = await parts(file);
+    await until(() => t.page.evaluate(() => /más simples que PowerPoint, sin .*la trama exacta/.test(document.querySelector(".notices")?.innerText)), "what is drawn simpler is not said");
     await t.click(100, 80);
     await t.chosenIs("Rectángulo 1");
     await t.boxIs(2, [40, 40, 213.3, 120], 6);

@@ -17,6 +17,11 @@ page.setDefaultTimeout(8000);
 await page.waitForSelector(".live .slide");
 await until(() => page.evaluate(() => document.querySelector(".live .slide").shadowRoot.querySelectorAll(".s").length > 0), "not drawn");
 
+// The notice of what is drawn simpler takes a strip of the window, and the slide that fits is smaller meanwhile.
+await page.click('.notices [aria-label="Cerrar aviso"]');
+await until(async () => (await page.locator(".notice").count()) === 0, "the notice stays");
+await page.waitForTimeout(200);
+
 const slide = () => page.evaluate(() => { const { x, y, width } = document.querySelector(".live .slide").getBoundingClientRect(); return { x, y, scale: width / 1280 }; });
 const at = async (x, y) => { const box = await slide(); return [box.x + x * box.scale, box.y + y * box.scale]; };
 const under = async ([left, top]) => { const box = await slide(); return [(left - box.x) / box.scale, (top - box.y) / box.scale]; };
@@ -106,7 +111,7 @@ const failed = await run("zoom", {
       near(await saved(2), old, 0.01);
     }
     await picture("zoom-grande");
-    await page.click('.bar [aria-label="Insertar"]');
+    await page.click('.bar [aria-label="Formas"]');
     await page.click('.ui-pop:popover-open [data-command="insert.rect"]');
     const [from, to] = [[600, 300], [800, 420]];
     const [a, b] = [await under(from), await under(to)];

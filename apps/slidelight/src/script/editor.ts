@@ -617,6 +617,23 @@ export class ScriptEditor {
     if (target !== null) this.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, target)).scrollIntoView());
   }
 
+  /** Writes over the title of a slide and some of its lines, one after another. False when they are not there. */
+  writeOver(slide: number, title: boolean, lines: readonly number[], text: string): boolean {
+    const { state } = this.view;
+    let [from, to] = [Infinity, 0];
+    state.doc.forEach((node, pos) => {
+      if (node.attrs.id === slide) node.forEach((child, offset) => {
+        if (child.type.name === "title" ? !title : child.type !== schema.nodes.line || !lines.includes(child.attrs.id as number)) return;
+        from = Math.min(from, pos + 2 + offset);
+        to = pos + offset + child.nodeSize;
+      });
+    });
+    if (from > to) return false;
+    this.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
+    this.view.dispatch(typed(this.view.state, text));
+    return true;
+  }
+
   /** Where the selection is, by the numbers of slides and lines, so it survives a change of the text. */
   caret(state = this.view.state): string {
     const place = (pos: number) => {

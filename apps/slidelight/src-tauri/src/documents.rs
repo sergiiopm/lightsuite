@@ -40,6 +40,8 @@ pub struct Lacks {
     pub fonts: Vec<String>,
     /// Slides with something that is not drawn, and its kinds. `slide` is one that cannot be drawn at all.
     pub objects: Vec<(u32, Vec<String>)>,
+    /// Slides with something that is drawn simpler than PowerPoint does, and its kinds.
+    pub simpler: Vec<(u32, Vec<String>)>,
 }
 
 /// Mirrors `ReelAt` in `backend.ts`.
@@ -385,6 +387,9 @@ impl Store {
             };
             if !found.objects.is_empty() {
                 all.objects.push((slide, found.objects));
+            }
+            if !found.simpler.is_empty() {
+                all.simpler.push((slide, found.simpler));
             }
             all.fonts.extend(found.fonts);
         }

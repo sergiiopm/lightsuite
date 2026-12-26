@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::arrange::{holds_script, End, Kind, ShapeView, Shift, Stack};
+use crate::arrange::{holds_script, End, Route, ShapeView, Shift, Stack};
 use crate::clip::Clip;
 use crate::compose::{LayoutView, Theme, LOOKS};
 use crate::deck::{parse, Deck};
@@ -77,14 +77,18 @@ pub enum Edit {
     /// What is on the clipboard, by its key: see [`Session::offer`].
     Paste { slide: u32, clip: String },
     /// Left, top, width and height, in EMU.
-    Shape { slide: u32, kind: Kind, at: [i64; 4] },
+    Shape { slide: u32, kind: String, at: [i64; 4] },
     /// A new line, or the ends of one there is.
     Line {
         slide: u32,
         #[serde(default)]
         line: Option<ShapeKey>,
+        /// For a new one, also the next.
         #[serde(default)]
-        arrow: bool,
+        route: Route,
+        /// At its start and at its end.
+        #[serde(default)]
+        arrows: [bool; 2],
         ends: [End; 2],
     },
     Notes { slide: u32, text: String },
@@ -592,15 +596,15 @@ impl Session {
                 Ok(())
             }
             Edit::Shape { slide, kind, at } => {
-                self.made = vec![self.deck.add_shape(self.index(slide)?, kind, at, &self.lang)?];
+                self.made = vec![self.deck.add_shape(self.index(slide)?, &kind, at, &self.lang)?];
                 Ok(())
             }
-            Edit::Line { slide, line, arrow, ends } => {
+            Edit::Line { slide, line, route, arrows, ends } => {
                 let index = self.index(slide)?;
                 match line {
                     Some(line) => self.deck.set_ends(index, line, ends),
                     None => {
-                        self.made = vec![self.deck.insert_line(index, arrow, ends, self.spanish())?];
+                        self.made = vec![self.deck.insert_line(index, route, arrows, ends, self.spanish())?];
                         Ok(())
                     }
                 }

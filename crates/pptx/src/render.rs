@@ -31,6 +31,8 @@ pub struct Lacks {
     /// Kinds of the charts and other objects shown as an empty box, one for each. Also `layout`, `theme`, `picture` and `linked`,
     /// which are not in the file.
     pub objects: Vec<String>,
+    /// Kinds of what is drawn, but simpler than PowerPoint does. See `simpler.rs` of `crates/drawing`.
+    pub simpler: Vec<String>,
 }
 
 /// What a slide gives to its shapes.
@@ -146,6 +148,9 @@ impl Deck {
             let shapes = |s: &Src, body: &mut String| {
                 if let Some(tree) = s.doc.root().and_then(|r| path(s.doc, r, &["cSld", "spTree"])) {
                     canvas.tree(*s, tree, Space::PAGE, &None, body);
+                    for n in s.doc.elements(tree).filter(|&n| s.part == slide.srcs[0].part || placeholder(s.doc, n).is_none()) {
+                        canvas.look_over(*s, n);
+                    }
                 }
             };
             let layout = slide.srcs.get(1);
@@ -171,7 +176,7 @@ impl Deck {
             }
             objects.extend(slide.gone.take());
             objects.extend(lacks.objects);
-            Ok((section, slide.media.take(), Lacks { fonts: lacks.fonts, objects }))
+            Ok((section, slide.media.take(), Lacks { fonts: lacks.fonts, objects, simpler: lacks.simpler }))
         })
     }
 }

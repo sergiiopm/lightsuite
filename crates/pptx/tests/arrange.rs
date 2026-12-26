@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use std::path::PathBuf;
 
-use pptx::{Deck, Edit, End, Kind, Session, Shape, ShapeKey, ShapeView, Shift, Stack, To};
+use pptx::{Deck, Edit, End, Route, Session, Shape, ShapeKey, ShapeView, Shift, Stack, To};
 
 const ALL: [&str; 10] = ["01-text", "02-shapes", "03-drawing", "04-tables", "05-smartart", "06-media", "07-motion", "08-structure", "09-objects", "11-modern-comments"];
 
@@ -226,15 +226,42 @@ fn stacking_keeps_everything_and_only_moves_it() {
 }
 
 #[test]
+fn every_shape_of_the_gallery() {
+    let mut deck = open("01-text");
+    let all: Vec<&str> = pptx::gallery().collect();
+    assert!(all.len() > 30);
+    let cell = |i: usize| [200_000 + 1_300_000 * (i % 9) as i64, 200_000 + 1_300_000 * (i / 9) as i64, 1_000_000, 1_000_000];
+    let made: Vec<ShapeKey> = all.iter().enumerate().map(|(i, k)| deck.add_shape(1, k, cell(i), "es-ES").unwrap()).collect();
+    let lines = [(Route::Straight, [true; 2]), (Route::Elbow, [false; 2]), (Route::Elbow, [false, true]), (Route::Curve, [false; 2]), (Route::Curve, [false, true])];
+    for (i, (route, arrows)) in lines.into_iter().enumerate() {
+        let [x, y, w, h] = cell(all.len() + i).map(|v| v as f64);
+        // Up and to the left as well.
+        let (a, b) = (End { x, y, to: None }, End { x: x + w, y: y + h, to: None });
+        deck.insert_line(1, route, arrows, if i % 2 == 0 { [a, b] } else { [b, a] }, true).unwrap();
+    }
+    let xml = text(&deck, "ppt/slides/slide2.xml");
+    for (key, name) in made.iter().zip(&all) {
+        assert!(xml.contains(&format!("prst=\"{name}\"")), "{name}");
+        let v = view(&deck, 1, *key);
+        assert!(v.writes && !v.sites.is_empty(), "{name}");
+        let outline = pptx::outline(name, 100.0, 80.0).unwrap();
+        assert!(outline.iter().all(|p| p.d.starts_with('M') && !p.d.contains("NaN")) && !outline.is_empty(), "{name}");
+    }
+    assert!(xml.contains("<a:headEnd type=\"triangle\"/><a:tailEnd type=\"triangle\"/>"));
+    assert!(deck.add_shape(1, "swooshArrow", cell(0), "es").is_err(), "only those of the gallery");
+    assert_eq!(changed("01-text", &deck, "gallery"), ["ppt/slides/slide2.xml"]);
+}
+
+#[test]
 fn new_shapes_lines_and_copies() {
     let mut deck = open("02-shapes");
-    let kinds = [Kind::Text, Kind::Rect, Kind::RoundRect, Kind::Ellipse, Kind::Triangle, Kind::RightArrow];
-    let made: Vec<ShapeKey> = kinds.iter().enumerate().map(|(i, k)| deck.add_shape(0, *k, [300_000 + 1_900_000 * i as i64, 400_000, 1_500_000, 900_000], "es-ES").unwrap()).collect();
+    let kinds = ["text", "rect", "roundRect", "ellipse", "triangle", "rightArrow"];
+    let made: Vec<ShapeKey> = kinds.iter().enumerate().map(|(i, k)| deck.add_shape(0, k, [300_000 + 1_900_000 * i as i64, 400_000, 1_500_000, 900_000], "es-ES").unwrap()).collect();
     let (a, b) = (view(&deck, 0, made[1]), view(&deck, 0, made[3]));
     assert_eq!((a.sites.len(), b.sites.len()), (4, 8));
     // Joined to the bottom of one and to the bottom of the other, wherever they say they are.
     let to = |v: &ShapeView, site: usize| End { x: 0.0, y: 0.0, to: Some(To { id: v.id, nth: v.nth, site }) };
-    let line = deck.insert_line(0, true, [to(&a, 3), to(&b, 0)], true).unwrap();
+    let line = deck.insert_line(0, Route::Straight, [false, true], [to(&a, 3), to(&b, 0)], true).unwrap();
     let ends = |d: &Deck| {
         let v = view(d, 0, line);
         let (l, r) = (v.x, v.x + v.w);
@@ -312,7 +339,7 @@ fn an_empty_placeholder_is_written_in() {
 fn undo_takes_back_every_edit_of_the_canvas() {
     let (mut s, slide) = session("02-shapes");
     let first = s.bytes().unwrap();
-    let c = s.apply(Edit::Shape { slide, kind: Kind::Text, at: [0, 0, 900_000, 400_000] }, false, None, None).unwrap();
+    let c = s.apply(Edit::Shape { slide, kind: "text".into(), at: [0, 0, 900_000, 400_000] }, false, None, None).unwrap();
     let one = c.made[0];
     s.apply(Edit::Text { slide, id: one.id, nth: 0, text: "A\nB".into(), runs: None, cell: None, grow: Some([0, 123_000]) }, false, None, None).unwrap();
     assert_eq!(s.shapes(slide).unwrap().last().unwrap().h, 523_000.0);

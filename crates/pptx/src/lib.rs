@@ -33,7 +33,7 @@ mod tables;
 mod template;
 mod text;
 
-pub use arrange::{End, Kind, ShapeView, Shift, Stack, To};
+pub use arrange::{gallery, outline, End, Route, ShapeView, Shift, Stack, To};
 pub use clip::Clip;
 pub use comments::Remark;
 pub use deck::Deck;

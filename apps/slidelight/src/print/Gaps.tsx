@@ -3,20 +3,22 @@ import { useEffect, useState } from "react";
 import { getLanguage, t } from "@/app/i18n";
 import type { Lacks } from "~/app/backend";
 import type { Deck } from "~/app/deck";
-import { lackName, lacksOf, MISSING } from "./lacks";
+import { lackName, lacksOf, MISSING, simplerSaid } from "./lacks";
 
 /** Lines that fit without a bar of their own. */
 const MOST = 4;
 
 export function Gaps({ deck, hidden }: { deck: Deck; hidden: boolean }) {
-  const [lacks, setLacks] = useState<Lacks["objects"]>([]);
+  const [lacks, setLacks] = useState<Omit<Lacks, "fonts">>({ objects: [], simpler: [] });
   useEffect(() => {
     let stale = false;
-    void lacksOf(deck).then(({ objects }) => { if (!stale) setLacks(objects); }, () => undefined);
+    void lacksOf(deck).then((all) => { if (!stale) setLacks(all); }, () => undefined);
     return () => { stale = true; };
   }, [deck]);
-  const found = lacks.filter(([slide]) => deck.slides.has(slide) && (hidden || !deck.slides.get(slide)!.hidden));
-  if (!found.length) return null;
+  const goes = ([slide]: [number, ...unknown[]]) => deck.slides.has(slide) && (hidden || !deck.slides.get(slide)!.hidden);
+  const found = lacks.objects.filter(goes);
+  const simpler = simplerSaid(lacks.simpler.filter(goes));
+  if (!found.length) return simpler ? <div className="print-gaps" role="note"><p>{simpler}</p></div> : null;
   const shown = found.length > MOST ? found.slice(0, MOST - 1) : found;
   const names = (kinds: string[]) => new Intl.ListFormat(getLanguage(), { type: "conjunction" }).format([...new Set(kinds)].map((kind, index) => {
     const name = lackName(kind);
@@ -31,6 +33,7 @@ export function Gaps({ deck, hidden }: { deck: Deck; hidden: boolean }) {
       </ul>
       {found.some(([, kinds]) => kinds.some((kind) => !MISSING.includes(kind))) && <p>{t("lacks.why")}</p>}
       {found.some(([, kinds]) => kinds.some((kind) => MISSING.includes(kind))) && <p>{t("lacks.whyMissing")}</p>}
+      {simpler && <p>{simpler}</p>}
     </div>
   );
 }

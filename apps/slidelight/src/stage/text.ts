@@ -92,8 +92,8 @@ export interface Writer {
   /** What is selected now, or was when the focus went away. */
   reach(): Reach;
   select(reach: Reach): void;
-  /** What is selected, or where the caret is, with its looks. */
-  taken(): Taken[];
+  /** What is selected, or where the caret is, with its looks. Or what is in another place. */
+  taken(where?: Reach): Taken[];
   /** The next letters look like this. */
   pend(wear: Wear, css: string): void;
   /** Another drawing of the same text, with the same place selected. */
@@ -195,8 +195,10 @@ export function writeIn(box: HTMLElement, root: ShadowRoot, given: readonly Styl
     const range = rangeOf(where);
     selection()?.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
   };
-  const taken = (): Taken[] => {
-    const { from, to } = reach();
+  const taken = (where?: Reach): Taken[] => {
+    const now = reach();
+    const { from, to } = where ?? now;
+    const isHere = now.from.para === from.para && now.from.at === from.at;
     const lines = linesOf(box);
     const caret = from.para === to.para && from.at === to.at;
     return lines.slice(from.para, to.para + 1).map((line, index) => {
@@ -208,8 +210,8 @@ export function writeIn(box: HTMLElement, root: ShadowRoot, given: readonly Styl
       const pieces = caret || !long ? [] : piecesOf(runs, start, end);
       if (!pieces.length) {
         // Where the caret is, a new letter goes on with the ones of its stretch.
-        const node = caret ? (selection()?.anchorNode ?? null) : line;
-        const inside = !away && node && line.contains(node) ? node : placeAt({ para, at: start })[0];
+        const node = caret && isHere ? (selection()?.anchorNode ?? null) : line;
+        const inside = !away && isHere && node && line.contains(node) ? node : placeAt({ para, at: start })[0];
         pieces.push({ wear: wearOf(stampOf(inside)), from: start, to: start });
       }
       return { para: own, index: first + para, pieces, all: start === 0 && end === long };
