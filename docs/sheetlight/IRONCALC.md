@@ -29,8 +29,8 @@ to go are the wrong values that come **without an error**, because nobody notice
 
 ## State
 
-25 December 2026. `Cargo.toml` points to the copy, commit `a3e36092deed627b21f9f6680c15214672f3077d`:
-IronCalc 0.9.1 (`119aada6`) and the 19 corrections below. Built from there, all the tests pass, and so
+26 December 2026. `Cargo.toml` points to the copy, commit `ad0598b6b83a4aba5db8584fffa44c65c6eeab80`:
+IronCalc 0.9.1 (`119aada6`) and the 20 changes below. Built from there, all the tests pass, and so
 do `qa.ps1 roundtrip` (33 of 33) and `edit` (505 pairs, none refused or repaired by Excel).
 
 The pull requests are not sent, and only the branch `sheetlight` is on GitHub: the branches `pr/…` are in
@@ -46,7 +46,7 @@ Different from Excel, with `qa.ps1 values`:
 |---|---|---|
 | 341ec87, the one before | 40 | 800 |
 | 0.9.1, `119aada6` | 28 | 452 |
-| The copy, `a3e36092` | 17 | 111 |
+| The copy, `a3e36092` and `ad0598b6` | 17 | 111 |
 
 Going from 341ec87 to 0.9.1 broke nothing: it needed small changes in seven files, and all the tests pass.
 
@@ -77,6 +77,7 @@ and passes the tests by itself.
 | 17 | `formula-at` | A formula that is not in a cell (data validations), and tables that change | — | 16 | only in `sheetlight` |
 | 18 | `rules-without-format` | A conditional format without a format of its own painted with the first one of the workbook | yes | | only in `sheetlight` |
 | 19 | `single-values` | `@` before `ROUND(name,2)` and `INDEX` with `MATCH`; typed, they were saved as dynamic arrays | no | 6 | only in `sheetlight` |
+| 20 | `searched-ranges` | 5,000 `VLOOKUP` over 20,000 rows took 16 s at each edit: every one read the whole column | — | 4, 7 | only in `sheetlight` |
 
 0.9.1 already corrected `CONVERT` of temperatures, `SECOND`, `AGGREGATE`, `AREAS`, unions and
 intersections, `LOOKUP(2,1/(…))`, `UPPER("ß")` and dates of 1900.
@@ -107,6 +108,10 @@ Processor time of a full recalculation in a release build, alternating engines, 
 | `SUM`, `STDEV`, `MEDIAN` on 20,000 rows | 1.0 | 0.02 |
 | `SUMPRODUCT`, `SUM(IF(…))` on 20,000 rows | 0.5 | 0.35 |
 | `TEXT`, `VALUE` | 0.6 | 0.6 |
+
+5,000 formulas that search the same 20,000 rows, seconds of one evaluation in a release build (number 20):
+`VLOOKUP`, `INDEX(MATCH)` and `XLOOKUP` 0.03, `COUNTIF` and `SUMIF` 0.06, `SUMIFS` with two criteria 0.43. Before,
+16 for `VLOOKUP`. Where each formula reads another range (`SUMIF($A$2:A2,…)` copied down) nothing is shared: 12 s.
 
 The PC was in use. To repeat it on an idle one, with the copy and without it:
 `cd apps/sheetlight/src-tauri && cargo bench --bench engine -- recalc edit_big`.
