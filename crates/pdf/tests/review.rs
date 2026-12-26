@@ -999,3 +999,15 @@ fn the_piece_of_a_tag_can_be_an_object_of_its_own() {
         assert_eq!(left, 1, "{kids}");
     }
 }
+
+#[test]
+fn fields_written_inside_their_list_stay_and_a_signature_among_them_is_told() {
+    let form = "/AcroForm<</Fields[<</FT/Tx/T(one)/V(1)>><</T(two)/Kids[<</FT/Tx/T(three)/V(3)>>]>><</FT/Sig/T(signed)/V<</Type/Sig/ByteRange[0 1 2 3]/Contents<00>>>>>]>>";
+    let out = only(&pages(2, form, |_| String::new(), vec![]), &[1, 0]);
+    says(&out, "1 digital signatures");
+    let doc = load(&out.bytes);
+    let fields = array(&doc, sub(&doc, doc.catalog().unwrap(), b"AcroForm").unwrap(), b"Fields");
+    let named = |o: &Object| key(&doc, pdf::object::dict(&doc, o).unwrap(), b"T").as_str().map(text).unwrap();
+    assert_eq!(fields.iter().map(named).collect::<Vec<_>>(), ["one", "two"]);
+    assert_eq!(array(&doc, pdf::object::dict(&doc, &fields[1]).unwrap(), b"Kids").iter().map(named).collect::<Vec<_>>(), ["three"]);
+}

@@ -555,6 +555,36 @@ impl Fields<'_> {
     }
 }
 
+/// The list with a number for each field, and for those below. Some files write them inside the list, and the rest works by number.
+fn own_fields(doc: &mut Document, list: Vec<Object>, parent: Option<ObjectId>, seen: &mut HashSet<ObjectId>, depth: usize) -> Vec<Object> {
+    let mut own = Vec::with_capacity(list.len());
+    for field in list {
+        let id = match field {
+            Object::Reference(id) => id,
+            Object::Dictionary(mut d) => {
+                if let Some(parent) = parent {
+                    d.set("Parent", parent);
+                }
+                doc.add_object(d)
+            }
+            _ => continue,
+        };
+        own.push(id.into());
+        if depth > limits::DEPTH || !seen.insert(id) {
+            continue;
+        }
+        let kids = doc.get_dictionary(id).map_or_else(|_| Vec::new(), |d| array(doc, d, b"Kids").to_vec());
+        if !kids.is_empty() {
+            let inside = kids.iter().any(|kid| matches!(kid, Object::Dictionary(_)));
+            let kids = own_fields(doc, kids, Some(id), seen, depth + 1);
+            if let Some(d) = dict_mut(doc, id).filter(|_| inside) {
+                d.set("Kids", kids);
+            }
+        }
+    }
+    own
+}
+
 /// Takes out fields whose boxes are gone, signatures (no longer true) and the second form of XFA. Returns the signatures.
 fn prune_form(
     doc: &mut Document,
@@ -573,7 +603,8 @@ fn prune_form(
     let Some(mut form) = sub(doc, &catalog, b"AcroForm").cloned() else { return Ok(HashSet::new()) };
     let mut fields = Fields { notes, gone: away, seen: HashSet::new(), signed: Vec::new(), places: 0 };
     let mut left: Vec<Object> = Vec::new();
-    for field in array(doc, &form, b"Fields").to_vec() {
+    let all = array(doc, &form, b"Fields").to_vec();
+    for field in own_fields(doc, all, None, &mut HashSet::new(), 0) {
         if let Ok(id) = field.as_reference() {
             if fields.keep(doc, id, (false, false), 0)? {
                 left.push(field);
