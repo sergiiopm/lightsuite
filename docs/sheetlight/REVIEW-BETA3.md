@@ -168,3 +168,49 @@ These do not lose data. They are worth fixing, because `LEEME.md` says that the 
 - Copying from an Excel that is running.
 - The heights with other screens than 100 %.
 - The books of G4 with images inserted here.
+
+# Beta 6
+
+Only the four points asked for, on the portable of beta 6, built from `2b42f25`. The SHA-256 of the exe and of the installer match.
+
+**Verdict. Deliver it.** P1, P2 and E1 are fixed, nothing serious was found, and there is one known limit, which beta 5 has too.
+
+| Point | Result |
+| --- | --- |
+| P1 | Fixed. |
+| P2 | Fixed. |
+| E1 | Fixed, on the screen, in the PDF and in Excel. |
+| Sort, filter, fill, replace all, hide and freeze | Right, with one book and with two open. |
+
+## P1, pasting from Excel
+
+- `08001`, `00123`, a code of 19 digits, 0.12345, 1234.567, a third shown as 33 %, a negative shown between brackets, dates with time, errors, long texts, line breaks, double spaces, merged cells and a hidden row come in with their exact value. It is so in the nine routes, which are the three shortcuts, the menu, the search and paste special.
+- A web table, web paragraphs, tabbed text and cells of Sheetlight come in the same as in beta 5.
+- The formats on the clipboard were made by Excel itself, but put there by my script. Copying from an Excel window was not possible in the hidden session.
+
+## P2, a busy clipboard
+
+With the clipboard held for 2 seconds, in the three shortcuts:
+
+- Changing to another book or sheet, typing, deleting, inserting a row or undoing in the meantime. Nothing is pasted, nothing is lost, and a message says so.
+- Moving the selection, or going to another book and coming back. It pastes where it was asked.
+- Pasting in one cell and then in another. One is pasted and the other is told.
+
+Pasting many times in a hurry, with arrows and Enter, 20 of 20 are right with 30 ms or more between keys. In a slow book, with 5,000 lookups over 20,000 rows, all are right at 80 and at 150 ms, also when typing between pastes.
+
+**Known limit.** With less than about 20 ms between keys, or less than about 40 ms with the processor slowed 6 times, some pastes fall on the same cell and overwrite each other, or what was typed, without notice. Only a script or a macro keyboard goes that fast in my tests. When a paste ends, the selection goes back to the pasted cell, so an arrow pressed while it was being applied is undone. Not moving the selection when it has changed in the meantime should fix it.
+
+## E1, height of the rows
+
+- Size 28 chosen before typing, three lines with Alt+Enter, wrapped text and a smaller size again. In Excel each row has the height that its own autofit gives. Undoing leaves no mark.
+- Edited rows are saved without `ht` and `x14ac:dyDescent`. In 25 books with one edit, the 70,797 untouched rows keep their height and their mark exactly, and the heights set by hand stay.
+- What is left is small. In files that were not made by Excel and give no height, the rows that were not edited stay short in Excel after changing the width of a column.
+
+## Saving
+
+25 books with two edits each, 56 with rows and columns deleted, 38 with sort, fill, replace, filter and undo, and those with sheets deleted, duplicated and with charts give the same as in beta 4. Excel repairs none.
+
+## Not looked at in beta 6
+
+- Copying from an Excel that is running.
+- Anything outside the four points.
