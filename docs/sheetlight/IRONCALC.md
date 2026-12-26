@@ -6,8 +6,9 @@ to this worktree (`fork` is the copy and `origin` the repository of the authors)
 
 ## Where this stands
 
-26 December 2026, beta 3: the lookups that read the same range (engine `ad0598b6`) and printing with the setup of
-the file (`apps/sheetlight/src/print/README.md`) are finished. Nothing of this branch is half done.
+26 December 2026, after the review of beta 3: G2, G3, G4, G5, E1, E2 and E3 of `REVIEW-BETA3.md` are finished on
+`feat/sheetlight-ironcalc`. G1, E4 and E5 are of `feat/sheetlight-beta2`. Nothing of this branch is half done. What
+rows do not do as in Excel is in `apps/sheetlight/docs/qa/FINDINGS.md`.
 
 ## Goal
 

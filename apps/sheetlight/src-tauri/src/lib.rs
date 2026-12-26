@@ -232,6 +232,7 @@ pub fn run() {
             engine::commands::engine_get_charts,
             engine::commands::engine_get_pictures,
             engine::commands::engine_get_page_setup,
+            engine::commands::engine_get_row_fits,
             engine::commands::engine_get_picture,
             engine::commands::engine_apply,
             engine::commands::engine_undo,

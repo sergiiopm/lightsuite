@@ -102,7 +102,12 @@ impl WorkbookBackend {
 
     /// The width of the columns of a sheet that have none of their own.
     pub(super) fn default_col_px(&self, sheet: SheetId) -> f64 {
-        self.extra(sheet).and_then(|e| e.default_width).map_or(DEFAULT_COL_PX, chars_to_px)
+        self.extra(sheet).and_then(|e| e.default_width).map(chars_to_px).filter(|px| *px >= 1.0).unwrap_or(DEFAULT_COL_PX)
+    }
+
+    /// Whether the columns that say nothing are hidden, as Excel writes it when all the rest are.
+    pub(super) fn hides_the_rest(&self, sheet: SheetId) -> bool {
+        self.extra(sheet).and_then(|e| e.default_width).is_some_and(|width| chars_to_px(width) < 1.0)
     }
 
     pub(crate) fn sheet_info_impl(&self, sheet: SheetId) -> EngineResult<SheetInfo> {
@@ -116,18 +121,19 @@ impl WorkbookBackend {
         let mut row_overrides: Vec<AxisOverride> = ws
             .rows
             .iter()
-            .filter(|r| r.custom_height || r.hidden)
             .map(|r| AxisOverride {
                 index: (r.r - 1) as u32,
-                size: r.custom_height.then(|| points_to_px(r.height)),
+                size: self.is_height_said(sheet, r).then(|| points_to_px(r.height)).filter(|px| r.custom_height || *px != DEFAULT_ROW_PX),
                 hidden: r.hidden.then_some(true),
             })
+            .filter(|o| o.size.is_some() || o.hidden.is_some())
             .collect();
         row_overrides.sort_by_key(|o| o.index);
 
         // A column range reaching the last column with a custom width is how
         // files set the sheet's default width.
         let mut default_col_width = self.default_col_px(sheet);
+        let mut hides_the_rest = self.hides_the_rest(sheet);
         let mut col_overrides = Vec::new();
         for col in &ws.cols {
             if !(col.custom_width || col.hidden) {
@@ -135,7 +141,8 @@ impl WorkbookBackend {
             }
             let span = col.max - col.min + 1;
             if col.max >= MAX_COLS as i32 && span > 256 && !col.hidden {
-                default_col_width = chars_to_px(col.width);
+                default_col_width = chars_to_px(col.width).max(1.0);
+                hides_the_rest = false;
                 continue;
             }
             for index in col.min..=col.max.min(MAX_COLS as i32) {
@@ -145,6 +152,10 @@ impl WorkbookBackend {
                     hidden: col.hidden.then_some(true),
                 });
             }
+        }
+        if hides_the_rest {
+            let said: std::collections::HashSet<u32> = col_overrides.iter().map(|o| o.index).collect();
+            col_overrides.extend((0..MAX_COLS).filter(|c| !said.contains(c)).map(|index| AxisOverride { index, size: None, hidden: Some(true) }));
         }
         col_overrides.sort_by_key(|o| o.index);
 

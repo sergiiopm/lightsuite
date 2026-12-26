@@ -60,6 +60,10 @@ Found by the [review of the beta](../../../../docs/sheetlight/REVIEW-BETA.md), a
 | **Sorting from a cell took rows apart**: other lists, titles and totals of the sheet were moved with the list | Review of beta 2 (S1) | The whole used range was sorted. The list around a cell is now worked out as Excel does, in one place for sorting, filters and charts, and what was taken as a header is said |
 | **Sorting one column left the others where they were** | Review of beta 2 (S2) | It was not asked. Now it is, as in Excel, and a table is never sorted by a part |
 | "Replace all" never worked | Review of beta 2 (H1) | Its limit did not fit in the number that the engine expects |
+| Rows with automatic height had the usual one, on the screen and in print, so only the last line of a wrapped text was read | Review of beta 3 (E1) | The height of the file is used, and rows without any get the one that Excel gives |
+| A sheet with the rest of its columns hidden (`defaultColWidth="0"`) showed them and could not be printed | Review of beta 3 (G2) | They are hidden |
+| **Excel did not open the file** after deleting all the cells of a group of sparklines, after adding a chart to a package that names its `.rels` one by one, or after duplicating a sheet with cells of an XML map | Review of beta 3 (G3, G4, G5) | The group goes with them, the new `.rels` have a type, and that part is not copied |
+| A workbook with icons could not be printed, and a centred text that went out of the last column was cut | Review of beta 3 (E2, E3) | Icons are drawn in the paper, and the text is part of what is printed |
 
 The faults that the independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
 
@@ -146,6 +150,10 @@ with: there is a notice for logical values and errors as text in `COUNTIF` and t
 - `718,8 - 59,9*12` shows `-0,00 €`, where Excel gives 0.
 - `* ` in a format does not fill the cell, so the currency of an accounting format stays next to the
   number.
+- A row grows with its largest letter and its wrapped texts, not with a rotated text nor with a word longer than
+  its cell, which Excel breaks. It is fitted again when a column changes its width, and in Excel it is not.
+- The height that the file says is still saved after the row grows here: Excel shows the old one until the row is
+  fitted again.
 
 ## Open: what is printed
 

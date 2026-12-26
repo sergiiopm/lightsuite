@@ -256,8 +256,8 @@ impl Work<'_> {
         }
         let mut rels = Vec::new();
         for rel in self.pkg.rels(path) {
-            // Excel gives the copy no slicers of its own that would work alone.
-            if of_slicer(&rel.rel_type) {
+            // Excel gives the copy no slicers of its own that would work alone, and a cell of an XML map is only one.
+            if of_slicer(&rel.rel_type) || rel.rel_type.ends_with("/tableSingleCells") {
                 continue;
             }
             let target = package::resolve_target(path, &rel.target);

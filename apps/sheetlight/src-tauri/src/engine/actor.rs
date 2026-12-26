@@ -623,6 +623,13 @@ impl EngineState {
         }
     }
 
+    pub fn row_fits(&self, doc: DocumentId, sheet: SheetId, r0: u32, r1: u32) -> EngineResult<Vec<RowFit>> {
+        match &self.doc(doc)?.backend {
+            Backend::Workbook(wb) => wb.row_fits(sheet, r0, r1),
+            Backend::Other(_) => Ok(Vec::new()),
+        }
+    }
+
     pub fn page_setup(&self, doc: DocumentId, sheet: SheetId) -> EngineResult<PageSetup> {
         match &self.doc(doc)?.backend {
             Backend::Workbook(wb) => wb.page_setup(sheet),

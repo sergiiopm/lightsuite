@@ -21,7 +21,7 @@ import {
   type FindQuery,
   type FunctionName,
   type OpenOptions,
-  type PageSetup,
+  type PageSetup, type RowFit,
   type PictureSpec,
   type RangeValues,
   type Recovery,
@@ -171,6 +171,10 @@ export class TauriEngine implements WorkbookEngine {
 
   getPageSetup(doc: DocumentId, sheet: SheetId): Promise<PageSetup> {
     return call("engine_get_page_setup", { doc, sheet });
+  }
+
+  getRowFits(doc: DocumentId, sheet: SheetId, r0: number, r1: number): Promise<RowFit[]> {
+    return call("engine_get_row_fits", { doc, sheet, r0, r1 });
   }
 
   apply(doc: DocumentId, ops: ReadonlyArray<EngineOp>): Promise<ApplyResult> {

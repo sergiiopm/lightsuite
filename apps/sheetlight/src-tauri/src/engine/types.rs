@@ -625,6 +625,35 @@ pub struct HeaderFooter {
     pub footer: String,
 }
 
+/// A font that makes a row taller.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowFont {
+    pub family: String,
+    /// Points.
+    pub size: f64,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WrappedText {
+    pub text: String,
+    /// Of its column, in px.
+    pub width: f64,
+    pub font: RowFont,
+}
+
+/// What the height of a row depends on, when nobody has set it and it may need more than the usual one.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowFit {
+    pub row: u32,
+    pub fonts: Vec<RowFont>,
+    pub texts: Vec<WrappedText>,
+}
+
 /// How the file says that a sheet is printed. Rows and columns count from 0.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

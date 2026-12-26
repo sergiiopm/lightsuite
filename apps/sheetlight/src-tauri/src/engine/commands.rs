@@ -217,6 +217,11 @@ pub async fn engine_get_pictures(engine: State<'_, Engine>, doc: DocumentId, she
 }
 
 #[tauri::command]
+pub async fn engine_get_row_fits(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId, r0: u32, r1: u32) -> EngineResult<Vec<RowFit>> {
+    engine.call(move |s| s.row_fits(doc, sheet, r0, r1)).await
+}
+
+#[tauri::command]
 pub async fn engine_get_page_setup(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<PageSetup> {
     engine.call(move |s| s.page_setup(doc, sheet)).await
 }

@@ -9,7 +9,7 @@ export interface DataSourceListener {
   /** Blocks arrived (repaint their rows). Empty list = cache state changed, just re-ensure. */
   onBlocksLoaded(keys: ReadonlyArray<BlockKey>): void;
   /** Cached blocks went stale (edit/recalc): repaint & refetch what is visible. */
-  onDataInvalidated(): void;
+  onDataInvalidated(ranges?: ReadonlyArray<CellRange>): void;
   /** SheetInfo changed (sizes, hidden, merges, frozen, gridlines, autofilter, used range). */
   onSheetInfo(info: SheetInfo, previous: SheetInfo | null): void;
   /** Rows/cols inserted or deleted; geometry must shift before the refetch. */
@@ -212,7 +212,7 @@ export class EngineDataSource {
           this.usedRange = this.usedRange ? rangeUnion(this.usedRange, r) : r;
         }
         this.cache.invalidate(e.ranges);
-        this.listener.onDataInvalidated();
+        this.listener.onDataInvalidated(e.ranges);
         return;
       case "sheetData":
         if (e.sheet !== this.sheet) return;

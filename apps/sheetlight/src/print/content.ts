@@ -45,10 +45,13 @@ export async function contentOf(sheet: SheetToPrint): Promise<CellRange | null> 
           if (text !== null && isLast) {
             isLast = false;
             // The text that goes out of its cell is printed too.
-            const goes = block.kinds[i] === CellKind.Text && !style.wrap && !style.rotation && !style.shrinkToFit && ["general", "left"].includes(style.hAlign ?? "general");
+            const goes = block.kinds[i] === CellKind.Text && !style.wrap && !style.rotation && !style.shrinkToFit && ["general", "left", "center"].includes(style.hAlign ?? "general");
             if (!goes || geometry.merges.size > 0 && geometry.merges.query({ r0: row, r1: row, c0: col, c1: col }).length > 0) continue;
             const width = fonts.text(`${style.bold ? "bold " : ""}${px(style.fontSize ?? font[1])}px "${style.fontFamily ?? font[0]}", Calibri, Carlito, sans-serif`, text.slice(0, DRAWN)).width;
-            const end = geometry.cols.offsetOf(col) + 3 + width / wider;
+            // One in the middle goes out as much at each side.
+            const end = style.hAlign === "center"
+              ? (geometry.cols.offsetOf(col) + geometry.cols.endOf(col) + width / wider) / 2
+              : geometry.cols.offsetOf(col) + 3 + width / wider;
             if (end > geometry.cols.endOf(col)) reach(row, geometry.cols.indexAt(end - 1));
           }
         }

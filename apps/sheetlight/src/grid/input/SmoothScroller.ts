@@ -33,6 +33,11 @@ export class SmoothScroller {
     this.animating = false;
   }
 
+  /** The rows above changed their size, and what is on the screen is now this much further down. */
+  moved(dy: number): void {
+    this.ty += dy;
+  }
+
   /** Handle a wheel event (already preventDefault-ed by the caller). */
   onWheel(e: WheelEvent, now: number): void {
     let dx = e.deltaX;

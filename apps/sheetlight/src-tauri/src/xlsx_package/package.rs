@@ -113,10 +113,11 @@ impl Package {
         };
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(self.source.len())));
         let options = zip::write::FileOptions::default().compression_method(method);
+        let typed = self.types_with_rels();
         // `[Content_Types].xml` first, as Excel writes it.
         let (types, rest): (Vec<&Entry>, Vec<&Entry>) = self.entries.iter().partition(|e| e.name == CONTENT_TYPES);
         for entry in types.into_iter().chain(rest) {
-            let new = parts.get(entry.name.as_str());
+            let new = parts.get(entry.name.as_str()).or(typed.as_ref().filter(|_| entry.name == CONTENT_TYPES));
             match (entry.raw.filter(|_| new.is_none()), source.as_mut()) {
                 (Some(i), Some(archive)) => {
                     let file = archive.by_index_raw(i).map_err(write_error)?;
@@ -137,6 +138,18 @@ impl Package {
             }
         }
         Ok(zip.finish().map_err(write_error)?.into_inner())
+    }
+
+    /// The content types with that of the `.rels`, when one of the written ones has none: some packages name
+    /// theirs one by one, and Excel does not open a file with a new one that nobody named.
+    fn types_with_rels(&self) -> Option<Vec<u8>> {
+        let mut types = self.contains(CONTENT_TYPES).then(|| self.content_types())?;
+        let new = |e: &&Entry| e.raw.is_none() && e.name.to_ascii_lowercase().ends_with(".rels");
+        if self.entries.iter().filter(new).all(|e| types.of(&e.name).is_some()) {
+            return None;
+        }
+        types.defaults.push(("rels".to_string(), CT_RELS.to_string()));
+        Some(types.write().into_bytes())
     }
 
     pub fn get(&self, path: &str) -> Option<&[u8]> {
@@ -378,6 +391,7 @@ pub struct ContentTypes {
 }
 
 pub const CONTENT_TYPES: &str = "[Content_Types].xml";
+const CT_RELS: &str = "application/vnd.openxmlformats-package.relationships+xml";
 
 impl ContentTypes {
     pub fn parse(text: &str) -> ContentTypes {
