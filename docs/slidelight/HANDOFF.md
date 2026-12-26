@@ -139,7 +139,9 @@ and any failure stays on screen with "Try again".
 - Screenshots at 1440 and 820 px, light and dark, looked at one by one.
 
 Last run, 2026-12-26, all in one branch: 151 engine tests, 21 of `crates/drawing`, 30 of the native side, 122 units, and 227 of the 232 in the real app.
-The other five fail only at times, next to others on a busy PC. One of them, in `format.test.mjs`, pasted text in the wrong place: being looked at.
+The other five failed next to others on a busy PC, and pass since in three runs under load. The app holds real keys while it undoes, and what a test
+makes by itself (a paste, a click) went before them: `settle()` of the harness waits. A notice that goes by itself made the slide grow under a drag, which
+left the shape elsewhere: notices neither come nor go while a button of the mouse is pressed.
 PowerPoint opened without repair the decks of the new shapes and tables. Before the branches were joined it had opened 139 of the 140 decks that
 the tests leave; the other one is damaged by its test on purpose.
 

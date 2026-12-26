@@ -15,6 +15,7 @@ function canvas(t) {
   const live = (read, arg) => page.evaluate(([code, value]) => new Function("root", "arg", `return (${code})(root, arg)`)(document.querySelector(".live .slide").shadowRoot, value), [read.toString(), arg]);
   /** Pixels of the window of the live slide. */
   const slide = () => page.evaluate(() => { const { x, y, width } = document.querySelector(".live .slide").getBoundingClientRect(); return { x, y, width }; });
+  let told = false;
   const c = {
     ...t,
     width: 1280,
@@ -24,8 +25,9 @@ function canvas(t) {
       const scale = box.width / c.width;
       return [box.x + x * scale, box.y + y * scale];
     },
-    async click(x, y, options) { await page.mouse.click(...await c.point(x, y), options); },
+    async click(x, y, options) { await t.settle(); await page.mouse.click(...await c.point(x, y), options); },
     async drag(from, to, keys = [], held = null) {
+      await t.settle();
       const [a, b] = [await c.point(...from), await c.point(...to)];
       for (const key of keys) await page.keyboard.down(key);
       await page.mouse.move(...a);
@@ -63,6 +65,14 @@ function canvas(t) {
       await until(async () => (await t.tabs()).includes(`*own-${name.replace(".pptx", "")}`), "not open");
       await page.waitForSelector(".live .slide");
       await until(() => live((root) => root.querySelectorAll(".s").length > 0), "not drawn");
+      // Said once, when it is opened and not when its tab comes back.
+      if (name === "03-drawing.pptx" && !told) {
+        told = true;
+        await until(() => page.evaluate(() => /más simples que PowerPoint, sin .*la trama exacta/.test(document.querySelector(".notices")?.innerText)), "what is drawn simpler is not said");
+        // It goes by itself after some seconds, and the slide grows.
+        await page.click('.notices [aria-label="Cerrar aviso"]');
+        await page.waitForTimeout(150);
+      }
       return file;
     },
     async go(nth) {
@@ -122,7 +132,6 @@ export const failed = await run("canvas", {
   async "a shape is taken, moved, stopped at the others, and undone"() {
     file = await t.open("03-drawing.pptx");
     before = await parts(file);
-    await until(() => t.page.evaluate(() => /más simples que PowerPoint, sin .*la trama exacta/.test(document.querySelector(".notices")?.innerText)), "what is drawn simpler is not said");
     await t.click(100, 80);
     await t.chosenIs("Rectángulo 1");
     await t.boxIs(2, [40, 40, 213.3, 120], 6);

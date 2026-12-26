@@ -44,10 +44,8 @@ const fits = async (name) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(100);
 };
-const click = async (x, y) => {
-  const spot = await page.evaluate(([x, y]) => { const box = document.querySelector(".live .slide").getBoundingClientRect(); return [box.x + (x * box.width) / 1280, box.y + (y * box.width) / 1280]; }, [x, y]);
-  await page.mouse.click(...spot);
-};
+const spot = (x, y) => page.evaluate(([x, y]) => { const box = document.querySelector(".live .slide").getBoundingClientRect(); return [box.x + (x * box.width) / 1280, box.y + (y * box.width) / 1280]; }, [x, y]);
+const click = async (x, y) => page.mouse.click(...(await spot(x, y)));
 const kindIs = (kind) => until(() => page.evaluate((want) => document.querySelector(".tools").dataset.context === want, kind), `the bar is not of ${kind}`);
 const open = async (name) => {
   const file = p.file(name);
@@ -70,6 +68,15 @@ export const failed = await run("bar", {
   async "with nothing taken, a shape, several and a text that is written"() {
     await open("03-drawing.pptx");
     await kindIs("slide");
+    // The notice goes by itself in some seconds, and not while something is dragged.
+    await page.waitForSelector(".notice");
+    await page.mouse.move(...(await spot(100, 80)));
+    await page.mouse.down();
+    await page.waitForTimeout(11_000);
+    assert.equal(await page.locator(".notice").count(), 1);
+    await page.mouse.up();
+    await until(async () => (await page.locator(".notice").count()) === 0, "the notice stays");
+    await t.press("Escape");
     await fits("diapositiva");
     await click(100, 80);
     await kindIs("shape");

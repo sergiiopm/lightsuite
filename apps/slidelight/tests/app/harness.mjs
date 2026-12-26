@@ -155,15 +155,21 @@ export function hands(t) {
   /** Every letter written on the live slide. */
   const slide = () => page.evaluate(() => [...(document.querySelector(".live .slide")?.shadowRoot.querySelectorAll(".p") ?? [])].map((p) => p.textContent.replaceAll("\u200b", "").replaceAll("\n", "/")).filter(Boolean).join("|"));
   const says = (read, expected) => until(async () => (await read()) === expected, `not what was expected: ${expected}`).catch(async (error) => { throw new Error(`${error.message}\nbut\n${await read()}`); });
+  /** The app keeps real keys while it undoes or saves, and what a test makes by itself would go before them. This one goes behind. */
+  const settle = async () => {
+    await page.evaluate(() => { globalThis.settled = false; const hear = (event) => { if (event.key === "Pause") { globalThis.settled = true; window.removeEventListener("keydown", hear, true); } }; window.addEventListener("keydown", hear, true); });
+    await press("Pause");
+    await until(() => page.evaluate(() => globalThis.settled), "the keys are still waiting", DISK);
+  };
   /** On a clipboard of the page only: the one of Windows belongs to who uses the PC. Answers what is on it. */
-  const clip = (kind, types = {}) => page.evaluate(([event, given]) => {
+  const clip = async (kind, types = {}) => (await settle(), page.evaluate(([event, given]) => {
     const data = new DataTransfer();
     for (const [name, text] of Object.entries(given)) data.setData(name, text);
     (document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent(event, { clipboardData: data, bubbles: true, cancelable: true }));
     return Object.fromEntries(data.types.map((name) => [name, data.getData(name)]));
-  }, [kind, types]);
+  }, [kind, types]));
   return {
-    ...t, press, type, command, script, slide, clip,
+    ...t, press, settle, type, command, script, slide, clip,
     scriptIs: (expected) => says(script, expected),
     slideIs: (expected) => says(slide, expected),
     look: () => page.evaluate(() => document.querySelector(".looks [aria-checked=true]")?.dataset.look ?? null),
