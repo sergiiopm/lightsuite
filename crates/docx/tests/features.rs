@@ -23,8 +23,19 @@ fn p(text: &str) -> Value {
 fn save(o: &Opened, body: Node, parts: DocumentParts) -> Vec<u8> {
     let bytes = o.0.save(body, parts).unwrap();
     docx::open(bytes.clone()).unwrap();
+    assert_rels_have_a_type(&bytes);
     keep(&bytes);
     bytes
+}
+
+/// Word refuses a package with a `.rels` that has no type.
+fn assert_rels_have_a_type(bytes: &[u8]) {
+    let types = part(bytes, "[Content_Types].xml").to_lowercase();
+    let defaults = types.matches("extension=\"rels\"").count();
+    assert!(defaults < 2, "{types}");
+    for name in unzip(bytes).keys().filter(|n| n.ends_with(".rels")) {
+        assert!(defaults == 1 || types.contains(&format!("partname=\"/{}\"", name.to_lowercase())), "{name} has no type");
+    }
 }
 
 fn keep(bytes: &[u8]) {
@@ -908,6 +919,83 @@ fn used(bytes: &[u8], story: &str, attr: &str) -> Vec<String> {
 fn corpus_file(prefix: &str) -> Opened {
     let path = corpus().into_iter().find(|p| p.file_name().unwrap().to_string_lossy().starts_with(prefix)).unwrap();
     docx::open(std::fs::read(path).unwrap()).unwrap()
+}
+
+const RELS_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
+
+/// A file whose `.rels` are typed one by one, as LibreOffice 5 did, instead of by their extension.
+fn each_rels_typed(bytes: &[u8]) -> Opened {
+    let mut files = unzip(bytes);
+    let default = format!("<Default Extension=\"rels\" ContentType=\"{RELS_TYPE}\"/>");
+    let own: String =
+        files.keys().filter(|n| n.ends_with(".rels")).map(|n| format!("<Override PartName=\"/{n}\" ContentType=\"{RELS_TYPE}\"/>")).collect();
+    let types = String::from_utf8(files["[Content_Types].xml"].clone()).unwrap();
+    assert!(types.contains(&default), "{types}");
+    files.insert("[Content_Types].xml".into(), types.replace(&default, "").replace("</Types>", &format!("{own}</Types>")).into_bytes());
+    docx::open(zip_files(&files)).unwrap()
+}
+
+#[test]
+fn a_new_rels_has_a_type_in_a_file_that_types_each_one() {
+    let corpus_file = |prefix: &str| {
+        let path = corpus().into_iter().find(|p| p.file_name().unwrap().to_string_lossy().starts_with(prefix)).unwrap();
+        each_rels_typed(&std::fs::read(path).unwrap())
+    };
+    let doc = |content: Value| -> Node { serde_json::from_value(json!({"type": "doc", "content": content})).unwrap() };
+    let picture = |id: &str| json!([{"type": "paragraph", "content": [{"type": "image", "attrs": {"mediaId": id, "width": 914400, "height": 914400}}]}]);
+    let link = json!([{"type": "paragraph", "content": [{"type": "text", "text": "link", "marks": [{"type": "link", "attrs": {"href": "https://example.com/"}}]}]}]);
+    let has_default = |bytes: &[u8]| part(bytes, "[Content_Types].xml").contains(&format!("<Default Extension=\"rels\" ContentType=\"{RELS_TYPE}\"/>"));
+
+    // A picture in a new header.
+    let mut o = corpus_file("01");
+    let image = with_media(&mut o.0);
+    let mut parts = o.1.parts.clone();
+    let section = parts.final_section_id.clone();
+    parts.sections.get_mut(&section).unwrap().headers.insert("default".into(), "new".into());
+    parts.stories.insert("new".into(), Story { kind: StoryKind::Header, doc: doc(picture(&image)) });
+    let out = save(&o, o.1.body.clone(), parts);
+    assert!(has_default(&out) && unzip(&out).contains_key("word/_rels/header1.xml.rels"));
+
+    // A picture in a new note.
+    let mut o = corpus_file("23");
+    let image = with_media(&mut o.0);
+    let mut parts = o.1.parts.clone();
+    parts.footnotes.insert("new".into(), doc(picture(&image)));
+    let mut body = o.1.body.clone();
+    body.content.extend(blocks(json!([{"type": "paragraph", "content": [{"type": "footnoteRef", "attrs": {"noteId": "new"}}]}])));
+    let out = save(&o, body, parts);
+    assert!(has_default(&out) && unzip(&out).contains_key("word/_rels/footnotes.xml.rels"));
+
+    // A comment with a link.
+    let o = corpus_file("01");
+    let mut parts = o.1.parts.clone();
+    parts.comments.insert("c".into(), Comment { id: "c".into(), author: "Ana".into(), doc: doc(link.clone()), ..Comment::default() });
+    let mut body = o.1.body.clone();
+    body.content.extend(blocks(json!([{"type": "paragraph", "content": [{"type": "text", "text": "x", "marks": [{"type": "comment", "attrs": {"id": "c"}}]}]}])));
+    let out = save(&o, body, parts);
+    assert!(has_default(&out) && unzip(&out).contains_key("word/_rels/comments.xml.rels"));
+
+    // Charts pasted from another document, that come with their own.
+    let source = corpus_file("37");
+    let mut o = corpus_file("01");
+    let mut body = o.1.body.clone();
+    body.content.extend(brought(&source.0, &mut o.0, &source.1.body).content);
+    let out = save(&o, body, o.1.parts.clone());
+    assert!(has_default(&out) && unzip(&out).keys().any(|n| n.starts_with("word/charts/_rels/")));
+
+    // The same content once for each row of a list, as mail merge does.
+    let mut body = source.1.body.clone();
+    body.content.extend_from_within(..);
+    assert!(has_default(&save(&source, body, source.1.parts.clone())));
+
+    // Without a new one, the types stay as they were. This takes a picture into the body.
+    let mut o = corpus_file("17");
+    let before = part(&o.0.save(o.1.body.clone(), o.1.parts.clone()).unwrap(), "[Content_Types].xml");
+    let image = with_media(&mut o.0);
+    let mut body = o.1.body.clone();
+    body.content.extend(blocks(picture(&image)));
+    let out = save(&o, body, o.1.parts.clone());
+    assert_eq!(part(&out, "[Content_Types].xml"), before);
 }
 
 #[test]

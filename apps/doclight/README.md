@@ -40,14 +40,15 @@ A Word file is saved by changing only the parts you edited. What Doclight does n
 - Shapes sized as a part of the page keep the size that was last saved.
 - Old shapes that overlap can be in another order, and some lose the grey of their sides.
 - In a pie chart, two labels can be one over the other.
-- A text box with its text turned, or an old one, does not grow with its text.
+- A text box with its text turned, or an old one, does not grow with its text. Turned text is drawn straight, and what does not fit is missing from the PDF.
+- "Replace all" does not change the text in boxes, although the search counts it.
 - A file without a paper size opens in Letter.
 - In a narrow window with many tabs, the open one can be out of sight. It is in the list of tabs.
 - After inserting a text box, click inside it to write.
 - On dark paper, some drawings have a white ground.
 - A PDF has its pictures at 200 pixels per inch, as those that Word makes. "Export to PDF with the original images", in the palette, keeps them whole.
 - Saving as `.md` or `.txt` leaves out the formatting those files cannot hold.
-- Fonts that Office downloads for itself, such as Aptos, are used only if Office has them on that PC. Without a font, the closest one is used, and pages can break elsewhere. When that happens in a Word file, also in a drawing, a notice names the font.
+- Fonts that Office downloads for itself, such as Aptos, are used only if Office has them on that PC. Without a font, the closest one is used, and pages can break elsewhere. When that happens in the text of a Word file, a notice names the font. For a drawing it does in most cases, not in all.
 - Spelling uses the languages that Windows has installed.
 
 ## Shortcuts

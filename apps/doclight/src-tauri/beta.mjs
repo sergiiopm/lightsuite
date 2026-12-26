@@ -45,13 +45,20 @@ const seconds = (since) => `${Math.round((Date.now() - since) / 1000)} s`;
 const environment = { ...process.env, CARGO_BUILD_JOBS: "6", DOCX_CLI_DIR: path.join(crates, "release") };
 for (const name of Object.keys(environment)) if (/^DOCLIGHT_|^(CARGO_TARGET_DIR|RUSTFLAGS|TAURI_CONFIG)$/.test(name)) delete environment[name];
 
+/** For a test of the exe. The slowest one takes less than two minutes. */
+const LIMIT = 10 * 60_000;
 /** Runs a command to its end. Its output is only in the log, and in the answer. */
 async function command(name, program, given, { cwd = app, env = {} } = {}) {
   const log = await open(path.join(logs, `${name.replace(/\W+/g, "-")}.txt`), "w");
   const child = spawn(program, given, { cwd, env: { ...environment, ...env }, stdio: ["ignore", log.fd, log.fd], windowsHide: true });
+  let isLate = false;
+  // The app of the test ends with it.
+  const timer = given[0]?.startsWith("src-tauri/tests/app/") && setTimeout(() => (isLate = child.kill()), LIMIT);
   const code = await new Promise((resolve) => child.once("exit", resolve).once("error", (error) => resolve(error.message)));
+  clearTimeout(timer);
   await log.close();
   const text = await readFile(path.join(logs, `${name.replace(/\W+/g, "-")}.txt`), "utf8");
+  if (isLate) throw Object.assign(new Error(name), { text: `${text}\nError: ended after ${LIMIT / 60_000} minutes` });
   if (code !== 0) throw Object.assign(new Error(`${name} ended with ${code}`), { text });
   return text;
 }
@@ -160,7 +167,8 @@ async function vitest(name, given) {
   try {
     return passed(await node(name, ["node_modules/vitest/vitest.mjs", "run", "--dir", "tests", ...given], { env: { NO_COLOR: "1" } }));
   } catch (error) {
-    slowPages = [...new Set([...(error.text ?? "").matchAll(/^ FAIL\s+(\S+\.test\.ts)/gm)].map(([, file]) => file))];
+    // A process that dies takes its file with it, and vitest does not count it among those that failed.
+    slowPages = [...new Set([...(error.text ?? "").matchAll(/^ FAIL\s+(\S+\.test\.ts)|while running test file \S*\/apps\/doclight\/(\S+\.test\.ts)/gm)].map(([, file, lost]) => file ?? lost))];
     throw error;
   }
 }
@@ -177,7 +185,7 @@ async function real() {
     if ((await pages) === undefined) failures.push("page tests");
     return failures.push("tests of the exe, not run");
   }
-  await tools;
+  await units;
   const left = app_tests.map(([name, group]) => ({ title: `exe, ${group ? `${name} ${group}` : name}`, given: [`src-tauri/tests/app/${name}.mjs`, ...(group ? [group] : [])], env: here }));
   left.push({ title: "exe, panic", given: ["src-tauri/tests/app/shell.mjs", "panic"], env: { DOCLIGHT_EXE: panics } });
   const alone = [];
@@ -191,7 +199,6 @@ async function real() {
     for (let one; (one = left.shift()); ) if ((await step(one.title, () => test(one), true)) === undefined) alone.push(one);
   };
   await Promise.all([worker(), worker(), worker()]);
-  await units;
   // By themselves: those that failed, in case it was for lack of time, and those that measure.
   if ((await pages) === undefined) {
     const files = slowPages;
@@ -256,7 +263,8 @@ async function installer() {
   if (!existsSync(setup)) throw new Error("Error: there is no installer");
 }
 
-const pages = tools.then(() => step("page tests", () => vitest("page tests", ["--maxWorkers", "6"]), true));
+// After all the compilers, and with few browsers: next to them, and to the tests of the exe, 8 GB of memory were not enough.
+const pages = Promise.all([built, units]).then(() => step("page tests", () => vitest("page tests", ["--maxWorkers", "3"]), true));
 await Promise.all([units, pages, real(), built.then(() => Promise.all([step("nothing private inside", clean), step("installer", installer)]))]);
 
 if (!only && !failures.length) {
