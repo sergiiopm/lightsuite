@@ -411,7 +411,7 @@ pub fn read_paragraph(doc: &Doc, ppr: Id, theme: &Theme) -> ParagraphProps {
             "keepLines" => p.keep_lines = Some(is_on(doc, c)),
             "pageBreakBefore" => p.page_break_before = Some(is_on(doc, c)),
             "widowControl" => p.widow_control = Some(is_on(doc, c)),
-            "outlineLvl" => p.outline_level = int_attr(doc, c, "val").filter(|v| (0..=8).contains(v)),
+            "outlineLvl" => p.outline_level = int_attr(doc, c, "val").filter(|v| (0..=9).contains(v)),
             "shd" => p.shading = shading(doc, ppr, theme),
             "pBdr" => {
                 p.borders = Some(read_borders(doc, c, &["top", "bottom", "left", "right", "between"], theme)).filter(|b| !b.is_empty())

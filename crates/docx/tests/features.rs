@@ -499,6 +499,42 @@ fn sections_headers_and_settings() {
     );
 }
 
+/// Asked to Word 16, with a file for each case.
+#[test]
+fn the_name_of_a_heading_gives_its_level() {
+    let style = |id: &str, name: &str, more: &str| format!("<w:style w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{name}\"/>{more}</w:style>");
+    let own = |level: u8| format!("<w:pPr><w:outlineLvl w:val=\"{level}\"/></w:pPr>");
+    let styles = format!(
+        "<w:styles xmlns:w=\"{W}\">{}</w:styles>",
+        [
+            style("Heading1", "Heading 1", "<w:rPr><w:b/></w:rPr>"),
+            style("b", "heading 2", ""),
+            style("c", "HEADING 3 ", &own(7)),
+            style("Heading4", "Capitulo", ""),
+            style("e", "Heading 1 bis", ""),
+            style("f", "heading 01", ""),
+            style("g", "heading 10", ""),
+            style("h", "Nueve", &format!("<w:basedOn w:val=\"Heading1\"/>{}", own(9))),
+            style("i", "Propio", &format!("<w:basedOn w:val=\"Heading1\"/>{}", own(4))),
+            style("j", "Igual", "<w:basedOn w:val=\"Heading1\"/>"),
+            style("k", "heading 5", "").replace("\"paragraph\"", "\"character\""),
+        ]
+        .concat()
+    );
+    let o = open("<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>", &[("styles", "styles.xml", &styles)]);
+    let levels: Vec<_> = o.1.parts.styles.styles.values().filter_map(|s| Some((s.id.as_str(), s.paragraph.as_ref()?.outline_level?))).collect();
+    assert_eq!(levels, [("Heading1", 0), ("b", 1), ("c", 2), ("h", 9), ("i", 4)]);
+
+    // Typing does not touch the styles, and an edit writes only what it changes.
+    let mut body = o.1.body.clone();
+    body.content.extend(blocks(json!([p("more")])));
+    assert_eq!(part(&save(&o, body, o.1.parts.clone()), "word/styles.xml"), styles);
+    let mut parts = o.1.parts.clone();
+    parts.styles.styles.get_mut("Heading1").unwrap().run.as_mut().unwrap().italic = Some(true);
+    let out = part(&save(&o, o.1.body.clone(), parts), "word/styles.xml");
+    assert_eq!(out, styles.replace("<w:b/>", "<w:b/><w:i/><w:iCs/>"));
+}
+
 #[test]
 fn styles_and_numbering() {
     let styles = format!("<w:styles xmlns:w=\"{W}\"><w:docDefaults/><w:latentStyles/><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"H2\"><w:name w:val=\"heading 2\"/><w:uiPriority w:val=\"9\"/><w:pPr><w:numPr><w:numId w:val=\"5\"/></w:numPr><w:kinsoku/></w:pPr><w:rPr><w:kern w:val=\"2\"/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Old\"><w:name w:val=\"Old\"/></w:style></w:styles>");

@@ -174,7 +174,7 @@ function paragraphInfo(node: PmNode, rel: number, resolver: StyleResolver): Para
     contextual: (attrs.contextualSpacing ?? style.contextualSpacing ?? resolver.sheet.defaults.paragraph.contextualSpacing) === true,
     borders: bordersKey(borders),
     between: between ? borderCss(between) : "",
-    outline: attrs.outlineLevel ?? style.outlineLevel ?? 9,
+    outline: resolver.outlineOf(attrs),
   };
 }
 

@@ -116,7 +116,7 @@ export interface ParagraphProps {
   keepLines?: boolean;
   pageBreakBefore?: boolean;
   widowControl?: boolean;
-  /** 0-8; absent for body text. */
+  /** 0-8, or 9 for body text in a style that would inherit another one. */
   outlineLevel?: number;
   shading?: string;
   borders?: Partial<Record<"top" | "bottom" | "left" | "right" | "between", Border>>;

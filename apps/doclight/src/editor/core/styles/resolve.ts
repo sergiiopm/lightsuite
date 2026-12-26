@@ -125,6 +125,13 @@ export class StyleResolver {
     return id && this.sheet.styles[id] ? id : this.sheet.defaultParagraphStyle;
   }
 
+  /** Level of a paragraph in the outline, 0-8, or 9 for body text. In a built-in heading, Word ignores what the paragraph says. */
+  outlineOf(attrs: Attrs): number {
+    const id = this.paragraphStyleId(attrs);
+    const own = this.style(id).paragraph.outlineLevel ?? 9;
+    return /^heading [1-9]$/i.test(this.sheet.styles[id]?.name.trim() ?? "") ? own : (attrs.outlineLevel as number | null | undefined) ?? own;
+  }
+
   /** The list reference in effect, from the paragraph or its style. */
   numberingOf(attrs: Attrs): { numId: string; level: number } | null {
     const own = attrs.numbering as ParagraphProps["numbering"];

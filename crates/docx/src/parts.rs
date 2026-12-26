@@ -71,6 +71,12 @@ fn read_defaults(doc: &Doc, d: Id, theme: &Theme) -> Defaults {
     plain_letters(Defaults { run: run.unwrap_or_default(), paragraph: paragraph.unwrap_or_default() })
 }
 
+/// Level of the built-in headings, which Word takes from the name alone, whatever the style says.
+fn heading_level(name: &str) -> Option<i64> {
+    let digit = name.trim().to_ascii_lowercase().strip_prefix("heading ").and_then(|n| n.parse::<u8>().ok().filter(|v| v.to_string() == n))?;
+    (1..=9).contains(&digit).then(|| i64::from(digit) - 1)
+}
+
 fn read_style(doc: &Doc, s: Id, theme: &Theme, levels: &StyleLevels) -> Style {
     let id = doc.wattr(s, "styleId").unwrap_or_default().into_owned();
     let kind = doc.wattr(s, "type").map_or("paragraph".to_string(), |t| t.into_owned());
@@ -82,8 +88,12 @@ fn read_style(doc: &Doc, s: Id, theme: &Theme, levels: &StyleLevels) -> Style {
             n.level = *level;
         }
     }
+    let name = value(doc, s, "name");
+    if let Some(level) = name.as_deref().filter(|_| kind == "paragraph").and_then(heading_level) {
+        paragraph.get_or_insert_default().outline_level = Some(level);
+    }
     Style {
-        name: value(doc, s, "name").unwrap_or_else(|| id.clone()),
+        name: name.unwrap_or_else(|| id.clone()),
         based_on: value(doc, s, "basedOn"),
         next: value(doc, s, "next"),
         quick: flag(doc, s, "qFormat").then_some(true),

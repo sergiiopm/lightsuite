@@ -27,8 +27,9 @@ export class DocumentReader {
     const item = this.resolver.numberingOf(attrs);
     const level = this.resolver.level(item);
     const styleName = this.resolver.sheet.styles[this.resolver.paragraphStyleId(attrs)]?.name.toLowerCase() ?? "";
+    const outline = this.resolver.outlineOf(attrs);
     return {
-      heading: props.outlineLevel !== undefined && props.outlineLevel <= 8 ? props.outlineLevel : styleName === "title" ? 0 : null,
+      heading: outline <= 8 ? outline : styleName === "title" ? 0 : null,
       list: item && level ? { ...item, bullet: level.format === "bullet", label: this.counter.next(item), value: this.counter.value } : null,
       styleName,
       props,

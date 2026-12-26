@@ -26,7 +26,7 @@ export function SpacingFields({ value, mixed, onChange }: ParagraphFieldsProps) 
       <Row>
         <Select label={t("format.p.align")} value={mixed?.has("align") ? null : value.align ?? "left"} onChange={(align) => onChange({ align })}
           options={(["left", "center", "right", "justify"] as const).map((id) => ({ value: id, label: t(`format.a.${id}`) }))} />
-        <Select label={t("format.p.level")} value={mixed?.has("outlineLevel") ? null : String(value.outlineLevel ?? "")}
+        <Select label={t("format.p.level")} value={mixed?.has("outlineLevel") ? null : (value.outlineLevel ?? 9) > 8 ? "" : String(value.outlineLevel)}
           options={[{ value: "", label: t("format.p.body") }, ...Array.from({ length: 9 }, (_, level) => ({ value: String(level), label: t("format.p.levelN", { level: level + 1 }) }))]}
           onChange={(level) => onChange({ outlineLevel: level === "" ? null : Number(level) })} />
         <LengthField label={t("format.p.indentLeft")} value={of("indentLeft")} min={-7200} max={31680} onChange={(indentLeft) => onChange({ indentLeft })} />

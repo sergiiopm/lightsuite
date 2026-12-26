@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createParts, documentCss, getFormatting, getResolver, modifyStyle, setAt, setRun, toggleRun } from "@/editor/core";
+import { blocksToMarkdown, createParts, documentCss, findToc, getFormatting, getOutline, getResolver, insertToc, modifyStyle, setAt, setRun, toggleRun } from "@/editor/core";
 import { paragraphCss } from "@/editor/core/styles/declarations";
 import type { DocumentParts, Style } from "@/model/document";
 import { Harness, doc, p, t } from "./helpers";
@@ -27,6 +27,29 @@ describe("style resolution", () => {
     expect(own.styles.defaults.run).toEqual({});
     const editor = new Harness(doc(p("text")), own);
     expect(getFormatting(editor.state).run).toMatchObject({ font: "Times New Roman", size: 20 });
+  });
+
+  it("takes the levels of the outline as Word does", () => {
+    const sheet = parts(
+      { id: "Heading1", name: "Heading 1", type: "paragraph", paragraph: { outlineLevel: 0 } },
+      { id: "Heading4", name: "Capitulo", type: "paragraph" },
+      { id: "Same", name: "Mi titulo", type: "paragraph", basedOn: "Heading1" },
+      { id: "Body", name: "Nueve", type: "paragraph", basedOn: "Heading1", paragraph: { outlineLevel: 9 } },
+      { id: "OfBody", name: "De nueve", type: "paragraph", basedOn: "Body" },
+    );
+    const content = [
+      p("built in", { styleId: "Heading1" }), p("built in, with 9", { styleId: "Heading1", outlineLevel: 9 }), p("built in, with 3", { styleId: "Heading1", outlineLevel: 3 }),
+      p("id only", { styleId: "Heading4" }), p("based", { styleId: "Same" }), p("based, with 9", { styleId: "Same", outlineLevel: 9 }),
+      p("based, with 2", { styleId: "Same", outlineLevel: 2 }), p("body", { styleId: "Body" }), p("of body", { styleId: "OfBody" }), p("end"),
+    ];
+    const editor = new Harness(doc(...content), sheet);
+    const found = [["built in", 0], ["built in, with 9", 0], ["built in, with 3", 0], ["based", 0], ["based, with 2", 2]];
+    expect(getOutline(editor.state).map(({ text, level }) => [text, level])).toEqual(found);
+    expect(blocksToMarkdown(content, sheet).split("\n").filter((line) => line.startsWith("#")))
+      .toEqual(found.map(([text, level]) => `${"#".repeat(Number(level) + 1)} ${text}`));
+    editor.cursor("end").run(insertToc({ pageOf: () => 1 }));
+    expect(findToc(editor.state.doc)).not.toBeNull();
+    expect(getOutline(editor.state)).toHaveLength(5);
   });
 
   it("survives a basedOn loop and unknown styles", () => {
