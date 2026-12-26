@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_COLS, MAX_ROWS } from "@/engine/types";
 import type { GridHandle } from "@/grid/api";
+import { browserClipboard } from "@/hooks/clipboard";
 import { rangeSelection } from "@/hooks/selection-ops";
 import { pickNext } from "@/hooks/actions/find-actions";
 import * as find from "@/hooks/actions/find-actions";
@@ -358,6 +359,41 @@ describe("clipboard", () => {
     controller.handlePasteEvent({ text: "x\r\ny", html: null });
     await flush();
     expect(engine.lastOps()[0]).toMatchObject({ type: "paste", source: { kind: "text", text: "x\r\ny" } });
+  });
+
+  it("reads again a clipboard that is busy, and says it when nothing comes", async () => {
+    vi.useFakeTimers();
+    const item = (html: string, text: string) => ({ types: ["text/html", "text/plain"], getType: async (type: string) => new Blob([type === "text/html" ? html : text]) });
+    const answers = [[], [item("", "")], [item("<b>a</b>", "")], [item("<b>a</b>", "a")]];
+    let asked = 0;
+    vi.stubGlobal("navigator", { clipboard: { read: async () => answers[Math.min(asked++, answers.length - 1)], readText: async () => "" } });
+    const soon = async <T>(work: Promise<T>) => { await vi.runAllTimersAsync(); return work; };
+    try {
+      expect(await soon(browserClipboard.read())).toEqual({ html: "<b>a</b>", text: "a" });
+      expect(asked).toBe(4);
+      answers.splice(0, 4, [item("", "")]);
+      expect(await soon(browserClipboard.read())).toEqual({ html: "", text: "" });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+    const { controller, engine, clipboard, session } = await controllerSetup();
+    await controller.apply([{ type: "setCells", sheet: session.activeSheet, cells: [{ row: 0, col: 0, input: "7" }] }]);
+    await controller.runCommand("edit.copy");
+    const before = engine.batches.length;
+    for (const paste of [() => controller.paste("values"), () => controller.paste("all"), () => controller.paste("all", { text: "", html: "" })]) {
+      clipboard.contents = { text: "", html: "" };
+      controller.notices.set([]);
+      await paste();
+      expect(controller.notices.get()).toHaveLength(1);
+    }
+    // Our old copy is not what was asked for.
+    expect(engine.batches).toHaveLength(before);
+    // The event of Ctrl+V came empty, and the clipboard is free now.
+    clipboard.contents = { text: "x", html: null };
+    controller.handlePasteEvent({ text: "", html: "" });
+    await flush();
+    expect(engine.lastOps()[0]).toMatchObject({ type: "paste", source: { kind: "text", text: "x" } });
   });
 
   it("consumes a cut on its first paste", async () => {

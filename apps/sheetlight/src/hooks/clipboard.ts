@@ -20,7 +20,7 @@ export interface ClipboardContents {
 
 export interface SystemClipboard {
   write(text: string, html: string): Promise<void>;
-  /** Throws or returns nulls when reading is not permitted. */
+  /** Throws when reading is not permitted. A format that is there but could not be read is "". */
   read(): Promise<ClipboardContents>;
 }
 
@@ -82,6 +82,35 @@ export class ClipboardState {
   }
 }
 
+/** While another program has the clipboard open, the browser says that nothing is there, or gives its formats empty. */
+export function isBusy(contents: ClipboardContents): boolean {
+  return contents.text === "" || contents.html === "";
+}
+
+const TRIES = 15;
+const WAIT_MS = 100;
+
+/** What the async Clipboard API gives, and whether it may be only that somebody else has the clipboard. */
+async function readOnce(clipboard: Clipboard): Promise<{ readonly contents: ClipboardContents; readonly again: boolean }> {
+  if (clipboard.read) {
+    try {
+      const items = await clipboard.read();
+      let text: string | null = null;
+      let html: string | null = null;
+      for (const item of items) {
+        if (html === null && item.types.includes("text/html")) html = await (await item.getType("text/html")).text();
+        if (text === null && item.types.includes("text/plain")) text = await (await item.getType("text/plain")).text();
+      }
+      const contents = { text, html };
+      return { contents, again: items.length === 0 || isBusy(contents) };
+    } catch {
+      // Permission denied or unsupported: try text only.
+    }
+  }
+  const text = await clipboard.readText();
+  return { contents: { text, html: null }, again: text === "" };
+}
+
 /** System clipboard through the async Clipboard API (WebView2 / Chromium). */
 export const browserClipboard: SystemClipboard = {
   async write(text, html) {
@@ -106,22 +135,14 @@ export const browserClipboard: SystemClipboard = {
     legacyCopy(text);
   },
   async read() {
-    const clipboard = navigator.clipboard;
-    if (clipboard?.read) {
-      try {
-        const items = await clipboard.read();
-        let text: string | null = null;
-        let html: string | null = null;
-        for (const item of items) {
-          if (html === null && item.types.includes("text/html")) html = await (await item.getType("text/html")).text();
-          if (text === null && item.types.includes("text/plain")) text = await (await item.getType("text/plain")).text();
-        }
-        return { text, html };
-      } catch {
-        // Permission denied or unsupported: try text only.
+    const clipboard = navigator.clipboard as Clipboard | undefined;
+    if (clipboard) {
+      for (let tries = 1; ; tries++) {
+        const { contents, again } = await readOnce(clipboard);
+        if (!again || tries === TRIES) return contents;
+        await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
       }
     }
-    if (clipboard?.readText) return { text: await clipboard.readText(), html: null };
     throw new Error(t("msg.clipboardError"));
   },
 };
@@ -140,7 +161,6 @@ function legacyCopy(text: string): void {
 /** Clipboard contents of a DOM `paste` event (no permission prompt needed). */
 export function contentsFromDataTransfer(data: DataTransfer | null): ClipboardContents | null {
   if (!data) return null;
-  const html = data.getData("text/html");
-  const text = data.getData("text/plain");
-  return { text: text || null, html: html || null };
+  const of = (type: string) => (data.types.includes(type) ? data.getData(type) : null);
+  return { text: of("text/plain"), html: of("text/html") };
 }

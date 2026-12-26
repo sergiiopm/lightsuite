@@ -6,7 +6,7 @@
  *   node src-tauri/tests/app/app.mjs [part of a title]
  *
  * `cargo test` leaves in its place an exe that looks for the development server: build it again after it.
- * `SHEETLIGHT_EXE` tests another build, and `SHEETLIGHT_EDITION="Sheetlight Beta 1.1.0-beta.4"` wants that name and version.
+ * `SHEETLIGHT_EXE` tests another build, and `SHEETLIGHT_EDITION="Sheetlight Beta 1.1.0-beta.5"` wants that name and version.
  */
 import assert from "node:assert/strict";
 import { cp, readFile, readdir, writeFile } from "node:fs/promises";

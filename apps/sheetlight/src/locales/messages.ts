@@ -4,7 +4,7 @@ import { registerTexts } from "./area";
 const texts = {
   unexpected: ["Se ha producido un error inesperado.", "Something went wrong."],
   multiSelection: ["Este comando no se puede usar con selecciones múltiples.", "This command cannot be used on multiple selections."],
-  clipboardUnread: ["No se puede leer el portapapeles. Usa Ctrl+V para pegar.", "The clipboard cannot be read. Use Ctrl+V to paste."],
+  clipboardUnread: ["No hay nada que se pueda pegar, o el portapapeles está ocupado. Prueba otra vez.", "There is nothing that can be pasted, or the clipboard is busy. Try again."],
   clipboardError: ["No se puede leer el portapapeles.", "The clipboard cannot be read."],
   pasteOwnOnly: ["Solo se pueden pegar formatos o fórmulas copiados desde Sheetlight.", "Only formats or formulas copied from Sheetlight can be pasted."],
   chartsOff: ["Los gráficos todavía no están disponibles en esta versión.", "Charts are not available in this version yet."],

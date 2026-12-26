@@ -19,6 +19,7 @@ import {
   ClipboardState,
   choosePasteSource,
   fromExcel,
+  isBusy,
   type ClipboardContents,
   type SystemClipboard,
 } from "@/hooks/clipboard";
@@ -526,7 +527,7 @@ export class AppController {
 
   /**
    * Pastes into the selection. `contents` comes from a DOM paste event; when
-   * absent the system clipboard is read through the Clipboard API.
+   * absent, or when it came empty, the system clipboard is read through the Clipboard API.
    */
   async paste(mode: PasteMode, contents?: ClipboardContents | null): Promise<void> {
     const session = this.session;
@@ -537,7 +538,7 @@ export class AppController {
       return;
     }
     let data = contents ?? null;
-    if (contents === undefined) {
+    if (!data || isBusy(data) || (data.text === null && data.html === null)) {
       try {
         data = await this.clipboard.system.read();
       } catch {
@@ -547,7 +548,7 @@ export class AppController {
     const clip = this.clipboard.clip.get();
     let source = choosePasteSource(clip, data);
     if (!source) {
-      if (data === null && !clip) this.notify(t("msg.clipboardUnread"), "error");
+      this.notify(t("msg.clipboardUnread"), "error");
       return;
     }
     if (source.kind !== "internal" && (mode === "formats" || mode === "formulas")) {
