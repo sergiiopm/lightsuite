@@ -24,7 +24,7 @@ With Doclight 0.2.6 and Sheetlight 1.0.0 installed, and no program chosen by han
 | .xlsx, .xls, .csv | Sheetlight | **no program: Windows has to ask** | Sheetlight |
 
 - Seen with `AssocQueryString` in two runs, and in one of them by opening files: `a.docx` opened Doclight Beta; `a.md` and `a.xlsx` opened neither app, and in the four seconds that were watched no window appeared.
-- The owner's PC is in that same state for .docx, .md, .xlsx, .xls and .csv (looked at without changing anything), so it is to be expected there too. `.txt` has a program chosen by hand there, so it should not change.
+- It is to be expected in any PC where nobody chose the program of those types by hand. A type with a program chosen by hand does not change.
 - No value of the normal apps is lost or changed in the registry. The likely cause is that Windows stops trusting the old default when a new program appears in `OpenWithProgids`, which the hooks of the betas write. It comes from the installers of the apps and not from the launcher, but the launcher is what runs them, and its LEEME says that the normal ones are not touched.
 - It undoes itself on uninstalling the betas.
 
