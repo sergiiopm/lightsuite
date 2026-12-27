@@ -18,7 +18,7 @@ import zipfile
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -213,6 +213,38 @@ def announced(lost):
     return pages
 
 
+HEAVY = 60_000_000  # bytes of document.xml. Its tree would take some GB, so only its words are read, and Word says the rest
+
+
+def weight(path):
+    with zipfile.ZipFile(path) as z:
+        return z.getinfo("word/document.xml").file_size
+
+
+def crude(path):
+    """Only the words of a very long document, without building its tree."""
+    from .wordread import Document, Para, Word
+    doc = Document()
+    with zipfile.ZipFile(path) as z:
+        for name in z.namelist():
+            if re.fullmatch(r"word/(document|footnotes|header\d*|footer\d*)\.xml", name):
+                data = z.read(name).decode("utf-8")
+                top = [] if "er" in name[5:11] and "document" not in name else None
+                for one in re.finditer(r"(?s)<w:p[ >].*?</w:p>", data):
+                    text = "".join(m[1] if m[1] is not None else " " for m in re.finditer(r"<w:t(?: [^>]*)?>([^<]*)</w:t>|<w:(?:tab|br)[ />]", one[0]))
+                    words = tidy(unescape(text)).split()
+                    if top is not None:
+                        top += words
+                        continue
+                    doc.words += [Word(w, None, len(doc.paras)) for w in words]
+                    doc.paras.append(Para("body"))
+                if top is not None:
+                    doc.header.append(top)
+                doc.numbered |= "PAGE" in data and top is not None
+                doc.pictures += [(0, 0)] * data.count("<w:drawing")
+    return doc
+
+
 def world(program, name, path, password, category, target):
     path = Path(path)
     done = dict(convert(program, path, target, password), name=name, stem=name, part="world", category=category, source=str(path), password=password, target=str(target), notes=[], score={})
@@ -224,9 +256,9 @@ def world(program, name, path, password, category, target):
         else:
             done["notes"].append(("FELL", f"{done['code'] if isinstance(done['code'], str) else hex(done['code'] & 0xFFFFFFFF)} {done['error']}"))
         return done
-    done["faults"] = faults(target)
+    done["faults"] = faults(target) if weight(target) < HEAVY else []
     try:
-        doc = read(target, looks=False)
+        doc = read(target, looks=False) if weight(target) < HEAVY else crude(target)
     except Exception as error:
         done["faults"].append(f"the judge cannot read it: {type(error).__name__} {error}")
         return done
@@ -291,7 +323,7 @@ def sheet(source, password, printed, target, title):
     image.save(target)
 
 
-def in_word(results):
+def in_word(results, words):
     """Opens every result in Word and prints it. What did not change since the last time is not asked again."""
     from .wordoffice import many
     kept = BASE / "printed"
@@ -317,7 +349,7 @@ def in_word(results):
         tasks.append((group[0]["target"], group[0]["printed"], False, group[0].get("pages", 0) > 150))
         group[0]["answer"] = answer
     firsts = [next(r for g in waiting.values() for r in g if r.get("answer") and r["target"] == t[0]) for t in tasks]
-    for r, said in zip(firsts, many(tasks, words=5, timeout=150)):
+    for r, said in zip(firsts, many(tasks, words=words, timeout=100)):
         for one in waiting[r["answer"]]:
             one["word"] = said or {"error": "Word did not say"}
         if said and "error" not in said:
@@ -420,7 +452,7 @@ def main():
     options.add_argument("names", nargs="*", help="only the files whose name starts like this")
     options.add_argument("--program", default=str(PROGRAM), help="the pdf-spike that is judged, or `bad`; also PDFWORD_PROGRAM")
     options.add_argument("--quick", action="store_true", help="without Word, pictures, damaged files, the very long ones and the second printing")
-    options.add_argument("--part", choices=("known", "world", "attack"), action="append", help="only this part; each one fits in a turn of its own")
+    options.add_argument("--part", choices=("known", "world", "long", "attack"), action="append", help="only this part; each one fits in a turn of its own")
     options.add_argument("--notes", action="store_true", help="print the details too; they are always in report.txt")
     options.add_argument("--jobs", type=int, default=6)
     options.add_argument("--attacks", type=int, default=150)
@@ -433,6 +465,17 @@ def main():
     for folder in ("tagged", "plain", "world", "attack"):
         (results_in / folder).mkdir(parents=True, exist_ok=True)
     (SHEETS / "sheets").mkdir(parents=True, exist_ok=True)
+    suffix = ("-quick" if o.quick else "") + ("-" + "-".join(o.part) if o.part else "") + ("-some" if o.names else "")
+    last, report = SHEETS / f"last{suffix}.json", SHEETS / f"report{suffix}.txt"
+    before = json.loads(last.read_text(encoding="utf-8")) if last.exists() else None
+
+    def write(results, when=""):
+        """The report, first without Word: if that part does not end, what is known already is there."""
+        lines, figures = table(results, before if not o.names else None)
+        head = [f"{o.program}  {time.strftime('%H:%M')}  {time.time() - began:.0f} s {when}", *lines]
+        notes = details(sorted(results, key=lambda r: (not r.get("faults"), -r.get("silent", 0), r["name"])))
+        report.write_text("\n".join(head + notes) + "\n", encoding="utf-8")
+        return head, notes, figures
     program = "bad" if o.program == "bad" else str(Path(o.program).resolve())
     if program != "bad":  # a copy, so that a new version can be left while this one runs
         copy = BASE / f"program-{os.getpid()}.exe"
@@ -447,13 +490,14 @@ def main():
         # Half of them with the tags of accessibility and half without. The whole run also does it the other way round.
         kinds = ["tagged", "plain"] if n % 2 else ["plain", "tagged"]
         jobs += [(known, program, stem, kind, results_in / kind / f"{stem}.docx") for kind in kinds[:1 if o.quick else 2]]
-    parts = o.part or ["known", "world", "attack"]
-    if "known" not in parts:
-        jobs = []
-    if "world" in parts:
+    parts = o.part or ["known", "world", "long", "attack"]
+    long_known = lambda j: j[2].startswith("60-")
+    jobs = [j for j in jobs if ("long" if long_known(j) else "known") in parts]
+    if "world" in parts or "long" in parts:
         entries = [(e["name"], e["path"], e.get("password") or "", e["category"]) for e in corpus()] + [(p.name, p, "", "made for this") for p in sorted(OWN.glob("*.pdf"))]
         for name, path, password, category in entries:
-            if chosen(name) and not (o.quick and path.stat().st_size > 1_500_000 and not o.names):
+            part = "long" if path.stat().st_size > 2_000_000 and category != "scan-color" else "world"
+            if chosen(name) and part in parts and not (o.quick and path.stat().st_size > 1_500_000 and not o.names):
                 jobs.append((world, program, name, path, password, category, results_in / "world" / f"{name}.docx"))
     if "attack" in parts and not o.quick and not o.names:
         jobs += [(attack, program, n, results_in / "attack") for n in range(o.attacks)]
@@ -472,7 +516,8 @@ def main():
                 results.append(dict(name=str(job[2]), stem=str(job[2]), part=job[0].__name__, code=0, lost=[], notes=[("JUDGE", repr(error))], score={}, seconds=0, memory=0))
         converted = printed = time.time()
         if not o.quick:
-            in_word(results)
+            write(results, "before Word")
+            in_word(results, 1 if parts == ["long"] else 4)
             printed = time.time()
             for r in results:
                 if r.get("word") and "error" not in r["word"]:
@@ -480,14 +525,7 @@ def main():
                     pool.submit(sheet, r["source"], r.get("password", ""), r["printed"], SHEETS / "sheets" / f"{name}.png", f"{r['name']}: the PDF above, Word below")
     if program != "bad":
         Path(program).unlink(missing_ok=True)
-    suffix = ("-quick" if o.quick else "") + ("-" + "-".join(o.part) if o.part else "")
-    last, report = SHEETS / f"last{suffix}.json", SHEETS / f"report{suffix}.txt"
-    before = json.loads(last.read_text(encoding="utf-8")) if last.exists() else None
-    lines, figures = table(results, before if not o.names else None)
-    head = [f"{o.program}  {time.strftime('%H:%M')}  {time.time() - began:.0f} s ({converted - began:.0f} converting and comparing, {printed - converted:.0f} in Word)", *lines]
-    notes = details(sorted(results, key=lambda r: (not r.get("faults"), -r.get("silent", 0), r["name"])))
-    SHEETS.mkdir(parents=True, exist_ok=True)
-    report.write_text("\n".join(head + notes) + "\n", encoding="utf-8")
+    head, notes, figures = write(results, f"({converted - began:.0f} converting and comparing, {printed - converted:.0f} in Word)")
     if not o.names:
         last.write_text(json.dumps(dict(figures=figures, results=[{k: v for k, v in r.items() if k != "notes"} for r in results]), default=str), encoding="utf-8")
     print("\n".join(head + (notes if o.notes or o.names else [])))

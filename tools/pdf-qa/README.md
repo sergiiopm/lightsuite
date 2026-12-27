@@ -63,7 +63,7 @@ python -m pdfqa.judge --folder <folder> --odd          the same files written in
 python -m pdfqa.make_word                 once: 20 PDFs as people make them, printed by Chrome and LibreOffice
 python -m pdfqa.word                      everything, about three minutes
 python -m pdfqa.word --quick              half a minute, without Word, pictures and long files
-python -m pdfqa.word --part known         one part alone: known, world or attack
+python -m pdfqa.word --part known         one part alone: known, world, long or attack
 python -m pdfqa.word 50 chrome-invoice    only the files whose name starts so, with every fault
 python -m pdfqa.wordselftest              breaks good results in 40 ways and the judge must see them all
 ```
@@ -74,6 +74,7 @@ python -m pdfqa.wordselftest              breaks good results in 40 ways and the
 |---|---|
 | known | The 51 documents of `tests/docx-corpus`, printed to PDF by Word with the tags of accessibility and without them, converted back and compared with the original |
 | world | The public files, those of `make` and those of `make_word`. Every word that `pdftotext` finds must be in the document, or on a page that the program named in a `lost` line |
+| long | The document of 300 pages and the files of the world over 2 MB, one after another. Word prints the first four pages of the longest |
 | attack | 150 files damaged or built by `fuzz`. They may be refused, never break the program nor give a file that is wrong |
 
 Of every result it also looks at the file itself (`wordorder`: relationships, types, and the order of the elements in ECMA-376), opens it in a hidden Word with repairing
