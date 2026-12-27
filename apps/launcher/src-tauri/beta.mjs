@@ -27,6 +27,8 @@ const onlyTests = process.argv.includes("--test");
 const result = process.argv[2] && path.resolve(process.argv[2]);
 if (!result) throw new Error("node src-tauri/beta.mjs <folder for the result>");
 
+/** Written in the folder at the end, if everything passed: the commit and the sum of the installer. `publish.mjs` asks for it. */
+let tested;
 const lines = [];
 const say = (text) => { lines.push(text); console.log(text); };
 let failed = 0;
@@ -53,6 +55,7 @@ async function step(name, work) {
 }
 async function end() {
   say(failed ? `\nNOT READY, ${failed} failed` : "\nREADY");
+  if (tested && !failed) await writeFile(path.join(result, "TESTED.txt"), tested);
   await writeFile(path.join(logs, "summary.txt"), lines.join("\n"));
   process.exit(failed ? 1 : 0);
 }
@@ -69,8 +72,9 @@ async function build() {
   // The separator lets a folder have spaces.
   const env = { ...process.env, CARGO_ENCODED_RUSTFLAGS: folders.map(([folder, name]) => `--remap-path-prefix=${folder}=/${name}`).join("\x1f") };
   delete env.RUSTFLAGS;
-  // An old one would pass for the new one.
+  // An old one would pass for the new one, and the old installers would stay among the new ones.
   await rm(exe, { force: true });
+  await rm(path.join(release, "apps"), { recursive: true, force: true });
   await rm(path.dirname(setup), { recursive: true, force: true });
   await node("build", ["node_modules/@tauri-apps/cli/tauri.js", "build"], { env });
 }
@@ -139,6 +143,7 @@ if (!onlyTests) {
   }
   await cp(path.join(release, "apps"), path.join(result, "apps"), { recursive: true });
   await writeFile(path.join(result, "SHA256.txt"), `${sums.join("\n")}\n`);
+  tested = `${output("git", "rev-parse", "HEAD")} ${sums[0].split(" ")[0]}\n`;
   say(`\n${sums.join("\n")}\n`);
 }
 const counted = (text) => `${[...text.matchAll(/(\d+) passed/g)].reduce((all, [, count]) => all + Number(count), 0)} tests`;

@@ -110,7 +110,7 @@ export function OptionsDialog({ onClose }: CloseProps) {
     <Dialog title={t("dlg.options")} width={480} onClose={onClose} onSubmit={onClose} footer={<Button type="submit" variant="primary">{t("common.close")}</Button>}>
       <div className="pair">
         <Select label={t("dlg.theme")} value={theme} onChange={(next: ThemePreference) => settings.update({ theme: next })}
-          options={[{ value: "system", label: t("dlg.system") }, { value: "light", label: t("dlg.light") }, { value: "dark", label: t("dlg.dark") }]} />
+          options={[{ value: "light", label: t("dlg.light") }, { value: "dark", label: t("dlg.dark") }, { value: "auto", label: t("dlg.system") }]} />
         <Select label={t("dlg.language")} value={getLanguageChoice()} onChange={(next: LanguageChoice) => {
           setLanguage(next);
           // The names of the functions follow it.

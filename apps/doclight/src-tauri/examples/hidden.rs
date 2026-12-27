@@ -211,16 +211,22 @@ fn start(desktop: &str, exe: &str, arguments: impl Iterator<Item = String>) -> w
 mod clipboard {
     use std::ffi::c_void;
 
-    windows::core::link!("user32.dll" "system" fn OpenClipboard(window: *mut c_void) -> i32);
-    windows::core::link!("user32.dll" "system" fn CloseClipboard() -> i32);
-    windows::core::link!("user32.dll" "system" fn EmptyClipboard() -> i32);
-    windows::core::link!("user32.dll" "system" fn SetClipboardData(format: u32, memory: *mut c_void) -> *mut c_void);
-    windows::core::link!("user32.dll" "system" fn GetClipboardData(format: u32) -> *mut c_void);
-    windows::core::link!("user32.dll" "system" fn RegisterClipboardFormatW(name: windows::core::PCWSTR) -> u32);
-    windows::core::link!("kernel32.dll" "system" fn GlobalAlloc(flags: u32, size: usize) -> *mut c_void);
-    windows::core::link!("kernel32.dll" "system" fn GlobalLock(memory: *mut c_void) -> *mut u8);
-    windows::core::link!("kernel32.dll" "system" fn GlobalUnlock(memory: *mut c_void) -> i32);
-    windows::core::link!("kernel32.dll" "system" fn GlobalSize(memory: *mut c_void) -> usize);
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn OpenClipboard(window: *mut c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn EmptyClipboard() -> i32;
+        fn SetClipboardData(format: u32, memory: *mut c_void) -> *mut c_void;
+        fn GetClipboardData(format: u32) -> *mut c_void;
+        fn RegisterClipboardFormatW(name: windows::core::PCWSTR) -> u32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalAlloc(flags: u32, size: usize) -> *mut c_void;
+        fn GlobalLock(memory: *mut c_void) -> *mut u8;
+        fn GlobalUnlock(memory: *mut c_void) -> i32;
+        fn GlobalSize(memory: *mut c_void) -> usize;
+    }
 
     fn format(name: &str) -> u32 {
         unsafe { RegisterClipboardFormatW(windows::core::PCWSTR(windows::core::HSTRING::from(name).as_ptr())) }

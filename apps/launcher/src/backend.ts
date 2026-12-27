@@ -22,6 +22,8 @@ const native = {
   openApp: (app: Id) => invoke<void>("open_app", { app }),
   /** Only a path of the lists. */
   openDocument: (app: Id, path: string) => invoke<void>("open_document", { app, path }),
+  /** This window closes, and the one of the newer Lightsuite comes. */
+  renew: () => invoke<void>("renew"),
   ready: () => invoke<void>("window_ready"),
   minimize: () => invoke<void>("window_minimize"),
   toggleMaximize: () => invoke<void>("window_toggle_maximize"),

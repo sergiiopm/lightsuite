@@ -7,6 +7,10 @@
 .brand { display: flex; align-items: center; gap: 9px; padding: 0 7px; font-weight: 650; }
 .app-mark { display: block; flex: none; }
 .title .app-mark, .title .brand { pointer-events: none; }
+/* It comes when the window has been there for a while, so not all at once. */
+.renew { align-self: center; width: 112px; height: 28px; margin-left: 9px; padding: 0; transition: opacity 200ms var(--ease-out); }
+.renew[aria-disabled] { box-shadow: none; background: none !important; color: var(--ink-2); font-weight: 500; cursor: default; }
+@starting-style { .renew { opacity: 0; } }
 main { position: relative; display: flex; flex-direction: column; min-height: 0; }
 ul { margin: 0; padding: 0; list-style: none; }
 

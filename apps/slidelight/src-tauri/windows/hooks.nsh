@@ -11,7 +11,6 @@
 !macro SLIDELIGHT_NAMES
   !ifndef SLIDELIGHT_ID
     !searchreplace SLIDELIGHT_ID "${PRODUCTNAME}" " " ""
-    !searchparse /noerrors "${PRODUCTNAME}" " Beta" SLIDELIGHT_BETA
   !endif
 !macroend
 
@@ -26,16 +25,13 @@
   WriteRegStr SHCTX "Software\Classes\${PROGID}\shell\open\command" "" '"${SLIDELIGHT_EXE}" "%1"'
 !macroend
 
-; When a new program offers itself for a type that nobody gave to one by hand, Windows asks which one to use the next time that a
-; file is opened. It happens with `RegisteredApplications`, and with the `OpenWithProgids` or the `OpenWithList` of the type. The beta
-; does none of the three, so what is there goes on opening its files. "Open with" has it in the whole list. What older
-; betas wrote is taken out.
+; No program can make itself the default one: Windows leaves that to the person. By being in `RegisteredApplications`, it appears in
+; Default apps, and the next time that a file of the type is opened Windows asks which one to use, with this one marked as new. A type
+; whose program was chosen by hand goes on as it was. What the first betas wrote in `OpenWithProgids` is taken out.
 !macro SLIDELIGHT_EXTENSION EXTENSION PROGID
   DeleteRegValue SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids" "${PROGID}"
   WriteRegStr SHCTX "${SLIDELIGHT_APP}\SupportedTypes" "${EXTENSION}" ""
-  !ifndef SLIDELIGHT_BETA
-    WriteRegStr SHCTX "${SLIDELIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
-  !endif
+  WriteRegStr SHCTX "${SLIDELIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
 !macroend
 
 !macro SLIDELIGHT_FORGET EXTENSION PROGID
@@ -59,15 +55,10 @@
   !insertmacro SLIDELIGHT_EXTENSION ".ppsx" "${SLIDELIGHT_ID}.Pptx"
   !insertmacro SLIDELIGHT_EXTENSION ".potx" "${SLIDELIGHT_ID}.Pptx"
 
-  !ifdef SLIDELIGHT_BETA
-    DeleteRegValue SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}"
-    DeleteRegKey SHCTX "${SLIDELIGHT_KEY}\Capabilities"
-  !else
-    WriteRegStr SHCTX "${SLIDELIGHT_KEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
-    WriteRegStr SHCTX "${SLIDELIGHT_KEY}\Capabilities" "ApplicationDescription" "A light presentation editor"
-    WriteRegStr SHCTX "${SLIDELIGHT_KEY}\Capabilities" "ApplicationIcon" "${SLIDELIGHT_EXE},0"
-    WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${SLIDELIGHT_KEY}\Capabilities"
-  !endif
+  WriteRegStr SHCTX "${SLIDELIGHT_KEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "${SLIDELIGHT_KEY}\Capabilities" "ApplicationDescription" "A light presentation editor"
+  WriteRegStr SHCTX "${SLIDELIGHT_KEY}\Capabilities" "ApplicationIcon" "${SLIDELIGHT_EXE},0"
+  WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${SLIDELIGHT_KEY}\Capabilities"
   !insertmacro SLIDELIGHT_REFRESH
 !macroend
 

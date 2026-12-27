@@ -7,6 +7,7 @@ use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::error::{Error, Result};
 use crate::installed::Id;
+use crate::renewal::Then;
 use crate::suite::{Action, Problem, Snapshot, Suite};
 use crate::{snap, window};
 
@@ -39,9 +40,23 @@ pub async fn open_document(app: Id, path: PathBuf, suite: State<'_, Arc<Suite>>)
     work(move || suite.open(app, Some(&path))).await
 }
 
+/// Puts the newer Lightsuite, whose window comes in the place of this one.
 #[tauri::command]
-pub fn window_ready(window: WebviewWindow) {
+pub async fn renew(window: WebviewWindow, suite: State<'_, Arc<Suite>>) -> std::result::Result<(), Problem> {
+    let suite = suite.inner().clone();
+    work(move || suite.renew()).await?;
+    // As who uses it closes it, so that it remembers where it was.
+    let _ = window.close();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn window_ready(window: WebviewWindow, suite: State<'_, Arc<Suite>>) {
     window::show(&window);
+    if Then::given() == Some(Then::Window) {
+        let suite = suite.inner().clone();
+        std::thread::spawn(move || suite.go_on());
+    }
 }
 
 #[tauri::command]

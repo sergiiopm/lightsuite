@@ -9,7 +9,7 @@ use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
 
 use crate::place::Place;
-use crate::version;
+use crate::{disk, version};
 
 /// The four betas, and nothing else: other editions are other products, which are not shown or touched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -82,10 +82,18 @@ pub fn listed(place: &Place, id: Id) -> bool {
     value(&format!("{}\\{}", place.key, id.product()), "UninstallString").is_some()
 }
 
+fn home(place: &Place, product: &str) -> Option<PathBuf> {
+    let folder = value(&format!("{}\\{product}", place.key), "InstallLocation")?;
+    Some(unquoted(&folder).into())
+}
+
+/// Whether that folder is where Windows says that a product is. For Lightsuite itself, which is not one of the four.
+pub fn is_home(place: &Place, product: &str, folder: &Path) -> bool {
+    home(place, product).is_some_and(|home| disk::identity(&home) == disk::identity(folder))
+}
+
 pub fn find(place: &Place, id: Id) -> Option<Installed> {
-    let key = format!("{}\\{}", place.key, id.product());
-    let folder = value(&key, "InstallLocation")?;
-    let folder = Path::new(unquoted(&folder));
+    let folder = home(place, id.product())?;
     // Whatever Windows says of the uninstaller, only the one beside the exe is run.
     let (exe, uninstaller) = (folder.join(id.exe()), folder.join("uninstall.exe"));
     // Not the version that Windows lists. See `version.rs`.
@@ -114,7 +122,10 @@ pub mod tests {
             Own(folder, place)
         }
         pub fn set(&self, id: Id, values: &[(&str, &str)]) {
-            let key = HSTRING::from(format!("{}\\{}", self.1.key, id.product()));
+            self.set_of(id.product(), values);
+        }
+        pub fn set_of(&self, product: &str, values: &[(&str, &str)]) {
+            let key = HSTRING::from(format!("{}\\{product}", self.1.key));
             for (name, text) in values {
                 let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
                 let size = text.len() as u32 * 2;
@@ -180,6 +191,16 @@ pub mod tests {
         assert_eq!(find(&own.1, Id::Doclight).unwrap().version, "1.0.0-beta.4");
         std::fs::write(folder.join(Id::Doclight.exe()), b"not a word").unwrap();
         assert_eq!(find(&own.1, Id::Doclight), None);
+    }
+
+    #[test]
+    fn the_home_of_a_product() {
+        let own = Own::new();
+        let folder = own.1.local.join("Lightsuite Beta");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(!is_home(&own.1, "Lightsuite Beta", &folder));
+        own.set_of("Lightsuite Beta", &[("InstallLocation", &format!("\"{}\"", folder.display()).to_uppercase())]);
+        assert!(is_home(&own.1, "Lightsuite Beta", &folder) && !is_home(&own.1, "Lightsuite Beta", &own.1.local));
     }
 
     #[test]

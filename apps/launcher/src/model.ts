@@ -27,12 +27,15 @@ export interface Document {
 export interface Suite {
   apps: AppState[];
   recent: Document[];
+  /** The version of a newer Lightsuite, which is here and can be put. */
+  fresh: string | null;
   /** The folder of the user, which goes without saying. */
   home: string;
 }
-/** What went wrong, as `problem.rs` says it. */
-export type Problem = "damaged" | "appOpen" | "installUnfinished" | "uninstallUnfinished" | "gone" | "noStart" | "busy" | "notListed";
+/** What went wrong, as `suite.rs` says it. */
+export type Problem = "damaged" | "appOpen" | "installUnfinished" | "uninstallUnfinished" | "gone" | "noStart" | "busy" | "notListed" | "notRenewed";
 export interface Trouble {
-  app: Id;
+  /** Without one, it is about Lightsuite. */
+  app: Id | null;
   problem: Problem;
 }

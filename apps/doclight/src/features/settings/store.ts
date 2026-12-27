@@ -8,7 +8,8 @@ export interface Settings {
   author: string;
   initials: string;
   unit: LengthUnit;
-  theme: "system" | "light" | "dark";
+  /** "auto" is that of Windows. */
+  theme: "light" | "dark" | "auto";
   spellcheck: boolean;
   /** Only what was changed. The rest is as `AUTO_CORRECT` of the editor says. */
   autoCorrect: Partial<AutoCorrect>;
@@ -20,12 +21,15 @@ const STORAGE = "doclight.settings";
 const listeners = new Set<() => void>();
 const usesInches = () => typeof navigator !== "undefined" && /-(US|LR|MM)$/i.test(navigator.language);
 const defaults = (): Settings => ({
-  author: "", initials: "", unit: usesInches() ? "in" : "cm", theme: "system", spellcheck: true, autoCorrect: {}, showResolved: false,
+  author: "", initials: "", unit: usesInches() ? "in" : "cm", theme: "light", spellcheck: true, autoCorrect: {}, showResolved: false,
 });
 
 function read(): Settings {
   try {
-    return { ...defaults(), ...(JSON.parse(localStorage.getItem(STORAGE) ?? "{}") as Partial<Settings>) };
+    const saved = JSON.parse(localStorage.getItem(STORAGE) ?? "{}") as Partial<Settings>;
+    // Until 1.0.0-beta.8 everybody had "system" saved, without having chosen it.
+    if ((saved.theme as string) === "system") delete saved.theme;
+    return { ...defaults(), ...saved };
   } catch {
     return defaults();
   }

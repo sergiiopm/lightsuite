@@ -7,6 +7,8 @@ import { hands, place, run, until } from "./harness.mjs";
 const at = process.argv.indexOf("--shots");
 const shots = at > 0 ? path.resolve(process.argv[at + 1]) : null;
 if (shots) await mkdir(shots, { recursive: true });
+/** Another one each time: the dictionary of whoever uses this Windows is asked too, and once learned it is never strange again. */
+const strange = `xq${Array.from({ length: 6 }, () => "bcdfghjklmnpqrstvwxz"[Math.floor(Math.random() * 20)]).join("")}`;
 const p = await place();
 const t = hands(await p.start());
 const { page } = t;
@@ -47,24 +49,24 @@ const choose = (name) => page.click(`.ui-pop:popover-open [role^=menuitem]:has(.
 
 export const failed = await run("words", {
   async "a word badly written gets the ones of Windows, and the right one goes in its place"() {
-    await t.clip("paste", { "text/plain": "Título\nEsto es una pruebba con enlace\nOtra xqzwkj línea" });
+    await t.clip("paste", { "text/plain": `Título\nEsto es una pruebba con enlace\nOtra ${strange} línea` });
     await menuOn("pruebba");
     const all = await items();
     assert.ok(all.includes("prueba"), all.join());
     await shoot("ortografia");
     await choose("prueba");
-    await t.scriptIs("*Título\nEsto es una prueba con enlace\nOtra xqzwkj línea");
+    await t.scriptIs(`*Título\nEsto es una prueba con enlace\nOtra ${strange} línea`);
     await t.type("s");
-    await t.scriptIs("*Título\nEsto es una pruebas con enlace\nOtra xqzwkj línea");
+    await t.scriptIs(`*Título\nEsto es una pruebas con enlace\nOtra ${strange} línea`);
     await t.press("Backspace");
   },
   async "one that is right has none, and a strange one can be learned"() {
     await menuOn("una");
     assert.deepEqual(await items(), ["Cortar*", "Copiar*", "Pegar", "Pegar solo el texto", "Enlace…", "Cortar diapositiva*", "Copiar diapositiva", "Pegar diapositivas", "Duplicar diapositiva", "Eliminar diapositiva"]);
     await t.press("Escape");
-    await menuOn("xqzwkj");
+    await menuOn(strange);
     await choose("Añadir al diccionario");
-    await until(async () => (await readFile(path.join(p.data, "learned"), "utf8").catch(() => "")).trim() === "xqzwkj", "not learned");
+    await until(async () => (await readFile(path.join(p.data, "learned"), "utf8").catch(() => "")).trim() === strange, "not learned");
     await page.waitForSelector(".notice:has-text('diccionario')");
   },
   async "with the checking off there are no suggestions"() {
@@ -72,7 +74,7 @@ export const failed = await run("words", {
     await t.type("revisar la ortografía");
     await t.press("Enter");
     assert.equal(await page.evaluate(() => document.querySelector(".script .text").spellcheck), false);
-    await menuOn("xqzwkj");
+    await menuOn(strange);
     assert.equal((await items())[0], "Cortar*");
     await t.press("Escape", "Control+k");
     await t.type("revisar la ortografía");

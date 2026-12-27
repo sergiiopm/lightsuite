@@ -1,8 +1,8 @@
-/** A made-up suite, to look at the window in a browser: `?state=none`, `two` or `installing`. */
+/** A made-up suite, to look at the window in a browser: `?state=none`, `two` or `installing`, and `&fresh` with a newer Lightsuite. */
 import type { Backend } from "./backend";
 import { IDS, type AppState, type Id, type Suite } from "./model";
 
-const OFFERED: Record<Id, string> = { doclight: "1.0.0-beta.8", sheetlight: "1.1.0-beta.6", slidelight: "1.0.0-beta.2", prooflight: "1.0.0-beta.4" };
+const OFFERED: Record<Id, string> = { doclight: "1.0.0-beta.9", sheetlight: "1.1.0-beta.7", slidelight: "1.0.0-beta.3", prooflight: "1.0.0-beta.5" };
 const minutes = (n: number) => Date.now() - n * 60_000;
 const recent: Suite["recent"] = [
   { app: "doclight", name: "Propuesta de colaboración con el Ayuntamiento de Torrelodones, versión 3.docx", folder: "C:\\Users\\ana\\Documents\\Clientes\\Ayuntamiento", openedAt: minutes(4) },
@@ -15,7 +15,8 @@ const recent: Suite["recent"] = [
   { app: "doclight", name: "Lista de la compra.txt", folder: "C:\\Users\\ana\\Desktop", openedAt: minutes(40000) },
 ].map((item) => ({ ...item, app: item.app as Id, path: `${item.folder}\\${item.name}` }));
 
-const state = new URLSearchParams(location.search).get("state") ?? "two";
+const given = new URLSearchParams(location.search);
+const state = given.get("state") ?? "two";
 const start: Record<string, Partial<Record<Id, Partial<AppState>>>> = {
   none: {},
   two: { doclight: { installed: "1.0.0-beta.6", update: true }, sheetlight: { installed: OFFERED.sheetlight } },
@@ -24,6 +25,7 @@ const start: Record<string, Partial<Record<Id, Partial<AppState>>>> = {
 let suite: Suite = {
   apps: IDS.map((id) => ({ id, installed: null, offered: OFFERED[id], update: false, work: null, ...start[state]?.[id] })),
   recent: state === "two" ? recent : [],
+  fresh: given.has("fresh") ? "1.0.0-beta.5" : null,
   home: "C:\\Users\\ana",
 };
 let tell: (suite: Suite) => void = () => undefined;
@@ -39,11 +41,12 @@ export const pretend: Backend = {
   onSuite: (listener) => { tell = listener; return () => undefined; },
   onTrouble: never,
   act(id, action) {
-    if (action === "update" && id === "doclight" && new URLSearchParams(location.search).has("open")) return Promise.reject("appOpen");
+    if (action === "update" && id === "doclight" && given.has("open")) return Promise.reject("appOpen");
     change(id, { work: `${action.replace(/e$/, "")}ing` as AppState["work"] });
     setTimeout(() => change(id, { work: null, update: false, installed: action === "uninstall" ? null : OFFERED[id] }), 2500);
     return Promise.resolve();
   },
+  renew: () => new Promise((_, no) => setTimeout(() => no("notRenewed"), 1500)),
   openApp: nothing, openDocument: () => Promise.reject("gone"), ready: nothing, minimize: nothing, toggleMaximize: nothing, requestClose: nothing,
   onMaximizedChange: never, onMaximizeButton: never, setMaximizeButton: nothing,
 };

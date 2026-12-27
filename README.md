@@ -8,9 +8,17 @@ Light, fast, local office apps for Windows. No accounts, no cloud, no waiting.
 | <img src="packages/brand/marks/sheetlight.svg" width="20" alt=""> [Sheetlight](apps/sheetlight) | Spreadsheets, `.xlsx`, `.xlsm` and `.csv` | Beta |
 | <img src="packages/brand/marks/slidelight.svg" width="20" alt=""> [Slidelight](apps/slidelight) | Presentations, `.pptx` | Beta |
 | <img src="packages/brand/marks/prooflight.svg" width="20" alt=""> [Prooflight](apps/prooflight) | PDF files | Beta |
-| [Lightsuite](apps/launcher) | Installs, updates, opens and removes the four | Beta |
+| <img src="packages/brand/marks/lightsuite.svg" width="20" alt=""> [Lightsuite](apps/launcher) | Installs, updates, opens and removes the four | Beta |
 
 Each app installs and starts on its own. They share their design and the code that reads Office files.
+
+## Download
+
+**[Download Lightsuite for Windows](https://github.com/sergiiopm/lightsuite/releases/latest/download/Lightsuite-Beta-Setup.exe)**, 21 MB. Install it, and choose in its window which of the four apps you want. It does not ask for an administrator.
+
+- **Windows warns before it runs**, because the installer is not signed with a paid certificate. Choose *More info* and then *Run anyway*. With *Smart App Control* on, Windows may not let it run at all.
+- **To open your files with a double click**, choose the app the first time that Windows asks, and then *Always*. No program can make itself the default one. You can also do it in *Settings*, *Apps*, *Default apps*.
+- **It keeps itself and the apps up to date.** It asks GitHub for a newer version when Windows starts and while its window is open, and sends nothing about you or your files. It never closes an app that you have open. If you turn off *Lightsuite Beta* in *Settings*, *Apps*, *Startup*, it only does it when you use its window.
 
 ![Doclight with a long report open](apps/doclight/docs/screenshot.png)
 
@@ -18,7 +26,7 @@ Each app installs and starts on its own. They share their design and the code th
 
 ## State
 
-**The four are in beta, and there is no download yet.** Work on copies of your files.
+**The four are in beta.** Work on copies of your files.
 
 A file is saved by changing only what you edited. What an app does not understand stays in the file, and it tells you when it cannot show something.
 

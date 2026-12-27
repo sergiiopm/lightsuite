@@ -9,14 +9,16 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { alive, app, OFFERED, test, until } from "./harness.mjs";
+import { alive, app, OFFERED, test, until, VERSION } from "./harness.mjs";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const gone = (at, app) => !at.version(app) && !existsSync(at.file(`${app} Beta`));
 /** `hidden` says whether the window is shown and whether it is maximized, last. */
 const seen = async (t) => (await t.ask("window")).split(" ").at(-2) === "true";
+/** What the native side answers, whatever the window lets do. */
+const invoke = (t, command, given) => t.page.evaluate(([command, given]) => window.__TAURI_INTERNALS__.invoke(command, given).then(() => "done", (why) => String(why)), [command, given]);
 const uninstall = async (t, app) => {
   await t.press(`Más de ${app}`);
   await t.page.locator("[role=menuitem]").getByText("Desinstalar", { exact: true }).click();
@@ -128,20 +130,100 @@ const tests = {
   }],
 
   "killed in the middle of an installation, it does not run another over it": [async (at) => {
-    await at.orders("slow 5000");
+    await at.orders("slow 9000");
     const t = await at.start();
     await t.press("Instalar Doclight");
     await until(async () => (await at.ran()).length === 1, "the installer did not start");
     await t.stop();
     const again = await at.start();
-    await again.press("Instalar Doclight");
     await again.has("Instalando Doclight");
+    // Who was as quick as to press it before it was seen waits for it.
+    assert.equal(await invoke(again, "act", { app: "doclight", action: "install" }), "done");
     assert.equal((await at.ran()).length, 1, "another one started, or it was too late to see it");
     await again.has("Abrir Doclight");
     await wait(500);
     assert.deepEqual((await at.ran()).map((line) => line.split(" ")[0]), ["begin", "end"]);
     assert.equal(await again.page.locator("[role=alert]").count(), 0);
     await again.stop();
+  }],
+
+  "what the one without a window updates is not opened meanwhile": [async (at) => {
+    await at.install("Doclight", "1.0.0-beta.9");
+    await at.documents("Doclight", [["C:\\d\\a.docx", 3]]);
+    await at.orders("slow 9000");
+    const other = at.background();
+    await until(async () => (await at.ran()).length === 1, "the installer did not start");
+    const t = await at.start();
+    await t.has("Actualizando Doclight");
+    for (const label of ["Actualizar Doclight", "Más de Doclight"]) assert.equal(await t.button(label).count(), 0);
+    assert.deepEqual([await invoke(t, "open_app", { app: "doclight" }), (await t.documents()).length], ["busy", 1]);
+    assert.equal((await at.ran()).length, 1, "it was too late to see it");
+    await t.has("Abrir Doclight");
+    assert.deepEqual(await other, { ended: true, seen: [] });
+    assert.deepEqual([(await at.ran()).map((line) => line.split(" ")[0]), at.version("Doclight")], [["begin", "end"], OFFERED.Doclight]);
+    await t.stop();
+  }],
+
+  "uninstalled while it waits in line, it does not come back": [async (at) => {
+    const old = { Doclight: "1.0.0-beta.9", Sheetlight: "1.1.0-beta.1", Prooflight: "1.0.0-beta.1" };
+    for (const [app, version] of Object.entries(old)) await at.install(app, version);
+    await at.orders("slow 5000");
+    const other = at.background();
+    await until(async () => (await at.ran()).length === 1, "the installer did not start");
+    // One from Windows, and another from the window, which waits for the one that is working.
+    await at.remove("Sheetlight");
+    const t = await at.start();
+    await uninstall(t, "Prooflight");
+    assert.equal((await at.ran()).length, 1, "it was too late to see it");
+    await at.orders("");
+    assert.deepEqual(await other, { ended: true, seen: [] });
+    await until(() => gone(at, "Prooflight"), "it is still there", 20);
+    await t.has("Instalar Prooflight");
+    assert.deepEqual([gone(at, "Sheetlight"), at.version("Doclight")], [true, OFFERED.Doclight]);
+    const ran = await at.ran();
+    assert(!ran.some((line) => line.includes("Sheetlight")) && ran.at(-1) === "uninstalled Prooflight Beta", ran.join(" / "));
+    await t.stop();
+  }],
+
+  "an app whose installer was cut is put again": [async (at) => {
+    const note = (app) => at.file(`com.lightsuite.beta/${app} Beta.unfinished`);
+    const cut = async (app) => { await mkdir(path.dirname(note(app)), { recursive: true }); await writeFile(note(app), ""); };
+    const names = ["Doclight", "Sheetlight", "Slidelight", "Prooflight"];
+    // In the middle of its exe, after it, the first time that it was put, and not at all.
+    for (const app of ["Doclight", "Sheetlight", "Prooflight"]) await at.install(app);
+    await writeFile(at.file("Doclight Beta/doclight-beta.exe"), "MZ");
+    for (const app of names.slice(0, 3)) await cut(app);
+    assert.deepEqual(await at.background(), { ended: true, seen: [] });
+    const again = (app) => [`begin ${app} Beta ${OFFERED[app]} /S /UPDATE`, `end ${app} Beta`];
+    assert.deepEqual(await at.ran(), [...again("Doclight"), ...again("Sheetlight")]);
+    assert.deepEqual(names.map((app) => existsSync(note(app))), [false, false, true, false]);
+    assert.equal(at.version("Doclight"), OFFERED.Doclight);
+    // With the window too, while the note is there only as long as its installer.
+    await cut("Prooflight");
+    await at.orders("slow 1500");
+    const t = await at.start();
+    await until(async () => (await at.ran()).length === 6, "it was not put");
+    assert.deepEqual((await at.ran()).slice(4), again("Prooflight"));
+    await until(() => !existsSync(note("Prooflight")), "the note is still there");
+    await t.press("Instalar Slidelight");
+    await until(async () => (await at.ran()).length === 7, "the installer did not start");
+    assert(existsSync(note("Slidelight")));
+    await t.has("Abrir Slidelight");
+    assert(!existsSync(note("Slidelight")));
+    await t.stop();
+  }],
+
+  "light, also when Windows is dark": [async (at) => {
+    const t = await at.start();
+    await t.page.emulateMedia({ colorScheme: "dark" });
+    const light = () => t.page.evaluate(() => [document.documentElement, document.body, document.querySelector(".window-close")].map((node) => {
+      const { backgroundColor, color } = getComputedStyle(node);
+      const [r, g, b, a = 1] = backgroundColor.match(/[\d.]+/g).map(Number);
+      return [a === 0 || Math.min(r, g, b) > 230, Math.max(...color.match(/[\d.]+/g).slice(0, 3).map(Number)) < 120];
+    }));
+    await wait(300);
+    assert.deepEqual(await light(), [[true, true], [true, true], [true, true]]);
+    await t.stop();
   }],
 
   "an update from the keyboard keeps the focus in its row": [async (at) => {
@@ -224,9 +306,8 @@ const tests = {
     await at.documents("Doclight", [["C:\\d\\Nuevo.docx", 0]]);
     await until(async () => (await t.documents())[0] === "Nuevo.docx", "the list is an old one");
     // The page cannot ask for anything else, nor for another program.
-    const invoke = (command, given) => t.page.evaluate(([command, given]) => window.__TAURI_INTERNALS__.invoke(command, given).then(() => "done", (why) => String(why)), [command, given]);
-    assert.equal(await invoke("open_document", { app: "sheetlight", path: "C:\\Windows\\win.ini" }), "notListed");
-    assert.match(await invoke("open_app", { app: "calc" }), /unknown variant/);
+    assert.equal(await invoke(t, "open_document", { app: "sheetlight", path: "C:\\Windows\\win.ini" }), "notListed");
+    assert.match(await invoke(t, "open_app", { app: "calc" }), /unknown variant/);
     await at.orders("crash");
     await t.press("Abrir Doclight");
     await t.alert(/Doclight no arranca/);
@@ -270,6 +351,152 @@ const tests = {
     await wait(500);
     assert(alive(t.pid));
     await t.stop();
+  }],
+
+  "a newer Lightsuite takes the place of this one when it is asked to": [async (at) => {
+    await at.installOwn();
+    const asked = await at.publish("1.0.0-beta.99");
+    await at.orders("slow 1500");
+    const t = await at.start();
+    const place = () => t.page.evaluate(() => [...document.querySelectorAll(".brand, .app, .row-main, .window-buttons")].map((node) => { const { x, y, width } = node.getBoundingClientRect(); return [x, y, width]; }));
+    const before = await place();
+    await t.has("Actualizar Lightsuite");
+    assert.deepEqual(await place(), before);
+    assert.deepEqual(asked, ["/feed", "/setup"]);
+    // Not over the work that is in line, whatever the page asks.
+    await t.press("Instalar Sheetlight");
+    await t.has("Instalando Sheetlight");
+    assert(await t.button("Actualizar Lightsuite").isDisabled());
+    assert.equal(await invoke(t, "renew"), "busy");
+    await t.has("Abrir Sheetlight");
+    await at.orders("");
+    const width = () => t.page.locator(".renew").evaluate((node) => node.getBoundingClientRect().width);
+    const own = await width();
+    await t.page.evaluate(() => { new MutationObserver(() => { window.name = document.querySelector(".renew")?.ariaLabel + document.querySelector(".renew")?.getBoundingClientRect().width; }).observe(document.querySelector(".renew"), { attributes: true }); });
+    await t.press("Actualizar Lightsuite");
+    const going = await t.page.evaluate(() => window.name).catch(() => "");
+    if (going) assert.equal(going, `Actualizando Lightsuite${own}`);
+    await until(() => !alive(t.pid), "the old one is still there", 15);
+    await until(async () => (await at.ran()).length === 5, "the new one did not start");
+    assert.deepEqual((await at.ran()).slice(2), ["begin Lightsuite Beta 1.0.0-beta.99 /S /UPDATE /R /ARGS --updated", "end Lightsuite Beta", "open lightsuite-beta.exe --updated"]);
+    await t.stop();
+  }],
+
+  "what was downloaded and is not there any more is brought again": [async (at) => {
+    await at.installOwn();
+    const asked = await at.publish("1.0.0-beta.99");
+    const t = await at.start();
+    await t.has("Actualizar Lightsuite");
+    await unlink(at.file("com.lightsuite.beta/update/Lightsuite Beta_1.0.0-beta.99_x64-setup.exe"));
+    await t.press("Actualizar Lightsuite");
+    await t.alert(/Lightsuite no se ha actualizado\. Vuelve a intentarlo/);
+    await until(() => asked.length === 4, "it was not brought again");
+    await wait(2500);
+    await t.press("Actualizar Lightsuite");
+    await until(() => !alive(t.pid), "the old one is still there", 15);
+    await until(async () => (await at.ran()).at(-1) === "open lightsuite-beta.exe --updated", "the new one did not start");
+    assert.deepEqual(asked, ["/feed", "/setup", "/feed", "/setup"]);
+    await t.stop();
+  }],
+
+  "one whose installer was cut before the apps is put again": [async (at) => {
+    await at.installOwn();
+    const asked = await at.publish(VERSION);
+    assert.deepEqual([await at.background(), asked, await at.ran()], [{ ended: true, seen: [] }, ["/feed"], []]);
+    await unlink(at.installer("Slidelight"));
+    assert.deepEqual(await at.background(), { ended: true, seen: [] });
+    await until(async () => (await at.ran()).at(-1) === "open lightsuite-beta.exe --background", "it was not put");
+    assert.deepEqual([asked, (await at.ran())[0]], [["/feed", "/feed", "/setup"], `begin Lightsuite Beta ${VERSION} /S /UPDATE /R /ARGS --background`]);
+  }],
+
+  "closed, it leaves its place to the newer one, and once a day if it fails": [async (at) => {
+    await at.installOwn();
+    await at.publish("1.0.0-beta.99");
+    const begun = async () => (await at.ran()).filter((line) => line.startsWith("begin"));
+    const t = await at.start();
+    await t.has("Actualizar Lightsuite");
+    await t.ask("close");
+    await until(() => !alive(t.pid), "it did not end", 10);
+    await until(async () => (await at.ran()).at(-1) === "open lightsuite-beta.exe --background", "the new one did not start");
+    await t.stop();
+    // As if it could not be replaced.
+    await at.installOwn();
+    const again = await at.start();
+    await again.has("Actualizar Lightsuite");
+    await again.ask("close");
+    await until(() => !alive(again.pid), "it did not end", 10);
+    await wait(1000);
+    assert.deepEqual(await begun(), ["begin Lightsuite Beta 1.0.0-beta.99 /S /UPDATE /R /ARGS --background"]);
+    await again.stop();
+    assert.deepEqual(await at.background(), { ended: true, seen: [] });
+    assert.equal((await begun()).length, 1);
+  }],
+
+  "without a window, first the apps that are closed and then Lightsuite": [async (at) => {
+    await at.installOwn();
+    await at.publish("1.0.0-beta.99");
+    await at.install("Doclight", "1.0.0-beta.9");
+    await at.install("Sheetlight", "1.1.0-beta.5");
+    await at.install("Prooflight");
+    await at.orders("stays 60000");
+    at.openApp("Doclight");
+    await until(async () => (await at.ran()).length === 1, "Doclight did not open");
+    await at.orders("slow 700");
+    assert.deepEqual(await at.background(), { ended: true, seen: [] });
+    await until(async () => (await at.ran()).at(-1) === "open lightsuite-beta.exe --background", "the new one did not start");
+    endApp(at);
+    assert.deepEqual((await at.ran()).slice(1), [
+      "begin Sheetlight Beta 1.1.0-beta.6 /S /UPDATE", "end Sheetlight Beta",
+      "begin Lightsuite Beta 1.0.0-beta.99 /S /UPDATE /R /ARGS --background", "end Lightsuite Beta", "open lightsuite-beta.exe --background",
+    ]);
+    assert.deepEqual([at.version("Doclight"), at.version("Sheetlight")], ["1.0.0-beta.9", OFFERED.Sheetlight]);
+  }],
+
+  "without a window, it leaves alone the one that has it open": [async (at) => {
+    await at.installOwn();
+    await at.publish("1.0.0-beta.99");
+    const t = await at.start();
+    assert.deepEqual(await at.background(), { ended: true, seen: [] });
+    assert.deepEqual([await at.ran(), alive(t.pid)], [[], true]);
+    await t.has("Actualizar Lightsuite");
+    await t.stop();
+  }],
+
+  "what somebody else signed is not even downloaded": [async (at) => {
+    await at.installOwn();
+    const asked = await at.publish("1.0.0-beta.99", { other: true });
+    const looked = Date.now();
+    const { ended, seen } = await at.background({ until: () => asked.length && Date.now() - looked > 4000 });
+    // It will look again in a while, in case that the network was wrong.
+    assert.deepEqual([ended, seen, asked, await at.ran()], [false, [], ["/feed"], []]);
+  }],
+
+  "a copy that is not the installed one does not look for another": [async (at) => {
+    // Windows says that it is in the folder of the first one, and these two run from another.
+    const asked = await at.publish("1.0.0-beta.99");
+    assert.deepEqual(await at.background(), { ended: true, seen: [] });
+    const t = await at.start();
+    await wait(6000);
+    await t.ask("close");
+    await until(() => !alive(t.pid), "it did not end", 10);
+    await t.stop();
+    assert.deepEqual([asked, await at.ran()], [[], []]);
+  }],
+
+  "back from its update, it goes on with the apps or says that it is the same": [async (at) => {
+    await at.installOwn();
+    await at.publish("1.0.0-beta.3");
+    await at.install("Doclight", "1.0.0-beta.9");
+    const t = await at.start({ given: ["--updated"] });
+    await until(async () => at.version("Doclight") === OFFERED.Doclight, "Doclight is the old one");
+    await until(async () => (await t.button("Actualizar Doclight").count()) === 0, "it still offers the update");
+    assert.equal(await t.page.locator("[role=alert]").count(), 0);
+    await t.stop();
+    await mkdir(at.file("com.lightsuite.beta/update"), { recursive: true });
+    await writeFile(at.file("com.lightsuite.beta/update/tried.txt"), "1.0.0-beta.99");
+    const again = await at.start({ given: ["--updated"] });
+    await again.alert(/Lightsuite no se ha actualizado\. Vuelve a intentarlo/);
+    await again.stop();
   }],
 
   "in English, and never wider than the window": [async (at) => {

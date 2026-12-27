@@ -11,7 +11,7 @@ export function systemTheme(): ThemeMode {
 }
 
 export function resolveTheme(preference: ThemePreference, system: ThemeMode = systemTheme()): ThemeMode {
-  return preference === "system" ? system : preference;
+  return preference === "auto" ? system : preference;
 }
 
 export function applyTheme(theme: ThemeMode) {

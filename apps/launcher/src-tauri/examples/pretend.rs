@@ -1,7 +1,7 @@
 //! A false installer, uninstaller and app, for the tests of the launcher. What it is depends on its name:
 //!
 //! - `<product>_<version>_x64-setup.exe /S`: copies itself as the app and as `uninstall.exe` in the folder of the test, and
-//!   writes in the key of the test.
+//!   writes in the key of the test. With `/R` it starts the app, with what goes after `/ARGS`.
 //! - `uninstall.exe /S`: goes on in a copy of itself and ends at once, as the real one.
 //! - `<app>-beta.exe [document]`: an app, which stays open for as long as it is told.
 //!
@@ -52,6 +52,14 @@ fn main() {
         bytes.resize(bytes.len().next_multiple_of(4), 0);
         bytes.extend(stamp(version));
         let app = format!("{}.exe", product.to_lowercase().replace(' ', "-"));
+        let renews = arguments.iter().any(|given| given == "/R");
+        // The real one ends who asked for it, which here ends by itself.
+        for _ in 0..if renews { 50 } else { 0 } {
+            if !home.join(&app).exists() || std::fs::OpenOptions::new().write(true).open(home.join(&app)).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
         for file in [app.as_str(), "uninstall.exe"] {
             // The real one also skips what it cannot write, and goes on.
             let _ = std::fs::write(home.join(file), &bytes);
@@ -79,6 +87,10 @@ fn main() {
             }
         }
         note(&format!("end {product}"));
+        if renews {
+            let given = arguments.iter().skip_while(|given| *given != "/ARGS").skip(1);
+            std::process::Command::new(home.join(app)).args(given).spawn().map(drop).unwrap();
+        }
     } else if name == "uninstall.exe" {
         let home = exe.parent().unwrap();
         let copy = folder.join("Un_A.exe");

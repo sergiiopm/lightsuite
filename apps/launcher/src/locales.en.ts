@@ -6,6 +6,7 @@ export const en: typeof es = {
   waiting: "Waiting…", installing: "Installing…", updating: "Updating…", uninstalling: "Uninstalling…",
   waitingApp: "{app}, waiting", installingApp: "Installing {app}", updatingApp: "Updating {app}", uninstallingApp: "Uninstalling {app}",
   updateTo: "Version {version}",
+  renew: "Update Lightsuite", renewing: "Updating Lightsuite", renewTo: "Version {version}. It updates by itself when closed.",
   apps: "Apps", recent: "Recent", noRecent: "The documents you open are listed here.", now: "just now",
   uninstallTitle: "Uninstall {app}?", uninstallText: "Your documents and settings stay.",
   notices: "Notices", dismiss: "Close notice",
@@ -18,5 +19,6 @@ export const en: typeof es = {
   noStart: "{app} does not start. Uninstall it and install it again, your documents stay.",
   busy: "{app} is not ready yet. Wait until it finishes.",
   notListed: "{name} is no longer in the list. Open it from its folder.",
+  notRenewed: "Lightsuite was not updated. Try again.",
   unknown: "Something went wrong. Close Lightsuite and open it again.",
 };

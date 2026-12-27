@@ -2,6 +2,7 @@
 //!
 //! The modules of the window are the ones of Doclight, compiled from there without a change until the apps share a crate.
 
+mod background;
 mod carried;
 mod commands;
 #[allow(dead_code)]
@@ -13,6 +14,7 @@ mod error;
 mod installed;
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]
 mod leftover;
+mod net;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/page.rs"]
 mod page;
@@ -21,6 +23,8 @@ mod processes;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/recent.rs"]
 mod recent;
+mod renewal;
+mod signed;
 #[path = "../../../doclight/src-tauri/src/snap.rs"]
 mod snap;
 mod suite;
@@ -35,16 +39,21 @@ use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use tauri::webview::PageLoadEvent;
-use tauri::{Emitter, Manager, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 use carried::Carried;
 use place::Place;
+use renewal::{Renewal, Then};
 use suite::{News, Suite};
 
 /// WebView2 can take long after a cold boot, but sometimes it never answers.
 const WEBVIEW_PATIENCE: Duration = Duration::from_secs(30);
 /// Four keys and four small files. An app can also be installed or uninstalled without Lightsuite.
 const LOOK: Duration = Duration::from_secs(2);
+/// For a newer Lightsuite: once the window has settled, some times a day, and sooner if the network did not answer.
+const FIRST_NEWER: Duration = Duration::from_secs(4);
+const NEXT_NEWER: Duration = Duration::from_secs(6 * 60 * 60);
+const NEWER_AGAIN: Duration = Duration::from_secs(10 * 60);
 const DATA: &str = "com.lightsuite.beta";
 
 /// Ends the app with a message unless the webview is ready in time. Otherwise it would
@@ -62,11 +71,9 @@ fn expect_webview() -> mpsc::Sender<()> {
 fn setup(app: &mut tauri::App, place: Place) -> Result<(), Box<dyn std::error::Error>> {
     let data = place.local.join(DATA);
     std::fs::create_dir_all(&data)?;
-    // A test brings its own installers, and without them it sees the real ones.
-    let own = Some(place.local.join("apps")).filter(|folder| place.test && folder.is_dir());
-    let carried = Carried::read(own.map_or_else(|| app.path().resource_dir().map(|folder| folder.join("apps")), Ok)?);
     let handle = app.handle().clone();
-    let suite = Suite::start(place, carried, move |news| match news {
+    let (carried, renewal) = (Carried::of(&place), Renewal::new(&place));
+    let suite = Suite::start(place, carried, renewal, move |news| match news {
         News::Changed(snapshot) => _ = handle.emit("suite", snapshot),
         News::Trouble(trouble) => _ = handle.emit("trouble", trouble),
         News::Finished => handle.exit(0),
@@ -91,6 +98,14 @@ fn setup(app: &mut tauri::App, place: Place) -> Result<(), Box<dyn std::error::E
     window::restore(&window);
     window::show_soon(&window);
     page::listen_to_failures(&window)?;
+    let newer = suite.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(FIRST_NEWER);
+        newer.repair();
+        loop {
+            std::thread::sleep(if newer.look_for_newer().is_some() { NEXT_NEWER } else { NEWER_AGAIN });
+        }
+    });
     std::thread::spawn(move || loop {
         std::thread::sleep(LOOK);
         if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
@@ -101,8 +116,12 @@ fn setup(app: &mut tauri::App, place: Place) -> Result<(), Box<dyn std::error::E
 }
 
 pub fn run() {
+    let place = Place::read();
+    if Then::given() == Some(Then::Background) {
+        return place.map(background::run).unwrap_or_default();
+    }
     let mut context = tauri::generate_context!();
-    let Some(place) = Place::read() else { system::stop_without_webview("LOCALAPPDATA") };
+    let Some(place) = place else { system::stop_without_webview("LOCALAPPDATA") };
     if place.test {
         // Apart from the Lightsuite of who uses the PC, and one for each folder.
         let _ = std::fs::create_dir_all(&place.local);
@@ -141,6 +160,7 @@ pub fn run() {
             commands::act,
             commands::open_app,
             commands::open_document,
+            commands::renew,
             commands::window_ready,
             commands::window_minimize,
             commands::window_toggle_maximize,
@@ -148,6 +168,14 @@ pub fn run() {
             commands::window_request_close,
             commands::window_maximize_button,
         ])
-        .run(context)
-        .expect("error while running Lightsuite");
+        .build(context)
+        .expect("error while starting Lightsuite")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                // Nobody needs this one any more. If Windows is ending, there will be another time.
+                if let Some(suite) = app.try_state::<Arc<Suite>>().filter(|_| !system::is_ending()) {
+                    suite.renew_at_the_end();
+                }
+            }
+        });
 }

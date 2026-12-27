@@ -10,6 +10,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::installed::Id;
+use crate::place::Place;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Entry {
@@ -33,6 +34,13 @@ pub struct Sound {
 }
 
 impl Carried {
+    /// Those that are beside the exe. A test brings its own, and without them it sees the real ones.
+    pub fn of(place: &Place) -> Carried {
+        let own = Some(place.local.join("apps")).filter(|folder| place.test && folder.is_dir());
+        let beside = || std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("apps"))).unwrap_or_default();
+        Carried::read(own.unwrap_or_else(beside))
+    }
+
     /// With no list, or one that cannot be read, nothing can be installed and the window says why when it is asked to.
     pub fn read(folder: PathBuf) -> Carried {
         let list = std::fs::read(folder.join("apps.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
@@ -46,21 +54,30 @@ impl Carried {
     pub fn check(&self, entry: &Entry) -> Option<Sound> {
         // Only a name: the list cannot point out of its folder.
         let name = Path::new(&entry.file).file_name().filter(|name| *name == entry.file.as_str())?;
-        let path = self.folder.join(name);
-        const SHARE_READ: u32 = 1;
-        let mut file = OpenOptions::new().read(true).share_mode(SHARE_READ).open(&path).ok()?;
-        (file.metadata().ok()?.len() == entry.size).then_some(())?;
-        let mut hasher = Sha256::new();
-        let mut piece = vec![0; 1 << 16];
-        loop {
-            match file.read(&mut piece).ok()? {
-                0 => break,
-                size => hasher.update(&piece[..size]),
-            }
-        }
-        let seen: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-        seen.eq_ignore_ascii_case(&entry.sha256).then_some(Sound { path, _held: file })
+        sound(&self.folder.join(name), entry.size, &entry.sha256)
     }
+
+    /// The four are here, as they were packed. An installer of Lightsuite that is cut leaves its exe without them.
+    pub fn is_whole(&self) -> bool {
+        Id::ALL.iter().all(|id| self.get(*id).is_some_and(|entry| self.check(entry).is_some()))
+    }
+}
+
+/// The file, if it has that size and that sum.
+pub fn sound(path: &Path, size: u64, sha256: &str) -> Option<Sound> {
+    const SHARE_READ: u32 = 1;
+    let mut file = OpenOptions::new().read(true).share_mode(SHARE_READ).open(path).ok()?;
+    (file.metadata().ok()?.len() == size).then_some(())?;
+    let mut hasher = Sha256::new();
+    let mut piece = vec![0; 1 << 16];
+    loop {
+        match file.read(&mut piece).ok()? {
+            0 => break,
+            size => hasher.update(&piece[..size]),
+        }
+    }
+    let seen: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    seen.eq_ignore_ascii_case(sha256).then_some(Sound { path: path.into(), _held: file })
 }
 
 /// Whether what Lightsuite carries is newer. A version that is not understood is left as it is.
@@ -69,9 +86,19 @@ pub fn newer(offered: &str, installed: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::disk::tests::Folder;
+
+    /// Four very small ones with their list, as `apps.mjs` leaves the real ones.
+    pub fn pack(folder: &Path) {
+        std::fs::create_dir_all(folder).unwrap();
+        let list = ["doclight", "sheetlight", "slidelight", "prooflight"].map(|id| {
+            std::fs::write(folder.join(id), b"abc").unwrap();
+            format!(r#"{{"id":"{id}","version":"1.0.0","file":"{id}","size":3,"sha256":"{ABC}"}}"#)
+        });
+        std::fs::write(folder.join("apps.json"), format!("[{}]", list.join(","))).unwrap();
+    }
 
     #[test]
     fn the_order_of_the_versions() {
@@ -121,5 +148,20 @@ mod tests {
         assert!(Carried::read(folder.0.clone()).list.is_empty());
         folder.file("apps.json", b"[{\"id\":\"doclight\"");
         assert!(Carried::read(folder.0.clone()).list.is_empty());
+    }
+
+    #[test]
+    fn whole_with_the_four_of_them() {
+        let folder = Folder::new();
+        let is_whole = || Carried::read(folder.0.clone()).is_whole();
+        assert!(!is_whole());
+        pack(&folder.0);
+        assert!(is_whole());
+        folder.file("prooflight", b"ab");
+        assert!(!is_whole());
+        pack(&folder.0);
+        let three = format!(r#"[{{"id":"doclight","version":"1.0.0","file":"doclight","size":3,"sha256":"{ABC}"}}]"#);
+        folder.file("apps.json", three.as_bytes());
+        assert!(!is_whole());
     }
 }

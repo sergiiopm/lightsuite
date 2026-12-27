@@ -2,17 +2,19 @@
 import { createStore } from "@/app/store";
 
 export interface Prefs {
-  theme: "system" | "light" | "dark";
+  theme: "light" | "dark";
   /** The last color to highlight. */
   tint: string;
   /** Who signs the comments. */
   author: string;
 }
 const STORAGE = "prooflight.window";
-const defaults: Prefs = { theme: "system", tint: "water", author: "" };
+const defaults: Prefs = { theme: "light", tint: "water", author: "" };
 function read(): Prefs {
   try {
-    return { ...defaults, ...(JSON.parse(localStorage.getItem(STORAGE) ?? "{}") as Partial<Prefs>) };
+    const saved = JSON.parse(localStorage.getItem(STORAGE) ?? "{}") as Partial<Prefs>;
+    // The first betas followed Windows, and left "system" here.
+    return { ...defaults, ...saved, theme: saved.theme === "dark" ? "dark" : "light" };
   } catch {
     return defaults;
   }
@@ -27,19 +29,10 @@ prefs.subscribe(() => {
 });
 export const setPrefs = (patch: Partial<Prefs>): void => prefs.set((value) => ({ ...value, ...patch }));
 
-const system = matchMedia("(prefers-color-scheme: dark)");
-export const isDark = (): boolean => {
-  const { theme } = prefs.get();
-  return theme === "dark" || (theme === "system" && system.matches);
-};
-const apply = () => void (document.documentElement.dataset.theme = isDark() ? "dark" : "light");
+export const isDark = (): boolean => prefs.get().theme === "dark";
+const apply = () => void (document.documentElement.dataset.theme = prefs.get().theme);
 export function followTheme(): void {
   apply();
   prefs.subscribe(apply);
-  system.addEventListener("change", apply);
 }
-/** Back to following the system when the choice is what the system has. */
-export function toggleTheme(): void {
-  const dark = !isDark();
-  setPrefs({ theme: dark === system.matches ? "system" : dark ? "dark" : "light" });
-}
+export const toggleTheme = (): void => setPrefs({ theme: isDark() ? "light" : "dark" });
