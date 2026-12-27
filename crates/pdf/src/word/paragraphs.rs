@@ -182,6 +182,30 @@ pub fn segments(words: Vec<Word>) -> Vec<Segment> {
             None => n += 1,
         }
     }
+    // And what it draws later between the words of a line, as the commas of some lists.
+    let mut n = 0;
+    while n < out.len() {
+        let own = &out[n];
+        let found = (n + 1..out.len()).take_while(|&m| out[m].top() < own.bottom()).find_map(|m| {
+            let other = &out[m];
+            let (least, most) = (own.size.min(other.size), own.size.max(other.size));
+            let level = overlap((own.top(), own.bottom()), (other.top(), other.bottom())) > 0.45 * least && most < 1.9 * least;
+            if !level || overlap((own.x0, own.x1), (other.x0, other.x1)) == 0.0 {
+                return None;
+            }
+            let mut words: Vec<&Word> = own.words.iter().chain(&other.words).collect();
+            words.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+            let free = words.windows(2).all(|w| w[1].x0 > w[0].x1 - 0.15 * least) && !words.iter().any(|w| w.rtl());
+            free.then(|| (m, words.into_iter().cloned().collect()))
+        });
+        match found {
+            Some((m, words)) => {
+                out[n] = Segment::of(words);
+                out.remove(m);
+            }
+            None => n += 1,
+        }
+    }
     out
 }
 
@@ -898,6 +922,15 @@ mod tests {
         assert_eq!(row.parts.len(), 2);
         assert_eq!(around(row.clone(), &[[90.0, 60.0, 190.0, 160.0]]).text(), "before after");
         assert_eq!(around(row, &[[90.0, 160.0, 190.0, 260.0]]).parts.len(), 2);
+    }
+
+    #[test]
+    fn what_is_drawn_later_between_two_words_goes_there() {
+        let mut formats = Formats::default();
+        let mut words = line(&mut formats, 100.0, &[(50.0, "Ed."), (73.0, "and"), (96.0, "Ed."), (65.0, ","), (88.0, "1")]);
+        words[0].spaced = false;
+        let got = segments(words);
+        assert_eq!(got.iter().map(Segment::text).collect::<Vec<_>>(), ["Ed., and 1 Ed."]);
     }
 
     #[test]

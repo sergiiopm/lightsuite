@@ -494,7 +494,13 @@ fn words(letters: &[Letter], page: &Page, put: &mut impl FnMut(&Letter) -> u32) 
                 if open && letter.code == ' ' {
                     space_at = Some((letter.x, letter.y));
                 }
-                last.spaced = true;
+                // One that stands in another place separates other words: here the gap decides.
+                let beside = letter.x > last.x0 - 1.5 * size && letter.x < last.x1 + 1.5 * size && (letter.y - last.base).abs() < 0.5 * size;
+                if beside {
+                    last.spaced = true;
+                } else {
+                    last.guessed = true;
+                }
             }
             open = false;
             continue;
@@ -509,12 +515,13 @@ fn words(letters: &[Letter], page: &Page, put: &mut impl FnMut(&Letter) -> u32) 
             }
         }
         let (mut x0, x1, base) = (letter.x.min(letter.area[0]).max(letter.x - size), letter.area[2].max(letter.x + 0.05 * size).min(letter.x + 3.0 * size), letter.y);
-        // One drawing of two letters, as in "fi", gives both the same place.
+        // One drawing of two letters, as in "fi", gives both the same place, and each the whole box or its part of it.
         let tied = open && last_at.is_some_and(|(x, y)| (letter.x - x).abs() < 0.02 && (base - y).abs() < 0.02);
         last_at = Some((letter.x, base));
         if tied {
             let last = out.last_mut().expect("it is open");
             x0 = last.x1;
+            last.x1 = last.x1.max(x1);
             last.glyphs.push(Glyph { code: letter.code, format: put(letter), x0, x1: last.x1 });
             continue;
         }
@@ -2129,6 +2136,18 @@ mod tests {
         assert_eq!(texts(blocks), ["Prices", &format!("{LONG} last almacén year.")]);
         assert!(matches!(&blocks[0], Block::Paragraph(p) if p.heading.is_some()));
         assert!(matches!(&blocks[1], Block::Paragraph(p) if p.heading.is_none()));
+    }
+
+    #[test]
+    fn a_ligature_is_no_space_and_neither_is_one_that_stands_elsewhere() {
+        let mut one = page(&[(70.0, 100.0, 10.0, "defines it"), (70.0, 140.0, 10.0, "HTTP"), (90.0, 140.0, 10.0, ", the host")]);
+        // One drawing for both letters, each with its half of the box.
+        let at = one.letters.iter().position(|l| l.code == 'f').unwrap();
+        one.letters[at + 1].x = one.letters[at].x;
+        // The space after a link that belongs to another line.
+        let end = one.letters.iter().position(|l| l.code == 'P').unwrap() + 1;
+        one.letters.insert(end, Letter { code: ' ', x: 300.0, y: 60.0, area: [300.0, 52.0, 303.0, 62.0], ..one.letters[end - 1] });
+        assert_eq!(texts(&made(vec![one]).written.sections[0].blocks), ["defines it", "HTTP, the host"]);
     }
 
     #[test]
