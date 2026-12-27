@@ -1,6 +1,6 @@
 /** An open document as the window has it: what the engine says of it, and where one is in it. */
 import { t } from "@/app/i18n";
-import { notify } from "@/app/messages";
+import { notices, notify, type Notice } from "@/app/messages";
 import { backend, describeError, type Opened, type Saved } from "./backend";
 import type { Bookmark, Edit, Facts, Found, May, Sheet, View } from "./model";
 
@@ -117,7 +117,11 @@ export class Paper {
     }
     if (this.held !== null && !view.notes.some(({ id }) => id === this.held)) this.held = null;
     this.set({ dirty: view.dirty });
-    if (view.revision !== before.revision) this.listeners.edited();
+    if (view.revision !== before.revision) {
+      // The button of a notice would undo this, and not what the notice tells.
+      this.told((item) => ({ ...item, actions: item.actions!.filter(({ label }) => label !== t("app.undo")) }));
+      this.listeners.edited();
+    }
     this.pulse();
   }
   /** Whether it was done. If not, the person already knows why. */
@@ -131,7 +135,14 @@ export class Paper {
     }
   }
   async travel(way: "undo" | "redo"): Promise<void> {
-    this.take(await this.queue(() => backend[way](this.id)));
+    const view = await this.queue(() => backend[way](this.id));
+    this.told(() => null);
+    this.take(view);
+  }
+  /** Changes or takes away the notices that still have a button to undo. */
+  private told(change: (item: Notice) => Notice | null): void {
+    const own = (item: Notice) => item.document === this.key && item.actions?.some(({ label }) => label === t("app.undo"));
+    notices.set((list) => (list.some(own) ? list.map((item) => (own(item) ? change(item) : item)).filter((item) => item !== null) : list));
   }
   /** Brings a file in. Its pages are put by an edit. */
   add(ask: () => Promise<{ source: number; view: View }>): Promise<number> {

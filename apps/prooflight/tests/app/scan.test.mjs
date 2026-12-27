@@ -224,6 +224,13 @@ const failed = await run("scan", {
     await says(t, "podrás buscar en él.");
     await press(t, "Reconocer el texto");
     await says(t, "Ya se puede buscar en el texto de una página. El archivo no permite copiarlo.");
+    const undo = () => t.page.locator('.notice button:text-is("Deshacer")').count();
+    assert.equal(await undo(), 1);
+    // After another change, its button would undo that one.
+    await t.press("Control+r");
+    await until(async () => (await undo()) === 0, "it still offers to undo");
+    await says(t, "El archivo no permite copiarlo.");
+    await t.press("Control+z");
     await find(t, "hidalgo");
     await until(async () => (await total(t)) === "1 de 2", "the text is not there");
     await t.press("Escape");
