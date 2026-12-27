@@ -15,17 +15,18 @@ use ironcalc_base::types::{Cell, Color};
 use ironcalc_base::FormulaValue;
 
 use super::conditional::first_cell;
+use super::display::{parse_canonical, Parsed};
 use super::fill::is_date_format;
 use super::format_xml::{self, literal, quoted, with_prefixes, Written};
 use super::functions::FUNCTION_NAMES;
 use super::history::Batch;
 use super::locale_in::{parse_local, LocalValue};
 use super::marks::{self, MarkRules};
-use super::number_format::{general, region};
 use super::outside::Writing;
+use super::save::DAYS_1904;
 use super::styles::resolve_color;
 use super::validate::Value;
-use super::{display, norm, WorkbookBackend};
+use super::{display, norm, rule_limits, WorkbookBackend};
 use crate::engine::types::*;
 use crate::xlsx_package::patch::formats::{self, Edited, Place};
 use crate::xlsx_package::patch::refs::translate;
@@ -48,6 +49,33 @@ fn bad_formula(message: &str) -> EngineError {
 }
 
 const NOT_THERE: &str = "Ese formato condicional ya no existe.";
+
+/// A value of the panel: a canonical input, as in `CellInput`, or a day (`2026-06-15`, with ` 08:30:00`
+/// or without it) or a time (`08:30:00`), which are the same in every region. With whether it is a day.
+fn read_value(text: &str) -> (Parsed<'_>, bool) {
+    let digits = |at: std::ops::Range<usize>| text.as_bytes().get(at).is_some_and(|part| part.iter().all(u8::is_ascii_digit));
+    let day = matches!(text.len(), 10 | 19) && digits(0..4) && digits(5..7) && digits(8..10) && text.as_bytes()[4] == b'-';
+    if day || (text.len() == 8 && digits(0..2) && text.as_bytes()[2] == b':') {
+        if let LocalValue::Number(n) = parse_local(text, Writing::SPAIN).value {
+            return (Parsed::Number(n), day);
+        }
+    }
+    (parse_canonical(text), false)
+}
+
+/// A date of a cell, when it says the whole of it.
+fn written_day(serial: f64) -> Option<String> {
+    let seconds = (serial.fract() * 86_400.0).round() as u32;
+    let time = format!("{:02}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let text = if serial < 1.0 {
+        time
+    } else {
+        let (y, m, d) = super::save::day_of(serial)?;
+        format!("{y:04}-{m:02}-{d:02}{}", if seconds == 0 { String::new() } else { format!(" {time}") })
+    };
+    // The file has 15 digits, which is less than what a time needs.
+    (serial >= 0.0 && matches!(read_value(&text).0, Parsed::Number(n) if (n - serial).abs() < 1e-9)).then_some(text)
+}
 
 /// An identifier for the two halves of a rule.
 fn new_id() -> String {
@@ -81,18 +109,18 @@ impl WorkbookBackend {
 
     /// A value of the file as it would be typed in the first cell of its rule.
     fn as_typed(&self, sheet: SheetId, first: CellAddress, raw: &str) -> String {
-        let formula = || format!("={}", raw.replace("_xlfn._xlws.", "").replace("_xlfn.", ""));
-        let reads = |text: &str| parse_local(text, Writing::of_windows()).value;
         match literal(raw) {
             Some(Value::Number(n)) => {
                 let xf = self.sheet_index(sheet).ok().and_then(|index| self.model().get_cell_style_index(index, super::ic_row(first.row), super::ic_col(first.col)).ok()).unwrap_or(0);
                 let format = self.xf_info(xf).num_fmt;
-                let day = is_date_format(&format).then(|| display::format_number(n, &format).0).filter(|text| reads(text) == LocalValue::Number(n));
-                day.unwrap_or_else(|| general(n, region()))
+                // A time is the same from any year.
+                let day = n + if n.abs() < 1.0 { 0.0 } else { self.days_moved(xf) };
+                (is_date_format(&format) || n < 1.0 && format.contains("h:")).then(|| written_day(day)).flatten().unwrap_or_else(|| display::number_input(n).to_uppercase())
             }
-            Some(Value::Text(t)) if !t.starts_with('=') && reads(&t) == LocalValue::Text(t.clone()) => t,
-            Some(Value::Bool(b)) => display::bool_word(b).into_owned(),
-            _ => formula(),
+            Some(Value::Text(t)) if read_value(&t).0 == (Parsed::Text { text: &t, forced: false }) => t,
+            Some(Value::Text(t)) => format!("'{t}"),
+            Some(Value::Bool(b)) => if b { "TRUE" } else { "FALSE" }.to_string(),
+            _ => format!("={}", raw.replace("_xlfn._xlws.", "").replace("_xlfn.", "")),
         }
     }
 
@@ -116,12 +144,12 @@ impl WorkbookBackend {
                 FormatKind::Formula { formula } => *formula = format!("={}", formula.replace("_xlfn._xlws.", "").replace("_xlfn.", "")),
                 FormatKind::Cell { values, .. } => values.iter_mut().for_each(|v| *v = self.as_typed(sheet, first, v)),
                 FormatKind::Scale { stops } => {
-                    *stops = format.limits.iter().zip(&format.colors).map(|(limit, color)| FormatStop { limit: self.limit_as_typed(limit.as_format()), color: self.hex(color).unwrap_or_else(|| "#ffffff".to_string()) }).collect();
+                    *stops = format.limits.iter().zip(&format.colors).map(|(limit, color)| FormatStop { limit: self.limit_as_typed(sheet, first, limit.as_format()), color: self.hex(color).unwrap_or_else(|| "#ffffff".to_string()) }).collect();
                     editable &= stops.len() == format.limits.len();
                 }
                 FormatKind::Average { equal, deviations, .. } => editable &= !*equal && *deviations == 0,
                 FormatKind::Other { name } if matches!(name.as_str(), "dataBar" | "iconSet") => {
-                    let drawn = self.drawing_of(&rules.text, &place);
+                    let drawn = self.drawing_of(sheet, &rules.text, &place);
                     // It can be changed when all that it says is in the panel.
                     let (shown, whole) = drawn.unwrap_or_else(|| (kind.clone(), false));
                     editable &= whole;
@@ -139,12 +167,13 @@ impl WorkbookBackend {
         Ok(out)
     }
 
-    fn limit_as_typed(&self, mut limit: FormatLimit) -> FormatLimit {
+    fn limit_as_typed(&self, sheet: SheetId, first: CellAddress, mut limit: FormatLimit) -> FormatLimit {
         if matches!(limit.kind.as_str(), "min" | "max" | "autoMin" | "autoMax") {
             limit.value.clear();
         } else {
             limit.value = match literal(&limit.value) {
-                Some(Value::Number(n)) => general(n, region()),
+                Some(Value::Number(_)) if limit.kind == "num" => self.as_typed(sheet, first, &limit.value),
+                Some(Value::Number(n)) => display::number_input(n).to_uppercase(),
                 _ => format!("={}", limit.value.trim_start_matches('=')),
             };
         }
@@ -152,7 +181,7 @@ impl WorkbookBackend {
     }
 
     /// The bar or the icons of a rule, and whether writing them again gives the same.
-    fn drawing_of(&self, sheet: &str, place: &Place) -> Option<(FormatKind, bool)> {
+    fn drawing_of(&self, id: SheetId, sheet: &str, place: &Place) -> Option<(FormatKind, bool)> {
         let alone = |rule: &str, half: Option<&str>| {
             let text = formats::insert("<worksheet><sheetData/></worksheet>", &place.cells, place.modern, rule, half);
             MarkRules::read(&text, &xml::elements(&text)).only()
@@ -164,7 +193,7 @@ impl WorkbookBackend {
         let again = format_xml::write(&raw, first_cell(&place.cells), place.priority, false, None, "{A}").and_then(|w| alone(&w.rule, w.half.as_deref()));
         let same = again.is_some_and(|again| again.with_colors(&color) == mark.with_colors(&color));
         let mut kind = raw;
-        limits_of(&mut kind).into_iter().for_each(|l| *l = self.limit_as_typed(std::mem::take(l)));
+        limits_of(&mut kind).into_iter().for_each(|l| *l = self.limit_as_typed(id, first_cell(&place.cells), std::mem::take(l)));
         Some((kind, same))
     }
 
@@ -205,14 +234,20 @@ impl WorkbookBackend {
             return Err(bad_formula("Falta la fórmula."));
         }
         crate::xlsx_package::limits::check_typed(formula)?;
-        let outside_texts: String = body.split('"').step_by(2).collect();
-        if outside_texts.contains(['[', '{', '#']) {
-            return Err(bad_formula("Excel no admite aquí tablas, matrices escritas a mano ni otros libros."));
+        // In a rule Excel does not take a tab for a space.
+        let body = &body.split('"').enumerate().map(|(i, part)| if i % 2 == 0 { part.replace('\t', " ") } else { part.to_string() }).collect::<Vec<_>>().join("\"");
+        if let Some(problem) = rule_limits::problem(body) {
+            return Err(bad_formula(problem));
+        }
+        // The name of a table alone is also a reference to it.
+        let tables: Vec<String> = self.meta.tables.iter().map(|table| table.name.clone()).collect();
+        if rule_limits::says_one_of(body, &tables) {
+            return Err(bad_formula(rule_limits::FOREIGN));
         }
         let at = self.place(sheet, first.row, first.col)?;
         match self.um.evaluate_formula_at(body, at, at) {
             Err(_) => Err(bad_formula(WRONG)),
-            Ok(FormulaValue::Error(Error::NAME)) => Err(bad_formula("Hay un nombre o una función que no existe en esta fórmula.")),
+            Ok(FormulaValue::Error(Error::NAME)) => Err(bad_formula(rule_limits::NO_NAME)),
             Ok(_) => Ok(with_prefixes(body, &mut |name| self.name_in_file(name))),
         }
     }
@@ -222,15 +257,27 @@ impl WorkbookBackend {
         if typed.trim_start().starts_with('=') {
             return self.formula_in_file(sheet, first, typed);
         }
+        // A formula would have it as one text, and Excel does not open a longer one.
+        if let Some(problem) = rule_limits::bad_characters(typed) {
+            return Err(invalid(problem));
+        }
+        if typed.encode_utf16().count() > rule_limits::MAX_TEXT {
+            return Err(invalid(rule_limits::LONG_TEXT));
+        }
         if text {
             return if typed.is_empty() { Err(invalid("Falta el texto.")) } else { Ok(quoted(typed)) };
         }
-        Ok(match parse_local(typed, Writing::of_windows()).value {
-            LocalValue::Empty => return Err(invalid("Falta el valor.")),
-            LocalValue::Number(n) => display::number_input(n),
-            LocalValue::Bool(b) => if b { "TRUE" } else { "FALSE" }.to_string(),
-            LocalValue::Error(e) => e,
-            LocalValue::Text(t) => quoted(&t),
+        let (value, day) = read_value(typed.trim());
+        let is_day = self.meta.dates_1904 && day;
+        Ok(match value {
+            Parsed::Number(n) if is_day && n < DAYS_1904 => return Err(invalid("En este libro las fechas empiezan en 1904.")),
+            Parsed::Number(n) if is_day => display::number_input(n - DAYS_1904),
+            Parsed::Empty => return Err(invalid("Falta el valor.")),
+            // Excel does not open a number smaller than these, and takes it for a zero when it is typed.
+            Parsed::Number(n) => display::number_input(if n.is_normal() { n } else { 0.0 }).to_uppercase(),
+            Parsed::Bool(b) => if b { "TRUE" } else { "FALSE" }.to_string(),
+            Parsed::Error(e) => e.to_ascii_uppercase(),
+            Parsed::Formula(t) | Parsed::Text { text: t, .. } => quoted(t),
         })
     }
 
@@ -310,7 +357,19 @@ impl WorkbookBackend {
             }
         }
         let kind = self.kind_in_file(sheet, first, &kind)?;
-        format_xml::write(&kind, first, priority, rule.stop, format, &new_id()).ok_or_else(|| invalid("Ese formato condicional no se puede crear."))
+        let written = format_xml::write(&kind, first, priority, rule.stop, format, &new_id()).ok_or_else(|| invalid("Ese formato condicional no se puede crear."))?;
+        // What is typed goes inside another formula in some kinds, sometimes twice.
+        if let FormatKind::Text { .. } = kind {
+            let elems = xml::elements(&written.rule);
+            for formula in elems.iter().filter(|e| e.local() == "formula") {
+                let whole = xml::unescape(formula.inner(&written.rule));
+                crate::xlsx_package::limits::check_typed(&whole)?;
+                if let Some(problem) = rule_limits::problem(&whole) {
+                    return Err(bad_formula(problem));
+                }
+            }
+        }
+        Ok(written)
     }
 
     /// The conditional formats of a sheet after an edit.

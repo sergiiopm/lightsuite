@@ -150,6 +150,37 @@ export const formats = {
     assert.deepEqual([...app.errors, ...again.errors], []);
   },
 
+  async "a rule that Excel would not open is not accepted, and its values are read as those of the cells"(given) {
+    const app = await open(given, "900;1\r\n1100;2\r\n1,5;3\r\n");
+    const { side, press } = app;
+    await app.go("A1:A3");
+    await app.panel();
+    await press("Nueva regla");
+    const value = side.getByLabel("Valor", { exact: true });
+    const wrong = side.locator(".ui-note[data-error]");
+    for (const text of ["=SUMA((A1;B1))", "=SUMA(A1:B2 B1:B3)", "a".repeat(256)]) {
+      await value.fill(text);
+      await press("Aceptar");
+      await wrong.waitFor();
+      await value.waitFor();
+      await value.fill("5");
+      await wrong.waitFor({ state: "detached" });
+    }
+    await value.fill("1.000");
+    await looks(app, 0, [NONE, RED, NONE], "a thousand");
+    await press("Aceptar");
+    await listed(app, ["Mayor que 1000"]);
+    await press("Nueva regla");
+    await side.getByLabel("Tipo de regla").selectOption("top");
+    await side.getByLabel("Cuántos").fill("2,7");
+    await press("Aceptar");
+    await wrong.waitFor();
+    await side.getByLabel("Cuántos").fill("1");
+    await press("Aceptar");
+    await listed(app, ["Los 1 más altos", "Mayor que 1000"]);
+    assert.deepEqual(app.errors, []);
+  },
+
   async "a CSV says that it does not keep conditional formats"(given) {
     const app = await open(given);
     await app.go("A1:A5");

@@ -32,6 +32,7 @@ mod queries;
 mod bulk;
 mod read;
 mod auto_format;
+mod rule_limits;
 mod rules;
 mod marks;
 mod validate;
@@ -440,6 +441,11 @@ impl WorkbookBackend {
     }
 
     /// Number format and quote-prefix flag of an IronCalc style index.
+    /// Days between a date of the file and the same one of the engine, in a cell with this format.
+    fn days_moved(&self, xf: i32) -> f64 {
+        if self.meta.dates_1904 && fill::is_date_format(&self.xf_info(xf).num_fmt) { save::DAYS_1904 } else { 0.0 }
+    }
+
     fn xf_info(&self, xf: i32) -> XfInfo {
         if let Some(info) = self.xf_cache.borrow().get(&xf) {
             return info.clone();

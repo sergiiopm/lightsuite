@@ -797,7 +797,7 @@ export type LimitKind = "min" | "max" | "autoMin" | "autoMax" | "num" | "percent
 /** A limit of a color scale, of a data bar or of a set of icons. */
 export interface FormatLimit {
   readonly kind: LimitKind;
-  /** What one would type, or a formula. Empty for the lowest and the highest. */
+  /** As in a rule about values, or a formula. Empty for the lowest and the highest. */
   readonly value: string;
   /** With icons: only what is above it reaches it, not the same value. */
   readonly above: boolean;
@@ -815,8 +815,9 @@ export type DatePeriod =
   | "yesterday" | "today" | "tomorrow" | "last7Days" | "lastWeek" | "thisWeek" | "nextWeek" | "lastMonth" | "thisMonth" | "nextMonth";
 
 /**
- * What a conditional format looks at. The values are what one would type in a cell; the formulas
- * are in English after an equals sign, said from the first cell of the rule.
+ * What a conditional format looks at. The values are canonical inputs, as those of the cells, with
+ * their days as `2026-06-15`, `2026-06-15 08:30:00` or `08:30:00`; the formulas are in English after
+ * an equals sign, said from the first cell of the rule.
  */
 export type FormatKind =
   | { readonly type: "cell"; readonly operator: CellOperator; readonly values: ReadonlyArray<string> }

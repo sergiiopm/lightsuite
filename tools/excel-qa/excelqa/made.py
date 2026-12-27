@@ -243,6 +243,9 @@ def run(part: int = 1, parts: int = 1) -> int:
             steps += [[{"type": "deleteFormatRules", "sheet": sheet, "indices": [1]}], [{"type": "moveFormatRule", "sheet": sheet, "index": 0, "to": 1}],
                       [{"type": "changeFormatRule", "sheet": sheet, "index": 1, "rule": changed}]]
         jobs.append({"name": name, "in": path_of(name), "steps": steps})
+    # It counts from 1904: 2025-04-01 is there 44286.
+    dates = [cell("greaterThan", "2025-04-01"), cell("between", "2025-03-01", "2025-03-31"), icons("3Arrows", limit("num", "2025-03-20"), limit("num", "2025-04-01")), text("contains", "a" * 255), cell("notEqual", "b" * 255)]
+    jobs.append({"name": "24-1904-dates", "in": path_of("24-1904-dates"), "steps": [[add(rule(kind, cells(0, 0, 30), look=LOOKS[i]), "#0")] for i, kind in enumerate(dates)]})
     jobs = jobs[part - 1::parts]
     for i, job in enumerate(jobs):
         job["out"], job["rules"] = str(folder / f"{i}{job['in'].suffix}"), str(folder / f"{i}.json")

@@ -74,6 +74,10 @@ Found when conditional formats began to be made here:
 |---|---|
 | Some rules of a file marked other cells than in Excel | The engine worked them out. Now `conditional.rs` does, from the XML of the sheet |
 | A rule of several areas looked at other cells when its first area was not the one of the corner | Its formula is relative to the corner of all of them, measured in Excel. That of a validation, to its first area |
+| Excel did not open a workbook with a union, an intersection or a text of more than 255 characters in a rule | A rule takes less than a cell. `qa.ps1 refused` asked Excel for 130 formulas in the nine places of a rule, and `rule_limits.rs` refuses what it does not open |
+| In a workbook that counts from 1904, the dates of the rules marked other cells and were saved four years later | Only the dates of the cells were moved. Now a number of a rule is moved with the cells that it is compared with |
+| `1.000`, `10,5` and `15/6/2026` were read in a rule as Windows writes them, not as chosen in the options | The engine read them. Now the page does, as those of the cells, and gives the engine a value that is the same in every region |
+| 0 or 2.7 in "How many" made a rule of 1 or 3 | The field corrected it alone. Now it says what it has to be |
 
 The faults that the independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
 

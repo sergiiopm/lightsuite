@@ -5,7 +5,9 @@ import type {
   CellOperator, DatePeriod, FormatKind, FormatLimit, FormatLook, FormatRule, FormatStop, IconSetName, LimitKind, SheetMeta, TextOperator,
 } from "@/engine/contract";
 import { MAX_COLS, MAX_ROWS, cellName, colName, type CellRange, type SheetId } from "@/engine/types";
-import type { Locale } from "@/lib/locale";
+import {
+  dateToSerial, formatEditDate, formatEditTime, localNumber, parseUserInput, serialToDate, timeToFraction, toEditText, type Locale,
+} from "@/lib/locale";
 
 /**
  * The conditional formats as the panel has them: the same `FormatKind` as the engine, with its
@@ -138,8 +140,38 @@ function mapValues(kind: FormatKind, change: (value: string, field: Field, alway
   }
 }
 
+const DAY = /^(?:(\d{4})-(\d\d)-(\d\d))?\s?(?:(\d\d):(\d\d):(\d\d))?$/;
+
+/** A value of the engine, as a cell with it shows it when it is edited. */
+function shownValue(value: string, locale: Locale): string {
+  const day = value ? DAY.exec(value) : null;
+  if (day) {
+    const [y, m, d, hh, mi, ss] = day.slice(1).map((part) => (part === undefined ? null : Number(part)));
+    const serial = (y === null ? 0 : dateToSerial(y, m!, d!) ?? 0) + (hh === null ? 0 : timeToFraction(hh, mi!, ss!));
+    return [y === null ? "" : formatEditDate(serial, locale), hh === null ? "" : formatEditTime(serial, locale)].filter(Boolean).join(" ");
+  }
+  const upper = value.toUpperCase();
+  const input = { input: value, format: { numFmt: "general" } };
+  if (upper === "TRUE" || upper === "FALSE") return toEditText({ ...input, value: { type: "bool", value: upper === "TRUE" } }, locale);
+  if (value.trim() !== "" && Number.isFinite(Number(value))) return toEditText({ ...input, value: { type: "number", value: Number(value) } }, locale);
+  return toEditText({ ...input, value: { type: "text", value } }, locale);
+}
+
+/** What was typed, read as a cell reads it: the same for every region, and with its days apart from its numbers. */
+function readValue(text: string, locale: Locale): string {
+  const read = parseUserInput(text.trim(), locale);
+  if (read.kind !== "date" && read.kind !== "time") return read.input;
+  const serial = Number(read.input);
+  const { y, m, d, hh, mi, ss } = serialToDate(serial);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const time = `${two(hh)}:${two(mi)}:${two(ss)}`;
+  if (serial < 1) return time;
+  return `${String(y).padStart(4, "0")}-${two(m)}-${two(d)}${Number.isInteger(serial) ? "" : ` ${time}`}`;
+}
+
 /** A kind of the engine, as this user reads it. */
-export const shownKind = (kind: FormatKind, locale: Locale): FormatKind => mapValues(kind, (value) => showFormula(value, locale));
+export const shownKind = (kind: FormatKind, locale: Locale): FormatKind =>
+  mapValues(kind, (value) => (value.startsWith("=") ? showFormula(value, locale) : kind.type === "text" ? value : shownValue(value, locale)));
 
 /** A plain number, or null for anything else. */
 export function plainNumber(text: string, locale: Locale): number | null {
@@ -153,6 +185,8 @@ export type Errors = Partial<Record<Field, string>>;
 export interface Draft {
   readonly cells: string;
   readonly kind: FormatKind;
+  /** How many, as it is written, in the rules of the first ones. */
+  readonly rank: string;
   readonly look: FormatLook;
   readonly stop: boolean;
 }
@@ -161,9 +195,9 @@ export type Prepared =
   /** `missing`: nothing is wrong yet, something is still to be written. */
   | { readonly rule?: undefined; readonly errors: Errors; readonly missing: boolean };
 
-export const draftOf = (rule: FormatRule, locale: Locale): Draft => ({ cells: rangesText(rule.ranges, locale), kind: shownKind(rule.kind, locale), look: rule.look, stop: rule.stop });
+export const draftOf = (rule: FormatRule, locale: Locale): Draft => ({ cells: rangesText(rule.ranges, locale), kind: shownKind(rule.kind, locale), rank: rule.kind.type === "top" ? String(rule.kind.rank) : "10", look: rule.look, stop: rule.stop });
 
-export function prepare({ cells, kind, look, stop }: Draft, sheets: ReadonlyArray<SheetMeta>, sheet: SheetId, locale: Locale): Prepared {
+export function prepare({ cells, kind, rank, look, stop }: Draft, sheets: ReadonlyArray<SheetMeta>, sheet: SheetId, locale: Locale): Prepared {
   const absent: Errors = {};
   const wrong: Errors = {};
   const ranges = readRanges(cells, sheets, sheet);
@@ -176,12 +210,19 @@ export function prepare({ cells, kind, look, stop }: Draft, sheets: ReadonlyArra
     const written = value.trim();
     // Where only a formula goes, the equals sign can be left out.
     const formula = always && !written.startsWith("=") ? `=${written}` : written;
-    if (!formula.startsWith("=")) return value;
-    const reading = readFormula(formula, locale);
+    const plain = formula.startsWith("=") || kind.type === "text" ? formula : readValue(written, locale);
+    if (!plain.startsWith("=")) return kind.type === "text" ? value : plain;
+    const reading = readFormula(plain, locale);
     if ("formula" in reading) return reading.formula;
     wrong[field] = reading.message.split("\n\n")[0];
     return value;
   });
+  const count = plainNumber(rank, locale);
+  if (kind.type === "top") {
+    const most = kind.percent ? 100 : 1000;
+    if (rank.trim() === "") absent.value0 = t("formats.noValue");
+    else if (count === null || !Number.isInteger(count) || count < 1 || count > most) wrong.value0 = t("formats.badRank", { most: localNumber(most, 0) });
+  }
   const numbers = (values: ReadonlyArray<string>) => values.map((value) => plainNumber(value, locale));
   const above = (low: number | null, high: number | null) => low !== null && high !== null && low > high;
   const same = (a: FormatLimit, b: FormatLimit) => a.kind === b.kind && !isOpen(a.kind);
@@ -201,7 +242,7 @@ export function prepare({ cells, kind, look, stop }: Draft, sheets: ReadonlyArra
   const errors = { ...absent, ...wrong };
   if (!ranges || Object.keys(errors).length) return { errors, missing: Object.keys(wrong).length === 0 };
   const alone = draws(kind);
-  return { rule: { ranges, kind: read, look: alone ? {} : look, stop: !alone && stop } };
+  return { rule: { ranges, kind: read.type === "top" ? { ...read, rank: count! } : read, look: alone ? {} : look, stop: !alone && stop } };
 }
 
 // ---------------------------------------------------------------- in words

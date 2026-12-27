@@ -418,7 +418,6 @@ impl WorkbookBackend {
     }
 
     fn test_of(&mut self, sheet: SheetId, format: &Format) -> EngineResult<Test> {
-        let first = first_cell(&format.ranges);
         let numbers = |this: &Self| this.numbers_in(sheet, &format.ranges);
         Ok(match &format.kind {
             FormatKind::Cell { operator, values } => Test::Cell(operator.clone(), values.iter().map(|v| term(v)).collect()),
@@ -474,7 +473,7 @@ impl WorkbookBackend {
                 let numbers = numbers(self)?;
                 let theme = &self.model().workbook.theme;
                 let colors: Vec<_> = format.colors.iter().filter_map(|c| rgb(&resolve_color(c, theme)?)).collect();
-                match self.limit_values(sheet, first, &numbers, &format.limits)? {
+                match self.limit_values(sheet, &format.ranges, &numbers, &format.limits)? {
                     Some(mut limits) if limits.len() == colors.len() => {
                         limits.sort_by(f64::total_cmp);
                         Test::Scale(limits.into_iter().zip(colors).collect())
@@ -518,14 +517,21 @@ impl WorkbookBackend {
         Ok(value)
     }
 
-    fn passes(&mut self, sheet: SheetId, rule: &Ready, value: &Value, cell: CellAddress, known: &mut HashMap<String, Value>) -> EngineResult<bool> {
+    fn passes(&mut self, sheet: SheetId, rule: &Ready, value: &Value, moved: f64, cell: CellAddress, known: &mut HashMap<String, Value>) -> EngineResult<bool> {
         let number = if let Value::Number(n) = value { Some(*n) } else { None };
         Ok(match &rule.test {
             Test::Cell(operator, terms) => {
                 if *value == Value::Error {
                     return Ok(false);
                 }
-                let limits = terms.iter().map(|t| self.term_at(sheet, t, rule.first, cell, known)).collect::<EngineResult<Vec<_>>>()?;
+                let mut limits = Vec::with_capacity(terms.len());
+                for term in terms {
+                    // A number of the rule counts as those of the cells do in the file.
+                    limits.push(match term {
+                        Term::Fixed(Value::Number(n)) => Value::Number(n + moved),
+                        term => self.term_at(sheet, term, rule.first, cell, known)?,
+                    });
+                }
                 fits_cell(operator, value, &limits)
             }
             Test::Text(operator, term) => {
@@ -580,25 +586,25 @@ impl WorkbookBackend {
             if here.is_empty() {
                 continue;
             }
-            let mut values = vec![Value::Empty; BLOCK_SIZE];
+            let mut values = vec![(Value::Empty, 0.0); BLOCK_SIZE];
             {
                 let shared = &self.model().workbook.shared_strings;
                 let ws = self.worksheet(sheet)?;
                 for row in block.r0..=block.r1 {
                     for (col, cell) in ws.sheet_data.cells_in_row_between(ic_row(row), ic_col(block.c0), ic_col(block.c1)) {
-                        values[((row - r0) * BLOCK_COLS + (col - 1) as u32 - c0) as usize] = Value::of_cell(&raw_value(&cell, shared));
+                        values[((row - r0) * BLOCK_COLS + (col - 1) as u32 - c0) as usize] = (Value::of_cell(&raw_value(&cell, shared)), self.days_moved(cell.get_style()));
                     }
                 }
             }
             let mut out: Vec<Option<(Shown, i64)>> = vec![None; BLOCK_SIZE];
             for rule in here {
                 let mut known = HashMap::new();
-                for (index, value) in values.iter().enumerate() {
+                for (index, (value, moved)) in values.iter().enumerate() {
                     let cell = CellAddress { row: r0 + index as u32 / BLOCK_COLS, col: c0 + index as u32 % BLOCK_COLS };
                     if out[index].as_ref().is_some_and(|o| o.1 != i64::MAX) || !rule.ranges.iter().any(|r| r.contains(cell.row, cell.col)) {
                         continue;
                     }
-                    if !self.passes(sheet, rule, value, cell, &mut known)? {
+                    if !self.passes(sheet, rule, value, *moved, cell, &mut known)? {
                         continue;
                     }
                     let (shown, stop) = out[index].get_or_insert_with(|| (Shown::default(), i64::MAX));

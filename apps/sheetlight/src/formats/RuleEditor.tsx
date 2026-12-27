@@ -8,7 +8,7 @@ import { useLocale } from "@/hooks/use-locale";
 import type { WorkbookSession } from "@/hooks/workbook-session";
 import { ColorField } from "@/shell/Colors";
 import { useController } from "@/shell/context";
-import { Button, Checkbox, Field as LabeledField, IconButton, NumberField, Select, SidePanel, TextField } from "@/ui";
+import { Button, Checkbox, Field as LabeledField, IconButton, Select, SidePanel, TextField } from "@/ui";
 import {
   KINDS, OPERATORS, PERIODS, PRESETS, SCALES, SETS, TEXT_OPERATORS, draftOf, draws, firstCell, iconCount, isOpen, isPlain, newKind, prepare, presetOf, rangesText,
   readRanges, usualLimits, withColors, type Draft, type Errors, type KindName, type KindOf, type PresetName, type ScaleName,
@@ -32,7 +32,7 @@ export function RuleEditor({ session, sheet, title, item, onDone, onClose }: Edi
   const { sheets } = useStore(session.meta).info;
   const form = useId();
   const [draft, setDraft] = useState<Draft>(() => (item ? draftOf(item.item, locale) : {
-    cells: rangesText(session.selection.get().ranges, locale), kind: newKind("cell"), look: PRESETS.red, stop: false,
+    cells: rangesText(session.selection.get().ranges, locale), kind: newKind("cell"), rank: "10", look: PRESETS.red, stop: false,
   }));
   /** Until something is accepted, what is still to be written is not an error. */
   const [asked, setAsked] = useState(false);
@@ -88,8 +88,8 @@ export function RuleEditor({ session, sheet, title, item, onDone, onClose }: Edi
       )}>
         <form ref={body} id={form} className="stack" noValidate onSubmit={(event) => { event.preventDefault(); void accept(); }}>
           <Select label={t("formats.kind")} value={draft.kind.type as KindName} options={(Object.keys(KINDS) as KindName[]).map((value) => ({ value, label: t(KINDS[value]) }))}
-            onChange={(type) => { setAsked(false); setKind(newKind(type)); }} />
-          <KindFields kind={draft.kind} errors={errors} first={first} onChange={setKind} />
+            onChange={(type) => { setAsked(false); set({ kind: newKind(type), rank: "10" }); }} />
+          <KindFields kind={draft.kind} rank={draft.rank} onRank={(rank) => set({ rank })} errors={errors} first={first} onChange={setKind} />
           {!own && <LookFields look={draft.look} onChange={(look) => set({ look })} />}
           <div className="format-cells">
             <TextField label={t("formats.cells")} data-numbers value={draft.cells} error={errors.cells} onChange={(cells) => set({ cells })} />
@@ -144,7 +144,7 @@ function usePreview(session: WorkbookSession, sheet: SheetId, op: EngineOp | nul
 
 interface FieldsProps<K extends FormatKind = FormatKind> { kind: K; errors: Errors; onChange(kind: FormatKind): void }
 
-function KindFields({ kind, errors, first, onChange }: FieldsProps & { first: string }) {
+function KindFields({ kind, rank, onRank, errors, first, onChange }: FieldsProps & { first: string; rank: string; onRank: (rank: string) => void }) {
   const options = <T extends string>(values: readonly T[]) => values.map((value) => ({ value, label: t(`formats.${value}` as "formats.equal") }));
   const yesNo = (label: [no: "repeated" | "blank" | "error" | "top", yes: "unique" | "notBlank" | "notError" | "bottom"], value: boolean, change: (value: boolean) => void) => (
     <Select label={t("formats.condition")} value={value ? "yes" : "no"} options={[{ value: "no", label: t(`formats.${label[0]}`) }, { value: "yes", label: t(`formats.${label[1]}`) }]} onChange={(next) => change(next === "yes")} />
@@ -181,8 +181,8 @@ function KindFields({ kind, errors, first, onChange }: FieldsProps & { first: st
       return (
         <>
           {yesNo(["top", "bottom"], kind.bottom, (bottom) => onChange({ ...kind, bottom }))}
-          <NumberField label={t("formats.rank")} value={kind.rank} min={1} max={kind.percent ? 100 : 1000} precision={0} unit={kind.percent ? "%" : undefined} onChange={(rank) => onChange({ ...kind, rank })} />
-          <Checkbox checked={kind.percent} onChange={(percent) => onChange({ ...kind, percent, rank: percent ? Math.min(100, kind.rank) : kind.rank })}>{t("formats.percent")}</Checkbox>
+          <TextField label={t("formats.rank")} inputMode="numeric" data-numbers value={rank} error={errors.value0} onChange={onRank} />
+          <Checkbox checked={kind.percent} onChange={(percent) => onChange({ ...kind, percent })}>{t("formats.percent")}</Checkbox>
         </>
       );
     case "average":

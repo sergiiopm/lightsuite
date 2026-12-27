@@ -3,11 +3,11 @@ import { setLanguage } from "@/app/i18n";
 import type { FormatKind, SheetMeta } from "@/engine/contract";
 import { MAX_COLS, MAX_ROWS, type CellRange } from "@/engine/types";
 import { KINDS, PRESETS, describe as inWords, draftOf, newKind, plainNumber, prepare, presetOf, rangesText, readRanges, touches, usualLimits, withColors, type Draft, type KindName } from "@/formats/model";
-import { EN_US, ES_ES } from "@/lib/locale";
+import { EN_US, ES_ES, parseUserInput } from "@/lib/locale";
 
 const sheets = [{ id: 1, name: "Hoja1" }, { id: 2, name: "Mi; hoja" }] as unknown as SheetMeta[];
 const range = (r0: number, c0: number, r1: number, c1: number): CellRange => ({ r0, c0, r1, c1 });
-const draft = (kind: FormatKind, cells = "A1:A10"): Draft => ({ cells, kind, look: PRESETS.red, stop: true });
+const draft = (kind: FormatKind, cells = "A1:A10"): Draft => ({ cells, kind, rank: "10", look: PRESETS.red, stop: true });
 const read = (kind: FormatKind, cells?: string, locale = ES_ES) => prepare(draft(kind, cells), sheets, 1, locale);
 const cell = (...values: string[]): FormatKind => ({ type: "cell", operator: values.length === 2 ? "between" : "equal", values });
 
@@ -44,6 +44,37 @@ describe("a conditional format that is written", () => {
     expect(read({ type: "formula", formula: "Y($A1>2;VERDADERO)" }).rule?.kind).toEqual({ type: "formula", formula: "=AND($A1>2,TRUE)" });
     expect(read(cell("SUMA(A1)")).rule?.kind).toEqual(cell("SUMA(A1)"));
     expect(draftOf(read(cell("=SUMA(A1;2,5)")).rule!, ES_ES).kind).toEqual(cell("=SUMA(A1;2,5)"));
+  });
+
+  it("reads its values as a cell does in each region, and shows them so", () => {
+    const given = (text: string, locale = ES_ES) => {
+      const kind = read(cell(text), undefined, locale).rule!.kind;
+      return kind.type === "cell" ? kind.values[0] : "";
+    };
+    const es = [["1.000", "1000"], ["10,5", "10.5"], ["1.500,50", "1500.5"], ["15/6/2026", "2026-06-15"], ["15/6/2026 8:30", "2026-06-15 08:30:00"], ["8:30", "08:30:00"], ["verdadero", "TRUE"], ["12,5%", "0.125"], ["ana", "ana"]];
+    const us = [["1,000", "1000"], ["10.5", "10.5"], ["6/15/2026", "2026-06-15"], ["TRUE", "TRUE"], ["10,5", parseUserInput("10,5", EN_US).input]];
+    for (const [text, value] of es) expect(given(text), text).toBe(value);
+    for (const [text, value] of us) expect(given(text, EN_US), text).toBe(value);
+    for (const [locale, values] of [[ES_ES, es], [EN_US, us]] as const) {
+      for (const [, value] of values) {
+        const kind = cell(value);
+        const again = prepare(draftOf({ ranges: [range(0, 0, 9, 0)], kind, look: {}, stop: false }, locale), sheets, 1, locale);
+        expect(again.rule?.kind, value).toEqual(kind);
+      }
+    }
+    expect(inWords({ type: "cell", operator: "greaterThan", values: ["2026-06-15"] }, ES_ES)).toBe("Mayor que 15/06/2026");
+    expect(inWords({ type: "cell", operator: "greaterThan", values: ["1234.5"] }, ES_ES)).toBe("Mayor que 1234,5");
+    // In a rule about texts everything is a text.
+    expect(read({ type: "text", operator: "contains", value: "1.000" }).rule?.kind).toMatchObject({ value: "1.000" });
+  });
+
+  it("says how many the first ones can be", () => {
+    const top = (rank: string, percent = false) => prepare({ ...draft({ ...newKind("top"), percent } as FormatKind), rank }, sheets, 1, ES_ES);
+    for (const wrong of ["0", "1001", "2,7", "-3", "x"]) expect(top(wrong).errors, wrong).toHaveProperty("value0");
+    expect(top("").errors).toHaveProperty("value0");
+    expect(top("101", true).errors).toHaveProperty("value0");
+    expect(top("1000").rule?.kind).toMatchObject({ rank: 1000 });
+    expect(top("100", true).rule?.kind).toMatchObject({ rank: 100, percent: true });
   });
 
   it("does not call wrong what is still to be written", () => {

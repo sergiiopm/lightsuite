@@ -137,6 +137,7 @@ const texts = {
   noText: ["Falta el texto.", "The text is missing."],
   noFormula: ["Falta la fórmula.", "The formula is missing."],
   badCells: ["Escribe celdas de esta hoja, como {example}.", "Type cells of this sheet, such as {example}."],
+  badRank: ["Tiene que ser un número entero del 1 al {most}.", "It has to be a whole number from 1 to {most}."],
   crossed: ["El mínimo es mayor que el máximo.", "The minimum is above the maximum."],
   disordered: ["Cada límite tiene que ser mayor que el de debajo.", "Each limit has to be above the one under it."],
   // Rules in the list

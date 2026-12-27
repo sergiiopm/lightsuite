@@ -427,6 +427,24 @@ impl WorkbookBackend {
         Ok(out)
     }
 
+    /// Where the dates of the file begin for the engine, if the first number of some cells is one.
+    fn first_moved(&self, sheet: SheetId, ranges: &[CellRange]) -> EngineResult<f64> {
+        if !self.meta.dates_1904 {
+            return Ok(0.0);
+        }
+        let ws = self.worksheet(sheet)?;
+        for range in ranges {
+            let Some(range) = self.clamp_to_used(sheet, *range)? else { continue };
+            for row in range.r0..=range.r1 {
+                let found = ws.sheet_data.cells_in_row_between(ic_row(row), ic_col(range.c0), ic_col(range.c1)).find(|(_, cell)| matches!(raw_value(cell, &self.model().workbook.shared_strings), RawValue::Number(_)));
+                if let Some((_, cell)) = found {
+                    return Ok(self.days_moved(cell.get_style()));
+                }
+            }
+        }
+        Ok(0.0)
+    }
+
     /// `None` when there is nothing to draw: no numbers, or a limit that is not one.
     fn mark_limits(&mut self, sheet: SheetId, rule: &MarkRule) -> EngineResult<Option<Vec<f64>>> {
         let numbers = self.numbers_in(sheet, &rule.ranges)?;
@@ -434,23 +452,26 @@ impl WorkbookBackend {
             Drawing::Bar(bar) => &bar.limits[..],
             Drawing::Icons(icons) => &icons.limits[..],
         };
-        self.limit_values(sheet, super::conditional::first_cell(&rule.ranges), &numbers, limits)
+        self.limit_values(sheet, &rule.ranges, &numbers, limits)
     }
 
     /// The limits of a rule for the numbers of its cells, which are in order. `None` when there are no
     /// numbers, or a limit is not one.
-    pub(super) fn limit_values(&mut self, sheet: SheetId, first: CellAddress, numbers: &[f64], limits: &[Limit]) -> EngineResult<Option<Vec<f64>>> {
+    pub(super) fn limit_values(&mut self, sheet: SheetId, ranges: &[CellRange], numbers: &[f64], limits: &[Limit]) -> EngineResult<Option<Vec<f64>>> {
         let (Some(low), Some(high)) = (numbers.first().copied(), numbers.last().copied()) else { return Ok(None) };
+        let first = super::conditional::first_cell(ranges);
+        let zero = self.first_moved(sheet, ranges)?;
         let mut out = Vec::with_capacity(limits.len());
         for limit in limits {
             let value = match limit.kind.as_str() {
                 "min" => Some(low),
                 "max" => Some(high),
-                "autoMin" => Some(low.min(0.0)),
-                "autoMax" => Some(high.max(0.0)),
+                "autoMin" => Some(low.min(zero)),
+                "autoMax" => Some(high.max(zero)),
                 kind => {
                     let said = match display::parse_plain_number(limit.value.trim()) {
-                        Some(n) => Some(n),
+                        Some(n) if matches!(kind, "percent" | "percentile") => Some(n),
+                        Some(n) => Some(n + zero),
                         None => match self.worked_value(sheet, first, limit.value.trim_start_matches('='))? {
                             Value::Number(n) => Some(n),
                             _ => None,

@@ -440,7 +440,7 @@ pub struct FormatStop {
     pub color: String,
 }
 
-/// What a conditional format looks at. The values are what one would type in a cell, with the
+/// What a conditional format looks at. The values are those of the contract (`FormatKind`), with the
 /// formulas in English after an equals sign, said from the first of its cells.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]

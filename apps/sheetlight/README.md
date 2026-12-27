@@ -29,6 +29,8 @@ How it compares with Excel, one by one, is in [`docs/qa/FINDINGS.md`](docs/qa/FI
 - Ctrl+A selects the whole sheet. Excel selects first the list around the cell.
 - Filling from one cell copies a time (`8:00`) and adds a day, not a month, to a date shown as `Jan-25`. From two cells it goes on well.
 - Conditional formats with icons chosen one by one, sets of icons that are not in the panel, or averages with deviations can be ordered and deleted, not changed. A CSV keeps none.
+- `LET`, `LAMBDA`, unions, intersections, tables and typed arrays are not accepted in the formula of a conditional format. Except for the first two, Excel does not take them either.
+- In a workbook that counts dates from 1904, a date written as a number inside a formula, or in a data validation, is taken as counted from 1900. So is a conditional format copied to or from another workbook that counts in the other way.
 - Tables, data validation, notes and pivot tables of a file are kept, but new ones cannot be made. Looking for them with Ctrl+K says so.
 - Macros are kept and not run. Shapes, text boxes, slicers and sheets that are only a chart are kept, and neither shown nor printed.
 - Turned or vertical text is drawn straight and gradient fills are not drawn, on the screen and on paper. The file keeps them.

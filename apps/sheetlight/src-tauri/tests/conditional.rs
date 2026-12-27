@@ -329,6 +329,141 @@ fn the_other_rules_of_a_file_stay_as_they_were() {
     assert_eq!(after[1..], before[1..]);
 }
 
+/// What a sheet says in the file.
+fn sheet_text(path: &std::path::Path, part: &str) -> String {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name(part).unwrap(), &mut text).unwrap();
+    text
+}
+
+/// In a workbook that counts from 1904, 1 June 2026 is 44712.
+#[test]
+fn a_date_in_a_rule_counts_from_1904_when_the_workbook_does() {
+    let actor = Actor::start();
+    let info = actor.open(&corpus("24-1904-dates.xlsx")).unwrap();
+    let (doc, sheet) = (info.doc, info.sheets[0].id);
+    // In C the 15th of each month of 2026, in D the same as plain numbers of the file.
+    let days = [46_037, 46_068, 46_096, 46_127, 46_157, 46_188, 46_218, 46_249, 46_280, 46_310];
+    let cells = days.iter().enumerate().flat_map(|(row, day)| {
+        [(2, day.to_string(), Some("dd/mm/yyyy".to_string())), (3, (day - 1462).to_string(), None)].map(|(col, input, num_fmt)| CellInput { row: row as u32, col, input, num_fmt, typed: None })
+    });
+    actor.apply(doc, vec![EngineOp::SetCells { sheet, cells: cells.collect() }]).unwrap();
+    let june = "2026-06-01";
+    let after = |range: &str| EngineOp::AddFormatRule { sheet, rule: rule(&[range], cell("greaterThan", &[june])) };
+    let icons = |value: &str| FormatKind::Icons { set: "3Arrows".into(), limits: vec![limit("num", "2026-03-01"), limit("num", value)], reverse: false, hide_value: false };
+    let drawn = EngineOp::AddFormatRule { sheet, rule: FormatRule { look: FormatLook::default(), ..rule(&["C1:C10"], icons(june)) } };
+    actor.apply(doc, vec![after("D1:D10"), after("C1:C10"), drawn]).unwrap();
+    let steps = |doc: DocumentId, sheet: SheetId| (0..10).map(|row| actor.drawn(doc, sheet, row, 2).1.unwrap().icon.unwrap().index).collect::<Vec<_>>();
+    let path = scratch_dir("dates-1904").join("libro.xlsx");
+    actor.save_as(doc, &path, SaveFormat::Xlsx);
+    let text = sheet_text(&path, "xl/worksheets/sheet1.xml");
+    assert_eq!(text.matches("<formula>44712</formula>").count(), 2, "{text}");
+    assert!(text.contains(r#"val="44620""#) && text.contains(r#"val="44712""#), "{text}");
+    let again = actor.open(&path).unwrap();
+    for (doc, sheet) in [(doc, sheet), (again.doc, again.sheets[0].id)] {
+        assert_eq!(filled(&actor, doc, sheet, 2), [5, 6, 7, 8, 9]);
+        assert_eq!(filled(&actor, doc, sheet, 3), [5, 6, 7, 8, 9]);
+        assert_eq!(steps(doc, sheet), [0, 0, 1, 1, 1, 2, 2, 2, 2, 2]);
+        // The one of the dates says the date again.
+        assert_eq!(rules(&actor, doc, sheet)[1].rule.kind, cell("greaterThan", &[june]));
+    }
+    let early = EngineOp::AddFormatRule { sheet, rule: rule(&["C1:C10"], cell("greaterThan", &["1903-06-01"])) };
+    assert_eq!(actor.apply(doc, vec![early]).unwrap_err().code, EngineErrorCode::InvalidOp);
+}
+
+#[derive(Deserialize)]
+struct Asked {
+    formula: String,
+    refused: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Refused {
+    formulas: BTreeMap<String, Asked>,
+}
+
+/// What Excel does not open in each place of a rule (`qa.ps1 refused`) is refused when it is typed.
+#[test]
+fn what_excel_does_not_open_in_a_rule_is_not_accepted() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/corpus/refused-rules.json");
+    let asked: Refused = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let actor = Actor::start();
+    // It has the table of the formulas, and its name.
+    let info = actor.open(&corpus("06-tables.xlsx")).unwrap();
+    let (doc, sheet) = (info.doc, info.sheets[0].id);
+    let text = |operator: &str, value: &str| FormatKind::Text { operator: operator.into(), value: value.into() };
+    let kind = |place: &str, value: String| {
+        let stop = |of: &str| FormatStop { limit: limit(of, &value), color: "#ffffff".into() };
+        let scale = |of: &str| FormatKind::Scale { stops: vec![stop(of), FormatStop { limit: limit("max", ""), color: "#000000".into() }] };
+        match place {
+            "formula" => FormatKind::Formula { formula: value },
+            "value" => cell("equal", &[&value]),
+            "text" => text("contains", &value),
+            "begins" => text("beginsWith", &value),
+            "scale" => scale("formula"),
+            "number" => scale("num"),
+            "percent" => scale("percent"),
+            "bar" => FormatKind::Bar { min: limit("formula", &value), max: limit("max", ""), color: "#638ec6".into(), gradient: true, border: true, hide_value: false },
+            "icons" => FormatKind::Icons { set: "3Arrows".into(), limits: vec![limit("formula", &value), limit("percent", "67")], reverse: false, hide_value: false },
+            other => panic!("{other}"),
+        }
+    };
+    // These are written in another way than they are typed, and that one Excel opens.
+    let mended = ["tab", "equals"];
+    let mut taken = Vec::new();
+    for (name, Asked { formula, refused }) in &asked.formulas {
+        let typed = format!("={}", formula.replace("_xlfn._xlws.", "").replace("_xlfn.", ""));
+        for place in refused.iter().filter(|_| !mended.contains(&name.as_str())) {
+            let rule = rule(&["Z50:Z60"], kind(place, typed.clone()));
+            if actor.apply(doc, vec![EngineOp::AddFormatRule { sheet, rule }]).is_ok() {
+                taken.push(format!("{name} in {place}"));
+            }
+        }
+    }
+    assert!(taken.is_empty(), "{taken:?}");
+    // And what it opens goes on being accepted.
+    for name in ["spaces", "space before parenthesis", "text of 255 inside", "texts joined", "255 of emoji", "255 arguments", "empty arguments", "new with prefix", "own sheet", "whole column", "mixed cell", "big number", "volatile", "text with line break", "dot after"] {
+        let Asked { formula, refused } = &asked.formulas[name];
+        assert!(refused.is_empty(), "{name}");
+        let typed = format!("={}", formula.replace("_xlfn.", "").replace("Hoja1", "Z"));
+        if name == "own sheet" {
+            continue;
+        }
+        actor.apply(doc, vec![EngineOp::AddFormatRule { sheet, rule: rule(&["Z50:Z60"], kind("formula", typed)) }]).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    }
+    // A plain text goes in a formula too.
+    for (value, good) in [("a".repeat(255), true), ("a".repeat(256), false), ("\u{1f600}".repeat(128), false), ("a\u{7}".to_string(), false)] {
+        for kind in [text("contains", &value), text("endsWith", &value), cell("greaterThan", &[&value])] {
+            assert_eq!(actor.apply(doc, vec![EngineOp::AddFormatRule { sheet, rule: rule(&["Z50:Z60"], kind) }]).is_ok(), good);
+        }
+    }
+}
+
+/// A value that the file has, as the panel gets it and gives it back, in a cell of dates and in a plain one.
+#[test]
+fn values_are_the_same_in_every_region() {
+    let actor = Actor::start();
+    let info = actor.new_document();
+    let (doc, sheet) = (info.doc, info.active_sheet);
+    let days = [(0, "46188", "dd/mm/yyyy"), (1, "0.5", "hh:mm")].map(|(col, input, format)| CellInput { row: 0, col, input: input.into(), num_fmt: Some(format.into()), typed: None });
+    actor.apply(doc, vec![EngineOp::SetCells { sheet, cells: days.to_vec() }]).unwrap();
+    let made = [
+        ("A1:A5", "2026-06-15"), ("A1:A5", "2026-06-15 08:30:00"), ("B1:B5", "08:30:00"), ("C1:C5", "1000"), ("C1:C5", "10.5"), ("C1:C5", "-1E-7"),
+        ("C1:C5", "TRUE"), ("C1:C5", "ana"), ("C1:C5", "10,5"), ("C1:C5", "'10.5"), ("C1:C5", "'2026-06-15"), ("C1:C5", "'=A1"), ("C1:C5", "=A1"),
+    ];
+    for (range, value) in made {
+        actor.apply(doc, vec![EngineOp::AddFormatRule { sheet, rule: rule(&[range], cell("greaterThan", &[value])) }]).unwrap();
+        assert_eq!(rules(&actor, doc, sheet)[0].rule.kind, cell("greaterThan", &[value]));
+    }
+    let path = scratch_dir("regions").join("libro.xlsx");
+    actor.save_as(doc, &path, SaveFormat::Xlsx);
+    let text = sheet_text(&path, "xl/worksheets/sheet1.xml");
+    for formula in ["46188", "1000", "10.5", "TRUE", "\"ana\"", "\"10,5\"", "\"10.5\"", "\"2026-06-15\"", "\"=A1\""] {
+        assert!(text.replace("&quot;", "\"").contains(&format!("<formula>{formula}</formula>")), "{formula}");
+    }
+}
+
 #[test]
 fn what_is_wrong_is_said() {
     let actor = Actor::start();
