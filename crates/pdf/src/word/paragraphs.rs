@@ -788,7 +788,7 @@ pub fn around(line: Line, pictures: &[Area]) -> Line {
     for part in line.parts {
         let between = parts.last().is_some_and(|last| {
             let (left, right, y) = (last.x1, part.x0, part.base - 0.3 * part.size);
-            pictures.iter().any(|a| a[0] > left - 2.0 && a[2] < right + 2.0 && a[2] - a[0] > 0.4 * (right - left) && a[1] - 1.6 * part.size < y && a[3] + 0.8 * part.size > y)
+            pictures.iter().any(|a| (a[0] > left - 2.0 && a[2] < right + 2.0 && a[2] - a[0] > 0.4 * (right - left) || right - left > 2.0 * part.size && overlap((a[0], a[2]), (left, right)) > 0.75 * (right - left)) && a[1] - 1.6 * part.size < y && a[3] + 0.8 * part.size > y)
         });
         if between {
             let last = parts.pop().expect("just seen");

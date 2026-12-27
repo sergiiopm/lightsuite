@@ -202,6 +202,8 @@ pub struct Table {
     pub rows: Vec<Row>,
     /// From the left margin.
     pub left: f32,
+    /// Between the sides of a cell and its text, at the left and at the right.
+    pub pads: [f32; 2],
     pub place: Place,
 }
 
