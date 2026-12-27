@@ -69,6 +69,8 @@ body {
 .title-space { flex: 1; min-width: 24px; }
 .window-buttons { display: flex; flex: none; }
 .window-buttons button { width: 46px; border: 0; background: none; color: var(--ink-2); display: grid; place-items: center; padding: 0; }
+/* Drawn whole: thinned, as the rest of the icons are, they fall under 3 to 1 over the bar. */
+.window-buttons .icon-hair { opacity: 1; }
 .window-buttons button:is(:active, [data-state="pressed"]) { background: var(--press); }
 .window-buttons [data-state="hover"] { background: var(--hover); }
 .window-buttons .window-close:active { background: #b02a1c; color: #fff; }
@@ -184,8 +186,8 @@ body {
 .tab:focus-within .tab-close { opacity: 1; }
 .tab:is(:focus-within) .tab-dot { opacity: 0; }
 @media (hover: hover) and (pointer: fine) {
-  .mark:hover, .status > div > button:hover, .window-buttons button:not([data-state]):hover { background: var(--hover); }
-  .window-buttons .window-close:hover { background: #c42b1c; color: #fff; }
+  .mark:hover, .status > div > button:hover, .window-buttons button:not([data-state], .window-close, :active):hover { background: var(--hover); }
+  .window-buttons .window-close:not(:active):hover { background: #c42b1c; color: #fff; }
   .tab:hover, .outline button:hover { color: var(--ink); }
   .tab:hover .tab-close { opacity: 1; }
   .tab:hover .tab-dot { opacity: 0; }
