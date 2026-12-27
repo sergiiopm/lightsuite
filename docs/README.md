@@ -4,10 +4,10 @@
 
 | App | Beta | Where to begin |
 |---|---|---|
-| Doclight | 1.0.0-beta.8 | [Native side](doclight/handoff/native.md), and the other files of that folder, one for each part |
-| Sheetlight | 1.1.0-beta.6 | [Handoff](sheetlight/HANDOFF.md), and [our copy of IronCalc](sheetlight/IRONCALC.md) |
-| Slidelight | 1.0.0-beta.2 | [Handoff](slidelight/HANDOFF.md) |
-| Prooflight | 1.0.0-beta.4 | [Handoff](pdf/HANDOFF.md) |
+| Doclight | 1.0.0-beta.9 | [Native side](doclight/handoff/native.md), and the other files of that folder, one for each part |
+| Sheetlight | 1.1.0-beta.7 | [Handoff](sheetlight/HANDOFF.md), and [our copy of IronCalc](sheetlight/IRONCALC.md) |
+| Slidelight | 1.0.0-beta.3 | [Handoff](slidelight/HANDOFF.md) |
+| Prooflight | 1.0.0-beta.5 | [Handoff](pdf/HANDOFF.md) |
 | Lightsuite, the launcher | 1.0.0-beta.4 | [Its README](../apps/launcher/README.md) and its reviews, of [beta 1](launcher/REVIEW-BETA1.md) and of [the update](launcher/REVIEW-BETA4.md) |
 
 - What each app does, and its known limits, is in its README. Each review says what was found and what was not looked at.

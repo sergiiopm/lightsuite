@@ -32,6 +32,7 @@ Only Lightsuite is looked for and downloaded, because it brings the apps.
 
 ## Decided when in doubt
 
+- The window is always light, whatever Windows is. It has no settings where another theme could be chosen.
 - An app that can be updated shows both buttons, and "Open" is always in the same place.
 - With a process whose path cannot be read, the app counts as open.
 - An app that ends with an error in its first 30 seconds is said not to start.

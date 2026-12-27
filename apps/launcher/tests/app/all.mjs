@@ -164,6 +164,19 @@ const tests = {
     await t.stop();
   }],
 
+  "light, also when Windows is dark": [async (at) => {
+    const t = await at.start();
+    await t.page.emulateMedia({ colorScheme: "dark" });
+    const light = () => t.page.evaluate(() => [document.documentElement, document.body, document.querySelector(".window-close")].map((node) => {
+      const { backgroundColor, color } = getComputedStyle(node);
+      const [r, g, b, a = 1] = backgroundColor.match(/[\d.]+/g).map(Number);
+      return [a === 0 || Math.min(r, g, b) > 230, Math.max(...color.match(/[\d.]+/g).slice(0, 3).map(Number)) < 120];
+    }));
+    await wait(300);
+    assert.deepEqual(await light(), [[true, true], [true, true], [true, true]]);
+    await t.stop();
+  }],
+
   "an update from the keyboard keeps the focus in its row": [async (at) => {
     await at.install("Doclight", "1.0.0-beta.9");
     await at.orders("slow 1500");
