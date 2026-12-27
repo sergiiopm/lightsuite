@@ -514,6 +514,15 @@ fn words(letters: &[Letter], page: &Page, put: &mut impl FnMut(&Letter) -> u32) 
         last_at = Some((letter.x, base));
         if tied {
             let last = out.last_mut().expect("it is open");
+            if from_right(letter.code) {
+                // As lam and alef: the second one is read after the first, so it is put a bit more to the left.
+                // Some files say them the other way round, as they are drawn, but only lam before alef has a drawing for both.
+                let before = last.glyphs.last().map_or((letter.code, x0), |g| (g.code, g.x0));
+                let other = letter.code == '\u{644}' && matches!(before.0, '\u{622}' | '\u{623}' | '\u{625}' | '\u{627}' | '\u{671}');
+                let x0 = before.1 + if other { 0.01 } else { -0.01 };
+                last.glyphs.push(Glyph { code: letter.code, format: put(letter), x0, x1 });
+                continue;
+            }
             x0 = last.x1;
             last.glyphs.push(Glyph { code: letter.code, format: put(letter), x0, x1: last.x1 });
             continue;
@@ -2141,6 +2150,22 @@ mod tests {
         assert_eq!(texts(&section.header.common), ["Offer of works"]);
         assert!(section.footer.common.iter().any(|b| matches!(b, Block::Paragraph(p) if p.inlines.iter().any(|i| matches!(i, Inline::Count(Counter::Page, ..))))));
         assert!(!texts(&section.blocks).iter().any(|t| t.contains("Offer")));
+    }
+
+    #[test]
+    fn lam_and_alef_in_one_drawing_keep_their_order() {
+        for (first, second) in [('\u{644}', '\u{627}'), ('\u{627}', '\u{644}')] {
+            let mut page = page(&[(70.0, 100.0, 10.0, "\u{645}\u{627}\u{644}\u{633}")]);
+            // From left to right it is drawn: meem, the drawing of lam and alef, seen.
+            page.letters[1].code = first;
+            page.letters[2].code = second;
+            (page.letters[2].x, page.letters[2].area) = (page.letters[1].x, page.letters[1].area);
+            page.letters[3].x -= 5.0;
+            page.letters[3].area[0] -= 5.0;
+            page.letters[3].area[2] -= 5.0;
+            let got = made(vec![page]);
+            assert_eq!(texts(&got.written.sections[0].blocks), ["\u{633}\u{644}\u{627}\u{645}"]);
+        }
     }
 
     #[test]
