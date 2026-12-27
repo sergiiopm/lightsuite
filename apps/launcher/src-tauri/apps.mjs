@@ -12,9 +12,9 @@ import { fileURLToPath } from "node:url";
 
 const APPS = {
   doclight: ["doclight-candidate-beta9", "00f7cbf3e701b6572b0c51e0ff08ff200a59ff936ddde8a3760641ad4196dd0a"],
-  sheetlight: ["sheetlight-candidate-beta7", "faf93c8ddf55e69fabd4ea2544319cb2ae8f18fd842abb10fccac932c0d46de6"],
+  sheetlight: ["sheetlight-candidate-beta8", "9faf609e22938ac53d4e61eb91a813738f5cc9807489a52d3e72756cc49f0510"],
   slidelight: ["slidelight-candidate-beta3", "419d0f52fef980887a511254ffa9cf1500e2695ea1ddc4a2c74e6b3f6d9e9abb"],
-  prooflight: ["prooflight-candidate-beta5", "0a76639e8cf71379f0ad54fd6e3e9d64b9cbbd308186ace7b34d98042ddd8329"],
+  prooflight: ["prooflight-candidate-beta6", "8fed166cc111d09f698cce940995029cd111928261caf508d706551539bd130f"],
 };
 const tauri = path.dirname(fileURLToPath(import.meta.url));
 const from = path.resolve(process.argv[2] ?? process.env.LIGHTSUITE_CANDIDATES ?? path.join(tauri, "../../../.."));
