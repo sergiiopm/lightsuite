@@ -25,6 +25,7 @@ mod paper;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/recent.rs"]
 mod recent;
+pub mod recognise;
 #[path = "../../../doclight/src-tauri/src/snap.rs"]
 mod snap;
 mod system;
@@ -167,6 +168,9 @@ pub fn run() {
             commands::reload_file,
             commands::close_file,
             commands::stop_job,
+            commands::is_scan,
+            commands::recognise,
+            commands::put_recognised,
             commands::save_file,
             commands::outcome,
             commands::prove,

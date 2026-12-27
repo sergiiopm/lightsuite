@@ -41,7 +41,7 @@ export const error = {
   refused: "Con este archivo no se puede hacer sin estropearlo, así que se queda como estaba.", engine: "El archivo no se ha podido leer entero.",
   damaged: "El archivo está dañado.", tooLarge: "El archivo es demasiado grande.", unsupportedFormat: "Prooflight guarda en PDF. Usa la extensión .pdf.",
   closed: "El PDF ya está cerrado.", stopped: "Se ha detenido.", busy: "Aún está con otra tarea de este PDF. Espera a que acabe o detenla.", notWritten: "El disco no ha guardado bien el archivo. Prueba en otra carpeta.",
-  blockedLink: "Solo se abren direcciones web, de correo y de teléfono.", noDialog: "Windows no ha podido mostrar su ventana.", unknown: "Ha ocurrido un error.",
+  blockedLink: "Solo se abren direcciones web, de correo y de teléfono.", noDialog: "Windows no ha podido mostrar su ventana.", noReader: "Windows no tiene en este equipo ningún idioma con el que leer imágenes. Añade uno en Configuración, en Hora e idioma.", unknown: "Ha ocurrido un error.",
 };
 /** What people call things, for the palette. */
 export const words = {
@@ -52,7 +52,7 @@ export const words = {
 /** Why something cannot be used now, in a few words. */
 export const why = {
   now: "Ahora no se puede", busy: "Aún está con otra tarea", undo: "No hay nada que deshacer", redo: "No hay nada que rehacer", tab: "Solo hay un PDF abierto", saved: "Aún no se ha guardado",
-  text: "Selecciona texto primero", print: "El archivo no permite imprimirlo", copy: "El archivo no permite copiar su texto", found: "No hay nada buscado", pages: "El archivo no permite cambiar sus páginas", chosen: "Elige páginas primero", shrunk: "No está reducido", owner: "Hace falta la contraseña de propietario", unlocked: "No tiene contraseña", note: "El archivo no permite añadir notas", sign: "No hay ninguna guardada", open: "Abre un PDF primero",
+  text: "Selecciona texto primero", print: "El archivo no permite imprimirlo", copy: "El archivo no permite copiar su texto", found: "No hay nada buscado", change: "El archivo no permite cambiarlo", pages: "El archivo no permite cambiar sus páginas", chosen: "Elige páginas primero", shrunk: "No está reducido", owner: "Hace falta la contraseña de propietario", unlocked: "No tiene contraseña", note: "El archivo no permite añadir notas", sign: "No hay ninguna guardada", open: "Abre un PDF primero",
 };
 export const read = {
   document: "Documento", line: "Línea del documento", page: "Página", pageOf: "Página {at}", pageAnd: "Página {at}, {head}", of: "de {total}", goTo: "Ir a una página",
@@ -63,7 +63,7 @@ export const read = {
 };
 export const find = {
   title: "Buscar en el documento", short: "Buscar", field: "Busca una palabra", previous: "Anterior", next: "Siguiente", close: "Cerrar la búsqueda",
-  position: "{at} de {total}", none: "Nada", two: "Escribe al menos dos letras.", nothing: "No sale \"{words}\".", scanned: "Esta página es una imagen, y dentro de una imagen no se puede buscar.",
+  position: "{at} de {total}", none: "Nada", two: "Escribe al menos dos letras.", nothing: "No sale \"{words}\".", scanned: "Esta página es una imagen, y para buscar en ella hay que reconocer su texto.",
   looking: "Buscando…", see: "Ver la única|Ver las {count}", limit: "Hay más de {count} resultados. Se muestran los primeros.",
 };
 /** What a saved file no longer has. */
@@ -110,4 +110,14 @@ export const sign = {
   short: "Firmar", long: "Firmar a mano", words: "firma, rúbrica, dibujar", where: "Firma con el ratón o el lápiz donde quieras, sobre la página.", goOn: "Sigue firmando, o pulsa Intro para dejarla.", done: "Listo",
   last: "Usar la última firma", lastShort: "Usar la última", again: "Borrar y empezar otra vez", againShort: "Empezar otra vez", move: "Arrástrala para colocarla, o usa las flechas.", more: "Más grande", less: "Más pequeña", nudge: "Mover", forget: "Olvidar la última firma",
   tooShort: "Eso es muy corto para ser una firma. Sigue firmando.",
+};
+/** The text of pages that are only a picture. */
+export const scan = {
+  do: "Reconocer el texto", words: "ocr, escaneo, escanear, escaneado, buscar, copiar, imagen", doing: "Reconociendo el texto",
+  offer: "Esta página es una imagen. Si reconoces su texto podrás buscarlo y copiarlo.",
+  done: "Ya se puede buscar y copiar el texto de una página.|Ya se puede buscar y copiar el texto de {count} páginas.", left: "Queda una sin reconocer.|Quedan {count} sin reconocer.",
+  empty: "No hay texto en {these}.", failed: "No se ha podido leer {these}.|No se han podido leer {these}.",
+  nothing: "Ninguna página es solo una imagen, así que no hay texto que reconocer.", notDone: "No se ha reconocido el texto. {reason}",
+  missing: "El texto parece estar en {language}, que Windows no sabe leer en este equipo, y puede tener fallos. Añade ese idioma en Configuración, en Hora e idioma, deshaz esto y repítelo.",
+  signedTitle: "Este PDF lleva una firma digital", signedText: "Si reconoces el texto, el archivo cambia y la firma solo cubrirá la versión de antes.", anyway: "Reconocer el texto",
 };

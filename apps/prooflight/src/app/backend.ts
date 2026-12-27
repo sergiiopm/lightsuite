@@ -7,7 +7,7 @@ import "./locales";
 
 export type ErrorCode =
   | "notFound" | "inUse" | "readOnly" | "accessDenied" | "diskFull" | "copyKept" | "changedOnDisk" | "notWritten" | "noDialog" | "alreadyOpen" | "passwordProtected"
-  | "notPdf" | "notPicture" | "forbidden" | "refused" | "engine" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "stopped" | "busy" | "blockedLink" | "unknown";
+  | "notPdf" | "notPicture" | "forbidden" | "refused" | "engine" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "stopped" | "busy" | "noReader" | "blockedLink" | "unknown";
 
 export class BackendError extends Error {
   readonly code: ErrorCode;
@@ -45,6 +45,8 @@ export interface Recovery { key: string; path: string | null; name: string; save
 /** By where long work tells how many pages are ready. See `long` in jobs.ts. */
 export type Steps = Channel<{ done: number; total: number }>;
 export const newSteps = (listener: (step: { done: number; total: number }) => void): Steps => new Channel(listener);
+/** By the ids of the sheets. `scans`: pages that were only a picture. `left`: those that were not read because it was stopped. `missing`: the language of the text, when this PC cannot read it well. */
+export interface Recognised { scans: number; left: number; done: number[]; empty: number[]; failed: number[]; missing: string | null }
 export interface RecentFile { path: string; name: string; folder: string }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -92,6 +94,10 @@ export const backend = {
   redo: (id: string) => parsed<View>(call("redo", { id })),
   addFile: (id: string, path: string, password?: string) => parsed<{ source: number; view: View }>(call("add_file", { id, path, password })),
   addOpen: (id: string, other: string) => parsed<{ source: number; view: View }>(call("add_open", { id, other })),
+  isScan: (id: string, sheet: number) => call<boolean>("is_scan", { id, sheet }),
+  recognise: (id: string, job: number, steps: Steps) => call<Recognised>("recognise", { id, job, steps }),
+  /** What it left ready goes into the document, as one step. */
+  putRecognised: (id: string) => parsed<View>(call("put_recognised", { id })),
   takeOut: (id: string, sheets: number[], name: string) => parsed<Opened>(call("take_out", { id, sheets, name })),
 
   /** One page for each picture. */

@@ -50,3 +50,26 @@ export function pdf(pages, { heads = [], links = [], form = false, size = [300, 
   return Buffer.from(`${out}xref\n0 ${objects.length}\n${table}trailer\n<</Size ${objects.length}/Root ${catalog} 0 R>>\nstartxref\n${start}\n%%EOF\n`, "latin1");
 }
 export const lines = (count, word = "Page") => Array.from({ length: count }, (_, index) => [`${word} ${index + 1}`, `The number ${index + 1} of this document`]);
+/** Pages that are only a picture, an A4 each, from JPEG files of 1240 x 1754. The same picture goes in the file once. */
+export function scans(pictures) {
+  const parts = ["%PDF-1.7\n"];
+  const places = [];
+  let size = parts[0].length;
+  const add = (...body) => {
+    places.push(size);
+    for (const part of [`${places.length} 0 obj\n`, ...body, "\nendobj\n"]) {
+      parts.push(part);
+      size += part.length;
+    }
+  };
+  const each = [...new Set(pictures)];
+  const first = 4 + each.length;
+  add("<</Type/Catalog/Pages 2 0 R>>");
+  add(`<</Type/Pages/Count ${pictures.length}/Kids[${pictures.map((_, index) => `${first + index} 0 R`).join(" ")}]/MediaBox[0 0 595.2 841.92]>>`);
+  add("<</Length 34>>stream\nq 595.2 0 0 841.92 0 0 cm /P0 Do Q\n\nendstream");
+  for (const data of each) add(`<</Type/XObject/Subtype/Image/Width 1240/Height 1754/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${data.length}>>stream\n`, data, "\nendstream");
+  for (const data of pictures) add(`<</Type/Page/Parent 2 0 R/Contents 3 0 R/Resources<</XObject<</P0 ${4 + each.indexOf(data)} 0 R>>>>>>`);
+  const table = places.map((place) => `${String(place).padStart(10, "0")} 00000 n \n`).join("");
+  parts.push(`xref\n0 ${places.length + 1}\n0000000000 65535 f \n${table}trailer\n<</Size ${places.length + 1}/Root 1 0 R>>\nstartxref\n${size}\n%%EOF\n`);
+  return Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "latin1") : part)));
+}

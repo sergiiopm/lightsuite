@@ -6,7 +6,8 @@ import { usePaper } from "~/app/session";
 import { headAt } from "~/read/headings";
 import { onLine } from "~/read/layout";
 import type { Reader } from "~/read/reader";
-import { choose, emptySay, MOST } from "./finder";
+import { execute, getCommand, isEnabled } from "~/shell/commands";
+import { choose, emptySay, MOST, offPicture } from "./finder";
 
 interface Group { head: Head | null; page: number; hits: { hit: Hit; index: number }[] }
 const X = 26;
@@ -58,11 +59,14 @@ export function Found({ paper, reader }: { paper: Paper; reader: Reader }) {
           </div>
         ))}
         {!hits.length && <p>{emptySay(paper)}</p>}
+        {recognisable(paper) && <button type="button" onClick={() => execute("scan")}><b>{t("scan.do")}</b></button>}
         {more && <p>{t("find.limit", { count: MOST })}</p>}
       </div>
     </>
   );
 }
+/** What helps when nothing was found because the page is a picture. */
+const recognisable = (paper: Paper) => offPicture(paper) && isEnabled(getCommand("scan")!, paper);
 const Sentence = memo(function Sentence({ paper, hit: { found }, index, now }: { paper: Paper; hit: Hit; index: number; now: boolean }) {
   return (
     <button type="button" tabIndex={now ? 0 : -1} aria-current={now || undefined} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(paper, index)}>
@@ -89,7 +93,12 @@ export function Ribbon({ paper }: { paper: Paper }) {
           <em>{formatNumber(Math.floor(hit.at) + 1)}</em><p>{hit.found.before}<b>{hit.found.text}</b>{hit.found.after}</p>
           <button type="button" className="ui-tool" aria-pressed={all} onMouseDown={(event) => event.preventDefault()} onClick={() => setAll(!all)}><span className="ui-tool-text">{t("find.see", { count: hits.length })}</span></button>
         </>
-      ) : <p>{emptySay(paper)}</p>}
+      ) : (
+        <>
+          <p>{emptySay(paper)}</p>
+          {recognisable(paper) && <button type="button" className="ui-tool" onClick={() => execute("scan")}><span className="ui-tool-text">{t("scan.do")}</span></button>}
+        </>
+      )}
     </div>
   );
 }

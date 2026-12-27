@@ -21,6 +21,7 @@ export const ICONS = {
   again: { h: "M2.5 17.5H17.5", k: "M4 13C6 4 9 4 8.5 9 8 14 11 13 12.5 9 13 12 14.5 12 16.5 10" },
   drag: { h: "M10.5 2V18", s: "M2 10 7 5V15ZM19 10 14 5V15Z" },
   lock: { h: "M6.5 8V5.5A3.5 3.5 0 0 1 13.5 5.5V8", s: "M4 9H16V18H4Z" },
+  scan: { h: "M2.5 6V2.5H6M14 2.5H17.5V6M17.5 14V17.5H14M6 17.5H2.5V14", s: "M5 9H15V11H5Z" },
   picture: SHARED.image,
 } satisfies Record<string, IconShape>;
 export type GlyphName = keyof typeof ICONS;

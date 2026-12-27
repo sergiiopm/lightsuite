@@ -301,7 +301,8 @@ export class Reader implements Stage {
     for (const leaf of this.leaves.values()) {
       leaf.root.toggleAttribute("data-now", leaf.index === paper.now);
       leaf.root.toggleAttribute("data-chosen", paper.chosen.includes(leaf.sheet.id));
-      const facts = paper.facts(leaf.sheet);
+      // A page whose text was just recognised has the shape that it had, which serves until its new letters come.
+      const facts = paper.facts(leaf.sheet) ?? leaf.facts;
       if (facts && (leaf.facts !== facts || !leaf.frame)) {
         leaf.facts = facts;
         leaf.frame = frameOf(facts, leaf.sheet);

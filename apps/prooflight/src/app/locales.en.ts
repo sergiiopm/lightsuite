@@ -41,7 +41,7 @@ export const error = {
   refused: "It cannot be done with this file without spoiling it, so it stays as it was.", engine: "The file could not be read whole.",
   damaged: "The file is damaged.", tooLarge: "The file is too large.", unsupportedFormat: "Prooflight saves PDF files. Use the .pdf extension.",
   closed: "The PDF is already closed.", stopped: "It was stopped.", busy: "It is still busy with another task on this PDF. Wait for it to end, or stop it.", notWritten: "The disk did not save the file properly. Try another folder.",
-  blockedLink: "Only web, mail and phone addresses are opened.", noDialog: "Windows could not show its window.", unknown: "Something went wrong.",
+  blockedLink: "Only web, mail and phone addresses are opened.", noDialog: "Windows could not show its window.", noReader: "Windows has no language on this computer to read pictures with. Add one in Settings, in Time & language.", unknown: "Something went wrong.",
 };
 export const words = {
   open: "load, file, document", save: "store", saveAs: "copy, export, rename", print: "printer, paper", theme: "dark mode, light mode, night",
@@ -50,7 +50,7 @@ export const words = {
 };
 export const why = {
   now: "Not possible now", busy: "Still busy with another task", undo: "Nothing to undo", redo: "Nothing to redo", tab: "Only one PDF is open", saved: "Not saved yet",
-  text: "Select some text first", print: "The file does not allow printing", copy: "The file does not allow copying its text", found: "Nothing has been searched", pages: "The file does not allow changing its pages", chosen: "Choose some pages first", shrunk: "It is not reduced", owner: "It needs the password of the owner", unlocked: "It has no password", note: "The file does not allow notes", sign: "None is kept", open: "Open a PDF first",
+  text: "Select some text first", print: "The file does not allow printing", copy: "The file does not allow copying its text", found: "Nothing has been searched", change: "The file does not allow changing it", pages: "The file does not allow changing its pages", chosen: "Choose some pages first", shrunk: "It is not reduced", owner: "It needs the password of the owner", unlocked: "It has no password", note: "The file does not allow notes", sign: "None is kept", open: "Open a PDF first",
 };
 export const read = {
   document: "Document", line: "Line of the document", page: "Page", pageOf: "Page {at}", pageAnd: "Page {at}, {head}", of: "of {total}", goTo: "Go to a page",
@@ -61,7 +61,7 @@ export const read = {
 };
 export const find = {
   title: "Search the document", short: "Search", field: "Type a word", previous: "Previous", next: "Next", close: "Close the search",
-  position: "{at} of {total}", none: "None", two: "Type at least two letters.", nothing: "\"{words}\" does not appear.", scanned: "This page is a picture, and words inside a picture cannot be searched.",
+  position: "{at} of {total}", none: "None", two: "Type at least two letters.", nothing: "\"{words}\" does not appear.", scanned: "This page is a picture, and its text has to be recognised to search in it.",
   looking: "Searching…", see: "See it|See all {count}", limit: "There are more than {count} results. The first ones are shown.",
 };
 export const lost = {
@@ -105,4 +105,13 @@ export const sign = {
   short: "Sign", long: "Sign by hand", words: "signature, initials, draw", where: "Sign with the mouse or the pen wherever you want on the page.", goOn: "Go on signing, or press Enter to leave it there.", done: "Done",
   last: "Use the last signature", lastShort: "Use the last one", again: "Erase and start again", againShort: "Start again", move: "Drag it into place, or use the arrows.", more: "Bigger", less: "Smaller", nudge: "Move", forget: "Forget the last signature",
   tooShort: "That is too short for a signature. Go on signing.",
+};
+export const scan = {
+  do: "Recognise the text", words: "ocr, scan, scanned, search, copy, picture, recognize", doing: "Recognising the text",
+  offer: "This page is a picture. Recognise its text to search in it and copy it.",
+  done: "The text of one page can now be searched and copied.|The text of {count} pages can now be searched and copied.", left: "One is still to be recognised.|{count} are still to be recognised.",
+  empty: "There is no text on {these}.", failed: "It was not possible to read {these}.|It was not possible to read {these}.",
+  nothing: "No page is only a picture, so there is no text to recognise.", notDone: "The text was not recognised. {reason}",
+  missing: "The text seems to be in {language}, which Windows cannot read on this computer, so it may have mistakes. Add that language in Settings, in Time & language, undo this and do it again.",
+  signedTitle: "This PDF has a digital signature", signedText: "Recognising the text changes the file, and the signature will only cover the version before.", anyway: "Recognise the text",
 };

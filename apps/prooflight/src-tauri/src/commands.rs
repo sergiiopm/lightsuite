@@ -5,14 +5,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use pdf::session::Edit;
-use tauri::ipc::Response;
+use tauri::ipc::{Channel, Response};
 use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::allowed::Allowed;
 use crate::dialogs::{self, Filter};
 use crate::disk;
-use crate::documents::{Outcome, Proof, Recovery, Saved, Store};
+use crate::documents::{Outcome, Proof, Recognised, Recovery, Saved, Store};
 use crate::error::{Error, Result};
+use crate::jobs::Step;
 use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
 use crate::{paper, snap, system, trouble, window};
@@ -64,6 +65,31 @@ pub async fn close_file(id: String, store: Documents<'_>) -> Result<()> {
 #[tauri::command]
 pub async fn stop_job(id: String, job: u64, store: Documents<'_>) -> Result<()> {
     store.stop(&id, job)
+}
+
+#[tauri::command]
+pub async fn is_scan(id: String, sheet: u32, store: Documents<'_>) -> Result<bool> {
+    let store = store.inner().clone();
+    work(move || store.is_scan(&id, sheet)).await
+}
+
+/// Recognises the text of the scanned pages, which goes into the document with `put_recognised`.
+#[tauri::command]
+pub async fn recognise(id: String, job: u64, steps: Channel<Step>, store: Documents<'_>) -> Result<Recognised> {
+    let store = store.inner().clone();
+    work(move || {
+        let tell = move |step| {
+            let _ = steps.send(step);
+        };
+        store.long(&id, job, tell, |progress| store.recognise(&id, progress))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn put_recognised(id: String, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.put_recognised(&id)?)).await
 }
 
 /// Makes the file as it would be saved, and says what it weighs and what it no longer has. Saving uses that same one.

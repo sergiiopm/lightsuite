@@ -38,6 +38,8 @@ pub enum Code {
     Closed,
     /// Long work that the person stopped, or that ended with its document.
     Stopped,
+    /// Windows has no language to read pictures with.
+    NoReader,
     /// The document already has long work under way.
     Busy,
     /// A link of a kind that could run something.

@@ -85,6 +85,7 @@ export class Paper {
     if (this.places?.sheets !== this.doc.sheets) this.places = { sheets: this.doc.sheets, map: new Map(this.doc.sheets.map(({ id }, index) => [id, index])) };
     return this.places.map.get(sheet) ?? -1;
   }
+  private sourceOf(sheet: number): number | undefined { return this.sheets[this.indexOf(sheet)]?.source; }
   /** Something that the window shows has changed. */
   pulse(): void { if (!this.gone) this.listeners.pulse(); }
   set(patch: Partial<PaperView>): void {
@@ -106,10 +107,12 @@ export class Paper {
   take(view: View): void {
     if (this.gone) return;
     const before = this.doc;
+    const read = this.range && [this.range.from.sheet, this.range.to.sheet].map((id) => this.sourceOf(id));
     this.doc = { ...view, sheets: view.sheets ?? before.sheets };
     if (view.sheets) {
       this.chosen = this.chosen.filter((id) => this.indexOf(id) >= 0);
-      if (this.range && (this.indexOf(this.range.from.sheet) < 0 || this.indexOf(this.range.to.sheet) < 0)) this.range = null;
+      // Letters are counted in a file, and with recognised text it is another one.
+      if (this.range && [this.range.from.sheet, this.range.to.sheet].some((id, at) => this.sourceOf(id) === undefined || this.sourceOf(id) !== read![at])) this.range = null;
       this.now = Math.min(this.now, view.sheets.length - 1);
     }
     if (this.held !== null && !view.notes.some(({ id }) => id === this.held)) this.held = null;
@@ -137,6 +140,10 @@ export class Paper {
       this.take(view);
       return source;
     });
+  }
+  /** Puts the text that was recognised. */
+  async recognised(): Promise<void> {
+    this.take(await this.queue(() => backend.putRecognised(this.id)));
   }
   saved({ path, revision, bytes }: Saved, title: string): void {
     this.bytes = bytes;
@@ -201,7 +208,7 @@ export class Paper {
     }
     const list: Head[] = [];
     sheets.forEach((sheet, index) => {
-      const joined = sheet.source > 0;
+      const joined = sheet.source !== this.doc.base;
       if (joined && sheets[index - 1]?.source !== sheet.source) list.push({ level: 0, title: plainName(sources[sheet.source].name), at: index, joined: true });
       for (const mark of marks.get(nameOf(sheet.source, sheet.page)) ?? []) {
         const part = mark.y === null || sheet.turn ? 0 : Math.min(0.99, Math.max(0, 1 - mark.y / sheet.h));

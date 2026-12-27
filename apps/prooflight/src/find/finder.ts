@@ -117,7 +117,12 @@ export function emptySay(paper: Paper): string {
   const { find } = paper;
   if (!find || find.words.trim().length < LEAST) return t("find.two");
   if (find.busy) return t("find.looking");
-  const facts = paper.facts(paper.current);
   const nothing = t("find.nothing", { words: find.words.trim() });
-  return facts && !facts.text.trim() ? `${nothing} ${t("find.scanned")}` : nothing;
+  return offPicture(paper) ? `${nothing} ${t("find.scanned")}` : nothing;
+}
+/** Nothing was found, and the page that is read has no text at all. */
+export function offPicture(paper: Paper): boolean {
+  const { find } = paper;
+  const facts = find && !find.busy && !find.hits.length && find.words.trim().length >= LEAST ? paper.facts(paper.current) : undefined;
+  return facts !== undefined && !facts.text.trim();
 }

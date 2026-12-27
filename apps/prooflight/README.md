@@ -11,6 +11,7 @@ A PDF is opened and one works on it. There is no list of separate tools. Step ba
 ## What it does
 
 - Reading, with continuous scroll, zoom, outline, links, search without case or accents, and copying text
+- Recognising the text of scanned pages, to search, select and copy it. The reader is the one that Windows has, on your computer, and the page looks the same as before
 - Joining files, splitting, ordering, turning, copying and deleting pages
 - Reducing, with the result beside the original and its size before saving
 - Putting a password, and taking it off when you know it
@@ -20,7 +21,10 @@ A PDF is opened and one works on it. There is no list of separate tools. Step ba
 
 ## Known limits
 
-- It does not turn a PDF into Word or Excel, recognise the text of a scan, sign with a certificate or change the text of a PDF.
+- It does not turn a PDF into Word or Excel, sign with a certificate or change the text of a PDF.
+- The text of a scan is read in one language for each file, the one that fits it best of those that Windows has for reading pictures. With another one, accents may be wrong, and Prooflight says which language to add.
+- Handwriting, stamps and small or blurred print are read badly or not at all. The text can be searched and copied, and not corrected.
+- A scan with text that another program recognised is left as it is, even if that text is bad.
 - A signature with a certificate stops being valid when the file changes. Prooflight says so before saving.
 - Fields that a script of the form calculates are not calculated.
 - The signature by hand is a drawing, without the value of a certificate.

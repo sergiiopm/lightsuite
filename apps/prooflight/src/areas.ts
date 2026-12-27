@@ -8,3 +8,4 @@ import "~/fill/fields";
 import "~/mark/layers";
 import "~/mark/commands";
 import "~/sign/commands";
+import "~/scan/commands";

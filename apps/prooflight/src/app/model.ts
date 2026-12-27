@@ -25,6 +25,8 @@ export interface View {
   /** Null when they are the same as before. */
   sheets: Sheet[] | null;
   values: Value[]; notes: Note[]; gone: Gone[]; size: Size | null; lock: "keep" | "put" | "off"; locked: boolean; moved: boolean;
+  /** The source that is the file that was opened. It is another one once its text is recognised. */
+  base: number;
 }
 export type Edit =
   | { do: "move" | "copy"; sheets: number[]; to: number }
