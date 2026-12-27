@@ -39,7 +39,7 @@ export function Bar() {
 }
 const CONTEXTS: Record<Kind, () => ReactNode> = {
   empty: () => null,
-  read: () => <><PageField /><Gap /><JoinMenu /><Tool id="shrink" keep text={t("shrink.short")} /><Tool id="sign" keep text={t("sign.short")} /><Push /><Tool id="view.table" text={t("table.short")} /><Tool id="find" keep label={t("find.title")} text={<>{t("find.short")} <kbd>{shortcutOf("find")}</kbd></>} /></>,
+  read: () => <><PageField /><Gap /><JoinMenu /><Tool id="shrink" keep text={t("shrink.short")} /><Tool id="sign" keep text={t("sign.short")} /><Tool id="word" keep text={t("word.short")} /><Push /><Tool id="view.table" text={t("table.short")} /><Tool id="find" keep label={t("find.title")} text={<>{t("find.short")} <kbd>{shortcutOf("find")}</kbd></>} /></>,
   text: () => <><span className="where">{t("read.text")}</span><Tool id="text.copy" keep text={t("read.copy")} /><Gap /><TintTool /><Tool id="mark.underline" text={t("mark.doUnder")} /><Tool id="mark.strike" text={t("mark.doStrike")} /><Tool id="mark.comment" text={t("mark.doComment")} /><Push /><Tool id="find" label={t("read.findThis")} text={t("read.findIt")} /></>,
   find: () => <FindTools />,
   pages: () => <PagesTools />,

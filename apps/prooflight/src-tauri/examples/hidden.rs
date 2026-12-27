@@ -10,6 +10,7 @@
 //! - `close`: what Alt+F4 does.
 //! - `windows`: class and title of every visible window, separated by `|`.
 //! - `answer <path>`: writes the path in the file dialog and accepts it.
+//! - `yes`: to the question of the file dialog about writing over a file.
 //! - `dismiss`: closes the open dialog.
 //! - `run <file>`: starts the app again with a file, and waits for it to end.
 //! - `twin <folder>|<file>`: the same, with another way to write its data folder.
@@ -30,6 +31,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// Of the dialogs that ask, whose constants are in a header of their own.
+const TDM_CLICK_BUTTON: u32 = WM_USER + 102;
 
 fn text(read: impl Fn(&mut [u16]) -> i32) -> String {
     let mut buffer = [0u16; 256];
@@ -88,6 +92,10 @@ fn dialog(desktop: HDESK, line: &str) -> Option<String> {
         Some((ms, path)) => (ms.parse().unwrap_or(0), format!("answer {path}")),
         None => (800, line.to_string()),
     };
+    if line == "yes" {
+        // The question is a dialog over the one that has the name.
+        return name_box(dialog).is_none().then(|| unsafe { PostMessageW(Some(dialog), TDM_CLICK_BUTTON, WPARAM(IDYES.0 as usize), LPARAM(0)) }.ok().map(|()| "ok".into()))?;
+    }
     if let Some(path) = line.strip_prefix("answer ") {
         let name = name_box(dialog)?;
         let send = |message, w: usize, l: isize| unsafe { SendMessageW(name, message, Some(WPARAM(w)), Some(LPARAM(l))) }.0;
@@ -210,7 +218,7 @@ fn main() -> windows::core::Result<()> {
             println!("pid {}", process.dwProcessId);
             continue;
         }
-        if line == "windows" || line == "dismiss" || line.starts_with("answer ") || line.starts_with("hurry ") {
+        if line == "windows" || line == "yes" || line == "dismiss" || line.starts_with("answer ") || line.starts_with("hurry ") {
             println!("{}", dialog(desktop, &line).unwrap_or_else(|| "none".into()));
             continue;
         }

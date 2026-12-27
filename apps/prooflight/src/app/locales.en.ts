@@ -41,7 +41,7 @@ export const error = {
   refused: "It cannot be done with this file without spoiling it, so it stays as it was.", engine: "The file could not be read whole.",
   damaged: "The file is damaged.", tooLarge: "The file is too large.", unsupportedFormat: "Prooflight saves PDF files. Use the .pdf extension.",
   closed: "The PDF is already closed.", stopped: "It was stopped.", busy: "It is still busy with another task on this PDF. Wait for it to end, or stop it.", notWritten: "The disk did not save the file properly. Try another folder.",
-  blockedLink: "Only web, mail and phone addresses are opened.", noDialog: "Windows could not show its window.", unknown: "Something went wrong.",
+  blockedLink: "Only web, mail and phone addresses are opened.", noProgram: "This PC has no program to open Word files.", noDialog: "Windows could not show its window.", unknown: "Something went wrong.",
 };
 export const words = {
   open: "load, file, document", save: "store", saveAs: "copy, export, rename", print: "printer, paper", theme: "dark mode, light mode, night",
@@ -105,4 +105,11 @@ export const sign = {
   short: "Sign", long: "Sign by hand", words: "signature, initials, draw", where: "Sign with the mouse or the pen wherever you want on the page.", goOn: "Go on signing, or press Enter to leave it there.", done: "Done",
   last: "Use the last signature", lastShort: "Use the last one", again: "Erase and start again", againShort: "Start again", move: "Drag it into place, or use the arrows.", more: "Bigger", less: "Smaller", nudge: "Move", forget: "Forget the last signature",
   tooShort: "That is too short for a signature. Go on signing.",
+};
+export const word = {
+  short: "Turn into Word", words: "convert, docx, edit, export, document", doing: "Turning into Word", saved: "{name} saved, {size}.",
+  open: "Open", failed: "It was not turned into Word. {reason}", inUse: "{name} is open in Word or in another program. Close it there and try again.", again: "Try again", other: "Save with another name", ending: "The file has to end in .docx.",
+  notOpened: "{name} was not opened. {reason}", at: "page {list}|pages {list}", more: "{count} more", line: "{what} ({pages}).",
+  unread: "Left out, because it cannot be read", scan: "As a picture, because it is scanned", drawing: "Drawings, as pictures", turned: "Turned text, which goes straight", hidden: "Hidden text, left out",
+  background: "Page background, left out", equation: "Formulas, as pictures", notes: "Notes, marks and signatures, left out", cut: "Part of the content, which is missing", lineNumbers: "Line numbers, left out", letters: "Some letters missing or changed, check them",
 };

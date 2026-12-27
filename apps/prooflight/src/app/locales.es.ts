@@ -41,7 +41,7 @@ export const error = {
   refused: "Con este archivo no se puede hacer sin estropearlo, así que se queda como estaba.", engine: "El archivo no se ha podido leer entero.",
   damaged: "El archivo está dañado.", tooLarge: "El archivo es demasiado grande.", unsupportedFormat: "Prooflight guarda en PDF. Usa la extensión .pdf.",
   closed: "El PDF ya está cerrado.", stopped: "Se ha detenido.", busy: "Aún está con otra tarea de este PDF. Espera a que acabe o detenla.", notWritten: "El disco no ha guardado bien el archivo. Prueba en otra carpeta.",
-  blockedLink: "Solo se abren direcciones web, de correo y de teléfono.", noDialog: "Windows no ha podido mostrar su ventana.", unknown: "Ha ocurrido un error.",
+  blockedLink: "Solo se abren direcciones web, de correo y de teléfono.", noProgram: "Este equipo no tiene ningún programa para abrir archivos de Word.", noDialog: "Windows no ha podido mostrar su ventana.", unknown: "Ha ocurrido un error.",
 };
 /** What people call things, for the palette. */
 export const words = {
@@ -110,4 +110,12 @@ export const sign = {
   short: "Firmar", long: "Firmar a mano", words: "firma, rúbrica, dibujar", where: "Firma con el ratón o el lápiz donde quieras, sobre la página.", goOn: "Sigue firmando, o pulsa Intro para dejarla.", done: "Listo",
   last: "Usar la última firma", lastShort: "Usar la última", again: "Borrar y empezar otra vez", againShort: "Empezar otra vez", move: "Arrástrala para colocarla, o usa las flechas.", more: "Más grande", less: "Más pequeña", nudge: "Mover", forget: "Olvidar la última firma",
   tooShort: "Eso es muy corto para ser una firma. Sigue firmando.",
+};
+/** A PDF as a Word document. `pages`, `see`: at which pages each thing happens. */
+export const word = {
+  short: "Pasar a Word", words: "convertir, docx, editar, exportar, documento", doing: "Pasando a Word", saved: "{name} guardado, {size}.",
+  open: "Abrir", failed: "No se ha pasado a Word. {reason}", inUse: "{name} está abierto en Word o en otro programa. Ciérralo allí e inténtalo de nuevo.", again: "Reintentar", other: "Guardar con otro nombre", ending: "El archivo tiene que terminar en .docx.",
+  notOpened: "No se ha abierto {name}. {reason}", at: "página {list}|páginas {list}", more: "{count} más", line: "{what} ({pages}).",
+  unread: "Sin pasar, porque no se puede leer", scan: "Como imagen, porque está escaneado", drawing: "Dibujos, como imagen", turned: "Texto girado, que queda recto", hidden: "Texto oculto, que no se pasa",
+  background: "Fondo de la página, que no se pasa", equation: "Fórmulas, como imagen", notes: "Notas, marcas y firmas, que no se pasan", cut: "Parte del contenido, que falta", lineNumbers: "Números de línea, que no se pasan", letters: "Alguna letra que falta o cambia, revísalo",
 };
