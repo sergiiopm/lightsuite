@@ -276,7 +276,9 @@ pub fn grids(rules: Vec<Rule>, fills: Vec<Fill>, words: &[Word]) -> Found {
         let (a, b) = (&flat[w[0]], &flat[w[1]]);
         // With another table between them, one ends a table and the other starts the next one.
         let parted = tall.iter().any(|v| v.from > a.at - 1.0 && v.to < b.at + 1.0 && v.at > a.from - 3.0 && v.at < a.to + 3.0);
-        if !parted && (a.from - b.from).abs() < 3.0 && (a.to - b.to).abs() < 3.0 && b.at - a.at < 250.0 {
+        // Nor do two lines with nothing between them make a row.
+        let empty = b.at - a.at > 30.0 && !words.iter().any(|w| w.middle()[1] > a.at && w.middle()[1] < b.at);
+        if !parted && !empty && (a.from - b.from).abs() < 3.0 && (a.to - b.to).abs() < 3.0 && b.at - a.at < 250.0 {
             let (a, b) = (find(&mut of, w[0]), find(&mut of, w[1]));
             of[a] = b;
         }
