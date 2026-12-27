@@ -11,7 +11,6 @@
 !macro PROOFLIGHT_NAMES
   !ifndef PROOFLIGHT_ID
     !searchreplace PROOFLIGHT_ID "${PRODUCTNAME}" " " ""
-    !searchparse /noerrors "${PRODUCTNAME}" " Beta" PROOFLIGHT_BETA
   !endif
 !macroend
 
@@ -26,16 +25,13 @@
   WriteRegStr SHCTX "Software\Classes\${PROGID}\shell\open\command" "" '"${PROOFLIGHT_EXE}" "%1"'
 !macroend
 
-; When a new program offers itself for a type that nobody gave to one by hand, Windows asks which one to use the next time that a
-; file is opened. It happens with `RegisteredApplications`, and with the `OpenWithProgids` or the `OpenWithList` of the type. The beta
-; does none of the three, so what is there goes on opening its files. "Open with" has it in the whole list. What older
-; betas wrote is taken out.
+; No program can make itself the default one: Windows leaves that to the person. By being in `RegisteredApplications`, it appears in
+; Default apps, and the next time that a file of the type is opened Windows asks which one to use, with this one marked as new. A type
+; whose program was chosen by hand goes on as it was. What the first betas wrote in `OpenWithProgids` is taken out.
 !macro PROOFLIGHT_EXTENSION EXTENSION PROGID
   DeleteRegValue SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids" "${PROGID}"
   WriteRegStr SHCTX "${PROOFLIGHT_APP}\SupportedTypes" "${EXTENSION}" ""
-  !ifndef PROOFLIGHT_BETA
-    WriteRegStr SHCTX "${PROOFLIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
-  !endif
+  WriteRegStr SHCTX "${PROOFLIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
 !macroend
 
 !macro PROOFLIGHT_FORGET EXTENSION PROGID
@@ -56,15 +52,10 @@
   !insertmacro PROOFLIGHT_TYPE "${PROOFLIGHT_ID}.Pdf" "Documento PDF" "PDF document"
   !insertmacro PROOFLIGHT_EXTENSION ".pdf" "${PROOFLIGHT_ID}.Pdf"
 
-  !ifdef PROOFLIGHT_BETA
-    DeleteRegValue SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}"
-    DeleteRegKey SHCTX "${PROOFLIGHT_KEY}\Capabilities"
-  !else
-    WriteRegStr SHCTX "${PROOFLIGHT_KEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
-    WriteRegStr SHCTX "${PROOFLIGHT_KEY}\Capabilities" "ApplicationDescription" "A light PDF reader and editor"
-    WriteRegStr SHCTX "${PROOFLIGHT_KEY}\Capabilities" "ApplicationIcon" "${PROOFLIGHT_EXE},0"
-    WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${PROOFLIGHT_KEY}\Capabilities"
-  !endif
+  WriteRegStr SHCTX "${PROOFLIGHT_KEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "${PROOFLIGHT_KEY}\Capabilities" "ApplicationDescription" "A light PDF reader and editor"
+  WriteRegStr SHCTX "${PROOFLIGHT_KEY}\Capabilities" "ApplicationIcon" "${PROOFLIGHT_EXE},0"
+  WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${PROOFLIGHT_KEY}\Capabilities"
   !insertmacro PROOFLIGHT_REFRESH
 !macroend
 

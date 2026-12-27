@@ -11,7 +11,6 @@
 !macro SHEETLIGHT_NAMES
   !ifndef SHEETLIGHT_ID
     !searchreplace SHEETLIGHT_ID "${PRODUCTNAME}" " " ""
-    !searchparse /noerrors "${PRODUCTNAME}" " Beta" SHEETLIGHT_BETA
   !endif
 !macroend
 
@@ -26,16 +25,13 @@
   WriteRegStr SHCTX "Software\Classes\${PROGID}\shell\open\command" "" '"${SHEETLIGHT_EXE}" "%1"'
 !macroend
 
-; When a new program offers itself for a type that nobody gave to one by hand, Windows asks which one to use the next time that a
-; file is opened. It happens with `RegisteredApplications`, and with the `OpenWithProgids` or the `OpenWithList` of the type. The beta
-; does none of the three, so what is there goes on opening its files. "Open with" has it in the whole list. What older
-; betas wrote is taken out.
+; No program can make itself the default one: Windows leaves that to the person. By being in `RegisteredApplications`, it appears in
+; Default apps, and the next time that a file of the type is opened Windows asks which one to use, with this one marked as new. A type
+; whose program was chosen by hand goes on as it was. What the first betas wrote in `OpenWithProgids` is taken out.
 !macro SHEETLIGHT_EXTENSION EXTENSION PROGID
   DeleteRegValue SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids" "${PROGID}"
   WriteRegStr SHCTX "${SHEETLIGHT_APP}\SupportedTypes" "${EXTENSION}" ""
-  !ifndef SHEETLIGHT_BETA
-    WriteRegStr SHCTX "${SHEETLIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
-  !endif
+  WriteRegStr SHCTX "${SHEETLIGHT_KEY}\Capabilities\FileAssociations" "${EXTENSION}" "${PROGID}"
 !macroend
 
 !macro SHEETLIGHT_FORGET EXTENSION PROGID
@@ -62,15 +58,10 @@
   !insertmacro SHEETLIGHT_EXTENSION ".xls" "${SHEETLIGHT_ID}.Xls"
   !insertmacro SHEETLIGHT_EXTENSION ".csv" "${SHEETLIGHT_ID}.Csv"
 
-  !ifdef SHEETLIGHT_BETA
-    DeleteRegValue SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}"
-    DeleteRegKey SHCTX "${SHEETLIGHT_KEY}\Capabilities"
-  !else
-    WriteRegStr SHCTX "${SHEETLIGHT_KEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
-    WriteRegStr SHCTX "${SHEETLIGHT_KEY}\Capabilities" "ApplicationDescription" "A lightweight, fast local spreadsheet app"
-    WriteRegStr SHCTX "${SHEETLIGHT_KEY}\Capabilities" "ApplicationIcon" "${SHEETLIGHT_EXE},0"
-    WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${SHEETLIGHT_KEY}\Capabilities"
-  !endif
+  WriteRegStr SHCTX "${SHEETLIGHT_KEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "${SHEETLIGHT_KEY}\Capabilities" "ApplicationDescription" "A lightweight, fast local spreadsheet app"
+  WriteRegStr SHCTX "${SHEETLIGHT_KEY}\Capabilities" "ApplicationIcon" "${SHEETLIGHT_EXE},0"
+  WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${SHEETLIGHT_KEY}\Capabilities"
   !insertmacro SHEETLIGHT_REFRESH
 !macroend
 
