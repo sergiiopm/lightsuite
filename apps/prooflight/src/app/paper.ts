@@ -1,6 +1,6 @@
 /** An open document as the window has it: what the engine says of it, and where one is in it. */
 import { t } from "@/app/i18n";
-import { notify } from "@/app/messages";
+import { notices, notify, type Notice } from "@/app/messages";
 import { backend, describeError, type Opened, type Saved } from "./backend";
 import type { Bookmark, Edit, Facts, Found, May, Sheet, View } from "./model";
 
@@ -85,6 +85,7 @@ export class Paper {
     if (this.places?.sheets !== this.doc.sheets) this.places = { sheets: this.doc.sheets, map: new Map(this.doc.sheets.map(({ id }, index) => [id, index])) };
     return this.places.map.get(sheet) ?? -1;
   }
+  private sourceOf(sheet: number): number | undefined { return this.sheets[this.indexOf(sheet)]?.source; }
   /** Something that the window shows has changed. */
   pulse(): void { if (!this.gone) this.listeners.pulse(); }
   set(patch: Partial<PaperView>): void {
@@ -106,15 +107,21 @@ export class Paper {
   take(view: View): void {
     if (this.gone) return;
     const before = this.doc;
+    const read = this.range && [this.range.from.sheet, this.range.to.sheet].map((id) => this.sourceOf(id));
     this.doc = { ...view, sheets: view.sheets ?? before.sheets };
     if (view.sheets) {
       this.chosen = this.chosen.filter((id) => this.indexOf(id) >= 0);
-      if (this.range && (this.indexOf(this.range.from.sheet) < 0 || this.indexOf(this.range.to.sheet) < 0)) this.range = null;
+      // Letters are counted in a file, and with recognised text it is another one.
+      if (this.range && [this.range.from.sheet, this.range.to.sheet].some((id, at) => this.sourceOf(id) === undefined || this.sourceOf(id) !== read![at])) this.range = null;
       this.now = Math.min(this.now, view.sheets.length - 1);
     }
     if (this.held !== null && !view.notes.some(({ id }) => id === this.held)) this.held = null;
     this.set({ dirty: view.dirty });
-    if (view.revision !== before.revision) this.listeners.edited();
+    if (view.revision !== before.revision) {
+      // The button of a notice would undo this, and not what the notice tells.
+      this.told((item) => ({ ...item, actions: item.actions!.filter(({ label }) => label !== t("app.undo")) }));
+      this.listeners.edited();
+    }
     this.pulse();
   }
   /** Whether it was done. If not, the person already knows why. */
@@ -128,7 +135,14 @@ export class Paper {
     }
   }
   async travel(way: "undo" | "redo"): Promise<void> {
-    this.take(await this.queue(() => backend[way](this.id)));
+    const view = await this.queue(() => backend[way](this.id));
+    this.told(() => null);
+    this.take(view);
+  }
+  /** Changes or takes away the notices that still have a button to undo. */
+  private told(change: (item: Notice) => Notice | null): void {
+    const own = (item: Notice) => item.document === this.key && item.actions?.some(({ label }) => label === t("app.undo"));
+    notices.set((list) => (list.some(own) ? list.map((item) => (own(item) ? change(item) : item)).filter((item) => item !== null) : list));
   }
   /** Brings a file in. Its pages are put by an edit. */
   add(ask: () => Promise<{ source: number; view: View }>): Promise<number> {
@@ -137,6 +151,10 @@ export class Paper {
       this.take(view);
       return source;
     });
+  }
+  /** Puts the text that was recognised. */
+  async recognised(): Promise<void> {
+    this.take(await this.queue(() => backend.putRecognised(this.id)));
   }
   saved({ path, revision, bytes }: Saved, title: string): void {
     this.bytes = bytes;
@@ -201,7 +219,7 @@ export class Paper {
     }
     const list: Head[] = [];
     sheets.forEach((sheet, index) => {
-      const joined = sheet.source > 0;
+      const joined = sheet.source !== this.doc.base;
       if (joined && sheets[index - 1]?.source !== sheet.source) list.push({ level: 0, title: plainName(sources[sheet.source].name), at: index, joined: true });
       for (const mark of marks.get(nameOf(sheet.source, sheet.page)) ?? []) {
         const part = mark.y === null || sheet.turn ? 0 : Math.min(0.99, Math.max(0, 1 - mark.y / sheet.h));

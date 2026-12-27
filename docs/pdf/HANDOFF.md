@@ -11,6 +11,7 @@ It was made in the branch `feat/pdf-discovery`, which is in `main`.
 - **The app is in `apps/prooflight`**, by `ARCHITECTURE.md`, with all of the first version: reading, finding, the table, reducing, password,
   pictures, forms, notes, signing, printing and recovery, each with its tests in the real app. What it does not do is in its `README.md`.
 - **The two faults that were known are fixed**, with tests: the `/DA` that some fields lost on joining, and the warning of the properties that go on rescuing `Broken_Offsets`.
+- **Beta 6 was reviewed** in `REVIEW-BETA6.md`, with eight faults in what is new, all fixed. The conversion to Word has its own, `REVIEW-WORD.md`.
 - **Beta 1 was reviewed** in `REVIEW-BETA1.md`, with six faults to fix. The six are fixed, each with its test, and go in **beta 2**. What is left as it is, in the "Known limits" of its `README.md`.
 - **The password is that of the file that was opened**, whatever pages it has left. A joined file never brings its own. The bar (`Session::view`) and what is saved (`Session::order`) follow it, and `tests/session.rs` compares both.
 - **The judge** of `tools/pdf-qa` has three more operations after that review, `single`, `repeat` and `join-asks`, which see its faults 1, 3 and 4 in the engine of beta 1.
@@ -53,8 +54,10 @@ Approved:
 - **Everything on the PC.** No file goes out to the internet.
 - **First version:** view, search, copy text, print, fill in forms, highlight and comment, join,
   split, order, turn and delete pages, reduce, pictures to PDF and back, password, drawn signature.
-- **Later:** OCR, signature with a certificate, and real redaction (the data leaves the file).
-- **Out:** PDF to Word or Excel, and editing the text of a PDF.
+- **Done after it:** recognising the text of scans, with the reader that Windows has, and PDF to Word, which was out until
+  27 December 2026, when the owner asked for it. It is in `crates/pdf/src/word`, and in the app with the name "Pasar a Word".
+- **Later:** signature with a certificate, and real redaction (the data leaves the file).
+- **Out:** PDF to Excel, and editing the text of a PDF.
 
 ## This phase
 

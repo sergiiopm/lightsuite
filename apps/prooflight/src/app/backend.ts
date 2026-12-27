@@ -1,5 +1,5 @@
 /** Thin calls to the Rust commands in `src-tauri`. Nothing else talks to them. */
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { translate } from "@/app/i18n";
 import type { Bookmark, Edit, Facts, Finding, May, Size, View } from "./model";
@@ -7,7 +7,7 @@ import "./locales";
 
 export type ErrorCode =
   | "notFound" | "inUse" | "readOnly" | "accessDenied" | "diskFull" | "copyKept" | "changedOnDisk" | "notWritten" | "noDialog" | "alreadyOpen" | "passwordProtected"
-  | "notPdf" | "notPicture" | "forbidden" | "refused" | "engine" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "blockedLink" | "unknown";
+  | "notPdf" | "notPicture" | "forbidden" | "refused" | "engine" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "stopped" | "busy" | "noReader" | "noProgram" | "blockedLink" | "unknown";
 
 export class BackendError extends Error {
   readonly code: ErrorCode;
@@ -41,7 +41,17 @@ export interface Opened {
 export interface Outcome { revision: number; bytes: number; lost: string[] }
 export interface Proof extends Outcome { token: number }
 export interface Saved { path: string; name: string; revision: number; bytes: number; lost: string[] }
+/** What did not go as editable text, with its pages from 1. The names are those of `Lost` in crates/pdf. */
+export interface WordLoss { what: "unread" | "scan" | "drawing" | "turned" | "hidden" | "background" | "equation" | "notes" | "cut" | "lineNumbers" | "letters" | "recognised"; pages: number[] }
+/** `missing`: the language of a scan, when this PC cannot read it well. `unread`: why the scans went as pictures, when it can be put right. */
+export interface Word { path: string; name: string; bytes: number; lost: WordLoss[]; missing: string | null; unread: "noReader" | null }
 export interface Recovery { key: string; path: string | null; name: string; savedAt: number }
+/** By where long work tells how many pages are ready. See `long` in jobs.ts. */
+export interface Step { done: number; total: number; /** Reading the text of scans, before what was asked. */ reading: boolean }
+export type Steps = Channel<Step>;
+export const newSteps = (listener: (step: Step) => void): Steps => new Channel(listener);
+/** By the ids of the sheets. `scans`: pages that were only a picture. `left`: those that were not read because it was stopped. `missing`: the language of the text, when this PC cannot read it well. */
+export interface Recognised { scans: number; left: number; done: number[]; empty: number[]; failed: number[]; missing: string | null }
 export interface RecentFile { path: string; name: string; folder: string }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -78,7 +88,11 @@ export const backend = {
   open: (path: string, password?: string) => parsed<Opened>(call("open_file", { path, password })),
   reload: (id: string, password?: string) => parsed<Opened>(call("reload_file", { id, password })),
   close: (id: string) => call<void>("close_file", { id }),
+  stopJob: (id: string, job: number) => call<void>("stop_job", { id, job }),
   save: (id: string, path: string, overwrite = false) => call<Saved>("save_file", { id, path, overwrite }),
+  /** What is on screen as a Word document. For `long` in jobs.ts. */
+  toWord: (id: string, path: string, job: number, steps: Steps) => call<Word>("to_word", { id, path, job, steps }),
+  openWord: (path: string) => call<void>("open_word", { path }),
   /** Makes the file without saving it, to know what it weighs and what it loses. */
   outcome: (id: string) => call<Outcome>("outcome", { id }),
   prove: (id: string, size: Size | null) => call<Proof>("prove", { id, size }),
@@ -88,6 +102,10 @@ export const backend = {
   redo: (id: string) => parsed<View>(call("redo", { id })),
   addFile: (id: string, path: string, password?: string) => parsed<{ source: number; view: View }>(call("add_file", { id, path, password })),
   addOpen: (id: string, other: string) => parsed<{ source: number; view: View }>(call("add_open", { id, other })),
+  isScan: (id: string, sheet: number) => call<boolean>("is_scan", { id, sheet }),
+  recognise: (id: string, job: number, steps: Steps) => call<Recognised>("recognise", { id, job, steps }),
+  /** What it left ready goes into the document, as one step. */
+  putRecognised: (id: string) => parsed<View>(call("put_recognised", { id })),
   takeOut: (id: string, sheets: number[], name: string) => parsed<Opened>(call("take_out", { id, sheets, name })),
 
   /** One page for each picture. */
@@ -111,6 +129,7 @@ export const backend = {
   pickPictures: () => call<string[]>("pick_open", { filters: [{ name: translate("make.pictures"), extensions: PICTURES }], multiple: true }),
   pickPicture: (suggested: string) => call<string | null>("pick_save", { suggested, filters: [{ name: "PNG", extensions: ["png"] }, { name: "JPEG", extensions: ["jpg"] }] }),
   pickSave: (suggested: string) => call<string | null>("pick_save", { suggested, filters: PDF() }),
+  pickWord: (suggested: string) => call<string | null>("pick_save", { suggested, filters: [{ name: "Word", extensions: ["docx"] }] }),
   async droppedPaths(files: File[]): Promise<string[]> {
     const host = (window as unknown as WebViewHost).chrome?.webview;
     if (!host?.postMessageWithAdditionalObjects || !files.length) return [];

@@ -5,26 +5,27 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use pdf::session::Edit;
-use tauri::ipc::Response;
+use tauri::ipc::{Channel, Response};
 use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::allowed::Allowed;
 use crate::dialogs::{self, Filter};
 use crate::disk;
-use crate::documents::{Outcome, Proof, Recovery, Saved, Store};
+use crate::documents::{Outcome, Proof, Recognised, Recovery, Saved, Store};
 use crate::error::{Error, Result};
+use crate::jobs::Step;
 use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
 use crate::{paper, snap, system, trouble, window};
 
-type Documents<'a> = State<'a, Arc<Store>>;
-type Recents<'a> = State<'a, Arc<RecentFiles>>;
-type Permits<'a> = State<'a, Arc<Allowed>>;
+pub type Documents<'a> = State<'a, Arc<Store>>;
+pub type Recents<'a> = State<'a, Arc<RecentFiles>>;
+pub type Permits<'a> = State<'a, Arc<Allowed>>;
 
 /// Files given when the app started.
 pub struct Startup(pub Mutex<Vec<String>>);
 
-async fn work<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+pub async fn work<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(run).await.map_err(Error::unknown)?
 }
 
@@ -58,6 +59,37 @@ pub async fn close_file(id: String, store: Documents<'_>) -> Result<()> {
         Ok(())
     })
     .await
+}
+
+/// Long work, by the number that the window gave it when it asked for it. What is ready then is up to each one.
+#[tauri::command]
+pub async fn stop_job(id: String, job: u64, store: Documents<'_>) -> Result<()> {
+    store.stop(&id, job)
+}
+
+#[tauri::command]
+pub async fn is_scan(id: String, sheet: u32, store: Documents<'_>) -> Result<bool> {
+    let store = store.inner().clone();
+    work(move || store.is_scan(&id, sheet)).await
+}
+
+/// Recognises the text of the scanned pages, which goes into the document with `put_recognised`.
+#[tauri::command]
+pub async fn recognise(id: String, job: u64, steps: Channel<Step>, store: Documents<'_>) -> Result<Recognised> {
+    let store = store.inner().clone();
+    work(move || {
+        let tell = move |step| {
+            let _ = steps.send(step);
+        };
+        store.long(&id, job, tell, |progress| store.recognise(&id, progress))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn put_recognised(id: String, store: Documents<'_>) -> Result<Response> {
+    let store = store.inner().clone();
+    work(move || json(&store.put_recognised(&id)?)).await
 }
 
 /// Makes the file as it would be saved, and says what it weighs and what it no longer has. Saving uses that same one.

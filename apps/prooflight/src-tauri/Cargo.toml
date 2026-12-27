@@ -23,6 +23,12 @@ base64 = "0.22"
 # The same versions Tauri uses, for what it does not cover.
 webview2-com = "0.38"
 windows = { version = "0.61", features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage_Streams",
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Graphics_Gdi",

@@ -14,6 +14,7 @@ mod disk {
 }
 mod documents;
 mod error;
+mod jobs;
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]
 mod leftover;
 mod media;
@@ -24,12 +25,14 @@ mod paper;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/recent.rs"]
 mod recent;
+pub mod recognise;
 #[path = "../../../doclight/src-tauri/src/snap.rs"]
 mod snap;
 mod system;
 mod trouble;
 #[path = "../../../doclight/src-tauri/src/window.rs"]
 mod window;
+mod word;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -165,7 +168,13 @@ pub fn run() {
             commands::open_file,
             commands::reload_file,
             commands::close_file,
+            commands::stop_job,
+            commands::is_scan,
+            commands::recognise,
+            commands::put_recognised,
             commands::save_file,
+            word::to_word,
+            word::open_word,
             commands::outcome,
             commands::prove,
             commands::edit,

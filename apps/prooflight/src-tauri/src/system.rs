@@ -14,6 +14,9 @@ pub fn show_in_folder(path: &Path) -> Result<()> {
     if !path.exists() {
         return Err(Code::NotFound.into());
     }
+    if crate::trouble::keeps("opened", &path.to_string_lossy()) {
+        return Ok(());
+    }
     unsafe {
         let item = ILCreateFromPathW(&HSTRING::from(path));
         let shown = SHOpenFolderAndSelectItems(item, None, 0).map_err(Error::unknown);
@@ -36,13 +39,32 @@ pub fn open_link(url: &str) -> Result<()> {
     if crate::trouble::keeps("opened", url) {
         return Ok(());
     }
+    start(&HSTRING::from(url))
+}
+
+/// A Word document that was just written, with the program that Windows has for them.
+pub fn open_word(path: &Path) -> Result<()> {
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("docx")) {
+        return Err(Error::new(Code::BlockedLink, path.display()));
+    }
+    if !path.is_file() {
+        return Err(Code::NotFound.into());
+    }
+    if crate::trouble::keeps("opened", &path.to_string_lossy()) {
+        return Ok(());
+    }
+    start(&HSTRING::from(path))
+}
+
+fn start(what: &HSTRING) -> Result<()> {
+    const NO_PROGRAM: usize = 31;
     with_com(|| {
-        let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        let result = unsafe { ShellExecuteW(None, w!("open"), what, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
         // By contract, values up to 32 are errors.
-        if result.0 as usize > 32 {
-            Ok(())
-        } else {
-            Err(Error::unknown(windows::core::Error::from_win32()))
+        match result.0 as usize {
+            33.. => Ok(()),
+            NO_PROGRAM => Err(Code::NoProgram.into()),
+            _ => Err(Error::unknown(windows::core::Error::from_win32())),
         }
     })
 }

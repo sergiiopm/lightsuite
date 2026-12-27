@@ -4,3 +4,4 @@ pillow==13.0.0
 pyHanko==0.38.2
 pyhanko-certvalidator==0.33.2
 pypdf==7.4.2
+pywin32==312

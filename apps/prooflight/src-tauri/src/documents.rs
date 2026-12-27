@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::disk::{self, Access, Stamp};
 use crate::error::{Code, Error, Result};
+use crate::jobs::{Progress, Slot, Step};
+use crate::recognise;
 
 fn extension(path: &Path) -> String {
     path.extension().unwrap_or_default().to_string_lossy().to_lowercase()
@@ -69,6 +71,21 @@ pub struct Proof {
     pub revision: u64,
     pub bytes: usize,
     pub lost: Vec<String>,
+}
+
+/// What recognising did, by the pages of the plan. Mirrors `Recognised` in `backend.ts`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Recognised {
+    /// Pages that were only a picture. Without any, nothing was done.
+    pub scans: usize,
+    /// How many of them were not read, because it was stopped.
+    pub left: usize,
+    /// Those that have text now, once it is put.
+    pub done: Vec<u32>,
+    pub empty: Vec<u32>,
+    pub failed: Vec<u32>,
+    /// The language of the text, when Windows does not have it here.
+    pub missing: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -154,6 +171,9 @@ struct Document {
     made: Mutex<Vec<Made>>,
     /// Held while a result is made, so that nobody makes it twice and those that there are can be seen meanwhile.
     making: Mutex<()>,
+    long: Slot,
+    /// Its files with the text recognised, by the number of the one that each stands for, until the window takes them.
+    recognised: Mutex<Vec<(usize, Arc<Source>)>>,
 }
 
 pub struct Store {
@@ -254,6 +274,8 @@ impl Store {
             writing: Mutex::new(()),
             made: Mutex::default(),
             making: Mutex::default(),
+            long: Slot::default(),
+            recognised: Mutex::default(),
         };
         lock(&self.documents).insert(id, Arc::new(document));
         Ok(opened)
@@ -352,7 +374,7 @@ impl Store {
         let from = self.get(other)?;
         let job = lock(&from.session).job();
         let source = if job.untouched() {
-            lock(&from.session).sources()[0].clone()
+            lock(&from.session).base().clone()
         } else {
             let (outcome, password) = self.make(&from, job, None)?;
             let title = self.name_of(other)?;
@@ -395,6 +417,90 @@ impl Store {
         Ok(state.path.as_deref().map_or_else(|| state.title.clone(), name))
     }
 
+    // Text of scans.
+
+    /// Whether a page is only a picture.
+    pub fn is_scan(&self, id: &str, sheet: u32) -> Result<bool> {
+        let document = self.get(id)?;
+        let (source, sheet) = lock(&document.session).sheet(sheet).ok_or(Code::NotFound)?;
+        Ok(source.paper(sheet.page)?.is_scan())
+    }
+
+    /// Recognises the text of the pages that are only a picture. What was ready when it is stopped counts. It changes nothing
+    /// until [`Store::put_recognised`], so that one can go on working meanwhile.
+    pub fn recognise(&self, id: &str, progress: &Progress) -> Result<Recognised> {
+        let document = self.get(id)?;
+        lock(&document.recognised).clear();
+        let (sheets, sources) = {
+            let session = lock(&document.session);
+            (session.sheets().to_vec(), session.sources().to_vec())
+        };
+        let mut work = Vec::new();
+        let used: std::collections::BTreeSet<usize> = sheets.iter().map(|s| s.source).collect();
+        for at in used {
+            let pages: std::collections::BTreeSet<usize> = sheets.iter().filter(|s| s.source == at).map(|s| s.page).collect();
+            let scans = recognise::scans(&sources[at], pages, &|| !progress.stopped());
+            if !scans.is_empty() {
+                work.push((at, scans));
+            }
+        }
+        if progress.stopped() {
+            return Err(Code::Stopped.into());
+        }
+        let total = work.iter().map(|(_, scans)| scans.len()).sum();
+        let mut out = Recognised { scans: total, left: total, ..Recognised::default() };
+        if total == 0 {
+            return Ok(out);
+        }
+        // Whether the file lets it be done is known before starting, and not after all its pages.
+        for (at, _) in &work {
+            recognise::write(&self.desk, &sources[*at], &[])?;
+        }
+        if !recognise::ready() {
+            return Err(Code::NoReader.into());
+        }
+        let (mut before, mut ready) = (0, Vec::new());
+        for (at, scans) in work {
+            if progress.stopped() {
+                break;
+            }
+            // With readers of its own, so that the window does not wait for them.
+            let from = &sources[at];
+            let own = Source::open(&self.desk, &from.name, from.bytes.clone(), from.password.clone())?;
+            let found = recognise::pages(&own, &scans, &|done, _| progress.at(before + done, total))?;
+            drop(own);
+            before += scans.len();
+            out.left -= found.layers.len() + found.empty.len() + found.failed.len();
+            let sheets_of = |pages: &mut dyn Iterator<Item = usize>| -> Vec<u32> {
+                let pages: HashSet<usize> = pages.collect();
+                sheets.iter().filter(|s| s.source == at && pages.contains(&s.page)).map(|s| s.id).collect()
+            };
+            out.done.extend(sheets_of(&mut found.layers.iter().map(|l| l.page)));
+            out.empty.extend(sheets_of(&mut found.empty.iter().copied()));
+            out.failed.extend(sheets_of(&mut found.failed.iter().copied()));
+            out.missing = out.missing.or(found.missing);
+            if !found.layers.is_empty() {
+                let made = recognise::write(&self.desk, from, &found.layers)?;
+                let lost = from.lost().iter().cloned().chain(made.lost).collect();
+                ready.push((at, Arc::new(Source::open(&self.desk, &from.name, made.bytes, from.password.clone())?.made(lost))));
+            }
+        }
+        if progress.stopped() && out.done.is_empty() {
+            return Err(Code::Stopped.into());
+        }
+        *lock(&document.recognised) = ready;
+        Ok(out)
+    }
+
+    /// Puts what was recognised, as one step.
+    pub fn put_recognised(&self, id: &str) -> Result<View> {
+        let document = self.get(id)?;
+        let ready = std::mem::take(&mut *lock(&document.recognised));
+        let mut session = lock(&document.session);
+        session.stand(ready)?;
+        Ok(session.view())
+    }
+
     // The result.
 
     /// The result of a plan, made once for each revision and size.
@@ -423,6 +529,17 @@ impl Store {
         made.push(Made { revision: job.revision, size, token, outcome, password: job.password(), source: None });
         let at = made.len() - 1;
         Ok((made, at))
+    }
+
+    /// The file as it would be saved, with its password, for work that starts from it.
+    pub fn result(&self, id: &str) -> Result<(Arc<pdf::Outcome>, Option<String>)> {
+        let document = self.get(id)?;
+        let job = lock(&document.session).job();
+        self.make(&document, job, None)
+    }
+
+    pub fn desk(&self) -> &Desk {
+        &self.desk
     }
 
     pub fn outcome(&self, id: &str) -> Result<Outcome> {
@@ -463,7 +580,7 @@ impl Store {
         let document = self.get(id)?;
         let job = lock(&document.session).job();
         if job.untouched() {
-            return Ok(lock(&document.session).sources()[0].clone());
+            return Ok(lock(&document.session).base().clone());
         }
         let (mut made, at) = self.making(&document, job, None)?;
         let one = &mut made[at];
@@ -528,9 +645,26 @@ impl Store {
         Ok(Saved { path: path.to_path_buf(), name: name(path), revision, bytes: outcome.bytes.len(), lost: outcome.lost.clone() })
     }
 
+    /// Long work on a document. `tell` hears how far it is, and closing the document stops it.
+    pub fn long<T>(&self, id: &str, number: u64, tell: impl Fn(Step) + Send + Sync + 'static, run: impl FnOnce(&Progress) -> Result<T>) -> Result<T> {
+        let document = self.get(id)?;
+        let (progress, _running) = document.long.start(number, tell)?;
+        // It may have closed before there was anything to stop.
+        if lock(&document.state).closed {
+            return Err(Code::Closed.into());
+        }
+        run(&progress)
+    }
+
+    pub fn stop(&self, id: &str, number: u64) -> Result<()> {
+        self.get(id)?.long.stop(Some(number));
+        Ok(())
+    }
+
     pub fn close(&self, id: &str) {
         let Some(document) = lock(&self.documents).remove(id) else { return };
         lock(&document.state).closed = true;
+        document.long.stop(None);
         let _writing = lock(&document.writing);
         self.remove_snapshot(&document);
     }
@@ -539,6 +673,7 @@ impl Store {
     pub fn abandon(&self) {
         for document in std::mem::take(&mut *lock(&self.documents)).into_values() {
             lock(&document.state).closed = true;
+            document.long.stop(None);
         }
     }
 

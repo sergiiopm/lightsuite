@@ -37,7 +37,7 @@ function AppMenu() {
           <MenuSeparator />
           <CommandItem id="file.print" /><CommandItem id="pages.pictures" />
           <MenuSeparator />
-          <CommandItem id="lock.put" /><CommandItem id="lock.off" />
+          <CommandItem id="scan" /><CommandItem id="lock.put" /><CommandItem id="lock.off" />
           <MenuSeparator />
           <CommandItem id="view.palette" /><CommandItem id="view.theme" />
         </>

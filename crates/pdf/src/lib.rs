@@ -13,6 +13,7 @@ pub mod compose;
 pub mod edit;
 pub mod facts;
 pub mod jbig2;
+pub mod layer;
 pub mod notes;
 pub mod object;
 pub mod order;
@@ -20,8 +21,10 @@ pub mod pdfium;
 pub mod pictures;
 pub mod protect;
 pub mod reduce;
+pub mod scan;
 pub mod session;
 pub mod unpack;
+pub mod word;
 pub mod work;
 
 use std::fmt;

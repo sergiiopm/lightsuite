@@ -25,6 +25,7 @@ const HELP: &str = "pdf-spike <command>. Pages count from 1, as 1-3,7. Every com
   reduce <in> <out> lossless|light|medium|strong|<size in KB>
   protect <in> <out> <new password>
   unprotect <in> <out>
+  word <in> <out.docx>                       the text as a Word document that can be edited
   rescue <in> <out>                          PDFium writes again a file too damaged for the rest
   bench <in> <words> <runs>                  times, in process
   bench-child <in> <runs>                    times of the process apart
@@ -140,6 +141,15 @@ fn run(args: &[String], password: Option<&str>) -> Result<()> {
         }
         ["delete" | "order" | "turn" | "fill" | "highlight" | "sign" | "reduce" | "protect" | "unprotect", input, output, ref rest @ ..] => {
             change(&[&args[..1], rest].concat(), &[input], password, |o| Ok(std::fs::write(output, o.bytes)?))?
+        }
+        ["word", input, output] => {
+            let done = pdf::word::convert(&std::env::current_exe()?, &library(), &read(input)?, password, &mut |_| true)?;
+            let done = done.ok_or_else(|| Error::Refused("stopped".into()))?;
+            for loss in &done.lost {
+                let pages: Vec<String> = loss.pages.iter().map(|p| (p + 1).to_string()).collect();
+                println!("lost\t{:?}\t{}", loss.what, pages.join(","));
+            }
+            std::fs::write(output, done.bytes)?;
         }
         ["rescue", input, output] => {
             let engine = Engine::load(&library())?;

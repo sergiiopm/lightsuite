@@ -1,7 +1,7 @@
 //! Changes that are appended as an incremental update: turn a page, fill in a form, highlight,
 //! comment and draw a signature. The original bytes stay at the start of the file, untouched.
 
-use crate::object::{array, claims, dict, get, inherited, is_name, key, one, open, root, said, sub, text, text_string, unclaim, Append, Right};
+use crate::object::{array, claims, dict, get, inherited, is_name, key, one, open, root, said, sub, text, text_string, unclaim, Append, File, Right};
 use crate::pdfium::Rect;
 use crate::unpack::{unpack, whole};
 use crate::{limits, Error, Outcome, Result};
@@ -94,6 +94,16 @@ impl Editing {
             }
             _ => {}
         }
+        Self::of(bytes, doc, lost)
+    }
+
+    /// For a copy that only this program reads and that nobody keeps. What the author or a signature say of changing the file
+    /// is not asked, because the file does not change.
+    pub(crate) fn aside(bytes: &[u8], password: Option<&str>) -> Result<Self> {
+        Self::of(bytes, open(bytes, password)?, Vec::new())
+    }
+
+    fn of(bytes: &[u8], doc: File, mut lost: Vec<String>) -> Result<Self> {
         let pages = doc.get_pages().into_values().collect();
         let file = Append::new(bytes, doc)?;
         if file.rewrites() {
@@ -222,7 +232,7 @@ impl Editing {
     }
 
     /// Takes off the claim to be PDF/A or PDF/UA that the change makes false, and says so.
-    fn breaks(&mut self, standard: &str, why: &str) -> Result<()> {
+    pub(crate) fn breaks(&mut self, standard: &str, why: &str) -> Result<()> {
         let doc = self.file.before();
         let named = if standard == "pdfaid" { "PDF/A" } else { "PDF/UA" };
         let Some(claim) = claims(doc).into_iter().find(|c| c.starts_with(named)) else { return Ok(()) };

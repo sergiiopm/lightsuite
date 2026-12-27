@@ -9,6 +9,7 @@
 
 use crate::child::{Child, Lock};
 use crate::compose::Pick;
+use crate::layer::Layer;
 use crate::order::Order;
 use crate::pdfium::Seen;
 use crate::work::plan;
@@ -228,6 +229,14 @@ impl<'a> Originals<'a> {
             Ok(there) => there,
             Err(why) => return wrong(format!("PDFium does not read it ({why})")),
         };
+        let layers: Vec<Layer> = match self.words {
+            [first, layers] if first == "layer" || first == "aside" => serde_json::from_str(layers).map_err(|e| Error::Engine(e.to_string()))?,
+            _ => Vec::new(),
+        };
+        if let Some(what) = self.layered(&layers, outcome)? {
+            return wrong(what);
+        }
+        let said: HashSet<usize> = layers.iter().filter(|l| l.letters().next().is_some()).map(|l| l.page).collect();
         let kept: HashSet<(usize, usize)> = picks.iter().map(|p| (p.source, p.page)).collect();
         let signed = outcome.lost.iter().any(|l| l.contains("signature"));
         for page in chosen {
@@ -242,7 +251,7 @@ impl<'a> Originals<'a> {
             // The window of a note goes and comes with it.
             let popups = [self.notes.gone.keys().any(|k| (k.0, k.1) == (pick.source, pick.page)), self.notes.added.keys().any(|k| k.0 == page)];
             // A joined file is read in the direction of the first one, and PDFium orders the same letters by it.
-            if if turned || pick.source > 0 { was.loose != is.loose } else { (was.text, was.letters) != (is.text, is.letters) } {
+            if !said.contains(&page) && if turned || pick.source > 0 { was.loose != is.loose } else { (was.text, was.letters) != (is.text, is.letters) } {
                 return wrong(format!("the text of page {named} had {} letters and has {}", was.letters, is.letters));
             }
             for (&kind, &had) in &was.notes {
@@ -283,6 +292,56 @@ impl<'a> Originals<'a> {
         }
         Ok(())
     }
+
+    /// Pages with recognised text: they are drawn as before, point by point, and have the text they had and the new one. Says
+    /// what is wrong.
+    fn layered(&self, layers: &[Layer], outcome: &Outcome) -> Result<Option<String>> {
+        let layers: Vec<&Layer> = layers.iter().filter(|l| l.letters().next().is_some()).collect();
+        if layers.is_empty() {
+            return Ok(None);
+        }
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get() / 2);
+        let count = layers.len().div_ceil(8).min(PROCESSES).min(cores).max(1);
+        let one = |part: &[&Layer]| -> Result<Option<String>> {
+            let open = |bytes: &[u8]| Child::open(self.program, self.pdfium, bytes, self.password.as_deref(), Lock::Low, limits::MEMORY);
+            let (mut old, mut new) = (open(&self.files[0])?, open(&outcome.bytes)?);
+            for layer in part {
+                let named = layer.page + 1;
+                if old.draw(layer.page, 1.0)?.pixels != new.draw(layer.page, 1.0)?.pixels {
+                    return Ok(Some(format!("page {named} is not drawn as before")));
+                }
+                let mut had = bag(old.text(layer.page)?.chars());
+                let mut left = bag(new.text(layer.page)?.chars());
+                let whole = had.iter().all(|(c, n)| left.get(c).is_some_and(|m| m >= n));
+                had.drain().for_each(|(c, n)| {
+                    left.entry(c).and_modify(|m| *m = m.saturating_sub(n));
+                });
+                // PDFium leaves out a letter that falls on another one that is the same, which happens where two words touch.
+                let asked = bag(layer.letters());
+                let missing: usize = asked.iter().map(|(c, n)| n.saturating_sub(left.get(c).copied().unwrap_or(0))).sum();
+                let all: usize = asked.values().sum();
+                if !whole || missing > 2 + all / 50 {
+                    return Ok(Some(format!("page {named} had to have {all} new letters and misses {missing}")));
+                }
+            }
+            Ok(None)
+        };
+        std::thread::scope(|s| {
+            let parts: Vec<_> = layers.chunks(layers.len().div_ceil(count)).map(|part| s.spawn(|| one(part))).collect();
+            let mut bad = None;
+            for part in parts {
+                bad = part.join().map_err(|_| Error::Engine("a check broke".into()))??.or(bad);
+            }
+            Ok(bad)
+        })
+    }
+}
+
+/// How many times each letter or number is there, whatever its form.
+fn bag(text: impl Iterator<Item = char>) -> HashMap<char, usize> {
+    let mut out = HashMap::new();
+    text.filter(|c| c.is_alphanumeric()).for_each(|c| *out.entry(c).or_insert(0) += 1);
+    out
 }
 
 fn first_like(pages: &Pages) -> HashMap<usize, usize> {
