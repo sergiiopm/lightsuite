@@ -151,7 +151,8 @@ export const backend = {
 
   ready: () => call<void>("window_ready"),
   startupFiles: () => call<string[]>("startup_files"),
-  onOpenFiles: (listener: (paths: string[]) => void) => on("open-files", listener),
+  /** There are more files in `startupFiles`, from a later start. */
+  onOpenFiles: (listener: () => void) => on("open-files", listener),
   onFileChanged: (listener: (change: { id: string; kind: "changed" | "removed" }) => void) => on("file-changed", listener),
 
   setTitle: (title: string) => call<void>("window_title", { title }),

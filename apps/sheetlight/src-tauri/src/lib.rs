@@ -76,6 +76,8 @@ const DATA_FOLDER: &str = "SHEETLIGHT_DATA_DIR";
 /// Extensions Sheetlight accepts from the command line ("Open with", double click).
 const WORKBOOK_EXTENSIONS: [&str; 4] = [".xlsx", ".xlsm", ".xls", ".csv"];
 
+/// The files that wait to be opened, those of the start and those of later ones. When several are opened at
+/// once with Sheetlight closed, all but the first come before the page can listen.
 struct LaunchState {
     paths: Mutex<Vec<String>>,
 }
@@ -165,7 +167,10 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let paths = workbook_paths_from_args(&argv);
             if !paths.is_empty() {
-                let _ = app.emit("open-files", paths);
+                if let Ok(mut waiting) = app.state::<LaunchState>().paths.lock() {
+                    waiting.extend(paths);
+                }
+                let _ = app.emit("open-files", ());
             }
             focus_main(app);
         }))

@@ -7,7 +7,7 @@ import { notify } from "@/app/messages";
 import { installTooltips } from "@/ui/tooltip";
 import App from "~/App";
 import { BackendError, backend, describeError } from "~/app/backend";
-import { acceptDrops, closeAll, keepSnapshots, openPaths, start, watchFiles } from "~/app/files";
+import { acceptDrops, closeAll, keepSnapshots, openWaiting, start, watchFiles } from "~/app/files";
 import { followTheme } from "~/app/prefs";
 import { papers } from "~/app/session";
 import "~/areas";
@@ -23,7 +23,7 @@ installKeys();
 watchFiles();
 keepSnapshots();
 acceptDrops(drops);
-backend.onOpenFiles((paths) => void openPaths(paths));
+backend.onOpenFiles(() => void openWaiting());
 backend.onCloseRequested(closeAll);
 let title = "";
 papers.subscribe(() => {

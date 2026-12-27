@@ -407,12 +407,17 @@ async function recover(): Promise<void> {
   }
 }
 
+/** What was opened from outside and nobody has taken yet. */
+export const openWaiting = async () => openPaths(await backend.startupFiles());
+
 /** The first papers of the window. */
 export async function start(): Promise<void> {
   const paths = await backend.startupFiles();
   // The window does not wait for a file that is slow or asks for a password.
   requestAnimationFrame(() => setTimeout(() => void backend.ready()));
   await openPaths(paths);
+  // Those that came before the page was listening.
+  await openWaiting();
   await recover();
 }
 

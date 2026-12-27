@@ -46,6 +46,19 @@ const tests = {
     assert.equal(await again.read("K40"), "Peña 日本");
   },
 
+  async "several files opened at once with the app closed all come"({ start, file }) {
+    const names = ["uno.csv", "dos.csv", "tres.csv", "cuatro.csv"];
+    for (const name of [...names, "cinco.csv"]) await writeFile(file(name), `${name};1\r\n`);
+    const [first, ...later] = names.map(file);
+    const app = await start(first, { later });
+    const open = async () => (await app.page.locator(".tab-name").allTextContents()).sort().join();
+    await until(async () => (await open()) === [...names].sort().join(), "not all are open");
+    // And one more when it is open.
+    await app.ask(`run ${file("cinco.csv")}`);
+    await app.opened("cinco.csv");
+    assert.equal(await open(), [...names, "cinco.csv"].sort().join());
+  },
+
   async "H1 what was not saved comes back after the app is killed"({ start, file, data }) {
     await writeFile(file("ventas.csv"), "a;b\r\n1;2\r\n");
     const app = await start(file("ventas.csv"));

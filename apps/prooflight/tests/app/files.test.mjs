@@ -94,6 +94,19 @@ const failed = await run("files", {
     assert.equal(await next.page.locator(".ui-dialog").count(), 0, "it offers what was discarded");
     return next;
   },
+  async "several files opened at once with the app closed all come"(t) {
+    await t.stop();
+    const names = ["Uno", "Dos", "Tres", "Cuatro"];
+    for (const name of names) await writeFile(at.file(`${name}.pdf`), bytes);
+    const [first, ...later] = names.map((name) => at.file(`${name}.pdf`));
+    const next = hands(await at.start([first], { later }));
+    const open = async () => (await next.tabs()).replaceAll("*", "").split(" | ").sort().join();
+    await until(async () => (await open()) === [...names].sort().join(), "not all are open");
+    // And one more when it is open.
+    await next.ask(`run ${one}`);
+    await until(async () => (await open()) === [...names, "One"].sort().join(), "the last one is not open");
+    return next;
+  },
 }, hands(await at.start()));
 await at.clean();
 process.exit(failed);

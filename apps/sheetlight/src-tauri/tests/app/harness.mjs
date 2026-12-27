@@ -52,10 +52,11 @@ export async function place(exe) {
   /**
    * With files to open, and `{ region }` when it is not the one of Spain. `{ dialogs: true }` is for tests that answer the
    * dialogs of Windows, which are not found where the app has a clipboard of its own: those tests must not copy or paste.
+   * `{ later }` are files that are opened from outside while it starts, as the Explorer does with several.
    */
   async function start(...given) {
     const files = given.filter((one) => typeof one === "string");
-    const { region = SPAIN, dialogs = false } = given.find((one) => typeof one === "object") ?? {};
+    const { region = SPAIN, dialogs = false, later = [] } = given.find((one) => typeof one === "object") ?? {};
     const port = await freePort();
     const env = {
       ...process.env,
@@ -73,7 +74,7 @@ export async function place(exe) {
     const answered = async () => {
       for (;;) {
         const { value, done } = await lines.next();
-        if (done || /^(pid \d+|ok|none|-?\d+ -?\d+ \d+ \d+ (true|false) (true|false))$/.test(value)) return value;
+        if (done || /^(pid \d+|ok|none|true|false|-?\d+ -?\d+ \d+ \d+ (true|false) (true|false))$/.test(value)) return value;
       }
     };
     const pid = Number((await answered()).split(" ")[1]);
@@ -81,6 +82,9 @@ export async function place(exe) {
       host.stdin.write(`${line}\n`);
       return answered();
     };
+    // The first one has to be the first.
+    if (later.length) await pause(100);
+    for (const one of later) await ask(`run ${one}`);
     let browser;
     // By the clock, and not by the tries: one that nobody answers takes long.
     const late = Date.now() + 60_000;

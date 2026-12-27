@@ -147,24 +147,28 @@ function useWindowIntegration(controller: AppController | null): void {
       const { listen } = await import("@tauri-apps/api/event");
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+      const waiting = () => invoke<string[]>("take_launch_paths").catch(() => []);
       if (!launchPathsTaken) {
         launchPathsTaken = true;
-        const paths = await invoke<string[]>("take_launch_paths").catch(() => []);
+        const paths = await waiting();
         void c.manager.openPaths(paths).then(() => c.manager.recover());
       }
       if (cancelled) return;
+      const openWaiting = () => void waiting().then((paths) => c.manager.openPaths(paths));
       const handlers = await Promise.all([
         getCurrentWindow().onCloseRequested(async (event) => {
           event.preventDefault();
           await c.manager.requestCloseWindow();
         }),
-        listen<string[]>("open-files", (event) => void c.manager.openPaths(event.payload)),
+        listen("open-files", openWaiting),
         getCurrentWebview().onDragDropEvent((event) => {
           if (event.payload.type === "drop") void c.manager.openPaths(event.payload.paths.filter((p) => getFormatFromPath(p) !== null));
         }),
       ]);
-      if (cancelled) handlers.forEach((unlisten) => unlisten());
-      else unlisteners.push(...handlers);
+      if (cancelled) return handlers.forEach((unlisten) => unlisten());
+      unlisteners.push(...handlers);
+      // Those that came while nobody was listening.
+      openWaiting();
     })();
     return () => {
       cancelled = true;
