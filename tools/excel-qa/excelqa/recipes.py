@@ -13,7 +13,7 @@ from pathlib import Path
 import pythoncom
 import pywintypes
 
-from . import edges, formulas
+from . import edges, formulas, highlights
 
 NONE = pythoncom.Missing  # an optional argument left out
 
@@ -995,3 +995,13 @@ def many(app, wb, tmp):
     ws.Range(f"T2:T{rows + 1}").Formula = "=D2*E2+S2"
     set_format(ws.Range(f"C2:C{rows + 1}"), "dd/mm/yyyy")
     set_format(ws.Range(f"D2:S{rows + 1}"), "#,##0.00")
+
+
+@recipe("36-rules", "a conditional format of each kind, over all sorts of values")
+def each_rule(app, wb, tmp):
+    _, _, refused = highlights.build(app, wb)
+    for name, error in refused:
+        print(f"  Excel refused {name}: {error}")
+
+
+RECIPES["36-rules"]["seed"] = highlights.seed
