@@ -7,6 +7,7 @@ somebody and is left alone.
 import subprocess
 import sys
 import threading
+import time
 import queue
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -57,10 +58,12 @@ def many(tasks, words=4, timeout=90):
                     n, (path, pdf, tags, few) = waiting.get_nowait()
                 except queue.Empty:
                     return
+                began = time.time()
                 try:
                     results[n] = word.call("to_pdf", timeout=timeout, path=str(path), pdf=str(pdf) if pdf else None, tags=tags, few=few)
                 except WordError as error:
                     results[n] = {"error": str(error).splitlines()[0]}
+                results[n]["seconds"] = round(time.time() - began, 1)
     if tasks:
         wordapp.sweep()
         with ThreadPoolExecutor(min(words, len(tasks))) as pool:

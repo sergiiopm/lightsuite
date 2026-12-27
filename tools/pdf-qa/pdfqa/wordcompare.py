@@ -226,16 +226,19 @@ def compare(want, got, pages=2):
         one, two = [x for n in left for x in zip(a[n], want.words[n].looks)], [x for k in right for x in zip(b[k], got.words[k].looks)]
         if len(one) != len(two):
             continue
+        contents = want.paras[want.words[left[0]].para].toc  # Word does not draw the look of a link in a table of contents
         for (letter, x), (_, y) in zip(one, two):
             if x is None or y is None or not LATIN.match(letter):
                 continue
             totals["all"] += 1
             for name in ("bold", "italic", "underline"):
+                if contents and name == "underline":
+                    continue
                 if getattr(x, name) or getattr(y, name):
                     totals[name] += 1
                 if getattr(x, name) != getattr(y, name):
                     wrong[name][f"{'lost' if getattr(x, name) else 'made up'}", left[0]] += 1
-            if not near(x.color, y.color):
+            if not contents and not near(x.color, y.color):
                 wrong["color"][f"{x.color} came as {y.color}", left[0]] += 1
             if x.raised or y.raised:
                 totals["size"] -= 1

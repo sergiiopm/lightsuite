@@ -170,9 +170,14 @@ def arrived(pages, doc, lost):
             missing[w] = gap
     where = {}
     for n, page in enumerate(pages, 1):
-        gone = [w for w in page if missing.get(w, 0) > 0]
-        for w in gone:
-            missing[w] -= 1
+        gone = []
+        for at, w in enumerate(page):
+            if missing.get(w, 0) > 0:
+                missing[w] -= 1
+                # `pdftotext` cuts `más` in two where the letters are far apart. With its neighbours, it is there.
+                around = squash("".join(page[max(0, at - 2):at + 3]))
+                if len(around) < 8 or around not in after:
+                    gone.append(w)
         if gone:
             where[n] = gone
     extra = []
@@ -193,6 +198,10 @@ def announced(lost):
     """The pages that the program said something about. None for all of them."""
     pages = set()
     for line in lost:
+        listed = re.fullmatch(r"\w+\t([\d,]+)", line)
+        if listed:
+            pages.update(map(int, listed[1].split(",")))
+            continue
         found = [int(a) for a in re.findall(r"\bpages? (\d+)", line)]
         for a, b in re.findall(r"\bpages? (\d+)\s*(?:-|to|–)\s*(\d+)", line):
             found += range(int(a), int(b) + 1)
@@ -357,6 +366,9 @@ def table(results, before):
         lines.append(f"words lost without saying it   {sum(r.get('silent', 0) for r in theirs)} in {sum(1 for r in theirs if r.get('silent'))} of {len(theirs)} files of the world")
         lines.append(f"words lost and said            {sum(r.get('told', 0) for r in theirs)}")
         lines.append(f"words made up                  {sum(r.get('made_up', 0) for r in theirs)}")
+    slowest = sorted((r for r in opened if "seconds" in r["word"]), key=lambda r: -r["word"]["seconds"])[:4]
+    if slowest:
+        lines.append("longest in Word                " + ", ".join(f"{r['word']['seconds']:.0f} s {r['name']}" for r in slowest))
     if hits:
         lines.append(f"damaged files                  {len(hits)}: {sum(r['code'] == 0 for r in hits)} converted, {sum(r['code'] in (1, 3, 4, 5) for r in hits)} refused, {sum(bool(r['notes']) for r in hits)} wrong")
     slow = max(results, key=lambda r: r["seconds"], default=None)
@@ -410,7 +422,7 @@ def main():
     options.add_argument("--quick", action="store_true", help="without Word, pictures, damaged files, the very long ones and the second printing")
     options.add_argument("--part", choices=("known", "world", "attack"), action="append", help="only this part; each one fits in a turn of its own")
     options.add_argument("--notes", action="store_true", help="print the details too; they are always in report.txt")
-    options.add_argument("--jobs", type=int, default=8)
+    options.add_argument("--jobs", type=int, default=6)
     options.add_argument("--attacks", type=int, default=150)
     o = options.parse_args()
     if o.program != "bad" and not Path(o.program).exists():
@@ -447,8 +459,10 @@ def main():
         jobs += [(attack, program, n, results_in / "attack") for n in range(o.attacks)]
     jobs.sort(key=lambda j: not (j[0] is known and j[2].startswith("60-") or j[0] is world and Path(j[3]).stat().st_size > BIG))
     results = []
-    with ProcessPoolExecutor(o.jobs) as pool:
-        waiting = {pool.submit(*job): job for job in jobs}
+    # A turn has 8 GB. The large ones go one after another: side by side they run out, and a program without memory seems to fall.
+    large = lambda j: j[0] is known and j[2].startswith("60-") or j[0] is world and (Path(j[3]).stat().st_size > 2_000_000 or j[5] == "bomb")
+    with ProcessPoolExecutor(o.jobs) as pool, ProcessPoolExecutor(1) as alone:
+        waiting = {(alone if large(job) else pool).submit(*job): job for job in jobs}
         for one in as_completed(waiting):
             try:
                 results.append(one.result())
