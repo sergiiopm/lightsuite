@@ -54,7 +54,8 @@ Approved:
 - **First version:** view, search, copy text, print, fill in forms, highlight and comment, join,
   split, order, turn and delete pages, reduce, pictures to PDF and back, password, drawn signature.
 - **Later:** OCR, signature with a certificate, and real redaction (the data leaves the file).
-- **Out:** PDF to Word or Excel, and editing the text of a PDF.
+- **Out:** PDF to Excel, and editing the text of a PDF. PDF to Word was out too until 27 December 2026, when the owner asked
+  for it. It is in `crates/pdf/src/word`, and in the app with the name "Pasar a Word".
 
 ## This phase
 

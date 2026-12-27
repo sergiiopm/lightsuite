@@ -29,7 +29,7 @@ they do not add up. The total is in "Size of the first version".
 | HTML to PDF | A web address or files | No | | | Every browser prints to PDF, and it would mean going out to the internet |
 | **Convert from PDF** | | | | | |
 | PDF to JPG | Each page, or the pictures inside | First | S | 1 | Also PNG |
-| PDF to Word | With and without OCR | No | | | Out by decision. It is the hardest and it usually comes out badly |
+| PDF to Word | With and without OCR | First | L | 5 | Paragraphs and tables that can be edited, never boxes of text. What does not go as text is said. Scans go as pictures |
 | PDF to PowerPoint | With and without OCR | No | | | The same |
 | PDF to Excel | With and without OCR | No | | | The same |
 | PDF to PDF/A | Eight levels, only for those who pay | Later | L | 4 | Fonts and color profiles that are missing have to be put in. What matters first is not to break a PDF/A that comes in |
