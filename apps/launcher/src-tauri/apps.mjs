@@ -11,10 +11,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const APPS = {
-  doclight: ["doclight-candidate-beta8", "f85ac0255e3944443778b10d0201cd7016434b30d92e1a25e19c2574331eb584"],
-  sheetlight: ["sheetlight-candidate-beta6", "a03f909554d09066537084905c155ff068865db7271302e7161fd543d1cd0f30"],
-  slidelight: ["slidelight-candidate-beta2", "a7f80d84fd8a7c5d3d6222eef0a94dfd40e3f00ccf990cf00d06c5bfaa53a186"],
-  prooflight: ["prooflight-candidate-beta4", "53ac5a9101b3b85bd64699f439895985bcc132397781cfb7b0c906fec1ccaad9"],
+  doclight: ["doclight-candidate-beta9", "00f7cbf3e701b6572b0c51e0ff08ff200a59ff936ddde8a3760641ad4196dd0a"],
+  sheetlight: ["sheetlight-candidate-beta7", "faf93c8ddf55e69fabd4ea2544319cb2ae8f18fd842abb10fccac932c0d46de6"],
+  slidelight: ["slidelight-candidate-beta3", "419d0f52fef980887a511254ffa9cf1500e2695ea1ddc4a2c74e6b3f6d9e9abb"],
+  prooflight: ["prooflight-candidate-beta5", "0a76639e8cf71379f0ad54fd6e3e9d64b9cbbd308186ace7b34d98042ddd8329"],
 };
 const tauri = path.dirname(fileURLToPath(import.meta.url));
 const from = path.resolve(process.argv[2] ?? process.env.LIGHTSUITE_CANDIDATES ?? path.join(tauri, "../../../.."));
