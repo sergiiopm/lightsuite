@@ -7,7 +7,7 @@ export const app = {
   open: "Open…", recent: "Recent", noRecent: "You have not opened any file yet", save: "Save", saveAs: "Save as…", print: "Print…",
   close: "Close PDF", showInFolder: "Show in folder", nextTab: "Next PDF", previousTab: "Previous PDF",
   undo: "Undo", redo: "Redo", theme: "Switch between light and dark", nextArea: "Go to the next area",
-  saving: "Saving…", dark: "Dark", light: "Light", page: "Page {at} of {total}",
+  saving: "Saving…", jobAt: "{what}, page {at} of {total}", jobStop: "Stop", jobStopping: "Stopping…", dark: "Dark", light: "Light", page: "Page {at} of {total}",
   emptyTitle: "Open a PDF to start", emptyText: "You can also drop one or more files here.", openButton: "Open a PDF",
 };
 export const files = {
@@ -40,7 +40,7 @@ export const error = {
   passwordProtected: "It has a password.", notPdf: "It is not a PDF.", notPicture: "Only JPEG and PNG pictures can be used.", forbidden: "Whoever protected the file does not allow it. Open it with the owner password to be able to do it.",
   refused: "It cannot be done with this file without spoiling it, so it stays as it was.", engine: "The file could not be read whole.",
   damaged: "The file is damaged.", tooLarge: "The file is too large.", unsupportedFormat: "Prooflight saves PDF files. Use the .pdf extension.",
-  closed: "The PDF is already closed.", notWritten: "The disk did not save the file properly. Try another folder.",
+  closed: "The PDF is already closed.", stopped: "It was stopped.", busy: "It is still busy with another task on this PDF. Wait for it to end, or stop it.", notWritten: "The disk did not save the file properly. Try another folder.",
   blockedLink: "Only web, mail and phone addresses are opened.", noDialog: "Windows could not show its window.", unknown: "Something went wrong.",
 };
 export const words = {
@@ -49,7 +49,7 @@ export const words = {
   copy: "text, clipboard", all: "mark everything", found: "{name} result",
 };
 export const why = {
-  now: "Not possible now", undo: "Nothing to undo", redo: "Nothing to redo", tab: "Only one PDF is open", saved: "Not saved yet",
+  now: "Not possible now", busy: "Still busy with another task", undo: "Nothing to undo", redo: "Nothing to redo", tab: "Only one PDF is open", saved: "Not saved yet",
   text: "Select some text first", print: "The file does not allow printing", copy: "The file does not allow copying its text", found: "Nothing has been searched", pages: "The file does not allow changing its pages", chosen: "Choose some pages first", shrunk: "It is not reduced", owner: "It needs the password of the owner", unlocked: "It has no password", note: "The file does not allow notes", sign: "None is kept", open: "Open a PDF first",
 };
 export const read = {

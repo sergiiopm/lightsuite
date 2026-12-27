@@ -60,6 +60,12 @@ pub async fn close_file(id: String, store: Documents<'_>) -> Result<()> {
     .await
 }
 
+/// Long work, by the number that the window gave it when it asked for it. What is ready then is up to each one.
+#[tauri::command]
+pub async fn stop_job(id: String, job: u64, store: Documents<'_>) -> Result<()> {
+    store.stop(&id, job)
+}
+
 /// Makes the file as it would be saved, and says what it weighs and what it no longer has. Saving uses that same one.
 #[tauri::command]
 pub async fn outcome(id: String, store: Documents<'_>) -> Result<Outcome> {

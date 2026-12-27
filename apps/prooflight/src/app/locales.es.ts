@@ -7,7 +7,7 @@ export const app = {
   open: "Abrir…", recent: "Recientes", noRecent: "Aún no has abierto ningún archivo", save: "Guardar", saveAs: "Guardar como…", print: "Imprimir…",
   close: "Cerrar PDF", showInFolder: "Mostrar en la carpeta", nextTab: "PDF siguiente", previousTab: "PDF anterior",
   undo: "Deshacer", redo: "Rehacer", theme: "Cambiar entre claro y oscuro", nextArea: "Ir a la zona siguiente",
-  saving: "Guardando…", dark: "Oscuro", light: "Claro", page: "Página {at} de {total}",
+  saving: "Guardando…", jobAt: "{what}, página {at} de {total}", jobStop: "Detener", jobStopping: "Deteniendo…", dark: "Oscuro", light: "Claro", page: "Página {at} de {total}",
   emptyTitle: "Abre un PDF para empezar", emptyText: "También puedes soltar aquí uno o varios archivos.", openButton: "Abrir un PDF",
 };
 export const files = {
@@ -40,7 +40,7 @@ export const error = {
   passwordProtected: "Tiene contraseña.", notPdf: "No es un PDF.", notPicture: "Solo se pueden usar imágenes JPEG y PNG.", forbidden: "Quien protegió el archivo no lo permite. Ábrelo con la contraseña de propietario para poder hacerlo.",
   refused: "Con este archivo no se puede hacer sin estropearlo, así que se queda como estaba.", engine: "El archivo no se ha podido leer entero.",
   damaged: "El archivo está dañado.", tooLarge: "El archivo es demasiado grande.", unsupportedFormat: "Prooflight guarda en PDF. Usa la extensión .pdf.",
-  closed: "El PDF ya está cerrado.", notWritten: "El disco no ha guardado bien el archivo. Prueba en otra carpeta.",
+  closed: "El PDF ya está cerrado.", stopped: "Se ha detenido.", busy: "Aún está con otra tarea de este PDF. Espera a que acabe o detenla.", notWritten: "El disco no ha guardado bien el archivo. Prueba en otra carpeta.",
   blockedLink: "Solo se abren direcciones web, de correo y de teléfono.", noDialog: "Windows no ha podido mostrar su ventana.", unknown: "Ha ocurrido un error.",
 };
 /** What people call things, for the palette. */
@@ -51,7 +51,7 @@ export const words = {
 };
 /** Why something cannot be used now, in a few words. */
 export const why = {
-  now: "Ahora no se puede", undo: "No hay nada que deshacer", redo: "No hay nada que rehacer", tab: "Solo hay un PDF abierto", saved: "Aún no se ha guardado",
+  now: "Ahora no se puede", busy: "Aún está con otra tarea", undo: "No hay nada que deshacer", redo: "No hay nada que rehacer", tab: "Solo hay un PDF abierto", saved: "Aún no se ha guardado",
   text: "Selecciona texto primero", print: "El archivo no permite imprimirlo", copy: "El archivo no permite copiar su texto", found: "No hay nada buscado", pages: "El archivo no permite cambiar sus páginas", chosen: "Elige páginas primero", shrunk: "No está reducido", owner: "Hace falta la contraseña de propietario", unlocked: "No tiene contraseña", note: "El archivo no permite añadir notas", sign: "No hay ninguna guardada", open: "Abre un PDF primero",
 };
 export const read = {

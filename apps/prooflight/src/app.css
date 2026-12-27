@@ -33,6 +33,10 @@
 .empty button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 @media (hover: hover) and (pointer: fine) { .empty section button:hover { background: var(--hover); } }
 @media (prefers-reduced-motion: reduce) { * { transition-property: opacity !important; } }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.status .job { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.status .job::after { content: attr(data-room); display: block; height: 0; overflow: hidden; visibility: hidden; }
+.status button:disabled { opacity: .5; pointer-events: none; }
 .say { min-width: 0; padding: 0 4px; overflow: hidden; color: var(--ink-2); text-overflow: ellipsis; }
 .menu-say { margin: 0; padding: 6px 9px 8px; max-width: 290px; color: var(--ink-2); text-wrap: pretty; }
 .join-menu { min-width: 260px; }
