@@ -41,7 +41,7 @@ export const error = {
   refused: "It cannot be done with this file without spoiling it, so it stays as it was.", engine: "The file could not be read whole.",
   damaged: "The file is damaged.", tooLarge: "The file is too large.", unsupportedFormat: "Prooflight saves PDF files. Use the .pdf extension.",
   closed: "The PDF is already closed.", stopped: "It was stopped.", busy: "It is still busy with another task on this PDF. Wait for it to end, or stop it.", notWritten: "The disk did not save the file properly. Try another folder.",
-  blockedLink: "Only web, mail and phone addresses are opened.", noDialog: "Windows could not show its window.", noReader: "Windows has no language on this computer to read pictures with. Add one in Settings, in Time & language.", unknown: "Something went wrong.",
+  blockedLink: "Only web, mail and phone addresses are opened.", noProgram: "This PC has no program to open Word files.", noDialog: "Windows could not show its window.", noReader: "Windows has no language on this computer to read pictures with. Add one in Settings, in Time & language.", unknown: "Something went wrong.",
 };
 export const words = {
   open: "load, file, document", save: "store", saveAs: "copy, export, rename", print: "printer, paper", theme: "dark mode, light mode, night",
@@ -114,4 +114,12 @@ export const scan = {
   nothing: "No page is only a picture, so there is no text to recognise.", notDone: "The text was not recognised. {reason}",
   missing: "The text seems to be in {language}, which Windows cannot read on this computer, so it may have mistakes. Add that language in Settings, in Time & language, undo this and do it again.",
   signedTitle: "This PDF has a digital signature", signedText: "Recognising the text changes the file, and the signature will only cover the version before.", anyway: "Recognise the text",
+};
+export const word = {
+  short: "Turn into Word", words: "convert, docx, edit, export, document", doing: "Turning into Word", saved: "{name} saved, {size}.",
+  open: "Open", failed: "It was not turned into Word. {reason}", inUse: "{name} is open in Word or in another program. Close it there and try again.", again: "Try again", other: "Save with another name", ending: "The file has to end in .docx.",
+  notOpened: "{name} was not opened. {reason}", at: "page {list}|pages {list}", more: "{count} more", line: "{what} ({pages}).",
+  unread: "Left out, because it cannot be read", recognised: "Text read from a scan, without its photos or signatures, check it", scan: "As a picture, because no text could be read in it", drawing: "Drawings, as pictures", turned: "Turned text, which goes straight", hidden: "Hidden text, left out",
+  background: "Page background, left out", equation: "Formulas, as pictures", notes: "Notes, marks and signatures, left out", cut: "Part of the content, which is missing", lineNumbers: "Line numbers, left out", letters: "Some letters missing or changed, check them",
+  missing: "The text seems to be in {language}, which Windows cannot read on this computer, so it may have mistakes. Add that language in Settings, in Time & language, and turn it into Word again.",
 };

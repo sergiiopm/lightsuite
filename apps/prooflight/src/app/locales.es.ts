@@ -41,7 +41,7 @@ export const error = {
   refused: "Con este archivo no se puede hacer sin estropearlo, así que se queda como estaba.", engine: "El archivo no se ha podido leer entero.",
   damaged: "El archivo está dañado.", tooLarge: "El archivo es demasiado grande.", unsupportedFormat: "Prooflight guarda en PDF. Usa la extensión .pdf.",
   closed: "El PDF ya está cerrado.", stopped: "Se ha detenido.", busy: "Aún está con otra tarea de este PDF. Espera a que acabe o detenla.", notWritten: "El disco no ha guardado bien el archivo. Prueba en otra carpeta.",
-  blockedLink: "Solo se abren direcciones web, de correo y de teléfono.", noDialog: "Windows no ha podido mostrar su ventana.", noReader: "Windows no tiene en este equipo ningún idioma con el que leer imágenes. Añade uno en Configuración, en Hora e idioma.", unknown: "Ha ocurrido un error.",
+  blockedLink: "Solo se abren direcciones web, de correo y de teléfono.", noProgram: "Este equipo no tiene ningún programa para abrir archivos de Word.", noDialog: "Windows no ha podido mostrar su ventana.", noReader: "Windows no tiene en este equipo ningún idioma con el que leer imágenes. Añade uno en Configuración, en Hora e idioma.", unknown: "Ha ocurrido un error.",
 };
 /** What people call things, for the palette. */
 export const words = {
@@ -120,4 +120,13 @@ export const scan = {
   nothing: "Ninguna página es solo una imagen, así que no hay texto que reconocer.", notDone: "No se ha reconocido el texto. {reason}",
   missing: "El texto parece estar en {language}, que Windows no sabe leer en este equipo, y puede tener fallos. Añade ese idioma en Configuración, en Hora e idioma, deshaz esto y repítelo.",
   signedTitle: "Este PDF lleva una firma digital", signedText: "Si reconoces el texto, el archivo cambia y la firma solo cubrirá la versión de antes.", anyway: "Reconocer el texto",
+};
+/** A PDF as a Word document. `pages`, `see`: at which pages each thing happens. */
+export const word = {
+  short: "Pasar a Word", words: "convertir, docx, editar, exportar, documento", doing: "Pasando a Word", saved: "{name} guardado, {size}.",
+  open: "Abrir", failed: "No se ha pasado a Word. {reason}", inUse: "{name} está abierto en Word o en otro programa. Ciérralo allí e inténtalo de nuevo.", again: "Reintentar", other: "Guardar con otro nombre", ending: "El archivo tiene que terminar en .docx.",
+  notOpened: "No se ha abierto {name}. {reason}", at: "página {list}|páginas {list}", more: "{count} más", line: "{what} ({pages}).",
+  unread: "Sin pasar, porque no se puede leer", recognised: "Texto leído de un escaneo, sin sus fotos ni firmas, revísalo", scan: "Como imagen, porque no se le ha podido leer texto", drawing: "Dibujos, como imagen", turned: "Texto girado, que queda recto", hidden: "Texto oculto, que no se pasa",
+  background: "Fondo de la página, que no se pasa", equation: "Fórmulas, como imagen", notes: "Notas, marcas y firmas, que no se pasan", cut: "Parte del contenido, que falta", lineNumbers: "Números de línea, que no se pasan", letters: "Alguna letra que falta o cambia, revísalo",
+  missing: "El texto parece estar en {language}, que Windows no sabe leer en este equipo, y puede tener fallos. Añade ese idioma en Configuración, en Hora e idioma, y vuelve a pasarlo.",
 };

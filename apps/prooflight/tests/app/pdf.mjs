@@ -73,3 +73,16 @@ export function scans(pictures) {
   parts.push(`xref\n0 ${places.length + 1}\n0000000000 65535 f \n${table}trailer\n<</Size ${places.length + 1}/Root 1 0 R>>\nstartxref\n${size}\n%%EOF\n`);
   return Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "latin1") : part)));
 }
+/** Lines of 1240 x 1754 points, an A4 at 150 for each inch, and where a word of them is, as parts of the page. */
+export const STORY = ["En un lugar de la Mancha, de cuyo nombre no quiero", "acordarme, no ha mucho tiempo que vivía un hidalgo", "de los de lanza en astillero, adarga antigua, rocín", "flaco y galgo corredor. Frisaba la edad de nuestro", "hidalgo con los cincuenta años."];
+export const paint = (page, list) => page.evaluate((pages) => pages.map((rows) => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 1240, height: 1754 });
+  const draw = canvas.getContext("2d");
+  draw.fillStyle = "#fff";
+  draw.fillRect(0, 0, 1240, 1754);
+  draw.fillStyle = "#1a1a1a";
+  draw.font = "38px Georgia";
+  rows.forEach((row, index) => draw.fillText(row, 130, 220 + index * 60));
+  const from = draw.measureText("acordarme, no ha mucho tiempo que ").width;
+  return { data: canvas.toDataURL("image/jpeg", 0.85).split(",")[1], word: [(130 + from) / 1240, (130 + from + draw.measureText("vivía").width) / 1240, 280 / 1754] };
+}), list);

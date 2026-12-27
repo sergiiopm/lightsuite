@@ -40,6 +40,8 @@ impl Layer {
     }
 }
 
+/// The name of its font, by which it is known (see `word::scanned`).
+pub(crate) const FONT: &str = "LightsuiteUnseen";
 /// Parts of the height of a line that are over and under where it is written.
 const OVER: i64 = 800;
 const UNDER: i64 = 200;
@@ -135,7 +137,7 @@ fn add_font(edit: &mut Editing, letters: &[char]) -> Result<ObjectId> {
     let file = font(&widths);
     let long = file.len() as i64;
     let file = edit.file.add(packed(dictionary! { "Length1" => long }, file)?);
-    let name = "LightsuiteUnseen";
+    let name = FONT;
     let about = edit.file.add(dictionary! {
         "Type" => "FontDescriptor", "FontName" => name, "Flags" => 4, "FontBBox" => vec![0.into(), Object::from(-UNDER), 1000.into(), OVER.into()],
         "ItalicAngle" => 0, "Ascent" => OVER, "Descent" => -UNDER, "CapHeight" => 700, "StemV" => 80, "FontFile2" => file,

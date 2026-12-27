@@ -13,6 +13,8 @@ use crate::error::{Code, Result};
 pub struct Step {
     pub done: usize,
     pub total: usize,
+    /// It is reading the text of scans, as a first part of some other work.
+    pub reading: bool,
 }
 
 /// What the work has in its hands.
@@ -24,9 +26,18 @@ pub struct Progress {
 impl Progress {
     /// Says how far it is. False when it has to stop, and then what is ready is given or [`Code::Stopped`].
     pub fn at(&self, done: usize, total: usize) -> bool {
+        self.say(Step { done, total, reading: false })
+    }
+
+    /// The same while it reads the text of scans, which come first and are counted apart.
+    pub fn reading(&self, done: usize, total: usize) -> bool {
+        self.say(Step { done, total, reading: true })
+    }
+
+    fn say(&self, step: Step) -> bool {
         let on = !self.stopped();
         if on {
-            (self.tell)(Step { done, total });
+            (self.tell)(step);
         }
         on
     }

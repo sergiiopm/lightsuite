@@ -18,14 +18,14 @@ use crate::page::Drops;
 use crate::recent::{Recent, RecentFiles};
 use crate::{paper, snap, system, trouble, window};
 
-type Documents<'a> = State<'a, Arc<Store>>;
-type Recents<'a> = State<'a, Arc<RecentFiles>>;
-type Permits<'a> = State<'a, Arc<Allowed>>;
+pub type Documents<'a> = State<'a, Arc<Store>>;
+pub type Recents<'a> = State<'a, Arc<RecentFiles>>;
+pub type Permits<'a> = State<'a, Arc<Allowed>>;
 
 /// Files given when the app started.
 pub struct Startup(pub Mutex<Vec<String>>);
 
-async fn work<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+pub async fn work<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(run).await.map_err(Error::unknown)?
 }
 

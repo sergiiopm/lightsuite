@@ -44,6 +44,8 @@ pub enum Code {
     Busy,
     /// A link of a kind that could run something.
     BlockedLink,
+    /// Windows has no program for that kind of file.
+    NoProgram,
     Unknown,
 }
 

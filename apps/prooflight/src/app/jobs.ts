@@ -21,7 +21,7 @@ export async function long<T>(paper: Paper, what: MessageKey, ask: (job: number,
   jobs.set((list) => [...list, { number, document: paper.key, id: paper.id, what, done: 0, total: 0, stopping: false }]);
   paper.pulse();
   try {
-    return await ask(number, newSteps(change));
+    return await ask(number, newSteps(({ done, total, reading }) => change({ done, total, what: reading ? "scan.doing" : what })));
   } catch (error) {
     if (error instanceof BackendError && (error.code === "stopped" || error.code === "closed")) return null;
     throw error;

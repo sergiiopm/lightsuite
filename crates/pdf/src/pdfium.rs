@@ -3,6 +3,7 @@
 //! PDFium is not thread safe, and its state is global to the process. [`Engine`] is neither `Send`
 //! nor `Sync`: to draw several pages at once, run several reading processes (see [`crate::child`]).
 
+use crate::word::read::Matrix;
 use crate::{limits, Error, Result};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CString};
@@ -102,10 +103,34 @@ api! {
     FPDFPage_CountObjects(Ptr) -> c_int;
     FPDFPage_GetObject(Ptr, c_int) -> Ptr;
     FPDFPageObj_GetType(Ptr) -> c_int;
+    FPDFPageObj_GetMatrix(Ptr, *mut Matrix) -> c_int;
     FPDFPageObj_GetBounds(Ptr, *mut f32, *mut f32, *mut f32, *mut f32) -> c_int;
+    FPDFPageObj_GetFillColor(Ptr, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_int;
+    FPDFPageObj_GetStrokeColor(Ptr, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_int;
+    FPDFPageObj_GetStrokeWidth(Ptr, *mut f32) -> c_int;
+    FPDFPageObj_SetIsActive(Ptr, c_int) -> c_int;
+    FPDFPath_CountSegments(Ptr) -> c_int;
+    FPDFPath_GetPathSegment(Ptr, c_int) -> Ptr;
+    FPDFPath_GetDrawMode(Ptr, *mut c_int, *mut c_int) -> c_int;
+    FPDFPathSegment_GetPoint(Ptr, *mut f32, *mut f32) -> c_int;
+    FPDFPathSegment_GetType(Ptr) -> c_int;
+    FPDFPathSegment_GetClose(Ptr) -> c_int;
     FPDFFormObj_CountObjects(Ptr) -> c_int;
     FPDFFormObj_GetObject(Ptr, c_ulong) -> Ptr;
+    FPDFImageObj_GetImagePixelSize(Ptr, *mut c_uint, *mut c_uint) -> c_int;
+    FPDFImageObj_GetImageDataRaw(Ptr, *mut c_void, c_ulong) -> c_ulong;
+    FPDFImageObj_GetImageFilterCount(Ptr) -> c_int;
+    FPDFImageObj_GetImageFilter(Ptr, c_int, *mut c_void, c_ulong) -> c_ulong;
     FPDFTextObj_GetTextRenderMode(Ptr) -> c_int;
+    FPDFTextObj_GetFont(Ptr) -> Ptr;
+    FPDFFont_GetBaseFontName(Ptr, *mut u8, usize) -> usize;
+    FPDFFont_GetFamilyName(Ptr, *mut u8, usize) -> usize;
+    FPDFFont_GetWeight(Ptr) -> c_int;
+    FPDFFont_GetFlags(Ptr) -> c_int;
+    FPDFText_GetTextObject(Ptr, c_int) -> Ptr;
+    FPDFText_GetFontSize(Ptr, c_int) -> f64;
+    FPDFText_GetMatrix(Ptr, c_int, *mut Matrix) -> c_int;
+    FPDFText_GetCharOrigin(Ptr, c_int, *mut f64, *mut f64) -> c_int;
 }
 
 /// `FPDF_FORMFILLINFO`: a version and calls back to us, all empty. Without them nothing in a form can

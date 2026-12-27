@@ -10,6 +10,8 @@ import { numbersOf, spoken } from "~/table/sheets";
 
 const TAG = "scan";
 
+/** A language as it is called in the one of the app. */
+export const nameOf = (tag: string): string => new Intl.DisplayNames(getLanguage(), { type: "language" }).of(tag) ?? tag;
 /** What went well first, and then what did not and where. */
 export function tellRecognised(paper: Paper, { scans, left, done, empty, failed, missing }: Recognised): string {
   if (!scans) return t("scan.nothing");
@@ -19,7 +21,7 @@ export function tellRecognised(paper: Paper, { scans, left, done, empty, failed,
   };
   return [
     done.length ? t("scan.done", { count: done.length }) : "", left ? t("scan.left", { count: left }) : "", about("scan.empty", empty), about("scan.failed", failed),
-    missing ? t("scan.missing", { language: new Intl.DisplayNames(getLanguage(), { type: "language" }).of(missing) ?? missing }) : "",
+    missing ? t("scan.missing", { language: nameOf(missing) }) : "",
   ].filter(Boolean).join(" ");
 }
 /** Asked before, because it takes a while and the signature is what the file is worth. */

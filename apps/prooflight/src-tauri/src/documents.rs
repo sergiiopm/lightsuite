@@ -531,6 +531,17 @@ impl Store {
         Ok((made, at))
     }
 
+    /// The file as it would be saved, with its password, for work that starts from it.
+    pub fn result(&self, id: &str) -> Result<(Arc<pdf::Outcome>, Option<String>)> {
+        let document = self.get(id)?;
+        let job = lock(&document.session).job();
+        self.make(&document, job, None)
+    }
+
+    pub fn desk(&self) -> &Desk {
+        &self.desk
+    }
+
     pub fn outcome(&self, id: &str) -> Result<Outcome> {
         let document = self.get(id)?;
         let job = lock(&document.session).job();

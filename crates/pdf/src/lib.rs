@@ -24,6 +24,7 @@ pub mod reduce;
 pub mod scan;
 pub mod session;
 pub mod unpack;
+pub mod word;
 pub mod work;
 
 use std::fmt;

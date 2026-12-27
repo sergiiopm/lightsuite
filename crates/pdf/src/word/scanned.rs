@@ -1,0 +1,295 @@
+//! Pages whose text is the one that a recogniser put over a picture.
+//!
+//! Each of its lines has the height that its letters have in the picture, so "como" is lower than "hágalo", and it leans as the
+//! paper did. Here the lines of the same print get the same size, and all of them lie straight on their places. A page that went
+//! through the scanner on its side is turned.
+
+use super::model::family;
+use super::read::{Area, Letter, Look, Page};
+use crate::layer::FONT;
+use std::ops::Range;
+
+/// Of a usual print, in parts of its size: tall letters, low ones, and what hangs under the line.
+const TALL: f32 = 0.70;
+const LOW: f32 = 0.48;
+const HANGS: f32 = 0.21;
+/// The sizes that people choose.
+const SIZES: [f32; 18] = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 48.0, 60.0, 72.0];
+
+/// Whether what is read on the page is the text of a recogniser and not what is seen, and how many letters it has of each.
+pub fn is(page: &Page) -> bool {
+    let real = |l: &&Letter| !l.made && !l.code.is_whitespace();
+    let unseen = page.letters.iter().filter(real).filter(|l| hidden(page, l)).count();
+    let seen = page.letters.iter().filter(real).count() - unseen;
+    unseen > 0 && seen * 4 < unseen
+}
+
+fn hidden(page: &Page, letter: &Letter) -> bool {
+    page.looks.get(letter.look as usize).is_some_and(|k| k.hidden)
+}
+
+struct Line {
+    page: usize,
+    letters: Range<usize>,
+    count: usize,
+    /// What the size of its print seems to be.
+    size: f32,
+    /// How much lower it stands.
+    down: f32,
+}
+
+pub fn even(pages: &mut [Option<Page>]) {
+    let mut lines = Vec::new();
+    for (n, page) in pages.iter_mut().enumerate() {
+        if let Some(page) = page.as_mut().filter(|p| is(p)) {
+            turn(page);
+            straighten(page);
+            lines.extend(lines_of(page).into_iter().map(|letters| measure(page, n, letters)));
+        }
+    }
+    let mut all: Vec<(f32, usize)> = lines.iter().map(|l| (l.size, l.count)).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = all.iter().map(|l| l.1).sum::<usize>() / 2;
+    let mut sum = 0;
+    let Some(usual) = all.iter().find(|l| { sum += l.1; sum > half }).map(|l| l.0) else { return };
+    let chosen = |size: f32| SIZES.into_iter().min_by(|a, b| (a / size).ln().abs().total_cmp(&(b / size).ln().abs())).unwrap_or(size);
+    for line in lines {
+        let part = line.size / usual;
+        // A short line says little of its size.
+        let least = if line.count < 20 { 0.65 } else { 0.84 };
+        let size = chosen(if (least..1.2).contains(&part) { usual } else { line.size });
+        let page = pages[line.page].as_mut().expect("it has lines");
+        let look = page.looks.iter().position(|k| k.hidden && k.size == size && k.font.is_empty()).unwrap_or_else(|| {
+            page.looks.push(Look { size, hidden: true, ..Look::default() });
+            page.looks.len() - 1
+        });
+        let mut places: Vec<f32> = page.letters[line.letters.clone()].iter().filter(|l| hidden_real(l)).map(|l| l.y).collect();
+        places.sort_by(f32::total_cmp);
+        let y = places.get(places.len() / 2).copied().unwrap_or(0.0) + line.down;
+        for letter in &mut page.letters[line.letters] {
+            let by = y - letter.y;
+            letter.y = y;
+            letter.area[1] += by;
+            letter.area[3] += by;
+            letter.look = look as u32;
+        }
+    }
+}
+
+fn hidden_real(letter: &Letter) -> bool {
+    !letter.made && !letter.code.is_whitespace()
+}
+
+/// Letters that follow each other on the same line. Those that are seen are of none.
+fn lines_of(page: &Page) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut last: Option<Letter> = None;
+    for (n, letter) in page.letters.iter().enumerate() {
+        if !letter.made && !hidden(page, letter) {
+            last = None;
+            continue;
+        }
+        let size = page.looks.get(letter.look as usize).map_or(10.0, |k| k.size);
+        let same = last.is_some_and(|l| letter.made || (letter.y - l.y).abs() < 0.35 * size && letter.x > l.x - size && letter.angle == l.angle);
+        match out.last_mut() {
+            Some(line) if same => line.end = n + 1,
+            _ if letter.made => continue,
+            _ => out.push(n..n + 1),
+        }
+        if !letter.made {
+            last = Some(*letter);
+        }
+    }
+    out
+}
+
+fn measure(page: &Page, number: usize, letters: Range<usize>) -> Line {
+    let own = &page.letters[letters.clone()];
+    let look = &page.looks[own[0].look as usize];
+    let count = own.iter().filter(|l| hidden_real(l)).count();
+    let mut line = Line { page: number, letters: letters.clone(), count, size: look.size.max(1.0), down: 0.0 };
+    if look.font != family(FONT).name {
+        return line;
+    }
+    // The height is from the top of the words to their bottom, without the one that goes out the most (see `scan::layer`).
+    let words: Vec<String> = own.split(|l| l.made || l.code.is_whitespace()).filter(|w| !w.is_empty()).map(|w| w.iter().map(|l| l.code).collect()).collect();
+    let with = |has: fn(char) -> bool| words.iter().filter(|w| w.contains(has)).count();
+    let at = |part: f32| ((words.len().max(1) - 1) as f32 * part).round() as usize;
+    let tall = with(|c| c.is_uppercase() || c.is_numeric() || "bdfhijklt/()[]{}|!?\"'%&€$ñáéíóúàèìòùüïâêîôûäëö".contains(c)) > at(0.15);
+    let hangs = with(|c| "gjpqyç,;()[]{}|/Q".contains(c)) >= words.len().max(1) - at(0.85);
+    let height = line.size;
+    line.size = height / (if tall { TALL } else { LOW } + if hangs { HANGS } else { 0.0 });
+    line.down = 0.2 * height - if hangs { HANGS * line.size } else { 0.0 };
+    line
+}
+
+/// Text that goes up or down the page, or is upside down, is put as it is read. What else the page has is not of the text.
+fn turn(page: &mut Page) {
+    let mut sides = [0usize; 4];
+    for letter in page.letters.iter().filter(|l| hidden_real(l) && hidden(page, l)) {
+        sides[(f32::from(letter.angle).rem_euclid(360.0) / 90.0).round() as usize % 4] += 1;
+    }
+    let side = (0..4).max_by_key(|&n| sides[n]).unwrap_or(0);
+    if side == 0 || sides[side] * 10 < sides.iter().sum::<usize>() * 9 {
+        return;
+    }
+    let (w, h) = (page.width, page.height);
+    let place = |x: f32, y: f32| match side {
+        1 => (y, w - x),
+        2 => (w - x, h - y),
+        _ => (h - y, x),
+    };
+    for letter in &mut page.letters {
+        (letter.x, letter.y) = place(letter.x, letter.y);
+        let ((ax, ay), (bx, by)) = (place(letter.area[0], letter.area[1]), place(letter.area[2], letter.area[3]));
+        letter.area = [ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)];
+        letter.angle = near(f32::from(letter.angle) - 90.0 * side as f32);
+    }
+    let area = |a: &mut Area| {
+        let ((ax, ay), (bx, by)) = (place(a[0], a[1]), place(a[2], a[3]));
+        *a = [ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)];
+    };
+    page.links.iter_mut().for_each(|l| area(&mut l.area));
+    page.fields.iter_mut().for_each(|f| area(&mut f.area));
+    page.rules.clear();
+    page.fills.clear();
+    page.drawings.clear();
+    page.pictures.clear();
+    if side != 2 {
+        (page.width, page.height) = (h, w);
+    }
+}
+
+/// The same angle, from -180 to 180.
+fn near(angle: f32) -> i16 {
+    ((angle + 180.0).rem_euclid(360.0) - 180.0).round() as i16
+}
+
+/// A page that went crooked through the scanner.
+fn straighten(page: &mut Page) {
+    let mut slopes: Vec<(f32, f32)> = Vec::new();
+    for line in lines_of(page) {
+        let own: Vec<&Letter> = page.letters[line].iter().filter(|l| hidden_real(l)).collect();
+        let (Some(first), Some(last)) = (own.first(), own.last()) else { continue };
+        let long = last.x - first.x;
+        if long > 0.15 * page.width {
+            slopes.push(((last.y - first.y) / long, long));
+        }
+    }
+    slopes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = slopes.iter().map(|s| s.1).sum::<f32>() / 2.0;
+    let mut sum = 0.0;
+    let Some(slope) = slopes.iter().find(|s| { sum += s.1; sum >= half }).map(|s| s.0) else { return };
+    // Less than this is noise, and more is not a paper that went crooked.
+    if !(0.0008..0.2).contains(&slope.abs()) {
+        return;
+    }
+    let angle = slope.atan();
+    let (sin, cos) = angle.sin_cos();
+    let (cx, cy) = (page.width / 2.0, page.height / 2.0);
+    let looks = std::mem::take(&mut page.looks);
+    for letter in &mut page.letters {
+        if letter.made || looks.get(letter.look as usize).is_some_and(|k| k.hidden) {
+            let (dx, dy) = (letter.x - cx, letter.y - cy);
+            let (x, y) = (cx + dx * cos + dy * sin, cy - dx * sin + dy * cos);
+            let (bx, by) = (x - letter.x, y - letter.y);
+            (letter.x, letter.y) = (x, y);
+            letter.area = [letter.area[0] + bx, letter.area[1] + by, letter.area[2] + bx, letter.area[3] + by];
+            letter.angle -= angle.to_degrees().round() as i16;
+        }
+    }
+    page.looks = looks;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A line as `scan::layer` writes it: from the top of its words to their bottom, without the one that goes out the most, and
+    /// standing at a fifth of that.
+    fn put(page: &mut Page, text: &str, base: f32, size: f32, slope: f32) {
+        let words: Vec<&str> = text.split(' ').collect();
+        let part = |mut values: Vec<f32>, at: f32| {
+            values.sort_by(f32::total_cmp);
+            values[((values.len() - 1) as f32 * at).round() as usize]
+        };
+        let top = part(words.iter().map(|w| base - if w.contains(|c: char| c.is_uppercase() || "bdfhklti".contains(c)) { TALL } else { LOW } * size).collect(), 0.15);
+        let bottom = part(words.iter().map(|w| base + if w.contains(|c: char| "gjpqy".contains(c)) { HANGS * size } else { 0.0 }).collect(), 0.85);
+        let height = bottom - top;
+        page.looks.push(Look { font: FONT.into(), size: height, hidden: true, ..Look::default() });
+        let look = page.looks.len() as u32 - 1;
+        for (n, code) in text.chars().enumerate() {
+            let x = 70.0 + n as f32 * 0.5 * size;
+            let y = bottom - 0.2 * height + (x - page.width / 2.0) * slope;
+            page.letters.push(Letter { code, look, x, y, area: [x, y - 5.0, x + 0.5 * size, y], made: code == ' ', ..Letter::default() });
+        }
+    }
+
+    #[test]
+    fn a_page_on_its_side_is_turned() {
+        for (angle, place) in [(90, (|x, y| (595.0 - y, x)) as fn(f32, f32) -> (f32, f32)), (180, |x, y| (595.0 - x, 842.0 - y)), (-90, |x, y| (y, 842.0 - x))] {
+            let mut one = page();
+            put(&mut one, "hagamos que quepa todo y no se pierda", 100.0, 11.0, 0.0);
+            let straight = one.letters.clone();
+            for letter in &mut one.letters {
+                (letter.x, letter.y) = place(letter.x, letter.y);
+                let ((ax, ay), (bx, by)) = (place(letter.area[0], letter.area[1]), place(letter.area[2], letter.area[3]));
+                letter.area = [ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)];
+                letter.angle = angle;
+            }
+            turn(&mut one);
+            for (letter, was) in one.letters.iter().zip(&straight) {
+                assert!((letter.x - was.x).abs() < 0.01 && (letter.y - was.y).abs() < 0.01 && letter.angle == 0, "{angle}: {letter:?} was {was:?}");
+            }
+        }
+    }
+
+    fn page() -> Page {
+        Page { width: 595.0, height: 842.0, ..Page::default() }
+    }
+
+    #[test]
+    fn lines_of_the_same_print_have_the_same_size() {
+        let mut one = page();
+        put(&mut one, "Un aviso", 60.0, 18.0, 0.0);
+        for (n, text) in ["como no se ve en una casa sin menos", "hagamos que quepa todo y no se pierda", "una rama es un caso raro en semana"].into_iter().enumerate() {
+            put(&mut one, text, 100.0 + 13.4 * n as f32, 11.0, 0.0);
+        }
+        let mut pages = [Some(one), None];
+        even(&mut pages);
+        let one = pages[0].as_ref().unwrap();
+        let sizes: Vec<f32> = lines_of(one).into_iter().map(|l| one.looks[one.letters[l.start].look as usize].size).collect();
+        assert_eq!(sizes, [18.0, 11.0, 11.0, 11.0]);
+        let places: Vec<f32> = lines_of(one).into_iter().map(|l| one.letters[l.start].y).collect();
+        for (at, should) in places.iter().zip([60.0, 100.0, 113.4, 126.8]) {
+            assert!((at - should).abs() < 0.2, "{at} for {should}");
+        }
+    }
+
+    #[test]
+    fn a_crooked_page_is_made_straight() {
+        let mut one = page();
+        for n in 0..6 {
+            put(&mut one, "hagamos que quepa todo y no se pierda nada de ello aunque sea largo", 100.0 + 14.0 * n as f32, 11.0, 0.02);
+        }
+        let mut pages = [Some(one)];
+        even(&mut pages);
+        let one = pages[0].as_ref().unwrap();
+        for line in lines_of(one) {
+            let own = &one.letters[line];
+            assert!(own.iter().all(|l| l.y == own[0].y));
+        }
+        assert_eq!(lines_of(one).len(), 6);
+    }
+
+    #[test]
+    fn a_page_with_its_own_text_is_left() {
+        let mut one = page();
+        put(&mut one, "Texto que se ve", 60.0, 12.0, 0.0);
+        one.looks[0].hidden = false;
+        let before = one.clone();
+        let mut pages = [Some(one)];
+        even(&mut pages);
+        assert_eq!(pages[0].as_ref().unwrap(), &before);
+    }
+}

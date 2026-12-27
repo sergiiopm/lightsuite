@@ -32,6 +32,7 @@ mod system;
 mod trouble;
 #[path = "../../../doclight/src-tauri/src/window.rs"]
 mod window;
+mod word;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -172,6 +173,8 @@ pub fn run() {
             commands::recognise,
             commands::put_recognised,
             commands::save_file,
+            word::to_word,
+            word::open_word,
             commands::outcome,
             commands::prove,
             commands::edit,

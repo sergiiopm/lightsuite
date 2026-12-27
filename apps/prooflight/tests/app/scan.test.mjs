@@ -3,25 +3,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { hands, place, run, until } from "./harness.mjs";
-import { lines, pdf, scans } from "./pdf.mjs";
+import { lines, paint, pdf, scans, STORY } from "./pdf.mjs";
 
 const at = await place();
 const [scan, long, plain, shut, tail] = ["Scan.pdf", "Long.pdf", "Plain.pdf", "Shut.pdf", "Tail.pdf"].map(at.file);
 const shot = (t, name) => (process.env.SHOTS ? t.page.screenshot({ path: `${process.env.SHOTS}/scan ${name}.png` }) : undefined);
-
-/** Lines of 1240 x 1754 points, an A4 at 150 for each inch, and where a word of them is, as parts of the page. */
-const STORY = ["En un lugar de la Mancha, de cuyo nombre no quiero", "acordarme, no ha mucho tiempo que vivía un hidalgo", "de los de lanza en astillero, adarga antigua, rocín", "flaco y galgo corredor. Frisaba la edad de nuestro", "hidalgo con los cincuenta años."];
-const paint = (page, list) => page.evaluate((pages) => pages.map((rows) => {
-  const canvas = Object.assign(document.createElement("canvas"), { width: 1240, height: 1754 });
-  const draw = canvas.getContext("2d");
-  draw.fillStyle = "#fff";
-  draw.fillRect(0, 0, 1240, 1754);
-  draw.fillStyle = "#1a1a1a";
-  draw.font = "38px Georgia";
-  rows.forEach((row, index) => draw.fillText(row, 130, 220 + index * 60));
-  const from = draw.measureText("acordarme, no ha mucho tiempo que ").width;
-  return { data: canvas.toDataURL("image/jpeg", 0.85).split(",")[1], word: [(130 + from) / 1240, (130 + from + draw.measureText("vivía").width) / 1240, 280 / 1754] };
-}), list);
 
 const notice = (t) => t.page.evaluate(() => [...document.querySelectorAll(".notice p")].map((node) => node.textContent).join(" / "));
 const says = (t, part, seconds = 30) => until(async () => (await notice(t)).includes(part), `no notice with "${part}"`, seconds).catch(async (error) => { throw new Error(`${error.message}, but "${await notice(t)}"`); });
