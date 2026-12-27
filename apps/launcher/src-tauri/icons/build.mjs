@@ -1,5 +1,5 @@
 /**
- * Draws the app icon from `packages/brand/marks`, flat and in one color:
+ * Draws the app icon from `packages/brand/marks`, flat and on nothing:
  *
  *   node src-tauri/icons/build.mjs      from apps/launcher
  *
@@ -72,4 +72,6 @@ drawn.forEach(({ size }, i) => {
   offset += images[i].length;
 });
 await writeFile(path.join(here, "icon.ico"), Buffer.concat([head, ...images]));
-for (const size of [32, 128]) await writeFile(path.join(here, `${size}x${size}.png`), drawn.find((d) => d.size === size).png);
+const png = (size) => drawn.find((d) => d.size === size).png;
+for (const size of [32, 128]) await writeFile(path.join(here, `${size}x${size}.png`), png(size));
+await writeFile(path.resolve(here, "../../public/icon.png"), png(128));
