@@ -181,6 +181,16 @@ pub async fn engine_cell_rule(
 }
 
 #[tauri::command]
+pub async fn engine_format_rules(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<FormatRuleItem>> {
+    engine.call(move |s| s.format_rules(doc, sheet)).await
+}
+
+#[tauri::command]
+pub async fn engine_preview_formats(engine: State<'_, Engine>, doc: DocumentId, sheet: SheetId, op: Option<EngineOp>) -> EngineResult<()> {
+    engine.call(move |s| s.preview_formats(doc, sheet, op.as_ref())).await
+}
+
+#[tauri::command]
 pub async fn engine_check_rule(
     engine: State<'_, Engine>,
     doc: DocumentId,

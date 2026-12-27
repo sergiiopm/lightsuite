@@ -409,6 +409,14 @@ fn taken_after(r: CellRange, shift: &Shift) -> Option<CellRange> {
     }
 }
 
+/// The cell that the formulas of a rule are said from: that of the corner of all its cells in a
+/// conditional format, which may be none of them, and the first one in a validation.
+pub fn said_from(cells: &[CellRange], validation: bool) -> Option<(u32, u32)> {
+    let first = cells.first()?;
+    let least = |of: fn(&CellRange) -> u32| cells.iter().map(of).min();
+    if validation { Some((first.r0, first.c0)) } else { Some((least(|r| r.r0)?, least(|r| r.c0)?)) }
+}
+
 /// As `sqref` says them.
 pub fn write_cells(cells: &[CellRange]) -> String {
     cells.iter().map(|r| a1::format_range(*r)).collect::<Vec<_>>().join(" ")

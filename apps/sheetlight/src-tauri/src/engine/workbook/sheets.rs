@@ -182,6 +182,10 @@ impl WorkbookBackend {
         if std::mem::take(&mut extra.slicers) {
             b.lost.push(FidelityFeature::Slicers);
         }
+        if let Some(formats) = &mut extra.formats {
+            // What named the sheet names the copy.
+            std::sync::Arc::make_mut(formats).names.iter_mut().filter(|(of, _)| *of == sheet).for_each(|(of, _)| *of = id);
+        }
         for chart in &mut extra.charts {
             let old_id = std::mem::replace(&mut chart.id, self.next_chart_id);
             for id in extra.file_charts.iter_mut().filter(|id| **id == old_id) {

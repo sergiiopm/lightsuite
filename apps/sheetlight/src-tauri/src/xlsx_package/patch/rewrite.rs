@@ -299,14 +299,13 @@ impl Rewriter<'_> {
     /// that cell is not the first one any more, it is seen from one that is still there.
     fn relative_formula(&self, formula: &str, cells: &str, validation: bool) -> Option<String> {
         let old: Vec<_> = cells.split_ascii_whitespace().filter_map(crate::xlsx_package::a1::parse_range).collect();
-        let base = old.first().map(|r| (r.r0, r.c0))?;
+        let base = refs::said_from(&old, validation)?;
         let now = |at: (u32, u32)| refs::shift_rule_cell(at, self.own, validation);
         let copied = self.own.iter().any(|s| matches!(s.part, Some(refs::Part::Copied(_) | refs::Part::Cleared(..))));
         let new = if copied {
-            let cells = shift_rule_cells(cells, self.own, validation)?;
-            cells.split_ascii_whitespace().find_map(a1::parse_range).map(|r| (r.r0, r.c0))?
+            refs::said_from(&a1::parse_sqref(&shift_rule_cells(cells, self.own, validation)?), validation)?
         } else {
-            old.iter().find_map(|r| refs::shift_cells(*r, self.own).first().map(|r| (r.r0, r.c0)))?
+            refs::said_from(&old.iter().flat_map(|r| refs::shift_cells(*r, self.own)).collect::<Vec<_>>(), validation)?
         };
         if now(base) == Some(new) {
             return None;

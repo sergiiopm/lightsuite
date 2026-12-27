@@ -75,18 +75,11 @@ impl WorkbookBackend {
         let data = clipboard_value(cells)?;
         let one = CellRange { r0: (anchor.0 - 1) as u32, c0: (anchor.1 - 1) as u32, r1: (anchor.0 - 1) as u32, c1: (anchor.1 - 1) as u32 };
         self.select(target_sheet, one)?;
-        let formats = |this: &Self| this.model().workbook.worksheets.get(target_sheet as usize).map_or(0, |ws| ws.conditional_formatting.len());
-        let before = formats(self);
         self.ic(b, |um| um.paste_from_clipboard(source_sheet, source, &data, cut))?;
-        // The engine repeats the conditional formats in each paste. `copy_rules` does it as Excel.
-        for index in (before..if cut { before } else { formats(self) }).rev() {
-            self.ic(b, |um| um.delete_conditional_formatting(target_sheet, index as u32))?;
-        }
         Ok(())
     }
 
-    /// Rewrites a block in place (no shifting): a zero-distance cut, which
-    /// avoids duplicating conditional formats. Every cell of `rect` must be
+    /// Rewrites a block in place (no shifting): a zero-distance cut. Every cell of `rect` must be
     /// in `cells` (missing ones are cleared).
     pub(crate) fn write_block_in_place(
         &mut self,

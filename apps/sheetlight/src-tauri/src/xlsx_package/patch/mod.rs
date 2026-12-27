@@ -12,6 +12,7 @@
 
 pub mod cells;
 pub mod copied;
+pub mod formats;
 mod grid;
 pub(crate) mod refs;
 pub mod rewrite;

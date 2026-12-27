@@ -15,11 +15,18 @@ use crate::xlsx_package::{a1, xml};
 
 /// A limit of a rule, as the file says it.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Limit {
+pub(super) struct Limit {
     kind: String,
     value: String,
     /// Whether the same value reaches it.
     reached: bool,
+}
+
+impl Limit {
+    /// As the panel has it, with its value as it is in the file.
+    pub fn as_format(&self) -> FormatLimit {
+        FormatLimit { kind: self.kind.clone(), value: self.value.clone(), above: !self.reached }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -73,11 +80,10 @@ pub(super) struct MarkRule {
     drawing: Drawing,
 }
 
-/// The rules of a sheet that draw something, and those that stop the ones that go after them.
+/// The rules of a sheet that draw something.
 #[derive(Debug, Default)]
 pub(super) struct MarkRules {
     rules: Vec<MarkRule>,
-    stops: Vec<(i64, Vec<CellRange>)>,
 }
 
 /// How many icons a set has.
@@ -85,7 +91,19 @@ fn count_of(set: &str) -> u32 {
     set.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(3)
 }
 
-fn color_of(e: &xml::Elem<'_>) -> Option<Color> {
+/// The colors that are said by a number. Excel has had them since the first versions.
+const INDEXED: [&str; 56] = [
+    "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF", "800000", "008000", "000080", "808000", "800080", "008080", "C0C0C0", "808080", "9999FF", "993366", "FFFFCC",
+    "CCFFFF", "660066", "FF8080", "0066CC", "CCCCFF", "000080", "FF00FF", "FFFF00", "00FFFF", "800080", "800000", "008080", "0000FF", "00CCFF", "CCFFFF", "CCFFCC", "FFFF99", "99CCFF", "FF99CC",
+    "CC99FF", "FFCC99", "3366FF", "33CCCC", "99CC00", "FFCC00", "FF9900", "FF6600", "666699", "969696", "003366", "339966", "003300", "333300", "993300", "993366", "333399", "333333",
+];
+
+pub(super) fn color_of(e: &xml::Elem<'_>) -> Option<Color> {
+    if let Some(index) = e.attr("indexed").and_then(|v| v.parse::<usize>().ok()) {
+        // The first eight are there twice, and the last ones are those of the windows.
+        let place = if index < 8 { index } else { index - 8 };
+        return INDEXED.get(place).map(|hex| Color::Rgb(format!("#{hex}")));
+    }
     if let Some(rgb) = e.attr("rgb") {
         let hex = rgb.get(rgb.len().checked_sub(6)?..)?;
         return Some(Color::Rgb(format!("#{hex}")));
@@ -114,9 +132,6 @@ impl MarkRules {
             }
             for rule in xml::children(elems, cells).filter(|e| e.local() == "cfRule") {
                 let priority = rule.attr("priority").and_then(|p| p.parse::<i64>().ok());
-                if rule.attr("stopIfTrue").is_some_and(|v| matches!(&*v, "1" | "true")) {
-                    out.stops.push((priority.unwrap_or(i64::MAX), ranges.clone()));
-                }
                 let drawing = if of_type(rule, "iconSet") {
                     icons(text, elems, rule).map(|(icons, hide)| (Drawing::Icons(icons), hide))
                 } else if of_type(rule, "dataBar") {
@@ -136,9 +151,47 @@ impl MarkRules {
         out.rules.sort_by_key(|r| r.priority);
         out
     }
+
+    /// The rule, when there is only one.
+    pub fn only(mut self) -> Option<MarkRule> {
+        self.rules.pop().filter(|_| self.rules.is_empty())
+    }
 }
 
-fn limits(text: &str, elems: &[xml::Elem<'_>], of: &xml::Elem<'_>) -> Vec<Limit> {
+impl MarkRule {
+    /// With its colors as those of the workbook are, to compare it.
+    pub fn with_colors(&self, hex: &dyn Fn(&Color) -> Option<String>) -> MarkRule {
+        let mut out = self.clone();
+        if let Drawing::Bar(bar) = &mut out.drawing {
+            let mut colors = vec![&mut bar.color];
+            if let Some(m) = &mut bar.modern {
+                colors.extend([&mut m.axis_color, &mut m.negative, &mut m.border, &mut m.negative_border]);
+            }
+            colors.into_iter().for_each(|c| *c = c.as_ref().and_then(hex).map(Color::Rgb));
+        }
+        out
+    }
+}
+
+/// What a rule draws, for the panel, with its values as they are in the file.
+pub(super) fn kind_of(rule: &MarkRule, hex: &dyn Fn(&Color) -> Option<String>) -> Option<FormatKind> {
+    Some(match &rule.drawing {
+        Drawing::Bar(bar) => FormatKind::Bar {
+            min: FormatLimit { above: false, ..bar.limits[0].as_format() },
+            max: FormatLimit { above: false, ..bar.limits[1].as_format() },
+            color: bar.color.as_ref().and_then(hex).unwrap_or_else(|| "#638ec6".to_string()),
+            gradient: bar.gradient,
+            border: bar.modern.as_ref().is_some_and(|m| m.border.is_some()),
+            hide_value: rule.hide_value,
+        },
+        Drawing::Icons(icons) => {
+            let (set, first) = icons.icons.first()?.clone()?;
+            FormatKind::Icons { set, reverse: first != 0, limits: icons.limits[1..].iter().map(Limit::as_format).collect(), hide_value: rule.hide_value }
+        }
+    })
+}
+
+pub(super) fn limits(text: &str, elems: &[xml::Elem<'_>], of: &xml::Elem<'_>) -> Vec<Limit> {
     let one = |e: &xml::Elem<'_>| Limit {
         kind: e.attr("type").map_or_else(|| "num".to_string(), |v| v.into_owned()),
         value: e.attr("val").map(|v| v.into_owned()).or_else(|| xml::child_text(text, elems, e, "f").map(|f| xml::unescape(f).into_owned())).unwrap_or_default(),
@@ -212,7 +265,6 @@ struct Ready {
 /// The marks of a sheet as its values are now.
 pub(super) struct SheetMarks {
     rules: Vec<Ready>,
-    stops: Vec<(i64, Vec<CellRange>)>,
 }
 
 /// Where a bar goes.
@@ -286,14 +338,9 @@ impl SheetMarks {
         self.rules.is_empty()
     }
 
-    /// Whether a rule with more priority than another one could stop it in a cell.
-    fn could_stop(&self, priority: i64, row: u32, col: u32) -> bool {
-        self.stops.iter().any(|(p, ranges)| *p < priority && holds(ranges, row, col))
-    }
-
-    /// What is drawn in a cell (0-based) with a number. `styled` says whether the engine, which
-    /// works out the rules that stop others, has a bar and an icon in the cell.
-    pub fn of(&self, theme: &Theme, row: u32, col: u32, value: f64, styled: (bool, bool)) -> Option<CellMark> {
+    /// What is drawn in a cell (0-based) with a number. The rules with a priority after `stop` do not
+    /// count.
+    pub fn of(&self, theme: &Theme, row: u32, col: u32, value: f64, stop: i64) -> Option<CellMark> {
         let mut mark = CellMark::default();
         let (mut bar_done, mut icon_done) = (false, false);
         for Ready { rule, limits } in &self.rules {
@@ -301,9 +348,8 @@ impl SheetMarks {
             if (if is_bar { bar_done } else { icon_done }) || !holds(&rule.ranges, row, col) {
                 continue;
             }
-            let there = if is_bar { styled.0 } else { styled.1 };
-            if !there && self.could_stop(rule.priority, row, col) {
-                continue;
+            if rule.priority > stop {
+                break;
             }
             match &rule.drawing {
                 Drawing::Bar(bar) => {
@@ -350,10 +396,9 @@ impl WorkbookBackend {
         if self.marks.contains_key(&sheet) {
             return Ok(());
         }
-        let Some((sheets, index)) = self.sheet_rules(sheet)? else { return Ok(()) };
-        let mut ready = SheetMarks { rules: Vec::new(), stops: Vec::new() };
-        if let Some(MarkRules { rules, stops }) = sheets.get(index).map(|s| &s.marks).filter(|m| !m.rules.is_empty()) {
-            ready.stops.clone_from(stops);
+        let Some((sheets, index)) = self.shown_rules(sheet)? else { return Ok(()) };
+        let mut ready = SheetMarks { rules: Vec::new() };
+        if let Some(MarkRules { rules }) = sheets.get(index).map(|s| &s.marks).filter(|m| !m.rules.is_empty()) {
             for rule in rules {
                 if let Some(limits) = self.mark_limits(sheet, rule)? {
                     ready.rules.push(Ready { rule: rule.clone(), limits });
@@ -364,7 +409,7 @@ impl WorkbookBackend {
         Ok(())
     }
 
-    fn numbers_in(&self, sheet: SheetId, ranges: &[CellRange]) -> EngineResult<Vec<f64>> {
+    pub(super) fn numbers_in(&self, sheet: SheetId, ranges: &[CellRange]) -> EngineResult<Vec<f64>> {
         let shared = &self.model().workbook.shared_strings;
         let ws = self.worksheet(sheet)?;
         let mut out: Vec<f64> = Vec::new();
@@ -385,12 +430,17 @@ impl WorkbookBackend {
     /// `None` when there is nothing to draw: no numbers, or a limit that is not one.
     fn mark_limits(&mut self, sheet: SheetId, rule: &MarkRule) -> EngineResult<Option<Vec<f64>>> {
         let numbers = self.numbers_in(sheet, &rule.ranges)?;
-        let (Some(low), Some(high)) = (numbers.first().copied(), numbers.last().copied()) else { return Ok(None) };
         let limits = match &rule.drawing {
             Drawing::Bar(bar) => &bar.limits[..],
             Drawing::Icons(icons) => &icons.limits[..],
         };
-        let first = CellAddress { row: rule.ranges[0].r0, col: rule.ranges[0].c0 };
+        self.limit_values(sheet, super::conditional::first_cell(&rule.ranges), &numbers, limits)
+    }
+
+    /// The limits of a rule for the numbers of its cells, which are in order. `None` when there are no
+    /// numbers, or a limit is not one.
+    pub(super) fn limit_values(&mut self, sheet: SheetId, first: CellAddress, numbers: &[f64], limits: &[Limit]) -> EngineResult<Option<Vec<f64>>> {
+        let (Some(low), Some(high)) = (numbers.first().copied(), numbers.last().copied()) else { return Ok(None) };
         let mut out = Vec::with_capacity(limits.len());
         for limit in limits {
             let value = match limit.kind.as_str() {
@@ -401,14 +451,14 @@ impl WorkbookBackend {
                 kind => {
                     let said = match display::parse_plain_number(limit.value.trim()) {
                         Some(n) => Some(n),
-                        None => match self.typed_value(sheet, first, &format!("={}", limit.value.trim_start_matches('=')))? {
+                        None => match self.worked_value(sheet, first, limit.value.trim_start_matches('='))? {
                             Value::Number(n) => Some(n),
                             _ => None,
                         },
                     };
                     match kind {
                         "percent" => said.map(|p| low + (high - low) * p / 100.0),
-                        "percentile" => said.and_then(|p| percentile(&numbers, p)),
+                        "percentile" => said.and_then(|p| percentile(numbers, p)),
                         _ => said,
                     }
                 }
@@ -417,10 +467,5 @@ impl WorkbookBackend {
             out.push(value);
         }
         Ok(Some(out))
-    }
-
-    /// Whether the engine shows a bar and an icon in a cell.
-    pub(super) fn draws(style: &ironcalc_base::cf_types::ExtendedStyle) -> (bool, bool) {
-        (style.data_bar.is_some(), style.icon.is_some() || style.rating.is_some())
     }
 }

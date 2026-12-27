@@ -420,6 +420,94 @@ pub struct RulePrompt {
     pub text: String,
 }
 
+/// A limit of a color scale, of a data bar or of a set of icons.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatLimit {
+    /// `min`, `max`, `autoMin`, `autoMax`, `num`, `percent`, `percentile` or `formula`.
+    pub kind: String,
+    #[serde(default)]
+    pub value: String,
+    /// With icons: only what is above it reaches it, not the same value.
+    #[serde(default)]
+    pub above: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatStop {
+    pub limit: FormatLimit,
+    pub color: String,
+}
+
+/// What a conditional format looks at. The values are what one would type in a cell, with the
+/// formulas in English after an equals sign, said from the first of its cells.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum FormatKind {
+    /// The operators are those of the file: `greaterThan`, `between`…
+    Cell { operator: String, values: Vec<String> },
+    /// `contains`, `notContains`, `beginsWith` or `endsWith`.
+    Text { operator: String, value: String },
+    /// `yesterday`, `last7Days`, `thisMonth`…
+    Date { period: String },
+    Repeated { unique: bool },
+    Blank { not: bool },
+    Error { not: bool },
+    Top { bottom: bool, percent: bool, rank: u32 },
+    Average { below: bool, #[serde(default)] equal: bool, #[serde(default)] deviations: u32 },
+    Formula { formula: String },
+    Scale { stops: Vec<FormatStop> },
+    Bar { min: FormatLimit, max: FormatLimit, color: String, gradient: bool, border: bool, hide_value: bool },
+    /// The limits are those of every icon but the first one.
+    Icons { set: String, limits: Vec<FormatLimit>, reverse: bool, hide_value: bool },
+    /// Something that Sheetlight does not have, by the name of the file.
+    Other { name: String },
+}
+
+/// What a conditional format changes in a cell.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FormatLook {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bold: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strike: Option<bool>,
+    /// Around the cell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border: Option<BorderSpec>,
+}
+
+/// A conditional format.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatRule {
+    pub ranges: Vec<CellRange>,
+    pub kind: FormatKind,
+    #[serde(default)]
+    pub stop: bool,
+    #[serde(default)]
+    pub look: FormatLook,
+}
+
+/// One of the list, where its place is its name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatRuleItem {
+    #[serde(flatten)]
+    pub rule: FormatRule,
+    /// Without it, it can only be moved and deleted.
+    pub editable: bool,
+}
+
 /// The data validation of a cell.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CellRule {
@@ -1129,6 +1217,11 @@ pub enum EngineOp {
     SetTableFilter { sheet: SheetId, row: u32, col: u32, on: bool },
     /// `row` is that of its header.
     FilterTable { sheet: SheetId, row: u32, col: u32, criteria: Option<FilterCriteria> },
+    // conditional formats, by their place in the list
+    AddFormatRule { sheet: SheetId, rule: FormatRule },
+    ChangeFormatRule { sheet: SheetId, index: u32, rule: FormatRule },
+    DeleteFormatRules { sheet: SheetId, indices: Vec<u32> },
+    MoveFormatRule { sheet: SheetId, index: u32, to: u32 },
     // charts
     AddChart { chart: ChartDraft },
     UpdateChart { chart: ChartUpdate },

@@ -3,7 +3,7 @@
 //!
 //!     cargo run --example qa -- jobs.json results.json
 //!
-//! `jobs.json` is an array of `{"in", "out"?, "steps"?, "dump"?}`. A step is an array of
+//! `jobs.json` is an array of `{"in", "out"?, "steps"?, "dump"?, "rules"?}`. A step is an array of
 //! engine operations (one undo step), `"undo"` or `"redo"`. Operations use the wire format
 //! of the contract, except that a sheet may be given by name or, as `"#0"`, by position.
 
@@ -58,6 +58,45 @@ fn dump(actor: &Actor, info: &DocumentInfo) -> Value {
     json!(sheets)
 }
 
+/// The conditional formats of each sheet, and the cells that do not look like an empty one.
+fn rules(actor: &Actor, info: &DocumentInfo) -> Value {
+    let color = |c: &Option<String>| c.as_ref().map(|c| c.to_ascii_lowercase());
+    let sheets = info.sheets.iter().map(|meta| {
+        let (doc, sheet) = (info.doc, meta.id);
+        let rules = actor.call(move |s| s.format_rules(doc, sheet)).expect("rules");
+        let used = actor.sheet_info(doc, sheet).used_range.unwrap_or(CellRange { r0: 0, c0: 0, r1: 0, c1: 0 });
+        let mut looks = serde_json::Map::new();
+        for bc in 0..=used.c1.min(159) / BLOCK_COLS {
+            let styles = actor.block_styles(doc, sheet, BlockKey { br: 0, bc });
+            for (i, style) in styles.iter().enumerate() {
+                let (row, col) = (i as u32 / BLOCK_COLS, bc * BLOCK_COLS + i as u32 % BLOCK_COLS);
+                if row > used.r1.min(39) || col > used.c1 {
+                    continue;
+                }
+                let mut look = serde_json::Map::new();
+                look.extend(color(&style.fill).map(|c| ("fill".to_string(), json!(c))));
+                look.extend(color(&style.color).filter(|c| c != "#000000").map(|c| ("color".to_string(), json!(c))));
+                let on = [("bold", style.bold.is_some()), ("italic", style.italic.is_some()), ("strike", style.strike.is_some()), ("underline", style.underline.is_some())];
+                look.extend(on.iter().filter(|(_, on)| *on).map(|(name, _)| (name.to_string(), json!(true))));
+                for (name, _) in [("border", &style.border_bottom), ("above", &style.border_top)].iter().filter(|(_, line)| line.is_some()) {
+                    look.insert(name.to_string(), json!(true));
+                }
+                if !rules.is_empty() {
+                    let mut name = String::new();
+                    let mut left = col + 1;
+                    while left > 0 {
+                        name.insert(0, char::from(b'A' + ((left - 1) % 26) as u8));
+                        left = (left - 1) / 26;
+                    }
+                    looks.insert(format!("{name}{}", row + 1), Value::Object(look));
+                }
+            }
+        }
+        json!({"name": meta.name, "rules": rules, "looks": looks})
+    });
+    sheets.collect()
+}
+
 fn run(actor: &Actor, job: &Value) -> Result<Value, String> {
     let text = |key: &str| job.get(key).and_then(Value::as_str);
     let input = text("in").ok_or("missing `in`")?;
@@ -110,6 +149,10 @@ fn edit_and_save(actor: &Actor, job: &Value, info: &DocumentInfo) -> Result<Valu
     if let Some(path) = job.get("dump").and_then(Value::as_str) {
         let cells = dump(actor, &actor.info(info.doc));
         std::fs::write(path, cells.to_string()).map_err(|e| format!("dump: {e}"))?;
+    }
+    if let Some(path) = job.get("rules").and_then(Value::as_str) {
+        let told = rules(actor, &actor.info(info.doc));
+        std::fs::write(path, told.to_string()).map_err(|e| format!("rules: {e}"))?;
     }
     Ok(result)
 }

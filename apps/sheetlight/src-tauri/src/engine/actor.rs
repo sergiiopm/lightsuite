@@ -518,7 +518,7 @@ impl EngineState {
     }
 
     pub fn fetch_blocks(&mut self, doc: DocumentId, req: &BlockRequest) -> EngineResult<Vec<u8>> {
-        self.doc_mut(doc)?.backend.get_mut().prepare_blocks(req.sheet)?;
+        self.doc_mut(doc)?.backend.get_mut().prepare_blocks(req.sheet, &req.keys)?;
         let mut cells = std::mem::take(&mut self.scratch);
         let result = (|| {
             let backend = self.doc(doc)?.backend.get();
@@ -581,6 +581,31 @@ impl EngineState {
 
     pub fn check_rule(&mut self, doc: DocumentId, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Option<RuleBreach>> {
         self.doc_mut(doc)?.backend.get_mut().check_rule(sheet, cell, input)
+    }
+
+    pub fn format_rules(&self, doc: DocumentId, sheet: SheetId) -> EngineResult<Vec<FormatRuleItem>> {
+        self.doc(doc)?.backend.get().format_rules(sheet)
+    }
+
+    pub fn preview_formats(&mut self, doc: DocumentId, sheet: SheetId, op: Option<&EngineOp>) -> EngineResult<()> {
+        if op.is_some_and(|op| !matches!(op, EngineOp::AddFormatRule { .. } | EngineOp::ChangeFormatRule { .. } | EngineOp::DeleteFormatRules { .. } | EngineOp::MoveFormatRule { .. })) {
+            return Err(EngineError::new(EngineErrorCode::InvalidOp, "No se pudo completar la operación."));
+        }
+        if op.is_some_and(|op| !self.doc(doc).is_ok_and(|d| d.backend.get().supports(op))) {
+            self.promote(doc)?;
+        }
+        for sheet in self.doc_mut(doc)?.backend.get_mut().preview_formats(sheet, op)? {
+            (self.sink)(EngineEvent::SheetData { doc, sheet });
+        }
+        Ok(())
+    }
+
+    /// The day that counts as today in the conditional formats, for the tests.
+    pub fn set_today(&mut self, doc: DocumentId, day: f64) -> EngineResult<()> {
+        if let Backend::Workbook(wb) = &mut self.doc_mut(doc)?.backend {
+            wb.fixed_today = Some(day);
+        }
+        Ok(())
     }
 
     pub fn list_at(&self, doc: DocumentId, sheet: SheetId, range: CellRange) -> EngineResult<Option<ListInfo>> {

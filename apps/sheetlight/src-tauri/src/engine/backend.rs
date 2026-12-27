@@ -98,8 +98,8 @@ pub trait DocumentBackend: Send {
     // ----- grid data ---------------------------------------------------------
     fn sheet_info(&self, sheet: SheetId) -> EngineResult<SheetInfo>;
     /// What has to be worked out before the blocks of a sheet are written.
-    fn prepare_blocks(&mut self, sheet: SheetId) -> EngineResult<()> {
-        let _ = sheet;
+    fn prepare_blocks(&mut self, sheet: SheetId, keys: &[BlockKey]) -> EngineResult<()> {
+        let _ = (sheet, keys);
         Ok(())
     }
     /// Fills `cells` (already cleared) with the display data of one block.
@@ -125,6 +125,17 @@ pub trait DocumentBackend: Send {
     fn check_rule(&mut self, sheet: SheetId, cell: CellAddress, input: &str) -> EngineResult<Option<RuleBreach>> {
         let _ = (sheet, cell, input);
         Ok(None)
+    }
+    /// The conditional formats of a sheet, the first one first.
+    fn format_rules(&self, sheet: SheetId) -> EngineResult<Vec<FormatRuleItem>> {
+        let _ = sheet;
+        Ok(Vec::new())
+    }
+    /// Shows what an edit of the conditional formats would do, without doing it. `None` stops it.
+    /// Returns the sheets that look different.
+    fn preview_formats(&mut self, sheet: SheetId, op: Option<&EngineOp>) -> EngineResult<Vec<SheetId>> {
+        let _ = (sheet, op);
+        Ok(Vec::new())
     }
     /// The list around a cell, or with several cells what they are as a list. None when there is
     /// nothing in them.
