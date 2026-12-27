@@ -56,6 +56,11 @@ impl Carried {
         let name = Path::new(&entry.file).file_name().filter(|name| *name == entry.file.as_str())?;
         sound(&self.folder.join(name), entry.size, &entry.sha256)
     }
+
+    /// The four are here, as they were packed. An installer of Lightsuite that is cut leaves its exe without them.
+    pub fn is_whole(&self) -> bool {
+        Id::ALL.iter().all(|id| self.get(*id).is_some_and(|entry| self.check(entry).is_some()))
+    }
 }
 
 /// The file, if it has that size and that sum.
@@ -81,9 +86,19 @@ pub fn newer(offered: &str, installed: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::disk::tests::Folder;
+
+    /// Four very small ones with their list, as `apps.mjs` leaves the real ones.
+    pub fn pack(folder: &Path) {
+        std::fs::create_dir_all(folder).unwrap();
+        let list = ["doclight", "sheetlight", "slidelight", "prooflight"].map(|id| {
+            std::fs::write(folder.join(id), b"abc").unwrap();
+            format!(r#"{{"id":"{id}","version":"1.0.0","file":"{id}","size":3,"sha256":"{ABC}"}}"#)
+        });
+        std::fs::write(folder.join("apps.json"), format!("[{}]", list.join(","))).unwrap();
+    }
 
     #[test]
     fn the_order_of_the_versions() {
@@ -133,5 +148,20 @@ mod tests {
         assert!(Carried::read(folder.0.clone()).list.is_empty());
         folder.file("apps.json", b"[{\"id\":\"doclight\"");
         assert!(Carried::read(folder.0.clone()).list.is_empty());
+    }
+
+    #[test]
+    fn whole_with_the_four_of_them() {
+        let folder = Folder::new();
+        let is_whole = || Carried::read(folder.0.clone()).is_whole();
+        assert!(!is_whole());
+        pack(&folder.0);
+        assert!(is_whole());
+        folder.file("prooflight", b"ab");
+        assert!(!is_whole());
+        pack(&folder.0);
+        let three = format!(r#"[{{"id":"doclight","version":"1.0.0","file":"doclight","size":3,"sha256":"{ABC}"}}]"#);
+        folder.file("apps.json", three.as_bytes());
+        assert!(!is_whole());
     }
 }

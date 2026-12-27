@@ -31,6 +31,8 @@ export const alive = (pid) => {
 };
 const tauri = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src-tauri");
 export const app = path.resolve(process.env.LIGHTSUITE_EXE ?? path.join(tauri, "target/release/lightsuite-beta.exe"));
+/** Of that exe. */
+export const { version: VERSION } = JSON.parse(await readFile(path.join(tauri, "tauri.conf.json"), "utf8"));
 const examples = path.join(tauri, "target/debug/examples");
 const reg = (...given) => { try { return execFileSync("reg", given, { stdio: ["ignore", "pipe", "ignore"], encoding: "utf8", windowsHide: true }); } catch { return ""; } };
 

@@ -6,7 +6,7 @@ use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
     WinHttpSendRequest, WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+    WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
 };
 
 /// Of each step and not of all of it: a slow line takes its time.
@@ -45,7 +45,6 @@ impl Drop for Handle {
 }
 
 /// Gives what is there piece by piece, until `take` says no. It goes where the server sends it, but never out of `https`.
-/// Windows does not tell what was cut from what is whole, so whoever reads has to know.
 pub fn get(url: &str, test: bool, mut take: impl FnMut(&[u8]) -> bool) -> Option<()> {
     let to = address(url, test)?;
     let flags = if to.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS::default() };
@@ -57,17 +56,23 @@ pub fn get(url: &str, test: bool, mut take: impl FnMut(&[u8]) -> bool) -> Option
         let request = Handle::of(WinHttpOpenRequest(server.0, w!("GET"), &HSTRING::from(to.path), none, none, std::ptr::null(), flags))?;
         WinHttpSendRequest(request.0, None, None, 0, 0, 0).ok()?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut()).ok()?;
-        let (mut status, mut size) = (0u32, 4u32);
-        let what = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
-        WinHttpQueryHeaders(request.0, what, none, Some((&raw mut status).cast()), &mut size, std::ptr::null_mut()).ok()?;
-        (status == 200).then_some(())?;
+        let number = |what: u32| {
+            let (mut number, mut size) = (0u32, 4u32);
+            let what = what | WINHTTP_QUERY_FLAG_NUMBER;
+            let found = WinHttpQueryHeaders(request.0, what, none, Some((&raw mut number).cast()), &mut size, std::ptr::null_mut());
+            found.is_ok().then_some(number)
+        };
+        (number(WINHTTP_QUERY_STATUS_CODE)? == 200).then_some(())?;
+        // To Windows, what was cut ends as what is whole.
+        let (whole, mut got) = (number(WINHTTP_QUERY_CONTENT_LENGTH), 0);
         let mut piece = vec![0u8; 1 << 16];
         loop {
             let mut read = 0;
             WinHttpReadData(request.0, piece.as_mut_ptr().cast(), piece.len() as u32, &mut read).ok()?;
             if read == 0 {
-                return Some(());
+                return whole.is_none_or(|whole| whole == got).then_some(());
             }
+            got += read;
             take(&piece[..read as usize]).then_some(())?;
         }
     }
@@ -147,8 +152,7 @@ pub mod tests {
         };
         assert_eq!(read("/there").as_ref(), Some(&body));
         assert_eq!(read("/moved").as_ref(), Some(&body));
-        assert!(read("/cut").is_none_or(|part| part.len() < body.len()));
-        assert_eq!(read("/none"), None);
+        assert_eq!((read("/cut"), read("/none")), (None, None));
         // Whoever reads says when it is enough.
         assert_eq!(get(&format!("{}/there", server.at), true, |_| false), None);
         assert_eq!(get("http://127.0.0.1:9/", true, |_| true), None);

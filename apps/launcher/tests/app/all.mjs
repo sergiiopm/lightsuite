@@ -11,12 +11,14 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { alive, app, OFFERED, test, until } from "./harness.mjs";
+import { alive, app, OFFERED, test, until, VERSION } from "./harness.mjs";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const gone = (at, app) => !at.version(app) && !existsSync(at.file(`${app} Beta`));
 /** `hidden` says whether the window is shown and whether it is maximized, last. */
 const seen = async (t) => (await t.ask("window")).split(" ").at(-2) === "true";
+/** What the native side answers, whatever the window lets do. */
+const invoke = (t, command, given) => t.page.evaluate(([command, given]) => window.__TAURI_INTERNALS__.invoke(command, given).then(() => "done", (why) => String(why)), [command, given]);
 const uninstall = async (t, app) => {
   await t.press(`Más de ${app}`);
   await t.page.locator("[role=menuitem]").getByText("Desinstalar", { exact: true }).click();
@@ -224,9 +226,8 @@ const tests = {
     await at.documents("Doclight", [["C:\\d\\Nuevo.docx", 0]]);
     await until(async () => (await t.documents())[0] === "Nuevo.docx", "the list is an old one");
     // The page cannot ask for anything else, nor for another program.
-    const invoke = (command, given) => t.page.evaluate(([command, given]) => window.__TAURI_INTERNALS__.invoke(command, given).then(() => "done", (why) => String(why)), [command, given]);
-    assert.equal(await invoke("open_document", { app: "sheetlight", path: "C:\\Windows\\win.ini" }), "notListed");
-    assert.match(await invoke("open_app", { app: "calc" }), /unknown variant/);
+    assert.equal(await invoke(t, "open_document", { app: "sheetlight", path: "C:\\Windows\\win.ini" }), "notListed");
+    assert.match(await invoke(t, "open_app", { app: "calc" }), /unknown variant/);
     await at.orders("crash");
     await t.press("Abrir Doclight");
     await t.alert(/Doclight no arranca/);
@@ -286,7 +287,7 @@ const tests = {
     await t.press("Instalar Sheetlight");
     await t.has("Instalando Sheetlight");
     assert(await t.button("Actualizar Lightsuite").isDisabled());
-    assert.equal(await t.page.evaluate(() => window.__TAURI_INTERNALS__.invoke("renew").then(() => "done", String)), "busy");
+    assert.equal(await invoke(t, "renew"), "busy");
     await t.has("Abrir Sheetlight");
     await at.orders("");
     const width = () => t.page.locator(".renew").evaluate((node) => node.getBoundingClientRect().width);
@@ -299,6 +300,33 @@ const tests = {
     await until(async () => (await at.ran()).length === 5, "the new one did not start");
     assert.deepEqual((await at.ran()).slice(2), ["begin Lightsuite Beta 1.0.0-beta.99 /S /UPDATE /R /ARGS --updated", "end Lightsuite Beta", "open lightsuite-beta.exe --updated"]);
     await t.stop();
+  }],
+
+  "what was downloaded and is not there any more is brought again": [async (at) => {
+    await at.installOwn();
+    const asked = await at.publish("1.0.0-beta.99");
+    const t = await at.start();
+    await t.has("Actualizar Lightsuite");
+    await unlink(at.file("com.lightsuite.beta/update/Lightsuite Beta_1.0.0-beta.99_x64-setup.exe"));
+    await t.press("Actualizar Lightsuite");
+    await t.alert(/Lightsuite no se ha actualizado\. Vuelve a intentarlo/);
+    await until(() => asked.length === 4, "it was not brought again");
+    await wait(2500);
+    await t.press("Actualizar Lightsuite");
+    await until(() => !alive(t.pid), "the old one is still there", 15);
+    await until(async () => (await at.ran()).at(-1) === "open lightsuite-beta.exe --updated", "the new one did not start");
+    assert.deepEqual(asked, ["/feed", "/setup", "/feed", "/setup"]);
+    await t.stop();
+  }],
+
+  "one whose installer was cut before the apps is put again": [async (at) => {
+    await at.installOwn();
+    const asked = await at.publish(VERSION);
+    assert.deepEqual([await at.background(), asked, await at.ran()], [{ ended: true, seen: [] }, ["/feed"], []]);
+    await unlink(at.installer("Slidelight"));
+    assert.deepEqual(await at.background(), { ended: true, seen: [] });
+    await until(async () => (await at.ran()).at(-1) === "open lightsuite-beta.exe --background", "it was not put");
+    assert.deepEqual([asked, (await at.ran())[0]], [["/feed", "/feed", "/setup"], `begin Lightsuite Beta ${VERSION} /S /UPDATE /R /ARGS --background`]);
   }],
 
   "closed, it leaves its place to the newer one, and once a day if it fails": [async (at) => {

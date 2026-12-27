@@ -373,11 +373,17 @@ impl Suite {
     }
 
     /// Puts it because somebody asked for it, and then this program has to end.
-    pub fn renew(&self) -> Result<()> {
+    pub fn renew(self: &Arc<Self>) -> Result<()> {
         if !self.line().work.is_empty() {
             return Err(Problem::Busy);
         }
-        self.renewal.as_ref().filter(|renewal| renewal.put(Then::Window, true)).map(drop).ok_or(Problem::NotRenewed)
+        if self.renewal.as_ref().is_some_and(|renewal| renewal.put(Then::Window, true)) {
+            return Ok(());
+        }
+        // What was downloaded is not there any more, so it is brought again.
+        let suite = self.clone();
+        std::thread::spawn(move || suite.look_for_newer());
+        Err(Problem::NotRenewed)
     }
 
     /// This program ends. If there is a newer one, it takes its place without anybody noticing.
