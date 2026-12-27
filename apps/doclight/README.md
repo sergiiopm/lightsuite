@@ -17,7 +17,7 @@ A light word processor for Windows. It opens and saves `.docx`, `.md` and `.txt`
 | Tested in a newly installed Windows 11 | Installing, updating, opening a document, the place in "Open with", and uninstalling, which leaves the documents as they were |
 | Not tested | Printing on paper, network and cloud folders, a full disk, and screen readers |
 
-There is no download of the beta yet. The [releases page](https://github.com/sergiiopm/doclight/releases) still has 0.2, which loses images, headers and comments when it saves a Word file.
+Install it with [Lightsuite](../../README.md#download), which also keeps it up to date. The [releases page of the old app](https://github.com/sergiiopm/doclight/releases) still has 0.2, which loses images, headers and comments when it saves a Word file.
 
 ## What it does
 

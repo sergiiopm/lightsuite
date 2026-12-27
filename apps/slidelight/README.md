@@ -4,7 +4,7 @@ A light app for presentations on Windows. It opens and saves `.pptx` files on yo
 
 ## State
 
-**Beta. Work on copies of your files.** There is no download yet. It has been installed, updated and uninstalled in a newly installed Windows 11. Nobody has tried yet to print on paper, network and cloud folders, a full disk, or a screen reader.
+**Beta. Work on copies of your files.** Install it with [Lightsuite](../../README.md#download), which also keeps it up to date. It has been installed, updated and uninstalled in a newly installed Windows 11. Nobody has tried yet to print on paper, network and cloud folders, a full disk, or a screen reader.
 
 A deck written here is one text, the script, and its slides compose themselves from it. A deck made in PowerPoint is edited on the slide. When it is saved, only what you touched changes. What Slidelight does not understand stays in the file, and it tells you when it cannot show something.
 
