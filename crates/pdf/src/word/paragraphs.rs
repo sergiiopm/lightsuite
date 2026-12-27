@@ -466,7 +466,9 @@ impl Maker<'_> {
         let full = group.windows(2).take_while(|w| w[0].x1 + 0.2 * w[0].size + w[1].first_word() > limit).count();
         // Lines that only happen to be as long do not go on with a small letter.
         let goes_on = group[1..].iter().any(|l| l.words().next().and_then(|w| w.glyphs.first()).is_some_and(|g| g.code.is_lowercase()));
-        if goes_on && full >= 2 && (full + 1 == group.len() || full >= 3) && limit < room.right - 1.0 {
+        // Ragged lines are always a little narrower than their room. Some word would have fitted in it, if the room were theirs.
+        let kept = group.windows(2).take(full).any(|w| w[0].x1 + 0.2 * w[0].size + w[1].first_word() < room.right);
+        if kept && goes_on && full >= 2 && (full + 1 == group.len() || full >= 3) && limit < room.right - 1.0 {
             limit
         } else {
             room.right
