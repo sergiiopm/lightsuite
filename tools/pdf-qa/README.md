@@ -52,6 +52,7 @@ python -m pdfqa.judge --folder <folder> --odd          the same files written in
 | `fidelity` | The same pages by PDFium, pdf.js and hayro, compared. Sheets in `out/fidelity` |
 | `reduce` | Size per level and for a size asked for |
 | `notices` | Writes the licenses for the installer, `crates/pdf/THIRD-PARTY-NOTICES.txt` |
+| `scans` | Makes 27 scans of known texts, crooked, on their side, with noise and in columns, and says the share of words that the app read right and how far they lie from their letters. `apps/prooflight/src-tauri/examples/recognise.rs` writes the results |
 | `sizes`, `bench` | Size of each engine, and speed on this PC |
 | `pdfium_probe`, `js/ops.mjs` | What PDFium and pdf.js lose when they do the writing |
 

@@ -20,7 +20,7 @@ they do not add up. The total is in "Size of the first version".
 | **Optimize** | | | | | |
 | Compress PDF | Three levels, no preview | First | L | 4 | Levels and a target size, seeing the result before saving |
 | Repair PDF | Tries, and gives back what it can | First | S | 2 | A damaged file is rebuilt on opening, and the app says so and what is missing |
-| OCR PDF | Standard and advanced, over 50 languages, straightens and turns | Later | L | 3 | See "Later" below |
+| OCR PDF | Standard and advanced, over 50 languages, straightens and turns | Done | L | 3 | `apps/prooflight/src-tauri/src/recognise.rs`. In the languages that Windows has on that PC |
 | **Convert to PDF** | | | | | |
 | JPG to PDF | Orientation, size, margin, one file or several | First | S | 1 | Turned pictures of phones, HEIC, WebP |
 | Word to PDF | Upload and download | No | | | Doclight saves as PDF |
@@ -142,10 +142,6 @@ tools weigh 60 MB or more.
 
 ## Later
 
-- **OCR.** Windows has a reader of its own (`Windows.Media.Ocr`) that adds no weight, but it only knows the
-  languages installed on that PC, and Microsoft documents it for apps with package identity. The newer one of the
-  Windows App SDK is said to need a PC with a neural processor. The other way is Tesseract (Apache-2.0), with a file for each language.
-  None was tested. What is found goes under the picture as text that is not seen, so the page does not change.
 - **Signing with a certificate.** In Spain it means the certificates of the FNMT and the DNIe, which live in the store of
   Windows. The file is appended to and never rewritten. It has to be accepted by Acrobat and by the validator of the
   government, which are the ones that count.

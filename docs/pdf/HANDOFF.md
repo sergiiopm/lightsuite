@@ -53,7 +53,8 @@ Approved:
 - **Everything on the PC.** No file goes out to the internet.
 - **First version:** view, search, copy text, print, fill in forms, highlight and comment, join,
   split, order, turn and delete pages, reduce, pictures to PDF and back, password, drawn signature.
-- **Later:** OCR, signature with a certificate, and real redaction (the data leaves the file).
+- **Done after it:** recognising the text of scans, with the reader that Windows has.
+- **Later:** signature with a certificate, and real redaction (the data leaves the file).
 - **Out:** PDF to Word or Excel, and editing the text of a PDF.
 
 ## This phase
