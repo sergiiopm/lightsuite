@@ -60,10 +60,16 @@ pub fn even(pages: &mut [Option<Page>]) {
             lines.extend(in_lines(page).into_iter().map(|letters| measure(page, n, letters)));
         }
     }
-    let mut all: Vec<(f32, usize)> = lines.iter().map(|l| (l.size, l.count)).collect();
-    let Some(usual) = middle(&mut all) else { return };
+    let print = |lines: &mut dyn Iterator<Item = &Line>| middle(&mut lines.map(|l| (l.size, l.count)).collect::<Vec<_>>());
+    let Some(common) = print(&mut lines.iter()) else { return };
+    // Papers of different prints can be in one file, so each page has its own, unless it is nearly that of the rest.
+    let own: BTreeMap<usize, f32> = lines
+        .chunk_by(|a, b| a.page == b.page)
+        .filter_map(|page| print(&mut page.iter()).map(|size| (page[0].page, if (0.93..1.07).contains(&(size / common)) { common } else { size })))
+        .collect();
     let chosen = |size: f32| SIZES.into_iter().min_by(|a, b| (a / size).ln().abs().total_cmp(&(b / size).ln().abs())).unwrap_or(size);
     for line in lines {
+        let usual = own.get(&line.page).copied().unwrap_or(common);
         let part = line.size / usual;
         // A short line says little of its size.
         let least = if line.count < 20 { 0.65 } else { 0.84 };
@@ -306,6 +312,19 @@ mod tests {
         for ((size, at), (should, place)) in seen.into_iter().zip([(18.0, 60.0), (11.0, 100.0), (11.0, 113.4), (11.0, 126.8)]) {
             assert!(size == should && (at - place).abs() < 0.2, "{size} at {at} for {should} at {place}");
         }
+    }
+
+    #[test]
+    fn papers_of_two_prints_keep_one_size_each() {
+        let paper = |sizes: &[f32]| {
+            let mut one = page();
+            sizes.iter().enumerate().for_each(|(n, size)| put(&mut one, LONG, 100.0 + 14.0 * n as f32, *size, 0.0));
+            Some(one)
+        };
+        let mut pages = [paper(&[12.0; 9]), paper(&[10.4, 9.8, 10.2, 9.9, 10.3])];
+        even(&mut pages);
+        let sizes = |page: &Option<Page>| rows(page.as_ref().unwrap()).iter().map(|r| page.as_ref().unwrap().looks[r[0].look as usize].size).collect::<Vec<_>>();
+        assert_eq!((sizes(&pages[0]), sizes(&pages[1])), (vec![12.0; 9], vec![10.0; 5]));
     }
 
     #[test]
