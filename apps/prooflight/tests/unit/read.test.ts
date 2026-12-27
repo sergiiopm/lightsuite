@@ -30,6 +30,21 @@ describe("places of a page", () => {
     expect(layout.widths).toEqual([layout.col, layout.col, layout.col / 2]);
     expect(placeAt(layout, heightOf(layout, 1.5))).toBeCloseTo(1.5);
   });
+  it("take the margins when they are seen big, before anything slides under the line", () => {
+    const sheets = [{ id: 0, source: 0, page: 0, copy: 0, turn: 0, w: 600, h: 800 }];
+    for (const W of [560, 1000, 1280, 1920, 2560]) {
+      let last = measure(sheets, W, 700, 1);
+      for (let zoom = 1; zoom < 6; zoom += 0.01) {
+        const now = measure(sheets, W, 700, zoom);
+        expect(now.x).toBeGreaterThanOrEqual(now.line + 38);
+        // It never jumps to a side.
+        expect(Math.abs(now.x - last.x)).toBeLessThanOrEqual(now.col - last.col + 1);
+        if (now.width > W) expect([now.x, now.line, now.kind]).toEqual([82, 44, "narrow"]);
+        last = now;
+      }
+      expect(last.width).toBe(last.x + last.col + 46);
+    }
+  });
 });
 describe("letters", () => {
   it("are pointed at, by words and by lines", () => {

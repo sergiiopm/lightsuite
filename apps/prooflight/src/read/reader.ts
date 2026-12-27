@@ -293,7 +293,7 @@ export class Reader implements Stage {
         continue;
       }
       const part = [left, top, right - left, bottom - top].map((value) => Math.round(value * ratio));
-      picture.detail(backend.picture(paper.id, id, whole, stamp, part), { x: part[0] / ratio, y: part[1] / ratio, w: part[2] / ratio, h: part[3] / ratio });
+      picture.detail(backend.picture(paper.id, id, whole, stamp, part), { x: part[0] / ratio / w, y: part[1] / ratio / h, w: part[2] / ratio / w, h: part[3] / ratio / h });
     }
   }
   private paint(): void {
@@ -461,14 +461,14 @@ class Picture {
       if (!this.image) this.page.dataset.failed = t("read.failed");
     });
   }
-  /** A part of the page, with all its pixels. */
+  /** A part of the page, with all its pixels. `box` is in parts of the page, so it grows with it until the next one comes. */
   detail(src: string, box: Box): void {
     if (this.nearWanted === src) return;
     this.nearWanted = src;
     void this.load(src).then((image) => {
       if (this.nearWanted !== src) return;
       image.className = "picture near";
-      place(image, box, 1);
+      Object.assign(image.style, { left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` });
       this.near?.remove();
       this.near = image;
       if (this.image) this.image.after(image);

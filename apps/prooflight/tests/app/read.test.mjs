@@ -70,6 +70,32 @@ const failed = await run("read", {
     await t.statusIs("Página 8 de 40");
     assert(await t.page.evaluate(() => document.querySelector(".leaf").getBoundingClientRect().width) < width / 1.9);
   },
+  async "a page seen big takes the whole window, and its sharp part grows with it"(t) {
+    const seen = () => t.page.evaluate(() => {
+      const box = (query) => document.querySelector(query)?.getBoundingClientRect();
+      const [page, line, near] = [box(".leaf[data-now] .page"), box(".line"), box(".leaf[data-now] .near")];
+      return { left: page.left, right: page.right, line: line.right, window: innerWidth, near: near && [(near.left - page.left) / page.width, near.width / page.width] };
+    });
+    await t.press("Control++", "Control++");
+    const fits = await seen();
+    assert(fits.left > fits.line && fits.right < fits.window, `the page is cut while it fits: ${JSON.stringify(fits)}`);
+    for (let time = 0; time < 9; time++) await t.press("Control++");
+    assert.equal((await seen()).line, 44);
+    await until(async () => (await seen()).near, "not sharp when it is seen big");
+    await t.page.waitForTimeout(600);
+    const before = (await seen()).near;
+    // At once, before the next sharp part comes.
+    const during = await t.page.evaluate(() => {
+      const scroll = document.querySelector(".pages > .scroll");
+      const { left, top } = scroll.getBoundingClientRect();
+      scroll.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, ctrlKey: true, clientX: left + 500, clientY: top + 300, bubbles: true, cancelable: true }));
+      const [page, near] = [".page", ".near"].map((query) => document.querySelector(`.leaf[data-now] ${query}`).getBoundingClientRect());
+      return [(near.left - page.left) / page.width, near.width / page.width];
+    });
+    before.forEach((value, index) => assert(Math.abs(value - during[index]) < 0.002, `the sharp part is out of its place: ${before} and ${during}`));
+    await t.press("Control+0");
+    await t.statusIs("Página 8 de 40");
+  },
   async "words are found in every page, with their sentence"(t) {
     await t.press("Control+f");
     await t.type("deadline");
