@@ -51,8 +51,13 @@ impl Word {
     }
 
     fn rtl(&self) -> bool {
-        self.glyphs.iter().any(|g| matches!(g.code, '\u{590}'..='\u{8FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}'))
+        self.glyphs.iter().any(|g| from_right(g.code))
     }
+}
+
+/// A letter that is written from right to left.
+pub fn from_right(code: char) -> bool {
+    matches!(code, '\u{590}'..='\u{8FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
 }
 
 pub fn inside(p: [f32; 2], a: &Area) -> bool {

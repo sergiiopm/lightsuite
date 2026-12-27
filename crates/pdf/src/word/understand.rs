@@ -104,14 +104,22 @@ pub fn understand(pages: &[Option<Page>]) -> Understood {
     // What repeats on every page is once in the document, and is not counted here.
     let letters = sheets.iter().map(|s| s.words.iter().chain(s.turned.iter().flatten()).map(|w| format!("{}\u{1}", w.text())).collect::<String>().chars().filter(|c| (*c as u32) < IMAGE).collect()).collect();
     let mut lists = Vec::new();
+    let mut counted = 1;
     for range in edges.ranges(&sheets) {
-        let section = section(&mut sheets[range.clone()], &edges.edgings(range), &mut written.formats, &habits, &places, &mut written.notes);
+        let offset = edges.offsets[range.clone()].iter().rev().find_map(|o| *o);
+        let first = range.start as i64;
+        let mut section = section(&mut sheets[range.clone()], &edges.edgings(range), (offset.unwrap_or(1), &edges), &mut written.formats, &habits, &places, &mut written.notes);
+        if let Some(offset) = offset.filter(|o| *o != counted) {
+            section.number = Some(offset + first);
+            counted = offset;
+        }
         lists.push(section);
     }
     written.sections = lists;
     join_pages(&mut written.sections);
     justified(&mut written);
     lists_of(&mut written);
+    same_numbers(&mut written);
     headings(&mut written);
     Understood { written, losses, letters }
 }
@@ -520,6 +528,15 @@ fn words(letters: &[Letter], page: &Page, put: &mut impl FnMut(&Letter) -> u32) 
         last_at = Some((letter.x, base));
         if tied {
             let last = out.last_mut().expect("it is open");
+            if from_right(letter.code) {
+                // As lam and alef: the second one is read after the first, so it is put a bit more to the left.
+                // Some files say them the other way round, as they are drawn, but only lam before alef has a drawing for both.
+                let before = last.glyphs.last().map_or((letter.code, x0), |g| (g.code, g.x0));
+                let other = letter.code == '\u{644}' && matches!(before.0, '\u{622}' | '\u{623}' | '\u{625}' | '\u{627}' | '\u{671}');
+                let x0 = before.1 + if other { 0.01 } else { -0.01 };
+                last.glyphs.push(Glyph { code: letter.code, format: put(letter), x0, x1 });
+                continue;
+            }
             x0 = last.x1;
             last.x1 = last.x1.max(x1);
             last.glyphs.push(Glyph { code: letter.code, format: put(letter), x0, x1: last.x1 });
@@ -772,6 +789,10 @@ fn habits(sheets: &[Sheet]) -> Habits {
 struct Edgings {
     /// For each page, what it says, to know when it changes, and its lines.
     pages: Vec<[(String, Vec<Line>); 2]>,
+    /// What to add to the place of each page in the file to have the number that it shows. None when it shows none.
+    offsets: Vec<Option<i64>>,
+    /// For each page, side and line, which of its numbers is the one of the page.
+    marks: Vec<[Vec<Vec<bool>>; 2]>,
     count: usize,
 }
 
@@ -868,8 +889,53 @@ impl Edgings {
             // When all the page repeats there is no way to know what is a header.
             let all = top.len() + low.len() >= rows[n].len() && rows[n].len() > 3;
             let (top, low) = if all { (vec![], vec![]) } else { (top, low) };
-            let says = |list: &[Line]| list.iter().map(|l| pattern(l).0).collect::<Vec<_>>().join("\n");
-            pages.push([(says(&top), top), (says(&low), low)]);
+            pages.push([(String::new(), top), (String::new(), low)]);
+        }
+        // A number that goes from one page to the next as the pages do is theirs. Any other is part of the text.
+        let mut offsets = vec![None; pages.len()];
+        let says: Vec<[(String, Vec<Vec<bool>>); 2]> = (0..pages.len())
+            .map(|n| {
+                [0, 1].map(|side| {
+                    let (mut out, mut marks) = (String::new(), Vec::new());
+                    for line in &pages[n][side].1 {
+                        let (text, numbers) = pattern(line);
+                        let mut own = Vec::new();
+                        let mut numbers = numbers.iter().enumerate();
+                        for c in text.chars() {
+                            let Some((k, v)) = (if c == '#' { numbers.next() } else { None }) else {
+                                out.push(c);
+                                continue;
+                            };
+                            let other = |step: i64| {
+                                let page = pages.get(usize::try_from(n as i64 + step).ok()?)?;
+                                let twin = page[side].1.iter().map(|l| (l, pattern(l))).find(|(l, p)| (l.base - line.base).abs() < 2.5 && p.0 == text)?;
+                                twin.1 .1.get(k).copied()
+                            };
+                            let near = [-2, -1, 1, 2].map(|step| (step, other(step)));
+                            let follows = near.iter().any(|(step, m)| *m == Some(v + step));
+                            // Nothing to compare with, as on a first page: only if it says that it is one, or says nothing else.
+                            let named = ["pag", "p\u{e1}g", "seite"].iter().any(|w| text.to_lowercase().contains(w)) || !text.chars().any(char::is_alphabetic);
+                            let alone = near.iter().all(|m| m.1.is_none()) && *v == n as i64 + 1 && named;
+                            let offset = v - n as i64;
+                            own.push((follows || alone) && offsets[n].is_none_or(|o| o == offset));
+                            if own.last() == Some(&true) {
+                                offsets[n] = Some(offset);
+                                out += &format!("#{offset}");
+                            } else {
+                                out += &format!("={v}");
+                            }
+                        }
+                        out.push('\n');
+                        marks.push(own);
+                    }
+                    (out, marks)
+                })
+            })
+            .collect();
+        let mut marks = Vec::new();
+        for (page, [top, low]) in pages.iter_mut().zip(says) {
+            (page[0].0, page[1].0) = (top.0, low.0);
+            marks.push([top.1, low.1]);
         }
         for (sheet, own) in sheets.iter_mut().zip(&pages) {
             let gone: Vec<(f32, f32)> = own.iter().flat_map(|e| &e.1).flat_map(|l| l.words()).map(|w| (w.x0, w.base)).collect();
@@ -878,7 +944,7 @@ impl Edgings {
                 sheet.words.retain(free);
             }
         }
-        Edgings { count: pages.len(), pages }
+        Edgings { count: pages.len(), pages, offsets, marks }
     }
 
     fn says(&self, page: usize) -> (&str, &str) {
@@ -888,6 +954,10 @@ impl Edgings {
     /// Whether some pages can have the same headers: one for the first, and one for all or for odd and even.
     fn fits(&self, range: &std::ops::Range<usize>) -> bool {
         let rest = range.start + 1..range.end;
+        // Word does not count from less than 0: the pages before the first number are of another section.
+        if range.clone().any(|p| self.offsets[p].is_some_and(|o| o + (range.start as i64) < 0)) {
+            return false;
+        }
         let even = |from: usize| (from..range.end).all(|p| self.says(p) == self.says(from));
         let parity = |from: usize| (from..range.end).all(|p| self.says(p) == self.says(from + (p - from) % 2));
         range.len() < 3 && even(range.start) || rest.is_empty() || even(rest.start) || range.len() > 3 && (parity(range.start) || parity(rest.start))
@@ -945,11 +1015,15 @@ enum EdgeKind {
 }
 
 /// The numbers of a header that count pages become counters.
-fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
-    for block in blocks {
+/// `marks`: for each line, which of its numbers is the one of the page.
+fn count_pages(blocks: &mut [Block], marks: &[Vec<bool>], page: i64, pages: usize) {
+    for (block, marks) in blocks.iter_mut().zip(marks) {
         let Block::Paragraph(p) = block else { continue };
         let mut out = Vec::new();
         let mut done = false;
+        let mut marks = marks.iter();
+        // What there is after the number of the page: "of", or nothing that could be between it and how many there are.
+        let mut since = String::new();
         for inline in std::mem::take(&mut p.inlines) {
             let Inline::Text(text, format) = inline else {
                 out.push(inline);
@@ -958,7 +1032,8 @@ fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
             let mut plain = String::new();
             let mut chars = text.chars().peekable();
             while let Some(c) = chars.next() {
-                if !c.is_ascii_digit() || plain.chars().last().is_some_and(|l| l.is_alphanumeric() || matches!(l, '/' | '.' | ',') && done) {
+                if !c.is_ascii_digit() {
+                    since.push(c);
                     plain.push(c);
                     continue;
                 }
@@ -967,10 +1042,12 @@ fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
                     digits.push(d);
                 }
                 let value: usize = digits.parse().unwrap_or(usize::MAX);
-                let kind = if value == page + 1 && !done {
+                let tied = plain.chars().last().is_some_and(|l| l.is_alphanumeric() || matches!(l, '/' | '.' | ','));
+                let kind = if marks.next() == Some(&true) && i64::try_from(value).is_ok_and(|v| v == page) && !done {
                     done = true;
+                    since.clear();
                     Some(Counter::Page)
-                } else if value == pages && done {
+                } else if value == pages && done && !tied && since.trim().chars().count() < 5 {
                     Some(Counter::Pages)
                 } else {
                     None
@@ -982,7 +1059,10 @@ fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
                         }
                         out.push(Inline::Count(kind, digits, format));
                     }
-                    None => plain += &digits,
+                    None => {
+                        since += "#####";
+                        plain += &digits;
+                    }
                 }
             }
             if !plain.is_empty() {
@@ -995,9 +1075,10 @@ fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
 
 // ---------------------------------------------------------------- a section
 
-fn section(sheets: &mut [Sheet], edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2], formats: &mut Formats, habits: &Habits, places: &BTreeMap<usize, Vec<(f32, String)>>, notes: &mut Vec<Vec<Block>>) -> Section {
+fn section(sheets: &mut [Sheet], edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2], (offset, all): (i64, &Edgings), formats: &mut Formats, habits: &Habits, places: &BTreeMap<usize, Vec<(f32, String)>>, notes: &mut Vec<Vec<Block>>) -> Section {
     let (width, height) = (sheets[0].width, sheets[0].height);
-    let total = places_total(edges);
+    // How many pages there are, only when it is true.
+    let total = places_total(edges, offset).filter(|t| *t == all.count).unwrap_or(usize::MAX);
     // The margins: where most lines start and where the longest ones end.
     let (mut lefts, mut rights) = (Vec::new(), Vec::new());
     let (mut top, mut low) = (f32::MAX, f32::MIN);
@@ -1092,7 +1173,7 @@ fn section(sheets: &mut [Sheet], edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2],
         for (kind, rows, page) in list {
             let mut maker = Maker { formats, habits };
             let mut blocks: Vec<Block> = rows.iter().map(|l| Block::Paragraph(maker.paragraph(std::slice::from_ref(l), Room { left, right, page: *page }))).map(plain_label).collect();
-            count_pages(&mut blocks, *page, total);
+            count_pages(&mut blocks, &all.marks[*page][side], *page as i64 + offset, total);
             spaces(&mut blocks);
             match kind {
                 EdgeKind::Common => edging.common = blocks,
@@ -1169,9 +1250,9 @@ fn foot_notes(sheet: &mut Sheet, notes: &mut Vec<Vec<Block>>, formats: &mut Form
 }
 
 /// How many pages the document says it has: the number after that of the page.
-fn places_total(edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2]) -> usize {
+fn places_total(edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2], offset: i64) -> Option<usize> {
     let numbers = edges.iter().flatten().flat_map(|(_, rows, page)| rows.iter().map(move |r| (pattern(r).1, *page)));
-    numbers.filter_map(|(n, page)| n.windows(2).find(|w| w[0] == page as i64 + 1 && w[1] > page as i64).map(|w| w[1] as usize)).next().unwrap_or(usize::MAX)
+    numbers.filter_map(|(n, page)| n.windows(2).find(|w| w[0] == page as i64 + offset && w[1] >= w[0]).map(|w| w[1] as usize)).next()
 }
 
 fn plain_label(mut block: Block) -> Block {
@@ -1875,6 +1956,48 @@ pub fn shown(label: &Label) -> String {
     format!("{}{number}{}", label.before, label.after)
 }
 
+/// Counts the lists as Word will, and where it would show another number than the PDF, the item goes to a list of its own that
+/// starts with the right one. The numbers of the levels over it are written in that list, and not counted.
+fn same_numbers(written: &mut Written) {
+    let lists = &mut written.lists;
+    // For each list, the number that each level has now. None for a level that had no item yet.
+    let mut counts: HashMap<usize, Vec<Option<i64>>> = HashMap::new();
+    let mut moved: HashMap<(usize, usize), usize> = HashMap::new();
+    for section in &mut written.sections {
+        each_mut(&mut section.blocks, &mut |p| {
+            let (Some(item), Some(want)) = (p.item, p.number.clone().filter(|l| l.kind != "bullet")) else { return };
+            let (n, d) = (item.list, item.level);
+            let after = |list: usize, levels: &[Level], counts: &HashMap<usize, Vec<Option<i64>>>| -> Option<Vec<Option<i64>>> {
+                let label = &levels[d].label;
+                let mut now = counts.get(&list).cloned().unwrap_or_default();
+                now.resize(d + 1, None);
+                now[d] = Some(now[d].map_or(label.path.last().copied().unwrap_or(1), |c| c + 1));
+                let from = (d + 1).checked_sub(label.path.len())?;
+                let path: Option<Vec<i64>> = now[from..].iter().copied().collect();
+                (shown(&Label { path: path?, ..label.clone() }) == shown(&want)).then_some(now)
+            };
+            let own = moved.get(&(n, d)).copied();
+            for list in own.into_iter().chain([n]) {
+                if let Some(now) = after(list, &lists[list], &counts) {
+                    counts.insert(list, now);
+                    p.item = Some(Item { list, level: d });
+                    return;
+                }
+            }
+            let (last, over) = want.path.split_last().expect("a number has one");
+            let mut levels = lists[n].clone();
+            let before = over.iter().fold(want.before.clone(), |text, o| format!("{text}{o}."));
+            levels[d].label = Label { kind: want.kind, before, after: want.after.clone(), path: vec![*last] };
+            lists.push(levels);
+            let mut now = vec![None; d + 1];
+            now[d] = Some(*last);
+            counts.insert(lists.len() - 1, now);
+            moved.insert((n, d), lists.len() - 1);
+            p.item = Some(Item { list: lists.len() - 1, level: d });
+        });
+    }
+}
+
 /// The label goes back to the text: it was not a list.
 fn unlabel(p: &mut Paragraph) {
     if let Some((label, format)) = p.label.take() {
@@ -1932,7 +2055,7 @@ fn lists_of(written: &mut Written) {
                         if d < o.now.len() { o.now[d] = own } else { o.now.push(own) }
                         o.last = n;
                         p.item = Some(Item { list: o.list, level: d });
-                        p.label = None;
+                        p.number = p.label.take().map(|l| l.0);
                         return;
                     }
                     // One level more: it starts further in, right after the last one.
@@ -1945,7 +2068,7 @@ fn lists_of(written: &mut Written) {
                         o.left.push(x);
                         o.last = n;
                         p.item = Some(Item { list: o.list, level: levels.len() - 1 });
-                        p.label = None;
+                        p.number = p.label.take().map(|l| l.0);
                         return;
                     }
                 }
@@ -1964,7 +2087,7 @@ fn lists_of(written: &mut Written) {
                     lists.push(vec![level_of(&way)]);
                     open.push(Open { list: lists.len() - 1, now: vec![own], starts: vec![own], left: vec![x], last: n });
                     p.item = Some(Item { list: lists.len() - 1, level: 0 });
-                    p.label = None;
+                    p.number = p.label.take().map(|l| l.0);
                 }
                 None => unlabel(p),
             }
@@ -2165,6 +2288,112 @@ mod tests {
         assert_eq!(texts(&section.header.common), ["Offer of works"]);
         assert!(section.footer.common.iter().any(|b| matches!(b, Block::Paragraph(p) if p.inlines.iter().any(|i| matches!(i, Inline::Count(Counter::Page, ..))))));
         assert!(!texts(&section.blocks).iter().any(|t| t.contains("Offer")));
+    }
+
+    #[test]
+    fn lam_and_alef_in_one_drawing_keep_their_order() {
+        for (first, second) in [('\u{644}', '\u{627}'), ('\u{627}', '\u{644}')] {
+            let mut page = page(&[(70.0, 100.0, 10.0, "\u{645}\u{627}\u{644}\u{633}")]);
+            // From left to right it is drawn: meem, the drawing of lam and alef, seen.
+            page.letters[1].code = first;
+            page.letters[2].code = second;
+            (page.letters[2].x, page.letters[2].area) = (page.letters[1].x, page.letters[1].area);
+            page.letters[3].x -= 5.0;
+            page.letters[3].area[0] -= 5.0;
+            page.letters[3].area[2] -= 5.0;
+            let got = made(vec![page]);
+            assert_eq!(texts(&got.written.sections[0].blocks), ["\u{633}\u{644}\u{627}\u{645}"]);
+        }
+    }
+
+    /// The labels that Word will show, counted as it does.
+    fn numbers(rows: &[(f32, &str)]) -> Vec<String> {
+        let all: Vec<Text> = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(n, (x, label))| {
+                let y = 60.0 + 16.0 * n as f32;
+                let words = ["Alpha", "Bravo", "Coda", "Delta", "Echo", "Fox", "Golf", "Hotel", "India"];
+                [Some((*x, y, 10.0, *label)), (!label.ends_with(' ')).then_some((x + 50.0, y, 10.0, words[n]))]
+            })
+            .flatten()
+            .collect();
+        let got = made(vec![page(&all)]).written;
+        let mut counts: HashMap<usize, Vec<i64>> = HashMap::new();
+        let mut out = Vec::new();
+        each(&got.sections[0].blocks, &mut |p| {
+            let Some(item) = p.item else { return out.push(plain(&Block::Paragraph(p.clone())).trim_end().to_owned()) };
+            let label = &got.lists[item.list][item.level].label;
+            let now = counts.entry(item.list).or_default();
+            let before = now.get(item.level).copied();
+            now.resize(item.level, i64::MIN);
+            now.push(before.map_or(*label.path.last().unwrap(), |b| b + 1));
+            let path = now[item.level + 1 - label.path.len()..].to_vec();
+            assert!(!path.contains(&i64::MIN));
+            out.push(shown(&Label { path, ..label.clone() }));
+        });
+        out
+    }
+
+    #[test]
+    fn the_numbers_of_word_are_those_of_the_pdf() {
+        let same = |rows: &[(f32, &str)]| {
+            let got = numbers(rows);
+            let want: Vec<&str> = rows.iter().map(|r| r.1.trim_end()).collect();
+            assert_eq!(got.len(), want.len(), "{got:?}");
+            got.iter().zip(&want).for_each(|(g, w)| assert!(g == w || g.starts_with(&format!("{w}\t")), "{got:?} {want:?}"));
+        };
+        // A clause without text.
+        same(&[(70.0, "9."), (90.0, "9.1. "), (90.0, "9.2."), (90.0, "9.3."), (70.0, "10."), (90.0, "10.1."), (90.0, "10.2.")]);
+        // One that is not there at all.
+        same(&[(70.0, "9."), (90.0, "9.2."), (90.0, "9.3."), (70.0, "10."), (90.0, "10.1.")]);
+        same(&[(70.0, "1."), (70.0, "2."), (70.0, "3."), (70.0, "5."), (70.0, "6.")]);
+        same(&[(70.0, "7."), (70.0, "8."), (70.0, "9.")]);
+        same(&[(70.0, "a)"), (70.0, "b)"), (70.0, "d)"), (70.0, "e)")]);
+        same(&[(70.0, "1."), (90.0, "1.1."), (110.0, "1.1.1."), (110.0, "1.1.2."), (90.0, "1.2."), (110.0, "1.2.3."), (110.0, "1.2.4."), (70.0, "2."), (90.0, "2.1.")]);
+        same(&[(70.0, "1.2.3"), (70.0, "1.2.4"), (70.0, "1.2.6")]);
+    }
+
+    /// For each section, the number it starts with and whether its header counts.
+    fn counted(shown: &[&str]) -> Vec<(Option<i64>, bool)> {
+        let bodies = ["One", "Another", "Something else", "The last", "Fifth", "Sixth", "Seventh"];
+        let pages = shown.iter().enumerate().map(|(n, s)| page(&[(70.0, 40.0, 9.0, *s), (70.0, 100.0, 10.0, bodies[n]), (70.0, 130.0, 10.0, "And more of it")])).collect();
+        let counts = |s: &Section| s.header.common.iter().any(|b| matches!(b, Block::Paragraph(p) if p.inlines.iter().any(|i| matches!(i, Inline::Count(Counter::Page, ..)))));
+        made(pages).written.sections.iter().map(|s| (s.number, counts(s))).collect()
+    }
+
+    #[test]
+    fn pages_are_counted_from_the_number_that_they_show() {
+        assert_eq!(counted(&["Page 1", "Page 2", "Page 3"]), [(None, true)]);
+        assert_eq!(counted(&["Potato 0", "Potato 1", "Potato 2", "Potato 3"]), [(Some(0), true)]);
+        assert_eq!(counted(&["Page 112", "Page 113", "Page 114"]), [(Some(112), true)]);
+        // They start again in the middle.
+        assert_eq!(counted(&["Page 1", "Page 2", "Page 3", "Page 1", "Page 2", "Page 3"]), [(None, true), (Some(1), true)]);
+        // The same on every page is a text, also if it is the number of one of them.
+        assert_eq!(counted(&["Act 2", "Act 2", "Act 2", "Act 2"]), [(None, false)]);
+        assert_eq!(counted(&["Version 2.2, (c) 2022", "Version 2.2, (c) 2022", "Version 2.2, (c) 2022"]), [(None, false)]);
+        assert_eq!(counted(&["Version 2.2", "Version 2.2"]), [(None, false)]);
+        assert_eq!(counted(&["Version 1.1", "Version 1.1"]), [(None, false)]);
+    }
+
+    #[test]
+    fn how_many_pages_there_are_stands_beside_the_page() {
+        let header = |shown: [&str; 3]| {
+            let bodies = ["One", "Another", "Something else"];
+            let pages = (0..3).map(|n| page(&[(70.0, 40.0, 9.0, shown[n]), (70.0, 100.0, 10.0, bodies[n]), (70.0, 130.0, 10.0, "And more of it")])).collect();
+            let mut out = Vec::new();
+            each(&made(pages).written.sections[0].header.common, &mut |p| {
+                out.extend(p.inlines.iter().filter_map(|i| match i {
+                    Inline::Count(Counter::Page, ..) => Some("page"),
+                    Inline::Count(Counter::Pages, ..) => Some("pages"),
+                    _ => None,
+                }))
+            });
+            out
+        };
+        assert_eq!(header(["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"]), ["page", "pages"]);
+        assert_eq!(header(["1, version 3", "2, version 3", "3, version 3"]), ["page"]);
+        assert_eq!(header(["Rev 3, 1 of 3", "Rev 3, 2 of 3", "Rev 3, 3 of 3"]), ["page", "pages"]);
     }
 
     #[test]

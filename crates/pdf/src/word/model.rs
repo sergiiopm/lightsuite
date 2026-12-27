@@ -149,6 +149,8 @@ pub struct Paragraph {
     pub item: Option<Item>,
     /// What it had at the start, if it looks like a list. Its text is not in `inlines`.
     pub label: Option<(Label, u32)>,
+    /// The label of an item as the PDF shows it.
+    pub number: Option<Label>,
     pub tabs: Vec<Tab>,
     pub edges: Edges,
     pub behind: Option<Color>,
