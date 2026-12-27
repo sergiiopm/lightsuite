@@ -9,11 +9,7 @@ await at.documents("Doclight", [["C:\\Pruebas\\Propuesta de colaboración con el
 await at.documents("Sheetlight", [["C:\\Pruebas\\Cuentas\\Presupuesto 2027.xlsx", 52]]);
 const t = await at.start();
 t.page.on("console", (message) => console.log(message.text()));
-for (const colorScheme of ["light", "dark"]) {
-  await t.page.emulateMedia({ colorScheme });
-  await t.page.waitForTimeout(200);
-  await t.page.screenshot({ path: path.join(process.argv[2], `real ${colorScheme}.png`) });
-}
+await t.page.screenshot({ path: path.join(process.argv[2], "real.png") });
 console.log(await t.page.locator(".app-mark").evaluateAll((all) => all.every((one) => one.naturalWidth > 0)), await t.ask("window"));
 await t.stop();
 await at.clean();

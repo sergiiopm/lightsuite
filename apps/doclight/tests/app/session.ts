@@ -40,6 +40,7 @@ export async function startSession(root = app): Promise<Session> {
     url, browser,
     async open({ path: at = "", dark, slow, ...options } = {}) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "es-ES", colorScheme: dark ? "dark" : "light", ...options });
+      if (dark) await context.addInitScript(() => localStorage.getItem("doclight.settings") ?? localStorage.setItem("doclight.settings", JSON.stringify({ theme: "dark" })));
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.stack ?? error.message));

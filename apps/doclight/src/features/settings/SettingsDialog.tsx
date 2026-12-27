@@ -42,7 +42,7 @@ export default function SettingsDialog({ close }: PanelProps) {
             <Row>
               <Select label={t("settings.language")} value={getLanguageChoice()} onChange={(choice: LanguageChoice) => setLanguage(choice)}
                 options={[{ value: "system", label: t("settings.system") }, { value: "es", label: "Español" }, { value: "en", label: "English" }]} />
-              <Select label={t("settings.theme")} value={settings.theme} options={(["system", "light", "dark"] as const).map((value) => ({ value, label: t(`settings.${value}`) }))} onChange={(theme) => updateSettings({ theme })} />
+              <Select label={t("settings.theme")} value={settings.theme} options={(["light", "dark", "auto"] as const).map((value) => ({ value, label: t(`settings.${value === "auto" ? "system" : value}`) }))} onChange={(theme) => updateSettings({ theme })} />
               <Select label={t("settings.unit")} value={settings.unit} options={(["cm", "in", "pt"] as const).map((value) => ({ value, label: t(`settings.${value}`) }))} onChange={(unit) => updateSettings({ unit })} />
             </Row>
             <Checkbox checked={settings.showResolved} onChange={(showResolved) => updateSettings({ showResolved })}>{t("settings.showResolved")}</Checkbox>

@@ -1,12 +1,14 @@
 /** How the window was left. Personal, so it is not in the file. */
 import { createStore } from "@/app/store";
 
-export interface Prefs { theme: "system" | "light" | "dark"; script: boolean; /** A deck of others is seen as its script, when it has one of use. */ reading: boolean; spelling: boolean; /** The panel of comments, when there are any. */ comments: boolean; recentColors: string[]; recentFonts: string[] }
+export interface Prefs { theme: "light" | "dark"; script: boolean; /** A deck of others is seen as its script, when it has one of use. */ reading: boolean; spelling: boolean; /** The panel of comments, when there are any. */ comments: boolean; recentColors: string[]; recentFonts: string[] }
 const STORAGE = "slidelight.window";
-const defaults: Prefs = { theme: "system", script: true, reading: true, spelling: true, comments: false, recentColors: [], recentFonts: [] };
+const defaults: Prefs = { theme: "light", script: true, reading: true, spelling: true, comments: false, recentColors: [], recentFonts: [] };
 function read(): Prefs {
   try {
-    return { ...defaults, ...(JSON.parse(localStorage.getItem(STORAGE) ?? "{}") as Partial<Prefs>) };
+    const saved = JSON.parse(localStorage.getItem(STORAGE) ?? "{}") as Partial<Prefs>;
+    // The first betas followed Windows, and left "system" here.
+    return { ...defaults, ...saved, theme: saved.theme === "dark" ? "dark" : "light" };
   } catch {
     return defaults;
   }
@@ -25,19 +27,10 @@ const push = (list: string[], item: string, limit: number) => [item, ...list.fil
 export const rememberColor = (color: string): void => setPrefs({ recentColors: push(prefs.get().recentColors, color.toUpperCase(), 10) });
 export const rememberFont = (font: string): void => setPrefs({ recentFonts: push(prefs.get().recentFonts, font, 5) });
 
-const system = matchMedia("(prefers-color-scheme: dark)");
-export const isDark = (): boolean => {
-  const { theme } = prefs.get();
-  return theme === "dark" || (theme === "system" && system.matches);
-};
-const apply = () => void (document.documentElement.dataset.theme = isDark() ? "dark" : "light");
+export const isDark = (): boolean => prefs.get().theme === "dark";
+const apply = () => void (document.documentElement.dataset.theme = prefs.get().theme);
 export function followTheme(): void {
   apply();
   prefs.subscribe(apply);
-  system.addEventListener("change", apply);
 }
-/** Back to following the system when the choice is what the system has. */
-export function toggleTheme(): void {
-  const dark = !isDark();
-  setPrefs({ theme: dark === system.matches ? "system" : dark ? "dark" : "light" });
-}
+export const toggleTheme = (): void => setPrefs({ theme: isDark() ? "light" : "dark" });

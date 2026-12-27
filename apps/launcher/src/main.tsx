@@ -14,10 +14,6 @@ import { TitleBar } from "./TitleBar";
 import "./index.css";
 
 document.documentElement.lang = getLanguage();
-const dark = matchMedia("(prefers-color-scheme: dark)");
-const applyTheme = () => void (document.documentElement.dataset.theme = dark.matches ? "dark" : "light");
-applyTheme();
-dark.addEventListener("change", applyTheme);
 // The page is not a document: Windows has its own menu for the title, and the rest has none.
 window.addEventListener("contextmenu", (event) => event.preventDefault());
 

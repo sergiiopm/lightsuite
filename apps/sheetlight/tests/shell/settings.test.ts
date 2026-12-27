@@ -34,7 +34,7 @@ describe("settings", () => {
       defaultFont: { family: "  Arial ", size: 400 },
       csv: { delimiter: ";", encoding: "latin9", decimal: ",", saveDelimiter: "x" },
     });
-    expect(parsed.theme).toBe("system");
+    expect(parsed.theme).toBe("light");
     expect(parsed.recentFiles).toEqual(["C:\\a.xlsx"]);
     expect(parsed.defaultFont).toEqual({ family: "Arial", size: 11 });
     expect(parsed.csv).toEqual({ delimiter: ";", encoding: null, decimal: ",", saveDelimiter: null });
@@ -46,6 +46,12 @@ describe("settings", () => {
     expect(parseSettings(old).csv.saveDelimiter).toBeNull();
     expect(parseSettings({ ...old, region: "system" }).csv.saveDelimiter).toBe(";");
     expect(parseSettings({ csv: { saveDelimiter: "|" } }).csv.saveDelimiter).toBe("|");
+  });
+
+  it("is light until somebody chooses, also for who has the theme of Windows saved by an older one", () => {
+    expect(loadSettings(storage()).theme).toBe("light");
+    expect(loadSettings(storage({ "sheetlight-settings": JSON.stringify({ theme: "system" }) })).theme).toBe("light");
+    for (const theme of ["light", "dark", "auto"]) expect(loadSettings(storage({ "sheetlight-settings": JSON.stringify({ theme }) })).theme).toBe(theme);
   });
 
   it("migrates the scaffold theme key", () => {
@@ -80,7 +86,7 @@ describe("settings", () => {
   });
 
   it("resolves the system theme", () => {
-    expect(resolveTheme("system", "dark")).toBe("dark");
+    expect(resolveTheme("auto", "dark")).toBe("dark");
     expect(resolveTheme("light", "dark")).toBe("light");
   });
 });

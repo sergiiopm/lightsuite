@@ -9,7 +9,8 @@ import type { FunctionsLanguage } from "@/lib/locale";
  * `useSettings()` (src/hooks/use-settings.ts).
  */
 
-export type ThemePreference = "light" | "dark" | "system";
+/** "auto" is that of Windows. */
+export type ThemePreference = "light" | "dark" | "auto";
 
 /** How numbers and dates are written: as Windows says, or as in one of the two languages. */
 export type RegionChoice = "system" | FunctionsLanguage;
@@ -39,7 +40,7 @@ export const INITIAL_REGION: RegionChoice = "system";
 export const MAX_RECENT_FILES = 12;
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: "system",
+  theme: "light",
   recentFiles: [],
   defaultFont: { family: "Calibri", size: 11 },
   csv: { delimiter: null, encoding: null, decimal: null, saveDelimiter: null },
@@ -82,7 +83,8 @@ function pick<T>(value: unknown, allowed: Set<unknown>, fallback: T): T {
 /** Validates untrusted JSON into settings, field by field. */
 export function parseSettings(raw: unknown, legacyTheme?: string | null): AppSettings {
   const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const theme = pick<ThemePreference>(data.theme ?? legacyTheme, new Set(["light", "dark", "system"]), DEFAULT_SETTINGS.theme);
+  // Until 1.1.0-beta.6 everybody had "system" saved, without having chosen it. It is not one of them now.
+  const theme = pick<ThemePreference>(data.theme ?? legacyTheme, new Set(["light", "dark", "auto"]), DEFAULT_SETTINGS.theme);
   const recentFiles = Array.isArray(data.recentFiles)
     ? data.recentFiles.filter((p): p is string => typeof p === "string" && p.length > 0).slice(0, MAX_RECENT_FILES)
     : [];
