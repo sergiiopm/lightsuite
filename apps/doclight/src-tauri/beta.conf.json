@@ -1,7 +1,7 @@
 {
   "productName": "Doclight Beta",
   "mainBinaryName": "doclight-beta",
-  "version": "1.0.0-beta.9",
+  "version": "1.0.0-beta.10",
   "identifier": "com.doclight.beta",
   "bundle": {
     "publisher": "Doclight Beta"
