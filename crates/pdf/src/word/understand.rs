@@ -104,8 +104,15 @@ pub fn understand(pages: &[Option<Page>]) -> Understood {
     // What repeats on every page is once in the document, and is not counted here.
     let letters = sheets.iter().map(|s| s.words.iter().chain(s.turned.iter().flatten()).map(|w| format!("{}\u{1}", w.text())).collect::<String>().chars().filter(|c| (*c as u32) < IMAGE).collect()).collect();
     let mut lists = Vec::new();
+    let mut counted = 1;
     for range in edges.ranges(&sheets) {
-        let section = section(&mut sheets[range.clone()], &edges.edgings(range), &mut written.formats, &habits, &places, &mut written.notes);
+        let offset = edges.offsets[range.clone()].iter().rev().find_map(|o| *o);
+        let first = range.start as i64;
+        let mut section = section(&mut sheets[range.clone()], &edges.edgings(range), (offset.unwrap_or(1), &edges), &mut written.formats, &habits, &places, &mut written.notes);
+        if let Some(offset) = offset.filter(|o| *o != counted) {
+            section.number = Some(offset + first);
+            counted = offset;
+        }
         lists.push(section);
     }
     written.sections = lists;
@@ -775,6 +782,10 @@ fn habits(sheets: &[Sheet]) -> Habits {
 struct Edgings {
     /// For each page, what it says, to know when it changes, and its lines.
     pages: Vec<[(String, Vec<Line>); 2]>,
+    /// What to add to the place of each page in the file to have the number that it shows. None when it shows none.
+    offsets: Vec<Option<i64>>,
+    /// For each page, side and line, which of its numbers is the one of the page.
+    marks: Vec<[Vec<Vec<bool>>; 2]>,
     count: usize,
 }
 
@@ -871,8 +882,53 @@ impl Edgings {
             // When all the page repeats there is no way to know what is a header.
             let all = top.len() + low.len() >= rows[n].len() && rows[n].len() > 3;
             let (top, low) = if all { (vec![], vec![]) } else { (top, low) };
-            let says = |list: &[Line]| list.iter().map(|l| pattern(l).0).collect::<Vec<_>>().join("\n");
-            pages.push([(says(&top), top), (says(&low), low)]);
+            pages.push([(String::new(), top), (String::new(), low)]);
+        }
+        // A number that goes from one page to the next as the pages do is theirs. Any other is part of the text.
+        let mut offsets = vec![None; pages.len()];
+        let says: Vec<[(String, Vec<Vec<bool>>); 2]> = (0..pages.len())
+            .map(|n| {
+                [0, 1].map(|side| {
+                    let (mut out, mut marks) = (String::new(), Vec::new());
+                    for line in &pages[n][side].1 {
+                        let (text, numbers) = pattern(line);
+                        let mut own = Vec::new();
+                        let mut numbers = numbers.iter().enumerate();
+                        for c in text.chars() {
+                            let Some((k, v)) = (if c == '#' { numbers.next() } else { None }) else {
+                                out.push(c);
+                                continue;
+                            };
+                            let other = |step: i64| {
+                                let page = pages.get(usize::try_from(n as i64 + step).ok()?)?;
+                                let twin = page[side].1.iter().map(|l| (l, pattern(l))).find(|(l, p)| (l.base - line.base).abs() < 2.5 && p.0 == text)?;
+                                twin.1 .1.get(k).copied()
+                            };
+                            let near = [-2, -1, 1, 2].map(|step| (step, other(step)));
+                            let follows = near.iter().any(|(step, m)| *m == Some(v + step));
+                            // Nothing to compare with, as on a first page: only if it says that it is one, or says nothing else.
+                            let named = ["pag", "p\u{e1}g", "seite"].iter().any(|w| text.to_lowercase().contains(w)) || !text.chars().any(char::is_alphabetic);
+                            let alone = near.iter().all(|m| m.1.is_none()) && *v == n as i64 + 1 && named;
+                            let offset = v - n as i64;
+                            own.push((follows || alone) && offsets[n].is_none_or(|o| o == offset));
+                            if own.last() == Some(&true) {
+                                offsets[n] = Some(offset);
+                                out += &format!("#{offset}");
+                            } else {
+                                out += &format!("={v}");
+                            }
+                        }
+                        out.push('\n');
+                        marks.push(own);
+                    }
+                    (out, marks)
+                })
+            })
+            .collect();
+        let mut marks = Vec::new();
+        for (page, [top, low]) in pages.iter_mut().zip(says) {
+            (page[0].0, page[1].0) = (top.0, low.0);
+            marks.push([top.1, low.1]);
         }
         for (sheet, own) in sheets.iter_mut().zip(&pages) {
             let gone: Vec<(f32, f32)> = own.iter().flat_map(|e| &e.1).flat_map(|l| l.words()).map(|w| (w.x0, w.base)).collect();
@@ -881,7 +937,7 @@ impl Edgings {
                 sheet.words.retain(free);
             }
         }
-        Edgings { count: pages.len(), pages }
+        Edgings { count: pages.len(), pages, offsets, marks }
     }
 
     fn says(&self, page: usize) -> (&str, &str) {
@@ -891,6 +947,10 @@ impl Edgings {
     /// Whether some pages can have the same headers: one for the first, and one for all or for odd and even.
     fn fits(&self, range: &std::ops::Range<usize>) -> bool {
         let rest = range.start + 1..range.end;
+        // Word does not count from less than 0: the pages before the first number are of another section.
+        if range.clone().any(|p| self.offsets[p].is_some_and(|o| o + (range.start as i64) < 0)) {
+            return false;
+        }
         let even = |from: usize| (from..range.end).all(|p| self.says(p) == self.says(from));
         let parity = |from: usize| (from..range.end).all(|p| self.says(p) == self.says(from + (p - from) % 2));
         range.len() < 3 && even(range.start) || rest.is_empty() || even(rest.start) || range.len() > 3 && (parity(range.start) || parity(rest.start))
@@ -948,11 +1008,15 @@ enum EdgeKind {
 }
 
 /// The numbers of a header that count pages become counters.
-fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
-    for block in blocks {
+/// `marks`: for each line, which of its numbers is the one of the page.
+fn count_pages(blocks: &mut [Block], marks: &[Vec<bool>], page: i64, pages: usize) {
+    for (block, marks) in blocks.iter_mut().zip(marks) {
         let Block::Paragraph(p) = block else { continue };
         let mut out = Vec::new();
         let mut done = false;
+        let mut marks = marks.iter();
+        // What there is after the number of the page: "of", or nothing that could be between it and how many there are.
+        let mut since = String::new();
         for inline in std::mem::take(&mut p.inlines) {
             let Inline::Text(text, format) = inline else {
                 out.push(inline);
@@ -961,7 +1025,8 @@ fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
             let mut plain = String::new();
             let mut chars = text.chars().peekable();
             while let Some(c) = chars.next() {
-                if !c.is_ascii_digit() || plain.chars().last().is_some_and(|l| l.is_alphanumeric() || matches!(l, '/' | '.' | ',') && done) {
+                if !c.is_ascii_digit() {
+                    since.push(c);
                     plain.push(c);
                     continue;
                 }
@@ -970,10 +1035,12 @@ fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
                     digits.push(d);
                 }
                 let value: usize = digits.parse().unwrap_or(usize::MAX);
-                let kind = if value == page + 1 && !done {
+                let tied = plain.chars().last().is_some_and(|l| l.is_alphanumeric() || matches!(l, '/' | '.' | ','));
+                let kind = if marks.next() == Some(&true) && i64::try_from(value).is_ok_and(|v| v == page) && !done {
                     done = true;
+                    since.clear();
                     Some(Counter::Page)
-                } else if value == pages && done {
+                } else if value == pages && done && !tied && since.trim().chars().count() < 5 {
                     Some(Counter::Pages)
                 } else {
                     None
@@ -985,7 +1052,10 @@ fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
                         }
                         out.push(Inline::Count(kind, digits, format));
                     }
-                    None => plain += &digits,
+                    None => {
+                        since += "#####";
+                        plain += &digits;
+                    }
                 }
             }
             if !plain.is_empty() {
@@ -998,9 +1068,10 @@ fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
 
 // ---------------------------------------------------------------- a section
 
-fn section(sheets: &mut [Sheet], edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2], formats: &mut Formats, habits: &Habits, places: &BTreeMap<usize, Vec<(f32, String)>>, notes: &mut Vec<Vec<Block>>) -> Section {
+fn section(sheets: &mut [Sheet], edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2], (offset, all): (i64, &Edgings), formats: &mut Formats, habits: &Habits, places: &BTreeMap<usize, Vec<(f32, String)>>, notes: &mut Vec<Vec<Block>>) -> Section {
     let (width, height) = (sheets[0].width, sheets[0].height);
-    let total = places_total(edges);
+    // How many pages there are, only when it is true.
+    let total = places_total(edges, offset).filter(|t| *t == all.count).unwrap_or(usize::MAX);
     // The margins: where most lines start and where the longest ones end.
     let (mut lefts, mut rights) = (Vec::new(), Vec::new());
     let (mut top, mut low) = (f32::MAX, f32::MIN);
@@ -1095,7 +1166,7 @@ fn section(sheets: &mut [Sheet], edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2],
         for (kind, rows, page) in list {
             let mut maker = Maker { formats, habits };
             let mut blocks: Vec<Block> = rows.iter().map(|l| Block::Paragraph(maker.paragraph(std::slice::from_ref(l), Room { left, right, page: *page }))).map(plain_label).collect();
-            count_pages(&mut blocks, *page, total);
+            count_pages(&mut blocks, &all.marks[*page][side], *page as i64 + offset, total);
             spaces(&mut blocks);
             match kind {
                 EdgeKind::Common => edging.common = blocks,
@@ -1172,9 +1243,9 @@ fn foot_notes(sheet: &mut Sheet, notes: &mut Vec<Vec<Block>>, formats: &mut Form
 }
 
 /// How many pages the document says it has: the number after that of the page.
-fn places_total(edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2]) -> usize {
+fn places_total(edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2], offset: i64) -> Option<usize> {
     let numbers = edges.iter().flatten().flat_map(|(_, rows, page)| rows.iter().map(move |r| (pattern(r).1, *page)));
-    numbers.filter_map(|(n, page)| n.windows(2).find(|w| w[0] == page as i64 + 1 && w[1] > page as i64).map(|w| w[1] as usize)).next().unwrap_or(usize::MAX)
+    numbers.filter_map(|(n, page)| n.windows(2).find(|w| w[0] == page as i64 + offset && w[1] >= w[0]).map(|w| w[1] as usize)).next()
 }
 
 fn plain_label(mut block: Block) -> Block {
@@ -2257,6 +2328,48 @@ mod tests {
         same(&[(70.0, "a)"), (70.0, "b)"), (70.0, "d)"), (70.0, "e)")]);
         same(&[(70.0, "1."), (90.0, "1.1."), (110.0, "1.1.1."), (110.0, "1.1.2."), (90.0, "1.2."), (110.0, "1.2.3."), (110.0, "1.2.4."), (70.0, "2."), (90.0, "2.1.")]);
         same(&[(70.0, "1.2.3"), (70.0, "1.2.4"), (70.0, "1.2.6")]);
+    }
+
+    /// For each section, the number it starts with and whether its header counts.
+    fn counted(shown: &[&str]) -> Vec<(Option<i64>, bool)> {
+        let bodies = ["One", "Another", "Something else", "The last", "Fifth", "Sixth", "Seventh"];
+        let pages = shown.iter().enumerate().map(|(n, s)| page(&[(70.0, 40.0, 9.0, *s), (70.0, 100.0, 10.0, bodies[n]), (70.0, 130.0, 10.0, "And more of it")])).collect();
+        let counts = |s: &Section| s.header.common.iter().any(|b| matches!(b, Block::Paragraph(p) if p.inlines.iter().any(|i| matches!(i, Inline::Count(Counter::Page, ..)))));
+        made(pages).written.sections.iter().map(|s| (s.number, counts(s))).collect()
+    }
+
+    #[test]
+    fn pages_are_counted_from_the_number_that_they_show() {
+        assert_eq!(counted(&["Page 1", "Page 2", "Page 3"]), [(None, true)]);
+        assert_eq!(counted(&["Potato 0", "Potato 1", "Potato 2", "Potato 3"]), [(Some(0), true)]);
+        assert_eq!(counted(&["Page 112", "Page 113", "Page 114"]), [(Some(112), true)]);
+        // They start again in the middle.
+        assert_eq!(counted(&["Page 1", "Page 2", "Page 3", "Page 1", "Page 2", "Page 3"]), [(None, true), (Some(1), true)]);
+        // The same on every page is a text, also if it is the number of one of them.
+        assert_eq!(counted(&["Act 2", "Act 2", "Act 2", "Act 2"]), [(None, false)]);
+        assert_eq!(counted(&["Version 2.2, (c) 2022", "Version 2.2, (c) 2022", "Version 2.2, (c) 2022"]), [(None, false)]);
+        assert_eq!(counted(&["Version 2.2", "Version 2.2"]), [(None, false)]);
+        assert_eq!(counted(&["Version 1.1", "Version 1.1"]), [(None, false)]);
+    }
+
+    #[test]
+    fn how_many_pages_there_are_stands_beside_the_page() {
+        let header = |shown: [&str; 3]| {
+            let bodies = ["One", "Another", "Something else"];
+            let pages = (0..3).map(|n| page(&[(70.0, 40.0, 9.0, shown[n]), (70.0, 100.0, 10.0, bodies[n]), (70.0, 130.0, 10.0, "And more of it")])).collect();
+            let mut out = Vec::new();
+            each(&made(pages).written.sections[0].header.common, &mut |p| {
+                out.extend(p.inlines.iter().filter_map(|i| match i {
+                    Inline::Count(Counter::Page, ..) => Some("page"),
+                    Inline::Count(Counter::Pages, ..) => Some("pages"),
+                    _ => None,
+                }))
+            });
+            out
+        };
+        assert_eq!(header(["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"]), ["page", "pages"]);
+        assert_eq!(header(["1, version 3", "2, version 3", "3, version 3"]), ["page"]);
+        assert_eq!(header(["Rev 3, 1 of 3", "Rev 3, 2 of 3", "Rev 3, 3 of 3"]), ["page", "pages"]);
     }
 
     #[test]

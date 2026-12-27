@@ -214,6 +214,7 @@ impl Writer<'_> {
                 part.headers.clear();
                 part.footers.clear();
                 part.title_page = section.header.first.is_some() || section.footer.first.is_some();
+                part.page_numbers = section.number.filter(|_| at == 0).map(|n| docx::model::PageNumbers { start: Some(n), format: None });
                 part.columns.count = 1;
                 if let Some(widths) = widths {
                     part.columns.count = widths.len() as i64;
