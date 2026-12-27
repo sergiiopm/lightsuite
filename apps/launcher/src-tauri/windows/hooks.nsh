@@ -4,11 +4,12 @@
 ; Where Windows writes that the user turned it off in the list of what starts with the PC.
 !define LIGHTSUITE_APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
-; The apps that the one before carried have other names, and would stay there for ever. Not before Lightsuite is closed,
-; because whoever does not want to close it goes on with the one that they have.
+; The apps that the one before carried have other names, and would stay there for ever. Only them, because the folder is the one
+; that somebody chose, and can have an `apps` of theirs. Not before Lightsuite is closed, because whoever does not want to
+; close it goes on with the one that they have.
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
-  RMDir /r "$INSTDIR\apps"
+  Delete "$INSTDIR\apps\* Beta_*_x64-setup.exe"
 !macroend
 
 ; An update does not bring back what somebody took out by hand.
