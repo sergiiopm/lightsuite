@@ -86,7 +86,7 @@ The same day, before publishing. A second reviewer looked only at these correcti
 
 Of the notes, an app whose update is cut is now repaired too, with or without a window, and the limit of a release that does not start is in the README.
 
-The second reviewer left two things. One is a sentence of the README, corrected. The other stays as a known limit: if the repair of fault 1 finds that another program is reading the exe that was cut, NSIS skips the file without saying so and the note goes away. It takes a cut first, and it was only seen by forcing it. For the next version, the note should only go away if the exe can say its version.
+The second reviewer left two things. One is a sentence of the README, corrected. The other stays as a known limit: if the repair of fault 1 finds that another program is reading the exe that was cut, NSIS skips the file without saying so and the note goes away. It takes a cut first, and it was only seen by forcing it. Corrected in beta 5: the note only goes away when the exe on the disk is as long as the one inside.
 
 The update was tried in a clean Windows 11, in a virtual machine, against a false GitHub with a newer version signed with the real key. Nothing failed:
 

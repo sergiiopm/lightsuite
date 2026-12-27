@@ -49,7 +49,7 @@ Only Lightsuite is looked for and downloaded, because it brings the apps.
 - If an app newer than the one that Lightsuite carries loses its `uninstall.exe`, "Install" puts the older one.
 - A list of recent documents with 100,000 entries takes 25 seconds to show. The apps keep 30.
 - If something fails while the window is closed, nobody says it. The next time, the app is shown as it is.
-- Lightsuite whose own update was cut is put right by Windows the next time that the user comes in. If another program is reading its exe at that very moment, the installer skips it without saying so, and Lightsuite has to be installed again by hand.
+- Lightsuite whose own update was cut is put right by Windows the next time that the user comes in. If another program is reading its exe at that very moment, it is not, and Windows tries again the time after.
 - What an app without a window does, or one of another user of the PC, is not seen.
 - The recent documents cannot be removed from here.
 - The installer is not signed with a certificate that Windows knows, so Windows warns before running it the first time, and with Smart App Control on it may not run at all. The updates do not warn.
