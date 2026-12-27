@@ -112,6 +112,7 @@ pub fn understand(pages: &[Option<Page>]) -> Understood {
     join_pages(&mut written.sections);
     justified(&mut written);
     lists_of(&mut written);
+    same_numbers(&mut written);
     headings(&mut written);
     Understood { written, losses, letters }
 }
@@ -1872,6 +1873,48 @@ pub fn shown(label: &Label) -> String {
     format!("{}{number}{}", label.before, label.after)
 }
 
+/// Counts the lists as Word will, and where it would show another number than the PDF, the item goes to a list of its own that
+/// starts with the right one. The numbers of the levels over it are written in that list, and not counted.
+fn same_numbers(written: &mut Written) {
+    let lists = &mut written.lists;
+    // For each list, the number that each level has now. None for a level that had no item yet.
+    let mut counts: HashMap<usize, Vec<Option<i64>>> = HashMap::new();
+    let mut moved: HashMap<(usize, usize), usize> = HashMap::new();
+    for section in &mut written.sections {
+        each_mut(&mut section.blocks, &mut |p| {
+            let (Some(item), Some(want)) = (p.item, p.number.clone().filter(|l| l.kind != "bullet")) else { return };
+            let (n, d) = (item.list, item.level);
+            let after = |list: usize, levels: &[Level], counts: &HashMap<usize, Vec<Option<i64>>>| -> Option<Vec<Option<i64>>> {
+                let label = &levels[d].label;
+                let mut now = counts.get(&list).cloned().unwrap_or_default();
+                now.resize(d + 1, None);
+                now[d] = Some(now[d].map_or(label.path.last().copied().unwrap_or(1), |c| c + 1));
+                let from = (d + 1).checked_sub(label.path.len())?;
+                let path: Option<Vec<i64>> = now[from..].iter().copied().collect();
+                (shown(&Label { path: path?, ..label.clone() }) == shown(&want)).then_some(now)
+            };
+            let own = moved.get(&(n, d)).copied();
+            for list in own.into_iter().chain([n]) {
+                if let Some(now) = after(list, &lists[list], &counts) {
+                    counts.insert(list, now);
+                    p.item = Some(Item { list, level: d });
+                    return;
+                }
+            }
+            let (last, over) = want.path.split_last().expect("a number has one");
+            let mut levels = lists[n].clone();
+            let before = over.iter().fold(want.before.clone(), |text, o| format!("{text}{o}."));
+            levels[d].label = Label { kind: want.kind, before, after: want.after.clone(), path: vec![*last] };
+            lists.push(levels);
+            let mut now = vec![None; d + 1];
+            now[d] = Some(*last);
+            counts.insert(lists.len() - 1, now);
+            moved.insert((n, d), lists.len() - 1);
+            p.item = Some(Item { list: lists.len() - 1, level: d });
+        });
+    }
+}
+
 /// The label goes back to the text: it was not a list.
 fn unlabel(p: &mut Paragraph) {
     if let Some((label, format)) = p.label.take() {
@@ -1929,7 +1972,7 @@ fn lists_of(written: &mut Written) {
                         if d < o.now.len() { o.now[d] = own } else { o.now.push(own) }
                         o.last = n;
                         p.item = Some(Item { list: o.list, level: d });
-                        p.label = None;
+                        p.number = p.label.take().map(|l| l.0);
                         return;
                     }
                     // One level more: it starts further in, right after the last one.
@@ -1942,7 +1985,7 @@ fn lists_of(written: &mut Written) {
                         o.left.push(x);
                         o.last = n;
                         p.item = Some(Item { list: o.list, level: levels.len() - 1 });
-                        p.label = None;
+                        p.number = p.label.take().map(|l| l.0);
                         return;
                     }
                 }
@@ -1961,7 +2004,7 @@ fn lists_of(written: &mut Written) {
                     lists.push(vec![level_of(&way)]);
                     open.push(Open { list: lists.len() - 1, now: vec![own], starts: vec![own], left: vec![x], last: n });
                     p.item = Some(Item { list: lists.len() - 1, level: 0 });
-                    p.label = None;
+                    p.number = p.label.take().map(|l| l.0);
                 }
                 None => unlabel(p),
             }
@@ -2166,6 +2209,54 @@ mod tests {
             let got = made(vec![page]);
             assert_eq!(texts(&got.written.sections[0].blocks), ["\u{633}\u{644}\u{627}\u{645}"]);
         }
+    }
+
+    /// The labels that Word will show, counted as it does.
+    fn numbers(rows: &[(f32, &str)]) -> Vec<String> {
+        let all: Vec<Text> = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(n, (x, label))| {
+                let y = 60.0 + 16.0 * n as f32;
+                let words = ["Alpha", "Bravo", "Coda", "Delta", "Echo", "Fox", "Golf", "Hotel", "India"];
+                [Some((*x, y, 10.0, *label)), (!label.ends_with(' ')).then_some((x + 50.0, y, 10.0, words[n]))]
+            })
+            .flatten()
+            .collect();
+        let got = made(vec![page(&all)]).written;
+        let mut counts: HashMap<usize, Vec<i64>> = HashMap::new();
+        let mut out = Vec::new();
+        each(&got.sections[0].blocks, &mut |p| {
+            let Some(item) = p.item else { return out.push(plain(&Block::Paragraph(p.clone())).trim_end().to_owned()) };
+            let label = &got.lists[item.list][item.level].label;
+            let now = counts.entry(item.list).or_default();
+            let before = now.get(item.level).copied();
+            now.resize(item.level, i64::MIN);
+            now.push(before.map_or(*label.path.last().unwrap(), |b| b + 1));
+            let path = now[item.level + 1 - label.path.len()..].to_vec();
+            assert!(!path.contains(&i64::MIN));
+            out.push(shown(&Label { path, ..label.clone() }));
+        });
+        out
+    }
+
+    #[test]
+    fn the_numbers_of_word_are_those_of_the_pdf() {
+        let same = |rows: &[(f32, &str)]| {
+            let got = numbers(rows);
+            let want: Vec<&str> = rows.iter().map(|r| r.1.trim_end()).collect();
+            assert_eq!(got.len(), want.len(), "{got:?}");
+            got.iter().zip(&want).for_each(|(g, w)| assert!(g == w || g.starts_with(&format!("{w}\t")), "{got:?} {want:?}"));
+        };
+        // A clause without text.
+        same(&[(70.0, "9."), (90.0, "9.1. "), (90.0, "9.2."), (90.0, "9.3."), (70.0, "10."), (90.0, "10.1."), (90.0, "10.2.")]);
+        // One that is not there at all.
+        same(&[(70.0, "9."), (90.0, "9.2."), (90.0, "9.3."), (70.0, "10."), (90.0, "10.1.")]);
+        same(&[(70.0, "1."), (70.0, "2."), (70.0, "3."), (70.0, "5."), (70.0, "6.")]);
+        same(&[(70.0, "7."), (70.0, "8."), (70.0, "9.")]);
+        same(&[(70.0, "a)"), (70.0, "b)"), (70.0, "d)"), (70.0, "e)")]);
+        same(&[(70.0, "1."), (90.0, "1.1."), (110.0, "1.1.1."), (110.0, "1.1.2."), (90.0, "1.2."), (110.0, "1.2.3."), (110.0, "1.2.4."), (70.0, "2."), (90.0, "2.1.")]);
+        same(&[(70.0, "1.2.3"), (70.0, "1.2.4"), (70.0, "1.2.6")]);
     }
 
     #[test]
