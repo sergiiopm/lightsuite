@@ -133,7 +133,8 @@ pub fn run() {
             let files = files_in(&arguments, Path::new(&folder));
             if !files.is_empty() {
                 app.state::<Arc<Allowed>>().add(&files);
-                let _ = app.emit("open-files", files);
+                app.state::<Startup>().add(files);
+                let _ = app.emit("open-files", ());
             }
             window::focus(app);
         }))

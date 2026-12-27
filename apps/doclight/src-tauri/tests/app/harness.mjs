@@ -42,7 +42,8 @@ export async function place(exe) {
   const data = path.join(folder, "data");
   await mkdir(data);
 
-  async function start(files = [], more = {}, program = exe) {
+  /** `later` are files that are opened from outside while it starts, as the Explorer does with several. */
+  async function start(files = [], { later = [], ...more } = {}, program = exe) {
     const port = await freePort();
     const env = { ...process.env, DOCLIGHT_DATA_DIR: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, ...more };
     const host = spawn(path.join(tauri, "target/debug/examples/hidden.exe"), [program, ...files], { env, stdio: ["pipe", "pipe", "inherit"] });
@@ -54,6 +55,9 @@ export async function place(exe) {
       host.stdin.write(`${line}\n`);
       return (await lines.next()).value;
     };
+    // The first one has to be the first.
+    if (later.length) await new Promise((resolve) => setTimeout(resolve, 100));
+    for (const one of later) await ask(`run ${one}`);
     let browser;
     const connect = async () => {
       browser = undefined;

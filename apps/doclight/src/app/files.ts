@@ -497,6 +497,9 @@ async function recover(): Promise<void> {
   }
 }
 
+/** What was opened from outside and nobody has taken yet. */
+export const openWaiting = async () => openPaths(await backend.startupFiles());
+
 /** The first documents of the window. */
 export async function start(): Promise<void> {
   const [paths, blank] = await Promise.all([backend.startupFiles(), backend.newDocx()]);
@@ -505,6 +508,8 @@ export async function start(): Promise<void> {
   else addDocument(blank, { title: untitled() }).editor.view.focus();
   prepareSpare();
   void backend.ready();
+  // Those that came before the page was listening.
+  await openWaiting();
   await recover();
 }
 

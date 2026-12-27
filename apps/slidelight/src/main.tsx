@@ -7,7 +7,7 @@ import { installTooltips } from "@/ui/tooltip";
 import App from "~/App";
 import { notify } from "@/app/messages";
 import { BackendError, backend, describeError } from "~/app/backend";
-import { acceptDrops, closeAll, keepSnapshots, openPaths, start, watchFiles } from "~/app/files";
+import { acceptDrops, closeAll, keepSnapshots, openWaiting, start, watchFiles } from "~/app/files";
 import { followTheme } from "~/app/prefs";
 import { product, readProduct } from "~/app/product";
 import { installPictures } from "~/looks/pictures";
@@ -47,7 +47,7 @@ keepSnapshots();
 acceptDrops();
 installPictures();
 installClipboard();
-backend.onOpenFiles((paths) => void openPaths(paths));
+backend.onOpenFiles(() => void openWaiting());
 backend.onCloseRequested(() => {
   // Its questions would come up behind the presentation.
   leave();

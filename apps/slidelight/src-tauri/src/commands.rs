@@ -22,8 +22,15 @@ type Documents<'a> = State<'a, Arc<Store>>;
 type Recents<'a> = State<'a, Arc<RecentFiles>>;
 type Permits<'a> = State<'a, Arc<Allowed>>;
 
-/// Files given when the app started.
+/// The files that wait to be opened, those of the start and those of later ones. When several are opened at
+/// once with the app closed, all but the first come before the page can listen.
 pub struct Startup(pub Mutex<Vec<String>>);
+
+impl Startup {
+    pub fn add(&self, files: Vec<String>) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).extend(files);
+    }
+}
 
 async fn work<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(run).await.map_err(Error::unknown)?

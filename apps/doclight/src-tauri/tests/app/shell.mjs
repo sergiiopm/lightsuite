@@ -105,6 +105,21 @@ async function files() {
     async "nothing failed in the page"(t) {
       assert.deepEqual(t.errors, []);
     },
+    async "several files opened at once with the app closed all come"(t) {
+      await t.stop();
+      const names = ["uno", "dos", "tres", "cuatro"];
+      for (const name of [...names, "cinco"]) await cp(path.join(corpus, "01-runs-es.docx"), at.file(`${name}.docx`));
+      const [one, ...later] = names.map((name) => at.file(`${name}.docx`));
+      const next = await open(at, [one], { later });
+      const all = async () => (await next.page.locator(".tab-name").allTextContents()).sort().join();
+      await until(async () => (await all()) === [...names].sort().join(), "not all are open");
+      // And one more when it is open.
+      await next.ask(`run ${at.file("cinco.docx")}`);
+      await isTab(next, "cinco");
+      assert.equal(await all(), [...names, "cinco"].sort().join());
+      assert.deepEqual(next.errors, []);
+      return next;
+    },
   }, first);
   await at.clean();
   return failed;

@@ -241,9 +241,10 @@ export interface Backend {
   // Startup
   /** Shows the window. Call it once the first screen is painted. */
   ready(): Promise<void>;
-  /** Files given at startup. Later ones arrive through `onOpenFiles`. */
+  /** The files that wait to be opened, those of the start and those of later ones. Each one is given once. */
   startupFiles(): Promise<string[]>;
-  onOpenFiles(listener: (paths: string[]) => void): Unlisten;
+  /** There are more files in `startupFiles`, from a later start. */
+  onOpenFiles(listener: () => void): Unlisten;
   onFileChanged(listener: (change: FileChange) => void): Unlisten;
 
   // Window

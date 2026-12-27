@@ -1,6 +1,6 @@
 /** Wires the window, the documents and the features once the shell is on the page. */
 import { backend } from "@/app/backend";
-import { acceptDrops, closeAll, keepSnapshots, openLink, openPaths, start, watchFiles } from "@/app/files";
+import { acceptDrops, closeAll, keepSnapshots, openLink, openWaiting, start, watchFiles } from "@/app/files";
 import { followFonts } from "@/app/fonts";
 import { host, readRegion } from "@/app/host";
 import { getLanguage } from "@/app/i18n";
@@ -40,7 +40,7 @@ export async function startApp(): Promise<void> {
   keepSnapshots();
   followFonts();
   acceptDrops();
-  backend.onOpenFiles((paths) => void openPaths(paths));
+  backend.onOpenFiles(() => void openWaiting());
   backend.onCloseRequested(closeAll);
   let title = "";
   const showTitle = () => {

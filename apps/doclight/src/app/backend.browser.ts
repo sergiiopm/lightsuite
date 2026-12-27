@@ -83,7 +83,9 @@ function dropSnapshot(key: string) {
 }
 const failures = new Map<string, ErrorCode>();
 let held: { id: string; document: Open } | null = null;
-const opening = new Signal<string[]>();
+/** Files to open. `?open=a.docx&open=b.md` in the address gives the first ones. */
+const waiting = typeof location === "undefined" ? [] : new URLSearchParams(location.search).getAll("open");
+const opening = new Signal<void>();
 const changes = new Signal<FileChange>();
 const closing = new Signal<void>();
 const maximizing = new Signal<boolean>();
@@ -319,8 +321,7 @@ const methods: Backend = {
   exportPdf: async (path) => ({ path, name: nameOf(path) }),
 
   ready: async () => {},
-  /** `?open=a.docx&open=b.md` in the address opens those files. */
-  startupFiles: async () => new URLSearchParams(location.search).getAll("open"),
+  startupFiles: async () => waiting.splice(0),
   onOpenFiles: opening.on,
   onFileChanged: changes.on,
 
@@ -368,7 +369,10 @@ const controls: BrowserControls = {
   brokenFonts: named("brokenFont"),
   failNext: (method, code) => void failures.set(method, code),
   silence: (method) => void silent.add(method),
-  openFiles: opening.emit,
+  openFiles(paths) {
+    waiting.push(...paths);
+    opening.emit();
+  },
   changeOnDisk: changes.emit,
   requestClose,
 };

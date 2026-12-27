@@ -162,6 +162,19 @@ export const failed = await run("files", {
     await t.page.waitForSelector('.notice[data-tone="error"]:has-text("bad.pptx")');
     await t.tabsAre("*Presentación 1");
   },
+  async "several files opened at once with the app closed all come"(t) {
+    await t.stop();
+    const names = ["uno", "dos", "tres", "cuatro"];
+    for (const name of [...names, "cinco"]) await writeFile(p.file(`${name}.pptx`), original);
+    const [first, ...later] = names.map((name) => p.file(`${name}.pptx`));
+    const next = await start([first], { later });
+    const open = async () => (await next.tabs()).replace("*", "").split(" | ").sort().join();
+    await until(async () => (await open()) === [...names].sort().join(), "not all are open");
+    // And one more when it is open.
+    await next.ask(`run ${p.file("cinco.pptx")}`);
+    await until(async () => (await open()) === [...names, "cinco"].sort().join(), "the last one is not open");
+    return next;
+  },
 }, await start([text]));
 await p.clean();
 process.exit(failed);

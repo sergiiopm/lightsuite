@@ -43,7 +43,8 @@ export async function place(exe = app) {
   // A test that fails may leave a window that nobody else knows.
   const hosts = new Set();
 
-  async function start(files = [], { lang = "es-ES", reading = false, ...more } = {}, program = exe) {
+  /** `later` are files that are opened from outside while it starts, as the Explorer does with several. */
+  async function start(files = [], { lang = "es-ES", reading = false, later = [], ...more } = {}, program = exe) {
     // WebView2 picks the port and writes it in its own folder, so tests side by side never share a window.
     const active = path.join(data, "EBWebView/DevToolsActivePort");
     await rm(active, { force: true });
@@ -59,6 +60,9 @@ export async function place(exe = app) {
       host.stdin.write(`${line}\n`);
       return (await lines.next()).value;
     };
+    // The first one has to be the first.
+    if (later.length) await new Promise((resolve) => setTimeout(resolve, 100));
+    for (const one of later) await ask(`run ${one}`);
     let browser;
     const connect = async () => {
       browser = undefined;
