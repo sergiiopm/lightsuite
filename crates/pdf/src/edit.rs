@@ -222,7 +222,7 @@ impl Editing {
     }
 
     /// Takes off the claim to be PDF/A or PDF/UA that the change makes false, and says so.
-    fn breaks(&mut self, standard: &str, why: &str) -> Result<()> {
+    pub(crate) fn breaks(&mut self, standard: &str, why: &str) -> Result<()> {
         let doc = self.file.before();
         let named = if standard == "pdfaid" { "PDF/A" } else { "PDF/UA" };
         let Some(claim) = claims(doc).into_iter().find(|c| c.starts_with(named)) else { return Ok(()) };

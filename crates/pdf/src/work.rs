@@ -2,6 +2,7 @@
 //! of memory, which is where the app has to run them: see [`crate::child::write`].
 
 use crate::compose::{compose, Pick};
+use crate::layer::{self, Layer};
 use crate::object::{self, File};
 use crate::order::Order;
 use crate::pdfium::Engine;
@@ -151,6 +152,11 @@ impl Work<'_> {
                     made.outcome
                 }
             },
+            // Only the app says this, with the words that it has recognised.
+            ["layer", layers] => {
+                let layers: Vec<Layer> = serde_json::from_str(layers).map_err(|e| Error::Refused(format!("a text that is not one: {e}")))?;
+                layer::add(&bytes, password, &layers)?
+            }
             ["protect", new] => protect::protect(&bytes, password, new)?,
             ["unprotect"] => protect::unprotect(&bytes, password.unwrap_or(""))?,
             _ => return Err(Error::Refused("unknown command".into())),

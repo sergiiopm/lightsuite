@@ -3,8 +3,10 @@
 #![cfg(windows)]
 
 use pdf::facts::Shot;
+use pdf::layer::Layer;
 use pdf::order::{Lock, Size};
 use pdf::session::{Desk, Edit, Session, Source};
+use pdf::work::Work;
 use pdf::Error;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -367,4 +369,118 @@ fn a_copy_fills_in_apart_with_a_password_and_in_a_joined_file() {
     s.edit(Edit::Remove { sheets: order[..2].to_vec() }, false).unwrap();
     write(&mut s, 0, "f");
     assert_eq!(written(&desk, &s), ["f", "d"]);
+}
+
+/// The same file with a word that is not seen on each of those pages, as the recogniser leaves it.
+fn recognised(desk: &Desk, from: &Source, words: &[(usize, &str)]) -> Arc<Source> {
+    let word = |text: &str| pdf::layer::Word { text: text.into(), from: [50.0, 200.0], to: [150.0, 200.0] };
+    let layers: Vec<Layer> = words.iter().map(|(page, text)| Layer { page: *page, lines: vec![pdf::layer::Line { tall: 20.0, words: vec![word(text)] }] }).collect();
+    let words = vec!["layer".into(), serde_json::to_string(&layers).unwrap()];
+    let work = Work { words, files: vec![from.bytes.clone()], password: from.password.clone(), pdfium: &desk.pdfium };
+    let mut made = None;
+    // By the way of the app, which compares it with the one before.
+    pdf::child::write(&desk.program, work, |outcome| {
+        made = Some(outcome);
+        Ok(())
+    })
+    .unwrap();
+    let made = made.unwrap();
+    Arc::new(Source::open(desk, &from.name, made.bytes, from.password.clone()).unwrap().made(made.lost))
+}
+
+/// The words of each page, in one line each.
+fn said(desk: &Desk, session: &Session) -> Vec<String> {
+    let job = session.job();
+    words(desk, job.run().unwrap().bytes, job.password().as_deref()).iter().map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).collect()
+}
+
+#[test]
+fn recognised_text_is_one_step_of_the_same_document() {
+    let Some(desk) = desk() else { return };
+    let bytes = file(&["uno", "dos", "tres"]);
+    let mut s = Session::open(&desk, "a.pdf", bytes.clone(), None).unwrap();
+    // What was done before goes on being there.
+    write(&mut s, 0, "Ana");
+    edit(&mut s, r#"{"do":"copy","sheets":[1],"to":3}"#);
+    edit(&mut s, r#"{"do":"turn","sheets":[2],"by":90}"#);
+    let ids = s.order();
+    let before = s.revision();
+    let new = recognised(&desk, s.base(), &[(0, "añadido"), (1, "leído")]);
+    assert!(new.bytes.starts_with(&bytes), "it is appended");
+    assert!(s.stand(vec![(0, new)]).unwrap());
+    let view = s.view();
+    assert_eq!((view.base, view.undo, view.dirty, s.order()), (1, Some("recognise"), true, ids));
+    // It can be searched at once, and it is in all the copies of the page.
+    let (source, sheet) = s.sheet(1).unwrap();
+    let hit = source.search("anadido", 0).unwrap().hits.remove(0);
+    assert_eq!((hit.page, sheet.page), (0, 0));
+    let rect = hit.rects[0];
+    assert!(rect[0] > 45.0 && rect[2] < 155.0 && rect[1] > 185.0 && rect[3] < 225.0, "{rect:?}");
+    assert_eq!(said(&desk, &s), ["añadido uno", "leído dos", "tres", "añadido uno"]);
+    assert_eq!(written(&desk, &s), ["Ana", "", "", "Ana"]);
+    assert!(s.undo());
+    assert_eq!((s.revision(), said(&desk, &s)), (before, vec!["uno".into(), "dos".into(), "tres".into(), "uno".into()]));
+    assert!(s.redo());
+    assert_eq!(said(&desk, &s)[1], "leído dos");
+    // Taken out, with its text, and what the recovery copy keeps.
+    let order = s.order();
+    assert_eq!(said(&desk, &s.take(&[order[3], order[1]]).unwrap()), ["leído dos", "añadido uno"]);
+    let (back, _) = Session::restore(&desk, s.sources().to_vec(), &s.kept()).unwrap();
+    assert_eq!((said(&desk, &back), back.base().bytes.len()), (said(&desk, &s), s.base().bytes.len()));
+    s.edit(Edit::Remove { sheets: vec![order[0], order[2]] }, false).unwrap();
+    assert_eq!(said(&desk, &s), ["leído dos", "añadido uno"]);
+    assert!(s.stand(vec![(9, recognised(&desk, &Source::open(&desk, "", bytes, None).unwrap(), &[]))]).is_err());
+}
+
+#[test]
+fn a_file_with_only_its_text_recognised_is_saved_as_it_was_compared() {
+    let Some(desk) = desk() else { return };
+    let bytes = file(&["uno", "dos"]);
+    let mut s = Session::open(&desk, "a.pdf", bytes.clone(), None).unwrap();
+    let new = recognised(&desk, s.base(), &[(1, "leído")]);
+    let same = Arc::new(Source::open(&desk, "a.pdf", new.bytes.clone(), None).unwrap().made(vec!["something".into()]));
+    s.stand(vec![(0, same)]).unwrap();
+    assert!(s.job().untouched() && !s.view().moved, "its pages are those of the file");
+    let done = s.job().run().unwrap();
+    assert_eq!((done.bytes == new.bytes, done.lost), (true, vec!["something".to_string()]));
+    // With something else, what was lost before is still said. The recovery copy knows it too.
+    edit(&mut s, r#"{"do":"turn","sheets":[1],"by":90}"#);
+    assert!(s.job().run().unwrap().lost.contains(&"something".to_string()));
+    let sources = s.sources().iter().map(|f| Arc::new(Source::open(&desk, &f.name, f.bytes.clone(), None).unwrap())).collect();
+    let (back, _) = Session::restore(&desk, sources, &s.kept()).unwrap();
+    assert!(back.job().run().unwrap().lost.contains(&"something".to_string()));
+    while s.undo() {}
+    assert_eq!(s.job().run().unwrap().bytes, bytes);
+    // A recovery copy of the version before does not say which file was opened.
+    let old: serde_json::Value = serde_json::from_str(&s.kept()).unwrap();
+    let old: serde_json::Map<_, _> = old.as_object().unwrap().clone().into_iter().filter(|(k, _)| k != "base" && k != "lost").collect();
+    let (back, _) = Session::restore(&desk, vec![s.sources()[0].clone()], &serde_json::to_string(&old).unwrap()).unwrap();
+    assert_eq!(back.job().run().unwrap().bytes, bytes);
+}
+
+#[test]
+fn recognised_text_keeps_the_password_and_the_file_that_was_opened() {
+    let Some(desk) = desk() else { return };
+    let mut one = Session::open(&desk, "a.pdf", file(&["ana", "eva"]), None).unwrap();
+    one.edit(Edit::Lock { lock: Lock::Put("clave".into()) }, false).unwrap();
+    let shut = one.job().run().unwrap().bytes;
+    let mut s = Session::open(&desk, "a.pdf", shut, Some("clave".into())).unwrap();
+    let source = s.add(Arc::new(Source::open(&desk, "b.pdf", file(&["otro"]), None).unwrap()));
+    s.edit(Edit::Insert { source, pages: None, to: 1 }, false).unwrap();
+    // Both of them at once.
+    let new = vec![(0, recognised(&desk, &s.sources()[0], &[(1, "leído")])), (source, recognised(&desk, &s.sources()[source], &[(0, "aparte")]))];
+    assert!(s.stand(new).unwrap());
+    assert_eq!((s.view().locked, s.view().base), (true, 2));
+    assert_eq!(said(&desk, &s), ["ana", "aparte otro", "leído eva"]);
+    let made = s.job().run().unwrap().bytes;
+    assert!(matches!(Session::open(&desk, "c.pdf", made, None), Err(Error::Password)));
+    // Only the joined pages are left, and the password is still that of the file that was opened.
+    let order = s.order();
+    s.edit(Edit::Remove { sheets: vec![order[0], order[2]] }, false).unwrap();
+    assert_eq!(s.job().password().as_deref(), Some("clave"));
+    let made = s.job().run().unwrap().bytes;
+    assert!(matches!(Session::open(&desk, "c.pdf", made, None), Err(Error::Password)));
+    assert_eq!(said(&desk, &s), ["aparte otro"]);
+    assert!(s.undo() && s.undo());
+    assert_eq!(said(&desk, &s), ["ana", "otro", "eva"]);
 }

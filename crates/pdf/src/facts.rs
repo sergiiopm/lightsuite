@@ -160,6 +160,9 @@ pub struct Shot {
     pub part: Option<[usize; 4]>,
     /// Notes that are not drawn.
     pub hidden: Vec<usize>,
+    /// Only the page, without notes or fields.
+    #[serde(default)]
+    pub bare: bool,
 }
 
 fn rect([l, t, r, b]: Float4) -> Rect {
@@ -470,7 +473,7 @@ impl Reader<'_> {
             return Err(Error::Refused("a picture of that size".into()));
         }
         const BGRX: c_int = 3;
-        const ANNOTATIONS: c_int = 0x01;
+        let notes: c_int = if shot.bare { 0 } else { 0x01 };
         let page = self.page(shot.page)?;
         let (full_w, full_h, left, top) = (width as c_int, height as c_int, -(x as c_int), -(y as c_int));
         let turn = (shot.turn.rem_euclid(360) / 90) as c_int;
@@ -489,9 +492,9 @@ impl Reader<'_> {
             let drawn = !bitmap.is_null();
             if drawn {
                 (api.FPDFBitmap_FillRect)(bitmap, 0, 0, w as c_int, h as c_int, 0xFFFF_FFFF);
-                (api.FPDF_RenderPageBitmap)(bitmap, page.1, left, top, full_w, full_h, turn, ANNOTATIONS);
-                if !self.form.is_null() {
-                    (api.FPDF_FFLDraw)(self.form, bitmap, page.1, left, top, full_w, full_h, turn, ANNOTATIONS);
+                (api.FPDF_RenderPageBitmap)(bitmap, page.1, left, top, full_w, full_h, turn, notes);
+                if !self.form.is_null() && !shot.bare {
+                    (api.FPDF_FFLDraw)(self.form, bitmap, page.1, left, top, full_w, full_h, turn, notes);
                 }
                 (api.FPDFBitmap_Destroy)(bitmap);
             }

@@ -6,6 +6,7 @@ use crate::compose::Pick;
 use crate::facts::{Bookmark, Facts, Finding, Info, Shot};
 use crate::order::{Gone, Lock, Note, Order, Size};
 use crate::pdfium::Bitmap;
+use crate::scan::Paper;
 use crate::work::Work;
 use crate::{Error, Outcome, Result};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,8 @@ pub struct Source {
     /// The second one starts when the first is busy, so that a search does not stop the drawing.
     readers: [Mutex<Option<Child>>; 2],
     outline: OnceLock<Vec<Bookmark>>,
+    /// What it no longer has of the file that it stands for, when it is one with recognised text.
+    lost: Vec<String>,
 }
 
 impl Source {
@@ -48,7 +51,21 @@ impl Source {
             return Err(Error::Damaged("it has no pages".into()));
         }
         let readers = [Mutex::new(Some(reader)), Mutex::new(None)];
-        Ok(Source { name: name.into(), bytes, password, info, desk: desk.clone(), readers, outline: OnceLock::new() })
+        Ok(Source { name: name.into(), bytes, password, info, desk: desk.clone(), readers, outline: OnceLock::new(), lost: Vec::new() })
+    }
+
+    /// A file that we made of another one, with what was lost on the way, to say it when it is saved.
+    pub fn made(mut self, lost: Vec<String>) -> Source {
+        self.lost = lost;
+        self
+    }
+
+    pub fn lost(&self) -> &[String] {
+        &self.lost
+    }
+
+    pub fn paper(&self, page: usize) -> Result<Paper> {
+        self.ask(|r| r.paper(page))
     }
 
     pub fn pages(&self) -> usize {
@@ -136,6 +153,8 @@ struct Plan {
     gone: Arc<Vec<Gone>>,
     size: Option<Size>,
     lock: Lock,
+    /// The source that is the file that was opened. It is another one once its text is recognised.
+    base: usize,
 }
 
 /// The same as text, with keys that JSON takes and without the new password.
@@ -150,6 +169,11 @@ struct Kept {
     locked: bool,
     unlocked: bool,
     next: u32,
+    #[serde(default)]
+    base: usize,
+    /// What each source lost, see [`Source::made`].
+    #[serde(default)]
+    lost: Vec<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -249,6 +273,8 @@ pub struct View {
     pub locked: bool,
     /// The pages are not those of the file, in its order.
     pub moved: bool,
+    /// The source that is the file that was opened.
+    pub base: usize,
 }
 
 pub struct Session {
@@ -313,7 +339,41 @@ impl Session {
     }
 
     fn untouched(plan: &Plan, sources: &[Arc<Source>]) -> bool {
-        plan.sheets.len() == sources[0].pages() && plan.sheets.iter().enumerate().all(|(n, s)| s.source == 0 && s.copy == 0 && s.page == n && s.turn % 360 == 0)
+        plan.sheets.len() == sources[plan.base].pages() && plan.sheets.iter().enumerate().all(|(n, s)| s.source == plan.base && s.copy == 0 && s.page == n && s.turn % 360 == 0)
+    }
+
+    pub fn sheets(&self) -> &[Sheet] {
+        &self.now.plan.sheets
+    }
+
+    /// The file that was opened, with its recognised text if it has any.
+    pub fn base(&self) -> &Arc<Source> {
+        &self.sources[self.now.plan.base]
+    }
+
+    /// Files with their text recognised take the place of the same ones without it, in one step. Pages, values and notes
+    /// that go stay as they are. False if none of them is used.
+    pub fn stand(&mut self, instead: Vec<(usize, Arc<Source>)>) -> Result<bool> {
+        let mut plan = self.now.plan.clone();
+        for (old, new) in instead {
+            if self.sources.get(old).is_none_or(|o| o.pages() != new.pages()) {
+                return Err(Error::Engine("a file that is not the same one".into()));
+            }
+            if plan.base != old && !plan.sheets.iter().any(|s| s.source == old) {
+                continue;
+            }
+            // Nobody reads the old one until this is undone.
+            self.sources[old].rest();
+            let at = self.add(new);
+            if plan.base == old {
+                plan.base = at;
+            }
+            Arc::make_mut(&mut plan.sheets).iter_mut().filter(|s| s.source == old).for_each(|s| s.source = at);
+            Arc::make_mut(&mut plan.gone).iter_mut().filter(|g| g.source == old).for_each(|g| g.source = at);
+            let values = std::mem::take(Arc::make_mut(&mut plan.values));
+            plan.values = Arc::new(values.into_iter().map(|((s, copy, name), v)| ((if s == old { at } else { s }, copy, name), v)).collect());
+        }
+        Ok(self.put(plan, "recognise", false))
     }
 
     /// The pages as they go now.
@@ -377,6 +437,7 @@ impl Session {
                 Lock::Off => false,
             },
             moved: !Session::untouched(plan, &self.sources),
+            base: plan.base,
         };
         self.given = Some(plan.sheets.clone());
         view
@@ -508,9 +569,16 @@ impl Session {
             Edit::Size { size } => plan.size = size,
             Edit::Lock { lock } => plan.lock = lock,
         }
-        if plan == self.now.plan {
+        if !self.put(plan, name, merge) {
             self.ids = ids;
-            return Ok(());
+        }
+        Ok(())
+    }
+
+    /// The next step, if it changes anything.
+    fn put(&mut self, plan: Plan, name: &'static str, merge: bool) -> bool {
+        if plan == self.now.plan {
+            return false;
         }
         self.numbers += 1;
         let step = Step { plan, name, number: self.numbers };
@@ -522,7 +590,7 @@ impl Session {
                 self.past.remove(0);
             }
         }
-        Ok(())
+        true
     }
 
     pub fn undo(&mut self) -> bool {
@@ -571,18 +639,23 @@ impl Session {
             locked: matches!(plan.lock, Lock::Put(_)),
             unlocked: plan.lock == Lock::Off,
             next: self.ids,
+            base: plan.base,
+            lost: self.sources.iter().map(|s| s.lost.clone()).collect(),
         };
         serde_json::to_string(&kept).unwrap_or_default()
     }
 
     /// A document as [`Session::kept`] left it, and whether it had a new password, which has to be given again.
-    pub fn restore(desk: &Desk, sources: Vec<Arc<Source>>, kept: &str) -> Result<(Session, bool)> {
+    pub fn restore(desk: &Desk, mut sources: Vec<Arc<Source>>, kept: &str) -> Result<(Session, bool)> {
         let bad = |why: &str| Error::Damaged(format!("the recovery copy: {why}"));
         let kept: Kept = serde_json::from_str(kept).map_err(|e| bad(&e.to_string()))?;
         if sources.is_empty() || kept.sheets.is_empty() {
             return Err(bad("nothing in it"));
         }
-        if kept.sheets.iter().any(|s| sources.get(s.source).is_none_or(|f| s.page >= f.pages())) {
+        for (source, lost) in sources.iter_mut().zip(kept.lost).filter(|(_, lost)| !lost.is_empty()) {
+            Arc::get_mut(source).ok_or_else(|| bad("a file that is in use"))?.lost = lost;
+        }
+        if sources.len() <= kept.base || kept.sheets.iter().any(|s| sources.get(s.source).is_none_or(|f| s.page >= f.pages())) {
             return Err(bad("pages that its files do not have"));
         }
         let mut session = Session::of(desk, sources);
@@ -594,6 +667,7 @@ impl Session {
             gone: Arc::new(kept.gone),
             size: kept.size,
             lock: if kept.unlocked { Lock::Off } else { Lock::Keep },
+            base: kept.base,
         };
         session.saved = None;
         Ok((session, kept.locked))
@@ -643,15 +717,16 @@ impl Job {
                 used.push(sheet.source);
             }
         }
-        if let Some(at) = used.iter().position(|s| *s == 0) {
+        let base = self.plan.base;
+        if let Some(at) = used.iter().position(|s| *s == base) {
             used.remove(at);
-            used.insert(0, 0);
+            used.insert(0, base);
         }
         let place = |source: usize| used.iter().position(|s| *s == source);
         let plan = &self.plan;
         let pages: HashSet<(usize, usize)> = plan.sheets.iter().map(|s| (s.source, s.page)).collect();
         // The file that was opened gives the password, also when none of its pages is left.
-        let joined = used.first().is_some_and(|s| *s != 0);
+        let joined = used.first().is_some_and(|s| *s != base);
         let lock = match (&plan.lock, &self.sources[0].password) {
             (Lock::Keep, Some(own)) if joined => Lock::Put(own.clone()),
             (lock, _) => lock.clone(),
@@ -688,7 +763,8 @@ impl Job {
     /// Makes the file. The only way out of the app: saving, printing, pictures and previews come here.
     pub fn run(&self) -> Result<Outcome> {
         if self.untouched() {
-            return Ok(Outcome { bytes: self.sources[0].bytes.clone(), lost: Vec::new() });
+            let base = &self.sources[self.plan.base];
+            return Ok(Outcome { bytes: base.bytes.clone(), lost: base.lost.clone() });
         }
         let (sources, order) = self.order();
         let text = serde_json::to_string(&order).map_err(|e| Error::Engine(e.to_string()))?;
@@ -703,6 +779,13 @@ impl Job {
             done = Some(outcome);
             Ok(())
         })?;
-        done.ok_or_else(|| Error::Engine("there is no result".into()))
+        let mut done = done.ok_or_else(|| Error::Engine("there is no result".into()))?;
+        // The files with recognised text come with what they had already lost.
+        for line in sources.iter().flat_map(|s| &s.lost) {
+            if !done.lost.contains(line) {
+                done.lost.push(line.clone());
+            }
+        }
+        Ok(done)
     }
 }

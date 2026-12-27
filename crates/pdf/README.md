@@ -11,6 +11,8 @@ decision and the figures are in `docs/pdf/PDF.md`, the judge in `tools/pdf-qa`.
 | `object.rs` | Open and write with `lopdf`, append an incremental update, refuse what it cannot read well |
 | `compose.rs` | Join, split, delete and order, with everything that hangs from the pages |
 | `edit.rs` | Turn, fill in, highlight, comment and draw a signature, appended |
+| `scan.rs` | Which pages are only a picture, and the order, language and place of the words that a reader of pictures gives |
+| `layer.rs` | Those words over the page as text that is not seen, appended |
 | `reduce.rs` | Smaller pictures, by level or by size |
 | `jbig2.rs` | JBIG2 without loss, the plain region of the standard and nothing else |
 | `protect.rs` | Put a password, take off a known one |

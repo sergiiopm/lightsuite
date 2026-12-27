@@ -99,6 +99,13 @@ api! {
     FPDF_GetSignatureCount(Ptr) -> c_int;
     FPDF_GetDocPermissions(Ptr) -> c_ulong;
     FPDF_GetFormType(Ptr) -> c_int;
+    FPDFPage_CountObjects(Ptr) -> c_int;
+    FPDFPage_GetObject(Ptr, c_int) -> Ptr;
+    FPDFPageObj_GetType(Ptr) -> c_int;
+    FPDFPageObj_GetBounds(Ptr, *mut f32, *mut f32, *mut f32, *mut f32) -> c_int;
+    FPDFFormObj_CountObjects(Ptr) -> c_int;
+    FPDFFormObj_GetObject(Ptr, c_ulong) -> Ptr;
+    FPDFTextObj_GetTextRenderMode(Ptr) -> c_int;
 }
 
 /// `FPDF_FORMFILLINFO`: a version and calls back to us, all empty. Without them nothing in a form can

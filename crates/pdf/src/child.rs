@@ -12,6 +12,7 @@
 use crate::check::{Known, Originals};
 use crate::facts::{Bookmark, Facts, Finding, Info, Shot};
 use crate::pdfium::{Bitmap, Engine, Reader, Seen};
+use crate::scan::Paper;
 use crate::work::Work;
 use crate::{limits, Error, Outcome, Result};
 use std::ffi::c_void;
@@ -47,6 +48,8 @@ const FACTS: u8 = 9;
 const OUTLINE: u8 = 10;
 const SEARCH: u8 = 11;
 const SHOOT: u8 = 12;
+// 13 and 14 are of passing to Word.
+const PAPER: u8 = 15;
 
 /// Shared pixels of the readers of the app, which draw a large page in parts.
 const PART: usize = 64 << 20;
@@ -338,6 +341,10 @@ impl Child {
 
     pub fn facts(&mut self, page: usize) -> Result<Facts> {
         self.told(FACTS, page, &[])
+    }
+
+    pub fn paper(&mut self, page: usize) -> Result<Paper> {
+        self.told(PAPER, page, &[])
     }
 
     pub fn outline(&mut self) -> Result<Vec<Bookmark>> {
@@ -716,6 +723,7 @@ fn answer(reader: &Reader, request: &[u8], canvas: &mut [u8]) -> Result<Vec<u8>>
         INFO => json(&reader.info()?),
         FACTS => json(&reader.facts(page)?),
         OUTLINE => json(&reader.outline()),
+        PAPER => json(&reader.paper(page)?),
         SEARCH => json(&reader.search(&String::from_utf8_lossy(rest), page, TURN)),
         SHOOT => {
             let shot: Shot = serde_json::from_slice(rest).map_err(|e| Error::Engine(e.to_string()))?;
