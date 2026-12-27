@@ -13,6 +13,7 @@ use crate::installed::{self, Id};
 use crate::place::Place;
 use crate::processes;
 use crate::recent::RecentFiles;
+use crate::renewal::{Renewal, Then};
 
 /// An installer that takes longer is left to itself, and the window says that it did not finish.
 const INSTALL_TIME: Duration = Duration::from_secs(600);
@@ -40,6 +41,8 @@ pub enum Problem {
     Busy,
     /// The page can only ask for a document of the lists.
     NotListed,
+    /// Of Lightsuite itself: it is still the one that it was.
+    NotRenewed,
 }
 type Result<T> = std::result::Result<T, Problem>;
 
@@ -84,13 +87,16 @@ pub struct Document {
 pub struct Snapshot {
     pub apps: Vec<AppState>,
     pub recent: Vec<Document>,
+    /// The version of a newer Lightsuite, which is here and can be put.
+    pub fresh: Option<String>,
     /// The folder of the user, which the window leaves out of the paths.
     pub home: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Trouble {
-    pub app: Id,
+    /// Without one, it is about Lightsuite.
+    pub app: Option<Id>,
     pub problem: Problem,
 }
 
@@ -113,6 +119,7 @@ struct Line {
 pub struct Suite {
     place: Place,
     carried: Carried,
+    renewal: Option<Renewal>,
     line: Mutex<Line>,
     /// Held while an app or its installer is started, with the look that says it can be. Nothing slow goes inside.
     launch: Mutex<()>,
@@ -139,11 +146,12 @@ fn start(program: &Path, folder: &Path, arguments: &[&Path]) -> std::io::Result<
 }
 
 impl Suite {
-    pub fn start(place: Place, carried: Carried, tell: impl Fn(News) + Send + Sync + 'static) -> Arc<Suite> {
+    pub fn start(place: Place, carried: Carried, renewal: Option<Renewal>, tell: impl Fn(News) + Send + Sync + 'static) -> Arc<Suite> {
         let (jobs, line) = mpsc::channel();
         let suite = Arc::new(Suite {
             place,
             carried,
+            renewal,
             line: Mutex::default(),
             launch: Mutex::default(),
             jobs: Mutex::new(jobs),
@@ -186,7 +194,8 @@ impl Suite {
             let update = matches!((&offered, &installed), (Some(offered), Some(installed)) if newer(offered, installed));
             AppState { id, installed, offered, update, work: work.get(&id).copied() }
         });
-        Snapshot { apps: apps.collect(), recent, home: std::env::var_os("USERPROFILE").unwrap_or_default().into() }
+        let fresh = self.renewal.as_ref().and_then(Renewal::ready);
+        Snapshot { apps: apps.collect(), recent, fresh, home: std::env::var_os("USERPROFILE").unwrap_or_default().into() }
     }
 
     fn version(&self, id: Id) -> Option<String> {
@@ -257,7 +266,7 @@ impl Suite {
         };
         self.look();
         if let Err(problem) = done {
-            (self.tell)(News::Trouble(Trouble { app: id, problem }));
+            (self.tell)(News::Trouble(Trouble { app: Some(id), problem }));
         }
         if finished {
             (self.tell)(News::Finished);
@@ -340,13 +349,50 @@ impl Suite {
                 match child.try_wait() {
                     Ok(None) => std::thread::sleep(STEP),
                     Ok(Some(status)) if !status.success() => {
-                        return (suite.tell)(News::Trouble(Trouble { app: id, problem: Problem::NoStart }))
+                        return (suite.tell)(News::Trouble(Trouble { app: Some(id), problem: Problem::NoStart }))
                     }
                     _ => return,
                 }
             }
         });
         Ok(())
+    }
+
+    /// Brings up to date what is closed. What is open waits for its button, or for another time.
+    pub fn update_closed(&self) {
+        for app in self.snapshot().apps.iter().filter(|app| app.update) {
+            let _ = self.act(app.id, Action::Update);
+        }
+    }
+
+    /// Looks for a newer Lightsuite, and leaves it here if there is. `None` if it could not know.
+    pub fn look_for_newer(&self) -> Option<()> {
+        let known = self.renewal.as_ref().map_or(Some(()), Renewal::look);
+        self.look();
+        known
+    }
+
+    /// Puts it because somebody asked for it, and then this program has to end.
+    pub fn renew(&self) -> Result<()> {
+        if !self.line().work.is_empty() {
+            return Err(Problem::Busy);
+        }
+        self.renewal.as_ref().filter(|renewal| renewal.put(Then::Window, true)).map(drop).ok_or(Problem::NotRenewed)
+    }
+
+    /// This program ends. If there is a newer one, it takes its place without anybody noticing.
+    pub fn renew_at_the_end(&self) {
+        if let Some(renewal) = &self.renewal {
+            renewal.put(Then::Background, false);
+        }
+    }
+
+    /// This is the window that comes after `renew`: it goes on with the apps, or says that Lightsuite is still the one that it was.
+    pub fn go_on(&self) {
+        if self.renewal.as_ref().is_some_and(Renewal::failed) {
+            (self.tell)(News::Trouble(Trouble { app: None, problem: Problem::NotRenewed }));
+        }
+        self.update_closed();
     }
 
     /// The window closes. Says whether there is work left, and then `News::Finished` comes.
@@ -367,7 +413,7 @@ mod tests {
     use crate::installed::tests::Own;
 
     fn quiet(own: &Own) -> Arc<Suite> {
-        Suite::start(own.1.clone(), Carried::read(own.1.local.join("apps")), |_| ())
+        Suite::start(own.1.clone(), Carried::read(own.1.local.join("apps")), None, |_| ())
     }
     fn recent(own: &Own, id: Id, text: &str) {
         let folder = own.1.local.join(id.data());
@@ -424,7 +470,7 @@ mod tests {
         std::fs::write(apps.join("apps.json"), list).unwrap();
         let (tell, news) = mpsc::channel();
         let tell = Mutex::new(tell);
-        let suite = Suite::start(own.1.clone(), Carried::read(apps), move |now| _ = tell.lock().unwrap().send(now));
+        let suite = Suite::start(own.1.clone(), Carried::read(apps), None, move |now| _ = tell.lock().unwrap().send(now));
 
         // Work comes when the app was about to start.
         let held = suite.launch();
@@ -458,7 +504,7 @@ mod tests {
         let (tell, news) = mpsc::channel();
         let tell = Mutex::new(tell);
         // Nothing is carried, so both end in trouble, one after the other.
-        let suite = Suite::start(own.1.clone(), Carried::default(), move |now| _ = tell.lock().unwrap().send(now));
+        let suite = Suite::start(own.1.clone(), Carried::default(), None, move |now| _ = tell.lock().unwrap().send(now));
         // The worker looks before each piece of work, and waits here.
         let held = suite.last.lock().unwrap();
         suite.line().work.insert(Id::Doclight, Work::Waiting);
@@ -472,7 +518,7 @@ mod tests {
         suite.act(Id::Prooflight, Action::Install).unwrap();
         let mut seen = Vec::new();
         while seen.len() < 2 {
-            if let News::Trouble(Trouble { app, problem }) = news.recv_timeout(Duration::from_secs(20)).unwrap() {
+            if let News::Trouble(Trouble { app: Some(app), problem }) = news.recv_timeout(Duration::from_secs(20)).unwrap() {
                 seen.push((app, problem));
             }
         }

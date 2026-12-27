@@ -4,6 +4,7 @@ export const es = {
   waiting: "En espera…", installing: "Instalando…", updating: "Actualizando…", uninstalling: "Desinstalando…",
   waitingApp: "{app}, en espera", installingApp: "Instalando {app}", updatingApp: "Actualizando {app}", uninstallingApp: "Desinstalando {app}",
   updateTo: "Versión {version}",
+  renew: "Actualizar Lightsuite", renewing: "Actualizando Lightsuite", renewTo: "Versión {version}. Al cerrar se actualiza solo.",
   apps: "Aplicaciones", recent: "Recientes", noRecent: "Aquí salen los documentos que abras.", now: "ahora mismo",
   uninstallTitle: "¿Desinstalar {app}?", uninstallText: "Tus documentos y tus ajustes se quedan.",
   notices: "Avisos", dismiss: "Cerrar aviso",
@@ -16,5 +17,6 @@ export const es = {
   noStart: "{app} no arranca. Desinstálalo y vuelve a instalarlo, tus documentos se quedan.",
   busy: "{app} no está listo todavía. Espera a que termine.",
   notListed: "{name} ya no está en la lista. Ábrelo desde su carpeta.",
+  notRenewed: "Lightsuite no se ha actualizado. Vuelve a intentarlo.",
   unknown: "Algo ha fallado. Cierra Lightsuite y vuelve a abrirlo.",
 };

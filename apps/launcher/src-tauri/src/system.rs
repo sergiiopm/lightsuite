@@ -1,8 +1,21 @@
 //! What is asked of Windows itself.
 
 use windows::core::{w, HSTRING};
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND, SM_SHUTTINGDOWN};
+
+/// Whether nobody else in this session has taken that name. It is taken until this program ends.
+pub fn take(name: &str) -> bool {
+    // Windows lets go of the handle, and of the name, at the end.
+    unsafe { CreateMutexW(None, false, &HSTRING::from(name)).is_ok() && GetLastError() != ERROR_ALREADY_EXISTS }
+}
+
+/// The user goes out, or the PC is turned off. What starts now is cut halfway.
+pub fn is_ending() -> bool {
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
 
 /// Without WebView2 there is no page to explain anything, so Windows does. Then ends.
 pub fn stop_without_webview(detail: &str) -> ! {

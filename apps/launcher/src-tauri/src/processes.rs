@@ -50,16 +50,17 @@ fn session(id: u32) -> Option<u32> {
     unsafe { ProcessIdToSessionId(id, &mut session) }.ok().map(|()| session)
 }
 
-/// Whether a program with that name runs, from any folder: the installers end by its name what they find, also a copy that
+/// Whether another program with that name runs, from any folder: the installers end by its name what they find, also a copy that
 /// was never installed. In a test only the one of its folder counts, or the others and the PC would get in its way.
 pub fn is_open(exe: &Path, only_there: bool) -> bool {
     let name = exe.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
     // What cannot be known counts as open.
     let Ok(all) = all() else { return true };
-    all.iter().filter(|process| process.name.to_lowercase() == name).any(|process| match path_of(process.id) {
+    let own = unsafe { GetCurrentProcessId() };
+    all.iter().filter(|process| process.id != own && process.name.to_lowercase() == name).any(|process| match path_of(process.id) {
         Some(path) => !only_there || disk::identity(Path::new(&path)) == disk::identity(exe),
         // It may have just ended, or belong to somebody else who also uses this PC.
-        None => session(process.id).is_some_and(|s| Some(s) == session(unsafe { GetCurrentProcessId() })),
+        None => session(process.id).is_some_and(|s| Some(s) == session(own)),
     })
 }
 
@@ -93,6 +94,7 @@ mod tests {
         let exe = folder.0.join(format!("lightsuite-test-{}.exe", std::process::id()));
         std::fs::copy("C:\\Windows\\System32\\ping.exe", &exe).unwrap();
         assert!(!is_open(&exe, false) && !is_open(&exe, true));
+        assert!(!is_open(&std::env::current_exe().unwrap(), true), "it is not another one");
         let mut app = Command::new(&exe).args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
         assert!(is_open(&exe, true) && is_open(Path::new(&exe.to_string_lossy().to_uppercase()), true));
         assert!(has_children(std::process::id()) && !has_children(app.id()));

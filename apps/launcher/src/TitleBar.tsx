@@ -1,9 +1,11 @@
 /** Title bar of the suite, after Doclight's, without tabs or a menu. */
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/app/i18n";
-import { Icon } from "@/ui";
+import { useStore } from "@/app/store";
+import { Button, Icon } from "@/ui";
 import { backend } from "./backend";
 import { Mark } from "./Mark";
+import { renew, suite } from "./suite";
 
 function WindowButtons() {
   const [maximized, setMaximized] = useState(false);
@@ -33,9 +35,32 @@ function WindowButtons() {
   );
 }
 
+/** Of Lightsuite itself, beside its name as for the apps. Nobody has to press it: it is put when the window closes. */
+function Renew() {
+  const fresh = useStore(suite, (value) => value?.fresh);
+  const busy = useStore(suite, (value) => value?.apps.some((app) => app.work) ?? false);
+  const [going, setGoing] = useState(false);
+  if (!fresh) return null;
+  const press = async () => {
+    if (going) return;
+    setGoing(true);
+    // If it goes well this window ends here.
+    if (!(await renew())) setGoing(false);
+  };
+  return (
+    <Button
+      className="renew" disabled={busy} aria-disabled={going || undefined} aria-label={t(going ? "suite.renewing" : "suite.renew")}
+      data-tip={going ? undefined : t("suite.renewTo", { version: fresh })} onClick={() => void press()}
+    >
+      {t(going ? "suite.updating" : "suite.update")}
+    </Button>
+  );
+}
+
 export const TitleBar = () => (
   <header className="title" data-tauri-drag-region>
     <span className="brand" data-tauri-drag-region><Mark of="lightsuite" size={22} />Lightsuite</span>
+    <Renew />
     <div className="title-space" data-tauri-drag-region />
     <WindowButtons />
   </header>
