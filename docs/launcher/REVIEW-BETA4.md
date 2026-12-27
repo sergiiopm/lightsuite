@@ -72,3 +72,28 @@ The README of the repository says "To stop it, turn off *Lightsuite Beta* in *Se
 - The types of file in Windows, with Office or a type chosen by hand before uninstalling.
 - The new colours of the buttons and the light theme, other than reading the changes and the test of the launcher.
 - A screen reader, Windows 10, and Lightsuite run as administrator.
+
+## What was done
+
+The same day, before publishing. A second reviewer looked only at these corrections, on the final exe and with false installers, and found nothing against publishing.
+
+| Fault | Correction | Tried in the virtual machine, with the real installers |
+|---|---|---|
+| 1. Cut while it writes its exe | While there is an older exe to write over, the installer that is running is noted in `RunOnce`, and it takes the note out at its end. Windows runs it again the next time that the user comes in | Ended with 5,357,568 of 6,956,544 bytes written, it did not start. After a restart it was whole again in 22 s, with its window and with Doclight up to date. The same ending it between the exe and the apps |
+| 2. An uninstalled app came back | An `Update` does nothing if Windows no longer lists the app. One Lightsuite works at a time (`work.lock`), so that nothing is installed while something is removed | By the tests on the exe |
+| 3. Publishing what was not tested | `beta.mjs` writes `TESTED.txt`, with the commit and the sum of the installer, only when everything passed. `publish.mjs` asks for it, and that nothing but documents changed since that commit | |
+| 4. A sentence of the README | Corrected, there and in the README of the launcher | |
+
+Of the notes, an app whose update is cut is now repaired too, with or without a window, and the limit of a release that does not start is in the README.
+
+The second reviewer left two things. One is a sentence of the README, corrected. The other stays as a known limit: if the repair of fault 1 finds that another program is reading the exe that was cut, NSIS skips the file without saying so and the note goes away. It takes a cut first, and it was only seen by forcing it. For the next version, the note should only go away if the exe can say its version.
+
+The update was tried in a clean Windows 11, in a virtual machine, against a false GitHub with a newer version signed with the real key. Nothing failed:
+
+- The button comes 5 s after the window. Pressed, the new one is back in 4.5 s, in the same place, and goes on with the apps.
+- By itself, it takes 4 s after closing the window, and it is done 41 s after Windows starts. No other window is seen.
+- An open Doclight is neither closed nor updated. It is updated the next time.
+- Turned off in the list of Windows, or taken out by hand, it does not start, and an update does not bring it back.
+- Uninstalled with its window open and a download waiting, nothing of it runs nor starts with Windows.
+- The four apps install, open, update and uninstall. Chosen as the default ones, they still are after an update, and after uninstalling them the types go back to Office and Edge.
+- Defender found nothing.

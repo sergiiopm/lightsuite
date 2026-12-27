@@ -12,7 +12,7 @@ The launcher of the suite. It installs, updates, opens and uninstalls Doclight, 
 - An app is installed if Windows lists it (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`) and its exe and its uninstaller are there. If one of them is missing it is offered to be installed again, which puts it back. Only the `uninstall.exe` beside the exe is ever run, whatever Windows says. The version is the one that the exe says, because an installer skips an exe that is in use and lists the new version all the same. What the installer answers proves nothing either, so all of it is looked at again after it.
 - Each installer is compared with its SHA-256 just before it runs, and nobody can change it while it runs.
 - **It never closes an open app.** The installers end the running app without asking when they run in silence, and what was not saved would be lost. If the app is open, nothing is done and the window says so. The installers look for the name of the exe, so a copy that runs without being installed counts too.
-- If the PC is turned off in the middle of an installation, that app is put again the next time that Lightsuite starts, with or without a window.
+- If the PC is turned off in the middle of an installation, that app is put again the next time that Lightsuite starts, with or without a window. Only a first installation, cut before Windows lists the app, waits for its button.
 - If Lightsuite is killed in the middle of an installation, the installer goes on, and the next Lightsuite waits for it before running another. What the one without a window installs is shown too, and that app is not opened until it is done.
 - One piece of work at a time, also between the one with a window and the one without it. The others wait in line, and an app that is uninstalled meanwhile does not come back. If the window is closed meanwhile, the line is finished without it and then the launcher ends. Opened again before that, the window comes back.
 - After uninstalling, documents, settings, recent documents and recovery copies stay.
@@ -49,6 +49,7 @@ Only Lightsuite is looked for and downloaded, because it brings the apps.
 - If an app newer than the one that Lightsuite carries loses its `uninstall.exe`, "Install" puts the older one.
 - A list of recent documents with 100,000 entries takes 25 seconds to show. The apps keep 30.
 - If something fails while the window is closed, nobody says it. The next time, the app is shown as it is.
+- Lightsuite whose own update was cut is put right by Windows the next time that the user comes in. If another program is reading its exe at that very moment, the installer skips it without saying so, and Lightsuite has to be installed again by hand.
 - What an app without a window does, or one of another user of the PC, is not seen.
 - The recent documents cannot be removed from here.
 - The installer is not signed with a certificate that Windows knows, so Windows warns before running it the first time, and with Smart App Control on it may not run at all. The updates do not warn.
