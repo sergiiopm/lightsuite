@@ -35,15 +35,16 @@ const run = (program, ...given) => {
 const same = (what, seen, wanted) => { if (seen !== wanted) throw new Error(`${what}: ${seen}, and not ${wanted}`); };
 const sum = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-// What is delivered is what was built and tested.
+// What is delivered is what was built and tested, which `beta.mjs` writes at the end.
 const name = `${productName}_${version}_x64-setup.exe`;
 const setup = await readFile(path.join(folder, name));
-const sums = await readFile(path.join(folder, "SHA256.txt"), "utf8");
-same("the sum of the installer", sums.split("\n").find((line) => line.endsWith(`*${name}`))?.split(" ")[0], sum(setup));
+const [commit, tested] = (await readFile(path.join(folder, "TESTED.txt"), "utf8").catch(() => { throw new Error(`what is in ${folder} has not passed its tests`); })).trim().split(" ");
+same("the sum of the installer", sum(setup), tested);
 if (!dry) {
   run("git", "fetch", "-q", "origin", "main");
   same("changes without a commit", run("git", "status", "--porcelain"), "");
   same("what is here", run("git", "rev-parse", "HEAD"), run("git", "rev-parse", "origin/main"));
+  same("changed since it was tested, besides documents", run("git", "diff", "--name-only", commit, "HEAD", "--", ":/", ":(top,exclude,glob)**/*.md"), "");
 }
 
 // Signed here, and looked at as an installed one looks at it: with the key that it has inside.

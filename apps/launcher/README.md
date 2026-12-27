@@ -70,9 +70,9 @@ node src-tauri/apps.mjs [folder of the candidates]     the installers it carries
 npm run dev                                            in a browser, with a made-up suite: ?state=none, two or installing
 node tests/shots.mjs <folder>                          pictures of it
 node src-tauri/beta.mjs <folder for the result>        builds, looks at it, delivers it and runs every test on that exe
-node src-tauri/publish.mjs <that folder> [notes.md]    signs it, publishes it on GitHub and downloads it to look at it again
+node src-tauri/publish.mjs <that folder> [notes.md]    signs it, publishes it on GitHub and downloads it to look at it again. Only what passed the tests
 ```
 
-**Publishing reaches everybody who has Lightsuite**, so it goes after the review and after trying the update in a virtual machine. Raise the version in `tauri.conf.json` first. The key is `~/.lightsuite/update-key.pem`, in no repository. If it is lost, those who have Lightsuite cannot be brought up to date any more and have to install the next one by hand.
+**Publishing reaches everybody who has Lightsuite**, so it goes after the review and after trying the update in a virtual machine. Raise the version in `tauri.conf.json` first. The key is `~/.lightsuite/update-key.pem`, in no repository. If it is lost, those who have Lightsuite cannot be brought up to date any more and have to install the next one by hand. The next one is looked for by the exe itself, so one that does not start can be taken back but not repaired: whoever got it has to install another by hand. Lightsuite looks at the last release of this repository, and there cannot be a later one of something else.
 
 The tests run the real exe on a hidden desktop with false installers (`examples/pretend.rs`). `LIGHTSUITE_DATA_DIR` takes the place of `%LOCALAPPDATA%` and `LIGHTSUITE_TEST_KEY` names a key under `HKCU\Software\LightsuiteTest`, in place of the one of Windows. Alone, neither of them counts, so half a test never touches the apps of who uses the PC. A test does not go out to the network: a newer version comes only from `LIGHTSUITE_TEST_FEED`, signed with `LIGHTSUITE_TEST_SIGNER`. Installing and uninstalling the real four is tried in a virtual machine.
