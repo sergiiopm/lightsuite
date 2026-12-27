@@ -1,5 +1,5 @@
 /** Thin calls to the Rust commands in `src-tauri`. Nothing else talks to them. */
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { translate } from "@/app/i18n";
 import type { Bookmark, Edit, Facts, Finding, May, Size, View } from "./model";
@@ -7,7 +7,7 @@ import "./locales";
 
 export type ErrorCode =
   | "notFound" | "inUse" | "readOnly" | "accessDenied" | "diskFull" | "copyKept" | "changedOnDisk" | "notWritten" | "noDialog" | "alreadyOpen" | "passwordProtected"
-  | "notPdf" | "notPicture" | "forbidden" | "refused" | "engine" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "blockedLink" | "unknown";
+  | "notPdf" | "notPicture" | "forbidden" | "refused" | "engine" | "damaged" | "tooLarge" | "unsupportedFormat" | "closed" | "stopped" | "busy" | "blockedLink" | "unknown";
 
 export class BackendError extends Error {
   readonly code: ErrorCode;
@@ -42,6 +42,9 @@ export interface Outcome { revision: number; bytes: number; lost: string[] }
 export interface Proof extends Outcome { token: number }
 export interface Saved { path: string; name: string; revision: number; bytes: number; lost: string[] }
 export interface Recovery { key: string; path: string | null; name: string; savedAt: number }
+/** By where long work tells how many pages are ready. See `long` in jobs.ts. */
+export type Steps = Channel<{ done: number; total: number }>;
+export const newSteps = (listener: (step: { done: number; total: number }) => void): Steps => new Channel(listener);
 export interface RecentFile { path: string; name: string; folder: string }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -78,6 +81,7 @@ export const backend = {
   open: (path: string, password?: string) => parsed<Opened>(call("open_file", { path, password })),
   reload: (id: string, password?: string) => parsed<Opened>(call("reload_file", { id, password })),
   close: (id: string) => call<void>("close_file", { id }),
+  stopJob: (id: string, job: number) => call<void>("stop_job", { id, job }),
   save: (id: string, path: string, overwrite = false) => call<Saved>("save_file", { id, path, overwrite }),
   /** Makes the file without saving it, to know what it weighs and what it loses. */
   outcome: (id: string) => call<Outcome>("outcome", { id }),

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::disk::{self, Access, Stamp};
 use crate::error::{Code, Error, Result};
+use crate::jobs::{Progress, Slot, Step};
 
 fn extension(path: &Path) -> String {
     path.extension().unwrap_or_default().to_string_lossy().to_lowercase()
@@ -154,6 +155,7 @@ struct Document {
     made: Mutex<Vec<Made>>,
     /// Held while a result is made, so that nobody makes it twice and those that there are can be seen meanwhile.
     making: Mutex<()>,
+    long: Slot,
 }
 
 pub struct Store {
@@ -254,6 +256,7 @@ impl Store {
             writing: Mutex::new(()),
             made: Mutex::default(),
             making: Mutex::default(),
+            long: Slot::default(),
         };
         lock(&self.documents).insert(id, Arc::new(document));
         Ok(opened)
@@ -528,9 +531,26 @@ impl Store {
         Ok(Saved { path: path.to_path_buf(), name: name(path), revision, bytes: outcome.bytes.len(), lost: outcome.lost.clone() })
     }
 
+    /// Long work on a document. `tell` hears how far it is, and closing the document stops it.
+    pub fn long<T>(&self, id: &str, number: u64, tell: impl Fn(Step) + Send + Sync + 'static, run: impl FnOnce(&Progress) -> Result<T>) -> Result<T> {
+        let document = self.get(id)?;
+        let (progress, _running) = document.long.start(number, tell)?;
+        // It may have closed before there was anything to stop.
+        if lock(&document.state).closed {
+            return Err(Code::Closed.into());
+        }
+        run(&progress)
+    }
+
+    pub fn stop(&self, id: &str, number: u64) -> Result<()> {
+        self.get(id)?.long.stop(Some(number));
+        Ok(())
+    }
+
     pub fn close(&self, id: &str) {
         let Some(document) = lock(&self.documents).remove(id) else { return };
         lock(&document.state).closed = true;
+        document.long.stop(None);
         let _writing = lock(&document.writing);
         self.remove_snapshot(&document);
     }
@@ -539,6 +559,7 @@ impl Store {
     pub fn abandon(&self) {
         for document in std::mem::take(&mut *lock(&self.documents)).into_values() {
             lock(&document.state).closed = true;
+            document.long.stop(None);
         }
     }
 

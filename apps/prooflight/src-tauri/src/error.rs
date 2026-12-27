@@ -36,6 +36,10 @@ pub enum Code {
     TooLarge,
     UnsupportedFormat,
     Closed,
+    /// Long work that the person stopped, or that ended with its document.
+    Stopped,
+    /// The document already has long work under way.
+    Busy,
     /// A link of a kind that could run something.
     BlockedLink,
     Unknown,

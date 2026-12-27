@@ -14,6 +14,7 @@ mod disk {
 }
 mod documents;
 mod error;
+mod jobs;
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]
 mod leftover;
 mod media;
@@ -165,6 +166,7 @@ pub fn run() {
             commands::open_file,
             commands::reload_file,
             commands::close_file,
+            commands::stop_job,
             commands::save_file,
             commands::outcome,
             commands::prove,
