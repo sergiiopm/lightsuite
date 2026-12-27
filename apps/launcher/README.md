@@ -8,7 +8,7 @@ The launcher of the suite. It installs, updates, opens and uninstalls Doclight, 
 
 ## How it works
 
-- **It carries the four installers inside**, in `apps/` beside its exe, and never goes out to the internet. A newer Lightsuite brings newer apps, and then it offers "Update" beside those that are older. It never goes back to an older one.
+- **It carries the four installers inside**, in `apps/` beside its exe. A newer Lightsuite brings newer apps, and then it offers "Update" beside those that are older. It never goes back to an older one.
 - An app is installed if Windows lists it (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`) and its exe and its uninstaller are there. If one of them is missing it is offered to be installed again, which puts it back. Only the `uninstall.exe` beside the exe is ever run, whatever Windows says. The version is the one that the exe says, because an installer skips an exe that is in use and lists the new version all the same. What the installer answers proves nothing either, so all of it is looked at again after it.
 - Each installer is compared with its SHA-256 just before it runs, and nobody can change it while it runs.
 - **It never closes an open app.** The installers end the running app without asking when they run in silence, and what was not saved would be lost. If the app is open, nothing is done and the window says so. The installers look for the name of the exe, so a copy that runs without being installed counts too.
@@ -18,6 +18,17 @@ The launcher of the suite. It installs, updates, opens and uninstalls Doclight, 
 - The recent documents are the `recent.json` that each app keeps, only of those installed. Whether a file is still there is looked at when it is opened, because a network drive that is off can take a minute.
 - The page can only give the name of one of the four apps, and for a document only a path that is in those lists.
 
+## How it keeps up to date
+
+Only Lightsuite is looked for and downloaded, because it brings the apps.
+
+- **When it looks.** When the user comes into Windows, a few seconds after its window opens, and every six hours while it is open. It asks GitHub for `lightsuite-beta.json` of the last release and says nothing else.
+- **What it believes.** That file is signed (ECDSA P-256 with SHA-256), and what is not signed with the key whose public half is in `src/renewal.rs` is not even downloaded. It gives the version, the address, the size and the SHA-256 of the installer, which is looked at again just before it runs, while nobody can change it. So whoever got into the GitHub account could not give anything to those who already have Lightsuite.
+- **When it is put.** With "Update" beside its name in the title bar, or by itself when the window closes. One that could not be put is not tried again by itself for 20 hours, and the window says so to whoever asked for it.
+- **The apps.** After that, those that are closed are updated too. One that is open waits for its button, or for the next time.
+- **Without a window.** The installer leaves `Lightsuite Beta` among what starts with Windows, with `--background`: it does all of the above and ends, without WebView2 and in a few megabytes. Who does not want it turns it off in *Settings*, *Apps*, *Startup*, and an update respects it. Then Lightsuite only looks while its window is open.
+- Only the installed one looks. A copy in another folder stays as it is.
+
 ## Decided when in doubt
 
 - An app that can be updated shows both buttons, and "Open" is always in the same place.
@@ -25,7 +36,7 @@ The launcher of the suite. It installs, updates, opens and uninstalls Doclight, 
 - An app that ends with an error in its first 30 seconds is said not to start.
 - An installer that has not ended in ten minutes is left alone, and the window says that it did not finish.
 - An installed version that is not understood is not updated.
-- The mark is provisional: no colour has been chosen for the launcher, so it is a neutral grey that is seen on light and dark taskbars.
+- The one that runs without a window leaves Lightsuite as it is if its window is open. That one finds the newer version too, and shows the button.
 
 ## Known limits
 
@@ -37,7 +48,10 @@ The launcher of the suite. It installs, updates, opens and uninstalls Doclight, 
 - If something fails while the window is closed, nobody says it. The next time, the app is shown as it is.
 - What an app without a window does, or one of another user of the PC, is not seen.
 - The recent documents cannot be removed from here.
-- The installer is not signed, so Windows may warn before running it.
+- The installer is not signed with a certificate that Windows knows, so Windows warns before running it the first time, and with Smart App Control on it may not run at all. The updates do not warn.
+- Each version is a download of some 21 MB with the four apps, also over a mobile connection.
+- On a PC that is only put to sleep, and where the window is never opened, it does not look until the user goes out and comes in again.
+- Somebody who opens Lightsuite in the very second in which it is being replaced sees its window close, and has to open it again.
 
 ## Keys
 
@@ -53,6 +67,9 @@ node src-tauri/apps.mjs [folder of the candidates]     the installers it carries
 npm run dev                                            in a browser, with a made-up suite: ?state=none, two or installing
 node tests/shots.mjs <folder>                          pictures of it
 node src-tauri/beta.mjs <folder for the result>        builds, looks at it, delivers it and runs every test on that exe
+node src-tauri/publish.mjs <that folder> [notes.md]    signs it, publishes it on GitHub and downloads it to look at it again
 ```
 
-The tests run the real exe on a hidden desktop with false installers (`examples/pretend.rs`). `LIGHTSUITE_DATA_DIR` takes the place of `%LOCALAPPDATA%` and `LIGHTSUITE_TEST_KEY` names a key under `HKCU\Software\LightsuiteTest`, in place of the one of Windows. Alone, neither of them counts, so half a test never touches the apps of who uses the PC. Installing and uninstalling the real four is tried in a virtual machine.
+**Publishing reaches everybody who has Lightsuite**, so it goes after the review and after trying the update in a virtual machine. Raise the version in `tauri.conf.json` first. The key is `~/.lightsuite/update-key.pem`, in no repository. If it is lost, those who have Lightsuite cannot be brought up to date any more and have to install the next one by hand.
+
+The tests run the real exe on a hidden desktop with false installers (`examples/pretend.rs`). `LIGHTSUITE_DATA_DIR` takes the place of `%LOCALAPPDATA%` and `LIGHTSUITE_TEST_KEY` names a key under `HKCU\Software\LightsuiteTest`, in place of the one of Windows. Alone, neither of them counts, so half a test never touches the apps of who uses the PC. A test does not go out to the network: a newer version comes only from `LIGHTSUITE_TEST_FEED`, signed with `LIGHTSUITE_TEST_SIGNER`. Installing and uninstalling the real four is tried in a virtual machine.
