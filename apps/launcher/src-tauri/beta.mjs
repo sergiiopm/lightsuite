@@ -72,8 +72,9 @@ async function build() {
   // The separator lets a folder have spaces.
   const env = { ...process.env, CARGO_ENCODED_RUSTFLAGS: folders.map(([folder, name]) => `--remap-path-prefix=${folder}=/${name}`).join("\x1f") };
   delete env.RUSTFLAGS;
-  // An old one would pass for the new one.
+  // An old one would pass for the new one, and the old installers would stay among the new ones.
   await rm(exe, { force: true });
+  await rm(path.join(release, "apps"), { recursive: true, force: true });
   await rm(path.dirname(setup), { recursive: true, force: true });
   await node("build", ["node_modules/@tauri-apps/cli/tauri.js", "build"], { env });
 }
