@@ -1,0 +1,1754 @@
+//! From the pages of a PDF to a document: what is a picture, what is a table, what comes after what, and what repeats on
+//! every page. Pure: pages in, document out.
+
+use super::grid::{self, Grid};
+use super::model::*;
+use super::paragraphs::*;
+use super::read::{Area, Fill, Letter, Page, Rule};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// What did not go as editable text, or did not go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Lost {
+    /// The page could not be read at all.
+    Unread,
+    /// It has no text: it goes as a picture.
+    Scan,
+    /// A drawing goes as a picture, with the text that it had.
+    Drawing,
+    /// Text that was turned goes straight.
+    Turned,
+    /// Text that is not seen on the page, and is not passed.
+    Hidden,
+    /// A picture or a color behind the text of the whole page.
+    Background,
+    Equation,
+    Notes,
+    /// More things than what is read of a page.
+    Cut,
+    /// Letters that did not arrive, found when comparing.
+    Letters,
+}
+
+pub type Losses = BTreeMap<Lost, Vec<usize>>;
+
+pub fn say(losses: &mut Losses, what: Lost, page: usize) {
+    let pages = losses.entry(what).or_default();
+    if !pages.contains(&page) {
+        pages.push(page);
+    }
+}
+
+/// Codes from here on are pictures inside a line: they are private, and what a file has there is not a letter.
+const IMAGE: u32 = 0x10_0000;
+
+#[derive(Clone, Debug)]
+enum Thing {
+    Grid(Grid),
+    Image(Image),
+}
+
+impl Thing {
+    fn area(&self) -> Area {
+        match self {
+            Thing::Grid(g) => g.area,
+            Thing::Image(i) => i.area,
+        }
+    }
+}
+
+/// A page once its letters are words and its lines are tables.
+#[derive(Default)]
+struct Sheet {
+    number: usize,
+    width: f32,
+    height: f32,
+    words: Vec<Word>,
+    turned: Vec<Vec<Word>>,
+    things: Vec<Thing>,
+    rules: Vec<Rule>,
+}
+
+pub struct Understood {
+    pub written: Written,
+    pub losses: Losses,
+    /// Every letter that has to be in the document, by page.
+    pub letters: Vec<String>,
+}
+
+/// `pages`: None for one that could not be read.
+pub fn understand(pages: &[Option<Page>]) -> Understood {
+    let mut written = Written::default();
+    let mut losses = Losses::new();
+    let mut places: BTreeMap<usize, Vec<(f32, String)>> = BTreeMap::new();
+    let mut sheets: Vec<Sheet> = Vec::new();
+    for (n, page) in pages.iter().enumerate() {
+        match page {
+            Some(page) => sheets.push(prepare(n, page, &mut written.formats, &mut losses, &mut places)),
+            None => {
+                say(&mut losses, Lost::Unread, n);
+                let (width, height) = sheets.last().map_or((595.3, 841.9), |s| (s.width, s.height));
+                sheets.push(Sheet { number: n, width, height, ..Sheet::default() });
+            }
+        }
+    }
+    let habits = habits(&sheets);
+    let edges = Edgings::find(&mut sheets);
+    // What repeats on every page is once in the document, and is not counted here.
+    let letters = sheets.iter().map(|s| s.words.iter().chain(s.turned.iter().flatten()).map(|w| format!("{}\u{1}", w.text())).collect::<String>().chars().filter(|c| (*c as u32) < IMAGE).collect()).collect();
+    let mut lists = Vec::new();
+    for range in edges.ranges(&sheets) {
+        let section = section(&mut sheets[range.clone()], &edges.edgings(range), &mut written.formats, &habits, &places);
+        lists.push(section);
+    }
+    written.sections = lists;
+    join_pages(&mut written.sections);
+    lists_of(&mut written);
+    headings(&mut written);
+    Understood { written, losses, letters }
+}
+
+fn contains(outer: &Area, inner: &Area) -> bool {
+    let middle = [(inner[0] + inner[2]) / 2.0, (inner[1] + inner[3]) / 2.0];
+    inside(middle, outer) && (outer[2] - outer[0]) * (outer[3] - outer[1]) > (inner[2] - inner[0]) * (inner[3] - inner[1])
+}
+
+fn size(a: &Area) -> f32 {
+    (a[2] - a[0]).max(0.0) * (a[3] - a[1]).max(0.0)
+}
+
+fn union(a: Area, b: Area) -> Area {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+}
+
+fn prepare(number: usize, page: &Page, formats: &mut Formats, losses: &mut Losses, places: &mut BTreeMap<usize, Vec<(f32, String)>>) -> Sheet {
+    let whole = page.width * page.height;
+    let mut sheet = Sheet { number, width: page.width, height: page.height, ..Sheet::default() };
+    let big = |a: &Area| size(a) > 0.65 * whole;
+    let hidden = |l: &Letter| page.looks.get(l.look as usize).is_some_and(|k| k.hidden);
+    let real = |l: &&Letter| !l.made && !l.code.is_whitespace();
+    let unseen = page.letters.iter().filter(real).filter(|l| hidden(l)).count();
+    let seen = page.letters.iter().filter(real).count() - unseen;
+    // The text that a recogniser put over a scan is the text of the page.
+    let scan = unseen > 0 && seen * 4 < unseen;
+    if page.cut {
+        say(losses, Lost::Cut, number);
+    }
+    if page.notes > 0 {
+        say(losses, Lost::Notes, number);
+    }
+    if !scan && unseen > 0 {
+        say(losses, Lost::Hidden, number);
+    }
+    let strips: f32 = page.pictures.iter().map(|p| size(&p.area)).sum();
+    if seen + unseen == 0 && page.fields.is_empty() && (strips > 0.65 * whole || page.drawings.len() > 200) {
+        say(losses, Lost::Scan, number);
+        let image = Image { page: number, area: [0.0, 0.0, page.width, page.height], objects: None, scale: 200.0 / 72.0, original: false };
+        sheet.things.push(Thing::Image(image));
+        return sheet;
+    }
+
+    // Letters.
+    let mut looks: HashMap<(u32, Option<String>), u32> = HashMap::new();
+    let mut angles: BTreeMap<i16, Vec<Letter>> = BTreeMap::new();
+    let mut math = false;
+    let mut last = 0;
+    for letter in &page.letters {
+        if letter.made {
+            angles.entry(last).or_default().push(*letter);
+            continue;
+        }
+        if hidden(letter) != scan || letter.x < -5.0 || letter.y < -5.0 || letter.x > page.width + 5.0 || letter.y > page.height + 5.0 {
+            continue;
+        }
+        last = if letter.angle.abs() <= 2 { 0 } else { letter.angle };
+        angles.entry(last).or_default().push(*letter);
+        math |= page.looks[letter.look as usize].font.contains("Math");
+    }
+    if math {
+        say(losses, Lost::Equation, number);
+    }
+    // Links look for the letters under them, and the places where they lead get a name.
+    let links: Vec<(Area, String)> = page
+        .links
+        .iter()
+        .filter_map(|l| {
+            let to = match (&l.url, l.page) {
+                (Some(url), _) => url.clone(),
+                (None, Some(page_number)) => {
+                    let down = l.y.map_or(0.0, |y| (page.height - y).max(0.0));
+                    let name = format!("p{}_{}", page_number + 1, down.round() as i64);
+                    let list = places.entry(page_number).or_default();
+                    if !list.iter().any(|p| p.1 == name) {
+                        list.push((down, name.clone()));
+                    }
+                    format!("#{name}")
+                }
+                _ => return None,
+            };
+            Some((l.area, to))
+        })
+        .collect();
+    let mut objects: Vec<Vec<u32>> = Vec::new();
+    for (angle, letters) in angles {
+        let mut put = |letter: &Letter| {
+            let middle = [(letter.area[0] + letter.area[2]) / 2.0, letter.y - 1.0];
+            let link = links.iter().find(|l| inside(middle, &l.0)).map(|l| l.1.clone());
+            *looks.entry((letter.look, link.clone())).or_insert_with(|| {
+                let look = &page.looks[letter.look as usize];
+                let font = if scan || look.font.is_empty() { "Calibri".to_owned() } else { look.font.clone() };
+                formats.put(Format {
+                    font,
+                    size: (look.size * 2.0).round().clamp(2.0, 3276.0) as i64,
+                    bold: look.bold && !scan,
+                    italic: look.italic && !scan,
+                    color: if scan { [0; 3] } else { look.color },
+                    link,
+                    ..Format::default()
+                })
+            })
+        };
+        if angle == 0 {
+            (sheet.words, objects) = words(&letters, page, &mut put);
+        } else {
+            say(losses, Lost::Turned, number);
+            // Straight, as if the page had been turned.
+            let (sin, cos) = (-f32::from(angle)).to_radians().sin_cos();
+            let turned: Vec<Letter> = letters
+                .iter()
+                .map(|l| {
+                    let (x, y) = (l.x * cos - l.y * sin, l.x * sin + l.y * cos);
+                    let long = if angle.rem_euclid(180) == 90 { l.area[3] - l.area[1] } else { page.looks[l.look as usize].size * 0.5 };
+                    Letter { x, y, area: [x, y, x + long, y], ..*l }
+                })
+                .collect();
+            sheet.turned.push(words(&turned, page, &mut put).0);
+        }
+    }
+    for field in &page.fields {
+        let format = formats.put(Format { font: "Arial".into(), size: if field.size > 3.0 { (field.size * 2.0) as i64 } else { 20 }, ..Format::default() });
+        write_field(field, format, &mut sheet.words);
+        objects.resize(sheet.words.len(), vec![]);
+    }
+
+    // Lines under and through the letters, and colors behind them.
+    let mut rules = Vec::new();
+    let many = page.rules.len() + page.fills.len() > 5000;
+    for rule in &page.rules {
+        if many || !under_letters(rule, &mut sheet.words, formats) {
+            rules.push(*rule);
+        }
+    }
+    let mut fills = Vec::new();
+    for fill in &page.fills {
+        if size(&fill.area) > 0.8 * whole {
+            if fill.color != [255; 3] {
+                say(losses, Lost::Background, number);
+            }
+        } else if many || !behind_letters(fill, &mut sheet.words, formats) {
+            fills.push(*fill);
+        }
+    }
+
+    // Drawings: everything that touches is one.
+    let mut pieces: Vec<(Area, u32)> = page.drawings.iter().map(|d| (d.area, d.object)).collect();
+    if many {
+        pieces.extend(rules.drain(..).map(|r| (r.area, r.object)));
+        pieces.extend(fills.drain(..).map(|f| (f.area, f.object)));
+    }
+    let before = pieces.len();
+    pieces.retain(|p| size(&p.0) < 0.7 * whole);
+    if pieces.len() < before {
+        say(losses, Lost::Background, number);
+    }
+    let mut clusters: Vec<(Area, Vec<u32>)> = cluster(&pieces, page.width, page.height);
+    // Lines and fills that stand on a drawing are part of it.
+    for (area, own) in &mut clusters {
+        let near = [area[0] - 2.0, area[1] - 2.0, area[2] + 2.0, area[3] + 2.0];
+        rules.retain(|r| {
+            let part = r.area[0] >= near[0] && r.area[1] >= near[1] && r.area[2] <= near[2] && r.area[3] <= near[3];
+            if part {
+                own.push(r.object);
+            }
+            !part
+        });
+        fills.retain(|f| {
+            let part = f.area[0] >= near[0] && f.area[1] >= near[1] && f.area[2] <= near[2] && f.area[3] <= near[3];
+            if part {
+                own.push(f.object);
+            }
+            !part
+        });
+    }
+    let found = grid::grids(rules, fills, &sheet.words);
+    sheet.rules = found.rules;
+    let mut grids = found.grids;
+    clusters.extend(found.drawings);
+    // Colors that hold no text are drawings too, if they are big enough to be seen.
+    let loose: Vec<(Area, u32)> = found.fills.iter().filter(|f| size(&f.area) > 60.0 && f.color != [255; 3]).map(|f| (f.area, f.object)).collect();
+    clusters.extend(cluster(&loose, page.width, page.height));
+    // A frame around the whole page is not a table.
+    grids.retain(|g| !(g.rooms.len() == 1 && big(&g.area)));
+    for (area, mut own) in clusters {
+        let within: Vec<usize> = (0..sheet.words.len()).filter(|&n| inside(sheet.words[n].middle(), &area)).collect();
+        let frame = own.len() <= 3 && within.len() >= 8 || within.len() > 80;
+        if area[2] - area[0] < 2.0 && area[3] - area[1] < 2.0 {
+            continue;
+        }
+        if frame {
+            // It is only the frame of a text, which stays as text.
+            say(losses, Lost::Background, number);
+            continue;
+        }
+        let mut area = [area[0] - 1.0, area[1] - 1.0, area[2] + 1.0, area[3] + 1.0];
+        if !within.is_empty() || size(&area) > 400.0 {
+            say(losses, Lost::Drawing, number);
+        }
+        for &n in within.iter().rev() {
+            let word = sheet.words.remove(n);
+            own.extend(objects.remove(n));
+            area = union(area, [word.x0, word.top(), word.x1, word.bottom()]);
+        }
+        grids.retain(|g| !(contains(&area, &g.area)));
+        own.sort_unstable();
+        own.dedup();
+        sheet.things.push(Thing::Image(Image { page: number, area, objects: Some(own), scale: 3.0, original: false }));
+    }
+
+    // Pictures. One cut in strips is one.
+    let mut pictures: Vec<Image> = Vec::new();
+    for p in &page.pictures {
+        let area = [p.area[0].max(0.0), p.area[1].max(0.0), p.area[2].min(page.width), p.area[3].min(page.height)];
+        let (w, h) = (area[2] - area[0], area[3] - area[1]);
+        if w < 1.5 || h < 1.5 {
+            continue;
+        }
+        if big(&area) && seen + unseen > 0 {
+            if !scan {
+                say(losses, Lost::Background, number);
+            }
+            continue;
+        }
+        let scale = (p.pixels[0] as f32 / (p.area[2] - p.area[0])).max(p.pixels[1] as f32 / (p.area[3] - p.area[1])).clamp(1.0, 600.0 / 72.0);
+        let image = Image { page: number, area, objects: Some(vec![p.object]), scale, original: p.straight && area == p.area };
+        let near = |a: f32, b: f32| (a - b).abs() < 1.0;
+        let strip = pictures.iter_mut().rev().take(3).find(|o| {
+            let (a, b) = (&o.area, &area);
+            near(a[0], b[0]) && near(a[2], b[2]) && (near(a[3], b[1]) || near(a[1], b[3])) || near(a[1], b[1]) && near(a[3], b[3]) && (near(a[2], b[0]) || near(a[0], b[2]))
+        });
+        match strip {
+            Some(o) => {
+                o.area = union(o.area, area);
+                o.objects.get_or_insert_default().push(p.object);
+                o.scale = o.scale.max(scale);
+                o.original = false;
+            }
+            None => pictures.push(image),
+        }
+    }
+    sheet.things.extend(pictures.into_iter().map(Thing::Image));
+    sheet.things.extend(grids.into_iter().map(Thing::Grid));
+    images_in_lines(&mut sheet);
+    sheet
+}
+
+/// Words of letters that come in the order of the file, and the objects of each.
+fn words(letters: &[Letter], page: &Page, put: &mut impl FnMut(&Letter) -> u32) -> (Vec<Word>, Vec<Vec<u32>>) {
+    let (mut out, mut objects): (Vec<Word>, Vec<Vec<u32>>) = (Vec::new(), Vec::new());
+    let mut open = false;
+    let mut taken: HashSet<(char, i32, i32)> = HashSet::new();
+    // The origin of the letter before, and its size.
+    let mut last_at: Option<(f32, f32)> = None;
+    for letter in letters {
+        if letter.made && letter.code != '\u{2}' {
+            // PDFium guessed a space here. The gap decides.
+            if matches!(letter.code, '\r' | '\n') {
+                open = false;
+            }
+            continue;
+        }
+        if letter.code.is_whitespace() {
+            open = false;
+            if let Some(last) = out.last_mut() {
+                last.spaced = true;
+            }
+            continue;
+        }
+        if letter.made {
+            continue;
+        }
+        let size = page.looks[letter.look as usize].size.max(0.5);
+        let (mut x0, x1, base) = (letter.x.min(letter.area[0]).max(letter.x - size), letter.area[2].max(letter.x + 0.05 * size).min(letter.x + 3.0 * size), letter.y);
+        // One drawing of two letters, as in "fi", gives both the same place.
+        let tied = open && last_at.is_some_and(|(x, y)| (letter.x - x).abs() < 0.02 && (base - y).abs() < 0.02);
+        last_at = Some((letter.x, base));
+        if tied {
+            let last = out.last_mut().expect("it is open");
+            x0 = last.x1;
+            last.glyphs.push(Glyph { code: letter.code, format: put(letter), x0, x1: last.x1 });
+            continue;
+        }
+        // The same letter twice in the same place is how some programs make bold or a shadow.
+        let spot = (letter.code, (x0 * 2.0).round() as i32, (base * 2.0).round() as i32);
+        if (-1..=1).any(|a| (-1..=1).any(|b| taken.contains(&(spot.0, spot.1 + a, spot.2 + b)))) {
+            continue;
+        }
+        taken.insert(spot);
+        let glyph = Glyph { code: letter.code, format: put(letter), x0, x1 };
+        if let (true, Some(last)) = (open, out.last_mut()) {
+            let gap = (x0 - last.x1).max(last.x0 - x1);
+            if (last.base - base).abs() < 0.04 * size + 0.1 && (last.size - size).abs() < 0.12 * size && gap < 0.17 * size && gap > -0.6 * size {
+                last.glyphs.push(glyph);
+                last.x0 = last.x0.min(x0);
+                last.x1 = last.x1.max(x1);
+                let own = objects.last_mut().expect("one for each word");
+                if own.last() != Some(&letter.object) {
+                    own.push(letter.object);
+                }
+                continue;
+            }
+        }
+        out.push(Word { glyphs: vec![glyph], x0, x1, base, size, spaced: false });
+        objects.push(vec![letter.object]);
+        open = true;
+    }
+    (out, objects)
+}
+
+/// The value of a field, as words over its box.
+fn write_field(field: &super::read::Field, format: u32, words: &mut Vec<Word>) {
+    let [l, t, r, b] = field.area;
+    let size = if field.size > 3.0 { field.size } else { ((b - t) * 0.7).clamp(6.0, 12.0) };
+    let rows: Vec<&str> = field.text.lines().collect();
+    let base = if field.multiline { t + size } else { (t + b) / 2.0 + 0.3 * size };
+    for (n, row) in rows.iter().enumerate() {
+        let total = row.chars().count().max(1) as f32;
+        let wide = (0.5 * size).min((r - l - 2.0) / total).max(0.05);
+        let mut x = l + 2.0;
+        for part in row.split(' ') {
+            let glyphs: Vec<Glyph> = part.chars().enumerate().map(|(n, code)| Glyph { code, format, x0: x + n as f32 * wide, x1: x + (n + 1) as f32 * wide }).collect();
+            let x1 = x + glyphs.len() as f32 * wide;
+            if !glyphs.is_empty() {
+                words.push(Word { glyphs, x0: x, x1, base: base + n as f32 * size * 1.2, size, spaced: true });
+            }
+            x = x1 + wide;
+        }
+    }
+}
+
+/// An underline or a strike: the letters get it, and the line is not one any more.
+fn under_letters(rule: &Rule, words: &mut [Word], formats: &mut Formats) -> bool {
+    if !rule.flat() {
+        return false;
+    }
+    let [l, t, r, b] = rule.area;
+    let y = (t + b) / 2.0;
+    let on = |w: &Word| -> Option<bool> {
+        if w.x1 < l + 0.5 || w.x0 > r - 0.5 || rule.thick > 0.16 * w.size + 0.3 {
+            return None;
+        }
+        let down = (y - w.base) / w.size;
+        if (0.02..0.27).contains(&down) {
+            Some(true)
+        } else if (-0.42..-0.14).contains(&down) {
+            Some(false)
+        } else {
+            None
+        }
+    };
+    let own: Vec<(usize, bool)> = words.iter().enumerate().filter_map(|(n, w)| Some((n, on(w)?))).collect();
+    let from = own.iter().map(|o| words[o.0].x0).fold(f32::MAX, f32::min).max(l);
+    let to = own.iter().map(|o| words[o.0].x1).fold(f32::MIN, f32::max).min(r);
+    if own.is_empty() || to - from < 0.8 * (r - l) - 3.0 {
+        return false;
+    }
+    for (n, under) in own {
+        for g in &mut words[n].glyphs {
+            if (g.x0 + g.x1) / 2.0 > l - 0.3 && (g.x0 + g.x1) / 2.0 < r + 0.3 {
+                g.format = formats.with(g.format, |f| if under { f.underline = true } else { f.strike = true });
+            }
+        }
+    }
+    true
+}
+
+/// A color as tall as a line and as long as its words is that of a marker.
+fn behind_letters(fill: &Fill, words: &mut [Word], formats: &mut Formats) -> bool {
+    let [l, t, r, b] = fill.area;
+    let own: Vec<usize> = (0..words.len())
+        .filter(|&n| {
+            let w = &words[n];
+            let m = w.middle();
+            m[1] > t && m[1] < b && w.x1 > l + 0.5 && w.x0 < r - 0.5 && b - t < 1.75 * w.size && t < w.base - 0.5 * w.size && b > w.base - 0.05 * w.size
+        })
+        .collect();
+    let from = own.iter().map(|&n| words[n].x0).fold(f32::MAX, f32::min);
+    let to = own.iter().map(|&n| words[n].x1).fold(f32::MIN, f32::max);
+    // The marker can also end in the middle of a word, and take the space after it.
+    let gap = own.first().map_or(0.0, |&n| 0.45 * words[n].size);
+    if own.is_empty() || l < from - 1.0 && from > l + 1.0 || r > to + gap {
+        return false;
+    }
+    if fill.color == [255; 3] {
+        return true;
+    }
+    for n in own {
+        for g in &mut words[n].glyphs {
+            if (g.x0 + g.x1) / 2.0 > l && (g.x0 + g.x1) / 2.0 < r {
+                g.format = formats.with(g.format, |f| f.behind = Some(fill.color));
+            }
+        }
+    }
+    true
+}
+
+/// Groups what touches, on a board of small squares, so that a plan with thousands of lines costs the same.
+fn cluster(pieces: &[(Area, u32)], width: f32, height: f32) -> Vec<(Area, Vec<u32>)> {
+    const STEP: f32 = 4.0;
+    if pieces.is_empty() || !(width > 0.0 && height > 0.0) {
+        return Vec::new();
+    }
+    let step = STEP.max(width.max(height) / 1000.0);
+    let (columns, rows) = ((width / step) as usize + 2, (height / step) as usize + 2);
+    let place = |n: f32, most: usize| ((n / step).max(0.0) as usize).min(most - 1);
+    let boxes = |a: &Area| (place(a[0] - 1.0, columns), place(a[1] - 1.0, rows), place(a[2] + 1.0, columns), place(a[3] + 1.0, rows));
+    let mut board = vec![0u32; columns * rows];
+    for (area, _) in pieces {
+        let (l, t, r, b) = boxes(area);
+        for y in t..=b {
+            board[y * columns + l..=y * columns + r].fill(u32::MAX);
+        }
+    }
+    let mut names = 0;
+    for start in 0..board.len() {
+        if board[start] != u32::MAX {
+            continue;
+        }
+        names += 1;
+        let mut todo = vec![start];
+        board[start] = names;
+        while let Some(at) = todo.pop() {
+            let (x, y) = (at % columns, at / columns);
+            let sides = [(x > 0).then(|| at - 1), (x + 1 < columns).then_some(at + 1), (y > 0).then(|| at - columns), (y + 1 < rows).then_some(at + columns)];
+            for side in sides.into_iter().flatten() {
+                if board[side] == u32::MAX {
+                    board[side] = names;
+                    todo.push(side);
+                }
+            }
+        }
+    }
+    let mut out: BTreeMap<u32, (Area, Vec<u32>)> = BTreeMap::new();
+    for (area, object) in pieces {
+        let (l, t, ..) = boxes(area);
+        let area = [area[0].max(0.0), area[1].max(0.0), area[2].min(width), area[3].min(height)];
+        let group = out.entry(board[t * columns + l]).or_insert((area, Vec::new()));
+        group.0 = union(group.0, area);
+        group.1.push(*object);
+    }
+    out.into_values().filter(|(a, _)| a[2] > a[0] && a[3] > a[1]).collect()
+}
+
+/// A picture that stands on a line of text goes in the line.
+fn images_in_lines(sheet: &mut Sheet) {
+    let mut put = Vec::new();
+    for (n, thing) in sheet.things.iter().enumerate() {
+        let Thing::Image(image) = thing else { continue };
+        let [l, t, r, b] = image.area;
+        let beside = |w: &&Word| (w.base - b).abs() < 0.35 * w.size + 1.0 && (w.x1 <= l + 1.0 && l - w.x1 < 2.0 * w.size || w.x0 >= r - 1.0 && w.x0 - r < 2.0 * w.size);
+        let Some(next) = sheet.words.iter().find(beside) else { continue };
+        // Beside a tall one there are other lines, and then it is not in this one.
+        let others = sheet.words.iter().filter(|w| w.middle()[1] > t && w.base < next.base - 0.5 * w.size && (w.x1 - l).abs().min((w.x0 - r).abs()) < 60.0).count();
+        if others == 0 && b - t < 160.0 {
+            let code = char::from_u32(IMAGE + n as u32).unwrap_or('\u{FFFD}');
+            put.push(Word { glyphs: vec![Glyph { code, format: next.glyphs[0].format, x0: l, x1: r }], x0: l, x1: r, base: next.base, size: next.size, spaced: false });
+        }
+    }
+    sheet.words.extend(put);
+}
+
+fn habits(sheets: &[Sheet]) -> Habits {
+    let mut words = HashSet::new();
+    let mut leads: BTreeMap<i32, usize> = BTreeMap::new();
+    let (mut ends, mut total) = (0, 0);
+    for sheet in sheets {
+        for word in &sheet.words {
+            let text: String = word.text().trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+            if text.chars().count() > 3 && words.len() < 200_000 {
+                words.insert(text);
+            }
+        }
+        let rows = lines(segments(sheet.words.clone()));
+        let wide = rows.iter().map(|l| l.x1).fold(0.0, f32::max);
+        for pair in rows.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            total += 1;
+            ends += usize::from(a.words().last().is_some_and(|w| matches!(w.glyphs[w.glyphs.len() - 1].code, '-' | '\u{2}' | '\u{AD}')));
+            if (a.size - b.size).abs() < 0.2 && a.parts.len() == 1 && b.parts.len() == 1 && (a.x0 - b.x0).abs() < 1.0 && a.x1 > wide - 5.0 * a.size {
+                let lead = (b.base - a.base) / a.size;
+                if (0.9..2.6).contains(&lead) {
+                    *leads.entry((lead * 50.0).round() as i32).or_default() += 1;
+                }
+            }
+        }
+    }
+    let lead = leads.iter().max_by_key(|l| *l.1).filter(|l| *l.1 > 1).map_or(1.25, |l| *l.0 as f32 / 50.0);
+    Habits { lead: lead.max(1.1), divides: ends * 33 > total, words }
+}
+
+// ---------------------------------------------------------------- headers and footers
+
+/// What repeats at the top and at the bottom of the pages.
+struct Edgings {
+    /// For each page, what it says, to know when it changes, and its lines.
+    pages: Vec<[(String, Vec<Line>); 2]>,
+    count: usize,
+}
+
+/// A line without its numbers, and them.
+fn pattern(line: &Line) -> (String, Vec<i64>) {
+    let (mut out, mut numbers) = (String::new(), Vec::new());
+    let mut digits = String::new();
+    for c in line.text().chars().chain(['\0']) {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            continue;
+        }
+        if !digits.is_empty() {
+            out.push('#');
+            numbers.push(digits.parse().unwrap_or(-1));
+            digits.clear();
+        }
+        out.push(c);
+    }
+    (out, numbers)
+}
+
+/// Whether two lines of two pages are the same one. Only numbers that count pages can change.
+fn same(a: &Line, b: &Line, step: i64) -> bool {
+    let ((x, n), (y, m)) = (pattern(a), pattern(b));
+    let close = (a.base - b.base).abs() < 2.5;
+    close && x == y && n.iter().zip(&m).all(|(n, m)| n == m || m - n == step)
+}
+
+impl Edgings {
+    fn find(sheets: &mut [Sheet]) -> Edgings {
+        let rows: Vec<Vec<Line>> = sheets
+            .iter()
+            .map(|s| {
+                let free: Vec<Word> = s.words.iter().filter(|w| !s.things.iter().any(|t| matches!(t, Thing::Grid(g) if inside(w.middle(), &g.area)))).cloned().collect();
+                lines(segments(free))
+            })
+            .collect();
+        let mut pages = Vec::new();
+        let (mut tops, mut lows) = (Vec::new(), Vec::new());
+        for (n, sheet) in sheets.iter().enumerate() {
+            let repeats = |line: &Line| {
+                [-2i64, -1, 1, 2].iter().any(|step| {
+                    let other = usize::try_from(n as i64 + step).ok().filter(|o| *o < sheets.len());
+                    other.is_some_and(|o| sheets[o].height == sheet.height && rows[o].iter().any(|l| same(line, l, *step)))
+                })
+            };
+            let zone = 0.16 * sheet.height;
+            let top: Vec<Line> = rows[n].iter().take_while(|l| l.base < zone && repeats(l)).cloned().collect();
+            let mut low: Vec<Line> = rows[n].iter().rev().take_while(|l| l.base > sheet.height - zone && repeats(l)).cloned().collect();
+            low.reverse();
+            tops.push(top);
+            lows.push(low);
+        }
+        // A page that says something else in the same place, as the first one, has its own.
+        let spots = |list: &[Vec<Line>]| list.iter().flatten().map(|l| l.base).collect::<Vec<f32>>();
+        let (at_top, at_low) = (spots(&tops), spots(&lows));
+        for (n, sheet) in sheets.iter().enumerate() {
+            let own = |l: &&Line, at: &[f32]| at.iter().any(|y| (y - l.base).abs() < 2.0) && l.size > 0.0;
+            let (mut top, mut low) = (std::mem::take(&mut tops[n]), std::mem::take(&mut lows[n]));
+            let body = |from: usize| rows[n].get(from).map_or(sheet.height, |l| l.top());
+            if top.is_empty() {
+                let some: Vec<Line> = rows[n].iter().take_while(|l| own(l, &at_top)).cloned().collect();
+                if some.last().is_some_and(|l| body(some.len()) - l.bottom() > 0.8 * l.size) {
+                    top = some;
+                }
+            }
+            if low.is_empty() {
+                let some: Vec<Line> = rows[n].iter().rev().take_while(|l| own(l, &at_low)).cloned().collect();
+                let before = rows[n].len().checked_sub(some.len() + 1).map_or(0.0, |i| rows[n][i].bottom());
+                if some.last().is_some_and(|l| l.top() - before > 0.8 * l.size) {
+                    low = some;
+                    low.reverse();
+                }
+            }
+            // When all the page repeats there is no way to know what is a header.
+            let all = top.len() + low.len() >= rows[n].len() && rows[n].len() > 3;
+            let (top, low) = if all { (vec![], vec![]) } else { (top, low) };
+            let says = |list: &[Line]| list.iter().map(|l| pattern(l).0).collect::<Vec<_>>().join("\n");
+            pages.push([(says(&top), top), (says(&low), low)]);
+        }
+        for (sheet, own) in sheets.iter_mut().zip(&pages) {
+            let gone: Vec<(f32, f32)> = own.iter().flat_map(|e| &e.1).flat_map(|l| l.words()).map(|w| (w.x0, w.base)).collect();
+            if !gone.is_empty() {
+                let free = |w: &Word| !gone.contains(&(w.x0, w.base));
+                sheet.words.retain(free);
+            }
+        }
+        Edgings { count: pages.len(), pages }
+    }
+
+    fn says(&self, page: usize) -> (&str, &str) {
+        (&self.pages[page][0].0, &self.pages[page][1].0)
+    }
+
+    /// Whether some pages can have the same headers: one for the first, and one for all or for odd and even.
+    fn fits(&self, range: &std::ops::Range<usize>) -> bool {
+        let rest = range.start + 1..range.end;
+        let even = |from: usize| (from..range.end).all(|p| self.says(p) == self.says(from));
+        let parity = |from: usize| (from..range.end).all(|p| self.says(p) == self.says(from + (p - from) % 2));
+        range.len() < 3 && even(range.start) || rest.is_empty() || even(rest.start) || range.len() > 3 && (parity(range.start) || parity(rest.start))
+    }
+
+    /// Pages that go in the same section.
+    fn ranges(&self, sheets: &[Sheet]) -> Vec<std::ops::Range<usize>> {
+        let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+        for (n, sheet) in sheets.iter().enumerate() {
+            if let Some(last) = out.last_mut() {
+                let before = &sheets[last.start];
+                let alike = (before.width - sheet.width).abs() < 1.0 && (before.height - sheet.height).abs() < 1.0;
+                // One more page can show that what looked like a change was odd and even.
+                let more = |to: usize| self.fits(&(last.start..to));
+                if alike && (more(n + 1) || (n + 2..=n + 3).any(|to| to <= self.count && more(to))) {
+                    last.end = n + 1;
+                    continue;
+                }
+            }
+            out.push(n..n + 1);
+        }
+        out
+    }
+
+    fn edgings(&self, range: std::ops::Range<usize>) -> [Vec<(EdgeKind, Vec<Line>, usize)>; 2] {
+        [0, 1].map(|side| {
+            let at = |p: usize| (&self.pages[p][side].0, &self.pages[p][side].1);
+            let pages: Vec<usize> = range.clone().collect();
+            let mut out = Vec::new();
+            let Some((&first, rest)) = pages.split_first() else { return out };
+            let common = rest.first().copied().unwrap_or(first);
+            let uniform = rest.iter().all(|p| at(*p).0 == at(common).0);
+            if uniform {
+                out.push((EdgeKind::Common, at(common).1.clone(), common));
+            } else {
+                // Odd and even by the number of the page in the file.
+                for p in rest.iter().take(2) {
+                    out.push((if p % 2 == 0 { EdgeKind::Common } else { EdgeKind::Even }, at(*p).1.clone(), *p));
+                }
+            }
+            let like = if uniform { common } else { rest.get(1).copied().unwrap_or(common) };
+            if at(first).0 != at(like).0 {
+                out.push((EdgeKind::First, at(first).1.clone(), first));
+            }
+            out
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum EdgeKind {
+    Common,
+    First,
+    Even,
+}
+
+/// The numbers of a header that count pages become counters.
+fn count_pages(blocks: &mut [Block], page: usize, pages: usize) {
+    for block in blocks {
+        let Block::Paragraph(p) = block else { continue };
+        let mut out = Vec::new();
+        let mut done = false;
+        for inline in std::mem::take(&mut p.inlines) {
+            let Inline::Text(text, format) = inline else {
+                out.push(inline);
+                continue;
+            };
+            let mut plain = String::new();
+            let mut chars = text.chars().peekable();
+            while let Some(c) = chars.next() {
+                if !c.is_ascii_digit() || plain.chars().last().is_some_and(|l| l.is_alphanumeric() || matches!(l, '/' | '.' | ',') && done) {
+                    plain.push(c);
+                    continue;
+                }
+                let mut digits = String::from(c);
+                while let Some(d) = chars.next_if(char::is_ascii_digit) {
+                    digits.push(d);
+                }
+                let value: usize = digits.parse().unwrap_or(usize::MAX);
+                let kind = if value == page + 1 && !done {
+                    done = true;
+                    Some(Counter::Page)
+                } else if value == pages && done {
+                    Some(Counter::Pages)
+                } else {
+                    None
+                };
+                match kind {
+                    Some(kind) => {
+                        if !plain.is_empty() {
+                            out.push(Inline::Text(std::mem::take(&mut plain), format));
+                        }
+                        out.push(Inline::Count(kind, digits, format));
+                    }
+                    None => plain += &digits,
+                }
+            }
+            if !plain.is_empty() {
+                out.push(Inline::Text(plain, format));
+            }
+        }
+        p.inlines = out;
+    }
+}
+
+// ---------------------------------------------------------------- a section
+
+fn section(sheets: &mut [Sheet], edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2], formats: &mut Formats, habits: &Habits, places: &BTreeMap<usize, Vec<(f32, String)>>) -> Section {
+    let (width, height) = (sheets[0].width, sheets[0].height);
+    let total = places_total(edges);
+    // The margins: where most lines start and where the longest ones end.
+    let (mut lefts, mut rights) = (Vec::new(), Vec::new());
+    let (mut top, mut low) = (f32::MAX, f32::MIN);
+    for sheet in sheets.iter() {
+        for line in lines(segments(sheet.words.clone())) {
+            lefts.push(line.x0);
+            rights.push(line.x1);
+            top = top.min(line.base - 0.95 * line.size);
+            low = low.max(line.base + 0.25 * line.size);
+        }
+        for thing in &sheet.things {
+            let a = thing.area();
+            top = top.min(a[1]);
+            low = low.max(a[3]);
+            if let Thing::Grid(g) = thing {
+                // The text of a cell starts after its side, and it is that text that stands on the margin.
+                lefts.push(g.area[0] + 5.4);
+                rights.push(g.area[2] - 5.4);
+            }
+        }
+    }
+    let margin = |list: &mut Vec<f32>, sign: f32| {
+        list.sort_by(|a, b| (a * sign).total_cmp(&(b * sign)));
+        let least = (list.len() / 40).clamp(1, 12) + usize::from(list.len() > 6);
+        let near = |at: f32| list.iter().filter(|n| (**n - at).abs() < 1.5).count();
+        list.iter().copied().find(|at| near(*at) >= least).or(list.first().copied())
+    };
+    let left = margin(&mut lefts, 1.0).unwrap_or(72.0).clamp(0.0, width * 0.45);
+    let mut right = margin(&mut rights, -1.0).unwrap_or(width - 72.0).clamp(width * 0.55, width);
+    // Text that is not justified never gets to its margin, and both margins are usually the same.
+    let mirror = width - left;
+    if right < mirror + 1.0 && right > mirror - 0.09 * width {
+        // Unless lines that go on would have had room for one more word.
+        let (mut wrong, mut good) = (0, 0);
+        for sheet in sheets.iter() {
+            let rows = lines(segments(sheet.words.clone()));
+            for pair in rows.windows(2) {
+                let (a, b) = (&pair[0], &pair[1]);
+                let word = b.words().next();
+                let goes_on = word.and_then(|w| w.glyphs.first()).is_some_and(|g| g.code.is_lowercase()) && (a.x0 - b.x0).abs() < 1.0 && (a.size - b.size).abs() < 0.2;
+                if goes_on && a.x1 > right - 0.2 * width {
+                    let free = mirror - a.x1 - 0.22 * a.size - word.map_or(0.0, |w| w.x1 - w.x0);
+                    if free > 0.5 { wrong += 1 } else { good += 1 }
+                }
+            }
+        }
+        if wrong * 5 <= good {
+            right = mirror;
+        }
+    }
+    let header_low = edges[0].iter().flat_map(|e| &e.1).map(|l| l.bottom()).fold(0.0, f32::max);
+    let footer_top = edges[1].iter().flat_map(|e| &e.1).map(|l| l.top()).fold(height, f32::min);
+    let full = sheets.len() > 1;
+    let top = if top == f32::MAX { 72.0_f32.min(height * 0.1) } else { top.max(header_low.min(height * 0.3)).clamp(0.0, height * 0.6) };
+    let mut bottom = if low == f32::MIN { 72.0_f32.min(height * 0.1) } else { (height - low.min(footer_top)).max(0.0) };
+    if !full && bottom > 72.0 {
+        bottom = bottom.min(72.0_f32.max(height - footer_top)).min(top.max(36.0));
+    }
+    let mut out = Section { width, height, margins: [top, width - right, bottom.min(height * 0.4), left], ..Section::default() };
+    let mut ended: Option<f32> = None;
+    for sheet in sheets.iter_mut() {
+        let number = sheet.number;
+        let mut flow = Flow { formats, habits, images: images_of(&sheet.things), number };
+        let words = std::mem::take(&mut sheet.words);
+        let things = std::mem::take(&mut sheet.things);
+        // Pictures that a line already has are not things of the page.
+        let in_line: HashSet<u32> = words.iter().flat_map(|w| &w.glyphs).map(|g| g.code as u32).filter(|c| *c >= IMAGE).collect();
+        let things = things.into_iter().enumerate().filter(|(n, _)| !in_line.contains(&(IMAGE + *n as u32))).map(|t| t.1).collect();
+        let room = Room { left, right, page: number };
+        let mut blocks = flow.region(words, things, room, 0);
+        for turned in std::mem::take(&mut sheet.turned) {
+            blocks.extend(flow.turned(turned, room));
+        }
+        lines_beside(&mut blocks, &sheet.rules, room);
+        name_places(&mut blocks, places.get(&number));
+        // The page ended before it was full: the next one starts on its own.
+        let need = blocks.first().and_then(Block::place).map_or(20.0, |p| 2.5 * p.size.max(10.0) + if p.lines == 0 { p.area[3] - p.area[1] } else { 0.0 });
+        if ended.is_some_and(|e| height - bottom - e > need + 14.0) {
+            new_page(&mut blocks);
+        } else if blocks.is_empty() {
+            let mut empty = Paragraph { new_page: true, ..Paragraph::default() };
+            empty.place.page = number;
+            blocks.push(Block::Paragraph(empty));
+        }
+        ended = Some(blocks.iter().filter_map(deepest).fold(0.0, f32::max));
+        spaces(&mut blocks);
+        out.blocks.extend(blocks);
+    }
+    for (side, list) in edges.iter().enumerate() {
+        let mut edging = Edging::default();
+        for (kind, rows, page) in list {
+            let mut maker = Maker { formats, habits };
+            let mut blocks: Vec<Block> = rows.iter().map(|l| Block::Paragraph(maker.paragraph(std::slice::from_ref(l), Room { left, right, page: *page }))).map(plain_label).collect();
+            count_pages(&mut blocks, *page, total);
+            spaces(&mut blocks);
+            match kind {
+                EdgeKind::Common => edging.common = blocks,
+                EdgeKind::First => edging.first = Some(blocks),
+                EdgeKind::Even => edging.even = Some(blocks),
+            }
+            let gap = if side == 0 { rows.first().map(|l| l.top() - 0.1 * l.size) } else { rows.last().map(|l| height - l.bottom()) };
+            edging.gap = gap.unwrap_or(36.0).clamp(0.0, 200.0);
+        }
+        if side == 0 {
+            out.header = edging;
+        } else {
+            out.footer = edging;
+        }
+    }
+    out
+}
+
+/// How many pages the document says it has: the number after that of the page.
+fn places_total(edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2]) -> usize {
+    let numbers = edges.iter().flatten().flat_map(|(_, rows, page)| rows.iter().map(move |r| (pattern(r).1, *page)));
+    numbers.filter_map(|(n, page)| n.windows(2).find(|w| w[0] == page as i64 + 1 && w[1] > page as i64).map(|w| w[1] as usize)).next().unwrap_or(usize::MAX)
+}
+
+fn plain_label(mut block: Block) -> Block {
+    if let Block::Paragraph(p) = &mut block {
+        unlabel(p);
+    }
+    block
+}
+
+fn deepest(block: &Block) -> Option<f32> {
+    match block {
+        Block::Columns(_, columns) => columns.iter().flatten().filter_map(deepest).reduce(f32::max),
+        other => other.place().map(|p| p.area[3]),
+    }
+}
+
+fn new_page(blocks: &mut Vec<Block>) {
+    match blocks.first_mut() {
+        Some(Block::Paragraph(p)) => p.new_page = true,
+        Some(Block::Columns(_, columns)) if !columns.is_empty() => new_page(&mut columns[0]),
+        _ => {
+            let page = blocks.first().and_then(Block::place).copied().unwrap_or_default();
+            blocks.insert(0, Block::Paragraph(Paragraph { new_page: true, place: Place { lines: 0, ..page }, ..Paragraph::default() }));
+        }
+    }
+}
+
+fn images_of(things: &[Thing]) -> Vec<Option<Image>> {
+    things.iter().map(|t| if let Thing::Image(i) = t { Some(i.clone()) } else { None }).collect()
+}
+
+/// The space that was between each block and the next one.
+fn spaces(blocks: &mut [Block]) {
+    for n in 1..blocks.len() {
+        let (a, b) = blocks.split_at_mut(n);
+        let (a, b) = (&mut a[n - 1], &b[0]);
+        let (Some(from), Some(to)) = (a.place().copied(), b.place().copied()) else { continue };
+        if let Block::Paragraph(p) = a {
+            let gap = if to.lines > 0 && from.lines > 0 {
+                let lead = if let Block::Paragraph(next) = b { next.lead } else { 0.0 };
+                to.bases[0] - from.bases[1] - if lead > 0.0 && (to.size - from.size).abs() < 0.5 { lead } else { 1.22 * to.size }
+            } else {
+                to.area[1] - from.area[3]
+            };
+            p.after = if gap > 0.8 { gap.min(200.0) } else { 0.0 };
+        }
+    }
+}
+
+/// Lines alone, over or under a paragraph, are its border.
+fn lines_beside(blocks: &mut [Block], rules: &[Rule], room: Room) {
+    for rule in rules.iter().filter(|r| r.flat() && r.area[2] - r.area[0] > 0.45 * (room.right - room.left)) {
+        let y = (rule.area[1] + rule.area[3]) / 2.0;
+        let edge = Some(Edge { thick: rule.thick, color: rule.color });
+        let mut best: Option<(f32, &mut Paragraph, usize)> = None;
+        for block in blocks.iter_mut() {
+            let Block::Paragraph(p) = block else { continue };
+            for (far, side) in [(y - p.place.bases[1], 2), (p.place.area[1] - y, 0)] {
+                if p.place.lines > 0 && far > -1.0 && far < 24.0 && best.as_ref().is_none_or(|b| far < b.0) {
+                    best = Some((far, p, side));
+                    break;
+                }
+            }
+        }
+        if let Some((_, p, side)) = best {
+            p.edges[side] = edge;
+        }
+    }
+}
+
+fn name_places(blocks: &mut [Block], places: Option<&Vec<(f32, String)>>) {
+    for (y, name) in places.into_iter().flatten() {
+        fn first<'a>(blocks: &'a mut [Block], y: f32, last: bool) -> Option<&'a mut Paragraph> {
+            for block in blocks {
+                match block {
+                    Block::Paragraph(p) if p.place.area[3] > y + 1.0 || last => return Some(p),
+                    Block::Columns(_, columns) => {
+                        if let Some(p) = columns.iter_mut().find_map(|c| first(c, y, last)) {
+                            return Some(p);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        }
+        let target = if first(blocks, *y, false).is_some() { first(blocks, *y, false) } else { first(blocks, *y, true) };
+        if let Some(p) = target {
+            p.inlines.insert(0, Inline::Place(name.clone()));
+        }
+    }
+}
+
+struct Flow<'a> {
+    formats: &'a mut Formats,
+    habits: &'a Habits,
+    /// By the code they have in a line.
+    images: Vec<Option<Image>>,
+    number: usize,
+}
+
+impl Flow<'_> {
+    /// Everything in a part of the page, in the order in which it is read.
+    fn region(&mut self, words: Vec<Word>, things: Vec<Thing>, room: Room, depth: usize) -> Vec<Block> {
+        // Each table takes what is inside of it.
+        let outer: Vec<bool> = (0..things.len())
+            .map(|n| !things.iter().enumerate().any(|(m, o)| m != n && matches!(o, Thing::Grid(g) if contains(&g.area, &things[n].area()))))
+            .collect();
+        let (mut top, mut inner) = (Vec::new(), Vec::new());
+        for (thing, outer) in things.into_iter().zip(outer) {
+            if outer { top.push(thing) } else { inner.push(thing) }
+        }
+        let mut free = Vec::new();
+        let mut held: Vec<Vec<Word>> = top.iter().map(|_| Vec::new()).collect();
+        for word in words {
+            match top.iter().position(|t| matches!(t, Thing::Grid(g) if inside(word.middle(), &g.area))) {
+                Some(n) => held[n].push(word),
+                None => free.push(word),
+            }
+        }
+        let mut blocks: Vec<(Area, Vec<Block>)> = Vec::new();
+        for (thing, words) in top.into_iter().zip(held) {
+            let area = thing.area();
+            let made = match thing {
+                Thing::Grid(grid) => {
+                    let (own, rest) = std::mem::take(&mut inner).into_iter().partition(|t: &Thing| contains(&grid.area, &t.area()));
+                    inner = rest;
+                    if depth > 6 { self.leaf(segments(words), vec![], room) } else { self.table(grid, words, own, room, depth) }
+                }
+                Thing::Image(image) => vec![Block::Paragraph(self.alone(image, room))],
+            };
+            blocks.push((area, made));
+        }
+        let parts = segments(free).into_iter().flat_map(part_at_dots).collect();
+        self.columns(parts, blocks, room, depth)
+    }
+
+    fn alone(&self, image: Image, room: Room) -> Paragraph {
+        let a = image.area;
+        let middle = (a[0] + a[2]) / 2.0;
+        let align = if (middle - (room.left + room.right) / 2.0).abs() < 4.0 && a[0] > room.left + 6.0 {
+            Align::Center
+        } else if (a[2] - room.right).abs() < 3.0 && a[0] > room.left + 20.0 {
+            Align::Right
+        } else {
+            Align::Left
+        };
+        let left = if align == Align::Left && a[0] - room.left > 3.0 { a[0] - room.left } else { 0.0 };
+        let place = Place { page: self.number, area: a, ..Place::default() };
+        Paragraph { inlines: vec![Inline::Image(image)], align, left, place, ..Paragraph::default() }
+    }
+
+    /// Looks for columns of text, and reads what is over them, each of them, and what is under.
+    fn columns(&mut self, parts: Vec<Segment>, things: Vec<(Area, Vec<Block>)>, room: Room, depth: usize) -> Vec<Block> {
+        let Some((x0, x1, top, low)) = (if depth < 5 { gutter(&parts, &things, room) } else { None }) else {
+            return self.leaf(parts, things, room);
+        };
+        let middle = (x0 + x1) / 2.0;
+        // 0 over them, 1 left, 2 right, 3 under.
+        let side = |a: &Area| {
+            let y = (a[1] + a[3]) / 2.0;
+            if y < top { 0 } else if y > low { 3 } else if (a[0] + a[2]) / 2.0 < middle { 1 } else { 2 }
+        };
+        let mut split: [(Vec<Segment>, Vec<(Area, Vec<Block>)>); 4] = Default::default();
+        for p in parts {
+            let n = side(&[p.x0, p.top(), p.x1, p.bottom()]);
+            split[n].0.push(p);
+        }
+        for t in things {
+            split[side(&t.0)].1.push(t);
+        }
+        let [over, left, right, under] = split;
+        let mut out = if over.0.is_empty() && over.1.is_empty() { vec![] } else { self.columns(over.0, over.1, room, depth + 1) };
+        let (mut widths, mut columns) = (Vec::new(), Vec::new());
+        for (own, part) in [(left, Room { right: x0, ..room }), (right, Room { left: x1, ..room })] {
+            let mut made = self.columns(own.0, own.1, part, depth + 1);
+            // Columns inside of one, with nothing else, are more columns of the same.
+            if let [Block::Columns(..)] = &made[..] {
+                let Some(Block::Columns(more, inner)) = made.pop() else { unreachable!() };
+                widths.extend(more);
+                columns.extend(inner);
+            } else {
+                widths.push((part.right - part.left, 0.0));
+                columns.push(made);
+            }
+            if columns.len() < 2 || widths.last().is_some_and(|w| w.1 == 0.0) && part.right == x0 {
+                widths.last_mut().expect("just put").1 = x1 - x0;
+            }
+        }
+        out.push(Block::Columns(widths, columns));
+        if !(under.0.is_empty() && under.1.is_empty()) {
+            out.extend(self.columns(under.0, under.1, room, depth + 1));
+        }
+        out
+    }
+
+    /// Text without columns, with tables and pictures between its lines.
+    fn leaf(&mut self, parts: Vec<Segment>, mut things: Vec<(Area, Vec<Block>)>, room: Room) -> Vec<Block> {
+        let rows = lines(parts);
+        things.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]));
+        let mut out: Vec<Block> = Vec::new();
+        let mut pending: Vec<Line> = Vec::new();
+        let mut things = things.into_iter().peekable();
+        for line in rows {
+            while let Some((_, blocks)) = things.next_if(|t| t.0[1] < line.base - 0.6 * line.size) {
+                self.text(&mut pending, room, &mut out);
+                together(&mut out, blocks);
+            }
+            pending.push(line);
+        }
+        self.text(&mut pending, room, &mut out);
+        for (_, blocks) in things {
+            together(&mut out, blocks);
+        }
+        out
+    }
+
+    fn text(&mut self, rows: &mut Vec<Line>, room: Room, out: &mut Vec<Block>) {
+        let rows = std::mem::take(rows);
+        let mut at = 0;
+        while at < rows.len() {
+            let (from, to, columns) = loose_table(&rows, at).unwrap_or((rows.len(), rows.len(), vec![]));
+            let found = Maker { formats: self.formats, habits: self.habits }.paragraphs(&rows[at..from], room);
+            out.extend(found.into_iter().map(|p| Block::Paragraph(self.with_images(p))));
+            if to > from {
+                out.push(self.loose(&rows[from..to], &columns, room));
+            }
+            at = to;
+        }
+    }
+
+    /// The codes that stand for pictures become them.
+    fn with_images(&self, mut p: Paragraph) -> Paragraph {
+        if !p.inlines.iter().any(|i| matches!(i, Inline::Text(t, _) if t.chars().any(|c| c as u32 >= IMAGE))) {
+            return p;
+        }
+        let mut out = Vec::new();
+        for inline in p.inlines {
+            let Inline::Text(text, format) = inline else {
+                out.push(inline);
+                continue;
+            };
+            let mut plain = String::new();
+            for c in text.chars() {
+                match (c as u32).checked_sub(IMAGE).map(|n| self.images.get(n as usize).cloned().flatten()) {
+                    Some(image) => {
+                        if !plain.is_empty() {
+                            out.push(Inline::Text(std::mem::take(&mut plain), format));
+                        }
+                        out.extend(image.map(Inline::Image));
+                    }
+                    None => plain.push(c),
+                }
+            }
+            if !plain.is_empty() {
+                out.push(Inline::Text(plain, format));
+            }
+        }
+        p.inlines = out;
+        p
+    }
+
+    fn table(&mut self, grid: Grid, words: Vec<Word>, things: Vec<Thing>, room: Room, depth: usize) -> Vec<Block> {
+        let mut held: Vec<(Vec<Word>, Vec<Thing>)> = grid.rooms.iter().map(|_| Default::default()).collect();
+        let home = |x: f32, y: f32| {
+            let far = |a: &Area| (a[0] - x).max(x - a[2]).max(0.0) + (a[1] - y).max(y - a[3]).max(0.0);
+            (0..grid.rooms.len()).min_by(|a, b| far(&grid.rooms[*a].area).total_cmp(&far(&grid.rooms[*b].area))).unwrap_or(0)
+        };
+        for w in words {
+            let [x, y] = w.middle();
+            held[home(x, y)].0.push(w);
+        }
+        for t in things {
+            let a = t.area();
+            held[home((a[0] + a[2]) / 2.0, (a[1] + a[3]) / 2.0)].1.push(t);
+        }
+        // The space between the side of the cells and their text.
+        let pads = grid.rooms.iter().zip(&held).filter_map(|(r, h)| Some(h.0.iter().map(|w| w.x0).reduce(f32::min)? - r.area[0]));
+        let pad = pads.fold(f32::MAX, f32::min).clamp(0.5, 7.0);
+        let pad = if (4.4..6.4).contains(&pad) || pad == 7.0 { 5.4 } else { pad };
+        if let [only] = &grid.rooms[..] {
+            // One cell alone is a text with a frame.
+            let (words, things) = held.pop().unwrap_or_default();
+            let (left, right) = (words.iter().map(|w| w.x0).fold(only.area[2], f32::min), only.area[2] - pad.min(4.0));
+            let inner = Room { left: left.min(room.left.max(only.area[0])), right: right.min(room.right.max(right)), ..room };
+            let mut blocks = self.region(words, things, inner, depth + 1);
+            for b in &mut blocks {
+                if let Block::Paragraph(p) = b {
+                    p.edges = only.edges;
+                    p.behind = only.behind;
+                    if matches!(p.align, Align::Left | Align::Justify) {
+                        p.left += inner.left - room.left;
+                    }
+                }
+            }
+            return blocks;
+        }
+        let place = Place { page: self.number, area: grid.area, ..Place::default() };
+        let mut table = Table {
+            widths: grid.xs.windows(2).map(|w| w[1] - w[0]).collect(),
+            rows: grid.ys.windows(2).map(|w| Row { height: w[1] - w[0], ..Row::default() }).collect(),
+            left: grid.area[0] - room.left,
+            place,
+        };
+        for (cell, (words, things)) in grid.rooms.iter().zip(held) {
+            let a = cell.area;
+            let (top, low) = (words.iter().map(Word::top).fold(f32::MAX, f32::min), words.iter().map(Word::bottom).fold(f32::MIN, f32::max));
+            let (over, under) = (top - a[1], a[3] - low);
+            let tall = words.first().map_or(10.0, |w| w.size);
+            let low = if words.is_empty() || over < 0.9 * tall || over - under < -0.6 * tall { 0 } else if (over - under).abs() <= 0.6 * tall { 1 } else { 2 };
+            let inner = Room { left: a[0] + pad, right: a[2] - pad, page: self.number };
+            let mut blocks = self.region(words, things, inner, depth + 1);
+            // Columns inside a cell do not exist in Word.
+            blocks = blocks.into_iter().flat_map(|b| if let Block::Columns(_, c) = b { c.into_iter().flatten().collect() } else { vec![b] }).collect();
+            spaces(&mut blocks);
+            if let Some(Block::Paragraph(last)) = blocks.last_mut() {
+                last.after = 0.0;
+            }
+            table.rows[cell.row].cells.push(Cell { blocks, span: cell.span, down: cell.down, edges: cell.edges, behind: cell.behind, low, column: cell.column });
+        }
+        vec![Block::Table(table)]
+    }
+
+    /// Rows with their columns clear and no lines.
+    fn loose(&mut self, rows: &[Line], columns: &[f32], room: Room) -> Block {
+        let mut edges: Vec<f32> = columns.to_vec();
+        edges.push(room.right.max(rows.iter().map(|r| r.x1).fold(0.0, f32::max)) + 5.4);
+        let mut table = Table {
+            widths: edges.windows(2).map(|w| w[1] - w[0]).collect(),
+            left: edges[0] - room.left,
+            place: Place { page: self.number, area: [rows[0].x0, rows[0].top(), room.right, rows[rows.len() - 1].bottom()], ..Place::default() },
+            ..Table::default()
+        };
+        for (n, line) in rows.iter().enumerate() {
+            let mut row = Row { height: rows.get(n + 1).map_or(0.0, |r| r.base - line.base), ..Row::default() };
+            for c in 0..columns.len() {
+                let own: Vec<Segment> = line.parts.iter().filter(|p| column_of(p, columns) == c).cloned().collect();
+                let inner = Room { left: edges[c] + 5.4, right: edges[c + 1] - 5.4, page: self.number };
+                let blocks = if own.is_empty() {
+                    vec![]
+                } else {
+                    let line = Line::of(own);
+                    let p = Maker { formats: self.formats, habits: self.habits }.paragraph(&[line], inner);
+                    vec![Block::Paragraph(self.with_images(p))]
+                };
+                row.cells.push(Cell { blocks, span: 1, down: 1, column: c, ..Cell::default() });
+            }
+            table.rows.push(row);
+        }
+        Block::Table(table)
+    }
+
+    fn turned(&mut self, words: Vec<Word>, room: Room) -> Vec<Block> {
+        let rows = lines(segments(words));
+        let left = rows.iter().map(|l| l.x0).fold(f32::MAX, f32::min);
+        let right = rows.iter().map(|l| l.x1).fold(f32::MIN, f32::max);
+        let found = Maker { formats: self.formats, habits: self.habits }.paragraphs(&rows, Room { left, right, ..room });
+        // Its places are not those of the page.
+        let mut blocks: Vec<Block> = Vec::new();
+        for mut p in found {
+            p.place = Place { page: self.number, size: p.place.size, ..Place::default() };
+            (p.left, p.right, p.first) = (0.0, 0.0, 0.0);
+            blocks.push(Block::Paragraph(p));
+        }
+        blocks
+    }
+}
+
+/// Pictures beside each other go in the same paragraph.
+fn together(out: &mut Vec<Block>, blocks: Vec<Block>) {
+    if let ([Block::Paragraph(new)], Some(Block::Paragraph(last))) = (&blocks[..], out.last_mut()) {
+        let only = |p: &Paragraph| p.place.lines == 0 && p.inlines.iter().all(|i| matches!(i, Inline::Image(_)));
+        let (a, b) = (last.place.area, new.place.area);
+        if only(new) && only(last) && a[3].min(b[3]) - a[1].max(b[1]) > 0.6 * (a[3] - a[1]).min(b[3] - b[1]) {
+            if b[0] < a[0] {
+                last.inlines.splice(0..0, new.inlines.clone());
+            } else {
+                last.inlines.extend(new.inlines.clone());
+            }
+            last.place.area = union(a, b);
+            return;
+        }
+    }
+    out.extend(blocks);
+}
+
+fn column_of(part: &Segment, columns: &[f32]) -> usize {
+    let middle = (part.x0 + part.x1) / 2.0;
+    columns.iter().rposition(|c| *c <= middle).unwrap_or(0)
+}
+
+/// Three rows or more with the same three columns or more, all of them full: a table without lines. The left of each column.
+fn loose_table(rows: &[Line], from: usize) -> Option<(usize, usize, Vec<f32>)> {
+    let mut start = from;
+    while start + 3 <= rows.len() {
+        let count = rows[start].parts.len();
+        if count < 3 || rows[start].parts.iter().any(is_dots) {
+            start += 1;
+            continue;
+        }
+        let mut spans: Vec<(f32, f32)> = rows[start].parts.iter().map(|p| (p.x0, p.x1)).collect();
+        let mut end = start + 1;
+        while let Some(row) = rows.get(end).filter(|r| r.parts.len() == count && r.base - rows[end - 1].base < 3.5 * r.size) {
+            let next: Vec<(f32, f32)> = spans.iter().zip(&row.parts).map(|(s, p)| (s.0.min(p.x0), s.1.max(p.x1))).collect();
+            // They still have to be apart, and to share a side or the middle.
+            let apart = next.windows(2).all(|w| w[1].0 - w[0].1 > 5.0);
+            let first = &rows[start].parts;
+            let even = first.iter().zip(&row.parts).all(|(a, b)| (a.x0 - b.x0).abs() < 1.5 || (a.x1 - b.x1).abs() < 1.5 || (a.x0 + a.x1 - b.x0 - b.x1).abs() < 3.0);
+            if !apart || !even {
+                break;
+            }
+            spans = next;
+            end += 1;
+        }
+        if end - start >= 3 {
+            let mut columns = vec![spans[0].0 - 5.4];
+            columns.extend(spans.windows(2).map(|w| w[1].0 - 5.4_f32.min((w[1].0 - w[0].1) / 2.0)));
+            return Some((start, end, columns));
+        }
+        start += 1;
+    }
+    None
+}
+
+/// A strip without text between two columns: its left, its right, where it starts and where it ends.
+fn gutter(parts: &[Segment], things: &[(Area, Vec<Block>)], room: Room) -> Option<(f32, f32, f32, f32)> {
+    if parts.len() < 8 {
+        return None;
+    }
+    let mut items: Vec<Area> = parts.iter().map(|p| [p.x0, p.top(), p.x1, p.bottom()]).chain(things.iter().map(|t| t.0)).collect();
+    items.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    let mut starts: Vec<f32> = parts.iter().map(|p| p.x0).filter(|x| *x > room.left + 40.0).collect();
+    starts.sort_by(f32::total_cmp);
+    let mut tried: Vec<f32> = Vec::new();
+    let mut best: Option<(usize, (f32, f32, f32, f32))> = None;
+    for &x in &starts {
+        if tried.last().is_some_and(|t| x - t < 2.0) || starts.iter().filter(|s| (**s - x).abs() < 2.0).count() < 4 {
+            continue;
+        }
+        tried.push(x);
+        let strip = (x - 9.0, x - 0.7);
+        let mut run: Vec<&Area> = Vec::new();
+        let mut consider = |run: &mut Vec<&Area>| {
+            let own = std::mem::take(run);
+            let (left, right): (Vec<&Area>, Vec<&Area>) = own.iter().partition(|a| a[2] <= strip.0 + 0.5);
+            if left.len() < 4 || right.len() < 4 {
+                return;
+            }
+            let side = |list: &[&Area]| {
+                let (l, r) = (list.iter().map(|a| a[0]).fold(f32::MAX, f32::min), list.iter().map(|a| a[2]).fold(f32::MIN, f32::max));
+                let mean = list.iter().map(|a| a[2] - a[0]).sum::<f32>() / list.len() as f32;
+                (l, r, mean / (r - l).max(1.0), r - l)
+            };
+            let (l, r) = (side(&left), side(&right));
+            let level = left.iter().filter(|a| right.iter().any(|b| (a[3] - b[3]).abs() < 1.0)).count() as f32 / left.len() as f32;
+            let text = l.2 > 0.6 && r.2 > 0.6 && l.3 > 90.0 && r.3 > 90.0;
+            if !(text || level < 0.35 && l.3 > 50.0 && r.3 > 90.0) {
+                return;
+            }
+            // Both start and end at about the same height, or it is a text beside another thing.
+            let top = own.iter().map(|a| a[1]).fold(f32::MAX, f32::min);
+            let low = own.iter().map(|a| a[3]).fold(f32::MIN, f32::max);
+            if best.as_ref().is_none_or(|b| own.len() > b.0) {
+                best = Some((own.len(), (l.1.max(l.0 + 1.0).min(x - 1.0), x, top - 0.1, low + 0.1)));
+            }
+        };
+        for item in &items {
+            if item[2] > strip.0 + 0.5 && item[0] < strip.1 {
+                consider(&mut run);
+            } else {
+                run.push(item);
+            }
+        }
+        consider(&mut run);
+    }
+    best.map(|b| b.1)
+}
+
+// ---------------------------------------------------------------- the whole document
+
+/// Joins the paragraphs and the tables that the end of a page or of a column cut.
+fn join_pages(sections: &mut [Section]) {
+    for section in sections {
+        let mut out: Vec<Block> = Vec::with_capacity(section.blocks.len());
+        for block in std::mem::take(&mut section.blocks) {
+            let mut block = block;
+            if let Block::Columns(widths, columns) = &mut block {
+                for n in 1..columns.len() {
+                    let (a, b) = columns.split_at_mut(n);
+                    if let Some(first) = b[0].first().cloned() {
+                        if let Some(last) = a[n - 1].last_mut() {
+                            if joined(last, &first, true) {
+                                b[0].remove(0);
+                            }
+                        }
+                    }
+                }
+                // The same columns go on in the next page.
+                if let Some(Block::Columns(before, old)) = out.last_mut() {
+                    if before.len() == widths.len() && before.iter().zip(widths.iter()).all(|(a, b)| (a.0 - b.0).abs() < 12.0) {
+                        if let (Some(last), Some(first)) = (old.last_mut().and_then(|c| c.last_mut()), columns[0].first()) {
+                            if joined(last, &first.clone(), true) {
+                                columns[0].remove(0);
+                            }
+                        }
+                        old.append(columns);
+                        continue;
+                    }
+                }
+                out.push(block);
+                continue;
+            }
+            if let Some(last) = out.last_mut() {
+                let other = last.place().zip(block.place()).is_some_and(|(a, b)| a.page != b.page);
+                if other && joined(last, &block, false) {
+                    continue;
+                }
+            }
+            out.push(block);
+        }
+        section.blocks = out;
+    }
+}
+
+/// Whether the second one is the rest of the first, which then has it.
+fn joined(a: &mut Block, b: &Block, column: bool) -> bool {
+    match (a, b) {
+        (Block::Paragraph(a), Block::Paragraph(b)) => {
+            let (p, q) = (a.place, b.place);
+            if b.new_page || b.label.is_some() || p.lines == 0 || q.lines == 0 || (p.size - q.size).abs() > 0.4 || a.tabs != b.tabs {
+                return false;
+            }
+            let fits = p.room > q.word + 0.3 * p.size;
+            let wrapped = matches!(a.align, Align::Left | Align::Justify) && matches!(b.align, Align::Left | Align::Justify);
+            // A new one would have its indent, if they have it.
+            let starts = b.first > 1.0 || (b.left - a.left).abs() > 2.0 && q.lines > 1;
+            let small = b.inlines.iter().find_map(|i| if let Inline::Text(t, _) = i { t.chars().next() } else { None }).is_some_and(char::is_lowercase);
+            let indented = !column && p.lines == 1 && a.lead == 0.0 && !small;
+            if fits || !wrapped || starts || indented {
+                return false;
+            }
+            if let (Some(Inline::Text(t, f)), Some(Inline::Text(_, g))) = (a.inlines.last_mut(), b.inlines.first()) {
+                if !t.ends_with(' ') {
+                    if f == g {
+                        t.push(' ');
+                    } else {
+                        let f = *f;
+                        a.inlines.push(Inline::Text(" ".into(), f));
+                    }
+                }
+            }
+            for inline in &b.inlines {
+                match (a.inlines.last_mut(), inline) {
+                    (Some(Inline::Text(t, f)), Inline::Text(more, g)) if f == g => t.push_str(more),
+                    _ => a.inlines.push(inline.clone()),
+                }
+            }
+            a.lead = a.lead.max(b.lead);
+            a.after = b.after;
+            a.place = Place { page: q.page, area: q.area, lines: p.lines + q.lines, room: q.room, bases: q.bases, ..p };
+            if b.align == Align::Justify && b.place.lines > 1 {
+                a.align = Align::Justify;
+            }
+            true
+        }
+        (Block::Table(a), Block::Table(b)) => {
+            let same = a.widths.len() == b.widths.len() && a.widths.iter().zip(&b.widths).all(|(x, y)| (x - y).abs() < 2.5) && (a.left - b.left).abs() < 3.0;
+            if !same || column || b.rows.is_empty() {
+                return false;
+            }
+            let says = |r: &Row| r.cells.iter().map(|c| (c.column, c.span, c.blocks.iter().map(plain).collect::<String>())).collect::<Vec<_>>();
+            let again = a.rows.first().is_some_and(|first| says(first) == says(&b.rows[0]) && says(first).iter().any(|c| !c.2.is_empty()));
+            if again {
+                a.rows[0].header = true;
+            }
+            a.rows.extend(b.rows.iter().skip(usize::from(again)).cloned());
+            a.place = b.place;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The text of a block, without what a repeated header leaves out.
+pub fn plain(block: &Block) -> String {
+    let mut out = String::new();
+    each(std::slice::from_ref(block), &mut |p| {
+        if let Some((label, _)) = &p.label {
+            out += &shown(label);
+        }
+        for i in &p.inlines {
+            match i {
+                Inline::Text(t, _) | Inline::Count(_, t, _) => out += t,
+                Inline::Tab(_) => out.push('\t'),
+                _ => {}
+            }
+        }
+        out.push('\n');
+    });
+    out
+}
+
+pub fn each(blocks: &[Block], see: &mut impl FnMut(&Paragraph)) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(p) => see(p),
+            Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).for_each(|c| each(&c.blocks, see)),
+            Block::Columns(_, columns) => columns.iter().for_each(|c| each(c, see)),
+        }
+    }
+}
+
+pub fn each_mut(blocks: &mut [Block], see: &mut impl FnMut(&mut Paragraph)) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(p) => see(p),
+            Block::Table(t) => t.rows.iter_mut().flat_map(|r| &mut r.cells).for_each(|c| each_mut(&mut c.blocks, see)),
+            Block::Columns(_, columns) => columns.iter_mut().for_each(|c| each_mut(c, see)),
+        }
+    }
+}
+
+/// A label as it is read.
+pub fn shown(label: &Label) -> String {
+    let own = *label.path.last().unwrap_or(&0);
+    let number = match label.kind {
+        "bullet" => return label.before.clone(),
+        "lowerLetter" => char::from(b'a' + (own - 1).clamp(0, 25) as u8).to_string(),
+        "upperLetter" => char::from(b'A' + (own - 1).clamp(0, 25) as u8).to_string(),
+        "lowerRoman" => to_roman(own),
+        "upperRoman" => to_roman(own).to_uppercase(),
+        _ => label.path.iter().map(i64::to_string).collect::<Vec<_>>().join("."),
+    };
+    format!("{}{number}{}", label.before, label.after)
+}
+
+/// The label goes back to the text: it was not a list.
+fn unlabel(p: &mut Paragraph) {
+    if let Some((label, format)) = p.label.take() {
+        let hangs = p.first < -1.0;
+        p.inlines.splice(0..0, [Inline::Text(shown(&label), format), if hangs { Inline::Tab(format) } else { Inline::Text(" ".into(), format) }]);
+    }
+}
+
+/// Labels that follow each other become lists. Those that do not are text.
+fn lists_of(written: &mut Written) {
+    struct Open {
+        list: usize,
+        /// The number that each level has now.
+        now: Vec<i64>,
+        starts: Vec<i64>,
+        left: Vec<f32>,
+        last: usize,
+    }
+    let mut all: Vec<(Label, f32)> = Vec::new();
+    for section in &written.sections {
+        each(&section.blocks, &mut |p| all.extend(p.label.as_ref().map(|l| (l.0.clone(), p.left + p.first))));
+    }
+    let mut lists: Vec<Vec<Level>> = Vec::new();
+    let mut open: Vec<Open> = Vec::new();
+    let mut at = 0;
+    for section in &mut written.sections {
+        each_mut(&mut section.blocks, &mut |p| {
+            let Some((label, look)) = p.label.clone() else { return };
+            let n = at;
+            at += 1;
+            let x = p.left + p.first;
+            let ways = if label.kind == "bullet" { vec![label.clone()] } else { labels(&shown(&label)) };
+            let level_of = |label: &Label| Level { label: label.clone(), left: p.left, hanging: p.first, look };
+            // Goes on with a list that is open, the last one first.
+            for o in open.iter_mut().rev().take(4) {
+                let levels = &mut lists[o.list];
+                for way in &ways {
+                    let kin = |l: &Label| l.kind == way.kind && l.after == way.after && (l.before == way.before);
+                    let deep = way.path.len();
+                    let own = way.path.last().copied().unwrap_or(1);
+                    let found = (0..levels.len()).rev().find(|&d| {
+                        let same = kin(&levels[d].label) && levels[d].label.path.len() == deep && (o.left[d] - x).abs() < 4.0;
+                        let next = if d < o.now.len() { o.now[d] + 1 } else { o.starts[d] };
+                        let upper = deep < 2 || d + 1 >= deep && o.now.get(d + 1 - deep..d) == Some(&way.path[..deep - 1]);
+                        same && d <= o.now.len() && upper && (way.kind == "bullet" || own == next)
+                    });
+                    if let Some(d) = found {
+                        o.now.truncate(d + 1);
+                        if d < o.now.len() { o.now[d] = own } else { o.now.push(own) }
+                        o.last = n;
+                        p.item = Some(Item { list: o.list, level: d });
+                        p.label = None;
+                        return;
+                    }
+                    // One level more: it starts further in, right after the last one.
+                    let deeper = levels.len() == o.now.len() && levels.len() < 9 && o.last + 1 == n && x > o.left[o.left.len() - 1] + 4.0;
+                    let numbered = deep > 1 && deep == o.now.len() + 1 && way.path[..deep - 1] == o.now[..] && levels.len() == o.now.len() && o.last + 1 == n;
+                    if (deeper && deep < 2 || numbered) && (own == 1 || way.kind == "bullet") {
+                        levels.push(level_of(way));
+                        o.now.push(own);
+                        o.starts.push(own);
+                        o.left.push(x);
+                        o.last = n;
+                        p.item = Some(Item { list: o.list, level: levels.len() - 1 });
+                        p.label = None;
+                        return;
+                    }
+                }
+            }
+            // A new one, if somebody follows it. A bullet needs nobody.
+            let follows = |way: &Label| {
+                all[n + 1..].iter().take(40).any(|(next, left)| {
+                    let own = way.path.last().copied().unwrap_or(0);
+                    (left - x).abs() < 4.0 && labels(&shown(next)).iter().any(|l| l.kind == way.kind && l.after == way.after && l.path.len() == way.path.len() && l.path.last() == Some(&(own + 1)))
+                })
+            };
+            let way = ways.iter().find(|w| w.kind == "bullet" || w.path.len() == 1 && follows(w) && (w.path[0] == 1 || w.kind == "decimal" || w.kind.ends_with("Letter") || shown(w).len() > 3)).cloned();
+            match way {
+                Some(way) => {
+                    let own = way.path.last().copied().unwrap_or(1);
+                    lists.push(vec![level_of(&way)]);
+                    open.push(Open { list: lists.len() - 1, now: vec![own], starts: vec![own], left: vec![x], last: n });
+                    p.item = Some(Item { list: lists.len() - 1, level: 0 });
+                    p.label = None;
+                }
+                None => unlabel(p),
+            }
+        });
+    }
+    written.lists = lists;
+}
+
+/// The format most of the letters have.
+pub fn normal(written: &Written) -> Format {
+    let mut count: HashMap<u32, usize> = HashMap::new();
+    for section in &written.sections {
+        each(&section.blocks, &mut |p| {
+            for i in &p.inlines {
+                if let Inline::Text(t, f) = i {
+                    *count.entry(*f).or_default() += t.len();
+                }
+            }
+        });
+    }
+    let mut kinds: HashMap<(String, i64, Color), usize> = HashMap::new();
+    for (f, n) in count {
+        let f = written.formats.get(f);
+        *kinds.entry((f.font.clone(), f.size, f.color)).or_default() += n;
+    }
+    let most = kinds.into_iter().max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)));
+    most.map_or(Format { font: "Calibri".into(), size: 22, ..Format::default() }, |((font, size, color), _)| Format { font, size, color, ..Format::default() })
+}
+
+/// The one format of a paragraph, if it has only one but for its spaces.
+pub fn only(p: &Paragraph, formats: &Formats) -> Option<Format> {
+    let mut found: Option<Format> = None;
+    for i in &p.inlines {
+        match i {
+            Inline::Text(t, f) if !t.trim().is_empty() => {
+                let f = Format { link: None, underline: false, ..formats.get(*f).clone() };
+                if found.as_ref().is_some_and(|o| (o.size, o.bold, o.color) != (f.size, f.bold, f.color)) {
+                    return None;
+                }
+                found.get_or_insert(f);
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Short lines that stand out are headings, by the rank of their size.
+fn headings(written: &mut Written) {
+    let usual = normal(written);
+    let mut kinds: Vec<((i64, bool, Color), usize, usize)> = Vec::new();
+    let formats = &written.formats;
+    let judge = |p: &Paragraph, next: Option<&Block>| -> Option<(i64, bool, Color)> {
+        let f = only(p, formats)?;
+        let text = plain(&Block::Paragraph(p.clone()));
+        let text = text.trim();
+        let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+        if p.place.lines > 3 || text.chars().count() > 160 || letters < 2 || !p.tabs.is_empty() || p.behind.is_some() || text.ends_with([',', ';']) {
+            return None;
+        }
+        let larger = f.size as f32 >= usual.size as f32 * 1.09;
+        let ended = text.ends_with(['.', ':']) && !larger;
+        let next_plain = match next {
+            Some(Block::Paragraph(n)) => only(n, formats).is_none_or(|n| (n.size, n.bold, n.color) != (f.size, f.bold, f.color)),
+            Some(_) => true,
+            None => false,
+        };
+        let apart = f.size >= usual.size && (f.bold || f.color != usual.color && !f.italic) && !ended && next_plain && p.place.lines == 1 && p.item.is_none_or(|i| written.lists[i.list][i.level].label.kind != "bullet");
+        (larger || apart).then_some((f.size, f.bold, f.color))
+    };
+    let mut found: Vec<Vec<Option<(i64, bool, Color)>>> = Vec::new();
+    let mut paragraphs = 0;
+    for section in &written.sections {
+        let marks: Vec<_> = section
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(n, b)| {
+                paragraphs += 1;
+                if let Block::Paragraph(p) = b { judge(p, section.blocks.get(n + 1)) } else { None }
+            })
+            .collect();
+        for (n, kind) in marks.iter().enumerate() {
+            let Some(kind) = kind else { continue };
+            match kinds.iter_mut().find(|k| k.0 == *kind) {
+                Some(k) => k.1 += 1,
+                None => kinds.push((*kind, 1, n + found.iter().map(Vec::len).sum::<usize>())),
+            }
+        }
+        found.push(marks);
+    }
+    // When most of the document stands out, nothing does.
+    kinds.retain(|k| k.1 * 2 < paragraphs.max(3));
+    kinds.sort_by(|a, b| b.0 .0.cmp(&a.0 .0).then(b.0 .1.cmp(&a.0 .1)).then(a.2.cmp(&b.2)));
+    // A title is much larger than the headings, or in the middle.
+    let middle = kinds.first().is_some_and(|k| matches!(written.sections.first().and_then(|s| s.blocks.get(k.2)), Some(Block::Paragraph(p)) if p.align == Align::Center));
+    let title = kinds.len() > 1 && kinds[0].1 == 1 && kinds[0].2 < 3 && (kinds[0].0 .0 as f32 > 1.35 * kinds[1].0 .0 as f32 || middle && kinds[0].0 .0 > kinds[1].0 .0);
+    let rank = |kind: &(i64, bool, Color)| kinds.iter().position(|k| k.0 == *kind).map(|n| if title { n } else { n + 1 }).filter(|n| *n <= 3);
+    for (section, marks) in written.sections.iter_mut().zip(found) {
+        for (block, mark) in section.blocks.iter_mut().zip(marks) {
+            if let (Block::Paragraph(p), Some(kind)) = (block, mark) {
+                p.heading = rank(&kind).map(|n| n as u8);
+            }
+        }
+    }
+}

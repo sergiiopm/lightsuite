@@ -12,6 +12,7 @@
 use crate::check::{Known, Originals};
 use crate::facts::{Bookmark, Facts, Finding, Info, Shot};
 use crate::pdfium::{Bitmap, Engine, Reader, Seen};
+use crate::word::read::{Page, Portrait};
 use crate::work::Work;
 use crate::{limits, Error, Outcome, Result};
 use std::ffi::c_void;
@@ -47,6 +48,8 @@ const FACTS: u8 = 9;
 const OUTLINE: u8 = 10;
 const SEARCH: u8 = 11;
 const SHOOT: u8 = 12;
+const SHEET: u8 = 13;
+const PORTRAIT: u8 = 14;
 
 /// Shared pixels of the readers of the app, which draw a large page in parts.
 const PART: usize = 64 << 20;
@@ -353,6 +356,20 @@ impl Child {
     pub fn shoot(&mut self, shot: &Shot) -> Result<Bitmap> {
         let size = self.ask(request(SHOOT, 0, &serde_json::to_vec(shot).unwrap_or_default()))?;
         self.canvas_of(&size)
+    }
+
+    /// Everything on a page, to pass it to Word.
+    pub fn sheet(&mut self, page: usize) -> Result<Page> {
+        self.told(SHEET, page, &[])
+    }
+
+    /// Some objects of a page drawn alone, as blue, green, red and how opaque. Or the JPEG that was in the file.
+    pub fn portrait(&mut self, what: &Portrait) -> Result<std::result::Result<Bitmap, Vec<u8>>> {
+        let mut answer = self.ask(request(PORTRAIT, 0, &serde_json::to_vec(what).unwrap_or_default()))?;
+        if answer.first() == Some(&1) {
+            return Ok(Err(answer.split_off(1)));
+        }
+        self.canvas_of(answer.get(1..).unwrap_or_default()).map(Ok)
     }
 
     fn canvas_of(&mut self, size: &[u8]) -> Result<Bitmap> {
@@ -721,6 +738,14 @@ fn answer(reader: &Reader, request: &[u8], canvas: &mut [u8]) -> Result<Vec<u8>>
             let shot: Shot = serde_json::from_slice(rest).map_err(|e| Error::Engine(e.to_string()))?;
             let (w, h) = reader.shoot(&shot, canvas)?;
             Ok(sizes(w, h))
+        }
+        SHEET => json(&reader.sheet(page)?),
+        PORTRAIT => {
+            let what: Portrait = serde_json::from_slice(rest).map_err(|e| Error::Engine(e.to_string()))?;
+            Ok(match reader.portrait(&what, canvas)? {
+                Ok((w, h)) => [vec![0], sizes(w, h)].concat(),
+                Err(jpeg) => [vec![1], jpeg].concat(),
+            })
         }
         FIND => {
             let needle = String::from_utf8_lossy(rest).into_owned();
