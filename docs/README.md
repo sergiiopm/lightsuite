@@ -8,7 +8,7 @@
 | Sheetlight | 1.1.0-beta.8 | [Handoff](sheetlight/HANDOFF.md), the review of [conditional formats](sheetlight/REVIEW-BETA8.md), and [our copy of IronCalc](sheetlight/IRONCALC.md) |
 | Slidelight | 1.0.0-beta.4 | [Handoff](slidelight/HANDOFF.md) |
 | Prooflight | 1.0.0-beta.7 | [Handoff](pdf/HANDOFF.md), and the reviews of [a PDF as a Word document](pdf/REVIEW-WORD.md) and of [beta 6](pdf/REVIEW-BETA6.md) |
-| Lightsuite, the launcher | 1.0.0-beta.6 | [Its README](../apps/launcher/README.md) and its reviews, of [beta 1](launcher/REVIEW-BETA1.md) and of [the update](launcher/REVIEW-BETA4.md) |
+| Lightsuite, the launcher | 1.0.0-beta.7 | [Its README](../apps/launcher/README.md) and its reviews, of [beta 1](launcher/REVIEW-BETA1.md) and of [the update](launcher/REVIEW-BETA4.md) |
 
 - What each app does, and its known limits, is in its README. Each review says what was found and what was not looked at.
 - A beta is made with `node src-tauri/beta.mjs` in the folder of the app. The launcher carries the installers that `apps/launcher/src-tauri/apps.mjs` names, with their sums, so it is made after them.
