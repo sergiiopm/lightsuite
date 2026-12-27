@@ -11,9 +11,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const APPS = {
-  doclight: ["doclight-candidate-beta9", "00f7cbf3e701b6572b0c51e0ff08ff200a59ff936ddde8a3760641ad4196dd0a"],
+  doclight: ["doclight-candidate-beta10", "0ecef0322992ecff25019ec58927cbed40bcf360b84b629b3e248fc960f177bd"],
   sheetlight: ["sheetlight-candidate-beta8", "5cb38840d5bfdbfa0f383c467d94f5d09991de0d1a0fa417a55d479c7a8931e4"],
-  slidelight: ["slidelight-candidate-beta3", "419d0f52fef980887a511254ffa9cf1500e2695ea1ddc4a2c74e6b3f6d9e9abb"],
+  slidelight: ["slidelight-candidate-beta4", "fa4d09cedeefdf1a9ee707ca041699440d6510aaa327caae33fc692c18e5ca15"],
   prooflight: ["prooflight-candidate-beta6", "23e579d0b8996ad468fed396b6e8c4a586d85dab04285b7d4854e355ed3cd7fd"],
 };
 const tauri = path.dirname(fileURLToPath(import.meta.url));
