@@ -101,6 +101,11 @@ export async function place({ own = true } = {}) {
         if (!reg("query", `${key}\\${app} Beta`, "/v", value)) throw new Error("the registry did not take it");
       }
     },
+    /** As if it was uninstalled from Windows. */
+    async remove(app) {
+      reg("delete", `${key}\\${app} Beta`, "/f");
+      await rm(file(`${app} Beta`), { recursive: true });
+    },
     async documents(app, items) {
       const own = file(`com.${app.toLowerCase()}.beta`);
       await mkdir(own, { recursive: true });

@@ -1,19 +1,22 @@
 //! The four apps as the window shows them, and the work on them, one at a time and in line.
 
 use std::collections::btree_map::{BTreeMap, Entry};
+use std::fs::File;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 use crate::carried::{newer, Carried};
-use crate::installed::{self, Id};
+use crate::installed::{self, Id, Installed};
 use crate::place::Place;
 use crate::processes;
 use crate::recent::RecentFiles;
-use crate::renewal::{Renewal, Then};
+use crate::renewal::{Renewal, Then, EDITION};
 
 /// An installer that takes longer is left to itself, and the window says that it did not finish.
 const INSTALL_TIME: Duration = Duration::from_secs(600);
@@ -238,9 +241,35 @@ impl Suite {
         processes::installing(self.place.test.then_some(self.carried.folder.as_path()))
     }
 
-    /// Two at once would write over each other.
+    /// Two at once would write over each other. An installer goes on when the Lightsuite that started it is killed.
     fn wait_for_others(&self, id: Id) -> bool {
         wait_for(INSTALL_TIME, || !self.installing().contains(&id))
+    }
+
+    /// For one Lightsuite at a time, because the one without a window works on the apps too. Windows lets go of the file with whoever
+    /// has it, also if it is killed.
+    fn turn(&self) -> Option<File> {
+        let folder = self.place.local.join(EDITION);
+        let _ = std::fs::create_dir_all(&folder);
+        let mut turn = None;
+        wait_for(INSTALL_TIME, || {
+            match File::options().write(true).create(true).truncate(true).share_mode(0).open(folder.join("work.lock")) {
+                Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.0 as i32) => return false,
+                file => turn = file.ok(),
+            }
+            true
+        });
+        turn
+    }
+
+    /// It is there until the installer of that app gets to its end. If it still is the next time, the PC was turned off in the middle.
+    fn unfinished(&self, id: Id) -> PathBuf {
+        self.place.local.join(EDITION).join(format!("{}.unfinished", id.product()))
+    }
+
+    /// Not one that Windows does not list: it was being installed for the first time, or somebody uninstalled it.
+    fn was_cut(&self, id: Id) -> bool {
+        self.unfinished(id).exists() && installed::listed(&self.place, id) && !self.installing().contains(&id)
     }
 
     /// Puts it in line. What can be known now is said now.
@@ -267,6 +296,7 @@ impl Suite {
     }
 
     fn run(&self, id: Id, action: Action) -> Result<()> {
+        let _turn = self.turn();
         let work = match action {
             Action::Install => Work::Installing,
             Action::Update => Work::Updating,
@@ -276,7 +306,8 @@ impl Suite {
         self.look();
         match action {
             Action::Uninstall => self.uninstall(id),
-            Action::Install | Action::Update => self.install(id),
+            Action::Install => self.install(id, false),
+            Action::Update => self.install(id, true),
         }
     }
 
@@ -305,23 +336,42 @@ impl Suite {
         start(program, &std::env::temp_dir(), arguments).map_err(|_| failed)
     }
 
-    fn install(&self, id: Id) -> Result<()> {
+    fn install(&self, id: Id, update: bool) -> Result<()> {
         let entry = self.carried.get(id).ok_or(Problem::Damaged)?;
+        let cut = self.was_cut(id);
         if !self.wait_for_others(id) {
             return Err(Problem::InstallUnfinished);
         }
+        // Somebody uninstalled it while this waited.
+        if update && !installed::listed(&self.place, id) {
+            return Ok(());
+        }
+        let unfinished = self.unfinished(id);
         let before = installed::find(&self.place, id);
-        // Somebody else may have installed it while this waited. Never back to an older one.
-        if before.as_ref().is_some_and(|app| !newer(&entry.version, &app.version)) {
+        // Somebody else may have installed it while this waited. Never back to an older one. One that was cut can have the new exe
+        // and lack the rest.
+        let same = |app: &Installed| cut && app.version == entry.version;
+        if before.as_ref().is_some_and(|app| !newer(&entry.version, &app.version) && !same(app)) {
+            let _ = std::fs::remove_file(unfinished);
             return Ok(());
         }
         let sound = self.carried.check(entry).ok_or(Problem::Damaged)?;
         let mut arguments = vec![Path::new("/S")];
-        if before.is_some() {
+        if update || before.is_some() {
             arguments.push(Path::new("/UPDATE"));
         }
         let mut installer = self.start_closed(id, &sound.path, &arguments, Problem::InstallUnfinished)?;
-        wait_for(INSTALL_TIME, || installer.try_wait().map_or(true, |ended| ended.is_some()));
+        let _ = std::fs::write(&unfinished, "");
+        let mut whole = false;
+        wait_for(INSTALL_TIME, || {
+            let ended = installer.try_wait();
+            whole = matches!(ended, Ok(Some(status)) if status.success());
+            !matches!(ended, Ok(None))
+        });
+        // When the PC is turned off, this can see it end before its own turn comes.
+        if whole {
+            let _ = std::fs::remove_file(unfinished);
+        }
         // What it answers proves nothing, nor the version that Windows lists: it skips an exe that is in use.
         let there = || installed::find(&self.place, id).is_some_and(|app| app.version == entry.version);
         wait_for(REGISTRY_TIME, there).then_some(()).ok_or(Problem::InstallUnfinished)
@@ -339,7 +389,9 @@ impl Suite {
             // The copy still takes out its file types after the key. An installation then would lose its own.
             ended && !installed::listed(&self.place, id) && !app.exe.exists() && !processes::has_children(process)
         };
-        wait_for(UNINSTALL_TIME, gone).then_some(()).ok_or(Problem::UninstallUnfinished)
+        wait_for(UNINSTALL_TIME, gone).then_some(()).ok_or(Problem::UninstallUnfinished)?;
+        let _ = std::fs::remove_file(self.unfinished(id));
+        Ok(())
     }
 
     pub fn open(self: &Arc<Self>, id: Id, document: Option<&Path>) -> Result<()> {
@@ -384,8 +436,15 @@ impl Suite {
 
     /// Brings up to date what is closed. What is open waits for its button, or for another time.
     pub fn update_closed(&self) {
-        for app in self.snapshot().apps.iter().filter(|app| app.update) {
+        for app in self.snapshot().apps.iter().filter(|app| app.update || self.was_cut(app.id)) {
             let _ = self.act(app.id, Action::Update);
+        }
+    }
+
+    /// Puts again what was cut. With a window, what is only older waits for its button.
+    pub fn repair(&self) {
+        for id in Id::ALL.into_iter().filter(|id| self.was_cut(*id)) {
+            let _ = self.act(id, Action::Update);
         }
     }
 

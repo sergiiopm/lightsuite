@@ -164,6 +164,55 @@ const tests = {
     await t.stop();
   }],
 
+  "uninstalled while it waits in line, it does not come back": [async (at) => {
+    const old = { Doclight: "1.0.0-beta.9", Sheetlight: "1.1.0-beta.1", Prooflight: "1.0.0-beta.1" };
+    for (const [app, version] of Object.entries(old)) await at.install(app, version);
+    await at.orders("slow 5000");
+    const other = at.background();
+    await until(async () => (await at.ran()).length === 1, "the installer did not start");
+    // One from Windows, and another from the window, which waits for the one that is working.
+    await at.remove("Sheetlight");
+    const t = await at.start();
+    await uninstall(t, "Prooflight");
+    assert.equal((await at.ran()).length, 1, "it was too late to see it");
+    await at.orders("");
+    assert.deepEqual(await other, { ended: true, seen: [] });
+    await until(() => gone(at, "Prooflight"), "it is still there", 20);
+    await t.has("Instalar Prooflight");
+    assert.deepEqual([gone(at, "Sheetlight"), at.version("Doclight")], [true, OFFERED.Doclight]);
+    const ran = await at.ran();
+    assert(!ran.some((line) => line.includes("Sheetlight")) && ran.at(-1) === "uninstalled Prooflight Beta", ran.join(" / "));
+    await t.stop();
+  }],
+
+  "an app whose installer was cut is put again": [async (at) => {
+    const note = (app) => at.file(`com.lightsuite.beta/${app} Beta.unfinished`);
+    const cut = async (app) => { await mkdir(path.dirname(note(app)), { recursive: true }); await writeFile(note(app), ""); };
+    const names = ["Doclight", "Sheetlight", "Slidelight", "Prooflight"];
+    // In the middle of its exe, after it, the first time that it was put, and not at all.
+    for (const app of ["Doclight", "Sheetlight", "Prooflight"]) await at.install(app);
+    await writeFile(at.file("Doclight Beta/doclight-beta.exe"), "MZ");
+    for (const app of names.slice(0, 3)) await cut(app);
+    assert.deepEqual(await at.background(), { ended: true, seen: [] });
+    const again = (app) => [`begin ${app} Beta ${OFFERED[app]} /S /UPDATE`, `end ${app} Beta`];
+    assert.deepEqual(await at.ran(), [...again("Doclight"), ...again("Sheetlight")]);
+    assert.deepEqual(names.map((app) => existsSync(note(app))), [false, false, true, false]);
+    assert.equal(at.version("Doclight"), OFFERED.Doclight);
+    // With the window too, while the note is there only as long as its installer.
+    await cut("Prooflight");
+    await at.orders("slow 1500");
+    const t = await at.start();
+    await until(async () => (await at.ran()).length === 6, "it was not put");
+    assert.deepEqual((await at.ran()).slice(4), again("Prooflight"));
+    await until(() => !existsSync(note("Prooflight")), "the note is still there");
+    await t.press("Instalar Slidelight");
+    await until(async () => (await at.ran()).length === 7, "the installer did not start");
+    assert(existsSync(note("Slidelight")));
+    await t.has("Abrir Slidelight");
+    assert(!existsSync(note("Slidelight")));
+    await t.stop();
+  }],
+
   "light, also when Windows is dark": [async (at) => {
     const t = await at.start();
     await t.page.emulateMedia({ colorScheme: "dark" });

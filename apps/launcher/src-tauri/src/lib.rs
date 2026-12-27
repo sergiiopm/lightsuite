@@ -101,6 +101,7 @@ fn setup(app: &mut tauri::App, place: Place) -> Result<(), Box<dyn std::error::E
     let newer = suite.clone();
     std::thread::spawn(move || {
         std::thread::sleep(FIRST_NEWER);
+        newer.repair();
         loop {
             std::thread::sleep(if newer.look_for_newer().is_some() { NEXT_NEWER } else { NEWER_AGAIN });
         }

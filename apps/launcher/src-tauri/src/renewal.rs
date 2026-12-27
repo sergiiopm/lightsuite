@@ -25,7 +25,7 @@ const FEED: &str = "https://github.com/sergiiopm/lightsuite/releases/latest/down
 const SIGNER: &str = "rlqoO1Syge9FRbDYgY2ejJLVn1XzTozfon2hY5cubSG7yPeo2ulSL+kFqRiMkDYlFHEXCPnzli1CRLjfYm07gA==";
 const PRODUCT: &str = "Lightsuite Beta";
 /// So that what is signed for one edition is not put in another.
-const EDITION: &str = "com.lightsuite.beta";
+pub const EDITION: &str = "com.lightsuite.beta";
 /// In place of those of above, and only in a test: without them, a test never goes out to the network.
 const TEST_FEED: &str = "LIGHTSUITE_TEST_FEED";
 const TEST_SIGNER: &str = "LIGHTSUITE_TEST_SIGNER";
