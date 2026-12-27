@@ -499,7 +499,7 @@ impl Writer<'_> {
             .with("grid", widths.clone())
             .with("width", json!({"value": widths.iter().sum::<i64>(), "type": "dxa"}))
             .with("layout", "fixed")
-            .with("cellMargins", json!({"top": 0, "right": 108, "bottom": 0, "left": 108}));
+            .with("cellMargins", json!({"top": 0, "right": twips(t.pads[1]), "bottom": 0, "left": twips(t.pads[0])}));
         // Word puts the text of the first column on the margin when it is not told anything.
         node.set("indent", twips(t.left));
         for row in &t.rows {
@@ -523,7 +523,7 @@ impl Writer<'_> {
                 if cell.low > 0 {
                     c.set("vAlign", if cell.low == 1 { "center" } else { "bottom" });
                 }
-                self.blocks(&cell.blocks.iter().collect::<Vec<_>>(), &mut c.content, [(width - 10.8).max(6.0), room[1]])?;
+                self.blocks(&cell.blocks.iter().collect::<Vec<_>>(), &mut c.content, [(width - t.pads[0] - t.pads[1]).max(6.0), room[1]])?;
                 if c.content.last().is_none_or(|b| b.kind != "paragraph") {
                     let mut p = small();
                     if c.content.is_empty() {

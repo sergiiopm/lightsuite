@@ -811,6 +811,24 @@ impl Edgings {
             tops.push(top);
             lows.push(low);
         }
+        // Another text on each page, as with a first page, an even and an odd one: always at the same height, both at the top
+        // and at the foot, and apart from the rest.
+        if sheets.len() > 2 && tops.iter().chain(&lows).all(Vec::is_empty) {
+            let ends = |low: bool| -> Option<Vec<Line>> {
+                let pick = |(page, sheet): (&Vec<Line>, &Sheet)| {
+                    let (line, next) = if low { (page.last()?, page.len().checked_sub(2).map(|n| &page[n])?) } else { (page.first()?, page.get(1)?) };
+                    let (edge, gap) = if low { (sheet.height - line.base, line.top() - next.bottom()) } else { (line.base, next.top() - line.bottom()) };
+                    (page.len() > 3 && edge < 0.1 * sheet.height && gap > 0.8 * line.size && line.size < next.size + 1.0).then(|| line.clone())
+                };
+                let found: Vec<Line> = rows.iter().zip(sheets.iter()).map(pick).collect::<Option<_>>()?;
+                let level = sheets.iter().all(|s| s.height == sheets[0].height) && found.iter().all(|l| (l.base - found[0].base).abs() < 1.0);
+                level.then_some(found)
+            };
+            if let (Some(top), Some(low)) = (ends(false), ends(true)) {
+                tops = top.into_iter().map(|l| vec![l]).collect();
+                lows = low.into_iter().map(|l| vec![l]).collect();
+            }
+        }
         // A page that says something else in the same place, as the first one, has its own.
         let spots = |list: &[Vec<Line>]| list.iter().flatten().map(|l| l.base).collect::<Vec<f32>>();
         let (at_top, at_low) = (spots(&tops), spots(&lows));
@@ -1434,6 +1452,8 @@ impl Flow<'_> {
         let pads = grid.rooms.iter().zip(&held).filter_map(|(r, h)| Some(h.0.iter().map(|w| w.x0).reduce(f32::min)? - r.area[0]));
         let pad = pads.fold(f32::MAX, f32::min).clamp(0.5, 7.0);
         let pad = if (4.4..6.4).contains(&pad) || pad == 7.0 { 5.4 } else { pad };
+        // Where the text comes nearer to the right side, it needs that room to stay in its line.
+        let free = grid.rooms.iter().zip(&held).filter_map(|(r, h)| Some(r.area[2] - h.0.iter().map(|w| w.x1).reduce(f32::max)? - 0.4)).fold(pad, f32::min).max(0.0);
         if let [only] = &grid.rooms[..] {
             // One cell alone is a text with a frame.
             let (words, things) = held.pop().unwrap_or_default();
@@ -1456,6 +1476,7 @@ impl Flow<'_> {
             widths: grid.xs.windows(2).map(|w| w[1] - w[0]).collect(),
             rows: grid.ys.windows(2).map(|w| Row { height: w[1] - w[0], ..Row::default() }).collect(),
             left: grid.area[0] - room.left,
+            pads: [pad, free],
             place,
         };
         for (cell, (words, mut things)) in grid.rooms.iter().zip(held) {
@@ -1466,14 +1487,15 @@ impl Flow<'_> {
                 let mut columns: Vec<usize> = g.rooms.iter().filter(full).map(|r| r.column).collect();
                 columns.sort_unstable();
                 columns.dedup();
-                columns.len() < 2 && g.rooms.iter().all(|r| r.edges == [None; 4] && (r.behind.is_none() || r.behind == cell.behind))
+                columns.len() < 2 && g.rooms.iter().all(|r| r.edges.iter().flatten().all(|e| e.color == [255; 3]) && (r.behind.is_none() || r.behind == cell.behind))
             };
             things.retain(|t| !matches!(t, Thing::Grid(g) if unseen(g)));
             let (top, low) = (words.iter().map(Word::top).fold(f32::MAX, f32::min), words.iter().map(Word::bottom).fold(f32::MIN, f32::max));
             let (over, under) = (top - a[1], a[3] - low);
             let tall = words.first().map_or(10.0, |w| w.size);
             let low = if words.is_empty() || over < 0.9 * tall || over - under < -0.6 * tall { 0 } else if (over - under).abs() <= 0.6 * tall { 1 } else { 2 };
-            let inner = Room { left: a[0] + pad, right: a[2] - pad, page: self.number };
+            let fits = words.iter().all(|w| w.x1 < a[2] - pad + 0.5);
+            let inner = Room { left: a[0] + pad, right: a[2] - if fits { pad } else { free }, page: self.number };
             let mut blocks = self.region(words, things, inner, depth + 1);
             // Columns inside a cell do not exist in Word.
             blocks = blocks.into_iter().flat_map(|b| if let Block::Columns(_, c) = b { c.into_iter().flatten().collect() } else { vec![b] }).collect();
@@ -1493,6 +1515,7 @@ impl Flow<'_> {
         let mut table = Table {
             widths: edges.windows(2).map(|w| w[1] - w[0]).collect(),
             left: edges[0] - room.left,
+            pads: [5.4; 2],
             place: Place { page: self.number, area: [rows[0].x0, rows[0].top(), room.right, rows[rows.len() - 1].bottom()], ..Place::default() },
             ..Table::default()
         };
