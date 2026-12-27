@@ -35,7 +35,7 @@ A file is saved by changing only what you edited. What an app does not understan
 | Doclight | Microsoft Word | The pages of 51 documents, and the files that it saves |
 | Sheetlight | Microsoft Excel | About 4,800 formulas, the printed pages, and the files that it saves |
 | Slidelight | Microsoft PowerPoint | The slides that it draws, and the files that it saves |
-| Prooflight | qpdf, MuPDF and pdf.js | What every operation does to pages, forms, links and passwords |
+| Prooflight | qpdf, MuPDF, pdf.js and Microsoft Word | What every operation does to pages, forms, links and passwords, and 51 documents printed to PDF and turned into Word again |
 
 Installing, updating, opening and uninstalling are tried in a newly installed Windows 11. Nobody has tried yet to print on paper, a full disk, network and cloud folders, or a screen reader. The README of each app lists what it does and its known limits.
 
