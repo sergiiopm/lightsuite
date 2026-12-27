@@ -7,6 +7,7 @@
 use super::model::family;
 use super::read::{Area, Letter, Look, Page};
 use crate::layer::FONT;
+use crate::scan::{at_edge, next_to_none, COVERED};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -17,12 +18,22 @@ const HANGS: f32 = 0.21;
 /// The sizes that people choose.
 const SIZES: [f32; 18] = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 48.0, 60.0, 72.0];
 
-/// Whether what is read on the page is the text of a recogniser and not what is seen, and how many letters it has of each.
-pub fn is(page: &Page) -> bool {
-    let real = |l: &&Letter| !l.made && !l.code.is_whitespace();
-    let unseen = page.letters.iter().filter(real).filter(|l| hidden(page, l)).count();
-    let seen = page.letters.iter().filter(real).count() - unseen;
-    unseen > 0 && seen * 4 < unseen
+/// Whether what is read on the page is the text of a recogniser and not what is seen. What our own put there always is, also
+/// when a card of three lines has a stamp with more letters than the card.
+fn is(page: &Page) -> bool {
+    let (unseen, seen): (Vec<&Letter>, Vec<&Letter>) = page.letters.iter().filter(|l| !l.made && !l.code.is_whitespace()).partition(|l| hidden(page, l));
+    if unseen.is_empty() {
+        return false;
+    }
+    let ours = family(FONT).name;
+    let covered = page.pictures.iter().map(|p| (p.area[2] - p.area[0]) * (p.area[3] - p.area[1])).sum::<f32>() >= COVERED * page.width * page.height;
+    seen.len() * 4 < unseen.len() || unseen.iter().any(|l| page.looks[l.look as usize].font == ours) || covered && (seen.len() <= unseen.len() || few(page, &seen))
+}
+
+/// Whether these letters are only a number of page or a stamp.
+pub fn few(page: &Page, letters: &[&Letter]) -> bool {
+    let edge = |l: &&Letter| at_edge(f64::from((l.area[0] + l.area[2]) / 2.0 / page.width), f64::from((l.area[1] + l.area[3]) / 2.0 / page.height));
+    next_to_none(letters.len(), letters.iter().all(edge))
 }
 
 fn hidden(page: &Page, letter: &Letter) -> bool {
@@ -43,6 +54,7 @@ pub fn even(pages: &mut [Option<Page>]) {
     let mut lines = Vec::new();
     for (n, page) in pages.iter_mut().enumerate() {
         if let Some(page) = page.as_mut().filter(|p| is(p)) {
+            page.scan = true;
             turn(page);
             straighten(page);
             lines.extend(in_lines(page).into_iter().map(|letters| measure(page, n, letters)));
@@ -310,6 +322,29 @@ mod tests {
         let rows = rows(one);
         assert_eq!(rows.len(), 6);
         assert!(rows.iter().all(|r| r.iter().map(|l| l.code).collect::<String>() == LONG));
+    }
+
+    #[test]
+    fn a_stamp_over_a_scan_does_not_hide_what_was_read_in_it() {
+        let mut card = page();
+        put(&mut card, "Carnet de la biblioteca", 300.0, 11.0, 0.0);
+        let ours = card.clone();
+        for (n, y) in [780.0, 794.0].into_iter().enumerate() {
+            put(&mut card, LONG, y, 9.0, 0.0);
+            card.looks[n + 1].hidden = false;
+        }
+        assert!(is(&ours) && is(&card));
+        // Text of another recogniser needs the picture to be one.
+        card.looks[0].font = "Helvetica".into();
+        assert!(!is(&card));
+        card.pictures.push(super::super::read::Picture { area: [0.0, 0.0, 595.0, 842.0], object: 9, pixels: [1240, 1754], straight: true });
+        assert!(is(&card));
+        // And with much more that is seen, all over the page, it is a page with a background.
+        for n in 0..30 {
+            put(&mut card, LONG, 200.0 + 14.0 * n as f32, 11.0, 0.0);
+            card.looks.last_mut().unwrap().hidden = false;
+        }
+        assert!(!is(&card));
     }
 
     #[test]

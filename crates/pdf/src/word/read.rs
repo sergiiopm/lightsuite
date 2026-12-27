@@ -122,6 +122,9 @@ pub struct Page {
     pub notes: usize,
     /// It had more things than what is read of a page.
     pub cut: bool,
+    /// What is read in it is what a recogniser found in a picture. [`super::scanned::even`] says it.
+    #[serde(skip)]
+    pub scan: bool,
 }
 
 /// Some objects of a page drawn alone.

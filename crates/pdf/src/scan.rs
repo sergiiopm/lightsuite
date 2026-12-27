@@ -25,10 +25,18 @@ pub struct Paper {
 impl Paper {
     /// A number of page or a stamp do not make text of a picture.
     pub fn is_scan(&self) -> bool {
-        const NEXT_TO_NONE: usize = 20;
-        const STAMP: usize = 600;
-        !self.hidden && self.covered >= 0.6 && (self.letters <= NEXT_TO_NONE || self.edge && self.letters <= STAMP)
+        !self.hidden && self.covered >= COVERED && next_to_none(self.letters, self.edge)
     }
+}
+/// The part of a page that a picture covers when the page is that picture.
+pub(crate) const COVERED: f32 = 0.6;
+/// Letters over a picture that are only a number or a stamp. `edge`: all of them are at the edges of the page.
+pub(crate) fn next_to_none(letters: usize, edge: bool) -> bool {
+    letters <= 20 || edge && letters <= 600
+}
+/// Whether a place is at the edge of a page. Both in parts of it, from 0 to 1.
+pub(crate) fn at_edge(x: f64, y: f64) -> bool {
+    !(0.09..=0.91).contains(&x) || !(0.09..=0.91).contains(&y)
 }
 
 /// Cells on each side, to add up pictures that come in strips or one over the other.
@@ -52,7 +60,7 @@ impl Reader<'_> {
             }
             paper.letters += 1;
             let (x, y) = ((f64::from(place[0] + place[2]) / 2.0 - l) / w, (f64::from(place[1] + place[3]) / 2.0 - b) / h);
-            paper.edge &= !(0.09..=0.91).contains(&x) || !(0.09..=0.91).contains(&y);
+            paper.edge &= at_edge(x, y);
         }
         let page = self.page(number)?;
         let api = self.api;

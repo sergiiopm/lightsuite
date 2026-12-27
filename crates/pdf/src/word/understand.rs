@@ -5,7 +5,7 @@ use super::grid::{self, Grid};
 use super::model::*;
 use super::paragraphs::*;
 use super::read::{Area, Fill, Letter, Page, Rule};
-use super::scanned;
+use super::scanned::few;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// What did not go as editable text, or did not go.
@@ -146,7 +146,7 @@ fn prepare(number: usize, page: &Page, formats: &mut Formats, losses: &mut Losse
     let unseen = page.letters.iter().filter(real).filter(|l| hidden(l)).count();
     let seen = page.letters.iter().filter(real).count() - unseen;
     // The text that a recogniser put over a scan is the text of the page, with what is seen over it, as a stamp.
-    let scan = scanned::is(page);
+    let scan = page.scan;
     if scan {
         say(losses, Lost::Recognised, number);
     }
@@ -367,12 +367,6 @@ fn prepare(number: usize, page: &Page, formats: &mut Formats, losses: &mut Losse
         if w < 1.5 || h < 1.5 {
             continue;
         }
-        if big(&area) && seen + unseen > 0 {
-            if !scan {
-                say(losses, Lost::Background, number);
-            }
-            continue;
-        }
         let scale = (p.pixels[0] as f32 / (p.area[2] - p.area[0])).max(p.pixels[1] as f32 / (p.area[3] - p.area[1])).clamp(1.0, 600.0 / 72.0);
         let image = Image { page: number, area, objects: Some(vec![p.object]), scale, original: p.straight && area == p.area };
         let near = |a: f32, b: f32| (a - b).abs() < 1.0;
@@ -390,6 +384,26 @@ fn prepare(number: usize, page: &Page, formats: &mut Formats, losses: &mut Losse
             None => pictures.push(image),
         }
     }
+    // One as large as the page is the scan that was read, or stands behind the text. With no text over it, or only a stamp, it is
+    // what the page says.
+    pictures.retain(|p| {
+        if !big(&p.area) || seen + unseen == 0 {
+            return true;
+        }
+        if scan {
+            return false;
+        }
+        let shown: Vec<&Letter> = page.letters.iter().filter(real).filter(|l| !hidden(l)).collect();
+        let over: Vec<&Letter> = shown.iter().copied().filter(|l| inside([(l.area[0] + l.area[2]) / 2.0, (l.area[1] + l.area[3]) / 2.0], &p.area)).collect();
+        if !few(page, &over) {
+            say(losses, Lost::Background, number);
+            return false;
+        }
+        if few(page, &shown) {
+            say(losses, Lost::Scan, number);
+        }
+        true
+    });
     sheet.things.extend(pictures.into_iter().map(Thing::Image));
     sheet.things.extend(grids.into_iter().map(Thing::Grid));
     images_in_lines(&mut sheet);
@@ -2427,6 +2441,29 @@ mod tests {
         assert!(texts(blocks)[0].contains("a=b"));
         assert!(matches!(&blocks[1], Block::Paragraph(p) if matches!(p.inlines[..], [Inline::Image(_)])));
         assert_eq!(got.losses.get(&Lost::Equation), Some(&vec![0]));
+    }
+
+    #[test]
+    fn a_picture_as_large_as_the_page_goes_unless_it_is_behind_the_text() {
+        let whole = |texts: &[Text], from: f32| {
+            let mut page = page(texts);
+            page.pictures.push(super::super::read::Picture { area: [0.0, from, 600.0, 800.0], object: 90, pixels: [1200, 1600], straight: true });
+            made(vec![page])
+        };
+        let pictures = |u: &Understood| {
+            let mut count = 0;
+            u.written.sections.iter().for_each(|s| each(&s.blocks, &mut |p| count += p.inlines.iter().filter(|i| matches!(i, Inline::Image(_))).count()));
+            count
+        };
+        // A stamp over a paper where nothing could be read.
+        let stamp = whole(&[(70.0, 780.0, 9.0, "Received in the register of the town on 3 December")], 0.0);
+        assert_eq!((pictures(&stamp), stamp.losses.contains_key(&Lost::Scan), stamp.losses.contains_key(&Lost::Background)), (1, true, false));
+        // Lines over it, and not on it.
+        let below = whole(&[(70.0, 100.0, 11.0, LONG), (70.0, 114.0, 11.0, LONG)], 130.0);
+        assert_eq!((pictures(&below), below.losses.len()), (1, 0));
+        // The paper of a letter.
+        let behind = whole(&[(70.0, 300.0, 11.0, LONG), (70.0, 314.0, 11.0, LONG)], 0.0);
+        assert_eq!((pictures(&behind), behind.losses.contains_key(&Lost::Background)), (0, true));
     }
 
     #[test]
