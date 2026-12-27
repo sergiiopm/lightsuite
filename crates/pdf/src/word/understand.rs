@@ -808,6 +808,57 @@ fn pattern(line: &Line) -> (String, Vec<i64>) {
     (out, numbers)
 }
 
+/// Of what repeats at the top and at the foot of the pages, leaves what is a header: a few lines near the edge and a clear gap
+/// before the text. In copies of the same page the text repeats too, and there only the very margin is one.
+/// Answers whether some pages are copies.
+fn in_the_margin(rows: &[Vec<Line>], sheets: &[Sheet], tops: &mut [Vec<Line>], lows: &mut [Vec<Line>]) -> bool {
+    let texts: Vec<Vec<String>> = rows.iter().map(|r| r.iter().map(Line::text).collect()).collect();
+    let near = |n: usize| [-2i64, -1, 1, 2].into_iter().filter_map(move |s| usize::try_from(n as i64 + s).ok()).filter(|o| *o < rows.len());
+    let copies: Vec<bool> = (0..rows.len())
+        .map(|n| {
+            let inner = tops[n].len()..rows[n].len().saturating_sub(lows[n].len()).max(tops[n].len());
+            if inner.is_empty() {
+                return rows[n].len() > 3;
+            }
+            let equal = |o: usize| inner.clone().filter(|i| rows[o].iter().zip(&texts[o]).any(|(l, t)| (l.base - rows[n][*i].base).abs() < 2.5 && *t == texts[n][*i])).count();
+            near(n).map(equal).max().unwrap_or(0) * 4 >= inner.len()
+        })
+        .collect();
+    for (low, list) in [(false, tops), (true, lows)] {
+        // From the edge of the page to its middle.
+        let inward = |n: usize| -> Vec<&Line> { if low { rows[n].iter().rev().collect() } else { rows[n].iter().collect() } };
+        let kept: Vec<usize> = (0..rows.len())
+            .map(|n| {
+                let page = inward(n);
+                let (part, most) = if copies[n] { (0.06, 2) } else if rows.len() < 4 { (0.1, 3) } else { (0.16, 6) };
+                let edge = |l: &Line| if low { sheets[n].height - l.base } else { l.base };
+                let clear = |k: usize| {
+                    let (Some(next), line) = (page.get(k), page[k - 1]) else { return true };
+                    let gap = if low { line.top() - next.bottom() } else { next.top() - line.bottom() };
+                    gap > 0.6 * line.size.min(next.size)
+                };
+                (1..=list[n].len().min(most)).rev().find(|&k| edge(page[k - 1]) < part * sheets[n].height && clear(k)).unwrap_or(0)
+            })
+            .collect();
+        // Where the text comes nearer on one page, the header is still the one of the pages beside it.
+        let whole: Vec<usize> = (0..rows.len())
+            .map(|n| {
+                let page = inward(n);
+                let shared = |l: &Line| near(n).any(|o| !copies[o] && inward(o)[..kept[o]].iter().any(|m| (l.base - m.base).abs() < 2.5 && pattern(l).0 == pattern(m).0));
+                if copies[n] { kept[n] } else { kept[n].max(page[..list[n].len()].iter().take_while(|l| shared(l)).count()) }
+            })
+            .collect();
+        for (own, keep) in list.iter_mut().zip(whole) {
+            if low {
+                own.drain(..own.len() - keep);
+            } else {
+                own.truncate(keep);
+            }
+        }
+    }
+    copies.contains(&true)
+}
+
 /// Whether two lines of two pages are the same one. Only numbers that count pages can change.
 fn same(a: &Line, b: &Line, step: i64) -> bool {
     let ((x, n), (y, m)) = (pattern(a), pattern(b));
@@ -840,9 +891,10 @@ impl Edgings {
             tops.push(top);
             lows.push(low);
         }
+        let alike = in_the_margin(&rows, sheets, &mut tops, &mut lows);
         // Another text on each page, as with a first page, an even and an odd one: always at the same height, both at the top
         // and at the foot, and apart from the rest.
-        if sheets.len() > 2 && tops.iter().chain(&lows).all(Vec::is_empty) {
+        if sheets.len() > 2 && !alike && tops.iter().chain(&lows).all(Vec::is_empty) {
             let ends = |low: bool| -> Option<Vec<Line>> {
                 let pick = |(page, sheet): (&Vec<Line>, &Sheet)| {
                     let (line, next) = if low { (page.last()?, page.len().checked_sub(2).map(|n| &page[n])?) } else { (page.first()?, page.get(1)?) };
@@ -910,7 +962,13 @@ impl Edgings {
                             let named = ["pag", "p\u{e1}g", "seite"].iter().any(|w| text.to_lowercase().contains(w)) || !text.chars().any(char::is_alphabetic);
                             let alone = near.iter().all(|m| m.1.is_none()) && *v == n as i64 + 1 && named;
                             let offset = v - n as i64;
-                            own.push((follows || alone) && offsets[n].is_none_or(|o| o == offset));
+                            // The only page of a chapter goes on from the page before.
+                            let last = k + 1 == text.matches('#').count();
+                            let part = |c: Option<char>| c.is_some_and(|c| !c.is_ascii_punctuation());
+                            let shown = text.trim();
+                            let apart = k == 0 && shown.starts_with('#') && part(shown.chars().nth(1)) || last && shown.ends_with('#') && part(shown.chars().rev().nth(1));
+                            let goes_on = apart && near.iter().all(|m| m.1.is_none()) && n > 0 && offsets[n - 1] == Some(offset);
+                            own.push((follows || alone || goes_on) && offsets[n].is_none_or(|o| o == offset));
                             if own.last() == Some(&true) {
                                 offsets[n] = Some(offset);
                                 out += &format!("#{offset}");
@@ -2370,6 +2428,28 @@ mod tests {
         assert_eq!(header(["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"]), ["page", "pages"]);
         assert_eq!(header(["1, version 3", "2, version 3", "3, version 3"]), ["page"]);
         assert_eq!(header(["Rev 3, 1 of 3", "Rev 3, 2 of 3", "Rev 3, 3 of 3"]), ["page", "pages"]);
+    }
+
+    #[test]
+    fn the_only_page_of_a_chapter_is_counted_with_the_rest() {
+        assert!(counted(&["Rules 7", "Rules 8", "Example 9", "Index 10", "Index 11"]).iter().all(|c| c.1));
+    }
+
+    #[test]
+    fn the_text_of_a_page_that_is_there_twice_is_no_header() {
+        let copy = |who: &'static str| page(&[
+            (70.0, 62.0, 11.0, "Invoice 118"), (70.0, 78.0, 11.0, "Third of December"), (70.0, 94.0, 11.0, "For Ribera"), (70.0, 126.0, 11.0, "Repair of the boiler"),
+            (70.0, 142.0, 11.0, "Base 1.250"), (70.0, 158.0, 11.0, "Total 1.513"), (70.0, 206.0, 11.0, who),
+        ]);
+        let got = made(vec![copy("One for the client"), copy("One for the company")]).written;
+        assert!(got.sections.iter().all(|s| s.header.common.is_empty() && s.footer.common.is_empty()));
+        assert_eq!(got.sections.iter().flat_map(|s| texts(&s.blocks)).filter(|t| t.contains("Ribera")).count(), 2);
+        // With a page number in the margin, that one is.
+        let numbered = |n: &'static str| page(&[(300.0, 40.0, 9.0, n), (70.0, 90.0, 11.0, "Certificate"), (70.0, 110.0, 11.0, "The school says that"), (70.0, 150.0, 11.0, "And signs it")]);
+        let got = made(vec![numbered("Page 1"), numbered("Page 2"), numbered("Page 3")]).written;
+        assert_eq!(got.sections.len(), 1);
+        assert_eq!(got.sections[0].header.common.len(), 1);
+        assert_eq!(got.sections[0].blocks.iter().flat_map(|b| texts(std::slice::from_ref(b))).filter(|t| t.contains("Certificate")).count(), 3);
     }
 
     #[test]
