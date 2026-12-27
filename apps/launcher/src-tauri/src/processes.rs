@@ -11,6 +11,7 @@ use windows::Win32::System::Threading::{
 };
 
 use crate::disk;
+use crate::installed::Id;
 
 struct Process {
     id: u32,
@@ -64,16 +65,20 @@ pub fn is_open(exe: &Path, only_there: bool) -> bool {
     })
 }
 
-/// Whether an installer of that product runs, of any version. In a test, only from its folder.
-pub fn is_installing(product: &str, only_in: Option<&Path>) -> bool {
-    let start = format!("{product}_").to_lowercase();
-    let Ok(all) = all() else { return true };
-    let named = |name: String| name.starts_with(&start) && name.ends_with("-setup.exe");
-    all.iter().filter(|process| named(process.name.to_lowercase())).any(|process| match (path_of(process.id), only_in) {
+/// The apps whose installer runs, of any version and whoever started it. In a test, only from its folder.
+pub fn installing(only_in: Option<&Path>) -> Vec<Id> {
+    let Ok(all) = all() else { return Id::ALL.into() };
+    let counts = |process: &Process| match (path_of(process.id), only_in) {
         (Some(path), Some(folder)) => Path::new(&path).parent().is_some_and(|parent| disk::identity(parent) == disk::identity(folder)),
         (Some(_), None) => true,
         (None, _) => session(process.id).is_some_and(|s| Some(s) == session(unsafe { GetCurrentProcessId() })),
-    })
+    };
+    let of = |process: &Process| {
+        let name = process.name.to_lowercase();
+        let product = name.strip_suffix("-setup.exe")?.split('_').next()?;
+        Id::ALL.into_iter().find(|id| id.product().to_lowercase() == product).filter(|_| counts(process))
+    };
+    all.iter().filter_map(of).collect()
 }
 
 /// Whether a process that this one started is still there. The uninstaller goes on in a copy of itself.

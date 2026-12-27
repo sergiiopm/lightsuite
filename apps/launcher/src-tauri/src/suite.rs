@@ -1,6 +1,6 @@
 //! The four apps as the window shows them, and the work on them, one at a time and in line.
 
-use std::collections::BTreeMap;
+use std::collections::btree_map::{BTreeMap, Entry};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
@@ -177,10 +177,23 @@ impl Suite {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let (work, mut before) = {
+        self.after(None)
+    }
+
+    /// `last`: what there was. While somebody else installs an app, it is shown as it was before.
+    fn after(&self, last: Option<&Snapshot>) -> Snapshot {
+        let (mut work, mut before) = {
             let line = self.line();
             (line.work.clone(), line.before.clone())
         };
+        for id in self.installing() {
+            if let Entry::Vacant(free) = work.entry(id) {
+                let was = last.and_then(|last| last.apps.iter().find(|app| app.id == id));
+                let was = was.map_or_else(|| self.version(id), |app| app.installed.clone());
+                free.insert(if was.is_some() { Work::Updating } else { Work::Installing });
+                before.insert(id, was);
+            }
+        }
         let found: Vec<_> = Id::ALL.iter().map(|id| (*id, before.remove(id).unwrap_or_else(|| self.version(*id)))).collect();
         let mut recent = Vec::new();
         for (app, _) in found.iter().filter(|(_, version)| version.is_some()) {
@@ -209,7 +222,7 @@ impl Suite {
     /// Tells the window if something is different. Under a lock, so that an older look never comes after a newer one.
     pub fn look(&self) {
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = self.snapshot();
+        let now = self.after(last.as_ref());
         if last.as_ref() != Some(&now) {
             *last = Some(now.clone());
             (self.tell)(News::Changed(now));
@@ -218,6 +231,16 @@ impl Suite {
 
     fn is_open(&self, id: Id) -> bool {
         processes::is_open(&installed::exe(&self.place, id), self.place.test)
+    }
+
+    /// Those that an installer is changing. It can be of the Lightsuite without a window, or of one that was killed.
+    fn installing(&self) -> Vec<Id> {
+        processes::installing(self.place.test.then_some(self.carried.folder.as_path()))
+    }
+
+    /// Two at once would write over each other.
+    fn wait_for_others(&self, id: Id) -> bool {
+        wait_for(INSTALL_TIME, || !self.installing().contains(&id))
     }
 
     /// Puts it in line. What can be known now is said now.
@@ -284,9 +307,7 @@ impl Suite {
 
     fn install(&self, id: Id) -> Result<()> {
         let entry = self.carried.get(id).ok_or(Problem::Damaged)?;
-        // One of a Lightsuite that was killed goes on by itself. Two at once would write over each other.
-        let folder = self.place.test.then_some(self.carried.folder.as_path());
-        if !wait_for(INSTALL_TIME, || !processes::is_installing(id.product(), folder)) {
+        if !self.wait_for_others(id) {
             return Err(Problem::InstallUnfinished);
         }
         let before = installed::find(&self.place, id);
@@ -307,6 +328,9 @@ impl Suite {
     }
 
     fn uninstall(&self, id: Id) -> Result<()> {
+        if !self.wait_for_others(id) {
+            return Err(Problem::UninstallUnfinished);
+        }
         let Some(app) = installed::find(&self.place, id) else { return Ok(()) };
         let mut uninstaller = self.start_closed(id, &app.uninstaller, &[Path::new("/S")], Problem::UninstallUnfinished)?;
         let process = uninstaller.id();
@@ -334,7 +358,7 @@ impl Suite {
         let mut child = {
             let _launch = self.launch();
             // Again: the document may have taken a while.
-            if self.line().work.contains_key(&id) {
+            if self.line().work.contains_key(&id) || self.installing().contains(&id) {
                 return Err(Problem::Busy);
             }
             let app = installed::find(&self.place, id).ok_or(Problem::NoStart)?;
@@ -502,6 +526,36 @@ mod tests {
         app.kill().unwrap();
         app.wait().unwrap();
         assert_eq!(problem, Problem::AppOpen);
+    }
+
+    #[test]
+    fn what_somebody_else_installs_is_left_alone() {
+        let own = Own::new();
+        let suite = quiet(&own);
+        own.install(Id::Doclight, "1.0.0");
+        recent(&own, Id::Doclight, &format!("[{}]", item("a.docx", 30)));
+        suite.look();
+        let row = |id: Id| suite.last.lock().unwrap().clone().unwrap().apps.into_iter().find(|app| app.id == id).unwrap();
+        assert_eq!((row(Id::Doclight).work, row(Id::Prooflight).work), (None, None));
+        let apps = own.1.local.join("apps");
+        std::fs::create_dir(&apps).unwrap();
+        let mut others = ["Doclight Beta_1.0.1_x64-setup.exe", "prooflight beta_1.0.1_x64-setup.exe"].map(|name| {
+            std::fs::copy("C:\\Windows\\System32\\ping.exe", apps.join(name)).unwrap();
+            Command::new(apps.join(name)).args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap()
+        });
+        // Its exe is not there while it is changed.
+        std::fs::remove_file(own.1.local.join("Doclight Beta/doclight-beta.exe")).unwrap();
+        suite.look();
+        assert_eq!((row(Id::Doclight).work, row(Id::Doclight).installed.as_deref()), (Some(Work::Updating), Some("1.0.0")));
+        assert_eq!((row(Id::Prooflight).work, row(Id::Sheetlight).work), (Some(Work::Installing), None));
+        assert_eq!(suite.last.lock().unwrap().as_ref().unwrap().recent.len(), 1);
+        assert_eq!((suite.open(Id::Doclight, None), suite.open(Id::Sheetlight, None)), (Err(Problem::Busy), Err(Problem::NoStart)));
+        for other in &mut others {
+            other.kill().unwrap();
+            other.wait().unwrap();
+        }
+        suite.look();
+        assert_eq!((row(Id::Doclight).work, row(Id::Doclight).installed), (None, None));
     }
 
     #[test]

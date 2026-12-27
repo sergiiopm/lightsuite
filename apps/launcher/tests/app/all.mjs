@@ -130,20 +130,38 @@ const tests = {
   }],
 
   "killed in the middle of an installation, it does not run another over it": [async (at) => {
-    await at.orders("slow 5000");
+    await at.orders("slow 9000");
     const t = await at.start();
     await t.press("Instalar Doclight");
     await until(async () => (await at.ran()).length === 1, "the installer did not start");
     await t.stop();
     const again = await at.start();
-    await again.press("Instalar Doclight");
     await again.has("Instalando Doclight");
+    // Who was as quick as to press it before it was seen waits for it.
+    assert.equal(await invoke(again, "act", { app: "doclight", action: "install" }), "done");
     assert.equal((await at.ran()).length, 1, "another one started, or it was too late to see it");
     await again.has("Abrir Doclight");
     await wait(500);
     assert.deepEqual((await at.ran()).map((line) => line.split(" ")[0]), ["begin", "end"]);
     assert.equal(await again.page.locator("[role=alert]").count(), 0);
     await again.stop();
+  }],
+
+  "what the one without a window updates is not opened meanwhile": [async (at) => {
+    await at.install("Doclight", "1.0.0-beta.9");
+    await at.documents("Doclight", [["C:\\d\\a.docx", 3]]);
+    await at.orders("slow 9000");
+    const other = at.background();
+    await until(async () => (await at.ran()).length === 1, "the installer did not start");
+    const t = await at.start();
+    await t.has("Actualizando Doclight");
+    for (const label of ["Actualizar Doclight", "Más de Doclight"]) assert.equal(await t.button(label).count(), 0);
+    assert.deepEqual([await invoke(t, "open_app", { app: "doclight" }), (await t.documents()).length], ["busy", 1]);
+    assert.equal((await at.ran()).length, 1, "it was too late to see it");
+    await t.has("Abrir Doclight");
+    assert.deepEqual(await other, { ended: true, seen: [] });
+    assert.deepEqual([(await at.ran()).map((line) => line.split(" ")[0]), at.version("Doclight")], [["begin", "end"], OFFERED.Doclight]);
+    await t.stop();
   }],
 
   "an update from the keyboard keeps the focus in its row": [async (at) => {
