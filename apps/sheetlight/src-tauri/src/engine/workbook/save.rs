@@ -56,6 +56,7 @@ impl WorkbookBackend {
                     copy: extra.is_some_and(|e| e.is_copy),
                     log: extra.map(|e| e.log.clone()).unwrap_or_default(),
                     brought: extra.map(|e| e.brought.clone()).unwrap_or_default(),
+                    formats: extra.and_then(|e| e.formats.clone()),
                 }
             })
             .collect()
@@ -232,7 +233,7 @@ impl WorkbookBackend {
 }
 
 /// Year, month and day of a date serial.
-fn day_of(serial: f64) -> Option<(i32, u32, u32)> {
+pub(super) fn day_of(serial: f64) -> Option<(i32, u32, u32)> {
     if !(1.0..2_958_466.0).contains(&serial) {
         return None;
     }

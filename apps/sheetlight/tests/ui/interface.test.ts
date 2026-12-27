@@ -103,6 +103,55 @@ describe.skipIf(!chromiumPath)("interface", { timeout: 60_000 }, () => {
     }
   });
 
+  it("makes, changes, orders and deletes conditional formats, with the keyboard too", async () => {
+    await cell(0, 0);
+    await type("5", "Enter", "ArrowUp");
+    const side = page.locator(".ui-side");
+    const press = (name: string) => side.getByRole("button", { name, exact: true }).click();
+    const list = () => side.locator(".format-list .ui-item-text").allInnerTexts().then((texts) => texts.map((text) => text.split("\n")[0]));
+    const chosen = () => side.locator(".format-list [aria-selected=true]").innerText();
+    await type("Control+k", "resaltar", "Enter");
+    // Without a value it says so, where it is missing.
+    await until(() => side.innerText()).toContain("Ninguna regla");
+    await type("Enter");
+    await until(() => page.evaluate(() => document.activeElement?.tagName)).toBe("SELECT");
+    await press("Aceptar");
+    await until(() => side.locator(".ui-note[data-error]").innerText()).toBe("Falta el valor.");
+    await side.getByLabel("Valor", { exact: true }).fill("=SUMA(2;1)");
+    await type("Enter");
+    await until(list).toEqual(["Mayor que =SUMA(2;1)"]);
+    await press("Nueva regla");
+    await side.getByLabel("Tipo de regla").selectOption("scale");
+    await press("Aceptar");
+    await until(list).toEqual(["Escala de color", "Mayor que =SUMA(2;1)"]);
+    // One step to undo for each thing, and the list follows.
+    await type("Alt+ArrowDown");
+    await until(list).toEqual(["Mayor que =SUMA(2;1)", "Escala de color"]);
+    await until(chosen).toContain("Escala de color");
+    await type("ArrowUp");
+    await until(chosen).toContain("Mayor que");
+    await type("Enter");
+    await until(() => side.locator("h2").innerText()).toBe("Cambiar regla");
+    await side.getByLabel("Condición").selectOption("between");
+    await side.getByLabel("Máximo").fill("1");
+    await side.getByLabel("Mínimo").fill("9");
+    await until(() => side.locator(".ui-note[data-error]").innerText()).toBe("El mínimo es mayor que el máximo.");
+    // Escape leaves it as it was, and then closes the panel.
+    await type("Escape");
+    await until(list).toEqual(["Mayor que =SUMA(2;1)", "Escala de color"]);
+    await type("Delete");
+    await until(list).toEqual(["Escala de color"]);
+    await cell(5, 5);
+    await until(list).toEqual([]);
+    await type("Control+z");
+    await side.getByLabel("Reglas que se muestran").selectOption("sheet");
+    await until(list).toEqual(["Mayor que =SUMA(2;1)", "Escala de color"]);
+    await press("Cerrar");
+    await until(() => side.count()).toBe(0);
+    await type("9");
+    await until(() => content().inputValue()).toBe("9");
+  });
+
   it("prints the sheet, with what is chosen only for the paper", async () => {
     await cell(0, 0);
     await type("uno", "Tab", "12,5", "Enter");

@@ -4,6 +4,7 @@ import { decodeBlocks } from "@/engine/block-codec";
 import {
   EngineError,
   type ApplyResult,
+  type FormatRuleItem,
   type BlockRequest,
   type CellBlock,
   type CellDetails,
@@ -155,6 +156,14 @@ export class TauriEngine implements WorkbookEngine {
 
   sumsAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<SumProposal> {
     return call("engine_sums_at", { doc, sheet, range });
+  }
+
+  formatRules(doc: DocumentId, sheet: SheetId): Promise<FormatRuleItem[]> {
+    return call("engine_format_rules", { doc, sheet });
+  }
+
+  previewFormats(doc: DocumentId, sheet: SheetId, op: EngineOp | null): Promise<void> {
+    return call("engine_preview_formats", { doc, sheet, op });
   }
 
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]> {

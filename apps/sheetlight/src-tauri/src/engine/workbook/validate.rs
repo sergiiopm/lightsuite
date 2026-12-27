@@ -43,7 +43,7 @@ impl Value {
         }
     }
 
-    fn of_cell(value: &RawValue<'_>) -> Value {
+    pub(super) fn of_cell(value: &RawValue<'_>) -> Value {
         match value {
             RawValue::Empty => Value::Empty,
             RawValue::Number(n) => Value::Number(*n),
@@ -54,7 +54,7 @@ impl Value {
     }
 
     /// Numbers before texts, and texts before logical values, as in a formula. `None` with an error.
-    fn compare(&self, other: &Value) -> Option<Ordering> {
+    pub(super) fn compare(&self, other: &Value) -> Option<Ordering> {
         let rank = |v: &Value| match v {
             Value::Number(_) => Some(0),
             Value::Text(_) => Some(1),
@@ -184,7 +184,7 @@ fn read_as_values(formula: &str) -> Vec<String> {
 }
 
 impl WorkbookBackend {
-    fn place(&self, sheet: SheetId, row: u32, col: u32) -> EngineResult<CellReferenceIndex> {
+    pub(super) fn place(&self, sheet: SheetId, row: u32, col: u32) -> EngineResult<CellReferenceIndex> {
         Ok(CellReferenceIndex { sheet: self.sheet_index(sheet)?, row: ic_row(row), column: ic_col(col) })
     }
 
@@ -256,20 +256,26 @@ impl WorkbookBackend {
             Parsed::Error(_) => Value::Error,
             Parsed::Formula(_) => {
                 let formula = self.engine_input(sheet, cell, input);
-                match self.um.evaluate_formula_at(&formula, at, at) {
-                    Ok(FormulaValue::Reference { left, .. }) => {
-                        let model = self.model();
-                        let ws = &model.workbook.worksheets[left.sheet as usize];
-                        // An empty cell gives a zero.
-                        match ws.cell(left.row, left.column).map_or(Value::Empty, |c| Value::of_cell(&raw_value(&c, &model.workbook.shared_strings))) {
-                            Value::Empty => Value::Number(0.0),
-                            value => value,
-                        }
-                    }
-                    Ok(value) => Value::of(&value),
-                    Err(_) => Value::Error,
+                self.worked_value(sheet, cell, &formula)?
+            }
+        })
+    }
+
+    /// What a formula gives as if it were in a cell.
+    pub(super) fn worked_value(&mut self, sheet: SheetId, cell: CellAddress, formula: &str) -> EngineResult<Value> {
+        let at = self.place(sheet, cell.row, cell.col)?;
+        Ok(match self.um.evaluate_formula_at(formula, at, at) {
+            Ok(FormulaValue::Reference { left, .. }) => {
+                let model = self.model();
+                let ws = &model.workbook.worksheets[left.sheet as usize];
+                // An empty cell gives a zero.
+                match ws.cell(left.row, left.column).map_or(Value::Empty, |c| Value::of_cell(&raw_value(&c, &model.workbook.shared_strings))) {
+                    Value::Empty => Value::Number(0.0),
+                    value => value,
                 }
             }
+            Ok(value) => Value::of(&value),
+            Err(_) => Value::Error,
         })
     }
 

@@ -2,6 +2,7 @@
 //! result is the file as it would be if nothing else had been edited.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::engine::types::Axis;
 use crate::xlsx_package::package::{self, ContentTypes, Package, Rel, CONTENT_TYPES};
@@ -9,6 +10,7 @@ use crate::xlsx_package::{a1, xml};
 
 use super::refs::{Fate, Fates, Part, Shift};
 use super::copied::{Arrived, BroughtRules};
+use super::formats::{self, Edited};
 use super::rewrite::{shift_cols, Edits, Rewriter};
 
 const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -29,6 +31,8 @@ pub struct SheetPlan {
     pub log: Vec<Shift>,
     /// The rules that cells of other sheets and workbooks brought.
     pub brought: BroughtRules,
+    /// The conditional formats, when they are no longer the ones of the original.
+    pub formats: Option<Arc<Edited>>,
 }
 
 impl SheetPlan {
@@ -43,7 +47,7 @@ impl SheetPlan {
 pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
     let originals = pkg.worksheets();
     let moved = plan.len() != originals.len() || !plan.iter().enumerate().all(|(i, s)| s.source == Some(i) && !s.copy && !s.moves() && s.name == originals[i].0);
-    if !moved && plan.iter().all(|s| s.log.is_empty() && s.brought.is_empty()) {
+    if !moved && plan.iter().all(|s| s.log.is_empty() && s.brought.is_empty() && s.formats.is_none()) {
         return (originals.into_iter().map(|(_, path)| path).collect(), false);
     }
 
@@ -112,6 +116,7 @@ pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
             if let Some(new) = Arrived::read(work.pkg, &paths[at], sheet, plan, &fates) {
                 new.write(work.pkg, &paths[at]);
             }
+            formats::settle(work.pkg, &paths[at], sheet, plan);
             continue;
         };
         let tables = copied_tables.get(&at).cloned().unwrap_or_default();
@@ -131,6 +136,7 @@ pub fn apply(pkg: &mut Package, plan: &[SheetPlan]) -> (Vec<String>, bool) {
         if let Some(new) = arrived {
             new.write(work.pkg, &paths[at]);
         }
+        formats::settle(work.pkg, &paths[at], sheet, plan);
     }
     // Parts no sheet owns: chart sheets, pivot caches.
     let rest: Vec<String> = work.pkg.names().filter(|n| n.starts_with("xl/") && n.ends_with(".xml") && !done.contains(*n)).map(str::to_string).collect();
@@ -758,7 +764,7 @@ fn other_ids(text: &str, copy: u32) -> String {
 }
 
 /// A worksheet part.
-fn sheet(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
+pub(super) fn sheet(text: &str, rewriter: &Rewriter<'_>) -> Option<String> {
     let elems = xml::elements_upto(text, 1);
     let data = elems.iter().find(|e| e.local() == "sheetData")?;
     // The cells apart: everything else is small.

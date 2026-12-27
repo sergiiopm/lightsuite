@@ -156,6 +156,8 @@ export class AppController {
   readonly cellRule = createStore<{ readonly sheet: SheetId; readonly cell: CellAddress; readonly rule: CellRule | null } | null>(null);
   readonly ruleList = createStore(false);
   readonly painter = createStore<PainterState | null>(null);
+  /** The panel of the conditional formats is open. */
+  readonly formatPanel = createStore(false);
   /** Sheet whose tab is in inline-rename mode (double click, "Cambiar nombre"). */
   readonly renamingSheet = createStore<SheetId | null>(null);
   /** Last colors / border used by the split buttons. */

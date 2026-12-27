@@ -246,6 +246,8 @@ export function shellCommandDefs(c: AppController): Def[] {
     },
     { id: "format.cells.border", group: "format", enabled: has, run: run(() => c.openDialog({ kind: "formatCells", tab: "border" })) },
 
+    { id: "format.conditional", group: "format", enabled: has, active: () => c.formatPanel.get(), run: ({ source }) => c.formatPanel.set(source !== "toolbar" || !c.formatPanel.get()) },
+
     // ----- Alignment
     { id: "format.alignLeft", group: "alignment", enabled: has, active: () => style().hAlign === "left", run: run(() => fmt.toggleHAlign(c, "left")) },
     { id: "format.alignCenter", group: "alignment", enabled: has, active: () => style().hAlign === "center", run: run(() => fmt.toggleHAlign(c, "center")) },

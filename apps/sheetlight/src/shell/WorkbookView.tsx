@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t, useLanguage } from "@/app/i18n";
 import { CellEditor, FormulaBar, useEditSession, useEditState } from "@/editor";
 import { describeCsvOptions } from "@/files/csv";
@@ -15,6 +15,9 @@ import { Button, IconButton } from "@/ui";
 import { CellRuleView } from "./CellRule";
 import { useController } from "./context";
 
+// It loads when first used, which keeps the start short.
+const FormatPanel = lazy(() => import("@/formats/FormatPanel").then((m) => ({ default: m.FormatPanel })));
+
 /**
  * One open workbook: formula bar, warnings and grid with its editor and charts. Mounted
  * for the active tab, so each document has its own; the scroll and the zoom of each
@@ -25,6 +28,7 @@ export function WorkbookView({ session }: { session: WorkbookSession }) {
   const { doc, activeSheet: sheet } = useStore(session.meta).info;
   const { defaultFont } = useSettings();
   const ChartLayer = useStore(controller.charts.layer);
+  const formats = useStore(controller.formatPanel);
 
   // In state, so that the editor draws again when the grid is there.
   const [grid, setGrid] = useState<GridHandle | null>(null);
@@ -70,34 +74,37 @@ export function WorkbookView({ session }: { session: WorkbookSession }) {
   }, [controller, session, grid]);
 
   return (
-    <main className="workbook">
-      <FormulaBar session={editor} />
-      <Banner session={session} />
-      <div data-grid-host className="grid-host">
-        <SpreadsheetGrid
-          ref={setGrid}
-          style={{ position: "absolute", inset: 0 }}
-          engine={session.engine}
-          doc={doc}
-          sheet={sheet}
-          selection={session.selection}
-          initialView={session.viewFor(sheet)}
-          onApply={(ops) => void controller.manager.apply(session, ops)}
-          onEditRequest={editor.start}
-          onUnhandledKey={(event) => { controller.handleKey(event, "grid"); }}
-          onContextMenu={(event) => controller.openContextMenu(event)}
-          onFilterButton={(row, col, { left: x, top: y, width, height }) => {
-            // It comes on pressing. Open before the release, the browser would take that release for a click outside.
-            window.addEventListener("pointerup", () => setTimeout(() => openFilterMenu(controller, row, col, { x, y, width, height })), { once: true });
-          }}
-          onViewportChange={(view) => session.setViewport(view)}
-        />
-        <CellEditor session={editor} grid={grid} defaultFontFamily={defaultFont.family} defaultFontSizePt={defaultFont.size} />
-        <CellRuleView grid={grid} editing={status === "editing"} />
-        <PictureLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} />
-        {ChartLayer && <ChartLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} apply={(ops) => controller.manager.apply(session, ops)} />}
-      </div>
-    </main>
+    <>
+      <main className="workbook">
+        <FormulaBar session={editor} />
+        <Banner session={session} />
+        <div data-grid-host className="grid-host">
+          <SpreadsheetGrid
+            ref={setGrid}
+            style={{ position: "absolute", inset: 0 }}
+            engine={session.engine}
+            doc={doc}
+            sheet={sheet}
+            selection={session.selection}
+            initialView={session.viewFor(sheet)}
+            onApply={(ops) => void controller.manager.apply(session, ops)}
+            onEditRequest={editor.start}
+            onUnhandledKey={(event) => { controller.handleKey(event, "grid"); }}
+            onContextMenu={(event) => controller.openContextMenu(event)}
+            onFilterButton={(row, col, { left: x, top: y, width, height }) => {
+              // It comes on pressing. Open before the release, the browser would take that release for a click outside.
+              window.addEventListener("pointerup", () => setTimeout(() => openFilterMenu(controller, row, col, { x, y, width, height })), { once: true });
+            }}
+            onViewportChange={(view) => session.setViewport(view)}
+          />
+          <CellEditor session={editor} grid={grid} defaultFontFamily={defaultFont.family} defaultFontSizePt={defaultFont.size} />
+          <CellRuleView grid={grid} editing={status === "editing"} />
+          <PictureLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} />
+          {ChartLayer && <ChartLayer engine={session.engine} doc={doc} sheet={sheet} grid={grid} apply={(ops) => controller.manager.apply(session, ops)} />}
+        </div>
+      </main>
+      {formats && <Suspense fallback={null}><FormatPanel session={session} /></Suspense>}
+    </>
   );
 }
 

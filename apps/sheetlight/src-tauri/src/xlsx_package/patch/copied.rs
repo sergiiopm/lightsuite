@@ -48,7 +48,7 @@ pub struct Brought {
 
 /// A rule as it is written in the sheet where it goes.
 #[derive(Debug)]
-struct Landed {
+pub struct Landed {
     validation: bool,
     modern: bool,
     /// When it was copied, the last time first. The last ones copied go before.
@@ -66,7 +66,7 @@ fn limit(e: &xml::Elem<'_>) -> Option<String> {
 }
 
 /// The elements with a prefix, with another one, which goes with its colon.
-fn renamed(text: &str, from: &str, to: &str) -> String {
+pub fn renamed(text: &str, from: &str, to: &str) -> String {
     let mut edits = Edits::default();
     for e in xml::elements(text).iter().filter(|e| e.prefix().unwrap_or_default() == from) {
         let name = format!("{to}{}", e.local());
@@ -208,15 +208,15 @@ fn follow(rule: &Rule, log: &[Shift], fates: &Fates, times: &[u32], found: &mut 
 impl Rule {
     /// The rule in the cells that are a copy of its own.
     pub fn copied(&self, images: Vec<CellRange>) -> Option<Rule> {
-        let (old, new) = (self.cells.first()?, *images.first()?);
-        let (rows, cols) = (i64::from(new.r0) - i64::from(old.r0), i64::from(new.c0) - i64::from(old.c0));
+        let (old, new) = (refs::said_from(&self.cells, self.validation)?, refs::said_from(&images, self.validation)?);
+        let (rows, cols) = (i64::from(new.0) - i64::from(old.0), i64::from(new.1) - i64::from(old.1));
         Some(self.placed(images, |f| refs::translate(f, rows, cols)))
     }
 }
 
 impl Brought {
     /// What happened since then to the sheets that were there.
-    fn fates(&self, plan: &[SheetPlan]) -> Fates {
+    pub fn fates(&self, plan: &[SheetPlan]) -> Fates {
         let mut fates = Fates::default();
         for (id, name) in &self.names {
             let fate = match plan.iter().find(|s| s.id == *id) {
@@ -239,7 +239,7 @@ pub fn formats_of(styles: &str) -> Vec<String> {
 }
 
 /// The place of a format in the list, where it is added if it is not there.
-fn number_of(formats: &mut Vec<String>, format: &str) -> u32 {
+pub fn number_of(formats: &mut Vec<String>, format: &str) -> u32 {
     let at = formats.iter().position(|f| f == format).unwrap_or_else(|| {
         formats.push(format.to_string());
         formats.len() - 1
@@ -248,7 +248,7 @@ fn number_of(formats: &mut Vec<String>, format: &str) -> u32 {
 }
 
 /// `styles.xml` with more formats after the ones that it has.
-fn with_formats(styles: &str, new: &[String], all: usize) -> String {
+pub fn with_formats(styles: &str, new: &[String], all: usize) -> String {
     let prefix = prefix_of(styles);
     let new: String = new.iter().map(|f| renamed(f, "", &prefix)).collect();
     let elems = xml::elements_upto(styles, 1);
@@ -271,31 +271,33 @@ fn with_formats(styles: &str, new: &[String], all: usize) -> String {
 const STYLES: &str = "xl/styles.xml";
 
 /// The rules that cells brought to a sheet: `text` is the one of the original, and `fates` what
-/// happened to what its formulas name.
-fn arrived(pkg: &mut Package, text: &str, sheet: &SheetPlan, plan: &[SheetPlan], fates: &Fates) -> Vec<Landed> {
+/// happened to what its formulas name. The formats that they need are added to `formats`.
+pub fn landed(text: &str, sheet: &SheetPlan, plan: &[SheetPlan], fates: &Fates, formats: &mut Vec<String>, validations: bool) -> Vec<Landed> {
     let mut out: Vec<Landed> = Vec::new();
     let mut found = Vec::new();
     if sheet.log.iter().any(|s| matches!(s.part, Some(Part::Copied(_)))) {
         rules_of(text).iter().for_each(|rule| follow(rule, &sheet.log, fates, &[], &mut found));
     }
     out.extend(found.into_iter().map(|(times, rule)| rule.write(times, sheet.id, &|number| number)));
-    if sheet.brought.is_empty() {
-        return out;
-    }
-    let styles = pkg.text(STYLES).unwrap_or_default();
-    let mut formats = formats_of(&styles);
-    let before = formats.len();
     for brought in &sheet.brought {
         let fates = brought.fates(plan);
         let log: Vec<Shift> = sheet.log.iter().filter(|s| s.time > brought.time).copied().collect();
-        let numbers: Vec<(u32, u32)> = brought.formats.iter().map(|(number, format)| (*number, number_of(&mut formats, format))).collect();
+        let numbers: Vec<(u32, u32)> = brought.formats.iter().map(|(number, format)| (*number, number_of(formats, format))).collect();
         let here = |number: u32| numbers.iter().find(|(there, _)| *there == number).map_or(number, |(_, here)| *here);
-        for rule in &brought.rules {
+        for rule in brought.rules.iter().filter(|rule| validations || !rule.validation) {
             let mut found = Vec::new();
             follow(rule, &log, &fates, &[brought.time], &mut found);
             out.extend(found.into_iter().map(|(times, rule)| rule.write(times, sheet.id, &here)));
         }
     }
+    out
+}
+
+fn arrived(pkg: &mut Package, text: &str, sheet: &SheetPlan, plan: &[SheetPlan], fates: &Fates) -> Vec<Landed> {
+    let styles = pkg.text(STYLES).unwrap_or_default();
+    let mut formats = formats_of(&styles);
+    let before = formats.len();
+    let out = landed(text, sheet, plan, fates, &mut formats, true);
     if formats.len() > before && !styles.is_empty() {
         pkg.set_text(STYLES, with_formats(&styles, &formats[before..], formats.len()));
     }
@@ -320,7 +322,7 @@ impl Arrived {
 }
 
 /// A sheet with rules that come from other cells, before the ones that it has.
-fn receive(sheet: &str, new: Vec<Landed>) -> String {
+pub fn receive(sheet: &str, new: Vec<Landed>) -> String {
     let priority = |tag: &xml::Elem<'_>| tag.attr("priority").and_then(|p| p.parse::<u32>().ok()).filter(|_| tag.local() == "cfRule");
     // The rules of the last ones copied go first, and each copy in the order that it had.
     let mut order = Vec::new();
@@ -380,7 +382,7 @@ fn receive(sheet: &str, new: Vec<Landed>) -> String {
 }
 
 /// Puts rules of Excel 2010 in the extensions of a sheet.
-fn extend(sheet: &str, validation: bool, rules: &str) -> String {
+pub fn extend(sheet: &str, validation: bool, rules: &str) -> String {
     let (uri, name) = if validation { ("{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}", "dataValidations") } else { ("{78C0D931-6437-407d-A8EE-F0AAD7539E65}", "conditionalFormattings") };
     let several = xml::elements(rules).iter().filter(|e| e.depth == 0).count();
     let count = if validation { format!(" count=\"{several}\"") } else { String::new() };
@@ -407,19 +409,14 @@ fn extend(sheet: &str, validation: bool, rules: &str) -> String {
     format!("{}{}{}", &sheet[..list.start], edits.apply(part), &sheet[list.end..])
 }
 
-/// A workbook that the engine wrote whole, with the rules that cells brought instead of the ones that
-/// it wrote: it does not write all that they say.
+/// A workbook that the engine wrote whole, with the rules that cells brought and those that were
+/// edited. The engine writes none.
 pub fn bring(pkg: &mut Package, paths: &[String], plan: &[SheetPlan]) {
-    for (path, sheet) in paths.iter().zip(plan).filter(|(_, s)| !s.brought.is_empty()) {
-        let Some(text) = pkg.text(path) else { continue };
-        let mut edits = Edits::default();
-        for e in xml::elements_upto(&text, 1).iter().filter(|e| e.depth == 1 && e.local() == "conditionalFormatting") {
-            edits.push(e.start, e.end, "");
-        }
-        pkg.set_text(path, edits.apply(&text));
+    for (path, sheet) in paths.iter().zip(plan) {
         if let Some(new) = Arrived::read(pkg, path, sheet, plan, &Fates::default()) {
             new.write(pkg, path);
         }
+        super::formats::settle(pkg, path, sheet, plan);
     }
 }
 

@@ -77,6 +77,8 @@ pub fn load_with(pkg: &Package, name: &str, dates_from_1904: bool, look: impl Fn
     }
     super::formulas::fix(pkg, &mut workbook);
     super::filter::say_filters(pkg, &mut workbook);
+    // `conditional.rs` works them out, as Excel does. The engine would do it for every cell, each time.
+    workbook.worksheets.iter_mut().for_each(|ws| ws.conditional_formatting.clear());
     look(&workbook);
     let mut model = Model::from_workbook(workbook, MODEL_LANGUAGE).map_err(parse_error)?;
     model.evaluate();

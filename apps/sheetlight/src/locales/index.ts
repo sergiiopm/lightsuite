@@ -4,6 +4,7 @@ import "./charts";
 import "./commands";
 import "./dialogs";
 import "./editor";
+import "./formats";
 import "./messages";
 import "./missing";
 import "./shell";

@@ -9,48 +9,11 @@ use ironcalc_base::types::{ArrayKind, Cell, Link, SheetState, Worksheet};
 use super::display::{self, canonical_value_input, raw_value, RawValue};
 use super::styles::{display_num_fmt, resolve_color, to_cell_style};
 use super::units::{chars_to_px, points_to_px, DEFAULT_COL_PX, DEFAULT_ROW_PX};
-use super::{ic_col, ic_row, parse_a1, WorkbookBackend};
+use super::{ic_col, ic_row, WorkbookBackend};
 use crate::engine::blocks::BlockCells;
 use crate::csv_store::write::{self, CsvTarget, EncodedWriter};
 use super::number_format;
 use crate::engine::types::*;
-
-/// Inclusive 1-based rectangle.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Rect {
-    pub r0: i32,
-    pub c0: i32,
-    pub r1: i32,
-    pub c1: i32,
-}
-
-impl Rect {
-    fn contains(&self, row: i32, col: i32) -> bool {
-        row >= self.r0 && row <= self.r1 && col >= self.c0 && col <= self.c1
-    }
-
-    fn intersects(&self, other: &Rect) -> bool {
-        self.r0 <= other.r1 && other.r0 <= self.r1 && self.c0 <= other.c1 && other.c0 <= self.c1
-    }
-}
-
-/// Parses an sqref (`A1:B5 D7`) into 1-based rectangles.
-pub(crate) fn parse_sqref(sqref: &str) -> Vec<Rect> {
-    sqref
-        .split_whitespace()
-        .filter_map(|part| {
-            let mut ends = part.split(':');
-            let a = parse_a1(ends.next()?)?;
-            let b = ends.next().and_then(parse_a1).unwrap_or(a);
-            Some(Rect {
-                r0: a.0.min(b.0) as i32 + 1,
-                c0: a.1.min(b.1) as i32 + 1,
-                r1: a.0.max(b.0) as i32 + 1,
-                c1: a.1.max(b.1) as i32 + 1,
-            })
-        })
-        .collect()
-}
 
 /// Rows (1-based) between `r0` and `r1` that may hold cells, ascending.
 pub(crate) fn rows_between(ws: &Worksheet, r0: i32, r1: i32) -> Vec<i32> {
@@ -73,6 +36,15 @@ pub(crate) fn link_target(link: &Link) -> String {
         Link::External { target, .. } => target.clone(),
         Link::Internal { location, .. } => format!("#{location}"),
     }
+}
+
+/// Inclusive 1-based rectangle.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Rect {
+    pub r0: i32,
+    pub c0: i32,
+    pub r1: i32,
+    pub c1: i32,
 }
 
 /// Largest used row/col (1-based) of a sheet, `None` when empty.
@@ -203,7 +175,6 @@ impl WorkbookBackend {
         }
         let r1 = (r0 + BLOCK_ROWS as i32 - 1).min(MAX_ROWS as i32);
         let c1 = (c0 + BLOCK_COLS as i32 - 1).min(MAX_COLS as i32);
-        let block = Rect { r0, c0, r1, c1 };
         let shared = &model.workbook.shared_strings;
 
         // Row / column styles apply to cells without an entry.
@@ -224,12 +195,8 @@ impl WorkbookBackend {
                 }
             }
         }
-        let cf_rects: Vec<Rect> = ws
-            .conditional_formatting
-            .iter()
-            .flat_map(|cf| parse_sqref(&cf.range))
-            .filter(|r| r.intersects(&block))
-            .collect();
+        let formats = self.formats_of_block(sheet, key);
+        let format_at = |index: usize| formats.as_ref().and_then(|f| f[index]);
         let comments = self.extra(sheet).map(|e| &e.comments);
         let marks = self.marks.get(&sheet).filter(|m| !m.is_empty());
         let dressed = self.dressed(sheet, CellRange { r0: (r0 - 1) as u32, c0: (c0 - 1) as u32, r1: (r1 - 1) as u32, c1: (c1 - 1) as u32 });
@@ -244,19 +211,13 @@ impl WorkbookBackend {
                 let xf = cell.get_style();
                 let value = raw_value(&cell, shared);
                 let info = self.xf_info(xf);
-                let shown = display::display(&value, &info.num_fmt);
-                let mut drawn = (false, false);
-                let style_id = if !cf_rects.is_empty() && cf_rects.iter().any(|r| r.contains(row, col)) {
-                    match model.get_extended_style_for_cell(sheet_index, row, col) {
-                        Ok(ext) => {
-                            drawn = Self::draws(&ext);
-                            self.render_style_id_for(&ext.style, shown.color, worn(row, col))
-                        }
-                        Err(_) => self.render_style_id(xf, shown.color, worn(row, col)),
-                    }
-                } else {
-                    self.render_style_id(xf, shown.color, worn(row, col))
-                };
+                let format = format_at(index);
+                let num_fmt = format.and_then(|(look, _)| self.drawn.looks[look].num_fmt.as_ref()).unwrap_or(&info.num_fmt);
+                let shown = display::display(&value, num_fmt);
+                let mut style_id = self.render_style_id(xf, shown.color, worn(row, col));
+                if let Some((look, _)) = format {
+                    style_id = self.formatted_style(style_id, look, shown.color.is_some());
+                }
                 let mut flags = 0u8;
                 match &*cell {
                     Cell::CellFormula { .. } => flags |= cell_flag::FORMULA,
@@ -272,12 +233,12 @@ impl WorkbookBackend {
                 if !ws.links.is_empty() && ws.links.contains_key(&(row, col)) {
                     flags |= cell_flag::HYPERLINK;
                 }
-                if matches!(value.kind(), CellKind::Number) && display::is_general(&info.num_fmt) {
+                if matches!(value.kind(), CellKind::Number) && display::is_general(num_fmt) {
                     flags |= cell_flag::GENERAL;
                 }
                 cells.set(index, &shown.text, value.kind(), style_id, flags);
                 if let (Some(marks), RawValue::Number(n)) = (marks, &value) {
-                    if let Some(mark) = marks.of(&model.workbook.theme, (row - 1) as u32, (col - 1) as u32, *n, drawn) {
+                    if let Some(mark) = marks.of(&model.workbook.theme, (row - 1) as u32, (col - 1) as u32, *n, format.map_or(i64::MAX, |(_, stop)| stop)) {
                         cells.mark(index, mark);
                     }
                 }
@@ -286,7 +247,7 @@ impl WorkbookBackend {
 
         // Styled cells without an entry (row / column styles), comments and
         // conditional formats on empty cells.
-        if !row_styles.is_empty() || any_col_style || !cf_rects.is_empty() || !dressed.is_empty() {
+        if !row_styles.is_empty() || any_col_style || formats.is_some() || !dressed.is_empty() {
             for row in r0..=r1 {
                 let row_style = row_styles.iter().find(|(r, _)| *r == row).map(|(_, s)| *s);
                 for col in c0..=c1 {
@@ -296,16 +257,14 @@ impl WorkbookBackend {
                     }
                     let xf = row_style.unwrap_or(col_styles[(col - c0) as usize]);
                     let worn = worn(row, col);
-                    let style_id = if cf_rects.iter().any(|r| r.contains(row, col)) {
-                        match model.get_extended_style_for_cell(sheet_index, row, col) {
-                            Ok(ext) => self.render_style_id_for(&ext.style, None, worn),
-                            Err(_) => self.render_style_id(xf, None, worn),
-                        }
-                    } else if xf != 0 || worn.is_some() {
-                        self.render_style_id(xf, None, worn)
-                    } else {
+                    let format = format_at(index);
+                    if xf == 0 && worn.is_none() && format.is_none() {
                         continue;
-                    };
+                    }
+                    let mut style_id = self.render_style_id(xf, None, worn);
+                    if let Some((look, _)) = format {
+                        style_id = self.formatted_style(style_id, look, false);
+                    }
                     if style_id != 0 {
                         cells.set(index, "", CellKind::Empty, style_id, 0);
                         filled[index] = true;

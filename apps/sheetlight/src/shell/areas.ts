@@ -4,7 +4,7 @@ import { isTypingKey } from "@/grid/input/keyboard";
 import { filterAt, hasButton } from "@/lib/filters";
 
 /** F6 goes round the areas of the window, as in Excel, and Escape goes back to the cells. */
-const AREAS = [".bar", ".formula", ".find", ".status", ".title"];
+const AREAS = [".bar", ".formula", ".ui-side", ".find", ".status", ".title"];
 const STOPS = "button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex]";
 
 const stopOf = (area: string): HTMLElement | undefined => {

@@ -14,6 +14,8 @@ export const ICONS = {
   decMore: { h: "M6.5 5.5H10.5V13.5H6.5Z", s: "M2 12H4V14H2ZM14 6H16V8.5H18.5V10.5H16V13H14V10.5H11.9V8.5H14Z" },
   decLess: { h: "M6.5 5.5H10.5V13.5H6.5Z", s: "M2 12H4V14H2ZM12.5 8.5H18.5V10.5H12.5Z" },
   wrap: { h: "M2.5 3.5H17.5M2.5 16.5H6.5", k: "M2 10H16V16H12", s: "M13 12.5V19.5L8.5 16Z" },
+  /** Cells of a column, and what their values paint in them. */
+  rules: { h: "M2.5 2.5H17.5V17.5H2.5ZM2.5 7.5H17.5M2.5 12.5H17.5", s: "M3 3H9V7H3ZM3 8H15V12H3ZM3 13H12V17H3Z" },
   filter: { s: "M2 3H18L12 10V17L8 14.5V10Z" },
   filterOff: { h: "M2.5 3.5H17.5L11.5 10.5V13M2.5 3.5 8.5 10.5V15.5", k: "M12 12 18 18M18 12 12 18" },
   sort: { s: "M4 3H6V13H9L5 17.5 1 13H4ZM14 17H16V7H19L15 2.5 11 7H14Z" },

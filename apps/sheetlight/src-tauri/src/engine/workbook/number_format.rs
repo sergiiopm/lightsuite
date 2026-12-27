@@ -728,6 +728,17 @@ pub fn general(value: f64, regional: Regional) -> String {
 }
 
 /// Every digit there is.
+/// A number as a formula makes a text of it, with all its digits and not only the ones that fit in a cell.
+pub fn as_text(value: f64, regional: Regional) -> String {
+    let digits = Digits::of(value.abs());
+    if digits.is_zero() || !(-8..=20).contains(&digits.exponent) {
+        return general(value, regional);
+    }
+    let mut text = String::from(if value < 0.0 { "-" } else { "" });
+    plain(&digits, regional, &mut text);
+    text
+}
+
 fn plain(digits: &Digits, regional: Regional, out: &mut String) {
     if digits.whole() == 0 {
         out.push('0');

@@ -37,6 +37,7 @@ const ICONS: Partial<Record<CommandText, IconName>> = {
   "format.alignTop": "valignTop", "format.alignMiddle": "valignMiddle", "format.alignBottom": "valignBottom",
   "format.indentIncrease": "indent", "format.indentDecrease": "outdent", "format.wrap": "wrap",
   "format.mergeCenter": "merge", "format.merge": "merge", "format.unmerge": "split",
+  "format.conditional": "rules",
   "format.decimals.increase": "decMore", "format.decimals.decrease": "decLess",
   "insert.rows": "rowAbove", "insert.cols": "colLeft", "insert.chart": "chart",
   "data.sortAsc": "sortAsc", "data.sortDesc": "sortDesc", "data.sortCustom": "sort", "data.filter": "filter", "data.clearFilters": "filterOff",

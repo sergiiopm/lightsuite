@@ -406,7 +406,7 @@ impl WorkbookBackend {
         data.extend(formula_sheets);
         if recalc {
             // So can a conditional format, whose colors depend on other cells.
-            data.extend(self.model().workbook.worksheets.iter().filter(|ws| !ws.conditional_formatting.is_empty()).map(|ws| ws.sheet_id));
+            data.extend(self.model().workbook.worksheets.iter().map(|ws| ws.sheet_id).filter(|sheet| self.has_formats(*sheet)));
         }
         // Rows that hide or tables that grow change the stripes of the ones under them.
         data.extend(info.iter().copied().filter(|sheet| self.has_dressed_table(*sheet)));

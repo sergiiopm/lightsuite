@@ -6,6 +6,7 @@ import {
   CellKind,
   EngineError,
   type ApplyResult,
+  type FormatRuleItem,
   type BlockRequest,
   type CellBlock,
   type CellDetails,
@@ -80,6 +81,7 @@ interface MemSheet {
   cells: Map<string, MemCell>;
   rowSizes: Map<number, number>;
   colSizes: Map<number, number>;
+  formats: FormatRuleItem[];
   hiddenRows: Set<number>;
   hiddenCols: Set<number>;
   merges: CellRange[];
@@ -413,6 +415,13 @@ export class MemoryEngine implements WorkbookEngine {
     return null;
   }
 
+  async formatRules(doc: DocumentId, sheet: SheetId): Promise<FormatRuleItem[]> {
+    return [...this.sheet(this.doc(doc), sheet).formats];
+  }
+
+  /** This engine keeps the list and does not draw it. */
+  async previewFormats(): Promise<void> {}
+
   /** Only by the kind of the cells: this engine has no tables, and the looks are for the real one. */
   async listAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ListInfo | null> {
     const cells = [...this.sheet(this.doc(doc), sheet).cells].filter(([, cell]) => cell.input !== "").map(([k, cell]) => ({ ...parseKey(k), kind: valueOf(cell.input).type }));
@@ -572,6 +581,17 @@ export class MemoryEngine implements WorkbookEngine {
             sheet.version += 1;
             break;
           }
+          case "addFormatRule":
+          case "changeFormatRule":
+          case "deleteFormatRules":
+          case "moveFormatRule": {
+            const { formats } = this.sheet(doc, op.sheet);
+            if (op.type === "addFormatRule") formats.unshift({ ...op.rule, editable: true });
+            else if (op.type === "changeFormatRule") formats[op.index] = { ...op.rule, editable: true };
+            else if (op.type === "moveFormatRule") formats.splice(op.to, 0, ...formats.splice(op.index, 1));
+            else for (const index of [...op.indices].sort((a, b) => b - a)) formats.splice(index, 1);
+            break;
+          }
           case "merge":
           case "unmerge": {
             const sheet = this.sheet(doc, op.sheet);
@@ -727,6 +747,7 @@ export class MemoryEngine implements WorkbookEngine {
       cells: new Map(),
       rowSizes: new Map(),
       colSizes: new Map(),
+      formats: [],
       hiddenRows: new Set(),
       hiddenCols: new Set(),
       merges: [],

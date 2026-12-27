@@ -6,11 +6,14 @@
 //! conversions happen at the edges of this module (`ic_row`, `ic_col`, `area`).
 
 mod clipboard;
+mod conditional;
 mod copied_rules;
 mod display;
 mod doubtful;
 pub(crate) mod number_format;
 mod fill;
+mod format_rules;
+mod format_xml;
 mod formulas;
 mod functions;
 mod filter;
@@ -29,6 +32,7 @@ mod queries;
 mod bulk;
 mod read;
 mod auto_format;
+mod rule_limits;
 mod rules;
 mod marks;
 mod validate;
@@ -133,6 +137,8 @@ pub struct SheetExtra {
     pub log: Vec<Shift>,
     /// The conditional formats and validations that cells of other sheets brought.
     pub brought: BroughtRules,
+    /// The conditional formats, when they are no longer the ones of the original.
+    pub formats: Option<Arc<crate::xlsx_package::patch::formats::Edited>>,
     /// Pictures of the file.
     pub pictures: Vec<PictureSpec>,
     /// Ids of the charts of the original sheet, in its order.
@@ -200,6 +206,14 @@ pub struct WorkbookBackend {
     rules: rules::Rules,
     /// What they draw in each sheet, until something changes.
     marks: HashMap<SheetId, Arc<marks::SheetMarks>>,
+    /// What they change in the blocks that were asked for.
+    drawn: conditional::Drawn,
+    /// The styles with what they change, by the one of the cell, the look and whether its number has a color.
+    formatted: RefCell<HashMap<(StyleId, usize, bool), StyleId>>,
+    /// The conditional formats of a sheet that are shown without being in the document yet.
+    preview: Option<(SheetId, Arc<crate::xlsx_package::patch::formats::Edited>)>,
+    /// The day that counts as today, for the tests.
+    pub fixed_today: Option<f64>,
     /// The same for the look of its tables.
     worked: RefCell<table_styles::Worked>,
 }
@@ -302,6 +316,10 @@ impl WorkbookBackend {
             many: bulk::MANY,
             rules: rules::Rules::default(),
             marks: HashMap::new(),
+            drawn: conditional::Drawn::default(),
+            formatted: RefCell::default(),
+            preview: None,
+            fixed_today: None,
             worked: RefCell::default(),
         }
     }
@@ -418,9 +436,16 @@ impl WorkbookBackend {
     fn forget_drawn(&mut self) {
         self.marks.clear();
         self.worked.take();
+        self.drawn = conditional::Drawn::default();
+        self.formatted.borrow_mut().clear();
     }
 
     /// Number format and quote-prefix flag of an IronCalc style index.
+    /// Days between a date of the file and the same one of the engine, in a cell with this format.
+    fn days_moved(&self, xf: i32) -> f64 {
+        if self.meta.dates_1904 && fill::is_date_format(&self.xf_info(xf).num_fmt) { save::DAYS_1904 } else { 0.0 }
+    }
+
     fn xf_info(&self, xf: i32) -> XfInfo {
         if let Some(info) = self.xf_cache.borrow().get(&xf) {
             return info.clone();
@@ -452,15 +477,6 @@ impl WorkbookBackend {
         let id = table.intern(cell_style);
         table.cache_xf(xf, nf_color, id);
         id
-    }
-
-    /// Render style id of a fully resolved style (conditional formatting).
-    fn render_style_id_for(&self, style: &Style, nf_color: Option<&'static str>, worn: Option<usize>) -> StyleId {
-        let cell_style = styles::to_cell_style(style, &self.base_style, &self.model().workbook.theme, nf_color);
-        if let Some(worn) = worn {
-            return self.dressed_style(worn, None, || cell_style);
-        }
-        self.styles.borrow_mut().intern(cell_style)
     }
 
     pub fn pictures(&self, sheet: SheetId) -> Vec<PictureSpec> {
@@ -496,6 +512,7 @@ impl WorkbookBackend {
             (FidelityFeature::Sheets, sheets),
             (FidelityFeature::Formulas, formulas),
             (FidelityFeature::Formatting, formats),
+            (FidelityFeature::ConditionalFormatting, workbook.worksheets.iter().any(|ws| self.has_formats(ws.sheet_id))),
             (FidelityFeature::Charts, extras().any(|e| !e.charts.is_empty())),
             (FidelityFeature::Comments, extras().any(|e| !e.comments.is_empty())),
         ];
@@ -554,8 +571,17 @@ impl DocumentBackend for WorkbookBackend {
         self.sheet_info_impl(sheet)
     }
 
-    fn prepare_blocks(&mut self, sheet: SheetId) -> EngineResult<()> {
-        self.prepare_marks(sheet)
+    fn prepare_blocks(&mut self, sheet: SheetId, keys: &[BlockKey]) -> EngineResult<()> {
+        self.prepare_marks(sheet)?;
+        self.prepare_formats(sheet, keys)
+    }
+
+    fn format_rules(&self, sheet: SheetId) -> EngineResult<Vec<FormatRuleItem>> {
+        self.format_rules_impl(sheet)
+    }
+
+    fn preview_formats(&mut self, sheet: SheetId, op: Option<&EngineOp>) -> EngineResult<Vec<SheetId>> {
+        self.preview_formats_impl(sheet, op)
     }
 
     fn write_block(&self, sheet: SheetId, key: BlockKey, cells: &mut BlockCells) -> EngineResult<()> {
@@ -614,6 +640,8 @@ impl DocumentBackend for WorkbookBackend {
     fn change_region(&mut self, region: &Region) {
         if let Some(new) = number_format::Regional::of(region) {
             self.change_filter_texts(new);
+            // A rule about texts reads the numbers as they are written.
+            self.forget_drawn();
         }
     }
 
@@ -622,16 +650,19 @@ impl DocumentBackend for WorkbookBackend {
     }
 
     fn apply(&mut self, ops: &[EngineOp]) -> EngineResult<ApplyOutcome> {
+        self.preview = None;
         self.forget_drawn();
         self.apply_batch(ops)
     }
 
     fn undo(&mut self) -> EngineResult<ApplyOutcome> {
+        self.preview = None;
         self.forget_drawn();
         self.undo_impl()
     }
 
     fn redo(&mut self) -> EngineResult<ApplyOutcome> {
+        self.preview = None;
         self.forget_drawn();
         self.redo_impl()
     }

@@ -11,6 +11,8 @@ Last run: 25 December 2026.
 | Results of formulas | 585 of 602 in `30-functions` and 4,156 of 4,267 in `31-edge-cases`. Half of the rest is not a fault: the Excel of the tests does not have `TEXTSPLIT` and the like |
 | What cells show | 1,915 cells with 147 formats, the ones that follow Windows (14 and 22) included. Not compared: `0;[<-5]"muy"0;"z"0`, and the short Spanish names of months and days, which depend on Windows. Of the formats that fill with a character (`* `, `0*-`), only that they say the same |
 | Data bars and icons | where Excel draws the 265 bars, and which of the 193 icons it puts |
+| Conditional formats of a file | the 97 rules of `36-rules` mark the cells that Excel marks, with the same colours (in a scale, up to one unit of 255 apart) |
+| Conditional formats made here | every kind of the panel, in a new workbook, in one with macros and in six of the corpus: Excel opens them without repairing, with the same rules, kinds, cells and order, and shows the same |
 | Copied rules | 32 ways of copying, filling and clearing, with the rules and validations that Excel leaves |
 
 ## Corrected
@@ -66,7 +68,18 @@ Found by the [review of the beta](../../../../docs/sheetlight/REVIEW-BETA.md), a
 | A workbook with icons could not be printed, and a centred text that went out of the last column was cut | Review of beta 3 (E2, E3) | Icons are drawn in the paper, and the text is part of what is printed |
 | A row did not grow with a large font chosen before typing, nor with Alt+Enter, and one that grew here was not taller in Excel | Review of beta 5 (E1) | The engine set a height of its own as if by hand. Now it sets none, and a row that was edited is saved without the old one |
 
-The faults that the independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
+Found when conditional formats began to be made here:
+
+| Problem | Cause |
+|---|---|
+| Some rules of a file marked other cells than in Excel | The engine worked them out. Now `conditional.rs` does, from the XML of the sheet |
+| A rule of several areas looked at other cells when its first area was not the one of the corner | Its formula is relative to the corner of all of them, measured in Excel. That of a validation, to its first area |
+| Excel did not open a workbook with a union, an intersection or a text of more than 255 characters in a rule | A rule takes less than a cell. `qa.ps1 refused` asked Excel for 130 formulas in the nine places of a rule, and `rule_limits.rs` refuses what it does not open |
+| In a workbook that counts from 1904, the dates of the rules marked other cells and were saved four years later | Only the dates of the cells were moved. Now a number of a rule is moved with the cells that it is compared with |
+| `1.000`, `10,5` and `15/6/2026` were read in a rule as Windows writes them, not as chosen in the options | The engine read them. Now the page does, as those of the cells, and gives the engine a value that is the same in every region |
+| 0 or 2.7 in "How many" made a rule of 1 or 3 | The field corrected it alone. Now it says what it has to be |
+
+The last four of the table were found by the [review of beta 8](../../../../docs/sheetlight/REVIEW-BETA8.md). The faults that the first independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
 
 ## Open: results
 

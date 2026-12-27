@@ -226,6 +226,8 @@ pub fn run() {
             engine::commands::engine_get_filter_values,
             engine::commands::engine_cell_rule,
             engine::commands::engine_check_rule,
+            engine::commands::engine_format_rules,
+            engine::commands::engine_preview_formats,
             engine::commands::engine_list_at,
             engine::commands::engine_sums_at,
             engine::commands::engine_set_region,
