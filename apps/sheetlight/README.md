@@ -13,7 +13,8 @@ The interface is in Spanish or in English, as Windows. Functions, dates and numb
 
 - Opens and saves `.xlsx`, `.xlsm` and `.csv`, with a fast path for very large CSV files, and opens `.xls`
 - Keyboard and formula bar as in Excel, with help for the functions
-- Formats, borders, merged cells, and the conditional formats, tables, validation and pictures of a file
+- Formats, borders, merged cells, and the tables, validation and pictures of a file
+- Conditional formats: makes, changes, orders and deletes them, also those of the file. By value, text, date, repeated values, top and bottom, average or formula, and color scales, data bars and icons
 - Sorting, filters, find and replace, fill, undo and redo
 - Copies and pastes with Excel and other spreadsheets
 - Charts of bars, columns, lines and pies
@@ -27,7 +28,8 @@ How it compares with Excel, one by one, is in [`docs/qa/FINDINGS.md`](docs/qa/FI
 - Workbooks saved as "Strict Open XML" are not opened. Save them in Excel as a normal `.xlsx`.
 - Ctrl+A selects the whole sheet. Excel selects first the list around the cell.
 - Filling from one cell copies a time (`8:00`) and adds a day, not a month, to a date shown as `Jan-25`. From two cells it goes on well.
-- Tables, data validation, conditional formats, notes and pivot tables of a file are kept, but new ones cannot be made. Looking for them with Ctrl+K says so.
+- Conditional formats with icons chosen one by one, sets of icons that are not in the panel, or averages with deviations can be ordered and deleted, not changed. A CSV keeps none.
+- Tables, data validation, notes and pivot tables of a file are kept, but new ones cannot be made. Looking for them with Ctrl+K says so.
 - Macros are kept and not run. Shapes, text boxes, slicers and sheets that are only a chart are kept, and neither shown nor printed.
 - Turned or vertical text is drawn straight and gradient fills are not drawn, on the screen and on paper. The file keeps them.
 - Printing leaves out pictures in headers and footers, and notes at the end. Theme colours in headers and footers are black.
