@@ -69,6 +69,7 @@ pub fn write(written: &Written, pictures: &mut dyn FnMut(&Image) -> Result<Vec<u
     writer.make_styles();
     writer.make_lists();
     let body = writer.body()?;
+    writer.notes()?;
     writer.session.save(body, writer.parts).map_err(failed)
 }
 
@@ -76,7 +77,7 @@ impl Writer<'_> {
     fn make_styles(&mut self) {
         let formats = &self.written.formats;
         let usual = normal(self.written);
-        let mut kinds: Vec<Vec<(&Paragraph, Option<Format>)>> = vec![Vec::new(); 5];
+        let mut kinds: Vec<Vec<(&Paragraph, Option<Format>)>> = vec![Vec::new(); 6];
         for section in &self.written.sections {
             for block in &section.blocks {
                 if let Block::Paragraph(p) = block {
@@ -90,7 +91,7 @@ impl Writer<'_> {
         let line = common(body.iter().filter_map(|p| line_of(p, &usual))).unwrap_or(259);
         let after = common(body.iter().map(|p| twips(p.after) / 10 * 10)).unwrap_or(0);
         self.styles.push(Base { id: "Normal".into(), format: usual.clone(), align: Align::Left, before: 0, after, line });
-        for (n, id) in ["Title", "Heading1", "Heading2", "Heading3"].into_iter().enumerate() {
+        for (n, id) in ["Title", "Heading1", "Heading2", "Heading3", "Heading4"].into_iter().enumerate() {
             let own = &kinds[n + 1];
             let Some((first, Some(format))) = own.first().map(|(p, f)| (*p, f.clone())) else {
                 self.styles.push(Base { id: "Normal".into(), ..self.styles[0].clone() });
@@ -273,6 +274,25 @@ impl Writer<'_> {
         Ok(doc)
     }
 
+    fn notes(&mut self) -> Result<()> {
+        let written = self.written;
+        for (n, blocks) in written.notes.iter().enumerate() {
+            let mut doc = Node::new("doc");
+            self.blocks(&blocks.iter().collect::<Vec<_>>(), &mut doc.content, [400.0, 400.0])?;
+            if doc.content.first().is_none_or(|b| b.kind != "paragraph") {
+                doc.content.insert(0, Node::new("paragraph"));
+            }
+            for b in doc.content.iter_mut().filter(|b| b.kind == "paragraph") {
+                b.set("styleId", "FootnoteText");
+            }
+            let xml = "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r>";
+            let number = Node::new("rawInline").with("label", "noteNumber").with("text", "").with("xml", xml);
+            doc.content[0].content.splice(0..0, [number, Node::text(" ", vec![])]);
+            self.parts.footnotes.insert(format!("pdf{n}"), doc);
+        }
+        Ok(())
+    }
+
     fn columns(&mut self, widths: &[(f32, f32)], columns: &[Vec<Block>], out: &mut Vec<Node>, height: f32) -> Result<()> {
         let low = |c: &Vec<Block>| c.iter().filter_map(Block::place).map(|p| p.area[3]).fold(0.0, f32::max);
         let even = widths.iter().all(|w| (w.0 - widths[0].0).abs() < 0.15 * widths[0].0);
@@ -363,7 +383,7 @@ impl Writer<'_> {
                 .iter()
                 .map(|t| {
                     let align = if t.align == Align::Right { "right" } else { "left" };
-                    if t.dots { json!({"pos": twips(t.at), "align": align, "leader": "dot"}) } else { json!({"pos": twips(t.at), "align": align}) }
+                    if let Some(c) = t.dots { json!({"pos": twips(t.at), "align": align, "leader": if c == '-' { "hyphen" } else { "dot" }}) } else { json!({"pos": twips(t.at), "align": align}) }
                 })
                 .collect();
             node.set("tabs", tabs);
@@ -394,6 +414,11 @@ impl Writer<'_> {
                 Inline::Image(image) => {
                     let image = self.image(image, room)?;
                     node.content.push(image);
+                }
+                Inline::Note(n, _) => {
+                    let mut note = Node::new("footnoteRef").with("noteId", format!("pdf{n}"));
+                    note.marks.push(Mark::new("charStyle").with("styleId", "FootnoteReference"));
+                    node.content.push(note);
                 }
                 Inline::Place(name) => {
                     let id = format!("pdf{}", self.names);

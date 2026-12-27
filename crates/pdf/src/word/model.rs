@@ -85,6 +85,8 @@ pub enum Inline {
     Break,
     Count(Counter, String, u32),
     Image(Image),
+    /// A note at the foot of the page, by its place in [`Written::notes`].
+    Note(usize, u32),
     /// A place where links of the document lead.
     Place(String),
 }
@@ -102,7 +104,8 @@ pub enum Align {
 pub struct Tab {
     pub at: f32,
     pub align: Align,
-    pub dots: bool,
+    /// What fills it: points or hyphens.
+    pub dots: Option<char>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -245,6 +248,8 @@ pub struct Section {
 pub struct Written {
     pub formats: Formats,
     pub sections: Vec<Section>,
+    /// The notes at the foot of the pages.
+    pub notes: Vec<Vec<Block>>,
     /// The kind of each level of each list, as they were seen: its left and its first line.
     pub lists: Vec<Vec<Level>>,
 }

@@ -15,3 +15,4 @@ pub mod understand;
 pub mod write;
 
 pub use convert::{convert, Converted, Loss, Stage};
+pub use understand::Lost;

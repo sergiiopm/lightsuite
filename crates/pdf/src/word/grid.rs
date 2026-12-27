@@ -85,7 +85,7 @@ fn places(mut all: Vec<f32>) -> Vec<f32> {
     let mut out: Vec<(f32, usize)> = Vec::new();
     for n in all {
         match out.last_mut() {
-            Some((at, count)) if n - *at <= 3.0 => {
+            Some((at, count)) if n - *at <= 3.6 => {
                 *at = (*at * *count as f32 + n) / (*count + 1) as f32;
                 *count += 1;
             }
@@ -103,7 +103,82 @@ fn find(of: &mut [usize], mut n: usize) -> usize {
     n
 }
 
+/// Word paints a cell in pieces: a strip at each side as tall as the cell, and between them one piece for each line.
+fn whole_cells(mut fills: Vec<Fill>) -> Vec<Fill> {
+    let near = |a: f32, b: f32| (a - b).abs() < 0.8;
+    let strip = |f: &Fill| f.area[2] - f.area[0] < 9.0 && f.area[3] - f.area[1] > 6.0;
+    if fills.len() > 4000 {
+        return fills;
+    }
+    fills.sort_by(|a, b| a.area[0].total_cmp(&b.area[0]).then(a.area[1].total_cmp(&b.area[1])));
+    let mut gone = vec![false; fills.len()];
+    let mut out = Vec::new();
+    for n in 0..fills.len() {
+        let first = fills[n];
+        if gone[n] || !strip(&first) {
+            continue;
+        }
+        let [_, top, x, low] = first.area;
+        let inner = |m: usize, f: &Fill| m != n && !gone[m] && f.color == first.color && near(f.area[0], x) && f.area[1] > top - 0.8 && f.area[3] < low + 0.8 && !strip(f);
+        let middle: Vec<usize> = (0..fills.len()).filter(|&m| inner(m, &fills[m])).collect();
+        let Some(end) = middle.iter().map(|&m| fills[m].area[2]).reduce(f32::max) else { continue };
+        let last = (0..fills.len()).find(|&m| !gone[m] && m != n && fills[m].color == first.color && strip(&fills[m]) && near(fills[m].area[0], end) && near(fills[m].area[1], top) && near(fills[m].area[3], low));
+        gone[n] = true;
+        middle.iter().chain(&last).for_each(|&m| gone[m] = true);
+        out.push(Fill { area: [first.area[0], top, last.map_or(end, |m| fills[m].area[2]), low], ..first });
+    }
+    out.extend(fills.iter().zip(&gone).filter(|(_, gone)| !**gone).map(|(f, _)| *f));
+    out
+}
+
+/// The color of the paragraphs of a cell, over the same color of the cell, is not seen.
+fn seen(mut fills: Vec<Fill>) -> Vec<Fill> {
+    if fills.len() > 4000 {
+        return fills;
+    }
+    let within = |a: &Area, b: &Area| a[0] > b[0] - 0.3 && a[1] > b[1] - 0.3 && a[2] < b[2] + 0.3 && a[3] < b[3] + 0.3;
+    let mut n = 0;
+    while n < fills.len() {
+        let under = fills[..n].iter().rev().find(|f| within(&fills[n].area, &f.area));
+        if under.is_some_and(|f| f.color == fills[n].color) {
+            fills.remove(n);
+        } else {
+            n += 1;
+        }
+    }
+    fills
+}
+
+/// Pairs of groups to join.
+fn striped(flat: &[Line], tall: &[Line], of: &mut [usize], words: &[Word]) -> Vec<(usize, usize)> {
+    let mut bands: std::collections::BTreeMap<usize, (Vec<f32>, f32, f32, bool)> = Default::default();
+    for (m, v) in tall.iter().enumerate() {
+        let band = bands.entry(find(of, flat.len() + m)).or_insert((vec![], f32::MAX, f32::MIN, true));
+        band.0.push(v.at);
+        (band.1, band.2, band.3) = (band.1.min(v.from), band.2.max(v.to), band.3 && v.edge.is_none());
+    }
+    let mut bands: Vec<(usize, Vec<f32>, f32, f32)> = bands.into_iter().filter(|b| b.1 .3).map(|(n, b)| (n, places(b.0), b.1, b.2)).filter(|b| b.1.len() > 2).collect();
+    bands.sort_by(|a, b| a.2.total_cmp(&b.2));
+    let mut out = Vec::new();
+    for pair in bands.windows(2) {
+        let ((n, xs, top, end), (m, others, start, low)) = (&pair[0], &pair[1]);
+        let same = xs.len() == others.len() && xs.iter().zip(others).all(|(a, b)| (a - b).abs() < 2.0);
+        // As much as two rows more.
+        if !same || start - end > 2.2 * (end - top).max(low - start) || start < end {
+            continue;
+        }
+        let between: Vec<&Word> = words.iter().filter(|w| w.middle()[1] > *end && w.middle()[1] < *start && w.x1 > xs[0] && w.x0 < xs[xs.len() - 1]).collect();
+        let crossed = between.iter().any(|w| xs[1..xs.len() - 1].iter().any(|x| w.x0 < x - 1.0 && w.x1 > x + 1.0));
+        let columns = xs.windows(2).filter(|x| between.iter().any(|w| w.middle()[0] > x[0] && w.middle()[0] < x[1])).count();
+        if !crossed && (columns > 1 || start - end < 3.0 && between.is_empty()) {
+            out.push((*n, *m));
+        }
+    }
+    out
+}
+
 pub fn grids(rules: Vec<Rule>, fills: Vec<Fill>, words: &[Word]) -> Found {
+    let fills = whole_cells(seen(fills));
     let mut found = Found::default();
     let (mut flat, mut tall) = (Vec::new(), Vec::new());
     for r in &rules {
@@ -141,6 +216,11 @@ pub fn grids(rules: Vec<Rule>, fills: Vec<Fill>, words: &[Word]) -> Found {
             let (a, b) = (find(&mut of, w[0]), find(&mut of, w[1]));
             of[a] = b;
         }
+    }
+    // Rows with a color, with others between them that have none: one table, if their columns are the same.
+    for (a, b) in striped(&flat, &tall, &mut of, words) {
+        let (a, b) = (find(&mut of, a), find(&mut of, b));
+        of[a] = b;
     }
     let mut groups: std::collections::BTreeMap<usize, (Vec<&Line>, Vec<&Line>)> = Default::default();
     for n in 0..count {
@@ -216,19 +296,26 @@ fn grid(flat: &[&Line], tall: &[&Line], area: Area, words: &[&Word], fills: &[Fi
         (covered > 0.6 * (to - from), edge)
     };
     let mut of: Vec<usize> = (0..columns * rows).collect();
+    // Between rows with a color, one without any has the same columns, and nothing that says so.
+    let ruled = tall.iter().any(|l| l.edge.is_some());
+    let bare = |r: usize| !ruled && soft.is_empty() && !tall.iter().any(|l| l.from < ys[r + 1] - 3.0 && l.to > ys[r] + 3.0);
     let crossed = |x: f32, top: f32, bottom: f32| words.iter().any(|w| w.x0 < x - 1.0 && w.x1 > x + 1.0 && w.middle()[1] > top && w.middle()[1] < bottom);
     for r in 0..rows {
         for c in 0..columns {
             let (x, y) = (xs[c + 1], ys[r + 1]);
             if c + 1 < columns {
                 let open = !covers(tall, x, ys[r], y).0;
-                let gap = soft.iter().any(|s| (s - x).abs() < 3.0) && !crossed(x, ys[r], y);
+                let gap = (bare(r) || soft.iter().any(|s| (s - x).abs() < 3.0)) && !crossed(x, ys[r], y);
                 if open && !gap {
                     let (a, b) = (find(&mut of, r * columns + c), find(&mut of, r * columns + c + 1));
                     of[a.max(b)] = a.min(b);
                 }
             }
-            if r + 1 < rows && !covers(flat, y, xs[c], x).0 {
+            // The color of a paragraph has a piece for each line.
+            let tint = |y: f32| fills.iter().rev().find(|f| inside([(xs[c] + x) / 2.0, y], &f.area)).map(|f| f.color);
+            let (covered, edge) = covers(flat, y, xs[c], x);
+            let same = columns == 1 && covered && edge.is_none() && tint(y - 2.0) == tint(y + 2.0);
+            if r + 1 < rows && (!covered || same) {
                 let (a, b) = (find(&mut of, r * columns + c), find(&mut of, (r + 1) * columns + c));
                 of[a.max(b)] = a.min(b);
             }
@@ -294,7 +381,7 @@ mod tests {
 
     fn word(x: f32, base: f32, text: &str) -> Word {
         let glyphs: Vec<Glyph> = text.chars().enumerate().map(|(n, code)| Glyph { code, format: 0, x0: x + n as f32 * 5.0, x1: x + n as f32 * 5.0 + 5.0 }).collect();
-        Word { x0: x, x1: x + text.len() as f32 * 5.0, glyphs, base, size: 10.0, spaced: true }
+        Word { x0: x, x1: x + text.len() as f32 * 5.0, glyphs, base, size: 10.0, spaced: true, guessed: false }
     }
 
     fn rule(l: f32, t: f32, r: f32, b: f32) -> Rule {
@@ -331,6 +418,32 @@ mod tests {
         let words: Vec<Word> = (0..3).flat_map(|n| [word(5.0, n as f32 * 20.0 + 14.0, "name"), word(80.0, n as f32 * 20.0 + 14.0, "value")]).collect();
         let found = grids(rules, vec![], &words);
         assert_eq!((found.grids[0].xs.len(), found.grids[0].rooms.len()), (3, 6));
+    }
+
+    #[test]
+    fn the_pieces_of_a_shaded_cell_are_one() {
+        let fill = |l, r| Fill { area: [l, 0.0, r, 20.0], color: [200; 3], object: 1 };
+        let fills = [0.0, 100.0].iter().flat_map(|x| [fill(*x, x + 5.4), fill(x + 5.4, x + 94.6), fill(x + 94.6, x + 100.0)]).collect();
+        let found = grids(vec![], fills, &[word(10.0, 14.0, "a"), word(110.0, 14.0, "b")]);
+        assert_eq!(found.grids[0].rooms.len(), 2);
+        assert_eq!(found.grids[0].rooms[1].behind, Some([200; 3]));
+    }
+
+    #[test]
+    fn the_color_of_a_paragraph_in_its_cell_makes_no_column() {
+        let fill = |l, r| Fill { area: [l, 0.0, r, 20.0], color: [200; 3], object: 1 };
+        let found = grids(vec![], vec![fill(0.0, 100.0), fill(5.4, 94.6), fill(100.0, 200.0), fill(105.4, 194.6)], &[word(10.0, 14.0, "a"), word(110.0, 14.0, "b")]);
+        assert_eq!(found.grids[0].rooms.len(), 2);
+    }
+
+    #[test]
+    fn rows_with_a_color_and_without_are_one_table() {
+        let fill = |x: f32, y: f32| Fill { area: [x, y, x + 100.0, y + 20.0], color: [200; 3], object: 1 };
+        let fills = [0.0, 40.0].iter().flat_map(|y| [fill(0.0, *y), fill(100.0, *y)]).collect();
+        let words: Vec<Word> = (0..3).flat_map(|n| [word(10.0, n as f32 * 20.0 + 14.0, "a"), word(110.0, n as f32 * 20.0 + 14.0, "b")]).collect();
+        let found = grids(vec![], fills, &words);
+        assert_eq!(found.grids.len(), 1);
+        assert_eq!((found.grids[0].ys.len(), found.grids[0].rooms.len()), (4, 6));
     }
 
     #[test]

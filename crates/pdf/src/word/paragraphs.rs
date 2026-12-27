@@ -22,6 +22,8 @@ pub struct Word {
     pub size: f32,
     /// There was a space after it.
     pub spaced: bool,
+    /// PDFium guesses that there was one.
+    pub guessed: bool,
 }
 
 impl Word {
@@ -39,6 +41,13 @@ impl Word {
 
     pub fn middle(&self) -> [f32; 2] {
         [(self.x0 + self.x1) / 2.0, self.base - 0.3 * self.size]
+    }
+
+    /// The letters of a word that is read from the right, in the order that they are read, whatever the one of the file.
+    pub fn from_the_right(&mut self) {
+        if self.glyphs.iter().all(|g| g.code.is_alphabetic() || !g.code.is_alphanumeric()) && self.rtl() && !self.glyphs.iter().any(|g| g.code.is_ascii_alphabetic()) {
+            self.glyphs.sort_by(|a, b| b.x0.total_cmp(&a.x0));
+        }
     }
 
     fn rtl(&self) -> bool {
@@ -65,7 +74,10 @@ pub struct Segment {
 }
 
 impl Segment {
-    fn of(words: Vec<Word>) -> Segment {
+    fn of(mut words: Vec<Word>) -> Segment {
+        if words.iter().filter(|w| w.rtl()).count() * 2 > words.len() {
+            from_the_right(&mut words);
+        }
         let x0 = words.iter().map(|w| w.x0).fold(f32::MAX, f32::min);
         let x1 = words.iter().map(|w| w.x1).fold(f32::MIN, f32::max);
         let (size, base) = main_line(words.iter());
@@ -92,6 +104,20 @@ impl Segment {
     }
 }
 
+/// The same with the words of a line. Those of the other direction keep theirs when several are together.
+fn from_the_right(words: &mut [Word]) {
+    words.sort_by(|a, b| b.x0.total_cmp(&a.x0));
+    let mut n = 0;
+    while n < words.len() {
+        let end = words[n..].iter().position(Word::rtl).map_or(words.len(), |at| n + at);
+        words[n..end].reverse();
+        n = end + 1;
+    }
+    // The space of the file was after the word that was drawn before, which may be another one now.
+    let last = words.len() - 1;
+    words[..last].iter_mut().for_each(|w| w.guessed = true);
+}
+
 /// The size and the place of the letters that make most of a line.
 fn main_line<'a>(words: impl Iterator<Item = &'a Word>) -> (f32, f32) {
     let mut sizes: Vec<(f32, f32, usize)> = Vec::new();
@@ -107,7 +133,7 @@ fn main_line<'a>(words: impl Iterator<Item = &'a Word>) -> (f32, f32) {
 /// Whether there is a space between two words that are one after the other on a line.
 fn apart(a: &Word, b: &Word) -> bool {
     let gap = (b.x0 - a.x1).max(a.x0 - b.x1);
-    a.spaced && gap > -0.1 * a.size || gap > 0.17 * a.size.max(b.size)
+    a.spaced && gap > -0.1 * a.size || a.guessed && gap > 0.09 * a.size || gap > 0.17 * a.size.max(b.size)
 }
 
 /// Joins words in lines, and breaks those lines at wide gaps.
@@ -135,6 +161,10 @@ pub fn segments(words: Vec<Word>) -> Vec<Segment> {
     while n < out.len() {
         let near = (n + 1..out.len()).take_while(|&m| out[m].top() < out[n].bottom()).find(|&m| {
             let (a, b) = (&out[n], &out[m]);
+            // A letter as tall as several lines is of none of them yet.
+            if a.size.max(b.size) > 1.9 * a.size.min(b.size) {
+                return false;
+            }
             let gap = (b.x0 - a.x1).max(a.x0 - b.x1);
             overlap((a.top(), a.bottom()), (b.top(), b.bottom())) > 0.45 * a.size.min(b.size) && gap > -0.3 * a.size.min(b.size) && gap < 0.75 * a.size.max(b.size)
         });
@@ -153,6 +183,46 @@ pub fn segments(words: Vec<Word>) -> Vec<Segment> {
         }
     }
     out
+}
+
+/// Words of a justified line can be far from each other, and all of them the same.
+fn even_gaps(row: &[Segment]) -> bool {
+    let gaps: Vec<f32> = row.windows(2).map(|w| w[1].x0 - w[0].x1).collect();
+    let all = row.iter().flat_map(|s| s.words.windows(2).map(|w| w[1].x0 - w[0].x1)).chain(gaps.iter().copied());
+    let real = row[..row.len() - 1].iter().all(|s| s.words.last().is_some_and(|w| w.spaced));
+    let (least, most) = all.fold((f32::MAX, f32::MIN), |m, g| (m.0.min(g), m.1.max(g)));
+    real && most - least < 0.12 * row[0].size && most < 9.0 * row[0].size
+}
+
+/// A letter as tall as several lines, at the start of a paragraph, is the first one of its first line.
+pub fn lower_capitals(segments: &mut Vec<Segment>) {
+    let mut n = 0;
+    while n < segments.len() {
+        let big = &segments[n];
+        let letters: usize = big.words.iter().map(|w| w.glyphs.len()).sum();
+        let (x1, size, top, low) = (big.x1, big.size, big.top(), big.bottom());
+        let capital = letters <= 2 && size > 18.0 && big.words[0].glyphs.iter().all(|g| g.code.is_uppercase());
+        let beside: Vec<usize> = (0..segments.len())
+            .filter(|&m| m != n && capital && segments[m].size < 0.55 * size && segments[m].x0 > x1 - 0.1 * size && segments[m].x0 < x1 + 0.6 * size && segments[m].base > top && segments[m].base < low + 0.1 * size)
+            .collect();
+        let Some(&first) = beside.iter().min_by(|a, b| segments[**a].base.total_cmp(&segments[**b].base)).filter(|_| beside.len() > 1) else {
+            n += 1;
+            continue;
+        };
+        let left = segments[n].x0;
+        let mut words = std::mem::take(&mut segments[n].words);
+        let (base, own) = (segments[first].base, segments[first].size);
+        for w in &mut words {
+            (w.base, w.size, w.spaced, w.guessed) = (base, own, false, false);
+            w.x1 = segments[first].x0;
+            w.x0 = left;
+            let next = segments[first].words[0].glyphs[0].format;
+            w.glyphs.iter_mut().for_each(|g| g.format = next);
+        }
+        segments[first].words.splice(0..0, words);
+        beside.iter().for_each(|&m| segments[m].x0 = left);
+        segments.remove(n);
+    }
 }
 
 /// What stands on the same line, from left to right.
@@ -220,7 +290,14 @@ pub fn lines(segments: Vec<Segment>) -> Vec<Line> {
             None => rows.push(vec![s]),
         }
     }
-    let mut out: Vec<Line> = rows.into_iter().map(Line::of).collect();
+    let merged = rows.into_iter().map(|mut row| {
+        row.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        if row.len() > 1 && even_gaps(&row) {
+            row = vec![Segment::of(row.into_iter().flat_map(|s| s.words).collect())];
+        }
+        row
+    });
+    let mut out: Vec<Line> = merged.map(Line::of).collect();
     out.sort_by(|a, b| a.base.total_cmp(&b.base));
     out
 }
@@ -336,7 +413,7 @@ fn marked(line: &Line) -> Option<(Label, f32)> {
     let gap = next.x0 - first.x1;
     let found = labels(&first.text()).into_iter().next()?;
     let common = matches!(first.glyphs[0].code, '-' | '\u{2013}' | '\u{2014}' | 'o' | '\u{2212}');
-    let least = if found.kind == "bullet" && !common { 0.15 } else { 0.4 };
+    let least = if found.kind == "bullet" && !common || found.path.len() > 1 && found.after == "." { 0.15 } else { 0.4 };
     (gap > least * line.size && first.base - line.base < 0.4 * line.size).then_some((found, next.x0))
 }
 
@@ -381,7 +458,9 @@ impl Maker<'_> {
         let limit = group.iter().map(|l| l.x1).fold(f32::MIN, f32::max);
         // Up to the first line that ends before: that one closes the paragraph.
         let full = group.windows(2).take_while(|w| w[0].x1 + 0.2 * w[0].size + w[1].first_word() > limit).count();
-        if full >= 2 && (full + 1 == group.len() || full >= 3) && limit < room.right - 1.0 {
+        // Lines that only happen to be as long do not go on with a small letter.
+        let goes_on = group[1..].iter().any(|l| l.words().next().and_then(|w| w.glyphs.first()).is_some_and(|g| g.code.is_lowercase()));
+        if goes_on && full >= 2 && (full + 1 == group.len() || full >= 3) && limit < room.right - 1.0 {
             limit
         } else {
             room.right
@@ -666,17 +745,17 @@ impl Maker<'_> {
     fn tabs(&self, lines: &[Line], room: Room) -> Vec<Tab> {
         let parts = &lines[0].parts;
         let mut out = Vec::new();
-        let mut dots = false;
+        let mut dots = None;
         for part in &parts[1..] {
             if is_dots(part) {
-                dots = true;
+                dots = Some(if part.words[0].glyphs[0].code == '-' { '-' } else { '.' });
                 continue;
             }
             let at_end = (part.x1 - room.right).abs() < 2.0;
             let (at, align) = if at_end { (room.right, Align::Right) } else { (part.x0, Align::Left) };
-            dots |= part.words.first().is_some_and(|w| is_dotted(&w.text()));
+            dots = dots.or(part.words.first().filter(|w| is_dotted(&w.text())).map(|_| '.'));
             out.push(Tab { at: at - room.left, align, dots });
-            dots = false;
+            dots = None;
         }
         out
     }
@@ -690,9 +769,31 @@ fn is_dotted(text: &str) -> bool {
     text.chars().count() > 3 && text.chars().all(|c| matches!(c, '.' | '\u{2026}' | '\u{B7}'))
 }
 
+/// The words of a line go on at the other side of a picture.
+pub fn around(line: Line, pictures: &[Area]) -> Line {
+    let mut parts: Vec<Segment> = Vec::new();
+    for part in line.parts {
+        let between = parts.last().is_some_and(|last| {
+            let (left, right, y) = (last.x1, part.x0, part.base - 0.3 * part.size);
+            pictures.iter().any(|a| a[0] > left - 2.0 && a[2] < right + 2.0 && a[2] - a[0] > 0.4 * (right - left) && a[1] - 1.6 * part.size < y && a[3] + 0.8 * part.size > y)
+        });
+        if between {
+            let last = parts.pop().expect("just seen");
+            let mut words = last.words;
+            words.last_mut().expect("never empty").spaced = true;
+            words.extend(part.words);
+            parts.push(Segment::of(words));
+        } else {
+            parts.push(part);
+        }
+    }
+    Line::of(parts)
+}
+
 /// Points that lead the eye to the number at the end.
 pub fn is_dots(part: &Segment) -> bool {
-    part.words.iter().all(|w| w.glyphs.iter().all(|g| matches!(g.code, '.' | '\u{2026}' | '\u{B7}'))) && part.words.iter().map(|w| w.glyphs.len()).sum::<usize>() > 2
+    let all = |is: fn(char) -> bool| part.words.iter().all(|w| w.glyphs.iter().all(|g| is(g.code)));
+    (all(|c| matches!(c, '.' | '\u{2026}' | '\u{B7}')) || all(|c| c == '-')) && part.words.iter().map(|w| w.glyphs.len()).sum::<usize>() > 2
 }
 
 /// The points go away: the tab draws them.
@@ -703,15 +804,18 @@ fn without_dots(line: &mut Line) {
 /// Parts a line where a row of points leads to something, as in a table of contents.
 pub fn part_at_dots(segment: Segment) -> Vec<Segment> {
     let total: Vec<char> = segment.words.iter().flat_map(|w| w.glyphs.iter().map(|g| g.code)).collect();
-    if !total.windows(5).any(|w| w.iter().all(|c| *c == '.')) {
+    let filled = |c: char| total.windows(5).any(|w| w.iter().all(|o| *o == c));
+    // Hyphens, only when they lead to something.
+    let led = total.first().is_some_and(|c| *c != '-') && total.last().is_some_and(|c| *c != '-');
+    let Some(point) = (if filled('.') { Some('.') } else { Some('-').filter(|c| filled(*c) && led) }) else {
         return vec![segment];
-    }
+    };
     let mut groups: Vec<(bool, Vec<Word>)> = Vec::new();
     for word in segment.words {
         let mut pieces: Vec<(bool, Vec<Glyph>)> = Vec::new();
         for (n, g) in word.glyphs.iter().enumerate() {
-            let run = |step: &dyn Fn(usize) -> Option<usize>| std::iter::successors(step(n), |m| step(*m)).take_while(|m| word.glyphs.get(*m).is_some_and(|g| g.code == '.')).count();
-            let dot = g.code == '.' && run(&|m| m.checked_sub(1)) + run(&|m| Some(m + 1)) >= 3 || g.code == '.' && word.glyphs.len() == 1;
+            let run = |step: &dyn Fn(usize) -> Option<usize>| std::iter::successors(step(n), |m| step(*m)).take_while(|m| word.glyphs.get(*m).is_some_and(|g| g.code == point)).count();
+            let dot = g.code == point && run(&|m| m.checked_sub(1)) + run(&|m| Some(m + 1)) >= 3 || g.code == point && point == '.' && word.glyphs.len() == 1;
             match pieces.last_mut() {
                 Some(p) if p.0 == dot => p.1.push(*g),
                 _ => pieces.push((dot, vec![*g])),
@@ -744,7 +848,7 @@ mod tests {
                         let x0 = at;
                         let glyphs: Vec<Glyph> = word.chars().enumerate().map(|(n, code)| Glyph { code, format, x0: x0 + n as f32 * 5.0, x1: x0 + n as f32 * 5.0 + 5.0 }).collect();
                         at += glyphs.len() as f32 * 5.0 + 3.0;
-                        Word { x0, x1: at - 3.0, glyphs, base, size: 10.0, spaced: true }
+                        Word { x0, x1: at - 3.0, glyphs, base, size: 10.0, spaced: true, guessed: false }
                     })
                     .collect::<Vec<_>>()
             })
@@ -770,6 +874,23 @@ mod tests {
         let got = cut(&[(100.0, &[(50.0, "one two three four")]), (112.0, &[(50.0, "five")]), (124.0, &[(50.0, "another paragraph is")]), (136.0, &[(50.0, "here")])], 150.0);
         let texts: Vec<&str> = got.iter().map(|g| g.0.as_str()).collect();
         assert_eq!(texts, ["one two three four five", "another paragraph is here"]);
+    }
+
+    #[test]
+    fn text_goes_on_after_a_picture_in_its_line() {
+        let mut formats = Formats::default();
+        let row = lines(segments(line(&mut formats, 100.0, &[(50.0, "before"), (200.0, "after")]))).remove(0);
+        assert_eq!(row.parts.len(), 2);
+        assert_eq!(around(row.clone(), &[[90.0, 60.0, 190.0, 160.0]]).text(), "before after");
+        assert_eq!(around(row, &[[90.0, 160.0, 190.0, 260.0]]).parts.len(), 2);
+    }
+
+    #[test]
+    fn hebrew_drawn_from_the_left_is_read_from_the_right() {
+        let mut formats = Formats::default();
+        let mut words = line(&mut formats, 100.0, &[(50.0, "\u{5D3}\u{5D2}"), (80.0, "\u{5D1}\u{5D0}")]);
+        words.iter_mut().for_each(Word::from_the_right);
+        assert_eq!(segments(words)[0].text(), "\u{5D0}\u{5D1} \u{5D2}\u{5D3}");
     }
 
     #[test]
@@ -815,6 +936,6 @@ mod tests {
     fn parts_far_from_each_other_have_a_tab() {
         let got = cut(&[(100.0, &[(50.0, "name"), (120.0, "value")])], 250.0);
         assert_eq!(got[0].0, "name\tvalue");
-        assert_eq!(got[0].1.tabs, [Tab { at: 70.0, align: Align::Left, dots: false }]);
+        assert_eq!(got[0].1.tabs, [Tab { at: 70.0, align: Align::Left, dots: None }]);
     }
 }

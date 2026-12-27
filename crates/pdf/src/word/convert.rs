@@ -132,6 +132,9 @@ fn count(text: &str) -> HashMap<char, i64> {
 fn compare(bytes: &[u8], written: &super::model::Written, pages: &[String], losses: &mut Losses) -> Result<()> {
     let (_, opened) = docx::open(bytes.to_vec()).map_err(|e| Error::Engine(format!("the Word document cannot be read back: {e}")))?;
     let mut text = opened.body.plain_text();
+    for (n, note) in opened.parts.footnotes.values().enumerate() {
+        text += &format!("{}{}{} ", note.plain_text(), n + 1, n + 1);
+    }
     // The labels of the lists are drawn by Word, and what repeats on each page is there once.
     let mut labels = String::new();
     let mut state: HashMap<usize, Vec<i64>> = HashMap::new();

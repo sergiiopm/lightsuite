@@ -258,7 +258,7 @@ impl Reader<'_> {
         unsafe {
             let (upright, width, height) = self.upright(page.1);
             let (items, cut) = items(api, page.1);
-            let mut out = Page { width, height, cut, notes: facts.notes.len(), ..Page::default() };
+            let mut out = Page { width, height, cut, notes: facts.notes.len().max(self.over(page.1)), ..Page::default() };
             let ids: HashMap<Ptr, u32> = items.iter().filter(|i| i.kind == 1).map(|i| (i.handle, i.id)).collect();
             self.write_letters(page.1, upright, &ids, &mut out)?;
             for item in &items {
@@ -295,6 +295,31 @@ impl Reader<'_> {
             }
             Ok(out)
         }
+    }
+
+    /// What stands over the page and is none of its text: notes, stamps, buttons and signatures.
+    unsafe fn over(&self, page: Ptr) -> usize {
+        const LINK: c_int = 2;
+        const POPUP: c_int = 16;
+        const WIDGET: c_int = 20;
+        let (api, mut count) = (self.api, 0);
+        for n in 0..(api.FPDFPage_GetAnnotCount)(page).min(10_000) {
+            let note = (api.FPDFPage_GetAnnot)(page, n);
+            if note.is_null() {
+                continue;
+            }
+            let mut rect = Float4::default();
+            (api.FPDFAnnot_GetRect)(note, &mut rect);
+            let seen = match (api.FPDFAnnot_GetSubtype)(note) {
+                LINK | POPUP => false,
+                // The fields that hold a value go as text.
+                WIDGET => matches!((api.FPDFAnnot_GetFormFieldType)(self.form, note), 1 | 7),
+                _ => true,
+            };
+            (api.FPDFPage_CloseAnnot)(note);
+            count += usize::from(seen && (rect[2] - rect[0]).abs() > 1.0 && (rect[3] - rect[1]).abs() > 1.0);
+        }
+        count
     }
 
     unsafe fn bounds(&self, item: &Item, upright: Matrix) -> Area {
