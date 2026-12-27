@@ -62,7 +62,8 @@ python -m pdfqa.judge --folder <folder> --odd          the same files written in
 
 ```
 python -m pdfqa.make_word                 once: 20 PDFs as people make them, printed by Chrome and LibreOffice
-python -m pdfqa.word                      everything, about three minutes
+python -m pdfqa.word --part known --part world    most of it, about two minutes
+python -m pdfqa.word                      everything, ten minutes or more because of the long files
 python -m pdfqa.word --quick              half a minute, without Word, pictures and long files
 python -m pdfqa.word --part known         one part alone: known, world, long or attack
 python -m pdfqa.word 50 chrome-invoice    only the files whose name starts so, with every fault
@@ -92,7 +93,8 @@ How to read the first table. All the figures are `right of total` in percent, ov
 - `header`: its words are in the header, they are not in the text, and the number of the page is a field.
 - `page`: size, margins (the bottom one with room), columns and changes of size.
 
-Limits: tab leaders and rows of dashes are not compared; the text of charts, diagrams and equations is neither asked for nor counted as made up; `pdftotext` 4.00 reads emoji
+Limits: `long` did not end in four minutes the night it was made, so run it apart; its report is written as it goes. The whole takes up to 8 GB. A word of the world cut in two
+(`defi nition`) counts as arrived, because `pdftotext` cuts words too: look at the pictures. Tab leaders and rows of dashes are not compared; the text of charts, diagrams and equations is neither asked for nor counted as made up; `pdftotext` 4.00 reads emoji
 and some fonts badly, so a word `made up` can be one that it did not see; what an original says and a PDF does not show (names of styles, comments, tracked changes) is not asked for.
 
 ## Reading the result
