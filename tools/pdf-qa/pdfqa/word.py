@@ -36,7 +36,7 @@ BASE, SHEETS = WORK / "word", OUT / "word"
 CORPUS = REPO / "tests" / "docx-corpus" / "files"
 OWN = BASE / "world"  # PDFs that `make_word` made, as people make them
 PROGRAM = Path(os.environ.get("PDFWORD_PROGRAM") or SPIKE)
-LONGEST = 150  # seconds
+LONGEST = 100  # seconds
 facts.PATIENCE = 40  # some bombs never end in pdftotext
 BIG = 20_000_000
 LABEL = {"words": "words", "order": "order", "spaces": "spaces", "cuts": "paragr", "bold": "bold", "italic": "italic", "underline": "underl", "raised": "raised", "size": "size", "color": "color", "font": "font",
@@ -156,12 +156,13 @@ def arrived(pages, doc, lost):
     result = Counter(w.text for w in doc.words) + top
     result.update(w for p in doc.paras for w in p.marker.split())
     before, after = squash("".join(w for p in pages for w in p)), squash("".join(lines) + "".join(top.elements()))
+    tops = squash("".join(w for part in doc.header + doc.footer for w in part))
     missing = {}
     short = {w: n - result[w] for w, n in source.items() if n > result[w]}
     for w, gap in short.items():
         core = squash(w)
-        if not re.search(r"\w", core) or top[w]:
-            continue  # a header is written once and seen on every page
+        if not re.search(r"\w", core) or top[w] or w in doc.again:
+            continue  # a header is written once and seen on every page, and so is the first row of a table
         if doc.numbered and core.isdigit() and int(core) <= len(pages) + 50:
             gap -= len(pages)
         if len(core) > 2 and gap > 0:
@@ -176,6 +177,9 @@ def arrived(pages, doc, lost):
                 missing[w] -= 1
                 # `pdftotext` cuts `más` in two where the letters are far apart. With its neighbours, it is there.
                 around = squash("".join(page[max(0, at - 2):at + 3]))
+                pairs = [squash("".join(page[max(0, at - 1):at + 1])), squash("".join(page[at:at + 2]))]
+                if doc.numbered and re.fullmatch(r"\d+/\d+", w) or any(len(p) > 4 and p in tops for p in pairs):
+                    continue  # `3/3`, and `Pá gina`, which are in the footer
                 if len(around) < 8 or around not in after:
                     gone.append(w)
         if gone:
@@ -501,7 +505,9 @@ def main():
                 jobs.append((world, program, name, path, password, category, results_in / "world" / f"{name}.docx"))
     if "attack" in parts and not o.quick and not o.names:
         jobs += [(attack, program, n, results_in / "attack") for n in range(o.attacks)]
-    jobs.sort(key=lambda j: not (j[0] is known and j[2].startswith("60-") or j[0] is world and Path(j[3]).stat().st_size > BIG))
+    # The shortest first when they go one by one, and the longest first when several go side by side.
+    size = lambda j: Path(j[3]).stat().st_size if j[0] is world else 1_500_000 if j[0] is known and j[2].startswith("60-") else 0
+    jobs.sort(key=size, reverse=parts != ["long"])
     results = []
     # A turn has 8 GB. The large ones go one after another: side by side they run out, and a program without memory seems to fall.
     large = lambda j: j[0] is known and j[2].startswith("60-") or j[0] is world and (Path(j[3]).stat().st_size > 2_000_000 or j[5] == "bomb")
@@ -510,6 +516,8 @@ def main():
         for one in as_completed(waiting):
             try:
                 results.append(one.result())
+                if parts == ["long"]:  # it can take longer than its turn: what is known is written as it comes
+                    write(results, "not finished")
             except Exception as error:
                 job = waiting[one]
                 print(f"the judge failed with {job[2]}: {type(error).__name__} {error}", file=sys.stderr)

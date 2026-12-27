@@ -84,6 +84,7 @@ class Document:
     sections: list = field(default_factory=list)
     aside: Counter = field(default_factory=Counter)  # words that live in charts, diagrams and equations
     equations: int = 0
+    again: set = field(default_factory=set)  # words of the rows that Word repeats on each page
 
 
 def tidy(text):
@@ -530,6 +531,7 @@ class Reader:
         table, me = Table(len(rows), cols, set(), {}, lines, nested), len(self.doc.tables)
         if out is None:
             self.doc.tables.append(table)
+        heads = [on(row.find("w:trPr/w:tblHeader", NS)) for row in rows]
         open_, spans = {}, {}
         for r, line in enumerate(grid):
             for at, span, cell in line:
@@ -550,6 +552,7 @@ class Reader:
                 self.blocks(cell, where, (me, r, c), layers, out)
                 own = [p for p in self.doc.paras[began:] if p.cell == (me, r, c)]
                 table.cells[r, c] = " ".join(self.doc.words[w].text for p in own for w in p.words)
+        self.doc.again.update(w for (r, _), text in table.cells.items() if heads[r] for w in text.split())
         table.merged = {(r, c, high, wide) for (r, c), (high, wide) in spans.items() if high > 1 or wide > 1}
 
     def section(self, sect):
