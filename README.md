@@ -16,7 +16,7 @@ Each app installs and starts on its own. They share their design and the code th
 
 **[Download Lightsuite for Windows](https://github.com/sergiiopm/lightsuite/releases/latest/download/Lightsuite-Beta-Setup.exe)**, 21 MB. Install it, and choose in its window which of the four apps you want. It does not ask for an administrator.
 
-- **Windows warns before it runs**, because the installer is not signed with a paid certificate. Choose *More info* and then *Run anyway*. With *Smart App Control* on, Windows may not let it run at all.
+- **There is a warning on the way**, because the installer is not signed with a paid certificate. Edge holds it back in its list of downloads. Choose *Keep* in the three dots next to it, and then *Keep anyway* in the arrow of the *Delete* button. With other browsers, it is Windows that warns when you open it. Choose *More info* and then *Run anyway*. With *Smart App Control* on, Windows may not let it run at all.
 - **To open your files with a double click**, choose the app the first time that Windows asks, and then *Always*. No program can make itself the default one. You can also do it in *Settings*, *Apps*, *Default apps*.
 - **It keeps itself and the apps up to date.** It asks GitHub for a newer version when Windows starts and while its window is open, and sends nothing about you or your files. It never closes an app that you have open. If you turn off *Lightsuite Beta* in *Settings*, *Apps*, *Startup*, it only does it when you use its window.
 
