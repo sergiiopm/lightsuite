@@ -1050,10 +1050,10 @@ fn section(sheets: &mut [Sheet], edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2],
     }
     let header_low = edges[0].iter().flat_map(|e| &e.1).map(|l| l.bottom()).fold(0.0, f32::max);
     let footer_top = edges[1].iter().flat_map(|e| &e.1).map(|l| l.top()).fold(height, f32::min);
-    let full = sheets.len() > 1;
     let top = if top == f32::MAX { 72.0_f32.min(height * 0.1) } else { top.max(header_low.min(height * 0.3)).clamp(0.0, height * 0.6) };
     let mut bottom = if low == f32::MIN { 72.0_f32.min(height * 0.1) } else { (height - low.min(footer_top)).max(0.0) };
-    if !full && bottom > 72.0 {
+    // On one page, or when none is full, the text ends where it ends and not at the margin.
+    if bottom > if sheets.len() > 1 { 0.2 * height } else { 72.0 } {
         bottom = bottom.min(72.0_f32.max(height - footer_top)).min(top.max(36.0));
     }
     let mut out = Section { width, height, margins: [top, width - right, bottom.min(height * 0.4), left], ..Section::default() };
@@ -1205,6 +1205,11 @@ fn images_of(things: &[Thing]) -> Vec<Option<Image>> {
 
 /// The space that was between each block and the next one.
 fn spaces(blocks: &mut [Block]) {
+    for block in blocks.iter_mut() {
+        if let Block::Columns(_, columns) = block {
+            columns.iter_mut().for_each(|c| spaces(c));
+        }
+    }
     for n in 1..blocks.len() {
         let (a, b) = blocks.split_at_mut(n);
         let (a, b) = (&mut a[n - 1], &mut b[0]);
@@ -2193,6 +2198,15 @@ mod tests {
         assert!(texts(blocks)[0].contains("a=b"));
         assert!(matches!(&blocks[1], Block::Paragraph(p) if matches!(p.inlines[..], [Inline::Image(_)])));
         assert_eq!(got.losses.get(&Lost::Equation), Some(&vec![0]));
+    }
+
+    #[test]
+    fn short_pages_are_still_a_page_each() {
+        let short = |text: &'static str| page(&[(70.0, 80.0, 11.0, "Notice"), (70.0, 110.0, 11.0, text)]);
+        let got = made(vec![short("One thing"), short("Another one"), short("And the last")]).written;
+        let new_pages = got.sections[0].blocks.iter().filter(|b| matches!(b, Block::Paragraph(p) if p.new_page)).count();
+        assert_eq!((got.sections.len(), new_pages), (1, 2));
+        assert!(got.sections[0].margins[2] <= 72.0);
     }
 
     #[test]

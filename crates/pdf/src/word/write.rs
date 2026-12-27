@@ -359,7 +359,7 @@ impl Writer<'_> {
             node.set("indentLeft", twips(p.left));
             node.set("firstLine", twips(p.first));
         }
-        if p.right > 0.0 {
+        if p.right != 0.0 {
             node.set("indentRight", twips(p.right));
         }
         if p.before > 0.0 {
