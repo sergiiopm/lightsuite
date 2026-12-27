@@ -149,6 +149,35 @@ fn seen(mut fills: Vec<Fill>) -> Vec<Fill> {
     fills
 }
 
+/// Under a row with a color, those without any whose words keep to its columns. As lines that nobody draws.
+fn rows_under(flat: &[&Line], tall: &[&Line], all: &[(f32, f32)], words: &[Word]) -> Vec<Line> {
+    let xs = places(tall.iter().map(|l| l.at).collect());
+    if xs.len() < 4 || tall.iter().any(|l| l.edge.is_some()) {
+        return vec![];
+    }
+    let (from, to) = (xs[0], xs[xs.len() - 1]);
+    let end = tall.iter().map(|l| l.to).fold(f32::MIN, f32::max);
+    let start = tall.iter().filter(|l| l.to > end - 2.0).map(|l| l.from).fold(f32::MIN, f32::max);
+    let high = end - start;
+    if !(6.0..=60.0).contains(&high) || flat.iter().any(|l| l.at > end + 2.0) {
+        return vec![];
+    }
+    let limit = all.iter().filter(|(at, top)| *top > end + 1.0 && *at > from - 2.0 && *at < to + 2.0).map(|l| l.1).fold(f32::MAX, f32::min);
+    let mut under: Vec<&Word> = words.iter().filter(|w| w.middle()[1] > end && w.base < limit && w.x1 > from && w.x0 < to).collect();
+    under.sort_by(|a, b| a.base.total_cmp(&b.base));
+    let (mut y, mut out) = (end, Vec::new());
+    for row in under.chunk_by(|a, b| b.base - a.base < 1.5) {
+        let filled = xs.windows(2).filter(|x| row.iter().any(|w| w.middle()[0] > x[0] && w.middle()[0] < x[1])).count();
+        let crossed = row.iter().any(|w| w.x0 < from - 1.0 || w.x1 > to + 1.0 || xs[1..xs.len() - 1].iter().any(|x| w.x0 < x - 1.0 && w.x1 > x + 1.0));
+        if crossed || filled < 2.max((xs.len() - 1).div_ceil(2)) || row[0].base > y + 1.4 * high || out.len() > 500 {
+            break;
+        }
+        y = (y + high).max(row[0].base + 0.3 * row[0].size);
+        out.push(Line { at: y, from, to, edge: None, joints: vec![], objects: vec![] });
+    }
+    out
+}
+
 /// Pairs of groups to join.
 fn striped(flat: &[Line], tall: &[Line], of: &mut [usize], words: &[Word]) -> Vec<(usize, usize)> {
     let mut bands: std::collections::BTreeMap<usize, (Vec<f32>, f32, f32, bool)> = Default::default();
@@ -231,8 +260,11 @@ pub fn grids(rules: Vec<Rule>, fills: Vec<Fill>, words: &[Word]) -> Found {
             group.1.push(&tall[n - flat.len()]);
         }
     }
+    let all_tall: Vec<(f32, f32)> = tall.iter().map(|l| (l.at, l.from)).collect();
     let mut left: std::collections::HashSet<u32> = Default::default();
-    for (flat, tall) in groups.into_values() {
+    for (mut flat, tall) in groups.into_values() {
+        let more = rows_under(&flat, &tall, &all_tall, words);
+        flat.extend(&more);
         let objects: Vec<u32> = flat.iter().chain(&tall).flat_map(|l| l.objects.iter().copied()).collect();
         let area = [
             flat.iter().map(|l| l.from).chain(tall.iter().map(|l| l.at)).fold(f32::MAX, f32::min),
@@ -241,6 +273,13 @@ pub fn grids(rules: Vec<Rule>, fills: Vec<Fill>, words: &[Word]) -> Found {
             tall.iter().map(|l| l.to).chain(flat.iter().map(|l| l.at)).fold(f32::MIN, f32::max),
         ];
         let own: Vec<&Word> = words.iter().filter(|w| inside(w.middle(), &area)).collect();
+        // Text that goes on past the ends of two loose lines was not put between them.
+        let level = |w: &Word| w.middle()[1] > area[1] && w.middle()[1] < area[3];
+        let past = |w: &Word| (area[0] > w.x0 + 1.5 && area[0] < w.x1 + 0.6 * w.size) || (area[2] < w.x1 - 1.5 && area[2] > w.x0 - 0.6 * w.size);
+        if tall.is_empty() && words.iter().any(|w| level(w) && past(w)) {
+            left.extend(objects);
+            continue;
+        }
         match grid(&flat, &tall, area, &own, &fills) {
             Some(rooms) => found.grids.push(Grid { objects, ..rooms }),
             // Bars, axes and their like.
@@ -269,10 +308,10 @@ fn grid(flat: &[&Line], tall: &[&Line], area: Area, words: &[&Word], fills: &[Fi
             soft = gaps(words, area);
         }
         soft.retain(|x| words.iter().filter(|w| w.x0 < x - 1.0 && w.x1 > x + 1.0).count() * 10 <= words.len());
-        if soft.is_empty() && tall.is_empty() {
-            return None;
-        }
         xs = places(xs.into_iter().chain(soft.iter().copied()).collect());
+    }
+    if soft.is_empty() && tall.is_empty() {
+        return None;
     }
     let (columns, rows) = (xs.len() - 1, ys.len() - 1);
     if columns == 0 || rows == 0 || columns * rows > CELLS {
@@ -444,6 +483,24 @@ mod tests {
         let found = grids(vec![], fills, &words);
         assert_eq!(found.grids.len(), 1);
         assert_eq!((found.grids[0].ys.len(), found.grids[0].rooms.len()), (4, 6));
+    }
+
+    #[test]
+    fn rows_under_a_row_with_a_color_are_of_its_table() {
+        let fills = [0.0, 100.0, 200.0].iter().map(|x| Fill { area: [*x, 0.0, x + 100.0, 20.0], color: [200; 3], object: 1 }).collect();
+        let row = |y: f32| [word(10.0, y, "a"), word(110.0, y, "b"), word(210.0, y, "c")];
+        let words: Vec<Word> = [row(14.0), row(34.0), row(54.0)].concat().into_iter().chain([word(10.0, 90.0, "text that crosses the sides of the columns")]).collect();
+        let found = grids(vec![], fills, &words);
+        assert_eq!((found.grids[0].ys.len(), found.grids[0].rooms.len()), (4, 9));
+    }
+
+    #[test]
+    fn two_loose_lines_shorter_than_the_text_between_them_are_not_a_table() {
+        let two = || vec![rule(60.0, 10.0, 120.0, 10.0), rule(60.0, 60.0, 120.0, 60.0)];
+        let words = [word(40.0, 30.0, "one"), word(57.0, 30.0, "sentence"), word(100.0, 30.0, "wider"), word(130.0, 30.0, "than")];
+        let found = grids(two(), vec![], &words);
+        assert_eq!((found.grids.len(), found.rules.len()), (0, 2));
+        assert!(grids(two(), vec![], &[word(70.0, 30.0, "inside")]).grids.is_empty());
     }
 
     #[test]

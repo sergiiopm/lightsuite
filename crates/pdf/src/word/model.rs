@@ -192,6 +192,8 @@ pub struct Row {
     pub cells: Vec<Cell>,
     pub height: f32,
     pub header: bool,
+    /// Times that the PDF has it again, at the top of the next pages.
+    pub again: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

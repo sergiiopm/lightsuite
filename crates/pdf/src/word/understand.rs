@@ -259,7 +259,7 @@ fn prepare(number: usize, page: &Page, formats: &mut Formats, losses: &mut Losse
     }
 
     // Drawings: everything that touches is one.
-    let mut pieces: Vec<(Area, u32)> = page.drawings.iter().map(|d| (d.area, d.object)).collect();
+    let mut pieces: Vec<(Area, u32)> = page.drawings.iter().filter(|d| !d.white).map(|d| (d.area, d.object)).collect();
     if many {
         pieces.extend(rules.drain(..).map(|r| (r.area, r.object)));
         pieces.extend(fills.drain(..).map(|f| (f.area, f.object)));
@@ -296,10 +296,24 @@ fn prepare(number: usize, page: &Page, formats: &mut Formats, losses: &mut Losse
     // Colors that hold no text are drawings too, if they are big enough to be seen.
     let loose: Vec<(Area, u32)> = found.fills.iter().filter(|f| size(&f.area) > 60.0 && f.color != [255; 3]).map(|f| (f.area, f.object)).collect();
     clusters.extend(cluster(&loose, page.width, page.height));
+    let white: Vec<(Area, u32)> = found.fills.iter().filter(|f| f.color == [255; 3]).map(|f| (f.area, f.object)).chain(page.drawings.iter().filter(|d| d.white).map(|d| (d.area, d.object))).collect();
     // A frame around the whole page is not a table.
     let held = |g: &Grid| g.rooms.iter().filter(|r| sheet.words.iter().any(|w| inside(w.middle(), &r.area))).count();
     grids.retain(|g| !(big(&g.area) && (g.rooms.len() == 1 || held(g) < 2)));
+    // Bullets that are drawn, as browsers do, are letters again.
+    for f in found.fills.iter().filter(|f| f.color != [255; 3] && size(&f.area) <= 60.0) {
+        if let Some(word) = drawn_bullet(&f.area, '\u{25AA}', &sheet.words) {
+            sheet.words.push(word);
+            objects.push(vec![f.object]);
+        }
+    }
     for (area, mut own) in clusters {
+        let hollow = page.drawings.iter().any(|d| d.hollow && own[..] == [d.object]);
+        if let Some(word) = drawn_bullet(&area, if hollow { '\u{25E6}' } else { '\u{2022}' }, &sheet.words).filter(|_| own.len() == 1) {
+            sheet.words.push(word);
+            objects.push(own);
+            continue;
+        }
         let within: Vec<usize> = (0..sheet.words.len()).filter(|&n| inside(sheet.words[n].middle(), &area)).collect();
         let frame = own.len() <= 3 && within.len() >= 8 || within.len() > 80;
         if area[2] - area[0] < 2.0 && area[3] - area[1] < 2.0 {
@@ -311,6 +325,8 @@ fn prepare(number: usize, page: &Page, formats: &mut Formats, losses: &mut Losse
             say(losses, Lost::Background, number);
             continue;
         }
+        // White over another color is seen: the box of a form that is not ticked.
+        own.extend(white.iter().filter(|w| contains(&area, &w.0)).map(|w| w.1));
         let mut area = [area[0] - 1.0, area[1] - 1.0, area[2] + 1.0, area[3] + 1.0];
         if equation {
             say(losses, Lost::Equation, number);
@@ -337,9 +353,8 @@ fn prepare(number: usize, page: &Page, formats: &mut Formats, losses: &mut Losse
             continue;
         }
         if big(&area) && seen + unseen > 0 {
-            if !scan {
-                say(losses, Lost::Background, number);
-            }
+            // Also the picture of a page that was scanned and read by another program.
+            say(losses, Lost::Background, number);
             continue;
         }
         let scale = (p.pixels[0] as f32 / (p.area[2] - p.area[0])).max(p.pixels[1] as f32 / (p.area[3] - p.area[1])).clamp(1.0, 600.0 / 72.0);
@@ -363,6 +378,33 @@ fn prepare(number: usize, page: &Page, formats: &mut Formats, losses: &mut Losse
     sheet.things.extend(grids.into_iter().map(Thing::Grid));
     images_in_lines(&mut sheet);
     sheet
+}
+
+/// A small round or square drawing just before the first word of a line.
+fn drawn_bullet(area: &Area, code: char, words: &[Word]) -> Option<Word> {
+    let (w, h) = (area[2] - area[0], area[3] - area[1]);
+    let middle = (area[1] + area[3]) / 2.0;
+    if !(1.2..6.5).contains(&w) || (w - h).abs() > 0.8 {
+        return None;
+    }
+    let level = |o: &Word| middle < o.base - 0.08 * o.size && middle > o.base - 0.62 * o.size;
+    let next = words.iter().filter(|o| level(o) && h < 0.62 * o.size && (1.5..30.0).contains(&(o.x0 - area[2]))).min_by(|a, b| a.x0.total_cmp(&b.x0))?;
+    if words.iter().any(|o| level(o) && o.x0 < area[2] && o.x1 > area[0] - 24.0) {
+        return None;
+    }
+    let glyphs = vec![Glyph { code, format: next.glyphs[0].format, x0: area[0], x1: area[2] }];
+    Some(Word { glyphs, x0: area[0], x1: area[2], base: next.base, size: next.size, spaced: true, guessed: false })
+}
+
+/// What was measured from the left of the page is measured from the left of its column.
+fn shift(blocks: &mut [Block], by: f32) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(p) if matches!(p.align, Align::Left | Align::Justify) => p.left = (p.left - by).max(0.0),
+            Block::Table(t) => t.left -= by,
+            _ => {}
+        }
+    }
 }
 
 /// Words written with the letters far from each other, as in some titles: each letter came as a word.
@@ -1132,7 +1174,7 @@ fn images_of(things: &[Thing]) -> Vec<Option<Image>> {
 fn spaces(blocks: &mut [Block]) {
     for n in 1..blocks.len() {
         let (a, b) = blocks.split_at_mut(n);
-        let (a, b) = (&mut a[n - 1], &b[0]);
+        let (a, b) = (&mut a[n - 1], &mut b[0]);
         let (Some(from), Some(to)) = (a.place().copied(), b.place().copied()) else { continue };
         if let Block::Paragraph(p) = a {
             let gap = if to.lines > 0 && from.lines > 0 {
@@ -1142,6 +1184,10 @@ fn spaces(blocks: &mut [Block]) {
                 to.area[1] - from.area[3]
             };
             p.after = if gap > 0.8 { gap.min(200.0) } else { 0.0 };
+        } else if let (Block::Table(_), Block::Paragraph(p)) = (a, b) {
+            // A table has no space of its own.
+            let gap = if to.lines > 0 { to.bases[0] - 0.97 * to.size } else { to.area[1] } - from.area[3];
+            p.before = if gap > 0.8 { gap.min(200.0) } else { 0.0 };
         }
     }
 }
@@ -1273,7 +1319,8 @@ impl Flow<'_> {
         let [over, left, right, under] = split;
         let mut out = if over.0.is_empty() && over.1.is_empty() { vec![] } else { self.columns(over.0, over.1, room, depth + 1) };
         let (mut widths, mut columns) = (Vec::new(), Vec::new());
-        for (own, part) in [(left, Room { right: x0, ..room }), (right, Room { left: x1, ..room })] {
+        for (mut own, part) in [(left, Room { right: x0, ..room }), (right, Room { left: x1, ..room })] {
+            own.1.iter_mut().for_each(|t| shift(&mut t.1, part.left - room.left));
             let mut made = self.columns(own.0, own.1, part, depth + 1);
             // Columns inside of one, with nothing else, are more columns of the same.
             if let [Block::Columns(..)] = &made[..] {
@@ -1411,8 +1458,17 @@ impl Flow<'_> {
             left: grid.area[0] - room.left,
             place,
         };
-        for (cell, (words, things)) in grid.rooms.iter().zip(held) {
+        for (cell, (words, mut things)) in grid.rooms.iter().zip(held) {
             let a = cell.area;
+            // A box in the cell that nobody sees, with text in one column, is only how the cell was painted.
+            let unseen = |g: &Grid| {
+                let full = |r: &&grid::Room| words.iter().any(|w| inside(w.middle(), &r.area));
+                let mut columns: Vec<usize> = g.rooms.iter().filter(full).map(|r| r.column).collect();
+                columns.sort_unstable();
+                columns.dedup();
+                columns.len() < 2 && g.rooms.iter().all(|r| r.edges == [None; 4] && (r.behind.is_none() || r.behind == cell.behind))
+            };
+            things.retain(|t| !matches!(t, Thing::Grid(g) if unseen(g)));
             let (top, low) = (words.iter().map(Word::top).fold(f32::MAX, f32::min), words.iter().map(Word::bottom).fold(f32::MIN, f32::max));
             let (over, under) = (top - a[1], a[3] - low);
             let tall = words.first().map_or(10.0, |w| w.size);
@@ -1538,7 +1594,11 @@ fn gutter(parts: &[Segment], things: &[(Area, Vec<Block>)], room: Room) -> Optio
     }
     let mut items: Vec<Area> = parts.iter().map(|p| [p.x0, p.top(), p.x1, p.bottom()]).chain(things.iter().map(|t| t.0)).collect();
     items.sort_by(|a, b| a[1].total_cmp(&b[1]));
-    let mut starts: Vec<f32> = parts.iter().map(|p| p.x0).filter(|x| *x > room.left + 40.0).collect();
+    // A panel with its own text is a column as good as several lines.
+    let panel = |t: &(Area, Vec<Block>)| t.1.len() >= 4 && t.0[3] - t.0[1] > 120.0;
+    let panels = things.iter().filter(|t| panel(t)).flat_map(|t| [t.0[0]; 4]);
+    let weight = |list: &[&Area]| list.iter().map(|a| if things.iter().any(|t| t.0 == **a && panel(t)) { 4 } else { 1 }).sum::<usize>();
+    let mut starts: Vec<f32> = parts.iter().map(|p| p.x0).chain(panels).filter(|x| *x > room.left + 40.0).collect();
     starts.sort_by(f32::total_cmp);
     let mut tried: Vec<f32> = Vec::new();
     let mut best: Option<(usize, (f32, f32, f32, f32))> = None;
@@ -1552,7 +1612,7 @@ fn gutter(parts: &[Segment], things: &[(Area, Vec<Block>)], room: Room) -> Optio
         let mut consider = |run: &mut Vec<&Area>| {
             let own = std::mem::take(run);
             let (left, right): (Vec<&Area>, Vec<&Area>) = own.iter().partition(|a| a[2] <= strip.0 + 0.5);
-            if left.len() < 4 || right.len() < 4 {
+            if weight(&left) < 4 || weight(&right) < 4 {
                 return;
             }
             let side = |list: &[&Area]| {
@@ -1681,6 +1741,7 @@ fn joined(a: &mut Block, b: &Block, column: bool) -> bool {
             let again = a.rows.first().is_some_and(|first| says(first) == says(&b.rows[0]) && says(first).iter().any(|c| !c.2.is_empty()));
             if again {
                 a.rows[0].header = true;
+                a.rows[0].again += 1;
             }
             let mut more = b.rows.iter().skip(usize::from(again)).cloned().peekable();
             if let (Some(last), Some(first)) = (a.rows.last_mut(), more.peek()) {
@@ -2023,7 +2084,7 @@ mod tests {
         blocks.iter().map(|b| plain(b).trim_end().to_owned()).collect()
     }
 
-    const LONG: &str = "The harbour handles most of the freight of this region and keeps on growing since";
+    const LONG: &str = "The harbour handles most of the freight of this region and keeps on growing every year since";
 
     #[test]
     fn a_larger_line_is_a_heading_and_a_space_without_width_is_none() {
@@ -2041,7 +2102,8 @@ mod tests {
 
     #[test]
     fn what_repeats_over_every_page_is_one_header() {
-        let pages = (1..5).map(|n| page(&[(70.0, 40.0, 9.0, "Offer of works"), (70.0, 100.0, 10.0, LONG), (70.0, 112.0, 10.0, "then."), (300.0, 770.0, 9.0, &n.to_string())])).collect();
+        let bodies = ["One", "Another", "Something else", "The last"];
+        let pages = (1..5).map(|n| page(&[(70.0, 40.0, 9.0, "Offer of works"), (70.0, 100.0, 10.0, bodies[n - 1]), (300.0, 770.0, 9.0, &n.to_string())])).collect();
         let got = made(pages);
         let section = &got.written.sections[0];
         assert_eq!(got.written.sections.len(), 1);

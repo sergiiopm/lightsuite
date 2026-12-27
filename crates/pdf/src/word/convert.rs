@@ -1,6 +1,6 @@
 //! The whole way from a PDF to a `.docx`.
 
-use super::model::Image;
+use super::model::{Block, Image};
 use super::read::{Page, Portrait};
 use super::understand::{say, understand, Lost, Losses};
 use super::write;
@@ -154,11 +154,16 @@ fn compare(bytes: &[u8], written: &super::model::Written, pages: &[String], loss
             let mut label = levels[item.level].label.clone();
             let deep = label.path.len().min(item.level + 1);
             label.path = now[item.level + 1 - deep..].to_vec();
-            if label.kind != "bullet" {
-                labels += &super::understand::shown(&label);
-                labels.push(' ');
-            }
+            labels += &super::understand::shown(&label);
+            labels.push(' ');
         });
+        for block in &section.blocks {
+            let Block::Table(table) = block else { continue };
+            for row in table.rows.iter().filter(|r| r.again > 0) {
+                let text: String = row.cells.iter().flat_map(|c| &c.blocks).map(super::understand::plain).collect();
+                (0..row.again).for_each(|_| labels += &text);
+            }
+        }
     }
     text += &labels;
     let (have, want) = (count(&text), count(&pages.concat()));

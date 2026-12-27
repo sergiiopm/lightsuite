@@ -190,6 +190,10 @@ fn even_gaps(row: &[Segment]) -> bool {
     let gaps: Vec<f32> = row.windows(2).map(|w| w[1].x0 - w[0].x1).collect();
     let all = row.iter().flat_map(|s| s.words.windows(2).map(|w| w[1].x0 - w[0].x1)).chain(gaps.iter().copied());
     let real = row[..row.len() - 1].iter().all(|s| s.words.last().is_some_and(|w| w.spaced));
+    // One gap alone says nothing.
+    if row.iter().map(|s| s.words.len()).sum::<usize>() < 4 {
+        return false;
+    }
     let (least, most) = all.fold((f32::MAX, f32::MIN), |m, g| (m.0.min(g), m.1.max(g)));
     real && most - least < 0.12 * row[0].size && most < 9.0 * row[0].size
 }
@@ -413,7 +417,9 @@ fn marked(line: &Line) -> Option<(Label, f32)> {
     let gap = next.x0 - first.x1;
     let found = labels(&first.text()).into_iter().next()?;
     let common = matches!(first.glyphs[0].code, '-' | '\u{2013}' | '\u{2014}' | 'o' | '\u{2212}');
-    let least = if found.kind == "bullet" && !common || found.path.len() > 1 && found.after == "." { 0.15 } else { 0.4 };
+    // A long number fills the space that its list left for it.
+    let long = found.kind == "upperRoman" && first.glyphs.len() > 3;
+    let least = if long { 0.02 } else if found.kind == "bullet" && !common || found.path.len() > 1 && found.after == "." { 0.15 } else { 0.4 };
     (gap > least * line.size && first.base - line.base < 0.4 * line.size).then_some((found, next.x0))
 }
 
@@ -478,7 +484,7 @@ impl Maker<'_> {
         if b.parts.len() > 1 && marked(b).is_none() {
             return true;
         }
-        if marked(b).is_some_and(|(label, _)| label.kind != "bullet" || label.before != "o" || b.x0 < a.x0 + 0.5) && self.starts_item(lines, from, at) {
+        if marked(b).is_some_and(|(label, _)| label.kind != "bullet" || label.before != "o" || b.x0 < a.x0 + 0.5) && self.starts_item(lines, from, at, room) {
             return true;
         }
         let hang = marked(first).map(|m| m.1).or_else(|| (first.parts.len() > 1).then(|| first.parts.last().map_or(0.0, |p| p.x0)));
@@ -537,12 +543,18 @@ impl Maker<'_> {
     }
 
     /// Whether the label at the start of a line makes an item, and is not a number of the sentence that the line cut.
-    fn starts_item(&self, lines: &[Line], from: usize, at: usize) -> bool {
+    fn starts_item(&self, lines: &[Line], from: usize, at: usize, room: Room) -> bool {
         let (a, b) = (&lines[at - 1], &lines[at]);
         let Some((label, text)) = marked(b) else { return false };
         // What hangs from the item before is where its text is, and not where its label is.
         let owner = marked(&lines[from]);
         if owner.as_ref().is_some_and(|(_, t)| (b.x0 - t).abs() < 1.0) && label.kind != "bullet" && text - b.x0 < 1.6 * b.size {
+            return false;
+        }
+        // "as in section" and, in the next line, "1.1 says": the sentence goes on.
+        let sentence = a.words().last().and_then(|w| w.glyphs.last()).is_some_and(|g| g.code.is_alphanumeric() || g.code == ',');
+        let small = b.words().nth(1).and_then(|w| w.glyphs.first()).is_some_and(|g| g.code.is_lowercase());
+        if owner.is_none() && label.kind != "bullet" && sentence && small && (b.x0 - a.x0).abs() < 1.0 && a.x1 + 0.22 * a.size + b.first_word() > room.right - 0.5 {
             return false;
         }
         b.parts.len() > 1 || label.kind == "bullet" || owner.is_some() || text - b.words().next().map_or(0.0, |w| w.x1) > 0.5 * b.size || (b.x0 - a.x0).abs() > 1.0
@@ -575,7 +587,8 @@ impl Maker<'_> {
                 }
                 let next = words.get(i + 1);
                 let last_word = next.is_none() && n + 1 < lines.len();
-                let raised = if word.size > 0.82 * line.size || lines.len() == 1 && words.len() == 1 {
+                // Word makes them two thirds as large, others not so much.
+                let raised = if word.size > 0.9 * line.size || lines.len() == 1 && words.len() == 1 {
                     Raised::No
                 } else if word.base < line.base - 0.12 * line.size {
                     Raised::Up
@@ -888,7 +901,7 @@ mod tests {
     #[test]
     fn hebrew_drawn_from_the_left_is_read_from_the_right() {
         let mut formats = Formats::default();
-        let mut words = line(&mut formats, 100.0, &[(50.0, "\u{5D3}\u{5D2}"), (80.0, "\u{5D1}\u{5D0}")]);
+        let mut words = line(&mut formats, 100.0, &[(50.0, "\u{5D3}\u{5D2}"), (70.0, "\u{5D1}\u{5D0}")]);
         words.iter_mut().for_each(Word::from_the_right);
         assert_eq!(segments(words)[0].text(), "\u{5D0}\u{5D1} \u{5D2}\u{5D3}");
     }
@@ -913,6 +926,12 @@ mod tests {
         assert_eq!(got[0].0, "first of them all goes on");
         assert_eq!((got[0].1.left, got[0].1.first), (22.0, -12.0));
         assert_eq!(got[1].1.label.as_ref().unwrap().0.kind, "bullet");
+    }
+
+    #[test]
+    fn a_number_that_the_line_cut_from_its_sentence_makes_no_item() {
+        let rows: &[(f32, &[(f32, &str)])] = &[(100.0, &[(50.0, "it is said in the section")]), (112.0, &[(50.0, "1.1"), (72.0, "that it goes on")])];
+        assert_eq!(cut(rows, 180.0).len(), 1);
     }
 
     #[test]

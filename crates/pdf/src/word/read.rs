@@ -75,6 +75,10 @@ pub struct Fill {
 pub struct Drawing {
     pub area: Area,
     pub object: u32,
+    /// White over white is nothing, but over another drawing it is part of it.
+    pub white: bool,
+    /// Only its outline.
+    pub hollow: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -276,7 +280,7 @@ impl Reader<'_> {
                     }
                     4 => {
                         let area = self.bounds(item, upright);
-                        out.drawings.push(Drawing { area, object: item.id });
+                        out.drawings.push(Drawing { area, object: item.id, white: false, hollow: false });
                     }
                     _ => {}
                 }
@@ -468,10 +472,7 @@ impl Reader<'_> {
         }
         if !straight {
             let area = self.bounds(item, upright);
-            // White over white is nothing.
-            if fill != Some([255; 3]) || stroke.is_some() {
-                out.drawings.push(Drawing { area, object: item.id });
-            }
+            out.drawings.push(Drawing { area, object: item.id, white: fill == Some([255; 3]) && stroke.is_none(), hollow: fill.is_none() });
             return;
         }
         for (points, closed) in &pieces {
