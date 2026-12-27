@@ -13,6 +13,7 @@ import { cp, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pause, run, tauri, until, workbooks } from "./harness.mjs";
 import { day } from "./day.mjs";
+import { formats } from "./formats.mjs";
 import { lists } from "./lists.mjs";
 import { marks } from "./marks.mjs";
 import { print } from "./print.mjs";
@@ -411,7 +412,7 @@ const tests = {
 // `SHEETLIGHT_PART=2/3` runs the second third of them, so that several go at once.
 // The hidden desktops of all of them have the same clipboard (not that of the user), so those that use it go in the first one.
 const [part, parts] = (process.env.SHEETLIGHT_PART ?? "1/1").split("/").map(Number);
-const every = Object.entries({ ...tests, ...typing, ...rules, ...marks, ...day, ...lists, ...print, ...refused });
+const every = Object.entries({ ...tests, ...typing, ...rules, ...marks, ...formats, ...day, ...lists, ...print, ...refused });
 const copies = every.filter(([, test]) => /Control\+(Shift\+|Alt\+)?[cxv]"|Pegar|clipboard/i.test(String(test)));
 const others = every.filter((one) => !copies.includes(one));
 // As many in each one, those of the clipboard among them.

@@ -12,6 +12,7 @@ Rules, plan and state are in `docs/sheetlight/DESIGN.md` of the repository.
 | `WorkbookView.tsx` | Formula bar, banner, grid, editor and charts of a workbook |
 | `SheetTabs.tsx`, `BottomBar.tsx`, `reorder.ts` | Sheets, figures of the selection, zoom |
 | `Palette.tsx` | Ctrl+K: every command, sheets, workbooks and cells |
+| `../formats/` | The panel of conditional formats, beside the sheet |
 | `GridMenu.tsx`, `FilterMenu.tsx`, `dialogs/` | Right button, filter of a column, dialogs and the find panel |
 | `areas.ts` | F6 between areas, Alt+Down on a filter |
 | `icons.ts` | Icons of a spreadsheet, added to those of the suite. `@/ui/icons` points here |

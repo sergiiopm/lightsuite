@@ -255,6 +255,7 @@ function cellGroups(say: (text: string) => string | undefined, table: boolean): 
     },
     { id: "more-text", priority: 3, content: <MoreText /> },
     { id: "colors", priority: 8, gap: true, content: <><FillColor /><TextColor /><Borders /></> },
+    { id: "conditional", priority: 4, content: <Tool id="format.conditional" /> },
     { id: "align", priority: 5, gap: true, content: <Align /> },
     {
       id: "wrap", priority: 4, content: (

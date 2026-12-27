@@ -780,9 +780,85 @@ export type EngineOp =
   // charts
   | { readonly type: "addChart"; readonly chart: Omit<ChartSpec, "id" | "fromFile"> }
   | { readonly type: "updateChart"; readonly chart: Omit<ChartSpec, "fromFile"> }
-  | { readonly type: "deleteChart"; readonly sheet: SheetId; readonly id: ChartId };
+  | { readonly type: "deleteChart"; readonly sheet: SheetId; readonly id: ChartId }
+  // conditional formats, by their place in the list
+  /** The new one goes first. */
+  | { readonly type: "addFormatRule"; readonly sheet: SheetId; readonly rule: FormatRule }
+  | { readonly type: "changeFormatRule"; readonly sheet: SheetId; readonly index: number; readonly rule: FormatRule }
+  | { readonly type: "deleteFormatRules"; readonly sheet: SheetId; readonly indices: ReadonlyArray<number> }
+  | { readonly type: "moveFormatRule"; readonly sheet: SheetId; readonly index: number; readonly to: number };
 
 export type EngineOpType = EngineOp["type"];
+
+// ---------------------------------------------------------------- conditional formats
+
+export type LimitKind = "min" | "max" | "autoMin" | "autoMax" | "num" | "percent" | "percentile" | "formula";
+
+/** A limit of a color scale, of a data bar or of a set of icons. */
+export interface FormatLimit {
+  readonly kind: LimitKind;
+  /** What one would type, or a formula. Empty for the lowest and the highest. */
+  readonly value: string;
+  /** With icons: only what is above it reaches it, not the same value. */
+  readonly above: boolean;
+}
+
+export interface FormatStop {
+  readonly limit: FormatLimit;
+  readonly color: string;
+}
+
+export type CellOperator =
+  | "greaterThan" | "lessThan" | "greaterThanOrEqual" | "lessThanOrEqual" | "equal" | "notEqual" | "between" | "notBetween";
+export type TextOperator = "contains" | "notContains" | "beginsWith" | "endsWith";
+export type DatePeriod =
+  | "yesterday" | "today" | "tomorrow" | "last7Days" | "lastWeek" | "thisWeek" | "nextWeek" | "lastMonth" | "thisMonth" | "nextMonth";
+
+/**
+ * What a conditional format looks at. The values are what one would type in a cell; the formulas
+ * are in English after an equals sign, said from the first cell of the rule.
+ */
+export type FormatKind =
+  | { readonly type: "cell"; readonly operator: CellOperator; readonly values: ReadonlyArray<string> }
+  | { readonly type: "text"; readonly operator: TextOperator; readonly value: string }
+  | { readonly type: "date"; readonly period: DatePeriod }
+  | { readonly type: "repeated"; readonly unique: boolean }
+  | { readonly type: "blank"; readonly not: boolean }
+  | { readonly type: "error"; readonly not: boolean }
+  | { readonly type: "top"; readonly bottom: boolean; readonly percent: boolean; readonly rank: number }
+  | { readonly type: "average"; readonly below: boolean; readonly equal: boolean; readonly deviations: number }
+  | { readonly type: "formula"; readonly formula: string }
+  | { readonly type: "scale"; readonly stops: ReadonlyArray<FormatStop> }
+  | { readonly type: "bar"; readonly min: FormatLimit; readonly max: FormatLimit; readonly color: string; readonly gradient: boolean; readonly border: boolean; readonly hideValue: boolean }
+  /** The limits are those of every icon but the first one. */
+  | { readonly type: "icons"; readonly set: IconSetName; readonly limits: ReadonlyArray<FormatLimit>; readonly reverse: boolean; readonly hideValue: boolean }
+  /** Something that Sheetlight does not have, by its name in the file. */
+  | { readonly type: "other"; readonly name: string };
+
+/** What a conditional format changes in a cell. What is absent stays as it was. */
+export interface FormatLook {
+  readonly fill?: string;
+  readonly color?: string;
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  readonly underline?: boolean;
+  readonly strike?: boolean;
+  readonly border?: BorderSpec;
+}
+
+export interface FormatRule {
+  readonly ranges: ReadonlyArray<CellRange>;
+  readonly kind: FormatKind;
+  /** The rules under it are not looked at when this one is true. */
+  readonly stop: boolean;
+  readonly look: FormatLook;
+}
+
+/** One of the list of a sheet, where its place is its name. */
+export interface FormatRuleItem extends FormatRule {
+  /** Without it, it can only be moved and deleted. */
+  readonly editable: boolean;
+}
 
 /** Selection the UI should show after an operation, undo or redo (Excel restores it). */
 export interface SelectionHint {
@@ -935,6 +1011,13 @@ export interface WorkbookEngine {
    */
   listAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<ListInfo | null>;
   sumsAt(doc: DocumentId, sheet: SheetId, range: CellRange): Promise<SumProposal>;
+  /** The conditional formats of a sheet, the first one first. */
+  formatRules(doc: DocumentId, sheet: SheetId): Promise<FormatRuleItem[]>;
+  /**
+   * Shows a sheet as an edit of its conditional formats would leave it, without changing the
+   * document. Null shows it as it is. It fails when the edit is not valid, and then shows nothing.
+   */
+  previewFormats(doc: DocumentId, sheet: SheetId, op: EngineOp | null): Promise<void>;
   getCharts(doc: DocumentId, sheet: SheetId): Promise<ChartSpec[]>;
   /** From the one at the back to the one in front. */
   getPictures(doc: DocumentId, sheet: SheetId): Promise<PictureSpec[]>;
