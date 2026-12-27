@@ -1,4 +1,5 @@
 /** Small PDF files written here, with what each test needs. */
+import { createHash } from "node:crypto";
 
 const string = (text) => `(${Buffer.from(text, "latin1").toString("latin1").replace(/[\\()]/g, "\\$&")})`;
 /**
@@ -72,6 +73,33 @@ export function scans(pictures) {
   const table = places.map((place) => `${String(place).padStart(10, "0")} 00000 n \n`).join("");
   parts.push(`xref\n0 ${places.length + 1}\n0000000000 65535 f \n${table}trailer\n<</Size ${places.length + 1}/Root 1 0 R>>\nstartxref\n${size}\n%%EOF\n`);
   return Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "latin1") : part)));
+}
+/** What the owner of a file can keep for himself, as it is written in it. */
+export const NO_COPYING = -20;
+export const NO_CHANGES = -12;
+/** The same file, which its owner has limited. The oldest protection, which changes no length. */
+export function closed(bytes, rights = NO_COPYING) {
+  const rc4 = (key, data) => {
+    const s = Array.from({ length: 256 }, (_, i) => i);
+    for (let i = 0, j = 0; i < 256; i++) { j = (j + s[i] + key[i % key.length]) & 255; [s[i], s[j]] = [s[j], s[i]]; }
+    let i = 0, j = 0;
+    return Buffer.from(data.map((byte) => { i = (i + 1) & 255; j = (j + s[i]) & 255; [s[i], s[j]] = [s[j], s[i]]; return byte ^ s[(s[i] + s[j]) & 255]; }));
+  };
+  const md5 = (...parts) => createHash("md5").update(Buffer.concat(parts)).digest();
+  const pad = Buffer.from("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A", "hex");
+  const id = Buffer.alloc(16, 7);
+  const owner = rc4(md5(Buffer.concat([Buffer.from("owner"), pad]).subarray(0, 32)).subarray(0, 5), pad);
+  const p = Buffer.alloc(4);
+  p.writeInt32LE(rights);
+  const key = md5(pad, owner, p, id).subarray(0, 5);
+  let text = Buffer.from(bytes).toString("latin1");
+  text = text.replace(/(\d+) 0 obj\s*<<[^>]*\/Length \d+>>stream\n([^]*?)\nendstream/g, (whole, number, inside) => {
+    const own = Buffer.from([number & 255, number >> 8, 0, 0, 0]);
+    return whole.replace(inside, () => rc4(md5(key, own).subarray(0, 10), Buffer.from(inside, "latin1")).toString("latin1"));
+  });
+  const hex = (buffer) => `<${buffer.toString("hex")}>`;
+  const lock = `/ID[${hex(id)}${hex(id)}]/Encrypt<</Filter/Standard/V 1/R 2/P ${rights}/O${hex(owner)}/U${hex(rc4(key, pad))}>>`;
+  return Buffer.from(text.replace(/trailer\s*<</, (start) => start + lock), "latin1");
 }
 /** Lines of 1240 x 1754 points, an A4 at 150 for each inch, and where a word of them is, as parts of the page. */
 export const STORY = ["En un lugar de la Mancha, de cuyo nombre no quiero", "acordarme, no ha mucho tiempo que vivía un hidalgo", "de los de lanza en astillero, adarga antigua, rocín", "flaco y galgo corredor. Frisaba la edad de nuestro", "hidalgo con los cincuenta años."];

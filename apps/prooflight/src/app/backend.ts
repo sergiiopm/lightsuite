@@ -43,8 +43,8 @@ export interface Proof extends Outcome { token: number }
 export interface Saved { path: string; name: string; revision: number; bytes: number; lost: string[] }
 /** What did not go as editable text, with its pages from 1. The names are those of `Lost` in crates/pdf. */
 export interface WordLoss { what: "unread" | "scan" | "drawing" | "turned" | "hidden" | "background" | "equation" | "notes" | "cut" | "lineNumbers" | "letters" | "recognised"; pages: number[] }
-/** `missing`: the language of a scan, when this PC cannot read it well. */
-export interface Word { path: string; name: string; bytes: number; lost: WordLoss[]; missing: string | null }
+/** `missing`: the language of a scan, when this PC cannot read it well. `unread`: why the scans went as pictures, when it can be put right. */
+export interface Word { path: string; name: string; bytes: number; lost: WordLoss[]; missing: string | null; unread: "noReader" | null }
 export interface Recovery { key: string; path: string | null; name: string; savedAt: number }
 /** By where long work tells how many pages are ready. See `long` in jobs.ts. */
 export interface Step { done: number; total: number; /** Reading the text of scans, before what was asked. */ reading: boolean }

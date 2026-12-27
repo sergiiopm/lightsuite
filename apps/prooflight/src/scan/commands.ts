@@ -20,7 +20,7 @@ export function tellRecognised(paper: Paper, { scans, left, done, empty, failed,
     return numbers.length ? t(key, { count: numbers.length, these: spoken(numbers) }) : "";
   };
   return [
-    done.length ? t("scan.done", { count: done.length }) : "", left ? t("scan.left", { count: left }) : "", about("scan.empty", empty), about("scan.failed", failed),
+    done.length ? t(paper.may.copy ? "scan.done" : "scan.doneFind", { count: done.length }) : "", left ? t("scan.left", { count: left }) : "", about("scan.empty", empty), about("scan.failed", failed),
     missing ? t("scan.missing", { language: nameOf(missing) }) : "",
   ].filter(Boolean).join(" ");
 }
@@ -112,6 +112,6 @@ onPulse(() => {
     if (!is || !can(paper) || seen.get(paper) === null) return;
     seen.set(paper, null);
     if (path !== undefined) remember(path);
-    notify({ document: paper.key, tag: TAG, lasting: true, text: t("scan.offer"), actions: [{ label: t("scan.do"), run: () => void recognise(paper) }] });
+    notify({ document: paper.key, tag: TAG, lasting: true, text: t(paper.may.copy ? "scan.offer" : "scan.offerFind"), actions: [{ label: t("scan.do"), run: () => void recognise(paper) }] });
   }, () => undefined);
 });

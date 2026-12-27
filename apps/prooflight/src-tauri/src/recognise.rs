@@ -244,8 +244,12 @@ pub fn pages(source: &Source, scans: &[usize], at: At) -> Result<Found> {
 
 /// The file with that text, compared with the one before (see `pdf::check`). Without any it only says whether it can be done.
 pub fn write(desk: &Desk, source: &Source, layers: &[Layer]) -> Result<Outcome> {
+    put(desk, source, "layer", layers)
+}
+
+fn put(desk: &Desk, source: &Source, how: &str, layers: &[Layer]) -> Result<Outcome> {
     let text = serde_json::to_string(layers).map_err(|e| Error::Engine(e.to_string()))?;
-    let work = Work { words: vec!["layer".into(), text], files: vec![source.bytes.clone()], password: source.password.clone(), pdfium: &desk.pdfium };
+    let work = Work { words: vec![how.into(), text], files: vec![source.bytes.clone()], password: source.password.clone(), pdfium: &desk.pdfium };
     let mut done = None;
     child::write(&desk.program, work, |outcome| {
         done = Some(outcome);
@@ -262,13 +266,15 @@ pub fn scans(source: &Source, pages: impl IntoIterator<Item = usize>, on: &dyn F
 
 /// A whole file, from its bytes to its bytes with the text of its scanned pages. Those that already have text stay as they are,
 /// and without any scan the bytes are the same.
+///
+/// It is only to read them. The file itself does not change, so one whose author allows no changes is read too.
 pub fn whole(desk: &Desk, bytes: Vec<u8>, password: Option<String>, at: At) -> Result<(Outcome, Found)> {
     let source = Source::open(desk, "", bytes, password)?;
     let scans = scans(&source, 0..source.pages(), &|| at(0, 0));
     if scans.is_empty() {
         return Ok((Outcome { bytes: source.bytes, lost: Vec::new() }, Found::default()));
     }
-    write(desk, &source, &[])?;
+    put(desk, &source, "aside", &[])?;
     let found = pages(&source, &scans, at)?;
-    Ok((write(desk, &source, &found.layers)?, found))
+    Ok((put(desk, &source, "aside", &found.layers)?, found))
 }

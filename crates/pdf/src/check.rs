@@ -230,7 +230,7 @@ impl<'a> Originals<'a> {
             Err(why) => return wrong(format!("PDFium does not read it ({why})")),
         };
         let layers: Vec<Layer> = match self.words {
-            [first, layers] if first == "layer" => serde_json::from_str(layers).map_err(|e| Error::Engine(e.to_string()))?,
+            [first, layers] if first == "layer" || first == "aside" => serde_json::from_str(layers).map_err(|e| Error::Engine(e.to_string()))?,
             _ => Vec::new(),
         };
         if let Some(what) = self.layered(&layers, outcome)? {

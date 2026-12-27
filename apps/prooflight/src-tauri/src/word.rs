@@ -28,6 +28,8 @@ pub struct Word {
     pub lost: Vec<Loss>,
     /// The language of a scan that Windows cannot read well on this PC.
     pub missing: Option<&'static str>,
+    /// Why nobody read the scans, if it can be put right.
+    pub unread: Option<Code>,
 }
 
 /// As the window calls them, see `WordLoss` in `backend.ts`.
@@ -64,11 +66,12 @@ fn make(store: &Store, id: &str, path: &Path, progress: &Progress) -> Result<Wor
     let (file, password) = store.result(id)?;
     let desk = store.desk();
     // First the text of the pages that are only a picture. Those that cannot be read go as a picture, which is said, as they all
-    // do when Windows has no reader or nobody may change the file.
+    // do when Windows has no reader.
     let read = recognise::whole(desk, file.bytes.clone(), password.clone(), &|done, total| if total == 0 { progress.at(0, 0) } else { progress.reading(done, total) });
     if progress.stopped() {
         return Err(Code::Stopped.into());
     }
+    let unread = read.is_err().then(|| (!recognise::ready()).then_some(Code::NoReader)).flatten();
     let (bytes, missing) = read.map_or((None, None), |(outcome, found)| (Some(outcome.bytes), found.missing));
     let bytes = bytes.as_deref().unwrap_or(&file.bytes);
     let mut pages = 0;
@@ -87,7 +90,7 @@ fn make(store: &Store, id: &str, path: &Path, progress: &Progress) -> Result<Wor
         return Err(Code::NotWritten.into());
     }
     let lost = made.lost.into_iter().map(|l| Loss { what: called(l.what), pages: l.pages.into_iter().map(|p| p + 1).collect() }).collect();
-    Ok(Word { path: path.to_path_buf(), name: name(path), bytes: made.bytes.len(), lost, missing })
+    Ok(Word { path: path.to_path_buf(), name: name(path), bytes: made.bytes.len(), lost, missing, unread })
 }
 
 #[tauri::command]

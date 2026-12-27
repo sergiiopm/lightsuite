@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { hands, place, run, until } from "./harness.mjs";
-import { lines, paint, pdf, scans, STORY } from "./pdf.mjs";
+import { closed, lines, paint, pdf, scans, STORY } from "./pdf.mjs";
 
 const at = await place();
-const [scan, long, plain, shut, tail] = ["Scan.pdf", "Long.pdf", "Plain.pdf", "Shut.pdf", "Tail.pdf"].map(at.file);
+const [scan, long, plain, shut, tail, kept] = ["Scan.pdf", "Long.pdf", "Plain.pdf", "Shut.pdf", "Tail.pdf", "Kept.pdf"].map(at.file);
 const shot = (t, name) => (process.env.SHOTS ? t.page.screenshot({ path: `${process.env.SHOTS}/scan ${name}.png` }) : undefined);
 
 const notice = (t) => t.page.evaluate(() => [...document.querySelectorAll(".notice p")].map((node) => node.textContent).join(" / "));
@@ -215,6 +215,19 @@ const failed = await run("scan", {
     await saved(t, tail);
     const [text, none] = [elsewhere(tail, ["-upw", "otra"]), elsewhere(tail)];
     if (text !== null) assert(text.replace(/\s+/g, " ").includes("vivía un hidalgo") && !none, text);
+    await close(t);
+  },
+  async "one that does not allow copying is offered only to search in it"(t) {
+    const [{ data }] = await paint(t.page, [STORY]);
+    await writeFile(kept, closed(scans([Buffer.from(data, "base64")])));
+    await open(t, kept, "Kept");
+    await says(t, "podrás buscar en él.");
+    await press(t, "Reconocer el texto");
+    await says(t, "Ya se puede buscar en el texto de una página. El archivo no permite copiarlo.");
+    await find(t, "hidalgo");
+    await until(async () => (await total(t)) === "1 de 2", "the text is not there");
+    await t.press("Escape");
+    await saved(t, kept);
     await close(t);
   },
   async "recognised and not saved, it comes back after a crash"(t) {

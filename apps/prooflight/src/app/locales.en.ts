@@ -108,8 +108,9 @@ export const sign = {
 };
 export const scan = {
   do: "Recognise the text", words: "ocr, scan, scanned, search, copy, picture, recognize", doing: "Recognising the text",
-  offer: "This page is a picture. Recognise its text to search in it and copy it.",
-  done: "The text of one page can now be searched and copied.|The text of {count} pages can now be searched and copied.", left: "One is still to be recognised.|{count} are still to be recognised.",
+  offer: "This page is a picture. Recognise its text to search in it and copy it.", offerFind: "This page is a picture. Recognise its text to search in it.",
+  done: "The text of one page can now be searched and copied.|The text of {count} pages can now be searched and copied.",
+  doneFind: "The text of one page can now be searched. The file does not allow copying it.|The text of {count} pages can now be searched. The file does not allow copying it.", left: "One is still to be recognised.|{count} are still to be recognised.",
   empty: "There is no text on {these}.", failed: "It was not possible to read {these}.|It was not possible to read {these}.",
   nothing: "No page is only a picture, so there is no text to recognise.", notDone: "The text was not recognised. {reason}",
   missing: "The text seems to be in {language}, which Windows cannot read on this computer, so it may have mistakes. Add that language in Settings, in Time & language, undo this and do it again.",
@@ -119,7 +120,7 @@ export const word = {
   short: "Turn into Word", words: "convert, docx, edit, export, document", doing: "Turning into Word", saved: "{name} saved, {size}.",
   open: "Open", failed: "It was not turned into Word. {reason}", inUse: "{name} is open in Word or in another program. Close it there and try again.", again: "Try again", other: "Save with another name", ending: "The file has to end in .docx.",
   notOpened: "{name} was not opened. {reason}", at: "page {list}|pages {list}", more: "{count} more", line: "{what} ({pages}).",
-  unread: "Left out, because it cannot be read", recognised: "Text read from a scan, without its photos or signatures, check it", scan: "As a picture, because no text could be read in it", drawing: "Drawings, as pictures", turned: "Turned text, which goes straight", hidden: "Hidden text, left out",
+  unread: "Left out, because it cannot be read", recognised: "Text read from a scan, without its photos or signatures and maybe without what is written by hand, check it", scan: "As a picture, because no text could be read in it", drawing: "Drawings, as pictures", turned: "Turned text, which goes straight", hidden: "Hidden text, left out",
   background: "Page background, left out", equation: "Formulas, as pictures", notes: "Notes, marks and signatures, left out", cut: "Part of the content, which is missing", lineNumbers: "Line numbers, left out", letters: "Some letters missing or changed, check them",
   missing: "The text seems to be in {language}, which Windows cannot read on this computer, so it may have mistakes. Add that language in Settings, in Time & language, and turn it into Word again.",
 };
