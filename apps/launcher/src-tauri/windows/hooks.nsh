@@ -19,6 +19,15 @@
   Delete "$INSTDIR\apps\* Beta_*_x64-setup.exe"
 !macroend
 
+; How long the exe is that goes inside, seen while the installer is made.
+!macro LIGHTSUITE_MEASURE
+  !tempfile LIGHTSUITE_MEASURED
+  !system 'for %I in ("${MAINBINARYSRCPATH}") do @echo !define LIGHTSUITE_EXE %~zI> "${LIGHTSUITE_MEASURED}"' = 0
+  !include "${LIGHTSUITE_MEASURED}"
+  !delfile "${LIGHTSUITE_MEASURED}"
+  !undef LIGHTSUITE_MEASURED
+!macroend
+
 ; An update does not bring back what somebody took out by hand.
 !macro NSIS_HOOK_POSTINSTALL
   ReadRegStr $R0 HKCU "${LIGHTSUITE_RUN}" "${PRODUCTNAME}"
@@ -26,7 +35,19 @@
   ${OrIf} $R0 != ""
     WriteRegStr HKCU "${LIGHTSUITE_RUN}" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --background'
   ${EndIf}
-  DeleteRegValue HKCU "${LIGHTSUITE_ONCE}" "${PRODUCTNAME}"
+  ; Without a window, the installer goes past a file that another program is using, and says nothing. If the exe that is there is not
+  ; the whole one, the note stays, and Windows tries again the next time.
+  !insertmacro LIGHTSUITE_MEASURE
+  StrCpy $R1 0
+  ClearErrors
+  FileOpen $R0 "$INSTDIR\${MAINBINARYNAME}.exe" r
+  ${IfNot} ${Errors}
+    FileSeek $R0 0 END $R1
+    FileClose $R0
+  ${EndIf}
+  ${If} $R1 = ${LIGHTSUITE_EXE}
+    DeleteRegValue HKCU "${LIGHTSUITE_ONCE}" "${PRODUCTNAME}"
+  ${EndIf}
 !macroend
 
 ; The template takes out the value of `Run`.
